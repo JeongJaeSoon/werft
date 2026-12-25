@@ -305,6 +305,7 @@ export function LinkedAccounts() {
           ) : (
             <SlackAccounts
               accounts={live}
+              noticeTeam={accounts.data.notice_team}
               unlinking={unlink.isPending ? unlink.variables?.id : undefined}
               onUnlink={setConfirming}
             />
@@ -525,10 +526,13 @@ function SoonService({
 
 function SlackAccounts({
   accounts,
+  noticeTeam,
   unlinking,
   onUnlink,
 }: {
   readonly accounts: readonly LinkedAccount[];
+  /** The Slack team security notices go out in, while the app is installed. */
+  readonly noticeTeam: string | undefined;
   readonly unlinking: string | undefined;
   readonly onUnlink: (account: LinkedAccount) => void;
 }) {
@@ -561,6 +565,12 @@ function SlackAccounts({
                 })}
               </Text>
             )}
+            {account.status === "active" &&
+            account.external_tenant === noticeTeam ? (
+              <Text as="span" variant="meta" className="block">
+                {t("linked.slackNotices")}
+              </Text>
+            ) : null}
           </RowLines>
           <RowAction
             variant="danger"

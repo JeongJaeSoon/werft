@@ -48,6 +48,7 @@ import {
 } from "../testing/spec-pins.ts";
 import { NEW_WORKER_LINE } from "./cut-off-input.ts";
 import { markCutTurnRetrySince } from "./cut-turn-retry-since.ts";
+import { START_FRESH_REASON } from "./status-sets.ts";
 
 /**
  * A session takes again, at each turn boundary, what a session started then
@@ -652,40 +653,32 @@ describe("a workspace server only the person's own account was connected to, whi
       },
     );
 
-    test("is said on the turn that runs it again in a new context", async () => {
+    test("is said on the turn of the message that starts it over in a new context", async () => {
       const scene = await signedOutScene("needs_reauth");
       const first = await scene.claimed();
       await poll(first.worker);
       expect(await scene.said()).toEqual({ 1: LINE });
-      const control = createPostgresSessionControl(db);
-      const asked = async () => {
-        const [session] = await db.select().from(schema.sessions);
-        return {
+      const [session] = await db.select().from(schema.sessions);
+      // Asked to pause, its worker went away with the outcome unknown.
+      expect(
+        await createPostgresSessionControl(db).pauseAtomic({
           principal: scene.by,
           sessionId: scene.sessionId,
           idempotencyKey: randomUUID(),
           payloadHash: randomUUID(),
           expectedRevision: session?.revision ?? -1,
+          reason: null,
           now: new Date(),
-        };
-      };
-      // Asked to stop, its worker went away with the outcome unknown.
-      expect(
-        await control.terminateAtomic({ ...(await asked()), reason: null }),
-      ).toMatchObject({ outcome: "accepted" });
-      await confirmExecutionGone(db, first.worker.executionId);
-      const { expectedRevision, ...decided } = await asked();
-      expect(
-        await control.decideRecoveryAtomic({
-          ...decided,
-          decision: {
-            decision: "start_fresh",
-            expected_revision: expectedRevision,
-            target_turn_id: "1",
-            reason: "go on",
-          },
         }),
       ).toMatchObject({ outcome: "accepted" });
+      await confirmExecutionGone(db, first.worker.executionId);
+      await scene.send("second input");
+      expect(
+        await db
+          .select({ reason: schema.turns.terminalReason })
+          .from(schema.turns)
+          .where(eq(schema.turns.sequence, 1)),
+      ).toEqual([{ reason: START_FRESH_REASON }]);
       const { worker } = await scene.claimed();
       expect((await poll(worker)).input?.turn_id).toBe("2");
       expect(await scene.said()).toEqual({ 2: LINE });

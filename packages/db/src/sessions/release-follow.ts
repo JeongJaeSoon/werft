@@ -36,13 +36,13 @@ import {
 } from "../schema.ts";
 import type { SessionRow } from "./fence.ts";
 import { earlierConfigs, pinnedExtensionsOf } from "./legacy-configs.ts";
-import { START_FRESH_RERUN_REASON } from "./recovery-control.ts";
 import { recordEvent } from "./session-events.ts";
 import { nextMcpTurn, type SessionPlaceNow } from "./session-mcp-audience.ts";
 import {
   type SessionSpecPin,
   sessionPinFromRelease,
 } from "./session-spec-pin.ts";
+import { START_FRESH_REASON } from "./status-sets.ts";
 import type { SessionThreadNotices } from "./thread-notices.ts";
 import { queuedTurnLimitedOn } from "./turn-caller-limit.ts";
 import { sameWorkspaceMcpServers } from "./workspace-mcp-egress.ts";
@@ -189,7 +189,7 @@ async function previewMcpStart(
 const NOTICE_ALONE_REASONS = [
   ...LOST_WORKER_TURN_REASONS,
   TURN_STORAGE_UNAVAILABLE_REASON,
-  START_FRESH_RERUN_REASON,
+  START_FRESH_REASON,
 ];
 
 /**

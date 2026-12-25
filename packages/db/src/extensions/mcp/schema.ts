@@ -62,9 +62,11 @@ export const workspaceMcpServers = pgTable(
      * What the URL's name resolved to at registration: `public`, or
      * `private` once a manager acknowledged it, or carried over from the
      * operator's private allowlist. Null on a row from before, which is
-     * judged as a public one. Set once, like the URL.
+     * judged as a public one. `unchecked` on an imported row until a manager
+     * connects it here; nothing uses the server while it is. Set once, like
+     * the URL.
      */
-    network: text().$type<"public" | "private">(),
+    network: text().$type<"public" | "private" | "unchecked">(),
     oauth: jsonb().$type<WorkspaceMcpOAuthPin>(),
     tools: jsonb().$type<WorkspaceMcpTool[]>().notNull().default([]),
     /**
@@ -135,11 +137,11 @@ export const workspaceMcpServers = pgTable(
     ),
     check(
       "workspace_mcp_servers_network_check",
-      sql`${table.network} IN ('public', 'private')`,
+      sql`${table.network} IN ('public', 'private', 'unchecked')`,
     ),
     check(
       "workspace_mcp_servers_oauth_check",
-      sql`${table.deletedAt} IS NOT NULL OR ${table.oauth} IS NOT NULL OR (${table.authKind} <> 'oauth' AND (${table.acceptedAuthKinds} IS NULL OR NOT ('oauth' = ANY (${table.acceptedAuthKinds}))))`,
+      sql`${table.deletedAt} IS NOT NULL OR ${table.oauth} IS NOT NULL OR ${table.network} IS NOT DISTINCT FROM 'unchecked' OR (${table.authKind} <> 'oauth' AND (${table.acceptedAuthKinds} IS NULL OR NOT ('oauth' = ANY (${table.acceptedAuthKinds}))))`,
     ),
     check(
       "workspace_mcp_servers_accepted_auth_kinds_check",

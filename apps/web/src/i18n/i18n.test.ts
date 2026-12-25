@@ -188,6 +188,11 @@ import {
 import { sessionListEn, sessionListJa, sessionListKo } from "./session-list.ts";
 import { sessionTaskEn, sessionTaskJa, sessionTaskKo } from "./session-task.ts";
 import { settingsEn, settingsJa, settingsKo } from "./settings.ts";
+import {
+  settingsTransferEn,
+  settingsTransferJa,
+  settingsTransferKo,
+} from "./settings-transfer.ts";
 import { shellEn, shellJa, shellKo } from "./shell.ts";
 import {
   skillLibraryEn,
@@ -239,6 +244,11 @@ import {
   workspaceMcpJa,
   workspaceMcpKo,
 } from "./workspace-mcp.ts";
+import {
+  workspaceSlackSystemEn,
+  workspaceSlackSystemJa,
+  workspaceSlackSystemKo,
+} from "./workspace-slack-system.ts";
 
 const catalogs = { ko, ja, en } as const;
 const variables = (text: string) => (text.match(/\{\w+\}/g) ?? []).sort();
@@ -468,6 +478,10 @@ describe("i18n", () => {
     "agent.ready.releaseTodo",
     "agent.newSession.blocked.connection",
     "settings.connections.empty",
+    "settingsTransfer.in.connections",
+    "settingsTransfer.in.asWritten.hint",
+    "settingsTransfer.out.secrets.hint",
+    "settingsTransfer.kind.connection",
     "home.setup.connection",
     "home.setup.models",
     "session.blocked.catalogMismatch",
@@ -809,6 +823,7 @@ describe("i18n", () => {
         agentSettingsKo,
         agentReleasesKo,
         agentPackagesKo,
+        settingsTransferKo,
         agentDockerKo,
         agentOverviewKo,
         agentAdminsKo,
@@ -839,6 +854,7 @@ describe("i18n", () => {
         runtimePackagesKo,
         apiKeysKo,
         workspaceKo,
+        workspaceSlackSystemKo,
         workspaceGeneralKo,
         workspaceMcpKo,
         networkAccessKo,
@@ -888,6 +904,7 @@ describe("i18n", () => {
         agentSettingsJa,
         agentReleasesJa,
         agentPackagesJa,
+        settingsTransferJa,
         agentDockerJa,
         agentOverviewJa,
         agentAdminsJa,
@@ -918,6 +935,7 @@ describe("i18n", () => {
         runtimePackagesJa,
         apiKeysJa,
         workspaceJa,
+        workspaceSlackSystemJa,
         workspaceGeneralJa,
         workspaceMcpJa,
         networkAccessJa,
@@ -967,6 +985,7 @@ describe("i18n", () => {
         agentSettingsEn,
         agentReleasesEn,
         agentPackagesEn,
+        settingsTransferEn,
         agentDockerEn,
         agentOverviewEn,
         agentAdminsEn,
@@ -997,6 +1016,7 @@ describe("i18n", () => {
         runtimePackagesEn,
         apiKeysEn,
         workspaceEn,
+        workspaceSlackSystemEn,
         workspaceGeneralEn,
         workspaceMcpEn,
         networkAccessEn,

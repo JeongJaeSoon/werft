@@ -1,6 +1,11 @@
 import { queryOptions, useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
-import { type ApiClient, type ApiError, unwrap } from "@werft-ai/client";
+import {
+  type ApiClient,
+  type ApiError,
+  isApiError,
+  unwrap,
+} from "@werft-ai/client";
 import type {
   DiscoverWorkspaceMcpServerResponse,
   WorkspaceMcpLeftOutReason,
@@ -52,6 +57,7 @@ import {
   useI18n,
 } from "../i18n/i18n.tsx";
 import { FormDialog } from "./settings-entries.tsx";
+import { ConnectImported, uncheckedState } from "./workspace-mcp-connect.tsx";
 
 declare module "@tanstack/react-router" {
   interface HistoryState {
@@ -192,7 +198,7 @@ export function WorkspaceMcpServers() {
         ) : servers.data.items.length === 0 ? (
           <EmptyState framed title={t("workspaceMcp.empty")} />
         ) : (
-          <ServersTable servers={servers.data.items} />
+          <ServersTable servers={servers.data.items} onOutcome={report} />
         )}
       </div>
       <RegisterServer
@@ -205,7 +211,7 @@ export function WorkspaceMcpServers() {
   );
 }
 
-/** A write on one server, then the list read again. */
+/** A write on one server, then the list read again: a refusal may be over what someone else saved. */
 export function useServerWrite<V, R>(
   write: (client: ApiClient, variables: V) => Promise<R>,
   handlers: {
@@ -218,7 +224,7 @@ export function useServerWrite<V, R>(
     {
       refusal: workspaceMcpRefusal,
       reread: (client) => [workspaceMcpServersKey(client)],
-      after: "done",
+      after: "settled",
       // Some writes carry a credential; a settled one must not wait in the
       // mutation cache for its five-minute collection.
       gcTime: 0,
@@ -232,10 +238,14 @@ export type ListedMcpServer = WorkspaceMcpServerList["items"][number];
 
 function ServersTable({
   servers,
+  onOutcome,
 }: {
   readonly servers: readonly ListedMcpServer[];
+  readonly onOutcome: (outcome: Outcome | null) => void;
 }) {
   const { t } = useI18n();
+  // The column is there only while an imported server waits for someone.
+  const connects = servers.some((server) => server.unchecked);
   return (
     <TableContainer label={t("workspaceMcp.title")} framed>
       <Table aria-label={t("workspaceMcp.title")} stackOnPhone>
@@ -259,11 +269,20 @@ function ServersTable({
             <TableHead scope="col" ratio={2.5}>
               {t("workspaceMcp.layers")}
             </TableHead>
+            {connects ? (
+              <TableHead scope="col" ratio={0} variant="nowrap">
+                <span className="sr-only">{t("workspaceMcp.connect")}</span>
+              </TableHead>
+            ) : null}
           </TableRow>
         </TableHeader>
         <TableBody>
           {servers.map((server) => (
-            <ServerRow key={server.id} server={server} />
+            <ServerRow
+              key={server.id}
+              server={server}
+              connect={connects ? onOutcome : null}
+            />
           ))}
         </TableBody>
       </Table>
@@ -273,7 +292,13 @@ function ServersTable({
 
 const CELL = `${PHONE_LINE} whitespace-normal`;
 
-function ServerRow({ server }: { readonly server: ListedMcpServer }) {
+function ServerRow({
+  server,
+  connect,
+}: {
+  readonly server: ListedMcpServer;
+  readonly connect: ((outcome: Outcome | null) => void) | null;
+}) {
   const { t } = useI18n();
   const { state } = server.connection;
   return (
@@ -295,9 +320,13 @@ function ServerRow({ server }: { readonly server: ListedMcpServer }) {
       </TableCell>
       <TableCell keepOnPhone className={CELL}>
         <span className="flex flex-wrap items-center gap-1">
-          <Badge variant={MCP_STATE_BADGE[state]}>
-            {t(`workspaceMcp.state.${state}`)}
-          </Badge>
+          {server.unchecked ? (
+            <Badge variant="amber">{t(uncheckedState(server))}</Badge>
+          ) : (
+            <Badge variant={MCP_STATE_BADGE[state]}>
+              {t(`workspaceMcp.state.${state}`)}
+            </Badge>
+          )}
           {server.session_left_out ? (
             <Badge variant="amber">{t("workspaceMcp.leftOut.short")}</Badge>
           ) : null}
@@ -316,7 +345,9 @@ function ServerRow({ server }: { readonly server: ListedMcpServer }) {
         className={PHONE_LINE}
         data-label={t("workspaceMcp.column.tools")}
       >
-        {server.tools.length}
+        {server.unchecked
+          ? t("workspaceMcp.unchecked.toolsUnread")
+          : server.tools.length}
       </TableCell>
       <TableCell
         keepOnPhone
@@ -334,6 +365,13 @@ function ServerRow({ server }: { readonly server: ListedMcpServer }) {
           ? "—"
           : layersText(t, server.connection_layers)}
       </TableCell>
+      {connect === null ? null : (
+        <TableCell keepOnPhone variant="nowrap" className={PHONE_LINE}>
+          {server.unchecked ? (
+            <ConnectImported server={server} onOutcome={connect} />
+          ) : null}
+        </TableCell>
+      )}
     </TableRow>
   );
 }
@@ -385,6 +423,8 @@ export function TakenBoxes<T extends string>({
   readonly put: (
     client: ApiClient,
     chosen: T[],
+    /** What the server took when the first box changed. */
+    read: T[],
     acknowledge: { acknowledge_disconnects?: true },
   ) => Promise<{ receipt_id: string | null }>;
   readonly onClose: () => void;
@@ -394,20 +434,22 @@ export function TakenBoxes<T extends string>({
   const { t } = useI18n();
   const fieldId = useId();
   const [error, setError] = useState<string | null>(null);
-  const [edited, setEdited] = useState<readonly T[] | null>(null);
+  const [edited, setEdited] = useState<{ chosen: T[]; read: T[] } | null>(null);
   // How many connections the save disconnects, once the API has said so.
   const [disconnects, setDisconnects] = useState<number | null>(null);
-  const chosen = values.filter((value) => (edited ?? taken).includes(value));
+  const now = values.filter((value) => taken.includes(value));
+  const { chosen, read } = edited ?? { chosen: now, read: now };
   const reset = () => {
     setError(null);
     setEdited(null);
     setDisconnects(null);
   };
   const save = useServerWrite(
-    (client, input: { chosen: T[]; acknowledge: boolean }) =>
+    (client, input: { chosen: T[]; read: T[]; acknowledge: boolean }) =>
       put(
         client,
         input.chosen,
+        input.read,
         input.acknowledge ? { acknowledge_disconnects: true } : {},
       ),
     {
@@ -434,6 +476,8 @@ export function TakenBoxes<T extends string>({
           setError(null);
           setDisconnects(count);
         } else {
+          // The boxes go to what is saved now, to be looked at first.
+          if (isApiError(failure, "VERSION_MISMATCH")) reset();
           setError(text);
         }
       },
@@ -461,7 +505,7 @@ export function TakenBoxes<T extends string>({
       blocked={chosen.length === 0}
       onSubmit={() => {
         setError(null);
-        save.mutate({ chosen, acknowledge: disconnects !== null });
+        save.mutate({ chosen, read, acknowledge: disconnects !== null });
       }}
     >
       {values.map((value) => (
@@ -471,11 +515,12 @@ export function TakenBoxes<T extends string>({
             checked={chosen.includes(value)}
             disabled={save.isPending}
             onCheckedChange={(on) => {
-              setEdited(
-                values.filter((other) =>
+              setEdited({
+                chosen: values.filter((other) =>
                   other === value ? on === true : chosen.includes(other),
                 ),
-              );
+                read,
+              });
               // The number was for the boxes as they were.
               setDisconnects(null);
             }}

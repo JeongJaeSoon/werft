@@ -116,6 +116,7 @@ export type TurnEventMessageKey =
   | "session.event.permissionRevoked"
   | "session.event.sourceDeleted"
   | "session.event.heavyTokenUsePaused"
+  | "session.event.startedOver"
   | "session.event.init"
   | "session.event.vcsChanged"
   | "session.event.thinkingTokens"

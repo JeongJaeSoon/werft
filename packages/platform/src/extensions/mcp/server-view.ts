@@ -7,9 +7,11 @@ import {
   type WorkspaceMcpToolRules,
   workspaceMcpToolBlocker,
 } from "../../catalog/index.ts";
-import type {
-  ListedWorkspaceMcpTool,
-  WorkspaceMcpServerRecord,
+import {
+  droppedToolAllows,
+  type ListedWorkspaceMcpTool,
+  toolListIsWhole,
+  type WorkspaceMcpServerRecord,
 } from "../ports/workspace-mcp-store.ts";
 import { whyNoSessionCarries } from "./session-extension-order.ts";
 
@@ -116,6 +118,7 @@ export function workspaceMcpServerViewOf(
         agent_account_only: true as const,
       })),
     ],
+    ...droppedAllowsView(record),
     tools_skipped: record.toolsSkipped,
     tools_read_at: record.toolsReadAt?.toISOString() ?? null,
     ...sessionLeftOutView({
@@ -139,9 +142,23 @@ export function workspaceMcpServerViewOf(
     }),
     tools_unlistable: unlistableView(record.toolsUnlistable),
     default_install: record.defaultInstall,
+    ...(record.network === "unchecked" ? { unchecked: true } : {}),
     created_by: person(record.createdBy),
     created_at: record.createdAt.toISOString(),
   };
+}
+
+function droppedAllowsView(
+  record: WorkspaceMcpServerRecord,
+): Pick<WorkspaceMcpServer, "tool_allows_dropped"> {
+  const names = droppedToolAllows({
+    listed: new Set(
+      [...record.tools, ...record.agentTools].map((tool) => tool.name),
+    ),
+    whole: toolListIsWhole(record, record.connection) && record.agentToolsWhole,
+    stored: record.toolChoices,
+  });
+  return names.length === 0 ? {} : { tool_allows_dropped: names };
 }
 
 function sessionLeftOutView(

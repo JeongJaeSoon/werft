@@ -11,7 +11,7 @@ import {
 } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 
-const { renderAt, screen, within } = await appHarness();
+const { renderAt, screen, waitFor, within } = await appHarness();
 
 const PAGE = "/settings/workspace/mcp-servers";
 const LIST = "/v1/workspace/mcp-servers";
@@ -62,6 +62,12 @@ function server(over: Partial<WorkspaceMcpServer> = {}): WorkspaceMcpServer {
     ...over,
   };
 }
+
+/** What a save of `server()` says it was read as. */
+const READ = {
+  expected_tool_default: "read_only",
+  expected_tool_choices: { edit_page: "allow" },
+};
 
 const routes = (
   items: readonly WorkspaceMcpServer[],
@@ -159,8 +165,57 @@ describe("워크스페이스 MCP 도구 권한", () => {
         .filter((call) => call.method === "PUT" && call.path === TOOLS)
         .map((call) => call.body),
     ).toEqual([
-      { tool_default: "allow_all", tool_choices: { search: "block" } },
+      { tool_default: "allow_all", tool_choices: { search: "block" }, ...READ },
     ]);
+  });
+
+  test("a save over what someone else saved says so under the button, shows what is saved now, and the next save starts from it", async () => {
+    let current = server();
+    const { api } = renderAt(PAGE, {
+      ...routes([]),
+      [`GET ${LIST}`]: () => json(200, { items: [current] }),
+      [`PUT ${TOOLS}`]: () =>
+        apiError(412, "VERSION_MISMATCH", "changed since"),
+    });
+    const { row, user } = await opened();
+    const search = () =>
+      (within(row).getByLabelText("search 관리자 값") as HTMLSelectElement)
+        .value;
+    const button = () =>
+      within(row).getByRole("button", { name: "wiki 도구 권한 저장" });
+    const save = () => user.click(button());
+    await user.selectOptions(
+      within(row).getByLabelText("search 관리자 값"),
+      "allow",
+    );
+    current = server({
+      tools: server().tools.map((tool) => ({ ...tool, choice: "block" })),
+    });
+    await save();
+    const said = translate("ko", "workspaceMcp.error.VERSION_MISMATCH");
+    await screen.findByText(said);
+    expect(button().nextElementSibling?.textContent).toBe(said);
+    await waitFor(() => expect(search()).toBe("block"));
+    await save();
+    await waitFor(() =>
+      expect(
+        api.calls
+          .filter((call) => call.method === "PUT")
+          .map((call) => call.body),
+      ).toEqual([
+        {
+          tool_default: "read_only",
+          tool_choices: { search: "allow", edit_page: "allow" },
+          ...READ,
+        },
+        {
+          tool_default: "read_only",
+          tool_choices: { search: "block", edit_page: "block" },
+          expected_tool_default: "read_only",
+          expected_tool_choices: { search: "block", edit_page: "block" },
+        },
+      ]),
+    );
   });
 
   test("a save that changed nothing says so", async () => {
@@ -258,9 +313,53 @@ describe("워크스페이스 MCP 도구 권한", () => {
         .filter((call) => call.method === "PUT" && call.path === TOOLS)
         .map((call) => call.body),
     ).toEqual([
-      { tool_default: "allow_all", tool_choices: { search: "block" } },
+      { tool_default: "allow_all", tool_choices: { search: "block" }, ...READ },
     ]);
     expect(row.textContent).not.toContain("초안에서 뺐습니다");
+  });
+
+  test("the allows a save drops are named before it, apart from the draft's, and not after it", async () => {
+    let current = server();
+    renderAt(PAGE, {
+      ...routes([]),
+      [`GET ${LIST}`]: () => json(200, { items: [current] }),
+      [`POST ${TOOLS}/refresh`]: () => {
+        current = server({
+          tools: server().tools.filter(({ name }) => name === "search"),
+          tool_allows_dropped: ["edit_page"],
+        });
+        return json(200, current);
+      },
+      [`PUT ${TOOLS}`]: () => {
+        const { tool_allows_dropped: _, ...saved } = current;
+        current = saved;
+        return json(200, { server: current, receipt_id: RECEIPT_ID });
+      },
+    });
+    const { row, user } = await opened();
+    expect(row.textContent).not.toContain("저장하면");
+    await user.selectOptions(
+      within(row).getByLabelText("search 관리자 값"),
+      "block",
+    );
+    await user.click(
+      within(row).getByRole("button", { name: "wiki 도구 다시 읽기" }),
+    );
+    const line = await within(row).findByText(
+      (_, element) =>
+        element?.tagName === "P" &&
+        element.textContent ===
+          "저장하면 지금 서버 목록에 없는 도구의 허용을 뺍니다: edit_page",
+    );
+    const save = within(row).getByRole("button", {
+      name: "wiki 도구 권한 저장",
+    });
+    expect(
+      line.compareDocumentPosition(save) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(row.textContent).not.toContain("초안에서 뺐습니다");
+    await user.click(save);
+    await waitFor(() => expect(row.textContent).not.toContain("저장하면"));
   });
 
   test("several tools read away are named on one line, not one line each", async () => {
@@ -463,11 +562,32 @@ describe("워크스페이스 MCP 도구 안내 문장, 세 언어", () => {
       ja: "サーバーから消えたツール 3 個(A, B, C)を下書きから外しました",
     },
     {
+      name: "a save over what someone else saved",
+      key: "workspaceMcp.error.VERSION_MISMATCH",
+      ko: "그사이 다른 사람이 이 설정을 바꿔서 저장하지 않았습니다. 저장된 값을 다시 읽었으니 확인한 뒤 고치세요.",
+      en: "Someone else changed these settings meanwhile, so nothing was saved. The saved values were read again. Check them, then make your change.",
+      ja: "その間にほかの人がこの設定を変更したため、保存しませんでした。保存されている値を読み直しました。確認してから変更してください。",
+    },
+    {
       name: "one tool read away",
       key: "workspaceMcp.toolRules.dropped",
       ko: "서버에서 사라진 도구를 초안에서 뺐습니다: A",
       en: "Removed from your draft, as the server no longer lists it: A",
       ja: "サーバーから消えたツールを下書きから外しました: A",
+    },
+    {
+      name: "one allow a save drops",
+      key: "workspaceMcp.toolRules.allowGoes",
+      ko: "저장하면 지금 서버 목록에 없는 도구의 허용을 뺍니다: A",
+      en: "Saving removes the allow for a tool the server no longer lists: A",
+      ja: "保存すると、今サーバーの一覧にないツールの許可を外します: A",
+    },
+    {
+      name: "several allows a save drops",
+      key: "workspaceMcp.toolRules.allowsGo",
+      ko: "저장하면 지금 서버 목록에 없는 도구의 허용 3개를 뺍니다: A, B, C",
+      en: "Saving removes the allows for 3 tools the server no longer lists: A, B, C",
+      ja: "保存すると、今サーバーの一覧にないツールの許可 3 個を外します: A, B, C",
     },
     {
       name: "annotations that are not an object",
@@ -478,9 +598,25 @@ describe("워크스페이스 MCP 도구 안내 문장, 세 언어", () => {
     },
   ] as const;
 
-  test("the tool sentences are three rows", () => {
-    expect(SENTENCES).toHaveLength(3);
+  test("the tool sentences are six rows", () => {
+    expect(SENTENCES).toHaveLength(6);
   });
+
+  test.each(["ko", "en", "ja"] as const)(
+    "the screen names the allows a save drops, before it, in %s",
+    async (locale) => {
+      const { container } = renderAt(
+        `${PAGE}/${ID}`,
+        routes([server({ tool_allows_dropped: ["A", "B", "C"] })]),
+        locale,
+      );
+      await waitFor(() =>
+        expect(container.textContent).toContain(
+          say(locale, "workspaceMcp.toolRules.allowsGo"),
+        ),
+      );
+    },
+  );
 
   test.each(SENTENCES)("$name", ({ key, ko, en, ja }) => {
     expect(say("ko", key)).toBe(ko);

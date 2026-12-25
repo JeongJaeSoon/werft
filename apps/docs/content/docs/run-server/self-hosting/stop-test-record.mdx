@@ -38,7 +38,7 @@ worker 자격은 한 attempt에 7종(gateway, provider, repository, object_store
 | worker 컨테이너 | 있음 | 없음 | 없음 | 없음 | 없음 |
 | 구성원 개인 key | 사용 가능 | 사용 가능 | 사용 가능 | 사용 가능 | 사용 가능 |
 
-정지 뒤 보낸 메시지는 `409`로 거절된다. 개인 key는 종료가 건드리지 않는다. 관리자 종료한 세션은 다시 켤 수 없다. 복구 결정 `abandon` 뒤에도 재개는 `403 admin_terminated`다. 구성원이 스스로 끝낸 세션은 그 사람이 재개할 수 있다.
+정지 뒤 보낸 메시지는 `409`로 거절된다. 개인 key는 종료가 건드리지 않는다. 관리자 종료한 세션은 다시 켤 수 없다. 이 표를 잰 뒤로 종료의 동작이 바뀌었다. 이제 누가 끝냈든 세션은 요청 즉시 `closed`가 되어 재개할 수 없고, 돌던 턴은 실행이 사라진 뒤 `outcome_unknown`이 된다([세션 닫기와 복구 결정](/sessions/close#terminate)).
 
 ### 에이전트 긴급 정지 [#emergency-stop]
 

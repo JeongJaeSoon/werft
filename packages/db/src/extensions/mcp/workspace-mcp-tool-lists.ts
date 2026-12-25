@@ -7,12 +7,12 @@ import { and, asc, eq, like, sql } from "drizzle-orm";
 import type { Database } from "../../queries.ts";
 import { workspaceMcpConnections, workspaceMcpServers } from "../../schema.ts";
 import { notDeleted } from "../../soft-delete.ts";
+import { connectionOf, readRecord } from "./workspace-mcp-records.ts";
 import {
-  connectionOf,
   heldServer,
+  listedColumns,
   lockedConnection,
-  readRecord,
-} from "./workspace-mcp-records.ts";
+} from "./workspace-mcp-rows.ts";
 import { stillWriter } from "./workspace-mcp-writer.ts";
 
 // What a workspace MCP server listed to a connection: the workspace's is kept
@@ -48,20 +48,7 @@ export const toolListWrites = (
       if (subject.kind === "workspace") {
         await tx
           .update(workspaceMcpServers)
-          .set({
-            tools: tools.map(({ name, description }) => ({
-              name,
-              description,
-            })),
-            toolsUnlistable: unlistable,
-            toolsSkipped: skipped,
-            toolsIncomplete: incomplete,
-            toolsReadAt: readAt,
-            toolsReadOnly: tools
-              .filter((tool) => tool.readOnly)
-              .map((tool) => tool.name),
-            toolsHintsReadAt: readAt,
-          })
+          .set(listedColumns(input))
           .where(eq(workspaceMcpServers.id, server.id));
       } else {
         await tx

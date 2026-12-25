@@ -60,6 +60,36 @@ function IsolatedSentence({
   });
 }
 
+/** A sentence that ends in the tools it is about; nothing when there is none. */
+function ToolsNamed({
+  tools,
+  one,
+  many,
+}: {
+  readonly tools: readonly string[];
+  readonly one:
+    | "workspaceMcp.toolRules.dropped"
+    | "workspaceMcp.toolRules.allowGoes";
+  readonly many:
+    | "workspaceMcp.toolRules.droppedMany"
+    | "workspaceMcp.toolRules.allowsGo";
+}) {
+  const { t } = useI18n();
+  if (tools.length === 0) return null;
+  return (
+    <Text as="p" variant="sub" className="wrap-anywhere">
+      <IsolatedSentence
+        template={
+          tools.length === 1
+            ? t(one, { name: "{name}" })
+            : t(many, { count: tools.length, names: "{names}" })
+        }
+        isolated={{ name: tools, names: tools }}
+      />
+    </Text>
+  );
+}
+
 type Choice = "follow" | "allow" | "block";
 
 /** What a server does with a tool no admin chose for, as a sentence. */
@@ -82,50 +112,80 @@ const CHOICE_LABEL = {
 const CHOICES: readonly Choice[] = ["follow", "allow", "block"];
 const DEFAULTS: readonly WorkspaceMcpToolDefault[] = ["read_only", "allow_all"];
 
-interface Draft {
+interface Rules {
   readonly toolDefault: WorkspaceMcpToolDefault;
   readonly choices: Readonly<Record<string, Choice>>;
 }
+/** The rules being edited, and the saved ones the edit began from. */
+interface Draft extends Rules {
+  readonly read: Rules;
+}
+
+const wordsOf = (choices: Rules["choices"]) =>
+  Object.fromEntries(
+    Object.entries(choices).filter(
+      (entry): entry is [string, "allow" | "block"] => entry[1] !== "follow",
+    ),
+  );
 
 /** What the server's tools may do, and an admin's word for each. */
 export function WorkspaceMcpTools({
   server,
   busy,
   actions,
+  outcome,
   onSave,
 }: {
   readonly server: WorkspaceMcpServer;
   readonly busy: boolean;
   /** Beside the section's title: what re-reads the tools. */
   readonly actions: ReactNode;
-  /** `saved` runs once the server took it, so the form shows its answer. */
+  /** Under the save button: the page's top may be out of sight from there. */
+  readonly outcome: ReactNode;
+  /**
+   * `reset` runs once the server took it, or refused it over what someone
+   * else saved: the form then shows what is saved now.
+   */
   readonly onSave: (
     body: PutWorkspaceMcpToolsRequest,
-    saved: () => void,
+    reset: () => void,
   ) => void;
 }) {
   const { t } = useI18n();
   const legendId = useId();
   const [draft, setDraft] = useState<Draft | null>(null);
-  const shown: Draft = draft ?? {
+  const now: Rules = {
     toolDefault: server.tool_default,
     choices: Object.fromEntries(
       server.tools.map((tool) => [tool.name, tool.choice ?? "follow"]),
     ),
   };
+  const shown: Draft = draft ?? { ...now, read: now };
   const name = server.name;
   const listed = new Set(server.tools.map((tool) => tool.name));
+  // Saved allows that go with the save, whatever is chosen here.
+  const goes = server.tool_allows_dropped ?? [];
   // A tool read away since the draft began: the server refuses a word for it.
   const dropped = Object.entries(shown.choices)
-    .filter(([tool, choice]) => choice !== "follow" && !listed.has(tool))
+    .filter(
+      ([tool, choice]) =>
+        choice !== "follow" && !listed.has(tool) && !goes.includes(tool),
+    )
     .map(([tool]) => tool);
   const unlistable = server.tools_unlistable ?? null;
   const save = () => {
-    const tool_choices: Record<string, "allow" | "block"> = {};
-    for (const [tool, choice] of Object.entries(shown.choices))
-      if (choice !== "follow" && listed.has(tool)) tool_choices[tool] = choice;
-    onSave({ tool_default: shown.toolDefault, tool_choices }, () =>
-      setDraft(null),
+    onSave(
+      {
+        tool_default: shown.toolDefault,
+        tool_choices: Object.fromEntries(
+          Object.entries(wordsOf(shown.choices)).filter(([tool]) =>
+            listed.has(tool),
+          ),
+        ),
+        expected_tool_default: shown.read.toolDefault,
+        expected_tool_choices: wordsOf(shown.read.choices),
+      },
+      () => setDraft(null),
     );
   };
 
@@ -292,21 +352,16 @@ export function WorkspaceMcpTools({
             </Table>
           </TableContainer>
         )}
-        {dropped.length === 0 ? null : (
-          <Text as="p" variant="sub" className="wrap-anywhere">
-            <IsolatedSentence
-              template={
-                dropped.length === 1
-                  ? t("workspaceMcp.toolRules.dropped", { name: "{name}" })
-                  : t("workspaceMcp.toolRules.droppedMany", {
-                      count: dropped.length,
-                      names: "{names}",
-                    })
-              }
-              isolated={{ name: dropped, names: dropped }}
-            />
-          </Text>
-        )}
+        <ToolsNamed
+          tools={dropped}
+          one="workspaceMcp.toolRules.dropped"
+          many="workspaceMcp.toolRules.droppedMany"
+        />
+        <ToolsNamed
+          tools={goes}
+          one="workspaceMcp.toolRules.allowGoes"
+          many="workspaceMcp.toolRules.allowsGo"
+        />
         <Button
           variant="outline"
           className="w-fit"
@@ -317,6 +372,7 @@ export function WorkspaceMcpTools({
         >
           {t("workspaceMcp.toolRules.save")}
         </Button>
+        {outcome}
       </div>
     </SettingsSection>
   );

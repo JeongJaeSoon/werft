@@ -217,6 +217,8 @@ describe("the tools a server lists to each account", () => {
     await at.service.putTools(at.admin, at.server.id, {
       tool_default: "read_only",
       tool_choices: { file_report: "allow" },
+      expected_tool_default: "read_only",
+      expected_tool_choices: {},
     });
     expect(await inWorkspace(at.admin)).toMatchObject({
       choice: "allow",
@@ -229,6 +231,7 @@ describe("the tools a server lists to each account", () => {
     });
     await at.agentTab.putTools(lead, at.agentId, at.server.id, {
       tool_choices: { file_report: "block" },
+      expected_tool_choices: {},
     });
     expect(await onTab(lead)).toMatchObject({ agent_blocked: true });
     // Of a holding team, a member reads the agent's settings and manages none.
@@ -250,16 +253,61 @@ describe("the tools a server lists to each account", () => {
         at.service.putTools(at.admin, at.server.id, {
           tool_default: "read_only",
           tool_choices,
+          expected_tool_default: "read_only",
+          expected_tool_choices: {},
         }),
       () =>
         at.agentTab.putTools(at.admin, at.agentId, at.server.id, {
           tool_choices,
+          expected_tool_choices: {},
         }),
     ]) {
       await expect(naming()).rejects.toMatchObject({
         details: { reason_code: "tool_unknown" },
       });
     }
+  });
+
+  test("the allow of a tool only an agent's account is listed goes once every account's list was read without it", async () => {
+    const at = await world();
+    const connect = (token: string) =>
+      at.service.putAgentBearerToken(at.admin, at.agentId, at.server.id, {
+        token,
+      });
+    const own = at.account(read("search"), { name: "file_report" });
+    await connect(own);
+    const allow = { file_report: "allow" } as const;
+    const save = async (
+      search: Record<string, "allow">,
+      before: Record<string, "allow">,
+    ) => {
+      await at.service.putTools(at.admin, at.server.id, {
+        tool_default: "read_only",
+        tool_choices: search,
+        expected_tool_default: "read_only",
+        expected_tool_choices: before,
+      });
+      return (await at.store.get(at.ws, at.server.id))?.toolChoices;
+    };
+    const dropped = async () =>
+      (await at.service.list(at.admin)).items[0]?.tool_allows_dropped;
+    expect(await save(allow, {})).toEqual(allow);
+    expect(await dropped()).toBeUndefined();
+
+    // One the server refuses: the agent's tools are unread, and not gone.
+    await connect(fresh());
+    expect(await dropped()).toBeUndefined();
+    expect(await save({ search: "allow" }, {})).toEqual({
+      ...allow,
+      search: "allow",
+    });
+
+    await connect(own);
+    at.shown.set(own, [read("search")]);
+    await at.service.refreshAgentTools(at.admin, at.agentId, at.server.id);
+    expect(await dropped()).toEqual(["file_report"]);
+    expect(await save({}, { search: "allow" })).toEqual({});
+    expect(await dropped()).toBeUndefined();
   });
 
   test("disconnecting takes the list away, and connecting anew reads another", async () => {

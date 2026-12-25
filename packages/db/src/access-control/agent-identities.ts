@@ -9,7 +9,7 @@ import type {
   RoleAction,
 } from "@werft-ai/platform";
 import { receiptActorOf } from "@werft-ai/platform";
-import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNull, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { turnOffAccountIfRelinked } from "../agents/index.ts";
 import { UUID } from "../control-shared.ts";
@@ -18,6 +18,7 @@ import type { Database } from "../queries.ts";
 import {
   agentIdentities,
   agents,
+  slackApps,
   slackInstallations,
   surfaceBindings,
 } from "../schema.ts";
@@ -49,6 +50,15 @@ const columns = {
   createdAt: agentIdentities.createdAt,
   revokedAt: agentIdentities.revokedAt,
 };
+
+/**
+ * SQL: the Slack app `appId` is the workspace's own, which signs people in and
+ * sends notices. No agent may speak through it; the
+ * `agent_identities_refuse_system_app` trigger holds the same line.
+ */
+export const isSystemSlackApp = (appId: SQL) => sql<boolean>`EXISTS (
+  SELECT 1 FROM ${slackApps} own
+  WHERE own.app_id = ${appId} AND own.kind = 'link')`;
 
 async function findIdentity(
   tx: Database,
@@ -158,6 +168,7 @@ async function link(
         id: slackInstallations.id,
         status: slackInstallations.status,
         botUserId: slackInstallations.botUserId,
+        systemApp: isSystemSlackApp(sql`${input.key.appId}`),
       })
       .from(slackInstallations)
       .where(
@@ -171,7 +182,8 @@ async function link(
     if (
       !installation ||
       installation.status !== "verified" ||
-      installation.botUserId === null
+      installation.botUserId === null ||
+      installation.systemApp
     ) {
       return { outcome: "not_installed" };
     }

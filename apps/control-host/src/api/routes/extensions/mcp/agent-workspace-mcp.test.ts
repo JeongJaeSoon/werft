@@ -120,6 +120,8 @@ function appWith(
     async putTools(input) {
       if (input.agentId !== AGENT) return { outcome: "not_found" };
       if (input.serverId !== TRACKER) return { outcome: "server_unknown" };
+      if (input.expectedBlocked.join() !== blocked.join())
+        return { outcome: "stale" };
       const unknown = input.blocked.find(
         (name) => name !== "search_issues" && name !== "close_issue",
       );
@@ -356,12 +358,15 @@ const toolsPath = (id = AGENT, server = TRACKER) =>
   `/v1/agents/${id}/mcp/workspace-servers/${server}/tools`;
 
 describe("the agent workspace MCP tools API", () => {
-  test("an agent manager blocks a tool; the same blocks again write no receipt", async () => {
+  test("an agent manager blocks a tool; the same blocks again write no receipt, and over others than were read they are 412", async () => {
     const { call, toolPuts } = appWith();
     const admin = cookieFor("admin");
     const saved = await call("PUT", toolsPath(), {
       cookie: admin,
-      body: { tool_choices: { search_issues: "block" } },
+      body: {
+        tool_choices: { search_issues: "block" },
+        expected_tool_choices: {},
+      },
     });
     expect(saved.status).toBe(200);
     const parsed = putAgentWorkspaceMcpToolsResponseSchema.parse(saved.json);
@@ -377,11 +382,19 @@ describe("the agent workspace MCP tools API", () => {
     ]);
     const again = await call("PUT", toolsPath(), {
       cookie: admin,
-      body: { tool_choices: { search_issues: "block" } },
+      body: {
+        tool_choices: { search_issues: "block" },
+        expected_tool_choices: { search_issues: "block" },
+      },
     });
     expect(
       putAgentWorkspaceMcpToolsResponseSchema.parse(again.json).receipt_id,
     ).toBeNull();
+    const late = await call("PUT", toolsPath(), {
+      cookie: admin,
+      body: { tool_choices: {}, expected_tool_choices: {} },
+    });
+    expect(late.status).toBe(412);
     expect(toolPuts).toEqual([["search_issues"], ["search_issues"]]);
   });
 
@@ -389,7 +402,10 @@ describe("the agent workspace MCP tools API", () => {
     const { call, toolPuts } = appWith();
     const widened = await call("PUT", toolsPath(), {
       cookie: cookieFor("admin"),
-      body: { tool_choices: { close_issue: "allow" } },
+      body: {
+        tool_choices: { close_issue: "allow" },
+        expected_tool_choices: {},
+      },
     });
     expect(widened.status).toBe(400);
     expect(reason(widened.json)).toBe("agent_cannot_allow");
@@ -404,7 +420,10 @@ describe("the agent workspace MCP tools API", () => {
     const owner = cookieFor("admin");
     const unknown = await call("PUT", toolsPath(), {
       cookie: owner,
-      body: { tool_choices: { drop_everything: "block" } },
+      body: {
+        tool_choices: { drop_everything: "block" },
+        expected_tool_choices: {},
+      },
     });
     expect(unknown.status).toBe(400);
     expect(reason(unknown.json)).toBe("tool_unknown");
@@ -412,7 +431,7 @@ describe("the agent workspace MCP tools API", () => {
       (
         await call("PUT", toolsPath(AGENT, ELSEWHERE), {
           cookie: owner,
-          body: { tool_choices: {} },
+          body: { tool_choices: {}, expected_tool_choices: {} },
         })
       ).status,
     ).toBe(404);
@@ -420,7 +439,7 @@ describe("the agent workspace MCP tools API", () => {
       (
         await call("PUT", toolsPath(MISSING), {
           cookie: owner,
-          body: { tool_choices: {} },
+          body: { tool_choices: {}, expected_tool_choices: {} },
         })
       ).status,
     ).toBe(404);
@@ -428,7 +447,7 @@ describe("the agent workspace MCP tools API", () => {
       (
         await call("PUT", toolsPath(), {
           cookie: cookieFor("member"),
-          body: { tool_choices: {} },
+          body: { tool_choices: {}, expected_tool_choices: {} },
         })
       ).status,
     ).toBe(403);
@@ -436,7 +455,7 @@ describe("the agent workspace MCP tools API", () => {
       (
         await call("PUT", toolsPath(), {
           key: true,
-          body: { tool_choices: {} },
+          body: { tool_choices: {}, expected_tool_choices: {} },
         })
       ).status,
     ).toBe(403);
@@ -445,8 +464,9 @@ describe("the agent workspace MCP tools API", () => {
       { tool_choices: { close_issue: "ask" } },
       { tool_choices: {}, extra: 1 },
     ]) {
+      const body = { expected_tool_choices: {}, ...bad };
       expect(
-        (await call("PUT", toolsPath(), { cookie: owner, body: bad })).status,
+        (await call("PUT", toolsPath(), { cookie: owner, body })).status,
       ).toBe(400);
     }
     const huge = await call("PUT", toolsPath(), {

@@ -95,9 +95,13 @@ function actorLabel(
   // A routine's work reads as the routine's whoever the row's actor is: the
   // row names a routine only for the turn the routine's run asked for.
   if (row.routine) {
+    const { id, name } = row.routine;
+    // Without its id it is a routine of an agent this reader is not told of.
     const routine =
-      row.routine.name ??
-      t("auditLog.actor.routine", { id: short(row.routine.id) });
+      name ??
+      (id === null
+        ? t("auditLog.target.routine")
+        : t("auditLog.actor.routine", { id: short(id) }));
     return agent === null ? routine : `${routine}, ${agent}`;
   }
   if (actor.user_id) return people.get(actor.user_id) ?? actor.user_id;
@@ -132,10 +136,11 @@ function actionLabel(t: Translate, locale: Locale, row: AuditEvent): string {
  * never there or is not this reader's to see.
  */
 function targetLabel(t: Translate, row: AuditEvent): string {
-  if (row.key_revocation)
+  const { kind, id, name } = row.target;
+  // Without its id the key is not this reader's to see, named or not.
+  if (row.key_revocation && id !== null)
     return row.key_revocation.name ?? t("apiKeys.unnamed");
   if (row.renamed) return `${row.renamed.before} → ${row.renamed.after}`;
-  const { kind, id, name } = row.target;
   if (name) return name;
   // A skill has no row of its own: its id is its name.
   if (kind === "skill" && id) return id;
@@ -386,7 +391,7 @@ function Detail({
           ),
           ...item(
             "auditLog.reason.revocation",
-            row.key_revocation && (
+            row.key_revocation?.reason && (
               <Written>{row.key_revocation.reason}</Written>
             ),
           ),

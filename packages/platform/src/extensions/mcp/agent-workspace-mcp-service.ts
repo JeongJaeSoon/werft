@@ -27,6 +27,7 @@ import type {
   WorkspaceMcpServerRecord,
   WorkspaceMcpStore,
 } from "../ports/workspace-mcp-store.ts";
+import { SAVED_SINCE } from "./refusals.ts";
 import { heldToolCount } from "./server-view.ts";
 
 const refused = (field: string, reason: string) =>
@@ -45,6 +46,7 @@ const REFUSALS = {
     refused(`server_ids.${result.at}`, "server_unknown"),
   tool_unknown: (result: { tool: string }) =>
     refused(`tool_choices.${result.tool}`, "tool_unknown"),
+  stale: SAVED_SINCE,
 };
 type Refusal = keyof typeof REFUSALS;
 
@@ -65,7 +67,9 @@ function connectionOf(record: WorkspaceMcpServerRecord): AgentMcpConnection {
   // A row left by a disconnect still names the kind it had.
   const authKind = connection.state === "none" ? null : connection.authKind;
   return {
-    allowed: record.connectionLayers.includes("agent"),
+    allowed:
+      record.connectionLayers.includes("agent") &&
+      record.network !== "unchecked",
     workspace_allowed: record.connectionLayers.includes("workspace"),
     accepted_auth_kinds: record.acceptedAuthKinds,
     auth_kind: authKind,
@@ -92,6 +96,7 @@ const listOf = (
     server_id: row.serverId,
     name: row.name,
     on: row.on,
+    ...(row.unchecked ? { unchecked: true } : {}),
     state: row.state,
     connected_by:
       row.connectedBy === null
@@ -255,6 +260,7 @@ export function createAgentWorkspaceMcpService(deps: {
           agentId,
           serverId: serverId.toLowerCase(),
           blocked: names,
+          expectedBlocked: Object.keys(request.expected_tool_choices),
           userId,
           principal: caller,
         }),

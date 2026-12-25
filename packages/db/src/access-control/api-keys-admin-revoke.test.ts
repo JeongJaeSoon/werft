@@ -15,7 +15,10 @@ import {
 import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
 import { memberManageAllow } from "../testing/member-manage-allow.ts";
-import { createPostgresWorkspaceKeyStore } from "./api-keys.ts";
+import {
+  createPostgresWorkspaceKeyStore,
+  keysRevokedByAdmin,
+} from "./api-keys.ts";
 import { createPostgresAuditLogReader } from "./audit-events.ts";
 
 let client: PGlite;
@@ -197,6 +200,30 @@ test("an admin's revoke ends that one key, records the reason once and shows it 
     reason: "left on a train",
   });
   expect(rows.get(self)?.key_revocation).toBeUndefined();
+});
+
+test("only the owner is told of the keys another admin revoked, newest first", async () => {
+  const past = new Date(Date.now() - 60_000);
+  const told = async (userId: string, since = past, workspace = workspaceId) =>
+    (await keysRevokedByAdmin(db, workspace, userId, since)).map(
+      (row) => row.name,
+    );
+  for (const name of ["first", null, "second"]) {
+    await revoke(await key(member, { name }), {
+      byAdmin: { ownerUserId: member, reason: "left on a train" },
+    });
+  }
+  await revoke(await key(member, { name: "own" }), {});
+  // An admin who used the member screen on their own key knows of it.
+  await revoke(await key(admin, { name: "theirs" }), {
+    byAdmin: { ownerUserId: admin, reason: "rotated" },
+  });
+
+  expect(await told(member)).toEqual(["second", null, "first"]);
+  expect(await told(other)).toEqual([]);
+  expect(await told(admin)).toEqual([]);
+  expect(await told(member, new Date(Date.now() + 60_000))).toEqual([]);
+  expect(await told(member, past, crypto.randomUUID())).toEqual([]);
 });
 
 test("another admin revokes the primary owner's key too", async () => {

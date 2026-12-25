@@ -10,7 +10,7 @@ import {
   type WorkspaceMcpServerRecord,
   workspaceMcpAcceptedAuthKinds,
 } from "@werft-ai/platform";
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { Database } from "../../queries.ts";
 import {
@@ -41,6 +41,8 @@ export const slotOf = (
   purpose: SecretPurpose,
   subject: string,
 ): SecretSlot => ({ workspaceId, owner: ownerOf(serverId, subject), purpose });
+/** Excludes an imported server not yet connected here: nothing may use it. */
+export const checkedServer = sql`${workspaceMcpServers.network} IS DISTINCT FROM 'unchecked'`;
 /** The kinds a server row takes connections with. */
 export const acceptedOf = (server: typeof workspaceMcpServers.$inferSelect) =>
   workspaceMcpAcceptedAuthKinds(server.authKind, server.acceptedAuthKinds);
@@ -59,40 +61,6 @@ export const connectionOf = (
     eq(workspaceMcpConnections.serverId, serverId),
     eq(workspaceMcpConnections.subject, subject),
   );
-
-/** The server row of the workspace, locked, or null. */
-export async function heldServer(
-  tx: Database,
-  workspaceId: string,
-  serverId: string,
-) {
-  const [row] = await tx
-    .select()
-    .from(workspaceMcpServers)
-    .where(
-      and(
-        eq(workspaceMcpServers.workspaceId, workspaceId.toLowerCase()),
-        eq(workspaceMcpServers.id, serverId.toLowerCase()),
-        notDeleted(workspaceMcpServers),
-      ),
-    )
-    .for("update");
-  return row ?? null;
-}
-
-/** `subject`'s connection row, locked, or null. */
-export async function lockedConnection(
-  tx: Database,
-  serverId: string,
-  subject: string,
-) {
-  const [row] = await tx
-    .select()
-    .from(workspaceMcpConnections)
-    .where(connectionOf(serverId, subject))
-    .for("update");
-  return row ?? null;
-}
 
 const creator = alias(users, "workspace_mcp_creator");
 const connector = alias(users, "workspace_mcp_connector");
@@ -182,7 +150,8 @@ export async function readRecords(
     oauth: server.oauth,
     network: server.network ?? null,
     tools: server.tools.map(({ name, description }) => ({ name, description })),
-    agentTools: agentTools.get(server.id) ?? [],
+    agentTools: agentTools.get(server.id)?.tools ?? [],
+    agentToolsWhole: agentTools.get(server.id)?.whole ?? false,
     toolsUnlistable: server.toolsUnlistable,
     toolsSkipped: server.toolsSkipped,
     toolsIncomplete: server.toolsIncomplete,

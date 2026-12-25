@@ -513,7 +513,12 @@ export function createMemorySlackAppStore(input: {
         updatedAt: now,
       };
       rows.set(row.id, row);
-      return { outcome: "begun", app: record(row), workspaceName };
+      return {
+        outcome: "begun",
+        app: record(row),
+        workspaceName,
+        workspaceSlug: workspaceName.toLowerCase(),
+      };
     },
     async finishCreate(finish) {
       if (faults.finishCreate > 0) {
@@ -695,6 +700,7 @@ export function createMemorySlackAppStore(input: {
         },
         botToken,
         botTokenUnreadable,
+        lastNotice: null,
         receiptId,
       };
     },

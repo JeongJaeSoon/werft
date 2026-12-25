@@ -52,6 +52,21 @@ export type ArchiveObjectStore = {
   get(key: string, version?: string): Promise<Uint8Array | undefined>;
 };
 
+// The newest event in stream order (ids are commit order within a session),
+// one index probe where max(created_at) visited every event of every listed
+// session; with none left in events, the last archived one. Qualified by
+// hand: drizzle renders a single-table select's columns bare, and a bare
+// "id" here would be the event's.
+export const LAST_EVENT_AT = sql<Date | null>`coalesce((
+  SELECT e.created_at FROM ${events} e
+  WHERE e.session_id = ${sessions}.id
+  ORDER BY e.id DESC LIMIT 1
+), (
+  SELECT a.last_created_at FROM ${sessionEventArchives} a
+  WHERE a.session_id = ${sessions}.id
+  ORDER BY a.from_id DESC LIMIT 1
+))`.mapWith(events.createdAt);
+
 /** What reading an archived chunk needs. */
 export type ArchivedEventSource = Pick<ArchiveObjectStore, "get">;
 
@@ -269,7 +284,10 @@ function settled(sessionId: SQL, cap: number): SQL {
     sql`, `,
   );
   return sql`NOT EXISTS (SELECT 1 FROM ${turns} t
-      WHERE t.session_id = ${sessionId} AND t.status IN (${sqlLiterals(UNSETTLED_TURN_STATUSES)}))
+      WHERE t.session_id = ${sessionId} AND t.status IN (${sqlLiterals(UNSETTLED_TURN_STATUSES)})
+        -- No one decides an unknown outcome on a closed session.
+        AND NOT (t.status = 'outcome_unknown' AND EXISTS (SELECT 1 FROM ${sessions} c
+          WHERE c.id = t.session_id AND c.admission_state = 'closed')))
     AND NOT EXISTS (SELECT 1 FROM ${pendingRequests} r
       WHERE r.session_id = ${sessionId} AND r.resolved_at IS NULL)
     AND NOT EXISTS (SELECT 1 FROM ${pushRequests} p

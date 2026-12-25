@@ -414,6 +414,8 @@ export type SurfaceOutboxBody = {
   binding_id?: string;
   /** On the `failure_notice` line of a wait just armed: the wait its [Turn off] names. */
   wait_id?: WaitId;
+  /** The line ends in a link to its row's session. */
+  opens_session?: true;
   /**
    * On an `agent_admin_dm` that a repository file turned Docker on: the agent
    * its [Block] names and its link opens.
@@ -607,9 +609,14 @@ export type SurfaceUnansweredTurn = SurfaceLinkedTurnTarget & {
   sessionPaused?: boolean;
   /**
    * The turn's outcome is unknown and its session has no committed
-   * checkpoint: its notice offers start_fresh, which runs the turn again.
+   * checkpoint: the thread's next message starts it over, as its notice says.
    */
   startFreshOffered?: boolean;
+  /**
+   * Of the first answer of a session started over: whether what the attempt
+   * before it did outside is unknown. Null or absent for any other turn.
+   */
+  startedOver?: { outsideUnknown: boolean } | null;
   /**
    * Of a turn whose worker went away: `again`, its input runs again by
    * itself, so its notice says that in place of [Continue]; `gave_up`, the
@@ -806,7 +813,8 @@ export type SurfaceProgressDue = SurfaceLinkedTurnTarget & {
  * decision, numbered by its last turn. Each is said once.
  */
 export type SurfaceWorkReportDue = SurfaceLinkedTurnTarget & {
-  report: "started" | "needs_input" | "recovery";
+  /** `unanswered`: the thread's next message starts the session over. */
+  report: "started" | "needs_input" | "recovery" | "unanswered";
   /** Null for `started`. */
   turnId: number | null;
   /** For `needs_input`, the requests that turn has asked; else null. */
@@ -1270,9 +1278,12 @@ export interface SurfaceOutboxStore {
    * Closes, oldest first and at most `limit`, the open links of closed
    * sessions that are owed nothing more (their last report is in), revoked
    * ones aside: `completed` after the owner's close, else `abandoned`.
-   * Returns links closed.
+   * `ended_by_person`: only of those a person ended. Returns links closed.
    */
-  closeFinishedLinks(limit: number): Promise<number>;
+  closeFinishedLinks(
+    limit: number,
+    which?: "all" | "ended_by_person",
+  ): Promise<number>;
   /**
    * Linked turns past the link's mark, asked from the web or the API after
    * the link, with no `instruction` row yet; neither cancelled nor

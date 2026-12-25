@@ -91,7 +91,7 @@ export const auditEventSchema = z
       .strict()
       .meta({
         description:
-          "What the row is about: a decision's resource, or what a receipt's `target_ref` names (`session`, a resource kind, or `user`). No `id` for who is not told of its agent.",
+          "What the row is about: a decision's resource, or what a receipt's `target_ref` names (`session`, a resource kind, or `user`). No `id` for who is not told of its agent, or may not list the member's key it is.",
       }),
     turn_id: z.number().int().positive().optional().meta({
       description:
@@ -128,10 +128,10 @@ export const auditEventSchema = z
       }),
     routine: z
       .object({
-        id: z.uuid(),
+        id: z.uuid().nullable(),
         name: z.string().nullable().meta({
           description:
-            "The routine's name now; null when the routine no longer exists, which leaves its `id` alone.",
+            "The routine's name now. Null when the routine no longer exists, which leaves its `id` alone, and, with no `id` either, for who is not told of its agent.",
         }),
       })
       .strict()
@@ -141,12 +141,12 @@ export const auditEventSchema = z
           "Only on a `call_mcp` or `request_push` receipt of a routine's work, a turn its run asked for or the agent's own turn after it: the routine, so a screen reads \"routine, agent\" whoever else the row names. The agent is `actor.agent_id`. Absent from a server older than the field, from a turn a person sent directly, and from the agent's own turn after a person's word.",
       }),
     key_revocation: z
-      .object({ name: z.string().nullable(), reason: z.string() })
+      .object({ name: z.string().nullable(), reason: z.string().nullable() })
       .strict()
       .optional()
       .meta({
         description:
-          "Only on the `revoke_api_key` receipt of an admin revoking a member's key: the key's name and the reason given.",
+          "Only on the `revoke_api_key` receipt of an admin revoking a member's key: the key's name and the reason given. The name is null for a key without one. Both are null, with no `target.id` either, for who may not list that member's keys.",
       }),
     egress_block: z.literal(true).optional().meta({
       description:

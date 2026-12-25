@@ -31,9 +31,7 @@ import {
 } from "../conversations/index.ts";
 import {
   createPostgresMemoryStore,
-  createPostgresSessionControl,
   createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
-  createPostgresTurnInterrupts,
 } from "../index.ts";
 import { createPostgresMemoryAccessStore } from "../memory/access-settings.ts";
 import { createMemoryStoreWith } from "../memory/memory-store.ts";
@@ -148,6 +146,7 @@ function gatewayAt(
             routineOn: async () => false,
             askerKind: async () => "unknown",
             notices: slackSessionThreadNotices,
+            stoppedOutside: async () => {},
             routineRunTokensDue: async () => () => false,
           }),
         }),
@@ -1817,16 +1816,12 @@ describe(`what a turn hands in at its end (${ENGINE})`, () => {
   });
 
   test.each(
-    (["retry", "start_fresh"] as const).flatMap((again) =>
-      (["team", "beside", "another session's"] as const).flatMap((who) =>
-        (["listed", "not listed"] as const).map(
-          (list) => [again, who, list] as const,
-        ),
-      ),
+    (["team", "beside", "another session's"] as const).flatMap((who) =>
+      (["listed", "not listed"] as const).map((list) => [who, list] as const),
     ),
   )(
-    "a turn run again by %s is judged by the authors of its posts: %s, %s",
-    async (again, who, list) => {
+    "a turn run again is judged by the authors of its posts: %s, %s",
+    async (who, list) => {
       const gateway = gatewayAt();
       const elsewhere = await noted(gateway);
       const [another] = await db
@@ -1905,41 +1900,8 @@ describe(`what a turn hands in at its end (${ENGINE})`, () => {
             eq(schema.workerCredentials.purpose, "egress_report"),
           ),
         );
-      const { turn_id } = await handOut(gateway, worker);
-      if (again === "start_fresh") {
-        // A person asked for the stop, so nothing runs it again by itself.
-        const asked = await createPostgresTurnInterrupts(db).interruptAtomic({
-          principal: OWNER,
-          sessionId,
-          idempotencyKey: crypto.randomUUID(),
-          payloadHash: crypto.randomUUID(),
-          targetTurnId: turn_id,
-        });
-        expect(asked.outcome).toBe("accepted");
-      }
+      await handOut(gateway, worker);
       await confirmExecutionGone(db, worker.executionId);
-      if (again === "start_fresh") {
-        const [held] = await db
-          .select({ revision: sessions.revision })
-          .from(sessions)
-          .where(eq(sessions.id, sessionId));
-        const decided = await createPostgresSessionControl(
-          db,
-        ).decideRecoveryAtomic({
-          principal: OWNER,
-          sessionId,
-          idempotencyKey: crypto.randomUUID(),
-          payloadHash: crypto.randomUUID(),
-          decision: {
-            decision: "start_fresh",
-            expected_revision: held?.revision ?? -1,
-            target_turn_id: turn_id,
-            reason: "no save point",
-          },
-          now: new Date(),
-        });
-        expect(decided.outcome).toBe("accepted");
-      }
       await db
         .update(sessions)
         .set({ restoreRetryAt: null })

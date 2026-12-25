@@ -1,6 +1,10 @@
-import type {
-  WorkspaceMcpHeldToolList,
-  WorkspaceMcpToolRules,
+import {
+  savedToolWords,
+  toolListIsWhole,
+  type WorkspaceMcpHeldToolList,
+  type WorkspaceMcpListedTools,
+  type WorkspaceMcpServerStore,
+  type WorkspaceMcpToolRules,
 } from "@werft-ai/platform";
 import { and, asc, eq, inArray, like } from "drizzle-orm";
 import type { Database } from "../../queries.ts";
@@ -86,13 +90,16 @@ export function listedTo<Row extends ListColumns>(
 /**
  * The tools each server lists to agents' own connections (`agentSubject`'s
  * alone when given) and not to the workspace's, by server id. One is marked
- * read-only when every connection it is listed to marks it.
+ * read-only when every connection it is listed to marks it. `whole` when each
+ * of those connections stands and its list was read to the end.
  */
 export async function agentOnlyToolsOf(
   db: Database,
   servers: readonly { id: string; tools: readonly { name: string }[] }[],
   agentSubject?: string,
-): Promise<Map<string, WorkspaceMcpHeldToolList["tools"]>> {
+): Promise<
+  Map<string, { tools: WorkspaceMcpHeldToolList["tools"]; whole: boolean }>
+> {
   const { serverId, subject, state, generation, toolList } =
     workspaceMcpConnections;
   const connections =
@@ -117,9 +124,13 @@ export async function agentOnlyToolsOf(
     servers.map((server) => {
       const shared = new Set(server.tools.map(({ name }) => name));
       const own = new Map<string, WorkspaceMcpHeldToolList["tools"][number]>();
+      let whole = true;
       for (const connection of connections) {
         if (connection.serverId !== server.id) continue;
-        for (const tool of heldToolListOf(connection)?.tools ?? []) {
+        if (connection.state === "none") continue;
+        const list = heldToolListOf(connection);
+        whole &&= connection.state === "active" && list?.incomplete === null;
+        for (const tool of list?.tools ?? []) {
           if (shared.has(tool.name)) continue;
           const seen = own.get(tool.name) ?? tool;
           own.set(tool.name, {
@@ -128,9 +139,96 @@ export async function agentOnlyToolsOf(
           });
         }
       }
-      return [server.id, [...own.values()]];
+      return [server.id, { tools: [...own.values()], whole }];
     }),
   );
+}
+
+/**
+ * What a save of the server's tool rules comes to: the words it keeps, and
+ * its receipt's `result`, null when it changes nothing. `dropped_allows`
+ * names the tools whose allow went because the server lists them no more, to
+ * the workspace's connection or to an agent's own.
+ */
+export async function toolRulesSave(
+  tx: Database,
+  server: typeof workspaceMcpServers.$inferSelect,
+  connection: typeof workspaceMcpConnections.$inferSelect,
+  input: Pick<
+    Parameters<WorkspaceMcpServerStore["setToolRules"]>[0],
+    "toolDefault" | "choices" | "expected"
+  >,
+) {
+  const agents = (await agentOnlyToolsOf(tx, [server])).get(server.id);
+  const listed = new Set(
+    [...server.tools, ...(agents?.tools ?? [])].map((tool) => tool.name),
+  );
+  const { stale, words, dropped } = savedToolWords({
+    listed,
+    whole: toolListIsWhole(server, connection) && agents?.whole === true,
+    stored: server.toolChoices,
+    expected: input.expected.choices,
+    next: input.choices,
+  });
+  if (stale || server.toolDefault !== input.expected.toolDefault) {
+    return { outcome: "stale" as const };
+  }
+  const unknown = Object.keys(input.choices)
+    .sort()
+    .find((name) => !listed.has(name));
+  if (unknown !== undefined) {
+    return { outcome: "tool_unknown" as const, tool: unknown };
+  }
+  const after = { tool_default: input.toolDefault, tool_choices: words };
+  const before = {
+    tool_default: server.toolDefault,
+    tool_choices: Object.fromEntries(
+      Object.keys(server.toolChoices)
+        .sort()
+        .map((name) => [name, server.toolChoices[name]]),
+    ),
+  };
+  return {
+    outcome: "saved" as const,
+    words,
+    result:
+      JSON.stringify(before) === JSON.stringify(after)
+        ? null
+        : {
+            server_id: server.id,
+            name: server.name,
+            before,
+            after,
+            ...(dropped.length > 0 && { dropped_allows: dropped }),
+          },
+  };
+}
+
+/**
+ * The words an imported server keeps once connecting it read its tools, as a
+ * save would keep them, and what its receipt says of the allows that went.
+ */
+export function importedToolWords(
+  stored: Readonly<Record<string, string>>,
+  listed: WorkspaceMcpListedTools,
+) {
+  const names = new Set(listed.tools.map((tool) => tool.name));
+  const { words, dropped } = savedToolWords({
+    listed: names,
+    whole: toolListIsWhole(
+      { toolsReadAt: listed.readAt, toolsIncomplete: listed.incomplete },
+      { state: "active" },
+    ),
+    stored,
+    expected: stored,
+    next: Object.fromEntries(
+      Object.entries(stored).filter(([name]) => names.has(name)),
+    ),
+  });
+  return {
+    toolChoices: words,
+    receipt: dropped.length > 0 ? { dropped_allows: dropped } : {},
+  };
 }
 
 /** The tools agent admins blocked for the agent, by server id. */

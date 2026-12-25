@@ -36,14 +36,12 @@ import {
   SESSION_LINK_ROLE_VALUES,
   SESSION_LINK_VISIBILITY_VALUES,
   type SessionLinkReportMode,
-  SLACK_APP_APPROVAL_RETURN_VALUES,
   SLACK_APP_KIND_VALUES,
   SLACK_APP_STATE_VALUES,
   SLACK_INBOUND_DROP_REASON_VALUES,
   SLACK_INBOUND_EVENT_STATUS_VALUES,
   SLACK_MANIFEST_SYNC_ERROR_VALUES,
   SLACK_SURFACE_ACTION_VALUES,
-  type SlackAppApprovalReturn,
   type SlackAppKind,
   type SlackAppState,
   type SlackInboundDropFields,
@@ -98,7 +96,7 @@ import {
   users,
   workspaces,
 } from "../schema.ts";
-import { bytea, sqlList, textArrayLiteral } from "../schema-shared.ts";
+import { sqlList, textArrayLiteral } from "../schema-shared.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 
 /**
@@ -142,7 +140,15 @@ export const slackInstallations = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
+    /** The latest check that found it working; moves with each one. */
     verifiedAt: timestamp("verified_at", { withTimezone: true }),
+    /**
+     * When it last became `verified` from anything else. Null on installs
+     * made before it was recorded.
+     */
+    connectedAt: timestamp("connected_at", { withTimezone: true }),
+    /** Who installed the workspace's own app; null on an agent's app. */
+    connectedBy: uuid("connected_by"),
     revokedAt: timestamp("revoked_at", { withTimezone: true }),
   },
   (table) => [
@@ -373,41 +379,6 @@ export const slackApps = pgTable(
     check(
       "slack_apps_created_check",
       sql`${table.state} NOT IN ('created', 'deleting', 'deleted') OR (${table.appId} IS NOT NULL AND ${table.clientId} IS NOT NULL)`,
-    ),
-  ],
-);
-
-/**
- * Install links in flight: the sha256 of each OAuth `state`, never the
- * value, with who may complete it for which agent's app. A row is deleted
- * when the link is completed, whatever the outcome, or once it expired.
- */
-export const slackInstallStates = pgTable(
-  "slack_install_states",
-  {
-    stateHash: bytea("state_hash").primaryKey(),
-    workspaceId: uuid("workspace_id")
-      .notNull()
-      .references(() => workspaces.id),
-    agentId: uuid("agent_id").notNull(),
-    slackAppId: uuid("slack_app_id")
-      .notNull()
-      .references(() => slackApps.id),
-    actorUserId: uuid("actor_user_id").notNull(),
-    teamId: text("team_id").notNull(),
-    redirectUrl: text("redirect_url").notNull(),
-    /** The screen an approval was started from; null for a first install. */
-    returnTo: text("return_to").$type<SlackAppApprovalReturn>(),
-    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
-    createdAt: timestamp("created_at", { withTimezone: true })
-      .notNull()
-      .defaultNow(),
-  },
-  (table) => [
-    index("slack_install_states_expires_idx").on(table.expiresAt),
-    check(
-      "slack_install_states_return_to_check",
-      sql`${table.returnTo} IS NULL OR ${table.returnTo} IN (${sql.raw(sqlList(SLACK_APP_APPROVAL_RETURN_VALUES))})`,
     ),
   ],
 );
@@ -992,15 +963,15 @@ export const conversationJudgments = pgTable(
       sql`${table.slackTeamId} ~ '^[A-Za-z0-9_-]{1,64}$' AND ${table.slackChannelId} ~ '^[A-Za-z0-9_-]{1,64}$' AND CASE WHEN ${table.outcome} = 'voided' THEN cardinality(${table.refs}) = 0 AND ${table.sources} IS NULL AND ${table.inputId} IS NULL ELSE cardinality(${table.refs}) >= 1 END`,
     ),
     // Judged all at once, and a reason of the outcome's own set: the model's
-    // six for a judged one, which alone may speak, or a target reason for a
-    // judged `quiet`. A voided one keeps no decision and, above, no place of
+    // six for a judged one, or a target reason for a judged `quiet`. Of the
+    // rest only a reply whose judgment could not be read may speak. A voided one keeps no decision and, above, no place of
     // what it read.
     check(
       "conversation_judgments_verdict_check",
       sql`CASE ${table.outcome}
         WHEN 'judged' THEN ${table.decision} IN (${sql.raw(sqlList(M1_DECISION_VALUES))}) AND (${table.reason} IN (${sql.raw(sqlList(M1_MODEL_REASON_VALUES))}) OR (${table.decision} = 'quiet' AND ${table.reason} IN (${sql.raw(sqlList(JUDGMENT_TARGET_REASON_VALUES))})))
         WHEN 'not_called' THEN ${table.decision} = 'quiet' AND ${table.reason} IN (${sql.raw(sqlList(JUDGMENT_NOT_CALLED_REASON_VALUES))})
-        WHEN 'failed' THEN ${table.decision} = 'quiet' AND ${table.reason} IN (${sql.raw(sqlList(JUDGMENT_FAILED_REASON_VALUES))})
+        WHEN 'failed' THEN ${table.reason} IN (${sql.raw(sqlList(JUDGMENT_FAILED_REASON_VALUES))}) AND (${table.decision} = 'quiet' OR (${table.decision} = 'speak' AND ${table.reason} = 'malformed' AND ${table.grade} IN ('m1', 'm1_engaged')))
         WHEN 'voided' THEN ${table.decision} IS NULL AND ${table.reason} IN (${sql.raw(sqlList(JUDGMENT_VOIDED_REASON_VALUES))})
         ELSE ${table.outcome} IS NULL AND ${table.decision} IS NULL AND ${table.reason} IS NULL
       END AND (${table.outcome} IS NULL) = (${table.judgedAt} IS NULL)`,
@@ -1027,7 +998,7 @@ export const conversationJudgments = pgTable(
     // turn and its end follow from that alone.
     check(
       "conversation_judgments_answer_check",
-      sql`(${table.targetTs} IS NULL OR (${table.outcome} = 'judged' AND ${table.decision} = 'speak' AND ${table.targetTs} = ANY(${table.refs})) IS TRUE) AND (${table.turnId} IS NULL OR ${table.targetTs} IS NOT NULL) AND (${table.answer} IS NULL OR (${table.targetTs} IS NOT NULL AND ${table.answer} IN (${sql.raw(sqlList(JUDGMENT_ANSWER_VALUES))})))`,
+      sql`(${table.targetTs} IS NULL OR (${table.outcome} IN ('judged', 'failed') AND ${table.decision} = 'speak' AND ${table.targetTs} = ANY(${table.refs})) IS TRUE) AND (${table.turnId} IS NULL OR ${table.targetTs} IS NOT NULL) AND (${table.answer} IS NULL OR (${table.targetTs} IS NOT NULL AND ${table.answer} IN (${sql.raw(sqlList(JUDGMENT_ANSWER_VALUES))})))`,
     ),
     // `btw` and `tell` are a reply of work going on's; `start`, a reply of a
     // thread with an open proposal, the agent's took-part grade.

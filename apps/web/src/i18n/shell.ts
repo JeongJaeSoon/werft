@@ -70,6 +70,21 @@ export const shellKo = {
     "Slack에서 계정을 확인하지 못했습니다. 워크스페이스 어드민에게 Slack 연결을 확인해 달라고 알려 주세요.",
   "shell.primaryOwner": "이 워크스페이스의 프라이머리 오너가 되었습니다.",
   "shell.primaryOwner.close": "닫기",
+  "shell.ownerGiven.password":
+    "{when}에 프라이머리 오너를 {name} 님에게 넘겼습니다. 내가 하지 않았다면 바로 비밀번호를 바꾸고 다른 어드민에게 알리세요.",
+  "shell.ownerGiven.sso":
+    "{when}에 프라이머리 오너를 {name} 님에게 넘겼습니다. 내가 하지 않았다면 바로 로그인 서비스의 계정을 확인하고 다른 어드민에게 알리세요.",
+  "shell.ownerGiven.close": "닫기",
+  "shell.slackEnded.person":
+    "{when}에 {name} 님이 Slack에서 Werft 앱을 해제했습니다. 앱이 없는 동안 보안 알림은 콘솔에만 보입니다.",
+  "shell.slackEnded.slack":
+    "{when}에 Slack의 Werft 앱 연결이 끊긴 것을 확인했습니다. 앱이 없는 동안 보안 알림은 콘솔에만 보입니다.",
+  "shell.slackEnded.open": "Slack 설정 보기",
+  "shell.slackEnded.close": "닫기",
+  "shell.keysRevoked.one": "관리자가 내 API 키를 폐기했습니다: {name}",
+  "shell.keysRevoked.many": "관리자가 내 API 키 {count}개를 폐기했습니다.",
+  "shell.keysRevoked.open": "내 API 키 보기",
+  "shell.keysRevoked.close": "닫기",
   "shell.lostCheckpoints.closeFailed": "닫지 못했습니다.",
 };
 
@@ -148,6 +163,21 @@ export const shellEn: Record<keyof typeof shellKo, string> = {
     "We couldn't check your account in Slack. Ask a workspace admin to check the Slack connection.",
   "shell.primaryOwner": "You are now the primary owner of this workspace.",
   "shell.primaryOwner.close": "Close",
+  "shell.ownerGiven.password":
+    "You transferred the primary owner role to {name} on {when}. If this wasn't you, change your password now and tell another admin.",
+  "shell.ownerGiven.sso":
+    "You transferred the primary owner role to {name} on {when}. If this wasn't you, check your account at the sign-in service now and tell another admin.",
+  "shell.ownerGiven.close": "Close",
+  "shell.slackEnded.person":
+    "{name} disconnected the Werft app from Slack on {when}. While there is no app, security notices show only in the console.",
+  "shell.slackEnded.slack":
+    "The Werft app was found disconnected in Slack on {when}. While there is no app, security notices show only in the console.",
+  "shell.slackEnded.open": "See Slack settings",
+  "shell.slackEnded.close": "Close",
+  "shell.keysRevoked.one": "An admin revoked your API key: {name}",
+  "shell.keysRevoked.many": "An admin revoked {count} of your API keys.",
+  "shell.keysRevoked.open": "See my API keys",
+  "shell.keysRevoked.close": "Close",
   "shell.lostCheckpoints.closeFailed": "Could not close it.",
 };
 
@@ -226,5 +256,21 @@ export const shellJa: Record<keyof typeof shellKo, string> = {
   "shell.primaryOwner":
     "このワークスペースのプライマリーオーナーになりました。",
   "shell.primaryOwner.close": "閉じる",
+  "shell.ownerGiven.password":
+    "{when}にプライマリーオーナーを{name} さんに譲渡しました。心当たりがない場合は、すぐにパスワードを変更し、別の管理者に知らせてください。",
+  "shell.ownerGiven.sso":
+    "{when}にプライマリーオーナーを{name} さんに譲渡しました。心当たりがない場合は、すぐにログインサービスのアカウントを確認し、別の管理者に知らせてください。",
+  "shell.ownerGiven.close": "閉じる",
+  "shell.slackEnded.person":
+    "{when}に{name} さんが Slack から Werft アプリを解除しました。アプリがない間、セキュリティ通知はコンソールにのみ表示されます。",
+  "shell.slackEnded.slack":
+    "{when}に Slack の Werft アプリの連携が切れていることを確認しました。アプリがない間、セキュリティ通知はコンソールにのみ表示されます。",
+  "shell.slackEnded.open": "Slack 設定を見る",
+  "shell.slackEnded.close": "閉じる",
+  "shell.keysRevoked.one": "管理者があなたの API キーを失効しました: {name}",
+  "shell.keysRevoked.many":
+    "管理者があなたの API キー {count} 件を失効しました。",
+  "shell.keysRevoked.open": "自分の API キーを見る",
+  "shell.keysRevoked.close": "閉じる",
   "shell.lostCheckpoints.closeFailed": "閉じられませんでした。",
 };

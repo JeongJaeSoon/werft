@@ -2,6 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import {
   type AgentId,
   type CompleteWorkspaceMcpOAuthRequest,
+  type ConnectWorkspaceMcpServerRequest,
   type CreateWorkspaceMcpServerRequest,
   type DeleteWorkspaceMcpServerResponse,
   type DisconnectPersonalMcpConnectionResponse,
@@ -22,6 +23,7 @@ import {
   type UserId,
   WORKSPACE_MCP_OAUTH_FLOW_TTL_SECONDS,
   WORKSPACE_MCP_RESERVED_NAMES,
+  WORKSPACE_MCP_URL_MAX,
   type WorkspaceMcpServer,
   type WorkspaceMcpServerList,
 } from "@werft-ai/contracts";
@@ -42,8 +44,10 @@ import {
   type ManagerCheck,
   WORKSPACE_MCP_WORKSPACE,
   type WorkspaceMcpCredential,
+  type WorkspaceMcpListedTools,
   type WorkspaceMcpNetwork,
   type WorkspaceMcpOAuthPin,
+  type WorkspaceMcpRecordNetwork,
   type WorkspaceMcpRevocation,
   type WorkspaceMcpServerNetwork,
   type WorkspaceMcpServerRecord,
@@ -59,6 +63,7 @@ import {
   notDone,
   refused,
   remoteCall,
+  SAVED_SINCE,
 } from "./refusals.ts";
 import {
   authorizationUrl,
@@ -73,6 +78,7 @@ import {
   type WorkspaceMcpRemoteDeps,
   WorkspaceMcpRemoteError,
 } from "./remote.ts";
+import { mcpAddressUnfinished, mcpAddressWithQuery } from "./server-shape.ts";
 import {
   personalMcpConnectionViewOf,
   workspaceMcpServerViewOf,
@@ -125,6 +131,21 @@ export type WorkspaceMcpServiceDeps = {
   newId?: () => string;
 };
 
+const UNCHECKED = () =>
+  refused(
+    "connection_unchecked",
+    "A workspace manager has to connect this server first: its address is not checked in this installation yet",
+  );
+
+/** Where a server's requests go: the check under way for an unchecked one. */
+const reached = (server: WorkspaceMcpServerRecord) => ({
+  url: server.url,
+  network:
+    server.network === "unchecked"
+      ? (server.oauth?.checked?.network ?? null)
+      : server.network,
+});
+
 /**
  * Who writes which connection: an admin the workspace's, an agent's manager
  * the agent's, a person their own.
@@ -169,10 +190,27 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
     return { principal: caller, actorUserId: userId };
   }
 
-  async function existing(caller: Caller, serverId: string) {
-    const record = await store.get(caller.ownerId, serverId);
+  async function existing(
+    caller: Caller,
+    serverId: string,
+    subject?: WorkspaceMcpSubject,
+  ) {
+    const record = await store.get(caller.ownerId, serverId, subject);
     if (record === null) throw NOT_FOUND();
     return record;
+  }
+
+  async function existingChecked(...of: Parameters<typeof existing>) {
+    const record = await existing(...of);
+    if (record.network === "unchecked") throw UNCHECKED();
+    return record;
+  }
+
+  // For a write whose store judges who may see the server: a missing one is
+  // left to it.
+  async function refuseUnchecked(caller: Caller, serverId: string) {
+    const record = await store.get(caller.ownerId, serverId);
+    if (record?.network === "unchecked") throw UNCHECKED();
   }
 
   function oauthOf(record: WorkspaceMcpServerRecord): WorkspaceMcpOAuthPin {
@@ -185,7 +223,7 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
 
   /** The server's OAuth metadata as discovery reads it now, to pin. */
   async function discoveredPin(
-    server: { url: string; network: WorkspaceMcpNetwork | null },
+    server: { url: string; network: WorkspaceMcpRecordNetwork },
     scope?: string,
   ): Promise<WorkspaceMcpOAuthPin> {
     const found = await remoteCall(() =>
@@ -224,6 +262,7 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
   async function answerTaken(
     saved: Awaited<ReturnType<typeof store.setAcceptedAuthKinds>>,
   ): Promise<PutWorkspaceMcpAcceptedAuthKindsResponse> {
+    if (saved.outcome === "stale") throw SAVED_SINCE();
     if (saved.outcome === "would_disconnect") {
       throw new SessionServiceError(
         "BAD_REQUEST",
@@ -254,7 +293,7 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
   /** Best effort, after the commit that took the token out. */
   async function revoke(
     revocation: WorkspaceMcpRevocation | null,
-    server: { url: string; network: WorkspaceMcpNetwork | null } | null,
+    server: { url: string; network: WorkspaceMcpRecordNetwork } | null,
   ): Promise<boolean | null> {
     if (revocation === null || revocation.oauth.revocationEndpoint === null)
       return null;
@@ -518,6 +557,115 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
       }
     },
 
+    /**
+     * Connects an imported server to this installation by the steps
+     * registering takes. It stays unchecked, and unused, until the last one:
+     * a sign-in finishes it through the OAuth routes.
+     */
+    async connect(
+      caller: Caller,
+      serverId: string,
+      body: ConnectWorkspaceMcpServerRequest,
+    ): Promise<WorkspaceMcpServer> {
+      const check = await manager(caller);
+      const record = await existing(caller, serverId);
+      if (record.network !== "unchecked") {
+        throw refused("already_checked", "The server is connected already");
+      }
+      const { url_query } = body;
+      if (url_query === undefined && mcpAddressUnfinished(record.url)) {
+        throw refused(
+          "address_unfinished",
+          "The settings file did not carry what follows the ? of this server's address; send it as url_query, empty when there is none",
+        );
+      }
+      const url =
+        url_query === undefined
+          ? record.url
+          : mcpAddressWithQuery(record.url, url_query);
+      if (url.length > WORKSPACE_MCP_URL_MAX) {
+        throw refused("url_invalid", "The URL is too long");
+      }
+      const { acceptedAuthKinds: kinds } = record;
+      const open = record.authKind === "none";
+      if (!open && kinds.length === 0) {
+        throw refused(
+          "auth_kind_unsupported",
+          "This release does not support the server's authentication; delete the server, or upgrade",
+        );
+      }
+      checkUrl(url);
+      const network = await judgedNetwork(
+        url,
+        body.acknowledge_private === true,
+      );
+      const server = { url, network };
+      let oauth: WorkspaceMcpOAuthPin | null = null;
+      if (kinds.includes("oauth")) {
+        const found = await discoveredPin(server);
+        const held = record.oauth;
+        oauth = {
+          ...found,
+          client: held?.issuer === found.issuer ? held.client : null,
+        };
+      }
+      const asWorkspace = open || record.connectionLayers.includes("workspace");
+      const given = open ? null : (body.token ?? null);
+      if (given !== null) {
+        if (!asWorkspace) throw LAYER_OFF(WORKSPACE_MCP_WORKSPACE);
+        if (!kinds.includes("bearer")) {
+          throw refused(
+            "not_bearer",
+            "This server signs in with OAuth and takes nothing typed in",
+          );
+        }
+      } else if (asWorkspace && !open) {
+        if (oauth === null) {
+          throw refused(
+            "token_required",
+            "Connecting this server needs its key",
+          );
+        }
+        const pinned = await store.pinCheck({
+          ...check,
+          workspaceId: record.workspaceId,
+          serverId: record.id,
+          url,
+          oauth: { ...oauth, checked: { network } },
+        });
+        if (pinned.outcome !== "pinned") {
+          if (pinned.outcome === "already_checked") throw CONNECTION_CHANGED();
+          throw notDone(pinned.outcome);
+        }
+        return view(pinned.record);
+      }
+      const listed = asWorkspace
+        ? await remoteCall(() =>
+            listTools(remoteFor(server), {
+              url,
+              serverName: record.name,
+              token: given,
+              now,
+            }),
+          )
+        : null;
+      const saved = await store.finishCheck({
+        ...check,
+        workspaceId: record.workspaceId,
+        serverId: record.id,
+        url,
+        network,
+        oauth,
+        bearerToken: given,
+        listed: listed === null ? null : { ...listed, readAt: now() },
+      });
+      if (saved.outcome !== "checked") {
+        if (saved.outcome === "already_checked") throw CONNECTION_CHANGED();
+        throw notDone(saved.outcome);
+      }
+      return view(saved.record);
+    },
+
     async delete(
       caller: Caller,
       serverId: string,
@@ -541,6 +689,7 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
       body: PutWorkspaceMcpBearerTokenRequest,
     ): Promise<WorkspaceMcpServer> {
       const check = await manager(caller);
+      await refuseUnchecked(caller, serverId);
       const result = await store.setBearerToken({
         ...check,
         workspaceId: caller.ownerId,
@@ -574,7 +723,11 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
       body: PutWorkspaceMcpOAuthClientRequest,
     ): Promise<WorkspaceMcpServer> {
       const check = await manager(caller);
-      const pin = oauthOf(await existing(caller, serverId));
+      const record = await existing(caller, serverId);
+      if (record.network === "unchecked" && !record.oauth?.checked) {
+        throw UNCHECKED();
+      }
+      const pin = oauthOf(record);
       const clientSecret = body.client_secret ?? null;
       const result = await store.setOAuthClient({
         ...check,
@@ -603,6 +756,7 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
       body: PutWorkspaceMcpBearerTokenRequest,
       { check, subject }: Writer,
     ): Promise<WorkspaceMcpServerRecord> {
+      await refuseUnchecked(caller, serverId);
       const result = await store.setBearerToken({
         ...check,
         subject,
@@ -630,6 +784,12 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
       { check, subject }: Writer,
     ): Promise<StartWorkspaceMcpOAuthResponse> {
       const server = await existing(caller, serverId);
+      if (
+        server.network === "unchecked" &&
+        (subject.kind !== "workspace" || !server.oauth?.checked)
+      ) {
+        throw UNCHECKED();
+      }
       const pin = oauthOf(server);
       // Before a client is registered at the authorization server for it.
       if (!server.connectionLayers.includes(subject.kind)) {
@@ -649,7 +809,7 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
           );
         }
         registered = await remoteCall(() =>
-          registerClient(remoteFor(server), pin, callback),
+          registerClient(remoteFor(reached(server)), pin, callback),
         );
         client = registered.client;
       }
@@ -696,7 +856,7 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
       serverId: string,
       body: CompleteWorkspaceMcpOAuthRequest,
       { check, subject }: Writer,
-    ): Promise<WorkspaceMcpServerRecord> {
+    ): Promise<{ record: WorkspaceMcpServerRecord; toolsRead: boolean }> {
       const flowGone = () =>
         refused(
           "oauth_state_invalid",
@@ -706,7 +866,18 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
       if (flow === null) throw flowGone();
       const server = await store.get(caller.ownerId, serverId);
       if (server === null) throw flowGone();
-      const serverRemote = remoteFor(server);
+      const unchecked = server.network === "unchecked";
+      // Judged again: the name may resolve elsewhere than when asked.
+      let network: WorkspaceMcpNetwork | null = null;
+      if (unchecked) {
+        const asked = server.oauth?.checked;
+        if (subject.kind !== "workspace" || !asked) throw UNCHECKED();
+        checkUrl(server.url);
+        network = await judgedNetwork(server.url, asked.network === "private");
+      }
+      const target =
+        network === null ? reached(server) : { url: server.url, network };
+      const serverRemote = remoteFor(target);
       const sent = hashToken(body.state);
       if (
         sent.length !== flow.stateSha256.length ||
@@ -768,7 +939,27 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
           "The server granted more than was asked for",
         );
       }
+      let checked:
+        | { network: WorkspaceMcpNetwork; listed: WorkspaceMcpListedTools }
+        | undefined;
+      if (network !== null) {
+        try {
+          const listed = await remoteCall(() =>
+            listTools(serverRemote, {
+              url: server.url,
+              serverName: server.name,
+              token: tokens.accessToken,
+              now,
+            }),
+          );
+          checked = { network, listed: { ...listed, readAt: now() } };
+        } catch (error) {
+          await revokeReceived();
+          throw error;
+        }
+      }
       const result = await store.completeFlow({
+        ...(checked === undefined ? {} : { checked }),
         ...check,
         subject,
         workspaceId: caller.ownerId,
@@ -783,7 +974,7 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
         if (result.outcome === "actor_inactive") throw ACTOR_INACTIVE();
         throw flowGone();
       }
-      return result.record;
+      return { record: result.record, toolsRead: unchecked };
     },
 
     async cut(
@@ -821,13 +1012,20 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
       request: PutWorkspaceMcpToolsRequest,
     ): Promise<PutWorkspaceMcpToolsResponse> {
       const check = await manager(caller);
+      // A save before the first read would drop the choices imported with it.
+      await refuseUnchecked(caller, serverId);
       const saved = await store.setToolRules({
         ...check,
         workspaceId: caller.ownerId,
         serverId,
         toolDefault: request.tool_default,
         choices: request.tool_choices,
+        expected: {
+          toolDefault: request.expected_tool_default,
+          choices: request.expected_tool_choices,
+        },
       });
+      if (saved.outcome === "stale") throw SAVED_SINCE();
       if (saved.outcome === "tool_unknown") {
         throw new SessionServiceError(
           "BAD_REQUEST",
@@ -867,7 +1065,7 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
       request: PutWorkspaceMcpAcceptedAuthKindsRequest,
     ): Promise<PutWorkspaceMcpAcceptedAuthKindsResponse> {
       const check = await manager(caller);
-      const record = await existing(caller, serverId);
+      const record = await existingChecked(caller, serverId);
       if (record.authKind === "none") throw NO_CREDENTIAL();
       // Read before anything is stored: a server whose metadata cannot be
       // read keeps the kinds it takes now.
@@ -881,6 +1079,7 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
           workspaceId: caller.ownerId,
           serverId,
           accepted: request.accepted_auth_kinds,
+          expectedAccepted: request.expected_accepted_auth_kinds,
           oauth,
           acknowledgeDisconnects: request.acknowledge_disconnects === true,
         }),
@@ -902,6 +1101,7 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
           workspaceId: caller.ownerId,
           serverId,
           layers: request.connection_layers,
+          expectedLayers: request.expected_connection_layers,
           oauth: null,
           acknowledgeDisconnects: request.acknowledge_disconnects === true,
         }),
@@ -913,8 +1113,7 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
       serverId: string,
       { check, subject }: Writer,
     ): Promise<WorkspaceMcpServerRecord> {
-      const record = await store.get(caller.ownerId, serverId, subject);
-      if (record === null) throw NOT_FOUND();
+      const record = await existingChecked(caller, serverId, subject);
       const credential = await remoteCall(() =>
         credentialFor(record.workspaceId, record.id, subject),
       );
@@ -956,6 +1155,7 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
     all;
   const personal = personalMcpConnectionViewOf;
   const takesPersonal = (record: WorkspaceMcpServerRecord) =>
+    record.network !== "unchecked" &&
     record.acceptedAuthKinds.length > 0 &&
     record.connectionLayers.includes("user");
 
@@ -1002,8 +1202,13 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
       body: CompleteWorkspaceMcpOAuthRequest,
     ): Promise<WorkspaceMcpServer> {
       const writer = await workspaceWriter(caller);
-      const record = await finishSignIn(caller, serverId, body, writer);
-      return view(await readTools(record, writer));
+      const { record, toolsRead } = await finishSignIn(
+        caller,
+        serverId,
+        body,
+        writer,
+      );
+      return view(toolsRead ? record : await readTools(record, writer));
     },
 
     async disconnect(
@@ -1079,8 +1284,8 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
       body: CompleteWorkspaceMcpOAuthRequest,
     ): Promise<PersonalMcpConnection> {
       const writer = await personalWriter(caller, serverId);
-      const signedIn = await finishSignIn(caller, serverId, body, writer);
-      return personal(await readTools(signedIn, writer));
+      const { record } = await finishSignIn(caller, serverId, body, writer);
+      return personal(await readTools(record, writer));
     },
 
     async disconnectPersonal(
@@ -1153,10 +1358,8 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
       body: CompleteWorkspaceMcpOAuthRequest,
     ): Promise<void> {
       const writer = await agentWriter(caller, agentId);
-      await readTools(
-        await finishSignIn(caller, serverId, body, writer),
-        writer,
-      );
+      const { record } = await finishSignIn(caller, serverId, body, writer);
+      await readTools(record, writer);
     },
 
     /** Whether the token was revoked at the server, as `disconnect` answers it. */

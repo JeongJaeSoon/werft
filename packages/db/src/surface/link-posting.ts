@@ -5,6 +5,10 @@ import { UUID } from "../control-shared.ts";
 import type { Database } from "../queries.ts";
 import { sessionLinks, slackOutbox } from "../schema.ts";
 import {
+  laterTurnEnded,
+  laterTurnLeft,
+  type PassedTurnAlias,
+  turnCompleted,
   turnIsRetry,
   type WaitingTurnAlias,
   waitingTurnColumns,
@@ -103,6 +107,18 @@ export const reportsWorkOnly = (link: SQL) => sql`(
   NOT ${unmovedSummary(link)}
   AND ${reportModeOf(link)} IN ('notify_only', 'progress')
 )`;
+
+// A completed turn of a link that hears only of its work's ends
+// whose reply waits: a later turn not stopped is still to end, or ended.
+// The reply goes once nothing is left to run and it is the last to end.
+// A later outcome_unknown does not hold it: recovery may yet cancel that
+// turn, and this one would then be the last.
+export const completedWaits = (turn: WaitingTurnAlias, link: SQL) => sql`(
+  ${turnCompleted(turn)} AND ${reportsWorkOnly(link)} AND ${laterTurnLeft(turn)})`;
+// One the work went on past for good: a later turn completed or failed, so
+// it never owes its reply. Those stay ended, so this holds once true.
+export const completedPassed = (turn: PassedTurnAlias, link: SQL) => sql`(
+  ${turnCompleted(turn)} AND ${reportsWorkOnly(link)} AND ${laterTurnEnded(turn)})`;
 
 /** Whether a link's thread is told once that its work started (`notify_only`). */
 export const reportsStartOnly = (link: SQL) => sql`(

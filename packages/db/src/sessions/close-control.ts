@@ -13,7 +13,7 @@ import {
   storedPendingReasonBlocks,
   storedPendingReasonHoldsWork,
 } from "@werft-ai/platform";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, gt, isNotNull, isNull, sql } from "drizzle-orm";
 import {
   type IdempotencyScope,
   transactionWithBindingRetry,
@@ -26,27 +26,34 @@ import {
   idempotencyKeys,
   pendingRequests,
   sessions,
+  turns,
   unassignedSessions,
   workerLaunches,
 } from "../schema.ts";
 import { closedSession, closingSession } from "./closed-session.ts";
+import { contextCoverage } from "./context-gap.ts";
 import {
   earliestUnknownTurn,
   liveDrainer,
   openControl,
 } from "./control-locks.ts";
 import { CLOSE } from "./drain.ts";
+import { recordEnding } from "./ending-rows.ts";
 import type { OutsideStopParticipation } from "./outside-stop.ts";
 import { closeParkedGroup } from "./parked-group.ts";
 import { pauseBlocker } from "./pause-control.ts";
 import { hasRestorePoint, restoreBaseRevision } from "./pause-policy.ts";
 import { awaitingInputAt } from "./pending-status.ts";
 import { insertAcceptance, principalReceipt } from "./receipt-writes.ts";
-import { cancelQueuedInput, resumableFromStopped } from "./recovery-control.ts";
+import {
+  cancelQueuedInput,
+  closeUnknownInputs,
+  resumableFromStopped,
+} from "./recovery-control.ts";
 import { recordEvent, recordStatus } from "./session-events.ts";
 import { recordTaskClosedReason } from "./task-fields.ts";
 
-const SESSION_CLOSED_SUBTYPE = "session_closed";
+export const SESSION_CLOSED_SUBTYPE = "session_closed";
 
 /** Who closed a task on its pull request merged or closed. */
 export const PULL_REQUEST_EVENT = "pull_request_event";
@@ -55,8 +62,35 @@ export const IDLE_RULE = "idle_rule";
 /** Who closed a session deleted as long unused, as its restore days ran out. */
 export const INACTIVE_CLEANUP = "inactive_cleanup";
 
-/** How long a task its rules closed undecided keeps its workspace. */
+/** How long a session closed over work no checkpoint holds keeps its workspace. */
 export const UNDECIDED_WORKSPACE_RETENTION_MS = 14 * 24 * 60 * 60 * 1000;
+
+/**
+ * What an ending session's row keeps its volume by, when a turn that reached
+ * the engine is in no checkpoint: its files may be nowhere else. Null when
+ * every one is saved, or none ran.
+ */
+export async function retainedIfUnsaved(tx: Database, session: SessionRow) {
+  const { checkpointedTurn } = await contextCoverage(
+    tx,
+    session,
+    restoreBaseRevision(session),
+  );
+  const [unsaved] = await tx
+    .select({ id: turns.id })
+    .from(turns)
+    .where(
+      and(
+        eq(turns.sessionId, session.id),
+        gt(turns.sequence, checkpointedTurn ?? 0),
+        isNotNull(turns.deliveryStartedAt),
+      ),
+    )
+    .limit(1);
+  return unsaved === undefined
+    ? null
+    : { workspaceRetainedUntil: fromDbNow(UNDECIDED_WORKSPACE_RETENTION_MS) };
+}
 
 const TASK_CLOSE_PAYLOAD = "task_close:";
 
@@ -70,12 +104,15 @@ export function taskClosePayloadHash(reason: TaskClosedReason): string {
   return `${TASK_CLOSE_PAYLOAD}${taskClosedReasonSchema.parse(reason)}`;
 }
 
-/** Writes the reason a drained task close named, as its session closes. */
+/**
+ * Writes the reason a drained task close named, as its session closes. False
+ * for any other close, which is a person's.
+ */
 export async function recordDrainedTaskClose(
   tx: Database,
   session: Pick<SessionRow, "id" | "ownerId">,
   receiptId: string,
-): Promise<void> {
+): Promise<boolean> {
   const [row] = await tx
     .select({ payloadHash: idempotencyKeys.payloadHash })
     .from(idempotencyKeys)
@@ -88,7 +125,7 @@ export async function recordDrainedTaskClose(
       ),
     )
     .limit(1);
-  if (!row?.payloadHash.startsWith(TASK_CLOSE_PAYLOAD)) return;
+  if (!row?.payloadHash.startsWith(TASK_CLOSE_PAYLOAD)) return false;
   await recordTaskClosedReason(
     tx,
     session.id,
@@ -96,6 +133,7 @@ export async function recordDrainedTaskClose(
       row.payloadHash.slice(TASK_CLOSE_PAYLOAD.length),
     ),
   );
+  return true;
 }
 
 type SessionRow = typeof sessions.$inferSelect;
@@ -127,6 +165,7 @@ export async function finishClose(
     },
     now: input.now,
   });
+  await closeUnknownInputs(tx, session.id, input.now);
   await closeParkedGroup(tx, session, { by: "close", at: input.now });
   await tx
     .update(pendingRequests)
@@ -323,12 +362,16 @@ export function closeAtomic(
     }
 
     const receiptId = randomUUID();
-    await input.told?.stoppedOutside(tx, {
-      sessionId,
-      kind: "ended",
-      actorUserId: input.principal.actor?.userId ?? null,
-      key: receiptId,
-    });
+    // A close that waits for its worker is told once it has ended
+    // (settleCloseReceipts).
+    if (into === "closed") {
+      await input.told?.stoppedOutside(tx, {
+        sessionId,
+        kind: "ended",
+        actorUserId: input.principal.actor?.userId ?? null,
+        key: receiptId,
+      });
+    }
     // Waiting on an execution, whether drained or killed: the receipt
     // succeeds when confirmExecutionGone sees it gone.
     const pending = session.executionId !== null;
@@ -389,6 +432,8 @@ export function closeAtomic(
             : taskClosePayloadHash(taskClosedReason),
       },
     );
+    // A person's close; the platform's own ends no work of anyone's.
+    if (input.by === undefined) await recordEnding(tx, session, receiptId);
     return { outcome: "accepted", response, into };
   });
 }

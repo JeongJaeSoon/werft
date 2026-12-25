@@ -14,7 +14,6 @@ import {
 import {
   InvalidCursorError,
   SessionServiceError,
-  type StoppedWaitService,
   type WatchService,
 } from "@werft-ai/platform";
 import { fakeWebSessions } from "../../../testing/web-session.ts";
@@ -58,9 +57,12 @@ const unused = async () => {
   throw new Error("not called here");
 };
 
+/** Either list's own mark, told apart by the path it is at. */
+type MarkSeen = (caller: unknown, of: string, id: string) => Promise<void>;
+
 const app = (
   service: Partial<WatchService>,
-  markSeen: StoppedWaitService["markSeen"] = unused,
+  markSeen: MarkSeen = unused,
   names: { hiddenAgentRefs?: HiddenAgentRefs } = {},
 ) =>
   createApiApp({
@@ -70,7 +72,8 @@ const app = (
       registerWatchRoutes(
         router,
         { list: unused, cancel: unused, ...service },
-        { markSeen },
+        { markSeen: (caller, id) => markSeen(caller, "waits", id) },
+        { markSeen: (caller, id) => markSeen(caller, "session-endings", id) },
       ),
   });
 
@@ -144,39 +147,38 @@ describe("GET /v1/watches", () => {
   });
 });
 
-describe("POST /v1/waits/{wait_id}/seen", () => {
-  const post = (
-    markSeen: StoppedWaitService["markSeen"],
-    id: string,
-    csrf = true,
-  ) =>
-    app({}, markSeen).request(`/v1/waits/${id}/seen`, {
-      method: "POST",
-      headers: signedIn(csrf),
+describe.each([["waits"], ["session-endings"]])(
+  "POST /v1/%s/{id}/seen",
+  (of) => {
+    const post = (markSeen: MarkSeen, id: string, csrf = true) =>
+      app({}, markSeen).request(`/v1/${of}/${id}/seen`, {
+        method: "POST",
+        headers: signedIn(csrf),
+      });
+
+    test("marks the one given with no body, and only with the CSRF header", async () => {
+      const marked: string[] = [];
+      const markSeen: MarkSeen = async (_caller, which, id) => {
+        marked.push(`${which} ${id}`);
+      };
+      const response = await post(markSeen, WAIT);
+      expect(response.status).toBe(204);
+      expect(await response.text()).toBe("");
+      expect((await post(markSeen, WAIT, false)).status).toBe(403);
+      expect((await post(markSeen, "x")).status).toBe(404);
+      expect(marked).toEqual([`${of} ${WAIT}`]);
     });
 
-  test("marks the wait given with no body, and only with the CSRF header", async () => {
-    const marked: string[] = [];
-    const markSeen = async (_caller: unknown, id: WaitId) => {
-      marked.push(id);
-    };
-    const response = await post(markSeen, WAIT);
-    expect(response.status).toBe(204);
-    expect(await response.text()).toBe("");
-    expect((await post(markSeen, WAIT, false)).status).toBe(403);
-    expect((await post(markSeen, "x")).status).toBe(404);
-    expect(marked).toEqual([WAIT]);
-  });
-
-  test("keeps the service's refusals", async () => {
-    for (const [code, status] of REFUSALS) {
-      const response = await post(async () => {
-        throw new SessionServiceError(code, "refused");
-      }, WAIT);
-      expect(response.status).toBe(status);
-    }
-  });
-});
+    test("keeps the service's refusals", async () => {
+      for (const [code, status] of REFUSALS) {
+        const response = await post(async () => {
+          throw new SessionServiceError(code, "refused");
+        }, WAIT);
+        expect(response.status).toBe(status);
+      }
+    });
+  },
+);
 
 describe("POST /v1/waits/{wait_id}/cancel", () => {
   const cancelled = { wait: ITEM, receipt_id: crypto.randomUUID() };

@@ -623,7 +623,7 @@ integration("pause on PostgreSQL", () => {
       error: { code: "CONTROL_SUPERSEDED" },
     });
     expect((await sessionRow(terminated.sessionId)).admissionState).toBe(
-      "stopping",
+      "closed",
     );
 
     // The worker dies mid-drain: its turn fails as gone, and with no
