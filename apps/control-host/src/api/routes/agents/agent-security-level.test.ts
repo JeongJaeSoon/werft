@@ -456,6 +456,29 @@ describe("PATCH /v1/agents/{id} security_level, over the real policy and stores"
     );
   });
 
+  test("an agent's page and its save say whether the installation has a gVisor runtime, and standard stays a choice without one", async () => {
+    for (const standard of [true, false]) {
+      const { admin, service, agentId } = await world({
+        standard,
+        highest: false,
+      });
+      const read = await service.getAgent(admin, agentId);
+      expect(read.standard_runtime_available).toBe(standard);
+      expect(
+        read.unavailable_security_levels?.map(({ level }) => level),
+      ).toEqual(["highest"]);
+      for (const security_level of ["reduced", "standard"]) {
+        const saved = await patchAs(service, admin, agentId, {
+          security_level,
+        });
+        expect(saved.status).toBe(200);
+        expect(await saved.json()).toMatchObject({
+          standard_runtime_available: standard,
+        });
+      }
+    }
+  });
+
   test("the store writes the level only under the workspace that owns the agent", async () => {
     const { workspaceId, admin, agentId } = await world();
     const other = await world();

@@ -660,9 +660,9 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "この作業は回答を待ったまま一時停止しました。Webのセッションでリクエストに答えると続きます。メンションでは再開できません。",
     workPausedInputHeld:
       "このメッセージを受け取りました。この作業は回答を待ったまま一時停止しています。Webのセッションでリクエストに答えると、その回答を先に反映してから、このメッセージを処理します。",
-    emergencyStop: "管理者がこのエージェントを停止しました",
+    emergencyStop: "エージェント管理者か管理者がこのエージェントを停止しました",
     workPausedEmergencyStop:
-      "管理者がこのチャンネルのエージェントを停止したときに、この作業も一時停止しました。Webのセッションで再開すると続きます。メンションでは再開できません。",
+      "エージェント管理者か管理者がこのチャンネルのエージェントを停止したときに、この作業も一時停止しました。Webのセッションで再開すると続きます。メンションでは再開できません。",
     workPausedHeavyTokenUse:
       "トークンを多く使いました。続けるには一言残してください。",
     workPausedOverBudget:
@@ -854,7 +854,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     listenUnavailable:
       "今はチャンネルの設定を変更できませんでした。しばらくしてからもう一度押してください",
     agentAccountGuestPaused:
-      "このチャンネルにゲストか他の組織の人がいるため、エージェントのアカウントでツールを使うのを停止しました。管理者が再びオンにするまで停止したままです",
+      "このチャンネルにゲストか他の組織の人がいるため、エージェントのアカウントでツールを使うのを停止しました。エージェント管理者か管理者が再びオンにするまで停止したままです",
     agentAccountGuestPausedAdmin:
       "チャンネルにゲストか他の組織の人が参加したため、そのチャンネルでのエージェントのアカウント利用を停止しました。全員が退出しても自動ではオンに戻りません。再開するには、このエージェントのチャンネル設定でエージェントのアカウントをオンにしてください",
     agentAccountGuestsLeftAdmin:
@@ -1013,9 +1013,9 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "This task paused while waiting for an answer. It continues once the request is answered in its session on the web. A mention won't resume it.",
     workPausedInputHeld:
       "I've kept this message. This task is paused while it waits for an answer. Once the request is answered in its session on the web, I apply the answer first and then take this message.",
-    emergencyStop: "An admin stopped this agent",
+    emergencyStop: "An agent admin or an admin stopped this agent",
     workPausedEmergencyStop:
-      "This task was paused when an admin stopped the agent in this channel. It continues once it's resumed from its session on the web. A mention won't resume it.",
+      "This task was paused when an agent admin or an admin stopped the agent in this channel. It continues once it's resumed from its session on the web. A mention won't resume it.",
     workPausedHeavyTokenUse:
       "This work has used a lot of tokens. Reply here to keep going.",
     workPausedOverBudget:
@@ -1209,7 +1209,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     listenUnavailable:
       "I couldn't change this channel's setting just now. Press again in a moment",
     agentAccountGuestPaused:
-      "A guest or someone from another organization is in this channel, so tools here no longer use the agent's account. It stays paused until an admin turns it back on",
+      "A guest or someone from another organization is in this channel, so tools here no longer use the agent's account. It stays paused until an agent admin or an admin turns it back on",
     agentAccountGuestPausedAdmin:
       "A guest or someone from another organization joined a channel, so the agent's account is paused there. It doesn't turn back on when they leave. To turn it back on, switch on the agent's account in this agent's channel settings",
     agentAccountGuestsLeftAdmin:

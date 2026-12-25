@@ -741,6 +741,7 @@ export function createAgentService(deps: {
       unavailable_security_levels: unavailableLevels(
         deps.installedIsolation?.(),
       ),
+      standard_runtime_available: deps.installedIsolation?.().standard === true,
       effective_behavior: {
         applied:
           active && activeCard

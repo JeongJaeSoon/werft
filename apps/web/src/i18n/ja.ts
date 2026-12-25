@@ -65,6 +65,7 @@ import { skillRepositoryJa } from "./skill-repository.ts";
 import { skillRepositorySkillsJa } from "./skill-repository-skills.ts";
 import { skillRepositoryWaitJa } from "./skill-repository-wait.ts";
 import { skillReviewJa } from "./skill-review.ts";
+import { slackApprovalsJa } from "./slack-approvals.ts";
 import { teamsJa } from "./teams.ts";
 import { usageJa } from "./usage.ts";
 import { usingAgentsJa } from "./using-agents.ts";
@@ -144,10 +145,6 @@ export const slackJa = {
     "manifest を Slack にもう一度送りました。アプリに新しい権限が加わり、アプリを再インストールすると適用されます。",
   "slack.eventsUrl.sent":
     "Request URL を Slack にもう一度送りました。URL が変わらなければ Slack は再び確認しないことがあります。確認待ちが続く場合は、アプリ設定の Event Subscriptions で Retry を押してください。",
-  "slack.reauthorize.needed": "Slack の再承認が必要",
-  "slack.reauthorize.body":
-    "このアプリに新しい権限（{scopes}）が加わりましたが、今のインストールはまだ承認していません。再承認するまでは、この権限が必要な機能だけが止まり、ほかはそのまま動きます。再承認を押すと、アプリの設定を Slack に送ってから Slack の承認画面に移ります。",
-  "slack.reauthorize.action": "再承認",
   "slack.manifestSync.needed": "更新が必要",
   "slack.manifestSync.config_token_inactive":
     "App Configuration Token が有効でないため、Werft はこのアプリの Slack 設定を確認・更新できませんでした。新しく加わったイベントを受け取れないことがあります。トークンを入れ直してから「再確認」を押してください。",
@@ -440,7 +437,7 @@ export const slackJa = {
   "slack.emergencyStop.byUnknown": "{at} に停止しました。理由: {reason}",
   "slack.emergencyStop.title": "{channel} で緊急停止",
   "slack.emergencyStop.description":
-    "このチャンネルでエージェントが行っている作業をすぐに止め、チャンネルでの使用をオフにします。進行中の作業は中断され、まだ送っていない投稿は取り消されます。チャンネルには管理者がエージェントを止めたことを知らせます。管理者がオフにしていた接続は、停止を解除してもオフのままです。",
+    "このチャンネルでエージェントが行っている作業をすぐに止め、チャンネルでの使用をオフにします。進行中の作業は中断され、まだ送っていない投稿は取り消されます。チャンネルにはエージェント管理者か管理者がエージェントを止めたことを知らせます。個別にオフにしていた接続は、停止を解除してもオフのままです。",
   "slack.emergencyStop.reason": "理由",
   "slack.emergencyStop.reasonHint": "監査ログに残ります。",
   "slack.emergencyStop.reasonRequired": "理由を入力してください。",
@@ -522,6 +519,7 @@ export const ja: Record<MessageKey, string> = {
   ...rosterJa,
   ...executionLimitsJa,
   ...budgetZeroJa,
+  ...slackApprovalsJa,
   ...auditLogJa,
   ...auditViewJa,
   ...outputsJa,

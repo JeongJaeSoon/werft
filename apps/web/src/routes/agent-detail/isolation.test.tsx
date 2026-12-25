@@ -12,11 +12,14 @@ const page = `/agents/${AGENT_ID}?tab=settings`;
 function routes({
   start = "standard",
   unavailable = [],
+  gvisor,
   refuse,
   member = false,
 }: {
   start?: SecurityLevel;
   unavailable?: AgentDetail["unavailable_security_levels"];
+  /** Left out, as a server older than the field answers. */
+  gvisor?: boolean;
   /** The reason code the server refuses every save with. */
   refuse?: string;
   member?: boolean;
@@ -30,6 +33,7 @@ function routes({
       ...read,
       agent: { ...read.agent, security_level: level },
       unavailable_security_levels: unavailable,
+      ...(gvisor === undefined ? {} : { standard_runtime_available: gvisor }),
     };
   };
   return {
@@ -166,6 +170,159 @@ test("a level the installation refuses cannot be chosen and says why, but the on
     "별도 커널을 쓰는 가상 머신에서 실행합니다. 별도 서버와 추가 메모리를 사용합니다.이 설치에는 전용 VM이 준비되어 있지 않습니다.",
   ]);
 });
+
+const NO_VM = {
+  level: "highest",
+  reason: "isolation_level_unavailable",
+} as const;
+const BELOW = { reason: "isolation_level_below_lowest" } as const;
+
+test.each([
+  [
+    "ko",
+    "서버의 커널을 함께 씁니다.",
+    "이 설치에는 gVisor가 없어 가벼움과 같게 실행됩니다.",
+  ],
+  [
+    "en",
+    "Shares the server kernel.",
+    "This installation has no gVisor, so it runs the same as Light.",
+  ],
+  [
+    "ja",
+    "サーバーのカーネルを共有します。",
+    "このインストールには gVisor がないため、軽量と同じように実行されます。",
+  ],
+] as const)(
+  "%s: without gVisor, Standard stays a choice and says it runs as Light does",
+  async (locale, light, standard) => {
+    const { api, patches } = routes({
+      start: "reduced",
+      gvisor: false,
+      unavailable: [NO_VM],
+    });
+    renderAt(page, api, locale);
+    const radios = (await group(NAMES[locale])).getAllByRole("radio");
+    expect(radios.slice(0, 2).map((radio) => describedBy(radio)[0])).toEqual([
+      light,
+      standard,
+    ]);
+    expect(radios.map((radio) => radio.hasAttribute("disabled"))).toEqual([
+      false,
+      false,
+      true,
+    ]);
+    const user = await setupUser();
+    await user.click(radios[1] as HTMLElement);
+    await waitFor(() => expect(patches).toHaveLength(1));
+    expect(patches).toEqual([{ security_level: "standard" }]);
+  },
+);
+
+test("with gVisor, Standard says what gVisor does", async () => {
+  renderAt(page, routes({ gvisor: true }).api);
+  const standard = (await group()).getAllByRole("radio")[1] as HTMLElement;
+  expect(describedBy(standard)).toEqual([
+    "gVisor가 시스템 호출을 중간에서 처리합니다.",
+  ]);
+});
+
+test("without gVisor and with Standard as the lowest level, Standard says its sessions wait", async () => {
+  const { api } = routes({
+    gvisor: false,
+    unavailable: [{ level: "reduced", ...BELOW }, NO_VM],
+  });
+  renderAt(page, api);
+  const standard = (await group()).getAllByRole("radio")[1] as HTMLElement;
+  expect(describedBy(standard)).toEqual([
+    "이 설치에는 gVisor가 없어 세션이 시작되지 않고 기다립니다.",
+  ]);
+});
+
+test("a Standard below the lowest level says only that, with or without gVisor to run it", async () => {
+  const { api } = routes({
+    gvisor: false,
+    unavailable: [
+      { level: "reduced", ...BELOW },
+      { level: "standard", ...BELOW },
+    ],
+  });
+  renderAt(page, api);
+  const standard = (await group()).getAllByRole("radio")[1] as HTMLElement;
+  expect(describedBy(standard)).toEqual([
+    "이 설치가 허용하는 가장 낮은 수준보다 낮습니다.",
+  ]);
+});
+
+test.each<
+  [
+    string,
+    SecurityLevel,
+    number,
+    boolean,
+    AgentDetail["unavailable_security_levels"],
+    string,
+  ]
+>([
+  [
+    "standard to light without gVisor changes nothing now",
+    "standard",
+    0,
+    false,
+    [NO_VM],
+    "이 설치에는 gVisor가 없어 지금 달라지는 것은 없습니다. 나중에 gVisor를 설정해도 이 에이전트는 서버의 커널을 함께 씁니다.",
+  ],
+  [
+    "VM to standard without a VM changes nothing now",
+    "highest",
+    1,
+    true,
+    [NO_VM],
+    "이 설치에는 전용 VM이 없어 지금도 표준으로 실행되므로 달라지는 것은 없습니다. 나중에 전용 VM을 준비해도 이 에이전트는 표준으로 실행됩니다.",
+  ],
+  [
+    "VM to standard with neither starts what waits",
+    "highest",
+    1,
+    false,
+    [NO_VM],
+    "이 설치에는 전용 VM도 gVisor도 없어 지금은 세션이 시작되지 않고 기다립니다. 낮추면 서버의 커널을 함께 쓰는 컨테이너에서 실행됩니다.",
+  ],
+  [
+    "VM to a standard that is the lowest level and has no gVisor waits",
+    "highest",
+    1,
+    false,
+    [{ level: "reduced", ...BELOW }],
+    "이 설치에는 gVisor가 없어 이 에이전트의 세션이 시작되지 않고 기다립니다. 이미 실행 중인 작업은 끝날 때까지 그대로입니다.",
+  ],
+  [
+    "VM to standard without gVisor gets weaker",
+    "highest",
+    1,
+    false,
+    [],
+    "별도 커널을 쓰는 가상 머신을 더는 쓰지 않아 지금보다 덜 단단히 갇힙니다. 이미 실행 중인 작업은 끝날 때까지 그대로입니다.",
+  ],
+  [
+    "VM that runs at standard to light gets weaker",
+    "highest",
+    0,
+    true,
+    [NO_VM],
+    "실행 칸이 서버의 커널을 함께 쓰게 되어 지금보다 덜 단단히 갇힙니다. 이미 실행 중인 작업은 끝날 때까지 그대로입니다.",
+  ],
+])(
+  "lowering says what this installation changes: %s",
+  async (_name, start, to, gvisor, unavailable, consequence) => {
+    renderAt(page, routes({ start, gvisor, unavailable }).api);
+    const radio = (await group()).getAllByRole("radio")[to] as HTMLElement;
+    const user = await setupUser();
+    await user.click(radio);
+    const dialog = await screen.findByRole("alertdialog");
+    expect(within(dialog).getByText(consequence).textContent).toBe(consequence);
+  },
+);
 
 test("a refusal of the server is said in words and the level stays", async () => {
   const { api, patches } = routes({ refuse: "isolation_level_unavailable" });

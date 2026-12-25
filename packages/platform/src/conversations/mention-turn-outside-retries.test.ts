@@ -101,6 +101,7 @@ function pass(options: {
           placeHeldMs: 0,
           endedAt: new Date(T0),
           wentOut: false,
+          called: true,
           callInFlight: false,
           waitedOnProvider: false,
           callTooLarge: false,
@@ -260,6 +261,31 @@ describe("a mention's tries that end outside the model", () => {
         9,
         28 * MIN + 40_000,
       ]);
+    }
+  });
+
+  test("a turn lost before it made a model call is tried again at once, its lease's end alone and the first such try alone", async () => {
+    const retriedAt = async (
+      reason: "lease_expired" | "engine_failed" | "not_taken",
+      attempt: Partial<MentionTurnAttempt>,
+    ) => {
+      for (let at = T0; ; at += 1_000) {
+        const { run } = pass({
+          due: [dueOf()],
+          at,
+          queued: { outcome: "failed", reason },
+          attempt: () => ({ counted: 0, outsideTries: 1, ...attempt }),
+        });
+        if ((await run()).retried === 1) return at - T0;
+      }
+    };
+    expect(await retriedAt("lease_expired", { called: false })).toBe(0);
+    expect(await retriedAt("lease_expired", { called: true })).toBe(10_000);
+    expect(
+      await retriedAt("lease_expired", { called: false, outsideTries: 2 }),
+    ).toBe(30_000);
+    for (const reason of ["engine_failed", "not_taken"] as const) {
+      expect(await retriedAt(reason, { called: false })).toBe(10_000);
     }
   });
 
@@ -659,6 +685,7 @@ describe("unasked turns placed again, with the queue's order", () => {
                     placeHeldMs: 0,
                     endedAt: new Date(clock - MENTION_TURN_PLACE_RETRY_MS),
                     wentOut: false,
+                    called: true,
                     callInFlight: false,
                     waitedOnProvider: false,
                     callTooLarge: false,

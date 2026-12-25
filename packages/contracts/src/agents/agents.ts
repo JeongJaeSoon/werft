@@ -324,6 +324,12 @@ export const agentDetailSchema = z
     unavailable_security_levels: z
       .array(unavailableSecurityLevelSchema)
       .optional(),
+    /**
+     * Whether the installation prepared a gVisor runtime. Without one a
+     * `standard` agent's workers run as `reduced` ones do. Absent from a
+     * server older than the field.
+     */
+    standard_runtime_available: z.boolean().optional(),
     versions: z.array(agentVersionSchema),
     /** The rows this build reads; the rest are in `unreadable_releases`. */
     releases: z.array(agentReleaseSchema),

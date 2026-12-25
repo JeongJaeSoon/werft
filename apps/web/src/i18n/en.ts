@@ -65,6 +65,7 @@ import { skillRepositoryEn } from "./skill-repository.ts";
 import { skillRepositorySkillsEn } from "./skill-repository-skills.ts";
 import { skillRepositoryWaitEn } from "./skill-repository-wait.ts";
 import { skillReviewEn } from "./skill-review.ts";
+import { slackApprovalsEn } from "./slack-approvals.ts";
 import { teamsEn } from "./teams.ts";
 import { usageEn } from "./usage.ts";
 import { usingAgentsEn } from "./using-agents.ts";
@@ -145,10 +146,6 @@ export const slackEn = {
     "The manifest was sent to Slack again. It adds permissions to the app, which apply once the app is installed again.",
   "slack.eventsUrl.sent":
     "The Request URL was sent to Slack again. Slack may not check an unchanged URL again. If it keeps waiting, press Retry on the app's Event Subscriptions page.",
-  "slack.reauthorize.needed": "Slack reapproval needed",
-  "slack.reauthorize.body":
-    "This app now asks for new permissions ({scopes}) that its install has not approved yet. Until it is approved again, only what needs them is off; everything else keeps working. Reapprove sends the app's settings to Slack, then opens Slack's approval screen.",
-  "slack.reauthorize.action": "Reapprove",
   "slack.manifestSync.needed": "Update needed",
   "slack.manifestSync.config_token_inactive":
     "The App Configuration Token is not active, so Werft could not check or update this app's Slack settings. It may not receive newly added events. Enter the token again, then press Recheck.",
@@ -443,7 +440,7 @@ export const slackEn = {
   "slack.emergencyStop.byUnknown": "Stopped at {at}. Reason: {reason}",
   "slack.emergencyStop.title": "Emergency stop in {channel}",
   "slack.emergencyStop.description":
-    "Stops what the agent is doing in this channel at once and turns the channel off. Work under way is cut off, and posts not sent yet are cancelled. The channel is told that an admin stopped the agent. A connection an admin had turned off stays off when the stop is lifted.",
+    "Stops what the agent is doing in this channel at once and turns the channel off. Work under way is cut off, and posts not sent yet are cancelled. The channel is told that an agent admin or an admin stopped the agent. A connection turned off on its own stays off when the stop is lifted.",
   "slack.emergencyStop.reason": "Reason",
   "slack.emergencyStop.reasonHint": "Kept in the audit log.",
   "slack.emergencyStop.reasonRequired": "Enter a reason.",
@@ -525,6 +522,7 @@ export const en: Record<MessageKey, string> = {
   ...rosterEn,
   ...executionLimitsEn,
   ...budgetZeroEn,
+  ...slackApprovalsEn,
   ...auditLogEn,
   ...auditViewEn,
   ...outputsEn,

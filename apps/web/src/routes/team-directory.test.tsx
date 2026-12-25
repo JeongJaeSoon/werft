@@ -310,11 +310,11 @@ describe("the team page", () => {
     expect(cells(row).slice(1)).toEqual([
       "없음",
       "1",
-      "—이 팀이 맡은 에이전트는 그 팀 사람과 어드민에게만 보입니다.",
+      "—이 팀이 맡은 에이전트는 그 팀 사람, 그 에이전트의 관리자, 어드민에게만 보입니다.",
     ]);
     const panel = screen.getByRole("complementary", { name: "팀 정보" });
     expect(said(panel)).toBe(
-      "문서 팀구성원 1명구성원 1이서준맡은 에이전트이 팀이 맡은 에이전트는 그 팀 사람과 어드민에게만 보입니다.",
+      "문서 팀구성원 1명구성원 1이서준맡은 에이전트이 팀이 맡은 에이전트는 그 팀 사람, 그 에이전트의 관리자, 어드민에게만 보입니다.",
     );
     const page = document.body.textContent ?? "";
     expect(page).not.toContain("정산 도우미");
@@ -375,7 +375,7 @@ describe("the team page", () => {
     expect(screen.queryByRole("table")).toBeNull();
     expect(
       screen.queryByText(
-        "이 팀이 맡은 에이전트는 그 팀 사람과 어드민에게만 보입니다.",
+        "이 팀이 맡은 에이전트는 그 팀 사람, 그 에이전트의 관리자, 어드민에게만 보입니다.",
       ),
     ).toBeNull();
   });

@@ -47,6 +47,40 @@ const REFUSALS = {
   isolation_level_unavailable: "agent.isolation.unavailable",
 } as const;
 
+const refusalOf = (detail: AgentDetail, level: SecurityLevel) =>
+  detail.unavailable_security_levels?.find((refused) => refused.level === level)
+    ?.reason;
+
+/** The line under a level: what it does on this installation. */
+function hintOf(detail: AgentDetail, level: SecurityLevel) {
+  if (detail.standard_runtime_available !== false || level === "highest")
+    return WORDS[level].hint;
+  if (level === "reduced") return "agent.isolation.reduced.alone";
+  // Refused itself, it is not what a session would run at.
+  if (refusalOf(detail, "standard")) return null;
+  return refusalOf(detail, "reduced")
+    ? "agent.isolation.standard.waits"
+    : "agent.isolation.standard.asReduced";
+}
+
+/** What saving the lower level changes on this installation. */
+function loweringOf(detail: AgentDetail, to: SecurityLevel) {
+  const from = detail.agent.security_level;
+  const gvisor = detail.standard_runtime_available;
+  const vm = refusalOf(detail, "highest") !== "isolation_level_unavailable";
+  if (gvisor === false) {
+    if (to === "standard" && refusalOf(detail, "reduced"))
+      return "agent.isolation.lowerWaits";
+    if (from === "standard") return "agent.isolation.lowerSameWithoutGvisor";
+    if (!vm) return "agent.isolation.lowerStarts";
+  }
+  if (gvisor && !vm && from === "highest" && to === "standard")
+    return "agent.isolation.lowerSameWithoutVm";
+  return to === "reduced"
+    ? "agent.isolation.lowerToReduced"
+    : "agent.isolation.lowerToStandard";
+}
+
 /**
  * How closely the agent's workers are fenced off from the server. Not a
  * permission, so it stands apart from the settings that are. A level the
@@ -94,9 +128,8 @@ export function AgentIsolation({ detail }: { readonly detail: AgentDetail }) {
         >
           <RowList variant="joined">
             {LEVELS.map((level) => {
-              const refused = detail.unavailable_security_levels?.find(
-                (unavailable) => unavailable.level === level,
-              );
+              const refused = refusalOf(detail, level);
+              const hint = hintOf(detail, level);
               // The level the agent already has is never refused.
               const disabled = refused !== undefined && level !== current;
               return (
@@ -106,11 +139,9 @@ export function AgentIsolation({ detail }: { readonly detail: AgentDetail }) {
                     <FieldContent className="gap-0.5">
                       <FieldLabel>{t(WORDS[level].name)}</FieldLabel>
                       <FieldDescription>
-                        {t(WORDS[level].hint)}
+                        {hint ? t(hint) : null}
                         {refused ? (
-                          <span className="block">
-                            {t(REFUSALS[refused.reason])}
-                          </span>
+                          <span className="block">{t(REFUSALS[refused])}</span>
                         ) : null}
                       </FieldDescription>
                     </FieldContent>
@@ -134,11 +165,7 @@ export function AgentIsolation({ detail }: { readonly detail: AgentDetail }) {
           title={t("agent.isolation.lowerTitle", {
             level: lowering ? t(WORDS[lowering].name) : "",
           })}
-          consequence={t(
-            lowering === "reduced"
-              ? "agent.isolation.lowerToReduced"
-              : "agent.isolation.lowerToStandard",
-          )}
+          consequence={t(loweringOf(detail, lowering ?? "standard"))}
           confirmLabel={t("agent.isolation.lower")}
           cancelLabel={t("common.cancel")}
           onConfirm={() => {

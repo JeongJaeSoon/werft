@@ -89,7 +89,7 @@ export const agentNewKo = {
 export const agentNewEn: Record<keyof typeof agentNewKo, string> = {
   "agents.newTitle": "New agent",
   "agents.newIntro":
-    "Create an agent in four steps. Save in 'What it does', test it in a preview, then publish it for the responsible team. Until it is published, only admins see it.",
+    "Create an agent in four steps. Save in 'What it does', test it in a preview, then publish it for the responsible team. Until it is published, only agent admins and admins see it.",
   "agents.name": "Name",
   "agents.slug": "Identifier",
   "agents.description": "Description",
@@ -178,7 +178,7 @@ export const agentNewEn: Record<keyof typeof agentNewKo, string> = {
 export const agentNewJa: Record<keyof typeof agentNewKo, string> = {
   "agents.newTitle": "新規エージェント",
   "agents.newIntro":
-    "4ステップで作成します。「役割」で保存したあとプレビューでテストし、公開すると担当チームが使えます。公開するまでは管理者だけがこのエージェントを見られます。",
+    "4ステップで作成します。「役割」で保存したあとプレビューでテストし、公開すると担当チームが使えます。公開するまではエージェント管理者と管理者だけがこのエージェントを見られます。",
   "agents.name": "名前",
   "agents.slug": "識別子",
   "agents.description": "説明",
