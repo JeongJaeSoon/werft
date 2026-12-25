@@ -417,7 +417,8 @@ export async function drainSlackOutbox(deps: {
       agentId: row.agentId,
       appId: row.appId,
       installationId: row.installationId,
-      kind: "notice",
+      // A `notice` is one person's to see; this is the thread's.
+      kind: "failure_notice",
       channelId: row.channelId,
       threadTs: row.threadTs,
       surfaceUserId: null,

@@ -22,41 +22,19 @@ test("a receipt's host:port is the egress allowlists' spelling of the endpoint",
   expect(hostPort("http://10.0.0.5:4000")).toBe("10.0.0.5:4000");
 });
 
-test("an endpoint carrying a credential is kept without it; a clean one as written", () => {
-  expect(
-    receiptDestinationOf("https://user:secret@models.example/v1?api_key=abc#x"),
-  ).toEqual({
-    endpoint: "https://models.example/v1",
-    host_port: "models.example:443",
-  });
-  expect(receiptDestinationOf("https://models.example/v1?")).toEqual({
-    endpoint: "https://models.example/v1",
-    host_port: "models.example:443",
-  });
-  // An empty userinfo parses as none, but its separator is still written.
-  for (const written of [
-    "https://:@models.example/v1",
-    "https://@models.example/v1",
-    "https://models.example/v1#",
-    "https:///@models.example/v1",
-    "https:\\\\@models.example/v1",
-    "https:user:secret@models.example/v1",
-  ]) {
-    expect(receiptDestinationOf(written)).toEqual({
-      endpoint: "https://models.example/v1",
-      host_port: "models.example:443",
-    });
+test("an endpoint is kept as its scheme, host and port alone", () => {
+  for (const [written, endpoint] of [
+    [
+      "https://user:secret@models.example/v1?api_key=abc#x",
+      "https://models.example",
+    ],
+    ["https:user:secret@models.example/v1", "https://models.example"],
+    ["https:\\\\@models.example/v1", "https://models.example"],
+    ["https:models.example/v1//@team", "https://models.example"],
+    ["http://Models.example:8080/team-a", "http://models.example:8080"],
+  ] as const) {
+    expect(receiptDestinationOf(written).endpoint).toBe(endpoint);
   }
-  // An @ in the path is not userinfo: the parser's spelling keeps it.
-  expect(receiptDestinationOf("https:models.example/v1//@team")).toEqual({
-    endpoint: "https://models.example/v1//@team",
-    host_port: "models.example:443",
-  });
-  // Not rewritten: the receipt shows what the row holds.
-  expect(receiptDestinationOf("https://API.example.com")).toEqual({
-    endpoint: "https://API.example.com",
-    host_port: "api.example.com:443",
-  });
 });
 
 test("an endpoint that is no http(s) URL leaves both out rather than guessing", () => {
