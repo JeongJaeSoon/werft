@@ -1,11 +1,10 @@
 import { z } from "zod";
 
-import { displayNameSchema } from "../access-control/workspaces.ts";
 import {
   agentIdSchema,
+  personSchema,
   receiptIdSchema,
   timestampSchema,
-  userIdSchema,
 } from "../shared/index.ts";
 
 /**
@@ -59,10 +58,7 @@ export const githubPackagesTokenSummarySchema = z
     /** Null when the token never expires, or none is registered. */
     expires_at: timestampSchema.nullable(),
     updated_at: timestampSchema.nullable(),
-    updated_by: z
-      .object({ user_id: userIdSchema, display_name: displayNameSchema })
-      .strict()
-      .nullable(),
+    updated_by: personSchema.nullable(),
   })
   .strict();
 

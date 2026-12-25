@@ -1,6 +1,10 @@
 import { z } from "zod";
 
-import { agentDescriptionSchema, agentSlugSchema } from "../agents/agents.ts";
+import {
+  agentDescriptionSchema,
+  agentSchema,
+  agentSlugSchema,
+} from "../agents/agents.ts";
 import {
   agentIdSchema,
   agentReleaseIdSchema,
@@ -82,6 +86,7 @@ export const usableAgentSchema = z
     slug: agentSlugSchema,
     name: z.string().min(1).max(120),
     description: agentDescriptionSchema.nullable(),
+    character: agentSchema.shape.character,
     managing_team_name: z.string().min(1),
     /** The release a session on this agent pins when it names none. */
     active_release_id: agentReleaseIdSchema,

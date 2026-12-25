@@ -17,6 +17,7 @@ import {
   PAGE_LIMIT_MAX,
   pageSchema,
   paginationQuerySchema,
+  photoUrlSchema,
   receiptIdSchema,
   sessionIdSchema,
   sha256HexSchema,
@@ -31,6 +32,7 @@ import {
   agentCardSchema,
   mcpServerIdSchema,
 } from "./card.ts";
+import { agentCharacterSchema } from "./character.ts";
 import { agentGitHubInputSchema } from "./github-policy.ts";
 import {
   dockerPolicySchema,
@@ -61,6 +63,7 @@ export {
   CARD_FORBIDDEN_REMOVED_MESSAGE,
   CARD_FORBIDDEN_SHAPE_ISSUE,
 } from "./card-forbidden.ts";
+export * from "./character.ts";
 export * from "./github-policy.ts";
 export * from "./release.ts";
 export * from "./release-instructions.ts";
@@ -115,6 +118,10 @@ export const agentSchema = z
      * its platform prompt, so a change reaches the sessions started after it.
      */
     description: agentDescriptionSchema.nullable(),
+    character: agentCharacterSchema.optional().meta({
+      description:
+        "The drawing shown beside the agent's name. Every agent has one, chosen or given when it was made. Absent from a server older than the field.",
+    }),
     /**
      * The team whose members administer the agent (in the holding team that
      * took agents which had none, only its leads). Every agent has one.
@@ -137,7 +144,11 @@ export const agentSchema = z
          * leaves the workspace keeps their user row, so it still names them.
          */
         stopped_by: z
-          .object({ user_id: userIdSchema, name: z.string() })
+          .object({
+            user_id: userIdSchema,
+            name: z.string(),
+            photo_url: photoUrlSchema,
+          })
           .strict()
           .nullable(),
         reason: z.string(),
@@ -678,6 +689,10 @@ export const createAgentRequestSchema = z
     description: agentDescriptionInputSchema
       .transform((description) => description ?? undefined)
       .optional(),
+    character: agentCharacterSchema.optional().meta({
+      description:
+        "Left out, the agent gets a kind the workspace's other agents use least.",
+    }),
     /** Admins name any live team; anyone else only a team they are in. */
     managing_team_id: z.uuid({
       error: (issue) =>
@@ -703,7 +718,7 @@ export const createAgentRequestSchema = z
   .strict();
 /**
  * A `card` adds a version unless it equals one the agent already has;
- * `name` and `description` change the row only. A card or a connection
+ * `name`, `description` and `character` change the row only. A card or a connection
  * changes what the agent does: the save then makes a release of it and
  * activates it, unless it equals what the agent already runs (`unchanged`).
  * A connection alone re-saves the card the agent runs now.
@@ -712,6 +727,7 @@ export const updateAgentRequestSchema = z
   .object({
     name: agentNameInputSchema.optional(),
     description: agentDescriptionInputSchema.nullable().optional(),
+    character: agentCharacterSchema.optional(),
     /** Changes the row only, at once; no release is made. */
     packages_enabled: z.boolean().optional(),
     /** Row only, no release. `highest` is refused where the installation has no runtime for it (`isolation_level_unavailable`) unless it is the agent's own; a level below the installation's lowest is refused first (`isolation_level_below_lowest`), with the same exception. */

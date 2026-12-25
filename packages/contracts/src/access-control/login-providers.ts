@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { userIdSchema } from "../shared/index.ts";
+import { personSchema, photoUrlSchema, userIdSchema } from "../shared/index.ts";
 import {
   SECRET_VALUE_MAX_LENGTH,
   SECRET_VALUE_MIN_LENGTH,
@@ -258,6 +258,7 @@ export const loginSettingsSchema = z
         user_id: userIdSchema,
         email: emailSchema,
         display_name: z.string(),
+        photo_url: photoUrlSchema,
         /** False: no longer an owner who can sign in with a password. */
         eligible: z.boolean(),
       })
@@ -277,13 +278,7 @@ export const loginSettingsResponseSchema = z
      * eligible and within those 100.
      */
     emergency_admin_candidates: z.array(
-      z
-        .object({
-          user_id: userIdSchema,
-          email: emailSchema,
-          display_name: z.string(),
-        })
-        .strict(),
+      personSchema.extend({ email: emailSchema }).strict(),
     ),
     /**
      * The caller has an account of a provider that is on. Without one,

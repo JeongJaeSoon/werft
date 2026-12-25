@@ -4,6 +4,7 @@ import {
   agentIdSchema,
   pageSchema,
   paginationQuerySchema,
+  photoUrlSchema,
   receiptIdSchema,
   timestampSchema,
   userIdSchema,
@@ -56,7 +57,11 @@ export const apiKeyViewSchema = z
     /** Null on a key issued before keys recorded who issued them. */
     created_by: userIdSchema.nullable(),
     created_by_user: z
-      .object({ id: userIdSchema, display_name: z.string() })
+      .object({
+        id: userIdSchema,
+        display_name: z.string(),
+        photo_url: photoUrlSchema,
+      })
       .strict()
       .nullable()
       .meta({

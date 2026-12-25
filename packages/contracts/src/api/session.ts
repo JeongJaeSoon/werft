@@ -18,6 +18,8 @@ import { unconfirmedWorkSchema } from "../domain/unconfirmed-work.ts";
 import {
   agentIdSchema,
   pageSchema,
+  personSchema,
+  photoUrlSchema,
   receiptIdSchema,
   requestIdSchema,
   revisionSchema,
@@ -456,15 +458,10 @@ export const sessionWakeupSchema = z.object({
     description:
       "When the notice that set `at` was written. Null when that notice is no longer there; absent from a server older than the field.",
   }),
-  asked_by: z
-    .object({ user_id: z.uuid(), display_name: z.string() })
-    .strict()
-    .nullable()
-    .optional()
-    .meta({
-      description:
-        "The person whose turn the agent set `at` in, by their name now. Null when that turn came from a routine, an agent, a key or a Slack bot, or is unknown; absent from a server older than the field.",
-    }),
+  asked_by: personSchema.nullable().optional().meta({
+    description:
+      "The person whose turn the agent set `at` in, by their name now. Null when that turn came from a routine, an agent, a key or a Slack bot, or is unknown; absent from a server older than the field.",
+  }),
 });
 export type SessionWakeup = z.infer<typeof sessionWakeupSchema>;
 /** How far down the line a session's place is counted, at most. */
@@ -626,14 +623,10 @@ export const sessionSummarySchema = z.object({
     description:
       "True when the session has an agent the caller may not use (for a Slack guest, one they are neither an admin of nor in the managing team of): `agent` is then null, as are the agent's name and id everywhere else in this session, in usage and in the inbox. The session itself is shown as shared. An agent still held by the holding team of migration 0243 is named to every live member who can read the session (its `workspace` scope reaches them all); a private, people or team share still decides who reads it, and the agent's own page stays `404` to those outside. False otherwise, including a session with no agent.",
   }),
-  created_by: z
-    .object({ user_id: userIdSchema, display_name: z.string() })
-    .nullable()
-    .default(null)
-    .meta({
-      description:
-        "Who started the session: the signed-in person, or for an API key the person who created the key. It stays the same when the session's requester changes, as older releases allowed. Null for sessions from before people were recorded and for a key with no creator.",
-    }),
+  created_by: personSchema.nullable().default(null).meta({
+    description:
+      "Who started the session: the signed-in person, or for an API key the person who created the key. It stays the same when the session's requester changes, as older releases allowed. Null for sessions from before people were recorded and for a key with no creator.",
+  }),
   channel: surfaceKindSchema.nullable().default(null).meta({
     description:
       "Where the request that created the session came from: `web` for the console, `api` for an API key, `slack` for a chat surface. Null for an older session whose creating request cannot be told from what was recorded.",
@@ -866,7 +859,11 @@ export const sessionDetailSchema = sessionSummarySchema.extend({
       stopped_at: timestampSchema,
       /** Null when no person is recorded, and to a reader of the session who may not read its agent. */
       stopped_by: z
-        .object({ user_id: userIdSchema, name: z.string() })
+        .object({
+          user_id: userIdSchema,
+          name: z.string(),
+          photo_url: photoUrlSchema,
+        })
         .strict()
         .nullable(),
       /** Null to a reader of the session who may not read its agent. */

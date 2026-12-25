@@ -5,12 +5,12 @@ import {
   agentIdSchema,
   pageSchema,
   paginationQuerySchema,
+  photoUrlSchema,
   receiptIdSchema,
   timestampSchema,
   userIdSchema,
   workspaceIdSchema,
 } from "../shared/index.ts";
-import { photoUrlSchema } from "./workspaces.ts";
 
 // Teams: a group of people in a workspace. Naming a team an
 // agent's admin makes every member of it one. Every member of the workspace
@@ -224,13 +224,14 @@ export const listTeamsQuerySchema = paginationQuerySchema.extend({
   }),
 });
 /**
- * A team lead as every member of the workspace reads it: the name and nothing
- * else. Their email is the member list's.
+ * A team lead as every member of the workspace reads it: the name and photo,
+ * and nothing else. Their email is the member list's.
  */
 export const teamLeadSchema = z
   .object({
     user_id: userIdSchema,
     display_name: z.string().nullable(),
+    photo_url: photoUrlSchema,
   })
   .strict();
 
@@ -244,7 +245,14 @@ export const teamListItemSchema = teamViewSchema
   .strict();
 
 /** The workspace's teams, by name then id. */
-export const listTeamsResponseSchema = pageSchema(teamListItemSchema);
+export const listTeamsResponseSchema = pageSchema(teamListItemSchema)
+  .extend({
+    total: z.number().int().nonnegative().optional().meta({
+      description:
+        "How many teams match, over every page. Absent from a server older than the field.",
+    }),
+  })
+  .strict();
 
 // ---------------------------------------------------------------------------
 // Agent admins: people and teams
@@ -288,6 +296,7 @@ export const agentAdminsViewSchema = z
           user_id: userIdSchema,
           email: z.string(),
           display_name: z.string().nullable(),
+          photo_url: photoUrlSchema,
           created_by: userIdSchema.nullable(),
           created_at: timestampSchema,
         })

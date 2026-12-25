@@ -5,6 +5,8 @@ import { costUsdSchema } from "../domain/cost.ts";
 import {
   agentIdSchema,
   opaqueCursorSchema,
+  personSchema,
+  photoUrlSchema,
   sessionIdSchema,
   timestampSchema,
   userIdSchema,
@@ -323,6 +325,7 @@ export const usagePeopleResponseSchema = z
         .extend({
           user_id: userIdSchema.nullable(),
           label: z.string().nullable(),
+          photo_url: photoUrlSchema,
         })
         .strict(),
     ),
@@ -390,10 +393,7 @@ export const usageSessionsResponseSchema = z
             // caller either; `agent` is then null.
             agent_hidden: z.boolean(),
             // Null when no person started it, as a routine's run.
-            created_by: z
-              .object({ user_id: userIdSchema, display_name: z.string() })
-              .strict()
-              .nullable(),
+            created_by: personSchema.nullable(),
             created_at: timestampSchema,
             cost_usd: costUsdSchema,
             // False while a turn has no reported cost, or when a call used a
@@ -587,6 +587,8 @@ export const usageSummaryResponseSchema = z
           .object({
             id: z.string().nullable(),
             name: z.string().nullable(),
+            // With `group_by=user`.
+            photo_url: photoUrlSchema,
             agent_hidden: agentHiddenSchema,
             session_count: countSchema,
             run_seconds: countSchema,
@@ -814,6 +816,8 @@ export const usageSeriesResponseSchema = z
           .object({
             key: z.string().nullable(),
             label: z.string().nullable(),
+            // With `by=user`.
+            photo_url: photoUrlSchema,
             kind: z.enum(USAGE_SERIES_TOP_KIND_VALUES),
             cost_usd: costUsdSchema,
           })
@@ -954,6 +958,8 @@ export const usageBreakdownResponseSchema = z
           key: z.string().nullable(),
           // The agent's name; for a model, the model again.
           label: z.string().nullable(),
+          // With `by=user`.
+          photo_url: photoUrlSchema,
           agent_hidden: agentHiddenSchema,
           cost_usd: costUsdSchema.nullable(),
           conversation: usageConversationCostSchema.optional(),

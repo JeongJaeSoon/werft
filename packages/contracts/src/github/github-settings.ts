@@ -1,8 +1,10 @@
 import { z } from "zod";
+import { personSchema } from "../shared/named-person.ts";
 import { githubRefMatches } from "./github-rules.ts";
 
-// Imports zod and github-rules.ts only: agents/agents.ts pins these on a
-// release, and github-app.ts sits on an import cycle through workspaces.ts.
+// Imports zod, github-rules.ts and named-person.ts only: agents/agents.ts pins
+// these on a release, and github-app.ts sits on an import cycle through
+// workspaces.ts.
 
 /**
  * `author` clones, pushes and opens pull requests; `reviewer` only reviews,
@@ -417,10 +419,7 @@ export const githubInstallationDetailSchema = z
      */
     connected: z
       .object({
-        by: z
-          .object({ user_id: z.uuid(), display_name: z.string().min(1) })
-          .strict()
-          .nullable(),
+        by: personSchema.nullable(),
         at: z.iso.datetime(),
       })
       .strict()

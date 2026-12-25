@@ -1,11 +1,10 @@
 import { z } from "zod";
 
 import {
+  personSchema,
   receiptIdSchema,
   timestampSchema,
-  userIdSchema,
 } from "../shared/index.ts";
-import { displayNameSchema } from "./workspaces.ts";
 
 export const SECRET_PURPOSE_VALUES = [
   "slack_config_token",
@@ -52,10 +51,7 @@ export const slackSecretSummarySchema = z
     last4: z.string().length(4).nullable(),
     updated_at: timestampSchema.nullable(),
     /** The console user who last set it; null once that account is gone. */
-    updated_by: z
-      .object({ user_id: userIdSchema, display_name: displayNameSchema })
-      .strict()
-      .nullable(),
+    updated_by: personSchema.nullable(),
   })
   .strict();
 

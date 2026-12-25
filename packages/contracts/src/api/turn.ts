@@ -9,12 +9,12 @@ import {
   epochSchema,
   pageSchema,
   paginationQuerySchema,
+  personSchema,
   receiptIdSchema,
   revisionSchema,
   sessionIdSchema,
   timestampSchema,
   turnIdSchema,
-  userIdSchema,
 } from "../shared/index.ts";
 import {
   messageInputSchema,
@@ -144,14 +144,10 @@ export const turnSummarySchema = z.object({
     description:
       "Where the instruction came from: `slack` (a mention, DM or thread reply), `web` (the console) or `api` (an API key). Null for a turn from before it was recorded, or one the platform queued itself, such as an approval answered after its worker was gone, or the follow-up to a turn whose push request came before the session had a checkpoint.",
   }),
-  created_by: z
-    .object({ user_id: userIdSchema, display_name: z.string() })
-    .nullable()
-    .default(null)
-    .meta({
-      description:
-        "Who sent the instruction: the signed-in person, the Slack user's linked account, or for an API key the person who created the key. Null when no person is recorded: an API key no person created, or a turn the platform queued itself.",
-    }),
+  created_by: personSchema.nullable().default(null).meta({
+    description:
+      "Who sent the instruction: the signed-in person, the Slack user's linked account, or for an API key the person who created the key. Null when no person is recorded: an API key no person created, or a turn the platform queued itself.",
+  }),
   requester: z
     .object({
       kind: z.string().min(1),

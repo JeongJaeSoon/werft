@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  photoUrlSchema,
   revisionSchema,
   userIdSchema,
   workspaceIdSchema,
@@ -86,6 +87,7 @@ export const workspacePermissionsSchema = permissionPolicySnapshotSchema.extend(
         name: z.string(),
         /** Absent from a server older than the field, as `inactive_targets`. */
         email: z.string().optional(),
+        photo_url: photoUrlSchema,
         role: workspaceRoleSchema,
         primary_owner: z.literal(true).optional(),
       }),

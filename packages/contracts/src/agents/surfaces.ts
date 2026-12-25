@@ -6,6 +6,7 @@ import {
   OPAQUE_ID_MAX_LENGTH,
   opaqueIdSchema,
   ownerScopeSchema,
+  photoUrlSchema,
   revisionSchema,
   surfaceBindingIdSchema,
   timestampSchema,
@@ -290,7 +291,11 @@ export const surfaceBindingSchema = z
          * keeps their user row, so it still names them.
          */
         stopped_by: z
-          .object({ user_id: userIdSchema, name: z.string() })
+          .object({
+            user_id: userIdSchema,
+            name: z.string(),
+            photo_url: photoUrlSchema,
+          })
           .strict()
           .nullable(),
         reason: z.string(),

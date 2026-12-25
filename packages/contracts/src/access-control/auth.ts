@@ -1,6 +1,8 @@
 import { z } from "zod";
 
 import {
+  personSchema,
+  photoUrlSchema,
   receiptIdSchema,
   timestampSchema,
   userIdSchema,
@@ -27,7 +29,6 @@ import {
   emailSchema,
   inviteTokenSchema,
   isPlainDisplayName,
-  photoUrlSchema,
   workspaceNameInputSchema,
   workspaceSchema,
   workspaceSlugSchema,
@@ -415,15 +416,10 @@ export const authMeResponseSchema = z
       .strict()
       .nullable(),
     workspace: workspaceSchema.nullable(),
-    workspace_primary_owner: z
-      .object({ user_id: userIdSchema, display_name: displayNameSchema })
-      .strict()
-      .nullable()
-      .exactOptional()
-      .meta({
-        description:
-          "The workspace's primary owner, for its admins; null while nobody is. Absent for anyone else, and from a server before the field.",
-      }),
+    workspace_primary_owner: personSchema.nullable().exactOptional().meta({
+      description:
+        "The workspace's primary owner, for its admins; null while nobody is. Absent for anyone else, and from a server before the field.",
+    }),
     /** The effective ceiling; it can narrow the principal's, never widen it. */
     scopes: z.array(sessionScopeSchema),
     /**

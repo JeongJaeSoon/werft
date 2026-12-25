@@ -1,6 +1,5 @@
 import { z } from "zod";
-import { displayNameSchema } from "../access-control/workspaces.ts";
-import { timestampSchema, userIdSchema } from "../shared/index.ts";
+import { personSchema, timestampSchema } from "../shared/index.ts";
 import { EGRESS_PRESET_IDS } from "./egress-presets.ts";
 import { isStorableIdentifier } from "./workspace-mcp.ts";
 
@@ -100,10 +99,7 @@ export const egressDestinationSchema = z
      * calls are not counted in its usage or cost. Absent otherwise.
      */
     direct_calls: z.literal(true).optional(),
-    created_by: z
-      .object({ user_id: userIdSchema, display_name: displayNameSchema })
-      .strict()
-      .nullable(),
+    created_by: personSchema.nullable(),
     created_at: timestampSchema,
   })
   .strict();

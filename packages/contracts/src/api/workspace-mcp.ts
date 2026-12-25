@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { displayNameSchema } from "../access-control/workspaces.ts";
 import { mcpServerIdSchema } from "../agents/agents.ts";
 import {
   MCP_RESERVED_SERVER_NAMES,
@@ -8,9 +7,9 @@ import {
 import { workspaceMcpLeftOutReasonSchema } from "../agents/session-extensions.ts";
 import { usingAgentSchema } from "../agents/using-agent.ts";
 import {
+  personSchema,
   receiptIdSchema,
   timestampSchema,
-  userIdSchema,
 } from "../shared/index.ts";
 
 // Remote MCP servers a workspace registers and authenticates once; every
@@ -166,10 +165,6 @@ const scopeSchema = z
   .regex(/^[\x21\x23-\x5b\x5d-\x7e]+( [\x21\x23-\x5b\x5d-\x7e]+)*$/, {
     message: "must be space-separated scope tokens",
   });
-
-const personSchema = z
-  .object({ user_id: userIdSchema, display_name: displayNameSchema })
-  .strict();
 
 /**
  * What a server lets through of a tool no admin chose for: `read_only` lets

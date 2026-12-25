@@ -1,10 +1,9 @@
 import { z } from "zod";
-import { displayNameSchema } from "../access-control/workspaces.ts";
 import {
   opaqueCursorSchema,
   paginationQuerySchema,
+  personSchema,
   timestampSchema,
-  userIdSchema,
 } from "../shared/index.ts";
 import { egressDenialMethodSchema } from "./egress-denials.ts";
 import { egressEntryMethodsSchema } from "./egress-destinations.ts";
@@ -16,9 +15,6 @@ import { isStorableIdentifier } from "./workspace-mcp.ts";
 // agents that asked) or return it with a reason.
 
 const portSchema = z.number().int().min(1).max(65535);
-const personSchema = z
-  .object({ user_id: userIdSchema, display_name: displayNameSchema })
-  .strict();
 /** One line of words, as a note or a reason is shown. */
 const lineSchema = z
   .string()
