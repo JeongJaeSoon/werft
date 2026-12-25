@@ -220,6 +220,10 @@ function world(
           r.agentId === agentId &&
           r.state !== "deleted",
       ),
+    makerOf: async ({ createdByUserId }) =>
+      createdByUserId === null
+        ? []
+        : [{ user_id: createdByUserId, display_name: "Mina", active: true }],
     runPage: async (_routineId, { viewer }) => {
       runViewers.push(viewer.userId);
       return { runs, nextCursor: null };
@@ -391,6 +395,23 @@ describe("who sees a routine's instructions", () => {
     ]);
     const detail = await service.get(person(READER), made.id, { limit: 50 });
     expect(detail.routine.instructions).toBe("sum up yesterday's failures");
+  });
+
+  test("[보안] who made it is named to a reader of the agent, and to no guest", async () => {
+    const made = routine();
+    const { service, authorization } = world([readAgent(READER)], [made]);
+    const named = async () =>
+      (await service.get(person(READER), made.id, { limit: 1 })).people;
+    expect(await named()).toEqual([
+      { user_id: MAKER, display_name: "Mina", active: true },
+    ]);
+    authorization.conversationViewerOf = async () => ({
+      userId: READER,
+      agentIds: [AGENT],
+      presentIn: [],
+      guest: { dms: true, publicIn: [] },
+    });
+    expect(await named()).toEqual([]);
   });
 
   test("someone who may start work in its channel but not read the agent gets no instructions back from stopping it", async () => {

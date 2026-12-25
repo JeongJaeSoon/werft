@@ -246,7 +246,12 @@ export function createRoutineService(deps: {
     const guest = viewer.guest !== undefined;
     return Object.assign(
       (routine: RoutineRecord) => routineView(routine, { readable, guest }),
-      { guest },
+      {
+        guest,
+        // Whoever is told less than the whole routine is not told whose it is.
+        maker: async (routine: RoutineRecord) =>
+          readable && !guest ? store.makerOf(routine) : [],
+      },
     );
   };
 
@@ -786,6 +791,7 @@ export function createRoutineService(deps: {
           held_reason: await heldReason(routine),
           allowed: await allowed(routine),
         },
+        people: await view.maker(routine),
         runs: page.runs.map((run) => ({
           id: run.id,
           scheduled_at: iso(run.scheduledAt),

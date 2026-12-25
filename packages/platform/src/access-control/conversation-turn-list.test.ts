@@ -24,12 +24,27 @@ import { SessionServiceError } from "./service-errors.ts";
 
 const WORKSPACE = "019a0000-0000-7000-8000-000000000021";
 const AGENT = "019a0000-0000-7000-8000-000000000022";
+const MINA = {
+  user_id: "019a0000-0000-7000-8000-000000000023",
+  display_name: "Mina",
+  active: true,
+};
 
-function service(allow = true, exists = true) {
+function service(allow = true, exists = true, guest = false) {
   const authorized: unknown[] = [];
   const paged: Parameters<ConversationTurnListStore["page"]>[0][] = [];
   const list = createConversationTurnListService({
     authorization: {
+      ...(guest
+        ? {
+            conversationViewerOf: async () => ({
+              userId: MINA.user_id,
+              agentIds: [AGENT],
+              presentIn: [],
+              guest: { dms: true, publicIn: [] },
+            }),
+          }
+        : {}),
       authorize: async (request: unknown) => {
         authorized.push(request);
         return (allow
@@ -50,7 +65,7 @@ function service(allow = true, exists = true) {
     store: {
       page: async (input) => {
         paged.push(input);
-        return { items: [], nextCursor: "next" };
+        return { items: [], nextCursor: "next", people: [MINA] };
       },
       turn: async () => null,
       conversationPage: async () => null,
@@ -84,7 +99,7 @@ describe("who reads an agent's conversation turns", () => {
         cursor: "abc",
       },
     );
-    expect(page).toEqual({ items: [], next_cursor: "next" });
+    expect(page).toEqual({ items: [], next_cursor: "next", people: [MINA] });
     expect(paged).toEqual([
       {
         workspaceId: WORKSPACE,
@@ -96,6 +111,16 @@ describe("who reads an agent's conversation turns", () => {
         limit: 20,
       },
     ]);
+  });
+
+  test("[보안] a guest is told no one's name", async () => {
+    const { list } = service(true, true, true);
+    const page = await list.listConversationTurns(
+      testCaller(WORKSPACE),
+      AGENT,
+      { limit: 20 },
+    );
+    expect(page).toEqual({ items: [], next_cursor: "next", people: [] });
   });
 
   test("an agent the workspace does not hold, or no longer, is 404 and reads nothing", async () => {
@@ -243,6 +268,7 @@ function world() {
           }),
         ),
       nextCursor: null,
+      people: [],
     }),
     turn: async ({ turnId }) =>
       [...rows.values()].find((row) => row.item.id === turnId) ?? null,
@@ -557,7 +583,7 @@ describe("a turn's message as Slack or Werft gives it", () => {
       },
       agents: { get: async () => ({ id: AGENT }) as unknown as AgentRecord },
       store: {
-        page: async () => ({ items: [], nextCursor: null }),
+        page: async () => ({ items: [], nextCursor: null, people: [] }),
         conversationPage: async () => null,
         turn: async () => row,
         texts: async () => ({
@@ -647,7 +673,7 @@ describe("a turn's message as Slack or Werft gives it", () => {
         },
         agents: { get: async () => ({ id: AGENT }) as unknown as AgentRecord },
         store: {
-          page: async () => ({ items: [], nextCursor: null }),
+          page: async () => ({ items: [], nextCursor: null, people: [] }),
           conversationPage: async () => null,
           turn: async () => row,
           texts: async () => ({ inputs: new Map(), answer: "답" }),

@@ -10,6 +10,7 @@ export const agentAdminsKo = {
   "agentAdmins.direct": "따로 추가",
   "agentAdmins.directTeam": "따로 추가 · 구성원 {count}명",
   "agentAdmins.unnamed": "이름 없는 구성원",
+  "agentAdmins.inactive": "{name} (비활성)",
   "agentAdmins.noActive":
     "{team} 팀에 활성 구성원이 없습니다. 다른 관리자를 추가하세요.",
   "agentAdmins.team": "팀",
@@ -97,6 +98,7 @@ export const agentAdminsEn: Record<keyof typeof agentAdminsKo, string> = {
   "agentAdmins.direct": "Added directly",
   "agentAdmins.directTeam": "Added directly · members: {count}",
   "agentAdmins.unnamed": "Unnamed member",
+  "agentAdmins.inactive": "{name} (inactive)",
   "agentAdmins.noActive":
     "The team {team} has no active members. Add another admin.",
   "agentAdmins.team": "Team",
@@ -183,6 +185,7 @@ export const agentAdminsJa: Record<keyof typeof agentAdminsKo, string> = {
   "agentAdmins.direct": "個別に追加",
   "agentAdmins.directTeam": "個別に追加 · メンバー{count}人",
   "agentAdmins.unnamed": "名前のないメンバー",
+  "agentAdmins.inactive": "{name}（無効）",
   "agentAdmins.noActive":
     "{team}には有効なメンバーがいません。ほかの管理者を追加してください。",
   "agentAdmins.team": "チーム",

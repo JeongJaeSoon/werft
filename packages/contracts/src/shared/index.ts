@@ -9,6 +9,7 @@ export {
   workspaceEnforceSchema,
 } from "./execution.ts";
 export * from "./ids.ts";
+export * from "./named-person.ts";
 export * from "./provider-kind.ts";
 export * from "./record.ts";
 export * from "./runtime-spec.ts";

@@ -22,7 +22,7 @@ import {
   sessionIdSchema,
   userIdSchema,
 } from "../shared/ids.ts";
-import { timestampSchema } from "../shared/index.ts";
+import { namedPeopleSchema, timestampSchema } from "../shared/index.ts";
 import { conversationTurnIdSchema } from "../worker-protocol/conversation-turn.ts";
 import { taskProposalViewSchema } from "./task-proposals.ts";
 
@@ -197,7 +197,9 @@ export const listConversationTurnsQuerySchema = paginationQuerySchema.extend({
 
 export const listConversationTurnsResponseSchema = pageSchema(
   conversationTurnItemSchema,
-).strict();
+)
+  .extend({ people: namedPeopleSchema })
+  .strict();
 
 export const conversationTurnParamsSchema = z.object({
   id: agentIdSchema,

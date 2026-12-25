@@ -13,6 +13,7 @@ import {
   agentVersionIdSchema,
   canonicalJsonOfJson,
   INT4_MAX,
+  namedPeopleSchema,
   PAGE_LIMIT_MAX,
   pageSchema,
   paginationQuerySchema,
@@ -327,6 +328,8 @@ export const agentDetailSchema = z
     versions: z.array(agentVersionSchema),
     /** The rows this build reads; the rest are in `unreadable_releases`. */
     releases: z.array(agentReleaseSchema),
+    /** Those who made `releases`. */
+    people: namedPeopleSchema,
     /** Null also while the active release is one of `unreadable_releases`. */
     active_release: agentReleaseSchema.nullable(),
     unreadable_releases: z.array(unreadableReleaseSchema),

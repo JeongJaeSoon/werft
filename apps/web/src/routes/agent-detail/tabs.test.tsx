@@ -15,7 +15,6 @@ import {
   json,
   me,
   memberMe,
-  memberPage,
   USER_ID,
   WORKSPACE_ID,
 } from "../../test-support/fake-api.ts";
@@ -1280,23 +1279,12 @@ describe("에이전트 상세 탭", () => {
     renderAt(`${DETAIL}?tab=release`, {
       ...meOk,
       ...server.routes,
-      "GET /v1/members": () =>
-        json(
-          200,
-          memberPage({
-            items: [
-              {
-                user_id: USER_ID,
-                email: "minho@acme.test",
-                display_name: "이민호",
-                role: "admin",
-                disabled_at: null,
-                created_at: "2026-10-01T00:00:00.000Z",
-              },
-            ],
-            next_cursor: null,
-          }),
-        ),
+      "GET /v1/auth/me": () => json(200, me(undefined, "member")),
+      [`GET /v1/agents/${AGENT_ID}`]: () =>
+        json(200, {
+          ...server.detail(),
+          people: [{ user_id: USER_ID, display_name: "이민호", active: true }],
+        }),
     });
     const table = await screen.findByRole("table");
     expect(
@@ -1331,37 +1319,6 @@ describe("에이전트 상세 탭", () => {
         .getAllByRole("heading", { level: 2 })
         .map((heading) => heading.textContent),
     ).toEqual(["변경 이력"]);
-  });
-
-  test("구성원 목록은 설정 탭을 열 때 읽고, 다른 탭을 볼 때는 읽지 않는다", async () => {
-    const server = agentServer();
-    await released(server);
-    const { api } = renderAt(DETAIL, {
-      ...meOk,
-      ...server.routes,
-      "GET /v1/members": () =>
-        json(200, memberPage({ items: [], next_cursor: null })),
-    });
-    const user = await setupUser();
-    const memberReads = () =>
-      api.calls.filter((c) => c.path === "/v1/members").length;
-    await user.click(await screen.findByRole("tab", { name: "권한" }));
-    expect(memberReads()).toBe(0);
-    await user.click(screen.getByRole("tab", { name: "설정" }));
-    await waitFor(() => expect(memberReads()).toBe(1));
-  });
-
-  test("구성원 목록을 못 읽으면 만든 사람을 '구성원'으로 쓴다", async () => {
-    const server = agentServer();
-    await released(server);
-    renderAt(`${DETAIL}?tab=release`, {
-      ...meOk,
-      ...server.routes,
-      "GET /v1/members": () => apiError(500, "INTERNAL_ERROR", "boom"),
-    });
-    const table = await screen.findByRole("table");
-    const row = within(table).getAllByRole("row")[1] as HTMLElement;
-    await waitFor(() => expect(row.textContent).toContain("구성원"));
   });
 
   test("release가 없으면 빈 상태만 보이고 릴리스를 만드는 단추는 없다", async () => {
