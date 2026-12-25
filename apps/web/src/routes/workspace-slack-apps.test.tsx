@@ -334,7 +334,7 @@ describe("연동 › Slack의 자동으로 만든 Slack 앱", () => {
     [
       "Slack이 답하지 않으면 Werft가 이어 간다고 알린다",
       cleanup("failed", true),
-      "Slack이 답하지 않았습니다. 번역 도우미 앱의 삭제는 Werft가 이어서 다시 시도합니다.",
+      "Slack이 답하지 않았습니다. 번역 도우미 앱의 Slack 쪽 정리는 Werft가 이어서 다시 시도합니다.",
       false,
     ],
     [

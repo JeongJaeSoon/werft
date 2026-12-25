@@ -36,7 +36,7 @@ export const agentSlackKo = {
   "slack.appCheck.openList": "Slack 앱 목록 열기",
   "slack.appCheck.gone": "Slack에 {name} 앱이 남아 있지 않습니다.",
   "slack.appCheck.retrying":
-    "Slack이 답하지 않았습니다. {name} 앱의 삭제는 Werft가 이어서 다시 시도합니다.",
+    "Slack이 답하지 않았습니다. {name} 앱의 Slack 쪽 정리는 Werft가 이어서 다시 시도합니다.",
   "slack.appCheck.stillLeft":
     "{name} 앱이 Slack에서 삭제됐는지 확인하지 못했습니다. Slack에서 앱을 삭제했는지 보고 다시 확인하세요.",
 } as const;
@@ -79,7 +79,7 @@ export const agentSlackEn: Record<keyof typeof agentSlackKo, string> = {
   "slack.appCheck.openList": "Open Slack app list",
   "slack.appCheck.gone": "{name} is no longer in Slack.",
   "slack.appCheck.retrying":
-    "Slack did not answer. Werft keeps trying to delete {name}.",
+    "Slack did not answer. Werft keeps trying to clean up {name} there.",
   "slack.appCheck.stillLeft":
     "Could not confirm that {name} is out of Slack. See that the app is deleted there, then check again.",
 };
@@ -123,7 +123,7 @@ export const agentSlackJa: Record<keyof typeof agentSlackKo, string> = {
   "slack.appCheck.openList": "Slack のアプリ一覧を開く",
   "slack.appCheck.gone": "{name} アプリは Slack に残っていません。",
   "slack.appCheck.retrying":
-    "Slack が応答しませんでした。{name} アプリの削除は Werft が続けて再試行します。",
+    "Slack が応答しませんでした。{name} アプリの Slack 側の後片付けは Werft が続けて再試行します。",
   "slack.appCheck.stillLeft":
     "{name} アプリが Slack から削除されたか確認できませんでした。Slack でアプリを削除したか見てから、再確認してください。",
 };

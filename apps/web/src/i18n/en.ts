@@ -189,7 +189,7 @@ export const slackEn = {
     "Deletes the app in Slack along with its stored credentials. This can't be undone; connecting again makes a new app.",
   "slack.deleted": "Slack app deleted.",
   "slack.deletedStillCleaning":
-    "Slack app deleted. Slack hasn't answered yet, so Werft keeps trying to delete the app there.",
+    "Slack app deleted. Slack hasn't answered yet, so Werft keeps trying to clean up there.",
   "slack.deletedCleanupFailed":
     "Slack app deleted in Werft, but Slack's side could not be cleaned up. Delete the app in Slack's app management page (api.slack.com/apps).",
   "slack.deletedTokenUnreadable":

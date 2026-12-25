@@ -187,7 +187,7 @@ export const slackJa = {
     "Slack からアプリを削除し、保存した認証情報も削除します。元に戻せません。もう一度接続すると新しいアプリが作られます。",
   "slack.deleted": "Slack アプリを削除しました。",
   "slack.deletedStillCleaning":
-    "Slack アプリを削除しました。Slack がまだ応答しないため、Slack に残ったアプリは Werft が引き続き削除します。",
+    "Slack アプリを削除しました。Slack がまだ応答しないため、Slack 側の後片付けは Werft が続けて再試行します。",
   "slack.deletedCleanupFailed":
     "Werft では Slack アプリを削除しましたが、Slack 側の後片付けに失敗しました。Slack のアプリ管理画面（api.slack.com/apps）でアプリを削除してください。",
   "slack.deletedTokenUnreadable":

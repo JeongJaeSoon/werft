@@ -3937,7 +3937,7 @@ describe("Slack management", () => {
     [
       "that Werft goes on while it tries again",
       true,
-      "Slack 앱을 삭제했습니다. Slack이 아직 답하지 않아, Slack에 남은 앱은 Werft가 이어서 삭제합니다.",
+      "Slack 앱을 삭제했습니다. Slack이 아직 답하지 않아, Slack 쪽 정리는 Werft가 이어서 다시 시도합니다.",
     ],
     [
       "to delete the app in Slack once it does not",
