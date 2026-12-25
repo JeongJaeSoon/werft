@@ -31,7 +31,6 @@ import type {
   SurfaceToldPlace,
   SurfaceUnansweredTurn,
   SurfaceUnpostedInstruction,
-  SurfaceWorkReportDue,
 } from "@werft-ai/platform";
 import {
   SURFACE_EDIT_RATE_LIMITED_CODE,
@@ -119,7 +118,6 @@ import {
   joinSession,
   joinTurn,
   lastTurnSequence,
-  messageStartsOver,
   parentConversationOf,
   parkedGroupWaits,
   pendingRequestsJoined,
@@ -203,7 +201,12 @@ import {
   rateBlocks,
   rowsBehindInThread,
 } from "./slack-outbox-due.ts";
-import { entry, rowOf } from "./slack-outbox-entry.ts";
+import {
+  entry,
+  rowOf,
+  type WorkReportRow,
+  workReportsOf,
+} from "./slack-outbox-entry.ts";
 import {
   introductionCardOf,
   pressedCardOf,
@@ -1696,21 +1699,7 @@ export function createPostgresSlackOutboxStore(
       // SQL: work_start:<link>, needs_person:<link>:<report>:<turn>, and
       // for a wait on input :<round>, the requests the turn has asked.
       const session = expression(sql`session_links.session_id`);
-      const rows = rowsOf<{
-        session_link_id: string;
-        session_id: string;
-        workspace_id: string;
-        agent_id: string;
-        slack_app_id: string;
-        installation_id: string;
-        channel_id: string;
-        thread_ts: string;
-        locale: UserLocale | null;
-        requester_slack_user_id: string | null;
-        report: SurfaceWorkReportDue["report"];
-        turn_id: number | null;
-        round: number | null;
-      }>(
+      const rows = rowsOf<WorkReportRow>(
         await db.execute(sql`
           SELECT * FROM (
             SELECT
@@ -1795,29 +1784,7 @@ export function createPostgresSlackOutboxStore(
           LIMIT ${limit}
         `),
       );
-      const reports: SurfaceWorkReportDue[] = [];
-      for (const row of rows) {
-        reports.push({
-          sessionLinkId: row.session_link_id,
-          sessionId: row.session_id,
-          workspaceId: row.workspace_id,
-          agentId: row.agent_id,
-          slackAppId: row.slack_app_id,
-          installationId: row.installation_id,
-          channelId: row.channel_id,
-          threadTs: row.thread_ts,
-          locale: row.locale,
-          requesterSlackUserId: row.requester_slack_user_id,
-          report:
-            row.report === "recovery" &&
-            (await messageStartsOver(db, row.session_id)) !== null
-              ? "unanswered"
-              : row.report,
-          turnId: row.turn_id === null ? null : Number(row.turn_id),
-          round: row.round === null ? null : Number(row.round),
-        });
-      }
-      return reports;
+      return workReportsOf(db, rows);
     },
 
     async unpromptedRequests(limit) {
