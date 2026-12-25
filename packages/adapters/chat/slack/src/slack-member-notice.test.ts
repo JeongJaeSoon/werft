@@ -27,6 +27,7 @@ const GIVEN: MemberNotice = {
   facts: { to_name: "Kim", by: "self" },
 };
 const HAD = {
+  agent_id: "a1",
   agent_name: "문서",
   place: "thread",
   short_id: "0a1b2c3d",
@@ -149,6 +150,29 @@ describe("what a notice says", () => {
       "ja",
       "依頼された会話は非表示になりません\n依頼された会話について、管理者は非表示にしないことにしました（문서 との DM、セッション ID 0a1b2c3d）。会話はこれまでどおり閲覧でき、続きを書けます。必要なら、もう一度依頼できます。",
     ],
+    ...(
+      [
+        [
+          "ko",
+          "부탁하신 대화를 숨기지 않기로 했습니다\n부탁하신 대화를 어드민이 숨기지 않기로 했습니다(에이전트와 나눈 스레드, 세션 ID 0a1b2c3d). 대화는 지금처럼 보고 이어서 쓸 수 있습니다. 필요하면 다시 부탁할 수 있습니다.",
+        ],
+        [
+          "en",
+          "The conversation you asked about stays visible\nAn admin decided not to hide the conversation you asked about (thread with an agent, session ID 0a1b2c3d). You can see it and go on with it as before. You can ask again if you need to.",
+        ],
+        [
+          "ja",
+          "依頼された会話は非表示になりません\n依頼された会話について、管理者は非表示にしないことにしました（エージェントとのスレッド、セッション ID 0a1b2c3d）。会話はこれまでどおり閲覧でき、続きを書けます。必要なら、もう一度依頼できます。",
+        ],
+      ] as const
+    ).map(([locale, text]) => [
+      {
+        kind: "conversation_hide_refused",
+        facts: { ...HAD, agent_name: null },
+      },
+      locale,
+      text,
+    ]),
     [
       {
         kind: "conversation_hide_asked",

@@ -21,6 +21,7 @@ import {
 } from "../testing/hiding.ts";
 import { idOf, person } from "../testing/people.ts";
 import { createPostgresConversationHiding } from "./conversation-hiding.ts";
+import { createPostgresMemberNoticeStore } from "./member-notices.ts";
 import {
   registerSlackInstallation,
   verifySlackInstallation,
@@ -141,6 +142,7 @@ test("a hiding is told to the primary owner, who asked for it, and everyone who 
       [
         "conversation_hide_done",
         {
+          agent_id: world.agentId,
           agent_name: agent,
           place: "thread",
           short_id: mine.sessionId.slice(0, 8),
@@ -152,6 +154,7 @@ test("a hiding is told to the primary owner, who asked for it, and everyone who 
       [
         "conversation_hidden_yours",
         {
+          agent_id: beside.agentId,
           agent_name: await agentName(beside.agentId),
           place: "thread",
           short_id: theirs.sessionId.slice(0, 8),
@@ -163,6 +166,7 @@ test("a hiding is told to the primary owner, who asked for it, and everyone who 
       [
         "conversation_hidden_yours",
         {
+          agent_id: world.agentId,
           agent_name: agent,
           place: "web",
           short_id: copy.slice(0, 8),
@@ -175,6 +179,7 @@ test("a hiding is told to the primary owner, who asked for it, and everyone who 
     [
       "conversation_hidden",
       {
+        agent_id: world.agentId,
         agent_name: agent,
         place: "thread",
         short_id: mine.sessionId.slice(0, 8),
@@ -243,6 +248,44 @@ test("[보안] somebody else's private session is not named to who only wrote in
   ]);
 });
 
+test("[보안] a notice names the agent to who may see it as it is sent, and to nobody else", async () => {
+  // Another test's may still wait: only this world's are looked at.
+  await db.execute(sql`DELETE FROM slack_member_notices`);
+  const mine = await hidingThread(db, world, ts());
+  await store.hide({
+    ...actIn(world, world.admin),
+    ref: { by: "id", id: mine.sessionId },
+    reason: "other",
+    keep: [],
+  });
+  const notices = createPostgresMemberNoticeStore(db);
+  /** The name each person's notice has, taken as it is to be sent. */
+  const sent = async () => {
+    await db.execute(sql`
+      UPDATE slack_member_notices SET status = 'pending', attempted_at = NULL`);
+    const names: Record<string, string | null> = {};
+    for (let left = 2; left > 0; left -= 1) {
+      const claim = await notices.claim();
+      if (claim === null || !("agent_name" in claim.facts)) break;
+      names[claim.kind] = claim.facts.agent_name;
+    }
+    return names;
+  };
+  const name = (await agentName(world.agentId)) ?? "";
+  expect(await sent()).toEqual({
+    conversation_hidden: name,
+    conversation_hidden_yours: name,
+  });
+  // Since it was hidden, the agent became one its own people alone see.
+  await db.execute(sql`
+    INSERT INTO agent_usage (agent_id, workspace_id, scope)
+    VALUES (${world.agentId}::uuid, ${world.workspaceId}::uuid, 'private')`);
+  expect(await sent()).toEqual({
+    conversation_hidden: name,
+    conversation_hidden_yours: null,
+  });
+});
+
 test("a request is told to the admins once, and a refusal to who asked alone", async () => {
   const dm = await hidingDm(db, world);
   const request = await ask(dm.sessionId);
@@ -264,6 +307,7 @@ test("a request is told to the admins once, and a refusal to who asked alone", a
       [
         "conversation_hide_refused",
         {
+          agent_id: world.agentId,
           agent_name: await agentName(world.agentId),
           place: "dm",
           short_id: dm.sessionId.slice(0, 8),

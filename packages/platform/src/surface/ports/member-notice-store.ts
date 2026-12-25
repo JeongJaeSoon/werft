@@ -51,7 +51,9 @@ export type MemberNotice =
 
 /** A conversation by nothing that was said in it, its title included. */
 export type NoticedConversation = {
-  agent_name: string;
+  agent_id: string;
+  /** Null for a person who may not see the agent as it is sent. */
+  agent_name: string | null;
   place: "dm" | "thread" | "web";
   /** The start of a session's id, as the console shows it. */
   short_id: string;

@@ -70,7 +70,7 @@ export const HIDING_WORDS: Readonly<
 > = {
   ko: (notice) => {
     const of = ({ agent_name, place }: NoticedConversation) =>
-      `${agent_name} 에이전트와 나눈 ${KO.place[place]}`;
+      `${agent_name === null ? "" : `${agent_name} `}에이전트와 나눈 ${KO.place[place]}`;
     const home = { link: "콘솔 열기", path: "/" };
     const now = ({ place, restored_by }: Told["facts"]) =>
       `이제 콘솔에서 볼 수 없고 에이전트도 읽지 않습니다.${place === "web" ? "" : " Slack에 쓴 글은 남아 있으니 필요하면 직접 삭제하세요."} ${KO.back[restored_by]}`;
@@ -119,7 +119,7 @@ export const HIDING_WORDS: Readonly<
   },
   en: (notice) => {
     const of = ({ agent_name, place }: NoticedConversation) =>
-      `${EN.place[place]} with ${agent_name}`;
+      `${EN.place[place]} with ${agent_name ?? "an agent"}`;
     const home = { link: "Open the console", path: "/" };
     const now = ({ place, restored_by }: Told["facts"]) =>
       `You can no longer see it in the console, and the agent no longer reads it.${place === "web" ? "" : " What you wrote in Slack is still there, so delete it yourself if you need to."} ${EN.back[restored_by]}`;
@@ -168,7 +168,7 @@ export const HIDING_WORDS: Readonly<
   },
   ja: (notice) => {
     const of = ({ agent_name, place }: NoticedConversation) =>
-      `${agent_name} との${JA.place[place]}`;
+      `${agent_name === null ? "エージェント" : `${agent_name} `}との${JA.place[place]}`;
     const home = { link: "コンソールを開く", path: "/" };
     const now = ({ place, restored_by }: Told["facts"]) =>
       `コンソールでは見られなくなり、エージェントも読みません。${place === "web" ? "" : "Slack に書いたメッセージは残っているので、必要なら自分で削除してください。"}${JA.back[restored_by]}`;

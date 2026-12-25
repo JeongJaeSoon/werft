@@ -39,13 +39,14 @@ async function talksIn(
     uuids(held.filter((s) => s.relation === relation).map((s) => s.id));
   const rows = rowsOf<{
     user_id: string;
+    agent_id: string;
     agent_name: string;
     copy: boolean;
     short_id: string;
   }>(
     await tx.execute(sql`
-      SELECT DISTINCT ON (said.user_id) said.user_id, a.name AS agent_name,
-        said.copy, left(coalesce(said.session_id, (
+      SELECT DISTINCT ON (said.user_id) said.user_id,
+        a.id::text AS agent_id, a.name AS agent_name, said.copy, left(coalesce(said.session_id, (
           SELECT s.id FROM sessions s WHERE s.id = ANY(${of("own")})
             AND NOT ${privateSession(sessionAlias("s"))}
           ORDER BY s.created_at, s.id LIMIT 1), said.topic_id)::text, 8)
@@ -72,6 +73,7 @@ async function talksIn(
     rows.map((row) => [
       row.user_id,
       {
+        agent_id: row.agent_id,
         agent_name: row.agent_name,
         place: row.copy ? "web" : placeWord(place),
         short_id: row.short_id,
@@ -102,11 +104,13 @@ export async function tellOfHiding(
     owner: string | null;
     hider_name: string;
     requester_name: string | null;
+    agent_id: string;
     agent_name: string;
   }>(
     await tx.execute(sql`
       SELECT w.primary_owner_user_id::text AS owner,
-        h.display_name AS hider_name, a.name AS agent_name,
+        h.display_name AS hider_name, a.id::text AS agent_id,
+        a.name AS agent_name,
         (SELECT r.display_name FROM users r
           WHERE r.id = ${requestedByUserId}::uuid) AS requester_name
       FROM workspaces w JOIN users h ON h.id = ${hiderId}::uuid
@@ -120,6 +124,7 @@ export async function tellOfHiding(
       userId: owner,
       kind: "conversation_hidden",
       facts: {
+        agent_id: names.agent_id,
         agent_name: names.agent_name,
         place: placeWord(place),
         short_id: found.nameId.slice(0, 8),
