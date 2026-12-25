@@ -110,6 +110,8 @@ test("each place that names a post read beside a turn's own keeps who wrote it",
     [`${platform}/ports/conversation-read-tool-store.ts`]: 1,
   });
   expect(calls("recordSlackPostAuthors")).toEqual({
+    // The posts that answered what a session asked.
+    [`${db}/conversations/answer-posts.ts`]: 1,
     // The posts a conversation's turn answers.
     [`${db}/conversations/conversation-call-store.ts`]: 1,
     // What its read tools read.
@@ -123,10 +125,10 @@ test("each place that names a post read beside a turn's own keeps who wrote it",
   });
 });
 
-test("both judgments read the writers from the one list", () => {
+test("all three judgments read the writers from the one list", () => {
   const file = `${db}/sessions/attempt-requesters.ts`;
   const text = sources.find(({ path }) => path === file)?.text ?? "";
-  expect(text.match(/of await voicesOf\(/g)).toHaveLength(2);
+  expect(text.match(/of await voicesOf\(/g)).toHaveLength(3);
   expect(text.match(/\btext_authors\b/g)).toHaveLength(1);
   expect(
     sources
@@ -141,5 +143,8 @@ test("both judgments read the writers from the one list", () => {
     // The insert, and the turns that carry another's list on.
     `${db}/sessions/post-authors-since.ts`,
     `${db}/sessions/postgres-unit-of-work.ts`,
+    // Who to ask Slack about again, written back over `unknown` alone. It
+    // judges nothing.
+    `${db}/sessions/unconfirmed-authors.ts`,
   ]);
 });

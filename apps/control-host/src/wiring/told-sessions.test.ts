@@ -2,10 +2,13 @@
 // outbox and the checks the slack role sends with: who reads the thread's
 // channel is asked at every post, while the session runs on.
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { randomBytes } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
+  type ConversationTopicId,
   conversationTurnIdSchema,
   SLACK_NOTICE_MESSAGES,
+  type SlackNoticeMessage,
   scopesForRole,
   type UserLocale,
 } from "@werft-ai/contracts";
@@ -16,14 +19,24 @@ import {
   createPostgresChannelReadStore,
   createPostgresConversationProposals,
   createPostgresConversationReplies,
+  createPostgresConversationRoutes,
   createPostgresConversationRoutineProposals,
+  createPostgresConversationTasks,
+  createPostgresMentionTurnRetries,
   createPostgresPendingRequests,
   createPostgresSlackOutboxStore,
+  createPostgresToldFollowUps,
+  tellTurnThreads,
 } from "@werft-ai/db";
 import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
 import { fixtureTeam } from "@werft-ai/db/testing/fixture-team";
 import { StructuredLogger } from "@werft-ai/observability";
-import { callerFor, createPendingRequestService } from "@werft-ai/platform";
+import {
+  callerFor,
+  createPendingRequestService,
+  SecretKey,
+  SURFACE_RATE_LIMITED_CODE,
+} from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { wireAuthorization } from "./authorization.ts";
@@ -53,6 +66,8 @@ let slack: {
   shows: Record<string, "public" | "private">;
   up: boolean;
   shared: boolean | null;
+  /** Whether it refuses each post for now, by its rate limit. */
+  limited: boolean;
 };
 let calls: string[];
 let edits: string[];
@@ -65,6 +80,7 @@ beforeEach(async () => {
     shows: {},
     up: true,
     shared: false,
+    limited: false,
   };
   calls = [];
   edits = [];
@@ -299,7 +315,13 @@ const wired = () => ({
     const shown = slack.shows[channel ?? ""];
     return Response.json({
       ok: true,
-      ...(shown && { channel: { is_private: shown === "private" } }),
+      ...(shown && {
+        channel: {
+          is_private: shown === "private",
+          is_ext_shared: false,
+          is_pending_ext_shared: false,
+        },
+      }),
       members:
         method === "users.list" ? PEOPLE : (slack.in[channel ?? ""] ?? []),
     });
@@ -312,11 +334,15 @@ const wired = () => ({
 let sentAt = 0;
 
 /** One pass of the slack role; what went out, in order. */
-async function pass(beforeBegin?: () => Promise<void>) {
+async function pass(beforeBegin?: (text: string) => Promise<void>) {
   const posted: string[] = [];
   const send = async ({ row, begin }: Parameters<RowDelivery["direct"]>[0]) => {
-    await beforeBegin?.();
+    await beforeBegin?.(row.body.text);
     if ((await begin()) === false) return { kind: "lease_lost" as const };
+    if (slack.limited) {
+      const code = SURFACE_RATE_LIMITED_CODE;
+      return { kind: "retry" as const, code, retryAfterMs: 60_000 };
+    }
     posted.push(row.body.text);
     sentAt += 1;
     return { kind: "sent" as const, ref: `950.${100_000 + sentAt}` };
@@ -748,7 +774,10 @@ describe("an answer made from another channel that is not posted", () => {
 
   test("has its thread told so by the next try, when the one that held it back did not", async () => {
     const turn = await answered();
-    await createPostgresChannelReadStore(db).withhold(turn, NOT_POSTED);
+    await createPostgresChannelReadStore(db).withhold(turn, "withheld", {
+      text: NOT_POSTED,
+      reason: "channel_read_withheld",
+    });
     await client.exec(
       `UPDATE slack_outbox SET claim_token = gen_random_uuid(),
          lease_expires_at = now() - interval '1 second'`,
@@ -756,6 +785,320 @@ describe("an answer made from another channel that is not posted", () => {
     expect(await pass()).toEqual([NOT_POSTED]);
     expect(await later()).toEqual([]);
   });
+});
+
+describe("what a turn that searched has posted, kept waiting by Slack", () => {
+  /**
+   * A person's mention in a thread whose turn found a post of another channel,
+   * and ended with `decision`; null, with none.
+   */
+  async function searched(
+    decision: "reply" | "route_to_task" | "spawn_task" | null,
+    routed: string | null = null,
+  ) {
+    const [conversation, topic] = [crypto.randomUUID(), crypto.randomUUID()];
+    const turn = conversationTurnIdSchema.parse(crypto.randomUUID());
+    await client.query(
+      `INSERT INTO conversations (id, workspace_id, agent_id, kind, team_id,
+         channel_id) VALUES ($1, $2, $3, 'channel', 'T0TOLD', $4)`,
+      [conversation, WORKSPACE, AGENT, HERE],
+    );
+    await client.query(
+      `INSERT INTO conversation_topics (id, workspace_id, agent_id,
+         conversation_id, conversation_kind, slack_team_id, slack_channel_id,
+         slack_thread_ts)
+       VALUES ($1, $2, $3, $4, 'channel', 'T0TOLD', $5, '700.000001')`,
+      [topic, WORKSPACE, AGENT, conversation, HERE],
+    );
+    await client.query(
+      `INSERT INTO conversation_turns (id, workspace_id, agent_id,
+         conversation_id, topic_id, origin, state, requester_kind,
+         requester_id, slack_installation_id)
+       VALUES ($1, $2, $3, $4, $5, 'm2', 'running', 'user', $6, $7)`,
+      [turn, WORKSPACE, AGENT, conversation, topic, PERSON, INSTALL],
+    );
+    await createPostgresChannelReadStore(db).record(turn, {
+      channel: { teamId: "T0TOLD", id: "C0PUB", name: "pub" },
+      method: "search",
+      since: null,
+      until: null,
+      posts: 1,
+      refused: null,
+    });
+    await client.query(
+      `UPDATE conversation_turns SET ended_at = now(),
+         state = CASE WHEN $2::text IS NULL THEN 'no_decision' ELSE 'decided' END,
+         decision = $2, routed_session_id = $3,
+         decision_reason = CASE WHEN $2 IS NOT NULL THEN 'asked' END,
+         answer_text = CASE WHEN $2 = 'reply' THEN 'the answer' END,
+         task_draft = CASE WHEN $2 = 'spawn_task' THEN
+           '{"goal":"fix","doneWhen":"fixed","repository":null}'::jsonb END
+       WHERE id = $1`,
+      [turn, decision, routed],
+    );
+    await client.query(
+      `INSERT INTO conversation_engagements (workspace_id, agent_id, team_id,
+         channel_id, ts, kind, conversation_turn_id)
+       VALUES ($1, $2, 'T0TOLD', $3, '700.000001', 'mention', $4)`,
+      [WORKSPACE, AGENT, HERE, turn],
+    );
+    return { turn, conversation, topic };
+  }
+  async function answered() {
+    const { turn, ...place } = await searched("reply");
+    const openForMs = async () => 60_000;
+    expect(
+      await createPostgresConversationReplies(
+        db,
+        createPostgresSlackOutboxStore(db),
+        createPostgresConversationProposals(db, { openForMs }),
+        createPostgresConversationRoutineProposals(db, { openForMs }),
+      ).post(turn),
+    ).toBe("enqueued");
+    return { turn, ...place };
+  }
+  type Searched = Awaited<ReturnType<typeof searched>>;
+  const turnNow = async ({ turn }: Pick<Searched, "turn">) =>
+    (
+      await client.query(
+        "SELECT answer_text, decision_reason FROM conversation_turns WHERE id = $1",
+        [turn],
+      )
+    ).rows;
+
+  /** Every place that writes a line of Werft's own under a turn's id. */
+  const SECRET = SecretKey.fromHex(randomBytes(32).toString("hex"), "TEST_KEY");
+  async function route(mirrored: boolean) {
+    const task = await work(undefined, "C0PUB");
+    const at = await searched("route_to_task", task.session);
+    await client.query(
+      "UPDATE sessions SET parent_conversation_id = $2 WHERE id = $1",
+      [task.session, at.conversation],
+    );
+    const routes = createPostgresConversationRoutes(db, SECRET);
+    const pending = await routes.pending(at.turn);
+    if (pending === null) throw new Error("no hand-over to settle");
+    await routes.settle(
+      pending,
+      mirrored ? "routed" : "failed",
+      mirrored ? null : "routeFailed",
+      mirrored ? { channelId: "C0PUB", threadTs: "900.000001" } : null,
+    );
+    return at;
+  }
+  async function mention(line: "retrying" | "failed" | "budget") {
+    const at = await searched(null);
+    await client.query(
+      `INSERT INTO conversation_turn_queue (turn_id, input_id, attempt,
+         topic_id, state, take_by, take_ms, outcome, ended_at)
+       VALUES ($1, gen_random_uuid(), 1, $2, 'ended', now(), 0, '{}', now())`,
+      [at.turn, at.topic],
+    );
+    expect(
+      await createPostgresMentionTurnRetries(db, SECRET).tell(at.turn, line),
+    ).toBe("enqueued");
+    return at;
+  }
+  async function told(line: "rolloutLowered" | "dmOff") {
+    const at = await searched(null);
+    await tellTurnThreads(db, [at.turn], { line, keyPrefix: "told:" });
+    return at;
+  }
+  async function followUpCancelled(at: Searched) {
+    await client.query(
+      `INSERT INTO conversation_follow_ups (id, workspace_id, agent_id,
+         conversation_id, topic_id, armed_turn_id, asked_by_kind, asked_by_id,
+         source_ts, due_at, note, state)
+       VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, 'user', $6,
+         '700.000001', now() + interval '1 day', 'look again', 'pending')`,
+      [WORKSPACE, AGENT, at.conversation, at.topic, at.turn, PERSON],
+    );
+    await createPostgresToldFollowUps(db).cancelAtomic({
+      workspaceId: WORKSPACE,
+      target: { agentId: AGENT, topicId: at.topic as ConversationTopicId },
+      by: { kind: "agent" },
+    });
+    return at;
+  }
+  const NOTICES: [
+    string,
+    () => Promise<Searched>,
+    SlackNoticeMessage | null,
+  ][] = [
+    ["that its task took it", () => route(true), "routeMirror"],
+    ["that its task did not", () => route(false), "routeFailed"],
+    [
+      "that no task was opened",
+      async () => {
+        const at = await searched("spawn_task");
+        const tasks = createPostgresConversationTasks(db, SECRET);
+        const pending = await tasks.pending(at.turn);
+        if (pending === null) throw new Error("no task to settle");
+        await tasks.settle(
+          pending,
+          { effect: "failed" },
+          { message: "taskFailed" },
+        );
+        return at;
+      },
+      "taskFailed",
+    ],
+    ["that it is tried again", () => mention("retrying"), "mentionRetrying"],
+    ["that it was tried in vain", () => mention("failed"), "mentionFailed"],
+    // Its words hold the date the budget starts over.
+    ["that its budget is used up", () => mention("budget"), null],
+    ["that the agent was off", () => told("rolloutLowered"), "rolloutLowered"],
+    ["that direct messages are off", () => told("dmOff"), "dmOff"],
+    [
+      "that its follow-up was cancelled",
+      async () => followUpCancelled(await searched("reply")),
+      "followUpCancelled",
+    ],
+  ];
+
+  /** `minutes` go by, and with them the wait Slack asked for. */
+  const wait = (minutes: number) =>
+    client.exec(
+      `UPDATE conversation_turn_channel_reads
+         SET read_at = read_at - interval '${minutes} minutes';
+       DELETE FROM slack_outbox_rate_blocks;
+       UPDATE slack_outbox SET next_attempt_at = NULL WHERE status = 'pending'`,
+    );
+
+  for (const when of ["long after the search", "once a guest reads there"]) {
+    test.each(NOTICES)(
+      `the line telling %s goes ${when}`,
+      async (_, write, message) => {
+        slack.shows = { C0PUB: "public" };
+        slack.limited = true;
+        const at = await write();
+        const before = await turnNow(at);
+        const { rows } = await client.query<{ text: string }>(
+          "SELECT body ->> 'text' AS text FROM slack_outbox",
+        );
+        expect(rows).toHaveLength(1);
+        if (message !== null) {
+          expect(rows).toEqual([{ text: SLACK_NOTICE_MESSAGES.en[message] }]);
+        }
+        expect(await pass()).toEqual([]);
+        if (when === "long after the search") await wait(60);
+        else await membersNow(HERE, ["U0PERSON", "U0GUEST"]);
+        slack.limited = false;
+        await wait(0);
+        expect(await pass()).toEqual(rows.map(({ text }) => text));
+        expect(await turnNow(at)).toEqual(before);
+      },
+    );
+  }
+
+  test("an answer that went up, and what was proposed with it, stay as they were whatever its thread is told later", async () => {
+    slack.shows = { C0PUB: "public" };
+    const at = await answered();
+    expect(await pass()).toEqual(["the answer"]);
+    const place = [WORKSPACE, AGENT, at.conversation, at.topic, at.turn];
+    await client.query(
+      `INSERT INTO task_proposals (id, workspace_id, agent_id, conversation_id,
+         topic_id, turn_id, source_ts, draft, state, expires_at)
+       VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, '700.000001', '{}',
+         'open', now() + interval '1 day')`,
+      place,
+    );
+    await client.query(
+      `INSERT INTO routine_proposals (id, workspace_id, agent_id,
+         conversation_id, topic_id, turn_id, installation_id, channel_id,
+         draft, state, expires_at)
+       VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, '{}', 'open',
+         now() + interval '1 day')`,
+      [...place, INSTALL, HERE],
+    );
+    await wait(60);
+    await followUpCancelled(at);
+    expect(await pass()).toEqual([SLACK_NOTICE_MESSAGES.en.followUpCancelled]);
+    expect(await turnNow(at)).toEqual([
+      { answer_text: "the answer", decision_reason: "asked" },
+    ]);
+    const { rows } = await client.query(
+      "SELECT state FROM task_proposals UNION ALL SELECT state FROM routine_proposals",
+    );
+    expect(rows).toEqual([{ state: "open" }, { state: "open" }]);
+  });
+
+  test("an answer goes within ten minutes of the search, and after them the thread is told once that it did not", async () => {
+    slack.shows = { C0PUB: "public" };
+    slack.limited = true;
+    await answered();
+    expect(await pass()).toEqual([]);
+    await wait(9);
+    slack.limited = false;
+    expect(await pass()).toEqual(["the answer"]);
+
+    await client.exec(
+      "DELETE FROM slack_outbox; DELETE FROM conversation_turns; DELETE FROM conversation_topics; DELETE FROM conversations; DELETE FROM conversation_turn_channel_reads; DELETE FROM conversation_engagements",
+    );
+    slack.limited = true;
+    const late = await answered();
+    expect(await pass()).toEqual([]);
+    await wait(9);
+    expect(await pass()).toEqual([]);
+    await wait(1);
+    slack.limited = false;
+    expect(await pass()).toEqual([
+      "This answer was delayed, so I did not send it. Please ask again.",
+    ]);
+    expect(await later()).toEqual([]);
+    expect(await turnNow(late)).toEqual([
+      {
+        answer_text:
+          "This answer was delayed, so I did not send it. Please ask again.",
+        decision_reason: "channel_search_answer_late",
+      },
+    ]);
+  });
+});
+
+test("a line working on which throws for an hour ends and its thread is told so once; its next line waits for that and the other threads' do not", async () => {
+  const [first, faulty, last] = [await work(), await work(), await work()];
+  await line(first, "reply:first:1");
+  await line(faulty, "reply:faulty:1");
+  await line(faulty, "reply:faulty:2");
+  await line(last, "reply:last:1");
+  const throwing = () =>
+    pass(async (text) => {
+      if (text === "reply:faulty:1") throw new Error("not this one");
+    });
+  const waitsOver = (minutes: number) =>
+    client.query(
+      `UPDATE slack_outbox SET next_attempt_at = NULL, claim_token = NULL,
+         lease_expires_at = NULL,
+         row_error_since = row_error_since - make_interval(mins => $1)
+       WHERE status = 'pending'`,
+      [minutes],
+    );
+  const faults = async () =>
+    (
+      await client.query(
+        `SELECT status, attempts, error_code FROM slack_outbox
+         WHERE dedupe_key = 'reply:faulty:1'`,
+      )
+    ).rows;
+
+  expect(await throwing()).toEqual(["reply:first:1", "reply:last:1"]);
+  const waits = { status: "pending", attempts: 0, error_code: "row_error" };
+  expect(await faults()).toEqual([waits]);
+  // Six more tries, 54 minutes in all.
+  for (let tries = 0; tries < 6; tries += 1) {
+    await waitsOver(9);
+    expect(await throwing()).toEqual([]);
+    expect(await faults()).toEqual([waits]);
+  }
+  await waitsOver(9);
+  expect(await throwing()).toEqual([
+    "reply:faulty:2",
+    "We couldn't confirm the answer was sent. Check it on the web",
+  ]);
+  expect(await faults()).toEqual([{ ...waits, status: "failed" }]);
+  await waitsOver(0);
+  expect(await throwing()).toEqual([]);
 });
 
 describe("a session told of no other channel", () => {

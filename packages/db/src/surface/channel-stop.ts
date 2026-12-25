@@ -12,9 +12,12 @@ import { type SQL, sql } from "drizzle-orm";
 import { agentIdentityOfInstall, uuidIn } from "../access-control/index.ts";
 import {
   channelConversationIds,
+  dropOverheard,
+  giveUpDecisions,
   stopAgentConversationTurns,
   stopChannelConversationTurns,
   stopWorkspaceConversationTurns,
+  withdrawStoppedLookArounds,
 } from "../conversations/index.ts";
 import {
   stopAgentHandoffs,
@@ -31,8 +34,9 @@ import {
 } from "../sessions/index.ts";
 import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { holdWaitsOfStop } from "../waits/index.ts";
+import { holdWaitsGivenUp, holdWaitsOfStop } from "../waits/index.ts";
 import { lockChannelKind } from "./channel-scope.ts";
+import { giveUpAnswers } from "./m1-judgments.ts";
 import { slackSessionThreadNotices } from "./model-cut-notices.ts";
 import { noticeLocale } from "./notice-locale.ts";
 import { closeHeldOfFailedMirror } from "./slack-input-holds.ts";
@@ -154,6 +158,11 @@ export async function lockStopScope(
  *   decision it reaches is recorded.
  * - Each open wait of those sessions and threads is held, and goes on only
  *   when a person asks for more there (holdWaitsOfStop).
+ * - Each answer it was about to give there is given up: a reply waiting for
+ *   its judgment, one decided on and not started, one not in the outbox yet;
+ *   an overheard post is not judged, and no look-around proposal goes up.
+ * - Each task a mention there was about to start or hand on to is not: its
+ *   thread is told so.
  * - Each post to the channel not sent yet is cancelled, and every turn cut
  *   off above is marked told in its threads, so its failure is never posted.
  */
@@ -214,14 +223,43 @@ export async function stopChannelWork(
           WHERE tp.conversation_id IN (${inChannel})))`,
     () => stopChannelConversationTurns(tx, place, team),
   );
+  await dropOverheard(
+    tx,
+    sql`i.agent_id = ${place.agentId}::uuid AND i.slack_team_id = ${team}
+      AND i.slack_channel_id = ${place.channelId}`,
+  );
+  await giveUpAnswers(
+    tx,
+    sql`j.agent_id = ${place.agentId}::uuid AND j.slack_team_id = ${team}
+      AND j.slack_channel_id = ${place.channelId}`,
+  );
+  await giveUpTurns(
+    tx,
+    sql`t.conversation_id IN (${channelConversationIds(place, team)})`,
+    "channel",
+  );
   // After the turns: a turn that hands work on holds itself first.
   await stopChannelHandoffs(tx, {
     sessionIds: held,
     conversationIds: inChannel,
   });
+  await withdrawStoppedLookArounds(
+    tx,
+    sql`p.agent_id = ${place.agentId}::uuid
+      AND r.installation_id IN (${installsOf(place.installationIds)})`,
+    place.channelId,
+  );
   counts.posts += await cancelChannelPosts(tx, place);
   return counts;
 }
+
+/**
+ * What the turns `covered` picks decided is given up (`giveUpDecisions`), and
+ * a wait that woke one of them is held with the rest.
+ */
+const giveUpTurns = async (
+  ...[tx, ...rest]: Parameters<typeof giveUpDecisions>
+) => holdWaitsGivenUp(tx, await giveUpDecisions(tx, ...rest));
 
 /**
  * The agent's part in stopping a session of its own: nothing is marked told,
@@ -337,13 +375,20 @@ export const stopWorkspaceTurns = (
 
 /**
  * Every post of the agent not sent yet, in any channel or DM of any of its
- * installs, is cancelled as a channel's stop cancels its own; a send under
- * way is marked, so a retry of it ends failed.
+ * installs, is cancelled as a channel's stop cancels its own, and every
+ * answer it was about to give and task it was about to start is given up, no
+ * overheard post is judged or look-around proposal put up, and a send under
+ * way is marked, so a retry of it ends failed. Run once its
+ * conversation turns have ended, the agent's row held as a stop writes it.
  */
 export async function cancelAgentPosts(
   tx: Database,
   agentId: string,
 ): Promise<number> {
+  await dropOverheard(tx, sql`i.agent_id = ${agentId}::uuid`);
+  await giveUpAnswers(tx, sql`j.agent_id = ${agentId}::uuid`);
+  await giveUpTurns(tx, sql`t.agent_id = ${agentId}::uuid`, "agent");
+  await withdrawStoppedLookArounds(tx, sql`p.agent_id = ${agentId}::uuid`);
   return cancelPostsOf(tx, sql`agent_id = ${agentId}::uuid`);
 }
 
@@ -352,22 +397,41 @@ export async function cancelWorkspacePosts(
   tx: Database,
   workspaceId: string,
 ): Promise<number> {
+  await dropOverheard(tx, sql`i.workspace_id = ${workspaceId}::uuid`);
+  await giveUpAnswers(tx, sql`j.workspace_id = ${workspaceId}::uuid`);
+  await giveUpTurns(
+    tx,
+    sql`t.workspace_id = ${workspaceId}::uuid`,
+    "workspace",
+  );
+  await withdrawStoppedLookArounds(
+    tx,
+    sql`p.workspace_id = ${workspaceId}::uuid`,
+  );
   return cancelPostsOf(tx, sql`workspace_id = ${workspaceId}::uuid`);
 }
 
+/**
+ * Cancels every post of `covered` not sent yet, and marks each send under
+ * way. A line that says a stop stopped something is neither: an earlier
+ * stop's still goes out when another follows it. In one statement: a row that
+ * goes from one to the other meanwhile is found as either.
+ */
 async function cancelPostsOf(tx: Database, covered: SQL): Promise<number> {
-  const cancelled = rowsOf<{ input_id: string | null }>(
+  const cancelled = rowsOf<{ input_id: string | null; status: string }>(
     await tx.execute(sql`
       UPDATE slack_outbox
-      SET status = 'failed', error_code = ${EMERGENCY_STOPPED},
-        claim_token = NULL, lease_expires_at = NULL
-      WHERE ${covered}
-        AND status = 'pending'
-      RETURNING input_id::text AS input_id`),
-  );
-  await tx.execute(sql`
-    UPDATE slack_outbox SET error_code = ${EMERGENCY_STOPPED}
-    WHERE ${covered} AND status = 'sending'`);
+      SET error_code = ${EMERGENCY_STOPPED},
+        status = CASE status WHEN 'pending' THEN 'failed' ELSE status END,
+        claim_token = CASE status WHEN 'pending' THEN NULL ELSE claim_token END,
+        lease_expires_at =
+          CASE status WHEN 'pending' THEN NULL ELSE lease_expires_at END
+      WHERE ${covered} AND status IN ('pending', 'sending')
+        AND kind <> 'emergency_stop_notice'
+      RETURNING input_id::text AS input_id, status`),
+  ).filter((row) => row.status === "failed");
+  // A mirror cancelled here never reached Slack: what it held closes too,
+  // in id order, as every path that takes several inputs does.
   for (const inputId of [
     ...new Set(
       cancelled.flatMap((row) => (row.input_id === null ? [] : [row.input_id])),
@@ -436,37 +500,12 @@ export async function cancelChannelPosts(
   // The agent's through any of its installs in the channel's Slack team
   // (one whose binding is gone too, as a refused channel's notice is), and
   // never another agent's an install went on to.
-  const covered = sql`(agent_id = ${place.agentId}::uuid
-    AND installation_id IN (${installsOf(place.installationIds)}))`;
-  const cancelled = rowsOf<{ input_id: string | null }>(
-    await tx.execute(sql`
-      UPDATE slack_outbox
-      SET status = 'failed', error_code = ${EMERGENCY_STOPPED},
-        claim_token = NULL, lease_expires_at = NULL
-      WHERE ${covered}
-        AND channel_id = ${place.channelId}
-        AND status = 'pending'
-        AND kind <> 'emergency_stop_notice'
-      RETURNING input_id::text AS input_id`),
+  return cancelPostsOf(
+    tx,
+    sql`agent_id = ${place.agentId}::uuid
+        AND installation_id IN (${installsOf(place.installationIds)})
+        AND channel_id = ${place.channelId}`,
   );
-  // A send under way keeps its claim, but is marked: a retry of it ends
-  // failed even after the channel is on again (settle).
-  await tx.execute(sql`
-    UPDATE slack_outbox SET error_code = ${EMERGENCY_STOPPED}
-    WHERE ${covered}
-      AND channel_id = ${place.channelId}
-      AND status = 'sending'
-      AND kind <> 'emergency_stop_notice'`);
-  // A mirror cancelled here never reached Slack: what it held closes too,
-  // in id order, as every path that takes several inputs does.
-  for (const inputId of [
-    ...new Set(
-      cancelled.flatMap((row) => (row.input_id === null ? [] : [row.input_id])),
-    ),
-  ].sort()) {
-    await closeHeldOfFailedMirror(tx, inputId as ConversationInputId);
-  }
-  return cancelled.length;
 }
 
 /**

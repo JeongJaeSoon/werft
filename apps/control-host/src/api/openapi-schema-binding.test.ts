@@ -197,12 +197,13 @@ async function mismatches(uses: readonly Use[]): Promise<string[]> {
   return [...found].sort();
 }
 
-async function scanApi() {
+function scanApi() {
   const glob = new Bun.Glob("**/*.ts");
   const uses: Use[] = [];
   const skips: Skip[] = [];
   const routes: string[] = [];
-  for await (const name of glob.scan(API_DIR)) {
+  // The scan's order is the file system's, which differs between machines.
+  for (const name of [...glob.scanSync(API_DIR)].sort()) {
     if (name.endsWith(".test.ts")) continue;
     const path = join(API_DIR, name);
     const source = readFileSync(path, "utf8");
@@ -219,7 +220,7 @@ async function scanApi() {
   return { uses, skips, unchecked };
 }
 
-const scanned = await scanApi();
+const scanned = scanApi();
 
 describe("handler schemas and the OpenAPI declarations", () => {
   test("every schema a handler passes is the component its declaration names", async () => {
@@ -234,6 +235,13 @@ describe("handler schemas and the OpenAPI declarations", () => {
         operationId: "bootstrap",
         kind: "body",
         why: "local setupTokenOnlySchema",
+      },
+      {
+        // The declared document, or any later version's, which it refuses by
+        // name; the document promises no such version.
+        operationId: "importInstallationSettings",
+        kind: "body",
+        why: "local settingsFileSchema",
       },
     ]);
   });

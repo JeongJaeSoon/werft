@@ -11,6 +11,8 @@ const NAMING = {
   "access-control/requester-locks.ts": "locks the row",
   "access-control/schema.ts": "declares the table",
   "access-control/session-shares.ts": "holds readScope and the share's writes",
+  "access-control/session-team.ts":
+    "asks when a share was last opened to the team: never after handed work was made",
   "migration-safety.ts": "names the table",
   "sessions/cleanup-purge.ts": "deletes the row",
   "sessions/cleanup-tables.ts": "names the table",

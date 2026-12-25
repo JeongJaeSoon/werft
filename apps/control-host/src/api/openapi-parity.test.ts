@@ -7,6 +7,7 @@ import type {
   SlackInstallService,
   SlackInteractionService,
   SlackSecretService,
+  SlackSystemAppService,
 } from "@werft-ai/chat-slack";
 import type {
   AchievementRuleService,
@@ -56,6 +57,7 @@ import type {
   JudgmentReviewService,
   LaunchRecordReadService,
   LinkedAccountService,
+  ManagingTeamService,
   MemberService,
   MemoryAccessService,
   MemoryRefusalListService,
@@ -74,7 +76,7 @@ import type {
   SessionShareService,
   SessionStops,
   SettingsConsoleService,
-  SettingsDocumentService,
+  SettingsTransferService,
   ShadowDayResultService,
   SkillRepositoryService,
   SkillService,
@@ -211,6 +213,7 @@ import {
 } from "./routes/surface/slack-overdue-purges.ts";
 import { registerSlackSecretRoutes } from "./routes/surface/slack-secrets.ts";
 import { registerSlackSettingsRoutes } from "./routes/surface/slack-settings.ts";
+import { registerSlackSystemAppRoutes } from "./routes/surface/slack-system-app.ts";
 import { registerTaskProposalStartRoutes } from "./routes/surface/task-proposal-start.ts";
 import { registerWatchRoutes } from "./routes/surface/watches.ts";
 import { registerModelCallRoutes } from "./routes/usage/model-calls.ts";
@@ -352,6 +355,7 @@ function apiApp() {
         router,
         {} as TeamService,
         {} as AgentAdminService,
+        {} as ManagingTeamService,
         {} as SlackChannelSearchService,
       );
       registerAgentUsageRoutes(router, {} as AgentUsageService);
@@ -373,7 +377,7 @@ function apiApp() {
       registerTurnToolCallRoutes(router, {} as never);
       registerSessionHandoffRoutes(router, {} as never);
       registerTimelineRoutes(router, {} as TimelineService);
-      registerInstallationSettingsRoutes(router, {} as SettingsDocumentService);
+      registerInstallationSettingsRoutes(router, {} as SettingsTransferService);
       registerSettingsConsoleRoutes(router, {} as SettingsConsoleService);
       registerLoginProviderRoutes(router, {} as ProviderAdmin);
       registerLoginSettingsRoutes(router, {} as LoginSettingsAdmin);
@@ -426,6 +430,9 @@ function apiApp() {
       });
       registerSlackInstallRoutes(router, {
         service: {} as SlackInstallService,
+      });
+      registerSlackSystemAppRoutes(router, {
+        service: {} as SlackSystemAppService,
       });
       registerSlackAppApprovalRoutes(router, {
         approvals: {} as SlackAppApprovalService,

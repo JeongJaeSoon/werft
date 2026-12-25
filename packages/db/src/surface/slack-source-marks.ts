@@ -29,6 +29,7 @@ import {
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { endWaitsOfSource } from "../waits/index.ts";
+import { dropSlackFile } from "./session-files.ts";
 import { dropSlackPostAuthors } from "./slack-post-authors.ts";
 import { slackSourceDeletionParticipation } from "./source-deletion-participation.ts";
 
@@ -106,6 +107,7 @@ export function createPostgresSlackSourceMarkStore(
     mark: SlackSourceMark,
     body?: string,
   ): Promise<"recorded" | "deleted">;
+  dropFile(file: Parameters<typeof dropSlackFile>[1]): Promise<void>;
 } {
   const key = (mark: SlackSourceMark) =>
     sql`${mark.workspaceId}::uuid, ${mark.teamId}, ${mark.channelId}, ${mark.ts}`;
@@ -237,6 +239,7 @@ export function createPostgresSlackSourceMarkStore(
         return rowsOf(written).length > 0 ? "recorded" : "deleted";
       });
     },
+    dropFile: (file) => dropSlackFile(db, file),
   };
 }
 

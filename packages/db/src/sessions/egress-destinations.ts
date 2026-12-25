@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type {
+  AgentOwnConnections,
   EgressDestinationId,
   EgressEntryMethod,
 } from "@werft-ai/contracts";
@@ -24,6 +25,7 @@ import {
 } from "../schema.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 import { placedFor, plainAllow } from "./egress-bundle-match.ts";
+import { lockInstallationConfig } from "./installation-config-lock.ts";
 
 // A workspace's allowed addresses, kept as bundle entries: the whole
 // workspace's in its bundle "default", one agent's in "agent:<agent id>",
@@ -206,9 +208,10 @@ async function writeReceipt(
   principal: Principal,
   operation: "allow_egress_destination" | "remove_egress_destination",
   row: Row,
-  preset?: string,
+  { preset, receiptId }: { preset?: string; receiptId?: string } = {},
 ): Promise<void> {
   await writeSucceededReceipt(tx, principal, {
+    ...(receiptId === undefined ? {} : { id: receiptId }),
     operation,
     resource: { kind: "workspace", id: row.workspaceId },
     workspaceId: row.workspaceId,
@@ -328,9 +331,7 @@ export async function addEgressDestination(
     return await db.transaction(async (tx) => {
       // Queued with the installation settings' saves, so a package download
       // host and an allowed address saved at once never both stand.
-      await tx.execute(
-        sql`SELECT pg_advisory_xact_lock(hashtext('installation_config'))`,
-      );
+      await lockInstallationConfig(tx);
       if (!(await lockManager(tx, ws, input.actorUserId))) {
         return { outcome: "actor_inactive" as const };
       }
@@ -387,7 +388,7 @@ export async function addEgressDestination(
         input.principal,
         "allow_egress_destination",
         row,
-        input.preset,
+        input,
       );
       return { outcome: "added" as const, record: recordOf(row) };
     });
@@ -397,6 +398,62 @@ export async function addEgressDestination(
     }
     throw error;
   }
+}
+
+const ownAddressOf = (row: Row): AgentOwnConnections["addresses"][number] => ({
+  id: row.id,
+  host: row.host,
+  port: row.port,
+  network: row.network,
+  methods: row.methods,
+  path_patterns: row.pathPatterns,
+});
+
+/** The addresses allowed for this agent alone. */
+export async function agentOwnAddresses(
+  db: Database,
+  agent: { workspaceId: string; agentId: string },
+): Promise<AgentOwnConnections["addresses"]> {
+  const rows = await placedRows(db)
+    .where(
+      and(
+        eq(egressBundleEntries.workspaceId, agent.workspaceId),
+        eq(egressBundlePlaces.agentId, agent.agentId),
+        anyAllow,
+      ),
+    )
+    .orderBy(...rowOrder);
+  return rows.map(ownAddressOf);
+}
+
+/**
+ * Removes the agent's own allowed addresses but those in `keep`, and answers
+ * which. An address blocked for the agent stays blocked.
+ */
+export async function cutAgentAddresses(
+  tx: Database,
+  agent: { workspaceId: string; agentId: string },
+  keep: ReadonlySet<string>,
+): Promise<AgentOwnConnections["addresses"]> {
+  const own = await placedRows(tx)
+    .where(
+      and(
+        eq(egressBundleEntries.workspaceId, agent.workspaceId),
+        eq(egressBundlePlaces.agentId, agent.agentId),
+        anyAllow,
+      ),
+    )
+    .orderBy(...rowOrder)
+    .for("update", { of: egressBundleEntries });
+  const cut = own.filter((row) => !keep.has(row.id));
+  if (cut.length === 0) return [];
+  await tx.delete(egressBundleEntries).where(
+    inArray(
+      egressBundleEntries.id,
+      cut.map((row) => row.id),
+    ),
+  );
+  return cut.map(ownAddressOf);
 }
 
 export function createPostgresEgressDestinationStore(db: Database) {

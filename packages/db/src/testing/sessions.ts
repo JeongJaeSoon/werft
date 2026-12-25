@@ -3,7 +3,10 @@
 import type { WorkerCapabilities } from "@werft-ai/contracts";
 import type { AcceptSessionInput, WorkerGateway } from "@werft-ai/platform";
 import { asc, eq } from "drizzle-orm";
-import { createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork } from "../index.ts";
+import {
+  createPostgresSessionControl,
+  createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
+} from "../index.ts";
 import type { Database } from "../queries.ts";
 import {
   events,
@@ -13,6 +16,7 @@ import {
   unassignedSessions,
 } from "../schema.ts";
 import { availableActions } from "../sessions/available-actions.ts";
+import { settleStatus } from "../sessions/session-events.ts";
 import { type TestWorker, workerOf } from "./gateway.ts";
 import { launchSession } from "./launches.ts";
 import { fixtureRelease, TEST_MODEL, testSessionCatalog } from "./spec-pins.ts";
@@ -30,6 +34,13 @@ export async function startFreshAvailable(
   const read = await availableActions(tx, session, 0);
   return read.start_fresh_available === true;
 }
+
+/**
+ * For a test that writes a turn itself: the session then reads as its turns
+ * say, as after every write of the product's own.
+ */
+export const settleSession = (db: Database, sessionId: string) =>
+  db.transaction((tx) => settleStatus(tx, { sessionId, now: new Date() }));
 
 export type PartitionedSession = {
   sessionId: string;
@@ -101,6 +112,36 @@ export async function sendInput(
     limits: LIMITS,
   });
   if (appended.outcome !== "accepted") throw new Error(appended.outcome);
+}
+
+/**
+ * `principal` resumes the session, paused over a checkpoint. It is active
+ * after, with none, so a later stop leaves it so.
+ */
+export async function resumedSession(
+  db: Database,
+  principal: AcceptSessionInput["principal"],
+  sessionId: string,
+): Promise<void> {
+  const [paused] = await db
+    .update(sessions)
+    .set({ admissionState: "paused", checkpointRevision: 1 })
+    .where(eq(sessions.id, sessionId))
+    .returning({ revision: sessions.revision });
+  if (paused === undefined) throw new Error(`no session ${sessionId}`);
+  const resumed = await createPostgresSessionControl(db).resumeAtomic({
+    principal,
+    sessionId,
+    idempotencyKey: crypto.randomUUID(),
+    payloadHash: crypto.randomUUID(),
+    expectedRevision: paused.revision,
+    now: new Date(),
+  });
+  if (resumed.outcome !== "accepted") throw new Error(resumed.outcome);
+  await db
+    .update(sessions)
+    .set({ admissionState: "active", checkpointRevision: null })
+    .where(eq(sessions.id, sessionId));
 }
 
 const firstInput = async (

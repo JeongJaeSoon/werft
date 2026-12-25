@@ -47,6 +47,7 @@ import {
   turnsOf,
   WAIT_SESSION_BUDGET,
   type WaitWorld,
+  waitDue,
   waitSession,
   waitWorld,
 } from "../testing/waits.ts";
@@ -493,6 +494,7 @@ describe("turning a wait off", () => {
 
   /** The checks of the wait's pull request finish, and it wakes the session. */
   async function wakes(id: WaitId) {
+    await waitDue(db, id);
     const reads = createPostgresWaitReadStore(db);
     for (const due of await reads.claimDue({ limit: 10, leaseMs: 60_000 })) {
       if (due.id === id) await reads.record(due, checksSeen(["unit"]));
@@ -533,6 +535,15 @@ describe("turning a wait off", () => {
     await wakes(other);
     expect(await cancel(id)).toMatchObject({ turnGoesOn: false });
     expect(await statuses()).toEqual(["completed", "queued"]);
+  });
+
+  test("with the turn it woke still in line, leaves another wait of the session to wake it", async () => {
+    const id = await armedWait(db, world);
+    const other = await armedWait(db, world, { target: target(7) });
+    await wakes(id);
+    await cancel(id);
+    await wakes(other);
+    expect(await statuses()).toEqual(["completed", "cancelled", "queued"]);
   });
 
   test("leaves the turn it woke at work to its end, and says so", async () => {

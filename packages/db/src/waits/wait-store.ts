@@ -70,6 +70,8 @@ export type WaitRecord = {
   wakeCount: number;
   wokenAt: Date | null;
   nextCheckAt: Date | null;
+  authorCheckAt: Date | null;
+  authorChecks: number;
   createdAt: Date;
   endedAt: Date | null;
   endReason: WaitEndReason | null;
@@ -134,6 +136,8 @@ export type WaitRow = {
   wake_count: number;
   woken_at: Date | string | null;
   next_check_at: Date | string | null;
+  author_check_at: Date | string | null;
+  author_checks: number;
   created_at: Date | string;
   ended_at: Date | string | null;
   end_reason: WaitEndReason | null;
@@ -200,6 +204,8 @@ export function recordOf(row: WaitRow): WaitRecord {
     wakeCount: row.wake_count,
     wokenAt: atOrNull(row.woken_at),
     nextCheckAt: atOrNull(row.next_check_at),
+    authorCheckAt: atOrNull(row.author_check_at),
+    authorChecks: row.author_checks,
     createdAt: at(row.created_at),
     endedAt: atOrNull(row.ended_at),
     endReason: row.end_reason,
@@ -307,6 +313,8 @@ export async function armWait(
         asked_by_id = CASE WHEN ${input.byWokenTurn} THEN agent_waits.asked_by_id ELSE EXCLUDED.asked_by_id END,
         expires_at = CASE WHEN ${input.byWokenTurn} THEN agent_waits.expires_at ELSE EXCLUDED.expires_at END,
         next_check_at = EXCLUDED.next_check_at,
+        author_check_at = NULL,
+        author_checks = 0,
         asker_root = EXCLUDED.asker_root
       WHERE agent_waits.workspace_id = EXCLUDED.workspace_id
       RETURNING *`),
@@ -368,7 +376,8 @@ function moveColumns(move: WaitMove): SQL {
   switch (move.to) {
     case "waking":
       return sql`state = 'waking', wake_count = wake_count + 1,
-        woken_at = ${timestamp(move.now)}, next_check_at = NULL`;
+        woken_at = ${timestamp(move.now)}, next_check_at = NULL,
+        author_check_at = NULL, author_checks = 0`;
     case "waiting":
       return sql`state = 'waiting', ${LEAVES_STOP},
         next_check_at = ${timestampOrNull(move.nextCheckAt)}`;
@@ -380,7 +389,8 @@ function moveColumns(move: WaitMove): SQL {
       // The note is the agent's words and lasts while the wait is open; one a
       // restart ended keeps it for whoever arms it again.
       return sql`state = 'ended', end_reason = ${move.reason},
-        ended_at = ${timestamp(move.now)}, next_check_at = NULL
+        ended_at = ${timestamp(move.now)}, next_check_at = NULL,
+        author_check_at = NULL
         ${move.reason === "restarted" ? sql`` : sql`, note = NULL`}`;
   }
 }
@@ -429,6 +439,28 @@ export async function dropOpenEvent(
   const { open } = await events.ofWait(workspaceId, id);
   if (open === null) return;
   await events.settle(workspaceId, open.id, { state: "dropped", reason, now });
+}
+
+/** Takes back every open wait of a session a person stopped; how many. */
+export async function cancelSessionWaits(
+  tx: Database,
+  sessionId: string,
+  now: Date,
+): Promise<number> {
+  const open = rowsOf<{ id: WaitId; workspace_id: WorkspaceId }>(
+    await tx.execute(sql`
+      SELECT id, workspace_id FROM agent_waits
+      WHERE session_id = ${sessionId}::uuid AND state <> 'ended'
+      ORDER BY id`),
+  );
+  let taken = 0;
+  for (const wait of open) {
+    if (await cancelWait(tx, wait.workspace_id, wait.id, "person", now)) {
+      await dropOpenEvent(tx, wait.workspace_id, wait.id, "target_ended", now);
+      taken += 1;
+    }
+  }
+  return taken;
 }
 
 /** Takes a wait back: the agent that armed it, or a person, ends it. */

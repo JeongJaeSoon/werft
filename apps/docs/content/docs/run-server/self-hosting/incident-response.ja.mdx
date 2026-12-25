@@ -50,19 +50,19 @@ curl -sS -X POST "$API/v1/admin/sessions/$SESSION/execution-revocation" \
 
 ### 3. 許可アドレス、MCP、キーを切る [#3-허용-주소-mcp-키-끊기]
 
-セッションが使った接続と資格を取り上げます。以下はすべて人のログインセッションで行い、API key ではできません。許可アドレスはワークスペースの owner と管理者、MCP サーバーとメンバーは管理者、キーの取り消しはその種類のキーを発行できる人が行います。コンソールでは、左メニューの **メンバー・チーム**（`/members`）と **ワークスペース設定**（`/settings/workspace`）を使い、個人キーは **アカウント** の **個人 API キー**（`/account`）で取り消します。
+セッションが使った接続と資格を取り上げます。以下はすべて人のログインセッションで行い、API key ではできません。許可アドレス、MCP サーバー、メンバーはワークスペースの管理者が扱います。個人キーは作成者とワークスペースの管理者が、エージェントキーはそのエージェントの管理者とワークスペースの管理者が取り消します。コンソールでは、左メニューの **メンバー・チーム**（`/members`）と **ワークスペース設定**（`/settings/workspace`）を使い、個人キーは **アカウント** の **個人 API キー**（`/account`）で取り消します。
 
 | 切るもの | コンソール | 画面が呼ぶ経路（参考） | 効果 |
 | --- | --- | --- | --- |
 | 許可アドレス | システム設定 › **外部サイトへのアクセス** (`/settings/workspace/network-access`) | `DELETE /v1/workspace/egress-destinations/{id}` | 次の新しい接続から拒否（長くても 5 秒後）。すでに開いている接続は 30 秒ごとに問い直されて切れる |
-| ワークスペース MCP サーバーの資格 | 連携・ツール › **MCP サーバー** (`/settings/workspace/mcp-servers`) | `POST /v1/workspace/mcp-servers/{id}/disconnect` | 保存したトークンを消し、認可サーバーに取り消しを依頼。エージェントの次の呼び出しから拒否 |
+| ワークスペース MCP サーバーの資格 | 連携・ツール › **MCP サーバー** (`/settings/workspace/mcp-servers`) | `POST /v1/workspace/mcp-servers/{id}/disconnect` | 保存したワークスペースのトークンを消し、認可サーバーに取り消しを依頼。そのトークンを使っていた次の呼び出しから拒否。エージェントと個人のアカウントの接続は残るため、すべて切るにはサーバーを削除する |
 | MCP ツール 1 つ | 同じ画面 | `PUT /v1/workspace/mcp-servers/{id}/tools` | ブロックしたツールは動いているセッションでも次の `tools/call` から拒否（`tool_not_allowed`） |
 | API key | アカウントの **個人 API キー** または **組織 API キー** 画面の **取り消し** | `DELETE /v1/api-keys/{id}` | そのキーの次のリクエストから拒否。動いていたセッションは止まらないので手順 1・2 が先 |
 | 人 | **メンバー** 画面 | `POST /v1/members/{user_id}/disable` | その人のログイン、個人キー、Slack 連携を一度に取り上げる。その人の実行中のターンには中断を要求してその attempt の資格を回収するが、セッションは止めない |
 
 そのインストールの GitHub アクセスを止めるには、GitHub の App インストール設定でそのインストールを **Suspend** します。push だけでなく clone と読み取りも拒否されます。セッション、実行中のターン、モデル接続、worker 資格は止まらないため、手順 1・2 の代わりにはなりません。設定ドキュメントで接続した App は、解除した後も api が受け取った token を使い続け、push と新しいセッションの clone が失敗することがあります。api を再起動するか、token が期限の 10 分前になるまで待ちます（1 時間の token なら発行から約 50 分）。同じ App のキーを登録し直しても解消しません（[GitHub App の suspend](/run-server/self-hosting/stop-test-record#app-suspend)）。
 
-セッションを始めたキーは、管理一覧 `GET /v1/admin/sessions` の `created_by_api_key_id` で探します（管理一覧の画面は準備中で、それまでは例外として admin のログインセッションで API を呼びます）。個人キーは作成者が、エージェントキーはワークスペースの管理者かそのエージェントの管理者が取り消します。個人キーの作成者が取り消せない場合は、管理者がそのメンバーを無効化します（[取り消しの連絡と実行権限](/run-server/self-hosting/users-and-keys#3-폐기-연락과-실행-권한)）。許可アドレスと MCP ツールの詳しい規則は [許可アドレス](/agents/network-access) と [ワークスペース MCP サーバー](/agents/permissions#workspace-mcp-servers) を見ます。
+セッションを始めたキーは、管理一覧 `GET /v1/admin/sessions` の `created_by_api_key_id` で探します（管理一覧の画面は準備中で、それまでは例外として admin のログインセッションで API を呼びます）。個人キーの作成者が取り消せない場合は、管理者が[そのキーだけを取り消す](/members)か、そのメンバーを無効化します（[取り消しの連絡と実行権限](/run-server/self-hosting/users-and-keys#3-폐기-연락과-실행-권한)）。許可アドレスと MCP ツールの詳しい規則は [許可アドレス](/agents/network-access) と [ワークスペース MCP サーバー](/agents/permissions#workspace-mcp-servers) を見ます。
 
 ### 4. 記録を集める [#4-기록-모으기]
 

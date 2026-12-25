@@ -34,7 +34,8 @@
 #                                              tear the project down; the flag is restore.sh's
 #   scripts/test-ops.sh reseed <backup-dir>     localstack: put a backup's objects back into an emptied
 #                                              LocalStack (after a restart), then start
-#   scripts/test-ops.sh reset --yes             delete the installation and ALL its data; deploy again after
+#   scripts/test-ops.sh reset --yes             delete its containers, networks and volumes (the database included); an S3
+#                                              bucket's objects, the env file and backups stay
 #   scripts/test-ops.sh manifest <release-manifest.json> <settings-document>
 #                                              print the deploy manifest of a GitHub Release's manifest
 #   scripts/test-ops.sh init-config --console-origin <origin> [--api-port <port>] [--postgres-port <port>]
@@ -132,7 +133,7 @@ WAIT_TIMEOUT_SEC=600
 EXIT_REFUSED=3
 
 usage() {
-  sed -n '2,64p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2
+  sed -n '2,65p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2
   exit "$EXIT_USAGE"
 }
 
@@ -898,16 +899,16 @@ record_release() {
     "$SOURCE_COMMIT" "$WORKER_IMAGE" "$SETTINGS_DIGEST" >> "${STATE_DIR}/history.log"
 }
 
-# Deploy's: the seed took the document into the empty installation. An
-# upgrade does not ask, since the console may change what the document says.
+# Deploy's: the seed took the document into the empty installation, as its
+# migrate container says (the seed takes all of it or nothing). An upgrade does
+# not ask, since the console may change what the document says.
 settings_applied() {
-  local notes
-  notes="$(mktemp)"
-  ops_compose run --rm --no-deps -T migrate bun run apps/control-host/src/cli/settings.ts \
-    import --document /settings/installation.json --dry-run </dev/null 2>"$notes" \
-    | jq -e '.add == []' >/dev/null \
-    || { cat "$notes" >&2; rm -f "${notes:?}"; die "the database does not hold the settings document the manifest names"; }
-  rm -f "${notes:?}"
+  local said
+  said="$(mktemp)"
+  { ops_compose logs --no-color --no-log-prefix migrate </dev/null >"$said" 2>&1 \
+    && grep -qF "seeded from the settings document /settings/installation.json " "$said"; } \
+    || { tail -n 30 "$said" >&2; rm -f "${said:?}"; die "the database does not hold the settings document the manifest names"; }
+  rm -f "${said:?}"
 }
 
 # Sessions with a checkpoint no collection has ended, one id per line.
@@ -1386,7 +1387,7 @@ reset() {
   check_identity
   installation="$(rendered scheduler EXECUTION_INSTALLATION_ID)"
   volume_namespace="$(rendered scheduler EXECUTION_VOLUME_LABEL_NAMESPACE)"
-  log "reset: deleting project $PROJECT (installation $installation) and ALL its data"
+  log "reset: deleting project $PROJECT (installation $installation): its containers, networks and volumes, the database included. An S3 bucket's objects, the env file and backups stay"
   # With the runtime's overlay, turned off or not: down -v removes the volume
   # and network of the files it is given alone.
   CONVERSATION_RUNTIME=1

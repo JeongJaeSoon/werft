@@ -34,7 +34,7 @@ When a new feature needs more Slack permissions after a Werft upgrade, approve e
 
 1. Open **Manage agents > Slack app approvals**. While an app needs approval, **Overview > To do**, the **Inbox**, and the agent's **Slack** tab say so too.
 2. Click **Approve in Slack** on the app and allow it in Slack. You come back to the same screen.
-3. Click **Next: app name** to go on with the apps left. You can stop at any time. Approved apps stay approved, and another admin can continue.
+3. Click **Next: app name** to go on with the apps left. You can stop at any time. Approved apps stay approved, and anyone else who can approve the rest can continue.
 
 Click a feature's name to see what happens until it is approved and which Slack permissions it needs. An app whose approval was closed or has not finished shows **Not finished in Slack**. Click **Approve again** to restart it.
 
@@ -45,7 +45,7 @@ Click a feature's name to see what happens until it is approved and which Slack 
 ### Events URL checks, action notices, and removal
 
 - **Verify Events Request URL**: Check `pending`, `verified`, or `failed` under **Addresses for your Slack app**. If it remains `pending`, click **Recheck** or click Verify in Slack's Event Subscriptions screen.
-- **Created apps and action notices**: Workspace admins view the link app and agent apps under **Settings > Connections & tools > App integrations > Slack → Slack apps created automatically** (`GET /v1/workspaces/{id}/slack/apps`). Agents needing setup show a **Slack action needed** link (`summary.slack_action`) on **Agents > All**, and admin **Overview > To do** lists them, one row for each kind of action.
+- **Created apps and action notices**: Workspace admins view the agent apps under **Settings > Connections & tools > App integrations > Slack → Slack apps created automatically** (`GET /v1/workspaces/{id}/slack/apps`). The app that links accounts and sends notices is on the same screen under [Werft app](#werft-app). Agents needing setup show a **Slack action needed** link (`summary.slack_action`) on **Agents > All**, and admin **Overview > To do** lists them, one row for each kind of action.
 - **Danger zone**: **Disconnect Slack** revokes the agent's Slack identity and channel bindings while leaving the Slack app installed. **Delete Slack app** closes Werft's installation, bindings, queued messages, judgment buffer, and secrets first, then calls `auth.revoke` and `apps.manifest.delete` on Slack (if Slack cleanup fails, remove the app manually at `api.slack.com/apps`).
 
 ## Link a Slack account
@@ -62,7 +62,55 @@ Members must link their Slack account to their Werft web account to request work
 | 409 `LINK_TEAM_MISMATCH` | The Slack account belongs to an uninstalled Slack team |
 | 409 `LINK_TAKEN` | Another Werft user already linked that Slack account |
 | 409 `LINK_EXISTS` | You already have a link for that Slack team |
-| 409 `SLACK_APP_CREATING` | The link app is still being created (after 60s with `uncertain: true`, recover via [Slack operator CLI](/run-server/self-hosting/users-and-keys#9-slack-운영자-cli)) |
+| 409 `SLACK_APP_CREATING` | The link app is still being created (after 60s with `uncertain: true`, an admin clicks **Install to Slack** under [Werft app](#werft-app) to create it again, or recovers via [Slack operator CLI](/run-server/self-hosting/users-and-keys#9-slack-운영자-cli)) |
+
+## Werft app and security notices [#werft-app]
+
+The Werft app is the workspace's one system app. Members link their Slack accounts through it, and once installed it sends security notices to the person concerned by Slack DM. Until then notices show in the console only. Linking an account needs this app or an agent app to be installed.
+
+### Install it
+
+1. An admin registers an App Configuration Token under **Settings > Connections & tools > App integrations > Slack**. A token that is already registered is used as it is.
+2. On the same screen, click **Install to Slack** under **Werft app**. Werft creates the app if there is none, and fills in its name, icon and permissions.
+3. Click **Allow** on Slack's approval screen within 10 minutes. Back in the console the state is **Connected**.
+4. Click **Send me a test**. It goes to the admin who clicked it and nobody else. That admin has to [link their own Slack account](#link-a-slack-account) first.
+
+Only a signed-in admin can install it, disconnect it or send a test, never an API key. **Members who can get a DM** shows counts only, not who has no linked account.
+
+### Permissions
+
+| Slack scope | Used for |
+| --- | --- |
+| `chat:write` | Sends a notice to the person by DM |
+| `chat:write.customize` | Shows the sender as **Werft · workspace name** |
+| `openid`, `profile` | Confirms a member's Slack ID and name when they link their account. Each person who links agrees to it; installing the app does not ask for it |
+
+This app does not read the channel list, channel messages, DMs, email addresses or the member list. It asks for no permission to read and receives no Slack events, and there is no box to write in when you open it in Slack. To see whether the connection works, it checks only its own bot account's ID and the Slack workspace's name.
+
+### Notices it sends
+
+| Notice | Sent to | In the console |
+| --- | --- | --- |
+| An admin revoked a personal API key | The key's owner | The bar at the top (14 days), **My account › Personal API keys** |
+| Became the primary owner | The person who received it | The bar at the top (14 days) |
+| Transferred the primary owner role | The person who gave it, or the previous primary owner when the server's operator changed it | The bar at the top (14 days), or the **Audit log** when the operator changed it |
+| A sign-in method was connected to an account or disconnected from it | The account's owner, even when they did it themselves | The bar at the top (14 days), **My account › Sign-in methods** |
+| Another admin disconnected this app's notices or deleted the app | The primary owner | The bar at the top (14 days) |
+
+- These are security notices, so members cannot turn them off. Revoking your own key sends none.
+- They go only to active members who linked their Slack account. Werft never guesses a person from a matching email. Others see them in the console only, and linking later does not bring past notices by DM.
+- A notice names the key or the sign-in service at most. It never contains the key's value or the reason it was revoked.
+- A notice Slack may or may not have received is not sent again, so nobody gets it twice. The same facts stay in the console.
+
+### When it is disconnected, or no longer wanted
+
+When somebody removes the app or revokes its token in Slack, the state becomes **Disconnected**. Click **Reinstall** to go on using it. Notices from while it was disconnected are not sent again. To stop using it, click **Disconnect notices** in the **Danger zone**. Only the DMs stop; members' linked Slack accounts stay. While the app is out, notices show in the console alone.
+
+When another admin disconnects notices or deletes the app, the primary owner is told: by a last Slack DM, and by a notice in the console for 14 days. When it was disconnected in Slack, only the console says so. The audit log keeps who took the app out and when, as `disconnect_slack_system_app` or `delete_slack_app`.
+
+### How it differs from an agent app
+
+There is one agent app for each agent, and it answers and works when it is mentioned in a channel. There is one Werft app for the workspace, and it only sends notices. Nobody can talk to it or give it work, and no agent or routine can send through it. Installing or disconnecting one does not change the other.
 
 ## Guest use
 
@@ -90,7 +138,7 @@ Agent admins manage Slack apps and channel bindings on the agent detail's Slack 
 
 - **Externally shared channels (Slack Connect)**: `listen: "free"` is refused (`400 external_shared_channel`). In externally shared channels, guest requests, or turns where Slack cannot confirm sharing or sender identity, workspace MCP server calls are automatically blocked ([Workspace MCP servers](/agents/permissions#workspace-mcp-servers)). While Slack reports a pending invitation to another organization, the channel is treated as externally shared too. Once five minutes have passed since the last check Slack is asked again, and the channel counts as internal only once Slack says it is neither shared nor invited. In an externally shared channel, or one whose sharing is not known, a conversation turn does not read the channel summary, and reads earlier turns and tasks of the current thread only. A task in progress goes on after its channel is shared or another organization is invited to it. Whoever asked for the task is told so once, in a message only they see, and the agent is told on every turn.
 - **Channel archive, rename, and delete**: Archiving or renaming updates channel state and name only. Deleting a channel marks its binding `gone` and clears home status, approval, and channel summary. Uninstalling the app in Slack (`app_uninstalled`, `tokens_revoked`) revokes the installation and active identity.
-- **Reactions, web DM mirroring, and deleted messages**: Agent apps use `reactions:write` (adds one 👀 on messages the agent answers) and `im:write` (mirrors web one-to-one messages into Slack DM as `Name (Web console)`). Turns initiated by a deleted Slack message are redacted as "Deleted in Slack" in the web console and API. Deleting one of the agent's answers in Slack takes it out of what later answers draw on too, and the web console's record keeps it.
+- **Reactions, web DM mirroring, and deleted messages**: Agent apps use `reactions:write` ([status emoji on the message that asked](/integrations/slack-use#replies-and-task-reports)) and `im:write` (mirrors web one-to-one messages into Slack DM as `Name (Web console)`). Turns initiated by a deleted Slack message are redacted as "Deleted in Slack" in the web console and API. Deleting one of the agent's answers in Slack takes it out of what later answers draw on too, and the web console's record keeps it.
 
 ## Channel reading [#channel-reading]
 
@@ -100,19 +148,19 @@ For what is kept of the messages, see [Data handling and storage](/integrations/
 
 ## Approvals and answers
 
-When a session started from a Slack thread waits on tool permission or a question, Werft posts a card in that thread mentioning the requester with a web link and expiry time. If the session pauses while it waits and the deadline moves later, the card's expiry time changes to the new one.
+When a session started from a Slack thread waits on tool permission or a question, Werft posts in that thread. The first line calls the person who started the session, or whom the agent chose. A tool permission card also has a web link and expiry time; if the session pauses while it waits and the deadline moves later, the card changes to the new one.
 
 | Request type | Actions on the card |
 | --- | --- |
 | Tool permission | Shows a one-line summary and collapsible raw input with **Allow**, **Deny**, and (when the engine suggests a rule) **Allow for this session** |
-| Question | Choice buttons for up to 5 options, **Type answer** when free text is allowed, or **Answer** modal (over 10 questions or 100 choices link to the web console) |
+| Question | Choice buttons for up to 5 options, or an **Answer** modal (over 10 questions or 100 choices link to the web console). Answering in words in the thread works too |
 
 Pushes are governed by policy, so no push approval cards are posted. Only linked Slack users who are authorized to answer that session on the web can use card buttons.
 
 Once resolved (in Slack or on the web), buttons are replaced with the outcome (`Allowed · @name` or `Allowed on the web · @name`). Free-text answers show `Typed answer` in the thread rather than the text itself. Interactions arrive at `/v1/slack/interactions/{agent_id}` and verify the signing secret and 300-second timestamp window.
 
-- **Sender display name**: Messages in session threads use `chat:write.customize` to show `Agent name [Session title]` (up to 80 characters).
-- **Retries and queueing**: Conversation turns retry on external errors at 10s, 30s, 1m, 2m, and 5m (then every 5m up to 30m), or up to 3 times on model-side endings. Queued mentions post wait notices at 10s and 2m. With no runtime for 2m in a row, whoever called with a mention or a DM is told once that the agent cannot answer right now, and the request ends (in a channel only the caller sees it; a guest, and a channel shared with another organization, get it without the sentence naming the workspace admin). A wait notice posted earlier is deleted. A runtime that comes back later does not answer it. A request that is told nothing (such as a reply without a mention in a thread the agent is in) waits 30m, not 2m.
+- **Sender display name**: Messages in session threads use `chat:write.customize` to show `Agent name [Session title]` (up to 50 characters). A longer title is shortened and ends in `…`.
+- **Retries and queueing**: Conversation turns retry on external errors at 10s, 30s, 1m, 2m, and 5m (then every 5m up to 30m), or up to 3 times on model-side endings. Before trying again, Werft checks the person who asked. If it cannot check them for 4m, it does not answer and tells only the person who wrote it in Slack. A paused agent does not answer messages it received before it was paused either. A mention or a DM sent while it is paused gets one line a day saying so (in a DM, only for someone who may use the agent) and is not answered once it is back on. When such a turn, answered right in Slack, waits for a place to run, wait notices are posted at 10s and 2m. Work running as a session waits for an execution slot instead (`waiting_for_slot`); Slack is not told of that wait, and the console shows it in the [session's state](/sessions/lifecycle). With no runtime for 2m in a row, whoever called with a mention or a DM is told once that the agent cannot answer right now, and the request ends (in a channel only the caller sees it; a guest, and a channel shared with another organization, get it without the sentence naming the workspace admin). A wait notice posted earlier is deleted. A runtime that comes back later does not answer it. A request that is told nothing (such as a reply without a mention in a thread the agent is in) waits 30m, not 2m.
 - **Slow-response notice on the web**: When sending a message or answering an approval takes more than 3 seconds on the web session screen, it shows "Working through earlier requests." The server has queued the request; it has not failed. This 3-second notice appears only on the web screen.
 
 ## Task reports
@@ -125,6 +173,8 @@ Each channel's **Report mode** (`report_mode`) controls how session updates appe
 | `progress` | One status message edited in place, plus completion, needs-input, and failure reports |
 | `notify_only` | One `Started working` line plus completion, needs-input, and failure reports |
 
+In all three modes, what the agent says when background work finishes after its turn ended is posted once as a new message, one for each such answer. Output from tools along the way is not posted, and a muted thread gets no answer either. An answer still not posted a day after it was given stays off the thread, and the conversation in the web console says so under that answer.
+
 When the conversation switch is `on`, DM turns can start new `private` tasks (`spawn_task`) or hand off the user's standalone web/API session into the DM thread.
 
 ## By The Way
@@ -135,11 +185,11 @@ If judgment or the answer turn fails or exceeds the "Judgment wait for a reply t
 
 ## Stop a task
 
-In an open task thread (channel or DM) of an agent with the conversation switch `on`, send only one of `그만`, `그만해`, `멈춰`, `멈춰줘`, `중지`, `止めて`, `やめて`, `ストップ`, `停止`, or `stop` to interrupt the running turn and cancel queued messages.
+The **Stop** button on the progress message and the stop button Slack shows interrupt the running turn and cancel queued messages. In an open task thread (channel or DM) of an agent with the conversation switch `on`, so does sending only one of `stop`, `please stop`, `그만`, `그만해`, `멈춰`, `멈춰 줘`, `멈춰 주세요`, `중지`, `止めて`, `止めてください`, `やめて`, `ストップ`, or `停止`.
 
-- **Who can stop**: Anyone who can go on with that session, judged the same as the web's interrupt. Unauthorized users see an ephemeral notice and their message is treated as normal input.
+- **Who can stop**: Anyone who can go on with that session, judged the same as the web's interrupt. Someone who may not is told so alone and the work goes on; their message does not become its input.
 - **What is cancelled**: When someone who can control the session stops it (whoever started it, the responsible team, agent admins, or workspace admins), every queued message is cancelled. When anyone else who can use the agent stops a public channel's session, only the queued messages they sent are cancelled. If other requests remain and the task goes on, the notice in the thread says so.
-- **Session stays open**: Reply in the same thread to continue. If someone who can control the session stops it before the first turn started and nothing is left to continue, the task closes immediately.
+- **Session stays open**: Mention the agent and tell it to go on to continue; a message without a mention does not start it. If someone who can control the session stops it before the first turn started and nothing is left to continue, the task closes immediately.
 - **Stopped or paused threads**: Mentioning the agent in a stopped session thread restarts it if the sender can control the session, attaching up to 50 unmentioned human replies posted while stopped as reference context on the first human turn. Sessions paused by emergency stop must be resumed on the web after re-enabling the channel. While a workspace admin has emergency-stopped the whole workspace, no thread of the workspace takes a new request and the channel shows one line saying so; after it is turned on again, stopped sessions still need a person to resume them on the web console ([details](/integrations/slack-use)).
 
 ## Thread commands
@@ -149,7 +199,7 @@ Mention the agent (or write directly in a DM) with a single `!` command to run i
 - **`!help`**: Shows available commands only to you (no linked Slack account required), including stop words when the conversation switch is on. Example: `@agent !help`
 - **`!status`**: Shows only you what is going on in the thread. It creates no turn and does not touch running work. In a task's thread, only someone who can read its session sees the status: the running turn and waiting messages, approvals waited on, a cut-off turn, a stop or pause, a retry in progress, and whether the thread is muted. Someone with a linked account that cannot read the session sees only `You can't see the status of this task.` Someone with no linked account is shown how to link one, and someone from another organization is told the command is for members only. In a thread with no task, it says whether the conversation is writing an answer or waiting its turn. Example: `@agent !status`
 - **`!restart`**: [Starts the thread's work over](/sessions/waiting-and-resume). Only someone who can stop the session can use it. Anyone else, and anyone who uses it in a thread with no work, sees a notice only they can see. The line saying the work started over is posted once, in a muted thread too, with **Wait again** beside each wait that ended. Anyone who can write to the session can press it, and the turns that carry the work on then run with that person's permissions. Example: `@agent !restart`
-- **`!mute` / `!unmute`**: With `!mute`, the agent stops posting in the thread. It keeps reading and working, tells the thread only if the work fails, is cancelled or needs an answer, and leaves the results on the web. The thread is told once when it changes. In a task's thread, only someone who can write to its session can use it. In a channel thread with no task, the conversation's answers, its task proposal cards and its scheduled run draft cards are not posted. `!unmute`, or a person mentioning the agent with a request, makes it answer again. A bot's mention or a mention the decision refused does not. Example: `@agent !mute`
+- **`!mute` / `!unmute`**: With `!mute`, the agent stops posting in the thread. It keeps reading and working, tells the thread only if the work fails, is cancelled or needs an answer, and leaves the results on the web. The thread is told once when it changes. In a task's thread, only someone who can write to its session can use it. In a channel thread with no task, the conversation's answers, its task proposal cards and its routine draft cards are not posted. `!unmute`, or a person mentioning the agent with a request, makes it answer again. A bot's mention or a mention the decision refused does not. Example: `@agent !mute`
   - Still posted in a muted thread: a turn or mention that failed for good or ended with an unknown result; whatever needs a person to go on, such as approval and question cards and the line saying a person is needed; the line saying no one may answer a request; the lines saying part of the work is missing from the saved copy, was rolled back to an earlier one, or could not be saved because storage is full; the notice before a task's session is deleted; the line saying a worker shut down without saving the work; and, in a conversation thread, the line saying a follow-up was cancelled. Each is told once. A card is posted once, is not chased, and is edited to its ended state once answered.
   - A refusal only its requester sees (pressing an approval button without the right to answer, a budget or call limit) still shows in a muted thread.
   - Not posted: answers and progress lines (waiting its turn, running late, picked up, trying again). Progress lines already posted are edited when the thread is muted to "Progress updates are off because this thread is muted. Use !status to see where things stand.", and so is a task thread's progress message. Unmuting before that edit goes out leaves them as they were. See the hidden state with `!status` or on the agent's **Conversations** screen in the console. A stop made by a person in the thread gets no extra line.
@@ -164,7 +214,9 @@ Mention the agent (or write directly in a DM) with a single `!` command to run i
 
 Agent admins and workspace admins can see recent judgments under **Slack > Judgment records** (`GET /v1/agents/{id}/slack/judgments`, web session only). **View all** opens the last 7 days of M1 judgment counts and the latest 50 records, filtered by reason and outcome. A private channel's records are shown only to people in it now, and the counts cover only the channels you can see. Message bodies are never stored; links open in Slack. Step-in judgments run within 3 minutes of posting; older backlogs fold into channel summaries (buffer cap `JUDGMENT_BUFFER_DISK_MB`, [Configuration reference](/run-server/self-hosting/reference/configuration)).
 
-When the judgment model's answer cannot be read, Werft asks once more. If that answer cannot be read either, the reason is recorded as **Unreadable answer**. The agent then answers a reply in a thread where someone called it, and stays quiet on a message that mentions only other people and on channel messages that did not call it.
+A message that mentions only other agents or bots gets no answer, in a channel or in a thread. The judgment model is not called, and when the message has a judgment record, its reason is **Calls another agent**. When the message mentions this agent too, it answers. Mentions inside quoted lines (`>`) do not count. A message that mentions only bots deleted in Slack is treated like any other message. So is one that mentions only other agents or bots right after the agent posted a message ending in a question mark in the same thread, since it may be the answer. For a message that mentions only people, the judgment model decides: the agent answers when it is asked to do something, such as writing a message for that person, and stays quiet when the message asks that person something. When Slack cannot confirm that the one mentioned is a bot, it counts as a person.
+
+When the judgment model's answer cannot be read, Werft asks once more. If that answer cannot be read either, the reason is recorded as **Unreadable answer**. The agent then answers a reply in a thread where someone called it, and stays quiet on a message that mentions only other people and on channel messages that did not call it. When several such replies are waiting, it answers the last one alone and reads the earlier ones as its context; they are recorded as **Answered with a later message**. A thread where the agent was called partway through counts from that message on.
 
 When you decide whether to move the conversation switch from `shadow` to `on`, read the shadow line in the judgment records. It counts only judgments over a day old.
 
@@ -178,7 +230,7 @@ When you decide whether to move the conversation switch from `shadow` to `on`, r
 An agent whose conversation switch is `on` and whose [**Propose first**](/integrations/slack-use#turn-it-on-and-off) is on reads posts on its own, in channels that do not answer only when called, and proposes work it could take on. It does no work until a person starts it.
 
 - The proposal appears in the post's thread with a **Start** button. A proposal starts only once.
-- If the agent read something in the conversation or in [allowed repositories](/integrations/github#repositories-read-before-a-proposal), the proposal text carries its grounds and plan under it. If it read nothing, it posts only the proposal.
+- If the agent read something in the conversation or in [allowed repositories](/integrations/github#repositories-read-before-a-proposal), those grounds and its plan go only to the task that is started, not into the post. The post says what is suggested and why in one or two sentences, and a line under it says so when the task would change files or GitHub. Its button and lines are in the language fixed on the agent card, or else in the language of the post.
 - A proposal stays open for a day. After that it expires and the **Start** button goes away (installation setting `task_proposal_open_sec`).
 - The repository a proposal picks must be one the agent's GitHub settings and the workspace ceiling allow. If the task cannot open, only the presser is told why and the proposal opens again. The presser is also told why when pressing again would not help, such as the channel being turned off or another task already open in the thread; a link to that task is added only for someone who may read its session. A presser who chose no Werft language is told in the agent card's. If waiting can clear the refusal, the same person presses again to carry on. A refusal that opens the proposal again is kept on the audit log.
 
@@ -187,7 +239,7 @@ You can also start it from the console. Open a turn on the agent's **Conversatio
 - Workspace admins and agent admins can see turn details.
 - A press on the web counts as a press in that thread by the presser's linked Slack account. So you need a [linked Slack account](#link-a-slack-account) and permission to ask for tasks in that channel.
 
-### Scheduled run drafts [#routine-drafts]
+### Routine drafts [#routine-drafts]
 
 When you mention the agent in a channel and ask for something to repeat at set times, such as "every weekday at 9 sum up yesterday's failed builds", the agent reads the name, task, schedule and time zone and posts a **draft card** in that thread.
 
@@ -196,8 +248,8 @@ When you mention the agent in a channel and ask for something to repeat at set t
 - If you did not say the time zone, the agent posts no card and asks again in the same thread. If the time zone is not known, a one-time schedule is already past, or the schedule never runs again, it answers asking you to request it again instead of posting a card.
 - It works in channels only. In a DM, from a web input or on the console's test turn, no draft card is posted.
 - Like a task proposal, a draft stays open for the installation setting `task_proposal_open_sec`.
-- The person who presses **Start** becomes the owner of that scheduled run, and the card is drawn again as started. A draft starts only once: if two people press at the same moment, only one routine is made.
-- If someone without permission to turn on scheduled runs in this channel presses it, nothing is turned on, and only that person is told to ask the managing team. Only those who can create a scheduled run (workspace admins, the agent's admins and members of its managing team) can turn it on. Someone who may only use the agent cannot.
+- The person who presses **Start** becomes the owner of that routine, and the card is drawn again as started. A draft starts only once: if two people press at the same moment, only one routine is made.
+- If someone without permission to turn on routines in this channel presses it, nothing is turned on, and only that person is told to ask the managing team. Only those who can create a routine (workspace admins, the agent's admins and members of its managing team) can turn it on. Someone who may only use the agent cannot.
 - After the draft's open time passes, it expires and the card's **Start** button disappears.
 
 Ask it to look and propose, such as "every weekday morning look around this repository's issues and CI and propose what is worth doing", and the draft is a **look-around draft**.

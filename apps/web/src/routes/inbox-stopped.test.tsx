@@ -187,6 +187,9 @@ const endingAt = (over: Record<string, unknown> = {}) => {
     session: { title: "배포 스크립트 정리" },
     agent_name: "배포 지기",
     asked_as: "requester",
+    cause: "closed",
+    ended_at: "2026-12-07T08:10:00.000Z",
+    work_kinds: [],
     told_at: "2026-12-07T08:25:30.000Z",
     ...over,
   };
@@ -233,10 +236,38 @@ test("a closed session whose work outside nobody could confirm is stopped work t
   expect(history.location.pathname).toBe(`/sessions/${SESSION}`);
 });
 
+test("work cut off by a request that expired says so first, and never that the session was closed", async () => {
+  endingAt({ cause: "wait_expired" });
+  const text = (await detail()).textContent ?? "";
+  expect(text).toContain(
+    "답을 기다리던 요청이 만료되어, 맡기신 세션에서 하던 일이 끊겼어요: 배포 스크립트 정리",
+  );
+  expect(text).toContain("끝났는지는 확인하지 못했어요.");
+  expect(text).not.toContain("닫혔어요");
+});
+
+test("an admin who cannot see a session cut off so reads the same of it, under a name that says so", async () => {
+  endingAt({
+    cause: "wait_expired",
+    session_id: null,
+    session: null,
+    asked_as: "agent_admin",
+    work_kinds: ["tool"],
+  });
+  const text = (await detail()).textContent ?? "";
+  expect(text).toContain(
+    "답을 기다리던 요청이 만료되어, 배포 지기의 세션에서 하던 일이 끊겼어요.",
+  );
+  expect(screen.getByRole("table").textContent).toContain("일이 끊긴 세션");
+});
+
 test("someone who cannot see that session now reads its id and no title, and puts the line away", async () => {
   const user = await setupUser();
-  const { seen } = endingAt({ session: null });
+  const { seen } = endingAt({ session: null, agent_name: null });
   const panel = await detail();
+  expect(screen.getByRole("table").textContent).toContain(
+    "볼 수 없는 에이전트",
+  );
   expect(panel.textContent).toContain(
     `어드민에게 세션 ID ${SESSION}를 알려 주세요.`,
   );
@@ -245,6 +276,34 @@ test("someone who cannot see that session now reads its id and no title, and put
   await waitFor(() => expect(seen()).toBe(1));
   await waitFor(() => expect(screen.queryAllByRole("table")).toHaveLength(0));
 });
+
+test.each(["agent_admin", "workspace_admin"])(
+  "told as %s, one who cannot see that session reads the agent, the time and the kinds of work alone, and has no session to open",
+  async (asked_as) => {
+    const user = await setupUser();
+    const { seen, history } = endingAt({
+      session_id: null,
+      session: null,
+      asked_as,
+      work_kinds: ["push", "tool"],
+    });
+    const panel = await detail();
+    await user.click(
+      within(screen.getByRole("table")).getByRole("link", {
+        name: "닫힌 세션",
+      }),
+    );
+    expect(history.location.pathname).toBe("/inbox");
+    const text = panel.textContent ?? "";
+    expect(text).toContain("배포 지기의 세션 하나가 닫혔어요.");
+    expect(text).toContain(
+      `시각: ${new Date("2026-12-07T08:10:00.000Z").toLocaleString("ko")}`,
+    );
+    expect(text).toContain("하던 일: GitHub에 올리기, 바깥 도구 호출");
+    await user.click(within(panel).getByRole("button", { name: "확인함" }));
+    await waitFor(() => expect(seen()).toBe(1));
+  },
+);
 
 test("it stays while it is only looked at, and leaves once its session is opened from it", async () => {
   const user = await setupUser();

@@ -398,4 +398,5 @@ export const slackSessionPlaceParticipation = {
     }
     return true;
   },
+  readByMembersOnly,
 };

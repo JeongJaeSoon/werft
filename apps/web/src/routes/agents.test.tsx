@@ -2039,7 +2039,7 @@ describe("새 에이전트", () => {
     ).toBe(false);
     expect(
       screen.getByText(
-        "아직 게시하지 않았습니다. 이 에이전트의 관리자와 워크스페이스 관리자만 이 에이전트를 봅니다.",
+        "아직 게시하지 않았습니다. 이 에이전트의 관리자와 워크스페이스 어드민만 이 에이전트를 봅니다.",
       ),
     ).toBeDefined();
     // Channels open once the agent is published.
@@ -3882,7 +3882,8 @@ describe("에이전트 상세", () => {
       card: { ...CARD, language: "en" },
       activate: false,
     });
-    expect(screen.queryByText(/버전/)).toBeNull();
+    // A number, before or after the word: the Docker row says "이 버전은".
+    expect(screen.queryByText(/버전 ?\d|\d ?버전/)).toBeNull();
   });
 
   test("설명은 창에서 고쳐 그 칸만 저장하고, 포커스는 단추로 돌아오며 바로 반영된다고 말한다", async () => {

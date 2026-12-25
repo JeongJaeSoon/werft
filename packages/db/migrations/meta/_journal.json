@@ -3862,51 +3862,66 @@
     {
       "idx": 726,
       "version": "7",
-      "when": 1798180977562,
-      "tag": "0726_inbound_events_audit_export",
+      "when": 1798181588340,
+      "tag": "0726_workspace_mcp_unchecked",
       "breakpoints": true
     },
     {
       "idx": 727,
       "version": "7",
-      "when": 1798180977563,
-      "tag": "0727_waits_held_session_limit",
+      "when": 1798186748000,
+      "tag": "0727_slack_outbox_row_errors",
       "breakpoints": true
     },
     {
       "idx": 728,
       "version": "7",
-      "when": 1798180977564,
-      "tag": "0728_wait_line_redraw",
+      "when": 1798191538235,
+      "tag": "0728_slack_system_app",
       "breakpoints": true
     },
     {
       "idx": 729,
       "version": "7",
-      "when": 1798180977565,
-      "tag": "0729_restart_ends_waits",
+      "when": 1798191538236,
+      "tag": "0729_slack_member_notices",
       "breakpoints": true
     },
     {
       "idx": 730,
       "version": "7",
-      "when": 1798180977566,
-      "tag": "0730_conversation_waits",
+      "when": 1798191538237,
+      "tag": "0730_slack_system_app_install",
       "breakpoints": true
     },
     {
       "idx": 731,
       "version": "7",
-      "when": 1798180977567,
-      "tag": "0731_inbox_author",
+      "when": 1798191538239,
+      "tag": "0731_session_endings",
       "breakpoints": true
     },
     {
       "idx": 732,
       "version": "7",
-      "when": 1798183942699,
-      "tag": "0732_agent_handoffs",
+      "when": 1798191538240,
+      "tag": "0732_mcp_connection_tools",
+      "breakpoints": true
+    },
+    {
+      "idx": 733,
+      "version": "7",
+      "when": 1798191538241,
+      "tag": "0733_turn_sign_in_again",
+      "breakpoints": true
+    },
+    {
+      "idx": 734,
+      "version": "7",
+      "when": 1798191538242,
+      "tag": "0734_session_found_by_search",
       "breakpoints": true
     }
-  ]
+  ],
+  "closed": "Nothing is added here. A new migration is a file named by its time: bun run --cwd packages/db db:generate"
 }

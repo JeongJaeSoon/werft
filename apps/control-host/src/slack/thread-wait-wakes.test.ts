@@ -7,8 +7,10 @@ import {
   type ConversationRuntimeId,
   type ConversationTurnLeaseId,
   SLACK_NOTICE_MESSAGES,
+  scopesForRole,
   USER_LOCALE_VALUES,
   type WaitId,
+  type WebSessionId,
 } from "@werft-ai/contracts";
 import {
   CONVERSATION_WAIT_TOOL,
@@ -23,8 +25,10 @@ import {
   followUpTurn,
 } from "@werft-ai/db/testing/follow-ups";
 import { teamPerson } from "@werft-ai/db/testing/people";
+import { resumedSession, sendInput } from "@werft-ai/db/testing/sessions";
 import { checksSeen } from "@werft-ai/db/testing/waits";
 import {
+  callerFor,
   createConversationWaitTool,
   type LinkedSurfaceKind,
   runReplyJudgments,
@@ -35,6 +39,7 @@ import {
   type HeldTurn,
   MINUTE,
   REPLY,
+  SPAWN,
   type Thread,
   type WokenTurnWorld,
   wokenTurnWorld,
@@ -842,6 +847,44 @@ describe("an emergency stop", () => {
     expect((await waits())[0]?.end_reason).toBe("done");
   });
 
+  describe.each([...WHAT])("of the %s", (what) => {
+    test.each([
+      ["an answer", REPLY, []],
+      ["a task", SPAWN, ["emergency_stop_notice"]],
+    ] as const)(
+      "gives up %s a woken turn decided on and holds its wait, which goes on after the call",
+      async (_name, decided, told) => {
+        const thread = await w.newThread();
+        await askedToWait(thread);
+        await reads();
+        expect(await pass()).toEqual({ ...QUIET, queued: 1 });
+        await w.runNext(decided);
+        await emergency(what, "stop");
+        expect(await waits()).toEqual([expect.objectContaining(STOPPED)]);
+        await emergency(what, "lift");
+        await w.endings();
+        const { rows: posts } = await w.client.query<{ kind: string }>(
+          `SELECT kind FROM slack_outbox
+           WHERE thread_ts = $1 AND status = 'pending'
+             AND kind IN ('conversation_reply', 'emergency_stop_notice')`,
+          [thread.threadTs],
+        );
+        expect(posts.map(({ kind }) => kind)).toEqual([...told]);
+        const { rows: opened } = await w.client.query("SELECT 1 FROM sessions");
+        expect(opened).toEqual([]);
+
+        expect(await pass()).toEqual(QUIET);
+        await called(thread);
+        expect(await pass()).toEqual({ ...QUIET, waiting: 1 });
+        expect(await reads()).toBe(1);
+        expect(await pass()).toEqual({ ...QUIET, queued: 1 });
+        await w.runNext(REPLY);
+        await w.endings();
+        expect(await pass()).toEqual({ ...QUIET, ended: 1 });
+      },
+    );
+  });
+
   test("[보안] whoever calls has to be one who may have the agent do that work now", async () => {
     const { thread } = await waitingThread();
     await emergency("agent", "stop");
@@ -889,6 +932,198 @@ describe("an emergency stop", () => {
       "waiting",
       "held",
     ]);
+  });
+
+  describe("with a task open in the thread, that calls go to", () => {
+    const sql = (text: string, ...values: unknown[]) =>
+      w.client.query(text, values);
+
+    /** A thread whose task did its first turn, and a wait armed in it since. */
+    async function taskThread() {
+      const { thread } = await waitingThread();
+      await reads();
+      await pass();
+      await w.runNext(SPAWN);
+      await w.endings();
+      expect(await pass()).toEqual({ ...QUIET, ended: 1 });
+      await tookTurns();
+      await askedToWait(thread, { ...ARGS, pull_request_number: 413 });
+      const { rows } = await w.client.query<{ id: string }>(
+        "SELECT id FROM sessions",
+      );
+      expect(rows).toHaveLength(1);
+      return { thread, sessionId: rows[0]?.id as string };
+    }
+    /** The task's turns in line did their work. */
+    async function tookTurns() {
+      await sql(
+        `UPDATE turns SET status = 'completed', started_at = now(),
+           ended_at = now() WHERE status = 'queued'`,
+      );
+      await sql("DELETE FROM queue_messages");
+    }
+    async function throughStop() {
+      await emergency("agent", "stop");
+      await emergency("agent", "lift");
+    }
+    /** The person, signed in on the web. */
+    const onWeb = (userId = w.person.userId) =>
+      callerFor(
+        {
+          kind: "user",
+          id: userId,
+          workspace_id: w.world.workspaceId,
+          role: "member",
+          scopes: [...scopesForRole("member")],
+        },
+        { kind: "web" },
+        randomUUID(),
+        undefined,
+        randomUUID() as WebSessionId,
+      );
+    const last = "(SELECT max(sequence) FROM turns)";
+    const held = async () =>
+      expect((await waits()).at(-1)).toMatchObject(STOPPED);
+
+    test("one a person sends it has the thread's wait go on once, after its own turn", async () => {
+      const { sessionId } = await taskThread();
+      await throughStop();
+      expect(await pass()).toEqual(QUIET);
+      await sendInput(w.db, onWeb(), sessionId, "go on with it");
+      expect(await pass()).toEqual(QUIET);
+      await tookTurns();
+      expect(await pass()).toEqual({ ...QUIET, waiting: 1 });
+      expect(await reads()).toBe(1);
+      expect(await pass()).toEqual({ ...QUIET, queued: 1 });
+      expect(await pass()).toEqual(QUIET);
+    });
+
+    test("one it took in with a bot's own does", async () => {
+      const { thread, sessionId } = await taskThread();
+      await throughStop();
+      await sendInput(w.db, onWeb(), sessionId, "from a bot");
+      await tookTurns();
+      await sql(
+        `UPDATE turns SET requester_kind = 'slack_bot', requester_id = 'U0OTHER',
+           sent_by_person = false WHERE sequence = ${last}`,
+      );
+      expect(await pass()).toEqual(QUIET);
+      await sql(
+        `INSERT INTO conversation_inputs (id, workspace_id, agent_id, topic_id,
+           seq, slack_team_id, slack_channel_id, slack_ts, requester_kind,
+           requester_id, turn_id)
+         SELECT $1, $2, $3, $4, coalesce(max(i.seq), 0) + 1, $5, $6, $7, 'user',
+           $8, (SELECT id FROM turns WHERE sequence = ${last})
+         FROM conversation_inputs i WHERE i.topic_id = $4`,
+        randomUUID(),
+        w.world.workspaceId,
+        w.world.agentId,
+        thread.topicId,
+        FOLLOW_UP_TEAM,
+        FOLLOW_UP_CHANNEL,
+        w.nextTs(),
+        w.person.userId,
+      );
+      const turnIs = (set: string) =>
+        sql(`UPDATE turns SET ${set} WHERE sequence = ${last}`);
+      await turnIs("status = 'running'");
+      expect(await pass()).toEqual(QUIET);
+      await turnIs("status = 'completed', created_at = now() - interval '1 h'");
+      expect(await pass()).toEqual(QUIET);
+      await turnIs("created_at = now()");
+      expect(await pass()).toEqual({ ...QUIET, waiting: 1 });
+    });
+
+    test("a person who resumes it does, once its line is done", async () => {
+      const { sessionId } = await taskThread();
+      await throughStop();
+      await sql("UPDATE turns SET status = 'queued' WHERE sequence = 1");
+      await resumedSession(w.db, onWeb(), sessionId);
+      expect(await pass()).toEqual(QUIET);
+      await tookTurns();
+      expect(await pass()).toEqual({ ...QUIET, waiting: 1 });
+    });
+
+    test("neither does from before the last stop", async () => {
+      const { sessionId } = await taskThread();
+      await throughStop();
+      await sendInput(w.db, onWeb(), sessionId, "go on with it");
+      await tookTurns();
+      await resumedSession(w.db, onWeb(), sessionId);
+      await emergency("workspace", "stop");
+      await emergency("workspace", "lift");
+      expect(await pass()).toEqual(QUIET);
+      await held();
+    });
+
+    test("a task a woken turn opens is no one's call", async () => {
+      await waitingThread();
+      const { thread } = await waitingThread();
+      await throughStop();
+      // Armed since, so it goes on by itself.
+      await askedToWait(thread, { ...ARGS, pull_request_number: 413 });
+      await sql(
+        `UPDATE conversation_turns SET created_at = now() - interval '1 day'
+         WHERE requester_kind = 'user'`,
+      );
+      await reads();
+      expect(await pass()).toEqual({ ...QUIET, queued: 1 });
+      await w.runNext(SPAWN);
+      await w.endings();
+      await tookTurns();
+      expect(await pass()).toEqual({ ...QUIET, ended: 1 });
+      expect(
+        (await waits()).filter(({ state }) => state === "held"),
+      ).toHaveLength(2);
+    });
+
+    test.each([
+      [
+        "a key's message",
+        `UPDATE turns SET requester_auth = jsonb_set(requester_auth, '{method}',
+           '"personal_key"') WHERE sequence = ${last}`,
+      ],
+      [
+        "a bot's",
+        `UPDATE turns SET requester_kind = 'slack_bot', requester_id = 'U0OTHER',
+           sent_by_person = false WHERE sequence = ${last}`,
+      ],
+      [
+        "what a turn called before the stop handed on to it since",
+        `UPDATE turns SET sent_by_person = false, from_person_message = true
+         WHERE sequence = ${last}`,
+      ],
+      [
+        "one of someone who may no longer have the agent work",
+        `UPDATE memberships SET disabled_at = now() WHERE user_id =
+           (SELECT requester_id::uuid FROM turns WHERE sequence = ${last})`,
+      ],
+      [
+        "one in work the thread was detached from",
+        "UPDATE session_links SET revoked_at = now()",
+      ],
+    ])("[보안] %s does not", async (_name, change) => {
+      const { sessionId } = await taskThread();
+      const other = await teamPerson(w.db, w.world.workspaceId);
+      await throughStop();
+      await sendInput(w.db, onWeb(other), sessionId, "go on with it");
+      await tookTurns();
+      await sql(change);
+      expect(await pass()).toEqual(QUIET);
+      await held();
+    });
+
+    test("[보안] a key's resume does not", async () => {
+      const { sessionId } = await taskThread();
+      await throughStop();
+      await resumedSession(w.db, onWeb(), sessionId);
+      await sql(
+        `UPDATE receipts SET actor = jsonb_set(actor, '{principal,kind}',
+           '"api_key"') WHERE operation = 'resume'`,
+      );
+      expect(await pass()).toEqual(QUIET);
+      await held();
+    });
   });
 
   test.each(["stopped", "lifted"])(

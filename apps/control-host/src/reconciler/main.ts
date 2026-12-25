@@ -43,6 +43,7 @@ import {
   settleEndedAttemptExchanges,
   settleExpiredJudgmentExchanges,
   settleSessionEndings,
+  settleStaleStatuses,
   sweepSlackPostAuthors,
   syncHandOffClosing,
   unknownBudgetByAccount,
@@ -65,6 +66,7 @@ import { withRoleDatabase } from "../job-database.ts";
 import { judgmentBufferDiskBytesFromEnv } from "../judgment-buffer-disk.ts";
 import { roleLogger } from "../role-logger.ts";
 import { installationConfigOf } from "../wiring/installation-config.ts";
+import { createAuditExportStep } from "./audit-export.ts";
 import {
   runDeadUnknownBudgetSettle,
   runUnknownBudgetReport,
@@ -109,6 +111,7 @@ const purgeProcessedPayloads = processedSlackInboundPayloadPurge({
   budgetMs: 2_000,
   restMs: 24 * 60 * 60_000,
 });
+const runAuditExport = createAuditExportStep();
 
 /**
  * Whether this pass only reports: `--dry-run` makes it one whatever the
@@ -308,6 +311,13 @@ export async function reconcilerPass(
     logger,
     addUp: (options) => addUpModelCallDays(db, options),
   });
+  await runAuditExport({
+    db,
+    dryRun,
+    enabled: () => installationConfigOf(db, logger).get("audit_export_enabled"),
+    environment,
+    logger,
+  });
   // Last: it may spend its whole budget on one large object.
   await runSessionForkCopy({
     logger,
@@ -390,6 +400,15 @@ export function reconcileOnce(
     parkDue: (options) => parkDueRequests(db, options),
     expireParked: (options) => expireParkedGroups(db, options),
     remindParked: (options) => remindParkedGroups(db, options),
+    settleStatuses: (options) =>
+      settleStaleStatuses(db, {
+        ...options,
+        onError: (sessionId, error) =>
+          logger.warn("Session status not settled", {
+            session_id: sessionId,
+            error: String(error),
+          }),
+      }),
     announceInputReturns: (options) => announceLapsedInputWaits(db, options),
     deleteExpiredWebSessions: (options) =>
       deleteExpiredWebSessions(db, options),

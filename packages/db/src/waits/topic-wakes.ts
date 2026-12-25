@@ -616,7 +616,7 @@ export function createPostgresThreadWaitWakes(
                       AND ct.state NOT IN ('received', 'running')
                     WHEN w.held_reason = 'budget' THEN w.next_check_at <= ${now}
                     WHEN w.held_reason = 'emergency_stopped'
-                      THEN ${threadCalledSinceStop}
+                      THEN ${threadCalledSinceStop()}
                     ELSE ${personPostedAt(sql`w.agent_id`, sql`w.topic_id`)} > w.held_at
                   END
                 END))

@@ -92,6 +92,12 @@ async function stop(
       principal: input.principal,
       reason: REQUEST_CANCELLED_BY_WORKSPACE_STOP,
     });
+    // As an agent's stop holds its agent: what a judgment is written under and
+    // an unasked turn starts under ends before the answers are given up, or
+    // begins after the stop.
+    await tx.execute(sql`
+      SELECT 1 FROM agents WHERE workspace_id = ${workspaceId}::uuid
+      ORDER BY id FOR NO KEY UPDATE`);
     const stopped = {
       sessions: first.sessions + late.sessions,
       turns:

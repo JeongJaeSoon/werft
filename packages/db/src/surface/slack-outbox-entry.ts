@@ -1,21 +1,18 @@
-import type { StoredSourceSet, SurfaceOutboxEntry } from "@werft-ai/platform";
-import { type SQL, sql } from "drizzle-orm";
+import {
+  slackOutboxDmThreadRefused,
+  type UserLocale,
+} from "@werft-ai/contracts";
+import {
+  type StoredSourceSet,
+  SURFACE_ROW_ERROR_CODE,
+  type SurfaceOutboxEntry,
+  type SurfaceWorkReportDue,
+} from "@werft-ai/platform";
+import { sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { slackOutbox as t } from "../schema.ts";
-import type { Condition } from "../sessions/index.ts";
+import { type Condition, messageStartsOver } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
-
-// The rate limits Slack's 429s set (slack_outbox_rate_blocks) that still
-// cover row `row`: its channel's posts (a reaction: the install's reactions.add) and,
-// for a progress update, which may edit, the install's chat.update.
-export const rateBlocks = (row: SQL) => sql`
-  SELECT b.blocked_until FROM slack_outbox_rate_blocks b
-  WHERE b.installation_id = ${row}.installation_id
-    AND b.scope IN (
-      CASE WHEN ${row}.kind = 'reaction' THEN 'reactions.add'
-        ELSE 'channel:' || ${row}.channel_id END,
-      CASE WHEN ${row}.progress_key IS NOT NULL THEN 'chat.update' END)
-    AND b.blocked_until > now()`;
 
 export async function renameOutboxSources(
   tx: Database,
@@ -36,6 +33,20 @@ export async function renameOutboxSources(
       WHERE id = ${row.id}::uuid`);
   }
 }
+
+/**
+ * When an answer whose send Slack did not confirm is looked up there: it may
+ * still land for a while.
+ */
+export const ANSWER_LANDS_BY = sql`now() + interval '30 seconds'`;
+
+/**
+ * Whether `row` would stand at a DM's top, where it may not. A row held for a
+ * web input's post takes that post's thread later; one given up on goes
+ * nowhere.
+ */
+export const lacksDmThread = (row: SurfaceOutboxEntry) =>
+  row.heldForInputId == null && !row.givenUp && slackOutboxDmThreadRefused(row);
 
 // The outbox port names its fields for any surface; the table keeps Slack's.
 // `entry` reads a row under the port's names, `rowOf` writes one back.
@@ -64,9 +75,60 @@ export const entry = {
 export const rowOf = ({
   appId,
   surfaceUserId,
+  givenUp,
   ...rest
 }: SurfaceOutboxEntry) => ({
   ...rest,
+  ...(givenUp && {
+    status: "failed" as const,
+    errorCode: SURFACE_ROW_ERROR_CODE,
+  }),
   slackAppId: appId,
   slackUserId: surfaceUserId,
 });
+
+export type WorkReportRow = {
+  session_link_id: string;
+  session_id: string;
+  workspace_id: string;
+  agent_id: string;
+  slack_app_id: string;
+  installation_id: string;
+  channel_id: string;
+  thread_ts: string;
+  locale: UserLocale | null;
+  requester_slack_user_id: string | null;
+  report: SurfaceWorkReportDue["report"];
+  turn_id: number | null;
+  round: number | null;
+};
+
+/** The work reports due, each stop its next message starts over from as one. */
+export async function workReportsOf(
+  db: Database,
+  rows: readonly WorkReportRow[],
+): Promise<SurfaceWorkReportDue[]> {
+  const reports: SurfaceWorkReportDue[] = [];
+  for (const row of rows) {
+    reports.push({
+      sessionLinkId: row.session_link_id,
+      sessionId: row.session_id,
+      workspaceId: row.workspace_id,
+      agentId: row.agent_id,
+      slackAppId: row.slack_app_id,
+      installationId: row.installation_id,
+      channelId: row.channel_id,
+      threadTs: row.thread_ts,
+      locale: row.locale,
+      requesterSlackUserId: row.requester_slack_user_id,
+      report:
+        row.report === "recovery" &&
+        (await messageStartsOver(db, row.session_id)) !== null
+          ? "unanswered"
+          : row.report,
+      turnId: row.turn_id === null ? null : Number(row.turn_id),
+      round: row.round === null ? null : Number(row.round),
+    });
+  }
+  return reports;
+}

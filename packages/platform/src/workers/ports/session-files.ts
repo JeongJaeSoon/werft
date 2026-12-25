@@ -1,0 +1,16 @@
+import type {
+  SessionFileAnswer,
+  SessionId,
+  TurnFile,
+} from "@werft-ai/contracts";
+
+/** The files people attached to the messages a session's turns take. */
+export interface WorkerSessionFiles {
+  /** Those of the session's messages up to `turn`; its own are marked. */
+  upToTurn(sessionId: SessionId, turn: number): Promise<TurnFile[]>;
+  /**
+   * Has the session's object store hold the file's bytes and says where, or
+   * why there are none to read. Asked again, it answers from what is stored.
+   */
+  store(sessionId: SessionId, fileId: string): Promise<SessionFileAnswer>;
+}

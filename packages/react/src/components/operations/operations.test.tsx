@@ -101,6 +101,16 @@ describe("ToolTable", () => {
     ]);
   });
 
+  test("a tool's time keeps its seconds under an hour and drops them from there", () => {
+    const { toolTime } = OPERATIONS_MESSAGES.ko.format;
+    expect([59_900, 118_000, 180_000, 3_661_000].map(toolTime)).toEqual([
+      "59.9초",
+      "1분 58초",
+      "3분",
+      "1시간 1분",
+    ]);
+  });
+
   test("a row holds the tool's calls, failures and durations, and its name opens it from the keyboard", async () => {
     const opened: string[] = [];
     const { getAllByRole, getByRole, getByText } = withPlatform(
@@ -125,7 +135,7 @@ describe("ToolTable", () => {
     ]);
     const cells = getAllByRole("row")[1]?.querySelectorAll("td");
     expect([...(cells ?? [])].slice(1).map((cell) => cell.textContent)).toEqual(
-      ["1,840", "21", "1.1%", "3.1초", "4분", "3시간 42분", "셸 명령"],
+      ["1,840", "21", "1.1%", "3.1초", "4분 58초", "3시간 42분", "셸 명령"],
     );
     const user = await setupUser();
     getByRole("button", { name: "Edit" }).focus();
@@ -270,7 +280,7 @@ describe("ToolDetail", () => {
       ["호출", "1,840번"],
       ["실패", "21번 (1.1%)"],
       ["중앙값", "3.1초"],
-      ["최대", "4분"],
+      ["최대", "4분 58초"],
       ["합친 시간", "3시간 42분"],
     ]);
     expect(getByRole("img").getAttribute("aria-label")).toBe(
@@ -563,7 +573,26 @@ describe("UsageFilters", () => {
 });
 
 describe("UsageCostTable", () => {
-  test("단가 미상 호출만 있는 행은 금액 미상, 섞인 행은 금액과 + 단가 미상 N건, 단가를 아는 행은 그대로 쓴다", () => {
+  type Rendered = ReturnType<typeof withPlatform>;
+  const cellsOf = (table: Rendered, i: number) => [
+    ...(table.getAllByRole("row")[i]?.querySelectorAll("td") ?? []),
+  ];
+  /** Each row's figure in the cost column, and what its tooltip says. */
+  const costs = (table: Rendered) =>
+    table
+      .getAllByRole("row")
+      .slice(1)
+      .map((_, i) => {
+        const cell = cellsOf(table, i + 1).at(-2);
+        const figure = cell?.querySelector("[tabindex='0']");
+        const parts = figure?.getAttribute("aria-describedby");
+        return [
+          (figure ?? cell)?.textContent,
+          parts ? document.getElementById(parts)?.textContent : undefined,
+        ];
+      });
+
+  test("단가 미상 호출만 있는 행은 금액 미상, 섞인 행은 '이상', 단가를 아는 행은 그대로 쓰고, 건수는 툴팁에 든다", () => {
     const figures = {
       session_count: 1,
       input_tokens: 45,
@@ -596,65 +625,12 @@ describe("UsageCostTable", () => {
         ]}
       />,
     );
-    const cells = (i: number) =>
-      [
-        ...(table
-          .getAllByRole("row")
-          [i]?.querySelectorAll<HTMLElement>("[role=cell]") ?? []),
-      ].at(-1)?.textContent;
-    expect(cells(1)).toBe("$3.00");
-    expect(cells(2)).toBe("$1.50+ 단가 미상 3건");
-    expect(cells(3)).toBe("금액 미상단가 미상 2건");
+    expect(costs(table)).toEqual([
+      ["$3.00", undefined],
+      ["$1.50 이상", "단가 미상 3건"],
+      ["금액 미상", "단가 미상 2건"],
+    ]);
     expect(document.body.textContent).not.toContain("$0.00");
-  });
-
-  test("단가 미상 줄은 건수부터 줄 끝까지 한 덩어리(inline-block)로 렌더된다", () => {
-    const figures = {
-      session_count: 1,
-      input_tokens: 45,
-      output_tokens: 0,
-      cache_read_input_tokens: 0,
-      cache_creation_input_tokens: 0,
-      token_count: 45,
-    };
-    const table = withPlatform(
-      <UsageCostTable
-        label="모델별"
-        head="모델"
-        by="model"
-        rows={[
-          {
-            key: "m2",
-            label: "m2",
-            ...figures,
-            cost_usd: "1.50",
-            unknown_price: { call_count: 3, token_count: 20 },
-          },
-          {
-            key: "m3",
-            label: "m3",
-            ...figures,
-            cost_usd: null,
-            unknown_price: { call_count: 2, token_count: 45 },
-          },
-        ]}
-      />,
-    );
-    // Each row's cost cell, not the whole table: other inline blocks may come.
-    const costCell = (i: number) =>
-      [
-        ...(table
-          .getAllByRole("row")
-          [i]?.querySelectorAll<HTMLElement>("[role=cell]") ?? []),
-      ].at(-1);
-    for (const [i, kept, line] of [
-      [1, "3건", "+ 단가 미상 3건"],
-      [2, "2건", "단가 미상 2건"],
-    ] as const) {
-      const block = costCell(i)?.querySelector("span.inline-block");
-      expect(block?.textContent).toBe(kept);
-      expect(block?.parentElement?.textContent).toBe(line);
-    }
   });
 
   const row = (key: string | null, label: string | null, cost: string) => ({
@@ -679,7 +655,6 @@ describe("UsageCostTable", () => {
       />,
     );
     expect(agents.getByText("에이전트 없음")).toBeTruthy();
-    expect(agents.getByText("$3.00")).toBeTruthy();
     agents.unmount();
     const models = withPlatform(
       <UsageCostTable
@@ -692,39 +667,7 @@ describe("UsageCostTable", () => {
     expect(models.getByText("호출 기록이 없는 비용")).toBeTruthy();
   });
 
-  test("세션·토큰·비용은 머리글과 셀이 함께 끝에 붙고 자릿수 폭이 같은 숫자로 쓴다", () => {
-    for (const by of ["agent", "model"] as const) {
-      const table = withPlatform(
-        <UsageCostTable
-          label="비용"
-          head="이름"
-          by={by}
-          rows={[row("a1", "triage", "3.00")]}
-        />,
-      );
-      const align = (element: HTMLElement) => [
-        element.dataset.align,
-        element.classList.contains("justify-end"),
-        element.classList.contains("tabular-nums"),
-      ];
-      const heads = table.getAllByRole("columnheader");
-      expect(heads.length).toBeGreaterThan(2);
-      expect(heads.map(align)).toEqual(
-        heads.map((_, i) =>
-          i === 0 ? ["start", false, false] : ["end", true, true],
-        ),
-      );
-      const cells = [
-        ...(table
-          .getAllByRole("row")[1]
-          ?.querySelectorAll<HTMLElement>("[role=cell]") ?? []),
-      ];
-      expect(cells.map(align)).toEqual(heads.map(align));
-      table.unmount();
-    }
-  });
-
-  test("conversation이면 비용에 대화가 들고, 대화 열은 그 가운데 대화 비용과 판단 비용만 쓴다", () => {
+  test("conversation이면 비용과 막대가 세션과 대화를 더한 값이고, 나눈 값은 툴팁에, 대화 종류는 표에 없다", async () => {
     const talk = (other: string) => ({
       call_count: 3,
       cost_usd: (0.07 + Number(other)).toFixed(6),
@@ -758,21 +701,50 @@ describe("UsageCostTable", () => {
     );
     expect(
       table.getAllByRole("columnheader").map((h) => h.textContent),
-    ).toEqual(["에이전트", "세션", "토큰", "그 가운데 대화", "비용"]);
-    const cells = (i: number) =>
-      [
-        ...(table
-          .getAllByRole("row")
-          [i]?.querySelectorAll<HTMLElement>("[role=cell]") ?? []),
-      ].map((cell) => cell.textContent);
-    expect(cells(1)[3]).toBe("$0.09판단 $0.01");
-    expect(cells(2)[3]).toBe("$0.07판단 $0.01");
-    expect(cells(3)[3]).toBe("$0.00");
-    expect([1, 2, 3].map((i) => cells(i)[4])).toEqual([
-      "$3.09",
-      "$1.07",
-      "$0.50",
+    ).toEqual([
+      "에이전트",
+      "세션",
+      "토큰",
+      "그 가운데 대화",
+      "비용",
+      "비용 비율",
     ]);
+    expect([1, 2, 3].map((i) => cellsOf(table, i).at(3)?.textContent)).toEqual([
+      "$0.09",
+      "$0.07",
+      "$0.00",
+    ]);
+    expect(costs(table)).toEqual([
+      ["$3.09", "세션 $3.00 · 대화 $0.09"],
+      ["$1.07", "세션 $1.00 · 대화 $0.07"],
+      ["$0.50", "세션 $0.50 · 대화 $0.00"],
+    ]);
+    expect(
+      table
+        .getAllByRole("meter")
+        .map((meter) => [
+          meter.getAttribute("aria-valuenow"),
+          meter.getAttribute("aria-valuemax"),
+        ]),
+    ).toEqual([
+      ["3.09", "3.09"],
+      ["1.07", "3.09"],
+      ["0.5", "3.09"],
+    ]);
+    expect(document.body.textContent).not.toContain("판단");
+    // The parts open from the keyboard and by touch, not by a pointer alone.
+    const note = () =>
+      document.querySelector('[data-slot="popover-content"]')?.textContent;
+    const user = await setupUser();
+    const figure = cellsOf(table, 1).at(4)?.querySelector("[tabindex='0']");
+    if (!(figure instanceof HTMLElement)) throw new Error("no cost figure");
+    figure.focus();
+    await waitFor(() => expect(note()).toBe("세션 $3.00 · 대화 $0.09"));
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(note()).toBeUndefined());
+    figure.blur();
+    await user.pointer([{ keys: "[TouchA]", target: figure }]);
+    await waitFor(() => expect(note()).toBe("세션 $3.00 · 대화 $0.09"));
     table.unmount();
     const plain = withPlatform(
       <UsageCostTable
@@ -784,7 +756,7 @@ describe("UsageCostTable", () => {
     );
     expect(plain.queryByText("그 가운데 대화")).toBeNull();
     // A table that does not say so counts the sessions alone.
-    expect(plain.getByText("$3.00")).toBeTruthy();
+    expect(costs(plain)).toEqual([["$3.00", undefined]]);
     plain.unmount();
     // Sessions of unknown price have no amount until a conversation has one.
     const unpriced = {
@@ -804,36 +776,10 @@ describe("UsageCostTable", () => {
         ]}
       />,
     );
-    expect(mixed.getByText("+ 단가 미상", { exact: false })).toBeTruthy();
-    expect(mixed.getAllByText("금액 미상")).toHaveLength(1);
-    mixed.unmount();
-    // The judgment line goes to the agent's M1 judgment records.
-    const linked = withPlatform(
-      <UsageCostTable
-        label="에이전트별"
-        head="에이전트"
-        by="agent"
-        conversation
-        phone
-        judgmentLink={(agentId, children) => (
-          <a href={`/agents/${agentId}/slack#slack-judgments`}>{children}</a>
-        )}
-        rows={[{ ...row("a1", "triage", "3.00"), conversation: talk("0") }]}
-      />,
-    );
-    // The column's line, and the phone line's, shown only below 460px.
-    const links = linked.getAllByRole("link");
-    expect(links.map((link) => link.textContent)).toEqual([
-      "판단 $0.01",
-      "판단 $0.01",
+    expect(costs(mixed)).toEqual([
+      ["$0.07 이상", "세션 금액 미상 · 대화 $0.07 · 단가 미상 2건"],
+      ["금액 미상", "세션 금액 미상 · 대화 $0.00 · 단가 미상 2건"],
     ]);
-    expect(links.map((link) => link.getAttribute("href"))).toEqual([
-      "/agents/a1/slack#slack-judgments",
-      "/agents/a1/slack#slack-judgments",
-    ]);
-    expect(
-      links.map((link) => link.closest(".hidden") !== null).sort(),
-    ).toEqual([false, true]);
   });
 
   test("누가 시작했나(세션을 나누기 전 API): 사람·에이전트·작업 세션이 합계를 나누고, 사람 아래 사람별 줄을 둔다", () => {
@@ -1206,7 +1152,7 @@ describe("UsageCostTable", () => {
     expect(cells(counted)).toEqual(["병합된 PR", "1", "$12.00"]);
     counted.unmount();
   });
-  test("빈 rows는 빈 상태, undefined는 자리 행을 placeholderRows만큼 둔다", () => {
+  test("빈 rows는 빈 상태, undefined는 읽는 중인 자리 행이다", () => {
     const empty = withPlatform(
       <UsageCostTable
         label="에이전트별"
@@ -1218,7 +1164,6 @@ describe("UsageCostTable", () => {
     expect(
       empty.getByText("이 기간에 비용을 쓴 에이전트가 없습니다."),
     ).toBeTruthy();
-    expect(empty.queryByRole("table")).toBeNull();
     empty.unmount();
     const loading = withPlatform(
       <UsageCostTable
@@ -1226,7 +1171,6 @@ describe("UsageCostTable", () => {
         head="에이전트"
         by="agent"
         rows={undefined}
-        placeholderRows={3}
       />,
     );
     const table = loading.getByRole("table", { name: "에이전트별" });

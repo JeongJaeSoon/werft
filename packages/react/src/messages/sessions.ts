@@ -9,6 +9,7 @@ import {
   budgetRefusalsJa,
   budgetRefusalsKo,
 } from "./budget-refusals.ts";
+import { inputWaitsEn, inputWaitsJa, inputWaitsKo } from "./input-waits.ts";
 import { remindersEn, remindersJa, remindersKo } from "./reminders.ts";
 import {
   repositoryConfigEn,
@@ -57,6 +58,8 @@ export const sessionsKo = {
   "sessions.status.cut_off": "하던 일이 끊김",
   "sessions.status.finished": "마침",
   "sessions.capacityWait": "서버에 빈 곳을 기다리는 중",
+  "sessions.isolationWait":
+    "이 설치가 필요한 실행 격리 수준을 갖추지 못해 기다리는 중",
   "sessions.slotWait": "작업 자리를 기다리는 중",
   "sessions.slotReturnWait": "자리를 넘겨주고 다시 기다리는 중",
   "sessions.waitPlace": "줄 {place}번째",
@@ -108,7 +111,7 @@ export const sessionsKo = {
   "session.usage.unknownPrice": "금액 미상 (단가 미상 {count}건)",
   "session.usage.knownAndUnknownPrice": "{amount} + 단가 미상 {count}건",
   "session.usage.adminZeroed":
-    "관리자가 0원으로 바꿈: {models} 호출 {count}건, 토큰 {tokens}개는 비용에 들어가지 않습니다",
+    "어드민이 0원으로 바꿈: {models} 호출 {count}건, 토큰 {tokens}개는 비용에 들어가지 않습니다",
   "session.usage.unknownPriceNote":
     "단가 미상 호출은 금액을 알 수 없어 비용과 비용 한도에 들어가지 않습니다. 이런 호출이 생기면 이 세션은 모델을 더 부르지 않습니다",
   "session.usage.estimatedCalls":
@@ -158,7 +161,7 @@ export const sessionsKo = {
   "session.blocked.retrying": "잠시 뒤 다시 시도합니다.",
   "session.blocked.reopening":
     "작업을 다시 여는 중입니다. 보낸 입력은 대기열에서 기다립니다.",
-  "session.blocked.needsDecision": "관리자의 복구 결정을 기다립니다.",
+  "session.blocked.needsDecision": "어드민의 복구 결정을 기다립니다.",
   "session.blocked.transcriptLimit":
     "대화 기록이 한도를 넘어 새 턴을 받지 않습니다.",
   "session.blocked.sourceDeleted":
@@ -205,6 +208,7 @@ export const sessionsKo = {
   "session.pending.closedWorkspaceEmergencyStop":
     "워크스페이스가 긴급 정지되어 취소됨",
   "session.pending.closedAgentDeleted": "에이전트가 삭제되어 취소됨",
+  "session.pending.closedTeamChanged": "에이전트의 담당 팀이 바뀌어 취소됨",
   "session.pending.parked":
     "답을 기다리며 일시 정지했습니다. 답이 없으면 {at}에 거절로 보고, 작업은 열려 있어 {continue}",
   "session.pending.parkExpired":
@@ -262,7 +266,8 @@ export const sessionsKo = {
   "session.share.people": "지정한 사람 {count}명",
   "session.share.team": "지정한 팀 {count}개",
   "session.share.workspace": "담당 팀이 보기(워크스페이스 모두)",
-  "session.share.workspaceLimited": "담당 팀이 보기(담당 팀과 관리자)",
+  "session.share.workspaceLimited":
+    "담당 팀이 보기(담당 팀, 에이전트 관리자, 어드민)",
   "session.share.failed": "공유 범위를 확인하지 못했습니다.",
   "session.share.retry": "다시 시도",
   "session.release.title": "이 세션이 쓰는 설정",
@@ -322,7 +327,7 @@ export const sessionsKo = {
   "session.composer.held":
     "세션이 멈춰 있어 메시지를 받지 않습니다. 세션이 다시 이어지면 쓸 수 있습니다.",
   "session.composer.adminStopped":
-    "관리자가 종료한 세션이라 재개할 수 없습니다. 이어서 하려면 이 에이전트와 새 세션을 여세요.",
+    "어드민이 종료한 세션이라 재개할 수 없습니다. 이어서 하려면 이 에이전트와 새 세션을 여세요.",
   "session.composer.sent": "메시지를 보냈습니다.",
   "session.wait.queued": "앞선 요청을 처리하고 있습니다.",
 
@@ -393,12 +398,12 @@ export const sessionsKo = {
   "session.event.kind.result": "턴 끝",
   "session.event.kind.error": "오류",
   "session.event.error.modelNotAllowed":
-    "{model}이(가) 연결의 모델 목록에서 제외되어 이 세션의 모델 요청이 차단되었습니다. 관리자에게 모델 목록 복원을 요청하거나, 다른 모델로 새 세션을 시작하세요.",
+    "{model}이(가) 연결의 모델 목록에서 제외되어 이 세션의 모델 요청이 차단되었습니다. 어드민에게 모델 목록 복원을 요청하거나, 다른 모델로 새 세션을 시작하세요.",
   "session.event.error.modelRemoved":
-    "이 세션이 쓰던 모델 {model}이(가) 연결 {connection}의 사용할 모델에서 빠져 멈췄습니다. 보낸 메시지는 지워지지 않고 기다립니다. 관리자가 설정 > 시스템 설정 > AI 모델에서 그 모델을 다시 켠 뒤, 메시지를 한 번 더 보내야 기다리던 메시지부터 이어서 실행됩니다. 에이전트의 모델을 다른 모델로 바꿔 저장했을 때도 메시지를 한 번 더 보내면 새 모델로 이어서 실행됩니다.",
+    "이 세션이 쓰던 모델 {model}이(가) 연결 {connection}의 사용할 모델에서 빠져 멈췄습니다. 보낸 메시지는 지워지지 않고 기다립니다. 어드민이 설정 > 시스템 설정 > AI 모델에서 그 모델을 다시 켠 뒤, 메시지를 한 번 더 보내야 기다리던 메시지부터 이어서 실행됩니다. 에이전트의 모델을 다른 모델로 바꿔 저장했을 때도 메시지를 한 번 더 보내면 새 모델로 이어서 실행됩니다.",
   ...budgetRefusalsKo,
   "session.event.error.sessionSpend":
-    "이번 호출의 예상 사용량을 더하면 이 세션의 비용 또는 토큰 한도를 넘어 모델을 부르지 못했습니다. 관리자가 세션 규칙의 '세션 하나의 비용 최대치'나 '세션 하나의 토큰 최대치'를 올리면 풀립니다.",
+    "이번 호출의 예상 사용량을 더하면 이 세션의 비용 또는 토큰 한도를 넘어 모델을 부르지 못했습니다. 어드민이 세션 규칙의 '세션 하나의 비용 최대치'나 '세션 하나의 토큰 최대치'를 올리면 풀립니다.",
   "session.event.error.sessionUnknownPriceTokens":
     "비용을 셀 수 없어 모델을 부르지 않았습니다. 요청한 모델에 이 호출에 맞는 단가가 없거나, 이 세션의 앞선 호출 중 비용을 셀 수 없는 호출이 있었기 때문입니다(앞선 호출 때문이면 이 세션에서는 모델을 더 부르지 않습니다). 단가를 아는 모델로 새 세션을 시작하세요. 과금하지 않는 자체 호스팅 모델이면 워크스페이스 어드민이 설정 > 시스템 설정 > AI 모델에서 사설망 주소로 연결을 추가해 쓸 수 있습니다. 사설망 연결에서 단가표에 없는 모델은 0원으로 셉니다.",
   "session.event.noCapacity":
@@ -418,7 +423,7 @@ export const sessionsKo = {
   "session.event.cutTurnGaveUp":
     "하던 턴이 끊겨 다시 시도했지만 이어 가지 못했습니다.",
   "session.event.emergencyStopped":
-    "관리자가 에이전트를 긴급 정지해 이 턴이 멈췄습니다. 다시 켜진 뒤 세션이 일시 정지돼 있으면 [다시 시작]으로 이어 가고, 아니면 바로 새 글을 보낼 수 있습니다.",
+    "에이전트 관리자나 어드민이 에이전트를 긴급 정지해 이 턴이 멈췄습니다. 다시 켜진 뒤 세션이 일시 정지돼 있으면 [다시 시작]으로 이어 가고, 아니면 바로 새 글을 보낼 수 있습니다.",
   "session.status.reopening": "다시 여는 중",
   "session.chat.continue": "이어서 하기",
   "session.recovery.unknown": "마지막 일이 어디까지 됐는지 알 수 없습니다",
@@ -433,13 +438,15 @@ export const sessionsKo = {
   "session.recovery.retryRestore.hint":
     "같은 저장 지점으로 다시 복원합니다. 복원을 막던 원인을 고친 뒤에 누르세요.",
   "session.event.error.modelConnectionRemoved":
-    "{model}을(를) 쓰던 모델 연결이 꺼지거나 없어져 이 세션의 모델 요청이 차단되었습니다. 관리자에게 연결 복원을 요청하거나, 다른 연결을 쓰는 설정으로 새 세션을 시작하세요.",
+    "{model}을(를) 쓰던 모델 연결이 꺼지거나 없어져 이 세션의 모델 요청이 차단되었습니다. 어드민에게 연결 복원을 요청하거나, 다른 연결을 쓰는 설정으로 새 세션을 시작하세요.",
   "session.event.modelMigrated":
     "{from}이(가) 허용 목록에서 빠져 같은 시리즈의 {to}(으)로 옮겼습니다. 다음 턴부터 {to}(으)로 실행됩니다.",
   "session.event.agentReleaseChanged":
     "에이전트의 설정이 바뀌었습니다. 이 턴부터 새 설정으로 실행됩니다.",
   "session.event.agentReleaseChangedModel":
     "에이전트의 설정이 바뀌었습니다. 이 턴부터 새 설정으로 실행됩니다. 모델: {from} → {to}",
+  "session.event.mcpToolsChanged":
+    "이 세션에서 쓸 수 있는 MCP 도구가 바뀌었습니다. 이 턴부터 바뀐 도구로 실행됩니다.",
   "session.event.workerImageReplaced":
     "worker 이미지 {from}이(가) 철회되어 {to}(으)로 띄웁니다.",
   "session.event.isolationLowered": "전용 VM을 쓸 수 없어 표준으로 띄웠습니다.",
@@ -471,12 +478,7 @@ export const sessionsKo = {
     "둘러보기 세션에 요청이 들어와, 이제부터 읽기만 하지 않는 일반 세션입니다.",
   "session.event.noApprover":
     "이 요청을 승인할 수 있는 사람이 없어 진행하지 않았습니다. 에이전트 관리자를 지정해 주세요.",
-  "session.event.inputWaitParked":
-    "답을 기다리는 동안 작업을 멈췄습니다. 요청에 답하면 이어 갑니다.",
-  "session.event.inputWaitExpired":
-    "요청에 답이 없어 만료되었고, 거절로 처리했습니다.",
-  "session.event.inputWaitHeld":
-    "기한이 지나 일시 정지했습니다. 카드에 답하면 이어 가고, 답하지 않고 메시지를 보내거나 다시 시작하면 그 요청은 거절로 처리합니다.",
+  ...inputWaitsKo,
   "session.event.heavyTokenUsePaused":
     "토큰을 많이 써서 일시 정지했습니다. 계속하려면 메시지를 남겨 주세요.",
   "session.event.agentDeleted": "에이전트가 삭제되어 이 작업을 멈췄습니다.",
@@ -484,6 +486,8 @@ export const sessionsKo = {
     "이 작업을 요청한 사람이나 API 키의 권한이 거둬져 멈췄습니다.",
   "session.event.sourceDeleted":
     "이 작업의 근거가 된 Slack 메시지가 지워져 멈췄습니다.",
+  "session.event.turnStopped": "이 작업은 끝나기 전에 멈췄습니다.",
+  "session.event.turnCancelled": "이 작업은 취소되었습니다.",
   "session.event.noApproverChannel":
     "이 요청을 승인할 수 있는 사람이 이 채널에 없어 진행하지 않았습니다. 에이전트 관리자가 이 채널에 참여하고 Slack 계정을 연결하게 해 주세요.",
   "session.event.init": "세션 시작",
@@ -527,6 +531,8 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "sessions.status.cut_off": "Cut off mid-work",
   "sessions.status.finished": "Done",
   "sessions.capacityWait": "Waiting for free server capacity",
+  "sessions.isolationWait":
+    "Waiting: this installation cannot run the required isolation level",
   "sessions.slotWait": "Waiting for a work slot",
   "sessions.slotReturnWait": "Gave its slot to other work, waiting again",
   "sessions.waitPlace": "{place} in line",
@@ -684,6 +690,8 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "Cancelled because the workspace was emergency-stopped",
   "session.pending.closedAgentDeleted":
     "Cancelled because the agent was deleted",
+  "session.pending.closedTeamChanged":
+    "Cancelled because the agent's responsible team changed",
   "session.pending.parked":
     "Paused while waiting for an answer. With no answer by {at}, it counts as declined; the task stays open, and {continue}",
   "session.pending.parkExpired":
@@ -745,7 +753,8 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.share.people": "Named people: {count}",
   "session.share.team": "Named teams: {count}",
   "session.share.workspace": "Responsible team (everyone in the workspace)",
-  "session.share.workspaceLimited": "Responsible team (the team and admins)",
+  "session.share.workspaceLimited":
+    "Responsible team (the team, agent admins and admins)",
   "session.share.failed": "Could not read who this session is shared with.",
   "session.share.retry": "Try again",
   "session.release.title": "Settings this session uses",
@@ -902,7 +911,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.event.cutTurnGaveUp":
     "The turn was cut off, and trying again did not get it going.",
   "session.event.emergencyStopped":
-    "An admin emergency-stopped the agent, so this turn stopped. Once it is on again, press Resume if the session is paused; if not, send a new message straight away.",
+    "An agent admin or an admin emergency-stopped the agent, so this turn stopped. Once it is on again, press Resume if the session is paused; if not, send a new message straight away.",
   "session.status.reopening": "Reopening",
   "session.chat.continue": "Continue",
   "session.recovery.unknown": "It is unclear how far the last work got",
@@ -925,6 +934,8 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "The agent's settings changed. The session runs with the new settings from this turn on.",
   "session.event.agentReleaseChangedModel":
     "The agent's settings changed. The session runs with the new settings from this turn on. Model: {from} → {to}",
+  "session.event.mcpToolsChanged":
+    "The MCP tools this session can use changed. The session runs with the changed tools from this turn on.",
   "session.event.workerImageReplaced":
     "Worker image {from} was retracted, so the session launches on {to} instead.",
   "session.event.isolationLowered":
@@ -958,12 +969,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "A request came into this look-around session. From now on it is an ordinary session that no longer only reads.",
   "session.event.noApprover":
     "No one can approve this request, so it was not carried out. Please assign an admin to this agent.",
-  "session.event.inputWaitParked":
-    "Stopped the work while it waits for an answer. Answering the request carries it on.",
-  "session.event.inputWaitExpired":
-    "Nobody answered the request before it expired, so it counts as declined.",
-  "session.event.inputWaitHeld":
-    "The request expired and the work is paused. Answering the card carries it on; sending a message or resuming without answering counts the request as declined.",
+  ...inputWaitsEn,
   "session.event.heavyTokenUsePaused":
     "Paused because this work has used a lot of tokens. Send a message to keep going.",
   "session.event.agentDeleted":
@@ -972,6 +978,8 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "This work stopped because the person or API key that asked for it lost permission.",
   "session.event.sourceDeleted":
     "This work stopped because a Slack message it was based on was deleted.",
+  "session.event.turnStopped": "This work was stopped before it finished.",
+  "session.event.turnCancelled": "This work was cancelled.",
   "session.event.noApproverChannel":
     "No one in this channel can approve this request, so it was not carried out. Ask an agent admin to join this channel and connect their Slack account.",
   "session.event.init": "Session started",
@@ -1015,6 +1023,8 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "sessions.status.cut_off": "作業が途中で中断",
   "sessions.status.finished": "完了",
   "sessions.capacityWait": "サーバーの空きを待っています",
+  "sessions.isolationWait":
+    "このインストールで必要な分離レベルを実行できないため待っています",
   "sessions.slotWait": "作業枠を待っています",
   "sessions.slotReturnWait": "枠を譲って再び待っています",
   "sessions.waitPlace": "{place}番目",
@@ -1166,6 +1176,8 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.pending.closedWorkspaceEmergencyStop":
     "ワークスペースが緊急停止されたため取り消し",
   "session.pending.closedAgentDeleted": "エージェントが削除されたため取り消し",
+  "session.pending.closedTeamChanged":
+    "エージェントの担当チームが変わったため取り消し",
   "session.pending.parked":
     "回答を待って一時停止しました。{at}までに回答がなければ拒否として扱い、作業は開いたままなので{continue}",
   "session.pending.parkExpired":
@@ -1226,7 +1238,8 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.share.people": "指定した人: {count} 人",
   "session.share.team": "指定したチーム: {count}",
   "session.share.workspace": "担当チーム（ワークスペースの全員）",
-  "session.share.workspaceLimited": "担当チーム（担当チームと管理者）",
+  "session.share.workspaceLimited":
+    "担当チーム（担当チーム、エージェント管理者、管理者）",
   "session.share.failed": "共有範囲を確認できませんでした。",
   "session.share.retry": "再試行",
   "session.release.title": "このセッションが使う設定",
@@ -1377,7 +1390,7 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.event.cutTurnGaveUp":
     "作業中のターンが途切れ、再試行しましたが続けられませんでした。",
   "session.event.emergencyStopped":
-    "管理者がエージェントを緊急停止したため、このターンは止まりました。再びオンになった後、セッションが一時停止していれば [再開] で続け、そうでなければすぐに新しいメッセージを送れます。",
+    "エージェント管理者か管理者がエージェントを緊急停止したため、このターンは止まりました。再びオンになった後、セッションが一時停止していれば [再開] で続け、そうでなければすぐに新しいメッセージを送れます。",
   "session.status.reopening": "開き直し中",
   "session.chat.continue": "続きから進める",
   "session.recovery.unknown": "最後の作業がどこまで進んだか分かりません",
@@ -1400,6 +1413,8 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
     "エージェントの設定が変わりました。このターンから新しい設定で実行されます。",
   "session.event.agentReleaseChangedModel":
     "エージェントの設定が変わりました。このターンから新しい設定で実行されます。モデル: {from} → {to}",
+  "session.event.mcpToolsChanged":
+    "このセッションで使える MCP ツールが変わりました。このターンから変更後のツールで実行されます。",
   "session.event.workerImageReplaced":
     "worker イメージ {from} が撤回されたため、{to} で起動します。",
   "session.event.isolationLowered":
@@ -1433,12 +1448,7 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
     "見回りセッションにリクエストが入りました。これ以降は読み取りだけに限らない通常のセッションです。",
   "session.event.noApprover":
     "このリクエストを承認できる人がいないため、実行しませんでした。エージェントの管理者を指定してください。",
-  "session.event.inputWaitParked":
-    "回答を待つ間、作業を止めました。リクエストに回答すると再開します。",
-  "session.event.inputWaitExpired":
-    "リクエストに回答がないまま期限切れになったため、拒否として扱いました。",
-  "session.event.inputWaitHeld":
-    "期限が過ぎたため一時停止しました。カードに回答すると再開し、回答せずにメッセージを送るか再開すると、そのリクエストは拒否として扱います。",
+  ...inputWaitsJa,
   "session.event.heavyTokenUsePaused":
     "トークンを多く使ったため一時停止しました。続けるにはメッセージを残してください。",
   "session.event.agentDeleted":
@@ -1447,6 +1457,8 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
     "この作業を依頼した人またはAPIキーの権限が取り消されたため、停止しました。",
   "session.event.sourceDeleted":
     "この作業のもとになった Slack メッセージが削除されたため、停止しました。",
+  "session.event.turnStopped": "この作業は完了する前に停止しました。",
+  "session.event.turnCancelled": "この作業はキャンセルされました。",
   "session.event.noApproverChannel":
     "このチャンネルにはこのリクエストを承認できる人がいないため、実行しませんでした。エージェントの管理者にこのチャンネルへの参加とSlackアカウントの連携を依頼してください。",
   "session.event.init": "セッション開始",

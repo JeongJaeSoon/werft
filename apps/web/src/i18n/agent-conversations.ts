@@ -37,7 +37,7 @@ export const agentConversationsKo = {
   "agent.conversations.decision.spawn_task": "새 작업 세션 시작",
   "agent.conversations.decision.no_reply": "답하지 않음",
   "agent.conversations.decision.propose_task": "작업 제안",
-  "agent.conversations.decision.propose_routine": "정해진 시간 실행 초안",
+  "agent.conversations.decision.propose_routine": "루틴 초안",
   "agent.conversations.decision.introduce": "채널 소개",
   "agent.conversations.decision.report_channel": "둘러볼 채널 읽기",
   "agent.conversations.waiting.retrying": "다시 시도하는 중",
@@ -92,6 +92,10 @@ export const agentConversationsKo = {
   "agent.conversations.detail.noReason": "남긴 까닭이 없습니다",
   "agent.conversations.detail.providerRefused":
     "모델 연결에 문제가 있어 모델을 부르지 못함",
+  "agent.conversations.detail.requesterNotAllowed":
+    "다시 시도하기 전에 확인했을 때 시킨 사람이 이 에이전트를 쓸 수 없어 답하지 않음",
+  "agent.conversations.detail.requesterUnconfirmed":
+    "다시 시도하기 전에 시킨 사람을 확인하지 못해 답하지 않음",
   "agent.conversations.detail.tools": "읽은 것",
   "agent.conversations.detail.noTools": "읽은 것이 없습니다",
   "agent.conversations.detail.toolsUnknown":
@@ -133,6 +137,8 @@ export const agentConversationsKo = {
     "Slack이 잠시 기다리라고 해 더 찾지 못함",
   "agent.conversations.detail.channelRead.withheld":
     "답을 올리기 전 다시 확인하지 못해 쓰지 않음",
+  "agent.conversations.detail.channelRead.answer_late":
+    "찾은 지 10분 안에 답을 올리지 못해 쓰지 않음",
   "agent.conversations.detail.message": "받은 글",
   "agent.conversations.detail.noMessage": "글로 받은 요청이 아닙니다",
   "agent.conversations.detail.slackOnlyMessage":
@@ -227,7 +233,7 @@ export const agentConversationsEn: Record<
   "agent.conversations.decision.spawn_task": "Started a task session",
   "agent.conversations.decision.no_reply": "No reply",
   "agent.conversations.decision.propose_task": "Proposed a task",
-  "agent.conversations.decision.propose_routine": "Drafted a scheduled run",
+  "agent.conversations.decision.propose_routine": "Drafted a routine",
   "agent.conversations.decision.introduce": "Introduced itself",
   "agent.conversations.decision.report_channel":
     "Read a channel for a look-around",
@@ -283,6 +289,10 @@ export const agentConversationsEn: Record<
   "agent.conversations.detail.noReason": "No reason was left",
   "agent.conversations.detail.providerRefused":
     "Could not call the model because of a problem with the model connection",
+  "agent.conversations.detail.requesterNotAllowed":
+    "Not answered: checked before trying again, the person who asked could not use this agent",
+  "agent.conversations.detail.requesterUnconfirmed":
+    "Not answered: the person who asked could not be checked before trying again",
   "agent.conversations.detail.tools": "Read",
   "agent.conversations.detail.noTools": "Nothing was read",
   "agent.conversations.detail.toolsUnknown":
@@ -325,6 +335,8 @@ export const agentConversationsEn: Record<
     "Search stopped: Slack asked to wait",
   "agent.conversations.detail.channelRead.withheld":
     "Not used: couldn't be confirmed again before posting",
+  "agent.conversations.detail.channelRead.answer_late":
+    "Not used: the answer could not go out within 10 minutes of the search",
   "agent.conversations.detail.message": "Message",
   "agent.conversations.detail.noMessage": "This request was not a message",
   "agent.conversations.detail.slackOnlyMessage":
@@ -422,7 +434,7 @@ export const agentConversationsJa: Record<
   "agent.conversations.decision.spawn_task": "作業セッションを開始",
   "agent.conversations.decision.no_reply": "返信しない",
   "agent.conversations.decision.propose_task": "作業を提案",
-  "agent.conversations.decision.propose_routine": "定期実行の下書き",
+  "agent.conversations.decision.propose_routine": "ルーティンの下書き",
   "agent.conversations.decision.introduce": "チャンネルで自己紹介",
   "agent.conversations.decision.report_channel": "見回りでチャンネルを確認",
   "agent.conversations.waiting.retrying": "再試行中",
@@ -476,6 +488,10 @@ export const agentConversationsJa: Record<
   "agent.conversations.detail.noReason": "理由は残されていません",
   "agent.conversations.detail.providerRefused":
     "モデル接続に問題があるため、モデルを呼び出せませんでした",
+  "agent.conversations.detail.requesterNotAllowed":
+    "再試行の前に確認したところ、依頼した人がこのエージェントを使えなかったため、返信しませんでした",
+  "agent.conversations.detail.requesterUnconfirmed":
+    "再試行の前に依頼した人を確認できなかったため、返信しませんでした",
   "agent.conversations.detail.tools": "読んだもの",
   "agent.conversations.detail.noTools": "読んだものはありません",
   "agent.conversations.detail.toolsUnknown":
@@ -518,6 +534,8 @@ export const agentConversationsJa: Record<
     "Slackから待つよう求められ、それ以上探せませんでした",
   "agent.conversations.detail.channelRead.withheld":
     "投稿前に再確認できなかったため使いませんでした",
+  "agent.conversations.detail.channelRead.answer_late":
+    "検索から10分以内に回答を投稿できなかったため使いませんでした",
   "agent.conversations.detail.message": "受け取ったメッセージ",
   "agent.conversations.detail.noMessage": "メッセージによる依頼ではありません",
   "agent.conversations.detail.slackOnlyMessage":

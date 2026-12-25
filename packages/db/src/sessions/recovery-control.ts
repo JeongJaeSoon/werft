@@ -80,7 +80,7 @@ import {
 import { queuedTurnCount, resumePauseFamily } from "./resume-control.ts";
 import { agentBudgetRefusesSession, agentIsDeleted } from "./runnable-gates.ts";
 import { wakeScheduler } from "./scheduler-wake.ts";
-import { recordEvent, recordStatus } from "./session-events.ts";
+import { recordEvent, recordStatus, takeInputAgain } from "./session-events.ts";
 import { pinRefusesLive } from "./session-spec-pin.ts";
 import { RAN_TURN_STATUSES } from "./status-sets.ts";
 import {
@@ -91,6 +91,7 @@ import {
   stoppedBeforeAnswer,
 } from "./stopped-before-answer.ts";
 import { callerLimitedRefusal } from "./turn-caller-limit.ts";
+import { type CancelledTurnReason, cancelledFor } from "./turn-stops.ts";
 
 // Control receipts a close supersedes: whichever of these is still open
 // was waiting on an outcome the close makes irrelevant.
@@ -261,7 +262,7 @@ export async function cancelQueuedInput(
   tx: Database,
   input: {
     sessionId: string;
-    terminalReason: string;
+    terminalReason: CancelledTurnReason;
     error: { code: "SESSION_CLOSED" | "CONTROL_SUPERSEDED"; message: string };
     now: Date;
     /**
@@ -282,7 +283,7 @@ export async function cancelQueuedInput(
     .set({
       status: "cancelled",
       endedAt: input.now,
-      terminalReason: input.terminalReason,
+      terminalReason: cancelledFor(input.terminalReason),
     })
     .where(
       and(
@@ -718,28 +719,23 @@ export async function openNewContext(
   };
   const queued = await queuedTurnCount(tx, session.id);
   const retired = await retireContext(tx, session, reset.turnSequence, now);
-  await tx
-    .update(sessions)
-    .set({
-      revision: sql`${sessions.revision} + 1`,
-      leaseEpoch: sql`${sessions.leaseEpoch} + 1`,
-      admissionState: "active",
-      status: queued > 0 ? "queued" : "idle",
-      ...retired,
-      // The operator's decision restores nothing, not a workspace either,
-      // and stands in for a restart still asked for.
-      ...CONTEXT_RESTART_CLEARED,
-      updatedAt: now,
-      workspaceReclaimedAt: null,
-      workspaceStamp: null,
-    })
-    .where(eq(sessions.id, session.id));
+  const status = await takeInputAgain(tx, session.id, {
+    revision: sql`${sessions.revision} + 1`,
+    leaseEpoch: sql`${sessions.leaseEpoch} + 1`,
+    ...retired,
+    // The operator's decision restores nothing, not a workspace either,
+    // and stands in for a restart still asked for.
+    ...CONTEXT_RESTART_CLEARED,
+    updatedAt: now,
+    workspaceReclaimedAt: null,
+    workspaceStamp: null,
+  });
   await signalQueuedInput(tx, session, queued, now);
   // The checkpoint a parked turn would resume from is retired with the rest.
   await cancelParkedRequests(tx, { sessionId: session.id }, now);
   await recordStatus(tx, {
     sessionId: session.id,
-    phase: queued > 0 ? "queued" : "idle",
+    phase: status,
     extra: {
       admission_state: "active",
       context_reset_turn_id:
@@ -858,18 +854,13 @@ async function retryRestore(
   const refusal = await retryRestoreRefusal(tx, session);
   if (refusal !== null) return refusal;
   const queued = await queuedTurnCount(tx, session.id);
-  await tx
-    .update(sessions)
-    .set({
-      revision: sql`${sessions.revision} + 1`,
-      leaseEpoch: sql`${sessions.leaseEpoch} + 1`,
-      admissionState: "active",
-      status: queued > 0 ? "queued" : "idle",
-      ...RESTORE_FAILURES_CLEARED,
-      updatedAt: now,
-      workspaceReclaimedAt: null,
-    })
-    .where(eq(sessions.id, session.id));
+  await takeInputAgain(tx, session.id, {
+    revision: sql`${sessions.revision} + 1`,
+    leaseEpoch: sql`${sessions.leaseEpoch} + 1`,
+    ...RESTORE_FAILURES_CLEARED,
+    updatedAt: now,
+    workspaceReclaimedAt: null,
+  });
   await signalQueuedInput(tx, session, queued, now);
   return null;
 }
@@ -921,7 +912,7 @@ async function abandon(
     .update(turns)
     .set({
       status: "cancelled",
-      terminalReason: "operator_abandoned",
+      terminalReason: cancelledFor("operator_abandoned"),
       endedAt: now,
       resultJson: settledResultJson(turn.resultJson, {
         decision: "abandon",
@@ -1249,17 +1240,12 @@ export function resumeAtomic(
         : { refused: callerLimitedRefusal(parked.refused) };
 
     const queued = await queuedTurnCount(tx, sessionId);
-    await tx
-      .update(sessions)
-      .set({
-        revision: sql`${sessions.revision} + 1`,
-        leaseEpoch: sql`${sessions.leaseEpoch} + 1`,
-        admissionState: "active",
-        status: queued > 0 ? "queued" : "idle",
-        updatedAt: now,
-        workspaceReclaimedAt: null,
-      })
-      .where(eq(sessions.id, sessionId));
+    const status = await takeInputAgain(tx, sessionId, {
+      revision: sql`${sessions.revision} + 1`,
+      leaseEpoch: sql`${sessions.leaseEpoch} + 1`,
+      updatedAt: now,
+      workspaceReclaimedAt: null,
+    });
     await signalQueuedInput(tx, session, queued, now);
     // The revision the next worker restores: after a fallback, not the
     // damaged pointer.
@@ -1272,7 +1258,7 @@ export function resumeAtomic(
     };
     await recordStatus(tx, {
       sessionId,
-      phase: queued > 0 ? "queued" : "idle",
+      phase: status,
       extra: {
         admission_state: "active",
         resumed_from_checkpoint_revision: restoredFrom,

@@ -228,6 +228,7 @@ describe("a mention's conversation turn", () => {
               inputId: crypto.randomUUID(),
               attempt: 1,
             }) as never,
+          requesterRefusal: async () => null,
         },
         now: () => at,
       });
@@ -308,6 +309,7 @@ describe("a mention's conversation turn", () => {
         retries: {
           requestOf: async () =>
             ({ ...mention, inputId: crypto.randomUUID(), attempt: 1 }) as never,
+          requesterRefusal: async () => null,
         },
       });
 
@@ -334,11 +336,11 @@ describe("a mention's conversation turn", () => {
       queuedTurns.map((turn) => turn.handoff_tools?.map(({ name }) => name)),
     ).toEqual([handing, handing, handing]);
     // One who called may ask of another channel, from a channel or their DM.
-    const both = ["read_channel", "search_channels"] as const;
+    // The search is not among them while no app asks for its scope.
     expect(queuedTurns.map((turn) => turn.channel_read_tools)).toEqual([
-      [...both],
-      [...both],
-      [...both],
+      ["read_channel"],
+      ["read_channel"],
+      ["read_channel"],
     ]);
     // A runtime that did not say it knows the draft is handed the four alone
     // when it takes the turn.

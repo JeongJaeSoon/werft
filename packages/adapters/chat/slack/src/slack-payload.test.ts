@@ -473,7 +473,10 @@ describe("Slack payload fixtures: cards", () => {
         ),
       ),
       greeting: Object.fromEntries(
-        LOCALES.map((locale) => [locale, slackGreetingText("Deploy", locale)]),
+        LOCALES.map((locale) => [
+          locale,
+          slackGreetingText("Deploy", locale, false),
+        ]),
       ),
     });
   });
@@ -511,7 +514,7 @@ describe("Slack payload fixtures: cards", () => {
             `${locale}-greeting`,
             slackChannelIntroductionMessage({
               locale,
-              text: slackGreetingText("Deploy", locale),
+              text: slackGreetingText("Deploy", locale, false),
               items: [],
               publish,
             }),
@@ -531,6 +534,7 @@ describe("Slack payload fixtures: cards", () => {
             agentId: SESSION,
             agentName: "Deploy",
             agentSummary: "Watches deploys and picks up the work around them.",
+            emoji: false,
             teamName: "Platform",
             appId: SESSION,
             installationId: SESSION,
@@ -923,6 +927,7 @@ describe("Slack payload fixtures: replies, instructions, notices", () => {
         installationId: "installation-1",
         homeBindingId: "BINDING-1",
         channelId: "C0OPS",
+        emoji: false,
       }),
     });
   });
@@ -1170,6 +1175,7 @@ describe("Slack payload fixtures: what the drain sends", () => {
             installationId: "installation-1",
             homeBindingId: "binding-1",
             channelId: "C0OPS",
+            emoji: false,
           }).body,
         }),
         [],
@@ -1316,27 +1322,25 @@ describe("Slack payload fixtures: thread status", () => {
       over: Partial<SlackSessionStatusMaterial>,
     ): SlackSessionStatusMaterial => ({
       lifecycle: "open",
-      answerableRequest: false,
-      runningTurn: false,
-      queuedTurn: false,
+      status: "idle",
       actionStages: [],
       ...over,
     });
     expectFixture("thread-status", {
       idle: slackSessionStatus(material({})),
-      running: slackSessionStatus(material({ runningTurn: true })),
-      queued: slackSessionStatus(material({ queuedTurn: true })),
+      running: slackSessionStatus(material({ status: "running" })),
+      queued: slackSessionStatus(material({ status: "queued" })),
       "waiting-on-request": slackSessionStatus(
-        material({ answerableRequest: true }),
+        material({ status: "needs_input" }),
       ),
       recovery: slackSessionStatus(
-        material({ lifecycle: "recovery", answerableRequest: true }),
+        material({ lifecycle: "recovery", status: "needs_input" }),
       ),
       paused: slackSessionStatus(
-        material({ lifecycle: "paused", runningTurn: true }),
+        material({ lifecycle: "paused", status: "running" }),
       ),
       closed: slackSessionStatus(
-        material({ lifecycle: "closed", answerableRequest: true }),
+        material({ lifecycle: "closed", status: "needs_input" }),
       ),
     });
   });
@@ -1511,18 +1515,16 @@ describe("Slack payload fixtures: card edits and status writes", () => {
       over: Partial<SurfaceThreadStatusFacts>,
     ): SurfaceThreadStatusFacts => ({
       admissionState: "active",
+      status: "idle",
       executionRevoked: false,
       unknownTurn: false,
-      answerableRequest: false,
-      runningTurn: false,
-      queuedTurn: false,
       actionStages: [],
       ...over,
     });
     expectFixture("status-writes", {
-      running: await statusWritten(facts({ runningTurn: true })),
+      running: await statusWritten(facts({ status: "running" })),
       "waiting-on-request": await statusWritten(
-        facts({ answerableRequest: true }),
+        facts({ status: "needs_input" }),
       ),
       closed: await statusWritten(facts({ admissionState: "closed" })),
       "unchanged-is-skipped": await statusWritten(facts({}), "active"),

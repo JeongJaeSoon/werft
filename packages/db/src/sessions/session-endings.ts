@@ -1,9 +1,11 @@
+import { randomUUID } from "node:crypto";
 import {
   type EndingAskedAs,
   endingNoticeText,
   GITHUB_MCP_SERVER,
   parseUserId,
   receiptActorSchema,
+  slackDateTime,
   TURN_WORKER_GONE_REASON,
   type UserId,
   type UserLocale,
@@ -12,8 +14,9 @@ import {
   type AnswerMembershipCheck,
   type EndingWork,
   WORKER_OWNERSHIP_LOST_REASON,
+  WORKSPACE_MCP_WORKSPACE_REF,
 } from "@werft-ai/platform";
-import { and, asc, eq, inArray, lte, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, lte, min, type SQL, sql } from "drizzle-orm";
 import {
   approverCandidatePages,
   createPostgresSessionShareStore,
@@ -23,31 +26,45 @@ import {
 import { type EndedPush, endedPushesOf } from "../action/index.ts";
 import { agentNameOfRelease } from "../agents/index.ts";
 import { DB_NOW, dbNow } from "../db-clock.ts";
-import { toolRulesOf } from "../extensions/index.ts";
+import { listedTo, toolRulesOf } from "../extensions/index.ts";
 import type { Database } from "../queries.ts";
 import {
+  pendingRequests,
   receipts,
   sessionEndingNotices,
   sessionEndings,
   sessions,
   turns,
+  workspaceMcpConnections,
   workspaceMcpServers,
 } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { usageOf } from "../usage/index.ts";
-import type { ApprovalWaitSubjects } from "./approval-reminders.ts";
+import {
+  type ApprovalWaitSubjects,
+  tellParkExpired,
+} from "./approval-reminders.ts";
 import {
   finishClose,
   recordDrainedTaskClose,
   retainedIfUnsaved,
 } from "./close-control.ts";
 import { closedSession } from "./closed-session.ts";
-import { unconfirmedOf, unconfirmedWorkOf } from "./ending-rows.ts";
+import { onlyReadTheWeb } from "./egress-accesses.ts";
+import {
+  causeOf,
+  type EndingMessages,
+  kindsOf,
+  unconfirmedOf,
+  unconfirmedWorkOf,
+} from "./ending-rows.ts";
+import { eventWithNeutralFields } from "./event-payload.ts";
 import { sessionHidden } from "./hidden-session.ts";
 import type { OutsideStopParticipation } from "./outside-stop.ts";
-import { requesterRootOf } from "./request-places.ts";
+import { ranOutLive } from "./pending-status.ts";
 import { recordStatus } from "./session-events.ts";
 import type { SessionSourceParticipation } from "./source-participation.ts";
+import { usedSubjectOf } from "./workspace-mcp-egress.ts";
 
 /**
  * How long an ending waits, from its execution's end, for the platform to
@@ -68,7 +85,8 @@ export type EndingNotice = {
   workspaceId: string;
   agentId: string;
   userId: UserId;
-  as: EndingAskedAs;
+  /** A workspace's admins are told in the console alone. */
+  as: Exclude<EndingAskedAs, "workspace_admin">;
   subject: { installationId: string; slackUserId: string };
   /** As `ApprovalWaitNotices.dm` has it. */
   memberOf?: { agentId: string; channelId: string }[];
@@ -78,7 +96,8 @@ export type EndingNotice = {
 };
 
 export type SessionEndingParts = OutsideStopParticipation &
-  Pick<SessionSourceParticipation, "servedTitle"> & {
+  Pick<SessionSourceParticipation, "servedTitle"> &
+  Pick<EndingMessages, "readsExpiredLine"> & {
     /** Read on the pass's own transaction, never a second connection. */
     people(tx: Database): {
       subjects: ApprovalWaitSubjects;
@@ -92,6 +111,7 @@ export type SessionEndingParts = OutsideStopParticipation &
 
 type EndingRow = typeof sessionEndings.$inferSelect;
 type SessionRow = typeof sessions.$inferSelect;
+type TurnRow = typeof turns.$inferSelect;
 
 /**
  * The reconciler's pass over sessions a person ended under a bound
@@ -244,7 +264,7 @@ async function settle(
     readDueAt: unread ? (ending.readDueAt ?? now) : null,
   });
   if (!tells || (await hidden(tx, session.id))) return false;
-  return tell(tx, parts, session, ending, left, pushes);
+  return tell(tx, parts, session, { ...ending, goneAt }, left, pushes);
 }
 
 async function hidden(tx: Database, sessionId: string): Promise<boolean> {
@@ -340,14 +360,20 @@ type Call = {
   server_id: string;
   workspace_server_id: string | null;
   tool: string;
+  /** Whose connection each went out on, as its receipt names it. */
+  accounts: (
+    | { connection_owner: null }
+    | Parameters<typeof usedSubjectOf>[0]
+  )[];
 };
 
 /**
  * The calls the turn the ending cut had sent out and no result came back
  * for, by name: MCP tools, save those their server marks read-only, and
- * `other` for a request of the agent's own to an allowed address. None for
- * a turn that ended by itself. Null while the stream's calls are not all in
- * `tool_calls` yet, unless `late`.
+ * `other` for a request of the agent's own to an allowed address, unless
+ * public web read opened every one. None for a turn that ended by itself.
+ * Null while the stream's calls are not all in `tool_calls` yet, unless
+ * `late`.
  */
 async function cutTurnCalls(
   tx: Database,
@@ -369,38 +395,179 @@ async function cutTurnCalls(
   ) {
     return [];
   }
-  const other: EndingWork[] =
-    turn.forwardAllowedAt === null
-      ? []
-      : [{ kind: "other", outcome: "unknown" }];
-  const since = turn.createdAt.toISOString();
-  const called = sql`
+  const [progress] = rowsOf<{ read: boolean }>(
+    await tx.execute(sql`
+      SELECT coalesce((SELECT applied_through FROM tool_call_progress), 0)
+        >= coalesce((SELECT max(e.id) FROM events e WHERE e.session_id = ${session.id}::uuid), 0) AS read`),
+  );
+  if (!progress?.read && !late && (await calledOut(tx, session, turn))) {
+    return null;
+  }
+  return unfinishedCalls(
+    tx,
+    session,
+    turn,
+    sql`
+      SELECT c.name, e.created_at AS result_at,
+        c.attempt_key = ${turn.attemptId ?? ""}
+          AND c.created_at >= ${turn.createdAt.toISOString()}::timestamptz AS in_turn
+      FROM tool_calls c LEFT JOIN events e ON e.id = c.result_event_id
+      WHERE c.session_id = ${session.id}::uuid`,
+  );
+}
+
+/**
+ * The same, of a turn its worker interrupted because a request it waited on
+ * expired, as that turn is finalized: its frames are all in, the projection
+ * may not have read them. A call asked for and never let run went nowhere.
+ * What the engine says of a call it dropped is a failed result, so one from
+ * after the expiry says nothing of the call unless it succeeded.
+ */
+async function expiredTurnCalls(
+  tx: Database,
+  session: SessionRow,
+  turn: TurnRow,
+): Promise<EndingWork[]> {
+  const [ranOut] = await tx
+    .select({ at: min(pendingRequests.expiresAt) })
+    .from(pendingRequests)
+    .where(
+      and(
+        eq(pendingRequests.turnId, turn.id),
+        ranOutLive(pendingRequests, await dbNow(tx)),
+      ),
+    );
+  const cutAt = (ranOut?.at ?? (await dbNow(tx))).toISOString();
+  const ofTurn = sql`e.session_id = ${session.id}::uuid AND e.turn_id = ${turn.id}`;
+  const fields = eventWithNeutralFields(sql`e`);
+  return unfinishedCalls(
+    tx,
+    session,
+    turn,
+    sql`
+      SELECT used.name, true AS in_turn, (
+        SELECT min(back.created_at) FROM (
+          SELECT e.created_at, ${fields}->'tool_result' AS result
+          FROM events e WHERE ${ofTurn} AND e.type = 'tool_result'
+        ) back
+        WHERE back.result->>'tool_call_id' = used.id
+          AND (back.created_at < ${cutAt}::timestamptz
+            OR back.result->'is_error' = 'false'::jsonb)
+      ) AS result_at
+      FROM (
+        SELECT ${fields}->'tool_call'->>'id' AS id,
+          ${fields}->'tool_call'->>'name' AS name
+        FROM events e WHERE ${ofTurn} AND e.type = 'tool_use'
+      ) used
+      WHERE NOT EXISTS (SELECT 1 FROM ${pendingRequests} p
+        WHERE p.turn_id = ${turn.id} AND p.tool_use_id = used.id
+          AND (p.answer->>'decision' IS DISTINCT FROM 'allow'
+            OR p.settled_outcome = 'cancelled'))`,
+  );
+}
+
+/** SQL: the receipts of the turn's MCP calls, each from before it went out. */
+const callsOf = (session: SessionRow, turn: TurnRow) => sql`
     SELECT r.request_id, r.created_at,
       r.result->>'server_id' AS server_id,
       r.result->>'workspace_server_id' AS workspace_server_id,
-      r.result->>'tool' AS tool
+      r.result->>'tool' AS tool,
+      jsonb_build_object(
+        'connection_owner', r.result->'connection_owner',
+        'agent_id', r.result->'agent_id',
+        'connection_user_id', r.result->'connection_user_id') AS account
     FROM receipts r
     WHERE r.owner_id = ${session.ownerId}
-      AND r.created_at >= ${since}::timestamptz
+      AND r.created_at >= ${turn.createdAt.toISOString()}::timestamptz
       AND r.operation = 'call_mcp' AND r.status = 'accepted'
       AND r.target_ref->>'session_id' = ${session.id}
       AND r.target_ref->>'turn_id' = ${String(turn.sequence)}`;
-  const [progress] = rowsOf<{ any: boolean; read: boolean }>(
-    await tx.execute(sql`
-      SELECT EXISTS (${called}) AS any,
-        coalesce((SELECT applied_through FROM tool_call_progress), 0)
-          >= coalesce((SELECT max(e.id) FROM events e WHERE e.session_id = ${session.id}::uuid), 0) AS read`),
+
+async function calledOut(tx: Database, session: SessionRow, turn: TurnRow) {
+  return (
+    rowsOf(await tx.execute(sql`${callsOf(session, turn)} LIMIT 1`)).length > 0
   );
-  if (progress?.any !== true) return other;
-  if (!progress.read && !late) return null;
-  // A call has its receipt before it goes out. It came back when its tool
-  // has a result from after the last receipt and no use without one; a
-  // GitHub call also when the service wrote its own receipt of it.
+}
+
+/**
+ * The calls whose tool the server marks read-only to every account they went
+ * out on: it lists an agent's or a person's own connection tools of its own.
+ * A receipt that names no account is read as the workspace's.
+ */
+async function readOnlyCalls(
+  tx: Database,
+  calls: readonly Call[],
+): Promise<Set<Call>> {
+  const ids = calls.flatMap(({ workspace_server_id: id }) => id ?? []);
+  if (ids.length === 0) return new Set();
+  const servers = await tx
+    .select()
+    .from(workspaceMcpServers)
+    .where(inArray(workspaceMcpServers.id, ids));
+  const subjectOf = (account: Call["accounts"][number]) =>
+    account.connection_owner === null
+      ? WORKSPACE_MCP_WORKSPACE_REF
+      : usedSubjectOf(account);
+  const connections = await tx
+    .select()
+    .from(workspaceMcpConnections)
+    .where(
+      and(
+        inArray(workspaceMcpConnections.serverId, ids),
+        inArray(
+          workspaceMcpConnections.subject,
+          calls.flatMap(({ accounts }) => accounts.map(subjectOf)),
+        ),
+      ),
+    );
+  return new Set(
+    calls.filter(({ workspace_server_id, tool, accounts }) => {
+      const server = servers.find(({ id }) => id === workspace_server_id);
+      return (
+        server !== undefined &&
+        accounts.every((account) => {
+          const subject = subjectOf(account);
+          if (subject === WORKSPACE_MCP_WORKSPACE_REF)
+            return toolRulesOf(server).readOnly.includes(tool);
+          const connection = connections.find(
+            (own) => own.serverId === server.id && own.subject === subject,
+          );
+          return (
+            connection !== undefined &&
+            toolRulesOf(listedTo(server, connection)).readOnly.includes(tool)
+          );
+        })
+      );
+    }),
+  );
+}
+
+/**
+ * The turn's calls out with no result, by name. `streamed` is what its
+ * stream has of the session's: `name`, `result_at`, and `in_turn` for one
+ * this turn made.
+ */
+async function unfinishedCalls(
+  tx: Database,
+  session: SessionRow,
+  turn: TurnRow,
+  streamed: SQL,
+): Promise<EndingWork[]> {
+  const other: EndingWork[] =
+    turn.forwardAllowedAt === null || (await onlyReadTheWeb(tx, turn))
+      ? []
+      : [{ kind: "other", outcome: "unknown" }];
+  if (!(await calledOut(tx, session, turn))) return other;
+  // A call came back when its tool has a result from after the last receipt
+  // and no use without one; a GitHub call also when the service wrote its
+  // own receipt of it.
   const unfinished = rowsOf<Call>(
     await tx.execute(sql`
-      WITH called AS (${called}),
+      WITH called AS (${callsOf(session, turn)}),
+      streamed AS (${streamed}),
       tools AS (
         SELECT server_id, workspace_server_id, tool, max(created_at) AS last_at,
+          jsonb_agg(DISTINCT account) AS accounts,
           bool_and(request_id IS NOT NULL AND EXISTS (
             SELECT 1 FROM receipts s
             WHERE s.request_id = called.request_id
@@ -408,35 +575,19 @@ async function cutTurnCalls(
               AND s.target_ref->>'session_id' = ${session.id})) AS recorded
         FROM called GROUP BY server_id, workspace_server_id, tool
       )
-      SELECT server_id, workspace_server_id, tool FROM tools
+      SELECT server_id, workspace_server_id, tool, accounts FROM tools
       WHERE NOT recorded AND (
-        EXISTS (SELECT 1 FROM tool_calls c
-          WHERE c.session_id = ${session.id}::uuid
-            AND c.attempt_key = ${turn.attemptId ?? ""}
-            AND c.created_at >= ${since}::timestamptz
-            AND right(c.name, length(tools.tool) + 2) = '__' || tools.tool
-            AND c.result_event_id IS NULL)
-        OR NOT EXISTS (SELECT 1 FROM tool_calls c
-          JOIN events e ON e.id = c.result_event_id
-          WHERE c.session_id = ${session.id}::uuid
-            AND right(c.name, length(tools.tool) + 2) = '__' || tools.tool
-            AND e.created_at >= tools.last_at))
+        EXISTS (SELECT 1 FROM streamed c
+          WHERE c.in_turn AND c.result_at IS NULL
+            AND right(c.name, length(tools.tool) + 2) = '__' || tools.tool)
+        OR NOT EXISTS (SELECT 1 FROM streamed c
+          WHERE c.result_at >= tools.last_at
+            AND right(c.name, length(tools.tool) + 2) = '__' || tools.tool))
       ORDER BY server_id, tool`),
   );
-  const ids = unfinished.flatMap(({ workspace_server_id: id }) => id ?? []);
-  const servers = new Map(
-    ids.length === 0
-      ? []
-      : (
-          await tx
-            .select()
-            .from(workspaceMcpServers)
-            .where(inArray(workspaceMcpServers.id, ids))
-        ).map((server) => [server.id, server]),
-  );
+  const onlyRead = await readOnlyCalls(tx, unfinished);
   const tools = unfinished.flatMap((call): EndingWork[] => {
-    const server = servers.get(call.workspace_server_id ?? "");
-    if (server && toolRulesOf(server).readOnly.includes(call.tool)) return [];
+    if (onlyRead.has(call)) return [];
     return [
       {
         kind: "tool",
@@ -451,9 +602,55 @@ async function cutTurnCalls(
 }
 
 /**
- * Tells whoever asked for the work that is left: the person whose word its
- * turn carried, or the agent's admins for the agent's own. One notice each,
- * however much of it was theirs.
+ * A turn that ended on a request that expired is told of in one line to
+ * whoever its park's line goes to (tellParkExpired). When that cut off work
+ * outside whose end nobody can confirm the line says so, and whoever the work
+ * was for is noted as told: by that line, which their inbox stands in for if
+ * it does not reach them, or as of a closed session's. In the transaction
+ * that ends the turn, which holds the session row.
+ */
+export async function tellWaitEnded(
+  tx: Database,
+  parts: SessionEndingParts & {
+    approvals: Parameters<typeof tellParkExpired>[1];
+  },
+  at: { sessionId: string; turnRowId: number },
+): Promise<void> {
+  const [session] = await tx
+    .select()
+    .from(sessions)
+    .where(eq(sessions.id, at.sessionId));
+  const [turn] = await tx
+    .select()
+    .from(turns)
+    .where(eq(turns.id, at.turnRowId));
+  if (!session || !turn) return;
+  const left = await expiredTurnCalls(tx, session, turn);
+  const cut = left.length > 0;
+  await tellParkExpired(tx, parts.approvals, at, { stage: "ended", cut });
+  if (!cut || (await hidden(tx, session.id))) return;
+  const now = await dbNow(tx);
+  const [ending] = await tx
+    .insert(sessionEndings)
+    .values({
+      receiptId: randomUUID(),
+      sessionId: session.id,
+      turnId: turn.id,
+      openPushIds: [],
+      work: left,
+      toldAt: now,
+      nextLookAt: null,
+      createdAt: now,
+    })
+    .returning();
+  if (ending) await tell(tx, parts, session, ending, left, []);
+}
+
+/**
+ * Tells whoever the work that is left was for (`askersOf`): one notice each,
+ * however much of it was theirs. One who reads an expired request's line has
+ * that for their message; while nobody can say whether they do, the inbox
+ * judges it as they open it.
  */
 async function tell(
   tx: Database,
@@ -496,6 +693,16 @@ async function tell(
     "url" in item && item.url !== null ? [item.url] : [],
   );
   const { subjects, members } = parts.people(tx);
+  const note = async (
+    userId: UserId,
+    askedAs: EndingAskedAs,
+    way: "slack" | "inbox",
+  ) => {
+    await tx
+      .insert(sessionEndingNotices)
+      .values({ receiptId: ending.receiptId, userId, askedAs, way })
+      .onConflictDoNothing();
+  };
   for (const [userId, as] of people) {
     const { sees, memberOf } = await seesSession(tx, members, {
       session,
@@ -503,12 +710,28 @@ async function tell(
       agentId,
       userId,
     });
+    const [line] = rowsOf<{ read: boolean | null }>(
+      await tx.execute(
+        sql`SELECT ${parts.readsExpiredLine(
+          {
+            sessionId: sql`${session.id}::uuid`,
+            turnId: sql`${ending.turnId}::bigint`,
+            userId: sql`${userId}::uuid`,
+          },
+          sql`${sees && memberOf !== undefined ? null : sees}::boolean`,
+        )} AS read`,
+      ),
+    );
+    if (line?.read !== false) {
+      await note(userId, as, line?.read === true ? "slack" : "inbox");
+      continue;
+    }
     const subject =
-      agentId === null
+      agentId === null || as === "workspace_admin"
         ? null
         : await subjects({ workspaceId, agentId, userId });
     const sent =
-      agentId === null || subject === null
+      agentId === null || as === "workspace_admin" || subject === null
         ? "no_app"
         : await parts.endingDm(tx, {
             receiptId: ending.receiptId,
@@ -521,49 +744,38 @@ async function tell(
             ...(memberOf === undefined ? {} : { memberOf }),
             text: (locale) =>
               endingNoticeText(locale, {
+                cause: causeOf(ending),
                 as,
                 agentName: facts?.agentName ?? "",
                 session: sees ? { title: facts?.title ?? null } : null,
                 sessionId: session.id,
+                endedAt: slackDateTime(ending.createdAt),
+                kinds: kindsOf(left),
               }),
             urls: sees ? urls : [],
           });
-    await tx
-      .insert(sessionEndingNotices)
-      .values({
-        receiptId: ending.receiptId,
-        userId,
-        askedAs: as,
-        way: sent === "no_app" ? "inbox" : "slack",
-      })
-      .onConflictDoNothing();
+    await note(userId, as, sent === "no_app" ? "inbox" : "slack");
   }
   return true;
 }
 
 type Told = { as: EndingAskedAs; userId: UserId };
 
-/** Who asked for the turn's work and is still a member; none for a bot's. */
+/**
+ * Who asked for the turn's work while they are a member; else the agent's
+ * admins: it was the agent's own, or nobody who asked is left to tell; else,
+ * for an agent with none, the workspace's.
+ */
 async function askersOf(tx: Database, turnId: number): Promise<Told[]> {
   const place = await turnRowPlace(tx, async () => [], turnId);
-  const [turn] = await tx
-    .select({
-      requesterKind: turns.requesterKind,
-      requesterId: turns.requesterId,
-      requesterAuth: turns.requesterAuth,
-    })
-    .from(turns)
-    .where(eq(turns.id, turnId));
-  if (place === null || !turn || place.workspaceId === null) return [];
-  const kind = requesterRootOf(turn).requester_kind;
-  const own =
-    place.place === "scheduled" || kind === "agent" || kind === "routine";
+  if (place === null || place.workspaceId === null) return [];
   const requester =
     place.place === "scheduled"
       ? null
       : (place.requesterUserId?.toLowerCase() ?? null);
-  if (requester === null && !own) return [];
-  const told: Told[] = [];
+  const admins: Told[] = [];
+  const workspaceAdmins: Told[] = [];
+  // The requester comes first, if at all.
   for await (const page of approverCandidatePages(
     tx,
     place.workspaceId,
@@ -573,12 +785,12 @@ async function askersOf(tx: Database, turnId: number): Promise<Told[]> {
     for (const candidate of page) {
       const userId = parseUserId(candidate.userId.toLowerCase());
       if (userId === requester) return [{ as: "requester", userId }];
-      if (requester === null && candidate.agentAdmin) {
-        told.push({ as: "agent_admin", userId });
-      }
+      // The pages name no one else but the workspace's admins.
+      if (candidate.agentAdmin) admins.push({ as: "agent_admin", userId });
+      else workspaceAdmins.push({ as: "workspace_admin", userId });
     }
   }
-  return told;
+  return admins.length > 0 ? admins : workspaceAdmins;
 }
 
 /**

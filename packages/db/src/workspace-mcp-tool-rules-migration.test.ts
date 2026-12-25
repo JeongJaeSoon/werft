@@ -30,7 +30,6 @@ import { fixtureTeam } from "./testing/fixture-team.ts";
 import { migrationsThrough } from "./testing/migrations-through.ts";
 import { makeFixtureRelease, TEST_MODEL } from "./testing/spec-pins.ts";
 
-// By name: db:restack renumbers the migration and not this file.
 const TAG =
   readJournal(MIGRATIONS_FOLDER).find((entry) =>
     entry.tag.endsWith("_workspace_mcp_tool_rules"),
@@ -221,36 +220,6 @@ test("a server from before the migration allows every tool; one registered after
   });
 });
 
-test("running the migration again changes nothing", async () => {
-  const state = async () => ({
-    rows: (
-      await client.query(
-        "SELECT id, tool_default, tool_choices, tools_read_only, tools_hints_read_at FROM workspace_mcp_servers ORDER BY id",
-      )
-    ).rows,
-    columnDefault: (
-      await client.query(
-        "SELECT column_default FROM information_schema.columns WHERE table_name = 'workspace_mcp_servers' AND column_name = 'tool_default'",
-      )
-    ).rows,
-    triggers: (
-      await client.query(
-        "SELECT tgname FROM pg_trigger WHERE tgname = 'sessions_workspace_mcp_tool_rules'",
-      )
-    ).rows,
-  });
-  const was = await state();
-  const sql = readFileSync(join(MIGRATIONS_FOLDER, `${TAG}.sql`), "utf8");
-  for (const statement of sql.split("--> statement-breakpoint")) {
-    await client.exec(statement);
-  }
-  expect(await state()).toEqual(was);
-  expect(was.columnDefault).toEqual([{ column_default: "'read_only'::text" }]);
-  expect(was.triggers).toEqual([
-    { tgname: "sessions_workspace_mcp_tool_rules" },
-  ]);
-});
-
 test("a session start an earlier control-host writes with every tool keeps only the tools the rules allow", async () => {
   const sessionId = await sessionOf();
   expect(await startedTools(sessionId)).toEqual({
@@ -265,6 +234,50 @@ test("a session start an earlier control-host writes with every tool keeps only 
     older: ["mcp__older__look", "mcp__older__wipe"],
     fresh: ["mcp__fresh__find"],
   });
+});
+
+test("a session start keeps what the agent's or its holder's own account is listed as read-only, and no other account's", async () => {
+  const sessionId = await sessionOf();
+  await client.query(
+    "UPDATE sessions SET created_by_user_id = $1 WHERE id = $2",
+    [admin, sessionId],
+  );
+  const lists = {
+    [`agent:${agentId}`]: { name: "count", readOnly: true },
+    [`user:${admin}`]: { name: "mine", readOnly: true },
+    [`user:${randomUUID()}`]: { name: "theirs", readOnly: true },
+    [`agent:${randomUUID()}`]: { name: "drop", readOnly: false },
+  };
+  for (const [subject, tool] of Object.entries(lists)) {
+    await client.query(
+      "INSERT INTO workspace_mcp_connections (server_id, subject, auth_kind, tool_list) VALUES ($1, $2, 'bearer', $3)",
+      [fresh, subject, JSON.stringify({ tools: [tool] })],
+    );
+  }
+  const tools = ["count", "mine", "theirs", "drop"];
+  await client.query(
+    "UPDATE sessions SET workspace_mcp_start = $1 WHERE id = $2",
+    [
+      JSON.stringify({
+        servers: [
+          {
+            id: fresh,
+            name: "fresh",
+            url: "https://fresh.example.com/mcp",
+            tools: tools.map((tool) => `mcp__fresh__${tool}`),
+          },
+        ],
+      }),
+      sessionId,
+    ],
+  );
+  expect(await startedTools(sessionId)).toEqual({
+    fresh: ["mcp__fresh__count", "mcp__fresh__mine"],
+  });
+  await client.query(
+    "DELETE FROM workspace_mcp_connections WHERE server_id = $1 AND subject <> 'workspace'",
+    [fresh],
+  );
 });
 
 test("a tool list read again without its read-only marks counts every tool as one that may write", async () => {
@@ -287,6 +300,7 @@ test("an admin's word wins over the default, a tool added later takes the server
     serverId: fresh,
     toolDefault: "read_only",
     choices: { drop: "allow", find: "block" },
+    expected: { toolDefault: "read_only", choices: {} },
   });
   if (saved.outcome !== "saved") throw new Error(saved.outcome);
   expect(saved.receiptId).not.toBeNull();
@@ -320,6 +334,10 @@ test("an admin's word wins over the default, a tool added later takes the server
     serverId: fresh,
     toolDefault: "read_only",
     choices: { find: "block", drop: "allow" },
+    expected: {
+      toolDefault: "read_only",
+      choices: { find: "block", drop: "allow" },
+    },
   });
   if (same.outcome !== "saved") throw new Error(same.outcome);
   expect(same.receiptId).toBeNull();
@@ -331,6 +349,10 @@ test("an admin's word wins over the default, a tool added later takes the server
         serverId: fresh,
         toolDefault: "read_only",
         choices: { gone: "allow" },
+        expected: {
+          toolDefault: "read_only",
+          choices: { find: "block", drop: "allow" },
+        },
       })
     ).outcome,
   ).toBe("tool_unknown");
@@ -339,6 +361,7 @@ test("an admin's word wins over the default, a tool added later takes the server
 test("an agent's blocks narrow what the workspace allows; allow is refused before anything is saved", async () => {
   const saved = await agentService().putTools(owner(), agentId, older, {
     tool_choices: { wipe: "block" },
+    expected_tool_choices: {},
   });
   expect(saved.receipt_id).not.toBeNull();
   expect(await receiptOf("set_agent_workspace_mcp_tools")).toMatchObject({
@@ -357,6 +380,7 @@ test("an agent's blocks narrow what the workspace allows; allow is refused befor
   try {
     await agentService().putTools(owner(), agentId, older, {
       tool_choices: { look: "allow" },
+      expected_tool_choices: { wipe: "block" },
     });
   } catch (error) {
     refusal = error;
@@ -372,7 +396,10 @@ test("an agent's blocks narrow what the workspace allows; allow is refused befor
 });
 
 test("a tool blocked after the session started is refused at the egress, which names who blocks it", async () => {
-  await agentService().putTools(owner(), agentId, older, { tool_choices: {} });
+  await agentService().putTools(owner(), agentId, older, {
+    tool_choices: {},
+    expected_tool_choices: { wipe: "block" },
+  });
   const sessionId = await sessionOf();
   const state = () =>
     createPostgresWorkspaceMcpEgressStore(db).sessionState({
@@ -391,9 +418,11 @@ test("a tool blocked after the session started is refused at the egress, which n
     serverId: older,
     toolDefault: "allow_all",
     choices: { wipe: "block" },
+    expected: { toolDefault: "allow_all", choices: {} },
   });
   await agentService().putTools(owner(), agentId, older, {
     tool_choices: { push: "block" },
+    expected_tool_choices: {},
   });
   const now = await state();
   expect(now?.tools).toEqual(["mcp__older__look"]);
@@ -439,4 +468,35 @@ test("deleting a server or an agent takes the agent's tool blocks with it", asyn
   ]);
   await client.query("DELETE FROM agents WHERE id = $1", [other]);
   expect(await blocks()).toEqual([]);
+});
+
+// Last: it puts back this migration's own function, which a later one replaced.
+test("running the migration again changes nothing", async () => {
+  const state = async () => ({
+    rows: (
+      await client.query(
+        "SELECT id, tool_default, tool_choices, tools_read_only, tools_hints_read_at FROM workspace_mcp_servers ORDER BY id",
+      )
+    ).rows,
+    columnDefault: (
+      await client.query(
+        "SELECT column_default FROM information_schema.columns WHERE table_name = 'workspace_mcp_servers' AND column_name = 'tool_default'",
+      )
+    ).rows,
+    triggers: (
+      await client.query(
+        "SELECT tgname FROM pg_trigger WHERE tgname = 'sessions_workspace_mcp_tool_rules'",
+      )
+    ).rows,
+  });
+  const was = await state();
+  const sql = readFileSync(join(MIGRATIONS_FOLDER, `${TAG}.sql`), "utf8");
+  for (const statement of sql.split("--> statement-breakpoint")) {
+    await client.exec(statement);
+  }
+  expect(await state()).toEqual(was);
+  expect(was.columnDefault).toEqual([{ column_default: "'read_only'::text" }]);
+  expect(was.triggers).toEqual([
+    { tgname: "sessions_workspace_mcp_tool_rules" },
+  ]);
 });

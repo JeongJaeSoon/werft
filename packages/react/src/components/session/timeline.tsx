@@ -6,9 +6,9 @@ import type {
 import {
   Badge,
   cn,
-  formatRelativeTime,
   RelativeTime,
   type TimestampLocale,
+  useTimeFormat,
 } from "@werft-ai/ui";
 import {
   ChevronRight,
@@ -455,6 +455,7 @@ export function Timeline({
   prompt,
 }: TimelineProps): JSX.Element {
   const idBase = useId();
+  const formatTime = useTimeFormat();
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set());
   const rows = timelineRows(entries, showDebug || view !== undefined);
   const focus: FocusContext = { held, finalStatus: finalStatusKey(rows) };
@@ -474,14 +475,14 @@ export function Timeline({
   const shown = new Set<string>();
   let said: string | undefined;
   const see = (key: string, at: string) => {
-    const next = formatRelativeTime(at, locale, now);
+    const next = formatTime(at, locale, now);
     if (next !== said) shown.add(key);
     said = next;
   };
   for (const group of groups) {
     // A turn's head always says when it began.
     if (group.turnId !== null) {
-      said = formatRelativeTime(group.startedAt, locale, now);
+      said = formatTime(group.startedAt, locale, now);
     }
     for (const item of group.items) {
       if (!item.fold) {

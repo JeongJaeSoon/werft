@@ -15,7 +15,6 @@ import {
   conversationTopicIdSchema,
   conversationTurnIdSchema,
   conversationTurnLeaseIdSchema,
-  ENDED_SESSION_STATUSES,
 } from "@werft-ai/contracts";
 import type { ConversationRepositoryReadTool } from "@werft-ai/contracts/repository-reads";
 import {
@@ -579,7 +578,7 @@ describe("the read tools' store on PostgreSQL", () => {
       ).toBeLessThanOrEqual(Date.now());
     });
 
-    test("a decision written, or a turn ended with none, wakes the Slack role to post it; one on an ended turn wakes no one", async () => {
+    test("a turn ended with no decision wakes the Slack role to post its line; a decision written, whose turn is still leased, and an end on an ended turn wake no one", async () => {
       const woken: string[] = [];
       const unlisten = await client.listen(SLACK_WAKE_CHANNEL, (payload) => {
         woken.push(payload);
@@ -592,14 +591,13 @@ describe("the read tools' store on PostgreSQL", () => {
       try {
         const turn = await leased(open, { sources: [read] });
         await decide(turn, DECISIONS[0] as ConversationDecision);
-        expect(await heard()).toEqual(["turn_ended"]);
         await decide(turn, DECISIONS[3] as ConversationDecision);
         await end(turn.turnId);
-        expect(await heard()).toEqual(["turn_ended"]);
+        expect(await heard()).toEqual([]);
         const none = await leased();
         await end(none.turnId);
         await end(none.turnId);
-        expect(await heard()).toEqual(["turn_ended", "turn_ended"]);
+        expect(await heard()).toEqual(["turn_ended"]);
       } finally {
         await unlisten();
       }
@@ -757,6 +755,9 @@ describe("the read tools' store on PostgreSQL", () => {
             );
             expect(await store().addDirectSources(turnId, posts, [])).toBe(
               true,
+            );
+            expect(await store().readTooMuch(turnId)).toBe(
+              channelId === "C0SECOND",
             );
             await createPostgresChannelReadStore(db).record(turnId, {
               channel: { teamId: TEAM, id: channelId, name: null },
@@ -1576,12 +1577,13 @@ describe("the read tools' store on PostgreSQL", () => {
     ).toEqual([{ teamId: TEAM, channelId: "C0LIST", ts: "9.0" }]);
   });
 
-  test("open tasks: a turn with no person sees none shared only with people; ended ones are not listed", async () => {
+  test("open tasks: none shown to fewer than the channel is listed, whoever asks; nor is an ended one", async () => {
     const turn = await leased();
     const admitted = await admit(turn);
     if (admitted.outcome !== "admitted") throw new Error(admitted.outcome);
     const ids = {
       workspace: randomUUID(),
+      untold: randomUUID(),
       mine: randomUUID(),
       ended: randomUUID(),
     };
@@ -1598,7 +1600,7 @@ describe("the read tools' store on PostgreSQL", () => {
     }
     await db
       .update(sessions)
-      .set({ status: ENDED_SESSION_STATUSES[0] })
+      .set({ admissionState: "closed" })
       .where(eq(sessions.id, ids.ended));
     await db.insert(sessionShares).values({
       sessionId: ids.mine,
@@ -1612,23 +1614,22 @@ describe("the read tools' store on PostgreSQL", () => {
       (await store().openTasks({ turn: admitted.turn, viewer, limit: 20 }))
         .map((task) => task.sessionId)
         .sort();
-    expect(await listed(null)).toEqual([ids.workspace]);
-    expect(
-      await listed({ userId, apiKeyId: null, agentIds: [agentId] }),
-    ).toEqual([ids.workspace, ids.mine].sort());
+    const member = { userId, apiKeyId: null, agentIds: [agentId] };
+    const shared = [ids.workspace, ids.untold].sort();
+    expect(await listed(null)).toEqual(shared);
+    expect(await listed(member)).toEqual(shared);
     // Told of other channels, it is named to no one who may be a guest.
     await db
       .update(sessions)
       .set({ closedToGuests: true })
       .where(eq(sessions.id, ids.workspace));
-    expect(await listed(null)).toEqual([]);
-    const member = { userId, apiKeyId: null, agentIds: [agentId] };
-    expect(await listed(member)).toEqual([ids.workspace, ids.mine].sort());
+    expect(await listed(null)).toEqual([ids.untold]);
+    expect(await listed(member)).toEqual(shared);
     // A member's turn is given it without its title, which may name them.
     await db
       .update(sessions)
       .set({ title: "deploy the docs", titleSource: "user" })
-      .where(inArray(sessions.id, [ids.workspace, ids.mine]));
+      .where(inArray(sessions.id, shared));
     const named = await store().openTasks({
       turn: admitted.turn,
       viewer: member,
@@ -1636,7 +1637,7 @@ describe("the read tools' store on PostgreSQL", () => {
     });
     expect(
       Object.fromEntries(named.map((task) => [task.sessionId, task.title])),
-    ).toEqual({ [ids.workspace]: null, [ids.mine]: "deploy the docs" });
+    ).toEqual({ [ids.workspace]: null, [ids.untold]: "deploy the docs" });
   });
 
   test("open tasks: one the cleanup of unused sessions hid is not listed until it is restored", async () => {

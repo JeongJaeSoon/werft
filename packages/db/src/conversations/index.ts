@@ -12,6 +12,8 @@ export {
   channelConversationIds,
   endUnstartedAgentTurns,
   endWaitingDmTries,
+  giveUpDecisions,
+  type StoppedScope,
   stopAgentConversationTurns,
   stopChannelConversationTurns,
   stopWorkspaceConversationTurns,
@@ -51,6 +53,7 @@ export {
   placeRefusedTry,
   releaseKeptTurnRequest,
   tellPlaceFreed,
+  tellReplyWaiting,
   threadTopicKeepsUnansweredInput,
   turnGoneUntaken,
   turnOutOnTopic,
@@ -65,8 +68,8 @@ export {
   handSpawnTo,
   insertOwnTurn,
   lockedTurnReadDeleted,
+  markTurnEndDetail,
   markTurnGaveUp,
-  markTurnProviderRefused,
   proposalEffectWriter,
   recordRouteEffect,
   recordTaskEffect,
@@ -86,6 +89,7 @@ export {
   sessionHoldsSource,
   titleDeletedAt,
 } from "./deleted-sources.ts";
+export { threadEngagedBefore } from "./engaged-thread.ts";
 export {
   deleteChannelEngagements,
   deleteInstallEngagements,
@@ -119,11 +123,13 @@ export { batchWaitingUntil } from "./judgment-batches.ts";
 export {
   dropBufferedInputs,
   dropBufferedMessage,
+  dropOverheard,
   dropTopicIfEmpty,
   dropUnjudgedInputs,
   dropUnlistenedBuffer,
   editBufferedMessage,
   holdBufferedInput,
+  holdOverheardAgain,
   JUDGMENT_BUFFER_TTL_MS,
   lockAgentsForTally,
   lockBindingAgents,
@@ -135,6 +141,7 @@ export {
   lookedAtChannels,
   offered,
   watchedOtherChannels,
+  withdrawStoppedLookArounds,
   withdrawUnpostedLookArounds,
 } from "./look-around-proposals.ts";
 export { leaveMentionThreadResets } from "./mention-turn-statuses.ts";
@@ -143,7 +150,9 @@ export { adoptSessionParent } from "./session-parents.ts";
 export { emptyInputTextOf } from "./session-purge.ts";
 export { conversationSessionSourceParticipation } from "./session-source-participation.ts";
 export {
+  leftItsThread,
   sessionWorkClosed,
+  threadAttachedSession,
   threadWorkAdmission,
   threadWorkOver,
   threadWorkSession,
@@ -173,7 +182,7 @@ export {
   withdrawForThreadWork,
 } from "./task-proposals.ts";
 export { repliesBecame } from "./thread-replies.ts";
-export { turnClosedToAsker } from "./turn-asker.ts";
+export { slackAskerOf, turnClosedToAsker } from "./turn-asker.ts";
 export {
   type AskRow,
   askOfTurn,
@@ -191,3 +200,4 @@ export {
   outboxSources,
   sourceSetHoldsMark,
 } from "./turn-sources.ts";
+export { keptTurnWords } from "./turn-words.ts";

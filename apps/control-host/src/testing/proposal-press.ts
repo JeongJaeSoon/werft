@@ -86,7 +86,7 @@ export const PROPOSAL_DRAFT = {
 };
 
 /** What the task opened from the draft alone is asked. */
-export const PROPOSAL_MESSAGE = `Your task, as a conversation proposed it and a person started it:\n<<<DATA\n| Goal: ${PROPOSAL_DRAFT.goal}\n| Done when: ${PROPOSAL_DRAFT.doneWhen}\nDATA>>>`;
+export const PROPOSAL_MESSAGE = `Your task, as a conversation proposed it and a person started it:\n<<<DATA\n| Goal: ${PROPOSAL_DRAFT.goal}\n| Done when: ${PROPOSAL_DRAFT.doneWhen}\nDATA>>>\n\nThis was offered to people in English. Write to them in English, unless your settings or your instructions name another language to answer in, or a person writes to you in another.`;
 
 /** The one repository the stage's agent may use. */
 export const PRESS_CATALOG = {
@@ -348,8 +348,7 @@ export async function lookAroundCardStage(
         now() - interval '1 minute' + ${n} * interval '1 millisecond',
         now() + interval '1 day')`);
   }
-  const sweep = () =>
-    createPostgresLookAroundPosts(db, createPostgresSlackOutboxStore(db))(50);
+  const sweep = () => createPostgresLookAroundPosts(db)(50);
   const sent = (key: string, ts: string) =>
     db.execute(
       sql`UPDATE slack_outbox SET status = 'sent', slack_ts = ${ts} WHERE dedupe_key = ${key}`,
@@ -392,8 +391,15 @@ export function wiredProposalPresses(
   const created: { caller: unknown; input: unknown; sessionId: string }[] = [];
   const byKey = new Map<string, string>();
   const ephemerals: { userId: string; text: string }[] = [];
+  /** The name each of `ephemerals` went out under. */
+  const ephemeralNames: (string | null)[] = [];
   /** The posts put up in the channel. */
-  const posts: { channelId: string; threadTs: string; text: string }[] = [];
+  const posts: {
+    channelId: string;
+    threadTs: string;
+    text: string;
+    username?: string;
+  }[] = [];
   let postAnswer = async (): Promise<object> => ({
     ok: true,
     ts: START_POST_TS,
@@ -488,11 +494,12 @@ export function wiredProposalPresses(
       }),
       postEphemeral: async (
         _token: string,
-        message: { userId: string; text: string },
+        message: { userId: string; text: string; username?: string },
       ) => {
         if (ephemeralRefusal !== null) throw ephemeralRefusal;
         ephemerals.push({ userId: message.userId, text: message.text });
-        return { ok: true };
+        ephemeralNames.push(message.username ?? null);
+        return { httpStatus: 200, body: { ok: true } };
       },
       postMessage: async (
         _token: string,
@@ -513,6 +520,7 @@ export function wiredProposalPresses(
         nextCursor: null,
       }),
     } as unknown as SlackInteractionsStageDeps["botApi"],
+    answerPress: async () => {},
     authorization: {
       authorize: async (
         request: AuthorizationRequest,
@@ -549,6 +557,7 @@ export function wiredProposalPresses(
     pending: {} as SlackInteractionsStageDeps["pending"],
     sessions,
     catalog: PRESS_CATALOG,
+    stops: {} as SlackInteractionsStageDeps["stops"],
     tasks: {} as SlackInteractionsStageDeps["tasks"],
     outbox: createPostgresSlackOutboxStore(db),
     consoleOrigin: "https://console.example",
@@ -557,7 +566,12 @@ export function wiredProposalPresses(
       return targetReading;
     },
     channelReads: {
-      standing: async () => ({ elsewhere: false, open: true, channels: [] }),
+      standing: async () => ({
+        elsewhere: false,
+        open: true,
+        channels: [],
+        found: null,
+      }),
     },
     logger: new StructuredLogger({ sinks: [sink] }),
     agentSettings: {} as SlackInteractionsStageDeps["agentSettings"],
@@ -699,6 +713,7 @@ export function wiredProposalPresses(
     results,
     created,
     ephemerals,
+    ephemeralNames,
     posts,
     asked,
     unrecorded,

@@ -65,6 +65,15 @@ export function waitLength(kind: WaitTargetKind): "short" | "long" {
   return kind === "pr_checks" ? "short" : "long";
 }
 
+/**
+ * The times Slack is asked again, for one thing that happened, about writers
+ * it said nothing of: then a person has to write, as for one who is no member.
+ */
+export const WAIT_AUTHOR_CHECKS = 3;
+
+/** A question overdue this long is not coming: the wait is judged without it. */
+export const WAIT_AUTHOR_CHECK_OVERDUE_MS = 10 * 60_000;
+
 /** The recent failure shapes a wait keeps; a repeat takes at most five. */
 export const WAIT_FAILURE_SHAPES_KEPT = 5;
 

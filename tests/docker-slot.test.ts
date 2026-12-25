@@ -10,6 +10,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { slotDevicesOf } from "../packages/adapters/execution/kubernetes/src/docker-check.ts";
 import { DOCKER_DISK_COMMAND } from "../packages/adapters/execution/kubernetes/src/specs.ts";
 
 // The docker slot's start script, run against a made-up /dev, /sys and /proc
@@ -90,15 +91,16 @@ function guest() {
 }
 
 describe("docker slot start script", () => {
-  test("in a VM guest it prints the boot id first, loop-mounts the XFS disk image and hands over to dockerd at the Pod's MTU", () => {
+  test("in a VM guest it prints the boot id first, then that it saw every device, loop-mounts the XFS disk image and hands over to dockerd at the Pod's MTU", () => {
     const g = guest();
     g.block("loop0", "virtual/block");
     g.block("pmem0", "LNXSYSTM:00/ndbus0/region0/namespace0.0");
     const { calls, code, out } = g.run();
     expect(code).toBe(0);
     expect(out).toBe(
-      "werft-docker-gate: boot_id=4c1f-boot kernel=6.12.8-kata\n",
+      "werft-docker-gate: boot_id=4c1f-boot kernel=6.12.8-kata\nwerft-docker-gate: devices_clear\n",
     );
+    expect(slotDevicesOf(out, true)).toBe("clear");
     const image = g.at("disk/docker.img");
     expect(calls).toEqual([
       `mount -t xfs -o loop ${image} ${g.at("data")}`,
@@ -145,6 +147,7 @@ describe("docker slot start script", () => {
       expect(out).toContain(
         `werft-docker-gate: host_devices_visible ${device.split("/")[0]}`,
       );
+      expect(slotDevicesOf(out, false)).toBe("host_devices_visible");
       expect(calls).toEqual([]);
     },
   );
@@ -154,6 +157,7 @@ describe("docker slot start script", () => {
     g.block("vdb", "pci0000:00/0000:00:1f.2/ata1/host0/target0:0:0/0:0:0:0");
     const { calls, code, out } = g.run();
     expect(code).toBe(78);
+    expect(slotDevicesOf(out, false)).toBe("host_devices_visible");
     expect(out).toContain("werft-docker-gate: host_devices_visible vdb");
     expect(calls).toEqual([]);
   });
@@ -163,6 +167,7 @@ describe("docker slot start script", () => {
     rmSync(g.at("sys/bus/virtio/devices/virtio0"), { recursive: true });
     const { calls, code, out } = g.run();
     expect(code).toBe(78);
+    expect(slotDevicesOf(out, false)).toBe("no_virtio_devices");
     expect(out).toContain("werft-docker-gate: no_virtio_devices");
     expect(calls).toEqual([]);
   });

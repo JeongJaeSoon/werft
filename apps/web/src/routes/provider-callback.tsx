@@ -18,12 +18,13 @@ import {
 } from "@werft-ai/ui";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AuthPage, FormError } from "../components/auth-page.tsx";
-import { reasonCode } from "../components/refusal.ts";
+import { reasonCode, reasonKey } from "../components/refusal.ts";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { errorKey, type MessageKey, useI18n } from "../i18n/i18n.tsx";
+import { useLeave } from "../services.tsx";
 import { INVITE_FLOW_KEY } from "./invite.tsx";
 import { POST_LOGIN_PATH_KEY, safeRedirect } from "./login.tsx";
-import { LINK_FLOW_KEY } from "./login-methods.tsx";
+import { LINK_FLOW_KEY, LINK_REFUSALS, leaveToLink } from "./login-methods.tsx";
 import { TRANSFER_FLOW_KEY, transferRefusalKey } from "./owner-transfer.ts";
 
 export interface ProviderCallbackSearch {
@@ -75,18 +76,20 @@ function refusalKey(error: ApiError, joining: boolean): MessageKey {
 function linkRefusalKey(error: ApiError): MessageKey {
   if (error.code === "ALREADY_EXISTS") return refusalKey(error, false);
   if (error.code === "NOT_FOUND") return "loginMethods.error.providerOff";
-  if (reasonCode(error) === "session_too_old")
-    return "loginMethods.reason.stale";
-  // The provider's allowed domains hold for a link too: trying again changes
-  // nothing.
-  return error.code === "FORBIDDEN"
-    ? "loginMethods.callback.domain"
-    : "loginMethods.callback.failed";
+  return (
+    reasonKey(error, LINK_REFUSALS) ??
+    // The provider's allowed domains hold for a link too: trying again
+    // changes nothing.
+    (error.code === "FORBIDDEN"
+      ? "loginMethods.callback.domain"
+      : "loginMethods.callback.failed")
+  );
 }
 
 type Finished =
   | { readonly outcome: "signed_in" }
   | { readonly outcome: "linked" }
+  | { readonly outcome: "link_started"; readonly authorization_url: string }
   | { readonly outcome: "reauthenticated" }
   | {
       readonly outcome: "tested";
@@ -205,6 +208,7 @@ export function ProviderCallbackScreen() {
   const { client } = useWerft();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
+  const [, leaveFor] = useLeave();
   const { providerId } = useParams({ from: "/auth/callback/$providerId" });
   const { code, state, iss } = useSearch({
     from: "/auth/callback/$providerId",
@@ -278,6 +282,9 @@ export function ProviderCallbackScreen() {
       // read stand, and the answer is shown here.
       if (answer.outcome === "tested") return;
       if (answer.outcome === "linked") return backToLoginMethods();
+      // They confirmed it is them; now to the provider being connected.
+      if (answer.outcome === "link_started")
+        return leaveFor(async () => leaveToLink(answer.authorization_url));
       if (answer.outcome === "reauthenticated") return backToTransfer();
       queryClient.clear();
       await navigate({ to: takePostLoginPath(), replace: true });

@@ -93,6 +93,10 @@ export const agentWaits = pgTable(
     wakeCount: integer("wake_count").notNull().default(0),
     wokenAt: timestamp("woken_at", { withTimezone: true }),
     nextCheckAt: timestamp("next_check_at", { withTimezone: true }),
+    // When Slack is asked again about writers it said nothing of, and how
+    // often it was for this wake: the wait is not judged meanwhile.
+    authorCheckAt: timestamp("author_check_at", { withTimezone: true }),
+    authorChecks: integer("author_checks").notNull().default(0),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -156,6 +160,9 @@ export const agentWaits = pgTable(
     index("agent_waits_next_check_idx")
       .on(table.nextCheckAt)
       .where(sql`${table.state} <> 'ended'`),
+    index("agent_waits_author_check_idx")
+      .on(table.authorCheckAt)
+      .where(sql`${table.authorCheckAt} IS NOT NULL`),
     // Armed again once, however often the button is pressed.
     uniqueIndex("agent_waits_rearmed_from_uniq")
       .on(table.rearmedFrom)

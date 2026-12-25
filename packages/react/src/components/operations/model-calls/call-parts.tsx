@@ -96,7 +96,11 @@ export function CallPlace({ call }: { readonly call: ModelCall }): ReactNode {
       className:
         "relative z-1 inline-flex min-w-0 max-w-full align-bottom text-link no-underline hover:underline",
       title: `${title} · ${m.openSession}`,
-      children: <Marked mark={<WorkMark work="session" />}>{title}</Marked>,
+      children: (
+        <Marked twoLines mark={<WorkMark work="session" />}>
+          {title}
+        </Marked>
+      ),
     });
   }
   return (

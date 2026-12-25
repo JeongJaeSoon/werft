@@ -66,7 +66,8 @@ async function summaries(
           .map(({ host, port }) => ({ host, port })),
         fields: fields
           .filter((field) => field.connectionId === row.id)
-          .map(({ envName, placement, paramName }) => ({
+          .map(({ fieldNo, envName, placement, paramName }) => ({
+            field_no: fieldNo,
             env_name: envName,
             env_name_usable: !envNameUnusable(envName),
             placement,

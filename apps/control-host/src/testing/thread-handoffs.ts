@@ -59,7 +59,7 @@ export async function threadHandoffs(w: WokenTurnWorld) {
       open: true,
       elsewhere: false,
       channels: [],
-    } as ChannelReadStanding,
+    } as Omit<ChannelReadStanding, "found">,
   };
 
   const tools = createConversationHandoffTools({
@@ -73,7 +73,7 @@ export async function threadHandoffs(w: WokenTurnWorld) {
       runtimes: TEST_RUNTIMES,
     }),
     sharingOf: async () => now.sharing,
-    channelReads: { standing: async () => now.reads },
+    channelReads: { standing: async () => ({ ...now.reads, found: null }) },
     carriedAuthors: async () => [],
   });
 

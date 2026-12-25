@@ -81,7 +81,7 @@ const classes = (element: Element | null | undefined) =>
   (element?.getAttribute("class") ?? "").split(/\s+/);
 
 describe("the admin sessions table's columns", () => {
-  test("each heading's ratio and kind, as the design's data-cols", async () => {
+  test("each heading's ratio and kind: the design's data-cols, but the id and the start time never give way", async () => {
     const session = summary({ title: "배포 점검" });
     show([session]);
     await rowOf(session);
@@ -99,7 +99,7 @@ describe("the admin sessions table's columns", () => {
       "0.6",
       "1",
       "0",
-      "0.8",
+      "0",
       null,
       null,
       null,
@@ -118,8 +118,8 @@ describe("the admin sessions table's columns", () => {
     ]);
     // The stop column's heading is there for screen readers only.
     const stopHead = heads[9]?.querySelector(".sr-only");
-    expect(stopHead?.textContent).toBe("관리자 종료");
-    expect(heads[9]?.textContent).toBe("관리자 종료");
+    expect(stopHead?.textContent).toBe("어드민 종료");
+    expect(heads[9]?.textContent).toBe("어드민 종료");
   });
 
   test("each cell's kind; on a phone only the stop button and the cost sum stay beside the title", async () => {
@@ -361,7 +361,7 @@ describe("the admin sessions table's columns", () => {
     const session = summary({ title: "배포 점검" });
     show([session]);
     const button = await screen.findByRole("button", {
-      name: "관리자 종료: 배포 점검",
+      name: "어드민 종료: 배포 점검",
     });
     expect(button.getAttribute("data-size")).toBe("icon-sm");
     for (const token of [

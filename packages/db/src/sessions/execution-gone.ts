@@ -94,7 +94,7 @@ import {
   resumeLaunchesSpent,
 } from "./resume-control.ts";
 import { wakeScheduler } from "./scheduler-wake.ts";
-import { recordStatus } from "./session-events.ts";
+import { recordStatus, STATUS_OF_TURNS } from "./session-events.ts";
 import {
   refuseWithoutSources,
   type SessionSourceParticipation,
@@ -873,13 +873,16 @@ export async function judgeExitSettlement(
   } as const;
 }
 
-/** The binding goes, the epoch moves, and the admission the judgment named. */
+/**
+ * The binding goes, the epoch moves, and the admission the judgment named.
+ * Returns the status the session is left at.
+ */
 export async function writeExitSession(
   tx: Database,
   session: SessionRow,
   settlement: ExitSettlement,
   now: Date,
-): Promise<void> {
+): Promise<SessionRow["status"]> {
   const {
     lostInto,
     closed,
@@ -891,7 +894,7 @@ export async function writeExitSession(
     pauseFailed,
     pauseFailedInto,
   } = settlement;
-  await tx
+  const [written] = await tx
     .update(sessions)
     .set({
       podId: null,
@@ -921,14 +924,20 @@ export async function writeExitSession(
                 ? { admissionState: "paused" as const }
                 : pauseFailed
                   ? pauseFailedInto === "active"
-                    ? { admissionState: "active" as const }
+                    ? {
+                        admissionState: "active" as const,
+                        status: STATUS_OF_TURNS,
+                      }
                     : {
                         status: "failed" as const,
                         admissionState: "recovery_required" as const,
                       }
                   : {}),
     })
-    .where(eq(sessions.id, session.id));
+    .where(eq(sessions.id, session.id))
+    .returning({ status: sessions.status });
+  if (!written) throw new Error(`Session ${session.id} is gone`);
+  return written.status;
 }
 
 /**
@@ -1069,7 +1078,8 @@ export async function settlePauseReceipt(
 export async function recordExitStatus(
   tx: Database,
   session: SessionRow,
-  settlement: ExitSettlement,
+  /** With the status writeExitSession left the session at. */
+  settlement: ExitSettlement & { status: SessionRow["status"] },
   observedAt: Date,
 ): Promise<void> {
   const {
@@ -1113,7 +1123,7 @@ export async function recordExitStatus(
             ? "stopped"
             : // A park settles paused with its requests still open.
               publicStatus(
-                session.status,
+                settlement.status,
                 await awaitingInputAt(tx, session.id, await dbNow(tx)),
               ),
       extra: {

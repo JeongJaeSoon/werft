@@ -57,6 +57,14 @@ const BODY_STATE_LABEL = {
   deleted: "agent.conversations.detail.body.deleted",
 } as const satisfies Record<ConversationTurnBodyState, MessageKey>;
 
+// The server's own words for why a message went unanswered; an engine's word
+// has no line.
+const END_DETAIL_LABEL: Record<string, MessageKey> = {
+  provider_refused: "agent.conversations.detail.providerRefused",
+  requester_not_allowed: "agent.conversations.detail.requesterNotAllowed",
+  requester_unconfirmed: "agent.conversations.detail.requesterUnconfirmed",
+};
+
 const TOOL_LABEL: Record<string, MessageKey> = {
   read_thread: "agent.conversations.tool.read_thread",
   read_channel_summary: "agent.conversations.tool.read_channel_summary",
@@ -115,6 +123,7 @@ const CHANNEL_READ_REFUSED_LABEL = {
   search_rate_limited:
     "agent.conversations.detail.channelRead.search_rate_limited",
   withheld: "agent.conversations.detail.channelRead.withheld",
+  answer_late: "agent.conversations.detail.channelRead.answer_late",
 } as const satisfies Record<ChannelReadRefusal, MessageKey>;
 
 /** The turn's reads of other channels; nothing for a turn that read none. */
@@ -540,9 +549,8 @@ function TurnBody({
           <p className="m-0 wrap-anywhere whitespace-pre-wrap">
             {turn.decision_reason ??
               t(
-                turn.end_detail === "provider_refused"
-                  ? "agent.conversations.detail.providerRefused"
-                  : "agent.conversations.detail.noReason",
+                labelKey(END_DETAIL_LABEL, turn.end_detail) ??
+                  "agent.conversations.detail.noReason",
               )}
           </p>
         </Part>

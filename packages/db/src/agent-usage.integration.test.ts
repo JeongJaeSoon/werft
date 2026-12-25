@@ -14,11 +14,11 @@ import {
 } from "@werft-ai/testkit/postgres";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool, type PoolClient } from "pg";
-import { createPostgresAgentAdminStore } from "./access-control/agent-admins.ts";
 import { createDatabaseAgentAuthority } from "./access-control/agent-authority.ts";
 import { createDatabaseIdentityReader } from "./access-control/identity-reader.ts";
 import { createPostgresTeamStore } from "./access-control/member-teams.ts";
 import { createPostgresAgentStore } from "./agents/agents.ts";
+import { createPostgresManagingTeamStore } from "./index.ts";
 import { migrate } from "./migrate.ts";
 import { MIGRATIONS_FOLDER } from "./migration-journal.ts";
 import * as schema from "./schema.ts";
@@ -120,7 +120,6 @@ integration("agent usage on PostgreSQL", () => {
 
   const teams = () => createPostgresTeamStore(db);
   const usage = () => createPostgresAgentUsageStore(db);
-  const admins = () => createPostgresAgentAdminStore(db);
   const agentService = () =>
     createAgentService({
       authorization: createAuthorizationPolicy({
@@ -361,11 +360,12 @@ integration("agent usage on PostgreSQL", () => {
   test("94S-837: a non-manager who administers the agent names a managing team only if they are in it", async () => {
     const { agentId, lead, other, managing } = await cast();
     const name = (teamId: string) =>
-      admins().setManagingTeam({
+      createPostgresManagingTeamStore(db).set({
         actor: acting(lead),
         receiptId: randomUUID(),
         agentId,
         teamId,
+        keep: {},
       });
     // Not in `other`: refused. In `managing` (already the team): unchanged.
     expect(await name(other)).toEqual({ outcome: "team_not_allowed" });

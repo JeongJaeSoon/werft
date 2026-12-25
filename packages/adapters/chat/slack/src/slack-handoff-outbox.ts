@@ -4,11 +4,11 @@ import {
   type HandoffLineChannel,
   type HandoffLineStore,
   handoffLineHead,
-  messageOf,
   type SurfaceOutboxClaim,
 } from "@werft-ai/platform";
 import { slackHandoffLineBlocks } from "./slack-handoff-line.ts";
 import type { SlackInboxLogger } from "./slack-inbox.ts";
+import { faultOf } from "./slack-row-errors.ts";
 
 /** The lines looked at in one pass: each is a few reads. */
 const LINES_PER_PASS = 20;
@@ -23,9 +23,14 @@ export function slackHandoffLines(deps: {
   /** Whether members alone read the channel, as Slack says now. */
   readByMembers(channel: HandoffLineChannel): Promise<boolean>;
   consoleOrigin: string | null;
+  storeDown?: ((error: unknown) => boolean) | undefined;
   logger: SlackInboxLogger;
 }) {
   const { lines, logger } = deps;
+  const orThrow = (error: unknown) => {
+    if (deps.storeDown?.(error)) throw error;
+    return faultOf(error);
+  };
   const readersOf = async (channel: HandoffLineChannel) =>
     // A DM's reader is known without Slack.
     !channel.channelId.startsWith("D") && (await deps.readByMembers(channel))
@@ -36,7 +41,13 @@ export function slackHandoffLines(deps: {
     /** Returns how many looks were queued. */
     async look(more: () => boolean): Promise<number> {
       let queued = 0;
-      for (const id of await lines.due(LINES_PER_PASS)) {
+      let due: readonly string[] = [];
+      try {
+        due = await lines.due(LINES_PER_PASS);
+      } catch (error) {
+        logger.warn("Lines of handed-on work not read", orThrow(error));
+      }
+      for (const id of due) {
         if (!more()) break;
         try {
           let looked = await lines.look(id);
@@ -47,7 +58,7 @@ export function slackHandoffLines(deps: {
         } catch (error) {
           logger.warn("Line of handed-on work not looked at", {
             line_id: id,
-            error: messageOf(error),
+            ...orThrow(error),
           });
         }
       }
@@ -86,7 +97,7 @@ export function slackHandoffLines(deps: {
       } catch (error) {
         logger.warn("What a line of handed-on work shows was not kept", {
           id: row.id,
-          error: messageOf(error),
+          ...faultOf(error),
         });
       }
     },

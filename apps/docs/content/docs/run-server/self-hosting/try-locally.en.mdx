@@ -124,7 +124,7 @@ sudo install -d -m 700 -o "$USER" /var/lib/werft/test-ops
 TEST_OPS_OBJECT_STORE=localstack scripts/test-ops.sh init-config --console-origin '<console-origin>'
 ```
 
-`init-config` generates `POSTGRES_PASSWORD`, `POSTGRES_APP_PASSWORD`, `EGRESS_AUTHORIZER_TOKEN` (32+ chars), `PLATFORM_SECRET_KEY` (64-char hex), and `CONSOLE_ORIGIN`, and sets `EXECUTION_INSTALLATION_ID=test-ops`, `PLATFORM_SETTINGS_DOCUMENT=/etc/werft/settings.json`, `EXECUTION_WORKSPACE_QUOTA=on`, and private allowlist `localstack:4566`. Leave the AWS key, region, and bucket variables empty.
+`init-config` generates `POSTGRES_PASSWORD`, `POSTGRES_APP_PASSWORD`, `EGRESS_AUTHORIZER_TOKEN` (32+ chars), `PLATFORM_SECRET_KEY` (64-char hex), and `CONSOLE_ORIGIN`, and sets `EXECUTION_INSTALLATION_ID=test-ops`, `PLATFORM_SETTINGS_DOCUMENT=/etc/werft/settings.json`, and `EXECUTION_WORKSPACE_QUOTA=on`. Leave the AWS key, region, and bucket variables empty.
 
 3. Create the settings document (`/etc/werft/settings.json`) with mode `0644` so the `migrate` container can read it. Every repository entry must include `"auth": { "kind": "github_app" }`, or `preflight` rejects the document ([GitHub](/integrations/github)).
 

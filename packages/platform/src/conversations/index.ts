@@ -10,6 +10,7 @@ export {
 export {
   mergeSources,
   placeSource,
+  SESSION_READ_TOO_MUCH,
   SOURCE_SET_LIMIT,
   type SourceKey,
   type SourcePlace,
@@ -21,7 +22,12 @@ export {
   taskProposalResult,
   taskProposalView,
 } from "./task-proposal-rules.ts";
-export type { CarriedAuthors, ReadBefore } from "./text-authors.ts";
+export type {
+  AskedAuthor,
+  AuthorStanding,
+  CarriedAuthors,
+  ReadBefore,
+} from "./text-authors.ts";
 export {
   shareScopeOf,
   type ThreadOpening,

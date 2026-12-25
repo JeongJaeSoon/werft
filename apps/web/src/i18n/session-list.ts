@@ -45,13 +45,13 @@ export const sessionListKo = {
     "에이전트가 일하다가 걸어 둔 일입니다. PR에 소식이 오거나 기다리던 답글이 달리면 이어서 합니다. 때맞춰 스레드를 다시 보기로 한 일은 지금은 때가 되었는지 기록만 합니다.",
   "mySessions.stopped": "사람이 볼 일",
   "mySessions.count": "{count}개",
-  "mySessions.when": "때",
+  "mySessions.when": "시각",
   "mySessions.empty":
     "아직 세션이 없습니다. 에이전트에게 일을 맡기거나, 대화하다 길어지는 일을 세션으로 이어 갈 수 있습니다.",
   "sessionList.departed": "요청자가 나간 열린 세션만 보는 중입니다.",
   "sessionList.departed.clear": "필터 지우기",
-  "sessionList.adminStop": "관리자 종료",
-  "sessionList.adminStop.label": "관리자 종료: {name}",
+  "sessionList.adminStop": "어드민 종료",
+  "sessionList.adminStop.label": "어드민 종료: {name}",
   "session.adminStop.what":
     "이 세션을 바로 멈춥니다. 하던 일이 있으면 실패로 끝나고, 기다리던 승인과 질문은 취소됩니다. 바깥에 이미 한 일은 되돌리지 않습니다.",
   "session.adminStop.undo":
@@ -65,10 +65,10 @@ export const sessionListKo = {
   "session.adminStop.reasonTooLong": "이유는 {max}자까지 쓸 수 있습니다.",
   "session.adminStop.cancel": "취소",
   "session.adminStop.submitting": "멈추는 중…",
-  "session.adminStop.notice": "관리자가 이 세션을 멈췄습니다. 이유: {reason}",
-  "session.adminStop.meta": "관리자 종료 · {at}",
+  "session.adminStop.notice": "어드민이 이 세션을 멈췄습니다. 이유: {reason}",
+  "session.adminStop.meta": "어드민 종료 · {at}",
   "session.adminStop.refused":
-    "관리자가 종료한 세션이라 이어 갈 수 없습니다. 새 세션을 시작하세요.",
+    "어드민이 종료한 세션이라 이어 갈 수 없습니다. 새 세션을 시작하세요.",
   "session.controlWithheld":
     "세션을 시작한 사람이나 이 에이전트의 담당 팀과 관리자가 할 수 있습니다.",
   "session.shareChange": "변경",
@@ -94,6 +94,8 @@ export const sessionListKo = {
     "좁히면 다시 넓힐 수 없습니다. 이 세션은 나만 보게 되고, 팀과 이어가려면 새 팀 세션을 엽니다.",
   "session.shareChange.leavesSlack":
     "저장하면 Slack 스레드에는 더 올리지 않고 웹에서만 이어 갑니다. 다시 넓혀도 스레드에 이어지지 않으며, 이미 올라간 글은 채널에 남습니다.",
+  "session.shareChange.leavesSlackPrivate":
+    "저장하면 Slack 스레드에는 더 올리지 않고 웹에서만 이어 갑니다. 이미 올라간 글은 채널에 남습니다.",
   "session.shareChange.teams": "팀",
   "session.shareChange.teamsLoading": "내 팀을 읽는 중…",
   "session.shareChange.teamsFailed": "내 팀 목록을 읽지 못했습니다.",
@@ -212,6 +214,8 @@ export const sessionListEn: Record<keyof typeof sessionListKo, string> = {
     "Once narrowed, it cannot be widened again. Only you will see this session; to carry on with your team, open a new team session.",
   "session.shareChange.leavesSlack":
     "Once saved, nothing more is posted to the Slack thread and the session continues only on the web. Widening it later does not reconnect the thread, and messages already posted stay in the channel.",
+  "session.shareChange.leavesSlackPrivate":
+    "Once saved, nothing more is posted to the Slack thread and the session continues only on the web. Messages already posted stay in the channel.",
   "session.shareChange.teams": "Teams",
   "session.shareChange.teamsLoading": "Reading your teams…",
   "session.shareChange.teamsFailed": "Could not read your teams.",
@@ -329,6 +333,8 @@ export const sessionListJa: Record<keyof typeof sessionListKo, string> = {
     "狭めると再び広げられません。このセッションは自分だけが見られるようになり、チームと続けるには新しいチームのセッションを開きます。",
   "session.shareChange.leavesSlack":
     "保存すると、Slack のスレッドにはこれ以上投稿されず、Web だけで続きます。あとで広げてもスレッドにはつながらず、投稿済みのメッセージはチャンネルに残ります。",
+  "session.shareChange.leavesSlackPrivate":
+    "保存すると、Slack のスレッドにはこれ以上投稿されず、Web だけで続きます。投稿済みのメッセージはチャンネルに残ります。",
   "session.shareChange.teams": "チーム",
   "session.shareChange.teamsLoading": "自分のチームを読み込んでいます…",
   "session.shareChange.teamsFailed": "自分のチーム一覧を読み込めませんでした。",

@@ -713,24 +713,26 @@ describe("사용량", () => {
     }
   });
 
-  test("도구 활동 탭: MCP 도구는 API의 설명을 쓰고, 모르는 도구의 소개는 비워 둔다", async () => {
+  test("도구 활동 탭: MCP 도구는 API의 설명을 쓰고 없으면 비워 두며, 모르는 내장 도구는 내장 도구라고 쓴다", async () => {
     setSystemTime(NOW);
     const mcp = {
       ...TOOLS.tools[0],
       name: "mcp__docs__find",
       description: "Finds a page in the docs",
     };
+    const silent = { ...mcp, name: "mcp__docs__open", description: null };
     const unknown = { ...TOOLS.tools[0], name: "Mystery", description: null };
     renderAt("/operations/tools", {
       "GET /v1/auth/me": () => json(200, me()),
       ...usageRoutes,
       "GET /v1/usage/tools": () =>
-        json(200, { tools: [mcp, unknown], findings: [] }),
+        json(200, { tools: [mcp, silent, unknown], findings: [] }),
     });
     await screen.findByRole("button", { name: "Mystery" });
     expect(toolRows().map((row) => row.lastElementChild?.textContent)).toEqual([
       "Finds a page in the docs",
       "",
+      "내장 도구",
     ]);
   });
 
@@ -1280,15 +1282,21 @@ describe("사용량", () => {
       within(agents)
         .getAllByRole("columnheader")
         .map((head) => head.textContent),
-    ).toEqual(["에이전트", "세션", "토큰", "그 가운데 대화", "비용"]);
-    const row = (await within(agents).findByText("slack-helper")).closest(
-      "[role=row]",
+    ).toEqual([
+      "에이전트",
+      "세션",
+      "토큰",
+      "그 가운데 대화",
+      "비용",
+      "비용 비율",
+    ]);
+    const cells = (await within(agents).findByText("slack-helper"))
+      .closest("tr")
+      ?.querySelectorAll("td");
+    expect(cells?.[3]?.textContent).toBe("$0.06");
+    expect(cells?.[4]?.querySelector("[tabindex='0']")?.textContent).toBe(
+      "$0.06",
     );
-    expect(
-      [...(row?.querySelectorAll("[role=cell]") ?? [])]
-        .slice(-2)
-        .map((cell) => cell.textContent),
-    ).toEqual(["$0.06판단 $0.01", "$0.06"]);
     expect(screen.queryByText("이 기간에 시작한 세션이 없습니다.")).toBeNull();
     expect(
       within(screen.getByRole("region", { name: "기간 합계" }))
@@ -1325,7 +1333,7 @@ describe("사용량", () => {
       within(models)
         .getAllByRole("columnheader")
         .map((head) => head.textContent),
-    ).toEqual(["모델", "세션", "토큰", "비용"]);
+    ).toEqual(["모델", "세션", "토큰", "비용", "비용 비율"]);
     expect(
       screen.queryByRole("table", { name: "에이전트 나눠 보기" }),
     ).toBeNull();
@@ -1380,7 +1388,7 @@ describe("사용량", () => {
       within(table)
         .getAllByRole("row")
         .slice(1)
-        .map((row) => row.querySelector('[role="cell"] span')?.textContent);
+        .map((row) => row.querySelector("td")?.firstChild?.textContent);
 
     test("12개는 10줄과 '나머지 2개'(전체의 몫)이고, 찾기는 나머지 안 이름을 찾고 지우면 접힌 꼴로 돌아가며, 모두 보기는 다 편다", async () => {
       setSystemTime(NOW);
@@ -1393,21 +1401,13 @@ describe("사용량", () => {
         ...Array.from({ length: 10 }, (_, i) => `agent-${i + 1}`),
         "나머지 2개모두 보기",
       ]);
-      const rest = within(table)
-        .getByText("나머지 2개")
-        .closest('[role="row"]');
+      const rest = within(table).getByText("나머지 2개").closest("tr");
       // agent-11 and agent-12: $190.00 + $189.00 of $2,000.
       expect(
-        [...(rest?.querySelectorAll('[role="cell"]') ?? [])].map(
-          (cell) => cell.textContent,
-        ),
-      ).toEqual([
-        "나머지 2개모두 보기전체의 18.9%비용 $379.00 · 전체의 18.9% · 세션 20 · 토큰 72K",
-        "20",
-        "72K",
-        "$0.00",
-        "$379.00",
-      ]);
+        [...(rest?.querySelectorAll("td") ?? [])]
+          .slice(1)
+          .map((cell) => cell.firstChild?.textContent),
+      ).toEqual(["20", "72K", "$0.00", "$379.00", "전체의 18.9%"]);
       const find = screen.getByRole("searchbox", { name: "이름으로 찾기" });
       const user = await setupUser();
       await user.type(find, "agent-12");
@@ -1583,7 +1583,7 @@ describe("사용량", () => {
     ).toEqual(meters.map(() => ["share", ["h-(--werft-space-1-5)"]]));
   });
 
-  test("사용량 탭: owner에게 '누가 시작했나'는 사람·사람별 몫·에이전트·작업 세션이고, 판단 줄은 에이전트의 판단 기록으로 간다", async () => {
+  test("사용량 탭: owner에게 '누가 시작했나'는 사람·사람별 몫·에이전트·작업 세션이다", async () => {
     setSystemTime(NOW);
     const { api } = renderAt("/operations/usage", splitRoutes(me));
     expect(await splitRows()).toEqual([
@@ -1595,16 +1595,6 @@ describe("사용량", () => {
     expect(
       screen.getByRole("link", { name: "작업 세션" }).getAttribute("href"),
     ).toBe("/sessions");
-    const agents = screen.getByRole("table", { name: "에이전트 나눠 보기" });
-    // The column's line and the phone line's, the latter shown below 460px.
-    expect(
-      within(agents)
-        .getAllByRole("link", { name: /^판단/ })
-        .map((link) => link.getAttribute("href")),
-    ).toEqual([
-      "/agents/a1?tab=slack#slack-judgments",
-      "/agents/a1?tab=slack#slack-judgments",
-    ]);
     expect(
       api.calls.filter((call) => call.path === "/v1/usage/people"),
     ).toHaveLength(1);
@@ -1800,6 +1790,41 @@ describe("사용량", () => {
     ).toBeNull();
     expect(screen.queryByRole("figure", { name: /비용 추이/ })).toBeNull();
   });
+
+  test.each([
+    { figure: "비용", cost_usd: "1.50", cost_complete: true },
+    { figure: "아직 보고되지 않은 비용", cost_usd: "0", cost_complete: false },
+  ])(
+    "사용량 탭: 시작한 세션이 없어도 $figure이 있는 기간은 빈 상태가 아니다",
+    async ({ cost_usd, cost_complete }) => {
+      setSystemTime(NOW);
+      renderAt("/operations/usage", {
+        "GET /v1/auth/me": () => json(200, memberMe()),
+        ...usageRoutes,
+        "GET /v1/usage/series": () => {
+          const body = series("me", 30);
+          return json(200, {
+            ...body,
+            buckets: body.buckets.map((bucket, i) => ({
+              ...bucket,
+              session_count: 0,
+              cost_usd: i === 0 ? cost_usd : "0",
+              cost_complete: i === 0 ? cost_complete : true,
+              token_count: 0,
+              run_seconds: 0,
+            })),
+          });
+        },
+      });
+      // Drawn from the series, which the table does not wait for.
+      expect(
+        await screen.findByRole("figure", { name: /비용 추이/ }),
+      ).toBeTruthy();
+      expect(
+        screen.queryByText("이 기간에 시작한 세션이 없습니다."),
+      ).toBeNull();
+    },
+  );
 
   test("사용량 탭에서 90일을 고르면 URL과 차트가 함께 바뀐다", async () => {
     setSystemTime(NOW);

@@ -6,13 +6,15 @@ import {
   type ConversationTopicId,
   type ConversationTurnDecision,
   type ConversationTurnId,
-  ENDED_SESSION_STATUSES,
+  ENDED_ADMISSION_STATES,
+  type GitHubPullRequestOutcomeState,
   normalizeSessionTitle,
 } from "@werft-ai/contracts";
 import {
   type ConversationReadToolStore,
   type ConversationRoutineDraft,
   type ConversationTaskDraft,
+  type ConversationToolTurn,
   holdsLease,
   placeSource,
   type SourcePlace,
@@ -36,7 +38,7 @@ import {
   shareScopeOf,
   toldSession,
 } from "../sessions/index.ts";
-import { wakeSlack } from "../slack-wake.ts";
+import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {
   recordIntroductionDrafts,
@@ -58,6 +60,7 @@ import {
   TAKEN_BY_SLACK,
 } from "./input-texts.ts";
 import { leaseHeldUnder } from "./runtime-tokens.ts";
+import { leftItsThread } from "./session-work.ts";
 import { dmTaskHere, standaloneTaskOf } from "./standalone-tasks.ts";
 import {
   type ToolTurnRow,
@@ -86,14 +89,20 @@ const taskDraftOf = (
 const routineDraftOf = (
   decision: Extract<ConversationDecision, { tool: "propose_routine" }>,
   sources: ConversationRoutineDraft["sources"],
-): ConversationRoutineDraft => ({
-  name: normalizeSessionTitle(decision.name),
-  instructions: decision.instructions,
-  schedule: decision.schedule,
-  timeZone: decision.time_zone,
-  runTokenMax: decision.run_token_max ?? null,
-  sources,
-});
+): ConversationRoutineDraft => {
+  const { time_zone: timeZone } = decision;
+  if (timeZone === undefined) {
+    throw new Error("A routine's draft is written with no time zone settled");
+  }
+  return {
+    name: normalizeSessionTitle(decision.name),
+    instructions: decision.instructions,
+    schedule: decision.schedule,
+    timeZone,
+    runTokenMax: decision.run_token_max ?? null,
+    sources,
+  };
+};
 
 type AdmitRow = ToolTurnRow & {
   state: string;
@@ -115,6 +124,22 @@ const seenByNoOne = (s: SQL) =>
  */
 const taskTitle = (s: SQL) =>
   sql`CASE WHEN NOT (${toldSession(s)}) THEN ${servedTitle("sessions")} END`;
+
+/** The task's open thread in a conversation's channel or DM. */
+const threadHere = (
+  s: SQL,
+  { installationId, place, thread }: ConversationToolTurn,
+) => sql`(SELECT l.thread_id FROM session_links l
+  WHERE l.session_id = ${s}.id AND l.role = 'primary'
+    AND l.closed_at IS NULL AND l.revoked_at IS NULL
+    AND l.installation_id = ${installationId}::uuid
+    AND l.channel_id = ${place.kind === "channel" ? place.channelId : (thread?.channelId ?? null)}::text)`;
+
+/** How the newest pull request the task opened stands. */
+const newestPullRequest = (s: SQL) =>
+  sql`(SELECT o.state FROM session_outcomes o
+  WHERE o.session_id = ${s}.id AND o.type = 'github_pull_request'
+  ORDER BY o.created_at DESC, o.id DESC LIMIT 1)`;
 
 /** Every source of a stored set, as directSourceDeletedAt reads direct ones. */
 const allSources = (sources: string) =>
@@ -309,8 +334,8 @@ export function createPostgresConversationReadToolStore(
           if (state === "decided" && decision.tool === "report_channel") {
             await recordChannelFindings(tx, turnId, decision.findings);
           }
-          // The thread's answer, or its status set back, is the Slack role's.
-          await wakeSlack(tx, "turn_ended");
+          // The Slack role acts on it once the turn's queue row ends, which
+          // wakes it: a pass before that finds the turn still leased.
           return { outcome: "recorded" as const, state };
         });
         if (recorded !== null) return recorded;
@@ -436,6 +461,14 @@ export function createPostgresConversationReadToolStore(
       });
     },
 
+    async readTooMuch(turnId) {
+      const [row] = rowsOf<{ sources: unknown }>(
+        await db.execute(sql`
+          SELECT sources FROM conversation_turns WHERE id = ${turnId}::uuid`),
+      );
+      return sourceSetOf(row?.sources).overflow;
+    },
+
     async markInternalRead(turnId) {
       const marked = rowsOf(
         await db.execute(sql`
@@ -552,7 +585,7 @@ export function createPostgresConversationReadToolStore(
       const ofConversation =
         turn.place.kind === "dm"
           ? sql`(${s}.parent_conversation_id = ${turn.conversationId}::uuid AND ${dmTaskHere(s, turn.installationId, turn.thread?.channelId ?? null)})`
-          : sql`${s}.parent_conversation_id = ${turn.conversationId}::uuid`;
+          : sql`(${s}.parent_conversation_id = ${turn.conversationId}::uuid AND NOT ${leftItsThread(s)})`;
       const mine =
         person === null
           ? ofConversation
@@ -567,20 +600,22 @@ export function createPostgresConversationReadToolStore(
         title_sources: unknown;
         status: string;
         created_at: Date | string;
+        thread_ts: string | null;
+        closed_to_guests: boolean;
+        pull_request: GitHubPullRequestOutcomeState | null;
       }>(
         await db.execute(sql`
           SELECT ${s}.id, ${taskTitle(s)} AS title,
             CASE WHEN ${s}.title_source IN ('derived', 'generated') THEN (
               ${firstTurnSources("sessions")}
             ) END AS title_sources,
-            ${s}.status, ${s}.created_at
+            ${s}.status, ${s}.created_at, ${s}.closed_to_guests,
+            ${threadHere(s, turn)} AS thread_ts,
+            ${newestPullRequest(s)} AS pull_request
           ${fromSessions("sessions")}
           WHERE ${s}.workspace_id = ${turn.workspaceId}::uuid
             AND ${mine}
-            AND ${s}.status::text NOT IN (${sql.join(
-              ENDED_SESSION_STATUSES.map((status) => sql`${status}`),
-              sql`, `,
-            )})
+            AND ${s}.admission_state NOT IN (${sqlLiterals(ENDED_ADMISSION_STATES)})
             AND ${visible}
             AND NOT ${sessionCleanedUp(sql`${s}.id`)}
           ORDER BY ${s}.created_at DESC, ${s}.id DESC
@@ -596,6 +631,9 @@ export function createPostgresConversationReadToolStore(
           titleSources: shown ? [...set.direct, ...set.inherited] : [],
           status: row.status,
           createdAt: new Date(row.created_at),
+          threadTs: row.thread_ts,
+          closedToGuests: row.closed_to_guests,
+          pullRequest: row.pull_request,
         };
       });
     },
@@ -622,10 +660,12 @@ export function createPostgresConversationReadToolStore(
         status: string;
         created_at: Date | string;
         told: boolean;
+        ended: boolean;
       }>(
         await db.execute(sql`
           SELECT ${s}.id, ${s}.owner_id, ${taskTitle(s)} AS title,
             (${toldSession(s)}) AS told,
+            ${s}.admission_state IN (${sqlLiterals(ENDED_ADMISSION_STATES)}) AS ended,
             CASE WHEN ${s}.title_source IN ('derived', 'generated') THEN (
               ${firstTurnSources("sessions")}
             ) END AS title_sources,
@@ -633,6 +673,7 @@ export function createPostgresConversationReadToolStore(
           ${fromSessions("sessions")}
           WHERE ${s}.id = ${sessionId}::uuid
             AND ${s}.workspace_id = ${turn.workspaceId}::uuid
+            ${turn.place.kind === "dm" ? sql`` : sql`AND NOT ${leftItsThread(s)}`}
             AND ${visible}
             AND NOT ${sessionCleanedUp(sql`${s}.id`)}`),
       );
@@ -643,6 +684,7 @@ export function createPostgresConversationReadToolStore(
         sessionId: row.id,
         ownerId: row.owner_id,
         told: row.told,
+        ended: row.ended,
         title: shown ? row.title : null,
         titleSources: shown ? [...set.direct, ...set.inherited] : [],
         status: row.status,

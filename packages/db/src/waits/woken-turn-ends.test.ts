@@ -240,8 +240,8 @@ describe("how often a woken turn that does nothing is woken again", () => {
       ["held", "work_stopped"],
     ],
     [
-      "it was taken back before it ran",
-      () => end("cancelled"),
+      "a stop took it back before it ran",
+      () => end("cancelled", "stop_requested"),
       1,
       ["held", "work_stopped"],
     ],

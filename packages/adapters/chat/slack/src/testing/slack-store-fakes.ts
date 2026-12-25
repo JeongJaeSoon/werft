@@ -513,7 +513,12 @@ export function createMemorySlackAppStore(input: {
         updatedAt: now,
       };
       rows.set(row.id, row);
-      return { outcome: "begun", app: record(row), workspaceName };
+      return {
+        outcome: "begun",
+        app: record(row),
+        workspaceName,
+        workspaceSlug: workspaceName.toLowerCase(),
+      };
     },
     async finishCreate(finish) {
       if (faults.finishCreate > 0) {
@@ -695,6 +700,7 @@ export function createMemorySlackAppStore(input: {
         },
         botToken,
         botTokenUnreadable,
+        lastNotice: null,
         receiptId,
       };
     },
@@ -1329,6 +1335,7 @@ export function createMemorySlackSourceMarkStore() {
   const edited = new Map<string, SlackSourceMark>();
   /** The text each edit handed over for the judgment buffer, in order. */
   const editedBodies: string[] = [];
+  const droppedFiles: string[] = [];
   const keyOf = (mark: SlackSourceMark) =>
     [mark.workspaceId, mark.teamId, mark.channelId, mark.ts].join("|");
   const store: SlackSourceMarkStore = {
@@ -1350,8 +1357,11 @@ export function createMemorySlackSourceMarkStore() {
       );
       return "recorded";
     },
+    async dropFile({ fileId }) {
+      droppedFiles.push(fileId);
+    },
   };
-  return { store, deleted, edited, editedBodies };
+  return { store, deleted, edited, editedBodies, droppedFiles };
 }
 
 /**

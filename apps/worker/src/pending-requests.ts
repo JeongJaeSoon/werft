@@ -14,6 +14,7 @@ import {
   type RepositoryAttachOrder,
   type RepositoryAttachResult,
   type SurfaceKind,
+  type TurnFile,
   type WorkerScope,
 } from "@werft-ai/contracts";
 import {
@@ -66,12 +67,19 @@ export type PendingRequestsOptions = {
   onAttachments?: (orders: RepositoryAttachOrder[]) => void;
   // Observation only: the registry never waits on it.
   onDecided?: (decided: PendingDecided) => void;
+  /** A request expired unanswered, and its call was told so. */
+  onExpired?: () => void;
   /**
    * An allow for the session, held by the host instead of the engine: the
    * engine gets the plain allow, and later calls are asked again unless
    * the host covers them.
    */
   onSessionAllow?: (allow: SessionAllow) => void;
+  /**
+   * Lays out the files that came with an answer, and answers what the engine
+   * is told of them beside it.
+   */
+  filesOf?: (files: readonly TurnFile[]) => Promise<string | undefined>;
   /** The run's permission policy, registered with each permission request. */
   policyDigest?: string;
   pollIntervalMs?: number;
@@ -162,7 +170,23 @@ type Pending = {
   timer: ReturnType<typeof setTimeout> | undefined;
 };
 
+/** The request one of the run's asks was answered by. */
+export type BoundRequest = {
+  requestId: string;
+  /** Those offered for a call an allow kept for the session covered. */
+  rules?: readonly RememberRule[] | undefined;
+};
+
+export const rememberRuleOnWire = (
+  rule: RememberRule,
+): PendingRememberRule => ({
+  tool_name: rule.toolName,
+  ...(rule.ruleContent === undefined ? {} : { rule_content: rule.ruleContent }),
+});
+
 const REQUEST_IDS_REMEMBERED = 1_000;
+const FILES_NOT_LAID_OUT =
+  "The files attached to this message could not be read. Say so in your answer.";
 const DEFAULT_POLL_INTERVAL_MS = 1_000;
 const MAX_REGISTER_BACKOFF_MS = 30_000;
 
@@ -173,15 +197,16 @@ const MAX_REGISTER_BACKOFF_MS = 30_000;
  * slot, because one assistant message can ask several things at once and
  * answers come back in any order.
  *
- * Nothing here decides on the caller's behalf: an answer that never comes is
- * denied when it expires, and so is one that does not fit the request. How
+ * Nothing here decides on the caller's behalf: a request whose answer never
+ * comes is denied when it expires, for the host to end the turn there, and so
+ * is one whose answer does not fit it. How
  * each request ended goes back to the gateway, so the answer's receipt says
  * whether it reached the engine.
  */
 export class PendingRequestRegistry {
   private readonly options: PendingRequestsOptions;
   private readonly pending = new Map<string, Pending>();
-  private readonly requestIds = new Map<string, string>();
+  private readonly bound = new Map<string, BoundRequest>();
   // Unsent settlements; a poll removes only what it carried, once it lands.
   private readonly settlements = new Map<string, Settled>();
   // Answers handed to the run whose outcome waits on what the run says.
@@ -274,17 +299,21 @@ export class PendingRequestRegistry {
     this.registering.add(registration);
   }
 
-  bind(localId: string, requestId: string): void {
-    this.requestIds.delete(localId);
-    this.requestIds.set(localId, requestId);
-    if (this.requestIds.size > REQUEST_IDS_REMEMBERED) {
-      const [oldest] = this.requestIds.keys();
-      if (oldest !== undefined) this.requestIds.delete(oldest);
+  bind(
+    localId: string,
+    requestId: string,
+    rules?: readonly RememberRule[],
+  ): void {
+    this.bound.delete(localId);
+    this.bound.set(localId, { requestId, rules });
+    if (this.bound.size > REQUEST_IDS_REMEMBERED) {
+      const [oldest] = this.bound.keys();
+      if (oldest !== undefined) this.bound.delete(oldest);
     }
   }
 
-  requestIdOf(localId: string): string | undefined {
-    return this.requestIds.get(localId);
+  requestOf(localId: string): BoundRequest | undefined {
+    return this.bound.get(localId);
   }
 
   /** The run settled one itself, its call aborted: nothing is answered, the gateway is told. */
@@ -483,6 +512,7 @@ export class PendingRequestRegistry {
           reason: "expired",
           message: `No answer arrived within ${Math.round((entry.deadline - entry.openedAt) / 1000)}s`,
         });
+        this.options.onExpired?.();
       },
       Math.max(0, entry.deadline - performance.now()),
     );
@@ -497,6 +527,7 @@ export class PendingRequestRegistry {
     decision: ApprovalDecisionPayload,
     answerSurface?: SurfaceKind,
     onApplied?: () => void,
+    files?: readonly TurnFile[],
   ): void {
     const waiting = this.pending.get(requestId);
     if (waiting !== undefined) {
@@ -527,8 +558,11 @@ export class PendingRequestRegistry {
     // A stale answer never reached the engine. An unknown one may have, and
     // calling it cancelled could hide a tool that ran, so it stays answered
     // and says so.
-    const answering = entry
-      .settle(decision)
+    const answering = (
+      files === undefined
+        ? entry.settle(decision)
+        : this.withFiles(decision, files).then((told) => entry.settle(told))
+    )
       .then(
         (result): Settled =>
           result === "stale"
@@ -543,6 +577,26 @@ export class PendingRequestRegistry {
         this.poll();
       });
     this.answering.set(requestId, answering);
+  }
+
+  /** The answer with what the engine is told of the files it came with. */
+  private async withFiles(
+    decision: ApprovalDecisionPayload,
+    files: readonly TurnFile[],
+  ): Promise<ApprovalDecisionPayload> {
+    if (decision.kind !== "answered") return decision;
+    const line = await this.options
+      .filesOf?.(files)
+      .catch(() => FILES_NOT_LAID_OUT);
+    const last = decision.answers.at(-1);
+    if (line === undefined || last === undefined) return decision;
+    const free_text = [last.free_text, line]
+      .filter((text) => text !== undefined)
+      .join("\n\n");
+    return {
+      ...decision,
+      answers: [...decision.answers.slice(0, -1), { ...last, free_text }],
+    };
   }
 
   /**
@@ -648,14 +702,7 @@ export class PendingRequestRegistry {
             request.rememberOffer.length === 0
               ? {}
               : {
-                  remember_offer: request.rememberOffer.map(
-                    (rule): PendingRememberRule => ({
-                      tool_name: rule.toolName,
-                      ...(rule.ruleContent === undefined
-                        ? {}
-                        : { rule_content: rule.ruleContent }),
-                    }),
-                  ),
+                  remember_offer: request.rememberOffer.map(rememberRuleOnWire),
                 }),
             ...(request.acceptsNote === true ? { accepts_note: true } : {}),
             ...(request.classifier === undefined
@@ -855,10 +902,15 @@ export class PendingRequestRegistry {
           answer,
           input_hash,
           answer_surface,
+          files,
         } of answers) {
           if (sequence <= this.answersAfter) continue;
           this.answersAfter = sequence;
-          if (this.apply(answer, input_hash, answer_surface)) answered = true;
+          if (this.apply(answer, input_hash, answer_surface, files))
+            answered = true;
+        }
+        for (const { request_id, message } of response.cancelled ?? []) {
+          if (this.cancelled(request_id, message)) answered = true;
         }
         this.options.onPolled?.(response.control);
         if (response.control !== null) {
@@ -936,11 +988,27 @@ export class PendingRequestRegistry {
     }
   }
 
+  /**
+   * The gateway cancelled the request while the turn runs on: its callback is
+   * denied and the row settled. One handed to a park is the resumed turn's.
+   * True when a callback was waiting on it.
+   */
+  private cancelled(requestId: string, message: string): boolean {
+    if (this.parked.has(requestId)) return false;
+    if (this.pending.has(requestId)) {
+      this.close(requestId, { kind: "cancelled", reason: "refused", message });
+      return true;
+    }
+    if (this.unsettled(requestId)) this.settlements.set(requestId, CANCELLED);
+    return false;
+  }
+
   /** True when the answer reached its callback as one. */
   private apply(
     answer: PostSessionAnswerRequest,
     inputHash: string,
     surface?: SurfaceKind,
+    files?: readonly TurnFile[],
   ): boolean {
     if (this.parked.has(answer.request_id)) return false;
     const entry = this.pending.get(answer.request_id);
@@ -1018,6 +1086,8 @@ export class PendingRequestRegistry {
       answer.request_id,
       { kind: "answered", answers: answer.answers },
       surface,
+      undefined,
+      files,
     );
     return true;
   }

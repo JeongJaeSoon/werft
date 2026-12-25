@@ -227,6 +227,7 @@ describe("a DM person's standalone sessions", () => {
           ? null
           : { personUserId: person, surfaceBindingId: dmBinding },
       traceContext: null,
+      stopped: false,
     };
   };
 
@@ -262,7 +263,7 @@ describe("a DM person's standalone sessions", () => {
     const ended = await session();
     await db
       .update(sessions)
-      .set({ status: "stopped" })
+      .set({ admissionState: "closed" })
       .where(eq(sessions.id, ended));
     // A session ever linked is not standalone, parent or not: a revoked
     // link, or a closed one.

@@ -32,12 +32,19 @@ import { lockSessionForControl } from "./control-locks.ts";
 import type { SessionStopParticipation } from "./emergency-stop.ts";
 import type { HandingSessionParticipation } from "./handed-participation.ts";
 import { hasRestorePoint, restoreBaseRevision } from "./pause-policy.ts";
+import { cancelParkedRequests } from "./pending-requests.ts";
 import {
   cancelQueuedInput,
   closeSessionRow,
   resumableFromStopped,
 } from "./recovery-control.ts";
-import { recordEvent, recordStatus } from "./session-events.ts";
+import {
+  announceInputWaitEnded,
+  inputWaitBefore,
+  recordEvent,
+  recordStatus,
+  settleStatus,
+} from "./session-events.ts";
 import { recordTaskClosedReason } from "./task-fields.ts";
 
 /** Who closed it, on the session_closed event and the status event. */
@@ -125,12 +132,20 @@ export function createPostgresSessionStops(
   db: Database,
   participation: Pick<SessionStopParticipation, "queuedInputCancelled"> &
     ContextRestartParticipation &
-    HandingSessionParticipation,
+    HandingSessionParticipation & {
+      /** Takes the session's open waits back for a person; how many. */
+      waitsTakenBack(
+        tx: Database,
+        sessionId: string,
+        now: Date,
+      ): Promise<number>;
+    },
 ): SessionStops {
   if (
     typeof participation?.queuedInputCancelled !== "function" ||
     typeof participation.contextRestarted !== "function" ||
-    typeof participation.handingSessionStopped !== "function"
+    typeof participation.handingSessionStopped !== "function" ||
+    typeof participation.waitsTakenBack !== "function"
   ) {
     throw new Error("a stop of a session needs its surface's part");
   }
@@ -176,6 +191,7 @@ export function createPostgresSessionStops(
           .select({
             kind: sessionStops.kind,
             cancelled: sessionStops.cancelled,
+            waits: sessionStops.waits,
             runningTurnId: sessionStops.runningTurnId,
             ownInputOf: sessionStops.ownInputOf,
             othersWait: sessionStops.othersWait,
@@ -194,6 +210,7 @@ export function createPostgresSessionStops(
           return {
             outcome: "cancelled",
             cancelled: done.cancelled,
+            waits: done.waits,
             runningTurnId: done.runningTurnId,
             ...(done.othersWait ? { othersWait: true as const } : {}),
             closed:
@@ -224,6 +241,7 @@ export function createPostgresSessionStops(
         }
         const now = await dbNow(tx);
         const ownInputOf = writer.turnOnly();
+        const waitingBefore = await inputWaitBefore(tx, session, now);
         const cancelled = await cancelQueuedInput(tx, {
           sessionId,
           terminalReason:
@@ -299,8 +317,27 @@ export function createPostgresSessionStops(
           }
           await participation.contextRestarted(tx, { sessionId, now });
         }
+        // What it only waited for is work too: a question, answered later,
+        // or a pull request's checks would start it again.
+        const given =
+          ownInputOf === null && !closed
+            ? await cancelParkedRequests(tx, { sessionId }, now)
+            : 0;
+        await settleStatus(tx, { sessionId, now });
+        await announceInputWaitEnded(tx, {
+          sessionId,
+          waitingBefore,
+          turnRowId: null,
+          at: now,
+        });
+        const waits =
+          Number(handedOnStopped) +
+          (ownInputOf === null
+            ? given + (await participation.waitsTakenBack(tx, sessionId, now))
+            : 0);
         const result = {
           cancelled: cancelled.length,
+          waits,
           runningTurnId:
             running === undefined ? null : String(running.sequence),
         };
@@ -312,12 +349,12 @@ export function createPostgresSessionStops(
           ...restarted,
           ownInputOf,
           othersWait,
+          askedBy: input.principal.actor?.userId ?? null,
         });
         return {
           outcome: "cancelled",
           ...result,
           ...(othersWait ? { othersWait } : {}),
-          ...(handedOnStopped ? { handedOnStopped } : {}),
           closed,
         };
       });

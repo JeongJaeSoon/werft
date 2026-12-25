@@ -6,13 +6,20 @@ import type {
 } from "@werft-ai/contracts";
 import type { EgressAllowRequestStore, Principal } from "@werft-ai/platform";
 import { and, asc, eq, inArray, type SQL, sql } from "drizzle-orm";
-import { lockManager, userDisplayName } from "../access-control/index.ts";
+import {
+  actorMayManage,
+  lockManager,
+  lockPeople,
+  presentTeamSince,
+  userDisplayName,
+} from "../access-control/index.ts";
 import { unarchivedAgents } from "../agents/index.ts";
 import {
   decodeCreatedAtCursor,
   encodeCreatedAtCursor,
   rethrowCursorCastError,
 } from "../cursors.ts";
+import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
   egressAllowRequestAgents,
@@ -25,6 +32,7 @@ import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 import { placedFor, plainAllow } from "./egress-bundle-match.ts";
 import { createPostgresEgressDenialRead } from "./egress-denials.ts";
 import { addEgressDestination, egressBlocked } from "./egress-destinations.ts";
+import { lockInstallationConfig } from "./installation-config-lock.ts";
 
 // Requests to allow a host:port the workspace's agents were refused. One open
 // request per address (a partial unique index), each agent's ask a row of its
@@ -62,20 +70,30 @@ class Refused extends Error {
   }
 }
 
+/** An agent, and from when its asks are read. */
+type Asker = { agentId: string; since: SQL };
+const askerOf = (agentId: string, presentTeamOnly = false): Asker => ({
+  agentId,
+  since: presentTeamOnly
+    ? presentTeamSince(sql`${agentId}::uuid`)
+    : sql`'-infinity'`,
+});
+const askedBy = (requestId: SQL, { agentId, since }: Asker) =>
+  sql`EXISTS (SELECT 1 FROM ${egressAllowRequestAgents} ra WHERE ra.request_id = ${requestId} AND ra.agent_id = ${agentId}::uuid AND ra.created_at >= ${since})`;
+
 /**
  * The requests `where` picks, the latest asked first, each with the agents'
  * asks and the latest earlier request for the same address that was
- * returned. With `agentId`, only that agent's ask, and only a returned
+ * returned. With `asker`, only that agent's ask, and only a returned
  * request that agent asked: another agent's reason is not its admins' to read.
  */
 async function readRequests(
   db: Database,
-  input: { workspaceId: string; where: SQL; agentId?: string; limit: number },
+  input: { workspaceId: string; where: SQL; asker?: Asker; limit: number },
 ): Promise<{ items: EgressAllowRequest[]; rows: RequestRow[] }> {
+  const { asker } = input;
   const askedByAgent =
-    input.agentId === undefined
-      ? sql``
-      : sql`AND EXISTS (SELECT 1 FROM ${egressAllowRequestAgents} pa WHERE pa.request_id = p.id AND pa.agent_id = ${input.agentId}::uuid)`;
+    asker === undefined ? sql`` : sql`AND ${askedBy(sql`p.id`, asker)}`;
   const rows = rowsOf<RequestRow>(
     await db
       .execute(
@@ -125,9 +143,9 @@ async function readRequests(
           egressAllowRequestAgents.requestId,
           rows.map((row) => row.id),
         ),
-        input.agentId === undefined
+        asker === undefined
           ? undefined
-          : eq(egressAllowRequestAgents.agentId, input.agentId),
+          : eq(egressAllowRequestAgents.agentId, asker.agentId),
       ),
     )
     .orderBy(
@@ -188,12 +206,12 @@ async function oneRequest(
   db: Database,
   workspaceId: string,
   id: string,
-  agentId?: string,
+  asker?: Asker,
 ): Promise<EgressAllowRequest> {
   const { items } = await readRequests(db, {
     workspaceId,
     where: sql`r.id = ${id}::uuid`,
-    ...(agentId === undefined ? {} : { agentId }),
+    ...(asker === undefined ? {} : { asker }),
     limit: 1,
   });
   const [request] = items;
@@ -266,6 +284,101 @@ const lockedOpen = async (
       .for("update")
   )[0] ?? null;
 
+const openAsksOf = (db: Database, agentId: string, which?: SQL) =>
+  db
+    .select({
+      id: egressAllowRequests.id,
+      host: egressAllowRequests.host,
+      port: egressAllowRequests.port,
+      requestedByUserId: egressAllowRequestAgents.requestedByUserId,
+      askedAt: egressAllowRequestAgents.createdAt,
+    })
+    .from(egressAllowRequests)
+    .innerJoin(
+      egressAllowRequestAgents,
+      eq(egressAllowRequestAgents.requestId, egressAllowRequests.id),
+    )
+    .where(
+      and(
+        eq(egressAllowRequestAgents.agentId, agentId),
+        eq(egressAllowRequests.state, "open"),
+        which,
+      ),
+    )
+    .$dynamic();
+
+/** How many open requests a change of the agent's managing team cancels. */
+export const countAddressRequests = async (db: Database, agentId: string) =>
+  (await openAsksOf(db, agentId)).length;
+
+export type CancelledAddressRequest = {
+  id: string;
+  host: string;
+  port: number;
+  /** Null once the account is gone. */
+  requestedByUserId: string | null;
+};
+
+/**
+ * Cancels what the agent asked for (`which` narrows it), as its managing team
+ * changes; the caller holds the agent's row, so none is asked meanwhile. A
+ * request other agents asked too stays open for them: this agent's ask goes to
+ * a cancelled one of its own. One allowed or returned before this gets its
+ * lock stands. `userId` is who changed the team, null when not known.
+ */
+export async function cancelAddressRequests(
+  tx: Database,
+  by: { workspaceId: string; agentId: string; userId: string | null },
+  which?: SQL,
+): Promise<CancelledAddressRequest[]> {
+  const asks = await openAsksOf(tx, by.agentId, which)
+    .orderBy(asc(egressAllowRequests.id))
+    .for("update", { of: egressAllowRequests });
+  const askers = await agentIdsOf(
+    tx,
+    asks.map((ask) => ask.id),
+  );
+  const cancelled = {
+    state: "cancelled" as const,
+    decidedByUserId: by.userId,
+    decidedAt: DB_NOW,
+  };
+  const closed: CancelledAddressRequest[] = [];
+  for (const { askedAt, ...ask } of asks) {
+    const shared = askers.some(
+      ({ requestId, agentId }) =>
+        requestId === ask.id && agentId !== by.agentId,
+    );
+    const id = shared ? randomUUID() : ask.id;
+    if (shared) {
+      await tx.insert(egressAllowRequests).values({
+        id,
+        workspaceId: by.workspaceId,
+        host: ask.host,
+        port: ask.port,
+        createdAt: askedAt,
+        ...cancelled,
+      });
+      await tx
+        .update(egressAllowRequestAgents)
+        .set({ requestId: id })
+        .where(
+          and(
+            eq(egressAllowRequestAgents.requestId, ask.id),
+            eq(egressAllowRequestAgents.agentId, by.agentId),
+          ),
+        );
+    } else {
+      await tx
+        .update(egressAllowRequests)
+        .set(cancelled)
+        .where(eq(egressAllowRequests.id, id));
+    }
+    closed.push({ ...ask, id });
+  }
+  return closed;
+}
+
 export function createPostgresEgressAllowRequestStore(
   db: Database,
 ): EgressAllowRequestStore {
@@ -273,8 +386,20 @@ export function createPostgresEgressAllowRequestStore(
     create(input) {
       const ws = input.workspaceId.toLowerCase();
       const agentId = input.agentId.toLowerCase();
+      const asker = askerOf(agentId, input.presentTeamOnly);
       return db.transaction(async (tx) => {
-        if (!(await unarchivedAgents(tx, ws, [agentId])).has(agentId)) {
+        // Held with the agent's row, which a change of its managing team
+        // holds too: that change cancels this ask, or this is refused.
+        const people = await lockPeople(tx, ws, [input.actorUserId]);
+        const actor = {
+          workspaceId: ws,
+          userId: input.actorUserId,
+          principal: input.principal,
+        };
+        if (
+          (await actorMayManage(tx, actor, people, agentId)) !== "yes" ||
+          !(await unarchivedAgents(tx, ws, [agentId])).has(agentId)
+        ) {
           return { outcome: "agent_not_found" as const };
         }
         if (await egressBlocked(tx, ws, agentId, input.host, input.port)) {
@@ -305,11 +430,23 @@ export function createPostgresEgressAllowRequestStore(
         const refusals = await createPostgresEgressDenialRead(tx).summaries({
           workspaceId: ws,
           agentId,
+          presentTeamOnly: input.presentTeamOnly ?? false,
           address: { host: input.host, port: input.port },
           limit: 1,
         });
         const line = refusals?.items[0];
         if (line === undefined) return { outcome: "not_denied" as const };
+        // An ask from before the present team came is not its own. It is
+        // cancelled here, should the change of team not have done so.
+        const [stale] = await cancelAddressRequests(
+          tx,
+          { workspaceId: ws, agentId, userId: null },
+          and(
+            eq(egressAllowRequests.host, input.host),
+            eq(egressAllowRequests.port, input.port),
+            sql`${egressAllowRequestAgents.createdAt} < ${presentTeamSince(sql`${agentId}::uuid`)}`,
+          ),
+        );
         // A request opened by another transaction is waited on and joined;
         // one closed under us leaves room for a new one.
         let open: { id: string } | null = null;
@@ -342,13 +479,16 @@ export function createPostgresEgressAllowRequestStore(
             lastDeniedAt: new Date(line.last_denied_at),
             recordedDeniedTurns: line.denied_turns,
             deniedMethods: line.methods?.length ? line.methods : null,
+            // Not the transaction's start: it may have waited for a change
+            // of the agent's managing team, and is asked after it.
+            createdAt: DB_NOW,
           })
           .onConflictDoNothing()
           .returning({ agentId: egressAllowRequestAgents.agentId });
         if (asked.length === 0) {
           return {
             outcome: "already_requested" as const,
-            request: await oneRequest(tx, ws, open.id, agentId),
+            request: await oneRequest(tx, ws, open.id, asker),
           };
         }
         await writeSucceededReceipt(tx, input.principal, {
@@ -364,11 +504,12 @@ export function createPostgresEgressAllowRequestStore(
             first_denied_at: line.first_denied_at,
             last_denied_at: line.last_denied_at,
             recorded_denied_turns: line.denied_turns,
+            ...(stale && { cancelled_request_id: stale.id }),
           },
         });
         return {
           outcome: created ? ("created" as const) : ("joined" as const),
-          request: await oneRequest(tx, ws, open.id, agentId),
+          request: await oneRequest(tx, ws, open.id, asker),
         };
       });
     },
@@ -382,15 +523,17 @@ export function createPostgresEgressAllowRequestStore(
       ) {
         return null;
       }
+      const asker =
+        agentId === undefined
+          ? undefined
+          : askerOf(agentId, input.presentTeamOnly);
       const cursor = input.cursor ? decodeCreatedAtCursor(input.cursor) : null;
       const where = sql.join(
         [
           sql`true`,
           input.state === "open" ? sql`r.state = 'open'` : undefined,
           input.state === "closed" ? sql`r.state <> 'open'` : undefined,
-          agentId === undefined
-            ? undefined
-            : sql`EXISTS (SELECT 1 FROM ${egressAllowRequestAgents} a WHERE a.request_id = r.id AND a.agent_id = ${agentId}::uuid)`,
+          asker === undefined ? undefined : askedBy(sql`r.id`, asker),
           cursor === null
             ? undefined
             : sql`(r.created_at, r.id) < (${cursor.created_at}::timestamptz, ${cursor.id}::uuid)`,
@@ -400,7 +543,7 @@ export function createPostgresEgressAllowRequestStore(
       const { items, rows } = await readRequests(db, {
         workspaceId: ws,
         where,
-        ...(agentId === undefined ? {} : { agentId }),
+        ...(asker === undefined ? {} : { asker }),
         limit: input.limit + 1,
       });
       const last = rows[input.limit - 1];
@@ -449,9 +592,7 @@ export function createPostgresEgressAllowRequestStore(
         return await db.transaction(async (tx) => {
           // Taken before the request row, as a direct add takes it before
           // anything: the add below takes it again.
-          await tx.execute(
-            sql`SELECT pg_advisory_xact_lock(hashtext('installation_config'))`,
-          );
+          await lockInstallationConfig(tx);
           if (!(await lockManager(tx, ws, input.actorUserId))) {
             return { outcome: "actor_inactive" as const };
           }

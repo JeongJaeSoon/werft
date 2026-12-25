@@ -720,6 +720,7 @@ describe("createTopicSessionChecks", () => {
               row.readInternal = true;
               return true;
             },
+            readTooMuch: async () => false,
           },
         } as unknown as Parameters<typeof createConversationReadTools>[0]);
         state.sharing = during;

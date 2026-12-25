@@ -21,6 +21,7 @@ const WORKER_ROUTE_RANKS: Record<WorkerProtocolRoute, LineRank> = {
   "/workspace-stamp": "finishing",
   "/memory-files": "other",
   "/memory-harvest": "other",
+  "/session-file": "other",
   "/restore-plan": "other",
   "/ready": "other",
   "/session-allow": "finishing",

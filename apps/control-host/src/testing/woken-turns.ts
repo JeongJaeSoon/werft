@@ -27,6 +27,7 @@ import {
   slackConversationTasks,
   slackMentionTurnEndings,
 } from "../slack/main.ts";
+import { wireAuthorization } from "../wiring/authorization.ts";
 import { testCatalog } from "./catalog.ts";
 import { releaseOnConnection } from "./releases.ts";
 
@@ -293,6 +294,13 @@ export async function wokenTurnWorld(
         catalog,
         slack: {} as never,
         botToken: async () => "bot-token-for-tests",
+        authorization: wireAuthorization({
+          db,
+          apiUrl: "http://slack.invalid/api",
+          appStore: {} as never,
+          secrets: () => ({}) as never,
+          logger,
+        }).authorization,
         logger,
         tasks: tasks(),
         limit: 10,

@@ -1,8 +1,9 @@
 import { expect, test } from "bun:test";
-import type {
-  AdmissionState,
-  SessionAction,
-  SessionDetail,
+import {
+  type AdmissionState,
+  isCutOffTurnReason,
+  type SessionAction,
+  type SessionDetail,
 } from "@werft-ai/contracts";
 import {
   ADMISSION_EVENTS,
@@ -138,6 +139,17 @@ const seen = ({ to, refused, receipts, told }: Observed) => ({
   told,
 });
 
+/** What a session that takes input reads as, by its turns alone. */
+const statusOf = (turns: Observed["standing"]["turns"]) => {
+  const has = (status: string) => turns.some((turn) => turn.status === status);
+  if (has("running")) return "running";
+  if (has("queued")) return "queued";
+  const last = turns.filter((turn) => turn.status !== "cancelled").at(-1);
+  return last?.status === "failed" && !isCutOffTurnReason(last.reason)
+    ? "failed"
+    : "idle";
+};
+
 test("every event on every state does what the table says, and every case of the table is met", async () => {
   const lifecycle = await sessionLifecycle(await migratedPGlite());
   const wrong: unknown[] = [];
@@ -177,6 +189,21 @@ test("every event on every state does what the table says, and every case of the
         }
         if (observed.openInterrupt) {
           wrong.push({ where, cell, got: "an interrupt outlives its turn" });
+        }
+        const { status, said, turns, workerWanted } = observed.standing;
+        const reads = statusOf(turns);
+        if (
+          observed.to === "active" &&
+          (status !== reads ||
+            // A session just made has told its stream nothing yet.
+            (said ?? reads) !== reads ||
+            (workerWanted && reads !== "queued"))
+        ) {
+          wrong.push({ where, cell, reads, standing: observed.standing });
+        }
+        // Whether its work went through is a person's to say.
+        if (observed.to === "recovery_required" && status === "idle") {
+          wrong.push({ where, cell, got: "idle before a person decided" });
         }
         if (observed.wokeForTurn !== observed.turnEnded) {
           wrong.push({ where, cell, got: "woke", wakes: observed.wokeForTurn });

@@ -495,7 +495,7 @@ describe.each(ENGINES)("the deployment welcome on %s", (engine) => {
         method: "chat.postMessage",
         channelId: channel,
         threadTs: null,
-        text: slackWelcomeText("Notes"),
+        text: slackWelcomeText("Notes", false),
       }),
     ]);
     // No thread, so no thread status to clear.

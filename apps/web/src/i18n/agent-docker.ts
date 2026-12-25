@@ -1,18 +1,20 @@
+import { DOCKER_ON_NOT_YET } from "@werft-ai/core";
+
 export const agentDockerKo = {
   "agent.docker.title": "Docker",
   "agent.docker.description":
-    "저장소의 .werft/config.yaml이 Docker를 켜면 그 저장소의 세션에서 Docker를 씁니다. 막으면 파일 설정과 관계없이 쓰지 않습니다.",
+    "저장소의 .werft/config.yaml이 Docker를 켤 때 따를지 막을지 정합니다. 막으면 파일 설정과 관계없이 쓰지 않습니다. ‘저장소 설정을 따름’을 고르면, Docker를 제공하는 설치에서 저장소 파일이 Docker를 켠 세션은 전용 VM에서 뜨고, 그 세션의 도구는 세션 자격을 읽을 수 있습니다. 진짜 키와 비밀의 진짜 값은 세션 밖에 있습니다.",
   "agent.docker.repository": "저장소 설정을 따름",
   "agent.docker.blocked": "막음",
   "agent.docker.confirm": "이 에이전트에서 Docker를 막을까요?",
   "agent.docker.effect":
     "실행 중인 세션은 다음에 다시 열 때부터 Docker 없이 시작합니다.",
   "agent.docker.block": "막기",
-  "agent.docker.unavailable": "이 설치는 아직 Docker를 제공하지 않습니다.",
+  "agent.docker.unavailable": DOCKER_ON_NOT_YET.ko,
   "agent.docker.unknown": "저장소 설정을 확인할 수 없음",
   "agent.docker.none": "꺼짐 (Docker가 필요한 저장소 없음)",
   "agent.docker.on": "켜짐 ({names} 저장소의 설정 파일)",
-  "agent.docker.off": "꺼짐 (관리자가 막음)",
+  "agent.docker.off": "꺼짐 (에이전트 관리자나 어드민이 막음)",
   "agent.docker.notInstalled": "꺼짐",
   "agent.docker.requested": "Docker가 필요한 저장소 · {names}",
   "agent.docker.list": "저장소별 설정",
@@ -33,18 +35,18 @@ export const agentDockerKo = {
 export const agentDockerEn: Record<keyof typeof agentDockerKo, string> = {
   "agent.docker.title": "Docker",
   "agent.docker.description":
-    "Sessions use Docker when the repository requests it in .werft/config.yaml. Blocking Docker overrides the file.",
+    'Choose whether the agent follows a repository that turns Docker on in .werft/config.yaml. Blocking Docker overrides the file. With "Follow repository settings", on an installation that provides Docker, a session whose repository file turns Docker on starts in a dedicated VM, and its tools can read its session credentials. Real keys and the real values of secrets stay outside the session.',
   "agent.docker.repository": "Follow repository settings",
   "agent.docker.blocked": "Block Docker",
   "agent.docker.confirm": "Block Docker for this agent?",
   "agent.docker.effect":
     "Running sessions will start without Docker the next time they reopen.",
   "agent.docker.block": "Block",
-  "agent.docker.unavailable": "This installation does not provide Docker yet.",
+  "agent.docker.unavailable": DOCKER_ON_NOT_YET.en,
   "agent.docker.unknown": "Repository settings unavailable",
   "agent.docker.none": "Off (no repository requests Docker)",
   "agent.docker.on": "On (requested by {names})",
-  "agent.docker.off": "Off (blocked by an administrator)",
+  "agent.docker.off": "Off (blocked by an agent admin or an admin)",
   "agent.docker.notInstalled": "Off",
   "agent.docker.requested": "Repositories requesting Docker · {names}",
   "agent.docker.list": "Repository settings",
@@ -66,18 +68,18 @@ export const agentDockerEn: Record<keyof typeof agentDockerKo, string> = {
 export const agentDockerJa: Record<keyof typeof agentDockerKo, string> = {
   "agent.docker.title": "Docker",
   "agent.docker.description":
-    "リポジトリの .werft/config.yaml で Docker を有効にすると、そのリポジトリのセッションで Docker を使います。禁止するとファイルの設定にかかわらず使いません。",
+    "リポジトリの .werft/config.yaml が Docker を有効にしたとき、従うか禁止するかを決めます。禁止するとファイルの設定にかかわらず使いません。「リポジトリの設定に従う」を選ぶと、Docker を提供する環境では、リポジトリのファイルが Docker を有効にしたセッションは専用 VM で起動し、そのセッションのツールはセッションの認証情報を読めます。本物のキーと秘密の本当の値はセッションの外にあります。",
   "agent.docker.repository": "リポジトリの設定に従う",
   "agent.docker.blocked": "禁止する",
   "agent.docker.confirm": "このエージェントで Docker を禁止しますか？",
   "agent.docker.effect":
     "実行中のセッションは次に開くときから Docker なしで起動します。",
   "agent.docker.block": "禁止",
-  "agent.docker.unavailable": "この環境ではまだ Docker を利用できません。",
+  "agent.docker.unavailable": DOCKER_ON_NOT_YET.ja,
   "agent.docker.unknown": "リポジトリの設定を確認できません",
   "agent.docker.none": "オフ（Docker が必要なリポジトリなし）",
   "agent.docker.on": "オン（{names} の設定ファイル）",
-  "agent.docker.off": "オフ（管理者が禁止）",
+  "agent.docker.off": "オフ（エージェント管理者か管理者が禁止）",
   "agent.docker.notInstalled": "オフ",
   "agent.docker.requested": "Docker が必要なリポジトリ · {names}",
   "agent.docker.list": "リポジトリごとの設定",

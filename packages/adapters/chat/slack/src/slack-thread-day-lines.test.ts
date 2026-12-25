@@ -33,10 +33,25 @@ describe("unheardMentionNotice", () => {
   const open = { agentActive: true, channelState: "active" };
   const ready = { mode: "on", status: "ready" };
 
-  test("a DM tells only that its setting is off", () => {
+  test("a DM tells that its setting is off, else the stop a channel is told", () => {
+    const paused = { ...open, agentActive: false };
     expect(
-      unheardMentionNotice(true, "drop", open, { ...ready, mode: "off" }),
+      unheardMentionNotice(true, "lifecycle_stopped", paused, {
+        ...ready,
+        mode: "off",
+      }),
     ).toBe("dmOff");
+    expect(unheardMentionNotice(true, "lifecycle_stopped", paused, ready)).toBe(
+      "agentInactive",
+    );
+    expect(
+      unheardMentionNotice(
+        true,
+        "lifecycle_stopped",
+        { ...paused, workspaceStopped: true },
+        ready,
+      ),
+    ).toBe("workspaceStopped");
     expect(
       unheardMentionNotice(true, "lifecycle_stopped", open, ready),
     ).toBeUndefined();

@@ -63,9 +63,16 @@ export const TURN_PERMISSION_REVOKED_REASON = "permission_revoked";
  */
 export const TURN_SOURCE_DELETED_REASON = "source_deleted";
 
+/**
+ * The terminal reason of a turn, running or still queued, of a person who was
+ * disabled.
+ */
+export const TURN_REQUESTER_DISABLED_REASON = "requester_disabled";
+
 /** What the platform itself interrupts a running turn for. */
 export type PlatformInterruptReason =
   | typeof TURN_PERMISSION_REVOKED_REASON
+  | typeof TURN_REQUESTER_DISABLED_REASON
   | typeof TURN_SOURCE_DELETED_REASON;
 
 /**
@@ -130,6 +137,14 @@ export const BEFORE_INPUT_TURN_REASONS = [
  * answer resumes from, so it is only ever an `interrupted` turn with one.
  */
 export const TURN_INPUT_WAIT_PARKED_REASON = "input_wait_parked";
+
+/**
+ * The terminal reason of a turn its worker interrupted because a request it
+ * held live, having no checkpoint to park on, expired unanswered: the model
+ * is not left to go on without the answer. Nothing of it stays open; a
+ * person's next message carries the session on.
+ */
+export const TURN_INPUT_WAIT_EXPIRED_REASON = "input_wait_expired";
 
 /**
  * Why the platform asks a running turn to stop between two model requests:

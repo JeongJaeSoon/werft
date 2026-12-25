@@ -4,6 +4,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import type {
   AgentId,
   RequesterAuth,
+  SessionId,
   WaitId,
   WebSessionId,
 } from "@werft-ai/contracts";
@@ -13,14 +14,18 @@ import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresAgentEmergencyStopStore } from "../agents/agent-emergency-stop.ts";
 import { createPostgresWorkspaceEmergencyStopStore } from "../agents/workspace-emergency-stop.ts";
-import { createPostgresWaitReadStore, runWaitWakes } from "../index.ts";
+import {
+  createPostgresSessionControl,
+  createPostgresWaitReadStore,
+  runWaitWakes,
+} from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { agentWaits, memberships, slackOutbox } from "../schema.ts";
 import { createPostgresSurfaceBindingStore } from "../surface/surface-bindings.ts";
 import { idOf, person } from "../testing/people.ts";
 import { fixtureSessionThread } from "../testing/session-thread.ts";
-import { sendInput } from "../testing/sessions.ts";
+import { resumedSession, sendInput } from "../testing/sessions.ts";
 import { makeFixtureRelease, releaseAgent } from "../testing/spec-pins.ts";
 import {
   armedWait,
@@ -369,6 +374,91 @@ describe("who has a stopped wait go on", () => {
     expect(await waitOf(id)).toMatchObject(STOPPED);
     await goesOn();
     expect((await wake()).waiting).toBe(1);
+  });
+
+  test("a person who resumes the session does, but not by a resume from before the last stop", async () => {
+    const id = await armedWait(db, world);
+    await stopped();
+    await lifted();
+    await resumedSession(db, world.asker, world.sessionId);
+    await stopped("workspace");
+    await lifted("workspace");
+    expect(await wake()).toEqual(NOTHING);
+    expect(await waitOf(id)).toMatchObject(STOPPED);
+    await resumedSession(db, world.asker, world.sessionId);
+    expect((await wake()).waiting).toBe(1);
+  });
+
+  test.each([
+    ["the platform's retry", "retry"],
+    ["a rerun by start_fresh", "rerun"],
+    ["a turn that carries a park on", "park"],
+  ])(
+    "not a message from before that runs again since: %s",
+    async (_name, how) => {
+      const id = await armedWait(db, world);
+      await stopped();
+      await lifted();
+      await goesOn();
+      const [before, again] = await turnsOf(db, world.sessionId);
+      if (before === undefined || again === undefined) throw new Error("turns");
+      if (how === "park") {
+        await db
+          .insert(schema.turnContinuations)
+          .values({ turnId: again.id, parkedTurnId: before.id });
+      } else {
+        await db
+          .update(schema.turns)
+          .set(
+            how === "retry"
+              ? { prependSkipReason: "retry", prependedTurn: 1 }
+              : { resultJson: { operator_decision: { rerun_turn: 2 } } },
+          )
+          .where(eq(schema.turns.id, how === "retry" ? again.id : before.id));
+      }
+      expect(await wake()).toEqual(NOTHING);
+      expect(await waitOf(id)).toMatchObject(STOPPED);
+    },
+  );
+
+  test("whoever starts the session's lost turn over does, not whose turn it was", async () => {
+    const asker = await colleague();
+    const held: { by: Caller; sessionId: SessionId; id: WaitId }[] = [];
+    for (const by of [asker, await colleague()]) {
+      const sessionId = await waitSession(db, { ...world, asker });
+      const place = { sessionId, armedTurnSequence: 1 };
+      held.push({ by, sessionId, id: await armedWait(db, world, { place }) });
+    }
+    await stopped();
+    await lifted();
+    for (const { by, sessionId } of held) {
+      await endTurn(db, sessionId, 1, "outcome_unknown");
+      const [lost] = await db
+        .update(schema.sessions)
+        .set({ admissionState: "recovery_required", status: "failed" })
+        .where(eq(schema.sessions.id, sessionId))
+        .returning({ revision: schema.sessions.revision });
+      const decided = await createPostgresSessionControl(
+        db,
+      ).decideRecoveryAtomic({
+        principal: { ...by, ownerId: asker.ownerId },
+        sessionId,
+        idempotencyKey: randomUUID(),
+        payloadHash: randomUUID(),
+        decision: {
+          decision: "start_fresh",
+          expected_revision: lost?.revision as number,
+          reason: "go on",
+        },
+        now: new Date(),
+      });
+      expect(decided.outcome).toBe("accepted");
+      await endTurn(db, sessionId, 2, "completed");
+    }
+    await leaves(asker);
+    expect((await wake()).waiting).toBe(1);
+    const states = held.map(async ({ id }) => (await waitOf(id)).state);
+    expect(await Promise.all(states)).toEqual(["held", "waiting"]);
   });
 
   test("the turn they called may set the same wait again, and it goes on by itself", async () => {

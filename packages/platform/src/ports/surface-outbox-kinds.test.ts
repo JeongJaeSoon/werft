@@ -40,6 +40,7 @@ test("the kind table sends a notice by Notifiable, a decision request by Approva
     "look_around_proposal",
     "budget_notice",
     "handoff_line",
+    "finish_dm",
   ]);
 });
 
@@ -62,6 +63,7 @@ test("Werft's own lines look like notices; answers, cards, a person's words and 
     "listen_change",
     "budget_notice",
     "handoff_line",
+    "finish_dm",
   ]);
   // A single line of an answer kind is marked on its body.
   expect(
@@ -95,5 +97,6 @@ test("a person's words, a reaction, a routine's line, a budget line and a line o
     "listen_change",
     "budget_notice",
     "handoff_line",
+    "finish_dm",
   ]);
 });

@@ -39,7 +39,7 @@ If your installation previously used environment-variable Google sign-in, read [
 
 ### 1. Create the provider [#1-공급자-만들기]
 
-1. Sign in as an admin and open **Settings > Organization > Login**.
+1. Sign in as the primary owner and open **Settings > Organization > Login**.
 2. Choose **Add login service** and enter **Name** (button label, up to 64 characters) and **Issuer** (exact string from the IdP, including or omitting any trailing `/`).
 3. Choose **Create**. The server immediately validates `<issuer>/.well-known/openid-configuration`; if invalid, nothing is created and the reason is displayed ([Configuration document problems](/run-server/self-hosting/reference/sso-providers#설정-문서의-문제)).
 4. Once validated, a disabled provider is created in **Draft** state and its detail screen opens.
@@ -131,10 +131,15 @@ Allowed domains and **Verified email** still apply to invite sign-up. A provider
 
 ### 8. Link and unlink accounts [#8-계정-연결과-끊기]
 
-When the IdP's proven email matches a werft account's email, signing in once links it automatically. To link an account with a different email or to unlink a method, use **My account > Sign-in methods** (`/account#login-methods`) in the console. The screen calls the `/v1/auth/me/login-methods` API.
+When the IdP's proven email matches a werft account's email, signing in once links it automatically. A method linked that way is **not confirmed**. To confirm it, sign in with your original method, unlink it, and link it again with **Connect** on the same screen. To link an account with a different email or to unlink a method, use **My account > Sign-in methods** (`/account#login-methods`) in the console. The screen calls the `/v1/auth/me/login-methods` API.
 
-- Choose **Connect** and sign in at the IdP to link that provider account even if the email differs; you return to the same screen (the provider's allowed domains and **Verified email** rules still apply). Over the API, start with `POST /v1/auth/me/login-methods/{provider_id}/link/start`.
+- **Connect** first confirms it is you. If you have a password, you enter it; if not, you sign in again at the provider this session was signed in with. Then sign in at the IdP you are connecting to link that provider account even if the email differs; you return to the same screen (the provider's allowed domains and **Verified email** rules still apply). A wrong password, signing in again with another account, or coming back on an earlier sign-in links nothing.
+- Linking still works when your original provider gives no proof that you just signed in (`auth_time`). A method linked this way is marked **not confirmed**: it signs you in, but cannot confirm it is you when you transfer the primary owner role. To confirm it, [make the original provider give the proof](/run-server/self-hosting/reference/sso-providers#reauth), then unlink it and link it again.
+- Every method linked to an existing account before this feature is **not confirmed**. A password, and the method the account was first made with, are confirmed.
+- A session signed in with a method that is **not confirmed** can unlink that method alone. To unlink another, sign in with your original method (`403`, `method_unconfirmed`).
+- Over the API, send `current_password` to `POST /v1/auth/me/login-methods/{provider_id}/link/start` if you have a password. If not, send `POST /v1/auth/me/reauth/start` with `action.kind` set to `link_login_method`.
 - Linking and unlinking work only within 10 minutes of signing in (sign in again if expired). Each provider account links to one user, and each user links at most one account per provider.
+- When a method is linked or unlinked, that account's console shows a notice at the top for 14 days. This includes a method linked automatically because the email matched. Each login closes the notice for itself. With the [Werft app](/integrations/slack#werft-app) installed and your Slack account linked, you also get a Slack DM.
 - You cannot unlink your last usable sign-in method (disabled providers do not count). Unlinking ends all sessions created with that method.
 - Unlinking your password deletes it and you cannot set one again yourself (an operator can restore an admin's password with `reset-password` in [Recover sign-in](/run-server/self-hosting/recover#2-로그인-복구-sso-장애)).
 
@@ -144,7 +149,7 @@ Installations that used `GOOGLE_OIDC_*` environment variables do not migrate set
 
 1. Stop all older API processes before starting the new version.
 2. Remove `GOOGLE_OIDC_CLIENT_ID`, `GOOGLE_OIDC_CLIENT_SECRET`, `GOOGLE_OIDC_REDIRECT_URI`, `GOOGLE_OIDC_ISSUER`, `GOOGLE_OIDC_ALLOWED_DOMAINS`, and `GOOGLE_OIDC_JIT` from your env file or values (ignored if left), and add `CONSOLE_ORIGIN` if missing.
-3. Sign in as a password-enabled admin and register Google from [step 1](#1-공급자-만들기) using issuer `https://accounts.google.com`.
+3. Sign in as the primary owner, with a password set, and register Google from [step 1](#1-공급자-만들기) using issuer `https://accounts.google.com`.
 4. In the Google Cloud Console OAuth client, replace the old redirect URI (`…/auth/google/callback`) with the new Redirect URI shown on screen (the same OAuth client can be reused).
 5. Reapply your old `GOOGLE_OIDC_ALLOWED_DOMAINS` and `GOOGLE_OIDC_JIT` rules in [step 6](#6-누가-들어올-수-있나), then test and enable.
 
@@ -162,9 +167,9 @@ Closing password sign-in requires all three conditions below (otherwise the butt
 | --- | --- |
 | At least one provider is enabled | `no_provider` |
 | Emergency admin is set and can currently sign in with a password | `no_emergency_admin` |
-| Acting admin is the emergency admin or linked to an enabled provider | `locks_out_actor` |
+| The primary owner closing it is the emergency admin or linked to an enabled provider | `locks_out_actor` |
 
-If the acting admin is not yet linked to an enabled provider, connect it in **My account > Sign-in methods** (when the email matches, signing in once with that provider links it too). Closing immediately ends all password sessions except the emergency admin's, and changing the emergency admin while closed ends the previous emergency admin's password sessions.
+If the primary owner closing it is not yet linked to an enabled provider, connect it in **My account > Sign-in methods** (when the email matches, signing in once with that provider links it too). Closing immediately ends all password sessions except the emergency admin's, and changing the emergency admin while closed ends the previous emergency admin's password sessions.
 
 | Action | Result while password sign-in is closed |
 | --- | --- |
@@ -193,10 +198,10 @@ Expected response: `{"password":"on","providers":[{"id":"<provider-id>","display
 - **Discovery issuer mismatch**: Enter the issuer verbatim from the IdP, including trailing `/` or tenant segments ([Provider-specific values](/run-server/self-hosting/reference/sso-providers#공급자별-값)).
 - **IdP rejects redirect URI mismatch**: Match the IdP app's redirect URI with **Redirect URI** on screen (deleting and recreating a provider changes its id and URL).
 - **Test reason code `code_refused`**: The IdP token endpoint rejected code exchange. Verify client ID, client secret, **Client authentication method**, redirect URI, and IdP logs.
-- **Sign-in `401` ("Could not sign in with this account — …")**: No linked account, invite, or sign-up rule matched, or auto-linking was refused because the IdP did not prove the address (`email_verified` not `true` or Google `hd` mismatch). Have an admin run test sign-in with that account to inspect "If this account signs in" and the reason code.
+- **Sign-in `401` ("Could not sign in with this account — …")**: No linked account, invite, or sign-up rule matched, or auto-linking was refused because the IdP did not prove the address (`email_verified` not `true` or Google `hd` mismatch). Have the primary owner start a test sign-in and sign in with that account to inspect "If this account signs in" and the reason code.
 - **Sign-in `403` ("This account cannot sign in — …")**: The email domain is outside allowed domains.
 - **Post-IdP `503` ("Server is not responding — …")**: The API could not reach the IdP, received an IdP error, or blocked the IdP address. Run test sign-in to check the `provider_` reason code.
-- **`409 LOGIN_LINK_REQUIRED`**: Another account from the same provider is already linked to that email, or the IdP's proven email differs from the invite email. Sign in with the originally linked method, then connect the account in **My account > Sign-in methods** (disconnect first if another account of the same provider is linked). If you cannot sign in that way, have an admin [reopen password sign-in](#되돌리기).
+- **`409 LOGIN_LINK_REQUIRED`**: Another account from the same provider is already linked to that email, or the IdP's proven email differs from the invite email. Sign in with the originally linked method, then connect the account in **My account > Sign-in methods** (disconnect first if another account of the same provider is linked). If you cannot sign in that way, have the primary owner [reopen password sign-in](#되돌리기).
 - **Buttons on the sign-in methods screen are disabled, or the link/unlink API returns `403` (`session_too_old`)**: More than 10 minutes elapsed since sign-in. Log out, sign in again, and retry.
 - **Rejected when returning from IdP**: The console was opened under a host different from `CONSOLE_ORIGIN`, breaking the cookie. Open it at `CONSOLE_ORIGIN`.
 

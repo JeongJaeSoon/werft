@@ -1,6 +1,7 @@
 import {
   BUDGET_ACCOUNT_REFUSED_EVENT_CODE,
   backgroundTasksStoppedKey,
+  EGRESS_TURN_STOPPED_REASON,
   eventToolCall,
   eventToolResult,
   githubActionFailureOf,
@@ -14,8 +15,13 @@ import {
   stoppedBackgroundCommands,
   TURN_AGENT_DELETED_REASON,
   TURN_EMERGENCY_STOPPED_REASON,
+  TURN_INPUT_WAIT_EXPIRED_REASON,
+  TURN_INPUT_WAIT_PARKED_REASON,
   TURN_PERMISSION_REVOKED_REASON,
+  TURN_RAN_LONG_REASON,
+  TURN_SLOT_YIELDED_REASON,
   TURN_SOURCE_DELETED_REASON,
+  TURN_WORKER_DRAINED_REASON,
   TURN_WORKER_GONE_REASON,
   TURN_WORKSPACE_QUOTA_EXCEEDED_REASON,
   type TurnEventMessageKey,
@@ -73,7 +79,12 @@ import type { SessionReminder, SessionWatching } from "./session-watching.ts";
 import { SlackSource } from "./slack-message-link.tsx";
 import { useBlockText } from "./text.ts";
 import { toolLabel, toolTarget } from "./tool-line.ts";
-import { BriefText, instructionOf, isProposed } from "./turn-words.tsx";
+import {
+  BriefText,
+  instructionOf,
+  isProposed,
+  UnreadFiles,
+} from "./turn-words.tsx";
 
 /** The words of a turn, started or not, that lost what it ran on. */
 const TAKEN_BACK: Partial<Record<string, TurnEventMessageKey>> = {
@@ -81,6 +92,39 @@ const TAKEN_BACK: Partial<Record<string, TurnEventMessageKey>> = {
   [TURN_PERMISSION_REVOKED_REASON]: "session.event.permissionRevoked",
   [TURN_SOURCE_DELETED_REASON]: "session.event.sourceDeleted",
 };
+
+/** An interrupted turn that goes on by itself, or that an event line tells of. */
+const TOLD_ELSEWHERE: ReadonlySet<string | null> = new Set([
+  TURN_INPUT_WAIT_PARKED_REASON,
+  TURN_INPUT_WAIT_EXPIRED_REASON,
+  TURN_SLOT_YIELDED_REASON,
+  TURN_RAN_LONG_REASON,
+  TURN_WORKER_DRAINED_REASON,
+]);
+
+/**
+ * What an interrupted turn ends for when a person stopped it: the engine's own
+ * words for being cut, or its calls refused for the stop. The platform's own
+ * interrupts leave their reason instead, so any other is no person's.
+ */
+const PERSON_STOPPED: ReadonlySet<string | null> = new Set([
+  "error_during_execution",
+  "aborted_streaming",
+  "aborted_tools",
+  EGRESS_TURN_STOPPED_REASON,
+]);
+
+/** The words of a turn that ended without a result and did not fail. */
+function stoppedTurnKey(turn: TurnSummary): TurnEventMessageKey | undefined {
+  const taken = TAKEN_BACK[turn.terminal_reason ?? ""];
+  if (taken) return taken;
+  if (turn.status === "cancelled") return "session.event.turnCancelled";
+  if (
+    turn.status === "interrupted" &&
+    !TOLD_ELSEWHERE.has(turn.terminal_reason)
+  )
+    return "session.event.turnStopped";
+}
 
 /** When the stream last said the session stopped or failed, else its last event. */
 export function sessionEndedAt(
@@ -170,6 +214,11 @@ export type ChatItem =
        * turn does. Its result is not a failure.
        */
       readonly notRun?: true;
+      /**
+       * A person stopped the turn while the call ran, which cut it: not a
+       * failure, and no word on how far it got.
+       */
+      readonly stopped?: true;
     }
   | {
       /**
@@ -183,6 +232,17 @@ export type ChatItem =
       readonly at: string;
       readonly text: string;
       readonly noApprover?: true;
+      /** Its reader does what it asks on their own accounts' page. */
+      readonly signIn?: true;
+    }
+  | {
+      /**
+       * Under an answer given after its turn that was not posted to Slack,
+       * a day having passed since (`slack_late_answers`).
+       */
+      readonly kind: "lateForSlack";
+      readonly id: string;
+      readonly at: string;
     }
   | ({
       /** A reminder that went to the thread (`SessionWatching.reminders`). */
@@ -251,11 +311,24 @@ export function chatItems(
               message: "",
               person_message: undefined,
               brief: undefined,
+              unread_files: undefined,
               source_deleted_at: deletedAt,
             },
     };
   });
+  const lateForSlack = new Set(
+    (turns ?? []).flatMap((turn) => turn.slack_late_answers ?? []),
+  );
   const heldReplies = new Set<string>();
+  const personStopped = new Set(
+    (turns ?? []).flatMap((turn) =>
+      turn.status === "interrupted" && PERSON_STOPPED.has(turn.terminal_reason)
+        ? [turn.turn_id]
+        : [],
+    ),
+  );
+  // The turns whose stop had reached the worker by the frame being read.
+  const stopping = new Set<string | null>();
   const tools = new Map<string, number>();
   const seen = new Set<string>();
   const stepsBack = new Set<string>();
@@ -294,18 +367,30 @@ export function chatItems(
       if (result === null || index === undefined) continue;
       const call = items[index];
       if (call?.kind !== "tool") continue;
+      // The engine writes a refusal, and a call it cut, as an error result; a
+      // call that never ran did not fail, nor did one a person's stop cut.
+      const error = result.is_error === true && result.not_run !== true;
+      const stopped =
+        error &&
+        frame.turnId !== null &&
+        stopping.has(frame.turnId) &&
+        personStopped.has(frame.turnId);
       items[index] = {
         ...call,
         result: {
           text: withheld ? "" : result.text,
-          // The engine writes a refusal as an error result; a call that
-          // never ran did not fail.
-          error: result.is_error === true && result.not_run !== true,
+          error: error && !stopped,
         },
         ...(result.not_run === true ? { notRun: true as const } : {}),
+        ...(stopped ? { stopped: true as const } : {}),
       };
       continue;
     }
+    if (
+      payload.event === "status" &&
+      (payload.data as { phase?: unknown }).phase === "interrupting"
+    )
+      stopping.add(frame.turnId);
     if (payload.event === "error" && withheld) {
       items.push({
         kind: "reply",
@@ -442,6 +527,7 @@ export function chatItems(
               "key" in part &&
               (part.key === "session.event.agentReleaseChanged" ||
                 part.key === "session.event.agentReleaseChangedModel" ||
+                part.key === "session.event.mcpToolsChanged" ||
                 part.key === "session.event.drainHeld" ||
                 part.key === "session.event.commandsStopped" ||
                 part.key === "session.event.commandResult.command_failed" ||
@@ -511,6 +597,14 @@ export function chatItems(
       });
       continue;
     }
+    if (payload.event === "result" && lateForSlack.has(frame.id) && !withheld) {
+      items.push({
+        kind: "lateForSlack",
+        id: `late:${frame.id}`,
+        at: frame.occurredAt,
+      });
+      continue;
+    }
     if (payload.event !== "assistant" && payload.event !== "tool_use") continue;
     const call = eventToolCall(payload.data);
     if (withheld) {
@@ -565,13 +659,13 @@ export function chatItems(
     }
   }
   for (const turn of turns ?? []) {
-    const taken = TAKEN_BACK[turn.terminal_reason ?? ""];
-    if (taken) {
+    const stopped = stoppedTurnKey(turn);
+    if (stopped) {
       items.push({
         kind: "notice",
         id: `ended:${turn.turn_id}`,
         at: turn.ended_at ?? turn.created_at,
-        text: formatMessage({ key: taken }),
+        text: formatMessage({ key: stopped }),
       });
       continue;
     }
@@ -974,35 +1068,40 @@ function Instruction({
       (turn.routine && "deleted" in turn.routine) || opensFor?.deleted;
     const said = opening ? ROUTINE_STARTED : ROUTINE_SENT;
     return (
-      <details
-        data-slot="session-inserted"
-        className="group/inserted min-w-0 text-caption text-muted-foreground"
-      >
-        <summary className="mx-auto w-fit max-w-full cursor-pointer list-none rounded-control text-center [overflow-wrap:anywhere] hover:text-foreground focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2 [&::-webkit-details-marker]:hidden">
-          {proposed
-            ? turn.created_by
-              ? t("session.chat.proposalStarted", {
-                  person: turn.created_by.display_name,
-                })
-              : t("session.chat.proposalStartedUnnamed")
-            : asker === "platform"
-              ? (continued ?? t("session.chat.platformSent"))
-              : deleted
-                ? t(said.deleted)
-                : name
-                  ? t(said.named, { name })
-                  : t(said.withheld)}{" "}
-          · {time}
-          <ChevronRight
-            className="ms-1 inline-block size-4 align-middle transition-transform group-open/inserted:rotate-90 motion-reduce:transition-none"
-            strokeWidth={1.5}
-            aria-hidden="true"
-          />
-        </summary>
-        <div className="mx-auto mt-2 w-fit max-w-full whitespace-pre-wrap rounded-card border px-3 py-2 text-control text-foreground [overflow-wrap:anywhere]">
-          {proposed && turn.brief ? <BriefText brief={turn.brief} /> : words}
+      <>
+        <details
+          data-slot="session-inserted"
+          className="group/inserted min-w-0 text-caption text-muted-foreground"
+        >
+          <summary className="mx-auto w-fit max-w-full cursor-pointer list-none rounded-control text-center [overflow-wrap:anywhere] hover:text-foreground focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2 [&::-webkit-details-marker]:hidden">
+            {proposed
+              ? turn.created_by
+                ? t("session.chat.proposalStarted", {
+                    person: turn.created_by.display_name,
+                  })
+                : t("session.chat.proposalStartedUnnamed")
+              : asker === "platform"
+                ? (continued ?? t("session.chat.platformSent"))
+                : deleted
+                  ? t(said.deleted)
+                  : name
+                    ? t(said.named, { name })
+                    : t(said.withheld)}{" "}
+            · {time}
+            <ChevronRight
+              className="ms-1 inline-block size-4 align-middle transition-transform group-open/inserted:rotate-90 motion-reduce:transition-none"
+              strokeWidth={1.5}
+              aria-hidden="true"
+            />
+          </summary>
+          <div className="mx-auto mt-2 w-fit max-w-full whitespace-pre-wrap rounded-card border px-3 py-2 text-control text-foreground [overflow-wrap:anywhere]">
+            {proposed && turn.brief ? <BriefText brief={turn.brief} /> : words}
+          </div>
+        </details>
+        <div className="mx-auto w-fit max-w-full">
+          <UnreadFiles files={turn.unread_files} />
         </div>
-      </details>
+      </>
     );
   }
   const bot = asker === "slack_bot" ? turn.requester?.name : undefined;
@@ -1036,6 +1135,7 @@ function Instruction({
           </span>
         ) : null
       }
+      footer={<UnreadFiles files={turn.unread_files} />}
     >
       {words}
     </ChatMessage>
@@ -1113,6 +1213,10 @@ export function SessionChat({
     Date.parse(item.at) > Date.parse(finishedAt);
   const later = items.filter(isLater);
   const lines = later.length === 0 ? items : items.filter((i) => !isLater(i));
+  const drawn = withRestarts(
+    groupTools(withHandoffs(lines, handoffs)),
+    restarts,
+  );
   // The chat draws no status lines; a screen reader still hears the latest.
   const lastStatus = [...events]
     .reverse()
@@ -1184,177 +1288,182 @@ export function SessionChat({
         </Text>
       ) : null}
       <ChatList aria-label={t("session.events")}>
-        {withRestarts(groupTools(withHandoffs(lines, handoffs)), restarts).map(
-          (item) =>
-            item.kind === "restart" ? (
-              <li key={item.id}>{restartLine?.(item.restart)}</li>
-            ) : item.kind === "handed" ? (
-              <li key={item.id}>
-                <HandedOn handoffs={item.handoffs} />
-              </li>
-            ) : item.kind === "exchanged" ? (
-              <li key={item.id}>
-                {handoffs?.received ? (
-                  <HandoffMessage
-                    handoff={handoffs.received}
-                    message={item.message}
-                  />
-                ) : null}
-              </li>
-            ) : item.kind === "tools" ? (
-              <li key={item.id}>
-                <ChatToolGroup
-                  summary={t("session.chat.tools", {
-                    count: item.calls.length,
-                  })}
-                  status={
-                    item.calls.some((call) => call.result?.error) ? (
-                      <Badge variant="red">{t("session.chat.failed")}</Badge>
-                    ) : working && item.calls.some((call) => !call.result) ? (
-                      <span className="flex-none text-caption text-[var(--werft-tone-progress-fg)]">
-                        {t("session.chat.running")}
-                      </span>
-                    ) : null
-                  }
-                >
-                  {item.calls.map((call) => (
-                    <ChatToolItem
-                      key={call.id}
-                      name={toolLabel(call.name)}
-                      target={toolTarget(call.input)}
-                      failed={call.result?.error === true}
-                      status={
-                        call.result?.error ? (
-                          <span className="sr-only">
-                            {t("session.chat.failed")}
-                          </span>
-                        ) : call.notRun ? (
-                          <Badge variant="gray">
-                            {t("session.chat.notRun")}
-                          </Badge>
-                        ) : call.result === null && working ? (
-                          <span className="flex-none text-caption text-[var(--werft-tone-progress-fg)]">
-                            {t("session.chat.running")}
-                          </span>
-                        ) : null
-                      }
-                    >
-                      {call.withheld ? (
-                        <Text variant="meta">{t("session.sourceDeleted")}</Text>
-                      ) : (
-                        <>
-                          <Text variant="meta">{t("session.chat.input")}</Text>
-                          <CodeBlock className="max-h-60 overflow-y-auto">
-                            {inputText(call.input)}
-                          </CodeBlock>
-                        </>
-                      )}
-                      {call.result === null || call.withheld ? null : (
-                        <>
-                          <Text variant="meta">{t("session.chat.result")}</Text>
-                          <CodeBlock className="max-h-60 overflow-y-auto">
-                            {call.result.text}
-                          </CodeBlock>
-                        </>
-                      )}
-                    </ChatToolItem>
-                  ))}
-                </ChatToolGroup>
-              </li>
-            ) : (
-              <li key={item.id}>
-                {item.kind === "notice" ? (
-                  <Text variant="meta" className="text-center">
-                    {time(item.at)} · {item.text}
-                    {item.noApprover ? noApproverAction?.() : null}
-                  </Text>
-                ) : item.kind === "reminded" ? (
-                  <RemindedLine item={item} when={when(item.at)} />
-                ) : item.kind === "reminder" ? (
-                  <ReminderLine item={item} onTurnOff={onTurnOff} />
-                ) : item.kind === "user" ? (
-                  <Instruction
-                    turn={item.turn}
-                    opening={item.turn.turn_id === opening?.turn_id}
-                    routine={routine}
-                    continued={watching?.continued.get(item.turn.turn_id)}
-                    time={time(item.at)}
-                  />
-                ) : item.error &&
-                  !item.withheld &&
-                  !item.workspaceQuotaExceeded &&
-                  item.ownershipLost === undefined ? (
-                  // A failed turn is said once, as a line of the record, not
-                  // as the agent's words.
-                  <Text
-                    variant="meta"
-                    data-slot="session-turn-failed"
-                    className="text-center [overflow-wrap:anywhere]"
-                  >
-                    <StatusDot
-                      status="failed"
-                      className="me-1.5 inline-block align-middle"
-                    />
-                    <span className="whitespace-pre-wrap">
-                      {t("session.chat.turnFailed")}
-                      {item.budgetZero && budgetZeroSaid
-                        ? ""
-                        : ` · ${item.text}`}{" "}
-                      ({when(item.at)})
+        {drawn.map((item) =>
+          item.kind === "restart" ? (
+            <li key={item.id}>{restartLine?.(item.restart)}</li>
+          ) : item.kind === "handed" ? (
+            <li key={item.id}>
+              <HandedOn handoffs={item.handoffs} />
+            </li>
+          ) : item.kind === "exchanged" ? (
+            <li key={item.id}>
+              {handoffs?.received ? (
+                <HandoffMessage
+                  handoff={handoffs.received}
+                  message={item.message}
+                />
+              ) : null}
+            </li>
+          ) : item.kind === "tools" ? (
+            <li key={item.id}>
+              <ChatToolGroup
+                summary={t("session.chat.tools", {
+                  count: item.calls.length,
+                })}
+                status={
+                  item.calls.some((call) => call.result?.error) ? (
+                    <Badge variant="red">{t("session.chat.failed")}</Badge>
+                  ) : working && item.calls.some((call) => !call.result) ? (
+                    <span className="flex-none text-caption text-[var(--werft-tone-progress-fg)]">
+                      {t("session.chat.running")}
                     </span>
-                  </Text>
-                ) : (
-                  <ChatMessage
-                    side="other"
-                    author={agent}
-                    time={time(item.at)}
-                    source={
-                      item.reminder ? (
-                        <span className="text-muted-foreground">
-                          {t("session.chat.reminder")}
+                  ) : item.calls.some((call) => call.stopped) ? (
+                    <Badge variant="gray">{t("sessions.status.stopped")}</Badge>
+                  ) : null
+                }
+              >
+                {item.calls.map((call) => (
+                  <ChatToolItem
+                    key={call.id}
+                    name={toolLabel(call.name)}
+                    target={toolTarget(call.input)}
+                    failed={call.result?.error === true}
+                    status={
+                      call.result?.error ? (
+                        <span className="sr-only">
+                          {t("session.chat.failed")}
+                        </span>
+                      ) : call.notRun ? (
+                        <Badge variant="gray">{t("session.chat.notRun")}</Badge>
+                      ) : call.stopped ? (
+                        <Badge variant="gray">
+                          {t("sessions.status.stopped")}
+                        </Badge>
+                      ) : call.result === null && working ? (
+                        <span className="flex-none text-caption text-[var(--werft-tone-progress-fg)]">
+                          {t("session.chat.running")}
                         </span>
                       ) : null
                     }
-                    tone={item.error ? "error" : "default"}
                   >
-                    {item.withheld ? (
-                      <span className="text-muted-foreground">
-                        {t("session.sourceDeleted")}
-                      </span>
-                    ) : item.workspaceQuotaExceeded ? (
-                      t("session.chat.workspaceQuotaExceeded")
-                    ) : item.ownershipLost !== undefined ? (
-                      <div className="flex flex-col items-start gap-3">
-                        <span>
-                          {t(
-                            item.emergencyStopped
-                              ? "session.event.emergencyStopped"
-                              : (item.cutOffWords ??
-                                  "session.event.workerOwnershipLost"),
-                          )}
-                        </span>
-                        {lostTurnAction?.(item.ownershipLost)}
-                        {item.workerGone ? (
-                          <span className="text-muted-foreground">
-                            {t("session.event.workerGoneNote")}
-                          </span>
-                        ) : null}
-                      </div>
+                    {call.withheld ? (
+                      <Text variant="meta">{t("session.sourceDeleted")}</Text>
                     ) : (
-                      <Markdown
-                        text={item.text}
-                        fold={{
-                          more: t("session.events.more"),
-                          less: t("session.events.less"),
-                        }}
-                        tableLabel={t("session.events.table")}
-                        newTabLabel={t("session.events.newTab")}
-                      />
+                      <>
+                        <Text variant="meta">{t("session.chat.input")}</Text>
+                        <CodeBlock className="max-h-60 overflow-y-auto">
+                          {inputText(call.input)}
+                        </CodeBlock>
+                      </>
                     )}
-                  </ChatMessage>
-                )}
-              </li>
-            ),
+                    {call.result === null || call.withheld ? null : (
+                      <>
+                        <Text variant="meta">{t("session.chat.result")}</Text>
+                        <CodeBlock className="max-h-60 overflow-y-auto">
+                          {call.result.text}
+                        </CodeBlock>
+                      </>
+                    )}
+                  </ChatToolItem>
+                ))}
+              </ChatToolGroup>
+            </li>
+          ) : (
+            <li key={item.id}>
+              {item.kind === "notice" ? (
+                <Text variant="meta" className="text-center">
+                  {time(item.at)} · {item.text}
+                  {item.noApprover ? noApproverAction?.() : null}
+                </Text>
+              ) : item.kind === "lateForSlack" ? (
+                <Text variant="meta" className="text-center">
+                  {t("session.record.lateForSlack")}
+                </Text>
+              ) : item.kind === "reminded" ? (
+                <RemindedLine item={item} when={when(item.at)} />
+              ) : item.kind === "reminder" ? (
+                <ReminderLine item={item} onTurnOff={onTurnOff} />
+              ) : item.kind === "user" ? (
+                <Instruction
+                  turn={item.turn}
+                  opening={item.turn.turn_id === opening?.turn_id}
+                  routine={routine}
+                  continued={watching?.continued.get(item.turn.turn_id)}
+                  time={time(item.at)}
+                />
+              ) : item.error &&
+                !item.withheld &&
+                !item.workspaceQuotaExceeded &&
+                item.ownershipLost === undefined ? (
+                // A failed turn is said once, as a line of the record, not
+                // as the agent's words.
+                <Text
+                  variant="meta"
+                  data-slot="session-turn-failed"
+                  className="text-center [overflow-wrap:anywhere]"
+                >
+                  <StatusDot
+                    status="failed"
+                    className="me-1.5 inline-block align-middle"
+                  />
+                  <span className="whitespace-pre-wrap">
+                    {t("session.chat.turnFailed")}
+                    {item.budgetZero && budgetZeroSaid ? "" : ` · ${item.text}`}{" "}
+                    ({when(item.at)})
+                  </span>
+                </Text>
+              ) : (
+                <ChatMessage
+                  side="other"
+                  author={agent}
+                  time={time(item.at)}
+                  source={
+                    item.reminder ? (
+                      <span className="text-muted-foreground">
+                        {t("session.chat.reminder")}
+                      </span>
+                    ) : null
+                  }
+                  tone={item.error ? "error" : "default"}
+                >
+                  {item.withheld ? (
+                    <span className="text-muted-foreground">
+                      {t("session.sourceDeleted")}
+                    </span>
+                  ) : item.workspaceQuotaExceeded ? (
+                    t("session.chat.workspaceQuotaExceeded")
+                  ) : item.ownershipLost !== undefined ? (
+                    <div className="flex flex-col items-start gap-3">
+                      <span>
+                        {t(
+                          item.emergencyStopped
+                            ? "session.event.emergencyStopped"
+                            : (item.cutOffWords ??
+                                "session.event.workerOwnershipLost"),
+                        )}
+                      </span>
+                      {lostTurnAction?.(item.ownershipLost)}
+                      {item.workerGone ? (
+                        <span className="text-muted-foreground">
+                          {t("session.event.workerGoneNote")}
+                        </span>
+                      ) : null}
+                    </div>
+                  ) : (
+                    <Markdown
+                      text={item.text}
+                      fold={{
+                        more: t("session.events.more"),
+                        less: t("session.events.less"),
+                      }}
+                      tableLabel={t("session.events.table")}
+                      newTabLabel={t("session.events.newTab")}
+                    />
+                  )}
+                </ChatMessage>
+              )}
+            </li>
+          ),
         )}
         {finishedAt ? (
           <li>

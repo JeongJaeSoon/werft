@@ -43,6 +43,7 @@ const LINE: Partial<Record<SurfaceOutboxKind, boolean>> = {
   channel_introduction: true,
   publish_notice: true,
   publish_dm: true,
+  finish_dm: false,
   look_around_post: true,
   look_around_proposal: true,
   // Werft's own lines, shown grey with no AI line.
@@ -532,6 +533,16 @@ describe("the AI line on outbox rows", () => {
       ),
     ).toEqual([
       "#general @ada see <https://example.com/a?x=1&amp;y=2>, `https://c.example`",
+    ]);
+  });
+
+  test("a link keeps its address when a word follows it with no space", async () => {
+    expect(
+      await sections(
+        "[PR #5](https://c.example/a/5)에 올렸어요. (https://c.example/b_(c)).",
+      ),
+    ).toEqual([
+      "PR #5 (<https://c.example/a/5>)에 올렸어요. (<https://c.example/b_(c)>).",
     ]);
   });
 

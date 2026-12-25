@@ -21,14 +21,11 @@ import type {
 } from "@werft-ai/platform";
 import type { SlackAudience } from "./slack-audience.ts";
 import type { BotTalkDeps } from "./slack-bot-talk.ts";
-import type { SlackCodeChannelApi } from "./slack-code-channel-trial.ts";
-import type {
-  SlackBotApi,
-  SlackBotSender,
-  SlackThreadApi,
-} from "./slack-config-api.ts";
+import type { SlackBotApi, SlackThreadApi } from "./slack-config-api.ts";
+import type { SlackTrialConfig } from "./slack-fold-trial.ts";
 import type { SlackInboxLogger } from "./slack-inbox.ts";
 import type { SlackNoticeSink } from "./slack-notice-sink.ts";
+import type { QuestionReplyDeps } from "./slack-question-reply.ts";
 import type { GitHubSetupUrls } from "./slack-start-refusals.ts";
 import type { ThreadCommandDeps } from "./slack-thread-commands.ts";
 
@@ -95,6 +92,8 @@ export type SlackSessionHandlerDeps = BotTalkDeps & {
   stops: Pick<SessionStop, "stop" | "stoppedBefore" | "restart">;
   /** What a restart ended, for the thread's line of it. */
   restarts: ThreadCommandDeps["restarts"];
+  /** Takes a reply as the answer to what the work asked. */
+  pending: QuestionReplyDeps["pending"];
   /** The agent's active release, which a new thread's session runs. */
   agentDetails: Pick<AgentStore, "get" | "budgetZeroReader">;
   /**
@@ -106,9 +105,7 @@ export type SlackSessionHandlerDeps = BotTalkDeps & {
     releaseId: string,
   ): Promise<ReleaseStartRefusal | null>;
   /** `threadReplies`: the replies a stop left unheard, read again. */
-  slack: SlackBotApi &
-    SlackThreadApi &
-    Partial<SlackCodeChannelApi & Pick<SlackBotSender, "postMessage">>;
+  slack: SlackBotApi & SlackThreadApi;
   /** Whether a channel's posts and a person's may be held at all. */
   audience: Pick<SlackAudience, "unheardReason" | "channelSharing">;
   /** The app's bot token from the secret store; null when it has none. */
@@ -123,5 +120,7 @@ export type SlackSessionHandlerDeps = BotTalkDeps & {
   agentsUrl: string;
   /** Where a connect card's button goes; absent for none. */
   githubSetupUrls?: GitHubSetupUrls;
+  /** What one trial agent's own app is read and set with. */
+  trialConfig?: SlackTrialConfig;
   newRequestId?: () => string;
 };

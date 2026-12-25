@@ -7,7 +7,11 @@ import {
   type PostSessionAnswerRequest,
   type ReceiptActor,
 } from "@werft-ai/contracts";
-import type { CallerLimitDimension, WorkerFence } from "@werft-ai/platform";
+import {
+  type CallerLimitDimension,
+  REQUEST_CANCELLED_BY_TEAM_CHANGE,
+  type WorkerFence,
+} from "@werft-ai/platform";
 import {
   and,
   asc,
@@ -235,6 +239,41 @@ async function recordLapsed(
   });
 }
 
+/** The surface's line that a turn ended on a request that expired, once per turn. */
+export type ExpiredWaitLine = {
+  tellWaitEnded(
+    tx: Database,
+    turn: { sessionId: string; turnRowId: number },
+  ): Promise<unknown>;
+};
+
+/** A turn its worker ended on a request that expired live: recorded and told. */
+export async function endExpiredWait(
+  tx: Database,
+  surface: ExpiredWaitLine,
+  turn: { sessionId: string; turnRowId: number },
+  now: Date,
+) {
+  const expired = await tx
+    .select({ id: pendingRequests.requestId })
+    .from(pendingRequests)
+    .where(
+      and(
+        eq(pendingRequests.sessionId, turn.sessionId),
+        eq(pendingRequests.turnId, turn.turnRowId),
+        isNull(pendingRequests.answeredAt),
+        sql`${pendingRequests.expiresAt} <= statement_timestamp()`,
+      ),
+    );
+  await recordInputWaitStage(tx, {
+    ...turn,
+    stage: "ended",
+    requestIds: expired.map(({ id }) => id),
+    now,
+  });
+  await surface.tellWaitEnded(tx, turn);
+}
+
 /** Lapsed requests of a turn carried on: settled and recorded as declined. */
 async function expireLapsedParked(
   tx: Database,
@@ -328,12 +367,10 @@ export async function closeParkedGroup(
   if (!(parkedBySystem || session.admissionState === "active")) {
     return { outcome: "ok", resumed: false, waitingFor };
   }
-  // Input wakes a park that is all lapsed: one still waiting on an answer
-  // keeps it, as before, behind the turn that answer carries on.
-  if (
-    input.by === "input" &&
-    (!parkedBySystem || waitingFor > 0 || groups.length === 0)
-  ) {
+  // Input wakes a park that is all lapsed, or whose questions a stop took
+  // back: one still waiting on an answer keeps it, as before, behind the turn
+  // that answer carries on.
+  if (input.by === "input" && (!parkedBySystem || waitingFor > 0)) {
     return { outcome: "ok", resumed: false, waitingFor };
   }
   const woken = input.by === "answer" || input.by === "input";
@@ -394,11 +431,13 @@ export async function closeParkedGroup(
     };
   }
   // The pause lifts only once no group it holds is left, and only for a
-  // turn to carry on: one carried earlier may be waiting on a group that a
-  // cancel, not an answer, took away.
+  // turn to carry on: the input itself, or one carried earlier, which may be
+  // waiting on a group that a cancel, not an answer, took away.
   if (
     continued + refused < groups.length ||
-    (continued === 0 && !(await continuationQueued(tx, session.id)))
+    (continued === 0 &&
+      input.by !== "input" &&
+      !(await continuationQueued(tx, session.id)))
   ) {
     return {
       outcome: "ok",
@@ -433,9 +472,8 @@ export async function closeParkedGroup(
  * session the platform's park holds paused with nothing of it still open:
  * each group carries on, its lapsed requests as denials, ahead of the input,
  * and the session goes `resuming`. False for a bot's, a key's or the
- * platform's input, and when the park still waits on an answer, holds
- * nothing, or its workspace is being reclaimed. The caller holds the session
- * row lock.
+ * platform's input, and when the park still waits on an answer or its
+ * workspace is being reclaimed. The caller holds the session row lock.
  */
 export async function wakeLapsedPark(
   tx: Database,
@@ -720,6 +758,11 @@ export function continuationMessage(rows: GroupRow[], cut = true): string {
     const payload = row.payload as StoredPayload;
     const answer = row.answer as PostSessionAnswerRequest | null;
     const tool = payload.kind === "permission" ? payload.tool : row.tool;
+    if (row.settledReason === REQUEST_CANCELLED_BY_TEAM_CHANGE) {
+      return payload.kind === "permission"
+        ? `- Your ${tool} call: the agent's managing team changed before anyone answered, so it is denied.`
+        : "- Your question: the agent's managing team changed before anyone answered.";
+    }
     if (answer === null) {
       return payload.kind === "permission"
         ? `- Your ${tool} call: nobody answered before it expired, so it is denied.`

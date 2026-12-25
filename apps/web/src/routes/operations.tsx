@@ -645,6 +645,9 @@ export function OperationsUsageScreen() {
     (shown?.series.data?.buckets.every(
       (bucket) =>
         bucket.session_count === 0 &&
+        // A team also spends in sessions made before it managed the agent.
+        Number(bucket.cost_usd) === 0 &&
+        bucket.cost_complete &&
         Number(bucket.conversation_cost_usd) === 0 &&
         bucket.conversation_cost_complete,
     ) ??
@@ -667,7 +670,7 @@ export function OperationsUsageScreen() {
             shown?.days ?? filters.days,
             narrow.agent_id,
           )}
-          className={linkVariants()}
+          className="text-foreground no-underline"
         >
           {children}
         </Link>
@@ -787,17 +790,6 @@ export function OperationsUsageScreen() {
                 }}
                 all={shown?.splits.all ?? false}
                 onShowAll={() => setAll(true)}
-                judgmentLink={(agentId, children) => (
-                  <Link
-                    to="/agents/$id"
-                    params={{ id: agentId }}
-                    search={{ tab: "slack" }}
-                    hash="slack-judgments"
-                    className={linkVariants()}
-                  >
-                    {children}
-                  </Link>
-                )}
               />
             </UsageCell>
             {/* The models' read is of the cache hits alone: without it they

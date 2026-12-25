@@ -93,6 +93,9 @@ export const RECEIPT_OPERATION_VALUES = [
   "remove_team_member",
   "set_team_member_role",
   "set_agent_managing_team",
+  // Someone said that the agent's API keys from before its managing team
+  // changed stay in use.
+  "keep_agent_api_keys",
   // A team's monthly budget limit, set, changed or taken off.
   "set_team_budget_limit",
   // An agent's monthly budget limit, set, changed or taken off.
@@ -142,6 +145,10 @@ export const RECEIPT_OPERATION_VALUES = [
   // A Slack app deleted through the API: what it closed in Werft and how
   // the Slack side's cleanup went, never a token.
   "delete_slack_app",
+  // The workspace's own Slack app installed to send notices, or that ended;
+  // members' linked accounts stay either way.
+  "install_slack_system_app",
+  "disconnect_slack_system_app",
   // A person sent to Slack to approve an agent's app, and one who came back
   // with it approved: the scopes asked for or granted, never the install
   // state or the token.

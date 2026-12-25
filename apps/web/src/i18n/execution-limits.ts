@@ -1,8 +1,10 @@
 /**
  * Settings > System > Session rules. The words of each row are in
- * execution-limits-rows.ts, spread here so the page reads as one set.
+ * execution-limits-rows.ts and those of the isolation checks in
+ * isolation-checks.ts, spread here so the page reads as one set.
  */
 import * as rows from "./execution-limits-rows.ts";
+import * as checks from "./isolation-checks.ts";
 
 export const executionLimitsKo = {
   "limits.nav": "세션 규칙",
@@ -15,6 +17,9 @@ export const executionLimitsKo = {
   "limits.section.share": "먼저 내주는 기준",
   "limits.section.share.description":
     "자리가 모두 찼을 때 누가 먼저 양보할지 정합니다. 누구의 일도 거절하지 않습니다.",
+  "limits.isolation.title": "이 설치의 최소 수준",
+  "limits.isolation.hint":
+    "설치 설정에서만 바꿉니다. 작업 세션은 이 수준 아래로 시작하지 않고, 대화에 답하는 서버에는 적용되지 않습니다.",
   "limits.section.keep": "작업 공간과 저장본",
   "limits.section.keep.description":
     "작업 공간을 비워도 저장본에서 되살립니다.",
@@ -93,6 +98,7 @@ export const executionLimitsKo = {
     "알린 뒤 말을 걸었거나, 답을 기다리거나, 지금 일하는 세션은 삭제하지 않습니다.",
   "limits.cleanup.confirm": "켜기",
   ...rows.ko,
+  ...checks.ko,
 };
 
 export const executionLimitsEn: Record<keyof typeof executionLimitsKo, string> =
@@ -107,6 +113,9 @@ export const executionLimitsEn: Record<keyof typeof executionLimitsKo, string> =
     "limits.section.share": "Who gives way first",
     "limits.section.share.description":
       "Decides who gives way when every seat is taken. No one's work is refused.",
+    "limits.isolation.title": "Lowest level on this installation",
+    "limits.isolation.hint":
+      "Only the installation's deployment setting changes it. Work sessions never start below it; the servers that answer conversations are not affected.",
     "limits.section.keep": "Workspaces and saved copies",
     "limits.section.keep.description":
       "A cleared workspace is restored from its saved copy.",
@@ -186,6 +195,7 @@ export const executionLimitsEn: Record<keyof typeof executionLimitsKo, string> =
       "Sessions replied to after the notice, waiting for an answer, or working now are not deleted.",
     "limits.cleanup.confirm": "Turn on",
     ...rows.en,
+    ...checks.en,
   };
 
 export const executionLimitsJa: Record<keyof typeof executionLimitsKo, string> =
@@ -200,6 +210,9 @@ export const executionLimitsJa: Record<keyof typeof executionLimitsKo, string> =
     "limits.section.share": "先に譲る基準",
     "limits.section.share.description":
       "枠がすべて埋まったときに誰が先に譲るかを決めます。誰の作業も断りません。",
+    "limits.isolation.title": "このインストールの最低レベル",
+    "limits.isolation.hint":
+      "インストールの設定でのみ変更できます。作業セッションはこのレベル未満では起動しません。会話に応答するサーバーには適用されません。",
     "limits.section.keep": "作業領域と保存データ",
     "limits.section.keep.description":
       "作業領域を消しても、保存データから復元します。",
@@ -281,4 +294,5 @@ export const executionLimitsJa: Record<keyof typeof executionLimitsKo, string> =
       "お知らせの後に話しかけられたもの、返答を待つもの、いま作業しているものは削除しません。",
     "limits.cleanup.confirm": "オンにする",
     ...rows.ja,
+    ...checks.ja,
   };

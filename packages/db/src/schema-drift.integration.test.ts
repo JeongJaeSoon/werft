@@ -77,11 +77,15 @@ const HAND_WRITTEN = [
   "constraint workspaces.workspaces_primary_owner_is_admin TRIGGER DEFERRABLE INITIALLY DEFERRED",
   // An agent of the holding team keeps at least one admin row; checked at commit.
   "function agent_admins_keep_one() trigger language plpgsql volatility=v parallel=u body md5 0d2806b4d4b8294bc58d89407d98b3c2",
+  // The workspace's own Slack app is no agent's identity.
+  "function agent_identities_refuse_system_app() trigger language plpgsql volatility=v parallel=u body md5 3e76c7b5c2e0737902a4253dbdaabb59",
   // 0137, 0139, 0255: agent versions, releases and their audit rows are
   // insert-only; a release takes its first approval and its first spec.
   // 0415: a Codex release and the activation events naming one are
   // deletable only under a transaction setting no app code sets any more.
   "function agent_releases_approve_once() trigger language plpgsql volatility=v parallel=u body md5 c34abd8ed0fd35add6c094f0a3cbfaa3",
+  // Which team managed an agent when, written as the agent's team changes.
+  "function agent_team_periods_follow() trigger language plpgsql volatility=v parallel=u body md5 e4f99e7ce5596bb4335e755a94c1c96c",
   // 0442: a set_agent_workspace_mcp receipt, whichever release wrote it,
   // carries its word into the off pairs.
   "function agent_workspace_mcp_receipt_word() trigger language plpgsql volatility=v parallel=u body md5 5928f62983394c4dd1c2eab6714ec4fb",
@@ -96,7 +100,9 @@ const HAND_WRITTEN = [
   // moves on over the rows from before. All by the owner's right, and PUBLIC
   // may not run them.
   "function audit_export_backlog(p_table_name text, p_max_rows integer) TABLE(marked integer, done boolean) language plpgsql volatility=v parallel=u security definer set search_path=pg_catalog, pg_temp body md5 16b72b5931044321d2fee4fa21677a4d",
-  "function audit_export_confirm(p_object_key text, p_version_id text, p_sha256 text, p_table_name text, p_workspace_id uuid, p_first_at timestamp with time zone, p_last_at timestamp with time zone, p_rows jsonb) integer language sql volatility=v parallel=u security definer set search_path=pg_catalog, pg_temp body md5 d96528bcf92a65e9f20d69b056f29cd7",
+  // The export's own: a bundle goes in only with a proof made with the export's key.
+  "function audit_export_confirm(p_bundle text, p_proof text) integer language plpgsql volatility=v parallel=u security definer set search_path=pg_catalog, pg_temp body md5 ea28b55dc2348e2968d886d748d9d880",
+  "function audit_export_key_matches(p_text text, p_proof text) boolean language sql volatility=s parallel=u security definer set search_path=pg_catalog, pg_temp body md5 84fb559c2b912eb5b408bc3b08f27982",
   "function audit_export_mark() trigger language plpgsql volatility=v parallel=u security definer set search_path=pg_catalog, pg_temp body md5 5f40c8bad3425fdc7bc9a616e24dfb43",
   "function audit_export_start(p_table_name text) void language plpgsql volatility=v parallel=u security definer set search_path=pg_catalog, pg_temp,lock_timeout=200ms body md5 7a8d60789859ff2e1611427326253b87",
   // 0602: a count that goes up marks its decision row for the audit export
@@ -165,7 +171,7 @@ const HAND_WRITTEN = [
   // 0273: entering paused stamps the workspace TTL's clock, leaving clears it.
   "function sessions_track_paused_at() trigger language plpgsql volatility=v parallel=u body md5 b076ce49aab13242b12bab969eadca0e",
   // A session start an earlier control-host writes keeps only the tools the rules allow.
-  "function sessions_workspace_mcp_tool_rules() trigger language plpgsql volatility=v parallel=u body md5 103984788ddbece50c75df4f411c207b",
+  "function sessions_workspace_mcp_tool_rules() trigger language plpgsql volatility=v parallel=u body md5 3440cf05be6d0b7beda94939dc03becb",
   "function settings_console_value_check() trigger language plpgsql volatility=v parallel=u body md5 e883e3d7e91c7d7d3c2696f163ccb436",
   // 0300: a live admin lost outdates every setup link issued before.
   "function setup_link_epoch_bump() trigger language plpgsql volatility=v parallel=u body md5 386ede13af30baad69f5769e44fcff23",
@@ -193,6 +199,8 @@ const HAND_WRITTEN = [
   "function turn_settled_upto(started_at timestamp with time zone, ended_at timestamp with time zone) integer language sql volatility=i parallel=s body md5 1f9608be8361fdd1c3852969a9b83a07",
   "function version_names_catalog_mcp(version_id uuid) boolean language sql volatility=s parallel=u body md5 dbdc479590ff6c2047bb6f3c08f5298b",
   "function worker_credentials_carried_binding() trigger language plpgsql volatility=v parallel=u body md5 c177fc2107e2ae0bb773a103bc2b5a5f",
+  // 0718: an unchecked workspace MCP server takes no connection.
+  "function workspace_mcp_connections_checked_server() trigger language plpgsql volatility=v parallel=u body md5 6d2f14f31773dbe86e8bebf60c4bddfe",
   "function workspaces_hold_primary_owner() trigger language plpgsql volatility=v parallel=u body md5 2e2c3f7aa2477136545cb906a7f8209c",
   // An agent of the holding team keeps at least one admin row; checked at commit.
   "trigger CREATE CONSTRAINT TRIGGER agent_admin_teams_keep_one AFTER DELETE OR UPDATE OF agent_id ON public.agent_admin_teams DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION agent_admins_keep_one() enabled=O",
@@ -230,11 +238,14 @@ const HAND_WRITTEN = [
   "trigger CREATE CONSTRAINT TRIGGER users_keep_primary_owner AFTER UPDATE OF disabled_at ON public.users DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (((old.disabled_at IS NULL) AND (new.disabled_at IS NOT NULL))) EXECUTE FUNCTION primary_owner_stays_admin() enabled=O",
   "trigger CREATE CONSTRAINT TRIGGER workspaces_primary_owner_is_admin AFTER INSERT OR UPDATE OF primary_owner_user_id ON public.workspaces DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN ((new.primary_owner_user_id IS NOT NULL)) EXECUTE FUNCTION primary_owner_stays_admin() enabled=O",
   "trigger CREATE TRIGGER agent_activation_events_insert_only BEFORE DELETE OR UPDATE ON public.agent_activation_events FOR EACH ROW EXECUTE FUNCTION agents_reject_mutation() enabled=O",
+  "trigger CREATE TRIGGER agent_identities_refuse_system_app BEFORE INSERT OR UPDATE OF installation_id ON public.agent_identities FOR EACH ROW EXECUTE FUNCTION agent_identities_refuse_system_app() enabled=O",
   "trigger CREATE TRIGGER agent_releases_approve_once BEFORE DELETE OR UPDATE ON public.agent_releases FOR EACH ROW EXECUTE FUNCTION agent_releases_approve_once() enabled=O",
   "trigger CREATE TRIGGER agent_releases_catalog_mcp_retired BEFORE INSERT ON public.agent_releases FOR EACH ROW WHEN (version_names_catalog_mcp(new.version_id)) EXECUTE FUNCTION refuse_catalog_mcp_write() enabled=O",
   "trigger CREATE TRIGGER agent_versions_catalog_mcp_retired BEFORE INSERT ON public.agent_versions FOR EACH ROW WHEN (card_names_catalog_mcp(new.card)) EXECUTE FUNCTION refuse_catalog_mcp_write() enabled=O",
   "trigger CREATE TRIGGER agent_versions_insert_only BEFORE DELETE OR UPDATE ON public.agent_versions FOR EACH ROW EXECUTE FUNCTION agents_reject_mutation() enabled=O",
   "trigger CREATE TRIGGER agents_draft_catalog_mcp_retired BEFORE UPDATE OF draft_version_id ON public.agents FOR EACH ROW WHEN (((new.draft_version_id IS DISTINCT FROM old.draft_version_id) AND version_names_catalog_mcp(new.draft_version_id))) EXECUTE FUNCTION refuse_catalog_mcp_write() enabled=O",
+  "trigger CREATE TRIGGER agents_team_period_insert AFTER INSERT ON public.agents FOR EACH ROW EXECUTE FUNCTION agent_team_periods_follow() enabled=O",
+  "trigger CREATE TRIGGER agents_team_period_update AFTER UPDATE OF managing_team_id ON public.agents FOR EACH ROW WHEN ((old.managing_team_id IS DISTINCT FROM new.managing_team_id)) EXECUTE FUNCTION agent_team_periods_follow() enabled=O",
   "trigger CREATE TRIGGER authz_decision_repeats_audit_export_mark AFTER UPDATE ON public.authz_decision_repeats FOR EACH ROW EXECUTE FUNCTION authz_decision_repeats_audit_export_mark() enabled=O",
   "trigger CREATE TRIGGER authz_decision_repeats_count_up BEFORE UPDATE ON public.authz_decision_repeats FOR EACH ROW EXECUTE FUNCTION authz_decision_repeats_count_up() enabled=O",
   "trigger CREATE TRIGGER authz_decisions_append_only BEFORE UPDATE ON public.authz_decisions FOR EACH ROW EXECUTE FUNCTION authz_decisions_refuse_update() enabled=O",
@@ -281,6 +292,7 @@ const HAND_WRITTEN = [
   "trigger CREATE TRIGGER turns_settled_count_truncate AFTER TRUNCATE ON public.turns FOR EACH STATEMENT EXECUTE FUNCTION turn_settled_totals_clear() enabled=O",
   "trigger CREATE TRIGGER worker_credentials_carried_binding BEFORE INSERT ON public.worker_credentials FOR EACH ROW WHEN ((new.purpose = 'repository'::text)) EXECUTE FUNCTION worker_credentials_carried_binding() enabled=O",
   "trigger CREATE TRIGGER workspace_egress_destinations_removed AFTER DELETE ON public.workspace_egress_destinations FOR EACH ROW EXECUTE FUNCTION egress_destination_removed() enabled=O",
+  "trigger CREATE TRIGGER workspace_mcp_connections_checked_server BEFORE INSERT OR UPDATE OF state ON public.workspace_mcp_connections FOR EACH ROW EXECUTE FUNCTION workspace_mcp_connections_checked_server() enabled=O",
   "trigger CREATE TRIGGER workspaces_hold_primary_owner AFTER INSERT OR UPDATE OF primary_owner_user_id ON public.workspaces FOR EACH ROW WHEN ((new.primary_owner_user_id IS NOT NULL)) EXECUTE FUNCTION workspaces_hold_primary_owner() enabled=O",
 ];
 
@@ -400,8 +412,7 @@ integrationTest(
 integrationTest(
   "a CHECK missing from a migration's SQL is caught",
   async () => {
-    // The snapshot still has the constraint, so the folder check passes, and
-    // the migration applies without it.
+    // The folder is sound and every migration applies; only the schema differs.
     const folder = mkdtempSync(join(tmpdir(), "migrations-"));
     folders.push(folder);
     cpSync(MIGRATIONS_FOLDER, folder, { recursive: true });

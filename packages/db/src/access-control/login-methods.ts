@@ -6,7 +6,7 @@ import type {
   UnlinkLoginMethodInput,
   UnlinkLoginMethodResult,
 } from "@werft-ai/platform";
-import { and, asc, eq, gt, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, getTableColumns, gt, isNull, sql } from "drizzle-orm";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -21,12 +21,15 @@ import {
 import { deletedBy, notDeleted } from "../soft-delete.ts";
 import { lockSubjectAndProvider, signUpWithInvite } from "./identity.ts";
 import {
+  confirmsPerson,
   lockLoginSettings,
   passwordOpenTo,
+  userWorkspaceReceiptExists,
   writeUserWorkspaceReceipt,
 } from "./login-settings.ts";
+import { loginMethodChanges } from "./primary-owner.ts";
 import { deletePhotoFrom } from "./profiles.ts";
-import { reauthMethod } from "./reauth.ts";
+import { linkProofHolds, reauthMethod, reauthReceiptId } from "./reauth.ts";
 import { wakeRevokedWebSessions } from "./web-session-wake.ts";
 
 /**
@@ -61,6 +64,14 @@ async function linkLoginMethod(
         ),
       )) > 0;
     if (!live) return { outcome: "session_gone" };
+    const held = await linkProofHolds(
+      tx,
+      input.userId,
+      input.proof,
+      userWorkspaceReceiptExists,
+    );
+    if (held.refusal) return { outcome: held.refusal };
+    const { confirmed } = held;
     const [taken] = await tx
       .select({ id: loginMethods.id })
       .from(loginMethods)
@@ -92,13 +103,26 @@ async function linkLoginMethod(
       issuer: input.issuer,
       subject: input.subject,
       emailAtLink: input.vouchedEmail,
+      confirmed,
     });
-    await writeUserWorkspaceReceipt(tx, input, "link_login_method", {
-      login_method_id: input.newLoginMethodId,
-      provider_id: input.provider.id,
-      issuer: input.issuer,
-    });
-    return { outcome: "linked", loginMethodId: input.newLoginMethodId };
+    const confirmedWith =
+      input.proof.kind === "provider" ? "provider" : "password";
+    await writeUserWorkspaceReceipt(
+      tx,
+      { ...input, receiptId: reauthReceiptId(input.proof) },
+      "link_login_method",
+      {
+        login_method_id: input.newLoginMethodId,
+        provider_id: input.provider.id,
+        issuer: input.issuer,
+        confirmed_with: confirmed ? confirmedWith : null,
+      },
+    );
+    return {
+      outcome: "linked",
+      loginMethodId: input.newLoginMethodId,
+      confirmed,
+    };
   });
 }
 
@@ -115,6 +139,7 @@ const usable = (
 async function listLoginMethods(
   db: Database,
   userId: string,
+  sessionId: string,
 ): Promise<LoginMethodsRecord> {
   const [user] = await db
     .select({ passwordHash: users.passwordHash })
@@ -131,8 +156,20 @@ async function listLoginMethods(
     .where(notDeleted(loginProviders))
     .orderBy(asc(loginProviders.displayName), asc(loginProviders.id));
   const rows = await db
-    .select()
+    .select({
+      ...getTableColumns(loginMethods),
+      confirmed: confirmsPerson(db),
+      current: sql<boolean>`${webSessions.id} IS NOT NULL`,
+    })
     .from(loginMethods)
+    .leftJoin(
+      webSessions,
+      and(
+        eq(webSessions.id, sessionId),
+        eq(webSessions.userId, userId),
+        eq(webSessions.loginMethodId, loginMethods.id),
+      ),
+    )
     .where(and(eq(loginMethods.userId, userId), notDeleted(loginMethods)))
     .orderBy(asc(loginMethods.createdAt), asc(loginMethods.id));
   const [photo] = await db
@@ -172,6 +209,8 @@ async function listLoginMethods(
         createdAt: row.createdAt,
         lastLoginAt: row.lastLoginAt,
         usable: usable(row, hasPassword, enabledIssuers),
+        confirmed: row.confirmed,
+        current: row.current,
         photoSource: row.id === photo?.loginMethodId,
       };
     }),
@@ -226,6 +265,7 @@ async function unlinkLoginMethod(
         id: loginMethods.id,
         kind: loginMethods.kind,
         issuer: loginMethods.issuer,
+        confirmed: confirmsPerson(tx),
       })
       .from(loginMethods)
       .where(
@@ -234,6 +274,14 @@ async function unlinkLoginMethod(
       .for("update");
     const target = methods.find((method) => method.id === input.loginMethodId);
     if (!target) return { outcome: "not_found" };
+    // Whoever signed in with a way nobody confirmed may take that one away,
+    // and none of the ways the person had.
+    const askedWith = methods.find(
+      (method) => method.id === asking.loginMethodId,
+    );
+    if (target.id !== askedWith?.id && !askedWith?.confirmed) {
+      return { outcome: "method_unconfirmed" };
+    }
     // The emergency admin is whoever still has a password.
     if (
       target.kind === "password" &&
@@ -300,13 +348,17 @@ async function unlinkLoginMethod(
   });
 }
 
-/** The user's own live session, and whether it is no older than asked. */
+/**
+ * The user's own live session: what it was signed in with, and whether it is
+ * no older than asked.
+ */
 async function liveSession(
   db: Database,
   input: { sessionId: string; userId: string; maxAgeMs: number },
-): Promise<{ fresh: boolean } | undefined> {
+): Promise<{ fresh: boolean; loginMethodId: string | null } | undefined> {
   const [row] = await db
     .select({
+      loginMethodId: webSessions.loginMethodId,
       fresh: sql<boolean>`${webSessions.createdAt} >= ${DB_NOW} - ${input.maxAgeMs}::double precision * interval '1 millisecond'`,
     })
     .from(webSessions)
@@ -353,8 +405,13 @@ export function createPostgresLoginMethodStore(db: Database): LoginMethodStore {
     signUpWithInvite: (input) => signUpWithInvite(db, input),
     sessionIsFresh: (input) => sessionIsFresh(db, input),
     reauthMethod: (input) => reauthMethod(db, input),
+    linkProofRefusal: async ({ userId, proof }) =>
+      (await linkProofHolds(db, userId, proof, userWorkspaceReceiptExists))
+        .refusal,
     link: (input) => linkLoginMethod(db, input),
-    list: (userId) => listLoginMethods(db, userId),
+    list: (userId, sessionId) => listLoginMethods(db, userId, sessionId),
     unlink: (input) => unlinkLoginMethod(db, input),
+    changes: (workspaceId, userId, since) =>
+      loginMethodChanges(db, workspaceId, userId, since),
   };
 }

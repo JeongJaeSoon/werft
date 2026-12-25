@@ -3,6 +3,7 @@ import {
   RESPONSE_LANGUAGE_VALUES,
   type UserLocale,
 } from "@werft-ai/contracts";
+import { textLanguage } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import {
@@ -31,6 +32,16 @@ export function noticeLocale(
   ${person}
 )`;
 }
+
+/**
+ * What the buttons and lines of a card an agent wrote are in: the language
+ * its release fixed, else the one its own words read as, else the person's.
+ */
+export const cardLocale = (
+  fixed: UserLocale | null,
+  words: string,
+  person: UserLocale | null = null,
+): UserLocale | null => fixed ?? textLanguage(words) ?? person;
 
 /**
  * `noticeLocale` for a notice in a session's Slack thread: the session's

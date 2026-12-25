@@ -1179,18 +1179,18 @@ describe("who and where", () => {
     expect(await wake()).toEqual({ ...NOTHING, waiting: 1 });
   });
 
-  test("a woken turn taken back or cut off holds the wait", async () => {
-    for (const status of [
-      "cancelled",
-      "interrupted",
-      "outcome_unknown",
+  test("a woken turn a stop took back or cut off holds the wait", async () => {
+    for (const [status, reason] of [
+      ["cancelled", "stop_requested"],
+      ["interrupted", "error_during_execution"],
+      ["outcome_unknown", null],
     ] as const) {
       const sessionId: SessionId = await waitSession(db, world);
       world = { ...world, sessionId };
       const id = await armedWait(db, world);
       await read(id);
       await wake();
-      await endLastTurn(status);
+      await endLastTurn(status, reason ?? undefined);
       expect(await wake()).toEqual({ ...NOTHING, held: 1 });
       expect((await waitOf(id)).heldReason).toBe("work_stopped");
       expect(await wake()).toEqual(NOTHING);

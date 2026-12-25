@@ -104,7 +104,7 @@ Werft는 제품 전체의 이름이고, 바깥에 내놓는 유일한 이름입�
 | `scheduler` | Kiel | platform · db |  |
 | `secrets` | Kiel | platform · db |  |
 | `sessions` | Kiel | platform · db · route |  |
-| `settings` | Kiel | platform | 설치 설정 문서(연결·저장소·판정 모델)를 읽고 콘솔에서 바꾼다. db·route 몫은 아직 `sessions`에 있음 |
+| `settings` | Kiel | platform · db | 설치 설정 문서(연결·저장소·판정 모델)를 읽고 콘솔에서 바꾸고, 워크스페이스 설정을 파일로 내보내고 가져온다. 설정 목록은 [settings.md](settings.md), 연결·저장소를 쓰는 db 몫과 route 몫은 아직 `sessions`에 있음 |
 | `titles` | Kiel | platform | 첫 메시지로 정하는 제목과, 작은 모델 호출로 다시 짓는 제목. db 몫은 아직 `sessions`에 있음 |
 | `worker-protocol` | Kiel | contracts | worker gateway 계약면 |
 | `workers` | Kiel | platform · route | `workers/mcp-egress`는 실행 중 MCP 호출 중계 |

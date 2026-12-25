@@ -1,6 +1,11 @@
-import { parseRequestId, type RequestId } from "@werft-ai/contracts";
-import { eq, type SQL, sql } from "drizzle-orm";
+import {
+  parseRequestId,
+  type ReceiptOperation,
+  type RequestId,
+} from "@werft-ai/contracts";
+import { and, eq, inArray, type SQL, sql } from "drizzle-orm";
 import type { PgInsertValue } from "drizzle-orm/pg-core";
+import { receiptResultShown } from "../extensions/index.ts";
 import type { Database } from "../queries.ts";
 import { idempotencyKeys, receipts } from "../schema.ts";
 
@@ -91,9 +96,41 @@ export async function receiptExists(
   return row !== undefined;
 }
 
-/** The insert of one receipt row, left open for onConflictDoNothing or returning. */
+/**
+ * The receipts written in the transaction that wrote another row, found by
+ * the time the two share. A subquery, for a query over that row.
+ */
+export function receiptsWrittenWith(
+  tx: Database,
+  row: {
+    /** A subquery of them. */
+    ownerIds: SQL;
+    createdAt: SQL;
+    operation: ReceiptOperation;
+    /** What the receipt's result holds, at least. */
+    result: SQL;
+  },
+) {
+  return tx
+    .select({ id: receipts.id })
+    .from(receipts)
+    .where(
+      and(
+        inArray(receipts.ownerId, row.ownerIds),
+        eq(receipts.createdAt, row.createdAt),
+        eq(receipts.operation, row.operation),
+        sql`${receipts.result} @> ${row.result}`,
+      ),
+    );
+}
+
+/**
+ * The insert of one receipt row, left open for onConflictDoNothing or
+ * returning. An address in its result is cut as readers are shown it.
+ */
 export function insertReceipt(tx: Database, receipt: AnyReceipt) {
-  return tx.insert(receipts).values(receipt);
+  const result = receiptResultShown(receipt);
+  return tx.insert(receipts).values({ ...receipt, result });
 }
 
 export function insertRequestReceipt(tx: Database, values: RequestValues) {

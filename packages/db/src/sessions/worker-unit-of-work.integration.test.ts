@@ -2041,7 +2041,7 @@ integration("worker gateway on PostgreSQL", () => {
     expect(await gateway.finalize(principalOf(claimed), request)).toEqual(done);
   });
 
-  test("interrupted stops the session, outcome_unknown blocks it for recovery", async () => {
+  test("interrupted leaves the session idle, outcome_unknown blocks it for recovery", async () => {
     const interrupted = await claimAndDeliver();
     await gateway.finalize(principalOf(interrupted.claimed), {
       ...scopeOf(interrupted.claimed, "1"),
@@ -2068,8 +2068,8 @@ integration("worker gateway on PostgreSQL", () => {
       })
       .from(sessions)
       .where(eq(sessions.id, interrupted.session.session_id));
-    // An interrupt never takes the success/idle path.
-    expect(stopped).toEqual({ status: "stopped", admissionState: "active" });
+    // That the turn was stopped is the turn's to say: the session takes input.
+    expect(stopped).toEqual({ status: "idle", admissionState: "active" });
     expect(
       await db
         .select()
@@ -5848,7 +5848,7 @@ integration("worker gateway on PostgreSQL", () => {
       })
       .from(sessions)
       .where(eq(sessions.id, session.session_id));
-    expect(stored).toEqual({ status: "stopped", pending: "mirror_error" });
+    expect(stored).toEqual({ status: "idle", pending: "mirror_error" });
   });
 
   test.each([

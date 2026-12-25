@@ -137,16 +137,15 @@ export function zonedDay(
 }
 
 /*
- * A table's time column: the year left out, the clock as people say it, ko
- * and ja on 24 hours and en on 12. "12월 9일 09:02", "Dec 9, 9:02 AM",
- * "12月9日 9:02"; with `now`, a time on that day or the one before reads
- * "오늘 13:52" or "어제 17:31". The pattern is assembled by hand like
- * formatTimestamp's, for the same reason.
+ * A table's time column: the year left out, the clock on 24 hours.
+ * "12월 9일 09:02", "Dec 9, 09:02", "12月9日 9:02"; with `now`, a time on that
+ * day or the one before reads "오늘 13:52" or "어제 17:31". The pattern is
+ * assembled by hand like formatTimestamp's, for the same reason.
  */
 const TABLE_OPTIONS: Record<TimestampLocale, Intl.DateTimeFormatOptions> = {
-  ko: { month: "numeric", hour: "2-digit", hourCycle: "h23" },
-  ja: { month: "numeric", hour: "numeric", hourCycle: "h23" },
-  en: { month: "short", hour: "numeric", hourCycle: "h12" },
+  ko: { month: "numeric", hour: "2-digit" },
+  ja: { month: "numeric", hour: "numeric" },
+  en: { month: "short", hour: "2-digit" },
 };
 
 const TABLE_DAY_WORDS: Record<
@@ -159,20 +158,20 @@ const TABLE_DAY_WORDS: Record<
 };
 
 export function formatTableDateTime(
-  iso: string,
+  value: string | Date,
   locale: TimestampLocale = "ko",
   options: {
     /** Names this day and the one before; without it every time has a date. */
     readonly now?: number | Date | undefined;
     readonly timeZone?: string | undefined;
-    /** English names the day lower-case, "Answer by today 8:30 PM". */
+    /** English names the day lower-case, "Answer by today 20:30". */
     readonly inSentence?: boolean | undefined;
     /** Leaves the clock off a time that is given by its date: "12월 9일". */
     readonly dateAlone?: boolean | undefined;
   } = {},
 ): string {
-  const parsed = new Date(iso);
-  if (Number.isNaN(parsed.getTime())) return iso;
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return String(value);
   const timeZone = options.timeZone ?? readerTimeZone();
   const parts = new Map(
     cachedFormat(CLOCK[locale], {
@@ -180,16 +179,14 @@ export function formatTableDateTime(
       timeZone,
       day: "numeric",
       minute: "2-digit",
+      hourCycle: "h23",
     })
       .formatToParts(parsed)
       .map((part) => [part.type, part.value] as const),
   );
   const at = (type: Intl.DateTimeFormatPartTypes): string =>
     parts.get(type) ?? "";
-  const time =
-    locale === "en"
-      ? `${at("hour")}:${at("minute")} ${at("dayPeriod").toUpperCase()}`
-      : `${at("hour")}:${at("minute")}`;
+  const time = `${at("hour")}:${at("minute")}`;
 
   if (options.now !== undefined) {
     const daysAgo =

@@ -8,6 +8,7 @@ import {
   publicStatus,
   REQUEST_CANCELLED_BY_AGENT_DELETION,
   REQUEST_CANCELLED_BY_AGENT_STOP,
+  type REQUEST_CANCELLED_BY_TEAM_CHANGE,
   REQUEST_CANCELLED_BY_WORKSPACE_STOP,
   type RequestStopReason,
   receiptActorOf,
@@ -179,12 +180,17 @@ export const sessionMadeUnderLinkKey = (link: "l") => {
   };
 };
 
-const REQUEST_STOPPED_BY: Record<RequestStopReason, string> = {
+/** A change of managing team stops no session: team-change-requests.ts. */
+type SessionStopReason = Exclude<
+  RequestStopReason,
+  typeof REQUEST_CANCELLED_BY_TEAM_CHANGE
+>;
+const REQUEST_STOPPED_BY: Record<SessionStopReason, string> = {
   [REQUEST_CANCELLED_BY_AGENT_STOP]: "an emergency stop of its agent",
   [REQUEST_CANCELLED_BY_WORKSPACE_STOP]: "an emergency stop of its workspace",
   [REQUEST_CANCELLED_BY_AGENT_DELETION]: "the deletion of its agent",
 };
-const cancelledByStop = (reason: RequestStopReason) => ({
+const cancelledByStop = (reason: SessionStopReason) => ({
   code: "REQUEST_STALE",
   message: `the request was cancelled by ${REQUEST_STOPPED_BY[reason]}`,
 });
@@ -206,7 +212,7 @@ export async function cancelWaitingRequests(
     sessionIds: readonly string[];
     now: Date;
     principal: Principal;
-    reason: RequestStopReason;
+    reason: SessionStopReason;
   },
 ): Promise<number> {
   if (input.sessionIds.length === 0) return 0;

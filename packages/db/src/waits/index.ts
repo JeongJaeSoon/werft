@@ -1,5 +1,10 @@
 export { createPostgresSessionRestartStore } from "./session-restarts.ts";
-export { heldByStop, holdWaitsOfStop, waitHeldByStop } from "./stop-holds.ts";
+export {
+  heldByStop,
+  holdWaitsGivenUp,
+  holdWaitsOfStop,
+  waitHeldByStop,
+} from "./stop-holds.ts";
 export { createPostgresStoppedWaitStore } from "./stopped-waits.ts";
 export {
   createPostgresConversationWaitStore,
@@ -7,6 +12,7 @@ export {
 } from "./topic-arm.ts";
 export { createPostgresThreadWaitWakes } from "./topic-wakes.ts";
 export { createPostgresWaitArmStore } from "./wait-arm.ts";
+export { createPostgresWaitAuthorStore } from "./wait-authors.ts";
 export {
   endThreadWaitsOfAgent,
   endWaitsOfRestart,
@@ -16,6 +22,7 @@ export { createPostgresWaitListStore } from "./wait-list.ts";
 export { forgetWaitNotes } from "./wait-restart.ts";
 export {
   armWait,
+  cancelSessionWaits,
   cancelWait,
   getWait,
   isSessionWait,

@@ -5,7 +5,7 @@ import {
   mcpServerIdSchema,
   RESPONSE_LANGUAGE_VALUES,
 } from "../agents/agents.ts";
-import { workspaceMcpLeftOutSchema } from "../agents/session-extensions.ts";
+import { absentWorkspaceMcpShape } from "../agents/session-extensions.ts";
 import { surfaceKindSchema } from "../agents/surfaces.ts";
 import {
   postSessionAnswerRequestSchema,
@@ -60,6 +60,7 @@ import {
 } from "../shared/index.ts";
 import { claimAgentsMdSchema, turnPrefaceSchema } from "./agents-md.ts";
 import { permissionGrantSchema, refusedCallSchema } from "./answered-calls.ts";
+import { approvalConfigFields } from "./approval-config.ts";
 import { egressTrustSchema, workerCapabilitiesSchema } from "./capabilities.ts";
 import { checkpointBlockReasonSchema } from "./checkpoint-block-reason.ts";
 import {
@@ -73,14 +74,26 @@ import {
 } from "./image-runtime.ts";
 import { nextInputStops } from "./next-input-stops.ts";
 import {
+  cancelledRequestSchema,
+  controlIntentSchema,
+} from "./pending-control.ts";
+import {
   replacedBaseSchema,
   stashLeftOutSchema,
   unrestoredPathsSchema,
 } from "./ready-left-out.ts";
 import { workerReportRoutes } from "./report-routes.ts";
+import {
+  repositoryPinsRequestSchema,
+  repositoryPinsResponseSchema,
+} from "./repository-pins.ts";
 import { toolDecisionsFieldSchema } from "./tool-call-audit.ts";
 import {
-  BOUNDARY_STOP_REASON_VALUES,
+  sessionFileAnswerSchema,
+  turnFileIdSchema,
+  turnFileSchema,
+} from "./turn-files.ts";
+import {
   TURN_BUDGET_EXCEEDED_REASON,
   TURN_INPUT_WAIT_PARKED_REASON,
 } from "./turn-reasons.ts";
@@ -94,9 +107,12 @@ export * from "./claim-git-identity.ts";
 export * from "./claim-session.ts";
 export * from "./image-packages.ts";
 export * from "./image-runtime.ts";
+export * from "./pending-control.ts";
 export * from "./ready-left-out.ts";
+export * from "./repository-pins.ts";
 export * from "./startup-report.ts";
 export * from "./tool-call-audit.ts";
+export * from "./turn-files.ts";
 export * from "./turn-reasons.ts";
 export * from "./worker-scope.ts";
 export * from "./workspace-stamp.ts";
@@ -432,10 +448,7 @@ export const runtimeConfigSchema = z
     // (`workspace.settings.web_fetch_preflight`). Only sent to a worker that
     // announced `web_fetch_preflight`, and not part of any fingerprint.
     skip_web_fetch_preflight: z.literal(true).optional(),
-    // A person is asked about a call auto mode refuses; `classifier_park`
-    // parks that wait. For a worker that announced each, in no fingerprint.
-    classifier_approval: z.literal(true).optional(),
-    classifier_park: z.literal(true).optional(),
+    ...approvalConfigFields,
     permission_mode: permissionModeSchema,
     provider: runtimeProviderSchema,
     project_settings: projectSettingsSchema.optional(),
@@ -452,9 +465,8 @@ export const runtimeConfigSchema = z
         { message: "must not repeat a server" },
       )
       .optional(),
-    // Servers the snapshot left out, whole. Only sent to a worker that
-    // announced `workspace_mcp_ordered`; not part of any fingerprint.
-    workspace_mcp_left_out: workspaceMcpLeftOutSchema.min(1).optional(),
+    // The servers the session goes without; not part of any fingerprint.
+    ...absentWorkspaceMcpShape,
     // Here and not at the claim's top level, where an older worker would
     // drop it and run without it: such a worker refuses the claim instead.
     // Absent for a session created without it (revision 0), so its claims
@@ -773,6 +785,10 @@ export const nextInputResponseSchema = z.object({
       // Calls that stay refused in this turn; none ends every refusal before
       // it. A worker older than the field drops it: auto mode judges them.
       refused_calls: z.array(refusedCallSchema).min(1).optional(),
+      // The files attached to the session's messages so far, this turn's
+      // marked. A worker older than the field drops it, and the turn runs
+      // with the names its message says alone.
+      files: z.array(turnFileSchema).min(1).optional(),
     })
     .nullable(),
   lease_expires_at: timestampSchema,
@@ -1059,23 +1075,6 @@ export const pendingControlRequestSchema = workerScopeSchema
     boundary_stop_declined: turnIdSchema.optional(),
   })
   .strict();
-// `park` is a pause the platform asked for because the turn's requests went
-// unanswered: unlike `pause` it does not wait for the turn to end. The worker
-// cancels the open callbacks, interrupts the turn, finalizes it interrupted
-// with TURN_INPUT_WAIT_PARKED_REASON and its checkpoint, and releases with
-// `pause_control_id: control_id`; or it declines (parkDeclinedRequest) before
-// it touches the turn. Only a server that parks sends it, and a worker older
-// than the kind refuses the whole response, so workers deploy first.
-// `boundary_stop` asks the turn it names to stop before its next tool, for
-// `reason`: the open model request is finished, never cut, and a turn that
-// ends first is left as it ended. Sent only to a worker that announced it.
-export const controlIntentSchema = z.object({
-  control_id: z.string().min(1),
-  kind: z.enum(["interrupt", "pause", "park", "boundary_stop"]),
-  target_turn_id: turnIdSchema.nullable(),
-  issued_at: timestampSchema,
-  reason: z.enum(BOUNDARY_STOP_REASON_VALUES).optional(),
-});
 // In ascending sequence order.
 export const pendingControlResponseSchema = z.object({
   control: controlIntentSchema.nullable(),
@@ -1089,11 +1088,16 @@ export const pendingControlResponseSchema = z.object({
       // Where the person answered, for the worker's permission-wait span.
       // Absent from an older server and for an answer with no recorded surface.
       answer_surface: surfaceKindSchema.optional(),
+      // The files attached to the session's messages so far, as a turn's
+      // input lists them: a message that answers a question may bring some.
+      files: z.array(turnFileSchema).min(1).optional(),
     }),
   ),
   // Repositories the agent attached that no worker has reported fetching
   // yet, handed out again until one does. Absent from an older server.
   attachments: z.array(repositoryAttachOrderSchema).optional(),
+  // Absent when there is none and from an older server.
+  cancelled: z.array(cancelledRequestSchema).optional(),
 });
 
 // The worker will not park after all, and says so before it has cancelled a
@@ -1203,39 +1207,6 @@ export const protectedCommitsResponseSchema = z
   })
   .strict();
 
-// The commits a worker fetched the claim's unpinned additional repositories
-// at, reported before its engine starts. The session keeps the first commit
-// it ever records for a repository; the answer names the kept one for each
-// reported repository, which the worker fetches instead when it differs.
-// `restore_failed` names the pinned ones the worker could not fetch at
-// their pin, for whatever reason: the session stops handing them out until
-// the agent attaches them again. Called only by a worker that announced
-// `repository_pins`.
-export const REPOSITORY_PINS_MAX = 256;
-const repositoryPinSchema = z
-  .object({
-    repository_id: z.string().min(1),
-    commit: repositoryPinCommitSchema,
-  })
-  .strict();
-export const repositoryPinsRequestSchema = workerScopeSchema
-  .extend({
-    pins: z.array(repositoryPinSchema).max(REPOSITORY_PINS_MAX),
-    restore_failed: z
-      .array(repositoryPinSchema)
-      .max(REPOSITORY_PINS_MAX)
-      .optional(),
-  })
-  .strict()
-  .refine(
-    (request) =>
-      request.pins.length + (request.restore_failed?.length ?? 0) > 0,
-    { message: "Report at least one pin or restore failure" },
-  );
-export const repositoryPinsResponseSchema = z
-  .object({ pins: z.array(repositoryPinSchema).max(REPOSITORY_PINS_MAX) })
-  .strict();
-
 // One file of an agent's memory folder as an attempt mounts it: its path
 // under the folder, and the revision its body is.
 export const memoryFolderFileSchema = z.object({
@@ -1249,6 +1220,12 @@ export const memoryFolderFileSchema = z.object({
 // Empty while the agent's memory is off. Called only by a worker that
 // announced `agent_memory`, on a claim that carried it.
 export const memoryFilesRequestSchema = workerScopeSchema.strict();
+
+/** One file a turn's input named, to be read from the session's objects. */
+export const sessionFileRequestSchema = workerScopeSchema
+  .extend({ file_id: turnFileIdSchema })
+  .strict();
+export type SessionFileRequest = z.infer<typeof sessionFileRequestSchema>;
 
 /** How many files a turn hands in without their bodies, at most. */
 export const MEMORY_HARVEST_UNREAD_MAX_FILES = 1_000;
@@ -1705,10 +1682,6 @@ export type ProtectedCommitsRequest = z.infer<
 export type ProtectedCommitsResponse = z.infer<
   typeof protectedCommitsResponseSchema
 >;
-export type RepositoryPinsRequest = z.infer<typeof repositoryPinsRequestSchema>;
-export type RepositoryPinsResponse = z.infer<
-  typeof repositoryPinsResponseSchema
->;
 export type MemoryFilesRequest = z.infer<typeof memoryFilesRequestSchema>;
 export type MemoryFilesResponse = z.infer<typeof memoryFilesResponseSchema>;
 export type MemoryDropped = z.infer<typeof memoryDroppedSchema>;
@@ -1849,6 +1822,10 @@ export const WORKER_PROTOCOL_ROUTES = {
   "/memory-harvest": {
     request: memoryHarvestRequestSchema,
     response: memoryHarvestResponseSchema,
+  },
+  "/session-file": {
+    request: sessionFileRequestSchema,
+    response: sessionFileAnswerSchema,
   },
   "/restore-plan": {
     request: restorePlanRequestSchema,

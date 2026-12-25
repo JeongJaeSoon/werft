@@ -332,22 +332,20 @@ describe("a session passes the door of where it was asked for, then its share", 
     });
   });
 
-  test("a DM's is its person's alone, whatever its share", async () => {
-    const everyChannel = Object.values(conversation);
-    for (const present of [[], everyChannel]) {
-      expect(
-        await seenBy(
-          "dm",
-          present.filter((id) => id !== conversation.dm),
-        ),
-      ).toEqual({
+  test.each([
+    ["no channel", []],
+    ["every channel", [conversation.public, conversation.private]],
+  ])(
+    "a DM's is its person's alone, whatever its share, for people in %s",
+    async (_, present) => {
+      expect(await seenBy("dm", present)).toEqual({
         workspace: ["starter"],
         people: ["starter"],
         team: ["starter"],
         private: ["starter"],
       });
-    }
-  });
+    },
+  );
 
   test("a public channel's needs the use of its agent, a share naming someone who has none included", async () => {
     expect(await seenBy("public", [])).toEqual({
@@ -360,12 +358,17 @@ describe("a session passes the door of where it was asked for, then its share", 
     });
   });
 
-  test("a private channel's needs being in it now, its starter included", async () => {
-    const none = { workspace: [], people: [], team: [], private: [] };
+  test("a private channel's is nobody's who is not in it, its starter included", async () => {
     expect(await seenBy("private", [])).toEqual({
-      ...none,
+      workspace: [],
+      people: [],
+      team: [],
+      private: [],
       private_channel: [],
     });
+  });
+
+  test("a private channel's needs being in it now", async () => {
     expect(await seenBy("private", [conversation.private])).toEqual({
       workspace: ["starter", "inside"],
       people: ["starter", "named"],

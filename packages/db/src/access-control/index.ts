@@ -12,7 +12,11 @@ export {
   ownerlessNow,
   reachesBeforePublishNow,
 } from "./administers.ts";
-export { lockedAdministers, managingTeamAllowed } from "./agent-admins.ts";
+export {
+  actorMayManage,
+  lockedAdministers,
+  managingTeamAllowed,
+} from "./agent-admins.ts";
 export {
   builtinToolsDenyOf,
   callerReachesRepository,
@@ -30,6 +34,7 @@ export {
   agentIdentityOfInstall,
   callerHoldsRight,
   installStillLive,
+  isSystemSlackApp,
   liveIdentityOfInstall,
   revokeAgentIdentities,
   revokeInstallationIdentities,
@@ -39,7 +44,7 @@ export { holdsRight, lockAgentKeyIssue } from "./api-keys.ts";
 export {
   agentAdminDmHolds,
   approvalDmRecipientHolds,
-  approvalWaitRecipientHolds,
+  noticeRecipientHolds,
   repositoryNoticeFallback,
   userLocale,
 } from "./approval-wait-recipients.ts";
@@ -55,6 +60,7 @@ export {
 } from "./conversation-visibility.ts";
 export { dmTopicLinkedSince } from "./dm-topic-links.ts";
 export { guestsAlone } from "./guest-work.ts";
+export { agentOfRoutine } from "./identity-reader.ts";
 export {
   guestTurnClosed,
   heldRequesterKind,
@@ -69,16 +75,21 @@ export {
 } from "./managing-team-keep-one.ts";
 export {
   actorStillMember,
+  holdWorkspaceSettings,
   lockActorAccount,
   lockedRole,
   lockPeople,
+  readRole,
 } from "./people-locks.ts";
 export {
+  lockStartPermission,
   lockWritePermission,
   notifyPermissionChange,
   readPermissionSources,
 } from "./permission-store.ts";
 export { callerKindOf, userKindNow } from "./person-kind.ts";
+export { namedLoginMethod } from "./primary-owner.ts";
+export { requestAuditOf } from "./request-audit.ts";
 export {
   keyReaches,
   lockAgentUsage,
@@ -111,6 +122,7 @@ export {
   sessionCostSeenBy,
   sessionCostsSeen,
   sessionRelationIs,
+  sessionSpentForTeam,
   sessionStarter,
   sessionVisibilityBranches,
   sessionVisibleTo,
@@ -120,9 +132,16 @@ export {
   turnRowPlace,
   writeStartShare,
 } from "./session-shares.ts";
+export {
+  agentSpans,
+  partOf,
+  periodAt,
+  presentTeamSince,
+  withinSpans,
+} from "./session-team.ts";
 export { lockSessionWriter, type SessionWrite } from "./session-writer.ts";
 export { requesterAuthOf, turnSubmitter } from "./turn-submission.ts";
-export { userDisplayName } from "./user-names.ts";
+export { namedPeople, userDisplayName } from "./user-names.ts";
 export { budgetZeroReader, namedWorkspaceAdmins } from "./workspace-admins.ts";
 export {
   createPostgresSlackGuestSetting,
@@ -130,6 +149,7 @@ export {
   setJudgeIfUnset,
 } from "./workspace-settings.ts";
 export {
+  agentWorkspaceStopHolds,
   recordEgressStopRefusal,
   recordWorkspaceStopRefusal,
   setWorkspaceStopped,

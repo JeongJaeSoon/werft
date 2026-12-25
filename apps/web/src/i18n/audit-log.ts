@@ -3,7 +3,7 @@ export const auditLogKo = {
   "auditLog.nav": "감사 기록",
   "auditLog.title": "감사 기록",
   "auditLog.description":
-    "누가 무엇을 하려 했고 어떻게 됐는지의 기록입니다. 감사 보기와 이 화면을 열고 내보낸 일도 남습니다.",
+    "누가 무엇을 하려 했고 어떻게 됐는지의 기록입니다. 볼 수 없는 에이전트를 열거나 바꾸려 한 일은 '에이전트 보기' 거절로 남습니다. 감사 보기와 이 화면을 열고 내보낸 일도 남습니다.",
   "auditLog.denied": "기록을 볼 권한이 없어 보존 기간만 보입니다.",
   "auditLog.retention":
     "최근 {days}일의 기록이 보입니다. 기록은 지워지지 않습니다.",
@@ -148,7 +148,7 @@ export const auditLogEn: Record<keyof typeof auditLogKo, string> = {
   "auditLog.nav": "Audit log",
   "auditLog.title": "Audit log",
   "auditLog.description":
-    "Who tried to do what, and how it ended. Audit views, opening this page and exports are recorded too.",
+    "Who tried to do what, and how it ended. An attempt to open or change an agent the person cannot see is recorded as a refused 'View agents'. Audit views, opening this page and exports are recorded too.",
   "auditLog.denied":
     "You do not have permission to see the records, so only their retention setting is shown.",
   "auditLog.retention":
@@ -306,7 +306,7 @@ export const auditLogJa: Record<keyof typeof auditLogKo, string> = {
   "auditLog.nav": "監査ログ",
   "auditLog.title": "監査ログ",
   "auditLog.description":
-    "誰が何をしようとし、どうなったかの記録です。監査閲覧、この画面の表示とエクスポートも記録されます。",
+    "誰が何をしようとし、どうなったかの記録です。見られないエージェントを開こうとしたり変更しようとしたりした場合は、「エージェントの表示」の拒否として残ります。監査閲覧、この画面の表示とエクスポートも記録されます。",
   "auditLog.denied":
     "記録を見る権限がないため、保存期間の設定だけを表示しています。",
   "auditLog.retention":

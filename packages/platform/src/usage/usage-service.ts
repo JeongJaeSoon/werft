@@ -1,5 +1,6 @@
 import {
   FLEET_COST_DAYS,
+  lastDaysSince,
   type SessionUsageResponse,
   USAGE_PERIOD_MAX_DAYS,
   USAGE_RECENT_ACHIEVEMENTS_LIMIT,
@@ -52,6 +53,7 @@ import type { WorkerLimits } from "../scheduler/ports/execution-backend.ts";
 import { levelOfRuntime, viewerFor, viewerOf } from "../sessions/index.ts";
 import {
   type AdminZeroedUsageRecord,
+  type AgentUsageSpan,
   HIDDEN_AGENT_ID,
   type SessionByRequesterRecord,
   type UnknownPriceUsageRecord,
@@ -357,11 +359,10 @@ export function createUsageService(deps: {
         });
 
   // Another workspace's agent, one the caller is not told of, or none, is not
-  // found; only then does the caller's standing on it decide.
-  async function requireAgent(
+  // found.
+  async function requireNamedAgent(
     actor: Caller,
     agentId: string | undefined,
-    action: "usage.agent_read" | "usage.people_read",
   ): Promise<string> {
     const { viewer } = await viewerFor(authorization, actor);
     if (
@@ -373,21 +374,70 @@ export function createUsageService(deps: {
     ) {
       throw new SessionServiceError("NOT_FOUND", "Agent not found");
     }
-    await requirePermitted(authorization, actor, action, {
-      kind: "agent",
-      id: agentId,
-    });
     return agentId;
   }
 
+  /**
+   * The spans of the workspace's agents `actor` reads the usage of, for the
+   * one or the many asked about; undefined where nothing limits them to a
+   * part: a reader of the whole installation, or no person.
+   */
+  async function spansOf(
+    actor: Caller,
+  ): Promise<readonly AgentUsageSpan[] | undefined> {
+    const userId = actor.actor?.userId ?? null;
+    if (
+      userId === null ||
+      (await wouldAllow(authorization, actor, "usage.installation_read", {
+        kind: "workspace",
+        id: actor.ownerId,
+      }))
+    ) {
+      return undefined;
+    }
+    return reader.agentSpans(actor.ownerId, userId);
+  }
+
+  // The caller's standing on the agent decides, as it is managed now. A time
+  // that ended is its team's, who may no longer be let into the agent: they
+  // read that time as they read its sessions.
   const agentFilter = async (
     actor: Caller,
-    agentId: string | undefined,
-  ): Promise<UsageTotalsFilter> => ({
-    kind: "agent",
-    ownerId: actor.ownerId,
-    agentId: await requireAgent(actor, agentId, "usage.agent_read"),
-  });
+    asked: string | undefined,
+  ): Promise<UsageTotalsFilter> => {
+    const agentId = await requireNamedAgent(actor, asked);
+    const all = (await spansOf(actor))?.filter(
+      (span) => span.agentId === agentId.toLowerCase(),
+    );
+    const ended = all?.filter((span) => span.until !== null) ?? [];
+    const inside =
+      ended.length === 0 ||
+      (await wouldAllow(authorization, actor, "usage.agent_read", {
+        kind: "agent",
+        id: agentId,
+      }));
+    if (inside) {
+      await requirePermitted(authorization, actor, "usage.agent_read", {
+        kind: "agent",
+        id: agentId,
+      });
+    } else {
+      await requirePermitted(authorization, actor, "session.read", {
+        kind: "session",
+        id: null,
+      });
+    }
+    const spans = inside ? all : ended;
+    const whole =
+      spans === undefined ||
+      spans.some((span) => span.since === null && span.until === null);
+    return {
+      kind: "agent",
+      ownerId: actor.ownerId,
+      agentId,
+      ...(!whole && { spans }),
+    };
+  };
 
   const limitsService = createLimitsService(deps);
 
@@ -791,25 +841,18 @@ export function createUsageService(deps: {
       actor: Caller,
       query: UsageAgentCostsQuery,
     ): Promise<UsageAgentCostsResponse> {
-      const today = new Date();
-      today.setUTCHours(0, 0, 0, 0);
-      const since = new Date(today.getTime() - FLEET_COST_DAYS * DAY_MS);
+      const since = lastDaysSince(FLEET_COST_DAYS, new Date());
       const ids = [...new Set(query.ids.map((id) => id.toLowerCase()))];
-      const costs = await reader.agentCosts(actor.ownerId, ids, since);
-      const everyAgent = await wouldAllow(
-        authorization,
-        actor,
-        "usage.installation_read",
-        { kind: "workspace", id: actor.ownerId },
-      );
+      const spans = await spansOf(actor);
+      const costs = await reader.agentCosts(actor.ownerId, ids, since, spans);
+      // A list is of agents the caller is let into now; one that left their
+      // team shows no cost there, though its time with them is theirs to read.
       const readable = await Promise.all(
-        [...costs.keys()].map(
-          async (id) =>
-            everyAgent ||
-            (await wouldAllow(authorization, actor, "usage.agent_read", {
-              kind: "agent",
-              id,
-            })),
+        [...costs.keys()].map((id) =>
+          wouldAllow(authorization, actor, "usage.agent_read", {
+            kind: "agent",
+            id,
+          }),
         ),
       );
       return {
@@ -836,7 +879,10 @@ export function createUsageService(deps: {
           id: actor.ownerId,
         });
       } else {
-        await requireAgent(actor, agentId, "usage.people_read");
+        await requirePermitted(authorization, actor, "usage.people_read", {
+          kind: "agent",
+          id: await requireNamedAgent(actor, agentId),
+        });
       }
       const read = await reader.usagePeople(
         narrowOf(actor, query) ?? { ownerId: actor.ownerId },

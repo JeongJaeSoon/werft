@@ -49,6 +49,7 @@ import {
   AgentConnection,
   useAgentMcpConnected,
 } from "./agent-mcp-connection.tsx";
+import { CutBadge, useTeamCut } from "./team-review.tsx";
 import { AgentWorkspaceMcpTools } from "./workspace-mcp-tools.tsx";
 
 export const agentWorkspaceMcpKey = (client: ApiClient, agentId: string) =>
@@ -76,6 +77,7 @@ export function AgentWorkspaceMcp({ agentId }: { readonly agentId: string }) {
   const managesWorkspace = useHasPermission("workspace.manage");
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const servers = useQuery(agentWorkspaceMcpQuery(client, agentId));
+  const cut = useTeamCut(agentId);
   useAgentMcpConnected(setOutcome);
   // Each save sends a whole set, so it starts from the set as it is now: one
   // that another person just changed is not put back.
@@ -92,7 +94,9 @@ export function AgentWorkspaceMcp({ agentId }: { readonly agentId: string }) {
       kind: "error",
       text: isMessageKey(key)
         ? t(key)
-        : refusalText(t, error, "agent.manage", role),
+        : isApiError(error, "VERSION_MISMATCH")
+          ? t("workspaceMcp.error.VERSION_MISMATCH")
+          : refusalText(t, error, "agent.manage", role),
     });
     await cache.invalidateQueries({
       queryKey: agentWorkspaceMcpKey(client, agentId),
@@ -139,20 +143,21 @@ export function AgentWorkspaceMcp({ agentId }: { readonly agentId: string }) {
     }
   >({
     mutationFn: async ({ server, tool, blocked }) => {
-      const now = (await latest()).find(
-        (item) => item.server_id === server.server_id,
-      );
+      const { tools } =
+        (await latest()).find((item) => item.server_id === server.server_id) ??
+        server;
+      const blocks = (names: (of: (typeof tools)[number]) => boolean) =>
+        Object.fromEntries(
+          tools.filter(names).map(({ name }) => [name, "block" as const]),
+        );
       return unwrap(
         client.PUT("/v1/agents/{id}/mcp/workspace-servers/{server_id}/tools", {
           params: { path: { id: agentId, server_id: server.server_id } },
           body: {
-            tool_choices: Object.fromEntries(
-              (now ?? server).tools
-                .filter(({ name, agent_blocked }) =>
-                  name === tool ? blocked : agent_blocked,
-                )
-                .map(({ name }) => [name, "block" as const]),
+            tool_choices: blocks(({ name, agent_blocked }) =>
+              name === tool ? blocked : agent_blocked,
             ),
+            expected_tool_choices: blocks((of) => of.agent_blocked),
           },
         }),
       );
@@ -219,6 +224,12 @@ export function AgentWorkspaceMcp({ agentId }: { readonly agentId: string }) {
               <ServerRow
                 key={server.server_id}
                 server={server}
+                cut={
+                  server.agent_connection?.state === "none" &&
+                  cut?.mcp_servers.some(
+                    (one) => one.server_id === server.server_id,
+                  )
+                }
                 locked={!manages}
                 busy={busy}
                 onToggle={(on) => save.mutate({ server, on })}
@@ -263,6 +274,7 @@ const STATE_DOT = {
 
 function ServerRow({
   server,
+  cut = false,
   locked,
   busy,
   onToggle,
@@ -270,6 +282,8 @@ function ServerRow({
   connection,
 }: {
   readonly server: AgentWorkspaceMcpServer;
+  /** The agent's own account went when its managing team changed. */
+  readonly cut?: boolean | undefined;
   readonly locked: boolean;
   readonly busy: boolean;
   readonly connection: ReactNode;
@@ -278,12 +292,16 @@ function ServerRow({
 }) {
   const { t } = useI18n();
   const blocked = server.tools.filter((tool) => tool.agent_blocked).length;
-  const caveat =
-    server.state === "none"
-      ? t("agentWorkspaceMcp.notConnected")
-      : server.state === "needs_reauth"
-        ? t("agentWorkspaceMcp.needsReauth")
-        : null;
+  const caveat = server.unchecked
+    ? t("workspaceMcp.unchecked.agent")
+    : // The agent's own account brings its tools without the workspace's.
+      server.agent_connection?.state === "active"
+      ? null
+      : server.state === "none"
+        ? t("agentWorkspaceMcp.notConnected")
+        : server.state === "needs_reauth"
+          ? t("agentWorkspaceMcp.needsReauth")
+          : null;
   return (
     <RowListItem>
       <RowLines>
@@ -291,12 +309,21 @@ function ServerRow({
           <Text as="span" weight="medium" className="wrap-anywhere">
             <Code size="inherit">{server.name}</Code>
           </Text>
-          <StatusText status={STATE_DOT[server.state]}>
-            {t(`workspaceMcp.state.${server.state}`)}
-          </StatusText>
+          {server.unchecked ? (
+            <StatusText status="wait">
+              {t("workspaceMcp.unchecked.check")}
+            </StatusText>
+          ) : (
+            <StatusText status={STATE_DOT[server.state]}>
+              {t(`workspaceMcp.state.${server.state}`)}
+            </StatusText>
+          )}
+          {cut ? <CutBadge /> : null}
         </div>
         <Text as="span" variant="meta" className="wrap-anywhere">
-          {t("workspaceMcp.tools", { count: String(server.tool_count) })}
+          {server.unchecked
+            ? t("workspaceMcp.unchecked.toolsUnread")
+            : t("workspaceMcp.tools", { count: String(server.tool_count) })}
           {blocked > 0
             ? ` · ${t("agentWorkspaceMcp.tools.blockedCount", { count: blocked })}`
             : ""}
@@ -317,12 +344,14 @@ function ServerRow({
           </Text>
         ) : null}
         {connection}
-        <AgentWorkspaceMcpTools
-          server={server}
-          locked={locked}
-          busy={busy}
-          onBlock={onBlock}
-        />
+        {server.unchecked ? null : (
+          <AgentWorkspaceMcpTools
+            server={server}
+            locked={locked}
+            busy={busy}
+            onBlock={onBlock}
+          />
+        )}
       </RowLines>
       <Switch
         aria-label={t("agentWorkspaceMcp.toggle", { name: server.name })}

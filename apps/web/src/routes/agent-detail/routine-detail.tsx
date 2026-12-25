@@ -30,6 +30,7 @@ import {
   DangerZoneRow,
   EmptyState,
   FieldError,
+  formatTimestamp,
   ItemCount,
   KeyValueList,
   Link,
@@ -58,6 +59,7 @@ import { useRole } from "../../auth/guard.tsx";
 import { useAgentAccess } from "../../components/agent-access.tsx";
 import { LoadFailure } from "../../components/load-failure.tsx";
 import { PagedListFooter } from "../../components/paged-list-footer.tsx";
+import { usePeopleNames } from "../../components/people-names.ts";
 import { PHONE_LINE, PHONE_ROW } from "../../components/stacked-cells.ts";
 import {
   errorKey,
@@ -87,7 +89,6 @@ import {
   type StateView,
   scheduleText,
   useChannelNames,
-  usePeopleNames,
 } from "./routines.tsx";
 import { useSlackBindings } from "./slack/queries.ts";
 import { SECTION } from "./slack/shared.ts";
@@ -110,6 +111,7 @@ const RUN_STATE_UNKNOWN: StateView = {
 
 const PAUSED_REASON = {
   person: "agent.routines.paused.person",
+  managing_team_changed: "agent.routines.paused.managing_team_changed",
   misses: "agent.routines.paused.misses",
   ignored: "agent.routines.paused.ignored",
 } as const satisfies Record<NonNullable<Routine["paused_reason"]>, MessageKey>;
@@ -197,6 +199,7 @@ function RoutinePage({
     <RoutineView
       agent={agent.data.agent}
       routine={first}
+      people={pages.data?.pages[0]?.people}
       month={pages.data?.pages[0]?.this_month}
       runs={pages.data?.pages.flatMap((page) => page.runs) ?? []}
       runsState={pages}
@@ -273,12 +276,14 @@ function SourceList({
 function RoutineView({
   agent,
   routine,
+  people,
   month,
   runs,
   runsState,
 }: {
   readonly agent: Agent;
   readonly routine: Routine;
+  readonly people: RoutineDetail["people"];
   /** None for a `task` routine, nor from an older server. */
   readonly month: RoutineDetail["this_month"];
   readonly runs: readonly RoutineRun[];
@@ -298,7 +303,7 @@ function RoutineView({
   const manages = useAgentAccess(agent) === "manage";
   const [notice, setNotice] = useState("");
   const [deleting, setDeleting] = useState(false);
-  const names = usePeopleNames([routine]);
+  const names = usePeopleNames(people);
   const [picking, setPicking] = useState(false);
   const allowed = routine.allowed;
   const watched = watchedChannels(routine);
@@ -548,6 +553,13 @@ function RoutineView({
                               ),
                             }),
                           ]),
+                      ...(month.team_since
+                        ? [
+                            t("agent.routines.month.teamSince", {
+                              at: formatTimestamp(month.team_since, locale),
+                            }),
+                          ]
+                        : []),
                     ].join(" · "),
                   },
                 ]

@@ -40,6 +40,7 @@ import {
   type SessionSpend,
   sessionBudgetOf,
 } from "../limits/index.ts";
+import { withheldFromAudit } from "./audit-withheld-results.ts";
 import { budgetAccountAttention } from "./budget-account-attention.ts";
 import {
   keepsBudgetAmounts,
@@ -66,14 +67,18 @@ import {
   agentRefsOf,
   agentRefsRowOf,
   maskAgentRefs,
+  namesWorkspaceConnection,
+  onAnothersKey,
   settingsAgentOf,
+  targetRoutineOf,
   targetsHidden,
+  withoutNames,
 } from "./receipt-agent-refs.ts";
 import { renameAccess } from "./session-rename-access.ts";
 import { attachedRepositoriesOf } from "./session-repository.ts";
 import type { SessionServiceDeps } from "./session-service-deps.ts";
 import { startChannelReads } from "./session-start-channel-reads.ts";
-import { viewerFor } from "./session-viewer.ts";
+import { viewerFor, viewerOf } from "./session-viewer.ts";
 import { turnRecordFields } from "./turn-record-fields.ts";
 
 /**
@@ -404,6 +409,7 @@ export function sessionReads(
       agentIds: readonly string[];
       releaseIds: readonly string[];
       sessionId?: string | null;
+      routineId?: string;
     },
   ) {
     const { viewer } = await viewerFor(authorization, actor);
@@ -506,7 +512,8 @@ export function sessionReads(
     },
 
     // Read through the events the session screen is sent, so an audit read
-    // shows no more of a call than that screen does.
+    // shows no more of a call than that screen does, and less where a result
+    // is a person's own (`withheldFromAudit`).
     async auditReadToolCalls(
       actor: Caller,
       sessionId: string,
@@ -521,6 +528,9 @@ export function sessionReads(
         { ...actor, subject: { ...actor.subject, ...reason } },
         "session.audit_read",
         { kind: "session", id: sessionId, turn_id: sequence },
+      );
+      const withheldResult = withheldFromAudit(
+        await reader.auditMcpAccounts(actor.ownerId, sessionId, turnId),
       );
       const calls = new Map<string, AuditToolCallsResponse["calls"][number]>();
       let chars = 0;
@@ -555,6 +565,15 @@ export function sessionReads(
             const call = result && calls.get(result.tool_call_id);
             if (!result || !call) continue;
             const { tool_call_id: _, ...shown } = result;
+            const why = withheldResult(call.name);
+            if (why !== null) {
+              call.result_withheld = {
+                reason: why,
+                is_error: shown.is_error,
+                at: frame.data.occurred_at,
+              };
+              continue;
+            }
             chars += shown.text.length;
             call.result = shown;
           }
@@ -768,7 +787,29 @@ export function sessionReads(
         });
         throw NOT_FOUND();
       };
+      const onWorkspace = { kind: "workspace", id: actor.ownerId } as const;
       if (receipt !== null) {
+        // As GET /v1/members/{user_id}/api-keys: a person's key is there for
+        // them and for who manages members.
+        if (
+          onAnothersKey(receipt, viewerOf(actor).userId) &&
+          !(await wouldAllow(
+            authorization,
+            actor,
+            "member.manage",
+            onWorkspace,
+          ))
+        ) {
+          return notThere();
+        }
+        // Asked apart from the ids below: the receipt's actor may be another
+        // agent, whose being hidden does not hide the routine.
+        const routineId = targetRoutineOf(receipt);
+        if (routineId !== null) {
+          const of = { agentIds: [], releaseIds: [], routineId };
+          const { agentIds } = await hiddenAgentRefs(actor, of);
+          if (agentIds.size > 0) return notThere();
+        }
         const refs = agentRefsOf(receipt);
         const sessionId =
           "session_id" in receipt.target_ref
@@ -803,7 +844,18 @@ export function sessionReads(
       if (!receipt) {
         throw NOT_FOUND();
       }
-      const shown = hidden === null ? receipt : maskAgentRefs(receipt, hidden);
+      const masked = hidden === null ? receipt : maskAgentRefs(receipt, hidden);
+      // As GET /v1/workspace/api-connections: who manages them lists them.
+      const shown =
+        namesWorkspaceConnection(receipt) &&
+        !(await wouldAllow(
+          authorization,
+          actor,
+          "api_connection.manage",
+          onWorkspace,
+        ))
+          ? withoutNames(masked)
+          : masked;
       return receiptKeepsBudget(receipt) &&
         !(await seesBudgetAmounts(authorization, actor, agentId))
         ? withoutReceiptBudget(shown)

@@ -265,7 +265,8 @@ const watchedRepository = <K extends "code" | "issues" | "ci">(kind: K) =>
   z
     .object({
       kind: z.literal(kind),
-      repository: z.string().min(1).max(128),
+      // Left out where the thread names none: the agent's only one is meant.
+      repository: z.string().min(1).max(128).optional(),
     })
     .strict();
 /**
@@ -344,8 +345,9 @@ export const conversationDecisionSchema = z.discriminatedUnion("tool", [
       name: z.string().trim().min(1).max(SESSION_TITLE_MAX_GRAPHEMES),
       instructions: z.string().trim().min(1).max(TASK_INTERPRETATION_TEXT_MAX),
       schedule: routineScheduleSchema,
-      // An IANA name; the server checks it is one it knows.
-      time_zone: z.string().min(1).max(128),
+      // An IANA name; the server checks it is one it knows. Left out where the
+      // thread names none: the zone of the person's own profile is meant.
+      time_zone: z.string().min(1).max(128).optional(),
       // Only when the person named a most each run may use.
       run_token_max: z.int().positive().optional(),
       // Only for a look-around routine: the places each run reads.
@@ -894,11 +896,13 @@ export const CONVERSATION_DECISION_TOOL_REFUSAL_VALUES = [
   // route_to_task named no open task of the conversation the requester sees.
   "unknown_task",
   "not_channel_member",
-  // propose_routine named a time zone not known here, or a schedule that
-  // never runs from now: the person is asked again, and nothing is posted.
+  // propose_routine named a time zone not known here, or none and the person's
+  // profile gives none, or a schedule that never runs from now: the person is
+  // asked again, and nothing is posted.
   "bad_schedule",
   // spawn_task, propose_task or a look-around's `sources` named a repository
-  // the agent may not use, or one name that two of them share.
+  // the agent may not use, or one name that two of them share; or `sources`
+  // named none and the agent may use none or several.
   "unknown_repository",
   // A look-around's `sources` named no workspace MCP server the agent has on.
   "unknown_server",

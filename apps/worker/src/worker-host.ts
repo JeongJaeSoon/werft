@@ -14,7 +14,6 @@ import {
   DEFAULT_WORKSPACE_ENFORCE,
   EGRESS_TURN_STOPPED_REASON,
   MAX_TURN_COST_USD,
-  TURN_INPUT_WAIT_PARKED_REASON,
   TURN_INTERRUPTED_BEFORE_INPUT_REASON,
   TURN_STALLED_REASON,
   TURN_STORAGE_UNAVAILABLE_REASON,
@@ -100,8 +99,10 @@ import {
   transcriptReportOf,
   unknownOutcome,
   unsavedTerminal,
+  unsentTerminal,
   type WorkerHostOptions,
   type WorkerRunSummary,
+  waitEnd,
 } from "./worker-host-types.ts";
 import { WakeupNotices } from "./worker-host-wakeups.ts";
 import { WorkspaceQuota } from "./workspace-quota.ts";
@@ -483,7 +484,9 @@ export class WorkerHost {
         this.turn?.spans.decided(decided);
         this.turn?.phases.waitEnded(decided.localId);
       },
+      onExpired: () => this.approvals.endExpiredWait(this.engine),
       onSessionAllow: (allow) => this.approvals.holdSessionAllow(allow),
+      filesOf: async (files) => this.options.turnFiles?.take(this.scope, files),
       ...(claim.runtime_config.classifier_approval === true
         ? { policyDigest: permissionPolicyDigest(claim.runtime_config) }
         : {}),
@@ -491,7 +494,7 @@ export class WorkerHost {
     const toolAudit = new ToolAuditCollector({
       scrubber: () => this.scrubber,
       turnId: () => this.scope.turn_id,
-      requestIdOf: (localId) => this.pending?.requestIdOf(localId),
+      requestOf: (localId) => this.pending?.requestOf(localId),
       enqueue: (report, turnId) => publisher.audit(report, turnId),
     });
     this.heartbeat = new Heartbeat({
@@ -1415,6 +1418,11 @@ export class WorkerHost {
       const checking = this.checkInput(run, turn);
       checking.catch(() => {});
       unwatch = await this.armQuota(run, turn);
+      const files = await Promise.race([
+        this.options.turnFiles?.take(this.scope, input.files),
+        turn.settled.then(() => undefined),
+        this.abandoned.then(() => undefined),
+      ]);
       const unsaid = unsaidOf(this.startup.earlierDropped, this.turnDropped);
       // A turn without memory is told nothing of its files, their names
       // included: the lines wait for one that may read them.
@@ -1429,6 +1437,7 @@ export class WorkerHost {
           ? undefined
           : this.options.memory?.folderNotice(),
         agentsMdPreface(input.preface),
+        files,
       ].filter((line) => line !== undefined);
       await this.deliver(
         run,
@@ -1587,24 +1596,9 @@ export class WorkerHost {
    * it would had the engine answered at once, and the session keeps going.
    */
   private endUnsent(turn: Turn): boolean {
-    if (turn.sent || turn.closed || !turn.fresh) return false;
-    if (turn.timedOut) {
-      this.settleTurn({
-        status: "failed",
-        reason: TURN_TIMEOUT_BEFORE_INPUT_REASON,
-        result: null,
-        usage: null,
-      });
-      return true;
-    }
-    if (!turn.interrupting) return false;
-    this.settleTurn({
-      status: "interrupted",
-      reason: TURN_INTERRUPTED_BEFORE_INPUT_REASON,
-      result: null,
-      usage: null,
-    });
-    return true;
+    const end = unsentTerminal(turn);
+    if (end !== undefined) this.settleTurn(end);
+    return end !== undefined;
   }
 
   private async deliver(
@@ -1813,9 +1807,7 @@ export class WorkerHost {
     const ask = interruptTurn?.boundaryStop;
     const cutEnd = boundaryEnd(ask, reported);
     const stopped = cutEnd !== undefined;
-    const settlement: Settlement = parked
-      ? { ...reported, reason: TURN_INPUT_WAIT_PARKED_REASON }
-      : (cutEnd ?? reported);
+    const settlement = waitEnd(interruptTurn, reported) ?? cutEnd ?? reported;
     this.wakeups.settled(settlement);
     // The event tail has to be durable before the turn is declared over: a
     // finalize that overtakes its own events publishes a closed turn whose

@@ -1,5 +1,5 @@
 import {
-  ENDED_SESSION_STATUSES,
+  ENDED_ADMISSION_STATES,
   type SessionId,
   type TaskClosing,
 } from "@werft-ai/contracts";
@@ -28,10 +28,7 @@ import { privateSession } from "./session-projections.ts";
 import { CLOSING_ADMISSION_STATES } from "./status-sets.ts";
 
 const notEnded = (session: SQL) =>
-  sql`${session}.status::text NOT IN (${sql.join(
-    ENDED_SESSION_STATUSES.map((status) => sql`${status}`),
-    sql`, `,
-  )})`;
+  sql`${session}.admission_state NOT IN (${sqlLiterals(ENDED_ADMISSION_STATES)})`;
 
 /** The turn's input is in its task: its own receipt, whoever wrote it. */
 export const turnInputHanded = (input: {
@@ -172,6 +169,19 @@ export async function lockSessionWhere(
   return session === undefined
     ? undefined
     : { agentReleaseId: session.agent_release_id };
+}
+
+/**
+ * Holds the session row against a stop, as a row naming it would: for a
+ * writer that takes a conversation turn first and names the session after.
+ */
+export async function holdSessionKey(
+  tx: Database,
+  sessionId: SessionId,
+): Promise<void> {
+  await tx.execute(sql`
+        SELECT 1 FROM sessions WHERE id = ${sessionId}::uuid
+        FOR KEY SHARE`);
 }
 
 /** Holds the session row for update, or fails with lock_not_available. */

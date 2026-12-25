@@ -13,3 +13,4 @@ export {
 export * from "./github-settings.ts";
 export * from "./github-webhook-settings.ts";
 export * from "./policy.ts";
+export * from "./settings.ts";

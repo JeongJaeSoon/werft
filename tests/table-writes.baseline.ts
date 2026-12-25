@@ -31,7 +31,6 @@ export const tableWritesBaseline = {
   elsewhere: {
     // An agent's row and what hangs on it are saved in one transaction, each
     // part written by the folder whose setting changed.
-    "packages/db/src/access-control/agent-admins.ts -> agents": 1,
     "packages/db/src/access-control/agent-identities.ts -> surface_bindings": 1,
     "packages/db/src/access-control/agent-ownership.ts -> agents": 1,
     "packages/db/src/access-control/member-teams.ts -> agent_usage_targets": 1,
@@ -67,8 +66,6 @@ export const tableWritesBaseline = {
     "packages/db/src/limits/budget-month.ts -> installation_config": 1,
     "packages/db/src/sessions/achievement-rules.ts -> workspaces": 1,
     "packages/db/src/sessions/installation-settings.ts -> push_requests": 1,
-    "packages/db/src/sessions/settings-document.ts -> catalog_repositories": 3,
-    "packages/db/src/sessions/settings-document.ts -> repository_configs": 1,
     "packages/db/src/surface/slack-apps.ts -> receipts": 1,
 
     // Slack and the conversation it carries: a post or a purge writes both.

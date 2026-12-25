@@ -420,6 +420,7 @@ export async function openFork(
       branch: sessions.branch,
       closedToGuests: sessions.closedToGuests,
       toldChannelIds: sessions.toldChannelIds,
+      foundBySearch: sessions.foundBySearch,
       repoUrl: sessions.repoUrl,
       repositoryId: sessions.repositoryId,
       repositoryMode: sessions.repositoryMode,

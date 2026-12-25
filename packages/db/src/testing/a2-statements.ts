@@ -122,6 +122,17 @@ export function statementText(query: string): string {
 }
 
 /**
+ * A recorded statement as the golden holds it, a line per item and clause:
+ * two branches that change different parts of one statement then merge.
+ * Joined with a space, the lines are the statement again.
+ */
+export function statementLines(text: string): string[] {
+  return text.split(
+    /(?<=,) |(?<!\bLEFT) (?=(?:FROM|WHERE|AND|OR|LEFT|JOIN|SET|VALUES|RETURNING|ORDER BY|GROUP BY|LIMIT|SELECT|UNION|CASE|WHEN|ELSE)\b)/i,
+  );
+}
+
+/**
  * A database on `client` that writes down each statement it sends while a
  * `record` call runs. A path that throws ends its list with the error's name.
  */
@@ -284,6 +295,7 @@ export async function a2Statements(
       sources: null,
       dm: { personUserId: person, surfaceBindingId: dmBinding },
       traceContext: null,
+      stopped: false,
     };
   };
 
@@ -1150,10 +1162,16 @@ export async function a2Statements(
   await db
     .update(sessions)
     .set({
+      status: sql`(CASE WHEN ${sessions.id} = ${busy}::uuid
+        THEN 'running' ELSE 'queued' END)::session_status`,
       executionRevokedAt: new Date(),
       executionRevokedReason: "agent_archived",
     })
     .where(inArray(sessions.id, [busy, queued]));
+  await db
+    .update(sessions)
+    .set({ status: "idle" })
+    .where(inArray(sessions.id, [lost, answered]));
   await db.insert(turns).values([
     { sessionId: busy, sequence: 1, message: "going", status: "running" },
     {
@@ -1173,22 +1191,16 @@ export async function a2Statements(
   const lostFacts = await statuses.facts(lost);
   if (
     queuedFacts?.admissionState !== "active" ||
-    !queuedFacts.queuedTurn ||
-    queuedFacts.runningTurn ||
+    queuedFacts.status !== "queued" ||
     queuedFacts.unknownTurn ||
     !queuedFacts.executionRevoked ||
-    busyFacts?.queuedTurn !== false ||
-    !busyFacts.runningTurn ||
+    busyFacts?.status !== "running" ||
     busyFacts.unknownTurn ||
     !busyFacts.executionRevoked ||
     !lostFacts?.unknownTurn ||
-    lostFacts.runningTurn ||
+    lostFacts.status !== "idle" ||
     lostFacts.executionRevoked ||
-    (await statuses.facts(working))?.queuedTurn !== false ||
-    queuedFacts.answerableRequest ||
-    busyFacts.answerableRequest ||
-    lostFacts.answerableRequest ||
-    (await statuses.facts(answered))?.answerableRequest !== true
+    (await statuses.facts(answered))?.status !== "needs_input"
   ) {
     throw new Error("the thread's status read another session's turns");
   }

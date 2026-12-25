@@ -218,6 +218,8 @@ describe("a propose_routine decision", () => {
       { kind: "code", repository: "acme/app" },
       { kind: "issues", repository: "acme/app" },
       { kind: "ci", repository: "app" },
+      // None named: the server settles it.
+      { kind: "code" },
       { kind: "past_tasks" },
       { kind: "connector", server: "sentry" },
     ];
@@ -227,7 +229,6 @@ describe("a propose_routine decision", () => {
     } as never);
     for (const bad of [
       [],
-      [{ kind: "code" }],
       [{ kind: "connector" }],
       [{ kind: "past_tasks", repository: "acme/app" }],
       [{ kind: "wiki", repository: "acme/app" }],
@@ -239,17 +240,13 @@ describe("a propose_routine decision", () => {
     }
   });
 
-  test("without its words, name, task, schedule or zone it is no decision", () => {
-    for (const field of [
-      "body",
-      "name",
-      "instructions",
-      "schedule",
-      "time_zone",
-    ] as const) {
+  test("without its words, name, task or schedule it is no decision; without a zone it is, the server's to settle", () => {
+    for (const field of ["body", "name", "instructions", "schedule"] as const) {
       const { [field]: _left, ...rest } = draft;
       expect(conversationDecisionSchema.safeParse(rest).success).toBe(false);
     }
+    const { time_zone: _zone, ...unzoned } = draft;
+    expect(conversationDecisionSchema.safeParse(unzoned).success).toBe(true);
     for (const field of ["body", "name", "instructions"] as const) {
       expect(
         conversationDecisionSchema.safeParse({ ...draft, [field]: " " })
@@ -848,9 +845,12 @@ describe("a read tool call", () => {
           ...CONVERSATION_READ_TOOL_REFUSAL_VALUES,
           ...CONVERSATION_REPOSITORY_READ_REFUSAL_VALUES,
           // `external_shared` is told as the read tools' own reason is, and
-          // `withheld` is of a read already answered.
+          // `withheld` and `answer_late` are of a read already answered.
           ...CHANNEL_READ_REFUSAL_VALUES.filter(
-            (reason) => reason !== "external_shared" && reason !== "withheld",
+            (reason) =>
+              reason !== "external_shared" &&
+              reason !== "withheld" &&
+              reason !== "answer_late",
           ),
         ]),
       ].sort(),

@@ -8,6 +8,7 @@ import {
   MODEL_NOT_ALLOWED_EVENT_CODE,
   type ModelCutCause,
   memoryAccessSchema,
+  TURN_INPUT_WAIT_EXPIRED_REASON,
   TURN_INPUT_WAIT_PARKED_REASON,
   TURN_INTERRUPTED_BEFORE_INPUT_REASON,
   TURN_WORKER_DRAINED_REASON,
@@ -174,7 +175,6 @@ import {
   logControlResult,
 } from "./control-observability.ts";
 import { recordCutOff } from "./cut-off-input.ts";
-import type { RoutinesParticipation } from "./cut-turn-retry.ts";
 import { drainBlocker, drainOf, openDrainReceipt } from "./drain.ts";
 import { authorizeEgress, specConnectionId } from "./egress-authorize.ts";
 import { egressReportCredentials } from "./egress-token-address.ts";
@@ -233,16 +233,12 @@ import {
 } from "./legacy-configs.ts";
 import { recordTurnStart } from "./look-around-interjection.ts";
 import { retiredCatalogServerOfSession } from "./mcp-egress.ts";
-import type { OutsideStopParticipation } from "./outside-stop.ts";
-import { parkAndRedraw } from "./park-and-redraw.ts";
-import {
-  type ContinuationSources,
-  settleContinuationInputs,
-} from "./parked-group.ts";
+import { parkAndRedraw, parkSession } from "./park-and-redraw.ts";
+import { endExpiredWait, settleContinuationInputs } from "./parked-group.ts";
 import { hasRestorePoint, restoreBaseRevision } from "./pause-policy.ts";
 import { awaitingInputAt } from "./pending-status.ts";
 import { messageStartsOver, raiseGapOrStartOver } from "./recovery-control.ts";
-import { followActiveRelease } from "./release-follow.ts";
+import { type FollowSources, followActiveRelease } from "./release-follow.ts";
 import * as repo from "./repository-commands.ts";
 import { finishTurnRepositoryCommands } from "./repository-commands.ts";
 import { responseLanguageOf } from "./response-language.ts";
@@ -261,6 +257,7 @@ import {
   recordEvent,
   recordInputWaitStage,
   recordStatus,
+  settleStatus,
   streamClock,
 } from "./session-events.ts";
 import { sessionRepositoryOf } from "./session-repository.ts";
@@ -271,7 +268,7 @@ import { type SessionThreadNotices, tellSeatStop } from "./thread-notices.ts";
 import { pauseForTokensIfDue as pauseForTokens } from "./token-pause.ts";
 import { insertToolCallAudits } from "./tool-call-audit.ts";
 import { handsSlotBack, newTurnHeld } from "./turn-end-return.ts";
-import { type HandoffSources, prepareTurnHandoff } from "./turn-handoff.ts";
+import { prepareTurnHandoff } from "./turn-handoff.ts";
 import {
   settleTurnInterrupts,
   turnInterruptPending,
@@ -279,7 +276,9 @@ import {
 import { grantMissedBy, unspentGrants } from "./unspent-grants.ts";
 import { builtinToolsOf } from "./web-search.ts";
 import { leavesAtBoundary } from "./worker-change.ts";
+import type { WorkerSources } from "./worker-sources.ts";
 import {
+  sessionSignInAgainOf,
   sessionWorkspaceMcpLeftOutOf,
   sessionWorkspaceMcpOf,
   workspaceMcpUncarried,
@@ -913,33 +912,7 @@ async function parkOnApprovalCheckpoint(
         eq(queueMessages.turnId, turn.id),
       ),
     );
-  const parked = await parkAndRedraw(tx, input.notices, {
-    sessionId: session.id,
-    turnRowId: turn.id,
-    now,
-  });
-  await recordInputWaitStage(tx, {
-    sessionId: session.id,
-    stage: "parked",
-    requestIds: parked,
-    turnRowId: turn.id,
-    now,
-  });
-  await tx
-    .update(sessions)
-    .set({ status: "idle", lastTurnAt: now, updatedAt: now })
-    .where(eq(sessions.id, session.id));
-  if (session.status !== "idle") {
-    await recordStatus(tx, {
-      sessionId: session.id,
-      phase: publicStatus(
-        "idle",
-        await awaitingInputAt(tx, session.id, await dbNow(tx)),
-      ),
-      turnRowId: turn.id,
-      now,
-    });
-  }
+  await parkSession(tx, input.notices, session, turn.id, now);
   return true;
 }
 
@@ -1141,7 +1114,7 @@ function versionUnknownHere(
  */
 async function giveUpOnCatalogMismatch(
   tx: Database,
-  notices: SessionThreadNotices,
+  sources: FollowSources,
   launch: typeof workerLaunches.$inferSelect,
   sessionId: string,
   input: Pick<
@@ -1186,7 +1159,7 @@ async function giveUpOnCatalogMismatch(
     skillCalling: input.skillCalling,
     releaseMovedOnly: true,
   };
-  if (await followActiveRelease(tx, notices, session, host, now))
+  if (await followActiveRelease(tx, sources, session, host, now))
     return "followed";
   // Held until the claim commits: a settings write waits for this give-up
   // rather than committing a row the claim judged without. Never waited
@@ -1281,7 +1254,7 @@ async function giveUpOnCatalogMismatch(
     .where(and(eq(turns.sessionId, session.id), eq(turns.status, "queued")))
     .orderBy(desc(turns.sequence))
     .limit(1);
-  await notices.writeModelCut(tx, {
+  await sources.notices.writeModelCut(tx, {
     sessionId: session.id,
     attemptId: null,
     model: removed,
@@ -1324,6 +1297,7 @@ async function bindingOf(
     providerTokens: session.providerTokens,
     workspaceMcp: await sessionWorkspaceMcpOf(tx, session),
     workspaceMcpLeftOut: sessionWorkspaceMcpLeftOutOf(session),
+    signInAgain: sessionSignInAgainOf(session),
     githubMcp: await sessionGitHubMcpOf(tx, session),
     ...(await releaseRunOf(tx, session)),
     ...(await builtinToolsOf(tx, session)),
@@ -1556,12 +1530,6 @@ async function issueCredentials(
   ]);
 }
 
-/** The surface's and the routines' parts a worker's side of a session reads through. */
-export type WorkerSources = HandoffSources &
-  ContinuationSources &
-  OutsideStopParticipation &
-  RoutinesParticipation & { notices: SessionThreadNotices };
-
 /**
  * The worker's side of a session, with the surface's part in sources: what
  * a delivered turn's input reads of where it came from, and what a parked
@@ -1782,7 +1750,7 @@ export function createPostgresWorkerUnitOfWork(
               ? null
               : await giveUpOnCatalogMismatch(
                   tx,
-                  notices,
+                  sources,
                   launch,
                   launch.sessionId,
                   { ...input, runnable },
@@ -1822,7 +1790,7 @@ export function createPostgresWorkerUnitOfWork(
           tx,
           (await followActiveRelease(
             tx,
-            notices,
+            sources,
             held,
             { runnable, skillCalling: input.skillCalling },
             input.now,
@@ -2182,7 +2150,7 @@ export function createPostgresWorkerUnitOfWork(
         }
         if (!redelivery) {
           const boundary = { session, attempt, turn, host: input, now };
-          const leaves = await leavesAtBoundary(tx, notices, boundary);
+          const leaves = await leavesAtBoundary(tx, sources, boundary);
           if (leaves !== null) return { ...none, ...leaves };
         }
         const handoff = await prepareTurnHandoff(tx, sources, {
@@ -2796,21 +2764,29 @@ export function createPostgresWorkerUnitOfWork(
           turnRowId: turn.id,
           now,
         });
-        const settled =
-          parked.length > 0 || boundary === "held"
-            ? "idle"
-            : boundary === "carried"
-              ? "queued"
-              : SESSION_STATUS_BY_TERMINAL[input.terminal.status];
+        const endedTurn = { sessionId: fence.sessionId, turnRowId: turn.id };
+        if (ended.reason === TURN_INPUT_WAIT_EXPIRED_REASON)
+          await endExpiredWait(tx, sources, endedTurn, now);
         // A person's close waits for no recovery decision: the session stays
         // closing, and its worker's exit closes it.
         const recovers =
           unknownOutcome && fenced.session.admissionState !== "closing";
+        // One that takes input reads as its turns say (settleStatus, below).
+        // One on its way out of it, or held for a decision, reads as this
+        // turn ended.
+        const settled =
+          fenced.session.admissionState === "active" && !unknownOutcome
+            ? null
+            : parked.length > 0 || boundary === "held"
+              ? "idle"
+              : boundary === "carried"
+                ? "queued"
+                : SESSION_STATUS_BY_TERMINAL[input.terminal.status];
         expectFenced(
           await tx
             .update(sessions)
             .set({
-              status: settled,
+              ...(settled === null ? {} : { status: settled }),
               lastTurnAt: now,
               updatedAt: now,
               ...(recovers
@@ -2847,7 +2823,9 @@ export function createPostgresWorkerUnitOfWork(
         // turn holds a question, so the stored status is the public one.
         const recovering =
           recovers && fenced.session.admissionState !== "recovery_required";
-        if (settled !== fenced.session.status || recovering) {
+        if (settled === null) {
+          await settleStatus(tx, { ...endedTurn, now });
+        } else if (settled !== fenced.session.status || recovering) {
           await recordStatus(tx, {
             sessionId: fence.sessionId,
             phase:
@@ -3414,7 +3392,7 @@ export function confirmExecutionGone(
         unresolved,
         lost,
       });
-      await writeExitSession(tx, session, settlement, now);
+      const status = await writeExitSession(tx, session, settlement, now);
       const startupOutcome = await settleRunEnd(tx, session, settlement, now);
       await noticeIfRefused(tx, sources.notices, session.id, startupOutcome);
       if (
@@ -3437,7 +3415,12 @@ export function confirmExecutionGone(
         observedAt,
         told: sources,
       });
-      await recordExitStatus(tx, session, settlement, observedAt);
+      await recordExitStatus(
+        tx,
+        session,
+        { ...settlement, status },
+        observedAt,
+      );
       await carryParkedAnswers(tx, session, settlement, observedAt, sources);
       await settleCloseReceipts(tx, session, settlement, {
         observedAt,

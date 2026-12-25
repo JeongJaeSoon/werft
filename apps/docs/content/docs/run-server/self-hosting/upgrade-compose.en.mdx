@@ -135,13 +135,101 @@ For releases up through `v0.6.13`, follow the corresponding version sections in 
 <a id="비공개-채널의-옛-세션을-옮기는-릴리스" />
 <a id="the-release-that-moves-old-private-channel-sessions" />
 
+<a id="v0619-다음-판으로-올릴-때" />
+### Upgrading past `v0.6.19`
+
+<a id="담당-팀을-바꿀-때-고르지-않은-것을-끊는-릴리스" />
+#### Release that cuts what is not picked when the responsible team changes
+
+From this release, changing an agent's responsible team cuts the connections, separately added administrators and API keys that were not picked, and pauses its routines. For all the rules, see [When the responsible team changes](/agents/permissions#change-team). The upgrade itself changes the following at once.
+
+- **Who sees past sessions shared with the responsible team.** A session belongs to the team that was responsible when it was shared. On an agent whose team changed before, the present team no longer sees the former team's sessions, and the former team sees them again. The team of that time comes from the records of the change. With no record it is the present team, and a session from when the agent had no responsible team goes to the first team given it afterwards. If the team of that time was deleted, only whoever started the session sees it.
+- **The team past usage and cost count for.** In the same way, the team of that time. The cost of a session that went on after the responsible team changed is split between the two teams. The monthly budget and this month's spending do not change.
+- **A routine's figures for this month, and the records of refused and reached addresses.** On an agent whose responsible team changed before, they show only what came after the present team took it. A workspace admin still sees every record of refused and reached addresses.
+- **Routines made before the responsible team changed.** One that is on keeps running. Only the agent's present administrators can turn a paused one on again; whoever made it can pause and delete it.
+- **API keys of an agent whose responsible team changed before.** The upgrade revokes none. If the agent has keys made before the change, the list to check on its **Access** tab shows how many. Open it there and revoke the ones you will not use, or press **Keep using** to leave the rest as they are. The line stays until one of the two is done.
+
+Change a responsible team only after every api is on the new release and you have reloaded the console. `PUT /v1/agents/{id}/managing-team` without `keep` cuts everything, and a console tab opened before the upgrade does not send it. An api on an earlier release refuses a request that has `keep` with `400`.
+
+The migration `agent_team_periods` waits up to 30 seconds for locks on `agents`, `member_teams`, `routines` and `egress_allow_requests`. Past that it fails without changing anything; run it again.
+
+Before rolling back to an earlier release, change the reason on the routines this rule paused to one that release knows. Otherwise it cannot read that agent's routines. While you are rolled back, the rules of this release do not apply. Changes of the responsible team are still recorded in the meantime and carry on when you upgrade again.
+
+```sql
+UPDATE routines SET paused_reason = 'person'
+WHERE paused_reason = 'managing_team_changed';
+```
+
+<a id="로그인-방법이-확인됐는지-보는-릴리스" />
+#### The release that looks at whether a sign-in method is confirmed
+
+Every sign-in method that an earlier release connected to an existing account becomes **not confirmed**, whether the person connected it or it was linked automatically because the email matched. It still signs the person in as before. A session signed in with it cannot disconnect another method, and a primary owner without a password cannot transfer the role in the console with it.
+
+- **Before you upgrade, the primary owner checks that they can sign in with their original method.** That is the password, or the sign-in service the account was first made with.
+- If they cannot, the person who runs the server names another admin the primary owner with [`admin set-primary-owner`](/run-server/self-hosting/recover#프라이머리-오너가-사라졌을-때).
+- After the upgrade, sign in with the original method, disconnect the other one, then connect it again to confirm it ([linking and unlinking accounts](/run-server/self-hosting/sso#8-계정-연결과-끊기)).
+
 <a id="v0618-다음-판으로-올릴-때" />
 ### Upgrading past `v0.6.18`
+
+<a id="세션-안의-git-push가-열리는-릴리스" />
+#### The release that opens `git push` inside sessions
+
+Earlier releases refused every `git push` inside a session. From this release, an agent with GitHub turned on can push to GitHub with `git push` inside a shared session. Only agents whose pushes are blocked are still refused. A push does not ask a person: it passes the server's checks and goes out in the GitHub App's name ([`git push` inside a session](/integrations/github#git-push)).
+
+- **Before you upgrade, put the branches you want to protect in a [GitHub ruleset](/integrations/github#default-branch-protection).** The server refuses the default branch, the branch set for the repository, tags, branch deletions, and pushes that would drop commits of the remote. It does not block branches of any other name, such as `release/*`.
+- To block pushes, turn the repository off in the agent's **GitHub** tab or use GitHub's repository rules.
+- If a firewall narrows where the egress proxy may connect, open `api.github.com:443`. Otherwise `gh` in shared sessions cannot reach GitHub.
+
+<a id="api를-먼저-올리고-migration을-확인하는-릴리스" />
+#### The release that puts api first and has migrations to check
+
+Follow the [order](#2-control-host--egress-proxy--worker-순서) above. In another order, the following does not work in the meantime.
+
+| First | Then | If the second goes first |
+| --- | --- | --- |
+| api | Console | The workspace name, the sign-in rule "Invited people only", and an MCP server's tool access, sign-in methods and connection levels cannot be saved, and the Slack app approvals screen does not open |
+| api | Egress proxy | `git push` inside a session is refused, and how a request to an API connection ended is not recorded |
+| api | worker | `git push` inside a session is refused |
+
+The console is in the same image as the api, so they change together. Reload open console tabs once every api runs the new version. A tab that was not reloaded cannot save the MCP server settings above. If a script saves them over the API, change it to also send the values it last read in the fields that start with `expected_` ([workspace MCP servers](/agents/permissions#workspace-mcp-servers)). If you serve the console separately, upgrade the api first.
+
+- **slack, scheduler and reconciler are unhealthy until the new api is up.** They wait for it to carry out the recorded deletions again, and start on their own once it has. If they stay unhealthy, look at the api log first ([Content deleted after the backup](/run-server/self-hosting/backup-and-restore#백업-뒤에-지운-내용)).
+- After the upgrade, Slack messages that were held up may go out all at once.
+
+The migrations only add tables, columns and indexes and widen checks. Nothing is deleted.
+
+| Migration | What it does |
+| --- | --- |
+| `0717_github_webhook_deliveries` | Two tables for the GitHub webhooks received |
+| `0718_api_connection_refusals` | A column for why a request to an API connection was refused, and an index on `egress_requests` |
+| `0719_model_call_days` | Four tables that add up model calls by day, and an index on `model_calls` |
+| `0720_egress_request_identity` | A column for whose name a request to GitHub went out in |
+| `0721_push_request_pr_ended_at` | A column for when a PR ended |
+| `0722_agent_pushed_branches` | A table for the branches agents pushed |
+| `0723_slack_app_approvals` | Columns for who approved a Slack app and when |
+| `0724_deletion_replay` | A table for the deletions carried out again |
+| `0725_judgment_unread_replies` | A column that counts the judgment model's answers that could not be read, and two checks on `conversation_judgments` widened to accept the record of a reply answered even so |
+
+- **`0718` and `0719` can take long on large tables.** They build an index on `egress_requests` and on `model_calls`. Writes are not blocked while they do. How long it takes has not been measured. migrate gives one statement up to 300 seconds, and past that it fails at that migration. The two tables have been filling since `v0.6.17` and `v0.6.18` respectively, so look at their row counts before you upgrade, and if there are many, upgrade when you have time to spare.
+- **`0725` reads all of `conversation_judgments` twice.** It confirms that the rows already there pass the widened checks. Writes are not blocked while it reads, and no row is rewritten. This can also take long if the table is large, and how long has not been measured. The same limit of 300 seconds applies. It waits up to 30 seconds for the lock it needs at the moment a check changes, and past that it fails.
+- If it stops partway, run migrate again. Migrations that finished are skipped, and an index left half built is built again from the start.
+
+You can roll back to `v0.6.18`, and there is nothing to delete when you do. `git push` inside a session is then refused again. A PR scheduled with a named base branch that has not been opened yet will not open, so ask the agent for it again. Once an agent has read another channel, do not roll back to an image older than `v0.6.18`.
+
+<a id="턴-시간이-60분으로-고정되는-릴리스" />
+#### Release that fixes the turn time at 60 minutes
+
+From this release a turn lasts up to 60 minutes and this cannot be changed. The turn time row is gone from the session rules. A turn past 60 minutes stops before its next tool, and a new turn carries it on.
+
+- If you had saved a turn time other than 60 minutes, running workers are replaced once after the upgrade. Idle workers go at once, and busy ones go after the turn they are on.
+- The saved value is not deleted. If you roll back to the previous release, it is used again.
+- Upgrade the API before the console. The new console cannot save a workspace name or login rule through the previous release's API.
 
 <a id="서버-컨테이너의-권한을-줄이고-응답-서버의-공용-토큰을-없애는-릴리스" />
 #### The release that narrows the server containers and drops the response server's shared token
 
-With `scripts/test-ops.sh` or the repository's compose files as they are, there is nothing to do. An installation with a compose file of its own changes it as below. There is no migration.
+With `scripts/test-ops.sh` or the repository's compose files as they are, there is nothing to do. An installation with a compose file of its own changes it as below. This change has no migration.
 
 Whichever files you use, if you run the response server on `v0.6.15` or earlier, go through `v0.6.16` or later first. The response server of `v0.6.15` and earlier does not know enrolment, so upgrading straight to this release leaves mentions and direct messages unanswered until the response server is on its new image.
 
@@ -150,6 +238,16 @@ Whichever files you use, if you run the response server on `v0.6.15` or earlier,
 - **Put the same limits in your own file.** Give each service of the control-host image `read_only: true`, `cap_drop: [ALL]`, `security_opt: ["no-new-privileges:true"]` and a `/tmp` tmpfs (`uid=1000,gid=1000`), of 1536 MiB for the `api` and 256 MiB for the others. Without them the services still run, but without the limits.
 - **If you set `API_MEMORY_MB` yourself, add 1024.** The `api`'s `/tmp` is memory and counts toward this limit. The default went from `7168` to `8192`.
 - There is nothing to delete when rolling back. An earlier release that ran on `CONVERSATION_RUNTIME_TOKEN` takes the value again if it is still in the settings, so keep it there while you may roll back.
+
+<a id="감사-기록의-사본을-만들-수-있는-릴리스" />
+#### The release that can keep a copy of the audit log
+
+The [copy of the audit log](/run-server/self-hosting/reference/storage#감사-기록의-사본) is off by default, and nothing changes until it is turned on. There is no value to enter. Only an installation with a compose file of its own that wants the copy adds the following. Turned on without it, the copy stays stopped with "The reconciler has no export key", and everything else runs as before.
+
+- Make a volume `audit-export-key` and mount it at `/run/werft/audit-export`, writable in migrate and read-only in the reconciler. Mount it in no other service.
+- End the migrate command with `bun run packages/db/src/sessions/audit-export-key.ts --create`.
+
+Do not back this volume up. If it is lost, migrate makes a new key and aligns the database.
 
 <a id="v0617-다음-판으로-올릴-때" />
 ### Upgrading past `v0.6.17`
@@ -279,15 +377,6 @@ Upgrade in this order.
 3. In **Access by member**, check the results for a few admins and members.
 4. If only the permission document is wrong, follow [Undo a change](/roles-and-permissions#undo). Once you have saved assignments, do not roll back to `v0.6.15` or earlier. Those releases do not know about assignments and would not apply your denials.
 
-<a id="턴-시간이-60분으로-고정되는-릴리스" />
-#### Release that fixes the turn time at 60 minutes
-
-From this release a turn lasts up to 60 minutes and this cannot be changed. The turn time row is gone from the session rules. A turn past 60 minutes stops before its next tool, and a new turn carries it on.
-
-- If you had saved a turn time other than 60 minutes, running workers are replaced once after the upgrade. Idle workers go at once, and busy ones go after the turn they are on.
-- The saved value is not deleted. If you roll back to the previous release, it is used again.
-- Upgrade the API before the console. The new console cannot save a workspace name or login rule through the previous release's API.
-
 <a id="v0615-다음-판으로-올릴-때" />
 ### Upgrading past `v0.6.15`
 
@@ -389,7 +478,7 @@ This release's egress proxy does not read `EGRESS_PACKAGES_REDIRECT_ALLOWLIST`. 
 This release's egress proxy reads neither `EGRESS_CREDENTIAL_ALLOWLIST` nor `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST`. A credential route opens only by the mark the API puts on each grant: model connections, repositories and MCP servers by their registered network (private ones to the private address rules, the rest as public https), the object store by the object store setting, and package registries by the packages route. A grant with no mark is refused. The console does not take these hosts as a workspace's allowed addresses. There is no migration.
 
 - **A row with an empty network is judged as public.** Unless it is https resolving to public addresses alone, no key goes to it. Connections and MCP servers registered in the console, and repositories in a settings document imported through the API, are judged as they are added, so there is nothing to do for them.
-- **Keep rows on private addresses private with the api's `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST`.** At start the api keeps as private, once, the connections, repositories and MCP servers at a `host:port` on that list whose network is empty. Rows that already have a network are left as they are. A private GHES repository added from the command line (`bun run settings import`) or by the `PLATFORM_SETTINGS_DOCUMENT` seed is left with no network, carried when the api next starts, and refused until then. The route for attaching an internal-address model connection with the operator's settings import (`bun run settings import`) and this environment variable stays supported.
+- **Keep rows on private addresses private with the api's `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST`.** At start the api keeps as private, once, the connections, repositories and MCP servers at a `host:port` on that list whose network is empty. Rows that already have a network are left as they are. A private GHES repository added by the `PLATFORM_SETTINGS_DOCUMENT` seed is left with no network, carried when the api next starts, and refused until then. The route for attaching an internal-address model connection with a settings document import (**Settings > System > Export & import** in the console) and this environment variable stays supported.
 - **The object store opens once the api has judged its address.** An object store on plain `http` at a public address is refused. While there is no judgment yet (the api has just started, or cannot tell the installation's own addresses for a moment), a worker's object store request is not refused: it gets a `503` to send again (`object_store_unjudged`), and the api judges again every 5 seconds. If no judgment ever comes, the worker stops at its startup wait limit and says why in the `worker.checkpoint.store_wait_ended` log line.
 - **Where the local stack's `localstack` service is the object store, do not upgrade the egress proxy alone first.** The scheduler reports that container's addresses in its place, so they count as the installation's own; this release's api opens the address that name answers with now for the object store grant alone, at the object store's `host:port`. Every other grant, and registering a connection or an MCP server, still refuses that address. An earlier api puts no mark on this object store's grant, and this release's proxy refuses it. That order is not supported: upgrade the api first, or both together.
 - **`EGRESS_CREDENTIAL_ALLOWLIST` opens nothing.** The api reads it only to leave its hosts out of the private list's carry.

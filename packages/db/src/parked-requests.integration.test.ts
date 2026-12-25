@@ -574,8 +574,8 @@ integration("parked pending requests on PostgreSQL", () => {
     await finalizeParked(worker, "interrupted");
 
     expect((await request(requestId)).parkedAt).toBeNull();
-    expect((await sessionRow(sessionId)).status).toBe("stopped");
-    expect((await reads(owner, sessionId)).status).toBe("stopped");
+    expect((await sessionRow(sessionId)).status).toBe("idle");
+    expect((await reads(owner, sessionId)).status).toBe("idle");
   });
 
   test("pendingControl stamps delivered_at once, when it first hands an answer over", async () => {

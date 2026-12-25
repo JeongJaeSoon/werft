@@ -234,8 +234,16 @@ function Inbox() {
     (ending) => ({
       id: `ending:${ending.id}`,
       kind: "stopped",
-      title: ending.session?.title ?? shortSessionId(ending.session_id),
-      agent: ending.agent_name ?? t("session.agent.none"),
+      title:
+        ending.session_id === null
+          ? t(
+              ending.cause === "closed"
+                ? "inbox.ending.unseen"
+                : "inbox.ending.unseenCut",
+            )
+          : (ending.session?.title ?? shortSessionId(ending.session_id)),
+      agent: ending.agent_name ?? t("session.agent.hidden"),
+      agentHidden: ending.agent_name === null,
       since: ending.told_at,
       ending,
     }),
@@ -544,8 +552,15 @@ function Inbox() {
                             </Link>
                           ) : item.ending ? (
                             <Link
-                              to="/sessions/$id"
-                              params={{ id: item.ending.session_id }}
+                              {...(item.ending.session_id === null
+                                ? {
+                                    to: "/inbox",
+                                    search: { tab: "stopped" } as never,
+                                  }
+                                : {
+                                    to: "/sessions/$id",
+                                    params: { id: item.ending.session_id },
+                                  })}
                               {...linkProps}
                             >
                               {item.title}
@@ -833,8 +848,9 @@ function setupTarget({
 }
 
 /**
- * That a session the reader asked for was closed on work outside nobody could
- * confirm, in the words its Slack notice has. Someone who cannot see the
+ * That a session the reader asked for was closed, or cut off by an expired
+ * request, on work outside nobody could confirm, in the words its Slack
+ * notice has. Someone who cannot see the
  * session now has nothing to open.
  */
 function EndingDetail({ ending }: { readonly ending: EndingNoticeItem }) {
@@ -848,13 +864,16 @@ function EndingDetail({ ending }: { readonly ending: EndingNoticeItem }) {
     <>
       <p className="m-0 whitespace-pre-line [overflow-wrap:anywhere]">
         {endingNoticeText(locale, {
+          cause: ending.cause,
           as: ending.asked_as,
-          agentName: ending.agent_name ?? t("session.agent.none"),
+          agentName: ending.agent_name ?? t("session.agent.hidden"),
           session: ending.session,
           sessionId: ending.session_id,
+          endedAt: new Date(ending.ended_at).toLocaleString(locale),
+          kinds: ending.work_kinds,
         })}
       </p>
-      {ending.session === null ? (
+      {ending.session === null || ending.session_id === null ? (
         <div>
           <Button type="button" size="sm" onClick={() => seen.mutate()}>
             {t("inbox.ending.seen")}

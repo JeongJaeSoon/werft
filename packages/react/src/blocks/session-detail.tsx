@@ -8,7 +8,7 @@ import type {
 import {
   BUDGET_ACCOUNT_EVENT_MESSAGES,
   CLOSING_ADMISSION_STATES,
-  ENDED_SESSION_STATUSES,
+  ENDED_ADMISSION_STATES,
   isCutOffTurnReason,
   TURN_WORKER_DRAINED_REASON,
 } from "@werft-ai/contracts";
@@ -51,7 +51,12 @@ import {
   shortSessionId,
   withWaitPlace,
 } from "../components/index.ts";
-import { CHAT_FRAME, useFollowEnd } from "../components/session/follow-end.ts";
+import {
+  CHAT_FRAME,
+  CHAT_LAYOUT,
+  CHAT_PANEL,
+  useFollowEnd,
+} from "../components/session/follow-end.ts";
 import { useMinute } from "../components/session/use-minute.ts";
 import {
   sessionStateName,
@@ -110,6 +115,7 @@ import {
 } from "./session-progress.tsx";
 import { SessionRecord } from "./session-record.tsx";
 import { RestartLine } from "./session-restart-line.tsx";
+import { SessionReturnPanel } from "./session-return.tsx";
 import { readSessionSteps, readsDisagree } from "./session-steps.ts";
 import {
   ClosedComposer,
@@ -173,6 +179,8 @@ export interface SessionDetailProps extends SessionActionProps {
     session: SessionDetailData,
     share: SessionShareView,
   ) => ReactNode;
+  /** The host's link to its guide, after the line that a session runs Docker. */
+  readonly dockerGuide?: ReactNode;
   /**
    * The host's words for when a routine runs, in the reader's language.
    * Without it the head shows the API's English `schedule_text`.
@@ -191,6 +199,11 @@ export interface SessionDetailProps extends SessionActionProps {
    * repeat it. Without it both say so.
    */
   readonly budgetZeroSaid?: boolean | undefined;
+  /**
+   * The viewer opened the session after long away from it: the panel over the
+   * composer says where the work stands.
+   */
+  readonly longAway?: boolean | undefined;
   /**
    * The person viewing, by user id. A private session reads as theirs alone
    * only for the person who started it; anyone else who may see it (a key's
@@ -244,10 +257,12 @@ export function SessionDetail({
   watching,
   noApproverAction,
   shareAction,
+  dockerGuide,
   routineSchedule,
   budgetLink,
   setsBudget = false,
   budgetZeroSaid = false,
+  longAway = false,
   viewerUserId,
   unavailable,
   refusal,
@@ -276,9 +291,15 @@ export function SessionDetail({
     [id],
   );
   const summary = reported?.id === id ? reported.summary : undefined;
+  const [returnFolded, setReturnFolded] = useState(false);
+  // Once the viewer had a request to answer, the requests stay where the
+  // answer was given.
+  const [answersInReturn, setAnswersInReturn] = useState(false);
   if (draftFor !== id) {
     setDraftFor(id);
     setDraft("");
+    setReturnFolded(false);
+    setAnswersInReturn(false);
   }
   const changeTab = onTabChange ?? setOwnTab;
   const lostAccess =
@@ -377,21 +398,6 @@ export function SessionDetail({
       </PageFrame>
     );
   }
-  const waiting = pending.data ? (
-    <PendingAnswers
-      sessionId={id}
-      items={pending.data.items}
-      answerable={pending.data.answerable}
-      status={detail.status}
-      continueIn={detail.channel === "slack" ? "thread" : "session"}
-      showEmpty={false}
-      unavailable={unavailable}
-      refusal={refusal}
-      title={{ id: WAITING_ID, ref: waitingTitle, text: t("session.pending") }}
-    />
-  ) : pending.error ? (
-    renderError(pending.error, () => void pending.refetch())
-  ) : null;
   const working =
     detail.status === "running" ||
     detail.status === "queued" ||
@@ -471,8 +477,32 @@ export function SessionDetail({
         turnsCurrent: turns.dataUpdatedAt >= session.dataUpdatedAt,
       })
     : undefined;
-  // The requests sit at the conversation's end: land on them.
+  const progress =
+    longAway && (working || detail.progress?.waits_for)
+      ? detail.progress
+      : null;
+  if (progress && mine.length > 0 && !answersInReturn) setAnswersInReturn(true);
+  const inReturn = Boolean(progress) && answersInReturn;
+  const waiting = pending.data ? (
+    <PendingAnswers
+      sessionId={id}
+      items={pending.data.items}
+      answerable={pending.data.answerable}
+      status={detail.status}
+      continueIn={detail.channel === "slack" ? "thread" : "session"}
+      showEmpty={false}
+      framedQuestions={!inReturn}
+      unavailable={unavailable}
+      refusal={refusal}
+      title={{ id: WAITING_ID, ref: waitingTitle, text: t("session.pending") }}
+    />
+  ) : pending.error ? (
+    renderError(pending.error, () => void pending.refetch())
+  ) : null;
+  // The requests sit at the conversation's end, or in the panel over the
+  // composer: land on them.
   const showRequests = () => {
+    setReturnFolded(false);
     requestAnimationFrame(() => {
       const title = waitingTitle.current;
       title?.parentElement?.scrollIntoView?.({ block: "nearest" });
@@ -515,7 +545,11 @@ export function SessionDetail({
         }
         after={<StreamRestMark rest={events.rest} onWake={events.wake} />}
       />
-      <SessionInputNeeded requests={mine} onShow={showRequests} />
+      <SessionInputNeeded
+        // The open panel shows them itself.
+        requests={inReturn && !returnFolded ? [] : mine}
+        onShow={showRequests}
+      />
       {/* Refused: a session open to someone its cost is not told to. */}
       {usage.error && !isApiError(usage.error, "FORBIDDEN")
         ? renderError(usage.error, () => void usage.refetch())
@@ -585,12 +619,10 @@ export function SessionDetail({
             finishedNote={finishedNote?.(detail)}
             watching={watched}
             handoffs={handoffs}
-            ended={ENDED_SESSION_STATUSES.some(
-              (status) => status === detail.status,
-            )}
+            ended={ENDED_ADMISSION_STATES.includes(detail.admission_state)}
             after={
               <>
-                {waiting}
+                {inReturn ? null : waiting}
                 <ClosedRequests items={pending.data?.cancelled} />
                 {stopped ? (
                   <StoppedBeforeAnswer
@@ -649,6 +681,16 @@ export function SessionDetail({
         setsBudget={setsBudget}
         budgetZeroSaid={budgetZeroSaid}
       />
+      {progress ? (
+        <SessionReturnPanel
+          progress={progress}
+          waiting={detail.status === "needs_input"}
+          folded={returnFolded}
+          onFoldedChange={setReturnFolded}
+        >
+          {inReturn ? waiting : null}
+        </SessionReturnPanel>
+      ) : null}
       {/* Held at the screen's end while the page scrolls under it, its box
           16px above that end. */}
       {stopped && !filled ? null : (
@@ -841,6 +883,7 @@ export function SessionDetail({
           shareFailure={shareFailure}
           retryShare={() => void share.refetch({ cancelRefetch: false })}
           shareAction={shareAction}
+          dockerGuide={dockerGuide}
           viewerUserId={viewerUserId}
           tokens={usage.data?.token_count}
           cost={usage.data ? <Cost usage={usage.data} /> : null}
@@ -999,17 +1042,12 @@ export function SessionDetail({
         <div className="mt-4 flex min-w-0 flex-col gap-2 empty:hidden md:mt-6">
           {notice?.(detail)}
         </div>
-        <DetailLayout
-          beside="chat"
-          // The conversation takes the height left under the head, so only
-          // it scrolls and the composer stays on screen.
-          className="mt-6 min-h-0 flex-1 *:h-full lg:*:grid-rows-[minmax(0,1fr)] [:not(:empty)+&]:mt-4"
-        >
+        <DetailLayout beside="chat" className={CHAT_LAYOUT}>
           {chat}
           <DetailPanel
             label={t("session.panel.label")}
             closeLabel={t("session.panel.close")}
-            className="self-start"
+            className={CHAT_PANEL}
           >
             {panel}
           </DetailPanel>
@@ -1049,6 +1087,7 @@ const CLOSED_BY = {
   agent_emergency_stopped: "session.pending.closedEmergencyStop",
   workspace_emergency_stopped: "session.pending.closedWorkspaceEmergencyStop",
   agent_deleted: "session.pending.closedAgentDeleted",
+  managing_team_changed: "session.pending.closedTeamChanged",
 } as const satisfies Record<
   NonNullable<PendingRequest["closed_reason"]>,
   string

@@ -18,8 +18,6 @@ import type {
 import { useWerft } from "@werft-ai/react";
 import {
   Alert,
-  AlertDescription,
-  AlertTitle,
   Badge,
   type BadgeProps,
   buttonVariants,
@@ -36,15 +34,23 @@ import {
   FieldLabel,
   FieldLegend,
   FieldSet,
-  formatTimestamp,
   Heading,
   Input,
   Page,
   PageBreadcrumb,
   PageBreadcrumbLink,
+  RelativeTime,
   RowAction,
-  RowList,
+  RowLines,
   SettingsSection,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableHeader,
+  TableRow,
+  TableTime,
   Text,
   Link as TextLink,
 } from "@werft-ai/ui";
@@ -69,9 +75,11 @@ import { API_KEY_NAME_MAX } from "../auth/limits.ts";
 import { ReasonButton } from "../auth/reason-button.tsx";
 import { FormError } from "../components/auth-page.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
+import { SummaryDot } from "../components/member-table.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { SEARCH_MAX, SEARCH_SETTLE_MS } from "../components/search-term.ts";
 import { StatusScreen } from "../components/status-screen.tsx";
+import { withNodes } from "../components/with-nodes.tsx";
 import {
   errorKey,
   type MessageKey,
@@ -81,8 +89,10 @@ import {
 import { credentialLifetimesQuery } from "./login-settings.tsx";
 
 const ICON = "size-3.5 shrink-0";
-// 24px, pulled into the meta gaps.
-const KEY_COPY = "-my-1 -mr-1 -ml-1.5 h-6 min-w-6 gap-1 px-1 text-xs";
+// 24px, inside a 40px row.
+const KEY_COPY = "-my-1 h-6 min-w-6 shrink-0 gap-1 px-1 text-xs";
+// Room for a second line; a cell with one line keeps the 40px row.
+const TWO_LINES = "md:py-1.5";
 
 type IssueRequest = Pick<CreateApiKeyRequest, "kind" | "scopes"> & {
   name?: string;
@@ -120,22 +130,20 @@ const KIND_BADGE: Record<KeyKind, BadgeProps["variant"]> = {
   agent: "blue",
 };
 
-// Who it acts as, what its issuer leaving does, which sessions it reaches,
-// and whether it can approve: auth.ts apiKeyPrincipal, queries.ts
-// liveApiKey, policy.ts viewerOf and agent_ceiling, api-key-service.ts.
+// Who it acts as, what its issuer leaving does and which sessions it reaches:
+// auth.ts apiKeyPrincipal, queries.ts liveApiKey, policy.ts viewerOf and
+// agent_ceiling.
 const KIND_FACTS: Record<KeyKind, readonly MessageKey[]> = {
   personal: [
     "apiKeys.guide.personal.actsAs",
     "apiKeys.guide.personal.issuerLeaves",
     "apiKeys.guide.personal.sessions",
-    "apiKeys.guide.personal.approve",
   ],
   agent: [
     "apiKeys.guide.agent.actsAs",
     "apiKeys.guide.agent.issuerLeaves",
     "apiKeys.guide.agent.sessions",
     "apiKeys.guide.agent.startSession",
-    "apiKeys.guide.agent.approve",
   ],
 };
 
@@ -147,6 +155,7 @@ const SCREEN = {
     title: "nav.apiKeys",
     intro: "apiKeys.personalIntro",
     newTitle: "apiKeys.newPersonalTitle",
+    list: "apiKeys.listPersonal",
     empty: "apiKeys.emptyPersonal",
   },
   agent: {
@@ -155,6 +164,7 @@ const SCREEN = {
     title: "apiKeys.agentTitle",
     intro: "apiKeys.agentIntro",
     newTitle: "apiKeys.newAgentTitle",
+    list: "apiKeys.listAgent",
     empty: "apiKeys.emptyAgent",
   },
 } as const satisfies Record<
@@ -165,6 +175,7 @@ const SCREEN = {
     title: MessageKey;
     intro: MessageKey;
     newTitle: MessageKey;
+    list: MessageKey;
     empty: MessageKey;
   }
 >;
@@ -178,47 +189,17 @@ function KindBadge({ kind }: { readonly kind: KeyKind }) {
   );
 }
 
+/** What a key of this kind does, read before one is made. */
 function KeyKindGuide({ kind }: { readonly kind: KeyKind }) {
   const { t } = useI18n();
-  const titleId = useId();
   return (
-    <Alert
-      asChild
-      aria-labelledby={titleId}
-      className="border-0 bg-transparent p-0"
-    >
-      <section>
-        <AlertTitle asChild>
-          <Heading level={3} id={titleId} className="m-0">
-            {t("apiKeys.guideTitle")}
-          </Heading>
-        </AlertTitle>
-        <AlertDescription className="mt-2 flex flex-col gap-3">
-          <div
-            className="flex flex-col items-start gap-2"
-            data-testid={`guide-${kind}`}
-          >
-            <KindBadge kind={kind} />
-            <ul className="m-0 flex list-disc flex-col gap-1 pl-4">
-              {KIND_FACTS[kind].map((fact) => (
-                <li key={fact}>{t(fact)}</li>
-              ))}
-            </ul>
-          </div>
-          <div>
-            {t("apiKeys.docs")}{" "}
-            {/* Served by the API itself, outside the console's router. */}
-            <TextLink
-              href="/docs"
-              target="_blank"
-              newTabLabel={t("apiKeys.docsNewTab")}
-            >
-              {t("apiKeys.docsLink")}
-            </TextLink>
-          </div>
-        </AlertDescription>
-      </section>
-    </Alert>
+    <SettingsSection title={t("apiKeys.guideTitle")}>
+      <ul className="m-0 flex max-w-[var(--werft-layout-reading-width)] list-disc flex-col gap-1 pl-4 text-control text-muted-foreground">
+        {KIND_FACTS[kind].map((fact) => (
+          <li key={fact}>{t(fact)}</li>
+        ))}
+      </ul>
+    </SettingsSection>
   );
 }
 
@@ -340,7 +321,7 @@ function useCreateReason(kind: KeyKind): string | undefined {
 }
 
 /**
- * API keys, one section per kind laid out like GitHub's tokens: a narrow list, a
+ * API keys, one section per kind laid out like GitHub's tokens: a list, a
  * separate page to make one, the secret shown once. A personal key acts as the
  * person who made it and stops with them; an agent key belongs to one agent and
  * keeps working after its issuer leaves.
@@ -361,14 +342,26 @@ function KeysSection({ kind }: { readonly kind: KeyKind }) {
       title={t(screen.title)}
       description={t(screen.intro)}
       actions={
-        <ReasonButton
-          className={buttonVariants()}
-          reason={reason}
-          onClick={() => void navigate({ to: screen.create })}
-        >
-          <Plus aria-hidden="true" className="size-4" />
-          {t(screen.newTitle)}
-        </ReasonButton>
+        <>
+          {kind === "personal" ? (
+            // Served by the API itself, outside the console's router.
+            <TextLink
+              href="/docs"
+              target="_blank"
+              newTabLabel={t("apiKeys.docsNewTab")}
+            >
+              {t("apiKeys.docsLink")}
+            </TextLink>
+          ) : null}
+          <ReasonButton
+            className={buttonVariants()}
+            reason={reason}
+            onClick={() => void navigate({ to: screen.create })}
+          >
+            <Plus aria-hidden="true" className="size-4" />
+            {t(screen.newTitle)}
+          </ReasonButton>
+        </>
       }
     >
       <OutcomeLine outcome={outcome} />
@@ -383,11 +376,11 @@ function KeysSection({ kind }: { readonly kind: KeyKind }) {
       ) : (
         <KeyList
           items={keys.data.items.filter((key) => key.kind === kind)}
+          label={t(screen.list)}
           empty={t(screen.empty)}
           onOutcome={setOutcome}
         />
       )}
-      <KeyKindGuide kind={kind} />
     </SettingsSection>
   );
 }
@@ -432,7 +425,7 @@ export function OrgKeysScreen() {
   );
 }
 
-function KeyIdMeta({
+function KeyId({
   id,
   onCopied,
 }: {
@@ -441,15 +434,9 @@ function KeyIdMeta({
 }) {
   const { t } = useI18n();
   return (
-    <Text
-      as="span"
-      variant="meta"
-      className="inline-flex min-w-0 items-center gap-1"
-    >
-      <Text as="span" variant="meta">
-        {t("apiKeys.idLabel")}
-      </Text>
-      <Code className="min-w-0 text-foreground [overflow-wrap:anywhere]">
+    <span className="inline-flex max-w-full items-center gap-1">
+      {/* The start tells keys apart; the name needs the room more. */}
+      <Code className="min-w-0 truncate max-md:whitespace-normal max-md:wrap-anywhere md:max-w-20">
         {id}
       </Code>
       <CopyButton
@@ -463,89 +450,71 @@ function KeyIdMeta({
         iconClassName={ICON}
         onResult={(ok) => onCopied(ok)}
       />
-    </Text>
+    </span>
   );
 }
 
-function MetaDot() {
-  return (
-    <Text as="span" variant="meta" aria-hidden="true">
-      ·
-    </Text>
-  );
-}
+const EXPIRY = {
+  applied: { icon: Clock, tone: "caution", text: "apiKeys.lifetimeApplied" },
+  soon: { icon: Clock, tone: "caution", text: "apiKeys.expiresSoon" },
+  none: { icon: InfinityIcon, tone: "caution", text: "apiKeys.noExpiry" },
+  expired: { icon: CircleAlert, tone: "danger", text: "apiKeys.expiredAt" },
+  revoked: { icon: CircleAlert, tone: "danger", text: "apiKeys.revokedAt" },
+} as const;
 
 /**
  * Expiry, or revocation, in the state tokens: a key that never ends warns,
  * and one an admin gave an expiry says so from the moment it was given.
+ * `named` puts the column's heading before a bare date, where none stands over it.
  */
-function ExpiryMeta({
-  expiresAt,
-  revokedAt,
-  lifetimeAppliedAt,
+function Expiry({
+  of: key,
+  named = false,
 }: {
-  readonly expiresAt: string | null;
-  readonly revokedAt: string | null;
-  readonly lifetimeAppliedAt: string | null | undefined;
+  readonly of: ApiKeyView;
+  readonly named?: boolean;
 }) {
   const { t, locale } = useI18n();
-  const state = revokedAt ? "revoked" : expiryState(expiresAt);
-  if (lifetimeAppliedAt && expiresAt && (state === "later" || state === "soon"))
-    return (
-      <Text
-        as="span"
-        variant="meta"
-        data-tone="caution"
-        data-expiry="applied"
-        className="inline-flex items-center gap-1 font-medium text-[var(--werft-tone-fg)]"
-      >
-        <Clock aria-hidden="true" className={ICON} />
-        {t("apiKeys.lifetimeApplied", {
-          at: formatTimestamp(expiresAt, locale),
-        })}
-      </Text>
+  const due = expiryState(key.expires_at);
+  const live = due === "later" || due === "soon";
+  const state = key.revoked_at
+    ? "revoked"
+    : live && key.lifetime_applied_at
+      ? "applied"
+      : due;
+  const at = key.revoked_at ?? key.expires_at;
+  const date = at ? <TableTime value={at} locale={locale} dateAlone /> : null;
+  if (state === "later")
+    return named ? (
+      <>
+        {t("apiKeys.column.expires")} {date}
+      </>
+    ) : (
+      date
     );
-  if (state === "later" && expiresAt)
-    return (
-      <Text as="span" variant="meta">
-        {t("apiKeys.expiresAt", { at: formatTimestamp(expiresAt, locale) })}
-      </Text>
-    );
-  const danger = state === "expired" || state === "revoked";
-  const text =
-    state === "revoked" && revokedAt
-      ? t("apiKeys.revokedAt", { at: formatTimestamp(revokedAt, locale) })
-      : state === "none" || !expiresAt
-        ? t("apiKeys.noExpiry")
-        : t(state === "expired" ? "apiKeys.expiredAt" : "apiKeys.expiresSoon", {
-            at: formatTimestamp(expiresAt, locale),
-          });
+  const { icon: Icon, tone, text } = EXPIRY[state];
   return (
-    <Text
-      as="span"
-      variant="meta"
-      data-tone={danger ? "danger" : "caution"}
+    <span
+      data-tone={tone}
       data-expiry={state}
-      className="inline-flex items-center gap-1 font-medium text-[var(--werft-tone-fg)]"
+      className="inline-flex max-w-full items-center gap-1 align-bottom font-medium text-[var(--werft-tone-fg)]"
     >
-      {danger ? (
-        <CircleAlert aria-hidden="true" className={ICON} />
-      ) : state === "none" ? (
-        <InfinityIcon aria-hidden="true" className={ICON} />
-      ) : (
-        <Clock aria-hidden="true" className={ICON} />
-      )}
-      {text}
-    </Text>
+      <Icon aria-hidden="true" className={ICON} />
+      <span className="min-w-0 truncate max-md:whitespace-normal">
+        {withNodes((vars) => t(text, vars), { at: date })}
+      </span>
+    </span>
   );
 }
 
 function KeyList({
   items,
+  label,
   empty,
   onOutcome,
 }: {
   readonly items: readonly ApiKeyView[];
+  readonly label: string;
   readonly empty: string;
   readonly onOutcome: (outcome: Outcome | null) => void;
 }) {
@@ -605,120 +574,152 @@ function KeyList({
 
   return (
     <>
-      <RowList
-        variant="joined"
-        // The settings layout zeroes the row inset; a framed list needs it.
-        className="[--werft-row-padding-x:var(--werft-space-4)]"
-        aria-label={t("apiKeys.listTitle")}
-      >
-        {items.map((key) => {
-          const agent = agentName(key.agent_id);
-          const name = key.name ?? t("apiKeys.unnamed");
-          const title = agent === null ? name : `${agent} · ${name}`;
-          const label = `${t(KIND_NAME[key.kind])} · ${title}`;
-          const scopes = key.scopes
-            .map((scope) => t(SCOPE_NAME[scope]))
-            .join(", ");
-          const approves = key.scopes.includes("sessions:approve");
-          return (
-            <li
-              key={key.id}
-              className="flex min-h-12 flex-col items-start gap-2 px-[var(--werft-row-padding-x)] py-3 sm:flex-row sm:items-center sm:gap-3"
-              data-revoked={key.revoked_at !== null}
-            >
-              <div className="flex min-w-0 flex-1 flex-col gap-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <Text
-                    as="span"
-                    weight="medium"
-                    className="min-w-0 [overflow-wrap:anywhere]"
-                    data-unnamed={key.name === null}
-                  >
-                    {title}
-                  </Text>
-                  <KindBadge kind={key.kind} />
-                  <Badge
-                    variant={approves ? "green" : "gray"}
-                    data-approve={approves}
-                  >
-                    {t(approves ? "apiKeys.approveYes" : "apiKeys.approveNo")}
-                  </Badge>
-                  {beyondLifetime(key, lifetimes) ? (
-                    <Badge variant="amber" data-beyond-lifetime="true">
-                      {t("apiKeys.beyondLifetime")}
-                    </Badge>
-                  ) : null}
-                </div>
-                <Text as="span" variant="meta">
-                  {scopes}
-                </Text>
-                <Text
-                  as="div"
-                  variant="meta"
-                  className="flex flex-wrap items-center gap-x-2 gap-y-1"
-                >
-                  <KeyIdMeta
-                    id={key.id}
-                    onCopied={(ok) =>
-                      setCopyFailed((current) => {
-                        const next = new Set(current);
-                        if (ok) next.delete(key.id);
-                        else next.add(key.id);
-                        return next;
-                      })
+      <TableContainer label={label} framed>
+        <Table aria-label={label} stackOnPhone>
+          <TableHeader>
+            <TableRow>
+              <TableHead scope="col" ratio={2}>
+                {t("apiKeys.column.name")}
+              </TableHead>
+              <TableHead scope="col" ratio={2}>
+                {t("apiKeys.scopes")}
+              </TableHead>
+              <TableHead scope="col" ratio={0} variant="nowrap">
+                {t("apiKeys.column.created")}
+              </TableHead>
+              <TableHead scope="col" ratio={0} variant="nowrap">
+                {t("apiKeys.column.lastUsed")}
+              </TableHead>
+              <TableHead scope="col" ratio={0} variant="nowrap">
+                {t("apiKeys.column.expires")}
+              </TableHead>
+              <TableHead scope="col" ratio={1}>
+                {t("apiKeys.column.id")}
+              </TableHead>
+              <TableHead scope="col" ratio={0} variant="actions">
+                <span className="sr-only">{t("members.column.actions")}</span>
+              </TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {items.map((key) => {
+              const agent = agentName(key.agent_id);
+              const name = key.name ?? t("apiKeys.unnamed");
+              const title = agent === null ? name : `${agent} · ${name}`;
+              const scopes = key.scopes
+                .map((scope) => t(SCOPE_NAME[scope]))
+                .join(", ");
+              return (
+                <TableRow key={key.id} data-revoked={key.revoked_at !== null}>
+                  <TableCell
+                    className={TWO_LINES}
+                    summary={
+                      // A phone shows the scopes nowhere else, so none is cut.
+                      <span className="whitespace-normal">
+                        <Expiry of={key} named />
+                        <SummaryDot />
+                        {scopes}
+                      </span>
                     }
-                  />
-                  <MetaDot />
-                  <Text as="span" variant="meta">
-                    {t("apiKeys.createdAt", {
-                      at: formatTimestamp(key.created_at, locale),
-                    })}
-                  </Text>
-                  <MetaDot />
-                  <ExpiryMeta
-                    expiresAt={key.expires_at}
-                    revokedAt={key.revoked_at}
-                    lifetimeAppliedAt={key.lifetime_applied_at}
-                  />
-                </Text>
-                {key.admin_revocation ? (
-                  <Text
-                    as="span"
-                    variant="meta"
-                    data-admin-revocation="true"
-                    className="whitespace-pre-wrap [overflow-wrap:anywhere]"
                   >
-                    {t("apiKeys.revokedByAdmin", {
-                      reason: key.admin_revocation.reason,
-                    })}
-                  </Text>
-                ) : null}
-                {copyFailed.has(key.id) ? (
-                  <FormError>{t("apiKeys.copyIdFailed")}</FormError>
-                ) : null}
-                {key.kind === "agent" ? (
-                  <Text as="span" variant="meta">
-                    {t("apiKeys.survivesIssuerShort")}
-                  </Text>
-                ) : null}
-              </div>
-              {key.revoked_at ? null : (
-                <RowAction
-                  variant="danger"
-                  className="shrink-0"
-                  disabled={revoke.isPending}
-                  aria-label={t("apiKeys.revokeFor", {
-                    key: `${label} (${key.id})`,
-                  })}
-                  onClick={() => setConfirming(key)}
-                >
-                  {t("apiKeys.revoke")}
-                </RowAction>
-              )}
-            </li>
-          );
-        })}
-      </RowList>
+                    <RowLines>
+                      <span className="flex min-w-0 flex-wrap items-center gap-x-2">
+                        <Text
+                          as="span"
+                          weight="medium"
+                          className="max-w-full truncate max-md:whitespace-normal max-md:wrap-anywhere"
+                          data-key-name
+                        >
+                          {title}
+                        </Text>
+                        {beyondLifetime(key, lifetimes) ? (
+                          <Badge variant="amber" data-beyond-lifetime="true">
+                            {t("apiKeys.beyondLifetime")}
+                          </Badge>
+                        ) : null}
+                      </span>
+                      {key.admin_revocation ? (
+                        <Text
+                          as="span"
+                          variant="meta"
+                          className="whitespace-pre-wrap wrap-anywhere"
+                        >
+                          {t("apiKeys.revokedByAdmin", {
+                            reason: key.admin_revocation.reason,
+                          })}
+                        </Text>
+                      ) : null}
+                    </RowLines>
+                  </TableCell>
+                  <TableCell>{scopes}</TableCell>
+                  <TableCell variant="nowrap" className={TWO_LINES}>
+                    <TableTime
+                      value={key.created_at}
+                      locale={locale}
+                      dateAlone
+                    />
+                    {/* A personal key is always the reader's own. */}
+                    {key.kind === "agent" && key.created_by_user ? (
+                      <Text
+                        as="span"
+                        variant="meta"
+                        className="block max-w-32 truncate"
+                        title={key.created_by_user.display_name}
+                      >
+                        {key.created_by_user.display_name}
+                      </Text>
+                    ) : null}
+                  </TableCell>
+                  <TableCell variant="nowrap">
+                    {key.last_used_at === null ? (
+                      t("apiKeys.neverUsed")
+                    ) : (
+                      <RelativeTime
+                        value={key.last_used_at}
+                        locale={locale}
+                        tableForm
+                      />
+                    )}
+                  </TableCell>
+                  <TableCell variant="nowrap">
+                    <Expiry of={key} />
+                  </TableCell>
+                  <TableCell>
+                    <KeyId
+                      id={key.id}
+                      onCopied={(ok) =>
+                        setCopyFailed((current) => {
+                          const next = new Set(current);
+                          if (ok) next.delete(key.id);
+                          else next.add(key.id);
+                          return next;
+                        })
+                      }
+                    />
+                    {copyFailed.has(key.id) ? (
+                      <FormError>{t("apiKeys.copyIdFailed")}</FormError>
+                    ) : null}
+                  </TableCell>
+                  <TableCell keepOnPhone variant="actions">
+                    {key.revoked_at ? null : (
+                      <RowAction
+                        variant="danger"
+                        disabled={revoke.isPending}
+                        aria-label={t("apiKeys.revokeFor", {
+                          key: `${t(KIND_NAME[key.kind])} · ${title} (${key.id})`,
+                        })}
+                        onClick={() => setConfirming(key)}
+                      >
+                        {t("apiKeys.revoke")}
+                      </RowAction>
+                    )}
+                  </TableCell>
+                </TableRow>
+              );
+            })}
+          </TableBody>
+        </Table>
+      </TableContainer>
       <ConfirmDialog
         open={confirming !== null}
         onOpenChange={(open) => {
@@ -898,16 +899,21 @@ function NewKeyScreen({ kind }: { readonly kind: KeyKind }) {
       {outcome?.kind === "error" ? <FormError>{outcome.text}</FormError> : null}
       {issued ? (
         <IssuedSecret issued={issued} />
-      ) : kind === "personal" ? (
-        <PersonalKeyForm
-          busy={issue.isPending}
-          send={(body) => issue.mutate(body)}
-        />
       ) : (
-        <AgentKeyForm
-          busy={issue.isPending}
-          send={(body) => issue.mutate(body)}
-        />
+        <>
+          <KeyKindGuide kind={kind} />
+          {kind === "personal" ? (
+            <PersonalKeyForm
+              busy={issue.isPending}
+              send={(body) => issue.mutate(body)}
+            />
+          ) : (
+            <AgentKeyForm
+              busy={issue.isPending}
+              send={(body) => issue.mutate(body)}
+            />
+          )}
+        </>
       )}
     </Page>
   );
@@ -1053,7 +1059,7 @@ function PersonalKeyForm({ busy, send }: FormProps) {
             available={held}
             chosen={scopes}
             onChange={setScopes}
-            note="apiKeys.selfApproval"
+            note="apiKeys.answersByPeople"
           />
           <ExpiryField value={expires} onChange={setExpires} />
         </div>
@@ -1187,7 +1193,7 @@ function AgentKeyForm({ busy, send }: FormProps) {
             available={held}
             chosen={scopes}
             onChange={setScopes}
-            note="apiKeys.selfApproval"
+            note="apiKeys.answersByPeople"
           />
           <ExpiryField
             value={expires}

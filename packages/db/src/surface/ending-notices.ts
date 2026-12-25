@@ -1,10 +1,16 @@
 import { randomUUID } from "node:crypto";
 import { CHECK_ON_GITHUB, DEFAULT_USER_LOCALE } from "@werft-ai/contracts";
-import { eq, type SQL, sql } from "drizzle-orm";
+import { APPROVAL_WAIT_DEDUPE_PREFIX } from "@werft-ai/platform";
+import { eq, sql } from "drizzle-orm";
 import { userLocale } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import { slackApps, slackInstallations, slackOutbox } from "../schema.ts";
-import type { EndingNotice, SessionEndingParts } from "../sessions/index.ts";
+import type {
+  EndingMessages,
+  EndingNotice,
+  EndingNoticeOf,
+  SessionEndingParts,
+} from "../sessions/index.ts";
 import { wakeSlack } from "../slack-wake.ts";
 
 /** A row's key; its fourth part names the person, as an approval wait's does. */
@@ -73,12 +79,36 @@ async function enqueueEndingDm(
   return "enqueued";
 }
 
-/** SQL: the message to the person of that ending is given up, never read. */
-const endingDmFailed = (receiptId: SQL, userId: SQL): SQL => sql`EXISTS (
-  SELECT 1 FROM slack_outbox o
-  WHERE o.dedupe_key = ${SESSION_ENDING_KEY_PREFIX} || ${receiptId} || ':told:' || ${userId}
-    AND o.status = 'failed')`;
+const endingDmOf = ({ receiptId, userId }: EndingNoticeOf) =>
+  sql`SELECT 1 FROM slack_outbox o
+    WHERE o.dedupe_key = ${SESSION_ENDING_KEY_PREFIX} || ${receiptId} || ':told:' || ${userId}`;
 
-export const slackEndingNotices: Pick<SessionEndingParts, "endingDm"> & {
-  endingDmFailed: typeof endingDmFailed;
-} = { endingDm: enqueueEndingDm, endingDmFailed };
+/** The expired request's line to the person: a direct message, or a thread's. */
+const expiredLineOf = ({
+  sessionId,
+  turnId,
+  userId,
+}: Omit<EndingNoticeOf, "receiptId">) => {
+  const key = sql`${APPROVAL_WAIT_DEDUPE_PREFIX} || ${turnId} || ':expired:' || ${userId}`;
+  return sql`SELECT 1 FROM slack_outbox o
+    WHERE o.session_id = ${sessionId}
+      AND (o.dedupe_key = ${key} OR starts_with(o.dedupe_key, ${key} || ':'))`;
+};
+
+export const slackEndingNotices: Pick<SessionEndingParts, "endingDm"> &
+  EndingMessages = {
+  endingDm: enqueueEndingDm,
+  // A line beside a direct message was for the others in its thread.
+  messageFailed: (of) => sql`(EXISTS (${endingDmOf(of)} AND o.status = 'failed')
+    OR (EXISTS (${expiredLineOf(of)} AND o.status = 'failed')
+      AND NOT EXISTS (${endingDmOf(of)})))`,
+  readsExpiredLine: (of, sees) => sql`(EXISTS (${expiredLineOf(of)}
+      AND o.status <> 'failed' AND o.kind = 'approval_dm')
+    OR (EXISTS (${expiredLineOf(of)}
+      AND o.status <> 'failed' AND o.kind <> 'approval_dm'
+      AND EXISTS (SELECT 1 FROM slack_installations i
+        JOIN linked_accounts la ON la.external_tenant = i.team_id
+        WHERE i.id = o.installation_id AND la.workspace_id = o.workspace_id
+          AND la.user_id = ${of.userId} AND la.provider = 'slack'
+          AND la.status = 'active')) AND ${sees}))`,
+};

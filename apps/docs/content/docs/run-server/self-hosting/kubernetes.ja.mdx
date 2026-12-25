@@ -21,7 +21,7 @@ outcome: "公開 chart で運用サーバーを設置します"
 | S3 互換 object store | versioning・Object Lock・SSE-S3（`AES256`）が有効な bucket |
 | 外部ネットワーク | `ghcr.io` から chart とイメージをログイン不要で pull 可能 |
 
-NetworkPolicy を強制しない CNI では worker の隔離が働きません。既定の保護モード `locked` は上記の bucket 設定を要求し、満たさない場合 api は起動を拒否します。AWS 以外の endpoint を使う場合は `config.aws.endpointUrl` と credential allowlist を併せて設定し、[checkpoint bucket の準備](/run-server/self-hosting/prepare-storage#2-checkpoint-bucket-준비)と [ストレージと上限](/run-server/self-hosting/reference/storage)を確認します。chart とイメージの選定基準は [配布パッケージ契約](/run-server/self-hosting/reference/packages)にあります。
+NetworkPolicy を強制しない CNI では worker の隔離が働きません。既定の保護モード `locked` は上記の bucket 設定を要求し、満たさない場合 api は起動を拒否します。AWS 以外の endpoint を使う場合は `config.aws.endpointUrl` を設定し、[checkpoint bucket の準備](/run-server/self-hosting/prepare-storage#2-checkpoint-bucket-준비)と [ストレージと上限](/run-server/self-hosting/reference/storage)を確認します。chart とイメージの選定基準は [配布パッケージ契約](/run-server/self-hosting/reference/packages)にあります。
 
 chart は PostgreSQL・object store・Secret・Git サーバーを作成せず、worker Pod も事前作成しません（scheduler がセッションごとに作成します）。公開イメージは `linux/amd64`・`linux/arm64` のマルチアーキテクチャ index であり、設定文書のリポジトリ URL は worker が egress proxy 経由で到達できる必要があります（kind 試験用 Git サーバーは運用向けではありません）。運用データのない試験クラスタでは [chart 試験用の DB と object store](/run-server/self-hosting/try-locally#3-chart-시험용-db와-object-store) を使って試験用 DB と object store をまとめて構築できます。
 
@@ -143,7 +143,7 @@ config:
     bucket: <bucket>
 ```
 
-provider・リポジトリ・bucket のホストは API が接続・リポジトリ・object store 設定で開くため、proxy に渡すリストはありません。`config.aws.region` の既定値は `ap-northeast-1` なので別リージョンでは変更します。接続・リポジトリ・MCP サーバー・上限は設置後に Webコンソールから追加します（`bun run settings:k8s import` を使う代替手段には対応バージョンのリポジトリ checkout とホスト Bun・kubectl が必要です）。既定値全体は `helm show values` で確認できます。
+provider・リポジトリ・bucket のホストは API が接続・リポジトリ・object store 設定で開くため、proxy に渡すリストはありません。`config.aws.region` の既定値は `ap-northeast-1` なので別リージョンでは変更します。接続・リポジトリ・MCP サーバー・上限は設置後に Webコンソールから追加します。別の設置のものは**設定 > システム設定 > 設定の書き出し・取り込み**で移します。既定値全体は `helm show values` で確認できます。
 
 各 worker Pod は `worker.memoryMb`（既定 4608MiB）を予約するため、同時作業セッション数はおおよそノードの allocatable / `worker.memoryMb` です（allocatable 16GiB の単一ノードでおよそ二つ）。小型ノードや試験設置は [小型ノードと試験設置](/run-server/self-hosting/capacity#작은-노드와-시험-설치)の values 例を参照してください。設置後の `helm` NOTES にも同じ計算が出力されます。
 
@@ -434,7 +434,20 @@ chart は次の場合にレンダリングを拒否します。
 
 無効にするか namespace の名前を変えると、離れる namespace は restricted のラベルに下がり、拒否ルールの下に残ります。そこに worker と workspace が残らなくなった後にもう一度アップグレードしても、namespace、拒否ルール、binding は残ります。三つとも `helm.sh/resource-policy: keep` が付いているため、chart が描かなくなっても Helm は削除しません。`helm template` のようにクラスターを読めない設置は以前の名前を知らないため、無効にするか名前を変える前にその namespace を空にして削除します。namespace、拒否ルール、binding は uninstall の後も残ります。すべて消すには、先に namespace を消してからルールを消します。
 
-- **確認範囲**: 拒否ルールは k3s（Kubernetes 1.37）と Kata で、docker セッションの Pod を一か所ずつ変えてサーバーの dry-run で拒否されることを確かめました。デバイスリソースと DRA の行はまだ実測していません。VM の中の root が worker の NetworkPolicy の外へ出られないかは CNI とその設定によって異なり、確かめられるまで docker セッションは開きません。
+#### docker セッションの分離の確認 [#docker-gate]
+
+有効にした設置では、このクラスターが docker セッションを切り離せるかを scheduler が自分で確認します。docker セッションと同じ形で、セッションの資格情報と作業領域を持たない Pod を専用 namespace に一つ起動し、終わると削除します。確認するのは次の四つです。
+
+- `worker.vm.runtimeClassName` の handler が Kata で、docker 枠がノードと別のカーネルで動く。
+- docker 枠の起動スクリプトがホストのデバイスを見ず、VM の中で動いた。
+- 拒否ルールが専用 namespace と worker namespace で privileged の Pod を拒否する（サーバーの dry-run）。Pod Security などの別のルールが先に拒否すると、この項目は通過しない。そのルールを緩めて合わせない。
+- Pod が IPv6 アドレスを受け取らない。この確認が扱うのは、Pod が IPv4 だけを使うクラスターだけです。
+
+scheduler は docker の設定が変わるとすぐに、そうでなければ 1 日に 1 回確認します。起動時に、同じ設定で 1 日以内に得た結果があれば確認し直しません。確認のたびに Kata の Pod 一つとディスク（`worker.vm.docker.diskMb`、既定は約 8GiB）を作って消し、空いている Kata ノードがなければノードが新しく起動することがあります。結果を得られない項目が一つでもあれば合格ではなく、7 日を過ぎた合格も合格とみなしません。最後の結果と理由は、コンソールの**設定 > システム設定 > セッションルール**の「分離の確認」と、`GET /v1/installation-config` の `docker_gate` で見られます。scheduler はこの確認のために、ノードとその RuntimeClass を読む ClusterRole を受け取ります。
+
+VM の中の root がネットワークのどこに届くかを調べる試験は、このバージョンにはまだありません。そのため今は合格する設置がなく、確認の結果にかかわらず docker セッションは起動しません。
+
+- **確認範囲**: 拒否ルールは k3s（Kubernetes 1.37）と Kata で、docker セッションの Pod を一か所ずつ変えてサーバーの dry-run で拒否されることを確かめました。デバイスリソースと DRA の行はまだ実測していません。scheduler の分離の確認は実際のクラスターでまだ実測しておらず、EKS と IPv6 のクラスターでも実測していません。VM の中の root が worker の NetworkPolicy の外へ出られないかは CNI とその設定によって異なり、確かめられるまで docker セッションは開きません。
 
 ## 確認 [#확인]
 
@@ -484,6 +497,10 @@ curl -s -o /dev/null -w '%{http_code} %{content_type}\n' https://<host>/internal
 kubectl -n werft-workers logs job/werft-isolation-check
 kubectl -n werft logs job/werft-isolation-check
 ```
+
+scheduler は終わった Job の結果を読み、データベースに残します。最後の結果と時刻、ノードのポートの警告は、コンソールの**設定 > システム設定 > セッションルール**の「分離の確認」と、`GET /v1/installation-config` の `worker_isolation_check` で見られます。今回の設置やアップグレードが実行する Job がすべて終わり、すべて遮断されていたときだけ「合格」です。一つでも届いた場所があれば「不合格」、終わっていない Job があれば「確認できず」と示します。それより前に動いた Job や、もう実行しない Job の結果は数えません。別のバージョンで得た結果は「再確認が必要」と示します。一度も確認していなければ「未確認」です。届いた場所は名前だけを書き、クラスターのアドレスは書きません。
+
+<a id="isolation-verdict" />
 
 | 判定 | 意味 | 対応 |
 | --- | --- | --- |

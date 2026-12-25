@@ -6,7 +6,6 @@ import type {
   AppendEventsRequest,
   AppendEventsResponse,
   ApprovalPlace,
-  AttemptId,
   BootstrapClaimRequest,
   BootstrapClaimResponse,
   CheckpointCommitRequest,
@@ -22,10 +21,6 @@ import type {
   InstallationHostsHeldReason,
   InvalidateApprovalCheckpointRequest,
   InvalidateApprovalCheckpointResponse,
-  MemoryFilesRequest,
-  MemoryFilesResponse,
-  MemoryHarvestRequest,
-  MemoryHarvestResponse,
   NextInputRequest,
   NextInputResponse,
   ParkDeclinedRequest,
@@ -114,6 +109,7 @@ import {
 import type { CheckpointPointer } from "../checkpoints/ports/checkpoint-store.ts";
 import type { CheckpointVerifier } from "../checkpoints/ports/checkpoint-verifier.ts";
 import {
+  absentMcpServers,
   attachedMcpServers,
   attachedSkills,
   BundleIntegrityError,
@@ -179,7 +175,7 @@ import {
 } from "./answer-recheck.ts";
 import { forgeUnavailable, moved } from "./catalog-refusals.ts";
 import { claimCapabilitiesOf, UNCARRIED_CLAIMS } from "./claim-carry.ts";
-import { claimGrantsOf, refusedCallConfigOf } from "./claim-grants.ts";
+import { approvalConfigOf, claimGrantsOf } from "./claim-grants.ts";
 import {
   workspaceOnlyPlan,
   workspaceRestoreOnWire,
@@ -232,6 +228,7 @@ import {
   quietAnswer,
 } from "./pending-control-wire.ts";
 import type { McpEgressStore } from "./ports/mcp-egress.ts";
+import type { WorkerSessionFiles } from "./ports/session-files.ts";
 import type {
   ClaimInput as ClaimInputOf,
   EgressBindings,
@@ -270,6 +267,7 @@ import {
 import { slotOnWire, type WorkerHold } from "./slot-wire.ts";
 import { type TurnSettingOptions, turnSettingsOf } from "./turn-settings.ts";
 import { type VerdictFields, verdictFields } from "./verdict-fields.ts";
+import { workerFolderCalls } from "./worker-folder-calls.ts";
 import {
   type EgressAccessWriter,
   type EgressGrant,
@@ -548,6 +546,8 @@ export function createWorkerGateway(
     // Absent, no claim names a memory folder and `/memory-files` hands none:
     // every engine's own memory stays off.
     memory?: WorkerMemory;
+    // Absent, a turn names no file attached to its message.
+    sessionFiles?: WorkerSessionFiles;
     // Days a public registry's release is held back, asked at each grant (a
     // throw refuses it); absent or 0, the registries relay as they answer.
     packagesMinReleaseAgeDays?: () => Promise<number>;
@@ -1833,10 +1833,7 @@ export function createWorkerGateway(
                   withMcp(run.runtime_config, mcp, mcpToken),
                   extensions,
                 ),
-                // Only for a worker that announced `workspace_mcp_ordered`.
-                ...(binding.workspaceMcpLeftOut === undefined
-                  ? {}
-                  : { workspace_mcp_left_out: binding.workspaceMcpLeftOut }),
+                ...absentMcpServers(binding, request.capabilities),
                 // Only for a worker that announced `response_language`: an
                 // older one refuses the field, so it runs without the language
                 // rather than not at all. Outside every fingerprint.
@@ -1850,7 +1847,7 @@ export function createWorkerGateway(
                   ? { agents_md: binding.agentsMd }
                   : {}),
                 ...webToolsConfigOf(binding, request.capabilities),
-                ...refusedCallConfigOf(request.capabilities),
+                ...approvalConfigOf(request.capabilities),
               },
               neutralSettings,
             ),
@@ -1970,70 +1967,14 @@ export function createWorkerGateway(
       }
     },
 
-    // The agent's memory folder for the attempt to lay out. Fenced like
-    // every post-claim call: an attempt that no longer owns the session is
-    // told so, and no mount is kept for it.
-    async memoryFiles(
-      principal: WorkerPrincipal,
-      request: MemoryFilesRequest,
-    ): Promise<MemoryFilesResponse> {
-      const fence = requireScope(principal, request);
-      if (deps.memory === undefined) return { files: [] };
-      const state = await work.extensionsStateAtomic({ fence, now: now() });
-      if (state.outcome !== "ok") rejected(state);
-      const files = await deps.memory.mountFolder(
-        fence.sessionId as SessionId,
-        fence.attemptId as AttemptId,
-      );
-      const dropped = await deps.memory.handDropped(
-        fence.sessionId as SessionId,
-        fence.attemptId as AttemptId,
-      );
-      return {
-        files: files.map((file) => ({
-          path: file.path,
-          revision: file.revision,
-          body_sha256: file.bodySha256,
-          body: file.body,
-        })),
-        ...(dropped.paths.length > 0 || dropped.more > 0 ? { dropped } : {}),
-      };
-    },
-
-    // What a turn changed in the agent's memory folder. The worker names the
-    // turn; whether it may write, and whether it is this attempt's last
-    // handed-out turn at all, is read from the turn's own row.
-    async memoryHarvest(
-      principal: WorkerPrincipal,
-      request: MemoryHarvestRequest,
-    ): Promise<MemoryHarvestResponse> {
-      const fence = requireScope(principal, request);
-      if (deps.memory === undefined) return { refused: "memory_off" };
-      const state = await work.extensionsStateAtomic({ fence, now: now() });
-      if (state.outcome !== "ok") rejected(state);
-      const turn = /^[1-9][0-9]{0,8}$/.test(request.turn_id)
-        ? Number(request.turn_id)
-        : null;
-      if (turn === null) return { refused: "no_turn" };
-      return deps.memory.harvestTurn(
-        {
-          sessionId: fence.sessionId as SessionId,
-          attemptId: fence.attemptId as AttemptId,
-          turn,
-        },
-        request.files.map((file) => ({
-          path: file.path,
-          baseRevision: file.base_revision,
-          body: file.body,
-        })),
-        request.unread.map((file) => ({
-          path: file.path,
-          bytes: file.bytes,
-          bodySha256: file.body_sha256,
-          reason: file.reason,
-        })),
-      );
-    },
+    ...workerFolderCalls(
+      requireScope,
+      async (fence) => {
+        const state = await work.extensionsStateAtomic({ fence, now: now() });
+        if (state.outcome !== "ok") rejected(state);
+      },
+      deps,
+    ),
 
     async extensionBundle(
       principal: WorkerPrincipal,
@@ -2673,6 +2614,12 @@ export function createWorkerGateway(
                 : undefined;
               const contentMode = await deps.telemetry?.contentMode();
               const starts = await work.startCommands?.(fence.sessionId);
+              const files = result.input
+                ? await deps.sessionFiles?.upToTurn(
+                    fence.sessionId as SessionId,
+                    Number(result.input.turnId),
+                  )
+                : undefined;
               return {
                 ...(starts?.length ? { start_commands: [...starts] } : {}),
                 input: result.input
@@ -2699,6 +2646,7 @@ export function createWorkerGateway(
                       // Sent to every worker: an older one drops it.
                       preface: result.input.preface,
                       refused_calls: result.input.refusedCalls,
+                      ...(files?.length ? { files } : {}),
                     }
                   : null,
                 lease_expires_at: result.leaseExpiresAt.toISOString(),
@@ -2928,6 +2876,13 @@ export function createWorkerGateway(
         { ...result, answers },
         request,
         attachments,
+        request.turn_id !== null &&
+          answers.some((item) => item.answer.kind === "question")
+          ? await deps.sessionFiles?.upToTurn(
+              fence.sessionId as SessionId,
+              Number(request.turn_id),
+            )
+          : undefined,
       );
     },
 

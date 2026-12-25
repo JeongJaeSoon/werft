@@ -46,6 +46,7 @@ import type {
   SlackThreadNoticeRecord,
 } from "./slack-notice-sink.ts";
 import { sessionUrl } from "./slack-outbox-render.ts";
+import { withoutFileNames } from "./slack-post-files.ts";
 import { slackOwnershipLostNotice } from "./slack-prompts.ts";
 import { closedNotice, stoppedWorkNotice } from "./slack-stopped-work.ts";
 
@@ -516,6 +517,25 @@ async function restartOf(
   return { lines: [] };
 }
 
+/** Whether the thread is muted now: its conversation, or the work it is bound to. */
+export async function threadMuted(
+  deps: {
+    sessionLinks: Pick<SessionLinkStore, "statusOf">;
+    threadConversations: ThreadConversationReadable;
+  },
+  thread: Parameters<ThreadConversationReadable["conversationOf"]>[0],
+  {
+    link,
+    sessionId,
+  }: { link: { id: string } | null; sessionId: string | null },
+): Promise<boolean> {
+  if ((await deps.threadConversations.conversationOf(thread)).muted) {
+    return true;
+  }
+  if (link === null || sessionId === null) return false;
+  return (await deps.sessionLinks.statusOf({ id: link.id, sessionId })).muted;
+}
+
 /**
  * A person's post that asks the agent something in a muted thread, once
  * the decision let it in, unmutes it as `!unmute` does, and the thread hears
@@ -541,7 +561,7 @@ export async function unmuteOnRequest(
   },
 ): Promise<void> {
   if (!(asked.mentioned || asked.dm) || asked.fromBot) return;
-  if (isStopRequest(asked.message)) return;
+  if (isStopRequest(withoutFileNames(asked.message))) return;
   const { link, sessionId } = asked.route;
   const work =
     link === null || sessionId === null ? null : { linkId: link.id, sessionId };
@@ -575,6 +595,8 @@ export async function unmuteOnRequest(
  * for no command, and for someone from another organization, whose post goes
  * on as their mention, which the decision to submit refuses. So does a
  * guest's, whose command runs once that decision has let them in (`letIn`).
+ * In a DM it runs over an agent's or a workspace's stop too: silence would
+ * tell someone who may not use the agent that it is stopped.
  */
 export async function runThreadCommand(
   deps: ThreadCommandDeps,
@@ -631,7 +653,12 @@ export async function runThreadCommand(
     rollout: place.rollout,
     mode: live.mode,
     listen: live.listen,
-    lifecycleStop: lifecycleStopOf(place, live),
+    lifecycleStop: lifecycleStopOf(
+      post.dm
+        ? { ...place, agentActive: true, workspaceStopped: false }
+        : place,
+      live,
+    ),
   });
   if (handling.kind !== "table" || handling.handling !== "run_command") {
     deps.logger.info("Slack command not run", {
@@ -711,7 +738,7 @@ export async function continueOnMention(
     decision: Parameters<typeof slackCallerOf>[0];
     requestId: string;
     agentId: string;
-    event: { channel: string; files?: unknown; attachments?: unknown };
+    event: { channel: string; attachments?: unknown };
     botToken: string;
     ids: Record<string, unknown>;
     notice: (reason: string, text: SlackNotice) => Promise<unknown>;
@@ -721,7 +748,6 @@ export async function continueOnMention(
   const went =
     asked.message === "" &&
     // A post that brought something is no bare mention.
-    asked.event.files === undefined &&
     asked.event.attachments === undefined &&
     route &&
     route.link !== null &&

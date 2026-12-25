@@ -491,7 +491,8 @@ integration("pending requests and answers on PostgreSQL", () => {
     const withdrawn = await register(worker, permission("b"), HASH_B);
     await db
       .update(pendingRequests)
-      .set({ resolvedAt: new Date() })
+      // Before the other ran out, so not because of it.
+      .set({ resolvedAt: new Date(Date.now() - 60_000) })
       .where(eq(pendingRequests.requestId, withdrawn.requestId));
     expect(
       await store.displayOf(owner.ownerId, sessionId, withdrawn.requestId),
@@ -2159,7 +2160,8 @@ integration("pending requests and answers on PostgreSQL", () => {
         checkpoint: null,
       });
     expect((await finalize()).status).toBe("completed");
-    expect(await agreed()).toBe("idle");
+    // The second input waits its turn.
+    expect(await agreed()).toBe("queued");
     // The replay is answered from the stored turn and writes nothing.
     expect((await finalize()).status).toBe("completed");
 
@@ -2176,7 +2178,7 @@ integration("pending requests and answers on PostgreSQL", () => {
       "status:needs_input",
       "status:running",
       "result",
-      "status:idle",
+      "status:queued",
       "status:running",
     ]);
     expect(await announced(sessionId)).toBe(false);

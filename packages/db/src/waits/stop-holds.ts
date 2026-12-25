@@ -1,11 +1,18 @@
-import type { WaitHeldReason, WaitState } from "@werft-ai/contracts";
+import {
+  UNFINISHED_TURN_STATUSES,
+  type WaitHeldReason,
+  type WaitState,
+} from "@werft-ai/contracts";
 import { type SQL, sql } from "drizzle-orm";
+import { threadAttachedSession } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import {
   personWaitsOnTurn,
   type SubmittedTurn,
   submitterStands,
+  takesUpEarlierMessage,
 } from "../sessions/index.ts";
+import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { wokenTurnCause } from "./held-cause.ts";
 import { askerReaches } from "./topic-arm.ts";
@@ -45,6 +52,11 @@ const wokenTurnDone = sql`(w.state = 'waking' AND coalesce(
       AND t.requester_auth ->> 'wait_id' = w.id::text
     ORDER BY t.sequence DESC LIMIT 1) END, false))`;
 
+/** Held from now; once it goes on, its writers are asked of anew too. */
+const HOLD_FOR_STOP = sql`state = 'held',
+  held_reason = 'emergency_stopped', held_at = clock_timestamp(),
+  next_check_at = NULL, author_check_at = NULL, author_checks = 0`;
+
 /**
  * Holds the open waits that `which` (SQL over `w`) names for an emergency
  * stop, in its transaction, around `endTurns`, which ends the conversation
@@ -64,31 +76,54 @@ export async function holdWaitsOfStop<T>(
     SELECT 1 FROM agent_waits w WHERE ${open} ORDER BY w.id FOR UPDATE`);
   const ended = await endTurns();
   await tx.execute(sql`
-    UPDATE agent_waits w SET state = 'held',
-      held_reason = 'emergency_stopped', held_at = clock_timestamp(),
-      next_check_at = NULL
+    UPDATE agent_waits w SET ${HOLD_FOR_STOP}
     WHERE ${open} AND NOT ${wokenTurnDone}`);
   return ended;
 }
 
-/** Turns of session wait `w` a person sent since the stop held it. */
-const sentSinceStop = () => sql`FROM turns
-  WHERE turns.session_id = w.session_id AND turns.created_at > w.held_at
-    AND ${personWaitsOnTurn}`;
+/**
+ * Holds the waits that woke `turnIds`, thread turns whose decision the same
+ * stop gave up: what they were woken for was not done. Within the stop's
+ * transaction, after `holdWaitsOfStop`, which locked them.
+ */
+export async function holdWaitsGivenUp(
+  tx: Database,
+  turnIds: readonly string[],
+): Promise<void> {
+  if (turnIds.length === 0) return;
+  await tx.execute(sql`
+    UPDATE agent_waits w SET ${HOLD_FOR_STOP}
+    WHERE w.state = 'waking' AND w.id IN (
+      SELECT e.target_id FROM inbound_events e
+      WHERE e.target_kind = 'wait'
+        AND e.conversation_turn_id = ANY(${`{${turnIds.join(",")}}`}::uuid[]))`);
+}
 
-/** The resumes of its session a person asked for since. */
-const resumedSinceStop = sql`FROM receipts r
-  JOIN sessions rs ON rs.id = w.session_id
+/**
+ * The turns people sent `session` since the stop held `w`. One that takes up
+ * a message from before by itself is nobody's word since.
+ */
+const sentSinceStop = (session: SQL) => sql`FROM turns
+  WHERE turns.session_id = ${session} AND turns.created_at > w.held_at
+    AND ${personWaitsOnTurn} AND NOT ${takesUpEarlierMessage()}`;
+
+/** What people did since to put it back to work: a resume, or a recovery. */
+const resumedSinceStop = (session: SQL) => sql`FROM receipts r
+  JOIN sessions rs ON rs.id = ${session}
   WHERE r.owner_id IN (rs.owner_id, rs.workspace_id::text)
-    AND r.created_at > w.held_at AND r.operation = 'resume'
+    AND r.created_at > w.held_at
+    AND (r.operation = 'resume' OR (r.operation = 'recovery_decision'
+      AND r.result ->> 'resulting_admission_state' = 'active'))
     AND r.status <> 'failed'
-    AND r.target_ref ->> 'session_id' = w.session_id::text
+    AND r.target_ref ->> 'session_id' = rs.id::text
     AND r.actor ->> 'actor_user_id' IS NOT NULL`;
+
+const OWN_SESSION = sql`w.session_id`;
 
 /** Whether a person went on with the session of the stop-held `w`. */
 export const sessionGoneOnSinceStop = () => sql<boolean>`(
-  EXISTS (SELECT 1 ${sentSinceStop()})
-  OR EXISTS (SELECT 1 ${resumedSinceStop}))`;
+  EXISTS (SELECT 1 ${sentSinceStop(OWN_SESSION)})
+  OR EXISTS (SELECT 1 ${resumedSinceStop(OWN_SESSION)}))`;
 
 /** The same, by one of them who may have the agent go on there now. */
 export async function mayGoOnAfterStop(
@@ -105,10 +140,10 @@ export async function mayGoOnAfterStop(
       SELECT asked.* FROM agent_waits w
       CROSS JOIN LATERAL (
         SELECT turns.actor_id, turns.requester_kind, turns.requester_id,
-          turns.requester_auth ${sentSinceStop()}
+          turns.requester_auth ${sentSinceStop(OWN_SESSION)}
         UNION ALL
         SELECT NULL, 'user', r.actor ->> 'actor_user_id', NULL
-        ${resumedSinceStop}) asked
+        ${resumedSinceStop(OWN_SESSION)}) asked
       WHERE w.id = ${wait.id}::uuid`),
   );
   const session = { id: wait.place.sessionId, workspaceId: wait.workspaceId };
@@ -125,17 +160,41 @@ export async function mayGoOnAfterStop(
 }
 
 /**
- * The turns people called the agent for in the thread of the stop-held `w`
- * since, that are over: what one asked for goes before the wait.
+ * Who called the agent in the thread of the stop-held `w` since, and when: in
+ * a turn of the thread's own, in one of the work the thread is bound to (sent
+ * there, or a post of the thread it took in with another's), or by putting
+ * that work back to work. Only what is over: what one asked for goes before
+ * the wait. A key's call is none in a thread, and a task opened there says
+ * nothing more than the turn that opened it.
  */
-const calledSinceStop = sql`FROM conversation_turns ct
-  WHERE ct.topic_id = w.topic_id AND ct.agent_id = w.agent_id
-    AND ct.requester_kind = 'user' AND ct.created_at > w.held_at
-    AND ct.state NOT IN ('received', 'running')`;
+const calledSinceStop = () => {
+  const work = threadAttachedSession(sql`w.agent_id`, sql`w.topic_id`);
+  const unfinished = sqlLiterals(UNFINISHED_TURN_STATUSES);
+  return sql`(
+    SELECT ct.requester_id AS user_id, ct.created_at AS at
+    FROM conversation_turns ct
+    WHERE ct.topic_id = w.topic_id AND ct.agent_id = w.agent_id
+      AND ct.requester_kind = 'user' AND ct.created_at > w.held_at
+      AND ct.state NOT IN ('received', 'running')
+    UNION ALL
+    SELECT turns.requester_id, turns.created_at ${sentSinceStop(work)}
+      AND turns.sent_by_person AND turns.status NOT IN (${unfinished})
+      AND turns.requester_auth ->> 'method' <> 'personal_key'
+    UNION ALL
+    SELECT i.requester_id, it.created_at FROM conversation_inputs i
+    JOIN turns it ON it.id = i.turn_id
+    WHERE i.topic_id = w.topic_id AND i.requester_kind = 'user'
+      AND it.created_at > w.held_at AND it.status NOT IN (${unfinished})
+    UNION ALL
+    SELECT r.actor ->> 'actor_user_id', r.created_at ${resumedSinceStop(work)}
+      AND r.actor #>> '{principal,kind}' <> 'api_key'
+      AND NOT EXISTS (SELECT 1 FROM turns rt
+        WHERE rt.session_id = rs.id AND rt.status IN (${unfinished})))`;
+};
 
 /** Whether a person called the agent there since. */
-export const threadCalledSinceStop = sql<boolean>`EXISTS (
-  SELECT 1 ${calledSinceStop})`;
+export const threadCalledSinceStop = () => sql<boolean>`EXISTS (
+  SELECT 1 FROM ${calledSinceStop()} called)`;
 
 /**
  * When the first of them who may have the agent go on with the wait there now
@@ -148,11 +207,10 @@ export async function calledAfterStopAt(
 ): Promise<Date | null> {
   const calls = rowsOf<{ user_id: string; at: Date | string }>(
     await tx.execute(sql`
-      SELECT called.* FROM agent_waits w
-      CROSS JOIN LATERAL (
-        SELECT ct.requester_id AS user_id, min(ct.created_at) AS at
-        ${calledSinceStop} GROUP BY ct.requester_id) called
-      WHERE w.id = ${wait.id}::uuid ORDER BY called.at`),
+      SELECT called.user_id, min(called.at) AS at FROM agent_waits w
+      CROSS JOIN LATERAL ${calledSinceStop()} called
+      WHERE w.id = ${wait.id}::uuid
+      GROUP BY called.user_id ORDER BY min(called.at)`),
   );
   const { target, workspaceId, agentId } = wait;
   for (const call of calls) {

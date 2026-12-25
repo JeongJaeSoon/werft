@@ -40,6 +40,7 @@ import type {
   ModelCallStore,
   ModelCallTokens,
 } from "./ports/model-call-store.ts";
+import type { AgentUsageSpan } from "./ports/usage-reader.ts";
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
@@ -265,6 +266,7 @@ export function modelConnectionState(
 }
 
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const UUID_START = /^[0-9a-f]{8}$/i;
 
 /** What a number may be of, by its shape: the first that names a call is it. */
 function numbersOf(
@@ -282,6 +284,9 @@ function numbersOf(
       { found: "conversation_turn", of: { conversationTurnId: id } },
       { found: "agent", of: { agentId: id } },
     ];
+  }
+  if (UUID_START.test(text)) {
+    return [{ found: "call", of: { exchangeIdStart: text.toLowerCase() } }];
   }
   return [
     { found: "call", of: { exchangeId: text } },
@@ -341,18 +346,34 @@ export function createModelCallService(deps: {
       return { reader: { ...as, agentIds: null }, everyAgent };
     }
     const agentIds: string[] = [];
+    const spans: AgentUsageSpan[] = [];
     if (scope === "all") {
-      for (const id of await store.agentsInside(workspaceId, userId)) {
-        const allowed = await wouldAllow(
-          authorization,
-          actor,
-          "usage.agent_read",
-          { kind: "agent", id },
-        );
-        if (allowed) agentIds.push(id);
+      for (const span of await store.agentSpans(workspaceId, userId)) {
+        // The policy judges the agent as it is managed now; a time that ended
+        // is its team's, who may no longer be let into the agent.
+        const allowed =
+          span.until !== null ||
+          (await wouldAllow(authorization, actor, "usage.agent_read", {
+            kind: "agent",
+            id: span.agentId,
+          }));
+        if (!allowed) continue;
+        if (span.since === null && span.until === null) {
+          agentIds.push(span.agentId);
+        } else {
+          spans.push(span);
+        }
       }
     }
-    return { reader: { ...as, agentIds, own: true }, everyAgent };
+    return {
+      reader: {
+        ...as,
+        agentIds,
+        ...(spans.length > 0 && { spans }),
+        own: true,
+      },
+      everyAgent,
+    };
   }
 
   const callsOf = async (

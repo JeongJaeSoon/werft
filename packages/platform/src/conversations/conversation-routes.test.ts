@@ -126,6 +126,7 @@ const DM_ROUTE = {
   },
   dm: { personUserId: "u", surfaceBindingId: "b" },
   traceContext: null,
+  stopped: false,
 } as unknown as PendingConversationRoute;
 
 function standalone(options: {
@@ -183,6 +184,16 @@ describe("routeConversationTurn to a DM person's standalone session", () => {
     expect(await h.run()).toBe("routed");
     expect(h.steps).toEqual(["bind", "append", "settle:routed"]);
     expect(h.settled).toEqual([["routed", "routeStandalone", null]]);
+  });
+
+  test("a turn an emergency stop met is neither bound nor handed on, its line left to the store", async () => {
+    const h = standalone({
+      found: { kind: "standalone" },
+      route: { ...DM_ROUTE, stopped: true },
+    });
+    expect(await h.run()).toBe("failed");
+    expect(h.steps).toEqual(["settle:failed"]);
+    expect(h.settled).toEqual([["failed", null, null]]);
   });
 
   test("a thread another link holds is not bound and nothing is written", async () => {

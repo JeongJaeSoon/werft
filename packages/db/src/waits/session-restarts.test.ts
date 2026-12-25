@@ -362,6 +362,27 @@ describe("a restart", () => {
   });
 });
 
+test("a person's stop takes the session's waits back with what they had read, none of it to arm again", async () => {
+  const waiting = await armedWait(db, world);
+  await checksFinished(waiting);
+  const stopped = await createPostgresSessionStops(db).cancelQueued({
+    principal: world.asker,
+    sessionId: world.sessionId,
+    idempotencyKey: randomUUID(),
+  });
+  expect(stopped).toMatchObject({ waits: 1 });
+  expect(await waitRow(waiting)).toMatchObject({
+    state: "ended",
+    endReason: "cancelled_by_person",
+  });
+  const events = await db.select().from(schema.inboundEvents);
+  expect(events.map(({ state, reason }) => [state, reason])).toEqual([
+    ["dropped", "target_ended"],
+  ]);
+  expect((await wake()).woken).toBe(0);
+  expect(await turnsOf(db, world.sessionId)).toHaveLength(1);
+});
+
 describe("armed again", () => {
   test("a wait is the presser's, with its first baseline and end date, and wakes at once for what happened meanwhile", async () => {
     const id = await armedWait(db, world, { baseline: { last_review: 7 } });

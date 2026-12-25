@@ -1,6 +1,15 @@
 import { describe, expect, test } from "bun:test";
 
 import {
+  isWorkspaceManager,
+  ownerScopeOf,
+  type Principal,
+  principalSchema,
+  receiptActorSchema,
+  SESSION_SCOPE_VALUES,
+  scopesForRole,
+} from "./authorization.ts";
+import {
   AUTHORIZATION_OUTCOME_VALUES,
   AUTHORIZATION_REASON_VALUES,
   type AuthorizationDecision,
@@ -14,15 +23,8 @@ import {
   authorizationSubjectSchema,
   type Grant,
   grantSchema,
-  isWorkspaceManager,
-  ownerScopeOf,
-  type Principal,
-  principalSchema,
-  receiptActorSchema,
-  SESSION_SCOPE_VALUES,
-  scopesForRole,
   TARGET_SCOPE_VALUES,
-} from "./authorization.ts";
+} from "./authorization-requests.ts";
 
 const USER_ID = "019a0000-0000-7000-8000-0000000000b1";
 const WORKSPACE_ID = "019a0000-0000-7000-8000-0000000000b2";

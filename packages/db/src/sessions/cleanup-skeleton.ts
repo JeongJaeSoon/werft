@@ -4,8 +4,10 @@ import {
   TURN_AGENT_DELETED_REASON,
   TURN_BUDGET_EXCEEDED_REASON,
   TURN_EMERGENCY_STOPPED_REASON,
+  TURN_INPUT_WAIT_EXPIRED_REASON,
   TURN_INPUT_WAIT_PARKED_REASON,
   TURN_RAN_LONG_REASON,
+  TURN_REQUESTER_DISABLED_REASON,
   TURN_SLOT_YIELDED_REASON,
   TURN_SOURCE_DELETED_REASON,
   TURN_STALLED_REASON,
@@ -21,11 +23,11 @@ import {
   INCOMPATIBLE_CHECKPOINT_REASON,
   RUNTIME_RETIRED_REASON,
 } from "./restore-failures.ts";
+import { START_FRESH_REASON } from "./status-sets.ts";
 import {
   OWN_INPUT_STOPPED_REASON,
   WAIT_TURNED_OFF_REASON,
 } from "./stop-control.ts";
-import { START_FRESH_REASON } from "./stopped-before-answer.ts";
 
 /**
  * A column of a row the purge leaves as a skeleton: kept as it is, or
@@ -56,8 +58,10 @@ const TURN_REASON_CODES: readonly string[] = [
   TURN_EMERGENCY_STOPPED_REASON,
   TURN_AGENT_DELETED_REASON,
   TURN_SOURCE_DELETED_REASON,
+  TURN_REQUESTER_DISABLED_REASON,
   TURN_STORAGE_UNAVAILABLE_REASON,
   ...BEFORE_INPUT_TURN_REASONS,
+  TURN_INPUT_WAIT_EXPIRED_REASON,
   TURN_INPUT_WAIT_PARKED_REASON,
   TURN_SLOT_YIELDED_REASON,
   TURN_RAN_LONG_REASON,
@@ -189,6 +193,7 @@ export const SESSION_SKELETON = {
   preview: "keep",
   closed_to_guests: "keep",
   told_channel_ids: NULLED,
+  found_by_search: NULLED,
   runtime_spec: NULLED,
   spec_source: NULLED,
   spec_source_digest: NULLED,
@@ -294,6 +299,7 @@ export const TURN_SKELETON = {
   sent_by_person: "keep",
   from_person_message: "keep",
   forward_allowed_at: "keep",
+  sign_in_again: NULLED,
 } as const satisfies Record<string, Left>;
 
 /**

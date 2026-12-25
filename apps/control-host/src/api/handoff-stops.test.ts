@@ -89,12 +89,14 @@ async function working() {
   return { id, sessionId: await receiverSessionOf(db, id) };
 }
 
-const cancelQueued = (restart: { restart?: true } = {}) =>
+const cancelQueued = (
+  input: { restart?: true; idempotencyKey?: string } = {},
+) =>
   createPostgresSessionStops(db).cancelQueued({
     principal: world.asker,
     sessionId: world.giverSessionId,
     idempotencyKey: randomUUID(),
-    ...restart,
+    ...input,
   });
 
 const interrupt = () =>
@@ -145,13 +147,16 @@ describe("a stop of the giver", () => {
 
   test("says it stopped something when only handed work went on", async () => {
     await working();
-    expect(await cancelQueued()).toMatchObject({
+    const idempotencyKey = randomUUID();
+    const stopped = {
       outcome: "cancelled",
       cancelled: 0,
+      waits: 1,
       runningTurnId: null,
-      handedOnStopped: true,
-    });
-    expect(await cancelQueued()).not.toHaveProperty("handedOnStopped");
+    };
+    expect(await cancelQueued({ idempotencyKey })).toMatchObject(stopped);
+    expect(await cancelQueued({ idempotencyKey })).toMatchObject(stopped);
+    expect(await cancelQueued()).toMatchObject({ waits: 0 });
   });
 
   test("work that has no session yet never gets one", async () => {

@@ -29,6 +29,7 @@ import {
   NOT_FOUND,
   requirePermitted,
   SessionServiceError,
+  unlessUnseen,
   wouldAllow,
 } from "../access-control/index.ts";
 import type { AgentWorkspaceMcpStore } from "../extensions/ports/agent-workspace-mcp-store.ts";
@@ -46,6 +47,7 @@ import type {
   RoutineRecord,
   RoutineRunRead,
   RoutineStore,
+  RoutineTurnOn,
 } from "./ports/routine-store.ts";
 import {
   nextRunAt,
@@ -153,6 +155,13 @@ const runChannels = ({
         : { state: "waiting", reason: null }),
   }));
 
+/** What was judged was judged for a team that manages the agent no more. */
+const TEAM_CHANGED = () =>
+  new SessionServiceError(
+    "REVISION_CONFLICT",
+    "The agent's managing team changed meanwhile; try again",
+  );
+
 /**
  * `readable`: the caller may read the agent; a start-only caller gets no
  * instructions or places. `guest`: a Slack guest, who is not told of the
@@ -246,7 +255,12 @@ export function createRoutineService(deps: {
     const guest = viewer.guest !== undefined;
     return Object.assign(
       (routine: RoutineRecord) => routineView(routine, { readable, guest }),
-      { guest },
+      {
+        guest,
+        // Whoever is told less than the whole routine is not told whose it is.
+        maker: async (routine: RoutineRecord) =>
+          readable && !guest ? store.makerOf(routine) : [],
+      },
     );
   };
 
@@ -286,6 +300,7 @@ export function createRoutineService(deps: {
     const makerMayResume = async (routine: RoutineRecord) => {
       const userId = personOf(caller);
       if (userId === null || userId !== routine.createdByUserId) return false;
+      if ((await store.teamOf(routine.id)).madeForEarlier) return false;
       const binding = await routinesIn(routine);
       if (binding === null || binding.agentId.toLowerCase() !== agentId) {
         return false;
@@ -430,7 +445,9 @@ export function createRoutineService(deps: {
     const rows = await workspaceMcp.list(workspaceId, agentId);
     if (rows === null) throw NOT_FOUND();
     return new Set(
-      rows.filter((row) => row.on).map((row) => row.serverId.toLowerCase()),
+      rows
+        .filter((row) => row.on && !row.unchecked)
+        .map((row) => row.serverId.toLowerCase()),
     );
   };
 
@@ -529,32 +546,6 @@ export function createRoutineService(deps: {
     return routine;
   };
 
-  /**
-   * Runs a judgement; a refusal of someone who may not see the agent reads as
-   * "not found", as the agent's own page answers them.
-   */
-  const unlessUnseen = async (
-    caller: Caller,
-    agentId: string,
-    judge: () => Promise<void>,
-  ) => {
-    try {
-      await judge();
-    } catch (error) {
-      if (
-        error instanceof SessionServiceError &&
-        error.code === "FORBIDDEN" &&
-        !(await wouldAllow(authorization, caller, "agent.read", {
-          kind: "agent",
-          id: agentId,
-        }))
-      ) {
-        throw NOT_FOUND();
-      }
-      throw error;
-    }
-  };
-
   const madeBy = (caller: Caller, routine: RoutineRecord) => {
     const person = personOf(caller);
     return person !== null && person === routine.createdByUserId;
@@ -562,7 +553,7 @@ export function createRoutineService(deps: {
 
   /** routine.manage on its agent, or the person who made it. */
   const requireOwnerOrManager = (caller: Caller, routine: RoutineRecord) =>
-    unlessUnseen(caller, routine.agentId, async () => {
+    unlessUnseen(authorization, caller, routine.agentId, async () => {
       if (madeBy(caller, routine)) return;
       await requirePermitted(authorization, caller, "routine.manage", {
         kind: "agent",
@@ -570,10 +561,14 @@ export function createRoutineService(deps: {
       });
     });
 
-  /** Whether the routine's channel was asked about, which a live binding does. */
+  /**
+   * The managing team it was judged under, and whether the routine's channel
+   * was asked about, which a live binding does.
+   */
   const requireToResume = async (caller: Caller, routine: RoutineRecord) => {
     let asked = false;
-    await unlessUnseen(caller, routine.agentId, async () => {
+    const team = await store.teamOf(routine.id);
+    await unlessUnseen(authorization, caller, routine.agentId, async () => {
       const found = await bindings.findLiveSlackChannel(
         routine.installationId,
         routine.channelId,
@@ -588,6 +583,7 @@ export function createRoutineService(deps: {
         live !== null &&
         resumer !== null &&
         resumer === routine.createdByUserId &&
+        !team.madeForEarlier &&
         !(await wouldAllow(authorization, caller, "routine.resume", agent))
       ) {
         await requirePermitted(authorization, caller, "session.submit", {
@@ -601,12 +597,13 @@ export function createRoutineService(deps: {
       if (live !== null) await requireInPrivateChannel(caller, live, resumer);
       asked = live !== null;
     });
-    return asked;
+    return { makerChecked: asked, teamChangedAt: team.changedAt };
   };
 
   /**
-   * The routine's calendar month so far, by its own clock. What it cost is for
-   * those who read the agent's usage, as the agent's own cost is.
+   * The routine's calendar month so far, by its own clock, from when the
+   * present managing team came to it in one that saw a change. What it cost is
+   * for those who read the agent's usage, as the agent's own cost is.
    */
   const monthOf = async (caller: Caller, routine: RoutineRecord) => {
     const { year, month } = localDateTimeAt(routine.timeZone, now());
@@ -620,6 +617,7 @@ export function createRoutineService(deps: {
       id: routine.agentId,
     });
     return {
+      team_since: sums.teamSince?.toISOString() ?? null,
       runs: sums.runs,
       proposals: sums.proposals,
       started: sums.started,
@@ -681,6 +679,7 @@ export function createRoutineService(deps: {
     ): Promise<{ created: boolean; response: RoutineReceiptResponse }> {
       const agentId = rawAgentId.toLowerCase();
       const { body } = input;
+      const teamChangedAt = await store.teamChangedAt(agentId);
       const place = await channelOf(caller, agentId, body.binding_id);
       if (body.kind === "look_around") {
         // Its places are for those who see the agent: refused before they
@@ -742,6 +741,7 @@ export function createRoutineService(deps: {
           sources,
           nextRunAt: first,
         },
+        teamChangedAt,
         {
           ...audit(caller),
           idempotencyKey: input.idempotencyKey,
@@ -754,6 +754,7 @@ export function createRoutineService(deps: {
           "This Idempotency-Key was used with a different body",
         );
       }
+      if (made.outcome === "team_changed") throw TEAM_CHANGED();
       const view = await viewFor(caller, agentId);
       return {
         created: made.outcome === "created",
@@ -786,6 +787,7 @@ export function createRoutineService(deps: {
           held_reason: await heldReason(routine),
           allowed: await allowed(routine),
         },
+        people: await view.maker(routine),
         runs: page.runs.map((run) => ({
           id: run.id,
           scheduled_at: iso(run.scheduledAt),
@@ -828,7 +830,7 @@ export function createRoutineService(deps: {
               routine.installationId,
               routine.channelId,
             );
-        await unlessUnseen(caller, routine.agentId, () =>
+        await unlessUnseen(authorization, caller, routine.agentId, () =>
           requirePermitted(
             authorization,
             caller,
@@ -851,16 +853,12 @@ export function createRoutineService(deps: {
       routineId: string,
     ): Promise<RoutineReceiptResponse> {
       const routine = await liveRoutine(caller, routineId);
-      const makerChecked = await requireToResume(caller, routine);
+      const judged = await requireToResume(caller, routine);
       const next = nextRunAt(routine.schedule, routine.timeZone, now());
       if (next === null) {
         throw badRequest("no_run_left", "The schedule's one run is past");
       }
-      return moved(caller, routine, {
-        to: "on",
-        nextRunAt: next,
-        makerChecked,
-      });
+      return moved(caller, routine, { to: "on", nextRunAt: next, ...judged });
     },
 
     /**
@@ -875,7 +873,7 @@ export function createRoutineService(deps: {
       { channel_ids: asked }: SetRoutineChannelsRequest,
     ): Promise<SetRoutineChannelsResponse> {
       const routine = await liveRoutine(caller, routineId);
-      await unlessUnseen(caller, routine.agentId, () =>
+      await unlessUnseen(authorization, caller, routine.agentId, () =>
         requirePermitted(authorization, caller, "routine.manage", {
           kind: "agent",
           id: routine.agentId,
@@ -962,7 +960,9 @@ export function createRoutineService(deps: {
         { to: "deleted" },
         audit(caller),
       );
-      if (result?.receiptId == null) throw NOT_FOUND();
+      if (result === "team_changed" || result?.receiptId == null) {
+        throw NOT_FOUND();
+      }
       return { receipt_id: result.receiptId };
     },
   };
@@ -970,9 +970,7 @@ export function createRoutineService(deps: {
   async function moved(
     caller: Caller,
     routine: RoutineRecord,
-    move:
-      | { to: "paused" }
-      | { to: "on"; nextRunAt: number | null; makerChecked: boolean },
+    move: { to: "paused" } | RoutineTurnOn,
   ): Promise<RoutineReceiptResponse> {
     const result = await store.moveAudited(
       caller.ownerId,
@@ -980,6 +978,7 @@ export function createRoutineService(deps: {
       move,
       audit(caller),
     );
+    if (result === "team_changed") throw TEAM_CHANGED();
     if (result === null || result.routine.state === "deleted") {
       throw NOT_FOUND();
     }
