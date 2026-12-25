@@ -17,7 +17,7 @@ import { createPostgresPullRequests } from "./action/pull-requests.ts";
 import { createPostgresGitHubSettingsStore } from "./github/github-settings.ts";
 import {
   createPostgresGitHubGateStore,
-  createPostgresPushRequests,
+  createPostgresPushTargets,
 } from "./index.ts";
 import * as schema from "./schema.ts";
 import { withAdminTeam } from "./testing/fixture-agent.ts";
@@ -204,7 +204,7 @@ integration("GitHub gate and ceiling stores on PostgreSQL", () => {
       (await createPostgresGitHubGateStore(db).context(sessionId))?.pushStopped,
     ).toBe(true);
     expect(
-      (await createPostgresPushRequests(db).findSession(workspaceId, sessionId))
+      (await createPostgresPushTargets(db).findSession(workspaceId, sessionId))
         ?.stopped,
     ).toBe(true);
   });
@@ -222,7 +222,7 @@ integration("GitHub gate and ceiling stores on PostgreSQL", () => {
         ?.attachedRepositoryIds,
     ).toEqual(["docs"]);
     expect(
-      (await createPostgresPushRequests(db).findSession(workspaceId, sessionId))
+      (await createPostgresPushTargets(db).findSession(workspaceId, sessionId))
         ?.attached,
     ).toEqual(["docs"]);
   });
@@ -501,21 +501,13 @@ integration("GitHub gate and ceiling stores on PostgreSQL", () => {
     expect(rows).toEqual([]);
   });
 
-  test("a release that allows the push hands create a policy approval, which writes approved", async () => {
+  test("a push is judged on the session's release: what it allows, and the approval its receipt names", async () => {
     const { workspaceId, userId } = await workspace();
     const { releaseId } = await agent(workspaceId, { github: GITHUB });
     const sessionId = await session(workspaceId, releaseId, userId);
-    await pool.query(
-      "UPDATE sessions SET checkpoint_revision = 1 WHERE id = $1",
-      [sessionId],
-    );
-    const pushes = createPostgresPushRequests(db);
-
-    const found = await pushes.findSession(workspaceId, sessionId);
-    expect(found).toEqual({
+    const targets = createPostgresPushTargets(db);
+    expect(await targets.findSession(workspaceId, sessionId)).toEqual({
       repositoryId: "sample-app",
-      // The pointer set above: approvability reads it from here.
-      checkpointRevision: 1,
       agentDeleted: false,
       stopped: false,
       attached: null,
@@ -527,33 +519,11 @@ integration("GitHub gate and ceiling stores on PostgreSQL", () => {
       push: "allow",
       policyFields: RELEASE_RECEIPT_FIELDS,
     });
-    const created = await pushes.create({
-      ownerId: workspaceId,
-      sessionId,
-      actor: ownerActor(userId),
-      requestId: null,
-      idempotencyKey: `k-${randomUUID()}`,
-      payloadHash: "h",
-      repositoryId: "sample-app",
-      repositoryBinding: "sha256:binding",
-      checkpointRevision: 1,
-      gitCommit: "a".repeat(40),
-      policyApproval: { releaseId, source: "release", settingsRevision: null },
-      policyFields: found?.policyFields ?? {},
-    });
-    if (created.outcome !== "written") throw new Error("not written");
-    expect(created.request).toMatchObject({ state: "approved" });
-    const { rows } = await pool.query(
-      "SELECT actor, status FROM receipts WHERE operation = 'resolve_push' AND owner_id = $1",
-      [workspaceId],
-    );
-    expect(rows).toEqual([{ actor: null, status: "succeeded" }]);
 
     const plain = await agent(workspaceId, {});
     const other = await session(workspaceId, plain.releaseId, userId);
-    expect(await pushes.findSession(workspaceId, other)).toEqual({
+    expect(await targets.findSession(workspaceId, other)).toEqual({
       repositoryId: "sample-app",
-      checkpointRevision: null,
       agentDeleted: false,
       stopped: false,
       attached: null,
@@ -613,174 +583,44 @@ integration("GitHub gate and ceiling stores on PostgreSQL", () => {
     ).toBeNull();
   });
 
-  test("ownPullRequest finds the pull request a push request of the session opened, or the one on its branch, and none of another session", async () => {
+  test("ownPullRequest finds a pull request the session recorded and says whether it opened it, and none of another session", async () => {
     const { workspaceId, userId } = await workspace();
     const { releaseId } = await agent(workspaceId, { github: GITHUB });
-    const pushes = createPostgresPushRequests(db);
-    const pushed = async (sessionId: string) => {
-      await pool.query(
-        "UPDATE sessions SET checkpoint_revision = 1 WHERE id = $1",
-        [sessionId],
-      );
-      const found = await pushes.findSession(workspaceId, sessionId);
-      if (!found?.policyApproval) throw new Error("no policy approval");
-      const created = await pushes.create({
-        ownerId: workspaceId,
-        sessionId,
-        actor: ownerActor(userId),
-        requestId: null,
-        idempotencyKey: `k-${randomUUID()}`,
-        payloadHash: "h",
-        repositoryId: "sample-app",
-        repositoryBinding: "sha256:binding",
-        checkpointRevision: 1,
-        gitCommit: "a".repeat(40),
-        policyApproval: found.policyApproval,
-        policyFields: found.policyFields,
-      });
-      if (created.outcome !== "written") throw new Error("not written");
-      // Settled, so the session's next push request is not request_open.
-      await pool.query(
-        "UPDATE push_requests SET state = 'pushed' WHERE id = $1",
-        [created.request.id],
-      );
-      return created.request;
-    };
-    const pullRequests = createPostgresPullRequests(db);
+    const url = (number: number) =>
+      `https://github.com/acme/app/pull/${number}`;
     // created false: a pull request found on the branch and adopted.
-    const opened = (
-      sessionId: string,
-      push: { id: string; target_branch: string },
-      number: number,
-      created = true,
-    ) =>
-      pullRequests.savePullRequest({
+    const opened = (sessionId: string, number: number, created = true) =>
+      createPostgresPullRequests(db).savePullRequest({
         ownerId: workspaceId,
         sessionId,
-        pushRequestId: push.id,
         actor: ownerActor(userId),
         repositoryId: "sample-app",
         number,
-        url: `https://github.com/acme/app/pull/${number}`,
+        url: url(number),
         title: created ? "t" : null,
-        head: push.target_branch,
+        head: "fix/it",
         base: "main",
         created,
       });
     const mine = await session(workspaceId, releaseId, userId);
     const theirs = await session(workspaceId, releaseId, userId);
-    const quiet = await session(workspaceId, releaseId, userId);
-    const adopter = await session(workspaceId, releaseId, userId);
-    const first = await pushed(mine);
-    const later = await pushed(mine);
-    const other = await pushed(theirs);
-    const unopened = await pushed(quiet);
-    const adopted = await pushed(adopter);
-    await opened(mine, first, 7);
-    await opened(theirs, other, 8);
-    await opened(adopter, adopted, 9, false);
-    // A pull request someone else opened on the session's branch, adopted
-    // for its last push: the branch now has one the platform opened and one
-    // it did not, and each is judged on its own.
-    const last = await pushed(mine);
-    await opened(mine, last, 10, false);
+    await opened(mine, 7);
+    await opened(theirs, 8);
+    // One branch may have one the platform opened and one it did not; each is
+    // judged on its own.
+    await opened(mine, 10, false);
     const store = createPostgresGitHubGateStore(db);
-    const url = (number: number) =>
-      `https://github.com/acme/app/pull/${number}`;
-    const own = { repositoryId: "sample-app", opened: true };
-    const notOpened = { repositoryId: "sample-app", opened: false };
 
-    expect(await store.ownPullRequest(mine, first.id, url(7))).toEqual(own);
-    // A later push of the session reuses its branch's pull request.
-    expect(
-      await store.ownPullRequest(mine, later.id.toUpperCase(), url(7)),
-    ).toEqual(own);
-    expect(await store.ownPullRequest(mine, later.id, url(10))).toEqual(
-      notOpened,
-    );
-    expect(await store.ownPullRequest(mine, last.id, url(10))).toEqual(
-      notOpened,
-    );
-    expect(await store.ownPullRequest(mine, last.id, url(7))).toEqual(own);
-    // Recorded for the push request, but someone else opened it on GitHub.
-    expect(await store.ownPullRequest(adopter, adopted.id, url(9))).toEqual(
-      notOpened,
-    );
-    // Another session's push request or pull request, though in the same
-    // repository, a push request that opened none, and a URL never recorded.
-    expect(await store.ownPullRequest(mine, other.id, url(8))).toBeNull();
-    expect(await store.ownPullRequest(mine, first.id, url(8))).toBeNull();
-    expect(await store.ownPullRequest(theirs, first.id, url(7))).toBeNull();
-    expect(await store.ownPullRequest(quiet, unopened.id, url(7))).toBeNull();
-    expect(await store.ownPullRequest(mine, first.id, url(11))).toBeNull();
-    expect(await store.ownPullRequest(mine, randomUUID(), url(7))).toBeNull();
-  });
-
-  test("the executor closes a request left for a person, naming the session's release, and one a person approved under a pin that asked for one", async () => {
-    const { workspaceId, userId } = await workspace();
-    const pushes = createPostgresPushRequests(db);
-    const made = async (github: object) => {
-      const { releaseId } = await agent(workspaceId, { github });
-      const sessionId = await session(workspaceId, releaseId, userId);
-      await pool.query(
-        "UPDATE sessions SET checkpoint_revision = 1 WHERE id = $1",
-        [sessionId],
-      );
-      const created = await pushes.create({
-        ownerId: workspaceId,
-        sessionId,
-        actor: ownerActor(userId),
-        requestId: null,
-        idempotencyKey: `k-${randomUUID()}`,
-        payloadHash: "h",
-        repositoryId: "sample-app",
-        repositoryBinding: "sha256:binding",
-        checkpointRevision: 1,
-        gitCommit: "a".repeat(40),
-        policyApproval: {
-          releaseId,
-          source: "release",
-          settingsRevision: null,
-        },
-        policyFields: {},
-      });
-      if (created.outcome !== "written") throw new Error("not written");
-      return { releaseId, sessionId, id: created.request.id };
-    };
-    // As an image from before push approval was retired left them.
-    const waiting = await made(GITHUB);
-    await pool.query(
-      `UPDATE push_requests SET state = 'requested', decided_at = NULL,
-         decided_by = NULL, decision_receipt_id = NULL, approval_basis = NULL,
-         approval_settings_revision = NULL WHERE id = $1`,
-      [waiting.id],
-    );
-    const asked = await made({ ...GITHUB, push_approval: true });
-    await pool.query(
-      "UPDATE push_requests SET decided_by = $2, approval_basis = 'human' WHERE id = $1",
-      [asked.id, JSON.stringify(ownerActor(userId))],
-    );
-    // Other tests' approved rows may come first; take claims until none.
-    for (let i = 0; i < 50; i += 1) {
-      if ((await pushes.claimNextApproved(60_000)) === null) break;
-    }
-    expect(
-      await pushes.get(workspaceId, waiting.sessionId, waiting.id),
-    ).toMatchObject({
-      state: "rejected",
-      resolution_reason: "push_approval_removed",
-      resolved_by: {
-        kind: "policy",
-        agent_release_id: waiting.releaseId,
-        policy_source: "release",
-      },
+    expect(await store.ownPullRequest(mine.toUpperCase(), url(7))).toEqual({
+      repositoryId: "sample-app",
+      opened: true,
     });
-    expect(
-      await pushes.get(workspaceId, asked.sessionId, asked.id),
-    ).toMatchObject({
-      state: "rejected",
-      resolution_reason: "repository_not_allowed",
-      resolved_by: ownerActor(userId),
+    expect(await store.ownPullRequest(mine, url(10))).toEqual({
+      repositoryId: "sample-app",
+      opened: false,
     });
+    expect(await store.ownPullRequest(mine, url(8))).toBeNull();
+    expect(await store.ownPullRequest(theirs, url(7))).toBeNull();
+    expect(await store.ownPullRequest(mine, url(11))).toBeNull();
   });
 });

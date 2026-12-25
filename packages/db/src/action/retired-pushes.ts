@@ -41,8 +41,7 @@ const gone = (
   lease:
     | typeof pushRequests.leaseExpiresAt
     | typeof pushRequests.prLeaseExpiresAt,
-) =>
-  sql`(${lease} IS NULL OR ${lease} < now())`;
+) => sql`(${lease} IS NULL OR ${lease} < now())`;
 
 const lockSession = (tx: Database, sessionId: string) =>
   tx
@@ -398,7 +397,10 @@ export function createPostgresRetiredPushes(db: Database): RetiredPushStore {
   };
 }
 
-type Ended = { state: SessionPushState; reason: SessionPushUpdateReason | null };
+type Ended = {
+  state: SessionPushState;
+  reason: SessionPushUpdateReason | null;
+};
 
 async function endPush(
   tx: Database,
@@ -411,12 +413,12 @@ async function endPush(
       .update(pushRequests)
       .set({ state: "pushed", finishedAt: sql`now()`, leaseExpiresAt: null })
       .where(eq(pushRequests.id, row.id));
-    if (row.pullRequestIntent === null) return { state: "pushed", reason: null };
+    if (row.pullRequestIntent === null)
+      return { state: "pushed", reason: null };
     await cancelPullRequest(tx, row);
     return { state: "pushed", reason: "pull_request_not_opened" };
   }
-  const notSent =
-    head === null || (head && (await sentBefore(tx, row, head)));
+  const notSent = head === null || (head && (await sentBefore(tx, row, head)));
   await endUnpushed(tx, row, notSent ? NOT_SENT : NOT_KNOWN);
   return notSent
     ? { state: "refused", reason: "server_updated" }

@@ -19,7 +19,7 @@ import { and, asc, eq, sql } from "drizzle-orm";
 import { dbNow } from "../db-clock.ts";
 import { saveBudgetLimit } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
-import { pushIntents, pushRequests, turns } from "../schema.ts";
+import { agentWaits, pushIntents, pushRequests, turns } from "../schema.ts";
 import { armWait, type WaitArmInput } from "../waits/wait-store.ts";
 import { idOf, person } from "./people.ts";
 import { queuedSession } from "./sessions.ts";
@@ -101,12 +101,37 @@ export const turnsOf = (db: Database, sessionId: SessionId) =>
     .where(eq(turns.sessionId, sessionId))
     .orderBy(asc(turns.sequence));
 
-/** A wait on the checks of a pull request, armed by turn 1 and due now. */
+/**
+ * A wait on the checks of a pull request, armed by turn 1 and due now. One on
+ * a `push` is as an earlier version left it: nothing arms one any more.
+ */
 export async function armedWait(
   db: Database,
   world: WaitWorld,
   overrides: Partial<WaitArmInput> = {},
 ): Promise<WaitId> {
+  const { target } = overrides;
+  if (target && target.kind !== "slack_reply" && target.push) {
+    const { kind, repositoryId, pullRequestNumber, push } = target;
+    const id = await armedWait(db, world, {
+      ...overrides,
+      // No test has a pull request of this number.
+      target: {
+        kind,
+        repositoryId,
+        pullRequestNumber: pullRequestNumber ?? 999_999,
+      },
+    });
+    await db
+      .update(agentWaits)
+      .set({
+        pullRequestNumber,
+        pushIntentId: push.intentId,
+        pushBranch: push.branch,
+      })
+      .where(eq(agentWaits.id, id));
+    return id;
+  }
   const now = await dbNow(db);
   const wait = await armWait(db, {
     id: randomUUID() as WaitId,

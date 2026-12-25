@@ -5,17 +5,13 @@ import {
   type BudgetAccountId,
   GITHUB_POLICY_CLOSED,
   GITHUB_STAND_IN_NAMES,
-  pushReceiptResultSchema,
-  type ReceiptActor,
 } from "@werft-ai/contracts";
 import { githubStandIn, SecretKey } from "@werft-ai/platform";
 import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import { createPostgresSessionPushes } from "../action/index.ts";
 import { agentIdOfRelease } from "../agents/index.ts";
-import { createPostgresPushRequests } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
@@ -23,12 +19,9 @@ import {
   agents,
   budgetAccounts,
   budgetLimits,
+  catalogRepositories,
   memberships,
   memberTeamMembers,
-  pushIntents,
-  pushRequests,
-  receipts,
-  sessionPushes,
   sessionShares,
   sessions,
   turns,
@@ -43,9 +36,12 @@ import { claimedSession, sampleAppCatalog } from "../testing/sessions.ts";
 import { TEST_MODEL } from "../testing/spec-pins.ts";
 import {
   githubLendRefusal,
+  sessionGitHubApi,
   sessionLendsGitHub,
   sessionPushLendRefusal,
 } from "./session-identity.ts";
+
+const at = (host: string) => ({ host, port: 443 });
 
 describe("[보안] the App's name on a session's own requests", () => {
   let client: PGlite;
@@ -123,7 +119,7 @@ describe("[보안] the App's name on a session's own requests", () => {
   const lends = () => sessionLendsGitHub(db, world.sessionId);
   const refusal = () => githubLendRefusal(db, world);
 
-  test("is lent to a shared session of a live agent with GitHub on, now and as it started", async () => {
+  test("is lent to every session, private or shared, of a live agent with GitHub on, now and as it started", async () => {
     expect(await lends()).toBe(true);
     const agentIs = (set: Partial<typeof agents.$inferInsert>) =>
       db.update(agents).set(set).where(eq(agents.id, world.agentId));
@@ -140,7 +136,9 @@ describe("[보안] the App's name on a session's own requests", () => {
       ownerId: world.ownerId,
       scope: "private",
     });
-    expect(await lends()).toBe(false);
+    // One only its owner sees works with GitHub as a shared one does.
+    expect(await lends()).toBe(true);
+    expect(await sessionPushLendRefusal(db, world)).toBeNull();
     await db.update(sessionShares).set({ scope: "workspace" });
     expect(await lends()).toBe(true);
 
@@ -244,6 +242,81 @@ describe("[보안] the App's name on a session's own requests", () => {
     expect(await find()).toEqual({ outcome: "unlisted", blocked: true });
   });
 
+  test("an Enterprise Server's API opens with the App's name where a repository has an App of its own there", async () => {
+    const [report] = await db
+      .select({ hash: workerCredentials.tokenHash })
+      .from(workerCredentials)
+      .where(
+        and(
+          eq(workerCredentials.attemptId, world.attemptId),
+          eq(workerCredentials.purpose, "egress_report"),
+        ),
+      );
+    if (!report) throw new Error("the attempt has no report credential");
+    const find = (host: string, port = 443) =>
+      createPostgresEgressForwardRead(db).find({
+        tokenHash: report.hash,
+        host,
+        port,
+        entryRules: true,
+        apiConnections: true,
+      });
+    const HOST = "ghe.example.invalid";
+    const registered = (
+      apiBase: string,
+      over: Partial<typeof catalogRepositories.$inferInsert> = {},
+    ) =>
+      db.insert(catalogRepositories).values({
+        id: randomUUID(),
+        owner: "acme",
+        name: randomUUID(),
+        url: "https://ghe.example.invalid/acme/app.git",
+        branch: "main",
+        authKind: "github_app_explicit",
+        auth: {
+          kind: "github_app",
+          api_base: apiBase,
+          stored: "repository:enterprise",
+        },
+        credentialSource: "stored",
+        source: "seed",
+        network: "private",
+        ...over,
+      });
+    const shut = { outcome: "unlisted" } as const;
+    await registered(`https://${HOST}/api/v3`, { removedAt: new Date() });
+    await registered("https://ghe.example.invalid.evil.example/api/v3");
+    await registered(`http://${HOST}/api/v3`);
+    expect(await find(HOST)).toEqual(shut);
+
+    await registered(`https://${HOST}/api/v3`);
+    const open = {
+      outcome: "listed",
+      network: "private",
+      connectionOnly: true,
+      enterpriseApi: true,
+      connectionHeaders: ["authorization"],
+    };
+    const found = await find(HOST);
+    expect(found).toMatchObject(open);
+    expect(found).not.toHaveProperty("rules");
+    expect(await find(HOST, 8443)).toEqual(shut);
+    expect(await sessionGitHubApi(db, world.sessionId, at(HOST))).toEqual({
+      network: "private",
+      enterpriseRoot: "/api/v3",
+    });
+
+    // An allow of the host opens no more than the API; a block still shuts.
+    const entry = { workspaceId: world.workspaceId, host: HOST };
+    await fixtureEgressEntry(db, entry);
+    expect(await find(HOST)).toMatchObject(open);
+    await fixtureEgressEntry(db, { ...entry, kind: "block" });
+    expect(await find(HOST)).toEqual({ ...shut, blocked: true });
+
+    await db.update(agents).set({ githubEnabled: false });
+    expect(await sessionGitHubApi(db, world.sessionId, at(HOST))).toBeNull();
+  });
+
   test("a budget of 0, or one this month's charges reached, lends nothing", async () => {
     const { workspaceId, agentId } = world;
     expect(await refusal()).toBeNull();
@@ -269,139 +342,6 @@ describe("[보안] the App's name on a session's own requests", () => {
     await setBudget(workspaceId, agentId, 0);
     expect(await refusal()).toBe("budget_spent");
     expect(await sessionPushLendRefusal(db, world)).toBe("budget_spent");
-  });
-
-  test("a push of its own leaves a receipt of its turn, branch, commits and name, and one refused says why", async () => {
-    const actor: ReceiptActor = {
-      principal: { kind: "user", id: "asker", workspace_id: world.workspaceId },
-      actor_user_id: "asker",
-      agent_id: world.agentId,
-    } as never;
-    const push = {
-      ownerId: world.ownerId,
-      sessionId: world.sessionId,
-      turnId: "1",
-      actor,
-      requestId: randomUUID(),
-      repositoryId: "app",
-      command: { ref: "refs/heads/fix/it", commit: "b".repeat(40) },
-      policyApproval: null,
-      policyFields: null,
-    } as const;
-    const records = createPostgresSessionPushes(db);
-    const begin = (ref: string, previousCommit: string | null) =>
-      records.begin({
-        ...push,
-        command: { ref, commit: "b".repeat(40) },
-        previousCommit,
-      });
-    const pushed = await begin("refs/heads/fix/it", "a".repeat(40));
-    const refused = await begin("refs/heads/kept", null);
-    const unheard = await begin("refs/heads/unheard", null);
-    await records.end({
-      ...push,
-      id: pushed,
-      unknown: false,
-      outcome: {
-        state: "pushed",
-        previousCommit: "a".repeat(40),
-        remoteUrl: "https://github.com/acme/app.git",
-        remoteRef: "refs/heads/fix/it",
-      },
-      reason: null,
-    });
-    await records.end({
-      ...push,
-      id: null,
-      unknown: false,
-      command: { ref: "refs/tags/v1", commit: "b".repeat(40) },
-      outcome: { state: "failed", refusal: "target_refused" },
-      reason: "never a tag",
-    });
-    const wrote = await db
-      .select()
-      .from(receipts)
-      .where(eq(receipts.requestId, push.requestId));
-    expect(wrote).toHaveLength(2);
-    for (const [id, unknown] of [
-      [refused, false],
-      [unheard, true],
-    ] as const) {
-      await records.end({
-        ...push,
-        // Another push's, so the receipts read below stay the two above.
-        requestId: randomUUID(),
-        id,
-        unknown,
-        outcome: { state: "failed", refusal: "remote_rejected" },
-        reason: "a rule of the repository",
-      });
-    }
-    const sent = await db.select().from(sessionPushes);
-    expect(new Map(sent.map((row) => [row.id, row]))).toMatchObject(
-      new Map([
-        [
-          pushed,
-          {
-            sessionId: world.sessionId,
-            turnSequence: 1,
-            actor,
-            repositoryId: "app",
-            ref: "refs/heads/fix/it",
-            previousCommit: "a".repeat(40),
-            commit: "b".repeat(40),
-            state: "pushed",
-            reason: null,
-            endedAt: expect.any(Date),
-          },
-        ],
-        [refused, { state: "refused", reason: "a rule of the repository" }],
-        [unheard, { state: "sent", reason: null, endedAt: null }],
-      ] as never),
-    );
-    expect(sent).toHaveLength(3);
-    const rows = await db
-      .select()
-      .from(receipts)
-      .where(eq(receipts.requestId, push.requestId))
-      .orderBy(asc(receipts.createdAt));
-    const named = {
-      operation: "push",
-      ownerId: world.ownerId,
-      actor,
-      targetRef: {
-        session_id: world.sessionId,
-        turn_id: "1",
-        request_id: push.requestId,
-      },
-    };
-    expect(rows).toMatchObject([
-      {
-        ...named,
-        status: "succeeded",
-        error: null,
-        result: {
-          identity: "github_app",
-          push_request_id: null,
-          repository_id: "app",
-          target_branch: "fix/it",
-          git_commit: "b".repeat(40),
-          previous_commit: "a".repeat(40),
-        },
-      },
-      {
-        ...named,
-        status: "failed",
-        error: { message: "never a tag" },
-        result: {
-          identity: "github_app",
-          refusal: "target_refused",
-          target_branch: "refs/tags/v1",
-          previous_commit: null,
-        },
-      },
-    ]);
-    for (const { result } of rows) pushReceiptResultSchema.parse(result);
   });
 
   test("whoever asked for the attempt's newest turn must still have the session, the turn running or over", async () => {
@@ -443,120 +383,5 @@ describe("[보안] the App's name on a session's own requests", () => {
       requesterId: randomUUID(),
     });
     expect(await refusal()).toBeNull();
-  });
-
-  test("a push request goes only while its policy, its budget and whoever asked for it still allow it", async () => {
-    const { workspaceId, agentId, sessionId, attemptId } = world;
-    await db.update(agents).set({
-      activeReleaseId: sql`(SELECT agent_release_id FROM sessions WHERE id = ${sessionId})`,
-      activationRevision: 0,
-    });
-    const stays = await teamPerson(db, workspaceId);
-    const asker = await teamPerson(db, workspaceId);
-    const other = await teamPerson(db, workspaceId);
-    const [turn] = await db
-      .update(turns)
-      .set({
-        attemptId,
-        status: "completed",
-        endedAt: new Date(),
-        requesterKind: "user",
-        requesterId: asker,
-        requesterAuth: null,
-      })
-      .where(eq(turns.sessionId, sessionId))
-      .returning({ id: turns.id });
-    if (turn === undefined) throw new Error("no turn");
-    // Someone else's turn came since: it is not they who asked for the push.
-    await db.insert(turns).values({
-      sessionId,
-      attemptId,
-      sequence: 2,
-      status: "running",
-      message: "next",
-      requesterKind: "user",
-      requesterId: other,
-    });
-    const store = createPostgresPushRequests(db);
-    /** A request made in the asker's turn, or by them over the API. */
-    const requested = async (inTurn: boolean) => {
-      const id = randomUUID();
-      // One made in a turn is judged by the turn's asker, whoever it names.
-      const user = inTurn ? stays : asker;
-      const actor: ReceiptActor = {
-        principal: { kind: "user", id: user },
-        actor_user_id: user,
-        agent_id: null,
-      };
-      const row = {
-        ownerId: world.ownerId,
-        sessionId,
-        repositoryId: "app",
-        targetBranch: `agent/${sessionId}-${inTurn ? "turn" : "api"}`,
-      };
-      // The receipt and catalog rows these name are not under test.
-      await client.exec("SET session_replication_role = replica");
-      await db.insert(pushRequests).values({
-        ...row,
-        id,
-        checkpointRevision: 1,
-        gitCommit: "a".repeat(40),
-        state: "pushing",
-        requestedBy: actor,
-        requestReceiptId: randomUUID(),
-        decidedBy: actor,
-        decidedAt: new Date(),
-        decisionReceiptId: randomUUID(),
-        approvalBasis: "policy",
-      });
-      if (inTurn) {
-        await db.insert(pushIntents).values({
-          ...row,
-          id: randomUUID(),
-          turnId: turn.id,
-          attemptId,
-          status: "requested",
-          pinnedRevision: 1,
-          pushRequestId: id,
-          actor,
-        });
-      }
-      await client.exec("SET session_replication_role = origin");
-      return () => store.stillAllowed({ id });
-    };
-    const ways = [await requested(true), await requested(false)];
-    const goes = () => Promise.all(ways.map((way) => way()));
-    expect(await goes()).toEqual([true, true]);
-
-    await setBudget(workspaceId, agentId, 0);
-    expect(await goes()).toEqual([false, false]);
-    await setBudget(workspaceId, agentId, 10);
-    expect(await goes()).toEqual([true, true]);
-
-    await db.insert(agentGitHubSettings).values({
-      agentId,
-      workspaceId,
-      repositories: [],
-      pushApproval: false,
-      pushAttached: "deny",
-      features: GITHUB_POLICY_CLOSED.features,
-      actionsAllow: [],
-    });
-    await db.update(sessions).set({ githubPolicySource: "agent" });
-    expect(await goes()).toEqual([false, false]);
-    await db.update(agentGitHubSettings).set({ pushAttached: "allow" });
-    expect(await goes()).toEqual([true, true]);
-
-    const leaves = async (user: string) => {
-      await db
-        .delete(memberTeamMembers)
-        .where(eq(memberTeamMembers.userId, user));
-      await db.delete(memberships).where(eq(memberships.userId, user));
-    };
-    await leaves(other);
-    expect(await goes()).toEqual([true, true]);
-    await leaves(asker);
-    expect(await goes()).toEqual([false, false]);
-    expect(await store.stillAllowed({ id: randomUUID() })).toBe(false);
   });
 });

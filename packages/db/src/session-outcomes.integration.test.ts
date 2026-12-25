@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import {
   listSessionOutcomesResponseSchema,
   type ReceiptActor,
+  type SessionId,
 } from "@werft-ai/contracts";
 import {
   createOutcomeRefresher,
@@ -25,7 +26,6 @@ import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { createPostgresPullRequests } from "./action/pull-requests.ts";
 import { createPostgresGitHubGateStore } from "./github/github-settings.ts";
-import { createPostgresPushRequests } from "./index.ts";
 import * as schema from "./schema.ts";
 import {
   outcomeRefreshQuotas,
@@ -34,7 +34,7 @@ import {
   sessions,
 } from "./schema.ts";
 import { createPostgresSessionOutcomes } from "./sessions/session-outcomes.ts";
-import { testPolicyApproval } from "./testing/push-approval.ts";
+import { requestedPush } from "./testing/waits.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 
@@ -282,30 +282,13 @@ integration("postgres session outcomes and the outcome refresher", () => {
   }
 
   test("a pull_requests row without an outcome gets one from its own receipt; an older row without a push request does not", async () => {
-    const pushes = createPostgresPushRequests(db);
     const pulls = createPostgresPullRequests(db);
     const repo = repository();
     const sessionId = await session(repo);
-    const created = await pushes.create({
-      ownerId: OWNER,
-      sessionId,
-      actor: HUMAN,
-      requestId: null,
-      idempotencyKey: `k-${randomUUID()}`,
-      payloadHash: "h",
-      repositoryId: repo,
-      repositoryBinding: "sha256:binding",
-      checkpointRevision: 1,
-      gitCommit: "c".repeat(40),
-      policyApproval: testPolicyApproval,
-      policyFields: {},
-    });
-    if (created.outcome !== "written") throw new Error("no push request");
     const url = `https://github.com/acme/${repo}/pull/5`;
     const saved = await pulls.savePullRequest({
       ownerId: OWNER,
       sessionId,
-      pushRequestId: created.request.id,
       actor: HUMAN,
       repositoryId: repo,
       number: 5,
@@ -319,9 +302,18 @@ integration("postgres session outcomes and the outcome refresher", () => {
     await db
       .delete(sessionOutcomes)
       .where(eq(sessionOutcomes.sessionId, sessionId));
+    const pushRequestId = await requestedPush(
+      db,
+      {
+        sessionId: sessionId as SessionId,
+        intentId: randomUUID(),
+        branch: `agent/${sessionId}`,
+      },
+      { state: "pushed", repositoryId: repo },
+    );
     await db
       .update(pullRequests)
-      .set({ createdAt: sql`now() - interval '3 days'` })
+      .set({ pushRequestId, createdAt: sql`now() - interval '3 days'` })
       .where(eq(pullRequests.url, url));
     const older = await session(repo);
     await db.insert(pullRequests).values({

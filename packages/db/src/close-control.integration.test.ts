@@ -1,9 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import {
-  type ReceiptActor,
-  type SseEvent,
-  TASK_CLOSING_DEFAULT,
-} from "@werft-ai/contracts";
+import { type SseEvent, TASK_CLOSING_DEFAULT } from "@werft-ai/contracts";
 import {
   type WorkerGateway,
   WorkerGatewayError,
@@ -19,7 +15,6 @@ import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import {
   createPostgresPendingRequests,
-  createPostgresPushRequests,
   createPostgresSessionControl,
   createPostgresSessionReader,
   createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
@@ -45,7 +40,6 @@ import {
 } from "./testing/gateway.ts";
 import { confirmExecutionGone, launchSession } from "./testing/launches.ts";
 import { newWorkspaceAdmin } from "./testing/people.ts";
-import { testPolicyApproval } from "./testing/push-approval.ts";
 import {
   claimLaunch,
   newPartitionedSession,
@@ -981,59 +975,6 @@ integration("close on PostgreSQL", () => {
     await confirmExecutionGone(db, executionId);
     expect((await sessionRow(session.sessionId)).admissionState).toBe("closed");
     expect((await receiptRow(response.receipt_id)).status).toBe("succeeded");
-  });
-
-  test("close leaves push requests alone: one on the final checkpoint and one from inside the last turn stay approved at the revision they pinned", async () => {
-    const pushes = createPostgresPushRequests(db);
-    const requester: ReceiptActor = {
-      principal: { kind: "api_key", id: "key-writer" },
-      actor_user_id: null,
-      agent_id: null,
-    };
-    const request = (session: Session, revision: number) =>
-      pushes.create({
-        ownerId: session.ownerId,
-        sessionId: session.sessionId,
-        actor: requester,
-        requestId: null,
-        idempotencyKey: crypto.randomUUID(),
-        payloadHash: "h-create",
-        repositoryId: "sample-app",
-        repositoryBinding: "sha256:binding",
-        checkpointRevision: revision,
-        gitCommit: "b".repeat(40),
-        policyApproval: testPolicyApproval,
-        policyFields: {},
-      });
-    const stateOf = (session: Session, pushRequestId: string) =>
-      pushes.get(session.ownerId, session.sessionId, pushRequestId);
-
-    const done = await idleCovered("push-after");
-    const pinned = await request(done, 0);
-    if (pinned.outcome !== "written") throw new Error(pinned.outcome);
-    expect((await accepted(done)).receipt_status).toBe("succeeded");
-    expect(await stateOf(done, pinned.request.id)).toMatchObject({
-      state: "approved",
-    });
-
-    const inside = await newSession("push-inside");
-    const worker = await claim(inside);
-    await finalize(worker, await deliver(worker), 0);
-    await append(inside, "last turn");
-    const last = await deliver(worker);
-    const early = await request(inside, 0);
-    if (early.outcome !== "written") throw new Error(early.outcome);
-    const response = await accepted(inside);
-    await finalize(worker, last, 1);
-    await releaseForDrain(worker, response.receipt_id);
-    await confirmExecutionGone(db, worker.executionId);
-    expect((await receiptRow(response.receipt_id)).result).toMatchObject({
-      checkpoint_revision: 1,
-    });
-    expect(await stateOf(inside, early.request.id)).toMatchObject({
-      state: "approved",
-      checkpoint_revision: 0,
-    });
   });
 
   test("recovery close and terminate stay distinct from close on the stream and the receipt", async () => {

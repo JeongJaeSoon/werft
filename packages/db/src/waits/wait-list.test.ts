@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import type { AgentId, UserId, WaitId, WorkspaceId } from "@werft-ai/contracts";
 import {
@@ -368,7 +368,49 @@ test("a refused connection shows only on a wait whose thing happened and is stil
   expect(ended?.row.connectionRefused).toBe(false);
 });
 
-test("a pull request not opened yet is shown by its branch, with no number and no link", async () => {
+test("a commit is shown by its sha, with its pull request's link once there is one", async () => {
+  await db.insert(catalogRepositories).values({
+    id: "acme/web",
+    owner: "Acme",
+    name: "web",
+    branch: "main",
+    url: "https://github.com/acme/web.git",
+    source: "seed",
+  });
+  const commitSha = randomBytes(20).toString("hex");
+  const shown = async (pullRequestNumber: number | null) => {
+    await armedWait(db, world, {
+      target: {
+        kind: "pr_checks",
+        repositoryId: "acme/web",
+        pullRequestNumber,
+        commitSha,
+      },
+    });
+    return (await page()).map(({ row }) => row.target);
+  };
+  const target = { kind: "pr_checks", repository: "Acme/web", branch: null };
+  const alone = {
+    ...target,
+    commitSha,
+    pullRequestNumber: null,
+    url: `https://github.com/acme/web/commit/${commitSha}`,
+  };
+  expect(await shown(null)).toEqual([alone] as never);
+  expect(await shown(7)).toEqual(
+    expect.arrayContaining([
+      alone,
+      {
+        ...target,
+        commitSha,
+        pullRequestNumber: 7,
+        url: "https://github.com/acme/web/pull/7",
+      },
+    ]) as never,
+  );
+});
+
+test("a pull request an earlier version had not opened yet is shown by its branch, with no number and no link", async () => {
   await db.insert(catalogRepositories).values({
     id: "acme/api",
     owner: "Acme",
@@ -383,7 +425,12 @@ test("a pull request not opened yet is shown by its branch, with no number and n
   const id = await armedWait(db, world, {
     target: { kind, repositoryId, pullRequestNumber: null, push },
   });
-  const repository = { kind, repository: "Acme/api", branch: "agent/x" };
+  const repository = {
+    kind,
+    repository: "Acme/api",
+    commitSha: null,
+    branch: "agent/x",
+  };
   expect(await shown()).toEqual({
     ...repository,
     pullRequestNumber: null,
