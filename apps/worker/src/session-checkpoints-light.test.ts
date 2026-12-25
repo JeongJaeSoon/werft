@@ -1470,6 +1470,8 @@ describe("a light checkpoint whose base commit is gone", () => {
 
   test.each([
     [["side"], { branches: ["side"], count: 1 }],
+    // Counted only: the engine is not handed a name of any other shape.
+    [["side", "side,(2)"], { branches: ["side"], count: 2 }],
     [
       ["side-1", "side-2", "side-3", "side-4"],
       { branches: ["side-1", "side-2", "side-3"], count: 4 },
@@ -1567,6 +1569,39 @@ describe("a light checkpoint whose base commit is gone", () => {
       expect(plan.replacedBase?.elsewhere).toBeUndefined();
     },
   );
+
+  test("says nothing of a merged branch the new history has merged too and gone on from", async () => {
+    await git(other, "switch", "--quiet", "--create", "side");
+    await commit(other, { "side.txt": "theirs\n" });
+    await git(other, "push", "--quiet", origin, "side");
+    await git(other, "switch", "--quiet", "main");
+    await commit(other, { "newer.txt": "after side left main\n" });
+    await git(other, "push", "--quiet", origin, "main");
+    const from = await session(async () => {
+      await git(workspace, "fetch", "--quiet", "origin");
+      await git(workspace, "switch", "--quiet", "side");
+      await commit(workspace, { "local.txt": "the session's own\n" });
+    });
+    await rewriteRemote(rewritten);
+    await git(
+      other,
+      "merge",
+      "--quiet",
+      "--no-edit",
+      "--allow-unrelated-histories",
+      "--strategy-option=ours",
+      "side",
+    );
+    await commit(other, { "side.txt": "theirs, edited since\n" });
+    await git(other, "push", "--quiet", origin, "rewritten:main");
+
+    const plan = await (await replacement(from)).restore();
+
+    expect(plan.replacedBase?.commits).toEqual(["write local.txt"]);
+    expect(plan.replacedBase?.elsewhere).toBeUndefined();
+    expect(plan.replacedBase?.lost).toBeUndefined();
+    expect(await read("side.txt")).toBe("theirs, edited since\n");
+  });
 
   test("says nothing of a merged branch of another history, whose files are put back", async () => {
     const from = await session(async () => {
