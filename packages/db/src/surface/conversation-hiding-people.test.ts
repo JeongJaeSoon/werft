@@ -1,7 +1,9 @@
 import { beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
+import { SESSION_SCOPE_VALUES } from "@werft-ai/contracts";
 import {
   type Caller,
+  callerFor,
   createAuthorizationPolicy,
   createConversationHidingService,
   requirePermitted,
@@ -63,6 +65,33 @@ const answer = (work: Promise<unknown>) =>
 
 const newThread = () => hidingThread(db, world, `${1700010000 + ++threads}.0`);
 
+/** The admin's own key, with every scope a key can hold. */
+async function adminsKey(): Promise<Caller> {
+  const id = randomUUID();
+  const workspaceId = world.workspaceId;
+  await db.insert(schema.apiKeys).values({
+    id,
+    keyHash: Buffer.from(randomUUID()),
+    ownerId: workspaceId,
+    workspaceId,
+    kind: "personal",
+    createdByUserId: idOf(world.admin),
+    scopes: [...SESSION_SCOPE_VALUES],
+  });
+  return callerFor(
+    {
+      kind: "api_key",
+      id,
+      owner_id: workspaceId,
+      workspace_id: workspaceId,
+      scopes: [...SESSION_SCOPE_VALUES],
+    },
+    { kind: "api" },
+    randomUUID(),
+    { creatorId: idOf(world.admin) },
+  );
+}
+
 /**
  * What the person may do to a conversation: ask to hide it, hide it, find it
  * in the list once hidden, and bring it back.
@@ -104,6 +133,7 @@ describe("the permission table", () => {
     },
     "who started it": async () => world.member,
     "another member": () => person(db, world.workspaceId, "member"),
+    "an admin's API key": adminsKey,
   };
 
   test.each([
@@ -112,6 +142,7 @@ describe("the permission table", () => {
     ["the agent's admin", ["NOT_FOUND", "role", "refused", "role"]],
     ["who started it", ["ok", "role", "refused", "role"]],
     ["another member", ["NOT_FOUND", "role", "refused", "role"]],
+    ["an admin's API key", ["role", "role", "refused", "role"]],
   ] as const)("a thread everyone sees, %s", async (who, expected) => {
     const { sessionId } = await newThread();
     expect(await may(await PEOPLE[who](), sessionId)).toEqual([...expected]);
@@ -181,6 +212,8 @@ describe("a session of a hidden conversation", () => {
 
   test("is read by nobody but the primary owner with a reason, and only who saw it is told why", async () => {
     const [seen, dm] = [await newThread(), await hidingDm(db, world)];
+    const key = await adminsKey();
+    expect(await read(key, seen.sessionId)).toBe("ok");
     for (const { sessionId } of [seen, dm]) {
       await service.hide(world.primaryOwner, {
         conversation: sessionId,
@@ -191,10 +224,12 @@ describe("a session of a hidden conversation", () => {
     expect([
       await read(world.member, seen.sessionId),
       await read(world.admin, seen.sessionId),
+      await read(key, seen.sessionId),
       await read(world.member, dm.sessionId),
       await read(world.admin, dm.sessionId),
       await read(world.admin, randomUUID()),
     ]).toEqual([
+      "conversation_hidden",
       "conversation_hidden",
       "conversation_hidden",
       "conversation_hidden",

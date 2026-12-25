@@ -33,6 +33,7 @@ import {
   isNotNull,
   isNull,
   ne,
+  not,
   or,
   type SQL,
   sql,
@@ -993,7 +994,12 @@ export function createPostgresSessionShareStore(
         })
         .from(sessions)
         .leftJoin(sessionShares, eq(sessionShares.sessionId, sessions.id))
-        .where(eq(sessions.ownerId, ownerId))
+        .where(
+          and(
+            eq(sessions.ownerId, ownerId),
+            not(sessionHiddenByAdmin(sessions.id)),
+          ),
+        )
         .orderBy(desc(sessions.createdAt), desc(sessions.id))
         .limit(limit);
       return rows.map(({ scope, revision, ...row }) => ({
