@@ -180,6 +180,13 @@ export const routineAllowedSchema = z
     save_instructions: z.boolean().optional(),
     /** Edits it, and runs it now. Absent from a server older than the field. */
     edit: z.boolean().optional(),
+    outside_channel: z
+      .array(z.enum(["resume", "edit", "set_channels"]))
+      .optional()
+      .meta({
+        description:
+          "What the caller could do too, were they known to be in the routine's private channel: each named here is false for that alone. Absent when nothing is.",
+      }),
   })
   .strict();
 export type RoutineAllowed = z.infer<typeof routineAllowedSchema>;

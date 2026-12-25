@@ -206,8 +206,9 @@ function routineView(
  * channel; turning one on again is for those with `routine.manage` and for its
  * maker while they may still make one in its channel; deleting it is for those with `routine.manage` and its maker.
  * Whoever may turn it on again and sees its agent also edits it and runs it
- * now. In a private channel only one who is in it does any of these, or makes
- * one. Its runs go on when its maker leaves. Reading,
+ * now. In a private channel, bound or not, only one who is in it makes one,
+ * turns one on again, edits it, sets what it watches or runs it now; one not
+ * in it, or not told to be, is left with stopping and deleting. Its runs go on when its maker leaves. Reading,
  * instructions included, is for whoever sees the agent. A look-around
  * routine is made only by whoever also sees the agent, and watches only what
  * the agent may read when it is made: a repository its GitHub settings turn
@@ -297,22 +298,21 @@ export function createRoutineService(deps: {
       }
       return known;
     };
-    const mayResume = async (routine: RoutineRecord) => {
-      const { binding, makes } = await channelNow(routine);
-      const live = binding?.agentId.toLowerCase() === agentId ? binding : null;
-      if (!resumer && !(live !== null && makes && madeBy(caller, routine))) {
-        return false;
-      }
-      if (live?.channelKind !== "private_channel") return true;
+    const liveIn = ({ binding }: LiveChannel) =>
+      binding?.agentId.toLowerCase() === agentId ? binding : null;
+    /** Out of the routine's private channel, or of one not told to be public. */
+    const outsideOf = async (routine: RoutineRecord) => {
+      const kind = liveIn(await channelNow(routine))?.channelKind;
+      if (kind !== "private_channel") return membersOnly(caller, routine, kind);
       const userId = personOf(caller);
       return (
-        userId !== null &&
+        userId === null ||
         (await deps.members.cachedMembership({
           workspaceId: caller.ownerId,
           agentId,
           channelId: routine.channelId,
           userId,
-        })) !== "not_member"
+        })) === "not_member"
       );
     };
     const reader = await wouldAllow(authorization, caller, "agent.read", {
@@ -321,23 +321,31 @@ export function createRoutineService(deps: {
     });
     return async (routine: RoutineRecord): Promise<RoutineAllowed> => {
       const owner = manager || madeBy(caller, routine);
-      const channels =
-        routine.kind === "look_around" ? { set_channels: manager } : {};
-      if (routine.state === "ended") {
-        return {
-          ...channels,
-          pause: false,
-          resume: false,
-          delete: owner,
-          save_instructions: false,
-          edit: false,
-        };
-      }
-      const resume = await mayResume(routine);
+      const ended = routine.state === "ended";
+      const lookAround = routine.kind === "look_around";
+      const channel = await channelNow(routine);
+      const resumes =
+        !ended &&
+        (resumer ||
+          (liveIn(channel) !== null &&
+            channel.makes &&
+            madeBy(caller, routine)));
+      const watches = lookAround && manager;
+      const outside = (resumes || watches) && (await outsideOf(routine));
+      const resume = resumes && !outside;
       const edit = reader && resume;
       return {
-        ...channels,
-        pause: owner || (await channelNow(routine)).makes,
+        ...(lookAround ? { set_channels: watches && !outside } : {}),
+        ...(outside
+          ? {
+              outside_channel: [
+                ...(resumes ? (["resume"] as const) : []),
+                ...(resumes && reader ? (["edit"] as const) : []),
+                ...(watches ? (["set_channels"] as const) : []),
+              ],
+            }
+          : {}),
+        pause: !ended && (owner || channel.makes),
         resume,
         delete: owner,
         save_instructions: edit,
@@ -392,27 +400,35 @@ export function createRoutineService(deps: {
   };
 
   /**
+   * Whether only its channel's members do more to a routine than stop or
+   * delete it: a private channel's, and one whose kind its live binding does
+   * not say (`kind`) and Slack does not tell to be public.
+   */
+  const membersOnly = async (
+    caller: Caller,
+    { agentId, channelId }: Pick<RoutineRecord, "agentId" | "channelId">,
+    kind: SurfaceBindingRecord["channelKind"] | undefined,
+  ) =>
+    kind === "private_channel" ||
+    (kind !== "public_channel" &&
+      !(await deps.channelNames(caller, agentId, [channelId])).has(channelId));
+
+  /**
    * A private channel's routine posts there whether or not its maker stays,
    * so only one who is in it turns it on, says what it does, or runs it.
    */
-  const requireInPrivateChannel = async (
+  const requireInChannel = async (
     caller: Caller,
-    binding: SurfaceBindingRecord,
+    { agentId, channelId }: Pick<RoutineRecord, "agentId" | "channelId">,
     userId = personOf(caller),
   ) => {
-    if (
-      binding.channelKind !== "private_channel" ||
-      binding.channelId === null
-    ) {
-      return;
-    }
     const answer =
       userId === null
         ? "not_member"
         : await deps.members.answerMembership({
             workspaceId: caller.ownerId,
-            agentId: binding.agentId,
-            channelId: binding.channelId,
+            agentId,
+            channelId,
             userId,
           });
     if (answer === "unconfirmed") {
@@ -425,7 +441,7 @@ export function createRoutineService(deps: {
     if (answer !== "member") {
       throw new SessionServiceError(
         "FORBIDDEN",
-        "Only a member of the private channel turns on, edits or runs a routine there",
+        "Only a member of the private channel turns on, edits or runs a routine there, or sets what it watches",
         undefined,
         { reason_code: "not_channel_member" },
       );
@@ -590,18 +606,22 @@ export function createRoutineService(deps: {
       });
     });
 
+  /** The live binding of the routine's agent in its channel. */
+  const liveBindingOf = async (routine: RoutineRecord) => {
+    const found = await bindings.findLiveSlackChannel(
+      routine.installationId,
+      routine.channelId,
+    );
+    return found?.agentId.toLowerCase() === routine.agentId.toLowerCase()
+      ? found
+      : null;
+  };
+
   /** Whether the routine's channel was asked about, which a live binding does. */
   const requireToResume = async (caller: Caller, routine: RoutineRecord) => {
     let asked = false;
     await unlessUnseen(caller, routine.agentId, async () => {
-      const found = await bindings.findLiveSlackChannel(
-        routine.installationId,
-        routine.channelId,
-      );
-      const live =
-        found?.agentId.toLowerCase() === routine.agentId.toLowerCase()
-          ? found
-          : null;
+      const live = await liveBindingOf(routine);
       const resumer = resumerOf(caller);
       const agent = { kind: "agent", id: routine.agentId } as const;
       if (
@@ -618,7 +638,9 @@ export function createRoutineService(deps: {
       } else {
         await requirePermitted(authorization, caller, "routine.resume", agent);
       }
-      if (live !== null) await requireInPrivateChannel(caller, live, resumer);
+      if (await membersOnly(caller, routine, live?.channelKind)) {
+        await requireInChannel(caller, routine, resumer);
+      }
       asked = live !== null;
     });
     return asked;
@@ -779,7 +801,9 @@ export function createRoutineService(deps: {
           id: agentId,
         });
       }
-      await requireInPrivateChannel(caller, place.binding);
+      if (place.binding.channelKind === "private_channel") {
+        await requireInChannel(caller, { agentId, channelId: place.channelId });
+      }
       if (body.thread_ts !== null) {
         const thread = await deps.threads.find({
           workspaceId: caller.ownerId,
@@ -978,12 +1002,16 @@ export function createRoutineService(deps: {
       { channel_ids: asked }: SetRoutineChannelsRequest,
     ): Promise<SetRoutineChannelsResponse> {
       const routine = await liveRoutine(caller, routineId);
-      await unlessUnseen(caller, routine.agentId, () =>
-        requirePermitted(authorization, caller, "routine.manage", {
+      await unlessUnseen(caller, routine.agentId, async () => {
+        await requirePermitted(authorization, caller, "routine.manage", {
           kind: "agent",
           id: routine.agentId,
-        }),
-      );
+        });
+        const live = await liveBindingOf(routine);
+        if (await membersOnly(caller, routine, live?.channelKind)) {
+          await requireInChannel(caller, routine);
+        }
+      });
       if (routine.kind !== "look_around") {
         throw badRequest(
           "sources_not_look_around",

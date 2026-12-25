@@ -54,7 +54,7 @@ import {
   TableTime,
   Text,
 } from "@werft-ai/ui";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { shownOnly } from "../../api/conversation-lists.ts";
 import { useRole } from "../../auth/guard.tsx";
 import { useAgentAccess } from "../../components/agent-access.tsx";
@@ -390,13 +390,26 @@ function RoutineView({
     setNotice("");
     if (act.isError) act.reset();
   };
+  // What is shown but off, for one not known to be in its private channel.
+  const outside = allowed?.outside_channel ?? [];
+  const outsideId = useId();
+  const offFor = (act: (typeof outside)[number]) =>
+    outside.includes(act)
+      ? ({ "aria-disabled": true, "aria-describedby": outsideId } as const)
+      : undefined;
+  const editOff = offFor("edit");
+  const pickOff = offFor("set_channels");
+  const resumeOff = offFor("resume");
   const toggle =
     routine.state === "on" && allowed?.pause
       ? ("pause" as const)
-      : routine.state === "paused" && allowed?.resume
+      : routine.state === "paused" && (allowed?.resume || resumeOff)
         ? ("resume" as const)
         : null;
-  const editable = routine.state !== "ended" && allowed?.edit === true;
+  const toggleOff = toggle === "resume" ? resumeOff : undefined;
+  const editable =
+    routine.state !== "ended" && (allowed?.edit === true || !!editOff);
+  const pickable = allowed?.set_channels === true || !!pickOff;
   // A look-around that watches other channels proposes in the home channel.
   const place = !watchesOthers ? (
     placeText(t, channelOf(routine.channel_id), routine)
@@ -455,13 +468,15 @@ function RoutineView({
         </PageBreadcrumb>
       }
       actions={
-        toggle || editable || allowed?.set_channels ? (
+        toggle || editable || pickable ? (
           <>
             {editable ? (
               <Button
                 type="button"
                 variant="outline"
+                {...editOff}
                 onClick={() => {
+                  if (editOff) return;
                   clearSaid();
                   setEditing(true);
                 }}
@@ -469,11 +484,13 @@ function RoutineView({
                 {t("agent.routines.edit")}
               </Button>
             ) : null}
-            {allowed?.set_channels ? (
+            {pickable ? (
               <Button
                 type="button"
                 variant="outline"
+                {...pickOff}
                 onClick={() => {
+                  if (pickOff) return;
                   clearSaid();
                   setPicking(true);
                 }}
@@ -486,9 +503,10 @@ function RoutineView({
                 type="button"
                 variant="outline"
                 aria-disabled={act.isPending || undefined}
+                {...toggleOff}
                 once={true}
                 onClick={() => {
-                  if (!act.isPending) act.mutate(toggle);
+                  if (!act.isPending && !toggleOff) act.mutate(toggle);
                 }}
               >
                 {t(
@@ -505,6 +523,9 @@ function RoutineView({
               >
                 {(close) => (
                   <RowMenuItem
+                    reason={
+                      editOff ? t("agent.routines.outsideChannel") : undefined
+                    }
                     onSelect={() => {
                       close();
                       act.mutate("run");
@@ -520,6 +541,11 @@ function RoutineView({
       }
       stackBelow="wrap"
     >
+      {outside.length > 0 ? (
+        <Text id={outsideId} variant="sub">
+          {t("agent.routines.outsideChannel")}
+        </Text>
+      ) : null}
       {editing ? (
         <RoutineEditDialog
           routine={routine}

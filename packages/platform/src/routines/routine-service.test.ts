@@ -101,6 +101,7 @@ const binding = (
     agentId,
     installationId: INSTALL,
     channelId,
+    channelKind: channelId === null ? null : "public_channel",
     revokedAt: null,
   }) as SurfaceBindingRecord;
 
@@ -113,6 +114,7 @@ const BINDINGS = [
     ...binding(PRIVATE_BINDING, AGENT, "C4"),
     channelKind: "private_channel" as const,
   },
+  { ...binding(crypto.randomUUID(), AGENT, "C6"), channelKind: null },
 ];
 
 const daily = (time: string) => ({
@@ -191,8 +193,8 @@ function world(
   const channelSets: string[][] = [];
   const memberAsks: string[] = [];
   const nameAsks: string[] = [];
-  /** The channels whose names a caller is told now. */
-  const named = new Set<string>();
+  /** The channels whose names a caller is told now: C-gone and C2 are public. */
+  const named = new Set<string>(["C-gone", "C2"]);
   const created: RoutineRecord[] = [];
   const moves: string[] = [];
   const checks: boolean[] = [];
@@ -1130,29 +1132,131 @@ describe("the channels a look-around routine watches", () => {
   });
 });
 
-describe("stopping, turning on again and deleting", () => {
-  test.each(["not_member", "unconfirmed"] as const)(
-    "one with routine.manage who is %s in its private channel stops it and deletes it",
-    async (member) => {
-      const made = routine({ channelId: "C4" });
-      const { service, moves } = world(
-        [manageAgent(MANAGER), readAgent(MANAGER)],
-        [made],
-        {},
-        REACH,
-        member,
-      );
-      const who = person(MANAGER);
-      const { routine: seen } = await service.get(who, made.id, { limit: 20 });
-      expect(seen.allowed).toMatchObject({ pause: true, delete: true });
-      expect([
-        await outcome(service.pause(who, made.id)),
-        await outcome(service.remove(who, made.id)),
-      ]).toEqual(["ok", "ok"]);
-      expect(moves).toEqual([`${made.id} paused`, `${made.id} deleted`]);
+describe("a routine in a private channel", () => {
+  // C4 is bound, approved or waiting for it. C5 is bound no more: refused,
+  // or archived. C6 is bound, and its kind is not known.
+  const places = ["C4", "C5", "C6"] as const;
+  const manager = [
+    manageAgent(MANAGER),
+    resumeAgent(MANAGER),
+    readAgent(MANAGER),
+  ];
+  const lookAroundIn = (channelId: string) =>
+    routine({
+      channelId,
+      kind: "look_around",
+      sources: [{ id: crypto.randomUUID(), kind: "past_tasks" }],
+      state: "paused",
+      pausedReason: "person",
+    });
+  const everything = async (
+    { service }: ReturnType<typeof world>,
+    made: RoutineRecord,
+  ) => {
+    const who = person(MANAGER);
+    return {
+      edit: await outcome(service.edit(who, made.id, editBody(made))),
+      instructions: await outcome(
+        service.saveInstructions(who, made.id, { instructions: "sum" }),
+      ),
+      run: await outcome(service.runNow(who, made.id)),
+      resume: await outcome(service.resume(who, made.id)),
+      channels: await outcome(
+        service.setChannels(who, made.id, { channel_ids: ["C9"] }),
+      ),
+      pause: await outcome(service.pause(who, made.id)),
+      delete: await outcome(service.remove(who, made.id)),
+    };
+  };
+
+  test.each(
+    places.flatMap((channelId) => [
+      [channelId, "not_member", "FORBIDDEN not_channel_member"] as const,
+      [channelId, "unknowable", "FORBIDDEN not_channel_member"] as const,
+      [channelId, "unconfirmed", "BACKEND_UNAVAILABLE"] as const,
+    ]),
+  )(
+    "its manager in %s, %s, stops and deletes it and does nothing else to it",
+    async (channelId, member, refused) => {
+      const made = lookAroundIn(channelId);
+      const at = world(manager, [made], {}, REACH, member);
+      expect(await everything(at, made)).toEqual({
+        edit: refused,
+        instructions: refused,
+        run: refused,
+        resume: refused,
+        channels: refused,
+        pause: "ok",
+        delete: "ok",
+      });
+      expect([at.saved, at.ways, at.watchAsks, at.channelSets]).toEqual([
+        [],
+        [],
+        [],
+        [],
+      ]);
+      expect(at.moves).toEqual([`${made.id} paused`, `${made.id} deleted`]);
     },
   );
 
+  test.each(places)("its manager who is in %s does all of it", async (id) => {
+    const made = lookAroundIn(id);
+    const at = world(manager, [made]);
+    expect(new Set(Object.values(await everything(at, made)))).toEqual(
+      new Set(["ok"]),
+    );
+  });
+
+  test.each(["C4", "C5"])(
+    "a manager out of %s is told so, and is offered only the stop and the delete; one in it is told nothing",
+    async (channelId) => {
+      const made = { ...lookAroundIn(channelId), state: "on" as const };
+      const said = async (member: Member) => {
+        const at = world(manager, [made], {}, REACH, member);
+        // The name of a private channel is told to those in it alone.
+        if (member === "member") at.named.add(channelId);
+        const who = person(MANAGER);
+        const [listed] = (await at.service.list(who, AGENT)).items;
+        const { routine: seen } = await at.service.get(who, made.id, {
+          limit: 20,
+        });
+        expect(listed?.allowed).toEqual(seen.allowed);
+        return seen.allowed;
+      };
+      const could = (yes: boolean) => ({
+        pause: true,
+        delete: true,
+        resume: yes,
+        edit: yes,
+        save_instructions: yes,
+        set_channels: yes,
+      });
+      expect(await said("not_member")).toEqual({
+        ...could(false),
+        outside_channel: ["resume", "edit", "set_channels"],
+      });
+      expect(await said("member")).toEqual(could(true));
+    },
+  );
+
+  test("one who could do no more to it anyway is not told that they are out of its channel", async () => {
+    const made = lookAroundIn("C4");
+    const { service, memberAsks } = world(
+      [readAgent(READER)],
+      [made],
+      {},
+      REACH,
+      "not_member",
+    );
+    const { routine: seen } = await service.get(person(READER), made.id, {
+      limit: 20,
+    });
+    expect(seen.allowed).not.toHaveProperty("outside_channel");
+    expect(memberAsks).toEqual([]);
+  });
+});
+
+describe("stopping, turning on again and deleting", () => {
   test("a stop is for whoever may start work in its channel, who manages it, or who made it", async () => {
     const made = routine();
     const { service, moves } = world(
@@ -1719,6 +1823,22 @@ describe("editing a routine and running it now", () => {
     expect(saved).toEqual([]);
   });
 
+  test("its maker who may still start work there but no longer sees the agent does neither, nor saves its instructions", async () => {
+    const made = routine();
+    const at = world([startIn(BINDING, MAKER)], [made]);
+    const { edit, run } = works(at, MAKER)(made);
+    expect([
+      await outcome(edit()),
+      await outcome(run()),
+      await outcome(
+        at.service.saveInstructions(person(MAKER), made.id, {
+          instructions: "sum",
+        }),
+      ),
+    ]).toEqual(Array(3).fill("NOT_FOUND"));
+    expect([at.saved, at.ways]).toEqual([[], []]);
+  });
+
   test("an ended one-time routine is neither edited nor run", async () => {
     const made = routine({ state: "ended", nextRunAt: null });
     const at = world(manager, [made]);
@@ -2008,6 +2128,9 @@ describe("what the list and the detail say the caller may do", () => {
         delete: true,
         save_instructions: resume,
         edit: resume,
+        ...(!resume && asks === 1
+          ? { outside_channel: ["resume", "edit"] }
+          : {}),
       });
       expect(memberAsks).toEqual(Array(asks).fill(`cached C4 ${who}`));
     },

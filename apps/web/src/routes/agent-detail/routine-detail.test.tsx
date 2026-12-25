@@ -1288,7 +1288,68 @@ describe("둘러보기가 보는 채널", () => {
     ]);
   });
 
-  test("a manager who is not told the private channels' names still pauses, deletes and sets the channels it watches", async () => {
+  test.each(["on", "paused"] as const)(
+    "a manager out of its private channel, the routine %s: what they may not do is off and says why without its name; the stop and the delete stay",
+    async (state) => {
+      const line = watcher(["C0CLOSED"], {
+        channel_id: "C0CLOSED",
+        state,
+        paused_reason: state === "paused" ? "person" : null,
+        allowed: {
+          pause: true,
+          delete: true,
+          resume: false,
+          edit: false,
+          save_instructions: false,
+          set_channels: false,
+          outside_channel: ["resume", "edit", "set_channels"],
+        },
+      });
+      const { api } = renderAt(detailAt(line.id), {
+        ...page(line),
+        ...slack(),
+        [`GET /v1/agents/${AGENT_ID}/slack-channels`]: () =>
+          json(200, {
+            items: [{ id: "C0CLOSED", name: "unknown", state: "unknown" }],
+          }),
+      });
+      const user = await setupUser();
+      const why =
+        "비공개 채널의 루틴은 그 채널에 있는 사람만 고치거나 실행하거나 다시 켤 수 있습니다. 채널에 있는지 확인되지 않아, 지금은 멈추거나 지우기만 할 수 있습니다.";
+      const reasonOf = (element: HTMLElement) =>
+        document.getElementById(element.getAttribute("aria-describedby") ?? "")
+          ?.textContent;
+      await screen.findByText(why);
+      const off = ["고치기", "볼 채널"];
+      if (state === "paused") off.push("다시 켜기");
+      for (const name of off) {
+        const button = screen.getByRole("button", { name });
+        expect(button.getAttribute("aria-disabled")).toBe("true");
+        expect(reasonOf(button)).toBe(why);
+        await user.click(button);
+      }
+      await user.click(
+        screen.getByRole("button", { name: `${line.name} 메뉴` }),
+      );
+      const run = await screen.findByRole("menuitem", { name: "지금 실행" });
+      expect(run.getAttribute("aria-disabled")).toBe("true");
+      expect(reasonOf(run)).toBe(why);
+      await user.click(run);
+      expect(screen.queryByRole("dialog") === null).toBe(true);
+      expect(api.calls.filter(({ method }) => method !== "GET")).toEqual([]);
+      await user.keyboard("{Escape}");
+      expect(!!screen.queryByRole("button", { name: "멈춤" })).toBe(
+        state === "on",
+      );
+      expect(
+        screen
+          .getByRole("button", { name: "이 루틴 지우기" })
+          .getAttribute("aria-disabled"),
+      ).toBeNull();
+    },
+  );
+
+  test("a private channel it watches already is named as one, and can be taken out though it cannot be picked", async () => {
     const line = watcher(["C0CLOSED"], { channel_id: "C0HOME" });
     const items = [item("C0CLOSED", "kept-secret", { is_private: true })];
     const PUT = `/v1/routines/${line.id}/channels`;
@@ -1310,8 +1371,6 @@ describe("둘러보기가 보는 채널", () => {
       expect(factOf("볼 곳")).toBe("Slack 채널 비공개 채널 C0CLOSED"),
     );
     expect(factOf("보고하는 곳")).toStartWith("홈 채널 비공개 채널 C0HOME");
-    for (const name of ["멈춤", "이 루틴 지우기"])
-      expect(screen.getByRole("button", { name })).toBeDefined();
     const user = await setupUser();
     await user.click(screen.getByRole("button", { name: "볼 채널" }));
     const dialog = await screen.findByRole("dialog", { name: "볼 채널" });
