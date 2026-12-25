@@ -906,13 +906,10 @@ describe("the agent's emoji on the message that asked", () => {
 
   test("stays in a DM, whose session its person alone sees", async () => {
     const dm = await openWork("D1", "900.000300");
-    await asked(dm, { status: "completed" });
+    await asked(dm, { status: "running" });
     await share("private", dm);
     expect(await due()).toEqual([]);
-    expect(await markOf(dm)).toEqual({
-      placed: ["white_check_mark"],
-      settled: true,
-    });
+    expect(await markOf(dm)).toEqual({ placed: ["eyes"], settled: false });
   });
 
   test("goes on for the thread's new session", async () => {
