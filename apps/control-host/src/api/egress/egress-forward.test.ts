@@ -42,6 +42,7 @@ function setup(
     client: string;
     entryRules: boolean;
     apiConnections?: boolean;
+    readsOnly?: boolean;
   }> = [];
   const lines: string[] = [];
   const service: EgressForwardService = {
