@@ -316,8 +316,8 @@ jobs:
         run: bun .github/scripts/baseline-ratchet.ts
 
   # Two pull requests that each add a migration do not conflict in git, so
-  # this runs a pull request's migrations with the ones main has when the job
-  # starts, not with the main its run was started on. When main gets another,
+  # this tests a pull request merged into the main of when the job starts, not
+  # of when its run was started. When main gets another migration,
   # migration-recheck.yml runs this job again, and `check` with it.
   migration-order:
     if: github.event_name == 'pull_request'
@@ -346,8 +346,9 @@ jobs:
         env:
           POSTGRES: "true"
         run: .github/scripts/ci-services.sh wait
-      # An empty database, one that ran main's first, and one of the last
-      # release that then takes the rest, on that release's rows.
+      # An empty database, one that ran main's first, one of the last release
+      # that then takes the rest, on that release's rows; and what schema.ts of
+      # the merge declares.
       - if: steps.sides.outputs.main != ''
         env:
           QUEUE_DATABASE_URL: postgresql://postgres:dev@127.0.0.1:5432/sessions
@@ -355,6 +356,7 @@ jobs:
           bun test --timeout=15000
           packages/db/src/migration-order.integration.test.ts
           packages/db/src/migrations-on-release-data.integration.test.ts
+          packages/db/src/schema-drift.integration.test.ts
 
   # tests/ and the unit tests outside it that read the docs pages, in one job
   # (unit-part.ts docs). A pull request of code and docs pages together runs
