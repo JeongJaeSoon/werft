@@ -74,12 +74,17 @@ jq -n --arg commit "$(git rev-parse HEAD)" --arg control "$CONTROL_IMAGE" \
 <a id="3-패키지-runtime을-추가하는-파생-worker" />
 ### 3. パッケージ runtime を追加する派生 worker
 
-出荷 worker イメージには Bun（Node 互換 shim を含む）、engine、Python 3 と文書処理パッケージ（`pypdf`・`pdfplumber`・`pypdfium2`・`reportlab`・`openpyxl`・`XlsxWriter`・`python-docx`・`python-pptx`・`lxml`・`defusedxml`・`Pillow`・`pdf2image`）、`pdftotext`・`pdftoppm`（`poppler-utils`）が含まれています。`npm`・`pnpm`・`yarn`・Ruby・Bundler・Go・`pip` は入っていません。
+出荷 worker イメージには engine と次のツールが含まれています。バージョンはコンソールの **設定 > システム設定 > セッションルール > インストール済みソフト** で確認できます。
 
-セッション内でこれらのツールから依存関係をインストールするには、出荷 worker イメージから派生イメージを作成して `WORKER_IMAGE` に指定します。派生イメージ作成時は次の規則を守ります。
+- JavaScript: Node.js、`npm`、`npx`、Bun
+- Python: Python 3、`pip`、`venv` と文書処理パッケージ（`pypdf`・`pdfplumber`・`pypdfium2`・`reportlab`・`openpyxl`・`XlsxWriter`・`python-docx`・`python-pptx`・`lxml`・`defusedxml`・`Pillow`・`pdf2image`）
+- Go、`make`、`gcc`、`g++`。ネイティブ部品を含む npm・Python パッケージをソースからビルドするための Node.js と Python のヘッダーもあります。
+- `git`、`gh`、`curl`、`jq`、`pdftotext`・`pdftoppm`（`poppler-utils`）
+
+`pnpm`・`yarn`・Ruby・Bundler は入っていません。セッション内でこうしたツールから依存関係をインストールするには、出荷 worker イメージから派生イメージを作成して `WORKER_IMAGE` に指定します。派生イメージ作成時は次の規則を守ります。
 
 - `/workspace` 以外の `VOLUME` を宣言せず、engine・SDK・CLI の組み合わせを変更しません。
-- レジストリへのアクセスはイメージに関係なく egress proxy の `packages` route のみを通ります（[実行基盤と隔離](/run-server/self-hosting/explanation/isolation)）。worker が claim 時に `HOME` へ npm・Bundler・Go のユーザー設定を書き出すため、派生イメージにレジストリ設定を入れる必要はありません。
+- レジストリへのアクセスはイメージに関係なく egress proxy の `packages` route のみを通ります（[実行基盤と隔離](/run-server/self-hosting/explanation/isolation)）。worker が claim 時に `HOME` へ npm・Bundler・Go・pip のユーザー設定を書き出すため、派生イメージにレジストリ設定を入れる必要はありません。
 - Werft の worker では Claude Code の mod を使えません。イメージの `/etc/claude-code/managed-settings.json` は組織が管理する mod だけを許可し、Werft はそのような mod を置きません。派生イメージで `/etc/claude-code` を変更したり削除したりしないでください。
 - skill ファイルは読み取り専用で配置されます。Python の `shutil` で skill フォルダ外に作ったコピーには所有者書き込み権限が付きますが、シェルの `cp` や Node の `copyFile` で作ったコピーは読み取り専用のままなので編集前に `chmod u+w` が必要です。
 
@@ -98,23 +103,17 @@ worker が書き出す `.npmrc` はユーザー単位の設定のため、リポ
 
 リポジトリが registry を固定している場合は、セッション内で `npm ci --registry <route>/packages/npm/` のように CLI オプションで上書きします。worker は許可一覧の環境変数だけを engine に渡すため `npm_config_registry` を設定しません。yarn 1 は `--registry` または `YARN_REGISTRY` を使います。
 
-出荷イメージの `bun install` は metadata を `packages` route から取得しますが、tarball は metadata の `dist.tarball`（`https://registry.npmjs.org/...`）へ直接アクセスするため forward proxy で `403` になります。Bun には npm の `replace-registry-host`（既定 `npmjs`）に相当する設定がないため、公開 npm パッケージのインストールには使えません。
+出荷イメージの `bun install` は metadata を `packages` route から取得しますが、tarball は metadata の `dist.tarball`（`https://registry.npmjs.org/...`）へ直接アクセスするため forward proxy で `403` になります。Bun には npm の `replace-registry-host`（既定 `npmjs`）に相当する設定がないため、公開 npm パッケージのインストールには使えません。`npm` を使います。
 
 <a id="go-툴체인-추가와-tmpfs-noexec-대응" />
-#### Go ツールチェーンの追加と tmpfs `noexec` への対応
+#### 取得したパッケージの置き場所と `/tmp` の `noexec` [#package-directories]
 
-Go は公式リリースの tarball を checksum 固定で `/usr/local/go` に展開し、`PATH` と `GOTOOLCHAIN=local` をあわせて設定します（`go.mod` のバージョンが高くても外部ツールチェーンを取得しないようにするため）。最後に元のユーザー（`USER 1000:1000`）へ戻します。
+`npm`・`pip`・Go の cache と、`pip install` がユーザーの場所に入れたもの（`~/.npm`、`~/.cache`、`~/.local`、`~/go`）は、worker のメモリではなくワークスペースのボリュームに置かれます。checkpoint には入らないため、別の worker が引き継いだセッションでは取得し直します。リポジトリのフォルダ内の `node_modules` や `.venv` は、そのリポジトリの `.gitignore` に従います。
 
-```dockerfile
-FROM <shipped worker image>
-USER root
-ADD --checksum=sha256:<release sha256> https://go.dev/dl/go<version>.linux-<arch>.tar.gz /tmp/go.tar.gz
-RUN tar -xzf /tmp/go.tar.gz -C /usr/local && rm /tmp/go.tar.gz
-ENV PATH=/usr/local/go/bin:$PATH GOTOOLCHAIN=local
-USER 1000:1000
-```
+`local-docker` 実行基盤は、`/tmp` からプログラムを実行できないようにマウントします（`noexec`）。Kubernetes の worker にこの制限はありません。
 
-`local-docker` 実行基盤の worker では `/tmp` と `HOME` の tmpfs が `noexec` でマウントされるため、`/tmp` や `~/go/bin` に作られた実行ファイルは `fork/exec /tmp/go-build…: permission denied` で失敗します。`go test` と `go run` を実行するときは `GOTMPDIR` と `GOCACHE` を workspace 内のディレクトリへ移し（例: `mkdir -p .gotmp && export GOTMPDIR=$PWD/.gotmp GOCACHE=$PWD/.gotmp/cache`）、実行ファイルは `go build -o` で workspace 内に作成します。
+- `go test` と `go run` は設定なしで動きます。worker が `GOTMPDIR` を `~/go/tmp` に設定します。
+- `pip` はソースからのビルドを `/tmp` で行います。ビルド中に取得したツールを実行するパッケージ（Cython、CMake、Ninja を使うもの）は、`Permission denied` や `failed to map segment` で失敗します。ビルド済みの wheel がある版を選ぶか、そのコマンドだけに `TMPDIR=$HOME/.cache` を付けます。
 
 <a id="사설-패키지-registry-허용" />
 #### プライベートパッケージ registry の許可
@@ -134,9 +133,9 @@ GitHub Packages（プライベート npm・RubyGems）を使うには、次の�
 <a id="자주-막히는-곳" />
 ## よくある問題
 
-- **出荷 Bun の `403` 失敗**: `bun install` が `dist.tarball` の URL へ直接リクエストするため proxy で拒否されます。npm・pnpm・yarn を入れた派生イメージを使います。
+- **出荷 Bun の `403` 失敗**: `bun install` が `dist.tarball` の URL へ直接リクエストするため proxy で拒否されます。イメージに入っている `npm` を使います。
 - **リポジトリ `.npmrc` との競合**: npm・pnpm・yarn で registry 優先順位が異なります。上の表を確認し、`--registry` または `YARN_REGISTRY` を指定します。
-- **Go の `permission denied`**: tmpfs `noexec` 経路（`/tmp`・`HOME`）を避け、`GOTMPDIR` と `GOCACHE` を workspace 内に移します。詳しい境界は[隔離の説明](/run-server/self-hosting/explanation/isolation)に従います。
+- **ソースからのビルドの `Permission denied` や `failed to map segment`**: Docker のセッションは `/tmp` からプログラムを実行できません。[取得したパッケージの置き場所と `/tmp` の `noexec`](#package-directories)を見ます。
 
 <a id="되돌리기" />
 ## 元に戻す

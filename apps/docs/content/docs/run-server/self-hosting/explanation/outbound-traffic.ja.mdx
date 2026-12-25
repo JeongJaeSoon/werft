@@ -89,7 +89,7 @@ WebFetch の事前確認をオンにしたまま `api.anthropic.com` を許可�
 | どの経路 | egress proxy `3129` の packages 経路（`GET`、`HEAD`） | egress proxy `3129` の packages 経路 | ノードから直接です。egress proxy は通りません。 |
 | キーは誰が付けるか | キーはありません。 | egress proxy が登録した bot classic PAT を付けます。 | `images.pullSecrets` |
 | 何が記録されるか（どこで見るか） | 接続記録（`route: packages`）、失敗した `fetch_package` receipt、egress proxy ログです。 | `fetch_github_package` receipt（成功と拒否）です。 | Werft には残りません。クラスターや daemon の記録は未確認です。 |
-| 既定のオン・オフ | エージェントごとにオフです。 | オフです。token と許可リストの登録が必要です。 | オンです。インストールに必要です。pre-pull はオフです。 |
+| 既定のオン・オフ | エージェントごとに設定します。新しく作るエージェントの値は[ワークスペースのスイッチ](/agents/network-access#package-registries)が決めます。新しいインストールではオン、以前の版から上げたインストールではオフです。 | オフです。token と許可リストの登録が必要です。 | オンです。インストールに必要です。pre-pull はオフです。 |
 | エージェント管理者か管理者が止める方法 | エージェントの**設定**で「パッケージレジストリ」をオフにします。 | token か許可リストを削除します。 | 止めずに社内ミラーへ切り替えます。 |
 
 公開レジストリの新しいバージョンは、既定で `7` 日が経過してから取得できます。レジストリの redirect は[パッケージダウンロード先](/run-server/self-hosting/reference/configuration)に書いた場所にだけ従い、既定の一覧は空です。

@@ -68,12 +68,17 @@ jq -n --arg commit "$(git rev-parse HEAD)" --arg control "$CONTROL_IMAGE" \
 
 ### 3. 패키지 runtime을 추가하는 파생 worker
 
-출하 worker 이미지에는 Bun(Node 호환 shim 포함), engine, Python 3와 문서 처리 패키지(`pypdf`·`pdfplumber`·`pypdfium2`·`reportlab`·`openpyxl`·`XlsxWriter`·`python-docx`·`python-pptx`·`lxml`·`defusedxml`·`Pillow`·`pdf2image`), `pdftotext`·`pdftoppm`(`poppler-utils`)이 들어 있다. `npm`·`pnpm`·`yarn`·Ruby·Bundler·Go·`pip`는 없다.
+출하 worker 이미지에는 engine과 아래 도구가 들어 있다. 버전은 콘솔의 **설정 > 시스템 설정 > 세션 규칙 > 설치된 프로그램**에서 본다.
 
-세션에서 이 도구들로 의존성을 설치하려면 출하 worker 이미지에서 파생 이미지를 만들어 `WORKER_IMAGE`에 지정한다. 파생 이미지를 만들 때는 아래 규칙을 지킨다.
+- JavaScript: Node.js, `npm`, `npx`, Bun
+- Python: Python 3, `pip`, `venv`와 문서 처리 패키지(`pypdf`·`pdfplumber`·`pypdfium2`·`reportlab`·`openpyxl`·`XlsxWriter`·`python-docx`·`python-pptx`·`lxml`·`defusedxml`·`Pillow`·`pdf2image`)
+- Go, `make`, `gcc`, `g++`. 네이티브 부품이 든 npm·Python 패키지를 소스에서 빌드하는 데 드는 Node.js와 Python의 헤더도 있다.
+- `git`, `gh`, `curl`, `jq`, `pdftotext`·`pdftoppm`(`poppler-utils`)
+
+`pnpm`·`yarn`·Ruby·Bundler는 없다. 세션에서 이런 도구로 의존성을 설치하려면 출하 worker 이미지에서 파생 이미지를 만들어 `WORKER_IMAGE`에 지정한다. 파생 이미지를 만들 때는 아래 규칙을 지킨다.
 
 - `/workspace` 외의 `VOLUME`을 선언하지 않고, engine·SDK·CLI 조합을 바꾸지 않는다.
-- 레지스트리 접근은 이미지와 무관하게 egress proxy의 `packages` route로만 허용된다([실행 기반과 격리](/run-server/self-hosting/explanation/isolation)). worker가 claim 시 `HOME`에 npm·Bundler·Go user 설정을 쓰므로 파생 이미지에 레지스트리 설정을 넣을 필요가 없다.
+- 레지스트리 접근은 이미지와 무관하게 egress proxy의 `packages` route로만 허용된다([실행 기반과 격리](/run-server/self-hosting/explanation/isolation)). worker가 claim 시 `HOME`에 npm·Bundler·Go·pip user 설정을 쓰므로 파생 이미지에 레지스트리 설정을 넣을 필요가 없다.
 - Werft 작업자에서는 Claude Code mod를 쓸 수 없다. 이미지의 `/etc/claude-code/managed-settings.json`이 조직이 관리하는 mod만 허용하고 Werft는 그런 mod를 두지 않는다. 파생 이미지에서 `/etc/claude-code`를 바꾸거나 지우지 않는다.
 - skill 파일은 읽기 전용으로 설치된다. Python `shutil`로 skill 폴더 밖에 만든 사본에는 소유자 쓰기 권한이 더해지지만, shell `cp`나 Node `copyFile`로 복사한 파일은 읽기 전용으로 남으므로 수정 전에 `chmod u+w`를 실행한다.
 
@@ -91,22 +96,17 @@ worker가 기록하는 `.npmrc`는 user 수준이므로 저장소의 `.npmrc`에
 
 저장소가 registry를 고정했다면 세션에서 `npm ci --registry <route>/packages/npm/`처럼 CLI 옵션으로 덮는다. worker는 정해진 목록의 환경 변수만 engine에 넘기므로 `npm_config_registry`를 주입하지 않으며, yarn 1은 `--registry` 또는 `YARN_REGISTRY`를 사용한다.
 
-출하 이미지의 `bun install`은 metadata를 `packages` route에서 받지만 tarball은 metadata의 `dist.tarball`(`https://registry.npmjs.org/...`)로 직접 요청해 forward proxy에서 `403`으로 막힌다. Bun에는 npm의 `replace-registry-host`(기본값 `npmjs`)에 해당하는 설정이 없어 공개 npm 패키지 설치에 사용할 수 없다.
+출하 이미지의 `bun install`은 metadata를 `packages` route에서 받지만 tarball은 metadata의 `dist.tarball`(`https://registry.npmjs.org/...`)로 직접 요청해 forward proxy에서 `403`으로 막힌다. Bun에는 npm의 `replace-registry-host`(기본값 `npmjs`)에 해당하는 설정이 없어 공개 npm 패키지 설치에 사용할 수 없다. `npm`을 쓴다.
 
-#### Go 툴체인 추가와 tmpfs `noexec` 대응
+<a id="go-툴체인-추가와-tmpfs-noexec-대응" />
+#### 받은 패키지가 놓이는 곳과 `/tmp`의 `noexec` [#package-directories]
 
-Go는 공식 릴리스 tarball을 checksum으로 고정해 `/usr/local/go`에 풀고 `PATH`와 `GOTOOLCHAIN=local`을 함께 설정한다(`go.mod` 버전이 더 높아도 외부 툴체인을 내려받지 않도록 방지). 마지막에는 원래 사용자(`USER 1000:1000`)로 되돌린다.
+`npm`·`pip`·Go의 cache와 `pip install`이 사용자 자리에 설치한 것(`~/.npm`, `~/.cache`, `~/.local`, `~/go`)은 worker의 메모리가 아니라 작업 공간 볼륨에 놓인다. 저장 지점(checkpoint)에는 들어가지 않으므로, 다른 worker가 이어받은 세션에서는 다시 받는다. 저장소 폴더 안의 `node_modules`나 `.venv`는 그 저장소의 `.gitignore`를 따른다.
 
-```dockerfile
-FROM <shipped worker image>
-USER root
-ADD --checksum=sha256:<release sha256> https://go.dev/dl/go<version>.linux-<arch>.tar.gz /tmp/go.tar.gz
-RUN tar -xzf /tmp/go.tar.gz -C /usr/local && rm /tmp/go.tar.gz
-ENV PATH=/usr/local/go/bin:$PATH GOTOOLCHAIN=local
-USER 1000:1000
-```
+`local-docker` 실행 기반은 `/tmp`에서 프로그램을 실행하지 못하게 마운트한다(`noexec`). Kubernetes의 worker에는 이 제한이 없다.
 
-`local-docker` 실행 기반의 worker `/tmp`와 `HOME` tmpfs는 `noexec`로 마운트되므로, `/tmp`나 `~/go/bin`에 생성된 실행 파일은 `fork/exec /tmp/go-build…: permission denied`로 실패한다. `go test`와 `go run`을 실행할 때는 `GOTMPDIR`과 `GOCACHE`를 workspace 안의 디렉터리로 옮기고(예: `mkdir -p .gotmp && export GOTMPDIR=$PWD/.gotmp GOCACHE=$PWD/.gotmp/cache`), 실행 파일은 `go build -o`로 workspace에 생성한다.
+- `go test`와 `go run`은 설정 없이 된다. worker가 `GOTMPDIR`을 `~/go/tmp`로 정해 둔다.
+- `pip`는 소스 빌드를 `/tmp`에서 한다. 빌드 중에 받은 도구를 실행하는 패키지(Cython, CMake, Ninja를 쓰는 것)는 `Permission denied`나 `failed to map segment`로 실패한다. 미리 빌드된 wheel이 있는 버전을 고르거나, 그 명령에만 `TMPDIR=$HOME/.cache`를 붙인다.
 
 #### 사설 패키지 registry 허용
 
@@ -123,9 +123,9 @@ GitHub Packages(사설 npm·RubyGems)를 쓰려면 아래 두 가지를 설정�
 
 ## 자주 막히는 곳
 
-- **출하 Bun의 `403` 실패**: `bun install`이 `dist.tarball` 주소를 직접 요청해 proxy에서 차단된다. npm·pnpm·yarn이 포함된 파생 이미지를 사용한다.
+- **출하 Bun의 `403` 실패**: `bun install`이 `dist.tarball` 주소를 직접 요청해 proxy에서 차단된다. 이미지에 든 `npm`을 사용한다.
 - **저장소 `.npmrc` 충돌**: npm·pnpm·yarn의 registry 우선순위가 다르다. 위 표를 확인하고 `--registry` 또는 `YARN_REGISTRY`를 사용한다.
-- **Go `permission denied`**: tmpfs `noexec` 경로(`/tmp`, `HOME`)를 피해 `GOTMPDIR`과 `GOCACHE`를 workspace로 지정한다. 자세한 경계는 [격리 설명](/run-server/self-hosting/explanation/isolation)을 따른다.
+- **소스 빌드의 `Permission denied`나 `failed to map segment`**: Docker 세션은 `/tmp`에서 프로그램을 실행하지 못한다. [받은 패키지가 놓이는 곳과 `/tmp`의 `noexec`](#package-directories)를 본다.
 
 ## 되돌리기
 

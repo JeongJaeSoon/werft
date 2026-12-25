@@ -89,7 +89,7 @@ If the WebFetch pre-check is on and `api.anthropic.com` is not allowed, WebFetch
 | Path | The packages path on egress proxy `3129` (`GET`, `HEAD`) | The packages path on egress proxy `3129` | Direct from the node. It does not pass the egress proxy. |
 | Who attaches the key | There is no key. | The egress proxy attaches the registered bot classic PAT. | `images.pullSecrets` |
 | What is recorded (where to see it) | Access record (`route: packages`), failed `fetch_package` receipts, egress proxy log | `fetch_github_package` receipts (success and refusal) | Nothing is kept in Werft. Cluster or daemon records: not confirmed |
-| On or off by default | Off for each agent | Off. A token and an allowlist must be registered. | On. The installation needs it. Pre-pull is off. |
+| On or off by default | Set for each agent. [A workspace switch](/agents/network-access#package-registries) gives new agents their value: on in a new installation, off in one upgraded from an earlier version. | Off. A token and an allowlist must be registered. | On. The installation needs it. Pre-pull is off. |
 | How an agent admin or an admin turns it off | Turn off "Package registries" in the agent's **Settings**. | Delete the token or the allowlist. | It is not turned off. Switch to an internal mirror. |
 
 New versions from public registries are served after `7` days by default. Registry redirects are followed only to places listed in [package download addresses](/run-server/self-hosting/reference/configuration), and the default list is empty.

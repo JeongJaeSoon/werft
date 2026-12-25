@@ -224,6 +224,16 @@ scheduler は、worker が終了して 24 時間を過ぎた開いているセ�
 
 サポート窓口・ローリング更新・checkpoint 復元契約の詳細は[単一サーバーアップグレードのアップグレード互換性](/run-server/self-hosting/upgrade-compose#업그레이드-호환성)、drain 規則は[実行隔離](/run-server/self-hosting/explanation/isolation#계약이-오를-때-claim된-worker의-drain)、空 bucket の起動拒否は[checkpoint bucket 準備](/run-server/self-hosting/prepare-storage#비워진-bucket)と[バックアップと復元](/run-server/self-hosting/backup-and-restore#kubernetes-설치)を参照してください。
 
+### worker イメージに開発ツールが入るリリース [#worker-이미지에-개발-도구가-들어가는-릴리스]
+
+`v0.6.20` の次の版から、worker イメージに npm（`npx` を含む）、pip、make、gcc、g++、curl、jq、Go が入ります。DB の migration はありません。
+
+- **上げる前にノードのディスクを確認します。** 取得するサイズは約 490 MB から約 750 MB に、展開後のサイズは約 1.1 GB から約 1.9 GB に増えます。前の版のイメージは、ノードが削除するまで一緒に残ります。
+- **イメージのないノードでは、最初のセッションの起動が遅くなります。** GitHub の標準ランナーで測ると、イメージの取得が11〜13 秒長くなりました。ノードのネットワークとディスクによって変わります。イメージのあるノードでは、起動するまでの時間は前の版と同じです。
+- 最初のセッションを待たせないためには、`worker.prePull.enabled: true` でイメージを[事前に取得します](/run-server/self-hosting/kubernetes#4-설치와-rollout)。既定はこれまでどおりオフです。
+- **公開パッケージの取得は、上げてもオンになりません。** 既存のエージェントは値がそのままで、新しく作るエージェントも、ワークスペースの管理者が[既定値をオンにする](/agents/network-access#package-registries)まではオフです。
+- 前の版に戻せます。戻すと、これらのツールはセッションからなくなり、新しいエージェントは再びオフで作られます。
+
 ### セッション内の `git push` が使えるようになるリリース [#세션-안의-git-push가-열리는-릴리스]
 
 `v0.6.18` の次の版から、GitHub をオンにしたエージェントは、共有セッション内の `git push` で GitHub に push できます。前の版はすべて拒否していました。**上げる前に、守りたいブランチを [GitHub ruleset](/integrations/github#default-branch-protection) に入れます。** サーバーが拒否するものと push を止める方法は、[単一サーバーアップグレードの該当リリースの節](/run-server/self-hosting/upgrade-compose#세션-안의-git-push가-열리는-릴리스)を参照してください。

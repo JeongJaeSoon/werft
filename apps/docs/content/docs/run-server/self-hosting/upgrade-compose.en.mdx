@@ -135,6 +135,20 @@ For releases up through `v0.6.13`, follow the corresponding version sections in 
 <a id="비공개-채널의-옛-세션을-옮기는-릴리스" />
 <a id="the-release-that-moves-old-private-channel-sessions" />
 
+<a id="v0620-다음-판으로-올릴-때" />
+### Upgrading past `v0.6.20`
+
+<a id="worker-이미지에-개발-도구가-들어가는-릴리스" />
+#### The release that puts development tools in the worker image
+
+The worker image now has npm (with `npx`), pip, make, gcc, g++, curl, jq and Go. There is no database migration.
+
+- **Check the disk before you upgrade.** The download grows from about 490 MB to about 750 MB, and the unpacked image from about 1.1 GB to about 1.9 GB. The earlier release's image stays alongside until you delete it. `conversation-runtime` uses the same image, so `upgrade` downloads it.
+- Once the image is downloaded, a session starts as fast as in the earlier release.
+- **The upgrade does not turn public package downloads on.** Existing agents keep their value, and new agents stay off until a workspace admin [turns the default on](/agents/network-access#package-registries). Only a new installation of Werft starts with it on.
+- In a Docker session, a program placed in `/tmp` still does not run. A package built from source can fail because of this ([Where fetched packages go, and `noexec` on `/tmp`](/run-server/self-hosting/build-images#package-directories)).
+- You can roll back to the earlier release. Sessions then lose these tools, and new agents are made with package downloads off again.
+
 <a id="v0618-다음-판으로-올릴-때" />
 ### Upgrading past `v0.6.18`
 

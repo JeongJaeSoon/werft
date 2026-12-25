@@ -74,12 +74,17 @@ jq -n --arg commit "$(git rev-parse HEAD)" --arg control "$CONTROL_IMAGE" \
 <a id="3-패키지-runtime을-추가하는-파생-worker" />
 ### 3. Derived worker image with package runtimes
 
-The shipped worker image includes Bun (with Node-compatible shim), the engine, Python 3 with document packages (`pypdf`, `pdfplumber`, `pypdfium2`, `reportlab`, `openpyxl`, `XlsxWriter`, `python-docx`, `python-pptx`, `lxml`, `defusedxml`, `Pillow`, `pdf2image`), and `pdftotext`/`pdftoppm` (`poppler-utils`). It does not include `npm`, `pnpm`, `yarn`, Ruby, Bundler, Go, or `pip`.
+The shipped worker image includes the engine and the tools below. The console shows their versions in **Settings > System > Session rules > Installed software**.
 
-To install dependencies with those tools inside sessions, build a derived image from the shipped worker image and point `WORKER_IMAGE` to it. Follow these rules when building a derived worker:
+- JavaScript: Node.js, `npm`, `npx`, Bun
+- Python: Python 3, `pip`, `venv`, and document packages (`pypdf`, `pdfplumber`, `pypdfium2`, `reportlab`, `openpyxl`, `XlsxWriter`, `python-docx`, `python-pptx`, `lxml`, `defusedxml`, `Pillow`, `pdf2image`)
+- Go, `make`, `gcc`, `g++`, and the Node.js and Python headers that npm and Python packages with native parts need to build from source
+- `git`, `gh`, `curl`, `jq`, and `pdftotext`/`pdftoppm` (`poppler-utils`)
+
+It does not include `pnpm`, `yarn`, Ruby, or Bundler. To install dependencies with tools like those inside sessions, build a derived image from the shipped worker image and point `WORKER_IMAGE` to it. Follow these rules when building a derived worker:
 
 - Do not declare any `VOLUME` other than `/workspace`, and do not change the engine/SDK/CLI combination.
-- Registry access still goes solely through the egress proxy's `packages` route ([Execution backends and isolation](/run-server/self-hosting/explanation/isolation)). Because the worker writes user-level npm, Bundler, and Go configs into `HOME` at claim time, do not bake registry config into the image.
+- Registry access still goes solely through the egress proxy's `packages` route ([Execution backends and isolation](/run-server/self-hosting/explanation/isolation)). Because the worker writes user-level npm, Bundler, Go, and pip configs into `HOME` at claim time, do not bake registry config into the image.
 - Claude Code mods cannot be used on a Werft worker. The image's `/etc/claude-code/managed-settings.json` allows only mods an organization manages, and Werft configures none. Do not change or remove `/etc/claude-code` in a derived image.
 - Skill files are installed read-only. Copies created outside the skill folder with Python `shutil` gain owner write permission, while copies made with shell `cp` or Node `copyFile` stay read-only and need `chmod u+w` before editing.
 
@@ -98,23 +103,17 @@ When a repository `.npmrc` sets `registry=https://registry.npmjs.org/` and user 
 
 When a repo pins a registry, override it on the command line in sessions—for example `npm ci --registry <route>/packages/npm/`. The worker passes only an allowlisted set of environment variables to the engine and does not set `npm_config_registry`; for yarn 1, use `--registry` or `YARN_REGISTRY`.
 
-The shipped `bun install` fetches metadata through the `packages` route, but requests tarballs directly from `dist.tarball` (`https://registry.npmjs.org/...`), which the forward proxy blocks with `403`. Because Bun lacks an equivalent to npm's `replace-registry-host` (default `npmjs`), it cannot install public npm packages directly.
+The shipped `bun install` fetches metadata through the `packages` route, but requests tarballs directly from `dist.tarball` (`https://registry.npmjs.org/...`), which the forward proxy blocks with `403`. Because Bun lacks an equivalent to npm's `replace-registry-host` (default `npmjs`), it cannot install public npm packages directly. Use `npm`.
 
 <a id="go-툴체인-추가와-tmpfs-noexec-대응" />
-#### Adding the Go toolchain and handling tmpfs `noexec`
+#### Where fetched packages go, and `noexec` on `/tmp` [#package-directories]
 
-Install Go from the official release tarball with a pinned checksum into `/usr/local/go`, add it to `PATH`, and set `GOTOOLCHAIN=local` so Go never attempts to download a newer toolchain for `go.mod`. Restore the original user (`USER 1000:1000`) at the end.
+The caches of `npm`, `pip`, and Go, and what `pip install` puts in the user's own place (`~/.npm`, `~/.cache`, `~/.local`, `~/go`), sit on the workspace volume rather than in the worker's memory. No checkpoint includes them, so a session that another worker takes over fetches them again. A `node_modules` or `.venv` inside a repository's folder follows that repository's `.gitignore`.
 
-```dockerfile
-FROM <shipped worker image>
-USER root
-ADD --checksum=sha256:<release sha256> https://go.dev/dl/go<version>.linux-<arch>.tar.gz /tmp/go.tar.gz
-RUN tar -xzf /tmp/go.tar.gz -C /usr/local && rm /tmp/go.tar.gz
-ENV PATH=/usr/local/go/bin:$PATH GOTOOLCHAIN=local
-USER 1000:1000
-```
+The `local-docker` backend mounts `/tmp` so that no program can be run from it (`noexec`). Kubernetes workers have no such limit.
 
-Under the `local-docker` backend, worker `/tmp` and `HOME` tmpfs mounts are `noexec`, so binaries compiled into `/tmp` or `~/go/bin` fail with `fork/exec /tmp/go-build…: permission denied`. For `go test` and `go run`, point `GOTMPDIR` and `GOCACHE` inside the workspace (for example `mkdir -p .gotmp && export GOTMPDIR=$PWD/.gotmp GOCACHE=$PWD/.gotmp/cache`), and build executables into the workspace with `go build -o`.
+- `go test` and `go run` work without any setup. The worker sets `GOTMPDIR` to `~/go/tmp`.
+- `pip` builds from source in `/tmp`. A package that runs a tool it fetched during the build (one that uses Cython, CMake, or Ninja) fails with `Permission denied` or `failed to map segment`. Choose a release that ships a wheel, or put `TMPDIR=$HOME/.cache` before that one command.
 
 <a id="사설-패키지-registry-허용" />
 #### Allow private package registries
@@ -134,9 +133,9 @@ To enable GitHub Packages (private npm and RubyGems), set these two. The API ope
 <a id="자주-막히는-곳" />
 ## Troubleshooting
 
-- **Shipped Bun `403` error**: `bun install` requests `dist.tarball` URLs directly and is blocked by the proxy. Use a derived image with npm, pnpm, or yarn.
+- **Shipped Bun `403` error**: `bun install` requests `dist.tarball` URLs directly and is blocked by the proxy. Use the image's `npm`.
 - **Repository `.npmrc` conflict**: npm, pnpm, and yarn follow different registry precedence rules. Check the table above and pass `--registry` or `YARN_REGISTRY`.
-- **Go `permission denied`**: Avoid `noexec` tmpfs paths (`/tmp`, `HOME`) by moving `GOTMPDIR` and `GOCACHE` into the workspace. See [Isolation explanation](/run-server/self-hosting/explanation/isolation) for boundary details.
+- **`Permission denied` or `failed to map segment` in a build from source**: A Docker session cannot run a program from `/tmp`. See [Where fetched packages go, and `noexec` on `/tmp`](#package-directories).
 
 <a id="되돌리기" />
 ## Roll back

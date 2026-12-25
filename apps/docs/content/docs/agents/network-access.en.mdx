@@ -291,6 +291,20 @@ An address with an allow row is judged by that row alone, as before. The switch 
 
 A request other than GET, HEAD or OPTIONS is listed under [refused addresses](#check-refused-addresses) with the reason `method`. A connection opened by this switch is kept in the [reached addresses](#check-reached-addresses) with `allowed_by` set to `public:web_read`.
 
+## Public package registries [#package-registries]
+
+The sessions of an agent with this on fetch packages from the public npm, RubyGems, Go and PyPI registries. It is apart from the allowed address table and opens no other address. Packages are only fetched; publishing is refused. A newly released version is fetched once [the set period](/run-server/self-hosting/reference/configuration#웹에서-정하는-실행-한도) has passed.
+
+| Scope | Where to change it | Who | API |
+| --- | --- | --- | --- |
+| One agent | **Package registries** on the agent's **Settings** tab | Agent managers | `packages_enabled` of `PATCH /v1/agents/{id}` |
+| The default for agents made from now on | **Package registries** under **Settings > System > Website access** | Workspace admins | `POST /v1/workspaces/{id}/new-agent-packages` |
+
+- A new installation of Werft starts with the default on. In an installation upgraded from an earlier version it is off until an admin turns it on.
+- Changing the default leaves existing agents as they are. Change them in each agent's settings.
+- Turning an agent's switch off refuses the next request of a session that is already running, too.
+- Each change leaves a receipt (`update_agent` for an agent, `set_new_agent_packages` for the default).
+
 ## Web search [#web-search]
 
 Web search (WebSearch) is a path of its own, apart from allowed addresses. Queries pass Werft's egress proxy and go to the model provider's search behind the model connection. Allowed addresses and public web reads neither block nor open web search; only the switches below turn it on or off.
