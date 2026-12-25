@@ -300,7 +300,8 @@ function verdictColumns(record: M1Record) {
  * read deleted, is voided. The marks of what it read are locked to the end of
  * `tx` either way, so call it before the gate, as a hold takes a mark's lock
  * before the agent's row. A called judgment that failed is voided alike, so it
- * keeps no deleted message's place; one never called read nothing.
+ * keeps no deleted message's place; one never called read nothing, unless what
+ * it read is its reason (`addressed_to_other_agent`).
  */
 async function voidedBy(
   tx: Database,
@@ -315,7 +316,10 @@ async function voidedBy(
   /** Now, under the marks' locks: when a judgment again reads its input. */
   at: string;
 } | null> {
-  if (record.attempts === 0 || messages.length === 0) return null;
+  const readNothing =
+    record.attempts === 0 &&
+    record.verdict.reason !== "addressed_to_other_agent";
+  if (readNothing || messages.length === 0) return null;
   const changes = await lockedReadChanges(tx, {
     ...place,
     messages,
@@ -1010,6 +1014,7 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
               ? []
               : rowsOf<{
                   topic_id: ConversationTopicId;
+                  thread_ts: string | null;
                   received_at: Date | string;
                   body: string | null;
                   edit_mark: string | null;
@@ -1022,6 +1027,8 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
                 }>(
                   await db.execute(sql`
                   SELECT i.topic_id, i.received_at,
+                    (SELECT tt.slack_thread_ts FROM conversation_topics tt
+                      WHERE tt.id = i.topic_id) AS thread_ts,
                     COALESCE(i.body, t.message) AS body,
                     CASE WHEN i.requester_kind = 'slack_user'
                       THEN i.requester_id END AS replier,
@@ -1117,6 +1124,7 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
               teamId: row.slack_team_id,
               channelId: row.slack_channel_id,
               topicId: post.topic_id,
+              ...(post.thread_ts === null ? {} : { threadTs: post.thread_ts }),
               key: inputId,
               posts: [
                 {

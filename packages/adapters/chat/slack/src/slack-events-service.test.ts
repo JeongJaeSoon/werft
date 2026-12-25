@@ -2105,6 +2105,17 @@ describe("Slack edits and deletes", () => {
     ]);
   });
 
+  test("an edit's text keeps a typed mention apart from Slack's own", async () => {
+    const w = world();
+    await w.install();
+    w.readyChannels.set("C0CHAN", "public_channel");
+    const text = "<@U0A> and &lt;@U0B&gt;";
+    await w.service.receive(
+      w.signed(w.event({ ...EDITED, message: { ...EDITED.message, text } })),
+    );
+    expect(w.marks.editedBodies).toEqual(["<@U0A> and <\u2060@U0B>"]);
+  });
+
   test("an edit without its own time takes the envelope's", async () => {
     const w = world();
     await w.install();

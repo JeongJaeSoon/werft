@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { slackBodyOf, slackMessageSchema } from "./slack-message-place.ts";
+import {
+  heldSlackBody,
+  slackBodyOf,
+  slackMessageSchema,
+} from "./slack-message-place.ts";
 import {
   filesOfOurs,
   SLACK_FILES_MARK,
@@ -31,7 +35,10 @@ describe("a person's post with files", () => {
     expect(post.subtype).toBeUndefined();
     // Whom it speaks to is read off the words alone.
     expect(post.text).toBe("look");
-    expect(slackBodyOf(post)).toBe(`look\n\n${SLACK_FILES_MARK} a <b>.png, F2`);
+    // Alike in what a turn is given and in what is held to be judged.
+    for (const body of [slackBodyOf(post, "U0BOT"), heldSlackBody(post)]) {
+      expect(body).toBe(`look\n\n${SLACK_FILES_MARK} a <b>.png, F2`);
+    }
     expect(post.files).toEqual([
       { id: "F1", name: "a <b>.png" },
       { id: "F2", name: null },
@@ -40,13 +47,25 @@ describe("a person's post with files", () => {
 
   test("and no text still says something", () => {
     const post = event({ files: [{ id: "F1", name: "app.log" }] });
-    expect(slackBodyOf(post)).toBe(`${SLACK_FILES_MARK} app.log`);
+    expect(heldSlackBody(post)).toBe(`${SLACK_FILES_MARK} app.log`);
+  });
+
+  test("a mention its writer only typed is told from Slack's own while it is held", () => {
+    const post = event({
+      text: "<@U1> &lt;@U2&gt;",
+      files: [{ id: "F1", name: "<@U3>.png" }],
+    });
+    expect(heldSlackBody(post)).toBe(
+      `<@U1> <\u2060@U2>\n\n${SLACK_FILES_MARK} <\u2060@U3>.png`,
+    );
   });
 
   test("the words are had alone again, to be judged on", () => {
     for (const text of ["멈춰", "see it\n\nthen stop", ""]) {
       const files = [{ id: "F1", name: "a.png" }];
-      expect(withoutFileNames(slackBodyOf(event({ text, files })))).toBe(text);
+      expect(withoutFileNames(heldSlackBody(event({ text, files })))).toBe(
+        text,
+      );
       expect(withoutFileNames(text)).toBe(text);
     }
   });
@@ -54,7 +73,7 @@ describe("a person's post with files", () => {
   test("names them by id in an app that may not read files", () => {
     const post = event({ x_files: ["F1"] });
     expect(post.files).toEqual([{ id: "F1", name: null }]);
-    expect(slackBodyOf(post)).toBe(`${SLACK_FILES_MARK} F1`);
+    expect(heldSlackBody(post)).toBe(`${SLACK_FILES_MARK} F1`);
   });
 
   test("keeps a name to one line, and takes no id that is none", () => {

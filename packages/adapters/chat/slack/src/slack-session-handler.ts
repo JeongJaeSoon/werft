@@ -58,6 +58,7 @@ import {
   slackCallerOf,
 } from "./slack-decision.ts";
 import { slackReactedMessage } from "./slack-emoji-ask.ts";
+import { typedSlackText } from "./slack-entities.ts";
 import { SLACK_SEARCH_PASS_FIELD } from "./slack-events-service.ts";
 import { tryPlanBlock } from "./slack-fold-trial.ts";
 import { tellHiddenWork } from "./slack-hidden-work.ts";
@@ -74,6 +75,7 @@ import {
 } from "./slack-inbox.ts";
 import { mentionsBot, placeOf, withoutBotMention } from "./slack-mention.ts";
 import {
+  heldSlackBody,
   slackBodyOf,
   slackMessageSchema,
   unreadablePlace,
@@ -81,6 +83,11 @@ import {
 import type { SlackThreadNoticeRecord } from "./slack-notice-sink.ts";
 import { slackThreadNoticeDedupeKey } from "./slack-outbox-enqueue.ts";
 import { slackPermalinkOf } from "./slack-permalink.ts";
+import {
+  agentListFor,
+  beforeApproval,
+  leftToBots,
+} from "./slack-post-facts.ts";
 import {
   filesOfOurs,
   type SlackPostFile,
@@ -128,6 +135,7 @@ import {
   unmuteOnRequest,
 } from "./slack-thread-commands.ts";
 import {
+  type DayLineHow,
   dmOffHandling,
   lineOnceADay,
   unheardMentionNotice,
@@ -237,6 +245,7 @@ export function createSlackSessionHandler(
     const threadTs = event.thread_ts ?? event.ts;
     const surfaceRef = formatSurfaceRef(event.channel, threadTs);
     const channel = { teamId: claim.teamId, channelId: event.channel };
+    const theirs = leftToBots(deps, claim, agent, event.channel, threadTs);
     const own = { ts: event.ts, slackUserId: event.user, botId: event.bot_id };
     // The message an emoji asked about, this event the asking of it.
     const { reacted } = event;
@@ -337,13 +346,8 @@ export function createSlackSessionHandler(
         });
         return null;
       }
-      if (
-        live.approvedAt !== null &&
-        Number(event.ts) * 1000 < live.approvedAt.getTime()
-      ) {
-        return null;
-      }
-      const bufferedBody = slackBodyOf(event);
+      if (beforeApproval(event.ts, live.approvedAt)) return null;
+      const bufferedBody = heldSlackBody(event);
       if (!messageTextSchema.safeParse(bufferedBody).success) return null;
       // Files alone, put to no one, say nothing to judge.
       if (judged === "buffer_m1" && event.text.trim() === "") return null;
@@ -438,14 +442,13 @@ export function createSlackSessionHandler(
         // follow the channel.
         (next.channel_type !== undefined &&
           CHANNEL_KIND_OF[next.channel_type] !== live.channelKind) ||
-        (live.approvedAt !== null &&
-          Number(next.ts) * 1000 < live.approvedAt.getTime())
+        beforeApproval(next.ts, live.approvedAt)
       ) {
         return null;
       }
       // Deleted since it came: no text to take, and its own row ends it.
       if (follower.deleted) return "deleted" as const;
-      const body = slackBodyOf(next);
+      const body = heldSlackBody(next);
       if (!messageTextSchema.safeParse(body).success) return null;
       const handling = inboundHandling({
         place: "channel",
@@ -550,7 +553,8 @@ export function createSlackSessionHandler(
         if (route === "answering") break;
         if (typeof route === "object" && "stopped" in route) break;
         if (route === "waiting" && !pull) return "waiting" as const;
-        taken.push({ ...reply, route });
+        const sent = pull ? route : await theirs.route(reply, route);
+        taken.push({ ...reply, route: sent });
       }
       return taken;
     };
@@ -626,7 +630,9 @@ export function createSlackSessionHandler(
           slackUserId: post.slackUserId,
           text:
             typeof post.route === "object"
-              ? withoutBotMention(post.route.edited, agent.botUserId)
+              ? typedSlackText(
+                  withoutBotMention(post.route.edited, agent.botUserId),
+                )
               : post.text,
           role: requester.kind === "user" ? "request" : "context",
           requester,
@@ -795,9 +801,8 @@ export function createSlackSessionHandler(
           return unjudged;
         }
         if (
-          (live.approvedAt !== null &&
-            Number(event.ts) * 1000 < live.approvedAt.getTime()) ||
-          !messageTextSchema.safeParse(slackBodyOf(event)).success
+          beforeApproval(event.ts, live.approvedAt) ||
+          !messageTextSchema.safeParse(heldSlackBody(event)).success
         ) {
           return unjudged;
         }
@@ -835,7 +840,7 @@ export function createSlackSessionHandler(
       const rule = judgeThreadReply(event.text, agent.botUserId);
       // Held as the buffer holds a post: Slack's entities decoded.
       const buffered = {
-        body: slackBodyOf(event),
+        body: heldSlackBody(event),
         slackUserId: event.user,
       };
       if (work === "closed") {
@@ -918,11 +923,9 @@ export function createSlackSessionHandler(
       if (behind === "waiting") {
         throw new SlackInboundDeferred(SLACK_TASK_REPLY_RECHECK_MS);
       }
+      const ownRoute = mentioned ? route : await theirs.route(event, route);
       // Kept quiet, and so is every reply that goes with it.
-      if (
-        route === "quiet" &&
-        behind.every((reply) => reply.route === "quiet")
-      ) {
+      if ([{ route: ownRoute }, ...behind].every((r) => r.route === "quiet")) {
         return null;
       }
       // Closed since it was held: as a closed work's reply, it goes to no
@@ -994,7 +997,7 @@ export function createSlackSessionHandler(
               text: slackBodyOf(event, agent.botUserId),
               inboundEventId: null,
               files: event.files,
-              route,
+              route: ownRoute,
               raw: (claim.payload as { event?: unknown }).event,
             },
             ...behind.map((reply) => ({
@@ -1031,7 +1034,7 @@ export function createSlackSessionHandler(
           return null;
         }
       }
-      if (route === "quiet") return null;
+      if (ownRoute === "quiet") return null;
       heldReply = true;
       return "session";
     };
@@ -1202,8 +1205,7 @@ export function createSlackSessionHandler(
           // just now; a post saying another goes on its own.
           (next.channel_type !== undefined &&
             CHANNEL_KIND_OF[next.channel_type] !== live.channelKind) ||
-          (live.approvedAt !== null &&
-            Number(next.ts) * 1000 < live.approvedAt.getTime())
+          beforeApproval(next.ts, live.approvedAt)
         ) {
           break;
         }
@@ -2000,6 +2002,12 @@ export function createSlackSessionHandler(
       claim,
       readerSlackUserId: reader,
     };
+    // Theirs to answer with no judgment before the turn too, ahead of the wait
+    // below, whose line asks the writer to send again.
+    const read = { ts: event.ts, text: editedText ?? event.text };
+    if (!(mentioned || dm || fromBot || batch) && (await theirs.left(read))) {
+      return;
+    }
     if (command === null && found !== null && sessionId === null) {
       await holdForOpening(deps, found, event, agent.botUserId, opening);
     }
@@ -2021,10 +2029,7 @@ export function createSlackSessionHandler(
     }
     const dayLine = (
       message: SlackNoticeMessage,
-      how: Pick<
-        Parameters<typeof lineOnceADay>[1],
-        "alone" | "inReaderLocale" | "agentStop"
-      >,
+      how: DayLineHow,
       at = threadTs,
     ) =>
       lineOnceADay(deps.notices, {
@@ -2238,23 +2243,12 @@ export function createSlackSessionHandler(
         }
       } else {
         if (slackUserKindOf(user, claim.teamId) === "external") return;
-        // The agent list only for someone who can sign in to the console.
-        const linked =
-          line === "channelUnbound" && deps.agentsUrl !== ""
-            ? await deps.links.resolveLinkedSubject({
-                provider: "slack",
-                externalTenant: claim.teamId,
-                externalUserId: event.user,
-              })
-            : null;
-        const opens =
-          linked?.status === "linked" &&
-          linked.workspaceId === agent.workspaceId;
-        await tellOnceADay(
-          line,
-          line === "channelUnbound" ? "channel_unbound" : "pending_approval",
-          opens ? deps.agentsUrl : undefined,
-        );
+        if (line === "channelUnbound") {
+          const list = await agentListFor(deps, writtenAt, event.user);
+          await tellOnceADay(line, "channel_unbound", list);
+        } else {
+          await tellOnceADay(line, "pending_approval");
+        }
         return;
       }
     }
@@ -2266,13 +2260,10 @@ export function createSlackSessionHandler(
       // never for someone from another organization, as the decision judges.
       if (
         unboundLine ||
-        binding === null ||
-        binding.mode !== "on" ||
+        binding?.mode !== "on" ||
         eventKind === undefined ||
         slackUserKindOf(user, claim.teamId) === "external" ||
-        // Written before the channel's approval, as the input path below.
-        (binding.approvedAt != null &&
-          Number(event.ts) * 1000 < binding.approvedAt.getTime())
+        beforeApproval(event.ts, binding.approvedAt)
       ) {
         return;
       }
@@ -2379,10 +2370,7 @@ export function createSlackSessionHandler(
       deps.logger.info("Slack channel is no longer in use; input ignored", ids);
       return;
     }
-    if (
-      allowedOn?.approvedAt != null &&
-      Number(event.ts) * 1000 < allowedOn.approvedAt.getTime()
-    ) {
+    if (beforeApproval(event.ts, allowedOn?.approvedAt)) {
       deps.logger.info("Slack input predates the channel's approval; ignored", {
         ...ids,
       });
@@ -2393,7 +2381,7 @@ export function createSlackSessionHandler(
     const words =
       editedText === undefined
         ? slackBodyOf(event, agent.botUserId)
-        : withoutBotMention(editedText, agent.botUserId);
+        : typedSlackText(withoutBotMention(editedText, agent.botUserId));
     const message =
       batch !== undefined
         ? slackBatchMessage(batch.posts)

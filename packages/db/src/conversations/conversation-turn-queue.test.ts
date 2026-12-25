@@ -1034,6 +1034,9 @@ describe("M1 waiting out a 429 holds no thread", () => {
     const during: Record<string, unknown> = {};
     const judge = createM1Judge({
       gate: async () => true,
+      bots: async () => {
+        throw new Error("no post names anyone");
+      },
       release: async () => ({
         outcome: "ready",
         releaseId: "release-429",
@@ -1263,6 +1266,9 @@ describe("M1 back from a 429 wait asks for its thread again", () => {
     let assembled = 0;
     const judge = createM1Judge({
       gate,
+      bots: async () => {
+        throw new Error("no post names anyone");
+      },
       release: async () => ({
         outcome: "ready",
         releaseId: "release-429",

@@ -39,7 +39,7 @@ import {
 } from "@werft-ai/platform";
 import { z } from "zod";
 import { agentForSlackEvent } from "./slack-decision.ts";
-import { unescapeSlackText } from "./slack-entities.ts";
+import { heldSlackText } from "./slack-entities.ts";
 import { slackConversationKey } from "./slack-inbox.ts";
 import { mentionsBot, withoutBotMention } from "./slack-mention.ts";
 import { postWithFiles } from "./slack-post-files.ts";
@@ -483,7 +483,7 @@ function sourceChange(event: SlackEventCallback["event"]): SourceChange | null {
         return null;
       }
       if (typeof inner.text === "string") {
-        text = unescapeSlackText(
+        text = heldSlackText(
           postWithFiles({ ...inner, text: inner.text }).text,
         );
       }

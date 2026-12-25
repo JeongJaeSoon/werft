@@ -52,6 +52,7 @@ export * from "./slack-origin-wording.ts";
 export * from "./slack-outbox.ts";
 export * from "./slack-outbox-enqueue.ts";
 export * from "./slack-outbox-render.ts";
+export { slackNamedAccount, slackQuestionBefore } from "./slack-post-facts.ts";
 export * from "./slack-post-foot.ts";
 export * from "./slack-presentation.ts";
 export * from "./slack-prompts.ts";

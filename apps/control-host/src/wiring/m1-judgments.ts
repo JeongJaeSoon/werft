@@ -12,6 +12,7 @@ import {
   createPostgresLinkedAccountStore,
   createPostgresM1JudgmentStore,
   createPostgresMentionTurnStatuses,
+  createPostgresSlackAppStore,
   createPostgresSummaryFoldContexts,
   createPostgresSummaryFoldStore,
 } from "@werft-ai/db";
@@ -25,12 +26,18 @@ import {
   judgmentCallOf,
   judgmentInstructions,
   type M1Release,
+  type NamedAccount,
   type SessionCatalog,
   storedRuntimeRuns,
 } from "@werft-ai/platform";
 import { installedRuntimeKinds } from "../api/catalog-config.ts";
 import { createUnsolicitedConversationTurns } from "../api/conversation-runtime.ts";
 import { judgmentBufferDiskBytesFromEnv } from "../judgment-buffer-disk.ts";
+import {
+  agentSlackBotToken,
+  slackNamedAccount,
+  slackQuestionBefore,
+} from "./chat-slack.ts";
 import { wireConversationCallExecutor } from "./conversation-calls.ts";
 import {
   type SlackProposalStartDeps,
@@ -94,6 +101,85 @@ export function m1ReleaseOf(
     : { outcome: "unavailable", releaseId: release.id };
 }
 
+/** How many accounts' kinds are kept before they are asked anew. */
+const ACCOUNTS_KEPT = 10_000;
+/** How long a bot's kind is kept: its app may be deleted, or come back. */
+const BOT_KEPT_MS = 10 * 60_000;
+
+/**
+ * Whom an agent's Slack team has, for its judgments: `accountOf` and
+ * `questionBefore` ask Slack with the agent's token, and say null when it
+ * does not answer. A person stays one, a bot is asked of again in a while,
+ * and a refusal is not kept.
+ */
+export function createTeamBots(deps: {
+  allowedBots(
+    workspaceId: string,
+    agentId: string,
+  ): Promise<{
+    install?: { teamId: string; botUserId: string } | null | undefined;
+    werftBotUserIds: readonly string[];
+  } | null>;
+  token(workspaceId: string, agentId: string): Promise<string | null>;
+  slack: Parameters<typeof slackNamedAccount>[0] &
+    Parameters<typeof slackQuestionBefore>[0];
+  logger: { warn(message: string, fields: Record<string, unknown>): void };
+  now?: () => number;
+}): Parameters<typeof createM1Judge>[0]["bots"] {
+  const now = deps.now ?? Date.now;
+  const accounts = new Map<string, { kind: NamedAccount; till: number }>();
+  return async ({ workspaceId, agentId, teamId, channelId, threadTs }) => {
+    const facts = await deps.allowedBots(workspaceId, agentId);
+    const install = facts?.install;
+    const own = install?.teamId === teamId ? install.botUserId : null;
+    const asked = async <T>(
+      ask: (token: string) => Promise<T>,
+    ): Promise<T | null> => {
+      try {
+        const token = await deps.token(workspaceId, agentId);
+        return token === null ? null : await ask(token);
+      } catch (error) {
+        deps.logger.warn("Slack not read for whom a post names", {
+          agent_id: agentId,
+          error: error instanceof Error ? error.name : "error",
+        });
+        return null;
+      }
+    };
+    return {
+      own: own === null ? [] : [own],
+      known: facts?.werftBotUserIds ?? [],
+      async accountOf(slackUserId) {
+        const key = `${teamId}:${slackUserId}`;
+        const kept = accounts.get(key);
+        if (kept !== undefined && now() < kept.till) return kept.kind;
+        const kind = await asked((token) =>
+          slackNamedAccount(deps.slack, token, slackUserId),
+        );
+        if (kind === null) return null;
+        if (accounts.size >= ACCOUNTS_KEPT) accounts.clear();
+        accounts.set(key, {
+          kind,
+          till:
+            kind === "person" ? Number.POSITIVE_INFINITY : now() + BOT_KEPT_MS,
+        });
+        return kind;
+      },
+      questionBefore: async (ts) =>
+        threadTs === undefined || own === null
+          ? null
+          : asked((token) =>
+              slackQuestionBefore(
+                deps.slack,
+                token,
+                { channelId, threadTs, ts },
+                own,
+              ),
+            ),
+    };
+  };
+}
+
 /**
  * M1's judge over PostgreSQL: the buffer's batches and the replies of bound or
  * lately engaged threads, judged on the agent's active release and recorded;
@@ -120,9 +206,22 @@ export function wireM1JudgmentRunner(deps: Deps) {
       installedRuntimeKinds,
     );
   }
+  const apps = createPostgresSlackAppStore(deps.db, deps.secretKey);
   const judge = createM1Judge({
     gate,
     release,
+    bots: createTeamBots({
+      allowedBots: (workspaceId, agentId) =>
+        apps.getAllowedBots(workspaceId, agentId),
+      token: (workspaceId, agentId) =>
+        agentSlackBotToken(
+          { apps, secrets: deps.proposals.secrets() },
+          workspaceId,
+          agentId,
+        ),
+      slack: deps.proposals.botApi,
+      logger: deps.logger,
+    }),
     context: createPostgresJudgmentContexts(deps.db),
     executor,
   });

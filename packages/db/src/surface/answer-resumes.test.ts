@@ -283,6 +283,7 @@ function serverOf(
   };
   const at = () => new Date(Date.now() + server.ahead);
   const judge: M1Judge = {
+    namingBots: async () => null,
     judge: async (subject: M1Subject) => {
       read.push(subject.posts.map((post) => post.body));
       await server.judging?.();

@@ -361,6 +361,8 @@ export const slackJa = {
   "slack.judgments.headApiBase":
     "GitHub がリポジトリを見つけられなかったため、より新しい指示があるか分かりません。このインストールの GitHub API アドレスと、GitHub App のリポジトリへのアクセス権限を確認してください。",
   "slack.judgments.reason.not_for_agent": "エージェント宛てではない",
+  "slack.judgments.reason.addressed_to_other_agent":
+    "ほかのエージェントを呼んだ投稿",
   "slack.judgments.reason.human_conversation": "人どうしの会話",
   "slack.judgments.reason.already_handled": "対応済み",
   "slack.judgments.reason.out_of_scope": "担当外",

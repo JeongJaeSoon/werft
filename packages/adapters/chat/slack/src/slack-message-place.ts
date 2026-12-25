@@ -1,7 +1,7 @@
 import { slackScopeSegmentSchema, slackTsSchema } from "@werft-ai/contracts";
 import { z } from "zod";
 import { slackReactedSchema } from "./slack-emoji-ask.ts";
-import { unescapeSlackText } from "./slack-entities.ts";
+import { heldSlackText, unescapeSlackText } from "./slack-entities.ts";
 import { withoutBotMention } from "./slack-mention.ts";
 import { postWithFiles, textWithFileNames } from "./slack-post-files.ts";
 
@@ -33,23 +33,24 @@ export const slackMessageSchema = slackMessageShape.transform((message) => ({
   text: message.text,
 }));
 
+type SlackWords = Pick<z.infer<typeof slackMessageSchema>, "text" | "files">;
+
 /**
- * What a turn or a judgment is given of a message: Slack's entities decoded,
- * the agent's own mention taken out where `botUserId` is given, and its files
- * named. Who it speaks to and whether it stops anything is judged on `text`.
+ * What a turn is given of a message: Slack's entities decoded, the agent's own
+ * mention taken out, and its files named. Who it speaks to and whether it
+ * stops anything is judged on `text`.
  */
-export const slackBodyOf = (
-  message: Pick<z.infer<typeof slackMessageSchema>, "text" | "files">,
-  botUserId?: string,
-): string =>
+export const slackBodyOf = (message: SlackWords, botUserId: string): string =>
   unescapeSlackText(
     textWithFileNames(
-      botUserId === undefined
-        ? message.text
-        : withoutBotMention(message.text, botUserId),
+      withoutBotMention(message.text, botUserId),
       message.files ?? [],
     ),
   );
+
+/** A message as it is held to be judged (`heldSlackText`), its files named. */
+export const heldSlackBody = (message: SlackWords): string =>
+  heldSlackText(textWithFileNames(message.text, message.files ?? []));
 
 /**
  * The place fields of a channel message that are in no form Slack gives;

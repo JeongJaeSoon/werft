@@ -36,6 +36,7 @@ import {
   type M1Wait,
   summaryTextFits,
 } from "./m1-judge.ts";
+import { namesOnlyOthers } from "./named-in-post.ts";
 import type {
   ChannelSummaryWriteResult,
   NewChannelSummaryLine,
@@ -460,7 +461,7 @@ const logVoided = (
  * post it would speak to makes no unasked turn; its line and record stand.
  */
 export function createM1BatchJudge(deps: {
-  judge: Pick<M1Judge, "judge" | "catchUp">;
+  judge: Pick<M1Judge, "judge" | "catchUp" | "namingBots">;
   store: Pick<
     M1JudgmentStore,
     | "recordBatch"
@@ -538,11 +539,54 @@ export function createM1BatchJudge(deps: {
       });
     });
   };
+  // The posts a voided write found still there, with their text now.
+  const readAgain = (posts: readonly M1Post[], now: readonly M1ReadPost[]) => {
+    const byInput = new Map(posts.map((post) => [post.inputId, post]));
+    return now.flatMap(({ inputId, body, editMark }) => {
+      const read = byInput.get(inputId);
+      return read === undefined ? [] : [{ ...read, body, editMark }];
+    });
+  };
+  /**
+   * The batch without its posts that name other agents or bots alone, those
+   * recorded and gone; looked at once more when one was edited meanwhile.
+   */
+  const withoutNamingBots = async (batch: JudgmentBatch) => {
+    let subject = subjectOfBatch(batch);
+    let { readAt } = batch;
+    for (const final of [false, true]) {
+      const naming = await deps.judge.namingBots(subject);
+      if (naming === null) break;
+      const taken = new Set(ids(naming.posts));
+      const rest = subject.posts.filter((post) => !taken.has(post.inputId));
+      const written = await deps.store.recordBatch(
+        batch,
+        naming.record,
+        naming.posts,
+        {
+          final,
+          left: ids(rest),
+          ...(readAt === undefined ? {} : { readAt }),
+        },
+      );
+      if (written.outcome !== "voided") {
+        subject = { ...subject, posts: rest };
+        break;
+      }
+      const again = readAgain(naming.posts, written.remaining);
+      subject = {
+        ...subject,
+        posts: [...rest, ...again].sort((a, b) => Number(a.ts) - Number(b.ts)),
+      };
+      readAt = written.readAt;
+    }
+    return { subject, readAt };
+  };
   return {
     async judge(batch) {
-      let subject = subjectOfBatch(batch);
+      let { subject, readAt } = await withoutNamingBots(batch);
+      if (subject.posts.length === 0) return { modelCalled: false, left: [] };
       let modelCalled = false;
-      let readAt = batch.readAt;
       let lineWritten = false;
       const left: M1Post[] = [];
       for (const rejudge of [false, true]) {
@@ -614,17 +658,9 @@ export function createM1BatchJudge(deps: {
         }
         if (written.remaining.length === 0) break;
         readAt = written.readAt;
-        const byInput = new Map(
-          subject.posts.map((post) => [post.inputId, post]),
-        );
         subject = {
           ...subject,
-          posts: written.remaining.flatMap((post) => {
-            const read = byInput.get(post.inputId);
-            return read === undefined
-              ? []
-              : [{ ...read, body: post.body, editMark: post.editMark }];
-          }),
+          posts: readAgain(subject.posts, written.remaining),
         };
       }
       if (lineWritten) await fold(batch);
@@ -695,15 +731,6 @@ function spokenTarget(
     return null;
   }
   return posts.find((post) => post.ts === record.target) ?? null;
-}
-
-/** A person or a group of people named in a Slack message's text, by its id. */
-const NAMED = /<(?:@|!subteam\^)([A-Z0-9]+)(?:\|[^>]*)?>/g;
-
-/** Whether a text names someone, and not the agent among them. */
-function namesOnlyOthers(body: string, botUserIds: readonly string[] = []) {
-  const named = [...body.matchAll(NAMED)].map(([, id]) => id ?? "");
-  return named.length > 0 && !named.some((id) => botUserIds.includes(id));
 }
 
 /**

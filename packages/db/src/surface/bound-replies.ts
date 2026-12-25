@@ -75,6 +75,7 @@ const taskJudgmentsOf = (post: Post): SQL => sql`${atPost(post, "j")}
 type Ended = {
   outcome: string | null;
   decision: string | null;
+  reason: string | null;
   in_time: boolean | null;
 };
 
@@ -148,11 +149,12 @@ const endUnjudged = (where: SQL) => sql`
   WHERE ${where} AND j.outcome IS NULL`;
 
 /**
- * Only a judgment that kept quiet within the wait keeps the reply from its
- * work: a verdict past it, or any other, is the work's.
+ * Only a judgment that kept quiet within the wait, the model's or for the
+ * other agents it names alone, keeps the reply from its work: a verdict past
+ * it, or any other, is the work's.
  */
 const keptQuiet = (ended: Ended) =>
-  ended.outcome === "judged" &&
+  (ended.outcome === "judged" || ended.reason === "addressed_to_other_agent") &&
   ended.decision === "quiet" &&
   ended.in_time === true;
 
@@ -448,7 +450,7 @@ export function createPostgresBoundReplyStore(db: Database): BoundReplyStore {
           await tx.execute(sql`
             SELECT i.id, i.buffer_expires_at IS NOT NULL AS held, i.body,
               i.body_edited_at IS NOT NULL AS edited,
-              j.id AS judgment_id, j.grade, j.outcome, j.decision,
+              j.id AS judgment_id, j.grade, j.outcome, j.decision, j.reason,
               j.created_at <= now() - ${secs(reply.waitMs)} AS lapsed,
               j.judged_at <= j.created_at + ${secs(reply.waitMs)} AS in_time,
               ${btwOf(reply.waitMs)} AS btw
@@ -482,7 +484,7 @@ export function createPostgresBoundReplyStore(db: Database): BoundReplyStore {
             // Its judge wrote it first.
             [ended] = rowsOf<Ended & { btw: Btw }>(
               await tx.execute(sql`
-                SELECT j.outcome, j.decision,
+                SELECT j.outcome, j.decision, j.reason,
                   j.judged_at <= j.created_at + ${secs(reply.waitMs)} AS in_time,
                   ${btwOf(reply.waitMs)} AS btw
                 FROM conversation_judgments j
@@ -514,7 +516,7 @@ export function createPostgresBoundReplyStore(db: Database): BoundReplyStore {
         // buffer's limit took it. Held once, it is not held again.
         const [before] = rowsOf<Ended & { id: ConversationJudgmentId }>(
           await tx.execute(sql`
-            SELECT j.id, j.outcome, j.decision,
+            SELECT j.id, j.outcome, j.decision, j.reason,
               j.judged_at <= j.created_at + ${secs(reply.waitMs)} AS in_time
             FROM conversation_judgments j
             WHERE ${taskJudgmentsOf(reply)}
@@ -532,7 +534,7 @@ export function createPostgresBoundReplyStore(db: Database): BoundReplyStore {
           if (ended.length === 0 && before.outcome === null) {
             const [now] = rowsOf<Ended>(
               await tx.execute(sql`
-                SELECT outcome, decision,
+                SELECT outcome, decision, reason,
                   judged_at <= created_at + ${secs(reply.waitMs)} AS in_time
                 FROM conversation_judgments WHERE id = ${before.id}::uuid`),
             );
