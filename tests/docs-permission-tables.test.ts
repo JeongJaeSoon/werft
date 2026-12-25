@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { PGlite } from "@electric-sql/pglite";
+import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import {
   APPROVAL_PLACE_VALUES,
@@ -27,7 +28,10 @@ import {
   users,
   workspaces,
 } from "../packages/db/src/schema.ts";
-import { joinFixtureTeam } from "../packages/db/src/testing/fixture-team.ts";
+import {
+  joinFixtureTeam,
+  managedAllAlong,
+} from "../packages/db/src/testing/fixture-team.ts";
 import {
   makeFixtureRelease,
   sessionPinColumns,
@@ -66,25 +70,35 @@ import {
 // functions answer, in each language. `bun scripts/permission-matrix.ts <lang>`
 // prints the action table's rows again after a rule changed.
 
-const pages = Object.fromEntries(
-  LOCALES.map((locale) => [
-    locale,
-    readFileSync(
-      join(
-        import.meta.dir,
-        "../apps/docs/content/docs",
-        `roles-and-permissions${locale === "ko" ? "" : `.${locale}`}.mdx`,
+const pageOf = (name: string) =>
+  Object.fromEntries(
+    LOCALES.map((locale) => [
+      locale,
+      readFileSync(
+        join(
+          import.meta.dir,
+          "../apps/docs/content/docs",
+          `${name}${locale === "ko" ? "" : `.${locale}`}.mdx`,
+        ),
+        "utf8",
       ),
-      "utf8",
-    ),
-  ]),
-) as Record<Locale, string>;
+    ]),
+  ) as Record<Locale, string>;
+const roles = pageOf("roles-and-permissions");
+const agentPermissions = pageOf("agents/permissions");
 
-/** The body rows of every table under the heading with this id. */
+/** The body rows of every table under the `##` heading with this id. */
 function rowsUnder(locale: Locale, id: string): string[][] {
-  const after = pages[locale].split(`[#${id}]\n`)[1];
-  if (after === undefined) throw new Error(`${locale}: no heading #${id}`);
-  const section = after.split(/\n## /)[0] ?? "";
+  return tableRows(sectionOf(roles[locale], `[#${id}]`, /\n## /));
+}
+
+function sectionOf(page: string, heading: string, next: RegExp): string {
+  const after = page.split(`${heading}\n`)[1];
+  if (after === undefined) throw new Error(`no heading ${heading}`);
+  return after.split(next)[0] ?? "";
+}
+
+function tableRows(section: string): string[][] {
   return section.split(/\n(?!\|)/).flatMap((block) =>
     block
       .split("\n")
@@ -100,11 +114,15 @@ function rowsUnder(locale: Locale, id: string): string[][] {
 }
 
 /** Holds a table's cells after its label column to `expected`, by position. */
-function holds(id: string, expected: readonly (readonly Cell[])[]) {
+function holds(
+  id: string,
+  expected: readonly (readonly Cell[])[],
+  rows: (locale: Locale) => string[][] = (locale) => rowsUnder(locale, id),
+) {
   for (const locale of LOCALES) {
     expect({
       locale,
-      cells: rowsUnder(locale, id).map((row) =>
+      cells: rows(locale).map((row) =>
         row.slice(1, 1 + (expected[0]?.length ?? 0)),
       ),
     }).toEqual({
@@ -348,6 +366,31 @@ test("who answers a request, by where it was asked", async () => {
   );
 });
 
+test("what a change of managing team does is the same table everywhere", () => {
+  const rows = Object.fromEntries(
+    LOCALES.map((locale) => [
+      locale,
+      tableRows(
+        sectionOf(agentPermissions[locale], "[#change-team]", /\n###+ /),
+      ),
+    ]),
+  ) as Record<Locale, string[][]>;
+  const architecture = readFileSync(
+    join(import.meta.dir, "../docs/architecture/permissions.md"),
+    "utf8",
+  );
+  expect(rows.ko.length).toBeGreaterThan(0);
+  expect(
+    tableRows(sectionOf(architecture, "## 담당 팀을 바꾸면", /\n## /)),
+  ).toEqual(rows.ko);
+  for (const locale of LOCALES) {
+    expect({ locale, widths: rows[locale].map((row) => row.length) }).toEqual({
+      locale,
+      widths: rows.ko.map(() => 4),
+    });
+  }
+});
+
 describe("who sees a session", () => {
   let client: PGlite;
   let db: Database;
@@ -525,6 +568,96 @@ describe("who sees a session", () => {
             ),
           ),
         ),
+      ),
+    );
+  }, 60_000);
+
+  test("after its agent's managing team changed, went back, and was deleted", async () => {
+    const maker = PEOPLE.outside;
+    const [first, second] = [PEOPLE.team, PEOPLE.agent_admin];
+    const releaseId = await makeFixtureRelease(db, { workspaceId: WORKSPACE });
+    const [release] = await db
+      .select({ agentId: schema.agentReleases.agentId })
+      .from(schema.agentReleases)
+      .where(eq(schema.agentReleases.id, releaseId));
+    const agentId = release?.agentId as string;
+    const team = async (userId: string) => {
+      const id = randomUUID();
+      await db
+        .insert(memberTeams)
+        .values({ id, workspaceId: WORKSPACE, name: id });
+      await db.insert(memberTeamMembers).values({
+        id: randomUUID(),
+        workspaceId: WORKSPACE,
+        teamId: id,
+        userId,
+      });
+      return id;
+    };
+    const firstTeam = await team(first);
+    const secondTeam = await team(second);
+    const manage = (managingTeamId: string) =>
+      db
+        .update(schema.agents)
+        .set({ managingTeamId })
+        .where(eq(schema.agents.id, agentId));
+    const session = async () => {
+      const id = randomUUID();
+      await db.insert(sessions).values({
+        id,
+        ownerId: WORKSPACE,
+        workspaceId: WORKSPACE,
+        repoUrl: "https://example.invalid/repo.git",
+        branch: "main",
+        ...sessionPinColumns(),
+        agentReleaseId: releaseId,
+        createdByUserId: maker,
+      });
+      await db.insert(sessionShares).values({
+        sessionId: id,
+        ownerId: WORKSPACE,
+        workspaceId: WORKSPACE,
+        scope: "workspace",
+      });
+      return id;
+    };
+    const store = createPostgresSessionShareStore(db);
+    const seenBy = (id: string, thenTeam: string, nowTeam: string) =>
+      Promise.all(
+        [maker, thenTeam, nowTeam, PEOPLE.admin].map((userId) =>
+          across(
+            userId === PEOPLE.admin ? "admin" : "outside",
+            [
+              {
+                sessions: {
+                  ...store,
+                  visibleTo: (owner, session, viewer) =>
+                    store.visibleTo(owner, session, { ...viewer, userId }),
+                },
+                agents: { usableAgents: async () => [agentId] },
+              },
+            ],
+            (person, world) =>
+              reason(person, "session.read", on("session", id), world),
+          ),
+        ),
+      );
+
+    await managedAllAlong(db, agentId, firstTeam);
+    const ofFirst = await session();
+    await manage(secondTeam);
+    const changed = await seenBy(ofFirst, first, second);
+    const ofSecond = await session();
+    await manage(firstTeam);
+    const back = await seenBy(ofSecond, second, first);
+    await db
+      .update(memberTeams)
+      .set({ archivedAt: new Date() })
+      .where(eq(memberTeams.id, secondTeam));
+    const deleted = await seenBy(ofSecond, second, first);
+    holds("past-team-sessions", [changed, back, deleted], (locale) =>
+      tableRows(
+        sectionOf(agentPermissions[locale], "[#past-team-sessions]", /\n###* /),
       ),
     );
   }, 60_000);

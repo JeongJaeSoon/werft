@@ -186,6 +186,52 @@ A responsible team must always have at least one active member. The following ch
 
 Changing a team role is not blocked. Deleting a responsible team returns `409 TEAM_MANAGES_AGENTS`; move or archive its agents first. Disabling a member or account is not blocked: agents left without an active responsible-team member appear in `agents_left_without_admin` (`{id, name}`, disabler's workspace only) and in a persistent console notice. Approval requests for such agents where workspace admins do not answer (such as scheduled runs) fail with `409 NO_APPROVER`.
 
+### When the responsible team changes [#change-team]
+
+On the agent's **Access** tab, click **Change** next to **Responsible team** and pick a new team. A dialog shows what stops, who can get in, and what the new team starts to see. Nothing changes until you confirm. A workspace admin can pick any team; an agent administrator (`member`) can pick only a team they belong to. The new team has nothing to accept.
+
+The agent's settings go over as they are. Connections, API keys and separately added administrators do not go over by themselves: only the ones you pick in the dialog do.
+
+| What | On the change | Former team | New team |
+| --- | --- | --- | --- |
+| Settings, instructions, skills, change history | Go over | Cannot see them | Sees and edits them |
+| Secrets attached to this agent alone with their addresses, allowed addresses, repositories, MCP connections | Cut. Only the ones you pick go over | Cannot see them | Sees the names and addresses of what was cut and reconnects it |
+| Connections and models the workspace opened to every agent | Stay | Stay | Stay |
+| Separately added administrators (people and teams, the creator too) | Removed. Only the ones you pick stay | Only the people kept administer it | Administers it |
+| API keys | Revoked. Only the ones you pick stay | Cannot see them | Sees the keys that are left and revokes them |
+| Routines | Go over, paused | Their creator can pause and delete their own, not turn them on | Checks what each does and where it reports, then turns it on |
+| Waiting approvals and questions | Cancelled, and whoever asked is told | Is told | Cannot see them |
+| The agent's memory | Goes over | Hears it in answers, cannot see the files | Sees and edits it |
+| Past sessions shared with the responsible team | Stay with the team of that time | Sees them as before | Cannot see them |
+| "Only me" sessions, sessions shared with chosen people or teams | Stay | As chosen | As chosen |
+| Direct messages | Stay | Only the person in them | Cannot see them |
+| Channel conversations and Slack channel links | Stay | By the channel's rules | By the channel's rules. The name of a channel they cannot see is not shown |
+| Running sessions | Go on. Only work that needs a cut connection fails | Whoever started it keeps seeing it | By the session's share scope |
+| Who can use it | Stays | Keeps talking to it if listed, or if it is open to everyone | Always can |
+| Monthly budget and this month's spending | Carry on. Counting does not start over | Cannot see them | Sees them. Only an admin edits the budget |
+| Past usage and cost | Counted for the team of that time | Sees its own time | Sees from the change on |
+| Audit records | Stay | Admins only | Admins only |
+
+- A connection or key someone adds after the dialog opened is cut too. Everything not picked is cut, and the change and the cutting happen together or not at all.
+- A secret that goes over takes the addresses it goes to with it, and one that is cut loses them with it.
+- If someone in the new team, or the new team itself, was added separately, that entry goes away. They keep administering the agent through the responsible team.
+- After the change, the top of the Access tab lists what the new team should check. It goes away once the cut connections and repositories and the paused routines have all been checked. The value of a cut secret is not kept, so enter it again to reconnect.
+- An agent whose responsible team changed before this rule existed still has the API keys of that time. The list shows how many; revoke the ones you will not use.
+
+The table below shows who can see past sessions. Teams are told apart by ID, not by name: renaming a team changes nothing, and a new team made with a deleted team's name opens nothing. An administrator who was kept cannot see them either unless they belong to the team of that time.
+
+#### Who sees past sessions after the responsible team changed [#past-team-sessions]
+
+| Session shared with the responsible team | Started it | Team of that time | Responsible team now | Workspace admin |
+| --- | --- | --- | --- | --- |
+| After the responsible team changed | Yes | Yes | — | Yes |
+| After the first team took it back, for another team's session in between | Yes | Yes | — | Yes |
+| After the team of that time was deleted | Yes | — | — | — |
+
+Cut connections and revoked API keys do not come back when the first team takes the agent back.
+
+The API is `PUT /v1/agents/{id}/managing-team`. Name what goes over in `keep`; everything not named is cut. Read what would change with `GET /v1/agents/{id}/managing-team/change?team_id=…`, and what to check afterwards with `GET /v1/agents/{id}/managing-team/review`.
+
 ### Who can use it [#who-can-use]
 
 **Who can use it**, on the agent's **Permissions** tab, sets who besides the responsible team and admins can use the agent. Only workspace admins and the agent's admins see it.
@@ -220,7 +266,7 @@ Only workspace admins, agent administrators, and responsible team members ("insi
 - Holding-team agents (recognized even if renamed) keep `workspace` sessions visible to all members with plain-text agent name and filtering until moved, while the agent page stays `404`.
 - Every screen shows sessions by the same rule as the session list. A session you can't see leaves only its run in a routine's history, and reads "Session whose title you can't see" in a workspace admin's cleanup list.
 - A [Slack guest](/integrations/slack#guest-use) cannot use agents, nor see conversations and sessions that came from Slack.
-- Changing or leaving the responsible team applies from the next request for existing sessions too; open event streams close at the next check.
+- Someone who leaves a team stops seeing that team's sessions from the next request; open event streams close at the next check. After the responsible team changes, past sessions stay with [the team of that time](#past-team-sessions).
 
 Adding and removing administrators, setting or changing the responsible team, and deleting an agent are done only on the agent's console screens. They are not for API keys or scripts (`403`). Deleting an agent cuts Slack and keys at once, keeps past sessions, and frees the slug.
 

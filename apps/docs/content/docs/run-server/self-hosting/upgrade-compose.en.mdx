@@ -151,6 +151,27 @@ Whichever files you use, if you run the response server on `v0.6.15` or earlier,
 - **If you set `API_MEMORY_MB` yourself, add 1024.** The `api`'s `/tmp` is memory and counts toward this limit. The default went from `7168` to `8192`.
 - There is nothing to delete when rolling back. An earlier release that ran on `CONVERSATION_RUNTIME_TOKEN` takes the value again if it is still in the settings, so keep it there while you may roll back.
 
+<a id="담당-팀을-바꿀-때-고르지-않은-것을-끊는-릴리스" />
+#### Release that cuts what is not picked when the responsible team changes
+
+From this release, changing an agent's responsible team cuts the connections, separately added administrators and API keys that were not picked, and pauses its routines. For all the rules, see [When the responsible team changes](/agents/permissions#change-team). The upgrade itself changes the following at once.
+
+- **Who sees past sessions shared with the responsible team.** A session belongs to the team that was responsible when it was shared. On an agent whose team changed before, the present team no longer sees the former team's sessions, and the former team sees them again. The team of that time comes from the records of the change. With no record it is the present team, and a session from when the agent had no responsible team goes to the first team given it afterwards. If the team of that time was deleted, only whoever started the session sees it.
+- **The team past usage and cost count for.** In the same way, the team of that time. The monthly budget and this month's spending do not change.
+- **Routines made before the responsible team changed.** One that is on keeps running. Only the agent's present administrators can turn a paused one on again; whoever made it can pause and delete it.
+- **API keys of an agent whose responsible team changed before.** The upgrade revokes none. If the agent has keys made before the change, the list to check on its **Access** tab shows how many. Open it there and revoke the ones you will not use.
+
+`PUT /v1/agents/{id}/managing-team` without `keep` cuts everything. A console tab opened before the upgrade does not send it either, so reload it before changing a responsible team.
+
+The migration `0723_agent_team_periods` waits up to 30 seconds for locks on `agents`, `member_teams` and `routines`. Past that it fails without changing anything; run it again.
+
+Before rolling back to an earlier release, change the reason on the routines this rule paused to one that release knows. Otherwise it cannot read that agent's routines. While you are rolled back, the rules of this release do not apply. Changes of the responsible team are still recorded in the meantime and carry on when you upgrade again.
+
+```sql
+UPDATE routines SET paused_reason = 'person'
+WHERE paused_reason = 'managing_team_changed';
+```
+
 <a id="v0617-다음-판으로-올릴-때" />
 ### Upgrading past `v0.6.17`
 
