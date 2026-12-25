@@ -7079,6 +7079,7 @@ describe("startCredentialProxy", () => {
             resolve: async () => [lan ?? ""],
             selfAddresses: () => [],
             regrantIntervalMs: 60_000,
+            undecidedHold: { ms: 200, backoffMs: [10] },
             reportModelCall: (_, ended) => recorded.push(ended),
           });
           return { auth, server, lines, recorded, told: () => told };
@@ -7150,6 +7151,110 @@ describe("startCredentialProxy", () => {
               );
               expect((await messages(server.port)).status).toBe(503);
               expect(recorded).toEqual([]);
+            }
+          },
+        );
+
+        test.skipIf(lan === undefined)(
+          "a model call waits for an authorizer that cannot tell them yet, holding no connection open, and goes, or is refused, by what it then tells",
+          async () => {
+            // What is told after the wait, and at the next connection.
+            for (const { waited, stood, status, asked } of [
+              { waited: "postgres", stood: "postgres", status: 200, asked: 5 },
+              { waited: lan ?? "", stood: "", status: 403, asked: 4 },
+              { waited: "postgres", stood: lan ?? "", status: 403, asked: 5 },
+            ]) {
+              let open = 0;
+              let written = 0;
+              const up = Bun.listen({
+                hostname: "0.0.0.0",
+                port: 0,
+                socket: {
+                  open() {
+                    open += 1;
+                  },
+                  close() {
+                    open -= 1;
+                  },
+                  data(socket) {
+                    written += 1;
+                    socket.end(
+                      "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: 2\r\n\r\n{}",
+                    );
+                  },
+                },
+              });
+              try {
+                const openAt: number[] = [];
+                const { auth, server, told } = asking(
+                  () => granted(up.port, { recheck: true }),
+                  () => {
+                    openAt.push(open);
+                    if (openAt.length < 4) {
+                      return new Response("away", { status: 503 });
+                    }
+                    return Response.json({
+                      deny: [openAt.length === 4 ? waited : stood],
+                    });
+                  },
+                );
+                expect((await messages(server.port)).status).toBe(status);
+                expect(written).toBe(status === 200 ? 1 : 0);
+                expect(auth.asked).toHaveLength(1);
+                expect(told()).toBe(asked);
+                expect(openAt.slice(1, 4)).toEqual([0, 0, 0]);
+              } finally {
+                up.stop(true);
+              }
+            }
+          },
+        );
+
+        test.skipIf(lan === undefined)(
+          "a model call told its hosts at every wait and at no connection is refused once its waits together spend the hold",
+          async () => {
+            let open = 0;
+            let written = 0;
+            const up = Bun.listen({
+              hostname: "0.0.0.0",
+              port: 0,
+              socket: {
+                open() {
+                  open += 1;
+                },
+                close() {
+                  open -= 1;
+                },
+                data(socket) {
+                  written += 1;
+                  socket.end(
+                    "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: 2\r\n\r\n{}",
+                  );
+                },
+              },
+            });
+            try {
+              const from = performance.now();
+              const waits: number[] = [];
+              // Tells at a connection too ten holds later, so a call whose
+              // every wait is a hold of its own ends there, answered.
+              const { auth, server } = asking(
+                () => granted(up.port, { recheck: true }),
+                () => {
+                  const at = performance.now() - from;
+                  if (open > 0 && at < 2_000) {
+                    return new Response("away", { status: 503 });
+                  }
+                  if (open === 0) waits.push(at);
+                  return Response.json({ deny: ["postgres"] });
+                },
+              );
+              expect((await messages(server.port)).status).toBe(503);
+              expect(waits.length).toBeGreaterThan(1);
+              expect(written).toBe(0);
+              expect(auth.asked).toHaveLength(1);
+            } finally {
+              up.stop(true);
             }
           },
         );

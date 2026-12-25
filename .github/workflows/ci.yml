@@ -1511,22 +1511,11 @@ jobs:
       && !cancelled()
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    env:
-      # Chrome for Testing's headless shell, the build playwright-core
-      # (package.json) drives.
-      CHROME_SHELL_VERSION: 156.0.8078.4
-      CHROME_SHELL_SHA256: c3e50596aef52c58f8fda3c6b3411c33d34c88b177b3ed1c2243359fd3b8ba20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/bun-setup
       - run: scripts/bun-install.sh --frozen-lockfile
-      - name: Headless browser
-        run: |
-          cd "$RUNNER_TEMP"
-          curl -fsSLo shell.zip "https://cdn.playwright.dev/builds/cft/${CHROME_SHELL_VERSION}/linux64/chrome-headless-shell-linux64.zip"
-          echo "${CHROME_SHELL_SHA256}  shell.zip" | sha256sum -c -
-          unzip -q shell.zip
-          echo "WEB_E2E_BROWSER=$RUNNER_TEMP/chrome-headless-shell-linux64/chrome-headless-shell" >>"$GITHUB_ENV"
+      - uses: ./.github/actions/headless-browser
       - name: Build the console
         run: bun run --cwd apps/web build
       - name: Scenes in the browser
@@ -1558,20 +1547,12 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
-      CHROME_SHELL_VERSION: 156.0.8078.4
-      CHROME_SHELL_SHA256: c3e50596aef52c58f8fda3c6b3411c33d34c88b177b3ed1c2243359fd3b8ba20
       WEB_SNAPSHOTS_UPDATE: ${{ github.event.inputs.update_snapshots == 'true' && '1' || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/bun-setup
       - run: scripts/bun-install.sh --frozen-lockfile
-      - name: Headless browser
-        run: |
-          cd "$RUNNER_TEMP"
-          curl -fsSLo shell.zip "https://cdn.playwright.dev/builds/cft/${CHROME_SHELL_VERSION}/linux64/chrome-headless-shell-linux64.zip"
-          echo "${CHROME_SHELL_SHA256}  shell.zip" | sha256sum -c -
-          unzip -q shell.zip
-          echo "WEB_E2E_BROWSER=$RUNNER_TEMP/chrome-headless-shell-linux64/chrome-headless-shell" >>"$GITHUB_ENV"
+      - uses: ./.github/actions/headless-browser
       # The console's own fonts have no kanji: without a CJK font the
       # Japanese screens are boxes. Pinned, since another build moves pixels.
       # The package is cached and installed without apt's index: fetching from

@@ -3,7 +3,8 @@
 # kind: the session flow must come out right whichever replica a call lands
 # on. The chart installs both Deployments with 2 replicas; this script talks
 # to each api Pod by its own port-forward, so the replica is chosen, not left
-# to the Service.
+# to the Service. Then conversation turns on two conversation runtimes, and
+# on the chart's default of one, with the runtime of a turn killed.
 #
 #   1. replicas    two Ready Pods of each Deployment, on two different Pods
 #   2. flow        a session created on api A whose first turn asks four
@@ -24,6 +25,16 @@
 #                  that stays out of this test's reach.
 #   5. proxy       both egress-proxy Pods answer a worker-labelled Pod
 #                  directly, and both served provider routes during step 4
+#   6. runtimes    the console counts both conversation runtimes and adds up
+#                  the turns they run at once
+#   7. one topic   DMs sent to one topic without waiting run one after another,
+#                  each model request carrying the answer before it
+#   8. killed      a runtime's Pod is force-deleted under a turn: another
+#                  runtime answers it, with the answer before it in the
+#                  request; and a turn that ends without a decision still gets
+#                  its three tries, the killed one not among them
+#   9. one runtime the same kill with one runtime: its replacement answers that
+#                  DM and one sent while no runtime was up
 #
 #   deploy/kind/replicas.sh        run all of it; delete the cluster and
 #                                  registry at the end if this run created them
@@ -81,7 +92,7 @@ finish() {
   if [ "$status" != 0 ] && [ -f "$KUBECONFIG" ]; then
     echo "== k8s-replicas: state after the failure" >&2
     k get deploy,pods -o wide >&2 || true
-    for app in scheduler api egress-proxy; do
+    for app in scheduler api egress-proxy conversation-runtime; do
       echo "-- logs ${app}" >&2
       k logs "deploy/${fullname}-${app}" --tail=100 --all-containers >&2 || true
     done
@@ -106,7 +117,10 @@ mkdir -p "$STATE_DIR"
 chmod 700 "$STATE_DIR"
 rm -rf "${work:?}"
 mkdir -p "$work"
-"$here/up.sh"
+# Two runtimes and two workers do not fit a runner-sized node at the runtime's
+# default request; its limit, which sets how many turns it runs, stays.
+printf 'conversationRuntime:\n  replicas: 2\n  resources:\n    requests:\n      memory: 1Gi\n' >"$work/runtimes.yaml"
+EXTRA_VALUES="$work/runtimes.yaml" "$here/up.sh"
 echo "kind: $(kind version)"
 pass
 
@@ -383,6 +397,185 @@ for pod in "${proxy_pods[@]}"; do
   echo "${pod} (${ip}): answered the probe; served ${routes} credential route request(s) since the install"
   [ "$routes" -ge 1 ] || fail "${pod} served no credential route while the sessions ran"
 done
+pass
+
+step "the console adds up the conversation runtimes"
+runtime="deploy/${fullname}-conversation-runtime"
+sql() { k exec deploy/postgres -- psql -U postgres -d sessions -v ON_ERROR_STOP=1 -F ' ' -Atc "$1"; }
+# runtimes_counted <count>: that many runtimes are Ready, and the console says
+# so, and that they run as many turns at once as they say themselves, added up.
+runtimes_counted() {
+  local config="" own="" seats _
+  k rollout status "$runtime" --timeout=300s >/dev/null
+  # One killed is counted until it has not asked for 200 seconds.
+  for _ in $(seq 1 120); do
+    running_pods runtime_pods conversation-runtime
+    if [ "${#runtime_pods[@]}" = "$1" ]; then
+      seats="$(printf ",'%s'" "${runtime_pods[@]}")"
+      own="$(sql "SELECT count(*), coalesce(sum(turns_at_once), 0) FROM conversation_runtime_tokens
+        WHERE revoked_at IS NULL AND turns_at_once IS NOT NULL AND seat IN (${seats#,})")"
+      config="$(kind_console "$PORT_B" GET /v1/installation-config |
+        jq -r '[.. | objects | select(has("conversation_runtimes"))][0] | "\(.conversation_runtimes) \(.conversation_turns_at_once)"')"
+      [ "${own%% *}" = "$1" ] && [ "$config" = "$own" ] && break
+    fi
+    sleep 2
+  done
+  echo "runtimes ${runtime_pods[*]}: they report '${own}', installation-config says '${config}' (runtimes, turns at once)"
+  [ "${own%% *}" = "$1" ] && [ "$config" = "$own" ] || fail "the console does not add up ${1} runtime(s)"
+}
+runtimes_counted 2
+pass
+
+kind_dm_agent "$PORT_A"
+# reply_spec <id> <ms the model takes> <n> [<n of the answer before>]: a DM
+# whose turn answers `answer-<n>.`, its model requests looking for the answer
+# before. The script spells its own answer with an escape, so that an answer
+# found in a later request was the agent's and not the script that asked for it.
+reply_spec() {
+  jq -nc --arg id "$1" --argjson ms "$2" --arg n "$3" --arg before "${4:-}" '
+    {id: $id, final: "done", steps: [{delayMs: $ms, tool: "mcp__conversation__reply", input: {body: "@nswer-\($n).", reason: "asked"}}]}
+    + (if $before == "" then {} else {probe: ("answer-\($before)." | @base64)} end)
+    | "GATE-SPEC " + (tojson | sub("@"; "\\u0061"))'
+}
+# send_dm <topic, or null for a new one> <body as JSON>: prints the topic.
+send_dm() {
+  local sent
+  sent="$(kind_console "$PORT_A" POST "/v1/agents/${agent}/dm/messages" "$(jq -nc --arg t "$1" --argjson b "$2" --arg key "replicas-$(openssl rand -hex 8)" \
+    '{topic_id: (if $t == "null" then null else $t end), client_message_id: $key, body: $b}')")" || return 1
+  [ "$(jq -r .not_started <<<"$sent")" = null ] || { echo "a DM started no turn: ${sent}" >&2; return 1; }
+  jq -r .topic_id <<<"$sent"
+}
+# tries_of <topic>: each turn in the order queued: the attempt, the runtime's
+# Pod, the turn's state, its decision, and why it ended without one.
+tries_of() {
+  sql "SELECT q.attempt, coalesce(r.seat, '-'), t.state, coalesce(t.decision, '-'), coalesce(t.end_reason, q.outcome->>'reason', '-')
+    FROM conversation_turn_queue q JOIN conversation_turns t ON t.id = q.turn_id
+    LEFT JOIN conversation_runtime_tokens r ON r.id = q.runtime_token_id
+    WHERE q.topic_id = '$1' ORDER BY q.seq"
+}
+# wait_replies <topic> <count>: that many turns of the topic replied.
+wait_replies() {
+  local _
+  for _ in $(seq 1 150); do
+    [ "$(tries_of "$1" | grep -c ' decided reply ' || true)" -ge "$2" ] && return
+    sleep 2
+  done
+  tries_of "$1" >&2
+  fail "topic $1 did not get ${2} answers"
+}
+# runs_on <topic>: the Pod whose runtime has the topic's turn now.
+runs_on() {
+  local pod="" _
+  for _ in $(seq 1 60); do
+    pod="$(sql "SELECT r.seat FROM conversation_turn_queue q JOIN conversation_runtime_tokens r ON r.id = q.runtime_token_id
+      WHERE q.topic_id = '$1' AND q.state = 'leased'")"
+    [ -z "$pod" ] || break
+    sleep 0.5
+  done
+  printf '%s\n' "$pod"
+}
+# carried <spec id>...: every model request of those DMs held the answer
+# before it.
+carried() {
+  local id asked
+  k exec deploy/fake-messages -- bun -e 'console.log(await (await fetch("http://127.0.0.1:4011/requests")).text())' >"$work/requests.json"
+  for id in "$@"; do
+    asked="$(jq -c --arg id "$id" '[.[] | select(.spec_id == $id) | {at, step, probed}]' "$work/requests.json")"
+    echo "model requests of ${id}, probed for the answer before it: ${asked}"
+    jq -e 'length > 0 and all(.probed == true)' <<<"$asked" >/dev/null ||
+      fail "a model request of ${id} went without the answer before it"
+  done
+}
+
+step "the turns of one topic run one at a time"
+topic="$(send_dm null "$(reply_spec topic-1 2000 1)")" || fail "the first DM was not taken"
+for n in 2 3 4 5 6; do
+  send_dm "$topic" "$(reply_spec "topic-${n}" 2000 "$n" $((n - 1)))" >/dev/null || fail "DM ${n} was not taken"
+done
+wait_replies "$topic" 6
+tries_of "$topic"
+[ "$(tries_of "$topic" | grep -c .)" = 6 ] || fail "six DMs took other than six turns"
+# When the runtimes themselves started and ended each turn, from both logs.
+# The end is logged before it is reported, so it may still be on its way here.
+sleep 2
+for pod in "${runtime_pods[@]}"; do
+  k logs "pod/${pod}" | grep -F "$topic" | jq -c --arg pod "$pod" \
+    'select(.event == "conversation_turn.started" or .event == "conversation_turn.ended") | {pod: $pod, turn_id, event, timestamp}' || true
+done >"$work/topic-turns.jsonl"
+jq -sc 'group_by(.turn_id) | map({pod: .[0].pod, turn: .[0].turn_id,
+    from: (map(select(.event | endswith("started")))[0].timestamp), to: (map(select(.event | endswith("ended")))[0].timestamp)})
+  | sort_by(.from)' "$work/topic-turns.jsonl" >"$work/topic-turns.json"
+jq -r '.[] | "\(.from) to \(.to) on \(.pod)"' "$work/topic-turns.json"
+jq -e 'length == 6 and all(.[]; .from != null and .to != null)
+  and ([.[:-1], .[1:]] | transpose | all(.[0].to <= .[1].from))' "$work/topic-turns.json" >/dev/null ||
+  fail "two turns of one topic ran at once"
+carried topic-2 topic-3 topic-4 topic-5 topic-6
+pass
+
+# kill_runtime <pod>: gone at once, as a lost node takes it.
+kill_runtime() {
+  k delete "pod/$1" --force --grace-period=0 2>/dev/null
+  echo "$(date -u +%H:%M:%S) killed $1"
+}
+# answered_elsewhere <topic> <pod>: its newest turns are one lost with that
+# Pod's runtime, then a reply from another's.
+answered_elsewhere() {
+  tries_of "$1" | tail -n 2 | awk -v pod="$2" '
+    NR == 1 { lost = $1 == 1 && $2 == pod && $5 == "lease_expired" }
+    NR == 2 { won = $1 == 2 && $2 != pod && $2 != "-" && $4 == "reply" }
+    END { exit !(lost && won) }' ||
+    fail "the DM was not lost with ${2} and then answered by another runtime at its second try"
+}
+
+step "a mention is answered though the runtime running it is killed"
+send_dm "$topic" "$(reply_spec killed 30000 7 6)" >/dev/null || fail "the DM was not taken"
+victim="$(runs_on "$topic")"
+[ -n "$victim" ] || fail "no runtime took the DM"
+# A turn that ends without a decision, on the same runtime: either may take
+# it, so new topics are opened until one lands there.
+silent=""
+for n in 1 2 3 4 5 6 7 8; do
+  other="$(send_dm null "$(jq -nc --arg id "silent-${n}" '"GATE-SPEC " + ({id: $id, steps: [], final: "nothing decided", finalDelayMs: 8000} | tojson)')")" ||
+    fail "a DM was not taken"
+  [ "$(runs_on "$other")" != "$victim" ] || { silent="$other"; break; }
+done
+[ -n "$silent" ] || fail "${victim} took none of eight more DMs"
+kill_runtime "$victim"
+wait_replies "$topic" 7
+echo "$(date -u +%H:%M:%S) answered"
+tries_of "$topic" | tail -n 2
+answered_elsewhere "$topic" "$victim"
+# It is given up after three tries of its own, so the lost one was not counted.
+for _ in $(seq 1 120); do
+  [ "$(tries_of "$silent" | grep -c ' gave_up_after_retries$' || true)" = 0 ] || break
+  sleep 2
+done
+echo "tries of a DM the model decides nothing on, its first lost with the runtime:"
+tries_of "$silent"
+[ "$(tries_of "$silent" | awk '{ print $1, $5 }' | tr '\n' ';')" = '1 lease_expired;2 completed_no_decision;3 completed_no_decision;4 gave_up_after_retries;' ] ||
+  fail "the try lost with its runtime was counted, or the three after it did not run"
+send_dm "$topic" "$(reply_spec after-kill 0 8 7)" >/dev/null || fail "the DM was not taken"
+wait_replies "$topic" 8
+carried killed after-kill
+pass
+
+step "with one runtime, the mention is answered once it is back"
+k scale "$runtime" --replicas=1 >/dev/null
+runtimes_counted 1
+victim="${runtime_pods[0]}"
+send_dm "$topic" "$(reply_spec killed-alone 30000 9 8)" >/dev/null || fail "the DM was not taken"
+[ "$(runs_on "$topic")" = "$victim" ] || fail "the one runtime did not take the DM"
+kill_runtime "$victim"
+meanwhile="$(send_dm null "$(reply_spec meanwhile 0 10)")" || fail "a DM sent with no runtime up was not taken"
+wait_replies "$topic" 9
+echo "$(date -u +%H:%M:%S) answered"
+tries_of "$topic" | tail -n 2
+answered_elsewhere "$topic" "$victim"
+wait_replies "$meanwhile" 1
+echo "a DM sent with no runtime up:"
+tries_of "$meanwhile"
+runtimes_counted 1
+carried killed-alone
 pass
 
 echo
