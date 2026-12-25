@@ -1,8 +1,6 @@
 import {
   type AccountNeedStore,
   type AuthorizationPolicy,
-  type ChannelGuestsReadable,
-  type ChannelSharingReadable,
   docsPart,
   guidePart,
   type LookAroundProposalStore,
@@ -15,6 +13,7 @@ import {
   repositoryCommandsPart,
   statusPart,
   type ThreadPeopleReader,
+  type ThreadPostChannels,
   type ThreadPostStore,
   threadPeoplePart,
   threadPostPart,
@@ -45,10 +44,7 @@ export type WerftMcpPartDeps = {
   accountNeeds: AccountNeedStore;
   threadPosts: ThreadPostStore;
   /** What Slack says of a channel before a post goes there. */
-  channels: {
-    sharing: ChannelSharingReadable;
-    guests: ChannelGuestsReadable;
-  };
+  channels: ThreadPostChannels;
   logger: { warn(message: string, fields?: Record<string, unknown>): void };
 };
 
@@ -97,6 +93,6 @@ export function werftMcpParts(
     ownAccountPart({ needs: deps.accountNeeds }),
 
     // Posts of a personal session to the thread it is attached to.
-    threadPostPart({ posts: deps.threadPosts, ...deps.channels }),
+    threadPostPart({ posts: deps.threadPosts, channels: deps.channels }),
   ];
 }

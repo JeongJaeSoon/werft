@@ -1,6 +1,5 @@
-import { eq, sql } from "drizzle-orm";
+import { sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
-import { threadPersonalSessions } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 
 /**
@@ -39,10 +38,10 @@ export async function threadAttachedOf(
   db: Database,
   sessionId: string,
 ): Promise<boolean> {
-  const rows = await db
-    .select({ sessionId: threadPersonalSessions.sessionId })
-    .from(threadPersonalSessions)
-    .where(eq(threadPersonalSessions.sessionId, sessionId))
-    .limit(1);
-  return rows.length === 1;
+  const [row] = rowsOf<{ attached: boolean }>(
+    await db.execute(sql`
+      SELECT EXISTS (SELECT 1 FROM thread_personal_sessions p
+        WHERE p.session_id = ${sessionId}::uuid) AS attached`),
+  );
+  return row?.attached === true;
 }

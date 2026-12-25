@@ -1,4 +1,22 @@
-import type { ThreadPostMode } from "./thread-personal-session-store.ts";
+/**
+ * How an attached personal session's posts reach its thread: as they are,
+ * or after its requester reviews them. Changes only from `allow` to `review`.
+ */
+export const THREAD_POST_MODES = ["allow", "review"] as const;
+export type ThreadPostMode = (typeof THREAD_POST_MODES)[number];
+
+type OfChannel = [workspaceId: string, agentId: string, channelId: string];
+
+/**
+ * Has the channel provider asked again about a post's channel; what it says
+ * is kept where the store reads it.
+ */
+export type ThreadPostChannels = {
+  /** Whether another organization shares it. */
+  sharing: { sharingOf(...channel: OfChannel): Promise<unknown> };
+  /** Whether a guest is in it. */
+  guests: { guestsIn(...channel: OfChannel): Promise<unknown> };
+};
 
 /** The call a post is made in: the session and attempt its grant names. */
 export type ThreadPostCall = {

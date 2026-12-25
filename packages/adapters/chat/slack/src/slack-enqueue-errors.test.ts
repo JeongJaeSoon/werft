@@ -138,6 +138,7 @@ async function pass(
     progressLink: async () => null,
     postedCard: async () => null,
     unpromptedRequests: async () => [],
+    unpromptedOwnerRequests: async () => [],
     expireSending: async () => [],
     closeUnaddressed: async () => [],
     closeOverdueHeld: async () => 0,

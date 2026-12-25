@@ -4,8 +4,8 @@ import type {
   UserLocale,
 } from "@werft-ai/contracts";
 import type { StoredSourceSet } from "../../conversations/index.ts";
+import type { ThreadPostMode } from "../../extensions/ports/thread-post-store.ts";
 import type { SurfaceConversationScope } from "../../ports/surface-outbox-store.ts";
-import type { ThreadPostMode } from "./thread-personal-session-store.ts";
 
 /** Where a need or question is, and whose it is. */
 type AskPlace = {

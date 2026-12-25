@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { AccountNeedStore } from "../../../surface/ports/account-need-store.ts";
+import type { AccountNeedStore } from "../../ports/account-need-store.ts";
 import {
   type WerftMcpPart,
   type WerftMcpToolResult,

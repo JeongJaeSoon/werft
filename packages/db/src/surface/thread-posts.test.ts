@@ -60,7 +60,26 @@ beforeAll(async () => {
     "INSERT INTO linked_accounts (id, workspace_id, user_id, provider, external_tenant, external_user_id, verified_via, verified_at) VALUES ($1, $2, $3, 'slack', 'T0ACME', 'U0MINJI', 'slack_oidc', now())",
     [crypto.randomUUID(), WORKSPACE, OWNER],
   );
+  // Slack has read who is in C0ROOM: its one person is a member.
+  await client.query(
+    "INSERT INTO slack_channel_member_cache (installation_id, channel_id, member_ids, fetched_at) VALUES ($1, 'C0ROOM', ARRAY['U0MINJI'], now())",
+    [INSTALL],
+  );
+  await client.query(
+    "INSERT INTO slack_people_kinds (installation_id, slack_user_id, kind, seen_at) VALUES ($1, 'U0MINJI', 'member', now())",
+    [INSTALL],
+  );
+  await client.query(
+    "INSERT INTO slack_people_reads (installation_id, read_at) VALUES ($1, now())",
+    [INSTALL],
+  );
 }, 60_000);
+
+/** What Slack last said the one person in C0ROOM is. */
+const guestInRoom = (guest: boolean) =>
+  client.query("UPDATE slack_people_kinds SET kind = $1", [
+    guest ? "guest" : "member",
+  ]);
 
 afterAll(async () => {
   await client.close();
@@ -152,7 +171,7 @@ const receiptRows = async () =>
 const sha = (text: string) => createHash("sha256").update(text).digest("hex");
 
 describe("a post of a session attached to a thread", () => {
-  test("is one row for that thread, with who posted it and no link, and one receipt that holds no text", async () => {
+  test("is one row for that thread, with no link, and one receipt that holds no text", async () => {
     const of = await session();
     const text = "Your next meeting is the **design review** at 3 pm.";
     expect(await post(of, text)).toBe("posted");
@@ -168,7 +187,7 @@ describe("a post of a session attached to a thread", () => {
         slack_user_id: null,
         session_id: of.sessionId,
         session_link_id: null,
-        body: { text, posted_by: "Minji Kim", locale: "ko" },
+        body: { text, locale: "ko" },
         dedupe_key: `thread_post:C0ROOM:1700000000.000100:${of.sessionId}:${sha(text)}`,
         status: "pending",
       },
@@ -280,20 +299,11 @@ describe("a post of a session attached to a thread", () => {
     expect(await receiptRows()).toEqual([]);
   });
 
-  test("whose requester has no name to post under posts nothing", async () => {
+  test("whose requester has no Slack account in the thread's team any more posts nothing", async () => {
     const of = await session();
-    await client.query("UPDATE users SET display_name = ' ' WHERE id = $1", [
-      OWNER,
-    ]);
-    try {
-      expect(await post(of, "The summary.")).toBe("not_attached");
-      expect(await outboxRows()).toEqual([]);
-    } finally {
-      await client.query(
-        "UPDATE users SET display_name = 'Minji Kim' WHERE id = $1",
-        [OWNER],
-      );
-    }
+    await client.query("UPDATE linked_accounts SET status = 'stale'");
+    expect(await post(of, "The summary.")).toBe("not_attached");
+    expect(await outboxRows()).toEqual([]);
   });
 });
 
@@ -476,7 +486,7 @@ describe("the way a session posts, worked out again at every call", () => {
         session_id: of.sessionId,
         session_link_id: null,
         body: {
-          text: "올리는 방식이 바뀌어 이번 결과는 올리지 않았어요. 다시 부탁하면 검토 뒤 올립니다",
+          text: "올리는 방식이 바뀌어서 이번 답은 올리지 않았어요. 다시 부탁하면 먼저 보여 드릴게요.",
           locale: "ko",
         },
         dedupe_key: `thread_post_unreviewed:${of.sessionId}:${of.attemptId}:1`,
@@ -515,10 +525,9 @@ describe("the way a session posts, worked out again at every call", () => {
     expect(await askedToGoAt(of.attemptId)).not.toBeNull();
   });
 
-  test("a guest who came in turned the attachment to review: the same call posts nothing", async () => {
+  test("its person chose review for another server meanwhile: the same call posts nothing", async () => {
     const of = await session();
     expect(await listed(of)).toBe("allow");
-    // What the turn's start writes on finding a guest in the channel.
     expect(
       await createPostgresThreadPersonalSessionStore(db).stricten(
         of.sessionId as SessionId,
@@ -529,6 +538,24 @@ describe("the way a session posts, worked out again at every call", () => {
 
     expect((await outboxRows()).map((row) => row.kind)).toEqual(["notice"]);
     expect(await askedToGoAt(of.attemptId)).not.toBeNull();
+  });
+
+  test("a guest who came in meanwhile, or whom Slack no longer tells of, stops the same call", async () => {
+    const of = await session();
+    expect(await listed(of)).toBe("allow");
+    try {
+      await guestInRoom(true);
+      expect(await post(of, SECRET_TEXT)).toBe("unreviewed");
+      await guestInRoom(false);
+      await client.exec("DELETE FROM slack_people_reads");
+      expect(await post(of, SECRET_TEXT)).toBe("unreviewed");
+    } finally {
+      await guestInRoom(false);
+      await client.query(
+        "INSERT INTO slack_people_reads (installation_id, read_at) VALUES ($1, now()) ON CONFLICT DO NOTHING",
+        [INSTALL],
+      );
+    }
   });
 
   test("every later call of the turn is refused by its own reading; the line, the receipt and the first time the attempt was asked to go stay one", async () => {
@@ -602,19 +629,6 @@ describe("the way a session posts, worked out again at every call", () => {
 
   test("a session attached to no thread is listed the strict way", async () => {
     expect(await listed(await session(false))).toBe("review");
-  });
-
-  test("a requester with no Slack account linked to the thread's team gets no line, and the call is refused all the same", async () => {
-    const of = await session();
-    await listed(of);
-    await reviewAll(true);
-    await client.query("UPDATE linked_accounts SET status = 'stale'");
-
-    expect(await post(of, SECRET_TEXT)).toBe("unreviewed");
-
-    expect(await outboxRows()).toEqual([]);
-    expect(await receiptRows()).toHaveLength(1);
-    expect(await askedToGoAt(of.attemptId)).not.toBeNull();
   });
 
   test("the line is claimed for the requester alone, in the attachment's thread", async () => {

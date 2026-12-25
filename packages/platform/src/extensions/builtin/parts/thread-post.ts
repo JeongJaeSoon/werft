@@ -1,13 +1,10 @@
 import { z } from "zod";
 import type {
-  ChannelGuestsReadable,
-  ChannelSharingReadable,
-} from "../../../surface/ports/channel-kind-readable.ts";
-import type {
+  ThreadPostChannels,
   ThreadPostOutcome,
   ThreadPostStore,
   ThreadPostTarget,
-} from "../../../surface/ports/thread-post-store.ts";
+} from "../../ports/thread-post-store.ts";
 import {
   type WerftMcpPart,
   type WerftMcpToolResult,
@@ -59,19 +56,17 @@ const said = (outcome: ThreadPostOutcome): WerftMcpToolResult => ({
  */
 export function threadPostPart(deps: {
   posts: ThreadPostStore;
-  /** Asked once about a channel Slack's word on has grown old or never came. */
-  sharing: ChannelSharingReadable;
-  /** Asked before the way a post goes is worked out, so guests are known. */
-  guests: ChannelGuestsReadable;
+  channels: ThreadPostChannels;
 }): WerftMcpPart {
-  // What Slack answers is kept where the store reads it; an answer that does
+  // Guests are asked about before the way a post goes is worked out, sharing
+  // only once Slack's word on it is old or never came. An answer that does
   // not come leaves what is kept, and too old a word is no word.
   const askSlack = async (target: ThreadPostTarget) => {
     const { workspaceId, agentId, channelId, place } = target;
     await Promise.allSettled([
-      deps.guests.guestsIn(workspaceId, agentId, channelId),
+      deps.channels.guests.guestsIn(workspaceId, agentId, channelId),
       ...(place === "unconfirmed" || place === "stale"
-        ? [deps.sharing.sharingOf(workspaceId, agentId, channelId)]
+        ? [deps.channels.sharing.sharingOf(workspaceId, agentId, channelId)]
         : []),
     ]);
   };

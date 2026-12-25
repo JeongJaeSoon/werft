@@ -112,6 +112,9 @@ test("each writer of outbox rows past the store is one of these", () => {
     [`${db}/slack-input-mirrors.ts`]: 1,
     [`${db}/surface-binding-listen.ts`]: 1,
     [`${db}/surface-guest-pause.ts`]: 2,
+    // What a personal session posts to the thread it is attached to, and why
+    // one was held back, to its requester alone.
+    [`${db}/thread-posts.ts`]: 2,
     // Names its session and link.
     [`${db}/wait-notices.ts`]: 1,
   });
@@ -125,9 +128,10 @@ test("each call that writes in Slack is one of these", () => {
   ).toEqual({
     // Alone to the person who wrote or pressed.
     [`${host}/slack/main.ts`]: 1,
-    [`${slack}/slack-account-ask.ts`]: 1,
+    [`${host}/wiring/slack-account-asks.ts`]: 1,
     [`${slack}/slack-app-home.ts`]: 1,
     [`${slack}/slack-emoji-ask.ts`]: 1,
+    [`${slack}/slack-owner-card.ts`]: 3,
     // `postAgentEphemeral` and the post in it, for the callers listed here.
     [`${slack}/slack-sender-name.ts`]: 2,
     // The workspace's own app, to one member of their own account.

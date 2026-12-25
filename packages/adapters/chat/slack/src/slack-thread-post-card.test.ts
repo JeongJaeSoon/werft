@@ -1,10 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import type {
-  SurfaceOutboxEntry,
-  SurfaceOwnerPrompt,
-} from "@werft-ai/platform";
-import { enqueueSlackOwnerPrompts } from "./slack-outbox-enqueue.ts";
-import { slackOutboxGuard } from "./slack-outbox-render.ts";
+import type { ThreadPostHold } from "@werft-ai/platform";
+import { slackAnswerBlocks, slackOutboxGuard } from "./slack-outbox-render.ts";
 import type { SlackPrompt } from "./slack-prompts.ts";
 import {
   slackThreadPostCard,
@@ -12,224 +8,136 @@ import {
   THREAD_POST_REQUEST_TOOL,
 } from "./slack-thread-post-card.ts";
 
-// [Security] An allow of the post tool posts that very input. So the card
-// that carries [Allow] shows the whole text, as written; a text it cannot
-// show whole gets no button and is answered on the web.
+// An allow of the post tool posts that very input. So the card that carries
+// [Post to thread] shows the whole post, as the thread would; a post it
+// cannot show whole gets no such button and is answered on the web.
 
-const SESSION = "019a0000-0000-7000-8000-0000000000a5";
+const SESSION = crypto.randomUUID();
 const VALUE = JSON.stringify({ s: SESSION, r: "toolu_1" });
 const WEB = `https://console.example/sessions/${SESSION}`;
+const REASON = "Names a person's salary";
+const { guard } = slackOutboxGuard({
+  kind: "notice",
+  channelId: "C0ROOM",
+  conversationScope: null,
+});
 
 const asked = (
   input: unknown,
   over: Partial<Extract<SlackPrompt, { kind: "permission" }>> = {},
-  // Held by auto mode's classifier, or asked as any tool is.
-  held = true,
 ): SlackPrompt => ({
   kind: "permission",
   sessionId: SESSION,
   requestId: "toolu_1",
-  tool: "mcp__werft__post_to_thread",
+  tool: THREAD_POST_REQUEST_TOOL,
   input,
   context: {},
-  ...(held
-    ? { classifier: { verdict: "blocked", reason: "Names a person's salary" } }
-    : {}),
+  classifier: { verdict: "blocked", reason: REASON },
   expiresAt: "2026-11-03T00:00:00Z",
   ...over,
 });
-const options = {
-  locale: "en",
-  requesterSlackUserId: "U0OWNER",
-  linkUrl: WEB,
-} as const;
 
-type Block = {
-  type: string;
-  text?: { type: string; text: string };
-  elements?: { action_id?: string; url?: string; text?: unknown }[];
-};
+type Element = { action_id?: string; url?: string; value?: string };
+type Block = { type: string; elements?: Element[] };
+
 const cardOf = (
   prompt: SlackPrompt,
-  given: Parameters<typeof slackThreadPostCard>[1] = options,
+  over: Partial<Parameters<typeof slackThreadPostCard>[1]> = {},
 ) => {
-  const card = slackThreadPostCard(prompt, given);
+  const card = slackThreadPostCard(prompt, {
+    locale: "ko",
+    hold: "sensitive",
+    linkUrl: WEB,
+    guard,
+    ...over,
+  });
   if (card === null) throw new Error("no card");
   const blocks = card.blocks as Block[];
+  const dividers = blocks.flatMap(({ type }, at) =>
+    type === "divider" ? [at] : [],
+  );
+  const elements = blocks
+    .filter((block) => block.type === "actions")
+    .flatMap((block) => block.elements ?? []);
   return {
-    card,
-    blocks,
-    /** The plain texts between the label and what follows the post's text. */
-    shown: blocks
-      .filter((block) => block.text?.type === "plain_text")
-      .map((block) => block.text?.text),
-    actions: blocks
-      .filter((block) => block.type === "actions")
-      .flatMap((block) => block.elements ?? [])
-      .map((element) => element.action_id),
+    ...card,
+    /** The post, between the card's two lines. */
+    shown: blocks.slice((dividers[0] ?? 0) + 1, dividers[1] ?? 0),
+    elements,
+    actions: elements.map((element) => element.action_id),
   };
 };
+
+const ANSWERED_HERE = [
+  "thread_post.allow",
+  "thread_post.deny",
+  "thread_post.open",
+];
+const ON_THE_WEB = ["thread_post.open"];
 
 describe("the card of a call of the post tool", () => {
   test("names the tool as a request names it", () => {
     expect(THREAD_POST_REQUEST_TOOL).toBe("mcp__werft__post_to_thread");
   });
 
-  test("shows the whole text over [Allow] and [Deny], with why auto mode held it", () => {
-    const text = "Dana's offer:\n- base 180k\n- start in March";
-    const { card } = cardOf(asked({ text }));
-    expect(card.blocks).toEqual([
-      {
-        type: "section",
-        text: {
-          type: "mrkdwn",
-          text: "<@U0OWNER> *Auto mode blocked a tool call*",
-        },
-      },
-      {
-        type: "section",
-        text: {
-          type: "plain_text",
-          text: "Text to post to the thread",
-          emoji: false,
-        },
-      },
-      { type: "section", text: { type: "plain_text", text, emoji: false } },
-      {
-        type: "section",
-        text: {
-          type: "plain_text",
-          text: "Auto mode's reason: Names a person's salary",
-          emoji: false,
-        },
-      },
-      {
-        type: "context",
-        elements: [
-          {
-            type: "plain_text",
-            text: "If allowed, the agent may run the same call once more in this turn",
-            emoji: false,
-          },
-        ],
-      },
-      {
-        type: "actions",
-        elements: [
-          {
-            type: "button",
-            action_id: "permission.allow",
-            text: { type: "plain_text", text: "Allow", emoji: false },
-            value: VALUE,
-            style: "primary",
-          },
-          {
-            type: "button",
-            action_id: "permission.deny",
-            text: { type: "plain_text", text: "Deny", emoji: false },
-            value: VALUE,
-            style: "danger",
-          },
-        ],
-      },
-      {
-        type: "context",
-        block_id: "prompt.meta",
-        elements: [
-          {
-            type: "mrkdwn",
-            text: `Expires at <!date^1793664000^{date_short_pretty} {time}|2026-11-03T00:00:00Z> if no one answers · <${WEB}|Open on the web>`,
-          },
-        ],
-      },
+  test("shows the post as the thread would, over the buttons that answer it", () => {
+    const text = "*Dana's offer*\n- base 180k\n- start in March";
+    const { shown, elements, actions } = cardOf(asked({ text }));
+    expect(shown).toEqual(slackAnswerBlocks({ text }, guard) as Block[]);
+    expect(actions).toEqual(ANSWERED_HERE);
+    expect(elements.map(({ value }) => value)).toEqual([
+      VALUE,
+      VALUE,
+      undefined,
     ]);
+    expect(elements[2]?.url).toBe(WEB);
   });
 
-  test("carries a long text whole, in pieces cut at line ends, up to its limit", () => {
-    expect(THREAD_POST_CARD_TEXT_MAX).toBe(12_000);
-    const line = `${"x".repeat(99)}\n`;
-    const text = line.repeat(120).slice(0, -1);
-    expect(text).toHaveLength(11_999);
-    const { shown, actions } = cardOf(asked({ text }));
-    const pieces = shown.slice(1, -1);
-    expect(pieces.length).toBe(4);
-    expect(pieces.join("\n")).toBe(text);
-    expect(actions).toEqual(["permission.allow", "permission.deny"]);
-    // A text with no line end to cut at is cut where a piece is full.
-    const solid = "y".repeat(12_000);
-    const whole = cardOf(asked({ text: solid }));
-    expect(whole.shown.slice(1, -1).join("")).toBe(solid);
-    expect(whole.actions).toEqual(["permission.allow", "permission.deny"]);
-  });
+  test.each([
+    ["sensitive", "민감해 보여서 먼저 보여 드려요."],
+    ["guest", "게스트가 있는 채널이라 먼저 보여 드려요."],
+    ["admin", "워크스페이스 설정에 따라 먼저 보여 드려요."],
+    ["chosen", "올리기 전에 먼저 보여 드려요."],
+  ] as [ThreadPostHold, string][])(
+    "says in a fixed line why it is shown first (%s), never in the classifier's words",
+    (hold, why) => {
+      const card = cardOf(asked({ text: "The summary." }), { hold });
+      expect(card.text).toBe(`이 답을 스레드에 올릴까요?\n${why}`);
+      expect(JSON.stringify(card)).not.toContain(REASON);
+    },
+  );
 
-  test("a text past what the card carries gets no button: it is answered on the web, where all of it is shown", () => {
-    const { blocks, shown, actions } = cardOf(
-      asked({ text: "y".repeat(12_001) }),
+  test("says who reads it once it is posted", () => {
+    expect(JSON.stringify(cardOf(asked({ text: "x" })).blocks)).toContain(
+      "Werft 웹에서도 이 에이전트를 쓸 수 있는 사람이 봅니다",
     );
-    expect(actions).toEqual(["prompt.open_web"]);
-    expect(shown).toEqual([
-      "Text to post to the thread",
-      "This text is too long, or cannot be shown here as it is, to answer in Slack. Read the whole text on the web and answer there",
-      "Auto mode's reason: Names a person's salary",
-    ]);
-    expect(JSON.stringify(blocks)).not.toContain("yyyy");
+  });
+
+  test("carries a long post whole up to its limit, and past it sends its person to the web", () => {
+    const text = "글".repeat(THREAD_POST_CARD_TEXT_MAX);
+    const whole = cardOf(asked({ text }));
+    expect(JSON.stringify(whole.shown).match(/글/g)).toHaveLength(text.length);
+    expect(whole.actions).toEqual(ANSWERED_HERE);
+    const long = cardOf(asked({ text: `${text}글` }));
+    expect(long.actions).toEqual(ON_THE_WEB);
+    expect(JSON.stringify(long.blocks)).not.toContain("글글");
+  });
+
+  test("with no safe link to the web, a post it cannot show has no button at all", () => {
+    const text = "y".repeat(THREAD_POST_CARD_TEXT_MAX + 1);
     expect(
-      blocks.find((block) => block.type === "actions")?.elements?.[0]?.url,
-    ).toBe(WEB);
+      cardOf(asked({ text }), { linkUrl: "javascript:alert(1)" }).actions,
+    ).toEqual([]);
   });
 
-  test("with no safe link to the web, such a card has no button at all", () => {
-    const { actions } = cardOf(asked({ text: "y".repeat(12_001) }), {
-      ...options,
-      linkUrl: "javascript:alert(1)",
-    });
-    expect(actions).toEqual([]);
-  });
-
-  test("a text the guard would change is not shown as something else under [Allow]", () => {
-    const { guard } = slackOutboxGuard({
-      kind: "notice",
-      channelId: "C0ROOM",
-      conversationScope: null,
-    });
+  test("a mention the post would lose is not in the card either", () => {
     const text = "Heads up <!channel>: the numbers are in";
-    expect(guard(text)).not.toBe(text);
-    const { actions, blocks } = cardOf(asked({ text }), { ...options, guard });
-    expect(actions).toEqual(["prompt.open_web"]);
-    expect(JSON.stringify(blocks)).not.toContain("the numbers are in");
-    // The same guard leaves a plain text alone, and its card has the buttons.
-    expect(
-      cardOf(asked({ text: "The numbers are in" }), { ...options, guard })
-        .actions,
-    ).toEqual(["permission.allow", "permission.deny"]);
+    const { shown } = cardOf(asked({ text }));
+    expect(shown).toEqual(slackAnswerBlocks({ text: guard(text) }) as Block[]);
+    expect(JSON.stringify(shown)).not.toContain("<!channel>");
   });
 
-  test("a text the guard changes only as a whole, or only once it is cut into pieces, gets no button either", () => {
-    const { guard } = slackOutboxGuard({
-      kind: "notice",
-      channelId: "C0ROOM",
-      conversationScope: null,
-    });
-    // A mention the cut between two pieces runs through: each piece reads
-    // as written, and the post, which goes whole, would lose the mention.
-    const across = `${"y".repeat(2995)}<!channel> tail`;
-    expect(guard(across)).not.toBe(across);
-    expect(guard(across.slice(0, 3000))).toBe(across.slice(0, 3000));
-    expect(guard(across.slice(3000))).toBe(across.slice(3000));
-    expect(
-      cardOf(asked({ text: across }), { ...options, guard }).actions,
-    ).toEqual(["prompt.open_web"]);
-    // Words that are a mention only at the head of a piece: the post keeps
-    // them, and the card would show the piece without them.
-    const cut = `${"y".repeat(3000)}@here now`;
-    expect(guard(cut)).toBe(cut);
-    expect(guard(cut.slice(3000))).not.toBe(cut.slice(3000));
-    expect(cardOf(asked({ text: cut }), { ...options, guard }).actions).toEqual(
-      ["prompt.open_web"],
-    );
-  });
-
-  test("an input that is not one text gets no button", () => {
+  test("an input that is not one text gets no button to post it", () => {
     for (const input of [
       {},
       { text: 7 },
@@ -238,42 +146,32 @@ describe("the card of a call of the post tool", () => {
       null,
       { text: "  \n " },
     ]) {
-      expect(cardOf(asked(input)).actions).toEqual(["prompt.open_web"]);
+      expect(cardOf(asked(input)).actions).toEqual(ON_THE_WEB);
     }
   });
 
   test("is never allowed for the session, whatever the run offers to keep", () => {
-    const { actions, blocks } = cardOf(
+    const { actions } = cardOf(
       asked(
         { text: "The summary." },
-        { rememberOffer: [{ toolName: "mcp__werft__post_to_thread" }] },
-        false,
+        { rememberOffer: [{ toolName: THREAD_POST_REQUEST_TOOL }] },
       ),
     );
-    expect(actions).toEqual(["permission.allow", "permission.deny"]);
-    expect(blocks[0]?.text?.text).toBe(
-      "<@U0OWNER> *A tool needs your permission*",
-    );
-    // Nor the line that says what an allow for the session would keep.
-    expect(blocks.map((block) => block.type)).toEqual([
-      "section",
-      "section",
-      "section",
-      "actions",
-      "context",
-    ]);
+    expect(actions).toEqual(ANSWERED_HERE);
   });
 
   test("is the post tool's alone: any other request keeps its own card", () => {
-    expect(
-      slackThreadPostCard(asked({ text: "x" }, { tool: "Bash" }), options),
-    ).toBeNull();
-    expect(
-      slackThreadPostCard(
-        asked({ text: "x" }, { tool: "mcp__docs__post_to_thread" }),
-        options,
-      ),
-    ).toBeNull();
+    const options = {
+      locale: "ko",
+      hold: "sensitive",
+      linkUrl: WEB,
+      guard,
+    } as const;
+    for (const tool of ["Bash", "mcp__docs__post_to_thread"]) {
+      expect(
+        slackThreadPostCard(asked({ text: "x" }, { tool }), options),
+      ).toBeNull();
+    }
     expect(
       slackThreadPostCard(
         {
@@ -286,81 +184,5 @@ describe("the card of a call of the post tool", () => {
         options,
       ),
     ).toBeNull();
-  });
-});
-
-describe("an attached session's card for the post tool, as it is enqueued", () => {
-  const owned = (tool: string, input: unknown): SurfaceOwnerPrompt => ({
-    sessionId: SESSION,
-    workspaceId: "workspace-1",
-    agentId: "agent-1",
-    slackAppId: "app-1",
-    installationId: "installation-1",
-    channelId: "C0ROOM",
-    threadTs: "100.000100",
-    locale: "en",
-    sources: null,
-    sourcesTurn: null,
-    requesterSlackUserId: "U0OWNER",
-    prompt: {
-      kind: "permission",
-      requestId: "toolu_1",
-      tool,
-      input,
-      context: {},
-      classifier: { verdict: "blocked", reason: "Names a person's salary" },
-      expiresAt: "2026-11-03T00:00:00Z",
-    },
-  });
-  async function rowOf(prompt: SurfaceOwnerPrompt) {
-    const rows: SurfaceOutboxEntry[] = [];
-    await enqueueSlackOwnerPrompts({
-      outbox: {
-        unpromptedOwnerRequests: async () => [prompt],
-        enqueue: async (entry) => {
-          rows.push(entry);
-          return "enqueued";
-        },
-      },
-      consoleOrigin: "https://console.example",
-      limit: 10,
-    });
-    const [row] = rows;
-    if (row === undefined) throw new Error("no row");
-    return {
-      row,
-      actions: (row.body.blocks as Block[])
-        .filter((block) => block.type === "actions")
-        .flatMap((block) => block.elements ?? [])
-        .map((element) => element.action_id),
-    };
-  }
-
-  test("goes to its requester alone with the whole text, and with no button when the text is too long", async () => {
-    const short = await rowOf(
-      owned("mcp__werft__post_to_thread", { text: "The summary." }),
-    );
-    expect([short.row.kind, short.row.surfaceUserId]).toEqual([
-      "notice",
-      "U0OWNER",
-    ]);
-    expect(short.row.body).not.toHaveProperty("thread_if_refused");
-    expect(short.actions).toEqual(["permission.allow", "permission.deny"]);
-    expect(JSON.stringify(short.row.body.blocks)).toContain(
-      "Text to post to the thread",
-    );
-    const long = await rowOf(
-      owned("mcp__werft__post_to_thread", { text: "y".repeat(12_001) }),
-    );
-    expect(long.actions).toEqual(["prompt.open_web"]);
-    expect(long.row.surfaceUserId).toBe("U0OWNER");
-  });
-
-  test("any other tool's card is the one it was", async () => {
-    const other = await rowOf(owned("Bash", { command: "ls" }));
-    expect(other.actions).toEqual(["permission.allow", "permission.deny"]);
-    expect(JSON.stringify(other.row.body.blocks)).not.toContain(
-      "Text to post to the thread",
-    );
   });
 });

@@ -46,6 +46,7 @@ const LINE: Partial<Record<SurfaceOutboxKind, boolean>> = {
   finish_dm: false,
   look_around_post: true,
   look_around_proposal: true,
+  thread_post: true,
   // Werft's own lines, shown grey with no AI line.
   notice: false,
   failure_notice: false,
@@ -258,7 +259,11 @@ describe("the AI line on outbox rows", () => {
   const post = answerOf(false, 12_000);
   // Only an answer is long enough for sections; every other kind goes
   // through the same cut, so short text covers its line.
-  const LONG = new Set<SurfaceOutboxKind>(["reply", "conversation_reply"]);
+  const LONG = new Set<SurfaceOutboxKind>([
+    "reply",
+    "conversation_reply",
+    "thread_post",
+  ]);
   const brief = fc
     .array(
       fc.oneof(

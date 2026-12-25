@@ -8,10 +8,8 @@ import type {
 import { createRowDelivery } from "./outbox-delivery.ts";
 import type { SlackBotSender, SlackSendResponse } from "./slack-config-api.ts";
 import { drainSlackOutbox } from "./slack-outbox.ts";
-import {
-  enqueueSlackOwnerPrompts,
-  enqueueSlackPrompts,
-} from "./slack-outbox-enqueue.ts";
+import { enqueueSlackPrompts } from "./slack-outbox-enqueue.ts";
+import { enqueueSlackOwnerPrompts } from "./slack-owner-prompts.ts";
 
 // A personal session attached to a thread has no link: its card goes to its
 // requester alone, as the card a linked thread would get, and never to the
@@ -32,6 +30,7 @@ const owned: SurfaceOwnerPrompt = {
   sources: null,
   sourcesTurn: null,
   requesterSlackUserId: "U0OWNER",
+  hold: "sensitive",
   prompt: {
     kind: "permission",
     requestId: "toolu_1",
@@ -83,7 +82,7 @@ describe("an attached session's card", () => {
     });
     expect(row?.body).not.toHaveProperty("thread_if_refused");
     expect(row?.body).not.toHaveProperty("mention_user_ids");
-    expect(row?.body.link_url).toBe(
+    expect(JSON.stringify(row?.body.blocks)).toContain(
       `https://console.example/sessions/${SESSION}`,
     );
   });
@@ -126,6 +125,7 @@ describe("the drain sending an attached session's card", () => {
     const outbox = {
       enqueue: async () => "enqueued",
       readerLocale: async () => null,
+      closeFinishedLinks: async () => 0,
       advanceAnswered: async () => 0,
       unpostedInstructions: async () => [],
       unmirroredInputs: async () => [],
@@ -170,6 +170,7 @@ describe("the drain sending an attached session's card", () => {
         botToken,
         consoleOrigin: "https://console.example",
       }),
+      sharingOf: async () => "internal",
       logger: { info: () => {}, warn: () => {} },
       consoleOrigin: "https://console.example",
       batchSize: 10,

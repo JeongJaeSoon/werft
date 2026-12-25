@@ -138,6 +138,31 @@ async function attachedSession(): Promise<string> {
     email: `${requesterUserId}@example.invalid`,
     displayName: "Minji Kim",
   });
+  await db.insert(schema.linkedAccounts).values({
+    id: randomUUID(),
+    workspaceId,
+    userId: requesterUserId,
+    provider: "slack",
+    externalTenant: "T0ACME",
+    externalUserId: "U0MINJI",
+    verifiedVia: "slack_oidc",
+    verifiedAt: new Date(),
+  });
+  // Slack has read who is in the channel: its one person is a member.
+  const readAt = new Date();
+  await db.insert(schema.slackPeopleKinds).values({
+    installationId,
+    slackUserId: "U0MINJI",
+    kind: "member",
+    seenAt: readAt,
+  });
+  await db.insert(schema.slackPeopleReads).values({ installationId, readAt });
+  await db.insert(schema.slackChannelMemberCache).values({
+    installationId,
+    channelId: "C0ROOM",
+    memberIds: ["U0MINJI"],
+    fetchedAt: readAt,
+  });
   await db.insert(schema.threadPersonalSessions).values({
     sessionId,
     ...agent,
@@ -303,7 +328,7 @@ describe("an attempt whose engine listed the post tool as allowed, refused a pos
     expect(await listed(second.worker)).toBe("review");
     expect((await poll(second.worker)).input).toMatchObject({
       turn_id: "2",
-      message: "post it again",
+      message: expect.stringMatching(/post it again$/),
     });
     // Its person was asked, so its call posts.
     expect(await post(second.worker, "The result.")).toBe("posted");
@@ -400,7 +425,7 @@ describe("an attempt that lost its session", () => {
     const next = await poll(second.worker);
     expect(next.input).toMatchObject({
       turn_id: "2",
-      message: "and tomorrow?",
+      message: expect.stringMatching(/and tomorrow\?$/),
     });
     expect("draining" in next).toBe(false);
   });

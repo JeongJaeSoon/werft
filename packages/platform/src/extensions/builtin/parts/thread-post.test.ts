@@ -2,12 +2,8 @@ import { describe, expect, test } from "bun:test";
 import type {
   ThreadPostOutcome,
   ThreadPostTarget,
-} from "../../../surface/ports/thread-post-store.ts";
-import {
-  createWerftMcpServer,
-  werftMcpJudgedToolNames,
-  werftMcpToolNames,
-} from "../server.ts";
+} from "../../ports/thread-post-store.ts";
+import { createWerftMcpServer, werftMcpToolNames } from "../server.ts";
 import { guidePart } from "./guide.ts";
 import {
   THREAD_POST_TEXT_MAX,
@@ -35,6 +31,7 @@ function posting(
 ) {
   const posted: unknown[] = [];
   const asked: unknown[] = [];
+  const guestsAsked: unknown[] = [];
   const listedFor: unknown[] = [];
   const faults: unknown[] = [];
   const part = threadPostPart({
@@ -50,10 +47,18 @@ function posting(
         return options.outcome ?? "posted";
       },
     },
-    sharing: {
-      sharingOf: async (...of) => {
-        asked.push(of);
-        return (options.sharing ?? (async () => "internal"))();
+    channels: {
+      sharing: {
+        sharingOf: async (...of) => {
+          asked.push(of);
+          return (options.sharing ?? (async () => "internal"))();
+        },
+      },
+      guests: {
+        guestsIn: async (...of) => {
+          guestsAsked.push(of);
+          return "absent";
+        },
       },
     },
   });
@@ -73,6 +78,7 @@ function posting(
     const {
       description: _,
       inputSchema: __,
+      annotations: ___,
       ...rest
     } = listed.result.tools.find(
       (tool) => tool.name === THREAD_POST_TOOL,
@@ -97,7 +103,17 @@ function posting(
         };
       }
     ).result;
-  return { part, handle, call, entry, posted, asked, listedFor, faults };
+  return {
+    part,
+    handle,
+    call,
+    entry,
+    posted,
+    asked,
+    guestsAsked,
+    listedFor,
+    faults,
+  };
 }
 
 // [Security] While a session posts after its requester's review, the engine
@@ -155,7 +171,6 @@ describe("the post tool as an engine lists it", () => {
 describe("the post tool of the werft server", () => {
   test("is judged: no claim trusts it, and it is not listed as read-only", async () => {
     const parts = [guidePart({ version: "v1" }), posting().part];
-    expect(werftMcpJudgedToolNames(parts)).toEqual(["post_to_thread"]);
     expect(werftMcpToolNames(parts)).toEqual(["read_skill"]);
     const handle = createWerftMcpServer({ parts, version: "v1" });
     const listed = (await handle(
@@ -167,7 +182,7 @@ describe("the post tool of the werft server", () => {
       listed.result.tools.map((tool) => [tool.name, tool.annotations]),
     ).toEqual([
       ["read_skill", { readOnlyHint: true }],
-      ["post_to_thread", undefined],
+      ["post_to_thread", { readOnlyHint: false }],
     ]);
   });
 
@@ -215,18 +230,24 @@ describe("the post tool of the werft server", () => {
   });
 
   test("a session attached to no thread posts nothing", async () => {
-    const { call, posted, asked } = posting({ target: null });
-    expect(await call({ text: "hello" })).toEqual({
-      isError: true,
-      content: [
-        {
-          type: "text",
-          text: "Not posted: this session is attached to no thread to post to.",
-        },
-      ],
-    });
-    expect(posted).toEqual([]);
-    expect(asked).toEqual([]);
+    const { call, handle, posted, asked } = posting({ target: null });
+    // It finds no such tool, in the list or by name.
+    const listed = (await handle(
+      GRANT,
+      { jsonrpc: "2.0", id: 1, method: "tools/list" },
+      "req-1",
+    )) as { result: { tools: unknown[] } };
+    expect(listed.result.tools).toEqual([]);
+    expect(await call({ text: "hello" })).toBeUndefined();
+    expect([...posted, ...asked]).toEqual([]);
+  });
+
+  test("asks Slack who is in the channel before the way it posts is worked out, as it is listed and at every call", async () => {
+    const { call, entry, guestsAsked } = posting();
+    await entry();
+    await call({ text: "one" });
+    await call({ text: "two" });
+    expect(guestsAsked).toEqual(Array(3).fill(["ws-1", "agent-1", "C0ROOM"]));
   });
 
   for (const place of ["unconfirmed", "stale"] as const) {

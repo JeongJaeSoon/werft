@@ -1,12 +1,12 @@
 import {
   brandedUserIdSchema,
-  type McpAskChoice,
   parseAgentId,
   parseUserId,
   parseWorkspaceId,
 } from "@werft-ai/contracts";
 import {
   MCP_ACCOUNT_ASK_OPEN_FOR_MS,
+  type McpAccountAskForPress,
   type McpAccountAskStore,
 } from "@werft-ai/platform";
 import { and, eq, gt, isNull, lte, sql } from "drizzle-orm";
@@ -16,6 +16,8 @@ import { mcpAccountAsks, turns, workspaceMcpServers } from "../../schema.ts";
 import { notDeleted } from "../../soft-delete.ts";
 
 const asks = mcpAccountAsks;
+
+type McpAskChoice = McpAccountAskForPress["offered"][number];
 
 const OPEN_UNTIL = sql`${DB_NOW} + make_interval(secs => ${MCP_ACCOUNT_ASK_OPEN_FOR_MS / 1000})`;
 
