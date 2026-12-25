@@ -61,8 +61,8 @@ export const agentHandoffs = pgTable(
     giverSourceTs: text("giver_source_ts"),
     // Whose main conversation the receiver's session is listed under.
     conversationId: uuid("conversation_id"),
-    // Who may see work begun in the conversation; a session's own shares
-    // are read when the receiver's session opens.
+    // Who may see work begun in the conversation; where a session was asked
+    // for and its share are read when the receiver's session opens.
     shareScope: text("share_scope").$type<"private" | "private_channel">(),
     // Set when the giver's turn was told of other channels: the receiver's
     // session is closed to guests from its start.

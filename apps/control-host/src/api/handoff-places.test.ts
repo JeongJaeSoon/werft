@@ -22,6 +22,7 @@ import {
   createPostgresSlackSourceMarkStore,
   createPostgresSurfaceBindingStore,
   type Database,
+  sessionShares,
   sessions,
   slackInstallations,
   surfaceBindings,
@@ -46,6 +47,7 @@ import {
   handoffRow,
   handoffSessions,
   handoffWorld,
+  makeReceiverPrivate,
   passOf,
   receiverSessionOf,
   talkOf,
@@ -247,6 +249,54 @@ describe("who sees the receiver's session", () => {
     expect(await seen(world.giverSessionId, other)).toBe(false);
     expect(await seen(sessionId, other)).toBe(false);
     expect(await seen(sessionId, world.asker)).toBe(true);
+  });
+
+  /** Work handed on in a session that a conversation there asked for. */
+  async function openedFrom(kind: "public_channel" | "private_channel") {
+    const conversationId = await placeOf(kind);
+    await db
+      .update(sessions)
+      .set({ parentConversationId: conversationId })
+      .where(eq(sessions.id, world.giverSessionId));
+    if (kind === "private_channel") {
+      await db
+        .insert(sessionShares)
+        .values({
+          sessionId: world.giverSessionId,
+          ownerId: world.workspaceId,
+          workspaceId: world.workspaceId,
+          scope: kind,
+        })
+        .onConflictDoUpdate({
+          target: sessionShares.sessionId,
+          set: { scope: kind },
+        });
+    }
+    const id = await handIn(db, world);
+    await pass();
+    return receiverSessionOf(db, id);
+  }
+
+  test("one of a session of a public channel is seen by whoever may use both agents", async () => {
+    // Outside both agents, which everyone may use.
+    const other = await person(db, world.workspaceId, "member");
+    const sessionId = await openedFrom("public_channel");
+    expect(await seen(world.giverSessionId, other)).toBe(true);
+    expect(await seen(sessionId, other)).toBe(true);
+    await makeReceiverPrivate(db, world);
+    expect(await seen(world.giverSessionId, other)).toBe(true);
+    expect(await seen(sessionId, other)).toBe(false);
+  });
+
+  test("one of a session of a private channel is its members' of now", async () => {
+    const other = await colleague();
+    inChannel.add(idOf(world.asker));
+    const sessionId = await openedFrom("private_channel");
+    expect(await seen(sessionId, other)).toBe(false);
+    inChannel.add(idOf(other));
+    expect(await seen(sessionId, other)).toBe(true);
+    inChannel.delete(idOf(other));
+    expect(await seen(sessionId, other)).toBe(false);
   });
 });
 

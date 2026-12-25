@@ -32,6 +32,7 @@ import {
   agentHandoffs,
   agents,
   handoffMessages,
+  sessionShares,
   sessions,
   turns,
 } from "../schema.ts";
@@ -285,6 +286,8 @@ export function createPostgresHandoffStore(
           giverAgentName: giverName,
           request: handoffMessages.body,
           sources: handoffMessages.sources,
+          giverConversationId: sessions.parentConversationId,
+          giverScope: sessionShares.scope,
         })
         .from(agentHandoffs)
         .innerJoin(
@@ -294,17 +297,27 @@ export function createPostgresHandoffStore(
             eq(handoffMessages.kind, "request"),
           ),
         )
+        .leftJoin(sessions, eq(sessions.id, agentHandoffs.giverSessionId))
+        .leftJoin(sessionShares, eq(sessionShares.sessionId, sessions.id))
         .where(inArray(agentHandoffs.id, claimed));
       return rows.map(
-        ({ handoff, ...rest }): HandoffToOpen => ({
+        ({
+          handoff,
+          giverConversationId,
+          giverScope,
+          ...rest
+        }): HandoffToOpen => ({
           ...rest,
           id: handoff.id,
           workspaceId: handoff.workspaceId,
           receiverAgentId: handoff.receiverAgentId,
           asker: askerOf(handoff),
           title: handoff.title,
-          conversationId: handoff.conversationId,
-          shareScope: handoff.shareScope,
+          // Work of a session answers where that session was asked for. Any
+          // other share of the giver's is asked at each read.
+          conversationId: handoff.conversationId ?? giverConversationId,
+          shareScope:
+            giverScope === "private_channel" ? giverScope : handoff.shareScope,
           toldChannels: handoff.toldChannels,
         }),
       );
