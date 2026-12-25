@@ -1,82 +1,80 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { generateDrizzleJson, generateMigration } from "drizzle-kit/api";
-import { readJournal, snapshotFile } from "./migration-journal.ts";
+import {
+  type JournalEntry,
+  readJournal,
+  stamp,
+  stampOf,
+} from "./migration-journal.ts";
 
-// Only the newest entry keeps a snapshot: migrate reads the journal and the
-// SQL, and the next `drizzle-kit generate` diffs against that one file.
-//
-// Parallel branches each generate a migration on the main they started from.
-// Merging one without regenerating it on top of the other leaves two snapshots,
-// or one that misses the other's tables, so the next `drizzle-kit generate`
-// either aborts on a prevId collision (with exit code 0) or re-emits the other
-// branch's DDL. None of that fails a migrate, so it is checked here.
+/** The last migration that has a number; every later one is named by its time. */
+export const LAST_NUMBERED = "0727_slack_outbox_row_errors";
 
-/** Every way the folder disagrees with itself or with `schema`; empty when sound. */
-export async function migrationFolderProblems(
+const ADD = "make one with `bun run --cwd packages/db db:generate`";
+
+/** Every way the migrations folder disagrees with itself; empty when sound. */
+export function migrationFolderProblems(
   folder: string,
-  schema: Record<string, unknown>,
-): Promise<string[]> {
-  const entries = readJournal(folder);
+  now = new Date(),
+): string[] {
   const problems: string[] = [];
-
-  const tags = entries.map(({ tag }) => tag);
-  const sqlFiles = readdirSync(folder)
-    .filter((name) => name.endsWith(".sql"))
-    .map((name) => name.slice(0, -".sql".length));
-  const snapshotFiles = readdirSync(join(folder, "meta")).filter((name) =>
-    name.endsWith("_snapshot.json"),
-  );
-  for (const name of sqlFiles.filter((name) => !tags.includes(name))) {
-    problems.push(`${name}.sql has no journal entry`);
-  }
-  const newestTag = tags.at(-1);
-  const newestSnapshot = newestTag && snapshotFile(newestTag);
-  for (const name of snapshotFiles.filter((name) => name !== newestSnapshot)) {
+  const entries = readJournal(folder);
+  const files = readdirSync(folder)
+    .filter((file) => file.endsWith(".sql"))
+    .map((file) => file.slice(0, -".sql".length));
+  const listed = new Set(entries.map(({ tag }) => tag));
+  for (const tag of files.filter((tag) => !listed.has(tag))) {
     problems.push(
-      `meta/${name} is not the newest journal entry's snapshot; only that one is kept`,
+      `${tag}.sql: its name does not start with a time, and the numbered list is closed; ${ADD}`,
     );
   }
-  if (newestSnapshot && !snapshotFiles.includes(newestSnapshot)) {
-    problems.push(`${newestTag}: meta/${newestSnapshot} is missing`);
+  for (const file of readdirSync(join(folder, "meta"))) {
+    if (file !== "_journal.json") {
+      problems.push(`meta/${file}: nothing reads it; ${ADD}`);
+    }
   }
 
+  const { entries: numbered } = JSON.parse(
+    readFileSync(join(folder, "meta/_journal.json"), "utf8"),
+  ) as { entries: JournalEntry[] };
+  const last = numbered.at(-1);
+  if (last?.tag !== LAST_NUMBERED) {
+    problems.push(
+      `meta/_journal.json ends at ${last?.tag}, not at ${LAST_NUMBERED}: the numbered list is closed; ${ADD}`,
+    );
+  }
   entries.forEach((entry, index) => {
     const previous = entries[index - 1];
-    if (entry.tag.slice(0, 4) !== String(entry.idx).padStart(4, "0")) {
-      problems.push(
-        `${entry.tag}: file prefix does not match idx ${entry.idx}`,
-      );
-    }
-    if (previous && entry.idx <= previous.idx) {
-      problems.push(`${entry.tag}: idx is not above ${previous.tag}`);
-    }
-    // Drizzle applies by `when` and skips anything older than the newest
-    // applied row, so a stale `when` is silently never applied.
-    if (previous && entry.when <= previous.when) {
-      problems.push(`${entry.tag}: when is not after ${previous.tag}`);
-    }
-    if (!sqlFiles.includes(entry.tag)) {
+    if (!files.includes(entry.tag)) {
       problems.push(`${entry.tag}: sql file is missing`);
     }
+    // A build of the last numbered release takes the applied rows in the order
+    // of their times, its own first, so no later migration may sort among them.
+    if (previous && entry.when <= previous.when) {
+      problems.push(
+        `${entry.tag}: its time is not after ${previous.tag}'s; ${restamp(entry.tag, now)}`,
+      );
+    }
+    const time = stampOf(entry.tag);
+    if (time === undefined) return;
+    if (!/^\d{14}_[a-z0-9_]+$/.test(entry.tag)) {
+      problems.push(
+        `${entry.tag}: a name is a time and then lower-case letters, digits and _`,
+      );
+    }
+    if (stamp(new Date(time)) !== entry.tag.slice(0, 14)) {
+      problems.push(`${entry.tag}: starts with a time that does not exist`);
+    } else if (time > now.getTime()) {
+      problems.push(
+        `${entry.tag}: its time has not come yet; ${restamp(entry.tag, now)}`,
+      );
+    }
   });
-  if (problems.length > 0 || !newestSnapshot) {
-    return problems;
-  }
-
-  // generateMigration types its inputs as the exported snapshot shape; the
-  // file on disk is exactly that shape.
-  const newest = JSON.parse(
-    readFileSync(join(folder, "meta", newestSnapshot), "utf8"),
-  ) as Parameters<typeof generateMigration>[0];
-  const pending = await generateMigration(
-    newest,
-    generateDrizzleJson(schema, newest.id),
-  );
-  if (pending.length > 0) {
-    problems.push(
-      `schema.ts differs from the newest snapshot ${newestSnapshot}; it would generate:\n${pending.join("\n")}`,
-    );
-  }
   return problems;
+}
+
+/** What to run to give a migration that is not on main yet the current time. */
+export function restamp(tag: string, now = new Date()): string {
+  const folder = "packages/db/migrations";
+  return `run \`git mv ${folder}/${tag}.sql ${folder}/${stamp(now)}_${tag.replace(/^\d+_/, "")}.sql\``;
 }

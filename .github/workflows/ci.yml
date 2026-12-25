@@ -315,6 +315,46 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: bun .github/scripts/baseline-ratchet.ts
 
+  # Two pull requests that each add a migration do not conflict in git, so
+  # this runs a pull request's migrations with the ones main has when the job
+  # starts, not with the main its run was started on. When main gets another,
+  # migration-recheck.yml runs this job again, and `check` with it.
+  migration-order:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      main: ${{ steps.sides.outputs.main }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Both parents of the merge: main and the pull request's head.
+          fetch-depth: 2
+      - id: sides
+        run: .github/scripts/migration-order.sh
+      - if: steps.sides.outputs.main != ''
+        env:
+          POSTGRES: "true"
+          POSTGRES_SERVICE_IMAGE: ghcr.io/jeongjaesoon/werft-ci/postgres@sha256:a3b7f434b2dc57ce85a67e171163eb8ab1a1ebcb39d27484661f26b1dfbe30d6
+        run: .github/scripts/ci-services.sh start
+      - if: steps.sides.outputs.main != ''
+        uses: ./.github/actions/bun-setup
+      - if: steps.sides.outputs.main != ''
+        run: scripts/bun-install.sh --frozen-lockfile
+      - if: steps.sides.outputs.main != ''
+        env:
+          POSTGRES: "true"
+        run: .github/scripts/ci-services.sh wait
+      # An empty database, one that ran main's first, and one of the last
+      # release that then takes the rest, on that release's rows.
+      - if: steps.sides.outputs.main != ''
+        env:
+          QUEUE_DATABASE_URL: postgresql://postgres:dev@127.0.0.1:5432/sessions
+        run: >-
+          bun test --timeout=15000
+          packages/db/src/migration-order.integration.test.ts
+          packages/db/src/migrations-on-release-data.integration.test.ts
+
   # tests/ and the unit tests outside it that read the docs pages, in one job
   # (unit-part.ts docs). A pull request of code and docs pages together runs
   # only the tests that read the pages (--pages): its domains hold the rest of
@@ -399,7 +439,7 @@ jobs:
 
   # A skipped required job counts as passing, so always emit an explicit verdict.
   check:
-    needs: [changes, static, baseline-ratchet, check-part, integration-domain, docs-checks, docs, workspace-quota, helm-chart]
+    needs: [changes, static, baseline-ratchet, migration-order, check-part, integration-domain, docs-checks, docs, workspace-quota, helm-chart]
     if: >-
       always()
       && contains(fromJSON('["all","check"]'), github.event.inputs.only || 'all')
@@ -413,6 +453,7 @@ jobs:
           PLAN: ${{ needs.changes.result }}
           STATIC: ${{ needs.static.result }}
           BASELINE: ${{ needs.baseline-ratchet.result }}
+          ORDER: ${{ needs.migration-order.result }}
           EVENT: ${{ github.event_name }}
           DOCS: ${{ needs.docs-checks.result }}
           TESTS: ${{ needs.changes.outputs.tests }}
@@ -430,11 +471,12 @@ jobs:
             success:* | skipped:reused) ;;
             *) echo "::error::check (static) did not pass"; exit 1 ;;
           esac
-          # The ratchet runs on every pull request and on nothing else: there
-          # only its success passes, and elsewhere only its skip.
+          # These two run on every pull request and on nothing else: there only
+          # their success passes, and elsewhere only their skip.
           want=skipped
           [ "$EVENT" != pull_request ] || want=success
           [ "$BASELINE" = "$want" ] || { echo "::error::baseline-ratchet was ${BASELINE:-missing}, not $want"; exit 1; }
+          [ "$ORDER" = "$want" ] || { echo "::error::migration-order was ${ORDER:-missing}, not $want"; exit 1; }
           case "$TESTS:$DOCS_ONLY:$RESULT:$DOCS:${REUSED:+reused}:$none:${DOCS_PAGES:-false}" in
             true:false:success:skipped:::false) echo "check: all planned tests passed" ;;
             true:false:success:success:::true) echo "check: all planned tests and the docs page tests passed" ;;
@@ -472,6 +514,21 @@ jobs:
                 $needs[.["key"]].result == (if $only == "all" and .value then "success" else "skipped" end)))
           ' <<<"$RESULTS" >/dev/null; then
             echo "::error::invalid product plan or job results; planned jobs must succeed and omitted jobs must be skipped"
+            exit 1
+          fi
+      # The other jobs may take longer than main stays where migration-order
+      # found it, and migration-recheck.yml cannot run a job of a run still
+      # going again.
+      - id: main-moved
+        if: '!cancelled() && needs.migration-order.outputs.main != '''''
+        env:
+          TESTED: ${{ needs.migration-order.outputs.main }}
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          now=$(gh api "repos/$GH_REPO/contents/packages/db?ref=main" --jq '.[] | select(.name == "migrations") | .sha')
+          if [ "$now" != "$TESTED" ]; then
+            echo "::error::main got another migration since migration-order ran; migration-recheck.yml runs it again once this run ends"
             exit 1
           fi
       - id: cancelled
@@ -512,8 +569,13 @@ jobs:
       EGRESS_PROXY_TEST_IMAGE: ghcr.io/jeongjaesoon/werft-ci/bun@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18
       EXECUTION_WORKSPACE_MIGRATION_IMAGE: ghcr.io/jeongjaesoon/werft-ci/busybox@sha256:73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662
       LOCALSTACK_TEST_IMAGE: ghcr.io/jeongjaesoon/werft-ci/localstack@sha256:b279c01f4cfb8f985a482e4014cabc1e2697b9d7a6c8c8db2e40f4d9f93687c7
+      # What main had before this change, and what the change's author had.
+      MIGRATION_ORDER_MAIN: HEAD^1
+      MIGRATION_ORDER_BRANCH: ${{ github.event_name == 'pull_request' && 'HEAD^2' || 'HEAD' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
       # Not `services:`, which the runner starts one by one before the first
       # step and polls on a 2·4·8s backoff (46s for api). From here the pulls
       # overlap each other and the install below; `wait` then probes every

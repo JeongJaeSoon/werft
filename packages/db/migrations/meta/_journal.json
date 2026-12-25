@@ -3873,5 +3873,6 @@
       "tag": "0727_slack_outbox_row_errors",
       "breakpoints": true
     }
-  ]
+  ],
+  "closed": "Nothing is added here. A new migration is a file named by its time: bun run --cwd packages/db db:generate"
 }

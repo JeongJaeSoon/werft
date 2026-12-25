@@ -1866,7 +1866,7 @@ describe("the declared rules choose a pull request's integration domains when th
       'read(new URL("../schema.ts?raw=1", import.meta.url));',
       'read(fileURLToPath(new URL("./emergency-stop.ts", import.meta.url)));',
       'read(import.meta.dir + "/emergency-stop.ts");',
-      'for (const part of ["package.json", "drizzle.config.ts"]) read(join(import.meta.dir, "../..", part));',
+      'for (const part of ["package.json", "tsconfig.json"]) read(join(import.meta.dir, "../..", part));',
       'function other(fixtures) { return join(fixtures, "scheduler"); }',
       'Bun.resolveSync("typescript", import.meta.dir);',
       'const root = join(import.meta.dir, "../../../..");',
@@ -1876,13 +1876,13 @@ describe("the declared rules choose a pull request's integration domains when th
     ].join("\n");
     const own = ownPaths("packages/db/src/sessions/own-paths-probe.ts", text);
     expect(own.paths.sort()).toEqual([
-      "packages/db/drizzle.config.ts",
       "packages/db/migrations/",
       "packages/db/package.json",
       "packages/db/src/scheduler/",
       "packages/db/src/schema.ts",
       "packages/db/src/sessions/__fixtures__/proc-net/",
       "packages/db/src/sessions/emergency-stop.ts",
+      "packages/db/tsconfig.json",
     ]);
     expect(own.computed).toEqual([
       "13: join(import.meta.dir, name)",
