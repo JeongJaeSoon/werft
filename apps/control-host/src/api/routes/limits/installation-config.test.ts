@@ -48,6 +48,7 @@ const CONFIG: InstallationConfig = {
   worker_idle_sec: unsaved(INSTALLATION_CONFIG.worker_idle_sec.default),
   session_archive_after_days: unsaved(180),
   session_archive_dry_run: unsaved(true),
+  audit_export_enabled: unsaved(false),
   checkpoint_gc_dry_run: unsaved(false),
   reconciler_dry_run: unsaved(false),
   session_cleanup_after_days: unsaved(0),

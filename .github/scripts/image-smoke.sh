@@ -476,6 +476,7 @@ assert_writable_paths() {
 /home/bun/.bashrc
 /home/bun/.profile
 /run/lock
+/run/werft/audit-export
 /tmp
 /var/tmp
 PATHS

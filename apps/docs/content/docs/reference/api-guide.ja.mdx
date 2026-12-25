@@ -109,7 +109,7 @@ curl -sS "$API/v1" "${H[@]}"
 | --- | --- |
 | `sessions:read` | セッション・ターン・イベント・使用量・出力を読む |
 | `sessions:write` | セッションを作る、メッセージを送る、push を要求する |
-| `sessions:approve` | 権限リクエストと質問に答える（ログインした人のみ、[3 節](#3-pending-requests-で承認と質問に答える)） |
+| `sessions:approve` | PR の作成・コメント。この scope があってもキーでは権限リクエストと質問に答えられず、ログインした人だけが答えます（[3 節](#3-pending-requests-で承認と質問に答える)） |
 | `sessions:control` | interrupt、pause、resume、terminate、close |
 | `sessions:recover` | 復旧判断 |
 

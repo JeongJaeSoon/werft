@@ -667,7 +667,7 @@ export function OperationsUsageScreen() {
             shown?.days ?? filters.days,
             narrow.agent_id,
           )}
-          className={linkVariants()}
+          className="text-foreground no-underline"
         >
           {children}
         </Link>

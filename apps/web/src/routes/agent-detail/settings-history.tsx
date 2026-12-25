@@ -1,7 +1,5 @@
-import { useQuery } from "@tanstack/react-query";
 import type { components } from "@werft-ai/client";
 import type { AgentDetail, SavedSettings } from "@werft-ai/contracts";
-import { useWerft } from "@werft-ai/react";
 import {
   Badge,
   ConfirmDialog,
@@ -20,13 +18,12 @@ import {
   Text,
 } from "@werft-ai/ui";
 import { type ReactNode, useState } from "react";
-import { memberSummariesQuery } from "../../api/queries.ts";
-import { useHasPermission } from "../../auth/guard.tsx";
 import {
   REPOSITORY_INSTRUCTIONS_MAX_BYTES,
   REPOSITORY_INSTRUCTIONS_WARN_LENGTH,
 } from "../../auth/limits.ts";
 import { useManagesAgent } from "../../components/agent-access.tsx";
+import { usePeopleNames } from "../../components/people-names.ts";
 import { settingsLine } from "../../components/settings-id.tsx";
 import { useI18n } from "../../i18n/i18n.tsx";
 import {
@@ -153,27 +150,11 @@ export function SettingsHistory({
   readonly shown: boolean;
 }) {
   const { t, locale } = useI18n();
-  const { client } = useWerft();
   const manages = useManagesAgent();
   const [confirming, setConfirming] = useState<SavedSettings | null>(null);
   const used = everUsed(detail);
   const labels = used.flatMap((item) => (item.label ? [item.label] : []));
-  // Only roles that list members get names; anyone else reads "a member".
-  // Read when the tab opens, not with every visit to the agent, and only
-  // for the people who made the listed settings.
-  const listsMembers = useHasPermission("member.manage");
-  const authors = [
-    ...new Set(
-      used.flatMap((item) => (item.created_by ? [item.created_by] : [])),
-    ),
-  ];
-  const members = useQuery({
-    ...memberSummariesQuery(client, authors),
-    enabled: listsMembers && shown && authors.length > 0,
-  });
-  const names = new Map(
-    (members.data?.items ?? []).map((m) => [m.user_id, m.display_name]),
-  );
+  const names = usePeopleNames(detail.people);
   const activity = useAgentGitHubActivity(detail.agent.id, shown);
   const entries: Entry[] = [
     ...used.map(

@@ -2418,11 +2418,11 @@ describe("agent costs", () => {
     setSystemTime();
   });
 
-  test("a workspace admin reads every agent the reader found, in the order asked, from 00:00 UTC 30 days back", async () => {
+  test("a workspace admin reads every agent the reader found, in the order asked, over thirty UTC days with today the last", async () => {
     const unknown = crypto.randomUUID();
     const costs = await read(user("admin"), [THEIRS, unknown, IDLE, MINE]);
     expect(usageAgentCostsResponseSchema.parse(costs)).toEqual({
-      since: "2026-11-18T00:00:00.000Z",
+      since: "2026-11-19T00:00:00.000Z",
       items: [
         { agent_id: THEIRS, cost_micros: 1_500_000 },
         { agent_id: IDLE, cost_micros: 0 },
@@ -2433,7 +2433,7 @@ describe("agent costs", () => {
       {
         ownerId: WORKSPACE,
         agentIds: [THEIRS, unknown, IDLE, MINE],
-        since: new Date("2026-11-18T00:00:00.000Z"),
+        since: new Date("2026-11-19T00:00:00.000Z"),
       },
     ]);
   });
@@ -2448,7 +2448,7 @@ describe("agent costs", () => {
   test("a member who administers no agent reads none, the same as for ids of no agent", async () => {
     const stranger = await read(user("member"), [MINE, THEIRS, IDLE]);
     expect(stranger).toEqual({
-      since: "2026-11-18T00:00:00.000Z",
+      since: "2026-11-19T00:00:00.000Z",
       items: [],
     });
     expect(
@@ -2464,11 +2464,11 @@ describe("agent costs", () => {
   test("the window starts at 00:00 UTC, whatever the hour of the read", async () => {
     setSystemTime(new Date("2026-12-18T00:00:00.000Z"));
     expect((await read(user("admin"), [MINE])).since).toBe(
-      "2026-11-18T00:00:00.000Z",
+      "2026-11-19T00:00:00.000Z",
     );
     setSystemTime(new Date("2026-12-18T23:59:59.999Z"));
     expect((await read(user("admin"), [MINE])).since).toBe(
-      "2026-11-18T00:00:00.000Z",
+      "2026-11-19T00:00:00.000Z",
     );
   });
 });

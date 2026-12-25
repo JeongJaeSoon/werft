@@ -12,6 +12,7 @@ import { APP_ROLE, ensureAppRole } from "./app-role.ts";
 import type { Database } from "./queries.ts";
 import { useLaunchPlan } from "./scheduler/launch-plans.ts";
 import * as schema from "./schema.ts";
+import { auditExportProof } from "./sessions/audit-export-key.ts";
 import {
   AUDIT_EXPORT_TABLES,
   markAuditExportBacklog,
@@ -407,19 +408,46 @@ describe("the marks of audit rows not yet exported and the role the apps connect
         "SELECT row_id::text AS id, version::text AS version FROM audit_export_marks ORDER BY version",
       )
     ).rows;
-  const confirm = (db: PGlite, rows: { id: string; version: string }[]) =>
-    db.query<{ cleared: number | null }>(
-      "SELECT audit_export_confirm($1, 'v1', 'sha', 'receipts', NULL, now(), now(), $2::jsonb) AS cleared",
-      [`audit-log/${crypto.randomUUID()}`, JSON.stringify(rows)],
+  // What the reconciler reads from its file, and the migrate step puts here.
+  const EXPORT_KEY = randomBytes(32).toString("hex");
+  const keyed = async () => {
+    const db = await prepared();
+    await db.query(
+      "INSERT INTO werft_private.audit_export_key (value) VALUES ($1)",
+      [EXPORT_KEY],
     );
+    return db;
+  };
+  const confirm = (
+    db: PGlite,
+    rows: { id: string; version: string }[],
+    key = EXPORT_KEY,
+  ) => {
+    const now = new Date().toISOString();
+    const text = JSON.stringify({
+      object_key: `audit-log/${crypto.randomUUID()}`,
+      version_id: "v1",
+      sha256: "sha",
+      table: "receipts",
+      workspace_id: null,
+      first_at: now,
+      last_at: now,
+      rows,
+    });
+    return db.query<{ cleared: number | null }>(
+      "SELECT audit_export_confirm($1, $2) AS cleared",
+      [text, auditExportProof(key, "confirm", text)],
+    );
+  };
   // An installation whose owner has turned the export on.
   const started = async () => {
-    const db = await prepared();
+    const db = await keyed();
     await startAuditExport(drizzle(db, { schema }) as unknown as Database);
     return db;
   };
 
   test.each([
+    "INSERT INTO audit_export_marks (table_name, row_id, version) VALUES ('receipts', gen_random_uuid(), nextval('audit_export_version_seq'))",
     "UPDATE audit_export_marks SET version = version + 1",
     "DELETE FROM audit_export_marks",
     "INSERT INTO audit_export_bundles (object_key, version_id, sha256, table_name, row_count, first_at, last_at) VALUES ('k', 'v', 's', 'receipts', 1, now(), now())",
@@ -435,6 +463,9 @@ describe("the marks of audit rows not yet exported and the role the apps connect
     "DELETE FROM audit_export_backfills",
     "INSERT INTO audit_export_backfills (table_name, through_at, done_at) VALUES ('receipts_x', now(), now())",
     "SELECT 1 FROM audit_export_backfills FOR UPDATE",
+    "SELECT value FROM werft_private.audit_export_key",
+    "UPDATE werft_private.audit_export_key SET value = 'x'",
+    "SELECT werft_private.audit_export_proof('confirm', 'x')",
   ])("%s is not its to run", async (statement) => {
     const db = await started();
     await receipt(db);
@@ -467,17 +498,25 @@ describe("the marks of audit rows not yet exported and the role the apps connect
     expect(await marks(db)).toEqual([]);
   });
 
-  test("it reads the four tables, adds a mark for a row from before the triggers, and the sequence counts on for it", async () => {
+  test("it reads the four tables, and writes no column of the marks", async () => {
     const db = await prepared();
     for (const statement of [
       "SELECT * FROM audit_export_marks",
       "SELECT * FROM audit_export_bundles",
       "SELECT * FROM audit_export_start",
       "SELECT * FROM audit_export_backfills",
-      "INSERT INTO audit_export_marks (table_name, row_id, version) VALUES ('receipts', gen_random_uuid(), nextval('audit_export_version_seq'))",
     ])
       expect(await refusal(db, statement), statement).toBeNull();
-    expect(await marks(db)).toHaveLength(1);
+    // Given on columns alone, as well as on the table; the next run takes both.
+    await db.query(
+      `GRANT INSERT (table_name, row_id, version), UPDATE (marked_at) ON audit_export_marks TO ${APP_ROLE}`,
+    );
+    await ensureAppRole(db, { role: APP_ROLE, password: APP_PASSWORD });
+    const { rows } = await db.query(
+      "SELECT has_any_column_privilege($1, 'audit_export_marks', 'INSERT') AS insert, has_any_column_privilege($1, 'audit_export_marks', 'UPDATE') AS update, has_table_privilege($1, 'audit_export_marks', 'DELETE') AS delete",
+      [APP_ROLE],
+    );
+    expect(rows).toEqual([{ insert: false, update: false, delete: false }]);
   });
 
   test("an audit row it writes and settles is marked all the same, by the trigger's owner", async () => {
@@ -524,20 +563,42 @@ describe("the marks of audit rows not yet exported and the role the apps connect
     );
   });
 
+  test("[보안] on a connection of a process without the export's key, a confirmation is refused and the mark stays; with the key it goes through", async () => {
+    const db = await started();
+    await asApps(db, () => receipt(db));
+    const held = await marks(db);
+    expect(held).toHaveLength(1);
+    const refused = await asApps(db, () =>
+      confirm(db, held, randomBytes(32).toString("hex")).then(
+        () => null,
+        (error: { code?: string }) => error.code,
+      ),
+    );
+    expect(refused).toBe("WX001");
+    expect(await marks(db)).toEqual(held);
+    expect(
+      await count(db, "SELECT count(*)::int AS n FROM audit_export_bundles"),
+    ).toBe(0);
+    const { rows } = await asApps(db, () => confirm(db, held));
+    expect(rows).toEqual([{ cleared: 1 }]);
+  });
+
   test("starting, marking the rows from before and confirming are its to run and no other role's: it starts the export, marks a receipt from before, and takes the mark down with the bundle recorded", async () => {
-    const db = await prepared();
+    const db = await keyed();
     await db.query("CREATE ROLE someone_else");
     expect(
       (
         await db.query(
-          "SELECT p.proname::text AS name, has_function_privilege($1, p.oid, 'EXECUTE') AS apps, has_function_privilege($2, p.oid, 'EXECUTE') AS another FROM pg_proc p WHERE p.proname IN ('audit_export_backlog', 'audit_export_confirm', 'audit_export_mark', 'audit_export_start') ORDER BY 1",
+          "SELECT p.proname::text AS name, has_function_privilege($1, p.oid, 'EXECUTE') AS apps, has_function_privilege($2, p.oid, 'EXECUTE') AS another FROM pg_proc p WHERE p.proname IN ('audit_export_backlog', 'audit_export_confirm', 'audit_export_key_matches', 'audit_export_mark', 'audit_export_proof', 'audit_export_start') ORDER BY 1",
           [APP_ROLE, "someone_else"],
         )
       ).rows,
     ).toEqual([
       { name: "audit_export_backlog", apps: true, another: false },
       { name: "audit_export_confirm", apps: true, another: false },
+      { name: "audit_export_key_matches", apps: true, another: false },
       { name: "audit_export_mark", apps: true, another: false },
+      { name: "audit_export_proof", apps: false, another: false },
       { name: "audit_export_start", apps: true, another: false },
     ]);
     await receipt(db);
@@ -575,6 +636,7 @@ describe("the marks of audit rows not yet exported and the role the apps connect
       "DROP TABLE audit_export_marks, audit_export_bundles, audit_export_backfills, audit_export_start",
     );
     await db.query("DROP SEQUENCE audit_export_version_seq");
+    await db.query("DROP SCHEMA werft_private CASCADE");
     // Nor any egress access or request record: they came after that release.
     await db.query("DROP TABLE egress_accesses, egress_requests");
     await ensureAppRole(db, { role: APP_ROLE, password: laterRunWord });
@@ -589,7 +651,25 @@ describe("the marks of audit rows not yet exported and the role the apps connect
     await db.query(
       `GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO ${APP_ROLE}`,
     );
+    await db.query(
+      `GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO ${APP_ROLE}`,
+    );
     expect(await refusal(db, "DELETE FROM audit_export_marks")).toBeNull();
+    // The export's key is in a schema that file does not know.
+    for (const statement of [
+      "SELECT value FROM werft_private.audit_export_key",
+      "SELECT werft_private.audit_export_proof('confirm', 'x')",
+    ])
+      expect(await refusal(db, statement), statement).toBe(
+        INSUFFICIENT_PRIVILEGE,
+      );
+    // Nor is the confirmation that took no proof there for it to grant.
+    expect(
+      await refusal(
+        db,
+        "SELECT audit_export_confirm('k', 'v', 's', 'receipts', NULL, now(), now(), '[]')",
+      ),
+    ).toBe("42883");
     await ensureAppRole(db, { role: APP_ROLE, password: laterRunWord });
     expect(await refusal(db, "DELETE FROM audit_export_marks")).toBe(
       INSUFFICIENT_PRIVILEGE,

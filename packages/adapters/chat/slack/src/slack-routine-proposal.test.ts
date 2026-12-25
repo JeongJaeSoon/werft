@@ -199,7 +199,7 @@ describe("a routine's draft card", () => {
       contextOf(card({ counts: { on: 1200, runsWithinDay: 30000 } })),
     ).toEqual([
       "켜면 멈출 때까지 회차마다 다시 묻지 않아요",
-      "이 에이전트에 켜진 정해진 시간 실행 1,200개, 하루 예상 30,000번 (이것을 켜면)",
+      "이 에이전트에 켜진 루틴 1,200개, 하루 예상 30,000번 (이것을 켜면)",
     ]);
     expect(
       blocksOf(card({ counts: { on: 1200, runsWithinDay: 30000 } })).at(-1)
@@ -288,7 +288,7 @@ describe("a routine's draft card", () => {
     expect(texts.length).toBeGreaterThan(0);
     for (const text of texts) expect(text.type).toBe("plain_text");
     expect(message.text).toBe(
-      "Scheduled run draft: &lt;!channel&gt; ping &lt;@U0ALL&gt;",
+      "Routine draft: &lt;!channel&gt; ping &lt;@U0ALL&gt;",
     );
   });
 

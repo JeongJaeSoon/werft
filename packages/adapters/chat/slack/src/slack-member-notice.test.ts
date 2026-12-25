@@ -26,6 +26,14 @@ const GIVEN: MemberNotice = {
   kind: "primary_owner_given",
   facts: { to_name: "Kim", by: "self" },
 };
+const LINKED: MemberNotice = {
+  kind: "login_method_linked",
+  facts: { method: "Google" },
+};
+const UNLINKED: MemberNotice = {
+  kind: "login_method_unlinked",
+  facts: { method: null },
+};
 
 const message = (
   notice: MemberNotice,
@@ -108,6 +116,36 @@ describe("what a notice says", () => {
       "ja",
       "プライマリーオーナーが変わりました\nサーバーの運用者が、AcmeのプライマリーオーナーをあなたからKim さんに変更しました。心当たりがない場合は、ワークスペース管理者に確認してください。",
     ],
+    [
+      LINKED,
+      "ko",
+      "로그인 수단이 연결되었습니다\n회원님 계정에 새 로그인 수단(Google)이 연결되었습니다. 직접 한 일이 아니라면 바로 연결을 해제하고 워크스페이스 어드민에게 알리세요.",
+    ],
+    [
+      LINKED,
+      "en",
+      "A sign-in method was connected\nA new sign-in method (Google) was connected to your account. If this wasn't you, disconnect it now and tell a workspace admin.",
+    ],
+    [
+      LINKED,
+      "ja",
+      "ログイン方法が連携されました\nあなたのアカウントに新しいログイン方法（Google）が連携されました。心当たりがない場合は、すぐに連携を解除し、ワークスペース管理者に知らせてください。",
+    ],
+    [
+      UNLINKED,
+      "ko",
+      "로그인 수단의 연결이 해제되었습니다\n회원님 계정에서 로그인 수단(비밀번호)의 연결이 해제되었습니다. 이제 이 수단으로는 로그인할 수 없습니다. 직접 한 일이 아니라면 바로 워크스페이스 어드민에게 알리세요.",
+    ],
+    [
+      UNLINKED,
+      "en",
+      "A sign-in method was disconnected\nA sign-in method (password) was disconnected from your account. It can no longer be used to sign in. If this wasn't you, tell a workspace admin right away.",
+    ],
+    [
+      UNLINKED,
+      "ja",
+      "ログイン方法の連携が解除されました\nあなたのアカウントからログイン方法（パスワード）の連携が解除されました。この方法ではログインできなくなりました。心当たりがない場合は、すぐにワークスペース管理者に知らせてください。",
+    ],
   ] as [MemberNotice, "ko" | "en" | "ja", string][])(
     "%o in %s",
     (notice, locale, text) => {
@@ -117,7 +155,7 @@ describe("what a notice says", () => {
 
   test("links to where the person sees it in the console", () => {
     const trial: MemberNotice = { kind: "test", facts: {} };
-    const links = [KEY, RECEIVED, GIVEN, trial].map(
+    const links = [KEY, RECEIVED, GIVEN, LINKED, UNLINKED, trial].map(
       (notice) =>
         /"url":"([^"]+)"/.exec(JSON.stringify(message(notice).blocks))?.[1],
     );
@@ -125,6 +163,8 @@ describe("what a notice says", () => {
       `${CONSOLE}/account#api-keys`,
       `${CONSOLE}/settings/workspace`,
       `${CONSOLE}/`,
+      `${CONSOLE}/account#login-methods`,
+      `${CONSOLE}/account#login-methods`,
       `${CONSOLE}/settings/workspace/integrations/slack`,
     ]);
   });

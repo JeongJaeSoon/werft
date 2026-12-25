@@ -15,7 +15,6 @@ import {
   json,
   me,
   memberMe,
-  memberPage,
   USER_ID,
   WORKSPACE_ID,
 } from "../../test-support/fake-api.ts";
@@ -73,6 +72,15 @@ const agentUsage = (cost: string) => {
     },
   };
 };
+/** What the agent cost with its conversations, and its sessions' summary. */
+const costed = (micros: number, summary: object = agentUsage("0.500000")) => ({
+  "GET /v1/usage/agent-costs": () =>
+    json(200, {
+      since: usagePeriod(30).since,
+      items: [{ agent_id: AGENT_ID, cost_micros: micros }],
+    }),
+  "GET /v1/usage/summary": () => json(200, summary),
+});
 /** A GET /v1/sessions/counts answer. */
 const sessionCounts = (running: number, needs_input: number) => ({
   counts: {
@@ -104,7 +112,7 @@ describe("에이전트 상세 탭", () => {
       "설정",
       "권한",
       "기억",
-      "정해진 시간 실행",
+      "루틴",
       "연결",
       "Slack",
       "GitHub",
@@ -578,20 +586,25 @@ describe("에이전트 상세 탭", () => {
     ).toBe(2);
   });
 
-  test("셋째 칸은 이 에이전트의 사용량 합계(scope=agent)에서 최근 30일 추정 비용을 읽는다", async () => {
+  test("셋째 칸은 에이전트 목록과 같은 최근 30일 추정 비용(세션과 대화)과 세션 수를 보인다", async () => {
     const { api } = renderAt(DETAIL, {
       ...meOk,
       ...agentServer().routes,
-      "GET /v1/usage/summary": () => json(200, agentUsage("0.960000")),
+      ...costed(960_000),
     });
     const glance = await screen.findByRole("list", { name: "에이전트 현황" });
     await waitFor(() =>
       expect(figureTexts(glance)[2]).toEqual([
         "30일 비용추정",
         "$0.96",
-        "세션 3개",
+        "세션 3개와 대화",
       ]),
     );
+    expect(
+      api.calls
+        .filter((call) => call.path === "/v1/usage/agent-costs")
+        .map((call) => call.search),
+    ).toEqual([`?ids=${AGENT_ID}`]);
     expect(
       within(glance)
         .getByRole("link", { name: /^30일 비용/ })
@@ -616,11 +629,11 @@ describe("에이전트 상세 탭", () => {
     );
   });
 
-  test("기간 안에 이 에이전트의 세션이 없으면 비용은 $0.00이다", async () => {
+  test("기간 안에 이 에이전트가 쓴 것이 없으면 비용은 $0.00이다", async () => {
     renderAt(DETAIL, {
       ...meOk,
       ...agentServer().routes,
-      "GET /v1/usage/summary": () => json(200, agentUsage("0.000000")),
+      ...costed(0, agentUsage("0.000000")),
     });
     const glance = await screen.findByRole("list", { name: "에이전트 현황" });
     await within(glance).findByText("$0.00");
@@ -631,6 +644,7 @@ describe("에이전트 상세 탭", () => {
     const { services } = renderAt(DETAIL, {
       ...meOk,
       ...agentServer().routes,
+      ...costed(1_250_000),
       "GET /v1/usage/summary": () =>
         json(200, { ...agentUsage("1.250000"), cost_complete: complete }),
     });
@@ -643,15 +657,24 @@ describe("에이전트 상세 탭", () => {
     await waitFor(() => expect(figureTexts(glance)[2]?.[1]).toBe("$1.25"));
   });
 
-  for (const [status, code, reason] of [
-    [403, "FORBIDDEN", "워크스페이스 어드민과 에이전트 관리자만 볼 수 있음"],
-    [500, "INTERNAL_ERROR", "불러오지 못함"],
+  for (const [name, answer, reason] of [
+    [
+      "답에 이 에이전트가 없으면",
+      () => json(200, { since: usagePeriod(30).since, items: [] }),
+      "워크스페이스 어드민과 에이전트 관리자만 볼 수 있음",
+    ],
+    [
+      "비용 읽기가 실패하면",
+      () => apiError(500, "INTERNAL_ERROR", "no"),
+      "불러오지 못함",
+    ],
   ] as const) {
-    test(`비용 읽기가 ${status}이면 $0이 아니라 —와 이유(${reason})를 보인다`, async () => {
+    test(`${name} $0이 아니라 —와 이유(${reason})를 보인다`, async () => {
       const { api } = renderAt(DETAIL, {
         ...meOk,
         ...agentServer().routes,
-        "GET /v1/usage/summary": () => apiError(status, code, "no"),
+        "GET /v1/usage/summary": () => apiError(403, "FORBIDDEN", "no"),
+        "GET /v1/usage/agent-costs": answer,
       });
       const glance = await screen.findByRole("list", { name: "에이전트 현황" });
       await waitFor(() =>
@@ -662,20 +685,22 @@ describe("에이전트 상세 탭", () => {
       expect(within(glance).queryByRole("link", { name: /비용/ })).toBeNull();
       // Not retried: the reason is shown at once.
       expect(
-        api.calls.filter((call) => call.path === "/v1/usage/summary"),
+        api.calls.filter((call) => call.path === "/v1/usage/agent-costs"),
       ).toHaveLength(1);
     });
   }
 
   test("다시 읽기가 실패하면 앞서 읽은 비용을 두지 않고 —와 이유를 보인다", async () => {
     let fail = false;
+    const answers = costed(2_000_000);
     const { services } = renderAt(DETAIL, {
       ...meOk,
       ...agentServer().routes,
-      "GET /v1/usage/summary": () =>
+      ...answers,
+      "GET /v1/usage/agent-costs": () =>
         fail
           ? apiError(500, "INTERNAL_ERROR", "boom")
-          : json(200, agentUsage("2.000000")),
+          : answers["GET /v1/usage/agent-costs"](),
     });
     const glance = await screen.findByRole("list", { name: "에이전트 현황" });
     await within(glance).findByText("$2.00");
@@ -784,7 +809,7 @@ describe("에이전트 상세 탭", () => {
         {
           "GET /v1/auth/me": () => json(200, me(undefined, "admin")),
           ...agentServer().routes,
-          "GET /v1/usage/summary": () => json(200, answer),
+          ...costed(Number(answer.cost_usd) * 1_000_000, answer),
         },
         "ko",
         validate,
@@ -1216,7 +1241,7 @@ describe("에이전트 상세 탭", () => {
       "Settings",
       "Access",
       "Memory",
-      "Scheduled runs",
+      "Routines",
       "Connections",
       "Slack",
       "GitHub",
@@ -1280,23 +1305,12 @@ describe("에이전트 상세 탭", () => {
     renderAt(`${DETAIL}?tab=release`, {
       ...meOk,
       ...server.routes,
-      "GET /v1/members": () =>
-        json(
-          200,
-          memberPage({
-            items: [
-              {
-                user_id: USER_ID,
-                email: "minho@acme.test",
-                display_name: "이민호",
-                role: "admin",
-                disabled_at: null,
-                created_at: "2026-10-01T00:00:00.000Z",
-              },
-            ],
-            next_cursor: null,
-          }),
-        ),
+      "GET /v1/auth/me": () => json(200, me(undefined, "member")),
+      [`GET /v1/agents/${AGENT_ID}`]: () =>
+        json(200, {
+          ...server.detail(),
+          people: [{ user_id: USER_ID, display_name: "이민호", active: true }],
+        }),
     });
     const table = await screen.findByRole("table");
     expect(
@@ -1333,35 +1347,24 @@ describe("에이전트 상세 탭", () => {
     ).toEqual(["변경 이력"]);
   });
 
-  test("구성원 목록은 설정 탭을 열 때 읽고, 다른 탭을 볼 때는 읽지 않는다", async () => {
-    const server = agentServer();
-    await published(server);
-    const { api } = renderAt(DETAIL, {
-      ...meOk,
-      ...server.routes,
-      "GET /v1/members": () =>
-        json(200, memberPage({ items: [], next_cursor: null })),
-    });
-    const user = await setupUser();
-    const memberReads = () =>
-      api.calls.filter((c) => c.path === "/v1/members").length;
-    await user.click(await screen.findByRole("tab", { name: "권한" }));
-    expect(memberReads()).toBe(0);
-    await user.click(screen.getByRole("tab", { name: "설정" }));
-    await waitFor(() => expect(memberReads()).toBe(1));
-  });
-
-  test("구성원 목록을 못 읽으면 만든 사람을 '구성원'으로 쓴다", async () => {
+  test.each([
+    [{ display_name: "이민호", active: false }, "이민호 (비활성)"],
+    [{ display_name: null, active: true }, "이름 없는 구성원"],
+  ])("변경 이력의 만든 사람 %o는 %s로 보인다", async (person, shown) => {
     const server = agentServer();
     await published(server);
     renderAt(`${DETAIL}?tab=release`, {
       ...meOk,
       ...server.routes,
-      "GET /v1/members": () => apiError(500, "INTERNAL_ERROR", "boom"),
+      [`GET /v1/agents/${AGENT_ID}`]: () =>
+        json(200, {
+          ...server.detail(),
+          people: [{ user_id: USER_ID, ...person }],
+        }),
     });
     const table = await screen.findByRole("table");
     const row = within(table).getAllByRole("row")[1] as HTMLElement;
-    await waitFor(() => expect(row.textContent).toContain("구성원"));
+    expect(historyCells(row)[1]).toBe(shown);
   });
 
   test("저장한 설정이 없으면 빈 상태만 보이고 설정을 만드는 단추는 없다", async () => {

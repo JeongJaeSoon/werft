@@ -1011,8 +1011,17 @@ export const SESSION_RELATION_VALUES = [
 ] as const;
 export const sessionRelationSchema = z.enum(SESSION_RELATION_VALUES);
 export const listSessionsResponseSchema = pageSchema(sessionSummarySchema);
-/** The days back, from 00:00 UTC, an agent's or a count's `cost_usd` sums. */
+/** The UTC days, today the last of them, a 30-day cost of agents sums. */
 export const FLEET_COST_DAYS = 30;
+/** When the last `days` UTC days began, today the last of them. */
+export const lastDaysSince = (days: number, now: Date) =>
+  new Date(
+    Date.UTC(
+      now.getUTCFullYear(),
+      now.getUTCMonth(),
+      now.getUTCDate() + 1 - days,
+    ),
+  );
 /**
  * Sessions that pile up (idle, cut off, failed, stopped) are counted one
  * past this and no further: a figure above it reads "more than this".
@@ -1044,7 +1053,7 @@ export const countSessionsResponseSchema = z.object({
     description: `The counts added up, \`cut_off\` once: above ${SESSION_COUNT_EXACT_UP_TO} it means more than ${SESSION_COUNT_EXACT_UP_TO}.`,
   }),
   cost_usd: costUsdSchema.optional().meta({
-    description: `What the counted sessions created since 00:00 UTC ${FLEET_COST_DAYS} days ago cost, of those whose own \`cost_usd\` the caller is told. Absent when the caller is told none of theirs, and from a server older than the field.`,
+    description: `What the counted sessions created in the last ${FLEET_COST_DAYS} UTC days, today among them, cost, of those whose own \`cost_usd\` the caller is told. Absent when the caller is told none of theirs, and from a server older than the field.`,
   }),
   awaiting_me: sessionCountSchema.optional().meta({
     description:

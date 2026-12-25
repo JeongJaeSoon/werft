@@ -161,6 +161,9 @@ services:
         if [ -n "$$SETTINGS_DOCUMENT" ]; then
           bun run apps/control-host/src/cli/settings.ts seed --document "$$SETTINGS_DOCUMENT"
         fi
+        # The audit export's key: made in its volume where there is none,
+        # and put in the database.
+        bun run packages/db/src/sessions/audit-export-key.ts --create
     environment:
       # Always the compose postgres, never an ambient DATABASE_URL: `up`
       # runs migrate, and a production DSN sitting in someone's shell or
@@ -204,10 +207,15 @@ services:
       # names it as ignored.
       EGRESS_PACKAGES_REDIRECT_ALLOWLIST: ${EGRESS_PACKAGES_REDIRECT_ALLOWLIST:-}
     volumes:
-      # From the checkout, over the image's own copy: an upgrade applies this
-      # file first and the images role by role, so the role step must run in
-      # the control-host image of the release before, which has no such file.
+      # From the checkout, over the image's own copies: an upgrade applies this
+      # file first and the images role by role, so the role and export key
+      # steps must run in the control-host image of the release before, which
+      # has no such files.
       - ../packages/db/src/app-role.ts:/app/packages/db/src/app-role.ts:ro
+      - ../packages/db/src/sessions/audit-export-key.ts:/app/packages/db/src/sessions/audit-export-key.ts:ro
+      # Writable here alone; empty, it takes the owner of the image's own
+      # directory (apps/control-host/Dockerfile).
+      - audit-export-key:/run/werft/audit-export
     depends_on:
       postgres:
         condition: service_healthy
@@ -715,7 +723,8 @@ services:
   #
   # The checkpoint object store, as the api reads it: a pass copies the
   # checkpoint of a session being forked to the new session's place and holds
-  # the copies. It reads, copies and places holds; it never deletes a version
+  # the copies. While an admin has the audit export on, a pass also writes and
+  # holds its objects under audit-log/. It never deletes a version
   # or lifts a hold, which is the maintenance job's checkpoint GC alone. Its
   # endpoint and credentials are the layer's, as for api.
   #
@@ -752,6 +761,9 @@ services:
       CHECKPOINT_OBJECT_PROTECTION: ${CHECKPOINT_OBJECT_PROTECTION:-locked}
       LOG_LEVEL: ${LOG_LEVEL:-info}
       BUN_OPTIONS: *pass-loop-bun-options
+    volumes:
+      # The audit export's key, read at each pass. No other app is given it.
+      - audit-export-key:/run/werft/audit-export:ro
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -860,4 +872,6 @@ networks:
     internal: true
 
 volumes:
+  # Made again by migrate when lost: nothing to back up.
+  audit-export-key:
   postgres-data:

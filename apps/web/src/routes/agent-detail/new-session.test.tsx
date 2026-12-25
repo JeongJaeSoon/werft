@@ -163,14 +163,22 @@ const saying = (text: string) => {
     element !== null && says(element) && ![...element.children].some(says);
 };
 
-async function expectBlocked(reason: string) {
-  const lines = await screen.findAllByText(saying(reason));
-  expect(
-    lines.some((line) => line.closest("[hidden], [role=tooltip]") === null),
-  ).toBe(true);
+async function expectBlocked(reason: string, read = reason) {
+  await screen.findAllByText(saying(reason));
   expect(document.querySelector("[role=tooltip]") === null).toBe(true);
   const start = await button();
   expect(start.getAttribute("aria-disabled")).toBe("true");
+  // Written beside the button without a hover, and read with the button.
+  const beside = start.closest<HTMLElement>("[data-slot=new-session]");
+  expect(
+    within(beside as HTMLElement)
+      .getAllByText(saying(reason))
+      .some((line) => line.closest("[hidden], [role=tooltip]") === null),
+  ).toBe(true);
+  expect(
+    document.getElementById(start.getAttribute("aria-describedby") ?? "")
+      ?.textContent,
+  ).toBe(read);
   await (await setupUser()).click(start);
   expect(screen.queryByRole("dialog") === null).toBe(true);
 }
@@ -614,8 +622,45 @@ describe("이 에이전트로 새 세션", () => {
           json(200, { ...detail, agent: { ...detail.agent, awaiting_budget } }),
       });
       await expectBlocked(
+        "월 예산이 없어 새 세션을 시작할 수 없습니다.",
         "월 예산이 $0이라 누가 불러도 움직이지 않습니다. 예산을 정하면 바로 움직입니다.",
       );
+    });
+
+    test("긴급 정지됐다", async () => {
+      const server = await published();
+      const detail = server.detail();
+      const emergency_stop = {
+        stopped_at: "2026-12-10T00:30:00.000Z",
+        stopped_by: null,
+        reason: "확인 중",
+      };
+      renderAt(DETAIL, {
+        ...meAs(me()),
+        ...server.routes,
+        [`GET ${PATH}`]: () =>
+          json(200, {
+            ...detail,
+            agent: { ...detail.agent, status: "paused", emergency_stop },
+          }),
+      });
+      await expectBlocked(
+        "긴급 정지된 에이전트라 세션을 시작할 수 없습니다. 에이전트 관리자나 어드민이 다시 켜면 시작할 수 있습니다.",
+      );
+    });
+
+    test("연결 목록을 읽지 못하면 막지 않고 서버가 판단한다", async () => {
+      const server = await published();
+      const { api } = renderAt(DETAIL, {
+        ...meAs(me()),
+        ...server.routes,
+        "GET /v1/connections": () => apiError(500, "INTERNAL_ERROR", "no"),
+      });
+      const { dialog } = await openDialog();
+      expect(api.calls.some((call) => call.path === "/v1/connections")).toBe(
+        true,
+      );
+      expect(within(dialog).queryByRole("alert")).toBeNull();
     });
 
     test("월 예산이 0이고, 보는 사람이 에이전트 관리자인지 아직 읽지 못했다", async () => {

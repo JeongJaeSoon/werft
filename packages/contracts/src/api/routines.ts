@@ -4,6 +4,7 @@ import { costUsdSchema } from "../domain/cost.ts";
 import { routineScheduleSchema } from "../domain/routine-schedule.ts";
 import {
   agentIdSchema,
+  namedPeopleSchema,
   opaqueCursorSchema,
   paginationQuerySchema,
   receiptIdSchema,
@@ -358,6 +359,7 @@ export type GetRoutineQuery = z.infer<typeof getRoutineQuerySchema>;
 export const routineDetailSchema = z
   .object({
     routine: routineSchema,
+    people: namedPeopleSchema,
     runs: z.array(routineRunSchema),
     next_cursor: opaqueCursorSchema.nullable(),
     this_month: z

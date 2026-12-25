@@ -142,6 +142,7 @@ export const LIMITS = {
     env: "SESSION_ARCHIVE_DRY_RUN",
     rule: { kind: "choice", values: [true, false] },
   },
+  auditExport: { key: "audit_export_enabled", rule: { kind: "switch" } },
   cleanup: {
     key: "session_cleanup_after_days",
     rule: number("days", 30, 3650, { zero: true }),
@@ -254,6 +255,7 @@ export const SECTION_ROWS = {
     "storage",
   ],
   history: ["archive", "archiveMode"],
+  audit: ["auditExport"],
   clean: ["cleanup", "closeLinks"],
   programs: ["packageAge"],
   server: [

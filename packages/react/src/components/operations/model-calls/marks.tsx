@@ -151,10 +151,13 @@ export function Marked({
   mark,
   children,
   className,
+  twoLines = false,
 }: {
   readonly mark: ReactNode;
   readonly children: ReactNode;
   readonly className?: string | undefined;
+  /** Goes on in a second line before it is cut. */
+  readonly twoLines?: boolean;
 }): JSX.Element {
   return (
     <span
@@ -164,7 +167,16 @@ export function Marked({
       )}
     >
       {mark}
-      <span className="min-w-0 truncate">{children}</span>
+      <span
+        className={cn(
+          "min-w-0",
+          twoLines
+            ? "line-clamp-2 whitespace-normal [overflow-wrap:anywhere]"
+            : "truncate",
+        )}
+      >
+        {children}
+      </span>
     </span>
   );
 }

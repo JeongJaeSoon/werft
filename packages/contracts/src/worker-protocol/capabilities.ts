@@ -124,6 +124,12 @@ export const workerCapabilitiesSchema = z
      */
     session_allow_check: z.literal(true).optional(),
     /**
+     * `runtime_config` may carry `session_allow_rules`: the server then takes
+     * `approval_rules` on the report of a call such an allow covered. An
+     * older server would drop the whole report for the field.
+     */
+    session_allow_rules: z.literal(true).optional(),
+    /**
      * `runtime_config` may carry `classifier_approval`, and the worker then
      * asks a person about a call auto mode refused (a permission request
      * with `classifier`) and lets the same call through once if allowed.

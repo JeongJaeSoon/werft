@@ -25,6 +25,18 @@ const PROVIDER_ID = randomUUID();
 const FLOW_KEY = randomBytes(32);
 const INVITE_ID = randomUUID();
 const PERSON = { userId: randomUUID(), sessionId: randomUUID() };
+/** What a link starts from: the person, and how they proved themselves. */
+const LINK = {
+  ...PERSON,
+  proof: {
+    kind: "provider" as const,
+    sessionId: PERSON.sessionId,
+    issuer: "https://idp.example.com",
+    subject: "alice",
+    confirmationId: randomUUID(),
+    timed: true,
+  },
+};
 
 let idp: MockOidcServer;
 beforeAll(async () => {
@@ -82,7 +94,7 @@ const starts = {
   invite: (login: ProviderLogin) =>
     login.startInvite({ providerId: PROVIDER_ID, inviteId: INVITE_ID }),
   link: (login: ProviderLogin) =>
-    login.startLink({ providerId: PROVIDER_ID, ...PERSON }),
+    login.startLink({ providerId: PROVIDER_ID, ...LINK }),
 } satisfies Record<string, (login: ProviderLogin) => Promise<Started>>;
 
 /** The person goes to the provider and comes back with its answer. */
@@ -317,8 +329,11 @@ describe("flow cookie: what a flow is bound to", () => {
   test("opens with the invite or the person the flow was sealed with", () => {
     const sealedInvite = { ...flow, purpose: "invite" as const, invite };
     expect(sealer.open(sealer.seal(sealedInvite))).toEqual(sealedInvite);
-    const sealedLink = { ...flow, purpose: "link" as const, link: PERSON };
-    expect(sealer.open(sealer.seal(sealedLink))).toEqual(sealedLink);
+    for (const proof of [LINK.proof, { kind: "password_entered" as const }]) {
+      const link = { ...PERSON, proof };
+      const sealedLink = { ...flow, purpose: "link" as const, link };
+      expect(sealer.open(sealer.seal(sealedLink))).toEqual(sealedLink);
+    }
   });
 
   test("does not open with an invite or a person on a flow of another purpose", () => {
@@ -327,7 +342,7 @@ describe("flow cookie: what a flow is bound to", () => {
     }
     for (const purpose of ["login", "invite", "test"] as const) {
       expect(
-        sealer.open(sealer.seal({ ...flow, purpose, link: PERSON })),
+        sealer.open(sealer.seal({ ...flow, purpose, link: LINK })),
       ).toBeNull();
     }
   });
@@ -340,12 +355,20 @@ describe("flow cookie: what a flow is bound to", () => {
         sealer.open(sealed({ purpose: "invite", invite: bad })),
       ).toBeNull();
     }
+    const { proof } = LINK;
     for (const bad of [
       {},
-      { userId: PERSON.userId },
-      { sessionId: PERSON.sessionId },
-      { userId: "", sessionId: PERSON.sessionId },
+      { proof, userId: PERSON.userId },
+      { proof, sessionId: PERSON.sessionId },
+      { proof, userId: "", sessionId: PERSON.sessionId },
       null,
+      // The person without what they proved themselves with.
+      PERSON,
+      { ...PERSON, proof: null },
+      { ...PERSON, proof: { kind: "nothing" } },
+      { ...PERSON, proof: { ...proof, confirmationId: "" } },
+      { ...PERSON, proof: { ...proof, issuer: undefined } },
+      { ...PERSON, proof: { ...proof, timed: undefined } },
     ]) {
       expect(sealer.open(sealed({ purpose: "link", link: bad }))).toBeNull();
     }

@@ -12,6 +12,7 @@ import { Client, Pool } from "pg";
 import { ensureAppRole } from "./app-role.ts";
 import type { Database } from "./queries.ts";
 import * as schema from "./schema.ts";
+import { auditExportProof } from "./sessions/audit-export-key.ts";
 import { databaseServerAddresses } from "./sessions/database-server-addresses.ts";
 
 // A real server reached over TCP as its superuser, as compose's migrate
@@ -163,6 +164,52 @@ integration("the role the apps connect as, on a real server", () => {
     ],
   ])("%s is refused it", async (_what, statement) => {
     expect(await refusal(statement)).toBe(INSUFFICIENT_PRIVILEGE);
+  });
+
+  test("[보안] without the audit export's key it adds no mark and confirms no bundle, and it cannot read the key from the database", async () => {
+    await migrating.query(
+      "INSERT INTO werft_private.audit_export_key (value) VALUES ($1)",
+      [randomBytes(32).toString("hex")],
+    );
+    const { rows: held } = await migrating.query<{
+      id: string;
+      version: string;
+    }>(
+      "INSERT INTO audit_export_marks (table_name, row_id, version) VALUES ('receipts', gen_random_uuid(), nextval('audit_export_version_seq')) RETURNING row_id::text AS id, version::text AS version",
+    );
+    const now = new Date().toISOString();
+    const bundle = JSON.stringify({
+      object_key: `audit-log/${randomUUID()}`,
+      version_id: "v1",
+      sha256: "sha",
+      table: "receipts",
+      workspace_id: null,
+      first_at: now,
+      last_at: now,
+      rows: held,
+    });
+    const forged = auditExportProof(
+      randomBytes(32).toString("hex"),
+      "confirm",
+      bundle,
+    );
+    expect({
+      mark: await refusal(
+        "INSERT INTO audit_export_marks (table_name, row_id, version) VALUES ('receipts', gen_random_uuid(), 1)",
+      ),
+      confirm: await refusal(
+        `SELECT audit_export_confirm('${bundle}', '${forged}')`,
+      ),
+      read: await refusal("SELECT value FROM werft_private.audit_export_key"),
+    }).toEqual({
+      mark: INSUFFICIENT_PRIVILEGE,
+      confirm: "WX001",
+      read: INSUFFICIENT_PRIVILEGE,
+    });
+    const { rows: left } = await migrating.query(
+      "SELECT row_id::text AS id, version::text AS version FROM audit_export_marks",
+    );
+    expect(left).toEqual(held);
   });
 
   const settle = (db: Database, id: string) =>

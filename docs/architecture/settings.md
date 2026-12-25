@@ -102,6 +102,7 @@
 | `worker_idle_sec` | `installation_config` | `installation.settings.manage` | `next_run` | `update_installation_config` | ○ |
 | `session_archive_after_days` | `installation_config` | `installation.settings.manage` | `next_run` | `update_installation_config` | ○ |
 | `session_archive_dry_run` | `installation_config` | `installation.settings.manage` | `next_run` | `update_installation_config` | ○ |
+| `audit_export_enabled` | `installation_config` | `installation.settings.manage` | `next_run` | `update_installation_config` | ○ |
 | `checkpoint_gc_dry_run` | `installation_config` | `installation.settings.manage` | `next_run` | `update_installation_config` | ○ |
 | `reconciler_dry_run` | `installation_config` | `installation.settings.manage` | `next_run` | `update_installation_config` | ○ |
 | `session_cleanup_after_days` | `installation_config` | `session_cleanup.manage` | `next_run` | `update_installation_config` | ○ |

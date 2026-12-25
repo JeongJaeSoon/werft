@@ -69,7 +69,7 @@ describe("the fleet reads the sessions the list shows", () => {
     edgeOut: randomUUID(),
     other: randomUUID(),
   };
-  const windowStart = sql`date_trunc('day', now(), 'UTC') - interval '30 days'`;
+  const windowStart = sql`date_trunc('day', now(), 'UTC') - interval '29 days'`;
 
   const viewerOf = (
     userId: string,

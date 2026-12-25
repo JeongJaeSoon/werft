@@ -18,9 +18,13 @@ import {
   Text,
 } from "@werft-ai/ui";
 import type { ReactNode } from "react";
+import {
+  AGENT_CARD_LANGUAGE_VALUES,
+  languageLabel,
+} from "../../components/agent-card-form.tsx";
 import { RevisionDiff } from "../../components/revision-diff.tsx";
 import { withNodes } from "../../components/with-nodes.tsx";
-import { type MessageKey, useI18n } from "../../i18n/i18n.tsx";
+import { type MessageKey, type Translate, useI18n } from "../../i18n/i18n.tsx";
 import {
   SETTINGS_AREAS,
   type SettingsArea,
@@ -49,6 +53,76 @@ const FIELD: Record<string, MessageKey> = {
   language: "agent.settingsHistory.field.language",
   card: "agent.settingsHistory.field.card",
 };
+
+// The paths saved settings hold, by the names the settings have on their screens.
+const PATH: Record<string, MessageKey> = {
+  permission_mode: "agent.settingsHistory.field.permissionMode",
+  "provider.kind": "agent.settingsHistory.field.providerKind",
+  "provider.endpoint": "agent.settingsHistory.field.providerEndpoint",
+  "runtime.kind": "agent.settingsHistory.field.runtime",
+  "runtime.version": "agent.settingsHistory.field.runtime",
+  "project_settings.claude_md": "agent.settingsHistory.field.repositoryFile",
+  "tool_policy.default.builtin": "agent.settingsHistory.field.builtinPolicy",
+  "tool_policy.default.mcp": "agent.settingsHistory.field.mcpPolicy",
+  "github.features.workflows": "agentGitHub.feature.workflows",
+  "github.features.checks": "agentGitHub.feature.workflows",
+  "github.features.actions": "agentGitHub.feature.actions",
+  "github.features.review": "agentGitHub.feature.review",
+  "github.features.merge": "agentGitHub.feature.merge",
+};
+
+const POLICY: Record<string, MessageKey> = {
+  allow: "agent.settingsHistory.policy.allow",
+  ask: "agent.settingsHistory.policy.ask",
+  deny: "agent.settingsHistory.policy.deny",
+};
+const SWITCH: Record<string, MessageKey> = {
+  true: "agentGitHub.on",
+  false: "agentGitHub.off",
+};
+/** The two modes settings are saved with (`permissionModeOf`). */
+const MODE: Record<string, MessageKey> = {
+  auto: "agentGitHub.on",
+  default: "agentGitHub.off",
+};
+
+/** A path no screen names is told apart only as some other setting. */
+const labelKey = ({ area, field }: SettingsChange): MessageKey =>
+  "key" in field
+    ? (FIELD[field.key] ?? "agent.settingsHistory.field.card")
+    : (PATH[field.path] ??
+      (area === "secrets"
+        ? "agent.settingsHistory.field.credential"
+        : "agent.settingsHistory.field.card"));
+
+/** A value in the words of its setting; one that is a name stays as it is. */
+function valueText(
+  t: Translate,
+  { field }: SettingsChange,
+  value: string,
+): string {
+  if ("key" in field) {
+    const language =
+      field.key === "language" &&
+      AGENT_CARD_LANGUAGE_VALUES.find((one) => one === value);
+    return language ? languageLabel(t, language) : value;
+  }
+  const words =
+    field.path === "permission_mode"
+      ? MODE[value]
+      : field.path.startsWith("tool_policy.")
+        ? POLICY[value]
+        : SWITCH[value];
+  return words === undefined ? value : t(words);
+}
+
+/** One tool's policy, `mcp__docs__search: ask` as stored. */
+function policyText(t: Translate, item: string): string {
+  const at = item.lastIndexOf(": ");
+  const words = POLICY[item.slice(at + 2)];
+  const tool = item.slice(0, at).replace(/^mcp__(.+?)__/, "$1 · ");
+  return words === undefined ? item : `${tool}: ${t(words)}`;
+}
 
 // What a missing value means differs by field: no pin is the workspace's range.
 const ABSENT: Record<string, MessageKey> = {
@@ -158,24 +232,27 @@ export function SettingsChangeList({
     t(ABSENT[fieldKey(change)] ?? "agent.settingsHistory.absent.none");
   const shownValue = (change: SettingsChange): ReactNode => {
     switch (change.kind) {
-      case "list":
+      case "list": {
+        const shown = (item: string) =>
+          fieldKey(change) === "toolPolicy" ? policyText(t, item) : item;
         return (
           <div className="flex min-w-0 flex-wrap gap-1">
             {change.added.map((item) => (
               <Badge key={`+${item}`} variant="green" className={WRAP}>
-                {t("agent.settingsHistory.added", { item })}
+                {t("agent.settingsHistory.added", { item: shown(item) })}
               </Badge>
             ))}
             {change.removed.map((item) => (
               <Badge key={`-${item}`} variant="red" className={WRAP}>
-                {t("agent.settingsHistory.removed", { item })}
+                {t("agent.settingsHistory.removed", { item: shown(item) })}
               </Badge>
             ))}
           </div>
         );
+      }
       case "value": {
         const shown = (value: string | null) =>
-          value === null ? absent(change) : value;
+          value === null ? absent(change) : valueText(t, change, value);
         return (
           <div className="flex min-w-0 flex-wrap items-center gap-x-1">
             {withNodes((vars) => t("agent.settingsHistory.valueChange", vars), {
@@ -207,7 +284,14 @@ export function SettingsChangeList({
   return (
     <div className="flex min-w-0 flex-col gap-4">
       {SETTINGS_AREAS.map((area) => {
-        const mine = changes.filter((change) => change.area === area);
+        // Two changes with one name and no value to show are one line.
+        const told = new Set<MessageKey>();
+        const mine = changes.filter((change) => {
+          if (change.area !== area) return false;
+          if (change.kind !== "changed") return true;
+          const label = labelKey(change);
+          return !told.has(label) && told.add(label);
+        });
         if (mine.length === 0) return null;
         return (
           <section
@@ -228,15 +312,7 @@ export function SettingsChangeList({
               stack="sm"
               items={mine.map((change, index) => ({
                 id: `${area}-${index}`,
-                label:
-                  "path" in change.field ? (
-                    <Code className="wrap-anywhere">{change.field.path}</Code>
-                  ) : (
-                    t(
-                      FIELD[change.field.key] ??
-                        "agent.settingsHistory.field.card",
-                    )
-                  ),
+                label: t(labelKey(change)),
                 value: shownValue(change),
               }))}
             />

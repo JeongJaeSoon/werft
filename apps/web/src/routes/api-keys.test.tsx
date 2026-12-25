@@ -228,6 +228,10 @@ describe("API key", () => {
       ]);
       expect(cells(laptop)[5]).toContain(OTHER_KEY_ID);
       expect(cells(unnamed)[3]).toBe("사용 기록 없음");
+      // No heading stands over a phone's date, so it says what it is.
+      expect(laptop?.querySelector(SUMMARY)?.textContent).toMatch(
+        /^만료 2월 1일/,
+      );
       expect(unnamed?.querySelector(SUMMARY)?.textContent).toBe(
         "만료 없음·세션 보기",
       );
