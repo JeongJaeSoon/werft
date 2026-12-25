@@ -138,6 +138,47 @@ export async function lockPrimaryOwner(
 }
 
 /**
+ * Whether `userId` is the primary owner, the row held against every other
+ * writer of the workspace's settings. Not a share lock, which two imports
+ * would both hold and then both raise; nor the full one, which a receipt's
+ * reference to the row would wait on.
+ */
+export async function holdWorkspaceSettings(
+  tx: Database,
+  workspaceId: string,
+  userId: string,
+): Promise<boolean> {
+  const [row] = await tx
+    .select({ userId: workspaces.primaryOwnerUserId })
+    .from(workspaces)
+    .where(eq(workspaces.id, workspaceId))
+    .for("no key update");
+  return row?.userId === userId;
+}
+
+/** The person's role and whether they are the primary owner, nothing held. */
+export async function readRole(
+  db: Database,
+  workspaceId: string,
+  userId: string,
+): Promise<{ role: WorkspaceRole | null; primaryOwner: boolean }> {
+  const [row] = await db
+    .select({
+      role: memberships.role,
+      primaryOwner: sql<boolean>`${workspaces.primaryOwnerUserId} IS NOT DISTINCT FROM ${memberships.userId}`,
+    })
+    .from(memberships)
+    .innerJoin(users, eq(users.id, memberships.userId))
+    .innerJoin(workspaces, eq(workspaces.id, memberships.workspaceId))
+    .where(liveMembership(workspaceId, userId))
+    .limit(1);
+  return {
+    role: (row?.role as WorkspaceRole | undefined) ?? null,
+    primaryOwner: row?.primaryOwner === true,
+  };
+}
+
+/**
  * Refuses a write the policy allowed to a primary owner who has since handed
  * the workspace over; the transaction rolls back.
  */

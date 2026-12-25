@@ -64,17 +64,12 @@ const PLAN = {
 function service(result: SettingsImportResult) {
   const asked: Array<Parameters<SettingsDocumentStore["importEntries"]>> = [];
   let reread = 0;
-  const store: Pick<SettingsDocumentStore, "exportEntries" | "importEntries"> =
-    {
-      exportEntries: async () => ({
-        entries: ENTRIES,
-        last4: new Map([["connection:console", "wxyz"]]),
-      }),
-      importEntries: async (...args) => {
-        asked.push(args);
-        return result;
-      },
-    };
+  const store: Pick<SettingsDocumentStore, "importEntries"> = {
+    importEntries: async (...args) => {
+      asked.push(args);
+      return result;
+    },
+  };
   const settings = createSettingsDocumentService({
     authorization: createAuthorizationPolicy({
       agents: { agentOf: async () => null, isAdmin: async () => false },
@@ -101,27 +96,18 @@ const DOCUMENT = {
 };
 
 describe("settings document service", () => {
-  test("only a signed-in admin exports or imports: a member and an API key are refused", async () => {
+  test("only a signed-in admin imports: a member and an API key are refused", async () => {
     const { settings, asked } = service({
       ...PLAN,
       outcome: "dry_run",
       receipt_ids: [],
     });
     for (const who of [caller("member"), apiKey]) {
-      expect((await refusal(settings.export(who))).code).toBe("FORBIDDEN");
       expect(
         (await refusal(settings.import(who, DOCUMENT, { dryRun: true }))).code,
       ).toBe("FORBIDDEN");
     }
     expect(asked).toEqual([]);
-    const exported = await settings.export(caller("admin"));
-    expect(exported.document.connections.console).toEqual({
-      kind: "anthropic",
-      endpoint: "https://api.anthropic.invalid",
-      auth: { kind: "api_key", stored: true, last4: "wxyz" },
-    });
-    expect(exported.digest).toMatch(/^sha256:[0-9a-f]{64}$/);
-    expect(JSON.stringify(exported)).not.toContain("connection:console");
   });
 
   test("an admin's import names its actor", async () => {
@@ -274,7 +260,6 @@ describe("an added repository's network", () => {
         decisions: { record: async () => {} },
       }),
       store: {
-        exportEntries: async () => ({ entries: ENTRIES, last4: new Map() }),
         importEntries: async (_entries, options) => {
           asked.push(options);
           return {

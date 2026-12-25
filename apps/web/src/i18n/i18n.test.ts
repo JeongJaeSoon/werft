@@ -192,6 +192,11 @@ import {
 import { sessionListEn, sessionListJa, sessionListKo } from "./session-list.ts";
 import { sessionTaskEn, sessionTaskJa, sessionTaskKo } from "./session-task.ts";
 import { settingsEn, settingsJa, settingsKo } from "./settings.ts";
+import {
+  settingsTransferEn,
+  settingsTransferJa,
+  settingsTransferKo,
+} from "./settings-transfer.ts";
 import { shellEn, shellJa, shellKo } from "./shell.ts";
 import {
   skillLibraryEn,
@@ -472,6 +477,10 @@ describe("i18n", () => {
     "agent.ready.releaseTodo",
     "agent.newSession.blocked.connection",
     "settings.connections.empty",
+    "settingsTransfer.in.connections",
+    "settingsTransfer.in.asWritten.hint",
+    "settingsTransfer.out.secrets.hint",
+    "settingsTransfer.kind.connection",
     "home.setup.connection",
     "home.setup.models",
     "session.blocked.catalogMismatch",
@@ -826,6 +835,7 @@ describe("i18n", () => {
         agentSettingsKo,
         agentReleasesKo,
         agentPackagesKo,
+        settingsTransferKo,
         agentDockerKo,
         agentIsolationKo,
         agentOverviewKo,
@@ -905,6 +915,7 @@ describe("i18n", () => {
         agentSettingsJa,
         agentReleasesJa,
         agentPackagesJa,
+        settingsTransferJa,
         agentDockerJa,
         agentIsolationJa,
         agentOverviewJa,
@@ -984,6 +995,7 @@ describe("i18n", () => {
         agentSettingsEn,
         agentReleasesEn,
         agentPackagesEn,
+        settingsTransferEn,
         agentDockerEn,
         agentIsolationEn,
         agentOverviewEn,

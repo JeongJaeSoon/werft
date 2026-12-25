@@ -125,9 +125,6 @@ function service(
       return result;
     };
   const store: SettingsDocumentStore = {
-    exportEntries: async () => {
-      throw new Error("not used");
-    },
     importEntries: async () => {
       throw new Error("not used");
     },

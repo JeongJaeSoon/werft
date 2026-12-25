@@ -59,7 +59,9 @@ export function lookAroundWatch(deps: {
       const rows = await deps.workspaceMcp.list(workspaceId, agentId);
       if (rows === null) return "unreadable";
       serversOn = new Set(
-        rows.filter((row) => row.on).map((row) => row.serverId.toLowerCase()),
+        rows
+          .filter((row) => row.on && !row.unchecked)
+          .map((row) => row.serverId.toLowerCase()),
       );
     }
 

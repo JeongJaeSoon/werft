@@ -143,7 +143,7 @@ config:
     bucket: <bucket>
 ```
 
-provider·저장소·bucket 호스트는 API가 연결·저장소·object store 설정으로 열므로 proxy에 넘길 목록은 없다. `config.aws.region` 기본값은 `ap-northeast-1`이며 다른 리전이면 함께 지정한다. 연결·저장소·MCP 서버·상한은 설치 뒤 웹 콘솔에서 추가한다(`bun run settings:k8s import` 대안은 해당 버전의 저장소 checkout과 호스트 Bun·kubectl이 필요하다). 전체 기본값은 `helm show values`로 확인한다.
+provider·저장소·bucket 호스트는 API가 연결·저장소·object store 설정으로 열므로 proxy에 넘길 목록은 없다. `config.aws.region` 기본값은 `ap-northeast-1`이며 다른 리전이면 함께 지정한다. 연결·저장소·MCP 서버·상한은 설치 뒤 웹 콘솔에서 추가한다. 다른 설치의 것은 **설정 > 시스템 설정 > 설정 내보내기·가져오기**로 옮긴다. 전체 기본값은 `helm show values`로 확인한다.
 
 worker Pod는 `worker.memoryMb`(기본 4608MiB)를 예약하므로 동시 작업 세션 수는 대략 노드 allocatable / `worker.memoryMb`다(allocatable 16GiB 단일 노드 기준 약 둘). 작은 노드나 시험 설치는 [작은 노드와 시험 설치](/run-server/self-hosting/capacity#작은-노드와-시험-설치)의 values 예시를 참고하며, 설치 뒤 `helm` NOTES에도 같은 계산이 출력된다.
 
