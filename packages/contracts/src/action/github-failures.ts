@@ -24,6 +24,8 @@ export type GitHubFailureWhy =
       | "attribution_mismatch"
       | "uncommitted_changes"
       | "internal_registry_address"
+      | "secret_found"
+      | "secret_check_unfinished"
       | "unrelated_history"
       | "remote_rejected"
       | "github_refused"
@@ -87,6 +89,10 @@ const EN: Record<GitHubFailureWhy, string> = {
     "There were changes that were not committed. Ask the agent to commit them and push again.",
   internal_registry_address:
     "A lockfile holds a package address that only works inside this installation. Ask the agent to put the public address back and push again.",
+  secret_found:
+    "A commit holds what looks like a secret, or a file agents may not read, so nothing was pushed. Ask the agent to take it out of the commits and push again.",
+  secret_check_unfinished:
+    "The check for secrets in the commits did not finish, so nothing was pushed. Ask the agent to push again.",
   unrelated_history:
     "The work shares no history with this repository, so it may belong to another one. Ask the agent to check which repository it is for.",
   remote_rejected:
@@ -151,6 +157,10 @@ const JA: Record<GitHubFailureWhy, string> = {
     "commitしていない変更が残っていました。エージェントに、commitしてからもう一度pushするよう依頼してください。",
   internal_registry_address:
     "lockファイルに、この環境の中でしか使えないパッケージのアドレスが入っています。エージェントに、公開アドレスへ戻してもう一度pushするよう依頼してください。",
+  secret_found:
+    "commitにシークレットと思われる値、またはエージェントが読めないファイルが入っているため、pushしませんでした。エージェントに、commitから取り除いてもう一度pushするよう依頼してください。",
+  secret_check_unfinished:
+    "commitにシークレットがないかの確認が終わらなかったため、pushしませんでした。エージェントに、もう一度pushするよう依頼してください。",
   unrelated_history:
     "作業内容の履歴がこのリポジトリとつながっていないため、別のリポジトリのものかもしれません。エージェントに、どのリポジトリの作業か確認するよう依頼してください。",
   remote_rejected:

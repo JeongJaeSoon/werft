@@ -230,9 +230,8 @@ row=$(sql "select m.role, u.password_hash is null from users u join memberships 
 shot
 ok
 
-# The owner hands the role over with a password. ana has none, so handing it
-# back takes signing in at Keycloak again: as somebody else it is refused, and
-# a Keycloak session that is still live is asked for the password all the same.
+# The owner hands the role over with a password. ana has none, so the console
+# names the server command, which hands it back.
 step=kc-owner-transfer
 owner_id=$(sql "select id from users where email = 'owner@example.test'")
 ana_id=$(sql "select id from users where email = 'ana@acme.example'")
@@ -282,34 +281,21 @@ keycloak_logout
 sign_in_with_keycloak
 keycloak_login ana
 on_console /
-keycloak_logout
-transfer_to "$(name_of "$owner_id")" owner@example.test
-click '[role=dialog] button[type=submit]'
-keycloak_login bo
-on_console /settings/workspace
-expect_text '[role=dialog]' "다른 계정으로 다시 로그인했습니다"
-expect_primary "$ana_id"
-expect_me "200 ana@acme.example"
-echo "  signed in again as bo: refused, ana still has the role"
-
-werft_logout
-keycloak_logout
-sign_in_with_keycloak
-keycloak_login ana
-on_console /
-transfer_to "$(name_of "$owner_id")" owner@example.test
-click '[role=dialog] button[type=submit]'
-# The live Keycloak session is ana's, so the form asks only for the password.
-on_keycloak
-B type-state '#password' KEYCLOAK_WERFT_USER_PASSWORD >/dev/null || fail "Keycloak did not ask ana to sign in again"
-click '#kc-login'
-on_console /settings/workspace
-expect_primary "$owner_id"
-expect_me "200 ana@acme.example"
-receipts=$(sql "select count(*) from receipts where operation = 'transfer_primary_owner'")
-[ "$receipts" = 2 ] || fail "transfer_primary_owner receipts: $receipts, not 2"
-echo "  ana -> owner by signing in again; 2 receipts"
+B open "$CONSOLE_ORIGIN/settings/workspace" >/dev/null || fail "open the settings"
+expect_text main "admin set-primary-owner"
+[ "$(value "!!document.querySelector('$TRANSFER')")" = false ] || fail "ana has no password and still sees the transfer button"
 shot
+refused=$(value "fetch('/v1/auth/me/reauth/start', { method: 'POST', headers: { 'X-Requested-With': 'werft-web', 'Content-Type': 'application/json' }, body: JSON.stringify({ action: { kind: 'transfer_primary_owner', user_id: '$owner_id' } }) }).then((r) => r.status)")
+[ "$refused" = 403 ] || fail "starting to sign in again answered $refused, not 403"
+expect_primary "$ana_id"
+echo "  ana has no password: no button, 403 from the API, ana still has the role"
+
+named=$(ap_compose exec -T api bun run apps/control-host/src/main.ts admin set-primary-owner --email owner@example.test 2>/dev/null | grep '^set ') ||
+  fail "admin set-primary-owner did not name the owner"
+expect_primary "$owner_id"
+receipts=$(sql "select string_agg(operation, ',' order by operation) from receipts where operation in ('transfer_primary_owner', 'set_primary_owner')")
+[ "$receipts" = "set_primary_owner,transfer_primary_owner" ] || fail "receipts: ${receipts:-none}"
+echo "  ana -> owner with the server command: $named"
 ok
 
 step=kc-unverified-refused

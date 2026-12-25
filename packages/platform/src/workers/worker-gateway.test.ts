@@ -4316,6 +4316,7 @@ describe("a conversation call's usage report", () => {
       releaseExpired: unused,
       markUnknown: unused,
       giveUpAtomic: unused,
+      countMalformed: unused,
       timeOutStale: unused,
       unknownByAgent: unused,
       settleAtomic: async (input) => ({
