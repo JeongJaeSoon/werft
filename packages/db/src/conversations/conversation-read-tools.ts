@@ -494,22 +494,30 @@ export function createPostgresConversationReadToolStore(
             SELECT ct.id, ct.topic_id, ct.ended_at, ct.decision,
               ${leftForLaterTurns(sql`ct.decision_reason`)} AS decision_reason,
               ct.sources
-            FROM conversation_turns ct
-            WHERE ct.conversation_id = ${turn.conversationId}::uuid
-              AND ct.workspace_id = ${turn.workspaceId}::uuid
-              AND ct.agent_id = ${turn.agentId}::uuid
-              AND ct.origin = 'm2'
-              AND ct.state IN ('decided', 'no_decision')
-              AND ct.ended_at IS NOT NULL
-              AND ct.id <> ${turn.turnId}::uuid
-              -- One that read a channel for a look-around said nothing here.
-              AND NOT EXISTS (SELECT 1 FROM look_around_channels lc
-                WHERE lc.turn_id = ct.id)
-              ${topicOnly ? sql`AND ct.topic_id = ${turn.topicId}::uuid` : sql``}
+            -- In order before a deleted message is looked for, so that is asked
+            -- of the newest until enough are found, not of every turn there is:
+            -- OFFSET 0 keeps the planner from merging the two, and CASE from
+            -- joining what it asks.
+            FROM (
+              SELECT ct.* FROM conversation_turns ct
+              WHERE ct.conversation_id = ${turn.conversationId}::uuid
+                AND ct.workspace_id = ${turn.workspaceId}::uuid
+                AND ct.agent_id = ${turn.agentId}::uuid
+                AND ct.origin = 'm2'
+                AND ct.state IN ('decided', 'no_decision')
+                AND ct.ended_at IS NOT NULL
+                AND ct.id <> ${turn.turnId}::uuid
+                -- One that read a channel for a look-around said nothing here.
+                AND NOT EXISTS (SELECT 1 FROM look_around_channels lc
+                  WHERE lc.turn_id = ct.id)
+                ${topicOnly ? sql`AND ct.topic_id = ${turn.topicId}::uuid` : sql``}
+              ORDER BY ct.ended_at DESC, ct.id DESC OFFSET 0
+            ) ct
+            WHERE CASE
               -- Past its list, a deleted source would not be seen.
-              AND NOT COALESCE(ct.sources ? 'overflow', false)
-              AND ${directSourceDeletedAt(allSources("ct.sources"), sql`ct.workspace_id`)} IS NULL
-              AND NOT ${ANSWER_DELETED}
+              WHEN COALESCE(ct.sources ? 'overflow', false) THEN false
+              WHEN ${directSourceDeletedAt(allSources("ct.sources"), sql`ct.workspace_id`)} IS NOT NULL THEN false
+              ELSE NOT ${ANSWER_DELETED} END
             ORDER BY ct.ended_at DESC, ct.id DESC
             LIMIT ${limit}`),
         );

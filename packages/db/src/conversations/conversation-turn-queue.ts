@@ -1087,7 +1087,7 @@ export function createPostgresConversationTurnQueue(
       });
     },
 
-    async lease({ runtimeId, now, leaseMs, token }) {
+    async lease({ runtimeId, now, leaseMs, firstBeatMs, token }) {
       // A token taken back since its caller was let in leases nothing, and
       // is no runtime being there. Read again under a lock in each
       // transaction that leases: a revoke that began meanwhile is seen.
@@ -1305,7 +1305,11 @@ export function createPostgresConversationTurnQueue(
               leaseId,
               runtimeId,
               runtimeTokenId: token?.id ?? null,
-              leaseExpiresAt: expiresAt,
+              leaseExpiresAt:
+                firstBeatMs === undefined
+                  ? expiresAt
+                  : new Date(now.getTime() + Math.min(firstBeatMs, leaseMs)),
+              leaseEndsBy: firstBeatMs === undefined ? null : expiresAt,
               turnNonce: input.nonce,
               turnCiphertext: input.ciphertext,
               // Its deadline goes with it, so the sweep lets it go whoever

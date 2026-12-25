@@ -108,11 +108,7 @@ async function turnOf(
 }
 
 const reactions = () =>
-  createPostgresConversationReactions(
-    db,
-    createPostgresSlackOutboxStore(db),
-    SCOPE,
-  );
+  createPostgresConversationReactions(db, createPostgresSlackOutboxStore(db));
 
 const rowsAt = async (ts: string) =>
   (

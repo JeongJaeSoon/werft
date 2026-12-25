@@ -3841,22 +3841,29 @@
     {
       "idx": 723,
       "version": "7",
-      "when": 1798169594923,
-      "tag": "0723_answer_resumes",
+      "when": 1798167123339,
+      "tag": "0723_slack_app_approvals",
       "breakpoints": true
     },
     {
       "idx": 724,
       "version": "7",
-      "when": 1798169594924,
-      "tag": "0724_wait_authors",
+      "when": 1798171690159,
+      "tag": "0724_answer_resumes",
       "breakpoints": true
     },
     {
       "idx": 725,
       "version": "7",
-      "when": 1798169594925,
-      "tag": "0725_turn_given_up",
+      "when": 1798171690161,
+      "tag": "0725_wait_authors",
+      "breakpoints": true
+    },
+    {
+      "idx": 726,
+      "version": "7",
+      "when": 1798171690162,
+      "tag": "0726_turn_given_up",
       "breakpoints": true
     }
   ]

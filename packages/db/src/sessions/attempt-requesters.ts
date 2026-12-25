@@ -227,17 +227,22 @@ async function voicesOf<Turn extends AskedTurn & { id?: number }>(
   const askers = asked.map((turn) => ({ by: "asker" as const, turn }));
   const ids = asked.flatMap((turn) => turn.id ?? []);
   if (ids.length === 0) return askers;
-  const written = rowsOf<{ author: unknown; turn_id: string | null }>(
-    await db.execute(sql`
-      SELECT DISTINCT author,
-        CASE WHEN author->>'standing' = 'unrecorded' THEN t.id END AS turn_id
-      FROM turns t CROSS JOIN LATERAL jsonb_array_elements(COALESCE(
-        t.text_authors,
-        CASE WHEN ${beforePostAuthors(sql`t.created_at`)}
-          THEN ${JSON.stringify([UNRECORDED_AUTHOR])}::jsonb
-          ELSE ${JSON.stringify([UNKNOWN_AUTHOR])}::jsonb END)) author
-      WHERE t.id = ANY(${sql.param(ids)}::bigint[])`),
-  );
+  const written: { author: unknown; turn_id: string | null }[] = [];
+  for (const some of inParts(ids, TURNS_AT_ONCE)) {
+    written.push(
+      ...rowsOf<(typeof written)[number]>(
+        await db.execute(sql`
+          SELECT DISTINCT author,
+            CASE WHEN author->>'standing' = 'unrecorded' THEN t.id END AS turn_id
+          FROM turns t CROSS JOIN LATERAL jsonb_array_elements(COALESCE(
+            t.text_authors,
+            CASE WHEN ${beforePostAuthors(sql`t.created_at`)}
+              THEN ${JSON.stringify([UNRECORDED_AUTHOR])}::jsonb
+              ELSE ${JSON.stringify([UNKNOWN_AUTHOR])}::jsonb END)) author
+          WHERE t.id = ANY(${sql.param(some)}::bigint[])`),
+      ),
+    );
+  }
   const answered = rowsOf<{
     user_id: string | null;
     kind: PersonKind | null;
@@ -253,7 +258,7 @@ async function voicesOf<Turn extends AskedTurn & { id?: number }>(
   );
   return [
     ...askers,
-    ...written.flatMap(({ author, turn_id }) =>
+    ...eachOnce(written).flatMap(({ author, turn_id }) =>
       textAuthorsOf([author]).map((one) => ({
         by: "writer" as const,
         author: one,
@@ -303,10 +308,12 @@ type Who = { kind: string | null; id: string | null; team: string | null };
  * counts an array given to it, and judging a person is guessed at some 200.
  */
 const AT_ONCE = 200;
+/** The same of turns whose writers are read, each guessed at some 15. */
+const TURNS_AT_ONCE = 5_000;
 
-function* inParts<T>(rows: readonly T[]) {
-  for (let at = 0; at < rows.length; at += AT_ONCE) {
-    yield rows.slice(at, at + AT_ONCE);
+function* inParts<T>(rows: readonly T[], size = AT_ONCE) {
+  for (let at = 0; at < rows.length; at += size) {
+    yield rows.slice(at, at + size);
   }
 }
 
@@ -555,6 +562,15 @@ export async function carryingOnNeedsPerson(
 }
 
 /**
+ * The number of the turn `t` goes on from, null when what it names is not a
+ * number as a turn's is written. A number, so that turn is looked up: compared
+ * as text, every turn before `t` is read for it.
+ */
+const CARRIED_FROM = sql`CASE
+  WHEN t.requester_auth #>> '{carried_from,turn}' ~ '^(0|[1-9][0-9]{0,17})$'
+  THEN (t.requester_auth #>> '{carried_from,turn}')::bigint END`;
+
+/**
  * The turns of the session `named` picks out, as rows of `own`, and the turns
  * whose input they carry. Three of them count a turn before: the agent's own
  * counts the last input before it that was not the agent's (`causeOfTurn`), one
@@ -586,10 +602,9 @@ function countedSequences(sessionId: string, named: SQL, again: boolean): SQL {
             AND t.prepend_skip_reason IN ('continuation', 'retry')))
         UNION ALL
         SELECT source.sequence, true FROM turns source
-        WHERE t.requester_auth #>> '{carried_from,turn}' IS NOT NULL
-          AND source.session_id = t.session_id
+        WHERE source.session_id = t.session_id
           AND source.sequence < t.sequence
-          AND source.sequence::text = t.requester_auth #>> '{carried_from,turn}'
+          AND source.sequence = ${CARRIED_FROM}
           AND lower(COALESCE(
             t.requester_auth #>> '{carried_from,session_id}',
             t.session_id::text)) = t.session_id::text
