@@ -26,6 +26,7 @@ import {
   createPostgresConversationStore,
   createPostgresConversationTasks,
   createPostgresConversationTurnQueue,
+  createPostgresHandoffLineStore,
   createPostgresInstallationSettingsStore,
   createPostgresJudgmentAnswers,
   createPostgresJudgmentBufferStore,
@@ -1341,6 +1342,7 @@ export async function main(
           delivery: tracedSlackDelivery(tracer, delivery),
           bindings: createPostgresSurfaceBindingStore(db),
           members,
+          handoffLines: createPostgresHandoffLineStore(db),
           sharingOf: slackOutboxSharing({ db, secretKey, slack: slackApi }),
           ...wireOutboxReadChecks(
             {

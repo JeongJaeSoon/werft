@@ -1,0 +1,731 @@
+// The one line a thread has for the work its agent handed on, from the turn
+// that hands it on to what stands in Slack: the stores, the outbox and the
+// checks the Slack role sends with are the real ones, Slack is a stand-in.
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
+import {
+  type HandoffId,
+  type SessionId,
+  scopesForRole,
+} from "@werft-ai/contracts";
+import * as schema from "@werft-ai/db";
+import {
+  FOLLOW_UP_CHANNEL,
+  FOLLOW_UP_TEAM,
+} from "@werft-ai/db/testing/follow-ups";
+import { databasePolicy } from "@werft-ai/db/testing/policy";
+import {
+  ANSWER_HANDOFF_TOOL,
+  ASK_GIVER_TOOL,
+  callerFor,
+  createSessionShareService,
+} from "@werft-ai/platform";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import {
+  endLastTurn,
+  handIn,
+  makeReceiverPrivate,
+  receiverSessionOf,
+} from "../testing/handoffs.ts";
+import {
+  type ThreadHandoffs,
+  threadHandoffs,
+} from "../testing/thread-handoffs.ts";
+import {
+  REPLY,
+  type WokenTurnWorld,
+  wokenTurnWorld,
+} from "../testing/woken-turns.ts";
+import { wireOutboxReadChecks } from "../wiring/channel-reading.ts";
+import {
+  type createRowDelivery,
+  drainSlackOutbox,
+} from "../wiring/chat-slack.ts";
+import { wireSlackChannelMembers } from "../wiring/slack-api.ts";
+import { slackHandoffViewer } from "../wiring/slack-handoff-view.ts";
+
+type RowDelivery = ReturnType<typeof createRowDelivery>;
+type Task = {
+  title: string;
+  status: string;
+  details?: unknown;
+  sources?: { url: string }[];
+};
+type Post = { edits: string | null; text: string; blocks: unknown[] };
+
+const REQUEST = "Add up the third quarter's sales.";
+const TITLE = "The third quarter";
+const RESULT = "It came to 412.";
+
+let w: WokenTurnWorld;
+let h: ThreadHandoffs;
+let receiver: string;
+/** Slack as it stands: who is in the channel, and whether it answers. */
+let slack: { in: string[]; up: boolean; shared: boolean | null };
+let sent: number;
+
+beforeEach(async () => {
+  w = await wokenTurnWorld(await migratedPGlite());
+  h = await threadHandoffs(w);
+  receiver = await h.receiver();
+  slack = { in: ["U0ASKER", "U0MATE", "U0BOT"], up: true, shared: false };
+  sent = 0;
+  await sql(
+    "UPDATE surface_bindings SET external_shared = false, external_shared_at = now()",
+  );
+}, 60_000);
+
+afterEach(async () => {
+  await w.client.close();
+});
+
+const sql = <T>(text: string, ...values: unknown[]) =>
+  w.client.query<T>(text, values);
+
+const PEOPLE = [
+  { id: "U0ASKER", team_id: FOLLOW_UP_TEAM },
+  { id: "U0MATE", team_id: FOLLOW_UP_TEAM },
+  { id: "U0BOT", team_id: FOLLOW_UP_TEAM, is_bot: true },
+  { id: "U0GUEST", team_id: FOLLOW_UP_TEAM, is_restricted: true },
+];
+
+/** One pass of the Slack role over the outbox; what it posted, in order. */
+async function pass(outcome?: "uncertain"): Promise<Post[]> {
+  const posts: Post[] = [];
+  const deps = {
+    db: w.db,
+    apiUrl: "http://slack.invalid/api/",
+    fetch: (async (input: string | URL) => {
+      if (!slack.up) return new Response(null, { status: 503 });
+      const method = new URL(input).pathname.split("/").at(-1);
+      return Response.json({
+        ok: true,
+        members: method === "users.list" ? PEOPLE : slack.in,
+      });
+    }) as typeof fetch,
+    appStore: { findForAgent: async () => ({ id: randomUUID() }) } as never,
+    secrets: () => ({ get: async () => randomUUID() }) as unknown as never,
+    logger: w.logger,
+  };
+  const send = async ({ row, begin }: Parameters<RowDelivery["direct"]>[0]) => {
+    const began = await begin();
+    if (began === false) return { kind: "lease_lost" as const };
+    const edits = (began !== true && began?.progress?.ts) || null;
+    if (outcome === "uncertain") return { kind: "uncertain" as const };
+    sent += 1;
+    posts.push({
+      edits,
+      text: row.body.text,
+      blocks: (row.body.blocks ?? []) as unknown[],
+    });
+    return { kind: "sent" as const, ref: edits ?? `950.${100_000 + sent}` };
+  };
+  const over = new AbortController();
+  await drainSlackOutbox({
+    outbox: schema.createPostgresSlackOutboxStore(w.db),
+    slack: {} as never,
+    botToken: async () => randomUUID(),
+    delivery: {
+      direct: send,
+      notifiable: { notify: send },
+      approvable: { requestDecision: send },
+    } as unknown as RowDelivery,
+    sharingOf: async () =>
+      slack.shared === null ? null : slack.shared ? "external" : "internal",
+    members: wireSlackChannelMembers({
+      ...deps,
+      store: schema.createPostgresChannelMemberStore(w.db),
+    }),
+    ...wireOutboxReadChecks(deps, over.signal),
+    handoffLines: schema.createPostgresHandoffLineStore(w.db),
+    logger: w.logger,
+    consoleOrigin: "https://werft.example",
+    batchSize: 30,
+    leaseMs: 30_000,
+    deadline: Date.now() + 20_000,
+  });
+  over.abort();
+  return posts;
+}
+
+/** The pass once `ms` went by, and with it the wait between two edits. */
+async function after(ms: number): Promise<Post[]> {
+  await sql("DELETE FROM slack_outbox_rate_blocks");
+  await sql(
+    `UPDATE slack_outbox SET next_attempt_at = NULL,
+       created_at = created_at - $1 * interval '1 millisecond'`,
+    ms,
+  );
+  await sql(
+    `UPDATE handoff_lines SET look_at = look_at - $1 * interval '1 millisecond',
+       judged_at = judged_at - $1 * interval '1 millisecond'`,
+    ms,
+  );
+  return pass();
+}
+
+const SECOND = 1_000;
+const MINUTE = 60 * SECOND;
+const HOUR = 60 * MINUTE;
+/** Past the longest time between two looks at work going on. */
+const soon = () => after(31 * SECOND);
+
+/** The line as Slack has it after `posts`; one post or edit is expected. */
+function only(posts: Post[]): Post & {
+  title: string;
+  tasks: Task[];
+  button: boolean;
+} {
+  const drawn = posts.filter(
+    ({ blocks }) => (blocks[0] as { type?: string })?.type === "plan",
+  );
+  expect(drawn).toHaveLength(1);
+  const [post] = drawn as [Post];
+  const [plan, actions] = post.blocks as [
+    { title: string; tasks: Task[] },
+    { type: string }?,
+  ];
+  return {
+    ...post,
+    title: plan.title,
+    tasks: plan.tasks,
+    button: actions?.type === "actions",
+  };
+}
+
+const holds = (post: Post, text: string) => JSON.stringify(post).includes(text);
+
+/** Everything of the work that may not be read by just anyone. */
+const SECRET = [REQUEST, TITLE, RESULT, "https://werft.example/sessions/"];
+const tellsNothing = (post: Post) =>
+  expect(SECRET.filter((text) => holds(post, text))).toEqual([]);
+
+async function handedOn(agents = [receiver], args = {}) {
+  const thread = await w.newThread();
+  const asked = await w.askedTurn(thread.topicId);
+  await h.within(asked.turnId, async (held) => {
+    for (const agentId of agents) {
+      expect(await h.handOff(held, agentId, args)).toMatchObject({
+        isError: false,
+      });
+    }
+  });
+  await w.answered(asked.turnId);
+  const ids = (await h.given())
+    .filter(({ giverTopicId }) => giverTopicId === thread.topicId)
+    .map(({ id }) => id);
+  const [id] = ids;
+  if (id === undefined) throw new Error("nothing was handed on");
+  return { thread, asked, id, ids };
+}
+
+/** Handed on, its session at work, and its line posted. */
+async function working() {
+  const made = await handedOn();
+  await h.apiPass();
+  return { ...made, post: only(await pass()) };
+}
+
+async function finished(id: HandoffId, result = RESULT) {
+  await h.done(id, result);
+  await h.apiPass();
+}
+
+/** The turn its answer wakes runs and answers in the thread. */
+async function answered() {
+  expect(await h.wakes()).toMatchObject({ queued: 1 });
+  await w.runNext(REPLY);
+  await w.endings();
+  await h.wakes();
+}
+
+/** Done, answered in the thread, and so told by its line. */
+async function over() {
+  const made = await working();
+  await finished(made.id);
+  await answered();
+  const posts = await soon();
+  return {
+    ...made,
+    post: only(posts),
+  };
+}
+
+/** Slack says who came or left, which voids the kept list. */
+async function membersNow(ids: string[]) {
+  slack.in = ids;
+  await schema
+    .createPostgresChannelMemberStore(w.db)
+    .forget(w.place.installationId, FOLLOW_UP_CHANNEL);
+}
+
+const lines = async () =>
+  (
+    await sql<{ live: boolean; shown: string[]; version: number }>(
+      "SELECT live, shown, version FROM handoff_lines ORDER BY created_at",
+    )
+  ).rows;
+
+describe("the line of handed-on work", () => {
+  test("is one post of the thread, edited as the work goes on, and stays when it is over", async () => {
+    const made = await handedOn();
+    const first = only(await pass());
+    expect(first).toMatchObject({ edits: null, button: true });
+    expect(first.title).toContain("1");
+    // Its session is not there yet, so nobody is known to see it.
+    tellsNothing(first);
+
+    await h.apiPass();
+    const opened = only(await soon());
+    const ts = opened.edits;
+    expect(ts).not.toBeNull();
+    expect(opened.button).toBe(false);
+    expect(opened.tasks.map(({ status }) => status)).toEqual([
+      "complete",
+      "in_progress",
+    ]);
+    expect(holds(opened, REQUEST)).toBe(true);
+    expect(holds(opened, TITLE)).toBe(true);
+    expect(opened.tasks[0]?.sources?.[0]?.url).toBe(
+      `https://werft.example/sessions/${await receiverSessionOf(w.db, made.id)}`,
+    );
+    // It goes to the thread the work was asked in.
+    const { rows } = await sql<{ channel_id: string; thread_ts: string }>(
+      "SELECT DISTINCT channel_id, thread_ts FROM slack_outbox WHERE kind = 'handoff_line'",
+    );
+    expect(rows).toEqual([
+      { channel_id: FOLLOW_UP_CHANNEL, thread_ts: made.thread.threadTs },
+    ]);
+
+    expect(await soon()).toEqual([]);
+    await finished(made.id);
+    const done = only(await soon());
+    expect(done.edits).toBe(ts);
+    expect(holds(done, RESULT)).toBe(true);
+    expect(done.tasks.map(({ status }) => status)).toEqual([
+      "complete",
+      "complete",
+    ]);
+    expect(await lines()).toMatchObject([{ live: true }]);
+
+    await answered();
+    // The answer is a post of its own; the line does not move for it.
+    const posts = await soon();
+    expect(posts.map(({ text }) => text)).not.toContain(done.text);
+    await soon();
+    expect(await lines()).toMatchObject([{ live: false }]);
+  });
+
+  test("is one for all the agents a turn handed work", async () => {
+    const { ids } = await handedOn([receiver, await h.receiver()]);
+    await h.apiPass();
+    const both = only(await pass());
+    expect(both.tasks).toHaveLength(4);
+    await finished(ids[0] as HandoffId, "The north sold 200.");
+    const half = only(await soon());
+    expect(half.tasks.map(({ status }) => status)).toEqual([
+      "complete",
+      "complete",
+      "complete",
+      "in_progress",
+    ]);
+    expect(await lines()).toHaveLength(1);
+  });
+
+  test("says when the work asks back, and when the one who asked has to say", async () => {
+    const { id, thread } = await working();
+    await h.receiverCalls(id, ASK_GIVER_TOOL, { question: "Gross or net?" });
+    await endLastTurn(w.db, await receiverSessionOf(w.db, id), "completed");
+    await h.apiPass();
+    const asking = only(await soon());
+    expect(holds(asking, "Gross or net?")).toBe(true);
+    expect(await h.wakes()).toMatchObject({ queued: 1 });
+    await w.runNext(REPLY);
+    await w.endings();
+    await h.wakes();
+    // The turn asked the person in the thread, and left the question open.
+    const person = only(await soon());
+    expect(person.title).not.toBe(asking.title);
+
+    const more = await w.askedTurn(thread.topicId);
+    await h.within(more.turnId, async (held) => {
+      expect(
+        await h.call(held, ANSWER_HANDOFF_TOOL, {
+          handoff_id: id,
+          answer: "Net.",
+        }),
+      ).toMatchObject({ isError: false });
+    });
+    await h.apiPass();
+    const answer = only(await soon());
+    expect(holds(answer, "Net.")).toBe(true);
+  });
+
+  test("says the work stopped when no turn could be told what came of it", async () => {
+    const { id } = await working();
+    await finished(id);
+    for (let time = 1; time <= 3; time += 1) {
+      await h.wakes();
+      await w.runNext({ outcome: "failed", reason: "engine_failed" });
+      await w.endings();
+    }
+    await h.wakes();
+    const stopped = only(await soon());
+    expect(stopped.tasks.at(-1)?.status).toBe("error");
+  });
+
+  test("is queued once however often it is looked at, and by however many", async () => {
+    await handedOn();
+    await h.apiPass();
+    const store = schema.createPostgresHandoffLineStore(w.db);
+    const [id] = await store.due(10);
+    expect(await store.look(id as string)).toEqual({ outcome: "queued" });
+    expect(await store.look(id as string)).toEqual({ outcome: "same" });
+    const { rows } = await sql(
+      "SELECT id FROM slack_outbox WHERE kind = 'handoff_line'",
+    );
+    expect(rows).toHaveLength(1);
+  });
+
+  test("goes again when nobody can vouch for its send", async () => {
+    await handedOn();
+    await h.apiPass();
+    expect(await pass("uncertain")).toEqual([]);
+    const { rows } = await sql(
+      "SELECT id FROM slack_outbox WHERE kind = 'handoff_line' AND status = 'uncertain'",
+    );
+    expect(rows).toHaveLength(1);
+  });
+
+  test("is not written in a channel that holds an emergency stop, and is once it is lifted", async () => {
+    await handedOn();
+    await sql(
+      `UPDATE surface_bindings SET emergency_stopped_at = now(),
+         emergency_stop_reason = 'a leak suspected', mode = 'off'
+       WHERE id = $1`,
+      w.place.bindingId,
+    );
+    expect(await pass()).toEqual([]);
+    await sql(
+      `UPDATE surface_bindings SET emergency_stopped_at = NULL,
+         emergency_stop_reason = NULL, mode = 'on'
+       WHERE id = $1`,
+      w.place.bindingId,
+    );
+    only(await after(2 * MINUTE));
+  });
+});
+
+describe("[보안] what the line shows of the work", () => {
+  test("is who wrote, and how often, where someone in the channel may not use the agent that does it", async () => {
+    await makeReceiverPrivate(w.db, {
+      workspaceId: w.world.workspaceId,
+      receiver: { agentId: receiver },
+    });
+    // The one who asked may, by the team; the other in the channel may not.
+    await sql(
+      `INSERT INTO member_team_members (id, workspace_id, team_id, user_id, role)
+       SELECT gen_random_uuid(), a.workspace_id, a.managing_team_id, $2, 'member'
+       FROM agents a WHERE a.id = $1`,
+      receiver,
+      w.person.userId,
+    );
+    const mate = await w.linkedPerson("U0MATE");
+    const { post } = await working();
+    tellsNothing(post);
+    expect(post.button).toBe(true);
+    expect(post.tasks).toHaveLength(2);
+
+    // Alone with those who may, everyone there may read it.
+    await membersNow(["U0ASKER", "U0BOT"]);
+    await finished((await h.given())[0]?.id as HandoffId);
+    const alone = only(await soon());
+    expect(holds(alone, REQUEST)).toBe(true);
+
+    // Whoever comes in is asked of at once.
+    await membersNow(["U0ASKER", "U0MATE", "U0BOT"]);
+    const joined = only(await after(SECOND));
+    tellsNothing(joined);
+    expect(joined.button).toBe(true);
+    expect(mate.userId).not.toBe(w.person.userId);
+  });
+
+  test("is no word of it where a person not known to be of the company reads", async () => {
+    for (const change of [
+      () => membersNow(["U0ASKER", "U0GUEST", "U0BOT"]),
+      async () => {
+        await membersNow(["U0ASKER", "U0MATE", "U0BOT"]);
+        slack.shared = true;
+      },
+      async () => {
+        slack.shared = null;
+      },
+    ]) {
+      await change();
+      const { post } = await working();
+      tellsNothing(post);
+      expect(post.button).toBe(true);
+    }
+  });
+
+  test("goes from Slack when a guest comes in, and when Slack does not say who is there", async () => {
+    const { post } = await over();
+    expect(holds(post, RESULT)).toBe(true);
+    await membersNow(["U0ASKER", "U0GUEST", "U0BOT"]);
+    const guest = only(await after(SECOND));
+    expect(guest.edits).not.toBeNull();
+    tellsNothing(guest);
+
+    await membersNow(["U0ASKER", "U0MATE", "U0BOT"]);
+    const back = only(await after(2 * MINUTE));
+    expect(holds(back, RESULT)).toBe(true);
+    slack.up = false;
+    await membersNow(["U0ASKER", "U0MATE", "U0BOT"]);
+    tellsNothing(only(await after(2 * MINUTE)));
+  });
+
+  test("goes from Slack when its session is deleted", async () => {
+    const { id } = await over();
+    const sessionId = await receiverSessionOf(w.db, id);
+    const cleanup = async () => {
+      await sql(
+        "UPDATE session_cleanup_sweep SET last_run_at = now() - interval '2 hours'",
+      );
+      return schema.createPostgresSessionCleanup(w.db).apply(30);
+    };
+    await sql(
+      `UPDATE sessions SET admission_state = 'closed', status = 'stopped',
+         created_at = now() - interval '50 days',
+         last_turn_at = now() - interval '45 days' WHERE id = $1`,
+      sessionId,
+    );
+    await sql(
+      `UPDATE turns SET created_at = now() - interval '45 days',
+         started_at = now() - interval '45 days',
+         ended_at = now() - interval '45 days' WHERE session_id = $1`,
+      sessionId,
+    );
+    await cleanup();
+    expect(await after(SECOND)).toEqual([]);
+    await sql(
+      `UPDATE session_cleanups SET notified_at = notified_at - interval '9 days',
+         notice_settled_at = notice_settled_at - interval '9 days',
+         delete_after = delete_after - interval '9 days'`,
+    );
+    await cleanup();
+    const { rows } = await sql("SELECT state FROM session_cleanups");
+    expect(rows).toEqual([{ state: "deleted" }]);
+    tellsNothing(only(await after(SECOND)));
+  });
+
+  test("goes from Slack when the session that handed it on is made one person's", async () => {
+    const asker = callerFor(
+      {
+        kind: "user",
+        id: w.person.userId,
+        workspace_id: w.world.workspaceId,
+        role: "member",
+        scopes: [...scopesForRole("member")],
+      },
+      { kind: "web" },
+      randomUUID(),
+    );
+    const { session_id } = await h.sessions.createSession(asker, {
+      idempotencyKey: randomUUID(),
+      body: { agent_id: w.world.agentId, message: "Get the numbers." },
+    });
+    await sql(
+      `INSERT INTO session_links (id, workspace_id, owner_id, session_id,
+         installation_id, surface_binding_id, surface_ref, channel_id,
+         thread_id, opened_by_ts, agent_id, release_id)
+       SELECT gen_random_uuid(), $1::uuid, $1::text, s.id, $3, $4, $5 || ':77.1',
+         $5, '77.1', '77.1', $6, s.agent_release_id
+       FROM sessions s WHERE s.id = $2`,
+      w.world.workspaceId,
+      session_id,
+      w.place.installationId,
+      w.place.bindingId,
+      FOLLOW_UP_CHANNEL,
+      w.world.agentId,
+    );
+    await sql(
+      `UPDATE sessions SET parent_conversation_id = (SELECT id
+         FROM conversations WHERE kind = 'channel') WHERE id = $1`,
+      session_id,
+    );
+    await handIn(
+      w.db,
+      {
+        workspaceId: w.world.workspaceId,
+        giver: { agentId: w.world.agentId, releaseId: "" },
+        receiver: { agentId: receiver, releaseId: "" },
+        asker,
+        giverSessionId: session_id as SessionId,
+        sessions: h.sessions,
+      },
+      { title: TITLE },
+    );
+    await h.apiPass();
+    expect(holds(only(await pass()), REQUEST)).toBe(true);
+    await createSessionShareService({
+      authorization: databasePolicy(w.db),
+      store: schema.createPostgresSessionShareStore(w.db),
+    }).setShare(asker, session_id, { scope: "private" });
+    // The thread's own close goes first, and edits wait for each other.
+    const posts = [...(await after(SECOND)), ...(await after(2 * SECOND))];
+    const narrowed = only(posts);
+    expect(narrowed.edits).not.toBeNull();
+    tellsNothing(narrowed);
+  });
+
+  test("goes from Slack when the agent is left to a team, at the next look at who may read", async () => {
+    await over();
+    await makeReceiverPrivate(w.db, {
+      workspaceId: w.world.workspaceId,
+      receiver: { agentId: receiver },
+    });
+    expect(await after(SECOND)).toEqual([]);
+    tellsNothing(only(await after(6 * MINUTE)));
+  });
+
+  test("goes from Slack when the message it came from is deleted", async () => {
+    const { asked } = await over();
+    await schema
+      .createPostgresSlackSourceMarkStore(w.db, "disabled")
+      .markDeleted({
+        workspaceId: w.world.workspaceId,
+        teamId: FOLLOW_UP_TEAM,
+        channelId: FOLLOW_UP_CHANNEL,
+        ts: asked.ts,
+        at: new Date(),
+      });
+    const emptied = only(await after(SECOND));
+    expect(holds(emptied, REQUEST)).toBe(false);
+    expect(holds(emptied, TITLE)).toBe(false);
+  });
+
+  test("is never a secret value", async () => {
+    const value = `ghp_${randomUUID().replaceAll("-", "")}abcd`;
+    const { id } = await working();
+    await finished(id, `The token is ${value} and works.`);
+    const done = only(await soon());
+    expect(holds(done, "and works.")).toBe(true);
+    expect(holds(done, value)).toBe(false);
+  });
+
+  test("is not kept in the outbox, whatever the line showed", async () => {
+    await over();
+    const { rows } = await sql(
+      "SELECT body, session_id FROM slack_outbox WHERE kind = 'handoff_line'",
+    );
+    expect(rows.length).toBeGreaterThan(1);
+    expect(
+      SECRET.filter((text) => JSON.stringify(rows).includes(text)),
+    ).toEqual([]);
+  });
+
+  test("was told of other channels, and so stays in its session", async () => {
+    const { id } = await working();
+    await sql(
+      "UPDATE agent_handoffs SET told_channels = $2::jsonb WHERE id = $1",
+      id,
+      JSON.stringify([{ id: "C0ELSE", name: null }]),
+    );
+    await finished(id);
+    tellsNothing(only(await soon()));
+  });
+});
+
+describe("[보안] what the button opens", () => {
+  const view = (slackUserId: string, over: Record<string, string> = {}) =>
+    sql<{ id: string }>("SELECT id FROM handoff_lines LIMIT 1").then(
+      ({ rows }) =>
+        slackHandoffViewer({
+          db: w.db,
+          secrets: () => ({ get: async () => randomUUID() }) as never,
+          botApi: {
+            userInfo: async (_token: string, id: string) => ({
+              id,
+              team_id: FOLLOW_UP_TEAM,
+              ...(id === "U0GUEST" && { is_restricted: true }),
+            }),
+          } as never,
+          authorization: databasePolicy(w.db),
+          agents: schema.createPostgresAgentIdentityStore(w.db),
+          links: schema.createPostgresLinkedAccountStore(w.db),
+          bindings: schema.createPostgresSurfaceBindingStore(w.db),
+          consoleOrigin: "https://werft.example",
+        }).view({
+          agentId: w.world.agentId,
+          workspaceId: w.world.workspaceId,
+          slackAppId: randomUUID(),
+          appId: "A0FOLLOW",
+          teamId: FOLLOW_UP_TEAM,
+          slackUserId,
+          channelId: FOLLOW_UP_CHANNEL,
+          lineId: rows[0]?.id as string,
+          ...over,
+        } as never),
+    );
+
+  test("is the work, to one who may see its session, whoever else is in the channel", async () => {
+    await membersNow(["U0ASKER", "U0GUEST", "U0BOT"]);
+    const { post } = await working();
+    tellsNothing(post);
+    expect(await view("U0ASKER")).toMatchObject({
+      works: [{ readable: true, title: TITLE, messages: [{ text: REQUEST }] }],
+    });
+  });
+
+  test("is no word of it to one who may not use the agent, nor to a guest", async () => {
+    await makeReceiverPrivate(w.db, {
+      workspaceId: w.world.workspaceId,
+      receiver: { agentId: receiver },
+    });
+    await sql(
+      `INSERT INTO member_team_members (id, workspace_id, team_id, user_id, role)
+       SELECT gen_random_uuid(), a.workspace_id, a.managing_team_id, $2, 'member'
+       FROM agents a WHERE a.id = $1`,
+      receiver,
+      w.person.userId,
+    );
+    await w.linkedPerson("U0MATE");
+    await w.linkedPerson("U0GUEST");
+    await working();
+    for (const id of ["U0MATE", "U0GUEST"]) {
+      expect(await view(id)).toMatchObject({
+        works: [{ readable: false, title: null, sessionId: null }],
+      });
+      expect(JSON.stringify(await view(id))).not.toContain(REQUEST);
+    }
+    expect(await view("U0NOBODY")).toBe("unlinked");
+  });
+
+  test("is nothing from another channel, or of another agent", async () => {
+    await working();
+    expect(await view("U0ASKER", { lineId: randomUUID() })).toBeNull();
+    await sql("UPDATE slack_outbox SET channel_id = 'C0ELSE'");
+    expect(await view("U0ASKER")).toBeNull();
+  });
+});
+
+describe("the line beside an image that does not know it", () => {
+  test("waits for one that does, and holds back no other row", async () => {
+    await handedOn();
+    await h.apiPass();
+    const store = schema.createPostgresHandoffLineStore(w.db);
+    for (const id of await store.due(10)) await store.look(id);
+    // The kinds an image before this one claims are all but this.
+    const { rows } = await sql<{ status: string }>(
+      `SELECT status FROM slack_outbox
+       WHERE kind = 'handoff_line' AND claim_token IS NULL`,
+    );
+    expect(rows).toEqual([{ status: "pending" }]);
+    // An hour of the older image later, the newer one sends it as it is then.
+    const [given] = await h.given();
+    await finished(given?.id as HandoffId);
+    const line = only(await after(HOUR));
+    expect(line.edits).toBeNull();
+    expect(holds(line, RESULT)).toBe(true);
+  });
+});

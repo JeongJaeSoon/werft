@@ -99,6 +99,7 @@ import {
 } from "./chat-slack.ts";
 import { releaseStartableIn } from "./release-startable.ts";
 import { slackDockerBlocker } from "./slack-docker-block.ts";
+import { slackHandoffViewer } from "./slack-handoff-view.ts";
 import { slackListenChanger } from "./slack-listen-change.ts";
 import {
   consoleTaskProposalStart,
@@ -736,6 +737,7 @@ export function wireSlackInteractions(deps: SlackInteractionsStageDeps) {
     listen: slackListenChanger({ ...deps, links }),
     waits: slackWaitTurner({ ...deps, links }),
     rearm: slackWaitRearmer({ ...deps, links }),
+    handoffs: slackHandoffViewer({ ...deps, links }),
     slack: deps.botApi,
     botToken: async (workspaceId, slackAppId) =>
       slackBotToken(secrets(), workspaceId, slackAppId),

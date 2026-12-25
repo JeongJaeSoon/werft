@@ -307,8 +307,10 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
         text,
         ...(blocks === undefined ? {} : { blocks }),
       });
-    // An empty list takes an earlier update's blocks off a labelled post.
-    const textOnly = label === undefined ? undefined : [];
+    // An empty list takes an earlier update's blocks off a labelled post, and
+    // off a line of handed-on work, which may show words no longer to be read.
+    const textOnly =
+      label === undefined && claim.kind !== "handoff_line" ? undefined : [];
     let edited = await edit(
       presentation.kind === "blocks" ? presentation.blocks : textOnly,
     );
@@ -605,7 +607,7 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
       const settle = slackOutboxSettleFor(
         attempts,
         response,
-        claim.kind === "progress",
+        claim.progressKey != null,
       );
       return outcomeOf(
         edited &&

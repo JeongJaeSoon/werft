@@ -100,6 +100,7 @@ const bodies: Record<SurfaceOutboxKind, SurfaceOutboxClaim["body"]> = {
     locale: "en",
     look: "notice",
   },
+  handoff_line: { text: "Waiting for Numbers · 1 message", locale: "en" },
 };
 
 function rowOf(kind: SurfaceOutboxKind): SurfaceOutboxClaim {
