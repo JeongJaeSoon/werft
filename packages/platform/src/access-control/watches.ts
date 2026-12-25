@@ -295,8 +295,10 @@ export function createWatchService(deps: {
         workspaceId: caller.ownerId as WorkspaceId,
         agentId,
         sessionId: sessionId ?? null,
+        // Reading the session, asked above, is reading what it waits for.
         askedBy:
-          agentId !== null && (await followUps.isInside(caller, agentId))
+          sessionId !== undefined ||
+          (agentId !== null && (await followUps.isInside(caller, agentId)))
             ? null
             : person,
         viewer,

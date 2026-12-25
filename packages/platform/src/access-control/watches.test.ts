@@ -286,7 +286,7 @@ describe("what a person sees watched", () => {
     ]);
   });
 
-  test("a session's are its agent's, by the same rule, and only of a session the reader may open", async () => {
+  test("a session's are read whole by whoever may open the session, whoever asked for them", async () => {
     const { watches, asked, timedPages } = service([]);
     const read = (id: string, session_id: SessionId) =>
       codeOf(
@@ -297,7 +297,7 @@ describe("what a person sees watched", () => {
     const its = { agentId: AGENT, sessionId: OPEN_SESSION };
     expect(asked).toMatchObject([
       { ...its, askedBy: null },
-      { ...its, askedBy: MEMBER },
+      { ...its, askedBy: null },
     ]);
     // Each as who they are to sessions, which is what let them read this one.
     expect(timedPages).toMatchObject([
