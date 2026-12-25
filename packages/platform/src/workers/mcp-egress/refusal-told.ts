@@ -52,7 +52,11 @@ export function mcpRefusalTold(
       if (signedIn !== null) {
         return { server, reason: "reconnect", account: signedIn };
       }
-      return { server, reason: takesOwn ? "not_connected" : "unavailable" };
+      // A server signed in to with nothing has no account to ask for.
+      if ("connection_owner" in result && result.connection_owner) {
+        return { server, reason: "unavailable" };
+      }
+      return { server, reason: takesOwn ? "not_connected" : "no_account" };
     case "tool_not_allowed":
       return "blocked_by" in result && result.blocked_by !== undefined
         ? { server, reason: "blocked" }

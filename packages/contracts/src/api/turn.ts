@@ -143,7 +143,7 @@ const mcpRefusalSchema = z.union([
   }),
   z.object({
     server: z.string(),
-    reason: z.enum(["not_connected", "blocked", "unavailable"]),
+    reason: z.enum(["not_connected", "no_account", "blocked", "unavailable"]),
   }),
 ]);
 
@@ -275,7 +275,7 @@ export const turnSummarySchema = z.object({
     }),
   mcp_refusals: z.array(mcpRefusalSchema).optional().meta({
     description:
-      "MCP servers that did not take a tool call of the turn, each once per reason: `reconnect`, the account's connection has ended; `forbidden`, the server refuses that account the call; `not_connected`, the person has connected no account; `blocked`, the tool is set not to be used; `unavailable`, the server cannot be used. Only in what the person who asked for the turn reads.",
+      "MCP servers that did not take a tool call of the turn, each once per reason: `reconnect`, the account's connection has ended; `forbidden`, the server refuses that account the call; `not_connected`, the person has connected no account; `no_account`, nobody has, and the server takes none of a person's own; `blocked`, the tool is set not to be used; `unavailable`, the server cannot be used. Only in what the person who asked for the turn reads.",
   }),
 });
 export const turnDetailSchema = turnSummarySchema.extend({

@@ -1,0 +1,330 @@
+// [Security] Every way what a personal session attached to a thread found out,
+// on its person's own accounts, could reach somebody else. The session is
+// theirs alone (`shareScope: "private"`); one way leads out, the post they
+// agreed to. A new outbox kind, tool of the `werft` server, or reader of what
+// a session said is red here until it is listed with what holds it back.
+import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
+import { readFile } from "node:fs/promises";
+import { join, relative, sep } from "node:path";
+import type { PGlite } from "@electric-sql/pglite";
+import { drizzle } from "drizzle-orm/pglite";
+import { werftMcpParts } from "../apps/control-host/src/api/routes/extensions/builtin/werft-mcp.ts";
+import type { Database } from "../packages/db/src/queries.ts";
+import * as schema from "../packages/db/src/schema.ts";
+import { createPostgresSlackOutboxStore } from "../packages/db/src/surface/slack-outbox.ts";
+import {
+  SURFACE_OUTBOX_KIND_VALUES,
+  type SurfaceOutboxKind,
+} from "../packages/platform/src/ports/surface-outbox-store.ts";
+import { migratedPGlite } from "../packages/testkit/src/pglite.ts";
+import { typescriptFiles } from "./typescript-files.ts";
+
+const root = join(import.meta.dir, "..");
+
+/** To the thread, once its person agreed to the very text (`post_to_thread`). */
+const POSTED = "posted";
+/** To its person alone, in the thread it is attached to. */
+const OWNER = "owner";
+/** A line that names the session goes nowhere: the session has no link. */
+const NO_LINK = "no link";
+/** To one person's direct message, judged as it goes on whether they see the session. */
+const WHO_SEES = "who sees the session";
+/** The table refuses one that names a session. */
+const NO_SESSION = "names no session";
+
+const OUTBOX_WAYS: Record<SurfaceOutboxKind, string> = {
+  thread_post: POSTED,
+  notice: OWNER,
+  approval_dm: WHO_SEES,
+  // The answer, the progress line, the approval or question card.
+  reply: NO_LINK,
+  progress: NO_LINK,
+  input_notice: NO_LINK,
+  // What a person wrote on the web, shown in the thread.
+  instruction: NO_LINK,
+  input_mirror: NO_LINK,
+  // Notices of a turn or a session.
+  failure_notice: NO_LINK,
+  action_notice: NO_LINK,
+  model_notice: NO_LINK,
+  budget_notice: NO_LINK,
+  finish_dm: NO_LINK,
+  reaction: NO_LINK,
+  // What says nothing of a session's work, and does not go if it named one.
+  welcome: NO_LINK,
+  channel_notice: NO_LINK,
+  emergency_stop_notice: NO_LINK,
+  routine_notice: NO_LINK,
+  publish_notice: NO_LINK,
+  publish_dm: NO_LINK,
+  channel_scope_notice: NO_LINK,
+  agent_admin_dm: NO_LINK,
+  listen_change: NO_LINK,
+  look_around_post: NO_LINK,
+  look_around_proposal: NO_LINK,
+  // What the conversation itself says, which is handed only what was posted.
+  conversation_reply: NO_SESSION,
+  task_proposal: NO_SESSION,
+  routine_proposal: NO_SESSION,
+  channel_introduction: NO_SESSION,
+};
+
+const TOOL_WAYS: Record<string, string> = {
+  post_to_thread:
+    "its person is shown the text first, or allowed posts; judged at every call",
+  update_progress:
+    "the session's own progress, whose line has no link to go by",
+  report_repository_commands:
+    "commands of the repository, seen by who may open its settings",
+  propose_task: "a look-around run alone has it",
+  wait_for: "a wait of the session, seen by who sees the session",
+  needs_own_account: "a turn answering in a channel alone has it",
+  // Only what the call answers the session itself.
+  search_docs: "reads",
+  get_status: "reads",
+  read_skill: "reads",
+  people_in_thread: "reads",
+};
+
+/** Read for whoever may see the session: the web, the list, search, a wait's page. */
+const SEEN = "who sees the session";
+/** Read to run or settle the session itself, and given to nobody. */
+const ITSELF = "the session itself";
+/** Its codes, times or counts, with none of its words. */
+const FIGURES = "no words";
+
+const READER_WAYS: Record<string, string> = {
+  "checkpoints/checkpoint-store.ts": ITSELF,
+  "limits/exchange-budget.ts": ITSELF,
+  "limits/workspace-limit.ts": ITSELF,
+  "scheduler/launch-plans.ts": ITSELF,
+  // The words go to the judge; the achievement kept holds its rule's title.
+  "sessions/achievement-judgments.ts": SEEN,
+  "sessions/attempt-stream.ts": ITSELF,
+  "sessions/audit-reads.ts":
+    "the primary owner's audit read, which is recorded",
+  "sessions/boundary-stop.ts": ITSELF,
+  "sessions/cleanup-purge.ts": ITSELF,
+  "sessions/cleanup-skeleton.ts": ITSELF,
+  "sessions/cut-off-input.ts": ITSELF,
+  "sessions/neutral-fields.ts": ITSELF,
+  "sessions/postgres-unit-of-work.ts": SEEN,
+  "sessions/recovery-control.ts": ITSELF,
+  "sessions/release-follow.ts": ITSELF,
+  "sessions/restore-failures.ts": ITSELF,
+  "sessions/result-parts.ts": SEEN,
+  "sessions/schema.ts": ITSELF,
+  "sessions/session-endings.ts": SEEN,
+  "sessions/session-events.ts": SEEN,
+  "sessions/session-lookups.ts": SEEN,
+  "sessions/session-titles.ts": SEEN,
+  "sessions/session-wakeups.ts": SEEN,
+  "sessions/standing-refusals.ts": ITSELF,
+  "sessions/stopped-before-answer.ts": ITSELF,
+  "sessions/stopped-work.ts": SEEN,
+  "sessions/task-close.ts": SEEN,
+  "sessions/tool-calls.ts": SEEN,
+  "sessions/turn-projections.ts": SEEN,
+  "sessions/turn-summary.ts": SEEN,
+  "sessions/turn-timing.ts": FIGURES,
+  "sessions/worker-unit-of-work.ts": ITSELF,
+  "surface/bot-talk-facts.ts": ITSELF,
+  "usage/session-figures.ts": FIGURES,
+  "waits/held-cause.ts": FIGURES,
+};
+
+test("each file that reads what a session said is listed with whom it is read for", async () => {
+  const from = join(root, "packages");
+  const readers = (
+    await Promise.all(
+      (
+        await typescriptFiles(
+          from,
+          (name) => !name.endsWith(".test.ts") && !name.endsWith(".d.ts"),
+        )
+      ).map(async (path) => ({
+        path: relative(from, path).split(sep).join("/"),
+        text: await readFile(path, "utf8"),
+      })),
+    )
+  )
+    .filter(
+      ({ path, text }) =>
+        /^(?:[\w-]+\/)+?src\//.test(path) &&
+        !/\/(?:testing|node_modules|dist)\//.test(path) &&
+        /from\(events\)|(?:FROM|JOIN) events\b|innerJoin\(\s*events\b|\bresult_json\b|\bresultJson\b/.test(
+          text,
+        ),
+    )
+    .map(({ path }) => path)
+    .sort();
+  expect(readers).toEqual(
+    Object.keys(READER_WAYS)
+      .map((path) => `db/src/${path}`)
+      .sort(),
+  );
+});
+
+test("each tool of the built-in server is listed with what its call lets out", () => {
+  expect(
+    werftMcpParts({ version: "test" }, { waits: "on" } as never)
+      .flatMap(({ tools }) => (tools ?? []).map(({ name }) => name))
+      .sort(),
+  ).toEqual(Object.keys(TOOL_WAYS).sort());
+});
+
+const [WORKSPACE, AGENT, INSTALL, APP, PERSON, ADMIN, SESSION, LINK, BINDING] =
+  Array.from({ length: 9 }, () => crypto.randomUUID());
+const THREAD = "1700000000.000100";
+
+let client: PGlite;
+let db: Database;
+
+beforeAll(async () => {
+  client = await migratedPGlite();
+  // The rows a row names are not what is under test; skip their foreign keys.
+  await client.exec("SET session_replication_role = replica");
+  db = drizzle(client, { schema }) as unknown as Database;
+  const run = (text: string, values: unknown[]) => client.query(text, values);
+  await run(
+    "INSERT INTO workspaces (id, slug, name) VALUES ($1, 'acme', 'Acme')",
+    [WORKSPACE],
+  );
+  await run(
+    "INSERT INTO slack_installations (id, workspace_id, app_id, team_id) VALUES ($1, $2, 'A0APP', 'T0ACME')",
+    [INSTALL, WORKSPACE],
+  );
+  await run(
+    `INSERT INTO surface_bindings (id, workspace_id, agent_id, surface, installation_id, external_surface_id, surface_kind, status, mode, listen, ceiling_actions, ceiling_disclosure)
+     VALUES ($1, $2, $3, 'slack', $4, 'C0ROOM', 'public_channel', 'ready', 'on', 'free', ARRAY['session.read'], 'summary')`,
+    [BINDING, WORKSPACE, AGENT, INSTALL],
+  );
+  for (const [id, email, slack, role] of [
+    [PERSON, "minji@example.com", "U0MINJI", "member"],
+    [ADMIN, "jun@example.com", "U0JUN", "admin"],
+  ]) {
+    await run(
+      "INSERT INTO users (id, email, display_name) VALUES ($1, $2, $2)",
+      [id, email],
+    );
+    await run(
+      "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, $3)",
+      [WORKSPACE, id, role],
+    );
+    await run(
+      "INSERT INTO linked_accounts (id, workspace_id, user_id, provider, external_tenant, external_user_id, verified_via, verified_at) VALUES ($1, $2, $3, 'slack', 'T0ACME', $4, 'slack_oidc', now())",
+      [crypto.randomUUID(), WORKSPACE, id, slack],
+    );
+  }
+  await run(
+    "INSERT INTO sessions (id, owner_id, workspace_id, repository_mode, created_by_user_id) VALUES ($1, $2, $3, 'none', $4)",
+    [SESSION, WORKSPACE, WORKSPACE, PERSON],
+  );
+  await run(
+    "INSERT INTO session_shares (session_id, owner_id, workspace_id, scope) VALUES ($1, $2, $3, 'private')",
+    [SESSION, WORKSPACE, WORKSPACE],
+  );
+}, 60_000);
+
+afterAll(async () => {
+  await client.close();
+});
+
+beforeEach(async () => {
+  await client.exec(
+    "DELETE FROM slack_outbox; DELETE FROM session_links; DELETE FROM thread_personal_sessions",
+  );
+  await client.query(
+    "INSERT INTO thread_personal_sessions (session_id, workspace_id, agent_id, installation_id, channel_id, thread_ts, requester_user_id, post_mode) VALUES ($1, $2, $3, $4, 'C0ROOM', $5, $6, 'allow')",
+    [SESSION, WORKSPACE, AGENT, INSTALL, THREAD, PERSON],
+  );
+});
+
+const DM_TO_PERSON = new Set<SurfaceOutboxKind>([
+  "approval_dm",
+  "agent_admin_dm",
+  "publish_dm",
+  "finish_dm",
+]);
+
+/**
+ * Whether a row of `kind` that names the session is claimed to be sent, to
+ * `to` where the kind goes to a person; `refused` when the table takes none.
+ */
+async function goes(kind: SurfaceOutboxKind, to = [ADMIN, "U0JUN"]) {
+  const [userId, slackUserId] = to;
+  try {
+    await client.query(
+      `INSERT INTO slack_outbox (id, workspace_id, agent_id, slack_app_id, installation_id, kind, channel_id, thread_ts, slack_user_id, session_id, conversation_turn_id, progress_key, input_id, body, dedupe_key)
+       VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
+      [
+        WORKSPACE,
+        AGENT,
+        APP,
+        INSTALL,
+        kind,
+        DM_TO_PERSON.has(kind) ? slackUserId : "C0ROOM",
+        kind === "channel_introduction" || DM_TO_PERSON.has(kind) ? "" : THREAD,
+        kind === "notice" ? slackUserId : null,
+        SESSION,
+        OUTBOX_WAYS[kind] === NO_SESSION ? crypto.randomUUID() : null,
+        kind === "progress" ? "progress:any" : null,
+        kind === "input_mirror" ? crypto.randomUUID() : null,
+        JSON.stringify({ text: "Found it", approver_as: "workspace_admin" }),
+        // As each kind is keyed where its key is read. The card's request is
+        // none here, so it would wait on that too: what sends one to its
+        // person alone is `slack-owner-prompts.ts`.
+        kind === "approval_dm"
+          ? `approval_wait:1:expired:${userId}`
+          : kind === "input_notice"
+            ? `prompt:${SESSION}:request`
+            : `any:${kind}:${userId}`,
+      ],
+    );
+  } catch (error) {
+    if (/slack_outbox_conversation_reply_check/.test(String(error))) {
+      return "refused";
+    }
+    throw error;
+  }
+  const claimed = await createPostgresSlackOutboxStore(db).claim({
+    limit: 10,
+    leaseMs: 30_000,
+  });
+  return claimed.map((row) => row.kind).includes(kind);
+}
+
+test.each([...SURFACE_OUTBOX_KIND_VALUES])(
+  "a line of the kind %s that names the session goes as listed",
+  async (kind) => {
+    const way = OUTBOX_WAYS[kind];
+    expect(way).toBeString();
+    // To anybody else.
+    expect(await goes(kind)).toBe(
+      way === NO_SESSION ? "refused" : way === POSTED,
+    );
+  },
+);
+
+test.each(["notice", "approval_dm"] as const)(
+  "a line of the kind %s goes to the person whose session it is",
+  async (kind) => {
+    if (kind === "approval_dm") {
+      await client.query(
+        "UPDATE memberships SET role = 'admin' WHERE user_id = $1",
+        [PERSON],
+      );
+    }
+    expect(await goes(kind, [PERSON, "U0MINJI"])).toBe(true);
+  },
+);
+
+test("with a link to the thread its reply still does not go, while the session is its person's alone", async () => {
+  await client.query(
+    "INSERT INTO session_links (id, workspace_id, owner_id, session_id, installation_id, surface_binding_id, surface_ref, channel_id, thread_id, opened_by_ts, agent_id, release_id) VALUES ($1, $2, $3, $4, $5, $6, gen_random_uuid()::text, 'C0ROOM', $7, $7, $8, gen_random_uuid())",
+    [LINK, WORKSPACE, PERSON, SESSION, INSTALL, BINDING, THREAD, AGENT],
+  );
+  expect(await goes("reply")).toBe(false);
+  await client.exec("DELETE FROM slack_outbox; DELETE FROM session_shares");
+  expect(await goes("reply")).toBe(true);
+});

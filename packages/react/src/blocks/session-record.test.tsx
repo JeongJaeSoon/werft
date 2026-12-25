@@ -364,7 +364,7 @@ describe("the activity tab's record", () => {
   test.each([
     [
       "ko",
-      "mail 연결이 풀려서 쓰지 못했습니다. 다시 연결한 뒤 부탁해 주세요 · 내 계정 열기",
+      "mail 연결이 풀려서 쓰지 못했습니다. 다시 연결한 뒤 한 번 더 부탁해 주세요 · 내 계정 열기",
       "docs에서 이 계정으로는 할 수 없다고 했습니다. 에이전트 관리자에게 계정의 권한을 확인해 달라고 해 주세요",
     ],
     [
@@ -375,7 +375,7 @@ describe("the activity tab's record", () => {
     [
       "ja",
       "mailの連携が切れているため、使えませんでした。連携し直してから、もう一度依頼してください · アカウントを開く",
-      "docsから、このアカウントではできないと返答がありました。エージェントの管理者に、アカウントの権限を確認するよう依頼してください",
+      "docsから、このアカウントではできないと返答がありました。エージェント管理者に、アカウントの権限を確認するよう依頼してください",
     ],
   ] as const)(
     "%s: a turn says which MCP server did not take its call, and links to what its reader can see to",

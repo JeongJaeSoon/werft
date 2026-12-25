@@ -60,6 +60,10 @@ describe("what the person who asked is told of a refused MCP call", () => {
     ],
     [{ reason: "credential_unavailable" }, { server, reason: "not_connected" }],
     [
+      { reason: "credential_unavailable", ...on("workspace", "none") },
+      { server, reason: "unavailable" },
+    ],
+    [
       { reason: "tool_not_allowed", blocked_by: "workspace" },
       { server, reason: "blocked" },
     ],
@@ -76,7 +80,7 @@ describe("what the person who asked is told of a refused MCP call", () => {
   test("a server that takes no person's account asks for none to be connected", () => {
     expect(
       mcpRefusalTold(result({ reason: "credential_unavailable" }), false),
-    ).toEqual({ server, reason: "unavailable" });
+    ).toEqual({ server, reason: "no_account" });
   });
 
   test.each([

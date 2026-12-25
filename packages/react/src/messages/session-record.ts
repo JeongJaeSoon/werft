@@ -38,7 +38,7 @@ export const sessionRecordKo = {
   "session.record.ownAccount.signIn": "{server}에 다시 로그인해야 합니다",
   "session.record.ownAccount.open": "내 계정 열기",
   "session.record.mcpRefusal.reconnect.own":
-    "{server} 연결이 풀려서 쓰지 못했습니다. 다시 연결한 뒤 부탁해 주세요",
+    "{server} 연결이 풀려서 쓰지 못했습니다. 다시 연결한 뒤 한 번 더 부탁해 주세요",
   "session.record.mcpRefusal.reconnect.agent":
     "{server} 연결이 풀려서 쓰지 못했습니다. 에이전트 관리자에게 다시 연결해 달라고 해 주세요",
   "session.record.mcpRefusal.reconnect.workspace":
@@ -51,10 +51,12 @@ export const sessionRecordKo = {
     "{server}에서 이 계정으로는 할 수 없다고 했습니다. 워크스페이스 어드민에게 계정의 권한을 확인해 달라고 해 주세요",
   "session.record.mcpRefusal.not_connected":
     "{server} 계정이 연결되어 있지 않아 쓰지 못했습니다. 연결한 뒤 다시 부탁해 주세요",
+  "session.record.mcpRefusal.no_account":
+    "{server}에 연결된 계정이 없어 쓰지 못했습니다. 에이전트 관리자에게 연결해 달라고 해 주세요",
   "session.record.mcpRefusal.blocked":
     "{server}의 이 도구는 쓰지 못하게 설정되어 있습니다. 필요하면 에이전트 관리자에게 물어봐 주세요",
   "session.record.mcpRefusal.unavailable":
-    "지금은 {server}를 쓸 수 없습니다. 워크스페이스 어드민에게 확인해 달라고 해 주세요",
+    "지금은 {server} 서버를 쓸 수 없습니다. 워크스페이스 어드민에게 확인해 달라고 해 주세요",
 } as const;
 
 export const sessionRecordEn: Record<keyof typeof sessionRecordKo, string> = {
@@ -109,6 +111,8 @@ export const sessionRecordEn: Record<keyof typeof sessionRecordKo, string> = {
     "{server} said this account can't do that. Ask a workspace admin to check the account's permissions",
   "session.record.mcpRefusal.not_connected":
     "{server} couldn't be used because your account isn't connected. Connect it, then ask again",
+  "session.record.mcpRefusal.no_account":
+    "{server} couldn't be used because no account is connected to it. Ask an agent admin to connect one",
   "session.record.mcpRefusal.blocked":
     "This {server} tool is set not to be used. If you need it, ask an agent admin",
   "session.record.mcpRefusal.unavailable":
@@ -158,19 +162,21 @@ export const sessionRecordJa: Record<keyof typeof sessionRecordKo, string> = {
   "session.record.mcpRefusal.reconnect.own":
     "{server}の連携が切れているため、使えませんでした。連携し直してから、もう一度依頼してください",
   "session.record.mcpRefusal.reconnect.agent":
-    "{server}の連携が切れているため、使えませんでした。エージェントの管理者に、連携し直すよう依頼してください",
+    "{server}の接続が切れているため、使えませんでした。エージェント管理者に再接続を依頼してください",
   "session.record.mcpRefusal.reconnect.workspace":
-    "{server}の連携が切れているため、使えませんでした。ワークスペースの管理者に、連携し直すよう依頼してください",
+    "{server}の接続が切れているため、使えませんでした。ワークスペースの管理者に再接続を依頼してください",
   "session.record.mcpRefusal.forbidden.own":
     "{server}から、このアカウントではできないと返答がありました。{server}でアカウントの権限を確認してください",
   "session.record.mcpRefusal.forbidden.agent":
-    "{server}から、このアカウントではできないと返答がありました。エージェントの管理者に、アカウントの権限を確認するよう依頼してください",
+    "{server}から、このアカウントではできないと返答がありました。エージェント管理者に、アカウントの権限を確認するよう依頼してください",
   "session.record.mcpRefusal.forbidden.workspace":
     "{server}から、このアカウントではできないと返答がありました。ワークスペースの管理者に、アカウントの権限を確認するよう依頼してください",
   "session.record.mcpRefusal.not_connected":
     "{server}のアカウントが連携されていないため、使えませんでした。連携してから、もう一度依頼してください",
+  "session.record.mcpRefusal.no_account":
+    "{server}に接続されたアカウントがないため、使えませんでした。エージェント管理者に接続を依頼してください",
   "session.record.mcpRefusal.blocked":
-    "{server}のこのツールは、使わないように設定されています。必要な場合は、エージェントの管理者に相談してください",
+    "{server}のこのツールは、使わないように設定されています。必要な場合は、エージェント管理者に相談してください",
   "session.record.mcpRefusal.unavailable":
     "今は{server}を使えません。ワークスペースの管理者に確認を依頼してください",
 };
