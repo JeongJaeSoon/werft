@@ -12,6 +12,21 @@ export const SECURITY_LEVEL_VALUES = [
 export const securityLevelSchema = z.enum(SECURITY_LEVEL_VALUES);
 export type SecurityLevel = z.infer<typeof securityLevelSchema>;
 
+/** Why an installation refuses to move an agent to a level. */
+export const SECURITY_LEVEL_REFUSAL_VALUES = [
+  "isolation_level_below_lowest",
+  "isolation_level_unavailable",
+] as const;
+export const unavailableSecurityLevelSchema = z
+  .object({
+    level: securityLevelSchema,
+    reason: z.enum(SECURITY_LEVEL_REFUSAL_VALUES),
+  })
+  .strict();
+export type UnavailableSecurityLevel = z.infer<
+  typeof unavailableSecurityLevelSchema
+>;
+
 /**
  * Whether an agent's workers may be given Docker. `repository` (the default)
  * follows the attached repository's own file; `blocked` is the admin's choice

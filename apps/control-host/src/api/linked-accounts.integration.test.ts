@@ -377,9 +377,9 @@ integration("Sign in with Slack over HTTP on PostgreSQL", () => {
     const list = await app.request("/v1/linked-accounts", {
       headers: asCookie(session),
     });
-    expect(listLinkedAccountsResponseSchema.parse(await list.json())).toEqual({
-      items: [],
-    });
+    expect(
+      listLinkedAccountsResponseSchema.parse(await list.json()).items,
+    ).toEqual([]);
   });
 
   test("a deactivated Slack account goes stale; offboarding revokes the link", async () => {

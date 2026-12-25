@@ -34,6 +34,8 @@ export interface OperationsFormat {
   readonly duration: (seconds: number) => string;
   /** Milliseconds, seconds under a minute: "3.1초", else as `duration`. */
   readonly elapsed: (ms: number) => string;
+  /** As `elapsed`, keeping the seconds under an hour: "1분 58초". */
+  readonly toolTime: (ms: number) => string;
   /** a / b as "1.7%". */
   readonly percent: (a: number, b: number) => string;
   /** A `cost_usd` string as "$1,045.48". */
@@ -106,8 +108,8 @@ export interface UsageCostTableMessages {
   readonly emptyModel: string;
   /** The column of how much of the cost was conversation calls. */
   readonly conversation: string;
-  /** Of them, the calls that judged whether to speak up. */
-  readonly judgment: string;
+  /** Heads the bars, read out only. */
+  readonly share: string;
 }
 
 export interface UsageOutcomesMessages {
@@ -361,15 +363,24 @@ function format(
     const m = Math.floor((s % 3600) / 60);
     return h ? hours(h, m) : minutes(m);
   };
+  const elapsed = (ms: number) =>
+    ms >= 60000
+      ? duration(ms / 1000)
+      : ms > 0 && ms < 1000
+        ? `${Math.round(ms)}ms`
+        : seconds((ms / 1000).toFixed(1));
   return {
     count: (n) => nf.format(n),
     duration,
-    elapsed: (ms) =>
-      ms >= 60000
-        ? duration(ms / 1000)
-        : ms > 0 && ms < 1000
-          ? `${Math.round(ms)}ms`
-          : seconds((ms / 1000).toFixed(1)),
+    elapsed,
+    toolTime: (ms) => {
+      const s = Math.floor(ms / 1000);
+      return s < 60 || s >= 3600 || s % 60 === 0
+        ? elapsed(ms)
+        : [minutes(Math.floor(s / 60)), seconds(String(s % 60))].join(
+            locale === "ja" ? "" : " ",
+          );
+    },
     percent: (a, b) => `${(b ? (100 * a) / b : 0).toFixed(1)}%`,
     // An api from before a figure existed answers without it: no "$NaN".
     usd: (amount) =>
@@ -569,7 +580,7 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         emptyAgent: "이 기간에 비용을 쓴 에이전트가 없습니다.",
         emptyModel: "이 기간에 비용을 쓴 모델이 없습니다.",
         conversation: "그 가운데 대화",
-        judgment: "판단",
+        share: "비용 비율",
       },
       usageInitiatorSplit: USAGE_INITIATOR_SPLIT_MESSAGES.ko,
       usageOutcomes: {
@@ -763,7 +774,7 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         emptyAgent: "この期間にコストを使ったエージェントはありません。",
         emptyModel: "この期間にコストを使ったモデルはありません。",
         conversation: "うち会話",
-        judgment: "判断",
+        share: "コスト比率",
       },
       usageInitiatorSplit: USAGE_INITIATOR_SPLIT_MESSAGES.ja,
       usageOutcomes: {
@@ -961,7 +972,7 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         emptyAgent: "No agent spent anything in this period.",
         emptyModel: "No model was billed in this period.",
         conversation: "Of which conversations",
-        judgment: "Judgment",
+        share: "Share of cost",
       },
       usageInitiatorSplit: USAGE_INITIATOR_SPLIT_MESSAGES.en,
       usageOutcomes: {

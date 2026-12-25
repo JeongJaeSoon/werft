@@ -53,6 +53,7 @@ export {
   requeueInputMirror,
   slackDmTurnedOff,
 } from "./slack-input-mirrors.ts";
+export { readSlackOutboxState } from "./slack-outbox-due.ts";
 export { renameOutboxSources } from "./slack-outbox-entry.ts";
 export {
   dropSlackPostAuthors,

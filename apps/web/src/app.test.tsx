@@ -116,7 +116,7 @@ describe("workspace shell", () => {
     renderAt("/", meOk);
     expect(await screen.findByRole("heading", { name: "현황" })).toBeDefined();
     expect(
-      screen.getByText("워크스페이스가 지금 어떤지와 관리자가 볼 일입니다."),
+      screen.getByText("워크스페이스가 지금 어떤지와 어드민이 볼 일입니다."),
     ).toBeDefined();
     const steps = within(
       await screen.findByRole("region", { name: "시작하기" }),

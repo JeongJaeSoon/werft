@@ -35,7 +35,6 @@ export const rawUiValuesAllowlist: RawUiCounts = {
   "apps/web/src/routes/home.tsx": { "raw-length": 3 },
   "apps/web/src/routes/linked-accounts.tsx": { "raw-length": 1 },
   "apps/web/src/routes/model-billing.tsx": { "raw-length": 1 },
-  "apps/web/src/routes/preferences.tsx": { "raw-length": 1 },
   "apps/web/src/routes/session-share-change.tsx": { "raw-length": 1 },
   "apps/web/src/routes/settings-entries.tsx": { "raw-length": 1 },
   "apps/web/src/routes/teams.tsx": { "raw-length": 1 },
@@ -63,9 +62,6 @@ export const rawUiValuesAllowlist: RawUiCounts = {
   },
   "packages/react/src/components/operations/usage-basis.tsx": {
     "raw-length": 1,
-  },
-  "packages/react/src/components/operations/usage-cost-table.tsx": {
-    "raw-length": 15,
   },
   "packages/react/src/components/operations/usage-daily-cost.tsx": {
     "raw-length": 1,

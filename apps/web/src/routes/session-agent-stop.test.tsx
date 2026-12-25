@@ -194,7 +194,7 @@ describe("세션 화면의 긴급 정지 띠", () => {
       routes(agentServer({ emergencyStop: STOPPED }).routes),
     );
     await screen.findByText(
-      "관리자가 이 에이전트를 긴급 정지해 세션이 멈췄습니다.",
+      "에이전트 관리자나 어드민이 이 에이전트를 긴급 정지해 세션이 멈췄습니다.",
     );
     const line = screen.getByText("키 유출 의심").parentElement;
     expect(line?.textContent).toMatch(
@@ -202,7 +202,7 @@ describe("세션 화면의 긴급 정지 띠", () => {
     );
     expect(screen.getByText("정서윤").tagName).toBe("BDI");
     screen.getByText(
-      "에이전트가 긴급 정지되어 이 세션이 멈췄습니다. 관리자가 에이전트를 다시 켠 뒤 [다시 시작]을 누르면 이어서 쓸 수 있습니다. 저절로 이어지지는 않습니다.",
+      "에이전트가 긴급 정지되어 이 세션이 멈췄습니다. 에이전트 관리자나 어드민이 에이전트를 다시 켠 뒤 [다시 시작]을 누르면 이어서 쓸 수 있습니다. 저절로 이어지지는 않습니다.",
     );
     const resumes = await screen.findAllByRole("button", { name: /다시 시작/ });
     for (const resume of resumes) {
@@ -248,7 +248,7 @@ describe("세션 화면의 긴급 정지 띠", () => {
     expect(why?.textContent).toBe("에이전트가 긴급 정지됨");
     expect(band.contains(why)).toBe(true);
     const long =
-      "에이전트가 긴급 정지되어 이 세션이 멈췄습니다. 관리자가 에이전트를 다시 켠 뒤 [다시 시작]을 누르면 이어서 쓸 수 있습니다. 저절로 이어지지는 않습니다.";
+      "에이전트가 긴급 정지되어 이 세션이 멈췄습니다. 에이전트 관리자나 어드민이 에이전트를 다시 켠 뒤 [다시 시작]을 누르면 이어서 쓸 수 있습니다. 저절로 이어지지는 않습니다.";
     expect(band.textContent).not.toContain(long);
     const field = screen.getByRole("textbox", { name: "다음 지시" });
     expect(field.hasAttribute("disabled")).toBe(true);
@@ -286,7 +286,7 @@ describe("세션 화면의 긴급 정지 띠", () => {
       ),
     );
     await screen.findByText(
-      "에이전트가 긴급 정지되어 이 세션은 새 글을 받지 않습니다. 관리자가 에이전트를 다시 켜면 바로 다시 받습니다.",
+      "에이전트가 긴급 정지되어 이 세션은 새 글을 받지 않습니다. 에이전트 관리자나 어드민이 에이전트를 다시 켜면 바로 다시 받습니다.",
     );
     expect(screen.queryByText(/\[다시 시작\]을 누르면/)).toBeNull();
   });
@@ -298,7 +298,7 @@ describe("세션 화면의 긴급 정지 띠", () => {
     );
     expect(
       screen.queryByText(
-        "관리자가 이 에이전트를 긴급 정지해 세션이 멈췄습니다.",
+        "에이전트 관리자나 어드민이 이 에이전트를 긴급 정지해 세션이 멈췄습니다.",
       ),
     ).toBeNull();
   });
@@ -332,7 +332,7 @@ describe("세션 화면의 긴급 정지 띠", () => {
       });
       expect(band.dataset.slot).toBe("session-stop-band");
       expect(band.textContent).toContain(
-        "관리자가 이 에이전트를 긴급 정지해 세션이 멈췄습니다.",
+        "에이전트 관리자나 어드민이 이 에이전트를 긴급 정지해 세션이 멈췄습니다.",
       );
       expect(
         within(band).getByText("키 유출 의심").parentElement?.textContent,
@@ -452,7 +452,7 @@ describe("세션 화면의 긴급 정지 띠", () => {
       // The band comes with the agent read; before it, only the session's own
       // emergency_stopped holds, which never set a reason for every command.
       await screen.findByText(
-        "관리자가 이 에이전트를 긴급 정지해 세션이 멈췄습니다.",
+        "에이전트 관리자나 어드민이 이 에이전트를 긴급 정지해 세션이 멈췄습니다.",
       );
       const terminate = await screen.findByRole("button", {
         name: "세션 끝내기",
@@ -572,7 +572,7 @@ describe("세션 화면의 긴급 정지 띠", () => {
         (line) => line.textContent,
       );
       expect(title).toBe(
-        "관리자가 이 에이전트를 긴급 정지해 세션이 멈췄습니다.",
+        "에이전트 관리자나 어드민이 이 에이전트를 긴급 정지해 세션이 멈췄습니다.",
       );
       expect(meta).toMatch(/^긴급 정지 · [^·]+$/);
       expect(within(band).queryByRole("button")).toBeNull();
@@ -585,8 +585,8 @@ describe("세션 화면의 긴급 정지 띠", () => {
     [
       "켜기 전",
       true,
-      "관리자가 이 에이전트를 긴급 정지해 세션이 멈췄습니다.",
-      "에이전트가 긴급 정지되어 이 세션이 멈췄습니다. 관리자가 에이전트를 다시 켠 뒤 [다시 시작]을 누르면 이어서 쓸 수 있습니다. 저절로 이어지지는 않습니다.",
+      "에이전트 관리자나 어드민이 이 에이전트를 긴급 정지해 세션이 멈췄습니다.",
+      "에이전트가 긴급 정지되어 이 세션이 멈췄습니다. 에이전트 관리자나 어드민이 에이전트를 다시 켠 뒤 [다시 시작]을 누르면 이어서 쓸 수 있습니다. 저절로 이어지지는 않습니다.",
     ],
     [
       "켠 뒤",

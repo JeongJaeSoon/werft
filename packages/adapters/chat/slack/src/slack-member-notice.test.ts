@@ -46,7 +46,7 @@ describe("what a notice says", () => {
     [
       KEY,
       "ko",
-      "API 키가 폐기되었습니다\n관리자가 회원님의 API 키(“deploy script”)를 폐기했습니다. 이 키를 쓰던 프로그램은 더 이상 Werft에 접속할 수 없습니다. 까닭은 콘솔에서 볼 수 있습니다.",
+      "API 키가 폐기되었습니다\n어드민이 회원님의 API 키(“deploy script”)를 폐기했습니다. 이 키를 쓰던 프로그램은 더 이상 Werft에 접속할 수 없습니다. 까닭은 콘솔에서 볼 수 있습니다.",
     ],
     [
       KEY,
@@ -61,7 +61,7 @@ describe("what a notice says", () => {
     [
       { ...KEY, facts: { key_name: null } },
       "ko",
-      "API 키가 폐기되었습니다\n관리자가 회원님의 API 키를 폐기했습니다. 이 키를 쓰던 프로그램은 더 이상 Werft에 접속할 수 없습니다. 까닭은 콘솔에서 볼 수 있습니다.",
+      "API 키가 폐기되었습니다\n어드민이 회원님의 API 키를 폐기했습니다. 이 키를 쓰던 프로그램은 더 이상 Werft에 접속할 수 없습니다. 까닭은 콘솔에서 볼 수 있습니다.",
     ],
     [
       { ...KEY, facts: { key_name: null } },

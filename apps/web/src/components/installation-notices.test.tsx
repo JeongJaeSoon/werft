@@ -91,7 +91,7 @@ describe("the banner for keys an admin revoked", () => {
   test("the owner sees which key, that an admin did it, and the way to their keys", async () => {
     open([{ name: "laptop", revoked_at: LATEST }]);
     expect(
-      await screen.findByText(/^관리자가 내 API 키를 폐기했습니다: laptop/),
+      await screen.findByText(/^어드민이 내 API 키를 폐기했습니다: laptop/),
     ).toBeDefined();
     expect(
       within(banner() as HTMLElement)
@@ -103,7 +103,7 @@ describe("the banner for keys an admin revoked", () => {
   test("a key without a name reads as the key list shows it", async () => {
     open([{ name: null, revoked_at: LATEST }]);
     expect(
-      await screen.findByText(/^관리자가 내 API 키를 폐기했습니다: 이름 없음/),
+      await screen.findByText(/^어드민이 내 API 키를 폐기했습니다: 이름 없음/),
     ).toBeDefined();
   });
 
@@ -129,7 +129,7 @@ describe("the banner for keys an admin revoked", () => {
 
     open([{ name: "script", revoked_at: LATEST }, first]);
     expect(
-      await screen.findByText(/^관리자가 내 API 키 2개를 폐기했습니다/),
+      await screen.findByText(/^어드민이 내 API 키 2개를 폐기했습니다/),
     ).toBeDefined();
   });
 });

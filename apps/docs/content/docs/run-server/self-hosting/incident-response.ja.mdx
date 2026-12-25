@@ -50,7 +50,7 @@ curl -sS -X POST "$API/v1/admin/sessions/$SESSION/execution-revocation" \
 
 ### 3. 許可アドレス、MCP、キーを切る [#3-허용-주소-mcp-키-끊기]
 
-セッションが使った接続と資格を取り上げます。以下はすべて人のログインセッションで行い、API key ではできません。許可アドレスはワークスペースの owner と管理者、MCP サーバーとメンバーは管理者、キーの取り消しはその種類のキーを発行できる人が行います。コンソールでは、左メニューの **メンバー・チーム**（`/members`）と **ワークスペース設定**（`/settings/workspace`）を使い、個人キーは **アカウント** の **個人 API キー**（`/account`）で取り消します。
+セッションが使った接続と資格を取り上げます。以下はすべて人のログインセッションで行い、API key ではできません。許可アドレス、MCP サーバー、メンバーはワークスペースの管理者が扱います。個人キーは作成者とワークスペースの管理者が、エージェントキーはそのエージェントの管理者とワークスペースの管理者が取り消します。コンソールでは、左メニューの **メンバー・チーム**（`/members`）と **ワークスペース設定**（`/settings/workspace`）を使い、個人キーは **アカウント** の **個人 API キー**（`/account`）で取り消します。
 
 | 切るもの | コンソール | 画面が呼ぶ経路（参考） | 効果 |
 | --- | --- | --- | --- |
@@ -62,7 +62,7 @@ curl -sS -X POST "$API/v1/admin/sessions/$SESSION/execution-revocation" \
 
 そのインストールの GitHub アクセスを止めるには、GitHub の App インストール設定でそのインストールを **Suspend** します。push だけでなく clone と読み取りも拒否されます。セッション、実行中のターン、モデル接続、worker 資格は止まらないため、手順 1・2 の代わりにはなりません。設定ドキュメントで接続した App は、解除した後も api が受け取った token を使い続け、push と新しいセッションの clone が失敗することがあります。api を再起動するか、token が期限の 10 分前になるまで待ちます（1 時間の token なら発行から約 50 分）。同じ App のキーを登録し直しても解消しません（[GitHub App の suspend](/run-server/self-hosting/stop-test-record#app-suspend)）。
 
-セッションを始めたキーは、管理一覧 `GET /v1/admin/sessions` の `created_by_api_key_id` で探します（管理一覧の画面は準備中で、それまでは例外として admin のログインセッションで API を呼びます）。個人キーは作成者が、エージェントキーはワークスペースの管理者かそのエージェントの管理者が取り消します。個人キーの作成者が取り消せない場合は、管理者がそのメンバーを無効化します（[取り消しの連絡と実行権限](/run-server/self-hosting/users-and-keys#3-폐기-연락과-실행-권한)）。許可アドレスと MCP ツールの詳しい規則は [許可アドレス](/agents/network-access) と [ワークスペース MCP サーバー](/agents/permissions#workspace-mcp-servers) を見ます。
+セッションを始めたキーは、管理一覧 `GET /v1/admin/sessions` の `created_by_api_key_id` で探します（管理一覧の画面は準備中で、それまでは例外として admin のログインセッションで API を呼びます）。個人キーの作成者が取り消せない場合は、管理者が[そのキーだけを取り消す](/members)か、そのメンバーを無効化します（[取り消しの連絡と実行権限](/run-server/self-hosting/users-and-keys#3-폐기-연락과-실행-권한)）。許可アドレスと MCP ツールの詳しい規則は [許可アドレス](/agents/network-access) と [ワークスペース MCP サーバー](/agents/permissions#workspace-mcp-servers) を見ます。
 
 ### 4. 記録を集める [#4-기록-모으기]
 

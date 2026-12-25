@@ -193,9 +193,12 @@ import {
   mirrorPosted,
 } from "./slack-input-holds.ts";
 import {
+  claimedForThrows,
+  nothingHoldsBack,
   outboxRowDue,
   rateBlocks,
   rowsBehindInThread,
+  triesSettled,
 } from "./slack-outbox-due.ts";
 import {
   entry,
@@ -2127,10 +2130,9 @@ export function createPostgresSlackOutboxStore(
             JOIN slack_outbox c ON c.id = o.id
             -- Whether it is due is asked again of the row once it is locked.
             WHERE CASE WHEN ${outboxRowDue(sql.raw("c"))} THEN
-              NOT EXISTS (${rateBlocks(sql.raw("c"))})
+              ${nothingHoldsBack(sql.raw("c"))}
               -- What a session told of other channels says waits for what it
-              -- said before in the thread: each is asked about on its own. The
-              -- threads' waiting rows are read once, and only for such a row.
+              -- said before in the thread, read once and only for such a row.
               AND (NOT EXISTS (
                   SELECT 1 ${fromToldSession("c")})
                 OR c.id NOT IN (SELECT id FROM behind))
@@ -2177,6 +2179,7 @@ export function createPostgresSlackOutboxStore(
           attempts: t.attempts,
           seq: t.seq,
           ...entry,
+          ...claimedForThrows,
           told: sql<SurfaceToldPlace | null>`${toldPlaceOf('"slack_outbox"')}`,
           // A DM conversation keeps no team of its own; its install's is it.
           // A conversation's answer has no session: its turn's conversation.
@@ -2475,6 +2478,7 @@ export function createPostgresSlackOutboxStore(
             .update(t)
             .set({
               ...released,
+              rowErrorSince: null,
               nextAttemptAt: sql`${limit.until}::timestamptz`,
             })
             .where(eq(t.id, fence.id));
@@ -2485,6 +2489,7 @@ export function createPostgresSlackOutboxStore(
           .set({
             status: "sending",
             attempts: sql`${t.attempts} + 1`,
+            rowErrorSince: null,
             ...(progress === undefined ? {} : { progressTs: progress.ts }),
           })
           .where(
@@ -2620,12 +2625,7 @@ export function createPostgresSlackOutboxStore(
           .set({
             ...setOf(outcome),
             ...released,
-            // SET reads the old status: still pending means beginSend never
-            // ran. A rate-limited call gives back the attempt beginSend took.
-            attempts:
-              limitedMs === null
-                ? sql`CASE WHEN ${t.status} = 'pending' THEN ${t.attempts} + 1 ELSE ${t.attempts} END`
-                : sql`CASE WHEN ${t.status} = 'sending' THEN ${t.attempts} - 1 ELSE ${t.attempts} END`,
+            ...triesSettled(outcome, limitedMs !== null),
           })
           .where(fenced(fence))
           .returning({

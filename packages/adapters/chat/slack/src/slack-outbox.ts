@@ -7,6 +7,7 @@ import type {
   ChannelReadAudience,
   ChannelReadGate,
   DeliveryOutcome,
+  SurfaceOutboxBody,
   SurfaceOutboxCards,
   SurfaceOutboxClaim,
   SurfaceOutboxDelivery,
@@ -24,6 +25,7 @@ import {
   OUTSIDERS_PRESENT_CODE,
   OUTSIDERS_UNCONFIRMED_CODE,
   SURFACE_OUTBOX_KIND_TABLE,
+  SURFACE_ROW_ERROR_CODE,
   type SurfaceChannelLifecycle,
   surfaceOutboxLook,
   surfaceToldKey,
@@ -123,6 +125,16 @@ export type SlackOutboxDrain = {
 /** How long a row waits for its web input's Slack post before it closes. */
 export const SLACK_INPUT_HOLD_MS = 60 * 60_000;
 
+/**
+ * How long a row whose work throws each time is tried again before it is given
+ * up on: time enough to put back a release that broke it.
+ */
+export const SLACK_ROW_ERROR_MAX_MS = 60 * 60_000;
+
+/** The wait before the next try: 30 s, twice that each time, 5 min at most. */
+const rowErrorWaitMs = (threwForMs: number) =>
+  Math.min(5 * 60_000, 30_000 + threwForMs);
+
 /** How long one pass's posts wait, in all, to be told who reads a channel. */
 export const SLACK_MEMBERS_WAIT_MS = 5_000;
 // Past that, long enough for the store to say what it already knows.
@@ -130,6 +142,33 @@ const SLACK_MEMBERS_KNOWN_MS = 250;
 // A channel not told to be read by members alone is not asked about for this
 // long.
 const SLACK_MEMBERS_UNTOLD_HOLD_MS = 60_000;
+
+/** How far a claimed row came: its send begun, or its row settled. */
+type SendStep = "claimed" | "begun" | "settled";
+
+// The thread a row keeps its place in. A post at a channel's top and a
+// reaction stand alone.
+const orderedThread = (row: SurfaceOutboxClaim): string | null =>
+  row.threadTs === "" || row.kind === "reaction"
+    ? null
+    : `${row.installationId}/${row.channelId}/${row.threadTs}`;
+
+// What of an error may be logged. Not its message: a failed statement's
+// carries its parameters, a row's words among them.
+const faultOf = (error: unknown) => {
+  const fault: Record<string, string> = {};
+  for (
+    let depth = 0, at = error;
+    depth < 5 && at instanceof Error;
+    depth += 1, at = at.cause
+  ) {
+    fault.error_name = at.name;
+    const { code, constraint } = at as { code?: unknown; constraint?: unknown };
+    if (typeof code === "string") fault.error = code;
+    if (typeof constraint === "string") fault.constraint = constraint;
+  }
+  return fault;
+};
 
 /**
  * One outbox pass of the `slack` role: rows whose send outlived its lease
@@ -201,6 +240,11 @@ export async function drainSlackOutbox(deps: {
    * them; absent, no turn reads any.
    */
   channelReads?: Pick<ChannelReadGate, "recheck" | "mayTell">;
+  /**
+   * Whether an error says the store is away for every row, not one: the pass
+   * then ends on it. Without it every error is its row's own.
+   */
+  storeDown?: (error: unknown) => boolean;
   logger: SlackInboxLogger;
   consoleOrigin: string | null;
   batchSize: number;
@@ -242,13 +286,13 @@ export async function drainSlackOutbox(deps: {
     heldClosed: 0,
     linksClosed: 0,
   };
-  // A reply Slack may or may not hold: the thread hears so, once.
-  const noticeUncertain = async (row: SurfaceOutboxLost) => {
-    if (row.kind !== "reply" || row.sessionId === null) return;
-    const link_url = sessionUrl(deps.consoleOrigin, row.sessionId);
-    const locale = row.body.locale ?? DEFAULT_USER_LOCALE;
-    const text = SLACK_OUTBOX_MESSAGES[locale].uncertain;
-    await deps.outbox.enqueue({
+  // What a row's thread is told of it, once.
+  const tellThread = (
+    row: SurfaceOutboxLost,
+    dedupeKey: string,
+    body: SurfaceOutboxBody,
+  ) =>
+    deps.outbox.enqueue({
       workspaceId: row.workspaceId,
       agentId: row.agentId,
       appId: row.appId,
@@ -259,12 +303,36 @@ export async function drainSlackOutbox(deps: {
       surfaceUserId: null,
       sessionId: row.sessionId,
       sessionLinkId: row.sessionLinkId,
-      body:
-        link_url === undefined ? { text, locale } : { text, locale, link_url },
-      dedupeKey: `uncertain:${row.id}`,
+      body,
+      dedupeKey,
       sources: row.sources ?? null,
       sourcesTurn: row.sourcesTurn ?? null,
     });
+  // A reply Slack may or may not hold, or will never: the thread hears so.
+  const noticeUncertain = async (row: SurfaceOutboxLost) => {
+    if (row.kind !== "reply" || row.sessionId === null) return;
+    const link_url = sessionUrl(deps.consoleOrigin, row.sessionId);
+    const locale = row.body.locale ?? DEFAULT_USER_LOCALE;
+    const text = SLACK_OUTBOX_MESSAGES[locale].uncertain;
+    await tellThread(
+      row,
+      `uncertain:${row.id}`,
+      link_url === undefined ? { text, locale } : { text, locale, link_url },
+    );
+  };
+  // An answer given up on, to whoever waits for it. A bot that called is not
+  // told: it would call again.
+  const noticeGivenUp = async (row: SurfaceOutboxClaim) => {
+    if (
+      row.kind !== "conversation_reply" ||
+      !row.personAsked ||
+      surfaceOutboxLook(row) === "notice"
+    ) {
+      return noticeUncertain(row);
+    }
+    const locale = row.body.locale ?? DEFAULT_USER_LOCALE;
+    const text = SLACK_NOTICE_MESSAGES[locale].mentionFailed;
+    await tellThread(row, `given_up:${row.id}`, { text, locale });
   };
   // An approval wait's direct message whose person's place in the request's
   // private channels the reconciler's cached list could not tell goes only
@@ -613,7 +681,18 @@ export async function drainSlackOutbox(deps: {
   // Also those a pass marked and died before telling, or told with a failed
   // enqueue: the notice is the dedupe key's, so it goes once.
   for (const row of await deps.outbox.untoldUncertain(deps.batchSize)) {
-    await noticeUncertain(row);
+    try {
+      await noticeUncertain(row);
+    } catch (error) {
+      if (deps.storeDown?.(error)) throw error;
+      // The next pass tries it again.
+      deps.logger.warn("Slack thread not told of an uncertain send", {
+        id: row.id,
+        kind: row.kind,
+        channel_id: row.channelId,
+        ...faultOf(error),
+      });
+    }
   }
   await deps.outbox.advanceAnswered();
   // First, so an answer enqueued below is claimed after what it answers.
@@ -737,6 +816,166 @@ export async function drainSlackOutbox(deps: {
     : started + Math.max(0, deps.deadline - started) * (2 / 3);
   if (deps.statusesFirst) await writeStatuses(firstSplit);
 
+  const idsOf = (claim: SurfaceOutboxClaim) => ({
+    id: claim.id,
+    kind: claim.kind,
+    channel_id: claim.channelId,
+    attempts: claim.attempts,
+  });
+  const settle = async (
+    claim: SurfaceOutboxClaim,
+    outcome: SurfaceOutboxSettle,
+  ) => {
+    const settled = await deps.outbox.settle(claim, outcome);
+    if (!settled) {
+      drain.lost += 1;
+      deps.logger.warn("Slack outbox lease lost", idsOf(claim));
+      return false;
+    }
+    if (settled === "topic_alias_taken") {
+      drain.topicAliasTaken += 1;
+      deps.logger.warn(
+        "Slack mirror opened a thread another topic already holds; the topics stay apart",
+        idsOf(claim),
+      );
+    }
+    drain[
+      outcome.status === "pending"
+        ? "retried"
+        : outcome.status === "sent"
+          ? "sent"
+          : outcome.status
+    ] += 1;
+    if (outcome.status !== "sent") {
+      deps.logger.warn("Slack send not delivered", {
+        ...idsOf(claim),
+        status: outcome.status,
+        error: outcome.errorCode,
+      });
+    }
+    return true;
+  };
+  // One claimed row, from what it is judged by to its settle. `at` says how
+  // far it came, for when it throws.
+  const sendClaimed = async (
+    claim: SurfaceOutboxClaim,
+    readers: Map<string, Promise<boolean>>,
+    at: { step: SendStep },
+  ): Promise<void> => {
+    const row = await forReaders(claim, readers);
+    // When Slack is asked, so a join noted after it outdates its answer.
+    const askedAt = Date.now() * 1000;
+    let voided = false;
+    let deferred = false;
+    const outcome = await deliver({
+      row,
+      attempts: claim.attempts,
+      begin: async () => {
+        const begun = await deps.outbox.beginSend(claim);
+        if (begun !== "voided_by_delete" && begun !== "rate_limited") {
+          if (begun !== false) at.step = "begun";
+          return begun;
+        }
+        voided = begun === "voided_by_delete";
+        deferred = begun === "rate_limited";
+        return false;
+      },
+    });
+    if (outcome.kind === "lease_lost" && deferred) {
+      drain.deferred += 1;
+      return;
+    }
+    if (outcome.kind === "lease_lost" && voided) {
+      drain.voided += 1;
+      deps.logger.warn("Slack send voided: a source was deleted", {
+        ...idsOf(claim),
+        error: "source_deleted",
+      });
+      return;
+    }
+    if (outcome.kind === "lease_lost") {
+      drain.lost += 1;
+      deps.logger.warn("Slack outbox lease lost before send", idsOf(claim));
+      return;
+    }
+    const settled = await settle(claim, settleOf(outcome));
+    at.step = "settled";
+    if (settled && outcome.kind === "uncertain") {
+      await noticeUncertain(claim);
+    }
+    // The channel is gone, or a private one lost the bot: its binding says
+    // so, and no row goes there after this one. A DM or a user channel has
+    // no binding of its own and is left alone.
+    if (
+      settled &&
+      outcome.kind === "failed" &&
+      outcome.code === "channel_not_found" &&
+      !claim.channelId.startsWith("D")
+    ) {
+      await deps.bindings?.channelNotFound(
+        claim.installationId,
+        claim.channelId,
+        askedAt,
+      );
+    }
+  };
+  // Ends a row whose work threw: tried again until it has thrown for
+  // `SLACK_ROW_ERROR_MAX_MS`, then given up on, or `uncertain` once its send
+  // began, as Slack may hold it. Whether it waits to be tried again. A store no
+  // row can be worked on without is thrown on, the row untouched.
+  const endThrown = async (
+    claim: SurfaceOutboxClaim,
+    step: SendStep,
+    error: unknown,
+  ): Promise<boolean> => {
+    if (deps.storeDown?.(error)) throw error;
+    deps.logger.warn("Slack send threw", {
+      ...idsOf(claim),
+      step,
+      ...faultOf(error),
+    });
+    if (step === "settled") return false;
+    const threwForMs = claim.rowErrorForMs ?? 0;
+    const outcome: SurfaceOutboxSettle =
+      step === "begun"
+        ? { status: "uncertain", errorCode: "send_threw" }
+        : threwForMs >= SLACK_ROW_ERROR_MAX_MS
+          ? { status: "failed", errorCode: SURFACE_ROW_ERROR_CODE }
+          : {
+              status: "pending",
+              errorCode: SURFACE_ROW_ERROR_CODE,
+              retryInMs: rowErrorWaitMs(threwForMs),
+            };
+    if (outcome.status === "failed") {
+      // Before its settle, so a pass that dies between leaves none untold; the
+      // thread's order holds the notice until the row has ended.
+      try {
+        await noticeGivenUp(claim);
+      } catch (untellable) {
+        if (deps.storeDown?.(untellable)) throw untellable;
+        deps.logger.warn("Slack thread not told of a send given up", {
+          ...idsOf(claim),
+          ...faultOf(untellable),
+        });
+      }
+    }
+    try {
+      const settled = await settle(claim, outcome);
+      if (settled && outcome.status === "uncertain") {
+        await noticeUncertain(claim);
+      }
+    } catch (again) {
+      if (deps.storeDown?.(again)) throw again;
+      // Its lease ends it: tried again, or `uncertain` (expireSending).
+      deps.logger.warn("Slack row that threw not settled", {
+        ...idsOf(claim),
+        ...faultOf(again),
+      });
+      return step === "claimed";
+    }
+    return outcome.status === "pending";
+  };
+
   while (now() < postsUntil) {
     const batch = await deps.outbox.claim({
       limit: deps.batchSize,
@@ -744,101 +983,23 @@ export async function drainSlackOutbox(deps: {
     });
     if (batch.length === 0) break;
     const readers = askReaders(batch);
+    // The threads of this batch a row of which is to be tried again.
+    const waiting = new Set<string>();
     for (const claim of batch) {
-      // Out of time: the row is still pending and comes back once its
-      // lease runs out.
+      // Out of time, or behind such a row: this one is still pending and
+      // comes back once its lease runs out.
       if (now() >= postsUntil) break;
+      const thread = orderedThread(claim);
+      if (thread !== null && waiting.has(thread)) continue;
       drain.claimed += 1;
-      const ids = {
-        id: claim.id,
-        kind: claim.kind,
-        channel_id: claim.channelId,
-        attempts: claim.attempts,
-      };
-      const settle = async (outcome: SurfaceOutboxSettle) => {
-        const settled = await deps.outbox.settle(claim, outcome);
-        if (!settled) {
-          drain.lost += 1;
-          deps.logger.warn("Slack outbox lease lost", ids);
-          return false;
+      const at: { step: SendStep } = { step: "claimed" };
+      try {
+        await sendClaimed(claim, readers, at);
+      } catch (error) {
+        const retried = await endThrown(claim, at.step, error);
+        if (retried && thread !== null && claim.kind !== "progress") {
+          waiting.add(thread);
         }
-        if (settled === "topic_alias_taken") {
-          drain.topicAliasTaken += 1;
-          deps.logger.warn(
-            "Slack mirror opened a thread another topic already holds; the topics stay apart",
-            ids,
-          );
-        }
-        drain[
-          outcome.status === "pending"
-            ? "retried"
-            : outcome.status === "sent"
-              ? "sent"
-              : outcome.status
-        ] += 1;
-        if (outcome.status !== "sent") {
-          deps.logger.warn("Slack send not delivered", {
-            ...ids,
-            status: outcome.status,
-            error: outcome.errorCode,
-          });
-        }
-        return true;
-      };
-
-      const row = await forReaders(claim, readers);
-      // When Slack is asked, so a join noted after it outdates its answer.
-      const askedAt = Date.now() * 1000;
-      let voided = false;
-      let deferred = false;
-      const outcome = await deliver({
-        row,
-        attempts: claim.attempts,
-        begin: async () => {
-          const begun = await deps.outbox.beginSend(claim);
-          if (begun !== "voided_by_delete" && begun !== "rate_limited") {
-            return begun;
-          }
-          voided = begun === "voided_by_delete";
-          deferred = begun === "rate_limited";
-          return false;
-        },
-      });
-      if (outcome.kind === "lease_lost" && deferred) {
-        drain.deferred += 1;
-        continue;
-      }
-      if (outcome.kind === "lease_lost" && voided) {
-        drain.voided += 1;
-        deps.logger.warn("Slack send voided: a source was deleted", {
-          ...ids,
-          error: "source_deleted",
-        });
-        continue;
-      }
-      if (outcome.kind === "lease_lost") {
-        drain.lost += 1;
-        deps.logger.warn("Slack outbox lease lost before send", ids);
-        continue;
-      }
-      const settled = await settle(settleOf(outcome));
-      if (settled && outcome.kind === "uncertain") {
-        await noticeUncertain(claim);
-      }
-      // The channel is gone, or a private one lost the bot: its binding says
-      // so, and no row goes there after this one. A DM or a user channel has
-      // no binding of its own and is left alone.
-      if (
-        settled &&
-        outcome.kind === "failed" &&
-        outcome.code === "channel_not_found" &&
-        !claim.channelId.startsWith("D")
-      ) {
-        await deps.bindings?.channelNotFound(
-          claim.installationId,
-          claim.channelId,
-          askedAt,
-        );
       }
     }
   }

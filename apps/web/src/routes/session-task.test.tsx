@@ -303,7 +303,7 @@ describe("a task's closing rules and closed reason", () => {
     ],
     [
       "en",
-      "It and its conversation are deleted after Dec 31, 12:00 PM.",
+      "It and its conversation are deleted after Dec 31, 12:00.",
       "Send it a message before then to keep it.",
       "Write in its Slack thread before then to keep it.",
       "A closed session takes no messages",

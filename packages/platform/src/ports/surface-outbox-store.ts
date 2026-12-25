@@ -297,6 +297,11 @@ export const SURFACE_RATE_LIMITED_CODE = "ratelimited";
  * the install's progress messages rather than one channel's posts.
  */
 export const SURFACE_EDIT_RATE_LIMITED_CODE = "ratelimited_edit";
+/**
+ * What is done for a row before its send begins threw. While the row waits to
+ * be tried again, the later rows of its thread wait behind it.
+ */
+export const SURFACE_ROW_ERROR_CODE = "row_error";
 
 /**
  * `uncertain`: the send was under way when its lease ran out or its answer
@@ -531,6 +536,10 @@ export type SurfaceOutboxClaim = SurfaceOutboxEntry &
      * beginSend or settle does not count.
      */
     attempts: number;
+    /** How long every try has ended on the row's own error; null if the last did not. */
+    rowErrorForMs?: number | null;
+    /** On a `conversation_reply`: whether a person called for it and waits. */
+    personAsked?: boolean;
     /**
      * The parent conversation of the row's session, read at claim: the only
      * Slack channel the text may link to or name. Null or absent for a row

@@ -38,7 +38,7 @@ test("a transfer reaches both people, and a revoke the key's owner, once each", 
   expect(texts).toHaveLength(2);
   expect(texts.join("\n")).toContain("박하린 님이 한빛랩의 프라이머리 오너를");
   const revoked = texts.find((text) => text.includes("API 키")) ?? "";
-  expect(revoked).toContain("관리자가 회원님의 API 키(“배포 스크립트”)");
+  expect(revoked).toContain("어드민이 회원님의 API 키(“배포 스크립트”)");
   expect(revoked).not.toContain("박하린");
   expect(revoked).not.toContain("글로 적은 까닭");
 });

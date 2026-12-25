@@ -1,6 +1,5 @@
 export const workspaceKo = {
   "workspace.description": "워크스페이스 전체에 적용되는 설정입니다.",
-  "workspace.readOnlyMark": "읽기 전용",
   "workspace.name": "워크스페이스 이름",
   "workspace.id": "워크스페이스 ID",
   "workspace.idHint": "API와 CLI에서 이 워크스페이스를 가리킬 때 씁니다.",
@@ -140,7 +139,7 @@ export const workspaceKo = {
   "workspace.tokenIssuerChanged":
     "발급자가 바뀌어 앞으로 만드는 앱의 협업자도 바뀝니다.",
   "workspace.tokenStoreUnavailable":
-    "비밀 저장소를 사용할 수 없습니다. 관리자에게 저장소 설정을 확인해 달라고 요청하세요.",
+    "비밀 저장소를 사용할 수 없습니다. 운영자에게 저장소 설정을 확인해 달라고 요청하세요.",
   "workspace.tokenDeleted": "App Configuration Token을 삭제했습니다.",
   "workspace.addressesTitle": "Slack 앱에 넣을 주소",
   "workspace.addressesHint":
@@ -230,7 +229,6 @@ export const workspaceKo = {
 
 export const workspaceEn: Record<keyof typeof workspaceKo, string> = {
   "workspace.description": "Settings that apply to the whole workspace.",
-  "workspace.readOnlyMark": "Read-only",
   "workspace.name": "Workspace name",
   "workspace.id": "Workspace ID",
   "workspace.idHint":
@@ -464,7 +462,6 @@ export const workspaceEn: Record<keyof typeof workspaceKo, string> = {
 
 export const workspaceJa: Record<keyof typeof workspaceKo, string> = {
   "workspace.description": "ワークスペース全体に適用される設定です。",
-  "workspace.readOnlyMark": "読み取り専用",
   "workspace.name": "ワークスペース名",
   "workspace.id": "ワークスペース ID",
   "workspace.idHint": "API や CLI でこのワークスペースを指すときに使います。",
