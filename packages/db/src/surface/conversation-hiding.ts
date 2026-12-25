@@ -27,10 +27,9 @@ import {
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import {
+  checkReauth,
   lockPeople,
   lockPrimaryOwner,
-  reauthReceiptId,
-  reauthRefusal,
   sessionVisibleTo,
 } from "../access-control/index.ts";
 import { transactionWithBindingRetry } from "../control-shared.ts";
@@ -577,13 +576,10 @@ export function createPostgresConversationHiding(
         if (!(await lockPrimaryOwner(tx, workspaceId, userId))) {
           return { outcome: "primary_owner_only" };
         }
-        const refusal = await reauthRefusal(
-          tx,
-          userId,
-          act.proof,
-          receiptExists,
-        );
-        if (refusal !== null) return { outcome: "unproven", refusal };
+        const proved = await checkReauth(tx, userId, act.proof, receiptExists);
+        if (proved.refusal !== null) {
+          return { outcome: "unproven", refusal: proved.refusal };
+        }
         const row = await lockedHidden(tx, workspaceId, hiddenId);
         if (row === null) return { outcome: "not_found" };
         if (row.state !== "hidden") {
@@ -601,7 +597,7 @@ export function createPostgresConversationHiding(
         });
         await leaveReceipt(
           tx,
-          { ...act, receiptId: reauthReceiptId(act.proof) },
+          { ...act, receiptId: proved.receiptId },
           "schedule_conversation_deletion",
           row.session_id,
           {

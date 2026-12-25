@@ -55,42 +55,37 @@ export async function reauthMethod(
 }
 
 /**
- * Why the proof no longer holds; null when it does. Ask with the user row
- * locked (`lockPeople`): a new password and a removed way to sign in wait
- * for that lock, or are seen here. `receiptExists` reads the receipts, which
- * are the sessions' to read: a confirmation with one was used.
+ * Whether the proof still holds: the id the receipt of the action takes, or
+ * why not. A confirmation at the provider is used up by that receipt, written
+ * in this transaction, and its key refuses a second one that did not wait for
+ * the lock. Ask with the user row locked (`lockPeople`): a new password and a
+ * removed way to sign in wait for that lock, or are seen here.
+ * `receiptExists` reads the receipts, which are the sessions' to read.
  */
-export async function reauthRefusal(
+export async function checkReauth(
   tx: Database,
   userId: string,
   proof: ReauthProof,
   receiptExists: (tx: Database, id: string) => Promise<boolean>,
-): Promise<ReauthRefusal | null> {
+): Promise<{ refusal: ReauthRefusal } | { refusal: null; receiptId: string }> {
   if (proof.kind === "password") {
     const [user] = await tx
       .select({ passwordHash: users.passwordHash })
       .from(users)
       .where(eq(users.id, userId));
-    return user?.passwordHash === proof.passwordHash ? null : "sender_changed";
+    return user?.passwordHash === proof.passwordHash
+      ? { refusal: null, receiptId: randomUUID() }
+      : { refusal: "sender_changed" };
   }
   const account = await sessionAccount(tx, {
     sessionId: proof.sessionId,
     userId,
   });
-  if (!account) return "sender_changed";
+  if (!account) return { refusal: "sender_changed" };
   if (account.issuer !== proof.issuer || account.subject !== proof.subject) {
-    return "other_account";
+    return { refusal: "other_account" };
   }
   return (await receiptExists(tx, proof.confirmationId))
-    ? "already_used"
-    : null;
-}
-
-/**
- * The id the receipt of an action takes, written in the transaction that
- * asked `reauthRefusal`: a confirmation at the provider is used up by it, and
- * the key refuses a second one that did not wait for the lock.
- */
-export function reauthReceiptId(proof: ReauthProof): string {
-  return proof.kind === "provider" ? proof.confirmationId : randomUUID();
+    ? { refusal: "already_used" }
+    : { refusal: null, receiptId: proof.confirmationId };
 }
