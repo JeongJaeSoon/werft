@@ -341,6 +341,24 @@ export function createPostgresBoundReplyStore(db: Database): BoundReplyStore {
       ).map((row) => row.ts);
     },
 
+    async ownPosts(place, tss) {
+      if (tss.length === 0) return [];
+      // An instruction and a mirrored input are a person's words, and a
+      // reaction's ts is that of the post it is on.
+      return rowsOf<{ ts: string }>(
+        await db.execute(sql`
+          SELECT slack_ts AS ts FROM slack_outbox
+          WHERE channel_id = ${place.channelId}
+            AND slack_ts IN (${sql.join(
+              tss.map((ts) => sql`${ts}`),
+              sql`, `,
+            )})
+            AND workspace_id = ${place.workspaceId}::uuid
+            AND agent_id = ${place.agentId}::uuid
+            AND kind NOT IN ('instruction', 'input_mirror', 'reaction')`),
+      ).map((row) => row.ts);
+    },
+
     async closedWork(sessionId) {
       // The receipt its end waits on, by the owner's index: a control writes
       // it under the session owner's partition, whoever asked (another owner

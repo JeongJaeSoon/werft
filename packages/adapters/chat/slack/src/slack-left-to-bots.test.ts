@@ -194,7 +194,11 @@ async function reply(text: string, scene: Scene = {}) {
       },
       threadReplies: async () => {
         if (scene.thread === "refused") throw new Error("refused");
-        return { messages: scene.thread ?? [], nextCursor: null };
+        // The agent's posts go out under its name, so Slack gives them no user.
+        const messages = (scene.thread ?? []).map(({ user, ...post }) =>
+          user === BOT ? { ...post, botId: "B0BOT" } : { ...post, user },
+        );
+        return { messages, nextCursor: null };
       },
       permalink: async () => "https://slack.example/p",
     },
@@ -205,6 +209,12 @@ async function reply(text: string, scene: Scene = {}) {
       heldSince: async () => null,
       holdFrom: async () => undefined,
       deletedPosts: async () => [],
+      ownPosts: async (_place: unknown, tss: string[]) =>
+        scene.thread === "refused"
+          ? []
+          : (scene.thread ?? [])
+              .filter(({ ts, user }) => user === BOT && tss.includes(ts))
+              .map(({ ts }) => ts),
       heldForWork: async () => true,
       answeredUnasked: async () => false,
       takenByTurn: async () => false,
@@ -431,7 +441,7 @@ describe("another agent alone, right after the agent's own question", () => {
         },
         "bot-token",
         { channelId: "C1", threadTs, ts: "2000000.000200" },
-        BOT,
+        { botUserId: BOT, sent: async () => [] },
       );
     const question = [says("1999999.000100", BOT, "a &lt; b?")];
     expect(await before(question)).toBe("a < b?");
