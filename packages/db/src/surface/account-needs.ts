@@ -68,14 +68,15 @@ async function askedInThread(
 /**
  * Keeps that the turn needs its requester's own account of the server, for
  * the pass that asks them once it ended; nothing for a turn nobody can be
- * asked about.
+ * asked about, and a server that takes no account of a person's, which is
+ * told by `false`.
  */
 export async function noteAccountNeed(
   tx: Database,
   need: { sessionId: string; turn: number; serverId: string },
-): Promise<void> {
+): Promise<boolean> {
   const asked = await askedInThread(tx, need);
-  if (asked !== null) await insertAccountNeed(tx, need, asked);
+  return asked !== null && insertAccountNeed(tx, need, asked);
 }
 
 /** The attempt's running turn, when its requester can be asked about it. */

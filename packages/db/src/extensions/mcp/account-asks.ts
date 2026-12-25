@@ -44,14 +44,14 @@ export type AccountNeedOf = {
 
 /**
  * Keeps that a turn needs its requester's own account of the server, to ask
- * them once it ended: once for a turn and server, and nothing for a server
- * that takes no person's account.
+ * them once it ended: once for a turn and server. False, and nothing, for a
+ * server that takes no person's account.
  */
 export async function insertAccountNeed(
   tx: Database,
   need: { sessionId: string; turn: number; serverId: string },
   of: AccountNeedOf,
-): Promise<void> {
+): Promise<boolean> {
   const [server] = await tx
     .select()
     .from(workspaceMcpServers)
@@ -63,7 +63,7 @@ export async function insertAccountNeed(
       ),
     )
     .limit(1);
-  if (server === undefined || !takesOwnAccount(server)) return;
+  if (server === undefined || !takesOwnAccount(server)) return false;
   await tx
     .insert(asks)
     .values({
@@ -84,6 +84,7 @@ export async function insertAccountNeed(
       expiresAt: OPEN_UNTIL,
     })
     .onConflictDoNothing();
+  return true;
 }
 
 /**

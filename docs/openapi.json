@@ -14449,6 +14449,65 @@
               ],
               "additionalProperties": false
             }
+          },
+          "mcp_refusals": {
+            "description": "MCP servers that did not take a tool call of the turn, each once per reason: `reconnect`, the account's connection has ended; `forbidden`, the server refuses that account the call; `not_connected`, the person has connected no account; `blocked`, the tool is set not to be used; `unavailable`, the server cannot be used. Only in what the person who asked for the turn reads.",
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "server": {
+                      "type": "string"
+                    },
+                    "reason": {
+                      "type": "string",
+                      "enum": [
+                        "reconnect",
+                        "forbidden"
+                      ]
+                    },
+                    "account": {
+                      "type": "string",
+                      "enum": [
+                        "own",
+                        "agent",
+                        "workspace"
+                      ],
+                      "description": "Whose account the call was to go out on."
+                    }
+                  },
+                  "required": [
+                    "server",
+                    "reason",
+                    "account"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "server": {
+                      "type": "string"
+                    },
+                    "reason": {
+                      "type": "string",
+                      "enum": [
+                        "not_connected",
+                        "blocked",
+                        "unavailable"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "server",
+                    "reason"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            }
           }
         },
         "required": [
@@ -15101,6 +15160,65 @@
                 "used"
               ],
               "additionalProperties": false
+            }
+          },
+          "mcp_refusals": {
+            "description": "MCP servers that did not take a tool call of the turn, each once per reason: `reconnect`, the account's connection has ended; `forbidden`, the server refuses that account the call; `not_connected`, the person has connected no account; `blocked`, the tool is set not to be used; `unavailable`, the server cannot be used. Only in what the person who asked for the turn reads.",
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "server": {
+                      "type": "string"
+                    },
+                    "reason": {
+                      "type": "string",
+                      "enum": [
+                        "reconnect",
+                        "forbidden"
+                      ]
+                    },
+                    "account": {
+                      "type": "string",
+                      "enum": [
+                        "own",
+                        "agent",
+                        "workspace"
+                      ],
+                      "description": "Whose account the call was to go out on."
+                    }
+                  },
+                  "required": [
+                    "server",
+                    "reason",
+                    "account"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "server": {
+                      "type": "string"
+                    },
+                    "reason": {
+                      "type": "string",
+                      "enum": [
+                        "not_connected",
+                        "blocked",
+                        "unavailable"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "server",
+                    "reason"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
             }
           },
           "result": {
@@ -18562,6 +18680,65 @@
                           "used"
                         ],
                         "additionalProperties": false
+                      }
+                    },
+                    "mcp_refusals": {
+                      "description": "MCP servers that did not take a tool call of the turn, each once per reason: `reconnect`, the account's connection has ended; `forbidden`, the server refuses that account the call; `not_connected`, the person has connected no account; `blocked`, the tool is set not to be used; `unavailable`, the server cannot be used. Only in what the person who asked for the turn reads.",
+                      "type": "array",
+                      "items": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "server": {
+                                "type": "string"
+                              },
+                              "reason": {
+                                "type": "string",
+                                "enum": [
+                                  "reconnect",
+                                  "forbidden"
+                                ]
+                              },
+                              "account": {
+                                "type": "string",
+                                "enum": [
+                                  "own",
+                                  "agent",
+                                  "workspace"
+                                ],
+                                "description": "Whose account the call was to go out on."
+                              }
+                            },
+                            "required": [
+                              "server",
+                              "reason",
+                              "account"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "server": {
+                                "type": "string"
+                              },
+                              "reason": {
+                                "type": "string",
+                                "enum": [
+                                  "not_connected",
+                                  "blocked",
+                                  "unavailable"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "server",
+                              "reason"
+                            ],
+                            "additionalProperties": false
+                          }
+                        ]
                       }
                     },
                     "message_hidden": {

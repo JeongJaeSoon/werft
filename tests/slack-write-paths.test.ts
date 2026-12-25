@@ -103,6 +103,9 @@ test("each writer of outbox rows past the store is one of these", () => {
     [`${db}/detached-threads.ts`]: 2,
     [`${db}/ending-notices.ts`]: 1,
     [`${db}/isolation-lowered-notices.ts`]: 1,
+    // To the person who asked for the turn, alone in the thread or in their
+    // direct message.
+    [`${db}/mcp-refusal-notices.ts`]: 1,
     [`${db}/model-cut-notices.ts`]: 1,
     [`${db}/muted-lines.ts`]: 2,
     [`${db}/outside-stop-notices.ts`]: 1,

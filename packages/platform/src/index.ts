@@ -537,6 +537,7 @@ export {
 export * from "./extensions/ports/workspace-mcp-store.ts";
 export * from "./extensions/mcp/account-choice.ts";
 export { mcpAccountPlaceOf } from "./workers/mcp-egress/mcp-connection.ts";
+export * from "./workers/mcp-egress/refusal-told.ts";
 export {
   type WorkspaceMcpRemoteDeps,
   WorkspaceMcpRemoteError,

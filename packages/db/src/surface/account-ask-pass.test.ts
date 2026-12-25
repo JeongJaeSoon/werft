@@ -8,13 +8,15 @@ import {
 } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
 import type { McpAskChoice } from "@werft-ai/contracts";
-import type { AccountAskDue } from "@werft-ai/platform";
+import type { AccountAskDue, McpRefusedResult } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { createPostgresWorkspaceMcpEgressStore } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { serversAllowedInThread } from "../sessions/thread-attachment.ts";
+import { mcpRefusalsOfTurn } from "../sessions/turn-projections.ts";
 import { makeFixtureRelease } from "../testing/spec-pins.ts";
 import {
   attachAskedSession,
@@ -24,7 +26,9 @@ import {
   createPostgresAccountNeedStore,
   noteAccountNeed,
 } from "./account-needs.ts";
+import { tellMcpRefusal } from "./mcp-refusal-notices.ts";
 import { postFootOf } from "./post-foot.ts";
+import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
 // A turn asked in a channel's thread that needs its person's own account
 // leaves a need; the need becomes a question to that person alone, once the
@@ -361,6 +365,206 @@ describe("what a turn says it needs", () => {
     expect(await needs().inChannelThread(of.sessionId)).toBe(false);
     await run("DELETE FROM session_links");
     expect(await needs().inChannelThread(of.sessionId)).toBe(false);
+  });
+});
+
+describe("a tool call an MCP server did not take", () => {
+  const refusal = (of: Record<string, unknown>) =>
+    ({
+      server_id: "linear",
+      workspace_server_id: LINEAR,
+      tool: "create_issue",
+      ...of,
+    }) as unknown as McpRefusedResult;
+  const reauth = refusal({
+    reason: "oauth_needs_reauth",
+    connection_owner: "agent",
+    connection_auth_kind: "oauth",
+  });
+  const refusedBy = (status: 401 | 403, owner = "agent") =>
+    refusal({
+      method: "tools/call",
+      upstream_status: status,
+      reason:
+        status === 401 ? "mcp_server_unauthorized" : "mcp_server_forbidden",
+      connection_owner: owner,
+      connection_auth_kind: "bearer",
+    });
+  const tell = (of: Session, result: McpRefusedResult) =>
+    tellMcpRefusal(db, { sessionId: of.sessionId, turn: 1, result });
+  const lines = async () =>
+    (
+      await run(
+        "SELECT kind, channel_id, thread_ts, slack_user_id, session_link_id, body ->> 'text' AS text FROM slack_outbox ORDER BY seq",
+      )
+    ).rows;
+  const asked = async () =>
+    (await run("SELECT server_id FROM mcp_account_asks")).rows.length;
+  const RECONNECT = {
+    server: "linear",
+    reason: "reconnect",
+    account: "agent",
+  } as const;
+
+  test("is told once to the person who asked, alone in the thread and in their language", async () => {
+    const of = await threadSession();
+    expect(await tell(of, reauth)).toEqual(RECONNECT);
+    expect(await tell(of, reauth)).toEqual(RECONNECT);
+    expect(await lines()).toEqual([
+      {
+        kind: "notice",
+        channel_id: "C0ROOM",
+        thread_ts: THREAD,
+        slack_user_id: "U0MINJI",
+        session_link_id: of.linkId,
+        text: "linear 연결이 풀려서 쓰지 못했어요. 에이전트 관리자에게 다시 연결해 달라고 해 주세요.",
+      },
+    ]);
+    // Another reason, and the same one of another server, are told too.
+    await tell(
+      of,
+      refusal({ reason: "tool_not_allowed", blocked_by: "agent" }),
+    );
+    await tell(of, {
+      ...reauth,
+      server_id: "calendar",
+      workspace_server_id: CALENDAR,
+    } as McpRefusedResult);
+    expect(await lines()).toHaveLength(3);
+    expect(await asked()).toBe(0);
+  });
+
+  test("goes out from the outbox to that person", async () => {
+    await tell(await threadSession(), reauth);
+    expect(
+      (
+        await createPostgresSlackOutboxStore(db).claim({
+          limit: 10,
+          leaseMs: 30_000,
+        })
+      ).map((row) => [row.kind, row.surfaceUserId]),
+    ).toEqual([["notice", "U0MINJI"]]);
+  });
+
+  test.each([
+    refusedBy(401),
+    refusedBy(403),
+    refusal({ reason: "credential_unavailable" }),
+  ])(
+    "that an account of their own might do is asked about in the thread, and no line says it besides",
+    async (result) => {
+      expect(await tell(await threadSession(), result)).toBeNull();
+      expect(await asked()).toBe(1);
+      expect(await lines()).toEqual([]);
+    },
+  );
+
+  test("is told by the line where the server takes no account of a person's", async () => {
+    await run(
+      "UPDATE workspace_mcp_servers SET connection_layers = '{agent}' WHERE id = $1",
+      [LINEAR],
+    );
+    expect(await tell(await threadSession(), refusedBy(403))).toEqual({
+      server: "linear",
+      reason: "forbidden",
+      account: "agent",
+    });
+    expect(await asked()).toBe(0);
+    expect(await lines()).toHaveLength(1);
+  });
+
+  test("in their own session attached to a thread is told to them there", async () => {
+    const { sessionId } = await threadSession();
+    await run("DELETE FROM session_links WHERE session_id = $1", [sessionId]);
+    await run(
+      "INSERT INTO thread_personal_sessions (session_id, workspace_id, agent_id, installation_id, channel_id, thread_ts, requester_user_id, post_mode) VALUES ($1, $2, $3, $4, 'C0ROOM', $5, $6, 'allow')",
+      [sessionId, WORKSPACE, AGENT, INSTALL, THREAD, MINJI],
+    );
+    expect(
+      await tellMcpRefusal(db, {
+        sessionId,
+        turn: 1,
+        result: refusedBy(403, "user"),
+      }),
+    ).toEqual({ server: "linear", reason: "forbidden", account: "own" });
+    expect(await lines()).toMatchObject([
+      { kind: "notice", slack_user_id: "U0MINJI", session_link_id: null },
+    ]);
+  });
+
+  test("in a direct message is a line of that conversation", async () => {
+    const of = await threadSession();
+    await run("UPDATE session_links SET channel_id = 'D0MINJI' WHERE id = $1", [
+      of.linkId,
+    ]);
+    await run(
+      "UPDATE turns SET slack_message = jsonb_set(slack_message, '{channel_id}', '\"D0MINJI\"') WHERE session_id = $1",
+      [of.sessionId],
+    );
+    expect(await tell(of, refusedBy(401, "user"))).toEqual({
+      ...RECONNECT,
+      account: "own",
+    });
+    expect(await asked()).toBe(0);
+    expect(await lines()).toMatchObject([
+      { kind: "failure_notice", channel_id: "D0MINJI", slack_user_id: null },
+    ]);
+  });
+
+  test.each([
+    ["a guest", { slackKind: "guest" }],
+    ["a person of another organization", { slackKind: "external" }],
+    ["an API key", { requester: { kind: "api_key", id: MINJI }, web: true }],
+    ["a routine", { requester: { kind: "routine", id: MINJI } }],
+  ] as [string, Asked][])(
+    "of a turn %s asked for sends no line",
+    async (_who, by) => {
+      await tell(await threadSession(by), reauth);
+      expect(await lines()).toEqual([]);
+    },
+  );
+
+  test("of a turn asked on the web is kept for them to read there, with no line in Slack", async () => {
+    const of = await threadSession({ web: true });
+    expect(await tell(of, reauth)).toEqual(RECONNECT);
+    expect(await lines()).toEqual([]);
+  });
+
+  test("is kept in the call's receipt, which the turn reads it from, each once", async () => {
+    const of = await threadSession({ web: true });
+    const store = createPostgresWorkspaceMcpEgressStore(db);
+    const record = (result: McpRefusedResult) =>
+      store.recordRefusal({
+        id: crypto.randomUUID(),
+        code: "CREDENTIAL_UNBOUND",
+        ownerId: WORKSPACE,
+        sessionId: of.sessionId,
+        turnId: "1",
+        status: "failed",
+        actor: null,
+        result: { ...result, attempt_id: of.attemptId },
+        message: "refused",
+      } as unknown as Parameters<typeof store.recordRefusal>[0]);
+    await record(reauth);
+    await record({ ...reauth, tool: "list_issues" } as McpRefusedResult);
+    await record(refusal({ reason: "method_not_routed" }));
+    const [turn] = await db
+      .select({ told: mcpRefusalsOfTurn })
+      .from(schema.turns)
+      .innerJoin(
+        schema.sessions,
+        eq(schema.sessions.id, schema.turns.sessionId),
+      )
+      .where(eq(schema.turns.sessionId, of.sessionId));
+    expect(turn?.told).toEqual([RECONNECT]);
+    expect(
+      (
+        await run(
+          "SELECT id FROM receipts WHERE target_ref ->> 'session_id' = $1",
+          [of.sessionId],
+        )
+      ).rows,
+    ).toHaveLength(3);
   });
 });
 

@@ -112,7 +112,6 @@ import {
   createPostgresWorkspaceMcpEgressStore as createWorkspaceMcpEgressStoreWith,
   sessionPlaceChannelsOf,
 } from "./sessions/workspace-mcp-egress.ts";
-import { noteAccountNeed } from "./surface/account-needs.ts";
 import { noticeSent } from "./surface/action-notice-sent.ts";
 import { enqueueAddressRequestsCancelledDms } from "./surface/address-requests-cancelled-notices.ts";
 import {
@@ -129,6 +128,7 @@ import {
 } from "./surface/emergency-stop-hold.ts";
 import { slackEndingNotices } from "./surface/ending-notices.ts";
 import { withLateAnswers } from "./surface/late-answers.ts";
+import { tellMcpRefusal } from "./surface/mcp-refusal-notices.ts";
 import { slackSessionThreadNotices } from "./surface/model-cut-notices.ts";
 import { slackOutsideStopNotices } from "./surface/outside-stop-notices.ts";
 import { slackSessionCleanupNotices } from "./surface/session-cleanup-notice.ts";
@@ -796,7 +796,7 @@ export const createPostgresWorkspaceMcpEgressStore = (db: Database) =>
   createWorkspaceMcpEgressStoreWith(
     db,
     slackSessionPlaceParticipation,
-    noteAccountNeed,
+    tellMcpRefusal,
   );
 
 /** An API connection's requests, placed as the workspace MCP egress is. */

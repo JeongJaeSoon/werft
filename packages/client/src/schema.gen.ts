@@ -12277,6 +12277,21 @@ export interface components {
                 /** @enum {string} */
                 used: "agent" | "workspace" | "none";
             }[];
+            /** @description MCP servers that did not take a tool call of the turn, each once per reason: `reconnect`, the account's connection has ended; `forbidden`, the server refuses that account the call; `not_connected`, the person has connected no account; `blocked`, the tool is set not to be used; `unavailable`, the server cannot be used. Only in what the person who asked for the turn reads. */
+            mcp_refusals?: ({
+                server: string;
+                /** @enum {string} */
+                reason: "reconnect" | "forbidden";
+                /**
+                 * @description Whose account the call was to go out on.
+                 * @enum {string}
+                 */
+                account: "own" | "agent" | "workspace";
+            } | {
+                server: string;
+                /** @enum {string} */
+                reason: "not_connected" | "blocked" | "unavailable";
+            })[];
         };
         TurnDetail: {
             turn_id: string;
@@ -12432,6 +12447,21 @@ export interface components {
                 /** @enum {string} */
                 used: "agent" | "workspace" | "none";
             }[];
+            /** @description MCP servers that did not take a tool call of the turn, each once per reason: `reconnect`, the account's connection has ended; `forbidden`, the server refuses that account the call; `not_connected`, the person has connected no account; `blocked`, the tool is set not to be used; `unavailable`, the server cannot be used. Only in what the person who asked for the turn reads. */
+            mcp_refusals?: ({
+                server: string;
+                /** @enum {string} */
+                reason: "reconnect" | "forbidden";
+                /**
+                 * @description Whose account the call was to go out on.
+                 * @enum {string}
+                 */
+                account: "own" | "agent" | "workspace";
+            } | {
+                server: string;
+                /** @enum {string} */
+                reason: "not_connected" | "blocked" | "unavailable";
+            })[];
             result: unknown | null;
             usage: unknown | null;
             attempts: {
@@ -13369,6 +13399,21 @@ export interface components {
                         /** @enum {string} */
                         used: "agent" | "workspace" | "none";
                     }[];
+                    /** @description MCP servers that did not take a tool call of the turn, each once per reason: `reconnect`, the account's connection has ended; `forbidden`, the server refuses that account the call; `not_connected`, the person has connected no account; `blocked`, the tool is set not to be used; `unavailable`, the server cannot be used. Only in what the person who asked for the turn reads. */
+                    mcp_refusals?: ({
+                        server: string;
+                        /** @enum {string} */
+                        reason: "reconnect" | "forbidden";
+                        /**
+                         * @description Whose account the call was to go out on.
+                         * @enum {string}
+                         */
+                        account: "own" | "agent" | "workspace";
+                    } | {
+                        server: string;
+                        /** @enum {string} */
+                        reason: "not_connected" | "blocked" | "unavailable";
+                    })[];
                     /**
                      * @description True when `audit_slack_text_hidden` emptied `message`.
                      * @default false

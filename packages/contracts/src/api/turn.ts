@@ -133,6 +133,20 @@ export const turnUnreadFileSchema = z.object({
 });
 export type TurnUnreadFile = z.infer<typeof turnUnreadFileSchema>;
 
+const mcpRefusalSchema = z.union([
+  z.object({
+    server: z.string(),
+    reason: z.enum(["reconnect", "forbidden"]),
+    account: z.enum(["own", "agent", "workspace"]).meta({
+      description: "Whose account the call was to go out on.",
+    }),
+  }),
+  z.object({
+    server: z.string(),
+    reason: z.enum(["not_connected", "blocked", "unavailable"]),
+  }),
+]);
+
 export const turnSummarySchema = z.object({
   turn_id: turnIdSchema,
   session_id: sessionIdSchema,
@@ -259,6 +273,10 @@ export const turnSummarySchema = z.object({
       description:
         "MCP servers the turn called on the `used` account, not the person's own: theirs needs `sign_in_again`, or is `not_connected` and the call could write. With `none` there was no other account and the server had no tools: said of the session's first turn so, until they sign in.",
     }),
+  mcp_refusals: z.array(mcpRefusalSchema).optional().meta({
+    description:
+      "MCP servers that did not take a tool call of the turn, each once per reason: `reconnect`, the account's connection has ended; `forbidden`, the server refuses that account the call; `not_connected`, the person has connected no account; `blocked`, the tool is set not to be used; `unavailable`, the server cannot be used. Only in what the person who asked for the turn reads.",
+  }),
 });
 export const turnDetailSchema = turnSummarySchema.extend({
   result: z.unknown().nullable(),
@@ -276,6 +294,7 @@ export type PostSessionMessageResponse = z.infer<
   typeof postSessionMessageResponseSchema
 >;
 export type TurnSummary = z.infer<typeof turnSummarySchema>;
+export type McpRefusal = z.infer<typeof mcpRefusalSchema>;
 /** One server a turn used another account than the person's own on, or none. */
 export type OwnAccountUnused = NonNullable<
   TurnSummary["own_accounts_unused"]

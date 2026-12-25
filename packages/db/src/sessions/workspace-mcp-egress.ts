@@ -2,6 +2,7 @@ import {
   type AgentId,
   canonicalJsonOfJson,
   LEGACY_WORKER_MCP_SERVERS,
+  type McpRefusal,
   SESSION_WORKSPACE_MCP_SERVERS_MAX,
   type UserId,
   type WorkspaceMcpLeftOut,
@@ -13,6 +14,7 @@ import {
   deniedMcpTools,
   type McpCallRefusalRecord,
   type McpRefusalCap,
+  type McpRefusedResult,
   mcpToolKind,
   type SessionWorkspaceMcp,
   WORKSPACE_MCP_WORKSPACE_REF as SUBJECT,
@@ -401,11 +403,14 @@ function callableTools(
 export function createPostgresWorkspaceMcpEgressStore(
   db: Database,
   participation: SessionPlaceParticipation,
-  /** Told that a turn's call was refused by the server for its account. */
-  accountRefused?: (
+  /**
+   * Told of an exchange a turn was refused; answers what the person who
+   * asked for the turn is told of it, null for nothing.
+   */
+  refused?: (
     db: Database,
-    need: { sessionId: string; turn: number; serverId: string },
-  ) => Promise<void>,
+    refused: { sessionId: string; turn: number; result: McpRefusedResult },
+  ) => Promise<McpRefusal | null>,
 ): WorkspaceMcpEgressStore {
   return {
     async sessionState(input): Promise<WorkspaceMcpSessionState | null> {
@@ -652,21 +657,23 @@ export function createPostgresWorkspaceMcpEgressStore(
         | WorkspaceMcpServerRefusalRecord,
       cap?: McpRefusalCap,
     ) {
-      const id = await recordMcpRefusal(db, record, cap);
       const { result, sessionId, turnId } = record;
-      // Only a tool the model asked for: listing a server's tools is no work
-      // a person wanted done.
-      if (
-        "upstream_status" in result &&
-        result.method === "tools/call" &&
-        turnId !== null
-      ) {
-        await accountRefused?.(db, {
-          sessionId,
-          turn: Number(turnId),
-          serverId: result.workspace_server_id,
-        });
+      let told: McpRefusal | null = null;
+      let failed: unknown;
+      if (refused !== undefined && turnId !== null) {
+        try {
+          told = await refused(db, { sessionId, turn: Number(turnId), result });
+        } catch (error) {
+          failed = error;
+        }
       }
+      // The receipt stands whether or not the person could be told.
+      const id = await recordMcpRefusal(
+        db,
+        told === null ? record : { ...record, result: { ...result, told } },
+        cap,
+      );
+      if (failed !== undefined) throw failed;
       return id;
     },
 
