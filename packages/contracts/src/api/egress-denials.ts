@@ -33,7 +33,10 @@ export const EGRESS_CONNECTION_DENIAL_REASONS = [
   "foreign_key",
   /** The address opens only to a request carrying the session's key. */
   "keyless",
-  /** No key is used in a look-around run. */
+  /**
+   * No key is used in a look-around run; or, of a request to any allowed
+   * address, the run only reads and the request's method may write.
+   */
   "look_around",
   "two_connections",
   /** No key is used where guests or other organizations take part. */

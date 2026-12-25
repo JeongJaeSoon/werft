@@ -43,13 +43,16 @@ import {
   validateRuntimeConfig,
 } from "./profile.ts";
 import { relayedToolDescriptions } from "./remote-mcp.ts";
-import {
-  instructionsChangedNotice,
-  systemPromptAppend,
-} from "./repository-instructions.ts";
+import { resumeNotice, systemPromptAppend } from "./repository-instructions.ts";
 import { ResumedHistory } from "./resumed-history.ts";
 import { ClaudeSdkRun, InputStream } from "./run.ts";
 import { offerableRules } from "./session-rules.ts";
+import {
+  ATTACH_TOOL,
+  attachedValuesHook,
+  shellEnvironmentPaths,
+  startShellEnvironment,
+} from "./shell-environment.ts";
 import { ToolDecisions } from "./tool-decisions.ts";
 import { TurnLedger } from "./turn-ledger.ts";
 import { WAKEUP_TOOL } from "./wakeups.ts";
@@ -115,36 +118,6 @@ export function devModsDenyRules(
   return rules;
 }
 
-function shellEnvironmentPath(
-  config: Pick<ClaudeRuntimeConfig, "claudeConfigDir">,
-): string {
-  return join(config.claudeConfigDir, "shell-environment.sh");
-}
-
-/**
- * Writes `shellEnvironment` as the file the engine runs before each Bash
- * command and returns the engine environment that names it. The file is
- * sourced after the engine's own variables, so a name already among them is
- * left out. Rewritten like the settings file, on every start.
- */
-export function shellEnvironmentFile(
-  config: Pick<ClaudeRuntimeConfig, "claudeConfigDir" | "shellEnvironment">,
-  engine: Readonly<Record<string, string | undefined>>,
-): Record<string, string> {
-  const path = shellEnvironmentPath(config);
-  rmSync(path, { force: true });
-  const lines = Object.entries(config.shellEnvironment ?? {})
-    .filter(([name]) => engine[name] === undefined)
-    .map(([name, value]) => {
-      const quoted = value.replaceAll("'", "'\\''");
-      return `export ${name}='${quoted}'\n`;
-    });
-  if (lines.length === 0) return {};
-  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-  writeFileSync(path, lines.join(""), { flag: "wx", mode: 0o600 });
-  return { CLAUDE_ENV_FILE: path };
-}
-
 /**
  * Writes the settings to a fresh file and returns its path for the engine's
  * `--settings`. Rewritten on every start, so an edit made during a session
@@ -153,13 +126,11 @@ export function shellEnvironmentFile(
  * followed.
  */
 export function writeEngineSettings(
-  config: Pick<
-    ClaudeRuntimeConfig,
-    "claudeConfigDir" | "home" | "shellEnvironment"
-  >,
+  config: Pick<ClaudeRuntimeConfig, "claudeConfigDir" | "home">,
   settings: Record<string, unknown>,
 ): string {
   const path = engineSettingsPath(config);
+  const shell = shellEnvironmentPaths(config);
   const permissions = (settings.permissions ?? {}) as { deny?: string[] };
   const file = {
     $schema: SETTINGS_SCHEMA,
@@ -168,10 +139,9 @@ export function writeEngineSettings(
       ...permissions,
       deny: [
         ...(permissions.deny ?? []),
-        ...settingsFileDenyRules(path, config.home),
-        ...(config.shellEnvironment === undefined
-          ? []
-          : settingsFileDenyRules(shellEnvironmentPath(config), config.home)),
+        ...[path, shell.loader, shell.values].flatMap((file) =>
+          settingsFileDenyRules(file, config.home),
+        ),
         ...devModsDenyRules(config),
       ],
     },
@@ -259,7 +229,7 @@ export class ClaudeSdkRuntime {
         ? config
         : { ...config, sessionStore: mirror.watch(config.sessionStore) },
     );
-    const input = new InputStream(instructionsChangedNotice(config));
+    const input = new InputStream(resumeNotice(config));
     const abortController = new AbortController();
     const ledger = new TurnLedger(config.resume);
     const options = buildSdkOptions(
@@ -270,14 +240,18 @@ export class ClaudeSdkRuntime {
       this.processObserver,
       this.toolDecisions,
     );
+    const shell = startShellEnvironment(launched, options.env ?? {});
+    if (hooks.repositoryEnvironments !== undefined) {
+      options.hooks?.PostToolUse?.push({
+        matcher: ATTACH_TOOL,
+        hooks: [attachedValuesHook(hooks.repositoryEnvironments, shell.attach)],
+      });
+    }
     const sdkQuery = this.launch({
       prompt: input,
       options: {
         ...options,
-        env: {
-          ...options.env,
-          ...shellEnvironmentFile(launched, options.env ?? {}),
-        },
+        env: { ...options.env, ...shell.variables },
         settings: writeEngineSettings(
           launched,
           options.settings as Record<string, unknown>,

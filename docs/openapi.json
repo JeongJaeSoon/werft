@@ -5042,6 +5042,11 @@
             "minimum": 0,
             "maximum": 86400
           },
+          "warm_seats": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
+          },
           "queue_long_turn_sec": {
             "type": "integer",
             "minimum": 1,
@@ -30906,6 +30911,34 @@
             ],
             "additionalProperties": false
           },
+          "warm_seats": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 100
+              },
+              "default": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 100
+              },
+              "saved": {
+                "type": "boolean"
+              },
+              "blocked": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "value",
+              "default",
+              "saved",
+              "blocked"
+            ],
+            "additionalProperties": false
+          },
           "queue_long_turn_sec": {
             "type": "object",
             "properties": {
@@ -31618,6 +31651,7 @@
           "turn_stall_after_sec",
           "queue_owner_share_percent",
           "queue_slot_hold_sec",
+          "warm_seats",
           "queue_long_turn_sec",
           "queue_long_session_sec",
           "turn_yield_enabled",
@@ -32471,6 +32505,34 @@
             ],
             "additionalProperties": false
           },
+          "warm_seats": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 100
+              },
+              "default": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 100
+              },
+              "saved": {
+                "type": "boolean"
+              },
+              "blocked": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "value",
+              "default",
+              "saved",
+              "blocked"
+            ],
+            "additionalProperties": false
+          },
           "queue_long_turn_sec": {
             "type": "object",
             "properties": {
@@ -33188,6 +33250,7 @@
           "turn_stall_after_sec",
           "queue_owner_share_percent",
           "queue_slot_hold_sec",
+          "warm_seats",
           "queue_long_turn_sec",
           "queue_long_session_sec",
           "turn_yield_enabled",
@@ -78792,6 +78855,12 @@
                           "type": "integer",
                           "minimum": 0,
                           "maximum": 9007199254740991
+                        },
+                        "unread": {
+                          "description": "Not a proposal: the issues and pull requests the run did not propose again because Werft could not read from GitHub whether they changed since their last proposal. The next run looks at them again. Absent from a server older than the field.",
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
                         }
                       },
                       "required": [
@@ -104764,6 +104833,12 @@
                     "saved": false,
                     "blocked": false
                   },
+                  "warm_seats": {
+                    "value": 0,
+                    "default": 0,
+                    "saved": false,
+                    "blocked": false
+                  },
                   "queue_long_turn_sec": {
                     "value": 300,
                     "default": 300,
@@ -105231,6 +105306,12 @@
                   "queue_slot_hold_sec": {
                     "value": 120,
                     "default": 120,
+                    "saved": false,
+                    "blocked": false
+                  },
+                  "warm_seats": {
+                    "value": 0,
+                    "default": 0,
                     "saved": false,
                     "blocked": false
                   },

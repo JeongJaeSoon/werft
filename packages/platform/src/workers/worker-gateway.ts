@@ -65,6 +65,7 @@ import {
   MAX_RESTORE_CONFIGS,
   type RuntimeKind,
   sanitizeToolDecision,
+  WAITS_FOR_SESSION_REASON,
   WORKSPACE_STOPPED_MESSAGE,
   WORKSPACE_STOPPED_REASON,
 } from "@werft-ai/contracts";
@@ -170,6 +171,7 @@ import {
 } from "../titles/index.ts";
 import type { SessionTitleStore } from "../titles/ports/session-title-store.ts";
 import { hashToken } from "../token-hash.ts";
+import { answerLanguageOf } from "./answer-language.ts";
 import {
   judgeHeldAllow,
   standingAnswers,
@@ -186,10 +188,7 @@ import {
   workspaceOnlyPlan,
   workspaceRestoreOnWire,
 } from "./context-restart.ts";
-import {
-  generateEgressToken,
-  issueEgressReportToken,
-} from "./egress-tokens.ts";
+import { generateEgressToken, issueEgressTraceId } from "./egress-tokens.ts";
 import {
   type EgressTrustSource,
   egressTrustForClaim,
@@ -278,6 +277,8 @@ import {
   egressAccessRecorder,
   type JudgmentEgressGrant,
   type MeteredCallEgressGrant,
+  type PackagesSwitch,
+  packagesOffCause,
   pushUpstream,
   webToolsConfigOf,
   withWebSearch,
@@ -298,31 +299,13 @@ import { workerReportCalls } from "./worker-report-calls.ts";
 // its repository route reaches only attached ones, each through the gate.
 const ATTACHED_ONLY_BINDING = "attached-only";
 
+export type { PackagesSwitch } from "./worker-gateway-egress-record.ts";
 export {
   HEARTBEAT_STATES,
   unanswerable,
   WorkerGatewayError,
   type WorkerGatewayStatus,
 } from "./worker-gateway-heartbeat.ts";
-
-/** The public registries switch of a session's agent, as it stands. */
-export type PackagesSwitch = {
-  enabled: boolean;
-  /** Null for a session with no agent. */
-  agentId: string | null;
-  agentStatus: string | null;
-};
-
-/**
- * Why a session has the public registries off, which the proxy words for
- * the worker: an admin can turn the switch on only for an active agent.
- */
-function packagesOffCause(packages: PackagesSwitch): string {
-  if (packages.agentId === null) return "no_agent";
-  if (packages.agentStatus === "archived") return "agent_deleted";
-  if (packages.agentStatus === "paused") return "agent_paused";
-  return "switched_off";
-}
 
 // The caller as the route layer established it from the bearer token.
 export type WorkerPrincipal = Exclude<ResolvedCredential, null>;
@@ -1673,7 +1656,7 @@ export function createWorkerGateway(
       const repositoryToken = generateEgressToken("repository");
       const objectStoreToken = generateEgressToken("object_store");
       const mcpToken = generateEgressToken("mcp");
-      const reportToken = issueEgressReportToken(request.capabilities);
+      const egressTraceId = issueEgressTraceId(request.capabilities);
       const packagesToken = generateEgressToken("packages");
       // Read before the claim, so one that cannot read them spends no nonce;
       // the same read is what the engine is told it may spend.
@@ -1711,7 +1694,7 @@ export function createWorkerGateway(
           repositoryHash: hashWorkerToken(repositoryToken),
           objectStoreHash: hashWorkerToken(objectStoreToken),
           mcpHash: hashWorkerToken(mcpToken),
-          ...(reportToken && { reportHash: hashWorkerToken(reportToken) }),
+          ...(egressTraceId && { reportHash: hashWorkerToken(egressTraceId) }),
           packagesHash: hashWorkerToken(packagesToken),
           bindingsOf: (session) =>
             egressBindingsOf(session, request.capabilities?.werft_mcp === true),
@@ -1728,11 +1711,17 @@ export function createWorkerGateway(
             "Launch nonce is unknown, expired or bound to another execution",
           );
         case "no_session":
+        case "waits_for_session":
           throw new WorkerGatewayError(
             404,
             "NOT_FOUND",
             "No session is waiting in this partition",
             true,
+            undefined,
+            // A worker started ahead is told to ask on.
+            result.outcome === "waits_for_session"
+              ? WAITS_FOR_SESSION_REASON
+              : undefined,
           );
         case "connection_unavailable":
           throw new WorkerGatewayError(
@@ -1821,13 +1810,7 @@ export function createWorkerGateway(
                 ...(binding.workspaceMcpLeftOut === undefined
                   ? {}
                   : { workspace_mcp_left_out: binding.workspaceMcpLeftOut }),
-                // Only for a worker that announced `response_language`: an
-                // older one refuses the field, so it runs without the language
-                // rather than not at all. Outside every fingerprint.
-                ...(binding.releaseLanguage != null &&
-                request.capabilities?.response_language === true
-                  ? { response_language: binding.releaseLanguage }
-                  : {}),
+                ...answerLanguageOf(binding, request.capabilities),
                 // An older worker refuses the field; it runs without them.
                 ...(binding.agentsMd != null &&
                 request.capabilities?.agents_md === true
@@ -1916,13 +1899,14 @@ export function createWorkerGateway(
             object_store: {
               access: { kind: "egress_token", token: objectStoreToken },
             },
+            object_prefix: sessionObjectPrefix(binding.sessionId),
             repository_access: {
               kind: "egress_token",
               token: repositoryToken,
             },
             principal: { owner_scope: binding.ownerScope },
-            ...(reportToken !== undefined && {
-              egress_report: { kind: "egress_token", token: reportToken },
+            ...(egressTraceId !== undefined && {
+              egress_report: { kind: "egress_token", token: egressTraceId },
             }),
             ...egressTrust.response,
             ...(await imagePackages.wanted(request)),

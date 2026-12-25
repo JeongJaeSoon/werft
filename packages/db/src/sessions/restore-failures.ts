@@ -7,7 +7,10 @@ import {
   WORKSPACE_STASH_NOT_RESTORED_SUBTYPE,
 } from "@werft-ai/contracts";
 import { launchRetryDelayMs } from "@werft-ai/platform";
-import { isUnsupportedFeaturesReason } from "@werft-ai/runtime-core";
+import {
+  isRestoreRefusedReason,
+  isUnsupportedFeaturesReason,
+} from "@werft-ai/runtime-core";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { fromDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
@@ -52,9 +55,6 @@ const REMOTE_BASE_REFUSED_REASON = "remote_base_refused";
  * image that does to be listed, or for start_fresh.
  */
 export const RUNTIME_RETIRED_REASON = "runtime_retired";
-
-const INCOMPATIBLE_CHECKPOINT_PREFIX =
-  "Checkpoint restore refused (INCOMPATIBLE_CHECKPOINT):";
 
 /** Leaves room for the worker's error while keeping it one line of a row. */
 const REASON_MAX_CHARS = 500;
@@ -135,7 +135,7 @@ export async function recordStartupFailure(
   const incompatible =
     restoring &&
     (endReason === INCOMPATIBLE_CHECKPOINT_REASON ||
-      endReason.startsWith(INCOMPATIBLE_CHECKPOINT_PREFIX));
+      isRestoreRefusedReason("INCOMPATIBLE_CHECKPOINT", endReason));
   const reason = incompatible
     ? INCOMPATIBLE_CHECKPOINT_REASON
     : boundedReason(endReason);

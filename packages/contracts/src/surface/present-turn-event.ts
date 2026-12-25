@@ -23,6 +23,7 @@ import {
   stoppedForWorkerChange,
   unrestoredPathsOf,
   unsavedWorkOf,
+  WORKSPACE_STARTED_OVER_SUBTYPE,
 } from "../api/neutral-event.ts";
 import type { SessionStatus } from "../api/session.ts";
 import type { BudgetOwnerKind } from "../domain/budget.ts";
@@ -102,6 +103,8 @@ export type TurnEventMessageKey =
   | "session.event.mergedBranchesLost"
   | "session.event.mergedBranchesLost.more"
   | "session.event.mergedBranchesLost.unnamed"
+  | "session.event.workspaceStartedOver"
+  | "session.event.workspaceStartedOver.damaged"
   | "session.event.unsavedWorkDropped"
   | "session.event.unsavedWorkDropped.neverSaved"
   | `session.event.approvalCheckpointFailed.${ApprovalCheckpointFailure}`
@@ -499,6 +502,18 @@ function system(data: Record<string, unknown>): TurnEventPresentation {
     }
     if (data.subtype === "turn_drain_held") {
       return { label, summary: [message("session.event.drainHeld")] };
+    }
+    if (data.subtype === WORKSPACE_STARTED_OVER_SUBTYPE) {
+      return {
+        label,
+        summary: [
+          message(
+            data.checkpoint_damaged === true
+              ? "session.event.workspaceStartedOver.damaged"
+              : "session.event.workspaceStartedOver",
+          ),
+        ],
+      };
     }
     // The release ids it carries name nothing to a reader, and are null to one
     // who is not told of the agent; the models do, and an event from before

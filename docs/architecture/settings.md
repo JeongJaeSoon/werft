@@ -121,6 +121,7 @@
 | `turn_stall_after_sec` | `installation_config` | `installation.settings.manage` | `next_turn` | `update_installation_config` | ○ |
 | `queue_owner_share_percent` | `installation_config` | `installation.settings.manage` | `now` | `update_installation_config` | ○ |
 | `queue_slot_hold_sec` | `installation_config` | `installation.settings.manage` | `now` | `update_installation_config` | ○ |
+| `warm_seats` | `installation_config` | `installation.settings.manage` | `now` | `update_installation_config` | ○ |
 | `queue_long_turn_sec` | `installation_config` | `installation.settings.manage` | `now` | `update_installation_config` | ○ |
 | `queue_long_session_sec` | `installation_config` | `installation.settings.manage` | `now` | `update_installation_config` | × `retired` |
 | `turn_yield_enabled` | `installation_config` | `installation.settings.manage` | `now` | `update_installation_config` | ○ |

@@ -235,7 +235,7 @@ function worker(
       warn: (event, fields) => console.log(event, fields),
       error: (event, fields) => console.log(event, fields),
     },
-    objectPrefix: "sessions/11111111-1111-4111-8111-111111111111/",
+    objectPrefix: () => "sessions/11111111-1111-4111-8111-111111111111/",
     objects,
     workspaceRoot: workspace,
     instructionFiles: ["CLAUDE.md"],

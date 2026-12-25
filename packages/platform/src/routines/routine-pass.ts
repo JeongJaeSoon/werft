@@ -41,6 +41,7 @@ import {
 } from "./look-around-channels.ts";
 import {
   type LookAroundSourceMark,
+  lookAroundRoutineMark,
   lookAroundShouldOpen,
 } from "./look-around-rules.ts";
 import type { LookAroundChannel } from "./ports/look-around-channel-store.ts";
@@ -626,8 +627,9 @@ export async function runRoutinePass(
     block: "source_unreadable" | "unchanged" | null;
     marks?: LookAroundRunMark[];
   }> => {
-    const marks = await deps.watched(routine);
-    if (marks === "unreadable") return { block: "source_unreadable" };
+    const watched = await deps.watched(routine);
+    if (watched === "unreadable") return { block: "source_unreadable" };
+    const marks = [...watched, lookAroundRoutineMark(routine)];
     const open = lookAroundShouldOpen({
       marks,
       previous: await deps.store.lastMarks(routine.id),

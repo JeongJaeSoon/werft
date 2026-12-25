@@ -1,10 +1,7 @@
 import { z } from "zod";
 import { CALLER_LIMIT_DIMENSION_VALUES } from "../access-control/agent-caller-limits.ts";
 import { repositoryAttachFailureSchema } from "../action/github-mcp.ts";
-import {
-  mcpServerIdSchema,
-  RESPONSE_LANGUAGE_VALUES,
-} from "../agents/agents.ts";
+import { mcpServerIdSchema } from "../agents/agents.ts";
 import { workspaceMcpLeftOutSchema } from "../agents/session-extensions.ts";
 import { surfaceKindSchema } from "../agents/surfaces.ts";
 import {
@@ -59,11 +56,13 @@ import {
   turnIdSchema,
 } from "../shared/index.ts";
 import { claimAgentsMdSchema, turnPrefaceSchema } from "./agents-md.ts";
+import { answerLanguageFields } from "./answer-language.ts";
 import { permissionGrantSchema, refusedCallSchema } from "./answered-calls.ts";
 import { egressTrustSchema, workerCapabilitiesSchema } from "./capabilities.ts";
 import { checkpointBlockReasonSchema } from "./checkpoint-block-reason.ts";
 import {
   claimPrincipalSchema,
+  egressTokenAuthSchema,
   sessionEnvironmentSchema,
 } from "./claim-session.ts";
 import { imagePackagesClaimSchema } from "./image-packages.ts";
@@ -88,6 +87,7 @@ import { workerScopeSchema } from "./worker-scope.ts";
 import { workspaceReuseSchema } from "./workspace-stamp.ts";
 
 export * from "./answered-calls.ts";
+export * from "./attached-environment.ts";
 export * from "./capabilities.ts";
 export * from "./checkpoint-block-reason.ts";
 export * from "./claim-git-identity.ts";
@@ -147,15 +147,6 @@ export const bootstrapClaimRequestSchema = z
     image_runtime: imageRuntimeClaimSchema.optional(),
     image_packages: imagePackagesClaimSchema.optional(),
   })
-  .strict();
-
-// A capability for one of the egress proxy's credential routes,
-// never an upstream credential: the proxy asks the gateway what it stands
-// for on every request and injects the provider key or repository
-// credential itself. It lives exactly as long as the attempt's session
-// credential and authorizes nothing on the gateway.
-export const egressTokenAuthSchema = z
-  .object({ kind: z.literal("egress_token"), token: z.string().min(1) })
   .strict();
 
 // What the session was created against. It is copied from the session row,
@@ -422,11 +413,7 @@ export const runtimeConfigSchema = z
       .optional(),
     // No longer sent (see `engineSettingsSchema`); a worker ignores it.
     engine_settings: engineSettingsSchema.optional(),
-    // The language the agent's release asks the engine to answer in; absent
-    // for `follow-user` and for a release made before the field. Only sent to
-    // a worker that announced `response_language`, and not part of any
-    // fingerprint: a session must resume whichever worker built it.
-    response_language: z.enum(RESPONSE_LANGUAGE_VALUES).optional(),
+    ...answerLanguageFields,
     agents_md: claimAgentsMdSchema,
     // Present when the workspace turned off the engine's WebFetch host check
     // (`workspace.settings.web_fetch_preflight`). Only sent to a worker that
@@ -620,6 +607,9 @@ export const bootstrapClaimResponseSchema = workerScopeSchema.extend({
   // object store credential, only this token, which reaches its session's
   // prefix for as long as the attempt owns the session.
   object_store: z.object({ access: egressTokenAuthSchema }).strict(),
+  // That prefix, for a worker started ahead of its session: its launcher had
+  // none to name. Top-level so an older worker drops it; an older API names none.
+  object_prefix: z.string().min(1).optional(),
   // The packages route's capability: public package registries, read
   // through the egress proxy with no credential.
   // `github` names the GitHub Packages owners the workspace allows, so the
@@ -641,6 +631,9 @@ export const bootstrapClaimResponseSchema = workerScopeSchema.extend({
   restore: checkpointRefSchema.nullable(),
   // With `restore` null: the checkpoint of the `workspace_restore` capability.
   workspace_restore: checkpointRefSchema.optional(),
+  // Both of the `workspace_stale` capability.
+  workspace_stale: z.literal(true).optional(),
+  workspace_damaged: z.literal(true).optional(),
   // Of the `workspace_reuse` capability, handed to one claim only.
   workspace_reuse: workspaceReuseSchema.optional(),
   // Present when the session's checkpoints up to `restore` were committed
@@ -706,8 +699,8 @@ export const bootstrapClaimResponseSchema = workerScopeSchema.extend({
   // repository: a repository the agent attaches mid-session is fetched with
   // it. Top-level so an older worker drops it.
   repository_access: egressTokenAuthSchema.optional(),
-  // The attempt's marker for the forward proxy: the engine's proxy variables
-  // carry it as userinfo, so a refusal the proxy reports names its attempt.
+  // The attempt's egress trace ID: the engine's proxy variables carry it as
+  // userinfo, so a refusal the proxy reports names its attempt.
   // No credential route takes it; the proxy reads it off a request no operator
   // list allows, to ask for allowed addresses. Top-level: older workers drop it.
   egress_report: egressTokenAuthSchema.optional(),
@@ -1514,6 +1507,8 @@ export const restorePlanResponseSchema = z.discriminatedUnion("status", [
     status: z.literal("unavailable"),
     code: z.literal("CHECKPOINT_UNAVAILABLE"),
     reason: z.string().min(1),
+    // The checkpoint itself is why: gone, altered, or not to be laid out.
+    damaged: z.literal(true).optional(),
   }),
   z.object({
     status: z.literal("incompatible"),

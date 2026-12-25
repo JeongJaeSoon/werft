@@ -119,6 +119,9 @@ export const PLATFORM_SYSTEM_SUBTYPE_VALUES = [
   "workspace_stash_not_restored",
   // A checkpoint merged onto a branch that moved on (replacedBaseOf).
   "workspace_base_missing",
+  // The last workspace went with its worker and no checkpoint of it could be
+  // brought back: the session started on a new one.
+  "workspace_started_over",
   // An idle worker went without what it could not save (unsavedWorkOf).
   "unsaved_work_dropped",
   // A task its time rules set aside, open, by the rule that came due.

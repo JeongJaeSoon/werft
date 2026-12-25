@@ -78,6 +78,8 @@ export const WORKSPACE_STASH_NOT_RESTORED_SUBTYPE =
 
 export const WORKSPACE_BASE_MISSING_SUBTYPE = "workspace_base_missing";
 
+export const WORKSPACE_STARTED_OVER_SUBTYPE = "workspace_started_over";
+
 /**
  * What merging a checkpoint onto a branch that moved on could not settle or
  * carry, when the commit the checkpoint stood on was gone.

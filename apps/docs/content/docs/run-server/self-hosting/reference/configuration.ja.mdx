@@ -67,6 +67,7 @@ docker run --rm -i --network none --entrypoint bun <worker-image> \
 | 1セッションの最大コスト（`SESSION_COST_LIMIT_USD`） | `25` | `0` 超 `1000000` 以下 USD | `BUDGET_EXCEEDED`、新ターン保留・スロット返却 |
 | 1セッションの最大トークン数（`SESSION_TOKEN_LIMIT`） | `0`（トークン数は見ない） | `0`–`9007199254740991` トークン | `BUDGET_EXCEEDED`、セッション費用と同様 |
 | 1人・1エージェントの枠の割合（`queue_owner_share_percent`） | `10` | `1`–`100`% | 基準超過の所有者がスロット不足時にターン末で優先譲与 |
+| ウォームシート（`warm_seats`） | `0` | `0`–`100` | セッションなしで先に起動しておく worker Pod の数。Kubernetes のインストールでだけ適用（[ウォームシート](/run-server/self-hosting/capacity#데운-자리선택)） |
 | もらった枠を続けて使う時間（`queue_slot_hold_sec`） | `120` | `0`–`86400` 秒 | 経過後のターン末で待機中セッションへスロット移行 |
 | 長い作業とみなす基準（`queue_long_turn_sec`） | `300` | `1`–`604800` 秒 | 直近 `24` 時間の最終ターンが超過すると短処理の後ろに整列 |
 | 長い作業に枠を譲るよう依頼（`turn_yield_enabled`） | `true` | `true`・`false` | スロット満杯時に長ターンが `interrupted(slot_yielded)` で譲与 |

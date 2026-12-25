@@ -434,6 +434,8 @@ export function chatItems(
               (part.key === "session.event.agentReleaseChanged" ||
                 part.key === "session.event.agentReleaseChangedModel" ||
                 part.key === "session.event.drainHeld" ||
+                part.key === "session.event.workspaceStartedOver" ||
+                part.key === "session.event.workspaceStartedOver.damaged" ||
                 part.key === "session.event.commandsStopped" ||
                 part.key === "session.event.commandResult.command_failed" ||
                 part.key === "session.event.commandResult.refused" ||

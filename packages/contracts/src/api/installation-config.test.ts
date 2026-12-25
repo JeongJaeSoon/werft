@@ -46,6 +46,7 @@ const rejected: Record<InstallationConfigKey, unknown[]> = {
   turn_stall_after_sec: [59, 1.5, 7 * 24 * 60 * 60 + 1, "1800"],
   queue_owner_share_percent: [0, 1.5, 101, "10"],
   queue_slot_hold_sec: [-1, 1.5, 86_401, "120"],
+  warm_seats: [-1, 1.5, 101, "2", null],
   queue_long_turn_sec: [0, 1.5, 7 * 24 * 60 * 60 + 1, "300"],
   queue_long_session_sec: [0, 1.5, 86_401, "1800"],
   turn_yield_enabled: ["true", 1, 0, null],
@@ -124,6 +125,7 @@ const accepted: Record<InstallationConfigKey, unknown[]> = {
   turn_stall_after_sec: [60, 1800, 7 * 24 * 60 * 60],
   queue_owner_share_percent: [1, 50, 100],
   queue_slot_hold_sec: [0, 300, 86_400],
+  warm_seats: [0, 2, 100],
   queue_long_turn_sec: [1, 300, 7 * 24 * 60 * 60],
   queue_long_session_sec: [1, 1800, 86_400],
   turn_yield_enabled: [true, false],
@@ -225,6 +227,10 @@ test("a proposal stays open 24 hours by default, as long as the rule's own defau
   expect(INSTALLATION_CONFIG.task_proposal_open_sec.default * 1000).toBe(
     TASK_PROPOSAL_OPEN_FOR_MS,
   );
+});
+
+test("no worker is started ahead of a session by default", () => {
+  expect(INSTALLATION_CONFIG.warm_seats.default).toBe(0);
 });
 
 test("a session whose worker left keeps its workspace 24 hours by default", () => {

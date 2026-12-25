@@ -67,6 +67,7 @@ const CONFIG: InstallationConfig = {
   turn_stall_after_sec: unsaved(1800),
   queue_owner_share_percent: unsaved(25),
   queue_slot_hold_sec: unsaved(90),
+  warm_seats: unsaved(0),
   queue_long_turn_sec: unsaved(240),
   queue_long_session_sec: unsaved(1200),
   turn_yield_enabled: unsaved(true),

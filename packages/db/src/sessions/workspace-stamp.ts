@@ -69,13 +69,19 @@ export function sealWorkspaceStamp(
       return null;
     }
     const [launch] = await tx
-      .select({ image: workerLaunches.image, docker: launchPlans.docker })
+      .select({
+        docker: launchPlans.docker,
+        image: workerLaunches.image,
+        warm: workerLaunches.warm,
+      })
       .from(workerLaunches)
       .leftJoin(launchPlans, eq(launchPlans.id, workerLaunches.planId))
       .where(eq(workerLaunches.executionId, session.executionId));
     // An image the launch did not record cannot be matched at the next claim,
     // and a session with Docker has more on disk than its workspace.
     if (launch?.image == null || launch.docker === true) return null;
+    // Its volume goes with its Pod.
+    if (launch.warm) return null;
     if (!(await workspaceReuseOn(tx))) return null;
     const nonce = randomBytes(32).toString("hex");
     await tx

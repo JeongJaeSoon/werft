@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type {
+  BootstrapClaimRequest,
   BootstrapClaimResponse,
   CheckpointRef,
   ClaimPrincipal,
@@ -19,6 +20,7 @@ import type {
 import {
   TURN_BUDGET_EXCEEDED_REASON,
   TURN_STORAGE_UNAVAILABLE_REASON,
+  WAITS_FOR_SESSION_REASON,
 } from "@werft-ai/contracts";
 import {
   type AgentRun,
@@ -28,12 +30,14 @@ import {
   type ImageRuntime,
   type ParkedApproval,
   type RuntimeEvent,
+  type RuntimeStart,
   type ToolDecisionObserver,
   type TurnEnded,
   type WorkerGatewayClient,
   WorkerGatewayRequestError,
 } from "@werft-ai/runtime-core";
 import type { BoundaryStopAsk } from "./boundary-stop.ts";
+import { WORKER_CAPABILITIES } from "./capabilities.ts";
 import type {
   CaptureRefusal,
   RuntimeResumePlan,
@@ -54,8 +58,10 @@ import type { WorkspacePreparer } from "./workspace.ts";
 import type { WorkspaceObserver } from "./workspace-observer.ts";
 import type { WorkspaceQuotaLimits } from "./workspace-quota.ts";
 
-/** Where the claim's object store token goes. */
-export type ObjectStoreAccess = { useToken(token: string): void };
+/** Where the claim's object store token and prefix go. */
+export type ObjectStoreAccess = {
+  useToken(token: string, prefix?: string): void;
+};
 
 /** The gateway client plus the one thing a claim changes about it. */
 export interface WorkerGatewaySession extends WorkerGatewayClient {
@@ -85,8 +91,8 @@ export type RuntimeLaunch = RuntimeResumePlan & {
   gitEnvironment?: GitEnvironment;
   sessionEnvironment?: Readonly<Record<string, string>>;
   shellEnvironment?: Readonly<Record<string, string>>;
-  /** The claim's `egress_report` token for the engine's proxy variables. */
-  egressReportToken?: string;
+  /** The claim's egress trace ID for the engine's proxy variables. */
+  egressTraceId?: string;
   /** Where the claim's inspected-HTTPS authorities were written. */
   egressTrust?: EgressTrustFiles;
   /**
@@ -99,6 +105,7 @@ export type RuntimeLaunch = RuntimeResumePlan & {
   principal: ClaimPrincipal;
   runtimeConfig: RuntimeConfig;
   toolDecisions?: ToolDecisionObserver;
+  repositoryEnvironments?: RuntimeStart["repositoryEnvironments"];
   /** The claim's; absent is a session with a repository. */
   workspace?: WorkspaceDescriptor;
 };
@@ -391,6 +398,34 @@ export type Turn = {
 
 export const TELEMETRY_SHUTDOWN_MS = 1_500;
 export const CLAIM_RETRY_MS = 1_000;
+export const claimRequestOf = ({
+  execution,
+  imageRuntime,
+}: Pick<
+  WorkerHostOptions,
+  "execution" | "imageRuntime"
+>): BootstrapClaimRequest => ({
+  capabilities: WORKER_CAPABILITIES,
+  execution_id: execution.id,
+  execution_generation: execution.generation,
+  credential: { kind: "launch_nonce", nonce: execution.bootstrapNonce },
+  ...(imageRuntime === undefined
+    ? {}
+    : {
+        image_runtime: {
+          engine: imageRuntime.engine,
+          sdk_version: imageRuntime.sdkVersion,
+          cli_version: imageRuntime.cliVersion,
+          profile_digest_scheme: imageRuntime.profileDigestScheme,
+        },
+      }),
+});
+/** Whether a refused claim says the worker was started ahead of its session. */
+export const waitsForSession = ({ details }: WorkerGatewayRequestError) =>
+  typeof details === "object" &&
+  details !== null &&
+  "reason_code" in details &&
+  details.reason_code === WAITS_FOR_SESSION_REASON;
 export const GATEWAY_RETRY_MS = 500;
 // How long a turn's memory harvest is waited for. The turn is finalized by
 // then; past this the folder is put back and the next input is asked for.

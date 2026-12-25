@@ -19,7 +19,7 @@ export type RepositoryAccess = {
   descriptor: WorkspaceDescriptor;
   /** The worker's repository relay, as `GitWorkspace` takes it. */
   repositoryTransport: ((token: string) => string) | null;
-  egressReportToken?: string | undefined;
+  egressTraceId?: string | undefined;
 };
 
 /** The remote would not let this session read its repository. */
@@ -71,7 +71,7 @@ export function repositoryGit(
   const git: Git = (args, options = {}) =>
     runGit(args, {
       cwd: options.cwd ?? into,
-      egressReportToken: access.egressReportToken,
+      egressTraceId: access.egressTraceId,
       extra: { env: { GIT_DIR: into } },
       network: options.network === true ? remote : null,
       overrides: [],

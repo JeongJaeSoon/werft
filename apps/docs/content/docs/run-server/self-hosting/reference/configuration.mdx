@@ -67,6 +67,7 @@ docker run --rm -i --network none --entrypoint bun <worker-image> \
 | 세션 하나의 비용 최대치 (`SESSION_COST_LIMIT_USD`) | `25` | `0` 초과 `1000000` 이하 USD | `BUDGET_EXCEEDED`, 새 턴 보류 및 슬롯 반환 |
 | 세션 하나의 토큰 최대치 (`SESSION_TOKEN_LIMIT`) | `0` (토큰 수는 보지 않음) | `0`–`9007199254740991` 토큰 | `BUDGET_EXCEEDED`, 세션 비용과 동일 처리 |
 | 한 사람·에이전트의 자리 비율 (`queue_owner_share_percent`) | `10` | `1`–`100`% | 기준 초과 소유자가 슬롯 부족 시 턴 끝에 우선 양보 |
+| 데운 자리 (`warm_seats`) | `0` | `0`–`100`개 | 세션 없이 미리 띄워 두는 worker Pod 수. Kubernetes 설치에서만 적용([데운 자리](/run-server/self-hosting/capacity#데운-자리선택)) |
 | 받은 자리를 이어서 쓰는 시간 (`queue_slot_hold_sec`) | `120` | `0`–`86400`초 | 경과 후 턴 종료 시 대기 세션에 슬롯 전환 |
 | 긴 일로 보는 기준 (`queue_long_turn_sec`) | `300` | `1`–`604800`초 | 최근 `24`시간 마지막 턴이 넘으면 짧은 세션 뒤에 배치 |
 | 긴 일에 자리 양보 요청 (`turn_yield_enabled`) | `true` | `true`·`false` | 슬롯 포화 시 긴 턴이 `interrupted(slot_yielded)` 후 양보 |

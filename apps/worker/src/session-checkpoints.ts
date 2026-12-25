@@ -117,10 +117,11 @@ import {
   sleepUnlessAborted,
   storeWait,
   transcriptsWith,
+  unavailableAs,
   versionsOf,
-  workspaceIsGone,
 } from "./restore-plan-parts.ts";
 import { StageTimer } from "./stage-timer.ts";
+import { clearStaleVolume, workspaceToRestore } from "./stale-volume.ts";
 import { withinUploadBudget } from "./upload-budget.ts";
 import {
   committedInstructionsOf,
@@ -166,8 +167,8 @@ export type SessionCheckpointsOptions = {
   logger: WorkerLogger;
   /** Scoped to the session: every key it takes starts with `objectPrefix`. */
   objects: CheckpointObjectStore;
-  /** `sessions/<id>/`, as the launcher configured the store. */
-  objectPrefix: string;
+  /** `sessions/<id>/`; known once the claim is in. */
+  objectPrefix: () => string;
   /** What this worker runs, recomputed from the claim. */
   fingerprint: (claim: BootstrapClaimResponse) => RuntimeFingerprint;
   /**
@@ -344,26 +345,16 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
   readonly inputSent = () => this.#bound?.instructions.inputSent();
 
   constructor(options: SessionCheckpointsOptions) {
-    if (!options.objectPrefix.endsWith("/")) {
-      throw new Error(
-        `Object prefix ${options.objectPrefix} must end in "/"; it is a key prefix`,
-      );
-    }
     this.#options = options;
     this.#codec = options.runtime.checkpointCodec;
   }
 
-  /**
-   * The claim's `workspace_restore` when the volume holds no workspace to
-   * keep: a restarted session's checkpoint, restored without its conversation.
-   * With a workspace there, that one is kept as it is and nothing is restored.
-   */
-  async workspaceRestore(
-    claim: BootstrapClaimResponse,
-  ): Promise<CheckpointRef | null> {
-    const kept = claim.restore === null ? claim.workspace_restore : undefined;
-    if (kept === undefined) return null;
-    return (await workspaceIsGone(this.#options.workspaceRoot)) ? kept : null;
+  workspaceRestore(claim: BootstrapClaimResponse) {
+    return workspaceToRestore(claim, this.#options.workspaceRoot);
+  }
+
+  clearStale(claim: BootstrapClaimResponse, signal: AbortSignal) {
+    return clearStaleVolume(claim, this.#options, signal);
   }
 
   async restorePlan(
@@ -432,7 +423,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
           const error =
             caught instanceof ObjectIntegrityError ||
             caught instanceof CheckpointBundleRefused
-              ? new RestoreRefused("CHECKPOINT_UNAVAILABLE", caught.message)
+              ? damaged(caught.message)
               : caught instanceof RemoteBaseRefused
                 ? new RestoreRefused("REMOTE_BASE_REFUSED", caught.message)
                 : caught;
@@ -565,8 +556,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
       manifestBytes === undefined ||
       sha256Hex(manifestBytes) !== restoring.manifest_sha256
     ) {
-      throw new RestoreRefused(
-        "CHECKPOINT_UNAVAILABLE",
+      throw damaged(
         `manifest ${restoring.manifest_ref} is not the one ${restoring === pointer ? "the claim" : "the fallback plan"} pinned`,
       );
     }
@@ -684,13 +674,13 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
     ];
     let restored = false;
     try {
-      await downloadAll(objects, artifacts, spool, signal, unavailable);
+      await downloadAll(objects, artifacts, spool, signal, damaged);
       signal.throwIfAborted();
       const { repository } = claim.workspace;
       const baseFiles = bases.map((_, index) =>
         join(spool, `workspace-base-${index}.bundle`),
       );
-      const files = restoredFiles(manifest.workspace.untracked, unavailable);
+      const files = restoredFiles(manifest.workspace.untracked, damaged);
       let replacedBase: ReplacedWorkspace | undefined;
       let tree: Awaited<ReturnType<typeof restoreCheckpointTree>> | undefined;
       if (replaced && light !== undefined) {
@@ -755,9 +745,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
             path: file.path,
             workspaceRoot,
           });
-          if (refusal !== undefined) {
-            throw new RestoreRefused("CHECKPOINT_UNAVAILABLE", refusal.reason);
-          }
+          if (refusal !== undefined) throw unavailableAs(refusal);
           for (const part of file.parts) {
             const left = (uses.get(part.key) ?? 1) - 1;
             uses.set(part.key, left);
@@ -954,9 +942,9 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
     const cwd = restoreCwdRefusal(manifest.cwd, this.#options.workspaceRoot);
     if (cwd !== undefined) throw refuse(cwd.reason);
     const files = untrackedFiles(manifest.workspace.untracked);
-    if ("problem" in files) throw refuse(`untracked files: ${files.problem}`);
+    if ("problem" in files) throw damaged(`untracked files: ${files.problem}`);
     const paths = workspacePathsProblem(files.files.map(({ path }) => path));
-    if (paths !== undefined) throw refuse(`untracked files: ${paths}`);
+    if (paths !== undefined) throw damaged(`untracked files: ${paths}`);
     // Before a single part is fetched: an engine resuming a transcript this
     // size is what would take the worker down.
     const oversized = workspaceOnly
@@ -971,7 +959,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
       manifest.workspace.bundle,
       ...manifest.workspace.untracked,
     ]) {
-      if (!ref.key.startsWith(this.#options.objectPrefix)) {
+      if (!ref.key.startsWith(this.#options.objectPrefix())) {
         throw refuse(`${ref.key} is outside this session's objects`);
       }
     }
@@ -991,7 +979,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
   }
 
   #transcriptPrefix(): string {
-    return `${this.#options.objectPrefix}${TRANSCRIPT_MIRROR_DIRECTORY}`;
+    return `${this.#options.objectPrefix()}${TRANSCRIPT_MIRROR_DIRECTORY}`;
   }
 
   mirror(): { persistedAt: Date | null } | undefined {
@@ -1414,7 +1402,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
   ): Promise<CheckpointRef> {
     const manifestRef = request.manifest_ref;
     if (
-      !manifestRef.startsWith(this.#options.objectPrefix) ||
+      !manifestRef.startsWith(this.#options.objectPrefix()) ||
       !manifestRef.endsWith("/manifest.json")
     ) {
       throw new PublishFailure(
@@ -1962,8 +1950,8 @@ function isRestoreOutage(error: unknown): boolean {
   );
 }
 
-const unavailable = (reason: string) =>
-  new RestoreRefused("CHECKPOINT_UNAVAILABLE", reason);
+const damaged = (reason: string) =>
+  new RestoreRefused("CHECKPOINT_DAMAGED", reason);
 
 /**
  * `bytes` of the untracked file at `offset`, read again through the

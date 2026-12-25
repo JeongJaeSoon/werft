@@ -844,7 +844,7 @@ describe("둘러보기 회차의 결과와 이번 달", () => {
             unposted_refused: 3,
           }),
         }),
-        run({ proposals: made({ started: 1 }) }),
+        run({ proposals: made({ started: 1, unread: 2 }) }),
         run({
           state: "failed",
           reason: "failed",
@@ -873,7 +873,11 @@ describe("둘러보기 회차의 결과와 이번 달", () => {
         "제안 10건 · 열림 1 · 시작됨 2 · 만료됨 3 · 거둠 4",
         "채널에 올라가지 못한 제안 7건 · 다른 조직에 공유했거나 초대 중인 채널 2 · 채널이 다른 조직과 공유됐는지 확인하지 못함 1 · Slack이 받지 않아 다음 회차에 다시 제안할 수 있음 3",
       ],
-      ["done", "제안 1건 · 시작됨 1"],
+      [
+        "done",
+        "제안 1건 · 시작됨 1",
+        "바뀌었는지 GitHub에서 읽지 못해 다음 회차에 다시 볼 대상 2",
+      ],
       [
         "failed",
         "실패",

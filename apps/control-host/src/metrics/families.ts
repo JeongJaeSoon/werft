@@ -405,6 +405,15 @@ export function metricFamilies(snapshot: PlatformMetricsSnapshot): Family[] {
       samples: [{ labels: {}, value: snapshot.waitingForCapacity }],
     },
     {
+      name: "warm_seats",
+      type: "gauge",
+      help: "Workers started ahead that no session was given yet, by state: starting (its Pod is coming up, or waits for a node with room), ready (its worker asks for a session), failed (it did not start or died; another is started ten minutes later).",
+      samples: Object.entries(snapshot.warmSeats).map(([state, value]) => ({
+        labels: { state },
+        value,
+      })),
+    },
+    {
       name: "sessions_unsaved",
       type: "gauge",
       help: "Sessions that hold a worker slot and whose last checkpoint attempt failed, by reason. background_writer ends with the background work; any other that stays above 0 is work that is lost if its worker goes.",

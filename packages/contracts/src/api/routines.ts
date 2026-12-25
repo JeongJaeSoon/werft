@@ -224,6 +224,10 @@ const routineRunProposalsSchema = z
       description:
         "Those of `unposted` Slack did not take: withdrawn, so a later run may propose the same thing again. Absent from a server older than the field.",
     }),
+    unread: z.int().min(0).optional().meta({
+      description:
+        "Not a proposal: the issues and pull requests the run did not propose again because Werft could not read from GitHub whether they changed since their last proposal. The next run looks at them again. Absent from a server older than the field.",
+    }),
   })
   .strict();
 

@@ -16,6 +16,7 @@ import {
 } from "@werft-ai/contracts";
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
+  bootGeneration,
   budgetExceeded,
   type CheckpointChanges,
   type CheckpointStateInput,
@@ -163,7 +164,7 @@ import {
   insertCheckpointFileChanges,
   parentRevisionOf,
 } from "./checkpoint-changes.ts";
-import { readCheckpointPointer } from "./checkpoint-pointer.ts";
+import { readCheckpointPointer, restoreRef } from "./checkpoint-pointer.ts";
 import {
   contextCoverage,
   contextGap,
@@ -185,7 +186,7 @@ import { recordCutOff } from "./cut-off-input.ts";
 import type { RoutinesParticipation } from "./cut-turn-retry.ts";
 import { drainOf, openDrainReceipt, pauseRefusal } from "./drain.ts";
 import { authorizeEgress, specConnectionId } from "./egress-authorize.ts";
-import { egressReportCredentials } from "./egress-token-address.ts";
+import { egressTraceRows } from "./egress-token-address.ts";
 import {
   carryParkedAnswers,
   closeGoneWorkerRequests,
@@ -251,11 +252,10 @@ import { awaitingInputAt } from "./pending-status.ts";
 import { followActiveRelease } from "./release-follow.ts";
 import * as repo from "./repository-commands.ts";
 import { finishTurnRepositoryCommands } from "./repository-commands.ts";
-import { responseLanguageOf } from "./response-language.ts";
+import { releaseLanguageOf } from "./response-language.ts";
 import {
   boundedReason,
   noticeIfRefused,
-  RESTORE_SUCCEEDED,
   recordRestoreLeftOut,
 } from "./restore-failures.ts";
 import { completeResume, failResume } from "./resume-control.ts";
@@ -289,6 +289,7 @@ import {
   unsavedAtPoll,
 } from "./unsaved-leave.ts";
 import { grantMissedBy, unspentGrants } from "./unspent-grants.ts";
+import { deleteUnassignedWarm, sentAwayByRestart } from "./warm-launches.ts";
 import { builtinToolsOf } from "./web-search.ts";
 import { leavesAtBoundary } from "./worker-change.ts";
 import {
@@ -296,6 +297,7 @@ import {
   sessionWorkspaceMcpOf,
   workspaceMcpUncarried,
 } from "./workspace-mcp-egress.ts";
+import { startSucceeded, volumeIsStale, volumeOf } from "./workspace-volume.ts";
 
 // finalize never reports `cancelled`: that terminal comes from an operator
 // recovery decision, not from the worker.
@@ -516,28 +518,6 @@ async function probeFinalize(
         checkpointRevision: checkpoint?.revision ?? null,
       },
     },
-  };
-}
-
-/**
- * What the claim tells the worker to restore: the trusted pointer, the same
- * checkpoint the context verdict was judged against — not the newest row,
- * which a blocker or a start_fresh decision may have left untrusted.
- */
-async function restoreRef(
-  tx: Database,
-  session: SessionRow,
-): Promise<CheckpointRef | null> {
-  if (!hasRestorePoint(session)) return null;
-  const pointer = await readCheckpointPointer(tx, session);
-  if (pointer === null) return null;
-  return {
-    revision: pointer.revision,
-    manifest_ref: pointer.manifestRef,
-    manifest_sha256: pointer.manifestSha256,
-    ...(pointer.manifestVersion === null
-      ? {}
-      : { manifest_version: pointer.manifestVersion }),
   };
 }
 
@@ -1384,6 +1364,7 @@ async function bindingOf(
       restore === undefined ? await restoreRef(tx, session) : restore,
     )),
     ...(await workspaceRestoreOf(tx, session)),
+    ...(await volumeOf(tx, session)),
     costUsd: session.costUsd,
     providerTokens: session.providerTokens,
     workspaceMcp: await sessionWorkspaceMcpOf(tx, session),
@@ -1437,6 +1418,7 @@ async function workerCannotCarry(
     | "qualifiedExtensionNames"
     | "renamedExtensionPlugins"
     | "workspaceRestore"
+    | "workspaceStale"
     | "remoteBaseRestore"
   >,
   session: SessionRow,
@@ -1513,7 +1495,7 @@ async function releaseRunOf(
     .limit(1);
   return {
     callerToolsDeny,
-    releaseLanguage: responseLanguageOf(release?.snapshot),
+    ...releaseLanguageOf(release?.snapshot),
   };
 }
 
@@ -1616,7 +1598,7 @@ async function issueCredentials(
             expiresAt,
           },
         ]),
-    ...egressReportCredentials(input, attemptId, expiresAt),
+    ...egressTraceRows(input, attemptId, expiresAt),
   ]);
 }
 
@@ -1672,7 +1654,7 @@ export function createPostgresWorkerUnitOfWork(
         if (
           !launch ||
           launch.executionId !== input.executionId ||
-          launch.generation !== input.executionGeneration ||
+          bootGeneration(launch) !== input.executionGeneration ||
           // The backend already observed this execution end and took its slot
           // back, so a straggler must not claim a session with its nonce.
           launch.slotReleasedAt !== null ||
@@ -1725,6 +1707,21 @@ export function createPostgresWorkerUnitOfWork(
         ) {
           await refuseWorkerImage(tx, launch, assumed, input.imageRuntime);
           return { outcome: "image_mismatch", assumed };
+        }
+        // A warm worker takes the session it is given, never the head of the
+        // line, whose order and slots are the scheduler's to keep.
+        if (launch.warm && launch.sessionId === null) {
+          await tx
+            .update(workerLaunches)
+            .set({ warmFirstPolledAt: DB_NOW })
+            // Once: it asks every second for as long as it waits.
+            .where(
+              and(
+                eq(workerLaunches.executionId, launch.executionId),
+                isNull(workerLaunches.warmFirstPolledAt),
+              ),
+            );
+          return { outcome: "waits_for_session" };
         }
         // A worker runs one engine: only sessions of its kinds bind here.
         const runnable = runnableOfEngine(
@@ -1875,7 +1872,8 @@ export function createPostgresWorkerUnitOfWork(
         // report of an attempt that lost the session, which spends its budget.
         if (
           !held ||
-          (await launchRefusal("claimLocked", held, judgedAt)) !== null
+          (await launchRefusal("claimLocked", held, judgedAt)) !== null ||
+          (await sentAwayByRestart(tx, launch, held))
         ) {
           return { outcome: "no_session" };
         }
@@ -1919,6 +1917,7 @@ export function createPostgresWorkerUnitOfWork(
         const uncarried = await workerCannotCarry(tx, input, locked);
         if (uncarried !== null) return uncarried;
 
+        const stale = await volumeIsStale(tx, locked);
         // Read once: the binding hands the worker exactly the restore the
         // session holds this attempt to reporting ready from.
         const restore = await restoreRef(tx, locked);
@@ -1935,6 +1934,7 @@ export function createPostgresWorkerUnitOfWork(
             restoreAttemptId: input.attemptId,
             // Good for one claim: this worker writes to the volume from here.
             workspaceStamp: null,
+            workspaceAwayAttemptId: stale ? input.attemptId : null,
             ...UNSAVED_TOLD_CLEARED,
             updatedAt: input.now,
           })
@@ -2187,10 +2187,7 @@ export function createPostgresWorkerUnitOfWork(
         // a failed startup, and the ones before it no longer count. Only an
         // answered poll says so; one refused here may be the last it sends.
         if (fenced.session.restoreAttemptId === fence.attemptId) {
-          await tx
-            .update(sessions)
-            .set(RESTORE_SUCCEEDED)
-            .where(eq(sessions.id, fence.sessionId));
+          await startSucceeded(tx, fenced, now);
         }
         // Read under the session lock the fence holds, and finalize adds to
         // it under the same lock, so a turn cannot start on a stale total.
@@ -3299,10 +3296,7 @@ export function createPostgresWorkerUnitOfWork(
             input.restoredRevision !== null &&
             input.restoredRevision === restoreBaseRevision(session)
           ) {
-            await tx
-              .update(sessions)
-              .set(RESTORE_SUCCEEDED)
-              .where(eq(sessions.id, session.id));
+            await startSucceeded(tx, fenced, now);
           }
           // Only a resume from `paused` waits on this report; a fresh or a
           // stopped-resume claim is already active.
@@ -3400,6 +3394,10 @@ export function confirmExecutionGone(
       const standing = await lockLaunchForExit(tx, input);
       if ("settled" in standing) return standing.settled;
       const { launch } = standing;
+      if (launch?.warm && launch.sessionId === null) {
+        await deleteUnassignedWarm(tx, executionId);
+        return { sessionReleased: false, slotReleased: true };
+      }
       const bound = await lockSessionForExit(tx, input);
       if ("settled" in bound) return bound.settled;
       const { found, ownership } = bound;

@@ -29,6 +29,7 @@ import type {
   LaunchCredentialState,
   LaunchIntent,
 } from "./execution-backend.ts";
+import type { WarmLaunchStore } from "./warm-launch-store.ts";
 
 /**
  * Why a resource that exists is torn down and built again.
@@ -98,9 +99,14 @@ export type SchedulerDemand = {
    * Warm seats this pass could give: workers started ahead of any session.
    * `planLaunches`' `personFirst` seats too, beside a handover's, and none
    * is kept empty: with nobody a person waits on they go by the line. Left
-   * out, none; nothing starts a worker ahead yet, so no store says any.
+   * out, none.
    */
   warm?: number;
+  /**
+   * Every warm launch no session was given, the ones that could not be given
+   * now included. Left out, none.
+   */
+  warmStanding?: number;
   /**
    * The sessions in line that gave their slot up by a yield within
    * `SEAT_RULES.yieldEntrustMs` on the storage clock, counted in the whole
@@ -243,6 +249,11 @@ export type StoredLaunchIntent = Omit<
    * before it was kept. Absent where a store does not read it.
    */
   queueOwner?: QueueOwnerKey | null;
+  /**
+   * Its resource was started ahead of the session, under `bootGeneration`.
+   * `generation` is the session's, which the rows are written by.
+   */
+  warm?: boolean;
 };
 
 /**
@@ -555,7 +566,7 @@ export type DrainState = {
  * Durable side of the scheduler. Every method is its own transaction so the
  * provider call always happens after the intent is committed.
  */
-export interface SchedulerStore {
+export interface SchedulerStore extends WarmLaunchStore {
   /**
    * Serializes whole scheduling passes. Returns the held lock, or null when
    * another pass holds it, so overlapping runs never reconcile the same rows

@@ -67,6 +67,7 @@ Admins configure these under **Settings > System > Session rules**. Values apply
 | Most one session may cost (`SESSION_COST_LIMIT_USD`) | `25` | `> 0` to `1000000` USD | `BUDGET_EXCEEDED`, holds new turns and releases slot |
 | Most tokens one session may use (`SESSION_TOKEN_LIMIT`) | `0` (tokens not checked) | `0`–`9007199254740991` tokens | `BUDGET_EXCEEDED`, same handling as session cost |
 | Share of seats per person or agent (`queue_owner_share_percent`) | `10` | `1`–`100`% | Owners above share yield slots first at turn end |
+| Warm seats (`warm_seats`) | `0` | `0`–`100` | Worker Pods started ahead with no session. Kubernetes installations only ([Warm seats](/run-server/self-hosting/capacity#데운-자리선택)) |
 | Keep a seat for (`queue_slot_hold_sec`) | `120` | `0`–`86400`s | After expiry, waiting higher-priority sessions take slot at turn end |
 | Counts as long work after (`queue_long_turn_sec`) | `300` | `1`–`604800`s | Sessions whose last turn in `24`h exceeded this queue behind short work |
 | Ask long work to give way (`turn_yield_enabled`) | `true` | `true`, `false` | Long turns yield as `interrupted(slot_yielded)` when no slot is free |

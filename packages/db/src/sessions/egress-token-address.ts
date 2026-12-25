@@ -10,16 +10,16 @@ import type { Database } from "../queries.ts";
 import { workerCredentials } from "../schema.ts";
 
 /**
- * The binding of an `egress_report` token until its worker binds it: no
- * address, so no `/forward` question is held to it.
+ * The binding of an egress trace ID until its worker binds it: no address,
+ * so no `/forward` question is held to it.
  */
 export const EGRESS_START_BIND_PENDING = "start_bind_pending";
 
 /**
  * The attempt's `egress_report` row, waiting for the worker's own bind; none
- * when the claim issues no token.
+ * when the claim issues no trace ID.
  */
-export function egressReportCredentials(
+export function egressTraceRows(
   input: Pick<ClaimInput, "egress">,
   attemptId: string,
   expiresAt: ReturnType<typeof fromDbNow>,
@@ -38,10 +38,10 @@ export function egressReportCredentials(
 }
 
 /**
- * The `egress_report` token held to the address its worker bound it from,
- * before the worker's engine held it. Every proxy replica and every API
- * process reads that one address off the token's row. Nothing but the
- * worker's own bind writes it, and nothing here revokes the token.
+ * The egress trace ID held to the address its worker bound it from, before
+ * the worker's engine held it. Every proxy replica and every API process
+ * reads that one address off the ID's row. Nothing but the worker's own bind
+ * writes it, and nothing here revokes the ID.
  */
 export function createPostgresEgressForwardBinding(
   db: Database,

@@ -256,6 +256,7 @@ describe("the page", () => {
       ["tokens", "제한 없음"],
       ["cost", "25 USD"],
       ["share", "25%"],
+      ["warmSeats", "0개"],
       ["hold", "2분"],
       ["stopped", "1일"],
       ["checkpoint", "10 GB"],

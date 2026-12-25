@@ -3,9 +3,12 @@ import {
   type AllowCheckResponse,
   type AppendEventsRequest,
   type AppendEventsResponse,
+  type AttachedEnvironmentRequest,
+  type AttachedEnvironmentResponse,
   allowCheckResponseSchema,
   apiErrorResponseSchema,
   appendEventsResponseSchema,
+  attachedEnvironmentResponseSchema,
   type BootstrapClaimRequest,
   type BootstrapClaimResponse,
   bootstrapClaimResponseSchema,
@@ -87,6 +90,7 @@ const REFUSABLE_CAPABILITIES = [
   "user_env",
   "permission_rules",
   "response_language",
+  "follow_user_language",
   "web_fetch_preflight",
   "answer_surface",
   "repository_pins",
@@ -105,12 +109,14 @@ const REFUSABLE_CAPABILITIES = [
   "boundary_stop",
   "egress_start_bind",
   "workspace_restore",
+  "workspace_stale",
   "workspace_reuse",
   "remote_base_restore",
   "egress_trust",
   "agents_md",
   "session_environment",
   "session_shell_environment",
+  "attached_environment",
 ] as const;
 
 // Only what a response body has to answer, so the worker never imports zod.
@@ -126,7 +132,7 @@ export type HttpWorkerGatewayClientOptions = {
   fetch?: FetchLike;
   requestTimeoutMs: number;
   /**
-   * Binds a claim's `egress_report` token through the egress proxy, for a
+   * Binds a claim's egress trace ID through the egress proxy, for a
    * claim that announced `egress_start_bind` to a server that took it.
    */
   egressBind?: EgressBind;
@@ -320,6 +326,16 @@ export class HttpWorkerGatewayClient implements WorkerGatewaySession {
     request: RepositoryPinsRequest,
   ): Promise<RepositoryPinsResponse> {
     return this.post("/repository-pins", request, repositoryPinsResponseSchema);
+  }
+
+  attachedEnvironment(
+    request: AttachedEnvironmentRequest,
+  ): Promise<AttachedEnvironmentResponse> {
+    return this.post(
+      "/attached-environment",
+      request,
+      attachedEnvironmentResponseSchema,
+    );
   }
 
   imagePackages(request: ImagePackagesRequest): Promise<ImagePackagesResponse> {

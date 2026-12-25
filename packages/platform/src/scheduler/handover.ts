@@ -4,6 +4,7 @@ import {
   planLaunches,
   type WaitingSession,
 } from "./launch-order.ts";
+import { warmSeats } from "./ports/warm-launch-store.ts";
 
 /**
  * A worker that keeps its seat for a checkpoint it owes, as a pass reads it:
@@ -116,18 +117,6 @@ export function handoverCandidates<W extends BackgroundWorker>(
     .filter((w) => !w.busy && !w.stayed)
     .filter((w) => w.unsaved || w.idleForMs >= idleMs)
     .sort((a, b) => Number(a.unsaved) - Number(b.unsaved) || longest(a, b));
-}
-
-/**
- * The warm seats a store said, as a count of seats: none for a value that is
- * not a finite number of zero or more, and whole seats only. A NaN or
- * negative count would leave the seats on their way back uncounted and ask
- * workers anyway, and an infinite one would seat every person and ask none.
- */
-function warmSeats(warm: number | undefined): number {
-  return warm !== undefined && Number.isFinite(warm) && warm > 0
-    ? Math.floor(warm)
-    : 0;
 }
 
 /**
