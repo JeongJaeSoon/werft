@@ -44,6 +44,7 @@ import {
   type Secret,
 } from "./git-environment.ts";
 import { messageOf } from "./message-of.ts";
+import { removeTree } from "./remove-tree.ts";
 
 /** What the host needs from a workspace before it starts an engine in it. */
 export interface WorkspacePreparer {
@@ -906,7 +907,7 @@ export async function sweepWorkerScratch(root: string): Promise<void> {
   }
   for (const entry of await readdir(gitDirectory)) {
     if (WORKER_SCRATCH_NAME.test(entry)) {
-      await rm(join(gitDirectory, entry), { force: true, recursive: true });
+      await removeTree(join(gitDirectory, entry));
     }
   }
 }

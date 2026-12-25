@@ -45,6 +45,7 @@ import {
 import { relayedToolDescriptions } from "./remote-mcp.ts";
 import {
   instructionsChangedNotice,
+  mountsHere,
   systemPromptAppend,
 } from "./repository-instructions.ts";
 import { ResumedHistory } from "./resumed-history.ts";
@@ -575,7 +576,7 @@ export function buildSdkOptions(
       },
     };
   };
-  const append = systemPromptAppend(config) ?? "";
+  const append = systemPromptAppend(config, mountsHere()) ?? "";
   return {
     abortController,
     canUseTool: async (tool, toolInput, options) => {

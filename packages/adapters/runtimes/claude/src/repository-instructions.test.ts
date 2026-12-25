@@ -8,7 +8,9 @@ import { claudeProfileConfig } from "./contract.ts";
 import {
   GITHUB_TOOLS_NOT_GH,
   instructionsChangedNotice,
+  SESSION_TOOLS,
   systemPromptAppend,
+  TMP_RUNS_NOTHING,
 } from "./repository-instructions.ts";
 
 describe("the appended system prompt of a profile", () => {
@@ -87,6 +89,32 @@ describe("systemPromptAppend", () => {
       `platform\n\n${GITHUB_TOOLS_NOT_GH}\n\nYour instructions as this agent`,
     );
     expect(systemPromptAppend({ mcpServers: { werft: {} } })).toBeUndefined();
+  });
+
+  test("a session with a shell is told its commands, and one without it is not", () => {
+    expect(
+      systemPromptAppend({
+        appendSystemPrompt: "platform",
+        tools: ["Read", "Bash"],
+        mcpServers: { github: {} },
+      }),
+    ).toBe(`platform\n\n${SESSION_TOOLS}\n\n${GITHUB_TOOLS_NOT_GH}`);
+    expect(systemPromptAppend({ tools: ["Read"] })).toBeUndefined();
+  });
+
+  test("the word on /tmp is for a worker whose /tmp runs nothing, read from the mount seen there", () => {
+    const told = (...mounts: string[]) =>
+      systemPromptAppend({ tools: ["Bash"] }, mounts.join("\n"));
+    const root = "overlay / overlay ro,relatime 0 0";
+    const docker = "tmpfs /tmp tmpfs rw,nosuid,nodev,noexec,relatime 0 0";
+    const kubernetes = "tmpfs /tmp tmpfs rw,relatime,size=262144k 0 0";
+    expect(told(root, docker)).toBe(`${SESSION_TOOLS}\n\n${TMP_RUNS_NOTHING}`);
+    expect(told(root, kubernetes)).toBe(SESSION_TOOLS);
+    expect(told(root, docker, kubernetes)).toBe(SESSION_TOOLS);
+    // Another path's option, and no mount of its own.
+    expect(told(root, "tmpfs /tmp/x tmpfs rw,noexec 0 0")).toBe(SESSION_TOOLS);
+    // Without a shell there is nothing to run.
+    expect(systemPromptAppend({ tools: ["Read"] }, docker)).toBeUndefined();
   });
 
   test("an empty or missing file adds nothing", () => {

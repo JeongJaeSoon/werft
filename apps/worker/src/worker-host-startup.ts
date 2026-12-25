@@ -316,6 +316,14 @@ export class WorkerStartup {
   ): Promise<RuntimeResumePlan | undefined> {
     const began = performance.now();
     const plan = await this.prepareWorkspace(claim);
+    if (plan !== undefined) {
+      // Without it they stay in HOME, where a large install may not fit.
+      await this.deps.options.packageDirectories?.().catch((error: unknown) =>
+        this.deps.logger.warn("worker.package_directories.not_placed", {
+          reason: describe(error),
+        }),
+      );
+    }
     const at = performance.now();
     this.workspaceDone = { at, ms: at - began };
     return plan;

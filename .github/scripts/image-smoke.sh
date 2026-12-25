@@ -168,7 +168,7 @@ const list = JSON.parse(read.text);
 const missing = [
   ...["pypdf", "reportlab", "openpyxl", "pdfplumber"].filter((name) => !(name in list.python)),
   ...["git", "poppler-utils", "python3"].filter((name) => !(name in list.system)),
-  ...["bun", "claude", "gh", "git", "pdftotext", "python3"].filter((name) => !list.commands.includes(name)),
+  ...["bun", "claude", "curl", "g++", "gcc", "gh", "git", "go", "jq", "make", "node", "npm", "npx", "pdftotext", "pip", "python3"].filter((name) => !list.commands.includes(name)),
   ...["os", "sys", "pypdf", "reportlab", "openpyxl", "pdfplumber", "docx", "pptx", "PIL"].filter((name) => !(list.python_modules ?? []).includes(name)),
 ];
 if (missing.length > 0) throw new Error("the list leaves out " + missing.join(", "));
@@ -435,7 +435,8 @@ case "$app" in
     [ "${gh_version%%$'\n'*}" = "gh version 2.107.0" ] || { echo "expected gh version 2.107.0" >&2; exit 1; }
     docker run --rm "$image" bun build --target=bun --outdir=/tmp/resolve apps/worker/src/main.ts >/dev/null
     # What skill scripts import: a session cannot install it.
-    docker run --rm "$image" sh -c 'python3 -c "import pypdf, reportlab, openpyxl, docx, pdfplumber, pptx, pypdfium2, defusedxml.ElementTree, lxml.etree, pdf2image, PIL.Image, xlsxwriter, cryptography.hazmat.primitives.ciphers" && pdftotext -v && pdftoppm -v && ! command -v pip pip3'
+    docker run --rm "$image" sh -c 'python3 -c "import pypdf, reportlab, openpyxl, docx, pdfplumber, pptx, pypdfium2, defusedxml.ElementTree, lxml.etree, pdf2image, PIL.Image, xlsxwriter, cryptography.hazmat.primitives.ciphers" && pdftotext -v && pdftoppm -v'
+    "$(dirname "$0")/image-tools.sh" "$image"
     docker run --rm "$image" bun -e "$image_packages_probe"
     docker run --rm "$image" python3 -c "$skill_copy_probe" patched
     docker run --rm "$image" python3 -S -c "$skill_copy_probe" unpatched

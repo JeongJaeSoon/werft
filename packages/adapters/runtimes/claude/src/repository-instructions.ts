@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import type { InstructionPart } from "@werft-ai/runtime-core";
 
 import type { ClaudeRuntimeConfig } from "./config.ts";
@@ -19,9 +20,43 @@ export const GITHUB_TOOLS_NOT_GH = [
 ].join("\n\n");
 
 /**
+ * What the worker image carries for building and testing
+ * (apps/worker/Dockerfile), and what stands between a session and more.
+ */
+export const SESSION_TOOLS = [
+  "The commands installed here for building and testing are `git`, `curl`, `jq`, `make`, `gcc`, `g++`, Python 3 with `pip` and `venv`, Node.js with `npm` and `npx`, Bun, and Go. Run a repository's own tests with them before you say that they pass. There is no root and no `apt`: when the work needs a system package that is missing, say which one.",
+  "`npm`, `pip` and `go` are already set to download from the public npm, PyPI and Go registries, so leave their registry settings as they are. A release only a few days old may be held back: pick an older one. When every download is refused, public package downloads are off for this agent, and an admin turns them on in the agent's settings.",
+].join("\n\n");
+
+/** Added where `/tmp` is mounted `noexec`: the Docker backend's workers. */
+export const TMP_RUNS_NOTHING =
+  "No program can be run from `/tmp` here, and no compiled module can be loaded from it. `pip` builds a package from source there, so a build that needs a compiled tool of its own (Cython, CMake, Ninja) fails with `Permission denied` or `failed to map segment`. That is the reason, not the package: use a release that ships a wheel, or run that one install with `TMPDIR=$HOME/.cache`.";
+
+/** This process's mounts, which the engine it starts shares. */
+export function mountsHere(): string {
+  try {
+    return readFileSync("/proc/self/mounts", "utf8");
+  } catch {
+    // Not Linux: no worker container.
+    return "";
+  }
+}
+
+/** Whether `/tmp` is a mount of its own that runs no program. */
+function tmpRunsNothing(mounts: string): boolean {
+  // The last mount on a path is the one seen there.
+  const tmp = mounts
+    .split("\n")
+    .filter((line) => line.split(" ")[1] === "/tmp")
+    .at(-1);
+  return tmp?.split(" ")[3]?.split(",").includes("noexec") ?? false;
+}
+
+/**
  * The text appended to the engine's preset system prompt: the caller's own
- * addition first, then the word on `gh`, then the agent's instructions and
- * the repository's, each under a heading that says where it came from.
+ * addition first, then the words on the session's tools and on `gh`, then the
+ * agent's instructions and the repository's, each under a heading that says
+ * where it came from.
  */
 export function systemPromptAppend(
   config: Pick<
@@ -30,12 +65,17 @@ export function systemPromptAppend(
     | "appendSystemPrompt"
     | "mcpServers"
     | "repositoryClaudeMd"
-  >,
+  > &
+    Partial<Pick<ClaudeRuntimeConfig, "tools">>,
+  mounts = "",
 ): string | undefined {
   const instructions = config.repositoryClaudeMd?.contents ?? null;
+  const shell = config.tools?.includes("Bash") === true;
   const parts = [
     config.appendSystemPrompt,
     // Not part of `appendSystemPrompt`: a checkpoint is bound to that text.
+    shell ? SESSION_TOOLS : undefined,
+    shell && tmpRunsNothing(mounts) ? TMP_RUNS_NOTHING : undefined,
     config.mcpServers !== undefined &&
     Object.hasOwn(config.mcpServers, "github")
       ? GITHUB_TOOLS_NOT_GH

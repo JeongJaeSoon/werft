@@ -95,6 +95,7 @@ function harness(
       await overrides.duringGitTrailers?.();
     },
     logger: silent,
+    packageDirectories: async () => step("packageDirectories"),
     packageManagers: async () => step("packageManagers"),
     repositoryRoutes: async () => {
       step("repositoryRoutes");
@@ -157,6 +158,8 @@ describe("WorkerHost activation", () => {
       "repositoryRoutes",
       "packageManagers",
       "workspace",
+      // Into the workspace's .git, so not before there is one.
+      "packageDirectories",
       "engine",
     ]);
     expect(trail[0]).toBe("gitTrailers after heartbeat");

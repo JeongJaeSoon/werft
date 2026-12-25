@@ -1,20 +1,34 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
-import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  realpath,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startFakePackageRegistry } from "@werft-ai/testkit/fakes/package-registry";
 import { CredentialRelay } from "./credential-relay.ts";
 import {
+  PACKAGE_DIRECTORIES,
   PACKAGE_MANAGER_FILES,
   packageManagerFiles,
+  placePackageDirectories,
   writePackageManagerConfig,
 } from "./package-managers.ts";
+import { sweepWorkerScratch } from "./workspace.ts";
 
 const RELAY = "http://127.0.0.1:41000";
+const HOME = "/home/worker";
 
 describe("packageManagerFiles", () => {
-  const files = packageManagerFiles(RELAY);
+  const files = packageManagerFiles(HOME, RELAY);
 
   test("npm reads the relay as its registry", () => {
     expect(files.npm).toBe("registry=http://127.0.0.1:41000/packages/npm/\n");
@@ -40,11 +54,12 @@ describe("packageManagerFiles", () => {
       GOPROXY: "http://127.0.0.1:41000/packages/go",
       GOSUMDB: "sum.golang.org http://127.0.0.1:41000/packages/gosum",
       GOFLAGS: "-mod=readonly",
+      GOTMPDIR: "/home/worker/go/tmp",
     });
   });
 
   test("the session's own modules skip the proxy and the checksum database", () => {
-    const go = packageManagerFiles(RELAY, undefined, [
+    const go = packageManagerFiles(HOME, RELAY, undefined, [
       "github.com/o/a",
       "github.com/o/b",
     ]).go.split("\n");
@@ -52,14 +67,14 @@ describe("packageManagerFiles", () => {
     expect(go).toContain("GOPROXY=http://127.0.0.1:41000/packages/go");
   });
 
-  test("pip reads PyPI's index through the relay", () => {
+  test("pip reads PyPI's index through the relay, and installs for the user without being asked to", () => {
     expect(files.pip).toBe(
-      "[global]\nindex-url = http://127.0.0.1:41000/packages/pypi/simple/\n",
+      "[global]\nindex-url = http://127.0.0.1:41000/packages/pypi/simple/\nbreak-system-packages = true\n",
     );
   });
 
   test("GitHub owners send their scopes and Gemfile sources to the GitHub routes", () => {
-    const github = packageManagerFiles(RELAY, {
+    const github = packageManagerFiles(HOME, RELAY, {
       npm: ["acme", "acme-labs"],
       rubygems: ["acme"],
     });
@@ -78,13 +93,59 @@ describe("packageManagerFiles", () => {
   });
 });
 
-describe("writePackageManagerConfig", () => {
+describe("the files and directories under HOME", () => {
+  let base: string;
   let home: string;
+  let workspace: string;
   beforeEach(async () => {
-    home = await mkdtemp(join(tmpdir(), "package-managers-"));
+    base = await realpath(await mkdtemp(join(tmpdir(), "package-managers-")));
+    home = join(base, "home");
+    workspace = join(base, "workspace");
+    await mkdir(home);
+    await mkdir(join(workspace, ".git", "objects"), { recursive: true });
   });
   afterEach(async () => {
-    await rm(home, { recursive: true, force: true });
+    await rm(base, { recursive: true, force: true });
+  });
+  const goBuilds = async () =>
+    /^GOTMPDIR=(.*)$/m.exec(
+      await readFile(join(home, PACKAGE_MANAGER_FILES.go), "utf8"),
+    )?.[1] ?? "";
+
+  test("what is downloaded and installed goes to the workspace volume, inside .git, where no capture takes it", async () => {
+    await writePackageManagerConfig(home, RELAY);
+    await placePackageDirectories(home, workspace);
+    for (const name of PACKAGE_DIRECTORIES) {
+      await writeFile(join(home, name, "download"), name);
+      expect(await realpath(join(home, name))).toStartWith(
+        join(workspace, ".git", "werft-packages-"),
+      );
+    }
+    expect((await stat(await goBuilds())).isDirectory()).toBe(true);
+
+    // The next worker on the volume removes it all before it places its own,
+    // Go's read-only modules included.
+    const module = join(home, "go", "pkg", "module@v1");
+    await mkdir(module, { recursive: true });
+    await writeFile(join(module, "m.go"), "package m\n", { mode: 0o444 });
+    await chmod(module, 0o555);
+    await sweepWorkerScratch(workspace);
+    expect(await readdir(join(workspace, ".git"))).toEqual(["objects"]);
+    await placePackageDirectories(home, workspace);
+    expect(await readdir(join(home, ".npm"))).toEqual([]);
+  });
+
+  test("a workspace without .git, and a directory already in HOME, stay as they are, and Go still has where to build", async () => {
+    await rm(join(workspace, ".git"), { recursive: true });
+    await writePackageManagerConfig(home, RELAY);
+    await placePackageDirectories(home, workspace);
+    expect(await readdir(workspace)).toEqual([]);
+    expect(await realpath(await goBuilds())).toBe(join(home, "go", "tmp"));
+
+    await mkdir(join(workspace, ".git"));
+    await placePackageDirectories(home, workspace);
+    expect(await realpath(await goBuilds())).toBe(join(home, "go", "tmp"));
+    expect(await realpath(join(home, ".npm"))).not.toBe(join(home, ".npm"));
   });
 
   test("replaces each file under HOME, an earlier address gone, readable by the worker alone", async () => {

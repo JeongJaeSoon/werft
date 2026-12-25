@@ -265,7 +265,7 @@ describe("runtime profiles", () => {
       CLAUDE_CONFIG_DIR: "/tenant/config",
       HOME: "/tenant/home",
       LANG: "C.UTF-8",
-      PATH: "/bin",
+      PATH: "/bin:/tenant/home/.local/bin:/tenant/home/go/bin",
       TMPDIR: expect.any(String),
     });
     expect(environment.HOST_PRIVATE_VALUE).toBeUndefined();
@@ -330,6 +330,8 @@ describe("runtime profiles", () => {
       http_proxy: "http://egress-proxy:3128",
       https_proxy: "http://egress-proxy:3128",
       no_proxy: "localhost,127.0.0.1,::1",
+      npm_config_registry: "https://must.not.pass",
+      npm_package_config_node_gyp_nodedir: "/usr/local",
     });
     expect(environment).toEqual({
       ANTHROPIC_BASE_URL: "https://api.anthropic.com",
@@ -344,11 +346,13 @@ describe("runtime profiles", () => {
       // What makes a tool's bun or node script follow the proxy variables.
       NODE_USE_ENV_PROXY: "1",
       NO_PROXY: "localhost,127.0.0.1,::1",
-      PATH: "/bin",
+      PATH: "/bin:/tenant/home/.local/bin:/tenant/home/go/bin",
       TMPDIR: expect.any(String),
       http_proxy: "http://egress-proxy:3128",
       https_proxy: "http://egress-proxy:3128",
       no_proxy: "localhost,127.0.0.1,::1",
+      // node-gyp reads the image's headers instead of downloading them.
+      npm_package_config_node_gyp_nodedir: "/usr/local",
     });
   });
 

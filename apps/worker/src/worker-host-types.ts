@@ -247,6 +247,8 @@ export type WorkerHostOptions = {
     /** Go module paths fetched through the repository route (`GOPRIVATE`). */
     privateModules?: readonly string[],
   ) => Promise<void>;
+  /** Puts what those managers download on the prepared workspace's volume. */
+  packageDirectories?: () => Promise<void>;
   /** What this image runs, sent with the claim so a misconfigured image is refused. */
   imageRuntime?: ImageRuntime;
   /** Hands in the image's package list the claim asked for; never throws. */

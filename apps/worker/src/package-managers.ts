@@ -1,5 +1,13 @@
-import { mkdir, rename, writeFile } from "node:fs/promises";
+import {
+  lstat,
+  mkdir,
+  rename,
+  symlink,
+  unlink,
+  writeFile,
+} from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { workerScratch } from "./workspace.ts";
 
 /**
  * Where npm, Bundler and Go look for their user configuration under the
@@ -12,6 +20,14 @@ export const PACKAGE_MANAGER_FILES = {
   go: ".config/go/env",
   pip: ".config/pip/pip.conf",
 } as const;
+
+/**
+ * Where npm, pip and Go put what they download, install for the user and
+ * compile, under the engine's HOME.
+ */
+export const PACKAGE_DIRECTORIES = [".cache", ".local", ".npm", "go"] as const;
+
+const GO_BUILD_DIRECTORY = "go/tmp";
 
 /** GitHub Packages owners per registry, lowercase, as the claim names them. */
 export type GitHubOwners = { npm: string[]; rubygems: string[] };
@@ -33,6 +49,7 @@ function bundlerKey(setting: string): string {
  * go.mod to versions the lockfile does not name.
  */
 export function packageManagerFiles(
+  home: string,
   relayOrigin: string,
   github: GitHubOwners = { npm: [], rubygems: [] },
   privateModules: readonly string[] = [],
@@ -65,6 +82,9 @@ export function packageManagerFiles(
       `GOPROXY=${base}/go`,
       `GOSUMDB=sum.golang.org ${base}/gosum`,
       "GOFLAGS=-mod=readonly",
+      // Go runs the tests it builds, and the Docker backend's /tmp runs
+      // nothing.
+      `GOTMPDIR=${join(home, GO_BUILD_DIRECTORY)}`,
       // The session's own repositories, through the repository route with
       // git (repository-routes.ts); GOPRIVATE also keeps them off the
       // checksum database.
@@ -73,9 +93,40 @@ export function packageManagerFiles(
         : [`GOPRIVATE=${privateModules.join(",")}`]),
       "",
     ].join("\n"),
-    // pip trusts a loopback http index without being told to.
-    pip: ["[global]", `index-url = ${base}/pypi/simple/`, ""].join("\n"),
+    // pip trusts a loopback http index without being told to. Debian's pip
+    // refuses to install beside the system's packages; the session's user
+    // cannot write there, so an install outside a venv goes to `~/.local`.
+    pip: [
+      "[global]",
+      `index-url = ${base}/pypi/simple/`,
+      "break-system-packages = true",
+      "",
+    ].join("\n"),
   };
+}
+
+/**
+ * Moves `PACKAGE_DIRECTORIES` onto the workspace volume, as links into a
+ * `workerScratch` directory: HOME is a small tmpfs paid for out of the
+ * worker's memory, and on the Docker backend nothing in it may run. A capture
+ * never takes them, and a reused volume starts without them. Called once the
+ * workspace is in place, which clears its `.git` or makes it. Without a
+ * `.git` to hold them HOME is left as it is, as is a directory already there.
+ */
+export async function placePackageDirectories(
+  home: string,
+  workspaceRoot: string,
+): Promise<void> {
+  const scratch = await workerScratch(workspaceRoot, "packages");
+  for (const name of scratch === undefined ? [] : PACKAGE_DIRECTORIES) {
+    const path = join(home, name);
+    const found = await lstat(path).catch(() => null);
+    if (found !== null && !found.isSymbolicLink()) continue;
+    if (found !== null) await unlink(path);
+    await mkdir(join(scratch as string, name));
+    await symlink(join(scratch as string, name), path);
+  }
+  await mkdir(join(home, GO_BUILD_DIRECTORY), { recursive: true });
 }
 
 /** Writes this claim's package manager configuration under HOME. */
@@ -85,7 +136,12 @@ export async function writePackageManagerConfig(
   github?: GitHubOwners,
   privateModules: readonly string[] = [],
 ): Promise<void> {
-  const contents = packageManagerFiles(relayOrigin, github, privateModules);
+  const contents = packageManagerFiles(
+    home,
+    relayOrigin,
+    github,
+    privateModules,
+  );
   for (const [manager, relative] of Object.entries(PACKAGE_MANAGER_FILES)) {
     const path = join(home, relative);
     const content = contents[manager as keyof typeof PACKAGE_MANAGER_FILES];

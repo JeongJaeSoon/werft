@@ -172,6 +172,8 @@ export function engineApiKey(profile: RuntimeProfile): string | undefined {
   return auth.kind === "egress_token" ? auth.token : auth.value;
 }
 
+const NODE_HEADERS_VARIABLE = "npm_package_config_node_gyp_nodedir";
+
 export function runtimeEnvironment(
   config: Pick<
     ClaudeRuntimeConfig,
@@ -208,7 +210,11 @@ export function runtimeEnvironment(
     CLAUDE_CONFIG_DIR: config.claudeConfigDir,
     HOME: config.home,
     LANG: host.LANG ?? "en_US.UTF-8",
-    PATH: host.PATH,
+    // Last, so what a session installs for its user hides no command of the
+    // image: pip's and Go's own directories for commands.
+    PATH: [host.PATH, `${config.home}/.local/bin`, `${config.home}/go/bin`]
+      .filter((directory) => directory !== undefined)
+      .join(":"),
     TMPDIR: config.tmpDir ?? host.TMPDIR ?? tmpdir(),
   };
   for (const name of HOST_PROXY_VARIABLES) {
@@ -229,6 +235,11 @@ export function runtimeEnvironment(
   // without it their node:http looks its destination up itself.
   if (host.NODE_USE_ENV_PROXY !== undefined) {
     environment.NODE_USE_ENV_PROXY = host.NODE_USE_ENV_PROXY;
+  }
+  // Where the image keeps Node's headers: without it node-gyp would download
+  // them (apps/worker/Dockerfile).
+  if (host[NODE_HEADERS_VARIABLE] !== undefined) {
+    environment[NODE_HEADERS_VARIABLE] = host[NODE_HEADERS_VARIABLE];
   }
   if (config.gitEnvironment !== undefined) {
     Object.assign(environment, assertGitEnvironment(config.gitEnvironment));

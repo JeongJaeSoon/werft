@@ -53,7 +53,10 @@ import {
   resentUntilLeaseEnds,
   TRANSCRIPT_ANSWER_WITHIN_MS,
 } from "./object-store.ts";
-import { writePackageManagerConfig } from "./package-managers.ts";
+import {
+  placePackageDirectories,
+  writePackageManagerConfig,
+} from "./package-managers.ts";
 import { createPushPrecheck } from "./push-precheck.ts";
 import { writeRepositoryRoutes } from "./repository-routes.ts";
 import { scrubbingLogger } from "./secret-scrubber.ts";
@@ -251,6 +254,8 @@ export function createWorkerHost(
         github,
         privateModules,
       ),
+    packageDirectories: () =>
+      placePackageDirectories(config.runtime.home, config.runtime.cwd),
     repositoryRoutes: async (workspace, token) =>
       writeRepositoryRoutes(
         config.runtime.home,
