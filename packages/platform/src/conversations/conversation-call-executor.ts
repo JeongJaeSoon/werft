@@ -120,11 +120,11 @@ type Logger = {
  * one-call token first, then sent as one Messages request through the egress
  * proxy's provider route, which puts the connection's credential on it and
  * settles the reservation from what it used. A call that ends with no answer
- * to read (timed out, unreachable, a provider error) is given up here, so its
- * place under the call limits is free for the next call whatever the proxy
- * reports; one the proxy settled already is left as it is. An answer that was
- * not in its shape is counted, never kept. Never throws; nothing of the prompt
- * or the answer is logged.
+ * read (timed out, unreachable, a provider error, an answer not in its shape)
+ * is given up here, so its place under the call limits is free for the next
+ * call whatever the proxy reports; one the proxy settled already is left as it
+ * is. An answer that was not in its shape is counted, never kept. Never
+ * throws; nothing of the prompt or the answer is logged.
  */
 export function createConversationCallExecutor(deps: {
   calls: Pick<ConversationCalls, "issue" | "giveUp" | "countMalformed">;
@@ -182,11 +182,11 @@ export function createConversationCallExecutor(deps: {
       ): Promise<R> => {
         let givenUp: string | undefined;
         try {
-          // An answer was read: the proxy reports what it used.
+          // One not in its shape too: its next try may be reserved before the
+          // proxy's report comes, which settles the call all the same.
+          givenUp = (await deps.calls.giveUp(callId)).outcome;
           if (result.outcome === "malformed") {
             await deps.calls.countMalformed(callId);
-          } else {
-            givenUp = (await deps.calls.giveUp(callId)).outcome;
           }
         } catch (error) {
           givenUp = `failed:${error instanceof Error ? error.name : "error"}`;

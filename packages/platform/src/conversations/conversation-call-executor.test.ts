@@ -210,8 +210,6 @@ describe("createConversationCallExecutor", () => {
     const cases: Array<{
       answer: () => OutboundResponse;
       result: Record<string, unknown>;
-      // An answer was read: the proxy reports what the call used.
-      givesUp?: false;
     }> = [
       {
         answer: () => {
@@ -336,20 +334,17 @@ describe("createConversationCallExecutor", () => {
         answer: () =>
           answered(200, `{"content":[{"type":"text","text":"${ANSWER}`),
         result: { outcome: "malformed", retryable: true },
-        givesUp: false,
       },
       {
         answer: () => answered(200, { content: [{ type: "tool_use" }] }),
         result: { outcome: "malformed", retryable: true },
-        givesUp: false,
       },
       {
         answer: () => answered(200, messagesAnswer(`no tag: ${ANSWER}`)),
         result: { outcome: "malformed", retryable: true },
-        givesUp: false,
       },
     ];
-    for (const { answer, result, givesUp } of cases) {
+    for (const { answer, result } of cases) {
       const { executor, requests, logs, givenUp, counted } = harness({
         answer,
       });
@@ -363,7 +358,8 @@ describe("createConversationCallExecutor", () => {
       expect(logged).not.toContain(ANSWER);
       expect(logged).not.toContain(PROMPT);
       expect(logged).not.toContain(TOKEN);
-      expect(givenUp).toEqual(givesUp === false ? [] : [CALL_ID]);
+      // Its place is free for the next try, a malformed answer's too.
+      expect(givenUp).toEqual([CALL_ID]);
       expect(counted).toEqual(result.outcome === "malformed" ? [CALL_ID] : []);
     }
   });
