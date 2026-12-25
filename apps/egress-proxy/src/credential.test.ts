@@ -7211,6 +7211,55 @@ describe("startCredentialProxy", () => {
         );
 
         test.skipIf(lan === undefined)(
+          "a model call told its hosts at every wait and at no connection is refused once its waits together spend the hold",
+          async () => {
+            let open = 0;
+            let written = 0;
+            const up = Bun.listen({
+              hostname: "0.0.0.0",
+              port: 0,
+              socket: {
+                open() {
+                  open += 1;
+                },
+                close() {
+                  open -= 1;
+                },
+                data(socket) {
+                  written += 1;
+                  socket.end(
+                    "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: 2\r\n\r\n{}",
+                  );
+                },
+              },
+            });
+            try {
+              const from = performance.now();
+              const waits: number[] = [];
+              // Tells at a connection too ten holds later, so a call whose
+              // every wait is a hold of its own ends there, answered.
+              const { auth, server } = asking(
+                () => granted(up.port, { recheck: true }),
+                () => {
+                  const at = performance.now() - from;
+                  if (open > 0 && at < 2_000) {
+                    return new Response("away", { status: 503 });
+                  }
+                  if (open === 0) waits.push(at);
+                  return Response.json({ deny: ["postgres"] });
+                },
+              );
+              expect((await messages(server.port)).status).toBe(503);
+              expect(waits.length).toBeGreaterThan(1);
+              expect(written).toBe(0);
+              expect(auth.asked).toHaveLength(1);
+            } finally {
+              up.stop(true);
+            }
+          },
+        );
+
+        test.skipIf(lan === undefined)(
           "a reserved call held or refused at the connection is reported once as unsent",
           async () => {
             for (const told of [
