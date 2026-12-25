@@ -1109,6 +1109,7 @@ export function createSlackSessionHandler(
     const mentionTableHandling = async (): Promise<{
       handling: TableHandling | "current_path" | "no_binding";
       notice?: SlackNoticeMessage;
+      agentStop?: string | undefined;
     }> => {
       // A DM has no channel conversation, so its channel state reads active.
       const place = await channelPlace();
@@ -1141,6 +1142,7 @@ export function createSlackSessionHandler(
       return {
         handling: handling.handling,
         ...(notice === undefined ? {} : { notice }),
+        agentStop: place.agentStop,
       };
     };
 
@@ -1955,7 +1957,7 @@ export function createSlackSessionHandler(
         ...ids,
         handling: mentionHandling,
       });
-      // Its line waits for the channel checks below.
+      // Its line waits for the channel checks below, a DM's for the decision.
       if (mentionTable.notice === undefined) return;
     }
     // Observe only: the reply goes on as a turn whatever the judgment says.
@@ -2020,7 +2022,10 @@ export function createSlackSessionHandler(
     }
     const dayLine = (
       message: SlackNoticeMessage,
-      how: Pick<Parameters<typeof lineOnceADay>[1], "alone" | "inReaderLocale">,
+      how: Pick<
+        Parameters<typeof lineOnceADay>[1],
+        "alone" | "inReaderLocale" | "agentStop"
+      >,
       at = threadTs,
     ) =>
       lineOnceADay(deps.notices, {
@@ -2257,7 +2262,7 @@ export function createSlackSessionHandler(
     // A mention the table does not hear, where the checks above still let
     // the bot speak: one line in the thread for all to see, once a UTC day
     // per person in the channel, whichever thread they mention the agent in.
-    if (mentionTable.notice !== undefined) {
+    if (!dm && mentionTable.notice !== undefined) {
       // Only on a binding still in use whose kind Slack confirmed above, and
       // never for someone from another organization, as the decision judges.
       if (
@@ -2336,6 +2341,13 @@ export function createSlackSessionHandler(
           ? notice(decision.decision.reason_code, decision.notice)
           : notice("pending_approval", decision.notice, decision.pending));
       }
+      return;
+    }
+    // A DM to a stopped agent: only someone who may use it is told so. Anyone
+    // else was refused above as while it is on.
+    if (mentionTable.notice !== undefined) {
+      const { notice: line, agentStop } = mentionTable;
+      await dayLine(line, { inReaderLocale: true, agentStop });
       return;
     }
     if (await runThreadCommand(deps, command, asked, true)) return;

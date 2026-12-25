@@ -13,6 +13,8 @@ import type {
 export type JudgmentBufferPlace = {
   rollout: ConversationRollout;
   agentActive: boolean;
+  /** Which stop paused it: another value once it is on and paused again. */
+  agentStop?: string;
   /** Not active because it was deleted. */
   agentDeleted?: boolean;
   channelState: ConversationChannelState;
