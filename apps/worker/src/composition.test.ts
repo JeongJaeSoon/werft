@@ -725,6 +725,29 @@ describe("the claim's runtime config", () => {
     ).toEqual(fingerprint({ principal, runtime_config: runtimeConfig }));
   });
 
+  test("runtimeStart passes on that the answer follows the person's language, and the fingerprint does not move", () => {
+    const following = { ...runtimeConfig, follow_user_language: true as const };
+    expect(
+      runtimeStart(config, claude, { ...launch(), runtimeConfig: following })
+        .config.followUserLanguage,
+    ).toBe(true);
+    expect(
+      "followUserLanguage" in runtimeStart(config, claude, launch()).config,
+    ).toBe(false);
+    const fingerprint = claimFingerprint(config);
+    expect(fingerprint({ principal, runtime_config: following })).toEqual(
+      fingerprint({ principal, runtime_config: runtimeConfig }),
+    );
+  });
+
+  test("runtimeStart hands the runtime the way to ask for attached repositories' values", () => {
+    const repositoryEnvironments = async () => [];
+    expect(
+      runtimeStart(config, claude, { ...launch(), repositoryEnvironments })
+        .repositoryEnvironments,
+    ).toBe(repositoryEnvironments);
+  });
+
   const engineSettings = {
     permissions: { deny: ["Bash(rm:*)"] },
     autoMode: { hard_deny: ["Never touch billing."] },
