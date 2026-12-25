@@ -13,6 +13,12 @@ export type BookedDeletionsRead = (
   workspaceId: string,
 ) => Promise<{ count: number; firstAt: Date } | null>;
 
+/** Those let go since, not booked again, and when the last one was. */
+export type ReleasedDeletionsRead = (
+  workspaceId: string,
+  since: Date,
+) => Promise<{ count: number; at: Date } | null>;
+
 /** How long the console tells a person what was done to their account. */
 const PERSONAL_NOTICE_MS = 14 * 24 * 60 * 60 * 1000;
 
@@ -31,6 +37,7 @@ export async function readPersonalNotices(
       | "noticesEndedByOthers"
     >;
     bookedDeletions?: BookedDeletionsRead | undefined;
+    releasedDeletions?: ReleasedDeletionsRead | undefined;
     loginMethods?: Pick<LoginMethodStore, "changes"> | undefined;
     loginSettings?: Pick<LoginSettingsStore, "read"> | undefined;
     logger?: Pick<StructuredLogger, "warn"> | undefined;
@@ -38,35 +45,40 @@ export async function readPersonalNotices(
   { workspaceId, userId }: Pick<ResolvedWebSession, "workspaceId" | "userId">,
   primaryOwner: boolean,
 ) {
-  const { identity } = deps;
-  const of = [
-    workspaceId,
-    userId,
-    new Date(Date.now() - PERSONAL_NOTICE_MS),
-  ] as const;
+  const { identity, releasedDeletions } = deps;
+  const since = new Date(Date.now() - PERSONAL_NOTICE_MS);
+  const of = [workspaceId, userId, since] as const;
   const read = <T, E>(name: string, work: () => Promise<T>, none: E) =>
     work().catch((error: unknown) => {
       deps.logger?.warn(`${name} notice not read`, { error: messageOf(error) });
       return none;
     });
   const { loginMethods } = deps;
-  const [namedAt, revokedKeys, given, slackEnded, changes] = await Promise.all([
-    primaryOwner
-      ? read("Primary owner", () => identity.primaryOwnerNamedAt(...of), null)
-      : null,
-    read("Revoked key", () => identity.keysRevokedByAdmin(...of), []),
-    read(
-      "Primary owner transfer",
-      () => identity.primaryOwnerGivenBy(...of),
-      null,
-    ),
-    primaryOwner
-      ? read("Slack app", () => identity.noticesEndedByOthers(...of), null)
-      : null,
-    loginMethods
-      ? read("Login method", () => loginMethods.changes(...of), [])
-      : [],
-  ]);
+  const [namedAt, revokedKeys, given, slackEnded, changes, released] =
+    await Promise.all([
+      primaryOwner
+        ? read("Primary owner", () => identity.primaryOwnerNamedAt(...of), null)
+        : null,
+      read("Revoked key", () => identity.keysRevokedByAdmin(...of), []),
+      read(
+        "Primary owner transfer",
+        () => identity.primaryOwnerGivenBy(...of),
+        null,
+      ),
+      primaryOwner
+        ? read("Slack app", () => identity.noticesEndedByOthers(...of), null)
+        : null,
+      loginMethods
+        ? read("Login method", () => loginMethods.changes(...of), [])
+        : [],
+      primaryOwner && releasedDeletions
+        ? read(
+            "Released deletion",
+            () => releasedDeletions(workspaceId, since),
+            null,
+          )
+        : null,
+    ]);
   const deletions =
     namedAt &&
     (await read(
@@ -80,6 +92,12 @@ export async function readPersonalNotices(
       booked_deletions: {
         count: deletions.count,
         first_at: deletions.firstAt.toISOString(),
+      },
+    }),
+    ...(released && {
+      deletions_released: {
+        count: released.count,
+        at: released.at.toISOString(),
       },
     }),
     ...(revokedKeys.length > 0 && {

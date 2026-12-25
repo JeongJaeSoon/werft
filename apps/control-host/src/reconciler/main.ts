@@ -23,6 +23,7 @@ import {
   finishEarlierRecordDeletes,
   forgetRestartedNotes,
   interruptRevokedTurns,
+  noteDatabaseInUse,
   parkDueRequests,
   processedSlackInboundPayloadPurge,
   projectToolCalls,
@@ -282,6 +283,7 @@ export async function reconcilerPass(
   if (!dryRun) {
     await withDeletionRecords(logger, environment, async (records) => {
       await runPendingDeletionRecords({ db, logger, records });
+      await noteDatabaseInUse(db);
       const deleted = await createPostgresConversationDeletion(db, records).run(
         (error) =>
           logger.warn(purgeFailure("Conversation deletion", error), {

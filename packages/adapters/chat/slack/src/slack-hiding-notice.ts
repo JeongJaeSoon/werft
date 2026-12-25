@@ -115,6 +115,13 @@ export const HIDING_WORDS: Readonly<
           path: "/sessions/hidden",
         };
       }
+      case "conversation_deletions_released":
+        return {
+          title: "예약한 대화 삭제가 풀렸습니다",
+          body: `예약한 대화 삭제 ${notice.facts.count}개가 풀렸습니다. 대화는 삭제되지 않았고 숨긴 채로 있습니다. 필요하면 다시 예약하세요.`,
+          link: "숨긴 대화 열기",
+          path: "/sessions/hidden",
+        };
     }
   },
   en: (notice) => {
@@ -161,6 +168,15 @@ export const HIDING_WORDS: Readonly<
           title: "Someone asked to hide a conversation",
           body: `${requester_name} asked to hide a conversation of theirs.${reason === null ? "" : ` Reason: ${EN.reason[reason]}.`} You will not see what it says; decide in the console.`,
           link: "Open the requests",
+          path: "/sessions/hidden",
+        };
+      }
+      case "conversation_deletions_released": {
+        const { count } = notice.facts;
+        return {
+          title: "Booked deletions were called off",
+          body: `${count === 1 ? "1 booked conversation deletion was called off. The conversation was not deleted and stays hidden. Book it" : `${count} booked conversation deletions were called off. The conversations were not deleted and stay hidden. Book them`} again if you still need to.`,
+          link: "Open hidden conversations",
           path: "/sessions/hidden",
         };
       }
@@ -213,6 +229,13 @@ export const HIDING_WORDS: Readonly<
           path: "/sessions/hidden",
         };
       }
+      case "conversation_deletions_released":
+        return {
+          title: "予約した会話の削除が解除されました",
+          body: `予約した会話の削除 ${notice.facts.count} 件が解除されました。会話は削除されず、非表示のままです。必要なら、もう一度予約してください。`,
+          link: "非表示の会話を開く",
+          path: "/sessions/hidden",
+        };
     }
   },
 };

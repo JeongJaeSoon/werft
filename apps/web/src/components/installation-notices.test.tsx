@@ -80,6 +80,29 @@ describe("the banner for the new primary owner", () => {
     ).toBe("/sessions/hidden");
   });
 
+  test("the deletions let go are told until closed, and again for a later one", async () => {
+    const self = me();
+    const released = (count: number, at: string) =>
+      open({
+        ...self,
+        user: self.user && { ...self.user, deletions_released: { count, at } },
+      });
+    const user = await setupUser();
+    const first = released(2, "2026-12-24T03:00:00.000Z");
+    await screen.findByText(
+      /^12월 24일.*에 예약한 대화 삭제 2개가 풀렸습니다\. 대화는 삭제되지 않았고 숨긴 채로 있습니다\./,
+    );
+    expect(
+      screen.getByRole("link", { name: "숨긴 대화 열기" }).getAttribute("href"),
+    ).toBe("/sessions/hidden");
+    await user.click(screen.getByRole("button", { name: "닫기" }));
+    expect(banner() === null).toBe(true);
+    first.container.remove();
+
+    released(1, "2026-12-25T03:00:00.000Z");
+    await screen.findByText(/예약한 대화 삭제 1개가 풀렸습니다\./);
+  });
+
   test("nobody the server gives no date is told", async () => {
     open(me());
     await shell();

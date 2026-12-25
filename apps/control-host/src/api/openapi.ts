@@ -1651,6 +1651,7 @@ const EXAMPLE_HIDDEN_CONVERSATION = {
   delete_reason: null,
   delete_after: null,
   deleted_at: null,
+  deletion_released_at: null,
   name_id: EXAMPLE_SESSION_ID,
   restorable: false,
   conversation: null,

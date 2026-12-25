@@ -221,6 +221,10 @@ export const hiddenConversationsKo = {
     "확인할 수 있게 남겨 둔 작업 공간의 파일도 함께 삭제합니다. 확인해야 하면 삭제하기 전에 하세요.",
   "hiddenConversations.deleteAction": "7일 뒤 삭제",
   "hiddenConversations.deleteTag": "{at}부터 삭제",
+  "hiddenConversations.releasedTag": "삭제 예약 풀림",
+  "hiddenConversations.released": "{at}에 삭제 예약이 풀렸습니다",
+  "hiddenConversations.releasedHint":
+    "대화는 삭제되지 않았고 숨긴 채로 있습니다. 필요하면 다시 예약하세요.",
   "hiddenConversations.deleting": "삭제하는 중",
   "hiddenConversations.booked": "{at}에 대화의 글을 삭제합니다",
   "hiddenConversations.bookedHint":
@@ -522,6 +526,10 @@ export const hiddenConversationsEn: Record<
     "The workspace files kept for checking it are deleted too. If someone has to check them, do it before you delete.",
   "hiddenConversations.deleteAction": "Delete in 7 days",
   "hiddenConversations.deleteTag": "Deletes from {at}",
+  "hiddenConversations.releasedTag": "Deletion called off",
+  "hiddenConversations.released": "The booked deletion was called off on {at}",
+  "hiddenConversations.releasedHint":
+    "The conversation was not deleted and stays hidden. Book the deletion again if you still need to.",
   "hiddenConversations.deleting": "Deleting",
   "hiddenConversations.booked": "The words will be deleted on {at}",
   "hiddenConversations.bookedHint":
@@ -820,6 +828,10 @@ export const hiddenConversationsJa: Record<
     "確認のために残してある作業領域のファイルも一緒に削除します。確認が必要なら、削除する前に済ませてください。",
   "hiddenConversations.deleteAction": "7日後に削除",
   "hiddenConversations.deleteTag": "{at} から削除",
+  "hiddenConversations.releasedTag": "削除予約の解除",
+  "hiddenConversations.released": "{at} に削除の予約が解除されました",
+  "hiddenConversations.releasedHint":
+    "会話は削除されず、非表示のままです。必要なら、もう一度予約してください。",
   "hiddenConversations.deleting": "削除中",
   "hiddenConversations.booked": "{at} に会話のメッセージを削除します",
   "hiddenConversations.bookedHint":

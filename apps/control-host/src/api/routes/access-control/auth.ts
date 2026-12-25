@@ -97,6 +97,7 @@ import { registerLoginSessionRoutes } from "./login-sessions.ts";
 import { registerMemberPhotoRoute } from "./member-photo.ts";
 import {
   type BookedDeletionsRead,
+  type ReleasedDeletionsRead,
   readPersonalNotices,
 } from "./personal-notices.ts";
 import {
@@ -122,6 +123,8 @@ export interface AuthRouteDeps {
   scheduleDeletion?: ScheduleDeletion;
   /** Absent: a new primary owner is told of none. */
   bookedDeletions?: BookedDeletionsRead;
+  /** Absent: the primary owner is told of none let go. */
+  releasedDeletions?: ReleasedDeletionsRead;
   /** The same instance as invite acceptance's: one window for every account. */
   passwords: PasswordChecks;
   logger?: StructuredLogger;

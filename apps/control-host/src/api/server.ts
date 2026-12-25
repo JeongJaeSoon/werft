@@ -2071,6 +2071,7 @@ const auth = {
   identity,
   scheduleDeletion: conversationConsole.scheduleDeletion,
   bookedDeletions: conversationConsole.bookedDeletions,
+  releasedDeletions: conversationConsole.releasedDeletions,
   permissionReader: access.permissionReader,
   authorization,
   providers: providerLogin,

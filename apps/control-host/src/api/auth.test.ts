@@ -65,7 +65,10 @@ import {
   registerAuthRoutes,
   registerPublicAuthRoutes,
 } from "./routes/access-control/auth.ts";
-import type { BookedDeletionsRead } from "./routes/access-control/personal-notices.ts";
+import type {
+  BookedDeletionsRead,
+  ReleasedDeletionsRead,
+} from "./routes/access-control/personal-notices.ts";
 
 const createApiApp = recordRouteErrors("auth.test.ts");
 
@@ -499,6 +502,7 @@ function harness(
     loginSettings?: Pick<LoginSettingsStore, "read">;
     slackAccountOf?: () => Promise<"unconfirmed" | "unreadable" | null>;
     bookedDeletions?: BookedDeletionsRead;
+    releasedDeletions?: ReleasedDeletionsRead;
   } = {},
 ) {
   const identity = new MemoryIdentityStore();
@@ -527,6 +531,9 @@ function harness(
     ...(options.loginSettings ? { loginSettings: options.loginSettings } : {}),
     ...(options.bookedDeletions
       ? { bookedDeletions: options.bookedDeletions }
+      : {}),
+    ...(options.releasedDeletions
+      ? { releasedDeletions: options.releasedDeletions }
       : {}),
     authorization: {
       ...createAuthorizationPolicy({
@@ -1389,6 +1396,36 @@ describe("primary owner transfer", () => {
     });
     read = () => Promise.reject(new Error("unreadable"));
     expect(await booked()).toBeUndefined();
+  });
+
+  test("me tells the primary owner alone of the booked deletions let go in the last 14 days", async () => {
+    const at = new Date();
+    const since: Date[] = [];
+    const h = harness({
+      releasedDeletions: async (_, from) => {
+        since.push(from);
+        return { count: 3, at };
+      },
+    });
+    await h.bootstrap();
+    const cookie = cookieOf(await h.login());
+    const released = async () => {
+      const me = await h.app.request("/v1/auth/me", {
+        headers: { Cookie: cookie },
+      });
+      expect(me.status).toBe(200);
+      return authMeResponseSchema.parse(await me.json()).user
+        ?.deletions_released;
+    };
+    expect(await released()).toEqual({ count: 3, at: at.toISOString() });
+    expect(
+      Math.round((at.getTime() - Number(since[0])) / (24 * 60 * 60 * 1000)),
+    ).toBe(14);
+    for (const workspace of h.identity.workspaces) {
+      workspace.primaryOwnerUserId = crypto.randomUUID();
+    }
+    expect(await released()).toBeUndefined();
+    expect(since).toHaveLength(1);
   });
 
   test("me names the keys an admin revoked for 14 days, and a failed read leaves them out", async () => {

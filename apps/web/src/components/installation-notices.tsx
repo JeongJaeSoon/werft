@@ -262,6 +262,11 @@ export function InstallationNotices() {
     user?.primary_owner_since,
   );
   const deletions = user?.booked_deletions;
+  const released = user?.deletions_released;
+  const closeReleased = useLoginNotice(
+    "werft.deletionsReleasedNoticeClosed",
+    released?.at,
+  );
   const revokedKeys = user?.api_keys_revoked ?? [];
   const closeKeysNotice = useDatedNotice(
     "werft.keysRevokedNoticeClosed",
@@ -294,6 +299,7 @@ export function InstallationNotices() {
     lost ||
     closeGiven !== undefined ||
     closeSlackEnded !== undefined ||
+    closeReleased !== undefined ||
     closeChanges !== undefined ||
     closeOwnerNotice !== undefined ||
     closeKeysNotice !== undefined ||
@@ -367,6 +373,25 @@ export function InstallationNotices() {
           <Link asChild underline="always">
             <RouterLink to="/settings/workspace/integrations/slack">
               {t("shell.slackEnded.open")}
+            </RouterLink>
+          </Link>
+        </PersonalNotice>
+      ) : null}
+      {released && closeReleased ? (
+        <PersonalNotice
+          slot="deletions-released"
+          close={closeReleased}
+          closeLabel={t("shell.deletionsReleased.close")}
+        >
+          {t(
+            released.count === 1
+              ? "shell.deletionsReleased.one"
+              : "shell.deletionsReleased",
+            { count: released.count, when: when(released.at) },
+          )}{" "}
+          <Link asChild underline="always">
+            <RouterLink to="/sessions/hidden">
+              {t("shell.primaryOwner.deletionsOpen")}
             </RouterLink>
           </Link>
         </PersonalNotice>

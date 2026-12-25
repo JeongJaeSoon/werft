@@ -59,7 +59,7 @@ export async function setHiddenDeletion(
 ): Promise<void> {
   await tx.execute(sql`
     UPDATE hidden_conversations SET state = ${deletion.state},
-      delete_reason = ${deletion.reason},
+      deletion_released_at = NULL, delete_reason = ${deletion.reason},
       delete_by_user_id = ${deletion.userId}::uuid,
       delete_after = ${deletion.after.toISOString()}::timestamptz
     WHERE id = ${hiddenId}::uuid`);
@@ -73,6 +73,42 @@ export async function clearHiddenDeletion(
     UPDATE hidden_conversations SET state = 'hidden', delete_reason = NULL,
       delete_by_user_id = NULL, delete_after = NULL
     WHERE id = ${hiddenId}::uuid`);
+}
+
+/**
+ * Leaves hidden alone those booked for deletion whose id is not in `kept`,
+ * marked as let go at `at`. A kept one still due as it was booked, within a
+ * day, is put off to a day from then: once, so that a database restarted day
+ * after day does not hold it off for good.
+ */
+export async function releaseHiddenDeletions(
+  tx: Database,
+  kept: readonly string[],
+  at: Date,
+): Promise<{ workspaceId: string; ids: string[] }[]> {
+  const keeps = sql`id = ANY(${`{${kept.join(",")}}`}::uuid[])`;
+  const now = sql`${at.toISOString()}::timestamptz`;
+  await tx.execute(sql`
+    UPDATE hidden_conversations hc SET delete_after = ${now} + interval '1 day'
+    WHERE state = 'delete_scheduled' AND ${keeps}
+      AND delete_after > ${now} AND delete_after < ${now} + interval '1 day'
+      AND EXISTS (SELECT 1 FROM receipts r
+        WHERE r.owner_id = hc.workspace_id::text
+          AND r.operation = 'schedule_conversation_deletion'
+          AND r.result ->> 'hidden_id' = hc.id::text
+          AND (r.result ->> 'delete_after')::timestamptz = hc.delete_after)`);
+  return rowsOf(
+    await tx.execute(sql`
+      WITH released AS (
+        UPDATE hidden_conversations SET state = 'hidden', delete_reason = NULL,
+          delete_by_user_id = NULL, delete_after = NULL,
+          deletion_released_at = ${now}
+        WHERE state = 'delete_scheduled' AND NOT ${keeps}
+        RETURNING id, workspace_id)
+      SELECT workspace_id::text AS "workspaceId",
+        array_agg(id::text ORDER BY id) AS ids
+      FROM released GROUP BY workspace_id`),
+  );
 }
 
 /** Moves the deletion on to `deleting` or `deleted`: there is no way back. */

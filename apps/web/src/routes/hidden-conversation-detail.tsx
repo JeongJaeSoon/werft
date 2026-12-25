@@ -255,6 +255,17 @@ function Detail({ row, conversation, names }: Shown) {
               {t("hiddenConversations.lostKeeps")}
             </AlertDescription>
           </Alert>
+        ) : row.deletion_released_at ? (
+          <Alert variant="amber">
+            <AlertTitle>
+              {t("hiddenConversations.released", {
+                at: at(row.deletion_released_at),
+              })}
+            </AlertTitle>
+            <AlertDescription>
+              {t("hiddenConversations.releasedHint")}
+            </AlertDescription>
+          </Alert>
         ) : null}
         <div className="flex flex-col gap-3">
           <KeyValueList
@@ -499,6 +510,9 @@ function Deletion({ row, conversation, names }: Shown) {
     setWrong("hiddenConversations.passwordNeeded");
     secret.current?.focus();
   };
+  // Whether deletions leave a record a restored backup is told by.
+  const archive = useQuery(installationConfigQuery(client)).data
+    ?.session_archive;
   const deleteAfter = new Date(Date.now() + DELETE_AFTER_DAYS * 86_400_000);
   return (
     <Page
@@ -510,9 +524,6 @@ function Deletion({ row, conversation, names }: Shown) {
             <Link to="/sessions/hidden/$id" params={{ id: row.id }}>
               {shortSessionId(row.name_id)}
             </Link>
-  // Whether deletions leave a record a restored backup is told by.
-  const archive = useQuery(installationConfigQuery(client)).data
-    ?.session_archive;
           </PageBreadcrumbLink>
         </PageBreadcrumb>
       }

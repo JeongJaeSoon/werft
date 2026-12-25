@@ -20,6 +20,7 @@ import {
   hidingWorld,
 } from "../testing/hiding.ts";
 import { idOf, person } from "../testing/people.ts";
+import { releaseBookedDeletions } from "./booked-deletions.ts";
 import { createPostgresConversationHiding } from "./conversation-hiding.ts";
 import { createPostgresMemberNoticeStore } from "./member-notices.ts";
 import {
@@ -246,6 +247,28 @@ test("[보안] somebody else's private session is not named to who only wrote in
   expect((await told()).Asker).toMatchObject([
     ["conversation_hidden_yours", { short_id: mine.topicId.slice(0, 8) }],
   ]);
+});
+
+test("the primary owner alone is told once of the booked deletions let go", async () => {
+  for (let one = 0; one < 2; one += 1) {
+    const { sessionId } = await hidingThread(db, world, ts());
+    await store.hide({
+      ...actIn(world, world.primaryOwner),
+      ref: { by: "id", id: sessionId },
+      reason: "sensitive",
+      keep: [],
+    });
+  }
+  await db.execute(sql`DELETE FROM slack_member_notices`);
+  await db.execute(sql`
+    UPDATE hidden_conversations SET state = 'delete_scheduled',
+      delete_reason = 'other', delete_after = now() + interval '3 days'
+    WHERE workspace_id = ${world.workspaceId}::uuid`);
+  expect(await releaseBookedDeletions(db, [])).toBe(2);
+  expect(await releaseBookedDeletions(db, [])).toBe(0);
+  expect(await told()).toEqual({
+    Owner: [["conversation_deletions_released", { count: 2 }]],
+  });
 });
 
 test("[보안] a notice names the agent to who may see it as it is sent, and to nobody else", async () => {

@@ -476,6 +476,8 @@ export const RECEIPT_OPERATION_VALUES = [
   // counts.
   "schedule_conversation_deletion",
   "cancel_conversation_deletion",
+  // By the installation itself: ids of the hidden conversations and a count.
+  "release_conversation_deletions",
   "delete_conversation",
   // A routine made, stopped by a person, turned on again or deleted.
   "create_routine",

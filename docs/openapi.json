@@ -19836,6 +19836,18 @@
               }
             ]
           },
+          "deletion_released_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "name_id": {
             "type": "string",
             "format": "uuid",
@@ -20100,6 +20112,7 @@
           "delete_reason",
           "delete_after",
           "deleted_at",
+          "deletion_released_at",
           "name_id",
           "restorable",
           "conversation"
@@ -26821,6 +26834,7 @@
               "refuse_hide_request",
               "schedule_conversation_deletion",
               "cancel_conversation_deletion",
+              "release_conversation_deletions",
               "delete_conversation",
               "create_routine",
               "pause_routine",
@@ -41565,6 +41579,26 @@
                     "required": [
                       "count",
                       "first_at"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "deletions_released": {
+                    "type": "object",
+                    "properties": {
+                      "count": {
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                      }
+                    },
+                    "required": [
+                      "count",
+                      "at"
                     ],
                     "additionalProperties": false
                   },
@@ -119770,6 +119804,7 @@
                   "delete_reason": null,
                   "delete_after": null,
                   "deleted_at": null,
+                  "deletion_released_at": null,
                   "name_id": "0f8b6a52-3d1e-4c7a-9b2f-5e6d7c8a9b01",
                   "restorable": false,
                   "conversation": null
@@ -120125,6 +120160,7 @@
                       "delete_reason": null,
                       "delete_after": null,
                       "deleted_at": null,
+                      "deletion_released_at": null,
                       "name_id": "0f8b6a52-3d1e-4c7a-9b2f-5e6d7c8a9b01",
                       "restorable": false,
                       "conversation": null
@@ -120331,6 +120367,7 @@
                   "delete_reason": null,
                   "delete_after": null,
                   "deleted_at": null,
+                  "deletion_released_at": null,
                   "name_id": "0f8b6a52-3d1e-4c7a-9b2f-5e6d7c8a9b01",
                   "restorable": false,
                   "conversation": null

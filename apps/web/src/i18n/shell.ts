@@ -86,6 +86,11 @@ export const shellKo = {
     "{when}에 Slack의 Werft 앱 연결이 끊긴 것을 확인했습니다. 앱이 없는 동안 보안 알림은 콘솔에만 보입니다.",
   "shell.slackEnded.open": "Slack 설정 보기",
   "shell.slackEnded.close": "닫기",
+  "shell.deletionsReleased.one":
+    "{when}에 예약한 대화 삭제 1개가 풀렸습니다. 대화는 삭제되지 않았고 숨긴 채로 있습니다. 필요하면 다시 예약하세요.",
+  "shell.deletionsReleased":
+    "{when}에 예약한 대화 삭제 {count}개가 풀렸습니다. 대화는 삭제되지 않았고 숨긴 채로 있습니다. 필요하면 다시 예약하세요.",
+  "shell.deletionsReleased.close": "닫기",
   "shell.loginMethods.linked":
     "{when}에 내 계정에 로그인 수단이 연결되었습니다: {name}. 내가 하지 않았다면 바로 연결을 해제하고 워크스페이스 어드민에게 알리세요.",
   "shell.loginMethods.unlinked":
@@ -194,6 +199,11 @@ export const shellEn: Record<keyof typeof shellKo, string> = {
     "The Werft app was found disconnected in Slack on {when}. While there is no app, security notices show only in the console.",
   "shell.slackEnded.open": "See Slack settings",
   "shell.slackEnded.close": "Close",
+  "shell.deletionsReleased.one":
+    "1 booked conversation deletion was called off on {when}. The conversation was not deleted and stays hidden. Book it again if you still need to.",
+  "shell.deletionsReleased":
+    "{count} booked conversation deletions were called off on {when}. The conversations were not deleted and stay hidden. Book them again if you still need to.",
+  "shell.deletionsReleased.close": "Close",
   "shell.loginMethods.linked":
     "A sign-in method was connected to your account on {when}: {name}. If this wasn't you, disconnect it now and tell a workspace admin.",
   "shell.loginMethods.unlinked":
@@ -302,6 +312,11 @@ export const shellJa: Record<keyof typeof shellKo, string> = {
     "{when}に Slack の Werft アプリの連携が切れていることを確認しました。アプリがない間、セキュリティ通知はコンソールにのみ表示されます。",
   "shell.slackEnded.open": "Slack 設定を見る",
   "shell.slackEnded.close": "閉じる",
+  "shell.deletionsReleased.one":
+    "{when}に、予約した会話の削除 1 件が解除されました。会話は削除されず、非表示のままです。必要なら、もう一度予約してください。",
+  "shell.deletionsReleased":
+    "{when}に、予約した会話の削除 {count} 件が解除されました。会話は削除されず、非表示のままです。必要なら、もう一度予約してください。",
+  "shell.deletionsReleased.close": "閉じる",
   "shell.loginMethods.linked":
     "{when}にあなたのアカウントにログイン方法が連携されました: {name}。心当たりがない場合は、すぐに連携を解除し、ワークスペース管理者に知らせてください。",
   "shell.loginMethods.unlinked":

@@ -116,6 +116,7 @@ const rowOf = (
     delete_reason: null,
     delete_after: null,
     deleted_at: null,
+    deletion_released_at: null,
     name_id: conversation?.session_id ?? crypto.randomUUID(),
     restorable: conversation !== null,
     conversation,
@@ -531,6 +532,22 @@ describe("한 대화와 삭제", () => {
         expect(screen.queryByRole("button", { name }) === null).toBe(true);
     },
   );
+
+  test("예약이 풀린 대화는 목록과 그 화면에서 알 수 있고, 다시 예약할 수 있다", async () => {
+    const released = { ...row, deletion_released_at: LATER };
+    renderAt(
+      PAGE,
+      oneServer(PRIMARY, () => released),
+    );
+    await screen.findByText("삭제 예약 풀림");
+    cleanup();
+    renderAt(
+      one,
+      oneServer(PRIMARY, () => released),
+    );
+    await screen.findByText(/^1월 2일 .*에 삭제 예약이 풀렸습니다$/);
+    await button("대화 삭제");
+  });
 
   test.each([
     ["다시 삭제된다고", null, /백업을 복원해도 다시 삭제됩니다\./],

@@ -94,6 +94,9 @@ import { giveUpAnswers } from "./m1-judgments.ts";
 // admins. Nothing of the conversation is written or deleted here but what
 // was still to run.
 
+/** What became of a hiding, and the record of it still to be written. */
+type Changed = { change: HiddenChange; record: DeletionRecord | null };
+
 const DAY_MS = 24 * 60 * 60_000;
 
 export type HiddenRow = {
@@ -113,6 +116,7 @@ export type HiddenRow = {
   delete_by_user_id: string | null;
   delete_after: Date | string | null;
   deleted_at: Date | string | null;
+  deletion_released_at: Date | string | null;
 };
 
 const HIDDEN_ROW = sql`SELECT hc.*, hc.hidden_at::text AS hidden_at_text
@@ -262,10 +266,6 @@ async function withdraw(
       WHERE id IN (${topics}) ORDER BY id FOR UPDATE`),
   ).map((topic) => topic.id);
   await stopTopicConversationTurns(tx, place.workspaceId, topics);
-  await insertHiddenConversation(tx, {
-    ...row,
-    id,
-    workspaceId: place.workspaceId,
   await giveUpAnswers(
     tx,
     sql`(j.input_id IN (SELECT i.id FROM conversation_inputs i
@@ -273,6 +273,10 @@ async function withdraw(
       OR j.turn_id IN (SELECT ct.id FROM conversation_turns ct
         WHERE ct.topic_id IN (${topics})))`,
   );
+  await insertHiddenConversation(tx, {
+    ...row,
+    id,
+    workspaceId: place.workspaceId,
     thread: place.thread,
     at: now,
   });
@@ -535,6 +539,10 @@ export function createPostgresConversationHiding(
     deleteReason: row.delete_reason,
     deleteAfter: row.delete_after === null ? null : new Date(row.delete_after),
     deletedAt: row.deleted_at === null ? null : new Date(row.deleted_at),
+    deletionReleasedAt:
+      row.deletion_released_at === null
+        ? null
+        : new Date(row.deletion_released_at),
     nameId: found?.nameId ?? row.session_id ?? row.topic_id ?? row.id,
     conversation:
       found !== null && (reader.all || found.seen) ? found.conversation : null,
@@ -578,9 +586,7 @@ export function createPostgresConversationHiding(
 
     async restore({ hiddenId, ...act }) {
       const { change, record } = await db.transaction(
-        async (
-          tx,
-        ): Promise<{ change: HiddenChange; record: DeletionRecord | null }> => {
+        async (tx): Promise<Changed> => {
           const refused = (change: HiddenChange) => ({ change, record: null });
           const row = await lockedHidden(tx, act.workspaceId, hiddenId);
           if (row === null) return refused({ outcome: "not_found" });
@@ -672,33 +678,50 @@ export function createPostgresConversationHiding(
       });
     },
 
-    cancelDeletion({ hiddenId, ...act }) {
-      return db.transaction(async (tx) => {
-        const row = await lockedHidden(tx, act.workspaceId, hiddenId);
-        if (row === null) return { outcome: "not_found" };
-        const now = await dbNow(tx);
-        // Once the days are over it may have begun, and its record be stored.
-        if (
-          row.state !== "delete_scheduled" ||
-          row.delete_after === null ||
-          new Date(row.delete_after) <= now
-        ) {
-          return { outcome: "wrong_state", state: row.state };
-        }
-        await clearHiddenDeletion(tx, hiddenId);
-        await leaveReceipt(
-          tx,
-          act,
-          "cancel_conversation_deletion",
-          row.session_id,
-          {
-            hidden_id: hiddenId,
-            topic_id: row.topic_id,
-            cancelled_at: now.toISOString(),
-          },
-        );
-        return { outcome: "done" };
-      });
+    async cancelDeletion({ hiddenId, ...act }) {
+      const { change, record } = await db.transaction(
+        async (tx): Promise<Changed> => {
+          const row = await lockedHidden(tx, act.workspaceId, hiddenId);
+          if (row === null) {
+            return { change: { outcome: "not_found" }, record: null };
+          }
+          const now = await dbNow(tx);
+          // Once the days are over it may have begun, and its record be stored.
+          if (
+            row.state !== "delete_scheduled" ||
+            row.delete_after === null ||
+            new Date(row.delete_after) <= now
+          ) {
+            return {
+              change: { outcome: "wrong_state", state: row.state },
+              record: null,
+            };
+          }
+          await clearHiddenDeletion(tx, hiddenId);
+          await leaveReceipt(
+            tx,
+            act,
+            "cancel_conversation_deletion",
+            row.session_id,
+            {
+              hidden_id: hiddenId,
+              topic_id: row.topic_id,
+              cancelled_at: now.toISOString(),
+            },
+          );
+          return {
+            change: { outcome: "done" },
+            record: await holdDeletionRecord(tx, records, {
+              kind: "conversation_deletion_cancelled",
+              at: now,
+              workspace_id: act.workspaceId,
+              hidden_id: hiddenId,
+            }),
+          };
+        },
+      );
+      keep(record);
+      return change;
     },
 
     async list({ cursor, limit, ...reader }) {
@@ -1113,14 +1136,24 @@ export async function withdrawAgain(
   );
 }
 
-/** Brings back, in a restored database, what an admin had. */
+/**
+ * Brings back, in a restored database, what an admin had, or calls off the
+ * deletion the primary owner had.
+ */
 export function restoreConversationAgain(
   db: Database,
   record: ConversationReturnRecord,
 ): Promise<boolean> {
   return db.transaction(async (tx) => {
     if (!(await claimDeletionRecord(tx, record))) return false;
-    await unhide(tx, record.hidden_id);
+    if (record.kind === "conversation_restored") {
+      await unhide(tx, record.hidden_id);
+    } else {
+      const row = await lockedHidden(tx, record.workspace_id, record.hidden_id);
+      if (row?.state === "delete_scheduled") {
+        await clearHiddenDeletion(tx, record.hidden_id);
+      }
+    }
     return true;
   });
 }

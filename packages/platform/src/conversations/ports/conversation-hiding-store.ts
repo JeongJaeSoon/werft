@@ -93,6 +93,7 @@ export type HiddenConversationRow = {
   deleteReason: ConversationDeleteReason | null;
   deleteAfter: Date | null;
   deletedAt: Date | null;
+  deletionReleasedAt: Date | null;
   nameId: string;
   /** Null for one the reader hid without seeing it. */
   conversation: HidingConversation | null;

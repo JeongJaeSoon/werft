@@ -228,7 +228,10 @@ export { createPostgresDirectMessageReadStore } from "./conversations/direct-mes
 export * from "./conversations/engagements.ts";
 export { followUpChain } from "./conversations/follow-up-chain.ts";
 export { createPostgresFollowUpStore } from "./conversations/follow-ups.ts";
-export { bookedDeletions } from "./conversations/hidden-conversations.ts";
+export {
+  bookedDeletions,
+  releasedDeletions,
+} from "./conversations/hidden-conversations.ts";
 export { createPostgresJudgmentBatchStore } from "./conversations/judgment-batches.ts";
 export {
   createPostgresJudgmentBufferStore,
@@ -451,6 +454,7 @@ export {
   timedParkTerms,
 } from "./sessions/timed-park.ts";
 export * from "./slack-wake.ts";
+export { releaseBookedDeletions } from "./surface/booked-deletions.ts";
 
 /**
  * Slack's part of an approval wait's lines: who a person is in the agent's

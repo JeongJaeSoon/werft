@@ -126,6 +126,7 @@ export {
   deleteHiddenConversation,
   insertHiddenConversation,
   insertHideRequest,
+  releaseHiddenDeletions,
   setHiddenDeletion,
   settleHideRequests,
 } from "./hidden-conversation-rows.ts";

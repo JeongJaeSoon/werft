@@ -133,10 +133,13 @@ export type ConversationWithdrawalRecord = z.infer<
   typeof conversationWithdrawal
 >;
 
-/** A hidden conversation was brought back at `at`. */
+/**
+ * A hidden conversation was brought back at `at`, or its deletion called off
+ * then, which leaves it hidden.
+ */
 const conversationReturn = z.strictObject({
   ...dated,
-  kind: z.literal("conversation_restored"),
+  kind: z.enum(["conversation_restored", "conversation_deletion_cancelled"]),
   hidden_id: z.guid(),
 });
 export type ConversationReturnRecord = z.infer<typeof conversationReturn>;
@@ -171,11 +174,14 @@ const KEY_FOLDERS = {
   conversation_records_deleted: "conversation",
   slack_install_removed: "slack-install",
   slack_install_purged: "slack-install",
-  // One folder, so the three are applied in the order they were made.
+  // One folder, so they are applied in the order they were made.
   conversation_hidden: "hidden-conversation",
   conversation_restored: "hidden-conversation",
   conversation_deleted: "hidden-conversation",
+  conversation_deletion_cancelled: "hidden-conversation",
 } as const satisfies Record<DeletionRecord["kind"], string>;
+
+const timeId = (at: Date) => at.toISOString().replace(/[-:.]/g, "");
 
 /**
  * The record of a deletion. The id of one with a time starts with it, so
@@ -194,13 +200,19 @@ export function deletionRecord(deletion: Deletion): DeletionRecord {
     .digest("hex");
   return {
     v: 1,
-    id: `${at.replace(/[-:.]/g, "")}-${hash.slice(0, 32)}`,
+    id: `${timeId(time)}-${hash.slice(0, 32)}`,
     ...(workspace_id === undefined ? {} : { workspace_id }),
     kind,
     at,
     ...what,
   } as DeletionRecord;
 }
+
+/**
+ * What the key of a record that a conversation was hidden at `at` starts with.
+ */
+export const hidingRecordPrefix = (at: Date) =>
+  `${DELETION_RECORDS_PREFIX}${KEY_FOLDERS.conversation_hidden}/${timeId(at)}-`;
 
 export const deletionRecordKey = (record: DeletionRecord) =>
   `${DELETION_RECORDS_PREFIX}${KEY_FOLDERS[record.kind]}/${record.id}${RECORD_SUFFIX}`;

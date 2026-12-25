@@ -68,6 +68,13 @@ export const hiddenConversations = pgTable(
     deleteByUserId: uuid("delete_by_user_id"),
     deleteAfter: timestamp("delete_after", { withTimezone: true }),
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
+    /**
+     * When Werft itself let its booked deletion go (releaseBookedDeletions),
+     * until it is booked again.
+     */
+    deletionReleasedAt: timestamp("deletion_released_at", {
+      withTimezone: true,
+    }),
   },
   (table) => [
     // A place is hidden once at a time, beside its deletions that began.
@@ -113,7 +120,8 @@ export const hiddenConversations = pgTable(
       sql`num_nonnulls(${table.deleteReason}, ${table.deleteAfter})
           = CASE WHEN ${table.state} = 'hidden' THEN 0 ELSE 2 END
         AND (${table.state} <> 'hidden' OR ${table.deleteByUserId} IS NULL)
-        AND (${table.state} = 'deleted') = (${table.deletedAt} IS NOT NULL)`,
+        AND (${table.state} = 'deleted') = (${table.deletedAt} IS NOT NULL)
+        AND (${table.state} = 'hidden' OR ${table.deletionReleasedAt} IS NULL)`,
     ),
   ],
 );

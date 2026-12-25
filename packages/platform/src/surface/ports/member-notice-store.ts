@@ -52,6 +52,8 @@ export type MemberNotice =
       kind: "conversation_hide_asked";
       facts: { requester_name: string; reason: ConversationHideReason | null };
     }
+  /** To the primary owner: booked deletions were let go, all told at once. */
+  | { kind: "conversation_deletions_released"; facts: { count: number } }
   /** An admin's own trial, from the settings screen. */
   | { kind: "test"; facts: Record<string, never> };
 
@@ -77,6 +79,7 @@ const KINDS: Record<MemberNotice["kind"], true> = {
   conversation_hide_done: true,
   conversation_hide_refused: true,
   conversation_hide_asked: true,
+  conversation_deletions_released: true,
   test: true,
 };
 /**

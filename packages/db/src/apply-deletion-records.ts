@@ -91,6 +91,7 @@ function deleteAgain(
     case "conversation_deleted":
       return deleteConversationAgain(db, record);
     case "conversation_restored":
+    case "conversation_deletion_cancelled":
       return restoreConversationAgain(db, record);
   }
 }

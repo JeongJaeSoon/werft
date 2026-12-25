@@ -728,6 +728,10 @@ function HiddenRow({
             </Badge>
           ) : row.state === "deleting" ? (
             <Badge variant="gray">{t("hiddenConversations.deleting")}</Badge>
+          ) : row.deletion_released_at ? (
+            <Badge variant="amber">
+              {t("hiddenConversations.releasedTag")}
+            </Badge>
           ) : null}
         </span>
       </TableCell>

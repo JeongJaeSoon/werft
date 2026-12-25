@@ -12,6 +12,7 @@ import {
   createPostgresJudgmentReviewStore,
   createPostgresSessionRestartStore,
   createPostgresWaitListStore,
+  releasedDeletions,
   rolloutOf,
 } from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
@@ -90,6 +91,11 @@ export function conversationConsoleRoutes(deps: {
   scheduleDeletion: ConversationHidingService["scheduleDeletion"];
   /** For the notice to a new primary owner. */
   bookedDeletions: (workspaceId: string) => ReturnType<typeof bookedDeletions>;
+  /** For the notice to the primary owner of those let go. */
+  releasedDeletions: (
+    workspaceId: string,
+    since: Date,
+  ) => ReturnType<typeof releasedDeletions>;
 } {
   const { db, authorization, agents, catalog, stoppedWaits } = deps;
   const { postTexts, auditPostTexts } = deps.postTexts;
@@ -158,6 +164,8 @@ export function conversationConsoleRoutes(deps: {
   return {
     scheduleDeletion: hiding.scheduleDeletion,
     bookedDeletions: (workspaceId) => bookedDeletions(db, workspaceId),
+    releasedDeletions: (workspaceId, since) =>
+      releasedDeletions(db, workspaceId, since),
     register(router) {
       registerConversationTurnRoutes(router, turnList);
       registerConversationFollowUpRoutes(router, followUps);

@@ -261,6 +261,7 @@ export const RECEIPT_OPERATION_LABEL: Record<ReceiptOperation, string> = {
   refuse_hide_request: "대화 숨기기 부탁 거절",
   schedule_conversation_deletion: "대화 삭제 예약",
   cancel_conversation_deletion: "대화 삭제 취소",
+  release_conversation_deletions: "대화 삭제 예약 풀림",
   delete_conversation: "대화 삭제",
   set_slack_secret: "Slack 비밀값 설정",
   delete_slack_app: "Slack 앱 삭제",

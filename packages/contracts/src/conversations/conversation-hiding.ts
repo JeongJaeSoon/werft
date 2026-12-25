@@ -100,6 +100,11 @@ export const hiddenConversationSchema = z
     delete_reason: z.enum(CONVERSATION_DELETE_REASON_VALUES).nullable(),
     delete_after: timestampSchema.nullable(),
     deleted_at: timestampSchema.nullable(),
+    /**
+     * When its booked deletion was let go, as after a restore from a backup;
+     * null once it is booked again.
+     */
+    deletion_released_at: timestampSchema.nullable(),
     /** The id it goes by: of its session, or of its topic with none. */
     name_id: z.uuid(),
     restorable: z.boolean(),

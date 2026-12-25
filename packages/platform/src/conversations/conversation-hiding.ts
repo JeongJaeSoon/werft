@@ -121,6 +121,7 @@ function hiddenView(
     delete_reason: row.deleteReason,
     delete_after: row.deleteAfter?.toISOString() ?? null,
     deleted_at: row.deletedAt?.toISOString() ?? null,
+    deletion_released_at: row.deletionReleasedAt?.toISOString() ?? null,
     name_id: row.nameId,
     restorable: row.state === "hidden" && (all || conversation !== null),
     conversation,

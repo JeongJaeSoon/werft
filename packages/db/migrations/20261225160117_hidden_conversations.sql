@@ -34,6 +34,7 @@ CREATE TABLE "hidden_conversations" (
 	"delete_by_user_id" uuid,
 	"delete_after" timestamp with time zone,
 	"deleted_at" timestamp with time zone,
+	"deletion_released_at" timestamp with time zone,
 	CONSTRAINT "hidden_conversations_value_check" CHECK ("hidden_conversations"."state" IN ('hidden','delete_scheduled','deleting','deleted')
         AND "hidden_conversations"."reason" IN ('sensitive','mistake','other','asked')
         AND ("hidden_conversations"."delete_reason" IS NULL
@@ -43,7 +44,8 @@ CREATE TABLE "hidden_conversations" (
 	CONSTRAINT "hidden_conversations_state_check" CHECK (num_nonnulls("hidden_conversations"."delete_reason", "hidden_conversations"."delete_after")
           = CASE WHEN "hidden_conversations"."state" = 'hidden' THEN 0 ELSE 2 END
         AND ("hidden_conversations"."state" <> 'hidden' OR "hidden_conversations"."delete_by_user_id" IS NULL)
-        AND ("hidden_conversations"."state" = 'deleted') = ("hidden_conversations"."deleted_at" IS NOT NULL))
+        AND ("hidden_conversations"."state" = 'deleted') = ("hidden_conversations"."deleted_at" IS NOT NULL)
+        AND ("hidden_conversations"."state" = 'hidden' OR "hidden_conversations"."deletion_released_at" IS NULL))
 );
 --> statement-breakpoint
 CREATE TABLE "hidden_sessions" (
