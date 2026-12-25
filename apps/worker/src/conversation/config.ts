@@ -2,12 +2,11 @@ import { WORKER_TIMEOUTS } from "../config.ts";
 
 /**
  * Everything the conversation runtime reads from its environment. No
- * provider key and no repository credential is among them: the runtime holds
- * its gateway bearer, and each turn brings the one-call token its provider
- * call is made with.
+ * provider key, no repository credential and no bearer is among them: the
+ * runtime enrols for its own (enrollment.ts), and each turn brings the
+ * one-call token its provider call is made with.
  */
 export type ConversationRuntimeEnvironment = {
-  CONVERSATION_RUNTIME_TOKEN?: string | undefined;
   CONVERSATION_STATUS_FILE?: string | undefined;
   CONVERSATION_TOPICS_DIR?: string | undefined;
   LOG_LEVEL?: string | undefined;
@@ -16,12 +15,6 @@ export type ConversationRuntimeEnvironment = {
 };
 
 export type ConversationRuntimeConfig = {
-  /**
-   * The bearer an operator set. The runtime enrols for its own when the
-   * platform mounts a way to; this one is for a control host that cannot
-   * enrol it.
-   */
-  gatewayToken: string | undefined;
   gatewayUrl: string;
   egressCredentialUrl: string;
   /** The tmpfs each topic's directory is made under. */
@@ -38,7 +31,6 @@ export function conversationRuntimeConfigFromEnv(
   environment: ConversationRuntimeEnvironment,
 ): ConversationRuntimeConfig {
   return {
-    gatewayToken: environment.CONVERSATION_RUNTIME_TOKEN || undefined,
     gatewayUrl: url(environment, "WORKER_GATEWAY_URL"),
     egressCredentialUrl: url(environment, "WORKER_EGRESS_CREDENTIAL_URL"),
     topicsDir: required(environment, "CONVERSATION_TOPICS_DIR"),

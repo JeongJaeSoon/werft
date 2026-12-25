@@ -2,6 +2,7 @@
 // only the names other domains use, not a barrel over the directory.
 export {
   agentBudgetIsZero,
+  agentBudgetSpent,
   budgetDaysOf,
   budgetLimitRowOf,
   budgetUsageOf,
@@ -28,7 +29,7 @@ export {
 } from "./budget-month.ts";
 export {
   callOfExchangeIn,
-  closeLeaseEndedTurnCalls,
+  closeTurnCalls,
   conversationCallOfKeyIn,
   conversationCallTurn,
   createPostgresCallLedger,

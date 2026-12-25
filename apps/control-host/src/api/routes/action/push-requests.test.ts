@@ -122,6 +122,7 @@ const PINNED: PushRequest = {
   resolution_receipt_id: null,
   finished_at: null,
   push_receipt_id: null,
+  push_error: null,
   origin: "direct",
   flow: "legacy",
   pr_state: null,
@@ -179,6 +180,7 @@ function app(
     get: async (ownerId, _sessionId, id) =>
       ownerId === "owner-a" && id === PUSH ? PINNED : null,
     claimNextApproved: async () => null,
+    stillAllowed: async () => true,
     finish: async () => false,
     ...options.store,
   };

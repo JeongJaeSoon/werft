@@ -92,6 +92,26 @@ for (const p of ["docs/iso.md", "docs/pdf.md", "docs/zip.md"]) {
   if (lines !== "2") throw new Error(`${p}: line ${lines}, not 2`);
 }
 console.log(`gitleaks scans: first ${firstMs} ms, second ${secondMs} ms; planted token found in ${paths.join(", ")}`);
+// The scan of a push reads the same files off the disk, and binary ones too.
+const { gitleaksPushScanner } = await import("/app/apps/control-host/src/wiring/gitleaks.ts");
+const { mkdtempSync, writeFileSync } = await import("node:fs");
+const dir = mkdtempSync("/tmp/push-");
+const binary = Buffer.concat([Buffer.from([0x50, 0x4b, 3, 4, 0, 0xff, 10]), enc(`TOKEN=${value}\n`)]);
+// gitleaks reads 100,000 bytes at a time: this one lies across the first end.
+const long = enc(`${"word ".repeat(19_996)}TOKEN=${value} ${"word ".repeat(20_000)}`);
+const wide = Buffer.from(`\uFEFFfirst\nTOKEN=${value}\n`, "utf16le");
+const others = [["data.bin", binary], ["long.txt", long], ["wide.txt", wide]];
+const pushed = [...planted, ...others.map(([path, bytes]) => ({ path, bytes }))].map(({ path, bytes }, at) => {
+  writeFileSync(`${dir}/${at}`, bytes);
+  return { from: `${dir}/${at}`, path };
+});
+const push = await gitleaksPushScanner().scan(pushed, Date.now() + 60_000);
+if (JSON.stringify(push).includes(value)) throw new Error("the answer to a push carries the token");
+const holding = push.kind === "scanned" ? [...new Set(push.findings.map((f) => pushed[f.at].path))].sort() : [];
+if (JSON.stringify(holding) !== JSON.stringify([...paths, ...others.map(([path]) => path)].sort())) {
+  throw new Error(`token in a push: ${push.kind} ${holding.join(", ")}`);
+}
+console.log(`the scan of a push finds it in ${holding.join(", ")}`);
 '
 
 # The skill gate in its child process (apps/control-host/src/wiring/skill-gate.ts)
@@ -363,6 +383,35 @@ assert_published_tree() {
 }
 assert_published_tree "$image"
 
+# Every path the control host's own user can write, by name: none of /app, so
+# the running app cannot change its own code. Under the chart's and compose's
+# restrictions /tmp alone is left.
+assert_writable_paths() {
+  local image="$1" found
+  # find also exits non-zero on the root-only directories it cannot enter.
+  found="$(docker run --rm --entrypoint sh "$image" -c \
+    'find / -xdev ! -type l -writable -print 2>/dev/null; :' | LC_ALL=C sort)"
+  diff - <(printf '%s\n' "$found") <<'PATHS' || {
+/home/bun
+/home/bun/.bash_logout
+/home/bun/.bashrc
+/home/bun/.profile
+/run/lock
+/tmp
+/var/tmp
+PATHS
+    echo "the image's user can write other paths (>) than the listed ones (<)" >&2; exit 1
+  }
+  found="$(docker run --rm --read-only --cap-drop ALL --security-opt no-new-privileges \
+    --tmpfs /tmp:uid=1000,gid=1000 --entrypoint sh "$image" -c \
+    'find / -path /proc -prune -o -path /dev -prune -o ! -type l -writable -print 2>/dev/null; :')"
+  [ "$found" = /tmp ] || {
+    printf '%s\n' "$found" >&2
+    echo "expected /tmp alone to be writable on a read-only root" >&2; exit 1
+  }
+  echo "paths the image's user can write: as listed, none of /app"
+}
+
 case "$app" in
   worker)
     # The bundled executable resolves and is the version
@@ -425,6 +474,7 @@ case "$app" in
     rm -rf "$disk"
     ;;
   control-host)
+    assert_writable_paths "$image"
     # git: the checkpoint bundle verifier spawns it.
     docker run --rm "$image" sh -c 'test "$(id -u)" = 1000 && test ! -e node_modules/@anthropic-ai && git --version && bun --version'
     # gitleaks: the pinned build and its licenses (THIRD_PARTY_NOTICES.md).

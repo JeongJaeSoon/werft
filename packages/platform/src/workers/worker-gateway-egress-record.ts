@@ -1,3 +1,4 @@
+import { signBuiltinMcpGrant } from "../action/index.ts";
 import type { EgressUpstream } from "../catalog/index.ts";
 import type { WebSearchState } from "./ports/worker-unit-of-work.ts";
 
@@ -42,6 +43,50 @@ export function packagesOffCause(packages: PackagesSwitch): string {
   if (packages.agentStatus === "archived") return "agent_deleted";
   if (packages.agentStatus === "paused") return "agent_paused";
   return "switched_off";
+}
+
+/**
+ * The judgment route's grant: no session or attempt, so a proxy from before
+ * judgment grants, which requires both, refuses it rather than charging a
+ * session.
+ */
+export type JudgmentEgressGrant = {
+  judgment_id: string;
+  upstream: EgressUpstream;
+};
+
+/**
+ * A metered call's grant: no session or attempt either, so a proxy from
+ * before it refuses it. Its one request's limits, the request's bytes among
+ * them, are what the call's reservation was priced at.
+ */
+export type MeteredCallEgressGrant = {
+  call_id: string;
+  upstream: EgressUpstream;
+  request_limits: {
+    path: string;
+    model: string;
+    max_tokens: number;
+    max_request_bytes: number;
+  };
+};
+
+/**
+ * Where a session's own `git push` goes: the API, which judges the session
+ * and sends the commits on itself. No credential of the repository's goes to
+ * the proxy for it.
+ */
+export function pushUpstream(
+  grantKey: Uint8Array,
+  attempt: { sessionId: string; attemptId: string },
+  repositoryId: string,
+  now: Date,
+): EgressUpstream {
+  const bearer = signBuiltinMcpGrant(grantKey, attempt, now.getTime());
+  return {
+    url: `/git-push/${repositoryId}`,
+    headers: [["authorization", `Bearer ${bearer}`]],
+  };
 }
 
 export type WebSearchGrant =

@@ -2,6 +2,7 @@ import {
   type ArchiveObjectStore,
   archiveSessionEvents,
   type Database,
+  deletionsReplayed,
   restoreSessionEvents,
 } from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
@@ -15,6 +16,7 @@ import {
   type CheckpointStorageEnvironment,
   checkpointStorageConfigFromEnv,
 } from "../api/checkpoints.ts";
+import { WAITING_REASON } from "../pass-loop/loop.ts";
 import { installationConfigOf } from "../wiring/installation-config.ts";
 import { exitWithJob, openJobConnections } from "./one-shot-job.ts";
 
@@ -37,7 +39,8 @@ type Stores = {
  * whatever the settings say.
  *
  * Only a `locked` deployment archives: the held version is what makes the
- * object a safe place for rows the database then deletes. Returns the exit
+ * object a safe place for rows the database then deletes. Nor does a pass
+ * before the API has carried out the recorded deletions. Returns the exit
  * code: 1 when any session failed, or the settings could not be read.
  */
 export async function runSessionArchive(input: {
@@ -107,6 +110,11 @@ export async function runSessionArchive(input: {
       logger.info("Session archive skipped", {
         reason: "session_archive_after_days is 0",
       });
+      return 0;
+    }
+    // A restored database still shows sessions deleted since its backup.
+    if (!(await deletionsReplayed(stores.db))) {
+      logger.info("Session archive skipped", { reason: WAITING_REASON });
       return 0;
     }
     const totals = await archiveSessionEvents(stores.db, stores.objects, {

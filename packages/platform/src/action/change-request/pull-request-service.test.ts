@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   GET_PULL_REQUEST_BODY_MAX_BYTES,
   type GitHubRefusal,
+  type OpenPullRequestRequest,
   type Principal,
   type PullRequest,
 } from "@werft-ai/contracts";
@@ -44,6 +45,12 @@ import {
   PULL_REQUEST_TAIL_MARKER,
 } from "./pull-request-tail.ts";
 import type { PushActor } from "./push-decision.ts";
+
+type ChangedFile = {
+  filename: string;
+  previousFilename?: string;
+  status?: string;
+};
 
 const WORKSPACE = crypto.randomUUID();
 const SESSION = "11111111-1111-4111-8111-111111111111";
@@ -158,6 +165,8 @@ function harness(
     prErrorDetails: null,
   };
   const failed: Array<Record<string, unknown>> = [];
+  const scheduled: OpenPullRequestRequest[] = [];
+  const branches = new Set(["develop", "release"]);
   const store: PullRequestStore = {
     previewAgent: async () => options.previewAgent ?? null,
     isFrozenSession: async () =>
@@ -171,9 +180,21 @@ function harness(
       source.prError = "head_moved";
       source.prErrorDetails = details;
     },
-    schedule: async () => {
-      throw new Error("not used");
+    schedule: async ({ content }) => {
+      scheduled.push(content);
+      return {
+        kind: "scheduled",
+        pushRequestId: PUSH,
+        pushIntentId: null,
+        receiptId: "receipt-scheduled",
+      };
     },
+    scheduleTarget: async () => ({
+      id: PUSH,
+      sessionId: SESSION,
+      repositoryId: "app",
+      targetBranch: HEAD,
+    }),
     findSource: async (_owner, session, push) => {
       sourceReads.push(session);
       return session === SESSION && push === PUSH ? source : null;
@@ -237,6 +258,12 @@ function harness(
   let mergesLater = false;
   let declined: { headMoves: boolean } | null = null;
   let raced: { headMoves: boolean } | null = null;
+  let enqueued = false;
+  let changed: ChangedFile[] = [{ filename: "src/a.ts" }];
+  let counted: number | null | undefined;
+  let movedWhileListed: Partial<ForgePullRequest> | null = null;
+  let record: "up" | "down" | "run starting" | "down at the end" = "up";
+  const merges: string[] = [];
   /** Open pull requests of other sessions, by their head branch. */
   const parents = new Map<string, ForgePullRequest>();
   let gateRefusal = options.gateRefusal ?? null;
@@ -252,6 +279,10 @@ function harness(
   const forge: GitHubApi = {
     maxBodyLength: options.maxBodyLength ?? 65_536,
     ...repository.reads,
+    hasBranch: async (branch) => {
+      fail();
+      return branches.has(branch);
+    },
     dispatchWorkflow: unused,
     itemState: unused,
     getWorkflowRun: unused,
@@ -304,7 +335,22 @@ function harness(
     listPullRequestFileStatuses: async () => {
       throw new Error("not used");
     },
-    listPullRequestFiles: unused,
+    listPullRequestFiles: async (number, page) => {
+      calls.push(`files ${number} ${page}`);
+      if (movedWhileListed !== null && open !== null) {
+        open = { ...open, ...movedWhileListed };
+      }
+      return {
+        files: changed.slice((page - 1) * 100, page * 100).map((file) => ({
+          status: "modified",
+          previousFilename: null,
+          additions: 1,
+          deletions: 0,
+          patch: null,
+          ...file,
+        })),
+      };
+    },
     listPullRequestReviews: unused,
     getRepositoryPermission: unused,
     listWorkflowRunJobs: unused,
@@ -328,7 +374,7 @@ function harness(
           draft: mergeable === "draft",
           additions: null,
           deletions: null,
-          changedFiles: null,
+          changedFiles: counted === undefined ? changed.length : counted,
           commits: null,
         },
         rateLimit: {
@@ -355,6 +401,8 @@ function harness(
     },
     mergePullRequest: async ({ number, sha }) => {
       calls.push(`merge ${number} ${sha.slice(0, 1)}`);
+      merges.push("sent");
+      if (enqueued) return { merged: false, sha: null, queued: true };
       if (mergeStatus !== null) {
         if (mergesLater && open !== null) {
           open = { ...open, state: "closed", mergedAt: "2026-11-08T00:00:00Z" };
@@ -436,6 +484,17 @@ function harness(
     store,
     catalog: CATALOG,
     gate,
+    branches: {
+      startMerge: async (id, branch) => {
+        if (record === "down") throw new Error("no record");
+        merges.push(`start ${id} ${branch}`);
+        return record !== "run starting";
+      },
+      endMerge: async (id, branch, merged) => {
+        if (record === "down at the end") throw new Error("no record");
+        merges.push(`end ${id} ${branch} ${merged}`);
+      },
+    },
     redact: (line) => (line.includes("ghp_") ? "[REDACTED]" : line),
     attribution: {
       attribution: async () => attribution,
@@ -461,12 +520,31 @@ function harness(
     works,
     created,
     comments,
+    /** What was recorded of a merge, and when it was sent. */
+    merges,
+    setRecord: (state: typeof record) => {
+      record = state;
+    },
+    /** The files GitHub lists, and how many it says there are when not as many. */
+    setFiles: (files: ChangedFile[], count?: number | null) => {
+      changed = files;
+      counted = count;
+    },
+    /** The pull request changes while its files are listed. */
+    moveWhileListed: (to: Partial<ForgePullRequest>) => {
+      movedWhileListed = to;
+    },
+    /** GitHub took the merge into its queue. */
+    queueMerge: () => {
+      enqueued = true;
+    },
     /** Commits the forge reports as ancestors of the pushed one. */
     ancestors,
     failCompare: () => {
       compareFails = true;
     },
     failed,
+    scheduled,
     setOpen: (
       pull: Omit<ForgePullRequest, "mergedAt" | "closedAt" | "headSha">,
       headSha = "a".repeat(40),
@@ -537,6 +615,106 @@ async function refusal(promise: Promise<unknown>) {
   const { code, details } = error as SessionServiceError;
   return { code, details };
 }
+
+describe("the branch a person names to merge into", () => {
+  const asking = (base?: string) => ({
+    readBody: async () => (base === undefined ? {} : { base }),
+  });
+  const pull = (base: string) => ({
+    number: 3,
+    url: "https://github.com/acme/app/pull/3",
+    state: "open" as const,
+    head: HEAD,
+    base,
+  });
+  type Harness = ReturnType<typeof harness>;
+  const ways: Array<[string, (h: Harness, base?: string) => Promise<unknown>]> =
+    [
+      ["open", (h, base) => h.service.open(actor, SESSION, PUSH, asking(base))],
+      [
+        "schedule",
+        (h, base) =>
+          h.service.schedule(
+            actor,
+            SESSION,
+            { pushRequestId: PUSH },
+            asking(base),
+          ),
+      ],
+    ];
+
+  test("is where the pull request goes, and with none named the registered one", async () => {
+    for (const [base, into] of [
+      ["release", "release"],
+      [undefined, "develop"],
+    ] as const) {
+      const h = harness();
+      await h.service.open(actor, SESSION, PUSH, asking(base));
+      expect(h.created.map((made) => made.base)).toEqual([into]);
+      expect(h.saved.map((made) => made.base)).toEqual([into]);
+    }
+  });
+
+  for (const [way, ask] of ways) {
+    test(`${way}: one the repository does not have is refused, and nothing opens or is held`, async () => {
+      const h = harness();
+      expect(await refusal(ask(h, "gone"))).toMatchObject({
+        code: "NOT_FOUND",
+        details: { refusal: "base_not_found", base: "gone" },
+      });
+      expect(h.created).toEqual([]);
+      expect(h.scheduled).toEqual([]);
+      expect(h.receipts.at(-1)?.result).toMatchObject({
+        verdict: "refuse",
+        refusal: "base_not_found",
+      });
+    });
+
+    test(`${way}: when GitHub does not say whether it is there, nothing opens or is held`, async () => {
+      const h = harness();
+      h.failForge();
+      expect((await refusal(ask(h, "release"))).details).toMatchObject({
+        refusal: "forge_failed",
+      });
+      expect(h.created).toEqual([]);
+      expect(h.scheduled).toEqual([]);
+    });
+
+    test(`${way}: an open pull request into another is left alone and named`, async () => {
+      const h = harness();
+      h.setOpen(pull("develop"));
+      expect((await refusal(ask(h, "release"))).details).toMatchObject({
+        refusal: "base_differs",
+        number: 3,
+        url: pull("develop").url,
+        base: "develop",
+      });
+      expect(h.created).toEqual([]);
+      expect(h.scheduled).toEqual([]);
+      expect(h.writes).toEqual([]);
+      // Into the same one, or with none named, it is answered as before.
+      await ask(h, "develop");
+      await ask(h);
+      expect(h.created).toEqual([]);
+    });
+  }
+
+  test("a recorded pull request is judged by where GitHub has it now", async () => {
+    const h = harness();
+    await h.service.open(actor, SESSION, PUSH, asking());
+    const other = h.service.open(actor, SESSION, PUSH, asking("release"));
+    expect((await refusal(other)).details).toMatchObject({
+      refusal: "base_differs",
+      number: 7,
+      base: "develop",
+    });
+    // Someone moved it on GitHub.
+    h.setOpen({ ...pull("release"), number: 7 });
+    expect(
+      await h.service.open(actor, SESSION, PUSH, asking("release")),
+    ).toMatchObject({ created: false, pull_request: { number: 7 } });
+  });
+});
 
 describe("opening a pull request", () => {
   test("a session the caller cannot see is NOT_FOUND, and neither the store nor the forge is touched", async () => {
@@ -2451,11 +2629,7 @@ describe("a caller that may submit to the session", () => {
         setUp({ kind: "member" }),
         setUp({ kind: "guest" }, { person: false }),
       ]) {
-        // The harness schedules nothing: that write is past its judgement.
-        expect(await answers(h.writes)).toEqual({
-          ...every("ok"),
-          schedule: "went on",
-        });
+        expect(await answers(h.writes)).toEqual(every("ok"));
         expect(h.calls).toContain("state 7 closed");
       }
     });
@@ -2881,7 +3055,13 @@ describe("merging the pull request", () => {
       merge_commit_sha: "c".repeat(40),
       method: "squash",
     });
-    expect(h.calls).toEqual(["read 7", "find develop", `merge 7 a`]);
+    expect(h.calls).toEqual([
+      "read 7",
+      "find develop",
+      "files 7 1",
+      "read 7",
+      "merge 7 a",
+    ]);
     expect(h.works.map((work) => work.purpose)).toEqual(["merge"]);
     expect(h.receipts.at(-1)).toMatchObject({
       operation: "merge_pull_request",
@@ -3066,6 +3246,8 @@ describe("merging the pull request", () => {
     expect(blocked.calls).toEqual([
       "read 7",
       "find develop",
+      "files 7 1",
+      "read 7",
       "merge 7 a",
       "read 7",
     ]);
@@ -3083,6 +3265,70 @@ describe("merging the pull request", () => {
       refusal: "merge_blocked",
     });
     expect(h.calls).toEqual(["read 7", "find develop"]);
+  });
+
+  test.each<[string, ChangedFile]>([
+    ["adds", { filename: ".gitleaksignore", status: "added" }],
+    ["changes", { filename: ".gitleaks.toml", status: "modified" }],
+    ["deletes", { filename: "tools/.gitleaksignore", status: "removed" }],
+    [
+      "renames away",
+      {
+        filename: "old.txt",
+        previousFilename: "gitleaks.toml",
+        status: "renamed",
+      },
+    ],
+  ])(
+    "one that %s the secret check's settings is a person's to merge",
+    async (_how, file) => {
+      const h = withPullRequest();
+      // Past the first page of what GitHub lists.
+      const others = Array.from({ length: 120 }, (_, at) => ({
+        filename: `src/${at}.ts`,
+      }));
+      h.setFiles([...others, file]);
+      const { code, details } = await refusal(merge(h));
+      expect(code).toBe("PULL_REQUEST_MERGE_BLOCKED");
+      expect(details).toMatchObject({
+        refusal: "merge_blocked",
+        reason: `The pull request changes the settings of the secret check (\`${file.previousFilename ?? file.filename}\`). Only a person merges such a change, on GitHub.`,
+      });
+      expect(h.merges).toEqual([]);
+      h.setFiles(others);
+      expect(await merge(h)).toMatchObject({ merged: true, changed: true });
+    },
+  );
+
+  test("one whose files were not all read, or that changed while they were, is not merged", async () => {
+    const own = [{ filename: "src/a.ts" }];
+    const full = Array.from({ length: 100 }, (_, at) => ({
+      filename: `src/${at}.ts`,
+    }));
+    for (const [files, count] of [
+      [own, null],
+      [own, 2],
+      [own, 3001],
+      [[], 1],
+      [full, 101],
+    ] as const) {
+      const h = withPullRequest();
+      h.setFiles([...files], count);
+      expect((await refusal(merge(h))).details).toMatchObject({
+        refusal: "merge_blocked",
+        reason: expect.stringContaining("Not every file"),
+      });
+      expect(h.merges).toEqual([]);
+    }
+    for (const to of [{ headSha: "f".repeat(40) }, { base: "main" }]) {
+      const h = withPullRequest();
+      h.moveWhileListed(to);
+      expect((await refusal(merge(h))).details).toMatchObject({
+        refusal: "merge_blocked",
+        reason: expect.stringContaining("changed while its files were read"),
+      });
+      expect(h.merges).toEqual([]);
+    }
   });
 
   test("a merge still queued when the wait ends is forge_failed unless it has merged by then, and the retry finds it merged", async () => {
@@ -3119,6 +3365,65 @@ describe("merging the pull request", () => {
     expect((await refusal(merge(moved))).details).toMatchObject({
       refusal: "head_moved",
     });
+  });
+
+  test("the branch merged into is on record before the merge is sent, and stays unless GitHub refused it", async () => {
+    type Harness = ReturnType<typeof harness>;
+    const ends: Array<[string, (h: Harness) => void, boolean]> = [
+      ["merged", () => {}, true],
+      ["found merged", (h) => h.raceMerge(false), true],
+      ["queued", (h) => h.queueMerge(), true],
+      ["still pending", (h) => h.failMerge(202), true],
+      ["timed out", (h) => h.failMerge(408), true],
+      ["broke off", (h) => h.failMerge(502), true],
+      ["not merged", (h) => h.declineMerge(false), false],
+      ["refused", (h) => h.failMerge(405), false],
+      ["head moved", (h) => h.failMerge(409), false],
+      ["not found", (h) => h.failMerge(404), false],
+    ];
+    for (const [name, prepare, counts] of ends) {
+      const h = withPullRequest();
+      prepare(h);
+      await merge(h).catch(() => {});
+      expect([name, ...h.merges]).toEqual([
+        name,
+        "start 1 develop",
+        "sent",
+        `end 1 develop ${counts}`,
+      ]);
+    }
+  });
+
+  test("a merge that cannot be recorded is not sent", async () => {
+    const h = withPullRequest();
+    h.setRecord("down");
+    await expect(merge(h)).rejects.toThrow("no record");
+    expect(h.merges).toEqual([]);
+  });
+
+  test("a merge into a branch a run is starting on is merge_blocked, says so, and is not sent", async () => {
+    const h = withPullRequest();
+    h.setRecord("run starting");
+    expect((await refusal(merge(h))).details).toMatchObject({
+      refusal: "merge_blocked",
+      reason: expect.stringMatching(/workflow run was just started/),
+    });
+    expect(h.merges).toEqual(["start 1 develop"]);
+  });
+
+  test("a merge into the default branch is not recorded", async () => {
+    const h = withPullRequest({
+      repository: fakeRepositoryReads({}, { defaultBranch: "develop" }),
+    });
+    expect(await merge(h)).toMatchObject({ merged: true });
+    expect(h.merges).toEqual(["sent"]);
+  });
+
+  test("a merge whose end could not be recorded is still answered as merged", async () => {
+    const h = withPullRequest();
+    h.setRecord("down at the end");
+    expect(await merge(h)).toMatchObject({ merged: true, changed: true });
+    expect(h.warnings).toEqual(["A merge's end was not recorded"]);
   });
 
   test("a pull request retargeted since it was opened is not sent, since GitHub would merge what it is stacked on", async () => {

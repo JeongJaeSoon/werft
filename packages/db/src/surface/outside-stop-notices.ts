@@ -24,6 +24,7 @@ const MESSAGES = {
   // A message already waiting starts by itself: nothing to ask for.
   interruptedNext: ["outsideInterruptedNext", "outsideInterruptedNextBy"],
   stopped: ["outsideStopped", "outsideStopped"],
+  source_deleted: ["outsideSourceDeleted", "outsideSourceDeleted"],
 } as const satisfies Record<
   OutsideStop["kind"] | "interruptedNext",
   readonly [SlackNoticeMessage, SlackNoticeMessage]

@@ -27,6 +27,7 @@ export { expireOverdueTerminations } from "./control-unit-of-work.ts";
 export {
   type CutTurnRequesterParticipation,
   requesterStands,
+  submitterStands,
 } from "./cut-turn-retry.ts";
 export {
   type DepartedTurnsSurface,
@@ -138,6 +139,7 @@ export {
   emptyJoinedSlackTurns,
   leaveToPurge,
   purgeSessionAgain,
+  recordSessionPurge,
 } from "./purge-again.ts";
 export { pushStopped, sessionPushStopped } from "./push-stop.ts";
 export {
@@ -160,6 +162,7 @@ export {
   insertSystemReceiptsFrom,
   insertUnlinkedReceipt,
   principalReceipt,
+  receiptExists,
   requestIdOf,
   systemReceipt,
   unlinkedReceipt,
@@ -183,6 +186,7 @@ export {
   RESTORE_FAILURES_CLEARED,
 } from "./restore-failures.ts";
 export { failResume } from "./resume-control.ts";
+export { attemptAskerStands } from "./revoked-turns.ts";
 export {
   afterRoomReturn,
   recordRoomWait,
@@ -276,6 +280,7 @@ export {
 } from "./slot-room.ts";
 export {
   endSourceDeletedSession,
+  type SourceDeletionParticipation,
   stopSessionsOnDeletedSource,
 } from "./source-deletion.ts";
 export type {

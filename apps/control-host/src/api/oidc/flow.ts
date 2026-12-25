@@ -1,5 +1,6 @@
-import { createHash, randomBytes } from "node:crypto";
+import { createHash } from "node:crypto";
 import { normalizeEmail } from "@werft-ai/contracts";
+import { mint } from "@werft-ai/system";
 import type { OidcEndpoints, TokenAuthMethod } from "./discovery.ts";
 import { OidcRejectedError } from "./errors.ts";
 import { type IdTokenClaims, verifyIdToken } from "./id-token.ts";
@@ -38,10 +39,6 @@ export type OidcIdentity = {
   claims: IdTokenClaims;
 };
 
-function randomToken(): string {
-  return randomBytes(32).toString("base64url");
-}
-
 function isSuccess(status: number): boolean {
   return status >= 200 && status < 300;
 }
@@ -63,9 +60,9 @@ export function startFlow(input: {
   client: OidcClient;
   extraParams?: Record<string, string>;
 }): OidcFlowStart {
-  const state = randomToken();
-  const nonce = randomToken();
-  const verifier = randomToken();
+  const state = mint("oidcCheck");
+  const nonce = mint("oidcCheck");
+  const verifier = mint("oidcCheck");
   const url = new URL(input.endpoints.authorizationEndpoint);
   // The provider's own query parameters stay; ours win on a clash.
   const query = url.searchParams;

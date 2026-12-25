@@ -89,6 +89,9 @@ export const ACTION_REFUSAL_CODES = {
   pull_request_merged: byPlatform,
   session_closed: byPlatform,
   session_stopped: byPlatform,
+  // The same commits stay refused until the worker makes them again.
+  secret_found: actionRefusalSpec("platform"),
+  secret_check_unfinished: actionRefusalSpec("platform", true),
   // The push request is not `pushed` yet: waiting for a person or running.
   // Calling again can succeed once it is.
   not_pushed: actionRefusalSpec("platform", true),
@@ -109,6 +112,12 @@ export const ACTION_REFUSAL_CODES = {
   // not adopted. A compare GitHub failed ends here too; a head that only lags
   // behind the push is `forge_failed` instead.
   head_moved: byGitHub,
+  // GitHub took no part of the push: its rules, or what the App may write.
+  remote_rejected: byGitHub,
+  // `open_pull_request.base`: no such branch, or the branch's pull request is
+  // into another one already. Neither opens nor changes a pull request.
+  base_not_found: actionRefusalSpec("platform"),
+  base_differs: actionRefusalSpec("platform"),
   merge_off: byPolicy,
   // GitHub will not merge it yet (checks, reviews, conversations, conflicts);
   // call again once that changes.
@@ -127,6 +136,8 @@ export const ACTION_REFUSAL_CODES = {
   no_repository: byPolicy,
   repository_not_allowed: byPolicy,
   allowed_in_newer_release: byPolicy,
+  // `attach_repository`: not the repository the call says the person named.
+  not_the_requested_repository: actionRefusalSpec("platform"),
   github_disabled: byPolicy,
   feature_off: byPolicy,
   default_branch: byPolicy,

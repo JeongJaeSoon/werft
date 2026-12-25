@@ -14,6 +14,7 @@ import {
   PASS_DEGRADED_EXIT,
   PASS_LOOP_ROLES,
   PASS_SKIPPED_EXIT,
+  PASS_WAITING_EXIT,
   type PassLoopConfig,
   type PassStatus,
   PassWakeup,
@@ -688,6 +689,7 @@ describe("pass loop: degraded passes", () => {
     command: readonly string[],
     maxConsecutiveFailures: number,
     passes: number,
+    timers: Partial<PassLoopConfig> = {},
   ): Promise<number> {
     const controller = new AbortController();
     const count = () => {
@@ -701,7 +703,7 @@ describe("pass loop: degraded passes", () => {
     return runPassLoop({
       name: "Test",
       command,
-      config: config(maxConsecutiveFailures),
+      config: { ...config(maxConsecutiveFailures), ...timers },
       logger: {
         info(message, fields) {
           logger.info(message, fields);
@@ -792,6 +794,69 @@ describe("pass loop: degraded passes", () => {
     });
   }, 30_000);
 
+  test("a wait for the API ends soon after the API is done, not an interval later", async () => {
+    const command = exitsInTurn(join(dir, "count"), [
+      PASS_WAITING_EXIT,
+      PASS_WAITING_EXIT,
+      0,
+    ]);
+    expect(await runFor(command, 1, 1, { intervalMs: 600_000 })).toBe(0);
+    expect(messages()).toContain("Test pass completed");
+  }, 30_000);
+
+  test("passes that wait for the API never add up to giving up, and say why once", async () => {
+    const codes = [3, ...Array(4).fill(PASS_WAITING_EXIT), 3, 0];
+    // The limit is two failures in a row: the wait between them ends the row.
+    expect(await runFor(exitsInTurn(join(dir, "count"), codes), 2, 3)).toBe(0);
+    expect(messages()).toEqual([
+      "Test pass failed",
+      expect.stringContaining("Test is waiting for the api"),
+      "Test pass failed",
+      "Test pass completed",
+    ]);
+    expect(await readStatus(join(dir, "status.json"))).toMatchObject({
+      waiting: null,
+      passes: 3,
+      consecutiveFailures: 0,
+    });
+  }, 30_000);
+
+  test("a loop whose passes wait is not healthy and says why, and is alive as long as it goes on asking", () => {
+    const at = Date.parse("2026-12-25T00:00:00.000Z");
+    const iso = (ms: number) => new Date(at + ms).toISOString();
+    // It had worked before: the database was put back under it.
+    const waiting: PassStatus = {
+      loopStartedAt: iso(-60_000),
+      passes: 3,
+      lastSuccessAt: iso(-10_000),
+      lastFailureAt: null,
+      lastFailureReason: null,
+      lastSkippedAt: null,
+      lastDegradedAt: null,
+      waiting: { since: iso(-5_000), lastAt: iso(0) },
+      lastPassDurationMs: 10,
+      consecutiveFailures: 0,
+      passDeadlineAt: null,
+    };
+    const judged = (after: number, asked?: "alive") =>
+      judgeHealth(waiting, new Date(at + after), 60_000, asked);
+    expect(judged(1_000)).toEqual({
+      healthy: false,
+      reason: `waiting for the api to carry out the recorded deletions on this database; its log says how far it is, since ${iso(-5_000)}`,
+    });
+    expect(judged(1_000, "alive").healthy).toBe(true);
+    expect(judged(61_000, "alive").healthy).toBe(false);
+    // Nothing else is let through: a failing loop is not alive either.
+    expect(
+      judgeHealth(
+        { ...waiting, waiting: null, consecutiveFailures: 1 },
+        new Date(at),
+        60_000,
+        "alive",
+      ).healthy,
+    ).toBe(false);
+  });
+
   test("a failure or a pass past its deadline after a degraded pass is unhealthy", () => {
     const at = Date.parse("2026-09-24T00:00:00.000Z");
     const degraded: PassStatus = {
@@ -802,6 +867,7 @@ describe("pass loop: degraded passes", () => {
       lastFailureReason: null,
       lastSkippedAt: null,
       lastDegradedAt: new Date(at).toISOString(),
+      waiting: null,
       lastPassDurationMs: 10,
       consecutiveFailures: 0,
       passDeadlineAt: null,

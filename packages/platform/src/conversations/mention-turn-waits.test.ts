@@ -121,6 +121,7 @@ function pass(
           // Ended long ago: no wait between tries is left.
           endedAt: new Date(Date.now() - HOUR_MS),
           wentOut: false,
+          called: true,
           callInFlight: false,
           waitedOnProvider: false,
           callTooLarge: false,
@@ -131,6 +132,9 @@ function pass(
         tell: async (turnId, line) => {
           calls.push(`tell ${line} ${turnId}`);
           return web.has(turnId) ? "no_thread" : "enqueued";
+        },
+        closeCalls: async (turnId) => {
+          calls.push(`closeCalls ${turnId}`);
         },
         letGo: async (turnId) => {
           calls.push(`letGo ${turnId}`);

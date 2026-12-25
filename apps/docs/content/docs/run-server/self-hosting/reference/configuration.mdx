@@ -130,7 +130,7 @@ scheduler가 worker 컨테이너를 만들 때 읽는 값이다. user, HOME·wor
 | `DOCKER_HOST` | `unix:///var/run/docker.sock` | Docker daemon 주소 |
 | `DOCKER_API_VERSION` | `v1.44` | Docker Engine API 버전 |
 | `EXECUTION_EGRESS_CREDENTIAL_PORT` | `3129` | proxy credential 포트(`EGRESS_CREDENTIAL_PORT`와 일치) |
-| `API_MEMORY_MB` | `7168` | Compose `api` 컨테이너 `mem_limit`(MiB) |
+| `API_MEMORY_MB` | `8192` | Compose `api` 컨테이너 `mem_limit`(MiB) |
 | `CHECKPOINT_GIT_MEMORY_MB` | `1536` | bundle 검증 git 프로세스 하나의 주소 공간 MiB(최소 `512`) |
 | `JUDGMENT_BUFFER_DISK_MB` | `1024` | 판단 버퍼 본문의 합계가 이 MiB를 넘으면 오래된 글부터 지운다(API·reconciler 동일 값, 최소 `1`) |
 
@@ -245,12 +245,14 @@ Helm chart([Kubernetes 설치](/run-server/self-hosting/kubernetes))가 values�
 | 구성요소 | readiness | liveness | startup |
 | --- | --- | --- | --- |
 | api | `GET /readyz` | `GET /healthz` | `GET /healthz` (`5`초 × `24`) |
-| scheduler | `bun run apps/control-host/src/main.ts scheduler --health` | 동일 | `10`초 × `22` |
-| reconciler | `bun run apps/control-host/src/main.ts reconciler --health` | 동일 | `10`초 × `10` |
-| slack | `bun run apps/control-host/src/main.ts slack --health` | 동일 | `10`초 × `10` |
+| scheduler | `bun run apps/control-host/src/main.ts scheduler --health` | `--health`, 실패하면 `--alive` | `10`초 × `22` |
+| reconciler | `bun run apps/control-host/src/main.ts reconciler --health` | `--health`, 실패하면 `--alive` | `10`초 × `10` |
+| slack | `bun run apps/control-host/src/main.ts slack --health` | `--health`, 실패하면 `--alive` | `10`초 × `10` |
 | egress-proxy | `bun run /app/src/healthcheck.ts` | 동일 | 없음 |
 
 `/healthz`는 HTTP 응답만 확인하고 `/readyz`는 DB·schema·설정을 확인하므로 DB 일시 장애 시 `api` Pod는 재시작 없이 트래픽에서만 빠진다.
+
+`--alive`는 `--health`와 같되, API가 [기록된 삭제를 다시 적용](/run-server/self-hosting/backup-and-restore#백업-뒤에-지운-내용)하기를 기다리는 동안에도 통과한다. startup도 liveness와 같은 명령을 쓴다. 그래서 기다리는 Pod는 `Ready`가 아닐 뿐 다시 시작하지 않는다.
 
 ## chart 리소스
 
@@ -354,13 +356,11 @@ TRACE_INGEST_URL=http://api:4319
 
 | 변수 | 읽는 곳 | 기본값 | 설명 |
 | --- | --- | --- | --- |
-| `CONVERSATION_RUNTIME_TOKEN` | api, 응답 서버 | 없음 | 선택. 최소 `32`자 bearer(`/internal/conversation-runtime/*` 전용). 없어도 런타임이 등록할 수 있는 설치(Kubernetes, 등록 소켓을 붙인 Compose)는 api가 런타임 경로를 열고, 등록으로 받은 bearer만 통한다. 런타임은 등록을 모르는 옛 api일 때만 이 값을 쓴다 |
-| `CONVERSATION_RUNTIME_TOKEN_PREVIOUS` | api | 없음 | 토큰 교체용 이전 bearer(교체 완료 후 제거). api가 다시 뜨면 두 변수에서 뺀 값은 거절되고, 다시 넣고 띄우면 받는다 |
 | `CONVERSATION_RUNTIME_REPLICAS` | Compose | `1` | 응답 서버 컨테이너 수. 컨테이너마다 메모리 `2560m`를 쓴다. `scripts/test-ops.sh`의 `upgrade`와 `start`는 바뀐 컨테이너를 하나씩 바꾼다 |
 | `CONVERSATION_TOPICS_DIR` | 응답 서버 | `/conversation` | 주제별 임시 디렉터리 tmpfs 경로(필수) |
 | `CONVERSATION_STATUS_FILE` | 응답 서버 | `/tmp/conversation-runtime-status.json` | healthcheck 상태 파일(`200`초 초과 시 unhealthy) |
 
-- **등록**: 런타임은 시작할 때 api에 등록해 자기 bearer를 받고, 그 값은 프로세스 메모리에만 둔다. Kubernetes는 chart가 Pod에 붙이는 서비스 계정 토큰(쓰임 `werft-conversation-runtime`, `/var/run/secrets/werft/conversation-runtime/token`)으로, Compose는 api와 런타임만 붙는 메모리 볼륨의 등록 소켓(`/run/werft-conversation-runtime/enroll.sock`, 런타임은 읽기 전용으로 붙임)으로 등록한다. api가 판단해 거절하면(`details.reason_code`가 `conversation_runtime_enrollment_refused`) 런타임은 `30`초 뒤 종료하고, 다시 뜬 프로세스가 새 `runtime_id`로 다시 등록한다. 운영자가 거둔 자리나 같은 토큰을 다른 `runtime_id`로 쓴 자리도 이렇게 끝난다. api가 판단했다는 코드 없이 일시 장애도 아닌 답이 오면(등록 경로를 모르는 옛 api의 답, 중간 장치의 `403` 포함) `CONVERSATION_RUNTIME_TOKEN`이 있으면 그 값으로 돌고 경고 한 줄을 남기며, 없으면 계속 다시 등록을 시도한다. 정상 종료는 진행 중 턴을 모두 보고한 뒤 bearer를 돌려준다.
+- **등록**: 런타임은 시작할 때 api에 등록해 자기 bearer를 받고, 그 값은 프로세스 메모리에만 둔다. Kubernetes는 chart가 Pod에 붙이는 서비스 계정 토큰(쓰임 `werft-conversation-runtime`, `/var/run/secrets/werft/conversation-runtime/token`)으로, Compose는 api와 런타임만 붙는 메모리 볼륨의 등록 소켓(`/run/werft-conversation-runtime/enroll.sock`, 런타임은 읽기 전용으로 붙임)으로 등록한다. api가 판단해 거절하면(`details.reason_code`가 `conversation_runtime_enrollment_refused`) 런타임은 `30`초 뒤 종료하고, 다시 뜬 프로세스가 새 `runtime_id`로 다시 등록한다. 운영자가 거둔 자리나 같은 토큰을 다른 `runtime_id`로 쓴 자리도 이렇게 끝난다. 그 밖의 답(일시 장애, 등록 경로를 모르는 옛 api의 답, 중간 장치의 `403`)에는 등록될 때까지 다시 시도한다. 런타임이 등록할 수 없는 설치에서는 api가 런타임 경로를 열지 않고, 런타임은 등록할 곳이 없다는 오류로 끝난다. 정상 종료는 진행 중 턴을 모두 보고한 뒤 bearer를 돌려준다.
 - **목록과 연결 끊기**: 이상한 런타임은 admin이 콘솔의 응답 서버 화면(`/conversation-runtimes`)에서 연결을 끊는다. 같은 일을 하는 API(`GET /v1/conversation-runtime-tokens`, `POST /v1/conversation-runtime-tokens/{token_id}/revoke`)는 로그인한 관리자 세션만 받고 API 키는 403이다.
   1. 런타임 목록을 본다. API 응답의 `seat`는 Pod 이름(Kubernetes) 또는 컨테이너 hostname(Compose)이고, `held_turns`는 처리 중인 턴 수, `revoked_at`이 `null`인 줄은 아직 끊지 않은 것이다. 비정상 종료한 런타임의 줄도 `null`로 남으므로 `reported_at`(마지막으로 api를 부른 시각)을 함께 본다.
   2. 끊을 줄에서 **연결 끊기**를 누른다. 그 bearer는 바로 거절되고 처리 중인 턴은 중단된다. 아직 답하거나 작업을 만들지 않은 멘션·개인 대화는 다시 시도한다. 누가 끊었는지는 감사 기록에 남는다.

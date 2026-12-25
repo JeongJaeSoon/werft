@@ -12,7 +12,6 @@ import {
   type ExternalSignInInput,
   type ExternalSignInResult,
   type IdentityUser,
-  type IdentityWorkspace,
   type InviteSignUpInput,
   type InviteSignUpResult,
   type IssuePasswordResetInput,
@@ -806,18 +805,6 @@ export async function findLiveMembership(
     .orderBy(asc(memberships.createdAt), asc(memberships.workspaceId))
     .limit(1);
   return row ? { ...row, role: row.role as MembershipRole } : null;
-}
-
-export async function findWorkspace(
-  db: Database,
-  workspaceId: string,
-): Promise<IdentityWorkspace | null> {
-  const [row] = await db
-    .select()
-    .from(workspaces)
-    .where(eq(workspaces.id, workspaceId))
-    .limit(1);
-  return row ?? null;
 }
 
 /**

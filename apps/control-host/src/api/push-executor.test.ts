@@ -21,7 +21,8 @@ import {
   repositoryBinding,
   type SessionCatalog,
 } from "@werft-ai/platform";
-import { releasePolicy } from "@werft-ai/platform/testing/github";
+import { agentPolicy, releasePolicy } from "@werft-ai/platform/testing/github";
+import { inProcessPushScanner } from "@werft-ai/platform/testing/push-scan";
 import type { AttributionExpectation } from "@werft-ai/runtime-core";
 import { DEFAULT_MAX_GIT_MEMORY_BYTES } from "@werft-ai/storage";
 import {
@@ -152,6 +153,7 @@ async function run(
     /** Absent: a session with no agent or release, as before the gate. */
     release?: GitHubSessionContext["release"];
     agent?: GitHubSessionContext["agent"];
+    sourceDeleted?: boolean;
     policy?: GitHubSessionContext["policy"];
     /** Absent: a workspace that never saved one. */
     ceiling?: GitHubCeiling;
@@ -162,6 +164,13 @@ async function run(
     internalOrigins?: string[];
     /** The checkpoint is a light one, and this is what the session row says. */
     light?: { session: { repositoryId: string | null } | null };
+    /** What the store answers right ahead of the send; absent, that it may. */
+    stillAllowed?: boolean;
+    pushStopped?: boolean;
+    /** The workspace's repositories; absent, all of the catalog. */
+    repositoryIds?: string[];
+    /** Runs once the commits are being checked, and may change the above. */
+    meanwhile?: () => void;
   } = {},
 ): Promise<Run> {
   const finished: PushOutcome[] = [];
@@ -184,6 +193,8 @@ async function run(
             }
           : null,
         startedBy: null,
+        sourceDeleted: options.sourceDeleted === true,
+        pushStopped: options.pushStopped === true,
         agent: options.agent ?? null,
         release: options.release ?? null,
         policy: options.policy ?? releasePolicy(null),
@@ -191,12 +202,14 @@ async function run(
         // The workspace ceiling judges every session's repository; this
         // one reaches every catalog repository.
         repositoryCeiling: {
-          repository_ids: Object.keys(catalog.repositories),
+          repository_ids:
+            options.repositoryIds ?? Object.keys(catalog.repositories),
           github_app_repositories: "listed",
         },
         ceilingRevision: 0,
       }),
       findDispatch: async () => null,
+      holdForRun: async () => true,
       ownPullRequest: async () => null,
       recordReceipt: async (receipt) => {
         receipts.push(receipt);
@@ -210,6 +223,7 @@ async function run(
       if (options.light === undefined) throw new Error("no light checkpoint");
       return options.light.session;
     },
+    stillAllowed: async () => options.stillAllowed ?? true,
     finish: async (_job: PushJob, outcome: PushOutcome) => {
       finished.push(outcome);
       return true;
@@ -222,6 +236,8 @@ async function run(
   const recording: GitCommandRunner = async (args, gitOptions) => {
     argv.push([...args]);
     recorded.push(gitOptions);
+    // The files are listed for the secret scan, after all that is judged first.
+    if (args.includes("ls-files")) options.meanwhile?.();
     if (gitOptions.cwd !== undefined) {
       credentialFiles.push(...(await credentialsUnder(gitOptions.cwd)));
     }
@@ -234,6 +250,7 @@ async function run(
     store,
     catalog,
     gate,
+    branches: { markPushed: async () => true },
     bundles: {
       async spoolPushBundles({ directory }) {
         const files: string[] = [];
@@ -261,6 +278,7 @@ async function run(
     pusher: createGitPusher({
       gitRunner: recording,
       internalOrigins: options.internalOrigins ?? [],
+      scanner: inProcessPushScanner(),
     }),
     attributions: {
       record: async () => {},
@@ -383,6 +401,123 @@ describe("the platform's push", () => {
         })
       ).outcome,
     ).toMatchObject({ state: "pushed", previousCommit: chain.base.commit });
+  });
+
+  test("a request that may no longer go when everything else is checked is not sent", async () => {
+    const catalog = catalogOf({ app: appRepository() });
+    const job = jobFor(catalog, "app");
+    const result = await run(catalog, job, { stillAllowed: false });
+    expect(result.outcome).toMatchObject({
+      state: "failed",
+      refusal: "push_failed",
+    });
+    expect(result.argv.some((args) => args.includes("push"))).toBe(false);
+    expect(await github.refs("acme", "app")).not.toHaveProperty([
+      `refs/heads/${job.targetBranch}`,
+    ]);
+  });
+
+  describe("what refuses a request at its start refuses it as it is sent, after", () => {
+    const agent = {
+      id: crypto.randomUUID(),
+      workspaceId: crypto.randomUUID(),
+      githubEnabled: true,
+      deleted: false,
+    };
+    const settings = {
+      repositories: ["app"],
+      features: GITHUB_FEATURES_NONE,
+      actions_allow: [],
+    };
+    type Options = NonNullable<Parameters<typeof run>[2]>;
+    const refused = (reasonCode: string) => ({
+      refusal: "github_refused",
+      reasonCode,
+    });
+    const cases: Array<[string, Options, Record<string, unknown>]> = [
+      ["a stop", { pushStopped: true }, refused("session_stopped")],
+      [
+        "its source was deleted",
+        { sourceDeleted: true },
+        refused("session_stopped"),
+      ],
+      [
+        "its agent was deleted",
+        { agent: { ...agent, deleted: true } },
+        refused("agent_deleted"),
+      ],
+      [
+        "GitHub was turned off",
+        { agent: { ...agent, githubEnabled: false } },
+        refused("github_disabled"),
+      ],
+      [
+        "the repository left the agent's list",
+        { policy: agentPolicy({ ...settings, repositories: [] }) },
+        refused("repository_not_allowed"),
+      ],
+      [
+        "the repository left the workspace's list",
+        { repositoryIds: [] },
+        refused("repository_not_allowed"),
+      ],
+      [
+        "pushing was turned off",
+        { policy: agentPolicy(settings, { pushAttached: "deny" }) },
+        refused("repository_not_allowed"),
+      ],
+      [
+        "the settings could not be read",
+        { policy: agentPolicy("invalid") },
+        refused("github_settings_unsupported"),
+      ],
+    ];
+    const fresh = async (name: string) => {
+      await github.createRepository("acme", name, { "README.md": "hello\n" });
+      await github.seedBranch("acme", name, "main", chain.base);
+      return catalogOf({ app: appRepository(name) });
+    };
+    const expectNotSent = async (name: string, result: Run) => {
+      expect(result.argv.some((args) => args.includes("ls-files"))).toBe(true);
+      expect(result.argv.some((args) => args.includes("push"))).toBe(false);
+      expect(await github.refs("acme", name)).toEqual({
+        "refs/heads/main": chain.base.commit,
+      });
+    };
+    for (const [at, [name, change, ends]] of cases.entries()) {
+      test(name, async () => {
+        const catalog = await fresh(`since-${at}`);
+        const options: Options = { agent, policy: agentPolicy(settings) };
+        options.meanwhile = () => Object.assign(options, change);
+        const result = await run(catalog, jobFor(catalog, "app"), options);
+        expect(result.outcome).toMatchObject({ state: "failed", ...ends });
+        await expectNotSent(`since-${at}`, result);
+      });
+    }
+
+    test("the catalog's entry changed", async () => {
+      const catalog = await fresh("since-catalog");
+      const result = await run(catalog, jobFor(catalog, "app"), {
+        meanwhile: () =>
+          Object.assign(catalog.repositories, {
+            app: { ...appRepository("since-catalog"), branch: "other" },
+          }),
+      });
+      expect(result.outcome).toMatchObject({
+        state: "failed",
+        refusal: "push_failed",
+      });
+      await expectNotSent("since-catalog", result);
+    });
+
+    test("nothing changed: it is sent", async () => {
+      const catalog = await fresh("since-nothing");
+      const result = await run(catalog, jobFor(catalog, "app"), {
+        agent,
+        policy: agentPolicy(settings),
+      });
+      expect(result.outcome).toMatchObject({ state: "pushed" });
+    });
   });
 
   test("never force-pushes: a remote branch the commit does not build on is refused", async () => {
@@ -562,6 +697,21 @@ describe("the platform's push", () => {
     expect(github.gitRequests.length).toBe(gitBefore);
   });
 
+  test("a GitHub write of a session whose source was deleted is refused when it runs", async () => {
+    const catalog = catalogOf({ app: appRepository() });
+    const gitBefore = github.gitRequests.length;
+    const result = await run(catalog, jobFor(catalog, "app"), {
+      sourceDeleted: true,
+    });
+    expect(result.outcome).toMatchObject({
+      state: "failed",
+      refusal: "github_refused",
+      reasonCode: "session_stopped",
+    });
+    expect(result.argv).toEqual([]);
+    expect(github.gitRequests.length).toBe(gitBefore);
+  });
+
   test("a session whose release carries GitHub settings the gate cannot read is failed before a token is asked for", async () => {
     const catalog = catalogOf({ app: appRepository() });
     const job = jobFor(catalog, "app");
@@ -704,15 +854,24 @@ describe("the platform's push", () => {
       github.setPermissions(undefined);
     }
 
-    const ordinary = await run(catalog, jobFor(catalog, "app"), {
-      pushRefusedWith: `!\t${job.gitCommit}:${remoteRef}\t[remote rejected] (pre-receive hook declined)\n`,
-    });
-    expect(ordinary.outcome).toEqual({
-      state: "failed",
-      refusal: "push_failed",
-      remoteUrl: `${github.origin}/acme/app.git`,
-      remoteRef: expect.any(String),
-    });
+    // Only the remote's own answer says it turned the push down.
+    for (const [porcelain, refusal] of [
+      [
+        `!\t${job.gitCommit}:${remoteRef}\t[remote rejected] (pre-receive hook declined)\n`,
+        "remote_rejected",
+      ],
+      ["", "push_failed"],
+    ] as const) {
+      const ordinary = await run(catalog, jobFor(catalog, "app"), {
+        pushRefusedWith: porcelain,
+      });
+      expect(ordinary.outcome).toEqual({
+        state: "failed",
+        refusal,
+        remoteUrl: `${github.origin}/acme/app.git`,
+        remoteRef: expect.any(String),
+      });
+    }
   });
 
   test("a request taken up too many times is failed without pushing", async () => {
@@ -858,6 +1017,13 @@ describe("the push's attribution check", () => {
     agentSession: null,
   };
 
+  /** A repository no other test pushed `tip` to: a commit it has is not judged. */
+  async function freshCatalog(name: string) {
+    await github.createRepository("acme", name, { "README.md": "hello\n" });
+    await github.seedBranch("acme", name, "main", chain.base);
+    return catalogOf({ app: appRepository(name) });
+  }
+
   test("a new commit that matches an issued bundle is pushed", async () => {
     const catalog = catalogOf({ app: appRepository() });
     const result = await run(catalog, jobFor(catalog, "app"), {
@@ -867,7 +1033,7 @@ describe("the push's attribution check", () => {
   });
 
   test("a commit with the wrong author is refused with its details and nothing reaches the remote", async () => {
-    const catalog = catalogOf({ app: appRepository() });
+    const catalog = await freshCatalog("wrong-author");
     const job = jobFor(catalog, "app");
     const before = github.gitRequests.filter(
       (request) => request.push && request.method === "POST",
@@ -876,15 +1042,15 @@ describe("the push's attribution check", () => {
     expect(result.outcome).toEqual({
       state: "failed",
       refusal: "attribution_mismatch",
-      remoteUrl: `${github.origin}/acme/app.git`,
+      remoteUrl: `${github.origin}/acme/wrong-author.git`,
       remoteRef: `refs/heads/${job.targetBranch}`,
       mismatches: [
         { commit: chain.tip.commit, problems: ["author", "committer"] },
       ],
     });
-    expect(
-      (await github.refs("acme", "app"))[`refs/heads/${job.targetBranch}`],
-    ).toBeUndefined();
+    expect(await github.refs("acme", "wrong-author")).toEqual({
+      "refs/heads/main": chain.base.commit,
+    });
     expect(
       github.gitRequests.filter(
         (request) => request.push && request.method === "POST",
@@ -933,7 +1099,7 @@ describe("the push's attribution check", () => {
   });
 
   test("a later push is judged on what the target does not hold yet", async () => {
-    const catalog = catalogOf({ app: appRepository() });
+    const catalog = await freshCatalog("later-push");
     const first = jobFor(catalog, "app", { gitCommit: chain.base.commit });
     await run(catalog, first, { bundles: [chain.base], issued: [wrong] });
     // The target holds `base`; only `tip` is new, and `tip` is wrong.

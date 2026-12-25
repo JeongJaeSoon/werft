@@ -1,6 +1,6 @@
 {
-  "id": "f67660bd-e567-45ca-b2bb-8b008eb1678c",
-  "prevId": "cde18bfd-3fef-41ef-938e-a1630292c8df",
+  "id": "c72c8b35-3b3e-4780-b818-608a1e5b2abc",
+  "prevId": "d2c8fcc4-e0b8-42db-a8c1-5a55d1593600",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -4726,6 +4726,12 @@
         "pr_verified_head_sha": {
           "name": "pr_verified_head_sha",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "pr_ended_at": {
+          "name": "pr_ended_at",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         }
@@ -11621,7 +11627,7 @@
           "name": "connection_id",
           "type": "uuid",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
         "key_subject": {
           "name": "key_subject",
@@ -11699,6 +11705,12 @@
         },
         "end_reason": {
           "name": "end_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "identity": {
+          "name": "identity",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -11845,6 +11857,10 @@
         "egress_requests_value_check": {
           "name": "egress_requests_value_check",
           "value": "(\"egress_requests\".\"key_subject\" IS NULL) = (\"egress_requests\".\"key_version\" IS NULL) AND \"egress_requests\".\"port\" BETWEEN 1 AND 65535 AND char_length(\"egress_requests\".\"host\") <= 253 AND octet_length(\"egress_requests\".\"path\") <= 2048"
+        },
+        "egress_requests_identity_check": {
+          "name": "egress_requests_identity_check",
+          "value": "\"egress_requests\".\"identity\" IS NULL OR (\"egress_requests\".\"identity\" = 'github_app' AND \"egress_requests\".\"connection_id\" IS NULL)"
         }
       },
       "isRLSEnabled": false
@@ -27467,7 +27483,7 @@
         },
         "egress_denials_connection_reason_check": {
           "name": "egress_denials_connection_reason_check",
-          "value": "\"egress_denials\".\"connection_reason\" IS NULL OR (\"egress_denials\".\"reason\" IS NULL AND \"egress_denials\".\"connection_reason\" IN ('not_connected', 'foreign_key', 'keyless', 'look_around', 'two_connections', 'place', 'no_key', 'key_unusable'))"
+          "value": "\"egress_denials\".\"connection_reason\" IS NULL OR (\"egress_denials\".\"reason\" IS NULL AND \"egress_denials\".\"connection_reason\" IN ('not_connected', 'foreign_key', 'keyless', 'look_around', 'two_connections', 'place', 'no_key', 'key_unusable', 'github_read_only', 'github_unavailable', 'access_lost', 'budget_spent'))"
         }
       },
       "isRLSEnabled": false
@@ -31565,6 +31581,30 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "approval_started_by": {
+          "name": "approval_started_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "approval_started_at": {
+          "name": "approval_started_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "approved_by": {
+          "name": "approved_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "approved_at": {
+          "name": "approved_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -32375,6 +32415,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "return_to": {
+          "name": "return_to",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -32425,7 +32471,12 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "slack_install_states_return_to_check": {
+          "name": "slack_install_states_return_to_check",
+          "value": "\"slack_install_states\".\"return_to\" IS NULL OR \"slack_install_states\".\"return_to\" IN ('approvals','agent')"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.slack_installations": {
@@ -37236,6 +37287,102 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.agent_pushed_branches": {
+      "name": "agent_pushed_branches",
+      "schema": "",
+      "columns": {
+        "github_repository_id": {
+          "name": "github_repository_id",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "branch": {
+          "name": "branch",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "pushed_at": {
+          "name": "pushed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "merges_open": {
+          "name": "merges_open",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "run_starts_before": {
+          "name": "run_starts_before",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "agent_pushed_branches_pkey": {
+          "name": "agent_pushed_branches_pkey",
+          "columns": [
+            "github_repository_id",
+            "branch"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.deletion_replay": {
+      "name": "deletion_replay",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "boolean",
+          "primaryKey": true,
+          "notNull": true,
+          "default": true
+        },
+        "served_by": {
+          "name": "served_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "written_in": {
+          "name": "written_in",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "replayed_at": {
+          "name": "replayed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "deletion_replay_single_row_check": {
+          "name": "deletion_replay_single_row_check",
+          "value": "\"deletion_replay\".\"id\""
+        }
+      },
       "isRLSEnabled": false
     }
   },

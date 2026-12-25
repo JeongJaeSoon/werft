@@ -21,13 +21,13 @@ import type {
 import {
   bootGeneration,
   DEFAULT_NONCE_TTL_MS,
-  generateLaunchNonce,
   hashWorkerToken,
   launchNonceFingerprint,
   parseExecutionResources,
   readSetting,
   WORKER_LEASE_LOST_END_REASON,
 } from "@werft-ai/platform";
+import { mint, WIRE_VALUES } from "@werft-ai/system";
 import {
   and,
   asc,
@@ -258,7 +258,7 @@ export function createPostgresSchedulerStore(
       ref: ExecutionRef,
       attempt?: number,
     ): Promise<string> {
-      const nonce = generateLaunchNonce();
+      const nonce = mint("launchToken");
       const rotated = await db
         .update(workerLaunches)
         .set({

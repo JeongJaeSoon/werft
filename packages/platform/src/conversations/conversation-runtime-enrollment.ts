@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { mint } from "@werft-ai/system";
 import { hashToken } from "../token-hash.ts";
 import type {
   ConversationRuntimeBearer,
@@ -8,9 +8,6 @@ import type {
   ConversationRuntimeTokenRecord,
   ConversationRuntimeTokenStore,
 } from "./ports/runtime-token-store.ts";
-
-/** What a bearer given to an enrolled runtime starts with. */
-export const CONVERSATION_RUNTIME_TOKEN_PREFIX = "wrt_";
 
 /**
  * How a runtime showed it may enrol. A Pod's service account token, checked,
@@ -88,9 +85,7 @@ export function createConversationRuntimeEnrollment(deps: {
     }): Promise<{ token: string; tokenId: string; seat: string } | null> {
       const seat =
         input.proof.kind === "kubernetes" ? input.proof.seat : input.seat;
-      const text =
-        CONVERSATION_RUNTIME_TOKEN_PREFIX +
-        randomBytes(32).toString("base64url");
+      const text = mint("conversationRuntimeToken");
       const enrolled = await deps.tokens.enroll({
         tokenHash: hashToken(text),
         seat,
@@ -139,14 +134,13 @@ export function createConversationRuntimeEnrollment(deps: {
     /**
      * Whether `runtimeId` is the process the token was given to. Another
      * process using it holds a copy: the token is taken back at once, and the
-     * runtime it was given to enrols again by itself. An env token is any
-     * process's that holds its text.
+     * runtime it was given to enrols again by itself.
      */
     async usedByOwn(
       token: ConversationRuntimeToken & { readonly runtimeId?: string | null },
       runtimeId: string,
     ): Promise<boolean> {
-      if (token.runtimeId == null || token.runtimeId === runtimeId) {
+      if (token.runtimeId === runtimeId) {
         return true;
       }
       const revoked = await deps.tokens.revoke({

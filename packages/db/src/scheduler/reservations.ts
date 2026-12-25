@@ -9,6 +9,7 @@ import type {
   WarmLaunchStore,
 } from "@werft-ai/platform";
 import { imageIdentity, parseExecutionResources } from "@werft-ai/platform";
+import { WIRE_VALUES } from "@werft-ai/system";
 import { and, asc, desc, eq, isNull, max, sql } from "drizzle-orm";
 import { DB_NOW, dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
@@ -238,7 +239,7 @@ export function reservationStore(
         if ((capacity?.count ?? 0) >= input.slotLimit) return null;
         return reserveFor(tx, input, budget, async (session) => {
           const intent = {
-            executionId: `exec-${randomUUID()}`,
+            executionId: `${WIRE_VALUES.executionId.prefix}${randomUUID()}`,
             generation: session.generation,
             image: input.image,
             operationId: randomUUID(),

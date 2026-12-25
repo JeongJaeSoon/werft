@@ -26,6 +26,8 @@ import {
   apiConnectionStandIn,
   callerFor,
   createWorkerGateway,
+  type GitHubGate,
+  githubStandIn,
   hashToken,
   SecretKey,
   type SessionPlaceObserver,
@@ -157,12 +159,14 @@ const listener = (
   logger = recordingLogger().logger,
   secretKey?: SecretKey,
   observePlace: SessionPlaceObserver = { observe: async () => undefined },
+  github: Pick<GitHubGate, "sessionGrant"> = {},
 ) =>
   routeEgressReports(
     {
       db,
       logger,
       observePlace,
+      github,
       secretKey,
       token: BEARER,
       installationHosts: async () => [],
@@ -731,6 +735,113 @@ describe("an API connection's requests on the authorizer's listener (PGlite)", (
     );
     expect(response.status).toBe(503);
     expect(await response.text()).not.toContain(value);
+  });
+});
+
+describe("a session's own requests to GitHub's API on the authorizer's listener (PGlite)", () => {
+  test("[보안] the listener as wired swaps the stand-in for the gate's token, records the App's name, and stops with GitHub off", async () => {
+    const secretKey = SecretKey.fromHex(
+      randomBytes(32).toString("hex"),
+      "test",
+    );
+    const { sessionId } = await forwarding();
+    await db.update(schema.agents).set({ githubEnabled: true });
+    const { value: appToken } = await connected(sessionId, secretKey);
+    const asked: unknown[] = [];
+    const { logger, records } = recordingLogger();
+    const serve = listener(logger, secretKey, undefined, {
+      sessionGrant: async (session, wanted) => {
+        asked.push([session, wanted]);
+        return {
+          repositoryIds: ["sample-app"],
+          permissions: { contents: "read" },
+          credential: { username: "x-access-token", password: appToken },
+        };
+      },
+    });
+    const opened = await serve(
+      ask("api.github.com", ["entry-rules", "api-connections"]),
+    );
+    expect(await opened.json()).toMatchObject({
+      decision: "allow",
+      connection: { headers: ["authorization"] },
+    });
+    const named: string[] = [];
+    const read = async (authorization: string) => {
+      const response = await serve(
+        post("/connection-request", {
+          token: WORKER_TOKEN,
+          host: "api.github.com",
+          port: 443,
+          client: "10.0.3.2",
+          methods: ["GET"],
+          path: "/repos/acme/app",
+          raw_path: "/repos/acme/app",
+          recorded_path: "/repos/acme/app",
+          headers: { authorization },
+        }),
+      );
+      const { request_id, ...answer } = (await response.json()) as {
+        request_id?: string;
+      };
+      if (request_id !== undefined) named.push(request_id);
+      return answer;
+    };
+    const standIn = `token ${githubStandIn(secretKey, sessionId)}`;
+    const pasted = `token not-a-real-pat-${crypto.randomUUID()}`;
+    expect(await read(standIn)).toEqual({
+      decision: "allow",
+      headers: { authorization: `Bearer ${appToken}` },
+    });
+    expect(await read(pasted)).toEqual({ decision: "allow", headers: {} });
+    expect(asked).toEqual([[sessionId, { owner: "acme", name: "app" }]]);
+    const rows = await db
+      .select()
+      .from(egressRequests)
+      .orderBy(egressRequests.allowedAt);
+    expect(rows).toMatchObject([
+      { identity: "github_app", connectionId: null, keySubject: null },
+      { identity: null, connectionId: null, keySubject: null },
+    ]);
+    expect(rows[0]?.turnId).not.toBeNull();
+    const kept = JSON.stringify([rows, records]);
+    expect(kept).not.toContain(appToken);
+    expect(kept).not.toContain(pasted);
+
+    // The proxy tells how each ended under the id its answer named.
+    expect(named).toEqual(rows.map((row) => row.id));
+    const told = await serve(
+      post("/egress-request-ends", {
+        ends: named.map((request_id, index) => ({
+          request_id,
+          status: index === 0 ? 200 : 404,
+          bytes_sent: 10,
+          bytes_received: 20,
+          end_reason: "done",
+          age_ms: 0,
+        })),
+      }),
+    );
+    expect(told.status).toBe(204);
+    expect(
+      await db
+        .select({
+          identity: egressRequests.identity,
+          status: egressRequests.status,
+        })
+        .from(egressRequests)
+        .orderBy(egressRequests.allowedAt),
+    ).toEqual([
+      { identity: "github_app", status: 200 },
+      { identity: null, status: 404 },
+    ]);
+
+    await db.update(schema.agents).set({ githubEnabled: false });
+    expect(await read(standIn)).toEqual({
+      decision: "deny",
+      reason: "not_connected",
+    });
+    expect(asked).toHaveLength(1);
   });
 });
 

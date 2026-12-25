@@ -1054,7 +1054,11 @@ export async function startFakeGitHub(
             input.state === "closed" ? now().toISOString() : null;
         }
       }
-      return Response.json(pullJson(pull));
+      return Response.json({
+        ...pullJson(pull),
+        mergeable: pull.state === "open" ? true : null,
+        mergeable_state: pull.state === "open" ? "clean" : "unknown",
+      });
     }
     const comments = /^\/issues\/(\d+)\/comments$/.exec(rest);
     const commenting = can("pull_requests", "write") || can("issues", "write");
@@ -1343,7 +1347,12 @@ export async function startFakeGitHub(
         (entry) => entry.number === Number(mergeAsync[1]),
       );
       if (pull === undefined) return notFound();
-      if (!can("pull_requests", method === "PUT" ? "write" : "read")) {
+      // A merge writes the base branch, not the pull request.
+      if (
+        !(method === "PUT"
+          ? can("contents", "write")
+          : can("pull_requests", "read"))
+      ) {
         return forbidden();
       }
       const mergedAnswer = {

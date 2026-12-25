@@ -5,6 +5,7 @@ import {
   parseExecutionResources,
   WARM_BOOT_GENERATION,
 } from "@werft-ai/platform";
+import { WIRE_VALUES } from "@werft-ai/system";
 import { and, asc, eq, isNull, type SQL, sql } from "drizzle-orm";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
@@ -126,7 +127,7 @@ export function warmLaunchStore(
           return null;
         }
         const launch = {
-          executionId: `exec-${randomUUID()}`,
+          executionId: `${WIRE_VALUES.executionId.prefix}${randomUUID()}`,
           operationId: randomUUID(),
           image: input.image,
           resources: parseExecutionResources(input.resources),
