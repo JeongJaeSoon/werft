@@ -4,10 +4,9 @@ import {
   createStarterQuestionsPass,
   type SessionCatalog,
 } from "@werft-ai/platform";
-import { installedRuntimeKinds } from "../api/catalog-config.ts";
 import type { SlackAppService } from "./chat-slack.ts";
 import { wireConversationCallExecutor } from "./conversation-calls.ts";
-import { m1ReleaseOf } from "./m1-judgments.ts";
+import { activeM1Release } from "./m1-judgments.ts";
 import type { Param } from "./slack-shared.ts";
 
 /** How long a changed introduction waits at most before Slack is sent it. */
@@ -29,17 +28,7 @@ export function startStarterQuestions(deps: {
   const { egressUrl } = deps;
   const pass = createStarterQuestionsPass({
     store: createPostgresStarterQuestions(deps.db),
-    async release({ workspaceId, agentId }) {
-      const agent = await deps.agents.get(workspaceId, agentId);
-      return agent?.active_release
-        ? m1ReleaseOf(
-            deps.catalog,
-            agent.active_release,
-            agent.versions,
-            installedRuntimeKinds,
-          )
-        : { outcome: "no_active_release" };
-    },
+    release: activeM1Release(deps),
     executor:
       egressUrl === null
         ? null

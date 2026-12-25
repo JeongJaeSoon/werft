@@ -65,7 +65,6 @@ import {
   createPostgresSlackAppApprovalStore,
   createPostgresSlackConfigTokenStore,
   createPostgresSlackGuestSetting,
-  createPostgresSlackInboundEventStore,
   createPostgresSlackOutboxStore,
   createPostgresSlackSettingsStore,
   createPostgresSurfaceBindingStore,
@@ -119,7 +118,6 @@ import {
   createApiKeyService,
   createCatalogRegistry,
   createConversationRuntimeTurns,
-  createDecisionsClient,
   createExtensionBundleService,
   createGitHubAppService,
   createGitHubMcpServer,
@@ -171,6 +169,7 @@ import { isObjectStoreUnreachable } from "@werft-ai/storage";
 import { requiredDatabaseUrl } from "../database-url.ts";
 import { apiInstallationProfile } from "../installation-profile.ts";
 import { onStopSignals } from "../role-start.ts";
+import { lunaThrough } from "../wiring/achievement-luna.ts";
 import { wireAttachmentConfiguration } from "../wiring/attachment-configuration.ts";
 import { wireAuthorization } from "../wiring/authorization.ts";
 import { wireChannelReads } from "../wiring/channel-reading.ts";
@@ -853,11 +852,7 @@ const slackInstructionsHead = createInstructionsHeadService({
 const linkedAccounts = createLinkedAccountService({
   authorization,
   store: createPostgresLinkedAccountStore(db),
-  changed: slackHomeTabs({
-    db,
-    inbox: createPostgresSlackInboundEventStore(db),
-    logger,
-  }).redrawAll,
+  changed: slackHomeTabs({ db, logger }).redrawAll,
 });
 const slackIssuer = slackIssuerFrom(process.env);
 const { api: slackConfigApi, tokens: slackConfigTokens } = wireSlackConfig({
@@ -1596,18 +1591,10 @@ const achievementJudge = createAchievementJudge({
   outputs: checkpoints.outputs,
   logger,
   models: judgeConnections,
-  ...(judgeEgressUrl === null
-    ? {}
-    : {
-        luna: {
-          connections: judgeConnections,
-          tokens: judgmentEgress,
-          decisions: createDecisionsClient({
-            egressUrl: judgeEgressUrl,
-            http: oneHostOutbound(judgeEgressUrl, { private: true }),
-          }),
-        },
-      }),
+  ...lunaThrough(judgeEgressUrl, {
+    connections: judgeConnections,
+    tokens: judgmentEgress,
+  }),
 }).start();
 // What starts a task proposal, for a reply M1 read so and for a press.
 const proposalStarts = {
@@ -1616,6 +1603,7 @@ const proposalStarts = {
   authorization,
   agents: slackIdentityStore,
   bindings: surfaceBindingStore,
+  channelMembers: slackChannelMembers,
   sessions,
   outbox: createPostgresSlackOutboxStore(db),
   consoleOrigin,
@@ -1626,28 +1614,19 @@ const conversationRuntime = runtimeCanEnroll();
 const conversationTurnNotifier = conversationRuntime
   ? startConversationTurnNotifier(databaseUrl, db, logger)
   : undefined;
+const judging = { db, agents: agentStore, catalog, logger };
 // M1 judges unmentioned Slack posts; without it they wait for the disk's floor.
 const m1Judgments =
   judgeEgressUrl === null
     ? undefined
     : wireM1JudgmentRunner({
-        db,
+        ...judging,
         secretKey,
-        agents: agentStore,
-        catalog,
         egressUrl: judgeEgressUrl,
-        logger,
         proposals: proposalStarts,
         wakeup: conversationTurnNotifier,
       }).start();
-startStarterQuestions({
-  db,
-  agents: agentStore,
-  catalog,
-  egressUrl: judgeEgressUrl,
-  slackApps,
-  logger,
-});
+startStarterQuestions({ ...judging, egressUrl: judgeEgressUrl, slackApps });
 const interrupts = createInterruptService({
   authorization,
   store: createPostgresTurnInterrupts(db, { logger }),
@@ -1778,21 +1757,16 @@ const conversationTurnQueue = turnQueueOn(db);
 const conversationReadToolStore = createPostgresConversationReadToolStore(db);
 const conversationReads = wireConversationReads({
   ...slackReads,
+  ...proposalStarts,
   store: conversationReadToolStore,
-  authorization,
-  agents: slackIdentityStore,
-  bindings: surfaceBindingStore,
   slack: slackBotApi,
-  botApi: slackBotApi,
   threads: slackThreads,
   door: slackChannelMembers,
-  channelMembers: slackChannelMembers,
   events: sessionReader,
   gate: github,
   sharing: slackChannelKinds,
   catalog,
   channels: channelReads,
-  consoleOrigin,
 });
 const agentMemory = createMemoryService(
   createPostgresMemoryStore(db, deletionRecords),
@@ -2107,7 +2081,6 @@ const slackPresses = wireSlackPresses({
   ...slackReads,
   ...proposalStarts,
   sharing: slackChannelKinds,
-  channelMembers: slackChannelMembers,
   githubOAuth,
   signingSecrets: slackSigningSecrets,
   gate: slackEventsGateOf(installationConfig),

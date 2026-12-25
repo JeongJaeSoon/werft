@@ -8,7 +8,6 @@ import {
   createPostgresLinkedAccountStore,
   createPostgresPendingRequests,
   createPostgresSlackHomePlaces,
-  createPostgresSlackInboundEventStore,
   createPostgresSlackOutboxStore,
   departedMembers,
   openTurnsSince,
@@ -21,7 +20,6 @@ import {
   type GitHubOAuthStore,
   type SecretKey,
   type SessionService,
-  type SurfaceInboundEventStore,
   type SurfaceProgressLink,
   wouldAllow,
 } from "@werft-ai/platform";
@@ -62,7 +60,6 @@ const placeOf = (channelId: string | undefined): HomePlace =>
 export function slackHome(
   deps: ScheduledWorkDeps & {
     sessions: Pick<SessionService, "listSessions">;
-    inbox: Pick<SurfaceInboundEventStore, "record">;
     /** Whether the workspace is set up to link GitHub accounts. */
     githubOAuth: Pick<GitHubOAuthStore, "client">;
     consoleOrigin: string | null;
@@ -323,12 +320,11 @@ export function slackHome(
 
 /** The Home tab of the slack role, which draws it, over its own stores. */
 export const slackRoleHome = (
-  deps: Omit<HomeDeps, "inbox" | "githubOAuth"> & {
+  deps: Omit<HomeDeps, "githubOAuth"> & {
     secretKey: SecretKey | null;
   },
 ) =>
   slackHome({
     ...deps,
-    inbox: createPostgresSlackInboundEventStore(deps.db),
     githubOAuth: createPostgresGitHubOAuthStore(deps.db, deps.secretKey),
   });

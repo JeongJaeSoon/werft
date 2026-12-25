@@ -90,7 +90,6 @@ function wired() {
       ...deps,
       // No session is stopped here.
       sessions: {} as never,
-      inbox: schema.createPostgresSlackInboundEventStore(db),
       githubOAuth: { client: async () => null },
     }),
     pauser: slackRoutinePauser(slack),

@@ -756,9 +756,6 @@ export interface SlackInteractionsStageDeps {
 export function wireSlackInteractions(deps: SlackInteractionsStageDeps) {
   const { secrets } = deps;
   const links = createPostgresLinkedAccountStore(deps.db);
-  const inbox = inboxWithRequestTrace(
-    createPostgresSlackInboundEventStore(deps.db),
-  );
   return createSlackInteractionService({
     signingSecrets: deps.signingSecrets,
     gate: deps.gate,
@@ -777,10 +774,12 @@ export function wireSlackInteractions(deps: SlackInteractionsStageDeps) {
     listen: slackListenChanger({ ...deps, links }),
     waits: slackWaitTurner({ ...deps, links }),
     rearm: slackWaitRearmer({ ...deps, links }),
-    home: slackHome({ ...deps, inbox }),
+    home: slackHome(deps),
     emoji: {
       asks: createPostgresSlackEmojiStore(deps.db),
-      inbox,
+      inbox: inboxWithRequestTrace(
+        createPostgresSlackInboundEventStore(deps.db),
+      ),
       answer: deps.answerPress,
       slack: deps.botApi,
     },

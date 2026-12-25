@@ -1,7 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { createPostgresSlackHomePlaces, type Database } from "@werft-ai/db";
+import {
+  createPostgresSlackHomePlaces,
+  createPostgresSlackInboundEventStore,
+  type Database,
+} from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
-import { messageOf, type SurfaceInboundEventStore } from "@werft-ai/platform";
+import { messageOf } from "@werft-ai/platform";
 import type { HomeAt } from "./chat-slack.ts";
 
 /**
@@ -12,10 +16,10 @@ import type { HomeAt } from "./chat-slack.ts";
  */
 export function slackHomeTabs(deps: {
   db: Database;
-  inbox: Pick<SurfaceInboundEventStore, "record">;
   logger: Pick<StructuredLogger, "warn">;
 }) {
   const places = createPostgresSlackHomePlaces(deps.db);
+  const inbox = createPostgresSlackInboundEventStore(deps.db);
   const missed = (error: unknown, fields: Record<string, unknown>) =>
     deps.logger.warn("Slack Home tab not drawn again", {
       ...fields,
@@ -24,7 +28,7 @@ export function slackHomeTabs(deps: {
 
   async function redraw(at: HomeAt): Promise<void> {
     try {
-      await deps.inbox.record({
+      await inbox.record({
         workspaceId: at.workspaceId,
         agentId: at.agentId,
         slackAppId: at.slackAppId,

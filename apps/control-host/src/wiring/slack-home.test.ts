@@ -56,7 +56,6 @@ const homeWith = (followUps?: "record" | "on", github = false) => {
     authorization: services.authorization,
     sessions: services.sessions,
     channelMembers: services.channelMembers,
-    inbox: schema.createPostgresSlackInboundEventStore(db),
     githubOAuth: { client: async () => (github ? ({} as never) : null) },
     consoleOrigin: CONSOLE,
     logger,
