@@ -200,6 +200,25 @@ test("the primary owner is not told of their own hiding, and its person learns w
   expect(Asker).toMatchObject([["conversation_hidden_yours", { place: "dm" }]]);
 });
 
+test("the admin who hides and the primary owner are not told again for having spoken there", async () => {
+  const at = ts();
+  await hidingThread(db, world, at, world.admin);
+  const theirs = await hidingThread(
+    db,
+    await besideAgent(db, world),
+    at,
+    world.primaryOwner,
+  );
+  await store.hide({
+    ...actIn(world, world.admin),
+    ref: { by: "id", id: theirs.sessionId },
+    reason: "other",
+    keep: [],
+  });
+  expect(await told()).toMatchObject({ Owner: [["conversation_hidden", {}]] });
+  expect(Object.keys(await told())).toEqual(["Owner"]);
+});
+
 test("[보안] somebody else's private session is not named to who only wrote in the thread", async () => {
   const at = ts();
   const theirs = await hidingThread(db, world, at, await member("Other"));
