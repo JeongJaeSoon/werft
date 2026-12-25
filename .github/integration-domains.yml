@@ -548,6 +548,7 @@ domains:
       - tests/ci-plan.
       - tests/ci-reuse.
       - tests/compat/upgrade-order.
+      - tests/conversation-turn-trace.
       - tests/ci-static-checks.
       - tests/image-cache-to.
       - tests/install-rehearsal.
