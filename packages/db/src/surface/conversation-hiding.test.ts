@@ -26,6 +26,7 @@ import {
   besideAgent,
   copyOf,
   HIDING_CHANNEL,
+  HIDING_TEAM,
   type HidingWorld,
   hidingDm,
   hidingThread,
@@ -49,6 +50,8 @@ import {
 } from "../testing/spec-pins.ts";
 import { createPostgresConversationHiding } from "./conversation-hiding.ts";
 import { sessionHeld } from "./emergency-stop-hold.ts";
+import { createPostgresSlackFinishTells } from "./slack-finish-tells.ts";
+import { slackRequestMarksDue } from "./slack-request-marks.ts";
 
 let client: PGlite;
 let db: Database;
@@ -224,6 +227,63 @@ describe("what was still to run", () => {
     await store.restore({ ...actIn(world, world.admin), hiddenId });
     expect(await state()).toEqual(stopped);
     expect(await sessionHeld(db, mine.sessionId)).toBe(false);
+  });
+
+  test("an answer being prepared is given up for good", async () => {
+    const at = thread();
+    const mine = await hidingThread(db, world, at);
+    const judgmentId = randomUUID();
+    await db.transaction(async (tx) => {
+      await tx.execute(sql`SET LOCAL session_replication_role = replica`);
+      await tx.execute(sql`
+        INSERT INTO conversation_judgments (id, workspace_id, agent_id,
+          slack_team_id, slack_channel_id, conversation_id, grade, refs,
+          target_ts, prompt_version, outcome, decision, reason, judged_at,
+          turn_id, answer_due_at)
+        SELECT ${judgmentId}::uuid, ct.workspace_id, ct.agent_id,
+          ${HIDING_TEAM}, ${HIDING_CHANNEL}, ct.conversation_id, 'buffer_m1',
+          ARRAY[${at}], ${at}, 1, 'judged', 'speak', 'needs_agent', now(),
+          ct.id, now()
+        FROM conversation_turns ct WHERE ct.id = ${mine.turnId}::uuid`);
+    });
+    const { hiddenId } = await hide(byId(mine.sessionId));
+    const due = () =>
+      one(sql`
+        SELECT answer_resume, answer_due_at FROM conversation_judgments
+        WHERE id = ${judgmentId}::uuid`);
+    const stopped = { answer_resume: "stopped", answer_due_at: null };
+    expect(await due()).toEqual(stopped);
+    await store.restore({ ...actIn(world, world.admin), hiddenId });
+    expect(await due()).toEqual(stopped);
+  });
+
+  test("the emoji on its message is taken off, and nobody is told that its work ended", async () => {
+    const at = thread();
+    const mine = await hidingThread(db, world, at);
+    const { workspaceId, agentId, installationId } = world;
+    const place = sql`${workspaceId}::uuid, ${agentId}::uuid`;
+    await db.execute(sql`
+      INSERT INTO conversation_engagements (workspace_id, agent_id, team_id,
+        channel_id, ts, kind, conversation_turn_id)
+      VALUES (${place}, ${HIDING_TEAM}, ${HIDING_CHANNEL}, ${at}, 'mention',
+        ${mine.turnId}::uuid)
+      ON CONFLICT DO NOTHING`);
+    await db.execute(sql`
+      INSERT INTO slack_request_marks (workspace_id, agent_id,
+        installation_id, team_id, channel_id, ts, ask_ts, shown, placed)
+      VALUES (${place}, ${installationId}::uuid, ${HIDING_TEAM},
+        ${HIDING_CHANNEL}, ${at}, ${at}, 'eyes', '{eyes}')`);
+    await db.execute(sql`
+      INSERT INTO slack_finish_tells (workspace_id, agent_id, team_id,
+        channel_id, ts, slack_user_id)
+      VALUES (${place}, ${HIDING_TEAM}, ${HIDING_CHANNEL}, ${at}, 'U0A')`);
+    await hide(byId(mine.sessionId));
+    expect(await slackRequestMarksDue(db, 10)).toMatchObject([
+      { ts: at, wanted: "none", final: true },
+    ]);
+    expect(await createPostgresSlackFinishTells(db).due(10)).toMatchObject([
+      { ts: at, done: false },
+    ]);
   });
 
   test("a session being closed stops its turn at once, and closes as asked", async () => {

@@ -46,7 +46,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
     "state turn_nonce turn_ciphertext outcome priority_class requester_kind requester_id search_pass",
   conversation_turn_repository_reads: "repository -path commit_sha",
   conversation_turns:
-    "requester_kind requester_id -input_text -decision_reason -answer_text sources release_id limit_reached limit_reached_by -task_draft slack_subject task_effect end_reason end_detail trace_context -routine_draft",
+    "requester_kind requester_id -input_text -decision_reason -answer_text sources release_id limit_reached limit_reached_by given_up_by -task_draft slack_subject task_effect end_reason end_detail trace_context -routine_draft",
   conversations: "team_id channel_id channel_state channel_name",
   hidden_conversations:
     "slack_team_id slack_channel_id slack_thread_ts state reason delete_reason",
@@ -64,13 +64,16 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   judgment_channel_tallies: "slack_team_id slack_channel_id",
   mention_thread_statuses: "team_id channel_id thread_ts",
   slack_inbound_events:
-    "team_id app_id event_id event_type event_subtype drop_reason -payload conversation_key drop_fields trace_context",
+    "team_id app_id event_id event_type event_subtype drop_reason -payload author_user_id conversation_key drop_fields trace_context",
+  slack_emoji_asks: "team_id channel_id post_ts ts",
+  slack_finish_tells: "team_id channel_id ts slack_user_id",
   // Names, until it is sent.
   slack_member_notices:
     "source_key kind slack_user_id facts slack_ts error_code",
   slack_outbox:
     "channel_id thread_ts slack_user_id -body dedupe_key slack_ts error_code settle_rendered settle_error sources progress_key progress_ts",
-  slack_post_authors: "team_id channel_id ts author_kind author_id",
+  slack_post_authors: "team_id channel_id ts author_kind author_id -files",
+  slack_request_marks: "team_id channel_id ts ask_ts shown placed",
   slack_thread_bot_turns:
     "team_id channel_id thread_ts counted_turns human_ts stop_turn",
   slack_thread_status: "sent_status disabled_reason",
@@ -89,9 +92,9 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   achievement_judgment_usage: "exchange_id",
   achievement_judgments:
     "owner_id rules -evidence_ids input_digest backend connection_id error_code token_hash",
-  // Its note goes as it ends, and a conversation deleted waits for nothing.
+  // Its note goes as it ends, or with a deletion where a restart ended it.
   agent_waits:
-    "repository_id slack_thread_key baseline -note asked_by_kind asked_by_id failure_shapes held_reason end_reason +push_branch",
+    "repository_id slack_thread_key baseline -note asked_by_kind asked_by_id failure_shapes held_reason end_reason +push_branch source_ts asker_root",
   attempts:
     "id execution_id state -end_reason model agent_release_id image_packages_digest egress_ca_fingerprints",
   inbound_events: "dedupe_key target_kind origin_ref facts payload reason",

@@ -88,6 +88,7 @@ import {
   sessionsOfPlace,
   topicsAt,
 } from "./hiding-places.ts";
+import { giveUpAnswers } from "./m1-judgments.ts";
 
 // Hiding a conversation, bringing it back, and what its owner asks of the
 // admins. Nothing of the conversation is written or deleted here but what
@@ -265,6 +266,13 @@ async function withdraw(
     ...row,
     id,
     workspaceId: place.workspaceId,
+  await giveUpAnswers(
+    tx,
+    sql`(j.input_id IN (SELECT i.id FROM conversation_inputs i
+        WHERE i.topic_id IN (${topics}))
+      OR j.turn_id IN (SELECT ct.id FROM conversation_turns ct
+        WHERE ct.topic_id IN (${topics})))`,
+  );
     thread: place.thread,
     at: now,
   });

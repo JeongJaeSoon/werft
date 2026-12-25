@@ -42,7 +42,8 @@ const HIDDEN_THREAD_LINE_KEY = "thread_notice:hidden_thread:";
 
 /**
  * Whether outbox row `row` is of work an admin hid: its session's, one to a
- * hidden thread, or a look-around's telling of a post there.
+ * hidden thread, one that says such work ended, or a look-around's telling of
+ * a post there.
  */
 export const postOfHidden = (row: SQL): SQL => sql`(
   NOT starts_with(${row}.dedupe_key, ${HIDDEN_THREAD_LINE_KEY})
@@ -61,6 +62,7 @@ export const postOfHidden = (row: SQL): SQL => sql`(
       WHEN 'look_around_post' THEN EXISTS (SELECT 1 FROM task_proposals p
         WHERE p.routine_run_id = split_part(${row}.dedupe_key, ':', 2)::uuid
           AND ${proposalOfHidden()})
+      WHEN 'finish_dm' THEN ${sessionHiddenByAdmin(sql`(${row}.body #>> '{finished,session_id}')::uuid`)}
       ELSE false END))`;
 
 /**

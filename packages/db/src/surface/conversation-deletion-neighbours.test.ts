@@ -14,6 +14,7 @@ import {
   actIn,
   besideAgent,
   copyOf,
+  HIDING_CHANNEL,
   HIDING_TEAM,
   type HidingTopic,
   type HidingWorld,
@@ -111,6 +112,12 @@ test("deleting a conversation changes no row of its neighbours", async () => {
     const word = randomUUID();
     const mine = await hidingThread(db, world, ts);
     await putWords(db, world, mine, word, { threadTs: ts, besideTs: other });
+    // Its session was opened from a post of the other thread as well.
+    await db.execute(sql`
+      UPDATE turns SET sources = jsonb_build_object('direct',
+        jsonb_build_array(jsonb_build_object('team_id', ${HIDING_TEAM}::text,
+          'channel_id', ${HIDING_CHANNEL}::text, 'ts', ${other}::text)))
+      WHERE session_id = ${mine.sessionId}::uuid`);
     // The same thread by another agent is the conversation's too.
     const second = await besideAgent(db, world);
     const theirs = await hidingThread(db, second, ts);

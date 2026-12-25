@@ -100,6 +100,14 @@ export async function putWords(
       'acme/app', 1, ${word}, 'waiting', 'user', ${randomUUID()},
       now() + interval '1 day')`);
   await run(sql`
+    INSERT INTO agent_waits (id, workspace_id, agent_id, session_id,
+      armed_turn_sequence, target_kind, repository_id, pull_request_number,
+      note, state, asked_by_kind, asked_by_id, expires_at, end_reason,
+      ended_at)
+    VALUES (gen_random_uuid(), ${own}, ${sessionId}::uuid, 1, 'pr_merged',
+      'acme/app', 2, ${word}, 'ended', 'user', ${randomUUID()},
+      now() + interval '1 day', 'restarted', now())`);
+  await run(sql`
     INSERT INTO session_forks (id, owner_id, request_key, source_session_id,
       source_revision, source_manifest_ref, source_manifest_sha256,
       source_manifest_version, first_input, requested_by)
@@ -159,6 +167,13 @@ export async function putWords(
       requester_id, body, buffer_expires_at)
     VALUES (gen_random_uuid(), ${own}, ${topicId}::uuid, 2, ${place},
       ${threadTs}, 'slack_user', 'U0A', ${word}, now() + interval '1 day')`);
+  await run(sql`
+    INSERT INTO slack_post_authors (workspace_id, team_id, channel_id, ts,
+      author_kind, author_id, files)
+    VALUES (${world.workspaceId}::uuid, ${place}, ${threadTs}, 'slack_user',
+      'U0A', ${JSON.stringify([{ id: "F0A", name: `${word}.pdf` }])}::jsonb)
+    ON CONFLICT (workspace_id, team_id, channel_id, ts)
+      DO UPDATE SET files = excluded.files`);
   await run(sql`
     INSERT INTO conversation_follow_ups (id, workspace_id, agent_id,
       conversation_id, topic_id, armed_turn_id, asked_by_kind, asked_by_id,

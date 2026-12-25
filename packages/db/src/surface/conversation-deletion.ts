@@ -3,7 +3,7 @@ import type {
   ConversationWithdrawalRecord,
   DeletionRecords,
 } from "@werft-ai/platform";
-import { sql } from "drizzle-orm";
+import { type SQL, sql } from "drizzle-orm";
 import { transactionWithBindingRetry } from "../control-shared.ts";
 import {
   advanceHiddenDeletion,
@@ -29,6 +29,7 @@ import {
   lockSessionForControl,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { forgetNotesOf } from "../waits/index.ts";
 import { clearIntroductions } from "./channel-introductions.ts";
 import {
   hiddenWith,
@@ -138,6 +139,7 @@ async function deleteContents(
     UPDATE slack_outbox SET held_for_input_id = NULL, body = '{"text": ""}'::jsonb
     WHERE held_for_input_id IN ${inputs}`);
   await deleteTopicContents(tx, topics, sessionIds);
+  await forgetNotesOf(tx, sessionIds);
   await emptyAchievementsOf(tx, sessionIds);
   await forgetUntakenOf(tx, sessionIds);
 }
@@ -180,6 +182,49 @@ export function createPostgresConversationDeletion(
         }),
       );
       return true;
+    });
+
+  /**
+   * Forgets what the files on the thread's posts are called. A post says no
+   * thread, so it is known by what took it in, and before the purge empties
+   * the turns of the sessions; one of another thread that a session was
+   * opened from is that thread's.
+   */
+  const forgetFileNames = (workspaceId: string, hiddenId: string) =>
+    db.transaction(async (tx) => {
+      const row = await lockedHidden(tx, workspaceId, hiddenId);
+      if (row?.state !== "deleting") return;
+      const place = placeOfHidden(workspaceId, row);
+      if (place.thread === null) return;
+      const { teamId, channelId, threadTs } = place.thread;
+      const topics = topicsAt(place);
+      const named = (sources: SQL) => sql`${sources} -> 'direct' @>
+        jsonb_build_array(jsonb_build_object('team_id', p.team_id,
+          'channel_id', p.channel_id, 'ts', p.ts))`;
+      await tx.execute(sql`
+        UPDATE slack_post_authors p SET files = NULL
+        WHERE p.workspace_id = ${workspaceId}::uuid AND p.team_id = ${teamId}
+          AND p.channel_id = ${channelId} AND p.files IS NOT NULL
+          AND (p.ts = ${threadTs}
+            OR EXISTS (SELECT 1 FROM conversation_inputs i
+              WHERE i.topic_id IN (${topics}) AND i.slack_ts = p.ts)
+            OR EXISTS (SELECT 1 FROM conversation_turns ct
+              WHERE ct.topic_id IN (${topics}) AND ${named(sql`ct.sources`)})
+            OR EXISTS (SELECT 1 FROM hidden_sessions hs
+              JOIN turns t ON t.session_id = hs.session_id
+              WHERE hs.hidden_id = ${hiddenId}::uuid
+                AND ${named(sql`t.sources`)})
+              AND NOT EXISTS (SELECT 1 FROM conversation_topics tp
+                WHERE tp.workspace_id = p.workspace_id
+                  AND tp.slack_team_id = p.team_id
+                  AND tp.slack_channel_id = p.channel_id
+                  AND tp.slack_thread_ts <> ${threadTs}
+                  AND (tp.slack_thread_ts = p.ts
+                    OR EXISTS (SELECT 1 FROM conversation_inputs i
+                      WHERE i.topic_id = tp.id AND i.slack_ts = p.ts)
+                    OR EXISTS (SELECT 1 FROM conversation_turns ct
+                      WHERE ct.topic_id = tp.id
+                        AND ${named(sql`ct.sources`)}))))`);
     });
 
   const handOver = (sessionId: string) =>
@@ -261,6 +306,7 @@ export function createPostgresConversationDeletion(
       for (const { id, workspace_id: workspaceId } of due) {
         try {
           if (!(await begin(workspaceId, id))) continue;
+          await forgetFileNames(workspaceId, id);
           for (const session of await sessionsOf(db, id)) {
             if (session.state !== "purging" && session.state !== "purged") {
               await handOver(session.id);
