@@ -11,7 +11,7 @@ import * as schema from "./schema.ts";
 import { seedLoginProvider } from "./testing/login-provider.ts";
 import { migrationsThrough } from "./testing/migrations-through.ts";
 
-// By name: db:restack renumbers the migration and not this file.
+// By name: the time before it may still change while the branch is open.
 const TAG =
   readJournal(MIGRATIONS_FOLDER).find((entry) =>
     entry.tag.endsWith("_login_methods_confirmed"),
