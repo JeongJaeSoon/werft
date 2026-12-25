@@ -160,6 +160,15 @@ SDK が上がるとイメージ搭載のランタイムバージョンが変わ�
 - 前の migrate が範囲外のため移せずに止めた値は、このリリースでも止まったままです。コンソールで値を保存すると解けます。
 - 値が残っていると、migrate のログに `Ignored removed settings: <名前>` が残ります。Compose の env と Helm の `config.limits`・`api.extraEnv`・`slack.extraEnv`・`slack.inputHoldSec` から消します。`v0.6.15` 以降の版へ戻しても保存した値がそのまま使われるため、入れ直しません。
 
+<a id="에이전트-설정의-api-이름과-api의-db-연결-수가-바뀌는-릴리스" />
+#### エージェント設定の API 名と api の DB 接続数が変わるリリース
+
+- **api を web より先に上げます。** 新しいコンソールは新しい名前だけを読むので、前の版の api の前ではエージェントの設定が空に見えます。
+- **API を呼び出すプログラムを直します。** セッションを作るプログラムは `agent_id` を送ります。応答には、このリリースの間だけ前の名前も一緒に入ります。名前の対応表は [CHANGELOG](https://github.com/JeongJaeSoon/werft/blob/main/CHANGELOG.md) にあります。
+- `GET`・`PUT /v1/teams/{team_id}/budget-limit` はなくなります。予算はエージェントごとに決めます（[エージェントの月予算](/usage-and-limits)）。
+- `max_connections` が 100 より大きいと、混み合ったときに api が開く DB 接続が前より増えることがあります。DB サーバーをほかのアプリと一緒に使っている場合は、先に [api プールの式](/run-server/self-hosting/reference/database)を確認します。
+- `v0.6.18` に戻すことができます。戻す前に、新しい名前だけを読むプログラムを前の名前に直します。
+
 <a id="v0617-다음-판으로-올릴-때" />
 ### `v0.6.17` より後の版へ上げるとき
 

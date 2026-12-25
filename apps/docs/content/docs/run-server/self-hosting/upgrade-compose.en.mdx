@@ -160,6 +160,15 @@ From this release migrate no longer carries in `SSE_REPLAY_MAX_BYTES`, `TRACE_CO
 - A value an earlier migrate could not carry in because it was out of range is still blocked in this release. Save a value in the console to clear it.
 - If a value is still set, the migrate log has `Ignored removed settings: <name>`. Remove it from the Compose env and from Helm `config.limits`, `api.extraEnv`, `slack.extraEnv` and `slack.inputHoldSec`. Do not put it back to roll back to `v0.6.15` or later: that release uses the saved value.
 
+<a id="에이전트-설정의-api-이름과-api의-db-연결-수가-바뀌는-릴리스" />
+#### Release that renames agent settings in the API and sizes the api's DB connections
+
+- **Upgrade api before web.** The new console reads only the new names, so in front of an earlier api it shows an agent's settings as empty.
+- **Change programs that call the API.** A program that creates sessions sends `agent_id`. Responses carry the earlier names beside the new ones in this release only. The table of names is in the [CHANGELOG](https://github.com/JeongJaeSoon/werft/blob/main/CHANGELOG.md).
+- `GET` and `PUT /v1/teams/{team_id}/budget-limit` are gone. Budgets are set per agent ([Agent monthly budget](/usage-and-limits)).
+- With `max_connections` above 100, the api may open more DB connections than before under load. If another app uses the same DB server, check the [formula for the api pool](/run-server/self-hosting/reference/database) first.
+- You can roll back to `v0.6.18`. Before you do, put programs that read only the new names back on the earlier ones.
+
 <a id="v0617-다음-판으로-올릴-때" />
 ### Upgrading past `v0.6.17`
 
