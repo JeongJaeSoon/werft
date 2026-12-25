@@ -1,14 +1,14 @@
 import { scopesForRole, type WorkspaceRole } from "@werft-ai/contracts";
 import type { IdentityReader } from "@werft-ai/platform";
-import { and, arrayContains, eq, isNull, ne } from "drizzle-orm";
+import { and, arrayContains, eq, exists, isNull, ne, or } from "drizzle-orm";
 import { UUID } from "../control-shared.ts";
 import type { Database } from "../queries.ts";
-import { routineRunsNow } from "../routines/index.ts";
 import {
   agents,
   apiKeys,
   linkedAccounts,
   memberships,
+  routineRuns,
   routines,
   users,
 } from "../schema.ts";
@@ -18,7 +18,6 @@ import {
   selectLiveApiKey,
 } from "./api-key-records.ts";
 import { isPrimaryOwner } from "./people-locks.ts";
-
 export async function findLiveRole(
   db: Database,
   userId: string,
@@ -62,6 +61,30 @@ export async function agentAllowsSlackBot(
     .limit(1);
   return row !== undefined;
 }
+
+/**
+ * Whether a routine's row lets its run act now: it is on, or it is paused and
+ * a run a person started is open.
+ */
+export const routineRunsNow = (db: Database) =>
+  or(
+    eq(routines.state, "on"),
+    and(
+      eq(routines.state, "paused"),
+      exists(
+        db
+          .select({ id: routineRuns.id })
+          .from(routineRuns)
+          .where(
+            and(
+              eq(routineRuns.routineId, routines.id),
+              eq(routineRuns.state, "open"),
+              routineRuns.manual,
+            ),
+          ),
+      ),
+    ),
+  );
 
 /**
  * The routine whose run may act now, as `agentId`'s in the workspace, posting

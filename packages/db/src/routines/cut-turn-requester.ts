@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
+import { routineRunsNow } from "../access-control/index.ts";
 import type { CutTurnRequesterParticipation } from "../sessions/index.ts";
-import { routineRunsNow } from "./routine-runs-now.ts";
 import { routines } from "./schema.ts";
 
 /** A routine's cut-off turn runs again only while its run may act, for its agent. */
