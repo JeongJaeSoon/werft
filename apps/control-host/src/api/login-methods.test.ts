@@ -148,6 +148,7 @@ function harness(
     inviteForSignUp: async () => ({ outcome: "pending", inviteId: INVITE_ID }),
     signUpWithInvite: notReached,
     sessionIsFresh: async () => true,
+    reauthMethod: notReached,
     link: notReached,
     list: async () => ({ methods: [], linkable: [] }),
     unlink: async (input) => {

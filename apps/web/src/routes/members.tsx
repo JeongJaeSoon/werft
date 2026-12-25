@@ -31,6 +31,7 @@ import {
   Text,
   Link as TextLink,
 } from "@werft-ai/ui";
+import { Shield } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import {
   firstMembersQuery,
@@ -56,6 +57,7 @@ import {
   MemberTableFrame,
   SummaryDot,
 } from "../components/member-table.tsx";
+import { NoPrimaryOwner } from "../components/no-primary-owner.tsx";
 import { PagedListFooter } from "../components/paged-list-footer.tsx";
 import { reasonCode } from "../components/refusal.ts";
 import { RoleBadge } from "../components/role-badge.tsx";
@@ -337,6 +339,7 @@ export function MembersScreen() {
 
   return (
     <div className="flex min-w-0 flex-col gap-4">
+      <NoPrimaryOwner />
       <PeopleToolbar
         searchLabel={t("members.search")}
         query={query}
@@ -368,6 +371,10 @@ export function MembersScreen() {
           {/* The role choice sees only the pages read so far: the rest may
               still hold matches. */}
           <PagedListFooter list={members} />
+          <Text variant="meta" className="flex items-start gap-1.5">
+            <Shield aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+            {t("members.primaryOwnerRole")}
+          </Text>
           {/* While the list has its own failure on screen, that alert speaks
               for the outage. */}
           {probe.error &&

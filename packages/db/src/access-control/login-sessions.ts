@@ -63,7 +63,7 @@ const unexpired = gt(endsAt, DB_NOW);
 // A person's own sign-ins. Every statement names the user as well as the
 // session, so a session id alone never reaches somebody else's session.
 
-const liveOf = (userId: string) =>
+export const liveOf = (userId: string) =>
   and(eq(webSessions.userId, userId), isNull(webSessions.revokedAt), unexpired);
 
 /**

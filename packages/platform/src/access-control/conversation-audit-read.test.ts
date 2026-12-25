@@ -164,7 +164,9 @@ function world(slackTextHidden = false, recordFails = false, ownThreads = 0) {
     }),
     agents: { get: async () => null },
     store,
-    postTexts: {
+    // The usual screens' reads leave people out: an audit read asks none.
+    postTexts: { texts: () => Promise.reject(new Error("not asked here")) },
+    auditPostTexts: {
       texts: async ({ posts }) => {
         slackReads.push(posts.map((post) => post.ts));
         reading.now += 1;
@@ -243,6 +245,40 @@ describe("the primary owner's audit read of a conversation", () => {
     );
     expect(page.items[3]?.messages[0]?.body_state).toBe("no_access");
     expect(page.items[5]?.slack_only?.body_state).toBe("no_access");
+  });
+
+  test("each Slack text says who wrote it; a console text, one that will not come and a hidden one name nobody", async () => {
+    const kindsOf = async ({ read }: ReturnType<typeof world>) =>
+      conversationAuditReadResponseSchema
+        .parse(await read(OWNER, "admin"))
+        .items.map(
+          (item) => (item.slack_only ?? item.messages[0])?.author_kind,
+        );
+    const shown = world();
+    shown.slack.set("2.000100", {
+      state: "read",
+      text: "from a guest",
+      authorKind: "guest",
+    });
+    shown.slack.set("3.000100", {
+      state: "read",
+      text: "from nobody Slack would name",
+      authorKind: "unconfirmed",
+    });
+    shown.slack.set("6.000100", {
+      state: "read",
+      text: "let go by Werft",
+      authorKind: "external",
+    });
+    expect(await kindsOf(shown)).toEqual([
+      null,
+      "guest",
+      "unconfirmed",
+      null,
+      null,
+      "external",
+    ]);
+    expect(await kindsOf(world(true))).toEqual(Array(6).fill(null));
   });
 
   test("a page of many threads reads eight of them at a time", async () => {

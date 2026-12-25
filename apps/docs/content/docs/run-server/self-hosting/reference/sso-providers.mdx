@@ -48,6 +48,16 @@ outcome: "공급자별 입력 값과 화면의 이유 코드를 찾는다"
 - 주소를 보증하는 공급자(Okta, Keycloak 등)는 허용 도메인을 적는다. 적기 전에 구성원 목록에서 이미 들어온 member의 이메일 도메인을 본다. 이미 가입한 계정은 그대로 남지만, 허용 도메인 밖의 계정은 다음 로그인부터 거절된다(연결된 계정도 같다).
 - 주소를 보증하지 않는 공급자(Entra ID, 기본 설정의 OneLogin)는 허용 도메인을 적지 말고 **초대받은 사람만**을 켠다. 허용 도메인을 적으면 주소가 증명되지 않은 계정은 모두 거절되므로, 이미 연결된 계정도 로그인하지 못한다.
 
+### 다시 로그인으로 본인 확인 [#reauth]
+
+비밀번호 없이 SSO로만 로그인하는 프라이머리 오너는 [역할을 넘길 때](/run-server/self-hosting/users-and-keys#5-멤버-내보내기와-인수) 다시 로그인해 본인임을 보인다. werft는 IdP에 다시 로그인을 요청하고(`max_age=0`, Google이 아니면 `prompt=login`도), 돌아온 id_token의 `auth_time`이 요청한 때 이후인지 본다. `auth_time`과 `iat`의 간격을 요청하고 돌아오기까지 걸린 시간과 견주므로, 서버와 IdP의 시계가 어긋나 있어도 된다. 두 값이 초 단위라 1초까지는 봐준다. `auth_time`이 없거나 요청하기 전이면 넘기지 않는다. 공급자의 이름이 아니라 이 값으로만 정한다. 한 번 다시 로그인한 것으로는 한 번만 넘길 수 있다.
+
+| 공급자 | `auth_time` |
+| --- | --- |
+| Google Workspace | Google은 인증 요청의 `claims`로 `auth_time`을 청하고 설정에서 켠 앱에만 보낸다. werft는 `claims`로 청하지 않으므로 오지 않는다. [운영자 명령](/run-server/self-hosting/recover#프라이머리-오너가-사라졌을-때)을 쓴다 |
+| Microsoft Entra ID | 앱 등록의 선택적 클레임(ID 토큰)에 `auth_time`을 더해야 온다 |
+| 그 밖의 OIDC 공급자 | 표준은 `max_age`를 받은 공급자가 `auth_time`을 보내도록 정한다. 보내지 않는 공급자에서는 운영자 명령을 쓴다 |
+
 ### Google Workspace
 
 IdP에서 만들 것: Google Cloud 콘솔에서 OAuth client를 웹 애플리케이션으로 만들고, 승인된 리디렉션 URI에 화면의 **Redirect URI**를 넣는다. 받은 client ID와 client secret을 werft에 넣는다.
@@ -204,6 +214,11 @@ Keycloak은 사용자마다 `email_verified`를 보낸다. Keycloak에서 주소
 | `409 REVISION_CONFLICT` | `password_login_closed` | 비밀번호 로그인이 닫힌 동안 비상 어드민이 아닌 사람 앞으로 재설정 링크를 내려 했다 |
 | `403` | `password_login_closed` | 비밀번호 로그인이 닫힌 동안 초대를 비밀번호로 수락하려 했다 |
 | `403` | `session_too_old` | 로그인한 지 10분이 지난 세션으로 로그인 수단을 연결·끊으려 했다 |
+| `403` | `login_time_missing` | 다시 로그인해 본인임을 보이는 중에 IdP가 `auth_time`을 주지 않았다([다시 로그인으로 본인 확인](#reauth)) |
+| `403` | `login_time_stale` | `auth_time`이 다시 로그인을 요청하기 전이다. IdP가 전에 한 로그인으로 그냥 돌려보냈다 |
+| `403` | `other_account` | 지금 세션에 로그인한 계정과 다른 계정으로 다시 로그인했다 |
+| `403` | `domain_not_allowed` | 공급자에서 로그인한 계정이 **허용 도메인** 밖이다 |
+| `409 REVISION_CONFLICT` | `password_required` | 비밀번호가 있는 계정이 다시 로그인으로 본인 확인을 하려 했다. 비밀번호를 쓴다 |
 | `409 LOGIN_LINK_REQUIRED` | | 증명된 주소의 계정에 이 공급자의 다른 계정이 이미 연결돼 있거나, 초대 가입에서 초대 주소와 다른 주소가 증명돼 공급자 계정을 붙이지 않았다 |
 | `409 ALREADY_EXISTS` | `login_method_linked`, `issuer_linked` 또는 없음 | `login_method_linked`: 이 공급자 계정이 이미 사용자에 연결돼 있다(자기 계정 포함). `issuer_linked`: 연결하려는 사용자에게 같은 issuer의 다른 계정이 있다. 없음: 같은 issuer의 공급자를 또 만들려 했다 |
 | `401 UNAUTHORIZED` | `flow_elsewhere` | 돌아온 브라우저에 흐름 cookie가 없거나, 테스트를 시작한 세션이 아니다. 흔한 원인은 redirect URI와 다른 주소(예: `localhost`와 `127.0.0.1`)에서 시작한 흐름이다. redirect URI의 주소에서 처음부터 다시 시작한다. 다른 `401`은 이유를 말하지 않는다 |

@@ -10,7 +10,8 @@
     "./entry-rules": "./src/entry-rules.ts",
     "./ip-address": "./src/ip-address.ts",
     "./redaction": "./src/redaction.ts",
-    "./upstream-http": "./src/upstream-http.ts"
+    "./upstream-http": "./src/upstream-http.ts",
+    "./wire-values": "./src/wire-values.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json"
