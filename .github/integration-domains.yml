@@ -763,6 +763,7 @@ domains:
       - tests/permission-results.
       - tests/receipt-agent-refs.
       - tests/receipt-writes.
+      - tests/schema-descriptions.
       - tests/server-auth-wiring.
       - tests/server-file-read.
       - tests/server-heartbeat-wiring.

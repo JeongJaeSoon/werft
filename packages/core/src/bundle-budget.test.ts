@@ -11,8 +11,9 @@ import { overTotal, TOTAL_BYTES } from "./bundle-total.ts";
 // drops the modules nothing imports.
 //
 // An entry may grow PR_GROWTH_BYTES over the main this change lands on. Main
-// is built here, on the same Bun and with its own locked dependencies, so the
-// difference is the change itself and no Bun version moves it. What those
+// is built here, on the same Bun, with its own locked dependencies and by its
+// own release script, so the difference is what the console downloads more of
+// for the change itself and no Bun version moves it. What those
 // changes add up to is held at release, to TOTAL_BYTES (bundle-total.ts).
 const PR_GROWTH_BYTES = 512;
 
@@ -25,7 +26,6 @@ const grewBeyond = (now: Sizes, base: Sizes, limit: number) =>
     .map(([entry]) => entry);
 
 const repoRoot = join(import.meta.dir, "..", "..", "..");
-const coreDir = join(import.meta.dir, "..");
 
 async function run(command: string[], cwd: string) {
   const proc = Bun.spawn(command, { cwd, stdout: "pipe", stderr: "pipe" });
@@ -39,23 +39,38 @@ async function run(command: string[], cwd: string) {
 
 const git = (...args: string[]) => run(["git", ...args], repoRoot);
 
-async function gzipBytes(dir: string, file: string): Promise<number> {
-  // In its own process: after another suite's Bun.build in the same run
-  // (openapi.test.ts), Bun 1.3.14 fails this one with EISDIR.
-  const build = Bun.spawn(
+const exportedEntries = Object.keys(packageJson.exports).sort();
+const roomy = Object.fromEntries(
+  exportedEntries.map((entry) => [entry, 1_000_000_000]),
+);
+
+/**
+ * The release script of the checkout at `tree`, run as the release gate runs
+ * it but with totals handed in: far above any size, or one entry's down to a
+ * single byte. In its own process, so no other suite's Bun.build meets it.
+ */
+async function releaseScriptRun(totals: Record<string, number>, tree: string) {
+  const result = await run(
     [
       process.execPath,
-      "build",
-      join(dir, file),
-      "--target=browser",
-      "--minify",
+      join(tree, ".github", "scripts", "bundle-size.ts"),
+      JSON.stringify(totals),
     ],
-    { stdout: "pipe", stderr: "inherit" },
+    tree,
   );
-  const code = await new Response(build.stdout).text();
-  expect(await build.exited).toBe(0);
-  return Bun.gzipSync(code).length;
+  const sizes: Sizes = Object.fromEntries(
+    [...result.out.matchAll(/^bundle total (\S+): (\d+) bytes/gm)].map(
+      ([, entry, bytes]) => [entry ?? "", Number(bytes)],
+    ),
+  );
+  return { ...result, sizes };
 }
+
+let roomyRun: ReturnType<typeof releaseScriptRun> | undefined;
+const measured = () => {
+  roomyRun ??= releaseScriptRun(roomy, repoRoot);
+  return roomyRun;
+};
 
 /** The commit this change lands on, or undefined where there is no main. */
 async function baseCommit(): Promise<string | undefined> {
@@ -110,16 +125,10 @@ async function measureBase(): Promise<Sizes | undefined> {
       const step = await run(command, cwd);
       if (step.code !== 0) throw new Error(`base ${sha}: ${step.err}`);
     }
-    const baseCore = join(tree, "packages", "core");
-    const { exports } = (await Bun.file(
-      join(baseCore, "package.json"),
-    ).json()) as {
-      exports: Record<string, string>;
-    };
-    const sizes: Sizes = {};
-    for (const [entry, file] of Object.entries(exports)) {
-      sizes[entry] = await gzipBytes(baseCore, file);
-    }
+    // It exits 1 there for an entry this change removes, which has no total
+    // here, so the sizes it printed are what counts.
+    const { sizes, err } = await releaseScriptRun(roomy, tree);
+    if (Object.keys(sizes).length === 0) throw new Error(`base ${sha}: ${err}`);
     console.log(`bundle growth base ${sha}: ${JSON.stringify(sizes)}`);
     return sizes;
   } finally {
@@ -130,10 +139,11 @@ async function measureBase(): Promise<Sizes | undefined> {
 let base: Promise<Sizes | undefined> | undefined;
 const checkedEntries: string[] = [];
 
-for (const [entry, file] of Object.entries(packageJson.exports)) {
+for (const entry of exportedEntries) {
   test(`${entry} grows at most ${PR_GROWTH_BYTES} bytes gzip over main`, async () => {
     checkedEntries.push(entry);
-    const bytes = await gzipBytes(coreDir, file);
+    const bytes = (await measured()).sizes[entry];
+    if (bytes === undefined) throw new Error((await measured()).err);
     base ??= measureBase();
     const sizes = await base;
     if (sizes === undefined) {
@@ -207,33 +217,8 @@ test("an entry with no release total counts from zero", () => {
   expect(overTotal({ "./new": 1 })).toEqual(["./new"]);
 });
 
-// The release script, run as the release gate runs it but with totals handed
-// in: far above any size, or one entry's down to a single byte.
-const releaseScript = join(repoRoot, ".github", "scripts", "bundle-size.ts");
-const { exports: exportMap } = (await Bun.file(
-  join(coreDir, "package.json"),
-).json()) as { exports: Record<string, string> };
-const exportedEntries = Object.keys(exportMap).sort();
-const roomy = Object.fromEntries(
-  exportedEntries.map((entry) => [entry, 1_000_000_000]),
-);
-
-async function releaseScriptRun(totals: Record<string, number>) {
-  const result = await run(
-    [process.execPath, releaseScript, JSON.stringify(totals)],
-    repoRoot,
-  );
-  const measured = [...result.out.matchAll(/^bundle total (\S+):/gm)]
-    .map((match) => match[1] ?? "")
-    .sort();
-  return { ...result, measured };
-}
-
-let roomyRun: ReturnType<typeof releaseScriptRun> | undefined;
-
 test("the release script exits 0 when every entry is within its total", async () => {
-  roomyRun ??= releaseScriptRun(roomy);
-  const result = await roomyRun;
+  const result = await measured();
   expect(result.err).not.toContain("::error::");
   expect(result.code).toBe(0);
 }, 600_000);
@@ -241,6 +226,7 @@ test("the release script exits 0 when every entry is within its total", async ()
 test("the release script exits 1 and names every entry that is over its total", async () => {
   const result = await releaseScriptRun(
     Object.fromEntries(exportedEntries.map((entry) => [entry, 1])),
+    repoRoot,
   );
   const error = result.err
     .split("\n")
@@ -255,7 +241,6 @@ test("the release script exits 1 and names every entry that is over its total", 
 }, 600_000);
 
 test("the pull request check and the release script measure every export entry of core", async () => {
-  roomyRun ??= releaseScriptRun(roomy);
   expect(checkedEntries.sort()).toEqual(exportedEntries);
-  expect((await roomyRun).measured).toEqual(exportedEntries);
+  expect(Object.keys((await measured()).sizes).sort()).toEqual(exportedEntries);
 }, 600_000);
