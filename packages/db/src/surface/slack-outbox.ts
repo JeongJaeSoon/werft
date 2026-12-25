@@ -333,8 +333,7 @@ const addressed = (
   ))
   AND NOT ${ofSilencedTurn(row)}
   AND (${row}.kind <> 'channel_notice' OR ${channelNoticeCurrent(row, noticeVersions)})
-  -- A line to an agent's admin has no session on its row: an image from
-  -- before it closes every row with a session and no link in the thread.
+  -- Its row has no session: an older image closes one with no link to go with.
   AND (${row}.kind <> 'agent_admin_dm' OR ${agentAdminDmHolds(db, row)})
   AND (${row}.kind <> 'budget_notice' OR ${budgetNoticeHolds(row)})
   AND (${row}.kind <> 'finish_dm' OR ${stillShared(db, row)})
