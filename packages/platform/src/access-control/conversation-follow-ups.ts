@@ -22,13 +22,18 @@ import {
   type Caller,
   conversationViewerFor,
 } from "./policy.ts";
+import type { ConversationViewer } from "./ports/conversation-access.ts";
 import { requirePermitted, wouldAllow } from "./require-permitted.ts";
 import { NOT_FOUND, SessionServiceError } from "./service-errors.ts";
 
 /** One agent's follow-ups, or with null those the caller asked for. */
 type FollowUpScope = {
   agentId: string | null;
-  sessionId?: SessionId | undefined;
+  /**
+   * Those of one session, which the asker was found to read. `viewer` is who
+   * they were to it, so the agent itself need not be theirs to see.
+   */
+  session?: { id: SessionId; viewer: ConversationViewer } | undefined;
 };
 
 /** The person behind a signed-in caller; null for a key or anyone else. */
@@ -149,18 +154,20 @@ export function createConversationFollowUpService(deps: {
    */
   async function rowsFor(
     caller: Caller,
-    { agentId, sessionId }: FollowUpScope,
+    { agentId, session }: FollowUpScope,
     page: Page,
   ) {
-    const askedBy = agentId === null ? watchReaderOf(caller) : undefined;
-    if (agentId !== null) await seenAgent(caller, agentId);
+    const person = watchReaderOf(caller);
+    if (agentId !== null && !session) await seenAgent(caller, agentId);
     const agentIds = agentId === null ? await askedAgents(caller) : [agentId];
     const seen = {
       workspaceId: caller.ownerId,
       agentIds,
-      viewer: await conversationViewerFor(authorization, caller, agentIds),
-      askedBy,
-      sessionId,
+      viewer:
+        session?.viewer ??
+        (await conversationViewerFor(authorization, caller, agentIds)),
+      askedBy: agentId === null ? person : undefined,
+      sessionId: session?.id,
     };
     return {
       rows: await store.page({ ...page, ...seen }),

@@ -74,7 +74,6 @@ const NAMED_TO_THOSE_TOLD = {
     "listSlackAppApprovals",
     "listTaskProposals",
     "listUsableAgents",
-    "listWatches items.*.agent_id",
     "resumeRoutine",
     "revokeApiKey",
     "saveRoutineInstructions",

@@ -299,7 +299,20 @@ describe("what a person sees watched", () => {
       { ...its, askedBy: null },
       { ...its, askedBy: MEMBER },
     ]);
-    expect(timedPages).toMatchObject([its, its]);
+    // Each as who they are to sessions, which is what let them read this one.
+    expect(timedPages).toMatchObject([
+      {
+        agentId: AGENT,
+        session: { id: OPEN_SESSION, viewer: { userId: ADMIN, presentIn: [] } },
+      },
+      {
+        agentId: AGENT,
+        session: {
+          id: OPEN_SESSION,
+          viewer: { userId: MEMBER, presentIn: [CHANNEL], guest: GUEST },
+        },
+      },
+    ]);
     expect(await read(STRANGER, OPEN_SESSION)).toBe("FORBIDDEN");
     expect(await read(ADMIN, PRIVATE_SESSION)).toBe("FORBIDDEN");
     expect(asked).toHaveLength(2);
