@@ -440,7 +440,7 @@ With docker on, the scheduler checks for itself that this cluster keeps docker s
 
 - The handler of `worker.vm.runtimeClassName` is Kata, and the docker slot runs on another kernel than the node's.
 - The docker slot's start script saw no host device and ran inside a VM.
-- The rules refuse a privileged Pod in the docker namespace and in the worker namespace (server dry run).
+- The rules refuse a privileged Pod in the docker namespace and in the worker namespace (server dry run). When another rule such as Pod Security refuses it first, this item does not pass. Do not loosen that rule to make it pass.
 - The Pod gets no IPv6 address. The check covers only clusters whose Pods use IPv4 alone.
 
 It checks when the scheduler starts and when the docker settings change, then every day while the last check passed and every 30 minutes otherwise. If any item gives no result, the check does not pass, and a pass older than 7 days no longer counts. The last result and its reasons are in the console under Isolation checks in **Settings > System settings > Session rules**, and in `docker_gate` of `GET /v1/installation-config`. For this check the scheduler gets a ClusterRole that reads nodes and that RuntimeClass.

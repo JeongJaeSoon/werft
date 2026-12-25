@@ -440,7 +440,7 @@ chart는 다음 경우에 렌더를 거절한다.
 
 - `worker.vm.runtimeClassName`의 handler가 Kata이고, docker 칸이 노드와 다른 커널에서 돈다.
 - docker 칸의 시작 스크립트가 호스트 장치를 보지 않았고 VM 안에서 돌았다.
-- 거부 규칙이 전용 namespace와 worker namespace에서 privileged Pod를 거부한다(서버 dry-run).
+- 거부 규칙이 전용 namespace와 worker namespace에서 privileged Pod를 거부한다(서버 dry-run). Pod Security 같은 다른 규칙이 먼저 거부하면 이 항목은 통과하지 않는다. 그 규칙을 풀어서 맞추지 않는다.
 - Pod가 IPv6 주소를 받지 않는다. 이 확인은 Pod가 IPv4만 쓰는 클러스터만 다룬다.
 
 scheduler가 시작할 때와 docker 설정이 바뀔 때 확인하고, 통과한 동안에는 하루마다, 그렇지 않으면 30분마다 다시 확인한다. 결과를 얻지 못한 항목이 하나라도 있으면 통과가 아니고, 7일이 지난 통과도 통과로 보지 않는다. 마지막 결과와 까닭은 콘솔의 **설정 > 시스템 설정 > 세션 규칙**의 격리 확인과 `GET /v1/installation-config`의 `docker_gate`에 보인다. scheduler는 이 확인을 위해 노드와 그 RuntimeClass를 읽는 ClusterRole을 받는다.

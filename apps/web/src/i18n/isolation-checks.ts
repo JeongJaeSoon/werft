@@ -43,7 +43,7 @@ export const ko = {
   "isolationChecks.gate.network_reached":
     "막아 둔 곳에 닿았습니다: {names}. 네트워크 플러그인이 NetworkPolicy를 적용하는지 확인하세요.",
   "isolationChecks.gate.admission_missing":
-    "막아야 할 Pod를 Werft의 거부 규칙이 막는 것을 보지 못했습니다. 차트가 만든 ValidatingAdmissionPolicy를 확인하세요.",
+    "막아야 할 Pod를 Werft의 거부 규칙이 막는 것을 보지 못했습니다. 차트가 만든 ValidatingAdmissionPolicy가 있는지 확인하세요. 있다면 Pod Security 같은 다른 규칙이 먼저 막았을 수 있습니다. 그 규칙은 풀지 마세요.",
   "isolationChecks.gate.source_spoofed":
     "보낸 주소를 바꾼 통신이 다른 Pod에 닿았습니다. 네트워크 플러그인의 설정을 확인하세요.",
   "isolationChecks.gate.peer_impersonated":
@@ -107,7 +107,7 @@ export const en: Record<keyof typeof ko, string> = {
   "isolationChecks.gate.network_reached":
     "Something closed to sessions was reached: {names}. Check that the network plugin applies NetworkPolicy.",
   "isolationChecks.gate.admission_missing":
-    "Werft's rules were not seen refusing a Pod they must refuse. Check the ValidatingAdmissionPolicy objects the chart created.",
+    "Werft's rules were not seen refusing a Pod they must refuse. Check that the ValidatingAdmissionPolicy objects the chart created are there. If they are, another rule such as Pod Security may have refused it first. Do not loosen that rule.",
   "isolationChecks.gate.source_spoofed":
     "Traffic with a changed source address arrived at another Pod. Check the network plugin's settings.",
   "isolationChecks.gate.peer_impersonated":
@@ -170,7 +170,7 @@ export const ja: Record<keyof typeof ko, string> = {
   "isolationChecks.gate.network_reached":
     "閉じてある場所に届きました: {names}。ネットワークプラグインが NetworkPolicy を適用しているか確認してください。",
   "isolationChecks.gate.admission_missing":
-    "拒否すべき Pod を Werft の拒否ルールが拒否することを確かめられませんでした。チャートが作成した ValidatingAdmissionPolicy を確認してください。",
+    "拒否すべき Pod を Werft の拒否ルールが拒否することを確かめられませんでした。チャートが作成した ValidatingAdmissionPolicy があるか確認してください。ある場合は、Pod Security などの別のルールが先に拒否した可能性があります。そのルールは緩めないでください。",
   "isolationChecks.gate.source_spoofed":
     "送信元アドレスを変えた通信が別の Pod に届きました。ネットワークプラグインの設定を確認してください。",
   "isolationChecks.gate.peer_impersonated":

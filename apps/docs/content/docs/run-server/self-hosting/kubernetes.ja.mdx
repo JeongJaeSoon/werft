@@ -440,7 +440,7 @@ chart は次の場合にレンダリングを拒否します。
 
 - `worker.vm.runtimeClassName` の handler が Kata で、docker 枠がノードと別のカーネルで動く。
 - docker 枠の起動スクリプトがホストのデバイスを見ず、VM の中で動いた。
-- 拒否ルールが専用 namespace と worker namespace で privileged の Pod を拒否する（サーバーの dry-run）。
+- 拒否ルールが専用 namespace と worker namespace で privileged の Pod を拒否する（サーバーの dry-run）。Pod Security などの別のルールが先に拒否すると、この項目は通過しない。そのルールを緩めて合わせない。
 - Pod が IPv6 アドレスを受け取らない。この確認が扱うのは、Pod が IPv4 だけを使うクラスターだけです。
 
 scheduler の起動時と docker の設定が変わったときに確認し、合格している間は 1 日ごと、そうでなければ 30 分ごとに確認し直します。結果を得られない項目が一つでもあれば合格ではなく、7 日を過ぎた合格も合格とみなしません。最後の結果と理由は、コンソールの**設定 > システム設定 > セッションルール**の「分離の確認」と、`GET /v1/installation-config` の `docker_gate` で見られます。scheduler はこの確認のために、ノードとその RuntimeClass を読む ClusterRole を受け取ります。
