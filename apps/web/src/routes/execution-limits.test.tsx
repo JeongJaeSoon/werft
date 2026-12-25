@@ -912,6 +912,7 @@ describe("the audit log's copy", () => {
     ["key_missing", "내보내기 키가 없습니다"],
     ["key_differs", "데이터베이스의 것과 다릅니다"],
     ["object_store_disabled", "파일 저장소 설정이 꺼져 있습니다"],
+    ["rows_failed", "데이터베이스에서 기록을 읽지 못했거나"],
   ] as const)(
     "stopped by %s, it says since when and why",
     async (reason, why) => {

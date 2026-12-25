@@ -104,7 +104,7 @@ Revoking an API key, removing a member, and deleting a connection leave no recor
 <a id="감사-기록의-사본" />
 #### Copy of the audit log
 
-In an installation with the [copy of the audit log](/run-server/self-hosting/reference/storage#감사-기록의-사본) on, restoring the database alone takes the rows' versions back to the time of the backup. The migrate step moves them forward again, so run it once after the restore, before the API and the reconciler start.
+In an installation with the [copy of the audit log](/run-server/self-hosting/reference/storage#감사-기록의-사본) on, restoring the database alone takes the rows' versions back to the time of the backup. The migrate step moves them forward again, so run it once after the restore, before the API and the reconciler start. A database backup also holds the export key the copy is made with, so keep the backup file as you keep a secret.
 
 - **Compose**: migrate runs first whenever the services start. There is nothing more to do.
 - **Kubernetes**: restore the database with the API and the reconciler stopped, then run [`helm upgrade`](/run-server/self-hosting/upgrade-kubernetes#단계) once with the same version.

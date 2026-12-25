@@ -358,6 +358,29 @@ describe("the reconciler's audit export step", () => {
     expect(await marked()).toEqual([]);
   });
 
+  test("rows of one table it cannot read are said, while the others go out; it says so no more once they are read", async () => {
+    const { lines, run, stored } = scene();
+    await run();
+    const { decision, toolCall } = await rows();
+    await client.query("ALTER TABLE authz_decisions RENAME TO away");
+    await run();
+    expect(await status()).toMatchObject({
+      state: "rows_failed",
+      uploadedAt: expect.any(Date),
+    });
+    expect(idsIn(stored)).toEqual([toolCall]);
+    expect(lines.at(-1)).toEqual({
+      level: "error",
+      message: "Audit export is stopped; the rows wait in the database",
+      fields: { reason: "rows_failed", since: expect.any(String) },
+    });
+
+    await client.query("ALTER TABLE away RENAME TO authz_decisions");
+    await run();
+    expect((await status())?.state).toBe("running");
+    expect(idsIn(stored)).toEqual([toolCall, decision]);
+  });
+
   test("never fails the reconciler's pass: a database that fails is a warning", async () => {
     const { lines, run, state } = scene();
     await client.query("DROP TABLE audit_export_start CASCADE");

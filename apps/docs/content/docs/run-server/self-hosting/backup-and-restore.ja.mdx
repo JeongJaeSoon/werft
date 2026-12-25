@@ -104,7 +104,7 @@ API キーの取り消し、メンバーの無効化、接続の削除は記録�
 <a id="감사-기록의-사본" />
 #### 監査記録のコピー
 
-[監査記録のコピー](/run-server/self-hosting/reference/storage#감사-기록의-사본)をオンにした設置で DB だけを復元すると、行の版番号がバックアップ時に戻ります。migrate の段階がこの番号を前へ進めるため、復元後、API と reconciler を起動する前に一度実行します。
+[監査記録のコピー](/run-server/self-hosting/reference/storage#감사-기록의-사본)をオンにした設置で DB だけを復元すると、行の版番号がバックアップ時に戻ります。migrate の段階がこの番号を前へ進めるため、復元後、API と reconciler を起動する前に一度実行します。DB のバックアップにはコピーを作るエクスポート用のキーも入っているため、バックアップファイルは秘密の値と同じように保管します。
 
 - **Compose**: サービスを起動するたびに migrate が先に動くため、ほかにすることはありません。
 - **Kubernetes**: API と reconciler を止めたまま DB を復元し、同じバージョンで [`helm upgrade`](/run-server/self-hosting/upgrade-kubernetes#단계) を一度実行します。

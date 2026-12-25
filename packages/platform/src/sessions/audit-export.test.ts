@@ -627,6 +627,12 @@ describe("an audit line as it goes out", () => {
     expect(JSON.parse(redactAuditLine(line))).toEqual(JSON.parse(line));
   });
 
+  test("a text of megabytes goes out whole", () => {
+    const line = JSON.stringify({ note: `a "b" \\ 한글\n`.repeat(300_000) });
+    expect(line.length).toBeGreaterThan(4 * 1024 * 1024);
+    expect(redactAuditLine(line) === line).toBe(true);
+  });
+
   test("a member redaction loses is withheld, never written as it was", () => {
     expect(redactAuditLine(`{"__proto__": "x", "after": 1}`)).toBe(
       `{"__proto__":"[REDACTED]","after":1}`,

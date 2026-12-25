@@ -159,9 +159,10 @@ export function createAuditExportStep(
         waited_ms: stopAfterMs,
         waited_on: asking > 0 ? "object_store" : "database",
       });
-      return asking > 0
-        ? { state: "object_store_failed", uploaded: false }
-        : null;
+      return {
+        state: asking > 0 ? "object_store_failed" : "rows_failed",
+        uploaded: false,
+      };
     }
     for (const { table, error } of done.failed) {
       logger.warn("Audit export interrupted; the rows wait", {
@@ -179,8 +180,8 @@ export function createAuditExportStep(
         backlog_marked: done.backlogMarked,
       });
     }
-    if (done.stopped === null && done.failed.length > 0) return null;
-    return { state: done.stopped ?? "running", uploaded };
+    const state = done.failed.length > 0 ? "rows_failed" : "running";
+    return { state: done.stopped ?? state, uploaded };
   }
 
   return async function runAuditExport(input: {

@@ -97,7 +97,7 @@ API 키 폐기, 구성원 내보내기, 연결 삭제는 기록을 남기지 않
 
 #### 감사 기록의 사본
 
-[감사 기록의 사본](/run-server/self-hosting/reference/storage#감사-기록의-사본)을 켠 설치에서 DB만 되살리면 행의 판 번호가 백업한 때로 돌아간다. migrate 단계가 이 번호를 앞으로 옮기므로, 복원한 뒤 API와 reconciler를 띄우기 전에 한 번 돌린다.
+[감사 기록의 사본](/run-server/self-hosting/reference/storage#감사-기록의-사본)을 켠 설치에서 DB만 되살리면 행의 판 번호가 백업한 때로 돌아간다. migrate 단계가 이 번호를 앞으로 옮기므로, 복원한 뒤 API와 reconciler를 띄우기 전에 한 번 돌린다. DB 백업에는 사본을 만드는 내보내기 키도 들어 있으므로, 백업 파일은 비밀 값처럼 보관한다.
 
 - **Compose**: 서비스를 올릴 때마다 migrate가 먼저 돌므로 따로 할 일이 없다.
 - **Kubernetes**: API와 reconciler를 멈춘 채 DB를 되살리고, 같은 버전으로 [`helm upgrade`](/run-server/self-hosting/upgrade-kubernetes#단계)를 한 번 실행한다.

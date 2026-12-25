@@ -15,15 +15,16 @@ import {
 
 /**
  * "running", or why the export sends nothing: the object store is turned
- * off, the reconciler has no key file, its key is not the database's, or the
- * object store failed.
+ * off, the reconciler has no key file, its key is not the database's, the
+ * object store failed, or some rows could not be read or confirmed.
  */
 export type AuditExportState =
   | "running"
   | "object_store_disabled"
   | "key_missing"
   | "key_differs"
-  | "object_store_failed";
+  | "object_store_failed"
+  | "rows_failed";
 
 /**
  * The version an audit row's mark carries: one value per write of the row,

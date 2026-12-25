@@ -17,6 +17,7 @@ const STOPPED = {
   object_store_failed: "auditExport.stopped.object_store_failed",
   key_missing: "auditExport.stopped.key_missing",
   key_differs: "auditExport.stopped.key_differs",
+  rows_failed: "auditExport.stopped.rows_failed",
 } as const satisfies Record<
   NonNullable<AuditExportStatus["reason"]>,
   MessageKey

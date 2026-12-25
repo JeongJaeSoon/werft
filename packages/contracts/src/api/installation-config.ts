@@ -627,8 +627,8 @@ export const sessionArchiveStatusSchema = z
  * How the audit export stands. "unavailable": this API has no object store,
  * so it cannot be turned on. "waiting": it is on, and the reconciler has not
  * said how it went for a while (`checked_at`; null when it never did).
- * "stopped": it is on and nothing goes out, for `reason`, since
- * `stopped_since`.
+ * "stopped": it is on and nothing goes out, or with "rows_failed" not all of
+ * it, for `reason`, since `stopped_since`.
  */
 export const auditExportStatusSchema = z
   .object({
@@ -639,6 +639,7 @@ export const auditExportStatusSchema = z
         "key_missing",
         "key_differs",
         "object_store_failed",
+        "rows_failed",
       ])
       .nullable(),
     stopped_since: timestampSchema.nullable(),

@@ -129,7 +129,6 @@ export function auditObjectKey(input: {
 }
 
 const WHITESPACE = /[ \t\n\r]*/y;
-const STRING = /"(?:[^"\\]|\\.)*"/y;
 const SCALAR = /-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|null/y;
 
 /**
@@ -160,18 +159,28 @@ export function redactAuditLine(line: string): string {
     if (next() !== char) throw new Error(`An audit line is not JSON at ${at}`);
     at += 1;
   };
+  // By hand: a pattern repeated over a text of megabytes runs out of stack.
+  const takeString = (): string => {
+    expect('"');
+    const from = at - 1;
+    while (at < line.length && line[at] !== '"') {
+      at += line[at] === "\\" ? 2 : 1;
+    }
+    expect('"');
+    return line.slice(from, at);
+  };
   /** Passes over the value at the cursor. */
   const skip = (): void => {
     const char = next();
     if (char === '"') {
-      take(STRING);
+      takeString();
     } else if (char === "{" || char === "[") {
       const close = char === "{" ? "}" : "]";
       at += 1;
       for (let count = 0; next() !== close; count += 1) {
         if (count > 0) expect(",");
         if (char === "{") {
-          take(STRING);
+          takeString();
           expect(":");
         }
         skip();
@@ -207,7 +216,7 @@ export function redactAuditLine(line: string): string {
       const fields = shown as Record<string, unknown>;
       while (next() !== "}") {
         if (members.length > 0) expect(",");
-        const name = take(STRING);
+        const name = takeString();
         expect(":");
         members.push(`${name}:${write(fields[JSON.parse(name) as string])}`);
       }
