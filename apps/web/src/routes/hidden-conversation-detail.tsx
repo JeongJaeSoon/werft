@@ -38,6 +38,7 @@ import {
   Section,
   SettingRow,
   Text,
+  Link as TextLink,
 } from "@werft-ai/ui";
 import { Clock } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
@@ -66,6 +67,7 @@ import {
 import { LoadFailure } from "../components/load-failure.tsx";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { ToastProvider } from "../components/toast.tsx";
+import { docsSiteUrl } from "../docs-site.ts";
 import { errorKey, type MessageKey, useI18n } from "../i18n/i18n.tsx";
 import { useLeave } from "../services.tsx";
 import {
@@ -570,7 +572,18 @@ function Deletion({ row, conversation, names }: Shown) {
         </Section>
         <div className="flex flex-col gap-3">
           <Stays conversation={conversation} />
-          <Text variant="meta">{t("hiddenConversations.lostKeeps")}</Text>
+          <Text variant="meta">
+            {t("hiddenConversations.lostKeeps")}{" "}
+            {t("hiddenConversations.outside")}{" "}
+            <TextLink
+              underline="always"
+              href={`${docsSiteUrl(locale)}run-server/self-hosting/reference/storage/#삭제해도-남는-것`}
+              target="_blank"
+              newTabLabel={t("shell.docsNewTab")}
+            >
+              {t("hiddenConversations.outsideDoc")}
+            </TextLink>
+          </Text>
         </div>
         {conversation.unsettled_work ? (
           <Alert variant="red">

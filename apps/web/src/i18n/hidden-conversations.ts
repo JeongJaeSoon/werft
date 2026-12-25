@@ -208,6 +208,8 @@ export const hiddenConversationsKo = {
     "주고받은 말, 도구 기록, 결과물, 첨부 파일입니다.",
   "hiddenConversations.lostKeeps":
     "세션이 있었다는 사실, 쓴 비용, 내용 없는 감사 기록도 남습니다.",
+  "hiddenConversations.outside": "이미 밖으로 내보낸 사본은 삭제되지 않습니다.",
+  "hiddenConversations.outsideDoc": "삭제해도 남는 것",
   "hiddenConversations.when":
     "대화의 글은 {at}에, 세션의 내용과 파일은 그 뒤 하루 안에 삭제합니다. {at}까지는 숨긴 채로 두고, 언제든 취소할 수 있습니다. 삭제한 뒤에는 되돌릴 수 없고, 백업을 복원해도 되살아나지 않습니다.",
   "hiddenConversations.unsettled":
@@ -499,6 +501,9 @@ export const hiddenConversationsEn: Record<
     "The words, tool records, outputs and attachments.",
   "hiddenConversations.lostKeeps":
     "That the sessions existed, what they cost and an audit log without content stay too.",
+  "hiddenConversations.outside":
+    "Copies already exported from Werft are not deleted.",
+  "hiddenConversations.outsideDoc": "What a deletion leaves",
   "hiddenConversations.when":
     "The words are deleted on {at}, and what its sessions hold, with their files, within a day after that. Until {at} it stays hidden and you can cancel at any time. After that it cannot be undone, and restoring a backup does not bring it back.",
   "hiddenConversations.unsettled":
@@ -788,6 +793,8 @@ export const hiddenConversationsJa: Record<
     "やり取りした内容、ツールの記録、成果物、添付ファイルです。",
   "hiddenConversations.lostKeeps":
     "セッションがあったという事実、費用、内容を含まない監査ログも残ります。",
+  "hiddenConversations.outside": "すでに外へ書き出した写しは削除されません。",
+  "hiddenConversations.outsideDoc": "削除しても残るもの",
   "hiddenConversations.when":
     "会話のメッセージは {at} に、セッションの内容とファイルはその後 1 日以内に削除します。{at} までは非表示のままで、いつでも取り消せます。削除後は元に戻せず、バックアップを復元しても戻りません。",
   "hiddenConversations.unsettled":

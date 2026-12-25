@@ -542,6 +542,14 @@ describe("한 대화와 삭제", () => {
     ).toBe(`/agents/${AGENT.id}/routines/${routine.id}`);
     // Those of an agent the person cannot see have no name.
     screen.getByText("이 대화에서 만든 루틴 2개");
+    screen.getByText(/이미 밖으로 내보낸 사본은 삭제되지 않습니다/);
+    expect(
+      screen
+        .getByRole("link", { name: /^삭제해도 남는 것/ })
+        .getAttribute("href"),
+    ).toEndWith(
+      "/ko/run-server/self-hosting/reference/storage/#삭제해도-남는-것",
+    );
   });
 
   test("[보안] 비밀번호가 있으면 이유와 맞는 비밀번호를 받아야 예약한다", async () => {
