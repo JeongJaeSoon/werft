@@ -276,7 +276,6 @@ export {
   toldSession,
   workspaceOfSession,
 } from "./session-projections.ts";
-export { resultTextOf } from "./session-titles.ts";
 export {
   idleSince,
   idleWorkerCondition,

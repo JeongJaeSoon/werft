@@ -347,6 +347,7 @@ describe("who the work is done for", () => {
 describe("what the receiver's turn came to", () => {
   test.each<[TurnStatus, string | null, string | null, string]>([
     ["failed", null, null, "failed"],
+    ["completed", null, null, "failed"],
     ["completed", null, "  ", "failed"],
     ["interrupted", null, null, "stopped"],
     ["cancelled", "stop_requested", null, "stopped"],
@@ -368,12 +369,28 @@ describe("what the receiver's turn came to", () => {
     },
   );
 
+  test("[보안] a secret in its answer does not reach the giver", async () => {
+    const id = await handIn(db, world);
+    await pass();
+    const secret = `ghp_${randomUUID().replaceAll("-", "").padEnd(36, "a")}`;
+    await endLastTurn(db, await receiverSessionOf(db, id), "completed", {
+      result: `I signed in with ${secret}.`,
+    });
+    await pass();
+    const [, result] = await talkOf(db, id);
+    expect(result?.body).toStartWith("I signed in with ");
+    expect(result?.body).not.toContain(secret);
+  });
+
   test("a turn under way, in line or waiting on a person is not its end", async () => {
     const id = await handIn(db, world);
     await pass();
     const sessionId = await receiverSessionOf(db, id);
     for (const status of ["queued", "running", "needs_input"] as const) {
-      await endLastTurn(db, sessionId, status);
+      await db
+        .update(turns)
+        .set({ status })
+        .where(eq(turns.sessionId, sessionId));
       await pass();
       expect(await stands(id)).toBe("working");
     }

@@ -1,13 +1,16 @@
 import {
+  finalReplyText,
   type HandoffEndReason,
   type HandoffId,
   TURN_AGENT_DELETED_REASON,
   type TurnStatus,
   UNFINISHED_TURN_STATUSES,
+  withStoredNeutralFields,
 } from "@werft-ai/contracts";
+import { maskSecrets } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
-import { budgetRefusedOnTurn, resultTextOf } from "../sessions/index.ts";
+import { answersSaid, budgetRefusedOnTurn } from "../sessions/index.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {
@@ -22,7 +25,7 @@ export type SessionGoesOn = (session: "s") => SQL<boolean>;
 
 /** The turn a handoff's session ran last, joined to `h` and `s`. */
 const LAST_TURN = sql`LEFT JOIN LATERAL (
-  SELECT t.id, t.sequence, t.status, t.terminal_reason, t.result_json
+  SELECT t.id, t.sequence, t.status, t.terminal_reason
   FROM turns t WHERE t.session_id = s.id
   ORDER BY t.sequence DESC LIMIT 1) last ON true`;
 
@@ -41,18 +44,28 @@ const workOver = (goesOn: SessionGoesOn) => sql<boolean>`(
 
 type EndedWork = {
   source_deleted: boolean;
+  turn_id: number;
   sequence: number;
   status: TurnStatus;
   terminal_reason: string | null;
-  result_json: unknown;
   budget_refused: boolean;
 };
 
-function endOf(work: EndedWork): HandoffEndReason {
+/** What the turn answered last, as Slack posts a turn's answer. */
+async function answerOf(tx: Database, turnId: number): Promise<string> {
+  const said = await answersSaid(tx, [turnId]);
+  return finalReplyText(
+    said.map(({ payload, neutral }) => ({
+      payload: withStoredNeutralFields(payload, neutral),
+    })),
+  );
+}
+
+function endOf(work: EndedWork, answer: string): HandoffEndReason {
   if (work.source_deleted) return "source_deleted";
   switch (work.status) {
     case "completed":
-      return resultTextOf(work.result_json)?.trim() ? "done" : "failed";
+      return answer === "" ? "failed" : "done";
     case "interrupted":
     case "cancelled":
       if (work.terminal_reason === "requester_disabled") return "asker_gone";
@@ -101,19 +114,22 @@ export async function settleHandoff(
   }
   const [work] = rowsOf<EndedWork>(
     await tx.execute(sql`
-      SELECT s.source_deleted_at IS NOT NULL AS source_deleted, last.sequence,
-        last.status, last.terminal_reason, last.result_json,
+      SELECT s.source_deleted_at IS NOT NULL AS source_deleted,
+        last.id::int AS turn_id, last.sequence, last.status,
+        last.terminal_reason,
         ${budgetRefusedOnTurn(sql`s.id`, sql`last.id`)} AS budget_refused
       FROM sessions s ${LAST_TURN}
       WHERE s.id = ${handoff.receiverSessionId}::uuid AND ${workOver(goesOn)}`),
   );
   if (work === undefined) return false;
-  const reason = endOf(work);
+  const answer =
+    work.status === "completed" ? await answerOf(tx, work.turn_id) : "";
+  const reason = endOf(work, answer);
   if (reason === "done") {
     await writeMessage(tx, id, {
       kind: "result",
       writtenKey: `turn:${work.sequence}`,
-      text: resultTextOf(work.result_json) ?? "",
+      text: maskSecrets(answer),
       read: await readInSession(tx, handoff.receiverSessionId, work.sequence),
     });
   }

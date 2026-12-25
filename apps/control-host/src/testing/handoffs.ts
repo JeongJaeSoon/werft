@@ -19,6 +19,7 @@ import {
   createPostgresSessionReader,
   createPostgresSessionUnitOfWork,
   type Database,
+  events,
   handoffMessages,
   memberTeamMembers,
   memberTeams,
@@ -308,27 +309,57 @@ async function runLastTurn(
   return attemptId;
 }
 
-/** Ends the session's last turn as its worker leaves it. */
+/**
+ * Ends the session's last turn as its worker leaves it: it said something,
+ * called a tool and, given `result`, answered. The words are in the events;
+ * the turn's own result says only how the engine stopped.
+ */
 export async function endLastTurn(
   db: Database,
   sessionId: SessionId,
   status: TurnStatus,
   { result = null as string | null, reason = null as string | null } = {},
 ) {
+  const attemptId = await runLastTurn(db, sessionId);
   const [last] = await db
-    .select({ id: turns.id })
-    .from(turns)
-    .where(eq(turns.sessionId, sessionId))
-    .orderBy(desc(turns.sequence))
-    .limit(1);
-  if (last === undefined) throw new Error("the session has no turn");
-  await db
     .update(turns)
     .set({
       status,
+      attemptId,
       terminalReason: reason,
-      resultJson: result === null ? null : { result },
+      resultJson: { result: { subtype: "success", is_error: false } },
       endedAt: new Date(),
     })
-    .where(eq(turns.id, last.id));
+    .where(
+      eq(
+        turns.id,
+        db
+          .select({ id: turns.id })
+          .from(turns)
+          .where(eq(turns.sessionId, sessionId))
+          .orderBy(desc(turns.sequence))
+          .limit(1),
+      ),
+    )
+    .returning({ id: turns.id });
+  if (last === undefined) throw new Error("the session has no turn");
+  const said = [
+    { type: "assistant", payload: { text: "Let me look." } },
+    {
+      type: "tool_use",
+      payload: { tool_call: { id: "call-1", name: "Read", input: {} } },
+    },
+    ...(result === null
+      ? []
+      : [{ type: "assistant", payload: { text: result } }]),
+  ];
+  await db.insert(events).values(
+    said.map((event, at) => ({
+      ...event,
+      sessionId,
+      turnId: last.id,
+      attemptId,
+      sourceSequence: at + 1,
+    })),
+  );
 }

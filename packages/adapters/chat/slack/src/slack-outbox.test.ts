@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { SLACK_NOTICE_MESSAGES, type UserLocale } from "@werft-ai/contracts";
+import {
+  finalReplyText,
+  SLACK_NOTICE_MESSAGES,
+  type UserLocale,
+} from "@werft-ai/contracts";
 import type {
   SurfaceCardClaim,
   SurfaceCardSettleStore,
@@ -8,7 +12,6 @@ import type {
 import { settleSlackCards } from "./slack-card-settle.ts";
 import {
   createOutboxSlackNoticeSink,
-  finalReplyText,
   slackPromptDedupeKey,
   slackTurnDedupeKey,
 } from "./slack-outbox-enqueue.ts";

@@ -7,8 +7,7 @@ import {
   costUsdSchema,
   DEFAULT_USER_LOCALE,
   egressDeniedText,
-  eventText,
-  eventToolCall,
+  finalReplyText,
   inBudgetTimeZone,
   isLostWorkerTurnReason,
   SLACK_NOTICE_MESSAGES,
@@ -253,24 +252,6 @@ export function slackPromptDedupeKey(
   requestId: string,
 ): string {
   return `prompt:${sessionLinkId}:${requestId}`;
-}
-
-/**
- * The text the model wrote after its last tool call: what it said once the
- * work was done. Read whole, unlike presentTurnEvent's clipped summary.
- */
-export function finalReplyText(
-  events: SurfaceUnansweredTurn["events"],
-): string {
-  let parts: string[] = [];
-  for (const event of events) {
-    if (eventToolCall(event.payload) !== null) parts = [];
-    else {
-      const text = eventText(event.payload);
-      if (text !== null) parts.push(text);
-    }
-  }
-  return parts.join("\n\n").trim();
 }
 
 /**
