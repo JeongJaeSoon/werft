@@ -1,6 +1,7 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, jest, test } from "bun:test";
 import {
   CONVERSATION_TURN_BEAT_LEASE_MS,
+  CONVERSATION_TURN_FIRST_BEAT_LEASE_MS,
   CONVERSATION_TURN_LEASE_MS,
   CONVERSATION_TURN_LIMIT_MS,
   type ConversationTurnResult,
@@ -643,6 +644,141 @@ describe("the limit a conversation turn ended on", () => {
     // A poll that finds nothing tells nothing.
     await turns.nextTurn({ runtimeId: runtimeA, waitMs: 0 });
     expect(told).toHaveLength(1);
+  });
+});
+
+describe("a turn whose getting ready takes long, for a runtime that beats at once", () => {
+  const FIRST = CONVERSATION_TURN_FIRST_BEAT_LEASE_MS;
+  // Off the server's own beats: the last of them is 1.9 s before its end.
+  const SLOW = 3 * FIRST + 1_900;
+  const expired = { outcome: "failed", reason: "lease_expired" } as const;
+  type Deps = Parameters<typeof createConversationRuntimeTurns>[0];
+
+  /** One turn queued and polled for, on a clock and timers the test moves. */
+  async function polled(
+    slow: (ready: Promise<void>) => Partial<Deps>,
+    takes: string[] = ["beats_at_once"],
+  ) {
+    let clock = START.getTime();
+    let dead = false;
+    const ready = Promise.withResolvers<void>();
+    const queue = createMemoryConversationTurnQueue();
+    const turns = createConversationRuntimeTurns({
+      queue,
+      now: () => new Date(clock),
+      beats: {
+        beat: (input) =>
+          dead ? new Promise<never>(() => {}) : queue.beat(input),
+      },
+      ...slow(ready.promise),
+    });
+    const { turn_id } = queued();
+    await queue.enqueue({ ...queued(), turn_id }, entryAt(START));
+    const poll = turns.nextTurn({ runtimeId: runtimeA, waitMs: 0, takes });
+    return {
+      ready: ready.resolve,
+      poll,
+      die: () => {
+        dead = true;
+      },
+      async pass(ms: number) {
+        for (let step = 0; step < ms; step += 100) {
+          clock += 100;
+          jest.advanceTimersByTime(100);
+          for (let n = 0; n < 20; n += 1) await Promise.resolve();
+        }
+      },
+      beat: (lease: { turn_id: typeof turn_id; lease_id: string }) =>
+        turns.beat({
+          runtimeId: runtimeA,
+          leases: [{ turnId: lease.turn_id, leaseId: lease.lease_id as never }],
+        }),
+      outcome: () => queue.outcome(turn_id, new Date(clock)),
+    };
+  }
+
+  const waits: Record<string, (ready: Promise<void>) => Partial<Deps>> = {
+    "the memory folder": (ready) => ({ memory: () => ready.then(() => null) }),
+    "the topic session's check": (ready) => ({
+      topicSessions: {
+        handOut: (turn) => ready.then(() => turn),
+        ended: () => {},
+      },
+    }),
+    "the earlier reads": (ready) => ({
+      earlierReads: () => ready.then(() => []),
+    }),
+    "the permit's new end": (ready) => ({ leased: () => ready }),
+  };
+  for (const [name, slow] of Object.entries(waits)) {
+    test(`is held while ${name} is waited for, and its runtime has the whole 10 s from the answer to beat`, async () => {
+      jest.useFakeTimers();
+      try {
+        const h = await polled(slow, ["beats_at_once", "reads_first"]);
+        await h.pass(SLOW);
+        expect(await h.outcome()).toBe("pending");
+        h.ready();
+        const turn = await h.poll;
+        if (turn === null) throw new Error("no turn");
+        await h.pass(FIRST - 100);
+        expect(await h.beat(turn)).toEqual([]);
+        await h.pass(FIRST);
+        expect(await h.outcome()).toBe("pending");
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+  }
+
+  test("ends 10 s after a server that died getting it ready, however long that had taken", async () => {
+    jest.useFakeTimers();
+    try {
+      const h = await polled(() => ({ memory: () => new Promise(() => {}) }));
+      await h.pass(SLOW);
+      expect(await h.outcome()).toBe("pending");
+      h.die();
+      await h.pass(FIRST);
+      expect(await h.outcome()).toEqual(expired);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test("once answered, is held no longer than 10 s with no beat of its runtime's", async () => {
+    jest.useFakeTimers();
+    try {
+      const h = await polled((ready) => ({
+        memory: () => ready.then(() => null),
+      }));
+      await h.pass(SLOW);
+      h.ready();
+      await h.poll;
+      await h.pass(FIRST - 100);
+      expect(await h.outcome()).toBe("pending");
+      await h.pass(100);
+      expect(await h.outcome()).toEqual(expired);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test("is held to no beat of the server's for a runtime that does not say it beats at once", async () => {
+    jest.useFakeTimers();
+    try {
+      const h = await polled(
+        (ready) => ({ memory: () => ready.then(() => null) }),
+        [],
+      );
+      await h.pass(FIRST);
+      h.ready();
+      await h.poll;
+      await h.pass(CONVERSATION_TURN_LEASE_MS - FIRST - 100);
+      expect(await h.outcome()).toBe("pending");
+      await h.pass(100);
+      expect(await h.outcome()).toEqual(expired);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });
 

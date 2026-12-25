@@ -3,6 +3,7 @@ import { unwrap } from "@werft-ai/client";
 import { useWerft } from "@werft-ai/react";
 import { useState } from "react";
 import { useMe } from "../../../auth/guard.tsx";
+import { useSlackApprovalStart } from "../../../components/slack-approvals.tsx";
 import { useI18n } from "../../../i18n/i18n.tsx";
 import { useAppServices } from "../../../services.tsx";
 import { useSlackState } from "./queries.ts";
@@ -114,34 +115,13 @@ export function useSlackApp(agentId: string) {
       await refresh();
     },
   });
-  // A scope the install lacks: Slack must hold the manifest that asks for it
-  // before its consent screen can grant it.
-  const reauthorize = useMutation({
-    onMutate: () => setNotice(""),
-    mutationFn: async () => {
-      await unwrap(
-        client.POST("/v1/agents/{id}/slack/app/events/recheck", {
-          params: { path: { id: agentId } },
-        }),
-      );
-      return unwrap(
-        client.POST("/v1/agents/{id}/slack/install/start", {
-          params: { path: { id: agentId } },
-        }),
-      );
-    },
-    onSuccess: ({ authorize_url }) => {
-      leave(authorize_url);
-    },
-    // A sent manifest shows in the app's state even when the link failed.
-    onError: () => void refresh(),
-  });
+  const approval = useSlackApprovalStart("agent");
   const busy =
     connect.isPending ||
     remove.isPending ||
     revoke.isPending ||
     recheck.isPending ||
-    reauthorize.isPending;
+    approval.held;
   return {
     app,
     identities,
@@ -152,7 +132,16 @@ export function useSlackApp(agentId: string) {
     remove,
     revoke,
     recheck,
-    reauthorize,
+    /** What is off until the installed app is approved again; empty for none. */
+    missingFeatures: identity
+      ? // An older API does not say.
+        (app.data?.missing_features ?? [])
+      : [],
+    approve: () => {
+      setNotice("");
+      approval.start.mutate(agentId);
+    },
+    approveError: approval.start.error,
     busy,
     /** The outcome for the wizard's one section, wherever it came from. */
     notice: outcome?.text ?? "",

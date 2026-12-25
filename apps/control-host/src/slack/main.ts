@@ -139,7 +139,6 @@ import {
   createSlackChannelSharingReader,
   drainSlackInbox,
   drainSlackOutbox,
-  SLACK_REACTION_SCOPE,
   type SlackAudienceCache,
   type SlackInboundHandler,
   type SlackInboxDrain,
@@ -1005,7 +1004,6 @@ export function slackMentionTurnEndings(deps: {
     reactions: createPostgresConversationReactions(
       db,
       createPostgresSlackOutboxStore(db),
-      SLACK_REACTION_SCOPE,
     ),
     replies: createPostgresConversationReplies(
       db,

@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import type {
+  SlackAppApprovalService,
   SlackAppService,
   SlackChannelSearchService,
   SlackEventsService,
@@ -192,6 +193,7 @@ import { registerConversationTurnRoutes } from "./routes/surface/conversation-tu
 import { registerDirectMessageWriteRoutes } from "./routes/surface/direct-message-writes.ts";
 import { registerDirectMessageRoutes } from "./routes/surface/direct-messages.ts";
 import { registerShadowDayResultRoutes } from "./routes/surface/shadow-day-results.ts";
+import { registerSlackAppApprovalRoutes } from "./routes/surface/slack-app-approvals.ts";
 import { registerSlackAppRoutes } from "./routes/surface/slack-apps.ts";
 import { registerSlackBindingRoutes } from "./routes/surface/slack-bindings.ts";
 import { registerSlackChannelRoutes } from "./routes/surface/slack-channels.ts";
@@ -420,6 +422,10 @@ function apiApp() {
       });
       registerSlackInstallRoutes(router, {
         service: {} as SlackInstallService,
+      });
+      registerSlackAppApprovalRoutes(router, {
+        approvals: {} as SlackAppApprovalService,
+        install: {} as SlackInstallService,
       });
       registerEventRoutes(router, {} as SessionService, {
         wakeup: { wait: async () => {} },
