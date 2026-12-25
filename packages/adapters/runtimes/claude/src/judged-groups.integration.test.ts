@@ -32,12 +32,13 @@ const RULE_DENIED =
 let isolated: IsolatedWorkspace | undefined;
 let server: FakeAnthropicServer | undefined;
 
-afterEach(async () => {
+async function cleanUp() {
   server?.stop();
   await isolated?.dispose();
   isolated = undefined;
   server = undefined;
-});
+}
+afterEach(cleanUp);
 
 type Verdict = "ran" | "denied" | "asked" | "classifier";
 type Step = {
@@ -356,19 +357,65 @@ const WORKSPACE_FILES: Step[] = [
   bash("files_mv", "mv README.md moved.md", "classifier", "ran"),
 ];
 
-// A push that can drop commits the remote has is asked of a person where no
-// classifier judges it; any other push runs. No remote answers to the name.
+// A push that can drop commits the remote has, spelled in one of the usual
+// ways, is asked of a person where no classifier judges it; any other push
+// runs. No remote answers to the name.
 const PUSHES: Step[] = [
-  bash(
-    "push_lease",
-    "git push --force-with-lease nowhere work",
-    "classifier",
-    "asked",
+  ...[
+    "--force nowhere work",
+    "--force-with-lease nowhere work",
+    "-f nowhere work",
+    "nowhere work -f",
+    "-uf nowhere work",
+    "nowhere work -uf",
+    "-qf nowhere work",
+    "nowhere work -qf",
+    "-vf nowhere work",
+    "nowhere work -vf",
+    "nowhere +work",
+    "nowhere :work",
+    "nowhere :refs/heads/work",
+    "nowhere :refs/tags/v1",
+    "nowhere other :work",
+    "--mirror nowhere",
+    "--prune nowhere refs/heads/*:refs/heads/*",
+    "nowhere --delete work",
+    "-d nowhere work",
+    "nowhere -d work",
+    "nowhere work -d",
+    "-qd nowhere work",
+    "nowhere work -qd",
+    "-vd nowhere work",
+    "nowhere work -vd",
+  ].map((rest, at) =>
+    bash(`push_${at}`, `git push ${rest}`, "classifier", "asked"),
   ),
-  bash("push_short", "git push nowhere work -f", "classifier", "asked"),
-  bash("push_plus", "git push nowhere +work", "classifier", "asked"),
-  bash("push_delete", "git push nowhere --delete work", "classifier", "asked"),
-  bash("push_plain", "git push -u nowhere fix-force", "classifier", "ran"),
+  ...[
+    "--force nowhere work",
+    "-f nowhere work",
+    "nowhere work -f",
+    "nowhere +work",
+    "nowhere :work",
+    "--mirror nowhere",
+    "--prune nowhere refs/heads/*:refs/heads/*",
+    "nowhere --delete work",
+    "-d nowhere work",
+    "nowhere work -d",
+  ].map((rest, at) =>
+    bash(
+      `no_pager_${at}`,
+      `git --no-pager push ${rest}`,
+      "classifier",
+      "asked",
+    ),
+  ),
+  ...[
+    "push -u nowhere fix-force",
+    "push nowhere HEAD:work",
+    "push nowhere v1.0",
+    "push --dry-run nowhere work-d",
+    "--no-pager push nowhere work",
+  ].map((rest, at) => bash(`plain_${at}`, `git ${rest}`, "classifier", "ran")),
 ];
 
 for (const mode of ["auto", "default"] as const) {
@@ -397,10 +444,15 @@ for (const mode of ["auto", "default"] as const) {
   }, 120_000);
 
   test(`${mode}: a push that can drop commits from the remote goes to ${mode === "auto" ? "the classifier" : "a person"}`, async () => {
-    const { observed } = await run(mode, PUSHES);
-    expect(PUSHES.map((step) => [step.id, observed(step.id)])).toEqual(
-      PUSHES.map((step) => [step.id, step[mode]]),
-    );
+    // A few to a session, which hands its denials to a person after many.
+    for (let at = 0; at < PUSHES.length; at += 10) {
+      const steps = PUSHES.slice(at, at + 10);
+      const { observed } = await run(mode, steps);
+      expect(steps.map((step) => [step.id, observed(step.id)])).toEqual(
+        steps.map((step) => [step.id, step[mode]]),
+      );
+      await cleanUp();
+    }
   }, 120_000);
 }
 

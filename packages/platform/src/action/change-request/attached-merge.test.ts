@@ -31,6 +31,8 @@ const LIB = {
  */
 function attached(
   options: {
+    /** `app` is the session's own repository, not one it attached. */
+    own?: boolean;
     agentMerge?: boolean;
     ceilingMerge?: boolean;
     /** The switch as the session read it when it started; absent, no record. */
@@ -42,8 +44,9 @@ function attached(
   const minted: string[] = [];
   const gateReceipts: GitHubGateReceipt[] = [];
   const features = (merge = true) => ({ ...GITHUB_FEATURES_NONE, merge });
+  const repositoryId = options.own === true ? "app" : null;
   const world = pullRequestWorld({
-    repositoryId: null,
+    repositoryId,
     gateOf: (github, catalog) =>
       createGitHubGate({
         catalog,
@@ -79,9 +82,12 @@ function attached(
           context: async (sessionId) => ({
             ownerId: WORKSPACE,
             sessionId,
-            repositoryId: null,
+            repositoryId,
             attachedRepositoryIds: ATTACHED,
-            repository: null,
+            repository:
+              repositoryId === null
+                ? null
+                : { url: "https://github.com/acme/app.git", branch: "develop" },
             startedBy: null,
             agent: {
               id: "agent-1",
@@ -142,13 +148,14 @@ function attached(
               ? null
               : {
                   repositoryId: own.repository_id,
-                  opened: options.adopted !== true,
+                  opened: !world.adopted.includes(url),
                 };
           },
         },
       }),
   });
   world.opened();
+  if (options.adopted === true) world.adopted.push(RECORDED.url);
   world.saved.push(LIB);
   world.add({ number: 8, url: LIB.url });
   world.pushes.push({
@@ -265,5 +272,112 @@ describe("merging in a repository the session attached", () => {
       reason_code: "repository_not_allowed",
     });
     world.untouched();
+  });
+});
+
+// The same answers in the session's own repository and in one it attached.
+describe.each([
+  ["the session's own repository", true],
+  ["a repository the session attached", false],
+])("in %s", (_where, own) => {
+  const update = (
+    world: ReturnType<typeof attached>,
+    number: number,
+    body: { state?: "open" | "closed"; title?: string },
+  ) =>
+    world.service.update(actor, SESSION, number, {
+      readBody: async () => ({ repository_id: "app", ...body }),
+    });
+  /** #3, open on a branch the session then pushed one commit to. */
+  const found = async () => {
+    const world = attached({ own });
+    world.branches.set("feature", PUSHED);
+    world.pushes.push({
+      repositoryId: "app",
+      branch: "feature",
+      commit: PUSHED,
+      turnSequence: 3,
+    });
+    world.add({ number: 3, head: "feature" });
+    const taken = await world.service.open(actor, SESSION, {
+      readBody: async () => ({
+        repository_id: "app",
+        head: "feature",
+        summary: "More",
+      }),
+    });
+    expect(taken).toMatchObject({
+      created: false,
+      pull_request: { number: 3 },
+    });
+    world.calls.length = 0;
+    world.minted.length = 0;
+    return world;
+  };
+
+  test("one found open and taken over is neither merged nor closed, and the answer says who can", async () => {
+    const world = await found();
+    for (const [ends, operation] of [
+      [() => world.merge("app", 3), "merge_pull_request"],
+      [() => update(world, 3, { state: "closed" }), "update_pull_request"],
+      [
+        () => update(world, 3, { state: "closed", title: "Dropped" }),
+        "update_pull_request",
+      ],
+    ] as const) {
+      expect(await refusalOf(ends())).toMatchObject({
+        code: "GITHUB_REFUSED",
+        details: {
+          refusal: "github_refused",
+          reason_code: "not_own_pull_request",
+          reason:
+            "This session did not open the pull request, so it can neither merge nor close it; a person can do that on GitHub",
+        },
+      });
+      expect(world.receipts.at(-1)).toMatchObject({
+        operation,
+        result: {
+          verdict: "refuse",
+          number: 3,
+          reason_code: "not_own_pull_request",
+        },
+      });
+    }
+    world.untouched();
+    expect(world.pulls.get(3)).toMatchObject({ state: "open", mergedAt: null });
+  });
+
+  test("one taken over is still changed, commented on and opened again", async () => {
+    const world = await found();
+    await update(world, 3, { title: "Clearer" });
+    expect(world.pulls.get(3)?.title).toBe("Clearer");
+    await world.service.comment(actor, SESSION, 3, {
+      readBody: async () => ({ repository_id: "app", body: "Done" }),
+    });
+    expect(world.calls).toContain("comment 3");
+    world.change(3, { state: "closed" });
+    expect(await update(world, 3, { state: "open" })).toMatchObject({
+      state: "open",
+      changed: true,
+    });
+  });
+
+  test("one the session opened is closed and merged, also after asking for it again", async () => {
+    const world = attached({ own });
+    expect(
+      await world.service.open(actor, SESSION, {
+        readBody: async () => ({
+          repository_id: "app",
+          head: HEAD,
+          summary: "Again",
+        }),
+      }),
+    ).toMatchObject({ created: false, pull_request: { number: 7 } });
+    expect(await update(world, 7, { state: "closed" })).toMatchObject({
+      state: "closed",
+      changed: true,
+    });
+    await update(world, 7, { state: "open" });
+    expect(await world.merge()).toMatchObject({ merged: true, changed: true });
   });
 });

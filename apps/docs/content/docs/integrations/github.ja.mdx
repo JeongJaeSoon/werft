@@ -130,7 +130,7 @@ curl -sS "$API/v1/sessions/$SID/pull-requests/7/comments" \
 
 - `git push` と `gh api` はシェル（Bash）で動く。Bash を使えないエージェントは push できず、そのため PR も開けず、CI の結果も読めない。
 - PR は、そのセッションが push したブランチからだけ、ブランチの先端がそのセッションの push した commit であるときだけ開く。その間にほかの人やほかのセッションが commit を push していれば `head_moved` で拒否する。すでに開いている PR を引き継ぐときも同じである。
-- ほかの人やほかのセッションが作ったブランチと PR は、人がその会話でそれを名指しして頼んだときだけ変更する。頼まれていなければ、新しいブランチに push する。誰にも変更させないブランチは [GitHub のルール](#default-branch-protection) で守る。
+- ほかの人やほかのセッションが作ったブランチと PR は、人がその会話でそれを名指しして頼んだときだけ変更する。頼まれていなければ、新しいブランチに push する。マージとクローズは、そのセッションが開いた PR だけに行う。ほかの PR は、引き継いだものでも、頼まれた場合でも、サーバーが `not_own_pull_request` で拒否するので、人が GitHub で行う。誰にも変更させないブランチは [GitHub のルール](#default-branch-protection) で守る。
 - マージは、PR 番号と確認した commit を一緒に受け取る。その後に commit が増えたか、マージ先のブランチが変わったか、ほかの PR の上に積まれた PR であれば、マージしない。マージできるかどうかは GitHub が判断し、できないときは GitHub の理由をそのまま答える。
 
 <a id="approved-tool-calls" />

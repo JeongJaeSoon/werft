@@ -314,24 +314,33 @@ export function createPullRequestService(
     sessionId: string,
     repositoryId: string,
     refuse: Refuse,
-    // merge only: the pull request merged, which the gate checks.
-    merging?: { url: string },
+    purpose: "pull_request" | "merge" = "pull_request",
+    // The pull request merged or closed, which the gate checks the session
+    // opened.
+    ending?: { url: string },
   ) {
     let grant: GitHubGrant | null;
     try {
       grant = await gate.grant({
         sessionId,
-        purpose: merging === undefined ? "pull_request" : "merge",
+        purpose,
         repositoryId,
-        ...(merging === undefined ? {} : { pullRequestUrl: merging.url }),
+        ...(ending === undefined ? {} : { pullRequestUrl: ending.url }),
         ...receiptBy(actor),
       });
     } catch (error) {
       if (error instanceof GitHubGateError) {
-        return await refuse("github_refused", {
-          reason_code: error.reasonCode,
-          ...(error.offIn === undefined ? {} : { off_in: error.offIn }),
-        });
+        return await refuse(
+          "github_refused",
+          {
+            reason_code: error.reasonCode,
+            ...(error.offIn === undefined ? {} : { off_in: error.offIn }),
+          },
+          // An agent is given the details alone, and tells the person this.
+          error.reasonCode === "not_own_pull_request"
+            ? { reason: error.message }
+            : undefined,
+        );
       }
       if (error instanceof GitHubUnavailableError) {
         return await refuse("no_forge");
@@ -357,6 +366,7 @@ export function createPullRequestService(
   async function recordedCall<
     Body extends Parameters<WrittenTextCheck>[0] & {
       repository_id?: string | undefined;
+      state?: "open" | "closed" | undefined;
     },
   >(
     actor: PushActor,
@@ -390,12 +400,14 @@ export function createPullRequestService(
     const fields = fieldsOf(recorded);
     const refuse: Refuse = (refusal, extra, details) =>
       call.refuse(refusal, { ...fields, ...extra }, details);
+    const merges = operation === "merge_pull_request";
     const { forge, url } = await forgeFor(
       actor,
       sessionId,
       repositoryId,
       refuse,
-      operation === "merge_pull_request" ? recorded : undefined,
+      merges ? "merge" : "pull_request",
+      merges || body.state === "closed" ? recorded : undefined,
     );
     let read: ForgePullRequestDetail | null;
     try {

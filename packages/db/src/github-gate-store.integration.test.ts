@@ -605,6 +605,8 @@ integration("GitHub gate and ceiling stores on PostgreSQL", () => {
     const mine = await session(workspaceId, releaseId, userId);
     const theirs = await session(workspaceId, releaseId, userId);
     await opened(mine, 7);
+    // Asked for again: found open now, and still the one it opened.
+    await opened(mine, 7, false);
     await opened(theirs, 8);
     // One branch may have one the platform opened and one it did not; each is
     // judged on its own.

@@ -130,7 +130,7 @@ curl -sS "$API/v1/sessions/$SID/pull-requests/7/comments" \
 
 - `git push`와 `gh api`는 셸(Bash)에서 돈다. Bash를 쓸 수 없는 에이전트는 push하지 못하고, 그래서 PR을 열지 못하고, CI 결과도 읽지 못한다.
 - PR은 그 세션이 push한 브랜치에서만 열고, 브랜치 끝이 그 세션이 push한 commit일 때만 연다. 그사이 다른 사람이나 다른 세션이 commit을 올렸으면 `head_moved`로 거절한다. 이미 열려 있던 PR을 이어받을 때도 같다.
-- 다른 사람이나 다른 세션이 만든 브랜치와 PR은, 사람이 그 대화에서 그것을 대고 부탁했을 때만 고친다. 부탁하지 않았으면 새 브랜치에 올린다. 아무도 바꾸지 못하게 할 브랜치는 [GitHub의 규칙](#default-branch-protection)으로 지킨다.
+- 다른 사람이나 다른 세션이 만든 브랜치와 PR은, 사람이 그 대화에서 그것을 대고 부탁했을 때만 고친다. 부탁하지 않았으면 새 브랜치에 올린다. 머지와 닫기는 그 세션이 연 PR만 한다. 다른 PR은 이어받았어도, 부탁받았어도 서버가 `not_own_pull_request`로 거절하니 사람이 GitHub에서 한다. 아무도 바꾸지 못하게 할 브랜치는 [GitHub의 규칙](#default-branch-protection)으로 지킨다.
 - 머지는 PR 번호와 확인한 commit을 함께 받는다. 그 뒤에 commit이 더 들어왔거나, 대상 브랜치가 바뀌었거나, 다른 PR 위에 쌓인 PR이면 머지하지 않는다. 머지할 수 있는지는 GitHub가 판단하고, 안 되면 GitHub의 까닭을 그대로 답한다.
 
 ### 사람이 승인한 도구 호출 [#approved-tool-calls]

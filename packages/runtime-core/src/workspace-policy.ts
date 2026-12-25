@@ -37,10 +37,12 @@ export type WorkspacePolicy = {
     /**
      * Shapes carved out of the allow that still reach a person: a file
      * written or a program run through an option, another repository
-     * than the workspace's, a forced add, a push that can drop commits the
-     * remote has, and `gh`'s credential commands.
+     * than the workspace's, a forced add, the usual spellings of a push that
+     * can drop commits the remote has, and `gh`'s credential commands.
      * An option can come after the operands, so each is matched anywhere
-     * in the line.
+     * in the line. Rare spellings of a push (`--forc`, `git send-pack`) are
+     * not caught: GitHub's rules are what hold a branch. A shape that would
+     * end in `:*` ends in `:**`, as the engine reads the first as a prefix.
      */
     ask: string[];
     /**

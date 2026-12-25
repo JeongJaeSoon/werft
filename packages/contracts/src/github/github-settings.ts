@@ -166,8 +166,8 @@ export const GITHUB_REFUSAL_VALUES = [
   "merge_off",
   // The agent's switch for approving reviews is off.
   "review_off",
-  // A merge in a repository besides the session's own of a pull request the
-  // platform has no record of this session opening.
+  // A merge or a close of a pull request the platform has no record of this
+  // session opening.
   "not_own_pull_request",
   // The session's agent was deleted: nothing of its sessions is written.
   "agent_deleted",

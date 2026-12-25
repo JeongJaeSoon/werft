@@ -42,9 +42,9 @@ export type GitHubWork = {
   /** rerun only: the gate finds its workflow and ref in github_workflow_dispatches. */
   runId?: number;
   /**
-   * merge only: the URL of the session's pull request that is merged. In a
-   * repository besides the session's own the gate merges only a pull request
-   * the platform opened for it (`ownPullRequest`).
+   * merge, or a pull_request that closes: the URL of the one merged or
+   * closed. In any repository the gate lets only a pull request the platform
+   * opened for the session through (`ownPullRequest`).
    */
   pullRequestUrl?: string;
   /** review only: what a refusal's receipt names. */
@@ -143,12 +143,17 @@ export type GitHubWorkContext = {
 export const AGENT_DELETED_REFUSAL =
   "The agent was deleted, so its sessions can no longer write to GitHub";
 
-export const githubRefusalMessage = (reason: GitHubRefusal): string => {
-  if (reason === "agent_deleted") return AGENT_DELETED_REFUSAL;
-  return reason === "pushed_ref_refused"
-    ? "An agent has pushed a branch or a tag of this name or merged into it, so an agent starts no workflow on it; if the run is needed, ask a person to start it on GitHub"
-    : `GitHub work refused: ${reason}`;
+/** The refusals whose message says what happened and who can do it instead. */
+const REFUSAL_MESSAGES: Partial<Record<GitHubRefusal, string>> = {
+  agent_deleted: AGENT_DELETED_REFUSAL,
+  pushed_ref_refused:
+    "An agent has pushed a branch or a tag of this name or merged into it, so an agent starts no workflow on it; if the run is needed, ask a person to start it on GitHub",
+  not_own_pull_request:
+    "This session did not open the pull request, so it can neither merge nor close it; a person can do that on GitHub",
 };
+
+export const githubRefusalMessage = (reason: GitHubRefusal): string =>
+  REFUSAL_MESSAGES[reason] ?? `GitHub work refused: ${reason}`;
 
 /** A refusal before any GitHub call; its receipt is already written. */
 export class GitHubGateError extends Error {

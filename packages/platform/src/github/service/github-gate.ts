@@ -350,9 +350,8 @@ export function createGitHubGate(deps: {
         : undefined;
       // Another repository is fetched, pushed to, given pull requests and has
       // its CI read; running its workflows and reviews stay with the
-      // session's own. A pull request the session opened there is merged with
-      // both switches on, judged switches first, then the repository lists,
-      // then the record of who opened it.
+      // session's own. A merge there needs both switches on, judged switches
+      // first, then the repository lists, then the record of who opened it.
       const attachedMerge = !own && work.purpose === "merge";
       if (attachedMerge) {
         // Before the switches, as for the session's own repository and the
@@ -489,7 +488,8 @@ export function createGitHubGate(deps: {
           return await refuse("github_host_unsupported");
         }
       }
-      if (attachedMerge) {
+      // A merge or a close, in whichever repository.
+      if (work.purpose === "merge" || work.pullRequestUrl !== undefined) {
         const recorded =
           work.pullRequestUrl === undefined
             ? null

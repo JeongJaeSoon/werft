@@ -177,6 +177,8 @@ export function pullRequestWorld(options: PullRequestWorldOptions = {}) {
     >(),
     /** The store's. */
     saved: [] as PullRequest[],
+    /** Those of them it recorded as found open, by URL. */
+    adopted: [] as string[],
     receipts: [] as PullRequestReceipt[],
     /** The pull requests whose outcome was made due for another read. */
     dueAgain: [] as string[],
@@ -302,6 +304,10 @@ export function pullRequestWorld(options: PullRequestWorldOptions = {}) {
         created_at: "2026-10-13T00:00:00.000Z",
         receipt_id: receiptId(world.receipts.length),
       };
+      // The first record of one stands.
+      if (!input.created && !world.saved.some((one) => one.url === input.url)) {
+        world.adopted.push(input.url);
+      }
       world.saved.push(pullRequest);
       return {
         pullRequest,

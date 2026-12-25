@@ -144,7 +144,7 @@ For releases up through `v0.6.13`, follow the corresponding version sections in 
 The server of `v0.6.19` refused the default branch, the branch set for the repository, tags, branch deletions and forced pushes. From this release it no longer does, and GitHub's rules decide. **In a repository with no protection rule, the upgrade opens pushes to the default branch, tags, branch deletions and forced pushes. To protect a branch, turn on [GitHub's rules](/integrations/github#default-branch-protection) before you upgrade.** Tags and deployment environments are protected by GitHub's rules too. The server still checks [four things](/integrations/github#git-push).
 
 - **`git push` and `gh` work in the GitHub App's name in direct messages and "Only me" sessions too.** Earlier releases allowed it in shared sessions only. Who asked and what was pushed is shown only to people who can see that session.
-- In a session whose permission mode is `default`, a forced push and a deletion with `--delete` ask a person. In a session whose mode is `auto`, Claude Code's own rules decide.
+- In a session whose permission mode is `default`, the usual forms of a forced push and of a push that deletes a branch or tag ask a person first. Not every form is caught, so protect branches with GitHub's rules. In a session whose mode is `auto`, Claude Code's own rules decide.
 - An uploaded skill goes through the same checker as a push.
 - The set limits on the size of a push and on its number of branches are gone. A push is held in the api container's new volume, `push-scratch`, where all pushes together take up to `8` GiB. Check that the host's disk has that much room. It is not held in memory.
 
