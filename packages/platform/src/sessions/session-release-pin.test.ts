@@ -125,6 +125,8 @@ function setup(
     origin?: string | null;
     /** The session was started by this API key, whose id is KEY. */
     originKey?: boolean;
+    /** What the session's share lets others do; absent, unread. */
+    shareAccess?: "view" | "continue";
     /** The caller is this kind of API key, with KEY's id; absent, MEMBER's cookie. */
     callerKey?: "personal" | "agent" | "operator";
     /** An operator key may belong to no workspace. */
@@ -172,6 +174,9 @@ function setup(
         originOf: async () => ({
           creatorUserId: options.origin ?? null,
           creatorApiKeyId: options.originKey ? KEY : null,
+        }),
+        ...(options.shareAccess && {
+          shareAccess: async () => options.shareAccess ?? "continue",
         }),
       },
     }),
@@ -526,6 +531,43 @@ describe("a session pinned to an agent release", () => {
       true,
     );
     expect(await renamable({ origin: MEMBER })).toBe(true);
+  });
+
+  test("a detail says whether its reader only views the session, and a message from them is refused where it does", async () => {
+    const reads = async (options: Parameters<typeof setup>[0]) => {
+      const s = setup({ session: sessionOn(), ...options });
+      const { view_only, controllable, renamable } = await s.service.getSession(
+        s.caller,
+        SESSION,
+      );
+      const sent = await s.service
+        .appendMessage(s.caller, SESSION, {
+          idempotencyKey: "m",
+          body: { message: "go on", mode: "enqueue" },
+        })
+        .then(
+          () => "sent",
+          (error: SessionServiceError) => error.details,
+        );
+      return { view_only, controllable, renamable, sent };
+    };
+    const others = { origin: crypto.randomUUID(), agentAdmin: true };
+    const open = {
+      view_only: false,
+      controllable: true,
+      renamable: true,
+      sent: "sent",
+    };
+
+    expect(await reads({ ...others, shareAccess: "view" })).toEqual({
+      view_only: true,
+      controllable: false,
+      renamable: false,
+      sent: { reason_code: "share_view_only" },
+    });
+    expect(await reads({ ...others, shareAccess: "continue" })).toEqual(open);
+    expect(await reads(others)).toEqual(open);
+    expect(await reads({ origin: MEMBER, shareAccess: "view" })).toEqual(open);
   });
 
   // The rename route takes a cookie session only, so no key may rename.

@@ -38,6 +38,7 @@ export {
   requireSessionRead,
   unlessUnseen,
   wouldAllow,
+  wouldDecide,
 } from "./require-permitted.ts";
 export {
   ACTOR_INACTIVE,

@@ -73,6 +73,7 @@ import {
   targetsHidden,
   withoutNames,
 } from "./receipt-agent-refs.ts";
+import { controlAccess } from "./session-control-access.ts";
 import { renameAccess } from "./session-rename-access.ts";
 import { attachedRepositoriesOf } from "./session-repository.ts";
 import type { SessionServiceDeps } from "./session-service-deps.ts";
@@ -318,10 +319,7 @@ export function sessionDetails(
       ...(await launchRecordsAccess(authorization, actor, detail)),
       isolation_level: running_runtime ? levelOfRuntime(running_runtime) : null,
       ...(await renameAccess(authorization, actor, sessionId)),
-      controllable: await wouldAllow(authorization, actor, "session.control", {
-        kind: "session",
-        id: sessionId,
-      }),
+      ...(await controlAccess(authorization, actor, sessionId)),
       ...(attached === undefined ? {} : { attached_repositories: attached }),
       attention:
         detail.attention ??

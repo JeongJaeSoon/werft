@@ -50,20 +50,29 @@ export async function requirePermitted(
 }
 
 /**
- * Whether the policy would allow the action, recording nothing: for a
- * service choosing which of two actions to require. A store it could not
- * read is passed on as for requirePermitted.
+ * What the policy would decide on the action, recording nothing; null where
+ * it could not. A store it could not read is passed on as for
+ * requirePermitted.
  */
-export async function wouldAllow(
+export async function wouldDecide(
   authorization: AuthorizationPolicy,
   caller: Caller,
   action: AuthorizationAction,
   resource: Omit<AuthorizationResource, "owner_scope">,
-): Promise<boolean> {
-  const decision = await authorization
+): Promise<AuthorizationDecision | null> {
+  return authorization
     .authorize(requestOf(caller, action, resource), { record: false })
     .catch(refusedUnlessUndecided);
-  return decision?.outcome === "allow";
+}
+
+/**
+ * Whether the policy would allow the action, as wouldDecide has it: for a
+ * service choosing which of two actions to require.
+ */
+export async function wouldAllow(
+  ...asked: Parameters<typeof wouldDecide>
+): Promise<boolean> {
+  return (await wouldDecide(...asked))?.outcome === "allow";
 }
 
 /**

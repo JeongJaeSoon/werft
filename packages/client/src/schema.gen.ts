@@ -12024,6 +12024,8 @@ export interface components {
             renamable?: boolean;
             /** @description Whether the caller may pause, resume, restart, terminate, close or recover the session now. When false, whoever may send it a message may still interrupt its turn. Absent from a server older than the field. */
             controllable?: boolean;
+            /** @description Whether the session is shared with the caller to view only. When true, sending it a message, interrupting or controlling it, deciding its recovery and renaming it answer 403 `FORBIDDEN` with `details.reason_code` `share_view_only`. Whoever may answer its pending requests still may. Always false for the person or the API key whose session it is. Absent from a server older than the field. */
+            view_only?: boolean;
             /** @description Whether the session's last started turn is a look-around run's, or the agent's own after one: its tools only read. False once a person's, a Slack bot's or an API key's turn has started in it. Absent from a server older than the field. */
             reads_only?: boolean;
             /** @description When the cleanup of sessions long unused deletes this one, its conversation with it, unless it is used before then. Set once the cleanup has given notice, 7 days ahead; null otherwise, and absent from a server older than the field. */
