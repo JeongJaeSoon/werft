@@ -29,6 +29,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import { releaseMcpOf } from "../agents/index.ts";
 import {
   agentBlockedToolsOf,
+  checkedServer,
   toolRulesOf,
   workspaceMcpTurnedOff,
 } from "../extensions/index.ts";
@@ -173,6 +174,7 @@ export async function sessionWorkspaceMcpOf(
                 unkept.map((server) => server.id),
               ),
               notDeleted(workspaceMcpServers),
+              checkedServer,
             ),
           );
   const urls = new Map(rows.map((row) => [row.id, row.url]));
@@ -370,6 +372,7 @@ export function createPostgresWorkspaceMcpEgressStore(
             eq(workspaceMcpServers.workspaceId, session.workspaceId),
             eq(workspaceMcpServers.id, started.id),
             notDeleted(workspaceMcpServers),
+            checkedServer,
           ),
         )
         .limit(1);
@@ -458,7 +461,9 @@ export function createPostgresWorkspaceMcpEgressStore(
           (started.url === undefined || row.url === started.url) &&
           !turnedOff,
         url: row?.url ?? null,
-        network: row?.network ?? null,
+        // The read above skips an unchecked one; the type cannot say so.
+        network:
+          row === undefined || row.network === "unchecked" ? null : row.network,
         connection:
           row === undefined
             ? null

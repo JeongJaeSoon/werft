@@ -20,6 +20,7 @@ import {
   allowedEgressAddresses,
   PACKAGES_REDIRECT_HOSTS_KEY,
 } from "./egress-destinations.ts";
+import { lockInstallationConfig } from "./installation-config-lock.ts";
 import { secretOwnerWorkspace } from "./installation-settings.ts";
 import {
   insertReceipt,
@@ -129,6 +130,9 @@ export function createPostgresInstallationConfigStore(
       const keys = Object.keys(values).sort();
       if (keys.length === 0) return Promise.resolve({ changed: false });
       return db.transaction(async (tx) => {
+        // Saves queue here, so each receipt names the values it replaced;
+        // an absent row has nothing to lock.
+        await lockInstallationConfig(tx);
         for (const action of installationConfigActions(keys)) {
           if (
             !(await lockManager(tx, audit.workspaceId, audit.userId, action))
@@ -139,11 +143,6 @@ export function createPostgresInstallationConfigStore(
             );
           }
         }
-        // Saves queue here, so each receipt names the values it replaced;
-        // an absent row has nothing to lock.
-        await tx.execute(
-          sql`SELECT pg_advisory_xact_lock(hashtext('installation_config'))`,
-        );
         const legacyKeys = keys.flatMap(
           (key) => INSTALLATION_CONFIG_LEGACY_KEYS[key] ?? [],
         );
@@ -236,9 +235,7 @@ export function createPostgresInstallationConfigStore(
       return db.transaction(async (tx) => {
         // Queued with saves, so a save never records `previous` as nothing
         // while this insert lands under it.
-        await tx.execute(
-          sql`SELECT pg_advisory_xact_lock(hashtext('installation_config'))`,
-        );
+        await lockInstallationConfig(tx);
         // Every reading process tries at start; only the first insert lands.
         const inserted = await tx
           .insert(installationConfig)

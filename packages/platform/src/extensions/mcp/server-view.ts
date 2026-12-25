@@ -121,6 +121,7 @@ export function workspaceMcpServerViewOf(
     }),
     tools_unlistable: unlistableView(record.toolsUnlistable),
     default_install: record.defaultInstall,
+    ...(record.network === "unchecked" ? { unchecked: true } : {}),
     created_by: person(record.createdBy),
     created_at: record.createdAt.toISOString(),
   };

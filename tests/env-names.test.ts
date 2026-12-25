@@ -74,8 +74,7 @@ const FORMS = [
   ),
 ];
 /** The table migrate carries settings from; its `env: "X"` is the old name. */
-export const CARRIED_TABLE =
-  "packages/contracts/src/api/installation-config.ts";
+export const CARRIED_TABLE = "packages/contracts/src/api/settings.ts";
 const CARRIED = new RegExp(String.raw`\benv\s*:\s*${quoted(NAME)}`, "g");
 const ARGUMENT_LIST = new RegExp(
   String.raw`\(\s*${ENVIRONMENT}\s*,\s*\[([^\]]*)\]`,

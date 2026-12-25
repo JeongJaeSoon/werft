@@ -430,6 +430,7 @@ export const SESSION_WAIT_REASON_VALUES = [
   "waiting_for_capacity",
   "waiting_for_slot",
   "waiting_after_slot_return",
+  "waiting_for_isolation",
 ] as const;
 export const sessionWaitReasonSchema = z.enum(SESSION_WAIT_REASON_VALUES);
 export type SessionWaitReason = z.infer<typeof sessionWaitReasonSchema>;
@@ -684,7 +685,7 @@ export const sessionSummarySchema = z.object({
   }),
   wait_reason: sessionWaitReasonSchema.nullable().optional().meta({
     description:
-      "Why the session's queued input has not started: `waiting_for_capacity` while its worker waits for room (on Kubernetes, a Pod marked Unschedulable; on Docker, no worker network free); the input waits however long that lasts and never fails for it. `waiting_for_slot` while it waits in line for an execution slot; `waiting_after_slot_return` while it does so again after its worker gave its slot back with input queued, to another owner or after 15 minutes with no node for its Pod. Null otherwise, also when it could not be launched anyway. Absent from a server older than the field.",
+      "Why the session's queued input has not started: `waiting_for_capacity` while its worker waits for room (on Kubernetes, a Pod marked Unschedulable; on Docker, no worker network free); the input waits however long that lasts and never fails for it. `waiting_for_slot` while it waits in line for an execution slot; `waiting_after_slot_return` while it does so again after its worker gave its slot back with input queued, to another owner or after 15 minutes with no node for its Pod; `waiting_for_isolation` while it is held because the installation cannot run the lowest isolation level it requires. Null otherwise, also when it could not be launched anyway. Absent from a server older than the field.",
   }),
   waiting_since: timestampSchema.nullable().optional().meta({
     description:

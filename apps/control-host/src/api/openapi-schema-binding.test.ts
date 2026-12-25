@@ -240,6 +240,13 @@ describe("handler schemas and the OpenAPI declarations", () => {
         kind: "body",
         why: "local activateBodySchema",
       },
+      {
+        // The declared document, or any later version's, which it refuses by
+        // name; the document promises no such version.
+        operationId: "importInstallationSettings",
+        kind: "body",
+        why: "local settingsFileSchema",
+      },
     ]);
   });
 

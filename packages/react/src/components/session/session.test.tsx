@@ -933,6 +933,22 @@ describe("a session whose worker waits for room", () => {
     );
   });
 
+  test("a session held by the installation's lowest level says why in each language", () => {
+    const words = (messages: Record<keyof typeof sessionsKo, string>) => {
+      const key = sessionWaitMessage("waiting_for_isolation");
+      return key && messages[key];
+    };
+    expect(words(sessionsKo)).toBe(
+      "이 설치가 필요한 실행 격리 수준을 갖추지 못해 기다리는 중",
+    );
+    expect(words(sessionsEn)).toBe(
+      "Waiting: this installation cannot run the required isolation level",
+    );
+    expect(words(sessionsJa)).toBe(
+      "このインストールで必要な分離レベルを実行できないため待っています",
+    );
+  });
+
   test("a wait reason the page does not know reads as its status", () => {
     jest.useFakeTimers({ now: new Date(Date.parse(at) + 31_000) });
     const own: SessionWaitLabel = (reason) => {

@@ -5,19 +5,14 @@ import {
   SettingsDocumentError,
   type SettingsDocumentStore,
   type SettingsSeedDecision,
-  settingsDocumentDigest,
-  settingsDocumentOf,
 } from "@werft-ai/platform";
 import { readArgs, withUsage } from "./cli-args.ts";
 import { runParsedDatabaseCommand } from "./database-command.ts";
 
-// The operator's settings import and export, and migrate's seed of an empty
-// installation.
-// Run where keys.ts runs, against the database. Its entries name `stored`
-// as the API's do; each value is set in the console or through the API.
-const USAGE = `Usage: bun run apps/control-host/src/cli/settings.ts export
-       bun run apps/control-host/src/cli/settings.ts import --document <file|-> [--dry-run]
-       bun run apps/control-host/src/cli/settings.ts seed --document <file|->`;
+// migrate's seed of an empty installation, against the database. The
+// document's entries name `stored` as the API's do; each value is set in the
+// console or through the API.
+const USAGE = `Usage: bun run apps/control-host/src/cli/settings.ts seed --document <file|->`;
 
 /**
  * An input file the operator named is missing or malformed: theirs to fix,
@@ -27,37 +22,23 @@ export class SettingsFileError extends Error {
   override name = "SettingsFileError";
 }
 
-export type SettingsCommand =
-  | { command: "export" }
-  | { command: "import"; document: string; dryRun: boolean }
-  /**
-   * migrate's: the first deploy of an empty installation imports the
-   * document; every later one imports nothing.
-   */
-  | { command: "seed"; document: string };
+/**
+ * migrate's: the first deploy of an empty installation imports the document;
+ * every later one imports nothing.
+ */
+export type SettingsCommand = { command: "seed"; document: string };
 
 export function parseSettingsCommand(argv: string[]): SettingsCommand {
   const { positionals, values } = readArgs(
     argv,
-    { document: { type: "string" }, "dry-run": { type: "boolean" } },
+    { document: { type: "string" } },
     (error) => new Error(withUsage(USAGE, messageOf(error))),
   );
   const [command, ...extra] = positionals;
-  if (extra.length > 0) throw new Error(USAGE);
+  if (command !== "seed" || extra.length > 0) throw new Error(USAGE);
   const { document } = values;
-  if (command === "export") {
-    if (document !== undefined || values["dry-run"] !== undefined) {
-      throw new Error(USAGE);
-    }
-    return { command };
-  }
-  if (command !== "import" && command !== "seed") throw new Error(USAGE);
   if (document === undefined) throw new Error(`name --document\n${USAGE}`);
-  if (command === "seed") {
-    if (values["dry-run"] !== undefined) throw new Error(USAGE);
-    return { command, document };
-  }
-  return { command, document, dryRun: values["dry-run"] === true };
+  return { command, document };
 }
 
 /** `-` is stdin: the document reaches a container through `exec -T`. */
@@ -78,51 +59,11 @@ async function readDocument(path: string): Promise<unknown> {
 type Output = { out: (line: string) => void; err: (line: string) => void };
 
 type SettingsStores = {
-  settings: Pick<
-    SettingsDocumentStore,
-    "exportEntries" | "importEntries" | "decideSeed" | "seedEntries"
-  >;
+  settings: Pick<SettingsDocumentStore, "decideSeed" | "seedEntries">;
 };
 
 export async function runSettingsCommand(
   command: SettingsCommand,
-  stores: SettingsStores,
-  output: Output,
-): Promise<boolean> {
-  if (command.command === "export") {
-    const { entries, last4 } = await stores.settings.exportEntries();
-    const document = settingsDocumentOf(entries, last4);
-    output.out(JSON.stringify(document, null, 2));
-    output.err(`digest ${settingsDocumentDigest(document)}`);
-    return true;
-  }
-  if (command.command === "seed") return seed(command, stores, output);
-  const entries = parseSettingsDocument(await readDocument(command.document));
-  const result = await stores.settings.importEntries(entries, {
-    dryRun: command.dryRun,
-    actor: null,
-  });
-  if (result.outcome === "actor_inactive") {
-    throw new Error("the operator's import has no actor to lose");
-  }
-  if (result.outcome === "refused") {
-    output.out(JSON.stringify(result, null, 2));
-    output.err(
-      `refused: nothing changed (conflicts: ${result.conflicts.join(", ") || "none"})`,
-    );
-    return false;
-  }
-  output.out(JSON.stringify(result, null, 2));
-  if (result.outcome === "applied" && result.receipt_ids.length === 0) {
-    if (result.add.length > 0) {
-      output.err("note: no workspace yet, so no receipt was written");
-    }
-  }
-  return true;
-}
-
-async function seed(
-  command: Extract<SettingsCommand, { command: "seed" }>,
   stores: SettingsStores,
   output: Output,
 ): Promise<boolean> {

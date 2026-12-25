@@ -143,7 +143,7 @@ config:
     bucket: <bucket>
 ```
 
-The API opens provider, repository, and bucket hosts by the connection, repository, and object store settings, so there is no list to hand the proxy. `config.aws.region` defaults to `ap-northeast-1`; override it for another region. Add connections, repositories, MCP servers, and limits in the web console after install (the `bun run settings:k8s import` alternative requires a matching repository checkout, host Bun, and kubectl). Check `helm show values` for all defaults.
+The API opens provider, repository, and bucket hosts by the connection, repository, and object store settings, so there is no list to hand the proxy. `config.aws.region` defaults to `ap-northeast-1`; override it for another region. Add connections, repositories, MCP servers, and limits in the web console after install. Bring those of another installation over with **Settings > System > Export & import**. Check `helm show values` for all defaults.
 
 Each worker Pod reserves `worker.memoryMb` (default 4608MiB), so concurrent sessions are roughly node allocatable / `worker.memoryMb` (about two on a single 16GiB allocatable node). For smaller nodes or trials, see [Small nodes and trial installations](/run-server/self-hosting/capacity#작은-노드와-시험-설치); `helm` also prints this calculation in NOTES after install.
 

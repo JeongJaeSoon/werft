@@ -1,78 +1,11 @@
 import { randomUUID } from "node:crypto";
-import type { InstallationConfigKey } from "@werft-ai/contracts";
 import type { RoleAction } from "./permission-policy.ts";
 import type { AuthorizationPolicy, Caller } from "./policy.ts";
 import type { LoginProviderAudit } from "./ports/login-provider-store.ts";
 import { requirePermitted } from "./require-permitted.ts";
 import { SessionServiceError } from "./service-errors.ts";
 
-const manage = "installation.settings.manage";
-
-// Adding a setting requires an explicit choice of its write authority.
-const configActions = {
-  pending_request_ttl_sec: manage,
-  storage_limit_bytes: manage,
-  session_cost_limit_usd: manage,
-  session_token_limit: manage,
-  workspace_enforce: manage,
-  max_turn_seconds: manage,
-  provider_max_retries: manage,
-  worker_idle_sec: manage,
-  session_archive_after_days: manage,
-  session_archive_dry_run: manage,
-  checkpoint_gc_dry_run: manage,
-  reconciler_dry_run: manage,
-  session_cleanup_after_days: "session_cleanup.manage",
-  workspace_stopped_ttl_sec: manage,
-  workspace_paused_ttl_sec: manage,
-  workspace_detached_ttl_sec: manage,
-  workspace_gc_min_age_sec: manage,
-  checkpoint_workspace_limit_bytes: manage,
-  pending_request_park_after_sec: manage,
-  parked_request_ttl_sec: manage,
-  slack_events_global_per_minute: manage,
-  slack_events_agent_per_minute: manage,
-  slack_events_bot_per_minute: manage,
-  slack_close_links: manage,
-  workspace_reuse: manage,
-  turn_stall_after_sec: manage,
-  queue_owner_share_percent: manage,
-  queue_slot_hold_sec: manage,
-  queue_long_turn_sec: manage,
-  queue_long_session_sec: manage,
-  turn_yield_enabled: manage,
-  turn_yield_after_sec: manage,
-  conversation_cells: manage,
-  task_proposal_open_sec: manage,
-  task_proposals_closed_per_pass: manage,
-  packages_redirect_hosts: manage,
-  event_replay_batch_bytes: manage,
-  trace_content_mode: manage,
-  trace_content_bytes: manage,
-  trace_ingest_request_bytes: manage,
-  trace_ingest_bytes_per_minute: manage,
-  trace_bytes_per_trace: manage,
-  slack_input_hold_sec: manage,
-  slack_task_reply_wait_sec: manage,
-  packages_min_release_age_days: manage,
-  budget_time_zone: manage,
-  slack_channel_kind_check_utc_minute: manage,
-  slack_channel_kind_check_interval_hours: manage,
-} satisfies Record<InstallationConfigKey, RoleAction>;
-
-/** A mixed save needs every action. Even an empty one returns the admin view. */
-export function installationConfigActions(keys: readonly string[]) {
-  const actions = new Set<RoleAction>([manage]);
-  for (const key of keys) {
-    if (!Object.hasOwn(configActions, key))
-      throw new SessionServiceError(
-        "BAD_REQUEST",
-        "Unknown installation setting",
-      );
-    actions.add(configActions[key as InstallationConfigKey]);
-  }
-  return actions;
-}
+const manage: RoleAction = "installation.settings.manage";
 
 /**
  * How people sign in is a signed-in admin's to change, and
@@ -81,9 +14,9 @@ export function installationConfigActions(keys: readonly string[]) {
 export async function requireSignInAdmin(
   authorization: AuthorizationPolicy,
   caller: Caller,
-  keys: readonly string[] = [],
+  actions: Iterable<RoleAction> = [],
 ): Promise<LoginProviderAudit> {
-  for (const action of installationConfigActions(keys))
+  for (const action of new Set([manage, ...actions]))
     await requirePermitted(authorization, caller, action, {
       kind: "workspace",
       id: caller.ownerId,

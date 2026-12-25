@@ -10,7 +10,7 @@ import {
   type WorkspaceMcpServerRecord,
   workspaceMcpAcceptedAuthKinds,
 } from "@werft-ai/platform";
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { Database } from "../../queries.ts";
 import {
@@ -37,6 +37,8 @@ export const slotOf = (
   purpose: SecretPurpose,
   subject: string,
 ): SecretSlot => ({ workspaceId, owner: ownerOf(serverId, subject), purpose });
+/** Excludes an imported server not yet connected here: nothing may use it. */
+export const checkedServer = sql`${workspaceMcpServers.network} IS DISTINCT FROM 'unchecked'`;
 /** The kinds a server row takes connections with. */
 export const acceptedOf = (server: typeof workspaceMcpServers.$inferSelect) =>
   workspaceMcpAcceptedAuthKinds(server.authKind, server.acceptedAuthKinds);
