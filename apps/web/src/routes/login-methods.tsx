@@ -295,6 +295,10 @@ export function LoginMethods() {
     },
   });
   const busy = held || unlink.isPending;
+  // Signed in with one that is unconfirmed, a person removes that one alone.
+  const signInOnly =
+    list.data?.methods.filter((method) => method.confirmed === false) ?? [];
+  const unconfirmedHere = signInOnly.some((method) => method.current);
 
   const rows = () => {
     if (!list.data) return null;
@@ -304,10 +308,6 @@ export function LoginMethods() {
     // The server refuses to remove the last way that works; so does this.
     const isLast = (method: MyLoginMethod) =>
       usable.every((other) => other.id === method.id);
-    // Nor another way than the one signed in with, when that is unconfirmed.
-    const unconfirmedHere = methods.some(
-      (method) => method.current === true && method.confirmed === false,
-    );
     const withheld = (method: MyLoginMethod) => {
       if (unconfirmedHere && !method.current)
         return t("loginMethods.reason.unconfirmed");
@@ -439,8 +439,12 @@ export function LoginMethods() {
               {t("loginMethods.stale")}
             </Text>
           )}
-          {list.data.methods.some((method) => method.confirmed === false) ? (
+          {signInOnly.length > 0 ? (
             <Text as="p">{t("loginMethods.signInOnlyHint")}</Text>
+          ) : null}
+          {/* Said here too: a phone shows no reason on a withheld button. */}
+          {unconfirmedHere ? (
+            <Text as="p">{t("loginMethods.reason.unconfirmed")}</Text>
           ) : null}
           {rows()}
         </>

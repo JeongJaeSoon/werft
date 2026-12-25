@@ -306,11 +306,17 @@ describe("sign-in methods", () => {
       expect(why(withheld)).toBe(text["loginMethods.reason.unconfirmed"]);
     }
     expect(button(unlinkOf("Google")).disabled).toBe(false);
+    const said = () =>
+      screen.queryAllByText(text["loginMethods.reason.unconfirmed"], {
+        selector: "p",
+      });
+    expect(said()).toHaveLength(1);
     cleanup();
     await signedInWith(true);
     for (const name of [...others, "Google"]) {
       expect(button(unlinkOf(name)).disabled).toBe(false);
     }
+    expect(said()).toHaveLength(0);
     expect(screen.queryByText(text["loginMethods.signInOnlyHint"])).toBeNull();
   });
 
