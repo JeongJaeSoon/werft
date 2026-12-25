@@ -928,6 +928,26 @@ describe("a stop reaches the work handed on from a thread", () => {
     expect(await wokenTurns()).toBe(1);
   });
 
+  test("an answer the woken turn gave that an emergency stop kept unsaid wakes no other, and a turn a person calls there reads what had come back", async () => {
+    const back = await cameBack();
+    await h.wakes();
+    const { turnId } = await w.runNext(REPLY);
+    await emergencyStop();
+    const { rows } = await w.client.query<{ given_up: boolean }>(
+      "SELECT given_up_at IS NOT NULL AS given_up FROM conversation_turns WHERE id = $1",
+      [turnId],
+    );
+    expect(rows).toEqual([{ given_up: true }]);
+    await reenabled();
+    expect(await h.wakes()).toEqual(QUIET);
+    expect(await wokenTurns()).toBe(1);
+    const asked = await w.askedTurn(back.thread.topicId);
+    const { text } = await h.within(asked.turnId, (held) =>
+      h.call(held, READ_HANDOFFS_TOOL, { handoff_id: back.id }),
+    );
+    expect(text).toContain("It came to 412.");
+  });
+
   test("the agent's Slack app is closed", async () => {
     await handedOn();
     await schema.closeSlackApp(w.db, {

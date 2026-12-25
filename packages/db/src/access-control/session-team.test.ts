@@ -196,6 +196,29 @@ async function world() {
   };
 }
 
+/** A model call of the session, with no foreign key asked and no trigger run. */
+async function spend(sessionId: string, recordedAt: Date, costUsd: number) {
+  await db.insert(providerUsage).values({
+    exchangeId: randomUUID(),
+    sessionId,
+    attemptId: randomUUID(),
+    model: "model-a",
+    inputTokens: 1,
+    outputTokens: 1,
+    cacheReadInputTokens: 0,
+    cacheCreationInputTokens: 0,
+    cacheCreation1hInputTokens: 0,
+    estimated: false,
+    costUsd,
+    pricedBy: "table",
+    recordedAt,
+  });
+  await client.query(
+    "UPDATE sessions SET cost_usd = cost_usd + $2 WHERE id = $1",
+    [sessionId, costUsd],
+  );
+}
+
 const BY_A = ["starter", "a", "owner"] as Who[];
 const BY_A_NOW = ["starter", "a", "named", "owner"] as Who[];
 const BY_B_NOW = ["starter", "b", "named", "owner"] as Who[];
@@ -399,25 +422,7 @@ describe("a session shared with the team, as its agent changes teams", () => {
       [after, new Date(), 8],
       [channel, new Date(), 16],
     ] as const) {
-      await db.insert(providerUsage).values({
-        exchangeId: randomUUID(),
-        sessionId: row.id,
-        attemptId: randomUUID(),
-        model: "model-a",
-        inputTokens: 1,
-        outputTokens: 1,
-        cacheReadInputTokens: 0,
-        cacheCreationInputTokens: 0,
-        cacheCreation1hInputTokens: 0,
-        estimated: false,
-        costUsd,
-        pricedBy: "table",
-        recordedAt,
-      });
-      await client.query(
-        "UPDATE sessions SET cost_usd = cost_usd + $2 WHERE id = $1",
-        [row.id, costUsd],
-      );
+      await spend(row.id, recordedAt, costUsd);
     }
     await client.exec("SET session_replication_role = origin");
     const fleet = createPostgresSessionFleet(db);
@@ -447,6 +452,38 @@ describe("a session shared with the team, as its agent changes teams", () => {
       cost: 15,
       listed: 15,
     });
+  });
+
+  test("[보안] what handed work spent is told the team only where the session it came from is left to it too", async () => {
+    const w = await world();
+    await w.moveTo("b");
+    const [left, own] = [await w.session(), await w.session()];
+    await w.share(own.id, "private");
+    await client.exec("SET session_replication_role = replica");
+    for (const [giver, costUsd] of [
+      [left, 1],
+      [own, 2],
+    ] as const) {
+      const handed = await w.session();
+      await db
+        .update(sessions)
+        .set({
+          handedByAgentId: w.agentId,
+          handedFromSessionId: giver.id,
+          handedShareScope: "workspace",
+        })
+        .where(eq(sessions.id, handed.id));
+      await spend(handed.id, new Date(), costUsd);
+    }
+    await client.exec("SET session_replication_role = origin");
+    const agent = (
+      await createPostgresSessionFleet(db).agentFleet(w.ws, [w.agentId], {
+        userId: idOf(w.people.b),
+        apiKeyId: null,
+        agentIds: [],
+      })
+    ).get(w.agentId);
+    expect(Number(agent?.costUsd)).toBe(1);
   });
 
   test("private and named-people sessions are as before the change", async () => {

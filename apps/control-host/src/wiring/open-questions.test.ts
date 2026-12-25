@@ -82,7 +82,10 @@ beforeEach(async () => {
 const at = (second: number) =>
   `17613000${String(second).padStart(2, "0")}.000100`;
 
-/** The agent called at `askedTs` and its reply at `answeredTs`, in the thread too. */
+/**
+ * The agent called at `askedTs` and its reply at `answeredTs`, in the thread
+ * too. `woken`: by what came back of work handed on for that call.
+ */
 async function turn(
   askedTs: string,
   answeredTs: string,
@@ -91,6 +94,7 @@ async function turn(
     text?: string;
     decision?: string;
     requester?: string;
+    woken?: boolean;
   } = {},
 ) {
   const id = randomUUID();
@@ -108,13 +112,41 @@ async function turn(
       randomUUID(),
       options.decision ?? "reply",
       INSTALL,
-      JSON.stringify({ slackUserId: asker }),
+      options.woken ? null : JSON.stringify({ slackUserId: asker }),
     ],
   );
-  await client.query(
-    "INSERT INTO conversation_engagements (workspace_id, agent_id, team_id, channel_id, ts, kind, conversation_turn_id) VALUES ($1, $2, 'T1', 'C1', $3, 'mention', $4)",
-    [WORKSPACE, agent, askedTs, id],
-  );
+  if (options.woken) {
+    const handoffId = randomUUID();
+    await client.query(
+      `INSERT INTO agent_handoffs (id, workspace_id, giver_agent_id, receiver_agent_id, giver_topic_id, giver_turn_id, giver_source_ts, conversation_id, send_key, asked_by_user_id, person_wrote_at, next_open_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'one', $9, now(), now())`,
+      [
+        handoffId,
+        WORKSPACE,
+        agent,
+        randomUUID(),
+        topicId,
+        randomUUID(),
+        askedTs,
+        CONVERSATION,
+        randomUUID(),
+      ],
+    );
+    await client.query(
+      "INSERT INTO handoff_wakes (turn_id, handoff_id, input_id, attempt, told) VALUES ($1, $2, $3, 1, '[]')",
+      [id, handoffId, randomUUID()],
+    );
+  } else {
+    await client.query(
+      "INSERT INTO conversation_engagements (workspace_id, agent_id, team_id, channel_id, ts, kind, conversation_turn_id) VALUES ($1, $2, 'T1', 'C1', $3, 'mention', $4)",
+      [WORKSPACE, agent, askedTs, id],
+    );
+    thread.push({
+      ts: askedTs,
+      user: asker,
+      text: `<@${BOT}> every morning at 10`,
+    });
+  }
   await client.query(
     `INSERT INTO slack_outbox (id, workspace_id, installation_id, slack_app_id, agent_id, kind, channel_id, thread_ts, body, dedupe_key, status, slack_ts, conversation_turn_id, sources)
      VALUES ($1, $2, $3, $4, $5, 'conversation_reply', 'C1', $6, '{"text":"x"}', $7, 'sent', $8, $9, '{"direct":[],"inherited":[]}')`,
@@ -130,10 +162,7 @@ async function turn(
       id,
     ],
   );
-  thread.push(
-    { ts: askedTs, user: asker, text: `<@${BOT}> every morning at 10` },
-    { ts: answeredTs, user: BOT, text: options.text ?? QUESTION },
-  );
+  thread.push({ ts: answeredTs, user: BOT, text: options.text ?? QUESTION });
 }
 
 /** The question a reply is asked of, the reply posted in the thread. */
@@ -227,6 +256,23 @@ describe("the question open to a reply's writer", () => {
     await turn(at(5), at(6), { asker: OTHER });
     await (await openTo(at(7), OTHER))?.answered();
     expect(await inbox()).toHaveLength(2);
+  });
+
+  test("[보안] is the one the agent asked once work it handed on for them came back, and nobody else's", async () => {
+    await turn(at(1), at(2), { text: "I handed it on." });
+    await turn(at(3), at(4), { asker: OTHER, text: "Done." });
+    await turn(at(1), at(5), { woken: true, text: "Which year?" });
+    expect(await openTo(at(6), OTHER)).toBeNull();
+    const question = await openTo(at(7), ASKER, "This year.");
+    expect(question?.text).toBe("Which year?");
+    await question?.answered();
+    const [row] = await inbox();
+    expect(row?.payload.event).toMatchObject({
+      type: "app_mention",
+      user: ASKER,
+      ts: at(7),
+      answered: { posts: [{ ts: at(1) }, { ts: at(5), own: true }] },
+    });
   });
 
   test("a mention of theirs after it answered it; one that came after the reply did not", async () => {
