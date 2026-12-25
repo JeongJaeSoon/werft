@@ -1113,6 +1113,7 @@ describe("the session's GitHub work", () => {
     resolution_receipt_id: null,
     finished_at: AT,
     push_receipt_id: null,
+    push_error: null,
     origin: "intent" as const,
     flow: "actions" as const,
     pr_state: "opening" as const,
@@ -1262,9 +1263,9 @@ describe("the session's GitHub work", () => {
     expect(within(area).getByText("PR 여는 중")).toBeDefined();
     expect(within(area).getByText("작업이 끝나기를 기다리는 중")).toBeDefined();
     expect(
-      within(area).getByText(/고정한 저장 지점을 더는 확인할 수 없습니다/),
+      within(area).getByText(/작업이 끝난 때의 상태가 저장되지 않아/),
     ).toBeDefined();
-    expect(within(area).getByText(/세션이 닫혔습니다/)).toBeDefined();
+    expect(within(area).getByText(/세션이 먼저 닫혔습니다/)).toBeDefined();
   });
 
   test("an opened PR links to its number; a failed stage says why; a PR address that is not https is not a link", async () => {
@@ -1315,9 +1316,8 @@ describe("the session's GitHub work", () => {
     expect(link.getAttribute("rel")).toContain("noreferrer");
     expect(within(area).queryByRole("link", { name: "PR #8" })).toBeNull();
     expect(
-      within(area).getByText(/브랜치가 push한 commit이 아닌 곳을 가리켜/),
+      within(area).getByText(/브랜치가 push한 commit을 가리키지 않아/),
     ).toBeDefined();
-    // A push-stage refusal code has no PR wording: nothing is invented.
     expect(within(area).queryByText(/push_failed/)).toBeNull();
     expect(within(area).getByText("PR 실패")).toBeDefined();
     expect(within(area).getByText("PR 취소됨")).toBeDefined();
@@ -1381,35 +1381,69 @@ describe("the session's GitHub work", () => {
     expect(within(area).queryAllByRole("button")).toEqual([]);
   });
 
-  test("a push that failed says in plain words what to check, and a pushed one has no approve button", async () => {
+  test("a push that failed says why it did, once, and speaks of the archive and write access only when the remote refused it", async () => {
+    const failed = (
+      branch: string,
+      push_error: string | null,
+      fields: Partial<ListPushRequestsResponse["items"][number]> = {},
+    ) => ({
+      ...request,
+      id: crypto.randomUUID(),
+      target_branch: branch,
+      state: "failed" as const,
+      pr_state: null,
+      push_error,
+      ...fields,
+    });
     renderAt(
       `/sessions/${SESSION_ID}`,
       working({
         items: [
-          {
-            ...request,
-            id: "019a0000-0000-7000-8000-0000000000b2",
-            state: "failed",
-            pr_state: null,
-          },
-          {
-            ...request,
-            id: "019a0000-0000-7000-8000-0000000000b3",
-            target_branch: "feature/ok",
-          },
+          failed("feature/author", "attribution_mismatch", {
+            pr_state: "cancelled",
+            pr_error: "attribution_mismatch",
+          }),
+          failed("feature/ahead", "non_fast_forward"),
+          failed("feature/refused", "remote_rejected"),
+          failed("feature/broken", "push_failed"),
+          // From a server that does not say why yet.
+          failed("feature/old", null),
+          failed("feature/closed", "repository_not_allowed", {
+            state: "rejected",
+          }),
+          // Still tried again: nothing to say yet.
+          failed("feature/retrying", null, {
+            state: "pushed",
+            pr_state: "due",
+            pr_error: "forge_failed",
+          }),
         ],
         intents: [],
       }),
     );
     const area = await screen.findByRole("region", { name: "GitHub 작업" });
-    // The state, and the time it is of: both say the push failed.
-    expect(within(area).getAllByText("push 실패")).toHaveLength(2);
-    expect(
-      within(area).getByText(/원격 저장소가 push를 받지 않았습니다/),
-    ).toBeDefined();
-    expect(
-      within(area).queryByRole("button", { name: /^push 승인/ }),
-    ).toBeNull();
+    const notes = within(area)
+      .getAllByRole("listitem")
+      .map((row) => {
+        const branch = row.querySelector("[title^='feature/']");
+        const said = [...row.querySelectorAll("[data-slot='output-row-note']")];
+        return [
+          branch?.getAttribute("title"),
+          said.map((note) => note.textContent?.split(/[.,]/)[0]),
+        ];
+      });
+    expect(Object.fromEntries(notes)).toEqual({
+      "feature/author": [
+        "새 commit의 작성자가 이 세션의 commit에 있어야 할 표기와 다릅니다",
+      ],
+      "feature/ahead": ["원격 브랜치가 앞서 있어서 덮어쓰지 않았습니다"],
+      "feature/refused": ["GitHub가 push를 받지 않았습니다"],
+      "feature/broken": ["진행하다 실패했고 원인은 확인하지 못했습니다"],
+      "feature/old": ["진행하다 실패했고 원인은 확인하지 못했습니다"],
+      "feature/closed": ["이 에이전트는 이 저장소에 push할 수 없습니다"],
+      "feature/retrying": [],
+    });
+    expect(within(area).getAllByText(/보관|쓰기 권한/)).toHaveLength(1);
   });
 
   test("every row has the same lines: target, then its states, commit and what the time is of, with the exact time behind it; and no row has buttons", async () => {
@@ -1456,6 +1490,7 @@ describe("the session's GitHub work", () => {
           }),
           on("feature/failed", "d5", {
             state: "failed",
+            push_error: "remote_rejected",
             resolved_at: RESOLVED,
             finished_at: FINISHED,
             pr_state: null,
@@ -1530,13 +1565,15 @@ describe("the session's GitHub work", () => {
     }
     expect(lines(rowOf("feature/pr"))[1]).toContain("PR #9");
     expect(lines(rowOf("feature/failed"))[2]).toMatch(
-      /원격 저장소가 push를 받지 않았습니다/,
+      /^GitHub가 push를 받지 않았습니다/,
     );
     // An intent has no commit: its second line is its state and time, then
     // why it ended.
     const ended = rowOf("feature/ended");
     expect(lines(ended)[1]?.startsWith("취소됨 · 요청 ")).toBe(true);
-    expect(lines(ended)[2]).toBe("세션이 닫혔습니다.");
+    expect(lines(ended)[2]).toBe(
+      "세션이 먼저 닫혔습니다. 아직 필요하면 새 세션에서 요청하세요.",
+    );
     expect(timeOf(ended).at).toBe(AT);
 
     // No row has buttons: no person decides a push.

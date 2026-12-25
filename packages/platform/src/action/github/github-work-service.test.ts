@@ -36,6 +36,9 @@ const actor = {
   ownerId: WORKSPACE,
 };
 
+/** When the gate says a run must have been sent by. */
+const SEND_BEFORE = 1_700_000_000_000;
+
 function harness(
   options: {
     refuse?: GitHubGateError | ForgeCredentialError;
@@ -56,6 +59,7 @@ function harness(
   let clock = 0;
   const works: GitHubWork[] = [];
   const calls: string[] = [];
+  const sendBefore: number[] = [];
   const receipts: GitHubGateReceipt[] = [];
   const dispatches: Parameters<GitHubWorkStore["recordDispatch"]>[0][] = [];
   const reviews: Parameters<GitHubWorkStore["recordReview"]>[0][] = [];
@@ -65,6 +69,9 @@ function harness(
   const api: GitHubApi = {
     maxBodyLength: 65_536,
     getRepository: async () => {
+      throw new Error("not used");
+    },
+    hasBranch: async () => {
       throw new Error("not used");
     },
     getBranchHead: async () => {
@@ -147,6 +154,7 @@ function harness(
     },
     dispatchWorkflow: async (input) => {
       calls.push(`dispatch ${input.workflow} ${input.ref}`);
+      sendBefore.push(input.sendBefore);
       fail();
       return options.run === undefined
         ? { id: 42, html_url: "https://github.com/acme/app/actions/runs/42" }
@@ -203,8 +211,9 @@ function harness(
             truncated: false,
           };
     },
-    rerunWorkflow: async (runId, failedOnly) => {
+    rerunWorkflow: async (runId, failedOnly, before) => {
       calls.push(`rerun ${runId} ${failedOnly}`);
+      sendBefore.push(before);
       fail();
     },
     submitReview: async (input) => {
@@ -231,6 +240,7 @@ function harness(
         api,
         unit: async () => "app:test:1",
         allowedBy: { workflow: "ci.yml" },
+        sendBefore: SEND_BEFORE,
         context: {
           ownerId: WORKSPACE,
           sessionId: work.sessionId,
@@ -290,6 +300,7 @@ function harness(
     service,
     works,
     calls,
+    sendBefore,
     receipts,
     dispatches,
     reviews,
@@ -408,6 +419,34 @@ describe("dispatching a workflow", () => {
       },
     });
     expect(JSON.stringify(receipts)).not.toContain(SECRET_INPUT);
+  });
+
+  test("a run or rerun that waited too long to be sent says nothing was started and to ask again", async () => {
+    const { service, receipts, dispatches, sendBefore } = harness({
+      fail: new GitHubCallError("run", null, null, null, null, true),
+    });
+    for (const start of [
+      () =>
+        service.dispatch(actor, SESSION, { workflow: "ci.yml", ref: "main" }),
+      () => service.rerun(actor, SESSION, 42, {}),
+    ]) {
+      expect(await refusal(start())).toEqual({
+        code: "BACKEND_UNAVAILABLE",
+        details: {
+          receipt_id: `receipt-${receipts.length}`,
+          hint: expect.stringMatching(
+            /^Nothing was started: .*Ask for the run again$/,
+          ),
+        },
+      });
+      expect(receipts.at(-1)).toMatchObject({
+        status: "failed",
+        result: { status: null, unsent: true },
+      });
+    }
+    expect(dispatches).toEqual([]);
+    // The gate's own time, passed on.
+    expect(sendBefore).toEqual([SEND_BEFORE, SEND_BEFORE]);
   });
 
   test("a gate refusal is GITHUB_REFUSED with its reason_code and receipt_id, and GitHub is not called", async () => {

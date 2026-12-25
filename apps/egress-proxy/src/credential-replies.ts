@@ -8,6 +8,7 @@ import {
   UNDECIDED_RETRY_AFTER_SECONDS,
   UPSTREAM_UNREACHED_HEADER,
 } from "./credential-constants.ts";
+import { type CredentialRoute, pushTooLarge } from "./credential-route.ts";
 import type { ProxyLogger } from "./logger.ts";
 import { messageOf } from "./message-of.ts";
 import { undecidedMessage } from "./provider-line-hold.ts";
@@ -103,16 +104,17 @@ export function createCredentialReplies({ logger }: { logger: ProxyLogger }) {
   /** The answer to a body given up for its own size. */
   function bodyRefused(
     error: unknown,
-    purpose: EgressPurpose,
+    route: CredentialRoute,
   ): Response | null {
-    return error instanceof BodyTooLargeError
-      ? reply(413, "request body too large", purpose)
-      : null;
+    if (!(error instanceof BodyTooLargeError)) return null;
+    return route.push
+      ? pushTooLarge()
+      : reply(413, "request body too large", route.purpose);
   }
 
   function builtinUnavailable(): Response {
     return new Response(
-      "the control plane is unreachable, probably restarting; retry the tool call in a few seconds\n",
+      "the control plane is unreachable, probably restarting; retry in a few seconds\n",
       {
         status: 503,
         headers: {

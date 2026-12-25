@@ -10,7 +10,6 @@ import {
   githubFeaturesSchema,
   githubPermissionsFor,
   githubRefusalStatus,
-  githubSessionPermissions,
   pullRequestTemplateNameSchema,
 } from "./github-settings.ts";
 
@@ -139,35 +138,14 @@ describe("the workspace ceiling's merge key", () => {
   });
 });
 
-describe("githubSessionPermissions", () => {
-  test("holds the default work of every agent and nothing of a switch that is off", () => {
-    expect(
-      githubSessionPermissions({ workflows: false, actions: false }),
-    ).toEqual({ contents: "write", pull_requests: "write" });
-  });
-
-  test("workflows on adds the workflow edit and the CI reads; actions on adds the direct run", () => {
-    expect(
-      githubSessionPermissions({ workflows: true, actions: false }),
-    ).toEqual({
-      contents: "write",
-      pull_requests: "write",
-      workflows: "write",
-      actions: "read",
-      checks: "read",
-    });
-    expect(
-      githubSessionPermissions({ workflows: false, actions: true }),
-    ).toEqual({
-      contents: "write",
-      pull_requests: "write",
-      actions: "write",
-    });
-    // The higher level wins where both ask for one permission.
-    expect(
-      githubSessionPermissions({ workflows: true, actions: true }).actions,
-    ).toBe("write");
-  });
+test("a session's own token only reads, and reads CI while workflows is on", () => {
+  const read = { contents: "read", pull_requests: "read" } as const;
+  expect(
+    githubPermissionsFor("session", { workflows: false }).permissions,
+  ).toEqual(read);
+  expect(
+    githubPermissionsFor("session", { workflows: true }).permissions,
+  ).toEqual({ ...read, actions: "read", checks: "read" });
 });
 
 describe("a pull request template name", () => {

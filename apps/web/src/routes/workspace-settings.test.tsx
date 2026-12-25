@@ -491,9 +491,9 @@ describe("워크스페이스 설정", () => {
     );
   });
 
-  test("구성원이 MCP 서버 주소를 열면 목록만 있고 개인 계정 MCP 결과 검토는 없다", async () => {
+  test("구성원이 MCP 서버 주소를 열면 권한이 없다고 하고 개인 계정 MCP 결과 검토는 없다", async () => {
     renderAt(MCP_SERVERS, { "GET /v1/auth/me": () => json(200, memberMe()) });
-    await screen.findByText("등록한 서버가 없습니다.");
+    await screen.findByText("이 화면을 볼 권한이 없습니다");
     expect(
       screen.queryByRole("region", { name: "개인 계정 MCP 결과 검토" }) ===
         null,
