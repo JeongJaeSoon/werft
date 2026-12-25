@@ -48,7 +48,7 @@ export const rowsBehindInThread = sql`
     WHERE o.session_link_id IS NOT NULL AND o.held_for_input_id IS NULL
   ) w WHERE w.behind`;
 
-/** A row working on which threw, in slack_outbox_row_error_idx. */
+/** A row working on which threw, spelled as slack_outbox_row_error_idx is. */
 export const isRowError = (row: SQL) =>
   sql`${row}.error_code = ${sqlLiterals([SURFACE_ROW_ERROR_CODE])}`;
 
