@@ -76,9 +76,9 @@ export function slackRoutinePauser(deps: {
   consoleOrigin: string | null;
 }): RoutinePauser {
   const store = createPostgresRoutineStore(deps.db);
-  // A create through it would answer 503, and no run opens. Only a resume asks whether one is
-  // in a private channel, and only of its presser `inChannel`, whose press
-  // came from that channel.
+  // A create through it would answer 503, and no run opens. Only a resume asks
+  // whether one is in a private channel, and only of its presser `inChannel`,
+  // whose press came from that channel.
   const routinesFor = (inChannel: string | null) =>
     createRoutineService({
       authorization: deps.authorization,
