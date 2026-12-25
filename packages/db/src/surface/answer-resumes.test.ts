@@ -62,14 +62,12 @@ import {
 } from "./conversation-replies.ts";
 import { createPostgresConversationRoutes } from "./conversation-routes.ts";
 import { createPostgresConversationTasks } from "./conversation-tasks.ts";
+import { createPostgresJudgmentAnswers } from "./judgment-answers.ts";
 import {
   createPostgresLookAroundPosts,
   lookAroundPostKey,
 } from "./look-around-posts.ts";
-import {
-  createPostgresJudgmentAnswers,
-  createPostgresM1JudgmentStore,
-} from "./m1-judgments.ts";
+import { createPostgresM1JudgmentStore } from "./m1-judgments.ts";
 import { createPostgresConversationRoutineProposals } from "./routine-proposals.ts";
 import { slackSessionInputParticipation } from "./session-input-participation.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";

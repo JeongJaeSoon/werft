@@ -942,6 +942,7 @@ export * from "./surface/conversation-rollout.ts";
 export * from "./surface/conversation-routes.ts";
 export * from "./surface/conversation-tasks.ts";
 export * from "./surface/follow-up-notices.ts";
+export * from "./surface/judgment-answers.ts";
 export * from "./surface/judgment-review.ts";
 export * from "./surface/link-posting.ts";
 export * from "./surface/look-around-posts.ts";

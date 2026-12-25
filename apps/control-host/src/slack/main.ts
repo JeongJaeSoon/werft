@@ -14,7 +14,6 @@ import {
   createPostgresAgentStore,
   createPostgresBotTalkFacts,
   createPostgresBoundReplyStore,
-  createPostgresCallerLimitGate,
   createPostgresCatalogRepositoryStore,
   createPostgresChannelIntroductionStore,
   createPostgresChannelMemberStore,
@@ -40,12 +39,9 @@ import {
   createPostgresRoutineRunTurns,
   createPostgresRoutineStore,
   createPostgresSecretStore,
-  createPostgresSessionControl,
   createPostgresSessionLinkStore,
-  createPostgresSessionReader,
   createPostgresSessionRestartStore,
   createPostgresSessionStops,
-  createPostgresSessionUnitOfWork,
   createPostgresSlackAppStore,
   createPostgresSlackEmojiStore,
   createPostgresSlackInboundEventStore,
@@ -62,7 +58,6 @@ import {
   findLiveRole,
   getSlackAppSettings,
   lookAroundRead,
-  newSessionGitHubReaders,
   providerRefused,
   readSettingsGeneration,
   rolloutOf,
@@ -78,7 +73,6 @@ import { noopTracer, type StructuredLogger } from "@werft-ai/observability";
 import type { OtelTracer } from "@werft-ai/observability/otel";
 import {
   type AuthorizationPolicy,
-  agentReleaseReaders,
   CATALOG_REFRESH_MS,
   type ConversationRouteOutcome,
   type ConversationTaskOutcome,
@@ -87,7 +81,6 @@ import {
   createConversationCalls,
   createDmRequesterCheck,
   createInterruptService,
-  createSessionService,
   createSessionStop,
   createThreadSessionRouter,
   endMentionTurns,
@@ -121,7 +114,6 @@ import {
   createWebInputConversationTurns,
   TURN_TAKE_MS,
 } from "../api/conversation-runtime.ts";
-import { extensionDepsFor } from "../api/extension-deps.ts";
 import { eventNeutralizer } from "../api/neutral-fields.ts";
 import { consoleOriginFrom, slackApiUrlFrom } from "../api/slack-config.ts";
 import { queueDatabaseUrl } from "../database-url.ts";
@@ -156,7 +148,6 @@ import {
   type SlackNoticeSink,
   setMentionThreadStatus,
   settleUnsureAnswers,
-  slackOriginWording,
   slackWerftNoticeEphemeral,
 } from "../wiring/chat-slack.ts";
 import { agentRepositoriesOn } from "../wiring/github-agent-context.ts";
@@ -170,7 +161,6 @@ import {
   slackApiOptions,
   wireSlackChannelMembers,
   wireSlackRoutineThreadFinder,
-  wireSlackSessionPlace,
 } from "../wiring/slack-api.ts";
 import { createMentionRequesterCheck } from "../wiring/slack-requester-check.ts";
 import { slackRoutineRunCloser } from "../wiring/slack-routine-pause.ts";
@@ -210,6 +200,7 @@ import {
   slackFinishTellsStep,
   slackRequestMarksStep,
 } from "./request-marks.ts";
+import { slackSessionServices } from "./session-services.ts";
 import { slackShadowDayStep } from "./shadow-days.ts";
 import { slackThreadWaitWakes } from "./thread-wait-wakes.ts";
 import { slackWelcomeSweep, slackWelcomeSweepStep } from "./welcome-sweep.ts";
@@ -560,76 +551,6 @@ export function slackSessionHandler(deps: {
     cards: createPostgresSlackOutboxStore(db).cards,
     logger,
   });
-}
-
-/**
- * The policy and the session service a Slack input and a turn's task both
- * go through: the same task.spawn judgment and the same session admission.
- */
-function slackSessionServices(deps: {
-  db: Database;
-  pool: Pick<Pool, "connect">;
-  environment: Environment;
-  logger: StructuredLogger;
-  secretKey: SecretKey;
-  slackApiUrl?: string;
-  fetch?: typeof fetch;
-  catalog: ReturnType<typeof slackCatalog>;
-}) {
-  const { db, environment, logger, catalog } = deps;
-  const send = deps.fetch === undefined ? {} : { fetch: deps.fetch };
-  // A press on a card outside the session's channel asks Slack.
-  const { authorization, channelMembers, guestPauses, channelGuests } =
-    wireAuthorization({
-      db,
-      apiUrl: deps.slackApiUrl ?? slackApiUrlFrom(environment),
-      ...send,
-      appStore: createPostgresSlackAppStore(db, deps.secretKey),
-      secrets: () => createPostgresSecretStore(db, deps.secretKey),
-      logger,
-    });
-  const agentStore = createPostgresAgentStore(db);
-  const controls = createPostgresSessionControl(db, {
-    connect: () => deps.pool.connect(),
-    logger,
-  });
-  const sessions = createSessionService({
-    originWording: slackOriginWording,
-    authorization,
-    inputs: createPostgresSessionUnitOfWork(db),
-    controls,
-    reader: createPostgresSessionReader(db, {
-      logger,
-      neutralize: eventNeutralizer(logger),
-      line: installationConfigOf(db, logger).lineRules(),
-    }),
-    catalog,
-    releases: {
-      ...agentReleaseReaders(agentStore, catalog),
-      ...newSessionGitHubReaders(db),
-    },
-    extensions: extensionDepsFor(db),
-    callerLimits: createPostgresCallerLimitGate(db, logger),
-    limits: installationConfigOf(db, logger).sessionLimits,
-    place: wireSlackSessionPlace({
-      apiUrl: deps.slackApiUrl ?? slackApiUrlFrom(environment),
-      ...send,
-      appStore: createPostgresSlackAppStore(db, deps.secretKey),
-      secrets: () => createPostgresSecretStore(db, deps.secretKey),
-      bindings: createPostgresSurfaceBindingStore(db),
-      db,
-      members: channelMembers,
-      logger,
-    }),
-  });
-  return {
-    authorization,
-    controls,
-    sessions,
-    channelMembers,
-    guestPauses,
-    channelGuests,
-  };
 }
 
 /**
