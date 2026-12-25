@@ -487,12 +487,21 @@ if [ -n "$FROM_RELEASE" ]; then
     '.images.controlHost = {repository: ($repo + "-control-host"), digest: $ch}
       | .images.egressProxy = {repository: ($repo + "-egress-proxy"), digest: $ep}' \
     "$work/control-phase.json" >"$work/control-new.json"
+  control_from="$(date -u +%s)"
   release_upgrade "$work/control-new.json"
   for component in api scheduler reconciler; do
     [ "$(image_of "$component")" = "${image_repo}-control-host@${control_host_new}" ] ||
       fail "the ${component} runs $(image_of "$component") after the control phase"
   done
   [ "$(env_of scheduler WORKER_IMAGES)" = "$old_workers" ] || fail "the control phase changed the workers to $(env_of scheduler WORKER_IMAGES)"
+  # The first phase ran the migrate Job on the release's image, which may lack
+  # the step that stores this; the scheduler reads the check only by it.
+  due="$(k exec deploy/postgres -- psql -U postgres -d sessions -Atc \
+    "select details->'due' from isolation_checks where kind = 'worker' order by checked_at desc limit 1")"
+  echo "isolation checks of the control phase: ${due}"
+  jq -e --arg job "${fullname}-isolation-check" --argjson from "$control_from" \
+    '.jobs == [$job] and (.since | sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601) >= $from' <<<"$due" >/dev/null ||
+    fail "the control phase's migrate Job did not store its isolation check"
   open_api
   [ "$(get "/v1/sessions/${s1}/pending-requests" | jq -r '.items[0].request_id')" = "$request_before" ] ||
     fail "S1's pending request changed across the control phase"

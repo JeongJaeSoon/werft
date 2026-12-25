@@ -1087,6 +1087,8 @@ describe("i18n", () => {
     for (const key of Object.keys(ko)) {
       // Ends in a package's own name, which holds digits, dots and hyphens.
       if (key.startsWith("runtimePackages.use.")) continue;
+      // Ends in the contract's reason code, and one holds a digit.
+      if (key.startsWith("isolationChecks.gate.")) continue;
       expect(key).toMatch(/^[a-z][A-Za-z]*(\.[a-zA-Z_][A-Za-z_]*)+$/);
     }
   });

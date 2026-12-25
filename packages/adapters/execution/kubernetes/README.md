@@ -28,6 +28,8 @@ worker namespace 하나에만 거는 `Role`이다. 어댑터가 실제로 부르
 
 `pods/log` get은 같은 namespace의 모든 Pod 로그를 읽을 수 있는 권한이다. 그래서 어댑터가 로그를 읽기 전에 Pod 라벨을 직접 확인한다. `app.kubernetes.io/part-of=werft`, `app.kubernetes.io/component=worker`, 그리고 자기 installation 라벨이 모두 맞는 Pod만 읽고, api·egress-proxy Pod 로그는 읽지 않는다. `deploy/helm/render-check.ts`는 Role이 이 표와 똑같은지 검사한다.
 
+scheduler의 격리 확인은 같은 Role로 로그 둘을 더 읽는다. chart의 격리 확인 Job(`job-name` 라벨)이 끝난 Pod의 로그와, docker namespace에 있는 docker 칸의 로그 앞부분이다. docker를 켠 설치에는 ClusterRole이 하나 더 있고 노드 get과 전용 VM RuntimeClass 하나의 get만 준다(`docker-check.ts`).
+
 ## 종료 사유와 로그 tail
 
 `inspect()`는 끝난 Pod의 종료 사유를 `terminationReason`으로 돌려준다. Pod의 `status.reason`(`Evicted`, `DeadlineExceeded` 등)이 있으면 그 값을 쓰고, 없으면 컨테이너의 `state.terminated.reason`(`OOMKilled`, `Error`, `Completed` 등)을 쓴다. 값은 바꾸지 않고 그대로 넘긴다.

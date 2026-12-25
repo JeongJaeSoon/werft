@@ -434,7 +434,20 @@ The chart refuses to render in these cases.
 
 Turned off, or with its namespace renamed, the namespace docker leaves is labelled restricted and stays under the rules. After no worker or workspace is left there, the next upgrade still leaves the namespace, the rules and their bindings: all three carry `helm.sh/resource-policy: keep`, so Helm does not delete them once the chart stops drawing them. An install that cannot read the cluster, such as `helm template`, does not know the old name, so empty that namespace and delete it before turning docker off or renaming it. The namespace, the rules and their bindings stay after uninstall. To remove them all, delete the namespace first, then the rules.
 
-- **Verified scope**: on k3s (Kubernetes 1.37) with Kata, the rules were seen refusing the docker session Pod changed one way at a time, by server dry run. The device resource and DRA lines have not been measured yet. Whether root inside the VM stays within the worker NetworkPolicy depends on the CNI and its settings; until that is confirmed, docker sessions do not open.
+#### Isolation check for docker sessions [#docker-gate]
+
+With docker on, the scheduler checks for itself that this cluster keeps docker sessions apart. It starts one Pod in the docker namespace, shaped like a docker session's but with no session credentials or workspace, and deletes it when the check ends. It checks four things.
+
+- The handler of `worker.vm.runtimeClassName` is Kata, and the docker slot runs on another kernel than the node's.
+- The docker slot's start script saw no host device and ran inside a VM.
+- The rules refuse a privileged Pod in the docker namespace and in the worker namespace (server dry run). When another rule such as Pod Security refuses it first, this item does not pass. Do not loosen that rule to make it pass.
+- The Pod gets no IPv6 address. The check covers only clusters whose Pods use IPv4 alone.
+
+The scheduler checks at once when the docker settings change, and once a day otherwise. When it starts, it does not check again if there is a result for the same settings from the last day. Each check creates and deletes one Kata Pod and its disk (`worker.vm.docker.diskMb`, about 8 GiB by default), and may bring up a new node if no Kata node has room. If any item gives no result, the check does not pass, and a pass older than 7 days no longer counts. The last result and its reasons are in the console under Isolation checks in **Settings > System settings > Session rules**, and in `docker_gate` of `GET /v1/installation-config`. For this check the scheduler gets a ClusterRole that reads nodes and that RuntimeClass.
+
+This version has no test yet of what root inside the VM reaches on the network. So no installation passes for now, and docker sessions do not start whatever the check says.
+
+- **Verified scope**: on k3s (Kubernetes 1.37) with Kata, the rules were seen refusing the docker session Pod changed one way at a time, by server dry run. The device resource and DRA lines have not been measured yet. The scheduler's isolation check has not been measured on a real cluster yet, nor on EKS or an IPv6 cluster. Whether root inside the VM stays within the worker NetworkPolicy depends on the CNI and its settings; until that is confirmed, docker sessions do not open.
 
 ## Verify [#확인]
 
@@ -484,6 +497,10 @@ curl -s -o /dev/null -w '%{http_code} %{content_type}\n' https://<host>/internal
 kubectl -n werft-workers logs job/werft-isolation-check
 kubectl -n werft logs job/werft-isolation-check
 ```
+
+The scheduler reads the result of the finished Jobs and keeps it in the database. The last result, its time and the node port warning are in the console under Isolation checks in **Settings > System settings > Session rules**, and in `worker_isolation_check` of `GET /v1/installation-config`. It shows "Passed" only when every Job this install or upgrade runs has finished and found everything blocked. One place reached shows "Did not pass", and a Job that has not finished shows "Could not tell". Jobs from before this install or upgrade, and Jobs it no longer runs, do not count. A result from another version shows as "Needs a new check". "Not checked" means no check has run. What was reached is told by name, never by its address in the cluster.
+
+<a id="isolation-verdict" />
 
 | Verdict | Meaning | What to do |
 | --- | --- | --- |

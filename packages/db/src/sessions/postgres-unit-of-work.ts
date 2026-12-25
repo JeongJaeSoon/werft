@@ -163,7 +163,7 @@ import {
   type TurnPlace,
   withoutSurface,
 } from "./input-participation.ts";
-import { runningRuntimeOf } from "./launch-record-reads.ts";
+import { runningLaunchOf } from "./launch-record-reads.ts";
 import { type LineRead, sessionWaits, waitPosition } from "./line-waits.ts";
 import { inputSequence, refusesInput } from "./park-order.ts";
 import type { ContinuationSources } from "./parked-group.ts";
@@ -1687,7 +1687,7 @@ export function createPostgresSessionReader(
                   .limit(1);
           return {
             ...summary,
-            running_runtime: await runningRuntimeOf(tx, row.executionId),
+            ...(await runningLaunchOf(tx, row.executionId)),
             holds_execution: row.executionId !== null,
             ending:
               row.executionId !== null &&

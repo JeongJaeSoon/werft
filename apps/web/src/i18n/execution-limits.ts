@@ -1,8 +1,10 @@
 /**
  * Settings > System > Session rules. The words of each row are in
- * execution-limits-rows.ts, spread here so the page reads as one set.
+ * execution-limits-rows.ts and those of the isolation checks in
+ * isolation-checks.ts, spread here so the page reads as one set.
  */
 import * as rows from "./execution-limits-rows.ts";
+import * as checks from "./isolation-checks.ts";
 
 export const executionLimitsKo = {
   "limits.nav": "세션 규칙",
@@ -96,6 +98,7 @@ export const executionLimitsKo = {
     "알린 뒤 말을 걸었거나, 답을 기다리거나, 지금 일하는 세션은 삭제하지 않습니다.",
   "limits.cleanup.confirm": "켜기",
   ...rows.ko,
+  ...checks.ko,
 };
 
 export const executionLimitsEn: Record<keyof typeof executionLimitsKo, string> =
@@ -192,6 +195,7 @@ export const executionLimitsEn: Record<keyof typeof executionLimitsKo, string> =
       "Sessions replied to after the notice, waiting for an answer, or working now are not deleted.",
     "limits.cleanup.confirm": "Turn on",
     ...rows.en,
+    ...checks.en,
   };
 
 export const executionLimitsJa: Record<keyof typeof executionLimitsKo, string> =
@@ -290,4 +294,5 @@ export const executionLimitsJa: Record<keyof typeof executionLimitsKo, string> =
       "お知らせの後に話しかけられたもの、返答を待つもの、いま作業しているものは削除しません。",
     "limits.cleanup.confirm": "オンにする",
     ...rows.ja,
+    ...checks.ja,
   };
