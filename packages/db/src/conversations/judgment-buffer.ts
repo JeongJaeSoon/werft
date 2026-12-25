@@ -29,6 +29,7 @@ import {
   awaitingReplyJudgment,
   heldForReply,
 } from "./conversation-judgments.ts";
+import { threadEngagedBefore } from "./engaged-thread.ts";
 import { lockSlackSourceMark } from "./source-mark-lock.ts";
 import { noteProposalReply } from "./task-proposals.ts";
 
@@ -725,18 +726,17 @@ export function createPostgresJudgmentBufferStore(
     async engagedThread(key) {
       const rows = rowsOf(
         await db.execute(sql`
-          SELECT 1 FROM conversation_engagements e
-          WHERE e.agent_id = ${key.agentId}::uuid
-            AND e.workspace_id = ${key.workspaceId}::uuid
-            AND e.team_id = ${key.teamId} AND e.channel_id = ${key.channelId}
-            AND e.created_at > now() - make_interval(secs => ${ENGAGED_THREAD_WINDOW_MS / 1000})
-            AND (e.ts = ${key.threadTs} OR EXISTS (
-              SELECT 1 FROM conversation_inputs i
-              JOIN conversation_topics t ON t.id = i.topic_id
-              WHERE i.agent_id = e.agent_id AND i.slack_team_id = e.team_id
-                AND i.slack_channel_id = e.channel_id AND i.slack_ts = e.ts
-                AND t.slack_thread_ts = ${key.threadTs}))
-          LIMIT 1`),
+          SELECT 1 WHERE ${threadEngagedBefore(
+            {
+              workspaceId: sql`${key.workspaceId}::uuid`,
+              agentId: sql`${key.agentId}::uuid`,
+              teamId: sql`${key.teamId}`,
+              channelId: sql`${key.channelId}`,
+              threadTs: sql`${key.threadTs}`,
+              ts: sql`${key.ts}`,
+            },
+            sql`e.created_at > now() - make_interval(secs => ${ENGAGED_THREAD_WINDOW_MS / 1000})`,
+          )}`),
       );
       return rows.length > 0;
     },

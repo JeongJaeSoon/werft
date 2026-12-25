@@ -8,6 +8,7 @@ import {
 import * as schema from "@werft-ai/db";
 import {
   CommitNoticeSender,
+  createDatabaseAgentAuthority,
   createPostgresAgentBudgetStore,
   createPostgresAgentIdentityStore,
   createPostgresAgentStore,
@@ -58,6 +59,7 @@ import {
   dropUnopenedSessionLink,
   endShadowDays,
   endSourceDeletedSession,
+  findLiveRole,
   getSlackAppSettings,
   lookAroundRead,
   newSessionGitHubReaders,
@@ -75,6 +77,7 @@ import {
 import { noopTracer, type StructuredLogger } from "@werft-ai/observability";
 import type { OtelTracer } from "@werft-ai/observability/otel";
 import {
+  type AuthorizationPolicy,
   agentReleaseReaders,
   CATALOG_REFRESH_MS,
   type ConversationRouteOutcome,
@@ -82,6 +85,7 @@ import {
   channelSharingNow,
   createCatalogRegistry,
   createConversationCalls,
+  createDmRequesterCheck,
   createInterruptService,
   createSessionService,
   createSessionStop,
@@ -167,6 +171,7 @@ import {
   wireSlackRoutineThreadFinder,
   wireSlackSessionPlace,
 } from "../wiring/slack-api.ts";
+import { createMentionRequesterCheck } from "../wiring/slack-requester-check.ts";
 import { slackRoutineRunCloser } from "../wiring/slack-routine-pause.ts";
 import { slackConnectUrl } from "../wiring/slack-shared.ts";
 import {
@@ -959,8 +964,11 @@ export function slackMentionTurnEndings(deps: {
   db: Database;
   secretKey: SecretKey;
   catalog: Parameters<typeof createConversationCalls>[0]["catalog"];
-  slack: Parameters<typeof setMentionThreadStatus>[0]["slack"];
+  slack: Parameters<typeof setMentionThreadStatus>[0]["slack"] &
+    Parameters<typeof createMentionRequesterCheck>[0]["slack"];
   botToken: Parameters<typeof setMentionThreadStatus>[0]["botToken"];
+  /** Judges who asked again before their message is tried again. */
+  authorization: AuthorizationPolicy;
   logger: StructuredLogger;
   limit: number;
   /** How long one pass may run, past which its claims are taken over. */
@@ -986,14 +994,28 @@ export function slackMentionTurnEndings(deps: {
     deps.now,
     deps.consoleOrigin,
   );
+  const agents = createPostgresAgentStore(db);
   const mentionTurns = createMentionConversationTurns({
     calls,
     queue,
     statuses,
-    agents: createPostgresAgentStore(db),
+    agents,
     catalog: deps.catalog,
     runtimeKinds: installedRuntimeKinds,
-    retries,
+    retries: {
+      requestOf: (turnId) => retries.requestOf(turnId),
+      requesterRefusal: createMentionRequesterCheck({
+        authorization: deps.authorization,
+        agents: createPostgresAgentIdentityStore(db),
+        links: createPostgresLinkedAccountStore(db),
+        bindings: createPostgresSurfaceBindingStore(db),
+        agentDetails: agents,
+        apps: createPostgresSlackAppStore(db, deps.secretKey),
+        slack: deps.slack,
+        botToken: deps.botToken,
+        connectUrl: slackConnectUrl(deps.consoleOrigin ?? null),
+      }),
+    },
     ...(deps.now === undefined ? {} : { now: deps.now }),
   });
   // A web input's turn ends here too, with no Slack thread: a web DM's
@@ -1001,11 +1023,20 @@ export function slackMentionTurnEndings(deps: {
   const webTurns = createWebInputConversationTurns({
     calls,
     queue,
-    agents: createPostgresAgentStore(db),
+    agents,
     rollouts: { rolloutOf: (place) => rolloutOf(db, place) },
     catalog: deps.catalog,
     runtimeKinds: installedRuntimeKinds,
-    retries,
+    retries: {
+      webRequestOf: (turnId) => retries.webRequestOf(turnId),
+      webRequeueOf: (turnId) => retries.webRequeueOf(turnId),
+      requesterRefusal: createDmRequesterCheck({
+        authorization: deps.authorization,
+        agents,
+        usage: createDatabaseAgentAuthority(db),
+        roleOf: (userId, workspaceId) => findLiveRole(db, userId, workspaceId),
+      }),
+    },
     ...(deps.now === undefined ? {} : { now: deps.now }),
   });
   // An unasked turn its topic's place was refused to queues its next try here.
@@ -1013,7 +1044,7 @@ export function slackMentionTurnEndings(deps: {
     calls,
     queue,
     statuses,
-    agents: createPostgresAgentStore(db),
+    agents,
     catalog: deps.catalog,
     runtimeKinds: installedRuntimeKinds,
     retries,
@@ -1238,6 +1269,14 @@ async function slackPass({
       catalog,
       slack: slackApi,
       botToken,
+      authorization: wireAuthorization({
+        db,
+        apiUrl: slackApiUrlFrom(environment),
+        ...send,
+        appStore: createPostgresSlackAppStore(db, secretKey),
+        secrets: () => secrets,
+        logger,
+      }).authorization,
       logger,
       tasks: slackConversationTasks({
         db,

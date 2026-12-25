@@ -23,7 +23,9 @@ import {
   type M1Place,
   type M1Record,
   m1CallKey,
+  type StoredSourceSet,
   type SummaryFoldStore,
+  sourceSetOf,
   storedSourceSet,
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
@@ -44,6 +46,7 @@ import {
   tallyStaleTurn,
   tellPlaceFreed,
   tellReplyWaiting,
+  threadEngagedBefore,
   threadWorkAdmission,
   turnOutOnTopic,
   turnOutOnTopicSince,
@@ -354,6 +357,32 @@ type WaitingRow = {
   refs: string[];
   /** Its input is held in the buffer: no session's turn took the reply. */
   held: boolean;
+};
+
+/** A waiting row's judgment as `keepUnread` kept it, the reply's edit mark then beside its sources. */
+type UnreadJudgment = {
+  sources: StoredSourceSet & { edit_mark: string | null };
+  release_id: string | null;
+  call_key: M1Record["callKey"];
+  attempts: number;
+};
+
+const unreadRecord = (
+  ts: string,
+  { sources: kept, ...call }: UnreadJudgment,
+): M1Record => {
+  const { edit_mark: _, ...stored } = kept;
+  const sources = sourceSetOf(stored);
+  return {
+    verdict: { outcome: "failed", decision: "quiet", reason: "malformed" },
+    refs: [ts],
+    target: null,
+    sources: { keys: [...sources.direct], overflow: sources.overflow },
+    releaseId: call.release_id,
+    callKey: call.call_key,
+    attempts: call.attempts,
+    summary: null,
+  };
 };
 
 /** A waiting row's `held`, over alias `j`. */
@@ -989,6 +1018,7 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
                   edit_mark: string | null;
                   fresh_till: Date | string | null;
                   claim: string | null;
+                  unread: UnreadJudgment | null;
                   replier: string | null;
                   called: boolean;
                   bot_user_ids: string[];
@@ -1005,25 +1035,19 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
                         AND n.workspace_id = i.workspace_id
                         AND n.provider = 'slack_bot' AND n.status = 'active'
                         AND s.team_id = i.slack_team_id) AS bot_user_ids,
-                    -- A mention of the agent before the reply: the thread's
-                    -- first message, one a session took, or one a
-                    -- conversation turn answers, which keeps no input.
-                    EXISTS (
-                      SELECT 1 FROM conversation_topics tp
-                      JOIN conversation_engagements e
-                        ON e.agent_id = i.agent_id
-                        AND e.workspace_id = i.workspace_id
-                        AND e.team_id = i.slack_team_id
-                        AND e.channel_id = i.slack_channel_id
-                      WHERE tp.id = i.topic_id AND e.kind = 'mention'
-                        AND e.ts::numeric < i.slack_ts::numeric
-                        AND (e.ts = tp.slack_thread_ts OR EXISTS (
-                          SELECT 1 FROM conversation_inputs ci
-                          WHERE ci.topic_id = tp.id
-                            AND ci.slack_ts = e.ts) OR EXISTS (
-                          SELECT 1 FROM conversation_turns ct
-                          WHERE ct.id = e.conversation_turn_id
-                            AND ct.topic_id = tp.id))) AS called,
+                    -- A mention of the agent in the thread before the reply.
+                    ${threadEngagedBefore(
+                      {
+                        workspaceId: sql`i.workspace_id`,
+                        agentId: sql`i.agent_id`,
+                        teamId: sql`i.slack_team_id`,
+                        channelId: sql`i.slack_channel_id`,
+                        threadTs: sql`(SELECT tp.slack_thread_ts
+                          FROM conversation_topics tp WHERE tp.id = i.topic_id)`,
+                        ts: sql`i.slack_ts`,
+                      },
+                      sql`e.kind = 'mention'`,
+                    )} AS called,
                     -- When a later claim's look gives the reply up: as long
                     -- as it is fresh, or its judge is taken to have died.
                     (SELECT least(${replyFreshTill()},
@@ -1033,6 +1057,12 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
                     -- Which claim this is, for the write that ends it.
                     (SELECT j.claimed_at::text FROM conversation_judgments j
                       WHERE j.id = ${row.id}::uuid) AS claim,
+                    (SELECT jsonb_build_object('sources', j.sources,
+                        'release_id', j.release_id, 'call_key', j.call_key,
+                        'attempts', j.attempts)
+                      FROM conversation_judgments j
+                      WHERE j.id = ${row.id}::uuid
+                        AND j.sources IS NOT NULL) AS unread,
                     -- In one snapshot with the text, for the write's check.
                     (SELECT m.marked_at::text FROM edited_sources m
                       WHERE m.workspace_id = i.workspace_id
@@ -1072,6 +1102,10 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
             ...(post.claim === null ? {} : { claim: post.claim }),
             ...(post.replier === null ? {} : { replier: post.replier }),
             ...(lastAttempt === 0 ? {} : { lastAttempt }),
+            ...(post.unread === null ||
+            post.unread.sources.edit_mark !== post.edit_mark
+              ? {}
+              : { unread: unreadRecord(ts, post.unread) }),
             // Before the judgment reads its context.
             readAt: await channelMarksSettledAt(db, {
               workspaceId: row.workspace_id,
@@ -1125,6 +1159,24 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
 
     heldWorkClosed: (id) => heldWorkClosed(db, id),
 
+    async keepUnread(id, record, editMark) {
+      const { sources } = record;
+      const kept: UnreadJudgment["sources"] = {
+        ...(storedSourceSet({
+          direct: sources.keys,
+          inherited: [],
+          overflow: sources.overflow,
+        }) ?? { direct: [], inherited: [] }),
+        edit_mark: editMark,
+      };
+      await db.execute(sql`
+        UPDATE conversation_judgments
+        SET sources = ${JSON.stringify(kept)}::jsonb,
+          release_id = ${record.releaseId}, call_key = ${record.callKey},
+          attempts = ${record.attempts}
+        WHERE id = ${id}::uuid AND outcome IS NULL`);
+    },
+
     async finishReply(id, record, options = {}) {
       const [row] = rowsOf<WaitingRow>(
         await db.execute(sql`
@@ -1169,7 +1221,9 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
       const mine =
         options.claim === undefined
           ? sql.empty()
-          : sql`AND claimed_at::text = ${options.claim}`;
+          : options.letGo === true
+            ? sql`AND (claimed_at IS NULL OR claimed_at::text = ${options.claim})`
+            : sql`AND claimed_at::text = ${options.claim}`;
       const stillMine = (wrote: boolean) => {
         if (!wrote && options.claim !== undefined) throw claimGone.abort();
         return wrote;
@@ -1320,6 +1374,11 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
                   decision = 'quiet', reason = 'provider_error',
                   judged_at = clock_timestamp()
                 WHERE id = ${id}::uuid AND outcome IS NULL`);
+              } else {
+                // What `keepUnread` kept was of the text as it was.
+                await tx.execute(sql`
+                UPDATE conversation_judgments SET sources = NULL
+                WHERE id = ${id}::uuid AND outcome IS NULL`);
               }
               return { voided: voided.reason, rejudge };
             }
@@ -1359,6 +1418,7 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
           const written = rowsOf(
             await tx.execute(sql`
             UPDATE conversation_judgments SET
+              refs = ${textArray(record.refs)},
               sources = ${columns.sources}::jsonb,
               release_id = ${record.releaseId}, call_key = ${record.callKey},
               attempts = ${record.attempts}, outcome = ${columns.outcome},

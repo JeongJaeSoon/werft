@@ -89,6 +89,7 @@ import {
   settingsCatalog,
   settingsDocument,
 } from "../testing/settings.ts";
+import { wireAuthorization } from "../wiring/authorization.ts";
 import {
   slackCatalog,
   slackConversationTasks,
@@ -521,6 +522,13 @@ describe.each(ENGINES)("Slack DM turns opening tasks on %s", (engine) => {
       slack: createSlackBotApi({ apiUrl: slack.url }),
       botToken: (workspaceId, slackAppId) =>
         slackBotToken(secrets(), workspaceId, slackAppId),
+      authorization: wireAuthorization({
+        db,
+        apiUrl: slack.url,
+        appStore: createPostgresSlackAppStore(db, key),
+        secrets,
+        logger,
+      }).authorization,
       logger,
       tasks: {
         spawn: async (turnId) => {

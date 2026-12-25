@@ -107,6 +107,7 @@ function pass(options: {
           callTooLarge: false,
           providerRefused: false,
           waitedOut: false,
+          agentInactive: false,
           ...options.attempt(turnId),
         }),
         tell: async (turnId, line) => {
@@ -119,6 +120,7 @@ function pass(options: {
         forgetUnanswered: async () => 0,
         gaveUp: log("gaveUp"),
         providerRefused: log("providerRefused"),
+        requesterRefused: log("requesterRefused"),
         waitedPast: async () => [],
         latePast: async () => [],
         takenAfterLate: async () => [],
@@ -739,6 +741,7 @@ describe("unasked turns placed again, with the queue's order", () => {
                     callTooLarge: false,
                     providerRefused: false,
                     waitedOut: false,
+                    agentInactive: false,
                   };
                 },
                 tell: async (turnId, line) => {
@@ -753,6 +756,7 @@ describe("unasked turns placed again, with the queue's order", () => {
                   said.push(`gaveUp ${turnId}`);
                 },
                 providerRefused: async () => {},
+                requesterRefused: async () => {},
                 waitedPast: async () => [],
                 latePast: async () => [],
                 takenAfterLate: async () => [],

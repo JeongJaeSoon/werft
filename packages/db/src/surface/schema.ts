@@ -910,9 +910,11 @@ export const conversationJudgments = pgTable(
     grade: text().$type<JudgmentGrade>().notNull(),
     slackTeamId: text("slack_team_id").notNull(),
     slackChannelId: text("slack_channel_id").notNull(),
-    /** The ts of each message judged, oldest first; none once voided. */
+    // The ts of each message judged, oldest first; none once voided. The one a
+    // `speak` answers is `target_ts`, never a place in this list.
     refs: text().array().notNull(),
-    /** What the judgment read, set when judged. */
+    // What the judgment read, set when judged. On a reply still waiting: that of
+    // its judgment that could not be read (`keepUnread`).
     sources: jsonb().$type<StoredSourceSet>(),
     // A batch's, emptied when the batch is purged; the record stays.
     judgmentBatchId: uuid("judgment_batch_id"),

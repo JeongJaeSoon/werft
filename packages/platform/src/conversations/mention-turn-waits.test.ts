@@ -126,6 +126,7 @@ function pass(
           callTooLarge: false,
           providerRefused: false,
           waitedOut: false,
+          agentInactive: false,
           ...options.attempt,
         }),
         tell: async (turnId, line) => {
@@ -152,6 +153,9 @@ function pass(
         },
         providerRefused: async (turnId) => {
           calls.push(`providerRefused ${turnId}`);
+        },
+        requesterRefused: async (turnId, refusal) => {
+          calls.push(`requesterRefused ${refusal} ${turnId}`);
         },
         waitedPast: async (waitMs) => {
           calls.push(`waitedPast ${waitMs}`);

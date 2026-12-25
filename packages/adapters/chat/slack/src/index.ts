@@ -58,6 +58,7 @@ export { PROPOSAL_NOTICES } from "./slack-proposal-notice.ts";
 export * from "./slack-publish-notice.ts";
 export * from "./slack-reaction.ts";
 export {
+  batchAsksFor,
   SLACK_TASK_REPLY_BATCH_MAX,
   slackBatchMessage,
 } from "./slack-reply-batch.ts";

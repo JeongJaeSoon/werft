@@ -25,6 +25,7 @@ test("one place reads a person off a Slack event, and every way in asks it", asy
   expect(await filesWith(/\bauthorizeSlackInput\(/)).toEqual([
     "apps/control-host/src/wiring/slack-listen-change.ts",
     "apps/control-host/src/wiring/slack-proposal-start.ts",
+    "apps/control-host/src/wiring/slack-requester-check.ts",
     "apps/control-host/src/wiring/slack-routine-pause.ts",
     "apps/control-host/src/wiring/slack-routine-proposal-start.ts",
     "apps/control-host/src/wiring/slack-wait-rearm.ts",

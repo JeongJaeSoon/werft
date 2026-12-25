@@ -32,11 +32,11 @@ export const ENGAGED_THREAD_WINDOW_MS = 14 * 24 * 60 * 60_000;
 export interface JudgmentBufferStore {
   place(key: ChannelConversationKey): Promise<JudgmentBufferPlace>;
   /**
-   * Whether the agent's engagement records hold a message of the thread,
-   * the last within `ENGAGED_THREAD_WINDOW_MS`.
+   * Whether the agent's engagement records hold a message of the thread
+   * before the post `ts`, the last within `ENGAGED_THREAD_WINDOW_MS`.
    */
   engagedThread(
-    key: ChannelConversationKey & { threadTs: string },
+    key: ChannelConversationKey & { threadTs: string; ts: string },
   ): Promise<boolean>;
 }
 

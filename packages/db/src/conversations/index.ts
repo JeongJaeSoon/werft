@@ -68,8 +68,8 @@ export {
   handSpawnTo,
   insertOwnTurn,
   lockedTurnReadDeleted,
+  markTurnEndDetail,
   markTurnGaveUp,
-  markTurnProviderRefused,
   proposalEffectWriter,
   recordRouteEffect,
   recordTaskEffect,
@@ -89,6 +89,7 @@ export {
   sessionHoldsSource,
   titleDeletedAt,
 } from "./deleted-sources.ts";
+export { threadEngagedBefore } from "./engaged-thread.ts";
 export {
   deleteChannelEngagements,
   deleteInstallEngagements,
