@@ -52,7 +52,7 @@ turn 종료 여부는 다섯 종료 상태(`completed`·`failed`·`interrupted`�
 | `409 SESSION_PAUSED` | 세션 일시 정지됨 — 먼저 resume ([승인 대기와 재개](/sessions/waiting-and-resume)) |
 | `409 RECOVERY_REQUIRED` | 복구 결정 필요 ([세션 닫기](/sessions/close)) |
 | `409 SESSION_CLOSING` · `SESSION_CLOSED` | 세션이 닫히는 중이거나 닫힘 |
-| `409 CHECKPOINT_UNAVAILABLE` | 체크포인트 문제(대화 상한 초과 등) — 새 세션 시작 |
+| `409 CHECKPOINT_UNAVAILABLE` | 저장 지점 문제(대화 상한 초과 등) — 새 세션 시작 |
 | `409 SOURCE_DELETED` | Slack에서 삭제된 글이 포함된 세션 — 새 세션 시작 |
 | `413 PAYLOAD_TOO_LARGE` | 메시지가 UTF-8 32,768바이트 초과 |
 | `413 STORAGE_LIMIT_EXCEEDED` | 설치의 입력 저장 공간 가득 참 |

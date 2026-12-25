@@ -1,13 +1,6 @@
 import type { UsageBreakdownResponse } from "@werft-ai/contracts";
 import { SearchInput, Text } from "@werft-ai/ui";
-import {
-  type JSX,
-  type ReactElement,
-  type ReactNode,
-  useEffect,
-  useRef,
-  useState,
-} from "react";
+import { type JSX, type ReactNode, useEffect, useRef, useState } from "react";
 import { useWerft } from "../../provider.tsx";
 import { USAGE_BREAKDOWN_MESSAGES } from "./usage-breakdown-messages.ts";
 import { UsageCard } from "./usage-card.tsx";
@@ -80,9 +73,6 @@ export interface UsageBreakdownProps {
   /** Every row was asked for: nothing folds. */
   readonly all: boolean;
   readonly onShowAll: () => void;
-  readonly judgmentLink?:
-    | ((agentId: string, children: ReactNode) => ReactElement)
-    | undefined;
 }
 
 /**
@@ -98,7 +88,6 @@ export function UsageBreakdown({
   onFind,
   all,
   onShowAll,
-  judgmentLink,
 }: UsageBreakdownProps): JSX.Element {
   const { locale } = useWerft();
   const messages = USAGE_BREAKDOWN_MESSAGES[locale];
@@ -117,7 +106,7 @@ export function UsageBreakdown({
   }, [text]);
   // "Show all" leaves with its row, dropping the focus: the table takes it,
   // unless it is somewhere else by then, as in the search box.
-  const table = useRef<HTMLDivElement>(null);
+  const table = useRef<HTMLTableElement>(null);
   const opened = useRef(all);
   useEffect(() => {
     const page = table.current?.ownerDocument;
@@ -138,7 +127,11 @@ export function UsageBreakdown({
   const title = messages.title(by);
   const matches = shown?.rows.length ?? 0;
   return (
-    <UsageCard card="split" title={title}>
+    <UsageCard
+      card="split"
+      title={title}
+      note={conversation || error ? undefined : messages.sessionsOnly}
+    >
       <output className="sr-only">
         {find !== undefined && shown
           ? matches === 0
@@ -178,10 +171,7 @@ export function UsageBreakdown({
           rest={shown?.rest}
           onShowAll={onShowAll}
           conversation={conversation}
-          framed={false}
-          phone
           tableRef={table}
-          judgmentLink={judgmentLink}
         />
       )}
     </UsageCard>

@@ -317,7 +317,7 @@ describe("session outputs", () => {
     const panel = await openOutputs();
     expect(
       await within(panel).findByText(
-        "이 세션은 마지막 체크포인트의 기록이 남아 있지 않아 out/ 파일을 보일 수 없습니다.",
+        "이 세션은 마지막 저장 지점의 기록이 남아 있지 않아 out/ 파일을 보일 수 없습니다.",
       ),
     ).toBeTruthy();
     expect(

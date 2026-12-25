@@ -28,7 +28,7 @@ worker 자격은 한 attempt에 7종(gateway, provider, repository, object_store
 
 ### 세션 종료 [#terminate]
 
-관리자 종료(`POST /v1/admin/sessions/{id}/terminate`)다.
+어드민 종료(`POST /v1/admin/sessions/{id}/terminate`)다.
 
 | | 0초 | 10초 | 30초 | 60초 | 120초 |
 | --- | --- | --- | --- | --- | --- |
@@ -40,7 +40,7 @@ worker 자격은 한 attempt에 7종(gateway, provider, repository, object_store
 | worker 컨테이너 | 있음 | 없음 | 없음 | 없음 | 없음 |
 | 구성원 개인 key | 사용 가능 | 사용 가능 | 사용 가능 | 사용 가능 | 사용 가능 |
 
-정지 뒤 보낸 메시지는 `409`로 거절된다. 개인 key는 종료가 건드리지 않는다. 관리자 종료한 세션은 다시 켤 수 없다. 복구 결정 `abandon` 뒤에도 재개는 `403 admin_terminated`다. 구성원이 스스로 끝낸 세션은 그 사람이 재개할 수 있다.
+정지 뒤 보낸 메시지는 `409`로 거절된다. 개인 key는 종료가 건드리지 않는다. 어드민 종료한 세션은 다시 켤 수 없다. 복구 결정 `abandon` 뒤에도 재개는 `403 admin_terminated`다. 구성원이 스스로 끝낸 세션은 그 사람이 재개할 수 있다.
 
 ### 에이전트 긴급 정지 [#emergency-stop]
 

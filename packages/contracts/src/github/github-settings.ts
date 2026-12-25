@@ -370,7 +370,10 @@ export const githubOAuthSchema = z.object({
    * chosen. Absent from servers before several Apps a role.
    */
   connection_id: z.uuid().nullable().optional(),
-  /** That connection's, as GitHub last gave it; null without one or a read. */
+  /**
+   * That connection's, as GitHub last gave it; null without one or a read, and
+   * for a member who does not manage the workspace.
+   */
   client_id: z.string().nullable(),
   client_secret_set: z.boolean(),
   /** What the App's Callback URL must be; null when the console has no origin. */
@@ -473,10 +476,11 @@ export const githubSettingsConnectionSchema = z
   .object({
     connection_id: z.string().min(1),
     role: githubAppRoleSchema,
-    name: z.string().min(1),
-    app_id: z.number().int().positive(),
+    /** Null, like `app_id` and `html_url`, for a member who does not manage the workspace. */
+    name: z.string().min(1).nullable(),
+    app_id: z.number().int().positive().nullable(),
     /** The App's page on GitHub; its `/installations/new` installs it. */
-    html_url: z.string().url(),
+    html_url: z.string().url().nullable(),
     /**
      * The account that owns the App, as GitHub gave it on this read; null
      * when GitHub did not answer. Its permissions are set under that account.

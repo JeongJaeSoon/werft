@@ -28,7 +28,7 @@ KEY=<api-key>
 H=(-H "Authorization: Bearer $KEY" -H 'Content-Type: application/json')
 ```
 
-권한 요청과 질문에는 본인의 로그인 쿠키로 답한다(3절). 콘솔에 화면이 아직 없는 관리 작업에는 API 키 대신 로그인 쿠키(`WERFT_COOKIE`)를 쓴다. 관리자가 콘솔에 로그인해 받은 세션 쿠키이며, 쿠키 이름은 `__Host-werft_session`이다. 콘솔에 로그인한 브라우저의 개발자 도구에서 이 쿠키의 값을 복사해 `__Host-werft_session=<값>` 꼴로 넣는다. 해당 예시는 `-H "Cookie: $WERFT_COOKIE"`로 보낸다. 쿠키는 API 키와 같은 비밀이므로 저장소·로그·채팅에 남기지 않는다.
+권한 요청과 질문에는 본인의 로그인 쿠키로 답한다(3절). 콘솔에 화면이 아직 없는 관리 작업에는 API 키 대신 로그인 쿠키(`WERFT_COOKIE`)를 쓴다. 어드민이 콘솔에 로그인해 받은 세션 쿠키이며, 쿠키 이름은 `__Host-werft_session`이다. 콘솔에 로그인한 브라우저의 개발자 도구에서 이 쿠키의 값을 복사해 `__Host-werft_session=<값>` 꼴로 넣는다. 해당 예시는 `-H "Cookie: $WERFT_COOKIE"`로 보낸다. 쿠키는 API 키와 같은 비밀이므로 저장소·로그·채팅에 남기지 않는다.
 
 ```sh
 WERFT_COOKIE=<login-cookie>
@@ -151,7 +151,7 @@ SID=$(echo "$created" | jq -r .session_id)
 
 - `400`: 본문이 틀렸거나 `Idempotency-Key`가 없다.
 - `404`: 에이전트를 찾을 수 없다.
-- `409 AGENT_NOT_RUNNABLE`: 에이전트가 지금 일할 수 없다. `details.reason_code`가 `agent_budget_zero`이면 월 예산이 $0이다. admin이 [예산을 정하면](/usage-and-limits#에이전트-월-예산-정하기) 바로 만들 수 있다.
+- `409 AGENT_NOT_RUNNABLE`: 에이전트가 지금 일할 수 없다. `details.reason_code`가 `agent_budget_zero`이면 월 예산이 $0이다. 어드민이 [예산을 정하면](/usage-and-limits#에이전트-월-예산-정하기) 바로 만들 수 있다.
 - `409 IDEMPOTENCY_CONFLICT`: 같은 키로 다른 본문을 보냈다.
 - `422 UNSUPPORTED_CAPABILITY`: 모델이나 저장소를 이 서버가 쓸 수 없다.
 
@@ -160,7 +160,7 @@ SID=$(echo "$created" | jq -r .session_id)
 제목을 주지 않으면 첫 메시지로 만든다. 나중에 바꾸려면 콘솔의 세션 화면 **상세** 탭에서 **이름 바꾸기**를 쓴다. API 키로는 바꿀 수 없다.
 
 - 제목은 80자까지다. 비거나 더 길면 `400`이다.
-- 세션을 만든 사람, 에이전트 관리자, admin만 바꿀 수 있다.
+- 세션을 만든 사람, 에이전트 관리자, 어드민만 바꿀 수 있다.
 
 ## 3. pending-requests의 승인·질문에 답하기
 

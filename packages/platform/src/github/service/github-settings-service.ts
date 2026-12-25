@@ -148,9 +148,9 @@ export function createGitHubSettingsService(deps: {
     return {
       connection_id: record.id,
       role: record.role,
-      name: profile?.name ?? record.name,
-      app_id: record.appId,
-      html_url: profile?.htmlUrl ?? record.htmlUrl,
+      name: manager ? (profile?.name ?? record.name) : null,
+      app_id: manager ? record.appId : null,
+      html_url: manager ? (profile?.htmlUrl ?? record.htmlUrl) : null,
       owner: profile?.owner ?? null,
       permissions: asked,
       key_status: answered ? "ok" : rejected ? "rejected" : "unknown",
@@ -305,7 +305,7 @@ export function createGitHubSettingsService(deps: {
       pull_request: DEFAULT_PULL_REQUEST_SETTINGS,
       pull_request_revision: 0,
       agents_using: agentsUsing,
-      oauth,
+      oauth: manager ? oauth : { ...oauth, client_id: null },
       connections,
       apps,
     };
