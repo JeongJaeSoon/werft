@@ -405,8 +405,7 @@ integrationTest(
 integrationTest(
   "a CHECK missing from a migration's SQL is caught",
   async () => {
-    // The snapshot still has the constraint, so the folder check passes, and
-    // the migration applies without it.
+    // The folder is sound and every migration applies; only the schema differs.
     const folder = mkdtempSync(join(tmpdir(), "migrations-"));
     folders.push(folder);
     cpSync(MIGRATIONS_FOLDER, folder, { recursive: true });
