@@ -420,6 +420,26 @@ describe("the line of handed-on work", () => {
     expect(await lines()).toMatchObject([{ version: 3 }]);
   });
 
+  test("waits for the session of an agent the same turn hands work later, and is edited once", async () => {
+    const { turnId } = await w.askedTurn((await w.newThread()).topicId);
+    await h.within(turnId, async (held) => {
+      const handsTo = async (agentId: typeof receiver) =>
+        expect(await h.handOff(held, agentId)).toMatchObject({
+          isError: false,
+        });
+      await handsTo(receiver);
+      await h.apiPass();
+      expect(only(await pass()).tasks).toHaveLength(1);
+      await handsTo(await h.receiver());
+      expect(await soon()).toEqual([]);
+      await h.apiPass();
+      const both = only(await soon());
+      expect(both.edits).not.toBeNull();
+      expect(both.tasks).toHaveLength(2);
+      expect(both.tasks.every((task) => "details" in task)).toBe(true);
+    });
+  });
+
   test("is there without words when the session takes long to open", async () => {
     await handedOn();
     expect(await pass()).toEqual([]);
@@ -738,7 +758,8 @@ describe("[보안] what the line shows of the work", () => {
       workspaceId: w.world.workspaceId,
       receiver: { agentId: receiver },
     });
-    expect(await after(SECOND)).toEqual([]);
+    // Looked at again, but not yet for who may read it.
+    expect(await soon()).toEqual([]);
     tellsNothing(only(await after(6 * MINUTE)));
   });
 
