@@ -76,6 +76,7 @@ import {
 import {
   agentNamedInSession,
   agentsNamedInSessions,
+  handedScope,
   inputRefusal,
   keyReaches,
   lockAgentUsage,
@@ -633,6 +634,7 @@ export function createPostgresSessionUnitOfWork(
           parentConversationId: input.parentConversationId ?? null,
           handedByAgentId: handed?.byAgentId ?? null,
           handedFromSessionId: handed?.fromSessionId ?? null,
+          handedShareScope: handed && handedScope(input),
           model,
           unmetered: input.unmetered ?? false,
           agentReleaseId: input.agentReleaseId,
@@ -660,7 +662,7 @@ export function createPostgresSessionUnitOfWork(
           sessionId,
           ownerId: scope.principal,
           actor,
-          scope: input.shareScope,
+          scope: handed ? "private" : input.shareScope,
           remember: input.rememberShareScope,
         });
         const { readBefore } = input;

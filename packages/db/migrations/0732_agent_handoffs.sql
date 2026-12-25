@@ -126,6 +126,7 @@ CREATE TABLE IF NOT EXISTS "handoff_lines" (
 );--> statement-breakpoint
 ALTER TABLE "sessions" ADD COLUMN IF NOT EXISTS "handed_by_agent_id" uuid;--> statement-breakpoint
 ALTER TABLE "sessions" ADD COLUMN IF NOT EXISTS "handed_from_session_id" uuid;--> statement-breakpoint
+ALTER TABLE "sessions" ADD COLUMN IF NOT EXISTS "handed_share_scope" text;--> statement-breakpoint
 CREATE UNIQUE INDEX IF NOT EXISTS "agent_handoffs_session_send_uniq" ON "agent_handoffs" USING btree ("giver_session_id","giver_turn_sequence","send_key") WHERE "agent_handoffs"."giver_session_id" IS NOT NULL;--> statement-breakpoint
 CREATE UNIQUE INDEX IF NOT EXISTS "agent_handoffs_turn_send_uniq" ON "agent_handoffs" USING btree ("giver_turn_id","send_key") WHERE "agent_handoffs"."giver_turn_id" IS NOT NULL;--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS "agent_handoffs_topic_idx" ON "agent_handoffs" USING btree ("giver_topic_id","created_at");--> statement-breakpoint

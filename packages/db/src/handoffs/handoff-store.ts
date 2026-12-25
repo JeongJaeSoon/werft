@@ -26,13 +26,13 @@ import {
   type SQL,
   sql,
 } from "drizzle-orm";
+import { readScope } from "../access-control/index.ts";
 import { DB_NOW, fromDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
   agentHandoffs,
   agents,
   handoffMessages,
-  sessionShares,
   sessions,
   turns,
 } from "../schema.ts";
@@ -313,7 +313,7 @@ export function createPostgresHandoffStore(
           request: handoffMessages.body,
           sources: handoffMessages.sources,
           giverConversationId: sessions.parentConversationId,
-          giverScope: sessionShares.scope,
+          giverScope: sql<string>`${readScope(sql`${sessions}`)}`,
         })
         .from(agentHandoffs)
         .innerJoin(
@@ -324,7 +324,6 @@ export function createPostgresHandoffStore(
           ),
         )
         .leftJoin(sessions, eq(sessions.id, agentHandoffs.giverSessionId))
-        .leftJoin(sessionShares, eq(sessionShares.sessionId, sessions.id))
         .where(inArray(agentHandoffs.id, claimed));
       return rows.map(
         ({
@@ -340,14 +339,11 @@ export function createPostgresHandoffStore(
           asker: askerOf(handoff),
           title: handoff.title,
           // Work of a session answers where that session was asked for. Any
-          // other share is stored as its asker's alone, for a release that
-          // cannot read the giver's, and asked of the giver at each read
-          // (`readScope`).
+          // share of the session's but a private channel's is asked of it at
+          // each read (`sessionVisibleTo`).
           conversationId: handoff.conversationId ?? giverConversationId,
           shareScope:
-            giverScope === "private_channel"
-              ? giverScope
-              : (handoff.shareScope ?? "private"),
+            giverScope === "private_channel" ? giverScope : handoff.shareScope,
           toldChannels: handoff.toldChannels,
         }),
       );

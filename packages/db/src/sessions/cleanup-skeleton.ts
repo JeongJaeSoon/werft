@@ -173,6 +173,7 @@ export const SESSION_SKELETON = {
   forked_from_revision: "keep",
   handed_by_agent_id: "keep",
   handed_from_session_id: "keep",
+  handed_share_scope: "keep",
   pod_id: "keep",
   pinned: "keep",
   last_turn_at: "keep",

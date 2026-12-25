@@ -1,4 +1,5 @@
-import { integer, uuid } from "drizzle-orm/pg-core";
+import type { SessionShareScope } from "@werft-ai/contracts";
+import { integer, text, uuid } from "drizzle-orm/pg-core";
 
 /**
  * The `sessions` columns naming what another session or agent began it, null
@@ -14,4 +15,6 @@ export const beganFromColumns = {
   // conversation), whose viewers alone see this one.
   handedByAgentId: uuid("handed_by_agent_id"),
   handedFromSessionId: uuid("handed_from_session_id"),
+  // The share it is read with (`readScope`); its share row says `private`.
+  handedShareScope: text("handed_share_scope").$type<SessionShareScope>(),
 };

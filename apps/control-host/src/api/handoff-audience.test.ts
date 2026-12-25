@@ -12,15 +12,11 @@ import type { SessionId } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
 import {
   agents,
-  channelContexts,
-  conversations,
   createPostgresSessionShareStore,
   createPostgresWorkspaceMcpEgressStore,
   type Database,
   memberTeamMembers,
-  sessionShares,
   sessions,
-  slackInstallations,
   surfaceBindings,
   turns,
   workspaceMcpConnections,
@@ -36,22 +32,22 @@ import { type Caller, createSessionShareService } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { handInThread, placeOf } from "../testing/handoff-places.ts";
 import {
   type HandoffWorld,
   handIn,
   handoffWorld,
+  joinTeamOf,
   makeReceiverPrivate,
   passOf,
   receiverSessionOf,
 } from "../testing/handoffs.ts";
 
 /**
- * Where handed work is, and before whom: what it brings back goes to the
- * session it was handed on from, so that session's place and readers are its
- * own, for the accounts it may use and for a release that knows no handoffs.
+ * Where handed work is, and before whom: what it brings back goes where it was
+ * handed on from, so the place and the readers of that session or thread are
+ * its own, for the accounts it may use.
  */
-
-const TEAM = "T0HANDS";
 
 let client: PGlite;
 let db: Database;
@@ -84,8 +80,8 @@ const share = (scope: "workspace" | "private") =>
     store: createPostgresSessionShareStore(db),
   }).setShare(world.asker, world.giverSessionId, { scope });
 
-async function handedOn(): Promise<SessionId> {
-  const id = await handIn(db, world);
+async function handedOn(work = handIn(db, world)): Promise<SessionId> {
+  const id = await work;
   await pass();
   return receiverSessionOf(db, id);
 }
@@ -146,15 +142,6 @@ const teamOf = async (agentId: string): Promise<string> => {
   return agent.team;
 };
 
-const joins = async (teamId: string, caller: Caller) => {
-  await db.insert(memberTeamMembers).values({
-    id: randomUUID(),
-    workspaceId: world.workspaceId,
-    teamId,
-    userId: idOf(caller),
-  });
-};
-
 describe("[보안] before whom the work's own accounts are used", () => {
   /** Each agent a team's alone; the asker is in both, a colleague in the giver's. */
   async function twoTeams() {
@@ -164,7 +151,7 @@ describe("[보안] before whom the work's own accounts are used", () => {
       .set({ managingTeamId: await fixtureTeam(db, workspaceId) })
       .where(eq(agents.id, giver.agentId));
     await makeReceiverPrivate(db, world);
-    await joins(await teamOf(receiver.agentId), asker);
+    await joinTeamOf(db, world, receiver.agentId, asker);
     const colleague = await person(db, workspaceId, "member");
     await joinFixtureTeam(db, workspaceId, idOf(colleague));
     await db
@@ -188,7 +175,7 @@ describe("[보안] before whom the work's own accounts are used", () => {
 
   test("the team's, where all of the giver's readers are inside it", async () => {
     const colleague = await twoTeams();
-    await joins(await teamOf(world.receiver.agentId), colleague);
+    await joinTeamOf(db, world, world.receiver.agentId, colleague);
     const members = await db
       .select({ userId: memberTeamMembers.userId })
       .from(memberTeamMembers)
@@ -224,148 +211,91 @@ describe("[보안] before whom the work's own accounts are used", () => {
 
   test("the person's, where it was handed on in a direct message", async () => {
     await twoTeams();
-    const { workspaceId, giver, receiver, asker } = world;
-    const sessionId = await handedOn();
-    const conversationId = randomUUID();
-    await db.insert(conversations).values({
-      id: conversationId,
-      workspaceId,
-      agentId: giver.agentId,
-      kind: "dm",
-      personUserId: idOf(asker),
-    });
-    await db
-      .update(sessions)
-      .set({ handedFromSessionId: null, parentConversationId: conversationId })
-      .where(eq(sessions.id, sessionId));
-    const { audience } = await callOf(sessionId, receiver.agentId);
+    const dm = await placeOf(db, world, "dm");
+    const sessionId = await handedOn(handInThread(db, world, dm, "private"));
+    const { audience } = await callOf(sessionId, world.receiver.agentId);
     expect(audience?.kind).toBe("personal");
   });
-});
-
-describe("where the work is, for the servers of the workspace", () => {
-  /** The giver's session came of a public channel, which each of `agentIds` is in. */
-  async function inChannel(agentIds: string[], external: boolean) {
-    const { workspaceId, giver } = world;
-    const channelId = `C${randomUUID().slice(0, 8).toUpperCase()}`;
-    for (const agentId of agentIds) {
-      const installationId = randomUUID();
-      await db.insert(slackInstallations).values({
-        id: installationId,
-        workspaceId,
-        appId: `A${installationId.slice(0, 8)}`,
-        teamId: TEAM,
-      });
-      await db.insert(surfaceBindings).values({
-        id: randomUUID(),
-        workspaceId,
-        agentId,
-        surface: "slack",
-        installationId,
-        externalSurfaceId: channelId,
-        surfaceKind: "public_channel",
-        mode: "on",
-        ceilingActions: ["session.read", "session.submit"],
-        ceilingDisclosure: "full",
-        externalShared: external,
-        externalSharedAt: new Date(),
-      });
-    }
-    await db
-      .insert(channelContexts)
-      .values({ id: randomUUID(), workspaceId, teamId: TEAM, channelId });
-    const conversationId = randomUUID();
-    await db.insert(conversations).values({
-      id: conversationId,
-      workspaceId,
-      agentId: giver.agentId,
-      kind: "channel",
-      teamId: TEAM,
-      channelId,
-    });
-    await db
-      .update(sessions)
-      .set({ parentConversationId: conversationId })
-      .where(eq(sessions.id, world.giverSessionId));
-  }
-
-  test.each([true, false])(
-    "the giver's channel, whether the other agent is in it (%p) or not",
-    async (both) => {
-      const { giver, receiver } = world;
-      await inChannel(
-        both ? [giver.agentId, receiver.agentId] : [giver.agentId],
-        false,
-      );
-      const { place } = await callOf(await handedOn(), receiver.agentId);
-      expect(place).toBe("internal");
-    },
-  );
 
   test.each([
-    ["its own is on there", ["receiver"], "on"],
-    ["the giver's alone is on there", ["giver"], "off"],
-    ["it is not in the channel", null, "off"],
+    ["private_channel", "channels"],
+    [null, "wide_web"],
   ] as const)(
-    "[보안] the work's own account in the giver's channel, where %s",
-    async (_, on, agentAccount) => {
-      const { giver, receiver } = world;
-      await inChannel(
-        on === null ? [giver.agentId] : [giver.agentId, receiver.agentId],
-        false,
-      );
-      for (const who of on ?? ["giver" as const]) {
-        await db
-          .update(surfaceBindings)
-          .set({ agentAccount: true })
-          .where(eq(surfaceBindings.agentId, world[who].agentId));
-      }
-      const { audience } = await callOf(await handedOn(), receiver.agentId);
-      expect(audience).toMatchObject({
-        kind: "channels",
-        channels: [{ agentAccount }],
-      });
+    "not the team's, where the channel of the thread it was handed on in is %p now",
+    async (kind, before) => {
+      await twoTeams();
+      const channel = await placeOf(db, world, "public_channel");
+      const sessionId = await handedOn(handInThread(db, world, channel, null));
+      if (kind === null) await db.delete(surfaceBindings);
+      else await db.update(surfaceBindings).set({ surfaceKind: kind });
+      const { audience } = await callOf(sessionId, world.receiver.agentId);
+      expect(audience?.kind).toBe(before);
     },
   );
-
-  test("[보안] a channel shared with another organization is that for the work too", async () => {
-    const { giver, receiver } = world;
-    await inChannel([giver.agentId], true);
-    const own = await callOf(world.giverSessionId, giver.agentId);
-    const { place } = await callOf(await handedOn(), receiver.agentId);
-    expect(place).toBe(own.place);
-    expect(place).not.toBe("internal");
-  });
 });
 
-describe("[보안] a release that knows no handoffs", () => {
-  test.each(["private", "workspace"] as const)(
-    "shows work of a session shared as %s to the one who asked alone",
-    async (scope) => {
-      await makeReceiverPrivate(db, world);
-      const team = await teamOf(world.receiver.agentId);
-      const colleague = await person(db, world.workspaceId, "member");
-      for (const one of [world.asker, colleague]) await joins(team, one);
-      await joinFixtureTeam(db, world.workspaceId, idOf(colleague));
-      await share(scope);
-      const sessionId = await handedOn();
-      // Here it is seen by whoever sees the session it came from.
-      const seen = scope === "workspace";
-      expect(await sees(colleague, world.giverSessionId)).toBe(seen);
-      expect(await sees(colleague, sessionId)).toBe(seen);
-
-      const [stored] = await db
-        .select({ scope: sessionShares.scope })
-        .from(sessionShares)
-        .where(eq(sessionShares.sessionId, sessionId));
-      expect(stored?.scope).toBe("private");
-      // As one that does not read the new columns finds the session.
+describe.each(["session", "thread"] as const)(
+  "where the work of a %s of a channel is, for the servers of the workspace",
+  (from) => {
+    /** Handed on in a public channel each of `agentIds` is in. */
+    async function handedInChannel(agentIds: string[], external = false) {
+      const options = { agentIds, external };
+      const channel = await placeOf(db, world, "public_channel", options);
       await db
         .update(sessions)
-        .set({ handedByAgentId: null, handedFromSessionId: null })
-        .where(eq(sessions.id, sessionId));
-      expect(await sees(colleague, sessionId)).toBe(false);
-      expect(await sees(world.asker, sessionId)).toBe(true);
-    },
-  );
-});
+        .set({ parentConversationId: channel })
+        .where(eq(sessions.id, world.giverSessionId));
+      return handedOn(
+        from === "session"
+          ? handIn(db, world)
+          : handInThread(db, world, channel, null),
+      );
+    }
+
+    test.each([true, false])(
+      "that channel, whether the other agent is in it (%p) or not",
+      async (both) => {
+        const { giver, receiver } = world;
+        const sessionId = await handedInChannel(
+          both ? [giver.agentId, receiver.agentId] : [giver.agentId],
+        );
+        const { place } = await callOf(sessionId, receiver.agentId);
+        expect(place).toBe("internal");
+      },
+    );
+
+    test.each([
+      ["its own is on there", ["receiver"], "on"],
+      ["the giver's alone is on there", ["giver"], "off"],
+      ["it is not in the channel", null, "off"],
+    ] as const)(
+      "[보안] the work's own account there, where %s",
+      async (_, on, agentAccount) => {
+        const { giver, receiver } = world;
+        const sessionId = await handedInChannel(
+          on === null ? [giver.agentId] : [giver.agentId, receiver.agentId],
+        );
+        for (const who of on ?? ["giver" as const]) {
+          await db
+            .update(surfaceBindings)
+            .set({ agentAccount: true })
+            .where(eq(surfaceBindings.agentId, world[who].agentId));
+        }
+        const { audience } = await callOf(sessionId, receiver.agentId);
+        expect(audience).toMatchObject({
+          kind: "channels",
+          channels: [{ agentAccount }],
+        });
+      },
+    );
+
+    test("[보안] a channel shared with another organization is that for the work too", async () => {
+      const { giver, receiver } = world;
+      const sessionId = await handedInChannel([giver.agentId], true);
+      const own = await callOf(world.giverSessionId, giver.agentId);
+      const { place } = await callOf(sessionId, receiver.agentId);
+      expect(place).toBe(own.place);
+      expect(place).not.toBe("internal");
+    });
+  },
+);

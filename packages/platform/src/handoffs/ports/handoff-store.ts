@@ -80,7 +80,7 @@ export type HandoffToOpen = {
   request: string | null;
   sources: unknown;
   conversationId: string | null;
-  shareScope: "private" | "private_channel";
+  shareScope: "private" | "private_channel" | null;
   toldChannels: ToldChannels | null;
 };
 

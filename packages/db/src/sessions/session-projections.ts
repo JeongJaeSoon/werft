@@ -80,30 +80,25 @@ export const joinSession = (
 export const leftJoinSession = (session: "e.session_id") =>
   sql`LEFT JOIN sessions s ON s.id = ${sql.raw(session)}`;
 
-/**
- * The share scope of the outer statement's `session` row; workspace when it
- * has no share row.
- */
+/** The share scope of the outer statement's `session` row. */
 export const shareScopeOf = (session: "sessions") =>
-  sql`coalesce((SELECT ${readScope(sql.raw("ss.scope"), sql.raw(session))} FROM session_shares ss WHERE ss.session_id = ${sql.raw(session)}.id), 'workspace')`;
+  readScope(sql.raw(session));
 
 /**
  * Whether `session` is shown to its person alone, the one kind a direct
- * message goes to. No share row reads as `workspace`, so it is false.
+ * message goes to.
  */
 export const privateSession = (session: SessionAlias) =>
-  condition(sql`EXISTS (SELECT 1 FROM session_shares psh
-    WHERE psh.session_id = ${session}.id
-      AND ${readScope(sql.raw("psh.scope"), session)} = 'private')`);
+  condition(sql`(${readScope(session)} = 'private')`);
 
 /**
  * Whether the session link `l` names is shown to fewer people than a channel
  * it was asked in: any scope but the workspace's and the channel's own.
  */
 export const linkedSessionNarrowed = condition(
-  sql`EXISTS (SELECT 1 FROM session_shares nsh
-    WHERE nsh.session_id = l.session_id
-      AND nsh.scope NOT IN ('workspace', 'private_channel'))`,
+  sql`EXISTS (SELECT 1 FROM sessions nss
+    WHERE nss.id = l.session_id
+      AND ${readScope(sql.raw("nss"))} NOT IN ('workspace', 'private_channel'))`,
 );
 
 /** The columns a new session keeps of the channels it is told of. */

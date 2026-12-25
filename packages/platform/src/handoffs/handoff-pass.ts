@@ -290,7 +290,7 @@ export function createHandoffPass(deps: {
           ...(due.conversationId === null
             ? {}
             : { parentConversationId: due.conversationId as ConversationId }),
-          shareScope: due.shareScope,
+          ...(due.shareScope === null ? {} : { shareScope: due.shareScope }),
           ...(due.toldChannels === null
             ? {}
             : { closedToGuests: due.toldChannels }),

@@ -116,7 +116,10 @@ const answers = (id: HandoffId, answer = "Net.") =>
     answer,
   });
 
-/** One who may write in the giver's session, and use both agents. */
+/**
+ * One signed in on the web who may write in the giver's session, and use both
+ * agents. Not signed in, a turn of theirs would name no person at all.
+ */
 async function colleague(): Promise<Caller> {
   const one = await person(db, world.workspaceId, "member");
   await joinFixtureTeam(db, world.workspaceId, idOf(one));
@@ -124,7 +127,11 @@ async function colleague(): Promise<Caller> {
     authorization: databasePolicy(db),
     store: createPostgresSessionShareStore(db),
   }).setShare(world.asker, world.giverSessionId, { scope: "workspace" });
-  return one;
+  if (one.actor === undefined) throw new Error("a person with no actor");
+  return {
+    ...one,
+    actor: { ...one.actor, webSessionId: randomUUID() as never },
+  };
 }
 
 describe("[보안] what is asked back is answered by who asked for the work", () => {

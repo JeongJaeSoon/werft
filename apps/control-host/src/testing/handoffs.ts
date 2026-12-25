@@ -136,6 +136,26 @@ export async function makeReceiverPrivate(
     .where(eq(agents.id, receiver.agentId));
 }
 
+/** Has them in the team that keeps the agent, and so inside it. */
+export async function joinTeamOf(
+  db: Database,
+  { workspaceId }: { workspaceId: string },
+  agentId: string,
+  caller: Caller,
+): Promise<void> {
+  const [agent] = await db
+    .select({ teamId: agents.managingTeamId })
+    .from(agents)
+    .where(eq(agents.id, agentId));
+  if (agent?.teamId == null) throw new Error("the agent has no team");
+  await db.insert(memberTeamMembers).values({
+    id: randomUUID(),
+    workspaceId,
+    teamId: agent.teamId,
+    userId: idOf(caller),
+  });
+}
+
 export const storeOf = (db: Database) =>
   createPostgresHandoffStore(db, (_, error) => {
     throw error;

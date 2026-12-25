@@ -6,7 +6,7 @@ import {
 } from "@werft-ai/contracts";
 import { type MemoryTurnPlace, turnMemoryAccess } from "@werft-ai/platform";
 import { and, eq, isNotNull, isNull, lt, type SQL, sql } from "drizzle-orm";
-import { behindPrivateChannel } from "../access-control/index.ts";
+import { behindPrivateChannel, readScope } from "../access-control/index.ts";
 import { agentIdOfRelease, memoryLevelsOf } from "../agents/index.ts";
 import type { Database } from "../queries.ts";
 import { attempts, sessions, turns } from "../schema.ts";
@@ -212,8 +212,8 @@ export async function memoryAccessNow(
     await tx.execute(sql`
       SELECT handed.agent_id,
         ${memoryLevelsOf(sql`handed.agent_id`, session.workspaceId)},
-        (SELECT sh.scope FROM session_shares sh
-          WHERE sh.session_id = ${session.id}) AS scope,
+        (SELECT ${readScope(sql`${sessions}`)} FROM ${sessions}
+          WHERE ${sessions.id} = ${session.id}) AS scope,
         (SELECT ${behindPrivateChannel} FROM ${sessions}
           WHERE ${sessions.id} = ${session.id}) AS behind,
         ${turnOriginOf(sql`${session.id}`, sql`${turn.sequence}`)} AS turn_origin,

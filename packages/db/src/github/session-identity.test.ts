@@ -140,6 +140,14 @@ describe("[보안] the App's name on a session's own requests", () => {
       scope: "private",
     });
     expect(await lends()).toBe(false);
+    // Work handed on is stored `private` and read as its own row has it.
+    const handedOn = (handedShareScope: "workspace" | "private" | null) =>
+      db.update(sessions).set({ handedShareScope });
+    await handedOn("workspace");
+    expect(await lends()).toBe(true);
+    await handedOn("private");
+    expect(await lends()).toBe(false);
+    await handedOn(null);
     await db.update(sessionShares).set({ scope: "workspace" });
     expect(await lends()).toBe(true);
 

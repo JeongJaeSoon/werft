@@ -101,6 +101,7 @@ export {
   behindPrivateChannel,
   conversationVisibleTo,
   createPostgresSessionShareStore,
+  handedScope,
   inPublicChannel,
   ownerPrivateChannels,
   placeMostlySeen,

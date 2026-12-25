@@ -51,6 +51,7 @@ export const approvalWaitRecipientHolds = (
 
 // A session narrowed to its creator, named people or teams is seen by them
 // alone, as `sessionVisibleTo` has it; a wider one is left to who may answer.
+// The stored scope, not `readScope`: work handed on asks its person alone.
 const narrowedShareReaches = (sessionId: SQL, userId: SQL) => sql`EXISTS (
   SELECT 1 FROM sessions s
   LEFT JOIN session_shares sh ON sh.session_id = s.id

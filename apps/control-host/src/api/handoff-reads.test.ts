@@ -25,6 +25,7 @@ import {
 import { joinFixtureTeam } from "@werft-ai/db/testing/fixture-team";
 import { idOf, person } from "@werft-ai/db/testing/people";
 import { databasePolicy } from "@werft-ai/db/testing/policy";
+import { seedSessionCleanup } from "@werft-ai/db/testing/session-cleanups";
 import {
   type Caller,
   createSessionHandoffService,
@@ -34,7 +35,7 @@ import {
   SessionServiceError,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import {
   callTool,
@@ -362,6 +363,48 @@ describe("[보안] the giver's own turns and events", () => {
     expect(rest.items[0]?.event).toBe("tool_result");
     expect(JSON.stringify(rest.items)).not.toContain(RESULT);
     expect(JSON.stringify(rest.items)).toContain("the notes");
+  });
+
+  test("withhold a result whose call is nowhere to be read", async () => {
+    await share("workspace");
+    await told();
+    await makeReceiverPrivate(db, world);
+    const { giverSessionId, sessions: service } = world;
+    await db
+      .delete(events)
+      .where(
+        and(eq(events.sessionId, giverSessionId), eq(events.type, "tool_use")),
+      );
+    const { items } = await service.readEvents(
+      await colleague(),
+      giverSessionId,
+      PAGE,
+    );
+    expect(items.some(({ event }) => event === "tool_result")).toBe(true);
+    expect(JSON.stringify(items)).not.toContain(RESULT);
+  });
+
+  test("hold none of them once the session that did it is cleaned up", async () => {
+    await share("workspace");
+    await told();
+    const [done] = await db
+      .select({ sessionId: agentHandoffs.receiverSessionId })
+      .from(agentHandoffs)
+      .where(eq(agentHandoffs.giverSessionId, world.giverSessionId));
+    if (done?.sessionId == null) throw new Error("no session was opened");
+    await seedSessionCleanup(db, {
+      sessionId: done.sessionId,
+      workspaceId: world.workspaceId,
+      state: "deleted",
+    });
+    const { items, page } = await readBy(world.asker);
+    expect(items.at(-1)).toMatchObject({ message: "", message_withheld: true });
+    expect(page).not.toContain(RESULT);
+    expect(await given()).toMatchObject({
+      readable: false,
+      receiver: { session: null },
+      messages: null,
+    });
   });
 
   test("withhold a tool's event that says of no call, and nothing that is of no tool", async () => {

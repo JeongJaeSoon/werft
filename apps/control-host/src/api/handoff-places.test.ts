@@ -8,28 +8,20 @@ import {
 } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import type {
-  ConversationId,
-  ConversationTopicId,
-  HandoffId,
-} from "@werft-ai/contracts";
+import type { HandoffId } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
 import {
-  channelContexts,
   conversations,
-  conversationTopics,
   createPostgresSessionShareStore,
   createPostgresSlackSourceMarkStore,
   createPostgresSurfaceBindingStore,
   type Database,
   sessionShares,
   sessions,
-  slackInstallations,
   surfaceBindings,
   turns,
 } from "@werft-ai/db";
 import { joinFixtureTeam } from "@werft-ai/db/testing/fixture-team";
-import { followUpTurn } from "@werft-ai/db/testing/follow-ups";
 import { idOf, person } from "@werft-ai/db/testing/people";
 import { databasePolicy } from "@werft-ai/db/testing/policy";
 import {
@@ -41,12 +33,18 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import {
+  handInThread,
+  PLACE_TEAM,
+  placeOf as placeIn,
+} from "../testing/handoff-places.ts";
+import {
   endLastTurn,
   type HandoffWorld,
   handIn,
   handoffRow,
   handoffSessions,
   handoffWorld,
+  joinTeamOf,
   makeReceiverPrivate,
   passOf,
   receiverSessionOf,
@@ -54,12 +52,16 @@ import {
 } from "../testing/handoffs.ts";
 
 /**
- * Who sees work one agent handed another, by where it was handed on, and what
- * is left of it when what it came from is deleted.
+ * Who sees work one agent handed another, by where it was handed on, here and
+ * in a release that knows no handoffs, and what is left of it when what it
+ * came from is deleted.
  */
 
-const TEAM = "T0HANDS";
-const POST = { team_id: TEAM, channel_id: "C0HANDS", ts: "1792800000.000100" };
+const POST = {
+  team_id: PLACE_TEAM,
+  channel_id: "C0HANDS",
+  ts: "1792800000.000100",
+};
 
 let client: PGlite;
 let db: Database;
@@ -121,95 +123,42 @@ async function colleague(): Promise<Caller> {
   return one;
 }
 
-async function placeOf(kind: "public_channel" | "private_channel" | "dm") {
-  const conversationId = randomUUID();
-  const channelId = `C${randomUUID().slice(0, 8).toUpperCase()}`;
-  const { workspaceId } = world;
-  const { agentId } = world.giver;
-  if (kind === "dm") {
-    await db.insert(conversations).values({
-      id: conversationId,
-      workspaceId,
-      agentId,
-      kind: "dm",
-      personUserId: idOf(world.asker),
-    });
-    return conversationId;
-  }
-  const installationId = randomUUID();
-  await db.insert(slackInstallations).values({
-    id: installationId,
-    workspaceId,
-    appId: `A${randomUUID().slice(0, 8)}`,
-    teamId: TEAM,
-  });
-  await db.insert(surfaceBindings).values({
-    id: randomUUID(),
-    workspaceId,
-    agentId,
-    surface: "slack",
-    installationId,
-    externalSurfaceId: channelId,
-    surfaceKind: kind,
-    mode: "on",
-    ceilingActions: ["session.read", "session.submit"],
-    ceilingDisclosure: "full",
-  });
-  await db
-    .insert(channelContexts)
-    .values({ id: randomUUID(), workspaceId, teamId: TEAM, channelId });
-  await db.insert(conversations).values({
-    id: conversationId,
-    workspaceId,
-    agentId,
-    kind: "channel",
-    teamId: TEAM,
-    channelId,
-  });
-  return conversationId;
-}
-
-/** A running turn of the giver's in a thread there. */
-async function runningTurnIn(conversationId: string) {
-  const [place] = await db
-    .select()
-    .from(conversations)
-    .where(eq(conversations.id, conversationId));
-  if (place === undefined) throw new Error("no such conversation");
-  const { workspaceId, agentId, kind } = place;
-  const topicId = randomUUID() as ConversationTopicId;
-  await db.insert(conversationTopics).values({
-    id: topicId,
-    workspaceId,
-    agentId,
-    conversationId: place.id,
-    conversationKind: kind,
-  });
-  const turnId = await followUpTurn(
-    db,
-    { workspaceId, agentId, conversationId: place.id as ConversationId },
-    topicId,
-  );
-  return { topicId, turnId };
-}
-
-const handInConversation = async (
+const placeOf = (kind: Parameters<typeof placeIn>[2]) =>
+  placeIn(db, world, kind);
+const handInConversation = (
   conversationId: string,
-  shareScope: "private" | "private_channel" | null,
+  shareScope: Parameters<typeof handInThread>[3],
   sources: unknown = null,
-): Promise<HandoffId> =>
-  handIn(db, world, {
-    giver: {
-      at: "conversation",
-      conversationId,
-      ...(await runningTurnIn(conversationId)),
-      earlierTurnIds: [],
-      sourceTs: "1700000000.000100",
-      shareScope,
-      sources,
-      textAuthors: [],
-    },
-  });
+) => handInThread(db, world, conversationId, shareScope, sources);
+
+/** Work handed on in a session that a conversation there asked for. */
+async function handInSessionOf(kind: "public_channel" | "private_channel") {
+  await db
+    .update(sessions)
+    .set({ parentConversationId: await placeOf(kind) })
+    .where(eq(sessions.id, world.giverSessionId));
+  if (kind === "private_channel") {
+    await db
+      .insert(sessionShares)
+      .values({
+        sessionId: world.giverSessionId,
+        ownerId: world.workspaceId,
+        workspaceId: world.workspaceId,
+        scope: kind,
+      })
+      .onConflictDoUpdate({
+        target: sessionShares.sessionId,
+        set: { scope: kind },
+      });
+  }
+  return handIn(db, world);
+}
+
+const handInPrivateChannel = {
+  session: () => handInSessionOf("private_channel"),
+  thread: async () =>
+    handInConversation(await placeOf("private_channel"), "private_channel"),
+};
 
 describe("who sees the receiver's session", () => {
   test("one handed on in a DM is its person's alone", async () => {
@@ -220,20 +169,26 @@ describe("who sees the receiver's session", () => {
     expect(await seen(sessionId, await colleague())).toBe(false);
   });
 
-  test("one handed on in a private channel is its members' of now", async () => {
-    const other = await colleague();
-    inChannel = new Set([idOf(world.asker), idOf(other)]);
-    const id = await handInConversation(
-      await placeOf("private_channel"),
-      "private_channel",
-    );
-    await pass();
-    const sessionId = await receiverSessionOf(db, id);
-    expect(await seen(sessionId, world.asker)).toBe(true);
-    expect(await seen(sessionId, other)).toBe(true);
-    inChannel.delete(idOf(other));
-    expect(await seen(sessionId, other)).toBe(false);
-  });
+  test.each(["session", "thread"] as const)(
+    "[보안] one handed on in a %s of a private channel is its members' of now, however public the channel is later",
+    async (from) => {
+      const other = await colleague();
+      inChannel.add(idOf(world.asker));
+      const id = await handInPrivateChannel[from]();
+      await pass();
+      const sessionId = await receiverSessionOf(db, id);
+      const follows = async () => {
+        inChannel.delete(idOf(other));
+        expect(await seen(sessionId, other)).toBe(false);
+        inChannel.add(idOf(other));
+        expect(await seen(sessionId, other)).toBe(true);
+        expect(await seen(sessionId, world.asker)).toBe(true);
+      };
+      await follows();
+      await db.update(surfaceBindings).set({ surfaceKind: "public_channel" });
+      await follows();
+    },
+  );
 
   test("one handed on in a session follows that session's share, wider or narrower", async () => {
     const other = await colleague();
@@ -251,36 +206,12 @@ describe("who sees the receiver's session", () => {
     expect(await seen(sessionId, world.asker)).toBe(true);
   });
 
-  /** Work handed on in a session that a conversation there asked for. */
-  async function openedFrom(kind: "public_channel" | "private_channel") {
-    const conversationId = await placeOf(kind);
-    await db
-      .update(sessions)
-      .set({ parentConversationId: conversationId })
-      .where(eq(sessions.id, world.giverSessionId));
-    if (kind === "private_channel") {
-      await db
-        .insert(sessionShares)
-        .values({
-          sessionId: world.giverSessionId,
-          ownerId: world.workspaceId,
-          workspaceId: world.workspaceId,
-          scope: kind,
-        })
-        .onConflictDoUpdate({
-          target: sessionShares.sessionId,
-          set: { scope: kind },
-        });
-    }
-    const id = await handIn(db, world);
-    await pass();
-    return receiverSessionOf(db, id);
-  }
-
   test("one of a session of a public channel is seen by whoever may use both agents", async () => {
     // Outside both agents, which everyone may use.
     const other = await person(db, world.workspaceId, "member");
-    const sessionId = await openedFrom("public_channel");
+    const id = await handInSessionOf("public_channel");
+    await pass();
+    const sessionId = await receiverSessionOf(db, id);
     expect(await seen(world.giverSessionId, other)).toBe(true);
     expect(await seen(sessionId, other)).toBe(true);
     await makeReceiverPrivate(db, world);
@@ -288,16 +219,136 @@ describe("who sees the receiver's session", () => {
     expect(await seen(sessionId, other)).toBe(false);
   });
 
-  test("one of a session of a private channel is its members' of now", async () => {
+  test("whoever sees one is told why nobody writes in it, and nobody else that it is there", async () => {
     const other = await colleague();
-    inChannel.add(idOf(world.asker));
-    const sessionId = await openedFrom("private_channel");
-    expect(await seen(sessionId, other)).toBe(false);
-    inChannel.add(idOf(other));
-    expect(await seen(sessionId, other)).toBe(true);
-    inChannel.delete(idOf(other));
-    expect(await seen(sessionId, other)).toBe(false);
+    const id = await handIn(db, world);
+    await pass();
+    const sessionId = await receiverSessionOf(db, id);
+    const refused = async (scope: "workspace" | "private") => {
+      await shares().setShare(world.asker, world.giverSessionId, { scope });
+      return service()
+        .appendMessage(other, sessionId, {
+          idempotencyKey: randomUUID(),
+          body: { message: "Leave out the north.", mode: "enqueue" },
+        })
+        .catch((error) => error);
+    };
+    expect(await refused("workspace")).toMatchObject({
+      details: { reason_code: "handed_work" },
+    });
+    expect(await refused("private")).toMatchObject({ code: "NOT_FOUND" });
   });
+});
+
+describe("[보안] a release that knows no handoffs", () => {
+  /** Handed on in each place, and whether one who may use both agents sees it. */
+  const places = {
+    "a session of its asker's alone": [
+      async () => {
+        await shares().setShare(world.asker, world.giverSessionId, {
+          scope: "private",
+        });
+        return handIn(db, world);
+      },
+      false,
+    ],
+    "a session of the workspace's": [
+      async () => {
+        await shares().setShare(world.asker, world.giverSessionId, {
+          scope: "workspace",
+        });
+        return handIn(db, world);
+      },
+      true,
+    ],
+    "a session of a public channel": [
+      () => handInSessionOf("public_channel"),
+      true,
+    ],
+    "a session of a private channel": [handInPrivateChannel.session, true],
+    "a direct message": [
+      async () => handInConversation(await placeOf("dm"), "private"),
+      false,
+    ],
+    "a thread of a public channel": [
+      async () => handInConversation(await placeOf("public_channel"), null),
+      true,
+    ],
+    "a thread of a private channel": [handInPrivateChannel.thread, true],
+  } as const;
+  type Place = keyof typeof places;
+
+  /** What each of three sees: the asker, one of both agents, one of the giver alone. */
+  async function handedIn(place: Place) {
+    const insider = await colleague();
+    const outsider = await colleague();
+    await makeReceiverPrivate(db, world);
+    for (const one of [world.asker, insider]) {
+      await joinTeamOf(db, world, world.receiver.agentId, one);
+    }
+    inChannel = new Set([world.asker, insider, outsider].map(idOf));
+    const id = await places[place][0]();
+    await pass();
+    const sessionId = await receiverSessionOf(db, id);
+    return {
+      sessionId,
+      seenBy: async () => ({
+        asker: await seen(sessionId, world.asker),
+        insider: await seen(sessionId, insider),
+        outsider: await seen(sessionId, outsider),
+      }),
+    };
+  }
+
+  test.each(Object.keys(places) as Place[])(
+    "shows work of %s to the one who asked alone, and this one as before once it is back",
+    async (place) => {
+      const { sessionId, seenBy } = await handedIn(place);
+      const here = { asker: true, insider: places[place][1], outsider: false };
+      expect(await seenBy()).toEqual(here);
+
+      const share = async () =>
+        (
+          await db
+            .select({ scope: sessionShares.scope })
+            .from(sessionShares)
+            .where(eq(sessionShares.sessionId, sessionId))
+        ).map(({ scope }) => scope);
+      expect(await share()).toEqual(["private"]);
+      const own = {
+        handedByAgentId: sessions.handedByAgentId,
+        handedFromSessionId: sessions.handedFromSessionId,
+        handedShareScope: sessions.handedShareScope,
+      };
+      const [kept] = await db
+        .select(own)
+        .from(sessions)
+        .where(eq(sessions.id, sessionId));
+      if (kept === undefined) throw new Error("the session is not there");
+      const set = (columns: typeof kept) =>
+        db.update(sessions).set(columns).where(eq(sessions.id, sessionId));
+      // As one that reads none of the new columns finds the session.
+      await set({
+        handedByAgentId: null,
+        handedFromSessionId: null,
+        handedShareScope: null,
+      });
+      expect(await seenBy()).toEqual({
+        asker: true,
+        insider: false,
+        outsider: false,
+      });
+
+      await set(kept);
+      for (const scope of ["workspace", "private_channel"] as const) {
+        await db
+          .update(sessionShares)
+          .set({ scope })
+          .where(eq(sessionShares.sessionId, sessionId));
+        expect(await seenBy()).toEqual(here);
+      }
+    },
+  );
 });
 
 describe("what it came from is deleted", () => {

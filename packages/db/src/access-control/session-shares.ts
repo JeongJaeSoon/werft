@@ -90,20 +90,31 @@ import { lockPeople } from "./people-locks.ts";
 import { notifyPermissionChange } from "./permission-store.ts";
 
 /**
- * The stored share `scope` of `session` (a sessions row or alias) as it is
- * read. Work handed on is stored `private`, or `private_channel`, whoever
- * reads it: a release from before handed work knows nothing of the session it
- * came from and shows such a share to its starter alone. Here it is the
- * workspace's, and who sees the session it came from narrows it
- * (`sessionVisibleTo`). One of a direct message is its person's anyway.
+ * The share scope of `session` (a sessions row or alias), of a share row
+ * `among` those that count; no row is the workspace default. The one way to
+ * read it: work handed on has a share row that says `private` wherever it
+ * came from, as a release from before handed work shows that to its starter
+ * alone, and says on its own row what it is here (`handedScope`).
  */
-export function readScope(scope: SQL, session: SQL): SQL {
-  return sql`CASE WHEN ${scope} = 'private' AND ${session}.handed_by_agent_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM ${conversations} hdm WHERE hdm.id = ${session}.parent_conversation_id AND hdm.kind = 'dm') THEN 'workspace' ELSE ${scope} END`;
+export function readScope(session: SQL, among: SQL = sql``): SQL {
+  return sql`coalesce(${session}.handed_share_scope, (SELECT osh.scope FROM session_shares osh WHERE osh.session_id = ${session}.id${among}), 'workspace')`;
 }
 
-// The share of the session the enclosing query reads from `sessions`; no row
-// is the workspace default.
-export const shareScope = sql`coalesce((SELECT ${readScope(sql`${sessionShares}.scope`, sql`${sessions}`)} FROM ${sessionShares} WHERE ${sessionShares.sessionId} = ${sessions.id}), 'workspace')`;
+/**
+ * The share of work handed on: the one it is started with, a private
+ * channel's staying its members' however public the channel is later. With
+ * none, its person's alone in a direct message, else the workspace's, which
+ * who sees the session it came from narrows (`sessionVisibleTo`).
+ */
+export const handedScope = (start: {
+  shareScope?: "private" | "private_channel";
+  parentConversationId?: string;
+}) =>
+  start.shareScope ??
+  sql`CASE WHEN EXISTS (SELECT 1 FROM ${conversations} hdm WHERE hdm.id = ${start.parentConversationId ?? null}::uuid AND hdm.kind = 'dm') THEN 'private' ELSE 'workspace' END`;
+
+// The share of the session the enclosing query reads from `sessions`.
+export const shareScope = readScope(sql`${sessions}`);
 
 /**
  * The session the enclosing query reads from `sessions` sits behind a private
@@ -764,9 +775,8 @@ export async function ownerPrivateChannels(
       ? sql`k.kind = 'public_channel'`
       : sql`(k.kind IS DISTINCT FROM 'public_channel' OR EXISTS (
           SELECT 1 FROM ${sessions} cs
-          JOIN ${sessionShares} csh ON csh.session_id = cs.id
           WHERE cs.owner_id = ${ownerId} AND cs.parent_conversation_id = c.id
-            AND csh.scope = 'private_channel'))`;
+            AND ${readScope(sql`cs`)} = 'private_channel'))`;
   const rows = rowsOf<{
     conversation_id: string;
     agent_id: string;
@@ -1086,9 +1096,7 @@ async function auditTargetsPage(
             (SELECT ${agentReleases.agentId} FROM ${agentReleases}
               WHERE ${agentReleases.id} = ${sessions.agentReleaseId}),
             NULL, 0, ${sessions.status}::text,
-            coalesce((SELECT ${readScope(sql`${sessionShares}.scope`, sql`${sessions}`)} FROM ${sessionShares}
-              WHERE ${sessionShares.sessionId} = ${sessions.id}
-                AND ${sessionShares.revision} > 0), 'workspace'),
+            ${readScope(sql`${sessions}`, sql` AND osh.revision > 0`)},
             ${sessions.takeoverRequiredAt} IS NOT NULL
           FROM ${sessions}
           WHERE ${sessions.ownerId} = ${input.ownerId}
