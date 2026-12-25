@@ -1,18 +1,89 @@
 import { type SQL, sql } from "drizzle-orm";
 
 /**
- * A receipt says which server an MCP address leads to, and no more of the
- * address: scheme, host and port. It is written that way, and read that way
- * wherever a receipt leaves the database: `receiptResultShown` for the API,
- * `receiptRowShown` for the audit export.
+ * What a receipt keeps of an address. Of an MCP server's and a model
+ * connection's, the server it leads to: scheme, host and port. Of a
+ * repository's, all but the userinfo, the query and the fragment. It is
+ * written that way (receipt-writes.ts), and read that way wherever a receipt
+ * leaves the database: `receiptResultShown` for the API, `receiptRowShown`
+ * for the audit export.
  */
 
-/** The operations whose `result.url` is an MCP server's address. */
-const MCP_ADDRESS_OPERATIONS: readonly string[] = [
-  "create_workspace_mcp_server",
-  "delete_workspace_mcp_server",
-  "import_mcp_server",
-  "create_mcp_server",
+type Kept = {
+  /** The `result` field that holds the address. */
+  readonly field: string;
+  readonly operations: readonly string[];
+  readonly shown: (address: string) => string | null;
+  readonly shownInSql: (address: SQL) => SQL;
+};
+
+const serverOf = (address: string) =>
+  URL.canParse(address) ? new URL(address).origin : null;
+
+const serverOfInSql = (address: SQL) => sql`lower(
+  substring(${address} from '^[A-Za-z][A-Za-z0-9+.-]*://')
+  || substring(${address} from '^[^:]+://(?:[^/?#\\\\]*@)?([^/?#\\\\@]+)'))`;
+
+const QUERY_OR_FRAGMENT = "[?#].*$";
+const USERINFO = "^([A-Za-z][A-Za-z0-9+.-]*://)?[^/\\\\]*@";
+// What is left names a host and at most a port, or, with no scheme, is Git's
+// `host:path` or a path. A password holding a `?` or a `#` was cut short, and
+// what it leaves is no port.
+const ADDRESS =
+  "^([A-Za-z][A-Za-z0-9+.-]*://([^\\[\\]/\\\\:@]*|\\[[0-9A-Fa-f:.]+\\])(:[0-9]*)?([/\\\\].*)?|[^/\\\\:]*(:[^/].*|[/\\\\].*)?)$";
+
+/** A repository's address as its receipts are written with it. */
+export function repositoryAddressInReceipt(address: string): string | null {
+  const kept = address
+    .replace(new RegExp(QUERY_OR_FRAGMENT, "s"), "")
+    .replace(new RegExp(USERINFO), "$1");
+  return new RegExp(ADDRESS, "s").test(kept) ? kept : null;
+}
+
+const repositoryAddressInSql = (address: SQL) => sql`substring(
+  regexp_replace(regexp_replace(${address}, ${QUERY_OR_FRAGMENT}, ''),
+    ${USERINFO}, '\\1')
+  from ${ADDRESS})`;
+
+const SERVER = { shown: serverOf, shownInSql: serverOfInSql };
+const REPOSITORY = {
+  shown: repositoryAddressInReceipt,
+  shownInSql: repositoryAddressInSql,
+};
+
+const KEPT: readonly Kept[] = [
+  {
+    ...SERVER,
+    field: "url",
+    operations: [
+      "create_workspace_mcp_server",
+      "delete_workspace_mcp_server",
+      "import_mcp_server",
+      "create_mcp_server",
+    ],
+  },
+  {
+    ...SERVER,
+    field: "endpoint",
+    operations: [
+      "import_connection",
+      "create_connection",
+      "disable_connection",
+      "enable_connection",
+    ],
+  },
+  {
+    ...REPOSITORY,
+    field: "url",
+    operations: [
+      "import_repository",
+      "add_repository",
+      "resolve_repository",
+      "set_repository_branch",
+      "register_skill_repository",
+    ],
+  },
+  { ...REPOSITORY, field: "remote_url", operations: ["push"] },
 ];
 
 /** An MCP server's address as its receipts are written with it. */
@@ -22,23 +93,23 @@ export function mcpAddressInReceipt(url: string) {
   return { url: at.origin, host_port: `${at.hostname}:${port}` };
 }
 
-/** A receipt's `result` as a reader is given it. An address that does not parse is null. */
+/**
+ * A receipt's `result` as it is written and as a reader is given it. An
+ * address that does not parse is null.
+ */
 export function receiptResultShown(row: {
-  readonly operation: string;
-  readonly result: unknown;
+  readonly operation: unknown;
+  readonly result?: unknown;
 }): unknown {
-  const result = row.result as Record<string, unknown> | null;
-  if (
-    !MCP_ADDRESS_OPERATIONS.includes(row.operation) ||
-    result?.url === undefined
-  ) {
-    return result;
-  }
-  const { url } = result;
+  const result = row.result as Record<string, unknown> | null | undefined;
+  const kept = KEPT.find(({ operations }) =>
+    operations.some((operation) => operation === row.operation),
+  );
+  const address = kept && result?.[kept.field];
+  if (kept === undefined || address === undefined) return result;
   return {
     ...result,
-    url:
-      typeof url === "string" && URL.canParse(url) ? new URL(url).origin : null,
+    [kept.field]: typeof address === "string" ? kept.shown(address) : null,
   };
 }
 
@@ -47,16 +118,14 @@ export function receiptResultShown(row: {
  * database, where a number keeps its digits.
  */
 export function receiptRowShown(): SQL {
-  const operations = sql.join(
-    MCP_ADDRESS_OPERATIONS.map((operation) => sql`${operation}`),
-    sql`, `,
-  );
-  const url = sql`(t.result ->> 'url')`;
-  return sql`CASE
-    WHEN t.operation IN (${operations}) AND ${url} IS NOT NULL
-    THEN jsonb_set(to_jsonb(t), '{result,url}', coalesce(to_jsonb(lower(
-      substring(${url} from '^[A-Za-z][A-Za-z0-9+.-]*://')
-      || substring(${url} from '^[^:]+://(?:[^/?#\\\\]*@)?([^/?#\\\\@]+)')
-    )), 'null'::jsonb))
-    ELSE to_jsonb(t) END`;
+  const cases = KEPT.map(({ field, operations, shownInSql }) => {
+    const address = sql`(t.result ->> ${field}::text)`;
+    return sql`WHEN t.operation IN (${sql.join(
+      operations.map((operation) => sql`${operation}`),
+      sql`, `,
+    )}) AND ${address} IS NOT NULL
+    THEN jsonb_set(to_jsonb(t), ARRAY['result', ${field}::text],
+      coalesce(to_jsonb(${shownInSql(address)}), 'null'::jsonb))`;
+  });
+  return sql`CASE ${sql.join(cases, sql` `)} ELSE to_jsonb(t) END`;
 }
