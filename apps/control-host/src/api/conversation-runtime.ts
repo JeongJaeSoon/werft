@@ -51,12 +51,12 @@ import {
   webInputTurnRefusal,
   webInputTurnRefused,
 } from "@werft-ai/platform";
+import { isWireValue } from "@werft-ai/system";
 import { kubernetesEnrollmentFromServiceAccount } from "./kubernetes-enrollment.ts";
 
-// A worker's bearers: its launch nonce and its session credential. The
-// runtime token table is never asked about one, so a worker's calls read
-// nothing more than they did.
-const WORKER_BEARER_PREFIXES = ["wln_", "wsc_"] as const;
+// A worker's bearers. The runtime token table is never asked about one, so a
+// worker's calls read nothing more than they did.
+const WORKER_BEARERS = ["launchToken", "runToken"] as const;
 
 // What a turn may use at most. The engine's own request (its system prompt,
 // with no tools) is about 16 KiB before the input. What its agent's
@@ -99,7 +99,7 @@ export function conversationRuntimeTokenOf(
     if (
       token === null ||
       token === "" ||
-      WORKER_BEARER_PREFIXES.some((prefix) => token.startsWith(prefix))
+      WORKER_BEARERS.some((bearer) => isWireValue(bearer, token))
     ) {
       return null;
     }
