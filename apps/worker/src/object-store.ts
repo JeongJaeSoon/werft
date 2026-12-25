@@ -193,6 +193,21 @@ export async function resentUntilLeaseEnds(
   }
 }
 
+export const LONGEST_RETRY_WAIT_MS = 30_000;
+
+/**
+ * A 503's retry-after in whole seconds and up to a second more that `draw`
+ * picks, never past the longest wait, since the store's own value may be a
+ * day. The Node handler lowercases header names. A 0 takes the backoff instead.
+ */
+export function retryAfterMs(error: unknown, draw: () => number) {
+  const value = (error as { $response?: { headers?: Record<string, string> } })
+    .$response?.headers?.["retry-after"];
+  if (!/^[1-9]\d*$/.test(value ?? "")) return undefined;
+  const spread = Math.floor(draw() * 1000);
+  return Math.min(Number(value) * 1000 + spread, LONGEST_RETRY_WAIT_MS);
+}
+
 function required(value: string | undefined, name: string): string {
   if (!value || value.trim() === "") throw new Error(`${name} is required`);
   return value;

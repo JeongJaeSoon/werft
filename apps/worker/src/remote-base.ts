@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { WorkspaceDescriptor } from "@werft-ai/contracts";
 import { OutsideError } from "@werft-ai/runtime-core";
+import { messageOf } from "./message-of.ts";
 import {
   check,
   type Git,
@@ -11,6 +12,7 @@ import {
   runGit,
   splitSecret,
 } from "./workspace.ts";
+import { isDiskFull } from "./workspace-tree.ts";
 
 /** What it takes to reach the session's repository from a repository of the worker's own. */
 export type RepositoryAccess = {
@@ -173,6 +175,48 @@ export async function fetchCommitAlone(
     "init",
   );
   return fetchCommits(remote, [commit], { depth: "--depth=1" });
+}
+
+/**
+ * A new spool under `prefix` holding the base history beside the tree.
+ * Undefined when the volume cannot hold both: the tree goes first then, and
+ * the fetch follows.
+ */
+export async function fetchBesideTree(
+  access: RepositoryAccess,
+  prefix: string,
+  commits: readonly string[],
+  signal: AbortSignal,
+): Promise<string | undefined> {
+  let spool: string | undefined;
+  try {
+    spool = await mkdtemp(prefix);
+    const into = join(spool, "checkpoint.git");
+    await check(
+      repositoryGit(access, into, signal).git(
+        ["init", "--quiet", "--bare", "--template=", into],
+        { cwd: spool },
+      ),
+      "init",
+    );
+    await fetchRemoteBase(access, into, commits, signal);
+    return spool;
+  } catch (error) {
+    if (spool) await rm(spool, { force: true, recursive: true });
+    if (isDiskFull(error)) return undefined;
+    throw error;
+  }
+}
+
+/**
+ * Throws what a failed fresh clone is to its restore: one the repository
+ * turned down or did not answer is waited out or reported as the fetches
+ * are; anything else, a stop included, is thrown as it came.
+ */
+export function notCloned(error: unknown): never {
+  const said = messageOf(error);
+  if (!said.includes("git clone failed") || isDiskFull(error)) throw error;
+  throw remoteFailure(said);
 }
 
 /** The history a light bundle leaves out, fetched into the bare repository `into`. */

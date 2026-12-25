@@ -77,6 +77,7 @@ import {
   stageCheckpointBundle,
 } from "./checkpoint-restore.ts";
 import type { WorkerLogger } from "./console-logger.ts";
+import { distinctUntrackedBytes } from "./file-digests.ts";
 import {
   captureOntoChain,
   type RemoteBaseOptions,
@@ -84,15 +85,18 @@ import {
   restoredRemote,
 } from "./light-checkpoint.ts";
 import { messageOf as describe } from "./message-of.ts";
-import { isObjectStoreOutage } from "./object-store.ts";
 import {
+  isObjectStoreOutage,
+  LONGEST_RETRY_WAIT_MS,
+  retryAfterMs,
+} from "./object-store.ts";
+import {
+  fetchBesideTree,
   fetchRemoteBase,
+  notCloned,
   RemoteBaseRefused,
   RemoteBaseUnreachable,
-  type RepositoryAccess,
-  remoteFailure,
   remoteHolds,
-  repositoryGit,
 } from "./remote-base.ts";
 import {
   mergeOntoClone,
@@ -118,9 +122,7 @@ import {
 import { StageTimer } from "./stage-timer.ts";
 import { withinUploadBudget } from "./upload-budget.ts";
 import {
-  check,
   committedInstructionsOf,
-  isDiskFull,
   storableRepositoryUrl,
   workerScratch,
 } from "./workspace.ts";
@@ -148,7 +150,6 @@ const PART_READ_BYTES = 1024 * 1024;
  * 30s, until the startup budget (`WORKER_TIMEOUTS.startupTimeoutMs`) stops it.
  */
 const STORE_RETRY_FIRST_MS = 1_000;
-const LONGEST_RETRY_WAIT_MS = 30_000;
 const UNSETTLED =
   "a transcript batch failed to mirror and has not been written since";
 
@@ -657,26 +658,16 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
       // Sealed for a checkpoint this restore does not end up on.
       reportReuseDeclined(this.#options.logger, "other_checkpoint");
     }
+    const inRoot = (at: string) =>
+      join(workspaceRoot, at, RESTORE_SPOOL_PREFIX);
     const fetched =
       access === undefined || light === undefined || replaced
         ? undefined
-        : await this.#fetchBaseBesideTree(access, light.commits, signal);
-    if (replaced) {
-      await remote?.clone(claim.workspace, signal).catch((error: unknown) => {
-        // A clone the repository turned down or did not answer is waited out
-        // or reported as the fetches are; anything else is the volume's.
-        const said = describe(error);
-        if (signal.aborted || !said.includes("git clone failed")) throw error;
-        if (isDiskFull(error)) throw error;
-        throw remoteFailure(said);
-      });
-    } else await clearWorkspace(workspaceRoot, signal, fetched);
+        : await fetchBesideTree(access, inRoot(""), light.commits, signal);
+    if (replaced) await remote?.clone(claim.workspace, signal).catch(notCloned);
+    else await clearWorkspace(workspaceRoot, signal, fetched);
     signal.throwIfAborted();
-    let spool =
-      fetched ??
-      (await mkdtemp(
-        join(workspaceRoot, replaced ? ".git" : "", RESTORE_SPOOL_PREFIX),
-      ));
+    let spool = fetched ?? (await mkdtemp(inRoot(replaced ? ".git" : "")));
     const spooled = new Map<string, string>();
     const bases = manifest.workspace.baseBundles ?? [];
     const artifacts = [
@@ -884,37 +875,6 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
       } else {
         await rm(spool, { force: true, recursive: true });
       }
-    }
-  }
-
-  /**
-   * A new spool holding the base history beside the tree. Undefined when the
-   * volume cannot hold both: the tree goes first then, and the fetch follows.
-   */
-  async #fetchBaseBesideTree(
-    access: RepositoryAccess,
-    commits: readonly string[],
-    signal: AbortSignal,
-  ): Promise<string | undefined> {
-    let spool: string | undefined;
-    try {
-      spool = await mkdtemp(
-        join(this.#options.workspaceRoot, RESTORE_SPOOL_PREFIX),
-      );
-      const into = join(spool, "checkpoint.git");
-      await check(
-        repositoryGit(access, into, signal).git(
-          ["init", "--quiet", "--bare", "--template=", into],
-          { cwd: spool },
-        ),
-        "init",
-      );
-      await fetchRemoteBase(access, into, commits, signal);
-      return spool;
-    } catch (error) {
-      if (spool) await rm(spool, { force: true, recursive: true });
-      if (isDiskFull(error)) return undefined;
-      throw error;
     }
   }
 
@@ -2002,32 +1962,8 @@ function isRestoreOutage(error: unknown): boolean {
   );
 }
 
-/**
- * A 503's retry-after in whole seconds and up to a second more that `draw`
- * picks, never past the longest wait, since the store's own value may be a
- * day. The Node handler lowercases header names. A 0 takes the backoff instead.
- */
-function retryAfterMs(error: unknown, draw: () => number) {
-  const value = (error as { $response?: { headers?: Record<string, string> } })
-    .$response?.headers?.["retry-after"];
-  if (!/^[1-9]\d*$/.test(value ?? "")) return undefined;
-  const spread = Math.floor(draw() * 1000);
-  return Math.min(Number(value) * 1000 + spread, LONGEST_RETRY_WAIT_MS);
-}
-
 const unavailable = (reason: string) =>
   new RestoreRefused("CHECKPOINT_UNAVAILABLE", reason);
-
-/** What the captured untracked files store, one part's digest counted once. */
-function distinctUntrackedBytes(files: readonly UntrackedCapture[]): number {
-  const parts = new Map<string, number>();
-  for (const file of files) {
-    for (const part of file.parts) parts.set(part.sha256, part.bytes);
-  }
-  let total = 0;
-  for (const bytes of parts.values()) total += bytes;
-  return total;
-}
 
 /**
  * `bytes` of the untracked file at `offset`, read again through the

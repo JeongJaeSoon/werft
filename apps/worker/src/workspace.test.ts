@@ -761,10 +761,10 @@ describe("GitWorkspace", () => {
     git(["commit", "--quiet", "-m", "locked"], seed);
     git(["push", "--quiet", "origin", "HEAD:main"], seed);
     git(["clone", "--quiet", "--depth=1", `file://${origin}`, root], scratch);
-    // Unwritable, so emptying the root fails partway through.
-    await chmod(join(root, "locked"), 0o500);
+    // Nothing can be unlinked from the root, so emptying it fails partway.
+    await chmod(root, 0o500);
     await expect(prepare(descriptor(`file://${origin}`))).rejects.toThrow();
-    await chmod(join(root, "locked"), 0o700);
+    await chmod(root, 0o700);
 
     expect(await prepare(descriptor(`file://${origin}`))).toBe("recreate");
     expect(git(["rev-parse", "--is-shallow-repository"], root)).toBe("false");

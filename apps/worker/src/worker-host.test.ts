@@ -146,6 +146,7 @@ function harness(
     execution: { bootstrapNonce: "wln_test", generation: 1, id: "exec-1" },
     gateway,
     logger: overrides.logger ?? silent,
+    outsideTurnCheckpoint: { idleRetryMs: [20] },
     runtimes,
     timeouts: { ...timeouts, ...overrides.timeouts },
     workspace: overrides.workspace ?? noWorkspace,
@@ -4610,8 +4611,7 @@ describe("WorkerHost checkpoint publishing", () => {
     gateway.enqueue("a turn whose manifest is refused");
 
     const loop = host.runLoop();
-    // The idle exit's try is refused too, so the worker stays on; the next
-    // idle timeout's try lands and lets it go.
+    // Refused at the idle exit too, the worker stays on until a try lands.
     while (!warnings.includes("worker.idle.stop_blocked")) await Bun.sleep(2);
     refusing = false;
     const summary = await loop;

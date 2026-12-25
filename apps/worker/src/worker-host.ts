@@ -69,7 +69,7 @@ import { TurnPhases } from "./turn-phases.ts";
 import { isActivity, stallClock, watchStall } from "./turn-stall.ts";
 import { settledWithin, until } from "./waits.ts";
 import { TurnApprovals } from "./worker-host-approvals.ts";
-import { idleStopReason, OwedCapture } from "./worker-host-capture.ts";
+import { OwedCapture } from "./worker-host-capture.ts";
 import { WorkerStartup } from "./worker-host-startup.ts";
 import {
   type Captured,
@@ -1091,27 +1091,19 @@ export class WorkerHost {
         }
         const { timeouts } = this.options;
         const idleFor = performance.now() - lastInputAt;
-        const asked = this.owedCapture.stopAskedBy(next);
-        const goes = next.leave_unsaved === true;
-        if (
-          this.wakeups.idledOut(run, idleFor, timeouts, next) &&
-          (goes || asked !== null || this.owedCapture.idleExitDue())
-        ) {
-          const ready = await this.owedCapture.readyToIdleOut(
+        if (this.wakeups.idledOut(run, idleFor, timeouts, next)) {
+          const stop = await this.owedCapture.idleStop(
             run,
-            asked ?? idleFor - timeouts.idleTimeoutMs,
+            next,
+            lastInputAt,
+            timeouts.idleTimeoutMs,
           );
           if (this.stopping !== undefined) return;
-          if (ready === "wait") continue;
-          if (ready === "uncovered" && !goes) continue;
-          const unsaved =
-            ready === "uncovered" ? this.owedCapture.leftUnsaved() : undefined;
-          this.stop({
-            kind: "idle",
-            reason: idleStopReason(asked, performance.now() - lastInputAt),
-            ...(unsaved && { cause: "unsaved", unsaved }),
-          });
-          return;
+          if (stop === "stay") continue;
+          if (stop !== null) {
+            this.stop(stop);
+            return;
+          }
         }
         await this.owedCapture.captureOwedWhenQuiet(run, "between_turns");
         continue;

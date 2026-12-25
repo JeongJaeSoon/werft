@@ -1,5 +1,4 @@
 import {
-  chmod,
   lstat,
   mkdir,
   mkdtemp,
@@ -44,7 +43,14 @@ import {
   SCOPED_HELPER,
   type Secret,
 } from "./git-environment.ts";
+import { type Collected, collect, collectTail } from "./git-output.ts";
 import { messageOf } from "./message-of.ts";
+import {
+  childOf,
+  entriesIn,
+  isDiskFull,
+  removeTree,
+} from "./workspace-tree.ts";
 
 /** What the host needs from a workspace before it starts an engine in it. */
 export interface WorkspacePreparer {
@@ -812,11 +818,9 @@ export class GitWorkspace implements WorkspacePreparer {
       );
     }
     const stagedGit = join(staging, ".git");
-    const root = Buffer.from(`${this.root}/`);
-    for (const { name, path } of await entriesIn(staging)) {
+    for (const { name, raw, path } of await entriesIn(staging)) {
       if (name === ".git") continue;
-      const moved = path.subarray(Buffer.byteLength(`${staging}/`));
-      await rename(path, Buffer.concat([root, moved]));
+      await rename(path, childOf(this.root, raw));
     }
     for (const entry of await readdir(stagedGit)) {
       await rename(join(stagedGit, entry), join(gitDirectory, entry));
@@ -871,47 +875,6 @@ export class GitWorkspace implements WorkspacePreparer {
       signal,
     );
   }
-}
-
-/**
- * The entries of `directory` with their paths as bytes: a name that is not
- * UTF-8 does not survive a string, and the file under it could then be neither
- * moved nor removed. `name` is for comparing with names the worker knows.
- */
-export async function entriesIn(
-  directory: string | Buffer,
-): Promise<{ name: string; path: Buffer }[]> {
-  const base = Buffer.concat([Buffer.from(directory), Buffer.from("/")]);
-  return (await readdir(directory, { encoding: "buffer" })).map((raw) => ({
-    name: raw.toString(),
-    path: Buffer.concat([base, raw]),
-  }));
-}
-
-/** Removes `path` and everything under it, whatever modes were left on it. */
-export async function removeTree(path: string | Buffer): Promise<void> {
-  const options = { force: true, recursive: true };
-  // An engine may leave a directory nothing can be unlinked from; what the
-  // failure is called differs by runtime, so any one gets a second try.
-  await rm(path, options).catch(async () => {
-    await openDirectories(path);
-    await rm(path, options);
-  });
-}
-
-/** Gives the owner back every directory under `path`; a link is not entered. */
-async function openDirectories(path: string | Buffer): Promise<void> {
-  const found = await lstat(path);
-  if (!found.isDirectory()) return;
-  await chmod(path, found.mode | 0o700);
-  for (const entry of await entriesIn(path)) await openDirectories(entry.path);
-}
-
-/** Whether `error` is the volume running out, from Node or from git's own words. */
-export function isDiskFull(error: unknown): boolean {
-  return /ENOSPC|EDQUOT|No space left on device|Disk quota exceeded/i.test(
-    String(error),
-  );
 }
 
 /**
@@ -1437,114 +1400,6 @@ export async function runGitBytes(
     stdout: stdout.bytes,
     stderr: timedOut ? `${said}\n${late}` : said,
   };
-}
-
-/**
- * Reads a pipe up to `limit` bytes. Without `onOverflow` the rest is drained
- * and dropped, so the writer never blocks on a full pipe; with it, reading
- * stops and the writer is expected to be killed. Reading also stops once
- * `abandon` settles, whoever still holds the pipe.
- */
-const ABANDONED = Symbol("abandoned");
-
-type Collected = { bytes: Uint8Array; overflowed: boolean };
-
-async function collect(
-  stream: ReadableStream<Uint8Array>,
-  limit: number,
-  abandon: Promise<void>,
-  onOverflow?: () => void,
-): Promise<Collected> {
-  const chunks: Uint8Array[] = [];
-  let held = 0;
-  let overflowed = false;
-  const reader = stream.getReader();
-  const abandoned = abandon.then(() => ABANDONED);
-  for (;;) {
-    const next = await Promise.race([reader.read(), abandoned]);
-    if (typeof next === "symbol") {
-      await reader.cancel().catch(() => undefined);
-      break;
-    }
-    const { done, value } = next;
-    if (done) break;
-    if (overflowed) continue;
-    if (held + value.byteLength > limit) {
-      overflowed = true;
-      const room = limit - held;
-      if (room > 0) chunks.push(value.subarray(0, room));
-      held = limit;
-      if (onOverflow !== undefined) {
-        onOverflow();
-        await reader.cancel().catch(() => undefined);
-        break;
-      }
-      continue;
-    }
-    chunks.push(value);
-    held += value.byteLength;
-  }
-  const bytes = new Uint8Array(held);
-  let offset = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return { bytes, overflowed };
-}
-
-/**
- * The last `limit` bytes of a pipe, as whole lines: once anything has been
- * dropped the first, partial line goes too, so no cut lands inside a URL or
- * credential the redaction would then no longer recognise.
- */
-async function collectTail(
-  stream: ReadableStream<Uint8Array>,
-  limit: number,
-  abandon: Promise<void>,
-): Promise<string> {
-  const chunks: Uint8Array[] = [];
-  let held = 0;
-  // The byte just before what is kept, once anything has been dropped.
-  let before: number | undefined;
-  const reader = stream.getReader();
-  const abandoned = abandon.then(() => ABANDONED);
-  for (;;) {
-    const next = await Promise.race([reader.read(), abandoned]);
-    if (typeof next === "symbol") {
-      await reader.cancel().catch(() => undefined);
-      break;
-    }
-    const { done, value } = next;
-    if (done) break;
-    chunks.push(value);
-    held += value.byteLength;
-    while (
-      chunks.length > 1 &&
-      held - (chunks[0] as Uint8Array).byteLength >= limit
-    ) {
-      const gone = chunks.shift() as Uint8Array;
-      held -= gone.byteLength;
-      before = gone.at(-1);
-    }
-  }
-  const bytes = new Uint8Array(held);
-  let offset = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  let kept = bytes;
-  if (held > limit) {
-    kept = bytes.subarray(held - limit);
-    before = bytes[held - limit - 1];
-  }
-  if (before !== undefined && before !== 0x0a) {
-    const newline = kept.indexOf(0x0a);
-    kept =
-      newline < 0 ? kept.subarray(kept.byteLength) : kept.subarray(newline + 1);
-  }
-  return new TextDecoder().decode(kept);
 }
 
 export async function check(

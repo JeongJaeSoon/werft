@@ -17,8 +17,6 @@ import { restoreStashes } from "./checkpoint-stash.ts";
 import {
   type CommittedInstructions,
   check,
-  entriesIn,
-  removeTree,
   type Git,
   readCommittedInstructions,
   runGit,
@@ -28,6 +26,7 @@ import {
   CHECKPOINT_GIT_CONFIG,
   checkpointGitLimits,
 } from "./workspace-capture.ts";
+import { entriesIn, removeTree } from "./workspace-tree.ts";
 
 /**
  * A checkpoint bundle fetched into a repository of the worker's own, outside

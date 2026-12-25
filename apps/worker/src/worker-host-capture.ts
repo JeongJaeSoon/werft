@@ -80,10 +80,7 @@ export type StopAskedFor =
   | typeof WORKER_CHANGE_REASON;
 
 /** Why an idle worker goes: what the gateway asked it for, or idleness. */
-export function idleStopReason(
-  asked: StopAskedFor | null,
-  idleMs: number,
-): string {
+function idleStopReason(asked: StopAskedFor | null, idleMs: number): string {
   if (asked === WORKER_CHANGE_REASON) {
     return "Background work stopped so a new worker takes the next turn";
   }
@@ -734,11 +731,33 @@ export class OwedCapture {
   }
 
   /**
-   * Whether an idle worker tries to go now: its last turn is covered, or the
-   * capture it owes is due again after the ones that failed.
+   * How a worker idle since `idleSince` goes now, `"stay"` when it tried and
+   * is kept, and null when no try is due: nothing asked for one, and the
+   * capture it owes failed too lately.
    */
-  idleExitDue(): boolean {
-    return performance.now() >= (this.owed?.idleRetryAt ?? 0);
+  async idleStop(
+    run: AgentRun,
+    next: NextInputResponse,
+    idleSince: number,
+    idleTimeoutMs: number,
+  ): Promise<Stop | "stay" | null> {
+    const asked = this.stopAskedBy(next);
+    const goes = next.leave_unsaved === true;
+    const now = performance.now();
+    if (!goes && asked === null && now < (this.owed?.idleRetryAt ?? 0)) {
+      return null;
+    }
+    const ready = await this.readyToIdleOut(
+      run,
+      asked ?? now - idleSince - idleTimeoutMs,
+    );
+    if (ready === "wait" || (ready === "uncovered" && !goes)) return "stay";
+    const unsaved = ready === "uncovered" ? this.leftUnsaved() : undefined;
+    return {
+      kind: "idle",
+      reason: idleStopReason(asked, performance.now() - idleSince),
+      ...(unsaved && { cause: "unsaved", unsaved }),
+    };
   }
 
   private retryLater(owed: OwedCheckpoint): void {
@@ -754,7 +773,7 @@ export class OwedCapture {
   }
 
   /** What the release names when the worker goes without its last save. */
-  leftUnsaved(): NonNullable<Stop["unsaved"]> | undefined {
+  private leftUnsaved(): NonNullable<Stop["unsaved"]> | undefined {
     const owed = this.uncoveredTurn();
     return (
       owed && {

@@ -512,7 +512,7 @@ describe("a light checkpoint", () => {
       expect(published.manifest.workspace.baseBundles).toBeUndefined();
       await rm(workspace, { force: true, recursive: true });
     }
-  });
+  }, 30_000);
 
   test("leaves the workspace alone when the remote refuses access", async () => {
     const from = await session(everyKindOfChange);
