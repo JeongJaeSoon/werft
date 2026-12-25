@@ -298,26 +298,32 @@ describe("a wait armed in a thread", () => {
     expect(await pass()).toEqual({ ...QUIET, queued: 1 });
   });
 
-  test("is tried again after a turn that failed, and stops when they keep failing", async () => {
-    await waitingThread();
-    let turns = 0;
-    for (;;) {
-      // A failure of the turn's own: the checks passed.
-      await reads(checksSeen());
-      const did = await pass();
-      if (did.held === 1) break;
-      expect(did).toEqual({ ...QUIET, queued: 1 });
-      turns += 1;
-      expect(turns).toBeLessThan(5);
-      await w.runNext(FAILED);
-      await w.endings();
-      expect(await pass()).toEqual({ ...QUIET, waiting: 1 });
-    }
-    expect(turns).toBe(3);
-    expect(await waits()).toEqual([
-      expect.objectContaining({ state: "held", held_reason: "same_failure" }),
-    ]);
-  });
+  // One failed check, read again after each turn, is no failure of its own.
+  test.each([
+    ["passed", []],
+    ["failed", ["build"]],
+  ])(
+    "is tried again after a turn that failed, and stops at the third, the checks having %s",
+    async (_, failed) => {
+      await waitingThread();
+      let turns = 0;
+      for (;;) {
+        await reads(checksSeen(failed));
+        const did = await pass();
+        if (did.held === 1) break;
+        expect(did).toEqual({ ...QUIET, queued: 1 });
+        turns += 1;
+        expect(turns).toBeLessThan(5);
+        await w.runNext(FAILED);
+        await w.endings();
+        expect(await pass()).toEqual({ ...QUIET, waiting: 1 });
+      }
+      expect(turns).toBe(3);
+      expect(await waits()).toEqual([
+        expect.objectContaining({ state: "held", held_reason: "same_failure" }),
+      ]);
+    },
+  );
 
   test("without a budget it stops and says so, and goes on by itself once there is one", async () => {
     const { thread } = await waitingThread();

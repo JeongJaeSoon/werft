@@ -158,6 +158,13 @@ export function nextFailureShapes(
 ): string[] {
   switch (seen.kind) {
     case "failed":
+      // The turn woken for it did nothing about it: the one failure, read again.
+      if (
+        shapes.at(-1) === WOKEN_TURN_FAILED_SHAPE &&
+        shapes.includes(seen.shape)
+      ) {
+        return [...shapes];
+      }
       return [...shapes, seen.shape].slice(-WAIT_FAILURE_SHAPES_KEPT);
     case "turn_failed":
       return [...shapes, WOKEN_TURN_FAILED_SHAPE].slice(
