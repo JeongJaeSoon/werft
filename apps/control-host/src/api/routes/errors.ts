@@ -63,11 +63,21 @@ export function requireParams<T extends z.ZodType>(
   return params.data;
 }
 
+/** `repeated`: the parameters read as the list of every value they are given. */
 export function requireQuery<T extends z.ZodType>(
   context: Context<ApiEnvironment>,
   schema: T,
+  repeated: readonly string[] = [],
 ): z.infer<T> {
-  const query = schema.safeParse(context.req.query());
+  const query = schema.safeParse({
+    ...context.req.query(),
+    ...Object.fromEntries(
+      repeated.flatMap((name) => {
+        const values = context.req.queries(name);
+        return values ? [[name, values]] : [];
+      }),
+    ),
+  });
   if (!query.success) {
     throw new ApiHttpError(400, "BAD_REQUEST", "Query parameters are invalid");
   }

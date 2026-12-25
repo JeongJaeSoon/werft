@@ -10,6 +10,8 @@ export interface UsageToolCallsMessages {
   readonly chartView: string;
   readonly tableView: string;
   readonly day: string;
+  /** The table's first column when its rows are hours. */
+  readonly hour: string;
   /** The table's first column when its rows are weeks. */
   readonly week: string;
   /** The table's column of the days in each week. */
@@ -18,6 +20,7 @@ export interface UsageToolCallsMessages {
   readonly calls: string;
   /** The chart's name: per day or week, over how many days. */
   readonly chart: (days: number, week: boolean) => string;
+  readonly chartHours: (hours: number) => string;
   readonly tip: (day: string, calls: string, failed: string) => string;
 }
 
@@ -31,6 +34,8 @@ export const USAGE_TOOL_CALLS_MESSAGES: Readonly<
     chartView: "그래프와 숫자",
     tableView: "표",
     day: "날짜",
+    hour: "시각 (UTC)",
+    chartHours: (hours) => `시간별 도구 호출, ${hours}시간`,
     week: "기간",
     days: "일수",
     dayCount: (days) => `${days}일`,
@@ -45,6 +50,8 @@ export const USAGE_TOOL_CALLS_MESSAGES: Readonly<
     chartView: "Chart and figure",
     tableView: "Table",
     day: "Date",
+    hour: "Time (UTC)",
+    chartHours: (hours) => `Tool calls per hour, ${hours} hours`,
     week: "Period",
     days: "Days",
     dayCount: (days) => (days === 1 ? "1 day" : `${days} days`),
@@ -60,6 +67,8 @@ export const USAGE_TOOL_CALLS_MESSAGES: Readonly<
     chartView: "グラフと数値",
     tableView: "表",
     day: "日付",
+    hour: "時刻 (UTC)",
+    chartHours: (hours) => `時間別ツール呼び出し、${hours}時間`,
     week: "期間",
     days: "日数",
     dayCount: (days) => `${days}日間`,

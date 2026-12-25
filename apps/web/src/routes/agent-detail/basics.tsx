@@ -1,0 +1,503 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type ApiError, type components, unwrap } from "@werft-ai/client";
+import type {
+  AgentDetail,
+  ListConnectionOptionsResponse,
+  SaveAgentResponse,
+} from "@werft-ai/contracts";
+import { useWerft } from "@werft-ai/react";
+import {
+  Alert,
+  AlertDescription,
+  Button,
+  Code,
+  CopyButton,
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+  Field,
+  FieldError,
+  FieldLabel,
+  Input,
+  NativeSelect,
+  NativeSelectOption,
+  SettingRow,
+  SettingsSection,
+  Textarea,
+} from "@werft-ai/ui";
+import { type FormEvent, type ReactNode, useState } from "react";
+import {
+  agentListsFilter,
+  agentQuery,
+  connectionsQuery,
+  queryKeysOf,
+} from "../../api/queries.ts";
+import { useRole } from "../../auth/guard.tsx";
+import { AGENT_DESCRIPTION_MAX_LENGTH } from "../../auth/limits.ts";
+import {
+  AGENT_CARD_LANGUAGE_VALUES,
+  cardFromDraft,
+  draftFromCard,
+  languageLabel,
+  modelOptions,
+} from "../../components/agent-card-form.tsx";
+import { agentRefusal } from "../../components/agent-refusal.ts";
+import { type Outcome, OutcomeLine } from "../../components/outcome.tsx";
+import { errorKey, useI18n } from "../../i18n/i18n.tsx";
+import { DmSetting } from "./dm-setting.tsx";
+import { HeldSettings, savedOutcome } from "./held-settings.tsx";
+import { releasedConnection } from "./releases.tsx";
+import { draftVersion, shownVersion } from "./versions.tsx";
+
+type Setting = "name" | "description" | "model" | "judgmentModel" | "language";
+
+interface Change {
+  readonly setting: Setting;
+  readonly value: string;
+}
+
+/**
+ * The card a save starts from: the one saved last, in use or held, so a save
+ * never drops what a held one changed.
+ */
+const savedCard = (detail: AgentDetail) =>
+  (draftVersion(detail) ?? shownVersion(detail))?.card;
+const savedConnection = (detail: AgentDetail) =>
+  detail.draft?.connection_id ?? releasedConnection(detail);
+
+/** A model is picked with the connection that offers it. */
+const modelKey = (connection: string | undefined, model: string) =>
+  JSON.stringify([connection ?? "", model]);
+
+/**
+ * Saves one setting. The API takes the whole card and has no revision for it,
+ * so the card is read again first and only this setting is changed on it:
+ * another person's save of a different one stays.
+ */
+function useSaveSetting(agentId: string) {
+  const { t } = useI18n();
+  const { client } = useWerft();
+  const queryClient = useQueryClient();
+  const role = useRole();
+  const [outcome, setOutcome] = useState<
+    (Outcome & { readonly setting: Setting }) | null
+  >(null);
+  const save = useMutation<SaveAgentResponse, ApiError, Change>({
+    mutationFn: async ({ setting, value }) => {
+      const send = (body: components["schemas"]["UpdateAgentRequest"]) =>
+        unwrap(
+          client.PATCH("/v1/agents/{id}", {
+            params: { path: { id: agentId } },
+            body,
+          }),
+        ) as Promise<SaveAgentResponse>;
+      if (setting === "name" || setting === "description")
+        return send({ [setting]: value });
+      const latest = await queryClient.fetchQuery({
+        ...agentQuery(client, agentId),
+        staleTime: 0,
+      });
+      const card = savedCard(latest);
+      if (!card) throw new Error("the agent has no card to change");
+      let connection = savedConnection(latest);
+      let changed = { [setting]: value };
+      if (setting === "model") {
+        const [picked, model] = JSON.parse(value) as [string, string];
+        connection = picked;
+        changed = { model };
+      }
+      return send({
+        card: cardFromDraft({ ...draftFromCard(card), ...changed }, card),
+        ...(connection ? { connection_id: connection } : {}),
+        // An unpublished agent is published only by its own button.
+        ...(latest.agent.active_release_id === null ? { activate: false } : {}),
+      });
+    },
+    onMutate: () => setOutcome(null),
+    onSuccess: async ({ release, ...updated }, { setting }) => {
+      queryClient.setQueryData(queryKeysOf(client).agent(agentId), updated);
+      setOutcome(
+        setting === "name" || setting === "description"
+          ? { setting, kind: "notice", text: t("agent.identitySaved") }
+          : // A refused save is said by the held line above the rows.
+            updated.draft?.failure
+            ? null
+            : { setting, ...savedOutcome(t, release, savedCard(updated)) },
+      );
+      await queryClient.invalidateQueries(agentListsFilter(client));
+    },
+    onError: (error, { setting }) =>
+      setOutcome({
+        setting,
+        kind: "error",
+        text: agentRefusal(t, error, role),
+      }),
+  });
+  return { save, outcome, clear: () => setOutcome(null) };
+}
+
+/** What the agent is and which models it runs; each setting saves by itself. */
+export function AgentBasics({
+  detail,
+  manages,
+}: {
+  readonly detail: AgentDetail;
+  readonly manages: boolean;
+}) {
+  const { t } = useI18n();
+  const { client } = useWerft();
+  const { agent } = detail;
+  const [copyFailed, setCopyFailed] = useState(false);
+  const { save, outcome, clear } = useSaveSetting(agent.id);
+  const catalog = useQuery({ ...connectionsQuery(client), enabled: manages });
+  const card = savedCard(detail);
+  const connection = savedConnection(detail);
+  const said = (setting: Setting) => (
+    // Mounted before it has words, so they are announced without moving focus.
+    <div aria-live="polite" className="empty:hidden">
+      {outcome?.setting === setting ? <OutcomeLine outcome={outcome} /> : null}
+    </div>
+  );
+  // The choice being saved shows until the answer; a refusal puts the saved
+  // one back.
+  const select = (
+    setting: Setting,
+    label: string,
+    value: string,
+    options: readonly { value: string; label: string }[],
+  ) =>
+    manages ? (
+      <NativeSelect
+        aria-label={label}
+        className="max-w-full sm:max-w-sm"
+        value={
+          save.isPending && save.variables.setting === setting
+            ? save.variables.value
+            : value
+        }
+        aria-disabled={save.isPending || undefined}
+        onChange={(event) => {
+          if (!save.isPending)
+            save.mutate({ setting, value: event.target.value });
+        }}
+      >
+        {options.map((option) => (
+          <NativeSelectOption key={option.value} value={option.value}>
+            {option.label}
+          </NativeSelectOption>
+        ))}
+      </NativeSelect>
+    ) : null;
+  const text = (
+    setting: "name" | "description",
+    label: string,
+    value: string,
+  ) => (
+    <SettingRow
+      title={label}
+      description={value || t("agent.panel.none")}
+      meta={said(setting)}
+      actions={
+        manages ? (
+          <ChangeText
+            setting={setting}
+            label={label}
+            value={value}
+            save={save}
+            error={
+              outcome?.setting === setting && outcome.kind === "error"
+                ? outcome.text
+                : null
+            }
+            onOpen={clear}
+          />
+        ) : null
+      }
+    />
+  );
+  const models = card
+    ? modelChoices(catalog.data?.items, connection, card.model)
+    : [];
+  const current = models.find((option) => option.current);
+  const judging = card?.judgment_model ?? "";
+  const judges = modelOptions(
+    catalog.data?.items.find((item) => item.id === connection),
+    judging,
+  );
+  const unlisted = (option: { offered: boolean } | undefined) =>
+    catalog.isSuccess && option?.offered === false;
+  const uncataloged = (model: string) =>
+    catalog.isSuccess ? t("agentCard.modelUncataloged", { model }) : model;
+
+  return (
+    <SettingsSection
+      title={t("agent.basic.title")}
+      description={t("agent.basic.intro")}
+      rows={
+        <>
+          {text("name", t("agents.name"), agent.name)}
+          <SettingRow
+            title={t("agents.slug")}
+            description={
+              <>
+                <Code size="inherit">{agent.slug}</Code>
+                <br />
+                {t("agent.basic.slugHint")}
+              </>
+            }
+            meta={
+              copyFailed ? (
+                <FieldError>{t("agent.card.copyFailed")}</FieldError>
+              ) : null
+            }
+            actions={
+              <CopyButton
+                value={agent.slug}
+                variant="outline"
+                size="sm"
+                label={t("agent.basic.copySlug")}
+                copiedLabel={t("agent.card.copied")}
+                iconClassName="size-3.5"
+                onResult={(ok) => setCopyFailed(!ok)}
+              />
+            }
+          />
+          {text(
+            "description",
+            t("agents.description"),
+            agent.description ?? "",
+          )}
+          {card ? (
+            <>
+              <SettingRow
+                title={t("agentCard.model")}
+                description={t("agent.basic.modelHint")}
+                meta={
+                  <>
+                    {manages ? null : current?.label}
+                    {catalog.error ? (
+                      <FieldError>
+                        {t("agentCard.modelsFailed", {
+                          reason: t(errorKey((catalog.error as ApiError).code)),
+                        })}
+                      </FieldError>
+                    ) : null}
+                    {catalog.data?.items.length === 0 ? (
+                      <FieldError>{t("agentCard.connectionNone")}</FieldError>
+                    ) : null}
+                    {unlisted(current) ? (
+                      <Warning>
+                        {t("agentCard.modelUncatalogedWarning")}
+                      </Warning>
+                    ) : null}
+                    {said("model")}
+                  </>
+                }
+                stackOnPhone={manages}
+                control={select(
+                  "model",
+                  t("agentCard.model"),
+                  modelKey(connection, card.model),
+                  models.map(({ value, label, offered }) => ({
+                    value,
+                    label: offered ? label : uncataloged(label),
+                  })),
+                )}
+              />
+              <SettingRow
+                title={t("agentCard.judgmentModel")}
+                description={t("agent.basic.judgmentHint")}
+                meta={
+                  <>
+                    {manages ? null : judging || t("agent.basic.judgmentSame")}
+                    {unlisted(judges.find(({ model }) => model === judging)) ? (
+                      <Warning>
+                        {t("agentCard.judgmentModelUncatalogedWarning")}
+                      </Warning>
+                    ) : null}
+                    {said("judgmentModel")}
+                  </>
+                }
+                stackOnPhone={manages}
+                control={select(
+                  "judgmentModel",
+                  t("agentCard.judgmentModel"),
+                  judging,
+                  [
+                    { value: "", label: t("agent.basic.judgmentSame") },
+                    ...judges.map(({ model, offered }) => ({
+                      value: model,
+                      label: offered ? model : uncataloged(model),
+                    })),
+                  ],
+                )}
+              />
+              <SettingRow
+                title={t("agentCard.language")}
+                description={t("agentCard.language.hint")}
+                meta={
+                  <>
+                    {manages ? null : languageLabel(t, card.language)}
+                    {said("language")}
+                  </>
+                }
+                stackOnPhone={manages}
+                control={select(
+                  "language",
+                  t("agentCard.language"),
+                  card.language,
+                  AGENT_CARD_LANGUAGE_VALUES.map((value) => ({
+                    value,
+                    label: languageLabel(t, value),
+                  })),
+                )}
+              />
+            </>
+          ) : null}
+          <DmSetting agent={agent} manages={manages} />
+        </>
+      }
+    >
+      <HeldSettings detail={detail} manages={manages} />
+    </SettingsSection>
+  );
+}
+
+/** Every model a connection offers, and the saved one even when none does. */
+function modelChoices(
+  connections: ListConnectionOptionsResponse["items"] | undefined,
+  connection: string | undefined,
+  model: string,
+) {
+  const saved = modelKey(connection, model);
+  const choices = (connections ?? []).flatMap((item) =>
+    item.models.map((offered) => ({
+      value: modelKey(item.id, offered),
+      label: `${item.id} · ${offered}`,
+      offered: true,
+      current: modelKey(item.id, offered) === saved,
+    })),
+  );
+  return choices.some((choice) => choice.current)
+    ? choices
+    : [
+        ...choices,
+        {
+          value: saved,
+          label: connection ? `${connection} · ${model}` : model,
+          offered: false,
+          current: true,
+        },
+      ];
+}
+
+function Warning({ children }: { readonly children: ReactNode }) {
+  return (
+    <Alert variant="amber">
+      <AlertDescription>{children}</AlertDescription>
+    </Alert>
+  );
+}
+
+/** The name's and the description's button, and the window it opens. */
+function ChangeText({
+  setting,
+  label,
+  value,
+  save,
+  error,
+  onOpen,
+}: {
+  readonly setting: "name" | "description";
+  readonly label: string;
+  readonly value: string;
+  readonly save: ReturnType<typeof useSaveSetting>["save"];
+  readonly error: string | null;
+  readonly onOpen: () => void;
+}) {
+  const { t } = useI18n();
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState(value);
+  const title = t("agent.basic.changeOf", { setting: label });
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (save.isPending) return;
+    const next = text.trim();
+    // Sending the value it started from would undo a change made elsewhere.
+    if (next === value) setOpen(false);
+    else
+      save.mutate(
+        { setting, value: next },
+        { onSuccess: () => setOpen(false) },
+      );
+  };
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (save.isPending) return;
+        if (next) {
+          onOpen();
+          setText(value);
+        }
+        setOpen(next);
+      }}
+    >
+      <DialogTrigger asChild>
+        <Button type="button" variant="outline" size="sm" aria-label={title}>
+          {t("agent.basic.change")}
+        </Button>
+      </DialogTrigger>
+      <DialogContent>
+        <form className="flex flex-col gap-4" onSubmit={submit}>
+          <DialogHeader>
+            <DialogTitle>{title}</DialogTitle>
+            <DialogDescription>
+              {t("agent.card.identityHint")}
+            </DialogDescription>
+          </DialogHeader>
+          <Field>
+            <FieldLabel>{label}</FieldLabel>
+            {setting === "name" ? (
+              <Input
+                required
+                maxLength={120}
+                value={text}
+                readOnly={save.isPending}
+                onChange={(event) => setText(event.target.value)}
+              />
+            ) : (
+              <Textarea
+                maxLength={AGENT_DESCRIPTION_MAX_LENGTH}
+                rows={3}
+                value={text}
+                readOnly={save.isPending}
+                onChange={(event) => setText(event.target.value)}
+              />
+            )}
+            <FieldError>{error}</FieldError>
+          </Field>
+          <DialogFooter>
+            <DialogClose asChild>
+              <Button
+                type="button"
+                variant="outline"
+                aria-disabled={save.isPending || undefined}
+              >
+                {t("common.cancel")}
+              </Button>
+            </DialogClose>
+            <Button type="submit" aria-disabled={save.isPending || undefined}>
+              {save.isPending ? t("agent.card.saving") : t("agent.card.save")}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}

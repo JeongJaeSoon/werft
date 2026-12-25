@@ -51,7 +51,6 @@ import {
   type UsagePickOption,
   UsageReadAt,
   type UsageSplit,
-  UsageTokenMix,
   UsageToolCallsCard,
   UsageTotalsCard,
   UsageTrendCard,
@@ -71,6 +70,7 @@ import { useHasPermission } from "../auth/guard.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { INSTALLATION_READ } from "./execution-now.tsx";
+import { searchOfCost } from "./model-calls-search.ts";
 import {
   type OperationsSearch,
   type OperationsToolsSearch,
@@ -94,11 +94,7 @@ import {
 } from "./usage-cost-cards.tsx";
 
 const USAGE_STALE_MS = 60_000;
-const USAGE_TRENDS: readonly UsageTrendKind[] = [
-  "sessions",
-  "runTime",
-  "tokens",
-];
+const USAGE_TRENDS: readonly UsageTrendKind[] = ["sessions", "runTime"];
 
 function useUsageFilters() {
   // Every tab with filters validates its search as OperationsSearch at least.
@@ -421,12 +417,19 @@ function usageToolCallsQuery(
 
 const TAB_PATHS: Readonly<Record<OperationsTab, string>> = {
   usage: "/operations/usage",
+  calls: "/operations/model-calls",
   now: "/operations",
   tools: "/operations/tools",
   limits: "/operations/limits",
 };
 
-const TABS: readonly OperationsTab[] = ["usage", "now", "tools", "limits"];
+const TABS: readonly OperationsTab[] = [
+  "usage",
+  "calls",
+  "now",
+  "tools",
+  "limits",
+];
 
 function useCurrentTab() {
   const pathname = useRouterState({
@@ -656,6 +659,19 @@ export function OperationsUsageScreen() {
       buckets={shown?.series.data?.buckets}
       unknownPrice={shown?.series.data?.unknown_price}
       mix={shown?.models.error ? null : shown?.models.data?.totals}
+      callsLink={(children) => (
+        <Link
+          to="/operations/model-calls"
+          search={searchOfCost(
+            filters.scope,
+            shown?.days ?? filters.days,
+            narrow.agent_id,
+          )}
+          className={linkVariants()}
+        >
+          {children}
+        </Link>
+      )}
     />
   );
   const ownLimits = (
@@ -741,7 +757,7 @@ export function OperationsUsageScreen() {
             </UsageCell>
             <UsageCell span={4}>{totals}</UsageCell>
             {USAGE_TRENDS.map((kind) => (
-              <UsageCell key={kind} span={4}>
+              <UsageCell key={kind} span={6}>
                 <UsageTrendCard
                   kind={kind}
                   buckets={shown?.series.data?.buckets}
@@ -749,7 +765,7 @@ export function OperationsUsageScreen() {
                 />
               </UsageCell>
             ))}
-            <UsageCell span={7}>
+            <UsageCell span={12}>
               <UsageBreakdown
                 // A new split starts with an empty search box.
                 key={shown?.splits.by ?? split}
@@ -784,15 +800,13 @@ export function OperationsUsageScreen() {
                 )}
               />
             </UsageCell>
-            <UsageCell span={5}>
-              {/* The models' read fills the token mix: its failure, and the
-                  retry, take the card's place. */}
-              {shown?.models.error ? (
-                failure(shown.models.error, models.refetch)
-              ) : (
-                <UsageTokenMix totals={shown?.models.data?.totals} />
-              )}
-            </UsageCell>
+            {/* The models' read is of the cache hits alone: without it they
+                are a dash above. */}
+            {shown?.models.error ? (
+              <UsageCell span={12}>
+                {failure(shown.models.error, models.refetch)}
+              </UsageCell>
+            ) : null}
             <UsageCell span={12}>
               <CostliestSessions
                 // Another scope is another list: the workspace's rows do not
@@ -907,6 +921,17 @@ export function OperationsToolsScreen() {
           : {})}
         days={filters.days}
         onDaysChange={filters.setDays}
+        periods={USAGE_TAB_PERIODS}
+        basis={
+          // An API from before the time answers without it.
+          tools.isError ||
+          (tools.data && !tools.data.refreshed_at) ? undefined : (
+            <UsageReadAt
+              refreshedAt={tools.data?.refreshed_at}
+              className="leading-4"
+            />
+          )
+        }
       />
       <div
         aria-busy={loading || undefined}
@@ -925,6 +950,7 @@ export function OperationsToolsScreen() {
         ) : (
           <UsageToolCallsCard
             perDay={loading ? undefined : tools.data?.per_day}
+            perHour={loading ? undefined : tools.data?.per_hour}
           />
         )}
         <ToolTable
@@ -992,6 +1018,7 @@ export function OperationsToolsScreen() {
               loading={loading}
               note={describe(tool.name)}
               perDay={calls.data?.per_day}
+              perHour={calls.data?.per_hour}
               calls={calls.isPlaceholderData ? undefined : calls.data?.calls}
               callPick={callPick}
               onCallPickChange={setCallPick}

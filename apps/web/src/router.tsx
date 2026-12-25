@@ -65,6 +65,10 @@ import {
 import { MemberFrozenScreen } from "./routes/member-frozen.tsx";
 import { MemberKeysScreen } from "./routes/member-keys.tsx";
 import { MembersLayout, MembersScreen } from "./routes/members.tsx";
+import {
+  type ModelCallsSearch,
+  modelCallsSearch,
+} from "./routes/model-calls-search.ts";
 import { MoreScreen } from "./routes/more.tsx";
 import { MoreSettingsScreen } from "./routes/more-settings.tsx";
 import {
@@ -629,6 +633,17 @@ const operationsUsage = createRoute({
   component: lazyRouteComponent(loadOperations, "OperationsUsageScreen"),
 });
 
+const operationsModelCalls = createRoute({
+  getParentRoute: () => operations,
+  path: "model-calls",
+  validateSearch: (search: Record<string, unknown>): ModelCallsSearch =>
+    modelCallsSearch(search),
+  component: lazyRouteComponent(
+    () => import("./routes/model-calls.tsx"),
+    "OperationsModelCallsScreen",
+  ),
+});
+
 const operationsTools = createRoute({
   getParentRoute: () => operations,
   path: "tools",
@@ -673,7 +688,10 @@ const agent = createRoute({
     agentSearch(search),
   // `location.search` is the address as written; validation drops old tabs.
   beforeLoad: ({ location, params, search }) => {
-    const moved = movedTab((location.search as { tab?: unknown }).tab);
+    const moved = movedTab(
+      (location.search as { tab?: unknown }).tab,
+      location.hash,
+    );
     if (moved)
       throw redirect({
         to: "/agents/$id",
@@ -756,6 +774,7 @@ const routeTree = root.addChildren([
     sessionCleanups,
     operations.addChildren([
       operationsUsage,
+      operationsModelCalls,
       operationsNow,
       operationsTools,
       operationsLimits,

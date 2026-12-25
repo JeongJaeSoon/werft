@@ -2044,7 +2044,7 @@ export interface paths {
         };
         /**
          * Count the sessions a list would return, per status
-         * @description Counts, for each status, the sessions `GET /v1/sessions` would list with that `status` and the same `relation` and `q` when read to its last page; `total` is their sum. A session the caller cannot read is never counted. It changes nothing. `status` and `admission_state` accept the same single values and comma-separated lists as the list endpoint. `cost_usd` and `awaiting_me` also follow those filters. The `cut_off` count is already included in `idle`.
+         * @description Counts, for each status, the sessions `GET /v1/sessions` would list with that `status` and the same `relation` and `q` when read to its last page; `total` is their sum. A session the caller cannot read is never counted. It changes nothing. `status` and `admission_state` accept the same single values and comma-separated lists as the list endpoint. `cost_usd` and `awaiting_me` also follow those filters. The `cut_off` count is already included in `idle`. `by=agent` also answers `agents`, the `running`, `needs_input` and `idle` sessions of each agent, which add up to the same counts. An agent that `GET /v1/sessions` does not name to the caller is never named here: its sessions stand in one row for all such agents. A server older than `by` ignores it and sends no `agents`.
          *
          *     **Auth:** console only (cookie session); not for external callers; scope `sessions:read`.
          */
@@ -5241,7 +5241,13 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        patch?: never;
+        /**
+         * Change some settings of one bound Slack channel
+         * @description Changes only the settings the body names on the live binding of `channel_id` in the agent's Slack app install; every setting left out keeps what the server holds when it saves, so a change made from an old reading never puts back what someone else changed since. At least one of `mode`, `listen`, `report_mode`, `agent_account` and `home` is named (400 otherwise). Each means what it means in the PUT, and is allowed, refused and recorded the same way: the same people may send it, `home: true` moves the agent's home here, turning an emergency-stopped channel on needs a `reason`, and it writes the same receipts. `ceiling` cannot be changed here and is kept. A channel with no live binding answers 404: bind it with the PUT. The DM row is not changed here (`PUT /v1/agents/{id}/dm/settings`).
+         *
+         *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
+         */
+        patch: operations["patchSlackBinding"];
         trace?: never;
     };
     "/v1/agents/{id}/slack/judgments": {
@@ -5343,7 +5349,7 @@ export interface paths {
         };
         /**
          * Open task proposals of the agents the caller is inside
-         * @description The tasks agents proposed on their own, in their Slack threads or on a look-around routine's run, that are still open and not past `expires_at`, oldest `opened_at` first (ties by `id`), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor`; it is null on the last page, and a cursor that does not decode answers 400. `agent_id` lists that agent's proposals alone, as its page in the console does; an agent the caller is not inside, or none, lists nothing. Only the agents the caller is inside are listed: the workspace's admins, the agent's admins and the live members of its managing team; anyone else gets no line and no count, and another workspace's proposals are never listed. A started, expired or withdrawn proposal is not listed, nor one the caller skipped (POST /v1/task-proposals/{proposal_id}/skip); others still see that one. A look-around run's proposal is listed once its card is in Slack; `routine` is the routine it came from, with that run as `run_id` (GET /v1/routines/{id} lists it), null for a thread's proposal, a deleted routine, or a caller who may not read the routine, and `routine_id` keeps one routine's proposals alone. A proposal is listed only when the caller may view its conversation (a DM is its person's alone; a private channel's is its members' now), with what it says: `title` (the first line of `goal`), `goal`, `done_when`, `words` (the proposing turn's answer), `reason` (its one-line reason), `repository_reads` (places it read, never what, as GET /v1/agents/{id}/conversation-turns/{turn_id} gives them) and `slack_thread`; a look-around run's has no `words` or `reason`, and `looked_at` names the Slack channels that run read. What a run that watched any channel but its routine's own proposed is listed to no guest. `unposted=true` lists in their place the look-around proposals that never went up in Slack, each with why as `unposted_reason`, until `expires_at` or until the same is proposed again; none of them can be started. `withheld` is always false. No count for a badge is given. Signed in; API keys are refused. It changes nothing.
+         * @description The tasks agents proposed on their own, in their Slack threads or on a look-around routine's run, that are still open and not past `expires_at`, oldest `opened_at` first (ties by `id`), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor`; it is null on the last page, and a cursor that does not decode answers 400. `agent_id` lists that agent's proposals alone; an agent the caller is not inside, or none, lists nothing. Only the agents the caller is inside are listed: the workspace's admins, the agent's admins and the live members of its managing team; anyone else gets no line and no count, and another workspace's proposals are never listed. A started, expired or withdrawn proposal is not listed, nor one the caller skipped (POST /v1/task-proposals/{proposal_id}/skip); others still see that one. A look-around run's proposal is listed once its card is in Slack; `routine` is the routine it came from, with that run as `run_id` (GET /v1/routines/{id} lists it), null for a thread's proposal, a deleted routine, or a caller who may not read the routine, and `routine_id` keeps one routine's proposals alone. A proposal is listed only when the caller may view its conversation (a DM is its person's alone; a private channel's is its members' now), with what it says: `title` (the first line of `goal`), `goal`, `done_when`, `words` (the proposing turn's answer), `reason` (its one-line reason), `repository_reads` (places it read, never what, as GET /v1/agents/{id}/conversation-turns/{turn_id} gives them) and `slack_thread`; a look-around run's has no `words` or `reason`, and `looked_at` names the Slack channels that run read. What a run that watched any channel but its routine's own proposed is listed to no guest. `unposted=true` lists in their place the look-around proposals that never went up in Slack, each with why as `unposted_reason`, until `expires_at` or until the same is proposed again; none of them can be started. `withheld` is always false. No count for a badge is given. Signed in; API keys are refused. It changes nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -6043,7 +6049,7 @@ export interface paths {
         };
         /**
          * A routine and its runs
-         * @description The routine and its runs, newest scheduled time first, `limit` per page; pass `next_cursor` back as `cursor` for the next page. Each run's `tokens_used` is what its session used from the run's start: to now while it is `open`, to its end once ended; null for a skipped run, one with no session, and one that ended before this was kept. A `skipped` run with `reason` `server_down` stands for `missed_count` scheduled times the server was down for. One with `reason` `budget_zero` came while the agent's monthly budget was 0: it does not count toward the skips in a row that pause a routine. Nor does a `look_around` routine's run skipped as `sharing_unconfirmed` when Slack could not say whether another organization shares the channel: its next time asks again. A `failed` run says why in `reason` too: `budget_refused` when a budget refused its model call, what was in the way when that stopped it, else `failed`; null only on one that failed before reasons were kept. A `look_around` run whose session waits, or whose outcome is not known, when a message it rests on is deleted is closed as `failed` with `reason` `source_deleted`: it does not count toward the skips in a row that pause a routine, and the next time opens as usual. A `look_around` routine's runs count their `proposals` by how each stands, and `this_month` sums its calendar month so far in its own time zone; its `cost_usd` is null for a caller who may not read the agent's usage. Both are null for a `task` routine. A run's `channels` are the Slack channels it watched: how many posts of the day before it each read, or in `reason` why it was skipped, and never what a post said; a guest is not given them. A paused routine's `next_run_at` is null: it does not run until it is on again. Whoever may read the agent sees its routines, instructions and watched places included; a Slack guest's `sources` leave out the channels. Someone who made the routine but may not read the agent gets `instructions` and `sources` null in the answer to stopping or making one. A deleted routine, or one of another workspace, is 404. Signed in; API keys are refused. It changes nothing.
+         * @description The routine and its runs, newest scheduled time first, `limit` per page; pass `next_cursor` back as `cursor` for the next page. Each run's `tokens_used` is what its session used from the run's start: to now while it is `open`, to its end once ended; null for a skipped run, one with no session, and one that ended before this was kept. Its `cost_usd` is what its session cost, null when other work shares the session and for a caller who may not see the session or is not told its cost. A `skipped` run with `reason` `server_down` stands for `missed_count` scheduled times the server was down for. One with `reason` `budget_zero` came while the agent's monthly budget was 0: it does not count toward the skips in a row that pause a routine. Nor does a `look_around` routine's run skipped as `sharing_unconfirmed` when Slack could not say whether another organization shares the channel: its next time asks again. A `failed` run says why in `reason` too: `budget_refused` when a budget refused its model call, what was in the way when that stopped it, else `failed`; null only on one that failed before reasons were kept. A run whose work stops because a message it rests on was deleted is closed as `failed` with `reason` `source_deleted`: it does not count toward the skips in a row that pause a routine, and the next time opens as usual. A `look_around` routine's runs count their `proposals` by how each stands, and `this_month` sums its calendar month so far in its own time zone; its `cost_usd` is null for a caller who may not read the agent's usage. Both are null for a `task` routine. A run's `channels` are the Slack channels it watched: how many posts of the day before it each read, or in `reason` why it was skipped, and never what a post said; a guest is not given them. A paused routine's `next_run_at` is null: it does not run until it is on again. Whoever may read the agent sees its routines, instructions and watched places included; a Slack guest's `sources` leave out the channels. Someone who made the routine but may not read the agent gets `instructions` and `sources` null in the answer to stopping or making one. A deleted routine, or one of another workspace, is 404. Signed in; API keys are refused. It changes nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -6775,7 +6781,7 @@ export interface paths {
         };
         /**
          * The agent's latest GitHub receipts
-         * @description Up to 20 receipts, newest first: `set_agent_github`, `set_agent_mcp` (a save of the agent's MCP settings, with the names before and after and no values), the `create_agent_release` and `activate_agent` receipts that changed the GitHub settings (`result.github_changed`), and for the agent's sessions `mint_github_token` (a refusal is `failed` with `result.reason_code`), `dispatch_workflow`, `rerun_workflow` and `review_pull_request`. Found by target, not by actor, so settings a person saved are listed. Session receipts come only from sessions the caller can see, filtered before the 20 are cut: an agent manager is not shown a private session nobody shared with them. Whoever manages the agent reads it, and so do the live members of its managing team.
+         * @description Up to 20 receipts, newest first: `set_agent_github`, `set_agent_mcp` (a save of the agent's MCP settings, with the names before and after and no values), the `create_agent_release` and `activate_agent` receipts that changed the GitHub settings (`result.github_changed`), and for the agent's sessions a refused `mint_github_token` (`failed`, with `result.reason_code`; a token handed out is left out, since every clone and push writes one), `dispatch_workflow`, `rerun_workflow` and `review_pull_request`. Found by target, not by actor, so settings a person saved are listed. Session receipts come only from sessions the caller can see, filtered before the 20 are cut: an agent manager is not shown a private session nobody shared with them. Whoever manages the agent reads it, and so do the live members of its managing team.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -7307,7 +7313,7 @@ export interface paths {
         };
         /**
          * The people and teams who administer an agent
-         * @description Admins, the agent's own admins and the live members of its managing team (`agent.settings_read`).
+         * @description Lists the people and the teams named the agent's admins. `managing_team` is the team that manages the agent. Each team has `member_names`: the display names of the active members who administer the agent through it, and nothing else about them. Read by admins, the agent's own admins and the live members of its managing team (`agent.settings_read`); to anyone else the agent does not exist (404).
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -8422,7 +8428,7 @@ export interface paths {
          * Calls, failures and time per tool in a period
          * @description Counts the tool calls whose `tool_use` event was stored in `[since, until)`, per tool name, the most-called first and at most 200 names. `scope`, `since` and `until` work as in `GET /v1/usage/summary`; `agent_id` narrows to the sessions pinned to any settings of that agent. Subagent calls count too.
          *
-         *     A call is timed from its `tool_use` to the `tool_result` paired with it in the same session and attempt by `tool_use_id`. A call with no result yet, or with either event's time missing, counts in `calls` but in no `_ms` figure. `failed` counts results with `is_error: true`; a result without `is_error` is a success, and one whose `is_error` is not a boolean is neither. `median_ms` is read from a histogram: the middle call's time, or the mean of the two middle calls' for an even count, each read within 5% or 1 ms, except that a call of about 65 minutes or more reads as about 65 minutes, so a median that takes in such a call reads low. It is never above `max_ms`. Over whole UTC days `max_ms` is the largest time a call has had: if an earlier result later replaces a call's time, it does not come down there. Figures come from a table the reconciler fills on each pass, so a call shows up within one pass of being stored, usually seconds. Findings are chosen among every tool called in the period, past the 200 names `tools` lists too: `most_time` the largest `total_ms`, `fails_often` the highest `failed / calls`, `slowest` the largest `median_ms`; a kind no tool qualifies for is left out. A finding's `figures` are its tool's, as a row of `tools` gives them, so a finding naming a tool `tools` leaves out still shows its figures. `description` is the line an MCP server gave its tool when a session in the same scope started, the newest such session's, redacted, on one line and at most 200 characters; built-in tools, and tools no session in scope described, have `null`. The response names tools and figures only, never a session. It changes nothing.
+         *     A call is timed from its `tool_use` to the `tool_result` paired with it in the same session and attempt by `tool_use_id`. A call with no result yet, or with either event's time missing, counts in `calls` but in no `_ms` figure. `failed` counts results with `is_error: true`; a result without `is_error` is a success, and one whose `is_error` is not a boolean is neither. `median_ms` is read from a histogram: the middle call's time, or the mean of the two middle calls' for an even count, each read within 5% or 1 ms, except that a call of about 65 minutes or more reads as about 65 minutes, so a median that takes in such a call reads low. It is never above `max_ms`. Over whole UTC days `max_ms` is the largest time a call has had: if an earlier result later replaces a call's time, it does not come down there. Figures come from a table the reconciler fills on each pass, so a call shows up within one pass of being stored, usually seconds. Findings are chosen among every tool called in the period, past the 200 names `tools` lists too: `most_time` the largest `total_ms`, `fails_often` the highest `failed / calls`, `slowest` the largest `median_ms`; a kind no tool qualifies for is left out. A finding's `figures` are its tool's, as a row of `tools` gives them, so a finding naming a tool `tools` leaves out still shows its figures. `description` is the line an MCP server gave its tool when a session in the same scope started, the newest such session's, redacted, on one line and at most 200 characters; built-in tools, and tools no session in scope described, have `null`. The response names tools and figures only, never a session. `per_hour` counts the calls of every tool on each UTC hour the period touches, zeros included, for a period of at most 24 hours. `refreshed_at` is when the figures were read. A server older than these two sends neither. It changes nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; scope `sessions:read`.
          */
@@ -8446,7 +8452,7 @@ export interface paths {
          * Recent or slowest calls of one tool, and its calls per day
          * @description Lists the calls of the tool `name` whose `tool_use` event was stored in `[since, until)`, with the scopes, period and `agent_id` of `GET /v1/usage/tools`; the period spans at most 366 days. `sort=recent` (the default) lists the latest `occurred_at` first, `sort=slowest` the longest `duration_ms` first with untimed calls last; ties go to the later event. Read the next page with `next_cursor`, which is null on the last page; a cursor from the other sort is 400. `outcome` lists only the calls that ended so (`outcome=failed` for the failed ones); keep it the same from page to page. A server older than the parameter ignores it and lists every call.
          *
-         *     `calls` leaves out the calls of a session the caller may not read; `per_day` counts them. `title` is null for a session without a title. `agent` is null for a session made without an agent, and for one of an agent the caller is not told of, which has `agent_hidden`. `outcome` is `unknown` while no result is paired or when the result's `is_error` is not a boolean; `duration_ms` is null without a paired result or with either time missing, and set even when `outcome` is `unknown`. `per_day` counts the tool's calls on every UTC date the period touches, zeros included, whatever `outcome` asks for. Calls show up within one reconciler pass of being stored. It changes nothing.
+         *     `calls` leaves out the calls of a session the caller may not read; `per_day` counts them. `title` is null for a session without a title. `agent` is null for a session made without an agent, and for one of an agent the caller is not told of, which has `agent_hidden`. `outcome` is `unknown` while no result is paired or when the result's `is_error` is not a boolean; `duration_ms` is null without a paired result or with either time missing, and set even when `outcome` is `unknown`. `per_day` counts the tool's calls on every UTC date the period touches, zeros included, whatever `outcome` asks for. `per_hour` counts them the same way on every UTC hour, for a period of at most 24 hours; a server older than it sends none. Calls show up within one reconciler pass of being stored. It changes nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; scope `sessions:read`.
          */
@@ -8525,6 +8531,192 @@ export interface paths {
          *     **Scope:** `sessions:read` (API key or cookie session).
          */
         get: operations["getReceipt"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/usage/model-calls/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * How a period's model calls went, and what each filter keeps
+         * @description Counts the model calls of a period by how they ended, with their tokens and the wait for the first response, in `buckets` in order; a part picked with `from` and `to` is one bucket. `scope=me` is the calls of the sessions the caller started and the conversation calls made for them; `scope=all` adds those of every agent whose usage the caller may read, which for the workspace's admins is every agent. Either way, a call of a session or conversation the caller may not see is in no figure, filter value or list, and nothing says it was left out: these figures can be lower than those of `GET /v1/usage/summary`.
+         *
+         *     `period` ends with the bucket that is under way: `1h` has 12 of five minutes, `6h` 24 of fifteen minutes, `24h` 24 of an hour, `7d` 28 of six hours and `30d` 30 of a day, all cut on UTC. `from` and `to` go together and pick a part of it, no longer than the period. A call belongs to the time it ended at. Each filter may be repeated, and keeps the calls with any of its values; `q` is looked for in the names of the model, connection, agent, session and channel, whatever the case. An agent whose name `GET /v1/sessions` does not give the caller is here without its name and id, with `agent_hidden`: its calls count, and a filter, a text or a number of it finds what one that does not exist would.
+         *
+         *     `results` counts by the result a person is shown: `succeeded`, four kinds of failure (`busy`, `refused`, `model_error`, `interrupted`), `stopped` by a person, and `unknown` for a call nothing said the end of. The last two are of no success or failure rate. `first_response` is the median and the 95th percentile of the time until the provider's answer began, to ten milliseconds, or to a tenth of a second for `30d`. `filters` counts, for each filter, what each of its values would keep under the other filters; a value the others leave nothing of has empty `results`. `period_call_count` is the period's, whatever the filters. `recorded_since` is the hour of the workspace's first recorded call, the same for every caller and filter, and null while there is none. It changes nothing.
+         *
+         *     **Auth:** console only (cookie session); not for external callers; scope `sessions:read`.
+         */
+        get: operations["getModelCallSummary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/usage/model-calls/duration": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The median time a period's model calls took
+         * @description The median time from sending a call to its end, to a tenth of a second, of the calls `GET /v1/usage/model-calls/summary` counts for the same query; null with none. It is a read of its own because it takes the longest. It changes nothing.
+         *
+         *     **Auth:** console only (cookie session); not for external callers; scope `sessions:read`.
+         */
+        get: operations["getModelCallDuration"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/usage/model-calls/connections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * How each model connection does
+         * @description How each connection did in a period, by every call the caller may see: neither a scope nor a filter narrows it. The workspace's admins are told every connection registered, one with no call too; anyone else only those with a call they may see. `period` ends with the bucket that is under way: `1h` has 12 of five minutes, `6h` 24 of fifteen minutes, `24h` 24 of an hour, `7d` 28 of six hours and `30d` 30 of a day, all cut on UTC. `from` and `to` go together and pick a part of it, no longer than the period. A call belongs to the time it ended at.
+         *
+         *     `state` is the first of these that holds: `idle` with no call; `busy` when in one hour the provider turned a model away twice or more, and over one call in five; `recovered` when that model has succeeded five times since; `failing` when two or more calls, and over 10%, failed for another reason; `slow` when the median first response is three seconds or more; else `ok`. `call_count` and `failed_count` leave out the calls stopped by a person and those of an unknown end. `last_failed_at` and `succeeded_since`, how often the same model succeeded after it, are of the whole period. It changes nothing.
+         *
+         *     **Auth:** console only (cookie session); not for external callers; scope `sessions:read`.
+         */
+        get: operations["getModelCallConnections"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/usage/model-calls/busy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * When a provider turned a model's calls away
+         * @description The spells of a period in which a model was busy, the latest first: the hours in which its provider turned away two calls or more, and over one in five, on one connection. Hours that touch are one spell, and so are those of one model on several connections. They are found among every call the caller may see and counted among those the scope and the filters keep, `result` aside; a spell with no failure left among them is not told of. `scope=me` is the calls of the sessions the caller started and the conversation calls made for them; `scope=all` adds those of every agent whose usage the caller may read, which for the workspace's admins is every agent. Either way, a call of a session or conversation the caller may not see is in no figure, filter value or list, and nothing says it was left out: these figures can be lower than those of `GET /v1/usage/summary`.
+         *
+         *     Each filter may be repeated, and keeps the calls with any of its values; `q` is looked for in the names of the model, connection, agent, session and channel, whatever the case. An agent whose name `GET /v1/sessions` does not give the caller is here without its name and id, with `agent_hidden`: its calls count, and a filter, a text or a number of it finds what one that does not exist would. It changes nothing.
+         *
+         *     **Auth:** console only (cookie session); not for external callers; scope `sessions:read`.
+         */
+        get: operations["getModelCallBusy"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/usage/model-calls/find": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Find model calls by a number
+         * @description The calls a number names, newest first, whatever their period: the id of a call, a session, a conversation turn, an attempt or an agent, or the provider's own request id. An execution's id is looked for only for the workspace's admins. `found` says what the number is of. A number whose calls the caller may not see answers exactly as one that names none: `found` is null and `items` empty. A monitoring trace id finds nothing. It changes nothing.
+         *
+         *     **Auth:** console only (cookie session); not for external callers; scope `sessions:read`.
+         */
+        get: operations["findModelCalls"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/usage/model-calls/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download a period's model calls as CSV
+         * @description Every call `GET /v1/usage/model-calls/summary` counts for the same query, a line each, oldest first, as UTF-8 CSV with a byte order mark and its headings in `language`. Times are UTC. A text that begins as a spreadsheet's formula does (`=`, `+`, `-` or `@`, wide ones too and after any spaces, a tab or a line break) has `'` put before it. No question or answer is in it. It is written as it is read, and what the caller may see is asked again all along: a file that breaks off, the caller having signed out or a read having failed, ends in an error and not as a whole one. It changes nothing.
+         *
+         *     **Auth:** console only (cookie session); not for external callers; scope `sessions:read`.
+         */
+        get: operations["downloadModelCalls"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/usage/model-calls": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List a period's model calls
+         * @description The calls `GET /v1/usage/model-calls/summary` counts for the same query, one page at a time. `scope=me` is the calls of the sessions the caller started and the conversation calls made for them; `scope=all` adds those of every agent whose usage the caller may read, which for the workspace's admins is every agent. Either way, a call of a session or conversation the caller may not see is in no figure, filter value or list, and nothing says it was left out: these figures can be lower than those of `GET /v1/usage/summary`.
+         *
+         *     `sort=recent` (the default) lists the latest to end first; `longest`, `slowest_first_response` and `most_tokens` leave out the calls without the figure they sort by. Read the next page with `next_cursor`, which is null on the last one; a cursor from another sort is 400. `turn_call` is which call of its turn it is, from 1. `tokens` is null unless a successful answer began. It changes nothing.
+         *
+         *     **Auth:** console only (cookie session); not for external callers; scope `sessions:read`.
+         */
+        get: operations["listModelCalls"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/usage/model-calls/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get one model call
+         * @description One call, what it cost, and how it compares. `usual` is the medians of the calls that succeeded on the same connection and model in the last seven days, of those the caller may see: `answer_ms` is the time from the first response to the end. `near` is the calls just before and after it in its session or conversation. `cost_usd` is null while the call is not settled or when nothing prices its model, and `cost_estimated` says that no report of its use came. `execution_id` and `trace_id`, the trace a monitoring tool would show, are for the workspace's admins and null for anyone else. A call the caller may not see answers 404, as one that does not exist does. It changes nothing.
+         *
+         *     **Auth:** console only (cookie session); not for external callers; scope `sessions:read`.
+         */
+        get: operations["getModelCall"];
         put?: never;
         post?: never;
         delete?: never;
@@ -8975,6 +9167,11 @@ export interface components {
              * @constant
              */
             requester_departed?: "true";
+            /**
+             * @description `agent` also answers `agents`, the same sessions split by agent. A server older than the parameter ignores it.
+             * @enum {string}
+             */
+            by?: "agent";
         };
         TimelineQuery: {
             cursor?: string;
@@ -9120,6 +9317,219 @@ export interface components {
             /** @default 20 */
             limit: number;
             cursor?: string;
+        };
+        ModelCallSummaryQuery: {
+            /**
+             * @description Whose calls to read. The description says who reads each.
+             * @enum {string}
+             */
+            scope: "me" | "all";
+            /**
+             * @description How far back to read, up to now.
+             * @enum {string}
+             */
+            period: "1h" | "6h" | "24h" | "7d" | "30d";
+            /**
+             * Format: date-time
+             * @description Picks a part of the period, from this time, with `to`.
+             */
+            from?: string;
+            /**
+             * Format: date-time
+             * @description Up to and not at this time.
+             */
+            to?: string;
+            /** @description Only the calls with one of these results. */
+            result?: ("succeeded" | "busy" | "refused" | "model_error" | "interrupted" | "stopped" | "unknown")[];
+            /** @description Only the calls of these models. */
+            model?: string[];
+            /** @description Only the calls of these agents. */
+            agent_id?: string[];
+            /** @description Only the calls over these model connections. */
+            connection_id?: string[];
+            /** @description Only the calls made for one of these. */
+            kind?: ("session" | "session_title" | "m1" | "m2" | "summary" | "achievement_judgment")[];
+            /** @description `true` keeps the calls that took ten seconds or more. */
+            slow?: string;
+            /**
+             * Format: uuid
+             * @description Only the calls of this session.
+             */
+            session_id?: string;
+            /**
+             * Format: uuid
+             * @description Only the calls of this conversation.
+             */
+            conversation_id?: string;
+            /** @description Only the calls with this text in the name of their model, connection, agent, session or channel. */
+            q?: string;
+        };
+        ModelCallConnectionsQuery: {
+            /**
+             * @description How far back to read, up to now.
+             * @enum {string}
+             */
+            period: "1h" | "6h" | "24h" | "7d" | "30d";
+            /**
+             * Format: date-time
+             * @description Picks a part of the period, from this time, with `to`.
+             */
+            from?: string;
+            /**
+             * Format: date-time
+             * @description Up to and not at this time.
+             */
+            to?: string;
+        };
+        ModelCallBusyQuery: {
+            /**
+             * @description Whose calls to read. The description says who reads each.
+             * @enum {string}
+             */
+            scope: "me" | "all";
+            /**
+             * @description How far back to read, up to now.
+             * @enum {string}
+             */
+            period: "1h" | "6h" | "24h" | "7d" | "30d";
+            /** @description Only the calls with one of these results. */
+            result?: ("succeeded" | "busy" | "refused" | "model_error" | "interrupted" | "stopped" | "unknown")[];
+            /** @description Only the calls of these models. */
+            model?: string[];
+            /** @description Only the calls of these agents. */
+            agent_id?: string[];
+            /** @description Only the calls over these model connections. */
+            connection_id?: string[];
+            /** @description Only the calls made for one of these. */
+            kind?: ("session" | "session_title" | "m1" | "m2" | "summary" | "achievement_judgment")[];
+            /** @description `true` keeps the calls that took ten seconds or more. */
+            slow?: string;
+            /**
+             * Format: uuid
+             * @description Only the calls of this session.
+             */
+            session_id?: string;
+            /**
+             * Format: uuid
+             * @description Only the calls of this conversation.
+             */
+            conversation_id?: string;
+            /** @description Only the calls with this text in the name of their model, connection, agent, session or channel. */
+            q?: string;
+        };
+        ModelCallListQuery: {
+            /**
+             * @description Whose calls to read. The description says who reads each.
+             * @enum {string}
+             */
+            scope: "me" | "all";
+            /**
+             * @description How far back to read, up to now.
+             * @enum {string}
+             */
+            period: "1h" | "6h" | "24h" | "7d" | "30d";
+            /**
+             * Format: date-time
+             * @description Picks a part of the period, from this time, with `to`.
+             */
+            from?: string;
+            /**
+             * Format: date-time
+             * @description Up to and not at this time.
+             */
+            to?: string;
+            /** @description Only the calls with one of these results. */
+            result?: ("succeeded" | "busy" | "refused" | "model_error" | "interrupted" | "stopped" | "unknown")[];
+            /** @description Only the calls of these models. */
+            model?: string[];
+            /** @description Only the calls of these agents. */
+            agent_id?: string[];
+            /** @description Only the calls over these model connections. */
+            connection_id?: string[];
+            /** @description Only the calls made for one of these. */
+            kind?: ("session" | "session_title" | "m1" | "m2" | "summary" | "achievement_judgment")[];
+            /** @description `true` keeps the calls that took ten seconds or more. */
+            slow?: string;
+            /**
+             * Format: uuid
+             * @description Only the calls of this session.
+             */
+            session_id?: string;
+            /**
+             * Format: uuid
+             * @description Only the calls of this conversation.
+             */
+            conversation_id?: string;
+            /** @description Only the calls with this text in the name of their model, connection, agent, session or channel. */
+            q?: string;
+            /**
+             * @description What the calls are listed by, the latest or largest first.
+             * @default recent
+             * @enum {string}
+             */
+            sort: "recent" | "longest" | "slowest_first_response" | "most_tokens";
+            /** @default 50 */
+            limit: number;
+            cursor?: string;
+        };
+        ModelCallFindQuery: {
+            /** @description The number, whole. */
+            number: string;
+            /** @default 50 */
+            limit: number;
+            cursor?: string;
+        };
+        ModelCallFileQuery: {
+            /**
+             * @description Whose calls to read. The description says who reads each.
+             * @enum {string}
+             */
+            scope: "me" | "all";
+            /**
+             * @description How far back to read, up to now.
+             * @enum {string}
+             */
+            period: "1h" | "6h" | "24h" | "7d" | "30d";
+            /**
+             * Format: date-time
+             * @description Picks a part of the period, from this time, with `to`.
+             */
+            from?: string;
+            /**
+             * Format: date-time
+             * @description Up to and not at this time.
+             */
+            to?: string;
+            /** @description Only the calls with one of these results. */
+            result?: ("succeeded" | "busy" | "refused" | "model_error" | "interrupted" | "stopped" | "unknown")[];
+            /** @description Only the calls of these models. */
+            model?: string[];
+            /** @description Only the calls of these agents. */
+            agent_id?: string[];
+            /** @description Only the calls over these model connections. */
+            connection_id?: string[];
+            /** @description Only the calls made for one of these. */
+            kind?: ("session" | "session_title" | "m1" | "m2" | "summary" | "achievement_judgment")[];
+            /** @description `true` keeps the calls that took ten seconds or more. */
+            slow?: string;
+            /**
+             * Format: uuid
+             * @description Only the calls of this session.
+             */
+            session_id?: string;
+            /**
+             * Format: uuid
+             * @description Only the calls of this conversation.
+             */
+            conversation_id?: string;
+            /** @description Only the calls with this text in the name of their model, connection, agent, session or channel. */
+            q?: string;
+            /**
+             * @description The language of its headings, results and kinds.
+             * @default en
+             * @enum {string}
+             */
+            language: "ko" | "ja" | "en";
         };
         PostSessionMessageRequest: {
             /** @description At most 32768 bytes of UTF-8, not whitespace alone */
@@ -10118,6 +10528,17 @@ export interface components {
             team_id: string;
             credential_ref: string;
         };
+        PatchSlackBindingRequest: {
+            channel_id: string;
+            /** @enum {string} */
+            mode?: "off" | "on";
+            /** @enum {string} */
+            listen?: "free" | "mention" | "off";
+            report_mode?: ("notify_only" | "progress" | "per_step") | null;
+            agent_account?: boolean;
+            home?: boolean;
+            reason?: string;
+        };
         PutSlackBindingRequest: {
             channel_id: string | null;
             /** @enum {string} */
@@ -10520,6 +10941,20 @@ export interface components {
             awaiting_me?: number;
             /** @description True when more than 100 were open and judged one at a time, so `awaiting_me` counts only the oldest. */
             awaiting_me_more?: boolean;
+            /** @description With `by=agent`, the counted sessions that are `running`, `needs_input` or `idle`, a row per agent, each counted to the end. The rows were read with `counts` and add up to it. The agents GET /v1/sessions does not name to the caller are one row with `agent` null and `agent_hidden` true; the sessions no agent runs are the row with `agent` null and `agent_hidden` false. */
+            agents?: {
+                agent: {
+                    /** Format: uuid */
+                    id: string;
+                    name: string;
+                } | null;
+                agent_hidden: boolean;
+                sessions: {
+                    running: number;
+                    needs_input: number;
+                    idle: number;
+                };
+            }[];
         };
         SessionSummary: {
             /** Format: uuid */
@@ -11198,6 +11633,8 @@ export interface components {
             controllable?: boolean;
             /** @description Whether the session's last started turn is a look-around run's, or the agent's own after one: its tools only read. False once a person's, a Slack bot's or an API key's turn has started in it. Absent from a server older than the field. */
             reads_only?: boolean;
+            /** @description When the cleanup of sessions long unused deletes this one, its conversation with it, unless it is used before then. Set once the cleanup has given notice, 7 days ahead; null otherwise, and absent from a server older than the field. */
+            deleted_after?: string | null;
         };
         SessionDurability: {
             last_transcript_persisted_at: string | null;
@@ -11240,6 +11677,13 @@ export interface components {
              */
             status: "queued" | "running" | "needs_input" | "completed" | "failed" | "interrupted" | "cancelled" | "outcome_unknown";
             message: string;
+            /** @description What a person wrote of `message`, when the platform wrote the rest: the request a conversation handed over, or the reply that started a task proposal. Null when no person wrote any of it, as for a proposal started by its button. Absent when `message` is the person's as it stands, when the parts cannot be told apart for certain, for a deleted source, in an audit read where `audit_slack_text_hidden` leaves `message` empty, and from a server before the field. */
+            person_message?: string | null;
+            /** @description What the agent made of the request, which `message` gives it beside the person's own words: the goal, and when it is done, null where `message` does not say. Present exactly when `person_message` is, so absent too in an audit read where `audit_slack_text_hidden` leaves `message` empty. */
+            brief?: {
+                goal: string;
+                done_when: string | null;
+            };
             /**
              * @description Where the instruction came from: `slack` (a mention, DM or thread reply), `web` (the console) or `api` (an API key). Null for a turn from before it was recorded, or one the platform queued itself, such as an approval answered after its worker was gone, or the follow-up to a turn whose push request came before the session had a checkpoint.
              * @default null
@@ -11368,6 +11812,13 @@ export interface components {
              */
             status: "queued" | "running" | "needs_input" | "completed" | "failed" | "interrupted" | "cancelled" | "outcome_unknown";
             message: string;
+            /** @description What a person wrote of `message`, when the platform wrote the rest: the request a conversation handed over, or the reply that started a task proposal. Null when no person wrote any of it, as for a proposal started by its button. Absent when `message` is the person's as it stands, when the parts cannot be told apart for certain, for a deleted source, in an audit read where `audit_slack_text_hidden` leaves `message` empty, and from a server before the field. */
+            person_message?: string | null;
+            /** @description What the agent made of the request, which `message` gives it beside the person's own words: the goal, and when it is done, null where `message` does not say. Present exactly when `person_message` is, so absent too in an audit read where `audit_slack_text_hidden` leaves `message` empty. */
+            brief?: {
+                goal: string;
+                done_when: string | null;
+            };
             /**
              * @description Where the instruction came from: `slack` (a mention, DM or thread reply), `web` (the console) or `api` (an API key). Null for a turn from before it was recorded, or one the platform queued itself, such as an approval answered after its worker was gone, or the follow-up to a turn whose push request came before the session had a checkpoint.
              * @default null
@@ -12260,6 +12711,13 @@ export interface components {
                      */
                     status: "queued" | "running" | "needs_input" | "completed" | "failed" | "interrupted" | "cancelled" | "outcome_unknown";
                     message: string;
+                    /** @description What a person wrote of `message`, when the platform wrote the rest: the request a conversation handed over, or the reply that started a task proposal. Null when no person wrote any of it, as for a proposal started by its button. Absent when `message` is the person's as it stands, when the parts cannot be told apart for certain, for a deleted source, in an audit read where `audit_slack_text_hidden` leaves `message` empty, and from a server before the field. */
+                    person_message?: string | null;
+                    /** @description What the agent made of the request, which `message` gives it beside the person's own words: the goal, and when it is done, null where `message` does not say. Present exactly when `person_message` is, so absent too in an audit read where `audit_slack_text_hidden` leaves `message` empty. */
+                    brief?: {
+                        goal: string;
+                        done_when: string | null;
+                    };
                     /**
                      * @description Where the instruction came from: `slack` (a mention, DM or thread reply), `web` (the console) or `api` (an API key). Null for a turn from before it was recorded, or one the platform queued itself, such as an approval answered after its worker was gone, or the follow-up to a turn whose push request came before the session had a checkpoint.
                      * @default null
@@ -16873,6 +17331,8 @@ export interface components {
             }[];
         };
         UsageToolsResponse: {
+            /** Format: date-time */
+            refreshed_at?: string;
             tools: {
                 name: string;
                 calls: number;
@@ -16900,6 +17360,12 @@ export interface components {
                 calls: number;
                 failed: number;
             }[];
+            per_hour?: {
+                /** Format: date-time */
+                since: string;
+                calls: number;
+                failed: number;
+            }[];
         };
         UsageToolCallsResponse: {
             calls: {
@@ -16921,6 +17387,260 @@ export interface components {
                 date: string;
                 calls: number;
             }[];
+            per_hour?: {
+                /** Format: date-time */
+                since: string;
+                calls: number;
+            }[];
+        };
+        ModelCallSummaryResponse: {
+            period: {
+                /** Format: date-time */
+                since: string;
+                /** Format: date-time */
+                until: string;
+            };
+            /** Format: date-time */
+            refreshed_at: string;
+            recorded_since: string | null;
+            buckets: {
+                /** Format: date-time */
+                since: string;
+                results: {
+                    [key: string]: number;
+                };
+                tokens: {
+                    input: number;
+                    output: number;
+                    cache_creation: number;
+                    cache_read: number;
+                };
+                first_response: {
+                    p50_ms: number | null;
+                    p95_ms: number | null;
+                };
+            }[];
+            first_response: {
+                p50_ms: number | null;
+                p95_ms: number | null;
+            };
+            period_call_count: number;
+            filters: {
+                results: {
+                    [key: string]: number;
+                };
+                slow: number;
+                models: {
+                    key: string | null;
+                    results: {
+                        [key: string]: number;
+                    };
+                }[];
+                agents: {
+                    key: string | null;
+                    results: {
+                        [key: string]: number;
+                    };
+                    label: string | null;
+                    /** @constant */
+                    agent_hidden?: true;
+                }[];
+                connections: {
+                    key: string | null;
+                    results: {
+                        [key: string]: number;
+                    };
+                }[];
+                kinds: {
+                    key: string | null;
+                    results: {
+                        [key: string]: number;
+                    };
+                }[];
+            };
+        };
+        ModelCallDurationResponse: {
+            p50_ms: number | null;
+        };
+        ModelCallConnectionsResponse: {
+            period: {
+                /** Format: date-time */
+                since: string;
+                /** Format: date-time */
+                until: string;
+            };
+            /** Format: date-time */
+            refreshed_at: string;
+            connections: {
+                connection_id: string;
+                /** @enum {string} */
+                state: "idle" | "busy" | "recovered" | "failing" | "slow" | "ok";
+                call_count: number;
+                failed_count: number;
+                first_response_p50_ms: number | null;
+                last_failed_at: string | null;
+                succeeded_since: number;
+            }[];
+        };
+        ModelCallBusyResponse: {
+            spells: {
+                /** Format: date-time */
+                since: string;
+                /** Format: date-time */
+                until: string;
+                model: string;
+                connection_ids: string[];
+                call_count: number;
+                failed_count: number;
+                other_call_count: number;
+                other_failed_count: number;
+                /** Format: date-time */
+                last_failed_at: string;
+                succeeded_since: number;
+            }[];
+        };
+        ModelCallListResponse: {
+            items: {
+                id: string;
+                /** Format: date-time */
+                ended_at: string;
+                /** @enum {string} */
+                result: "succeeded" | "busy" | "refused" | "model_error" | "interrupted" | "stopped" | "unknown";
+                /** @enum {string} */
+                kind: "session" | "session_title" | "m1" | "m2" | "summary" | "achievement_judgment";
+                model: string;
+                connection_id: string | null;
+                agent_id: string | null;
+                agent_label: string | null;
+                /** @constant */
+                agent_hidden?: true;
+                session_id: string | null;
+                conversation_id: string | null;
+                conversation_kind: ("channel" | "dm") | null;
+                place_label: string | null;
+                turn_sequence: number | null;
+                turn_call: number | null;
+                tokens: {
+                    input: number;
+                    output: number;
+                    cache_creation: number;
+                    cache_read: number;
+                } | null;
+                first_response_ms: number | null;
+                duration_ms: number | null;
+            }[];
+            next_cursor: string | null;
+        };
+        ModelCallFindResponse: {
+            found: ("call" | "session" | "conversation_turn" | "attempt" | "execution" | "agent" | "provider_request") | null;
+            items: {
+                id: string;
+                /** Format: date-time */
+                ended_at: string;
+                /** @enum {string} */
+                result: "succeeded" | "busy" | "refused" | "model_error" | "interrupted" | "stopped" | "unknown";
+                /** @enum {string} */
+                kind: "session" | "session_title" | "m1" | "m2" | "summary" | "achievement_judgment";
+                model: string;
+                connection_id: string | null;
+                agent_id: string | null;
+                agent_label: string | null;
+                /** @constant */
+                agent_hidden?: true;
+                session_id: string | null;
+                conversation_id: string | null;
+                conversation_kind: ("channel" | "dm") | null;
+                place_label: string | null;
+                turn_sequence: number | null;
+                turn_call: number | null;
+                tokens: {
+                    input: number;
+                    output: number;
+                    cache_creation: number;
+                    cache_read: number;
+                } | null;
+                first_response_ms: number | null;
+                duration_ms: number | null;
+            }[];
+            next_cursor: string | null;
+        };
+        ModelCallDetailResponse: {
+            call: {
+                id: string;
+                /** Format: date-time */
+                ended_at: string;
+                /** @enum {string} */
+                result: "succeeded" | "busy" | "refused" | "model_error" | "interrupted" | "stopped" | "unknown";
+                /** @enum {string} */
+                kind: "session" | "session_title" | "m1" | "m2" | "summary" | "achievement_judgment";
+                model: string;
+                connection_id: string | null;
+                agent_id: string | null;
+                agent_label: string | null;
+                /** @constant */
+                agent_hidden?: true;
+                session_id: string | null;
+                conversation_id: string | null;
+                conversation_kind: ("channel" | "dm") | null;
+                place_label: string | null;
+                turn_sequence: number | null;
+                turn_call: number | null;
+                tokens: {
+                    input: number;
+                    output: number;
+                    cache_creation: number;
+                    cache_read: number;
+                } | null;
+                first_response_ms: number | null;
+                duration_ms: number | null;
+            };
+            http_status: number | null;
+            provider_request_id: string | null;
+            attempt_id: string | null;
+            conversation_turn_id: string | null;
+            execution_id: string | null;
+            trace_id: string | null;
+            cost_usd: string | null;
+            cost_estimated: boolean;
+            usual: {
+                call_count: number;
+                first_response_ms: number | null;
+                answer_ms: number | null;
+                cache_read_share: number | null;
+            };
+            near: {
+                call_count: number;
+                position: number;
+                items: {
+                    id: string;
+                    /** Format: date-time */
+                    ended_at: string;
+                    /** @enum {string} */
+                    result: "succeeded" | "busy" | "refused" | "model_error" | "interrupted" | "stopped" | "unknown";
+                    /** @enum {string} */
+                    kind: "session" | "session_title" | "m1" | "m2" | "summary" | "achievement_judgment";
+                    model: string;
+                    connection_id: string | null;
+                    agent_id: string | null;
+                    agent_label: string | null;
+                    /** @constant */
+                    agent_hidden?: true;
+                    session_id: string | null;
+                    conversation_id: string | null;
+                    conversation_kind: ("channel" | "dm") | null;
+                    place_label: string | null;
+                    turn_sequence: number | null;
+                    turn_call: number | null;
+                    tokens: {
+                        input: number;
+                        output: number;
+                        cache_creation: number;
+                        cache_read: number;
+                    } | null;
+                    first_response_ms: number | null;
+                    duration_ms: number | null;
+                }[];
+            };
         };
         SessionUsageResponse: {
             /** Format: uuid */
@@ -18557,10 +19277,20 @@ export interface components {
                 /** Format: uuid */
                 team_id: string;
                 name: string;
+                /** @description The display names of the team's active members who administer the agent through it; null for one who set no name. Names only, and a disabled member is left out. */
+                member_names?: (string | null)[];
                 created_by: string | null;
                 /** Format: date-time */
                 created_at: string;
             }[];
+            /** @description The agent's managing team and who administers the agent through it. In the holding team for agents that had none, only its leads do. Absent from a server older than the field. */
+            managing_team?: {
+                /** Format: uuid */
+                team_id: string;
+                name: string;
+                /** @description The display names of the team's active members who administer the agent through it; null for one who set no name. Names only, and a disabled member is left out. */
+                member_names: (string | null)[];
+            };
         };
         AgentAdminChangeResponse: {
             admins: components["schemas"]["AgentAdmins"];
@@ -19451,6 +20181,8 @@ export interface components {
                     } | null;
                     size_bytes: number;
                     has_scripts: boolean;
+                    /** @description What the skill does, from the `description` in its `SKILL.md`. Null on a version registered before the server kept it. */
+                    description?: string | null;
                     /**
                      * @description `superseded`: it was still `pending` when a newer version was approved or made current, so it no longer waits for review. A manager can still approve or reject it.
                      * @enum {string}
@@ -19522,6 +20254,8 @@ export interface components {
                 } | null;
                 size_bytes: number;
                 has_scripts: boolean;
+                /** @description What the skill does, from the `description` in its `SKILL.md`. Null on a version registered before the server kept it. */
+                description?: string | null;
                 /**
                  * @description `superseded`: it was still `pending` when a newer version was approved or made current, so it no longer waits for review. A manager can still approve or reject it.
                  * @enum {string}
@@ -21249,6 +21983,8 @@ export interface components {
                 } | null;
                 size_bytes: number;
                 has_scripts: boolean;
+                /** @description What the skill does, from the `description` in its `SKILL.md`. Null on a version registered before the server kept it. */
+                description?: string | null;
                 /**
                  * @description `superseded`: it was still `pending` when a newer version was approved or made current, so it no longer waits for review. A manager can still approve or reject it.
                  * @enum {string}
@@ -21288,6 +22024,8 @@ export interface components {
                 } | null;
                 size_bytes: number;
                 has_scripts: boolean;
+                /** @description What the skill does, from the `description` in its `SKILL.md`. Null on a version registered before the server kept it. */
+                description?: string | null;
                 /**
                  * @description `superseded`: it was still `pending` when a newer version was approved or made current, so it no longer waits for review. A manager can still approve or reject it.
                  * @enum {string}
@@ -21335,6 +22073,8 @@ export interface components {
                 } | null;
                 size_bytes: number;
                 has_scripts: boolean;
+                /** @description What the skill does, from the `description` in its `SKILL.md`. Null on a version registered before the server kept it. */
+                description?: string | null;
                 /**
                  * @description `superseded`: it was still `pending` when a newer version was approved or made current, so it no longer waits for review. A manager can still approve or reject it.
                  * @enum {string}
@@ -21374,6 +22114,8 @@ export interface components {
                 } | null;
                 size_bytes: number;
                 has_scripts: boolean;
+                /** @description What the skill does, from the `description` in its `SKILL.md`. Null on a version registered before the server kept it. */
+                description?: string | null;
                 /**
                  * @description `superseded`: it was still `pending` when a newer version was approved or made current, so it no longer waits for review. A manager can still approve or reject it.
                  * @enum {string}
@@ -21454,6 +22196,8 @@ export interface components {
                 } | null;
                 size_bytes: number;
                 has_scripts: boolean;
+                /** @description What the skill does, from the `description` in its `SKILL.md`. Null on a version registered before the server kept it. */
+                description?: string | null;
                 /**
                  * @description `superseded`: it was still `pending` when a newer version was approved or made current, so it no longer waits for review. A manager can still approve or reject it.
                  * @enum {string}
@@ -21543,6 +22287,8 @@ export interface components {
                     } | null;
                     size_bytes: number;
                     has_scripts: boolean;
+                    /** @description What the skill does, from the `description` in its `SKILL.md`. Null on a version registered before the server kept it. */
+                    description?: string | null;
                     /**
                      * @description `superseded`: it was still `pending` when a newer version was approved or made current, so it no longer waits for review. A manager can still approve or reject it.
                      * @enum {string}
@@ -23559,11 +24305,13 @@ export interface components {
                 scheduled_at: string;
                 /** @enum {string} */
                 state: "open" | "ended" | "skipped" | "failed";
-                /** @description Why the time did not run through; null while the run is open and once it ended. `source_deleted`: a look-around run was closed because a message it rests on was deleted. A later release may add a value. */
+                /** @description Why the time did not run through; null while the run is open and once it ended. `source_deleted`: the run was closed because a message it rests on was deleted. A later release may add a value. */
                 reason: ("previous_run_open" | "server_down" | "failed" | "agent_stopped" | "no_agent_admin" | "place_unreachable" | "thread_work_stopped" | "budget_refused" | "budget_zero" | "provider_refused" | "membership_unconfirmed" | "guest_instructions" | "writer_unconfirmed" | "channel_shared" | "sharing_unconfirmed" | "unchanged" | "source_unreadable" | "awaited_input" | "source_deleted") | null;
                 missed_count: number;
                 session_id: string | null;
                 tokens_used: number | null;
+                /** @description What the run's own session cost so far, as `this_month.cost_usd` counts it. Null for a session the caller may not see or whose own `cost_usd` they are not told, for a run with no session, and for one that shares its session with other work (a routine that answers in a thread). Absent from a server older than the field. */
+                cost_usd?: string | null;
                 /** @description True while the run is open and its session is `pausing` or `paused` with `pause_reason` `heavy_token_use`: the run used the tokens its routine allows one run (`run_token_max`), or its session reached the heavy token use pause. A person's line in its thread carries it on. Absent from a server older than the field. */
                 paused_for_tokens?: boolean;
                 /** @description On an open run: true while its session is `pausing` or `paused` with `pause_reason` `awaiting_input`, because a request of the run (an approval or a question) went unanswered. Someone who may answer it, or a person's line in the session, carries the run on. On a skipped run (`previous_run_open` or `thread_work_stopped`): true when the work it would have joined was paused that way when its time came. Absent from a server older than the field. */
@@ -38459,6 +39207,7 @@ export interface operations {
                 agent_id?: string;
                 q?: string;
                 requester_departed?: "true";
+                by?: "agent";
             };
             header?: never;
             path?: never;
@@ -56855,6 +57604,7 @@ export interface operations {
                      *               "git": null,
                      *               "size_bytes": 4608,
                      *               "has_scripts": true,
+                     *               "description": "Writes release notes from the merged pull requests",
                      *               "review": "approved",
                      *               "registered_by": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                      *               "registered_at": "2026-11-20T09:00:00.000Z",
@@ -56977,6 +57727,7 @@ export interface operations {
                      *         "git": null,
                      *         "size_bytes": 4608,
                      *         "has_scripts": true,
+                     *         "description": "Writes release notes from the merged pull requests",
                      *         "review": "pending",
                      *         "registered_by": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                      *         "registered_at": "2026-11-20T09:00:00.000Z",
@@ -58824,6 +59575,7 @@ export interface operations {
                      *         "git": null,
                      *         "size_bytes": 4608,
                      *         "has_scripts": true,
+                     *         "description": "Writes release notes from the merged pull requests",
                      *         "review": "approved",
                      *         "registered_by": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                      *         "registered_at": "2026-11-20T09:00:00.000Z",
@@ -58841,6 +59593,7 @@ export interface operations {
                      *         "git": null,
                      *         "size_bytes": 4608,
                      *         "has_scripts": true,
+                     *         "description": "Writes release notes from the merged pull requests",
                      *         "review": "approved",
                      *         "registered_by": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                      *         "registered_at": "2026-11-20T09:00:00.000Z",
@@ -58979,6 +59732,7 @@ export interface operations {
                      *         "git": null,
                      *         "size_bytes": 4608,
                      *         "has_scripts": true,
+                     *         "description": "Writes release notes from the merged pull requests",
                      *         "review": "pending",
                      *         "registered_by": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                      *         "registered_at": "2026-11-20T09:00:00.000Z",
@@ -59112,6 +59866,7 @@ export interface operations {
                      *         "git": null,
                      *         "size_bytes": 4608,
                      *         "has_scripts": true,
+                     *         "description": "Writes release notes from the merged pull requests",
                      *         "review": "approved",
                      *         "registered_by": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                      *         "registered_at": "2026-11-20T09:00:00.000Z",
@@ -59283,6 +60038,7 @@ export interface operations {
                      *         "git": null,
                      *         "size_bytes": 4608,
                      *         "has_scripts": true,
+                     *         "description": "Writes release notes from the merged pull requests",
                      *         "review": "approved",
                      *         "registered_by": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                      *         "registered_at": "2026-11-20T09:00:00.000Z",
@@ -59847,6 +60603,7 @@ export interface operations {
                      *             "git": null,
                      *             "size_bytes": 4608,
                      *             "has_scripts": true,
+                     *             "description": "Writes release notes from the merged pull requests",
                      *             "review": "approved",
                      *             "registered_by": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                      *             "registered_at": "2026-11-20T09:00:00.000Z",
@@ -60653,6 +61410,162 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["PutSlackBindingRequest"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PutSlackBindingResponse"];
+                };
+            };
+            /** @description - `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema. Fix the request before retrying. */
+            400: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BAD_REQUEST";
+                        };
+                    };
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: CSRF: the request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`). Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            /** @description - `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists. */
+            404: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "NOT_FOUND";
+                        };
+                    };
+                };
+            };
+            /** @description - `REQUEST_TIMEOUT`: The request body did not arrive in full within 15 seconds. The connection is closed; resend the request (with the same `Idempotency-Key`). */
+            408: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "REQUEST_TIMEOUT";
+                        };
+                    };
+                };
+            };
+            /**
+             * @description - `SLACK_NOT_INSTALLED`: The workspace has no verified Slack install for this team.
+             *     - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision.
+             */
+            409: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "SLACK_NOT_INSTALLED" | "REVISION_CONFLICT";
+                        };
+                    };
+                };
+            };
+            /** @description - `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
+            413: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "PAYLOAD_TOO_LARGE";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
+    patchSlackBinding: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required with a cookie session: the literal `werft-web`. */
+                "X-Requested-With"?: "werft-web";
+            };
+            path: {
+                /** @description The agent's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PatchSlackBindingRequest"];
             };
         };
         responses: {
@@ -66230,6 +67143,7 @@ export interface operations {
                      *           "missed_count": 0,
                      *           "session_id": "0f8b6a52-3d1e-4c7a-9b2f-5e6d7c8a9b01",
                      *           "tokens_used": 48210,
+                     *           "cost_usd": "0.17",
                      *           "ended_at": "2026-12-14T00:03:12.000Z",
                      *           "proposals": null,
                      *           "github_write_blocked_at": null
@@ -76081,10 +76995,21 @@ export interface operations {
                      *         {
                      *           "team_id": "019a0000-0000-7000-8000-00000000b0a1",
                      *           "name": "research admins",
+                     *           "member_names": [
+                     *             "Ada Owner",
+                     *             "Grace Member"
+                     *           ],
                      *           "created_by": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                      *           "created_at": "2026-10-24T09:00:00Z"
                      *         }
-                     *       ]
+                     *       ],
+                     *       "managing_team": {
+                     *         "team_id": "4d7b1c9e-2f3a-4b8d-9c6e-1a5f7d3b8e20",
+                     *         "name": "Platform",
+                     *         "member_names": [
+                     *           "Ada Owner"
+                     *         ]
+                     *       }
                      *     }
                      */
                     "application/json": components["schemas"]["AgentAdmins"];
@@ -76201,10 +77126,21 @@ export interface operations {
                      *           {
                      *             "team_id": "019a0000-0000-7000-8000-00000000b0a1",
                      *             "name": "research admins",
+                     *             "member_names": [
+                     *               "Ada Owner",
+                     *               "Grace Member"
+                     *             ],
                      *             "created_by": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                      *             "created_at": "2026-10-24T09:00:00Z"
                      *           }
-                     *         ]
+                     *         ],
+                     *         "managing_team": {
+                     *           "team_id": "4d7b1c9e-2f3a-4b8d-9c6e-1a5f7d3b8e20",
+                     *           "name": "Platform",
+                     *           "member_names": [
+                     *             "Ada Owner"
+                     *           ]
+                     *         }
                      *       },
                      *       "receipt_id": "c4a1e9d2-7b3f-4e8a-a6c5-1d2e3f4a5b6c"
                      *     }
@@ -76359,7 +77295,14 @@ export interface operations {
                      *             "created_at": "2026-10-23T09:00:00Z"
                      *           }
                      *         ],
-                     *         "teams": []
+                     *         "teams": [],
+                     *         "managing_team": {
+                     *           "team_id": "4d7b1c9e-2f3a-4b8d-9c6e-1a5f7d3b8e20",
+                     *           "name": "Platform",
+                     *           "member_names": [
+                     *             "Ada Owner"
+                     *           ]
+                     *         }
                      *       },
                      *       "receipt_id": "c4a1e9d2-7b3f-4e8a-a6c5-1d2e3f4a5b6c"
                      *     }
@@ -77576,10 +78519,21 @@ export interface operations {
                      *           {
                      *             "team_id": "019a0000-0000-7000-8000-00000000b0a1",
                      *             "name": "research admins",
+                     *             "member_names": [
+                     *               "Ada Owner",
+                     *               "Grace Member"
+                     *             ],
                      *             "created_by": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                      *             "created_at": "2026-10-24T09:00:00Z"
                      *           }
-                     *         ]
+                     *         ],
+                     *         "managing_team": {
+                     *           "team_id": "4d7b1c9e-2f3a-4b8d-9c6e-1a5f7d3b8e20",
+                     *           "name": "Platform",
+                     *           "member_names": [
+                     *             "Ada Owner"
+                     *           ]
+                     *         }
                      *       },
                      *       "receipt_id": "c4a1e9d2-7b3f-4e8a-a6c5-1d2e3f4a5b6c"
                      *     }
@@ -83718,6 +84672,1016 @@ export interface operations {
                 };
             };
             /** @description - `FORBIDDEN`: Scope: the credential does not hold `sessions:read`, checked before the body or the resource is read. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            /** @description - `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists. */
+            404: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "NOT_FOUND";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
+    getModelCallSummary: {
+        parameters: {
+            query: {
+                scope: "me" | "all";
+                period: "1h" | "6h" | "24h" | "7d" | "30d";
+                from?: string;
+                to?: string;
+                result?: ("succeeded" | "busy" | "refused" | "model_error" | "interrupted" | "stopped" | "unknown")[];
+                model?: string[];
+                agent_id?: string[];
+                connection_id?: string[];
+                kind?: ("session" | "session_title" | "m1" | "m2" | "summary" | "achievement_judgment")[];
+                slow?: string;
+                session_id?: string;
+                conversation_id?: string;
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The period's figures. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "period": {
+                     *         "since": "2026-12-24T03:00:00.000Z",
+                     *         "until": "2026-12-24T04:00:00.000Z"
+                     *       },
+                     *       "refreshed_at": "2026-12-24T03:58:12.000Z",
+                     *       "recorded_since": "2026-12-01T00:00:00.000Z",
+                     *       "buckets": [
+                     *         {
+                     *           "since": "2026-12-24T03:00:00.000Z",
+                     *           "results": {
+                     *             "succeeded": 118,
+                     *             "busy": 2
+                     *           },
+                     *           "tokens": {
+                     *             "input": 900,
+                     *             "output": 400,
+                     *             "cache_creation": 1500,
+                     *             "cache_read": 40000
+                     *           },
+                     *           "first_response": {
+                     *             "p50_ms": 900,
+                     *             "p95_ms": 2400
+                     *           }
+                     *         }
+                     *       ],
+                     *       "first_response": {
+                     *         "p50_ms": 900,
+                     *         "p95_ms": 2400
+                     *       },
+                     *       "period_call_count": 120,
+                     *       "filters": {
+                     *         "results": {
+                     *           "succeeded": 118,
+                     *           "busy": 2
+                     *         },
+                     *         "slow": 7,
+                     *         "models": [
+                     *           {
+                     *             "key": "claude-opus-5-6",
+                     *             "results": {
+                     *               "succeeded": 118,
+                     *               "busy": 2
+                     *             }
+                     *           }
+                     *         ],
+                     *         "agents": [
+                     *           {
+                     *             "key": "019a0000-0000-7000-8000-0000000000c1",
+                     *             "label": "Reviewer",
+                     *             "results": {
+                     *               "succeeded": 118,
+                     *               "busy": 2
+                     *             }
+                     *           }
+                     *         ],
+                     *         "connections": [
+                     *           {
+                     *             "key": "anthropic",
+                     *             "results": {
+                     *               "succeeded": 118,
+                     *               "busy": 2
+                     *             }
+                     *           }
+                     *         ],
+                     *         "kinds": [
+                     *           {
+                     *             "key": "session",
+                     *             "results": {
+                     *               "succeeded": 118,
+                     *               "busy": 2
+                     *             }
+                     *           }
+                     *         ]
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ModelCallSummaryResponse"];
+                };
+            };
+            /** @description - `BAD_REQUEST`: The request is malformed: a query parameter or the page cursor is invalid. Fix the request before retrying. */
+            400: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BAD_REQUEST";
+                        };
+                    };
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
+    getModelCallDuration: {
+        parameters: {
+            query: {
+                scope: "me" | "all";
+                period: "1h" | "6h" | "24h" | "7d" | "30d";
+                from?: string;
+                to?: string;
+                result?: ("succeeded" | "busy" | "refused" | "model_error" | "interrupted" | "stopped" | "unknown")[];
+                model?: string[];
+                agent_id?: string[];
+                connection_id?: string[];
+                kind?: ("session" | "session_title" | "m1" | "m2" | "summary" | "achievement_judgment")[];
+                slow?: string;
+                session_id?: string;
+                conversation_id?: string;
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The median. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "p50_ms": 8200
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ModelCallDurationResponse"];
+                };
+            };
+            /** @description - `BAD_REQUEST`: The request is malformed: a query parameter or the page cursor is invalid. Fix the request before retrying. */
+            400: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BAD_REQUEST";
+                        };
+                    };
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
+    getModelCallConnections: {
+        parameters: {
+            query: {
+                period: "1h" | "6h" | "24h" | "7d" | "30d";
+                from?: string;
+                to?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The connections, by id. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "period": {
+                     *         "since": "2026-12-24T03:00:00.000Z",
+                     *         "until": "2026-12-24T04:00:00.000Z"
+                     *       },
+                     *       "refreshed_at": "2026-12-24T03:58:12.000Z",
+                     *       "connections": [
+                     *         {
+                     *           "connection_id": "anthropic",
+                     *           "state": "ok",
+                     *           "call_count": 120,
+                     *           "failed_count": 2,
+                     *           "first_response_p50_ms": 900,
+                     *           "last_failed_at": "2026-12-24T03:02:11.000Z",
+                     *           "succeeded_since": 96
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ModelCallConnectionsResponse"];
+                };
+            };
+            /** @description - `BAD_REQUEST`: The request is malformed: a query parameter or the page cursor is invalid. Fix the request before retrying. */
+            400: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BAD_REQUEST";
+                        };
+                    };
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
+    getModelCallBusy: {
+        parameters: {
+            query: {
+                scope: "me" | "all";
+                period: "1h" | "6h" | "24h" | "7d" | "30d";
+                result?: ("succeeded" | "busy" | "refused" | "model_error" | "interrupted" | "stopped" | "unknown")[];
+                model?: string[];
+                agent_id?: string[];
+                connection_id?: string[];
+                kind?: ("session" | "session_title" | "m1" | "m2" | "summary" | "achievement_judgment")[];
+                slow?: string;
+                session_id?: string;
+                conversation_id?: string;
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The spells. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "spells": [
+                     *         {
+                     *           "since": "2026-12-24T03:00:00.000Z",
+                     *           "until": "2026-12-24T04:00:00.000Z",
+                     *           "model": "claude-opus-5-6",
+                     *           "connection_ids": [
+                     *             "anthropic"
+                     *           ],
+                     *           "call_count": 40,
+                     *           "failed_count": 12,
+                     *           "other_call_count": 80,
+                     *           "other_failed_count": 0,
+                     *           "last_failed_at": "2026-12-24T03:21:40.000Z",
+                     *           "succeeded_since": 22
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ModelCallBusyResponse"];
+                };
+            };
+            /** @description - `BAD_REQUEST`: The request is malformed: a query parameter or the page cursor is invalid. Fix the request before retrying. */
+            400: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BAD_REQUEST";
+                        };
+                    };
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
+    findModelCalls: {
+        parameters: {
+            query: {
+                number: string;
+                /** @description How many items a page holds at most. */
+                limit?: number;
+                /** @description The `next_cursor` of the page before; omit it for the first page. */
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of the calls found. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "found": "call",
+                     *       "items": [
+                     *         {
+                     *           "id": "7d0c5a1e-2f4b-4c9a-8e6d-1b3f5a7c9e02",
+                     *           "ended_at": "2026-12-24T03:14:07.120Z",
+                     *           "result": "succeeded",
+                     *           "kind": "session",
+                     *           "model": "claude-opus-5-6",
+                     *           "connection_id": "anthropic",
+                     *           "agent_id": "019a0000-0000-7000-8000-0000000000c1",
+                     *           "agent_label": "Reviewer",
+                     *           "session_id": "0f8b6a52-3d1e-4c7a-9b2f-5e6d7c8a9b01",
+                     *           "conversation_id": null,
+                     *           "conversation_kind": null,
+                     *           "place_label": "Fix the flaky login test",
+                     *           "turn_sequence": 2,
+                     *           "turn_call": 5,
+                     *           "tokens": {
+                     *             "input": 900,
+                     *             "output": 400,
+                     *             "cache_creation": 1500,
+                     *             "cache_read": 40000
+                     *           },
+                     *           "first_response_ms": 900,
+                     *           "duration_ms": 9000
+                     *         }
+                     *       ],
+                     *       "next_cursor": null
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ModelCallFindResponse"];
+                };
+            };
+            /** @description - `BAD_REQUEST`: The request is malformed: a query parameter or the page cursor is invalid. Fix the request before retrying. */
+            400: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BAD_REQUEST";
+                        };
+                    };
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
+    downloadModelCalls: {
+        parameters: {
+            query: {
+                scope: "me" | "all";
+                period: "1h" | "6h" | "24h" | "7d" | "30d";
+                from?: string;
+                to?: string;
+                result?: ("succeeded" | "busy" | "refused" | "model_error" | "interrupted" | "stopped" | "unknown")[];
+                model?: string[];
+                agent_id?: string[];
+                connection_id?: string[];
+                kind?: ("session" | "session_title" | "m1" | "m2" | "summary" | "achievement_judgment")[];
+                slow?: string;
+                session_id?: string;
+                conversation_id?: string;
+                q?: string;
+                language?: "ko" | "ja" | "en";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The file. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    /** @description Always `attachment`, with the file's name as `filename*` (RFC 6266, UTF-8) and an ASCII `filename` fallback. */
+                    "Content-Disposition"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                };
+            };
+            /** @description - `BAD_REQUEST`: The request is malformed: a query parameter or the page cursor is invalid. Fix the request before retrying. */
+            400: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BAD_REQUEST";
+                        };
+                    };
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
+    listModelCalls: {
+        parameters: {
+            query: {
+                scope: "me" | "all";
+                period: "1h" | "6h" | "24h" | "7d" | "30d";
+                from?: string;
+                to?: string;
+                result?: ("succeeded" | "busy" | "refused" | "model_error" | "interrupted" | "stopped" | "unknown")[];
+                model?: string[];
+                agent_id?: string[];
+                connection_id?: string[];
+                kind?: ("session" | "session_title" | "m1" | "m2" | "summary" | "achievement_judgment")[];
+                slow?: string;
+                session_id?: string;
+                conversation_id?: string;
+                q?: string;
+                sort?: "recent" | "longest" | "slowest_first_response" | "most_tokens";
+                /** @description How many items a page holds at most. */
+                limit?: number;
+                /** @description The `next_cursor` of the page before; omit it for the first page. */
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of calls. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "id": "7d0c5a1e-2f4b-4c9a-8e6d-1b3f5a7c9e02",
+                     *           "ended_at": "2026-12-24T03:14:07.120Z",
+                     *           "result": "succeeded",
+                     *           "kind": "session",
+                     *           "model": "claude-opus-5-6",
+                     *           "connection_id": "anthropic",
+                     *           "agent_id": "019a0000-0000-7000-8000-0000000000c1",
+                     *           "agent_label": "Reviewer",
+                     *           "session_id": "0f8b6a52-3d1e-4c7a-9b2f-5e6d7c8a9b01",
+                     *           "conversation_id": null,
+                     *           "conversation_kind": null,
+                     *           "place_label": "Fix the flaky login test",
+                     *           "turn_sequence": 2,
+                     *           "turn_call": 5,
+                     *           "tokens": {
+                     *             "input": 900,
+                     *             "output": 400,
+                     *             "cache_creation": 1500,
+                     *             "cache_read": 40000
+                     *           },
+                     *           "first_response_ms": 900,
+                     *           "duration_ms": 9000
+                     *         }
+                     *       ],
+                     *       "next_cursor": null
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ModelCallListResponse"];
+                };
+            };
+            /** @description - `BAD_REQUEST`: The request is malformed: a query parameter or the page cursor is invalid. Fix the request before retrying. */
+            400: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BAD_REQUEST";
+                        };
+                    };
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
+    getModelCall: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The call. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "call": {
+                     *         "id": "7d0c5a1e-2f4b-4c9a-8e6d-1b3f5a7c9e02",
+                     *         "ended_at": "2026-12-24T03:14:07.120Z",
+                     *         "result": "succeeded",
+                     *         "kind": "session",
+                     *         "model": "claude-opus-5-6",
+                     *         "connection_id": "anthropic",
+                     *         "agent_id": "019a0000-0000-7000-8000-0000000000c1",
+                     *         "agent_label": "Reviewer",
+                     *         "session_id": "0f8b6a52-3d1e-4c7a-9b2f-5e6d7c8a9b01",
+                     *         "conversation_id": null,
+                     *         "conversation_kind": null,
+                     *         "place_label": "Fix the flaky login test",
+                     *         "turn_sequence": 2,
+                     *         "turn_call": 5,
+                     *         "tokens": {
+                     *           "input": 900,
+                     *           "output": 400,
+                     *           "cache_creation": 1500,
+                     *           "cache_read": 40000
+                     *         },
+                     *         "first_response_ms": 900,
+                     *         "duration_ms": 9000
+                     *       },
+                     *       "http_status": 200,
+                     *       "provider_request_id": "req_011CSHoEeqs5C35K2UUqR7Fy",
+                     *       "attempt_id": "att_01",
+                     *       "conversation_turn_id": null,
+                     *       "execution_id": null,
+                     *       "trace_id": null,
+                     *       "cost_usd": "0.048200",
+                     *       "cost_estimated": false,
+                     *       "usual": {
+                     *         "call_count": 412,
+                     *         "first_response_ms": 880,
+                     *         "answer_ms": 7600,
+                     *         "cache_read_share": 0.94
+                     *       },
+                     *       "near": {
+                     *         "call_count": 31,
+                     *         "position": 12,
+                     *         "items": [
+                     *           {
+                     *             "id": "7d0c5a1e-2f4b-4c9a-8e6d-1b3f5a7c9e02",
+                     *             "ended_at": "2026-12-24T03:14:07.120Z",
+                     *             "result": "succeeded",
+                     *             "kind": "session",
+                     *             "model": "claude-opus-5-6",
+                     *             "connection_id": "anthropic",
+                     *             "agent_id": "019a0000-0000-7000-8000-0000000000c1",
+                     *             "agent_label": "Reviewer",
+                     *             "session_id": "0f8b6a52-3d1e-4c7a-9b2f-5e6d7c8a9b01",
+                     *             "conversation_id": null,
+                     *             "conversation_kind": null,
+                     *             "place_label": "Fix the flaky login test",
+                     *             "turn_sequence": 2,
+                     *             "turn_call": 5,
+                     *             "tokens": {
+                     *               "input": 900,
+                     *               "output": 400,
+                     *               "cache_creation": 1500,
+                     *               "cache_read": 40000
+                     *             },
+                     *             "first_response_ms": 900,
+                     *             "duration_ms": 9000
+                     *           }
+                     *         ]
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ModelCallDetailResponse"];
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. */
             403: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];

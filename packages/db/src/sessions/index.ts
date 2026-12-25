@@ -275,6 +275,7 @@ export {
 } from "./slot-room.ts";
 export {
   endSourceDeletedSession,
+  type SourceDeletionParticipation,
   stopSessionsOnDeletedSource,
 } from "./source-deletion.ts";
 export type {
@@ -296,13 +297,18 @@ export {
   markAwaitingTakeover,
   releaseAwaitingTakeover,
 } from "./takeover-marks.ts";
+export { readTaskFields } from "./task-fields.ts";
 export type { ModelCut, SessionThreadNotices } from "./thread-notices.ts";
 export {
   HEAVY_TOKEN_USE,
   type RoutineRunTokensParticipation,
   sessionProviderTokens,
 } from "./token-pause.ts";
-export { toolCallDays, toolCallPage } from "./tool-call-pages.ts";
+export {
+  toolCallDays,
+  toolCallHours,
+  toolCallPage,
+} from "./tool-call-pages.ts";
 export {
   toolCallFindings,
   toolCallTotals,

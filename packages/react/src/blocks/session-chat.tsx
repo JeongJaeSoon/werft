@@ -14,6 +14,7 @@ import {
   TURN_AGENT_DELETED_REASON,
   TURN_EMERGENCY_STOPPED_REASON,
   TURN_PERMISSION_REVOKED_REASON,
+  TURN_SOURCE_DELETED_REASON,
   TURN_WORKER_GONE_REASON,
   TURN_WORKSPACE_QUOTA_EXCEEDED_REASON,
   type TurnEventMessageKey,
@@ -39,7 +40,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@werft-ai/ui";
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, Clock } from "lucide-react";
 import {
   type JSX,
   type ReactNode,
@@ -56,14 +57,17 @@ import type {
   SessionEventFrame,
 } from "../sessions.ts";
 import { cutOffReasonWords } from "./session-steps.ts";
+import type { SessionReminder, SessionWatching } from "./session-watching.ts";
 import { SlackSource } from "./slack-message-link.tsx";
 import { useBlockText } from "./text.ts";
 import { toolLabel, toolTarget } from "./tool-line.ts";
+import { BriefText, instructionOf, isProposed } from "./turn-words.tsx";
 
 /** The words of a turn, started or not, that lost what it ran on. */
 const TAKEN_BACK: Partial<Record<string, TurnEventMessageKey>> = {
   [TURN_AGENT_DELETED_REASON]: "session.event.agentDeleted",
   [TURN_PERMISSION_REVOKED_REASON]: "session.event.permissionRevoked",
+  [TURN_SOURCE_DELETED_REASON]: "session.event.sourceDeleted",
 };
 
 /** When the stream last said the session stopped or failed, else its last event. */
@@ -167,7 +171,11 @@ export type ChatItem =
       readonly at: string;
       readonly text: string;
       readonly noApprover?: true;
-    };
+    }
+  | ({
+      /** A reminder that went to the thread (`SessionWatching.reminders`). */
+      readonly kind: "reminded";
+    } & SessionReminder);
 
 /**
  * The session as a chat: each turn's instruction as the person's message,
@@ -184,7 +192,7 @@ export function chatItems(
   turns: readonly TurnSummary[] | undefined,
   formatMessage: Parameters<typeof turnSummaryText>[1],
   /** Lines no event carries, such as refused destinations, put in by time. */
-  notices: readonly Extract<ChatItem, { kind: "notice" }>[] = [],
+  notices: readonly Extract<ChatItem, { kind: "notice" | "reminded" }>[] = [],
   /** The session has ended: no wakeup still set will fire. */
   ended = false,
 ): ChatItem[] {
@@ -226,7 +234,13 @@ export function chatItems(
       turn:
         deletedAt === undefined || turn.source_deleted_at
           ? turn
-          : { ...turn, message: "", source_deleted_at: deletedAt },
+          : {
+              ...turn,
+              message: "",
+              person_message: undefined,
+              brief: undefined,
+              source_deleted_at: deletedAt,
+            },
     };
   });
   const heldReplies = new Set<string>();
@@ -630,6 +644,10 @@ export interface SessionChatProps {
   readonly noApproverAction?: () => ReactNode;
   /** When a finished session ended: its last line says so. */
   readonly finishedAt?: string | undefined;
+  /** Under that line: why it ended, and what is left of it. */
+  readonly finishedNote?: ReactNode;
+  /** What the session watches: its reminders, and what its turns went on from. */
+  readonly watching?: SessionWatching | undefined;
   /**
    * The routine that opened the session, its name null when withheld: the
    * opening instruction is then a centred line naming it, opening to its words.
@@ -779,6 +797,34 @@ function ReminderLine({
   );
 }
 
+/** "12월 15일 09:00 리마인드 …": a reminder that went to the thread. */
+function RemindedLine({
+  item,
+  when,
+}: {
+  readonly item: SessionReminder;
+  readonly when: ReactNode;
+}) {
+  const { t } = useBlockText();
+  return (
+    <div
+      data-slot="session-reminded"
+      className="flex w-[min(--spacing(170),100%)] min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 rounded-control bg-secondary px-3 py-1.5 text-control"
+    >
+      <Clock
+        className="size-3.5 shrink-0 text-muted-foreground"
+        strokeWidth={1.5}
+        aria-hidden="true"
+      />
+      <span className="shrink-0 text-caption text-subtle-foreground tabular-nums">
+        {when}
+      </span>
+      <span className="shrink-0 font-medium">{t("session.chat.reminded")}</span>
+      <span className="min-w-0 [overflow-wrap:anywhere]">{item.text}</span>
+    </div>
+  );
+}
+
 type Asker =
   | "person"
   | "api_key"
@@ -819,12 +865,14 @@ const ROUTINE_SENT = {
 /**
  * One instruction. Who asked is on the right in blue under their name,
  * whoever reads it; the left is the agent at work. What a routine or the
- * platform put in is a centred line that opens to its words.
+ * platform put in, or a proposal a person only started, is a centred line
+ * that opens to its words.
  */
 function Instruction({
   turn,
   opening,
   routine,
+  continued,
   time,
 }: {
   readonly turn: TurnSummary;
@@ -832,6 +880,8 @@ function Instruction({
   readonly opening: boolean;
   /** The routine that opened the session. */
   readonly routine: SessionChatProps["routine"];
+  /** What the platform's own turn went on from, when the host knows. */
+  readonly continued?: string | undefined;
   readonly time: ReactNode;
 }) {
   const { t } = useBlockText();
@@ -841,9 +891,10 @@ function Instruction({
   const words = turn.source_deleted_at ? (
     <span className="italic">{t("session.sourceDeleted")}</span>
   ) : (
-    turn.message
+    instructionOf(turn)
   );
-  if (asker === "routine" || asker === "platform") {
+  const proposed = !turn.source_deleted_at && isProposed(turn);
+  if (asker === "routine" || asker === "platform" || proposed) {
     const name =
       turn.routine && "name" in turn.routine
         ? turn.routine.name
@@ -857,13 +908,19 @@ function Instruction({
         className="group/inserted min-w-0 text-caption text-muted-foreground"
       >
         <summary className="mx-auto w-fit max-w-full cursor-pointer list-none rounded-control text-center [overflow-wrap:anywhere] hover:text-foreground focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2 [&::-webkit-details-marker]:hidden">
-          {asker === "platform"
-            ? t("session.chat.platformSent")
-            : deleted
-              ? t(said.deleted)
-              : name
-                ? t(said.named, { name })
-                : t(said.withheld)}{" "}
+          {proposed
+            ? turn.created_by
+              ? t("session.chat.proposalStarted", {
+                  person: turn.created_by.display_name,
+                })
+              : t("session.chat.proposalStartedUnnamed")
+            : asker === "platform"
+              ? (continued ?? t("session.chat.platformSent"))
+              : deleted
+                ? t(said.deleted)
+                : name
+                  ? t(said.named, { name })
+                  : t(said.withheld)}{" "}
           · {time}
           <ChevronRight
             className="ms-1 inline-block size-4 align-middle transition-transform group-open/inserted:rotate-90 motion-reduce:transition-none"
@@ -872,7 +929,7 @@ function Instruction({
           />
         </summary>
         <div className="mx-auto mt-2 w-fit max-w-full whitespace-pre-wrap rounded-card border px-3 py-2 text-control text-foreground [overflow-wrap:anywhere]">
-          {words}
+          {proposed && turn.brief ? <BriefText brief={turn.brief} /> : words}
         </div>
       </details>
     );
@@ -929,6 +986,8 @@ export function SessionChat({
   lostTurnAction,
   noApproverAction,
   finishedAt,
+  finishedNote,
+  watching,
   routine,
   ended = false,
   onTurnOff,
@@ -958,12 +1017,27 @@ export function SessionChat({
       page.removeEventListener("submit", seen, true);
     };
   }, [rest, onWake]);
+  const reminders = watching?.reminders;
   const items = useMemo(
     () =>
       // Refused destinations are the activity tab's log, not the chat's.
-      chatItems(events, turns, formatMessage, [], ended),
-    [events, turns, formatMessage, ended],
+      chatItems(
+        events,
+        turns,
+        formatMessage,
+        (reminders ?? []).map((sent) => ({ kind: "reminded", ...sent })),
+        ended,
+      ),
+    [events, turns, formatMessage, reminders, ended],
   );
+  // A thread is looked at again after its session ended too: those lines
+  // follow the one that says it did.
+  const isLater = (item: ChatItem) =>
+    finishedAt !== undefined &&
+    item.kind === "reminded" &&
+    Date.parse(item.at) > Date.parse(finishedAt);
+  const later = items.filter(isLater);
+  const lines = later.length === 0 ? items : items.filter((i) => !isLater(i));
   // The chat draws no status lines; a screen reader still hears the latest.
   const lastStatus = [...events]
     .reverse()
@@ -1035,7 +1109,7 @@ export function SessionChat({
         </Text>
       ) : null}
       <ChatList aria-label={t("session.events")}>
-        {groupTools(items).map((item) =>
+        {groupTools(lines).map((item) =>
           item.kind === "tools" ? (
             <li key={item.id}>
               <ChatToolGroup
@@ -1101,6 +1175,8 @@ export function SessionChat({
                   {time(item.at)} · {item.text}
                   {item.noApprover ? noApproverAction?.() : null}
                 </Text>
+              ) : item.kind === "reminded" ? (
+                <RemindedLine item={item} when={when(item.at)} />
               ) : item.kind === "reminder" ? (
                 <ReminderLine item={item} onTurnOff={onTurnOff} />
               ) : item.kind === "user" ? (
@@ -1108,6 +1184,7 @@ export function SessionChat({
                   turn={item.turn}
                   opening={item.turn.turn_id === opening?.turn_id}
                   routine={routine}
+                  continued={watching?.continued.get(item.turn.turn_id)}
                   time={time(item.at)}
                 />
               ) : item.error &&
@@ -1193,9 +1270,18 @@ export function SessionChat({
             >
               {t("session.chat.finished")} · {when(finishedAt)}
             </Text>
+            {finishedNote}
           </li>
         ) : null}
+        {later.map((item) =>
+          item.kind === "reminded" ? (
+            <li key={item.id}>
+              <RemindedLine item={item} when={when(item.at)} />
+            </li>
+          ) : null,
+        )}
       </ChatList>
+      {watching?.card}
       {after}
     </div>
   );

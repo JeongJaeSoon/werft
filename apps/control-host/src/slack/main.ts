@@ -823,8 +823,9 @@ export function slackRoutineRuns(deps: {
   const { authorization, controls, sessions, channelMembers } =
     slackSessionServices(deps);
   const store = createPostgresRoutineStore(db);
+  const links = createPostgresSessionLinkStore(db);
   const threads = createThreadSessionRouter({
-    links: createPostgresSessionLinkStore(db),
+    links,
     sessions,
     conversations: createPostgresConversationStore(db),
   });
@@ -909,6 +910,7 @@ export function slackRoutineRuns(deps: {
     sessions,
     endSourceDeletedSession: (sessionId) =>
       endSourceDeletedSession(db, controls, sessionId),
+    links,
     logger,
   };
   return (options: { limit: number; deadline: number }) =>

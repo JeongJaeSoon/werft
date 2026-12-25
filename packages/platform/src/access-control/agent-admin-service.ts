@@ -85,9 +85,15 @@ function adminsView(admins: AgentAdmins): AgentAdminsView {
     teams: admins.teams.map((team) => ({
       team_id: team.teamId,
       name: team.name,
+      member_names: team.memberNames,
       created_by: team.createdBy,
       created_at: team.createdAt.toISOString(),
     })),
+    managing_team: {
+      team_id: admins.managingTeam.teamId,
+      name: admins.managingTeam.name,
+      member_names: admins.managingTeam.memberNames,
+    },
   };
 }
 

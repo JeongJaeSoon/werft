@@ -77,6 +77,7 @@ export function run(over: Partial<Run> = {}): Run {
     missed_count: 0,
     session_id: crypto.randomUUID(),
     tokens_used: 48210,
+    cost_usd: "0.42",
     ended_at: "2026-12-17T00:03:00.000Z",
     github_write_blocked_at: null,
     ...over,
