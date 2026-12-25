@@ -1,4 +1,4 @@
-import { Button, Code, StatusText, Text } from "@werft-ai/ui";
+import { Button, Code, Link, StatusText, Text } from "@werft-ai/ui";
 import { ExternalLink } from "lucide-react";
 import type { ReactNode } from "react";
 import { useI18n } from "../i18n/i18n.tsx";
@@ -40,11 +40,15 @@ export function SlackAppCheck({
       {action ? (
         <div className="flex flex-wrap gap-2">
           <Button asChild variant="outline">
-            <a href={SLACK_APP_LIST} target="_blank" rel="noopener noreferrer">
+            <Link
+              href={SLACK_APP_LIST}
+              target="_blank"
+              newTabLabel={t("slack.newTab")}
+              className="text-foreground hover:no-underline"
+            >
               {t("slack.appCheck.openList")}
               <ExternalLink aria-hidden="true" />
-              <span className="sr-only">{t("slack.newTab")}</span>
-            </a>
+            </Link>
           </Button>
           {action}
         </div>
