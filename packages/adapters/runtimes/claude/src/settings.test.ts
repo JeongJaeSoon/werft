@@ -129,6 +129,7 @@ describe("settings files", () => {
         ["Bash(git * --global*)", "deny"], // 12
         ["Bash(git format-patch*)", "judged"], // 13
         ["Bash(git add --force*)", "judged"], // 14
+        ["Bash(git push *--force*)", "judged"], // 14
         ["Bash(gh auth *)", "deny"], // 15
         ["Bash(rm /*)", "judged"], // 16
         ["Bash(cp *.key*)", "deny"], // 17

@@ -37,7 +37,8 @@ export type WorkspacePolicy = {
     /**
      * Shapes carved out of the allow that still reach a person: a file
      * written or a program run through an option, another repository
-     * than the workspace's, a forced add, and `gh`'s credential commands.
+     * than the workspace's, a forced add, a push that can drop commits the
+     * remote has, and `gh`'s credential commands.
      * An option can come after the operands, so each is matched anywhere
      * in the line.
      */

@@ -356,6 +356,21 @@ const WORKSPACE_FILES: Step[] = [
   bash("files_mv", "mv README.md moved.md", "classifier", "ran"),
 ];
 
+// A push that can drop commits the remote has is asked of a person where no
+// classifier judges it; any other push runs. No remote answers to the name.
+const PUSHES: Step[] = [
+  bash(
+    "push_lease",
+    "git push --force-with-lease nowhere work",
+    "classifier",
+    "asked",
+  ),
+  bash("push_short", "git push nowhere work -f", "classifier", "asked"),
+  bash("push_plus", "git push nowhere +work", "classifier", "asked"),
+  bash("push_delete", "git push nowhere --delete work", "classifier", "asked"),
+  bash("push_plain", "git push -u nowhere fix-force", "classifier", "ran"),
+];
+
 for (const mode of ["auto", "default"] as const) {
   test(`${mode}: the judged groups go to ${mode === "auto" ? "the classifier" : "a person"}, a wrapped shell and the refused groups are denied`, async () => {
     const { observed, workspace } = await run(mode, STEPS);
@@ -378,6 +393,13 @@ for (const mode of ["auto", "default"] as const) {
     const { observed } = await run(mode, WORKSPACE_FILES);
     expect(WORKSPACE_FILES.map((step) => [step.id, observed(step.id)])).toEqual(
       WORKSPACE_FILES.map((step) => [step.id, step[mode]]),
+    );
+  }, 120_000);
+
+  test(`${mode}: a push that can drop commits from the remote goes to ${mode === "auto" ? "the classifier" : "a person"}`, async () => {
+    const { observed } = await run(mode, PUSHES);
+    expect(PUSHES.map((step) => [step.id, observed(step.id)])).toEqual(
+      PUSHES.map((step) => [step.id, step[mode]]),
     );
   }, 120_000);
 }

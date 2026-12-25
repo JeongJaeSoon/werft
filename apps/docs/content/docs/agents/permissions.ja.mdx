@@ -36,7 +36,7 @@ MCP ツールはカードで止めない。[ワークスペース MCP サーバ�
 
 自動モードは対応モデルでのみ動く ([Claude Code の自動モード要件](https://code.claude.com/docs/en/permission-modes#eliminate-prompts-with-auto-mode))。セッションのモデルが変わると次回実行時に同じ規則で再計算される。
 
-GitHub の `push` は権限モードに関係なく人の承認を求めない。付けたリポジトリの push ポリシーが `allow` なら実行され、`deny`・`ask`・読めない値ならブロックされる。GitHub タブでリポジトリスイッチを初めてオンにする前はセッションに GitHub ツールがなく、初めてオンにすると既定値 (`allow`) も保存される。push を止めるには、リポジトリスイッチをオフにするか GitHub のリポジトリルールを使う。以前にブロックしたエージェントは GitHub タブにその旨が表示され、**停止を解除** で解除する。
+GitHub への `git push` はサーバーが受け取って判定する。付けたリポジトリの push ポリシーが `allow` なら送り、`deny`・`ask`・読めない値ならブロックする。サーバーは人の承認を別に求めない。シェルコマンドとして人に尋ねる場合は[下記](#workspace-rule-groups)にある。GitHub タブでリポジトリスイッチを初めてオンにする前はセッションに GitHub ツールがなく、初めてオンにすると既定値 (`allow`) も保存される。push を止めるには、リポジトリスイッチをオフにするか GitHub のリポジトリルールを使う。以前にブロックしたエージェントは GitHub タブにその旨が表示され、**停止を解除** で解除する。
 
 ### `default` モードの動作
 
@@ -59,13 +59,13 @@ GitHub の `push` は権限モードに関係なく人の承認を求めない�
 - **ファイル書き込みの機密パスとエンジン確認は人に回る**: `.git`・`.mcp.json`・`.aws` 等や `.env.*`・`credentials`、ワークスペース外への書き込みは、Write・Edit ツールで書く場合に分類器に渡さず人へ権限リクエストを送る。シェルコマンドによる書き込みは分類器が判定する。
 - **`.claude` 配下への書き込みは分類器が判定する**: Write・Edit ツールでもシェルコマンドでも分類器が判定する (`default` ではエンジンが人に確認する)。
 - **ブロック・判定不能・連続ブロック**: 分類器が止めた、または判定できなかった呼び出し (3 回連続ブロックを含む) は理由付きで人への権限リクエストになる。許可すると 1 回実行され、拒否または期限切れならモデルへ拒否結果を返す。その後、まったく同じ呼び出しは、人が新しいメッセージを送るまで分類器にも人にも確認せず拒否される。サービスキーだけが使うセッションや 1 回のルーティン実行のように、人がメッセージを送らない場所では、その拒否が最後まで残る。ルーティンは実行ごとに改めて判定する。入力が少しでも違えば分類器が改めて判定し、サブエージェントによる同じ呼び出しも別に判定する。このリクエストには「このセッション中は許可」がない。回答待ちの間、セッションは[一時停止](/sessions/waiting-and-resume)することがあり、その後の許可・拒否・期限切れは続きのターンに同じように適用される。
-- **組み込み GitHub ツールの例外**: push、PR 書き込み、リポジトリ読み取りは分類器を通らずサーバーが push ポリシー・保存した設定のツール一覧・セッション grant で判定します。レビュー送信と workflow ツールは分類器を通る。
+- **組み込み GitHub ツールの例外**: PR 書き込みとリポジトリの追加は分類器を通らずサーバーが push ポリシー・保存した設定のツール一覧・セッション grant で判定します。レビュー送信と workflow ツールは分類器を通る。
 
-分類器には行動単位のポリシーが加わる。ワークスペースの commit、このセッションのリポジトリと追加したリポジトリで既定ブランチ以外のブランチへの push、同ブランチからの PR 作成と自セッション PR の編集・コメント・クローズ/再オープン、許可リポジトリの読み取り追加は許可寄りである。既定・保護ブランチへの push、PR のマージ・承認、レビュー送信、他セッション PR の操作、秘密値、リポジトリ設定・ブランチ保護・webhook・deploy key・Actions secret 変更、ブランチ・リポジトリ削除は拒否寄りとする。
+分類器には行動単位のポリシーが加わる。ワークスペースの commit、このセッションのリポジトリと追加したリポジトリへの push、このセッションが push したブランチからの PR 作成と自セッション PR の編集・コメント・クローズ/再オープン、ユーザーが頼んだその PR のマージ、許可リポジトリの読み取り追加は許可寄りである。PR の承認、レビュー送信、他セッション PR の操作、秘密値、リポジトリ設定・ブランチ保護・webhook・deploy key・Actions secret 変更、リポジトリ削除は拒否寄りとする。
 
-force push を止めるのは分類器ではなくサーバーである。`--force`、`--force-with-lease`、`+` refspec のどれを使っても、リモートブランチの commit が消える push は、どのブランチでも GitHub へ送らず、人に確認せずに理由とともに拒否する ([セッション内の `git push`](/integrations/github#git-push))。
+シェルの `git push` は、ほかのシェルコマンドと同じ経路で判定する。`default` ではそのまま実行し、リモートの commit が消えうる push (強制 push、ブランチの削除) だけを人に尋ねる。`auto` では分類器が判定する。既定ブランチへの push、強制 push、タグ、ブランチの削除には Claude Code の既定のルールをそのまま使い、人がその会話で頼んだことなら実行する。どのモードでも、ブランチを確実に守るのは [GitHub のルール](/integrations/github#default-branch-protection)である。
 
-秘密値を含む push を止めるのもサーバーである。どのモードでも送る直前に新しい commit をすべて検査し、秘密値と思われるものやエージェントが読めない名前のファイルがあるか、検査が終わらない場合は送らない。人が承認しても通らない。例外は人が既定ブランチに書く ([シークレットの検査](/integrations/github#secret-check))。
+秘密値を含む push を止めるのもサーバーである。どのモードでも送る直前に新しい commit をすべて検査し、秘密値と思われるものやエージェントが読めない名前のファイルがあるか、検査が終わらない場合は送らない。人が承認しても通らない。PR のタイトルと本文、コメント、レビューの文章も、GitHub へ送る前に同じ検査を通る。例外は人が既定ブランチに書く ([シークレットの検査](/integrations/github#secret-check))。
 
 ### ワークスペースの規則のまとまり [#workspace-rule-groups]
 
@@ -83,7 +83,7 @@ force push を止めるのは分類器ではなくサーバーである。`--for
 | 8 | 秘密値のファイル名を書いた git の読み取り | 拒否 | 拒否 |
 | 9 | 秘密値のファイル名を書いた `git add`・`git commit` | 拒否 | 拒否 |
 | 10 | `sed -i` と `sed` の `w`・`e` | 人に尋ねる | 分類器 |
-| 11·13·14 | 別のフォルダ・リポジトリを指す git、ファイルを外に書いたり外部プログラムを呼んだりする git のオプション、`git add -f` | 人に尋ねる | 分類器 |
+| 11·13·14 | 別のフォルダ・リポジトリを指す git、ファイルを外に書いたり外部プログラムを呼んだりする git のオプション、`git add -f`、強制 push とブランチを削除する push | 人に尋ねる | 分類器 |
 | 12·15 | 設定値・設定ファイル・範囲を選ぶ git とエイリアス、`gh` の認証・エイリアス・拡張・ダウンロード、ファイルを送る `gh api` | 拒否 | 拒否 |
 | 16 | ワークスペース外や `.git`・`.claude` を指す `mkdir`・`touch`・`cp`・`mv`・`rm` | 人に尋ねる | 分類器 |
 | 17 | 秘密値のファイル名を書いた `cp`・`mv` | 拒否 | 拒否 |
@@ -116,7 +116,7 @@ force push を止めるのは分類器ではなくサーバーである。`--for
 | 8 | `grep` `show` `diff` `log` `cat-file` |
 | 9 | `git add` `git commit` |
 | 10 | `sed -i*` `sed * -i*` `sed --in-place*` `sed * --in-place*` `sed *w *` `sed *W *` `sed *-e w*` `sed *-e W*` `sed *-e e *` |
-| 11·13·14 | `git * --output*` `git * --ext-diff*` `git -C*` `git --* -C*` `git --git-dir*` `git * --git-dir*` `git --work-tree*` `git * --work-tree*` `git clone*` `git * clone*` `git worktree*` `git * worktree*` `git init *` `git * init *` `git archive*` `git * archive*` `git format-patch*` `git * format-patch*` `git bundle*` `git * bundle*` `git checkout-index*` `git * checkout-index*` `git * --prefix*` `git * -o*` `git * --no-index*` `git add -*f*` `git add * -*f*` `git add --force*` `git add * --force*` `git * add -*f*` `git * add * -*f*` `git * add --force*` `git * add * --force*` |
+| 11·13·14 | `git * --output*` `git * --ext-diff*` `git -C*` `git --* -C*` `git --git-dir*` `git * --git-dir*` `git --work-tree*` `git * --work-tree*` `git clone*` `git * clone*` `git worktree*` `git * worktree*` `git init *` `git * init *` `git archive*` `git * archive*` `git format-patch*` `git * format-patch*` `git bundle*` `git * bundle*` `git checkout-index*` `git * checkout-index*` `git * --prefix*` `git * -o*` `git * --no-index*` `git add -*f*` `git add * -*f*` `git add --force*` `git add * --force*` `git * add -*f*` `git * add * -*f*` `git * add --force*` `git * add * --force*` `git push *--force*` `git push -f*` `git push * -f*` `git push -uf*` `git push *+*` `git push *--mirror*` `git push *--delete*` `git push -d *` `git push * -d *` |
 | 12·15 | `git -c*` `git -* -c*` `git config -f*` `git config * -f*` `git * config -f*` `git * config * -f*` `git * --file*` `git * --global*` `git * --system*` `git config alias.*` `git config * alias.*` `git * config alias.*` `git * config * alias.*` `gh *clone*` `gh *download*` `gh auth *` `gh alias *` `gh extension *` `gh api *@*` `gh api *--input*` |
 | 16 | `mkdir /*` `mkdir * /*` `mkdir *..*` `mkdir ~*` `mkdir * ~*` `mkdir *$*` `` mkdir *`* `` `mkdir *.git` `mkdir *.git *` `mkdir *.git/*` `mkdir *.claude` `mkdir *.claude *` `mkdir *.claude/*` `touch /*` `touch * /*` `touch *..*` `touch ~*` `touch * ~*` `touch *$*` `` touch *`* `` `touch *.git` `touch *.git *` `touch *.git/*` `touch *.claude` `touch *.claude *` `touch *.claude/*` `cp /*` `cp * /*` `cp *..*` `cp ~*` `cp * ~*` `cp *$*` `` cp *`* `` `cp *.git` `cp *.git *` `cp *.git/*` `cp *.claude` `cp *.claude *` `cp *.claude/*` `mv /*` `mv * /*` `mv *..*` `mv ~*` `mv * ~*` `mv *$*` `` mv *`* `` `mv *.git` `mv *.git *` `mv *.git/*` `mv *.claude` `mv *.claude *` `mv *.claude/*` `rm /*` `rm * /*` `rm *..*` `rm ~*` `rm * ~*` `rm *$*` `` rm *`* `` `rm *.git` `rm *.git *` `rm *.git/*` `rm *.claude` `rm *.claude *` `rm *.claude/*` |
 | 17 | `cp` `mv` |
@@ -151,7 +151,7 @@ force push を止めるのは分類器ではなくサーバーである。`--for
 | Slack DM セッション | 依頼した本人のみ |
 | 予約実行セッション | そのエージェントの管理者のみ (ワークスペースの管理者単独は不可) |
 
-エージェントが自分で続けるターンは、そのターンの前にあった、エージェント自身のものではない最後の入力で判断する。予約実行 (routine) のターンの後に続けるターンは、routine が開いたセッションでも人が開いたスレッドでも、予約実行セッションの行に従う。カードと通知はそのエージェントの管理者に届き、承認できる人がいなければすぐ `409 NO_APPROVER` で拒否され、答えがなければセッションは止まる。人の発言の後に続けるターンはその人の作業で、カードにはその人が答え、エージェントの管理者もその人が始めたセッションと同じように答える。そのセッションの GitHub への push と PR も、人が始めたセッションと同じサーバーの判定に従う。人が始めたセッションでも、別の人の発言とその後にエージェントが続けるターンの GitHub への書き込みは、GitHub には App として書き込まれ、セッションを始めた人ではなくその人の名前が receipt・push リクエスト・監査ログに残る。権限はセッションに結び付いていて変わらない。
+エージェントが自分で続けるターンは、そのターンの前にあった、エージェント自身のものではない最後の入力で判断する。予約実行 (routine) のターンの後に続けるターンは、routine が開いたセッションでも人が開いたスレッドでも、予約実行セッションの行に従う。カードと通知はそのエージェントの管理者に届き、承認できる人がいなければすぐ `409 NO_APPROVER` で拒否され、答えがなければセッションは止まる。人の発言の後に続けるターンはその人の作業で、カードにはその人が答え、エージェントの管理者もその人が始めたセッションと同じように答える。そのセッションの GitHub への push と PR も、人が始めたセッションと同じサーバーの判定に従う。人が始めたセッションでも、別の人の発言とその後にエージェントが続けるターンの GitHub への書き込みは、GitHub には App として書き込まれ、セッションを始めた人ではなくその人の名前が receipt・push の記録・監査ログに残る。権限はセッションに結び付いていて変わらない。
 
 共有で閲覧のみ可能な人が答えると `403 FORBIDDEN` (`reason_code: role`) となりセッションは `needs_input` に留まる (見られないセッションは `404`)。`GET /v1/sessions/{id}/pending-requests` の `answerable` で回答可否を確認でき、`false` のときコンソールは理由付きでボタンを無効化する。
 
@@ -308,7 +308,7 @@ Claude エンジンの tool search は既定で有効なため、ツールが多
 
 routine (定時実行) の作業として行った呼び出しと拒否は、`call_mcp` レシートに行為者としてその routine のインストールが残り、`routine_id` と `routine_run_id` も残る。routine のターンの後にエージェントが自分で続けるターンも同じである。人が開いたスレッドの中の routine のターンも、その人としては残らない。routine の作業ではないターンで人が発言した場合は、セッションを始めた人でなくても発言した人が行為者として残り、その後エージェントが続けるターンも同じである。回の後に API キーや Slack ボットが送ったターンは、行為者はセッションを開いた側のままで、両方の id が残る。変わるのは記録だけで、サーバーを呼ぶアカウントは変わらない。
 
-見回り routine (`kind: "look_around"`) の回は読むだけである。例外として、組み込み `werft` サーバーの `propose_task` は Werft の中に作業提案の行を書く (下の組み込み `werft` MCP サーバーの節)。回のターン、その後エージェントが自分で続けるターン、それらのターンが終わったあとエンジンがターンの合間に答えて呼ぶツールのすべてで、サーバーが `readOnlyHint: true` と申告したツールだけを呼べ、管理者が許可した書き込みツールも拒否される (レシートの `blocked_by: "look_around"`)。読むツールかどうかはサーバーが `readOnlyHint` で申告したとおりにだけ判断するため、書き込むツールを読むツールと誤って申告するサーバーは止められない。そのようなサーバーはワークスペースの MCP 登録から外す。組み込みの `github` サーバーも push 要求と PR・ワークフロー・レビューの書き込みを `forbidden` (`details.reason_code: "look_around_reads_only"`) で拒否し、読むツールはそのまま使える。セッションの git 経路が受け取る GitHub トークンは、リポジトリの内容を読む権限 (contents read) だけである。この版で止めるのはこの三つ、つまり MCP の書き込みツール、push 要求、読むだけの git トークンである。許可された外部ホストへのリクエストはまだ読むメソッド (GET・HEAD・OPTIONS) に絞っておらず、後の版で絞る。同じセッションでも人が送ったターンはその人の権限に従う。人、Slack ボット、API key のターンが見回りセッションで始まると、そのセッションはそれ以降、読むだけに限らない通常のセッションになる。セッションのアクティビティに 1 行 (`look_around_interjected`) が残り、レシート `interject_look_around` がその routine と依頼した側の種類を記録する。セッション応答の `reads_only` は、そのセッションが今読むだけかどうかを示す。
+見回り routine (`kind: "look_around"`) の回は読むだけである。例外として、組み込み `werft` サーバーの `propose_task` は Werft の中に作業提案の行を書く (下の組み込み `werft` MCP サーバーの節)。回のターン、その後エージェントが自分で続けるターン、それらのターンが終わったあとエンジンがターンの合間に答えて呼ぶツールのすべてで、サーバーが `readOnlyHint: true` と申告したツールだけを呼べ、管理者が許可した書き込みツールも拒否される (レシートの `blocked_by: "look_around"`)。読むツールかどうかはサーバーが `readOnlyHint` で申告したとおりにだけ判断するため、書き込むツールを読むツールと誤って申告するサーバーは止められない。そのようなサーバーはワークスペースの MCP 登録から外す。組み込みの `github` サーバーも PR・ワークフロー・レビューの書き込みを `forbidden` (`details.reason_code: "look_around_reads_only"`) で拒否し、読むツールはそのまま使える。`git push` も拒否する。セッションの git 経路が受け取る GitHub トークンは、リポジトリの内容を読む権限 (contents read) だけである。この版で止めるのはこの三つ、つまり MCP の書き込みツール、`git push`、読むだけの git トークンである。許可された外部ホストへのリクエストはまだ読むメソッド (GET・HEAD・OPTIONS) に絞っておらず、後の版で絞る。同じセッションでも人が送ったターンはその人の権限に従う。人、Slack ボット、API key のターンが見回りセッションで始まると、そのセッションはそれ以降、読むだけに限らない通常のセッションになる。セッションのアクティビティに 1 行 (`look_around_interjected`) が残り、レシート `interject_look_around` がその routine と依頼した側の種類を記録する。セッション応答の `reads_only` は、そのセッションが今読むだけかどうかを示す。
 
 ### エージェントのアカウント [#workspace-mcp-agent-account]
 
@@ -365,7 +365,7 @@ Slack DM と Web セッションがエージェントのアカウントを使う
 
 問題のあるツール呼び出しをすぐ止めたいときは、状況に応じて 2 つから選ぶ。
 
-1. **新規入力・待機中の承認・自動再開を止める**: エージェント管理者かワークスペースの管理者が呼び出し元制限にツールを追加する。呼び出し元制限を読んで変更する画面は準備中で、それまでは例外としてログインセッションで `GET /v1/agents/{id}/caller-limits` と `PUT /v1/agents/{id}/caller-limits` を呼ぶ。対象者の新規セッション・入力は `403 FORBIDDEN` (`reason_code: caller_limited`) で拒否され、既存の「このセッションで許可」や park 済みターンの許可も再確認なしで拒否される。park 済みターンの再開・push 承認後ターン・復旧 `start_fresh` の再実行ターンも作られず、待機リクエストは `cancelled`、レシートは `FORBIDDEN` で `failed` となり監査記録に残る (時間で park したセッションは手動再開・終了まで維持)。制限を広げると新しいセッションにはすぐ、開始済みのセッションには次のターンから反映される。
+1. **新規入力・待機中の承認・自動再開を止める**: エージェント管理者かワークスペースの管理者が呼び出し元制限にツールを追加する。呼び出し元制限を読んで変更する画面は準備中で、それまでは例外としてログインセッションで `GET /v1/agents/{id}/caller-limits` と `PUT /v1/agents/{id}/caller-limits` を呼ぶ。対象者の新規セッション・入力は `403 FORBIDDEN` (`reason_code: caller_limited`) で拒否され、既存の「このセッションで許可」や park 済みターンの許可も再確認なしで拒否される。park 済みターンの再開・復旧 `start_fresh` の再実行ターンも作られず、待機リクエストは `cancelled`、レシートは `FORBIDDEN` で `failed` となり監査記録に残る (時間で park したセッションは手動再開・終了まで維持)。制限を広げると新しいセッションにはすぐ、開始済みのセッションには次のターンから反映される。
 2. **実行中ターンの無確認呼び出しまで即座に切る**: 呼び出し元制限は開始済みターンで規則により自動許可される呼び出しは止められない。即座に切るには **セッションを終了** (`POST /v1/sessions/{id}/terminate`) で閉じる。
 
 ## 次のステップ
