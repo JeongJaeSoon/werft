@@ -217,15 +217,15 @@ beforeAll(async () => {
         rules: [],
       },
     });
-    const { release } = await post<{ release: { id: string } }>(
-      `/v1/agents/${made.agent.id}/releases`,
+    const { settings } = await post<{ settings: { id: string } }>(
+      `/v1/agents/${made.agent.id}/settings`,
       {
         version_id: made.versions[0]?.id,
         connection_id: connection.id,
       },
     );
     await post(`/v1/agents/${made.agent.id}/activate`, {
-      release_id: release.id,
+      settings_id: settings.id,
       expected_revision: made.agent.activation_revision,
     });
     return { agentId: made.agent.id };

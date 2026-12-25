@@ -136,8 +136,7 @@ kind_console() {
 # has the conversation runtimes run a turn.
 kind_dm_agent() {
   local mode
-  agent="$(kind_console "$1" GET /v1/agents | jq -r --arg r "$KIND_RELEASE_ID" '.. | objects | select(.active_release_id? == $r) | .id')"
-  [[ "$agent" =~ ^[0-9a-f-]{36}$ ]] || fail "the checks' agent was not found: '${agent}'"
+  agent="$KIND_AGENT_ID"
   kind_console "$1" PUT "/v1/agents/${agent}/dm/settings" '{"dm_enabled":true}' >/dev/null
   # On is reached from shadow only.
   for mode in shadow on; do
