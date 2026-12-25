@@ -154,6 +154,7 @@ export {
   insertPrincipalReceipt,
   insertReceipt,
   insertRequestReceipt,
+  insertRequestReceiptAs,
   insertSystemReceipt,
   insertSystemReceiptsFrom,
   insertUnlinkedReceipt,

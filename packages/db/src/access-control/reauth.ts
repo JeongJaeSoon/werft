@@ -57,14 +57,13 @@ export async function reauthMethod(
 /**
  * Why the proof no longer holds; null when it does. Ask with the user row
  * locked (`lockPeople`): a new password and a removed way to sign in wait
- * for that lock, or are seen here. `receiptExists` reads the receipts, which
- * are the sessions' to read: a confirmation with one was used.
+ * for that lock, or are seen here.
  */
-export async function reauthRefusal(
+async function reauthRefusal(
   tx: Database,
   userId: string,
   proof: ReauthProof,
-  receiptExists: (tx: Database, id: string) => Promise<boolean>,
+  receiptExists: ReceiptWrites<never>["receiptExists"],
 ): Promise<ReauthRefusal | null> {
   if (proof.kind === "password") {
     const [user] = await tx
@@ -86,11 +85,44 @@ export async function reauthRefusal(
     : null;
 }
 
+/** The receipts, which are the sessions' to read and write. */
+type ReceiptWrites<Values> = {
+  receiptExists(tx: Database, id: string): Promise<boolean>;
+  insertRequestReceiptAs(
+    tx: Database,
+    id: string,
+    values: Values,
+  ): PromiseLike<unknown>;
+};
+
 /**
- * The id the receipt of an action takes, written in the transaction that
- * asked `reauthRefusal`: a confirmation at the provider is used up by it, and
- * the key refuses a second one that did not wait for the lock.
+ * Does what a person proved themselves for, in the caller's transaction with
+ * their user row locked (`lockPeople`). A confirmation at the provider is used
+ * up by the receipt of what was done, which takes its id: so `act` hands the
+ * receipt back with what it did, and one that says it did nothing leaves the
+ * confirmation to be used. The key refuses a second receipt that did not wait
+ * for the lock.
  */
-export function reauthReceiptId(proof: ReauthProof): string {
-  return proof.kind === "provider" ? proof.confirmationId : randomUUID();
+export async function onceProven<Values, Done, Nothing>(
+  tx: Database,
+  person: { userId: string; proof: ReauthProof },
+  receipts: ReceiptWrites<Values>,
+  act: () => Promise<{ did: Done; receipt: Values } | { didNothing: Nothing }>,
+): Promise<Done | Nothing | { outcome: ReauthRefusal }> {
+  const { userId, proof } = person;
+  const outcome = await reauthRefusal(
+    tx,
+    userId,
+    proof,
+    receipts.receiptExists,
+  );
+  if (outcome) return { outcome };
+  const answer = await act();
+  if ("didNothing" in answer) return answer.didNothing;
+  await receipts.insertRequestReceiptAs(
+    tx,
+    proof.kind === "provider" ? proof.confirmationId : randomUUID(),
+    answer.receipt,
+  );
+  return answer.did;
 }
