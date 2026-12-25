@@ -570,27 +570,26 @@ describe("chatItems for background work stopped while idle", () => {
 test.each([
   [
     "held after repeated server shutdowns",
-    "turn_drain_held",
+    { subtype: "turn_drain_held" },
     "session.event.drainHeld",
   ],
   [
     "started on a new workspace, its last one gone,",
-    "workspace_started_over",
+    { subtype: "workspace_started_over" },
     "session.event.workspaceStartedOver",
   ],
   [
     "started on a new workspace, its checkpoint damaged,",
-    "workspace_started_over",
+    { subtype: "workspace_started_over", checkpoint_damaged: true },
     "session.event.workspaceStartedOver.damaged",
-    { checkpoint_damaged: true },
   ],
-])("a session %s says so as a notice line", (_, subtype, text, said = {}) => {
+])("a session %s says so as a notice line", (_, said, text) => {
   expect(
     chatItems(
       [
         frame("5", "1", "1", {
           event: "system",
-          data: { type: "system", subtype, ...said },
+          data: { type: "system", ...said },
         }),
       ],
       [],
