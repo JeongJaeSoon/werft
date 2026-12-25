@@ -1,5 +1,9 @@
 import { realpathSync } from "node:fs";
-import { WORKSPACE_POLICY, workspaceAskGroups } from "@werft-ai/runtime-core";
+import {
+  refusedReadNames,
+  WORKSPACE_POLICY,
+  workspaceAskGroups,
+} from "@werft-ai/runtime-core";
 
 /**
  * The shared workspace policy (`WORKSPACE_POLICY` in runtime-core) as this
@@ -143,22 +147,7 @@ function splitSecretNamed(
 
 /** The secrets the read patterns name, as paths under a root for `Read`. */
 function secretReadPaths(root: string): string[] {
-  const read = policy.secretRead;
-  const names = [
-    ...policy.secretNameParts.filter(
-      (part) =>
-        part !== refused.envFile &&
-        !read.notAReadName.includes(part) &&
-        !read.extensions.includes(part),
-    ),
-    ...read.extraNames,
-  ].map((name) => `${name}*`);
-  return [
-    refused.envFile,
-    ...refused.envSecretNames,
-    ...names,
-    ...read.extensions.map((extension) => `*${extension}`),
-  ].map((name) => `Read(/${root}/**/${name})`);
+  return refusedReadNames().map((name) => `Read(/${root}/**/${name})`);
 }
 
 /**

@@ -10,6 +10,8 @@ export type SmallCallMessage = {
   content: string;
 };
 
+export type SmallCallAnswerSchema = Readonly<Record<string, unknown>>;
+
 /** Where a small call goes on the proxy's credential listener. */
 export function smallCallUrl(egressUrl: string): string {
   return `${egressUrl.replace(/\/+$/, "")}/provider${SMALL_CALL_PATH}`;
@@ -32,12 +34,21 @@ export function smallCallBody(input: {
   maxTokens: number;
   system: string;
   messages: readonly SmallCallMessage[];
+  /** A JSON schema the provider holds the answer to; unset: none is asked. */
+  answerSchema?: SmallCallAnswerSchema;
 }): string {
   return JSON.stringify({
     model: input.model,
     max_tokens: input.maxTokens,
     system: input.system,
     messages: input.messages,
+    ...(input.answerSchema === undefined
+      ? {}
+      : {
+          output_config: {
+            format: { type: "json_schema", schema: input.answerSchema },
+          },
+        }),
   });
 }
 

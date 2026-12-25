@@ -844,7 +844,7 @@ exports[`tools/list every tool has a description of its fields and an outputSche
     "_meta": {
       "class": "push",
     },
-    "description": "Read where one push stands: the intent (\`intent_status\`, \`intent_refusal\`), the push request (\`push_state\`, and for a \`failed\` one \`push_error\`: its \`refusal\` and a \`message\` saying what to do, with the \`files\` that add the installation's internal registry address for \`internal_registry_address\`) and its pull request stage (\`pull_request_stage\`, \`pull_request_error\`, \`pull_request\`). Give \`push_request_id\` or \`push_intent_id\`, never both; both ids answer the same push once the intent became a push request. \`intent_refusal\` \`turn_ended_without_checkpoint\` means the turn left no checkpoint to push from, as when a git worktree or clone inside the workspace made the checkpoint refuse it; a branch made in the workspace itself with \`git switch -c <branch> <repository_id>/<branch>\` is not refused.",
+    "description": "Read where one push stands: the intent (\`intent_status\`, \`intent_refusal\`), the push request (\`push_state\`, and for a \`failed\` one \`push_error\`: its \`refusal\` and a \`message\` saying what to do, with the \`files\` that add the installation's internal registry address for \`internal_registry_address\`, or the places that hold a secret for \`secret_found\`) and its pull request stage (\`pull_request_stage\`, \`pull_request_error\`, \`pull_request\`). Give \`push_request_id\` or \`push_intent_id\`, never both; both ids answer the same push once the intent became a push request. \`intent_refusal\` \`turn_ended_without_checkpoint\` means the turn left no checkpoint to push from, as when a git worktree or clone inside the workspace made the checkpoint refuse it; a branch made in the workspace itself with \`git switch -c <branch> <repository_id>/<branch>\` is not refused.",
     "inputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false,
@@ -1020,6 +1020,8 @@ exports[`tools/list every tool has a description of its fields and an outputSche
                             "pinned_source_invalid",
                             "preview_role",
                             "internal_registry_address",
+                            "secret_found",
+                            "secret_check_unfinished",
                           ],
                           "type": "string",
                         },
