@@ -692,6 +692,7 @@ describe("telling the giver what came back", () => {
     const [, , declined, ...rest] = await giverTurns();
     expect(rest).toEqual([]);
     expect(declined?.message).toContain("| I cannot open the books.");
+    expect(declined?.message).toContain("still at it (1)");
     expect(declined?.message).not.toContain("Gross or net?");
   });
 
