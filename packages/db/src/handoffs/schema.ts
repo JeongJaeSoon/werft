@@ -85,6 +85,8 @@ export const agentHandoffs = pgTable(
     openedAt: timestamp("opened_at", { withTimezone: true }),
     endedAt: timestamp("ended_at", { withTimezone: true }),
     endReason: text("end_reason").$type<HandoffEndReason>(),
+    // When a turn of the giver took the end, or it was settled that none will.
+    endToldAt: timestamp("end_told_at", { withTimezone: true }),
   },
   (table) => [
     foreignKey({
@@ -109,6 +111,10 @@ export const agentHandoffs = pgTable(
     index("agent_handoffs_open_idx")
       .on(table.state, table.nextOpenAt)
       .where(sql`${table.state} <> 'ended'`),
+    // The ended whose giver has not heard yet, which it reads too.
+    index("agent_handoffs_untold_idx")
+      .on(table.endedAt)
+      .where(sql`${table.state} = 'ended' AND ${table.endToldAt} IS NULL`),
     index("agent_handoffs_giver_idx").on(
       table.workspaceId,
       table.giverAgentId,
@@ -163,7 +169,7 @@ export const agentHandoffs = pgTable(
       sql`CASE ${table.state}
         WHEN 'ended' THEN ${table.endedAt} IS NOT NULL AND ${table.endReason} IS NOT NULL
           AND ${table.endReason} IN (${sqlLiterals(HANDOFF_END_REASON_VALUES)})
-        ELSE ${table.endedAt} IS NULL AND ${table.endReason} IS NULL
+        ELSE num_nonnulls(${table.endedAt}, ${table.endReason}, ${table.endToldAt}) = 0
       END`,
     ),
   ],

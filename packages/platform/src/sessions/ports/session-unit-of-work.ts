@@ -238,6 +238,14 @@ export type EmergencyStoppedRefusal =
 /** The session's agent was deleted: the session is only read from then on. */
 export type AgentDeletedRefusal = { outcome: "agent_deleted" };
 
+/** What came back of a handoff, as its record names it. */
+export type HandedReturn = {
+  id: string;
+  state: string;
+  messageId: string | null;
+  emptied: boolean;
+};
+
 export type AppendMessageInput = {
   principal: Principal;
   wokenBy?: WokenBy;
@@ -284,6 +292,11 @@ export type AppendMessageInput = {
    * other is `handed_work`.
    */
   handoffMessageId?: string;
+  /**
+   * What came back of work this session handed on, each by its record. The
+   * input is refused (`handoff_ended`) when any of it changed since.
+   */
+  handoffReturns?: readonly HandedReturn[];
   // As `AcceptSessionInput.readBefore`.
   readBefore?: unknown;
 };

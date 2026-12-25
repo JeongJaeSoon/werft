@@ -84,7 +84,7 @@ const policy = () =>
     },
   });
 
-const service = () => handoffSessions(db, policy());
+const service = () => handoffSessions(db, { authorization: policy() });
 const pass = () => passOf(db, service()).runOnce();
 const shares = () =>
   createSessionShareService({

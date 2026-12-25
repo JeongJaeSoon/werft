@@ -234,11 +234,11 @@ export function sessionRefusals(
       callerLimitedError(result.dimension),
     preview_refused: previewRefused,
     handed_work: handedWorkError,
-    // Only the opening of handed work meets it, and reads its own record.
+    // Only what carries handoffs on meets it, and reads its own record.
     handoff_ended: () =>
       new SessionServiceError(
         "REQUEST_STALE",
-        "The work this session was to do was stopped or withdrawn before it opened",
+        "The handoff this input comes from has moved on since it was read",
         undefined,
         { reason_code: "handoff_ended" },
       ),

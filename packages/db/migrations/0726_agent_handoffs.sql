@@ -23,6 +23,7 @@ CREATE TABLE "agent_handoffs" (
 	"opened_at" timestamp with time zone,
 	"ended_at" timestamp with time zone,
 	"end_reason" text,
+	"end_told_at" timestamp with time zone,
 	CONSTRAINT "agent_handoffs_receiver_session_uniq" UNIQUE("receiver_session_id"),
 	CONSTRAINT "agent_handoffs_state_check" CHECK ("agent_handoffs"."state" IN ('opening', 'working', 'asking', 'held', 'ended')),
 	CONSTRAINT "agent_handoffs_agents_check" CHECK ("agent_handoffs"."giver_agent_id" <> "agent_handoffs"."receiver_agent_id"),
@@ -43,7 +44,7 @@ CREATE TABLE "agent_handoffs" (
 	CONSTRAINT "agent_handoffs_ended_check" CHECK (CASE "agent_handoffs"."state"
         WHEN 'ended' THEN "agent_handoffs"."ended_at" IS NOT NULL AND "agent_handoffs"."end_reason" IS NOT NULL
           AND "agent_handoffs"."end_reason" IN ('done', 'declined', 'agent_unavailable', 'agent_paused', 'no_budget', 'asker_gone', 'could_not_start', 'failed', 'stopped', 'giver_stopped', 'source_deleted')
-        ELSE "agent_handoffs"."ended_at" IS NULL AND "agent_handoffs"."end_reason" IS NULL
+        ELSE num_nonnulls("agent_handoffs"."ended_at", "agent_handoffs"."end_reason", "agent_handoffs"."end_told_at") = 0
       END)
 );
 --> statement-breakpoint
@@ -78,6 +79,7 @@ CREATE UNIQUE INDEX "agent_handoffs_session_send_uniq" ON "agent_handoffs" USING
 CREATE UNIQUE INDEX "agent_handoffs_turn_send_uniq" ON "agent_handoffs" USING btree ("giver_turn_id","send_key") WHERE "agent_handoffs"."giver_turn_id" IS NOT NULL;--> statement-breakpoint
 CREATE INDEX "agent_handoffs_topic_idx" ON "agent_handoffs" USING btree ("giver_topic_id","created_at");--> statement-breakpoint
 CREATE INDEX "agent_handoffs_open_idx" ON "agent_handoffs" USING btree ("state","next_open_at") WHERE "agent_handoffs"."state" <> 'ended';--> statement-breakpoint
+CREATE INDEX "agent_handoffs_untold_idx" ON "agent_handoffs" USING btree ("ended_at") WHERE "agent_handoffs"."state" = 'ended' AND "agent_handoffs"."end_told_at" IS NULL;--> statement-breakpoint
 CREATE INDEX "agent_handoffs_giver_idx" ON "agent_handoffs" USING btree ("workspace_id","giver_agent_id","created_at");--> statement-breakpoint
 CREATE INDEX "agent_handoffs_receiver_idx" ON "agent_handoffs" USING btree ("workspace_id","receiver_agent_id","created_at");--> statement-breakpoint
 CREATE INDEX "handoff_messages_sources_idx" ON "handoff_messages" USING gin ("sources" jsonb_path_ops) WHERE "handoff_messages"."sources" IS NOT NULL;

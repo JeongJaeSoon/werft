@@ -104,18 +104,19 @@ describe("returnsDue", () => {
     expect(returnsDue([{ ...asked, told: true }, back("working")])).toEqual([]);
   });
 
-  test("what is held wakes no one and keeps the results back", () => {
-    expect(returnsDue([back("held"), back("ended", "done")])).toEqual([]);
+  test("what is held comes once, and keeps the results back", () => {
+    const held = back("held");
+    const done = back("ended", "done");
+    expect(returnsDue([held, done])).toEqual([held.id]);
+    expect(returnsDue([{ ...held, told: true }, done])).toEqual([]);
   });
 
-  test.each(["giver_stopped", "source_deleted"] as const)(
-    "%s is told to no one, and does not hold the others back",
-    (reason) => {
-      const done = back("ended", "done");
-      expect(returnsDue([back("ended", reason)])).toEqual([]);
-      expect(returnsDue([back("ended", reason), done])).toEqual([done.id]);
-    },
-  );
+  test("an end already told does not hold the others back", () => {
+    const done = back("ended", "done");
+    expect(returnsDue([back("ended", "stopped", true), done])).toEqual([
+      done.id,
+    ]);
+  });
 });
 
 describe("handoffTalkVerdict", () => {

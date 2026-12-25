@@ -40,6 +40,7 @@ import {
   type HandoffWorld,
   handIn,
   handoffRow,
+  handoffSessions,
   handoffWorld,
   passOf,
   receiverSessionOf,
@@ -72,6 +73,10 @@ beforeEach(async () => {
 
 const pass = (warnings?: unknown[]) =>
   passOf(db, world.sessions, warnings).runOnce();
+
+/** A pass while the installation has no room for another message. */
+const fullPass = () =>
+  passOf(db, handoffSessions(db, { storageLimitBytes: 0 })).runOnce();
 
 const stands = async (id: HandoffId) => {
   const { state, endReason } = await handoffRow(db, id);
@@ -544,6 +549,241 @@ describe("a question and its answer", () => {
     expect(await stands(id)).toBe("working");
     // Counted anew from what the person wrote.
     expect(await round(5)).toEqual({ outcome: "written", state: "asking" });
+  });
+});
+
+describe("telling the giver what came back", () => {
+  const giverTurns = () => turnsIn(world.giverSessionId);
+  const giverDone = () =>
+    endLastTurn(db, world.giverSessionId, "completed", {
+      result: "I asked for the numbers.",
+    });
+  /** Work handed on by the giver's turn, now over, and taken up. */
+  const handedTwo = async () => {
+    const [sales, costs] = [await handIn(db, world), await handIn(db, world)];
+    await giverDone();
+    await pass();
+    return { sales, costs };
+  };
+  const finish = async (id: HandoffId, result: string) =>
+    endLastTurn(db, await receiverSessionOf(db, id), "completed", { result });
+  const asks = async (
+    id: HandoffId,
+    text: string,
+    key: string = randomUUID(),
+  ) => {
+    const sessionId = await receiverSessionOf(db, id);
+    await storeOf(db).ask(sessionId, { text, key });
+    await endLastTurn(db, sessionId, "completed", { result: "I asked." });
+  };
+
+  test("results come together once all are done, in one turn for the person who asked", async () => {
+    const { sales, costs } = await handedTwo();
+    await finish(sales, "Sales are 1,204.");
+    await pass();
+    await pass();
+    expect(await stands(sales)).toBe("ended: done");
+    expect(await giverTurns()).toHaveLength(1);
+
+    await finish(costs, "Costs are 800.");
+    await Promise.all([pass(), pass(), pass()]);
+    await pass();
+    const [, woken, ...rest] = await giverTurns();
+    expect(rest).toEqual([]);
+    expect(woken?.message).toContain("| Sales are 1,204.");
+    expect(woken?.message).toContain("| Costs are 800.");
+    expect(woken).toMatchObject({
+      status: "queued",
+      requesterKind: "user",
+      requesterId: idOf(world.asker),
+      requesterAuth: {
+        method: "web_session",
+        via: [{ agent_id: world.receiver.agentId }],
+      },
+      // The person did not write it: it neither wakes a pause of theirs nor
+      // starts the count of what the two said over.
+      sentByPerson: false,
+      fromPersonMessage: true,
+      channel: null,
+    });
+  });
+
+  test("nothing comes back while the turn that handed it on still runs", async () => {
+    const id = await handIn(db, world);
+    await pass();
+    await finish(id, "Sales are 1,204.");
+    await pass();
+    expect(await giverTurns()).toHaveLength(1);
+    await giverDone();
+    await pass();
+    expect(await giverTurns()).toHaveLength(2);
+  });
+
+  test("a question and work that cannot be done come at once, the rest once all is over", async () => {
+    const { sales, costs } = await handedTwo();
+    await asks(sales, "Gross or net?");
+    await pass();
+    await pass();
+    expect((await giverTurns()).map(({ message }) => message)).toEqual([
+      expect.anything(),
+      expect.stringContaining("| Gross or net?"),
+    ]);
+    await giverDone();
+    await storeOf(db).decline(await receiverSessionOf(db, costs), {
+      text: "I cannot open the books.",
+      key: "c",
+    });
+    await pass();
+    await pass();
+    const [, , declined, ...rest] = await giverTurns();
+    expect(rest).toEqual([]);
+    expect(declined?.message).toContain("| I cannot open the books.");
+    expect(declined?.message).not.toContain("Gross or net?");
+  });
+
+  test("one held for a person says so once", async () => {
+    const id = await handIn(db, world);
+    await giverDone();
+    await pass();
+    await db.execute(sql`UPDATE agent_handoffs
+      SET state = 'working' WHERE id = ${id}::uuid`);
+    for (const n of [1, 2, 3, 4]) {
+      await asks(id, "Gross or net?", `ask-${n}`);
+      await pass();
+      await giverDone();
+      await storeOf(db).answer(id, {
+        giverAgentId: world.giver.agentId,
+        giver: {
+          at: "session",
+          sessionId: world.giverSessionId,
+          turnSequence: n + 1,
+        },
+        personWroteAt: null,
+        writing: { text: "Net.", key: `answer-${n}` },
+      });
+      await pass();
+    }
+    expect(await stands(id)).toBe("held");
+    await pass();
+    const turnsNow = await giverTurns();
+    expect(turnsNow).toHaveLength(5);
+    expect(turnsNow.at(-1)?.message).toContain("only once the person writes");
+  });
+
+  test("a replica that died after the giver took it repeats nothing", async () => {
+    const id = await handIn(db, world);
+    await giverDone();
+    await pass();
+    await finish(id, "Sales are 1,204.");
+    const dies = {
+      ...world.sessions,
+      appendMessage: async (
+        ...input: Parameters<typeof world.sessions.appendMessage>
+      ) => {
+        await world.sessions.appendMessage(...input);
+        throw new Error("the connection was lost");
+      },
+    };
+    await passOf(db, dies).runOnce();
+    await pass();
+    expect(await giverTurns()).toHaveLength(2);
+  });
+
+  test("what the giver cannot take for now is kept, and comes later", async () => {
+    const id = await handIn(db, world);
+    await giverDone();
+    await pass();
+    await finish(id, "Sales are 1,204.");
+    const giverIs = (admissionState: "paused" | "active") =>
+      db
+        .update(sessions)
+        .set({ admissionState })
+        .where(eq(sessions.id, world.giverSessionId));
+    await giverIs("paused");
+    await pass();
+    expect(await giverTurns()).toHaveLength(1);
+    await giverIs("active");
+    // Refused after its words were read: they are not taken by that.
+    await fullPass();
+    expect(await giverTurns()).toHaveLength(1);
+    await pass();
+    expect(await giverTurns()).toHaveLength(2);
+  });
+
+  test("a person who lost the agent has nothing brought back, and an open question ends", async () => {
+    const { sales, costs } = await handedTwo();
+    await asks(sales, "Gross or net?");
+    await db
+      .update(users)
+      .set({ disabledAt: new Date() })
+      .where(eq(users.id, idOf(world.asker)));
+    await pass();
+    expect(await stands(sales)).toBe("ended: asker_gone");
+    expect(await stands(costs)).toBe("working");
+    await finish(costs, "Costs are 800.");
+    await pass();
+    await pass();
+    expect(await giverTurns()).toHaveLength(1);
+    expect(
+      await storeOf(db).returnsToTell({ limit: 9, lateAfterMs: 1 }),
+    ).toEqual([]);
+  });
+
+  test("words deleted before the giver took them do not reach it", async () => {
+    const id = await handIn(db, world);
+    await giverDone();
+    await pass();
+    await finish(id, "Sales are 1,204.");
+    await storeOf(db).settleEnded(9);
+    const [due] = await storeOf(db).returnsToTell({
+      limit: 9,
+      lateAfterMs: 60_000,
+    });
+    await db
+      .update(handoffMessages)
+      .set({ body: null })
+      .where(eq(handoffMessages.handoffId, id));
+    // One that read the words before they went is refused, and tells nothing.
+    expect(
+      await refusal(
+        world.sessions.appendMessage(world.asker, world.giverSessionId, {
+          idempotencyKey: randomUUID(),
+          body: { message: "stale", mode: "enqueue" },
+          handoffReturns: { back: due?.back ?? [], readBefore: undefined },
+        }),
+      ),
+    ).toBe("handoff_ended");
+    await pass();
+    const [, woken] = await giverTurns();
+    expect(woken?.message).toContain("What it wrote is deleted");
+    expect(woken?.message).not.toContain("1,204");
+  });
+
+  test("another session's returns are not taken", async () => {
+    const id = await handIn(db, world);
+    await giverDone();
+    await pass();
+    await finish(id, "Sales are 1,204.");
+    await storeOf(db).settleEnded(9);
+    const [due] = await storeOf(db).returnsToTell({
+      limit: 9,
+      lateAfterMs: 60_000,
+    });
+    const { session_id } = await world.sessions.createSession(world.asker, {
+      idempotencyKey: randomUUID(),
+      body: { agent_id: world.giver.agentId, message: "Something else." },
+    });
+    expect(
+      await refusal(
+        world.sessions.appendMessage(world.asker, session_id, {
+          idempotencyKey: randomUUID(),
+          body: { message: "not yours", mode: "enqueue" },
+          handoffReturns: { back: due?.back ?? [], readBefore: undefined },
+        }),
+      ),
+    ).toBe("handoff_ended");
+    await pass();
+    expect(await giverTurns()).toHaveLength(2);
   });
 });
 

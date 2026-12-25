@@ -3,6 +3,7 @@ import {
   type HandoffEndReason,
   type HandoffId,
   type HandoffMessageKind,
+  requesterAuthSchema,
 } from "@werft-ai/contracts";
 import {
   type HandoffGiver,
@@ -20,6 +21,14 @@ import { agentHandoffs, handoffMessages, turns } from "../schema.ts";
 
 export type HandoffRow = typeof agentHandoffs.$inferSelect;
 export type HandoffMessageRow = typeof handoffMessages.$inferSelect;
+
+/** The person whose request it all began with; a credential that no longer reads names nobody's. */
+export const askerOf = (
+  row: Pick<HandoffRow, "askedByUserId" | "askedAuth">,
+) => ({
+  userId: row.askedByUserId,
+  auth: requesterAuthSchema.safeParse(row.askedAuth).data ?? null,
+});
 
 type HandoffKey =
   | { id: HandoffId }
@@ -65,7 +74,11 @@ export async function moveHandoff(
       state: to.state,
       nextOpenAt: null,
       ...(to.state === "ended"
-        ? { endedAt: DB_NOW, endReason: to.reason }
+        ? {
+            endedAt: DB_NOW,
+            endReason: to.reason,
+            endToldAt: to.reason === "giver_stopped" ? DB_NOW : null,
+          }
         : {}),
       ...(to.state === "working" && to.receiverSessionId !== undefined
         ? { receiverSessionId: to.receiverSessionId, openedAt: DB_NOW }

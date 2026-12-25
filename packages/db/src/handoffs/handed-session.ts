@@ -1,26 +1,24 @@
-import {
-  type HandoffId,
-  type RequesterAuth,
-  requesterAuthSchema,
-  type SessionId,
-} from "@werft-ai/contracts";
-import { textAuthorsOf } from "@werft-ai/platform";
+import type { HandoffId, SessionId } from "@werft-ai/contracts";
+import { type HandoffReturnRef, textAuthorsOf } from "@werft-ai/platform";
 import type { HandedSessionParticipation } from "../sessions/index.ts";
 import {
+  markTold,
+  type UntoldReturn,
+  untoldReturn,
+} from "./handoff-returns.ts";
+import {
+  askerOf,
   lockHandoff,
   markTaken,
   moveHandoff,
+  onceEachAuthor,
   untakenMessage,
 } from "./handoff-rows.ts";
 
-/** The credential as kept; one that no longer reads names nobody's. */
-const authOf = (stored: unknown): RequesterAuth | null =>
-  requesterAuthSchema.safeParse(stored).data ?? null;
-
 /**
- * What a handoff answers the acceptance of its session's input: the input
+ * What a handoff answers the acceptance of its sessions' inputs: the input
  * and the handoff's move commit together, so a session is opened, and an
- * answer taken, once.
+ * answer or what came back taken, once.
  */
 export const handedSessions: HandedSessionParticipation = {
   async take(tx, { workspaceId, handoffId }) {
@@ -32,7 +30,8 @@ export const handedSessions: HandedSessionParticipation = {
     const request = await untakenMessage(tx, id, "request");
     if (request?.body == null) return null;
     return {
-      requesterAuth: authOf(handoff.askedAuth),
+      requesterAuth: askerOf(handoff).auth,
+      viaAgentIds: [handoff.giverAgentId],
       textAuthors: textAuthorsOf(request.textAuthors),
       byAgentId: handoff.giverAgentId,
       fromSessionId: handoff.giverSessionId,
@@ -60,11 +59,41 @@ export const handedSessions: HandedSessionParticipation = {
     if (handoff?.state !== "asking" && handoff?.state !== "held") return null;
     const answer = await untakenMessage(tx, handoff.id, "answer");
     if (answer?.id !== messageId || answer.body === null) return null;
-    await moveHandoff(tx, handoff, { state: "working" });
-    await markTaken(tx, answer);
     return {
-      requesterAuth: authOf(handoff.askedAuth),
+      requesterAuth: askerOf(handoff).auth,
+      viaAgentIds: [handoff.giverAgentId],
       textAuthors: textAuthorsOf(answer.textAuthors),
+      async taken() {
+        await moveHandoff(tx, handoff, { state: "working" });
+        await markTaken(tx, answer);
+      },
+    };
+  },
+
+  async returned(tx, { sessionId, returns }) {
+    // In one order, as whoever else holds several of them takes them.
+    const refs = [...(returns as readonly HandoffReturnRef[])].sort((a, b) =>
+      a.id < b.id ? -1 : 1,
+    );
+    const back: UntoldReturn[] = [];
+    for (const ref of refs) {
+      const one = await untoldReturn(tx, ref);
+      if (one?.handoff.giverSessionId !== sessionId) return null;
+      back.push(one);
+    }
+    const [first] = back;
+    if (first === undefined) return null;
+    return {
+      requesterAuth: askerOf(first.handoff).auth,
+      viaAgentIds: [
+        ...new Set(back.map(({ handoff }) => handoff.receiverAgentId)),
+      ],
+      textAuthors: onceEachAuthor(
+        back.flatMap(({ word }) => textAuthorsOf(word?.textAuthors ?? null)),
+      ),
+      async taken() {
+        for (const one of back) await markTold(tx, one);
+      },
     };
   },
 };

@@ -86,6 +86,38 @@ export type HandoffAnswer = {
   late: boolean;
 };
 
+/** What came back of one handoff, as the giver is told of it once. */
+export type HandoffReturnRef = {
+  id: HandoffId;
+  state: "asking" | "held" | "ended";
+  /** What the receiver wrote with it; null for an end that says no word. */
+  messageId: string | null;
+  /** What the message was written from is deleted, and its words with it. */
+  emptied: boolean;
+};
+
+export type HandoffBack = HandoffReturnRef & {
+  title: string | null;
+  receiverAgentName: string | null;
+  endReason: HandoffEndReason | null;
+  /** Null without a message, and for an emptied one. */
+  text: string | null;
+  sources: unknown;
+};
+
+/** What wakes the turn's giver now, of all the handoffs that turn made. */
+export type HandoffReturns = {
+  workspaceId: string;
+  sessionId: SessionId;
+  asker: HandoffAsker;
+  /** At least one. */
+  back: HandoffBack[];
+  /** How many of that turn's handoffs still go on, those in `back` aside. */
+  goingOn: number;
+  /** They have waited so long that no more tries are made. */
+  late: boolean;
+};
+
 /** What a writing did. `not_open`: the handoff waits for no such word now. */
 export type HandoffWritten =
   | { outcome: "written"; state: HandoffState }
@@ -120,6 +152,23 @@ export interface HandoffStore {
    * work's result, or why there is none.
    */
   settleEnded(limit: number): Promise<HandoffId[]>;
+  /**
+   * What came back to sessions that no turn of theirs has taken, once the
+   * turn that handed it on is over and the session takes input; by turn, as
+   * `returnsDue` says. `late` once the oldest is older than `lateAfterMs`.
+   */
+  returnsToTell(input: {
+    limit: number;
+    lateAfterMs: number;
+  }): Promise<HandoffReturns[]>;
+  /**
+   * The giver will not take these: an end counts as told, and work that
+   * waits for its word ends with `reason`.
+   */
+  giveUpReturns(
+    back: readonly HandoffReturnRef[],
+    reason: HandoffEndReason,
+  ): Promise<void>;
   /** The receiver asks the giver something, from the turn it runs. */
   ask(sessionId: SessionId, writing: HandoffWriting): Promise<HandoffWritten>;
   /** The receiver says it cannot do the work. */

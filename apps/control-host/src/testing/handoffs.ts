@@ -57,12 +57,12 @@ async function agentIn(db: Database, workspaceId: string) {
 
 export function handoffSessions(
   db: Database,
-  authorization = databasePolicy(db),
+  { storageLimitBytes = 1e15, authorization = databasePolicy(db) } = {},
 ): SessionService {
   return createSessionService({
     place: { observe: async () => {} },
     limits: {
-      storageLimitBytes: 1e15,
+      storageLimitBytes,
       sessionCostLimitUsd: 1_000,
       sessionTokenLimit: null,
     },

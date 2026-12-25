@@ -153,8 +153,9 @@ import {
   pageTurnRowId,
 } from "./event-page.ts";
 import {
-  type HandedInput,
+  agentsWords,
   type HandedSessionParticipation,
+  passedThrough,
   withoutHandedWork,
 } from "./handed-participation.ts";
 import { acceptanceTransaction, admitInput } from "./input-limits.ts";
@@ -366,13 +367,6 @@ async function insertQueuedTurn(
     payload: { message: input.message },
   });
 }
-
-/** The credential of someone whose request `agentId` handed on, with that agent. */
-const passedThrough = (
-  { requesterAuth }: HandedInput,
-  agentId: string | null,
-): RequesterAuth | null =>
-  requesterAuth && { ...requesterAuth, via: [{ agent_id: agentId }] };
 
 const withAuthors = (
   given: TurnGiven,
@@ -679,7 +673,7 @@ export function createPostgresSessionUnitOfWork(
             agentId: limitedAgentId,
           })),
           ...(handed && {
-            requesterAuth: passedThrough(handed, handed.byAgentId),
+            requesterAuth: passedThrough(handed),
           }),
           ...callerRecord(callerLimit, input.callerSubject),
           given: withAuthors(
@@ -1039,13 +1033,7 @@ export function createPostgresSessionUnitOfWork(
               });
         if ("outcome" in lost) return lost;
         const { message } = lost;
-        const answer =
-          input.handoffMessageId === undefined
-            ? undefined
-            : await handedWork.answered(tx, {
-                sessionId,
-                messageId: input.handoffMessageId,
-              });
+        const answer = await agentsWords(tx, handedWork, sessionId, input);
         if (answer === null) return { outcome: "handoff_ended" };
         // The sources the turn would carry, its own and those of the turns
         // before it; one of them gone refuses it.
@@ -1094,7 +1082,7 @@ export function createPostgresSessionUnitOfWork(
                   agentId: limitedAgentId,
                 })),
                 ...(answer && {
-                  requesterAuth: passedThrough(answer, session.handedByAgentId),
+                  requesterAuth: passedThrough(answer),
                 }),
                 ...callerRecord(senderLimit, input.callerSubject),
               }
@@ -1110,6 +1098,7 @@ export function createPostgresSessionUnitOfWork(
                 })),
               }),
         });
+        await answer?.taken();
         if (platform === undefined) {
           const releaseId = session.agentReleaseId;
           await participation.takeInput(tx, {

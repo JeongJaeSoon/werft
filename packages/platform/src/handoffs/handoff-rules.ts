@@ -61,37 +61,29 @@ export function handOffRefusal(turn: HandingTurn): HandOffRefusal | null {
   return null;
 }
 
-/** An end the giver is not told of: it stopped, or what it asked is deleted. */
-const SILENT_ENDS: ReadonlySet<HandoffEndReason> = new Set([
-  "giver_stopped",
-  "source_deleted",
-]);
-
 /** One handoff of those a turn made, as what came back is judged. */
 export type HandoffReturn = {
   id: HandoffId;
   state: HandoffState;
   endReason: HandoffEndReason | null;
-  /** What came back last has woken the giver, or been read by a turn of it. */
+  /** A turn of the giver took what came back last, or none ever will. */
   told: boolean;
 };
 
 /**
  * Which of the handoffs one turn made wake their giver now: a question and
- * an end with no result at once, results together once none is open. What is
- * held waits for a person, and keeps the results of the others back.
+ * an end with no result at once, results together once none is open. One that
+ * is held wakes it once too, to ask the person it waits for.
  */
 export function returnsDue(made: readonly HandoffReturn[]): HandoffId[] {
-  const untold = made.filter(
-    ({ told, endReason }) =>
-      !told && !(endReason !== null && SILENT_ENDS.has(endReason)),
-  );
   const allEnded = made.every(({ state }) => state === "ended");
-  return untold
+  return made
     .filter(
-      ({ state, endReason }) =>
-        state === "asking" ||
-        (state === "ended" && (allEnded || endReason !== "done")),
+      ({ told, state, endReason }) =>
+        !told &&
+        (state === "asking" ||
+          state === "held" ||
+          (state === "ended" && (allEnded || endReason !== "done"))),
     )
     .map(({ id }) => id);
 }

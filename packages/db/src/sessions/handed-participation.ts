@@ -1,14 +1,26 @@
 import type { RequesterAuth } from "@werft-ai/contracts";
-import type { TextAuthor } from "@werft-ai/platform";
+import type {
+  AppendMessageInput,
+  HandedReturn,
+  TextAuthor,
+} from "@werft-ai/platform";
 import type { Database } from "../queries.ts";
 
-/** What a turn that does handed work is stored with, as its handoff says. */
+/** What a turn that takes another agent's words is stored with. */
 export type HandedInput = {
   /** The credential the person whose request it all began with came in on. */
   requesterAuth: RequesterAuth | null;
-  /** Who wrote what the giver's turn read before it wrote. */
+  /** The agents whose words it takes. */
+  viaAgentIds: string[];
+  /** Who wrote what those agents' turns read before they wrote. */
   textAuthors: TextAuthor[];
 };
+
+/**
+ * Words the session's next turn takes. `taken` records that it did, once the
+ * turn is stored: an input refused after they were read leaves them to take.
+ */
+export type HandedWords = HandedInput & { taken(): Promise<void> };
 
 export type HandedStart = HandedInput & {
   byAgentId: string;
@@ -43,8 +55,41 @@ export type HandedSessionParticipation = {
   answered(
     tx: Database,
     input: { sessionId: string; messageId: string },
-  ): Promise<HandedInput | null>;
+  ): Promise<HandedWords | null>;
+  /**
+   * What came back goes into the session that handed the work on, whose row
+   * is held; null when any of it changed or was told since it was read.
+   */
+  returned(
+    tx: Database,
+    input: { sessionId: string; returns: readonly HandedReturn[] },
+  ): Promise<HandedWords | null>;
 };
+
+/** The words of another agent's an input is; undefined for any other input. */
+export async function agentsWords(
+  tx: Database,
+  handedWork: HandedSessionParticipation,
+  sessionId: string,
+  input: Pick<AppendMessageInput, "handoffMessageId" | "handoffReturns">,
+): Promise<HandedWords | null | undefined> {
+  if (input.handoffMessageId !== undefined) {
+    const messageId = input.handoffMessageId;
+    return handedWork.answered(tx, { sessionId, messageId });
+  }
+  if (input.handoffReturns === undefined) return undefined;
+  return handedWork.returned(tx, { sessionId, returns: input.handoffReturns });
+}
+
+/** The credential of someone whose request came through other agents, with those. */
+export const passedThrough = ({
+  requesterAuth,
+  viaAgentIds,
+}: HandedInput): RequesterAuth | null =>
+  requesterAuth && {
+    ...requesterAuth,
+    via: viaAgentIds.map((agent_id) => ({ agent_id })),
+  };
 
 const needsPart = async (): Promise<never> => {
   throw new Error("handed work needs its own part in the acceptance");
@@ -55,4 +100,5 @@ export const withoutHandedWork: HandedSessionParticipation = {
   take: needsPart,
   opened: needsPart,
   answered: needsPart,
+  returned: needsPart,
 };

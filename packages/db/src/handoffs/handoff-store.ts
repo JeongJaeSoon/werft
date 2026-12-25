@@ -1,9 +1,8 @@
 import { randomUUID } from "node:crypto";
-import {
-  type HandoffId,
-  type HandoffMessageKind,
-  requesterAuthSchema,
-  type SessionId,
+import type {
+  HandoffId,
+  HandoffMessageKind,
+  SessionId,
 } from "@werft-ai/contracts";
 import type {
   HandoffAnswer,
@@ -21,8 +20,10 @@ import {
   type SessionGoesOn,
   settleHandoff,
 } from "./handoff-ends.ts";
+import { giveUpReturn, returnsToTell } from "./handoff-returns.ts";
 import {
   alreadyWritten,
+  askerOf,
   type HandoffRow,
   lockHandoff,
   moveHandoff,
@@ -34,11 +35,6 @@ import {
 import { talkVerdict } from "./handoff-talk.ts";
 
 const NOT_OPEN: HandoffWritten = { outcome: "not_open" };
-
-const askerOf = (row: Pick<HandoffRow, "askedByUserId" | "askedAuth">) => ({
-  userId: row.askedByUserId,
-  auth: requesterAuthSchema.safeParse(row.askedAuth).data ?? null,
-});
 
 const giverName = sql<
   string | null
@@ -290,6 +286,14 @@ export function createPostgresHandoffStore(
         }
       }
       return settled;
+    },
+
+    returnsToTell: (input) => returnsToTell(db, input),
+
+    async giveUpReturns(back, reason) {
+      for (const ref of back) {
+        await db.transaction((tx) => giveUpReturn(tx, ref, reason));
+      }
     },
 
     ask: (sessionId, writing) =>

@@ -1,5 +1,5 @@
 {
-  "id": "38145986-bfc8-4313-acac-2dec931fb2ae",
+  "id": "5570b38c-95cc-4b5b-8c50-a42261ec1a92",
   "prevId": "39236fa1-e2c9-4960-a987-beb34929733d",
   "version": "7",
   "dialect": "postgresql",
@@ -16075,6 +16075,12 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
+        },
+        "end_told_at": {
+          "name": "end_told_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -16167,6 +16173,22 @@
           ],
           "isUnique": false,
           "where": "\"agent_handoffs\".\"state\" <> 'ended'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "agent_handoffs_untold_idx": {
+          "name": "agent_handoffs_untold_idx",
+          "columns": [
+            {
+              "expression": "ended_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"agent_handoffs\".\"state\" = 'ended' AND \"agent_handoffs\".\"end_told_at\" IS NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -16343,7 +16365,7 @@
         },
         "agent_handoffs_ended_check": {
           "name": "agent_handoffs_ended_check",
-          "value": "CASE \"agent_handoffs\".\"state\"\n        WHEN 'ended' THEN \"agent_handoffs\".\"ended_at\" IS NOT NULL AND \"agent_handoffs\".\"end_reason\" IS NOT NULL\n          AND \"agent_handoffs\".\"end_reason\" IN ('done', 'declined', 'agent_unavailable', 'agent_paused', 'no_budget', 'asker_gone', 'could_not_start', 'failed', 'stopped', 'giver_stopped', 'source_deleted')\n        ELSE \"agent_handoffs\".\"ended_at\" IS NULL AND \"agent_handoffs\".\"end_reason\" IS NULL\n      END"
+          "value": "CASE \"agent_handoffs\".\"state\"\n        WHEN 'ended' THEN \"agent_handoffs\".\"ended_at\" IS NOT NULL AND \"agent_handoffs\".\"end_reason\" IS NOT NULL\n          AND \"agent_handoffs\".\"end_reason\" IN ('done', 'declined', 'agent_unavailable', 'agent_paused', 'no_budget', 'asker_gone', 'could_not_start', 'failed', 'stopped', 'giver_stopped', 'source_deleted')\n        ELSE num_nonnulls(\"agent_handoffs\".\"ended_at\", \"agent_handoffs\".\"end_reason\", \"agent_handoffs\".\"end_told_at\") = 0\n      END"
         }
       },
       "isRLSEnabled": false

@@ -56,6 +56,7 @@ const PERSON_METHODS: ReadonlySet<unknown> = new Set([
  * the person, since a turn that then runs long counts as long work anyway.
  * Nor is an input handed on: a conversation turn hands it to this session,
  * or opens the task it starts. The person wrote it, but not to this session.
+ * What passed through another agent (`via`) is that agent's own writing.
  */
 export function personTurn(input: {
   requesterKind?: string | null;
@@ -64,6 +65,15 @@ export function personTurn(input: {
 }): boolean {
   const auth = input.requesterAuth;
   if (input.handedOn === true || input.requesterKind !== "user") return false;
+  return !throughAgent(auth) && isPersonsCredential(auth);
+}
+
+const throughAgent = (auth: unknown): boolean => {
+  const via = (auth as { via?: unknown } | null | undefined)?.via;
+  return Array.isArray(via) && via.length > 0;
+};
+
+function isPersonsCredential(auth: unknown): boolean {
   if (typeof auth !== "object" || auth === null) return false;
   const { method, carried_from: carried } = auth as {
     method?: unknown;
@@ -76,7 +86,8 @@ export function personTurn(input: {
  * What a new turn stores of the person behind its input: `sentByPerson`
  * (personTurn), and `fromPersonMessage`, an input handed on from a person's
  * own message. Only a person's mention or DM hands one on: the agent's own
- * conversation turns have no requester and may only answer. Such a turn
+ * conversation turns have no requester and may only answer. What another
+ * agent hands on for the person, or answers, is one too. Such a turn
  * waits in line as the session's work, but its model calls are the person's
  * to wait on (providerCallGrade).
  */
@@ -88,7 +99,9 @@ export function turnPersonFlags(input: {
   return {
     sentByPerson: personTurn(input),
     fromPersonMessage:
-      input.handedOn && personTurn({ ...input, handedOn: false }),
+      input.requesterKind === "user" &&
+      (input.handedOn || throughAgent(input.requesterAuth)) &&
+      isPersonsCredential(input.requesterAuth),
   };
 }
 
