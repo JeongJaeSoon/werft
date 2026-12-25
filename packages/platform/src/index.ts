@@ -154,6 +154,7 @@ export * from "./catalog/ports/catalog-repository-store.ts";
 export * from "./conversations/ports/channel-summary-store.ts";
 export * from "./conversations/agent-words.ts";
 export * from "./conversations/context-assembler.ts";
+export { dataBlock } from "./conversations/data-block.ts";
 export * from "./conversations/conversation-call-executor.ts";
 export * from "./conversations/conversation-call-gates.ts";
 export * from "./conversations/conversation-call-limits.ts";

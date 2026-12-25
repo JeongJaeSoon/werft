@@ -111,6 +111,7 @@ import { slackSessionPurgeParticipation } from "./surface/session-purge-particip
 import { slackSessionPlaceParticipation } from "./surface/session-slack-place.ts";
 import { createPostgresChannelMemberStore as createChannelMemberStoreWith } from "./surface/slack-channel-members.ts";
 import { authorsToAsk } from "./surface/slack-post-authors.ts";
+import { threadPostsParticipation } from "./surface/thread-post-words.ts";
 import { slackWaitNotices, tellNoWaitInDm } from "./surface/wait-notices.ts";
 import {
   cancelSessionWaits,
@@ -688,6 +689,7 @@ export const createPostgresSessionControl = (
 const workerSources = {
   ...sessionSources,
   ...slackSessionPlaceParticipation,
+  ...threadPostsParticipation,
   ...routineCutTurnRequester,
   ...slackAskerKind,
   notices: slackSessionThreadNotices,
