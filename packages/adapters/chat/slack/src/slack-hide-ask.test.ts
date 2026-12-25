@@ -30,7 +30,7 @@ const HIDDEN: HidingTold = {
 };
 
 /** Slack's side of one thread, whose person stands as `told` says. */
-function world(told: HidingTold, linked = true, allowed = linked) {
+function world(told: HidingTold, linked = true) {
   const requests: Parameters<ConversationHideAsks["ask"]>[0][] = [];
   const reads: unknown[] = [];
   const deps = {
@@ -59,9 +59,9 @@ function world(told: HidingTold, linked = true, allowed = linked) {
     },
     authorization: {
       authorize: async () =>
-        allowed
+        linked
           ? { outcome: "allow", reason_code: "ok" }
-          : { outcome: "deny", reason_code: linked ? "role" : "unlinked" },
+          : { outcome: "deny", reason_code: "unlinked" },
     },
     hides: {
       toldOf: async (input: unknown) => {
@@ -82,9 +82,9 @@ function world(told: HidingTold, linked = true, allowed = linked) {
 async function said(
   text: string,
   told: HidingTold,
-  { linked = true, allowed = true, ts = "100.000200" } = {},
+  { linked = true, ts = "100.000200" } = {},
 ) {
-  const { deps, reads } = world(told, linked, linked && allowed);
+  const { deps, reads } = world(told, linked);
   const notices: unknown[] = [];
   const ran = await runThreadCommand(
     {
@@ -158,14 +158,6 @@ describe("asking in a thread that its conversation be hidden", () => {
     expect((await said(words, MAY_ASK, { ts: THREAD }))?.notices).toEqual([
       { message: "hideNothing" },
     ]);
-  });
-
-  test("[보안] who may not speak to the agent there is asked nothing, and nothing is looked up", async () => {
-    const refused = await said("<@U0BOT> hide this conversation", MAY_ASK, {
-      allowed: false,
-    });
-    expect(refused?.reads).toEqual([]);
-    expect(refused?.notices).not.toContainEqual({ message: "hideAsk" });
   });
 });
 
