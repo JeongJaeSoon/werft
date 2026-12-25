@@ -60,6 +60,7 @@ scrape ごとに DB を読んで集計します。scrape 間隔を短くする�
 | `werft_worker_startups_total` | counter | `start_kind` | エンジンの最初の応答まで進んだ worker の起動数を、作業フォルダの見つけ方別に。`restore`（チェックポイントから復元）、`clone`（新しく取得）、`reuse`（volume の checkout をそのまま使用。印が一致して復元しなかった起動を含む）、`recreate`（このセッションの壊れた checkout を取り直し）、`init`（リポジトリのないセッションの空の git）、`keep`（そのセッション自身の git） |
 | `werft_worker_startup_duration_seconds` | histogram | `phase`、`start_kind`、`le` | 上の起動の段階別の時間。`launch`（スロット確保から worker の claim まで、DB の時計）、`workspace`（作業フォルダの準備から復元と追加リポジトリまで）、`engine`（そこからエンジンの最初の応答まで）。bucket 0.5、1、2.5、5、10、20、30、60、120、300 秒 |
 | `werft_sessions_waiting_for_capacity` | gauge | なし | worker Pod は起動したが入れる node がなく、開始を待っているセッション数。Kubernetes が Pod を `Unschedulable` とした場合です。Docker では、daemon が `EXECUTION_NETWORK_LIMIT` 個の worker ネットワークを抱えていて worker を作れないセッションも含みます |
+| `werft_sessions_unsaved` | gauge | `reason` | 実行枠を持つセッションのうち、前回の保存が失敗したものの数。`background_writer` はバックグラウンド作業が終われば解消します。それ以外の値が 0 より大きいままなら、そのセッションの worker が止まるときに失われる作業があります（[保存できない worker](/run-server/self-hosting/capacity)） |
 | `werft_seat_handover_requested_total` | counter | なし | スロットがすべて埋まっているとき、待っているターン（人のものかルーチンのもの）にスロットを渡すためにバックグラウンド作業を止めるよう伝えた idle worker の数。launch ごとに 1 回数えます。この値から `werft_seat_handover_duration_seconds_count` を引くと、伝えられてもスロットを保持した worker（checkpoint の保存失敗、または止めない設定で起動した worker）と、まだ停止中の worker の数になります。スロットを保持した worker は、それぞれログに `worker.handover.kept` を 1 行残します（`metric: seat_handover_kept_total`、`reason` は `capture_failed` か `not_stopped`、保存が拒否された理由は `capture_refused`） |
 | `werft_seat_handover_duration_seconds` | histogram | `le` | 上記 worker のうちスロットを手放したものについて、scheduler の要求からスロットが戻るまでの時間。bucket は 5、15、30、60、120、300 秒 |
 | `werft_seat_handover_late_total` | counter | なし | スロットを手放した上記 worker のうち、伝えられてから 120 秒を過ぎてスロットが戻った数。scheduler は 120 秒を過ぎるとそのスロットを戻ってくるものとして数えず、同じターンのために次の worker に求めます |
@@ -177,7 +178,8 @@ chart はアラートルールを含みません。Prometheus ルールの例は
 
 | `metric` | 記録する側 | 値 | 分けて見るフィールド |
 |---|---|---|---|
-| `worker_stops_total` | worker | attempt が終わるときに `1` | `kind`、`cause`（`drain_signal` は終了シグナル、`drain_requested` はサーバーがこれ以上入力を渡さない場合、`budget_exceeded` は費用・トークンの予算、それ以外は `kind` と同じ） |
+| `worker_stops_total` | worker | attempt が終わるときに `1` | `kind`、`cause`（`drain_signal` は終了シグナル、`drain_requested` はサーバーがこれ以上入力を渡さない場合、`budget_exceeded` は費用・トークンの予算、`unsaved` は最後まで保存できずに止まった場合、それ以外は `kind` と同じ） |
+| `unsaved_releases_total` | control-host | 保存できずに止まった worker のセッションを、最後の checkpoint から続けさせるときに `1` | `reason`（`werft_sessions_unsaved` と同じ値） |
 | `drain_capture_owed_seconds` | worker | 終了時に残っていた checkpoint の保存にかかった秒数 | `result`（`captured`、`budget_spent`、`failed`）、`asked_by`（`signal`、`gateway`）、`capture_seconds` |
 | `budget_capture_owed_seconds` | worker | 予算を使い切って終了するときの保存にかかった秒数 | `result`（`captured`、`failed`） |
 | `workspace_reuse_declined` | worker | 残った作業フォルダーを使うよう渡されたが復元し直したときに `1` | `reason`（下表） |

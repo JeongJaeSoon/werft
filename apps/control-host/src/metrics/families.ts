@@ -405,6 +405,15 @@ export function metricFamilies(snapshot: PlatformMetricsSnapshot): Family[] {
       samples: [{ labels: {}, value: snapshot.waitingForCapacity }],
     },
     {
+      name: "sessions_unsaved",
+      type: "gauge",
+      help: "Sessions that hold a worker slot and whose last checkpoint attempt failed, by reason. background_writer ends with the background work; any other that stays above 0 is work that is lost if its worker goes.",
+      samples: snapshot.unsavedSessions.map((row) => ({
+        labels: { reason: row.reason },
+        value: row.count,
+      })),
+    },
+    {
       name: "held_replies_unanswered",
       type: "gauge",
       help: "Slack replies held for their work's judgment that M1 spoke to and nothing answers ten minutes on, by post: no unasked turn, no session turn.",
