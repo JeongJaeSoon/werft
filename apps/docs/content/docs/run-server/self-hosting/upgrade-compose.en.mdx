@@ -154,7 +154,7 @@ From this release migrate no longer carries in `SSE_REPLAY_MAX_BYTES`, `TRACE_CO
 - **Change programs that call the API.** A program that creates sessions sends `agent_id`. Responses carry the earlier names beside the new ones in this release only. The changed names are in the [CHANGELOG](https://github.com/JeongJaeSoon/werft/blob/main/CHANGELOG.md).
 - `GET` and `PUT /v1/teams/{team_id}/budget-limit` are gone. Budgets are set per agent ([Agent monthly budget](/usage-and-limits)).
 - With `max_connections` above 100, the api may open more DB connections than before under load. If another app uses the same DB server, check the [formula for the api pool](/run-server/self-hosting/reference/database) first.
-- There is one migration, `0726`. It writes 0 into agent budgets that had no cost and keeps them from being empty again. Earlier releases read an empty budget as 0, so no running agent changes.
+- The migration `budget_limits_agent_cost` writes 0 into agent budgets that had no cost and keeps them from being empty again. Earlier releases read an empty budget as 0, so no running agent changes.
 - You can roll back to `v0.6.19`. Before you do, put programs that read only the new names back on the earlier ones.
 
 <a id="v0618-다음-판으로-올릴-때" />

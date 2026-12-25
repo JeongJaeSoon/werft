@@ -150,7 +150,7 @@ SDK가 올라가면 이미지의 런타임 버전이 바뀐다. 새 세션은 �
 - **API를 부르는 프로그램을 고친다.** 세션을 만드는 프로그램은 `agent_id`를 보낸다. 응답에는 이 릴리스 동안만 앞선 이름이 함께 온다. 바뀐 이름은 [CHANGELOG](https://github.com/JeongJaeSoon/werft/blob/main/CHANGELOG.md)에 있다.
 - `GET`·`PUT /v1/teams/{team_id}/budget-limit`이 없어진다. 예산은 에이전트마다 정한다([에이전트 월 예산](/usage-and-limits)).
 - `max_connections`가 100보다 크면 몰릴 때 api가 여는 DB 연결이 전보다 늘 수 있다. DB 서버를 다른 앱과 함께 쓰면 먼저 [api 풀의 식](/run-server/self-hosting/reference/database)을 확인한다.
-- migration은 `0726` 하나다. 비용이 비어 있던 에이전트 예산을 0으로 적고, 다시 비우지 못하게 한다. 앞선 판도 빈 예산을 0으로 읽었으므로 도는 에이전트는 바뀌지 않는다.
+- migration `budget_limits_agent_cost`가 비용이 비어 있던 에이전트 예산을 0으로 적고, 다시 비우지 못하게 한다. 앞선 판도 빈 예산을 0으로 읽었으므로 도는 에이전트는 바뀌지 않는다.
 - `v0.6.19`로 되돌릴 수 있다. 되돌리기 전에 새 이름만 읽는 프로그램을 앞선 이름으로 고친다.
 
 ### `v0.6.18` 다음 판으로 올릴 때
