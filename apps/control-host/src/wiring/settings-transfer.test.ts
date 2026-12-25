@@ -35,6 +35,7 @@ import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { egressDestinationServiceOf } from "../api/egress/egress-destination-routes.ts";
 import { SETTING_SECTIONS, TRANSFER_DEFINITIONS } from "./settings.ts";
+import { wireSettingsTransfer } from "./settings-transfer.ts";
 
 type Installation = Awaited<ReturnType<typeof installation>>;
 type Document = Record<string, unknown>;
@@ -132,6 +133,7 @@ async function installation(
     admin,
     owner,
     workspaceId,
+    authorization,
     settings,
     judged,
     statements,
@@ -749,6 +751,40 @@ describe("an import", () => {
       ["github_packages_allowlist", "missing_ref"],
       ["github_repository_ceiling", "missing_ref"],
       ["no_such_setting", "unknown"],
+    ]);
+  });
+
+  test("without an object store the audit export is left out, and nothing else", async () => {
+    const file = {
+      version: 2,
+      settings: { audit_export_enabled: true, session_token_limit: 5 },
+    };
+    const planWith = async (objectStoreUrl: string | null) =>
+      planOf(
+        {
+          ...target,
+          settings: wireSettingsTransfer({
+            db: target.db,
+            authorization: target.authorization,
+            store: createPostgresSettingsDocumentStore(target.db),
+            reread: async () => {},
+            network,
+            objectStoreUrl,
+          }),
+        },
+        target.owner,
+        file,
+      );
+    const none = await planWith(null);
+    expect(names(none.add)).toEqual(["setting:session_token_limit"]);
+    expect(none.leave.map(({ id, reason }) => [id, reason])).toEqual([
+      ["audit_export_enabled", "unknown"],
+    ]);
+    const some = await planWith("https://objects.example.com");
+    expect(some.leave).toEqual([]);
+    expect(names(some.add).sort()).toEqual([
+      "setting:audit_export_enabled",
+      "setting:session_token_limit",
     ]);
   });
 
