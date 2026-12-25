@@ -111,6 +111,7 @@ export const CUT_OFF_TURN_REASONS = [
   TURN_WORKER_GONE_REASON,
   TURN_EMERGENCY_STOPPED_REASON,
   TURN_STORAGE_UNAVAILABLE_REASON,
+  TURN_CONVERSATION_HIDDEN_REASON,
 ] as const;
 
 export function isCutOffTurnReason(reason: string | null | undefined) {

@@ -58,8 +58,8 @@ export const EMERGENCY_STOPPED = TURN_EMERGENCY_STOPPED_REASON;
 /**
  * What stops the sessions: an emergency stop someone may end, the deletion
  * of their agent, which no one ends, or an admin hiding their conversation.
- * The last two pause for no reason of the platform's, since a pause reason
- * names what a resume waits for.
+ * The deletion pauses for no reason of the platform's, since a pause reason
+ * names what a resume waits for; the hiding pauses nothing (`stopSession`).
  */
 type StopCause =
   | typeof EMERGENCY_STOPPED
@@ -78,7 +78,6 @@ const CAUSES = {
   },
   [TURN_CONVERSATION_HIDDEN_REASON]: {
     by: "hiding of its conversation",
-    pauseReason: null,
     cut: "cut off by an admin hiding its conversation",
   },
 } as const;
@@ -345,12 +344,14 @@ async function stopSession(
   participation: SessionStopParticipation,
 ): Promise<{ paused: boolean; cut: number }> {
   const { now, cause = EMERGENCY_STOPPED } = input;
-  const { by, pauseReason } = CAUSES[cause];
+  const { by } = CAUSES[cause];
   const session = await lockSessionForControl(tx, {
     sessionId,
     attempt: input.attempt,
   });
   if (session === null) return { paused: false, cut: 0 };
+  const hides = cause === TURN_CONVERSATION_HIDDEN_REASON;
+  const pauseReason = hides ? session.pauseReason : CAUSES[cause].pauseReason;
   // A suspect volume is restored from the checkpoint, never reused, whatever
   // state the stop finds the session in.
   if (session.workspaceStamp !== null) {
@@ -360,15 +361,28 @@ async function stopSession(
       .where(eq(sessions.id, session.id));
   }
   const from = session.admissionState;
+  // A hidden conversation takes nothing by itself, so a hiding adds no pause:
+  // brought back, the session goes on with the next message. A pause it finds
+  // stays for its own reason, but for a wait on an answer, whose question ends.
+  const frees =
+    hides &&
+    (from === "active" ||
+      from === "resuming" ||
+      session.pauseReason === "awaiting_input");
   // Paused already: it stays so, under the stop, until the channel is on,
   // and what waited for its resume never runs.
   if (from === "paused") {
     await stopExecution(tx, session, { now, by });
-    // An emergency stop's pause outlasts a hiding, which may be undone first.
-    const keeps =
-      cause === TURN_CONVERSATION_HIDDEN_REASON &&
-      session.pauseReason === EMERGENCY_STOPPED;
-    if (session.pauseReason !== pauseReason && !keeps) {
+    if (frees) {
+      await tx
+        .update(sessions)
+        .set({
+          revision: sql`${sessions.revision} + 1`,
+          admissionState: "active",
+          updatedAt: now,
+        })
+        .where(eq(sessions.id, session.id));
+    } else if (session.pauseReason !== pauseReason) {
       await tx
         .update(sessions)
         .set({
@@ -414,15 +428,22 @@ async function stopSession(
   // A pause stands on a committed checkpoint (pauseBlocker), so one with
   // none could never settle paused: it stays as it is, its run cut and
   // fenced, and takes no input while the stop holds (emergencyStopHolds).
-  const pauses = hasRestorePoint(session);
-  const into = !pauses ? from : pendingKill ? "pausing" : "paused";
+  const pauses = !frees && hasRestorePoint(session);
+  const into = frees
+    ? "active"
+    : !pauses
+      ? from
+      : pendingKill
+        ? "pausing"
+        : "paused";
   await tx
     .update(sessions)
     .set({
       revision: sql`${sessions.revision} + 1`,
       // Every request of the fenced worker is refused from now.
       ...(pendingKill ? { leaseEpoch: sql`${sessions.leaseEpoch} + 1` } : {}),
-      ...(pauses ? { admissionState: into, pauseReason } : {}),
+      admissionState: into,
+      ...(pauses ? { pauseReason } : {}),
       ...(idle ? { status: "idle" as const } : {}),
       ...(cut.length > 0 ? { lastTurnAt: now } : {}),
       updatedAt: now,
