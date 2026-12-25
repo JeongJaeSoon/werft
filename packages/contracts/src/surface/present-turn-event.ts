@@ -252,13 +252,14 @@ function lostBranchesMessage({
   branches,
   count,
 }: LostBranches): TurnEventMessage {
-  const key = "session.event.mergedBranchesLost";
-  if (branches.length === 0) return message(`${key}.unnamed`, { count });
+  if (branches.length === 0) {
+    return message("session.event.mergedBranchesLost.unnamed", { count });
+  }
   const names = clip(branches.join(", "));
   const more = count - branches.length;
   return more > 0
-    ? message(`${key}.more`, { names, more })
-    : message(key, { names });
+    ? message("session.event.mergedBranchesLost.more", { names, more })
+    : message("session.event.mergedBranchesLost", { names });
 }
 
 /** The words for a `background_tasks_stopped` event, by why the work stopped. */
