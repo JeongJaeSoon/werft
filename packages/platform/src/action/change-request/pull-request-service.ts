@@ -260,7 +260,7 @@ export function createPullRequestService(
       kind: "session",
       id: sessionId,
       push_request_id: String(pushRequestId),
-      ...(operation !== null && { github_write: true }),
+      ...(operation !== null && { github_write: true as const }),
     } as const;
     const requireSubmit = () =>
       operation === null
