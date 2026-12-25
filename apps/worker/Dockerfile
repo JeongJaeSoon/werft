@@ -60,8 +60,8 @@ RUN --mount=type=bind,source=scripts/image-prune.sh,target=/tmp/image-prune.sh \
 
 # The Python packages skill scripts import: wheels from PyPI, each pinned by
 # sha256 in python-requirements.txt, none from Debian, whose builds of them
-# carry many vulnerabilities with no fixed version. pip and the download stay
-# in this stage: a session has neither pip nor a route to PyPI. The reportlab
+# carry many vulnerabilities with no fixed version. The download stays in this
+# stage; the pip a session runs is Debian's, in the runtime stage. The reportlab
 # wheel's Monotype and Adobe Type 1 fonts are all rights reserved, so they are
 # removed (Debian's build leaves them out too); PDF's standard fonts need no
 # font file.
@@ -177,6 +177,38 @@ RUN mkdir -p /tmp/gh/bin \
     -o /tmp/gh/bin/gh ./cmd/gh \
   && cp LICENSE /tmp/gh/LICENSE
 
+# The Go a session's own code builds with: the git-lfs stage's pinned
+# toolchain, for the image's arch, without what only Go's own tests read.
+FROM git-lfs AS go
+ARG TARGETARCH
+RUN mkdir /tmp/go \
+  && tar -xzf "/tmp/go-${TARGETARCH}.tar.gz" --no-same-owner --strip-components=1 -C /tmp/go \
+  && rm -r /tmp/go/api /tmp/go/doc /tmp/go/test
+
+# Node.js and the npm it carries, for a session's own code; Werft itself runs
+# on Bun. npm's tar is replaced (apps/worker/npm/replace-tar.ts says why).
+# Node, tar and, through replace-tar.ts, npm are pinned; bumped by hand with
+# NODE_* in scripts/third-party-notices.ts; tests/images.test.ts keeps them
+# equal.
+FROM --platform=$BUILDPLATFORM ${BUN_IMAGE} AS node
+ARG NODE_VERSION=26.15.1
+ARG NODE_NPM_TAR=8.1.10
+ARG TARGETARCH
+ADD --checksum=sha256:1866b4e5a0116e006cdffd40c32980429760613406df18fa5e8900efd0a662cd \
+  https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-x64.tar.gz \
+  /tmp/node-amd64.tar.gz
+ADD --checksum=sha256:445cbe20f8dd106dabd470c81bcb0f7758684dac81dc2b68dffcb8af6de927b5 \
+  https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-arm64.tar.gz \
+  /tmp/node-arm64.tar.gz
+ADD --checksum=sha256:134ec412a04dfb0954f61f410dc4f740ed712d65715e87138de3c8c5b851e581 \
+  https://registry.npmjs.org/tar/-/tar-${NODE_NPM_TAR}.tgz \
+  /tmp/tar.tgz
+COPY apps/worker/npm /tmp/npm
+RUN mkdir /tmp/node /tmp/tar \
+  && tar -xzf "/tmp/node-${TARGETARCH}.tar.gz" --no-same-owner --strip-components=1 -C /tmp/node \
+  && tar -xzf /tmp/tar.tgz --no-same-owner --strip-components=1 -C /tmp/tar \
+  && bun /tmp/npm/replace-tar.ts /tmp/node/lib/node_modules/npm /tmp/tar
+
 FROM ${BUN_IMAGE} AS runtime
 COPY --from=engine-guard --chmod=0555 /engine-guard.so /usr/local/lib/werft-engine-guard.so
 ENV WERFT_ENGINE_GUARD=/usr/local/lib/werft-engine-guard.so
@@ -193,13 +225,28 @@ ENV WERFT_ENGINE_GUARD=/usr/local/lib/werft-engine-guard.so
 # public skill repositories' scripts (pdf, xlsx, docx, pptx) run; their Python
 # packages come from the python-packages stage. gpg: poppler's libgpgme takes
 # `gnupg | gpg`, and unnamed apt installs the whole gnupg set.
+# curl, jq, make, gcc, g++, pip and venv: what a session's own repository
+# needs to install its packages, build and test. libc6-dev and python3-dev are
+# the headers a C program and a Python package with a C extension build with.
 # The upgrade: see ARG APT_UPGRADE_KEY.
 ARG APT_UPGRADE_KEY=
 RUN apt-get update --error-on=any \
   && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --with-new-pkgs \
   && apt-get install -y --no-install-recommends ca-certificates git tini xfsprogs \
     python3 poppler-utils gpg \
+    curl jq make gcc g++ libc6-dev python3-pip python3-venv python3-dev \
   && rm -rf /var/lib/apt/lists/*
+COPY --from=go /tmp/go /usr/local/go
+RUN ln -s ../go/bin/go ../go/bin/gofmt /usr/local/bin/
+# Ahead of the base image's `node`, which is Bun.
+COPY --from=node /tmp/node/bin /usr/local/bin
+COPY --from=node /tmp/node/lib/node_modules /usr/local/lib/node_modules
+COPY --from=node /tmp/node/LICENSE /usr/local/share/doc/node/LICENSE
+# A package's native part is compiled in the session: neither the prebuilt one
+# (GitHub) nor Node's headers (nodejs.org) can be downloaded there. This tells
+# node-gyp that the headers are here.
+COPY --from=node /tmp/node/include /usr/local/include
+ENV npm_package_config_node_gyp_nodedir=/usr/local
 # The import fails the build when the base's Python moves on from 3.13.
 COPY --from=python-packages /opt/python /usr/local/lib/python3.13/dist-packages
 # A shutil copy of a read-only skill file is writable (the module says why).

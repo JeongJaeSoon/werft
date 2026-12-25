@@ -170,6 +170,31 @@ export const GITLEAKS_XZ = "0.5.15";
 /** The Go that builds gitleaks: the git-lfs one, same pins. */
 export const GITLEAKS_GO = "1.27.5";
 
+/** The Node.js release the worker image carries for sessions. */
+export const NODE_VERSION = "26.15.1";
+/** The npm that release carries. */
+export const NODE_NPM_VERSION = "11.21.3";
+/** The tar put in the place of that npm's own (apps/worker/npm). */
+export const NODE_NPM_TAR = "8.1.10";
+/** The Go toolchain the worker image carries: the git-lfs one, same pins. */
+export const WORKER_GO = "1.27.5";
+
+/**
+ * The packages inside npm that carry no license file, whose notice is given
+ * here: an image whose npm holds another such package fails `--verify`.
+ */
+export const NPM_WITHOUT_LICENSE_FILE: Record<string, string> = {
+  "@npmcli/agent@4.0.2": "ISC, GitHub Inc., https://github.com/npm/agent",
+  "@sigstore/verify@3.1.1":
+    "Apache-2.0, bdehamer@github.com, https://github.com/sigstore/sigstore-js",
+  "spdx-exceptions@2.5.0":
+    "CC-BY-3.0(https://creativecommons.org/licenses/by/3.0/), The Linux Foundation, https://github.com/jslicense/spdx-exceptions.json",
+  "spdx-license-ids@3.0.23":
+    "CC0-1.0, https://github.com/jslicense/spdx-license-ids",
+};
+const NPM_LICENSES = new Set([...PERMISSIVE, "CC-BY-3.0", "Apache 2.0"]);
+const NPM_DIRECTORY = "/usr/local/lib/node_modules/npm";
+
 /** The `oven/bun:<version>@<digest>` every app Dockerfile builds on. */
 export function baseImageOf(dockerfile: string): BaseImage {
   const match = dockerfile.match(
@@ -603,7 +628,7 @@ function baseSection(rows: readonly Row[], base: BaseImage): string {
     "",
     "- **라이선스.** 각 패키지의 저작권 표시와 라이선스 조건은 이미지 안 `/usr/share/doc/<패키지>/copyright`에 있다. GPL·LGPL·Apache-2.0처럼 여러 패키지가 쓰는 라이선스는 이 파일이 전문 대신 `/usr/share/common-licenses/`의 사본을 가리킨다. images.yml이 빌드한 이미지마다 설치된 모든 패키지에 copyright 파일이 있는지 확인한다.",
     "- **대응 소스.** 이미지마다 `/app/DEBIAN_SOURCES.md`가 설치된 모든 Debian 패키지의 source package 이름과 정확한 버전, 그 소스가 보관된 https://snapshot.debian.org/ 주소를 적는다. GPL·LGPL 패키지도 모두 여기에 들어 있다. 이 목록은 빌드할 때 그 이미지의 dpkg 데이터베이스에서 만든다(`bun scripts/third-party-notices.ts --debian-sources`). images.yml은 빌드한 이미지마다 목록이 실제 설치 상태와 같은지 확인하고, 게시할 때 snapshot.debian.org가 각 소스를 실제로 갖고 있는지 확인한다. 없다고 답한 소스가 있으면 게시하지 않는다. 답을 받지 못한 소스는 main 게시에서 경고로 남고, 릴리스(tag)에서는 게시를 막는다. `apt-get upgrade` 때문에 빌드마다 버전이 달라질 수 있어, 목록은 저장소가 아니라 이미지에 둔다.",
-    "- **Dockerfile이 추가로 설치하는 Debian 패키지.** control-host는 ca-certificates(MPL-2.0·GPL-2.0+)·git(GPL-2.0)·tini(MIT), worker는 ca-certificates·git·tini·xfsprogs(GPL-2.0·LGPL-2.1)와 스킬 스크립트용 python3(PSF-2.0)·poppler-utils(GPL-2.0·GPL-3.0)·gpg(GPL-3.0+, poppler가 요구하는 것을 gnupg 묶음 대신 지정)다. 이들이 끌어오는 의존 패키지도 위 copyright 파일과 대응 소스 목록에 들어 있다. egress-proxy는 추가 패키지가 없다.",
+    "- **Dockerfile이 추가로 설치하는 Debian 패키지.** control-host는 ca-certificates(MPL-2.0·GPL-2.0+)·git(GPL-2.0)·tini(MIT), worker는 ca-certificates·git·tini·xfsprogs(GPL-2.0·LGPL-2.1)와 스킬 스크립트용 python3(PSF-2.0)·poppler-utils(GPL-2.0·GPL-3.0)·gpg(GPL-3.0+, poppler가 요구하는 것을 gnupg 묶음 대신 지정), 세션이 저장소를 빌드하고 시험할 때 쓰는 curl(curl 라이선스)·jq(MIT)·make(GPL-3.0+)·gcc와 g++(GPL-3.0+, 실행 파일에 들어가는 런타임은 GCC Runtime Library Exception)·libc6-dev(LGPL-2.1+)·python3-pip(MIT)·python3-venv와 python3-dev(PSF-2.0)다. 이들이 끌어오는 의존 패키지도 위 copyright 파일과 대응 소스 목록에 들어 있다. egress-proxy는 추가 패키지가 없다.",
     "",
     "### PyPI wheel (worker, `/usr/local/lib/python3.13/dist-packages`)",
     "",
@@ -623,6 +648,26 @@ function baseSection(rows: readonly Row[], base: BaseImage): string {
     `- **라이선스.** GitHub CLI는 MIT다. 저작권 표시와 허가문 전문은 이미지 안 \`/usr/local/share/doc/gh/LICENSE\`(https://github.com/cli/cli/blob/v${GH_VERSION}/LICENSE)에 있다. 이미지의 실행 파일은 worker Dockerfile이 cli/cli 프로젝트의 v${GH_VERSION} 태그 소스(sha256 고정)에서 Go ${GIT_LFS_GO}로 직접 빌드한 것이다. GitHub CLI 소스는 고치지 않았다. 바꾼 것은 의존 모듈 버전뿐이다: \`golang.org/x/net\`을 v${GH_X_NET}으로 올렸다(빌드가 go.mod·go.sum을 sha256으로 확인한다).`,
     `- **정적으로 링크된 Go 코드.** 이 실행 파일은 Go 표준 라이브러리와 https://github.com/cli/cli/blob/v${GH_VERSION}/go.mod 에 적힌 모듈(위에서 올린 버전 포함)을 링크한다. 각 모듈의 라이선스는 그 모듈의 소스에 있다. 링크한 모듈과 버전은 실행 파일에 기록되어 있어, 이미지 밖의 Go로 \`go version -m <실행 파일>\`을 실행하면 보인다.`,
     `- **대응 소스.** https://github.com/cli/cli/tree/v${GH_VERSION} 와 apps/worker/Dockerfile의 \`gh\` stage(모듈 버전 변경)`,
+    "",
+    `### Node.js ${NODE_VERSION} (worker, \`/usr/local/bin/node\`)`,
+    "",
+    `- **라이선스.** Node.js는 MIT다. 저작권 표시, 허가문, 함께 링크된 라이브러리(V8, OpenSSL, ICU 등)의 라이선스 전문은 이미지 안 \`/usr/local/share/doc/node/LICENSE\`에 있다. 실행 파일과 헤더(\`/usr/local/include/node\`)는 Node.js 프로젝트가 https://nodejs.org/dist/v${NODE_VERSION}/ 에 배포한 것(sha256 고정)이며 고치지 않았다.`,
+    `- **대응 소스.** https://github.com/nodejs/node/tree/v${NODE_VERSION}`,
+    "",
+    `### npm ${NODE_NPM_VERSION} (worker, \`${NPM_DIRECTORY}\`)`,
+    "",
+    `- **라이선스.** npm은 Artistic-2.0이다. 저작권 표시와 전문은 이미지 안 \`${NPM_DIRECTORY}/LICENSE\`에 있다. npm이 싣는 패키지(\`${NPM_DIRECTORY}/node_modules\`)는 MIT·ISC·Apache-2.0·BlueOak-1.0.0·BSD-2-Clause·BSD-3-Clause·CC-BY-3.0·CC0-1.0이고, 문구는 각 패키지 폴더에 있다.`,
+    `- **고친 것.** Node.js ${NODE_VERSION}이 싣는 npm에서 폴더 하나만 바꿨다. \`node_modules/tar\`(7.x)를 tar ${NODE_NPM_TAR}(BlueOak-1.0.0, 문구는 그 폴더의 \`LICENSE.md\`)와 둘을 잇는 파일 \`tar.cjs\`로 바꿨다. 그 파일도 npm과 같은 Artistic-2.0으로 쓸 수 있다. 고치지 않은 npm은 https://registry.npmjs.org/npm/-/npm-${NODE_NPM_VERSION}.tgz 에 있다.`,
+    "- **라이선스 파일이 없는 패키지.** npm이 싣는 것 가운데 아래는 라이선스 파일이 없다. images.yml이 이미지마다 이 목록이 맞는지 확인한다. ISC의 허가문은 이미지 안 `/usr/local/share/doc/node/LICENSE`에, Apache-2.0 전문은 `/usr/share/common-licenses/Apache-2.0`에 있다.",
+    ...Object.entries(NPM_WITHOUT_LICENSE_FILE).map(
+      ([id, notice]) => `  - \`${id}\`: ${notice}`,
+    ),
+    `- **대응 소스.** https://github.com/npm/cli/tree/v${NODE_NPM_VERSION} , https://github.com/isaacs/node-tar/tree/v${NODE_NPM_TAR} 와 apps/worker/npm`,
+    "",
+    `### Go ${WORKER_GO} (worker, \`/usr/local/go\`)`,
+    "",
+    `- **라이선스.** Go는 BSD-3-Clause다. 저작권 표시와 전문은 이미지 안 \`/usr/local/go/LICENSE\`에, 특허 허락은 \`/usr/local/go/PATENTS\`에 있다. Go 프로젝트가 https://go.dev/dl/ 에 배포한 것(sha256 고정)이고, \`api\`·\`doc\`·\`test\` 폴더만 뺐다.`,
+    `- **대응 소스.** 표준 라이브러리와 도구의 소스가 이미지 안 \`/usr/local/go/src\`에 함께 있다. 전체 소스는 https://github.com/golang/go/tree/go${WORKER_GO} 이다.`,
     "",
     `### Gitleaks ${GITLEAKS_VERSION} (control-host, \`/usr/local/bin/gitleaks\`)`,
     "",
@@ -1198,6 +1243,41 @@ export function embeddedBunVersions(executable: Buffer): string[] {
   return [...found].sort();
 }
 
+/** The npm in the worker image, and the texts beside it, as the notices say. */
+export function npmProblems(npm: string): string[] {
+  const versionOf = (dir: string) =>
+    JSON.parse(readFileSync(join(dir, "package.json"), "utf8")).version;
+  const problems: string[] = [];
+  const named = (what: string, found: string, expected: string) => {
+    if (found !== expected) {
+      problems.push(`npm holds ${what} ${found}; ${OUTPUT} names ${expected}`);
+    }
+  };
+  named("npm", versionOf(npm), NODE_NPM_VERSION);
+  named("tar", versionOf(join(npm, "node_modules/tar")), NODE_NPM_TAR);
+  const bare: string[] = [];
+  for (const [id, dirs] of installedPackages(join(npm, "node_modules"))) {
+    for (const dir of dirs) {
+      const manifest = JSON.parse(
+        readFileSync(join(dir, "package.json"), "utf8"),
+      );
+      const license =
+        manifest.license ??
+        manifest.licenses?.map((one: { type: string }) => one.type).join();
+      if (!NPM_LICENSES.has(license)) {
+        problems.push(`npm holds ${id} under ${license}, not reviewed`);
+      }
+      if (!readdirSync(dir).some(isLicenseFile)) bare.push(id);
+    }
+  }
+  named(
+    "without a license file",
+    [...new Set(bare)].sort().join(", "),
+    Object.keys(NPM_WITHOUT_LICENSE_FILE).sort().join(", "),
+  );
+  return problems;
+}
+
 /**
  * What --verify checks beyond node_modules, inside a built image: the Bun it
  * runs, the bundled Claude Code's runtime, the license texts the notices
@@ -1242,6 +1322,15 @@ function verifyImageFacts(
       problems.push(
         `${CLAUDE_EXECUTABLE} (${AGENT_SDK}@${sdk.version}) embeds Bun ${embedded.join(", ") || "(none found)"}; ${OUTPUT} names ${expected}`,
       );
+    }
+    problems.push(...npmProblems(NPM_DIRECTORY));
+    for (const path of [
+      `${NPM_DIRECTORY}/LICENSE`,
+      "/usr/local/share/doc/node/LICENSE",
+      "/usr/local/go/LICENSE",
+      "/usr/local/go/PATENTS",
+    ]) {
+      if (!existsSync(path)) problems.push(`${image} lacks ${path}`);
     }
   }
   return problems;

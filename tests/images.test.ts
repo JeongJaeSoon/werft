@@ -62,7 +62,11 @@ import {
   GITLEAKS_VERSION,
   GITLEAKS_X_TEXT,
   GITLEAKS_XZ,
+  NODE_NPM_TAR,
+  NODE_NPM_VERSION,
+  NODE_VERSION,
   REMOVED_AFTER_INSTALL,
+  WORKER_GO,
 } from "../scripts/third-party-notices.ts";
 import {
   COMPOSE_RENDER_TIMEOUT_MS,
@@ -118,11 +122,11 @@ describe("app Dockerfiles", () => {
     // Every FROM goes through the ARG; a literal tag would silently float.
     const froms = source.match(/^FROM .*$/gm) ?? [];
     expect(froms.length).toBeGreaterThan(0);
-    // The stages derived from one of ours (pruned, local, release, gh)
+    // The stages derived from one of ours (pruned, local, release, gh, go)
     // inherit its base.
     for (const line of froms)
       expect(line).toMatch(
-        /^FROM ((--platform=\$BUILDPLATFORM )?\$\{BUN_IMAGE\}|(deps|runtime) AS (pruned|local|release)$|git-lfs AS gh$)/,
+        /^FROM ((--platform=\$BUILDPLATFORM )?\$\{BUN_IMAGE\}|(deps|runtime) AS (pruned|local|release)$|git-lfs AS (gh|go)$)/,
       );
   });
 
@@ -401,9 +405,9 @@ describe("app Dockerfiles", () => {
   });
 
   // Every Python package is a wheel pinned by sha256, installed in a stage of
-  // its own: pip never reaches the runtime stage, and Debian's builds of the
-  // packages stay out of it.
-  test("the worker takes every Python package as a wheel pinned by hash, with no pip in the runtime", async () => {
+  // its own: the runtime stage's pip is the session's, no build step runs it,
+  // and Debian's builds of the packages stay out.
+  test("the worker takes every Python package as a wheel pinned by hash, and none by the runtime's pip", async () => {
     const source = basePins.worker.source;
     const stage =
       /^FROM \$\{BUN_IMAGE\} AS python-packages\n([\s\S]*?)\nFROM /m.exec(
@@ -415,7 +419,9 @@ describe("app Dockerfiles", () => {
     expect(stage).toContain("PYTHONPATH=/opt/python python3 -m pip check");
     expect(stage).toContain("rm _*.pfb _*.afm co*_*.pfb co*_*.afm");
     const shipped = shippedStage(source);
-    expect(shipped).not.toMatch(/^[^#\n]*(\bpython3-|\bpip install\b)/m);
+    expect(shipped).not.toMatch(
+      /^[^#\n]*(\bpython3-(?!pip |venv |dev )|\bpip3? install\b)/m,
+    );
     expect(shipped).toContain("COPY --from=python-packages /opt/python ");
     const pins = (await Bun.file("apps/worker/python-requirements.txt").text())
       .split("\n")
@@ -434,7 +440,7 @@ describe("app Dockerfiles", () => {
 
   // A session's LFS objects come through the repository route. Built from
   // upstream's pinned source with a patched x/net; the notices name the same
-  // versions, and no Go reaches the runtime stage.
+  // versions.
   test("the worker carries git-lfs", () => {
     const source = basePins.worker.source;
     expect(source).toContain(`ARG GIT_LFS_VERSION=${GIT_LFS_VERSION}\n`);
@@ -523,6 +529,76 @@ describe("app Dockerfiles", () => {
     expect(read(".github/scripts/image-smoke.sh")).toContain(
       `[ "\${gh_version%%$'\\n'*}" = "gh version ${GH_VERSION}" ]`,
     );
+  });
+
+  // What a session builds and tests with: each version is pinned by checksum
+  // for both architectures and is the one the notices name. The image tools
+  // smoke runs them all (.github/scripts/image-tools.sh).
+  test("the worker carries Node.js, npm with its tar replaced, and Go, as the notices name them", () => {
+    const source = basePins.worker.source;
+    expect(source).toContain(`ARG NODE_VERSION=${NODE_VERSION}\n`);
+    expect(source).toContain(`ARG NODE_NPM_TAR=${NODE_NPM_TAR}\n`);
+    expect(WORKER_GO).toBe(GIT_LFS_GO);
+    for (const [arch, name] of [
+      ["amd64", "x64"],
+      ["arm64", "arm64"],
+    ]) {
+      expect(source).toMatch(
+        new RegExp(
+          `^ADD --checksum=sha256:[0-9a-f]{64} \\\\\\n {2}https://nodejs\\.org/dist/v\\$\\{NODE_VERSION\\}/node-v\\$\\{NODE_VERSION\\}-linux-${name}\\.tar\\.gz \\\\\\n {2}/tmp/node-${arch}\\.tar\\.gz$`,
+          "m",
+        ),
+      );
+    }
+    expect(source).toMatch(
+      /^ADD --checksum=sha256:[0-9a-f]{64} \\\n {2}https:\/\/registry\.npmjs\.org\/tar\/-\/tar-\$\{NODE_NPM_TAR\}\.tgz \\$/m,
+    );
+    expect(source).toContain(
+      "bun /tmp/npm/replace-tar.ts /tmp/node/lib/node_modules/npm /tmp/tar\n",
+    );
+    expect(read("apps/worker/npm/replace-tar.ts")).toContain(
+      `npm: "${NODE_NPM_VERSION}"`,
+    );
+    expect(read(".github/scripts/image-smoke.sh")).toContain(
+      '/image-tools.sh" "$image"',
+    );
+  });
+
+  // An npm that is not the one the join was written for stops the build.
+  test("npm's tar is not replaced in another npm, nor twice", () => {
+    const dir = mkdtempSync(join(tmpdir(), "replace-tar-"));
+    try {
+      const npm = join(dir, "npm");
+      const theirs = join(npm, "node_modules/tar");
+      const tar8 = join(dir, "tar");
+      const manifest = (path: string, version: string) => {
+        mkdirSync(path, { recursive: true });
+        writeFileSync(join(path, "package.json"), JSON.stringify({ version }));
+      };
+      const replace = () =>
+        Bun.spawnSync([
+          process.execPath,
+          join(root, "apps/worker/npm/replace-tar.ts"),
+          npm,
+          tar8,
+        ]).exitCode;
+      mkdirSync(join(tar8, "dist/commonjs"), { recursive: true });
+      writeFileSync(join(tar8, "dist/commonjs/index.min.js"), "");
+      writeFileSync(join(tar8, "LICENSE.md"), "");
+      manifest(tar8, NODE_NPM_TAR);
+
+      manifest(npm, "0.0.1");
+      manifest(theirs, "7.5.22");
+      expect(replace()).toBe(1);
+      expect(readdirSync(theirs)).toEqual(["package.json"]);
+
+      manifest(npm, NODE_NPM_VERSION);
+      expect(replace()).toBe(0);
+      expect(readdirSync(theirs)).toContain("tar.cjs");
+      expect(replace()).toBe(1);
+    } finally {
+      rmSync(dir, { recursive: true });
+    }
   });
 
   // The skill gate's secret check (apps/control-host/src/wiring/gitleaks.ts)
