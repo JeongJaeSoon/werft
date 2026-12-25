@@ -85,7 +85,8 @@ describe("whether the recorded deletions were carried out on this database", () 
 
     // One not yet looked at is not taken for one that is.
     await db.execute(sql`
-      UPDATE deletion_replay SET served_by = 'before/0',
+      UPDATE deletion_replay
+      SET served_by = 'before/' || split_part(served_by, '/', 2),
         replayed_at = now() - interval '2 days'`);
     await noteDatabaseInUse(db);
     expect(await deletionsReplayed(db)).toBe(false);

@@ -277,7 +277,21 @@ describe("what was still to run", () => {
       INSERT INTO slack_finish_tells (workspace_id, agent_id, team_id,
         channel_id, ts, slack_user_id)
       VALUES (${place}, ${HIDING_TEAM}, ${HIDING_CHANNEL}, ${at}, 'U0A')`);
+    const line = randomUUID();
+    await db.execute(sql`
+      INSERT INTO slack_outbox (id, workspace_id, agent_id, slack_app_id,
+        installation_id, kind, channel_id, thread_ts, body, dedupe_key)
+      SELECT ${line}::uuid, ${place}, a.id, ${installationId}::uuid,
+        'finish_dm', 'U0A', '', ${JSON.stringify({
+          text: "done",
+          finished: { channel_id: HIDING_CHANNEL, session_id: mine.sessionId },
+        })}::jsonb, ${line}
+      FROM slack_apps a WHERE a.agent_id = ${agentId}::uuid`);
     await hide(byId(mine.sessionId));
+    expect(
+      await one(sql`SELECT status, error_code FROM slack_outbox
+        WHERE id = ${line}::uuid`),
+    ).toEqual({ status: "failed", error_code: "conversation_hidden" });
     expect(await slackRequestMarksDue(db, 10)).toMatchObject([
       { ts: at, wanted: "none", final: true },
     ]);
