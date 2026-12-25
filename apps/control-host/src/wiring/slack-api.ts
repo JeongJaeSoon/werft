@@ -50,6 +50,7 @@ import {
 } from "@werft-ai/platform";
 import type { ApiRouter } from "../api/app.ts";
 import { registerTaskProposalStartRoutes } from "../api/routes/surface/task-proposal-start.ts";
+import type { wireAuthorization } from "./authorization.ts";
 import {
   agentSlackBotToken,
   type ChannelGuests,
@@ -431,7 +432,10 @@ export function wireSlackConfig(deps: SlackConfigStageDeps): SlackConfigStage {
 }
 
 export interface SlackServicesStageDeps {
-  authorization: Param<typeof createSlackSecretService>["authorization"];
+  access: Pick<
+    ReturnType<typeof wireAuthorization>,
+    "authorization" | "channelMembers"
+  >;
   appStore: SlackBotStageDeps["appStore"];
   secrets: SlackBotStageDeps["secrets"];
   config: SlackConfigStage;
@@ -532,7 +536,8 @@ export function inboxWithRequestTrace(
 export function wireSlackServices(
   deps: SlackServicesStageDeps,
 ): SlackServicesStage {
-  const { appStore, secrets, config, authorization } = deps;
+  const { appStore, secrets, config } = deps;
+  const { authorization, channelMembers } = deps.access;
   const secretService = createSlackSecretService({
     authorization,
     store: secrets(),
@@ -551,6 +556,7 @@ export function wireSlackServices(
     apps: appStore,
     secrets: secrets(),
     api: deps.botApi,
+    members: channelMembers,
     tokenRevoked: deps.tokenRevoked,
   });
   const apps = createSlackAppService({

@@ -412,7 +412,9 @@ function Connections({ agentId }: { readonly agentId: string }) {
     home ? [home] : [],
     manages && installed,
   );
-  const homeName = channels.data?.items.find((row) => row.id === home)?.name;
+  const homeName = channels.data?.items.find(
+    (row) => row.id === home && row.state === "known",
+  )?.name;
   const github = useQuery(agentGitHubQuery(client, agentId));
   const on = github.data?.enabled === true;
   const app = useGitHubSettings(manages && on).data;

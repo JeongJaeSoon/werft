@@ -1041,6 +1041,18 @@ describe("에이전트 상세 탭", () => {
       ["Slack채널 2 · 홈 채널 #deploys연결됨", "GitHub저장소 2사용 중"],
     ],
     [
+      "이름을 알 수 없는 홈 채널은 채널 수만 말한다",
+      {
+        ...slack("active"),
+        ...github(false),
+        [`GET ${PATH}/slack-channels`]: () =>
+          json(200, {
+            items: [{ id: "C1", name: "unknown", state: "unknown" }],
+          }),
+      },
+      ["Slack채널 2연결됨", "GitHub꺼짐"],
+    ],
+    [
       "끊은 Slack은 연결 안 됨이고, 끈 GitHub는 저장소 수 없이 꺼짐이다",
       { ...slack("revoked"), ...github(false) },
       ["Slack연결 안 됨", "GitHub꺼짐"],

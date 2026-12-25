@@ -935,7 +935,7 @@ const {
   linkApps: slackLinkApps,
 } = wireSlackServices({
   ...slackReads,
-  authorization,
+  access,
   eventsGate: slackEventsGateOf(installationConfig),
   config: { api: slackConfigApi, tokens: slackConfigTokens },
   botApi: slackBotApi,

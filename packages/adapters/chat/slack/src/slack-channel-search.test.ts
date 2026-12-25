@@ -90,8 +90,10 @@ function world(
     /** Every Slack call is answered `ok: false` with this code. */
     slackError?: string;
     tokenRevoked?: SlackTokenRevoked;
-    /** Channels whose `is_private` Slack's list answer leaves out. */
+    /** Channels whose `is_private` Slack's answers leave out. */
     unflagged?: string[];
+    /** Who is in the private channels, by user id. */
+    inPrivate?: readonly string[];
     /** Flags Slack's list answer sets on a channel, by its name. */
     flags?: Record<string, object>;
   } = {},
@@ -107,7 +109,7 @@ function world(
     manifest: {},
     botTokens: [botToken],
   });
-  slack.seedChannels(SEEDS);
+  const seeded = slack.seedChannels(SEEDS);
   const secrets = createMemorySecretStore();
   const apps = createMemorySlackAppStore({
     secrets,
@@ -165,14 +167,17 @@ function world(
           new Response("not found", { status: 404 });
         if (
           (options.unflagged ?? options.flags) === undefined ||
-          !String(input).endsWith("/conversations.list")
+          !/\/conversations\.(list|info)$/.test(String(input))
         ) {
           return answered;
         }
+        type Told = { name: string; is_private?: boolean };
         const body = (await answered.json()) as {
-          channels: { name: string; is_private?: boolean }[];
+          channels?: Told[];
+          channel?: Told;
         };
-        for (const channel of body.channels) {
+        for (const channel of body.channels ??
+          (body.channel ? [body.channel] : [])) {
           if (options.unflagged?.includes(channel.name)) {
             delete channel.is_private;
           }
@@ -181,17 +186,30 @@ function world(
         return Response.json(body);
       }) as typeof fetch,
     }),
+    members: {
+      isMember: async ({ workspaceId, agentId, channelId, userId }) =>
+        workspaceId === WORKSPACE &&
+        agentId === AGENT &&
+        channelId === idOf("dev-private") &&
+        (options.inPrivate ?? []).includes(userId),
+    },
     cache,
     ...(options.tokenRevoked ? { tokenRevoked: options.tokenRevoked } : {}),
   });
+  function idOf(name: string): string {
+    const found = seeded.find((channel) => channel.name === name);
+    if (found === undefined) throw new Error(`no seeded channel ${name}`);
+    return found.id;
+  }
   const listCalls = () =>
     slack.calls.filter((call) => call.method === "conversations.list").length;
   return {
     slack,
     botToken,
     service,
-    lookup: (ids: string[]) =>
-      service.lookupSlackChannels(admin, AGENT, { ids }),
+    idOf,
+    lookup: (ids: string[], caller: Caller = admin) =>
+      service.lookupSlackChannels(caller, AGENT, { ids }),
     cache,
     listCalls,
     search: (q: string, more: Partial<SearchSlackChannelsQuery> = {}) =>
@@ -834,6 +852,40 @@ describe("searching an agent's Slack channels", () => {
     );
     expect(refused.code).toBe("FORBIDDEN");
     expect(listCalls()).toBe(0);
+  });
+
+  describe("the names of channels asked by id", () => {
+    const inside = user("admin");
+    const outside = user("admin");
+    const userIdOf = (caller: Caller) => caller.subject.principal?.id ?? "";
+
+    test("a private channel's name is told only to who is in it now, whoever asked first; a public one's to both", async () => {
+      const w = world({ inPrivate: [userIdOf(inside)] });
+      const ids = [w.idOf("general"), w.idOf("dev-private")];
+      const [open, hidden] = ids;
+      const known = { id: open, name: "general", state: "known" };
+      for (const _ of ["read from Slack", "cached"]) {
+        expect((await w.lookup(ids, inside)).items).toEqual([
+          known,
+          { id: hidden, name: "dev-private", state: "known" },
+        ] as never);
+        expect((await w.lookup(ids, outside)).items).toEqual([
+          known,
+          { id: hidden, name: "unknown", state: "unknown" },
+        ] as never);
+      }
+      expect(
+        w.slack.calls.filter((call) => call.method === "conversations.info"),
+      ).toHaveLength(2);
+    });
+
+    test("a channel Slack sends without is_private is named as a private one is", async () => {
+      const w = world({ unflagged: ["general"] });
+      const id = w.idOf("general");
+      expect((await w.lookup([id])).items).toEqual([
+        { id, name: "unknown", state: "unknown" },
+      ]);
+    });
   });
 
   test("a Slack call that fails without an answer is retryable, so the console says to try again", async () => {

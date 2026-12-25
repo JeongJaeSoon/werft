@@ -175,7 +175,7 @@ describe("the wired events service", () => {
     // Only what the events service reaches for an event that is dropped
     // before any store call; the rest of the stage is never touched.
     const stage = wireSlackServices({
-      authorization: {},
+      access: {},
       appStore: {
         markEventsReceived: async () => {},
         setEventsUnlessVerified: async () => {},
