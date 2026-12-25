@@ -20698,7 +20698,7 @@ export interface components {
                     findings: {
                         /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
-                        /** @description Up to 20 stored-tree paths the rule matched. */
+                        /** @description Up to 20 stored-tree paths the rule matched; a `secret` one is `<path>:<line>`. */
                         paths: string[];
                         /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
@@ -20739,7 +20739,7 @@ export interface components {
                     warnings: {
                         /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
-                        /** @description Up to 20 stored-tree paths the rule matched. */
+                        /** @description Up to 20 stored-tree paths the rule matched; a `secret` one is `<path>:<line>`. */
                         paths: string[];
                         /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
@@ -20748,7 +20748,7 @@ export interface components {
                     notices: {
                         /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
-                        /** @description Up to 20 stored-tree paths the rule matched. */
+                        /** @description Up to 20 stored-tree paths the rule matched; a `secret` one is `<path>:<line>`. */
                         paths: string[];
                         /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
@@ -20781,7 +20781,7 @@ export interface components {
                     blocks: {
                         /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
-                        /** @description Up to 20 stored-tree paths the rule matched. */
+                        /** @description Up to 20 stored-tree paths the rule matched; a `secret` one is `<path>:<line>`. */
                         paths: string[];
                         /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
@@ -20790,7 +20790,7 @@ export interface components {
                     warnings: {
                         /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
-                        /** @description Up to 20 stored-tree paths the rule matched. */
+                        /** @description Up to 20 stored-tree paths the rule matched; a `secret` one is `<path>:<line>`. */
                         paths: string[];
                         /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
@@ -20798,7 +20798,7 @@ export interface components {
                     notices: {
                         /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
-                        /** @description Up to 20 stored-tree paths the rule matched. */
+                        /** @description Up to 20 stored-tree paths the rule matched; a `secret` one is `<path>:<line>`. */
                         paths: string[];
                         /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
@@ -21025,7 +21025,7 @@ export interface components {
                     findings: {
                         /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
-                        /** @description Up to 20 stored-tree paths the rule matched. */
+                        /** @description Up to 20 stored-tree paths the rule matched; a `secret` one is `<path>:<line>`. */
                         paths: string[];
                         /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
@@ -21066,7 +21066,7 @@ export interface components {
                     warnings: {
                         /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
-                        /** @description Up to 20 stored-tree paths the rule matched. */
+                        /** @description Up to 20 stored-tree paths the rule matched; a `secret` one is `<path>:<line>`. */
                         paths: string[];
                         /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
@@ -21075,7 +21075,7 @@ export interface components {
                     notices: {
                         /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
-                        /** @description Up to 20 stored-tree paths the rule matched. */
+                        /** @description Up to 20 stored-tree paths the rule matched; a `secret` one is `<path>:<line>`. */
                         paths: string[];
                         /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
@@ -21108,7 +21108,7 @@ export interface components {
                     blocks: {
                         /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
-                        /** @description Up to 20 stored-tree paths the rule matched. */
+                        /** @description Up to 20 stored-tree paths the rule matched; a `secret` one is `<path>:<line>`. */
                         paths: string[];
                         /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
@@ -21117,7 +21117,7 @@ export interface components {
                     warnings: {
                         /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
-                        /** @description Up to 20 stored-tree paths the rule matched. */
+                        /** @description Up to 20 stored-tree paths the rule matched; a `secret` one is `<path>:<line>`. */
                         paths: string[];
                         /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
@@ -21125,7 +21125,7 @@ export interface components {
                     notices: {
                         /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
-                        /** @description Up to 20 stored-tree paths the rule matched. */
+                        /** @description Up to 20 stored-tree paths the rule matched; a `secret` one is `<path>:<line>`. */
                         paths: string[];
                         /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
@@ -21347,7 +21347,7 @@ export interface components {
                     findings: {
                         /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
-                        /** @description Up to 20 stored-tree paths the rule matched. */
+                        /** @description Up to 20 stored-tree paths the rule matched; a `secret` one is `<path>:<line>`. */
                         paths: string[];
                         /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
@@ -21388,7 +21388,7 @@ export interface components {
                     warnings: {
                         /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
-                        /** @description Up to 20 stored-tree paths the rule matched. */
+                        /** @description Up to 20 stored-tree paths the rule matched; a `secret` one is `<path>:<line>`. */
                         paths: string[];
                         /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
@@ -21397,7 +21397,7 @@ export interface components {
                     notices: {
                         /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
-                        /** @description Up to 20 stored-tree paths the rule matched. */
+                        /** @description Up to 20 stored-tree paths the rule matched; a `secret` one is `<path>:<line>`. */
                         paths: string[];
                         /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
@@ -21430,7 +21430,7 @@ export interface components {
                     blocks: {
                         /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
-                        /** @description Up to 20 stored-tree paths the rule matched. */
+                        /** @description Up to 20 stored-tree paths the rule matched; a `secret` one is `<path>:<line>`. */
                         paths: string[];
                         /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
@@ -21439,7 +21439,7 @@ export interface components {
                     warnings: {
                         /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
-                        /** @description Up to 20 stored-tree paths the rule matched. */
+                        /** @description Up to 20 stored-tree paths the rule matched; a `secret` one is `<path>:<line>`. */
                         paths: string[];
                         /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
@@ -21447,7 +21447,7 @@ export interface components {
                     notices: {
                         /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
-                        /** @description Up to 20 stored-tree paths the rule matched. */
+                        /** @description Up to 20 stored-tree paths the rule matched; a `secret` one is `<path>:<line>`. */
                         paths: string[];
                         /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
@@ -21599,7 +21599,7 @@ export interface components {
                     findings: {
                         /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
-                        /** @description Up to 20 stored-tree paths the rule matched. */
+                        /** @description Up to 20 stored-tree paths the rule matched; a `secret` one is `<path>:<line>`. */
                         paths: string[];
                         /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
@@ -21640,7 +21640,7 @@ export interface components {
                     warnings: {
                         /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
-                        /** @description Up to 20 stored-tree paths the rule matched. */
+                        /** @description Up to 20 stored-tree paths the rule matched; a `secret` one is `<path>:<line>`. */
                         paths: string[];
                         /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
@@ -21649,7 +21649,7 @@ export interface components {
                     notices: {
                         /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
-                        /** @description Up to 20 stored-tree paths the rule matched. */
+                        /** @description Up to 20 stored-tree paths the rule matched; a `secret` one is `<path>:<line>`. */
                         paths: string[];
                         /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
@@ -21682,7 +21682,7 @@ export interface components {
                     blocks: {
                         /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
-                        /** @description Up to 20 stored-tree paths the rule matched. */
+                        /** @description Up to 20 stored-tree paths the rule matched; a `secret` one is `<path>:<line>`. */
                         paths: string[];
                         /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
@@ -21691,7 +21691,7 @@ export interface components {
                     warnings: {
                         /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
-                        /** @description Up to 20 stored-tree paths the rule matched. */
+                        /** @description Up to 20 stored-tree paths the rule matched; a `secret` one is `<path>:<line>`. */
                         paths: string[];
                         /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
@@ -21699,7 +21699,7 @@ export interface components {
                     notices: {
                         /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
-                        /** @description Up to 20 stored-tree paths the rule matched. */
+                        /** @description Up to 20 stored-tree paths the rule matched; a `secret` one is `<path>:<line>`. */
                         paths: string[];
                         /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
@@ -21854,7 +21854,7 @@ export interface components {
                     findings: {
                         /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
-                        /** @description Up to 20 stored-tree paths the rule matched. */
+                        /** @description Up to 20 stored-tree paths the rule matched; a `secret` one is `<path>:<line>`. */
                         paths: string[];
                         /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
@@ -21895,7 +21895,7 @@ export interface components {
                     warnings: {
                         /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
-                        /** @description Up to 20 stored-tree paths the rule matched. */
+                        /** @description Up to 20 stored-tree paths the rule matched; a `secret` one is `<path>:<line>`. */
                         paths: string[];
                         /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
@@ -21904,7 +21904,7 @@ export interface components {
                     notices: {
                         /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
-                        /** @description Up to 20 stored-tree paths the rule matched. */
+                        /** @description Up to 20 stored-tree paths the rule matched; a `secret` one is `<path>:<line>`. */
                         paths: string[];
                         /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
@@ -21937,7 +21937,7 @@ export interface components {
                     blocks: {
                         /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
-                        /** @description Up to 20 stored-tree paths the rule matched. */
+                        /** @description Up to 20 stored-tree paths the rule matched; a `secret` one is `<path>:<line>`. */
                         paths: string[];
                         /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
@@ -21946,7 +21946,7 @@ export interface components {
                     warnings: {
                         /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
-                        /** @description Up to 20 stored-tree paths the rule matched. */
+                        /** @description Up to 20 stored-tree paths the rule matched; a `secret` one is `<path>:<line>`. */
                         paths: string[];
                         /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
@@ -21954,7 +21954,7 @@ export interface components {
                     notices: {
                         /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
-                        /** @description Up to 20 stored-tree paths the rule matched. */
+                        /** @description Up to 20 stored-tree paths the rule matched; a `secret` one is `<path>:<line>`. */
                         paths: string[];
                         /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
@@ -22105,7 +22105,7 @@ export interface components {
                     findings: {
                         /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
-                        /** @description Up to 20 stored-tree paths the rule matched. */
+                        /** @description Up to 20 stored-tree paths the rule matched; a `secret` one is `<path>:<line>`. */
                         paths: string[];
                         /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
@@ -22146,7 +22146,7 @@ export interface components {
                     warnings: {
                         /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
-                        /** @description Up to 20 stored-tree paths the rule matched. */
+                        /** @description Up to 20 stored-tree paths the rule matched; a `secret` one is `<path>:<line>`. */
                         paths: string[];
                         /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
@@ -22155,7 +22155,7 @@ export interface components {
                     notices: {
                         /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
-                        /** @description Up to 20 stored-tree paths the rule matched. */
+                        /** @description Up to 20 stored-tree paths the rule matched; a `secret` one is `<path>:<line>`. */
                         paths: string[];
                         /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
@@ -22188,7 +22188,7 @@ export interface components {
                     blocks: {
                         /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
-                        /** @description Up to 20 stored-tree paths the rule matched. */
+                        /** @description Up to 20 stored-tree paths the rule matched; a `secret` one is `<path>:<line>`. */
                         paths: string[];
                         /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
@@ -22197,7 +22197,7 @@ export interface components {
                     warnings: {
                         /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
-                        /** @description Up to 20 stored-tree paths the rule matched. */
+                        /** @description Up to 20 stored-tree paths the rule matched; a `secret` one is `<path>:<line>`. */
                         paths: string[];
                         /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];
@@ -22205,7 +22205,7 @@ export interface components {
                     notices: {
                         /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (the image that started last has no package list naming its modules, or a script has a string that never closes) among `notices`. A later version may name more. */
                         rule: string;
-                        /** @description Up to 20 stored-tree paths the rule matched. */
+                        /** @description Up to 20 stored-tree paths the rule matched; a `secret` one is `<path>:<line>`. */
                         paths: string[];
                         /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret. */
                         samples: string[];

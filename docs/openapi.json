@@ -58878,7 +58878,7 @@
                                 "items": {
                                   "type": "string"
                                 },
-                                "description": "Up to 20 stored-tree paths the rule matched."
+                                "description": "Up to 20 stored-tree paths the rule matched; a `secret` one is `<path>:<line>`."
                               },
                               "samples": {
                                 "type": "array",
@@ -59074,7 +59074,7 @@
                                 "items": {
                                   "type": "string"
                                 },
-                                "description": "Up to 20 stored-tree paths the rule matched."
+                                "description": "Up to 20 stored-tree paths the rule matched; a `secret` one is `<path>:<line>`."
                               },
                               "samples": {
                                 "type": "array",
@@ -59107,7 +59107,7 @@
                                 "items": {
                                   "type": "string"
                                 },
-                                "description": "Up to 20 stored-tree paths the rule matched."
+                                "description": "Up to 20 stored-tree paths the rule matched; a `secret` one is `<path>:<line>`."
                               },
                               "samples": {
                                 "type": "array",
@@ -59279,7 +59279,7 @@
                                 "items": {
                                   "type": "string"
                                 },
-                                "description": "Up to 20 stored-tree paths the rule matched."
+                                "description": "Up to 20 stored-tree paths the rule matched; a `secret` one is `<path>:<line>`."
                               },
                               "samples": {
                                 "type": "array",
@@ -59312,7 +59312,7 @@
                                 "items": {
                                   "type": "string"
                                 },
-                                "description": "Up to 20 stored-tree paths the rule matched."
+                                "description": "Up to 20 stored-tree paths the rule matched; a `secret` one is `<path>:<line>`."
                               },
                               "samples": {
                                 "type": "array",
@@ -59345,7 +59345,7 @@
                                 "items": {
                                   "type": "string"
                                 },
-                                "description": "Up to 20 stored-tree paths the rule matched."
+                                "description": "Up to 20 stored-tree paths the rule matched; a `secret` one is `<path>:<line>`."
                               },
                               "samples": {
                                 "type": "array",
@@ -60282,7 +60282,7 @@
                                 "items": {
                                   "type": "string"
                                 },
-                                "description": "Up to 20 stored-tree paths the rule matched."
+                                "description": "Up to 20 stored-tree paths the rule matched; a `secret` one is `<path>:<line>`."
                               },
                               "samples": {
                                 "type": "array",
@@ -60478,7 +60478,7 @@
                                 "items": {
                                   "type": "string"
                                 },
-                                "description": "Up to 20 stored-tree paths the rule matched."
+                                "description": "Up to 20 stored-tree paths the rule matched; a `secret` one is `<path>:<line>`."
                               },
                               "samples": {
                                 "type": "array",
@@ -60511,7 +60511,7 @@
                                 "items": {
                                   "type": "string"
                                 },
-                                "description": "Up to 20 stored-tree paths the rule matched."
+                                "description": "Up to 20 stored-tree paths the rule matched; a `secret` one is `<path>:<line>`."
                               },
                               "samples": {
                                 "type": "array",
@@ -60683,7 +60683,7 @@
                                 "items": {
                                   "type": "string"
                                 },
-                                "description": "Up to 20 stored-tree paths the rule matched."
+                                "description": "Up to 20 stored-tree paths the rule matched; a `secret` one is `<path>:<line>`."
                               },
                               "samples": {
                                 "type": "array",
@@ -60716,7 +60716,7 @@
                                 "items": {
                                   "type": "string"
                                 },
-                                "description": "Up to 20 stored-tree paths the rule matched."
+                                "description": "Up to 20 stored-tree paths the rule matched; a `secret` one is `<path>:<line>`."
                               },
                               "samples": {
                                 "type": "array",
@@ -60749,7 +60749,7 @@
                                 "items": {
                                   "type": "string"
                                 },
-                                "description": "Up to 20 stored-tree paths the rule matched."
+                                "description": "Up to 20 stored-tree paths the rule matched; a `secret` one is `<path>:<line>`."
                               },
                               "samples": {
                                 "type": "array",
@@ -61682,7 +61682,7 @@
                                 "items": {
                                   "type": "string"
                                 },
-                                "description": "Up to 20 stored-tree paths the rule matched."
+                                "description": "Up to 20 stored-tree paths the rule matched; a `secret` one is `<path>:<line>`."
                               },
                               "samples": {
                                 "type": "array",
@@ -61878,7 +61878,7 @@
                                 "items": {
                                   "type": "string"
                                 },
-                                "description": "Up to 20 stored-tree paths the rule matched."
+                                "description": "Up to 20 stored-tree paths the rule matched; a `secret` one is `<path>:<line>`."
                               },
                               "samples": {
                                 "type": "array",
@@ -61911,7 +61911,7 @@
                                 "items": {
                                   "type": "string"
                                 },
-                                "description": "Up to 20 stored-tree paths the rule matched."
+                                "description": "Up to 20 stored-tree paths the rule matched; a `secret` one is `<path>:<line>`."
                               },
                               "samples": {
                                 "type": "array",
@@ -62083,7 +62083,7 @@
                                 "items": {
                                   "type": "string"
                                 },
-                                "description": "Up to 20 stored-tree paths the rule matched."
+                                "description": "Up to 20 stored-tree paths the rule matched; a `secret` one is `<path>:<line>`."
                               },
                               "samples": {
                                 "type": "array",
@@ -62116,7 +62116,7 @@
                                 "items": {
                                   "type": "string"
                                 },
-                                "description": "Up to 20 stored-tree paths the rule matched."
+                                "description": "Up to 20 stored-tree paths the rule matched; a `secret` one is `<path>:<line>`."
                               },
                               "samples": {
                                 "type": "array",
@@ -62149,7 +62149,7 @@
                                 "items": {
                                   "type": "string"
                                 },
-                                "description": "Up to 20 stored-tree paths the rule matched."
+                                "description": "Up to 20 stored-tree paths the rule matched; a `secret` one is `<path>:<line>`."
                               },
                               "samples": {
                                 "type": "array",
@@ -62780,7 +62780,7 @@
                                 "items": {
                                   "type": "string"
                                 },
-                                "description": "Up to 20 stored-tree paths the rule matched."
+                                "description": "Up to 20 stored-tree paths the rule matched; a `secret` one is `<path>:<line>`."
                               },
                               "samples": {
                                 "type": "array",
@@ -62976,7 +62976,7 @@
                                 "items": {
                                   "type": "string"
                                 },
-                                "description": "Up to 20 stored-tree paths the rule matched."
+                                "description": "Up to 20 stored-tree paths the rule matched; a `secret` one is `<path>:<line>`."
                               },
                               "samples": {
                                 "type": "array",
@@ -63009,7 +63009,7 @@
                                 "items": {
                                   "type": "string"
                                 },
-                                "description": "Up to 20 stored-tree paths the rule matched."
+                                "description": "Up to 20 stored-tree paths the rule matched; a `secret` one is `<path>:<line>`."
                               },
                               "samples": {
                                 "type": "array",
@@ -63181,7 +63181,7 @@
                                 "items": {
                                   "type": "string"
                                 },
-                                "description": "Up to 20 stored-tree paths the rule matched."
+                                "description": "Up to 20 stored-tree paths the rule matched; a `secret` one is `<path>:<line>`."
                               },
                               "samples": {
                                 "type": "array",
@@ -63214,7 +63214,7 @@
                                 "items": {
                                   "type": "string"
                                 },
-                                "description": "Up to 20 stored-tree paths the rule matched."
+                                "description": "Up to 20 stored-tree paths the rule matched; a `secret` one is `<path>:<line>`."
                               },
                               "samples": {
                                 "type": "array",
@@ -63247,7 +63247,7 @@
                                 "items": {
                                   "type": "string"
                                 },
-                                "description": "Up to 20 stored-tree paths the rule matched."
+                                "description": "Up to 20 stored-tree paths the rule matched; a `secret` one is `<path>:<line>`."
                               },
                               "samples": {
                                 "type": "array",
@@ -63898,7 +63898,7 @@
                                 "items": {
                                   "type": "string"
                                 },
-                                "description": "Up to 20 stored-tree paths the rule matched."
+                                "description": "Up to 20 stored-tree paths the rule matched; a `secret` one is `<path>:<line>`."
                               },
                               "samples": {
                                 "type": "array",
@@ -64094,7 +64094,7 @@
                                 "items": {
                                   "type": "string"
                                 },
-                                "description": "Up to 20 stored-tree paths the rule matched."
+                                "description": "Up to 20 stored-tree paths the rule matched; a `secret` one is `<path>:<line>`."
                               },
                               "samples": {
                                 "type": "array",
@@ -64127,7 +64127,7 @@
                                 "items": {
                                   "type": "string"
                                 },
-                                "description": "Up to 20 stored-tree paths the rule matched."
+                                "description": "Up to 20 stored-tree paths the rule matched; a `secret` one is `<path>:<line>`."
                               },
                               "samples": {
                                 "type": "array",
@@ -64299,7 +64299,7 @@
                                 "items": {
                                   "type": "string"
                                 },
-                                "description": "Up to 20 stored-tree paths the rule matched."
+                                "description": "Up to 20 stored-tree paths the rule matched; a `secret` one is `<path>:<line>`."
                               },
                               "samples": {
                                 "type": "array",
@@ -64332,7 +64332,7 @@
                                 "items": {
                                   "type": "string"
                                 },
-                                "description": "Up to 20 stored-tree paths the rule matched."
+                                "description": "Up to 20 stored-tree paths the rule matched; a `secret` one is `<path>:<line>`."
                               },
                               "samples": {
                                 "type": "array",
@@ -64365,7 +64365,7 @@
                                 "items": {
                                   "type": "string"
                                 },
-                                "description": "Up to 20 stored-tree paths the rule matched."
+                                "description": "Up to 20 stored-tree paths the rule matched; a `secret` one is `<path>:<line>`."
                               },
                               "samples": {
                                 "type": "array",
@@ -65014,7 +65014,7 @@
                                 "items": {
                                   "type": "string"
                                 },
-                                "description": "Up to 20 stored-tree paths the rule matched."
+                                "description": "Up to 20 stored-tree paths the rule matched; a `secret` one is `<path>:<line>`."
                               },
                               "samples": {
                                 "type": "array",
@@ -65210,7 +65210,7 @@
                                 "items": {
                                   "type": "string"
                                 },
-                                "description": "Up to 20 stored-tree paths the rule matched."
+                                "description": "Up to 20 stored-tree paths the rule matched; a `secret` one is `<path>:<line>`."
                               },
                               "samples": {
                                 "type": "array",
@@ -65243,7 +65243,7 @@
                                 "items": {
                                   "type": "string"
                                 },
-                                "description": "Up to 20 stored-tree paths the rule matched."
+                                "description": "Up to 20 stored-tree paths the rule matched; a `secret` one is `<path>:<line>`."
                               },
                               "samples": {
                                 "type": "array",
@@ -65415,7 +65415,7 @@
                                 "items": {
                                   "type": "string"
                                 },
-                                "description": "Up to 20 stored-tree paths the rule matched."
+                                "description": "Up to 20 stored-tree paths the rule matched; a `secret` one is `<path>:<line>`."
                               },
                               "samples": {
                                 "type": "array",
@@ -65448,7 +65448,7 @@
                                 "items": {
                                   "type": "string"
                                 },
-                                "description": "Up to 20 stored-tree paths the rule matched."
+                                "description": "Up to 20 stored-tree paths the rule matched; a `secret` one is `<path>:<line>`."
                               },
                               "samples": {
                                 "type": "array",
@@ -65481,7 +65481,7 @@
                                 "items": {
                                   "type": "string"
                                 },
-                                "description": "Up to 20 stored-tree paths the rule matched."
+                                "description": "Up to 20 stored-tree paths the rule matched; a `secret` one is `<path>:<line>`."
                               },
                               "samples": {
                                 "type": "array",
