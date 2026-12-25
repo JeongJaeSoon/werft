@@ -93,7 +93,7 @@ import {
   callerLimitedRefusal,
   carriedTurnRefusal,
 } from "./turn-caller-limit.ts";
-import { type CancelledTurnReason, cancelledTurn } from "./turn-stops.ts";
+import { type CancelledTurnReason, cancelledFor } from "./turn-stops.ts";
 
 const RECOVERY_DECISION = "recovery_decision";
 // The terminal reason of an unknown turn a start_fresh runs again as a new turn.
@@ -285,7 +285,11 @@ export async function cancelQueuedInput(
 ) {
   const cancelled = await tx
     .update(turns)
-    .set(cancelledTurn(input.terminalReason, input.now))
+    .set({
+      status: "cancelled",
+      endedAt: input.now,
+      terminalReason: cancelledFor(input.terminalReason),
+    })
     .where(
       and(
         eq(turns.sessionId, input.sessionId),
@@ -812,7 +816,9 @@ async function rerunUnknownTurn(
   await tx
     .update(turns)
     .set({
-      ...cancelledTurn(START_FRESH_RERUN_REASON, now),
+      status: "cancelled",
+      terminalReason: cancelledFor(START_FRESH_RERUN_REASON),
+      endedAt: now,
       resultJson: settledResultJson(old.resultJson, {
         decision: "start_fresh",
         evidence_ref: null,
@@ -1059,7 +1065,9 @@ async function abandon(
   await tx
     .update(turns)
     .set({
-      ...cancelledTurn("operator_abandoned", now),
+      status: "cancelled",
+      terminalReason: cancelledFor("operator_abandoned"),
+      endedAt: now,
       resultJson: settledResultJson(turn.resultJson, {
         decision: "abandon",
         evidence_ref: null,

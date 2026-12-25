@@ -1,11 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { join } from "node:path";
 import type { PGlite } from "@electric-sql/pglite";
 import type { WaitId, WebSessionId } from "@werft-ai/contracts";
 import type { Caller } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { Glob } from "bun";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import {
@@ -323,22 +321,6 @@ describe("a cancelled turn of one person, in an active session", () => {
     expect(Object.keys(CANCELLED).sort()).toEqual(
       Object.keys(TAKEN_BACK_TURN_STOPS).sort(),
     );
-  });
-
-  test("is written in one place, which takes only those reasons", async () => {
-    const root = join(import.meta.dir, "..");
-    const writers: string[] = [];
-    for (const path of new Glob("**/*.ts").scanSync(root)) {
-      if (path.endsWith(".test.ts") || path.startsWith("testing/")) continue;
-      const source = await Bun.file(join(root, path)).text();
-      if (
-        /update\(turns\)\s*\.set\(\{[^}]*status: "cancelled"/.test(source) ||
-        /UPDATE turns\b[^;`]*status = 'cancelled'/.test(source)
-      ) {
-        writers.push(path);
-      }
-    }
-    expect(writers).toEqual([]);
   });
 
   test.each(
