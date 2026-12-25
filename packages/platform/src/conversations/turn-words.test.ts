@@ -5,7 +5,9 @@ import type { RepositoryReadLocation } from "@werft-ai/contracts/repository-read
 import { draftBlock } from "./conversation-tasks.ts";
 import {
   CARD_DONE_WHEN,
+  NO_PROPOSAL_NOTES,
   PROPOSED_TASK_LINE,
+  proposedHead,
   readPlacesBlock,
   STARTER_WORDS_LABEL,
 } from "./task-proposal-start.ts";
@@ -96,6 +98,35 @@ describe("the person's words of a turn's message", () => {
         proposal({ repositoryReads: reads }),
       ),
     ).toEqual({ personMessage: "check the cache", brief });
+  });
+
+  test.each(
+    [true, false].flatMap((changes) =>
+      (["ko", "en", "ja", null] as const).map(
+        (language) => [changes, language] as const,
+      ),
+    ),
+  )(
+    "what a start says of its changes (%p) and its language (%p) is no one's words, whatever its card shows by now",
+    (changes, language) => {
+      const places = readPlacesBlock(reads);
+      const start = proposedHead(draft, { changes, language });
+      for (const offered of ["I can look into it", ""]) {
+        const of = proposal({ offered, repositoryReads: reads });
+        expect(opened(`${start}${said("go")}${places}`, of)).toEqual({
+          personMessage: "go",
+          brief,
+        });
+        expect(opened(`${start}${places}`, of)).toEqual({
+          personMessage: null,
+          brief,
+        });
+      }
+    },
+  );
+
+  test("a start with no notes is the one an earlier release wrote", () => {
+    expect(proposedHead(draft, NO_PROPOSAL_NOTES)).toBe(head);
   });
 
   test("a start whose thread may not be told the goal says what its card did, and nothing of the draft", () => {

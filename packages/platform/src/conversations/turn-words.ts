@@ -1,9 +1,14 @@
-import type { TaskInterpretation, TaskRequest } from "@werft-ai/contracts";
+import {
+  type TaskInterpretation,
+  type TaskRequest,
+  USER_LOCALE_VALUES,
+} from "@werft-ai/contracts";
 import type { RepositoryReadLocation } from "@werft-ai/contracts/repository-reads";
-import { draftBlock } from "./conversation-tasks.ts";
 import {
   CARD_DONE_WHEN,
+  NO_PROPOSAL_NOTES,
   PROPOSED_TASK_LINE,
+  proposedHead,
   readPlacesBlock,
   STARTER_WORDS_LABEL,
 } from "./task-proposal-start.ts";
@@ -54,6 +59,18 @@ function wordsAfter(
     : undefined;
 }
 
+/**
+ * Every pair of notes a start may carry, the longest first: the card may be
+ * gone, a task from before them has none, nor has one they did not fit.
+ */
+const NOTES = [
+  ...[true, false].flatMap((changes) =>
+    USER_LOCALE_VALUES.map((language) => ({ changes, language })),
+  ),
+  { changes: true, language: null },
+  NO_PROPOSAL_NOTES,
+];
+
 function proposalWords(
   message: string,
   proposal: StartedProposal,
@@ -66,17 +83,19 @@ function proposalWords(
     { goal: proposal.offered, doneWhen: CARD_DONE_WHEN },
     { goal: proposal.offered, doneWhen: null },
   ]) {
-    const block = draftBlock({
+    const asked = {
       goal: brief.goal,
       ...(brief.doneWhen !== null && { doneWhen: brief.doneWhen }),
-    });
-    const words = wordsAfter(
-      message,
-      `${PROPOSED_TASK_LINE}\n${block}`,
-      STARTER_WORDS_LABEL,
-      proposal,
-    );
-    if (words !== undefined) return { personMessage: words, brief };
+    };
+    for (const notes of NOTES) {
+      const words = wordsAfter(
+        message,
+        proposedHead(asked, notes),
+        STARTER_WORDS_LABEL,
+        proposal,
+      );
+      if (words !== undefined) return { personMessage: words, brief };
+    }
   }
   // Only a session's first turn was ever written so.
   const words = first

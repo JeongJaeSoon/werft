@@ -11,12 +11,14 @@ import {
   type SlackNoticeMessage,
   type TaskProposalId,
   type TaskProposalStartResult,
+  type UserLocale,
 } from "@werft-ai/contracts";
 import type { RepositoryReadLocation } from "@werft-ai/contracts/repository-reads";
 import {
   type AuthorizationPolicy,
   SessionServiceError,
 } from "../access-control/index.ts";
+import { LANGUAGE_NAMES } from "../agents/index.ts";
 import type { LookAroundTargetVerdict } from "../routines/index.ts";
 import {
   type InboundContext,
@@ -27,6 +29,7 @@ import type {
   SessionLinkRecord,
   SessionLinkStore,
 } from "../surface/ports/session-link-store.ts";
+import { textLanguage } from "../text-language.ts";
 import type {
   ChannelReadAudience,
   ChannelReadGate,
@@ -121,26 +124,71 @@ function placeLine(place: RepositoryReadLocation): string {
 export const PROPOSED_TASK_LINE =
   "Your task, as a conversation proposed it and a person started it:";
 
+/**
+ * What the task's first turn says after the draft of a proposal that would
+ * change something. Said here and nowhere else, whatever end the draft names;
+ * the starter's own words come after it and win.
+ */
+export const CHANGES_LINE =
+  "Changes this makes to a repository's files end in a pull request that people can look at, whether or not the end above says so. You are asked for that here, so do not wait to be asked again: commit them on a branch of their own, push it and open the pull request. Never merge it. The thread is told by itself, with the link, once the pull request is open. Open none when a person wants none, when you may not push there, or when you have no tool that opens one: then show in your answer what you changed, and say that it is only in this session's workspace, which no person can open or push from, and what a person can do for you to open one.";
+
+/** What follows a draft that says all there is to say of its task. */
+export type ProposalNotes = {
+  /** Whether it would change something. */
+  changes: boolean;
+  /** What its card was written in; null when the card does not say. */
+  language: UserLocale | null;
+};
+export const NO_PROPOSAL_NOTES: ProposalNotes = {
+  changes: false,
+  language: null,
+};
+
+/**
+ * The task's first words: the proposal's draft, then what holds of its
+ * changes and the language its card spoke. A draft may be in another one, and
+ * nobody has written to the task yet for it to answer in theirs.
+ */
+export function proposedHead(
+  brief: { goal: string; doneWhen?: string },
+  { changes, language }: ProposalNotes,
+): string {
+  const notes = [
+    ...(changes ? [CHANGES_LINE] : []),
+    ...(language === null
+      ? []
+      : [
+          `This was offered to people in ${LANGUAGE_NAMES[language]}. Write to them in ${LANGUAGE_NAMES[language]}, unless your settings or your instructions name another language to answer in, or a person writes to you in another.`,
+        ]),
+  ];
+  return [`${PROPOSED_TASK_LINE}\n${draftBlock(brief)}`, ...notes].join("\n\n");
+}
+
 /** When a task asked only what its proposal's card says is done. */
 export const CARD_DONE_WHEN =
   "What was offered above is done, and its result is told in the thread.";
 
 /**
- * The proposal's goal and when it is done, then its starter's words. When it
- * is done is left out when it would take the message past a session message's
- * size, so the task still opens.
+ * The proposal's goal and when it is done, its notes, then its starter's
+ * words. When it is done is left out when it would take the message past a
+ * session message's size, then the notes, so the task still opens.
  */
 function draftMessage(
-  { goal, doneWhen }: StartableTaskProposal["draft"],
+  { goal, doneWhen, changes = false }: StartableTaskProposal["draft"],
+  offered: string,
   words: ProposalStarterWords | undefined,
   leftOut: () => void,
 ): string {
   const said =
     words === undefined ? "" : `\n\n${STARTER_WORDS_LABEL}\n${words.text}`;
-  const message = `${PROPOSED_TASK_LINE}\n${draftBlock({ goal, doneWhen })}${said}`;
+  const notes = { changes, language: textLanguage(offered) };
+  const message = `${proposedHead({ goal, doneWhen }, notes)}${said}`;
   if (fitsSessionMessage(message)) return message;
   leftOut();
-  return `${PROPOSED_TASK_LINE}\n${draftBlock({ goal })}${said}`;
+  const shorter = `${proposedHead({ goal }, notes)}${said}`;
+  return fitsSessionMessage(shorter)
+    ? shorter
+    : `${proposedHead({ goal }, NO_PROPOSAL_NOTES)}${said}`;
 }
 
 /** The places a proposal read, as they end the task's first message. */
@@ -526,7 +574,7 @@ export async function startTaskProposal(
     ? proposal.draft
     : { ...proposal.draft, goal: proposal.offered, doneWhen: CARD_DONE_WHEN };
   const message = withReadPlaces(
-    draftMessage(draft, carried, () =>
+    draftMessage(draft, proposal.offered, carried, () =>
       deps.logger.info("Task proposal's done-when left out: too long", ids),
     ),
     proposal.repositoryReads,
