@@ -133,7 +133,7 @@ integration("a deleted source on PostgreSQL", () => {
     now: new Date(),
   });
 
-  test("a delete mid-turn lets the turn finish, then the session pauses and only closes", async () => {
+  test("a delete mid-turn stops the turn, then the session pauses and only closes", async () => {
     const session = await newPartitionedSession(db, "source-deleted");
     const worker = await claim(session);
     const next = await gateway.nextInput(worker.principal, worker.scope);
@@ -159,32 +159,27 @@ integration("a deleted source on PostgreSQL", () => {
       at: new Date(),
     });
 
-    // The running turn is not cut: the worker keeps its lease and drains.
+    // The worker keeps its lease, stops the turn and drains.
     const pausing = await sessionRow(session.sessionId);
     expect(pausing.admissionState).toBe("pausing");
     expect(pausing.sourceDeletedAt).not.toBeNull();
     expect(pausing.leaseEpoch).toBe(before.leaseEpoch);
-    const pending = await gateway.pendingControl(worker.principal, {
-      ...worker.scope,
-      answers_after: 0,
-    });
-    expect(pending.control).toMatchObject({ kind: "pause" });
-    const controlId = pending.control?.control_id;
-    if (controlId === undefined) throw new Error("no pause control");
-    const [receipt] = await db
-      .select({ actor: receipts.actor })
-      .from(receipts)
-      .where(eq(receipts.id, controlId));
-    expect(receipt).toEqual({ actor: null });
-
+    const nextControl = async () =>
+      (
+        await gateway.pendingControl(worker.principal, {
+          ...worker.scope,
+          answers_after: 0,
+        })
+      ).control;
+    expect(await nextControl()).toMatchObject({ kind: "interrupt" });
     await gateway.finalize(worker.principal, {
       ...worker.scope,
       turn_id: turnId,
       finalize_key: `${worker.scope.attempt_id}:${turnId}`,
       final_source_sequence: 0,
       terminal: {
-        status: "completed",
-        reason: null,
+        status: "interrupted",
+        reason: "error_during_execution",
         result: null,
         usage: null,
       },
@@ -194,7 +189,17 @@ integration("a deleted source on PostgreSQL", () => {
         manifest_sha256: MANIFEST_SHA,
       },
     });
-    // The queued turn is not handed over.
+    const pause = await nextControl();
+    expect(pause).toMatchObject({ kind: "pause" });
+    const controlId = pause?.control_id;
+    if (controlId === undefined) throw new Error("no pause control");
+    const [receipt] = await db
+      .select({ actor: receipts.actor })
+      .from(receipts)
+      .where(eq(receipts.id, controlId));
+    expect(receipt).toEqual({ actor: null });
+
+    // The turn that waited is not handed over.
     expect(
       (await gateway.nextInput(worker.principal, worker.scope)).input,
     ).toBeNull();
@@ -222,7 +227,7 @@ integration("a deleted source on PostgreSQL", () => {
           .where(eq(turns.sessionId, session.sessionId))
           .orderBy(asc(turns.sequence))
       ).map((row) => row.status),
-    ).toEqual(["completed", "queued"]);
+    ).toEqual(["interrupted", "cancelled"]);
     await expect(
       launchSession(db, { sessionId: session.sessionId }),
     ).rejects.toThrow("not launchable");
@@ -262,12 +267,5 @@ integration("a deleted source on PostgreSQL", () => {
     ).toBe("accepted");
     const closed = await sessionRow(session.sessionId);
     expect(closed.admissionState).toBe("closed");
-    const [cancelled] = await db
-      .select({ status: turns.status })
-      .from(turns)
-      .where(
-        sql`${turns.sessionId} = ${session.sessionId} AND ${turns.sequence} = 2`,
-      );
-    expect(cancelled?.status).toBe("cancelled");
   });
 });

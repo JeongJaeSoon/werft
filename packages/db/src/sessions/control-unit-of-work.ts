@@ -7,6 +7,7 @@ import {
   TURN_AGENT_DELETED_REASON,
   TURN_CONVERSATION_HIDDEN_REASON,
   TURN_PERMISSION_REVOKED_REASON,
+  TURN_SOURCE_DELETED_REASON,
 } from "@werft-ai/contracts";
 import type { StructuredLogger } from "@werft-ai/observability";
 import type {
@@ -174,6 +175,7 @@ const CANCELLED_REASONS: Partial<
   "agent deletion": TURN_AGENT_DELETED_REASON,
   "hiding of its conversation": TURN_CONVERSATION_HIDDEN_REASON,
   "permission revocation": TURN_PERMISSION_REVOKED_REASON,
+  "source deletion": TURN_SOURCE_DELETED_REASON,
 };
 
 /**
@@ -255,7 +257,11 @@ export async function cancelQueuedInput(
           status: "failed",
           error: {
             code:
-              by === "permission revocation" ? "FORBIDDEN" : "SESSION_STOPPED",
+              by === "permission revocation"
+                ? "FORBIDDEN"
+                : by === "source deletion"
+                  ? "SOURCE_DELETED"
+                  : "SESSION_STOPPED",
             message: `input cancelled by ${by} before it ran`,
           },
           // `result` stays the acceptance response (receiptSchema.result).

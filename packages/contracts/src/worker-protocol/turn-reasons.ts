@@ -65,6 +65,17 @@ export const TURN_CONVERSATION_HIDDEN_REASON = "conversation_hidden";
 export const TURN_PERMISSION_REVOKED_REASON = "permission_revoked";
 
 /**
+ * The terminal reason of a turn, running or still queued, of a session one of
+ * whose sources Slack deleted. Nothing brings that session back.
+ */
+export const TURN_SOURCE_DELETED_REASON = "source_deleted";
+
+/** What the platform itself interrupts a running turn for. */
+export type PlatformInterruptReason =
+  | typeof TURN_PERMISSION_REVOKED_REASON
+  | typeof TURN_SOURCE_DELETED_REASON;
+
+/**
  * The reason a DM turn not started yet ends with when its agent's one-to-one
  * conversations are turned off: it is not tried again.
  */

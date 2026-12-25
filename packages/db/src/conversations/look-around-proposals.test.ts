@@ -33,6 +33,7 @@ import {
   routineInput,
   routineWorld,
 } from "../testing/routines.ts";
+import { seedSessionCleanup } from "../testing/session-cleanups.ts";
 import { newPartitionedSession } from "../testing/sessions.ts";
 import { createPostgresConversationStore } from "./conversation-store.ts";
 import { insertHiddenConversation } from "./hidden-conversation-rows.ts";
@@ -440,11 +441,18 @@ describe("a look-around run's turn", () => {
       expect(await purgedFrom(null)).toMatchObject({
         sources: { direct: [post], inherited: [] },
         sourcesOverflow: false,
+        lookAround: { runPurged: false },
+      });
+      await seedSessionCleanup(db, {
+        sessionId: world.sessionId,
+        workspaceId: world.workspaceId,
+        state: "purged",
       });
       expect(await purgedFrom({ direct: [post], inherited: [] })).toMatchObject(
         {
           sources: { direct: [post], inherited: [], overflow: true },
           sourcesOverflow: true,
+          lookAround: { runPurged: true },
         },
       );
     });

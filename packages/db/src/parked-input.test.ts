@@ -41,6 +41,7 @@ import { parkDueRequests } from "./sessions/timed-park.ts";
 import { SLACK_WAKE_CHANNEL } from "./slack-wake.ts";
 import { rowsOf } from "./statement-rows.ts";
 import { redrawParkedCards } from "./surface/parked-card-redraws.ts";
+import { createPostgresSlackSourceMarkStore } from "./surface/slack-source-marks.ts";
 import {
   type TestWorker,
   testWorkerGateway,
@@ -580,6 +581,54 @@ describe("a drain park, whose session stays active", () => {
       [1, "interrupted", "first input"],
       [2, "queued", "said after the drain park"],
       [3, "queued", "carries the answer"],
+    ]);
+  });
+});
+
+describe("an answered park whose session rests on a message that was deleted", () => {
+  const deleteSource = async (sessionId: string) => {
+    const place = { team_id: "T0GONE", channel_id: "C0GONE", ts: "1.1" };
+    await db
+      .update(turns)
+      .set({ sources: { direct: [place], inherited: [] } })
+      .where(eq(turns.sessionId, sessionId));
+    const [row] = await db
+      .select({ workspaceId: sessions.workspaceId })
+      .from(sessions)
+      .where(eq(sessions.id, sessionId));
+    if (!row?.workspaceId) throw new Error("no workspace");
+    await createPostgresSlackSourceMarkStore(db).markDeleted({
+      workspaceId: row.workspaceId,
+      teamId: place.team_id,
+      channelId: place.channel_id,
+      ts: place.ts,
+      at: new Date(),
+    });
+  };
+
+  test("answered while it drained: once the worker is gone no turn carries it on", async () => {
+    const turn = await parking();
+    await allow(turn.sessionId, turn.requestId);
+    await deleteSource(turn.sessionId);
+    await createPostgresWorkerUnitOfWork(db).confirmExecutionGoneAtomic({
+      executionId: turn.executionId,
+      now: new Date(),
+    });
+    await expireParkedGroups(db, EXPIRY_PASS);
+    expect(await line(turn.sessionId)).toEqual([
+      [1, "interrupted", "first input"],
+    ]);
+  });
+
+  test("answered once parked: the turn that was to carry it on is cancelled, and no other is queued", async () => {
+    const turn = await parked();
+    await allow(turn.sessionId, turn.requestId);
+    expect((await line(turn.sessionId)).at(-1)?.[1]).toBe("queued");
+    await deleteSource(turn.sessionId);
+    await expireParkedGroups(db, EXPIRY_PASS);
+    expect((await line(turn.sessionId)).map(([, status]) => status)).toEqual([
+      "interrupted",
+      "cancelled",
     ]);
   });
 });

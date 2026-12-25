@@ -261,15 +261,25 @@ describe("a deleted source stops the session", () => {
     ).toBe("recorded");
 
     const after = await row(sessionId);
-    // Nothing bound: paused here, with its queued input left as it was.
+    // Nothing bound: paused here, and what waited to run is cancelled.
     expect(after.admissionState).toBe("paused");
+    expect(after.status).toBe("idle");
     expect(after.sourceDeletedAt).not.toBeNull();
     expect(await attention(sessionId)).toEqual({ code: "SOURCE_DELETED" });
-    const queued = await db
-      .select({ status: turns.status })
-      .from(turns)
-      .where(eq(turns.sessionId, sessionId));
-    expect(queued).toEqual([{ status: "queued" }]);
+    expect(
+      await db
+        .select({ status: turns.status, reason: turns.terminalReason })
+        .from(turns)
+        .where(eq(turns.sessionId, sessionId)),
+    ).toEqual([{ status: "cancelled", reason: "source_deleted" }]);
+    expect(
+      await db
+        .select({ status: receipts.status, error: receipts.error })
+        .from(receipts)
+        .where(
+          sql`${receipts.operation} = 'create_session' AND ${receipts.targetRef}->>'session_id' = ${sessionId}`,
+        ),
+    ).toMatchObject([{ status: "failed", error: { code: "SOURCE_DELETED" } }]);
     const [pause] = await db
       .select({ status: receipts.status, actor: receipts.actor })
       .from(receipts)
@@ -380,53 +390,59 @@ describe("a deleted source stops the session", () => {
     expect(after.sourceDeletedAt).not.toBeNull();
   });
 
-  test("a park left by an earlier turn takes no answer once a source is deleted", async () => {
-    const sessionId = await create(slackMessage(A));
-    const workspaceId = await workspaceOf(sessionId);
-    await db
-      .update(sessions)
-      .set({ admissionState: "pausing", pauseReason: "awaiting_input" })
-      .where(eq(sessions.id, sessionId));
-    const [turn] = await db
-      .select({ id: turns.id })
-      .from(turns)
-      .where(eq(turns.sessionId, sessionId));
-    if (turn === undefined) throw new Error("no turn");
-    await db.insert(pendingRequests).values({
-      requestId: "req-parked",
-      sessionId,
-      turnId: turn.id,
-      attemptId: "attempt-1",
-      kind: "permission",
-      payload: {},
-      inputHash: "hash",
-      expiresAt: new Date(Date.now() + 3_600_000),
-      parkedAt: new Date(),
-    });
-    await createPostgresSlackSourceMarkStore(db).markDeleted(
-      mark(workspaceId, A),
-    );
-    expect((await row(sessionId)).admissionState).toBe("pausing");
-    // A Slack session with no conversation is its requester's to answer.
-    const requester = await person(db, workspaceId, "member");
-    await db
-      .update(turns)
-      .set({ requesterKind: "user", requesterId: idOf(requester) })
-      .where(eq(turns.id, turn.id));
-    const answered = await createPostgresPendingRequests(db).answerAtomic({
-      principal: { ...requester, ownerId: OWNER.ownerId },
-      sessionId,
-      idempotencyKey: crypto.randomUUID(),
-      payloadHash: "answer",
-      answer: {
-        request_id: "req-parked",
+  test.each([
+    ["the running turn's", null],
+    ["one parked by an earlier turn", new Date()],
+  ])(
+    "%s request takes no answer once a source is deleted",
+    async (_whose, parkedAt) => {
+      const sessionId = await create(slackMessage(A));
+      const workspaceId = await workspaceOf(sessionId);
+      await db
+        .update(sessions)
+        .set({ admissionState: "pausing", pauseReason: "awaiting_input" })
+        .where(eq(sessions.id, sessionId));
+      const [turn] = await db
+        .select({ id: turns.id })
+        .from(turns)
+        .where(eq(turns.sessionId, sessionId));
+      if (turn === undefined) throw new Error("no turn");
+      await db.insert(pendingRequests).values({
+        requestId: "req-parked",
+        sessionId,
+        turnId: turn.id,
+        attemptId: "attempt-1",
         kind: "permission",
-        decision: "allow",
-      },
-      approval: { surface: "web", decisionId: crypto.randomUUID() },
-    });
-    expect(answered.outcome).toBe("source_deleted");
-  });
+        payload: {},
+        inputHash: "hash",
+        expiresAt: new Date(Date.now() + 3_600_000),
+        parkedAt,
+      });
+      await createPostgresSlackSourceMarkStore(db).markDeleted(
+        mark(workspaceId, A),
+      );
+      expect((await row(sessionId)).admissionState).toBe("pausing");
+      // A Slack session with no conversation is its requester's to answer.
+      const requester = await person(db, workspaceId, "member");
+      await db
+        .update(turns)
+        .set({ requesterKind: "user", requesterId: idOf(requester) })
+        .where(eq(turns.id, turn.id));
+      const answered = await createPostgresPendingRequests(db).answerAtomic({
+        principal: { ...requester, ownerId: OWNER.ownerId },
+        sessionId,
+        idempotencyKey: crypto.randomUUID(),
+        payloadHash: "answer",
+        answer: {
+          request_id: "req-parked",
+          kind: "permission",
+          decision: "allow",
+        },
+        approval: { surface: "web", decisionId: crypto.randomUUID() },
+      });
+      expect(answered.outcome).toBe("source_deleted");
+    },
+  );
 
   test("a resume waiting on its worker stops, and the session closes from there", async () => {
     const sessionId = await create(slackMessage(A));

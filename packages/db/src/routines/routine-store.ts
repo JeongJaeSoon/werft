@@ -187,9 +187,9 @@ function runOf(row: RunRow): RoutineRunRecord {
 }
 
 /**
- * A run's reason as it is read. No look-around run fails with none stored but
- * one closed on a deleted source (`finishRun`); `sourceDeleted` is whether its
- * session, a look-around's, was stopped on one.
+ * A run's reason as it is read. No run fails with none stored but one closed
+ * on a deleted source (`finishRun`), and those from before reasons were kept;
+ * `sourceDeleted` is whether its session was stopped on one by the run's end.
  */
 const runReason = (
   row: Pick<RunRow, "state" | "reason">,
@@ -549,12 +549,14 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
       const [row] = rowsOf<{
         last_turn: TurnStatus | null;
         awaits_input: boolean;
+        source_deleted: boolean;
         stopped_on_deleted_source: boolean;
         provider_tokens: Big;
       }>(
         await db.execute(sql`
           SELECT ${lastTurnStatus(sql`s.id`)} AS last_turn,
             ${turnAwaitsInput(sql`s.id`)} AS awaits_input,
+            s.source_deleted_at IS NOT NULL AS source_deleted,
             s.source_deleted_at IS NOT NULL AND NOT EXISTS (
               SELECT 1 FROM turns t
               WHERE t.session_id = s.id
@@ -568,6 +570,7 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
         : {
             lastTurn: row.last_turn,
             awaitsInput: row.awaits_input,
+            sourceDeleted: row.source_deleted,
             stoppedOnDeletedSource: row.stopped_on_deleted_source,
             providerTokens: Number(row.provider_tokens),
           };
@@ -719,9 +722,8 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
           .execute(sql`
             SELECT u.*,
               EXISTS (SELECT 1 FROM sessions s
-                JOIN routines x ON x.id = u.routine_id
-                WHERE s.id = u.session_id AND x.kind = 'look_around'
-                  AND s.source_deleted_at IS NOT NULL) AS source_deleted,
+                WHERE s.id = u.session_id
+                  AND s.source_deleted_at <= u.ended_at) AS source_deleted,
               EXISTS (SELECT 1 FROM ${sessions}
                 WHERE ${sessions.id} = u.session_id
                   AND ${sessionVisibleTo(db, page.viewer)}
