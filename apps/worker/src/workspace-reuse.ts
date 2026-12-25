@@ -198,21 +198,29 @@ export async function resumeSealedVolume(
     );
   }
   const { captureWorkspace: capture, limits } = options;
-  const now = await workspaceFingerprint(
-    {
-      root,
-      signal,
-      ...(limits === undefined ? {} : { limits }),
-      ...(current?.pins.pin === undefined
-        ? {}
-        : { instructions: current.pins.pin }),
-      ...(repository === null ? { markNewFiles: true } : {}),
-      keepBranches: true,
-      instructionFiles,
-    },
-    capture,
-  );
-  if (now.status !== "captured" || now.fingerprint !== seal.fingerprint) {
+  const stillSealed = async (light: boolean) => {
+    const now = await workspaceFingerprint(
+      {
+        root,
+        signal,
+        ...(limits === undefined ? {} : { limits }),
+        ...(current?.pins.pin === undefined
+          ? {}
+          : { instructions: current.pins.pin }),
+        ...(repository === null ? { markNewFiles: true } : {}),
+        keepBranches: true,
+        instructionFiles,
+        writeIndex: light,
+        writeStash: light,
+      },
+      capture,
+    );
+    return now.status === "captured" && now.fingerprint === seal.fingerprint;
+  };
+  // A light checkpoint's seal covers the index and the stash too. Which kind
+  // it was is not said where the bundle came out whole, so the other is tried.
+  const light = manifest.workspace.remoteBase !== undefined;
+  if (!(await stillSealed(light)) && !(await stillSealed(!light))) {
     return declined("workspace_changed");
   }
   await removePlacedInstructions({
@@ -244,6 +252,7 @@ export async function resumeSealedVolume(
     bound: {
       instructions: current?.pins ?? InstructionsPins.of(undefined),
       remote: commit === undefined ? from.remote : [commit, ...from.remote],
+      merged: manifest.workspace.remoteBase?.merged,
       committed: {
         revision: restoring.revision,
         links: [],

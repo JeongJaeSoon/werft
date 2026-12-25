@@ -30,7 +30,7 @@ import {
   required,
   unrepresentable,
 } from "./capture-checks.ts";
-import { CHECKPOINT_STASH_WRITE, readStashes } from "./checkpoint-stash.ts";
+import { readStashes } from "./checkpoint-stash.ts";
 import { digestFile, hashParts } from "./file-digests.ts";
 import type { GitExtras } from "./git-environment.ts";
 import { bundleHeader, lightObjects } from "./light-bundle.ts";
@@ -181,13 +181,6 @@ export const DEFAULT_WORKSPACE_CAPTURE_LIMITS: WorkspaceCaptureLimits = {
  * what a checkpoint may hold.
  */
 export const LARGE_NEW_FILE_BYTES = 8 * 1024 * 1024;
-
-/**
- * Whether a capture carries the index (`CHECKPOINT_INDEX_REF`) by default.
- * Off until the release after the one whose API and restore accept that
- * ref: an older API's finalize refuses it, and so every checkpoint.
- */
-export const CHECKPOINT_INDEX_WRITE = false;
 
 /**
  * The bundles a capture may build on: the chain of the checkpoint
@@ -379,9 +372,9 @@ type WorkspaceCaptureInput = {
    * API is rolled out before the workers that set this.
    */
   keepBranches?: boolean;
-  /** Carry the index; `CHECKPOINT_INDEX_WRITE` when not given. */
+  /** Carry the index (`CHECKPOINT_INDEX_REF`). */
   writeIndex?: boolean;
-  /** Carry the stash entries; `CHECKPOINT_STASH_WRITE` when not given. */
+  /** Carry the stash entries (`CHECKPOINT_STASH_PREFIX`). */
   writeStash?: boolean;
   /**
    * Leave out what a remote already has: `commits` are those the worker
@@ -619,10 +612,9 @@ async function captureWorkspaceOnce(
       run(args, { ...staging, ...env });
     // Before anything is staged into the copy, it is still the engine's index.
     // write-tree leaves intent-to-add entries out, as a restore expects.
-    const indexTree =
-      (input.writeIndex ?? CHECKPOINT_INDEX_WRITE)
-        ? (await required(stage(["write-tree"]), "write-tree")).trim()
-        : undefined;
+    const indexTree = input.writeIndex
+      ? (await required(stage(["write-tree"]), "write-tree")).trim()
+      : undefined;
     // No `.` pathspec: on an empty index (a local git whose engine wrote
     // nothing) it matches nothing, and git calls that an error.
     let added = await stage(["add", "--update"]);
@@ -737,12 +729,11 @@ async function captureWorkspaceOnce(
       }
       refs.push([CHECKPOINT_INSTRUCTIONS_REF, pin.commit]);
     }
-    const stashes =
-      (input.writeStash ?? CHECKPOINT_STASH_WRITE)
-        ? await readStashes((args, stdin) =>
-            run(args, { GIT_DIR: gitDirectory, GIT_WORK_TREE: root }, stdin),
-          )
-        : { commits: [], ignored: 0 };
+    const stashes = input.writeStash
+      ? await readStashes((args, stdin) =>
+          run(args, { GIT_DIR: gitDirectory, GIT_WORK_TREE: root }, stdin),
+        )
+      : { commits: [], ignored: 0 };
     for (const [at, commit] of stashes.commits.entries()) {
       refs.push([`${CHECKPOINT_STASH_PREFIX}${at}`, commit]);
     }

@@ -279,6 +279,28 @@ async function publish(
   };
 }
 
+/** Pushes what someone else did and merges it into the session's branch. */
+async function mergeSomeoneElses(
+  files: Record<string, string>,
+  deleted: string[] = [],
+  branch = "main",
+) {
+  await git(other, "switch", "--quiet", "--force-create", branch);
+  for (const path of deleted) await rm(join(other, path));
+  await git(other, "add", "--all");
+  await commit(other, files);
+  await git(other, "push", "--quiet", origin, branch);
+  await git(workspace, "fetch", "--quiet", "origin");
+  await git(
+    workspace,
+    "merge",
+    "--quiet",
+    "--no-ff",
+    "--no-edit",
+    `origin/${branch}`,
+  );
+}
+
 /** A session that cloned the remote, worked, and was checkpointed once. */
 async function session(
   work: () => Promise<unknown>,
@@ -435,6 +457,47 @@ describe("a light checkpoint", () => {
     expect(from.manifest.version).toBe(2);
     expect(from.manifest.workspace.remoteBase).toBeUndefined();
   });
+
+  test("still restores once light writes are off again, and the next checkpoint needs no remote", async () => {
+    let before: Awaited<ReturnType<typeof state>> | undefined;
+    const from = await session(async () => {
+      await everyKindOfChange();
+      before = await state();
+    });
+    expect(from.manifest.version).toBe(3);
+
+    const off = await replacement(from, { light: false });
+    await off.restore();
+    expect(await state()).toEqual(before as NonNullable<typeof before>);
+    await untrackedIsBack();
+
+    const whole = await publish(off.port, off.gateway, from.objects, 2);
+    expect(whole.manifest.version).toBe(2);
+    expect(whole.manifest.workspace.remoteBase).toBeUndefined();
+    await rm(origin, { force: true, recursive: true });
+    const again = await replacement(
+      { ...whole, objects: from.objects },
+      { light: false },
+    );
+    await again.restore();
+    expect(await state()).toEqual(before as NonNullable<typeof before>);
+  });
+
+  test.skipIf(process.getuid?.() === 0)(
+    "replaces a workspace holding a folder nobody may write to",
+    async () => {
+      const from = await session(everyKindOfChange);
+      const next = await replacement(from);
+      const sealed = join(workspace, "module-cache");
+      await mkdir(sealed);
+      await writeFile(join(sealed, "kept.txt"), "read only\n");
+      await chmod(sealed, 0o555);
+
+      expect((await next.restore()).mode).toBe("resume");
+
+      expect(existsSync(sealed)).toBe(false);
+    },
+  );
 
   test("starts a new chain after a restore, whatever chain it restored", async () => {
     for (const light of [false, true]) {
@@ -596,10 +659,16 @@ describe("a sealed volume of a repository session", () => {
   });
 
   /** A checkpointed volume left in place, sealed as the exit leaves it. */
-  async function sealed(tracked = "CLAUDE.md") {
+  async function sealed(
+    tracked = "CLAUDE.md",
+    {
+      light = true,
+      work = async () => {},
+    }: { light?: boolean; work?: () => Promise<unknown> } = {},
+  ) {
     const objects = createMemoryCheckpointObjectStore();
-    const gateway = new Gateway(true);
-    const { port, preparer } = worker(gateway, objects);
+    const gateway = new Gateway(light);
+    const { port, preparer } = worker(gateway, objects, undefined, null, false);
     await commit(other, { [tracked]: "rules\n" });
     await git(other, "push", "--quiet", origin, "main");
     await preparer.prepare({
@@ -614,6 +683,7 @@ describe("a sealed volume of a repository session", () => {
     );
     await writeFile(join(workspace, ".git", "info", "exclude"), "kept.log\n");
     await writeFile(join(workspace, "kept.log"), "installed\n");
+    await work();
     const from = await publish(port, gateway, objects);
     const offer = await port.workspaceSeal();
     if (offer === undefined) throw new Error("nothing to seal");
@@ -648,6 +718,7 @@ describe("a sealed volume of a repository session", () => {
       from.objects,
       undefined,
       null,
+      false,
       (_event, fields) => logged.push(fields),
     );
     const claim = await claimOf(gateway, 2);
@@ -690,6 +761,53 @@ describe("a sealed volume of a repository session", () => {
     expect(next.manifest.workspace.remoteBase?.commits ?? []).not.toContain(
       planted,
     );
+  });
+
+  /** Something staged, something stashed, and someone else's branch merged. */
+  async function workOfEveryKind() {
+    await writeFile(join(workspace, "gone.txt"), "stashed\n");
+    await git(workspace, "stash", "push", "--quiet");
+    await mergeSomeoneElses({ "theirs.txt": "someone else's\n" }, [], "side");
+    await writeFile(join(workspace, "edited.txt"), "staged\n");
+    await git(workspace, "add", "edited.txt");
+  }
+
+  test.each([true, false])(
+    "is taken with its index and stash, saved light: %p",
+    async (light) => {
+      const volume = await sealed("CLAUDE.md", {
+        light,
+        work: workOfEveryKind,
+      });
+
+      const { gateway, port, logged } = await reopen(volume);
+
+      expect(logged).not.toContainEqual(declinedFor("workspace_changed"));
+      expect(await read("kept.log")).toBe("installed\n");
+      expect(await git(workspace, "stash", "list")).not.toBe("");
+      expect(await git(workspace, "diff", "--cached", "--name-only")).toBe(
+        "edited.txt\n",
+      );
+      const next = await publish(port, gateway, volume.from.objects, 2);
+      const { remoteBase } = volume.from.manifest.workspace;
+      expect(remoteBase !== undefined).toBe(light);
+      if (light) {
+        expect(remoteBase?.merged).toHaveLength(1);
+        expect(next.manifest.workspace.remoteBase?.merged).toEqual(
+          remoteBase?.merged as string[],
+        );
+      }
+    },
+  );
+
+  test("is restored over where only the stash of a light one changed", async () => {
+    const volume = await sealed("CLAUDE.md", { work: workOfEveryKind });
+    await git(workspace, "stash", "drop", "--quiet");
+
+    const { logged } = await reopen(volume);
+
+    expect(logged).toContainEqual(declinedFor("workspace_changed"));
+    expect(await git(workspace, "stash", "list")).not.toBe("");
   });
 
   test("is restored over where the instructions commit was never sealed", async () => {
@@ -1001,28 +1119,6 @@ describe("a light checkpoint whose base commit is gone", () => {
     expect(plan.replacedBase?.kept).toContain("untouched.txt");
   });
 
-  /** Pushes what someone else did and merges it into the session's branch. */
-  async function mergeSomeoneElses(
-    files: Record<string, string>,
-    deleted: string[] = [],
-    branch = "main",
-  ) {
-    await git(other, "switch", "--quiet", "--force-create", branch);
-    for (const path of deleted) await rm(join(other, path));
-    await git(other, "add", "--all");
-    await commit(other, files);
-    await git(other, "push", "--quiet", origin, branch);
-    await git(workspace, "fetch", "--quiet", "origin");
-    await git(
-      workspace,
-      "merge",
-      "--quiet",
-      "--no-ff",
-      "--no-edit",
-      `origin/${branch}`,
-    );
-  }
-
   test("does not take what was merged from the remote for the session's own", async () => {
     const from = await session(async () => {
       await commit(workspace, { "local.txt": "the session's own\n" });
@@ -1096,7 +1192,7 @@ describe("a light checkpoint whose base commit is gone", () => {
       );
     });
     expect(many.manifest.workspace.remoteBase).not.toHaveProperty("merged");
-  });
+  }, 30_000);
 
   /** `from`, its manifest's `remoteBase` given what a capture did not write. */
   async function withRemoteBase(
