@@ -3865,6 +3865,13 @@
       "when": 1798181588340,
       "tag": "0726_workspace_mcp_unchecked",
       "breakpoints": true
+    },
+    {
+      "idx": 727,
+      "version": "7",
+      "when": 1798186748000,
+      "tag": "0727_slack_outbox_row_errors",
+      "breakpoints": true
     }
   ]
 }
