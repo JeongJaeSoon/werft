@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { DEFAULT_USER_LOCALE, type UserLocale } from "@werft-ai/contracts";
 import {
+  MEMBER_NOTICE_KINDS,
   MEMBER_NOTICE_WINDOW_MS,
   type MemberNotice,
   type MemberNoticeClaim,
@@ -10,11 +11,12 @@ import {
   type MemberNoticeSkip,
   type MemberNoticeStore,
 } from "@werft-ai/platform";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, lt, type SQL, sql } from "drizzle-orm";
 import { DB_NOW, fromDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { slackInstallations, slackMemberNotices } from "../schema.ts";
 import { MEMBER_NOTICE_RECEIPT_OPERATIONS } from "../schema-shared.ts";
+import { insertSystemReceipt } from "../sessions/index.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
 
@@ -43,8 +45,8 @@ const unreachable = (to: Recipient): MemberNoticeSkip | null => {
 /**
  * Queues one notice from the workspace's own Slack app to one person. It asks
  * Slack nothing and may join the caller's transaction. The one way in for
- * every such notice: who may be told, and that they are told once, is decided
- * here and again as it is sent.
+ * every such notice but an app's last (`takeLastNotice`): who may be told, and
+ * that they are told once, is decided here and again as it is sent.
  */
 export async function enqueueMemberNotice(
   db: Database,
@@ -92,6 +94,127 @@ export async function enqueueMemberNotice(
     .returning({ id: slackMemberNotices.id });
   if (row === undefined) return "duplicate";
   return skip === null ? "queued" : "skipped";
+}
+
+/**
+ * For the transaction in which a person takes the workspace's own app out,
+ * before its install ends: whether it was sending notices, and its last one,
+ * already taken for the caller to send. That goes to the primary owner, unless
+ * they are the one doing it or cannot be reached.
+ */
+export async function takeLastNotice(
+  tx: Database,
+  input: {
+    workspaceId: string;
+    slackAppId: string;
+    actorUserId: string | null;
+    receiptId: string;
+    /** Whether the app's token opened, so that anything can be sent. */
+    canSend: boolean;
+  },
+): Promise<{ wasInstalled: boolean; notice: MemberNoticeClaim | null }> {
+  const [to] = rowsOf<
+    Recipient & {
+      installation_id: string;
+      workspace_name: string;
+      user_id: string | null;
+      locale: UserLocale | null;
+      by_name: string | null;
+    }
+  >(
+    await tx.execute(sql`
+      SELECT i.id AS installation_id, w.name AS workspace_name, u.id AS user_id,
+             u.locale, actor.display_name AS by_name, ${memberNoticeRecipient}
+      FROM slack_apps a
+      JOIN slack_installations i ON i.app_id = a.app_id
+        AND i.workspace_id = a.workspace_id
+      JOIN workspaces w ON w.id = a.workspace_id
+      LEFT JOIN users u ON u.id = w.primary_owner_user_id
+      LEFT JOIN users actor ON actor.id = ${input.actorUserId}::uuid
+      WHERE a.id = ${input.slackAppId}::uuid
+        AND a.workspace_id = ${input.workspaceId}::uuid AND a.kind = 'link'
+        AND i.status = 'verified' AND i.connected_at IS NOT NULL
+      ORDER BY i.connected_at DESC
+      LIMIT 1`),
+  );
+  if (to === undefined) return { wasInstalled: false, notice: null };
+  if (
+    !input.canSend ||
+    to.user_id === null ||
+    to.user_id === input.actorUserId ||
+    to.by_name === null ||
+    !to.member ||
+    to.linked_id === null
+  ) {
+    return { wasInstalled: true, notice: null };
+  }
+  const notice = {
+    kind: "app_disconnected",
+    facts: { by_name: to.by_name },
+    id: randomUUID(),
+    workspaceId: input.workspaceId,
+    workspaceName: to.workspace_name,
+    slackAppId: input.slackAppId,
+    slackUserId: to.linked_id,
+    locale: to.locale ?? DEFAULT_USER_LOCALE,
+    attempts: 1,
+  } satisfies MemberNoticeClaim;
+  await tx.insert(slackMemberNotices).values({
+    id: notice.id,
+    workspaceId: notice.workspaceId,
+    slackAppId: notice.slackAppId,
+    installationId: to.installation_id,
+    sourceKey: `receipt:${input.receiptId}`,
+    kind: notice.kind,
+    userId: to.user_id,
+    slackUserId: notice.slackUserId,
+    facts: notice.facts,
+    status: "sending",
+    attempts: notice.attempts,
+    createdAt: DB_NOW,
+    attemptedAt: DB_NOW,
+  });
+  return { wasInstalled: true, notice };
+}
+
+/**
+ * Ends an install of the workspace's own app whose token Slack takes no
+ * longer, with a receipt that names no person. One verified again since
+ * `readAt` stays.
+ */
+export async function endLostInstall(
+  tx: Database,
+  installationId: string,
+  readAt: Date | SQL,
+): Promise<void> {
+  const [ended] = await tx
+    .update(slackInstallations)
+    .set({ status: "revoked", revokedAt: DB_NOW })
+    .where(
+      and(
+        eq(slackInstallations.id, installationId),
+        eq(slackInstallations.status, "verified"),
+        lt(slackInstallations.verifiedAt, readAt),
+      ),
+    )
+    .returning({
+      workspaceId: slackInstallations.workspaceId,
+      appId: slackInstallations.appId,
+      teamId: slackInstallations.teamId,
+    });
+  if (ended === undefined) return;
+  await insertSystemReceipt(tx, {
+    id: randomUUID(),
+    ownerId: ended.workspaceId,
+    requestId: null,
+    operation: "disconnect_slack_system_app",
+    targetRef: {
+      resource: { kind: "workspace", id: ended.workspaceId },
+      workspace_id: ended.workspaceId,
+    },
+    status: "succeeded",
+    result: { app_id: ended.appId, team_id: ended.teamId, via: "slack" },
+  });
 }
 
 // Who each receipt `r` is told to, and of what. An upgrade that named the
@@ -222,6 +345,7 @@ export function createPostgresMemberNoticeStore(
               JOIN users u ON u.id = n.user_id
               WHERE n.status = 'pending'
                 AND n.next_attempt_at <= clock_timestamp()
+                AND n.kind IN (${sqlLiterals(MEMBER_NOTICE_KINDS)})
               ORDER BY n.next_attempt_at, n.id
               LIMIT 1
               FOR UPDATE OF n SKIP LOCKED`),
@@ -280,18 +404,12 @@ export function createPostgresMemberNoticeStore(
           return;
         }
         // Not an install found working since this try read its token.
-        await tx
-          .update(slackInstallations)
-          .set({ status: "revoked", revokedAt: DB_NOW })
-          .where(
-            and(
-              eq(slackInstallations.id, settled.installationId),
-              eq(slackInstallations.status, "verified"),
-              sql`${slackInstallations.verifiedAt} < (
-                SELECT n.attempted_at FROM slack_member_notices n
-                WHERE n.id = ${claim.id}::uuid)`,
-            ),
-          );
+        await endLostInstall(
+          tx,
+          settled.installationId,
+          sql`(SELECT n.attempted_at FROM slack_member_notices n
+               WHERE n.id = ${claim.id}::uuid)`,
+        );
       }),
   };
 }

@@ -75,6 +75,22 @@ test("a message whose answer was lost is not sent again", async () => {
   expect(w.told(w.to)).toHaveLength(1);
 });
 
+test("a refusal of one send leaves the app installed and the next notice going", async () => {
+  const w = await world(db);
+  await w.revokeKey();
+  slack.failures.set("chat.postMessage", "invalid_auth");
+  try {
+    await step(db);
+  } finally {
+    slack.failures.delete("chat.postMessage");
+  }
+  expect(await w.installStatus()).toBe("verified");
+  await w.transfer();
+  await step(db);
+  expect(w.told(w.from)).toHaveLength(1);
+  expect(w.told(w.to)).toHaveLength(1);
+});
+
 test("a token Slack no longer takes disconnects the app and sends nothing more", async () => {
   const w = await world(db);
   await w.transfer();

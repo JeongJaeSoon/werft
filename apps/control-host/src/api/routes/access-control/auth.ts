@@ -97,6 +97,7 @@ import type { ProviderLogin } from "../../provider-login.ts";
 import { rateLimited, requireParams, storageMapped } from "../errors.ts";
 import { registerLoginSessionRoutes } from "./login-sessions.ts";
 import { registerMemberPhotoRoute } from "./member-photo.ts";
+import { readPersonalNotices } from "./personal-notices.ts";
 import {
   clearLoginFlowCookie,
   PROVIDER_REJECTED,
@@ -228,9 +229,6 @@ export function passwordClosedTo(
 ): Promise<boolean> {
   return closedToPassword(loginSettings, userId, storageMapped);
 }
-
-/** How long the console tells a person what was done to their account. */
-const PERSONAL_NOTICE_MS = 14 * 24 * 60 * 60 * 1000;
 
 /** Reads leniently: a settings key this build does not know is left out, not refused. */
 export function workspaceView(row: WorkspaceRow): Workspace {
@@ -1351,33 +1349,8 @@ export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
       const restricted = [...ASSIGNABLE_ACTIONS].filter(
         (action) => permissionEffect(action, sources) === "deny",
       );
-      // For the console's notice alone: a read that fails leaves it out.
-      const namedAt = primaryOwner
-        ? await deps.identity
-            .primaryOwnerNamedAt(
-              session.workspaceId,
-              session.userId,
-              new Date(Date.now() - PERSONAL_NOTICE_MS),
-            )
-            .catch((error: unknown) => {
-              deps.logger?.warn("Primary owner notice not read", {
-                error: messageOf(error),
-              });
-              return null;
-            })
-        : null;
-      const revokedKeys = await deps.identity
-        .keysRevokedByAdmin(
-          session.workspaceId,
-          session.userId,
-          new Date(Date.now() - PERSONAL_NOTICE_MS),
-        )
-        .catch((error: unknown) => {
-          deps.logger?.warn("Revoked key notice not read", {
-            error: messageOf(error),
-          });
-          return [];
-        });
+      const { namedAt, revokedKeys, given, slackEnded } =
+        await readPersonalNotices(deps, session, primaryOwner);
       const photoVersion = await storageMapped(
         async () => (await deps.profiles?.photoVersion(session.userId)) ?? null,
       );
@@ -1407,6 +1380,20 @@ export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
               revoked_at: key.revokedAt.toISOString(),
             })),
           }),
+          ...(given && {
+            primary_owner_given: {
+              at: given.at.toISOString(),
+              to_name: given.toName,
+              password: given.password,
+            },
+          }),
+          ...(slackEnded && {
+            slack_notices_ended: {
+              at: slackEnded.at.toISOString(),
+              by_name: slackEnded.byName,
+            },
+          }),
+          login_session_id: session.sessionId as WebSessionId,
         },
         workspace: workspaceView(workspace),
         ...(principal.role === "admin" && {

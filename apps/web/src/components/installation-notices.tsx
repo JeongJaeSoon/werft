@@ -9,7 +9,13 @@ import type {
 import { meQuery, scopedKey } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import { Alert, Button, Link, Text } from "@werft-ai/ui";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { useHasPermission, useMe } from "../auth/guard.tsx";
 import { docsSiteUrl } from "../docs-site.ts";
 import { errorKey, useI18n } from "../i18n/i18n.tsx";
@@ -104,6 +110,42 @@ function useDatedNotice(
 }
 
 /**
+ * The same, closed for this login alone. For what was done with the person's
+ * account: whoever used another login of theirs cannot close it here, so a
+ * notice of any such kind takes this one.
+ */
+function useLoginNotice(
+  storedAs: string,
+  at: string | undefined,
+): (() => void) | undefined {
+  const login = useMe()?.user?.login_session_id ?? "";
+  return useDatedNotice(storedAs, at && `${login} ${at}`);
+}
+
+/** A note to the person, with the button that closes it. */
+function PersonalNotice(props: {
+  slot: string;
+  close: () => void;
+  closeLabel: string;
+  children: ReactNode;
+}) {
+  return (
+    <Alert
+      variant="amber"
+      data-slot={props.slot}
+      className="items-center rounded-none border-x-0 border-t-0 md:px-[var(--werft-gutter)]"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <Text className="text-foreground wrap-anywhere">{props.children}</Text>
+        <Button type="button" variant="outline" size="sm" onClick={props.close}>
+          {props.closeLabel}
+        </Button>
+      </div>
+    </Alert>
+  );
+}
+
+/**
  * How often `me` is read again: as long as the server waits before it asks
  * Slack again, and only while the account could not be checked.
  */
@@ -140,7 +182,7 @@ function useSlackAccountNotice() {
  * all of them.
  */
 export function InstallationNotices() {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { client } = useWerft();
   const queryClient = useQueryClient();
   const manages = useHasPermission("workspace.manage");
@@ -189,9 +231,28 @@ export function InstallationNotices() {
     "werft.keysRevokedNoticeClosed",
     revokedKeys[0]?.revoked_at,
   );
+  const given = user?.primary_owner_given;
+  const closeGiven = useLoginNotice(
+    "werft.primaryOwnerGivenNoticeClosed",
+    given?.at,
+  );
+  const slackEnded = user?.slack_notices_ended;
+  const closeSlackEnded = useLoginNotice(
+    "werft.slackNoticesEndedNoticeClosed",
+    slackEnded?.at,
+  );
+  const when = (at: string) =>
+    new Intl.DateTimeFormat(locale, {
+      month: "long",
+      day: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+    }).format(new Date(at));
   const slackAccount = useSlackAccountNotice();
   const shown =
     lost ||
+    closeGiven !== undefined ||
+    closeSlackEnded !== undefined ||
     closeOwnerNotice !== undefined ||
     closeKeysNotice !== undefined ||
     slackAccount !== undefined;
@@ -221,6 +282,39 @@ export function InstallationNotices() {
   const count = notices.reduce((sum, notice) => sum + notice.sessions, 0);
   return (
     <div ref={box} data-slot="installation-notice">
+      {given && closeGiven ? (
+        <PersonalNotice
+          slot="primary-owner-given"
+          close={closeGiven}
+          closeLabel={t("shell.ownerGiven.close")}
+        >
+          {t(
+            given.password
+              ? "shell.ownerGiven.password"
+              : "shell.ownerGiven.sso",
+            { when: when(given.at), name: given.to_name },
+          )}
+        </PersonalNotice>
+      ) : null}
+      {slackEnded && closeSlackEnded ? (
+        <PersonalNotice
+          slot="slack-notices-ended"
+          close={closeSlackEnded}
+          closeLabel={t("shell.slackEnded.close")}
+        >
+          {slackEnded.by_name === null
+            ? t("shell.slackEnded.slack", { when: when(slackEnded.at) })
+            : t("shell.slackEnded.person", {
+                when: when(slackEnded.at),
+                name: slackEnded.by_name,
+              })}{" "}
+          <Link asChild underline="always">
+            <RouterLink to="/settings/workspace/integrations/slack">
+              {t("shell.slackEnded.open")}
+            </RouterLink>
+          </Link>
+        </PersonalNotice>
+      ) : null}
       {slackAccount ? (
         <Alert
           variant="amber"

@@ -15,8 +15,23 @@ export type MemberNotice =
       kind: "primary_owner_given";
       facts: { to_name: string; by: "self" | "operator" };
     }
+  /** Another person took the app out: its last notice, to the primary owner. */
+  | { kind: "app_disconnected"; facts: { by_name: string } }
   /** An admin's own trial, from the settings screen. */
   | { kind: "test"; facts: Record<string, never> };
+
+const KINDS: Record<MemberNotice["kind"], true> = {
+  api_key_revoked: true,
+  primary_owner_received: true,
+  primary_owner_given: true,
+  app_disconnected: true,
+  test: true,
+};
+/**
+ * The kinds this build has words for. One a newer build queued waits, as it
+ * is, for a build that has them.
+ */
+export const MEMBER_NOTICE_KINDS: readonly string[] = Object.keys(KINDS);
 
 /**
  * One notice to one person. `sourceKey` names what happened: with the kind

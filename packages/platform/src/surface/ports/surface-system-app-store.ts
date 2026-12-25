@@ -1,4 +1,5 @@
 import type { SlackSystemApp } from "@werft-ai/contracts";
+import type { MemberNoticeClaim } from "./member-notice-store.ts";
 import type { SurfaceAppActor } from "./surface-app-store.ts";
 
 /** Why a store that read the app and the caller's right again wrote nothing. */
@@ -71,19 +72,22 @@ export interface SurfaceSystemAppStore {
   /**
    * In one transaction: ends the install, drops the bot token and writes the
    * receipt. Answers the token, null when it did not open, for the revoke
-   * after commit. `not_created`: nothing is installed.
+   * after commit, and before that for the app's last notice: to the primary
+   * owner, when another person did this and they can be reached.
+   * `not_created`: nothing is installed.
    */
   disconnect(input: { workspaceId: string; actor: SurfaceAppActor }): Promise<
     | {
         outcome: "disconnected";
         receiptId: string;
         botToken: string | null;
+        lastNotice: MemberNoticeClaim | null;
       }
     | { outcome: SurfaceSystemAppRefusal }
   >;
   /**
-   * Slack takes the install's token no longer: it ends. One verified again
-   * since it was read stays.
+   * Slack takes the install's token no longer: it ends, with a receipt no
+   * person is named in. One verified again since it was read stays.
    */
   lost(
     install: Pick<SurfaceSystemInstall, "installationId" | "readAt">,

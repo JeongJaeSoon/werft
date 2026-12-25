@@ -36,7 +36,7 @@ export function startSlackSystemApp(deps: {
   appStore: Pick<SurfaceAppStore, "linkAppClient">;
   secrets: SecretStoreSource;
   config: SlackConfigStage;
-  slack: Pick<SlackServicesStage, "apps" | "linkApps">;
+  slack: Pick<SlackServicesStage, "apps" | "linkApps" | "lastNotice">;
   logger: Pick<StructuredLogger, "info" | "warn">;
 }): SlackSystemAppService {
   const service = createSlackSystemAppService({
@@ -52,6 +52,7 @@ export function startSlackSystemApp(deps: {
       ...createSlackSystemAppApi(slackApiOptions(deps)),
     },
     notify: (notice) => enqueueMemberNotice(deps.db, notice),
+    lastNotice: deps.slack.lastNotice,
     icon: () => Bun.file(ICON).bytes(),
     logger: deps.logger,
   });

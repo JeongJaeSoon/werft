@@ -17,14 +17,7 @@ import {
   SLACK_SEND_MAX_ATTEMPTS,
 } from "./slack-send-result.ts";
 import { slackSystemSender } from "./slack-sender-name.ts";
-
-/** Slack's answers that say the app itself is gone or its token is. */
-const TOKEN_DEAD: ReadonlySet<string> = new Set([
-  "account_inactive",
-  "invalid_auth",
-  "token_expired",
-  "token_revoked",
-]);
+import { SLACK_TOKEN_REVOKED_CODES } from "./slack-token-gone.ts";
 
 const SETTINGS_PATH = "/settings/workspace/integrations/slack";
 
@@ -79,6 +72,13 @@ const COPY: Readonly<Record<UserLocale, Copy>> = {
             link: "콘솔 열기",
             path: "/",
           };
+        case "app_disconnected":
+          return {
+            title: "Slack 알림이 꺼졌습니다",
+            body: `${notice.facts.by_name} 님이 ${workspace}의 Werft 앱을 Slack에서 해제했습니다. 이 앱의 마지막 알림입니다. 앱을 다시 설치할 때까지 보안 알림은 콘솔에만 보입니다. 모르는 일이라면 이 사람이나 다른 관리자에게 물어보세요.`,
+            link: "Slack 설정 열기",
+            path: SETTINGS_PATH,
+          };
         case "test":
           return {
             title: "시험 알림입니다",
@@ -124,6 +124,13 @@ const COPY: Readonly<Record<UserLocale, Copy>> = {
             link: "Open the console",
             path: "/",
           };
+        case "app_disconnected":
+          return {
+            title: "Slack notices are off",
+            body: `${notice.facts.by_name} disconnected the Werft app of ${workspace} from Slack. This is the app's last notice. Until it is installed again, security notices show only in the console. If you didn't expect this, ask them or another admin.`,
+            link: "Open Slack settings",
+            path: SETTINGS_PATH,
+          };
         case "test":
           return {
             title: "This is a test notice",
@@ -168,6 +175,13 @@ const COPY: Readonly<Record<UserLocale, Copy>> = {
                 : `サーバーの運用者が、${workspace}のプライマリーオーナーをあなたから${notice.facts.to_name} さんに変更しました。心当たりがない場合は、ワークスペース管理者に確認してください。`,
             link: "コンソールを開く",
             path: "/",
+          };
+        case "app_disconnected":
+          return {
+            title: "Slack 通知がオフになりました",
+            body: `${notice.facts.by_name} さんが${workspace}の Werft アプリを Slack から解除しました。このアプリからの最後の通知です。アプリを再インストールするまで、セキュリティ通知はコンソールにのみ表示されます。心当たりがない場合は、本人か別の管理者に確認してください。`,
+            link: "Slack 設定を開く",
+            path: SETTINGS_PATH,
           };
         case "test":
           return {
@@ -264,7 +278,7 @@ export function slackMemberNoticeSettle(
       return {
         status: "failed",
         errorCode: outcome.code,
-        disconnected: TOKEN_DEAD.has(outcome.code),
+        disconnected: SLACK_TOKEN_REVOKED_CODES.has(outcome.code),
       };
     case "retry_after":
       return retryOrFail(
@@ -273,9 +287,11 @@ export function slackMemberNoticeSettle(
         outcome.waitMs,
       );
     case "retry":
-      return TOKEN_DEAD.has(outcome.code)
-        ? { status: "failed", errorCode: outcome.code, disconnected: true }
-        : retryOrFail(attempts, outcome.code, slackInboundBackoffMs(attempts));
+      return retryOrFail(
+        attempts,
+        outcome.code,
+        slackInboundBackoffMs(attempts),
+      );
   }
 }
 
@@ -288,17 +304,85 @@ const retryOrFail = (
     ? { status: "failed", errorCode }
     : { status: "pending", errorCode, retryInMs };
 
+type SendDeps = {
+  slack: Pick<SlackBotSender, "postMessage">;
+  consoleOrigin: string | null;
+};
+type NoticeLogger = Pick<SlackInboxLogger, "warn">;
+
+async function post(
+  deps: SendDeps,
+  claim: MemberNoticeClaim,
+  token: string,
+): Promise<MemberNoticeSettle> {
+  try {
+    const response = await deps.slack.postMessage(token, {
+      channelId: claim.slackUserId,
+      threadTs: "",
+      username: slackSystemSender(claim.workspaceName),
+      ...slackMemberNoticeMessage(claim, deps.consoleOrigin),
+    });
+    return slackMemberNoticeSettle(claim.attempts, response);
+  } catch (error) {
+    // No answer came: the message may have reached Slack.
+    return {
+      status: "uncertain",
+      errorCode: error instanceof SlackApiError ? error.code : "send_threw",
+    };
+  }
+}
+
+const logUnsent = (
+  logger: NoticeLogger,
+  claim: MemberNoticeClaim,
+  result: Exclude<MemberNoticeSettle, { status: "sent" }>,
+) =>
+  logger.warn("Slack member notice not sent", {
+    id: claim.id,
+    kind: claim.kind,
+    status: result.status,
+    error: result.errorCode,
+  });
+
+/**
+ * Sends the last notice of an app that was just taken out, with the token it
+ * had. It is tried once and never throws: the app is out either way.
+ */
+export function createSlackLastNotice(
+  deps: SendDeps & {
+    store: Pick<MemberNoticeStore, "settle">;
+    logger: NoticeLogger;
+  },
+) {
+  return async (claim: MemberNoticeClaim, token: string): Promise<void> => {
+    const answer = await post(deps, claim, token);
+    // Nothing sends it again: the app it would go through is out.
+    const result: MemberNoticeSettle =
+      answer.status === "pending"
+        ? { status: "failed", errorCode: answer.errorCode }
+        : answer;
+    if (result.status !== "sent") logUnsent(deps.logger, claim, result);
+    await deps.store.settle(claim, result).catch((error: unknown) =>
+      deps.logger.warn("Slack member notice not settled", {
+        id: claim.id,
+        error: error instanceof Error ? error.message : "error",
+      }),
+    );
+  };
+}
+export type SlackLastNotice = ReturnType<typeof createSlackLastNotice>;
+
 /**
  * Sends the notices the workspaces' own Slack apps owe their members, each in
  * a direct message, one at a time.
  */
-export function createSlackMemberNotices(deps: {
-  store: MemberNoticeStore;
-  slack: Pick<SlackBotSender, "postMessage">;
-  botToken(workspaceId: string, slackAppId: string): Promise<string | null>;
-  consoleOrigin: string | null;
-  logger: Pick<SlackInboxLogger, "warn">;
-}) {
+export function createSlackMemberNotices(
+  deps: SendDeps & {
+    store: MemberNoticeStore;
+    botToken(workspaceId: string, slackAppId: string): Promise<string | null>;
+    logger: NoticeLogger;
+  },
+) {
   const send = async (
     claim: MemberNoticeClaim,
   ): Promise<MemberNoticeSettle> => {
@@ -312,21 +396,7 @@ export function createSlackMemberNotices(deps: {
         slackInboundBackoffMs(claim.attempts),
       );
     }
-    try {
-      const response = await deps.slack.postMessage(token, {
-        channelId: claim.slackUserId,
-        threadTs: "",
-        username: slackSystemSender(claim.workspaceName),
-        ...slackMemberNoticeMessage(claim, deps.consoleOrigin),
-      });
-      return slackMemberNoticeSettle(claim.attempts, response);
-    } catch (error) {
-      // No answer came: the message may have reached Slack.
-      return {
-        status: "uncertain",
-        errorCode: error instanceof SlackApiError ? error.code : "send_threw",
-      };
-    }
+    return post(deps, claim, token);
   };
   return {
     async sweep(options: {
@@ -346,12 +416,7 @@ export function createSlackMemberNotices(deps: {
           continue;
         }
         swept.unsent += 1;
-        deps.logger.warn("Slack member notice not sent", {
-          id: claim.id,
-          kind: claim.kind,
-          status: result.status,
-          error: result.errorCode,
-        });
+        logUnsent(deps.logger, claim, result);
       }
       return swept;
     },

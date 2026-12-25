@@ -53,11 +53,12 @@ import {
   slackSystemAuthorizeUrl,
   slackSystemInstallRedirectUrl,
 } from "./slack-manifest.ts";
+import type { SlackLastNotice } from "./slack-member-notice.ts";
 import type {
   SlackBotAccount,
   SlackSystemAppApi,
 } from "./slack-system-app-api.ts";
-import { isTokenGone } from "./slack-token-gone.ts";
+import { isTokenGone, isTokenRevoked } from "./slack-token-gone.ts";
 
 const ACTION = "workspace.manage" as const;
 /** How long the settings screen waits for Slack to say the install works. */
@@ -112,6 +113,7 @@ export function createSlackSystemAppService(deps: {
     Pick<SlackInstallApi, "exchangeInstallCode"> &
     Pick<SlackConfigApi, "updateApp" | "exportApp" | "revokeBotToken">;
   notify: (input: MemberNoticeInput) => Promise<MemberNoticeQueued>;
+  lastNotice: SlackLastNotice;
   /** The app's picture; null leaves Slack's own. */
   icon: () => Promise<Uint8Array<ArrayBuffer> | null>;
   logger: Pick<SlackInboxLogger, "warn">;
@@ -152,7 +154,7 @@ export function createSlackSystemAppService(deps: {
       );
       return token === null ? null : await api.botAccount(token);
     } catch (error) {
-      if (isTokenGone(error)) await store.lost(install);
+      if (isTokenRevoked(error)) await store.lost(install);
       return null;
     }
   }
@@ -381,8 +383,8 @@ export function createSlackSystemAppService(deps: {
     },
 
     /**
-     * Notices stop at once, whatever Slack can be reached for; the token is
-     * then given back once.
+     * Notices stop at once, whatever Slack can be reached for. The primary
+     * owner is told, once, that they did, and the token is then given back.
      */
     async disconnect(
       caller: Caller,
@@ -398,7 +400,10 @@ export function createSlackSystemAppService(deps: {
           ? cannotTell("not_connected")
           : refused(ended.outcome);
       }
-      const { receiptId, botToken } = ended;
+      const { receiptId, botToken, lastNotice } = ended;
+      if (lastNotice !== null && botToken !== null) {
+        await deps.lastNotice(lastNotice, botToken);
+      }
       const revoked =
         botToken !== null &&
         (await api.revokeBotToken(botToken).then(
