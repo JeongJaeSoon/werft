@@ -535,7 +535,8 @@ describe("a press of a proposal's [Start]", () => {
     expect([said, rest]).toEqual([`${STARTER_WORDS_LABEL}\n${words.text}`, []]);
     for (const told of [
       "do not wait to be asked again",
-      "push it and open the pull request. Never merge it.",
+      "push it and open the pull request.",
+      "Never merge any.",
       "Open none when a person wants none, when you may not push there, or when you have no tool that opens one",
       "it is only in this session's workspace, which no person can open or push from",
     ]) {
@@ -547,6 +548,20 @@ describe("a press of a proposal's [Start]", () => {
     held = null;
     expect(await run()).toBe("started");
     expect(opened[1]?.opening.message).toBe(draftText());
+  });
+
+  test("one that would change an open pull request is sent to that one's branch, and to a new one only where it cannot be", async () => {
+    proposal.draft.changes = true;
+    proposal.draft.goal = "mend the failing checks of pull request #12";
+    expect(await run()).toBe("started");
+    const message = opened[0]?.opening.message ?? "";
+    for (const told of [
+      "to change a pull request that is already open, such as to mend its failing checks, open no other: push your commits to that pull request's own branch.",
+      "one somebody else opened only when a person asked for it or the task above names it as the one to change.",
+      "Where that branch does not take your push, open a new pull request instead, and say in it and in your answer why, and which one it is for.",
+    ]) {
+      expect(message).toContain(told);
+    }
   });
 
   test.each([
