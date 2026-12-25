@@ -13,6 +13,7 @@ export const pushStopped = sql<boolean>`coalesce(${or(
   ),
   isNotNull(sessions.adminStop),
   isNotNull(sessions.executionRevokedAt),
+  isNotNull(sessions.sourceDeletedAt),
 )}, false)`;
 
 export async function sessionPushStopped(

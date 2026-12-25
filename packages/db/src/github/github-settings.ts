@@ -370,6 +370,7 @@ export function createPostgresGitHubGateStore(
           ownerId: sessions.ownerId,
           sessionWorkspaceId: sessions.workspaceId,
           stopped: pushStopped,
+          sourceDeletedAt: sessions.sourceDeletedAt,
           repositoryId: sessions.repositoryId,
           repoUrl: sessions.repoUrl,
           branch: sessions.branch,
@@ -417,6 +418,7 @@ export function createPostgresGitHubGateStore(
           row.stopped,
           sessionHeld,
         ),
+        sourceDeleted: row.sourceDeletedAt !== null,
         repositoryId: row.repositoryId,
         attachedRepositoryIds: row.attachedRepositoryIds,
         repository:
