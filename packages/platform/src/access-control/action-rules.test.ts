@@ -14,6 +14,7 @@ import {
   RECORDED_ALLOW_ACTIONS,
   readOnlyAction,
   scopeOf,
+  VIEW_ONLY_REFUSED_ACTIONS,
 } from "./action-rules.ts";
 
 const sorted = (actions: ReadonlySet<AuthorizationAction>) =>
@@ -93,6 +94,15 @@ describe("the tables read off the action rules", () => {
       "session.audit_read",
       "session.control",
       "session.recover",
+    ]);
+  });
+
+  test("VIEW_ONLY_REFUSED_ACTIONS", () => {
+    expect(sorted(VIEW_ONLY_REFUSED_ACTIONS)).toEqual([
+      "session.control",
+      "session.recover",
+      "session.rename",
+      "session.submit",
     ]);
   });
 

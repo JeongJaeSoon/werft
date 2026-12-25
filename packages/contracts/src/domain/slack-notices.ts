@@ -1315,6 +1315,8 @@ const NOTICE_FOR: Record<
   // A key's refusal: no key acts on Slack, and it reads as not_found.
   private_channel_key: "outOfShare",
   cleaned_up: "outOfShare",
+  // Never for a Slack action: a thread is judged by its channel.
+  share_view_only: "noRight",
   // Member and key rules: decided on the web, never for a Slack action.
   self_protected: "noRight",
   primary_owner: "noRight",

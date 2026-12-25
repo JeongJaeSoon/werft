@@ -60,6 +60,16 @@ flowchart TD
 
 에이전트의 이름과 id를 내는 읽기는 `administers.ts`의 `agentNamedInSession`(여럿은 `agentsNamedInSessions`)에 묻는다. 에이전트를 쓸 수 있으면 이름이 보이고, 아니면 이름과 id를 빼고 `agent_hidden`으로 알린다. 합계에서는 빼지 않는다. 이름을 볼 수 없는 에이전트의 id로 거른 요청은 없는 에이전트로 거른 것과 답이 같다.
 
+## 보기만 하는 사람
+
+세션을 보는 사람이 보기만 하는지는 저장소의 `shareAccess`(`session-share-store.ts`)가 답한다. `view`라고 답하면 `policy.ts`의 `decide`가 입력, 제어(중단 포함), 복구 결정, 이름 바꾸기를 `share_view_only`로 거절하고, 세션 상세의 `view_only`가 참이 된다. 거절하는 동작은 `action-rules.ts`의 `viewOnlyRefused`가 정한다. 지금 `shareAccess`를 구현한 저장소는 없으므로 이 까닭으로 거절되는 사람은 아직 없다.
+
+- 세션의 주인(시작한 사람, 사람이 없으면 시작한 키)에게는 묻지 않는다.
+- 읽기, 승인과 질문 카드는 그대로다. Slack 스레드는 채널의 규칙을 따른다.
+- 어드민이 사유를 적고 하는 제어와 복구 결정은 된다. 사유로 열리지 않는 비공개 채널의 세션에서는 안 된다.
+
+보기만 되는 까닭을 더할 때는 `shareAccess`의 답에 더한다. 이 판정은 쓰기 전에 하므로, 값을 저장하는 쪽은 잠근 뒤의 재확인(`lockSessionWriter`, 메시지 받기, 이름 바꾸기)과 기다리거나 도는 입력의 판정(`submitterStands`)에도 같은 답을 넣는다. `/v1/sessions/{id}` 아래에 쓰는 길을 더하면 `private-channel-key-routes.test.ts`가 이 판정을 지나는지 본다.
+
 ## 경우별 답
 
 김도현이 시작한 대화를 다른 사람이 볼 때다. 이서연은 그 에이전트를 쓸 수 있는 동료다.

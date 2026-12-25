@@ -356,6 +356,9 @@ export const AUTHORIZATION_REASON_VALUES = [
   // A session the cleanup of unused sessions hid or purged. Answered as
   // not_found; one who could have seen it is told when it was cleaned up.
   "cleaned_up",
+  // Input, control, recovery or a rename by someone the session's share lets
+  // only read it.
+  "share_view_only",
   // A member rule the store decides under its row locks, after the role
   // allowed the act: nobody turns off or demotes themselves; the last live
   // admin stays; the emergency admin stays an enabled admin; the primary

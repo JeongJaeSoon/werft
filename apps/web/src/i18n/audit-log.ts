@@ -93,6 +93,7 @@ export const auditLogKo = {
   "auditLog.refusal.private_channel_key":
     "비공개 채널의 세션은 키로 볼 수 없음",
   "auditLog.refusal.cleaned_up": "정리된 세션",
+  "auditLog.refusal.share_view_only": "보기만 할 수 있게 공유된 세션",
   "auditLog.refusal.self_protected": "자기 자신에게는 할 수 없음",
   "auditLog.refusal.last_admin": "마지막 어드민",
   "auditLog.refusal.emergency_admin": "비상 어드민",
@@ -246,6 +247,7 @@ export const auditLogEn: Record<keyof typeof auditLogKo, string> = {
   "auditLog.refusal.private_channel_key":
     "A key cannot see a private channel's session",
   "auditLog.refusal.cleaned_up": "The session was cleaned up",
+  "auditLog.refusal.share_view_only": "The session is shared to view only",
   "auditLog.refusal.self_protected": "Not possible on yourself",
   "auditLog.refusal.last_admin": "The last admin",
   "auditLog.refusal.emergency_admin": "The emergency admin",
@@ -400,6 +402,7 @@ export const auditLogJa: Record<keyof typeof auditLogKo, string> = {
   "auditLog.refusal.private_channel_key":
     "非公開チャンネルのセッションはキーでは表示不可",
   "auditLog.refusal.cleaned_up": "整理済みのセッション",
+  "auditLog.refusal.share_view_only": "閲覧のみで共有されたセッション",
   "auditLog.refusal.self_protected": "自分自身には実行できない操作",
   "auditLog.refusal.last_admin": "最後の管理者",
   "auditLog.refusal.emergency_admin": "緊急用の管理者",

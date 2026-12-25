@@ -87,6 +87,8 @@ export type SessionAccess = Pick<
       | "requestKind"
       | "guestsAlone"
       | "requestAskedOnlyBy"
+      // Without it whoever sees a session goes on with it.
+      | "shareAccess"
       // Without it no session is frozen, so the admin's doors stay shut.
       | "frozen"
     >

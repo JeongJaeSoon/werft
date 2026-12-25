@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import {
   type AuthorizationReason,
+  CSRF_HEADER_NAME,
+  CSRF_HEADER_VALUE,
   SESSION_SCOPE_VALUES,
 } from "@werft-ai/contracts";
 import { StructuredLogger } from "@werft-ai/observability";
@@ -27,6 +29,7 @@ import {
   type IdentityReader,
   type SessionAccess,
 } from "@werft-ai/platform";
+import { fakeWebSessions } from "../testing/web-session.ts";
 import { createApiApp } from "./app.ts";
 import { keyMayCall } from "./key-routes.ts";
 import { hashApiKey } from "./keys.ts";
@@ -69,6 +72,8 @@ const AGENT = "019a0000-0000-7000-8000-00000000a0a1";
 const SESSION = "019a0000-0000-7000-8000-00000000e0a1";
 // A session of no private channel, which the workspace's keys see.
 const OPEN_SESSION = "019a0000-0000-7000-8000-00000000e0a2";
+// The requester's, shared with everyone else to view only.
+const VIEW_ONLY_SESSION = "019a0000-0000-7000-8000-00000000e0a3";
 const PUSH = "019a0000-0000-7000-8000-00000000e0d1";
 const MEMBER = "019a0000-0000-7000-8000-0000000000c1";
 const REQUESTER = "019a0000-0000-7000-8000-0000000000c3";
@@ -92,6 +97,7 @@ const sessions: SessionAccess = {
   async visibleTo(_ownerId, sessionId, viewer) {
     return (
       sessionId === OPEN_SESSION ||
+      sessionId === VIEW_ONLY_SESSION ||
       (sessionId === SESSION &&
         viewer.apiKeyId === null &&
         (viewer.privateChannels ?? []).length > 0)
@@ -101,6 +107,8 @@ const sessions: SessionAccess = {
     return { creatorUserId: REQUESTER, creatorApiKeyId: null };
   },
   cleanedUp: async () => null,
+  shareAccess: async (_ownerId, sessionId) =>
+    sessionId === VIEW_ONLY_SESSION ? "view" : "continue",
   async privateChannels(_ownerId, sessionId) {
     return sessionId === SESSION
       ? [
@@ -114,6 +122,7 @@ const sessions: SessionAccess = {
   },
 };
 
+const signedIn = fakeWebSessions(WORKSPACE);
 const TOKENS = { personal: "csp_personal", agent: "csp_agent" } as const;
 const identity: IdentityReader = {
   async reread(subject) {
@@ -181,6 +190,7 @@ function app(reached: Record<string, unknown> = {}) {
   } as never);
   const api = createApiApp({
     logger: new StructuredLogger({ sinks: [] }),
+    identity: signedIn.identity,
     keyStore: {
       async find(hash) {
         const kind = (Object.keys(TOKENS) as (keyof typeof TOKENS)[]).find(
@@ -453,6 +463,55 @@ describe("a key on a private channel's session, over HTTP", () => {
       );
     });
   }
+});
+
+// Every route that changes something is refused to one who only views the
+// session, save those named here. A new one is red until it asks the policy
+// for an action a view-only share refuses, or is named with what judges it.
+const NOT_FOR_THE_SHARE_TO_REFUSE: Record<string, string> = {
+  setSessionShare: "only the session's holder shares it",
+  auditReadSession: "a read, the primary owner's with a reason",
+  auditReadSessionToolCalls: "a read, the primary owner's with a reason",
+  answerPendingRequest: "the approver table says who answers",
+  rejudgeSession: "an admin's, and gives the agent no work",
+  openPullRequest: "whoever approves the session's work may, by that right",
+  commentPullRequest: "whoever approves the session's work may, by that right",
+};
+
+test("a person who only views a session, an admin too, is refused every write but those named", async () => {
+  const outcomes: Record<string, string> = {};
+  const writes = declared.filter((route) => route.method !== "get");
+  for (const route of writes) {
+    if (route.operationId in NOT_FOR_THE_SHARE_TO_REFUSE) continue;
+    const response = await app().api.request(
+      route.path.replace(/\{([a-z_]+)\}/g, (_whole, name: string) =>
+        name === "id" ? VIEW_ONLY_SESSION : (PARAMS[name] ?? name),
+      ),
+      {
+        method: route.method.toUpperCase(),
+        headers: {
+          // An admin holds every scope, so nothing else refuses them first.
+          Cookie: signedIn.cookieFor("admin", { userId: MEMBER }),
+          [CSRF_HEADER_NAME]: CSRF_HEADER_VALUE,
+          "Idempotency-Key": crypto.randomUUID(),
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(ROUTES[route.operationId]?.body ?? {}),
+      },
+    );
+    const { error } = (await response.json()) as {
+      error?: { details?: { reason_code?: string } };
+    };
+    outcomes[route.operationId] =
+      `${response.status} ${error?.details?.reason_code}`;
+  }
+  expect(outcomes).toEqual(
+    Object.fromEntries(
+      writes
+        .filter((route) => !(route.operationId in NOT_FOR_THE_SHARE_TO_REFUSE))
+        .map((route) => [route.operationId, "403 share_view_only"]),
+    ),
+  );
 });
 
 // Where this meets a deleted Slack source (94S-2010): the policy's refusal

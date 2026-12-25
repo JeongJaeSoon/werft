@@ -29,6 +29,8 @@ type ActionRule = {
     | "conversation";
   /** What a manager may do on a session outside its share, given a reason. */
   outOfShare?: true;
+  /** Refused to one whom the session's share lets only read it. */
+  viewOnlyRefused?: true;
   /** What an agent's admin may also do on that agent, whatever their role. */
   agentAdmin?: true;
   /**
@@ -88,12 +90,20 @@ const ACTION_RULES: Record<AuthorizationAction, ActionRule> = {
   // The same people turn one on again; this alone is let through on Slack.
   "routine.resume": { roles: MANAGERS, agentAdmin: true, recordAllowed: true },
   "session.read": { scope: "sessions:read", readOnly: true },
-  "session.submit": { scope: "sessions:write" },
+  "session.submit": { scope: "sessions:write", viewOnlyRefused: true },
   "session.approve": { scope: "sessions:approve", recordAllowed: true },
-  "session.control": { scope: "sessions:control", outOfShare: true },
-  "session.recover": { scope: "sessions:recover", outOfShare: true },
+  "session.control": {
+    scope: "sessions:control",
+    outOfShare: true,
+    viewOnlyRefused: true,
+  },
+  "session.recover": {
+    scope: "sessions:recover",
+    outOfShare: true,
+    viewOnlyRefused: true,
+  },
   "session.share": { judged: "share", recordAllowed: true },
-  "session.rename": { sharedScope: "sessions:write" },
+  "session.rename": { sharedScope: "sessions:write", viewOnlyRefused: true },
   "session.audit_read": {
     roles: MANAGERS,
     primaryOwner: true,
@@ -171,6 +181,9 @@ export const MANAGEMENT_ROLES: Partial<
 
 export const OUT_OF_SHARE_ACTIONS = actionsWhere(
   (rule) => rule.outOfShare === true,
+);
+export const VIEW_ONLY_REFUSED_ACTIONS = actionsWhere(
+  (rule) => rule.viewOnlyRefused === true,
 );
 export const AGENT_ADMIN_ACTIONS = actionsWhere(
   (rule) => rule.agentAdmin === true,

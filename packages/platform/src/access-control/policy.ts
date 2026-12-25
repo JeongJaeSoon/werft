@@ -41,6 +41,7 @@ import {
   PRIMARY_OWNER_ACTIONS,
   RECORDED_ALLOW_ACTIONS,
   scopeOf,
+  VIEW_ONLY_REFUSED_ACTIONS,
 } from "./action-rules.ts";
 import { type AgentRelation, decideReach } from "./agent-reach.ts";
 import type { UsageDecision } from "./agent-usage-decision.ts";
@@ -278,6 +279,16 @@ function viewerOf(reading: {
   };
 }
 
+const same = (a: string | null, b: string | null) =>
+  a !== null && b !== null && a.toLowerCase() === b.toLowerCase();
+
+// Whose session it is: the person it was made for, or the key of one no
+// person is behind.
+const holds = (origin: SessionOrigin, viewer: SessionViewerIdentity) =>
+  origin.creatorUserId === null
+    ? same(origin.creatorApiKeyId, viewer.apiKeyId)
+    : same(origin.creatorUserId, viewer.userId);
+
 function claimedActorMatches(
   subject: AuthorizationSubject,
   reading: Extract<IdentityReading, { status: "ok" }>,
@@ -404,8 +415,6 @@ export function createAuthorizationPolicy(
     sessionId: string,
   ): Promise<"ok" | "role" | "self_approval"> {
     const viewer = viewerOf(reading);
-    const same = (a: string | null, b: string | null) =>
-      a !== null && b !== null && a.toLowerCase() === b.toLowerCase();
     let origin: SessionOrigin | null | undefined;
     if (viewer.apiKeyId !== null) {
       origin = await sessions.originOf(workspaceId, sessionId);
@@ -423,7 +432,7 @@ export function createAuthorizationPolicy(
       origin = await sessions.originOf(workspaceId, sessionId);
     }
     if (origin === null) return "role";
-    if (same(origin.creatorUserId, viewer.userId)) return "ok";
+    if (holds(origin, viewer)) return "ok";
     if (viewer.userId === null) return "role";
     const agentId = await agents.agentOf(workspaceId, {
       kind: "session",
@@ -894,6 +903,12 @@ export function createAuthorizationPolicy(
           ? ["cleaned_up", [], undefined, cleanedUpAt]
           : [hidden, []];
       }
+      const outOfShare =
+        manager &&
+        OUT_OF_SHARE_ACTIONS.has(action) &&
+        // A private channel's policy leaves a manager its audit read, and a
+        // frozen session's two admin acts.
+        (places.length === 0 || action === "session.audit_read" || frozen);
       if (action === "session.share") {
         // Behind a private channel's door its share is changed only by
         // someone who passes it: its creator gone from the channel is not.
@@ -908,13 +923,7 @@ export function createAuthorizationPolicy(
         ) {
           return [visible ? "role" : hidden, []];
         }
-      } else if (
-        manager &&
-        OUT_OF_SHARE_ACTIONS.has(action) &&
-        // A private channel's policy leaves a manager its audit read, and a
-        // frozen session's two admin acts.
-        (places.length === 0 || action === "session.audit_read" || frozen)
-      ) {
+      } else if (outOfShare) {
         // Audit reads are a management screen only, so asking for the reason
         // there reveals nothing; a control without one is as blind as
         // anyone's (an admin sees not_found on the ordinary screens too).
@@ -927,6 +936,22 @@ export function createAuthorizationPolicy(
         // Nor does a guest answer a card of a channel closed to them.
         if (!approvalCard || shut) return [hidden, []];
         unseen = hidden;
+      }
+      // Ahead of the other refusals, so whoever only views a session is told
+      // that for each of these. Slack's threads are their channel's to judge.
+      if (
+        VIEW_ONLY_REFUSED_ACTIONS.has(action) &&
+        surface.kind !== "slack" &&
+        !(outOfShare && justified) &&
+        sessions.shareAccess !== undefined
+      ) {
+        const origin = await sessions.originOf(owner_scope, id);
+        if (
+          !(origin !== null && holds(origin, viewer)) &&
+          (await sessions.shareAccess(owner_scope, id, viewer)) === "view"
+        ) {
+          return ["share_view_only", authorityScopes(reading)];
+        }
       }
       // Seeing a session is not yet controlling it (`decideReach`), nor
       // writing to GitHub through it.
