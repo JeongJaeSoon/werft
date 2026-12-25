@@ -50,7 +50,7 @@ export type SlackThreadNoticeRecord = Omit<
   sessionLinkId: string | null;
   /**
    * The Slack user the line answers, whose linked user's language it is
-   * written in; absent, or no one linked, the deployment's.
+   * written in, else the agent card's; absent, the deployment's.
    */
   readerSlackUserId?: string;
   /**
