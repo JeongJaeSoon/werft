@@ -182,14 +182,8 @@ export function createPostgresTopicHandoffWakes(db: Database) {
         // that asked, or one the giver's turn had read.
         if (place.deleted) return giveUp();
         const { live } = place;
-        if (
-          !place.active ||
-          place.stopped ||
-          input.block === "agent_stopped" ||
-          input.block === "no_admin"
-        ) {
-          return waitFor("connection");
-        }
+        // Before the binding is looked at: a stop of the channel turns it off.
+        if (place.stopped) return waitFor("connection");
         if (live === null) return giveUp();
         if (at.kind === "channel") {
           // A share heard since the caller asked counts too.
@@ -221,8 +215,8 @@ export function createPostgresTopicHandoffWakes(db: Database) {
           lock: false,
         });
         if (!usage.allowed) return giveUp("asker_gone");
-        // The rollout, the budget or the provider: any may be put right.
-        if (place.rollout !== "on" || input.block !== null) {
+        // A pause, the rollout, the budget or the provider: any may be put right.
+        if (!place.active || place.rollout !== "on" || input.block !== null) {
           return waitFor("connection");
         }
         if (input.turn === null) return { outcome: "would_wake" };

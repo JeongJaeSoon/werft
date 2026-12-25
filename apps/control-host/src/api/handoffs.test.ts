@@ -320,6 +320,21 @@ describe("who the work is done for", () => {
     );
   });
 
+  test("[보안] another workspace's session does not take the work", async () => {
+    const id = await handIn(db, world);
+    const elsewhere = await handoffWorld(db);
+    expect(
+      await refusal(
+        elsewhere.sessions.createSession(elsewhere.asker, {
+          idempotencyKey: randomUUID(),
+          handoffId: id,
+          body: { agent_id: elsewhere.receiver.agentId, message: "Take it." },
+        }),
+      ),
+    ).not.toBe("taken");
+    expect(await stands(id)).toBe("opening");
+  });
+
   test("no person writes to it, not even the one who asked", async () => {
     const id = await handIn(db, world);
     await pass();
@@ -430,6 +445,7 @@ describe("a question and its answer", () => {
 
   test("the turn that asked is no result, and the answer goes in once", async () => {
     const { id, sessionId } = await asked();
+    const { openedAt } = await handoffRow(db, id);
     await pass();
     expect(await stands(id)).toBe("asking");
 
@@ -439,6 +455,7 @@ describe("a question and its answer", () => {
     await Promise.all([pass(), pass()]);
     await pass();
     expect(await stands(id)).toBe("working");
+    expect((await handoffRow(db, id)).openedAt).toEqual(openedAt);
     const [, second, ...rest] = await turnsIn(sessionId);
     expect(rest).toEqual([]);
     expect(second?.message).toContain("| Net.");
@@ -458,6 +475,31 @@ describe("a question and its answer", () => {
       ["answer", "Net."],
       ["result", "1,204 net."],
     ]);
+  });
+
+  test("only the answer that waits is brought, and not once it is deleted", async () => {
+    const { id, sessionId } = await asked();
+    await answer(id);
+    const [due] = await storeOf(db).answersToTake({
+      limit: 9,
+      lateAfterMs: 60_000,
+    });
+    const bring = (messageId: string) =>
+      refusal(
+        world.sessions.appendMessage(world.asker, sessionId, {
+          idempotencyKey: randomUUID(),
+          body: { message: "Net.", mode: "enqueue" },
+          handoffAnswer: { messageId, readBefore: undefined },
+        }),
+      );
+    expect(await bring(randomUUID())).not.toBe("taken");
+    await db
+      .update(handoffMessages)
+      .set({ body: null })
+      .where(eq(handoffMessages.handoffId, id));
+    expect(await bring(due?.messageId ?? "")).not.toBe("taken");
+    expect(await turnsIn(sessionId)).toHaveLength(1);
+    expect(await stands(id)).toBe("asking");
   });
 
   test("another agent's or another place's answer is not taken", async () => {
@@ -532,6 +574,21 @@ describe("a question and its answer", () => {
     // Counted anew from what the person wrote.
     expect(await round(5)).toEqual({ outcome: "written", state: "asking" });
   });
+
+  test("half an hour of questions with no result waits for a person", async () => {
+    const { id, sessionId } = await asked();
+    await answer(id);
+    await pass();
+    const asks = (text: string) =>
+      storeOf(db).ask(sessionId, { text, key: text });
+    await db.execute(sql`UPDATE handoff_messages
+      SET created_at = now() - interval '31 minutes'
+      WHERE handoff_id = ${id}::uuid AND kind = 'question'`);
+    expect(await asks("Which currency?")).toEqual({
+      outcome: "written",
+      state: "held",
+    });
+  });
 });
 
 describe("telling the giver what came back", () => {
@@ -590,6 +647,18 @@ describe("telling the giver what came back", () => {
     });
   });
 
+  test("work that never started comes back at once, and says why", async () => {
+    const id = await handIn(db, world);
+    await giverDone();
+    await makeReceiverPrivate(db, world);
+    await pass();
+    await pass();
+    expect(await stands(id)).toBe("ended: agent_unavailable");
+    const [, woken, ...rest] = await giverTurns();
+    expect(rest).toEqual([]);
+    expect(woken?.message).toContain("cannot use that agent");
+  });
+
   test("nothing comes back while the turn that handed it on still runs", async () => {
     const id = await handIn(db, world);
     await pass();
@@ -604,6 +673,9 @@ describe("telling the giver what came back", () => {
   test("a question and work that cannot be done come at once, the rest once all is over", async () => {
     const { sales, costs } = await handedTwo();
     await asks(sales, "Gross or net?");
+    expect(
+      await storeOf(db).returnsToTell({ limit: 9, lateAfterMs: 60_000 }),
+    ).toMatchObject([{ back: [{ id: sales }], goingOn: 1 }]);
     await pass();
     await pass();
     expect((await giverTurns()).map(({ message }) => message)).toEqual([
@@ -701,7 +773,10 @@ describe("telling the giver what came back", () => {
       .set({ disabledAt: new Date() })
       .where(eq(users.id, idOf(world.asker)));
     await pass();
-    expect(await stands(sales)).toBe("ended: asker_gone");
+    expect(await handoffRow(db, sales)).toMatchObject({
+      endReason: "asker_gone",
+      endToldAt: expect.any(Date),
+    });
     expect(await stands(costs)).toBe("working");
     await finish(costs, "Costs are 800.");
     await pass();
@@ -809,6 +884,19 @@ describe("an end with no result", () => {
     expect(await receiverSessions()).toBe(0);
   });
 
+  test("the first end stays, and only a deleted source empties the words", async () => {
+    const [kept, deleted] = [await handIn(db, world), await handIn(db, world)];
+    const store = storeOf(db);
+    expect(await store.end(kept, "failed")).toBe(true);
+    expect(await store.end(kept, "source_deleted")).toBe(false);
+    expect(await stands(kept)).toBe("ended: failed");
+    expect(await talkOf(db, kept)).toMatchObject([
+      { body: "Add up the third quarter's sales." },
+    ]);
+    expect(await store.end(deleted, "source_deleted")).toBe(true);
+    expect(await talkOf(db, deleted)).toMatchObject([{ body: null }]);
+  });
+
   test("the same work handed and answered the same three times is refused until a person writes", async () => {
     const again = async () => {
       const id = await handIn(db, world);
@@ -823,5 +911,32 @@ describe("an end with no result", () => {
     await again();
     await expect(handIn(db, world)).rejects.toThrow("repeats");
     await handIn(db, world, { personWroteAt: new Date() });
+  });
+
+  test("so is work that ended the same way three times with no word back", async () => {
+    for (const _ of [1, 2, 3]) {
+      await storeOf(db).end(await handIn(db, world), "failed");
+    }
+    await expect(handIn(db, world)).rejects.toThrow("repeats");
+  });
+
+  test("the same work that still goes on is no repeat", async () => {
+    for (const _ of [1, 2, 3]) await handIn(db, world);
+    await handIn(db, world);
+  });
+});
+
+describe("a giver whose turn may write nothing more", () => {
+  test("hands nothing on once the turn is over", async () => {
+    await endLastTurn(db, world.giverSessionId, "completed", { result: "Ok." });
+    await expect(handIn(db, world)).rejects.toThrow("stopped");
+  });
+
+  test("hands nothing on once its session is closed, though the turn still runs", async () => {
+    await db
+      .update(sessions)
+      .set({ admissionState: "closed" })
+      .where(eq(sessions.id, world.giverSessionId));
+    await expect(handIn(db, world)).rejects.toThrow("stopped");
   });
 });

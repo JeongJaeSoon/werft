@@ -4,6 +4,8 @@ import {
   type HandoffEndReason,
   type HandoffState,
   handoffIdSchema,
+  type RequesterAuth,
+  requesterAuthSchema,
 } from "@werft-ai/contracts";
 import {
   HANDOFF_WAKE_AGAIN_FOR_MS,
@@ -15,6 +17,7 @@ import {
   handoffWakeMove,
   returnsDue,
   toldCovers,
+  turnBegunBy,
 } from "./handoff-rules.ts";
 
 const allowed: HandingTurn = {
@@ -45,6 +48,62 @@ describe("handOffRefusal", () => {
     ["read_elsewhere", { readsOpen: false }],
   ] as const)("%s", (reason, turn) => {
     expect(handOffRefusal({ ...allowed, ...turn })).toBe(reason);
+  });
+});
+
+describe("[보안] turnBegunBy", () => {
+  const id = () => crypto.randomUUID();
+  const auth = (value: Record<string, unknown>) =>
+    requesterAuthSchema.parse(value);
+  const web = { method: "web_session", web_session_id: id() };
+  const slack = {
+    method: "slack_link",
+    installation_id: id(),
+    linked_account_id: id(),
+    linked_account_revision: 1,
+  };
+  const wait = (requester_kind: string) =>
+    auth({
+      method: "wait",
+      wait_id: id(),
+      root: {
+        requester_kind,
+        requester_id: id(),
+        requester_auth: null,
+        via: [],
+      },
+    });
+  const begunBy = (kind: string | null, by: RequesterAuth | null) => {
+    const { begunByPerson, wokenBy } = turnBegunBy({ kind, auth: by });
+    return [begunByPerson, wokenBy];
+  };
+
+  test("a person signed in on the web or known by their Slack account begins work", () => {
+    expect(begunBy("user", auth(web))).toEqual([true, "person"]);
+    expect(begunBy("user", auth(slack))).toEqual([true, "person"]);
+  });
+
+  test("a key, a routine and an unknown requester do not", () => {
+    const key = auth({ method: "service_key" });
+    expect(begunBy("user", key)).toEqual([false, "person"]);
+    expect(begunBy("routine", auth({ method: "routine" }))[0]).toBe(false);
+    expect(begunBy("agent", auth(web))[0]).toBe(false);
+    expect(begunBy("user", null)[0]).toBe(false);
+    expect(begunBy(null, null)[0]).toBe(false);
+  });
+
+  test("what came back wakes a turn that is still the person's", () => {
+    const via = [{ kind: "agent", id: id() }];
+    expect(begunBy("user", auth({ ...web, via }))).toEqual([true, "handoff"]);
+    expect(begunBy("user", auth({ ...web, via: [] }))).toEqual([
+      true,
+      "person",
+    ]);
+  });
+
+  test("a wait wakes a turn no person asked for just now, whoever armed it", () => {
+    expect(begunBy("agent", wait("user"))).toEqual([true, "other"]);
+    expect(begunBy("agent", wait("routine"))).toEqual([false, "other"]);
   });
 });
 

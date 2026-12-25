@@ -615,6 +615,26 @@ describe("[보안] as it comes back, the server asks again", () => {
       () => sql("UPDATE agents SET conversation_rollout = 'shadow'"),
       () => sql("UPDATE agents SET conversation_rollout = 'on'"),
     ],
+    [
+      "the agent is paused",
+      () => sql("UPDATE agents SET status = 'paused'"),
+      () => sql("UPDATE agents SET status = 'active'"),
+    ],
+    [
+      // As words that came back while the stop was written.
+      "an emergency stop holds the channel",
+      () =>
+        sql(
+          `UPDATE surface_bindings SET mode = 'off',
+             emergency_stopped_at = now(),
+             emergency_stop_reason = 'a leak suspected'`,
+        ),
+      () =>
+        sql(
+          `UPDATE surface_bindings SET mode = 'on',
+             emergency_stopped_at = NULL, emergency_stop_reason = NULL`,
+        ),
+    ],
   ])(
     "%s: it wakes no turn yet, and does once that passes",
     async (_name, change, back) => {
