@@ -118,7 +118,7 @@ Werft はセッション削除 API を持ちません。[未使用セッショ�
 | まだ bucket に書けていない削除の記録（`pending_deletion_records`） | PostgreSQL | bucket に書くまで | API・reconciler | なし |
 | 作業領域 volume | Docker volume / PVC | `stopped`・`paused` `24` 時間、自動終了 `14` 日 | scheduler | セッションルールの作業領域 TTL |
 | プロセス stdout ログ | json-file / ノード log driver | Compose コンテナあたり `50` MB × `5` ファイル | ローテーション | `x-logging`・ノード設定 |
-| 未精算 provider 使用量予約 | PostgreSQL | 精算時即時（非課金解放 `7` 日、未解放は維持） | API・reconciler・運用者 CLI | なし |
+| 未精算 provider 使用量予約 | PostgreSQL | 精算時即時（非課金解放 `7` 日、未解放は維持） | API・reconciler | なし |
 
 - **本文保存とマスキング**: プロンプト・応答・ツール入出力は `turns.message`、セッションイベント、transcript、保管イベントに残ります。イベント・ログのマスク規則は[実行隔離](/run-server/self-hosting/explanation/isolation#로그와-이벤트의-가림)にあり、`turns.message` と transcript は原文のまま保持されます。
 - **会話記録・バッファの補足**: Slack 投稿削除やチャンネル聴取オフ時は判断バッファ行を即時削除し（`werft_conversation_overheard_unlistened_dropped_total` 集計）、チャンネル要約が `4,608` バイトを超えると `10` 分間隔で古い行を畳みます。未精算使用量予約はセッション費用の予算へ加算され続け、lease 超過時に reconciler が警告を出します。トレース出力は[トレース出力](/run-server/self-hosting/reference/configuration#트레이스-내보내기)を参照してください。

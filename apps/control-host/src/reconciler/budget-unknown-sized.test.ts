@@ -551,6 +551,72 @@ describe("a sized conversation call of no turn, of unknown end", () => {
     expect((await reservationOf(call.callId))?.resolution).toBe("estimated");
   });
 
+  test("a late report of a closed call after the month turned adjusts the call's own month, not the new one", async () => {
+    const call = await sizedCall({ callClass: "m1" });
+    await settle();
+    expect(await callState(call.callId)).toBe("resolved");
+    const charged = await accountOf(call.callId);
+    await pool.query(
+      "UPDATE budget_accounts SET period_start = (period_start - interval '1 month')::date WHERE id = $1",
+      [charged.id],
+    );
+    const thisMonth = crypto.randomUUID() as BudgetAccountId;
+    await db.insert(budgetAccounts).values({ ...charged, id: thisMonth });
+    const newMonth = async () =>
+      (
+        await db
+          .select()
+          .from(budgetAccounts)
+          .where(eq(budgetAccounts.id, thisMonth))
+      )[0];
+    const untouched = await newMonth();
+    const reported = await store().settleAtomic({
+      callId: call.callId,
+      exchangeId: call.exchangeId,
+      usage: { ...usage(5, 5), speed: "standard", estimated: false },
+      priceFor: () => ({ costUsd: 0.001, pricedBy: "table" }),
+    });
+    expect(reported.outcome).toBe("settled");
+    const after = await accountOf(call.callId);
+    expect(after.id).toBe(charged.id);
+    expect(after.spentTokens).toBe(charged.spentTokens + 10 - ESTIMATE_TOKENS);
+    expect(after.spentCostUsd).toBeCloseTo(
+      charged.spentCostUsd + 0.001 - ESTIMATE_COST,
+      6,
+    );
+    expect(await newMonth()).toEqual(untouched);
+  });
+
+  test("a late report of a call an older version gave its hold back for charges all it says, once", async () => {
+    const call = await sizedCall({ callClass: "m1" });
+    await settle();
+    // As that version left it: closed at nothing.
+    await pool.query(
+      "UPDATE budget_reservations SET resolution = 'refunded', settled_cost_usd = 0, settled_tokens = 0 WHERE call_id = $1",
+      [call.callId],
+    );
+    await pool.query(
+      "UPDATE budget_accounts SET spent_cost_usd = 0, spent_tokens = 0 WHERE id = $1",
+      [(await accountOf(call.callId)).id],
+    );
+    const report = () =>
+      store().settleAtomic({
+        callId: call.callId,
+        exchangeId: call.exchangeId,
+        usage: { ...usage(5, 5), speed: "standard", estimated: false },
+        priceFor: () => ({ costUsd: 0.001, pricedBy: "table" }),
+      });
+    expect((await report()).outcome).toBe("settled");
+    expect((await report()).outcome).toBe("already_settled");
+    const after = await accountOf(call.callId);
+    expect(after.spentTokens).toBe(10);
+    expect(after.spentCostUsd).toBeCloseTo(0.001, 6);
+    expect(await reservationOf(call.callId)).toMatchObject({
+      state: "resolved",
+      resolution: "refunded",
+    });
+  });
+
   test("a dry run says the same charge, an unmetered call's at its list price, and changes nothing", async () => {
     const call = await sizedCall({ callClass: "summary" });
     const unmetered = await sizedCall({ callClass: "m1", unmetered: true });

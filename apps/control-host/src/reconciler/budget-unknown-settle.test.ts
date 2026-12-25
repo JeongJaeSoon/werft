@@ -409,6 +409,31 @@ describe("reservations of unknown end of an ended turn", () => {
     expect(adjustments).toHaveLength(1);
   });
 
+  test("a late report after the month turned adjusts the call's own month, not the new one", async () => {
+    const call = await sessionCall({ turnStatus: "cancelled" });
+    await settle();
+    const charged = await accountById(call.held.accountId as BudgetAccountId);
+    if (!charged) throw new Error("no account");
+    await pool.query(
+      "UPDATE budget_accounts SET period_start = (period_start - interval '1 month')::date WHERE id = $1",
+      [charged.id],
+    );
+    const thisMonth = crypto.randomUUID() as BudgetAccountId;
+    await db.insert(budgetAccounts).values({ ...charged, id: thisMonth });
+    const untouched = await accountById(thisMonth);
+    await createPostgresWorkerUnitOfWork(db).recordProviderUsageAtomic({
+      exchangeId: call.exchangeId,
+      sessionId: call.sessionId,
+      attemptId: call.attemptId,
+      usage: usage(5, 5),
+      priceFor: () => ({ costUsd: 0, pricedBy: "table" }),
+    });
+    expect((await accountById(charged.id))?.spentTokens).toBe(
+      charged.spentTokens + 10 - call.held.tokens,
+    );
+    expect(await accountById(thisMonth)).toEqual(untouched);
+  });
+
   test("a dead turn's hold on a team account leaves the unknown report and the session's limit; the account's total stays", async () => {
     // The agent's own calls (root kind none) stop at 80% of the team's limit.
     const tokens = 10_000_000;

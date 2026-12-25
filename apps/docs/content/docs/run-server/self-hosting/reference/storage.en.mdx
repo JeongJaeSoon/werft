@@ -118,7 +118,7 @@ Werft provides no API to delete sessions. Only installations enabling [Unused se
 | Records of deletions not yet written to the bucket (`pending_deletion_records`) | PostgreSQL | Until written to the bucket | API, reconciler | None |
 | Workspace volumes | Docker volume / PVC | `24`h `stopped`/`paused`, `14`d auto-closed | Scheduler | Session rules' workspace TTLs |
 | Process stdout logs | json-file / node log driver | Compose `50` MB × `5` files per container | Rotation | `x-logging`, node driver |
-| Unsettled provider usage reservations | PostgreSQL | Until settled (`7`d released unbilled; open kept) | API, reconciler, operator CLI | None |
+| Unsettled provider usage reservations | PostgreSQL | Until settled (`7`d released unbilled; open kept) | API, reconciler | None |
 
 - **Content storage and masking**: prompts, replies, and tool I/O live in `turns.message`, session events, transcripts, and archived events. Event/log masking is documented in [Execution isolation](/run-server/self-hosting/explanation/isolation#로그와-이벤트의-가림); `turns.message` and transcripts store raw content.
 - **Conversation records and buffer details**: deleting a Slack message or disabling channel listening clears buffered rows immediately (`werft_conversation_overheard_unlistened_dropped_total`), and channel summaries over `4,608` bytes fold every `10` minutes. Unsettled usage reservations continue counting toward session budgets and trigger a reconciler warning on lease expiry. For trace export see [Trace export](/run-server/self-hosting/reference/configuration#트레이스-내보내기).

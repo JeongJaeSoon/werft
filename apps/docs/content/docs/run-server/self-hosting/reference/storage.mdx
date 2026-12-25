@@ -118,7 +118,7 @@ Werft는 세션을 지우는 API를 제공하지 않는다. [안 쓰는 세션 �
 | 아직 bucket에 쓰지 못한 지운 기록(`pending_deletion_records`) | PostgreSQL | bucket에 쓸 때까지 | API·reconciler | 없음 |
 | 작업 공간 volume | Docker volume / PVC | `stopped`·`paused` `24`시간, 자동 닫기 `14`일 | scheduler | 세션 규칙 작업 공간 TTL |
 | 프로세스 stdout 로그 | json-file / 노드 log driver | Compose 컨테이너당 `50` MB × `5`파일 | 로그 회전 | `x-logging`·노드 설정 |
-| 미정산 provider 사용량 예약 | PostgreSQL | 정산 시 즉시(비과금 해제 `7`일, 미해제는 유지) | API·reconciler·운영자 CLI | 없음 |
+| 미정산 provider 사용량 예약 | PostgreSQL | 정산 시 즉시(비과금 해제 `7`일, 미해제는 유지) | API·reconciler | 없음 |
 
 - **본문 저장과 마스킹**: 프롬프트·답변·도구 입출력은 `turns.message`, 세션 이벤트, transcript, 보관 이벤트에 남는다. 이벤트·로그 가림 규칙은 [실행 격리](/run-server/self-hosting/explanation/isolation#로그와-이벤트의-가림)에 있으며 `turns.message`와 transcript는 원문 그대로 보존된다.
 - **대화 기록·버퍼 세부 규칙**: Slack 글이 삭제되거나 에이전트가 채널 듣기를 끄면 판단 버퍼 행은 즉시 삭제되고(`werft_conversation_overheard_unlistened_dropped_total` 집계), 채널 요약이 `4,608`바이트를 넘으면 `10`분 간격으로 오래된 줄을 접는다. 미정산 사용량 예약은 세션 비용 예산에 계속 합산되며 lease 만료 시 reconciler가 경고를 남긴다. 트레이스 내보내기 규칙은 [트레이스 내보내기](/run-server/self-hosting/reference/configuration#트레이스-내보내기)를 본다.
