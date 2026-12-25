@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { mint } from "@werft-ai/system";
 import type { Context } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { createCookieSealer } from "./oidc/flow-cookie.ts";
@@ -59,10 +59,6 @@ function linkFlowOf(provider: Provider) {
   };
 }
 
-function token(): string {
-  return randomBytes(32).toString("base64url");
-}
-
 /**
  * `key` is 32 bytes kept for sealing these cookies alone. A cookie that does
  * not open, is past ten minutes, was started by someone else or carries
@@ -95,7 +91,7 @@ export function createAccountLinkCookies(
     const startedAt = now();
     const sealed: AccountLinkFlow = {
       purpose: "link",
-      state: token(),
+      state: mint("connectCheck"),
       startedAt,
       ...flow,
     };
@@ -132,7 +128,7 @@ export function createAccountLinkCookies(
       const { flow, expiresAt } = issue(context, {
         provider: "slack",
         userId,
-        nonce: token(),
+        nonce: mint("connectCheck"),
       });
       return { state: flow.state, nonce: flow.nonce as string, expiresAt };
     },

@@ -118,6 +118,9 @@ export function createPushSender(deps: {
     const { id, defaultBranch } = await grant.api.getRepository();
     if (branch === defaultBranch) return refuse("default_branch");
     let runStarting = false;
+    const since: {
+      refused?: { refusal: PushRefusal; reasonCode?: PushReasonCode };
+    } = {};
     const pushed = await deps.pusher.push({
       ...push,
       ...(expectations.length === 0
@@ -134,10 +137,25 @@ export function createPushSender(deps: {
       headers,
       stillAllowed: async () => {
         if (!(await push.stillAllowed())) return false;
+        // What the gate refused a push for when it began it refuses now.
+        const again = await access(target);
+        if ("refusal" in again) {
+          since.refused = again;
+          return false;
+        }
         runStarting = !(await deps.branches.markPushed(id, branch));
         return !runStarting;
       },
     });
+    if (since.refused !== undefined) {
+      const { refusal, reasonCode } = since.refused;
+      deps.logger.warn("Push refused", {
+        ...fields,
+        refusal,
+        ...(reasonCode === undefined ? {} : { reason_code: reasonCode }),
+      });
+      return refuse(refusal, reasonCode);
+    }
     if (pushed.status === "pushed") {
       return {
         state: "pushed",

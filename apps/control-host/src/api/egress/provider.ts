@@ -1,12 +1,11 @@
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
-  CONVERSATION_CALL_TOKEN_PREFIX,
-  CONVERSATION_TURN_PERMIT_TOKEN_PREFIX,
   hashConversationCallToken,
   meteredCallRefusal,
   type ProviderCallGrade,
   WorkerGatewayError,
 } from "@werft-ai/platform";
+import { isWireValue } from "@werft-ai/system";
 import { z } from "zod";
 import type { EgressAuthorizerDeps, ProviderLineAsker } from "./deps.ts";
 import {
@@ -66,7 +65,7 @@ export async function authorizeProvider(
   // call place or reserve while it waits.
   if (
     lineOf !== undefined &&
-    body.token.startsWith(CONVERSATION_TURN_PERMIT_TOKEN_PREFIX)
+    isWireValue("conversationTurnToken", body.token)
   ) {
     const asked = await lineAsked(
       deps,
@@ -84,7 +83,7 @@ export async function authorizeProvider(
   // caller's next attempt finds its place in the line instead.
   if (
     lineOf !== undefined &&
-    body.token.startsWith(CONVERSATION_CALL_TOKEN_PREFIX) &&
+    isWireValue("conversationCallToken", body.token) &&
     proxyKeepsTo(request, EGRESS_LINE_CALLER_WAITS)
   ) {
     const asked = await lineAsked(
