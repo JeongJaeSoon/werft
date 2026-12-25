@@ -294,6 +294,7 @@ describe("the kinds of sign-in a workspace MCP server takes", () => {
     const created = await both(context, token);
     await context.service.putAcceptedAuthKinds(admin, created.id, {
       accepted_auth_kinds: ["bearer"],
+      expected_accepted_auth_kinds: ["bearer", "oauth"],
     });
     expect(
       await refusal(context.service.startOAuth(admin, created.id)),
@@ -326,6 +327,7 @@ describe("the kinds of sign-in a workspace MCP server takes", () => {
       created.id,
       {
         accepted_auth_kinds: ["oauth", "bearer"],
+        expected_accepted_auth_kinds: ["bearer"],
       },
     );
     expect(saved.receipt_id).not.toBeNull();
@@ -341,6 +343,7 @@ describe("the kinds of sign-in a workspace MCP server takes", () => {
       created.id,
       {
         accepted_auth_kinds: ["bearer", "oauth"],
+        expected_accepted_auth_kinds: ["oauth", "bearer"],
       },
     );
     expect(again.receipt_id).toBeNull();
@@ -356,6 +359,7 @@ describe("the kinds of sign-in a workspace MCP server takes", () => {
       await refusal(
         plain.service.putAcceptedAuthKinds(admin, other.id, {
           accepted_auth_kinds: ["bearer", "oauth"],
+          expected_accepted_auth_kinds: ["bearer"],
         }),
       ),
     ).toMatchObject({ code: "BAD_REQUEST", reason: "oauth_unavailable" });
@@ -377,6 +381,7 @@ describe("the kinds of sign-in a workspace MCP server takes", () => {
       await refusal(
         context.service.putAcceptedAuthKinds(admin, created.id, {
           accepted_auth_kinds: ["bearer"],
+          expected_accepted_auth_kinds: ["bearer", "oauth"],
         }),
       ),
     ).toMatchObject({
@@ -395,6 +400,7 @@ describe("the kinds of sign-in a workspace MCP server takes", () => {
       created.id,
       {
         accepted_auth_kinds: ["bearer"],
+        expected_accepted_auth_kinds: ["bearer", "oauth"],
         acknowledge_disconnects: true,
       },
     );
@@ -413,7 +419,10 @@ describe("the kinds of sign-in a workspace MCP server takes", () => {
     const token = fakeToken();
     const context = setup({ accepted: [token] });
     const created = await both(context, token);
-    const body = { accepted_auth_kinds: ["bearer" as const] };
+    const body = {
+      accepted_auth_kinds: ["bearer" as const],
+      expected_accepted_auth_kinds: ["bearer" as const, "oauth" as const],
+    };
     for (const caller of [member, adminKey]) {
       expect(
         await refusal(
@@ -436,6 +445,7 @@ describe("the kinds of sign-in a workspace MCP server takes", () => {
       await refusal(
         context.service.putConnectionLayers(admin, open.id, {
           connection_layers: ["user"],
+          expected_connection_layers: ["workspace", "agent", "user"],
         }),
       ),
     ).toMatchObject({ code: "BAD_REQUEST", reason: "no_credential" });
@@ -451,7 +461,10 @@ describe("the kinds of sign-in a workspace MCP server takes", () => {
       token,
     });
     expect(created.connection_layers).toEqual(["workspace", "agent", "user"]);
-    const body = { connection_layers: ["agent" as const, "user" as const] };
+    const body = {
+      connection_layers: ["agent" as const, "user" as const],
+      expected_connection_layers: created.connection_layers ?? [],
+    };
     for (const caller of [member, adminKey]) {
       expect(
         await refusal(
@@ -557,6 +570,7 @@ describe("the kinds of sign-in a workspace MCP server takes", () => {
       await refusal(
         context.service.putAcceptedAuthKinds(admin, created.id, {
           accepted_auth_kinds: ["bearer"],
+          expected_accepted_auth_kinds: [],
         }),
       ),
     ).toMatchObject({ code: "BAD_REQUEST", reason: "auth_kind_unsupported" });

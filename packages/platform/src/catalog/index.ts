@@ -84,6 +84,7 @@ export {
 } from "./repository-ceiling.ts";
 export {
   SMALL_CALL_PATH,
+  type SmallCallAnswerSchema,
   type SmallCallMessage,
   smallCallBody,
   smallCallHeaders,

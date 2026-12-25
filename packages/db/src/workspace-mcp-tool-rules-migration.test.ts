@@ -287,6 +287,7 @@ test("an admin's word wins over the default, a tool added later takes the server
     serverId: fresh,
     toolDefault: "read_only",
     choices: { drop: "allow", find: "block" },
+    expected: { toolDefault: "read_only", choices: {} },
   });
   if (saved.outcome !== "saved") throw new Error(saved.outcome);
   expect(saved.receiptId).not.toBeNull();
@@ -320,6 +321,10 @@ test("an admin's word wins over the default, a tool added later takes the server
     serverId: fresh,
     toolDefault: "read_only",
     choices: { find: "block", drop: "allow" },
+    expected: {
+      toolDefault: "read_only",
+      choices: { find: "block", drop: "allow" },
+    },
   });
   if (same.outcome !== "saved") throw new Error(same.outcome);
   expect(same.receiptId).toBeNull();
@@ -331,6 +336,10 @@ test("an admin's word wins over the default, a tool added later takes the server
         serverId: fresh,
         toolDefault: "read_only",
         choices: { gone: "allow" },
+        expected: {
+          toolDefault: "read_only",
+          choices: { find: "block", drop: "allow" },
+        },
       })
     ).outcome,
   ).toBe("tool_unknown");
@@ -339,6 +348,7 @@ test("an admin's word wins over the default, a tool added later takes the server
 test("an agent's blocks narrow what the workspace allows; allow is refused before anything is saved", async () => {
   const saved = await agentService().putTools(owner(), agentId, older, {
     tool_choices: { wipe: "block" },
+    expected_tool_choices: {},
   });
   expect(saved.receipt_id).not.toBeNull();
   expect(await receiptOf("set_agent_workspace_mcp_tools")).toMatchObject({
@@ -357,6 +367,7 @@ test("an agent's blocks narrow what the workspace allows; allow is refused befor
   try {
     await agentService().putTools(owner(), agentId, older, {
       tool_choices: { look: "allow" },
+      expected_tool_choices: { wipe: "block" },
     });
   } catch (error) {
     refusal = error;
@@ -372,7 +383,10 @@ test("an agent's blocks narrow what the workspace allows; allow is refused befor
 });
 
 test("a tool blocked after the session started is refused at the egress, which names who blocks it", async () => {
-  await agentService().putTools(owner(), agentId, older, { tool_choices: {} });
+  await agentService().putTools(owner(), agentId, older, {
+    tool_choices: {},
+    expected_tool_choices: { wipe: "block" },
+  });
   const sessionId = await sessionOf();
   const state = () =>
     createPostgresWorkspaceMcpEgressStore(db).sessionState({
@@ -391,9 +405,11 @@ test("a tool blocked after the session started is refused at the egress, which n
     serverId: older,
     toolDefault: "allow_all",
     choices: { wipe: "block" },
+    expected: { toolDefault: "allow_all", choices: {} },
   });
   await agentService().putTools(owner(), agentId, older, {
     tool_choices: { push: "block" },
+    expected_tool_choices: {},
   });
   const now = await state();
   expect(now?.tools).toEqual(["mcp__older__look"]);

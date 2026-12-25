@@ -5,6 +5,7 @@ import {
 } from "@werft-ai/contracts";
 import { and, eq, inArray, type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import type { PgInsertValue } from "drizzle-orm/pg-core";
+import { receiptResultShown } from "../extensions/index.ts";
 import type { Database } from "../queries.ts";
 import { idempotencyKeys, receipts } from "../schema.ts";
 
@@ -122,9 +123,13 @@ export function receiptsWrittenWith(
     );
 }
 
-/** The insert of one receipt row, left open for onConflictDoNothing or returning. */
+/**
+ * The insert of one receipt row, left open for onConflictDoNothing or
+ * returning. An address in its result is cut as readers are shown it.
+ */
 export function insertReceipt(tx: Database, receipt: AnyReceipt) {
-  return tx.insert(receipts).values(receipt);
+  const result = receiptResultShown(receipt);
+  return tx.insert(receipts).values({ ...receipt, result });
 }
 
 export function insertRequestReceipt(tx: Database, values: RequestValues) {
