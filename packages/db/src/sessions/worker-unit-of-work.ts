@@ -1368,6 +1368,7 @@ async function bindingOf(
     ...sessionSpecOf(session),
     unmetered: session.unmetered,
     ownerScope: session.ownerId,
+    workspaceId: session.workspaceId,
     repository: sessionRepositoryOf(session),
     ...(await withRestoreConfigs(
       session,
@@ -3570,7 +3571,6 @@ export async function recordProviderUsageIn(
       priceVersion: priceVersion ?? null,
       priceUnknown: priced.pricedBy === "unknown",
       adminZeroed: reserved.unmetered,
-      firstHeaderMs: input.firstHeaderMs ?? null,
     })
     .onConflictDoNothing({ target: providerUsage.exchangeId })
     .returning({

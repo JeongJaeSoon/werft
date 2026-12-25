@@ -57,6 +57,7 @@ import {
   sha256HexSchema,
   timestampSchema,
   turnIdSchema,
+  workspaceIdSchema,
 } from "../shared/index.ts";
 import { claimAgentsMdSchema, turnPrefaceSchema } from "./agents-md.ts";
 import { permissionGrantSchema, refusedCallSchema } from "./answered-calls.ts";
@@ -78,6 +79,7 @@ import {
   unrestoredPathsSchema,
 } from "./ready-left-out.ts";
 import { workerReportRoutes } from "./report-routes.ts";
+import { claimTelemetrySchema, traceContentModeSchema } from "./telemetry.ts";
 import { toolDecisionsFieldSchema } from "./tool-call-audit.ts";
 import {
   BOUNDARY_STOP_REASON_VALUES,
@@ -96,6 +98,7 @@ export * from "./image-packages.ts";
 export * from "./image-runtime.ts";
 export * from "./ready-left-out.ts";
 export * from "./startup-report.ts";
+export * from "./telemetry.ts";
 export * from "./tool-call-audit.ts";
 export * from "./turn-reasons.ts";
 export * from "./worker-scope.ts";
@@ -545,62 +548,14 @@ export const claimGitStripSchema = z
   )
   .max(32);
 
-export const TRACE_CONTENT_MODE_VALUES = ["full", "metadata"] as const;
-export const traceContentModeSchema = z.enum(TRACE_CONTENT_MODE_VALUES);
-
-export const TRACE_SAMPLER_VALUES = [
-  "always_on",
-  "always_off",
-  "traceidratio",
-] as const;
-export const traceSamplerSchema = z.enum(TRACE_SAMPLER_VALUES);
-
-// What the API tells the worker about tracing, once per attempt. Off is only
-// `enabled: false`: no address and no mode to act on. `sampler` and
-// `sampler_arg` are optional because an API that predates them sends neither;
-// read the pair with `claimTelemetrySampler`, never field by field.
-export const claimTelemetrySchema = z.discriminatedUnion("enabled", [
-  z.object({ enabled: z.literal(false) }).strict(),
-  z
-    .object({
-      enabled: z.literal(true),
-      ingest_url: z.url(),
-      content_mode: traceContentModeSchema,
-      content_max_bytes: z.number().int().positive(),
-      sampler: traceSamplerSchema.optional(),
-      sampler_arg: z.number().min(0).max(1).optional(),
-    })
-    .strict(),
-]);
-
-export type ClaimTelemetry = z.infer<typeof claimTelemetrySchema>;
-export type TraceContentMode = z.infer<typeof traceContentModeSchema>;
-
-/**
- * The sampler a claim asks for. A claim without the pair (an older API) reads
- * as `always_on`; a `traceidratio` without its ratio reads as 1, the key's
- * default. `ratio` feeds `sampleByTraceId`.
- */
-export function claimTelemetrySampler(telemetry: ClaimTelemetry | undefined): {
-  kind: (typeof TRACE_SAMPLER_VALUES)[number];
-  ratio: number;
-} {
-  if (telemetry?.enabled !== true) return { kind: "always_on", ratio: 1 };
-  switch (telemetry.sampler) {
-    case "always_off":
-      return { kind: "always_off", ratio: 0 };
-    case "traceidratio":
-      return { kind: "traceidratio", ratio: telemetry.sampler_arg ?? 1 };
-    default:
-      return { kind: "always_on", ratio: 1 };
-  }
-}
-
 export const bootstrapClaimResponseSchema = workerScopeSchema.extend({
   session_environment: sessionEnvironmentSchema.optional(),
   // Absent from an older API: the worker traces nothing. Top-level so an
   // older worker drops it.
   telemetry: claimTelemetrySchema.optional(),
+  // The session's workspace, for the worker's log lines alone. Absent from an
+  // older API and for a session of no workspace; an older worker drops it.
+  workspace_id: workspaceIdSchema.optional(),
   // When this attempt's launch was reserved and claimed; older workers drop it.
   launched_at: timestampSchema.optional(),
   claimed_at: timestampSchema.optional(),

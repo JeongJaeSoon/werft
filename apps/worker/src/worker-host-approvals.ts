@@ -343,7 +343,7 @@ export class TurnApprovals {
     const unconfirmed = (error: unknown) => {
       this.deps.logger.warn("worker.allow_check.unconfirmed", {
         allow: allow.allow,
-        request_id: allow.requestId,
+        approval_request_id: allow.requestId,
         tool_call_id: request.toolCallId,
         error: describe(error),
       });
@@ -374,7 +374,7 @@ export class TurnApprovals {
         }
         this.deps.logger.info("worker.allow_check.checked", {
           allow: allow.allow,
-          request_id: allow.requestId,
+          approval_request_id: allow.requestId,
           tool_call_id: request.toolCallId,
           allowed: answer.allowed,
           ...(answer.caller_limited === undefined
@@ -405,7 +405,7 @@ export class TurnApprovals {
       }
       this.deps.logger.info("worker.allow_check.undecided", {
         allow: allow.allow,
-        request_id: allow.requestId,
+        approval_request_id: allow.requestId,
         tool_call_id: request.toolCallId,
         retry_in_ms: wait,
       });
@@ -662,7 +662,7 @@ export class TurnApprovals {
     if (result !== "stale") {
       this.deps.logger.info("worker.grant.consumed", {
         turn_id: grant.turn_id,
-        request_id: grant.request_id,
+        approval_request_id: grant.request_id,
       });
       this.deps.pending?.deliver(grant.request_id, "grant_consumed");
       return;

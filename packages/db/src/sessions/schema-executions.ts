@@ -498,7 +498,8 @@ export const providerUsage = pgTable(
     // nothing (a connection that declared `billing: none`), not because the
     // model has no list price. False in every row from before.
     adminZeroed: boolean("admin_zeroed").notNull().default(false),
-    // The answer's head, in ms from its request's going; null before it.
+    // Written and read by nothing: model_calls has the call's times. Kept
+    // while an image that wrote it may run beside this one.
     firstHeaderMs: integer("first_header_ms"),
     recordedAt: timestamp("recorded_at", { withTimezone: true })
       .notNull()

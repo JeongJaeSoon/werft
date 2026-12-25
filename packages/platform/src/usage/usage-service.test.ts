@@ -479,6 +479,7 @@ function service(
         return {
           calls: [
             {
+              useEventId: 1,
               sessionId: record.sessionId,
               title: null,
               agent: null,

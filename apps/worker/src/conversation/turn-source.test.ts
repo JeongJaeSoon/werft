@@ -123,6 +123,7 @@ describe("HttpConversationTurnSource", () => {
           "instructions_notice",
           "instructions_bytes",
           "beats_at_once",
+          "telemetry",
         ],
       },
     });

@@ -74,7 +74,17 @@ Idle sessions have their `events` rows archived to object storage and served tra
 
 #### Structured log format [#구조화-로그-형식]
 
-Every stdout log line is a single JSON object containing top-level `timestamp`, `level`, `service`, `version`, `event`, `message`, identity fields (`request_id`, `session_id`, `turn_id`, `attempt_id`, `workspace_id`), `trace_id`, `span_id`, and `error` (`kind`, `message`, `code`, plus `stack` when `LOG_LEVEL=debug`), with all other data under `fields`. Because every component shares this schema, filtering by `@session_id` gathers the whole session trail.
+Every stdout log line is a single JSON object containing top-level `timestamp`, `level`, `service`, `version`, `event`, `message`, identity fields (`request_id`, `session_id`, `turn_id`, `conversation_turn_id`, `attempt_id`, `workspace_id`, `runtime_token_id`), `trace_id`, `span_id`, and `error` (`kind`, `message`, `code`, plus `stack` when `LOG_LEVEL=debug`), with all other data under `fields`. Because every component shares this schema, filtering by `@session_id` gathers every line that names the session. A line that does not know whose connection it is, such as `Egress denied`, has no session ID.
+
+| ID | What it identifies | Example query |
+| --- | --- | --- |
+| `request_id` | An HTTP request the API received. The same as the response's `X-Request-Id` | `@request_id:<value>` |
+| `session_id`, `attempt_id`, `workspace_id` | The session, its execution attempt, and the workspace. On every line of a worker that has taken a session | `@session_id:<value> service:werft-worker` |
+| `turn_id` | A turn within the session | `@session_id:<value> @turn_id:<value>` |
+| `conversation_turn_id` | A turn of a conversation answered without a session | `@conversation_turn_id:<value>` |
+| `fields.exchange_id` | One model call. On its lines whether it succeeded or ended in `429` or `5xx`, and the same as `exchange_id` in `model_calls` and `provider_usage` and `werft.exchange_id` in traces | `@fields.exchange_id:<value> service:werft-egress-proxy` |
+| `fields.approval_request_id` | An approval request put to a person | `@fields.approval_request_id:<value>` |
+| `fields.mcp_call_id` | A call to the Werft MCP or a GitHub tool | `@fields.mcp_call_id:<value>` |
 
 `service` identifies the process: `werft-api`, `werft-metrics`, `werft-scheduler`, `werft-reconciler`, `werft-slack`, `werft-worker`, `werft-conversation-runtime`, `werft-egress-proxy`, `werft-cli` (operator commands and one-off jobs), and `werft-migrate` (migrations). Changing `OTEL_SERVICE_NAME` affects trace service names only, not log `service`; local builds report `version` as `0.0.0-unknown`. When trace export is enabled, `trace_id` and `span_id` populate inside active spans.
 

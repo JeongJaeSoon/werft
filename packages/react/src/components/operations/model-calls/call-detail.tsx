@@ -1,5 +1,6 @@
 import type { ModelCall, ModelCallDetailResponse } from "@werft-ai/contracts";
 import {
+  Badge,
   Button,
   cn,
   Dialog,
@@ -12,6 +13,8 @@ import { ChevronDown, ChevronUp, TriangleAlert, X } from "lucide-react";
 import { type JSX, type ReactNode, useEffect, useRef } from "react";
 
 import { useWerft } from "../../../provider.tsx";
+import { OUTCOME_BADGE } from "../tool-calls.tsx";
+import { useOperationsMessages } from "../use-messages.ts";
 import {
   agentName,
   CallPlace,
@@ -66,6 +69,8 @@ export interface CallDetailProps {
   readonly logLink?: ReactNode;
   /** Where a refused connection's key is set, for whoever may set it. */
   readonly connectionLink?: ReactNode;
+  /** The name of a tool the call used, as a link to that tool's calls. */
+  readonly toolLink?: ((name: string) => ReactNode) | undefined;
 }
 
 /** One call: how it ended and how long it took, against what is usual. */
@@ -258,9 +263,10 @@ function Detail({
   link,
   logLink,
   connectionLink,
+  toolLink,
 }: Pick<
   CallDetailProps,
-  "onOpen" | "onOnly" | "link" | "logLink" | "connectionLink"
+  "onOpen" | "onOnly" | "link" | "logLink" | "connectionLink" | "toolLink"
 > & {
   readonly detail: ModelCallDetailResponse;
 }) {
@@ -326,6 +332,7 @@ function Detail({
         </div>
       )}
       <Timing call={call} usual={usual} />
+      <Tools tools={detail.tools ?? []} toolLink={toolLink} />
       <Part
         title={inSession ? m.nearInSession : m.nearInConversation}
         side={m.nth(wholeNumber(near.call_count), wholeNumber(near.position))}
@@ -387,6 +394,47 @@ function Detail({
         <CopyAction className="mt-2" label={m.copyLink} value={link} />
       </Part>
     </>
+  );
+}
+
+/** Nothing at all for a call that used no tool, or whose tools are not known. */
+function Tools({
+  tools,
+  toolLink = (name) => name,
+}: {
+  readonly tools: NonNullable<ModelCallDetailResponse["tools"]>;
+  readonly toolLink?: CallDetailProps["toolLink"];
+}) {
+  const { m } = useCallsMessages();
+  // As the tool activity shows them, where a name leads.
+  const { messages, format } = useOperationsMessages("toolCalls", undefined);
+  if (tools.length === 0) return null;
+  return (
+    <Part title={m.tools}>
+      <ol className="m-0 list-none p-0">
+        {tools.map((tool, index) => (
+          <li
+            // biome-ignore lint/suspicious/noArrayIndexKey: a call may use one tool twice at once, and the list never changes
+            key={index}
+            className="grid min-h-9 grid-cols-[minmax(0,1fr)_auto_--spacing(18)] items-center gap-3 border-b text-control last:border-b-0"
+          >
+            <span className="min-w-0 [overflow-wrap:anywhere]">
+              {toolLink(tool.name)}
+            </span>
+            <span className="text-caption text-subtle-foreground">
+              {tool.duration_ms === null
+                ? messages.none
+                : format.elapsed(tool.duration_ms)}
+            </span>
+            <span className="flex justify-end">
+              <Badge variant={OUTCOME_BADGE[tool.outcome]}>
+                {messages.outcome[tool.outcome]}
+              </Badge>
+            </span>
+          </li>
+        ))}
+      </ol>
+    </Part>
   );
 }
 

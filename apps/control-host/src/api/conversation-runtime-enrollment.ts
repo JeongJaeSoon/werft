@@ -9,7 +9,10 @@ import {
   type createPostgresConversationTurnQueue,
   type Database,
 } from "@werft-ai/db";
-import type { StructuredLogger } from "@werft-ai/observability";
+import type {
+  StructuredLogger,
+  TelemetryPolicy,
+} from "@werft-ai/observability";
 import {
   type AuthorizationPolicy,
   type ConversationReadTools,
@@ -168,9 +171,11 @@ export function startConversationRuntimeEnrollment(deps: {
         readTools: Pick<ConversationReadTools, "call" | "decide">;
         followUpTool: Pick<FollowUpTool, "call">;
       },
+      telemetry: Pick<TelemetryPolicy, "claim">,
     ) =>
       conversationRuntimeRoutes(tokens, open, logger, {
         turns,
+        telemetry,
         readTools: reads.readTools,
         followUpTool: reads.followUpTool,
         enrollment: doors,

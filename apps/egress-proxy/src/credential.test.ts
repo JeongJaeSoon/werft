@@ -2277,7 +2277,7 @@ describe("startCredentialProxy", () => {
           expect([shape, records[0]?.session_id, records[0]?.fields]).toEqual([
             shape,
             "sess-1",
-            fields,
+            { ...fields, exchange_id: expect.any(String) },
           ]);
         }
       }

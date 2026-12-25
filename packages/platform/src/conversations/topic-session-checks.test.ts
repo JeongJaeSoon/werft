@@ -337,7 +337,7 @@ describe("a topic session and its agent's instructions", () => {
         message: INSTRUCTIONS_LEFT_OUT_EVENT,
         workspace_id: scope.workspace_id,
         agent_id: scope.agent_id,
-        turn_id: turn.turn_id,
+        conversation_turn_id: turn.turn_id,
         reason: "no_room",
       },
     ]);

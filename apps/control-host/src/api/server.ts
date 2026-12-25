@@ -72,7 +72,6 @@ import {
   createPostgresTaskCloses,
   createPostgresTimelineStore,
   createPostgresTurnInterrupts,
-  createPostgresUsageReader,
   createPostgresWebFetchPreflightSetting,
   createPostgresWorkerPendingStore,
   createPostgresWorkerUnitOfWork,
@@ -154,7 +153,6 @@ import {
   createSkillService,
   createTaskClose,
   createTimelineService,
-  createUsageService,
   createWerftMcpServer,
   createWorkerGateway,
   createWorkspaceMcpService,
@@ -473,7 +471,7 @@ import {
 } from "./storage-counter-check.ts";
 import { installedToolCatalogView } from "./tool-catalogs.ts";
 import { startTelemetryIngest } from "./tracing-startup.ts";
-import { wireUsageRoutes } from "./usage-wiring.ts";
+import { wireUsage, wireUsageRoutes } from "./usage-wiring.ts";
 import { workerReportRoutes } from "./worker-report-routes.ts";
 
 // The sessions API is storage-backed, so a process without a database would
@@ -785,9 +783,8 @@ const sessionOutputs = createSessionOutputService({
 });
 // The same limits admission and dispatch run under, so what this reports is
 // what the gates enforce; the worker limits are what the next launch takes.
-const usage = createUsageService({
+const usage = wireUsage(db, {
   authorization,
-  reader: createPostgresUsageReader(db),
   limits: async () => ({
     executionSeats: await executionSeats(),
     ...(await installationConfig.sessionLimits()),
@@ -1674,7 +1671,7 @@ const werftMcp = createWerftMcpServer({
   onInternalError: (error, { method, name, call }) =>
     logger.error("Werft MCP call failed", {
       session_id: call.sessionId,
-      request_id: call.requestId,
+      mcp_call_id: call.requestId,
       method,
       name,
       error: error instanceof Error ? error.name : "error",
@@ -1809,12 +1806,13 @@ const conversationTurns = createConversationRuntimeTurns({
 // a clock of their own, so a listener that is down only adds latency.
 const notifier = new PostgresSessionNotifier(databaseUrl, logger);
 void notifier.start();
+const telemetry = createTelemetryPolicy(tracingSettings, installationConfig);
 const workers = createWorkerGateway({
   work: createPostgresWorkerUnitOfWork(db, { logger, beats, secretKey }),
   ...installedGatewayRuntimes,
   wakeup: notifier,
   holdUntil: waitWorkerHold(db),
-  telemetry: createTelemetryPolicy(tracingSettings, installationConfig),
+  telemetry,
   egressTrust: egressTrustSource(db, logger),
   authorization,
   catalog,
@@ -2345,7 +2343,8 @@ logger.info("API listening", { port: server.port });
 
 const runtimeRoutes = await startupWait(
   "database",
-  () => runtimeEnrollment.routes(conversationTurns, conversationReads),
+  () =>
+    runtimeEnrollment.routes(conversationTurns, conversationReads, telemetry),
   isStorageUnavailable,
 );
 // /internal, which the public listener above does not serve at all.

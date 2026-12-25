@@ -393,6 +393,47 @@ describe("모델 호출 탭", () => {
     expect(shown.history.location.search).not.toContain("call=");
   });
 
+  test("호출이 부른 도구는 그 도구의 활동으로 이어지고, 이을 것이 없으면 자리도 없다", async () => {
+    const [used, none] = CALLS;
+    if (used === undefined || none === undefined) throw new Error("no call");
+    at(`?call=${used.id}`, {
+      [`${BASE}/${used.id}`]: () =>
+        json(200, {
+          ...detail(used),
+          tools: [
+            ["Bash", 3_120, "ok"],
+            ["Bash", null, "unknown"],
+          ].map(([name, duration_ms, outcome]) => ({
+            name,
+            occurred_at: used.ended_at,
+            duration_ms,
+            outcome,
+          })),
+        }),
+    });
+    const dialog = await screen.findByRole("dialog", { name: "호출 상세" });
+    const heading = { name: "이 호출이 부른 도구" };
+    await within(dialog).findByRole("heading", heading);
+    expect(
+      within(dialog)
+        .getAllByRole("link", { name: "Bash" })
+        .map((link) => link.getAttribute("href")),
+    ).toEqual(
+      Array.from(
+        { length: 2 },
+        () => "/operations/tools?scope=installation&tool=Bash",
+      ),
+    );
+    expect(within(dialog).getByText("결과 모름")).toBeTruthy();
+    // An answer from an API that has no `tools` yet is of the same look.
+    const user = await setupUser();
+    await user.keyboard("j");
+    expect(
+      await within(dialog).findByText(/모델 회사가 요청을 더 받지 않았습니다/),
+    ).toBeTruthy();
+    expect(within(dialog).queryByRole("heading", heading)).toBeNull();
+  });
+
   test("볼 수 없는 에이전트는 삭제된 것이라고 하지 않고, 에이전트로 가는 링크도 번호도 없다", async () => {
     const chat = {
       kind: "m2",

@@ -108,6 +108,8 @@ export type WorkerBinding = {
   // The session's owner partition, straight from the row; the claim hands
   // it to the worker as the checkpoint principal.
   ownerScope: string;
+  // The session's workspace, for the worker's log lines; null for none.
+  workspaceId?: string | null;
   // As fixed when the session was accepted; the catalog is not consulted.
   // Null for a session accepted without a repository.
   repository: WorkspaceRepository | null;
@@ -364,9 +366,6 @@ export type ProviderUsageInput = {
   // The price data `priceFor` reads, recorded with the call; a call the
   // operator's rates priced records those (`admin@<when they were set>`).
   priceVersion?: string;
-  // How long the answer's head took from the request's going, when the
-  // proxy said: a time, and nothing of the request or the answer.
-  firstHeaderMs?: number | undefined;
 };
 
 export type ProviderUsageResult =

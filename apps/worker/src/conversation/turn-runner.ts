@@ -23,6 +23,8 @@ import type {
   RuntimeProcessObserver,
 } from "@werft-ai/runtime-core";
 import { MemoryFolder, memoryFolderPath } from "../memory-folder.ts";
+import type { ConversationTelemetry } from "../telemetry/conversation-turn.ts";
+import { NO_TURN_SPANS, type TurnSpans } from "../telemetry/turn-spans.ts";
 import {
   type ConversationTools,
   REPOSITORY_READ_INSTRUCTIONS,
@@ -249,6 +251,8 @@ export function createConversationTurnRunner(deps: {
     ConversationTools,
     "hold" | "release" | "server" | "decision" | "readNow" | "askedOfChannel"
   >;
+  /** Left out, no turn has spans. */
+  telemetry?: Pick<ConversationTelemetry, "beginTurn">;
   limitMs?: number;
   maxBytes?: number;
   modelCallLimit?: number;
@@ -269,8 +273,12 @@ export function createConversationTurnRunner(deps: {
   // The sessions, by key, whose turn was asked again for its decision alone.
   const decisionOnly = new Set<string>();
 
-  const held: ConversationTurnRunner = {
-    async run(turn, stop) {
+  const held = {
+    async run(
+      turn: ConversationRuntimeTurn,
+      stop: AbortSignal,
+      spans: TurnSpans,
+    ): Promise<ConversationTurnResult> {
       const topicId = turn.scope.topic_id;
       const live = await sessions.get(topicId);
       const maxBytes = baseBytes + (turn.instructions_bytes ?? 0);
@@ -429,6 +437,7 @@ export function createConversationTurnRunner(deps: {
           const next = await session.events.next();
           if (next.done === true) break;
           const event = next.value;
+          spans.onEvent(event);
           if (event.type === "tool.called") {
             toolCalls.add(event.toolCallId);
             if (toolCalls.size > toolCallLimit) cutAt("tool_call_limit");
@@ -543,10 +552,18 @@ export function createConversationTurnRunner(deps: {
     // turns of other topics run beside it, and none of them drops it.
     async run(turn, stop) {
       sessions.hold(turn.scope.topic_id);
+      const spans = deps.telemetry?.beginTurn(turn) ?? NO_TURN_SPANS;
+      let result: ConversationTurnResult | undefined;
       try {
-        return await held.run(turn, stop);
+        result = await held.run(turn, stop, spans);
+        return result;
       } finally {
         sessions.release(turn.scope.topic_id);
+        spans.end({
+          status: result?.outcome ?? "failed",
+          reason: result?.outcome === "failed" ? result.reason : null,
+          usage: null,
+        });
       }
     },
   };

@@ -664,7 +664,7 @@ export async function tellSlackRequester(
     return sent.httpStatus === 200 && body?.ok === true;
   } catch (error) {
     deps.logger.warn("Task refusal not sent to its requester", {
-      turn_id: task.turnId,
+      conversation_turn_id: task.turnId,
       error: error instanceof Error ? error.name : "error",
     });
     return false;

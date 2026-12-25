@@ -583,6 +583,7 @@ export function OperationsModelCallsScreen() {
       <OpenCall
         reads={reads}
         admin={admin}
+        scope={admin ? scope : "me"}
         call={search.call}
         place={
           at < 0 || items === undefined
@@ -620,6 +621,7 @@ export function OperationsModelCallsScreen() {
 function OpenCall({
   reads: { detail },
   admin,
+  scope,
   call,
   place,
   above,
@@ -630,6 +632,8 @@ function OpenCall({
 }: {
   readonly reads: Pick<ReturnType<typeof useCalls>, "detail">;
   readonly admin: boolean;
+  /** What the tool activity tab opens on. */
+  readonly scope: UsageSummaryScope;
   readonly call: string | undefined;
   readonly place: { readonly nth: number; readonly total: number } | null;
   readonly above: string | undefined;
@@ -676,6 +680,15 @@ function OpenCall({
           </Link>
         ) : undefined
       }
+      toolLink={(name) => (
+        <Link
+          to="/operations/tools"
+          search={{ scope, tool: name }}
+          className={linkVariants()}
+        >
+          {name}
+        </Link>
+      )}
       connectionLink={
         admin ? (
           <Link

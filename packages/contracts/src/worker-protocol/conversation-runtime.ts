@@ -29,6 +29,7 @@ import {
   conversationTurnIdSchema,
 } from "./conversation-turn.ts";
 import { runtimeProviderSchema } from "./index.ts";
+import { claimTelemetrySchema } from "./telemetry.ts";
 
 export {
   CONVERSATION_TURN_TEXT_MAX,
@@ -519,6 +520,12 @@ export const conversationRuntimeTurnSchema = z
       .min(1)
       .max(CONVERSATION_INSTRUCTIONS_MAX_BYTES)
       .optional(),
+    /**
+     * Where and how the turn's spans go, as a session claim says it; absent
+     * while tracing is off. Never stored with the turn. Only in a turn handed
+     * to a runtime that said it takes the field (`takes`).
+     */
+    telemetry: claimTelemetrySchema.optional(),
   })
   .strict();
 export type ConversationRuntimeTurn = z.infer<
@@ -539,8 +546,16 @@ export const CONVERSATION_TURN_TAKES = [
   "instructions_notice",
   "instructions_bytes",
   "beats_at_once",
+  "telemetry",
 ] as const;
 export type ConversationTurnTake = (typeof CONVERSATION_TURN_TAKES)[number];
+
+/** The headers that name one turn's lease on the ingest listener, beside the runtime's bearer. */
+export const CONVERSATION_LEASE_HEADERS = {
+  turnId: "x-werft-conversation-turn-id",
+  runtimeId: "x-werft-conversation-runtime-id",
+  leaseId: "x-werft-conversation-lease-id",
+} as const;
 
 export const CONVERSATION_TURN_FAILURE_VALUES = [
   // The engine ended the turn without a clean answer.

@@ -54,13 +54,6 @@ export const EGRESS_PROVIDER_MINUTE_INPUT_TOKENS_HEADER =
 // the provider's cache: the bytes of its text.
 export const EGRESS_UNCACHED_REQUEST_BYTES_HEADER =
   "x-werft-uncached-request-bytes";
-// On a session call's usage report: how long its answer's head took from the
-// request's going, in ms. Digits that fit the column, or it is not kept.
-export const EGRESS_FIRST_HEADER_MS_HEADER = "x-werft-first-header-ms";
-export const firstHeaderMsOf = (headers: Headers) => {
-  const ms = headers.get(EGRESS_FIRST_HEADER_MS_HEADER);
-  return ms !== null && /^\d{1,9}$/.test(ms) ? Number(ms) : undefined;
-};
 export const countOf = (header: string | null) =>
   header !== null && /^\d{1,12}$/.test(header) ? Number(header) : undefined;
 

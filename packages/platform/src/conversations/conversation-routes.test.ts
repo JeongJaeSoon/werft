@@ -359,7 +359,7 @@ describe("routeConversationTurn on what its turn read", () => {
       [
         "Conversation turn not handed to its task",
         {
-          turn_id: TURN,
+          conversation_turn_id: TURN,
           agent_id: "a",
           session_id: "s",
           reason: "sources_unreadable",

@@ -14,6 +14,18 @@ import type {
 } from "@werft-ai/runtime-core";
 import type { ReplacedWorkspace } from "./replaced-workspace.ts";
 
+/** The fenced identity a claim runs under, before any turn. */
+export function claimScope(claim: BootstrapClaimResponse): WorkerScope {
+  return {
+    session_id: claim.session_id,
+    turn_id: null,
+    attempt_id: claim.attempt_id,
+    lease_epoch: claim.lease_epoch,
+    execution_generation: claim.execution_generation,
+    auth_revision: claim.auth_revision,
+  };
+}
+
 /**
  * How a run is opened: fresh, or continuing the engine session a checkpoint
  * named. `sessionStore` is where the engine mirrors its transcripts; a run

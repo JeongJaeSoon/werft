@@ -1,9 +1,19 @@
 import {
   BUDGET_EXCEEDED,
   CREDENTIAL_REFUSAL_REASONS,
+  PACKAGES_OFF,
   PACKAGES_OFF_REASONS,
+  TURN_STOPPED,
 } from "./credential-constants.ts";
-import { hasReasonCode, RECEIPT_ID, receiptOf } from "./provider-line-hold.ts";
+import type { ProxyLogger } from "./logger.ts";
+import {
+  authorizerFault,
+  hasReasonCode,
+  PROVIDER_REQUEST_TOO_LARGE,
+  RECEIPT_ID,
+  receiptOf,
+  unanswerableOf,
+} from "./provider-line-hold.ts";
 
 /** What a worker is told of a refused credential: its receipt, and why when there are words for it. */
 export function credentialRefused(body: unknown): string {
@@ -35,6 +45,49 @@ export function packagesOffOf(body: unknown): PackagesOff {
         ? cause
         : null,
   };
+}
+
+export type Refused = {
+  kind: "refused";
+  status: number;
+  budgetExceeded?: true;
+  // A person stopped the turn the call is for: an answer, not a fault.
+  turnStopped?: true;
+  // The session's agent has the public package registries off.
+  packagesOff?: PackagesOff;
+  said?: string;
+  // Larger than all its provider gives in a minute: no wait lets it go.
+  tooLarge?: true;
+  unreachable?: { reasonCode: string; retryAfterSeconds?: number };
+  unanswerable?: string;
+};
+
+/** What the authorizer's answer refuses: any but a 200 and an undecided 503. */
+export function refusedOf(
+  response: Response,
+  body: unknown,
+  logger: ProxyLogger,
+): Refused {
+  const unanswerable = unanswerableOf(response.status, body);
+  if (unanswerable) return { kind: "refused", status: 503, unanswerable };
+  const status = [401, 403, 409].includes(response.status)
+    ? response.status
+    : 503;
+  const outage = status === 503 ? authorizerFault(response, logger) : null;
+  if (isBudgetRefusal(body)) {
+    return { kind: "refused", status, budgetExceeded: true };
+  }
+  if (outage) return { kind: "refused", status, unreachable: outage };
+  if (status === 403 && hasReasonCode(body, TURN_STOPPED)) {
+    return { kind: "refused", status, turnStopped: true };
+  }
+  if (status === 403 && hasReasonCode(body, PROVIDER_REQUEST_TOO_LARGE)) {
+    return { kind: "refused", status, tooLarge: true };
+  }
+  if (status === 403 && hasReasonCode(body, PACKAGES_OFF)) {
+    return { kind: "refused", status, packagesOff: packagesOffOf(body) };
+  }
+  return { kind: "refused", status, said: credentialRefused(body) };
 }
 
 // The authorizer's reason_code for a budget refusal, by its refuser.
@@ -72,11 +125,17 @@ export function budgetRefuserOf(body: unknown): {
 export function budgetRefusalLog(
   body: unknown,
   sessionId: string | null,
+  exchangeId: string,
 ): [string, Record<string, unknown>] {
   const { refusedBy, budgetOwner } = budgetRefuserOf(body);
   return [
     `Provider call refused: ${refusedBy} budget`,
-    { session_id: sessionId, refused_by: refusedBy, budget_owner: budgetOwner },
+    {
+      session_id: sessionId,
+      exchange_id: exchangeId,
+      refused_by: refusedBy,
+      budget_owner: budgetOwner,
+    },
   ];
 }
 

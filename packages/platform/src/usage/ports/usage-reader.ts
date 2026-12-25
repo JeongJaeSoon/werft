@@ -475,6 +475,8 @@ export type UsageToolsFilter = {
 
 /** One call of a tool, in a session the viewer may read. */
 export type UsageToolCallRecord = {
+  /** Its `tool_use` event, which leads to the model call that asked for it. */
+  useEventId: number;
   sessionId: string;
   title: string | null;
   agent: string | null;

@@ -180,6 +180,7 @@ import {
 import { forgeUnavailable, moved } from "./catalog-refusals.ts";
 import { claimCapabilitiesOf, UNCARRIED_CLAIMS } from "./claim-carry.ts";
 import { claimGrantsOf, refusedCallConfigOf } from "./claim-grants.ts";
+import { claimLeaseOnWire } from "./claim-lease-wire.ts";
 import {
   workspaceOnlyPlan,
   workspaceRestoreOnWire,
@@ -1897,10 +1898,7 @@ export function createWorkerGateway(
             execution_generation: binding.executionGeneration,
             auth_revision: binding.authRevision,
             session_credential: sessionToken,
-            lease_expires_at: binding.leaseExpiresAt.toISOString(),
-            lease_remaining_ms: binding.leaseRemainingMs,
-            launched_at: binding.launchedAt?.toISOString(),
-            claimed_at: binding.claimedAt?.toISOString(),
+            ...claimLeaseOnWire(binding),
             ...resolved,
             ...withRestoreSettingsNamedFor(
               withRestoreExtensions(

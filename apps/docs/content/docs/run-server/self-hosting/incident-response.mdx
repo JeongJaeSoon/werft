@@ -89,13 +89,13 @@ curl -sS "$API/v1/sessions/$SESSION/turns" -H "Authorization: Bearer $KEY" > tur
 curl -sS "$API/v1/sessions/$SESSION/turns/<turn_id>/tool-calls" -H "Cookie: $WERFT_COOKIE" > tool-calls-<turn_id>.json
 ```
 
-egress proxy 로그는 프로세스 stdout에만 있다. 로그가 넘어가기 전에 파일로 받는다. 세션 id를 가진 줄은 `Egress allowed`뿐이므로 세션 id로 거른 파일과, 세션 id가 없는 줄을 따로 모은 파일 둘을 만든다.
+egress proxy 로그는 프로세스 stdout에만 있다. 로그가 넘어가기 전에 파일로 받는다. 세션 id는 허용된 연결(`Egress allowed`)의 줄과, 모델·저장소·MCP 서버로 나간 호출(`Credential route` 등)의 줄에 있다. 거절되거나 끊긴 연결의 줄에는 없다. 그래서 세션 id로 거른 파일과, 세션 id가 없는 줄을 따로 모은 파일 둘을 만든다. 모델 호출의 줄에는 호출 번호 `fields.exchange_id`도 있다.
 
 ```bash
 SESSION='<suspect-session-id>'
 PROXY_CONTAINER='<egress-proxy-container-id-from-this-installation>'
 docker logs --since 24h "$PROXY_CONTAINER" > egress-proxy.log 2>&1
-grep "\"session_id\":\"$SESSION\"" egress-proxy.log > egress-allowed-session.log
+grep "\"session_id\":\"$SESSION\"" egress-proxy.log > egress-session.log
 grep -E '"Egress (denied|lookup failed|lookup timed out|allowed by the workspace|cut: the workspace no longer allows it|access counts dropped|access counts not taken; sent again|access counts not sent at stop)"' egress-proxy.log > egress-no-session.log
 ```
 

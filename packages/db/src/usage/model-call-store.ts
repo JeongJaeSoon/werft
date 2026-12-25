@@ -48,6 +48,7 @@ import {
   modelCallUsual,
   SORTED,
 } from "./model-call-reads.ts";
+import { modelCallsOfTools, toolsOfModelCall } from "./model-call-tools.ts";
 import { talkCost, talkFrom } from "./talk-cost.ts";
 
 /** What a page goes on from, of a cursor this same sort gave. */
@@ -352,6 +353,8 @@ export function createPostgresModelCallStore(
 
     usual: (reader, of, until) => modelCallUsual(db, reader, of, until),
     near: (reader, row, limit) => modelCallsNear(db, reader, row, limit),
+    tools: (row) => toolsOfModelCall(db, row),
+    ofTools: (reader, ids) => modelCallsOfTools(db, reader, ids),
     names: (rows) => modelCallNames(db, rows),
   };
 }

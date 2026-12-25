@@ -8496,7 +8496,7 @@ export interface paths {
          * Recent or slowest calls of one tool, and its calls per day
          * @description Lists the calls of the tool `name` whose `tool_use` event was stored in `[since, until)`, with the scopes, period and `agent_id` of `GET /v1/usage/tools`; the period spans at most 366 days. `sort=recent` (the default) lists the latest `occurred_at` first, `sort=slowest` the longest `duration_ms` first with untimed calls last; ties go to the later event. Read the next page with `next_cursor`, which is null on the last page; a cursor from the other sort is 400. `outcome` lists only the calls that ended so (`outcome=failed` for the failed ones); keep it the same from page to page. A server older than the parameter ignores it and lists every call.
          *
-         *     `calls` leaves out the calls of a session the caller may not read; `per_day` counts them. `title` is null for a session without a title. `agent` is null for a session made without an agent, and for one of an agent the caller is not told of, which has `agent_hidden`. `outcome` is `unknown` while no result is paired or when the result's `is_error` is not a boolean; `duration_ms` is null without a paired result or with either time missing, and set even when `outcome` is `unknown`. `per_day` counts the tool's calls on every UTC date the period touches, zeros included, whatever `outcome` asks for. `per_hour` counts them the same way on every UTC hour, for a period of at most 24 hours; a server older than it sends none. Calls show up within one reconciler pass of being stored. It changes nothing.
+         *     `calls` leaves out the calls of a session the caller may not read; `per_day` counts them. `title` is null for a session without a title. `agent` is null for a session made without an agent, and for one of an agent the caller is not told of, which has `agent_hidden`. `outcome` is `unknown` while no result is paired or when the result's `is_error` is not a boolean; `duration_ms` is null without a paired result or with either time missing, and set even when `outcome` is `unknown`. `model_call_id` is the model call that asked for it, for `GET /v1/usage/model-calls/{id}`; it is left out when that call is not known, is one the caller may not open, or the caller is not a signed-in person. `per_day` counts the tool's calls on every UTC date the period touches, zeros included, whatever `outcome` asks for. `per_hour` counts them the same way on every UTC hour, for a period of at most 24 hours; a server older than it sends none. Calls show up within one reconciler pass of being stored. It changes nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; scope `sessions:read`.
          */
@@ -8755,7 +8755,7 @@ export interface paths {
         };
         /**
          * Get one model call
-         * @description One call, what it cost, and how it compares. `usual` is the medians of the calls that succeeded on the same connection and model in the last seven days, of those the caller may see: `answer_ms` is the time from the first response to the end. `near` is the calls just before and after it in its session or conversation. `cost_usd` is null while the call is not settled or when nothing prices its model, and `cost_estimated` says that no report of its use came. `execution_id` and `trace_id`, the trace a monitoring tool would show, are for the workspace's admins and null for anyone else. A call the caller may not see answers 404, as one that does not exist does. It changes nothing.
+         * @description One call, what it cost, and how it compares. `usual` is the medians of the calls that succeeded on the same connection and model in the last seven days, of those the caller may see: `answer_ms` is the time from the first response to the end. `near` is the calls just before and after it in its session or conversation. `cost_usd` is null while the call is not settled or when nothing prices its model, and `cost_estimated` says that no report of its use came. `execution_id` and `trace_id`, the trace a monitoring tool would show, are for the workspace's admins and null for anyone else. `tools` is what the call asked for, in order, as `GET /v1/usage/tools/{name}/calls` lists them: found by the number the provider gave the answer, never by the time, so it is empty when the provider gave none or the session's events are archived. A call the caller may not see answers 404, as one that does not exist does. It changes nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; scope `sessions:read`.
          */
@@ -12065,6 +12065,7 @@ export interface components {
                     /** @description Engine-specific and opaque: its shape belongs to the session's runtime and may be absent for another one. Read the engine-neutral fields instead. */
                     message?: unknown;
                     parent_tool_use_id?: string | null;
+                    provider_message_id?: string;
                     text?: string;
                     thinking?: string;
                     tool_call?: {
@@ -12106,6 +12107,7 @@ export interface components {
                     /** @description Engine-specific and opaque: its shape belongs to the session's runtime and may be absent for another one. Read the engine-neutral fields instead. */
                     message?: unknown;
                     parent_tool_use_id?: string | null;
+                    provider_message_id?: string;
                     text?: string;
                     thinking?: string;
                     tool_call?: {
@@ -17538,6 +17540,7 @@ export interface components {
                 duration_ms: number | null;
                 /** @enum {string} */
                 outcome: "ok" | "failed" | "unknown";
+                model_call_id?: string;
             }[];
             next_cursor: string | null;
             per_day: {
@@ -17799,6 +17802,14 @@ export interface components {
                     duration_ms: number | null;
                 }[];
             };
+            tools?: {
+                name: string;
+                /** Format: date-time */
+                occurred_at: string;
+                duration_ms: number | null;
+                /** @enum {string} */
+                outcome: "ok" | "failed" | "unknown";
+            }[];
         };
         SessionUsageResponse: {
             /** Format: uuid */
@@ -84938,7 +84949,8 @@ export interface operations {
                      *           "agent": "Reviewer",
                      *           "occurred_at": "2026-10-24T09:14:03.120Z",
                      *           "duration_ms": 3120,
-                     *           "outcome": "ok"
+                     *           "outcome": "ok",
+                     *           "model_call_id": "7d0c5a1e-2f4b-4c9a-8e6d-1b3f5a7c9e02"
                      *         },
                      *         {
                      *           "session_id": "0f8b6a52-3d1e-4c7a-9b2f-5e6d7c8a9b01",
@@ -86196,7 +86208,15 @@ export interface operations {
                      *             "duration_ms": 9000
                      *           }
                      *         ]
-                     *       }
+                     *       },
+                     *       "tools": [
+                     *         {
+                     *           "name": "Bash",
+                     *           "occurred_at": "2026-12-24T03:14:07.200Z",
+                     *           "duration_ms": 3120,
+                     *           "outcome": "ok"
+                     *         }
+                     *       ]
                      *     }
                      */
                     "application/json": components["schemas"]["ModelCallDetailResponse"];

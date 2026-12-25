@@ -277,6 +277,8 @@ export interface ToolCallsMessages {
   readonly empty: string;
   /** No call to show when only the failed ones were asked for. */
   readonly noFailed: string;
+  /** The link to the model call that asked for the tool. */
+  readonly modelCall: string;
 }
 
 export type ToolSort = "calls" | "failed" | "time" | "slow";
@@ -494,6 +496,7 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         hiddenAgent: "볼 수 없는 에이전트",
         empty: "이 기간에 볼 수 있는 호출이 없습니다.",
         noFailed: "이 기간에 볼 수 있는 실패한 호출이 없습니다.",
+        modelCall: "모델 호출 보기",
       },
       toolsFilter: {
         sort: "정렬",
@@ -688,6 +691,7 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         hiddenAgent: "表示できないエージェント",
         empty: "この期間に閲覧できる呼び出しはありません。",
         noFailed: "この期間に閲覧できる失敗した呼び出しはありません。",
+        modelCall: "モデル呼び出しを見る",
       },
       toolsFilter: {
         sort: "並べ替え",
@@ -886,6 +890,7 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         hiddenAgent: "Agent you can't view",
         empty: "No calls you can see in this period.",
         noFailed: "No failed calls you can see in this period.",
+        modelCall: "View model call",
       },
       toolsFilter: {
         sort: "Sort",

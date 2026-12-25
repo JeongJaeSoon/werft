@@ -134,7 +134,7 @@ export function githubMcpLogs(logger: StructuredLogger) {
   ) => ({
     session_id: call.sessionId,
     tool: call.tool,
-    request_id: call.requestId,
+    mcp_call_id: call.requestId,
     error: error instanceof Error ? error.name : "error",
   });
   return {

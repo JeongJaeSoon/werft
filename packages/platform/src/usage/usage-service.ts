@@ -50,6 +50,8 @@ import {
 } from "../limits/index.ts";
 import type { WorkerLimits } from "../scheduler/ports/execution-backend.ts";
 import { levelOfRuntime, viewerFor, viewerOf } from "../sessions/index.ts";
+import { modelCallReaderOf } from "./model-call-reader.ts";
+import type { ModelCallStore } from "./ports/model-call-store.ts";
 import {
   type AdminZeroedUsageRecord,
   HIDDEN_AGENT_ID,
@@ -65,6 +67,7 @@ import {
   type UsageReader,
   type UsageSummaryFilter,
   type UsageSummaryRecord,
+  type UsageToolCallRecord,
   type UsageToolRecord,
   type UsageToolsFilter,
   type UsageTotalsFilter,
@@ -294,8 +297,38 @@ export function createUsageService(deps: {
   // Read per request, as the gates read them. The worker limits are what a
   // launch reserved now takes; a running worker keeps its own.
   limits: Setting<InstallationLimits & SessionLimits & WorkerLimits>;
+  /** Left out, no use of a tool names the model call that asked for it. */
+  modelCalls?: Pick<
+    ModelCallStore,
+    "agentsHiddenFrom" | "agentsInside" | "ofTools"
+  >;
 }) {
   const { authorization, reader } = deps;
+  /** Of the calls the caller may open, which are fewer than the sessions. */
+  const modelCallsOf = async (
+    actor: Caller,
+    tools: readonly UsageToolCallRecord[],
+  ): Promise<ReadonlyMap<number, string>> => {
+    const userId = actor.actor?.userId ?? null;
+    const { modelCalls: store } = deps;
+    if (store === undefined || userId === null || tools.length === 0) {
+      return new Map();
+    }
+    const sessions = { kind: "session", id: null } as const;
+    if (!(await wouldAllow(authorization, actor, "session.read", sessions))) {
+      return new Map();
+    }
+    const { reader: calls } = await modelCallReaderOf(
+      { authorization, store },
+      actor,
+      userId,
+      "all",
+    );
+    return store.ofTools(
+      calls,
+      tools.map(({ useEventId }) => useEventId),
+    );
+  };
   const limitsNow = () => readSetting(deps.limits);
   const unknownPriceFigures = (record: UnknownPriceUsageRecord) => ({
     call_count: record.callCount,
@@ -1017,10 +1050,15 @@ export function createUsageService(deps: {
         viewer,
       });
       const named = { ...tools, name };
-      const [perDay, perHour] = await Promise.all([
+      const [perDay, perHour, modelCalls] = await Promise.all([
         reader.usageToolDays(filter, named),
         toolHours(filter, named, query.until ?? new Date()),
+        modelCallsOf(actor, page.calls),
       ]);
+      const modelCallOf = (useEventId: number) => {
+        const id = modelCalls.get(useEventId);
+        return id === undefined ? {} : { model_call_id: id };
+      };
       return {
         calls: page.calls.map((call) => ({
           session_id: call.sessionId,
@@ -1030,6 +1068,7 @@ export function createUsageService(deps: {
           occurred_at: call.occurredAt.toISOString(),
           duration_ms: call.durationMs,
           outcome: call.outcome,
+          ...modelCallOf(call.useEventId),
         })),
         next_cursor: page.nextCursor,
         per_day: perDay.map(({ date, calls }) => ({ date, calls })),
