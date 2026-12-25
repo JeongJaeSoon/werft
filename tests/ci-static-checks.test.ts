@@ -1177,7 +1177,7 @@ test("a pull request that plans no integration domain skips it by an explicit ve
     for (const [event, order] of [
       ["push", "success"],
       ["workflow_dispatch", "skipped"],
-    ])
+    ] as const)
       expect(
         verdict(job, {
           ...env,
