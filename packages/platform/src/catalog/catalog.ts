@@ -478,7 +478,9 @@ export function repositoryView(
 export function describeConfigError(error: unknown): string {
   return error instanceof z.ZodError
     ? error.issues
-        .map((issue) => `${issue.path.join(".")}: ${issue.message}`)
+        .map(({ path, message }) =>
+          path.length === 0 ? message : `${path.join(".")}: ${message}`,
+        )
         .join("; ")
     : error instanceof Error
       ? error.message

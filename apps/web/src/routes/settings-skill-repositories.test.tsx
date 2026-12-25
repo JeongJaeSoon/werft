@@ -3025,7 +3025,7 @@ describe("스킬을 켠 결과", () => {
     expect(gone.hasAttribute("disabled")).toBe(true);
     expect(gone.getAttribute("aria-checked")).toBe("false");
     expect((await rowOf("docx")).textContent).toContain(
-      "현재 버전이 없습니다. 통과한 버전이 있었다면 관리자가 거절하거나 보관한 것입니다. 원본이 바뀌어 다음 확인이 통과하면 새 버전이 생깁니다.",
+      "현재 버전이 없습니다. 통과한 버전이 있었다면 어드민이 거절하거나 보관한 것입니다. 원본이 바뀌어 다음 확인이 통과하면 새 버전이 생깁니다.",
     );
   });
 

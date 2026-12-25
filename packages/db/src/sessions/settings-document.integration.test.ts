@@ -29,6 +29,7 @@ import {
   users,
   workspaces,
 } from "../schema.ts";
+import { exportedEntries } from "../testing/exported-entries.ts";
 import { createPostgresInstallationSettingsStore } from "./installation-settings.ts";
 import { createPostgresSettingsDocumentStore } from "./settings-document.ts";
 
@@ -168,7 +169,7 @@ integration("settings document import and export", () => {
       "repository:open",
     ]);
 
-    const exported = await store().exportEntries();
+    const exported = await exportedEntries(db);
     const document = settingsDocumentOf(exported.entries, exported.last4);
     expect(document).toEqual(DOCUMENT as typeof document);
 
@@ -189,7 +190,7 @@ integration("settings document import and export", () => {
       generation: await generation(),
       rows: await rowCounts(),
     }).toEqual(before);
-    const reexported = await store().exportEntries();
+    const reexported = await exportedEntries(db);
     expect(
       settingsDocumentDigest(
         settingsDocumentOf(reexported.entries, reexported.last4),
@@ -486,7 +487,7 @@ integration("settings document import and export", () => {
       "sk-console-stored-value-1234",
       actor.userId,
     );
-    const exported = await store().exportEntries();
+    const exported = await exportedEntries(db);
     const text = JSON.stringify(
       settingsDocumentOf(exported.entries, exported.last4),
     );

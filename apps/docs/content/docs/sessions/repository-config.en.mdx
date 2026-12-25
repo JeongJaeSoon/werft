@@ -19,7 +19,7 @@ What does not work yet:
 
 | Not working | What happens now if the file asks for it |
 | --- | --- |
-| docker | The session starts without docker and its record says the request was not applied. The admin notice and its **Block** button are sent only on installations that provide docker. |
+| docker | The session starts without docker and its record says the request was not applied. The notice to the agent's admins and its **Block** button are sent only on installations that provide docker. |
 | Choosing an image for `tools` | The session starts on the default worker image and its record says why. |
 | Moving to an environment that fits a repository attached during a session | The current worker carries on. The agent is told this installation cannot provide it and tells you. |
 
@@ -33,7 +33,7 @@ You declare what a repository's code needs to run in a single file, `.werft/conf
 | A command without `when` | It runs both at session start and on resume. |
 | File and console | What belongs to the repository (tools, values, commands, docker) lives only in the file. Permissions and secret keys live only in the console. They do not overlap. |
 | Scope of secret keys | Workspace and agent. There is no personal scope. Personal keys for MCP server connections are separate and unchanged. |
-| docker | Off by default. `docker: true` in the file turns it on. An administrator's block always wins. A session with docker starts in a microVM. The admin notice is sent only on installations that provide docker. |
+| docker | Off by default. `docker: true` in the file turns it on. A block by an agent admin or a workspace admin always wins. A session with docker starts in a microVM. The notice to the agent's admins is sent only on installations that provide docker. |
 | Any number of repositories | No GitHub, one repository, several, and unrelated work are all handled by one rule. |
 | Which repositories are read | Only the files of repositories attached to the session. Repositories that are merely connected to the agent are not read. |
 | Adding a repository mid-session | Werft reads its file as soon as it is attached and hands over the commands and values. You do not have to do anything. |
@@ -107,7 +107,7 @@ Each setting lives in one place only. There is rarely a question of which of two
 | Where | What | Who decides |
 | --- | --- | --- |
 | Repository file | Tools, whether docker is needed, non-secret values, setup and start commands and when they run | Whoever commits to the repository |
-| Console | Secret keys (API connections), allowed hosts, the package switch, the execution isolation level, blocking docker | Workspace administrators and agent administrators |
+| Console | Secret keys (API connections), allowed hosts, the package switch, the execution isolation level, blocking docker | Workspace admins and agent admins (allowed hosts: workspace admins only) |
 
 - Never put a secret key in the file, neither its value nor its name. In an API connection in the console you enter the environment variable name, the key and the destination address. The session receives only a placeholder under that name, and the real key is attached only to requests sent to that address.
 - If a key with the same name exists for both the workspace and the agent, the agent key is used.
@@ -117,8 +117,8 @@ Each setting lives in one place only. There is rarely a question of which of two
 ### docker
 
 - It is off by default. The only place that turns it on is `docker: true` in the repository file. An installation whose operator has not enabled docker cannot provide it.
-- Only on installations that provide docker: when a file turns docker on, the agent administrator receives a notification with a **Block** button. On other installations no notification is sent, and the session record only says the request was not applied.
-- A block by the administrator overrides the file. The session starts without docker and you are told.
+- Only on installations that provide docker: when a file turns docker on, the agent's admins receive a notification with a **Block** button. On other installations no notification is sent, and the session record only says the request was not applied.
+- A block by an agent admin or a workspace admin overrides the file. The session starts without docker and you are told.
 - A session with docker starts in a microVM (the "Dedicated VM" execution isolation level).
 
 ## When the configuration cannot be read
@@ -134,7 +134,7 @@ The session is never blocked.
 - An error in any single known field makes the whole file invalid, so that a typo such as `docker: ture` does not silently become `false`.
 - The file can contain up to 64 KiB, 20 tools and 100 environment variables. Each of `setup` and `start` can contain up to 50 commands. Each command, tool value and environment variable value can be up to 4 KiB. Exceeding any limit invalidates the whole file.
 - Werft ignores unknown fields and tells you their names. It discards `preview` without notifying you.
-- Administrator permissions (blocking docker, allowed hosts, secret keys) are not remembered. Werft checks the current settings every time it starts a worker.
+- What the console sets (blocking docker, allowed hosts, secret keys) is not remembered. Werft checks the current settings every time it starts a worker.
 
 ## Four repository cases
 
@@ -150,7 +150,7 @@ A session reads only the files of the **repositories attached to it**.
 The "earlier" repository is the one chosen when the session was created, followed by the others in the order they were attached.
 
 - If the same tool has different versions, or the same `env` name has different values, the earlier repository's one is used. The later repository's value is passed to the agent to use only with that repository's commands. For a repository attached during a session, [Werft sets the `env` values for shell commands](#attaching-a-repository-during-a-session).
-- `docker` is on if any file says `true` (unless an administrator blocks it).
+- `docker` is on if any file says `true` (unless an agent admin or a workspace admin blocks it).
 - `setup` and `start` are not merged. They are handed over separately for each repository.
 
 ## Attaching a repository during a session
@@ -184,6 +184,6 @@ For example, a session started without a repository at the standard execution is
 
 - The conversation, commits and files that git does not ignore are kept. Ignored files such as `node_modules` and running servers are lost, and the repository's commands recreate them.
 - If the turn cannot be cut before a tool call, for example while it waits for a person's answer or a background task is running, the switch happens after the turn ends. If saving fails, the current worker carries on.
-- If an administrator has blocked docker or the installation cannot provide it, Werft does not switch because of docker. It continues in the current environment and tells you. The worker before the switch never gets docker.
-- If an administrator presses **Block** during a session, Werft moves it to a worker without docker in the same way.
+- If an agent admin or a workspace admin has blocked docker or the installation cannot provide it, Werft does not switch because of docker. It continues in the current environment and tells you. The worker before the switch never gets docker.
+- If an agent admin or a workspace admin presses **Block** during a session, Werft moves it to a worker without docker in the same way.
 - Tool images are pulled to the nodes in advance to shorten the time a new worker takes to start.

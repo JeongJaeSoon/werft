@@ -385,7 +385,7 @@ export interface paths {
         };
         /**
          * List or export the workspace's audit log
-         * @description Lists the caller's workspace's access decisions (`kind: decision`: who tried what, and whether it was allowed or why it was refused) and command receipts (`kind: receipt`: what was changed), newest first by `at`, `kind` and `id`. Rows of one request share `request_id`, the `X-Request-Id` of that request. Only rows inside the workspace's retention window (`audit_retention_days`) are listed, from both sources; `retention_start` is its start, and an earlier `from` reads as it. A receipt's `result` and `error` are not listed, except the server and tool of an MCP call (`mcp`), the names before and after a workspace's rename (`renamed`) and, for an admin's revoke of a member's personal key, the key's name and the reason (`key_revocation`): read the rest with GET /v1/receipts/{id}. A name is given only to a reader who may see what it names: a routine's to those who see its agent, a key's to its owner and to those who manage members; to anyone else it is null. Pass `next_cursor` back as `cursor` for the next page; it is null on the last one.
+         * @description Lists the caller's workspace's access decisions (`kind: decision`: who tried what, and whether it was allowed or why it was refused) and command receipts (`kind: receipt`: what was changed), newest first by `at`, `kind` and `id`. Rows of one request share `request_id`, the `X-Request-Id` of that request. Only rows inside the workspace's retention window (`audit_retention_days`) are listed, from both sources; `retention_start` is its start, and an earlier `from` reads as it. A receipt's `result` and `error` are not listed, except the server and tool of an MCP call (`mcp`), the names before and after a workspace's rename (`renamed`) and, for an admin's revoke of a member's personal key, the key's name and the reason (`key_revocation`): read the rest with GET /v1/receipts/{id}. A name is given only to a reader who may see what it names: a routine's to those who see its agent, a key's, and the reason of its revoke, to its owner and to those who manage members; to anyone else it is null. Pass `next_cursor` back as `cursor` for the next page; it is null on the last one.
          *
          *     With `Accept: application/x-ndjson` the same filters stream every matching row, one JSON object per line and `limit` ignored, starting after `cursor` when one is sent. Each row also carries `cursor`, its own position. The export reads page by page to the last matching row, however many there are. The last line is `{"kind":"end","rows":N}`; a stream without it was cut short (the reader signed out or lost access, storage failed, or the client stopped reading) and resumes with the `cursor` of the last row received. One export per workspace runs at a time in each API process; another waits its turn instead of being refused, and until then its stream carries only `{"kind":"waiting","ahead":N}` lines, N being how many exports go first, again each time that changes and every 15 seconds.
          *
@@ -981,7 +981,7 @@ export interface paths {
         };
         /**
          * The workspace's GitHub ceiling (members)
-         * @description What the workspace lets its agents turn on beyond writing a pull request: `workflows`, `actions`, `checks`, `issues`, `review`. `pull_request` and `pull_request_revision` are deprecated: pull request settings are retired and they read the defaults at revision 0 until they are removed. Until an admin saves the ceiling (`revision` 0 until then) it reads the default: `workflows` and `checks` on (workflow files and CI results), the rest off. `merge` is the ceiling's alone, no agent's settings hold it: it lets the workspace's agents squash-merge the pull request their own session opened, it reads false when a stored ceiling lacks it, and GitHub's branch protection and required checks still apply. An agent's settings may turn a feature on only under the ceiling, and every GitHub token is cut to the ceiling again when it is issued. `agents_using` counts, per feature, agents with GitHub on whose active settings turn it on; sessions still running earlier settings are not counted. `connections` lists every registered App (author ones first; a role may have several) with its `name`, `app_id`, the `owner` account GitHub names, the `permissions` it asks for, `key_status`, and where it is installed: each installation's `account`, `account_type` and `status` (`suspended`, `approval_pending` when the account has not approved every permission the App asks for, `unknown` before the App's permissions were read or when the list could not be read now, else `active`). Installations are read from GitHub with each App's own key on every request, so one App failing does not hide another's: its `check` is `failed` with `reason_code` (`github_unavailable` or `github_app_auth_failed`), its `installations` is the last list read for that App with each `status` `unknown` (empty when none was ever read), and `installations_read_at` says when that list was read (null when never). An App whose stored key this server cannot open (sealed under another master key) is still listed and GitHub is not asked: `key_status` `unknown`, `check` `failed` with `github_app_auth_failed`, until its key is put again. An installation's `detail` (connection, account id, approved permissions, `approval`, `repository_count` for the first 20 when read now, `repository_selection`, its settings page, `created_at`, `suspended_at`, and `connected`: who finished installing it from the console and when, null when not recorded) is given to admins only; a member reads null. `apps` has each role's App permissions as last read from GitHub; it reads null for a role with several Apps, so read `connections`. Any member signed in to the console reads it; API keys are refused.
+         * @description What the workspace lets its agents turn on beyond writing a pull request: `workflows`, `actions`, `checks`, `issues`, `review`. `pull_request` and `pull_request_revision` are deprecated: pull request settings are retired and they read the defaults at revision 0 until they are removed. Until an admin saves the ceiling (`revision` 0 until then) it reads the default: `workflows` and `checks` on (workflow files and CI results), the rest off. `merge` is the ceiling's alone, no agent's settings hold it: it lets the workspace's agents squash-merge the pull request their own session opened, it reads false when a stored ceiling lacks it, and GitHub's branch protection and required checks still apply. An agent's settings may turn a feature on only under the ceiling, and every GitHub token is cut to the ceiling again when it is issued. `agents_using` counts, per feature, agents with GitHub on whose active settings turn it on; sessions still running earlier settings are not counted. `connections` lists every registered App (author ones first; a role may have several) with its `name`, `app_id`, the `owner` account GitHub names, the `permissions` it asks for, `key_status`, and where it is installed: each installation's `account`, `account_type` and `status` (`suspended`, `approval_pending` when the account has not approved every permission the App asks for, `unknown` before the App's permissions were read or when the list could not be read now, else `active`). Installations are read from GitHub with each App's own key on every request, so one App failing does not hide another's: its `check` is `failed` with `reason_code` (`github_unavailable` or `github_app_auth_failed`), its `installations` is the last list read for that App with each `status` `unknown` (empty when none was ever read), and `installations_read_at` says when that list was read (null when never). An App whose stored key this server cannot open (sealed under another master key) is still listed and GitHub is not asked: `key_status` `unknown`, `check` `failed` with `github_app_auth_failed`, until its key is put again. An installation's `detail` (connection, account id, approved permissions, `approval`, `repository_count` for the first 20 when read now, `repository_selection`, its settings page, `created_at`, `suspended_at`, and `connected`: who finished installing it from the console and when, null when not recorded) is given to admins only; a member reads null, as for a connection's `name`, `app_id` and `html_url` and for `oauth.client_id`. `apps` has each role's App permissions as last read from GitHub; it reads null for a role with several Apps, so read `connections`. Any member signed in to the console reads it; API keys are refused.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -3471,7 +3471,7 @@ export interface paths {
         put?: never;
         /**
          * Revoke a member's personal key
-         * @description Signed-in workspace admins (`member.manage`). Revokes the one key: the member's web sessions and other keys go on. The reason (1-1000 characters once trimmed) is required; the key's owner sees it on their own keys (GET /v1/api-keys), without who revoked it, and the audit log shows it with the admin. A key that is not this member's personal key answers 404. Revoking a key already revoked changes nothing and answers a null `receipt_id`; otherwise writes a `revoke_api_key` receipt.
+         * @description Signed-in workspace admins (`member.manage`). Revokes the one key: the member's web sessions and other keys go on. The reason (1-1000 characters once trimmed) is required; the key's owner sees it on their own keys (GET /v1/api-keys), without who revoked it, and the audit log shows it with the admin, to that owner and to those who manage members only. A key that is not this member's personal key answers 404. Revoking a key already revoked changes nothing and answers a null `receipt_id`; otherwise writes a `revoke_api_key` receipt.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -3711,7 +3711,7 @@ export interface paths {
         };
         /**
          * The caller's linked accounts that are active or stale
-         * @description Each item's `expires_at` is its provider token's expiry, null when no token is kept (every Slack link). API keys are refused.
+         * @description Each item's `expires_at` is its provider token's expiry, null when no token is kept (every Slack link). `linkable_providers` names the services this workspace is set up to link, so a client can offer only those. API keys are refused.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -3827,7 +3827,7 @@ export interface paths {
         };
         /**
          * An agent with its versions, settings history and active settings
-         * @description The agent's settings: its card versions, settings history and active settings. Read by the workspace's admins and by those inside the agent: its admins and the live members of its managing team. A member outside it gets 404, the answer of an id of no agent in the workspace: the agent is hidden from them. A private agent the caller may not use is 404 too, with the body of an id of no agent, whatever the caller's other rights outside it. Stored settings this build cannot read (ones a newer build stored, which the insert-only table keeps) are left out of `releases` and named in `unreadable_releases` by their id and `reason_code` alone (`policy_pins_unreadable` or `row_unreadable`), never their values; while they are the active settings, `active_release` is null and `agent.active_release_id` still names it. It changes nothing.
+         * @description The agent's settings: its card versions, settings history and active settings. Read by the workspace's admins and by those inside the agent: its admins and the live members of its managing team. A member outside it gets 404, the answer of an id of no agent in the workspace: the agent is hidden from them. A private agent the caller may not use is 404 too, with the body of an id of no agent, whatever the caller's other rights outside it. Stored settings this build cannot read (ones a newer build stored, which the insert-only table keeps) are left out of `releases` and named in `unreadable_releases` by their id and `reason_code` alone (`policy_pins_unreadable` or `row_unreadable`), never their values; while they are the active settings, `active_release` is null and `agent.active_release_id` still names it. `standard_runtime_available` is false where the installation prepared no gVisor runtime: a worker at the `standard` isolation level then runs in the default runtime, as one at `reduced` does. It changes nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -3979,7 +3979,7 @@ export interface paths {
          * List API connections
          * @description Workspace administrators can list the workspace's connections: their hosts, their fields, who last changed them and when a key last went out. No key or part of a key is returned.
          *
-         *     **Auth:** console screen in preparation; until then call it from the sign-in session of a person with the admin right it needs (an exception); not for external callers; no scope.
+         *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
         get: operations["listApiConnections"];
         put?: never;
@@ -4008,7 +4008,7 @@ export interface paths {
          * Set or replace a connection's key
          * @description Workspace administrators can set the workspace connection's key. Supply a printable ASCII value of at least eight bytes for every registered field. A saved value is never returned, not even in part. Each successful save creates a new version and writes a set_api_connection_key receipt.
          *
-         *     **Auth:** console screen in preparation; until then call it from the sign-in session of a person with the admin right it needs (an exception); not for external callers; no scope. **Idempotency-Key:** ignored.
+         *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
         put: operations["putApiConnectionKey"];
         post?: never;
@@ -4696,6 +4696,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/workspace/mcp-servers/{id}/connect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Connect an imported MCP server
+         * @description Admins signed in to the console as a person; never an API key. For a server with `unchecked: true`, which an import made and nothing uses yet. It takes the steps of registering: the URL is judged, a private address needs `acknowledge_private: true` (400 `private_address_unacknowledged`), OAuth metadata is discovered, and the tools are read. A settings file carries no part of an address after `?`: a server whose `url` ends with a bare `?` needs that part as `url_query`, empty when there is none (400 `address_unfinished`), and keeps the whole address once this answers 200. With `token` (a server that takes `bearer`), or for a server with no credential, the check ends here. A server the workspace signs in to with OAuth comes back still `unchecked` with `oauth` set: continue with `oauth/start` and `oauth/complete`, which read the tools and end the check (`oauth-client` first without dynamic registration). One that takes a token only and got none answers 400 `token_required`. A server that takes no workspace connection ends the check once judged. A failure leaves the server unchecked. A server connected already answers 400 `already_checked`. The first tool reading drops tool choices naming tools the server does not list. Writes a `connect_workspace_mcp_server` receipt, never the token.
+         *
+         *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
+         */
+        post: operations["connectWorkspaceMcpServer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/workspace/mcp-servers/{id}/tools/refresh": {
         parameters: {
             query?: never;
@@ -4728,7 +4750,7 @@ export interface paths {
         get?: never;
         /**
          * Set which of a workspace MCP server's tools agents may call
-         * @description Admins signed in to the console as a person; never an API key. `tool_default` is what a tool no admin chose for gets: `read_only` lets only the tools the server marks `readOnlyHint: true` (a tool that says nothing counts as one that writes), `allow_all` every tool. A server registered from this release starts `read_only`; one registered before keeps `allow_all`. `tool_choices` replaces every admin word for the tools last read, `allow` or `block` by tool name, and a word wins over the default; a tool the server lists later follows the default. Every name must be one of the tools last read (400 `tool_unknown`); of the words for tools the server no longer lists, a `block` stays and an `allow` goes, unless the workspace is not connected to the server or its list was not read to the end.Send what you last read as `expected_tool_default` and `expected_tool_choices`: if someone else saved since, the call answers 412 `VERSION_MISMATCH` and changes nothing. A tool blocked now is refused at a running session's next `tools/call` (`tool_not_allowed`); a tool allowed now reaches a session that starts after the save at once and a session already running from its next turn. Writes a `set_workspace_mcp_tools` receipt with the default and the words before and after, and in `dropped_allows` the tools whose `allow` went that way; `receipt_id` is null when nothing changed.
+         * @description Admins signed in to the console as a person; never an API key. `tool_default` is what a tool no admin chose for gets: `read_only` lets only the tools the server marks `readOnlyHint: true` (a tool that says nothing counts as one that writes), `allow_all` every tool. A server registered from this release starts `read_only`; one registered before keeps `allow_all`. `tool_choices` replaces every admin word for the tools last read, `allow` or `block` by tool name, and a word wins over the default; a tool the server lists later follows the default. Every name must be one of the tools last read (400 `tool_unknown`); of the words for tools the server no longer lists, a `block` stays and an `allow` goes, unless the workspace is not connected to the server or its list was not read to the end. Send what you last read as `expected_tool_default` and `expected_tool_choices`: if someone else saved since, the call answers 412 `VERSION_MISMATCH` and changes nothing. A tool blocked now is refused at a running session's next `tools/call` (`tool_not_allowed`); a tool allowed now reaches a session that starts after the save at once and a session already running from its next turn. Writes a `set_workspace_mcp_tools` receipt with the default and the words before and after, and in `dropped_allows` the tools whose `allow` went that way, which the server's `tool_allows_dropped` names before the save; `receipt_id` is null when nothing changed.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -7882,12 +7904,34 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * The installation's settings as one document, without a value
-         * @description A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. The provider connections, repositories and remote MCP servers the database holds, each entry in the shape the document holds it; disabled and removed rows are left out, so this is the active settings to copy, not a backup. A credential comes back as `stored: true` and its `last4`, never the value. Execution ceilings are not in it. `digest` is the SHA-256 of the document's canonical JSON, `last4` included. Changes nothing.
+         * The settings as one file, without a secret value
+         * @description A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. A version 2 document of the settings another installation can take: model connections, repositories, the workspace's MCP servers and API connections, its allowed and blocked addresses, and under `settings` each setting of one value that differs from its default. Disabled and removed entries are left out, so this is the active settings to copy, not a backup, and so is what the caller may not see. A model connection's, a repository's or an API connection's secret value comes back as its `last4`, never the value; an MCP server's sign-ins, OAuth client and tool list are not in it, nor is anything that belongs to one agent. `digest` is the SHA-256 of the document's canonical JSON, `last4` included. Changes nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
         get: operations["exportInstallationSettings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/installation/settings/todo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Entries that wait for a person before they are usable
+         * @description A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Worked out from what is here now, however it came to be: a model connection or an API connection without its `key`, a repository without its `token`, and an imported MCP server nobody connected here yet (`sign_in`, or `check` for one that takes no sign-in). `address` is null when it cannot be read as one, and never holds a URL's user name, password or query.
+         *
+         *     **Auth:** console only (cookie session); not for external callers; no scope.
+         */
+        get: operations["listInstallationSettingsTodo"];
         put?: never;
         post?: never;
         delete?: never;
@@ -7907,7 +7951,7 @@ export interface paths {
         put?: never;
         /**
          * Add the entries of a settings document the installation lacks
-         * @description A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Adds each entry whose id no row holds, in one transaction, and writes an `import_connection` or `import_repository` receipt for each. An id held with the same content is `unchanged` (`inactive` when that row is disabled or removed: it stays so), and nothing is overwritten: an id held with other content, a GitHub App repository another id already holds, or a new stored entry whose id already has a value is 409 REVISION_CONFLICT (`details.reason_code: settings_conflict`, `details.entries`) and nothing changes. A credential is `stored: true` only: an entry naming `value_env` or `secret_id` is 400 `invalid_document`, its message naming the field. A `stored: true` entry always means its own row's value and runs once the value is set (`needs_value`). A wrong outline (`version`, the top-level keys) is 400 with `details.issues`; an entry the settings rules refuse is 400 `invalid_document`. The installation catalog MCP is retired: a non-empty `mcp_servers` is 400 `invalid_document` naming its servers and no value; an empty or missing one is accepted. A connection's `model_billing` sets some of its `models` to `per_token` or `none` as the console does one: a model it does not list, `none` on an endpoint whose name is not on the internal network, or `per_token` for a model the price data do not price is 400 `invalid_document`. A connection's `model_rates` gives some of its `models` the operator's own rates, as the console's `rates` do. Such a model is `per_token` unless `model_billing` sets it to `none`, which an export then names beside its rates. An added connection that charges nothing for a model the price data price answers `warning: paid_model_zeroed` with `zeroed_models` by connection, and its receipt names them. An added repository is kept, and granted, as `private` or `public` by what its git host's name resolves to now, as a new connection's endpoint is: a git host at an address a repository may never be fetched from (loopback, metadata, the installation's own) is 400 `address_not_allowed`, a name that does not resolve is 503 `endpoint_unreachable`, and while the installation's own addresses cannot be told it is 503 `installation_hosts_unavailable` or `installation_hosts_pending`; nothing changes. `dry_run=true` answers the same without writing.
+         * @description A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Adds each entry whose id no row holds, in one transaction, and writes an `import_connection` or `import_repository` receipt for each. An id held with the same content is `unchanged` (`inactive` when that row is disabled or removed: it stays so), and nothing is overwritten: an id held with other content, a GitHub App repository another id already holds, or a new stored entry whose id already has a value is 409 REVISION_CONFLICT (`details.reason_code: settings_conflict`, `details.entries`) and nothing changes. A credential is `stored: true` only: an entry naming `value_env` or `secret_id` is 400 `invalid_document`, its message naming the field. A `stored: true` entry always means its own row's value and runs once the value is set (`needs_value`). A wrong outline (`version`, the top-level keys) is 400 with `details.issues`; an entry the settings rules refuse is 400 `invalid_document`. The installation catalog MCP is retired: a non-empty `mcp_servers` is 400 `invalid_document` naming its servers and no value; an empty or missing one is accepted. A connection's `model_billing` sets some of its `models` to `per_token` or `none` as the console does one: a model it does not list, `none` on an endpoint whose name is not on the internal network, or `per_token` for a model the price data do not price is 400 `invalid_document`. A connection's `model_rates` gives some of its `models` the operator's own rates, as the console's `rates` do. Such a model is `per_token` unless `model_billing` sets it to `none`, which an export then names beside its rates. An added connection that charges nothing for a model the price data price answers `warning: paid_model_zeroed` with `zeroed_models` by connection, and its receipt names them. An added repository is kept, and granted, as `private` or `public` by what its git host's name resolves to now, as a new connection's endpoint is: a git host at an address a repository may never be fetched from (loopback, metadata, the installation's own) is 400 `address_not_allowed`, a name that does not resolve is 503 `endpoint_unreachable`, and while the installation's own addresses cannot be told it is 503 `installation_hosts_unavailable` or `installation_hosts_pending`; nothing changes. `dry_run=true` answers the same without writing. A version 2 document moves the other settings too, each entry under the permission its own screen needs. Something held here otherwise is never replaced: a setting of one value is added only while it is still the default here. An added MCP server is `unchecked`: nothing uses it until an admin connects it here. An allowed address is judged as one added by hand, and a private one is left out. Without `skip_conflicts` one entry that cannot be added refuses the whole import with the same 409. With `skip_conflicts=true`, `dry_run=true` answers `plan`: what it would `add`, `keep` and `leave` out, and why; applying then needs that plan's `digest` (400 `digest_required`), leaves those entries out and writes the rest, all or nothing. When the settings here changed since, nothing is written: 409 `settings_changed` with the new `details.plan`. A document of a later version is 400 `invalid_document` with `details.problem: newer_version`. A body over 1 MiB is 413.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -8157,7 +8201,7 @@ export interface paths {
          * Replace a repository's stored credential
          * @description Admins (`workspace.manage`), signed in; an API key is 403 whatever its scopes. Seals a new value for a row that stores its own: rotating it or giving a `needs_value` row its first. Running sessions are not stopped. A repository with no credential of its own is 409 `not_stored`, a disabled row 409 `disabled`, except a disabled connection with no value yet, which takes its first so it can be enabled again. Writes a `set_settings_credential` receipt naming the last four characters. For a repository naming its own GitHub App the value is the App's private key: anything but an RSA private key PEM is 400 `invalid_private_key`, and the repository's id, App and installation stay as they are. A repository using the App registered in the console is 404. The value is in no response, log or error.
          *
-         *     **Auth:** console screen in preparation; until then call it from the sign-in session of a person with the admin right it needs (an exception); not for external callers; no scope. **Idempotency-Key:** ignored.
+         *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
         post: operations["setSettingsRepositoryCredential"];
         delete?: never;
@@ -9956,9 +10000,9 @@ export interface components {
             workspace_paused_ttl_sec?: number;
             workspace_detached_ttl_sec?: number;
             workspace_gc_min_age_sec?: number;
+            checkpoint_workspace_limit_bytes?: number;
             pending_request_park_after_sec?: number;
             parked_request_ttl_sec?: number;
-            checkpoint_workspace_limit_bytes?: number;
             slack_events_global_per_minute?: number;
             slack_events_agent_per_minute?: number;
             slack_events_bot_per_minute?: number;
@@ -11136,8 +11180,8 @@ export interface components {
                  */
                 state: "waiting" | "parking" | "parked" | "expired";
             } | null;
-            /** @description Why the session's queued input has not started: `waiting_for_capacity` while its worker waits for room (on Kubernetes, a Pod marked Unschedulable; on Docker, no worker network free); the input waits however long that lasts and never fails for it. `waiting_for_slot` while it waits in line for an execution slot; `waiting_after_slot_return` while it does so again after its worker gave its slot back with input queued, to another owner or after 15 minutes with no node for its Pod. Null otherwise, also when it could not be launched anyway. Absent from a server older than the field. */
-            wait_reason?: ("waiting_for_capacity" | "waiting_for_slot" | "waiting_after_slot_return") | null;
+            /** @description Why the session's queued input has not started: `waiting_for_capacity` while its worker waits for room (on Kubernetes, a Pod marked Unschedulable; on Docker, no worker network free); the input waits however long that lasts and never fails for it. `waiting_for_slot` while it waits in line for an execution slot; `waiting_after_slot_return` while it does so again after its worker gave its slot back with input queued, to another owner or after 15 minutes with no node for its Pod; `waiting_for_isolation` while it is held because the installation cannot run the lowest isolation level it requires. Null otherwise, also when it could not be launched anyway. Absent from a server older than the field. */
+            wait_reason?: ("waiting_for_capacity" | "waiting_for_slot" | "waiting_after_slot_return" | "waiting_for_isolation") | null;
             /** @description When the wait `wait_reason` names began; null with it. Absent from a server older than the field. */
             waiting_since?: string | null;
             runtime: {
@@ -11386,8 +11430,8 @@ export interface components {
                  */
                 expires_at: string;
             } | null;
-            /** @description Why the session's queued input has not started: `waiting_for_capacity` while its worker waits for room (on Kubernetes, a Pod marked Unschedulable; on Docker, no worker network free); the input waits however long that lasts and never fails for it. `waiting_for_slot` while it waits in line for an execution slot; `waiting_after_slot_return` while it does so again after its worker gave its slot back with input queued, to another owner or after 15 minutes with no node for its Pod. Null otherwise, also when it could not be launched anyway. Absent from a server older than the field. */
-            wait_reason?: ("waiting_for_capacity" | "waiting_for_slot" | "waiting_after_slot_return") | null;
+            /** @description Why the session's queued input has not started: `waiting_for_capacity` while its worker waits for room (on Kubernetes, a Pod marked Unschedulable; on Docker, no worker network free); the input waits however long that lasts and never fails for it. `waiting_for_slot` while it waits in line for an execution slot; `waiting_after_slot_return` while it does so again after its worker gave its slot back with input queued, to another owner or after 15 minutes with no node for its Pod; `waiting_for_isolation` while it is held because the installation cannot run the lowest isolation level it requires. Null otherwise, also when it could not be launched anyway. Absent from a server older than the field. */
+            wait_reason?: ("waiting_for_capacity" | "waiting_for_slot" | "waiting_after_slot_return" | "waiting_for_isolation") | null;
             /** @description When the wait `wait_reason` names began; null with it. Absent from a server older than the field. */
             waiting_since?: string | null;
             runtime: {
@@ -13067,6 +13111,8 @@ export interface components {
                 /** @description When the provider token kept for this account expires. Null when no token is kept or it does not expire; Slack links keep no token, so a Slack account is always null. Not the `expires_at` of the link start response, which is when that link request lapses. */
                 expires_at: string | null;
             }[];
+            /** @description The services this workspace is set up to link, whether or not the caller has linked an account there. A service that is missing needs an admin to finish its setup first. */
+            linkable_providers?: ("slack" | "github")[];
         };
         CreateInviteResponse: {
             /** Format: uuid */
@@ -13490,10 +13536,9 @@ export interface components {
                 connection_id: string;
                 /** @enum {string} */
                 role: "author" | "reviewer";
-                name: string;
-                app_id: number;
-                /** Format: uri */
-                html_url: string;
+                name: string | null;
+                app_id: number | null;
+                html_url: string | null;
                 owner: {
                     login: string;
                     /** @enum {string} */
@@ -14771,10 +14816,10 @@ export interface components {
                     /** @description The routine's name now. Null when the routine no longer exists, which leaves its `id` alone, and, with no `id` either, for who is not told of its agent. */
                     name: string | null;
                 };
-                /** @description Only on the `revoke_api_key` receipt of an admin revoking a member's key: the key's name and the reason given. The name is null for a key without one and, with no `target.id` either, for who may not list that member's keys. */
+                /** @description Only on the `revoke_api_key` receipt of an admin revoking a member's key: the key's name and the reason given. The name is null for a key without one. Both are null, with no `target.id` either, for who may not list that member's keys. */
                 key_revocation?: {
                     name: string | null;
-                    reason: string;
+                    reason: string | null;
                 };
                 /**
                  * @description Only on an `allow_egress_destination` or `remove_egress_destination` receipt whose row is a block: the row that was added or removed shuts the address.
@@ -14872,10 +14917,10 @@ export interface components {
                 /** @description The routine's name now. Null when the routine no longer exists, which leaves its `id` alone, and, with no `id` either, for who is not told of its agent. */
                 name: string | null;
             };
-            /** @description Only on the `revoke_api_key` receipt of an admin revoking a member's key: the key's name and the reason given. The name is null for a key without one and, with no `target.id` either, for who may not list that member's keys. */
+            /** @description Only on the `revoke_api_key` receipt of an admin revoking a member's key: the key's name and the reason given. The name is null for a key without one. Both are null, with no `target.id` either, for who may not list that member's keys. */
             key_revocation?: {
                 name: string | null;
-                reason: string;
+                reason: string | null;
             };
             /**
              * @description Only on an `allow_egress_destination` or `remove_egress_destination` receipt whose row is a block: the row that was added or removed shuts the address.
@@ -15286,6 +15331,12 @@ export interface components {
                 saved: boolean;
                 blocked: boolean;
             };
+            checkpoint_workspace_limit_bytes: {
+                value: number;
+                default: number;
+                saved: boolean;
+                blocked: boolean;
+            };
             pending_request_park_after_sec: {
                 value: number;
                 default: number;
@@ -15293,12 +15344,6 @@ export interface components {
                 blocked: boolean;
             };
             parked_request_ttl_sec: {
-                value: number;
-                default: number;
-                saved: boolean;
-                blocked: boolean;
-            };
-            checkpoint_workspace_limit_bytes: {
                 value: number;
                 default: number;
                 saved: boolean;
@@ -15492,6 +15537,8 @@ export interface components {
                 /** @enum {string} */
                 reason: "credential_route_host" | "packages_redirect_host" | "resolves_to_private";
             }[];
+            /** @enum {string} */
+            lowest_isolation_level?: "reduced" | "standard" | "highest";
         };
         UpdateInstallationConfigResponse: {
             pending_request_ttl_sec: {
@@ -15598,6 +15645,12 @@ export interface components {
                 saved: boolean;
                 blocked: boolean;
             };
+            checkpoint_workspace_limit_bytes: {
+                value: number;
+                default: number;
+                saved: boolean;
+                blocked: boolean;
+            };
             pending_request_park_after_sec: {
                 value: number;
                 default: number;
@@ -15605,12 +15658,6 @@ export interface components {
                 blocked: boolean;
             };
             parked_request_ttl_sec: {
-                value: number;
-                default: number;
-                saved: boolean;
-                blocked: boolean;
-            };
-            checkpoint_workspace_limit_bytes: {
                 value: number;
                 default: number;
                 saved: boolean;
@@ -15804,6 +15851,8 @@ export interface components {
                 /** @enum {string} */
                 reason: "credential_route_host" | "packages_redirect_host" | "resolves_to_private";
             }[];
+            /** @enum {string} */
+            lowest_isolation_level?: "reduced" | "standard" | "highest";
             /** Format: uuid */
             receipt_id?: string;
         };
@@ -18206,6 +18255,50 @@ export interface components {
                     [key: string]: unknown;
                 };
             };
+        } | {
+            /** @constant */
+            version: 2;
+            connections?: {
+                [key: string]: {
+                    [key: string]: unknown;
+                };
+            };
+            repositories?: {
+                [key: string]: {
+                    [key: string]: unknown;
+                };
+            };
+            mcp_servers?: {
+                [key: string]: {
+                    [key: string]: unknown;
+                };
+            };
+            api_connections?: {
+                [key: string]: {
+                    [key: string]: unknown;
+                };
+            };
+            egress?: {
+                [key: string]: unknown;
+            }[];
+            settings?: {
+                [key: string]: unknown;
+            };
+        };
+        SettingsTodo: {
+            items: {
+                /** @enum {string} */
+                kind: "connection" | "repository" | "mcp_server" | "api_connection" | "egress" | "setting";
+                id: string;
+                address: string | null;
+                api_address?: {
+                    address: string;
+                    /** @enum {string} */
+                    network: "public" | "private";
+                };
+                /** @enum {string} */
+                need: "key" | "private_key" | "sign_in" | "check" | "address";
+            }[];
         };
         ExportSettingsResponse: {
             document: components["schemas"]["SettingsDocument"];
@@ -18214,6 +18307,9 @@ export interface components {
         ImportSettingsQuery: {
             /** @enum {string} */
             dry_run?: "true" | "false";
+            /** @enum {string} */
+            skip_conflicts?: "true" | "false";
+            digest?: string;
         };
         ImportSettingsResponse: {
             /** @enum {string} */
@@ -18221,6 +18317,56 @@ export interface components {
             added: string[];
             unchanged: string[];
             inactive: string[];
+            plan?: {
+                digest: string;
+                add: {
+                    /** @enum {string} */
+                    kind: "connection" | "repository" | "mcp_server" | "api_connection" | "egress" | "setting";
+                    id: string;
+                    address: string | null;
+                    api_address?: {
+                        address: string;
+                        /** @enum {string} */
+                        network: "public" | "private";
+                    };
+                    value?: unknown;
+                    now?: unknown;
+                    need: ("key" | "private_key" | "sign_in" | "check" | "address") | null;
+                    last4?: string;
+                    notes: ("private_address" | "all_tools" | "more_tools" | "widens_access" | "zero_cost")[];
+                }[];
+                keep: {
+                    /** @enum {string} */
+                    kind: "connection" | "repository" | "mcp_server" | "api_connection" | "egress" | "setting";
+                    id: string;
+                    address: string | null;
+                    api_address?: {
+                        address: string;
+                        /** @enum {string} */
+                        network: "public" | "private";
+                    };
+                    value?: unknown;
+                    now?: unknown;
+                    inactive: boolean;
+                }[];
+                leave: {
+                    /** @enum {string} */
+                    kind: "connection" | "repository" | "mcp_server" | "api_connection" | "egress" | "setting";
+                    id: string;
+                    address: string | null;
+                    api_address?: {
+                        address: string;
+                        /** @enum {string} */
+                        network: "public" | "private";
+                    };
+                    value?: unknown;
+                    now?: unknown;
+                    /** @enum {string} */
+                    reason: "different" | "same_repository" | "missing_ref" | "not_allowed" | "private_address" | "bad_address" | "bad_name" | "unknown";
+                    fields: string[];
+                    primary_owner: boolean;
+                }[];
+            };
             needs_value: string[];
             receipt_ids: string[];
             /** @constant */
@@ -18437,6 +18583,13 @@ export interface components {
                 } | null;
             }[];
             docker_available?: boolean;
+            unavailable_security_levels?: {
+                /** @enum {string} */
+                level: "reduced" | "standard" | "highest";
+                /** @enum {string} */
+                reason: "isolation_level_below_lowest" | "isolation_level_unavailable";
+            }[];
+            standard_runtime_available?: boolean;
             versions: {
                 /** Format: uuid */
                 id: string;
@@ -18751,6 +18904,13 @@ export interface components {
                 } | null;
             }[];
             docker_available?: boolean;
+            unavailable_security_levels?: {
+                /** @enum {string} */
+                level: "reduced" | "standard" | "highest";
+                /** @enum {string} */
+                reason: "isolation_level_below_lowest" | "isolation_level_unavailable";
+            }[];
+            standard_runtime_available?: boolean;
             versions: {
                 /** Format: uuid */
                 id: string;
@@ -19776,6 +19936,8 @@ export interface components {
                 choice: ("allow" | "block") | null;
                 allowed: boolean;
             }[];
+            /** @description The tools the server no longer lists whose `allow` the next save of its tool rules drops, by name; that save's receipt names them in `dropped_allows`. Absent when there is none. */
+            tool_allows_dropped?: string[];
             tools_skipped: number;
             tools_read_at: string | null;
             /** @enum {string} */
@@ -19787,6 +19949,7 @@ export interface components {
                 value: string;
             } | null;
             default_install: boolean;
+            unchecked?: boolean;
             created_by: {
                 /** Format: uuid */
                 user_id: string;
@@ -19838,6 +20001,8 @@ export interface components {
                     choice: ("allow" | "block") | null;
                     allowed: boolean;
                 }[];
+                /** @description The tools the server no longer lists whose `allow` the next save of its tool rules drops, by name; that save's receipt names them in `dropped_allows`. Absent when there is none. */
+                tool_allows_dropped?: string[];
                 tools_skipped: number;
                 tools_read_at: string | null;
                 /** @enum {string} */
@@ -19849,6 +20014,7 @@ export interface components {
                     value: string;
                 } | null;
                 default_install: boolean;
+                unchecked?: boolean;
                 created_by: {
                     /** Format: uuid */
                     user_id: string;
@@ -19954,6 +20120,7 @@ export interface components {
                     port: number;
                 }[];
                 fields: {
+                    field_no?: number;
                     env_name: string;
                     env_name_usable: boolean;
                     /** @enum {string} */
@@ -19977,6 +20144,7 @@ export interface components {
                     port: number;
                 }[];
                 fields: {
+                    field_no?: number;
                     env_name: string;
                     env_name_usable: boolean;
                     /** @enum {string} */
@@ -20046,6 +20214,7 @@ export interface components {
                 server_id: string;
                 name: string;
                 on: boolean;
+                unchecked?: boolean;
                 /** @enum {string} */
                 state: "none" | "active" | "needs_reauth";
                 connected_by: {
@@ -22504,6 +22673,11 @@ export interface components {
             expected_tool_choices: {
                 [key: string]: "allow" | "block";
             };
+        };
+        ConnectWorkspaceMcpServerRequest: {
+            acknowledge_private?: boolean;
+            url_query?: string;
+            token?: string;
         };
         PutWorkspaceMcpToolsResponse: {
             server: components["schemas"]["WorkspaceMcpServer"];
@@ -52020,6 +52194,7 @@ export interface operations {
                      *           ],
                      *           "fields": [
                      *             {
+                     *               "field_no": 1,
                      *               "env_name": "METRICS_TOKEN",
                      *               "env_name_usable": true,
                      *               "placement": "bearer",
@@ -52536,6 +52711,7 @@ export interface operations {
                      *           ],
                      *           "fields": [
                      *             {
+                     *               "field_no": 1,
                      *               "env_name": "METRICS_TOKEN",
                      *               "env_name_usable": true,
                      *               "placement": "bearer",
@@ -56917,6 +57093,207 @@ export interface operations {
                         error?: {
                             /** @enum {string} */
                             code?: "REQUEST_TIMEOUT";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
+    connectWorkspaceMcpServer: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required with a cookie session: the literal `werft-web`. */
+                "X-Requested-With"?: "werft-web";
+            };
+            path: {
+                /** @description The MCP server's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "acknowledge_private": true
+                 *     }
+                 */
+                "application/json": components["schemas"]["ConnectWorkspaceMcpServerRequest"];
+            };
+        };
+        responses: {
+            /** @description The server, connected; still `unchecked` while a sign-in is needed. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "6a1f0c2e-9b4d-4e7a-8c3f-1d5e7b9a2c40",
+                     *       "name": "tracker",
+                     *       "url": "https://mcp.example.com/v1/mcp",
+                     *       "auth_kind": "oauth",
+                     *       "accepted_auth_kinds": [
+                     *         "oauth"
+                     *       ],
+                     *       "redirect_uri": "https://console.example.ts.net/settings/workspace/mcp-servers/6a1f0c2e-9b4d-4e7a-8c3f-1d5e7b9a2c40/callback",
+                     *       "oauth": {
+                     *         "issuer": "https://auth.example.com",
+                     *         "scope": "read:issues write:issues offline_access",
+                     *         "client_registration": "dcr",
+                     *         "client_id": "werft-example-client",
+                     *         "has_client_secret": false,
+                     *         "dcr_supported": true
+                     *       },
+                     *       "bearer": null,
+                     *       "connection": {
+                     *         "state": "active",
+                     *         "reauth_reason": null,
+                     *         "connected_by": {
+                     *           "user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
+                     *           "display_name": "Ada"
+                     *         },
+                     *         "connected_at": "2026-11-15T01:00:00.000Z",
+                     *         "granted_scope": "read:issues write:issues offline_access",
+                     *         "access_expires_at": "2026-11-15T02:00:00.000Z"
+                     *       },
+                     *       "tool_default": "read_only",
+                     *       "tools": [
+                     *         {
+                     *           "name": "search_issues",
+                     *           "description": "Search issues by text.",
+                     *           "read_only": true,
+                     *           "choice": null,
+                     *           "allowed": true
+                     *         },
+                     *         {
+                     *           "name": "close_issue",
+                     *           "description": "Close an issue.",
+                     *           "read_only": false,
+                     *           "choice": null,
+                     *           "allowed": false
+                     *         }
+                     *       ],
+                     *       "tools_skipped": 0,
+                     *       "tools_read_at": "2026-11-15T01:00:01.000Z",
+                     *       "tools_unlistable": null,
+                     *       "default_install": true,
+                     *       "created_by": {
+                     *         "user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
+                     *         "display_name": "Ada"
+                     *       },
+                     *       "created_at": "2026-11-15T00:59:00.000Z"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["WorkspaceMcpServer"];
+                };
+            };
+            /** @description - `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema. Fix the request before retrying. */
+            400: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BAD_REQUEST";
+                        };
+                    };
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: CSRF: the request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`). Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            /** @description - `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists. */
+            404: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "NOT_FOUND";
+                        };
+                    };
+                };
+            };
+            /** @description - `REQUEST_TIMEOUT`: The request body did not arrive in full within 15 seconds. The connection is closed; resend the request (with the same `Idempotency-Key`). */
+            408: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "REQUEST_TIMEOUT";
+                        };
+                    };
+                };
+            };
+            /** @description - `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
+            413: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "PAYLOAD_TOO_LARGE";
                         };
                     };
                 };
@@ -81630,7 +82007,7 @@ export interface operations {
                     /**
                      * @example {
                      *       "document": {
-                     *         "version": 1,
+                     *         "version": 2,
                      *         "connections": {
                      *           "anthropic-main": {
                      *             "kind": "anthropic",
@@ -81658,6 +82035,39 @@ export interface operations {
                      *               "kind": "github_app"
                      *             }
                      *           }
+                     *         },
+                     *         "mcp_servers": {
+                     *           "linear": {
+                     *             "url": "https://mcp.linear.app/mcp",
+                     *             "auth_kind": "oauth",
+                     *             "accepted_auth_kinds": [
+                     *               "oauth"
+                     *             ],
+                     *             "connection_layers": [
+                     *               "workspace",
+                     *               "agent",
+                     *               "user"
+                     *             ],
+                     *             "tool_default": "read_only",
+                     *             "tools": {},
+                     *             "default_install": true
+                     *           }
+                     *         },
+                     *         "api_connections": {},
+                     *         "egress": [
+                     *           {
+                     *             "kind": "allow",
+                     *             "host": "status.example.com",
+                     *             "port": 443,
+                     *             "methods": [
+                     *               "GET",
+                     *               "HEAD"
+                     *             ],
+                     *             "path_patterns": []
+                     *           }
+                     *         ],
+                     *         "settings": {
+                     *           "web_search": true
                      *         }
                      *       },
                      *       "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
@@ -81715,11 +82125,93 @@ export interface operations {
             };
         };
     };
+    listInstallationSettingsTodo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Each entry and what it needs. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "kind": "mcp_server",
+                     *           "id": "linear",
+                     *           "address": "https://mcp.linear.app/mcp",
+                     *           "need": "sign_in"
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["SettingsTodo"];
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
     importInstallationSettings: {
         parameters: {
             query?: {
                 /** @description `true` checks the document and answers as an import would, writing nothing. */
                 dry_run?: "true" | "false";
+                skip_conflicts?: "true" | "false";
+                digest?: string;
             };
             header?: {
                 /** @description Required with a cookie session: the literal `werft-web`. */
@@ -81732,7 +82224,7 @@ export interface operations {
             content: {
                 /**
                  * @example {
-                 *       "version": 1,
+                 *       "version": 2,
                  *       "connections": {
                  *         "anthropic-main": {
                  *           "kind": "anthropic",
@@ -81760,6 +82252,39 @@ export interface operations {
                  *             "kind": "github_app"
                  *           }
                  *         }
+                 *       },
+                 *       "mcp_servers": {
+                 *         "linear": {
+                 *           "url": "https://mcp.linear.app/mcp",
+                 *           "auth_kind": "oauth",
+                 *           "accepted_auth_kinds": [
+                 *             "oauth"
+                 *           ],
+                 *           "connection_layers": [
+                 *             "workspace",
+                 *             "agent",
+                 *             "user"
+                 *           ],
+                 *           "tool_default": "read_only",
+                 *           "tools": {},
+                 *           "default_install": true
+                 *         }
+                 *       },
+                 *       "api_connections": {},
+                 *       "egress": [
+                 *         {
+                 *           "kind": "allow",
+                 *           "host": "status.example.com",
+                 *           "port": 443,
+                 *           "methods": [
+                 *             "GET",
+                 *             "HEAD"
+                 *           ],
+                 *           "path_patterns": []
+                 *         }
+                 *       ],
+                 *       "settings": {
+                 *         "web_search": true
                  *       }
                  *     }
                  */

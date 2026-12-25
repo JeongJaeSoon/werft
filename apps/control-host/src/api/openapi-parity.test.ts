@@ -72,7 +72,7 @@ import type {
   SessionShareService,
   SessionStops,
   SettingsConsoleService,
-  SettingsDocumentService,
+  SettingsTransferService,
   ShadowDayResultService,
   SkillRepositoryService,
   SkillService,
@@ -363,7 +363,7 @@ function apiApp() {
       registerSessionOutputRoutes(router, {} as SessionOutputService);
       registerTurnToolCallRoutes(router, {} as never);
       registerTimelineRoutes(router, {} as TimelineService);
-      registerInstallationSettingsRoutes(router, {} as SettingsDocumentService);
+      registerInstallationSettingsRoutes(router, {} as SettingsTransferService);
       registerSettingsConsoleRoutes(router, {} as SettingsConsoleService);
       registerLoginProviderRoutes(router, {} as ProviderAdmin);
       registerLoginSettingsRoutes(router, {} as LoginSettingsAdmin);

@@ -143,7 +143,7 @@ config:
     bucket: <bucket>
 ```
 
-provider·저장소·bucket 호스트는 API가 연결·저장소·object store 설정으로 열므로 proxy에 넘길 목록은 없다. `config.aws.region` 기본값은 `ap-northeast-1`이며 다른 리전이면 함께 지정한다. 연결·저장소·MCP 서버·상한은 설치 뒤 웹 콘솔에서 추가한다(`bun run settings:k8s import` 대안은 해당 버전의 저장소 checkout과 호스트 Bun·kubectl이 필요하다). 전체 기본값은 `helm show values`로 확인한다.
+provider·저장소·bucket 호스트는 API가 연결·저장소·object store 설정으로 열므로 proxy에 넘길 목록은 없다. `config.aws.region` 기본값은 `ap-northeast-1`이며 다른 리전이면 함께 지정한다. 연결·저장소·MCP 서버·상한은 설치 뒤 웹 콘솔에서 추가한다. 다른 설치의 것은 **설정 > 시스템 설정 > 설정 내보내기·가져오기**로 옮긴다. 전체 기본값은 `helm show values`로 확인한다.
 
 worker Pod는 `worker.memoryMb`(기본 4608MiB)를 예약하므로 동시 작업 세션 수는 대략 노드 allocatable / `worker.memoryMb`다(allocatable 16GiB 단일 노드 기준 약 둘). 작은 노드나 시험 설치는 [작은 노드와 시험 설치](/run-server/self-hosting/capacity#작은-노드와-시험-설치)의 values 예시를 참고하며, 설치 뒤 `helm` NOTES에도 같은 계산이 출력된다.
 
@@ -155,7 +155,7 @@ api:
     CONSOLE_ORIGIN: https://werft.example.com
 ```
 
-이 값이 없어도 설치와 로그인은 되지만, Slack 앱 생성, Slack·GitHub 계정 연결, 콘솔의 GitHub App 생성, [SSO 로그인](/run-server/self-hosting/sso) 공급자 생성, MCP OAuth 연결·재인증을 시작할 수 없다. Slack 이벤트 주소는 이 값에서 계산되므로 이벤트가 콘솔 주소로 들어오면 https origin을 넣고, 다른 공개 입구로 들어오면 admin이 **설정 > 연결·도구 > 앱 연동 > Slack**의 "이벤트 입구 주소"에 그 https 주소를 저장한다. 설치 뒤 이 값을 추가·변경하려면 같은 `VERSION`으로 4단계 명령을 다시 실행한다.
+이 값이 없어도 설치와 로그인은 되지만, Slack 앱 생성, Slack·GitHub 계정 연결, 콘솔의 GitHub App 생성, [SSO 로그인](/run-server/self-hosting/sso) 공급자 생성, MCP OAuth 연결·재인증을 시작할 수 없다. Slack 이벤트 주소는 이 값에서 계산되므로 이벤트가 콘솔 주소로 들어오면 https origin을 넣고, 다른 공개 입구로 들어오면 어드민이 **설정 > 연결·도구 > 앱 연동 > Slack**의 "이벤트 입구 주소"에 그 https 주소를 저장한다. 설치 뒤 이 값을 추가·변경하려면 같은 `VERSION`으로 4단계 명령을 다시 실행한다.
 
 #### 가용성 설정(선택)
 
@@ -524,7 +524,7 @@ Job이나 그 Pod가 지워져 로그를 읽을 수 없으면 4단계의 `helm u
 
 ## 다음에 읽을 곳
 
-[접속 경로](/run-server/self-hosting/access) → [첫 admin과 key](/run-server/self-hosting/users-and-keys) → [모델 연결](/run-server/self-hosting/model-connections). 버전 변경은 [Kubernetes 업그레이드](/run-server/self-hosting/upgrade-kubernetes)를 따른다.
+[접속 경로](/run-server/self-hosting/access) → [첫 어드민과 key](/run-server/self-hosting/users-and-keys) → [모델 연결](/run-server/self-hosting/model-connections). 버전 변경은 [Kubernetes 업그레이드](/run-server/self-hosting/upgrade-kubernetes)를 따른다.
 
 ## 이전 주소 안내
 
@@ -564,7 +564,7 @@ Job이나 그 Pod가 지워져 로그를 읽을 수 없으면 4단계의 `helm u
 <a id="6-最初の-owner-と-api-key" />
 <a id="6-첫-owner와-api-key" />
 
-[첫 admin과 사용자 key 발급](/run-server/self-hosting/users-and-keys#무엇을-하게-되나)
+[첫 어드민과 사용자 key 발급](/run-server/self-hosting/users-and-keys#무엇을-하게-되나)
 
 <a id="try-it-on-kind-first" />
 <a id="まず-kind-で試す" />

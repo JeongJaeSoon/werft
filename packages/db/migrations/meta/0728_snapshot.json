@@ -1,6 +1,6 @@
 {
-  "id": "fe053d15-5a53-4d71-bbf5-50b28fa4b4ae",
-  "prevId": "abdc8abc-2efc-4db3-b188-40cc4d5a07a4",
+  "id": "2e336555-a2c4-4f89-8b00-c4c226bff6e5",
+  "prevId": "109d650f-13a5-414e-b2d3-5764f93d89b3",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -13339,11 +13339,11 @@
         },
         "workspace_mcp_servers_network_check": {
           "name": "workspace_mcp_servers_network_check",
-          "value": "\"workspace_mcp_servers\".\"network\" IN ('public', 'private')"
+          "value": "\"workspace_mcp_servers\".\"network\" IN ('public', 'private', 'unchecked')"
         },
         "workspace_mcp_servers_oauth_check": {
           "name": "workspace_mcp_servers_oauth_check",
-          "value": "\"workspace_mcp_servers\".\"deleted_at\" IS NOT NULL OR \"workspace_mcp_servers\".\"oauth\" IS NOT NULL OR (\"workspace_mcp_servers\".\"auth_kind\" <> 'oauth' AND (\"workspace_mcp_servers\".\"accepted_auth_kinds\" IS NULL OR NOT ('oauth' = ANY (\"workspace_mcp_servers\".\"accepted_auth_kinds\"))))"
+          "value": "\"workspace_mcp_servers\".\"deleted_at\" IS NOT NULL OR \"workspace_mcp_servers\".\"oauth\" IS NOT NULL OR \"workspace_mcp_servers\".\"network\" IS NOT DISTINCT FROM 'unchecked' OR (\"workspace_mcp_servers\".\"auth_kind\" <> 'oauth' AND (\"workspace_mcp_servers\".\"accepted_auth_kinds\" IS NULL OR NOT ('oauth' = ANY (\"workspace_mcp_servers\".\"accepted_auth_kinds\"))))"
         },
         "workspace_mcp_servers_accepted_auth_kinds_check": {
           "name": "workspace_mcp_servers_accepted_auth_kinds_check",
@@ -32836,6 +32836,12 @@
           "type": "uuid",
           "primaryKey": false,
           "notNull": false
+        },
+        "row_error_since": {
+          "name": "row_error_since",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -33044,6 +33050,22 @@
           ],
           "isUnique": false,
           "where": "\"slack_outbox\".\"slack_ts\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "slack_outbox_row_error_idx": {
+          "name": "slack_outbox_row_error_idx",
+          "columns": [
+            {
+              "expression": "status",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"slack_outbox\".\"error_code\" = 'row_error'",
           "concurrently": false,
           "method": "btree",
           "with": {}

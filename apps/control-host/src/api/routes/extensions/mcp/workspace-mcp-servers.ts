@@ -1,5 +1,6 @@
 import {
   completeWorkspaceMcpOAuthRequestSchema,
+  connectWorkspaceMcpServerRequestSchema,
   createWorkspaceMcpServerRequestSchema,
   deleteWorkspaceMcpServerResponseSchema,
   disconnectWorkspaceMcpServerResponseSchema,
@@ -61,6 +62,20 @@ export function registerWorkspaceMcpServerRoutes(
     );
     const created = await service.create(context.get("caller"), body);
     return jsonWithSchema(context, workspaceMcpServerSchema, created, 201);
+  });
+
+  apiRoute(router, "connectWorkspaceMcpServer", async (context) => {
+    const params = requireParams(context, workspaceMcpServerParamsSchema);
+    const body = await parseJsonBody(
+      context,
+      connectWorkspaceMcpServerRequestSchema,
+    );
+    const connected = await service.connect(
+      context.get("caller"),
+      params.id,
+      body,
+    );
+    return jsonWithSchema(context, workspaceMcpServerSchema, connected);
   });
 
   apiRoute(router, "deleteWorkspaceMcpServer", async (context) => {

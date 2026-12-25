@@ -493,12 +493,12 @@ describe("the line in a hidden session's thread", () => {
         slackNoticeText(locale, { message, time: purgeAfter }),
       );
     expect(said("cleanupHiddenTask")).toEqual([
-      `이 작업 세션은 오래 쓰지 않아 지워졌어요. ${date}까지는 관리자가 되살릴 수 있어요.`,
+      `이 작업 세션은 오래 쓰지 않아 지워졌어요. ${date}까지는 어드민이 되살릴 수 있어요.`,
       `この作業セッションは長く使われなかったため削除されました。${date}まで管理者が復元できます。`,
       `This task session was deleted after going unused. An admin can restore it until ${date}.`,
     ]);
     expect(said("cleanupHiddenSession")).toEqual([
-      `이 세션은 오래 쓰지 않아 지워졌어요. ${date}까지는 관리자가 되살릴 수 있어요.`,
+      `이 세션은 오래 쓰지 않아 지워졌어요. ${date}까지는 어드민이 되살릴 수 있어요.`,
       `このセッションは長く使われなかったため削除されました。${date}まで管理者が復元できます。`,
       `This session was deleted after going unused. An admin can restore it until ${date}.`,
     ]);
