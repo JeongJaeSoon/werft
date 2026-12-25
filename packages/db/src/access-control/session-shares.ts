@@ -74,6 +74,7 @@ import {
   sessionCleanupHid,
   sessionFrozen,
   sessionHiddenByAdmin,
+  sessionHidingOf,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {
@@ -867,20 +868,10 @@ export function createPostgresSessionShareStore(
       return sessionCleanedUpAt(db, ownerId, sessionId.toLowerCase());
     },
 
-    async hiddenByAdmin(ownerId, sessionId) {
-      if (!UUID.test(sessionId)) return false;
-      const [row] = await db
-        .select({ id: sessions.id })
-        .from(sessions)
-        .where(
-          and(
-            eq(sessions.id, sessionId.toLowerCase()),
-            eq(sessions.ownerId, ownerId),
-            sessionHiddenByAdmin(sessions.id),
-          ),
-        )
-        .limit(1);
-      return row !== undefined;
+    async hiddenByAdmin(sessionId) {
+      return (
+        UUID.test(sessionId) && (await sessionHidingOf(db, sessionId)) !== null
+      );
     },
 
     async frozen(ownerId, sessionId) {

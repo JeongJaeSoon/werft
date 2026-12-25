@@ -84,9 +84,6 @@ import {
 // admins. Nothing of the conversation is written or deleted here but what
 // was still to run.
 
-const HIDE = "hide_conversation";
-const RESTORE = "restore_conversation";
-const REFUSE = "refuse_hide_request";
 const DAY_MS = 24 * 60 * 60_000;
 
 export type HiddenRow = {
@@ -315,6 +312,26 @@ const requestsAt = (place: HidingPlace, sessionIds: readonly string[]): SQL =>
 const requestOf = (workspaceId: string, requestId: string): SQL =>
   sql`r.id = ${requestId}::uuid AND r.workspace_id = ${workspaceId}::uuid`;
 
+type Receipt = Parameters<typeof insertPrincipalReceipt>[2];
+
+/** The receipt of an act: ids, times and a chosen reason, no word said there. */
+const leaveReceipt = (
+  tx: Database,
+  act: Pick<HidingAct, "workspaceId" | "principal" | "receiptId">,
+  operation: Receipt["operation"],
+  sessionId: string | null,
+  result: Receipt["result"],
+) =>
+  insertPrincipalReceipt(tx, act.principal, {
+    id: act.receiptId,
+    ownerId: act.workspaceId,
+    actor: receiptActorOf(act.principal),
+    operation,
+    targetRef: { session_id: sessionId, turn_id: null, request_id: null },
+    status: "succeeded",
+    result,
+  });
+
 export function createPostgresConversationHiding(
   db: Database,
   records: DeletionRecords,
@@ -333,7 +350,7 @@ export function createPostgresConversationHiding(
   const placeOf = (reader: HidingReader, ref: HidingRef) =>
     placeOfRef(db, reader.workspaceId, ref, shownTo(reader));
 
-  /** What a request is of; null once it waits no more. */
+  /** What a request asks for; no place once it waits no more. */
   async function requested(workspaceId: string, requestId: string) {
     const [row] = rowsOf<{
       session_id: string | null;
@@ -346,10 +363,12 @@ export function createPostgresConversationHiding(
         FROM conversation_hide_requests r
         WHERE r.state = 'waiting' AND ${requestOf(workspaceId, requestId)}`),
     );
-    if (row === undefined) return null;
-    const id = (row.session_id ?? row.topic_id) as string;
-    const place = await placeOfRef(db, workspaceId, { by: "id", id });
-    return place && { place, reason: row.reason ?? ("asked" as const) };
+    const id = row?.session_id ?? row?.topic_id;
+    return {
+      place: id ? await placeOfRef(db, workspaceId, { by: "id", id }) : null,
+      reason: row?.reason ?? ("asked" as const),
+      keep: new Set<string>(),
+    };
   }
 
   async function hideAt(
@@ -408,20 +427,11 @@ export function createPostgresConversationHiding(
       userId: act.userId,
       at: now,
     });
-    await insertPrincipalReceipt(tx, act.principal, {
-      id: act.receiptId,
-      ownerId: act.workspaceId,
-      actor: receiptActorOf(act.principal),
-      operation: HIDE,
-      targetRef: { session_id: sessionId, turn_id: null, request_id: null },
-      status: "succeeded",
-      // Ids, times and the chosen reason: nothing the conversation said.
-      result: {
-        hidden_id: id,
-        topic_id: topicId,
-        reason: why.reason,
-        hidden_at: now.toISOString(),
-      },
+    await leaveReceipt(tx, act, "hide_conversation", sessionId, {
+      hidden_id: id,
+      topic_id: topicId,
+      reason: why.reason,
+      hidden_at: now.toISOString(),
     });
     const record = await holdDeletionRecord(
       tx,
@@ -440,9 +450,7 @@ export function createPostgresConversationHiding(
       result: {
         outcome: "hidden",
         hiddenId: id,
-        nameId: found.nameId,
         hiddenAt: now,
-        seen: found.seen,
       },
       record,
     };
@@ -485,22 +493,15 @@ export function createPostgresConversationHiding(
     },
 
     async hide(input) {
-      const asked =
+      const { place, ...why } =
         "requestId" in input
           ? await requested(input.workspaceId, input.requestId)
-          : null;
-      const place =
-        "requestId" in input
-          ? (asked?.place ?? null)
-          : await placeOf(input, input.ref);
+          : {
+              place: await placeOf(input, input.ref),
+              reason: input.reason,
+              keep: new Set(input.keep),
+            };
       if (place === null) return { outcome: "not_found" };
-      const why =
-        "requestId" in input
-          ? {
-              reason: asked?.reason ?? ("asked" as const),
-              keep: new Set<string>(),
-            }
-          : { reason: input.reason, keep: new Set(input.keep) };
       const { result, record } = await transactionWithBindingRetry(
         db,
         (tx, attempt) => hideAt(tx, input, place, attempt, why),
@@ -529,23 +530,11 @@ export function createPostgresConversationHiding(
           }
           await unhide(tx, hiddenId);
           const now = await dbNow(tx);
-          await insertPrincipalReceipt(tx, act.principal, {
-            id: act.receiptId,
-            ownerId: act.workspaceId,
-            actor: receiptActorOf(act.principal),
-            operation: RESTORE,
-            targetRef: {
-              session_id: row.session_id,
-              turn_id: null,
-              request_id: null,
-            },
-            status: "succeeded",
-            result: {
-              hidden_id: hiddenId,
-              topic_id: row.topic_id,
-              hidden_at: new Date(row.hidden_at).toISOString(),
-              restored_at: now.toISOString(),
-            },
+          await leaveReceipt(tx, act, "restore_conversation", row.session_id, {
+            hidden_id: hiddenId,
+            topic_id: row.topic_id,
+            hidden_at: new Date(row.hidden_at).toISOString(),
+            restored_at: now.toISOString(),
           });
           return {
             change: { outcome: "done" },
@@ -586,32 +575,26 @@ export function createPostgresConversationHiding(
           userId,
           after,
         });
-        await insertPrincipalReceipt(tx, act.principal, {
-          id: act.receiptId,
-          ownerId: workspaceId,
-          actor: receiptActorOf(act.principal),
-          operation: "schedule_conversation_deletion",
-          targetRef: {
-            session_id: row.session_id,
-            turn_id: null,
-            request_id: null,
-          },
-          status: "succeeded",
-          result: {
+        await leaveReceipt(
+          tx,
+          act,
+          "schedule_conversation_deletion",
+          row.session_id,
+          {
             hidden_id: hiddenId,
             topic_id: row.topic_id,
             reason,
             scheduled_at: now.toISOString(),
             delete_after: after.toISOString(),
           },
-        });
+        );
         return { outcome: "done" };
       });
     },
 
-    cancelDeletion({ workspaceId, hiddenId, principal, receiptId }) {
+    cancelDeletion({ hiddenId, ...act }) {
       return db.transaction(async (tx) => {
-        const row = await lockedHidden(tx, workspaceId, hiddenId);
+        const row = await lockedHidden(tx, act.workspaceId, hiddenId);
         if (row === null) return { outcome: "not_found" };
         const now = await dbNow(tx);
         // Once the days are over it may have begun, and its record be stored.
@@ -623,23 +606,17 @@ export function createPostgresConversationHiding(
           return { outcome: "wrong_state", state: row.state };
         }
         await clearHiddenDeletion(tx, hiddenId);
-        await insertPrincipalReceipt(tx, principal, {
-          id: receiptId,
-          ownerId: workspaceId,
-          actor: receiptActorOf(principal),
-          operation: "cancel_conversation_deletion",
-          targetRef: {
-            session_id: row.session_id,
-            turn_id: null,
-            request_id: null,
-          },
-          status: "succeeded",
-          result: {
+        await leaveReceipt(
+          tx,
+          act,
+          "cancel_conversation_deletion",
+          row.session_id,
+          {
             hidden_id: hiddenId,
             topic_id: row.topic_id,
             cancelled_at: now.toISOString(),
           },
-        });
+        );
         return { outcome: "done" };
       });
     },
@@ -718,29 +695,21 @@ export function createPostgresConversationHiding(
       }));
     },
 
-    refuse({ workspaceId, userId, requestId, principal, receiptId }) {
+    refuse({ requestId, ...act }) {
       return db.transaction(async (tx) => {
         const [refused] = await settleHideRequests(
           tx,
-          requestOf(workspaceId, requestId),
+          requestOf(act.workspaceId, requestId),
           "refused",
-          { userId, at: await dbNow(tx) },
+          { userId: act.userId, at: await dbNow(tx) },
         );
-        if (refused === undefined) return null;
+        if (refused === undefined) return false;
         // By the request alone: the admin may not know which conversation.
-        await insertPrincipalReceipt(tx, principal, {
-          id: receiptId,
-          ownerId: workspaceId,
-          actor: receiptActorOf(principal),
-          operation: REFUSE,
-          targetRef: { session_id: null, turn_id: null, request_id: null },
-          status: "succeeded",
-          result: {
-            hide_request_id: requestId,
-            requested_by: refused.requestedByUserId,
-          },
+        await leaveReceipt(tx, act, "refuse_hide_request", null, {
+          hide_request_id: requestId,
+          requested_by: refused.requestedByUserId,
         });
-        return { requestedByUserId: refused.requestedByUserId };
+        return true;
       });
     },
 

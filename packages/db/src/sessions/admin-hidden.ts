@@ -50,16 +50,3 @@ export async function unhideSessions(
       now() + make_interval(days => ${SESSION_CLEANUP_RESTORE_DAYS}::int))
     WHERE session_id IN ${ids} AND state = 'deleted'`);
 }
-
-/** The id of a hiding the session is hidden with; null when it is not. */
-export async function sessionHidingOf(
-  db: Database,
-  sessionId: string,
-): Promise<string | null> {
-  const [row] = rowsOf<{ id: string }>(
-    await db.execute(sql`
-      SELECT hidden_id::text AS id FROM hidden_sessions
-      WHERE session_id = ${sessionId}::uuid ORDER BY hidden_id LIMIT 1`),
-  );
-  return row?.id ?? null;
-}

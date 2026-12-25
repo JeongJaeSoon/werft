@@ -884,8 +884,7 @@ export function createAuthorizationPolicy(
       if (closes && !frozen) return [hidden, []];
       // An admin hides one from every action but the audit read, which a
       // reason opens whatever the cleanup did to it.
-      const byAdmin =
-        (await sessions.hiddenByAdmin?.(owner_scope, id)) === true;
+      const byAdmin = (await sessions.hiddenByAdmin?.(id)) === true;
       if (byAdmin && action !== "session.audit_read") {
         return [visible ? "conversation_hidden" : hidden, []];
       }

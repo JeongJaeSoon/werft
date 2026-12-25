@@ -177,8 +177,9 @@ export function sourceDeletedTransition(session: {
  * why: the `source_deleted` system event names the message, and a status
  * event the admission it moved to. No turn is queued in it from then on: an
  * input is refused, and whatever carries a turn on by itself asks for an
- * active session or a park, which this is not. Its thread is told when something was still to come of it. Null when
- * the session was gone, ended, or stopped for a deleted source already.
+ * active session or a park, which this is not. Its thread is told when
+ * something was still to come of it. Null when the session was gone, ended,
+ * or stopped for a deleted source already.
  */
 export function stopOnDeletedSource(
   db: Database,

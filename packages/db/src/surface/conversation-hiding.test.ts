@@ -430,14 +430,13 @@ describe("a request to hide", () => {
         ...actIn(world, world.admin),
         requestId: refused?.id ?? "",
       }),
-    ).toEqual({ requestedByUserId: idOf(world.member) });
+    ).toBe(true);
     expect((await ask(other.sessionId, world.member))?.id === refused?.id).toBe(
       false,
     );
 
     const hidden = await store.hide({ ...admin, requestId: asked?.id ?? "" });
     if (hidden.outcome !== "hidden") throw new Error(hidden.outcome);
-    expect(hidden.seen).toBe(false);
     const [row] = (await store.list({ ...admin, cursor: undefined, limit: 5 }))
       .items;
     expect([row?.id, row?.reason, row?.conversation]).toEqual([

@@ -16,6 +16,19 @@ export const sessionHiddenByAdmin = (sessionId: SQLWrapper): SQL =>
   sql`EXISTS (SELECT 1 FROM hidden_sessions hs
     WHERE hs.session_id = ${sessionId})`;
 
+/** The id of a hiding the session is hidden with; null when it is not. */
+export async function sessionHidingOf(
+  db: Database,
+  sessionId: string,
+): Promise<string | null> {
+  const [row] = rowsOf<{ id: string }>(
+    await db.execute(sql`
+      SELECT hidden_id::text AS id FROM hidden_sessions
+      WHERE session_id = ${sessionId}::uuid ORDER BY hidden_id LIMIT 1`),
+  );
+  return row?.id ?? null;
+}
+
 /**
  * Whether the session whose id column is `sessionId` is out of every reader's
  * sight, by the cleanup of unused sessions or by an admin: for the reads that

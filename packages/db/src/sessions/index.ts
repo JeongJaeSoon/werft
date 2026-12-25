@@ -1,10 +1,6 @@
 export { queueAchievementJudgment } from "./achievement-judgments.ts";
 export { insertBuiltinAchievementTypes } from "./achievement-rules.ts";
-export {
-  hideSessions,
-  sessionHidingOf,
-  unhideSessions,
-} from "./admin-hidden.ts";
+export { hideSessions, unhideSessions } from "./admin-hidden.ts";
 export type { ApprovalWaitNotice } from "./approval-reminders.ts";
 export { spendCallApproval } from "./approval-spends.ts";
 export { type AskerKindParticipation, askerNow } from "./asker-now.ts";
@@ -26,6 +22,7 @@ export {
   sessionCleanedUpAt,
   sessionCleanupHid,
   sessionHiddenByAdmin,
+  sessionHidingOf,
 } from "./cleanup-hidden.ts";
 export type { SessionPurgeParticipation } from "./cleanup-purge.ts";
 export type { SessionCleanupNotices } from "./cleanup-sweep.ts";

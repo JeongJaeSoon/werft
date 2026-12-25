@@ -358,8 +358,9 @@ export function createConversationHidingService(deps: {
     },
 
     async refuse(caller: Caller, requestId: string): Promise<void> {
-      const refused = await store.refuse({ ...(await act(caller)), requestId });
-      if (refused === null) throw NOT_FOUND();
+      if (!(await store.refuse({ ...(await act(caller)), requestId }))) {
+        throw NOT_FOUND();
+      }
     },
 
     async told(

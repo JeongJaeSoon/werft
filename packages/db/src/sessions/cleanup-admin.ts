@@ -18,8 +18,7 @@ import {
 import type { Database } from "../queries.ts";
 import { sessions } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { sessionHidingOf } from "./admin-hidden.ts";
-import { sessionHiddenByAdmin } from "./cleanup-hidden.ts";
+import { sessionHiddenByAdmin, sessionHidingOf } from "./cleanup-hidden.ts";
 import { lockSessionForControl } from "./control-locks.ts";
 import { insertPrincipalReceipt } from "./receipt-writes.ts";
 import type { SessionSourceParticipation } from "./source-participation.ts";

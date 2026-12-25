@@ -32,9 +32,8 @@ import {
   sessionForks,
   sessions,
 } from "../schema.ts";
-import { sessionHidingOf } from "./admin-hidden.ts";
 import { readCheckpointPointer } from "./checkpoint-pointer.ts";
-import { sessionCleanedUp } from "./cleanup-hidden.ts";
+import { sessionCleanedUp, sessionHidingOf } from "./cleanup-hidden.ts";
 import { earlierConfigs } from "./legacy-configs.ts";
 import { hasRestorePoint } from "./pause-policy.ts";
 import { actionableOfSession } from "./pending-status.ts";

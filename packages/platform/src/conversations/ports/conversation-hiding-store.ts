@@ -123,13 +123,7 @@ export type HidingAct = HidingReader & {
 };
 
 export type HideResult =
-  | {
-      outcome: "hidden";
-      hiddenId: string;
-      nameId: string;
-      hiddenAt: Date;
-      seen: boolean;
-    }
+  | { outcome: "hidden"; hiddenId: string; hiddenAt: Date }
   | { outcome: "not_found" }
   | { outcome: "already_hidden" };
 
@@ -184,9 +178,10 @@ export interface ConversationHidingStore {
 
   /** The requests that wait, oldest first. */
   requests(workspaceId: string): Promise<HideRequestRow[]>;
+  /** False when it no longer waits. */
   refuse(
     input: Omit<HidingAct, "viewer" | "all"> & { requestId: string },
-  ): Promise<{ requestedByUserId: string } | null>;
+  ): Promise<boolean>;
   toldOf(
     input: Omit<HidingReader, "all"> & { ref: HidingRef },
   ): Promise<HidingTold>;
