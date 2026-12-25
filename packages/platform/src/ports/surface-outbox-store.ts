@@ -10,6 +10,7 @@ import type {
   PendingQuestion,
   PermissionClassifier,
   SessionRefusedLimit,
+  SessionStatus,
   SlackMirrorCorrelationId,
   SlackNoticeVersion,
   TaskProposalId,
@@ -938,16 +939,14 @@ export type SurfaceOutboxSettle =
   | { status: "uncertain"; errorCode: string }
   | { status: "pending"; retryInMs: number; errorCode: string };
 
-/** One session's state as stored, read for its thread status. */
+/** One session's state, read for its thread status. */
 export type SurfaceThreadStatusFacts = {
   admissionState: AdmissionState;
+  /** As the API reads it, `needs_input` included. */
+  status: SessionStatus;
   executionRevoked: boolean;
   /** A turn whose outcome is unknown: the session waits on recovery. */
   unknownTurn: boolean;
-  /** Pending under the answer path's own rule, parked ones included. */
-  answerableRequest: boolean;
-  runningTurn: boolean;
-  queuedTurn: boolean;
   /** Push intents still waiting and pull request stages still open. */
   actionStages: {
     kind: "push_intent" | "pull_request";
