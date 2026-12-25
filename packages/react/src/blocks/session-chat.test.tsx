@@ -567,21 +567,35 @@ describe("chatItems for background work stopped while idle", () => {
   });
 });
 
-test("a session held after repeated server shutdowns says so as a notice line", () => {
+test.each([
+  [
+    "held after repeated server shutdowns",
+    { subtype: "turn_drain_held" },
+    "session.event.drainHeld",
+  ],
+  [
+    "started on a new workspace, its last one gone,",
+    { subtype: "workspace_started_over" },
+    "session.event.workspaceStartedOver",
+  ],
+  [
+    "started on a new workspace, its checkpoint damaged,",
+    { subtype: "workspace_started_over", checkpoint_damaged: true },
+    "session.event.workspaceStartedOver.damaged",
+  ],
+])("a session %s says so as a notice line", (_, said, text) => {
   expect(
     chatItems(
       [
         frame("5", "1", "1", {
           event: "system",
-          data: { type: "system", subtype: "turn_drain_held" },
+          data: { type: "system", ...said },
         }),
       ],
       [],
       (part) => part.key,
     ),
-  ).toMatchObject([
-    { kind: "notice", id: "5", text: "session.event.drainHeld" },
-  ]);
+  ).toMatchObject([{ kind: "notice", id: "5", text }]);
 });
 
 describe("chatItems for a turn's wait on an answer", () => {

@@ -361,7 +361,7 @@ describe("the agents now", () => {
         id: executionId,
         sessionId: id,
         backend: "local_docker",
-        generation: 0,
+        generation: 1,
         desiredState: "stopped",
         observedState: "stopped",
       });

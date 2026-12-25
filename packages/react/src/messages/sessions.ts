@@ -9,6 +9,11 @@ import {
   budgetRefusalsJa,
   budgetRefusalsKo,
 } from "./budget-refusals.ts";
+import {
+  lostBranchesEn,
+  lostBranchesJa,
+  lostBranchesKo,
+} from "./lost-branches.ts";
 import { remindersEn, remindersJa, remindersKo } from "./reminders.ts";
 import {
   repositoryConfigEn,
@@ -455,9 +460,18 @@ export const sessionsKo = {
   "session.event.workspacePathsNotRestoredUnnamed.one":
     "저장 지점에서 작업 공간을 되살리면서 .gitignore로 빠진 경로는 되살리지 않았습니다. 필요하면 다시 만들어야 합니다: 보일 수 없는 이름의 파일 {count}개",
   "session.event.workspaceBaseMissing":
-    "세션이 시작한 커밋이 저장소에서 사라져 브랜치의 지금 코드에 바꾼 것을 합쳤습니다. 충돌 {conflicts}곳, 브랜치의 것을 둔 파일 {kept}개입니다.",
+    "세션이 시작한 커밋이 저장소에서 사라져 브랜치의 지금 코드에 바꾼 것을 합쳤습니다. 충돌 {conflicts}곳, 브랜치의 것을 둔 파일 {kept}개, 지금 브랜치에 없어 커밋하지 않은 변경이 된 커밋 {commits}개입니다. 옮기지 않은 것은 다른 브랜치 {branches}개, stash {stashes}개입니다.",
+  ...lostBranchesKo,
+  "session.event.workspaceStartedOver":
+    "마지막 작업 폴더가 남아 있지 않고 되살릴 저장 지점도 없어 새 작업 폴더에서 시작했습니다. 전에 만든 파일이 필요하면 다시 만들어야 합니다.",
+  "session.event.workspaceStartedOver.damaged":
+    "마지막 작업 폴더가 남아 있지 않고 저장 지점은 손상되어 되살리지 못했습니다. 새 작업 폴더에서 시작했습니다. 전에 만든 파일이 필요하면 다시 만들어야 합니다.",
   "session.event.workspaceStashNotRestored":
     "저장 지점에 싣지 못한 stash {count}개는 되살리지 못했습니다. .gitignore로 빠지는 파일이 든 것 {ignored}개, 크기 한도 때문에 뺀 것 {overLimit}개, git이 받지 않은 것 {skipped}개입니다. 필요하면 다시 만들어야 합니다.",
+  "session.event.unsavedWorkDropped":
+    "저장이 계속 실패해서 이 작업을 멈춰 두었습니다. 다시 말을 걸면 마지막으로 저장한 때({savedAt})부터 이어 갑니다. 그 뒤에 바꾼 파일과 커밋, 나눈 이야기는 에이전트에게 남아 있지 않습니다. 이미 GitHub에 올린 것은 그대로 있습니다.",
+  "session.event.unsavedWorkDropped.neverSaved":
+    "저장이 계속 실패해서 이 작업을 멈춰 두었습니다. 저장된 것이 없어서, 다시 말을 걸면 새로 시작합니다. 하던 작업은 기억하지 못하고, 바꾼 파일은 남아 있지 않을 수 있습니다. 이미 GitHub에 올린 것은 그대로 있습니다.",
   "session.event.phase.interrupting": "멈추는 중",
   "session.event.phase.engine_stopped": "엔진이 멈춤",
   "session.event.approvalCheckpointFailed.capture_failed":
@@ -944,9 +958,18 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.event.workspacePathsNotRestoredUnnamed.one":
     "The workspace was restored from its checkpoint without the paths .gitignore leaves out. Make them again if they are needed: {count} file with a name that cannot be shown",
   "session.event.workspaceBaseMissing":
-    "The commit the session started from is gone from the repository, so its changes were merged onto the branch as it is now. Conflicts: {conflicts}. Files kept as the branch has them: {kept}.",
+    "The commit the session started from is gone from the repository, so its changes were merged onto the branch as it is now. Conflicts: {conflicts}. Files kept as the branch has them: {kept}. Commits not on the branch now, left as uncommitted changes: {commits}. Not carried: other branches {branches}, stash entries {stashes}.",
+  ...lostBranchesEn,
+  "session.event.workspaceStartedOver":
+    "The last workspace is gone and there was no checkpoint to bring it back from, so the session started on a new one. Make earlier files again if they are needed.",
+  "session.event.workspaceStartedOver.damaged":
+    "The last workspace is gone and its checkpoint is damaged and could not be brought back, so the session started on a new one. Make earlier files again if they are needed.",
   "session.event.workspaceStashNotRestored":
     "{count} stash entries the checkpoint did not carry could not be brought back: {ignored} hold files .gitignore leaves out, {overLimit} were left out to keep the checkpoint under its size limit, {skipped} were refused by git. Make them again if they are needed.",
+  "session.event.unsavedWorkDropped":
+    "This work was stopped because it kept failing to save. Send a message and it goes on from the last save ({savedAt}). The agent no longer has the files and commits changed or the conversation held after that. What was already pushed to GitHub is still there.",
+  "session.event.unsavedWorkDropped.neverSaved":
+    "This work was stopped because it kept failing to save. Nothing was saved, so your next message makes a new start. The agent won't remember what it was doing, and the files it changed may be gone. What was already pushed to GitHub is still there.",
   "session.event.phase.interrupting": "Stopping",
   "session.event.phase.engine_stopped": "Engine stopped",
   "session.event.approvalCheckpointFailed.capture_failed":
@@ -1422,9 +1445,18 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.event.workspacePathsNotRestoredUnnamed.one":
     "保存ポイントから作業スペースを戻す際、.gitignore で除外されたパスは戻していません。必要なら作り直してください: 表示できない名前のファイル {count} 件",
   "session.event.workspaceBaseMissing":
-    "セッションが始まったコミットがリポジトリになくなったため、ブランチの今のコードに変更を合わせました。競合 {conflicts} か所、ブランチの内容のままのファイル {kept} 件です。",
+    "セッションが始まったコミットがリポジトリになくなったため、ブランチの今のコードに変更を合わせました。競合 {conflicts} か所、ブランチの内容のままのファイル {kept} 件、今のブランチにないため未コミットの変更になったコミット {commits} 件です。移していないのは、他のブランチ {branches} 件と stash {stashes} 件です。",
+  ...lostBranchesJa,
+  "session.event.workspaceStartedOver":
+    "最後の作業スペースが残っておらず、戻せる保存ポイントもないため、新しい作業スペースで始めました。前に作ったファイルが必要なら作り直してください。",
+  "session.event.workspaceStartedOver.damaged":
+    "最後の作業スペースが残っておらず、保存ポイントは破損していて戻せなかったため、新しい作業スペースで始めました。前に作ったファイルが必要なら作り直してください。",
   "session.event.workspaceStashNotRestored":
     "保存ポイントに載せられなかった stash {count} 件は戻せていません。.gitignore で除外されるファイルを含むもの {ignored} 件、サイズ上限のため外したもの {overLimit} 件、git が受け付けなかったもの {skipped} 件です。必要なら作り直してください。",
+  "session.event.unsavedWorkDropped":
+    "保存に失敗し続けたため、この作業を止めました。もう一度話しかけると、最後に保存した時点（{savedAt}）から続けます。その後に変更したファイルとコミット、やり取りした内容はエージェントに残っていません。すでに GitHub に push したものはそのまま残っています。",
+  "session.event.unsavedWorkDropped.neverSaved":
+    "保存に失敗し続けたため、この作業を止めました。保存されたものがないため、もう一度話しかけると新しく始めます。これまでの作業は覚えておらず、変更したファイルは残っていないことがあります。すでに GitHub に push したものはそのまま残っています。",
   "session.event.phase.interrupting": "停止中",
   "session.event.phase.engine_stopped": "エンジン停止",
   "session.event.approvalCheckpointFailed.capture_failed":

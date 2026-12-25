@@ -4,7 +4,7 @@ import { messageOf } from "./message-of.ts";
 
 /** Where an exchange went, and whose attempt it was. */
 export type AccessKey = {
-  /** The request's `egress_report` token; only its digest is kept. */
+  /** The request's egress trace ID; only its digest is kept. */
   token: string;
   host: string;
   port: number;

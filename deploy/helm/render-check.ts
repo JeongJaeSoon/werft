@@ -163,7 +163,7 @@ const DIGEST_REF = /^[^@\s]+@sha256:[0-9a-f]{64}$/;
 const CUT_TURN_RETRY_SINCE = "cut-turn-retry-since";
 const ISOLATION_CHECK_VM = "isolation-check-vm";
 const SCHEDULER_RULES = {
-  pods: ["create", "delete", "get", "list"],
+  pods: ["create", "delete", "get", "list", "patch"],
   "pods/log": ["get"],
   secrets: ["create", "delete", "get", "list"],
   persistentvolumeclaims: ["create", "delete", "get", "list"],

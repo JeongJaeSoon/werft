@@ -1,6 +1,6 @@
 {
-  "id": "aebcff78-2fe9-40c1-82c6-2a599bb4ab48",
-  "prevId": "109d650f-13a5-414e-b2d3-5764f93d89b3",
+  "id": "b9e67a43-3ff6-48ca-b8a3-469a6d219e9e",
+  "prevId": "e931dc3e-eb98-46fd-81af-23f43691c3f3",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -10752,6 +10752,12 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
+        },
+        "undated_changes": {
+          "name": "undated_changes",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -18980,6 +18986,13 @@
           "type": "jsonb",
           "primaryKey": false,
           "notNull": false
+        },
+        "unread_targets": {
+          "name": "unread_targets",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
         }
       },
       "indexes": {
@@ -19636,6 +19649,12 @@
         "promoted_at": {
           "name": "promoted_at",
           "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "remote_base_commit": {
+          "name": "remote_base_commit",
+          "type": "text",
           "primaryKey": false,
           "notNull": false
         }
@@ -22040,6 +22059,31 @@
           "type": "text[]",
           "primaryKey": false,
           "notNull": false
+        },
+        "workspace_away_attempt_id": {
+          "name": "workspace_away_attempt_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "unsaved_turn_sequence": {
+          "name": "unsaved_turn_sequence",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "unsaved_told_at": {
+          "name": "unsaved_told_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "restore_success_count": {
+          "name": "restore_success_count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
         }
       },
       "indexes": {
@@ -25728,6 +25772,13 @@
           "type": "bigint",
           "primaryKey": false,
           "notNull": false
+        },
+        "sets_attached_environment": {
+          "name": "sets_attached_environment",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         }
       },
       "indexes": {
@@ -27587,7 +27638,7 @@
           "name": "session_id",
           "type": "uuid",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
         "backend": {
           "name": "backend",
@@ -27702,7 +27753,12 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "executions_session_generation_check": {
+          "name": "executions_session_generation_check",
+          "value": "(\"executions\".\"session_id\" IS NULL) = (\"executions\".\"generation\" = 0)"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.installation_component_addresses": {
@@ -29252,6 +29308,19 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
+        },
+        "warm": {
+          "name": "warm",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "warm_first_polled_at": {
+          "name": "warm_first_polled_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -29344,6 +29413,22 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "worker_launches_released_idx": {
+          "name": "worker_launches_released_idx",
+          "columns": [
+            {
+              "expression": "slot_released_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"worker_launches\".\"slot_released_at\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
@@ -29422,6 +29507,10 @@
         "worker_launches_runtime_check": {
           "name": "worker_launches_runtime_check",
           "value": "\"worker_launches\".\"runtime\" IS NULL OR \"worker_launches\".\"runtime\" IN ('default', 'standard', 'highest')"
+        },
+        "worker_launches_warm_generation_check": {
+          "name": "worker_launches_warm_generation_check",
+          "value": "\"worker_launches\".\"generation\" >= 0 AND ((\"worker_launches\".\"session_id\" IS NOT NULL AND \"worker_launches\".\"generation\" > 0) OR (\"worker_launches\".\"session_id\" IS NULL AND ((\"worker_launches\".\"generation\" = 0) = \"worker_launches\".\"warm\")))"
         }
       },
       "isRLSEnabled": false
@@ -37396,6 +37485,100 @@
         "deletion_replay_single_row_check": {
           "name": "deletion_replay_single_row_check",
           "value": "\"deletion_replay\".\"id\""
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.look_around_marks": {
+      "name": "look_around_marks",
+      "schema": "",
+      "columns": {
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "repository_id": {
+          "name": "repository_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "mark": {
+          "name": "mark",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "asked_at": {
+          "name": "asked_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "read_at": {
+          "name": "read_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "look_around_marks_workspace_id_workspaces_id_fk": {
+          "name": "look_around_marks_workspace_id_workspaces_id_fk",
+          "tableFrom": "look_around_marks",
+          "tableTo": "workspaces",
+          "columnsFrom": [
+            "workspace_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "look_around_marks_repository_id_catalog_repositories_id_fk": {
+          "name": "look_around_marks_repository_id_catalog_repositories_id_fk",
+          "tableFrom": "look_around_marks",
+          "tableTo": "catalog_repositories",
+          "columnsFrom": [
+            "repository_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "look_around_marks_pkey": {
+          "name": "look_around_marks_pkey",
+          "columns": [
+            "workspace_id",
+            "repository_id",
+            "kind"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "look_around_marks_kind_check": {
+          "name": "look_around_marks_kind_check",
+          "value": "\"look_around_marks\".\"kind\" IN ('code', 'issues', 'ci')"
+        },
+        "look_around_marks_read_check": {
+          "name": "look_around_marks_read_check",
+          "value": "\"look_around_marks\".\"mark\" IS NULL OR \"look_around_marks\".\"read_at\" IS NOT NULL"
         }
       },
       "isRLSEnabled": false

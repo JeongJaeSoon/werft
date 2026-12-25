@@ -104,6 +104,7 @@ export * from "./surface/checkpoint-fallback-notice.ts";
 export * from "./surface/checkpoint-storage-limit-notice.ts";
 export * from "./surface/checkpoint-unrestored-notice.ts";
 export * from "./surface/unsaved-drain-notice.ts";
+export * from "./surface/unsaved-work-notice.ts";
 export * from "./surface/runtime-retired-notice.ts";
 export * from "./surface/uninstall-deadline.ts";
 export * from "./surface/release-unapplied-notice.ts";
@@ -210,9 +211,12 @@ export * from "./inbound/ports/inbound-event-store.ts";
 export * from "./routines/look-around-channel-reads.ts";
 export * from "./routines/look-around-channels.ts";
 export * from "./routines/ports/look-around-channel-store.ts";
+export * from "./routines/look-around-marks.ts";
+export * from "./routines/ports/look-around-mark-store.ts";
 export type { LookAroundProposalStanding } from "./routines/look-around-rules.ts";
 export * from "./routines/look-around-stop.ts";
 export * from "./routines/ports/look-around-stop-store.ts";
+export * from "./routines/look-around-target-change.ts";
 export * from "./routines/look-around-target-check.ts";
 export * from "./routines/look-around-targets.ts";
 export * from "./routines/look-around-watch.ts";
@@ -268,6 +272,7 @@ export * from "./action/ports/push-intents.ts";
 export * from "./action/ports/push-requests.ts";
 export * from "./sessions/ports/repository-attachments.ts";
 export * from "./scheduler/ports/scheduler-store.ts";
+export * from "./scheduler/ports/warm-launch-store.ts";
 export * from "./secrets/ports/secret-store.ts";
 export * from "./action/ports/commit-attributions.ts";
 export * from "./action/ports/session-attribution.ts";
@@ -457,6 +462,7 @@ export * from "./workers/worker-gateway.ts";
 export * from "./workers/worker-gateway-lease.ts";
 export type { WorkspaceSeal } from "./workers/worker-report-calls.ts";
 export { restorePlanOnWire } from "./workers/restore-plan-wire.ts";
+export * from "./workers/unsaved-rules.ts";
 export type {
   EgressAccess,
   EgressGrant,

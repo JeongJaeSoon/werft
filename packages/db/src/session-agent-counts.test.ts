@@ -110,7 +110,7 @@ async function asking(sessionId: string) {
     id: executionId,
     sessionId,
     backend: "local_docker",
-    generation: 0,
+    generation: 1,
     desiredState: "stopped",
     observedState: "stopped",
   });

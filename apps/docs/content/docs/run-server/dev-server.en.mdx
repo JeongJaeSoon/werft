@@ -62,13 +62,13 @@ You are good when `api`, `scheduler`, and `reconciler` are running and `/readyz`
 API=http://127.0.0.1:3000
 KEY=$(scripts/local.sh demo-key \
   --scopes sessions:read,sessions:write,sessions:approve,sessions:control,sessions:recover)
-echo "${KEY:0:4}…"
+echo "${KEY:0:6}…"
 ```
 
 ```text
 key_id …
 expires_at …
-csp_…
+werft_…
 ```
 
 `demo-key` uses the web sign-in session of the demo owner that `up` created to call `POST /v1/api-keys`, and issues that owner a personal key. `key_id` and the expiry go to stderr, and the key itself is printed to stdout only once. You cannot see it again, so keep it only in a variable. Sessions created with this key belong to the demo owner. `scripts/local.sh demo-agent release-notes` prints the ID of the demo agent to create sessions with. Scopes are described in [API key](/api-keys).

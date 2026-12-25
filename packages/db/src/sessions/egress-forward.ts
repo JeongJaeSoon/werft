@@ -32,7 +32,7 @@ import {
 import { agentIdOfRelease } from "../agents/index.ts";
 import { DB_NOW } from "../db-clock.ts";
 import { agentApiConnectionFields } from "../extensions/index.ts";
-import { sessionLendsGitHub } from "../github/index.ts";
+import { attemptReadsOnly, sessionLendsGitHub } from "../github/index.ts";
 import type { Database } from "../queries.ts";
 import {
   agents,
@@ -201,7 +201,7 @@ async function findForEntryRules(
 
 /**
  * The egress proxy's question about one destination, read and never locked:
- * the attempt behind the `egress_report` token must hold its session as an
+ * the attempt behind the egress trace ID must hold its session as an
  * egress refusal's does, and an allow is placed on its workspace or its
  * agent, the agent's own first, with no block placed there. An entry taken
  * away is seen by the next question.
@@ -210,7 +210,14 @@ export function createPostgresEgressForwardRead(
   db: Database,
 ): EgressForwardRead {
   return {
-    async find({ tokenHash, host, port, entryRules, apiConnections }) {
+    async find({
+      tokenHash,
+      host,
+      port,
+      entryRules,
+      apiConnections,
+      readsOnly,
+    }) {
       const [token] = await db
         .select({
           live: sql<boolean>`${isNull(workerCredentials.revokedAt)} AND ${gt(workerCredentials.expiresAt, DB_NOW)}`,
@@ -254,11 +261,18 @@ export function createPostgresEgressForwardRead(
       if (token.workspaceId === null) return { outcome: "unlisted" };
       const agentId = token.agentId;
       const workspaceId = token.workspaceId;
+      const onlyReads = async () =>
+        agentId !== null &&
+        (await attemptReadsOnly(db, {
+          sessionId: token.sessionId,
+          attemptId: token.attemptId,
+          agentId,
+        }));
       // Only a proxy that holds methods can keep an address read-only, so an
       // older one is never told public web read's addresses, nor a
       // connection's.
       if (entryRules) {
-        return findForEntryRules(db, {
+        const found = await findForEntryRules(db, {
           workspaceId,
           sessionId: token.sessionId,
           agentId,
@@ -267,6 +281,10 @@ export function createPostgresEgressForwardRead(
           apiConnections: apiConnections === true,
           publicWebRead: token.publicWebRead,
         });
+        if (found.outcome !== "listed" || !(await onlyReads())) return found;
+        return readsOnly
+          ? { ...found, readsOnly: true }
+          : { outcome: "unlisted" };
       }
       // A wildcard row opens every name under it, as its own row would.
       const opening = egressHostsOpening(host);
@@ -332,7 +350,7 @@ export function createPostgresEgressForwardRead(
         );
       const [row] = rows;
       const own = rows.find((one) => one.host === host);
-      return row === undefined
+      return row === undefined || (await onlyReads())
         ? { outcome: "unlisted" }
         : {
             outcome: "listed",

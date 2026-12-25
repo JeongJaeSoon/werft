@@ -4992,6 +4992,9 @@
             "minimum": 268435456,
             "maximum": 1099511627776
           },
+          "checkpoint_light_write_enabled": {
+            "type": "boolean"
+          },
           "pending_request_park_after_sec": {
             "type": "integer",
             "minimum": 1,
@@ -5037,6 +5040,11 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 86400
+          },
+          "warm_seats": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
           },
           "queue_long_turn_sec": {
             "type": "integer",
@@ -30722,6 +30730,30 @@
             ],
             "additionalProperties": false
           },
+          "checkpoint_light_write_enabled": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "boolean"
+              },
+              "default": {
+                "type": "boolean"
+              },
+              "saved": {
+                "type": "boolean"
+              },
+              "blocked": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "value",
+              "default",
+              "saved",
+              "blocked"
+            ],
+            "additionalProperties": false
+          },
           "pending_request_park_after_sec": {
             "type": "object",
             "properties": {
@@ -30978,6 +31010,34 @@
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 86400
+              },
+              "saved": {
+                "type": "boolean"
+              },
+              "blocked": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "value",
+              "default",
+              "saved",
+              "blocked"
+            ],
+            "additionalProperties": false
+          },
+          "warm_seats": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 100
+              },
+              "default": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 100
               },
               "saved": {
                 "type": "boolean"
@@ -31695,6 +31755,7 @@
           "workspace_detached_ttl_sec",
           "workspace_gc_min_age_sec",
           "checkpoint_workspace_limit_bytes",
+          "checkpoint_light_write_enabled",
           "pending_request_park_after_sec",
           "parked_request_ttl_sec",
           "slack_events_global_per_minute",
@@ -31705,6 +31766,7 @@
           "turn_stall_after_sec",
           "queue_owner_share_percent",
           "queue_slot_hold_sec",
+          "warm_seats",
           "queue_long_turn_sec",
           "queue_long_session_sec",
           "turn_yield_enabled",
@@ -32262,6 +32324,30 @@
             ],
             "additionalProperties": false
           },
+          "checkpoint_light_write_enabled": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "boolean"
+              },
+              "default": {
+                "type": "boolean"
+              },
+              "saved": {
+                "type": "boolean"
+              },
+              "blocked": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "value",
+              "default",
+              "saved",
+              "blocked"
+            ],
+            "additionalProperties": false
+          },
           "pending_request_park_after_sec": {
             "type": "object",
             "properties": {
@@ -32518,6 +32604,34 @@
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 86400
+              },
+              "saved": {
+                "type": "boolean"
+              },
+              "blocked": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "value",
+              "default",
+              "saved",
+              "blocked"
+            ],
+            "additionalProperties": false
+          },
+          "warm_seats": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 100
+              },
+              "default": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 100
               },
               "saved": {
                 "type": "boolean"
@@ -33240,6 +33354,7 @@
           "workspace_detached_ttl_sec",
           "workspace_gc_min_age_sec",
           "checkpoint_workspace_limit_bytes",
+          "checkpoint_light_write_enabled",
           "pending_request_park_after_sec",
           "parked_request_ttl_sec",
           "slack_events_global_per_minute",
@@ -33250,6 +33365,7 @@
           "turn_stall_after_sec",
           "queue_owner_share_percent",
           "queue_slot_hold_sec",
+          "warm_seats",
           "queue_long_turn_sec",
           "queue_long_session_sec",
           "turn_yield_enabled",
@@ -81312,6 +81428,12 @@
                           "type": "integer",
                           "minimum": 0,
                           "maximum": 9007199254740991
+                        },
+                        "unread": {
+                          "description": "Not a proposal: the issues and pull requests the run did not propose again because Werft could not read from GitHub whether they changed since their last proposal. The next run looks at them again. Absent from a server older than the field.",
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
                         }
                       },
                       "required": [
@@ -107218,6 +107340,12 @@
                     "saved": false,
                     "blocked": false
                   },
+                  "checkpoint_light_write_enabled": {
+                    "value": false,
+                    "default": false,
+                    "saved": false,
+                    "blocked": false
+                  },
                   "pending_request_park_after_sec": {
                     "value": 300,
                     "default": 300,
@@ -107275,6 +107403,12 @@
                   "queue_slot_hold_sec": {
                     "value": 120,
                     "default": 120,
+                    "saved": false,
+                    "blocked": false
+                  },
+                  "warm_seats": {
+                    "value": 0,
+                    "default": 0,
                     "saved": false,
                     "blocked": false
                   },
@@ -107682,6 +107816,12 @@
                     "saved": false,
                     "blocked": false
                   },
+                  "checkpoint_light_write_enabled": {
+                    "value": false,
+                    "default": false,
+                    "saved": false,
+                    "blocked": false
+                  },
                   "pending_request_park_after_sec": {
                     "value": 300,
                     "default": 300,
@@ -107739,6 +107879,12 @@
                   "queue_slot_hold_sec": {
                     "value": 120,
                     "default": 120,
+                    "saved": false,
+                    "blocked": false
+                  },
+                  "warm_seats": {
+                    "value": 0,
+                    "default": 0,
                     "saved": false,
                     "blocked": false
                   },

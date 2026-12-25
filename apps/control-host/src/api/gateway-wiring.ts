@@ -1,4 +1,5 @@
 import {
+  attachedRepositoryEnvironment,
   createPostgresImagePackages,
   createPostgresWorkerStartups,
   type Database,
@@ -32,12 +33,19 @@ export function egressTrustSource(
   };
 }
 
-/** The stores behind what a worker reports: packages, startup, volume seal. */
+/**
+ * The stores behind what a worker reports (packages, startup, volume seal) and
+ * asks for (the values of an attached repository).
+ */
 export function workerReportStores(
   db: Database,
   logger: StructuredLogger,
-): Pick<GatewayDeps, "imagePackages" | "startups" | "workspaceStamps"> {
+): Pick<
+  GatewayDeps,
+  "attachedEnvironment" | "imagePackages" | "startups" | "workspaceStamps"
+> {
   return {
+    attachedEnvironment: (fence) => attachedRepositoryEnvironment(db, fence),
     imagePackages: { store: createPostgresImagePackages(db), logger },
     startups: { store: createPostgresWorkerStartups(db), logger },
     workspaceStamps: (fence, seal) => sealWorkspaceStamp(db, fence, seal),

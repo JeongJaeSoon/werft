@@ -9970,6 +9970,7 @@ export interface components {
             workspace_detached_ttl_sec?: number;
             workspace_gc_min_age_sec?: number;
             checkpoint_workspace_limit_bytes?: number;
+            checkpoint_light_write_enabled?: boolean;
             pending_request_park_after_sec?: number;
             parked_request_ttl_sec?: number;
             slack_events_global_per_minute?: number;
@@ -9980,6 +9981,7 @@ export interface components {
             turn_stall_after_sec?: number;
             queue_owner_share_percent?: number;
             queue_slot_hold_sec?: number;
+            warm_seats?: number;
             queue_long_turn_sec?: number;
             queue_long_session_sec?: number;
             turn_yield_enabled?: boolean;
@@ -15364,6 +15366,12 @@ export interface components {
                 saved: boolean;
                 blocked: boolean;
             };
+            checkpoint_light_write_enabled: {
+                value: boolean;
+                default: boolean;
+                saved: boolean;
+                blocked: boolean;
+            };
             pending_request_park_after_sec: {
                 value: number;
                 default: number;
@@ -15419,6 +15427,12 @@ export interface components {
                 blocked: boolean;
             };
             queue_slot_hold_sec: {
+                value: number;
+                default: number;
+                saved: boolean;
+                blocked: boolean;
+            };
+            warm_seats: {
                 value: number;
                 default: number;
                 saved: boolean;
@@ -15678,6 +15692,12 @@ export interface components {
                 saved: boolean;
                 blocked: boolean;
             };
+            checkpoint_light_write_enabled: {
+                value: boolean;
+                default: boolean;
+                saved: boolean;
+                blocked: boolean;
+            };
             pending_request_park_after_sec: {
                 value: number;
                 default: number;
@@ -15733,6 +15753,12 @@ export interface components {
                 blocked: boolean;
             };
             queue_slot_hold_sec: {
+                value: number;
+                default: number;
+                saved: boolean;
+                blocked: boolean;
+            };
+            warm_seats: {
                 value: number;
                 default: number;
                 saved: boolean;
@@ -25241,6 +25267,8 @@ export interface components {
                     unposted_sharing_unconfirmed: number;
                     /** @description Those of `unposted` Slack did not take: withdrawn, so a later run may propose the same thing again. Absent from a server older than the field. */
                     unposted_refused?: number;
+                    /** @description Not a proposal: the issues and pull requests the run did not propose again because Werft could not read from GitHub whether they changed since their last proposal. The next run looks at them again. Absent from a server older than the field. */
+                    unread?: number;
                 } | null;
                 channels?: {
                     channel_id: string;
@@ -37340,6 +37368,12 @@ export interface operations {
                      *         "saved": false,
                      *         "blocked": false
                      *       },
+                     *       "checkpoint_light_write_enabled": {
+                     *         "value": false,
+                     *         "default": false,
+                     *         "saved": false,
+                     *         "blocked": false
+                     *       },
                      *       "pending_request_park_after_sec": {
                      *         "value": 300,
                      *         "default": 300,
@@ -37397,6 +37431,12 @@ export interface operations {
                      *       "queue_slot_hold_sec": {
                      *         "value": 120,
                      *         "default": 120,
+                     *         "saved": false,
+                     *         "blocked": false
+                     *       },
+                     *       "warm_seats": {
+                     *         "value": 0,
+                     *         "default": 0,
                      *         "saved": false,
                      *         "blocked": false
                      *       },
@@ -37718,6 +37758,12 @@ export interface operations {
                      *         "saved": false,
                      *         "blocked": false
                      *       },
+                     *       "checkpoint_light_write_enabled": {
+                     *         "value": false,
+                     *         "default": false,
+                     *         "saved": false,
+                     *         "blocked": false
+                     *       },
                      *       "pending_request_park_after_sec": {
                      *         "value": 300,
                      *         "default": 300,
@@ -37775,6 +37821,12 @@ export interface operations {
                      *       "queue_slot_hold_sec": {
                      *         "value": 120,
                      *         "default": 120,
+                     *         "saved": false,
+                     *         "blocked": false
+                     *       },
+                     *       "warm_seats": {
+                     *         "value": 0,
+                     *         "default": 0,
                      *         "saved": false,
                      *         "blocked": false
                      *       },

@@ -175,6 +175,16 @@ function sourceOver(memory: ReturnType<typeof memoryStore>) {
 }
 
 describe("createInstallationConfigSource", () => {
+  // What a rollback leaves: a row of a key the older release does not have.
+  test("a saved key this build does not know is passed over", async () => {
+    const { source, warnings } = sourceOver(
+      memoryStore({ a_later_switch_enabled: true }),
+    );
+    expect(await source.get("pending_request_ttl_sec")).toBe(1800);
+    expect(await source.view()).not.toHaveProperty("a_later_switch_enabled");
+    expect(warnings).toEqual([]);
+  });
+
   test("nothing saved is the default", async () => {
     const { source } = sourceOver(memoryStore());
     expect(await source.get("pending_request_ttl_sec")).toBe(1800);

@@ -19,7 +19,8 @@ export type SettingApplies = (typeof SETTING_APPLIES_VALUES)[number];
 export const SETTING_STAYS_VALUES = [
   // A key, a token, a sign-in, a private key.
   "secret",
-  // It names this installation's address, or an app registered for it.
+  // It names this installation's address, or an app registered for it, or
+  // hangs on the releases this installation ran and may go back to.
   "this_installation",
   // It names people, teams or agents another installation may not have.
   "people_agents",

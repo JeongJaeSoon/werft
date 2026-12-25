@@ -35,6 +35,7 @@ const options = {
   shell: true,
   reportsResults: true,
   workerTakesValues: true,
+  workerSetsAttached: false,
 };
 const web = source("web", true);
 const api = source("api");
@@ -139,6 +140,37 @@ test("the attachment only gets its own start commands and scoped values", () => 
   expect(handover.instructions).not.toContain("from-file");
   expect(handover.environment).toEqual([]);
   expect(handover.deliveries).toHaveLength(1);
+});
+
+test("a worker that sets an attached repository's values has only their names in the text", () => {
+  const to = { kind: "attachment" as const, repositoryId: "api" };
+  const text = repositoryHandover([web, api], {
+    ...options,
+    workerSetsAttached: true,
+    destination: to,
+  }).instructions;
+  expect(text).toContain(
+    'while the branch checked out in the workspace follows "api": ["MODE"].',
+  );
+  // What it is not set for, so that the model does not count on it there.
+  expect(text).toContain("such as PATH, keeps its value");
+  expect(text).toContain("`git switch -c <branch> api/<branch>`");
+  expect(text).toContain("it gets the values the session started with");
+  expect(text).toContain("install-api");
+  expect(text).not.toContain('"MODE":"api"');
+  // Its first turn is told of two repositories that disagree as before.
+  expect(
+    repositoryHandover([web, api], { ...options, workerSetsAttached: true }),
+  ).toEqual(repositoryHandover([web, api], options));
+  // Nothing to set, nothing said about it.
+  const bare = { ...api, config: { ...api.config, env: {} } };
+  expect(
+    repositoryHandover([bare], {
+      ...options,
+      workerSetsAttached: true,
+      destination: to,
+    }).instructions,
+  ).not.toContain("environment variables");
 });
 
 test("the repository's words sit between marks that say whose they are", () => {

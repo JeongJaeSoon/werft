@@ -45,6 +45,8 @@ export const CHECKPOINT_WORKSPACE_LIMIT_BYTES_MAX = 1024 ** 4;
 export const QUEUE_OWNER_SHARE_PERCENT_DEFAULT = 10;
 /** Seconds a session keeps its slot before it competes for it again. */
 export const QUEUE_SLOT_HOLD_SEC_DEFAULT = 120;
+/** Each one holds a worker's memory on a node while no session uses it. */
+export const WARM_SEATS_MAX = 100;
 /** Seconds a turn is open before it is long work. */
 export const QUEUE_LONG_TURN_SEC_DEFAULT = 300;
 /** Read by nothing; kept with its key for two releases. */
@@ -341,6 +343,21 @@ export const INSTALLATION_CONFIG = installationSettings({
     applies: "next_session",
   },
   /**
+   * Whether a checkpoint leaves out the history the repository has, and
+   * carries the index and stash. Read at each capture. Once on, do not roll
+   * back to a release before this setting: turn it off first, and sessions
+   * saved while it was on may not open on the older release. Turned off, what
+   * was saved while on still restores.
+   */
+  checkpoint_light_write_enabled: {
+    schema: z.boolean(),
+    default: false,
+    applies: "now",
+    // Each installation turns it on once it will not go back to an older
+    // release, which a file from another one cannot know.
+    move: { file: false, why: "this_installation" },
+  },
+  /**
    * A permission or question unanswered this long parks its turn and frees
    * the worker; sooner when every slot is taken and a session waits for
    * one. A session's own `park_after_seconds` only shortens it; one no
@@ -438,6 +455,16 @@ export const INSTALLATION_CONFIG = installationSettings({
   queue_slot_hold_sec: {
     schema: z.number().int().min(0).max(86_400),
     default: QUEUE_SLOT_HOLD_SEC_DEFAULT,
+    applies: "now",
+  },
+  /**
+   * Workers a Kubernetes installation keeps started ahead of any session,
+   * beside its execution slots; a new session takes one instead of waiting
+   * for its own to start. 0 keeps none.
+   */
+  warm_seats: {
+    schema: z.number().int().min(0).max(WARM_SEATS_MAX),
+    default: 0,
     applies: "now",
   },
   /**

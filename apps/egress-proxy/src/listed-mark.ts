@@ -1,6 +1,6 @@
 import { isIP } from "node:net";
 import { withDeadline } from "./deadline.ts";
-import { reportTokenOf } from "./denial-report.ts";
+import { egressTraceIdOf } from "./denial-report.ts";
 import type {
   ForwardAllow,
   ForwardMarked,
@@ -61,7 +61,7 @@ export function createListedMark(options: {
     if (control || forwardAllow === undefined) {
       return { kind: "open", mark: "none" };
     }
-    const token = reportTokenOf(request.proxyAuthorization());
+    const token = egressTraceIdOf(request.proxyAuthorization());
     const destination = { host: request.host, port: request.port };
     let marked: ForwardMarked = "unread";
     // With no peer neither a token nor an address names anyone.

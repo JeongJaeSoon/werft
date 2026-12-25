@@ -10,6 +10,7 @@ import type {
   CheckpointPoint,
   CheckpointPreparation,
   ParkReadiness,
+  RepositoryEnvironment,
   SavedCost,
 } from "@werft-ai/runtime-core";
 
@@ -109,6 +110,8 @@ export type RuntimeHooks = {
     tool: string,
     input: Record<string, unknown>,
   ) => Promise<string | null>;
+  /** What each attached repository's commands may see (`RuntimeStart`). */
+  repositoryEnvironments?: () => Promise<readonly RepositoryEnvironment[]>;
 };
 
 export type DriverMode =

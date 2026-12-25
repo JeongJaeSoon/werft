@@ -24,6 +24,7 @@ import {
   DEFAULT_SURFACE_CEILING,
   DEFAULT_USER_LOCALE,
   formatSurfaceRef,
+  GITHUB_FEATURES_NONE,
   type RoutineLocalTime,
   type RoutineSkipReason,
   type RoutineTimeZone,
@@ -90,6 +91,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import { Pool } from "pg";
 import { installedRuntimeKinds } from "../api/catalog-config.ts";
 import { TEST_RUNTIMES } from "../testing/catalog.ts";
+import { allowRepositories } from "../testing/releases.ts";
 import {
   seedSettings,
   settingsCatalog,
@@ -149,6 +151,12 @@ const SETTINGS = settingsDocument(
     auth:
       kind: api_key
       stored: true
+`,
+  `repositories:
+  notes-repo:
+    url: https://github.com/acme/notes
+    branch: main
+    auth: {kind: github_app}
 `,
 );
 
@@ -1477,6 +1485,81 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
     expect(
       slack.messages.filter((message) => message.threadTs === null).length,
     ).toBe(2);
+  });
+
+  test("a look-around's time is skipped as unchanged while its repository's mark is the one its last run kept; it opens once the mark is another, or could not be read", async () => {
+    const fixture = await agentInSlack();
+    await allowRepositories(db, fixture.workspaceId, ["notes-repo"]);
+    await db.insert(schema.agentGitHubSettings).values({
+      workspaceId: fixture.workspaceId,
+      agentId: fixture.agentId,
+      repositories: ["notes-repo"],
+      pushApproval: false,
+      features: GITHUB_FEATURES_NONE,
+      actionsAllow: [],
+    });
+    const routine = await routineOf(fixture, {
+      kind: "look_around",
+      sources: [{ id: randomUUID(), kind: "code", repositoryId: "notes-repo" }],
+    });
+    const marks = schema.createPostgresLookAroundMarks(db);
+    const code = {
+      workspaceId: fixture.workspaceId,
+      repositoryId: "notes-repo",
+      kind: "code",
+    } as const;
+    expect(await marks.claim(code)).toBe(true);
+    for (const [mark, opens] of [
+      ["one", true],
+      ["one", false],
+      ["one", false],
+      ["two", true],
+      ["two", false],
+      [null, true],
+      ["two", true],
+      ["two", false],
+    ] as const) {
+      await marks.record(code, mark);
+      await dueAgain(routine.id);
+      expect(await pass()).toEqual({
+        ...NOTHING,
+        ...(opens ? { opened: 1, started: 1 } : { skipped: 1 }),
+      });
+      if (!opens) continue;
+      await db.update(schema.turns).set({ status: "completed" });
+      expect(await pass()).toEqual({ ...NOTHING, ended: 1 });
+    }
+    const ran = ["ended" as const, null];
+    const skipped = ["skipped" as const, "unchanged" as const];
+    expect(await stateOf(fixture, routine.id)).toEqual({
+      misses: 0,
+      runs: [ran, skipped, skipped, ran, skipped, ran, ran, skipped],
+    });
+
+    // Saved instructions that differ are looked at once, though nothing
+    // changed; the same ones saved again are not.
+    const save = (instructions: string) =>
+      createPostgresRoutineStore(db).saveInstructionsAudited(
+        fixture.workspaceId,
+        routine.id,
+        instructions,
+        { principal: fixture.owner, receiptId: randomUUID() },
+      );
+    for (const [instructions, opens] of [
+      [INSTRUCTIONS, false],
+      ["look for flaky tests alone", true],
+      ["look for flaky tests alone", false],
+    ] as const) {
+      expect(await save(instructions)).not.toBeNull();
+      await dueAgain(routine.id);
+      expect(await pass()).toEqual({
+        ...NOTHING,
+        ...(opens ? { opened: 1, started: 1 } : { skipped: 1 }),
+      });
+      if (!opens) continue;
+      await db.update(schema.turns).set({ status: "completed" });
+      expect(await pass()).toEqual({ ...NOTHING, ended: 1 });
+    }
   });
 
   test("a run whose turn failed is recorded failed, for that reason, and counts as a miss", async () => {
