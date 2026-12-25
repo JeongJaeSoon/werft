@@ -1,13 +1,19 @@
-import { TURN_CONVERSATION_HIDDEN_REASON } from "@werft-ai/contracts";
-import { type SQL, sql } from "drizzle-orm";
+import {
+  type ConversationInputId,
+  TURN_CONVERSATION_HIDDEN_REASON,
+} from "@werft-ai/contracts";
+import { and, eq, type SQL, sql } from "drizzle-orm";
 import { proposalOfHidden, threadHidden } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
+import { slackOutbox } from "../schema.ts";
 import {
   hideSessions,
   sessionHiddenByAdmin,
   stopJoiningSession,
 } from "../sessions/index.ts";
 import { slackSessionStopParticipation } from "./channel-stop.ts";
+import { closeHeldOfFailedMirror } from "./slack-input-holds.ts";
+import { released } from "./slack-shared.ts";
 
 /**
  * A session that joins a thread an admin hid (made as it was hidden, linked
@@ -56,3 +62,27 @@ export const postOfHidden = (row: SQL): SQL => sql`(
         WHERE p.routine_run_id = split_part(${row}.dedupe_key, ':', 2)::uuid
           AND ${proposalOfHidden()})
       ELSE false END))`;
+
+/**
+ * Ends claimed row `id`, which the caller holds, when an admin hid its work
+ * since it was written: it never goes out. Whether it did.
+ */
+export async function endHiddenPost(
+  tx: Database,
+  id: string,
+): Promise<boolean> {
+  const t = slackOutbox;
+  const [ended] = await tx
+    .update(t)
+    .set({
+      status: "failed",
+      errorCode: TURN_CONVERSATION_HIDDEN_REASON,
+      ...released,
+    })
+    .where(and(eq(t.id, id), postOfHidden(sql.raw('"slack_outbox"'))))
+    .returning({ inputId: t.inputId });
+  if (ended?.inputId) {
+    await closeHeldOfFailedMirror(tx, ended.inputId as ConversationInputId);
+  }
+  return ended !== undefined;
+}

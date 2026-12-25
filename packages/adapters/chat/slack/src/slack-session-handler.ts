@@ -60,7 +60,7 @@ import {
 } from "./slack-decision.ts";
 import { requestTextOf, unescapeSlackText } from "./slack-entities.ts";
 import { SLACK_SEARCH_PASS_FIELD } from "./slack-events-service.ts";
-import { adminHiddenLineKey, tellHiddenWork } from "./slack-hidden-work.ts";
+import { tellHiddenThread } from "./slack-hidden-work.ts";
 import {
   CHANNEL_KIND_OF,
   SLACK_CLOSED_WORK_MENTION_RECHECK_MS,
@@ -1957,51 +1957,20 @@ export function createSlackSessionHandler(
         found.openedByTs === event.ts ? {} : await replyJudgment(),
       );
     }
-    // Before any stop, judgment or turn: a hidden thread hears none. Where an
-    // admin hid it, a person is asked to write in a new one, without why.
-    const adminHiding = await deps.boundReplies.hiddenByAdmin({
-      installationId: agent.installationId,
+    // Before any stop, judgment or turn: a hidden thread hears none.
+    const inHidden = await tellHiddenThread(deps, ids, {
+      ...agent,
+      slackAppId: claim.slackAppId,
+      teamId: claim.teamId,
       channelId: event.channel,
       threadTs,
-    });
-    if (adminHiding !== null) {
-      deps.logger.info("Slack input to a hidden thread", ids);
-      if (fromBot) return;
-      await deps.notices.recordInThread({
-        ...agent,
-        slackAppId: claim.slackAppId,
-        teamId: claim.teamId,
-        channelId: event.channel,
-        threadTs,
-        sessionId: null,
-        sessionLinkId: null,
-        notice: { message: "writeInNewThread" },
-        onceKey: adminHiddenLineKey(adminHiding),
-        readerSlackUserId: event.user,
-      });
-      return;
-    }
-    const hidden = await deps.boundReplies.hiddenWork(
-      agent.installationId,
       surfaceRef,
-    );
-    if (hidden !== null) {
-      deps.logger.info("Slack input to hidden work", ids);
-      await tellHiddenWork(deps, {
-        ...agent,
-        hidden,
-        slackAppId: claim.slackAppId,
-        teamId: claim.teamId,
-        channelId: event.channel,
-        threadTs,
-        surfaceRef,
-        ts: event.ts,
-        batchTs: (batch?.posts ?? []).map((p) => p.ts),
-        slackUserId: event.user,
-        fromBot,
-      });
-      return;
-    }
+      ts: event.ts,
+      batchTs: (batch?.posts ?? []).map((p) => p.ts),
+      slackUserId: event.user,
+      fromBot,
+    });
+    if (inHidden) return;
     // A message showing the channel is otherwise than its binding says: the
     // binding and the channel's sessions follow what Slack says now.
     const followKind = messageKindFollower(

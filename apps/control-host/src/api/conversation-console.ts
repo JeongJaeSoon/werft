@@ -1,12 +1,14 @@
 import {
   createDatabaseAgentAuthority,
   createPostgresConversationCalls,
+  createPostgresConversationHiding,
   createPostgresConversationInputStore,
   createPostgresConversationStore,
   createPostgresConversationTurnListStore,
   createPostgresConversationTurnQueue,
   createPostgresDirectMessageReadStore,
   createPostgresFollowUpStore,
+  createPostgresJudgmentReviewStore,
   createPostgresWaitListStore,
   rolloutOf,
 } from "@werft-ai/db";
@@ -20,12 +22,15 @@ import {
   createAuditThreadPostTexts,
   createConversationCalls,
   createConversationFollowUpService,
+  createConversationHidingService,
   createConversationTurnListService,
   createDirectMessageReadService,
   createDirectMessageWriteService,
+  createJudgmentReviewService,
   createThreadPostTexts,
   createWatchService,
   type SessionCatalog,
+  type SessionStartChannels,
   type StoppedWaitService,
   type ThreadPostTexts,
 } from "@werft-ai/platform";
@@ -37,6 +42,7 @@ import { registerConversationHidingRoutes } from "./routes/surface/conversation-
 import { registerConversationTurnRoutes } from "./routes/surface/conversation-turns.ts";
 import { registerDirectMessageWriteRoutes } from "./routes/surface/direct-message-writes.ts";
 import { registerDirectMessageRoutes } from "./routes/surface/direct-messages.ts";
+import { registerSlackJudgmentRoutes } from "./routes/surface/slack-judgments.ts";
 import { registerWatchRoutes } from "./routes/surface/watches.ts";
 
 /** Chat posts' texts for the usual screens, and for an audit read apart. */
@@ -70,10 +76,25 @@ export function conversationConsoleRoutes(deps: {
   catalog: Pick<SessionCatalog, "connections">;
   postTexts: ConsolePostTexts;
   stoppedWaits: StoppedWaitService;
-  hiding: ConversationHidingService;
-}): (router: ApiRouter) => void {
+  deletionRecords: Parameters<typeof createPostgresConversationHiding>[1];
+  /** Names a hidden conversation's channel. */
+  channels: SessionStartChannels;
+}): {
+  register: (router: ApiRouter) => void;
+  /** For a sign-in that comes back with the proof a deletion asks for. */
+  scheduleDeletion: ConversationHidingService["scheduleDeletion"];
+} {
   const { db, authorization, agents, catalog, stoppedWaits } = deps;
   const { postTexts, auditPostTexts } = deps.postTexts;
+  const hiding = createConversationHidingService({
+    authorization,
+    store: createPostgresConversationHiding(db, deps.deletionRecords),
+    channels: deps.channels,
+  });
+  const judgments = createJudgmentReviewService({
+    authorization,
+    store: createPostgresJudgmentReviewStore(db),
+  });
   const turnList = createConversationTurnListService({
     authorization,
     agents,
@@ -123,12 +144,16 @@ export function conversationConsoleRoutes(deps: {
     inputs: createPostgresConversationInputStore(db),
     turns: webTurns,
   });
-  return (router) => {
-    registerConversationTurnRoutes(router, turnList);
-    registerConversationFollowUpRoutes(router, followUps);
-    registerConversationHidingRoutes(router, deps.hiding);
-    registerWatchRoutes(router, watches, stoppedWaits);
-    registerDirectMessageRoutes(router, directMessages);
-    registerDirectMessageWriteRoutes(router, directMessageWrites);
+  return {
+    scheduleDeletion: hiding.scheduleDeletion,
+    register(router) {
+      registerConversationTurnRoutes(router, turnList);
+      registerConversationFollowUpRoutes(router, followUps);
+      registerConversationHidingRoutes(router, hiding);
+      registerSlackJudgmentRoutes(router, judgments);
+      registerWatchRoutes(router, watches, stoppedWaits);
+      registerDirectMessageRoutes(router, directMessages);
+      registerDirectMessageWriteRoutes(router, directMessageWrites);
+    },
   };
 }

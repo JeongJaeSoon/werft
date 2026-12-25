@@ -299,8 +299,9 @@ beforeAll(async () => {
         logger,
       }),
       stoppedWaits: {} as never,
-      hiding: {} as never,
-    }),
+      deletionRecords: {} as never,
+      channels: {} as never,
+    }).register,
   });
 }, 60_000);
 

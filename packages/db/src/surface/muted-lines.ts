@@ -18,6 +18,7 @@ import type { Database } from "../queries.ts";
 import { slackOutbox } from "../schema.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { endHiddenPost } from "./hidden-threads.ts";
 import {
   MENTION_LATE_NOTICE_KEY_PREFIX,
   MENTION_RESUMED_NOTICE_KEY_PREFIX,
@@ -112,15 +113,17 @@ const mutedMentionLine = (row: SQL) => sql`(
       AND ml.muted AND ml.revoked_at IS NULL AND ml.closed_at IS NULL)))`;
 
 /**
- * What the mute of its thread makes of claimed row `id` as its send begins:
- * false when it does not go now (dropped, or waiting for the line it closes),
- * the post to edit when it closes a line, undefined when the mute has no say.
+ * What the mute or the hiding of its thread makes of claimed row `id` as its
+ * send begins: false when it does not go now (dropped, or waiting for the
+ * line it closes), the post to edit when it closes a line, undefined when
+ * neither has a say.
  */
 export async function beginMuted(
   tx: Database,
   id: string,
   row: { progressKey: string | null; dedupeKey: string },
 ): Promise<false | { ts: string; reposted: boolean } | undefined> {
+  if (await endHiddenPost(tx, id)) return false;
   const t = slackOutbox;
   const update = async (
     set: { status: "failed"; errorCode: string } | { nextAttemptAt: SQL },
