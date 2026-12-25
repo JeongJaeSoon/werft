@@ -79,6 +79,10 @@ const TELLS_INSIDE: Record<string, [opens: number, why: string]> = {
     1,
     "operator command",
   ],
+  "packages/db/src/migrate.ts": [
+    1,
+    "one-shot job: notes a new database, tells nothing",
+  ],
 };
 
 const calleeName = (call: ts.CallExpression) =>

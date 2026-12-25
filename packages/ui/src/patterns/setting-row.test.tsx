@@ -131,9 +131,9 @@ describe("SettingRow", () => {
       expect(classes(slot)).toContain(name);
     }
     // No width-dependent placement: the same at 390 as at 1280.
-    expect(classes(slot).filter((name) => /^(sm|md|lg):/.test(name))).toEqual(
-      [],
-    );
+    expect(
+      classes(slot).filter((name) => /^(max-)?(sm|md|lg):/.test(name)),
+    ).toEqual([]);
     expect(classes(slot)).not.toContain("self-start");
     const title = getByText("DM 받기").parentElement;
     expect(classes(title)).toContain("row-start-1");

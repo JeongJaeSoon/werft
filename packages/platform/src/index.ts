@@ -241,6 +241,7 @@ export * from "./extensions/ports/skill-git-source-store.ts";
 export * from "./extensions/ports/skill-repository-store.ts";
 export * from "./access-control/ports/decision-log.ts";
 export * from "./scheduler/ports/execution-backend.ts";
+export * from "./github/ports/agent-pushed-branches.ts";
 export * from "./github/ports/github-app-store.ts";
 export * from "./github/ports/github-gate.ts";
 export * from "./github/ports/github-mcp.ts";
@@ -395,6 +396,13 @@ export {
   pushReceiptActor,
 } from "./action/change-request/push-decision.ts";
 export * from "./action/change-request/push-request-service.ts";
+export { createPushSender } from "./action/change-request/push-sender.ts";
+export {
+  createSessionPush,
+  PUSH_NOT_LENT,
+  type SessionGitPush,
+  type SessionPushRecord,
+} from "./action/change-request/session-push.ts";
 export * from "./sessions/session-outcome-service.ts";
 export * from "./sessions/session-repository.ts";
 export * from "./sessions/admission-machine.ts";

@@ -283,6 +283,7 @@ export function skillVersionViewOf(bundle: ExtensionBundle): SkillVersion {
           },
     size_bytes: bundle.sizeBytes,
     has_scripts: bundle.manifest.skills.some((skill) => skill.has_scripts),
+    description: bundle.manifest.skills[0]?.description ?? null,
     review: bundle.review,
     registered_by: bundle.registeredBy,
     registered_at: bundle.registeredAt.toISOString(),

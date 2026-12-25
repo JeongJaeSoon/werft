@@ -305,14 +305,15 @@ async function requested(
   agentId: string,
   of: {
     minute: number;
-    connectionId: string;
+    connectionId: string | null;
+    identity?: "github_app";
     keySubject: string | null;
     requester: string;
   },
 ) {
   await pool.query(
-    `INSERT INTO egress_requests (id, workspace_id, agent_id, session_id, attempt_id, requester_kind, requester_id, connection_id, key_subject, key_version, method, host, port, path, allowed_at)
-     SELECT $1, $2, $3, $4, id, 'user', $5, $6, $7, $8, 'GET', 'api.example.com', 443, '/v1?q=***', $9 FROM attempts WHERE session_id = $4`,
+    `INSERT INTO egress_requests (id, workspace_id, agent_id, session_id, attempt_id, requester_kind, requester_id, connection_id, key_subject, key_version, method, host, port, path, allowed_at, identity)
+     SELECT $1, $2, $3, $4, id, 'user', $5, $6, $7, $8, 'GET', 'api.example.com', 443, '/v1?q=***', $9, $10 FROM attempts WHERE session_id = $4`,
     [
       crypto.randomUUID(),
       workspaceId,
@@ -323,6 +324,7 @@ async function requested(
       of.keySubject,
       of.keySubject === null ? null : 1,
       at(of.minute),
+      of.identity ?? null,
     ],
   );
 }
@@ -541,6 +543,47 @@ describe("the requests to API connections' addresses", () => {
       ]),
     };
   };
+
+  test("a request in the GitHub App's name is listed with it and no connection, and counted where its session is hidden", async () => {
+    await requested(sessionsOf.a1First, ws.a, agentsOf.a1, {
+      minute: 4,
+      connectionId: null,
+      identity: "github_app",
+      keySubject: null,
+      requester: "person-1",
+    });
+    // Cut off by GitHub, and written before a bare query part was masked.
+    await pool.query(
+      "UPDATE egress_requests SET path = '/repos/acme/app?ref=main&bare', status = 200, end_reason = 'upstream_failed', ended_at = now() WHERE identity = 'github_app'",
+    );
+    const { items } = await accesses.listAgentEgressRequests(
+      admin(),
+      agentsOf.a1,
+      { limit: 50 },
+    );
+    expect(
+      items.map((item) => [item.connection_id, item.identity, item.key_level]),
+    ).toEqual([
+      [null, "github_app", "none"],
+      [other, null, "agent"],
+      [connection, null, "workspace"],
+    ]);
+    expect(items[0]).toMatchObject({
+      path: "/repos/acme/app?ref=***&***",
+      status: 200,
+      end_reason: "upstream_failed",
+    });
+    await dmOf(sessionsOf.a1First, people.member);
+    const hidden = await accesses.listAgentEgressRequests(
+      admin(),
+      agentsOf.a1,
+      { limit: 50 },
+    );
+    expect(hidden.items.map((item) => item.allowed_at)).toEqual([at(2)]);
+    expect(
+      hidden.unseen?.find((total) => total.connection_id === null),
+    ).toMatchObject({ requests: 1, failed: 1, unknown_end: 0 });
+  });
 
   test.each([
     ["another person's DM", () => dmOf(sessionsOf.a1First, people.member)],

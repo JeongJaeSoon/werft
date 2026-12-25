@@ -23,7 +23,6 @@ import {
   hostKey,
   installationHosts,
   installationRefusal,
-  isPushAdvertisement,
   mcpCallOf,
   parseGrant,
   privateRefusal,
@@ -55,7 +54,7 @@ const PROVIDER_KEY = "sk-provider-key-kept-from-the-worker";
 const silent = createProxyLogger("error", () => {});
 
 describe("routeOf", () => {
-  test("routes the Messages API and git's read half, nothing else", () => {
+  test("routes the Messages API and git, nothing else", () => {
     expect(routeOf("POST", "/provider/v1/messages", "")).toEqual({
       purpose: "provider",
       path: "/v1/messages",
@@ -84,8 +83,6 @@ describe("routeOf", () => {
       ["POST", "/provider/v1/messages", "?beta=true&x=1"],
       ["POST", "/provider/v1/messages/", ""],
       ["POST", "/provider/../v1/messages", ""],
-      ["GET", "/repository/info/refs", "?service=git-receive-pack"],
-      ["POST", "/repository/git-receive-pack", ""],
       ["POST", "/repository/git-upload-pack", "?x=1"],
       ["GET", "/", ""],
     ] as const) {
@@ -136,8 +133,6 @@ describe("routeOf", () => {
       routeOf("POST", "/repository/my.repo_2/git-upload-pack", ""),
     ).toMatchObject({ repository: "my.repo_2", path: "/git-upload-pack" });
     for (const [method, path, search] of [
-      ["GET", "/repository/docs/info/refs", "?service=git-receive-pack"],
-      ["POST", "/repository/docs/git-receive-pack", ""],
       ["POST", "/repository/docs/git-upload-pack", "?x=1"],
       ["GET", "/repository/docs/git-upload-pack", ""],
       ["POST", "/repository/a/b/git-upload-pack", ""],
@@ -174,27 +169,31 @@ describe("routeOf", () => {
     }
   });
 
-  test("knows a push's advertisement on every repository route, nothing else", () => {
-    for (const path of [
-      "/repository/info/refs",
-      "/repository/docs/info/refs",
-      "/repository/docs/.git/info/refs",
-    ]) {
-      expect(
-        isPushAdvertisement("GET", path, "?service=git-receive-pack"),
-      ).toBe(true);
-    }
+  test("marks a push to the session's own repository as one, and nothing beside it", () => {
+    expect(
+      routeOf("GET", "/repository/info/refs", "?service=git-receive-pack"),
+    ).toEqual({
+      purpose: "repository",
+      push: true,
+      path: "/info/refs",
+      search: "?service=git-receive-pack",
+    });
+    expect(routeOf("POST", "/repository/git-receive-pack", "")).toEqual({
+      purpose: "repository",
+      push: true,
+      path: "/git-receive-pack",
+      search: "",
+    });
     for (const [method, path, search] of [
-      ["GET", "/repository/info/refs", "?service=git-upload-pack"],
       ["POST", "/repository/info/refs", "?service=git-receive-pack"],
       ["GET", "/repository/info/refs", "?service=git-receive-pack&x=1"],
-      ["POST", "/repository/git-receive-pack", ""],
-      ["POST", "/repository/docs/.git/git-receive-pack", ""],
+      ["GET", "/repository/git-receive-pack", ""],
+      ["POST", "/repository/git-receive-pack", "?x=1"],
       ["GET", "/repository/a/b/info/refs", "?service=git-receive-pack"],
-      ["GET", "/repository/../info/refs", "?service=git-receive-pack"],
+      ["POST", "/repository/../git-receive-pack", ""],
       ["GET", "/provider/info/refs", "?service=git-receive-pack"],
     ] as const) {
-      expect(isPushAdvertisement(method, path, search)).toBe(false);
+      expect(routeOf(method, path, search)).toBeNull();
     }
   });
 
@@ -4264,7 +4263,7 @@ describe("startCredentialProxy", () => {
     expect(
       (
         await messages(server.port, {
-          path: "/repository/git-receive-pack",
+          path: "/repository/git-upload-archive",
           headers: { authorization: `Bearer ${WORKER_TOKEN}` },
         })
       ).status,
@@ -4275,7 +4274,7 @@ describe("startCredentialProxy", () => {
     ).toBe(200);
   });
 
-  test("a push's advertisement gets the notice as one ERR packet, with no authorizer asked", async () => {
+  test("a push is asked about as one, and one too large hears why in git's own words", async () => {
     const up = upstream(() => new Response("ok"));
     const auth = authorizer(
       granting(`http://upstream.test:${up.port}`, [
@@ -4284,30 +4283,43 @@ describe("startCredentialProxy", () => {
     );
     const server = proxy(auth.url, up.port);
     const origin = `http://127.0.0.1:${server.port}`;
-    const expected =
-      "0106ERR git push does not reach GitHub here. Push and open pull requests with the platform's GitHub tools (mcp__github__request_push, mcp__github__open_pull_request). If this agent has no GitHub tools, an administrator turns GitHub on in the agent's GitHub tab.\n";
-    for (const [path, headers] of [
-      ["/repository/info/refs", {}],
-      [
-        "/repository/docs/.git/info/refs",
-        { authorization: `Bearer ${WORKER_TOKEN}` },
-      ],
-    ] as const) {
-      const response = await fetch(
-        `${origin}${path}?service=git-receive-pack`,
-        { headers },
-      );
-      expect(response.status).toBe(200);
-      expect(response.headers.get("content-type")).toBe(
-        "application/x-git-receive-pack-advertisement",
-      );
-      expect(await response.text()).toBe(expected);
+    const headers = { authorization: `Bearer ${WORKER_TOKEN}` };
+    for (const path of ["/repository", "/repository/docs/.git"]) {
+      await fetch(`${origin}${path}/info/refs?service=git-receive-pack`, {
+        headers,
+      });
     }
-    const unknown = await fetch(`${origin}/repository/docs/info/lfs/locks`);
-    expect(unknown.status).toBe(404);
-    expect(await unknown.text()).toBe("no such credential route\n");
-    expect(auth.asked).toEqual([]);
-    expect(up.seen).toEqual([]);
+    expect(auth.asked).toEqual([
+      { token: WORKER_TOKEN, purpose: "repository", push: true },
+      {
+        token: WORKER_TOKEN,
+        purpose: "repository",
+        repository_id: "docs",
+        push: true,
+      },
+    ] as never);
+    const sent = up.seen.length;
+    // As git sends a large push: chunked, and read to its end before the
+    // answer, which git reads only then.
+    const big = new Uint8Array(1024 * 1024);
+    let chunks = 0;
+    const large = await fetch(`${origin}/repository/git-receive-pack`, {
+      method: "POST",
+      headers,
+      body: new ReadableStream({
+        pull(controller) {
+          chunks += 1;
+          if (chunks > 40) controller.close();
+          else controller.enqueue(big);
+        },
+      }),
+    });
+    expect(large.status).toBe(200);
+    expect(await large.text()).toMatch(
+      /^[0-9a-f]{4}unpack more than 32 MiB .*mcp__github__request_push\n0000$/,
+    );
+    expect(chunks).toBe(41);
+    expect(up.seen).toHaveLength(sent);
   });
 
   test("an upstream outside the policy is refused even when the authorizer names it", async () => {
@@ -8374,7 +8386,7 @@ describe("startCredentialProxy", () => {
         const response = await post(viaProxy(api, () => api.stop(true)).port);
         expect(response.status).toBe(503);
         expect(response.headers.get("retry-after")).toBe("5");
-        expect(await response.text()).toContain("retry the tool call");
+        expect(await response.text()).toContain("retry in a few seconds");
         expect(Date.now() - started).toBeLessThan(3_500);
         expect(hits).toEqual([]);
       });

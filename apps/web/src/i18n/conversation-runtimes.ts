@@ -19,8 +19,6 @@ export const conversationRuntimesKo = {
   "conversationRuntimes.empty": "등록된 응답 서버가 없습니다.",
   "conversationRuntimes.emptyHint":
     "응답 서버가 뜨면 스스로 등록해 여기에 보입니다.",
-  "conversationRuntimes.envNotice":
-    "API의 env 값으로 연결한 응답 서버가 있습니다. 응답 서버가 스스로 등록하기 전부터 쓰던 방식입니다. 스스로 등록하는 판으로 올리면 이 연결은 더 쓰이지 않습니다.",
   "conversationRuntimes.state.live": "연결됨",
   "conversationRuntimes.state.silent": "응답 없음",
   "conversationRuntimes.state.revoked": "연결 끊김",
@@ -46,8 +44,6 @@ export const conversationRuntimesKo = {
   "conversationRuntimes.revokeTitle": "이 응답 서버의 연결을 끊을까요?",
   "conversationRuntimes.revokeConsequence":
     "이 서버는 더 턴을 받지 못하고, 처리 중인 턴 {count}개는 끝납니다. 서버는 곧 내려가고 같은 Pod·컨테이너로는 다시 등록되지 않습니다. 다시 돌리려면 그 Pod·컨테이너를 새로 띄우세요.",
-  "conversationRuntimes.revokeEnvConsequence":
-    "이 서버는 더 턴을 받지 못하고, 처리 중인 턴 {count}개는 끝납니다. API를 다시 띄워도 같은 env 값은 살아나지 않아, 이 값을 쓰는 서버는 턴을 받지 못합니다.",
   "conversationRuntimes.revoked":
     "{seat}의 연결을 끊었습니다. 끝낸 턴은 {count}개입니다.",
   "conversationRuntimes.remove": "지우기",
@@ -78,8 +74,6 @@ export const conversationRuntimesEn: Record<
   "conversationRuntimes.empty": "No response server is enrolled.",
   "conversationRuntimes.emptyHint":
     "A response server enrolls itself when it starts and shows here.",
-  "conversationRuntimes.envNotice":
-    "A response server here is connected with the API's env values, the way they connected before they enrolled themselves. Once it runs a version that enrolls, this connection is no longer used.",
   "conversationRuntimes.state.live": "Connected",
   "conversationRuntimes.state.silent": "Not responding",
   "conversationRuntimes.state.revoked": "Disconnected",
@@ -109,8 +103,6 @@ export const conversationRuntimesEn: Record<
   "conversationRuntimes.revokeTitle": "Disconnect this response server?",
   "conversationRuntimes.revokeConsequence":
     "This server takes no more turns, and the {count} turns in progress end. It goes down shortly and cannot enroll again from the same Pod or container. To run it again, start a new Pod or container.",
-  "conversationRuntimes.revokeEnvConsequence":
-    "This server takes no more turns, and the {count} turns in progress end. Restarting the API does not bring the same env value back, so a server using it takes no turns.",
   "conversationRuntimes.revoked": "Disconnected {seat}. Turns ended: {count}.",
   "conversationRuntimes.remove": "Remove",
   "conversationRuntimes.removeFor": "Remove {seat}",
@@ -142,8 +134,6 @@ export const conversationRuntimesJa: Record<
   "conversationRuntimes.empty": "登録された応答サーバーはありません。",
   "conversationRuntimes.emptyHint":
     "応答サーバーが起動すると自分で登録し、ここに表示されます。",
-  "conversationRuntimes.envNotice":
-    "API の env の値で接続している応答サーバーがあります。自分で登録するようになる前の方式です。登録する版に上げると、この接続は使われなくなります。",
   "conversationRuntimes.state.live": "接続中",
   "conversationRuntimes.state.silent": "応答なし",
   "conversationRuntimes.state.revoked": "切断済み",
@@ -172,8 +162,6 @@ export const conversationRuntimesJa: Record<
   "conversationRuntimes.revokeTitle": "この応答サーバーの接続を切りますか?",
   "conversationRuntimes.revokeConsequence":
     "このサーバーはもうターンを受け取れず、処理中のターン {count} 件は終わります。サーバーはまもなく停止し、同じ Pod・コンテナからはもう一度登録できません。もう一度動かすには、Pod・コンテナを新しく起動してください。",
-  "conversationRuntimes.revokeEnvConsequence":
-    "このサーバーはもうターンを受け取れず、処理中のターン {count} 件は終わります。API を起動し直しても同じ env の値は戻らないため、この値を使うサーバーはターンを受け取れません。",
   "conversationRuntimes.revoked":
     "{seat} の接続を切りました。終えたターンは {count} 件です。",
   "conversationRuntimes.remove": "削除",

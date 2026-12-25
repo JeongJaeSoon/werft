@@ -4,6 +4,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import {
   type ApiClient,
   type ApiError,
@@ -18,29 +19,32 @@ import type {
 } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
 import {
-  Badge,
   Code,
+  EmptyState,
+  MoreLink,
   RowLines,
-  RowList,
   RowListItem,
-  Section,
+  SettingsSection,
+  type StatusDotStatus,
+  StatusText,
   Switch,
   Text,
 } from "@werft-ai/ui";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { scopedKey } from "../../api/queries.ts";
-import { permissionReason, refusalText, useRole } from "../../auth/guard.tsx";
+import {
+  permissionReason,
+  refusalText,
+  useHasPermission,
+  useRole,
+} from "../../auth/guard.tsx";
 import { useManagesAgent } from "../../components/agent-access.tsx";
 import { LoadFailure } from "../../components/load-failure.tsx";
-import type { Outcome } from "../../components/outcome.tsx";
+import { type Outcome, OutcomeLine } from "../../components/outcome.tsx";
 import { reasonCode } from "../../components/refusal.ts";
-import { SECTION_BODY } from "../../components/section-body.ts";
 import { StatusScreen } from "../../components/status-screen.tsx";
 import { isMessageKey, useI18n } from "../../i18n/i18n.tsx";
-import {
-  MCP_LEFT_OUT_MESSAGE,
-  MCP_STATE_BADGE,
-} from "../workspace-mcp-servers.tsx";
+import { MCP_LEFT_OUT_MESSAGE } from "../workspace-mcp-servers.tsx";
 import {
   AgentConnection,
   useAgentMcpConnected,
@@ -63,25 +67,28 @@ export function agentWorkspaceMcpQuery(client: ApiClient, agentId: string) {
   });
 }
 
-export function AgentWorkspaceMcp({
-  agentId,
-  result,
-  onOutcome,
-}: {
-  readonly agentId: string;
-  readonly result: ReactNode;
-  readonly onOutcome: (outcome: Outcome | null) => void;
-}) {
+export function AgentWorkspaceMcp({ agentId }: { readonly agentId: string }) {
   const { t } = useI18n();
   const { client } = useWerft();
   const cache = useQueryClient();
   const role = useRole();
   const manages = useManagesAgent();
+  const managesWorkspace = useHasPermission("workspace.manage");
+  const [outcome, setOutcome] = useState<Outcome | null>(null);
   const servers = useQuery(agentWorkspaceMcpQuery(client, agentId));
-  useAgentMcpConnected(onOutcome);
+  useAgentMcpConnected(setOutcome);
+  // Each save sends a whole set, so it starts from the set as it is now: one
+  // that another person just changed is not put back.
+  const latest = async () =>
+    (
+      await cache.fetchQuery({
+        ...agentWorkspaceMcpQuery(client, agentId),
+        staleTime: 0,
+      })
+    ).items;
   const refuse = async (error: ApiError) => {
     const key = `agentWorkspaceMcp.error.${String(reasonCode(error))}`;
-    onOutcome({
+    setOutcome({
       kind: "error",
       text: isMessageKey(key)
         ? t(key)
@@ -94,22 +101,31 @@ export function AgentWorkspaceMcp({
   const save = useMutation<
     PutAgentWorkspaceMcpServersResponse,
     ApiError,
-    { readonly ids: readonly string[]; readonly seen: readonly string[] }
+    { readonly server: AgentWorkspaceMcpServer; readonly on: boolean }
   >({
-    mutationFn: ({ ids, seen }) =>
-      unwrap(
+    mutationFn: async ({ server, on }) => {
+      const items = await latest();
+      return unwrap(
         client.PUT("/v1/agents/{id}/mcp/workspace-servers", {
           params: { path: { id: agentId } },
-          body: { server_ids: [...ids], seen_server_ids: [...seen] },
+          body: {
+            server_ids: items
+              .filter((item) =>
+                item.server_id === server.server_id ? on : item.on,
+              )
+              .map((item) => item.server_id),
+            seen_server_ids: items.map((item) => item.server_id),
+          },
         }),
-      ),
-    onMutate: () => onOutcome(null),
+      );
+    },
+    onMutate: () => setOutcome(null),
     onSuccess: (answer) => {
       cache.setQueryData<AgentWorkspaceMcpServerList>(
         agentWorkspaceMcpKey(client, agentId),
         answer.servers,
       );
-      onOutcome({ kind: "notice", text: t("agentWorkspaceMcp.saved") });
+      setOutcome({ kind: "notice", text: t("agentWorkspaceMcp.saved") });
     },
     onError: refuse,
   });
@@ -118,27 +134,36 @@ export function AgentWorkspaceMcp({
     ApiError,
     {
       readonly server: AgentWorkspaceMcpServer;
-      readonly blocked: readonly string[];
+      readonly tool: string;
+      readonly blocked: boolean;
     }
   >({
-    mutationFn: ({ server, blocked }) =>
-      unwrap(
+    mutationFn: async ({ server, tool, blocked }) => {
+      const now = (await latest()).find(
+        (item) => item.server_id === server.server_id,
+      );
+      return unwrap(
         client.PUT("/v1/agents/{id}/mcp/workspace-servers/{server_id}/tools", {
           params: { path: { id: agentId, server_id: server.server_id } },
           body: {
             tool_choices: Object.fromEntries(
-              blocked.map((name) => [name, "block" as const]),
+              (now ?? server).tools
+                .filter(({ name, agent_blocked }) =>
+                  name === tool ? blocked : agent_blocked,
+                )
+                .map(({ name }) => [name, "block" as const]),
             ),
           },
         }),
-      ),
-    onMutate: () => onOutcome(null),
+      );
+    },
+    onMutate: () => setOutcome(null),
     onSuccess: (answer, { server }) => {
       cache.setQueryData<AgentWorkspaceMcpServerList>(
         agentWorkspaceMcpKey(client, agentId),
         answer.servers,
       );
-      onOutcome({
+      setOutcome({
         kind: "notice",
         text: t(
           answer.receipt_id === null
@@ -155,87 +180,86 @@ export function AgentWorkspaceMcp({
   const title = t("agentWorkspaceMcp.title");
   if (servers.isPending)
     return (
-      <Section title={title}>
-        <div className={SECTION_BODY}>
-          <StatusScreen kind="loading" />
-        </div>
-      </Section>
+      <SettingsSection title={title}>
+        <StatusScreen kind="loading" />
+      </SettingsSection>
     );
   if (servers.isError)
     return (
-      <Section title={title}>
-        <div className={SECTION_BODY}>
-          {isApiError(servers.error, "FORBIDDEN") ? (
-            <Text variant="sub">
-              {permissionReason(t, "agent.manage", role)}
-            </Text>
-          ) : (
-            <LoadFailure
-              error={servers.error}
-              onRetry={() => void servers.refetch()}
-            />
-          )}
-        </div>
-      </Section>
+      <SettingsSection title={title}>
+        {isApiError(servers.error, "FORBIDDEN") ? (
+          <Text variant="sub">{permissionReason(t, "agent.manage", role)}</Text>
+        ) : (
+          <LoadFailure
+            error={servers.error}
+            onRetry={() => void servers.refetch()}
+          />
+        )}
+      </SettingsSection>
     );
 
   const { items } = servers.data;
-  const on = items.filter((item) => item.on).map((item) => item.server_id);
-  const toggle = (server: AgentWorkspaceMcpServer, next: boolean) => {
-    if (busy) return;
-    save.mutate({
-      ids: next
-        ? [...on, server.server_id]
-        : on.filter((id) => id !== server.server_id),
-      seen: items.map((item) => item.server_id),
-    });
-  };
-
   return (
-    <Section title={title} description={t("agentWorkspaceMcp.description")}>
-      <div className={SECTION_BODY}>
-        {result}
-        {items.length === 0 ? (
-          <Text variant="sub">{t("agentWorkspaceMcp.empty")}</Text>
-        ) : (
-          <>
-            <RowList aria-label={title}>
-              {items.map((server) => (
-                <ServerRow
-                  key={server.server_id}
-                  server={server}
-                  locked={!manages}
-                  busy={busy}
-                  onToggle={(next) => toggle(server, next)}
-                  onBlock={(blocked) => block.mutate({ server, blocked })}
-                  connection={
-                    server.agent_connection ? (
-                      <AgentConnection
-                        agentId={agentId}
-                        server={server}
-                        connection={server.agent_connection}
-                        manages={manages}
-                        onServers={(next) =>
-                          cache.setQueryData<AgentWorkspaceMcpServerList>(
-                            agentWorkspaceMcpKey(client, agentId),
-                            next,
-                          )
-                        }
-                        onRefused={() => void servers.refetch()}
-                        onOutcome={onOutcome}
-                      />
-                    ) : null
-                  }
-                />
-              ))}
-            </RowList>
-            <Text variant="sub">{t("agentWorkspaceMcp.denyHint")}</Text>
-          </>
-        )}
-      </div>
-    </Section>
+    <SettingsSection
+      title={title}
+      description={t("agentWorkspaceMcp.description")}
+      actions={
+        managesWorkspace ? (
+          <MoreLink asChild size="control">
+            <Link to="/settings/workspace/mcp-servers">
+              {t("agentWorkspaceMcp.settings")}
+            </Link>
+          </MoreLink>
+        ) : null
+      }
+      rows={
+        items.length === 0
+          ? null
+          : items.map((server) => (
+              <ServerRow
+                key={server.server_id}
+                server={server}
+                locked={!manages}
+                busy={busy}
+                onToggle={(on) => save.mutate({ server, on })}
+                onBlock={(tool, blocked) =>
+                  block.mutate({ server, tool, blocked })
+                }
+                connection={
+                  server.agent_connection ? (
+                    <AgentConnection
+                      agentId={agentId}
+                      server={server}
+                      connection={server.agent_connection}
+                      manages={manages}
+                      onServers={(next) =>
+                        cache.setQueryData<AgentWorkspaceMcpServerList>(
+                          agentWorkspaceMcpKey(client, agentId),
+                          next,
+                        )
+                      }
+                      onRefused={() => void servers.refetch()}
+                      onOutcome={setOutcome}
+                    />
+                  ) : null
+                }
+              />
+            ))
+      }
+    >
+      <OutcomeLine outcome={outcome} live />
+      {items.length === 0 ? (
+        <EmptyState framed size="sm" title={t("agentWorkspaceMcp.empty")} />
+      ) : null}
+    </SettingsSection>
   );
 }
+
+const STATE_DOT = {
+  none: "idle",
+  active: "done",
+  needs_reauth: "wait",
+} as const satisfies Record<AgentWorkspaceMcpServer["state"], StatusDotStatus>;
 
 function ServerRow({
   server,
@@ -250,9 +274,10 @@ function ServerRow({
   readonly busy: boolean;
   readonly connection: ReactNode;
   readonly onToggle: (next: boolean) => void;
-  readonly onBlock: (blocked: readonly string[]) => void;
+  readonly onBlock: (tool: string, blocked: boolean) => void;
 }) {
   const { t } = useI18n();
+  const blocked = server.tools.filter((tool) => tool.agent_blocked).length;
   const caveat =
     server.state === "none"
       ? t("agentWorkspaceMcp.notConnected")
@@ -262,16 +287,19 @@ function ServerRow({
   return (
     <RowListItem>
       <RowLines>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <Text as="span" weight="medium" className="wrap-anywhere">
             <Code size="inherit">{server.name}</Code>
           </Text>
-          <Badge variant={MCP_STATE_BADGE[server.state]}>
+          <StatusText status={STATE_DOT[server.state]}>
             {t(`workspaceMcp.state.${server.state}`)}
-          </Badge>
+          </StatusText>
         </div>
         <Text as="span" variant="meta" className="wrap-anywhere">
           {t("workspaceMcp.tools", { count: String(server.tool_count) })}
+          {blocked > 0
+            ? ` · ${t("agentWorkspaceMcp.tools.blockedCount", { count: blocked })}`
+            : ""}
           {server.connected_by
             ? ` · ${t("agentWorkspaceMcp.actingAs", {
                 name: server.connected_by.display_name,

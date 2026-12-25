@@ -9,11 +9,7 @@ import {
   conversationTurnLeaseIdSchema,
 } from "@werft-ai/contracts";
 import { type TraceId, turnTraceId } from "@werft-ai/observability";
-import {
-  type ConversationRuntimeToken,
-  ENV_RUNTIME_TOKEN_SEAT,
-  holdsLease,
-} from "@werft-ai/platform";
+import { type ConversationRuntimeToken, holdsLease } from "@werft-ai/platform";
 import { LEASE_HEADERS } from "../ingest/conversation-lane.ts";
 import type {
   AttemptAuthenticator,
@@ -143,8 +139,8 @@ export class CountingAuthenticator implements AttemptAuthenticator {
 }
 
 export const RUNTIME_BEARER = "runtime-bearer-of-these-tests";
-/** The bearer being rotated out, still taken. */
-export const RUNTIME_PREVIOUS_BEARER = "previous-runtime-bearer-of-these-tests";
+/** Another runtime's. */
+export const RUNTIME_OTHER_BEARER = "previous-runtime-bearer-of-these-tests";
 
 export interface TurnRow {
   readonly lease: ConversationTurnLease;
@@ -173,7 +169,7 @@ export class TurnTable implements ConversationTurnHolders {
   ): TurnRow {
     const added: TurnRow = {
       lease,
-      tokenId: null,
+      tokenId: RUNTIME_TOKEN.id,
       state: "held",
       lostForMs: 0,
       leaseExpired: false,
@@ -214,16 +210,16 @@ export class TurnTable implements ConversationTurnHolders {
   }
 }
 
-/** The runtime tokens the two bearers are, as the API takes them from its environment. */
+/** The runtime tokens the two bearers are. */
 export const RUNTIME_TOKEN: ConversationRuntimeToken = {
   id: "0b5c8d0e-1f2a-4b3c-8d4e-5f6a7b8c9d01",
-  seat: ENV_RUNTIME_TOKEN_SEAT,
-  origin: "env",
+  seat: "runtime-0",
+  origin: "enrolled",
 };
-export const RUNTIME_PREVIOUS_TOKEN: ConversationRuntimeToken = {
+export const RUNTIME_OTHER_TOKEN: ConversationRuntimeToken = {
   id: "0b5c8d0e-1f2a-4b3c-8d4e-5f6a7b8c9d02",
-  seat: ENV_RUNTIME_TOKEN_SEAT,
-  origin: "env",
+  seat: "runtime-1",
+  origin: "enrolled",
 };
 
 export function runtimeLaneOf(table: TurnTable): ConversationRuntimeLane {
@@ -231,8 +227,8 @@ export function runtimeLaneOf(table: TurnTable): ConversationRuntimeLane {
     runtimeTokenOf: async (token) =>
       token === RUNTIME_BEARER
         ? RUNTIME_TOKEN
-        : token === RUNTIME_PREVIOUS_BEARER
-          ? RUNTIME_PREVIOUS_TOKEN
+        : token === RUNTIME_OTHER_BEARER
+          ? RUNTIME_OTHER_TOKEN
           : null,
     turns: table,
   };
