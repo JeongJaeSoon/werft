@@ -7079,6 +7079,7 @@ describe("startCredentialProxy", () => {
             resolve: async () => [lan ?? ""],
             selfAddresses: () => [],
             regrantIntervalMs: 60_000,
+            undecidedHold: { ms: 200, backoffMs: [10] },
             reportModelCall: (_, ended) => recorded.push(ended),
           });
           return { auth, server, lines, recorded, told: () => told };
@@ -7150,6 +7151,32 @@ describe("startCredentialProxy", () => {
               );
               expect((await messages(server.port)).status).toBe(503);
               expect(recorded).toEqual([]);
+            }
+          },
+        );
+
+        test.skipIf(lan === undefined)(
+          "a model call waits there for an authorizer that cannot tell them yet, and goes, or is refused, by what it then tells",
+          async () => {
+            for (const [deny, status] of [
+              [["postgres"], 200],
+              [[lan ?? ""], 403],
+            ] as const) {
+              const up = inside();
+              let asks = 0;
+              const { auth, server, told } = asking(
+                () => granted(up.port, { recheck: true }),
+                () => {
+                  asks += 1;
+                  return asks < 3
+                    ? new Response("away", { status: 503 })
+                    : Response.json({ deny });
+                },
+              );
+              expect((await messages(server.port)).status).toBe(status);
+              expect(up.seen).toHaveLength(status === 200 ? 1 : 0);
+              expect(auth.asked).toHaveLength(1);
+              expect(told()).toBe(3);
             }
           },
         );

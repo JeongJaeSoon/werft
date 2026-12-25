@@ -1803,10 +1803,26 @@ export function startCredentialProxy(
               denied: () => [...deniedSince],
               unsure: () => unsure,
               again: async () => {
-                const now = await deniedNow();
-                if (ended || now === null) return false;
-                for (const host of now) deniedSince.add(host);
-                return true;
+                const renew = async () => {
+                  const now = await deniedNow();
+                  if (ended || now === null) {
+                    return { kind: "undecided" } as const;
+                  }
+                  for (const host of now) deniedSince.add(host);
+                  return { kind: "granted" } as const;
+                };
+                const first = await renew();
+                if (first.kind === "granted") return true;
+                if (route.purpose !== "provider") return false;
+                // Held as its grant is: an API that is being replaced tells
+                // its hosts again within seconds, and a conversation's
+                // engine sends no second try.
+                const held = await decidedWithin(
+                  renew,
+                  { ms: holdMs, backoffMs: undecidedBackoffMs },
+                  { ...clock, ended: () => ended || clock.ended() },
+                );
+                return held.kind === "granted";
               },
               line: waited.take,
               sending: (may) => {
