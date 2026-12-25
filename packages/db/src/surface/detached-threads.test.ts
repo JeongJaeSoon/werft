@@ -29,6 +29,7 @@ import { rowsOf } from "../statement-rows.ts";
 import { sessionNoticeThread } from "./action-notices.ts";
 import { redrawParkedCards } from "./parked-card-redraws.ts";
 import { createPostgresSessionLinkStore } from "./session-links.ts";
+import { slackSessionPurgeParticipation } from "./session-purge-participation.ts";
 import { sessionSlackPlace } from "./session-slack-place.ts";
 import { createPostgresSlackFinishTells } from "./slack-finish-tells.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
@@ -831,6 +832,7 @@ describe("the agent's emoji on the message that asked", () => {
       async (_name, status, by) => {
         await asked(work, { status }, by);
         await asked(other, { status });
+        await shareAlone("workspace", other);
         expect(await due()).toEqual([]);
         await share(scope);
         const mark = await oneDue();
@@ -1093,53 +1095,124 @@ describe("what the thread already shows", () => {
     });
   });
 
-  test("the closed progress message keeps the note the thread already read, and none written since", async () => {
-    await client.query("UPDATE session_links SET report_mode = 'progress'");
-    const note = (now: string) => ({
-      plan: null,
-      now,
-      changed: "one file",
-      learned: null,
-      blockedOn: null,
-    });
-    const noted = async (key: string, now: string) => {
+  describe("of the session's own words", () => {
+    const SOURCE = { team_id: "T1", channel_id: "C1", ts: "900.000100" };
+    /** An update of the message with the agent's note in it, made from SOURCE. */
+    const noted = async (n: number, now: string, sources: object) => {
+      const key = `progress:${work.link}:${n}:running:${n}`;
       await line("progress", key);
       await client.query(
-        "UPDATE slack_outbox SET body = $2 WHERE dedupe_key = $1",
+        `UPDATE slack_outbox SET body = $2, sources = $3, sources_turn = 1
+         WHERE dedupe_key = $1`,
         [
           key,
           JSON.stringify({
             text: now,
             progress: {
               stage: "running",
-              note: note(now),
+              note: {
+                plan: null,
+                now,
+                changed: null,
+                learned: null,
+                blockedOn: null,
+              },
               stop: { s: work.session, r: work.link },
             },
           }),
+          JSON.stringify(sources),
         ],
       );
+      return key;
     };
-    await noted(`progress:${work.link}:1:running:1`, "reading");
-    await sends();
-    // One on its way as the share changed, and one still waiting.
-    const going = `progress:${work.link}:2:running:2`;
-    await noted(going, "not known to be posted");
-    await client.query(
-      `UPDATE slack_outbox SET status = 'sending', claim_token = $2,
-         lease_expires_at = now() + interval '1 minute' WHERE dedupe_key = $1`,
-      [going, randomUUID()],
+    const deleteSource = () =>
+      client.query(
+        `INSERT INTO deleted_sources (workspace_id, team_id, channel_id, ts,
+           deleted_at) VALUES ($1, $2, $3, $4, now())`,
+        [WORKSPACE, SOURCE.team_id, SOURCE.channel_id, SOURCE.ts],
+      );
+    const CLOSED_BODY = {
+      text: "Closed",
+      locale: "en",
+      foot: { text: expect.stringMatching(/^Closed · /) },
+      progress: { stage: "ended", note: null },
+    };
+    const DIRECT = { direct: [SOURCE], inherited: [] };
+
+    beforeEach(async () => {
+      await client.query("UPDATE session_links SET report_mode = 'progress'");
+      await turn(1, "running");
+    });
+
+    test.each([
+      ["it was made from", DIRECT],
+      ["it inherited", { direct: [], inherited: [SOURCE] }],
+      [
+        "it no longer lists",
+        { direct: [], inherited: [], overflow: true as const },
+      ],
+    ])(
+      "the closing message has none, and goes, with a source of the last note deleted that %s",
+      async (_name, sources) => {
+        await client.query(
+          "UPDATE turns SET sources = $2 WHERE session_id = $1",
+          [work.session, JSON.stringify(DIRECT)],
+        );
+        await noted(1, "said before", sources);
+        await sends();
+        await deleteSource();
+        const { store, edit } = await afterwards();
+        expect(edit.body).toEqual(CLOSED_BODY as never);
+        // It goes all the same, so the message's button goes with it.
+        expect(await store.beginSend(edit)).toMatchObject({
+          progress: { ts: "900.000200" },
+        });
+      },
     );
-    await noted(`progress:${work.link}:3:running:3`, "not posted");
-    await share("private");
-    const closing = await client.query<{ body: Record<string, unknown> }>(
-      "SELECT body FROM slack_outbox WHERE dedupe_key LIKE 'progress:%:closed:%'",
-    );
-    expect(closing.rows.map(({ body }) => body)).toEqual([
-      expect.objectContaining({
-        text: "reading\n\none file",
-        progress: { stage: "ended", note: note("reading") },
-      }),
-    ]);
+
+    test("a source deleted as the closing message waits does not keep it back", async () => {
+      await noted(1, "said before", DIRECT);
+      await sends();
+      const { store, edit } = await afterwards();
+      expect(edit.body).toEqual(CLOSED_BODY as never);
+      await deleteSource();
+      expect(await store.beginSend(edit)).toMatchObject({
+        progress: { ts: "900.000200" },
+      });
+    });
+
+    test("none is left in any line once the session is purged, sent or not", async () => {
+      await noted(1, "said, then sent", DIRECT);
+      await sends();
+      const going = await noted(2, "said, on its way", DIRECT);
+      await client.query(
+        `UPDATE slack_outbox SET status = 'sending', claim_token = $2,
+           lease_expires_at = now() + interval '1 minute'
+         WHERE dedupe_key = $1`,
+        [going, randomUUID()],
+      );
+      await noted(3, "said, still waiting", DIRECT);
+      await share("private");
+      const said = async () =>
+        (
+          await client.query(
+            "SELECT 1 FROM slack_outbox WHERE body::text LIKE '%said, %'",
+          )
+        ).rows.length;
+      expect(await said()).toBe(3);
+      await slackSessionPurgeParticipation.clear(db, {
+        sessionId: work.session,
+        turnIds: [],
+      });
+      expect(await said()).toBe(0);
+      const left = await client.query<{ kind: string; body: unknown }>(
+        "SELECT kind, body FROM slack_outbox ORDER BY kind",
+      );
+      expect(left.rows).toEqual([
+        { kind: "failure_notice", body: { text: ENDED, locale: "en" } },
+        { kind: "progress", body: CLOSED_BODY },
+      ]);
+    });
   });
 
   test("a progress message gone from Slack is not put up again", async () => {

@@ -286,30 +286,27 @@ describe("Werft's line of it", () => {
     ]);
   });
 
-  test.each([[null], [WORKING]])(
-    "a session that left its thread ends its message as any closed one's, with note %p",
-    (note) => {
-      const drawn = (body: SurfaceOutboxClaim["body"]) =>
-        slackOutboxPresentation({ kind: "progress", body });
-      // The row the detach writes.
-      const left = drawn({
-        text: "닫힘",
-        locale: "ko",
-        foot: { text: `닫힘 · ${at(NOW, "05:05")}` },
-        progress: { stage: "ended", note },
-      });
-      expect(left).toEqual(
-        drawn(
-          slackProgressBody({
-            row: row({ state: "closed:0:abandoned", note }),
-            locale: "ko",
-            nowSeconds: NOW,
-          }),
-        ),
-      );
-      expect(JSON.stringify(left)).not.toContain("button");
-    },
-  );
+  test("a session that left its thread ends its message as any closed one's with no note", () => {
+    const drawn = (body: SurfaceOutboxClaim["body"]) =>
+      slackOutboxPresentation({ kind: "progress", body });
+    // The row the detach writes.
+    const left = drawn({
+      text: "닫힘",
+      locale: "ko",
+      foot: { text: `닫힘 · ${at(NOW, "05:05")}` },
+      progress: { stage: "ended", note: null },
+    });
+    expect(left).toEqual(
+      drawn(
+        slackProgressBody({
+          row: row({ state: "closed:0:abandoned", note: null }),
+          locale: "ko",
+          nowSeconds: NOW,
+        }),
+      ),
+    );
+    expect(JSON.stringify(left)).not.toContain("button");
+  });
 
   test("a person's pause and a decision to make open on the web", async () => {
     const linkUrl = "https://console.example/sessions/s1";
