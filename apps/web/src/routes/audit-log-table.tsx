@@ -391,7 +391,7 @@ function Detail({
           ),
           ...item(
             "auditLog.reason.revocation",
-            row.key_revocation && (
+            row.key_revocation?.reason && (
               <Written>{row.key_revocation.reason}</Written>
             ),
           ),

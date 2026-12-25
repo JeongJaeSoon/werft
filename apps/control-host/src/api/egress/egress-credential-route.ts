@@ -152,7 +152,9 @@ export function egressCredentialRoutesOf(
     connectionEndpoints: () => store.connectionEndpoints(),
     repositoryUrls: () => store.repositoryUrls(),
     mcpServerUrls: async (workspaceId) =>
-      (await mcpServers.list(workspaceId)).map((server) => server.url),
+      (await mcpServers.list(workspaceId))
+        .filter((server) => server.network !== "unchecked")
+        .map((server) => server.url),
   };
   return {
     route: egressCredentialRoute(sources),

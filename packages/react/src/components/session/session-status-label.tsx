@@ -23,6 +23,7 @@ const WAIT_MESSAGES = {
   waiting_for_capacity: "sessions.capacityWait",
   waiting_for_slot: "sessions.slotWait",
   waiting_after_slot_return: "sessions.slotReturnWait",
+  waiting_for_isolation: "sessions.isolationWait",
 } as const satisfies Record<SessionWaitReason, keyof typeof sessionsKo>;
 
 /**

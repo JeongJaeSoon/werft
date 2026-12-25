@@ -25,6 +25,7 @@ import {
 } from "../schema.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 import { placedFor, plainAllow } from "./egress-bundle-match.ts";
+import { lockInstallationConfig } from "./installation-config-lock.ts";
 
 // A workspace's allowed addresses, kept as bundle entries: the whole
 // workspace's in its bundle "default", one agent's in "agent:<agent id>",
@@ -207,9 +208,10 @@ async function writeReceipt(
   principal: Principal,
   operation: "allow_egress_destination" | "remove_egress_destination",
   row: Row,
-  preset?: string,
+  { preset, receiptId }: { preset?: string; receiptId?: string } = {},
 ): Promise<void> {
   await writeSucceededReceipt(tx, principal, {
+    ...(receiptId === undefined ? {} : { id: receiptId }),
     operation,
     resource: { kind: "workspace", id: row.workspaceId },
     workspaceId: row.workspaceId,
@@ -329,9 +331,7 @@ export async function addEgressDestination(
     return await db.transaction(async (tx) => {
       // Queued with the installation settings' saves, so a package download
       // host and an allowed address saved at once never both stand.
-      await tx.execute(
-        sql`SELECT pg_advisory_xact_lock(hashtext('installation_config'))`,
-      );
+      await lockInstallationConfig(tx);
       if (!(await lockManager(tx, ws, input.actorUserId))) {
         return { outcome: "actor_inactive" as const };
       }
@@ -388,7 +388,7 @@ export async function addEgressDestination(
         input.principal,
         "allow_egress_destination",
         row,
-        input.preset,
+        input,
       );
       return { outcome: "added" as const, record: recordOf(row) };
     });

@@ -25,6 +25,7 @@ import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 import { placedFor, plainAllow } from "./egress-bundle-match.ts";
 import { createPostgresEgressDenialRead } from "./egress-denials.ts";
 import { addEgressDestination, egressBlocked } from "./egress-destinations.ts";
+import { lockInstallationConfig } from "./installation-config-lock.ts";
 
 // Requests to allow a host:port the workspace's agents were refused. One open
 // request per address (a partial unique index), each agent's ask a row of its
@@ -449,9 +450,7 @@ export function createPostgresEgressAllowRequestStore(
         return await db.transaction(async (tx) => {
           // Taken before the request row, as a direct add takes it before
           // anything: the add below takes it again.
-          await tx.execute(
-            sql`SELECT pg_advisory_xact_lock(hashtext('installation_config'))`,
-          );
+          await lockInstallationConfig(tx);
           if (!(await lockManager(tx, ws, input.actorUserId))) {
             return { outcome: "actor_inactive" as const };
           }

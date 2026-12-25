@@ -439,7 +439,9 @@ export function createRoutineService(deps: {
     const rows = await workspaceMcp.list(workspaceId, agentId);
     if (rows === null) throw NOT_FOUND();
     return new Set(
-      rows.filter((row) => row.on).map((row) => row.serverId.toLowerCase()),
+      rows
+        .filter((row) => row.on && !row.unchecked)
+        .map((row) => row.serverId.toLowerCase()),
     );
   };
 

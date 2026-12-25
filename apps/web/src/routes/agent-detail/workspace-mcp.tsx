@@ -292,8 +292,9 @@ function ServerRow({
 }) {
   const { t } = useI18n();
   const blocked = server.tools.filter((tool) => tool.agent_blocked).length;
-  const caveat =
-    server.state === "none"
+  const caveat = server.unchecked
+    ? t("workspaceMcp.unchecked.agent")
+    : server.state === "none"
       ? t("agentWorkspaceMcp.notConnected")
       : server.state === "needs_reauth"
         ? t("agentWorkspaceMcp.needsReauth")
@@ -305,13 +306,21 @@ function ServerRow({
           <Text as="span" weight="medium" className="wrap-anywhere">
             <Code size="inherit">{server.name}</Code>
           </Text>
-          <StatusText status={STATE_DOT[server.state]}>
-            {t(`workspaceMcp.state.${server.state}`)}
-          </StatusText>
+          {server.unchecked ? (
+            <StatusText status="wait">
+              {t("workspaceMcp.unchecked.check")}
+            </StatusText>
+          ) : (
+            <StatusText status={STATE_DOT[server.state]}>
+              {t(`workspaceMcp.state.${server.state}`)}
+            </StatusText>
+          )}
           {cut ? <CutBadge /> : null}
         </div>
         <Text as="span" variant="meta" className="wrap-anywhere">
-          {t("workspaceMcp.tools", { count: String(server.tool_count) })}
+          {server.unchecked
+            ? t("workspaceMcp.unchecked.toolsUnread")
+            : t("workspaceMcp.tools", { count: String(server.tool_count) })}
           {blocked > 0
             ? ` · ${t("agentWorkspaceMcp.tools.blockedCount", { count: blocked })}`
             : ""}
@@ -332,12 +341,14 @@ function ServerRow({
           </Text>
         ) : null}
         {connection}
-        <AgentWorkspaceMcpTools
-          server={server}
-          locked={locked}
-          busy={busy}
-          onBlock={onBlock}
-        />
+        {server.unchecked ? null : (
+          <AgentWorkspaceMcpTools
+            server={server}
+            locked={locked}
+            busy={busy}
+            onBlock={onBlock}
+          />
+        )}
       </RowLines>
       <Switch
         aria-label={t("agentWorkspaceMcp.toggle", { name: server.name })}

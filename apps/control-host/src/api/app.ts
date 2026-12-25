@@ -14,6 +14,7 @@ import {
   REQUEST_BODY_MAX_BYTES,
   type RequestBodyInvalidDetails,
   readyResponseSchema,
+  SETTINGS_IMPORT_BODY_MAX_BYTES,
   SKILL_UPLOAD_BODY_MAX_BYTES,
   type WebSessionId,
 } from "@werft-ai/contracts";
@@ -128,6 +129,9 @@ function largeBodyLimit(
 ): number | undefined {
   if (route === "POST /v1/workspace/skills") {
     return skillUploads ? SKILL_UPLOAD_BODY_MAX_BYTES : undefined;
+  }
+  if (route === "POST /v1/installation/settings/import") {
+    return SETTINGS_IMPORT_BODY_MAX_BYTES;
   }
   return route === "POST /v1/agents" ||
     /^PATCH \/v1\/agents\/[^/]+$/.test(route)

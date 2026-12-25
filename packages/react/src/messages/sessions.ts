@@ -57,6 +57,8 @@ export const sessionsKo = {
   "sessions.status.cut_off": "하던 일이 끊김",
   "sessions.status.finished": "마침",
   "sessions.capacityWait": "서버에 빈 곳을 기다리는 중",
+  "sessions.isolationWait":
+    "이 설치가 필요한 실행 격리 수준을 갖추지 못해 기다리는 중",
   "sessions.slotWait": "작업 자리를 기다리는 중",
   "sessions.slotReturnWait": "자리를 넘겨주고 다시 기다리는 중",
   "sessions.waitPlace": "줄 {place}번째",
@@ -530,6 +532,8 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "sessions.status.cut_off": "Cut off mid-work",
   "sessions.status.finished": "Done",
   "sessions.capacityWait": "Waiting for free server capacity",
+  "sessions.isolationWait":
+    "Waiting: this installation cannot run the required isolation level",
   "sessions.slotWait": "Waiting for a work slot",
   "sessions.slotReturnWait": "Gave its slot to other work, waiting again",
   "sessions.waitPlace": "{place} in line",
@@ -1022,6 +1026,8 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "sessions.status.cut_off": "作業が途中で中断",
   "sessions.status.finished": "完了",
   "sessions.capacityWait": "サーバーの空きを待っています",
+  "sessions.isolationWait":
+    "このインストールで必要な分離レベルを実行できないため待っています",
   "sessions.slotWait": "作業枠を待っています",
   "sessions.slotReturnWait": "枠を譲って再び待っています",
   "sessions.waitPlace": "{place}番目",

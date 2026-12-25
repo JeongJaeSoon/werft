@@ -145,7 +145,7 @@ function routine(overrides: Partial<RoutineRecord> = {}): RoutineRecord {
 type Reach = {
   githubOn: boolean;
   repositories: unknown;
-  servers: { id: string; on: boolean }[];
+  servers: { id: string; on: boolean; unchecked?: boolean }[];
 };
 const REACH: Reach = {
   githubOn: true,
@@ -314,6 +314,7 @@ function world(
                 ({
                   serverId: server.id,
                   on: server.on,
+                  unchecked: server.unchecked,
                 }) as AgentWorkspaceMcpServerRow,
             )
           : null,
@@ -924,6 +925,28 @@ describe("making a look-around routine", () => {
       "ok 1",
       "BAD_REQUEST source_unreadable 0",
       "BAD_REQUEST source_unreadable 0",
+    ]);
+  });
+
+  test("a connector imported and not yet connected is no place to watch", async () => {
+    const { service, created } = world(
+      [startIn(BINDING, MAKER), readAgent(MAKER)],
+      [],
+      {},
+      { ...REACH, servers: [{ id: SERVER, on: true, unchecked: true }] },
+    );
+    const result = await outcome(
+      service.create(person(MAKER), AGENT, {
+        idempotencyKey: "k",
+        body: lookAround([
+          { kind: "past_tasks" },
+          { kind: "connector", server_id: SERVER },
+        ]),
+      }),
+    );
+    expect([result, created.length]).toEqual([
+      "BAD_REQUEST source_unreadable",
+      0,
     ]);
   });
 

@@ -4,11 +4,11 @@ import {
   exportSettingsResponseSchema,
   type ImportSettingsResponse,
   importSettingsResponseSchema,
-  REQUEST_BODY_MAX_BYTES,
+  SETTINGS_IMPORT_BODY_MAX_BYTES,
 } from "@werft-ai/contracts";
 import {
   SessionServiceError,
-  type SettingsDocumentService,
+  type SettingsTransferService,
 } from "@werft-ai/platform";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
 import { bearerFor } from "../../test-support/bearer.ts";
@@ -21,6 +21,7 @@ const createApiApp = recordRouteErrors(
 const WORKSPACE = "019a0000-0000-7000-8000-0000000000f1";
 const EXPORT_PATH = "/v1/installation/settings/export";
 const IMPORT_PATH = "/v1/installation/settings/import";
+const TODO_PATH = "/v1/installation/settings/todo";
 
 const DOCUMENT = {
   version: 1,
@@ -54,7 +55,7 @@ const refusing = (code: string) => async () => {
 };
 
 function request(
-  settings: Partial<SettingsDocumentService>,
+  settings: Partial<SettingsTransferService>,
   method: "GET" | "POST",
   path: string,
   body?: unknown,
@@ -63,7 +64,7 @@ function request(
     registerRoutes: (router) =>
       registerInstallationSettingsRoutes(
         router,
-        settings as SettingsDocumentService,
+        settings as SettingsTransferService,
       ),
   }).request(path, {
     method,
@@ -106,6 +107,27 @@ describe("GET /v1/installation/settings/export", () => {
   });
 });
 
+describe("GET /v1/installation/settings/todo", () => {
+  test("answers what waits, and every refusal maps to its status", async () => {
+    const todo = {
+      items: [{ kind: "connection", id: "main", address: null, need: "key" }],
+    } as const;
+    const answered = await request(
+      { todo: async () => todo as never },
+      "GET",
+      TODO_PATH,
+    );
+    expect(answered.status).toBe(200);
+    expect(await answered.json()).toEqual(todo);
+    expect(
+      (await request({ todo: refusing("FORBIDDEN") }, "GET", TODO_PATH)).status,
+    ).toBe(403);
+    expect((await request({ todo: outage }, "GET", TODO_PATH)).status).toBe(
+      503,
+    );
+  });
+});
+
 describe("POST /v1/installation/settings/import", () => {
   test("passes the document and dry_run, and every refusal maps to its status", async () => {
     const asked: unknown[] = [];
@@ -127,7 +149,8 @@ describe("POST /v1/installation/settings/import", () => {
     expect(asked).toEqual([DOCUMENT, { dryRun: true }]);
 
     for (const [path, body] of [
-      [IMPORT_PATH, { ...DOCUMENT, version: 2 }],
+      [IMPORT_PATH, { ...DOCUMENT, version: 0 }],
+      [`${IMPORT_PATH}?digest=nope`, DOCUMENT],
       [IMPORT_PATH, { ...DOCUMENT, profiles: {} }],
       [`${IMPORT_PATH}?dry_run=yes`, DOCUMENT],
     ] as const) {
@@ -137,7 +160,7 @@ describe("POST /v1/installation/settings/import", () => {
     // the service's `invalid_document` is left to the entries.
     const outline = await request({}, "POST", IMPORT_PATH, {
       ...DOCUMENT,
-      version: 2,
+      version: 0,
     });
     expect(
       apiErrorResponseSchema.parse(await outline.json()).error.details,
@@ -156,7 +179,9 @@ describe("POST /v1/installation/settings/import", () => {
       (
         await request({}, "POST", IMPORT_PATH, {
           ...DOCUMENT,
-          connections: { pad: { x: "x".repeat(REQUEST_BODY_MAX_BYTES) } },
+          connections: {
+            pad: { x: "x".repeat(SETTINGS_IMPORT_BODY_MAX_BYTES) },
+          },
         })
       ).status,
     ).toBe(413);

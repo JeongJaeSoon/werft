@@ -50,7 +50,7 @@ const CASES: readonly Case[] = [
   },
   {
     command: "settings",
-    argv: ["export"],
+    argv: ["seed", "--document", "/nonexistent/settings.json"],
     exit: 1,
     stdout: "",
     stderr: "DATABASE_URL is required\n",

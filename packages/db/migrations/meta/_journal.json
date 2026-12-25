@@ -3862,8 +3862,15 @@
     {
       "idx": 726,
       "version": "7",
-      "when": 1798184965898,
-      "tag": "0726_agent_team_periods",
+      "when": 1798181588340,
+      "tag": "0726_workspace_mcp_unchecked",
+      "breakpoints": true
+    },
+    {
+      "idx": 727,
+      "version": "7",
+      "when": 1798189364419,
+      "tag": "0727_agent_team_periods",
       "breakpoints": true
     }
   ]

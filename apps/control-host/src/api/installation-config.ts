@@ -14,7 +14,10 @@ import {
   type AuthorizationPolicy,
   type Caller,
   egressHostOf,
+  type InstalledIsolation,
+  installationConfigActions,
   type liveRuntimes,
+  lowestOf,
   redirectHostOverlaps,
   requireSignInAdmin,
   SessionServiceError,
@@ -74,6 +77,8 @@ export function createInstallationConfigAdmin(deps: {
   sessionArchive: SessionArchiveStatus;
   /** The conversation runtimes that are there, and what they say together. */
   liveRuntimes: () => ReturnType<typeof liveRuntimes>;
+  /** Which isolation levels the deployment has, once it is read. */
+  isolation?: () => InstalledIsolation;
 }) {
   const turnsAtOnce = async () => {
     const live = await deps.liveRuntimes();
@@ -95,6 +100,9 @@ export function createInstallationConfigAdmin(deps: {
       ),
       allowed_address_refusals: await deps.store.savedAddressRefusals(),
       budget_time_zone_change: await deps.store.budgetTimeZoneChange(),
+      ...(deps.isolation
+        ? { lowest_isolation_level: lowestOf(deps.isolation()) }
+        : {}),
     };
   };
   return {
@@ -113,7 +121,7 @@ export function createInstallationConfigAdmin(deps: {
       const audit = await requireSignInAdmin(
         deps.authorization,
         caller,
-        Object.keys(values),
+        installationConfigActions(Object.keys(values)),
       );
       const {
         changed,
