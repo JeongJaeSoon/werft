@@ -52,7 +52,6 @@ import {
   createPostgresSlackInboundEventStore,
   createPostgresSlackOutboxStore,
   createPostgresSurfaceBindingStore,
-  createPostgresTeamStore,
   type Database,
   linkedAccounts,
   memberships,
@@ -196,7 +195,7 @@ async function agentInSlack(
   options: {
     /** 100 by default; `spent`: a budget already used up this month. */
     budgetUsd?: number | "spent";
-    /** A budget on the agent's managing team as well; none by default. */
+    /** A budget an older release kept on the managing team; none by default. */
     teamBudgetUsd?: number;
     /**
      * A private channel, approved, in place of the public one: Slack lists
@@ -349,13 +348,12 @@ async function agentInSlack(
     });
   }
   if (options.teamBudgetUsd !== undefined) {
-    const set = await createPostgresTeamStore(db).setBudgetLimit({
-      actor: { principal: owner, workspaceId, userId: ownerId },
-      receiptId: randomUUID(),
-      teamId,
-      limit: { costUsd: options.teamBudgetUsd, tokens: null },
+    await db.insert(schema.budgetLimits).values({
+      workspaceId,
+      subject: "team",
+      subjectId: teamId,
+      costUsd: options.teamBudgetUsd,
     });
-    if (set.outcome !== "set") throw new Error(set.outcome);
   }
   await db.insert(linkedAccounts).values({
     id: randomUUID(),

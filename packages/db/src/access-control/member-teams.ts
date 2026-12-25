@@ -1,6 +1,5 @@
 import type { TeamMemberRole } from "@werft-ai/contracts";
 import type {
-  BudgetLimit,
   Team,
   TeamActor,
   TeamLead,
@@ -29,12 +28,6 @@ import {
   type NameCursor,
 } from "../cursors.ts";
 import { DB_NOW } from "../db-clock.ts";
-import {
-  budgetLimitRowOf,
-  budgetUsageOf,
-  saveBudgetLimit,
-  toStoredCost,
-} from "../limits/index.ts";
 import type { Database } from "../queries.ts";
 import {
   agentAdminTeams,
@@ -49,7 +42,7 @@ import {
   users,
   workspaces,
 } from "../schema.ts";
-import { insertPrincipalReceipt, usageEstimated } from "../sessions/index.ts";
+import { insertPrincipalReceipt } from "../sessions/index.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 import { agentsLeftEmpty, emptiedByTrigger } from "./managing-team-keep-one.ts";
 import { lockPeople } from "./people-locks.ts";
@@ -161,9 +154,6 @@ async function lockLiveTeam(tx: Database, workspaceId: string, teamId: string) {
     .for("update");
   return row ?? null;
 }
-
-// No row, or a row with neither part, is no limit (budgetLimitOf).
-const NO_BUDGET_LIMIT: BudgetLimit = { costUsd: null, tokens: null };
 
 // An archive races agents being given the team; past this many restarts it
 // answers conflict and the caller asks again.
@@ -688,99 +678,6 @@ export function createPostgresTeamStore(db: Database): TeamStore {
         eq(memberTeams.id, teamId.toLowerCase()),
       ).limit(1);
       return rows.length > 0;
-    },
-
-    async getBudgetLimit(workspaceId, teamId) {
-      if (!UUID.test(workspaceId) || !UUID.test(teamId)) return null;
-      // One snapshot, so the stop is judged on the limit shown beside it.
-      return db.transaction(
-        async (tx) => {
-          const [team] = await tx
-            .select({ id: memberTeams.id })
-            .from(memberTeams)
-            .where(
-              and(
-                eq(memberTeams.workspaceId, workspaceId),
-                eq(memberTeams.id, teamId.toLowerCase()),
-                isNull(memberTeams.archivedAt),
-              ),
-            );
-          if (!team) return null;
-          const owner = { kind: "team" as const, teamId: team.id };
-          const read = (await budgetLimitRowOf(tx, workspaceId, owner)) ?? {
-            limit: NO_BUDGET_LIMIT,
-            revision: null,
-          };
-          const usage = await budgetUsageOf(
-            tx,
-            workspaceId,
-            owner,
-            read.limit,
-            usageEstimated,
-          );
-          return { ...read, usage };
-        },
-        { isolationLevel: "repeatable read", accessMode: "read only" },
-      );
-    },
-
-    async setBudgetLimit(input) {
-      const { actor } = input;
-      return db.transaction(async (tx) => {
-        if (!(await actorManagesTeams(tx, actor))) {
-          return { outcome: "actor_inactive" as const };
-        }
-        const team = await lockLiveTeam(tx, actor.workspaceId, input.teamId);
-        if (!team) return { outcome: "not_found" as const };
-        const target = { kind: "team" as const, teamId: team.id };
-        // The team row's lock above serializes this read with other writes.
-        const row = await budgetLimitRowOf(tx, actor.workspaceId, target);
-        if (
-          input.expectedRevision !== undefined &&
-          input.expectedRevision !== (row?.revision ?? null)
-        ) {
-          return { outcome: "revision_conflict" as const };
-        }
-        const before = row?.limit ?? NO_BUDGET_LIMIT;
-        const { costUsd, tokens } = input.limit;
-        const limit: BudgetLimit = {
-          costUsd: costUsd === null ? null : toStoredCost(costUsd),
-          tokens,
-        };
-        if (
-          before.costUsd === limit.costUsd &&
-          before.tokens === limit.tokens
-        ) {
-          return {
-            outcome: "unchanged" as const,
-            limit,
-            revision: row?.revision ?? null,
-          };
-        }
-        const unset = limit.costUsd === null && limit.tokens === null;
-        await saveBudgetLimit(
-          tx,
-          actor.workspaceId,
-          target,
-          unset ? null : limit,
-        );
-        await writeSucceededReceipt(tx, actor.principal, {
-          id: input.receiptId,
-          operation: "set_team_budget_limit",
-          resource: { kind: "team", id: team.id },
-          workspaceId: actor.workspaceId,
-          result: {
-            from: { cost_usd: before.costUsd, tokens: before.tokens },
-            to: { cost_usd: limit.costUsd, tokens: limit.tokens },
-          },
-        });
-        const after = await budgetLimitRowOf(tx, actor.workspaceId, target);
-        return {
-          outcome: "set" as const,
-          limit,
-          revision: after?.revision ?? null,
-        };
-      });
     },
 
     async get(workspaceId, teamId) {

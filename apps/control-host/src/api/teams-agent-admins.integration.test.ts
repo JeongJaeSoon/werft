@@ -416,12 +416,6 @@ integration("teams and agent admins refuse every API key over HTTP", () => {
         body: { channel_id: channelId },
       },
       {
-        name: "team budget limit",
-        method: "PUT",
-        path: `/v1/teams/${teamId}/budget-limit`,
-        body: { cost_usd: 5, tokens: null },
-      },
-      {
         name: "assign ownerless agent admin",
         method: "POST",
         path: `/v1/ownerless-agents/${orphanId}/admins`,
@@ -478,7 +472,7 @@ integration("teams and agent admins refuse every API key over HTTP", () => {
     // The team requests, then the agent's: removing the agent's admin last,
     // so the agent still has the admin the later requests need. Deleting a
     // team is the very last.
-    for (const index of [1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 9]) {
+    for (const index of [1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 9]) {
       await adminSuccess(index);
     }
     const created2 = await send("POST", "/v1/teams", asCookie(owner), {
@@ -524,14 +518,6 @@ integration("teams and agent admins refuse every API key over HTTP", () => {
       .from(schema.memberTeams)
       .where(eq(schema.memberTeams.id, teamId));
     expect(teamRow).toEqual({ name: "renamed", channel: channelId });
-    const [budgetRow] = await db
-      .select({
-        costUsd: schema.budgetLimits.costUsd,
-        tokens: schema.budgetLimits.tokens,
-      })
-      .from(schema.budgetLimits)
-      .where(eq(schema.budgetLimits.subjectId, teamId));
-    expect(budgetRow).toEqual({ costUsd: 5, tokens: null });
     const [doomedRow] = await db
       .select({ archivedAt: schema.memberTeams.archivedAt })
       .from(schema.memberTeams)
