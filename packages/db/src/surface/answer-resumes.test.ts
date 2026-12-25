@@ -25,6 +25,7 @@ import {
   type M1Subject,
   PERSON_TURN_TAKE_MS,
   SecretKey,
+  SURFACE_ROW_ERROR_CODE,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
@@ -931,6 +932,40 @@ describe.each(Object.keys(STOPS))("an emergency stop of %s", (kind) => {
     await halt.stop();
     await nothingGoesOut();
   });
+
+  test.each(["before it", "as it comes"])(
+    "lets go of an answer whose work threw %s, which holds back no later post of its thread",
+    async (when) => {
+      await queueAnswer(await answered());
+      const claim = await claimed();
+      if (claim === undefined) throw new Error("nothing to send");
+      if (when === "as it comes") await halt.stop();
+      const settled = await outbox().settle(claim, {
+        status: "pending",
+        errorCode: SURFACE_ROW_ERROR_CODE,
+        retryInMs: 30 * SEC,
+      });
+      expect(settled).toBe(when === "before it");
+      if (when === "before it") await halt.stop();
+      await nothingGoesOut();
+      await outbox().enqueue({
+        workspaceId,
+        agentId,
+        appId: slackAppId,
+        installationId,
+        kind: "reply",
+        channelId: CHANNEL,
+        threadTs,
+        surfaceUserId: null,
+        sessionLinkId: null,
+        sessionId: null,
+        body: { text: "On Friday." },
+        dedupeKey: "after-the-stop",
+        sources: null,
+      });
+      expect(await toSend()).toEqual(["reply"]);
+    },
+  );
 
   test("lets go of an answer not queued yet", async () => {
     const turnId = await answered();
