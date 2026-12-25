@@ -1,6 +1,7 @@
 import type {
   Agent,
   AgentCard,
+  AgentCharacter,
   AgentDetail,
   AgentRelease,
   AgentStatus,
@@ -227,6 +228,8 @@ export interface AgentStore {
     slug: string;
     name: string;
     description?: string;
+    /** Left out, the store gives one the workspace's agents use least. */
+    character?: AgentCharacter;
     /**
      * Who manages agent admins names any live team; anyone else only a team
      * they are in, re-read under share locks.
@@ -249,6 +252,7 @@ export interface AgentStore {
     name?: string;
     /** `null` clears it. */
     description?: string | null;
+    character?: AgentCharacter;
     packagesEnabled?: boolean;
     /** Row only, like `packagesEnabled`: no release, no revision. */
     securityLevel?: SecurityLevel;

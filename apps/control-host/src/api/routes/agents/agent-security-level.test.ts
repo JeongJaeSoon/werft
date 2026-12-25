@@ -593,6 +593,112 @@ describe("PATCH /v1/agents/{id} security_level, over the real policy and stores"
   });
 });
 
+describe("an agent's character, over the real policy and stores", () => {
+  const RED_CRAB = { kind: "crab", color: "red" } as const;
+  const create = async (
+    { service, admin, agentId }: Awaited<ReturnType<typeof world>>,
+    character?: typeof RED_CRAB,
+  ) =>
+    (
+      await service.createAgent(admin, {
+        slug: `agent-${crypto.randomUUID().slice(0, 8)}`,
+        name: "다른 에이전트",
+        managing_team_id: (
+          await service.getAgent(admin, agentId)
+        ).agent.managing_team_id,
+        card,
+        ...(character && { character }),
+      })
+    ).agent;
+
+  test("creation keeps the one chosen, and gives one no other agent has when none is", async () => {
+    const here = await world();
+    expect((await create(here, RED_CRAB)).character).toEqual(RED_CRAB);
+    const given = [];
+    for (let at = 0; at < 4; at += 1) given.push(await create(here));
+    const { items } = await here.service.listAgents(here.admin, { limit: 50 });
+    const kinds = items.map((agent) => agent.character?.kind);
+    expect(kinds).toHaveLength(6);
+    expect(kinds).not.toContain(undefined);
+    expect(new Set(kinds).size).toBe(6);
+    for (const { id, character } of given) {
+      expect((await here.service.getAgent(here.admin, id)).agent).toMatchObject(
+        { character },
+      );
+    }
+  });
+
+  test("whoever may rename the agent changes it, with no release and a receipt; the same one again writes nothing", async () => {
+    const { workspaceId, admin, service, agentId } = await world();
+    const lead = await person(workspaceId, "member");
+    await db.insert(agentAdmins).values({
+      workspaceId,
+      agentId,
+      userId: userIdOf(lead),
+    });
+    const before = await rowOf(agentId);
+    const { character: first } = (await service.getAgent(admin, agentId)).agent;
+    const wanted = { kind: "whale", color: "amber" };
+    for (const who of [lead, lead, admin]) {
+      const response = await patchAs(service, who, agentId, {
+        character: wanted,
+      });
+      expect(response.status).toBe(200);
+      expect((await response.json()).agent.character).toEqual(wanted);
+    }
+    expect(await rowOf(agentId)).toEqual(before);
+    expect(await updates(workspaceId)).toEqual([
+      { character: wanted, character_before: first },
+    ]);
+  });
+
+  test("whoever may not rename the agent may not change it either", async () => {
+    const { workspaceId, admin, service, agentId } = await world();
+    const member = await person(workspaceId, "member");
+    const elsewhere = await world();
+    const { character } = (await service.getAgent(admin, agentId)).agent;
+    for (const body of [{ name: "새 이름" }, { character: RED_CRAB }]) {
+      expect((await patchAs(service, member, agentId, body)).status).toBe(403);
+      expect(
+        (await patchAs(elsewhere.service, elsewhere.admin, agentId, body))
+          .status,
+      ).toBe(404);
+    }
+    expect((await service.getAgent(admin, agentId)).agent.character).toEqual(
+      character,
+    );
+    expect(await updates(workspaceId)).toEqual([]);
+  });
+
+  test.each([
+    ["a kind not on the list", { kind: "dragon", color: "red" }],
+    ["a color not on the list", { kind: "crab", color: "#dd3b3d" }],
+    ["no color", { kind: "crab" }],
+    ["null", null],
+  ])("%s is refused, at creation and later", async (_, character) => {
+    const { admin, service, agentId } = await world();
+    expect((await patchAs(service, admin, agentId, { character })).status).toBe(
+      400,
+    );
+    const created = await routesOf(service).request("/v1/agents", {
+      method: "POST",
+      headers: {
+        Authorization: bearerFor(admin.ownerId),
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        slug: "refused",
+        name: "Refused",
+        managing_team_id: crypto.randomUUID(),
+        card,
+        character,
+      }),
+    });
+    expect(created.status).toBe(400);
+    expect(await created.text()).toContain("character");
+  });
+});
+
 describe("PATCH /v1/agents/{id} docker_policy, over the real policy and stores", () => {
   test("a workspace admin and the agent's admin change it with no release, and the receipt names the value before and after; the same value writes nothing", async () => {
     const { workspaceId, admin, service, agentId } = await world();

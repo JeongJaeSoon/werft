@@ -1,6 +1,7 @@
 import type { Agent } from "@werft-ai/contracts";
 import { sql } from "drizzle-orm";
 import { agents, memberTeams } from "../schema.ts";
+import { characterOf } from "./agent-character.ts";
 
 type AgentRow = typeof agents.$inferSelect;
 
@@ -28,6 +29,7 @@ export function agentOf(
     slug: row.slug,
     name: row.name,
     description: row.description,
+    character: characterOf(row),
     managing_team_id: row.managingTeamId,
     managing_team_name: managingTeamName,
     audience_limited: audienceLimited,

@@ -781,7 +781,7 @@ export function createAgentService(deps: {
       activate?: boolean;
     } & Pick<
       UpdateAgentRequest,
-      "docker_policy" | "agent_account_public_channels"
+      "character" | "docker_policy" | "agent_account_public_channels"
     >,
   ): Promise<SaveAgentResponse> {
     if (fields.card !== undefined) assertCardWritable(fields.card);
@@ -800,6 +800,7 @@ export function createAgentService(deps: {
       ...(fields.description === undefined
         ? {}
         : { description: fields.description }),
+      ...(fields.character && { character: fields.character }),
       ...(fields.packages_enabled === undefined
         ? {}
         : { packagesEnabled: fields.packages_enabled }),
@@ -1116,6 +1117,7 @@ export function createAgentService(deps: {
           slug: agent.slug,
           name: agent.name,
           description: agent.description,
+          character: agent.character,
           managing_team_name: agent.managing_team_name,
           active_release_id: releaseId,
         };
@@ -1189,6 +1191,7 @@ export function createAgentService(deps: {
         ...(request.description === undefined
           ? {}
           : { description: request.description }),
+        ...(request.character && { character: request.character }),
         managingTeam: { id: request.managing_team_id },
         ...(request.monthly_budget_usd === undefined
           ? {}
@@ -1240,6 +1243,7 @@ export function createAgentService(deps: {
           ...(request.description === undefined
             ? {}
             : { description: request.description }),
+          ...(request.character && { character: request.character }),
           ...(request.packages_enabled === undefined
             ? {}
             : { packages_enabled: request.packages_enabled }),

@@ -94,6 +94,7 @@ import {
 import { insertPrincipalReceipt } from "../sessions/index.ts";
 import { notDeleted } from "../soft-delete.ts";
 import { destroyAgentSlackAppSecrets } from "../surface/index.ts";
+import { characterOf, givenCharacter } from "./agent-character.ts";
 import { stopForDeletion } from "./agent-deletion.ts";
 import {
   agentOf,
@@ -428,6 +429,8 @@ export async function lockAgent(
       packagesEnabled: agents.packagesEnabled,
       securityLevel: agents.securityLevel,
       dockerPolicy: agents.dockerPolicy,
+      characterKind: agents.characterKind,
+      characterColor: agents.characterColor,
     })
     .from(agents)
     .where(
@@ -748,6 +751,9 @@ export function createPostgresAgentStore(db: Database): AgentStore {
           return { outcome: "team_empty" };
         }
         const agentId = randomUUID();
+        const character =
+          input.character ??
+          (await givenCharacter(tx, input.workspaceId, agentId));
         const inserted = await tx
           .insert(agents)
           .values({
@@ -756,6 +762,8 @@ export function createPostgresAgentStore(db: Database): AgentStore {
             slug: input.slug,
             name: input.name,
             description: input.description ?? null,
+            characterKind: character.kind,
+            characterColor: character.color,
             managingTeamId: input.managingTeam.id.toLowerCase(),
             createdBy: input.createdBy,
           })
@@ -864,6 +872,22 @@ export function createPostgresAgentStore(db: Database): AgentStore {
             )
             .returning({ id: agents.id });
           changed ||= described.length > 0;
+        }
+        const before = characterOf(agent);
+        const { character } = input;
+        const redrawn =
+          character !== undefined &&
+          (character.kind !== before.kind || character.color !== before.color);
+        if (redrawn) {
+          await tx
+            .update(agents)
+            .set({
+              characterKind: character.kind,
+              characterColor: character.color,
+              updatedAt: DB_NOW,
+            })
+            .where(eq(agents.id, agent.id));
+          changed = true;
         }
         let packages: boolean | null = null;
         if (input.packagesEnabled !== undefined) {
@@ -1021,10 +1045,12 @@ export function createPostgresAgentStore(db: Database): AgentStore {
             ...(packages === null &&
             level === null &&
             docker === null &&
-            account === null
+            account === null &&
+            !redrawn
               ? {}
               : {
                   result: {
+                    ...(redrawn && { character, character_before: before }),
                     ...(account === null
                       ? {}
                       : { agent_account_public_channels: account }),
