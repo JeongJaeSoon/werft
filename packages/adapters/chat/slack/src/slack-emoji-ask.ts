@@ -81,7 +81,7 @@ const reactionSchema = z.object({
     ts: slackTsSchema,
   }),
   event_ts: slackTsSchema,
-  /** Set by the press that chose this agent, never by Slack. */
+  /** Set by the press or the menu that chose this agent, never by Slack. */
   picked: z.literal(true).optional(),
 });
 
@@ -193,7 +193,7 @@ export function createSlackReactionHandler(deps: {
     if (!parsed.success) return;
     const event = parsed.data;
     const ask = slackEmojiMeaning(event.reaction);
-    if (ask === null || ask === "stop") return;
+    if (ask === null || ask === "stop" || ask === "tell") return;
     const ids = { id: claim.id, event_id: claim.eventId };
     const agent = await agentForSlackEvent(deps.agents, {
       appId: claim.appId,
@@ -241,7 +241,7 @@ export function createSlackReactionHandler(deps: {
       return deps.next(synthetic);
     };
     const tell = (
-      message: "noAgentHere" | "emojiPostUnread",
+      message: "noAgentHere" | "emojiPostUnread" | "menuPostByApp",
       post: { threadTs?: string } = {},
     ) =>
       deps.notices.record({
@@ -272,9 +272,11 @@ export function createSlackReactionHandler(deps: {
       // Not in use here: the message is not read, and whoever else can be
       // called takes it.
       if (live?.status !== "ready" || live.mode === "off") {
-        const agents = await agentsAt(postTs);
-        if (agents.some((one) => one.callable)) return;
-        if (agents[0]?.agentId !== agentId) return;
+        if (event.picked !== true) {
+          const agents = await agentsAt(postTs);
+          if (agents.some((one) => one.callable)) return;
+          if (agents[0]?.agentId !== agentId) return;
+        }
         if (live?.status === "pending_approval") return mention({});
         const user = await deps.slack.userInfo(botToken, event.user);
         if (slackUserKindOf(user, claim.teamId) === "external") return;
@@ -296,11 +298,13 @@ export function createSlackReactionHandler(deps: {
       deps.logger.info("Slack emoji on a message no longer there", ids);
       return;
     }
-    if (post.botId !== undefined || post.user === undefined) {
-      throw new SlackInboundDropped("bot_message");
-    }
     const at: { threadTs?: string } =
       post.threadTs === undefined ? {} : { threadTs: post.threadTs };
+    if (post.botId !== undefined || post.user === undefined) {
+      // An emoji there is anyone's; an item of the menu asked for an answer.
+      if (event.picked === true) await tell("menuPostByApp", at);
+      throw new SlackInboundDropped("bot_message");
+    }
 
     if (!dm && event.picked !== true) {
       const agents = await agentsAt(post.threadTs ?? postTs);

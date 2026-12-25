@@ -1395,10 +1395,15 @@ export function createPostgresPendingRequests(
                 : null,
           })
           .where(eq(pendingRequests.requestId, pending.requestId));
-        if (posts.length > 0) {
+        // Posts of a session with no workspace were refused above.
+        if (posts.length > 0 && session.workspaceId !== null) {
           await sources.nameAnswerPosts(
             tx,
-            { sessionId, turnRowId: pending.turnId },
+            {
+              workspaceId: session.workspaceId,
+              sessionId,
+              turnRowId: pending.turnId,
+            },
             posts,
           );
         }

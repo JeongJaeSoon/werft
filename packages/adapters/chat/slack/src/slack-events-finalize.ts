@@ -44,6 +44,7 @@ export function createSlackEventsFinalize(deps: {
         name: agent.name,
         botName: agent.slug,
         description: agent.role,
+        language: agent.language,
         eventsUrl: slackEventsUrl(publicUrl, target.agentId),
       },
     );

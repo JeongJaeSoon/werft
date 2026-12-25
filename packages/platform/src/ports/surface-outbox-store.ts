@@ -173,6 +173,12 @@ export type SurfacePendingPrompt = SurfaceLinkedTurnTarget & {
  * it is published, in their direct message with the agent (`channelId` is
  * their Slack user id, `threadTs` ""), with no session. Keyed once per agent
  * (`publishDmKey`). Ends with the AI line.
+ * `finish_dm`: Werft's own line, with a link and nothing of the work, telling a
+ * person who put the bell on a message that asked for work that it is done, in
+ * their direct message with the agent (`channelId` is their Slack user id,
+ * `threadTs` ""), with no session. It goes only while they may read the
+ * channel the message is in (`body.finished`), once per message and person
+ * (`finishDmKey`).
  * `budget_notice`: Werft's own line that the agent reached a line of its
  * monthly budget, once per agent, month and line, at the top of its home
  * channel (`threadTs` ""), with no session. It goes only while the agent
@@ -206,6 +212,7 @@ export const SURFACE_OUTBOX_KIND_VALUES = [
   "look_around_post",
   "look_around_proposal",
   "budget_notice",
+  "finish_dm",
 ] as const;
 export type SurfaceOutboxKind = (typeof SURFACE_OUTBOX_KIND_VALUES)[number];
 
@@ -248,6 +255,7 @@ export const SURFACE_OUTBOX_KIND_TABLE = {
   look_around_post: { send: "direct", aiLabelled: true, look: "answer" },
   look_around_proposal: { send: "direct", aiLabelled: true, look: "answer" },
   budget_notice: { send: "direct", aiLabelled: false, look: "notice" },
+  finish_dm: { send: "direct", aiLabelled: false, look: "notice" },
 } as const satisfies SurfaceOutboxKindTable;
 
 /** Every kind's row of the table; a kind missing any column does not compile. */
@@ -502,6 +510,8 @@ export type SurfaceOutboxBody = {
    * for runs ignored in a row: the routine its [Turn back on] names.
    */
   resume_routine_id?: string;
+  /** On a `finish_dm`: the channel its work was asked in. */
+  finished?: { channel_id: string };
   /**
    * On an `approval_dm`: whether its person was told as the requester or as
    * one of the agent's admins, which is checked again before it goes.

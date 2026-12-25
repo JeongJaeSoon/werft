@@ -6,6 +6,11 @@ import {
 } from "@werft-ai/platform";
 import { answersQuestion } from "./slack-question-reply.ts";
 
+const WRITTEN = ["100.2", "100.1"].map((ts) => ({
+  place: { teamId: "T1", channelId: "C1", ts },
+  writer: { kind: "slack_user" as const, id: "U1" },
+  files: [{ id: `F${ts.at(-1)}`, name: "error.log" }],
+}));
 const ASKED = { requestId: "req-1", questionIds: ["q0", "q1"] };
 
 /** One reply, with what stands open and how the answer is taken. */
@@ -37,7 +42,7 @@ async function replied(
       text: "keep them",
       channel: { teamId: "T1", channelId: "C1" },
       ts: "100.2",
-      beside: ["100.1", "100.2"],
+      written: async () => WRITTEN,
     },
   );
   return { taken, calls, keys };
@@ -64,11 +69,7 @@ test("a reply is each question's answer in the words it was written in, once a p
         })),
       },
       channelId: "C1",
-      posts: ["100.2", "100.1"].map((ts) => ({
-        teamId: "T1",
-        channelId: "C1",
-        ts,
-      })),
+      posts: WRITTEN,
     },
   ]);
 });

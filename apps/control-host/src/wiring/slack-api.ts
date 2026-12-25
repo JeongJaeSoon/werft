@@ -12,6 +12,7 @@ import {
   createPostgresSessionPlaceChannels,
   createPostgresSlackAppStore,
   createPostgresSlackEmojiStore,
+  createPostgresSlackFinishTells,
   createPostgresSlackInboundEventStore,
   createPostgresSlackInstallStore,
   createPostgresSlackOutboxStore,
@@ -55,7 +56,6 @@ import {
   agentSlackBotToken,
   type ChannelGuests,
   composeSlackFinalize,
-  createSlackAnswerRemover,
   createSlackAppService,
   createSlackAudience,
   createSlackAudienceCache,
@@ -74,6 +74,7 @@ import {
   createSlackInstallService,
   createSlackInteractionService,
   createSlackLinkAppService,
+  createSlackPressAnswer,
   createSlackRoutineThreadFinder,
   createSlackSecretService,
   createSlackSessionPlaceObserver,
@@ -128,8 +129,8 @@ export interface SlackBotStageDeps {
 
 export interface SlackBotStage {
   api: ReturnType<typeof createSlackBotApi>;
-  /** Takes away a message only the person who pressed on it saw. */
-  removeAnswer: ReturnType<typeof createSlackAnswerRemover>;
+  /** Answers whoever pressed on something, seen by them alone. */
+  answerPress: ReturnType<typeof createSlackPressAnswer>;
   join: ReturnType<typeof createSlackChannelJoiner>;
   welcome: ReturnType<typeof createSlackWelcome>;
   /** The channel a session or turn started in, named for who is looking. */
@@ -165,7 +166,7 @@ export function wireSlackBot(deps: SlackBotStageDeps): SlackBotStage {
   });
   return {
     api,
-    removeAnswer: createSlackAnswerRemover(slackApiOptions(deps)),
+    answerPress: createSlackPressAnswer(slackApiOptions(deps)),
     join,
     welcome,
     startChannels: {
@@ -486,7 +487,10 @@ export function slackEventsStores(
   return {
     inbox: createPostgresSlackInboundEventStore(db),
     sourceMarks: createPostgresSlackSourceMarkStore(db, deletionRecords),
-    emoji: createPostgresSlackEmojiStore(db),
+    emoji: {
+      ...createPostgresSlackEmojiStore(db),
+      ...createPostgresSlackFinishTells(db),
+    },
     mirrorEchoes: createPostgresSlackOutboxStore(db),
     people: createPostgresSlackPeopleKindStore(db),
   };
@@ -627,7 +631,7 @@ export interface SlackInteractionsStageDeps {
   signingSecrets: SlackServicesStage["signingSecrets"];
   gate: Param<typeof createSlackInteractionService>["gate"];
   botApi: SlackBotStage["api"];
-  removeAnswer: SlackBotStage["removeAnswer"];
+  answerPress: SlackBotStage["answerPress"];
   authorization: Param<typeof createSlackInteractionService>["authorization"];
   agents: AgentIdentityStore;
   bindings: SurfaceBindingStore;
@@ -676,7 +680,8 @@ export function wireSlackInteractions(deps: SlackInteractionsStageDeps) {
       inbox: inboxWithRequestTrace(
         createPostgresSlackInboundEventStore(deps.db),
       ),
-      remove: deps.removeAnswer,
+      answer: deps.answerPress,
+      slack: deps.botApi,
     },
     slack: deps.botApi,
     botToken: async (workspaceId, slackAppId) =>

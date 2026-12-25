@@ -485,6 +485,7 @@ export class WorkerHost {
         this.turn?.phases.waitEnded(decided.localId);
       },
       onSessionAllow: (allow) => this.approvals.holdSessionAllow(allow),
+      filesOf: async (files) => this.options.turnFiles?.take(this.scope, files),
       ...(claim.runtime_config.classifier_approval === true
         ? { policyDigest: permissionPolicyDigest(claim.runtime_config) }
         : {}),

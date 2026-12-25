@@ -51,6 +51,9 @@ export function sessionTurnFiles(options: {
 }) {
   const directory = turnFilesDirectory(options.home);
   const unread = new Map<string, TurnFileUnread>();
+  // What the running turn was already told of: an answer's files come beside
+  // those its input listed.
+  let told: { turn: string | null; ids: Set<string> } | undefined;
   const pathOf = (id: string) => {
     const name = readdirSync(directory).find((one) => one.startsWith(`${id}.`));
     return name === undefined ? undefined : join(directory, name);
@@ -96,7 +99,7 @@ export function sessionTurnFiles(options: {
     /**
      * Lays out the files of the session's messages so far that are not there
      * yet, takes out those no message has any more, and answers what the
-     * turn's input says of its own.
+     * turn is told of its own it has not been told of.
      */
     async take(
       scope: WorkerScope,
@@ -120,14 +123,20 @@ export function sessionTurnFiles(options: {
           }
         }),
       );
+      if (told === undefined || told.turn !== scope.turn_id) {
+        told = { turn: scope.turn_id, ids: new Set() };
+      }
+      const { ids } = told;
+      const own = files.filter(
+        (file) => file.this_turn === true && !ids.has(file.id),
+      );
+      for (const { id } of own) ids.add(id);
       return turnFilesLine(
-        files
-          .filter((file) => file.this_turn === true)
-          .map((file) => ({
-            name: file.name ?? file.id,
-            at: missing.has(file.id) ? undefined : pathOf(file.id),
-            reason: missing.get(file.id) ?? "failed",
-          })),
+        own.map((file) => ({
+          name: file.name ?? file.id,
+          at: missing.has(file.id) ? undefined : pathOf(file.id),
+          reason: missing.get(file.id) ?? "failed",
+        })),
       );
     },
   };

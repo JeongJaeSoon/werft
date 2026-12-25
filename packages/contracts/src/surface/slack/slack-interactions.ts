@@ -1,6 +1,9 @@
 import { z } from "zod";
 
-import { SLACK_EMOJI_ASK_VALUES } from "../../domain/slack-emoji.ts";
+import {
+  SLACK_EMOJI_ASK_VALUES,
+  type SlackEmojiAsk,
+} from "../../domain/slack-emoji.ts";
 import { agentIdSchema } from "../../shared/index.ts";
 
 /** Slack sends a modal's whole state on submit; the same bound as events. */
@@ -100,6 +103,9 @@ export const SLACK_INTERACTION_ACTIONS = {
    */
   emojiPick: "emoji.pick",
 } as const;
+/** The `callback_id` of each ask's item in a message's ⋯ menu. */
+export const SLACK_ASK_MENU_CALLBACKS: Readonly<Record<SlackEmojiAsk, string>> =
+  { take: "message.take", look: "message.look", tidy: "message.tidy" };
 export const SLACK_QUESTION_VIEW_CALLBACK = "question.answer";
 /** Retired with its button: a modal still open submits nothing. */
 export const SLACK_NOTE_VIEW_CALLBACK = "permission.allow_note";
@@ -242,6 +248,24 @@ export const slackViewSubmissionPayloadSchema = z.looseObject({
   }),
 });
 
+/**
+ * An item of a message's ⋯ menu, chosen. The message's own text is here too,
+ * and is not read off it: only where the message is.
+ */
+export const slackMessageActionPayloadSchema = z.looseObject({
+  type: z.literal("message_action"),
+  callback_id: z.string().min(1).max(255),
+  /** Not in every example Slack gives; the signature names the app anyway. */
+  api_app_id: slackId.optional(),
+  /** Names this one choice. */
+  trigger_id: z.string().min(1).max(256),
+  team: z.looseObject({ id: slackId }),
+  user: z.looseObject({ id: slackId }),
+  channel: z.looseObject({ id: slackId }),
+  message: z.looseObject({ ts: slackTs }),
+  response_url: z.string().max(512).optional(),
+});
+
 /** Any other payload type is acknowledged and ignored. */
 export const slackInteractionPayloadSchema = z.union([
   slackBlockActionsPayloadSchema,
@@ -282,6 +306,9 @@ export type SlackEmojiPickValue = z.infer<typeof slackEmojiPickValueSchema>;
 export type SlackDockerValue = z.infer<typeof slackDockerValueSchema>;
 export type SlackListenUndoValue = z.infer<typeof slackListenUndoValueSchema>;
 export type SlackMcpAskValue = z.infer<typeof slackMcpAskValueSchema>;
+export type SlackMessageActionPayload = z.infer<
+  typeof slackMessageActionPayloadSchema
+>;
 export type SlackEphemeralBlockActionsPayload = z.infer<
   typeof slackEphemeralBlockActionsPayloadSchema
 >;

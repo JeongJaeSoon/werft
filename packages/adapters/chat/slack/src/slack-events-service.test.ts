@@ -117,6 +117,7 @@ function world(
   const echoes: unknown[] = [];
   /** The thread of the work each message is of, for an emoji that stops. */
   const workThreads = new Map<string, string>();
+  const bells: Record<string, unknown>[] = [];
   const held = options.hold ?? {};
   const service = createSlackEventsService({
     gate: openSlackEventsGate,
@@ -145,7 +146,10 @@ function world(
     },
     installs: installs.store,
     sourceMarks: marks.store,
-    emoji: { stopThread: async ({ ts }) => workThreads.get(ts) ?? null },
+    emoji: {
+      stopThread: async ({ ts }) => workThreads.get(ts) ?? null,
+      tellWhenDone: async (bell) => void bells.push(bell),
+    },
     mirrorEchoes: {
       matchMirrorEcho: async (echo) => {
         echoes.push(echo);
@@ -251,6 +255,7 @@ function world(
     service,
     echoes,
     workThreads,
+    bells,
     signingSecrets,
     inbox,
     marks,
@@ -586,7 +591,7 @@ describe("Slack events service", () => {
       await w.install();
       w.workThreads.set(POST, "1761300000.000001");
       const answer = await w.service.receive(w.signed(w.event(event)));
-      return { answer, rows: [...w.inbox.rows.values()] };
+      return { answer, rows: [...w.inbox.rows.values()], bells: w.bells };
     };
 
     test.each([
@@ -611,7 +616,9 @@ describe("Slack events service", () => {
 
     test.each([
       ["with no meaning", { reaction: "tada" }],
-      ["for an answer, which none is", { reaction: "+1" }],
+      ["for a yes, which answers nothing", { reaction: "+1" }],
+      ["for a no", { reaction: "-1", item_user: BOT_USER }],
+      ["of a check mark", { reaction: "white_check_mark" }],
       ["of the statuses the agent shows", { reaction: "eyes" }],
       ["put on by the agent itself", { user: BOT_USER }],
       ["put on by Slack", { user: "USLACK" }],
@@ -628,8 +635,9 @@ describe("Slack events service", () => {
       ],
       ["taken off", { type: "reaction_removed" }],
     ] as const)("one %s leaves no ask behind", async (_name, over) => {
-      const { answer, rows } = await received(reaction(over));
+      const { answer, rows, bells } = await received(reaction(over));
       expect(answer.kind).toBe("ack");
+      expect(bells).toEqual([]);
       expect(rows.filter((row) => row.status === "received")).toEqual([]);
       if (!("type" in over)) expect(rows).toEqual([]);
     });
@@ -657,12 +665,46 @@ describe("Slack events service", () => {
       ]);
     });
 
+    test.each([["U0WRITER"], [BOT_USER], [undefined]])(
+      "a bell on a message of %p is kept as its person's wish, and as no event",
+      async (writer) => {
+        const { answer, rows, bells } = await received(
+          reaction({ reaction: "bell", item_user: writer }),
+        );
+        expect(answer).toMatchObject({ kind: "ack", result: "ignored" });
+        expect(rows).toEqual([]);
+        expect(bells).toEqual([
+          {
+            workspaceId: WORKSPACE,
+            teamId: TEAM,
+            channelId: "C0CHAN",
+            agentId: AGENT,
+            ts: POST,
+            slackUserId: "U0PERSON",
+          },
+        ]);
+      },
+    );
+
+    test.each([
+      ["the agent", { user: BOT_USER }],
+      ["Slack", { user: "USLACK" }],
+      ["no one, taken off", { type: "reaction_removed" }],
+    ])("a bell of %s is no one's wish", async (_name, over) => {
+      const { bells } = await received(reaction({ reaction: "bell", ...over }));
+      expect(bells).toEqual([]);
+    });
+
     test("one in a channel the agent left is not kept", async () => {
       const w = world();
       await w.install();
       w.leftChannels.add("C0CHAN");
       await w.service.receive(w.signed(w.event(reaction())));
+      await w.service.receive(
+        w.signed(w.event(reaction({ reaction: "bell" }))),
+      );
       expect(w.inbox.rows.size).toBe(0);
+      expect(w.bells).toEqual([]);
     });
   });
 

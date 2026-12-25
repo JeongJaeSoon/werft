@@ -1,3 +1,4 @@
+import type { AnswerRequestInput } from "@werft-ai/platform";
 import type { SQL } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import type { TurnSources } from "./input-participation.ts";
@@ -5,6 +6,9 @@ import type { SessionRowName } from "./session-projections.ts";
 
 /** A message a surface deleted, as its delete mark names it. */
 export type SourceMessage = { teamId: string; channelId: string; ts: string };
+
+/** A message an answer was written in, with who wrote it and its files. */
+export type AnswerPost = NonNullable<AnswerRequestInput["posts"]>[number];
 
 /**
  * The part a surface has in what the session runtime keeps and serves of
@@ -55,13 +59,13 @@ export type SessionSourceParticipation = {
   answerPostDeleted(
     tx: Database,
     workspaceId: string | null,
-    posts: readonly SourceMessage[],
+    posts: readonly AnswerPost[],
   ): Promise<boolean>;
   /** Names an answer's posts among the sources of its turn and those after. */
   nameAnswerPosts(
     tx: Database,
-    asked: { sessionId: string; turnRowId: number },
-    posts: readonly SourceMessage[],
+    asked: { workspaceId: string; sessionId: string; turnRowId: number },
+    posts: readonly AnswerPost[],
   ): Promise<void>;
   /** Whether every input `sources` names directly can still be read where it is kept. */
   inputReadable(tx: Database, sources: TurnSources): Promise<boolean>;

@@ -157,10 +157,12 @@ describe("what an emoji means", () => {
     ["octagonal_sign", "stop"],
     ["robot_face::skin-tone-4", "take"],
     ["octagonal_sign::skin-tone-2", "stop"],
+    ["bell", "tell"],
+    ["bell::skin-tone-3", "tell"],
   ])("%s: %s", (name, meaning) => {
     expect(slackEmojiMeaning(name)).toBe(meaning as never);
   });
-  test.each(["mag_right", "eyes", "+1", "bell", "robot", "", null, 1])(
+  test.each(["mag_right", "eyes", "+1", "-1", "no_bell", "robot", "", null, 1])(
     "%p: nothing",
     (name) => {
       expect(slackEmojiMeaning(name)).toBeNull();
@@ -283,6 +285,7 @@ describe("an emoji put on a message", () => {
   test("an emoji that means nothing, or stops, asks nothing", async () => {
     await world.put({ reaction: "tada" });
     await world.put({ reaction: "octagonal_sign" });
+    await world.put({ reaction: "bell" });
     expect([world.events(), world.told, world.reads()]).toEqual([[], [], 0]);
   });
 
@@ -385,6 +388,28 @@ describe("an emoji put on a message", () => {
       expect(world.events()).toHaveLength(1);
       expect(world.events()[0]).not.toHaveProperty("reacted");
       expect(world.reads()).toBe(0);
+    });
+  });
+
+  describe("chosen for this agent alone, by a press or the menu", () => {
+    test("another agent in use does not take it", async () => {
+      world.state.live = null;
+      world.state.agents = [agent(SELF, { callable: false }), agent(OTHER)];
+      await world.put({ picked: true });
+      expect(world.told).toMatchObject([
+        { slackUserId: PERSON, notice: { message: "noAgentHere" } },
+      ]);
+    });
+
+    test("on an app's message, the person is told why nothing begins", async () => {
+      world.state.post = { ts: POST, text: "deployed", botId: "B0OTHER" };
+      await expect(world.put({ picked: true })).rejects.toBeInstanceOf(
+        SlackInboundDropped,
+      );
+      expect(world.events()).toEqual([]);
+      expect(world.told).toMatchObject([
+        { slackUserId: PERSON, notice: { message: "menuPostByApp" } },
+      ]);
     });
   });
 

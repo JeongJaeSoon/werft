@@ -2,11 +2,13 @@ import {
   SLACK_EMOJI_ASK_NAMES,
   SLACK_INTERACTION_ACTIONS,
   SLACK_NOTICE_MESSAGES,
+  type SlackEmojiAsk,
   type SlackEmojiPickValue,
   type SlackEphemeralBlockActionsPayload,
   slackEmojiPickValueSchema,
 } from "@werft-ai/contracts";
 import type { SurfaceInboundEventStore } from "@werft-ai/platform";
+import type { SlackBotApi } from "./slack-config-api.ts";
 import type { SlackEmojiAsks, SlackEmojiCandidate } from "./slack-emoji-ask.ts";
 import type { SlackInteractionOutcome } from "./slack-interactions.ts";
 import type { PressApp, PressHost } from "./slack-press-host.ts";
@@ -18,28 +20,31 @@ export type SlackEmojiPicker = {
     ): Promise<(SlackEmojiCandidate & { slackAppId: string; appId: string })[]>;
   };
   inbox: Pick<SurfaceInboundEventStore, "record">;
-  /** Takes the question away, by the address Slack gave with the press. */
-  remove(responseUrl: string): Promise<void>;
+  /** Answers at the address Slack gave with a press, seen by its person alone. */
+  answer(
+    responseUrl: string,
+    message: Readonly<Record<string, unknown>>,
+  ): Promise<void>;
+  slack: Pick<SlackBotApi, "channelKind">;
 };
 
 /** Slack's own host, where a press's answer goes. */
 const SLACK_RESPONSE_ORIGIN = "https://hooks.slack.com";
 
 /**
- * Takes away a message one person alone sees, at the address its press came
- * with: Slack's, or `apiUrl`'s own where a stand-in for Slack is set. No token
- * goes with it.
+ * Answers a press at the address it came with: Slack's, or `apiUrl`'s own where
+ * a stand-in for Slack is set. No token goes with it.
  */
-export function createSlackAnswerRemover(options: {
+export function createSlackPressAnswer(options: {
   apiUrl: string;
   fetch?: typeof fetch;
-}): SlackEmojiPicker["remove"] {
+}): SlackEmojiPicker["answer"] {
   const send = options.fetch ?? fetch;
   const allowed = new Set([
     SLACK_RESPONSE_ORIGIN,
     new URL(options.apiUrl).origin,
   ]);
-  return async (responseUrl) => {
+  return async (responseUrl, message) => {
     const url = URL.parse(responseUrl);
     if (url === null || !allowed.has(url.origin)) {
       throw new Error("Not an address of Slack's");
@@ -47,13 +52,62 @@ export function createSlackAnswerRemover(options: {
     const answer = await send(url, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ delete_original: true }),
+      body: JSON.stringify(message),
       redirect: "error",
       signal: AbortSignal.timeout(10_000),
     });
     await answer.body?.cancel();
     if (!answer.ok) throw new Error(`Slack answered ${answer.status}`);
   };
+}
+
+/**
+ * An ask of one agent, kept as the emoji Slack would have told it of: judged,
+ * read and counted as that one is.
+ */
+export function recordEmojiAsk(
+  inbox: SlackEmojiPicker["inbox"],
+  ask: {
+    workspaceId: string;
+    agentId: string;
+    slackAppId: string;
+    appId: string;
+    teamId: string;
+    channelId: string;
+    userId: string;
+    postTs: string;
+    ask: SlackEmojiAsk;
+    ts: string;
+    eventId: string;
+    eventTime?: Date;
+  },
+) {
+  return inbox.record({
+    workspaceId: ask.workspaceId,
+    agentId: ask.agentId,
+    slackAppId: ask.slackAppId,
+    teamId: ask.teamId,
+    appId: ask.appId,
+    eventId: ask.eventId,
+    eventType: "reaction_added",
+    eventSubtype: null,
+    eventTime: ask.eventTime ?? null,
+    status: "received",
+    conversationKey: `${ask.slackAppId}:${ask.channelId}:${ask.postTs}`,
+    payload: {
+      type: "event_callback",
+      team_id: ask.teamId,
+      api_app_id: ask.appId,
+      event: {
+        type: "reaction_added",
+        user: ask.userId,
+        reaction: SLACK_EMOJI_ASK_NAMES[ask.ask],
+        item: { type: "message", channel: ask.channelId, ts: ask.postTs },
+        event_ts: ask.ts,
+        picked: true,
+      },
+    },
+  });
 }
 
 /** Whether a press is of a button naming the agent an emoji is for. */
@@ -112,36 +166,19 @@ export function createEmojiPickPress(
           await tell("noAgentHere");
           result = "gone";
         } else {
-          await emoji.inbox.record({
+          await recordEmojiAsk(emoji.inbox, {
             workspaceId: app.workspaceId,
             agentId: chosen.agentId,
             slackAppId: chosen.slackAppId,
-            teamId: input.teamId,
             appId: chosen.appId,
+            teamId: input.teamId,
+            channelId: input.channelId,
+            userId: input.userId,
+            postTs: value.p,
+            ask: value.e,
+            ts: value.t,
             // A press again is the same pick.
             eventId: `pick:${chosen.agentId}:${value.p}:${value.e}:${value.t}`,
-            eventType: "reaction_added",
-            eventSubtype: null,
-            eventTime: null,
-            status: "received",
-            conversationKey: `${chosen.slackAppId}:${input.channelId}:${value.p}`,
-            payload: {
-              type: "event_callback",
-              team_id: input.teamId,
-              api_app_id: chosen.appId,
-              event: {
-                type: "reaction_added",
-                user: input.userId,
-                reaction: SLACK_EMOJI_ASK_NAMES[value.e],
-                item: {
-                  type: "message",
-                  channel: input.channelId,
-                  ts: value.p,
-                },
-                event_ts: value.t,
-                picked: true,
-              },
-            },
           });
         }
       } catch (error) {
@@ -153,7 +190,7 @@ export function createEmojiPickPress(
       // Asked for already: a question left standing asks for nothing more.
       try {
         if (payload.response_url !== undefined) {
-          await emoji.remove(payload.response_url);
+          await emoji.answer(payload.response_url, { delete_original: true });
         }
       } catch (error) {
         host.failed(pressed, error);

@@ -1104,6 +1104,9 @@ export const pendingControlResponseSchema = z.object({
       // Where the person answered, for the worker's permission-wait span.
       // Absent from an older server and for an answer with no recorded surface.
       answer_surface: surfaceKindSchema.optional(),
+      // The files attached to the session's messages so far, as a turn's
+      // input lists them: a message that answers a question may bring some.
+      files: z.array(turnFileSchema).min(1).optional(),
     }),
   ),
   // Repositories the agent attached that no worker has reported fetching

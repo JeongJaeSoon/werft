@@ -16,7 +16,6 @@ import {
   type LinkedSurfaceStanding,
   type SessionAccess,
   SessionServiceError,
-  type SourcePlace,
   storedStandingOf,
 } from "@werft-ai/platform";
 import { eq } from "drizzle-orm";
@@ -36,6 +35,7 @@ import {
   sessions,
   slackInstallations,
 } from "../schema.ts";
+import type { AnswerPost } from "../sessions/index.ts";
 import { slackPeopleKinds } from "../surface/schema-slack-people.ts";
 import { joinFixtureTeam } from "./fixture-team.ts";
 import { testWorkerGateway } from "./gateway.ts";
@@ -228,7 +228,7 @@ export async function answerAs(
     judgedAs?: LinkedSurfaceStanding;
     sessions?: (stored: SessionAccess) => SessionAccess;
     /** The Slack posts a reply in the thread was written in, and its key. */
-    reply?: { posts: readonly SourcePlace[]; idempotencyKey: string };
+    reply?: { posts: readonly AnswerPost[]; idempotencyKey: string };
   } = {},
 ): Promise<string> {
   const stored = createPostgresSessionShareStore(db);

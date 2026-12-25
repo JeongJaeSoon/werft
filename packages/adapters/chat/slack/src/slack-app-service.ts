@@ -55,6 +55,7 @@ import {
   buildAgentAppManifest,
   slackAppRedirectUrl,
   slackMissingScopes,
+  slackTasksTab,
 } from "./slack-manifest.ts";
 import { slackSecretSummaryOf } from "./slack-secret-service.ts";
 import { isTokenGone } from "./slack-token-gone.ts";
@@ -507,6 +508,7 @@ export function createSlackAppService(deps: {
       name: begun.agent.name,
       botName: begun.agent.slug,
       description: begun.agent.role,
+      language: begun.agent.language,
       redirectUrl: begun.app.redirectUrl,
     };
     const previousTokenUser = await apps.lastTokenUser(workspaceId);
@@ -612,6 +614,7 @@ export function createSlackAppService(deps: {
         name: agent.name,
         botName: agent.slug,
         description: agent.role,
+        language: agent.language,
         redirectUrl: record.redirectUrl,
         ...(eventsUrl === null ? {} : { eventsUrl }),
       });
@@ -832,6 +835,7 @@ export function createSlackAppService(deps: {
           name: agent.name,
           botName: agent.slug,
           description: agent.role,
+          language: agent.language,
           eventsUrl,
         },
       );
@@ -961,6 +965,7 @@ export function createSlackAppService(deps: {
                 name: agent.name,
                 botName: agent.slug,
                 description: agent.role,
+                language: agent.language,
                 eventsUrl,
               },
             );
@@ -1117,7 +1122,9 @@ export function createSlackAppService(deps: {
   async function updateAgentAppManifest(
     workspaceId: string,
     slackAppId: string,
-    input: Omit<AgentAppManifestInput, "redirectUrl">,
+    input: Omit<AgentAppManifestInput, "redirectUrl" | "tasksTab">,
+    /** The app's manifest as just read; absent, read here. */
+    exported?: unknown,
   ): Promise<{ permissionsUpdated: boolean }> {
     const { apps, tokens } = ready();
     const record = await apps.find(workspaceId, slackAppId);
@@ -1125,10 +1132,7 @@ export function createSlackAppService(deps: {
       throw NOT_FOUND();
     }
     const appId = record.appId;
-    const manifest = buildAgentAppManifest({
-      ...input,
-      redirectUrl: record.redirectUrl,
-    });
+    const { redirectUrl } = record;
     // A Request URL is verified once Slack reaches it with a signed request
     // (slack-events-service); a verified app stays verified when its URL
     // moves. Written before the call so a challenge Slack sends while the
@@ -1144,9 +1148,16 @@ export function createSlackAppService(deps: {
         now().toISOString(),
       );
     try {
-      const sent = await tokens.withToken(workspaceId, (token) =>
-        api.updateApp(token, appId, manifest),
-      );
+      const sent = await tokens.withToken(workspaceId, async (token) => {
+        const tasksTab = slackTasksTab(
+          exported ?? (await api.exportApp(token, appId)),
+        );
+        return api.updateApp(
+          token,
+          appId,
+          buildAgentAppManifest({ ...input, redirectUrl, tasksTab }),
+        );
+      });
       await recordManifestSync(workspaceId, slackAppId, null);
       return sent;
     } catch (error) {
@@ -1167,9 +1178,7 @@ export function createSlackAppService(deps: {
       if (unsent !== null)
         await recordManifestSync(workspaceId, slackAppId, unsent);
       if (error instanceof SlackApiError) {
-        throw error.answered
-          ? refuse(error)
-          : answerLost("apps.manifest.update");
+        throw error.answered ? refuse(error) : answerLost(error.method);
       }
       throw error;
     }
@@ -1322,12 +1331,18 @@ export function createSlackAppService(deps: {
     try {
       // Records its own outcome on the app.
       await paced(budget, () =>
-        updateAgentAppManifest(workspaceId, slackAppId, {
-          name: agent.name,
-          botName: agent.slug,
-          description: agent.role,
-          eventsUrl,
-        }),
+        updateAgentAppManifest(
+          workspaceId,
+          slackAppId,
+          {
+            name: agent.name,
+            botName: agent.slug,
+            description: agent.role,
+            language: agent.language,
+            eventsUrl,
+          },
+          exported,
+        ),
       );
       return "sent";
     } catch {

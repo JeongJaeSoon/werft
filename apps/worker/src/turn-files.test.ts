@@ -88,6 +88,17 @@ describe("the files of a turn's message", () => {
   });
 });
 
+test("an answer's files come in the running turn: each is told once, and again in no turn but a later one's own", async () => {
+  const { files } = stage({ F1: stored("one"), F2: stored("two") });
+  const during = (turn_id: string) => ({ ...SCOPE, turn_id }) as WorkerScope;
+  const own = (id: string) => ({ id, name: id, this_turn: true as const });
+  expect(await files.take(during("1"), [own("F1")])).toContain('- "F1"');
+  const line = await files.take(during("1"), [own("F1"), own("F2")]);
+  expect(line).toContain('- "F2"');
+  expect(line).not.toContain('- "F1"');
+  expect(await files.take(during("2"), [own("F1")])).toContain('- "F1"');
+});
+
 test("a file is asked for once, and again only for a reason that may pass", async () => {
   const { files, asked } = stage({
     F1: stored("one"),

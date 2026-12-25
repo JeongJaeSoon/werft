@@ -6,6 +6,7 @@ import {
   RETRYABLE_SESSION_CODES,
   SessionServiceError,
   type SourcePlace,
+  type WrittenPost,
 } from "@werft-ai/platform";
 import type { SlackInboxLogger } from "./slack-inbox.ts";
 
@@ -30,8 +31,8 @@ export async function answersQuestion(
     text: string;
     channel: Pick<SourcePlace, "teamId" | "channelId">;
     ts: string;
-    /** The posts whose words go with it. */
-    beside: readonly string[];
+    /** It and the posts whose words go with it, who wrote each, their files. */
+    written: () => Promise<readonly WrittenPost[]>;
   },
 ): Promise<boolean> {
   const { teamId, channelId } = reply.channel;
@@ -61,11 +62,7 @@ export async function answersQuestion(
         })),
       },
       channelId,
-      posts: [...new Set([reply.ts, ...reply.beside])].map((ts) => ({
-        teamId,
-        channelId,
-        ts,
-      })),
+      posts: await reply.written(),
     });
   } catch (error) {
     if (

@@ -26,8 +26,10 @@ import {
 } from "../testing/asking-session.ts";
 import { idOf } from "../testing/people.ts";
 import { releaseAgent } from "../testing/spec-pins.ts";
+import { createPostgresSessionFiles } from "./session-files.ts";
 import { sessionProgressOf } from "./session-progress.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
+import { createPostgresSlackSourceMarkStore } from "./slack-source-marks.ts";
 
 let client: PGlite;
 let db: Database;
@@ -164,8 +166,15 @@ const byButton = (request: string): PostSessionAnswerRequest => ({
   kind: "question",
   answers: [{ question_id: "q0", selected_option_ids: ["q0o0"] }],
 });
+const LOG = { id: "F1", name: "error.log" };
 const replyAt = (ts: string) => ({
-  posts: [{ teamId: "T0ASKING", channelId: CHANNEL, ts }],
+  posts: [
+    {
+      place: { teamId: "T0ASKING", channelId: CHANNEL, ts },
+      writer: { kind: "slack_user" as const, id: "U0ASKER" },
+      files: [LOG],
+    },
+  ],
   idempotencyKey: `${REPLY_ANSWER_KEY}T0ASKING:${CHANNEL}:${ts}`,
 });
 const reply = (ts: string, request = requestId) =>
@@ -216,6 +225,40 @@ test("an answer's post is a source of the turn that asked and of the turns after
   const key = { team_id: "T0ASKING", channel_id: CHANNEL, ts: "950.1" };
   expect(named[0]?.sources).toMatchObject({ direct: [key] });
   expect(named[1]?.sources).toMatchObject({ direct: [], inherited: [key] });
+});
+
+test("the files on an answer's post are the asking turn's own, and the next turn's to read", async () => {
+  await client.query(
+    `INSERT INTO turns (session_id, sequence, message, status)
+     VALUES ($1, 2, 'next', 'queued')`,
+    [sessionId],
+  );
+  const files = createPostgresSessionFiles(db);
+  expect(await files.upToTurn(sessionId, 1)).toEqual([]);
+  expect(await reply("950.1")).toBe("ok");
+  expect(await files.upToTurn(sessionId, 1)).toEqual([
+    { ...LOG, this_turn: true },
+  ]);
+  expect(await files.upToTurn(sessionId, 2)).toEqual([LOG]);
+  // A turn that carries the asking one on, parked meanwhile, is told of them.
+  await client.query(
+    `INSERT INTO turn_continuations (turn_id, parked_turn_id)
+     SELECT later.id, asked.id FROM turns later, turns asked
+     WHERE later.session_id = $1 AND later.sequence = 2
+       AND asked.session_id = $1 AND asked.sequence = 1`,
+    [sessionId],
+  );
+  expect(await files.upToTurn(sessionId, 2)).toEqual([
+    { ...LOG, this_turn: true },
+  ]);
+  await createPostgresSlackSourceMarkStore(db).markDeleted({
+    workspaceId: world.workspaceId,
+    teamId: "T0ASKING",
+    channelId: CHANNEL,
+    ts: "950.1",
+    at: new Date(),
+  });
+  expect(await files.upToTurn(sessionId, 2)).toEqual([]);
 });
 
 test("a reply deleted before it is read answers nothing", async () => {

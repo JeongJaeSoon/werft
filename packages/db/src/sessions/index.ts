@@ -282,6 +282,7 @@ export {
   stopSessionsOnDeletedSource,
 } from "./source-deletion.ts";
 export type {
+  AnswerPost,
   SessionSourceParticipation,
   SourceMessage,
 } from "./source-participation.ts";

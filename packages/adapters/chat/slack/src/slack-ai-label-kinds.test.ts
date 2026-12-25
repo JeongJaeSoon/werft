@@ -43,6 +43,7 @@ const LINE: Partial<Record<SurfaceOutboxKind, boolean>> = {
   channel_introduction: true,
   publish_notice: true,
   publish_dm: true,
+  finish_dm: false,
   look_around_post: true,
   look_around_proposal: true,
   // Werft's own lines, shown grey with no AI line.

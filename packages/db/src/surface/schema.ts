@@ -1357,7 +1357,7 @@ export const slackOutbox = pgTable(
     // message (and a model notice's, which fails at send).
     check(
       "slack_outbox_channel_check",
-      sql`${table.channelId} !~ '^[UW]' OR ${table.kind} IN ('model_notice', 'approval_dm', 'agent_admin_dm', 'publish_dm')`,
+      sql`${table.channelId} !~ '^[UW]' OR ${table.kind} IN ('model_notice', 'approval_dm', 'agent_admin_dm', 'publish_dm', 'finish_dm')`,
     ),
     check(
       "slack_outbox_user_check",

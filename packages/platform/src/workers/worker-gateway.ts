@@ -2890,6 +2890,13 @@ export function createWorkerGateway(
         { ...result, answers },
         request,
         attachments,
+        request.turn_id !== null &&
+          answers.some((item) => item.answer.kind === "question")
+          ? await deps.sessionFiles?.upToTurn(
+              fence.sessionId as SessionId,
+              Number(request.turn_id),
+            )
+          : undefined,
       );
     },
 

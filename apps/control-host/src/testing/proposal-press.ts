@@ -513,7 +513,7 @@ export function wiredProposalPresses(
         nextCursor: null,
       }),
     } as unknown as SlackInteractionsStageDeps["botApi"],
-    removeAnswer: async () => {},
+    answerPress: async () => {},
     authorization: {
       authorize: async (
         request: AuthorizationRequest,

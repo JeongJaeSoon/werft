@@ -487,15 +487,53 @@ describe("manifest check at a start of the API", () => {
     });
   });
 
+  // Slack turns the tab back on for a manifest that leaves the setting out.
+  test.each([undefined, true, false])(
+    "Slack's Tasks tab set to %p stays so, whichever way the manifest is sent",
+    async (tasksTab) => {
+      const { service, slack, appId, calls } = await subscribedApp();
+      const home = () =>
+        (
+          manifestOf(slack, appId) as unknown as {
+            features: { app_home: { agent_tasks_enabled?: boolean } };
+          }
+        ).features.app_home;
+      expect(home().agent_tasks_enabled).toBeUndefined();
+      dropEvent(slack, appId);
+      if (tasksTab !== undefined) home().agent_tasks_enabled = tasksTab;
+      const reads = calls("apps.manifest.export");
+      expect((await service.syncAgentAppManifests()).sent).toBe(1);
+      expect(home().agent_tasks_enabled).toBe(tasksTab);
+      // The manifest the check read is the one it answers.
+      expect(calls("apps.manifest.export")).toBe(reads + 1);
+      await service.recheckAgentAppEvents(user("admin"), AGENT);
+      expect(home().agent_tasks_enabled).toBe(tasksTab);
+    },
+  );
+
+  test("an app whose manifest cannot be read is sent none", async () => {
+    const { service, slack, calls, sync } = await subscribedApp();
+    const updates = calls("apps.manifest.update");
+    slack.state.next.export = async () => {
+      throw new SlackApiError("apps.manifest.export", "timeout", false);
+    };
+    expect(
+      (await refusal(service.recheckAgentAppEvents(user("admin"), AGENT))).code,
+    ).toBe("BACKEND_UNAVAILABLE");
+    expect(calls("apps.manifest.update")).toBe(updates);
+    expect((await sync())?.error).toBe("no_answer");
+  });
+
   test("a current manifest is read and not sent again", async () => {
     const { service, calls, sync } = await subscribedApp();
     const updates = calls("apps.manifest.update");
+    const reads = calls("apps.manifest.export");
     expect(await service.syncAgentAppManifests()).toEqual({
       checked: 1,
       sent: 0,
       failed: 0,
     });
-    expect(calls("apps.manifest.export")).toBe(1);
+    expect(calls("apps.manifest.export")).toBe(reads + 1);
     expect(calls("apps.manifest.update")).toBe(updates);
     expect((await sync())?.error).toBeNull();
   });
@@ -603,12 +641,13 @@ describe("manifest check at a start of the API", () => {
       await subscribedApp();
     dropEvent(slack, appId);
     await tokenStore.store.invalidate(WORKSPACE, null);
+    const reads = calls("apps.manifest.export");
     expect(await service.syncAgentAppManifests()).toEqual({
       checked: 1,
       sent: 0,
       failed: 1,
     });
-    expect(calls("apps.manifest.export")).toBe(0);
+    expect(calls("apps.manifest.export")).toBe(reads);
     expect((await sync())?.error).toBe("config_token_inactive");
   });
 

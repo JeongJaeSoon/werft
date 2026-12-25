@@ -211,6 +211,13 @@ export async function drainSlackOutbox(deps: {
     >,
   ) => ReturnType<ChannelReadAudience["outsidersIn"]>;
   /**
+   * Whether the person a `finish_dm` row is for may read the channel its work
+   * was asked in. Without it that is never known, and the row waits.
+   */
+  mayReadFinished?: (
+    row: SurfaceOutboxClaim,
+  ) => Promise<"yes" | "no" | "unknown">;
+  /**
    * Whether the store knows, now, that the company's members alone read a
    * row's channel. Without it no row's line for members goes out.
    */
@@ -372,6 +379,17 @@ export async function drainSlackOutbox(deps: {
     return outsiders === "present"
       ? { kind: "failed", code: OUTSIDERS_PRESENT_CODE }
       : untold(input, OUTSIDERS_UNCONFIRMED_CODE);
+  };
+  // The line that work is done goes to a person only while they may read the
+  // channel it was asked in; null lets it go.
+  const finishHeld = async (
+    input: RowDeliveryInput,
+  ): Promise<DeliveryOutcome | null> => {
+    const may = (await deps.mayReadFinished?.(input.row)) ?? "unknown";
+    if (may === "yes") return null;
+    return may === "no"
+      ? { kind: "failed", code: "not_member" }
+      : untold(input, "member_unconfirmed");
   };
   // What a turn read of other channels is judged once more as its words are
   // about to be posted. Refused, they are not posted and the thread is told
@@ -585,7 +603,11 @@ export async function drainSlackOutbox(deps: {
             deps.delivery.direct(input)
           );
         }
-        return (await channelReadHeld(input)) ?? deps.delivery.direct(input);
+        return (
+          (await (input.row.kind === "finish_dm"
+            ? finishHeld
+            : channelReadHeld)(input)) ?? deps.delivery.direct(input)
+        );
     }
   };
   for (const lost of await deps.outbox.expireSending()) {

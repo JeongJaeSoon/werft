@@ -144,9 +144,101 @@ const emojiOf = (state: SQL) => sql`CASE
   ELSE ${EYES} END`;
 
 /**
+ * The marks `m` that `which` takes, each with the emoji its work is at now
+ * (`wanted`) and whether that changes no more (`final`). A turn with no session
+ * shows its answer's way out; one not decided yet shows nothing.
+ */
+export const marksAsTheyStand = (db: Database, which: SQL) => sql`
+  SELECT marks.*, CASE
+      WHEN marks.gone THEN ${NONE}
+      WHEN marks.newer THEN CASE marks.asked_turn
+        WHEN 'completed' THEN ${DONE}
+        WHEN 'interrupted' THEN ${NONE}
+        ELSE CASE WHEN marks.asked_turn IN (${UNFINISHED})
+          THEN ${EYES} ELSE ${STUCK} END END
+      WHEN marks.session_id IS NOT NULL THEN ${emojiOf(sql`marks.state`)}
+      WHEN marks.turn_state = 'voided_by_delete' THEN ${NONE}
+      WHEN marks.turn_state = 'no_decision' AND marks.said IS NOT NULL
+        THEN ${STUCK}
+      WHEN marks.turn_state = 'decided' THEN CASE
+        WHEN marks.said = 'sent' THEN ${DONE}
+        WHEN marks.said IN ('failed', 'voided_by_delete') THEN ${STUCK}
+        -- Answered on the web alone, its thread being muted.
+        WHEN marks.kept_quiet THEN ${DONE}
+        WHEN marks.decision IN ('reply', 'spawn_task', 'route_to_task')
+          THEN ${EYES}
+        ELSE ${NONE} END
+    END AS wanted,
+    CASE
+      WHEN marks.gone THEN true
+      WHEN marks.newer THEN marks.asked_turn
+        NOT IN (${UNFINISHED})
+      -- Asked for and done, or left as it is for long: looked at no more.
+      WHEN marks.session_id IS NOT NULL THEN marks.state LIKE 'closed:%'
+        OR marks.state LIKE 'source_deleted:%'
+        OR (marks.state LIKE 'idle:%' AND marks.state NOT LIKE '%:cut')
+        OR (marks.created_at < now() - make_interval(days => ${LEFT_DAYS})
+          AND ${emojiOf(sql`marks.state`)} IN (${NONE}, ${STUCK}))
+      ELSE marks.turn_state = 'voided_by_delete'
+        OR (marks.turn_state = 'no_decision' AND marks.said IS NOT NULL)
+        OR (marks.turn_state = 'decided' AND (
+          marks.said IN ('sent', 'failed', 'voided_by_delete')
+          OR marks.kept_quiet
+          OR marks.decision NOT IN ('reply', 'spawn_task', 'route_to_task')))
+    END AS final
+  FROM (
+    SELECT m.workspace_id, m.agent_id, a.id AS slack_app_id,
+      m.installation_id, m.team_id, m.channel_id, m.ts, m.ask_ts,
+      m.shown, m.placed, m.tries, m.next_at, m.created_at, e.session_id,
+      ct.id AS conversation_turn_id, ct.state AS turn_state, ct.decision,
+      (SELECT o.status FROM slack_outbox o
+        WHERE o.conversation_turn_id = ct.id
+        ORDER BY o.seq DESC LIMIT 1) AS said,
+      ct.decision = 'reply' AND (SELECT tp.muted_at IS NOT NULL
+        FROM conversation_topics tp WHERE tp.id = ct.topic_id)
+        AND NOT EXISTS (SELECT 1 FROM slack_outbox o
+          WHERE o.conversation_turn_id = ct.id) AS kept_quiet,
+      EXISTS (SELECT 1 FROM deleted_sources d
+        WHERE d.workspace_id = m.workspace_id AND d.team_id = m.team_id
+          AND d.channel_id = m.channel_id AND d.ts IN (m.ts, m.ask_ts)
+          AND d.reason = 'slack_deleted') AS gone,
+      CASE WHEN e.session_id IS NOT NULL THEN ${standing(db)} END AS state,
+      asked.status AS asked_turn, asked.sequence AS asked_sequence,
+      -- Asked for again in the session since, by another message.
+      asked.sequence IS NOT NULL AND EXISTS (
+        SELECT 1 FROM turns later
+        WHERE later.session_id = e.session_id
+          AND later.sequence > asked.sequence
+          AND later.slack_message IS NOT NULL) AS newer
+    FROM slack_request_marks m
+    JOIN slack_installations i ON i.id = m.installation_id
+      AND i.status <> 'revoked'
+    JOIN slack_apps a ON a.app_id = i.app_id AND a.agent_id = m.agent_id
+    JOIN LATERAL (
+      SELECT ${askedSession(sql`m.installation_id`)} AS session_id,
+        e.conversation_turn_id
+      FROM conversation_engagements e
+      WHERE e.agent_id = m.agent_id AND e.team_id = m.team_id
+        AND e.channel_id = m.channel_id AND e.ts = m.ask_ts) e ON true
+    ${leftJoinSession("e.session_id")}
+    LEFT JOIN conversation_turns ct ON ct.id = e.conversation_turn_id
+    LEFT JOIN LATERAL (
+      SELECT t.sequence, t.status FROM turns t
+      WHERE t.session_id = e.session_id
+        AND t.slack_message->>'ts' = m.ask_ts
+      ORDER BY t.sequence LIMIT 1) asked ON true
+    WHERE ${which}
+      -- Stopped in an emergency there, the agent does nothing.
+      AND NOT EXISTS (
+        SELECT 1 FROM surface_bindings b
+        JOIN slack_installations bi ON bi.id = b.installation_id
+        WHERE ${stopCovers(sql.raw("m"))}
+          AND b.emergency_stopped_at IS NOT NULL)
+  ) marks`;
+
+/**
  * The marks that do not show where their work stands, and the ones that will
- * change no more, up to `limit`. A turn with no session shows its answer's
- * way out; one not decided yet shows nothing.
+ * change no more, up to `limit`.
  */
 export async function slackRequestMarksDue(
   db: Database,
@@ -171,92 +263,7 @@ export async function slackRequestMarksDue(
       SELECT due.*, due.wanted = coalesce(due.shown, 'none')
         AND due.placed = array_remove(ARRAY[due.wanted], 'none') AS current
       FROM (
-        SELECT marks.*, CASE
-            WHEN marks.gone THEN ${NONE}
-            WHEN marks.newer THEN CASE marks.asked_turn
-              WHEN 'completed' THEN ${DONE}
-              WHEN 'interrupted' THEN ${NONE}
-              ELSE CASE WHEN marks.asked_turn IN (${UNFINISHED})
-                THEN ${EYES} ELSE ${STUCK} END END
-            WHEN marks.session_id IS NOT NULL THEN ${emojiOf(sql`marks.state`)}
-            WHEN marks.turn_state = 'voided_by_delete' THEN ${NONE}
-            WHEN marks.turn_state = 'no_decision' AND marks.said IS NOT NULL
-              THEN ${STUCK}
-            WHEN marks.turn_state = 'decided' THEN CASE
-              WHEN marks.said = 'sent' THEN ${DONE}
-              WHEN marks.said IN ('failed', 'voided_by_delete') THEN ${STUCK}
-              -- Answered on the web alone, its thread being muted.
-              WHEN marks.kept_quiet THEN ${DONE}
-              WHEN marks.decision IN ('reply', 'spawn_task', 'route_to_task')
-                THEN ${EYES}
-              ELSE ${NONE} END
-          END AS wanted,
-          CASE
-            WHEN marks.gone THEN true
-            WHEN marks.newer THEN marks.asked_turn
-              NOT IN (${UNFINISHED})
-            -- Asked for and done, or left as it is for long: looked at no more.
-            WHEN marks.session_id IS NOT NULL THEN marks.state LIKE 'closed:%'
-              OR marks.state LIKE 'source_deleted:%'
-              OR (marks.state LIKE 'idle:%' AND marks.state NOT LIKE '%:cut')
-              OR (marks.created_at < now() - make_interval(days => ${LEFT_DAYS})
-                AND ${emojiOf(sql`marks.state`)} IN (${NONE}, ${STUCK}))
-            ELSE marks.turn_state = 'voided_by_delete'
-              OR (marks.turn_state = 'no_decision' AND marks.said IS NOT NULL)
-              OR (marks.turn_state = 'decided' AND (
-                marks.said IN ('sent', 'failed', 'voided_by_delete')
-                OR marks.kept_quiet
-                OR marks.decision NOT IN ('reply', 'spawn_task', 'route_to_task')))
-          END AS final
-        FROM (
-          SELECT m.workspace_id, m.agent_id, a.id AS slack_app_id,
-            m.installation_id, m.team_id, m.channel_id, m.ts, m.ask_ts,
-            m.shown, m.placed, m.tries, m.next_at, m.created_at, e.session_id,
-            ct.state AS turn_state, ct.decision,
-            (SELECT o.status FROM slack_outbox o
-              WHERE o.conversation_turn_id = ct.id
-              ORDER BY o.seq DESC LIMIT 1) AS said,
-            ct.decision = 'reply' AND (SELECT tp.muted_at IS NOT NULL
-              FROM conversation_topics tp WHERE tp.id = ct.topic_id)
-              AND NOT EXISTS (SELECT 1 FROM slack_outbox o
-                WHERE o.conversation_turn_id = ct.id) AS kept_quiet,
-            EXISTS (SELECT 1 FROM deleted_sources d
-              WHERE d.workspace_id = m.workspace_id AND d.team_id = m.team_id
-                AND d.channel_id = m.channel_id AND d.ts IN (m.ts, m.ask_ts)
-                AND d.reason = 'slack_deleted') AS gone,
-            CASE WHEN e.session_id IS NOT NULL THEN ${standing(db)} END AS state,
-            asked.status AS asked_turn,
-            -- Asked for again in the session since, by another message.
-            asked.sequence IS NOT NULL AND EXISTS (
-              SELECT 1 FROM turns later
-              WHERE later.session_id = e.session_id
-                AND later.sequence > asked.sequence
-                AND later.slack_message IS NOT NULL) AS newer
-          FROM slack_request_marks m
-          JOIN slack_installations i ON i.id = m.installation_id
-            AND i.status <> 'revoked'
-          JOIN slack_apps a ON a.app_id = i.app_id AND a.agent_id = m.agent_id
-          JOIN LATERAL (
-            SELECT ${askedSession(sql`m.installation_id`)} AS session_id,
-              e.conversation_turn_id
-            FROM conversation_engagements e
-            WHERE e.agent_id = m.agent_id AND e.team_id = m.team_id
-              AND e.channel_id = m.channel_id AND e.ts = m.ask_ts) e ON true
-          ${leftJoinSession("e.session_id")}
-          LEFT JOIN conversation_turns ct ON ct.id = e.conversation_turn_id
-          LEFT JOIN LATERAL (
-            SELECT t.sequence, t.status FROM turns t
-            WHERE t.session_id = e.session_id
-              AND t.slack_message->>'ts' = m.ask_ts
-            ORDER BY t.sequence LIMIT 1) asked ON true
-          WHERE m.settled_at IS NULL AND m.next_at <= now()
-            -- Stopped in an emergency there, the agent does nothing.
-            AND NOT EXISTS (
-              SELECT 1 FROM surface_bindings b
-              JOIN slack_installations bi ON bi.id = b.installation_id
-              WHERE ${stopCovers(sql.raw("m"))}
-                AND b.emergency_stopped_at IS NOT NULL)
-        ) marks
+        ${marksAsTheyStand(db, sql`m.settled_at IS NULL AND m.next_at <= now()`)}
       ) due
       WHERE due.wanted IS NOT NULL AND (due.final
         OR due.wanted IS DISTINCT FROM coalesce(due.shown, 'none')

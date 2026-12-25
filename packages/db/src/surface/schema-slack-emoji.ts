@@ -116,3 +116,40 @@ export const slackRequestMarks = pgTable(
     ),
   ],
 );
+
+/**
+ * A person who put the bell on a message that asked an agent for work and is
+ * still to be told of its end. The row goes once they are, or once the work
+ * ends with nothing to tell of.
+ */
+export const slackFinishTells = pgTable(
+  "slack_finish_tells",
+  {
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id),
+    agentId: uuid("agent_id")
+      .notNull()
+      .references(() => agents.id),
+    teamId: text("team_id").notNull(),
+    channelId: text("channel_id").notNull(),
+    /** The message the bell is on. */
+    ts: text().notNull(),
+    slackUserId: text("slack_user_id").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    primaryKey({
+      name: "slack_finish_tells_pk",
+      columns: [
+        table.agentId,
+        table.teamId,
+        table.channelId,
+        table.ts,
+        table.slackUserId,
+      ],
+    }),
+  ],
+);

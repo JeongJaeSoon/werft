@@ -32,12 +32,19 @@ export function createPostgresSessionFiles(db: Database) {
   return {
     /**
      * The files of the session's messages up to the turn, each once, in the
-     * order they were posted; those of the turn's own message are marked.
+     * order they were posted. Marked as the turn's own: those of its message
+     * and of the posts that answered what it asked, and for a turn carrying a
+     * parked one on, that one's.
      */
     async upToTurn(sessionId: string, turn: number): Promise<TurnFile[]> {
       const rows = rowsOf<{ id: string; name: string | null; own: boolean }>(
         await db.execute(sql`
-          SELECT id, max(name) AS name, bool_or(sequence = ${turn}) AS own
+          SELECT id, max(name) AS name, bool_or(sequence = ${turn}
+            OR sequence = (SELECT parked.sequence FROM turn_continuations c
+              JOIN turns t ON t.id = c.turn_id
+              JOIN turns parked ON parked.id = c.parked_turn_id
+              WHERE t.session_id = ${sessionId}::uuid
+                AND t.sequence = ${turn})) AS own
           FROM (${filesOf(sessionId)}) f WHERE sequence <= ${turn}
           GROUP BY id ORDER BY min(ts), min(position), id`),
       );

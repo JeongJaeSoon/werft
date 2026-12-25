@@ -1,5 +1,11 @@
-import { BOT_SCOPES, SLACK_AGENT_BOT_EVENTS } from "@werft-ai/contracts";
+import {
+  BOT_SCOPES,
+  DEFAULT_USER_LOCALE,
+  SLACK_AGENT_BOT_EVENTS,
+  type UserLocale,
+} from "@werft-ai/contracts";
 import { z } from "zod";
+import { slackAskMenuItems } from "./slack-ask-menu.ts";
 
 // Slack's limits on what a manifest may say about an app.
 const APP_NAME_MAX = 35;
@@ -20,6 +26,8 @@ export type AgentAppManifestInput = {
   /** The active release card's role, else the agent's description; may be empty. */
   description: string;
   redirectUrl: string;
+  /** What the app's menu items are named in: Slack takes one name for each. */
+  language?: UserLocale | null | undefined;
   /**
    * The events route for this agent; its interactions route sits beside
    * it. Absent at creation: Slack checks the
@@ -27,6 +35,11 @@ export type AgentAppManifestInput = {
    * Finalize adds it once the route can answer.
    */
   eventsUrl?: string;
+  /**
+   * Whether the app shows Slack's Tasks tab, as `slackTasksTab` reads it off
+   * the app: a manifest without it turns the tab back on.
+   */
+  tasksTab?: boolean | undefined;
 };
 
 export function slackInteractionsUrlOf(eventsUrl: string): string {
@@ -47,6 +60,10 @@ const clip = (value: string, max: number) =>
  */
 export function buildAgentAppManifest(input: AgentAppManifestInput) {
   const name = clip(input.name.trim(), APP_NAME_MAX);
+  const shortcuts = slackAskMenuItems(
+    BOT_SCOPES,
+    input.language ?? DEFAULT_USER_LOCALE,
+  );
   return {
     display_information: { name },
     features: {
@@ -54,9 +71,9 @@ export function buildAgentAppManifest(input: AgentAppManifestInput) {
         home_tab_enabled: true,
         messages_tab_enabled: true,
         messages_tab_read_only_enabled: false,
-        // Slack turns it on by itself. What is scheduled there is no routine:
-        // the console neither lists nor stops it.
-        agent_tasks_enabled: false,
+        ...(input.tasksTab === undefined
+          ? {}
+          : { agent_tasks_enabled: input.tasksTab }),
       },
       bot_user: {
         display_name: clip(input.botName, BOT_NAME_MAX),
@@ -68,6 +85,7 @@ export function buildAgentAppManifest(input: AgentAppManifestInput) {
           AGENT_DESCRIPTION_MAX,
         ),
       },
+      ...(shortcuts === undefined ? {} : { shortcuts }),
     },
     oauth_config: {
       redirect_urls: [input.redirectUrl],
@@ -95,13 +113,6 @@ export function buildAgentAppManifest(input: AgentAppManifestInput) {
 
 // Only what the comparison reads; Slack's manifest says much more.
 const exportedManifestSchema = z.object({
-  features: z
-    .object({
-      app_home: z
-        .object({ agent_tasks_enabled: z.boolean().optional() })
-        .optional(),
-    })
-    .optional(),
   oauth_config: z
     .object({
       scopes: z
@@ -123,8 +134,8 @@ const exportedManifestSchema = z.object({
 
 /**
  * How an exported agent app manifest differs from what this build sends.
- * `events`: only the bot events differ, or the Tasks tab is not off, which
- * Slack takes without a new install. `scopes`: the bot scopes differ, or the app has user scopes an
+ * `events`: only the bot events differ, which Slack takes without a new
+ * install. `scopes`: the bot scopes differ, or the app has user scopes an
  * agent app never asks for; either needs an install, so nothing is sent on
  * its own. `unsubscribed`: no event subscription yet, which
  * Finalize adds. `unreadable`: not a manifest this code can read.
@@ -150,10 +161,21 @@ export function agentManifestDrift(exported: unknown): AgentManifestDrift {
   const scopes = parsed.data.oauth_config?.scopes;
   if (!sameSet(scopes?.bot ?? [], BOT_SCOPES) || (scopes?.user ?? []).length)
     return "scopes";
-  return sameSet(subscription.bot_events ?? [], SLACK_AGENT_BOT_EVENTS) &&
-    parsed.data.features?.app_home?.agent_tasks_enabled === false
+  return sameSet(subscription.bot_events ?? [], SLACK_AGENT_BOT_EVENTS)
     ? "current"
     : "events";
+}
+
+const tasksTabSchema = z.object({
+  features: z.object({
+    app_home: z.object({ agent_tasks_enabled: z.boolean() }),
+  }),
+});
+
+/** What an exported manifest sets for Slack's Tasks tab; undefined if nothing. */
+export function slackTasksTab(exported: unknown): boolean | undefined {
+  return tasksTabSchema.safeParse(exported).data?.features.app_home
+    .agent_tasks_enabled;
 }
 
 /**

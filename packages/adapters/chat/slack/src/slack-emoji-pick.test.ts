@@ -5,7 +5,7 @@ import {
 } from "@werft-ai/contracts";
 import {
   createEmojiPickPress,
-  createSlackAnswerRemover,
+  createSlackPressAnswer,
   isEmojiPick,
   type SlackEmojiPicker,
 } from "./slack-emoji-pick.ts";
@@ -72,10 +72,12 @@ async function press(value: unknown, over: Record<string, unknown> = {}) {
           return Promise.resolve("recorded" as never);
         },
       },
-      remove: (address) => {
+      answer: (address, message) => {
+        expect(message).toEqual({ delete_original: true });
         removed.push(address);
         return Promise.resolve();
       },
+      slack: { channelKind: () => Promise.reject(new Error("not asked")) },
     },
   });
   const answer = await pressed(ASKER, APP, {
@@ -162,17 +164,18 @@ describe("choosing the agent an emoji is for", () => {
   });
 });
 
-describe("taking the question away", () => {
+describe("answering a press at its own address", () => {
   const sent: { url: string; init: RequestInit | undefined }[] = [];
   const remover = (apiUrl: string, status = 200) => {
     sent.length = 0;
-    return createSlackAnswerRemover({
+    const answer = createSlackPressAnswer({
       apiUrl,
       fetch: ((url: URL, init?: RequestInit) => {
         sent.push({ url: String(url), init });
         return Promise.resolve(new Response("ok", { status }));
       }) as unknown as typeof fetch,
     });
+    return (address: string) => answer(address, { delete_original: true });
   };
 
   test("goes to Slack's own address, following no redirect and carrying no token", async () => {

@@ -14673,6 +14673,111 @@ describe.each(ENGINES)(
         expect(open).toEqual([]);
       });
 
+      const LOG = { id: "F1", name: "error.log" };
+      const PNG = { id: "F2", name: "screen.png" };
+      const share = (ts: string, text: string, files: unknown[]) =>
+        message(ts, { thread_ts: THREAD, subtype: "file_share", text, files });
+      test.each([
+        [
+          "words and a file",
+          [share(REPLY, "here is the log", [LOG])],
+          ["here is the log\n\n\u{1F4CE} error.log"],
+          [LOG],
+        ],
+        [
+          "a file alone",
+          [share(REPLY, "", [LOG])],
+          ["\u{1F4CE} error.log"],
+          [LOG],
+        ],
+        [
+          "posts taken together, each with a file",
+          [
+            share(REPLY, "here is the log", [LOG]),
+            share("100.000201", "and the screen", [PNG]),
+          ],
+          ["here is the log", "error.log", "and the screen", "screen.png"],
+          [LOG, PNG],
+        ],
+      ])(
+        "a reply that answers the work's question brings its files to the turn that asked: %s",
+        async (_shape, replies, words, files) => {
+          const { fixture, handle, sessionId } = await workThread("running");
+          const launch = await launchSession(db, { sessionId });
+          const attemptId = randomUUID();
+          await db.insert(schema.attempts).values({
+            id: attemptId,
+            sessionId,
+            executionId: launch.executionId,
+            leaseEpoch: 0,
+            executionGeneration: launch.generation,
+            authRevision: 0,
+            state: "running",
+            leaseExpiresAt: new Date(Date.now() + 60_000),
+          });
+          const [turn] = await db
+            .update(turns)
+            .set({ status: "running", attemptId, startedAt: new Date() })
+            .where(eq(turns.sessionId, sessionId))
+            .returning({ id: turns.id });
+          await db.insert(schema.pendingRequests).values({
+            requestId: randomUUID(),
+            sessionId,
+            turnId: turn?.id as number,
+            attemptId,
+            kind: "question",
+            payload: {
+              kind: "question",
+              questions: [
+                {
+                  question_id: "q0",
+                  prompt: "Can you post the log?",
+                  options: [
+                    { option_id: "q0o0", label: "Yes" },
+                    { option_id: "q0o1", label: "No" },
+                  ],
+                  multi_select: false,
+                  allow_free_text: true,
+                },
+              ],
+            },
+            inputHash: randomUUID(),
+            expiresAt: new Date(Date.now() + 3_600_000),
+          });
+          for (const one of replies) await deliver(fixture, one);
+          await drain(handle);
+          await judgeReplies("speak");
+          await due();
+          expect(await drain(handle)).toMatchObject({ failed: 0 });
+          expect(await messagesOf(sessionId)).toEqual(["summarize the thread"]);
+          const [asked] = await db
+            .select({ answer: schema.pendingRequests.answer })
+            .from(schema.pendingRequests);
+          for (const word of words) {
+            expect(JSON.stringify(asked?.answer)).toContain(
+              JSON.stringify(word).slice(1, -1),
+            );
+          }
+          expect(
+            await createPostgresSessionFiles(db).upToTurn(sessionId, 1),
+          ).toEqual(files.map((file) => ({ ...file, this_turn: true })));
+        },
+      );
+
+      test("a file on such a reply by someone from another organization is no file of the work", async () => {
+        const { fixture, handle } = await workThread("queued");
+        slack.users.set("U0OTHERORG", { teamId: "T0OTHERORG" });
+        await deliver(fixture, {
+          ...share(REPLY, "take this", [LOG]),
+          user: "U0OTHERORG",
+        });
+        await drain(handle);
+        const kept = await db
+          .select({ files: schema.slackPostAuthors.files })
+          .from(schema.slackPostAuthors);
+        expect(kept.filter((row) => row.files !== null)).toEqual([]);
+      });
+
       // Another person's reply in the work's thread, alone as before 94S-2536
       // or carried behind the first: its delete in Slack stops the work and
       // hides the turn's text either way (94S-2701).

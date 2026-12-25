@@ -584,6 +584,15 @@ export function createSlackEventsService(deps: {
       installationId: string;
       ts: string;
     }): Promise<string | null>;
+    /** Keeps who is to be told once the message's work is done. */
+    tellWhenDone(input: {
+      workspaceId: string;
+      teamId: string;
+      channelId: string;
+      agentId: string;
+      ts: string;
+      slackUserId: string;
+    }): Promise<void>;
   };
   /** Links an uncertain mirror to its post when Slack sends the post back. */
   mirrorEchoes: SurfaceMirrorEchoes;
@@ -878,7 +887,8 @@ export function createSlackEventsService(deps: {
 
   /**
    * What an emoji a person put on a message is to the agent: an ask of a
-   * person's message, or a stop of the agent's work there. Any other, and any
+   * person's message, a stop of the agent's work there, or a wish to be told of
+   * its end, which is kept apart. Any other, and any
    * the agent or another put on themselves, leaves nothing behind.
    */
   async function emojiOf(
@@ -909,6 +919,20 @@ export function createSlackEventsService(deps: {
         deps.bindings.findLiveSlackChannel(agent.installationId, channel),
       );
       if (bound?.status === "left" || bound?.status === "gone") return ignored;
+    }
+    if (meaning === "tell") {
+      // It asks for no work and goes on with none, so no event is kept.
+      await at(async () =>
+        deps.emoji?.tellWhenDone({
+          workspaceId: app.workspaceId,
+          teamId,
+          channelId: channel,
+          agentId,
+          ts,
+          slackUserId: user,
+        }),
+      );
+      return ignored;
     }
     if (meaning !== "stop") {
       // Slack names no writer for a message that is no person's.

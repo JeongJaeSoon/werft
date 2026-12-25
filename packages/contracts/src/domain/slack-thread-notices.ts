@@ -18,6 +18,8 @@ const ko = {
   noAgentHere: "지금 이 채널에서 부를 수 있는 에이전트가 없어요.",
   emojiPostUnread:
     "게스트나 다른 회사 사람이 쓴 글이라 에이전트가 읽지 않아요. 부탁할 내용을 직접 적어 멘션해 주세요.",
+  menuPostByApp:
+    "앱이 올린 글은 에이전트에게 맡길 수 없어요. 부탁할 내용을 직접 적어 멘션해 주세요.",
   // The same three, to someone who may not control the session, when turns
   // they did not ask for are still queued. `{count}` is their own messages.
   sessionStoppedOthersWait:
@@ -112,6 +114,8 @@ export const SLACK_THREAD_NOTICES = {
     noAgentHere: "今このチャンネルで呼べるエージェントはいません。",
     emojiPostUnread:
       "ゲストや他社の方が書いた投稿なので、エージェントは読みません。依頼の内容を書いてメンションしてください。",
+    menuPostByApp:
+      "アプリが投稿したメッセージは、エージェントに任せられません。依頼の内容を書いてメンションしてください。",
     sessionStoppedOthersWait:
       "ご依頼どおり実行中の作業を止めました。待っていた別の依頼が残っているため、作業はその依頼で続きます。",
     sessionStoppedQueuedOthersWait:
@@ -187,6 +191,8 @@ export const SLACK_THREAD_NOTICES = {
     noAgentHere: "There is no agent to call in this channel right now.",
     emojiPostUnread:
       "A guest or someone from another company wrote this message, so the agent does not read it. Mention the agent and write what you need.",
+    menuPostByApp:
+      "An app posted this message, so it can't be handed to the agent. Mention the agent and write what you need.",
     sessionStoppedOthersWait:
       "Stopped what was running, as you asked. Other requests are still waiting, so the task goes on with those.",
     sessionStoppedQueuedOthersWait:

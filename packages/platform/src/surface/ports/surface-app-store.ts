@@ -7,6 +7,7 @@ import type {
   SlackAppState,
   SlackManifestSync,
   SlackManifestSyncError,
+  UserLocale,
 } from "@werft-ai/contracts";
 import type { Principal, RoleAction } from "../../access-control/index.ts";
 import type { SecretSummary } from "../../secrets/ports/secret-store.ts";
@@ -59,6 +60,8 @@ export type SurfaceAppAgent = {
   slug: string;
   /** The active release card's role, else the agent's description; may be empty. */
   role: string;
+  /** The language the active release answers in; null when it follows the reader. */
+  language?: UserLocale | null;
 };
 
 export type MadeSurfaceApp = {

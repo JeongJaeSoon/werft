@@ -2413,6 +2413,8 @@ export function createSlackSessionHandler(
           ),
         })),
       ]);
+    // Those the message carries beside itself.
+    const batched = (batch?.posts ?? []).filter((post) => post !== batch?.lead);
     if (mentionHandling === "m2") {
       // Only where the thread's work closed: the mentions its close let go
       // together are one turn. Elsewhere each is its own.
@@ -2524,7 +2526,7 @@ export function createSlackSessionHandler(
           text: message,
           channel,
           ts: event.ts,
-          beside: (batch?.posts ?? []).map((post) => post.ts),
+          written: async () => writtenBy(batched, await standingsNow(batched)),
         }))
       ) {
         return;
@@ -2540,11 +2542,7 @@ export function createSlackSessionHandler(
             botToken,
             allowedOn?.approvedAt ?? null,
           );
-    const beside = [
-      ...about,
-      ...(batch?.posts ?? []).filter((post) => post !== batch?.lead),
-      ...unheard.posts,
-    ];
+    const beside = [...about, ...batched, ...unheard.posts];
     const standings = await standingsNow(beside);
     const authors = { written: writtenBy(beside, standings), standings };
     const slackMessage: SlackMessageRef = {

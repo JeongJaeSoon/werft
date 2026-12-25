@@ -55,6 +55,10 @@ const bodies: Record<SurfaceOutboxKind, SurfaceOutboxClaim["body"]> = {
     binding_id: crypto.randomUUID(),
   },
   publish_dm: { text: "Your agent is published: Ops" },
+  finish_dm: {
+    text: "The work asked for is done.",
+    finished: { channel_id: "C0OPS" },
+  },
   task_proposal: {
     text: "The nightly build keeps failing. I can look into it.",
     proposal_id: crypto.randomUUID() as TaskProposalId,
@@ -121,6 +125,7 @@ function rowOf(kind: SurfaceOutboxKind): SurfaceOutboxClaim {
       kind === "channel_introduction" ||
       kind === "publish_notice" ||
       kind === "publish_dm" ||
+      kind === "finish_dm" ||
       kind === "emergency_stop_notice"
         ? ""
         : "100.000100",

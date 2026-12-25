@@ -9,6 +9,7 @@ import {
   slackAppRedirectUrl,
   slackAuthorizeUrl,
   slackLinkRedirectUrl,
+  slackTasksTab,
 } from "./slack-manifest.ts";
 
 const AGENT = "019a0000-0000-7000-8000-0000000000c1";
@@ -109,7 +110,6 @@ describe("agent app manifest", () => {
           home_tab_enabled: true,
           messages_tab_enabled: true,
           messages_tab_read_only_enabled: false,
-          agent_tasks_enabled: false,
         },
         bot_user: { display_name: "release-notes", always_online: true },
         agent_view: { agent_description: "Writes the release notes" },
@@ -295,19 +295,24 @@ describe("how an exported agent app manifest differs from this build's", () => {
     expect(agentManifestDrift(more)).toBe("events");
   });
 
-  test("a Tasks tab that is not off, as in an app made before, is sent on its own too", () => {
-    const home = (app_home: Record<string, unknown>) => ({
-      ...built(),
-      features: { ...built().features, app_home },
-    });
-    expect(agentManifestDrift(home({}))).toBe("events");
-    expect(agentManifestDrift(home({ agent_tasks_enabled: true }))).toBe(
-      "events",
-    );
-    expect(agentManifestDrift(home({ agent_tasks_enabled: false }))).toBe(
-      "current",
-    );
-  });
+  test.each([undefined, true, false])(
+    "Slack's Tasks tab set to %p is no difference, and is read as it is set",
+    (tasksTab) => {
+      const manifest = buildAgentAppManifest({
+        name: "Release notes",
+        botName: "release-notes",
+        description: "Writes the release notes",
+        redirectUrl: REDIRECT,
+        eventsUrl: `https://events.example.test/v1/slack/events/${AGENT}`,
+        tasksTab,
+      });
+      expect(agentManifestDrift(manifest)).toBe("current");
+      expect(slackTasksTab(manifest)).toBe(tasksTab);
+      expect("agent_tasks_enabled" in manifest.features.app_home).toBe(
+        tasksTab !== undefined,
+      );
+    },
+  );
 
   test("a scope more or fewer is never sent on its own, events changed or not", () => {
     const fewer = built();

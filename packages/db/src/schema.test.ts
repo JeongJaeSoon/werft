@@ -310,6 +310,7 @@ describe("database schema", () => {
       "slack_channel_member_cache",
       "slack_config_tokens",
       "slack_emoji_asks",
+      "slack_finish_tells",
       "slack_inbound_events",
       "slack_install_states",
       "slack_installations",

@@ -61,8 +61,15 @@ export const REPLY_ANSWER_KEY = "slack-reply:";
 /** A question a reply in its thread answers. */
 export type RepliedQuestion = { requestId: string; questionIds: string[] };
 
-/** A Slack post an answer was written in. */
-export type AnswerPost = { teamId: string; channelId: string; ts: string };
+/** A Slack post an answer was written in, who wrote it, and its files. */
+export type AnswerPost = {
+  place: { teamId: string; channelId: string; ts: string };
+  writer:
+    | { kind: "slack_user"; id: string }
+    | { kind: "bot"; id: string | null; userId?: string | undefined }
+    | { kind: "unknown" };
+  files?: { id: string; name: string | null }[] | undefined;
+};
 
 export type AnswerRequestInput = {
   principal: Principal;
@@ -80,7 +87,8 @@ export type AnswerRequestInput = {
   channelId?: string | undefined;
   /**
    * The Slack posts the answer was written in: sources of the turn that asked
-   * from then on, and an answer in a deleted one is refused.
+   * from then on, their files the session's to read, and an answer in a
+   * deleted one is refused.
    */
   posts?: readonly AnswerPost[] | undefined;
   /**

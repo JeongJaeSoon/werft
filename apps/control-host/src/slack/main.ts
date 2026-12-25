@@ -191,7 +191,10 @@ import {
   slackPublishNoticeStep,
   slackPublishNotices,
 } from "./publish-notices.ts";
-import { slackRequestMarksStep } from "./request-marks.ts";
+import {
+  slackFinishTellsStep,
+  slackRequestMarksStep,
+} from "./request-marks.ts";
 import { slackShadowDayStep } from "./shadow-days.ts";
 import { slackWelcomeSweep, slackWelcomeSweepStep } from "./welcome-sweep.ts";
 
@@ -1182,14 +1185,16 @@ export async function main(
     ) {
       logger.info("Slack mention turns pass", mentions);
     }
-    await slackRequestMarksStep({
+    const marking = {
       db,
       slack: slackApi,
       botToken,
       logger,
       limit: settings.batchSize,
       deadline,
-    });
+    };
+    await slackRequestMarksStep(marking);
+    await slackFinishTellsStep({ ...marking, outbox });
     // An approval wait's direct message the reconciler could not place in a
     // private channel, and a follow-up set there, ask Slack here, where Slack
     // may be asked.

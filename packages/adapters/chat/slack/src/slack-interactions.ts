@@ -23,6 +23,7 @@ import {
   slackEphemeralBlockActionsPayloadSchema,
   slackInteractionPayloadSchema,
   slackInteractionValueSchema,
+  slackMessageActionPayloadSchema,
   slackProposalValueSchema,
   slackQuestionViewMetadataSchema,
   slackRoutineValueSchema,
@@ -57,6 +58,7 @@ import {
   mcpAskRemembered,
 } from "./slack-account-ask.ts";
 import { slackAiLabelSuffix, withSlackAiLabel } from "./slack-ai-label.ts";
+import { createAskMenuPress } from "./slack-ask-menu.ts";
 import {
   SLACK_CARD_SETTLE_TIMING,
   settleSlackCards,
@@ -155,7 +157,7 @@ export type SlackInteractionDeps = WorkPressDeps & {
   waits?: WaitTurner;
   /** Changes what a channel hears for whoever pressed the buttons that ask. */
   listen?: ListenChanger;
-  /** Hands an emoji's ask to the agent its person chose. */
+  /** Hands an emoji's ask, or a menu's, to the agent its person chose. */
   emoji?: SlackEmojiPicker;
   /** The MCP account questions a turn's requester alone is asked. */
   mcpAsks?: Pick<McpAccountAskStore, "forPress" | "choose">;
@@ -296,6 +298,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
   });
   const pressWait = createWaitPress(pressHost, deps);
   const pressEmojiPick = createEmojiPickPress(pressHost, deps);
+  const pressAskMenu = createAskMenuPress(pressHost, { ...deps, now });
 
   /**
    * Redraws a card from its request as stored, in the language it was
@@ -1476,6 +1479,12 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
           return ok("app_mismatch", CLEAR);
         }
         return onSubmit(agentId, target, submit.data);
+      }
+      const chosen = slackMessageActionPayloadSchema.safeParse(parsed.data);
+      if (chosen.success) {
+        return (chosen.data.api_app_id ?? app.appId) === app.appId
+          ? pressAskMenu(agentId, target, chosen.data)
+          : ok("app_mismatch");
       }
       if (
         parsed.data.type === "block_actions" ||

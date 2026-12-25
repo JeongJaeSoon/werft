@@ -182,6 +182,7 @@ async function purgeConversationRecords(
     AND agent_id IN ${agents} ${madeBy("created_at", upTo)}`;
   await tx.execute(sql`DELETE FROM slack_emoji_asks WHERE ${theirs}`);
   await tx.execute(sql`DELETE FROM slack_request_marks WHERE ${theirs}`);
+  await tx.execute(sql`DELETE FROM slack_finish_tells WHERE ${theirs}`);
   const engagements = await deleteInstallEngagements(tx, b, agents, upTo);
   const buffered = await dropBufferedInputs(tx, held);
   const judgments = rowsOf(
