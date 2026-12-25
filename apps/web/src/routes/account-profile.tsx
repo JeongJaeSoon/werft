@@ -22,7 +22,7 @@ import {
   SettingsSection,
 } from "@werft-ai/ui";
 import { type FormEvent, type ReactNode, useState } from "react";
-import { roleLabel, useMe, useRole } from "../auth/guard.tsx";
+import { useMe, useOwnRoleLabel } from "../auth/guard.tsx";
 import { DISPLAY_NAME_MAX } from "../auth/limits.ts";
 import { MyAvatar } from "../components/agent-avatar.tsx";
 import { ToastProvider, useNotify } from "../components/toast.tsx";
@@ -47,7 +47,7 @@ export function AccountProfile() {
 function ProfileSection() {
   const { t } = useI18n();
   const me = useMe();
-  const role = useRole();
+  const role = useOwnRoleLabel();
   const user = me?.user;
   return (
     <SettingsSection
@@ -81,7 +81,7 @@ function ProfileSection() {
           />
           <SettingRow
             title={t("preferences.role")}
-            actions={<Value>{role ? roleLabel(t, role) : null}</Value>}
+            actions={<Value>{role}</Value>}
           />
           <SettingRow
             title={t("preferences.workspace")}

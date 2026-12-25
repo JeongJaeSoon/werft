@@ -46,10 +46,7 @@ import {
 } from "drizzle-orm";
 import { notifyAfterCommit } from "../commit-notices.ts";
 import { madeBy } from "../deletion-records.ts";
-import {
-  closeLeaseEndedTurnCalls,
-  topicCallInProgress,
-} from "../limits/index.ts";
+import { closeTurnCalls, topicCallInProgress } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
 import {
   conversationRuntimeReports,
@@ -754,7 +751,7 @@ export function createPostgresConversationTurnQueue(
       UPDATE conversation_turn_permits
       SET expires_at = LEAST(expires_at, clock_timestamp())
       WHERE turn_id IN (${ids})`);
-    await closeLeaseEndedTurnCalls(tx, turnIds);
+    await closeTurnCalls(tx, turnIds);
     await told(tx, ...turnIds);
     await wakeSlack(tx, "turn_ended");
     return expired;
@@ -1082,7 +1079,7 @@ export function createPostgresConversationTurnQueue(
       });
     },
 
-    async lease({ runtimeId, now, leaseMs, token }) {
+    async lease({ runtimeId, now, leaseMs, firstBeatMs, token }) {
       // A token taken back since its caller was let in leases nothing, and
       // is no runtime being there. Read again under a lock in each
       // transaction that leases: a revoke that began meanwhile is seen.
@@ -1300,7 +1297,11 @@ export function createPostgresConversationTurnQueue(
               leaseId,
               runtimeId,
               runtimeTokenId: token?.id ?? null,
-              leaseExpiresAt: expiresAt,
+              leaseExpiresAt:
+                firstBeatMs === undefined
+                  ? expiresAt
+                  : new Date(now.getTime() + Math.min(firstBeatMs, leaseMs)),
+              leaseEndsBy: firstBeatMs === undefined ? null : expiresAt,
               turnNonce: input.nonce,
               turnCiphertext: input.ciphertext,
               // Its deadline goes with it, so the sweep lets it go whoever

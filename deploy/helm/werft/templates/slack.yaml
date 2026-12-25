@@ -1,5 +1,6 @@
 {{- if .Values.slack.enabled }}
 {{- $health := list "bun" "run" "apps/control-host/src/main.ts" "slack" "--health" -}}
+{{- $alive := include "ap.aliveCommand" "slack" -}}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -45,9 +46,9 @@ spec:
           # PASS_LOOP_ROLES.slack); 30s on top for startup.
           startupProbe:
             exec:
-              command: {{ toJson $health }}
+              command: {{ $alive }}
             periodSeconds: 10
-            timeoutSeconds: 5
+            timeoutSeconds: 10
             failureThreshold: 10
           readinessProbe:
             exec:
@@ -57,9 +58,9 @@ spec:
             failureThreshold: 3
           livenessProbe:
             exec:
-              command: {{ toJson $health }}
+              command: {{ $alive }}
             periodSeconds: 10
-            timeoutSeconds: 5
+            timeoutSeconds: 10
             failureThreshold: 3
           resources:
             {{- toYaml .Values.slack.resources | nindent 12 }}

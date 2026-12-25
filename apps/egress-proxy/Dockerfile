@@ -27,7 +27,7 @@ COPY apps/egress-proxy/package.json ./
 COPY LICENSE LICENSE-FREEE.md THIRD_PARTY_NOTICES.md ./
 COPY apps/egress-proxy/src ./src
 COPY packages/system/package.json ./node_modules/@werft-ai/system/
-COPY packages/system/src/entry-rules.ts packages/system/src/ip-address.ts packages/system/src/redaction.ts packages/system/src/upstream-http.ts ./node_modules/@werft-ai/system/src/
+COPY packages/system/src/entry-rules.ts packages/system/src/ip-address.ts packages/system/src/redaction.ts packages/system/src/upstream-http.ts packages/system/src/wire-values.ts ./node_modules/@werft-ai/system/src/
 # The corresponding source of every Debian package in this image;
 # see apps/worker/Dockerfile.
 RUN --mount=type=bind,source=scripts/third-party-notices.ts,target=/tmp/third-party-notices.ts \

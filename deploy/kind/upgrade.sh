@@ -600,6 +600,21 @@ if [ -n "$FROM_RELEASE" ]; then
   # Every message that took anything but one turn, and each turn a runtime failed.
   jq -c 'select((.turns | length) != 1 or .turns[0].decision != "reply")' "$work/dm-turns.jsonl"
   grep -h 'conversation_turn\.ended.*"failed"\|conversation_turn\.report_failed\|serve_failed\|runner_failed\|Proxy stopping cut' "$work"/pod-*.log || true
+  # A message no turn answered: whether a model call of it was left open, which
+  # is not tried again, and what the api and the proxies warned of. The run may
+  # still pass, so the workflow is told to keep the logs all the same.
+  jq -r 'select(all(.turns[]; .decision != "reply")) | "\(.id) \(.topic_id) \(.phase)"' "$work/dm-turns.jsonl" >"$work/dm-unanswered"
+  if [ -s "$work/dm-unanswered" ]; then
+    while read -r message topic phase; do
+      echo "::warning::DM ${message}, sent in the ${phase} phase, was not answered"
+      k exec deploy/postgres -- psql -U postgres -d sessions -Atc \
+        "SELECT 'its model call: ' || c.state || ', started ' || coalesce(c.started_at::text, '-') || ', ended ' || coalesce(c.ended_at::text, '-')
+         FROM conversation_calls c JOIN conversation_turns t ON t.id = c.conversation_turn_id
+         WHERE t.topic_id = '${topic}' ORDER BY c.started_at" </dev/null || true
+    done <"$work/dm-unanswered"
+    grep -H '"level":"\(warn\|error\)"' "$work"/pod-*-api-*.log "$work"/pod-*-egress-proxy-*.log | sed 's|.*/pod-||' | tail -n 150 || true
+    [ -z "${GITHUB_OUTPUT:-}" ] || echo "unanswered=true" >>"$GITHUB_OUTPUT"
+  fi
   # The worker phase replaces the runtimes and nothing else. The release's egress
   # proxy may cut the model calls under way, so the counts of the first two
   # phases are not judged; a turn lost with its runtime fails in any phase.
@@ -609,10 +624,11 @@ if [ -n "$FROM_RELEASE" ]; then
   tally="$(tally_of proxy_again)"
   jq -e '.sent >= 5 and .answered_once == .sent and .answered_twice == 0 and .not_started == 0' <<<"$tally" >/dev/null ||
     fail "a DM sent while the egress proxies were replaced was not answered exactly once: ${tally}"
-  # seconds: how long a turn took, whole seconds.
-  seconds='def at: sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601; (.ended_at | at) - (.started_at | at)'
-  slowest="$(jq -s "[.[] | select(.phase == \"proxy_again\") | .turns[] | ${seconds}] | max" "$work/dm-turns.jsonl")"
-  echo "slowest turn sent while the egress proxies were replaced: ${slowest} s"
+  # seconds: how long a message took, from its first turn to its last one's
+  # end, whole seconds. A turn cut on its way to a runtime is tried again.
+  seconds='def at: sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601; ([.turns[].ended_at | at] | max) - ([.turns[].started_at | at] | min)'
+  slowest="$(jq -s "[.[] | select(.phase == \"proxy_again\") | ${seconds}] | max" "$work/dm-turns.jsonl")"
+  echo "slowest answer to a DM sent while the egress proxies were replaced: ${slowest} s"
   jq -e '(.ends.failed // 0) == 0' <<<"$tally" >/dev/null && [ "$slowest" -lt 25 ] ||
     fail "a model call was held back while a proxy waited for another: ${tally}, slowest ${slowest} s"
   jq -es --argjson restarted "$restarted" 'def at: sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601;
@@ -621,8 +637,11 @@ if [ -n "$FROM_RELEASE" ]; then
       and $held[0][0].decision == "reply" and ($held[0][0].ended_at | at) - $restarted >= 30' \
     "$work/dm-turns.jsonl" >/dev/null ||
     fail "the call held across the proxy restart did not answer at its first attempt: $(grep '"held"' "$work/dm-turns.jsonl")"
+  # A proxy being replaced may cut a turn on its way to a runtime, which is
+  # tried again: only the other phases may lose none.
   tally="$(tally_of "")"
-  jq -e '.answered_twice == 0 and ((.ends.lease_expired // 0) + (.ends.not_taken // 0)) == 0' <<<"$tally" >/dev/null ||
+  lost="$(jq -s '[.[] | select(.phase | startswith("proxy") | not) | .turns[] | select(.end_reason == "lease_expired")] | length' "$work/dm-turns.jsonl")"
+  jq -e --argjson lost "$lost" '.answered_twice == 0 and $lost == 0 and (.ends.not_taken // 0) == 0' <<<"$tally" >/dev/null ||
     fail "the upgrade lost a turn with its runtime, or answered one twice: ${tally}"
   pass
   exit 0
@@ -1062,6 +1081,74 @@ echo "-- what S4's worker met at the gateway during the rollout"
 k logs "$worker_s4" --tail=60 | grep -E 'worker\.(gateway|failed|stopping)' || true
 [ "$(get "/v1/sessions/${s2}/usage" | jq .cost.reported_turn_count)" = 6 ] || fail "S2's six turns were not reported once each"
 [ "$(get "/v1/sessions/${s4}/usage" | jq .cost.reported_turn_count)" = 2 ] || fail "S4's two turns were not reported once each"
+pass
+
+# A restored database, started without the api: until the api has carried out
+# the recorded deletions on it, slack, scheduler and reconciler run no pass,
+# and no probe restarts them for it. The row the api leaves is what a restore
+# makes stale; a Slack message waiting to be sent is what may not go out.
+# Last, as the workers lose their api.
+step restored
+roles="slack scheduler reconciler"
+sql() { k exec deploy/postgres -- psql -U postgres -d sessions -v ON_ERROR_STOP=1 -qAtc "$1"; }
+role_status() { k exec "deploy/${fullname}-$1" -- cat "/tmp/$1-status.json"; }
+restarts() {
+  k get pods -l "app.kubernetes.io/component in (${roles// /,})" -o json |
+    jq '[.items[].status.containerStatuses[]?.restartCount] | add'
+}
+api_replicas="$(k get "deploy/${fullname}-api" -o jsonpath='{.spec.replicas}')"
+for component in api $roles; do k scale "deploy/${fullname}-${component}" --replicas=0; done
+for component in api $roles; do
+  k wait --for=delete pod -l "app.kubernetes.io/component=${component}" --timeout=180s
+done
+[ "$(sql "UPDATE deletion_replay SET served_by = 'the backed up server' RETURNING 1")" = 1 ] ||
+  fail "the api had not said that the recorded deletions were carried out"
+sql "SET session_replication_role = replica;
+  INSERT INTO slack_outbox (id, workspace_id, agent_id, slack_app_id, installation_id, kind, channel_id, thread_ts, body, dedupe_key)
+  SELECT gen_random_uuid(), id, gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), 'reply', 'C0RESTORED', '', '{\"text\":\"deleted since the backup\"}', 'kind-restored'
+  FROM workspaces LIMIT 1"
+unsent="SELECT count(*) FROM slack_outbox WHERE dedupe_key = 'kind-restored' AND status = 'pending' AND attempts = 0 AND claim_token IS NULL"
+for component in $roles; do k scale "deploy/${fullname}-${component}" --replicas=1; done
+for component in $roles; do
+  for _ in $(seq 1 60); do
+    waiting="$(role_status "$component" 2>/dev/null | jq -r '.waiting.since // empty' || true)"
+    [ -z "$waiting" ] || break
+    sleep 2
+  done
+  [ -n "$waiting" ] || fail "${component} does not wait for the api: $(role_status "$component")"
+done
+# Past the 100 s a startup probe of slack and reconciler allows.
+sleep 130
+for component in $roles; do
+  status="$(role_status "$component")"
+  echo "${component}: $(jq -c '{passes, waiting}' <<<"$status")"
+  jq -e '.passes == 0 and .waiting != null' <<<"$status" >/dev/null || fail "${component} ran a pass before the api"
+  if reason="$(k exec "deploy/${fullname}-${component}" -- bun run apps/control-host/src/main.ts "$component" --health 2>&1)"; then
+    fail "${component} says it is healthy while it waits"
+  fi
+  grep -qF "waiting for the api to carry out the recorded deletions" <<<"$reason" || fail "${component} does not say why: ${reason}"
+done
+[ "$(restarts)" = 0 ] || fail "a role was restarted while it waited"
+[ "$(sql "$unsent")" = 1 ] || fail "the slack role took up a message before the api"
+k scale "deploy/${fullname}-api" --replicas="$api_replicas"
+rollout
+k rollout status "deploy/${fullname}-slack" --timeout=600s
+for _ in $(seq 1 30); do [ "$(sql "$unsent")" = 0 ] && break; sleep 2; done
+[ "$(sql "$unsent")" = 0 ] || fail "the slack role did not go on after the api"
+echo "the three waited 130 s without a restart and went on once the api was ready"
+# An api that goes away again does not stop them.
+k scale "deploy/${fullname}-api" --replicas=0
+k wait --for=delete pod -l app.kubernetes.io/component=api --timeout=180s
+for component in $roles; do role_status "$component" | jq .passes >"$work/passes-${component}"; done
+sleep 30
+for component in $roles; do
+  status="$(role_status "$component")"
+  jq -e --argjson before "$(cat "$work/passes-${component}")" '.passes > $before and .waiting == null' <<<"$status" >/dev/null ||
+    fail "${component} stopped with the api: ${status}"
+done
+k scale "deploy/${fullname}-api" --replicas="$api_replicas"
+k rollout status "deploy/${fullname}-api" --timeout=600s
+[ "$(restarts)" = 0 ] || fail "a role was restarted while the api was away"
 pass
 
 echo

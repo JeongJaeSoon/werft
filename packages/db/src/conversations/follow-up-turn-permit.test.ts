@@ -13,6 +13,7 @@ import {
   type FollowUpRecord,
   followUpTurnIssues,
 } from "@werft-ai/platform";
+import { isWireValue } from "@werft-ai/system";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { saveBudgetLimit } from "../limits/budget-accounts.ts";
@@ -106,7 +107,7 @@ describe("the permit of a turn a follow-up woke", () => {
   /** The gate that answers for the token, picked by how the token starts. */
   const gateOf = (token: string) => {
     const gate = conversationCallGates(callStore()).gates.find((one) =>
-      token.startsWith(one.prefix),
+      isWireValue(one.tokenName, token),
     );
     if (gate === undefined) throw new Error("no gate answers for the token");
     return gate;
@@ -178,7 +179,7 @@ describe("the permit of a turn a follow-up woke", () => {
     });
 
     const gate = gateOf(token);
-    expect(gate.prefix).toBe(CONVERSATION_TURN_PERMIT_TOKEN_PREFIX);
+    expect(gate.tokenName).toBe("conversationTurnToken");
     expect(await gate.peek(token)).toEqual({
       connectionId: TEST_CONNECTION_ID,
     });
