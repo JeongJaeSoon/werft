@@ -12,7 +12,7 @@ import {
   createAuthorizationPolicy,
 } from "../packages/platform/src/access-control/policy.ts";
 import { createPullRequestService } from "../packages/platform/src/action/change-request/pull-request-service.ts";
-import { createPushRequestService } from "../packages/platform/src/action/change-request/push-request-service.ts";
+import { createSessionPushPolicy } from "../packages/platform/src/action/change-request/push-policy.ts";
 import { createGitHubWorkService } from "../packages/platform/src/action/github/github-work-service.ts";
 import type { GitHubApi } from "../packages/platform/src/action/ports/github-api.ts";
 
@@ -21,7 +21,7 @@ import type { GitHubApi } from "../packages/platform/src/action/ports/github-api
 // until it asks. It sits here because it walks every product source.
 
 const SESSION = "11111111-1111-4111-8111-111111111111";
-const PUSH = "22222222-2222-4222-8222-222222222222";
+const PULL = 7;
 
 /** Thrown by whatever stands past the judgement: a store, the gate, GitHub. */
 class Reached extends Error {}
@@ -42,6 +42,7 @@ function services(authorization: AuthorizationPolicy) {
       gate: past,
       branches: past,
       catalog: past,
+      checkText: past,
       redact: (line: string) => line,
       attribution: past,
       consoleOrigin: "https://console.example.com",
@@ -51,67 +52,55 @@ function services(authorization: AuthorizationPolicy) {
       authorization,
       store: past,
       gate: past,
+      checkText: past,
       redact: (line) => line,
     }),
-    pushes: createPushRequestService({
-      authorization,
-      store: past,
-      intents: past,
-      source: past,
-      catalog: past,
-    }),
+    pushes: {
+      judge: createSessionPushPolicy({
+        authorization,
+        targets: past,
+        catalog: past,
+      }),
+    },
   };
 }
 type Services = ReturnType<typeof services>;
 type Actor = Parameters<Services["work"]["dispatch"]>[0];
 type Call = (services: Services, actor: Actor) => Promise<unknown>;
 /**
- * `platform` takes no caller: it carries out what was judged when asked.
  * `admin` is a workspace admin's act on a session they cannot speak to, so it
  * is judged by its own action and not as a session write.
  */
-type Method = { write: Call } | { read: Call } | { admin: Call } | "platform";
+type Method = { write: Call } | { read: Call } | { admin: Call };
 
-const readBody = async () => ({});
 const METHODS: {
   [S in keyof Services]: Record<keyof Services[S], Method>;
 } = {
   pullRequests: {
-    schedule: {
-      write: ({ pullRequests }, actor) =>
-        pullRequests.schedule(
-          actor,
-          SESSION,
-          { pushRequestId: PUSH },
-          { readBody },
-        ),
-    },
     open: {
       write: ({ pullRequests }, actor) =>
-        pullRequests.open(actor, SESSION, PUSH, { readBody }),
+        pullRequests.open(actor, SESSION, {
+          readBody: async () => ({ head: "agent/ready" }),
+        }),
     },
-    openForPushRequest: "platform",
-    read: {
-      read: ({ pullRequests }, actor) =>
-        pullRequests.read(actor, SESSION, PUSH),
+    list: {
+      read: ({ pullRequests }, actor) => pullRequests.list(actor, SESSION),
     },
     update: {
       write: ({ pullRequests }, actor) =>
-        pullRequests.update(actor, SESSION, PUSH, {
+        pullRequests.update(actor, SESSION, PULL, {
           readBody: async () => ({ title: "Ready" }),
         }),
     },
-    setState: {
-      write: ({ pullRequests }, actor) =>
-        pullRequests.setState(actor, SESSION, PUSH, "closed"),
-    },
     merge: {
       write: ({ pullRequests }, actor) =>
-        pullRequests.merge(actor, SESSION, PUSH),
+        pullRequests.merge(actor, SESSION, PULL, {
+          readBody: async () => ({ commit_sha: "a".repeat(40) }),
+        }),
     },
     comment: {
       write: ({ pullRequests }, actor) =>
-        pullRequests.comment(actor, SESSION, PUSH, {
+        pullRequests.comment(actor, SESSION, PULL, {
           readBody: async () => ({ body: "Ready" }),
         }),
     },
@@ -126,48 +115,21 @@ const METHODS: {
         work.dispatch(actor, SESSION, { workflow: "ci.yml", ref: "main" }),
     },
     getRun: { read: ({ work }, actor) => work.getRun(actor, SESSION, 42) },
-    ciStatus: {
-      read: ({ work }, actor) =>
-        work.ciStatus(actor, SESSION, { pullRequestNumber: 7 }),
-    },
-    readPullRequest: {
-      read: ({ work }, actor) => work.readPullRequest(actor, SESSION, 7),
-    },
     hasBranch: {
       read: ({ work }, actor) => work.hasBranch(actor, SESSION, "app", "main"),
     },
     rerun: { write: ({ work }, actor) => work.rerun(actor, SESSION, 42, {}) },
     review: {
       write: ({ work }, actor) =>
-        work.review(actor, SESSION, 7, {
+        work.review(actor, SESSION, PULL, {
           event: "APPROVE",
           commit_id: "a".repeat(40),
         }),
     },
   },
   pushes: {
-    judgeSessionPush: {
-      write: ({ pushes }, actor) =>
-        pushes.judgeSessionPush(actor, SESSION, "app"),
-    },
-    requestIntent: {
-      write: ({ pushes }, actor) =>
-        pushes.requestIntent(actor, SESSION, {
-          attemptId: "33333333-3333-4333-8333-333333333333",
-          turnId: 1,
-          body: {},
-        }),
-    },
-    createFromIntent: "platform",
-    create: {
-      write: ({ pushes }, actor) =>
-        pushes.create(actor, SESSION, { idempotencyKey: "k-1" }),
-    },
-    list: { read: ({ pushes }, actor) => pushes.list(actor, SESSION) },
-    get: { read: ({ pushes }, actor) => pushes.get(actor, SESSION, PUSH) },
-    snapshot: {
-      read: ({ pushes }, actor) =>
-        pushes.snapshot(actor, SESSION, { pushRequestId: PUSH }),
+    judge: {
+      write: ({ pushes }, actor) => pushes.judge(actor, SESSION, "app"),
     },
   },
 };
@@ -181,7 +143,6 @@ const FORGE: Record<keyof GitHubApi, "read" | "write"> = {
   readTree: "read",
   readBlob: "read",
   findPullRequestForBranch: "read",
-  findPullRequestsForBranch: "read",
   isAncestor: "read",
   getPullRequest: "read",
   listPullRequestReviews: "read",
@@ -193,10 +154,10 @@ const FORGE: Record<keyof GitHubApi, "read" | "write"> = {
   listWorkflowRunJobs: "read",
   readJobLog: "read",
   getCommitCi: "read",
+  hasActiveWorkflow: "read",
   createPullRequest: "write",
-  updatePullRequestBody: "write",
+  updatePullRequest: "write",
   mergePullRequest: "write",
-  setPullRequestState: "write",
   upsertComment: "write",
   dispatchWorkflow: "write",
   rerunWorkflow: "write",
@@ -349,7 +310,7 @@ describe("what a caller writes to GitHub", () => {
 
   test("a write passes the one judgement before anything else is reached", async () => {
     for (const [name, method] of methods) {
-      if (method === "platform" || !("write" in method)) continue;
+      if (!("write" in method)) continue;
       for (const actor of ACTORS) {
         const { asked, services: made } = judge();
         const outcome = await outcomeOf(method.write(made, actor));
@@ -363,7 +324,7 @@ describe("what a caller writes to GitHub", () => {
 
   test("a read is not judged as a write", async () => {
     for (const [name, method] of methods) {
-      if (method === "platform" || !("read" in method)) continue;
+      if (!("read" in method)) continue;
       for (const actor of ACTORS) {
         const { asked, services: made } = judge();
         expect([name, await outcomeOf(method.read(made, actor))]).toEqual([
@@ -390,7 +351,7 @@ describe("what a caller writes to GitHub", () => {
       ] as const) {
         const { actor, services: made } = person(by, who);
         for (const [name, method] of methods) {
-          if (method === "platform" || "admin" in method) continue;
+          if ("admin" in method) continue;
           const isWrite = "write" in method;
           const call = isWrite ? method.write : method.read;
           expect([by, name, await outcomeOf(call(made, actor))]).toEqual([
@@ -411,7 +372,7 @@ describe("what a caller writes to GitHub", () => {
         alone: false,
       });
       for (const [name, method] of methods) {
-        if (method === "platform" || !("admin" in method)) continue;
+        if (!("admin" in method)) continue;
         const outcome = await outcomeOf(method.admin(made, actor));
         expect([by, name, outcome === "went on"]).toEqual([by, name, false]);
       }
@@ -428,7 +389,7 @@ describe("what a caller writes to GitHub", () => {
     ] as const) {
       const { actor, services: made } = person("web", who, "admin");
       for (const [name, method] of methods) {
-        if (method === "platform" || !("admin" in method)) continue;
+        if (!("admin" in method)) continue;
         expect([who, name, await outcomeOf(method.admin(made, actor))]).toEqual(
           [who, name, expected],
         );
@@ -451,18 +412,12 @@ describe("what a caller writes to GitHub", () => {
     }
     expect(writing).toEqual({
       [`${ACTION}/change-request/pull-request-admin-close.ts`]: [
-        "setPullRequestState",
-      ],
-      // Opens what `schedule` judged and wrote down.
-      [`${ACTION}/change-request/pull-request-scheduled.ts`]: [
-        "createPullRequest",
-        "updatePullRequestBody",
+        "updatePullRequest",
       ],
       [`${ACTION}/change-request/pull-request-service.ts`]: [
         "createPullRequest",
         "mergePullRequest",
-        "setPullRequestState",
-        "updatePullRequestBody",
+        "updatePullRequest",
         "upsertComment",
       ],
       [`${ACTION}/github/github-work-service.ts`]: [
@@ -472,11 +427,11 @@ describe("what a caller writes to GitHub", () => {
       ],
     });
     expect(granted.sort()).toEqual([
-      `${ACTION}/change-request/pull-request-scheduled.ts`,
       `${ACTION}/change-request/pull-request-service.ts`,
-      // Pushes what a push request or a session's own git push holds, each
-      // judged before it is sent.
+      // Pushes what a session's own git push holds, judged before it is sent.
       `${ACTION}/change-request/push-sender.ts`,
+      // Reads whether a push an earlier version sent got to GitHub.
+      `${ACTION}/change-request/retired-pushes.ts`,
       `${ACTION}/github/github-work-service.ts`,
       // Reads what became of a pull request, and clones.
       "packages/platform/src/sessions/outcome-refresher.ts",

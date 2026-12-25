@@ -94,7 +94,7 @@ test("each outbox row that names no session is one of these", () => {
 
 test("each writer of outbox rows past the store is one of these", () => {
   expect(uses(/insert\(slackOutbox\)|INSERT INTO slack_outbox\b/g)).toEqual({
-    [`${db}/action-notices.ts`]: 3,
+    [`${db}/action-notices.ts`]: 2,
     [`${db}/approval-wait-notices.ts`]: 2,
     [`${db}/channel-stop.ts`]: 2,
     [`${db}/detached-threads.ts`]: 2,

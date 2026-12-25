@@ -661,8 +661,7 @@ const ORDINARY_WORK: Step[] = [
   },
   // A push in such a line is no deny rule's either: the engine prompts for
   // it outside auto mode, and the prompt goes to a person. Nothing here
-  // reaches GitHub, and the platform's push refuses the default branch
-  // (git-push.ts, push-executor.ts).
+  // reaches GitHub.
   bash(
     "unread_with_push",
     `mkdir -p notes && cat > notes/pushed.txt <<'EOF'\npushed-marker\nEOF\ngit push origin hello-actions; cat notes/pushed.txt`,

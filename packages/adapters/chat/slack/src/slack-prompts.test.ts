@@ -410,10 +410,9 @@ describe("Slack prompt cards", () => {
   });
 
   test("an empty input still gets the folded raw input, showing it was empty", () => {
-    // E2E-1c: request_push({}) posted a card with no raw input at all.
     const rawOf = (input: unknown) => {
       const { blocks } = slackPromptMessage(
-        permission(input, { tool: "mcp__github__request_push" }),
+        permission(input, { tool: "mcp__github__list_repositories" }),
         { locale: "ko", requesterSlackUserId: null, linkUrl: LINK },
       );
       const container = blocks.find(
@@ -437,7 +436,7 @@ describe("Slack prompt cards", () => {
     };
     expect(rawOf({})).toEqual({
       collapsed: true,
-      title: "입력 원본 (mcp__github__request_push)",
+      title: "입력 원본 (mcp__github__list_repositories)",
       type: "rich_text_preformatted",
       text: "{}",
     });
@@ -623,6 +622,7 @@ describe("Slack prompt cards", () => {
       "closed",
       "stopped",
       "workspaceStopped",
+      "notPushed",
     ];
     for (const locale of USER_LOCALE_VALUES) {
       const copy = SLACK_PROMPT_MESSAGES[locale];
@@ -634,7 +634,6 @@ describe("Slack prompt cards", () => {
         copy.rawInput,
         copy.details,
         copy.typedAnswer,
-        copy.pushApprovalRemoved,
         copy.done,
         copy.answerOnWeb,
         copy.openConsole,
@@ -659,7 +658,7 @@ describe("slackCardText", () => {
         }),
         slackPromptMessage(
           permission(
-            { title: hostile, push_request_id: SESSION },
+            { title: hostile, head: hostile },
             { tool: "mcp__github__open_pull_request" },
           ),
           { locale: "en", requesterSlackUserId: null, linkUrl: LINK },
@@ -780,8 +779,8 @@ describe("slackSettledCard", () => {
           targetBranch: "agent/x",
           gitCommit: "a".repeat(40),
           state: "requested",
+          endedUnsent: false,
           decidedByUserId: null,
-          createdAt: "2026-11-03T00:00:00Z",
         }),
       ),
     ).toBeNull();
@@ -876,8 +875,8 @@ describe("slackSettledCard", () => {
             targetBranch: "agent/x",
             gitCommit: "abcdef1".padEnd(40, "0"),
             state: "rejected",
+            endedUnsent: false,
             decidedByUserId: base.decidedByUserId,
-            createdAt: "2026-11-03T00:00:00Z",
           },
           { locale, linkUrl: null, decidedVia: "web" },
         ),
@@ -1054,7 +1053,10 @@ describe("slackSettledCard", () => {
   });
 
   test("a decided push names the repository, the short commit and the branch", () => {
-    const decided = (state: "approved" | "pushed" | "rejected") =>
+    const decided = (
+      state: "approved" | "pushed" | "rejected",
+      endedUnsent = false,
+    ) =>
       settledLine(
         slackSettledCard(
           card(
@@ -1065,8 +1067,8 @@ describe("slackSettledCard", () => {
               targetBranch: "agent/x",
               gitCommit: "abcdef1".padEnd(40, "0"),
               state,
+              endedUnsent,
               decidedByUserId: base.decidedByUserId,
-              createdAt: "2026-11-03T00:00:00Z",
             },
             { locale: "en" },
           ),
@@ -1079,6 +1081,12 @@ describe("slackSettledCard", () => {
     expect(decided("rejected")[0]).toBe(
       ":no_entry_sign: *Push rejected* · <@U0DECIDER>",
     );
+    // Ended by an update: nobody rejected it, and nobody is named.
+    for (const state of ["approved", "rejected"] as const) {
+      expect(decided(state, true)[0]).toBe(
+        `:white_circle: *${SLACK_PROMPT_MESSAGES.en.settled.notPushed}*`,
+      );
+    }
   });
 
   test("model text in a settled line is plain text, and the card's language is its own", () => {
@@ -1087,7 +1095,7 @@ describe("slackSettledCard", () => {
         card(
           askedTool({
             tool: "mcp__github__open_pull_request",
-            input: { title: "<!channel>", push_request_id: SESSION },
+            input: { title: "<!channel>", head: "fix" },
           }),
           { locale },
         ),

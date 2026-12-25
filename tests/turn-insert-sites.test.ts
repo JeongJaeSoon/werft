@@ -29,7 +29,6 @@ const SITES: Record<string, "input" | "platform"> = {
   "packages/db/src/sessions/postgres-unit-of-work.ts#insertQueuedTurn": "input",
   // The platform's own turns: charged, never refused. Refusing one would
   // fail the commit that ends a turn or records an answer.
-  "packages/db/src/action/push-follow-ups.ts#queuePushFollowUps": "platform",
   "packages/db/src/sessions/parked-group.ts#continueParkedTurn": "platform",
   "packages/db/src/sessions/boundary-stop.ts#carryStoppedTurnOn": "platform",
   // start_fresh, and a cut-off turn run again by itself, queue again an input

@@ -848,10 +848,6 @@ function unlistedTreeReaders(input: {
 // (a temporary repository, workspace or home), never the checkout: a changed
 // path cannot reach what they list, so `reads_tree` does not name them.
 const NOT_THE_CHECKOUT: Record<string, string> = {
-  "apps/control-host/src/api/egress/git-push.test.ts":
-    "reads what a push left under its own temporary root",
-  "apps/control-host/src/api/push-executor.test.ts":
-    "reads the credential files a push left under its own temporary root",
   "apps/worker/src/checkpoint-remote-base.test.ts":
     "git ls-files in the temporary repositories it captures and restores",
   "apps/worker/src/checkpoint-restore.test.ts":
@@ -866,6 +862,8 @@ const NOT_THE_CHECKOUT: Record<string, string> = {
     "readdir of its own temporary workspace",
   "apps/worker/src/workspace-capture.test.ts":
     "git ls-files in the temporary repository it captures",
+  "apps/worker/src/workspace.test.ts":
+    "adds up the files of the temporary workspace it prepares",
   "packages/adapters/forge/github/src/push-secrets.test.ts":
     "names git ls-files to fail it, in the temporary repository it pushes from",
   "packages/adapters/runtimes/claude/src/engine-memory.integration.test.ts":
