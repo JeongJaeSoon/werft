@@ -182,7 +182,6 @@ Upgrading from `v0.6.17` or later needs nothing. Upgrading straight from `v0.6.1
 A new API key starts with `werft_` instead of `csp_`. Keys issued earlier keep working, so do not issue them again. Upgrading from `v0.6.19` needs nothing, and new keys keep working after a rollback to `v0.6.19`.
 
 - `v0.6.18` and earlier do not recognize a key of the new shape when they write a log, and do not hide it. From one of those, upgrade to `v0.6.19` first. If you upgraded straight, issue keys only after every container of the old release has been replaced.
-- Before rolling back to `v0.6.18`, revoke the keys that start with `werft_`, and issue new ones after the rollback. Left in place they still work, but one inside a text the log writes is not hidden.
 - If a log filter or a secret scanner looks for `csp_`, add `werft_`.
 
 <a id="v0618-다음-판으로-올릴-때" />

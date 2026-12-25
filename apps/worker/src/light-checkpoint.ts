@@ -170,7 +170,15 @@ export async function captureOntoChain(
   if (commits.length === 0) return whole();
   // Not on a light chain, which is there because a whole bundle did not fit.
   if (unsure !== undefined && carried === undefined) {
-    const kept = await whole();
+    let kept = await whole();
+    // What the chain holds of files since deleted, one that stands alone drops.
+    if (
+      kept.status === "captured" &&
+      kept.capture.bundle.incremental &&
+      !fits(kept.capture)
+    ) {
+      kept = await capture({});
+    }
     if (kept.status === "captured" ? fits(kept.capture) : !kept.overLimit) {
       return kept;
     }

@@ -3209,7 +3209,7 @@ export function createWorkerGateway(
         manifest_ref: decision.request.manifestRef,
         checkpoint_workspace_limit_bytes: await saving.workspaceLimitBytes(),
         ...((await saving.lightWrite()) && {
-          remote_base: true as const,
+          light_checkpoint: true as const,
         }),
       };
     },

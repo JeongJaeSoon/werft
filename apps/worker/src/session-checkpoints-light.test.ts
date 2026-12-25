@@ -28,13 +28,14 @@ import type {
   RestorePlanResponse,
   WorkspaceDescriptor,
 } from "@werft-ai/contracts";
-import type {
-  CheckpointManifest,
-  CheckpointMergedCommit,
-  CheckpointPreparation,
-  ImageRuntime,
-  RuntimeFingerprint,
-  TranscriptMirror,
+import {
+  type CheckpointManifest,
+  type CheckpointMergedCommit,
+  type CheckpointPreparation,
+  type ImageRuntime,
+  MAX_WORKSPACE_BUNDLE_CHAIN,
+  type RuntimeFingerprint,
+  type TranscriptMirror,
 } from "@werft-ai/runtime-core";
 import { realRuntimeFor } from "@werft-ai/runtime-registry/testing";
 import {
@@ -57,6 +58,7 @@ import { GitWorkspace } from "./workspace.ts";
 import {
   captureWorkspace,
   DEFAULT_WORKSPACE_CAPTURE_LIMITS,
+  type WorkspaceCapture,
   type WorkspaceCaptureResult,
 } from "./workspace-capture.ts";
 
@@ -216,7 +218,7 @@ class Gateway extends FakeWorkerGateway {
   ): Promise<CheckpointRequestResponse> {
     const response = await super.requestCheckpoint(request);
     return response.status === "ready" && this.light
-      ? { ...response, remote_base: true }
+      ? { ...response, light_checkpoint: true }
       : response;
   }
 
@@ -387,10 +389,12 @@ async function replacement(
   from: Published & { objects: MemoryCheckpointObjectStore },
   {
     light = true,
+    generation = 2,
     sleep,
     repositoryTransport,
   }: {
     light?: boolean;
+    generation?: number;
     sleep?: () => Promise<void>;
     repositoryTransport?: (token: string) => string;
   } = {},
@@ -401,7 +405,7 @@ async function replacement(
   const gateway = new Gateway(light, () => planOf(from), from.ref);
   const { port } = worker(gateway, from.objects, sleep, repositoryTransport);
   const restore = async () =>
-    port.restorePlan(await claimOf(gateway, 2), signal());
+    port.restorePlan(await claimOf(gateway, generation), signal());
   return { gateway, port, restore };
 }
 
@@ -979,6 +983,31 @@ describe("a sealed volume of a repository session", () => {
     await historyIsBack();
   });
 
+  test("keeps what the session pushed when a whole one is restored and its volume taken after", async () => {
+    const first = await session(
+      async () => {
+        await commit(workspace, { "large.bin": noise(100_000) });
+        await pushedTo("main");
+      },
+      { light: false },
+    );
+    const restored = await replacement(first);
+    await restored.restore();
+    const volume = await savedAndSealed(restored, first.objects, 2);
+
+    const { from } = await reused(volume, 3, () =>
+      commit(workspace, { "after.txt": "the session's own\n" }),
+    );
+
+    expect(from.manifest.workspace.baseBundles).toHaveLength(2);
+    expect(from.manifest.workspace.bundle.bytes).toBeLessThan(5_000);
+    await rewriteRemote({ "new.txt": "rewritten\n" });
+    const back = await replacement(from);
+    expect(await back.restore()).not.toHaveProperty("replacedBase");
+    await historyIsBack();
+    expect(await read("after.txt")).toBe("the session's own\n");
+  });
+
   test("is restored over where only the stash of a light one changed", async () => {
     const volume = await sealed("CLAUDE.md", { work: workOfEveryKind });
     await git(workspace, "stash", "drop", "--quiet");
@@ -1521,6 +1550,80 @@ describe("a light checkpoint whose base commit is gone", () => {
       },
     );
 
+    test("keeps it where the workspace alone was brought back", async () => {
+      const from = await session(pushedMuch, { light: false });
+      const next = await replacement(from);
+      const plan = await next.port.restorePlan(
+        {
+          ...(await claimOf(next.gateway, 2)),
+          restore: null,
+          workspace_restore: from.ref,
+          workspace_stale: true,
+        },
+        signal(),
+      );
+      expect(plan.mode).toBe("new");
+      await (plan.sessionStore as TranscriptMirror).append(
+        { projectKey: "-workspace", sessionId: resume },
+        [{ type: "user", uuid: "u2", message: "hi again" }],
+      );
+      await commit(workspace, { "after.txt": "the session's own\n" });
+      const saved = await publish(next.port, next.gateway, from.objects, 2);
+
+      expect(saved.manifest.workspace.remoteBase).toBeUndefined();
+      await rewriteRemote(rewritten);
+      const again = { ...saved, objects: from.objects };
+      const back = await replacement(again, { generation: 3 });
+      expect(await back.restore()).not.toHaveProperty("replacedBase");
+      await historyIsBack();
+      expect(await read("after.txt")).toBe("the session's own\n");
+    });
+
+    test("starts a new whole one, and not a light one, once the chain is at its longest", async () => {
+      const from = await session(pushedMuch, { light: false });
+      const next = await replacement(from);
+      await next.restore();
+      let saved = from as Published;
+      const lengths: number[] = [];
+      for (let at = 0; at <= MAX_WORKSPACE_BUNDLE_CHAIN; at += 1) {
+        await commit(workspace, { "after.txt": `the session's own ${at}\n` });
+        saved = await publish(next.port, next.gateway, from.objects, 2);
+        expect(saved.manifest.workspace.remoteBase).toBeUndefined();
+        lengths.push(saved.manifest.workspace.baseBundles?.length ?? 0);
+      }
+
+      expect(lengths.slice(-3)).toEqual([MAX_WORKSPACE_BUNDLE_CHAIN - 1, 0, 1]);
+      await rewriteRemote(rewritten);
+      const back = await replacement({ ...saved, objects: from.objects });
+      expect(await back.restore()).not.toHaveProperty("replacedBase");
+      await historyIsBack();
+    }, 180_000);
+
+    test("still names the branch after one save in between was whole", async () => {
+      const from = await session(pushedMuch, { light: false });
+      bundleLimit = 50_000;
+      const { saved } = await goneOn(from);
+      bundleLimit = undefined;
+      const next = await replacement(saved);
+      await next.restore();
+      const versions: number[] = [];
+      let last: Published = saved;
+      for (const over of [true, false]) {
+        lightOverLimit = over;
+        await commit(workspace, { "more.txt": `over: ${over}\n` });
+        last = await publish(next.port, next.gateway, from.objects, 2);
+        versions.push(last.manifest.version);
+      }
+      expect(versions).toEqual([2, 3]);
+
+      await rewriteRemote(rewritten);
+      const back = await replacement({ ...last, objects: from.objects });
+      const plan = await back.restore();
+      expect(plan.replacedBase?.lost).toEqual({ branches: ["main"], count: 1 });
+      expect(await read("later.txt")).toBe("not pushed\n");
+      expect(await read("more.txt")).toBe("over: false\n");
+    });
+
     test("names the branch it left to the remote once a whole one is over the limit, and says it is gone", async () => {
       const from = await session(pushedMuch, { light: false });
       bundleLimit = 50_000;
@@ -2022,7 +2125,10 @@ describe("captureOntoChain", () => {
   async function asked(
     previous: typeof chain & { carried?: string[] },
     answers: WorkspaceCaptureResult[],
-    options: { unsure?: string; fits?: () => boolean } = {},
+    options: {
+      unsure?: string;
+      fits?: (capture: WorkspaceCapture) => boolean;
+    } = {},
   ) {
     const inputs: unknown[] = [];
     const { unsure, fits } = options;
@@ -2070,12 +2176,20 @@ describe("captureOntoChain", () => {
     expect(
       await asked(chain, [tooLarge, captured(true, false)], { unsure: "main" }),
     ).toEqual(light);
+    // Over what one may keep of a workspace: one that stands alone is next.
+    const bundles = [true, false].map((chained) => captured(false, chained));
     expect(
-      await asked(chain, [captured(false, true), captured(true, false)], {
+      await asked(chain, [...bundles, captured(true, false)], {
         unsure: "main",
         fits: () => false,
       }),
-    ).toEqual(light);
+    ).toEqual([{ base }, {}, { remoteBase: told }]);
+    expect(
+      await asked(chain, [...bundles], {
+        unsure: "main",
+        fits: ({ bundle }) => !bundle.incremental,
+      }),
+    ).toEqual([{ base }, {}]);
     const refused: WorkspaceCaptureResult = {
       status: "refused",
       reason: "a submodule",

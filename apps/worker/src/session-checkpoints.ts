@@ -1472,7 +1472,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
       this.#checkpointBefore(
         bound,
         request.revision,
-        request.remote_base === true,
+        request.light_checkpoint === true,
       ),
     );
     const limits = this.#options.limits ?? DEFAULT_WORKSPACE_CAPTURE_LIMITS;
@@ -1518,12 +1518,15 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
           keepBranches: true,
           instructionFiles: this.#options.instructionFiles,
           // One server setting turns on all of the light checkpoint.
-          ...(request.remote_base && { writeIndex: true, writeStash: true }),
+          ...(request.light_checkpoint && {
+            writeIndex: true,
+            writeStash: true,
+          }),
           ...extra,
         });
       captured = await timer.time("git", () =>
         captureOntoChain(capture, {
-          remote: request.remote_base ? bound.remote : undefined,
+          remote: request.light_checkpoint ? bound.remote : undefined,
           history: { ...bound.history, authors: sessionAuthors(bound.claim) },
           previous,
           maxBundleBytes,
@@ -1875,7 +1878,10 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
         `${manifestRef} already holds another manifest`,
       );
     }
-    bound.history = { ...bound.history, merged: capture.remoteBase?.merged };
+    // A whole one names none; the next light one still has to.
+    if (capture.remoteBase !== undefined) {
+      bound.history = { ...bound.history, merged: capture.remoteBase.merged };
+    }
     bound.published = {
       revision: request.revision,
       links: [...bases, manifest.workspace.bundle],

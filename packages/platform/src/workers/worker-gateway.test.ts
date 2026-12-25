@@ -2641,13 +2641,17 @@ describe("WorkerGateway", () => {
     expect(await ask()).toMatchObject({
       checkpoint_workspace_limit_bytes: 10 * 1024 ** 3,
     });
-    expect(await ask()).not.toHaveProperty("remote_base");
+    expect(await ask()).not.toHaveProperty("light_checkpoint");
     workspaceLimit = 20 * 1024 ** 3;
     lightWrite = true;
-    expect(await ask()).toMatchObject({
+    const light = await ask();
+    expect(light).toMatchObject({
       checkpoint_workspace_limit_bytes: 20 * 1024 ** 3,
-      remote_base: true,
+      light_checkpoint: true,
     });
+    // What a worker of the releases before listens for. It would leave out
+    // what the session pushed, so it is told nothing and saves whole.
+    expect(light).not.toHaveProperty("remote_base");
   });
 
   describe("protectedCommits", () => {

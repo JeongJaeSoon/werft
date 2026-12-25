@@ -1162,9 +1162,11 @@ export const checkpointRequestResponseSchema = z.discriminatedUnion("status", [
     manifest_ref: z.string().min(1),
     // Read at each request; an older API leaves it out for the claim's.
     checkpoint_workspace_limit_bytes: z.number().int().positive().optional(),
-    // The gateway takes a manifest that leaves the remote's history out
-    // (version 3). Absent, the worker writes the whole checkpoint.
-    remote_base: z.literal(true).optional(),
+    // Write a manifest that leaves the remote's history out (version 3).
+    // Absent, the worker writes the whole checkpoint. An older worker listens
+    // for `remote_base` instead and can leave out what the session pushed, so
+    // that name is never to be sent.
+    light_checkpoint: z.literal(true).optional(),
   }),
   z.object({ status: z.literal("blocked"), ...checkpointRefusalShape }),
 ]);

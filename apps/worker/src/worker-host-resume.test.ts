@@ -323,6 +323,47 @@ describe("WorkerHost ready report", () => {
     },
   );
 
+  test("a new workspace in the place of a stale one is said along with the servers that are absent", async () => {
+    const gateway = new FakeWorkerGateway({
+      runtimeConfig: {
+        model: "fake-model",
+        tools: [],
+        permission_mode: "default",
+        provider: {
+          kind: "anthropic",
+          endpoint: "http://127.0.0.1:4000",
+          auth: { kind: "egress_token", token: crypto.randomUUID() },
+        },
+        workspace_mcp_sign_in_again: ["mail"],
+      },
+    });
+    const { host, runtime } = harness(
+      [
+        { type: "await-input" },
+        { type: "emit", message: resultMessage(SESSION_ID, 1) },
+        { type: "await-input" },
+      ],
+      {
+        checkpoints: {
+          ...committedOn(gateway),
+          clearStale: async () => true,
+          restorePlan: async () => ({ mode: "new" }),
+        },
+        gateway,
+      },
+    );
+    gateway.enqueue("build it");
+
+    const loop = host.runLoop();
+    await waitFor(() => gateway.finalized.length === 1, "the turn");
+    host.drain("received SIGTERM");
+    await loop;
+
+    const first = runtime.inputs[0]?.message;
+    expect(first).toContain("has to sign in to it again: mail.");
+    expect(first).toEndWith(`\n\n${STARTED_OVER_INPUT_LINE}\n\nbuild it`);
+  });
+
   test("a claim with nothing to restore still names the one server left out, and those to be signed in to again", async () => {
     const gateway = new FakeWorkerGateway({
       runtimeConfig: {
