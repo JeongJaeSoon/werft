@@ -106,6 +106,7 @@ type InstallationShape = {
   read?: string;
   move?: SettingMove;
   widens?: (value: never) => boolean;
+  env?: string;
   removedEnv?: string;
 };
 
@@ -142,9 +143,11 @@ function installationSettings<
 
 /**
  * The settings of the whole installation an owner keeps in the console, by
- * key. `removedEnv` is the variable a key was read from before: nothing takes
- * its value any more, migrate only says it ignored it, and a row an earlier
- * migrate refused still names it. A key born in the console has none.
+ * key. `env` is the variable a key was read from before: migrate carries it in
+ * once, while the key has no saved value, and nothing reads it again.
+ * `removedEnv` is such a variable carried no more: migrate only says it
+ * ignored it, and a row an earlier migrate refused still names it. A key born
+ * in the console has neither.
  */
 export const INSTALLATION_CONFIG = installationSettings({
   /** How long a registered permission or question takes answers. */
@@ -546,7 +549,7 @@ export const INSTALLATION_CONFIG = installationSettings({
    * spans. A workspace may only turn them off. Read at each claim and input.
    */
   trace_content_mode: {
-    removedEnv: "TRACE_CONTENT_MODE",
+    env: "TRACE_CONTENT_MODE",
     schema: z.enum(["full", "metadata"]),
     default: "full",
     applies: "next_turn",
@@ -611,7 +614,7 @@ export const INSTALLATION_CONFIG = installationSettings({
    * 0 takes every release. Read at each package grant.
    */
   packages_min_release_age_days: {
-    removedEnv: "PACKAGES_MIN_RELEASE_AGE_DAYS",
+    env: "PACKAGES_MIN_RELEASE_AGE_DAYS",
     schema: z.number().int().min(0).max(PACKAGES_MIN_RELEASE_AGE_DAYS_MAX),
     default: 7,
     applies: "next_call",

@@ -1489,6 +1489,11 @@ describe("POST /v1/agents/{id}/activate", () => {
       active_settings_id: body.settings_id,
       active_release_id: body.settings_id,
     });
+    const both = (release_id: string) =>
+      send(app(), "POST", path, { ...body, release_id });
+    expect((await both(body.settings_id)).status).toBe(200);
+    // Two names for two settings: it does not pick one.
+    expect((await both(`sha256:${"0".repeat(64)}`)).status).toBe(400);
   });
 
   test("moves the pointer and names the receipt", async () => {

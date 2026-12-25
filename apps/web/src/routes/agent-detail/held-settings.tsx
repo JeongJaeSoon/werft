@@ -121,7 +121,7 @@ export function HeldSettings({
             card: toApiCard(source.card),
             connection_id: connection,
             // An unpublished agent is published only by its own button.
-            ...(running ? {} : { activate: false }),
+            activate: Boolean(running),
           },
         }),
       ) as Promise<SaveAgentResponse>;

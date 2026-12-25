@@ -1,10 +1,11 @@
 // Migrate runs this after the schema migration and before any role starts, to
-// name the old env variables nothing reads any more. With --before-migrate,
-// run before the schema migration, it only checks the installation may take
-// this release's schema.
+// carry in the old env variables still carried and name the rest: no role
+// reads any of them. With --before-migrate, run before the schema migration,
+// it only checks the installation may take this release's schema.
 //
 //   bun run apps/control-host/src/wiring/installation-config-carry.ts [--before-migrate]
 import {
+  createPostgresInstallationConfigStore,
   type Database,
   markSnapshotCarry,
   type SnapshotCarryState,
@@ -13,7 +14,7 @@ import {
 import { createLogger, setLogIdentity } from "@werft-ai/observability";
 import { runReported, withJobDatabase } from "../job-database.ts";
 import { LOG_SERVICES } from "../role-start.ts";
-import { ignoredSettingsWarnings } from "./installation-config.ts";
+import { carryInstallationConfig } from "./installation-config.ts";
 
 /**
  * Stops migrate on an installation that skipped v0.6.15, whose migrate
@@ -47,7 +48,10 @@ export async function migrateStep(
     return [];
   }
   await requireSnapshotCarry(() => markSnapshotCarry(db));
-  return ignoredSettingsWarnings(env);
+  return carryInstallationConfig(
+    env,
+    createPostgresInstallationConfigStore(db),
+  );
 }
 
 async function main(): Promise<void> {

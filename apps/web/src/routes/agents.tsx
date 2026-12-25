@@ -70,6 +70,7 @@ import { agentRefusal } from "../components/agent-refusal.ts";
 import {
   AgentStateText,
   listedAgentState,
+  published,
 } from "../components/agent-state.tsx";
 import {
   CursorListFailure,
@@ -517,10 +518,8 @@ function administeredWithSummaries(
  * fails the type check here.
  */
 function activationOf(agent: Agent): AgentActivation {
-  if (agent.status === "active" && agent.active_settings_id !== null)
-    return "active";
-  if (agent.status !== "archived" && agent.active_settings_id === null)
-    return "draft";
+  if (agent.status === "active" && published(agent)) return "active";
+  if (agent.status !== "archived" && !published(agent)) return "draft";
   return "inactive";
 }
 

@@ -50,6 +50,7 @@ import { AgentTile } from "./agent-avatar.tsx";
 import {
   EmergencyStopWord,
   listedAgentState,
+  published,
   RosterStateDot,
 } from "./agent-state.tsx";
 import { FormError } from "./auth-page.tsx";
@@ -100,7 +101,7 @@ export function startable(agent: AgentListItem): boolean {
     agent.activation === "active" &&
     !emergencyStopped(agent) &&
     !agent.awaiting_budget &&
-    agent.active_settings_id !== null
+    published(agent)
   );
 }
 

@@ -66,8 +66,7 @@ export interface InstallationConfigStore {
   allowedAddresses(): Promise<{ host: string; port: number }[]>;
   /**
    * Keeps the value only while the key has no row; true when it did. Its
-   * receipt has no actor: nobody in the console made the change. Tests seed
-   * with it; the product carries no value in now.
+   * receipt has no actor: nobody in the console made the change.
    */
   importValue(key: string, value: unknown): Promise<boolean>;
 }

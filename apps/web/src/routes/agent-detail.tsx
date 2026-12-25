@@ -42,7 +42,7 @@ import {
   PublishDialog,
   previewSettings,
 } from "../components/agent-preview.tsx";
-import { AgentStateText } from "../components/agent-state.tsx";
+import { AgentStateText, published } from "../components/agent-state.tsx";
 import { BudgetZeroBanner } from "../components/budget-zero.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
@@ -388,9 +388,7 @@ function AgentView({
       {manages && agent.status !== "archived" ? (
         <MissingConnections agentId={agent.id} onSlack={() => open("slack")} />
       ) : null}
-      {manages &&
-      agent.active_settings_id === null &&
-      agent.status !== "archived" ? (
+      {manages && !published(agent) && agent.status !== "archived" ? (
         <UnpublishedAlert detail={detail} activation={activation} />
       ) : null}
       <ModelRemovedAlert settings={running} />

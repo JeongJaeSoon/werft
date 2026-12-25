@@ -38,6 +38,7 @@ import {
 import { useManagesAgent } from "../../components/agent-access.tsx";
 import { toApiCard } from "../../components/agent-card-form.tsx";
 import { agentRefusal } from "../../components/agent-refusal.ts";
+import { published } from "../../components/agent-state.tsx";
 import { type Outcome, OutcomeLine } from "../../components/outcome.tsx";
 import { RevisionDiff } from "../../components/revision-diff.tsx";
 import { SECTION_BODY } from "../../components/section-body.ts";
@@ -64,7 +65,7 @@ function requestBody(
       ...(agentsMd === "" ? {} : { agents_md: agentsMd }),
     }),
     ...(connection ? { connection_id: connection } : {}),
-    ...(activate ? {} : { activate: false }),
+    activate,
   };
 }
 
@@ -114,7 +115,7 @@ export function AgentInstructions({
   // editor's does, so it never drops that save's other changes.
   const draft = draftVersion(detail);
   const base = (draft ?? shownVersion(detail))?.card;
-  const unpublished = detail.agent.active_settings_id === null;
+  const unpublished = !published(detail.agent);
   // Null while not editing.
   const [text, setText] = useState<string | null>(null);
   const [result, setResult] = useState<Result | null>(null);

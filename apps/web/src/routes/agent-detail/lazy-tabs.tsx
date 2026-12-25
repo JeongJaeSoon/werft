@@ -2,6 +2,7 @@ import { Await, lazyRouteComponent } from "@tanstack/react-router";
 import type { Agent, AgentDetail } from "@werft-ai/contracts";
 import { Skeleton } from "@werft-ai/ui";
 import { type ReactNode, useState } from "react";
+import { published } from "../../components/agent-state.tsx";
 
 const SlackTab = lazyRouteComponent(() => import("./slack.tsx"));
 const GitHubTab = lazyRouteComponent(() => import("./github.tsx"));
@@ -43,7 +44,7 @@ export function SlackPanel({
         agentId={agent.id}
         slug={agent.slug}
         name={agent.name}
-        active={agent.active_settings_id !== null}
+        active={published(agent)}
         activeSettings={activeSettings}
         dmEnabled={agent.dm_enabled}
       />

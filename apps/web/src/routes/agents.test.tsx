@@ -3088,8 +3088,10 @@ describe("게시 전 에이전트", () => {
     // The alert and its button are gone; the keyboard lands on the result.
     await waitFor(() => expect(document.activeElement === done).toBe(true));
     const patch = api.calls.find((c) => c.method === "PATCH");
-    expect(patch?.body).toMatchObject({ card: { ...CARD, language: "en" } });
-    expect(patch?.body).not.toHaveProperty("activate");
+    expect(patch?.body).toMatchObject({
+      card: { ...CARD, language: "en" },
+      activate: true,
+    });
     const now = server.detail().agent.active_settings_id;
     expect(now).not.toBe(active);
     expect(server.history.find((r) => r.id === now)?.version_id).toBe(
@@ -3121,9 +3123,9 @@ describe("게시 전 에이전트", () => {
     const basics = document.getElementById("set-basic") as HTMLElement;
     await user.click(within(basics).getByRole("button", { name: "다시 시도" }));
     await within(card).findByText("이제 이 설정을 씁니다.");
-    expect(
-      api.calls.find((c) => c.method === "PATCH")?.body,
-    ).not.toHaveProperty("activate");
+    expect(api.calls.find((c) => c.method === "PATCH")?.body).toMatchObject({
+      activate: true,
+    });
     expect(server.detail().agent.active_settings_id).toBe(kept?.id ?? "");
     expect(server.detail().draft).toBeNull();
   });
@@ -3591,6 +3593,7 @@ describe("게시 전 에이전트", () => {
     expect(patch?.body).toEqual({
       card: { ...CARD, language: "en" },
       connection_id: CONNECTION,
+      activate: true,
     });
     expect(server.detail().agent.active_settings_id).not.toBe(on);
   });

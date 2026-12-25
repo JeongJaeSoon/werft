@@ -4,6 +4,7 @@ import {
   INSTALLATION_CONFIG,
   INSTALLATION_CONFIG_KEYS,
   type InstallationConfigKey,
+  installationConfigEnvOf,
   installationConfigRemovedEnvOf,
   updateInstallationConfigRequestSchema,
 } from "./installation-config.ts";
@@ -222,11 +223,18 @@ test("a change naming the removed long-share or timed-park key is refused, with 
   }
 });
 
-test("each key that was once an env variable names it as removed", () => {
-  const removed = INSTALLATION_CONFIG_KEYS.flatMap((key) => {
-    const name = installationConfigRemovedEnvOf(key);
-    return name === undefined ? [] : [[key, name] as const];
-  });
+test("each key that was once an env variable names it as carried or as removed, never both", () => {
+  const named = (envOf: typeof installationConfigEnvOf) =>
+    INSTALLATION_CONFIG_KEYS.flatMap((key) => {
+      const name = envOf(key);
+      return name === undefined ? [] : [[key, name] as const];
+    });
+  const removed = named(installationConfigRemovedEnvOf);
+  const carried = named(installationConfigEnvOf);
+  expect<(readonly [InstallationConfigKey, string])[]>(carried).toEqual([
+    ["trace_content_mode", "TRACE_CONTENT_MODE"],
+    ["packages_min_release_age_days", "PACKAGES_MIN_RELEASE_AGE_DAYS"],
+  ]);
   expect<(readonly [InstallationConfigKey, string])[]>(removed).toEqual([
     ["pending_request_ttl_sec", "PENDING_REQUEST_TTL_SEC"],
     ["storage_limit_bytes", "STORAGE_LIMIT_BYTES"],
@@ -246,14 +254,12 @@ test("each key that was once an env variable names it as removed", () => {
     ["slack_close_links", "SLACK_ROLE_CLOSE_LINKS"],
     ["packages_redirect_hosts", "EGRESS_PACKAGES_REDIRECT_ALLOWLIST"],
     ["event_replay_batch_bytes", "SSE_REPLAY_MAX_BYTES"],
-    ["trace_content_mode", "TRACE_CONTENT_MODE"],
     ["trace_content_bytes", "TRACE_CONTENT_MAX_BYTES"],
     ["trace_ingest_request_bytes", "TRACE_INGEST_MAX_REQUEST_BYTES"],
     ["trace_ingest_bytes_per_minute", "TRACE_INGEST_MAX_BYTES_PER_MIN"],
     ["trace_bytes_per_trace", "TRACE_MAX_BYTES_PER_TRACE"],
     ["slack_input_hold_sec", "SLACK_ROLE_INPUT_HOLD_SEC"],
     ["slack_task_reply_wait_sec", "SLACK_ROLE_TASK_REPLY_WAIT_SEC"],
-    ["packages_min_release_age_days", "PACKAGES_MIN_RELEASE_AGE_DAYS"],
   ]);
 });
 

@@ -46,6 +46,7 @@ import { MESSAGE_MAX_BYTES } from "../auth/limits.ts";
 import { useI18n } from "../i18n/i18n.tsx";
 import { objectParticle } from "../i18n/korean-particle.ts";
 import { agentRefusal } from "./agent-refusal.ts";
+import { published } from "./agent-state.tsx";
 import { FormError } from "./auth-page.tsx";
 import { LoadFailure } from "./load-failure.tsx";
 import {
@@ -97,9 +98,7 @@ export function previewSettings(
       ? undefined
       : drafted;
   }
-  return detail.agent.active_settings_id === null
-    ? newest(detail.settings_history)
-    : undefined;
+  return published(detail.agent) ? undefined : newest(detail.settings_history);
 }
 
 type StartBody = {

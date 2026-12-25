@@ -87,6 +87,7 @@ import {
   usePublishAgent,
 } from "./agent-preview.tsx";
 import { agentRefusal } from "./agent-refusal.ts";
+import { published as isPublished } from "./agent-state.tsx";
 import { FormError, Notice } from "./auth-page.tsx";
 import { BudgetZeroBanner } from "./budget-zero.tsx";
 import { LoadFailure } from "./load-failure.tsx";
@@ -492,7 +493,7 @@ export function NewAgentFlow({
       connectionId: connection,
       settingsId: settingsId ?? saved?.settingsId ?? null,
       budgetUsd,
-      published: detail.agent.active_settings_id !== null,
+      published: isPublished(detail.agent),
     };
     setSaved(draft);
     setTeam(draft.managingTeamId ?? "");

@@ -30,13 +30,16 @@ import {
 import { requireParams, requireQuery } from "../errors.ts";
 
 // A console tab opened on the last release still sends `release_id`. Taken for
-// one release.
+// one release; beside a `settings_id` that says otherwise it is refused as an
+// unknown field.
 const activateBodySchema = z.preprocess((sent) => {
   if (typeof sent !== "object" || sent === null || !("release_id" in sent)) {
     return sent;
   }
   const { release_id, ...rest } = sent;
-  return { settings_id: release_id, ...rest };
+  return "settings_id" in rest && rest.settings_id !== release_id
+    ? sent
+    : { ...rest, settings_id: release_id };
 }, activateAgentRequestSchema);
 
 /**

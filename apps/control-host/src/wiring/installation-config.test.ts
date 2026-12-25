@@ -15,8 +15,8 @@ import { InstallationConfigUnavailableError } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import {
+  carryInstallationConfig,
   createInstallationConfigSource,
-  ignoredSettingsWarnings,
 } from "./installation-config.ts";
 import {
   migrateStep,
@@ -57,30 +57,101 @@ function memoryStore(initial: Record<string, unknown> = {}) {
   };
 }
 
-describe("ignoredSettingsWarnings", () => {
+describe("carryInstallationConfig", () => {
   const REMOVED = INSTALLATION_CONFIG_KEYS.flatMap(
     (key) => installationConfigRemovedEnvOf(key) ?? [],
   );
+  const CARRIED = ["TRACE_CONTENT_MODE", "PACKAGES_MIN_RELEASE_AGE_DAYS"];
 
-  test("every old variable still set is named as ignored in one line, whatever it holds, and its value is not", () => {
+  test("every variable carried no more is named as ignored in one line, whatever it holds, and its value is not", async () => {
     for (const raw of ["0", "metadata", "-1", "objects.example.com:443"]) {
+      const memory = memoryStore();
       const env = Object.fromEntries(REMOVED.map((name) => [name, raw]));
       expect(
-        ignoredSettingsWarnings({ ...env, QUEUED_INPUT_LIMIT: "5" }),
+        await carryInstallationConfig(
+          { ...env, QUEUED_INPUT_LIMIT: "5" },
+          memory.store,
+        ),
       ).toEqual([`Ignored removed settings: ${REMOVED.join(", ")}`]);
+      expect(memory.saved).toEqual({});
     }
   });
 
-  test("one unset or blank, as Compose hands an unset one on, is not named", () => {
-    expect(ignoredSettingsWarnings({})).toEqual([]);
+  test("one unset or blank, as Compose hands an unset one on, is neither named nor carried", async () => {
+    const memory = memoryStore();
+    expect(await carryInstallationConfig({}, memory.store)).toEqual([]);
     for (const raw of ["", " ", "\t"]) {
       expect(
-        ignoredSettingsWarnings(
-          Object.fromEntries(REMOVED.map((name) => [name, raw])),
+        await carryInstallationConfig(
+          Object.fromEntries(
+            [...REMOVED, ...CARRIED].map((name) => [name, raw]),
+          ),
+          memory.store,
         ),
       ).toEqual([]);
     }
+    expect(memory.calls.importValue).toBe(0);
   });
+
+  test("the trace content mode and the package age are carried in once; after that they are only named", async () => {
+    const memory = memoryStore();
+    const env = {
+      TRACE_CONTENT_MODE: " metadata ",
+      PACKAGES_MIN_RELEASE_AGE_DAYS: " 0030 ",
+    };
+    expect(await carryInstallationConfig(env, memory.store)).toEqual(
+      CARRIED.map(
+        (name) =>
+          `${name} was carried into Settings > System > Session rules and is no longer read; remove it`,
+      ),
+    );
+    expect(memory.saved).toEqual({
+      trace_content_mode: "metadata",
+      packages_min_release_age_days: 30,
+    });
+    expect(await carryInstallationConfig(env, memory.store)).toEqual([
+      `Ignored removed settings: ${CARRIED.join(", ")}`,
+    ]);
+  });
+
+  test("a saved value wins over its old variable, whatever that holds", async () => {
+    const saved = { trace_content_mode: "full" };
+    const memory = memoryStore(saved);
+    for (const raw of ["metadata", "nonsense"]) {
+      expect(
+        await carryInstallationConfig(
+          { TRACE_CONTENT_MODE: raw },
+          memory.store,
+        ),
+      ).toEqual(["Ignored removed settings: TRACE_CONTENT_MODE"]);
+      expect(memory.saved).toEqual(saved);
+    }
+  });
+
+  test.each([
+    ["TRACE_CONTENT_MODE", "trace_content_mode", "FULL"],
+    ["TRACE_CONTENT_MODE", "trace_content_mode", "partial"],
+    ["PACKAGES_MIN_RELEASE_AGE_DAYS", "packages_min_release_age_days", "-1"],
+    ["PACKAGES_MIN_RELEASE_AGE_DAYS", "packages_min_release_age_days", "7d"],
+    ["PACKAGES_MIN_RELEASE_AGE_DAYS", "packages_min_release_age_days", "00007"],
+    ["PACKAGES_MIN_RELEASE_AGE_DAYS", "packages_min_release_age_days", "3651"],
+  ] as const)(
+    "%s, as %s, blocks its key on %p until a value is saved, and the warning never carries it",
+    async (name, key, raw) => {
+      const memory = memoryStore();
+      const warnings = await carryInstallationConfig(
+        { [name]: raw },
+        memory.store,
+      );
+      expect(warnings).toHaveLength(1);
+      expect(warnings[0]).toStartWith(`${name} was not carried in`);
+      expect(warnings[0]).not.toContain(raw);
+      expect(memory.saved).toEqual({ [key]: { refused_env: name } });
+      await expect(sourceOver(memory).source.get(key)).rejects.toBeInstanceOf(
+        InstallationConfigUnavailableError,
+      );
+    },
+  );
 });
 
 function sourceOver(memory: ReturnType<typeof memoryStore>) {
@@ -601,12 +672,18 @@ describe("migrateStep", () => {
     const client = await migratedPGlite();
     try {
       const db = drizzle(client, { schema }) as unknown as schema.Database;
-      // An old variable is only named: its key gets no row from it.
-      expect(
-        await migrateStep(db, { TRACE_CONTENT_MODE: "metadata" }, false),
-      ).toEqual(["Ignored removed settings: TRACE_CONTENT_MODE"]);
+      // An old variable carried no more gets its key no row; one still
+      // carried does.
+      await migrateStep(
+        db,
+        { TRACE_CONTENT_MODE: "metadata", TRACE_CONTENT_MAX_BYTES: "1000" },
+        false,
+      );
       const rows = await db.select().from(schema.installationConfig);
-      expect(rows.map(({ key }) => key)).toEqual(["model_rates_carried"]);
+      expect(rows.map(({ key }) => key).sort()).toEqual([
+        "model_rates_carried",
+        "trace_content_mode",
+      ]);
       await db.insert(schema.providerConnections).values(litellm);
       expect(await migrateStep(db, {}, true)).toEqual([]);
     } finally {

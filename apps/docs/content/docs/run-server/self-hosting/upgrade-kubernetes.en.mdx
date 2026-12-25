@@ -226,7 +226,7 @@ For shared support-window and restore principles see [Upgrade compatibility in S
 
 ### Release that renames agent settings in the API and sizes the api's DB connections [#에이전트-설정의-api-이름과-api의-db-연결-수가-바뀌는-릴리스]
 
-From the release after `v0.6.19`, agent settings have new names in the API, and the api sizes its DB pool from `max_connections` and its largest replica count. While a rolling upgrade has the new web in front of an earlier api, the console may show an agent's settings as empty. Reload once the rollout is over. For the programs to change and how to roll back, see [the matching section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#에이전트-설정의-api-이름과-api의-db-연결-수가-바뀌는-릴리스).
+From the release after `v0.6.19`, agent settings have new names in the API, and the api sizes its DB pool from `max_connections` and its largest replica count. While a rolling upgrade has the new console in front of an earlier api, publishing, reverting or previewing an agent may be refused with `400`. Reload open console tabs once the rollout is over, or after you roll back to `v0.6.19`. For the programs to change and how to roll back, see [the matching section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#에이전트-설정의-api-이름과-api의-db-연결-수가-바뀌는-릴리스).
 
 ### Release that opens `git push` inside sessions [#세션-안의-git-push가-열리는-릴리스]
 

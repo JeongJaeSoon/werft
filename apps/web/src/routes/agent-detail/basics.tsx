@@ -47,6 +47,7 @@ import {
   modelOptions,
 } from "../../components/agent-card-form.tsx";
 import { agentRefusal } from "../../components/agent-refusal.ts";
+import { published } from "../../components/agent-state.tsx";
 import { type Outcome, OutcomeLine } from "../../components/outcome.tsx";
 import { errorKey, useI18n } from "../../i18n/i18n.tsx";
 import { DmSetting } from "./dm-setting.tsx";
@@ -115,9 +116,7 @@ function useSaveSetting(agentId: string) {
         card: cardFromDraft({ ...draftFromCard(card), ...changed }, card),
         ...(connection ? { connection_id: connection } : {}),
         // An unpublished agent is published only by its own button.
-        ...(latest.agent.active_settings_id === null
-          ? { activate: false }
-          : {}),
+        activate: published(latest.agent),
       });
     },
     onMutate: () => setOutcome(null),

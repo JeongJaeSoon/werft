@@ -1097,7 +1097,7 @@ describe("compose and workflow agree with the Dockerfiles", () => {
     );
   });
 
-  test("the Slack waits, the package age and the trace sizes reach migrate alone, to be named as ignored", () => {
+  test("the Slack waits, the package age and the trace sizes reach migrate alone, to be carried in or named as ignored", () => {
     const services = layeredServices<ComposeService>(LOCAL_LAYERS);
     for (const [role, key] of [
       ["slack", "SLACK_ROLE_INPUT_HOLD_SEC"],

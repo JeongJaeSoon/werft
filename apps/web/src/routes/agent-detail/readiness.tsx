@@ -1,6 +1,7 @@
 import type { AgentDetail } from "@werft-ai/contracts";
 import { Badge, Card, Section, Steps } from "@werft-ai/ui";
 import type { ReactNode } from "react";
+import { published } from "../../components/agent-state.tsx";
 import { settingsLine } from "../../components/settings-id.tsx";
 import { useI18n } from "../../i18n/i18n.tsx";
 import { unreadableActiveSettings } from "./new-session.tsx";
@@ -28,8 +29,7 @@ export function AgentReadiness({
   const unreadable = unreadableActiveSettings(detail);
   // A paused or archived agent starts no session whatever its settings.
   const runnable = agent.status === "active";
-  if (runnable && agent.active_settings_id !== null && unreadable === null)
-    return null;
+  if (runnable && published(agent) && unreadable === null) return null;
   return (
     <Section
       className="min-w-0"

@@ -45,6 +45,7 @@ import { connectionsQuery, queryKeys } from "../../api/queries.ts";
 import { isRestricted, useMe, useScopeReason } from "../../auth/guard.tsx";
 import { MESSAGE_MAX_BYTES } from "../../auth/limits.ts";
 import { ReasonButton } from "../../auth/reason-button.tsx";
+import { published } from "../../components/agent-state.tsx";
 import { FormError } from "../../components/auth-page.tsx";
 import {
   budgetZeroRefusal,
@@ -66,7 +67,7 @@ function consolePolicyBlock(
   if (agent.status === "paused" && agent.emergency_stop)
     return "emergencyStopped";
   if (agent.status !== "active") return agent.status;
-  return agent.active_settings_id === null ? "noSettings" : null;
+  return published(agent) ? null : "noSettings";
 }
 
 // Only the connection is foreseen here. Whether a session starts without a

@@ -566,8 +566,10 @@ reduced, adds no entry.
 
 {{/*
 The settings the console keeps (INSTALLATION_CONFIG in packages/contracts),
-by the env names earlier releases read. Nothing takes their values now: the
-migrate Job only names a set one as ignored, for one release more.
+by the env names earlier releases read. No role reads them now. For one
+release more the migrate Job carries TRACE_CONTENT_MODE and
+PACKAGES_MIN_RELEASE_AGE_DAYS in, once, while the key has nothing saved, and
+only names any other set one as ignored.
 */}}
 {{- define "ap.carriedSettingNames" -}}
 PENDING_REQUEST_TTL_SEC STORAGE_LIMIT_BYTES SESSION_COST_LIMIT_USD SESSION_TOKEN_LIMIT WORKSPACE_ENFORCE MAX_TURN_SECONDS PROVIDER_MAX_RETRIES SESSION_ARCHIVE_AFTER_DAYS SESSION_ARCHIVE_DRY_RUN EXECUTION_WORKSPACE_STOPPED_TTL_SEC EXECUTION_WORKSPACE_PAUSED_TTL_SEC WORKER_IDLE_TIMEOUT_SEC EXECUTION_WORKSPACE_GC_MIN_AGE_SEC CHECKPOINT_GC_DRY_RUN RECONCILER_DRY_RUN SLACK_ROLE_CLOSE_LINKS SSE_REPLAY_MAX_BYTES TRACE_CONTENT_MODE TRACE_CONTENT_MAX_BYTES TRACE_INGEST_MAX_REQUEST_BYTES TRACE_INGEST_MAX_BYTES_PER_MIN TRACE_MAX_BYTES_PER_TRACE SLACK_ROLE_INPUT_HOLD_SEC SLACK_ROLE_TASK_REPLY_WAIT_SEC PACKAGES_MIN_RELEASE_AGE_DAYS

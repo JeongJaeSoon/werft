@@ -173,7 +173,9 @@ services:
       POSTGRES_APP_PASSWORD: ${POSTGRES_APP_PASSWORD:-dev-app}
       SETTINGS_DOCUMENT: ${SETTINGS_DOCUMENT-}
       # Nor read by any role: the console holds them. Passed one release more
-      # so migrate names a set one as ignored; blank is unset.
+      # for migrate, which carries TRACE_CONTENT_MODE and
+      # PACKAGES_MIN_RELEASE_AGE_DAYS into the console once, while the key has
+      # nothing saved, and names any other as ignored; blank is unset.
       TRACE_CONTENT_MODE: ${TRACE_CONTENT_MODE:-}
       TRACE_CONTENT_MAX_BYTES: ${TRACE_CONTENT_MAX_BYTES:-}
       TRACE_INGEST_MAX_REQUEST_BYTES: ${TRACE_INGEST_MAX_REQUEST_BYTES:-}

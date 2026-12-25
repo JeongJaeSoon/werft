@@ -138,19 +138,20 @@ For releases up through `v0.6.13`, follow the corresponding version sections in 
 <a id="v0619-다음-판으로-올릴-때" />
 ### Upgrading past `v0.6.19`
 
-<a id="세션-규칙으로-옮긴-아홉-env를-버리는-릴리스" />
-#### Release that drops the nine envs moved to Session rules
+<a id="세션-규칙으로-옮긴-일곱-env를-버리는-릴리스" />
+#### Release that drops the seven envs moved to Session rules
 
-From this release migrate no longer carries in `SSE_REPLAY_MAX_BYTES`, `TRACE_CONTENT_MODE`, `TRACE_CONTENT_MAX_BYTES`, `TRACE_INGEST_MAX_REQUEST_BYTES`, `TRACE_INGEST_MAX_BYTES_PER_MIN`, `TRACE_MAX_BYTES_PER_TRACE`, `SLACK_ROLE_INPUT_HOLD_SEC`, `SLACK_ROLE_TASK_REPLY_WAIT_SEC` and `PACKAGES_MIN_RELEASE_AGE_DAYS`. The console's Session rules have set the nine values since `v0.6.15`.
+From this release migrate no longer carries in `SSE_REPLAY_MAX_BYTES`, `TRACE_CONTENT_MAX_BYTES`, `TRACE_INGEST_MAX_REQUEST_BYTES`, `TRACE_INGEST_MAX_BYTES_PER_MIN`, `TRACE_MAX_BYTES_PER_TRACE`, `SLACK_ROLE_INPUT_HOLD_SEC` and `SLACK_ROLE_TASK_REPLY_WAIT_SEC`. The console's Session rules have set the seven values since `v0.6.15`.
 
-- **From `v0.6.14` or earlier, go through a release between `v0.6.15` and `v0.6.19` first.** Its migrate carries the old values in. If you upgrade straight to this release, the nine run on their defaults. In particular, an installation that ran with `TRACE_CONTENT_MODE=metadata` sends prompts and replies to the trace collector.
+- **From `v0.6.14` or earlier, go through a release between `v0.6.15` and `v0.6.19` first.** Its migrate carries the old values in. If you upgrade straight to this release and the installation has a model connection, migrate stops with `Upgrade to v0.6.15 first`. Without a model connection it does not stop, and the seven run on their defaults.
+- `TRACE_CONTENT_MODE` and `PACKAGES_MIN_RELEASE_AGE_DAYS` are carried in up to this release: once, when the console has no saved value. From the next release they are not.
 - A value an earlier migrate could not carry in because it was out of range is still blocked in this release. Save a value in the console to clear it.
 - If a value is still set, the migrate log has `Ignored removed settings: <name>`. Remove it from the Compose env and from Helm `config.limits`, `api.extraEnv`, `slack.extraEnv` and `slack.inputHoldSec`. Do not put it back to roll back to `v0.6.15` or later: that release uses the saved value.
 
 <a id="에이전트-설정의-api-이름과-api의-db-연결-수가-바뀌는-릴리스" />
 #### Release that renames agent settings in the API and sizes the api's DB connections
 
-- **Upgrade api before web.** The new console reads only the new names, so in front of an earlier api it shows an agent's settings as empty.
+- **Reload open console tabs after you upgrade or roll back.** An earlier api answers `400` when the new console publishes, reverts or previews an agent. If you serve the console separately from the api, upgrade the api first, and roll the console back first.
 - **Change programs that call the API.** A program that creates sessions sends `agent_id`. Responses carry the earlier names beside the new ones in this release only. The changed names are in the [CHANGELOG](https://github.com/JeongJaeSoon/werft/blob/main/CHANGELOG.md).
 - `GET` and `PUT /v1/teams/{team_id}/budget-limit` are gone. Budgets are set per agent ([Agent monthly budget](/usage-and-limits)).
 - With `max_connections` above 100, the api may open more DB connections than before under load. If another app uses the same DB server, check the [formula for the api pool](/run-server/self-hosting/reference/database) first.
