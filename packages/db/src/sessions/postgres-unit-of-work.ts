@@ -40,7 +40,6 @@ import type {
   AppendMessageResult,
   EventPage,
   NeutralizeEvent,
-  Principal,
   ReadEventsQuery,
   SessionDetailRecord,
   SessionReader,
@@ -48,7 +47,6 @@ import type {
   SessionUnitOfWork,
   SessionViewer,
   UsageDecision,
-  WokenBy,
 } from "@werft-ai/platform";
 import {
   type CallerLimit,
@@ -89,7 +87,6 @@ import {
   NO_REQUESTER,
   pinnedLimitOf,
   recordCallerLimited,
-  requesterAuthOf,
   sessionCostsSeen,
   sessionReach,
   startReach,
@@ -182,7 +179,6 @@ import { receiptReadFromRow } from "./receipt-reads.ts";
 import { insertAcceptance, principalReceipt } from "./receipt-writes.ts";
 import { startFreshAvailable } from "./recovery-control.ts";
 import { releaseStanding } from "./release-follow.ts";
-import { requesterRootOf } from "./request-places.ts";
 import { startupFailedAttention } from "./restore-failures.ts";
 import { resultParts } from "./result-parts.ts";
 import {
@@ -220,6 +216,7 @@ import {
 import { readSessionTask } from "./task-close.ts";
 import { writeTaskRequest } from "./task-open.ts";
 import { wakeForInput } from "./token-pause.ts";
+import { turnRequesterRecord } from "./turn-requester-record.ts";
 import { slackPlaceOf, summarizeTurn, turnBeside } from "./turn-summary.ts";
 import { finishedTurnTimes } from "./turn-timing.ts";
 import { startingRoutinesOf, usageRecord } from "./usage-record.ts";
@@ -297,35 +294,6 @@ async function agentOfRelease(
     .where(eq(agentReleases.id, releaseId))
     .limit(1);
   return row?.agentId ?? null;
-}
-
-/**
- * Who a new turn names as its requester: the caller, or for what a woken
- * conversation turn started the agent, with the caller as its root.
- */
-async function turnRequesterRecord(
-  tx: Database,
-  input: {
-    usage: Parameters<typeof usageRecord>[0];
-    requester: Parameters<typeof usageRecord>[1];
-    principal: Principal;
-    wokenBy: WokenBy | undefined;
-    agentId: string | null;
-  },
-) {
-  const { actor } = input.principal;
-  const asked = {
-    ...usageRecord(input.usage, input.requester),
-    requesterAuth: await requesterAuthOf(tx, actor, input.requester),
-  };
-  return input.wokenBy === undefined
-    ? { actorId: actor?.userId ?? null, ...asked }
-    : {
-        actorId: null,
-        requesterKind: "agent",
-        requesterId: input.agentId,
-        requesterAuth: { ...input.wokenBy, root: requesterRootOf(asked) },
-      };
 }
 
 async function insertQueuedTurn(
@@ -674,11 +642,9 @@ export function createPostgresSessionUnitOfWork(
           channel: input.channel ?? null,
           place: from?.place ?? null,
           traceContext: input.traceContext ?? null,
-          ...(await turnRequesterRecord(tx, {
+          ...(await turnRequesterRecord(tx, input, {
             usage,
             requester,
-            principal: input.principal,
-            wokenBy: input.wokenBy,
             agentId: limitedAgentId,
           })),
           ...callerRecord(callerLimit, input.callerSubject),
@@ -690,7 +656,6 @@ export function createPostgresSessionUnitOfWork(
           agentOf: () => agentOfRelease(tx, input.agentReleaseId),
           sequence: 1,
         });
-        // The request is a post the first turn took; a woken turn's took none.
         if (input.task !== undefined && input.wokenBy === undefined) {
           await writeTaskRequest(tx, {
             sessionId,
@@ -1061,11 +1026,9 @@ export function createPostgresSessionUnitOfWork(
             ? {
                 channel: input.channel ?? null,
                 place: from.origin?.place ?? null,
-                ...(await turnRequesterRecord(tx, {
+                ...(await turnRequesterRecord(tx, input, {
                   usage,
                   requester,
-                  principal: input.principal,
-                  wokenBy: input.wokenBy,
                   agentId: limitedAgentId,
                 })),
                 ...callerRecord(senderLimit, input.callerSubject),

@@ -11,7 +11,6 @@ import {
   slackOutboxDmThreadRefused,
   TURN_EMERGENCY_STOPPED_REASON,
   type UserLocale,
-  type WorkspaceId,
   withStoredNeutralFields,
 } from "@werft-ai/contracts";
 import type {
@@ -152,7 +151,6 @@ import {
 } from "../sessions/index.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { getWait } from "../waits/index.ts";
 import {
   budgetNoticeHolds,
   budgetTellableInThread,
@@ -201,10 +199,10 @@ import {
 } from "./slack-input-holds.ts";
 import { entry, rowOf } from "./slack-outbox-entry.ts";
 import {
-  introductionCardOf,
+  cardReadsOf,
   pressedCardOf,
   promptCardOf,
-  proposalCardOf,
+  waitOpen,
 } from "./slack-prompt-card.ts";
 import { ms, type Raw, released, SENT_CARD } from "./slack-shared.ts";
 import {
@@ -426,9 +424,7 @@ const approvalWaits = (db: Database, row: SQL) => sql`(
 // or, for a turn's notice from before the cards, any of its turn's. The
 // same rule the card's buttons stay up under (design slack-approval-ui §4).
 // A task or routine proposal's [Start] stays up until it expired; a started
-// one's post is marked by the start itself, once it opened its work. A wait's
-// line keeps its [Turn off] until the wait ended; one not posted by then is
-// not posted at all.
+// one's post is marked by the start itself, once it opened its work.
 const requestWaits = (db: Database, alias: Exclude<OutboxAlias, "st">) => {
   const row = outboxRow(alias);
   return sql`(
@@ -442,10 +438,7 @@ const requestWaits = (db: Database, alias: Exclude<OutboxAlias, "st">) => {
   WHEN ${row}.kind IN ('task_proposal', 'routine_proposal') THEN ${proposalStateOfTurn(
     sql`${row}.conversation_turn_id`,
   )} IS DISTINCT FROM 'expired'
-  WHEN ${row}.body ->> 'wait_id' IS NOT NULL THEN EXISTS (
-    SELECT 1 FROM agent_waits w
-    WHERE w.id = (${row}.body ->> 'wait_id')::uuid AND w.state <> 'ended'
-  )
+  WHEN ${row}.body ->> 'wait_id' IS NOT NULL THEN ${waitOpen(sql`${row}.body ->> 'wait_id'`)}
   ELSE true END
 )`;
 };
@@ -657,25 +650,7 @@ function createPostgresSlackCardSettleStore(
       return Boolean(row?.waits);
     },
 
-    proposal: (claim) => proposalCardOf(db, claim.id),
-    introduction: (claim) => introductionCardOf(db, claim.id),
-    async wait(claim) {
-      const id = claim.body.wait_id;
-      const wait =
-        id === undefined
-          ? null
-          : await getWait(db, claim.workspaceId as WorkspaceId, id);
-      return wait === null
-        ? null
-        : {
-            kind: wait.target.kind,
-            pullRequestNumber:
-              wait.target.kind === "slack_reply"
-                ? null
-                : wait.target.pullRequestNumber,
-            endReason: wait.endReason,
-          };
-    },
+    ...cardReadsOf(db),
 
     async beginSend(fence, minLeaseLeftMs) {
       const [row] = await rowsOf<Raw>(
