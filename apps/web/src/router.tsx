@@ -122,6 +122,7 @@ import type { SkillsSearch } from "./routes/settings-skill-repositories.tsx";
 import { SkillRepositoryScreen } from "./routes/settings-skill-repository.tsx";
 import { SkillVersionScreen } from "./routes/settings-skill-review.tsx";
 import { SkillsScreen } from "./routes/settings-skills.tsx";
+import { SettingsTransferScreen } from "./routes/settings-transfer.tsx";
 import {
   SlackAppApprovalsScreen,
   type SlackAppApprovalsSearch,
@@ -466,6 +467,12 @@ const networkAccess = createRoute({
   component: NetworkAccessScreen,
 });
 
+const settingsTransfer = createRoute({
+  getParentRoute: () => authed,
+  path: "/settings/workspace/transfer",
+  component: SettingsTransferScreen,
+});
+
 const skills = createRoute({
   getParentRoute: () => authed,
   path: "/settings/workspace/skills",
@@ -771,6 +778,7 @@ const routeTree = root.addChildren([
     mcpServers,
     mcpServer,
     networkAccess,
+    settingsTransfer,
     skills,
     skillRepository,
     skill,

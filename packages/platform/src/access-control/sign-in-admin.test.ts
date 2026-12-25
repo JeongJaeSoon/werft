@@ -1,22 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { INSTALLATION_CONFIG_KEYS } from "@werft-ai/contracts";
 import { type AuthorizationPolicy, callerFor } from "./policy.ts";
 import { SessionServiceError } from "./service-errors.ts";
-import {
-  installationConfigActions,
-  requireSignInAdmin,
-} from "./sign-in-admin.ts";
+import { requireSignInAdmin } from "./sign-in-admin.ts";
 
 describe("requireSignInAdmin", () => {
-  test("a save of every setting asks for the settings action and the cleanup action", () => {
-    expect([...installationConfigActions(INSTALLATION_CONFIG_KEYS)]).toEqual([
-      "installation.settings.manage",
-      "session_cleanup.manage",
-    ]);
-    expect(() =>
-      installationConfigActions(["max_turn_seconds", "unregistered"]),
-    ).toThrow(SessionServiceError);
-  });
   test("an API key the policy allows installation.settings.manage, its creator known, is refused as role", async () => {
     const workspaceId = crypto.randomUUID();
     const creatorId = crypto.randomUUID();

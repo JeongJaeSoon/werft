@@ -2,12 +2,12 @@ import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import * as db from "@werft-ai/db";
 import { PARAMS_WITHHELD, setLogIdentity } from "@werft-ai/observability";
 import * as platform from "@werft-ai/platform";
 import {
   parseSettingsDocument,
   type SettingsDocumentStore,
-  type SettingsImportResult,
   type SettingsSeedDecision,
   type SettingsSeedResult,
   type SettingsSeedStep,
@@ -36,7 +36,7 @@ import {
 import { failedQuery } from "./test-support/failed-query.ts";
 
 const SETTINGS_USAGE =
-  "Usage: bun run apps/control-host/src/cli/settings.ts export";
+  "Usage: bun run apps/control-host/src/cli/settings.ts seed";
 
 type SettingsCase = CliCase<SettingsCommand>;
 
@@ -53,7 +53,7 @@ function settingsWrongAnywhere(parts: CliParts): fc.Arbitrary<SettingsCase>[] {
   const [, ...rest] = parts.positionals;
   return [
     fc
-      .constantFrom("apply", "Import", "exports", "")
+      .constantFrom("export", "import", "apply", "Seed", "")
       .chain((word) =>
         refusedAs(
           "unknown command",
@@ -87,49 +87,14 @@ function settingsWrongAnywhere(parts: CliParts): fc.Arbitrary<SettingsCase>[] {
   ];
 }
 
-const exportCase: fc.Arbitrary<SettingsCase> = (() => {
-  const parts: CliParts = { positionals: ["export"], options: [] };
-  return fc.oneof(
-    readAs<SettingsCommand>(parts, { command: "export" }),
-    fc.oneof(
-      ...settingsWrongAnywhere(parts),
-      documentPath.chain((document) =>
-        refusedAs(
-          "--document beside export",
-          withOption(parts, ["document", document]),
-          SETTINGS_USAGE,
-        ),
-      ),
-      refusedAs(
-        "--dry-run beside export",
-        withOption(parts, ["dry-run"]),
-        SETTINGS_USAGE,
-      ),
-    ),
-  );
-})();
-
-const documentCase: fc.Arbitrary<SettingsCase> = fc
-  .record({
-    command: fc.constantFrom("import" as const, "seed" as const),
-    document: documentPath,
-    dryRun: fc.boolean(),
-  })
-  .chain(({ command, document, dryRun }) => {
+const settingsCase: fc.Arbitrary<SettingsCase> = documentPath.chain(
+  (document) => {
     const parts: CliParts = {
-      positionals: [command],
-      options: [
-        ["document", document],
-        ...(command === "import" && dryRun ? [["dry-run"] as const] : []),
-      ],
+      positionals: ["seed"],
+      options: [["document", document]],
     };
     return fc.oneof(
-      readAs<SettingsCommand>(
-        parts,
-        command === "import"
-          ? { command, document, dryRun }
-          : { command, document },
-      ),
+      readAs<SettingsCommand>(parts, { command: "seed", document }),
       fc.oneof(
         ...settingsWrongAnywhere(parts),
         refusedAs(
@@ -143,47 +108,24 @@ const documentCase: fc.Arbitrary<SettingsCase> = fc
           settingsRefusal("Option '--document <value>' argument missing"),
           ["--document"],
         ),
-        ...(command === "seed"
-          ? [
-              refusedAs(
-                "--dry-run beside seed",
-                withOption(parts, ["dry-run"]),
-                SETTINGS_USAGE,
-              ),
-            ]
-          : []),
       ),
     );
-  });
-
-const settingsCase = fc.oneof(exportCase, documentCase);
+  },
+);
 
 const SETTINGS_EXAMPLES: [SettingsCase][] = [
+  [{ kind: "removed export", argv: ["export"], refused: SETTINGS_USAGE }],
   [
     {
-      kind: "no --document",
-      argv: ["import"],
-      refused: settingsRefusal("name --document"),
-    },
-  ],
-  [
-    {
-      kind: "--dry-run beside export",
-      argv: ["export", "--dry-run"],
-      refused: SETTINGS_USAGE,
-    },
-  ],
-  [
-    {
-      kind: "--document beside export",
-      argv: ["export", "--document", "a"],
+      kind: "removed import",
+      argv: ["import", "--document", "-"],
       refused: SETTINGS_USAGE,
     },
   ],
   [
     {
       kind: "extra positional",
-      argv: ["export", "extra"],
+      argv: ["seed", "extra"],
       refused: SETTINGS_USAGE,
     },
   ],
@@ -191,8 +133,8 @@ const SETTINGS_EXAMPLES: [SettingsCase][] = [
   [
     {
       kind: "unknown option",
-      argv: ["import", "--document", "a", "--force"],
-      refused: "Unknown option '--force'.",
+      argv: ["seed", "--document", "a", "--dry-run"],
+      refused: "Unknown option '--dry-run'.",
     },
   ],
   [
@@ -204,16 +146,9 @@ const SETTINGS_EXAMPLES: [SettingsCase][] = [
   ],
   [
     {
-      kind: "--dry-run beside seed",
-      argv: ["seed", "--document", "a", "--dry-run"],
-      refused: SETTINGS_USAGE,
-    },
-  ],
-  [
-    {
       kind: "valid",
-      argv: ["import", "--document", "-"],
-      command: { command: "import", document: "-", dryRun: false },
+      argv: ["seed", "--document", "-"],
+      command: { command: "seed", document: "-" },
     },
   ],
   [{ kind: "empty argv", argv: [], refused: SETTINGS_USAGE }],
@@ -251,16 +186,11 @@ const DOCUMENT = {
 };
 
 function fakeStore(
-  result: SettingsImportResult,
   seed: { decision?: SettingsSeedDecision; result?: SettingsSeedResult } = {},
 ) {
-  const asked: Array<Parameters<SettingsDocumentStore["importEntries"]>> = [];
   const seeded: SettingsSeedStep[][] = [];
   let decided = 0;
-  const store: Pick<
-    SettingsDocumentStore,
-    "exportEntries" | "importEntries" | "decideSeed" | "seedEntries"
-  > = {
+  const store: Pick<SettingsDocumentStore, "decideSeed" | "seedEntries"> = {
     decideSeed: async () => {
       decided++;
       return seed.decision ?? { outcome: "empty" };
@@ -275,25 +205,8 @@ function fakeStore(
         }
       );
     },
-    exportEntries: async () => ({
-      entries: {
-        connections: {
-          main: {
-            kind: "anthropic",
-            endpoint: "https://api.anthropic.invalid",
-            auth: { kind: "api_key", stored: "connection:main" },
-          },
-        },
-        repositories: {},
-      },
-      last4: new Map([["connection:main", "wxyz"]]),
-    }),
-    importEntries: async (...args) => {
-      asked.push(args);
-      return result;
-    },
   };
-  return { store, asked, seeded, decisions: () => decided };
+  return { store, seeded, decisions: () => decided };
 }
 
 function captured() {
@@ -310,17 +223,16 @@ function captured() {
 }
 
 describe("settings CLI arguments", () => {
-  test("export takes nothing; import takes the document and --dry-run; seed the document", () => {
-    expect(parseSettingsCommand(["export"])).toEqual({ command: "export" });
-    expect(
-      parseSettingsCommand(["import", "--document", "s.json", "--dry-run"]),
-    ).toEqual({ command: "import", document: "s.json", dryRun: true });
+  test("seed takes the document; export and import end in the usage", () => {
     expect(
       parseSettingsCommand(["seed", "--document", "/settings/s.json"]),
     ).toEqual({ command: "seed", document: "/settings/s.json" });
+    for (const argv of [["export"], ["import", "--document", "s.json"]]) {
+      expect(() => parseSettingsCommand(argv)).toThrow(SETTINGS_USAGE);
+    }
   });
 
-  test("any argv of an export, import or seed reads as that command, and one wrong part in it is refused with the usage", () => {
+  test("any argv of a seed reads as that command, and one wrong part in it is refused with the usage", () => {
     assertProperty(
       fc.property(settingsCase, (testCase) =>
         expectCase(
@@ -336,8 +248,7 @@ describe("settings CLI arguments", () => {
   // The old catalog directory was the only thing they read.
   test("--from-dir and --if-present are unknown options now", () => {
     for (const argv of [
-      ["import", "--from-dir", "/app/config"],
-      ["import", "--from-dir", "/legacy-config", "--if-present"],
+      ["seed", "--from-dir", "/legacy-config", "--if-present"],
       ["seed", "--from-dir", "/legacy-config"],
       ["seed", "--from-dir", "/l", "--document", "/settings/s.json"],
     ]) {
@@ -394,12 +305,14 @@ describe("settings CLI arguments", () => {
 
   test("the CLI prints a refusal as a message and exits 1, without a stack trace", async () => {
     await expectRefusedAsMessage([
-      [["import"], unreachable, "name --document"],
-      [["import", "--document", "a", "--force"], unreachable, "Unknown option"],
-      [["export"], undefined, "DATABASE_URL"],
+      [["seed"], unreachable, "name --document"],
+      [["seed", "--document", "a", "--force"], unreachable, "Unknown option"],
+      [["export"], unreachable, "Usage:"],
+      [["import", "--document", "a"], unreachable, "Usage:"],
+      [["seed", "--document", "a"], undefined, "DATABASE_URL"],
     ]);
-    // Three cold spawns, each killed at 10 s: above that sum, not the 5 s default.
-  }, 35_000);
+    // Five cold spawns, each killed at 10 s: above that sum, not the 5 s default.
+  }, 55_000);
 
   test("only a named input error becomes a message; a fault past the document keeps its stack", async () => {
     const missing = join(root, "missing-input.json");
@@ -410,11 +323,8 @@ describe("settings CLI arguments", () => {
       [broken, `${broken} is not valid JSON`],
     ] as const) {
       const refusal = await runSettingsCommand(
-        { command: "import", document: path, dryRun: false },
-        {
-          settings: fakeStore({ ...PLAN, outcome: "applied", receipt_ids: [] })
-            .store,
-        },
+        { command: "seed", document: path },
+        { settings: fakeStore().store },
         captured().output,
       ).then(() => "resolved", inputRefusal);
       expect(refusal?.startsWith(message), refusal).toBe(true);
@@ -442,11 +352,8 @@ describe("settings CLI arguments", () => {
     );
     try {
       const rejected = await runSettingsCommand(
-        { command: "import", document: path, dryRun: false },
-        {
-          settings: fakeStore({ ...PLAN, outcome: "applied", receipt_ids: [] })
-            .store,
-        },
+        { command: "seed", document: path },
+        { settings: fakeStore().store },
         captured().output,
       ).then(
         () => undefined,
@@ -460,34 +367,60 @@ describe("settings CLI arguments", () => {
     expect(inputRefusal(new Error("connect ECONNREFUSED"))).toBeUndefined();
   });
 
-  test("an import file that is missing, malformed or invalid ends as a message, not a stack trace", async () => {
-    const inputs = await mkdtemp(join(tmpdir(), "settings-cli-inputs-"));
+  // In process: the seed asks the database before it reads its document.
+  test("a seed file that is missing, malformed or invalid ends as a message, not a stack trace", async () => {
+    const broken = join(root, "seed-broken.json");
+    const profiles = join(root, "seed-profiles.json");
+    const missing = join(root, "seed-missing.json");
+    await writeFile(broken, "{ not json");
+    await writeFile(profiles, '{ "profiles": {} }');
+    const run = databaseCommand.runParsedDatabaseCommand;
+    const withDatabase: typeof withJobDatabase = (_name, _url, _log, work) =>
+      work({ db: undefined as never, pool: undefined as never });
+    let document = "";
+    const command = spyOn(
+      databaseCommand,
+      "runParsedDatabaseCommand",
+    ).mockImplementation((name, _parse, work, options) =>
+      run(name, () => ({ command: "seed", document }) as never, work, {
+        ...options,
+        withDatabase,
+      }),
+    );
+    const store = spyOn(
+      db,
+      "createPostgresSettingsDocumentStore",
+    ).mockImplementation(() => fakeStore().store as never);
+    const stderr = spyOn(console, "error").mockImplementation(() => {});
+    const exitCode = process.exitCode;
+    const databaseUrl = process.env.DATABASE_URL;
+    process.env.DATABASE_URL = "unused";
     try {
-      await writeFile(join(inputs, "broken.json"), "{ not json");
-      await writeFile(join(inputs, "profiles.json"), '{ "profiles": {} }');
-      const missing = join(inputs, "missing.json");
-      await expectRefusedAsMessage([
-        [
-          ["import", "--document", missing],
-          unreachable,
-          `${missing} is missing`,
-        ],
-        [
-          ["import", "--document", join(inputs, "broken.json")],
-          unreachable,
-          `${join(inputs, "broken.json")} is not valid JSON`,
-        ],
-        [
-          ["import", "--document", join(inputs, "profiles.json")],
-          unreachable,
-          "The settings document is invalid",
-        ],
-      ]);
+      for (const [path, message] of [
+        [missing, `${missing} is missing`],
+        [broken, `${broken} is not valid JSON`],
+        [profiles, "The settings document is invalid"],
+      ] as const) {
+        document = path;
+        stderr.mockClear();
+        process.exitCode = 0;
+        await runCommand();
+        expect(process.exitCode).toBe(1);
+        expect(stderr).toHaveBeenCalledTimes(1);
+        const printed = String(stderr.mock.calls[0]?.[0]);
+        expect(printed.startsWith(message), printed).toBe(true);
+        expect(printed).not.toMatch(/^\s+at /m);
+      }
     } finally {
-      await rm(inputs, { recursive: true, force: true });
+      command.mockRestore();
+      store.mockRestore();
+      stderr.mockRestore();
+      // Bun keeps a set exit code when it is set back to undefined.
+      process.exitCode = exitCode ?? 0;
+      if (databaseUrl === undefined) delete process.env.DATABASE_URL;
+      else process.env.DATABASE_URL = databaseUrl;
     }
-    // Three cold spawns, each killed at 10 s: above that sum, not the 5 s default.
-  }, 35_000);
+  });
 });
 
 describe("settings seed", () => {
@@ -495,12 +428,6 @@ describe("settings seed", () => {
     command: "seed" as const,
     document,
   });
-  const appliedImport = {
-    ...PLAN,
-    outcome: "applied" as const,
-    receipt_ids: [],
-  };
-
   test.each([
     [
       { outcome: "decided", decided_at: new Date("2026-11-01T00:00:00Z") },
@@ -510,7 +437,7 @@ describe("settings seed", () => {
   ] as const)(
     "once decided (%o) it reads no file and imports nothing",
     async (decision, why) => {
-      const fake = fakeStore(appliedImport, { decision });
+      const fake = fakeStore({ decision });
       const { output, err, out } = captured();
       // It cannot be read: nothing is touched once the seed is decided.
       const document = join(root, "no-such-document.json");
@@ -533,7 +460,7 @@ describe("settings seed", () => {
   test("an empty installation is seeded from the document in one step", async () => {
     const path = join(root, "seed.json");
     await writeFile(path, JSON.stringify(DOCUMENT));
-    const fake = fakeStore(appliedImport);
+    const fake = fakeStore();
     const { output, err } = captured();
     expect(
       await runSettingsCommand(
@@ -554,7 +481,7 @@ describe("settings seed", () => {
   test("a refused seed exits non-zero and names the conflicts", async () => {
     const path = join(root, "seed-refused.json");
     await writeFile(path, JSON.stringify(DOCUMENT));
-    const fake = fakeStore(appliedImport, {
+    const fake = fakeStore({
       result: {
         ...PLAN,
         conflicts: ["repository:open"],
@@ -578,7 +505,7 @@ describe("settings seed", () => {
   test("another migrate that decided first while this one read is a note, not a failure", async () => {
     const path = join(root, "seed-raced.json");
     await writeFile(path, JSON.stringify(DOCUMENT));
-    const fake = fakeStore(appliedImport, {
+    const fake = fakeStore({
       result: { outcome: "not_empty" },
     });
     const { output, err } = captured();
@@ -594,27 +521,7 @@ describe("settings seed", () => {
   });
 });
 
-describe("settings CLI", () => {
-  test("import hands the operator's import the document's entries, with no rule of its own", async () => {
-    const path = join(root, "import.json");
-    await writeFile(path, JSON.stringify(DOCUMENT));
-    const { store, asked } = fakeStore({
-      ...PLAN,
-      outcome: "applied",
-      receipt_ids: [],
-    });
-    expect(
-      await runSettingsCommand(
-        { command: "import", document: path, dryRun: false },
-        { settings: store },
-        captured().output,
-      ),
-    ).toBe(true);
-    const [entries, options] = asked[0] ?? [];
-    expect(entries).toEqual(parseSettingsDocument(DOCUMENT));
-    expect(options).toEqual({ dryRun: false, actor: null });
-  });
-
+describe("settings documents the seed reads", () => {
   // It used to be left out with a note and the rest imported.
   test("a repository without a GitHub App refuses the whole document, and nothing is imported", async () => {
     const file = join(root, "legacy-document.json");
@@ -635,22 +542,18 @@ describe("settings CLI", () => {
         },
       }),
     );
-    const { store, asked } = fakeStore({
-      ...PLAN,
-      outcome: "applied",
-      receipt_ids: [],
-    });
+    const { store, seeded } = fakeStore();
     const refusal = await runSettingsCommand(
-      { command: "import", document: file, dryRun: false },
+      { command: "seed", document: file },
       { settings: store },
       captured().output,
     ).then(() => "resolved", inputRefusal);
     expect(refusal).toStartWith("The settings document is invalid");
     expect(refusal).toContain("old-url");
-    expect(asked).toEqual([]);
+    expect(seeded).toEqual([]);
   });
 
-  test("an openai_responses connection refuses an import and the first install's seed, and nothing is written", async () => {
+  test("an openai_responses connection refuses the first install's seed, and nothing is written", async () => {
     const file = join(root, "codex-document.json");
     await writeFile(
       file,
@@ -664,22 +567,15 @@ describe("settings CLI", () => {
         },
       }),
     );
-    const fake = fakeStore({ ...PLAN, outcome: "applied", receipt_ids: [] });
-    for (const command of [
-      { command: "import" as const, document: file, dryRun: false },
-      { command: "import" as const, document: file, dryRun: true },
-      { command: "seed" as const, document: file },
-    ]) {
-      const refusal = await runSettingsCommand(
-        command,
-        { settings: fake.store },
-        captured().output,
-      ).then(() => "resolved", inputRefusal);
-      expect(refusal).toBe(
-        "The settings document is invalid: connections.codex.kind: Invalid discriminator value. Expected 'anthropic' | 'litellm' | 'openai_decisions'",
-      );
-    }
-    expect(fake.asked).toEqual([]);
+    const fake = fakeStore();
+    const refusal = await runSettingsCommand(
+      { command: "seed", document: file },
+      { settings: fake.store },
+      captured().output,
+    ).then(() => "resolved", inputRefusal);
+    expect(refusal).toBe(
+      "The settings document is invalid: connections.codex.kind: Invalid discriminator value. Expected 'anthropic' | 'litellm' | 'openai_decisions'",
+    );
     expect(fake.seeded).toEqual([]);
   });
 
@@ -692,67 +588,6 @@ describe("settings CLI", () => {
     expect(Object.keys(entries.repositories).sort()).toEqual([
       "sample-app",
       "sandbox",
-    ]);
-  });
-
-  test("a refused import exits non-zero, and names the conflicts", async () => {
-    const path = join(root, "settings.json");
-    await writeFile(
-      path,
-      JSON.stringify({
-        version: 1,
-        connections: {},
-        repositories: {
-          open: {
-            url: "https://github.com/a/b.git",
-            branch: "main",
-            auth: { kind: "github_app" },
-          },
-        },
-        mcp_servers: {},
-      }),
-    );
-    const { store, asked } = fakeStore({
-      ...PLAN,
-      conflicts: ["repository:open"],
-      outcome: "refused",
-      receipt_ids: [],
-    });
-    const { output, err, out } = captured();
-    const ok = await runSettingsCommand(
-      { command: "import", document: path, dryRun: true },
-      { settings: store },
-      output,
-    );
-    expect(ok).toBe(false);
-    expect(asked[0]?.[1].dryRun).toBe(true);
-    expect(JSON.parse(out.join("\n")).conflicts).toEqual(["repository:open"]);
-    expect(err.join("\n")).toContain("repository:open");
-  });
-
-  test("export prints the document with no stored reference, and its digest apart", async () => {
-    const { store } = fakeStore({
-      ...PLAN,
-      outcome: "dry_run",
-      receipt_ids: [],
-    });
-    const { output, out, err } = captured();
-    expect(
-      await runSettingsCommand(
-        { command: "export" },
-        { settings: store },
-        output,
-      ),
-    ).toBe(true);
-    const document = JSON.parse(out.join("\n"));
-    expect(document.connections.main.auth).toEqual({
-      kind: "api_key",
-      stored: true,
-      last4: "wxyz",
-    });
-    expect(out.join("\n")).not.toContain("connection:main");
-    expect(err).toEqual([
-      expect.stringMatching(/^digest sha256:[0-9a-f]{64}$/),
     ]);
   });
 });
