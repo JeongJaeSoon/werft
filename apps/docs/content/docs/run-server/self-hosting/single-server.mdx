@@ -239,7 +239,7 @@ scripts/test-ops.sh start --no-conversation-runtime
 
 런타임은 컨테이너마다 메모리 `2560m`를 쓴다. 설치 전 점검(`preflight`)이 서버 메모리와 런타임 몫을 한 줄로 보이고, 메모리가 모자라면 경고한다. 설치를 거절하지는 않는다. env 파일에 따로 넣을 값은 없다. 런타임이 api에 등록해 제 비밀 값을 받는다. `scripts/test-ops.sh status`에서 `conversation-runtime`이 healthy인지 확인한다. release의 worker 이미지가 Claude용이 아니면 런타임만 빠지고 까닭 한 줄이 남는다.
 
-런타임을 뺀 뒤에는 에이전트를 [응답 서버를 뺀 설치](/integrations/slack-use#응답-서버를-뺀-설치)의 방법으로 `off`로 내려야 세션을 열어 답한다. 런타임이 있는 동안 내린 에이전트는 저절로 다시 올라간다. 내릴 에이전트는 DB에서 `SELECT id, name, conversation_rollout FROM agents WHERE conversation_rollout <> 'off' AND deleted_at IS NULL;`로 찾는다.
+런타임을 뺀 뒤에는 에이전트를 [응답 서버를 뺀 설치](/integrations/slack-use#no-response-server)의 방법으로 `off`로 내려야 세션을 열어 답한다. 런타임이 있는 동안 내린 에이전트는 저절로 다시 올라간다. 내릴 에이전트는 DB에서 `SELECT id, name, conversation_rollout FROM agents WHERE conversation_rollout <> 'off' AND deleted_at IS NULL;`로 찾는다.
 
 ## 확인
 

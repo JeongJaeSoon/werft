@@ -286,7 +286,7 @@ Helm のインストールでは、api の rolling はどの Pod も先に落と
 - `CONVERSATION_RUNTIME_TOKEN` のないランタイムは、登録を知らない古い api に当たると問い合わせ続け、新しい api が起動したら登録する。値があるランタイムはその間その値で動く。
 - 前のリリースに戻すと、その chart の値で動く。ランタイムを有効にしたことのない設置はまた無効になるので、戻したあとにエージェントを下げる（この節の末尾）。有効にしていた設置では、前の chart のランタイムが `<release>-worker` アカウントと `CONVERSATION_RUNTIME_TOKEN` で動く。
 
-ランタイムがないと、`on` のエージェントはメンションと DM に答えられない。該当するエージェントはデータベースで `SELECT id, name, conversation_rollout FROM agents WHERE conversation_rollout <> 'off' AND deleted_at IS NULL;` を実行して探し、[応答サーバーを外した環境](/integrations/slack-use#応答サーバーを外した環境) の方法で `off` に下げる。ランタイムを無効にした後に作ったエージェントは自動では上がらない。
+ランタイムがないと、`on` のエージェントはメンションと DM に答えられない。該当するエージェントはデータベースで `SELECT id, name, conversation_rollout FROM agents WHERE conversation_rollout <> 'off' AND deleted_at IS NULL;` を実行して探し、[応答サーバーを外した環境](/integrations/slack-use#no-response-server) の方法で `off` に下げる。ランタイムを無効にした後に作ったエージェントは自動では上がらない。
 
 ### ノードを空にするときに実行中の turn を守る [#노드를-비울-때-도는-turn-지키기]
 
