@@ -237,31 +237,51 @@ test("what the API server said of a check that did not run reaches no reader", a
   expect(JSON.stringify(answer)).not.toContain(NODE);
 });
 
+/** What the migrate Job runs last. */
+const due = async (...argv: string[]) => {
+  const out: string[] = [];
+  const exit = await isolationCheckDueMain(argv, {
+    env: { ...ENVIRONMENT, DATABASE_URL: "postgres://unused" },
+    err: () => {},
+    openDatabase: async () => ({ close: async () => {}, db }),
+    out: (line) => out.push(line),
+  });
+  return { exit, out };
+};
+/** A check Job's Pod, made `inMs` from now, that found nothing open. */
+const ended = async (job: string, inMs: number) => {
+  await cluster.create("agents", "pods", {
+    metadata: { labels: { "job-name": job }, name: job },
+    spec: { containers: [] },
+  });
+  cluster.setPhase("agents", job, "Succeeded");
+  cluster.age("agents", "pods", job, -inMs);
+  cluster.logs.set(
+    job,
+    'version  v0.7.0\n{"verdict":"isolated","reached":[]}\n',
+  );
+};
+const state = async () => (await told()).worker_isolation_check?.state;
+
+test("the Pod of an earlier check, left behind, passes no later upgrade", async () => {
+  await due("--job", JOB);
+  await Bun.sleep(5);
+  await ended(JOB, 0);
+  await run(async () => (await state()) === "passed");
+
+  // The same version again, its own check not made yet.
+  await Bun.sleep(5);
+  await due("--job", JOB);
+  await look();
+  expect(await state()).toBe("unproven");
+  expect(
+    (await rows())
+      .filter(({ kind }) => kind === "worker")
+      .map(({ verdict }) => verdict),
+  ).toEqual(["unproven", "passed", "unproven"]);
+});
+
 test("an upgrade's checks are its migrate Job's to name, and pass once each has ended", async () => {
-  const due = async (...argv: string[]) => {
-    const out: string[] = [];
-    const exit = await isolationCheckDueMain(argv, {
-      env: { ...ENVIRONMENT, DATABASE_URL: "postgres://unused" },
-      err: () => {},
-      openDatabase: async () => ({ close: async () => {}, db }),
-      out: (line) => out.push(line),
-    });
-    return { exit, out };
-  };
-  const ended = async (job: string) => {
-    await cluster.create("agents", "pods", {
-      metadata: { labels: { "job-name": job }, name: job },
-      spec: { containers: [] },
-    });
-    cluster.setPhase("agents", job, "Succeeded");
-    // Made after the migrate Job, as Helm runs them.
-    cluster.age("agents", "pods", job, -60_000);
-    cluster.logs.set(
-      job,
-      'version  v0.7.0\n{"verdict":"isolated","reached":[]}\n',
-    );
-  };
-  const state = async () => (await told()).worker_isolation_check?.state;
   await passed();
 
   expect((await due()).exit).toBe(2);
@@ -273,9 +293,9 @@ test("an upgrade's checks are its migrate Job's to name, and pass once each has 
     jobs: [JOB, `${JOB}-vm`],
     since: expect.any(String),
   });
-  await ended(JOB);
+  await ended(JOB, 60_000);
   await look();
   expect(await state()).toBe("unproven");
-  await ended(`${JOB}-vm`);
+  await ended(`${JOB}-vm`, 60_000);
   await run(async () => (await state()) === "passed");
 });

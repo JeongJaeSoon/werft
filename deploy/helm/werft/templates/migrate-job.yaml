@@ -41,9 +41,14 @@ spec:
               bun run packages/db/src/app-role.ts &&
               bun run apps/control-host/src/wiring/installation-config-carry.ts
               {{- if and .Values.scheduler.enabled .Values.isolationCheck.enabled }}
+              {{- /* An upgrade's first step runs this chart on the deployed image,
+              which may be from before this command. Where it is, it must succeed. */}}
+              {{- $due := "apps/control-host/src/cli/isolation-check-due.ts" }}
               {{- $check := printf "%s-isolation-check" (include "ap.fullname" .) }} &&
-              bun run apps/control-host/src/cli/isolation-check-due.ts --job {{ $check }}
-              {{- if (include "ap.workerRuntimeClasses" . | fromJson).vm }} --job {{ $check }}-vm{{ end }}
+              if [ -f {{ $due }} ]; then
+              bun run {{ $due }} --job {{ $check }}
+              {{- if (include "ap.workerRuntimeClasses" . | fromJson).vm }} --job {{ $check }}-vm{{ end }};
+              fi
               {{- end }}
           env:
             {{- include "ap.secretEnv" (dict "root" . "key" "DATABASE_URL") | nindent 12 }}

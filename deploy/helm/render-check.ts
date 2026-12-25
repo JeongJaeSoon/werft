@@ -14,7 +14,7 @@
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import { packageChart } from "../../.github/scripts/chart-package.ts";
 import { DEFAULT_DRAIN_CAP_MS } from "../../apps/egress-proxy/src/drain-limits.ts";
@@ -5391,6 +5391,7 @@ async function checkIsolationCheck(): Promise<string[]> {
   }
   // The migrate Job's last step names the very check Jobs that will run, which
   // the scheduler waits for; where none runs it names none.
+  const DUE = "apps/control-host/src/cli/isolation-check-due.ts";
   const VM_CLASS = "worker.vm.runtimeClassName=kata";
   for (const [sets, jobs] of [
     [[], [ISOLATION_CHECK]],
@@ -5409,12 +5410,50 @@ async function checkIsolationCheck(): Promise<string[]> {
     const want = `installation-config-carry.ts${
       jobs.length === 0
         ? ""
-        : ` && bun run apps/control-host/src/cli/isolation-check-due.ts${jobs.map((name) => ` --job ${name}`).join("")}`
+        : ` && if [ -f ${DUE} ]; then bun run ${DUE}${jobs.map((name) => ` --job ${name}`).join("")}; fi`
     }`;
     if (!script.trimEnd().endsWith(want)) {
       fail(
         `with ${sets.join(", ") || "the defaults"} the migrate Job does not end with ${want}`,
       );
+    }
+    if (jobs.length === 0) continue;
+    // Run on an image from before that command, and on one that has it, where
+    // it is the last to run and its failure is the Job's.
+    for (const [image, broken, wantStatus] of [
+      ["before", "", 0],
+      ["current", "", 0],
+      ["current", DUE, 1],
+      ["before", "db:migrate", 1],
+      ["current", "db:migrate", 1],
+    ] as const) {
+      const cwd = mkdtempSync(join(tmpdir(), "migrate-job-"));
+      if (image === "current") {
+        mkdirSync(join(cwd, dirname(DUE)), { recursive: true });
+        writeFileSync(join(cwd, DUE), "");
+      }
+      mkdirSync(join(cwd, "bin"));
+      writeFileSync(
+        join(cwd, "bin/bun"),
+        `#!/bin/sh\necho "$*"\ncase "$*" in *"$BROKEN"*) [ -z "$BROKEN" ] ;; esac\n`,
+        { mode: 0o755 },
+      );
+      const { status, stdout } = spawnSync("/bin/sh", ["-c", script], {
+        cwd,
+        encoding: "utf8",
+        env: { BROKEN: broken, PATH: `${join(cwd, "bin")}:/usr/bin:/bin` },
+      });
+      const stored = stdout.includes(
+        `run ${DUE} --job ${jobs.join(" --job ")}\n`,
+      );
+      if (
+        status !== wantStatus ||
+        stored !== (image === "current" && broken !== "db:migrate")
+      ) {
+        fail(
+          `on an image ${image === "current" ? "with" : "from before"} ${DUE}${broken && `, ${broken} failing,`} the migrate Job exits ${status} after:\n${stdout}`,
+        );
+      }
     }
   }
   // The scheduler reads its result and the api shows it, under its name;
