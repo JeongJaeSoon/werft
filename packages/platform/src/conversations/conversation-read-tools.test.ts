@@ -114,7 +114,9 @@ function setup(turn: ConversationToolTurn = turnOf()) {
       outcome: "read",
       text: "repository",
     } as ConversationReadToolOutcome,
-    usable: [] as { id: string; repo: { owner: string; name: string } }[],
+    usable: null as
+      | { id: string; repo: { owner: string; name: string } }[]
+      | null,
     servers: [] as { serverId: string; name: string }[],
     sharing: "unbound" as SlackChannelSharing | null | "unbound",
     withheld: null as typeof WITHHELD | null,
@@ -1346,6 +1348,22 @@ describe("a task draft's repository", () => {
     });
     expect(s.seen.decisions).toEqual([]);
   });
+
+  test.each([
+    ["spawn_task", spawn("werft-sandbox"), undefined],
+    ["propose_task", propose("sandbox"), agentTurn],
+  ])(
+    "is refused where the agent may use none: %s",
+    async (_tool, decision, turn) => {
+      const s = setup(turn?.());
+      s.state.usable = [];
+      expect(await s.decide(decision)).toEqual({
+        outcome: "refused",
+        reason: "unknown_repository",
+      });
+      expect(s.seen.decisions).toEqual([]);
+    },
+  );
 
   test("is written as given where the agent has no list to judge it by", async () => {
     const s = setup();

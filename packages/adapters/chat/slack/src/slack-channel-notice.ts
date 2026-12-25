@@ -1,4 +1,4 @@
-import type { SlackNoticeVersion } from "@werft-ai/contracts";
+import type { SlackNoticeVersion, UserLocale } from "@werft-ai/contracts";
 import type {
   SurfaceChannelNoticeTarget,
   SurfaceOutboxDue,
@@ -12,17 +12,22 @@ import {
 
 /**
  * The line a channel hears when the agent starts reading every message of
- * it, in each notice language, Korean first. It names no agent: the post goes
- * out under the agent's own Slack name and icon. The outbox escapes it, so it
- * notifies no one.
+ * it. It names no agent: the post goes out under the agent's own Slack name
+ * and icon. The outbox escapes it, so it notifies no one.
  */
-export const SLACK_CHANNEL_NOTICE_LINES = [
-  "이 채널의 글을 에이전트가 짧게 읽고 판단해요. 관여한 것만 남겨요.",
-  "このチャンネルの投稿をエージェントが短時間読んで判断します。関わったものだけを残します。",
-] as const;
+const LINES: Readonly<Record<UserLocale, string>> = {
+  ko: "이 채널의 글을 에이전트가 짧게 읽고 판단해요. 관여한 것만 남겨요.",
+  en: "The agent briefly reads what is posted in this channel to decide what to do. It keeps only what it took part in.",
+  ja: "このチャンネルの投稿をエージェントが短時間読んで判断します。関わったものだけを残します。",
+};
 
+/** The line under an introduction, in the introduction's own language. */
+export const slackChannelNoticeLine = (locale: UserLocale): string =>
+  LINES[locale];
+
+/** The line of a post of its own, Korean first, then Japanese. */
 export function slackChannelNoticeText(): string {
-  return SLACK_CHANNEL_NOTICE_LINES.join("\n");
+  return `${LINES.ko}\n${LINES.ja}`;
 }
 
 /**

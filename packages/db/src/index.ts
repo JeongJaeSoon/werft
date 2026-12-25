@@ -910,7 +910,10 @@ export * from "./agents/channel-search.ts";
 export * from "./agents/dm-enabled.ts";
 export * from "./agents/public-web-read.ts";
 export { agentNameOf } from "./agents/release-agent-name.ts";
-export { activeAgentsMd } from "./agents/session-agents-md.ts";
+export {
+  type ActiveAgentCard,
+  activeAgentCard,
+} from "./agents/session-agents-md.ts";
 export * from "./agents/web-search.ts";
 export * from "./agents/workspace-emergency-stop.ts";
 export { apiConnectionsSection } from "./extensions/api-connections/setting-section.ts";

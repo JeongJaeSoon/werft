@@ -61,6 +61,8 @@ import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 import { createPostgresSurfaceBindingStore } from "./surface-bindings.ts";
 
 const NOTICE = "The agent reads this channel.";
+const noticeIn = (locale: string) =>
+  locale === "en" ? NOTICE : `${NOTICE} (${locale})`;
 const CHANNEL = "C0INTRO";
 const OPEN_FOR_MS = 6 * 60 * 60 * 1000;
 const POSTED_TS = "1765000500.000100";
@@ -80,7 +82,7 @@ describe("an introduction's turn and post", () => {
 
   const store = () =>
     createPostgresChannelIntroductionTurns(db, {
-      noticeText: NOTICE,
+      noticeText: (locale) => noticeIn(locale),
       openForMs: async () => OPEN_FOR_MS,
       greetingText: (name, locale) => `Hello, ${name} (${locale})`,
     });
@@ -466,6 +468,56 @@ describe("an introduction's turn and post", () => {
     expect(await w.row()).toMatchObject({ state: "withdrawn", attempt: 0 });
   });
 
+  test("the inviter's Werft language is read by their linked Slack account of its team, and nobody else's", async () => {
+    const w = await world();
+    expect(await w.due()).toMatchObject({
+      fixedLanguage: null,
+      inviterLanguage: null,
+    });
+    const link = async (teamId: string, locale: "ja" | "ko") => {
+      const userId = randomUUID();
+      await db.execute(sql`
+        INSERT INTO users (id, email, display_name, locale)
+        VALUES (${userId}::uuid, ${`${userId}@example.invalid`}, 'person', ${locale})`);
+      await db.execute(sql`
+        INSERT INTO linked_accounts (id, workspace_id, user_id, provider,
+          external_tenant, external_user_id, status, verified_via, verified_at)
+        VALUES (${randomUUID()}::uuid, ${w.workspaceId}::uuid,
+          ${userId}::uuid, 'slack', ${teamId}, 'U0PERSON', 'active',
+          'slack_oidc', now())`);
+    };
+    await link(`${w.teamId}X`, "ko");
+    expect((await w.due()).inviterLanguage).toBeNull();
+    await link(w.teamId, "ja");
+    expect((await w.due()).inviterLanguage).toBe("ja");
+  });
+
+  test.each([
+    ["안녕하세요, 이 팀의 배포를 지켜보는 에이전트입니다.", "ko"],
+    ["こんにちは。このチームのデプロイを見守ります。", "ja"],
+    ["Hi, I watch this team's deploys.", "en"],
+    // It says no language: the person's who invited it.
+    ["🤖", "ja"],
+  ] as const)(
+    "the buttons and the notice line under %j are in %s",
+    async (words, locale) => {
+      const w = await world();
+      const { placed, turn } = await woken(w);
+      await decided(turn.turnId, placed.topicId, "introduce");
+      await db
+        .update(conversationTurns)
+        .set({ answerText: words })
+        .where(eq(conversationTurns.id, turn.turnId));
+      await store().postAtomic({ ...(await w.due()), inviterLanguage: "ja" });
+      const [post] = rowsOf<{ body: { locale?: string; notice?: string } }>(
+        await db.execute(sql`
+        SELECT body FROM slack_outbox
+        WHERE installation_id = ${w.installationId}::uuid`),
+      );
+      expect(post?.body).toMatchObject({ locale, notice: noticeIn(locale) });
+    },
+  );
+
   test("an introduction decided keeps its tasks, and its one post carries the notice line the channel is owed", async () => {
     const w = await world();
     const { placed, turn } = await woken(w);
@@ -707,7 +759,7 @@ describe("an introduction's turn and post", () => {
   describe("the greeting of a team with no budget", () => {
     test("is one post with the notice line the channel is owed, no turn and no task, and the introduction is greeted", async () => {
       const w = await world();
-      expect(await store().greetAtomic(await w.due())).toBe("greeted");
+      expect(await store().greetAtomic(await w.due(), "en")).toBe("greeted");
       const [post, ...others] = await outboxOf(w.installationId);
       expect(others).toEqual([]);
       expect([post?.kind, post?.text, post?.notice, post?.thread_ts]).toEqual([
@@ -749,7 +801,7 @@ describe("an introduction's turn and post", () => {
         body: { text: NOTICE },
         dedupeKey: noticeKey(w),
       });
-      expect(await store().greetAtomic(await w.due())).toBe("greeted");
+      expect(await store().greetAtomic(await w.due(), "en")).toBe("greeted");
       const posts = await outboxOf(w.installationId);
       expect(posts.map((post) => [post.kind, post.text, post.notice])).toEqual([
         ["channel_notice", NOTICE, null],
@@ -760,8 +812,8 @@ describe("an introduction's turn and post", () => {
     test("is given once: a second pass that read the row alike finds it moved, and writes nothing", async () => {
       const w = await world();
       const intro = await w.due();
-      expect(await store().greetAtomic(intro)).toBe("greeted");
-      expect(await store().greetAtomic(intro)).toBe("moved");
+      expect(await store().greetAtomic(intro, "en")).toBe("greeted");
+      expect(await store().greetAtomic(intro, "en")).toBe("moved");
       expect(await outboxOf(w.installationId)).toHaveLength(1);
     });
 
@@ -769,7 +821,7 @@ describe("an introduction's turn and post", () => {
       const w = await world();
       const intro = await w.due();
       await w.setBinding({ listen: "off" });
-      expect(await store().greetAtomic(intro)).toBe("withdrawn");
+      expect(await store().greetAtomic(intro, "en")).toBe("withdrawn");
       expect(await outboxOf(w.installationId)).toEqual([]);
       expect((await w.row())?.state).toBe("withdrawn");
     });
@@ -781,14 +833,14 @@ describe("an introduction's turn and post", () => {
         .update(workspaces)
         .set({ settings: { kill_switch: true } })
         .where(eq(workspaces.id, w.workspaceId));
-      expect(await store().greetAtomic(intro)).toBe("withdrawn");
+      expect(await store().greetAtomic(intro, "en")).toBe("withdrawn");
       expect(await outboxOf(w.installationId)).toEqual([]);
     });
 
     test("an introduction already posting is not greeted", async () => {
       const w = await world();
       await placedPost(w);
-      expect(await store().greetAtomic(await w.due())).toBe("moved");
+      expect(await store().greetAtomic(await w.due(), "en")).toBe("moved");
       expect(await outboxOf(w.installationId)).toHaveLength(1);
     });
   });
@@ -859,7 +911,7 @@ describe("an introduction's turn and post", () => {
       expect(await store().postAtomic(await w.due())).toBe("quiet");
       expect(await outboxOf(w.installationId)).toEqual([]);
       expect((await w.row())?.state).toBe("turn_queued");
-      expect(await store().greetAtomic(await w.due())).toBe("greeted");
+      expect(await store().greetAtomic(await w.due(), "en")).toBe("greeted");
       const [post, ...others] = await outboxOf(w.installationId);
       expect(others).toEqual([]);
       expect([post?.kind, post?.text, post?.notice, post?.proposals]).toEqual([
@@ -887,7 +939,7 @@ describe("an introduction's turn and post", () => {
     test("switched on again later, the channel is not introduced a second time", async () => {
       const w = await world();
       await speaksFirst(w, false);
-      expect(await store().greetAtomic(await w.due())).toBe("greeted");
+      expect(await store().greetAtomic(await w.due(), "en")).toBe("greeted");
       await speaksFirst(w, true);
       expect(
         await createPostgresChannelIntroductionStore(db).claim({
@@ -1004,7 +1056,7 @@ describe("an introduction's turn and post", () => {
     test("the greeting of a team with no budget carries it too", async () => {
       const w = await world();
       await published(w);
-      expect(await store().greetAtomic(await w.due())).toBe("greeted");
+      expect(await store().greetAtomic(await w.due(), "en")).toBe("greeted");
       const post = await publishOf(w.installationId);
       expect(post?.publish).toMatchObject({ agent_name: "agent" });
       expect(await carrier(w)).toBe(post?.dedupe_key);
@@ -1188,7 +1240,7 @@ describe("an introduction's turn and post", () => {
           });
           // A pass that read it before the delete posts nothing either.
           expect(await store().postAtomic(read)).toBe("moved");
-          expect(await store().greetAtomic(read)).toBe("moved");
+          expect(await store().greetAtomic(read, "en")).toBe("moved");
           expect(await outboxOf(w.installationId)).toEqual([]);
           await expectMetOnce(w);
         },

@@ -696,8 +696,8 @@ export function createConversationReadTools(deps: {
           turn.workspaceId,
           turn.agentId,
         );
-        const id = repositoryIdOf(decision.repository, usable);
-        if (id === null && usable.length > 0) {
+        const id = repositoryIdOf(decision.repository, usable ?? []);
+        if (id === null && usable !== null) {
           return { outcome: "refused", reason: "unknown_repository" };
         }
         decision = { ...decision, repository: id ?? decision.repository };
@@ -755,7 +755,7 @@ export function createConversationReadTools(deps: {
             deps.serversOnOf?.(turn.workspaceId, turn.agentId) ?? [],
           ]);
           const found = routineDraftSources(decision.sources, {
-            repositories,
+            repositories: repositories ?? [],
             servers,
           });
           if (typeof found === "string") {

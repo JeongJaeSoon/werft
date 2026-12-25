@@ -112,7 +112,7 @@ export {
   slackAgentSender,
   slackBotToken,
   slackCallerOf,
-  slackChannelNoticeText,
+  slackChannelNoticeLine,
   slackEventsUrl,
   slackGreetingText,
   slackLinkAuthorizeUrl,

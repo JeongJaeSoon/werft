@@ -18,7 +18,7 @@ import type { Database } from "../queries.ts";
 import { openRoutineProposal } from "../routines/index.ts";
 import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { turnNoticeLocale } from "./notice-locale.ts";
+import { cardLocale, turnNoticeLocale } from "./notice-locale.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 import { TASK_PROPOSAL_NOT_POSTED } from "./task-proposal-messages.ts";
 
@@ -60,7 +60,8 @@ export function createPostgresConversationRoutineProposals(
           thread_ts: string | null;
           asked_ts: string | null;
           requester_name: string | null;
-          locale: UserLocale | null;
+          fixed_locale: UserLocale | null;
+          person_locale: UserLocale | null;
           muted: boolean;
         }>(
           // Locked: a pass beside this one finds the effect written, and a
@@ -79,7 +80,8 @@ export function createPostgresConversationRoutineProposals(
                 WHERE e.conversation_turn_id = t.id
                   AND e.kind = 'mention') AS asked_ts,
               u.display_name AS requester_name,
-              ${turnNoticeLocale(sql`t`, sql`u.locale`)} AS locale,
+              ${turnNoticeLocale(sql`t`, sql`NULL`)} AS fixed_locale,
+              u.locale AS person_locale,
               tp.muted_at IS NOT NULL AS muted
             FROM conversation_turns t
             JOIN conversation_topics tp ON tp.id = t.topic_id
@@ -143,6 +145,11 @@ export function createPostgresConversationRoutineProposals(
           ...turn.routine_draft,
           timeZone: card.timeZone,
         };
+        const locale = cardLocale(
+          turn.fixed_locale,
+          turn.answer_text,
+          turn.person_locale,
+        );
         const name = turn.requester_name?.replace(/\s+/g, " ").trim();
         const proposalId = await openRoutineProposal(tx, {
           workspaceId: turn.workspace_id,
@@ -187,7 +194,7 @@ export function createPostgresConversationRoutineProposals(
                   : { kind: source.kind, name: source.name },
               ),
             },
-            ...(turn.locale === null ? {} : { locale: turn.locale }),
+            ...(locale === null ? {} : { locale }),
             ...(name ? { requested_by: name } : {}),
           },
           dedupeKey: routineProposalDedupeKey(turnId),

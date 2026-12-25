@@ -508,11 +508,14 @@ async function openPendingTask(
   return "opened";
 }
 
-/** The repositories an agent may use now; none for no agent. */
+/**
+ * The repositories an agent may use now: none for no agent, or one whose
+ * GitHub is off; null for one that has no list to judge a name by.
+ */
 export type AgentRepositoriesOf = (
   workspaceId: string,
   agentId: string,
-) => Promise<readonly Pick<UsableRepository, "id" | "repo">[]>;
+) => Promise<readonly Pick<UsableRepository, "id" | "repo">[] | null>;
 
 export function agentRepositoriesOf(deps: {
   agents: GitHubAgentContextReader;
@@ -520,13 +523,14 @@ export function agentRepositoriesOf(deps: {
 }): AgentRepositoriesOf {
   return async (workspaceId, agentId) => {
     const agent = await deps.agents.agentContext(workspaceId, agentId);
-    return agent === null
-      ? []
-      : usableRepositories(
-          deps.catalog,
-          newSessionGitHubPolicy(agent.settings, agent.releasePin).settings,
-          agent.repositoryCeiling,
-        );
+    if (agent === null || !agent.githubEnabled) return [];
+    const { settings } = newSessionGitHubPolicy(
+      agent.settings,
+      agent.releasePin,
+    );
+    return settings === null
+      ? null
+      : usableRepositories(deps.catalog, settings, agent.repositoryCeiling);
   };
 }
 
@@ -540,7 +544,7 @@ export async function draftRepositoryId(
   named: string,
 ): Promise<string> {
   const repositories = await repositoriesOf(agent.workspaceId, agent.agentId);
-  return repositoryIdOf(named, repositories) ?? named;
+  return repositoryIdOf(named, repositories ?? []) ?? named;
 }
 
 /** Whether the text is within a session message's size. */

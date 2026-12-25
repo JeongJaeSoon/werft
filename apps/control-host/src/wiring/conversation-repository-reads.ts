@@ -1,6 +1,6 @@
 import type { ConversationRuntimeTurn } from "@werft-ai/contracts";
 import {
-  activeAgentsMd,
+  activeAgentCard,
   allowTurnRequestBytes,
   createPostgresAgentBudgetStore,
   createPostgresAgentWorkspaceMcpStore,
@@ -12,6 +12,7 @@ import {
 import {
   type AgentWorkspaceMcpStore,
   channelSharingNow,
+  conversationAgentText,
   createConversationReadTools,
   createConversationRepositoryReads,
   createConversationWaitTool,
@@ -101,8 +102,14 @@ export function wireConversationReads(
       contexts,
       turns: store,
       repositoryReads: repositories.readable,
-      instructions: ({ scope }) =>
-        activeAgentsMd(deps.db, scope.workspace_id, scope.agent_id),
+      instructions: async ({ scope }) => {
+        const agent = await activeAgentCard(
+          deps.db,
+          scope.workspace_id,
+          scope.agent_id,
+        );
+        return agent === null ? "" : conversationAgentText(agent);
+      },
       allowRequestBytes: (turnId, bytes) =>
         allowTurnRequestBytes(deps.db, turnId, bytes),
       logger: deps.logger,

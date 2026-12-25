@@ -1,12 +1,16 @@
 import {
   CONVERSATION_TURN_TEXT_MAX,
   type ConversationTurnId,
+  DEFAULT_USER_LOCALE,
+  type UserLocale,
 } from "@werft-ai/contracts";
+import { LANGUAGE_NAMES } from "../agents/index.ts";
 import { dataBlock } from "../conversations/index.ts";
 import type {
   ConversationTurnOutcome,
   ConversationTurnQueue,
 } from "../ports/conversation-turn-queue.ts";
+import { LANGUAGE_READ_MAX, textLanguage } from "../text-language.ts";
 import type {
   ChannelIntroductionKey,
   ChannelIntroductionSource,
@@ -27,21 +31,24 @@ export const CHANNEL_INTRODUCTION_TURN_TRIES = 3;
 /** The most messages read from before the invite, and how far back. */
 export const CHANNEL_INTRODUCTION_HISTORY_MAX = 50;
 export const CHANNEL_INTRODUCTION_HISTORY_MS = 7 * 24 * 60 * 60_000;
+/** Of each post, what the channel's language is read from: every post counts. */
+const POST_LANGUAGE_MAX = LANGUAGE_READ_MAX / CHANNEL_INTRODUCTION_HISTORY_MAX;
 
 /**
  * The fixed first line of an introduction's turn: a person invited the agent,
  * or, for a channel chosen in the console that no one invited it to, a person
  * connected it. Where its app hears an emoji put on a message, how to call it
- * is to say so.
+ * is to say so. `language`: what it is written in; null is the channel's own,
+ * as its messages show it.
  */
-export function channelIntroductionTurnFirstLine({
-  invited,
-  emoji,
-}: Pick<DueChannelIntroduction, "invited" | "emoji">): string {
+export function channelIntroductionTurnFirstLine(
+  { invited, emoji }: Pick<DueChannelIntroduction, "invited" | "emoji">,
+  language: UserLocale | null,
+): string {
   const how = invited
     ? "invited you to this Slack channel"
     : "connected you to this Slack channel in the console";
-  return `A person just ${how}, and you are here for the first time. No one asked you anything. You may introduce yourself here once: in the channel's own language, say in a line or two who you are and how you can help here,${emoji ? " and that a mention of you or a 🤖 put on a message calls you," : ""} then offer 1 to 3 tasks you could take on, fitted to what the channel is about, its recent messages, your role, your instructions and the tools you have. Name no one. If nothing fits, or there is nothing useful to say, stay quiet.`;
+  return `A person just ${how}, and you are here for the first time. No one asked you anything. You may introduce yourself here once: ${language === null ? "in the channel's own language" : `in ${LANGUAGE_NAMES[language]}`}, say in a line or two who you are and how you can help here,${emoji ? " and that a mention of you or a 🤖 put on a message calls you," : ""} then offer 1 to 3 tasks you could take on, fitted to what the channel is about, its recent messages, your role, your instructions and the tools you have. Name no one. If nothing fits, or there is nothing useful to say, stay quiet.`;
 }
 const ABOUT_LINE = "The channel, as Slack describes it:";
 const MESSAGES_LINE =
@@ -62,6 +69,28 @@ export type ChannelIntroductionMessage = ChannelIntroductionSource & {
 };
 
 /**
+ * What an introduction is written in: the language its agent's release fixed,
+ * else null, the language of the channel's messages; with none, that of its
+ * topic, its purpose or its name, else the inviter's, else the default. A
+ * name in Latin letters says nothing: channels are named so in any language.
+ */
+export function channelIntroductionLanguage(
+  intro: Pick<DueChannelIntroduction, "fixedLanguage" | "inviterLanguage">,
+  about: ChannelIntroductionAbout,
+  messages: readonly Pick<ChannelIntroductionMessage, "text">[],
+): UserLocale | null {
+  if (intro.fixedLanguage !== null) return intro.fixedLanguage;
+  if (messages.length > 0) return null;
+  const named = textLanguage(about.name);
+  return (
+    textLanguage(`${about.topic}\n${about.purpose}`) ??
+    (named === "en" ? null : named) ??
+    intro.inviterLanguage ??
+    DEFAULT_USER_LOCALE
+  );
+}
+
+/**
  * An introduction's turn input: the fixed first line, then what the channel
  * is and its people's messages, each in a data block, which is no instruction
  * to it. The newest messages that fit are kept, and are the turn's sources,
@@ -71,10 +100,11 @@ export function channelIntroductionTurnInput(
   about: ChannelIntroductionAbout,
   messages: readonly ChannelIntroductionMessage[],
   intro: Pick<DueChannelIntroduction, "invited" | "emoji">,
+  language: UserLocale | null,
   max = CONVERSATION_TURN_TEXT_MAX,
 ): { text: string; sources: ChannelIntroductionSource[] } {
   const head = [
-    channelIntroductionTurnFirstLine(intro),
+    channelIntroductionTurnFirstLine(intro, language),
     "",
     ABOUT_LINE,
     dataBlock(
@@ -211,9 +241,16 @@ export async function runChannelIntroductionPass(
   const open = (intro: DueChannelIntroduction) =>
     now() - intro.queuedAt < CHANNEL_INTRODUCTION_OPEN_MS;
 
-  const greet = async (intro: DueChannelIntroduction) => {
+  // In `language`, else as far as is known without reading the channel.
+  const greet = async (
+    intro: DueChannelIntroduction,
+    language = intro.fixedLanguage ?? intro.inviterLanguage,
+  ) => {
     if (posting !== "on") return;
-    const greeted = await deps.store.greetAtomic(intro);
+    const greeted = await deps.store.greetAtomic(
+      intro,
+      language ?? DEFAULT_USER_LOCALE,
+    );
     if (greeted === "greeted") result.greeted += 1;
     if (greeted === "withdrawn") result.closed += 1;
   };
@@ -228,10 +265,13 @@ export async function runChannelIntroductionPass(
     if (intro.quiet) return greet(intro);
     const channel = await deps.channel(intro);
     if (channel === null) return;
+    const { about, messages } = channel;
+    const language = channelIntroductionLanguage(intro, about, messages);
     const input = channelIntroductionTurnInput(
-      channel.about,
-      channel.messages,
+      about,
+      messages,
       intro,
+      language,
     );
     const woke = await deps.wake(intro, {
       attempt: intro.attempt + 1,
@@ -246,7 +286,16 @@ export async function runChannelIntroductionPass(
     } else if (woke.outcome === "withdrawn") {
       result.closed += 1;
     } else if (woke.outcome === "no_budget") {
-      return greet(intro);
+      return greet(
+        intro,
+        language ??
+          textLanguage(
+            messages
+              .map(({ text }) => text.slice(0, POST_LANGUAGE_MAX - 1))
+              .join("\n"),
+          ) ??
+          undefined,
+      );
     }
   };
 

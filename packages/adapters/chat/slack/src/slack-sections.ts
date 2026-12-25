@@ -107,9 +107,26 @@ function cutAt(
 // A control, an escape, or one character.
 const PIECE = /<[^<>\n]*>|&(?:amp|lt|gt);|[\s\S]/gu;
 
+const WORD = /[\p{L}\p{N}]/u;
+// Whether Slack reads the mark at `at` as the end of a bold, italic or
+// struck part.
+const closesMark = (line: string, at: number) =>
+  /\S/.test(line.charAt(at - 1)) && !WORD.test(line.charAt(at + 1));
+// Whether it reads it as the start of one, which ends later in the line.
+function opensMark(line: string, at: number): boolean {
+  if (WORD.test(line.charAt(at - 1)) || !/\S/.test(line.charAt(at + 1))) {
+    return false;
+  }
+  const mark = line.charAt(at);
+  let to = line.indexOf(mark, at + 2);
+  while (to !== -1 && !closesMark(line, to)) to = line.indexOf(mark, to + 1);
+  return to !== -1;
+}
+
 /**
  * Escaped mrkdwn as one line that shows at most `max` characters, a longer
- * one ending with "…". A link counts by its label and is never cut open.
+ * one ending with "…", and the marks open where it is cut closed again. A
+ * link counts by its label and is never cut open.
  */
 export function slackOneLine(text: string, max: number): string {
   const line = linkBareUrls(text)
@@ -119,13 +136,21 @@ export function slackOneLine(text: string, max: number): string {
   let kept = "";
   let shown = 0;
   let code = false;
-  for (const [piece] of line.matchAll(PIECE)) {
+  // The marks open here, the innermost last.
+  let marks: string[] = [];
+  for (const { 0: piece, index } of line.matchAll(PIECE)) {
     const label = piece.startsWith("<") ? piece.slice(1, -1).split("|") : null;
     shown += label === null ? 1 : [...(label.at(-1) ?? "")].length;
     if (shown > max && kept !== "") {
-      return `${kept.trimEnd()}…${code ? "`" : ""}`;
+      return `${kept.trimEnd()}…${code ? "`" : ""}${marks.reverse().join("")}`;
     }
     if (piece === "`") code = !code;
+    else if (!code && /^[*_~]$/.test(piece)) {
+      const open = marks.lastIndexOf(piece);
+      if (open === -1) {
+        if (opensMark(line, index)) marks.push(piece);
+      } else if (closesMark(line, index)) marks = marks.slice(0, open);
+    }
     kept += piece;
   }
   return kept;

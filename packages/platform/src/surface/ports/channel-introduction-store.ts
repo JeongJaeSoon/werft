@@ -9,6 +9,7 @@ import type {
   ConversationTurnId,
   ConversationTurnState,
   SurfaceBindingStatus,
+  UserLocale,
 } from "@werft-ai/contracts";
 import type { FollowUpTurnWrite } from "../../conversations/ports/follow-up-store.ts";
 import type { ShadowDay } from "../shadow-day.ts";
@@ -127,6 +128,10 @@ export type DueChannelIntroduction = ChannelIntroductionKey & {
   emoji: boolean;
   /** True when the channel hears mentions alone, so no tasks are offered in it. */
   quiet: boolean;
+  /** The language the agent's active release fixed; null when it follows the person. */
+  fixedLanguage: UserLocale | null;
+  /** The Werft language of the person who invited it; null when not known. */
+  inviterLanguage: UserLocale | null;
   /** When it was queued, epoch ms: the join, a private channel's approval, or the invite. */
   queuedAt: number;
   /** When its state last changed, epoch ms. */
@@ -217,10 +222,11 @@ export interface ChannelIntroductionTurnStore {
    * channel is owed it, into the outbox once, and `greeted`, with no turn
    * asked (or, from `turn_queued`, the turn's words dropped). `withdrawn`
    * when the channel is no longer one to introduce; `moved` when it moved
-   * since.
+   * since. Written in `language`.
    */
   greetAtomic(
     intro: DueChannelIntroduction,
+    language: UserLocale,
   ): Promise<"greeted" | "withdrawn" | "moved">;
   /** How its turn stands; null for a turn not found. */
   turnOf(turnId: ConversationTurnId): Promise<{

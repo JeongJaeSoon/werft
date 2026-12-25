@@ -17,6 +17,7 @@ import {
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { withAdminTeam } from "../testing/fixture-agent.ts";
+import { seedCardRelease } from "../testing/notice-locale-cases.ts";
 import { channelIntroductionDedupeKey } from "./channel-introduction-turns.ts";
 import {
   createPostgresConversationProposals,
@@ -274,6 +275,28 @@ describe("an agent's own turn's propose_task decision", () => {
       task_effect: "proposed",
     });
   });
+
+  test.each([
+    ["결제 시험이 자주 실패해서 원인을 찾아보면 어떨까요?", null, "ko"],
+    ["決済のテストの原因を調べてもよいですか。", null, "ja"],
+    ["The checkout test is flaky. Shall I look into it?", null, "en"],
+    // The language its release fixed goes before its words'.
+    ["The checkout test is flaky. Shall I look into it?", "ko", "ko"],
+  ] as const)(
+    "the card of %j, its agent fixed to %s, is in %s",
+    async (words, card, locale) => {
+      const topic = await topicOf(oldTs());
+      const turnId = await turnOf({ topic, sourceTs: oldTs() });
+      const releaseId = `rel-${crypto.randomUUID()}`;
+      await seedCardRelease(client, { releaseId, agentId: AGENT, card });
+      await client.query(
+        "UPDATE conversation_turns SET answer_text = $1, release_id = $2 WHERE id = $3",
+        [words, releaseId, turnId],
+      );
+      expect(await proposals().propose(turnId)).toBe("proposed");
+      expect((await rowsOfTurn(turnId))[0]?.body.locale).toBe(locale);
+    },
+  );
 
   test("a proposal stays open as long as the installation says when it opens", async () => {
     const topic = await topicOf(oldTs());

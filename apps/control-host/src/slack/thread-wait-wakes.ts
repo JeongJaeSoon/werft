@@ -49,7 +49,8 @@ export function slackThreadWaitWakes(
     const { workspaceId, agentId } = due.followUp;
     const repositoryStands =
       due.repositoryId === null ||
-      (await deps.repositoriesOf(workspaceId, agentId)).some(
+      // An agent with no list to judge by has none it may use.
+      ((await deps.repositoriesOf(workspaceId, agentId)) ?? []).some(
         ({ id }) => id === due.repositoryId,
       );
     const did: { as?: Extract<ThreadWaitJudged, { as: unknown }>["as"] } = {};

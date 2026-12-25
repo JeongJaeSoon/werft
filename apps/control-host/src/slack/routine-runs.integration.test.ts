@@ -1366,6 +1366,8 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
       invited: true,
       emoji: false,
       quiet: false,
+      fixedLanguage: null,
+      inviterLanguage: null,
       queuedAt: Date.now(),
       changedAt: Date.now(),
       attempt: 0,
