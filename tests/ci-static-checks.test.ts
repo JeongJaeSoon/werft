@@ -619,19 +619,20 @@ test("required check only accepts verified product or documentation results", ()
     for (const key of ["STATIC", "BASELINE", "ORDER"])
       expect(verdict("check", { ...product, [key]: result })).not.toBe(0);
   }
-  // The ratchet and the migrations' order have no pull request to read
-  // elsewhere: there both are skipped, and a result from one, or none, fails.
-  for (const event of ["push", "workflow_dispatch"]) {
-    const other = {
-      ...product,
-      EVENT: event,
-      BASELINE: "skipped",
-      ORDER: "skipped",
-    };
+  // The ratchet has no pull request to read elsewhere, and the migrations'
+  // order no main in a manual run: where one is skipped, a result from it, or
+  // none, fails, and where it runs, all but a success.
+  for (const [event, order] of [
+    ["push", "success"],
+    ["workflow_dispatch", "skipped"],
+  ] as const) {
+    const expected = { BASELINE: "skipped", ORDER: order };
+    const other = { ...product, EVENT: event, ...expected };
     expect(verdict("check", other)).toBe(0);
-    for (const result of ["success", "failure", "cancelled", ""])
-      for (const key of ["BASELINE", "ORDER"])
-        expect(verdict("check", { ...other, [key]: result })).not.toBe(0);
+    for (const [key, want] of Object.entries(expected))
+      for (const result of ["success", "skipped", "failure", "cancelled", ""])
+        if (result !== want)
+          expect(verdict("check", { ...other, [key]: result })).not.toBe(0);
   }
   expect(verdict("check", { ...product, EVENT: "" })).not.toBe(0);
   const docs = {
@@ -1171,15 +1172,18 @@ test("a pull request that plans no integration domain skips it by an explicit ve
     // A skip with a planned domain, or anywhere but a pull request.
     for (const domains of ['["db"]', "", "[ ]"])
       expect(verdict(job, { ...env, DOMAINS: domains })).not.toBe(0);
-    // Off a pull request the ratchet and the migrations' order are skipped,
-    // so only the empty plan decides there.
-    for (const event of ["push", "workflow_dispatch"])
+    // With what each other event wants of the ratchet and the migrations'
+    // order, so only the empty plan decides there.
+    for (const [event, order] of [
+      ["push", "success"],
+      ["workflow_dispatch", "skipped"],
+    ])
       expect(
         verdict(job, {
           ...env,
           EVENT: event,
           BASELINE: "skipped",
-          ORDER: "skipped",
+          ORDER: order,
         }),
       ).not.toBe(0);
     // An empty plan whose jobs ran anyway, or failed.
@@ -2089,7 +2093,7 @@ test("a reused PR run passes the required gates only with its URL", () => {
     PLAN: "success",
     STATIC: "success",
     BASELINE: "skipped",
-    ORDER: "skipped",
+    ORDER: "success",
     EVENT: "push",
     RESULT: "skipped",
     DOCS: "skipped",
@@ -2140,6 +2144,12 @@ test("a reused PR run passes the required gates only with its URL", () => {
   for (const state of ["success", "failure", "cancelled", ""]) {
     expect(
       verdict("check", { ...unreused, BASELINE: state, REUSED: reused }),
+    ).not.toBe(0);
+  }
+  // Nor for the order the migrations came into main, which no tree tells.
+  for (const state of ["skipped", "failure", "cancelled", ""]) {
+    expect(
+      verdict("check", { ...unreused, ORDER: state, REUSED: reused }),
     ).not.toBe(0);
   }
   for (const state of ["failure", "cancelled", ""]) {

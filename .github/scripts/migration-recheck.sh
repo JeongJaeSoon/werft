@@ -12,12 +12,20 @@
 # refuses the rerun (a run past 30 days), the head gets a pending `check`
 # status instead, which only a new push clears. It never writes a success.
 #
-# env: GH_REPO, GH_TOKEN, RUN_URL
+#   migration-recheck.sh --ready <pull request number>
+#
+# For whoever merges, before they do; it only reads. The rerun starts minutes
+# after main moved, and until then the earlier `check` is still green. Exits 0
+# when the pull request adds no migration, or its migration-order began after
+# main's last one came in and passed, and `check` with it.
+#
+# env: GH_REPO (default the checkout's), GH_TOKEN, RUN_URL
 #      RECHECK_POLL_SECONDS (default 30), RECHECK_DEADLINE_SECONDS (default 3600)
 set -euo pipefail
 
-repo=repos/${GH_REPO:?}
+repo="repos/${GH_REPO:-"{owner}/{repo}"}"
 deadline=$((SECONDS + ${RECHECK_DEADLINE_SECONDS:-3600}))
+asked=0
 
 block() {
   local pr=$1 sha=$2 why=$3
@@ -29,15 +37,16 @@ block() {
 
 # 0 when there is nothing left to do for the pull request, 75 to come back.
 recheck() {
-  local pr=$1 pull sha added run job
+  local pr=$1 pull sha added run job since passed
   pull=$(gh api "$repo/pulls/$pr" --jq '"\(.state) \(.base.ref) \(.head.sha)"')
   sha=${pull##* }
   if [ "$pull" != "open main $sha" ]; then
     echo "#$pr: not an open pull request into main"
-    return 0
+    return "$asked"
   fi
+  # GitHub calls a new file that is like a deleted one renamed.
   added=$(gh api --paginate "$repo/pulls/$pr/files?per_page=100" \
-    --jq '.[] | select(.status == "added") | .filename | select(test("^packages/db/migrations/.*\\.sql$"))')
+    --jq '.[] | select(.status | IN("added", "renamed", "copied")) | .filename | select(test("^packages/db/migrations/.*\\.sql$"))')
   if [ -z "$added" ]; then
     echo "#$pr: adds no migration"
     return 0
@@ -46,7 +55,18 @@ recheck() {
     --jq '.workflow_runs[0] | select(.) | "\(.id) \(.status)"')
   if [ -z "$run" ]; then
     echo "#$pr: CI has not run on $sha, so nothing lets it merge"
-    return 0
+    return "$asked"
+  fi
+  if [ "$asked" = 1 ]; then
+    since=$(gh api "$repo/commits?sha=main&path=packages/db/migrations&per_page=1" --jq '.[0].commit.committer.date')
+    passed=$(gh api --paginate "$repo/actions/runs/${run% *}/jobs?per_page=100" \
+      --jq ".jobs[] | select(.conclusion == \"success\") | select(.name == \"check\" or (.name == \"migration-order\" and .started_at > \"${since:?}\")) | .name")
+    if [ "$(sort -u <<<"$passed" | xargs)" = "check migration-order" ]; then
+      echo "#$pr: tested with main's last migration ($since); it may be merged"
+      return 0
+    fi
+    echo "#$pr: not tested with main's last migration ($since), or not passed; run: gh workflow run migration-recheck.yml -f pr=$pr"
+    return 1
   fi
   [ "${run#* }" = completed ] || return 75
   job=$(gh api --paginate "$repo/actions/runs/${run% *}/jobs?per_page=100" \
@@ -60,7 +80,12 @@ recheck() {
   fi
 }
 
-if [ -n "${1:-}" ]; then
+if [ "${1:-}" = --ready ]; then
+  [[ "${2:-}" =~ ^[0-9]+$ ]] || { echo "::error::not a pull request number: ${2:-}"; exit 2; }
+  asked=1
+  recheck "$2"
+  exit
+elif [ -n "${1:-}" ]; then
   [[ "$1" =~ ^[0-9]+$ ]] || { echo "::error::not a pull request number: $1"; exit 2; }
   waiting=("$1")
 else

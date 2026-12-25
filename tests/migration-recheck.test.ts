@@ -17,8 +17,15 @@ const root = join(import.meta.dir, "..");
 const scripts = join(root, ".github/scripts");
 const folder = "packages/db/migrations";
 
-type Step = { id?: string; run?: string; if?: string; uses?: string };
+type Step = {
+  id?: string;
+  run?: string;
+  if?: string;
+  uses?: string;
+  env?: Record<string, string>;
+};
 type Job = {
+  if?: string;
   permissions?: Record<string, string>;
   outputs?: Record<string, string>;
   needs?: string[];
@@ -44,16 +51,16 @@ afterAll(() => {
   for (const path of made) rmSync(path, { recursive: true, force: true });
 });
 
-describe("migration-order.sh", () => {
-  const git = (cwd: string, ...args: string[]) => {
-    const run = Bun.spawnSync(
-      ["git", "-c", "user.name=t", "-c", "user.email=t@example.com", ...args],
-      { cwd },
-    );
-    if (run.exitCode !== 0) throw new Error(run.stderr.toString());
-    return run.stdout.toString().trim();
-  };
+const git = (cwd: string, ...args: string[]) => {
+  const run = Bun.spawnSync(
+    ["git", "-c", "user.name=t", "-c", "user.email=t@example.com", ...args],
+    { cwd },
+  );
+  if (run.exitCode !== 0) throw new Error(run.stderr.toString());
+  return run.stdout.toString().trim();
+};
 
+describe("migration-order.sh", () => {
   /**
    * The checkout a job of a pull request's run gets, also when it runs again:
    * the merge into the main of when the run started, two commits deep. Main
@@ -205,6 +212,109 @@ jq -r "$filter" <<<"$answer"
   };
 }
 
+describe("migration-merged.sh", () => {
+  /** Main after a release: one migration before it, then a commit for each of `changes`. */
+  function pushed(...changes: { pr: number; adds: string }[]) {
+    const origin = directory();
+    const commit = (file: string) => {
+      mkdirSync(join(origin, folder), { recursive: true });
+      writeFileSync(join(origin, file), file);
+      git(origin, "add", ".");
+      git(origin, "commit", "-q", "-m", file);
+      return git(origin, "rev-parse", "HEAD");
+    };
+    git(origin, "init", "-q", "-b", "main");
+    commit(`${folder}/1_old.sql`);
+    commit("release");
+    git(origin, "tag", "-a", "v0.1.0", "-m", "v0.1.0");
+    const release = git(origin, "rev-parse", "HEAD");
+    const merged = changes.map(({ pr, adds }) => {
+      git(origin, "switch", "-q", "--detach", release);
+      const head = commit(adds);
+      git(origin, "update-ref", `refs/pull/${pr}/head`, head);
+      git(origin, "switch", "-q", "main");
+      return { pr, head, commit: commit(adds) };
+    });
+    const work = directory();
+    git(work, "clone", "-q", "--depth=2", "--no-tags", `file://${origin}`, ".");
+    return { release, merged, work };
+  }
+  type Merged = { pr: number; head: string; commit: string };
+  const pullOf = ({ pr, head, commit }: Merged, over: object = {}) => ({
+    [`GET repos/o/r/commits/${commit}/pulls`]: [
+      {
+        number: 99,
+        merge_commit_sha: "other",
+        base: { ref: "main" },
+        head: {},
+      },
+      {
+        number: pr,
+        merge_commit_sha: commit,
+        base: { ref: "main" },
+        head: { sha: head },
+        ...over,
+      },
+    ],
+  });
+  function name(work: string, answers: Record<string, unknown>) {
+    const env = join(directory(), "env");
+    writeFileSync(env, "");
+    const { exitCode, stdout } = Bun.spawnSync(
+      ["bash", join(scripts, "migration-merged.sh")],
+      { cwd: work, env: { ...withGh(answers).env, GITHUB_ENV: env } },
+    );
+    return {
+      exitCode,
+      stdout: stdout.toString(),
+      env: readFileSync(env, "utf8"),
+    };
+  }
+
+  test("names every commit since the release that added a migration, whatever was pushed last", () => {
+    const { release, merged, work } = pushed(
+      { pr: 1, adds: `${folder}/2_first.sql` },
+      { pr: 2, adds: `${folder}/3_second.sql` },
+      { pr: 3, adds: "unrelated" },
+    );
+    const [first, second] = merged as [Merged, Merged];
+    const { exitCode, env } = name(work, {
+      ...pullOf(first),
+      ...pullOf(second),
+    });
+    expect(exitCode).toBe(0);
+    expect(env).toBe(
+      `MIGRATION_ORDER_MAIN=${release}\nMIGRATION_ORDER_MERGED=${first.commit}:${first.head} ${second.commit}:${second.head}\n`,
+    );
+    // The test reads all three trees of each.
+    for (const { commit, head } of [first, second])
+      for (const at of [`${commit}^1`, commit, head])
+        expect(
+          git(work, "ls-tree", "--name-only", `${at}:${folder}`),
+        ).toContain("1_old.sql");
+  });
+
+  test("names nothing when no migration came in since the release", () => {
+    const { work } = pushed({ pr: 1, adds: "unrelated" });
+    expect(name(work, {})).toMatchObject({ exitCode: 0, env: "" });
+  });
+
+  test("fails when a commit's pull request or its head cannot be read", () => {
+    const { merged, work } = pushed({ pr: 1, adds: `${folder}/2_first.sql` });
+    const [first] = merged as [Merged];
+    for (const answers of [
+      {},
+      pullOf(first, { base: { ref: "feature" } }),
+      pullOf(first, { head: { sha: "0".repeat(40) } }),
+      pullOf(first, { number: 7 }),
+    ]) {
+      const { exitCode, env } = name(work, answers);
+      expect(exitCode).not.toBe(0);
+      expect(env).toBe("");
+    }
+  });
+});
+
 describe("migration-recheck.sh", () => {
   const pull = (n: number, over: object = {}) => ({
     [`GET repos/o/r/pulls/${n}`]: {
@@ -269,6 +379,77 @@ describe("migration-recheck.sh", () => {
     });
     expect(exitCode).toBe(0);
     expect(writes).toEqual([rerun(1), rerun(3)]);
+  });
+
+  test("a new migration that GitHub shows as another file renamed is one too", () => {
+    const { writes } = recheck({
+      ...open(1, 2, 3),
+      ...ready(1),
+      ...files(1, ["renamed", `${folder}/2_new.sql`]),
+      ...ready(2),
+      ...files(2, ["copied", `${folder}/2_new.sql`]),
+      ...ready(3),
+      ...files(3, ["removed", `${folder}/2_new.sql`]),
+    });
+    expect(writes).toEqual([rerun(1), rerun(2)]);
+  });
+
+  test("--ready lets one merge only once it passed after main's last migration came in", () => {
+    const last = "2027-01-01T00:00:00Z";
+    const asked = (
+      over: Record<string, unknown>,
+      order: object = {},
+      check: object = {},
+    ) => {
+      const { exitCode, writes } = recheck(
+        {
+          ...ready(1),
+          "GET repos/o/r/commits?sha=main&path=packages/db/migrations&per_page=1":
+            [{ commit: { committer: { date: last } } }],
+          "GET repos/o/r/actions/runs/10/jobs?per_page=100": {
+            jobs: [
+              { name: "check", conclusion: "success", ...check },
+              {
+                name: "migration-order",
+                conclusion: "success",
+                started_at: "2027-01-01T00:00:01Z",
+                ...order,
+              },
+            ],
+          },
+          ...over,
+        },
+        "--ready",
+        "1",
+      );
+      expect(writes).toEqual([]);
+      return exitCode;
+    };
+    expect(asked({})).toBe(0);
+    expect(asked(files(1, ["added", "src/a.ts"]))).toBe(0);
+    for (const [over, order, check] of [
+      [{}, { started_at: last }],
+      [{}, { conclusion: "failure" }],
+      [{}, { conclusion: null }],
+      [{}, {}, { conclusion: "failure" }],
+      [{}, {}, { conclusion: null }],
+      [pull(1, { state: "closed" })],
+      [{ [runKey(1)]: { workflow_runs: [] } }],
+      [{ "GET repos/o/r/actions/runs/10/jobs?per_page=100": undefined }],
+      [
+        {
+          "GET repos/o/r/commits?sha=main&path=packages/db/migrations&per_page=1":
+            [],
+        },
+      ],
+    ] as [Record<string, unknown>, object?, object?][])
+      expect([over, order, check, asked(over, order, check) === 0]).toEqual([
+        over,
+        order,
+        check,
+        false,
+      ]);
+    expect(recheck(ready(1), "--ready").exitCode).toBe(2);
   });
 
   test("takes only the pull request it is given", () => {
@@ -371,6 +552,34 @@ describe("the workflows", () => {
     expect(job?.permissions).toBeUndefined();
     expect(job?.outputs?.main).toBe("${{ steps.sides.outputs.main }}");
     expect(ci.jobs.check?.needs).toContain("migration-order");
+  });
+
+  test("the job runs on every pull request and every push to main, and nothing in it may fail unseen", () => {
+    const job = ci.jobs["migration-order"];
+    expect(job?.if).toBe(
+      "github.event_name == 'pull_request' || github.event_name == 'push'",
+    );
+    expect(job?.needs).toBeUndefined();
+    const some = "env.MIGRATION_ORDER_MAIN != ''";
+    expect(job?.steps.map(({ run, if: when }) => [when, run])).toEqual([
+      [undefined, undefined],
+      [
+        "github.event_name == 'pull_request'",
+        ".github/scripts/migration-order.sh",
+      ],
+      ["github.event_name == 'push'", ".github/scripts/migration-merged.sh"],
+      [some, ".github/scripts/ci-services.sh start"],
+      [some, undefined],
+      [some, "scripts/bun-install.sh --frozen-lockfile"],
+      [some, ".github/scripts/ci-services.sh wait"],
+      [some, expect.stringContaining("bun test ")],
+    ]);
+    expect(JSON.stringify(job)).not.toContain("continue-on-error");
+    // Only the push, whose code is main's, is given a token.
+    expect(
+      job?.steps.filter(({ env }) => env && "GH_TOKEN" in env),
+    ).toHaveLength(1);
+    expect(job?.steps[2]?.env).toHaveProperty("GH_TOKEN");
   });
 
   test("the job tests both orders, a release's rows and the merged schema.ts", () => {

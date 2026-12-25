@@ -99,6 +99,15 @@ export function appliedMigrationsProblem(
   packaged: readonly Omit<Migration, "sql">[],
   applied: readonly AppliedMigration[],
 ): string | null {
+  const byTime = new Map<number, Omit<Migration, "sql">>();
+  for (const migration of packaged) {
+    // A database keeps the time alone, so of two it would take one for both.
+    const twin = byTime.get(migration.when);
+    if (twin) {
+      return `migrations ${twin.tag} and ${migration.tag} have the same time; rename one of them`;
+    }
+    byTime.set(migration.when, migration);
+  }
   const numbered = packaged.filter(({ tag }) => stampOf(tag) === undefined);
   const end = numbered.at(-1)?.when ?? Number.NEGATIVE_INFINITY;
   const rows = [...applied].sort((a, b) => a.when - b.when);
@@ -114,7 +123,6 @@ export function appliedMigrationsProblem(
     }
     if (want?.hash !== have?.hash) return differs(want, have);
   }
-  const byTime = new Map(packaged.map((it) => [it.when, it]));
   for (const row of rows.slice(old.length)) {
     const known = byTime.get(row.when);
     if (known && known.hash !== row.hash) return differs(known, row);

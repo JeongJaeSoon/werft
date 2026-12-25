@@ -17,7 +17,10 @@ import { migrateDatabase } from "./migrate.ts";
 import { migrationFolderProblems } from "./migration-folder.ts";
 import { MIGRATIONS_FOLDER, readJournal } from "./migration-journal.ts";
 import { diffCatalogs, readCatalog } from "./schema-drift.ts";
-import { rowOrderProblems } from "./testing/migration-order.ts";
+import {
+  mergedOrderProblems,
+  rowOrderProblems,
+} from "./testing/migration-order.ts";
 import { addMigration, migrationsWhere } from "./testing/migrations-through.ts";
 
 /**
@@ -90,34 +93,62 @@ const migrationsAt = (ref: string) =>
       .map((file) => file.replace(/\.sql$/, "")),
   );
 
+/**
+ * Pairs of migrations that came into main without having been tested together
+ * and that somebody has read together since, `"<later> after <earlier>"`, and
+ * why the rows are right now.
+ */
+const READ_TOGETHER: Record<string, string> = {};
+
 integration("the migrations main does not have yet", () => {
-  // CI names main and the branch's own head; the checkout is the two merged.
-  const main =
-    process.env.MIGRATION_ORDER_MAIN ||
-    git("merge-base", "HEAD", "origin/main");
-  const onMain = migrationsAt(main);
-  const inBranch = migrationsAt(process.env.MIGRATION_ORDER_BRANCH || "HEAD");
+  // CI names main. For a pull request it is the main of now, with the branch's
+  // own head, and the checkout is the two merged. For a push to main it is the
+  // last release, with every commit since that added a migration.
+  const { env } = process;
+  const onMain = migrationsAt(
+    env.MIGRATION_ORDER_MAIN || git("merge-base", "HEAD", "origin/main"),
+  );
+  const changes = (env.MIGRATION_ORDER_MERGED ?? "")
+    .split(" ")
+    .filter(Boolean)
+    .map((change) => {
+      const [commit, head] = change.split(":");
+      return {
+        before: migrationsAt(`${commit}^1`),
+        after: migrationsAt(`${commit}`),
+        head: migrationsAt(`${head}`),
+      };
+    });
 
   test("the folder is sound, and nobody writes rows in an order nobody read", () => {
     expect(migrationFolderProblems(MIGRATIONS_FOLDER)).toEqual([]);
+    const migrations = readJournal(MIGRATIONS_FOLDER).map(({ tag, when }) => ({
+      tag,
+      when,
+      sql: readFileSync(join(MIGRATIONS_FOLDER, `${tag}.sql`), "utf8"),
+    }));
+    const branch = env.MIGRATION_ORDER_BRANCH;
+    expect([
+      ...(branch
+        ? rowOrderProblems(migrations, onMain, migrationsAt(branch))
+        : []),
+      ...mergedOrderProblems(migrations, changes, READ_TOGETHER),
+    ]).toEqual([]);
+    const known = new Set(migrations.map(({ tag }) => tag));
     expect(
-      rowOrderProblems(
-        readJournal(MIGRATIONS_FOLDER).map(({ tag, when }) => ({
-          tag,
-          when,
-          sql: readFileSync(join(MIGRATIONS_FOLDER, `${tag}.sql`), "utf8"),
-        })),
-        onMain,
-        inBranch,
+      Object.keys(READ_TOGETHER).filter(
+        (pair) => !pair.split(" after ").every((tag) => known.has(tag)),
       ),
     ).toEqual([]);
   });
 
   test("end at the same schema on a database that ran main's first as on an empty one", async () => {
-    const mains = only(({ tag }) => onMain.has(tag));
+    const mains = [onMain, ...changes.map(({ after }) => after)].map((tags) =>
+      only(({ tag }) => tags.has(tag)),
+    );
     const [empty, followed] = await Promise.all([
       schemaAfter(MIGRATIONS_FOLDER),
-      schemaAfter(mains, MIGRATIONS_FOLDER),
+      schemaAfter(...mains, MIGRATIONS_FOLDER),
     ]);
     expect(diffCatalogs(followed, empty)).toEqual(SAME);
   }, 180_000);

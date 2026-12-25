@@ -63,6 +63,23 @@ describe("what a database ran before", () => {
     );
   });
 
+  test("a numbered row more than the list has stops, also once a later migration ran", () => {
+    expect(problem(one, two, three, three, a)).toBe(
+      "the database has a migration of 30 (30123456789a) that this build does not know",
+    );
+  });
+
+  test("two files of one time stop, whichever of them the database ran", () => {
+    const twin = timed("20270101000000_z");
+    const same =
+      "migrations 20270101000000_a and 20270101000000_z have the same time; rename one of them";
+    for (const applied of [[], [one, two, three, a], [one, two, three, twin]]) {
+      expect(
+        appliedMigrationsProblem([one, two, three, a, twin], applied),
+      ).toBe(same);
+    }
+  });
+
   test("another file under a known time stops, whether numbered or not", () => {
     expect(problem(one, { ...two, hash: "e".repeat(64) })).toBe(
       "migration 0002_n2 is not the file the database ran (this build 20123456789a, database eeeeeeeeeeee)",

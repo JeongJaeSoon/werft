@@ -217,9 +217,6 @@ async function applyPendingMigrations(
   migrations: readonly Migration[],
 ): Promise<{ unknown: number }> {
   const packaged = new Set(migrations.map(({ when }) => when));
-  if (packaged.size < migrations.length) {
-    throw new Error("Two migrations have the same time; rename one of them");
-  }
   await createJournalTable(client);
   const { rows } = await client.query(
     'SELECT hash, created_at AS "when" FROM "drizzle"."__drizzle_migrations"',
