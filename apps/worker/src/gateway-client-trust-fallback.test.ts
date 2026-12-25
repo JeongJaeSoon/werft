@@ -782,8 +782,8 @@ describe("claim against a control-host older than user_env", () => {
     "session_allow_rules",
   ] as const;
 
-  test("the table of keys refused alone has eighteen rows", () => {
-    expect(REFUSED_ALONE).toHaveLength(18);
+  test("the table of keys refused alone has nineteen rows", () => {
+    expect(REFUSED_ALONE).toHaveLength(19);
   });
 
   test.each(REFUSED_ALONE)(
