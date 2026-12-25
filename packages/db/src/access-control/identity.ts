@@ -131,11 +131,7 @@ export async function bootstrapAdmin(
           eq(setupLinks.epoch, CURRENT_EPOCH),
         ),
       )
-      .returning({
-        id: setupLinks.id,
-        email: setupLinks.email,
-        createdAt: setupLinks.createdAt,
-      });
+      .returning();
     if (!spent) {
       throw new SetupLinkInvalidError();
     }
