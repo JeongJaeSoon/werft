@@ -43,7 +43,7 @@ import { LoadFailure } from "../components/load-failure.tsx";
 import { reasonCode } from "../components/refusal.ts";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { ToastProvider } from "../components/toast.tsx";
-import { useI18n } from "../i18n/i18n.tsx";
+import { type MessageKey, useI18n } from "../i18n/i18n.tsx";
 import { SectionNavLayout } from "./agent-detail/section-nav.tsx";
 import {
   AddTables,
@@ -210,6 +210,63 @@ const LISTS = [
   "settings",
 ] as const;
 
+type Words = { readonly title: MessageKey; readonly hint: MessageKey };
+
+const IN = {
+  connections: {
+    title: "settingsTransfer.in.connections",
+    hint: "settingsTransfer.in.connections.hint",
+  },
+  repositories: {
+    title: "settingsTransfer.in.repositories",
+    hint: "settingsTransfer.in.repositories.hint",
+  },
+  mcp_servers: {
+    title: "settingsTransfer.in.mcp_servers",
+    hint: "settingsTransfer.in.mcp_servers.hint",
+  },
+  api_connections: {
+    title: "settingsTransfer.in.api_connections",
+    hint: "settingsTransfer.in.api_connections.hint",
+  },
+  settings: {
+    title: "settingsTransfer.in.settings",
+    hint: "settingsTransfer.in.settings.hint",
+  },
+} as const satisfies Record<(typeof LISTS)[number], Words>;
+
+const BAD = {
+  json: {
+    title: "settingsTransfer.bad.json",
+    hint: "settingsTransfer.bad.json.hint",
+  },
+  shape: {
+    title: "settingsTransfer.bad.shape",
+    hint: "settingsTransfer.bad.shape.hint",
+  },
+  old: {
+    title: "settingsTransfer.bad.old",
+    hint: "settingsTransfer.bad.old.hint",
+  },
+  new: {
+    title: "settingsTransfer.bad.new",
+    hint: "settingsTransfer.bad.new.hint",
+  },
+  big: {
+    title: "settingsTransfer.bad.big",
+    hint: "settingsTransfer.bad.big.hint",
+  },
+  address: {
+    title: "settingsTransfer.bad.address",
+    hint: "settingsTransfer.bad.address.hint",
+  },
+  dns: {
+    title: "settingsTransfer.bad.dns",
+    hint: "settingsTransfer.bad.dns.hint",
+  },
+  other: { title: "settingsTransfer.bad.other" },
+} as const satisfies Record<Problem["why"], Partial<Words>>;
+
 /** How many entries of each kind the file holds; none for what it leaves out. */
 function countsOf(document: SettingsDocument) {
   const lists = document as unknown as Record<string, object | undefined>;
@@ -271,8 +328,8 @@ function ExportSection() {
                 <Held
                   key={list}
                   icon="in"
-                  title={t(`settingsTransfer.in.${list}`, { count })}
-                  hint={t(`settingsTransfer.in.${list}.hint`)}
+                  title={t(IN[list].title, { count })}
+                  hint={t(IN[list].hint)}
                 />
               ))}
         </Holds>
@@ -282,6 +339,12 @@ function ExportSection() {
             strong
             title={t("settingsTransfer.out.secrets")}
             hint={t("settingsTransfer.out.secrets.hint")}
+          />
+          <Held
+            icon="out"
+            strong
+            title={t("settingsTransfer.out.query")}
+            hint={t("settingsTransfer.out.query.hint")}
           />
           <Held icon="out" title={t("settingsTransfer.out.inactive")} />
           <Held icon="out" title={t("settingsTransfer.out.rest")} />
@@ -686,10 +749,10 @@ function Bad({
   return (
     <div className="flex flex-col gap-2" role="alert">
       <Said said={said} status="failed">
-        {t(`settingsTransfer.bad.${why}`)}
+        {t(BAD[why].title)}
       </Said>
       <Text variant="sub">
-        {why === "other" ? text : t(`settingsTransfer.bad.${why}.hint`)}{" "}
+        {why === "other" ? text : t(BAD[why].hint)}{" "}
         {t("settingsTransfer.unchanged")}
       </Text>
       {field === undefined ? null : (

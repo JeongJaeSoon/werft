@@ -70,6 +70,7 @@ export type {
   SessionHoldParticipation,
   SessionInputParticipation,
 } from "./input-participation.ts";
+export { lockInstallationConfig } from "./installation-config-lock.ts";
 export {
   lockSettingsGeneration,
   repositoryNetworkOf,

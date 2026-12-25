@@ -50,7 +50,12 @@ const network = async (url: string): Promise<EndpointNetwork> => {
   if (hostname.endsWith(".pending")) {
     return { problem: "installation_hosts_pending" };
   }
-  return { network: hostname.endsWith(".corp") ? "private" : "public" };
+  return {
+    network:
+      hostname.endsWith(".corp") || hostname.startsWith("10.")
+        ? "private"
+        : "public",
+  };
 };
 
 async function installation(
@@ -58,7 +63,10 @@ async function installation(
 ) {
   const client = await migratedPGlite();
   open.push(client);
-  const db = drizzle(client) as unknown as Database;
+  const statements: string[] = [];
+  const db = drizzle(client, {
+    logger: { logQuery: (query) => statements.push(query) },
+  }) as unknown as Database;
   const admin = await newWorkspaceAdmin(db);
   const workspaceId = admin.ownerId;
   const owner = await person(db, workspaceId, "admin");
@@ -74,8 +82,10 @@ async function installation(
   const reread = async () => {
     rereads += 1;
   };
-  const asked = (url: string) => {
+  let whileJudging = async () => {};
+  const asked = async (url: string) => {
     judged.push(url);
+    await whileJudging();
     return network(url);
   };
   const egress = egressDestinationServiceOf({
@@ -124,6 +134,11 @@ async function installation(
     workspaceId,
     settings,
     judged,
+    statements,
+    /** Runs between the reading of what is here and the writing. */
+    meanwhile(work: () => Promise<void>) {
+      whileJudging = work;
+    },
     rereads: () => rereads,
     written,
   };
@@ -610,6 +625,7 @@ describe("an import", () => {
     const file = {
       version: 2,
       egress: [
+        allow("10.0.0.5"),
         allow("wiki.corp"),
         allow("cloud.metadata"),
         allow("not a host"),
@@ -618,6 +634,7 @@ describe("an import", () => {
     };
     const plan = await planOf(target, target.owner, file);
     expect(plan.leave.map(({ address, reason }) => [address, reason])).toEqual([
+      ["10.0.0.5:443", "private_address"],
       ["cloud.metadata:443", "bad_address"],
       ["not a host:443", "bad_address"],
       ["wiki.corp:443", "private_address"],
@@ -692,6 +709,69 @@ describe("an import", () => {
       ["github_packages_allowlist", "missing_ref"],
       ["github_repository_ceiling", "missing_ref"],
       ["no_such_setting", "unknown"],
+    ]);
+  });
+
+  test("a role lost before the writing leaves every entry unwritten", async () => {
+    const file = {
+      version: 2,
+      repositories: FILE.repositories,
+      mcp_servers: FILE.mcp_servers,
+    };
+    const { digest } = await planOf(target, target.admin, file);
+    const before = await target.written();
+    let lost = false;
+    target.meanwhile(async () => {
+      if (lost) return;
+      lost = true;
+      await target.db.execute(
+        sql`UPDATE memberships SET role = 'member' WHERE user_id = ${idOf(target.admin)}`,
+      );
+    });
+    const late = await refused(
+      target.settings.import(target.admin, file, {
+        dryRun: false,
+        skipConflicts: true,
+        digest,
+      }),
+    );
+    expect(lost).toBe(true);
+    expect(late.code).toBe("REVISION_CONFLICT");
+    expect(await target.written()).toEqual(before);
+  });
+
+  test("it takes the installation settings' lock before the workspace's row", async () => {
+    // As an allowed address being added does, which holds the one while it
+    // waits on the other. No deadlock shows on PGlite's single connection.
+    const at = (part: string) =>
+      target.statements.findIndex((query) => query.includes(part));
+    target.statements.length = 0;
+    await imported(target, target.owner, { version: 2, settings: {} });
+    expect(at("installation_config'))")).toBeGreaterThan(-1);
+    expect(at("installation_config'))")).toBeLessThan(at("for no key update"));
+  });
+
+  test("an MCP server's receipt names its host and no more of its address", async () => {
+    await imported(target, target.owner, {
+      version: 2,
+      mcp_servers: {
+        docs: { ...FILE.mcp_servers.docs, url: "https://mcp.example.com/a?b" },
+      },
+    });
+    const { rows } = (await target.db.execute(
+      sql`SELECT result ->> 'url' AS url, result ->> 'host_port' AS host_port
+            FROM receipts WHERE operation = 'create_workspace_mcp_server'`,
+    )) as unknown as { rows: unknown[] };
+    expect(rows).toEqual([
+      { url: "https://mcp.example.com", host_port: "mcp.example.com:443" },
+    ]);
+    expect((await target.settings.todo(target.owner)).items).toEqual([
+      {
+        kind: "mcp_server",
+        id: "docs",
+        address: "https://mcp.example.com/a",
+        need: "address",
+      },
     ]);
   });
 

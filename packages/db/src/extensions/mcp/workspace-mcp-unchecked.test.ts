@@ -113,7 +113,9 @@ describe("an unchecked workspace MCP server", () => {
 
   function services(
     options: FakeRemoteOptions = {},
-    judged: WorkspaceMcpServerNetwork = { network: "public" },
+    judged: WorkspaceMcpServerNetwork | (() => WorkspaceMcpServerNetwork) = {
+      network: "public",
+    },
   ) {
     const remote = fakeRemote(options);
     const authorization = createAuthorizationPolicy({
@@ -129,7 +131,8 @@ describe("an unchecked workspace MCP server", () => {
         secretStoreOn: true,
         remote: { http: remote.http, allowsUrl: remote.allowsUrl },
         serverUrlProblem: () => null,
-        serverNetwork: async () => judged,
+        serverNetwork: async () =>
+          typeof judged === "function" ? judged() : judged,
         redirectUriFor: (id) =>
           `https://console.example.com/settings/workspace/mcp-servers/${id}/callback`,
       }),
@@ -576,6 +579,78 @@ describe("an unchecked workspace MCP server", () => {
       expect.objectContaining({ network: "public" }),
     ]);
   });
+
+  test("[connect] an address that turned private before the sign-in ended is not connected", async () => {
+    const { ws, admin } = await world();
+    const serverId = await imported(ws, { authKind: "oauth" });
+    let judged: WorkspaceMcpServerNetwork = { network: "public" };
+    const context = services({}, () => judged);
+    await context.service.connect(admin, serverId, {});
+    const started = await context.service.startOAuth(admin, serverId);
+    judged = { network: "private" };
+    const sent = context.remote.requests.length;
+    expect(
+      await refusalOf(
+        context.service.completeOAuth(admin, serverId, {
+          code: fake(),
+          state:
+            new URL(started.authorization_url).searchParams.get("state") ?? "",
+          iss: "https://auth.example.com",
+        }),
+      ),
+    ).toBe("private_address_unacknowledged");
+    expect(context.remote.requests).toHaveLength(sent);
+    const row = await rowOf(serverId);
+    expect(row.network).toBe("unchecked");
+    expect(await stateOf(serverId)).toBe("none");
+    expect(await connectReceipts(ws)).toEqual([]);
+  });
+
+  test("[connect] an address without its query waits for it, and nothing is sent", async () => {
+    const { ws, admin } = await world();
+    const url = `${FAKE_MCP_URL}?`;
+    const serverId = await imported(ws, { url });
+    const context = services();
+    expect(
+      await refusalOf(
+        context.service.connect(admin, serverId, { token: fake() }),
+      ),
+    ).toBe("address_unfinished");
+    expect(context.remote.requests).toEqual([]);
+    expect((await rowOf(serverId)).url).toBe(url);
+    await untouched(ws, serverId);
+  });
+
+  for (const [query, whole] of [
+    ["key=a b&site=eu", `${FAKE_MCP_URL}?key=a%20b&site=eu`],
+    ["", FAKE_MCP_URL],
+  ] as const) {
+    test(`[connect] the query ${JSON.stringify(query)} finishes the address of each kind`, async () => {
+      const { ws, admin } = await world();
+      const token = fake();
+      const url = `${FAKE_MCP_URL}?`;
+      const byToken = await imported(ws, { url });
+      const context = services({ oauth: false, accepted: [token] });
+      await context.service.connect(admin, byToken, {
+        token,
+        url_query: query,
+      });
+      expect((await rowOf(byToken)).url).toBe(whole);
+      expect(new Set(context.remote.requests.map((it) => it.url))).toEqual(
+        new Set([whole]),
+      );
+
+      const bySignIn = await imported(ws, { url, authKind: "oauth" });
+      const signing = services({ resource: { resource: whole } });
+      await signing.service.connect(admin, bySignIn, { url_query: query });
+      const server = await signIn(signing, admin, bySignIn);
+      expect(server.unchecked).toBeUndefined();
+      expect(server.url).toBe(whole);
+      if (query !== "") {
+        expect(JSON.stringify(await connectReceipts(ws))).not.toContain("site");
+      }
+    });
+  }
 
   test("[connect] a sign-in whose tool reading fails leaves it unchecked", async () => {
     const { ws, admin } = await world();

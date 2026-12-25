@@ -2,7 +2,15 @@ import { useMutation } from "@tanstack/react-query";
 import { type ApiError, unwrap } from "@werft-ai/client";
 import type { WorkspaceMcpServer } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
-import { Code, ConfirmDialog, RowAction } from "@werft-ai/ui";
+import {
+  Code,
+  ConfirmDialog,
+  Field,
+  FieldDescription,
+  FieldLabel,
+  Input,
+  RowAction,
+} from "@werft-ai/ui";
 import { type MouseEvent, useState } from "react";
 import { useRole } from "../auth/guard.tsx";
 import type { Outcome } from "../components/outcome.tsx";
@@ -21,10 +29,15 @@ import {
 type ConnectBody = {
   readonly acknowledge_private?: true;
   readonly token?: string;
+  readonly url_query?: string;
 };
+
+/** The settings file it came in left out what follows the `?`. */
+const unfinished = ({ url }: WorkspaceMcpServer) => url.endsWith("?");
 
 /** What an imported server still needs from a manager here. */
 export function uncheckedState(server: WorkspaceMcpServer) {
+  if (unfinished(server)) return "workspaceMcp.unchecked.address" as const;
   if (server.accepted_auth_kinds?.includes("oauth"))
     return "workspaceMcp.unchecked.signIn" as const;
   if (server.accepted_auth_kinds?.includes("bearer"))
@@ -47,7 +60,7 @@ export function ConnectImported({
   const { client } = useWerft();
   const role = useRole();
   const [opener, setOpener] = useState<HTMLElement | null>(null);
-  const [asking, setAsking] = useState(false);
+  const [asking, setAsking] = useState<"token" | "address" | null>(null);
   const [error, setError] = useState<string | null>(null);
   // The request waiting on the private address confirmation.
   const [held, setHeld] = useState<ConnectBody | null>(null);
@@ -87,7 +100,7 @@ export function ConnectImported({
       ),
     {
       onDone: (answer) => {
-        setAsking(false);
+        setAsking(null);
         setHeld(null);
         if (!answer.unchecked)
           onOutcome({
@@ -107,7 +120,7 @@ export function ConnectImported({
       onRefused: (text, refusal) => {
         if (reasonCode(refusal) === "private_address_unacknowledged") return;
         setHeld(null);
-        if (asking) setError(text);
+        if (asking !== null) setError(text);
         else onOutcome({ kind: "error", text });
       },
     },
@@ -118,7 +131,7 @@ export function ConnectImported({
     connect.mutate(body, {
       onError: (refusal) => {
         if (reasonCode(refusal) !== "private_address_unacknowledged") return;
-        setAsking(false);
+        setAsking(null);
         setHeld(body);
       },
       // The settled write and its token leave the mutation cache.
@@ -126,11 +139,12 @@ export function ConnectImported({
     });
   };
   const busy = leaving || signIn.isPending || connect.isPending;
-  const ask = (event: MouseEvent<HTMLButtonElement>) => {
-    setOpener(event.currentTarget);
-    onOutcome(null);
-    setAsking(true);
-  };
+  const ask =
+    (what: "token" | "address") => (event: MouseEvent<HTMLButtonElement>) => {
+      setOpener(event.currentTarget);
+      onOutcome(null);
+      setAsking(what);
+    };
 
   return (
     <>
@@ -138,7 +152,7 @@ export function ConnectImported({
         <RowAction
           disabled={busy}
           aria-label={t("workspaceMcp.connectFor", { name })}
-          onClick={() => run({})}
+          onClick={unfinished(server) ? ask("address") : () => run({})}
         >
           {t(busy ? "workspaceMcp.connecting" : "workspaceMcp.connect")}
         </RowAction>
@@ -150,31 +164,53 @@ export function ConnectImported({
             tokenOnly ? "workspaceMcp.connectFor" : "workspaceMcp.useTokenFor",
             { name },
           )}
-          onClick={ask}
+          onClick={ask("token")}
         >
           {t(tokenOnly ? "workspaceMcp.connect" : "workspaceMcp.useToken")}
         </RowAction>
       ) : null}
       <FormDialog
-        open={asking}
+        open={asking !== null}
         onOpenChange={(open) => {
           setError(null);
-          setAsking(open);
+          if (!open) setAsking(null);
         }}
         pending={connect.isPending}
         opener={opener}
         title={t("workspaceMcp.connectFor", { name })}
-        description={t("workspaceMcp.unchecked.bearerBody")}
+        description={t(
+          asking === "address"
+            ? "workspaceMcp.unchecked.addressBody"
+            : "workspaceMcp.unchecked.bearerBody",
+        )}
         error={error}
         submitLabel={t("workspaceMcp.connect")}
         pendingLabel={t("workspaceMcp.connecting")}
-        onSubmit={(form) => run({ token: String(form.get("token")) })}
+        onSubmit={(form) =>
+          run({
+            ...(asking === "token" ? { token: String(form.get("token")) } : {}),
+            ...(unfinished(server)
+              ? { url_query: String(form.get("url_query")) }
+              : {}),
+          })
+        }
       >
-        <TokenInput
-          label={t("workspaceMcp.register.token")}
-          name="token"
-          hint={t("workspaceMcp.register.tokenHint")}
-        />
+        {unfinished(server) ? (
+          <Field>
+            <FieldLabel>{t("workspaceMcp.unchecked.query")}</FieldLabel>
+            <Input name="url_query" autoComplete="off" spellCheck={false} />
+            <FieldDescription>
+              {t("workspaceMcp.unchecked.queryHint", { address: server.url })}
+            </FieldDescription>
+          </Field>
+        ) : null}
+        {asking === "token" ? (
+          <TokenInput
+            label={t("workspaceMcp.register.token")}
+            name="token"
+            hint={t("workspaceMcp.register.tokenHint")}
+          />
+        ) : null}
       </FormDialog>
       <ConfirmDialog
         open={held !== null}
@@ -183,7 +219,9 @@ export function ConnectImported({
         consequence={t("workspaceMcp.private.body", {
           address: new URL(server.url).host,
         })}
-        target={<Code className="wrap-anywhere">{server.url}</Code>}
+        target={
+          <Code className="wrap-anywhere">{server.url.split("?", 1)[0]}</Code>
+        }
         busy={connect.isPending}
         confirmLabel={t("workspaceMcp.private.confirm")}
         cancelLabel={t("common.cancel")}

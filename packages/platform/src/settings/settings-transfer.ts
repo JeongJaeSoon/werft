@@ -169,20 +169,23 @@ export function planSettingsTransfer(
         leaving(line, refused, change);
         continue;
       }
-      const last4 = lastFourIn(file.source, listId, id);
+      const network =
+        answer !== undefined && "network" in answer
+          ? answer.network
+          : undefined;
+      const last4 =
+        listId === "connections" ? lastFourIn(file.source, id) : undefined;
       add.push({
         ...line,
         need: list.need(entry),
         ...(last4 === undefined ? {} : { last4 }),
-        notes: list.notes(id, entry),
+        notes: list.notes(id, entry, network),
       });
       ids.add(id);
       adds.push({
         id,
         entry,
-        ...(answer !== undefined && "network" in answer
-          ? { network: answer.network }
-          : {}),
+        ...(network === undefined ? {} : { network }),
       });
     }
   }
@@ -253,13 +256,9 @@ export function planSettingsTransfer(
   return { plan: { digest, add, keep, leave }, writes: { lists, values } };
 }
 
-/** The last four a file says an entry's value had where it came from. */
-function lastFourIn(
-  source: unknown,
-  listId: TransferListId,
-  id: string,
-): string | undefined {
-  const section = isRecord(source) ? source[listId] : undefined;
+/** The last four a file says a connection's key had where it came from. */
+function lastFourIn(source: unknown, id: string): string | undefined {
+  const section = isRecord(source) ? source.connections : undefined;
   const entry = isRecord(section) ? section[id] : undefined;
   if (!isRecord(entry)) return undefined;
   const from = isRecord(entry.auth) ? entry.auth : {};

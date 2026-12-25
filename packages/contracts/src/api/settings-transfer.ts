@@ -37,7 +37,10 @@ export const SETTINGS_LEFT_OUT_VALUES = [
 
 export const SETTINGS_NOTE_VALUES = [
   "private_address",
+  /** Agents may call every tool of the server. */
   "all_tools",
+  /** Agents may call the tools in `value.allowed_tools`, whatever they do. */
+  "more_tools",
   "widens_access",
   "zero_cost",
 ] as const;
@@ -47,6 +50,8 @@ export const SETTINGS_NEED_VALUES = [
   "private_key",
   "sign_in",
   "check",
+  /** The part of an MCP server's address after `?`, which no file carries. */
+  "address",
 ] as const;
 export type SettingsNeed = (typeof SETTINGS_NEED_VALUES)[number];
 
@@ -56,7 +61,7 @@ const line = {
   id: z.string().min(1),
   /** Where it points, without what a URL could hide a secret in. */
   address: z.string().nullable(),
-  /** A setting's or an address's value in the file. */
+  /** A setting's value in the file, or what an entry lets through. */
   value: z.unknown().optional(),
   /** A setting's value here now. */
   now: z.unknown().optional(),

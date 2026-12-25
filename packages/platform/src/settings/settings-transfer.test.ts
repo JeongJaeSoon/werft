@@ -4,6 +4,7 @@ import { defineSettings } from "@werft-ai/contracts";
 import { z } from "zod";
 import type { SettingsNow } from "./ports/settings-transfer-store.ts";
 import {
+  type JudgedAddresses,
   planSettingsTransfer,
   readSettingsFile,
   settingsFileOf,
@@ -59,11 +60,12 @@ const planned = (
   document: Record<string, unknown>,
   here: SettingsNow = now(),
   allows: (action: string) => boolean = () => true,
+  judged: JudgedAddresses = new Map(),
 ) =>
   planSettingsTransfer(
     readSettingsFile({ version: 2, ...document }, DEFINITIONS),
     here,
-    new Map(),
+    judged,
     DEFINITIONS,
     allows,
   );
@@ -74,20 +76,29 @@ const mcp = (url: string) => ({
   accepted_auth_kinds: ["bearer"],
 });
 
+const repository = (url: string) => ({
+  url,
+  branch: "main",
+  auth: { kind: "github_app", app_id: 1, installation_id: 2, stored: true },
+});
+
 describe("a settings file's plan", () => {
   test("a plan and a refusal tell an address without what a query can hide", () => {
     const hidden = randomUUID();
     const url = new URL("https://api.example.com/v1");
     url.searchParams.set("key", hidden);
     const { plan, writes } = planned({ mcp_servers: { docs: mcp(url.href) } });
-    // An MCP server's address may hold a query, and is taken whole.
+    // An MCP server's address may hold a query, which a person enters here.
     expect(writes.lists.get("mcp_servers")).toEqual([
       expect.objectContaining({
-        entry: expect.objectContaining({ url: url.href }),
+        entry: expect.objectContaining({ url: "https://api.example.com/v1?" }),
       }),
     ]);
-    expect(plan.add.map(({ address }) => address)).toEqual([
-      "https://api.example.com/v1",
+    expect(plan.add).toEqual([
+      expect.objectContaining({
+        address: "https://api.example.com/v1",
+        need: "address",
+      }),
     ]);
     expect(JSON.stringify(plan)).not.toContain(hidden);
 
@@ -105,6 +116,113 @@ describe("a settings file's plan", () => {
     }
     expect(said).toContain("connections.relay.endpoint");
     expect(said).not.toContain(hidden);
+  });
+
+  test("an MCP server's query is in no file, and does not tell two servers apart", () => {
+    const hidden = randomUUID();
+    const whole = `https://mcp.example.com/mcp?key=${hidden}`;
+    const here = now({
+      lists: new Map([
+        [
+          "mcp_servers",
+          [{ id: "docs", entry: mcp(whole), active: true, need: null }],
+        ],
+      ]),
+    });
+    const document = settingsFileOf(here, DEFINITIONS, () => true);
+    expect(document.mcp_servers).toEqual({
+      docs: mcp("https://mcp.example.com/mcp?"),
+    });
+    for (const url of [
+      "https://mcp.example.com/mcp?",
+      "https://mcp.example.com/mcp?key=other",
+      "https://mcp.example.com/mcp",
+    ]) {
+      const { plan } = planned({ mcp_servers: { docs: mcp(url) } }, here);
+      expect([plan.keep.length, plan.leave]).toEqual([1, []]);
+    }
+  });
+
+  test("an entry is told with what it lets through beyond the defaults", () => {
+    const rules = {
+      methods: ["GET", "POST"],
+      path_patterns: ["^/v1/charges"],
+    };
+    const { plan } = planned(
+      {
+        mcp_servers: {
+          all: {
+            ...mcp("https://a.example.com/mcp"),
+            tool_default: "allow_all",
+            tools: { remove: "allow" },
+          },
+          some: {
+            ...mcp("https://b.example.com/mcp"),
+            tools: { remove: "allow", add: "allow", read: "block" },
+          },
+          none: {
+            ...mcp("https://c.example.com/mcp"),
+            tools: { read: "block" },
+          },
+        },
+        api_connections: {
+          Pay: {
+            hosts: [{ host: "pay.example.com", port: 443 }],
+            fields: [
+              {
+                field_no: 1,
+                env_name: "PAY",
+                placement: "bearer",
+                param_name: null,
+                fake_prefix: "",
+                fake_length: null,
+              },
+            ],
+            ...rules,
+          },
+        },
+        repositories: {
+          inside: repository("https://git.example.com/a/inside.git"),
+          outside: repository("https://git.example.com/a/outside.git"),
+        },
+      },
+      now(),
+      () => true,
+      new Map([
+        ["repositories:inside", { network: "private" }],
+        ["repositories:outside", { network: "public" }],
+      ]),
+    );
+    expect(
+      Object.fromEntries(
+        plan.add.map(({ id, notes, value }) => [id, { notes, value }]),
+      ),
+    ).toEqual({
+      all: { notes: ["all_tools"], value: { allowed_tools: [] } },
+      some: {
+        notes: ["more_tools"],
+        value: { allowed_tools: ["add", "remove"] },
+      },
+      none: { notes: [], value: { allowed_tools: [] } },
+      Pay: { notes: [], value: rules },
+      inside: { notes: ["private_address"], value: undefined },
+      outside: { notes: [], value: undefined },
+    });
+  });
+
+  test("an entry of a list the person may not change is left out", () => {
+    const file = { mcp_servers: { docs: mcp("https://mcp.example.com/mcp") } };
+    for (const [here, allows] of [
+      [now({ holds: () => false }), () => true],
+      [now(), () => false],
+    ] as const) {
+      const { plan, writes } = planned(file, here, allows);
+      expect(plan.add).toEqual([]);
+      expect(plan.leave).toEqual([
+        expect.objectContaining({ id: "docs", reason: "not_allowed" }),
+      ]);
+      expect(writes.lists.get("mcp_servers")).toEqual([]);
+    }
   });
 
   test("an entry turned off here is kept off, and an id with only its key left is taken", () => {
@@ -170,6 +288,18 @@ describe("a settings file's plan", () => {
     expect(planned({ settings: { plain: 5 } }, here).plan.leave).toEqual([
       expect.objectContaining({ id: "plain", reason: "different" }),
     ]);
+  });
+
+  test("the digest changes with a part of the file the plan does not tell", () => {
+    const servers = (default_install: boolean) => ({
+      mcp_servers: {
+        docs: { ...mcp("https://mcp.example.com/mcp"), default_install },
+      },
+    });
+    const { digest: one, ...told } = planned(servers(true)).plan;
+    const { digest: other, ...same } = planned(servers(false)).plan;
+    expect(same).toEqual(told);
+    expect(other).not.toBe(one);
   });
 
   test("the digest changes with the file and with what is here", () => {

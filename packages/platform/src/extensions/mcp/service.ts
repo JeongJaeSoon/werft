@@ -23,6 +23,7 @@ import {
   type UserId,
   WORKSPACE_MCP_OAUTH_FLOW_TTL_SECONDS,
   WORKSPACE_MCP_RESERVED_NAMES,
+  WORKSPACE_MCP_URL_MAX,
   type WorkspaceMcpServer,
   type WorkspaceMcpServerList,
 } from "@werft-ai/contracts";
@@ -75,6 +76,7 @@ import {
   type WorkspaceMcpRemoteDeps,
   WorkspaceMcpRemoteError,
 } from "./remote.ts";
+import { mcpAddressUnfinished, mcpAddressWithQuery } from "./server-shape.ts";
 import {
   personalMcpConnectionViewOf,
   workspaceMcpServerViewOf,
@@ -562,7 +564,21 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
       if (record.network !== "unchecked") {
         throw refused("already_checked", "The server is connected already");
       }
-      const { url, acceptedAuthKinds: kinds } = record;
+      const { url_query } = body;
+      if (url_query === undefined && mcpAddressUnfinished(record.url)) {
+        throw refused(
+          "address_unfinished",
+          "The settings file did not carry what follows the ? of this server's address; send it as url_query, empty when there is none",
+        );
+      }
+      const url =
+        url_query === undefined
+          ? record.url
+          : mcpAddressWithQuery(record.url, url_query);
+      if (url.length > WORKSPACE_MCP_URL_MAX) {
+        throw refused("url_invalid", "The URL is too long");
+      }
+      const { acceptedAuthKinds: kinds } = record;
       const open = record.authKind === "none";
       if (!open && kinds.length === 0) {
         throw refused(
@@ -606,6 +622,7 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
           ...check,
           workspaceId: record.workspaceId,
           serverId: record.id,
+          url,
           oauth: { ...oauth, checked: { network } },
         });
         if (pinned.outcome !== "pinned") {
@@ -628,6 +645,7 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
         ...check,
         workspaceId: record.workspaceId,
         serverId: record.id,
+        url,
         network,
         oauth,
         bearerToken: given,

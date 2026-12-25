@@ -1080,7 +1080,7 @@ export function createPostgresWorkspaceMcpStore(
         }
         await tx
           .update(workspaceMcpServers)
-          .set({ oauth: input.oauth })
+          .set({ url: input.url, oauth: input.oauth })
           .where(eq(workspaceMcpServers.id, server.id));
         const record = await readRecord(tx, ws, server.id, SUBJECT);
         if (record === null) throw new Error("the server is not readable");
@@ -1105,6 +1105,7 @@ export function createPostgresWorkspaceMcpStore(
         await tx
           .update(workspaceMcpServers)
           .set({
+            url: input.url,
             network: input.network,
             oauth: input.oauth,
             ...(bearerToken === null ? {} : { authKind: "bearer" }),

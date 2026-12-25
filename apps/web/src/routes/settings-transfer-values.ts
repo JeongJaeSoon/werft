@@ -211,7 +211,8 @@ function otherText(
 }
 
 type Rules = {
-  readonly kind: "allow" | "block";
+  /** An address's; an API connection only allows. */
+  readonly kind?: "allow" | "block";
   readonly methods: [EgressEntryMethod, ...EgressEntryMethod[]];
   readonly path_patterns: string[];
 };
@@ -226,20 +227,36 @@ export function useLineText() {
   const name = (line: PlanLine): string => {
     if (line.kind === "setting") return settingName(t, line.id);
     if (line.kind === "egress")
-      return t(`settingsTransfer.egress.${(line.value as Rules).kind}`);
+      return t(
+        `settingsTransfer.egress.${(line.value as Rules).kind ?? "allow"}`,
+      );
     return line.id;
   };
-  const value = (line: PlanLine): string => {
-    if (line.kind === "setting") return valueText(line.id, line.value);
-    if (line.kind !== "egress") return line.address ?? "—";
-    const rules = line.value as Rules;
-    return rules.kind === "block"
-      ? (line.address ?? "—")
-      : `${line.address} · ${allowedText(t, {
-          methods: rules.methods.length === ALL_METHODS ? null : rules.methods,
-          path_patterns: rules.path_patterns,
-        })}`;
+  /** What it lets through beside where it points, or null. */
+  const opens = (line: PlanLine): string | null => {
+    if (line.kind === "mcp_server") {
+      const { allowed_tools: tools } = line.value as {
+        readonly allowed_tools: readonly string[];
+      };
+      return tools.length === 0
+        ? null
+        : t("settingsTransfer.value.tools", { tools: tools.join(", ") });
+    }
+    if (line.kind !== "egress" && line.kind !== "api_connection") return null;
+    const { kind, methods, path_patterns } = line.value as Rules;
+    return kind === "block"
+      ? null
+      : allowedText(t, {
+          methods: methods.length === ALL_METHODS ? null : methods,
+          path_patterns,
+        });
   };
+  const value = (line: PlanLine): string =>
+    line.kind === "setting"
+      ? valueText(line.id, line.value)
+      : [line.address ?? "—", opens(line)]
+          .filter((part) => part !== null)
+          .join(" · ");
   /** What is here now; null when the reader may not see it. */
   const now = (line: PlanLine): string | null =>
     line.now === undefined ? null : valueText(line.id, line.now);
@@ -255,6 +272,19 @@ const FIELDS = {
   paths: "settingsTransfer.field.paths",
 } as const satisfies Record<string, MessageKey>;
 
+const REASONS = {
+  same_repository: "settingsTransfer.why.same_repository",
+  missing_ref: "settingsTransfer.why.missing_ref",
+  not_allowed: "settingsTransfer.why.not_allowed",
+  private_address: "settingsTransfer.why.private_address",
+  bad_address: "settingsTransfer.why.bad_address",
+  bad_name: "settingsTransfer.why.bad_name",
+  unknown: "settingsTransfer.why.unknown",
+} as const satisfies Record<
+  Exclude<PlanLeave["reason"], "different">,
+  MessageKey
+>;
+
 /** One of these says the whole reason by itself. */
 const WHOLE = {
   key: "settingsTransfer.why.kept_key",
@@ -265,8 +295,7 @@ const WHOLE = {
 export function whyText(t: Translate, line: PlanLeave): string {
   if (line.reason === "not_allowed" && line.primary_owner)
     return t("settingsTransfer.why.primary_owner");
-  if (line.reason !== "different")
-    return t(`settingsTransfer.why.${line.reason}`);
+  if (line.reason !== "different") return t(REASONS[line.reason]);
   const whole = line.fields.find((field) => own(WHOLE, field));
   if (whole !== undefined) return t(WHOLE[whole as keyof typeof WHOLE]);
   return t("settingsTransfer.why.different", {

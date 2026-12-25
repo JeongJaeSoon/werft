@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { McpServerFile } from "@werft-ai/contracts";
 import {
+  mcpServerNeed,
   type SettingListSection,
   settingsStale,
   WORKSPACE_MCP_WORKSPACE,
@@ -11,6 +12,7 @@ import type { Database } from "../../queries.ts";
 import { workspaceMcpConnections, workspaceMcpServers } from "../../schema.ts";
 import { notDeleted } from "../../soft-delete.ts";
 import { writeSucceededReceipt } from "../../succeeded-receipt.ts";
+import { mcpAddressInReceipt } from "./receipt-addresses.ts";
 import { acceptedOf, inLayerOrder, layersOf } from "./workspace-mcp-records.ts";
 
 const serversIn = (tx: Database, workspaceId: string) =>
@@ -50,12 +52,7 @@ export const mcpServersSection: SettingListSection<Database> = {
         id: row.name,
         entry,
         active: true,
-        need:
-          row.network !== "unchecked"
-            ? null
-            : row.authKind === "none"
-              ? ("check" as const)
-              : ("sign_in" as const),
+        need: row.network === "unchecked" ? mcpServerNeed(entry) : null,
       };
     });
   },
@@ -102,7 +99,7 @@ export const mcpServersSection: SettingListSection<Database> = {
           result: {
             server_id: id,
             name,
-            url: file.url,
+            ...mcpAddressInReceipt(file.url),
             auth_kind: file.auth_kind,
             ...(accepted === null ? {} : { accepted_auth_kinds: accepted }),
             connection_layers: layers,

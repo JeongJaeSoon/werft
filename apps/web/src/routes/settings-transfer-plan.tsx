@@ -154,7 +154,7 @@ export function AddTables({ lines }: { readonly lines: readonly PlanAdd[] }) {
                 cell: (line) => (
                   <>
                     <Text as="span" variant="meta">
-                      {line.address ?? "—"}
+                      {text.value(line)}
                     </Text>
                     <Notes notes={line.notes} />
                   </>

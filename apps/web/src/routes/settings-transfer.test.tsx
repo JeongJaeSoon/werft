@@ -61,20 +61,30 @@ const ADD: Add[] = [
     id: "helpdesk",
     address: "https://git.example.com/ops/helpdesk",
     need: "private_key",
-    last4: "----",
+    notes: ["private_address"],
   }),
   added({
     kind: "mcp_server",
     id: "wiki",
     address: "https://mcp.example.com/mcp",
     need: "sign_in",
+    value: { allowed_tools: [] },
     notes: ["all_tools"],
+  }),
+  added({
+    kind: "mcp_server",
+    id: "tracker",
+    address: "https://tracker.example.com/mcp",
+    need: "address",
+    value: { allowed_tools: ["close_issue", "delete_issue"] },
+    notes: ["more_tools"],
   }),
   added({
     kind: "api_connection",
     id: "exchange-rate",
     address: "api.fx.example.com:443",
     need: "key",
+    value: { methods: ["GET", "DELETE"], path_patterns: ["^/v1/rates"] },
   }),
   added({
     kind: "egress",
@@ -239,6 +249,7 @@ describe("exporting the settings", () => {
     const stays = screen.getByRole("list", { name: "들어가지 않는 것" });
     within(stays).getByText("키, 토큰, 로그인 정보");
     within(stays).getByText(/가져온 설치에서 다시 넣어야 합니다/);
+    within(stays).getByText("MCP 서버 주소의 ? 뒤");
 
     const user = await setupUser();
     await user.click(screen.getByRole("button", { name: "설정 파일 받기" }));
@@ -276,7 +287,7 @@ describe("[보안] importing a settings file", () => {
       ),
     );
     await choose(fileOf(DOCUMENT));
-    const said = await screen.findByText("충돌이 없습니다. 6개를 더합니다.");
+    const said = await screen.findByText("충돌이 없습니다. 7개를 더합니다.");
     // Read first, wherever the keyboard was.
     expect(document.activeElement?.contains(said)).toBe(true);
     expect(imports(api).map((query) => Object.fromEntries(query))).toEqual([
@@ -287,8 +298,8 @@ describe("[보안] importing a settings file", () => {
     ).toEqual(DOCUMENT);
 
     const user = await setupUser();
-    await user.click(screen.getByRole("button", { name: "6개 가져오기" }));
-    await screen.findByText(/^6개를 가져왔습니다/);
+    await user.click(screen.getByRole("button", { name: "7개 가져오기" }));
+    await screen.findByText(/^7개를 가져왔습니다/);
     expect(
       imports(api)
         .slice(1)
@@ -316,6 +327,14 @@ describe("[보안] importing a settings file", () => {
     within(gateway).getByText("사설 주소");
     within(gateway).getByText("키 필요");
     within(line(entries, "helpdesk")).getByText("개인 키 필요");
+    within(line(entries, "helpdesk")).getByText("사설 주소");
+    const tracker = line(entries, "tracker");
+    within(tracker).getByText("기본보다 도구를 더 허용");
+    within(tracker).getByText(/허용한 도구: close_issue, delete_issue$/);
+    within(tracker).getByText("주소의 ? 뒤 필요");
+    within(line(entries, "exchange-rate")).getByText(
+      "api.fx.example.com:443 · GET, DELETE · ^/v1/rates",
+    );
     within(line(entries, "wiki")).getByText("도구 모두 허용");
     within(line(entries, "wiki")).getByText("로그인 필요");
     const settings = screen.getByRole("table", { name: "그 밖의 설정" });
@@ -335,7 +354,7 @@ describe("[보안] importing a settings file", () => {
       routes(() => answered(plan({ leave: LEAVE }), "dry_run")),
     );
     await choose(fileOf(DOCUMENT));
-    await screen.findByText("2개를 빼고 6개를 더합니다.");
+    await screen.findByText("2개를 빼고 7개를 더합니다.");
     const left = screen.getByRole("table", { name: "빼는 것" });
     within(line(left, "docs")).getByText(
       "이 설치의 것과 다름: 주소, 기본 브랜치",
@@ -343,7 +362,7 @@ describe("[보안] importing a settings file", () => {
     const retention = line(left, "감사 기록 보관 기간");
     within(retention).getByText("프라이머리 오너만 바꿀 수 있음");
     within(retention).getByText("파일: 365일 · 지금: 90일");
-    screen.getByRole("button", { name: "6개만 가져오기" });
+    screen.getByRole("button", { name: "7개만 가져오기" });
     // What is here already is apart from both.
     const kept = screen.getByText("이미 있어서 그대로 두는 것 1개");
     expect(kept.closest("details")?.open).toBe(false);
@@ -402,7 +421,7 @@ describe("[보안] importing a settings file", () => {
     await choose(fileOf(DOCUMENT));
     const user = await setupUser();
     await user.click(
-      await screen.findByRole("button", { name: "6개 가져오기" }),
+      await screen.findByRole("button", { name: "7개 가져오기" }),
     );
     await screen.findByText(/바뀌어 아무것도 가져오지 않았습니다/);
     await user.click(screen.getByRole("button", { name: "2개 가져오기" }));
@@ -511,7 +530,7 @@ describe("[보안] importing a settings file", () => {
     await screen.findByText("저장소 서버를 찾지 못했습니다.");
     const user = await setupUser();
     await user.click(screen.getByRole("button", { name: "다시 확인" }));
-    await screen.findByText("충돌이 없습니다. 6개를 더합니다.");
+    await screen.findByText("충돌이 없습니다. 7개를 더합니다.");
   });
 
   test("a file that is no settings file, or too large, is never sent", async () => {
@@ -547,7 +566,7 @@ describe("after an import", () => {
     await user.click(
       await screen.findByRole("button", { name: /개만 가져오기$/ }),
     );
-    await screen.findByText(/^6개를 가져왔습니다/);
+    await screen.findByText(/^7개를 가져왔습니다/);
     return {
       ...rendered,
       user,

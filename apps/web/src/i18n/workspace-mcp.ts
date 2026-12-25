@@ -289,7 +289,13 @@ export const workspaceMcpKo = {
   "workspaceMcp.unchecked.signIn": "로그인 필요",
   "workspaceMcp.unchecked.bearer": "token 필요",
   "workspaceMcp.unchecked.check": "연결 확인 필요",
+  "workspaceMcp.unchecked.address": "주소의 ? 뒤 필요",
   "workspaceMcp.unchecked.toolsUnread": "도구를 아직 읽지 않음",
+  "workspaceMcp.unchecked.addressBody":
+    "설정 파일에는 주소의 ? 뒤가 들어가지 않습니다. 원래 설치의 MCP 서버 화면에서 확인해 넣으세요.",
+  "workspaceMcp.unchecked.query": "주소의 ? 뒤",
+  "workspaceMcp.unchecked.queryHint":
+    "{address} 뒤에 붙습니다. 없으면 비워 두세요.",
   "workspaceMcp.unchecked.bearerBody": "주소를 확인한 뒤 token으로 연결합니다.",
   "workspaceMcp.unchecked.notice":
     "가져온 서버입니다. 연결을 확인하기 전에는 어느 에이전트도 쓰지 않습니다.",
@@ -303,6 +309,8 @@ export const workspaceMcpKo = {
     "이미 연결을 확인한 서버입니다. 화면을 새로 고치세요.",
   "workspaceMcp.error.connection_unchecked":
     "아직 연결을 확인하지 않은 서버입니다. 먼저 연결하세요.",
+  "workspaceMcp.error.address_unfinished":
+    "주소의 ? 뒤가 비어 있는 서버입니다. MCP 서버 화면에서 넣고 연결하세요.",
   "workspaceMcp.error.token_required":
     "이 서버에 연결하려면 token이 필요합니다.",
   "agentWorkspaceMcp.title": "워크스페이스 MCP 서버",
@@ -674,7 +682,13 @@ export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
   "workspaceMcp.unchecked.signIn": "Needs sign-in",
   "workspaceMcp.unchecked.bearer": "Needs a token",
   "workspaceMcp.unchecked.check": "Needs a connection check",
+  "workspaceMcp.unchecked.address": "Needs the address after ?",
   "workspaceMcp.unchecked.toolsUnread": "Tools not read yet",
+  "workspaceMcp.unchecked.addressBody":
+    "A settings file leaves out what follows the ? of an address. Look it up on the MCP server's page on the source installation.",
+  "workspaceMcp.unchecked.query": "Address after ?",
+  "workspaceMcp.unchecked.queryHint":
+    "Added to {address}. Leave it empty if there is none.",
   "workspaceMcp.unchecked.bearerBody":
     "The address is checked, then the server is connected with the token.",
   "workspaceMcp.unchecked.notice":
@@ -689,6 +703,8 @@ export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
     "This server's connection is already checked. Reload the page.",
   "workspaceMcp.error.connection_unchecked":
     "This server's connection is not checked yet. Connect it first.",
+  "workspaceMcp.error.address_unfinished":
+    "This server's address is missing what follows the ?. Enter it on the MCP servers page and connect.",
   "workspaceMcp.error.token_required": "Connecting this server needs a token.",
   "agentWorkspaceMcp.title": "Workspace MCP servers",
   "agentWorkspaceMcp.description":
@@ -1068,7 +1084,13 @@ export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
   "workspaceMcp.unchecked.signIn": "ログインが必要",
   "workspaceMcp.unchecked.bearer": "token が必要",
   "workspaceMcp.unchecked.check": "接続の確認が必要",
+  "workspaceMcp.unchecked.address": "アドレスの ? より後ろが必要",
   "workspaceMcp.unchecked.toolsUnread": "ツールは未読み込み",
+  "workspaceMcp.unchecked.addressBody":
+    "設定ファイルにはアドレスの ? より後ろが入りません。元のインストール環境の MCP サーバー画面で確認して入力してください。",
+  "workspaceMcp.unchecked.query": "アドレスの ? より後ろ",
+  "workspaceMcp.unchecked.queryHint":
+    "{address} の後ろに付きます。なければ空のままにします。",
   "workspaceMcp.unchecked.bearerBody":
     "アドレスを確認してから token で接続します。",
   "workspaceMcp.unchecked.notice":
@@ -1083,6 +1105,8 @@ export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
     "このサーバーの接続はすでに確認されています。ページを再読み込みしてください。",
   "workspaceMcp.error.connection_unchecked":
     "このサーバーの接続はまだ確認されていません。先に接続してください。",
+  "workspaceMcp.error.address_unfinished":
+    "アドレスの ? より後ろが入っていないサーバーです。MCP サーバー画面で入力して接続してください。",
   "workspaceMcp.error.token_required":
     "このサーバーに接続するには token が必要です。",
   "agentWorkspaceMcp.title": "ワークスペースの MCP サーバー",

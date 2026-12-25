@@ -209,7 +209,7 @@ export function fakeRemote(options: FakeRemoteOptions = {}) {
 
   const http: OutboundHttp = async (request) => {
     requests.push(request);
-    const route = routes[`${request.method} ${request.url}`];
+    const route = routes[`${request.method} ${request.url.split("?", 1)[0]}`];
     return answer(route ? route(request) : { status: 404, text: "" });
   };
   return {
@@ -614,6 +614,7 @@ export function memoryWorkspaceMcpStore(
       if (stored.record.network !== "unchecked") {
         return { outcome: "already_checked" };
       }
+      stored.record.url = input.url;
       stored.record.oauth = input.oauth;
       return { outcome: "pinned", record: copy(stored) };
     },
@@ -624,6 +625,7 @@ export function memoryWorkspaceMcpStore(
       if (stored.record.network !== "unchecked") {
         return { outcome: "already_checked" };
       }
+      stored.record.url = input.url;
       stored.record.network = input.network;
       stored.record.oauth = input.oauth;
       if (input.bearerToken !== null) {

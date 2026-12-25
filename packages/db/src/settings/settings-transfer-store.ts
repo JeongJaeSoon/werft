@@ -16,6 +16,7 @@ import {
 } from "../access-control/index.ts";
 import { lockCatalogWrites } from "../github/index.ts";
 import type { Database } from "../queries.ts";
+import { lockInstallationConfig } from "../sessions/index.ts";
 
 const isList = (
   section: SettingSection<Database>,
@@ -80,6 +81,9 @@ export function createPostgresSettingsTransferStore(
     apply(actor, candidates, decide) {
       return db.transaction(async (tx) => {
         await lockCatalogWrites(tx);
+        // Before the workspace's row: an allowed address being added holds
+        // this lock and waits on that row.
+        await lockInstallationConfig(tx);
         const { workspaceId, userId } = actor;
         // Before the workspace's row, as every other settings writer does.
         const role = await lockedRole(tx, workspaceId, userId);

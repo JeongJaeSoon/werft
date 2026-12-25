@@ -23,6 +23,9 @@ export const settingsTransferKo = {
   "settingsTransfer.out.secrets": "키, 토큰, 로그인 정보",
   "settingsTransfer.out.secrets.hint":
     "가져온 설치에서 다시 넣어야 합니다. 모델 연결의 키만 구분할 수 있게 끝 네 자리를 적습니다.",
+  "settingsTransfer.out.query": "MCP 서버 주소의 ? 뒤",
+  "settingsTransfer.out.query.hint":
+    "키가 들어 있을 수 있어 넣지 않습니다. 가져온 설치에서 서버를 연결할 때 넣습니다.",
   "settingsTransfer.out.inactive": "꺼 둔 연결과 뺀 저장소",
   "settingsTransfer.out.rest":
     "에이전트, 팀, 구성원, 스킬, 이 설치의 주소와 앱 연결",
@@ -78,8 +81,10 @@ export const settingsTransferKo = {
   "settingsTransfer.need.private_key": "개인 키 필요",
   "settingsTransfer.need.sign_in": "로그인 필요",
   "settingsTransfer.need.check": "연결 확인 필요",
+  "settingsTransfer.need.address": "주소의 ? 뒤 필요",
   "settingsTransfer.note.private_address": "사설 주소",
   "settingsTransfer.note.all_tools": "도구 모두 허용",
+  "settingsTransfer.note.more_tools": "기본보다 도구를 더 허용",
   "settingsTransfer.note.widens_access": "바깥 접속을 넓힘",
   "settingsTransfer.zero":
     "{connection} 연결의 {models} 사용은 비용이 $0으로 기록됩니다. 파일에 그렇게 정해져 있습니다.",
@@ -177,6 +182,7 @@ export const settingsTransferKo = {
   "settingsTransfer.name.lifetime": "유효 기간: {kind}",
   "settingsTransfer.value.count": "{value}개",
   "settingsTransfer.value.installed": "GitHub App이 닿는 모든 저장소",
+  "settingsTransfer.value.tools": "허용한 도구: {tools}",
 };
 
 export const settingsTransferEn: Record<
@@ -208,6 +214,9 @@ export const settingsTransferEn: Record<
   "settingsTransfer.out.secrets": "Keys, tokens and sign-ins",
   "settingsTransfer.out.secrets.hint":
     "Enter them again on the installation that imports the file. Only a model connection's key keeps its last four characters, to tell it apart.",
+  "settingsTransfer.out.query": "What follows the ? in an MCP server's address",
+  "settingsTransfer.out.query.hint":
+    "It may hold a key. Enter it when you connect the server on the installation that imports the file.",
   "settingsTransfer.out.inactive":
     "Connections turned off and repositories removed",
   "settingsTransfer.out.rest":
@@ -264,8 +273,10 @@ export const settingsTransferEn: Record<
   "settingsTransfer.need.private_key": "Needs a private key",
   "settingsTransfer.need.sign_in": "Needs sign-in",
   "settingsTransfer.need.check": "Needs a connection check",
+  "settingsTransfer.need.address": "Needs the address after ?",
   "settingsTransfer.note.private_address": "Private address",
   "settingsTransfer.note.all_tools": "All tools allowed",
+  "settingsTransfer.note.more_tools": "Allows more tools than the default",
   "settingsTransfer.note.widens_access": "Widens outside access",
   "settingsTransfer.zero":
     "Use of {models} on {connection} is recorded at $0, as the file sets it.",
@@ -372,6 +383,7 @@ export const settingsTransferEn: Record<
   "settingsTransfer.name.lifetime": "Lifetime: {kind}",
   "settingsTransfer.value.count": "{value}",
   "settingsTransfer.value.installed": "Every repository the GitHub App reaches",
+  "settingsTransfer.value.tools": "Allowed tools: {tools}",
 };
 
 export const settingsTransferJa: Record<
@@ -402,6 +414,9 @@ export const settingsTransferJa: Record<
   "settingsTransfer.out.secrets": "キー、トークン、ログイン情報",
   "settingsTransfer.out.secrets.hint":
     "取り込んだインストール環境で入力し直してください。モデル接続のキーだけは、見分けるための末尾4文字を記載します。",
+  "settingsTransfer.out.query": "MCP サーバーのアドレスの ? より後ろ",
+  "settingsTransfer.out.query.hint":
+    "キーが含まれることがあるため入れません。取り込んだインストール環境でサーバーを接続するときに入力します。",
   "settingsTransfer.out.inactive": "オフにした接続と外したリポジトリ",
   "settingsTransfer.out.rest":
     "エージェント、チーム、メンバー、スキル、このインストール環境のアドレスとアプリ連携",
@@ -457,8 +472,10 @@ export const settingsTransferJa: Record<
   "settingsTransfer.need.private_key": "秘密鍵が必要",
   "settingsTransfer.need.sign_in": "ログインが必要",
   "settingsTransfer.need.check": "接続の確認が必要",
+  "settingsTransfer.need.address": "アドレスの ? より後ろが必要",
   "settingsTransfer.note.private_address": "プライベートアドレス",
   "settingsTransfer.note.all_tools": "すべてのツールを許可",
+  "settingsTransfer.note.more_tools": "既定より多くのツールを許可",
   "settingsTransfer.note.widens_access": "外部アクセスが広がる",
   "settingsTransfer.zero":
     "{connection} 接続の {models} の利用は $0 で記録されます。ファイルでそう設定されています。",
@@ -561,4 +578,5 @@ export const settingsTransferJa: Record<
   "settingsTransfer.name.lifetime": "有効期間: {kind}",
   "settingsTransfer.value.count": "{value}件",
   "settingsTransfer.value.installed": "GitHub App が届くすべてのリポジトリ",
+  "settingsTransfer.value.tools": "許可したツール: {tools}",
 };

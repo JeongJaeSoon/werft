@@ -314,6 +314,11 @@ export const connectWorkspaceMcpServerRequestSchema = z
   .object({
     /** As registering: confirms a URL that resolves to a private address. */
     acknowledge_private: z.boolean().optional(),
+    /**
+     * What follows the `?` of the server's address, which no settings file
+     * carries; empty for an address without one.
+     */
+    url_query: z.string().max(WORKSPACE_MCP_URL_MAX).optional(),
     /** The workspace's static token, for a server that takes `bearer`. */
     token: workspaceMcpSecretSchema.optional(),
   })

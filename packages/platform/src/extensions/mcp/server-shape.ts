@@ -48,3 +48,20 @@ export function workspaceMcpServerShapeProblem(
   if (workspaceMcpUrlTextProblem(url) !== null) return "url_invalid";
   return workspaceMcpServerUrlProblem(url);
 }
+
+/**
+ * The address as a settings file carries it. What follows the `?` may be a
+ * key, so a bare `?` stands for it until a person connects the server.
+ */
+export const mcpAddressInFile = (url: string) =>
+  url.includes("?") ? `${url.split("?", 1)[0]}?` : url;
+
+/** Whether the rest of the address is still to be typed in. */
+export const mcpAddressUnfinished = (url: string) => url.endsWith("?");
+
+/** The address with `query` after its `?`, or with neither when empty. */
+export function mcpAddressWithQuery(url: string, query: string): string {
+  const whole = new URL(url);
+  whole.search = query;
+  return whole.href;
+}

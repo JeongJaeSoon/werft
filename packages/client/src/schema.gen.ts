@@ -4663,7 +4663,7 @@ export interface paths {
         put?: never;
         /**
          * Connect an imported MCP server
-         * @description Admins signed in to the console as a person; never an API key. For a server with `unchecked: true`, which an import made and nothing uses yet. It takes the steps of registering: the URL is judged, a private address needs `acknowledge_private: true` (400 `private_address_unacknowledged`), OAuth metadata is discovered, and the tools are read. With `token` (a server that takes `bearer`), or for a server with no credential, the check ends here. A server the workspace signs in to with OAuth comes back still `unchecked` with `oauth` set: continue with `oauth/start` and `oauth/complete`, which read the tools and end the check (`oauth-client` first without dynamic registration). One that takes a token only and got none answers 400 `token_required`. A server that takes no workspace connection ends the check once judged. A failure leaves the server unchecked. A server connected already answers 400 `already_checked`. The first tool reading drops tool choices naming tools the server does not list. Writes a `connect_workspace_mcp_server` receipt, never the token.
+         * @description Admins signed in to the console as a person; never an API key. For a server with `unchecked: true`, which an import made and nothing uses yet. It takes the steps of registering: the URL is judged, a private address needs `acknowledge_private: true` (400 `private_address_unacknowledged`), OAuth metadata is discovered, and the tools are read. A settings file carries no part of an address after `?`: a server whose `url` ends with a bare `?` needs that part as `url_query`, empty when there is none (400 `address_unfinished`), and keeps the whole address once this answers 200. With `token` (a server that takes `bearer`), or for a server with no credential, the check ends here. A server the workspace signs in to with OAuth comes back still `unchecked` with `oauth` set: continue with `oauth/start` and `oauth/complete`, which read the tools and end the check (`oauth-client` first without dynamic registration). One that takes a token only and got none answers 400 `token_required`. A server that takes no workspace connection ends the check once judged. A failure leaves the server unchecked. A server connected already answers 400 `already_checked`. The first tool reading drops tool choices naming tools the server does not list. Writes a `connect_workspace_mcp_server` receipt, never the token.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -18082,7 +18082,7 @@ export interface components {
                 id: string;
                 address: string | null;
                 /** @enum {string} */
-                need: "key" | "private_key" | "sign_in" | "check";
+                need: "key" | "private_key" | "sign_in" | "check" | "address";
             }[];
         };
         ExportSettingsResponse: {
@@ -18111,9 +18111,9 @@ export interface components {
                     address: string | null;
                     value?: unknown;
                     now?: unknown;
-                    need: ("key" | "private_key" | "sign_in" | "check") | null;
+                    need: ("key" | "private_key" | "sign_in" | "check" | "address") | null;
                     last4?: string;
-                    notes: ("private_address" | "all_tools" | "widens_access" | "zero_cost")[];
+                    notes: ("private_address" | "all_tools" | "more_tools" | "widens_access" | "zero_cost")[];
                 }[];
                 keep: {
                     /** @enum {string} */
@@ -22415,6 +22415,7 @@ export interface components {
         };
         ConnectWorkspaceMcpServerRequest: {
             acknowledge_private?: boolean;
+            url_query?: string;
             token?: string;
         };
         PutWorkspaceMcpToolsResponse: {

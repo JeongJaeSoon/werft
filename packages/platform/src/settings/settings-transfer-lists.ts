@@ -22,7 +22,11 @@ import {
   connectionNetworkOf,
   describeConfigError,
 } from "../catalog/index.ts";
-import { workspaceMcpServerShapeProblem } from "../extensions/index.ts";
+import {
+  mcpAddressInFile,
+  mcpAddressUnfinished,
+  workspaceMcpServerShapeProblem,
+} from "../extensions/index.ts";
 import {
   type EgressEntryRules,
   egressEntryRulesOf,
@@ -77,7 +81,13 @@ export type TransferList<E> = {
     added: readonly Held<E>[],
   ): Leave | null;
   need(entry: E): SettingsNeed | null;
-  notes(id: string, entry: E): SettingsPlanAdd["notes"];
+  /** What it opens beyond a new entry's defaults; `network` once judged. */
+  notes(
+    id: string,
+    entry: E,
+    network?: "public" | "private",
+  ): SettingsPlanAdd["notes"];
+  /** What a reader has to see of it beside its address. */
   value?(entry: E): unknown;
 };
 
@@ -189,11 +199,12 @@ const repositories: TransferList<CatalogRepositoryConfig> = {
         catalogOf({ repositories: document.repositories }).repositories,
       ),
     ),
-  file: (held, last4) =>
-    settingsDocumentOf(
-      { connections: {}, repositories: Object.fromEntries(held) },
-      ownLast4("repository", last4),
-    ).repositories,
+  // No last four: a private key file ends the same whichever key it holds.
+  file: (held) =>
+    settingsDocumentOf({
+      connections: {},
+      repositories: Object.fromEntries(held),
+    }).repositories,
   address: (_id, { url }) => shownAddress(url),
   differs: (a, b) =>
     differing({
@@ -216,10 +227,30 @@ const repositories: TransferList<CatalogRepositoryConfig> = {
   },
   need: (entry) =>
     credentialSourceOf(entry) === "stored" ? "private_key" : null,
-  notes: () => [],
+  notes: (_id, _entry, network) =>
+    network === "private" ? ["private_address"] : [],
 };
 
 const sorted = <T>(items: readonly T[]) => [...items].sort();
+
+const withoutQuery = (url: string) => url.split("?", 1)[0];
+
+/** Tools it lets agents call that its default would not. */
+const allowedTools = ({ tool_default, tools }: McpServerFile) =>
+  tool_default === "allow_all"
+    ? []
+    : sorted(Object.keys(tools).filter((name) => tools[name] === "allow"));
+
+/** What a server nobody connected here yet waits for. */
+export const mcpServerNeed = ({
+  url,
+  auth_kind,
+}: Pick<McpServerFile, "url" | "auth_kind">): SettingsNeed =>
+  mcpAddressUnfinished(url)
+    ? "address"
+    : auth_kind === "none"
+      ? "check"
+      : "sign_in";
 
 const mcpServers: TransferList<McpServerFile> = {
   kind: "mcp_server",
@@ -228,16 +259,25 @@ const mcpServers: TransferList<McpServerFile> = {
       recordOf(document.mcp_servers).map(([name, value]) => {
         const path = `mcp_servers.${name}`;
         parsed(mcpServerIdSchema, name, path);
-        return [name, parsed(mcpServerFileSchema, value, path)];
+        const entry = parsed(mcpServerFileSchema, value, path);
+        return [name, { ...entry, url: mcpAddressInFile(entry.url) }];
       }),
     ),
-  file: (held) => Object.fromEntries(sorted([...held])),
+  file: (held) =>
+    Object.fromEntries(
+      sorted([...held]).map(([name, entry]) => [
+        name,
+        { ...entry, url: mcpAddressInFile(entry.url) },
+      ]),
+    ),
   address: (_name, { url }) => shownAddress(url),
+  value: (entry) => ({ allowed_tools: allowedTools(entry) }),
   // Which tools it allows is this installation's own choice, as a
   // connection's models are.
   differs: (a, b) =>
     differing({
-      address: [a.url, b.url],
+      // No file says what follows the `?`, so it cannot tell two apart.
+      address: [withoutQuery(a.url), withoutQuery(b.url)],
       auth: [
         [a.auth_kind, sorted(a.accepted_auth_kinds)],
         [b.auth_kind, sorted(b.accepted_auth_kinds)],
@@ -249,12 +289,13 @@ const mcpServers: TransferList<McpServerFile> = {
       ? null
       : { reason: problem === "name_reserved" ? "bad_name" : "bad_address" };
   },
-  need: ({ auth_kind }) => (auth_kind === "none" ? "check" : "sign_in"),
-  notes: (_name, { url, tool_default }) => [
-    ...(connectionNetworkOf({ endpoint: url }) === "private"
+  need: mcpServerNeed,
+  notes: (_name, entry) => [
+    ...(connectionNetworkOf({ endpoint: entry.url }) === "private"
       ? (["private_address"] as const)
       : []),
-    ...(tool_default === "allow_all" ? (["all_tools"] as const) : []),
+    ...(entry.tool_default === "allow_all" ? (["all_tools"] as const) : []),
+    ...(allowedTools(entry).length > 0 ? (["more_tools"] as const) : []),
   ],
 };
 
@@ -320,6 +361,7 @@ const apiConnections: TransferList<ApiConnectionFile> = {
   // Not even a part of a key is told anywhere, so none is here.
   file: (held) => Object.fromEntries(sorted([...held])),
   address: (_name, entry) => connectionHosts(entry).join(", "),
+  value: ({ methods, path_patterns }) => ({ methods, path_patterns }),
   differs: (a, b) => {
     const fields = (entry: ApiConnectionFile) =>
       entry.fields

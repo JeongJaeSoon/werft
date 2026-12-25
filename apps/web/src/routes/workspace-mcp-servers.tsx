@@ -193,11 +193,7 @@ export function WorkspaceMcpServers() {
         ) : servers.data.items.length === 0 ? (
           <EmptyState framed title={t("workspaceMcp.empty")} />
         ) : (
-          <ServersTable
-            servers={servers.data.items}
-            manages={manages}
-            onOutcome={report}
-          />
+          <ServersTable servers={servers.data.items} onOutcome={report} />
         )}
       </div>
       <RegisterServer
@@ -237,16 +233,14 @@ export type ListedMcpServer = WorkspaceMcpServerList["items"][number];
 
 function ServersTable({
   servers,
-  manages,
   onOutcome,
 }: {
   readonly servers: readonly ListedMcpServer[];
-  readonly manages: boolean;
   readonly onOutcome: (outcome: Outcome | null) => void;
 }) {
   const { t } = useI18n();
   // The column is there only while an imported server waits for someone.
-  const connects = manages && servers.some((server) => server.unchecked);
+  const connects = servers.some((server) => server.unchecked);
   return (
     <TableContainer label={t("workspaceMcp.title")} framed>
       <Table aria-label={t("workspaceMcp.title")} stackOnPhone>

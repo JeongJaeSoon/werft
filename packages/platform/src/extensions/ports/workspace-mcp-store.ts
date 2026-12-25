@@ -380,6 +380,8 @@ export interface WorkspaceMcpServerStore {
     input: ManagerCheck & {
       workspaceId: string;
       serverId: string;
+      /** The address asked, whole: an imported one may lack its query. */
+      url: string;
       oauth: WorkspaceMcpOAuthPin;
     },
   ): Promise<
@@ -395,6 +397,7 @@ export interface WorkspaceMcpServerStore {
     input: ManagerCheck & {
       workspaceId: string;
       serverId: string;
+      url: string;
       network: WorkspaceMcpNetwork;
       oauth: WorkspaceMcpOAuthPin | null;
       /** The token the tools were read with; null when none goes with calls. */
