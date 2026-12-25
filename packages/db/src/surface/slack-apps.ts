@@ -380,6 +380,7 @@ async function appAgentLive(
 /**
  * Destroys the secrets of the agent's own Slack apps in the caller's
  * transaction. The app rows stay, so the app can still be removed from Slack.
+ * One deleted already keeps the bot token its cleanup has yet to revoke.
  */
 export async function destroyAgentSlackAppSecrets(
   tx: Database,
@@ -393,6 +394,7 @@ export async function destroyAgentSlackAppSecrets(
       and(
         eq(slackApps.workspaceId, workspaceId),
         eq(slackApps.agentId, agentId),
+        ne(slackApps.state, "deleted"),
       ),
     )
     .orderBy(slackApps.id)
