@@ -115,14 +115,14 @@ unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
 | 인자 | 설정되는 변수·규칙 |
 | --- | --- |
 | `--console-origin` | 필수. `CONSOLE_ORIGIN`(`https://host[:port]`, 경로·끝 `/` 제외) |
-| `--aws-region`, `--s3-bucket` | S3 필수. `AWS_REGION`, `S3_BUCKET` 및 S3 allowlist 자동 반영 |
+| `--aws-region`, `--s3-bucket` | S3 필수. `AWS_REGION`, `S3_BUCKET` |
 | `--installation-id` | 선택(기본 `test-ops`, `local` 불가, 배포 뒤 변경 불가) |
 | `--settings-document` | 선택(기본 `/etc/werft/settings.json`) |
 | `--api-port`, `--postgres-port` | 선택(`TEST_OPS_API_PORT`, `TEST_OPS_POSTGRES_PORT`) |
 
 `--console-origin`은 브라우저가 여는 콘솔 origin이다. SSH tunnel로 콘솔을 열 때는 `http://127.0.0.1:<터널 포트>`처럼 넣으며, `http`는 `127.0.0.1`·`localhost`·`[::1]`에서만 허용된다. 이 값이 없으면 콘솔에서 GitHub App 생성 버튼이 비활성화되고, Slack 계정 연결·이벤트 URL 계산과 [SSO 로그인](/run-server/self-hosting/sso) 공급자 생성도 할 수 없다.
 
-`init-config`는 `POSTGRES_PASSWORD`와 `POSTGRES_APP_PASSWORD`(각 32자 hex), `EGRESS_AUTHORIZER_TOKEN`(48자 hex), `PLATFORM_SECRET_KEY`(64자 hex)를 무작위로 채우고, `EXECUTION_WORKSPACE_QUOTA=on`과 기본 provider·Git host allowlist를 유지한다. `--aws-region`과 `--s3-bucket`을 주면 `<bucket>.s3.<region>.amazonaws.com:443`(이름에 점이 있는 bucket은 `s3.<region>.amazonaws.com:443`)을 allowlist에 추가하고 private allowlist를 비운다.
+`init-config`는 `POSTGRES_PASSWORD`와 `POSTGRES_APP_PASSWORD`(각 32자 hex), `EGRESS_AUTHORIZER_TOKEN`(48자 hex), `PLATFORM_SECRET_KEY`(64자 hex)를 무작위로 채우고, `EXECUTION_WORKSPACE_QUOTA=on`은 그대로 둔다. `--aws-region`과 `--s3-bucket`을 주면 `AWS_REGION`과 `S3_BUCKET`, 환경에 둔 AWS key를 적는다. S3 주소로 가는 길은 API가 이 값으로 열므로 허용 주소에 따로 넣지 않는다.
 
 `CONSOLE_ORIGIN`과 포트는 첫 `deploy` 전에 정한다. 설치 뒤 값을 바꾸려면 env 파일을 수정한 뒤 `scripts/test-ops.sh start`로 같은 release를 다시 적용한다(번들·checkout 공통, `upgrade` 불필요). `start`는 바뀐 값을 받는 api·scheduler·reconciler·slack·maintenance와 의존 서비스 컨테이너만 다시 만들고 volume과 기록된 release를 유지하며, `start: done`이 나오면 적용된 것이다.
 

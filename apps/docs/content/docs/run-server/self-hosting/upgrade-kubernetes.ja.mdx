@@ -408,6 +408,8 @@ helm -n werft history werft
 helm -n werft rollback werft <revision> --wait --timeout 10m
 ```
 
+`<revision>` には、`helm history` で `APP VERSION` が戻す先の版（例: `v0.6.18`）で、`STATUS` が `superseded` の revision のうち最後のものを入れます。すぐ前の revision は選びません。上の手順どおりにアップグレードすると、egress proxy、制御系、worker を順に入れ替え、新しい版の revision が 3 つできます。すぐ前のものは制御系がすでに新しい版なので、そこへ戻しても元に戻りません。手順 `3` の `upgrade-check.ts` も、この revision の値で実行します。
+
 ロールバックでは migrate hook が走らず DB は新 schema のまま残ります。[実行前ゲート](/run-server/self-hosting/upgrade-compose#실행-전-게이트)のロールバック下限と手順 `3` の手動 `upgrade-check.ts` 結果を確認した後にのみ戻してください。エージェントがほかのチャンネルを一度でも読んだ後(会話でも見回りでも)は、`v0.6.18` より前の版に戻さないでください。ロールフォワードを優先します。
 
 ## 旧 worker イメージの削除 [#옛-worker-이미지-지우기]
