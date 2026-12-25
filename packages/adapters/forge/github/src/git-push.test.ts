@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { chmod, mkdtemp, truncate, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { chmod, mkdtemp, rm, truncate, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { inProcessPushScanner } from "@werft-ai/platform/testing/push-scan";
 import { runTestGit, writePushedPack } from "@werft-ai/testkit/git-http";
 import {
@@ -287,6 +288,21 @@ describe("a tag", () => {
     expect((await own.push({ ref: "refs/tags/v2" })).result).toMatchObject({
       refusal: "secret_found",
       files: [`a.ts:1 (test-secret, commit ${await own.short("HEAD")})`],
+    });
+  }, 30_000);
+
+  test("does not go when its message is too long to be read whole", async () => {
+    const own = await repository();
+    const message = join(
+      await mkdtemp(join(tmpdir(), "tag-message-")),
+      "message",
+    );
+    await writeFile(message, `${"x".repeat(99)}\n`.repeat(350_000));
+    await own.git(...AS, "tag", "-a", "long", "-F", message);
+    await rm(dirname(message), { recursive: true });
+    const ref = "refs/tags/long";
+    expect((await own.push({ ref, object: ref })).result).toMatchObject({
+      status: "refused",
     });
   }, 30_000);
 });
