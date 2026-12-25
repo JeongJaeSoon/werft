@@ -10,6 +10,17 @@ export const CHANNEL_READ_METHOD_VALUES = ["history", "search"] as const;
 export type ChannelReadMethod = (typeof CHANNEL_READ_METHOD_VALUES)[number];
 
 /**
+ * Why what a turn read was not used after all. The turn did read it: whatever
+ * asks whether one read a channel counts every one of these.
+ */
+export const CHANNEL_READ_WITHHELD_VALUES = [
+  // No longer the answer's readers' to see as it was to go out.
+  "withheld",
+  // A search found it too long before its answer could go out.
+  "answer_late",
+] as const;
+
+/**
  * Why a channel was not read, or what was read of it went no further.
  * `not_found` and `private_elsewhere` say nothing of whether the channel
  * exists, and are kept with no channel.
@@ -36,10 +47,7 @@ export const CHANNEL_READ_REFUSAL_VALUES = [
   // has none, or no longer.
   "search_call_again",
   "search_rate_limited",
-  // Read, but no longer the answer's readers' to see as it was to go out.
-  "withheld",
-  // Read, but a search found it too long before its answer could go out.
-  "answer_late",
+  ...CHANNEL_READ_WITHHELD_VALUES,
 ] as const;
 export type ChannelReadRefusal = (typeof CHANNEL_READ_REFUSAL_VALUES)[number];
 

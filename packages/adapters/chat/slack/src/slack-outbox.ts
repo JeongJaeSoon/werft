@@ -25,6 +25,7 @@ import {
   OUTSIDERS_UNCONFIRMED_CODE,
   SURFACE_OUTBOX_KIND_TABLE,
   type SurfaceChannelLifecycle,
+  surfaceOutboxLook,
   surfaceToldKey,
 } from "@werft-ai/platform";
 import {
@@ -347,12 +348,20 @@ export async function drainSlackOutbox(deps: {
   // What a turn read of other channels, and how long ago it searched, is
   // judged once more as its words are about to be posted. Refused, they are
   // not posted and the thread is told so instead, once; null lets the row go.
+  // A line of the server's own holds none of the turn's words, though it has
+  // the turn's id and may have its answer's key: it goes however late.
   const channelReadHeld = async (
     input: RowDeliveryInput,
   ): Promise<DeliveryOutcome | null> => {
     const { row } = input;
     const turnId = row.conversationTurnId ?? null;
-    if (deps.channelReads === undefined || turnId === null) return null;
+    if (
+      deps.channelReads === undefined ||
+      turnId === null ||
+      surfaceOutboxLook(row) === "notice"
+    ) {
+      return null;
+    }
     let instead: Awaited<ReturnType<ChannelReadGate["recheck"]>>;
     try {
       instead = await deps.channelReads.recheck(turnId);

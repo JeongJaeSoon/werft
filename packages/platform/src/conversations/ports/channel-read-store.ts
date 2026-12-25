@@ -1,4 +1,5 @@
 import type {
+  CHANNEL_READ_WITHHELD_VALUES,
   ChannelReadMethod,
   ChannelReadRefusal,
   ConversationId,
@@ -40,10 +41,7 @@ export type TurnChannelRead = {
 };
 
 /** Why what a turn read is not used after all. */
-export type ChannelReadWithheld = Extract<
-  ChannelReadRefusal,
-  "withheld" | "answer_late"
->;
+export type ChannelReadWithheld = (typeof CHANNEL_READ_WITHHELD_VALUES)[number];
 
 /** A channel whose posts a turn holds. */
 export type HeldChannelRead = {

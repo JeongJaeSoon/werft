@@ -20,6 +20,7 @@ import type { Database } from "../queries.ts";
 import { expireRoutineProposalOf } from "../routines/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { conversationTurnLocale } from "../surface/index.ts";
+import { wasRead } from "./input-texts.ts";
 import {
   type ToolTurnRow,
   toolTurnColumns,
@@ -308,7 +309,7 @@ export function createPostgresChannelReadStore(db: Database): ChannelReadStore {
             (extract(epoch FROM now() - read_at) * 1000)::float8 AS age_ms
           FROM conversation_turn_channel_reads
           WHERE turn_id = ${turnId}::uuid
-            AND (refused IS NULL OR refused IN ('withheld', 'answer_late'))`),
+            AND ${wasRead(sql`refused`)}`),
       );
       return (
         rows.find((row) => row.refused !== null)?.refused ??
