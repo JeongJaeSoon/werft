@@ -385,7 +385,7 @@ export interface paths {
         };
         /**
          * List or export the workspace's audit log
-         * @description Lists the caller's workspace's access decisions (`kind: decision`: who tried what, and whether it was allowed or why it was refused) and command receipts (`kind: receipt`: what was changed), newest first by `at`, `kind` and `id`. Rows of one request share `request_id`, the `X-Request-Id` of that request. Only rows inside the workspace's retention window (`audit_retention_days`) are listed, from both sources; `retention_start` is its start, and an earlier `from` reads as it. A receipt's `result` and `error` are not listed, except the server and tool of an MCP call (`mcp`), the names before and after a workspace's rename (`renamed`) and, for an admin's revoke of a member's personal key, the key's name and the reason (`key_revocation`): read the rest with GET /v1/receipts/{id}. Pass `next_cursor` back as `cursor` for the next page; it is null on the last one.
+         * @description Lists the caller's workspace's access decisions (`kind: decision`: who tried what, and whether it was allowed or why it was refused) and command receipts (`kind: receipt`: what was changed), newest first by `at`, `kind` and `id`. Rows of one request share `request_id`, the `X-Request-Id` of that request. Only rows inside the workspace's retention window (`audit_retention_days`) are listed, from both sources; `retention_start` is its start, and an earlier `from` reads as it. A receipt's `result` and `error` are not listed, except the server and tool of an MCP call (`mcp`), the names before and after a workspace's rename (`renamed`) and, for an admin's revoke of a member's personal key, the key's name and the reason (`key_revocation`): read the rest with GET /v1/receipts/{id}. A name is given only to a reader who may see what it names: a routine's to those who see its agent, a key's to its owner and to those who manage members; to anyone else it is null. Pass `next_cursor` back as `cursor` for the next page; it is null on the last one.
          *
          *     With `Accept: application/x-ndjson` the same filters stream every matching row, one JSON object per line and `limit` ignored, starting after `cursor` when one is sent. Each row also carries `cursor`, its own position. The export reads page by page to the last matching row, however many there are. The last line is `{"kind":"end","rows":N}`; a stream without it was cut short (the reader signed out or lost access, storage failed, or the client stopped reading) and resumes with the `cursor` of the last row received. One export per workspace runs at a time in each API process; another waits its turn instead of being refused, and until then its stream carries only `{"kind":"waiting","ahead":N}` lines, N being how many exports go first, again each time that changes and every 15 seconds.
          *
@@ -4728,7 +4728,7 @@ export interface paths {
         get?: never;
         /**
          * Set which of a workspace MCP server's tools agents may call
-         * @description Admins signed in to the console as a person; never an API key. `tool_default` is what a tool no admin chose for gets: `read_only` lets only the tools the server marks `readOnlyHint: true` (a tool that says nothing counts as one that writes), `allow_all` every tool. A server registered from this release starts `read_only`; one registered before keeps `allow_all`. `tool_choices` replaces every admin word, `allow` or `block` by tool name, and a word wins over the default; a tool the server lists later follows the default. Every name must be one of the tools last read (400 `tool_unknown`). A tool blocked now is refused at a running session's next `tools/call` (`tool_not_allowed`); a tool allowed now reaches a session that starts after the save at once and a session already running from its next turn. Writes a `set_workspace_mcp_tools` receipt with the default and the words before and after; `receipt_id` is null when nothing changed.
+         * @description Admins signed in to the console as a person; never an API key. `tool_default` is what a tool no admin chose for gets: `read_only` lets only the tools the server marks `readOnlyHint: true` (a tool that says nothing counts as one that writes), `allow_all` every tool. A server registered from this release starts `read_only`; one registered before keeps `allow_all`. `tool_choices` replaces every admin word for the tools last read, `allow` or `block` by tool name, and a word wins over the default; a tool the server lists later follows the default. Every name must be one of the tools last read (400 `tool_unknown`); of the words for tools the server no longer lists, a `block` stays and an `allow` goes, unless the workspace is not connected to the server or its list was not read to the end.Send what you last read as `expected_tool_default` and `expected_tool_choices`: if someone else saved since, the call answers 412 `VERSION_MISMATCH` and changes nothing. A tool blocked now is refused at a running session's next `tools/call` (`tool_not_allowed`); a tool allowed now reaches a session that starts after the save at once and a session already running from its next turn. Writes a `set_workspace_mcp_tools` receipt with the default and the words before and after, and in `dropped_allows` the tools whose `allow` went that way; `receipt_id` is null when nothing changed.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -4772,7 +4772,7 @@ export interface paths {
         get?: never;
         /**
          * Set whose connections a workspace MCP server takes
-         * @description Admins signed in to the console as a person; never an API key. `connection_layers` names `workspace`, `agent`, `user` (a person's own) or several of them, and replaces what the server took; a server takes all three until this is set, whatever kinds of sign-in it takes. A layer turned off keeps no connection: its connections and their secrets are deleted, and an OAuth sign-in is revoked at the authorization server (best effort). A request that would disconnect someone answers 400 `connections_would_disconnect` with their number in `details.connections` and changes nothing until it is sent again with `acknowledge_disconnects: true`. With the `workspace` layer off, putting a token in for the workspace and starting its sign-in answer 400 `layer_off`. A server that takes no credential answers 400 `no_credential`, one of an `auth_kind` this release does not know 400 `auth_kind_unsupported`. Writes a `set_workspace_mcp_connection_layers` receipt with the layers before and after and the number disconnected; `receipt_id` is null when nothing changed.
+         * @description Admins signed in to the console as a person; never an API key. `connection_layers` names `workspace`, `agent`, `user` (a person's own) or several of them, and replaces what the server took; a server takes all three until this is set, whatever kinds of sign-in it takes. Send what you last read as `expected_connection_layers`: if someone else saved since, the call answers 412 `VERSION_MISMATCH` and changes nothing. A layer turned off keeps no connection: its connections and their secrets are deleted, and an OAuth sign-in is revoked at the authorization server (best effort). A request that would disconnect someone answers 400 `connections_would_disconnect` with their number in `details.connections` and changes nothing until it is sent again with `acknowledge_disconnects: true`. With the `workspace` layer off, putting a token in for the workspace and starting its sign-in answer 400 `layer_off`. A server that takes no credential answers 400 `no_credential`, one of an `auth_kind` this release does not know 400 `auth_kind_unsupported`. Writes a `set_workspace_mcp_connection_layers` receipt with the layers before and after and the number disconnected; `receipt_id` is null when nothing changed.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -4794,7 +4794,7 @@ export interface paths {
         get?: never;
         /**
          * Set the kinds of sign-in a workspace MCP server takes
-         * @description Admins signed in to the console as a person; never an API key. `accepted_auth_kinds` names `bearer` (a static token), `oauth` (a sign-in) or both, and replaces what the server took. Whose connection it is and how it signs in are apart: a connection signs in with one of these kinds, chosen when it is made, and one subject has one connection to a server. The server's `auth_kind` stays the kind of the workspace's own connection, and moves when the workspace puts in a token on a server it signed in to, or signs in to one it had a token for; the other credential is deleted then, and a replaced sign-in is revoked at the authorization server (best effort). Adding `oauth` to a server registered with a token reads its OAuth metadata as registration does and pins it; when that cannot be read the request is refused and the server takes what it took. Taking a kind out disconnects every connection made with it, the workspace's and any other: such a request answers 400 `connections_would_disconnect` with their number in `details.connections` and changes nothing until it is sent again with `acknowledge_disconnects: true`. Where the kind taken out was the workspace's, `auth_kind` moves to the kind that stays and the server waits for a connection. A server that takes no credential answers 400 `no_credential`, one of an `auth_kind` this release does not know 400 `auth_kind_unsupported`. Writes a `set_workspace_mcp_accepted_auth_kinds` receipt with the kinds before and after and the number disconnected; `receipt_id` is null when nothing changed.
+         * @description Admins signed in to the console as a person; never an API key. `accepted_auth_kinds` names `bearer` (a static token), `oauth` (a sign-in) or both, and replaces what the server took. Send what you last read as `expected_accepted_auth_kinds`: if someone else saved since, the call answers 412 `VERSION_MISMATCH` and changes nothing. Whose connection it is and how it signs in are apart: a connection signs in with one of these kinds, chosen when it is made, and one subject has one connection to a server. The server's `auth_kind` stays the kind of the workspace's own connection, and moves when the workspace puts in a token on a server it signed in to, or signs in to one it had a token for; the other credential is deleted then, and a replaced sign-in is revoked at the authorization server (best effort). Adding `oauth` to a server registered with a token reads its OAuth metadata as registration does and pins it; when that cannot be read the request is refused and the server takes what it took. Taking a kind out disconnects every connection made with it, the workspace's and any other: such a request answers 400 `connections_would_disconnect` with their number in `details.connections` and changes nothing until it is sent again with `acknowledge_disconnects: true`. Where the kind taken out was the workspace's, `auth_kind` moves to the kind that stays and the server waits for a connection. A server that takes no credential answers 400 `no_credential`, one of an `auth_kind` this release does not know 400 `auth_kind_unsupported`. Writes a `set_workspace_mcp_accepted_auth_kinds` receipt with the kinds before and after and the number disconnected; `receipt_id` is null when nothing changed.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -6642,7 +6642,7 @@ export interface paths {
         get?: never;
         /**
          * Block tools of a workspace MCP server for the agent
-         * @description `tool_choices` names the tools of the server the agent may not call afterwards, each as `block`; every other tool follows the workspace's rules. An agent narrows those rules only: `allow` is refused with 400 `agent_cannot_allow`, so a tool the workspace blocks stays blocked. Every name must be one of the server's tools last read (400 `tool_unknown`); a server not in the workspace answers 404. It makes no new settings version: a session that starts after the save leaves the tools out, and a running session's next call of one is refused (`tool_not_allowed`). Writes a `set_agent_workspace_mcp_tools` receipt with the blocked names before and after; `receipt_id` is null when nothing changed. Agent managers with a web session only; API keys are refused.
+         * @description `tool_choices` names the tools of the server the agent may not call afterwards, each as `block`; every other tool the server lists follows the workspace's rules. An agent narrows those rules only: `allow` is refused with 400 `agent_cannot_allow`, so a tool the workspace blocks stays blocked. Every name must be one of the server's tools last read (400 `tool_unknown`), and a block of a tool the server no longer lists stays; a server not in the workspace answers 404. Send what you last read as `expected_tool_choices`: if someone else saved since, the call answers 412 `VERSION_MISMATCH` and changes nothing. It makes no new settings version: a session that starts after the save leaves the tools out, and a running session's next call of one is refused (`tool_not_allowed`). Writes a `set_agent_workspace_mcp_tools` receipt with the blocked names before and after; `receipt_id` is null when nothing changed. Agent managers with a web session only; API keys are refused.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -8569,7 +8569,7 @@ export interface paths {
          *     - `delete_slack_app`: `{slack_app_id, app_id, kind, agent_id, closed, bot_token_unreadable, slack_cleanup}`: a Slack app deleted through the API, by the receipt's `actor`. `closed` counts what the delete closed in Werft (`installations`, `identities`, `bindings`, `outbox` messages cancelled as `app_deleted`, `buffered` messages dropped); `bot_token_unreadable` is true when the stored bot token did not open on this server (another master key, or a damaged stored value), so it was dropped without being revoked in Slack (a receipt written before this field lacks it, and so does the `slack_cleanup` object inside such a receipt); `slack_cleanup` is null until Slack's side was tried, then `{outcome, failed_steps, message, bot_token_unreadable}` as the delete answered. No token is in it.
          *     - `resolve_unknown_budget`: `{call_id, call_kind, session_id, agent_id, conversation_turn_id, account_id, owner_kind, owner_id, period_start, resolution, reason, held_cost_usd, held_tokens, charged_cost_usd, charged_tokens, unknown_at, run_id, by}`, written by the `budget-unknown.ts` server command (`by` `operator_cli`, no `actor`; one an earlier release wrote names the admin the command was given) for each budget reservation of unknown end it resolves, or by the reconciler (`by` `reconciler`, no `actor`) for one whose turn ended and whose call can no longer run; `resolution` is `spent` (charged at what it held), `refunded` (charged nothing, with its `reason`) or `estimated` (the reconciler's: charged at what it held), and `target_ref` is the account's owner (a person, or a team) or, with no account, the workspace.
          *
-         *     Any credential of the same owner can read a receipt, except that a receipt about a session needs that session to be visible to the caller, and one that changed an agent's settings (`target_ref.resource` an agent or one of its Slack bindings, other than a refused `create_session`) is read only by those who read the agent's settings, signed in: its workspace's admins, its admins and the live members of its managing team. Anyone else gets 403, and so does every API key, their personal keys included. The agent's budget in the `result` of `create_agent` (`monthly_budget_usd`) and `set_agent_budget_limit` (`from`, `to`) is there only for those who may read that budget: the workspace's admins and the agent's. A receipt that names an agent or settings of one (`agent_id`, `agent_ids`, `release_id`, `agent_release_id`, or the agent as `target_ref` or `actor.agent_id`) is shown only with those ids to a reader who may use that agent (`GET /v1/usable-agents`); for anyone else a private agent's ids are left out (a list loses them, a single field is `null`) and a receipt whose target is that agent or any of its settings answers 404, as a receipt that does not exist does. It changes nothing.
+         *     Any credential of the same owner can read a receipt, except that a receipt about a session needs that session to be visible to the caller, and one that changed an agent's settings (`target_ref.resource` an agent or one of its Slack bindings, other than a refused `create_session`) is read only by those who read the agent's settings, signed in: its workspace's admins, its admins and the live members of its managing team. Anyone else gets 403, and so does every API key, their personal keys included. The agent's budget in the `result` of `create_agent` (`monthly_budget_usd`) and `set_agent_budget_limit` (`from`, `to`) is there only for those who may read that budget: the workspace's admins and the agent's. A receipt that names an agent or settings of one (`agent_id`, `agent_ids`, `release_id`, `agent_release_id`, or the agent as `target_ref` or `actor.agent_id`) is shown only with those ids to a reader who may use that agent (`GET /v1/usable-agents`); for anyone else a private agent's ids are left out (a list loses them, a single field is `null`) and a receipt whose target is that agent or any of its settings answers 404, as a receipt that does not exist does. So does one on a person's API key (`create_api_key`, `revoke_api_key`) to anyone but its owner and those who manage members, and one on a workspace's API connection has a null `name` and `hosts` for who does not manage the connections. It changes nothing.
          *
          *     **Scope:** `sessions:read` (API key or cookie session).
          */
@@ -14740,7 +14740,7 @@ export interface components {
                 };
                 /** @description A decision's action, or a receipt's operation. */
                 action: string;
-                /** @description What the row is about: a decision's resource, or what a receipt's `target_ref` names (`session`, a resource kind, or `user`). No `id` for who is not told of its agent. */
+                /** @description What the row is about: a decision's resource, or what a receipt's `target_ref` names (`session`, a resource kind, or `user`). No `id` for who is not told of its agent, or may not list the member's key it is. */
                 target: {
                     kind: string;
                     id: string | null;
@@ -14767,12 +14767,11 @@ export interface components {
                 } | null;
                 /** @description Only on a `call_mcp` or `request_push` receipt of a routine's work, a turn its run asked for or the agent's own turn after it: the routine, so a screen reads "routine, agent" whoever else the row names. The agent is `actor.agent_id`. Absent from a server older than the field, from a turn a person sent directly, and from the agent's own turn after a person's word. */
                 routine?: {
-                    /** Format: uuid */
-                    id: string;
-                    /** @description The routine's name now; null when the routine no longer exists, which leaves its `id` alone. */
+                    id: string | null;
+                    /** @description The routine's name now. Null when the routine no longer exists, which leaves its `id` alone, and, with no `id` either, for who is not told of its agent. */
                     name: string | null;
                 };
-                /** @description Only on the `revoke_api_key` receipt of an admin revoking a member's key: the key's name and the reason given. */
+                /** @description Only on the `revoke_api_key` receipt of an admin revoking a member's key: the key's name and the reason given. The name is null for a key without one and, with no `target.id` either, for who may not list that member's keys. */
                 key_revocation?: {
                     name: string | null;
                     reason: string;
@@ -14842,7 +14841,7 @@ export interface components {
             };
             /** @description A decision's action, or a receipt's operation. */
             action: string;
-            /** @description What the row is about: a decision's resource, or what a receipt's `target_ref` names (`session`, a resource kind, or `user`). No `id` for who is not told of its agent. */
+            /** @description What the row is about: a decision's resource, or what a receipt's `target_ref` names (`session`, a resource kind, or `user`). No `id` for who is not told of its agent, or may not list the member's key it is. */
             target: {
                 kind: string;
                 id: string | null;
@@ -14869,12 +14868,11 @@ export interface components {
             } | null;
             /** @description Only on a `call_mcp` or `request_push` receipt of a routine's work, a turn its run asked for or the agent's own turn after it: the routine, so a screen reads "routine, agent" whoever else the row names. The agent is `actor.agent_id`. Absent from a server older than the field, from a turn a person sent directly, and from the agent's own turn after a person's word. */
             routine?: {
-                /** Format: uuid */
-                id: string;
-                /** @description The routine's name now; null when the routine no longer exists, which leaves its `id` alone. */
+                id: string | null;
+                /** @description The routine's name now. Null when the routine no longer exists, which leaves its `id` alone, and, with no `id` either, for who is not told of its agent. */
                 name: string | null;
             };
-            /** @description Only on the `revoke_api_key` receipt of an admin revoking a member's key: the key's name and the reason given. */
+            /** @description Only on the `revoke_api_key` receipt of an admin revoking a member's key: the key's name and the reason given. The name is null for a key without one and, with no `target.id` either, for who may not list that member's keys. */
             key_revocation?: {
                 name: string | null;
                 reason: string;
@@ -22482,6 +22480,10 @@ export interface components {
             tool_choices: {
                 [key: string]: "allow" | "block";
             };
+            /** @description The tools blocked for the agent, each as `block`, as last read. Nothing changes when it is another by now. */
+            expected_tool_choices: {
+                [key: string]: "allow" | "block";
+            };
         };
         PutAgentWorkspaceMcpToolsResponse: {
             servers: components["schemas"]["AgentWorkspaceMcpServerList"];
@@ -22491,6 +22493,15 @@ export interface components {
             /** @enum {string} */
             tool_default: "allow_all" | "read_only";
             tool_choices: {
+                [key: string]: "allow" | "block";
+            };
+            /**
+             * @description The server's `tool_default` as last read. Nothing changes when it is another by now.
+             * @enum {string}
+             */
+            expected_tool_default: "allow_all" | "read_only";
+            /** @description The admins' words by tool name as last read. Nothing changes when it is another by now. */
+            expected_tool_choices: {
                 [key: string]: "allow" | "block";
             };
         };
@@ -22507,10 +22518,14 @@ export interface components {
         };
         PutWorkspaceMcpAcceptedAuthKindsRequest: {
             accepted_auth_kinds: ("oauth" | "bearer")[];
+            /** @description The server's `accepted_auth_kinds` as last read. Nothing changes when it is another by now. */
+            expected_accepted_auth_kinds: ("oauth" | "bearer")[];
             acknowledge_disconnects?: boolean;
         };
         PutWorkspaceMcpConnectionLayersRequest: {
             connection_layers: ("workspace" | "agent" | "user")[];
+            /** @description The server's `connection_layers` as last read. Nothing changes when it is another by now. */
+            expected_connection_layers: ("workspace" | "agent" | "user")[];
             acknowledge_disconnects?: boolean;
         };
         PutWorkspaceMcpAcceptedAuthKindsResponse: {
@@ -57123,7 +57138,9 @@ export interface operations {
                  *       "tool_default": "read_only",
                  *       "tool_choices": {
                  *         "close_issue": "allow"
-                 *       }
+                 *       },
+                 *       "expected_tool_default": "read_only",
+                 *       "expected_tool_choices": {}
                  *     }
                  */
                 "application/json": components["schemas"]["PutWorkspaceMcpToolsRequest"];
@@ -57272,6 +57289,21 @@ export interface operations {
                         error?: {
                             /** @enum {string} */
                             code?: "REQUEST_TIMEOUT";
+                        };
+                    };
+                };
+            };
+            /** @description - `VERSION_MISMATCH`: `If-Match` names another version than the current one. Read it again and retry. */
+            412: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "VERSION_MISMATCH";
                         };
                     };
                 };
@@ -57534,6 +57566,11 @@ export interface operations {
                  *       "connection_layers": [
                  *         "workspace",
                  *         "agent"
+                 *       ],
+                 *       "expected_connection_layers": [
+                 *         "workspace",
+                 *         "agent",
+                 *         "user"
                  *       ]
                  *     }
                  */
@@ -57692,6 +57729,21 @@ export interface operations {
                     };
                 };
             };
+            /** @description - `VERSION_MISMATCH`: `If-Match` names another version than the current one. Read it again and retry. */
+            412: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "VERSION_MISMATCH";
+                        };
+                    };
+                };
+            };
             /** @description - `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
             413: {
                 headers: {
@@ -57746,6 +57798,9 @@ export interface operations {
                  *       "accepted_auth_kinds": [
                  *         "bearer",
                  *         "oauth"
+                 *       ],
+                 *       "expected_accepted_auth_kinds": [
+                 *         "bearer"
                  *       ]
                  *     }
                  */
@@ -57897,6 +57952,21 @@ export interface operations {
                         error?: {
                             /** @enum {string} */
                             code?: "REQUEST_TIMEOUT";
+                        };
+                    };
+                };
+            };
+            /** @description - `VERSION_MISMATCH`: `If-Match` names another version than the current one. Read it again and retry. */
+            412: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "VERSION_MISMATCH";
                         };
                     };
                 };
@@ -71929,7 +71999,8 @@ export interface operations {
                  * @example {
                  *       "tool_choices": {
                  *         "search_issues": "block"
-                 *       }
+                 *       },
+                 *       "expected_tool_choices": {}
                  *     }
                  */
                 "application/json": components["schemas"]["PutAgentWorkspaceMcpToolsRequest"];
@@ -72066,6 +72137,21 @@ export interface operations {
                         error?: {
                             /** @enum {string} */
                             code?: "REQUEST_TIMEOUT";
+                        };
+                    };
+                };
+            };
+            /** @description - `VERSION_MISMATCH`: `If-Match` names another version than the current one. Read it again and retry. */
+            412: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "VERSION_MISMATCH";
                         };
                     };
                 };
