@@ -358,7 +358,17 @@ describe("a push is not sent when a commit in it holds a secret", () => {
 
     const mode = await repository({ ".env.prod": "PORT=1\n" });
     await mode.git("update-index", "--chmod=+x", ".env.prod");
-    await mode.git("commit", "--quiet", "-m", "mode");
+    // Not `commit`, whose `add` would take the mode back from the disk.
+    await mode.git(
+      "-c",
+      "user.name=testkit",
+      "-c",
+      "user.email=testkit@example.test",
+      "commit",
+      "--quiet",
+      "-m",
+      "mode",
+    );
     expect((await mode.push()).result).toEqual(
       found(`.env.prod (secret file name, commit ${await mode.short("HEAD")})`),
     );
