@@ -219,6 +219,45 @@ The console calls [`GET /v1/watches`](/reference/http-api/agents/listWatches) an
 
 The worker of a session that waits for CI stays up to 30 minutes past its usual idle time, so the work carries on with everything still installed. It leaves at once when another session needs its slot. A worker that waits for a review or a merge leaves as usual.
 
+## Hand work to another agent [#handoffs]
+
+Ask, for example, "get the third-quarter numbers from the finance agent and write them up", and the agent hands part of the work to another agent in the same workspace and ends its turn. The other agent works in a new session and returns an answer. When the answer is back, the agent that handed the work over starts a new turn in the same session or Slack thread and goes on from there. There is nothing to turn on.
+
+- When it handed work to several agents, it carries on once, after all of them are done.
+- When an agent asks something back or says it cannot do the work, the one that handed it over carries on at once, without waiting for the rest.
+- The other agent gets only the request the first agent wrote. The earlier conversation, files, connections, secret values and memory are not passed on. It does not use its own memory for this work either.
+
+### When work can be handed over
+
+| Can be handed over | Cannot be handed over |
+|---|---|
+| A turn asked for by a member who linked their Werft account | Work started by a routine, a Slack bot, or an API key, personal keys included |
+| A turn that carries on because handed work came back, when a member asked for the work in the first place | A turn that carries on because a [wait](#waits) ended or a set time came |
+| Sessions, Slack channels only your organization uses, and Slack direct messages with the agent | Channels shared with another organization, channels where that could not be confirmed, and one-to-one web conversations |
+| | Work that another agent handed over |
+
+A turn that read [posts in other channels](/integrations/slack-use#other-channels) can hand work over only when what it read may be told where it answers. When work cannot be handed over, the agent gets the reason and does what it can itself.
+
+### Permissions and cost
+
+- **Permissions**: Handed work runs with the permissions of the person who first asked. It cannot go to an agent that person cannot use, and the agent does not see such agents in its list. The server checks again before every turn and ends the work if the person has lost access.
+- **Connections**: The other agent works with the repositories and MCP servers connected to it.
+- **Approvals**: Only the person who first asked can answer an approval request in handed work. They are told by Slack direct message. If they have no linked Slack account, or the agent has no Slack app, the request is only on the web. What the first agent writes never counts as an approval.
+- **Cost**: It is paid from the [monthly budget](/usage-and-limits) of the agent that does the work. If that budget is 0 or used up, the work does not start and comes straight back.
+- **Who can see it**: Only people who can see the session or conversation that handed the work over, and can use the agent that does it. When the first one's audience narrows, this one narrows with it. The sharing of a session with handed work cannot be changed on its own.
+
+### When it stops
+
+| What happens | Result |
+|---|---|
+| The session that handed the work over is stopped, started over or closed, or someone who can stop the work writes "stop" or `!restart` in the Slack thread | The handed work ends too |
+| Only the session with the handed work is stopped or closed | The agent that handed it over is told and carries on |
+| The agent, the channel or the workspace is under an emergency stop | The handed work ends. Lifting the stop does not carry it on. Ask again in the same place, and the agent reads the answers that had come back and goes on |
+| The two agents say the same thing three times, or ask and answer for 30 minutes with no result, not counting the time the other agent works | The agent that handed the work over says what it needs, and the two write nothing more until a person does |
+| The Slack message the request came from is deleted | The handed work ends, and what the two wrote is removed |
+
+The screens of both sessions show who was handed what, how far it is, and what the two wrote. Someone who cannot see the session with the handed work sees only the agents' names and how many messages there were. The screens call [`GET /v1/sessions/{id}/handoffs`](/reference/http-api/sessions/listSessionHandoffs), which takes a web sign-in only and refuses API keys.
+
 ## Sessions auto-paused for heavy token use
 
 Unmetered (no-billing) sessions automatically pause between turns every 10,000,000 additional model tokens (fixed value; the active turn finishes cleanly) with `pause_reason: heavy_token_use`. Web chat shows "Paused because this work has used a lot of tokens. Send a message to keep going.", and an unmentioned Slack thread reply posts one reminder per pause. Metered or not, a session holding an open routine run also takes the same pause (`heavy_token_use`) between turns once the run has used its routine's max tokens per run ([Scheduled runs](/integrations/slack-use#routine)).

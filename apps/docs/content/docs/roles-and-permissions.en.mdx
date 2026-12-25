@@ -134,6 +134,8 @@ The public channel row is for people who can use the agent. **Who can use it** s
 
 For a session that came from Slack, where it came from is checked first, and its share applies only to those who pass. A DM's session is visible only to that person. A public channel's session is visible only to people who can use the agent. A private channel's session is visible only to people who are in that channel now and can use the agent. The person who started it stops seeing it when they leave the channel. A [Slack guest](/integrations/slack#guest-use) cannot see a session that came from Slack. For how a workspace admin handles a session outside its share, see [Sessions outside the share scope](/run-server/self-hosting/users-and-keys#7-공유-범위-밖의-세션).
 
+A [session with work another agent handed over](/sessions/waiting-and-resume#handoffs) is visible only to people who can see the session or conversation the work came from and can use the agent that does it. Whoever stops seeing the first one stops seeing this one too. Its sharing cannot be changed on its own.
+
 ## What you can do on a session you see [#session-acts]
 
 The columns for the person who started it and those it is shared with assume the member base role.
@@ -166,6 +168,8 @@ Who can allow a tool or answer a question depends on where the request came up. 
 | Routine | — | Yes | — | — |
 
 Only the person who started an "Only me" session sees and answers its requests, wherever they came up. Changing a session to "Only me" applies to requests that are already open. A session no person started, such as one from an agent key or a routine, cannot be created as or changed to "Only me". One that is already "Only me" stays so, and no one answers its requests. Only people who are in the private channel now answer its requests. An API key cannot answer. A guest can't approve a member's work, even with the right to approve ([details](/agents/permissions#approval-only-a-person-answers)).
+
+In a session with work another agent handed over, only the person who first asked answers its requests, wherever the work was handed over. What the first agent writes never counts as an approval.
 
 ## All actions [#all-actions]
 
