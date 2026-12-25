@@ -538,6 +538,26 @@ describe("a refusal put to a person", () => {
     expect(await deniedLast.made({})).toEqual(refuses);
   });
 
+  test("a denial is lifted for the other agent by a person's allow alone: refused before auto mode judges it, the call has no pass of the check's to run by", async () => {
+    const { ask, hook } = gates(
+      { classifierApproval: true },
+      async (request) =>
+        request.classifier === undefined
+          ? { behavior: "allow" }
+          : byPeople(DENIED)(),
+    );
+    await hook("PermissionDenied", "toolu_1");
+    const sub = { agent_id: "a1" };
+    expect(await hook("PreToolUse", "toolu_2", undefined, sub)).toEqual(
+      refuses,
+    );
+    // An allow that is not the answer to a refused call lifts nothing.
+    await ask("toolu_3", { agentID: "a1" });
+    expect(await hook("PreToolUse", "toolu_4", undefined, sub)).toEqual(
+      refuses,
+    );
+  });
+
   test("stands past its turn: through what the engine begins on its own and an input nobody new wrote, until one that brings none", async () => {
     const ledger = new TurnLedger("s1");
     const { hook } = gates(
