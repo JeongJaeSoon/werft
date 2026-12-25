@@ -368,9 +368,15 @@ export class ClaudeSdkRun implements DriverRun {
       // callback's settlement into the ledger by then.
       await Bun.sleep(0);
       const verdict = this.ledger.prepareCheckpoint("approval_wait");
+      // Two calls of one answer wait together, and each takes its checkpoint
+      // in turn.
+      const held =
+        verdict.status === "rejected" &&
+        verdict.reason === "checkpoint_lease_held";
       if (
         verdict.status === "rejected" &&
-        verdict.reason !== "tool_in_flight"
+        verdict.reason !== "tool_in_flight" &&
+        !held
       ) {
         return { lease: null, preparation: verdict };
       }
@@ -380,7 +386,7 @@ export class ClaudeSdkRun implements DriverRun {
       if (missing !== undefined && missing.length === 0) {
         return this.ledger.leaseCheckpoint("approval_wait");
       }
-      if (missing !== undefined && this.answering) {
+      if (held || (missing !== undefined && this.answering)) {
         deadline = performance.now() + APPROVAL_BARRIER_MS;
       }
       const left = deadline - performance.now();

@@ -269,6 +269,21 @@ describe("Claude SDK run approval-wait checkpoint", () => {
     lease?.release();
   });
 
+  test("two calls that wait together each get the lease, one after the other", async () => {
+    const { ledger, run, write } = mirrored();
+    for (const id of ["toolu_one", "toolu_two"]) {
+      ledger.toolStarting(id);
+      ledger.permissionStarting(id);
+      await write({ type: "tool_use", id });
+    }
+    const first = await run.leaseCheckpoint("approval_wait");
+    expect(first.lease).not.toBeNull();
+    const second = run.leaseCheckpoint("approval_wait");
+    await Bun.sleep(APPROVAL_BARRIER_MS + 200);
+    first.lease?.release();
+    expect((await second).lease).not.toBeNull();
+  });
+
   test("gives up when the mirror never catches up", async () => {
     const { ledger, run } = mirrored();
     ledger.toolStarting("toolu_ask");
