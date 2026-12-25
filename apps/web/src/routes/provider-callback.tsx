@@ -310,11 +310,12 @@ export function ProviderCallbackScreen() {
         const { action } = answer;
         if (action.kind === "transfer_primary_owner") return backToTransfer();
         return navigate({
-          to: "/sessions/hidden",
+          to: "/sessions/hidden/$id",
+          params: { id: action.hidden_id },
           replace: true,
           state: (previous) => ({
             ...previous,
-            hiddenConversations: { booked: action.hidden_id },
+            hiddenConversations: { booked: true },
           }),
         });
       }

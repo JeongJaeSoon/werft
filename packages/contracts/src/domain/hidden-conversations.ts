@@ -41,6 +41,11 @@ export const HIDDEN_CONVERSATION_STATE_VALUES = [
 export type HiddenConversationState =
   (typeof HIDDEN_CONVERSATION_STATE_VALUES)[number];
 
+/** The states nothing brings a conversation back from. */
+export const CONVERSATION_DELETION_VALUES = ["deleting", "deleted"] as const;
+export type ConversationDeletion =
+  (typeof CONVERSATION_DELETION_VALUES)[number];
+
 export const CONVERSATION_HIDE_REQUEST_STATE_VALUES = [
   "waiting",
   "hidden",

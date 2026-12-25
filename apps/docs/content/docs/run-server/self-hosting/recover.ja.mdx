@@ -136,7 +136,7 @@ docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/login-recovery.ts
 docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/login-recovery.ts reset-password --email owner@example.com
 ```
 
-4. 対象ワークスペースの管理者が API で 12 文字以上の新パスワードを設定します。成功すると既存セッションがすべて切断され、そのワークスペースの管理者が緊急管理者になります。
+4. 対象ワークスペースの管理者が API で 12 文字以上の新パスワードを設定します。成功すると既存セッションがすべて切断され、そのワークスペースの管理者が緊急管理者になります。緊急管理者は、パスワードログインを閉じている間もパスワードでログインできる唯一の人で、別の管理者に変更するまでは、無効化、権限の引き下げ、パスワードの連携解除ができません。それまで緊急管理者だった人は、パスワードログインを閉じている間、パスワードでログインできなくなります。
 
 ```bash
 read -rs WERFT_RESET_TOKEN

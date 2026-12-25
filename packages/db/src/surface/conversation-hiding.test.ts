@@ -485,6 +485,8 @@ describe("a request to hide", () => {
         hiddenAt: hidden.hiddenAt,
         requestedAt: asked?.requestedAt ?? null,
         restoredBy: "primary_owner",
+        deletion: null,
+        inSlack: false,
       },
     });
     expect((await told(world.admin)).hidden).toBeNull();

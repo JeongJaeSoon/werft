@@ -9,6 +9,7 @@ import {
   conversationTopicIdSchema,
 } from "../domain/conversation.ts";
 import { costUsdSchema } from "../domain/cost.ts";
+import { CONVERSATION_DELETION_VALUES } from "../domain/hidden-conversations.ts";
 import {
   agentIdSchema,
   pageSchema,
@@ -265,6 +266,9 @@ const dmHiddenTopicSchema = z
     hidden_at: timestampSchema,
     /** When the DM's person asked for it; null when they did not. */
     requested_at: timestampSchema.nullable(),
+    /** Its content is being deleted, or is; nothing brings it back. */
+    deletion: z.enum(CONVERSATION_DELETION_VALUES).nullable(),
+    in_slack: z.boolean(),
   })
   .strict();
 

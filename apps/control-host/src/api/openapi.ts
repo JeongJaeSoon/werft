@@ -2862,7 +2862,7 @@ export const API_ROUTE_DECLARATIONS = [
       REVISION_CONFLICT:
         "A reauthentication flow only: the action no longer applies. For `transfer_primary_owner`, the other person is not an active admin of the workspace (`details.reason_code: not_eligible`).",
       REQUEST_STALE:
-        "A reauthentication flow only, for `delete_conversation`: a deletion is already booked or under way (`details.reason_code: wrong_state`). `404` when the conversation is no longer hidden.",
+        "A reauthentication flow only, for `delete_conversation`: a deletion is already booked or under way (`details.reason_code: wrong_state`), or another number of sessions is hidden with it than the action's `session_count` (`sessions_changed`). `404` when the conversation is no longer hidden.",
     },
     errorCodes: {
       409: [
@@ -6158,11 +6158,12 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Admin",
     summary: "Book the deletion of a hidden conversation, seven days from now",
     description:
-      "The primary owner, signed in. Until `delete_after` it can be called off with `DELETE` on this path; from then on it cannot be undone. Deleted are what was said in the conversation, its summaries and the records of when the agent joined in, and the contents and files of every session hidden with it. The fact that the sessions ran, what they cost and the audit log stay, and so do messages in Slack and what agents remember. Send your current password, which counts against your login failure window. An account that signs in only with a provider has none to send: it starts at POST /v1/auth/me/reauth/start with `action.kind: delete_conversation`, and the deletion is booked when the person has signed in again. Writes a `schedule_conversation_deletion` receipt, with the reason chosen and no content.",
+      "The primary owner, signed in. Until `delete_after` it can be called off with `DELETE` on this path; from then on it cannot be undone. Deleted are what was said in the conversation, its summaries and the records of when the agent joined in, and, within a day after that, the contents and files of every session hidden with it. The fact that the sessions ran, what they cost and the audit log stay, and so do messages in Slack and what agents remember. `session_count` is how many sessions you saw listed with it: nothing is booked when another was hidden with it since. Send your current password, which counts against your login failure window. An account that signs in only with a provider has none to send: it starts at POST /v1/auth/me/reauth/start with `action.kind: delete_conversation`, and the deletion is booked when the person has signed in again. Writes a `schedule_conversation_deletion` receipt, with the reason chosen and no content.",
     auth: "session",
     body: "ScheduleConversationDeletionRequest",
     requestExample: {
       reason: "personal_data",
+      session_count: 2,
       current_password: "the password you sign in with",
     },
     success: { status: 204, description: "The deletion is booked." },
@@ -6172,7 +6173,7 @@ export const API_ROUTE_DECLARATIONS = [
       FORBIDDEN:
         "You are not the workspace's primary owner, or the current password is wrong.",
       REQUEST_STALE:
-        "A deletion is already booked or under way (`details.reason_code: wrong_state`).",
+        "A deletion is already booked or under way (`details.reason_code: wrong_state`), or another number of sessions is hidden with it than `session_count` (`sessions_changed`).",
     },
     idempotent: false,
   },
@@ -6236,7 +6237,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Sessions",
     summary: "Whether a conversation of the caller's is hidden, or asked to be",
     description:
-      "Every member, signed in. `conversation_id` is the id of a session or of a DM topic. `may_request` is true for the person who started the conversation while it is not hidden. `hidden` answers those who could see it: when it was hidden, when they asked for it if they did, and whom to ask to bring it back. For any other id, one that does not exist included, all three are false or null.",
+      "Every member, signed in. `conversation_id` is the id of a session or of a DM topic. `may_request` is true for the person who started the conversation while it is not hidden. `hidden` answers those who could see it: when it was hidden, when they asked for it if they did, whom to ask to bring it back, whether its content is being deleted or was (`deletion`; nothing brings it back then), and whether its messages are in Slack. For any other id, one that does not exist included, all three are false or null.",
     auth: "session",
     query: "ConversationHidingQuery",
     success: {
@@ -10858,7 +10859,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "The caller's own DM with the agent, across its topics",
     description:
-      "The signed-in person's own DM with the agent as one conversation: the newest `limit` messages of all its topics (default 50, at most 100), oldest first. Pass `next_cursor` back as `cursor` for the ones before; it is null when there are none. A cursor that does not decode answers 400. Each message has the fields GET /v1/agents/{id}/dm/topics/{topic_id} gives it, with its `topic_id` and `session_ids`: the sessions the message opened, in the order they opened. A session the caller may not read, or one the cleanup of unused sessions hid, is left out. A Slack message's text is read from its topic's Slack thread, as in the topic's read. `hidden_topics` lists, on every page, the topics an admin hid, with when each began and was hidden and, when the caller had asked for it, when they asked; nothing of them is among the messages. `open` is true while a turn of any topic waits or runs: read again until it is false. `dm_enabled` and `rollout_on` are as in the topic list. Whoever calls, a workspace's admins included, reads only their own DM: there is no way here to name another person's. With no DM with the agent yet, or for an agent the caller may not see, the page is empty and nothing is created. A signed-in person only; API keys are refused. It changes nothing.",
+      "The signed-in person's own DM with the agent as one conversation: the newest `limit` messages of all its topics (default 50, at most 100), oldest first. Pass `next_cursor` back as `cursor` for the ones before; it is null when there are none. A cursor that does not decode answers 400. Each message has the fields GET /v1/agents/{id}/dm/topics/{topic_id} gives it, with its `topic_id` and `session_ids`: the sessions the message opened, in the order they opened. A session the caller may not read, or one the cleanup of unused sessions hid, is left out. A Slack message's text is read from its topic's Slack thread, as in the topic's read. `hidden_topics` lists, on every page, the topics an admin hid, with when each began and was hidden and, when the caller had asked for it, when they asked, with whether its content is being deleted or was and whether its messages are in Slack; nothing of them is among the messages. `open` is true while a turn of any topic waits or runs: read again until it is false. `dm_enabled` and `rollout_on` are as in the topic list. Whoever calls, a workspace's admins included, reads only their own DM: there is no way here to name another person's. With no DM with the agent yet, or for an agent the caller may not see, the page is empty and nothing is created. A signed-in person only; API keys are refused. It changes nothing.",
     auth: "session",
     query: "ListDmMessagesQuery",
     success: {

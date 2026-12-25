@@ -310,6 +310,7 @@ export function createConversationHidingService(deps: {
       input: {
         hiddenId: string;
         reason: ConversationDeleteReason;
+        sessionCount: number;
         proof: ReauthProof;
       },
     ): Promise<ReauthRefusal | null> {
@@ -326,6 +327,13 @@ export function createConversationHidingService(deps: {
         case "other_account":
         case "already_used":
           return change.outcome;
+        case "sessions_changed":
+          throw new SessionServiceError(
+            "REQUEST_STALE",
+            "Other sessions are hidden with this conversation now",
+            undefined,
+            { reason_code: change.outcome },
+          );
         default:
           settled(change);
           return null;
@@ -385,6 +393,8 @@ export function createConversationHidingService(deps: {
           hidden_at: told.hidden.hiddenAt.toISOString(),
           requested_at: told.hidden.requestedAt?.toISOString() ?? null,
           restored_by: told.hidden.restoredBy,
+          deletion: told.hidden.deletion,
+          in_slack: told.hidden.inSlack,
         },
       };
     },

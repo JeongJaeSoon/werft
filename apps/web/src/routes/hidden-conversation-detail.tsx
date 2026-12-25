@@ -169,6 +169,13 @@ function Detail({ row, conversation, names }: Shown) {
   const { t, locale } = useI18n();
   const navigate = useNavigate();
   const [restoring, setRestoring] = useState(false);
+  const booking = useRef<HTMLDivElement>(null);
+  const booked = useLocation({
+    select: ({ state }) => state.hiddenConversations?.booked,
+  });
+  useEffect(() => {
+    if (booked) booking.current?.focus({ preventScroll: true });
+  }, [booked]);
   // The audit view lists it until its deletion begins.
   const readable = row.state !== "deleting" && row.state !== "deleted";
   const at = (iso: string) =>
@@ -210,12 +217,19 @@ function Detail({ row, conversation, names }: Shown) {
     >
       <div className={ONE_COLUMN}>
         {row.state === "delete_scheduled" && row.delete_after ? (
-          <Alert variant="red" icon={<Clock strokeWidth={1.5} />}>
+          <Alert
+            ref={booking}
+            variant="red"
+            tabIndex={-1}
+            icon={<Clock strokeWidth={1.5} />}
+          >
             <AlertTitle>
               {t("hiddenConversations.booked", { at: at(row.delete_after) })}
             </AlertTitle>
             <AlertDescription>
-              {t("hiddenConversations.bookedHint")}
+              {t("hiddenConversations.bookedHint", {
+                at: at(row.delete_after),
+              })}
             </AlertDescription>
             <AlertActions>
               <UndoDeletionButton row={row} />
@@ -368,6 +382,10 @@ export function DeleteConversationScreen() {
             to="/sessions/hidden/$id"
             params={{ id: shown.row.id }}
             replace
+            state={(previous) => ({
+              ...previous,
+              hiddenConversations: { booked: true },
+            })}
           />
         )
       }
@@ -378,9 +396,9 @@ export function DeleteConversationScreen() {
 function Deletion({ row, conversation, names }: Shown) {
   const { t, locale } = useI18n();
   const { client } = useWerft();
-  const navigate = useNavigate();
   const reread = useRereadHidden();
   const [held, leaveFor] = useLeave();
+  const { sessions } = conversation;
   const refused = useLocation({
     select: ({ state }) => state.hiddenConversations?.refused,
   });
@@ -413,6 +431,7 @@ function Deletion({ row, conversation, names }: Shown) {
                 kind: "delete_conversation",
                 hidden_id: row.id,
                 reason: picked,
+                session_count: sessions.length,
               },
             },
           }),
@@ -436,22 +455,14 @@ function Deletion({ row, conversation, names }: Shown) {
       unwrap(
         client.POST("/v1/admin/hidden-conversations/{id}/deletion", {
           params: { path: { id: row.id } },
-          body,
+          body: { ...body, session_count: sessions.length },
         }),
       ),
-    onSuccess: async () => {
-      await navigate({
-        to: "/sessions/hidden",
-        replace: true,
-        state: (previous) => ({
-          ...previous,
-          hiddenConversations: { booked: row.id },
-        }),
-      });
-      void reread();
-    },
+    // Read again, it is no longer one to delete: this screen gives way to its own.
+    onSuccess: reread,
     onError: (error) => {
       if (secret.current) secret.current.value = "";
+      if (error.code === "REQUEST_STALE") void reread();
       if (error.code !== "FORBIDDEN") return;
       setWrong("hiddenConversations.passwordWrong");
       secret.current?.focus();
@@ -485,7 +496,6 @@ function Deletion({ row, conversation, names }: Shown) {
     secret.current?.focus();
   };
   const deleteAfter = new Date(Date.now() + DELETE_AFTER_DAYS * 86_400_000);
-  const { sessions } = conversation;
   return (
     <Page
       title={t("hiddenConversations.delete")}

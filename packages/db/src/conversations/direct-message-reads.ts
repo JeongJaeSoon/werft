@@ -1,5 +1,6 @@
 import {
   type AnswerChannelsRead,
+  type ConversationDeletion,
   type ConversationId,
   type ConversationInputId,
   type ConversationInputSlackMirror,
@@ -37,7 +38,7 @@ import {
   sessionCleanedUp,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { topicHidden, topicHiddenAt } from "./hidden-conversations.ts";
+import { hidesTopic, topicHidden } from "./hidden-conversations.ts";
 import { inputTexts, turnAnswerTexts } from "./input-texts.ts";
 import { threadWorkSession } from "./session-work.ts";
 import { answerChannelsRead } from "./turn-channel-reads.ts";
@@ -532,25 +533,32 @@ async function hiddenTopics(
     created_at: Date | string;
     hidden_at: Date | string;
     requested_at: Date | string | null;
+    deletion: ConversationDeletion | null;
+    in_slack: boolean;
   }>(
     await db.execute(sql`
-      SELECT own.id, own.created_at, h.hidden_at,
+      SELECT tp.id, tp.created_at, h.hidden_at, h.deletion, h.in_slack,
         (SELECT max(r.requested_at) FROM conversation_hide_requests r
-          WHERE r.topic_id = own.id AND r.state = 'hidden'
+          WHERE r.topic_id = tp.id AND r.state = 'hidden'
             AND r.settled_at >= h.hidden_at) AS requested_at
-      FROM conversation_topics own
-      CROSS JOIN LATERAL
-        (SELECT ${topicHiddenAt(sql`own.id`)} AS hidden_at) h
-      WHERE own.workspace_id = ${input.workspaceId}::uuid
-        AND own.conversation_id = ${input.conversationId}::uuid
-        AND h.hidden_at IS NOT NULL
-      ORDER BY own.created_at, own.id`),
+      FROM conversation_topics tp
+      CROSS JOIN LATERAL (
+        SELECT hc.hidden_at, hc.slack_thread_ts IS NOT NULL AS in_slack,
+          CASE WHEN hc.state IN ('deleting', 'deleted') THEN hc.state END
+            AS deletion
+        FROM hidden_conversations hc WHERE ${hidesTopic}
+        ORDER BY hc.hidden_at LIMIT 1) h
+      WHERE tp.workspace_id = ${input.workspaceId}::uuid
+        AND tp.conversation_id = ${input.conversationId}::uuid
+      ORDER BY tp.created_at, tp.id`),
   );
   return rows.map((row) => ({
     topic_id: row.id,
     started_at: iso(row.created_at),
     hidden_at: iso(row.hidden_at),
     requested_at: row.requested_at === null ? null : iso(row.requested_at),
+    deletion: row.deletion,
+    in_slack: row.in_slack,
   }));
 }
 

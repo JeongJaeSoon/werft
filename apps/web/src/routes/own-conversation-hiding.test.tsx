@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  type ConversationDeletion,
   type ConversationHidingResponse,
   listDmMessagesResponseSchema,
 } from "@werft-ai/contracts";
@@ -145,6 +146,8 @@ describe("숨긴 세션의 옛 링크", () => {
       hidden_at: LATER,
       requested_at: AT,
       restored_by: "primary_owner",
+      deletion: null,
+      in_slack: true,
     });
     const title = await screen.findByRole("heading", {
       name: "부탁하신 대화를 숨겼습니다",
@@ -161,11 +164,40 @@ describe("숨긴 세션의 옛 링크", () => {
   });
 
   test("다른 사람에게는 되살릴 수 있는 사람만 알린다", async () => {
-    open({ hidden_at: LATER, requested_at: null, restored_by: "admin" });
+    open({
+      hidden_at: LATER,
+      requested_at: null,
+      restored_by: "admin",
+      deletion: null,
+      in_slack: true,
+    });
     await screen.findByRole("heading", { name: "어드민이 숨긴 대화입니다" });
     screen.getByText("다시 보아야 하면 어드민에게 이 세션 ID를 알려 주세요.");
     expect(screen.queryByText(/부탁/) === null).toBe(true);
   });
+
+  test.each([
+    ["deleted", true, "삭제한 대화입니다"],
+    ["deleted", false, "삭제한 대화입니다"],
+    ["deleting", true, "삭제하는 중인 대화입니다"],
+  ] as const)(
+    "삭제했거나 삭제하는 중이면 되살릴 수 없다고 말하고, Slack의 글은 있을 때만 말한다 (%#)",
+    async (deletion, in_slack, name) => {
+      open({
+        hidden_at: LATER,
+        requested_at: AT,
+        restored_by: "admin",
+        deletion,
+        in_slack,
+      });
+      await screen.findByRole("heading", { name });
+      screen.getByText(/^이 대화의 내용은 삭제.*되살릴 수 없습니다\.$/);
+      expect(screen.queryByText(/^Slack에 쓴 글은 남아/) === null).toBe(
+        !in_slack,
+      );
+      expect(screen.queryByText(/부탁|알려 주세요/) === null).toBe(true);
+    },
+  );
 
   test("그 사이 되살렸거나 볼 수 없게 되었으면 찾을 수 없다고만 말한다", async () => {
     open(null);
@@ -231,15 +263,22 @@ describe("1:1 대화의 주제", () => {
   });
 
   test("숨긴 주제는 있던 자리에 한 줄로 남고, 맨 끝이 숨겨졌으면 다음 글은 새 주제로 간다", async () => {
-    const hidden = (started_at: string, requested_at: string | null) => ({
+    const hidden = (
+      started_at: string,
+      requested_at: string | null,
+      deletion: ConversationDeletion | null = null,
+    ) => ({
       topic_id: crypto.randomUUID(),
       started_at,
       hidden_at: LATER,
       requested_at,
+      deletion,
+      in_slack: requested_at !== null,
     });
     const { api } = at(
       [
         hidden("2026-12-08T05:00:00.000Z", null),
+        hidden("2026-12-08T06:00:00.000Z", null, "deleted"),
         hidden("2026-12-10T02:00:00.000Z", AT),
       ],
       {
@@ -254,10 +293,15 @@ describe("1:1 대화의 주제", () => {
     expect(lines[0]).toBe(
       "어드민이 이 주제의 대화를 숨겼습니다. 에이전트도 더는 읽지 않습니다. 새로 쓰는 글은 새 주제로 시작합니다.",
     );
+    expect(lines[1]).toBe(
+      "이 주제의 대화는 삭제되어 되살릴 수 없습니다. 새로 쓰는 글은 새 주제로 시작합니다.",
+    );
     expect(lines.some((line) => line.includes("지금 뭐 하고 있어?"))).toBe(
       true,
     );
-    expect(lines.at(-1)).toMatch(/^부탁하신 대로 어드민이 .*숨겼습니다\(/);
+    expect(lines.at(-1)).toMatch(
+      /^부탁하신 대로 어드민이 .*숨겼습니다\(.*Slack에 쓴 글은 남아 있으니/,
+    );
 
     await user.type(await screen.findByRole("textbox"), "새 이야기{Enter}");
     await waitFor(() =>

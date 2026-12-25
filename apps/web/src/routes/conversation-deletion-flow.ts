@@ -46,13 +46,15 @@ export function forgetDeletionFlow(): void {
 
 type ReauthReason = (typeof REAUTH_REASONS)[keyof typeof REAUTH_REASONS];
 
-const REASONS: Readonly<Record<ReauthReason, MessageKey>> = {
-  login_time_missing: "hiddenConversations.unproven",
-  login_time_stale: "hiddenConversations.unproven",
-  other_account: "workspace.transfer.otherAccount",
-  domain_not_allowed: "hiddenConversations.domain",
-  password_required: "workspace.transfer.passwordNow",
-};
+const REASONS: Readonly<Record<ReauthReason | "sessions_changed", MessageKey>> =
+  {
+    sessions_changed: "hiddenConversations.sessionsChanged",
+    login_time_missing: "hiddenConversations.unproven",
+    login_time_stale: "hiddenConversations.unproven",
+    other_account: "workspace.transfer.otherAccount",
+    domain_not_allowed: "hiddenConversations.domain",
+    password_required: "workspace.transfer.passwordNow",
+  };
 
 /** Why signing in again did not book the deletion: refused at the start, or once back. */
 export function deletionRefusalKey(

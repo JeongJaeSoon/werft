@@ -758,13 +758,18 @@ describe("deleting a hidden conversation after signing in again", () => {
     )[0];
   const UNBOOKED = { state: "hidden", reason: null, by: null } as const;
   const action = (id: string) => ({
-    action: { kind: "delete_conversation", hidden_id: id, reason: "secret" },
+    action: {
+      kind: "delete_conversation",
+      hidden_id: id,
+      reason: "secret",
+      session_count: 0,
+    },
   });
   const begin = (id: string, session = sam.session) =>
     request("POST", START, { body: action(id), cookies: [session] });
   const byPassword = (id: string, current_password: string, who = pat) =>
     request("POST", `/v1/admin/hidden-conversations/${id}/deletion`, {
-      body: { reason: "secret", current_password },
+      body: { reason: "secret", session_count: 0, current_password },
       cookies: [who.session],
     });
 
@@ -824,6 +829,32 @@ describe("deleting a hidden conversation after signing in again", () => {
       state: "delete_scheduled",
       by: sam.id,
     });
+  });
+
+  test("a session hidden with it while they signed in books nothing", async () => {
+    const id = await hidden();
+    const finish = await answered(await begin(id), a, {
+      ...SAM_AT_A,
+      auth_time: Math.floor(Date.now() / 1000),
+    });
+    const sessionId = parseSessionId(randomUUID());
+    await db.insert(schema.sessions).values({
+      id: sessionId,
+      ownerId: workspaceId,
+      workspaceId,
+      repoUrl: "https://example.invalid/repo.git",
+      branch: "main",
+      status: "stopped",
+    });
+    await db
+      .insert(schema.hiddenSessions)
+      .values({ sessionId, hiddenId: id, relation: "own" });
+    expect(await refusalOf(await finish([sam.session]))).toEqual({
+      status: 409,
+      code: "REQUEST_STALE",
+      reason: "sessions_changed",
+    });
+    expect(await booked(id)).toEqual(UNBOOKED);
   });
 
   test("the primary owner's alone: a role that moved while they signed in books nothing", async () => {

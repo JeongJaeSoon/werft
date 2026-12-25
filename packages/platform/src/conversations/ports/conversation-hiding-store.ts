@@ -1,5 +1,6 @@
 import type {
   ConversationDeleteReason,
+  ConversationDeletion,
   ConversationHideReason,
   HiddenConversationReason,
   HiddenConversationState,
@@ -113,6 +114,9 @@ export type HidingTold = {
     requestedAt: Date | null;
     /** Whom they ask to bring it back. */
     restoredBy: "admin" | "primary_owner";
+    /** Its content is being deleted, or is. */
+    deletion: ConversationDeletion | null;
+    inSlack: boolean;
   } | null;
 };
 
@@ -153,16 +157,20 @@ export interface ConversationHidingStore {
   /**
    * Books the deletion of a hidden conversation, days from now, for the
    * primary owner who just proved who they are, by a proof its receipt uses
-   * up. `primary_owner_only` when the role moved since the caller checked it.
+   * up. `primary_owner_only` when the role moved since the caller checked it;
+   * `sessions_changed` when not `sessionCount` sessions are hidden with it.
    */
   scheduleDeletion(
     input: Pick<HidingAct, "workspaceId" | "userId"> & {
       principal: Caller;
       hiddenId: string;
       reason: ConversationDeleteReason;
+      sessionCount: number;
       proof: ReauthProof;
     },
-  ): Promise<HiddenChange | { outcome: ReauthRefusal }>;
+  ): Promise<
+    HiddenChange | { outcome: "sessions_changed" } | { outcome: ReauthRefusal }
+  >;
   /**
    * Calls off a booked deletion whose days are not over; the conversation
    * stays hidden. For the primary owner, as the caller has checked.

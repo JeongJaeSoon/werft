@@ -238,45 +238,65 @@ function sessionsAt(place: HidingPlace): SQL {
       WHERE ${here}`;
 }
 
+type HeldSession = { id: string; relation: HiddenSessionRelation };
+
 /**
- * Every session of the conversation, its own first: with `visible`, whether
- * the viewer may see it, whatever hid it. A copy is one forked from any of
- * them, or from a copy.
+ * Every session of the conversation: a copy is one forked from any of its
+ * own, or from a copy.
  */
-export async function sessionsOfPlace(
+async function heldAt(
   db: Database,
   place: HidingPlace,
-  viewer: SessionViewer,
-): Promise<
-  { id: string; relation: HiddenSessionRelation; visible: boolean }[]
-> {
+): Promise<HeldSession[]> {
   const idsOf = async (query: SQL) =>
     rowsOf<{ id: string }>(await db.execute(query)).map((row) => row.id);
-  const own = new Set(await idsOf(sessionsAt(place)));
-  if (own.size === 0) return [];
-  const held = new Set(own);
+  let last = await idsOf(sessionsAt(place));
+  const held = new Map<string, HeldSession>(
+    last.map((id) => [id, { id, relation: "own" }]),
+  );
   // A generation of copies at a time: PostgreSQL guesses a recursive read of
   // them at far above what it starts compiling a statement at.
-  for (let last = [...own]; last.length > 0; ) {
+  while (last.length > 0) {
     const copies = await idsOf(
       sql`SELECT id FROM sessions WHERE forked_from_session_id IN ${idsIn(last)}`,
     );
     last = copies.filter((id) => !held.has(id));
-    for (const id of last) held.add(id);
+    for (const id of last) held.set(id, { id, relation: "copy" });
   }
+  return [...held.values()];
+}
+
+/**
+ * The sessions, its own first: with `visible`, whether the viewer may see it,
+ * whatever hid it.
+ */
+async function seenBy(
+  db: Database,
+  held: readonly HeldSession[],
+  viewer: SessionViewer,
+): Promise<(HeldSession & { visible: boolean })[]> {
+  if (held.length === 0) return [];
   const rows = rowsOf<{ id: string; visible: boolean }>(
     await db.execute(sql`
       SELECT ${sessions.id}::text AS id,
         ${sessionVisibleTo(db, viewer)} IS TRUE AS visible
-      FROM ${sessions} WHERE ${sessions.id} IN ${idsIn([...held])}
+      FROM ${sessions} WHERE ${sessions.id} IN ${idsIn(held.map(({ id }) => id))}
       ORDER BY ${sessions.createdAt}, ${sessions.id}`),
   );
+  const relations = new Map(held.map(({ id, relation }) => [id, relation]));
   const ofRelation = (relation: HiddenSessionRelation) =>
     rows
-      .filter((row) => own.has(row.id) === (relation === "own"))
+      .filter((row) => relations.get(row.id) === relation)
       .map((row) => ({ ...row, relation }));
   return [...ofRelation("own"), ...ofRelation("copy")];
 }
+
+/** Every session of the conversation, by whether the viewer may see it. */
+export const sessionsOfPlace = async (
+  db: Database,
+  place: HidingPlace,
+  viewer: SessionViewer,
+) => seenBy(db, await heldAt(db, place), viewer);
 
 type Topic = {
   id: string;
@@ -394,22 +414,21 @@ export type SeenPlace = {
 
 /**
  * The conversation as the reader is shown it: the parts they may see, or
- * every part with `all`, the title of an unseen session left out. `among`
- * narrows its sessions to those hidden with it. Null when nothing is there.
+ * every part with `all`, the title of an unseen session left out. `among` are
+ * the sessions hidden with it, once it is. Null when nothing is there.
  */
 export async function readPlace(
   db: Database,
   place: HidingPlace,
   reader: { viewer: SessionViewer; all: boolean },
-  among?: readonly { id: string; relation: HiddenSessionRelation }[],
+  among?: readonly HeldSession[],
 ): Promise<SeenPlace | null> {
   const topics = await topicsOfPlace(db, place, reader.viewer);
-  const found = await sessionsOfPlace(db, place, reader.viewer);
-  const kept = among && new Map(among.map((s) => [s.id, s.relation]));
-  const held = found.flatMap((session) => {
-    const relation = kept ? kept.get(session.id) : session.relation;
-    return relation === undefined ? [] : [{ ...session, relation }];
-  });
+  const held = await seenBy(
+    db,
+    among ?? (await heldAt(db, place)),
+    reader.viewer,
+  );
   const own = held.filter((session) => session.relation === "own");
   const seen =
     own.some((session) => session.visible) || topics.some((t) => t.visible);

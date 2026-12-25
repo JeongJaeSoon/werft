@@ -291,18 +291,27 @@ export function HiddenSession({
   const read = useQuery(ownHidingQuery(client, sessionId));
   const hidden = read.data?.hidden;
   if (!hidden) return read.isPending ? null : notFound;
-  const { requested_at: asked, restored_by } = hidden;
-  const again = t(
-    restored_by === "admin"
-      ? "hiddenConversations.gone.askAdmin"
-      : "hiddenConversations.gone.askOwner",
-  );
+  const { requested_at: asked, restored_by, deletion } = hidden;
+  const more = [
+    (asked || deletion) && hidden.in_slack
+      ? t("hiddenConversations.gone.mineSlack")
+      : "",
+    deletion
+      ? ""
+      : t(
+          restored_by === "admin"
+            ? "hiddenConversations.gone.askAdmin"
+            : "hiddenConversations.gone.askOwner",
+        ),
+  ].filter(Boolean);
   return (
     <Page
       title={t(
-        asked
-          ? "hiddenConversations.gone.mineTitle"
-          : "hiddenConversations.gone.title",
+        deletion
+          ? `hiddenConversations.gone.${deletion}Title`
+          : asked
+            ? "hiddenConversations.gone.mineTitle"
+            : "hiddenConversations.gone.title",
       )}
       // The shell's own trail goes with a session it cannot read.
       breadcrumb={
@@ -316,18 +325,16 @@ export function HiddenSession({
       <div className="flex flex-col items-start gap-4">
         <div className="flex flex-col gap-1">
           <Text>
-            {asked
-              ? t("hiddenConversations.gone.mineBody", {
-                  asked: at(asked),
-                  hidden: at(hidden.hidden_at),
-                })
-              : t("hiddenConversations.gone.body")}
+            {deletion
+              ? t(`hiddenConversations.gone.${deletion}Body`)
+              : asked
+                ? t("hiddenConversations.gone.mineBody", {
+                    asked: at(asked),
+                    hidden: at(hidden.hidden_at),
+                  })
+                : t("hiddenConversations.gone.body")}
           </Text>
-          <Text variant="sub">
-            {asked
-              ? `${t("hiddenConversations.gone.mineSlack")} ${again}`
-              : again}
-          </Text>
+          {more.length > 0 ? <Text variant="sub">{more.join(" ")}</Text> : null}
         </div>
         <Code title={sessionId}>{shortSessionId(sessionId)}</Code>
         <Button asChild variant="outline" className="mt-2">
@@ -371,14 +378,24 @@ export function TopicHideRequest({ topicId }: { readonly topicId: string }) {
 export function HiddenTopicText({
   hidden_at,
   requested_at,
-}: Pick<DmHiddenTopic, "hidden_at" | "requested_at">) {
+  deletion,
+  in_slack,
+}: Pick<
+  DmHiddenTopic,
+  "hidden_at" | "requested_at" | "deletion" | "in_slack"
+>) {
   const { t } = useI18n();
   const at = useAt();
   return (
     <Text as="span" variant="meta">
-      {requested_at
-        ? t("hiddenConversations.gone.mineTopic", { at: at(hidden_at) })
-        : t("hiddenConversations.gone.topic")}
+      {deletion
+        ? t(`hiddenConversations.gone.${deletion}Topic`)
+        : requested_at
+          ? t("hiddenConversations.gone.mineTopic", { at: at(hidden_at) })
+          : t("hiddenConversations.gone.topic")}
+      {(deletion || requested_at) && in_slack
+        ? ` ${t("hiddenConversations.gone.mineSlack")}`
+        : null}
     </Text>
   );
 }

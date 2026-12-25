@@ -26,7 +26,13 @@ const ASKED: HidingTold = {
 const NOT_THEIRS: HidingTold = { ...MAY_ASK, mayAsk: false };
 const HIDDEN: HidingTold = {
   ...NOT_THEIRS,
-  hidden: { hiddenAt: new Date(0), requestedAt: null, restoredBy: "admin" },
+  hidden: {
+    hiddenAt: new Date(0),
+    requestedAt: null,
+    restoredBy: "admin",
+    deletion: null,
+    inSlack: true,
+  },
 };
 
 /** Slack's side of one thread, whose person stands as `told` says. */

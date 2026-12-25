@@ -596,6 +596,10 @@ export function createPostgresConversationHiding(
           if (state !== "hidden") {
             return { outcome: "wrong_state", receipt: null };
           }
+          // One can join it still: a session made as the others were hidden.
+          if ((await hiddenWith(tx, hiddenId)).length !== act.sessionCount) {
+            return { outcome: "sessions_changed", receipt: null };
+          }
           const now = await dbNow(tx);
           const after = new Date(
             now.getTime() + CONVERSATION_DELETE_AFTER_DAYS * DAY_MS,
@@ -794,6 +798,11 @@ export function createPostgresHideAsks(db: Database): ConversationHideAsks {
             (await askedAt(db, place, userId, row.hidden_at_text))
               ?.requestedAt ?? null,
           restoredBy: row.hider_saw ? "admin" : "primary_owner",
+          deletion:
+            row.state === "deleting" || row.state === "deleted"
+              ? row.state
+              : null,
+          inSlack: row.slack_thread_ts !== null,
         },
       };
     },

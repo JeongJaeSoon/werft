@@ -2,6 +2,7 @@ import { z } from "zod";
 import { sessionStatusSchema } from "../api/session.ts";
 import {
   CONVERSATION_DELETE_REASON_VALUES,
+  CONVERSATION_DELETION_VALUES,
   CONVERSATION_HIDE_REASON_VALUES,
   HIDDEN_CONVERSATION_REASON_VALUES,
   HIDDEN_CONVERSATION_STATE_VALUES,
@@ -176,6 +177,10 @@ export const conversationHidingResponseSchema = z
         /** When the caller asked for it, if they did. */
         requested_at: timestampSchema.nullable(),
         restored_by: z.enum(["admin", "primary_owner"]),
+        /** Its content is being deleted, or is; nothing brings it back. */
+        deletion: z.enum(CONVERSATION_DELETION_VALUES).nullable(),
+        /** Its messages in Slack are still there. */
+        in_slack: z.boolean(),
       })
       .strict()
       .nullable(),

@@ -1228,14 +1228,14 @@ export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
     const session = ownSession(context);
     const caller = context.get("caller");
     const { id } = requireParams(context, conversationDeletionParamsSchema);
-    const { reason, current_password } = await parseJsonBody(
+    const { current_password, ...deletion } = await parseJsonBody(
       context,
       scheduleConversationDeletionRequestSchema,
     );
     const action = {
       kind: "delete_conversation",
       hidden_id: id,
-      reason,
+      ...deletion,
     } as const;
     await storageMapped(() =>
       requireReauthActionPermitted(

@@ -172,6 +172,12 @@ export const startProviderInviteRequestSchema = z
     invite_token: inviteTokenSchema,
   })
   .strict();
+/** The deletion of a hidden conversation, as the person was shown it. */
+const conversationDeletionSchema = z.object({
+  reason: z.enum(CONVERSATION_DELETE_REASON_VALUES),
+  /** How many sessions they saw go with it; another number books nothing. */
+  session_count: z.number().int().nonnegative(),
+});
 /**
  * What a person without a password signs in again at their provider to do.
  * The flow carries it, sealed, so what the callback does is what was asked.
@@ -189,7 +195,7 @@ export const reauthActionSchema = z.discriminatedUnion("kind", [
       kind: z.literal("delete_conversation"),
       /** The hidden conversation whose deletion is booked. */
       hidden_id: z.uuid(),
-      reason: z.enum(CONVERSATION_DELETE_REASON_VALUES),
+      ...conversationDeletionSchema.shape,
     })
     .strict(),
 ]);
@@ -556,9 +562,7 @@ export const transferPrimaryOwnerRequestSchema =
 export const conversationDeletionParamsSchema = z.object({ id: z.uuid() });
 /** The same proof, for what cannot be undone once its days are over. */
 export const scheduleConversationDeletionRequestSchema =
-  issuePasswordResetRequestSchema.extend({
-    reason: z.enum(CONVERSATION_DELETE_REASON_VALUES),
-  });
+  issuePasswordResetRequestSchema.extend(conversationDeletionSchema.shape);
 export const issuePasswordResetResponseSchema = z
   .object({
     user_id: userIdSchema,

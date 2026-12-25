@@ -52,8 +52,8 @@ export const hiddenConversationsKey = (client: ApiClient) =>
 export interface HiddenConversationNews {
   /** The conversation just hidden, and how many copies were left as they are. */
   readonly hid?: { readonly id: string; readonly left: number };
-  /** The conversation whose deletion was just booked. */
-  readonly booked?: string;
+  /** Its deletion was just booked. */
+  readonly booked?: true;
   readonly restored?: true;
   /** Why signing in again did not book the deletion asked for `reason`. */
   readonly refused?: {
@@ -411,6 +411,8 @@ export function hiddenRefusalKey(error: ApiError): MessageKey {
   if (error.code === "FORBIDDEN") return "guard.primaryOwnerOnly";
   if (reasonCode(error) === "already_hidden")
     return "hiddenConversations.already";
+  if (reasonCode(error) === "sessions_changed")
+    return "hiddenConversations.sessionsChanged";
   return error.code === "NOT_FOUND" || error.code === "REQUEST_STALE"
     ? "hiddenConversations.moved"
     : errorKey(error.code);

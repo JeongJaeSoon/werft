@@ -136,7 +136,7 @@ docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/login-recovery.ts
 docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/login-recovery.ts reset-password --email owner@example.com
 ```
 
-4. That admin sets a new password of at least 12 characters via the API. On success, all existing sessions for that admin are revoked and they become the emergency admin.
+4. That admin sets a new password of at least 12 characters via the API. On success, all existing sessions for that admin are revoked and they become the emergency admin. The emergency admin is the one person who can still sign in with a password while password sign-in is closed, and cannot be disabled, demoted or have their password unlinked until another admin takes the role. Whoever held it before can no longer sign in with a password while password sign-in is closed.
 
 ```bash
 read -rs WERFT_RESET_TOKEN

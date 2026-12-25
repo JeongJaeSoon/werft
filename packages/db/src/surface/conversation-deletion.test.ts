@@ -8,6 +8,7 @@ import {
 } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
 import { PGlite } from "@electric-sql/pglite";
+import type { ConversationDeletion } from "@werft-ai/contracts";
 import {
   type Caller,
   type DeletionRecord,
@@ -17,6 +18,7 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { applyDeletionRecords } from "../apply-deletion-records.ts";
+import { createPostgresDirectMessageReadStore } from "../conversations/direct-message-reads.ts";
 import { createPostgresSessionPurge } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
@@ -33,7 +35,11 @@ import {
 } from "../testing/hiding.ts";
 import { idOf } from "../testing/people.ts";
 import { createPostgresConversationDeletion } from "./conversation-deletion.ts";
-import { createPostgresConversationHiding } from "./conversation-hiding.ts";
+import {
+  createPostgresConversationHiding,
+  createPostgresHideAsks,
+} from "./conversation-hiding.ts";
+import { hideJoiningSession } from "./hidden-threads.ts";
 
 const DAY = 24 * 60 * 60_000;
 
@@ -75,6 +81,15 @@ async function hidden(id: string, records?: Records) {
   return done.hiddenId;
 }
 
+const count = async (from: ReturnType<typeof sql>) =>
+  rowsOf<{ n: number }>(
+    await db.execute(sql`SELECT count(*)::int AS n FROM ${from}`),
+  )[0]?.n;
+
+/** How many sessions the person was shown to go with it. */
+const sessionsWith = async (hiddenId: string) =>
+  (await count(sql`hidden_sessions WHERE hidden_id = ${hiddenId}::uuid`)) ?? 0;
+
 /** Booked by a person who just gave the password their account has. */
 async function book(hiddenId: string, by = world.primaryOwner) {
   const [user] = rowsOf<{ hash: string }>(
@@ -85,6 +100,7 @@ async function book(hiddenId: string, by = world.primaryOwner) {
     ...actIn(world, by),
     hiddenId,
     reason: "personal_data",
+    sessionCount: await sessionsWith(hiddenId),
     proof: { kind: "password", passwordHash: user?.hash ?? "" },
   });
 }
@@ -113,11 +129,6 @@ const stateOf = async (hiddenId: string, of = db) =>
     await of.execute(sql`
       SELECT state FROM hidden_conversations WHERE id = ${hiddenId}::uuid`),
   )[0]?.state;
-
-const count = async (from: ReturnType<typeof sql>) =>
-  rowsOf<{ n: number }>(
-    await db.execute(sql`SELECT count(*)::int AS n FROM ${from}`),
-  )[0]?.n;
 
 describe("a deletion carried out", () => {
   test("after its seven days no table holds a word of the thread or the DM, and another thread of the channel is as it was", async () => {
@@ -205,6 +216,55 @@ describe("a deletion carried out", () => {
     ]);
   });
 
+  test("[보안] whoever could see it is told it is being deleted, then that it was; who could not is told what anyone is of no conversation", async () => {
+    const mine = await hidingThread(db, world, thread());
+    const dm = await hidingDm(db, world);
+    const toldOf = async (who: Caller, id: string) => {
+      const { workspaceId, userId, viewer } = actIn(world, who);
+      return createPostgresHideAsks(db).toldOf({
+        workspaceId,
+        userId,
+        viewer,
+        ref: { by: "id", id },
+      });
+    };
+    const deletionOf = async (who: Caller, id: string) => {
+      const { hidden } = await toldOf(who, id);
+      return hidden && [hidden.deletion, hidden.inSlack];
+    };
+    for (const id of [mine.sessionId, dm.sessionId])
+      await book(await hidden(id));
+    const inDm = async () =>
+      (
+        await createPostgresDirectMessageReadStore(db).messages({
+          workspaceId: world.workspaceId,
+          conversationId: dm.conversationId,
+          cursor: undefined,
+          limit: 50,
+        })
+      ).hiddenTopics.map((topic) => [topic.deletion, topic.in_slack]);
+    const nothing = await toldOf(world.admin, randomUUID());
+    const expectAll = async (deletion: ConversationDeletion | null) => {
+      expect(await deletionOf(world.member, mine.sessionId)).toEqual([
+        deletion,
+        true,
+      ]);
+      expect(await deletionOf(world.member, dm.sessionId)).toEqual([
+        deletion,
+        false,
+      ]);
+      expect(await inDm()).toEqual([[deletion, false]]);
+      expect(await toldOf(world.admin, dm.sessionId)).toEqual(nothing);
+    };
+    // A booked one may still come back.
+    await expectAll(null);
+    await pass();
+    await expectAll("deleting");
+    await purgeSessions();
+    await pass();
+    await expectAll("deleted");
+  });
+
   test("a session whose worker still runs is waited for, and goes once it is gone", async () => {
     const mine = await hidingThread(db, world, thread());
     const execution = randomUUID();
@@ -267,6 +327,7 @@ test("[보안] a deletion is booked for the primary owner of that moment alone, 
       ...actIn(world, world.primaryOwner),
       hiddenId: id,
       reason: "personal_data",
+      sessionCount: 1,
       proof: { kind: "password", passwordHash: "one changed since" },
     }),
   ).toEqual({ outcome: "sender_changed" });
@@ -294,14 +355,21 @@ test("[보안] one sign-in at the provider books one deletion", async () => {
       ...actIn(world, world.primaryOwner),
       hiddenId,
       reason: "personal_data",
+      sessionCount: 1,
       proof: { kind: "provider", sessionId, ...account, confirmationId },
     });
-  const [first, second] = [
+  const [first, second, grown] = [
+    await hidden((await hidingThread(db, world, thread())).sessionId),
     await hidden((await hidingThread(db, world, thread())).sessionId),
     await hidden((await hidingThread(db, world, thread())).sessionId),
   ];
+  // A session joined it while they signed in.
+  const joined = await hidingDm(db, world);
+  await hideJoiningSession(db, joined.sessionId, grown);
   // One that books nothing leaves the sign-in to be used.
   expect(await bookWith(randomUUID())).toEqual({ outcome: "not_found" });
+  expect(await bookWith(grown)).toEqual({ outcome: "sessions_changed" });
+  expect(await stateOf(grown)).toBe("hidden");
   expect(await bookWith(first)).toEqual({ outcome: "done" });
   expect(await bookWith(second)).toEqual({ outcome: "already_used" });
   expect(await stateOf(second)).toBe("hidden");

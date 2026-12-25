@@ -91,7 +91,7 @@ export function HiddenConversationsScreen() {
 }
 
 function HiddenConversations() {
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
   const { client } = useWerft();
   const navigate = useNavigate();
   const notify = useNotify();
@@ -105,29 +105,19 @@ function HiddenConversations() {
       ...(requests.data ?? []).map((request) => request.requested_by_user_id),
     ],
   );
-  const news = useLocation({
-    select: ({ state }) => state.hiddenConversations,
+  const restored = useLocation({
+    select: ({ state }) => state.hiddenConversations?.restored,
   });
-  const deleteAfter = listed.data?.find(
-    ({ id }) => id === news?.booked,
-  )?.delete_after;
-  const said = news?.restored
-    ? t("hiddenConversations.restored")
-    : deleteAfter
-      ? t("hiddenConversations.scheduled", {
-          at: formatTableDateTime(deleteAfter, locale, { now: Date.now() }),
-        })
-      : null;
   useEffect(() => {
-    if (!said) return;
-    notify(said);
+    if (!restored) return;
+    notify(t("hiddenConversations.restored"));
     // Said once: Back or a reload does not bring it over newer news.
     void navigate({
       to: ".",
       replace: true,
       state: ({ hiddenConversations: _, ...rest }) => rest,
     });
-  }, [said, notify, navigate]);
+  }, [restored, t, notify, navigate]);
   return (
     <div className="flex min-w-0 flex-col gap-10">
       <SessionTabs

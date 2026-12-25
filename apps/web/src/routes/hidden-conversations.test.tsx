@@ -444,7 +444,18 @@ describe("한 대화와 삭제", () => {
     ...server(self, () => [now()]),
     [`GET ${LIST}/${row.id}`]: () => json(200, now()),
   });
-  const SCHEDULED = /^1월 2일 .*에 삭제합니다\.$/;
+  /** The hidden conversation's own screen, which says what goes when. */
+  const expectScheduled = async ({ history }: ReturnType<typeof renderAt>) => {
+    const words = await screen.findByText(
+      /^1월 2일 .*에 대화의 글을 삭제합니다$/,
+    );
+    screen.getByText(
+      /^세션의 내용과 파일은 그 뒤 하루 안에 삭제합니다\. 1월 2일 .*까지 취소할 수 있고/,
+    );
+    await focused(words.closest<HTMLElement>("[tabindex]") as HTMLElement);
+    await button("삭제 취소");
+    expect(history.location.pathname).toBe(one);
+  };
 
   test("[보안] 어드민에게는 한 대화 화면도 삭제 화면도 없다", async () => {
     for (const path of [one, `${one}/delete`]) {
@@ -541,14 +552,53 @@ describe("한 대화와 삭제", () => {
     expect(box.value).toBe("");
     await user.type(box, right);
     await user.click(book);
-    await screen.findByText(SCHEDULED);
-    expect(app.history.location.pathname).toBe(PAGE);
+    await expectScheduled(app);
     expect(sent(app)).toEqual(
       [wrong, right].map((current_password) => [
         "POST",
         DELETION,
-        { reason: "requested", current_password },
+        { reason: "requested", session_count: 1, current_password },
       ]),
+    );
+  });
+
+  test("그 사이 함께 삭제할 세션이 달라졌으면 예약하지 않고, 달라진 목록을 보인 뒤 그 수로 다시 받는다", async () => {
+    let now = row;
+    const grown = {
+      ...row,
+      conversation: conversationOf({
+        sessions: [...conversationOf().sessions, copyOf("이어받은 일")],
+      }),
+    };
+    const app = renderAt(`${one}/delete`, {
+      ...oneServer(PRIMARY, () => now),
+      [METHODS]: methodsOf("password"),
+      [`POST ${DELETION}`]: () => {
+        now = grown;
+        return apiError(409, "REQUEST_STALE", "changed", false, {
+          reason_code: "sessions_changed",
+        });
+      },
+    });
+    const user = await setupUser();
+    const box = await screen.findByLabelText("지금 비밀번호");
+    await user.click(screen.getByRole("radio", { name: "개인정보가 들어감" }));
+    const send = async () => {
+      await user.type(box, crypto.randomUUID());
+      await user.click(await button("7일 뒤 삭제"));
+    };
+    await send();
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "그 사이 함께 삭제할 세션이 달라졌습니다.",
+    );
+    await screen.findByText("세션 2개의 내용과 파일");
+    await send();
+    await waitFor(() =>
+      expect(
+        sent(app).map(
+          ([, , body]) => (body as { session_count: number }).session_count,
+        ),
+      ).toEqual([1, 2]),
     );
   });
 
@@ -577,6 +627,7 @@ describe("한 대화와 삭제", () => {
             kind: "delete_conversation",
             hidden_id: row.id,
             reason: "personal_data",
+            session_count: 1,
           },
         },
       ],
@@ -584,32 +635,39 @@ describe("한 대화와 삭제", () => {
   });
 
   describe("로그인 서비스에서 돌아온 뒤", () => {
+    let now = row;
+    beforeEach(() => {
+      now = row;
+    });
     const back = (search: string, answer: () => Response) => {
       sessionStorage.setItem(
         FLOW_KEY,
         JSON.stringify({ state: "flow-1", hiddenId: row.id, reason: "secret" }),
       );
       return renderAt(`/auth/callback/${PROVIDER}${search}`, {
-        ...oneServer(PRIMARY, () => booked),
-        [`GET ${LIST}/${row.id}`]: () => json(200, row),
+        ...oneServer(PRIMARY, () => now),
         [METHODS]: methodsOf("oidc"),
-        [CALLBACK]: answer,
+        [CALLBACK]: () => {
+          const answered = answer();
+          if (answered.ok) now = booked;
+          return answered;
+        },
       });
     };
 
-    test("예약했으면 목록에서 언제 삭제하는지 말한다", async () => {
-      const { history } = back("?code=c1&state=flow-1", () =>
+    test("예약했으면 그 대화의 화면에서 무엇을 언제 삭제하는지 말하고 취소할 수 있다", async () => {
+      const app = back("?code=c1&state=flow-1", () =>
         json(200, {
           outcome: "reauthenticated",
           action: {
             kind: "delete_conversation",
             hidden_id: row.id,
             reason: "secret",
+            session_count: 1,
           },
         }),
       );
-      await screen.findByText(SCHEDULED);
-      expect(history.location.pathname).toBe(PAGE);
+      await expectScheduled(app);
       expect(sessionStorage.getItem(FLOW_KEY)).toBeNull();
     });
 
@@ -645,6 +703,11 @@ describe("한 대화와 삭제", () => {
         "?code=c1&state=flow-1",
         refused(404, "NOT_FOUND"),
         /그 사이 이 대화의 상태가 바뀌었습니다/,
+      ],
+      [
+        "?code=c1&state=flow-1",
+        refused(409, "REQUEST_STALE", "sessions_changed"),
+        /그 사이 함께 삭제할 세션이 달라졌습니다/,
       ],
       ["?error=access_denied&state=flow-1", refused(500, "INTERNAL"), /./],
     ])(

@@ -164,6 +164,8 @@ export const hiddenConversationsKo = {
   "hiddenConversations.restored": "대화를 되살렸습니다.",
   "hiddenConversations.moved":
     "그 사이 이 대화의 상태가 바뀌었습니다. 목록을 다시 확인하세요.",
+  "hiddenConversations.sessionsChanged":
+    "그 사이 함께 삭제할 세션이 달라졌습니다. 아래에서 다시 확인하고 진행하세요.",
 
   "hiddenConversations.oneHint":
     "제목은 대화의 말로 만들어져 여기에 보이지 않습니다. 내용은 감사 보기에서 사유를 적고 읽습니다.",
@@ -178,7 +180,7 @@ export const hiddenConversationsKo = {
   "hiddenConversations.identity": "본인 확인",
   "hiddenConversations.signIn": "다시 로그인하고 7일 뒤 삭제",
   "hiddenConversations.signInHint":
-    "대화를 실제로 삭제하려면 다시 로그인해 본인인지 확인합니다. 로그인한 뒤 이 화면으로 돌아오고, 그때 삭제가 예약됩니다.",
+    "대화를 실제로 삭제하려면 다시 로그인해 본인인지 확인합니다. 로그인하면 삭제가 바로 예약되고, 언제 삭제하는지 보고 취소할 수 있는 화면이 열립니다.",
   "hiddenConversations.password": "지금 비밀번호",
   "hiddenConversations.passwordHint":
     "대화를 실제로 삭제하려면 지금 비밀번호로 본인인지 확인합니다.",
@@ -200,17 +202,16 @@ export const hiddenConversationsKo = {
   "hiddenConversations.lostKeeps":
     "세션이 있었다는 사실, 쓴 비용, 내용 없는 감사 기록도 남습니다.",
   "hiddenConversations.when":
-    "{at}에 삭제합니다. 그때까지는 숨긴 채로 두고, 언제든 취소할 수 있습니다. 삭제한 뒤에는 되돌릴 수 없고, 백업을 복원해도 되살아나지 않습니다.",
+    "대화의 글은 {at}에, 세션의 내용과 파일은 그 뒤 하루 안에 삭제합니다. {at}까지는 숨긴 채로 두고, 언제든 취소할 수 있습니다. 삭제한 뒤에는 되돌릴 수 없고, 백업을 복원해도 되살아나지 않습니다.",
   "hiddenConversations.deleteAction": "7일 뒤 삭제",
-  "hiddenConversations.deleteTag": "{at} 삭제",
+  "hiddenConversations.deleteTag": "{at}부터 삭제",
   "hiddenConversations.deleting": "삭제하는 중",
-  "hiddenConversations.booked": "{at}에 삭제됩니다",
+  "hiddenConversations.booked": "{at}에 대화의 글을 삭제합니다",
   "hiddenConversations.bookedHint":
-    "그때까지 취소할 수 있습니다. 취소하면 숨긴 채로 남습니다.",
+    "세션의 내용과 파일은 그 뒤 하루 안에 삭제합니다. {at}까지 취소할 수 있고, 취소하면 숨긴 채로 남습니다.",
   "hiddenConversations.deletingHint":
-    "내용을 삭제하고 있습니다. 하루쯤 걸릴 수 있고, 이제 취소할 수 없습니다.",
+    "대화의 글을 먼저 삭제하고, 세션의 내용과 파일은 그 뒤 하루 안에 삭제합니다. 이제 취소할 수 없습니다.",
   "hiddenConversations.deleted": "{at}에 삭제했습니다",
-  "hiddenConversations.scheduled": "{at}에 삭제합니다.",
   "hiddenConversations.undo": "삭제 취소",
   "hiddenConversations.undoOf": "삭제 취소: {id}",
   "hiddenConversations.undone":
@@ -256,7 +257,17 @@ export const hiddenConversationsKo = {
   "hiddenConversations.gone.topic":
     "어드민이 이 주제의 대화를 숨겼습니다. 에이전트도 더는 읽지 않습니다. 새로 쓰는 글은 새 주제로 시작합니다.",
   "hiddenConversations.gone.mineTopic":
-    "부탁하신 대로 어드민이 이 주제의 대화를 숨겼습니다({at}). 에이전트도 더는 읽지 않습니다. Slack에 쓴 글은 남아 있으니 필요하면 직접 삭제하세요. 새로 쓰는 글은 새 주제로 시작합니다.",
+    "부탁하신 대로 어드민이 이 주제의 대화를 숨겼습니다({at}). 에이전트도 더는 읽지 않습니다. 새로 쓰는 글은 새 주제로 시작합니다.",
+  "hiddenConversations.gone.deletingTitle": "삭제하는 중인 대화입니다",
+  "hiddenConversations.gone.deletingBody":
+    "이 대화의 내용은 삭제하는 중이라 되살릴 수 없습니다.",
+  "hiddenConversations.gone.deletingTopic":
+    "이 주제의 대화는 삭제하는 중이라 되살릴 수 없습니다. 새로 쓰는 글은 새 주제로 시작합니다.",
+  "hiddenConversations.gone.deletedTitle": "삭제한 대화입니다",
+  "hiddenConversations.gone.deletedBody":
+    "이 대화의 내용은 삭제되어 되살릴 수 없습니다.",
+  "hiddenConversations.gone.deletedTopic":
+    "이 주제의 대화는 삭제되어 되살릴 수 없습니다. 새로 쓰는 글은 새 주제로 시작합니다.",
 } as const;
 
 export const hiddenConversationsEn: Record<
@@ -429,6 +440,8 @@ export const hiddenConversationsEn: Record<
   "hiddenConversations.restored": "Conversation restored.",
   "hiddenConversations.moved":
     "This conversation changed in the meantime. Check the list again.",
+  "hiddenConversations.sessionsChanged":
+    "The sessions deleted with it changed in the meantime. Check them again below before you go on.",
 
   "hiddenConversations.oneHint":
     "The title is made from the words, so it is not shown here. Read the content in the audit view, with a reason.",
@@ -443,7 +456,7 @@ export const hiddenConversationsEn: Record<
   "hiddenConversations.identity": "Confirm it is you",
   "hiddenConversations.signIn": "Sign in again and delete in 7 days",
   "hiddenConversations.signInHint":
-    "To delete a conversation for real, sign in again to confirm it is you. You come back to this page afterwards, and the deletion is booked then.",
+    "To delete a conversation for real, sign in again to confirm it is you. Signing in books the deletion at once, and opens the page that says when it happens and lets you cancel.",
   "hiddenConversations.password": "Current password",
   "hiddenConversations.passwordHint":
     "To delete a conversation for real, confirm it is you with your current password.",
@@ -468,17 +481,16 @@ export const hiddenConversationsEn: Record<
   "hiddenConversations.lostKeeps":
     "That the sessions existed, what they cost and an audit log without content stay too.",
   "hiddenConversations.when":
-    "It is deleted on {at}. Until then it stays hidden and you can cancel at any time. After that it cannot be undone, and restoring a backup does not bring it back.",
+    "The words are deleted on {at}, and what its sessions hold, with their files, within a day after that. Until {at} it stays hidden and you can cancel at any time. After that it cannot be undone, and restoring a backup does not bring it back.",
   "hiddenConversations.deleteAction": "Delete in 7 days",
-  "hiddenConversations.deleteTag": "Deletes {at}",
+  "hiddenConversations.deleteTag": "Deletes from {at}",
   "hiddenConversations.deleting": "Deleting",
-  "hiddenConversations.booked": "It will be deleted on {at}",
+  "hiddenConversations.booked": "The words will be deleted on {at}",
   "hiddenConversations.bookedHint":
-    "You can cancel until then. If you do, it stays hidden.",
+    "What the sessions hold, with their files, is deleted within a day after that. You can cancel until {at}; if you do, it stays hidden.",
   "hiddenConversations.deletingHint":
-    "Its content is being deleted. This can take about a day, and can no longer be cancelled.",
+    "The words are deleted first, and what the sessions hold, with their files, within a day after that. It can no longer be cancelled.",
   "hiddenConversations.deleted": "Deleted on {at}",
-  "hiddenConversations.scheduled": "It will be deleted on {at}.",
   "hiddenConversations.undo": "Cancel deletion",
   "hiddenConversations.undoOf": "Cancel deletion: {id}",
   "hiddenConversations.undone":
@@ -525,7 +537,18 @@ export const hiddenConversationsEn: Record<
   "hiddenConversations.gone.topic":
     "An admin hid this topic. The agent no longer reads it either. What you write now starts a new topic.",
   "hiddenConversations.gone.mineTopic":
-    "As you asked, an admin hid this topic ({at}). The agent no longer reads it either. What you wrote in Slack is still there, so delete it yourself if you need to. What you write now starts a new topic.",
+    "As you asked, an admin hid this topic ({at}). The agent no longer reads it either. What you write now starts a new topic.",
+  "hiddenConversations.gone.deletingTitle":
+    "This conversation is being deleted",
+  "hiddenConversations.gone.deletingBody":
+    "Its content is being deleted and cannot be brought back.",
+  "hiddenConversations.gone.deletingTopic":
+    "This topic is being deleted and cannot be brought back. What you write now starts a new topic.",
+  "hiddenConversations.gone.deletedTitle": "This conversation was deleted",
+  "hiddenConversations.gone.deletedBody":
+    "Its content was deleted and cannot be brought back.",
+  "hiddenConversations.gone.deletedTopic":
+    "This topic was deleted and cannot be brought back. What you write now starts a new topic.",
 };
 
 export const hiddenConversationsJa: Record<
@@ -697,6 +720,8 @@ export const hiddenConversationsJa: Record<
   "hiddenConversations.restored": "会話を元に戻しました。",
   "hiddenConversations.moved":
     "その間にこの会話の状態が変わりました。一覧をもう一度確認してください。",
+  "hiddenConversations.sessionsChanged":
+    "その間に、一緒に削除するセッションが変わりました。下の内容をもう一度確認してから進めてください。",
 
   "hiddenConversations.oneHint":
     "タイトルは会話の内容から作られるため、ここには表示しません。内容は監査閲覧で理由を入力して読みます。",
@@ -711,7 +736,7 @@ export const hiddenConversationsJa: Record<
   "hiddenConversations.identity": "本人確認",
   "hiddenConversations.signIn": "再ログインして 7日後に削除",
   "hiddenConversations.signInHint":
-    "会話を実際に削除するには、再ログインして本人であることを確認します。ログイン後この画面に戻り、そのとき削除が予約されます。",
+    "会話を実際に削除するには、再ログインして本人であることを確認します。ログインするとすぐに削除が予約され、削除の時刻を確認して取り消せる画面が開きます。",
   "hiddenConversations.password": "現在のパスワード",
   "hiddenConversations.passwordHint":
     "会話を実際に削除するには、現在のパスワードで本人であることを確認します。",
@@ -734,17 +759,16 @@ export const hiddenConversationsJa: Record<
   "hiddenConversations.lostKeeps":
     "セッションがあったという事実、費用、内容を含まない監査ログも残ります。",
   "hiddenConversations.when":
-    "{at} に削除します。それまでは非表示のままで、いつでも取り消せます。削除後は元に戻せず、バックアップを復元しても戻りません。",
+    "会話のメッセージは {at} に、セッションの内容とファイルはその後 1 日以内に削除します。{at} までは非表示のままで、いつでも取り消せます。削除後は元に戻せず、バックアップを復元しても戻りません。",
   "hiddenConversations.deleteAction": "7日後に削除",
-  "hiddenConversations.deleteTag": "{at} 削除",
+  "hiddenConversations.deleteTag": "{at} から削除",
   "hiddenConversations.deleting": "削除中",
-  "hiddenConversations.booked": "{at} に削除されます",
+  "hiddenConversations.booked": "{at} に会話のメッセージを削除します",
   "hiddenConversations.bookedHint":
-    "それまでは取り消せます。取り消すと非表示のまま残ります。",
+    "セッションの内容とファイルはその後 1 日以内に削除します。{at} まで取り消せます。取り消すと非表示のまま残ります。",
   "hiddenConversations.deletingHint":
-    "内容を削除しています。1 日ほどかかることがあり、もう取り消せません。",
+    "会話のメッセージを先に削除し、セッションの内容とファイルはその後 1 日以内に削除します。もう取り消せません。",
   "hiddenConversations.deleted": "{at} に削除しました",
-  "hiddenConversations.scheduled": "{at} に削除します。",
   "hiddenConversations.undo": "削除を取り消す",
   "hiddenConversations.undoOf": "削除を取り消す: {id}",
   "hiddenConversations.undone":
@@ -790,5 +814,15 @@ export const hiddenConversationsJa: Record<
   "hiddenConversations.gone.topic":
     "管理者がこのトピックの会話を非表示にしました。エージェントも読みません。これから書く内容は新しいトピックになります。",
   "hiddenConversations.gone.mineTopic":
-    "依頼どおり、管理者がこのトピックの会話を非表示にしました（{at}）。エージェントも読みません。Slack に書いたメッセージは残っているので、必要なら自分で削除してください。これから書く内容は新しいトピックになります。",
+    "依頼どおり、管理者がこのトピックの会話を非表示にしました（{at}）。エージェントも読みません。これから書く内容は新しいトピックになります。",
+  "hiddenConversations.gone.deletingTitle": "削除中の会話です",
+  "hiddenConversations.gone.deletingBody":
+    "この会話の内容は削除中のため、元に戻せません。",
+  "hiddenConversations.gone.deletingTopic":
+    "このトピックの会話は削除中のため、元に戻せません。これから書く内容は新しいトピックになります。",
+  "hiddenConversations.gone.deletedTitle": "削除された会話です",
+  "hiddenConversations.gone.deletedBody":
+    "この会話の内容は削除されたため、元に戻せません。",
+  "hiddenConversations.gone.deletedTopic":
+    "このトピックの会話は削除されたため、元に戻せません。これから書く内容は新しいトピックになります。",
 };

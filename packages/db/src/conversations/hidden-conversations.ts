@@ -127,13 +127,16 @@ export const judgmentHidden = (
               AND tp.slack_thread_ts = hc.slack_thread_ts))))`;
 };
 
+/** Whether the hiding `hc` is of topic `tp`. */
+export const hidesTopic = sql`hc.workspace_id = tp.workspace_id
+  AND (hc.topic_id = tp.id OR (hc.slack_team_id = tp.slack_team_id
+    AND hc.slack_channel_id = tp.slack_channel_id
+    AND hc.slack_thread_ts = tp.slack_thread_ts))`;
+
 /** When an admin hid the topic with this id; null while it is not hidden. */
 export const topicHiddenAt = (topicId: SQL): SQL =>
   sql`(SELECT min(hc.hidden_at) FROM conversation_topics tp
-    JOIN hidden_conversations hc ON hc.workspace_id = tp.workspace_id
-      AND (hc.topic_id = tp.id OR (hc.slack_team_id = tp.slack_team_id
-        AND hc.slack_channel_id = tp.slack_channel_id
-        AND hc.slack_thread_ts = tp.slack_thread_ts))
+    JOIN hidden_conversations hc ON ${hidesTopic}
     WHERE tp.id = ${topicId})`;
 
 /** When an admin hid the session with this id; null while it is not hidden. */
