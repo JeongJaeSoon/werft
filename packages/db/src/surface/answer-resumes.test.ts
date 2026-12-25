@@ -70,6 +70,7 @@ import {
   createPostgresM1JudgmentStore,
 } from "./m1-judgments.ts";
 import { createPostgresConversationRoutineProposals } from "./routine-proposals.ts";
+import { slackSessionInputParticipation } from "./session-input-participation.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 import { createPostgresSlackSourceMarkStore } from "./slack-source-marks.ts";
 import { createPostgresSurfaceBindingStore } from "./surface-bindings.ts";
@@ -1107,6 +1108,42 @@ describe.each(Object.keys(STOPS))("an emergency stop of %s", (kind) => {
     expect(await effectOf(turnId)).toBe("opened");
     const claims = await outbox().claim({ limit: 10, leaseMs: 60_000 });
     expect(claims.filter((claim) => claim.threadTs !== "")).toEqual([]);
+  });
+
+  test("a start or a hand-off of what it cancelled, under way as it came and went, is refused", async () => {
+    const spawning = await asked("spawn_task");
+    const routing = await asked("route_to_task");
+    const linkId = randomUUID();
+    const { rows } = await client.query<{ ts: string }>(
+      `INSERT INTO session_links (id, workspace_id, owner_id, installation_id,
+         surface_binding_id, surface_ref, channel_id, thread_id, opened_by_ts,
+         agent_id, release_id)
+       SELECT $1, workspace_id, 'owner', $2, $3, 'C:' || ts, channel_id, ts, ts,
+         agent_id, $4
+       FROM conversation_engagements WHERE conversation_turn_id = $5
+       RETURNING opened_by_ts AS ts`,
+      [linkId, installationId, bindingId, RELEASE, spawning],
+    );
+    const begun = () =>
+      db.transaction(async (tx) => ({
+        start: await slackSessionInputParticipation.startRefused(tx, {
+          workspaceId,
+          releaseId: RELEASE,
+          threadLinkId: linkId,
+          from: {
+            place: { team_id: TEAM, channel_id: CHANNEL, ts: rows[0]?.ts },
+            carriesSources: false,
+            part: {},
+          } as never,
+        }),
+        handOffEnded: await slackSessionInputParticipation.handedOnEnded(tx, {
+          conversationTurnId: routing,
+        } as never),
+      }));
+    expect(await begun()).toEqual({ start: null, handOffEnded: false });
+    await halt.stop();
+    await halt.end();
+    expect(await begun()).toEqual({ start: "conflict", handOffEnded: true });
   });
 
   test("a task asked for again after it is started as any other", async () => {

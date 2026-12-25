@@ -547,24 +547,16 @@ export function createPostgresSessionUnitOfWork(
             return { outcome: "caller_limited", dimension };
           }
         }
-        // What the input's surface refuses it for, with the locks it takes
-        // for that: after every lock taken above, and before the task
-        // count's lock and the GitHub policy's rows below.
+        // What its surface refuses the input for, with the locks that takes:
+        // after all of those above, before the task count's and the policy's.
         const surfaceRefusal = await participation.startRefused(tx, {
           workspaceId,
           releaseId: input.agentReleaseId,
+          threadLinkId: input.threadLinkId,
           from,
           readBefore: input.readBefore,
         });
         if (surfaceRefusal !== null) return { outcome: surfaceRefusal };
-        // Again, with all a stop holds held here: one may have come and been
-        // turned on again since its task was first looked at.
-        if (
-          input.threadLinkId !== undefined &&
-          (await participation.linkTaskEnded(tx, input.threadLinkId))
-        ) {
-          return { outcome: "conflict" };
-        }
         const refused = await admitInput(tx, {
           message: input.message,
           limits: input.limits,

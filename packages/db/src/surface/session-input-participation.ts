@@ -68,7 +68,10 @@ export const slackSessionInputParticipation: SessionInputParticipation<MessageIn
           };
     },
 
-    async startRefused(tx, { workspaceId, releaseId, from, readBefore }) {
+    async startRefused(
+      tx,
+      { workspaceId, releaseId, threadLinkId, from, readBefore },
+    ) {
       const message = from?.place;
       const carried =
         from?.part.sources ?? (readBefore as ReadBefore | undefined)?.restsOn;
@@ -101,7 +104,7 @@ export const slackSessionInputParticipation: SessionInputParticipation<MessageIn
         return "source_deleted";
       }
       if (message === undefined) return null;
-      // The binding's lock is the last this refusal takes.
+      // The binding's lock is the last this refusal waits for.
       if (
         releaseId !== undefined &&
         (await channelEmergencyStopped(tx, {
@@ -112,7 +115,10 @@ export const slackSessionInputParticipation: SessionInputParticipation<MessageIn
       ) {
         return "emergency_stopped";
       }
-      return null;
+      return threadLinkId !== undefined &&
+        (await linkTaskEnded(tx, threadLinkId))
+        ? "conflict"
+        : null;
     },
 
     async startSources(tx, { workspaceId, sessionId, from, readBefore }) {

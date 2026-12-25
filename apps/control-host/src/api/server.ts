@@ -1654,7 +1654,6 @@ const proposalStarts = {
   outsidersIn: channelReads.outsidersIn,
 };
 const conversationRuntime = runtimeCanEnroll();
-// Wakes the polls on the turn queue; while it hears nothing they poll as before.
 const conversationTurnNotifier = conversationRuntime
   ? startConversationTurnNotifier(databaseUrl, db, logger)
   : undefined;
