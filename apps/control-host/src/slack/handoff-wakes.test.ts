@@ -478,10 +478,22 @@ describe("[보안] which turn of a conversation hands work on", () => {
     );
     expect(await h.given()).toEqual([]);
     h.now.reads = { open: true, elsewhere: true, channels: ["C0OTHER"] };
-    expect((await askedToHand(await w.newThread())).answer.isError).toBe(false);
-    expect((await h.given())[0]?.toldChannels).toEqual({
-      channels: ["C0OTHER"],
-    });
+    const { turnId, answer } = await askedToHand(await w.newThread());
+    expect(answer.isError).toBe(false);
+    const [given] = await h.given();
+    expect(given?.toldChannels).toEqual({ channels: ["C0OTHER"] });
+    await w.answered(turnId);
+    await h.apiPass();
+    const [session] = await w.db
+      .select({ closedToGuests: schema.sessions.closedToGuests })
+      .from(schema.sessions)
+      .where(
+        eq(
+          schema.sessions.id,
+          await receiverSessionOf(w.db, given?.id as HandoffId),
+        ),
+      );
+    expect(session?.closedToGuests).toBe(true);
   });
 
   test("none that ended, or whose agent was stopped, after its call came in", async () => {
