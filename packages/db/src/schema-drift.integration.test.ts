@@ -196,6 +196,7 @@ const HAND_WRITTEN = [
   "function version_names_catalog_mcp(version_id uuid) boolean language sql volatility=s parallel=u body md5 dbdc479590ff6c2047bb6f3c08f5298b",
   "function worker_credentials_carried_binding() trigger language plpgsql volatility=v parallel=u body md5 c177fc2107e2ae0bb773a103bc2b5a5f",
   "function workspaces_hold_primary_owner() trigger language plpgsql volatility=v parallel=u body md5 2e2c3f7aa2477136545cb906a7f8209c",
+  "function workspaces_put_off_deletions() trigger language plpgsql volatility=v parallel=u body md5 542bb13f94d99fc64d4317bffcf7e430",
   // An agent of the holding team keeps at least one admin row; checked at commit.
   "trigger CREATE CONSTRAINT TRIGGER agent_admin_teams_keep_one AFTER DELETE OR UPDATE OF agent_id ON public.agent_admin_teams DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION agent_admins_keep_one() enabled=O",
   "trigger CREATE CONSTRAINT TRIGGER agent_admins_keep_one AFTER DELETE OR UPDATE OF agent_id ON public.agent_admins DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION agent_admins_keep_one() enabled=O",
@@ -284,6 +285,7 @@ const HAND_WRITTEN = [
   "trigger CREATE TRIGGER worker_credentials_carried_binding BEFORE INSERT ON public.worker_credentials FOR EACH ROW WHEN ((new.purpose = 'repository'::text)) EXECUTE FUNCTION worker_credentials_carried_binding() enabled=O",
   "trigger CREATE TRIGGER workspace_egress_destinations_removed AFTER DELETE ON public.workspace_egress_destinations FOR EACH ROW EXECUTE FUNCTION egress_destination_removed() enabled=O",
   "trigger CREATE TRIGGER workspaces_hold_primary_owner AFTER INSERT OR UPDATE OF primary_owner_user_id ON public.workspaces FOR EACH ROW WHEN ((new.primary_owner_user_id IS NOT NULL)) EXECUTE FUNCTION workspaces_hold_primary_owner() enabled=O",
+  "trigger CREATE TRIGGER workspaces_put_off_deletions AFTER UPDATE OF primary_owner_user_id ON public.workspaces FOR EACH ROW WHEN ((old.primary_owner_user_id IS DISTINCT FROM new.primary_owner_user_id)) EXECUTE FUNCTION workspaces_put_off_deletions() enabled=O",
 ];
 
 // To be dropped soon: what user variables leave in the database. schema.ts

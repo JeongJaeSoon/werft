@@ -3886,6 +3886,13 @@
       "when": 1798186187317,
       "tag": "0729_hidden_conversations",
       "breakpoints": true
+    },
+    {
+      "idx": 730,
+      "version": "7",
+      "when": 1798198543959,
+      "tag": "0730_booked_deletions_wait_for_new_owner",
+      "breakpoints": true
     }
   ]
 }

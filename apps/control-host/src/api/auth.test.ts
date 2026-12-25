@@ -65,6 +65,7 @@ import {
   registerAuthRoutes,
   registerPublicAuthRoutes,
 } from "./routes/access-control/auth.ts";
+import type { BookedDeletionsRead } from "./routes/access-control/personal-notices.ts";
 
 const createApiApp = recordRouteErrors("auth.test.ts");
 
@@ -497,6 +498,7 @@ function harness(
     clientIpHeader?: string;
     loginSettings?: Pick<LoginSettingsStore, "read">;
     slackAccountOf?: () => Promise<"unconfirmed" | "unreadable" | null>;
+    bookedDeletions?: BookedDeletionsRead;
   } = {},
 ) {
   const identity = new MemoryIdentityStore();
@@ -523,6 +525,9 @@ function harness(
       ? { permissionReader: options.permissionReader }
       : {}),
     ...(options.loginSettings ? { loginSettings: options.loginSettings } : {}),
+    ...(options.bookedDeletions
+      ? { bookedDeletions: options.bookedDeletions }
+      : {}),
     authorization: {
       ...createAuthorizationPolicy({
         identity: {
@@ -1361,6 +1366,29 @@ describe("primary owner transfer", () => {
     expect(await since()).toBeUndefined();
     h.identity.namedAt = new Error("receipts unreadable");
     expect(await since()).toBeUndefined();
+  });
+
+  test("me tells a new primary owner of the deletions that are booked, and nobody once their naming is old", async () => {
+    const firstAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    let read = async () => ({ count: 2, firstAt });
+    const h = harness({ bookedDeletions: () => read() });
+    await h.bootstrap();
+    const cookie = cookieOf(await h.login());
+    const booked = async () => {
+      const me = await h.app.request("/v1/auth/me", {
+        headers: { Cookie: cookie },
+      });
+      expect(me.status).toBe(200);
+      return authMeResponseSchema.parse(await me.json()).user?.booked_deletions;
+    };
+    expect(await booked()).toBeUndefined();
+    h.identity.namedAt = new Date();
+    expect(await booked()).toEqual({
+      count: 2,
+      first_at: firstAt.toISOString(),
+    });
+    read = () => Promise.reject(new Error("unreadable"));
+    expect(await booked()).toBeUndefined();
   });
 
   test("me names the keys an admin revoked for 14 days, and a failed read leaves them out", async () => {

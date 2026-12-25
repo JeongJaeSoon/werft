@@ -2080,6 +2080,7 @@ const auth = {
   syncPhoto: createGooglePhotoSync({ profiles, logger, ...outbound.oidc }),
   identity,
   scheduleDeletion: conversationConsole.scheduleDeletion,
+  bookedDeletions: conversationConsole.bookedDeletions,
   permissionReader: access.permissionReader,
   authorization,
   providers: providerLogin,

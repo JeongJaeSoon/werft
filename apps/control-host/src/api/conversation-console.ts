@@ -1,4 +1,5 @@
 import {
+  bookedDeletions,
   createDatabaseAgentAuthority,
   createPostgresConversationCalls,
   createPostgresConversationHiding,
@@ -83,6 +84,8 @@ export function conversationConsoleRoutes(deps: {
   register: (router: ApiRouter) => void;
   /** For a sign-in that comes back with the proof a deletion asks for. */
   scheduleDeletion: ConversationHidingService["scheduleDeletion"];
+  /** For the notice to a new primary owner. */
+  bookedDeletions: (workspaceId: string) => ReturnType<typeof bookedDeletions>;
 } {
   const { db, authorization, agents, catalog, stoppedWaits } = deps;
   const { postTexts, auditPostTexts } = deps.postTexts;
@@ -146,6 +149,7 @@ export function conversationConsoleRoutes(deps: {
   });
   return {
     scheduleDeletion: hiding.scheduleDeletion,
+    bookedDeletions: (workspaceId) => bookedDeletions(db, workspaceId),
     register(router) {
       registerConversationTurnRoutes(router, turnList);
       registerConversationFollowUpRoutes(router, followUps);

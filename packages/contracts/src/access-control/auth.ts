@@ -346,6 +346,17 @@ export const authMeResponseSchema = z
          */
         primary_owner_since: z.iso.datetime().exactOptional(),
         /**
+         * With it, the deletions of conversations booked by then or since,
+         * which they may still call off, and when the first begins.
+         */
+        booked_deletions: z
+          .object({
+            count: z.number().int().positive(),
+            first_at: z.iso.datetime(),
+          })
+          .strict()
+          .exactOptional(),
+        /**
          * The personal keys of theirs another admin revoked in the last 14
          * days, newest first. The console shows a notice from it.
          */

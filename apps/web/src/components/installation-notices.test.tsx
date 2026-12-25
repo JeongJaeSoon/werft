@@ -63,6 +63,23 @@ describe("the banner for the new primary owner", () => {
     expect(await screen.findByText(TOLD)).toBeDefined();
   });
 
+  test("the deletions booked by then are told with when they begin and where to call them off", async () => {
+    const self = named("2026-12-24T00:00:00.000Z");
+    open({
+      ...self,
+      user: self.user && {
+        ...self.user,
+        booked_deletions: { count: 1, first_at: "2026-12-27T03:00:00.000Z" },
+      },
+    });
+    await screen.findByText(
+      /삭제를 예약한 대화가 1개 있습니다\. 12월 27일 .*에 삭제를 시작하고, 그 전까지 취소할 수 있습니다\./,
+    );
+    expect(
+      screen.getByRole("link", { name: "숨긴 대화 열기" }).getAttribute("href"),
+    ).toBe("/sessions/hidden");
+  });
+
   test("nobody the server gives no date is told", async () => {
     open(me());
     await shell();

@@ -99,7 +99,10 @@ import type { ProviderLogin } from "../../provider-login.ts";
 import { rateLimited, requireParams, storageMapped } from "../errors.ts";
 import { registerLoginSessionRoutes } from "./login-sessions.ts";
 import { registerMemberPhotoRoute } from "./member-photo.ts";
-import { readPersonalNotices } from "./personal-notices.ts";
+import {
+  type BookedDeletionsRead,
+  readPersonalNotices,
+} from "./personal-notices.ts";
 import {
   clearLoginFlowCookie,
   PROVIDER_REJECTED,
@@ -120,6 +123,8 @@ export interface AuthRouteDeps {
   identity: IdentityStore;
   /** Absent: no conversation is deleted here. */
   scheduleDeletion?: ScheduleDeletion;
+  /** Absent: a new primary owner is told of none. */
+  bookedDeletions?: BookedDeletionsRead;
   /** The same instance as invite acceptance's: one window for every account. */
   passwords: PasswordChecks;
   logger?: StructuredLogger;
@@ -1394,7 +1399,7 @@ export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
       const restricted = [...ASSIGNABLE_ACTIONS].filter(
         (action) => permissionEffect(action, sources) === "deny",
       );
-      const { namedAt, revokedKeys, given, slackEnded } =
+      const { namedAt, deletions, revokedKeys, given, slackEnded } =
         await readPersonalNotices(deps, session, primaryOwner);
       const photoVersion = await storageMapped(
         async () => (await deps.profiles?.photoVersion(session.userId)) ?? null,
@@ -1419,6 +1424,12 @@ export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
           locale: session.locale,
           primary_owner: primaryOwner,
           ...(namedAt && { primary_owner_since: namedAt.toISOString() }),
+          ...(deletions && {
+            booked_deletions: {
+              count: deletions.count,
+              first_at: deletions.firstAt.toISOString(),
+            },
+          }),
           ...(revokedKeys.length > 0 && {
             api_keys_revoked: revokedKeys.map((key) => ({
               name: key.name,

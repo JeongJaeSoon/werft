@@ -7,6 +7,11 @@ import {
   type ResolvedWebSession,
 } from "@werft-ai/platform";
 
+/** The deletions of the workspace that are booked, and when the first begins. */
+export type BookedDeletionsRead = (
+  workspaceId: string,
+) => Promise<{ count: number; firstAt: Date } | null>;
+
 /** How long the console tells a person what was done to their account. */
 const PERSONAL_NOTICE_MS = 14 * 24 * 60 * 60 * 1000;
 
@@ -23,6 +28,7 @@ export async function readPersonalNotices(
       | "primaryOwnerGivenBy"
       | "noticesEndedByOthers"
     >;
+    bookedDeletions?: BookedDeletionsRead | undefined;
     loginSettings?: Pick<LoginSettingsStore, "read"> | undefined;
     logger?: Pick<StructuredLogger, "warn"> | undefined;
   },
@@ -56,6 +62,13 @@ export async function readPersonalNotices(
   ]);
   return {
     namedAt,
+    deletions:
+      namedAt &&
+      (await read(
+        "Booked deletion",
+        async () => (await deps.bookedDeletions?.(workspaceId)) ?? null,
+        null,
+      )),
     revokedKeys,
     given: given && {
       ...given,

@@ -69,6 +69,11 @@ export const shellKo = {
   "shell.slackAccount.unreadable":
     "Slack에서 계정을 확인하지 못했습니다. 워크스페이스 어드민에게 Slack 연결을 확인해 달라고 알려 주세요.",
   "shell.primaryOwner": "이 워크스페이스의 프라이머리 오너가 되었습니다.",
+  "shell.primaryOwner.deletion":
+    "삭제를 예약한 대화가 1개 있습니다. {when}에 삭제를 시작하고, 그 전까지 취소할 수 있습니다.",
+  "shell.primaryOwner.deletions":
+    "삭제를 예약한 대화가 {count}개 있습니다. 가장 이른 것은 {when}에 삭제를 시작하고, 그 전까지 취소할 수 있습니다.",
+  "shell.primaryOwner.deletionsOpen": "숨긴 대화 열기",
   "shell.primaryOwner.close": "닫기",
   "shell.ownerGiven.password":
     "{when}에 프라이머리 오너를 {name} 님에게 넘겼습니다. 내가 하지 않았다면 바로 비밀번호를 바꾸고 다른 어드민에게 알리세요.",
@@ -162,6 +167,11 @@ export const shellEn: Record<keyof typeof shellKo, string> = {
   "shell.slackAccount.unreadable":
     "We couldn't check your account in Slack. Ask a workspace admin to check the Slack connection.",
   "shell.primaryOwner": "You are now the primary owner of this workspace.",
+  "shell.primaryOwner.deletion":
+    "1 conversation is booked for deletion. Deletion begins on {when}, and you can cancel it until then.",
+  "shell.primaryOwner.deletions":
+    "{count} conversations are booked for deletion. The first begins on {when}, and you can cancel each until it begins.",
+  "shell.primaryOwner.deletionsOpen": "Open hidden conversations",
   "shell.primaryOwner.close": "Close",
   "shell.ownerGiven.password":
     "You transferred the primary owner role to {name} on {when}. If this wasn't you, change your password now and tell another admin.",
@@ -255,6 +265,11 @@ export const shellJa: Record<keyof typeof shellKo, string> = {
     "Slackでアカウントを確認できませんでした。ワークスペースの管理者に、Slackの接続を確認するよう伝えてください。",
   "shell.primaryOwner":
     "このワークスペースのプライマリーオーナーになりました。",
+  "shell.primaryOwner.deletion":
+    "削除を予約した会話が 1 件あります。{when}に削除を始め、それまでは取り消せます。",
+  "shell.primaryOwner.deletions":
+    "削除を予約した会話が {count} 件あります。最も早いものは{when}に削除を始め、それまでは取り消せます。",
+  "shell.primaryOwner.deletionsOpen": "非表示の会話を開く",
   "shell.primaryOwner.close": "閉じる",
   "shell.ownerGiven.password":
     "{when}にプライマリーオーナーを{name} さんに譲渡しました。心当たりがない場合は、すぐにパスワードを変更し、別の管理者に知らせてください。",

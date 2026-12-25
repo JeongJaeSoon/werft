@@ -226,6 +226,7 @@ export function InstallationNotices() {
     "werft.primaryOwnerNoticeClosed",
     user?.primary_owner_since,
   );
+  const deletions = user?.booked_deletions;
   const revokedKeys = user?.api_keys_revoked ?? [];
   const closeKeysNotice = useDatedNotice(
     "werft.keysRevokedNoticeClosed",
@@ -364,7 +365,28 @@ export function InstallationNotices() {
           className="items-center rounded-none border-x-0 border-t-0 md:px-[var(--werft-gutter)]"
         >
           <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-            <Text className="text-foreground">{t("shell.primaryOwner")}</Text>
+            <Text className="text-foreground">
+              {t("shell.primaryOwner")}
+              {deletions ? (
+                <>
+                  {" "}
+                  {t(
+                    deletions.count === 1
+                      ? "shell.primaryOwner.deletion"
+                      : "shell.primaryOwner.deletions",
+                    {
+                      count: deletions.count,
+                      when: when(deletions.first_at),
+                    },
+                  )}{" "}
+                  <Link asChild underline="always">
+                    <RouterLink to="/sessions/hidden">
+                      {t("shell.primaryOwner.deletionsOpen")}
+                    </RouterLink>
+                  </Link>
+                </>
+              ) : null}
+            </Text>
             <Button
               type="button"
               variant="outline"
