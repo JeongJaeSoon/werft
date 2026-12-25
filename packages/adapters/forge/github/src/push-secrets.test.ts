@@ -1,127 +1,21 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { randomBytes } from "node:crypto";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
-import type { PushScanResult } from "@werft-ai/platform";
-import { inProcessPushScanner } from "@werft-ai/platform/testing/push-scan";
-import { defaultGitRunner, type GitCommandResult } from "@werft-ai/system";
-import {
-  commitAll,
-  type GitHttpServer,
-  runTestGit,
-  startGitHttpServer,
-} from "@werft-ai/testkit/git-http";
-import { createGitPusher } from "./git-push.ts";
+import type { GitCommandResult } from "@werft-ai/system";
 import { parseChanges, parseCommits, parseIgnored } from "./push-secrets.ts";
+import { startPushedRepositories } from "./testing/pushed-repository.ts";
 
-let root: string;
-let server: GitHttpServer;
+let served: Awaited<ReturnType<typeof startPushedRepositories>>;
 beforeAll(async () => {
-  root = await mkdtemp(join(tmpdir(), "push-secrets-"));
-  server = await startGitHttpServer({ push: true });
+  served = await startPushedRepositories();
 });
 afterAll(async () => {
-  await server.stop();
-  await rm(root, { force: true, recursive: true });
+  await served.stop();
 });
-
-let made = 0;
-let pushes = 0;
-
-/** A served repository with `start` on its default branch, and a copy to work in. */
-async function repository(start: Record<string, string> = {}) {
-  made += 1;
-  const name = `app-${made}`;
-  const work = join(root, name);
-  const bare = join(server.root, `${name}.git`);
-  const secret = `value-${randomBytes(12).toString("hex")}`;
-  await mkdir(work);
-  const git = async (...args: string[]) =>
-    (await runTestGit(args, work)).trim();
-  const commit = async (
-    files: Record<string, string | null>,
-    message = "change",
-  ) => {
-    for (const [path, content] of Object.entries(files)) {
-      const at = join(work, path);
-      await mkdir(dirname(at), { recursive: true });
-      if (content === null) await rm(at);
-      else await writeFile(at, content.replaceAll("SECRET", secret));
-    }
-    await commitAll(work, message.replaceAll("SECRET", secret));
-    return await git("rev-parse", "HEAD");
-  };
-  await git("init", "--quiet", "--bare", "--initial-branch", "main", bare);
-  await git("init", "--quiet", "--initial-branch", "main");
-  await commit({ "README.md": "hello\n", ...start });
-  const seed = async (branch: string) => {
-    await git("push", "--quiet", bare, `HEAD:refs/heads/${branch}`);
-  };
-  await seed("main");
-  return {
-    git,
-    commit,
-    seed,
-    secret,
-    short: async (revision: string) =>
-      (await git("rev-parse", revision)).slice(0, 12),
-    /** Pushes HEAD to a new branch, and says what the remote has of it after. */
-    async push(
-      options: {
-        /** What the scan answers instead, by the names of its files. */
-        answer?: (names: readonly string[]) => PushScanResult | undefined;
-        /** Further secrets, which may be several lines. */
-        secrets?: string[];
-        /** A git command that fails, or ends as `ending` says. */
-        failing?: string;
-        ending?: (result: GitCommandResult) => GitCommandResult;
-      } = {},
-    ) {
-      const directory = await mkdtemp(join(root, "push-"));
-      pushes += 1;
-      const ref = `refs/heads/agent/${pushes}`;
-      const bundle = join(directory, "push-0.bundle");
-      await git("bundle", "create", "--quiet", bundle, "HEAD");
-      const scanned: string[] = [];
-      const result = await createGitPusher({
-        scanner: inProcessPushScanner({
-          secrets: [secret, ...(options.secrets ?? [])],
-          scanned,
-          ...(options.answer === undefined ? {} : { answer: options.answer }),
-        }),
-        gitRunner: async (args, settings) => {
-          const { failing, ending } = options;
-          if (failing === undefined || !args.includes(failing)) {
-            return defaultGitRunner(args, settings);
-          }
-          return ending === undefined
-            ? { exitCode: 1, stdout: "", stderr: "" }
-            : ending(await defaultGitRunner(args, settings));
-        },
-      }).push({
-        directory,
-        bundles: [bundle],
-        commit: await git("rev-parse", "HEAD"),
-        remoteUrl: `${server.origin}/${name}.git`,
-        ref,
-        headers: [],
-        deadline: Date.now() + 60_000,
-        stillAllowed: async () => true,
-      });
-      // Nowhere in the answer, whatever it is.
-      expect(JSON.stringify(result)).not.toContain(secret);
-      const refs = await git("ls-remote", bare, ref);
-      expect(refs !== "").toBe(result.status === "pushed");
-      return { result, scanned };
-    },
-  };
-}
+const repository = (start?: Record<string, string>) => served.repository(start);
 
 const found = (...files: string[]) => ({
   status: "refused" as const,
   refusal: "secret_found" as const,
-  detail: `the new commits hold ${files.length} secrets or secret files`,
+  detail: `the push holds ${files.length} secrets or secret files`,
   files,
 });
 
@@ -191,8 +85,8 @@ describe("a push is not sent when a commit in it holds a secret", () => {
       );
       return await own.short("HEAD");
     };
-    const first = await by("testkit", `change\n\nwith ${own.secret} in it`);
-    const second = await by(own.secret, "change");
+    const first = await by("testkit", `change\n\nwith ${own.planted} in it`);
+    const second = await by(own.planted, "change");
     expect((await own.push()).result).toMatchObject({
       refusal: "secret_found",
       files: expect.arrayContaining([
@@ -204,7 +98,7 @@ describe("a push is not sent when a commit in it holds a secret", () => {
 
   test("in the name of a new file, and the name is told nowhere", async () => {
     const own = await repository();
-    const path = `notes/${own.secret}.txt`;
+    const path = `notes/${own.planted}.txt`;
     await own.commit({ [path]: "SECRET\n", "notes/a.txt": "a\n" });
     const at = await own.short("HEAD");
     expect((await own.push()).result).toEqual(
@@ -215,7 +109,7 @@ describe("a push is not sent when a commit in it holds a secret", () => {
     );
     // One the repository has already is only withheld.
     const other = await repository();
-    const known = `${other.secret}/a.txt`;
+    const known = `${other.planted}/a.txt`;
     await other.commit({ [known]: "a\n" });
     await other.seed("main");
     await other.commit({ [known]: "a\nb\n" });
@@ -288,7 +182,7 @@ describe("a push is not sent when a commit in it holds a secret", () => {
     const { result } = await own.push();
     if (result.status !== "refused") throw new Error("sent");
     expect(result.files).toHaveLength(20);
-    expect(result.detail).toContain("hold 25 secrets");
+    expect(result.detail).toContain("holds 25 secrets");
     expect(result.files?.[0]).toStartWith("a?b.ts:1 (");
   }, 30_000);
 });
@@ -420,8 +314,8 @@ describe("a check that does not end leaves the push unsent", () => {
   test("the default branch's ignore file is too long to be read whole", async () => {
     const line = "a.ts:test-secret:1";
     const own = await repository({
-      // Cut after 8 MiB, its last line would let line 1 by.
-      ".gitleaksignore": `${"#".repeat(8 * 1024 * 1024 - line.length - 1)}\n${line}2\n`,
+      // Cut after 32 MiB, its last line would let line 1 by.
+      ".gitleaksignore": `${"#".repeat(32 * 1024 * 1024 - line.length - 1)}\n${line}2\n`,
     });
     await own.commit({ "a.ts": "SECRET\n" });
     expect((await own.push()).result).toMatchObject({
@@ -448,6 +342,22 @@ describe("a check that does not end leaves the push unsent", () => {
     30_000,
   );
 
+  test("the default branch's own changes cannot be listed", async () => {
+    const own = await repository();
+    await own.commit({ "a.ts": "a\n" });
+    for (const ending of [
+      undefined,
+      (whole: GitCommandResult) => ({ ...whole, truncated: true as const }),
+    ]) {
+      const { result } = await own.push({
+        ref: "refs/heads/main",
+        failing: "--name-only",
+        ...(ending === undefined ? {} : { ending }),
+      });
+      expect(result).toMatchObject({ refusal: "secret_check_unfinished" });
+    }
+  }, 30_000);
+
   test("a listing of another shape is not read as nothing new", () => {
     const commit = "a".repeat(40);
     const record = `:000000 100644 ${"0".repeat(40)} ${"b".repeat(40)} A`;
@@ -468,7 +378,7 @@ describe("a check that does not end leaves the push unsent", () => {
 test("a file with an internal address is not named when its name holds a secret", async () => {
   const own = await repository();
   await own.commit({
-    [`${own.secret}/bun.lock`]: "http://127.0.0.1:1/packages/npm/a\n",
+    [`${own.planted}/bun.lock`]: "http://127.0.0.1:1/packages/npm/a\n",
     "b/bun.lock": "http://127.0.0.1:1/packages/npm/a\n",
   });
   const { result } = await own.push();
