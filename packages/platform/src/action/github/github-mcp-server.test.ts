@@ -5,6 +5,7 @@ import {
   GITHUB_MCP_FIXED_TOOLS,
   GITHUB_MCP_TOOL_CLASSES,
   GITHUB_MCP_TOOL_OUTPUTS,
+  GITHUB_MCP_TOOL_WRITES,
   type GitHubMcpTool,
   type GitHubRefusal,
   LISTED_REPOSITORY_MEANING,
@@ -19,6 +20,7 @@ import {
   createAuthorizationPolicy,
 } from "../../access-control/policy.ts";
 import {
+  GitHubCallError,
   type GitHubGate,
   GitHubGateError,
   type GitHubWork,
@@ -54,6 +56,7 @@ import {
   type GitHubWorkStore,
 } from "./github-work-service.ts";
 
+const WORKSPACE = crypto.randomUUID();
 const SESSION = "11111111-1111-4111-8111-111111111111";
 const OTHER = "22222222-2222-4222-8222-222222222222";
 /** The hash the fake update answers as a body changed since the read. */
@@ -142,6 +145,10 @@ function harness(state: Partial<GitHubMcpSessionState> = {}) {
     approval: CallApproval;
     /** What it was asked for that. */
     approvalsAsked: Parameters<GitHubMcpStore["spendApproval"]>[0][];
+    requesterRefusals: Parameters<
+      GitHubMcpStore["recordRequesterRefusal"]
+    >[0][];
+    recordFails: boolean;
     /** Whether the person who kept an allow may still approve. */
     approverMayApprove: boolean;
     /** The authorizer cannot decide. */
@@ -154,6 +161,8 @@ function harness(state: Partial<GitHubMcpSessionState> = {}) {
     judgeErrors: [],
     approval: { kind: "not_needed" },
     approvalsAsked: [],
+    requesterRefusals: [],
+    recordFails: false,
     approverMayApprove: true,
     authorizerFails: false,
     judged: [],
@@ -179,6 +188,12 @@ function harness(state: Partial<GitHubMcpSessionState> = {}) {
     getRepository: unused,
     itemState: unused,
     getBranchHead: unused,
+    hasBranch: async (branch) => {
+      if (branch === "unreadable") {
+        throw new GitHubCallError("branch read", 502, "req-9");
+      }
+      return branch === "topic";
+    },
     readTree: unused,
     readBlob: unused,
     findPullRequestForBranch: unused,
@@ -189,6 +204,8 @@ function harness(state: Partial<GitHubMcpSessionState> = {}) {
       throw new Error("not used");
     },
     listPullRequestFiles: unused,
+    listPullRequestReviews: unused,
+    getRepositoryPermission: unused,
     listWorkflowRunJobs: unused,
     readJobLog: unused,
     getPullRequest: async (number) => ({
@@ -271,7 +288,7 @@ function harness(state: Partial<GitHubMcpSessionState> = {}) {
         unit: async () => "app:test:1",
         allowedBy: { workflow: "ci.yml" },
         context: {
-          ownerId: "owner-a",
+          ownerId: WORKSPACE,
           sessionId: work.sessionId,
           agentId: creator.agent_id,
           agentReleaseId: "release-1",
@@ -449,7 +466,7 @@ function harness(state: Partial<GitHubMcpSessionState> = {}) {
           },
           async deliver({ repositoryId }, refresh) {
             await refresh({
-              workspaceId: "owner-a",
+              workspaceId: WORKSPACE,
               repositoryId,
               branch: "trunk",
             });
@@ -470,7 +487,7 @@ function harness(state: Partial<GitHubMcpSessionState> = {}) {
           );
         }
         return {
-          ownerId: "owner-a",
+          ownerId: WORKSPACE,
           agentId: creator.agent_id ?? "",
           releaseId: "release-1",
           source: "release" as const,
@@ -478,6 +495,8 @@ function harness(state: Partial<GitHubMcpSessionState> = {}) {
           enabled: true,
           actor: creator,
           readsOnly: false,
+          requesterRefusal: null,
+          turnId: "7",
           ...state,
         };
       },
@@ -486,6 +505,10 @@ function harness(state: Partial<GitHubMcpSessionState> = {}) {
         outcome: "recorded",
         receiptId: "receipt-call",
       }),
+      recordRequesterRefusal: async (input) => {
+        control.requesterRefusals.push(input);
+        if (control.recordFails) throw new Error("storage unavailable");
+      },
       spendApproval: async (input) => {
         control.approvalsAsked.push(input);
         return control.approval;
@@ -1096,6 +1119,24 @@ describe("a session under the agent's settings", () => {
     });
   });
 
+  test("a workflow refused for its branch tells the agent why and who can start it", async () => {
+    const h = under({ github: github({ actions: true }) });
+    h.control.gateRefusal = "pushed_ref_refused";
+    for (const [tool, args] of [
+      ["dispatch_workflow", { workflow: "ci.yml", ref: "release/1" }],
+      ["rerun_workflow", { run_id: 7 }],
+    ] as const) {
+      expect(payload(await h.call(tool, args)).body.refusal).toMatchObject({
+        details: {
+          reason_code: "pushed_ref_refused",
+          hint: expect.stringMatching(
+            /^An agent has pushed to this branch.*ask a person to start it on GitHub$/,
+          ),
+        },
+      });
+    }
+  });
+
   test("submit_review cleans the body, and a moved head is a stale_commit refusal with no review sent", async () => {
     const h = under({ github: github({ review: true }) });
     const ok = payload(
@@ -1434,9 +1475,9 @@ describe("tools/call", () => {
     });
     await viaApi.dispatch(
       {
-        caller: testCaller("owner-a"),
-        principal: testCaller("owner-a").subject.principal as never,
-        ownerId: "owner-a",
+        caller: testCaller(WORKSPACE),
+        principal: testCaller(WORKSPACE).subject.principal as never,
+        ownerId: WORKSPACE,
       },
       SESSION,
       { workflow: "ci.yml", ref: "main", inputs: { target: "x" } },
@@ -1477,7 +1518,7 @@ describe("tools/call", () => {
     const handle = createGitHubMcpServer({
       store: {
         sessionState: async () => ({
-          ownerId: "owner-a",
+          ownerId: WORKSPACE,
           agentId: creator.agent_id ?? "",
           releaseId: "release-1",
           source: "release",
@@ -1485,12 +1526,15 @@ describe("tools/call", () => {
           enabled: true,
           actor: creator,
           readsOnly: false,
+          requesterRefusal: null,
+          turnId: "7",
         }),
         runningTurn: async () => 7,
         recordToolCall: async () => ({
           outcome: "recorded",
           receiptId: "receipt-call",
         }),
+        recordRequesterRefusal: async () => {},
         spendApproval: async () => ({ kind: "not_needed" }),
       },
       authorization: sessionBoundAuthorization(SESSION),
@@ -1553,6 +1597,7 @@ describe("tools/call", () => {
           outcome: "recorded",
           receiptId: "receipt-call",
         }),
+        recordRequesterRefusal: async () => {},
         spendApproval: async () => ({ kind: "not_needed" }),
       },
       authorization: sessionBoundAuthorization(SESSION),
@@ -1570,7 +1615,7 @@ describe("tools/call", () => {
     const handle = createGitHubMcpServer({
       store: {
         sessionState: async () => ({
-          ownerId: "owner-a",
+          ownerId: WORKSPACE,
           agentId: creator.agent_id ?? "",
           releaseId: "release-1",
           source: "release",
@@ -1578,12 +1623,15 @@ describe("tools/call", () => {
           enabled: true,
           actor: creator,
           readsOnly: false,
+          requesterRefusal: null,
+          turnId: "7",
         }),
         runningTurn: async () => 7,
         recordToolCall: async () => ({
           outcome: "recorded",
           receiptId: "receipt-call",
         }),
+        recordRequesterRefusal: async () => {},
         spendApproval: async () => ({ kind: "not_needed" }),
       },
       authorization: sessionBoundAuthorization(SESSION),
@@ -1635,6 +1683,7 @@ describe("tools/call", () => {
           outcome: "recorded",
           receiptId: "receipt-call",
         }),
+        recordRequesterRefusal: async () => {},
         spendApproval: async () => ({ kind: "not_needed" }),
       },
       authorization: sessionBoundAuthorization(SESSION),
@@ -1821,6 +1870,7 @@ describe("attach_repository", () => {
           details: {
             reason_code: "repository_not_allowed",
             receipt_id: "receipt-1",
+            hint: expect.any(String),
           },
         },
       },
@@ -1876,6 +1926,54 @@ describe("attach_repository", () => {
     });
     expect(h.attachmentStore.rows.get("docs")?.attemptId).toBe("att_1");
     expect(h.attachmentStore.requests).toEqual(["req-1"]);
+  });
+
+  test("the branch the person named is said to be there, not there or not read, and nothing is said of it before the repository is attached", async () => {
+    const h = harness();
+    const said = async (repository: string, branch: string) =>
+      payload(
+        await h.call("attach_repository", {
+          repository_id: repository,
+          requested_branch: branch,
+        }),
+      ).body.result as Record<string, unknown>;
+    for (const [name, exists] of [
+      ["topic", true],
+      ["gone", false],
+      ["unreadable", null],
+    ] as const) {
+      expect((await said("app", name)).requested_branch).toEqual({
+        name,
+        exists,
+      });
+    }
+    // Read with the token a fetch gets, for that repository alone.
+    expect(h.works).toMatchObject(
+      Array.from({ length: 3 }, () => ({
+        purpose: "clone",
+        repositoryId: "app",
+      })),
+    );
+    const pending = await said("docs", "topic");
+    expect(pending.status).toBe("pending");
+    expect(pending).not.toHaveProperty("requested_branch");
+    expect(h.works).toHaveLength(3);
+  });
+
+  test("another repository than the one the person named is refused by the platform", async () => {
+    const h = harness();
+    const answer = payload(
+      await h.call("attach_repository", {
+        repository_id: "docs",
+        requested_repository: "acme/docs-api",
+      }),
+    );
+    expect(answer.body.refusal).toMatchObject({
+      code: "not_the_requested_repository",
+      by: "platform",
+      retryable: false,
+    });
+    expect(h.attachmentStore.rows.size).toBe(0);
   });
 
   test("a repository already attached answers final at once", async () => {
@@ -2387,6 +2485,109 @@ describe("a session a routine opened", () => {
   });
 });
 
+describe("an attempt refused for who asked for its turns", () => {
+  const everything = github({
+    actions: true,
+    workflows: true,
+    checks: true,
+    issues: true,
+    review: true,
+  });
+  const refusalOfCall = async (
+    h: ReturnType<typeof harness>,
+    tool: string,
+    args: Record<string, unknown> = {},
+  ) =>
+    payload(await h.call(tool, args)).body.refusal as
+      | { code?: string; details?: { reason_code?: string; hint?: string } }
+      | undefined;
+
+  for (const reason of [
+    "mcp_place_external",
+    "mcp_place_unconfirmed",
+    "attempt_outside_requester",
+    "session_outside_requester",
+    "attempt_no_turn",
+  ] as const) {
+    test(`${reason}: every tool is refused and recorded, but for the two that bring an allowed repository`, async () => {
+      const h = harness({ github: everything, requesterRefusal: reason });
+      // A tool not named here must be refused.
+      const kept = new Set<string>(["list_repositories", "attach_repository"]);
+      for (const tool of Object.keys(GITHUB_MCP_TOOL_WRITES)) {
+        const refusal = await refusalOfCall(h, tool);
+        expect([
+          tool,
+          refusal?.code === "forbidden" &&
+            refusal.details?.reason_code === reason,
+        ]).toEqual([tool, !kept.has(tool)]);
+      }
+      expect(h.pushes).toEqual([]);
+      expect(h.control.intents).toHaveLength(0);
+      expect(h.opened).toEqual([]);
+      expect(h.states).toEqual([]);
+      expect(h.dispatches).toEqual([]);
+      expect(
+        h.control.requesterRefusals.map(({ tool, reason }) => [tool, reason]),
+      ).toEqual(
+        Object.keys(GITHUB_MCP_TOOL_WRITES)
+          .filter((tool) => !kept.has(tool))
+          .map((tool) => [tool, reason]),
+      );
+      expect(payload(await h.call("list_repositories", {})).body).toMatchObject(
+        { ok: true },
+      );
+    });
+  }
+
+  test("the agent is told that the GitHub tools are off, what still works and who can ask, never who took part", async () => {
+    for (const requesterRefusal of [
+      "mcp_place_external",
+      "attempt_outside_requester",
+    ] as const) {
+      const h = harness({ github: everything, requesterRefusal });
+      const hint = (await refusalOfCall(h, "request_push"))?.details?.hint;
+      expect(hint).toContain("reading included, are off for now");
+      expect(hint).toContain(
+        "a guest or someone who could not be confirmed took part in this work",
+      );
+      expect(hint).toContain("cloning and fetching still work");
+      expect(hint).toContain("can ask to go on with this work");
+      expect(h.control.requesterRefusals[0]?.message).toBe(hint as string);
+    }
+  });
+
+  test("while it carries on by itself, the agent is told what brings the tools back, never who took part", async () => {
+    const h = harness({
+      github: everything,
+      requesterRefusal: "session_outside_requester",
+    });
+    const hint = (await refusalOfCall(h, "request_push"))?.details?.hint;
+    expect(hint).toContain("are off while you carry on by yourself");
+    expect(hint).toContain(
+      "a guest or someone who could not be confirmed took part in this work",
+    );
+    expect(hint).toContain("cloning and fetching still work");
+    expect(hint).toContain(
+      "once a member of the workspace writes in this session",
+    );
+    expect(hint).not.toContain("in a new session");
+    expect(h.control.requesterRefusals[0]?.message).toBe(hint as string);
+  });
+
+  test("a refusal that cannot be recorded is a refusal all the same", async () => {
+    const h = harness({
+      github: everything,
+      requesterRefusal: "mcp_place_external",
+    });
+    h.control.recordFails = true;
+    expect(await refusalOfCall(h, "request_push")).toMatchObject({
+      code: "forbidden",
+      details: { reason_code: "mcp_place_external" },
+    });
+    expect(h.pushes).toEqual([]);
+  });
+});
+
 describe("the protocol", () => {
   test("answers initialize and ping, and nothing for a notification", async () => {
     const { handle } = harness();
@@ -2441,9 +2642,9 @@ describe("sessionBoundAuthorization", () => {
     const policy = sessionBoundAuthorization(SESSION);
     const ask = (action: string, id: string) =>
       policy.authorize({
-        subject: testCaller("owner-a").subject,
+        subject: testCaller(WORKSPACE).subject,
         action: action as never,
-        resource: { kind: "session", id, owner_scope: "owner-a" },
+        resource: { kind: "session", id, owner_scope: WORKSPACE },
         request_id: "r",
       });
     expect((await ask("session.submit", SESSION)).outcome).toBe("allow");
@@ -2493,9 +2694,9 @@ describe("a call the engine asks a person for", () => {
     const h = under();
     h.control.approval = {
       kind: "kept",
-      ownerScope: "owner-a",
+      ownerScope: WORKSPACE,
       allows: [
-        { requestId: "req-kept", subject: testCaller("owner-a").subject },
+        { requestId: "req-kept", subject: testCaller(WORKSPACE).subject },
       ],
     };
     expect(payload(await h.call("submit_review", review)).body.ok).toBe(true);
@@ -2507,19 +2708,19 @@ describe("a call the engine asks a person for", () => {
   });
 
   describe("a person's allow, judged again as the call arrives", () => {
-    const own = testCaller("owner-a").subject;
+    const own = testCaller(WORKSPACE).subject;
     const clicked = {
       ...own,
       surface: { kind: "slack" as const, channel_id: "C0CLICK" },
     };
     const kept = (subject: unknown): CallApproval => ({
       kind: "kept",
-      ownerScope: "owner-a",
+      ownerScope: WORKSPACE,
       allows: [{ requestId: "req-kept", subject }],
     });
     const once = (subject: unknown): CallApproval => ({
       kind: "spent",
-      ownerScope: "owner-a",
+      ownerScope: WORKSPACE,
       allow: { requestId: "req-once", subject },
     });
     const changed = { reason_code: "approval_changed" };
@@ -2532,7 +2733,7 @@ describe("a call the engine asks a person for", () => {
           true,
         );
         expect(h.control.judged.map(({ subject }) => subject.surface)).toEqual([
-          { kind: "slack" },
+          { kind: "slack", judged_again: true },
         ]);
       }
     });
@@ -2547,7 +2748,7 @@ describe("a call the engine asks a person for", () => {
         ]);
         expect(h.control.judged[0]?.resource).toMatchObject({
           id: SESSION,
-          owner_scope: "owner-a",
+          owner_scope: WORKSPACE,
           pending_request_id:
             approval.kind === "kept" ? "req-kept" : "req-once",
         });

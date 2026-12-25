@@ -22,14 +22,10 @@ import {
 import type { AmbiguousPathGuard } from "./ambiguous-path.ts";
 import { type ApiRouter, createInternalApiApp } from "./app.ts";
 import {
-  type ConversationRuntimeConfig,
   conversationRuntimeRoutes,
   enrollmentSocketMounted,
 } from "./conversation-runtime.ts";
-import {
-  createConversationRuntimeTokensAdmin,
-  operatorRuntimeTokenRequests,
-} from "./conversation-runtime-tokens-admin.ts";
+import { createConversationRuntimeTokensAdmin } from "./conversation-runtime-tokens-admin.ts";
 import {
   kubernetesEnrollmentFromServiceAccount,
   type RuntimeTokenCheck,
@@ -41,8 +37,8 @@ export type RuntimeEnrollmentService = ConversationRuntimeEnrollmentService;
 
 /**
  * The enrolment socket's app: the internal app's envelope and errors around
- * one route, enrolment. No runtime route and no operator's door is mounted
- * on it, so nothing else can be asked through the socket.
+ * one route, enrolment. No runtime route is mounted on it, so nothing else
+ * can be asked through the socket.
  */
 export function conversationRuntimeEnrollmentSocketApp(
   service: ConversationRuntimeEnrollmentService,
@@ -110,8 +106,8 @@ export function startConversationRuntimeEnrollment(deps: {
     ReturnType<typeof createPostgresConversationTurnQueue>,
     "endHeldByTokenIn" | "heldByToken" | "runtimeReport"
   >;
-  /** The runtime's launch settings: null while it is off, and no door opens. */
-  config: ConversationRuntimeConfig | null;
+  /** Whether the runtime is on (`runtimeCanEnroll`): no door opens while it is off. */
+  open: boolean;
   authorization: AuthorizationPolicy;
   guard: AmbiguousPathGuard;
   /** The listeners' logger, and what else the internal app is built with. */
@@ -119,8 +115,8 @@ export function startConversationRuntimeEnrollment(deps: {
     logger: StructuredLogger;
   };
 }) {
+  const { open } = deps;
   const { logger } = deps.listener;
-  const open = deps.config !== null;
   const tokens = createPostgresConversationRuntimeTokenStore(
     deps.db,
     deps.queue,
@@ -161,16 +157,10 @@ export function startConversationRuntimeEnrollment(deps: {
       answeringAgents: (workspaceId) => answeringAgents(deps.db, workspaceId),
       enrollment: service,
     }),
-    /** The operator socket's errand: listing and revoking. */
-    operator: operatorRuntimeTokenRequests({
-      tokens,
-      held,
-      enrollment: service,
-    }),
     /**
      * The internal listener's runtime routes, none while the runtime is off.
-     * This API's own bearers go into the token table first, which waits on
-     * the database: called once the API listens.
+     * An older API's env tokens are taken back first, which waits on the
+     * database: called once the API listens.
      */
     routes: (
       turns: ConversationRuntimeTurns,
@@ -179,26 +169,13 @@ export function startConversationRuntimeEnrollment(deps: {
         followUpTool: Pick<FollowUpTool, "call">;
       },
     ) =>
-      conversationRuntimeRoutes(tokens, deps.config, logger, {
+      conversationRuntimeRoutes(tokens, open, logger, {
         turns,
         readTools: reads.readTools,
         followUpTool: reads.followUpTool,
         enrollment: doors,
       }),
-    /**
-     * What the API closes as it stops: the operator's socket, served while
-     * the runtime is on, and the enrolment socket.
-     */
-    closers: (operatorSocket: { stop(): Promise<void> } | undefined) => [
-      ...(operatorSocket === undefined
-        ? []
-        : [
-            {
-              name: "operator-conversation-turns",
-              close: () => operatorSocket.stop(),
-            },
-          ]),
-      { name: "runtime-enrollment", close: async () => socket?.stop() },
-    ],
+    /** What the API closes as it stops: the enrolment socket. */
+    closer: { name: "runtime-enrollment", close: async () => socket?.stop() },
   };
 }

@@ -58,7 +58,7 @@ curl -sS -w '\n' "$API/readyz"
 | 障害時の影響 | 保存が止まると SSE が停止し turn finalize が失敗（`sequence_gap`・`events_incomplete`） |
 | 長さ・保存先 | worker は本文を切り捨てず、設置先 PostgreSQL に保存 |
 
-worker は gateway の応答を受け取るまで送信キューからイベントを消しません。質問・権限要求の `question` イベントと `needs_input` 状態は同一トランザクションでコミットされ、回答と終了理由は `pending_requests` テーブルに `settled_outcome`（`answered`・`expired`・`cancelled`）、`settled_reason`（`park`・`shutdown`・`interrupt`・`refused`）、`settled_answer_result`（`applied`・`stale`・`unknown`）として残ります。人が拒否した要求は `settled_outcome` が `answered`、`decision` が `deny` です。コストと使用量の正本は `events` ではなく、egress proxy が報告して API が記録する `provider_usage` テーブルです。
+worker は gateway の応答を受け取るまで送信キューからイベントを消しません。質問・権限要求の `question` イベントと `needs_input` 状態は同一トランザクションでコミットされ、回答と終了理由は `pending_requests` テーブルに `settled_outcome`（`answered`・`expired`・`cancelled`）、`settled_reason`（`park`・`shutdown`・`interrupt`・`refused`、許可した人がもう承認できないため使わなかった許可は `allow_refused`）、`settled_answer_result`（`applied`・`stale`・`unknown`）として残ります。人が拒否した要求は `settled_outcome` が `answered`、`decision` が `deny` です。コストと使用量の正本は `events` ではなく、egress proxy が報告して API が記録する `provider_usage` テーブルです。
 
 エンジン（Claude Code CLI）自体の telemetry は無効化され、OTel 環境変数はエンジンへ渡されません。イベントには assistant テキスト、ツール入出力、質問・権限要求の入力が含まれ、秘密値は三層でマスクします。
 
@@ -256,4 +256,4 @@ Datadog Agent を外すには、Compose コマンドから `-f infra/compose.dat
 - [プラットフォーム指標契約](/run-server/self-hosting/reference/metrics): 公開メトリクス名とラベル
 - [トレース出力設定](/run-server/self-hosting/reference/configuration#트레이스-내보내기): OTLP・テナント・ingest 設定
 - [ストレージと上限](/run-server/self-hosting/reference/storage#데이터별-보존): データ別保存期間と削除条件
-- [ストリーミング受信](/messages/streaming) · [TypeScript SDK](/sdk)
+- [ストリーミング受信](/messages/streaming)

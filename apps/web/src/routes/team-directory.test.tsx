@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { TeamListItem } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { atWidth } from "../test-support/at-width.ts";
 import { agentServer } from "../test-support/fake-agents.ts";
 import {
   apiError,
@@ -38,32 +39,6 @@ const MINE = [
   { id: support.id, name: support.name, role: "member" as const },
   { id: platform.id, name: platform.name, role: "lead" as const },
 ];
-
-/**
- * happy-dom lays nothing out, so the layout has no width until a test says
- * one: under 1120px the panel is a sheet, from there a column.
- */
-async function atWidth(width: number, run: () => Promise<void>) {
-  const real = globalThis.ResizeObserver;
-  globalThis.ResizeObserver = class {
-    constructor(private readonly tell: ResizeObserverCallback) {}
-    observe() {
-      queueMicrotask(() =>
-        this.tell(
-          [{ contentRect: { width } } as ResizeObserverEntry],
-          this as unknown as ResizeObserver,
-        ),
-      );
-    }
-    unobserve() {}
-    disconnect() {}
-  } as unknown as typeof ResizeObserver;
-  try {
-    await run();
-  } finally {
-    globalThis.ResizeObserver = real;
-  }
-}
 
 describe("teamDirectorySearch", () => {
   test("keeps a picked team and drops anything else", () => {
@@ -194,7 +169,7 @@ describe("the team page", () => {
       // By name from the server, so a member can come before a lead.
       members: [
         full(OTHER, "이서준", "member"),
-        full(LEAD, "박하린", "lead"),
+        { ...full(LEAD, "박하린", "lead"), photo_url: "/photo?v=1" },
         full(USER_ID, "김도현", "lead"),
         full(crypto.randomUUID(), "최유나", "member"),
       ],
@@ -358,6 +333,12 @@ describe("the team page", () => {
       "이서준",
       "최유나",
     ]);
+    // Only the one who has a photo is drawn with one.
+    expect(
+      [...people.querySelectorAll("li")].map(
+        (person) => person.querySelector("img")?.getAttribute("src") ?? null,
+      ),
+    ).toEqual(["/photo?v=1", null, null, null]);
     expect(
       within(panel).getByText("나는 리드 · 구성원 4명 · 맡은 에이전트 1"),
     ).toBeDefined();
@@ -366,7 +347,7 @@ describe("the team page", () => {
     expect(agentLink.getAttribute("href")).toBe(
       `/agents/${AGENTS[0]?.id ?? ""}`,
     );
-    expect(said(agentLink.closest("li") as Element)).toBe("리뷰 도우미초안");
+    expect(said(agentLink.closest("li") as Element)).toBe("리뷰 도우미게시 전");
   });
 
   test("an agent list that fails to load is not read as no agents", async () => {

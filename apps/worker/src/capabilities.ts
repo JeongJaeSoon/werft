@@ -81,4 +81,7 @@ export const WORKER_CAPABILITIES: WorkerCapabilities = {
   // session-checkpoints.ts fetches what a light checkpoint leaves out before
   // it opens the bundles, or merges its changes onto a fresh clone.
   remote_base_restore: true,
+  // session-checkpoints.ts takes a sealed volume as it is, where the claim
+  // hands its seal and the disk answers to it.
+  workspace_reuse: true,
 };

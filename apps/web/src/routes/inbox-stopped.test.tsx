@@ -1,0 +1,211 @@
+import { afterEach, beforeEach, expect, setSystemTime, test } from "bun:test";
+import type { components } from "@werft-ai/client";
+import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { AGENT_ID } from "../test-support/fake-agents.ts";
+import { apiError, json, me, memberMe } from "../test-support/fake-api.ts";
+import { appHarness } from "../test-support/render-app.tsx";
+
+const { renderAt, screen, waitFor, within } = await appHarness();
+
+type StoppedWait = NonNullable<
+  components["schemas"]["ListAnswerablePendingRequestsResponse"]["stopped_waits"]
+>[number];
+
+const LIST = "GET /v1/pending-requests";
+const SESSION = crypto.randomUUID();
+
+function stopped(over: Partial<StoppedWait> = {}): StoppedWait {
+  return {
+    wait_id: crypto.randomUUID(),
+    session_id: SESSION,
+    session_title: "결제 웹훅 재시도 고치기",
+    agent_id: AGENT_ID,
+    agent_name: "배포 지기",
+    reason: "same_failure",
+    repository: "hanbit/payments",
+    pull_request_number: 491,
+    stopped_at: "2026-12-07T08:25:30.000Z",
+    ...over,
+  };
+}
+
+const detail = async () => {
+  await screen.findByRole("table");
+  return screen.findByRole("complementary", { name: "상세" });
+};
+
+beforeEach(() => setSystemTime(new Date("2026-12-07T09:00:00.000Z")));
+afterEach(() => setSystemTime());
+
+test.each<[string, string, (number | null)?, string?]>([
+  ...(
+    [
+      ["budget", "이번 달 에이전트 예산이 모자라 hanbit/payments PR #491 일을"],
+      ["session_limit", "세션 한도에 닿아 hanbit/payments PR #491 일을"],
+      ["unknown_price", "모델의 단가를 알 수 없어 hanbit/payments PR #491"],
+      ["limits", "예산이나 한도에 닿아 hanbit/payments PR #491 일을"],
+      ["mixed", "다른 까닭으로 실패한 때도 있습니다."],
+    ] as const
+  ).map(([cause, words]): [string, string, number, string] => [
+    "same_failure",
+    words,
+    491,
+    cause,
+  ]),
+  ["needs_person", "hanbit/payments PR #491에서 기다리던 일이 끝났습니다."],
+  ["same_failure", "hanbit/payments PR #491에서 같은 실패가 세 번 이어져"],
+  ["same_failure", "hanbit/payments 새 PR에서 같은 실패가 세 번", null],
+  ["expired", "hanbit/payments에서 PR이 열리지 않아 그만 기다립니다", null],
+  ["budget", "이번 달 에이전트 예산이 모자라 hanbit/payments PR #491 일을"],
+  ["expired", "끝나는 날이 지나 hanbit/payments PR #491 일을"],
+  [
+    "asker_gone",
+    "이 에이전트에 일을 맡길 권한이 없어져 hanbit/payments PR #491",
+  ],
+  ["one_a_later_server_adds", "hanbit/payments PR #491 일이 멈췄습니다."],
+])(
+  "work that stopped for %s is a line of its own kind, and says why",
+  async (reason, words, pull_request_number = 491, held_cause) => {
+    renderAt("/inbox", {
+      "GET /v1/auth/me": () => json(200, me()),
+      [LIST]: () =>
+        json(200, {
+          items: [],
+          more: false,
+          stopped_waits: [
+            stopped({
+              reason,
+              pull_request_number,
+              ...(held_cause === undefined ? {} : { held_cause }),
+            }),
+          ],
+        }),
+    });
+    const panel = await detail();
+    expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
+      "전체 1",
+      "멈춘 일 1",
+    ]);
+    const [, row] = within(screen.getByRole("table")).getAllByRole("row");
+    expect(row?.textContent).toContain("결제 웹훅 재시도 고치기");
+    expect(row?.textContent).toContain("34분");
+    expect(panel.textContent).toContain("멈춘 지 34분");
+    expect(panel.textContent).toContain(words);
+  },
+);
+
+const BUDGET = `GET /v1/agents/${AGENT_ID}/budget-limit`;
+const ASK = "워크스페이스 어드민에게 월 예산을 올려 달라고 하세요.";
+
+const budgetStop = (who: ReturnType<typeof me>) =>
+  renderAt("/inbox", {
+    "GET /v1/auth/me": () => json(200, who),
+    [LIST]: () =>
+      json(200, {
+        items: [],
+        more: false,
+        stopped_waits: [stopped({ reason: "budget" })],
+      }),
+    [BUDGET]: () =>
+      json(200, {
+        agent_id: AGENT_ID,
+        limit: { cost_usd: 50 },
+        revision: "1",
+        usage: {
+          period_start: "2026-12-01",
+          time_zone: "UTC",
+          agent_stop_percent: 80,
+          estimated_call_count: 0,
+          cost_usd: {
+            spent: 41,
+            billed: 41,
+            converted: 0,
+            reserved: 0,
+            agent_stopped: true,
+            stopped: false,
+          },
+          tokens: { spent: 7_000, reserved: 0 },
+        },
+        unpriced_model: null,
+      }),
+  });
+
+test("whoever sets budgets sees what the stopped work's agent spent of its budget, and the way to it", async () => {
+  budgetStop(me());
+  const panel = await detail();
+  await waitFor(() => expect(panel.textContent).toContain("$41.00 / $50.00"));
+  expect(panel.textContent).not.toContain(ASK);
+  expect(
+    within(panel)
+      .getByRole("link", { name: "예산 바꾸기" })
+      .getAttribute("href"),
+  ).toBe(`/agents/${AGENT_ID}?tab=settings#set-budget`);
+});
+
+test("anyone else is told whom to ask, and no amount is read for them", async () => {
+  const { api } = budgetStop(memberMe());
+  const panel = await detail();
+  expect(panel.textContent).toContain(ASK);
+  expect(within(panel).queryByRole("link", { name: "예산 바꾸기" })).toBeNull();
+  expect(
+    api.calls.filter(({ path }) => path.endsWith("/budget-limit")),
+  ).toEqual([]);
+});
+
+test("the work of an agent the reader is not told of has the hidden mark, and no way to its budget", async () => {
+  const { api } = renderAt("/inbox", {
+    "GET /v1/auth/me": () => json(200, me()),
+    [LIST]: () =>
+      json(200, {
+        items: [],
+        more: false,
+        stopped_waits: [
+          stopped({ reason: "budget", agent_id: null, agent_name: null }),
+        ],
+      }),
+  });
+  const panel = await detail();
+  const [, row] = within(screen.getByRole("table")).getAllByRole("row");
+  for (const place of [row, panel]) {
+    expect(place?.textContent).toContain("볼 수 없는 에이전트");
+    expect(place?.querySelectorAll("[data-slot=hidden-agent]").length).toBe(1);
+  }
+  expect(
+    api.calls.filter(({ path }) => path.endsWith("/budget-limit")),
+  ).toEqual([]);
+});
+
+test("it stays while it is only looked at, and leaves once its session is opened from it", async () => {
+  const user = await setupUser();
+  const wait = stopped();
+  const seen: string[] = [];
+  const { api, history } = renderAt("/inbox", {
+    "GET /v1/auth/me": () => json(200, me()),
+    [LIST]: () =>
+      json(200, {
+        items: [],
+        more: false,
+        stopped_waits: seen.length === 0 ? [wait] : [],
+      }),
+    [`POST /v1/waits/${wait.wait_id}/seen`]: () => {
+      seen.push(wait.wait_id);
+      return new Response(null, { status: 204 });
+    },
+    [`GET /v1/sessions/${SESSION}`]: () =>
+      apiError(404, "NOT_FOUND", "Resource not found"),
+  });
+  const panel = await detail();
+  await user.click(
+    within(screen.getByRole("table")).getByRole("link", {
+      name: "결제 웹훅 재시도 고치기",
+    }),
+  );
+  expect(seen).toEqual([]);
+  const reads = () =>
+    api.calls.filter(({ path }) => path === "/v1/pending-requests").length;
+  const before = reads();
+  await user.click(within(panel).getByRole("link", { name: "세션 열기" }));
+  await waitFor(() => expect(seen).toEqual([wait.wait_id]));
+  expect(history.location.pathname).toBe(`/sessions/${SESSION}`);
+  await waitFor(() => expect(reads()).toBeGreaterThan(before));
+});

@@ -1,0 +1,83 @@
+import { useMutation } from "@tanstack/react-query";
+import { type ApiError, unwrap } from "@werft-ai/client";
+import { useWerft } from "@werft-ai/react";
+import { ConfirmDialog, FieldError } from "@werft-ai/ui";
+import { useRole } from "../auth/guard.tsx";
+import { useI18n } from "../i18n/i18n.tsx";
+import { agentRefusal } from "./agent-refusal.ts";
+import { type Watch, waitTitle } from "./watched-wait.tsx";
+
+/**
+ * Asks once before one thing an agent watches is turned off. It stays open
+ * until the server answered and `onDone` read the list again; a refusal shows
+ * inside it.
+ */
+export function TurnOffWatchDialog({
+  watch,
+  onDone,
+  onClose,
+  fallbackFocus,
+}: {
+  readonly watch: Watch;
+  /** What the list says once it is off, or that it had ended already. */
+  readonly onDone: (notice: string) => Promise<void>;
+  readonly onClose: () => void;
+  /** Where the keyboard goes once the row and its button are gone. */
+  readonly fallbackFocus: () => HTMLElement | null;
+}) {
+  const { t } = useI18n();
+  const { client } = useWerft();
+  const role = useRole();
+  const isWait = watch.type === "wait";
+  const turnOff = useMutation<{ receipt_id: string | null }, ApiError>({
+    mutationFn: () =>
+      watch.type === "wait"
+        ? unwrap(
+            client.POST("/v1/waits/{wait_id}/cancel", {
+              params: { path: { wait_id: watch.wait.id } },
+            }),
+          )
+        : unwrap(
+            client.POST("/v1/agents/{id}/follow-ups/{follow_up_id}/cancel", {
+              params: {
+                path: { id: watch.agent_id, follow_up_id: watch.follow_up.id },
+              },
+            }),
+          ),
+    onSuccess: async ({ receipt_id }) => {
+      const ended = receipt_id === null;
+      await onDone(
+        t(
+          isWait
+            ? ended
+              ? "waits.off.alreadyEnded"
+              : "waits.off.done"
+            : ended
+              ? "agent.followUps.alreadyEnded"
+              : "agent.followUps.cancelled",
+        ),
+      );
+      onClose();
+    },
+  });
+  return (
+    <ConfirmDialog
+      open={true}
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+      title={t("waits.off.title")}
+      target={isWait ? waitTitle(t, watch.wait) : watch.follow_up.note}
+      consequence={t(isWait ? "waits.off.body" : "agent.followUps.cancelBody")}
+      confirmLabel={t("waits.off")}
+      cancelLabel={t("common.cancel")}
+      busy={turnOff.isPending}
+      onConfirm={() => turnOff.mutate()}
+      fallbackFocus={fallbackFocus}
+    >
+      {turnOff.error ? (
+        <FieldError>{agentRefusal(t, turnOff.error, role)}</FieldError>
+      ) : null}
+    </ConfirmDialog>
+  );
+}

@@ -123,6 +123,7 @@ integration("session input acceptance: its locks on PostgreSQL", () => {
             origin: slackOriginAt(ts, {
               topic: { topicId: s.topicId, engagement: "mention" },
               sources: { direct: [slackPlaceAt(ts)], inherited: [] },
+              standings: [],
             }),
             task: slackTask(),
           }),

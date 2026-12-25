@@ -14,7 +14,6 @@
     "achievements",
     "run-server",
     "ui",
-    "reference",
-    "sdk"
+    "reference"
   ]
 }

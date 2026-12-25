@@ -8,7 +8,7 @@ import { appHarness, type Routes } from "../test-support/render-app.tsx";
 
 const { render, renderAt, screen, waitFor, within } = await appHarness();
 const { I18nProvider } = await import("../i18n/i18n.tsx");
-const { AgentStateBadge } = await import("../components/agent-state.tsx");
+const { AgentStateText } = await import("../components/agent-state.tsx");
 
 /** With a monthly budget of 0: two workspace admins to ask by name. */
 const unbudgeted = (agent: AgentListItem): AgentListItem => ({
@@ -219,10 +219,11 @@ describe("월 예산이 0인 에이전트: 명단", () => {
 
 test("상세의 상태도 켜진 에이전트만 예산을 기다리는 중으로 바뀐다: 초안, 일시 정지, 긴급 정지는 그대로다", () => {
   const base = unbudgeted(workAgent("정산 도우미"));
-  const word = (agent: AgentListItem) => {
+  // The agent's own screen reads no `activation`.
+  const word = ({ activation: _, ...agent }: AgentListItem) => {
     const view = render(
       <I18nProvider locale="ko">
-        <AgentStateBadge agent={agent} />
+        <AgentStateText agent={agent} />
       </I18nProvider>,
     );
     const text = view.container.textContent;
@@ -230,8 +231,8 @@ test("상세의 상태도 켜진 에이전트만 예산을 기다리는 중으�
     return text;
   };
   expect(word(base)).toBe("예산을 기다리는 중");
-  expect(word({ ...base, awaiting_budget: null })).toBe("활성");
-  expect(word({ ...base, active_release_id: null })).toBe("미게시");
+  expect(word({ ...base, awaiting_budget: null })).toBe("켜짐");
+  expect(word({ ...base, active_release_id: null })).toBe("게시 전");
   expect(word({ ...base, status: "paused" })).toBe("일시 정지");
   expect(word(unbudgeted(workAgent("멈춘 것", { stopped: true })))).toBe(
     "긴급 정지됨",

@@ -176,6 +176,58 @@ describe("Slack source marks", () => {
     ]);
   });
 
+  test("of the marks of an agent's own posts, a delete is known in its workspace and an edit is not", async () => {
+    const where = await workspace();
+    const other = await workspace();
+    const [down, edited] = ["1792800000.000800", "1792800000.000801"] as const;
+    // The rows an outbox row names are not what is under test.
+    await db.execute(sql`SET session_replication_role = replica`);
+    for (const ts of [down, edited]) {
+      await db.execute(sql`
+        INSERT INTO slack_outbox (id, workspace_id, agent_id, slack_app_id,
+          installation_id, kind, channel_id, thread_ts, body, dedupe_key, status,
+          slack_ts)
+        VALUES (${randomUUID()}, ${where.workspaceId}, ${randomUUID()},
+          ${randomUUID()}, ${randomUUID()}, 'reply', ${where.channelId}, '1.0',
+          '{"text":"an answer"}', ${randomUUID()}, 'sent', ${ts})`);
+    }
+    await db.execute(sql`SET session_replication_role = DEFAULT`);
+    for (const { workspaceId } of [where, other]) {
+      await marks.markDeleted({ ...where, workspaceId, ts: down, at: AT });
+      await markedMinutesAgo(deletedSources, workspaceId, down, 25 * 60);
+    }
+    await marks.markEdited({ ...where, ts: edited, at: AT });
+    await markedMinutesAgo(editedSources, where.workspaceId, edited, 25 * 60);
+    await purgeUnknownSlackSourceMarks(db, { limit: 100, dryRun: false });
+    expect((await deletedOf(where.workspaceId)).map((m) => m.ts)).toEqual([
+      down,
+    ]);
+    expect(await deletedOf(other.workspaceId)).toEqual([]);
+    expect(await editedOf(where.workspaceId)).toEqual([]);
+  });
+
+  test("an admin's delete mark stays until Slack says the message is gone", async () => {
+    const where = await workspace();
+    const ts = "1792800000.000800";
+    await db.insert(deletedSources).values({
+      ...where,
+      ts,
+      deletedAt: AT,
+      reason: "admin_deleted",
+    });
+    const purge = () =>
+      purgeUnknownSlackSourceMarks(db, { limit: 100, dryRun: false });
+
+    await markedMinutesAgo(deletedSources, where.workspaceId, ts, 71);
+    await purge();
+    expect((await deletedOf(where.workspaceId)).map((m) => m.ts)).toEqual([ts]);
+
+    await marks.markDeleted({ ...where, ts, at: AT });
+    await markedMinutesAgo(deletedSources, where.workspaceId, ts, 71);
+    await purge();
+    expect(await deletedOf(where.workspaceId)).toEqual([]);
+  });
+
   test("without a judgment every old mark is unknown", async () => {
     const where = await workspace();
     await marks.markDeleted({ ...where, ts: "1792800000.000700", at: AT });

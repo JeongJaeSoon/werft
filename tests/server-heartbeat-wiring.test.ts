@@ -295,8 +295,8 @@ describe("the api's heartbeat connections", () => {
       serverFailures(
         swapped(
           server,
-          "createPostgresWorkerUnitOfWork(db, { logger, beats })",
-          "createPostgresWorkerUnitOfWork(db, { logger, beats: heartbeatLane(db, {}) })",
+          "createPostgresWorkerUnitOfWork(db, { logger, beats, secretKey })",
+          "createPostgresWorkerUnitOfWork(db, { logger, beats: heartbeatLane(db, {}), secretKey })",
         ),
       ),
     ).toEqual(["unit of work not given beats"]);
@@ -363,8 +363,8 @@ describe("the api's heartbeat connections", () => {
       pressureWiringFailures(
         swapped(
           server,
-          "                  logger,\n                  storagePressure,\n",
-          "                  logger,\n",
+          "                    logger,\n                    storagePressure,\n",
+          "                    logger,\n",
         ),
       ),
     ).toEqual(["createEgressAuthorizer not given storagePressure"]);

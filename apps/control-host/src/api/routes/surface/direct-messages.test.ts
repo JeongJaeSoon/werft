@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import {
+  listDmMessagesResponseSchema,
   listDmTopicsResponseSchema,
   readDmTopicResponseSchema,
 } from "@werft-ai/contracts";
@@ -70,7 +71,25 @@ const TOPIC_READ = readDmTopicResponseSchema.parse({
   dm_enabled: false,
 });
 
-type Service = Pick<DirectMessageReadService, "listTopics" | "readTopic">;
+const MESSAGES = listDmMessagesResponseSchema.parse({
+  messages: [
+    {
+      ...TOPIC_READ.messages[0],
+      topic_id: TOPIC,
+      session_ids: [randomUUID()],
+    },
+    { ...TOPIC_READ.messages[0], topic_id: randomUUID(), session_ids: [] },
+  ],
+  next_cursor: "eyJ4IjoxfQ",
+  open: true,
+  dm_enabled: true,
+  rollout_on: true,
+});
+
+type Service = Pick<
+  DirectMessageReadService,
+  "listMessages" | "listTopics" | "readTopic"
+>;
 
 function app(service: Partial<Service>) {
   const refuse = async () => {
@@ -79,6 +98,7 @@ function app(service: Partial<Service>) {
   return createApiApp({
     registerRoutes: (router) =>
       registerDirectMessageRoutes(router, {
+        listMessages: service.listMessages ?? refuse,
         listTopics: service.listTopics ?? refuse,
         readTopic: service.readTopic ?? refuse,
       }),
@@ -139,6 +159,52 @@ describe("GET /v1/agents/{id}/dm/topics", () => {
           throw new SessionServiceError(code, "refused");
         },
       }).request(listPath, { headers: owner });
+      expect(response.status).toBe(status);
+    }
+  });
+});
+
+describe("GET /v1/agents/{id}/dm/messages", () => {
+  const path = `/v1/agents/${AGENT}/dm/messages`;
+
+  test("answers the service's page, each message with its topic and sessions, for the agent and query given", async () => {
+    const asked: Parameters<Service["listMessages"]>[] = [];
+    const response = await app({
+      listMessages: async (...args) => {
+        asked.push(args);
+        return MESSAGES;
+      },
+    }).request(`${path}?limit=2&cursor=abc`, { headers: owner });
+    expect(response.status).toBe(200);
+    expect(listDmMessagesResponseSchema.parse(await response.json())).toEqual(
+      MESSAGES,
+    );
+    expect(asked.map(([, agentId, query]) => [agentId, query])).toEqual([
+      [AGENT, { limit: 2, cursor: "abc" }],
+    ]);
+  });
+
+  test("keeps the service's refusals: cursor, a key or no person, store down", async () => {
+    for (const [error, status] of [
+      [new InvalidCursorError(), 400],
+      [new SessionServiceError("FORBIDDEN", "refused"), 403],
+      [new SessionServiceError("BACKEND_UNAVAILABLE", "refused"), 503],
+    ] as const) {
+      const response = await app({
+        listMessages: async () => {
+          throw error;
+        },
+      }).request(path, { headers: owner });
+      expect(response.status).toBe(status);
+    }
+  });
+
+  test("refuses a bad query or agent id before the service", async () => {
+    for (const [url, status] of [
+      [`${path}?limit=101`, 400],
+      ["/v1/agents/not-a-uuid/dm/messages", 404],
+    ] as const) {
+      const response = await app({}).request(url, { headers: owner });
       expect(response.status).toBe(status);
     }
   });

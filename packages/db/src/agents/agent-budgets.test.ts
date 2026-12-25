@@ -5,13 +5,13 @@ import { AGENT_NAME_MAX_LENGTH } from "@werft-ai/contracts";
 import {
   type BudgetAmount,
   type BudgetChoice,
-  type Caller,
   InvalidCursorError,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { encodeNameCursor } from "../cursors.ts";
+import { createPostgresAgentBudgetStore } from "../index.ts";
 import { markBudgetUnknownIn } from "../limits/budget-accounts.ts";
 import { resolveUnknownBudget } from "../limits/budget-unknown.ts";
 import type { Database } from "../queries.ts";
@@ -21,13 +21,11 @@ import {
   budgetLimits,
   installationConfig,
   memberTeams,
-  users,
   workspaces,
 } from "../schema.ts";
 import { createBudgetLedger } from "../testing/budget-ledger.ts";
 import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { idOf, person } from "../testing/people.ts";
-import { createPostgresAgentBudgetStore } from "./agent-budget.ts";
 
 let client: PGlite;
 let db: Database;
@@ -82,15 +80,6 @@ const chargedTo = (agentId: string): BudgetChoice => ({
   rootKind: "key",
   owner: { kind: "agent", agentId },
 });
-
-async function emailOf(caller: Caller) {
-  const [row] = await db
-    .select({ email: users.email })
-    .from(users)
-    .where(sql`${users.id} = ${idOf(caller)}`);
-  if (!row) throw new Error("no user");
-  return row.email;
-}
 
 async function readAll(workspaceId: string, limit = 50) {
   const store = createPostgresAgentBudgetStore(db);
@@ -178,13 +167,12 @@ describe("every agent's budget this month, with what its account was charged eac
       expect(
         await resolveUnknownBudget(db, {
           callIds: [callId],
-          by: await emailOf(admin),
           resolution: "spent",
           reason: null,
           dryRun: false,
           runId: randomUUID(),
         }),
-      ).toMatchObject({ outcome: "resolved" });
+      ).toMatchObject([{ outcome: "resolved" }]);
       expect(
         await createBudgetLedger(db).settle({ callId, actual: reported }),
       ).toBe("adjusted");
@@ -239,17 +227,22 @@ describe("every agent's budget this month, with what its account was charged eac
       costUsd: 11,
       tokens: 110,
     });
-    // Last month's account of the agent.
-    await db.insert(budgetAccounts).values({
-      id: randomUUID() as never,
-      workspaceId,
-      ownerKind: "agent",
-      ownerId: agentId,
-      periodStart:
-        sql`(date_trunc('month', clock_timestamp() AT TIME ZONE 'UTC') - interval '1 month')::date` as never,
-      spentCostUsd: 999,
-      spentTokens: 999,
-    });
+    // Last month's accounts of the agent and of the other workspace's.
+    await db.insert(budgetAccounts).values(
+      [
+        { workspaceId, ownerId: agentId },
+        { workspaceId: elsewhere.workspaceId, ownerId: elsewhereAgentId },
+      ].map((account) => ({
+        ...account,
+        id: randomUUID() as never,
+        ownerKind: "agent" as const,
+        periodStart:
+          sql`(date_trunc('month', clock_timestamp() AT TIME ZONE 'UTC') - interval '1 month')::date` as never,
+        spentCostUsd: 999,
+        spentConvertedUsd: 999,
+        spentTokens: 999,
+      })),
+    );
     // Past the trigger that keeps an agent's team: a row the read must
     // still survive.
     await client.exec("SET session_replication_role = replica");
@@ -302,11 +295,15 @@ describe("every agent's budget this month, with what its account was charged eac
     expect(page?.find((row) => row.id === otherAgentId)).toMatchObject({
       team: null,
       days: [{ date: today, costUsd: 7, tokens: 70 }],
+      // Its own is none; the other agent's in the workspace is not.
+      usage: { costUsd: { converted: 0, convertedInWorkspace: true } },
     });
-    // Each workspace reads its own agents alone.
+    // Each workspace reads its own agents alone, and this month alone.
     expect(
-      (await readAll(elsewhere.workspaceId)).flat().map((row) => row.id),
-    ).toEqual([elsewhereAgentId]);
+      (await readAll(elsewhere.workspaceId))
+        .flat()
+        .map((row) => [row.id, row.usage.costUsd.convertedInWorkspace]),
+    ).toEqual([[elsewhereAgentId, false]]);
   });
 
   test("days are cut in the installation's budget time zone, like the month", async () => {

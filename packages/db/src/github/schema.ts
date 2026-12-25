@@ -1,9 +1,11 @@
 import {
   GITHUB_APP_ROLE_VALUES,
+  GITHUB_WEBHOOK_FAILURE_VALUES,
   type GitHubAppRole,
   type GitHubCeiling,
   type GitHubFeatures,
   type GitHubPackagesAllowEntry,
+  type GitHubWebhookFailure,
 } from "@werft-ai/contracts";
 import { sql } from "drizzle-orm";
 import {
@@ -98,6 +100,57 @@ export const githubApps = pgTable(
     ),
   ],
 );
+
+/**
+ * App webhook deliveries whose signature a connection's secret verified, one
+ * row per such connection. Only what the console shows: never the body, the
+ * signature or the sender's address. The reconciler keeps it short.
+ */
+export const githubWebhookDeliveries = pgTable(
+  "github_webhook_deliveries",
+  {
+    id: uuid().primaryKey(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id),
+    connectionId: uuid("connection_id")
+      .notNull()
+      .references(() => githubApps.id, { onDelete: "cascade" }),
+    receivedAt: timestamp("received_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    event: text(),
+    /** `owner/name`; null for an event of no one repository. */
+    repository: text(),
+    /** Null: handled. */
+    failure: text().$type<GitHubWebhookFailure>(),
+  },
+  (table) => [
+    index("github_webhook_deliveries_connection_idx").on(
+      table.connectionId,
+      table.receivedAt,
+    ),
+    index("github_webhook_deliveries_workspace_idx").on(table.workspaceId),
+    check(
+      "github_webhook_deliveries_failure_check",
+      sql`${table.failure} IN (${sqlLiterals(GITHUB_WEBHOOK_FAILURE_VALUES)})`,
+    ),
+  ],
+);
+
+/**
+ * Requests that named a connection's App with a signature no secret
+ * verified. Anyone can send those, so they get one row per connection,
+ * whose writes stop at a limit per hour.
+ */
+export const githubWebhookMismatches = pgTable("github_webhook_mismatches", {
+  connectionId: uuid("connection_id")
+    .primaryKey()
+    .references(() => githubApps.id, { onDelete: "cascade" }),
+  lastAt: timestamp("last_at", { withTimezone: true }).notNull(),
+  /** Requests per hour since the epoch, for the last 24 of them. */
+  hours: jsonb().$type<Record<string, number>>().notNull(),
+});
 
 // A GitHub App manifest's single-use state, stored as its SHA-256.
 export const githubAppManifestStates = pgTable(
@@ -308,6 +361,37 @@ export const githubWorkflowDispatches = pgTable(
     primaryKey({
       name: "github_workflow_dispatches_pkey",
       columns: [table.repositoryId, table.runId],
+    }),
+  ],
+);
+
+/**
+ * The branches an agent has pushed to or merged into (`pushed_at`), which run
+ * no workflow for an agent, and those a run may be starting on, which take
+ * neither until `run_starts_before`. Names no session and is never deleted:
+ * the rule outlives both.
+ */
+export const agentPushedBranches = pgTable(
+  "agent_pushed_branches",
+  {
+    /** GitHub's own number, which a rename or a new registration keeps. */
+    githubRepositoryId: bigint("github_repository_id", {
+      mode: "number",
+    }).notNull(),
+    /** Without `refs/heads/`. */
+    branch: text().notNull(),
+    pushedAt: timestamp("pushed_at", { withTimezone: true }),
+    /**
+     * Merges sent whose end nobody has told. One that never is told stays,
+     * and the branch counts as merged into.
+     */
+    mergesOpen: integer("merges_open").notNull().default(0),
+    runStartsBefore: timestamp("run_starts_before", { withTimezone: true }),
+  },
+  (table) => [
+    primaryKey({
+      name: "agent_pushed_branches_pkey",
+      columns: [table.githubRepositoryId, table.branch],
     }),
   ],
 );

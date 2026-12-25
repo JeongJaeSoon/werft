@@ -1,6 +1,7 @@
 import type {
   AgentId,
   UserId,
+  UsingAgent,
   WorkspaceMcpConnectionLayer,
 } from "@werft-ai/contracts";
 import type { Principal } from "../../access-control/index.ts";
@@ -15,6 +16,12 @@ export type WorkspaceMcpSubject =
 export const WORKSPACE_MCP_WORKSPACE: WorkspaceMcpSubject = {
   kind: "workspace",
 };
+
+/**
+ * Whose connection a write or read is about; absent, the workspace's. A
+ * write to the workspace's needs a manager, to a person's that person.
+ */
+export type WorkspaceMcpSubjectInput = { subject?: WorkspaceMcpSubject };
 
 /** The workspace's own subject, as `workspaceMcpSubjectRef` writes it. */
 export const WORKSPACE_MCP_WORKSPACE_REF = "workspace";
@@ -263,10 +270,22 @@ export type CreateWorkspaceMcpServerResult =
   | { outcome: "name_taken" | "actor_inactive" };
 
 export interface WorkspaceMcpServerStore {
-  list(workspaceId: string): Promise<WorkspaceMcpServerRecord[]>;
+  /** The servers with `subject`'s connection (absent, the workspace's). */
+  list(
+    workspaceId: string,
+    subject?: WorkspaceMcpSubject,
+  ): Promise<WorkspaceMcpServerRecord[]>;
+  /**
+   * By server id, the agents it is on for and whose names `userId` may see.
+   */
+  agentsUsing(
+    workspaceId: string,
+    userId: string,
+  ): Promise<ReadonlyMap<string, UsingAgent[]>>;
   get(
     workspaceId: string,
     serverId: string,
+    subject?: WorkspaceMcpSubject,
   ): Promise<WorkspaceMcpServerRecord | null>;
   create(
     input: ManagerCheck & {
@@ -293,11 +312,12 @@ export interface WorkspaceMcpServerStore {
     | { outcome: "not_found" | "actor_inactive" }
   >;
   setBearerToken(
-    input: ManagerCheck & {
-      workspaceId: string;
-      serverId: string;
-      token: string;
-    },
+    input: ManagerCheck &
+      WorkspaceMcpSubjectInput & {
+        workspaceId: string;
+        serverId: string;
+        token: string;
+      },
   ): Promise<
     | {
         outcome: "saved";
@@ -437,19 +457,20 @@ export interface WorkspaceMcpOAuthStore {
    * landed meanwhile (`client_changed`).
    */
   beginFlow(
-    input: ManagerCheck & {
-      workspaceId: string;
-      serverId: string;
-      flowId: string;
-      stateSha256: Uint8Array;
-      expiresAt: Date;
-      verifier: string;
-      expectedClientId: string | null;
-      registered: {
-        client: WorkspaceMcpClient;
-        clientSecret: string | null;
-      } | null;
-    },
+    input: ManagerCheck &
+      WorkspaceMcpSubjectInput & {
+        workspaceId: string;
+        serverId: string;
+        flowId: string;
+        stateSha256: Uint8Array;
+        expiresAt: Date;
+        verifier: string;
+        expectedClientId: string | null;
+        registered: {
+          client: WorkspaceMcpClient;
+          clientSecret: string | null;
+        } | null;
+      },
   ): Promise<
     | { outcome: "started" }
     | {
@@ -464,26 +485,29 @@ export interface WorkspaceMcpOAuthStore {
   readFlow(
     workspaceId: string,
     serverId: string,
+    subject?: WorkspaceMcpSubject,
   ): Promise<WorkspaceMcpFlow | null>;
   /**
    * Stores the tokens only if, under the connection's lock, the flow is
-   * still this one and unexpired and its starter still manages the
-   * workspace.
+   * still this one and unexpired and its starter may still write the
+   * subject's connection.
    */
   completeFlow(
-    input: ManagerCheck & {
-      workspaceId: string;
-      serverId: string;
-      flowId: string;
-      tokens: WorkspaceMcpTokens;
-      now: Date;
-    },
+    input: ManagerCheck &
+      WorkspaceMcpSubjectInput & {
+        workspaceId: string;
+        serverId: string;
+        flowId: string;
+        tokens: WorkspaceMcpTokens;
+        now: Date;
+      },
   ): Promise<
     | { outcome: "connected"; record: WorkspaceMcpServerRecord }
     | { outcome: "flow_gone" | "actor_inactive" }
   >;
   disconnect(
-    input: ManagerCheck & { workspaceId: string; serverId: string },
+    input: ManagerCheck &
+      WorkspaceMcpSubjectInput & { workspaceId: string; serverId: string },
   ): Promise<
     | {
         outcome: "disconnected";

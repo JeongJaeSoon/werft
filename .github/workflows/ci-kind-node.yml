@@ -27,11 +27,12 @@ permissions:
 
 # Latest wins: every main run builds from its own commit and pushes its tag only
 # when the registry lacks it, so one run at a time cannot race another over a
-# tag. A run off main pushes nothing and gets a group of its own.
+# tag. A run off main pushes nothing: a pull request's newer push cancels its
+# older run, and a dispatch gets a group of its own.
 # tests/ci-concurrency.test.ts lists this group.
 concurrency:
-  group: ci-kind-node-${{ github.ref == 'refs/heads/main' && 'main' || github.run_id }}
-  cancel-in-progress: false
+  group: ci-kind-node-${{ github.event.pull_request.number || (github.ref == 'refs/heads/main' && 'main') || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
@@ -54,6 +55,30 @@ jobs:
           echo "$version"
           grep -qx 'crun version 1.32' <<<"$version"
           docker save -o node.tar kind-node-crun:built
+
+      # The cluster the smoke starts and a user namespace Pod on it, so a
+      # recipe that cannot do either stops here, before it takes a tag.
+      - name: Boot a cluster on it
+        env:
+          KIND_VERSION: v0.33.0
+          KIND_SHA256: aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d
+          PROBE_IMAGE: ghcr.io/jeongjaesoon/werft-ci/busybox@sha256:73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662
+        run: |
+          curl -fsSLo "$RUNNER_TEMP/kind" "https://github.com/kubernetes-sigs/kind/releases/download/${KIND_VERSION}/kind-linux-amd64"
+          echo "${KIND_SHA256}  ${RUNNER_TEMP}/kind" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/kind"
+          node_logs() {
+            docker exec kind-control-plane crictl ps -a || true
+            docker exec kind-control-plane journalctl -u kubelet -u containerd --no-pager -n 2000 || true
+          }
+          trap '[ "$?" = 0 ] || node_logs' EXIT
+          "$RUNNER_TEMP/kind" create cluster --image kind-node-crun:built --retain --wait 120s
+          kubectl run userns --image="$PROBE_IMAGE" --restart=Never \
+            --overrides='{"spec":{"hostUsers":false}}' -- sleep 600
+          kubectl wait --for=condition=Ready pod/userns --timeout=120s
+          uid_map="$(kubectl exec userns -- cat /proc/self/uid_map)"
+          echo "uid_map: ${uid_map}"
+          awk '$1 == 0 && $2 != 0 { mapped = 1 } END { exit !mapped }' <<<"$uid_map"
 
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
@@ -80,7 +105,7 @@ jobs:
         shell: bash
         env:
           # kind's version, crun's, and a revision for any other change.
-          TAG: v1.37.0-crun-1.32-r1
+          TAG: v1.37.0-crun-1.32-r2
           OWNER: ${{ github.repository_owner }}
           GH_TOKEN: ${{ github.token }}
         run: |

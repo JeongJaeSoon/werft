@@ -195,8 +195,6 @@ export const ERROR_CODE_WHEN: Partial<Record<ApiErrorCode, When>> = {
     "The target turn is still queued; there is nothing to interrupt yet.",
   PAUSE_COMMITTING:
     "The pause has already committed its stop and can no longer be cancelled; wait for it, then resume.",
-  TAKEOVER_REQUIRED:
-    "The session is private and the person who asked for it was disabled; it takes no input, answers or resume until they are enabled again or it is taken over.",
   SOURCE_DELETED:
     "A Slack message the input or the session drew on was deleted, so no turn is made from it. A session stopped for it (attention SOURCE_DELETED) takes no input and does not resume; close is the only control left.",
   MEMORY_REVISION_CURRENT:
@@ -271,7 +269,7 @@ export const ERROR_CODE_WHEN: Partial<Record<ApiErrorCode, When>> = {
   PULL_REQUEST_CLOSED:
     "The pull request was closed without being merged; reopen it before merging.",
   GITHUB_REFUSED:
-    "The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's settings decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `run_ref_unprovable`) is 403, and so is `agent_deleted` (the session's agent was deleted, so nothing is written to GitHub from it); one an owner fixes outside the agent's settings (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called.",
+    "The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's settings decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `pushed_ref_refused` (an agent has pushed to the branch or merged into it), `run_ref_unprovable`) is 403, and so is `agent_deleted` (the session's agent was deleted, so nothing is written to GitHub from it); one an owner fixes outside the agent's settings (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called.",
   GITHUB_APP_CONFLICT:
     "The App would clash with the workspace's other GitHub App. `error.details.reason_code` says how: `same_app` (the other role already holds this App; GitHub refuses an approval from the App that opened the pull request) or `no_author_app` (a reviewer App needs the author App first).",
   GITHUB_UNAVAILABLE:

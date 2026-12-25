@@ -24,7 +24,9 @@ import {
   inboundMoveAllowed,
   mentionsAskedBy,
   nextFailureShapes,
-  turnFailureShape,
+  outcomeSeenIn,
+  pushFailureShape,
+  pushStands,
   WAIT_NOTICE_VALUES,
   type WaitNotice,
   type WaitOutcomeSeen,
@@ -32,6 +34,7 @@ import {
   waitLength,
   waitMoveAllowed,
   wakeVerdict,
+  wokenTurnsFailed,
 } from "./wait-rules.ts";
 
 const DAY_MS = 86_400_000;
@@ -44,6 +47,7 @@ const open = {
   place: "open" as const,
   budgetTakesAgentWork: true,
   failureShapes: [] as readonly string[],
+  turnsFailed: 0,
 };
 
 const LINT_UNIT = ciFailureShape(["lint", "unit"]);
@@ -126,12 +130,72 @@ describe("the same failure three times", () => {
     });
   });
 
+  test("woken turns that did nothing are counted by themselves: passing checks and other failures between them clear none", () => {
+    const { shapes, failures } = [
+      { kind: "passed" as const },
+      failed(LINT),
+      failed(UNIT),
+    ].reduce(
+      ({ shapes, failures }, between) => {
+        const counted = nextFailureShapes(shapes, { kind: "turn_failed" });
+        return {
+          shapes: nextFailureShapes(counted, between),
+          failures: [...failures, wokenTurnsFailed(counted)],
+        };
+      },
+      { shapes: [] as readonly string[], failures: [] as number[] },
+    );
+    expect(failures).toEqual([1, 2, 3]);
+    expect(wakeVerdict({ ...open, turnsFailed: 2 })).toEqual({
+      outcome: "wake",
+    });
+    expect(wakeVerdict({ ...open, turnsFailed: 3 })).toEqual({
+      outcome: "hold",
+      reason: "same_failure",
+    });
+    // Cleared by a turn that did its work, and by a person, alone.
+    expect(nextFailureShapes(shapes, { kind: "turn_done" })).toEqual([
+      LINT,
+      UNIT,
+    ]);
+    expect(nextFailureShapes(shapes, { kind: "person_wrote" })).toEqual([]);
+  });
+
+  test("five shapes are kept however many turns fail", () => {
+    let shapes: readonly string[] = [];
+    for (let n = 0; n < 7; n += 1) {
+      shapes = nextFailureShapes(shapes, { kind: "turn_failed" });
+    }
+    expect(shapes).toHaveLength(5);
+  });
+
   test("passing checks start it over too; a review or a reply does not", () => {
     expect(nextFailureShapes([LINT, LINT], { kind: "passed" })).toEqual([]);
     expect(nextFailureShapes([LINT, LINT], { kind: "happened" })).toEqual([
       LINT,
       LINT,
     ]);
+  });
+
+  test("an event says of failures what its facts do: failed checks and a failed push carry a shape", () => {
+    expect(outcomeSeenIn("pr_checks", { failed_count: 0 })).toEqual({
+      kind: "passed",
+    });
+    for (const kind of ["pr_review", "pr_merged"] as const) {
+      expect(outcomeSeenIn(kind, {})).toEqual({ kind: "happened" });
+    }
+    // Whatever is waited for on the pull request the push was to open.
+    for (const kind of ["pr_checks", "pr_review", "pr_merged"] as const) {
+      expect(outcomeSeenIn(kind, { failure_shape: LINT })).toEqual(
+        failed(LINT),
+      );
+    }
+  });
+
+  test("a failed push's shape is its reason's alone, and no check's of the same name", () => {
+    expect(pushFailureShape("lint")).toBe(pushFailureShape("lint"));
+    expect(pushFailureShape("lint")).not.toBe(pushFailureShape("unit"));
+    expect(pushFailureShape("lint")).not.toBe(LINT);
   });
 
   test("only the last five shapes are kept, so a run of three is still told", () => {
@@ -147,7 +211,67 @@ describe("the same failure three times", () => {
     expect(ciFailureShape(["lint", "unit", "lint"])).toBe(LINT_UNIT);
     expect(LINT_UNIT).not.toBe(LINT);
     expect(LINT_UNIT).toMatch(/^[0-9a-f]{64}$/);
-    expect(turnFailureShape("lint")).not.toBe(LINT);
+    expect(nextFailureShapes([], { kind: "turn_failed" })).toEqual([
+      expect.stringMatching(/^[0-9a-f]{64}$/),
+    ]);
+  });
+});
+
+describe("a wait that hangs on its session's push", () => {
+  const push = {
+    repositoryId: "acme/api",
+    branch: "agent/x",
+    pullRequestNumber: null,
+    pullRequestAsked: true,
+    failure: null,
+    pullRequestFailure: null,
+    turnCut: false,
+    pushed: false,
+  };
+  const read = (pullRequestNumber: number) => ({
+    next: "read" as const,
+    pullRequestNumber,
+  });
+
+  test("with no number yet: on until the pull request is open, then read", () => {
+    expect(pushStands(null, push)).toEqual({ next: "later" });
+    expect(pushStands(null, { ...push, pushed: true })).toEqual({
+      next: "later",
+    });
+    expect(
+      pushStands(null, { ...push, pushed: true, pullRequestNumber: 9 }),
+    ).toEqual(read(9));
+  });
+
+  test("with a number: on until the commit is there, whatever its own pull request came to", () => {
+    expect(pushStands(7, push)).toEqual({ next: "later" });
+    expect(
+      pushStands(7, {
+        ...push,
+        pushed: true,
+        pullRequestNumber: 9,
+        pullRequestFailure: "failed",
+      }),
+    ).toEqual(read(7));
+  });
+
+  test("the push failing is told either way, the pull request failing only while it is waited for", () => {
+    const failing = { ...push, failure: "head_moved" };
+    for (const number of [null, 7]) {
+      expect(pushStands(number, failing)).toEqual({
+        next: "failed",
+        code: "head_moved",
+      });
+    }
+    expect(
+      pushStands(null, { ...push, pushed: true, pullRequestFailure: "failed" }),
+    ).toEqual({ next: "failed", code: "failed" });
+  });
+
+  test("its turn stopped or broken off: the wait ends, and no failure is told", () => {
+    const cut = { ...push, failure: "session_closed", turnCut: true };
+    expect(pushStands(null, cut)).toEqual({ next: "end" });
+    expect(pushStands(7, cut)).toEqual({ next: "end" });
   });
 });
 
@@ -335,7 +459,7 @@ describe("the order a wake is judged in", () => {
     const all = {
       ...open,
       now: new Date(EXPIRES.getTime() + 1),
-      place: "gone" as const,
+      place: "closed" as const,
       budgetTakesAgentWork: false,
       failureShapes: three,
     };
@@ -344,6 +468,12 @@ describe("the order a wake is judged in", () => {
       outcome: "end",
       reason: "place_gone",
     });
+    expect(
+      wakeVerdict({ ...all, now: open.now, place: "needs_person" }),
+    ).toEqual({ outcome: "end", reason: "needs_person" });
+    expect(wakeVerdict({ ...all, now: open.now, place: "asker_gone" })).toEqual(
+      { outcome: "end", reason: "asker_gone" },
+    );
     expect(
       wakeVerdict({ ...all, now: open.now, place: "work_stopped" }),
     ).toEqual({ outcome: "hold", reason: "work_stopped" });
@@ -573,6 +703,13 @@ describe("the key that tells an inbound event from the same one seen again", () 
     expect(read({ kind: "pr_merged", pullRequestNumber: 412 })).toBe(
       '["github_read",1,"pr_merged","412"]',
     );
+    expect(
+      inboundDedupeKey({
+        source: "werft_push",
+        armNumber: 1,
+        pushIntentId: "p1",
+      }),
+    ).toBe('["werft_push",1,"p1"]');
   });
 
   test("an inbound event's kinds are the words a wait waits for", () => {

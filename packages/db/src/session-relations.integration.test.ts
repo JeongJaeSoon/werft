@@ -15,10 +15,7 @@ import {
 import { eq } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
-import {
-  createPostgresMemberStore,
-  createPostgresSessionReader,
-} from "./index.ts";
+import { createPostgresSessionReader } from "./index.ts";
 import * as schema from "./schema.ts";
 import {
   agentAdmins,
@@ -71,6 +68,7 @@ integration("session list relations, search and counts on PostgreSQL", () => {
   const viewer = (who: keyof typeof people): SessionViewer => ({
     userId: people[who].id,
     apiKeyId: null,
+    agentIds: [],
   });
 
   async function readAll(
@@ -360,7 +358,7 @@ integration("session list relations, search and counts on PostgreSQL", () => {
   });
 
   test("a key no person stands behind starts only its own and is shared or administers nothing", async () => {
-    const key = { userId: null, apiKeyId: serviceKey };
+    const key = { userId: null, apiKeyId: serviceKey, agentIds: [] };
     expect(named(await readAll(key, { relation: "started" }))).toEqual([
       "keyToAlice",
       "serviceKey",
@@ -588,7 +586,11 @@ integration("who started a session on PostgreSQL", () => {
   const alice = randomUUID();
   const bob = randomUUID();
   const ids = {} as Record<string, string>;
-  const as = (userId: string): SessionViewer => ({ userId, apiKeyId: null });
+  const as = (userId: string): SessionViewer => ({
+    userId,
+    apiKeyId: null,
+    agentIds: [],
+  });
 
   beforeAll(async () => {
     database = await createTempDatabase({ prefix: "session_starter_it" });
@@ -635,10 +637,6 @@ integration("who started a session on PostgreSQL", () => {
         status: "idle",
         createdByUserId: row.createdBy,
         createdAt: new Date(at),
-        // bob left; the takeover below hands these to alice.
-        ...(row.createdBy === bob && row.firstTurnBy === bob
-          ? { takeoverRequiredAt: new Date(at) }
-          : {}),
       });
       if (row.firstTurnBy !== undefined) {
         await db.insert(turns).values({
@@ -658,9 +656,10 @@ integration("who started a session on PostgreSQL", () => {
         });
       }
     };
-    await session("handedOver", { createdBy: bob, firstTurnBy: bob });
+    // bob started these; a takeover, since removed, left alice their requester.
+    await session("handedOver", { createdBy: alice, firstTurnBy: bob });
     await session("handedOverPrivate", {
-      createdBy: bob,
+      createdBy: alice,
       firstTurnBy: bob,
       private: true,
     });
@@ -670,24 +669,6 @@ integration("who started a session on PostgreSQL", () => {
       firstTurnBy: null,
     });
     await session("noTurn", { createdBy: bob });
-    const members = createPostgresMemberStore(db);
-    for (const name of ["handedOver", "handedOverPrivate"]) {
-      const taken = await members.takeOver({
-        principal: {
-          ownerId: workspaceId,
-          actor: {
-            principal: { kind: "user", id: alice },
-            userId: alice,
-            workspaceId,
-            apiKeyId: null,
-          },
-        },
-        workspaceId,
-        sessionId: ids[name] ?? "",
-        newRequesterId: alice,
-      });
-      if (taken.outcome !== "taken_over") throw new Error(taken.outcome);
-    }
   }, 60_000);
 
   afterAll(async () => {

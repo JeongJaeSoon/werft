@@ -5,25 +5,32 @@ import {
   type Translate,
 } from "../../../i18n/i18n.tsx";
 import { reasonCodeOf, storeOff } from "../../workspace-slack.tsx";
+import type { BindingEdit } from "./save-binding.ts";
 
 export type Binding =
   components["schemas"]["ListSlackBindingsResponse"]["items"][number];
-type BindingInput = components["schemas"]["PutSlackBindingRequest"];
-export type BindingChange = {
-  readonly body: BindingInput;
-  readonly kind: "reaction" | "home" | "connect" | "report";
-  /** On a report change: the row and its name, to say which one was refused. */
-  readonly row?: { readonly id: string; readonly name: string };
-};
+export type BindingChange =
+  | {
+      /** The picker's: a channel taken into use, or made the home. */
+      readonly kind: "home" | "connect";
+      readonly channelId: string;
+      readonly row?: undefined;
+    }
+  | {
+      readonly kind: "reaction" | "report" | "listen" | "account";
+      /** Only what the control changed. */
+      readonly edit: BindingEdit;
+      /** On a change made in a row: the row and its name, to say which one was refused. */
+      readonly row?: { readonly id: string; readonly name: string };
+    };
 
 export const SECTION = {
   slack: "slack-overview",
-  proactive: "slack-proactive",
+  mode: "slack-mode",
   channels: "slack-channels",
+  search: "slack-search",
   judgments: "slack-judgments",
-  basic: "slack-basic",
   token: "slack-token",
-  addresses: "slack-addresses",
   app: "slack-app",
   danger: "slack-danger",
   /** The new-agent flow's one section. */
@@ -32,13 +39,12 @@ export const SECTION = {
 /** The tab's sections, in the side list's words. */
 export const SECTION_LABEL = {
   slack: "agent.tabs.slack",
-  proactive: "slack.proactive",
+  mode: "agentSlack.mode.section",
   channels: "slack.channels",
+  search: "workspace.channelSearch",
   judgments: "slack.judgments",
-  basic: "slack.basic",
   token: "workspace.tokenSection",
-  addresses: "workspace.addressesTitle",
-  app: "workspace.slackApps",
+  app: "slack.app",
   danger: "workspace.danger",
 } as const satisfies Record<string, MessageKey>;
 export type SectionKey = keyof typeof SECTION_LABEL;
@@ -107,8 +113,12 @@ export function slackReason(error: unknown, t: Translate): string | undefined {
     if (reason === "slack_bot_other_team") return t("slack.error.botOtherTeam");
     if (reason === "slack_bot_unknown") return t("slack.error.botUnknown");
     if (reason === "external_shared_channel")
-      return t("slack.proactive.shared");
+      return t("agentSlack.listen.sharedOnly");
+    if (reason === "rollout_on_requires_shadow")
+      return t("agentSlack.mode.needsShadow");
   }
+  if (reasonCodeOf(error) === "workspace_admin_required")
+    return t("agentSlack.mode.adminOnly");
   if (
     code === "REVISION_CONFLICT" &&
     reasonCodeOf(error) === "conversation_runtime_missing"

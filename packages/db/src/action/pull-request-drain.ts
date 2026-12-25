@@ -23,6 +23,9 @@ const cleared = {
   prLeaseExpiresAt: null,
 } as const;
 
+/** A stage that ended without a pull request. */
+const ended = { ...cleared, prNextAttemptAt: null, prEndedAt: sql`now()` };
+
 /** A claim that used the last attempt and died: claiming again would loop. */
 const exhausted = sql`${pushRequests.prState} = 'opening' AND ${pushRequests.prAttempts} >= ${PULL_REQUEST_MAX_ATTEMPTS} AND (${pushRequests.prLeaseExpiresAt} IS NULL OR ${pushRequests.prLeaseExpiresAt} < now())`;
 const notExhausted = sql`NOT (${exhausted})`;
@@ -67,8 +70,7 @@ async function endExhausted(
         .set({
           prState: "uncertain",
           prError: "lease_expired",
-          prNextAttemptAt: null,
-          ...cleared,
+          ...ended,
         })
         .where(eq(pushRequests.id, id));
       if (row.flow !== "actions") return;
@@ -160,8 +162,7 @@ export function createPullRequestDrainWith(
               .set({
                 prState: "failed",
                 prError: "intent_invalid",
-                prNextAttemptAt: null,
-                ...cleared,
+                ...ended,
               })
               .where(eq(pushRequests.id, candidate.id));
             // The thread learns of it in the same transaction; only an
@@ -289,8 +290,7 @@ async function write(
         prState: outcome.stage,
         prError: outcome.error,
         prErrorDetails: outcome.details ?? null,
-        prNextAttemptAt: null,
-        ...cleared,
+        ...ended,
       })
       .where(fence);
     const found = outcome.details?.numbers;
@@ -323,8 +323,7 @@ async function write(
           recorded: { number: recorded.number, url: recorded.url },
           forge: { number: opened.number, url: opened.url },
         },
-        prNextAttemptAt: null,
-        ...cleared,
+        ...ended,
       })
       .where(fence);
     await tell("pr_uncertain", { reason: "duplicate_pull_request" });

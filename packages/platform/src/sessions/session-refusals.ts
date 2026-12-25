@@ -147,6 +147,15 @@ export const agentDeletedError = () =>
     { reason_code: TURN_AGENT_DELETED_REASON },
   );
 
+/** The session is frozen: its requester was disabled. */
+export const requesterInactive = () =>
+  new SessionServiceError(
+    "FORBIDDEN",
+    "The person who asked for this session is disabled; it takes no more input",
+    undefined,
+    { reason_code: "requester_inactive" },
+  );
+
 /** The errors a session write's refusals become, in the host's words. */
 export function sessionRefusals(
   deps: Pick<SessionServiceDeps, "originWording">,
@@ -220,7 +229,6 @@ export function sessionRefusals(
     },
     agent_private: agentPrivateError,
     agent_budget_zero: agentBudgetZeroError,
-    agent_use_refused: NOT_FOUND,
     caller_limited: (result: { dimension: CallerLimitDimension }) =>
       callerLimitedError(result.dimension),
     preview_refused: previewRefused,
@@ -229,16 +237,26 @@ export function sessionRefusals(
         "CONTROL_SUPERSEDED",
         "A later turn of the session already goes on from this one",
       ),
+    source_edited: () =>
+      new SessionServiceError(
+        "REQUEST_STALE",
+        "The message this turn came from was edited since; send what you need as a new message",
+        undefined,
+        { reason_code: "source_edited" },
+      ),
+    writer_unnamed: () =>
+      new SessionServiceError(
+        "REQUEST_STALE",
+        "Nobody is recorded as this turn's writer; send what you need as a new message",
+        undefined,
+        { reason_code: "writer_unnamed" },
+      ),
     checkpoint_unavailable: (result: { reason: string }) =>
       new SessionServiceError(
         "CHECKPOINT_UNAVAILABLE",
         `Session cannot be checkpointed: ${result.reason}`,
       ),
-    awaiting_takeover: () =>
-      new SessionServiceError(
-        "TAKEOVER_REQUIRED",
-        "The person who asked for this session has left; it takes no messages until an owner takes it over",
-      ),
+    awaiting_takeover: requesterInactive,
     agent_deleted: agentDeletedError,
     emergency_stopped: sessionEmergencyStopped,
     source_deleted: sessionSourceDeleted,

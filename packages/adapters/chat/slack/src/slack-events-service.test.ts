@@ -150,6 +150,7 @@ function world(
       },
     },
     people: people.store,
+    searchPasses: { seal: (agentId, value) => `${agentId}:${value.length}` },
     bindings: {
       findLiveSlackChannel: async (_installationId, channelId) => {
         const kind = readyChannels.get(channelId);
@@ -326,6 +327,57 @@ describe("Slack events service", () => {
     expect(
       (await w.service.receive(w.signed(body, { at: NOW_SECONDS - 300 }))).kind,
     ).toBe("ack");
+  });
+
+  test("an event is stored with its search pass sealed, and with none where it has none of its own", async () => {
+    const w = world();
+    await w.install();
+    w.readyChannels.set("C0CHAN", "public_channel");
+    w.pendingChannels.add("G0WAIT");
+    const pass = `mock-action-${crypto.randomUUID()}`;
+    const sent = [
+      { ...MENTION, action_token: pass },
+      {
+        type: "message",
+        user: "U0PERSON",
+        text: "hi",
+        channel: "D0DM",
+        channel_type: "im",
+        ts: "1761300000.000200",
+        action_token: pass,
+        assistant_thread: { action_token: pass },
+      },
+      // A channel waiting for approval: only its place is kept.
+      { ...MENTION, channel: "G0WAIT", action_token: pass },
+      // Nothing to seal, though one is somewhere in it.
+      { ...MENTION, ts: "1761300000.000300", nested: [{ action_token: pass }] },
+    ];
+    for (const fields of sent)
+      await w.service.receive(w.signed(w.event(fields)));
+    for (let left = sent.length; left > 0; left -= 1) {
+      for (const claim of await w.inbox.store.claim({
+        limit: 10,
+        leaseMs: 60_000,
+        maxAttempts: 1,
+      })) {
+        expect(
+          await w.inbox.store.fail(claim, { retryInMs: 0, maxAttempts: 1 }),
+        ).toBe("failed");
+      }
+    }
+    const kept = [...w.inbox.rows.values()].map((row) =>
+      row.status === "dropped" ? null : row.payload,
+    );
+    expect(kept).toHaveLength(sent.length);
+    expect(JSON.stringify(kept)).not.toContain(pass);
+    expect(JSON.stringify(kept)).not.toContain("action_token");
+    const sealed = `${AGENT}:${pass.length}`;
+    expect(kept.map((payload) => payload?.search_pass)).toEqual([
+      sealed,
+      sealed,
+      undefined,
+      undefined,
+    ]);
   });
 
   test("url_verification answers the challenge only when signed", async () => {
@@ -1783,6 +1835,35 @@ describe("Slack edits and deletes", () => {
     expect(JSON.stringify([...w.marks.edited.values()])).not.toContain("plan");
   });
 
+  test("a change that repeats the edit and the text a message had is no edit; another text at that time is", async () => {
+    const w = world();
+    await w.install();
+    w.readyChannels.set("C0CHAN", "public_channel");
+    const { message } = EDITED;
+    const preview = { ...EDITED, previous_message: message };
+    expect(
+      await w.service.receive(
+        w.signed(
+          w.event({
+            ...preview,
+            message: { ...message, attachments: [{ from_url: "https://a.b" }] },
+          } as never),
+        ),
+      ),
+    ).toMatchObject({ status: "dropped", reason: "message_subtype" });
+    expect(w.marks.edited.size).toBe(0);
+
+    await w.service.receive(
+      w.signed(
+        w.event(
+          { ...preview, message: { ...message, text: "the final plan" } },
+          { eventId: "Ev0EDIT2" },
+        ),
+      ),
+    );
+    expect(w.marks.edited.size).toBe(1);
+  });
+
   test("an edit hands its new text to the mark store, for a buffered message only, and the inbox keeps none of it", async () => {
     const w = world();
     await w.install();
@@ -1896,7 +1977,7 @@ describe("user_change and team_join", () => {
           voidedAt: null,
         }),
       },
-      fillMembers: () => {},
+      fillMembers: () => Promise.resolve(),
       people: w.people.store,
       slack: { listPeople: async () => ({ people: [], nextCursor: null }) },
       botToken: async () => null,

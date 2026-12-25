@@ -14,7 +14,7 @@ import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { attempts, sessions, workerCredentials } from "../schema.ts";
 import {
-  egressTurnStopped,
+  egressStopped,
   type LastHandedTurn,
   lastHandedTurn,
 } from "./egress-turn.ts";
@@ -78,14 +78,15 @@ function egressGrant(
   };
 }
 
-// Fenced in, but the turn the attempt was handed last was stopped: the one
-// answer both egress checks give for it.
+// Fenced in, but the turn the attempt was handed last was stopped, or its
+// session was for good: the one answer both egress checks give for it.
 function turnStoppedRefusal(
   purpose: EgressPurpose,
-  turn: LastHandedTurn,
+  lastTurn: LastHandedTurn,
   owner: { session: SessionRow; attempt: AttemptRow },
 ): EgressAuthorization | null {
-  if (!egressTurnStopped(purpose, turn)) return null;
+  const { sourceDeletedAt } = owner.session;
+  if (!egressStopped(purpose, { lastTurn, sourceDeletedAt })) return null;
   return {
     outcome: "turn_stopped",
     sessionId: owner.session.id,

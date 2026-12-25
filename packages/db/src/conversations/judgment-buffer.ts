@@ -15,7 +15,11 @@ import { type SQL, sql } from "drizzle-orm";
 import { workspaceStoppedOf } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { heardListen, requestReplyJudgment } from "../surface/index.ts";
+import {
+  heardListen,
+  recordSlackPostAuthors,
+  requestReplyJudgment,
+} from "../surface/index.ts";
 import {
   awaitingReplyJudgment,
   heldForReply,
@@ -422,6 +426,12 @@ export async function holdBufferedInput(
   );
   if (heldRow !== undefined) {
     // A person's post: the receive path holds no bot's.
+    await recordSlackPostAuthors(tx, row.workspaceId, [
+      {
+        place: message,
+        writer: { kind: "slack_user", id: input.buffered.slackUserId },
+      },
+    ]);
     await noteProposalReply(tx, { topicId: input.topicId, ts: input.ts });
     if (input.judgment !== undefined) {
       const bound = input.judgment === "m1_engaged" ? null : input.judgment;
@@ -659,6 +669,7 @@ export function createPostgresJudgmentBufferStore(
       return {
         rollout: row.rollout,
         agentActive: row.status === "active",
+        ...(row.status === "archived" ? { agentDeleted: true } : {}),
         channelState: row.channel_state ?? "active",
         ...(row.workspace_stopped ? { workspaceStopped: true } : {}),
         // A person's choice of the switch leaves no `since`.

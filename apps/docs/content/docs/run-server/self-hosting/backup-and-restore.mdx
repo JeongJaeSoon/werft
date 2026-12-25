@@ -59,7 +59,7 @@ scripts/test-ops.sh restore-drill /var/lib/werft/test-ops/backups/backup-<timest
 - 에이전트 기억(에이전트가 파일을 지우거나 사람이 [옛 판의 내용을 지움](/agents/memory#옛-판-내용-지우기))
 - [안 쓰는 세션 정리](/run-server/self-hosting/reference/storage#안-쓰는-세션-정리)가 완전 삭제한 세션의 내용. 복원 직후에는 숨기고, 다음 완전 삭제 job이 마저 지운다
 - Slack에서 지운 글 가운데 Werft가 가지고 있던 것
-- [관리자가 지운 대화 기록](/run-server/self-hosting/reference/storage#대화-기록의-관리자-삭제). 채널 요약은 삭제 뒤에 더해진 줄까지 모두 지운다. 다시 지운 대화에는 누가 지웠는지 남지 않는다
+- [예전에 관리자가 지운 대화 기록](/run-server/self-hosting/reference/storage#대화-기록의-관리자-삭제). 채널 요약은 삭제 뒤에 더해진 줄까지 모두 지운다. 다시 지운 대화에는 누가 지웠는지 남지 않는다
 - [Slack 앱을 삭제한 일](/integrations/slack-data)과 그때 정리한 내용. 연결을 다시 끊고, 아직 정리하지 않은 내용은 원래 정해진 날에 정리한다. 그날이 이미 지났으면 복원한 날부터 7영업일 뒤에 정리한다. 앱이 삭제돼 있던 때의 백업에는 정리하는 날이 이미 들어 있어, 그날이 지났으면 복원한 뒤 첫 정리에서 바로 지운다
 
 기록에는 id, 판 번호, Slack 글의 위치, 시각만 있고 제목, 경로, 본문, 지운 사람은 없다. API가 에이전트 기억을 다시 지우면 파일마다 감사 기록이 한 줄 남는다. 처음 지운 시각은 receipt에 있고, 누가 지웠는지는 "알 수 없음"으로 보인다.
@@ -93,7 +93,7 @@ AWS_ENDPOINT_URL=http://127.0.0.1:<restored-localstack-port> S3_BUCKET=<restored
 
 두 명령은 각각 받은 기록과 올린 기록의 수를 출력한다. 수가 같으면 migration을 실행하고 API를 띄운다.
 
-API 키 폐기, 멤버 내보내기, 연결 삭제는 기록을 남기지 않는다. 백업보다 나중에 했으면 복원한 뒤 백업한 때의 상태로 돌아가 다시 쓸 수 있게 된다. 복원한 다음 다시 확인하고, 필요하면 다시 폐기하거나 내보내거나 삭제한다.
+API 키 폐기, 구성원 내보내기, 연결 삭제는 기록을 남기지 않는다. 백업보다 나중에 했으면 복원한 뒤 백업한 때의 상태로 돌아가 다시 쓸 수 있게 된다. 복원한 다음 다시 확인하고, 필요하면 다시 폐기하거나 내보내거나 삭제한다.
 
 ### 3. checkpoint GC
 
@@ -107,9 +107,9 @@ docker exec "$API_CONTAINER" \
   bun run apps/control-host/src/cli/checkpoint-gc.ts --dry-run
 ```
 
-2. 출력의 보존·삭제 대상을 검토한 뒤 이상이 없으면 `--dry-run`을 빼고 같은 명령을 실행한다. 세션 규칙의 "체크포인트 정리 시험 실행"이 켜져 있으면 인자 없이도 세기만 한다.
+2. 출력의 보존·삭제 대상을 검토한 뒤 이상이 없으면 `--dry-run`을 빼고 같은 명령을 실행한다. 세션 규칙의 "저장본 정리: 삭제하지 않고 세어만 보기"가 켜져 있으면 인자 없이도 세기만 한다.
 
-자동 실행도 dry-run으로만 돌리려면 콘솔의 **설정 > 시스템 설정 > 세션 규칙**에서 "체크포인트 정리 시험 실행"을 켠다. 다음 실행부터 따른다. `backup` 명령은 백업하는 동안 `maintenance`를 중지한다. Kubernetes는 chart의 `checkpointGc.schedule`을 사용한다.
+자동 실행도 dry-run으로만 돌리려면 콘솔의 **설정 > 시스템 설정 > 세션 규칙**에서 "저장본 정리: 삭제하지 않고 세어만 보기"를 켠다. 다음 실행부터 따른다. `backup` 명령은 백업하는 동안 `maintenance`를 중지한다. Kubernetes는 chart의 `checkpointGc.schedule`을 사용한다.
 
 ## 확인
 

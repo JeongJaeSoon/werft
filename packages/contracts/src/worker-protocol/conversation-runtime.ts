@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { BindingListen } from "../agents/surfaces.ts";
-import { routineScheduleSchema } from "../api/routines.ts";
 import { SESSION_TITLE_MAX_GRAPHEMES } from "../api/session.ts";
+import { CHANNEL_READ_TOOL_VALUES } from "../domain/channel-reads.ts";
 import {
   CONVERSATION_TURN_DECISION_VALUES,
   CONVERSATION_TURN_LIMIT_VALUES,
@@ -13,6 +13,7 @@ import {
   slackTsSchema,
 } from "../domain/conversation.ts";
 import { memoryPathSchema } from "../domain/memory.ts";
+import { routineScheduleSchema } from "../domain/routine-schedule.ts";
 import { TASK_INTERPRETATION_TEXT_MAX } from "../domain/task.ts";
 import {
   CONVERSATION_INSTRUCTIONS_MAX_BYTES,
@@ -209,6 +210,20 @@ export const CHANNEL_INTRODUCTION_PROPOSALS_MAX = 3;
 /** The longest one offered task's line in the introduction. */
 export const CHANNEL_INTRODUCTION_TITLE_MAX = 200;
 
+/**
+ * The decision tools of a turn that reads one channel for a look-around run,
+ * and those alone. No other turn is given `report_channel`.
+ */
+export const CHANNEL_REPORT_DECISIONS = [
+  "report_channel",
+  "no_reply",
+] as const satisfies readonly ConversationTurnDecision[];
+/** The most findings one report holds, and posts one finding rests on. */
+export const CHANNEL_REPORT_FINDINGS_MAX = 10;
+export const CHANNEL_REPORT_POSTS_MAX = 5;
+/** The longest one finding. */
+export const CHANNEL_REPORT_TEXT_MAX = 300;
+
 /** Most messages a proposal may name as what it rests on. */
 export const CONVERSATION_PROPOSAL_EVIDENCE_MAX = 20;
 /** The longest words a proposal is posted with: one Slack section's text. */
@@ -340,6 +355,28 @@ export const conversationDecisionSchema = z.discriminatedUnion("tool", [
       reason: decisionReasonSchema,
     })
     .strict(),
+  z
+    .object({
+      tool: z.literal("report_channel"),
+      findings: z
+        .array(
+          z
+            .object({
+              // In the model's own words, never a post's.
+              text: z.string().trim().min(1).max(CHANNEL_REPORT_TEXT_MAX),
+              // The posts it rests on, by the ts the read gave.
+              posts: z
+                .array(slackTsSchema)
+                .min(1)
+                .max(CHANNEL_REPORT_POSTS_MAX),
+            })
+            .strict(),
+        )
+        .min(1)
+        .max(CHANNEL_REPORT_FINDINGS_MAX),
+      reason: decisionReasonSchema,
+    })
+    .strict(),
 ]);
 export type ConversationDecision = z.infer<typeof conversationDecisionSchema>;
 
@@ -437,6 +474,18 @@ export const conversationRuntimeTurnSchema = z
       .max(32)
       .optional(),
     /**
+     * The tools that read the chat's other channels the engine is given, by
+     * name: those of a person's turn, and of the agent's reply in a thread it
+     * is in. A runtime ends the topic's session after a turn that read with
+     * one. Only in a turn handed to a runtime that said it takes the field
+     * (`takes`).
+     */
+    channel_read_tools: z
+      .array(z.string().min(1).max(64))
+      .min(1)
+      .max(32)
+      .optional(),
+    /**
      * What to tell a session that goes on when its agent's instructions are
      * not the ones it was given: put ahead of `input`, and left out of a new
      * session, whose `fresh_input` holds the instructions. Only in a turn
@@ -473,6 +522,7 @@ export const CONVERSATION_TURN_TAKES = [
   "reads_first",
   "repository_read_tools",
   "follow_up_tools",
+  "channel_read_tools",
   "instructions_notice",
   "instructions_bytes",
 ] as const;
@@ -699,17 +749,21 @@ const leaseShape = {
   lease_id: conversationTurnLeaseIdSchema,
 };
 /**
- * A read tool call. One of the five takes no argument. A repository read
- * names a tool the control host serves and carries that tool's arguments,
- * whose shape is the conversations contract's: the control host reads them
- * by it before anything is served, and refuses what it does not take.
+ * A read tool call. One of the five takes no argument. A repository read,
+ * and a read of another channel, names a tool the control host serves and
+ * carries that tool's arguments, whose shape is the conversations
+ * contract's: the control host reads them by it before anything is served,
+ * and refuses what it does not take.
  */
 export const conversationReadToolRequestSchema = z.union([
   z.object({ ...leaseShape, tool: conversationReadToolSchema }).strict(),
   z
     .object({
       ...leaseShape,
-      tool: z.enum(CONVERSATION_TURN_REPOSITORY_READ_TOOLS),
+      tool: z.enum([
+        ...CONVERSATION_TURN_REPOSITORY_READ_TOOLS,
+        ...CHANNEL_READ_TOOL_VALUES,
+      ]),
       args: z.record(z.string(), z.unknown()),
     })
     .strict(),
@@ -719,7 +773,8 @@ export type ConversationReadToolRequest = z.infer<
 >;
 /**
  * Why a read is refused: a read tool's reasons, and those a repository read
- * adds, as the conversations contract names them.
+ * and a read of another channel add, as the conversations contract names
+ * them. The last group is told only to a runtime that takes the channel tools.
  */
 const READ_TOOL_RESPONSE_REFUSAL_VALUES = [
   ...CONVERSATION_READ_TOOL_REFUSAL_VALUES,
@@ -732,6 +787,14 @@ const READ_TOOL_RESPONSE_REFUSAL_VALUES = [
   "github_disabled",
   "ci_read_disabled",
   "not_found",
+  "private_elsewhere",
+  "not_in_channel",
+  "outsiders_here",
+  "channel_off",
+  "sharing_unconfirmed",
+  "search_off",
+  "search_call_again",
+  "search_rate_limited",
 ] as const;
 export const conversationReadToolResponseSchema = z.discriminatedUnion(
   "outcome",

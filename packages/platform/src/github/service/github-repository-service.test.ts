@@ -175,9 +175,8 @@ function serviceWith(
     async listAgentChoosable() {
       return [...active, ...explicit];
     },
-    async agentCounts() {
-      return new Map();
-    },
+    agentsUsing: async () => new Map(),
+    lastUses: async () => new Map(),
     async resolve(input) {
       resolved.push(`${input.owner}/${input.name}`);
       return {

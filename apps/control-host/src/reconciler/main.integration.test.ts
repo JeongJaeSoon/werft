@@ -6,6 +6,7 @@ import {
 } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
 import {
+  AUTH_ATTEMPT_RETENTION_MS,
   createPostgresConversationStore,
   createPostgresInstallationConfigStore,
   createPostgresTaskProposalStore,
@@ -30,7 +31,7 @@ import { Pool } from "pg";
 const integration = testDatabaseUrl() ? describe : describe.skip;
 
 // The child reconciler sweeps every row in the database it is pointed at and
-// the test asserts on the whole sweep (`purged_count`). Pointed at the shared
+// the test asserts on the whole sweep (`deleted_count`). Pointed at the shared
 // QUEUE_DATABASE_URL, that sweep also picks up rows left by an interrupted run
 // or seeded by another checkout running this suite at the same time. A
 // database of its own is the only state these assertions can speak for.
@@ -38,32 +39,17 @@ integration("reconciler process on PostgreSQL", () => {
   let database: TempDatabase;
   let pool: Pool;
   let db: NodePgDatabase<typeof schema>;
-  // Open, on no worker, and holding a variable value copied just now: how
-  // old the copy is makes no difference to the purge.
-  const staleEnvSessionId = crypto.randomUUID();
 
   beforeAll(async () => {
     database = await createTempDatabase({ prefix: "reconciler_it" });
     pool = new Pool({ connectionString: database.url });
     db = drizzle(pool, { schema });
-    await db.insert(sessions).values({
-      id: staleEnvSessionId,
-      ownerId: "reconciler-owner",
-      repoUrl: "https://example.invalid/repo.git",
-      branch: `session/${staleEnvSessionId}`,
-      envStart: {
-        entries: [
-          {
-            name: "STALE_ONE",
-            scope: "agent",
-            kind: "plain",
-            version: 1,
-            value: "stale-value",
-          },
-        ],
-        skipped: [],
-        captured_at: new Date().toISOString(),
-      },
+    // Ended long ago: what a pass that writes deletes and a dry run leaves.
+    await db.insert(schema.authAttemptWindows).values({
+      kind: "ip_failure",
+      key: "ended",
+      windowStartedAt: new Date(Date.now() - 2 * AUTH_ATTEMPT_RETENTION_MS),
+      count: 1,
     });
   }, 60_000);
 
@@ -112,13 +98,7 @@ integration("reconciler process on PostgreSQL", () => {
     };
   }
 
-  async function staleSnapshot() {
-    const [stale] = await db
-      .select({ snapshot: sessions.envStart })
-      .from(sessions)
-      .where(eq(sessions.id, staleEnvSessionId));
-    return stale?.snapshot;
-  }
+  const endedWindows = () => db.$count(schema.authAttemptWindows);
 
   test("--dry-run purges nothing though the console says write, and the old variable no longer decides", async () => {
     const { exitCode, stdout, stderr } = await runChild(
@@ -127,7 +107,7 @@ integration("reconciler process on PostgreSQL", () => {
     );
     expect(exitCode, stderr).toBe(0);
     expect(stdout).toContain('"dry_run":true');
-    expect(JSON.stringify(await staleSnapshot())).toContain("stale-value");
+    expect(await endedWindows()).toBe(1);
   });
 
   test("the console's dry run, saved, purges nothing without --dry-run; a blocked one fails the pass and writes nothing", async () => {
@@ -137,7 +117,7 @@ integration("reconciler process on PostgreSQL", () => {
       const dry = await runChild({ RECONCILER_DRY_RUN: "false" });
       expect(dry.exitCode, dry.stderr).toBe(0);
       expect(dry.stdout).toContain('"dry_run":true');
-      expect(JSON.stringify(await staleSnapshot())).toContain("stale-value");
+      expect(await endedWindows()).toBe(1);
 
       await pool.query(
         "UPDATE installation_config SET value = $1::jsonb WHERE key = 'reconciler_dry_run'",
@@ -149,7 +129,7 @@ integration("reconciler process on PostgreSQL", () => {
         new InstallationConfigUnavailableError("reconciler_dry_run").message,
       );
       expect(blocked.stdout).not.toContain("Expired lease reconciliation");
-      expect(JSON.stringify(await staleSnapshot())).toContain("stale-value");
+      expect(await endedWindows()).toBe(1);
     } finally {
       await pool.query(
         "DELETE FROM installation_config WHERE key = 'reconciler_dry_run'",
@@ -165,13 +145,10 @@ integration("reconciler process on PostgreSQL", () => {
 
     expect(exitCode, stderr).toBe(0);
     expect(stdout).toContain("Expired lease reconciliation completed");
-    // The same pass drops the value an open session holds and leaves the name.
-    expect(stdout).toContain("Expired session variable values purged");
     expect(stdout).toContain("Failed Slack inbound payloads purged");
-    expect(stdout).toContain('"purged_count":1');
-    const snapshot = await staleSnapshot();
-    expect(snapshot).toMatchObject({ entries: [{ name: "STALE_ONE" }] });
-    expect(JSON.stringify(snapshot)).not.toContain("stale-value");
+    expect(stdout).toContain("Ended sign-in attempt windows deleted");
+    expect(stdout).toContain('"deleted_count":1');
+    expect(await endedWindows()).toBe(0);
   });
 
   test("expires a proposal past its time and asks for its post to close", async () => {

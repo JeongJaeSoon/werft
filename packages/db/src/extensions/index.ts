@@ -1,16 +1,25 @@
 // The entrance other db domains import (A2 in tests/architecture.test.ts):
 // only the names other domains use, not a barrel over the directory.
 
-export { dropAgentApiConnections } from "./api-connections/api-connections.ts";
+export { agentApiConnectionFields } from "./api-connections/agent-fields.ts";
+export {
+  dropAgentApiConnections,
+  envNameUnusable,
+} from "./api-connections/api-connections.ts";
 export { installDefaultsForNewAgent } from "./bundles/default-installs.ts";
 export {
   createPostgresExtensionBundleStore,
   pinnedPluginSourcesOf,
+  repositorySkills,
 } from "./bundles/extension-bundles.ts";
 export {
   captureWorkspaceMcpStart,
   workspaceMcpTurnedOff,
 } from "./mcp/agent-workspace-mcp.ts";
+export {
+  receiptResultShown,
+  receiptRowShown,
+} from "./mcp/receipt-addresses.ts";
 export { isRetiredCatalogServer } from "./mcp/retired-catalog.ts";
 export {
   agentBlockedToolsOf,

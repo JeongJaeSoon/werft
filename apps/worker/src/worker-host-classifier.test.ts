@@ -159,7 +159,9 @@ describe("WorkerHost: a call auto mode refused", () => {
       decision: "deny",
     });
     await loop;
-    expect(runtime.permissionDecisions).toEqual([DENIED]);
+    expect(runtime.permissionDecisions).toEqual([
+      { ...DENIED, byPeople: true },
+    ]);
     expect(gateway.delivered).toEqual([
       { request_id: "req_parked_curl", outcome: "grant_unused" },
     ]);
@@ -367,7 +369,7 @@ describe("WorkerHost: a call auto mode refused", () => {
     );
     gateway.enqueue("carry on");
     gateway.enqueue("carry on the other", {
-      refusedCalls: [{ input_hash: denied }],
+      refusedCalls: [{ input_hash: denied, outcome: "expired" }],
     });
     await host.runLoop();
 
@@ -378,7 +380,10 @@ describe("WorkerHost: a call auto mode refused", () => {
       })),
     ).toEqual([
       { refusedCallAllows: [firstHash], refusedCalls: undefined },
-      { refusedCallAllows: [HASH], refusedCalls: [denied] },
+      {
+        refusedCallAllows: [HASH],
+        refusedCalls: [{ inputHash: denied, outcome: "expired" }],
+      },
     ]);
     expect(runtime.permissionDecisions).toEqual([
       { behavior: "allow" },

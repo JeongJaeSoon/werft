@@ -1,16 +1,21 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
+import { randomBytes } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
   GITHUB_CEILING_DEFAULT,
+  GITHUB_STAND_IN_NAMES,
+  parseWorkspaceId,
   TURN_INPUT_WAIT_PARKED_REASON,
   TURN_INTERRUPTED_BEFORE_INPUT_REASON,
   TURN_RAN_LONG_REASON,
   TURN_TIMEOUT_BEFORE_INPUT_REASON,
   type WorkerCapabilities,
 } from "@werft-ai/contracts";
+import { SecretKey } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { createApiConnection } from "../extensions/api-connections/api-connections.ts";
 import { createPostgresWorkerPendingStore } from "../index.ts";
 import type { Database } from "../queries.ts";
 import { createPostgresRoutineStore } from "../routines/routine-store.ts";
@@ -20,6 +25,7 @@ import {
   TEST_WORKER_OPTIONS,
   testWorkerGateway,
 } from "../testing/gateway.ts";
+import { confirmExecutionGone } from "../testing/launches.ts";
 import { routineInput } from "../testing/routines.ts";
 import { fixtureSessionThread } from "../testing/session-thread.ts";
 import {
@@ -33,6 +39,7 @@ import {
   releaseAgent,
   TEST_MODEL,
 } from "../testing/spec-pins.ts";
+import { claimRepositoryEnvironment } from "./repository-commands.ts";
 import { parkDueRequests } from "./timed-park.ts";
 
 // What a claim, a turn's delivery and its end do with a repository's
@@ -308,45 +315,170 @@ test.each([
   },
 );
 
-test("a look-around turn between two of a person's does not hand the commands again", async () => {
-  const { sessionId } = await sessionWithConfig("third");
-  const turn = await firstTurn(sessionId);
-  await end(turn, turn.input.turn_id, "completed");
-  await lookAroundCause(sessionId, 2);
-  const second = await turn.gateway.nextInput(
-    turn.worker.principal,
-    turn.worker.scope,
+/**
+ * A person's turn waits after a look-around one: the worker is asked to go for
+ * a new one, with no input. What the turn is handed then, by the worker that
+ * `stays` (its workspace could not be saved) or by the next when it `goes`.
+ */
+async function afterAsked(
+  { gateway, worker }: Awaited<ReturnType<typeof firstTurn>>,
+  sessionId: string,
+  what: "stays" | "goes",
+) {
+  expect(await gateway.nextInput(worker.principal, worker.scope)).toMatchObject(
+    {
+      input: null,
+      stop_background: true,
+      stop_background_for: "worker_change",
+    },
   );
-  await end(turn, second.input?.turn_id ?? "", "completed");
-  const third = await turn.gateway.nextInput(
-    turn.worker.principal,
-    turn.worker.scope,
-  );
-  expect(third.input?.message).toBe("third");
-});
+  if (what === "stays") {
+    const { input } = await gateway.nextInput(worker.principal, worker.scope);
+    return { message: input?.message, environment: undefined };
+  }
+  await gateway.release(worker.principal, {
+    ...worker.scope,
+    turn_id: null,
+    reason: "asked",
+  });
+  await confirmExecutionGone(db, worker.executionId);
+  const next = await firstTurn(sessionId);
+  return {
+    message: next.input.message,
+    environment: next.claimed.session_environment,
+  };
+}
+
+const ENVIRONMENT = [
+  { name: "STAGE", value: publicValue, source: "repository_file" as const },
+];
+
+test.each(["stays", "goes"] as const)(
+  "a look-around turn between two of a person's does not hand the commands again, whether its worker %s",
+  async (what) => {
+    const { sessionId } = await sessionWithConfig("third");
+    const turn = await firstTurn(sessionId);
+    const { gateway, worker, input } = turn;
+    const first = checkpointOf(sessionId, 0);
+    await end(turn, input.turn_id, "completed", null, first);
+    await lookAroundCause(sessionId, 2);
+    const second = await gateway.nextInput(worker.principal, worker.scope);
+    await end(
+      turn,
+      second.input?.turn_id ?? "",
+      "completed",
+      null,
+      checkpointOf(sessionId, 1),
+    );
+    const third = await afterAsked(turn, sessionId, what);
+    expect(third.message).toEndWith("third");
+    expect(third.message).not.toContain("prepare-the-app");
+    expect(third.message).not.toContain(publicValue);
+    // The new worker's engine still starts with the values.
+    expect(third.environment).toEqual(
+      what === "goes" ? ENVIRONMENT : undefined,
+    );
+  },
+);
 
 // [Start] opens a session whose first turn is the presser's, not the routine's,
 // on an agent that looks around.
 test("a session a person starts from a suggestion has the commands and values", async () => {
   const { sessionId } = await sessionWithConfig();
   await lookAroundCause(sessionId, 2);
-  const { claimed, input } = await firstTurn(sessionId);
+  await keyedConnection(sessionId);
+  const { worker, claimed, input } = await firstTurn(sessionId);
   expect(claimed.session_environment).toHaveLength(1);
   expect(input.message).toContain("prepare-the-app");
+  const secretKey = SecretKey.fromHex(randomBytes(32).toString("hex"), "test");
+  const again = await claimRepositoryEnvironment(
+    db,
+    worker.scope,
+    true,
+    true,
+    secretKey,
+  );
+  expect(again.session_environment?.map((entry) => entry.name)).toEqual([
+    "STAGE",
+    "SERVICE_KEY",
+    ...GITHUB_STAND_IN_NAMES,
+  ]);
 });
 
-test("a look-around turn gets no command and no value, and counts no silent run", async () => {
-  const { sessionId } = await sessionWithConfig();
-  await lookAroundCause(sessionId);
-  const { gateway, worker, claimed, input, finish } =
-    await firstTurn(sessionId);
-  expect(claimed.session_environment).toBeUndefined();
-  expect(input.message).toBe("first input");
-  await finish(input.turn_id);
-  expect(await deliveries()).toEqual([]);
-  // A person who steps in gets them, the values as text: this worker's engine
-  // was started without them.
-  const next = await gateway.nextInput(worker.principal, worker.scope);
-  expect(next.input?.message).toContain("prepare-the-app");
-  expect(next.input?.message).toContain(publicValue);
-});
+/** A keyed workspace connection of the session's workspace. */
+async function keyedConnection(sessionId: string) {
+  const [session] = await db
+    .select({ workspaceId: schema.sessions.workspaceId })
+    .from(schema.sessions)
+    .where(eq(schema.sessions.id, sessionId));
+  const workspaceId = parseWorkspaceId(session?.workspaceId ?? "");
+  const id = crypto.randomUUID();
+  await db.transaction(async (tx) => {
+    await createApiConnection(tx, {
+      id,
+      workspaceId,
+      agentId: null,
+      opensHosts: true,
+      name: "Service",
+      methods: null,
+      pathPatterns: [],
+      createdByUserId: null,
+      hosts: [{ host: "api.example.invalid", port: 443 }],
+      fields: [
+        {
+          fieldNo: 1,
+          envName: "SERVICE_KEY",
+          placement: "bearer",
+          paramName: null,
+          fakePrefix: "",
+          fakeLength: null,
+        },
+      ],
+    });
+  });
+  await db
+    .insert(schema.apiConnectionKeys)
+    .values({ connectionId: id, workspaceId, subject: "workspace" });
+}
+
+test.each(["stays", "goes"] as const)(
+  "a look-around turn gets no command and no value, and counts no silent run; a person who steps in gets them, whether its worker %s",
+  async (what) => {
+    const { sessionId } = await sessionWithConfig();
+    await lookAroundCause(sessionId);
+    await keyedConnection(sessionId);
+    const turn = await firstTurn(sessionId);
+    const { worker, claimed, input } = turn;
+    expect(claimed.session_environment).toBeUndefined();
+    expect(input.message).toBe("first input");
+    // Nor an API connection's stand-in, with a key to make one from; only
+    // GitHub's, which read.
+    const secretKey = SecretKey.fromHex(
+      randomBytes(32).toString("hex"),
+      "test",
+    );
+    const keyed = await claimRepositoryEnvironment(
+      db,
+      worker.scope,
+      true,
+      true,
+      secretKey,
+    );
+    expect(keyed.session_environment?.map(({ name }) => name)).toEqual([
+      ...GITHUB_STAND_IN_NAMES,
+    ]);
+    const checkpoint = checkpointOf(sessionId, 0);
+    await end(turn, input.turn_id, "failed", null, checkpoint);
+    expect(await deliveries()).toEqual([]);
+    const next = await afterAsked(turn, sessionId, what);
+    expect(next.message).toEndWith("second input");
+    expect(next.message).toContain("prepare-the-app");
+    if (what === "stays") {
+      // As text: this worker's engine was started without them.
+      expect(next.message).toContain(publicValue);
+    } else {
+      expect(next.message).not.toContain(publicValue);
+      expect(next.environment).toEqual(ENVIRONMENT);
+    }
+  },
+);

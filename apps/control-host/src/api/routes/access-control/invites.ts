@@ -46,9 +46,12 @@ export function generateInviteToken(): string {
   return `apv_${randomBytes(32).toString("base64url")}`;
 }
 
-/** The console route that accepts an invite (apps/web `/invite/$token`). */
+/**
+ * The console path an invite link opens. The token rides in the fragment, as
+ * a setup link's does, so no request the browser makes carries it.
+ */
 export function inviteAcceptPath(token: string): string {
-  return `/invite/${encodeURIComponent(token)}`;
+  return `/invite#token=${encodeURIComponent(token)}`;
 }
 
 export function registerInviteRoutes(

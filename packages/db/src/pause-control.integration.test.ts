@@ -35,6 +35,7 @@ import {
   type TestWorker as Worker,
 } from "./testing/gateway.ts";
 import { confirmExecutionGone, launchSession } from "./testing/launches.ts";
+import { newWorkspaceAdmin } from "./testing/people.ts";
 import {
   claimLaunch,
   newPartitionedSession,
@@ -344,7 +345,7 @@ integration("pause on PostgreSQL", () => {
       admissionState: "pausing",
     });
     const answered = await createPostgresPendingRequests(db).answerAtomic({
-      principal: { ownerId: session.ownerId },
+      principal: { ...(await newWorkspaceAdmin(db)), ownerId: session.ownerId },
       sessionId: session.sessionId,
       idempotencyKey: crypto.randomUUID(),
       payloadHash: crypto.randomUUID(),

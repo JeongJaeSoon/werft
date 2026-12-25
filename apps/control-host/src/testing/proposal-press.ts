@@ -52,13 +52,14 @@ import {
 } from "@werft-ai/db/testing/fixture-team";
 import { makeFixtureRelease, TEST_MODEL } from "@werft-ai/db/testing/spec-pins";
 import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
-import type {
-  AgentRecord,
-  Caller,
-  LookAroundTargetReader,
-  LookAroundTargetReading,
-  SecretStore,
-  SessionService,
+import {
+  type AgentRecord,
+  type Caller,
+  deriveSessionTitle,
+  type LookAroundTargetReader,
+  type LookAroundTargetReading,
+  type SecretStore,
+  type SessionService,
 } from "@werft-ai/platform";
 import { eq, sql } from "drizzle-orm";
 import {
@@ -98,7 +99,8 @@ export const PRESS_CATALOG = {
   },
 };
 
-const PROPOSAL_WORDS = "The checkout test is flaky. I can fix it.";
+/** What the proposal's post says. */
+export const PROPOSAL_WORDS = "The checkout test is flaky. I can fix it.";
 
 const allow = {
   outcome: "allow",
@@ -185,11 +187,12 @@ export async function proposalPressStage(
   const turnId = randomUUID() as ConversationTurnId;
   await db.execute(sql`
     INSERT INTO conversation_turns (id, workspace_id, agent_id,
-      conversation_id, topic_id, origin, state, requester_kind, requester_id,
-      sources, slack_installation_id)
+      conversation_id, topic_id, origin, state, decision, answer_text,
+      ended_at, requester_kind, requester_id, sources, slack_installation_id)
     VALUES (${turnId}::uuid, ${workspaceId}::uuid, ${agentId}::uuid,
-      ${conversation.id}::uuid, ${topic.id}::uuid, 'm2', 'running', 'agent',
-      ${agentId}, ${JSON.stringify({
+      ${conversation.id}::uuid, ${topic.id}::uuid, 'm2', 'decided',
+      'propose_task', ${PROPOSAL_WORDS}, now(), 'agent', ${agentId},
+      ${JSON.stringify({
         direct: [{ team_id: TEAM, channel_id: CHANNEL, ts: SOURCE_TS }],
         inherited: [],
       })}::jsonb, ${installationId}::uuid)`);
@@ -279,6 +282,7 @@ export async function proposalPressStage(
     releaseId,
     installationId,
     appId,
+    slackAppId,
     proposalId,
     turnId,
     conversationId: conversation.id,
@@ -340,7 +344,7 @@ export async function lookAroundCardStage(
         routine_run_id, target_key, draft, state, opened_at, expires_at)
       VALUES (${id}::uuid, ${stage.workspaceId}::uuid, ${stage.agentId}::uuid,
         'look_around', ${runId}::uuid, ${`issue:${id}`},
-        ${JSON.stringify(PROPOSAL_DRAFT)}::jsonb, 'open',
+        ${JSON.stringify({ ...PROPOSAL_DRAFT, offer: PROPOSAL_WORDS })}::jsonb, 'open',
         now() - interval '1 minute' + ${n} * interval '1 millisecond',
         now() + interval '1 day')`);
   }
@@ -431,6 +435,7 @@ export function wiredProposalPresses(
           model: TEST_MODEL,
           repository: "none",
           message: input.body.message,
+          title: deriveSessionTitle(input.titleFrom ?? input.body.message),
           ...(input.shareScope && { shareScope: input.shareScope }),
           ...(input.parentConversationId && {
             parentConversationId: input.parentConversationId,
@@ -550,6 +555,9 @@ export function wiredProposalPresses(
     lookAroundTargets: async (scope, target) => {
       targetReads.push([scope, target]);
       return targetReading;
+    },
+    channelReads: {
+      standing: async () => ({ elsewhere: false, open: true, channels: [] }),
     },
     logger: new StructuredLogger({ sinks: [sink] }),
     agentSettings: {} as SlackInteractionsStageDeps["agentSettings"],

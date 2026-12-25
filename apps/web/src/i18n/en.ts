@@ -4,6 +4,7 @@ import { achievementsEn } from "./achievements.ts";
 import { agentAccessEn } from "./agent-access.ts";
 import { agentAdminsEn } from "./agent-admins.ts";
 import { agentBudgetEn } from "./agent-budget.ts";
+import { agentBudgetsEn } from "./agent-budgets.ts";
 import { agentConversationsEn } from "./agent-conversations.ts";
 import { agentDockerEn } from "./agent-docker.ts";
 import { agentEmergencyStopEn } from "./agent-emergency-stop.ts";
@@ -20,11 +21,12 @@ import { agentReleasesEn } from "./agent-releases.ts";
 import { agentRoutinesEn } from "./agent-routines.ts";
 import { agentSettingsEn } from "./agent-settings.ts";
 import { agentSkillsEn } from "./agent-skills.ts";
+import { agentSlackEn } from "./agent-slack.ts";
 import { agentUsageEn } from "./agent-usage.ts";
 import { apiKeysEn } from "./api-keys.ts";
 import { auditLogEn } from "./audit-log.ts";
+import { auditViewEn } from "./audit-view.ts";
 import { authEn } from "./auth.ts";
-import { budgetTimeZoneEn } from "./budget-time-zone.ts";
 import { budgetZeroEn } from "./budget-zero.ts";
 import { commonEn } from "./common.ts";
 import { conversationRuntimesEn } from "./conversation-runtimes.ts";
@@ -32,6 +34,7 @@ import { dmEn } from "./dm.ts";
 import { errorsEn } from "./errors.ts";
 import { executionLimitsEn } from "./execution-limits.ts";
 import { githubEn } from "./github.ts";
+import { githubDeliveriesEn } from "./github-deliveries.ts";
 import { githubUserLinkEn } from "./github-user-link.ts";
 import { homeEn } from "./home.ts";
 import { homeTimelineEn } from "./home-timeline.ts";
@@ -61,10 +64,12 @@ import { skillRepositoryEn } from "./skill-repository.ts";
 import { skillRepositorySkillsEn } from "./skill-repository-skills.ts";
 import { skillRepositoryWaitEn } from "./skill-repository-wait.ts";
 import { skillReviewEn } from "./skill-review.ts";
-import { slackChannelKindCheckEn } from "./slack-channel-kind-check.ts";
 import { teamsEn } from "./teams.ts";
 import { usageEn } from "./usage.ts";
+import { usingAgentsEn } from "./using-agents.ts";
+import { watchedWaitsEn } from "./watched-waits.ts";
 import { workspaceEn } from "./workspace.ts";
+import { workspaceGeneralEn } from "./workspace-general.ts";
 import { workspaceMcpEn } from "./workspace-mcp.ts";
 
 export const slackEn = {
@@ -206,25 +211,18 @@ export const slackEn = {
     "First choose the home channel where the agent posts its introduction and notices. The channel you choose is in use right away. For a private channel, invite the bot there with /invite.",
   "slack.channelHome": "Set home: {channel}",
   "slack.channelConnect": "Connect {channel}",
-  "slack.connectedChannels": "Connected channels",
   "slack.channelsAudience":
     "Everyone in a connected channel reads the replies, including people outside the responsible team.",
   "slack.noConnectedChannels": "No connected channels",
   "slack.addChannelHint":
     "Choose Add channel to select where this agent responds.",
   "slack.addChannel": "Add channel",
-  "slack.cardHint": "The app, address and channels this agent uses in Slack.",
   "slack.tokenHint":
     "The workspace's {token} this agent's Slack app is made with. Register or replace it in App integrations > Slack.",
   "slack.tokenManage": "Manage in App integrations > Slack",
-  "slack.addressesHint":
-    "The Events Request URL this agent's app uses. The console puts it in the app it makes; Slack must check it before channel messages reach the agent.",
-  "slack.appsHint":
-    "The Slack app this console made for this agent. Install and reinstall it here; disconnect and delete it in the danger zone.",
   "slack.appsEmpty": "This agent has no Slack app yet.",
   "slack.appName": "{name} app",
   "slack.appMenu": "Slack app menu",
-  "slack.basicHint": "Which bots this agent answers in Slack.",
   "slack.proactive": "Propose first",
   "slack.proactive.sentence.mixed":
     "This agent proposes first in {proposing}, and answers only when called in {calling}.",
@@ -245,17 +243,8 @@ export const slackEn = {
   "slack.proactive.more": "{names} and {count} more",
   "slack.proactive.offNote":
     "Off makes every channel the same as 'answer only when called'. Work already started and answers being waited for carry on.",
-  "slack.proactive.listCap": "Channels that answer only when called: {count}",
-  "slack.proactive.addNote":
-    "Add a channel with the button on a Slack proposal.",
   "slack.proactive.threadNote":
     "In a thread it is already talking in, it keeps answering without being called.",
-  "slack.proactive.revert": "Undo",
-  "slack.proactive.revertOf": "Undo for {channel}",
-  "slack.proactive.reverted": "It proposes first in that channel again.",
-  "slack.proactive.revertFailed": "Could not undo: {channel}. {reason}",
-  "slack.proactive.shared":
-    "Shared with another organization, or an invitation is pending",
   "slack.proactive.changedSlackBy": "Changed in Slack by {name}",
   "slack.proactive.changedSlack": "Changed in Slack",
   "slack.proactive.changedWebBy": "Changed on the web by {name}",
@@ -273,15 +262,39 @@ export const slackEn = {
   "slack.report.notify_only": "Notifications only",
   "slack.report.progress": "One progress message",
   "slack.report.per_step": "A new post per step",
-  "slack.report.default": "Default (now: {mode})",
-  "slack.report.defaultPlain": "Default",
+  "slack.report.default": "Default",
+  "slack.report.defaultNow": "Now: {mode}",
   "slack.reportOf": "Reports in {channel}",
   "slack.reportSaved":
     "Reports saved. Work under way that has no setting of its own uses it at once.",
   "slack.reportFailed": "Could not save reports for {channel}. {reason}",
+  "slack.agentAccount.column": "Agent account",
+  "slack.agentAccount.of": "Use the agent's account in {channel}",
+  "slack.agentAccount.saved": "Agent account setting saved.",
+  "slack.agentAccount.failed":
+    "Could not save the agent's account for {channel}. {reason}",
+  "slack.agentAccount.external":
+    "The agent's account can't be turned on in a channel shared with another organization.",
+  "slack.agentAccount.sharingUnknown":
+    "Slack didn't say whether another organization shares this channel, so it wasn't turned on. Try again shortly.",
+  "slack.agentAccount.guest":
+    "The agent's account can't be turned on in a channel with a guest or someone from another organization in it.",
+  "slack.agentAccount.guestUnknown":
+    "Slack didn't say whether a guest or someone from another organization is in this channel, so it wasn't turned on. Try again shortly.",
+  "slack.agentAccount.pausedShort": "Paused",
+  "slack.agentAccount.pausedOf": "Paused: see why in {channel}",
+  "slack.agentAccount.paused":
+    "Paused: a guest or someone from another organization joined",
+  "slack.agentAccount.pausedAt":
+    "Paused since {at}. You can turn it back on once every guest and everyone from another organization has left",
+  "slack.agentAccount.resume": "Turn back on",
+  "slack.agentAccount.resumeOf":
+    "Turn the agent's account back on in {channel}",
   "slack.judgments": "Judgments",
   "slack.judgments.hint":
-    "What this agent decided about joining channel conversations in the last {days} days. Open a link to read the message in Slack. A private channel's records and counts are shown too.",
+    "What this agent decided about joining channel conversations in the last {days} days. Open a link to read the message in Slack.",
+  "slack.judgments.visibleOnly":
+    "A private channel's records are shown only to people in that channel, and the numbers count only the channels you can see.",
   "slack.judgments.hintQuiet": "Nothing is posted to Slack for now.",
   "slack.judgments.hintOn":
     "Answer when called is on, so a conversation turn answers a message judged worth joining (a turn may decide not to answer).",
@@ -367,7 +380,6 @@ export const slackEn = {
   "slack.judgments.reason.unreachable": "Model unreachable",
   "slack.judgments.reason.provider_error": "Provider error",
   "slack.judgments.reason.malformed": "Unreadable answer",
-  "slack.basic": "Basic",
   "slack.advanced": "Advanced",
   "slack.homeChannel": "Home channel",
   "slack.homeUnset": "Not selected",
@@ -375,7 +387,6 @@ export const slackEn = {
   "slack.archivedChannel": "#{name} (archived)",
   "slack.channelsLoading": "Loading channels",
   "slack.botId": "Bot ID",
-  "slack.dm": "Direct messages",
   "slack.public": "Public",
   "slack.private": "Private",
   "slack.off": "Off",
@@ -405,6 +416,7 @@ export const slackEn = {
   "slack.botIdInvalid": "Enter a Slack user ID that starts with U or W.",
   "slack.search": "Find channels",
   "slack.privateInvite": "/invite required",
+  "slack.joinTroubleOf": "{state}: see why in {channel}",
   "slack.joinFailed": "Join failed",
   "slack.joinFailedWhy":
     "The channel is archived, or a workspace policy kept the bot out.",
@@ -421,10 +433,10 @@ export const slackEn = {
   "slack.approve": "Approve",
   "slack.approveChannel": "Approve channel: {channel}",
   "slack.approved": "Channel approved.",
-  "slack.left": "Left",
   "slack.inactive": "Inactive",
+  "slack.channelMenu": "{channel} menu",
   "slack.emergencyStop.action": "Emergency stop",
-  "slack.emergencyStop.actionOf": "Emergency stop in {channel}",
+  "slack.emergencyStop.lift": "Lift the emergency stop",
   "slack.emergencyStop.badge": "Emergency-stopped",
   "slack.emergencyStop.by": "Stopped by {who} at {at}. Reason: {reason}",
   "slack.emergencyStop.byUnknown": "Stopped at {at}. Reason: {reason}",
@@ -448,10 +460,6 @@ export const slackEn = {
   "slack.emergencyStop.resumeSubmitting": "Turning on",
   "slack.emergencyStop.resumed": "{channel} is on again.",
   "slack.gone": "Deleted",
-  "slack.goneHint":
-    "The channel was deleted in Slack, so the agent neither receives nor sends messages there.",
-  "slack.leftHint":
-    "The bot left the channel, so it neither receives nor sends messages there. Invite it again and the channel returns to awaiting approval.",
   "slack.add": "Connect",
   "slack.noChannels":
     "No channels found. Invite the bot to private channels with /invite first.",
@@ -499,6 +507,7 @@ export const en: Record<MessageKey, string> = {
   ...agentOverviewEn,
   ...agentAdminsEn,
   ...agentBudgetEn,
+  ...agentBudgetsEn,
   ...permissionsEn,
   ...agentUsageEn,
   ...modelsEn,
@@ -513,10 +522,9 @@ export const en: Record<MessageKey, string> = {
   ...dmEn,
   ...rosterEn,
   ...executionLimitsEn,
-  ...budgetTimeZoneEn,
   ...budgetZeroEn,
-  ...slackChannelKindCheckEn,
   ...auditLogEn,
+  ...auditViewEn,
   ...outputsEn,
   ...sessionTaskEn,
   ...agentEmergencyStopEn,
@@ -524,6 +532,7 @@ export const en: Record<MessageKey, string> = {
   ...runtimePackagesEn,
   ...apiKeysEn,
   ...workspaceEn,
+  ...workspaceGeneralEn,
   ...workspaceMcpEn,
   ...networkAccessEn,
   ...skillLibraryEn,
@@ -532,19 +541,23 @@ export const en: Record<MessageKey, string> = {
   ...skillRepositorySkillsEn,
   ...skillReviewEn,
   ...agentSkillsEn,
+  ...agentSlackEn,
   ...skillRepositoryWaitEn,
   ...githubEn,
+  ...githubDeliveriesEn,
   ...githubUserLinkEn,
   ...agentGitHubEn,
   ...agentInstructionsEn,
   ...agentAccessEn,
   ...agentConversationsEn,
   ...agentFollowUpsEn,
+  ...watchedWaitsEn,
   ...agentProposalsEn,
   ...agentRoutinesEn,
   ...agentMemoryEn,
   ...memoryAccessEn,
   ...usageEn,
+  ...usingAgentsEn,
   ...achievementsEn,
   ...achievementRulesEn,
   ...preferencesEn,

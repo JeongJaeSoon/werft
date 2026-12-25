@@ -1,12 +1,23 @@
 import { defaultReportMode } from "@werft-ai/contracts";
-import { type SQL, sql } from "drizzle-orm";
+import { surfaceToldKey } from "@werft-ai/platform";
+import { and, eq, type SQL, sql } from "drizzle-orm";
+import { UUID } from "../control-shared.ts";
 import type { Database } from "../queries.ts";
+import { sessionLinks, slackOutbox } from "../schema.ts";
 import {
   turnIsRetry,
   type WaitingTurnAlias,
   waitingTurnColumns,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
+
+/**
+ * How long a closed link still takes the follow-ups of answers stored before
+ * it closed (afterTurnReplies). A follow-up waits for its turn's reply, which
+ * retries and rate limits hold for minutes, hours at worst; a day covers that,
+ * and bounds the closed links each pass reads to a day's.
+ */
+export const AFTER_TURN_CLOSED_LINK_GRACE = sql.raw("interval '1 day'");
 
 // A `summary` link the start pass has not moved yet still reads NULL, true,
 // true: it posts nothing until moved, as before the columns. The pass may run
@@ -131,6 +142,48 @@ export const owesInstruction = (
 /** Whether approval cards and questions go to the link's thread. */
 export const postsPrompts = (link: SQL) =>
   sql`(${link}.post_prompts AND NOT ${unmovedSummary(link)})`;
+
+const UNCERTAIN_PREFIX = "uncertain:";
+
+// A closed link takes no new row but the notice that one of its own rows
+// went uncertain: its last report must not vanish unconfirmed. The share
+// lock orders this against closeFinishedLinks.
+export async function linkTakesNew(
+  tx: Database,
+  linkId: string,
+  dedupeKey: string,
+  kind: string,
+): Promise<boolean> {
+  const [link] = await tx
+    .select({
+      closedAt: sessionLinks.closedAt,
+      lately: sql<boolean>`${sessionLinks.closedAt} > now() - ${AFTER_TURN_CLOSED_LINK_GRACE}`,
+    })
+    .from(sessionLinks)
+    .where(eq(sessionLinks.id, linkId))
+    .for("share");
+  if (link === undefined || link.closedAt === null) return true;
+  // The line in place of a last report its thread is not shown.
+  if (dedupeKey === surfaceToldKey(linkId)) return true;
+  // A follow-up of an answer stored before the link closed.
+  if (
+    link.lately &&
+    kind === "reply" &&
+    dedupeKey.startsWith(`after_turn:${linkId}:`)
+  ) {
+    return true;
+  }
+  const lost = dedupeKey.startsWith(UNCERTAIN_PREFIX)
+    ? dedupeKey.slice(UNCERTAIN_PREFIX.length)
+    : null;
+  if (lost === null || !UUID.test(lost)) return false;
+  const [own] = await tx
+    .select({ id: slackOutbox.id })
+    .from(slackOutbox)
+    .where(and(eq(slackOutbox.id, lost), eq(slackOutbox.sessionLinkId, linkId)))
+    .limit(1);
+  return own !== undefined;
+}
 
 const MOVE_BATCH = 500;
 

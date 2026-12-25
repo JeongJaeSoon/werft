@@ -1387,7 +1387,7 @@ describe("성과 규칙", () => {
   });
 
   for (const [who, principal, reason] of [
-    ["member", () => memberMe(), "멤버"],
+    ["member", () => memberMe(), "구성원"],
   ] as const) {
     test(`${who}에게 '판정 모델 설정'은 설치 설정 권한이 없다는 이유와 함께 막힌다`, async () => {
       const { api } = await opened({}, principal());

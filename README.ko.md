@@ -10,7 +10,7 @@ Werft는 회사가 AI 에이전트를 만들고 자기 인프라에서 돌리는
 
 - 웹 콘솔에서 에이전트를 만들어 스킬과 MCP 서버를 붙이고, 변경 이력을 남깁니다.
 - 도구 권한을 정하고 사람의 승인을 거치게 합니다.
-- Slack, 웹 콘솔, HTTP API, TypeScript SDK에서 세션을 시작하고 지켜봅니다.
+- Slack, 웹 콘솔, HTTP API에서 세션을 시작하고 지켜봅니다.
 - 세션마다 격리된 worker에서 Claude Agent SDK로 실행하고, 일시 정지·재개하거나 checkpoint에서 복구합니다.
 - GitHub를 연결해 저장소에서 작업하고 pull request를 엽니다.
 - Docker Compose로 서버 한 대에, 또는 Helm chart로 Kubernetes에 설치합니다.
@@ -38,17 +38,18 @@ scripts/local.sh up --fake-model
 | 하려는 일 | 문서 |
 | --- | --- |
 | 서버를 설치하고 올린다 | [셀프 호스팅](https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/), [업그레이드](https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/upgrade-kubernetes/) |
-| 게시된 이미지·Helm chart·SDK를 찾는다 | [셀프 호스팅](https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/)의 게시 패키지 |
-| SDK로 세션을 다룬다 | [SDK 설치부터 첫 세션까지](https://jeongjaesoon.github.io/werft/ko/getting-started/quickstart/), [TypeScript SDK 레퍼런스](https://jeongjaesoon.github.io/werft/ko/sdk/) |
+| 게시된 이미지·Helm chart를 찾는다 | [셀프 호스팅](https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/)의 게시 패키지 |
+| API로 시작한다 | [API로 첫 세션까지](https://jeongjaesoon.github.io/werft/ko/getting-started/quickstart/) |
 | HTTP API를 부른다 | [API 유즈케이스 가이드](https://jeongjaesoon.github.io/werft/ko/reference/api-guide/) |
 | 바뀐 점과 운영자가 할 일을 본다 | [변경 기록](CHANGELOG.md) |
 
 ## 기여
 
-코드를 바꾸는 사람이 읽는 저장소 문서입니다. 시험과 CI가 이 파일들을 읽습니다.
+코드를 바꾸는 사람이 읽는 저장소 문서입니다. 일부는 시험과 CI가 읽습니다. 전체 색인은 [docs/README.md](docs/README.md)입니다.
 
 | 문서 | 내용 |
 | --- | --- |
+| [원칙](docs/principles/product.md) | 제품이 무엇을 위한 것인지, [화면과 말투](docs/principles/design.md), [보안](docs/principles/security.md) |
 | [Quickstart](docs/quickstart.md) | 로컬 스택을 띄우고 curl로 세션 한 바퀴 |
 | [모듈 지도](docs/architecture/modules.md) | 패키지와 도메인 폴더가 어느 모듈에 속하는지 |
 | [표 주인](docs/architecture/table-owners.md) | DB 표마다 어느 폴더가 쓰기를 맡는지 |
@@ -56,11 +57,7 @@ scripts/local.sh up --fake-model
 
 ## 라이선스
 
-[PolyForm Small Business License 1.0.0](LICENSE)을 따르는 source-available 저장소입니다. 아래 두 디렉터리만 예외로 [Apache License 2.0](packages/sdk/LICENSE)을 따릅니다.
-
-- `packages/sdk` (npm `@werft-ai/sdk`): Apache-2.0. npm 배포본에는 `packages/client`의 코드와 `packages/contracts`의 타입이 함께 묶이며, 배포본 전체가 Apache-2.0입니다([NOTICE](packages/sdk/NOTICE))
-- `examples/`: Apache-2.0([examples/LICENSE](examples/LICENSE))
-- 그 밖의 모든 경로(서버, 웹 콘솔, `packages/client`·`packages/contracts`·`packages/ui`를 포함한 나머지 패키지): PolyForm Small Business 1.0.0
+[PolyForm Small Business License 1.0.0](LICENSE)을 따르는 source-available 저장소입니다.
 
 `LICENSE`의 "Small Business" 절을 요약하면 다음과 같습니다. 효력은 영문 원문에 따릅니다.
 

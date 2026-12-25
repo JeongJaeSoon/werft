@@ -14,10 +14,10 @@
 # combination meets for the first time on main.
 #
 # Reuse is all or nothing for the static checks and the integration domains,
-# which share the plan's flags. helm-chart, k8s-smoke, sdk-pack-smoke and
-# ui-pack are judged one by one: a PR plan may leave one out where a main push
-# plans it (a release needs the commit, or no path the job builds from
-# changed), and then main still runs it.
+# which share the plan's flags. helm-chart, k8s-smoke and ui-pack are
+# judged one by one: a PR plan may leave one out where a main push plans it (a
+# release needs the commit, or no path the job builds from changed), and then
+# main still runs it.
 # The suites no pull request runs are not reused: the conformance suite, which
 # ci.yml's `changes` plans for a main push apart from this script, and e2e,
 # the executable guides and workspace-quota, which run for a release push
@@ -29,7 +29,7 @@
 #   reused       the URL of the PR run reused, empty when nothing is
 #   unit_parts   on a reused web-only plan, the JSON matrix of unit parts the PR
 #                run lacked (`[]` when it had them all); empty otherwise
-#   helm k8s sdk_pack ui_pack   true when that job's PR result is reused
+#   helm k8s ui_pack   true when that job's PR result is reused
 # and one line on stderr saying why, with the values it rests on (PR number, PR
 # run id, PR head sha, the pushed tree and the tree the run recorded). Any doubt
 # (a lookup that fails, a push of more than one commit, a PR not found, a tree
@@ -39,7 +39,7 @@
 #
 # env: GH_REPO (owner/name), GH_TOKEN with actions:read and contents:read,
 #      GITHUB_SHA (the pushed commit, checked out), BEFORE_SHA (the push's
-#      before), and the plan: TESTS HELM K8S SDK_PACK UI_PACK
+#      before), and the plan: TESTS HELM K8S UI_PACK
 #      DOMAINS (JSON array), DOCS_ONLY, and with TESTS=true INTEGRATION_MATRIX
 #      (the planned integration-domain matrix, one {domain, name} per job) and,
 #      on DOMAINS=["surface"], UNIT_PARTS (the planned unit matrix, one
@@ -50,7 +50,7 @@ set -euo pipefail
 
 : "${GH_REPO:?}" "${GITHUB_SHA:?}"
 before=${BEFORE_SHA:-}
-for flag in TESTS HELM K8S SDK_PACK UI_PACK DOCS_ONLY; do
+for flag in TESTS HELM K8S UI_PACK DOCS_ONLY; do
   case "${!flag:-}" in
     true | false) ;;
     *) echo "::error::ci-reuse.sh: $flag must be true or false" >&2; exit 2 ;;
@@ -82,7 +82,7 @@ if [ "$TESTS" = true ] && [ "$domains" = '["surface"]' ]; then
 fi
 
 number='' pr_head='' run_id='' tested='' pushed_tree=''
-helm=false k8s=false sdk_pack=false ui_pack=false
+helm=false k8s=false ui_pack=false
 # What the decision rests on, for the one line it leaves in the run log.
 facts() {
   echo "pr=${number:--} run=${run_id:--} head=${pr_head:--} pushed_tree=${pushed_tree:--} tested_tree=${tested:--}"
@@ -90,7 +90,7 @@ facts() {
 
 none() {
   echo "ci-reuse: full plan: $* [$(facts)]" >&2
-  printf '%s\n' reused= unit_parts= "helm=$helm" "k8s=$k8s" "sdk_pack=$sdk_pack" "ui_pack=$ui_pack"
+  printf '%s\n' reused= unit_parts= "helm=$helm" "k8s=$k8s" "ui_pack=$ui_pack"
   exit 0
 }
 
@@ -219,10 +219,10 @@ if [ "$TESTS" = true ]; then
   fi
 fi
 [ "$HELM" = true ] && step_passed helm-chart kubeconform && helm=true
-[ "$K8S" = true ] && step_passed k8s-smoke deploy/kind/smoke.sh && k8s=true
-[ "$SDK_PACK" = true ] && step_passed sdk-pack-smoke "Install, type-check and run the sample in an empty project" && sdk_pack=true
+[ "$K8S" = true ] && step_passed k8s-smoke deploy/kind/smoke.sh &&
+  step_passed k8s-smoke-levels deploy/kind/smoke.sh && k8s=true
 [ "$UI_PACK" = true ] && step_passed ui-pack "Install, type-check, build and render in an empty app" && ui_pack=true
-[ "$core" = true ] || none "PR #${number}'s run ${run_id} did not run and pass: ${missing}; reusing independent checks (helm=${helm} k8s=${k8s} sdk_pack=${sdk_pack} ui_pack=${ui_pack})"
+[ "$core" = true ] || none "PR #${number}'s run ${run_id} did not run and pass: ${missing}; reusing independent checks (helm=${helm} k8s=${k8s} ui_pack=${ui_pack})"
 
-echo "ci-reuse: PR #${number} run ${run_id} tested this tree; reusing it (domains=${narrowed:-all planned} helm=${helm} k8s=${k8s} sdk_pack=${sdk_pack} ui_pack=${ui_pack}) [$(facts)]" >&2
-printf '%s\n' "reused=${run_url}" "unit_parts=${unit_parts}" "helm=${helm}" "k8s=${k8s}" "sdk_pack=${sdk_pack}" "ui_pack=${ui_pack}"
+echo "ci-reuse: PR #${number} run ${run_id} tested this tree; reusing it (domains=${narrowed:-all planned} helm=${helm} k8s=${k8s} ui_pack=${ui_pack}) [$(facts)]" >&2
+printf '%s\n' "reused=${run_url}" "unit_parts=${unit_parts}" "helm=${helm}" "k8s=${k8s}" "ui_pack=${ui_pack}"

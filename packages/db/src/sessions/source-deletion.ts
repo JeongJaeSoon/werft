@@ -1,11 +1,18 @@
 import { randomUUID } from "node:crypto";
-import type { AdmissionState } from "@werft-ai/contracts";
-import { publicStatus } from "@werft-ai/platform";
-import { sql } from "drizzle-orm";
-import { transactionWithBindingRetry } from "../control-shared.ts";
+import {
+  type AdmissionState,
+  TURN_SOURCE_DELETED_REASON,
+  UNFINISHED_TURN_STATUSES,
+} from "@werft-ai/contracts";
+import { publicStatus, type SessionControl } from "@werft-ai/platform";
+import { and, asc, eq, inArray, type SQL, sql } from "drizzle-orm";
+import {
+  OPEN_TURN_STATUSES,
+  transactionWithBindingRetry,
+} from "../control-shared.ts";
 import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
-import { receipts, sessions } from "../schema.ts";
+import { receipts, sessions, turns } from "../schema.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {
@@ -15,6 +22,9 @@ import {
 } from "./control-locks.ts";
 import { stopExecution, stoppedAdmission } from "./control-unit-of-work.ts";
 import { PAUSE } from "./drain.ts";
+import { interruptTurn } from "./interrupt-control.ts";
+import type { OutsideStopParticipation } from "./outside-stop.ts";
+import type { ContinuationSources } from "./parked-group.ts";
 import { openPauseReceipt } from "./pause-control.ts";
 import { awaitingInputAt } from "./pending-status.ts";
 import { insertReceipt, systemReceipt } from "./receipt-writes.ts";
@@ -22,8 +32,18 @@ import { queuedTurnCount } from "./resume-control.ts";
 import { recordEvent, recordStatus } from "./session-events.ts";
 import type { SessionSourceParticipation } from "./source-participation.ts";
 import { CLOSING_ADMISSION_STATES } from "./status-sets.ts";
+import { turnInterruptPending } from "./turn-interrupts.ts";
 
-export const SOURCE_DELETED = "source_deleted";
+/** The surface's part: which sessions hold the message, and who is told. */
+export type SourceDeletionParticipation = Pick<
+  SessionSourceParticipation,
+  "sessionHoldsSource"
+> &
+  ContinuationSources &
+  OutsideStopParticipation & {
+    /** Whether the session waits for something outside to go on (boolean). */
+    hasOpenWait(session: "s"): SQL<boolean>;
+  };
 
 /** A deleted Slack message: the place a delete mark names. */
 export type DeletedSource = {
@@ -43,7 +63,7 @@ export type DeletedSource = {
 export async function stopSessionsOnDeletedSource(
   db: Database,
   source: DeletedSource,
-  sources: Pick<SessionSourceParticipation, "sessionHoldsSource">,
+  surface: SourceDeletionParticipation,
   now: Date = new Date(),
 ): Promise<string[]> {
   const held = rowsOf<{ id: string }>(
@@ -52,13 +72,17 @@ export async function stopSessionsOnDeletedSource(
       WHERE s.workspace_id = ${source.workspaceId}::uuid
         AND s.source_deleted_at IS NULL
         AND s.admission_state NOT IN (${sqlLiterals(CLOSING_ADMISSION_STATES)})
-        AND ${sources.sessionHoldsSource("s.id", source)}
+        AND ${surface.sessionHoldsSource("s.id", source)}
       ORDER BY s.id`),
   );
   const stopped: string[] = [];
   for (const { id } of held) {
     if (
-      (await stopOnDeletedSource(db, { sessionId: id, source, now })) !== null
+      (await stopOnDeletedSource(
+        db,
+        { sessionId: id, source, now },
+        surface,
+      )) !== null
     ) {
       stopped.push(id);
     }
@@ -66,10 +90,47 @@ export async function stopSessionsOnDeletedSource(
   return stopped;
 }
 
+// A session that moves between the read and the terminate is read again.
+const REVISION_ATTEMPTS = 3;
+
+/**
+ * Ends a session stopped on a deleted source, as the system, by the owner's
+ * terminate: what it holds queued is cancelled, and one waiting on a recovery
+ * decision is closed. One not stopped so, or ended already, is left alone.
+ */
+export async function endSourceDeletedSession(
+  db: Database,
+  controls: Pick<SessionControl, "terminateAtomic">,
+  sessionId: string,
+): Promise<void> {
+  for (let attempt = 1; ; attempt++) {
+    const [row] = rowsOf<{ owner_id: string; revision: number }>(
+      await db.execute(sql`
+        SELECT owner_id, revision FROM sessions
+        WHERE id = ${sessionId}::uuid AND source_deleted_at IS NOT NULL
+          AND admission_state NOT IN (${sqlLiterals(CLOSING_ADMISSION_STATES)})`),
+    );
+    if (!row) return;
+    const { outcome } = await controls.terminateAtomic({
+      principal: { ownerId: row.owner_id },
+      sessionId,
+      idempotencyKey: randomUUID(),
+      payloadHash: TURN_SOURCE_DELETED_REASON,
+      expectedRevision: row.revision,
+      reason: TURN_SOURCE_DELETED_REASON,
+      now: new Date(),
+    });
+    if (outcome === "accepted") return;
+    if (outcome !== "revision_conflict" || attempt >= REVISION_ATTEMPTS) {
+      throw new Error(`Session ${sessionId} not ended: ${outcome}`);
+    }
+  }
+}
+
 /**
  * Where a session goes when a source of one of its turns is deleted, from
- * where it is. Nothing running is cut: a live worker drains as for a pause,
- * finishing the turn it holds, and the session settles paused. A park
+ * where it is. A live worker drains as for a pause once the turn it holds is
+ * interrupted, and the session settles paused. A park
  * becomes that plain pause, so no answer resumes it. Anything else keeps
  * its admission: nothing runs there, and source_deleted_at holds it, since
  * resume, start_fresh, retry_restore, a message, a claim and a turn's
@@ -107,14 +168,16 @@ export function sourceDeletedTransition(session: {
 }
 
 /**
- * Stops one session for a deleted source (sourceDeletedTransition) and
- * records why: the `source_deleted` system event names the message, and
- * a status event the admission it moved to. Null when the session was
- * gone, ended, or stopped for a deleted source already.
+ * Stops one session for a deleted source (sourceDeletedTransition),
+ * interrupting the turn that runs, and records why: the `source_deleted`
+ * system event names the message, and a status event the admission it moved
+ * to. Its thread is told when something was still to come of it. Null when
+ * the session was gone, ended, or stopped for a deleted source already.
  */
 export function stopOnDeletedSource(
   db: Database,
   input: { sessionId: string; source: DeletedSource; now: Date },
+  surface: SourceDeletionParticipation,
 ): Promise<AdmissionState | null> {
   const startedAt = Date.now();
   return transactionWithBindingRetry(db, async (tx, attempt) => {
@@ -137,6 +200,60 @@ export function stopOnDeletedSource(
     if (transition === null) return null;
     const now = controlClock(input.now, startedAt);
     const { into } = transition;
+    const unfinished = await tx
+      .select({
+        id: turns.id,
+        sequence: turns.sequence,
+        status: turns.status,
+        attemptId: turns.attemptId,
+      })
+      .from(turns)
+      .where(
+        and(
+          eq(turns.sessionId, session.id),
+          inArray(turns.status, UNFINISHED_TURN_STATUSES),
+        ),
+      )
+      .orderBy(asc(turns.sequence));
+    for (const turn of unfinished) {
+      if (
+        turn.attemptId === null ||
+        !OPEN_TURN_STATUSES.includes(turn.status) ||
+        (await turnInterruptPending(tx, turn.id))
+      ) {
+        continue;
+      }
+      await interruptTurn(
+        tx,
+        {
+          session,
+          turn,
+          principal: {},
+          ownerId: session.ownerId,
+          actor: null,
+          at: await dbNow(tx),
+          reason: TURN_SOURCE_DELETED_REASON,
+        },
+        surface,
+      );
+    }
+    const [waits] = rowsOf<{ open: boolean }>(
+      await tx.execute(sql`
+        SELECT ${surface.hasOpenWait("s")} AS open
+        FROM sessions s WHERE s.id = ${session.id}::uuid`),
+    );
+    if (
+      unfinished.length > 0 ||
+      session.pauseReason === "awaiting_input" ||
+      waits?.open
+    ) {
+      await surface.stoppedOutside(tx, {
+        sessionId: session.id,
+        kind: "source_deleted",
+        actorUserId: null,
+        key: session.id,
+      });
+    }
     const stopped =
       session.admissionState === "resuming"
         ? await stopExecution(tx, session, { now, by: "source deletion" })
@@ -224,7 +341,7 @@ export function stopOnDeletedSource(
           into === "stopped" ? "stopped" : session.status,
           await awaitingInputAt(tx, session.id, await dbNow(tx)),
         ),
-        extra: { admission_state: into, reason: SOURCE_DELETED },
+        extra: { admission_state: into, reason: TURN_SOURCE_DELETED_REASON },
         turnRowId: null,
         now,
       });
@@ -234,7 +351,7 @@ export function stopOnDeletedSource(
       type: "system",
       payload: {
         type: "system",
-        subtype: SOURCE_DELETED,
+        subtype: TURN_SOURCE_DELETED_REASON,
         source: {
           team_id: input.source.teamId,
           channel_id: input.source.channelId,

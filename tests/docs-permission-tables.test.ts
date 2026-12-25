@@ -301,6 +301,7 @@ test("what someone who sees a session may do on it", async () => {
 
 test("who answers a request, by where it was asked", async () => {
   const places = [
+    "private_session",
     "console",
     "api",
     "public_channel",
@@ -319,6 +320,7 @@ test("who answers a request, by where it was asked", async () => {
             workspaceId: WORKSPACE,
             agentId: AGENT,
             requesterUserId: requester,
+            holderUserId: requester,
             channels: place === "private_channel" ? [PLACE] : [],
           },
           {
@@ -489,6 +491,7 @@ describe("who sees a session", () => {
     const worlds = [true, false].map(
       (inChannel): World => ({
         sessions: store,
+        agents: { usableAgents: async () => [agentId] },
         channelMembers: { isMember: async () => inChannel },
       }),
     );

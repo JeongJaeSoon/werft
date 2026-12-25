@@ -160,6 +160,32 @@ describe("the agent's memory folder on a worker", () => {
     expect(engineWrite(join(folder.path, "fresh.md"), "x")).toBe(false);
   });
 
+  test.skipIf(process.getuid?.() === 0)(
+    "what a turn left of a folder that could not be put back is no later turn's change",
+    () => {
+      const at = home();
+      const folder = new MemoryFolder(at, FILES);
+      folder.layOut();
+      folder.turnStarts("read_write");
+      rmSync(join(folder.path, "MEMORY.md"));
+      expect(folder.changes()).toHaveLength(1);
+      // Nothing can be moved out of its place, or laid out in it.
+      chmodSync(at, 0o500);
+      try {
+        expect(() => folder.turnEnded()).toThrow();
+        expect(folder.changes()).toEqual([]);
+        expect(() => folder.turnStarts("read_write")).toThrow();
+        expect(folder.changes()).toEqual([]);
+      } finally {
+        chmodSync(at, 0o700);
+      }
+      folder.turnStarts("read_write");
+      expect(folder.changes()).toEqual([]);
+      rmSync(join(folder.path, "MEMORY.md"));
+      expect(folder.changes()).toHaveLength(1);
+    },
+  );
+
   test("after a turn that might not write it, it is as it was laid out, whatever the turn did", () => {
     const folder = new MemoryFolder(home(), FILES);
     folder.layOut();

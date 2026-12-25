@@ -2,8 +2,10 @@ import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link as RouterLink } from "@tanstack/react-router";
 import { type ApiClient, isApiError, unwrap } from "@werft-ai/client";
 import type {
+  ChannelReadRefusal,
   ConversationProposalEffect,
   ConversationTurnBodyState,
+  ConversationTurnChannelReads,
   ReadConversationTurnResponse,
   StartTaskProposalResponse,
   TaskProposalStartResult,
@@ -11,7 +13,7 @@ import type {
   TaskProposalView,
 } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
-import { Markdown } from "@werft-ai/react/components";
+import { Markdown, OPERATIONS_MESSAGES } from "@werft-ai/react/components";
 import {
   Button,
   Dialog,
@@ -30,6 +32,7 @@ import {
 } from "@werft-ai/ui";
 import { type ReactNode, useState } from "react";
 import { scopedKey } from "../../api/queries.ts";
+import { inboxProposalsKey } from "../../components/inbox-proposals.ts";
 import { LoadFailure } from "../../components/load-failure.tsx";
 import { reasonKey } from "../../components/refusal.ts";
 import {
@@ -97,6 +100,80 @@ export function repositoryReadLine(
   return [place.repository, key ? t(key) : place.kind, ...at].join(" · ");
 }
 
+const CHANNEL_READ_REFUSED_LABEL = {
+  not_found: "agent.conversations.detail.channelRead.not_found",
+  private_elsewhere: "agent.conversations.detail.channelRead.private_elsewhere",
+  not_in_channel: "agent.conversations.detail.channelRead.not_in_channel",
+  outsiders_here: "agent.conversations.detail.channelRead.outsiders_here",
+  channel_off: "agent.conversations.detail.channelRead.channel_off",
+  external_shared: "agent.conversations.detail.channelRead.external_shared",
+  sharing_unconfirmed:
+    "agent.conversations.detail.channelRead.sharing_unconfirmed",
+  unavailable: "agent.conversations.detail.channelRead.unavailable",
+  search_off: "agent.conversations.detail.channelRead.search_off",
+  search_call_again: "agent.conversations.detail.channelRead.search_call_again",
+  search_rate_limited:
+    "agent.conversations.detail.channelRead.search_rate_limited",
+  withheld: "agent.conversations.detail.channelRead.withheld",
+} as const satisfies Record<ChannelReadRefusal, MessageKey>;
+
+/** The turn's reads of other channels; nothing for a turn that read none. */
+function ChannelReads({
+  reads,
+}: {
+  readonly reads: ConversationTurnChannelReads;
+}) {
+  const { t, locale } = useI18n();
+  if (reads.items.length === 0 && reads.hidden === 0) return null;
+  return (
+    <Part title={t("agent.conversations.detail.channelReads")}>
+      {reads.items.length === 0 ? null : (
+        <ul className="m-0 flex min-w-0 flex-col gap-1 p-0">
+          {reads.items.map((read) => (
+            <li
+              key={`${read.channel?.id} ${read.method} ${read.refused}`}
+              className="wrap-anywhere"
+            >
+              <Text variant="sub">
+                {read.channel === null
+                  ? t("agent.conversations.detail.channelRead.unnamed")
+                  : `#${read.channel.name ?? read.channel.id}`}
+                {read.method === "search"
+                  ? ` · ${t("agent.conversations.detail.channelRead.search")}`
+                  : null}
+                {read.since !== null && read.until !== null ? (
+                  <>
+                    {" · "}
+                    <TableTime value={read.since} locale={locale} />
+                    {" – "}
+                    <TableTime value={read.until} locale={locale} />
+                  </>
+                ) : null}
+                {" · "}
+                {read.refused === null
+                  ? t("agent.conversations.detail.channelRead.posts", {
+                      count: read.posts,
+                    })
+                  : t(
+                      labelKey(CHANNEL_READ_REFUSED_LABEL, read.refused) ??
+                        CHANNEL_READ_REFUSED_LABEL.unavailable,
+                    )}
+              </Text>
+            </li>
+          ))}
+        </ul>
+      )}
+      {reads.hidden === 0 ? null : (
+        <Text variant="sub">
+          {t("agent.conversations.detail.channelRead.hidden", {
+            count: reads.hidden,
+          })}
+        </Text>
+      )}
+    </Part>
+  );
+}
+
 const PROPOSAL_RESULT_LABEL = {
   started: "agent.conversations.proposal.result.started",
   ignored: "agent.conversations.proposal.result.ignored",
@@ -161,7 +238,7 @@ export function proposalStatus(
 }
 
 /** A read tool's name as people say it; one a later release added, as named. */
-export function toolLabel(t: Translate, tool: string): string {
+function toolLabel(t: Translate, tool: string): string {
   const key = Object.hasOwn(TOOL_LABEL, tool) ? TOOL_LABEL[tool] : undefined;
   return key ? t(key) : tool;
 }
@@ -181,7 +258,7 @@ function turnQuery(client: ApiClient, agentId: string, turnId: string) {
 
 /**
  * One turn opened from the list: the message it answered, its reason and
- * reads, and its answer. A person's text is shown as text; the answer as
+ * reads, its answer, and what it cost. A person's text is shown as text; the answer as
  * the session screen shows a reply, raw HTML as written.
  */
 export function TurnDetailDialog({
@@ -213,7 +290,19 @@ export function TurnDetailDialog({
           <DialogTitle>{t("agent.conversations.detail.title")}</DialogTitle>
           <DialogDescription>
             {turn.data ? (
-              <TableTime value={turn.data.turn.started_at} locale={locale} />
+              <>
+                <TableTime value={turn.data.turn.started_at} locale={locale} />
+                {turn.data.turn.ended_at ? (
+                  <>
+                    {" · "}
+                    {t("agent.conversations.endedAt")}{" "}
+                    <TableTime
+                      value={turn.data.turn.ended_at}
+                      locale={locale}
+                    />
+                  </>
+                ) : null}
+              </>
             ) : (
               t("agent.conversations.detail.description")
             )}
@@ -298,8 +387,8 @@ export function ProposalStart({
   readonly agentId: string;
   readonly proposalId: string;
   readonly open: boolean;
-  /** The press is answered, before anything is read again. */
-  readonly onPressed?: () => void;
+  /** The press is answered, before anything is read again; null when it failed. */
+  readonly onPressed?: (said: StartTaskProposalResponse | null) => void;
 }) {
   const { t } = useI18n();
   const { client } = useWerft();
@@ -311,14 +400,14 @@ export function ProposalStart({
     setBusy(true);
     setSaid(null);
     setFailed(null);
+    let answer: StartTaskProposalResponse | null = null;
     try {
-      setSaid(
-        await unwrap(
-          client.POST("/v1/agents/{id}/task-proposals/{proposal_id}/start", {
-            params: { path: { id: agentId, proposal_id: proposalId } },
-          }),
-        ),
+      answer = await unwrap(
+        client.POST("/v1/agents/{id}/task-proposals/{proposal_id}/start", {
+          params: { path: { id: agentId, proposal_id: proposalId } },
+        }),
       );
+      setSaid(answer);
     } catch (error) {
       setFailed(
         isApiError(error)
@@ -328,7 +417,7 @@ export function ProposalStart({
     } finally {
       setBusy(false);
     }
-    onPressed?.();
+    onPressed?.(answer);
     await Promise.all([
       queryClient.invalidateQueries({
         queryKey: scopedKey(client, "agent-conversation-turn", agentId),
@@ -336,6 +425,7 @@ export function ProposalStart({
       queryClient.invalidateQueries({
         queryKey: proposalsKey(client, agentId),
       }),
+      queryClient.invalidateQueries({ queryKey: inboxProposalsKey(client) }),
     ]);
   };
   return (
@@ -382,6 +472,7 @@ function TurnBody({
   readonly agentId: string;
 }) {
   const { t, locale } = useI18n();
+  const { format } = OPERATIONS_MESSAGES[locale];
   const { turn, messages, answer } = read;
   const slackOnly = read.slack_only ?? null;
   const proposal = read.proposal ?? null;
@@ -447,7 +538,12 @@ function TurnBody({
       {turn.withheld ? null : (
         <Part title={t("agent.conversations.detail.reason")}>
           <p className="m-0 wrap-anywhere whitespace-pre-wrap">
-            {turn.decision_reason ?? t("agent.conversations.detail.noReason")}
+            {turn.decision_reason ??
+              t(
+                turn.end_detail === "provider_refused"
+                  ? "agent.conversations.detail.providerRefused"
+                  : "agent.conversations.detail.noReason",
+              )}
           </p>
         </Part>
       )}
@@ -460,6 +556,7 @@ function TurnBody({
               : turn.read_tools.map((tool) => toolLabel(t, tool)).join(", ")}
         </Text>
       </Part>
+      {read.channel_reads ? <ChannelReads reads={read.channel_reads} /> : null}
       {places === undefined ? null : (
         <Part title={t("agent.conversations.detail.repositoryReads")}>
           {places === null ? (
@@ -510,6 +607,26 @@ function TurnBody({
           ) : null}
         </Part>
       ) : null}
+      <Part title={t("agent.conversations.detail.usage")}>
+        <Text variant="sub">
+          {[
+            turn.models.join(", ") || t("agent.conversations.noModel"),
+            t("agent.conversations.tokensIn", {
+              count: format.tokens(turn.input_tokens),
+            }),
+            t("agent.conversations.tokensOut", {
+              count: format.tokens(turn.output_tokens),
+            }),
+            format.usd(turn.cost_usd),
+          ].join(" · ")}
+        </Text>
+        {/* The sums can still grow while a call has no usage report. */}
+        {turn.unpriced_calls > 0 ? (
+          <Text variant="meta">
+            {t("agent.conversations.unpriced", { count: turn.unpriced_calls })}
+          </Text>
+        ) : null}
+      </Part>
       {turn.slack_thread || turn.thread_task_session_id ? (
         <div className="flex flex-wrap gap-3">
           {turn.slack_thread ? (

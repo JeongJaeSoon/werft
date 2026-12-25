@@ -38,7 +38,9 @@ export type RoutineWeekday = 0 | 1 | 2 | 3 | 4 | 5 | 6;
  * model, until an admin puts it right;
  * `membership_unconfirmed` is only on runs an earlier release recorded, which
  * asked Slack before each run whether the routine's maker was in its private
- * channel.
+ * channel; `guest_instructions` and `writer_unconfirmed`, whoever last wrote
+ * its instructions is a guest, or could not be told to be a member: none runs
+ * until a member reads and saves them.
  *
  * Only a look-around routine's runs have the last five: `channel_shared`,
  * another organization shares its channel or is invited to;
@@ -61,11 +63,25 @@ export type RoutineSkipReason =
   | "budget_zero"
   | "provider_refused"
   | "membership_unconfirmed"
+  | "guest_instructions"
+  | "writer_unconfirmed"
   | "channel_shared"
   | "sharing_unconfirmed"
   | "unchanged"
   | "source_unreadable"
   | "awaited_input";
+
+/**
+ * Why a run did not run through, as its record is read: a stored reason, or
+ * `source_deleted`, a run closed because a message it rests on was deleted.
+ */
+export type RoutineRunReason = RoutineSkipReason | "source_deleted";
+
+/** Why a routine's instructions wait for a member to save them. */
+export type RoutineHold = Extract<
+  RoutineSkipReason,
+  "guest_instructions" | "writer_unconfirmed"
+>;
 
 /**
  * How a run whose line is up came out, as that line says it once the run is

@@ -23,7 +23,6 @@ import {
   hostKey,
   installationHosts,
   installationRefusal,
-  isPushAdvertisement,
   mcpCallOf,
   parseGrant,
   privateRefusal,
@@ -55,7 +54,7 @@ const PROVIDER_KEY = "sk-provider-key-kept-from-the-worker";
 const silent = createProxyLogger("error", () => {});
 
 describe("routeOf", () => {
-  test("routes the Messages API and git's read half, nothing else", () => {
+  test("routes the Messages API and git, nothing else", () => {
     expect(routeOf("POST", "/provider/v1/messages", "")).toEqual({
       purpose: "provider",
       path: "/v1/messages",
@@ -84,8 +83,6 @@ describe("routeOf", () => {
       ["POST", "/provider/v1/messages", "?beta=true&x=1"],
       ["POST", "/provider/v1/messages/", ""],
       ["POST", "/provider/../v1/messages", ""],
-      ["GET", "/repository/info/refs", "?service=git-receive-pack"],
-      ["POST", "/repository/git-receive-pack", ""],
       ["POST", "/repository/git-upload-pack", "?x=1"],
       ["GET", "/", ""],
     ] as const) {
@@ -136,8 +133,6 @@ describe("routeOf", () => {
       routeOf("POST", "/repository/my.repo_2/git-upload-pack", ""),
     ).toMatchObject({ repository: "my.repo_2", path: "/git-upload-pack" });
     for (const [method, path, search] of [
-      ["GET", "/repository/docs/info/refs", "?service=git-receive-pack"],
-      ["POST", "/repository/docs/git-receive-pack", ""],
       ["POST", "/repository/docs/git-upload-pack", "?x=1"],
       ["GET", "/repository/docs/git-upload-pack", ""],
       ["POST", "/repository/a/b/git-upload-pack", ""],
@@ -149,27 +144,56 @@ describe("routeOf", () => {
     }
   });
 
-  test("knows a push's advertisement on every repository route, nothing else", () => {
-    for (const path of [
-      "/repository/info/refs",
-      "/repository/docs/info/refs",
-      "/repository/docs/.git/info/refs",
-    ]) {
-      expect(
-        isPushAdvertisement("GET", path, "?service=git-receive-pack"),
-      ).toBe(true);
+  test("a repository's route carries git alone, no call of the GitHub API", () => {
+    for (const root of ["/repository", "/repository/docs"]) {
+      for (const path of [
+        "/pulls",
+        "/pulls/1",
+        "/pulls/1/files",
+        "/pulls/1/comments",
+        "/issues/1/comments",
+        "/commits/main/check-runs",
+        "/actions/runs",
+        "/graphql",
+        "/api/v3/repos/example/docs/pulls",
+        "/api/graphql",
+      ]) {
+        for (const method of ["GET", "POST"]) {
+          expect(routeOf(method, `${root}${path}`, "")).toBeNull();
+        }
+      }
     }
+    for (const path of ["/repos/example/docs/pulls/1", "/graphql"]) {
+      expect(routeOf("GET", path, "")).toBeNull();
+      expect(routeOf("POST", path, "")).toBeNull();
+    }
+  });
+
+  test("marks a push to the session's own repository as one, and nothing beside it", () => {
+    expect(
+      routeOf("GET", "/repository/info/refs", "?service=git-receive-pack"),
+    ).toEqual({
+      purpose: "repository",
+      push: true,
+      path: "/info/refs",
+      search: "?service=git-receive-pack",
+    });
+    expect(routeOf("POST", "/repository/git-receive-pack", "")).toEqual({
+      purpose: "repository",
+      push: true,
+      path: "/git-receive-pack",
+      search: "",
+    });
     for (const [method, path, search] of [
-      ["GET", "/repository/info/refs", "?service=git-upload-pack"],
       ["POST", "/repository/info/refs", "?service=git-receive-pack"],
       ["GET", "/repository/info/refs", "?service=git-receive-pack&x=1"],
-      ["POST", "/repository/git-receive-pack", ""],
-      ["POST", "/repository/docs/.git/git-receive-pack", ""],
+      ["GET", "/repository/git-receive-pack", ""],
+      ["POST", "/repository/git-receive-pack", "?x=1"],
       ["GET", "/repository/a/b/info/refs", "?service=git-receive-pack"],
-      ["GET", "/repository/../info/refs", "?service=git-receive-pack"],
+      ["POST", "/repository/../git-receive-pack", ""],
       ["GET", "/provider/info/refs", "?service=git-receive-pack"],
     ] as const) {
-      expect(isPushAdvertisement(method, path, search)).toBe(false);
+      expect(routeOf(method, path, search)).toBeNull();
     }
   });
 
@@ -1691,12 +1715,26 @@ describe("startCredentialProxy", () => {
     expect(new Set(exchanges).size).toBe(exchanges.length);
     // Its account was held when the token was issued: no ledger open.
     expect(auth.ledgered).toEqual([]);
-    expect(auth.reported).toHaveLength(1);
-    const [report] = auth.reported;
+    // The answered call with what it used, then each refused one once, unsent.
+    expect(auth.reported.map((r) => r.exchange_id)).toEqual(
+      exchanges as string[],
+    );
+    expect(auth.provider.map((p) => p.status)).toEqual([
+      null,
+      "unsent",
+      "unsent",
+      "unsent",
+    ]);
+    const [report, ...unsent] = auth.reported;
     expect(report?.conversation_call_id).toBe("call-1");
-    expect(report?.exchange_id).toBe(exchanges[0] as string);
     expect(report?.session_id).toBeUndefined();
     expect(report?.usage).toMatchObject({ input_tokens: 9, output_tokens: 3 });
+    for (const refused of unsent) {
+      expect(refused.usage).toMatchObject({
+        input_tokens: 0,
+        output_tokens: 0,
+      });
+    }
   });
 
   test("a conversation call answered with an empty usage is reported as estimated from its request, not as nothing used", async () => {
@@ -4225,7 +4263,7 @@ describe("startCredentialProxy", () => {
     expect(
       (
         await messages(server.port, {
-          path: "/repository/git-receive-pack",
+          path: "/repository/git-upload-archive",
           headers: { authorization: `Bearer ${WORKER_TOKEN}` },
         })
       ).status,
@@ -4236,7 +4274,7 @@ describe("startCredentialProxy", () => {
     ).toBe(200);
   });
 
-  test("a push's advertisement gets the notice as one ERR packet, with no authorizer asked", async () => {
+  test("a push is asked about as one, and one too large hears why in git's own words", async () => {
     const up = upstream(() => new Response("ok"));
     const auth = authorizer(
       granting(`http://upstream.test:${up.port}`, [
@@ -4245,30 +4283,43 @@ describe("startCredentialProxy", () => {
     );
     const server = proxy(auth.url, up.port);
     const origin = `http://127.0.0.1:${server.port}`;
-    const expected =
-      "0106ERR git push does not reach GitHub here. Push and open pull requests with the platform's GitHub tools (mcp__github__request_push, mcp__github__open_pull_request). If this agent has no GitHub tools, an administrator turns GitHub on in the agent's GitHub tab.\n";
-    for (const [path, headers] of [
-      ["/repository/info/refs", {}],
-      [
-        "/repository/docs/.git/info/refs",
-        { authorization: `Bearer ${WORKER_TOKEN}` },
-      ],
-    ] as const) {
-      const response = await fetch(
-        `${origin}${path}?service=git-receive-pack`,
-        { headers },
-      );
-      expect(response.status).toBe(200);
-      expect(response.headers.get("content-type")).toBe(
-        "application/x-git-receive-pack-advertisement",
-      );
-      expect(await response.text()).toBe(expected);
+    const headers = { authorization: `Bearer ${WORKER_TOKEN}` };
+    for (const path of ["/repository", "/repository/docs/.git"]) {
+      await fetch(`${origin}${path}/info/refs?service=git-receive-pack`, {
+        headers,
+      });
     }
-    const unknown = await fetch(`${origin}/repository/docs/info/lfs/locks`);
-    expect(unknown.status).toBe(404);
-    expect(await unknown.text()).toBe("no such credential route\n");
-    expect(auth.asked).toEqual([]);
-    expect(up.seen).toEqual([]);
+    expect(auth.asked).toEqual([
+      { token: WORKER_TOKEN, purpose: "repository", push: true },
+      {
+        token: WORKER_TOKEN,
+        purpose: "repository",
+        repository_id: "docs",
+        push: true,
+      },
+    ] as never);
+    const sent = up.seen.length;
+    // As git sends a large push: chunked, and read to its end before the
+    // answer, which git reads only then.
+    const big = new Uint8Array(1024 * 1024);
+    let chunks = 0;
+    const large = await fetch(`${origin}/repository/git-receive-pack`, {
+      method: "POST",
+      headers,
+      body: new ReadableStream({
+        pull(controller) {
+          chunks += 1;
+          if (chunks > 40) controller.close();
+          else controller.enqueue(big);
+        },
+      }),
+    });
+    expect(large.status).toBe(200);
+    expect(await large.text()).toMatch(
+      /^[0-9a-f]{4}unpack more than 32 MiB .*mcp__github__request_push\n0000$/,
+    );
+    expect(chunks).toBe(41);
+    expect(up.seen).toHaveLength(sent);
   });
 
   test("an upstream outside the policy is refused even when the authorizer names it", async () => {
@@ -4651,140 +4702,57 @@ describe("startCredentialProxy", () => {
         .filter((record) => record.message === REFUSED);
     }
 
-    test("is logged at warn with the upstream's own words", async () => {
-      const up = upstream(
+    test("is logged at warn with its status and the kind of refusal", async () => {
+      const word = crypto.randomUUID();
+      const named = (error: object) => () =>
+        Response.json({ error: { message: word, ...error } }, { status: 401 });
+      const refused =
+        (status: number, body: string | null, headers = {}) =>
         () =>
-          new Response(`Invalid host header${"!".repeat(600)}`, {
-            status: 403,
-          }),
-      );
-      const auth = authorizer(
-        granting(`http://upstream.test:${up.port}`, [
-          ["x-api-key", PROVIDER_KEY],
-        ]),
-      );
-      const lines: string[] = [];
-      const server = proxy(auth.url, up.port, {
-        logger: createProxyLogger("warn", (line) => lines.push(line)),
-      });
-      const response = await messages(server.port);
-      expect(response.status).toBe(403);
-      expect(await response.text()).toStartWith("Invalid host header");
-      const [record, ...rest] = refusals(lines);
-      expect(rest).toHaveLength(0);
-      expect(record?.level).toBe("warn");
-      expect(record?.session_id).toBe("sess-1");
-      expect(record?.fields).toMatchObject({
-        purpose: "provider",
-        path: "/v1/messages",
-        host: "upstream.test",
-        status: 403,
-      });
-      const excerpt = record?.fields.upstream_error as string;
-      expect(excerpt).toStartWith("Invalid host header");
-      expect(excerpt).toHaveLength(512);
-      const all = lines.join("\n");
-      expect(all).not.toContain(PROVIDER_KEY);
-      expect(all).not.toContain(WORKER_TOKEN);
-    });
-
-    test("keeps out a conversation call's body, which may echo its prompt", async () => {
-      const prompt = "channel-text-the-upstream-echoes";
-      const up = upstream(
-        () => new Response(`refused: ${prompt}`, { status: 401 }),
-      );
-      const auth = authorizer(() =>
-        Response.json({
-          conversation_call_id: "call-1",
-          upstream: {
-            url: `http://upstream.test:${up.port}`,
-            headers: [["x-api-key", PROVIDER_KEY]],
-          },
-          request_limits: {
-            path: "/v1/messages",
-            model: "m-call",
-            max_tokens: 64,
-            max_request_bytes: 1_024,
-          },
-        }),
-      );
-      const lines: string[] = [];
-      const server = proxy(auth.url, up.port, {
-        logger: createProxyLogger("debug", (line) => lines.push(line)),
-      });
-      const response = await messages(server.port, {
-        path: "/provider/v1/messages",
-        body: JSON.stringify({
-          model: "m-call",
-          max_tokens: 64,
-          messages: [{ role: "user", content: prompt }],
-        }),
-      });
-      expect(response.status).toBe(401);
-      const [record] = refusals(lines);
-      expect(record?.fields).toMatchObject({
-        status: 401,
-        upstream_error_withheld: true,
-        upstream_error_withheld_reason: "conversation_call",
-      });
-      expect(record?.fields).not.toHaveProperty("upstream_error");
-      expect(lines.join("\n")).not.toContain(prompt);
-    });
-
-    test("keeps out a body that echoes the credential", async () => {
-      const up = upstream(
-        (request) =>
-          new Response(`invalid key ${request.headers.get("x-api-key")}`, {
-            status: 401,
-          }),
-      );
-      const auth = authorizer(
-        granting(`http://upstream.test:${up.port}`, [
-          ["x-api-key", PROVIDER_KEY],
-        ]),
-      );
-      const lines: string[] = [];
-      const server = proxy(auth.url, up.port, {
-        logger: createProxyLogger("debug", (line) => lines.push(line)),
-      });
-      expect((await messages(server.port)).status).toBe(401);
-      const [record] = refusals(lines);
-      expect(record?.fields).toMatchObject({
-        status: 401,
-        upstream_error_withheld: true,
-        upstream_error_withheld_reason: "secret_match",
-      });
-      expect(record?.fields).not.toHaveProperty("upstream_error");
-      const all = lines.join("\n");
-      expect(all).not.toContain(PROVIDER_KEY);
-      expect(all).not.toContain("invalid key");
-      expect(all).not.toContain(WORKER_TOKEN);
-    });
-
-    test("says why an excerpt was withheld", async () => {
-      // A secret shape other than the grant's own key, which only the
-      // logger's patterns would catch.
-      const OTHER = "sk-another-key-the-upstream-printed";
-      const cases: Array<[string, () => Response]> = [
+          new Response(body, { status, headers });
+      const cases: Array<[string, (request: Request) => Response]> = [
+        // A bad key, as Anthropic and OpenAI say it.
+        ["authentication_error", named({ type: "authentication_error" })],
         [
-          "redacted_pattern",
-          () => new Response(`rejected ${OTHER}`, { status: 401 }),
+          "invalid_api_key",
+          named({ type: "invalid_request_error", code: "invalid_api_key" }),
         ],
+        // A local server's own check of the Host header.
+        ["host_not_allowed", refused(403, `Invalid host header ${word}`)],
         [
-          "encoded",
-          () =>
-            new Response("\x1f\x8b....", {
+          "host_not_allowed",
+          refused(
+            403,
+            `Blocked request. This host ("${word}") is not allowed.`,
+          ),
+        ],
+        // Said by the answer, whatever the status.
+        ["host_not_allowed", refused(401, `Invalid host header ${word}`)],
+        ["empty", refused(403, null)],
+        ["unrecognized", refused(403, `this host is busy ${word}`)],
+        ["unrecognized", refused(403, JSON.stringify({ error: word }))],
+        ["unrecognized", refused(403, `null ${word}`)],
+        ["unrecognized", refused(403, "null")],
+        [
+          "unrecognized",
+          (request) =>
+            new Response(`${word} ${request.headers.get("x-api-key")}`, {
               status: 403,
-              headers: { "content-encoding": "gzip" },
             }),
         ],
+        ["unreadable", refused(403, word, { "content-encoding": "gzip" })],
+        ["unreadable", refused(403, word.repeat(2_000))],
+        // Not said: a 401 alone is a bad key.
+        ["authentication_error", named({ type: word })],
+        ["authentication_error", refused(401, word)],
+        ["authentication_error", refused(401, null)],
         [
-          "too_large_or_unreadable",
-          () => new Response("x".repeat(64 * 1024 + 1), { status: 403 }),
+          "authentication_error",
+          refused(401, word, { "content-encoding": "gzip" }),
         ],
       ];
       let answer = cases[0]?.[1] ?? (() => new Response(null));
-      const up = upstream(() => answer());
+      const up = upstream((request) => answer(request));
       const auth = authorizer(
         granting(`http://upstream.test:${up.port}`, [
           ["x-api-key", PROVIDER_KEY],
@@ -4794,18 +4762,26 @@ describe("startCredentialProxy", () => {
       const server = proxy(auth.url, up.port, {
         logger: createProxyLogger("warn", (line) => lines.push(line)),
       });
-      for (const [reason, respond] of cases) {
+      for (const [kind, respond] of cases) {
         answer = respond;
         lines.length = 0;
-        await (await messages(server.port)).text();
+        const response = await messages(server.port);
+        await response.text();
         const [record, ...rest] = refusals(lines);
         expect(rest).toHaveLength(0);
+        expect(record?.level).toBe("warn");
+        expect(record?.session_id).toBe("sess-1");
         expect(record?.fields).toMatchObject({
-          upstream_error_withheld: true,
-          upstream_error_withheld_reason: reason,
+          purpose: "provider",
+          path: "/v1/messages",
+          host: "upstream.test",
+          status: response.status,
+          upstream_error_kind: kind,
         });
-        expect(record?.fields).not.toHaveProperty("upstream_error");
-        expect(lines.join("\n")).not.toContain(OTHER);
+        const all = lines.join("\n");
+        for (const kept of [word, PROVIDER_KEY, WORKER_TOKEN]) {
+          expect(all).not.toContain(kept);
+        }
       }
     });
 
@@ -7087,6 +7063,7 @@ describe("startCredentialProxy", () => {
           hosts: () => Response,
         ) {
           const lines: string[] = [];
+          const recorded: unknown[] = [];
           let told = 0;
           const auth = authorizer(
             () => Response.json(grant()),
@@ -7102,8 +7079,9 @@ describe("startCredentialProxy", () => {
             resolve: async () => [lan ?? ""],
             selfAddresses: () => [],
             regrantIntervalMs: 60_000,
+            reportModelCall: (_, ended) => recorded.push(ended),
           });
-          return { auth, server, lines, told: () => told };
+          return { auth, server, lines, recorded, told: () => told };
         }
 
         test.skipIf(lan === undefined)(
@@ -7112,7 +7090,7 @@ describe("startCredentialProxy", () => {
             const up = inside();
             // A component takes the address after the grant: the grant's
             // list does not hold it, the hosts as told at the connection do.
-            const { auth, server, lines, told } = asking(
+            const { auth, server, lines, recorded, told } = asking(
               () => granted(up.port, { recheck: true }),
               () => Response.json({ deny: [lan ?? ""] }),
             );
@@ -7124,6 +7102,8 @@ describe("startCredentialProxy", () => {
             // A model call the same.
             expect((await messages(server.port)).status).toBe(403);
             expect(up.seen).toEqual([]);
+            // Never sent, it is no call that failed.
+            expect(recorded).toEqual([]);
             // One grant a call, as a token that buys one grant needs, and
             // one question at each connection.
             expect(auth.asked).toHaveLength(2);
@@ -7156,7 +7136,7 @@ describe("startCredentialProxy", () => {
               () => Response.json({}),
             ]) {
               const up = inside();
-              const { server, lines, told } = asking(
+              const { server, lines, recorded, told } = asking(
                 () => granted(up.port, { recheck: true }),
                 untold,
               );
@@ -7168,6 +7148,58 @@ describe("startCredentialProxy", () => {
               expect(lines.join("\n")).toContain(
                 "the installation's addresses could not be told at the connection",
               );
+              expect((await messages(server.port)).status).toBe(503);
+              expect(recorded).toEqual([]);
+            }
+          },
+        );
+
+        test.skipIf(lan === undefined)(
+          "a reserved call held or refused at the connection is reported once as unsent",
+          async () => {
+            for (const told of [
+              () => new Response("away", { status: 503 }),
+              () => Response.json({ deny: [lan ?? ""] }),
+            ]) {
+              const up = inside();
+              const { auth, server } = asking(
+                () => ({
+                  conversation_call_id: "call-held",
+                  request_limits: {
+                    path: "/v1/messages",
+                    model: "m-held",
+                    max_tokens: 8,
+                    max_request_bytes: 10_000,
+                  },
+                  upstream: {
+                    url: `http://${INSIDE}:${up.port}/base`,
+                    headers: [],
+                    allow: "private",
+                    deny: [],
+                    recheck: true,
+                  },
+                }),
+                told,
+              );
+              const response = await fetch(
+                `http://127.0.0.1:${server.port}/provider/v1/messages`,
+                {
+                  method: "POST",
+                  headers: { "x-api-key": "held-token" },
+                  body: '{"model":"m-held","max_tokens":8}',
+                },
+              );
+              await response.text();
+              expect(up.seen).toEqual([]);
+              expect(auth.reported).toMatchObject([
+                {
+                  conversation_call_id: "call-held",
+                  usage: { model: "m-held", input_tokens: 0 },
+                },
+              ]);
+              expect(auth.provider.map(({ status }) => status)).toEqual([
+                "unsent",
+              ]);
             }
           },
         );
@@ -8354,7 +8386,7 @@ describe("startCredentialProxy", () => {
         const response = await post(viaProxy(api, () => api.stop(true)).port);
         expect(response.status).toBe(503);
         expect(response.headers.get("retry-after")).toBe("5");
-        expect(await response.text()).toContain("retry the tool call");
+        expect(await response.text()).toContain("retry in a few seconds");
         expect(Date.now() - started).toBeLessThan(3_500);
         expect(hits).toEqual([]);
       });
@@ -8509,6 +8541,10 @@ describe("startCredentialProxy", () => {
         ": connected tools cannot be used for now, because a guest or someone who could not be confirmed took part in this work; call again later, or start the work as a new session";
       for (const [reason, more] of [
         ["attempt_outside_requester", told],
+        [
+          "session_outside_requester",
+          ": connected tools cannot be used while you carry on by yourself, because a guest or someone who could not be confirmed took part in this work; it can go on with them once a member of the workspace writes here",
+        ],
         ["something_new", ""],
       ]) {
         const auth = authorizer(() =>

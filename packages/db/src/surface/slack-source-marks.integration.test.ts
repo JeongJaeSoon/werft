@@ -1,6 +1,10 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import {
+  conversationIdSchema,
+  conversationTopicIdSchema,
+} from "@werft-ai/contracts";
+import {
   createTempDatabase,
   type TempDatabase,
   testDatabaseUrl,
@@ -8,11 +12,15 @@ import {
 import { eq, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
+import { createPostgresContextFragmentSource } from "../conversations/context-fragments.ts";
+import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { editedSources, workspaces } from "../schema.ts";
+import { deletionBucket } from "../testing/deletion-bucket.ts";
 import {
   createPostgresSlackSourceMarkStore,
   lockSlackSourceMark,
+  purgeUnknownSlackSourceMarks,
 } from "./slack-source-marks.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
@@ -125,4 +133,62 @@ integration("Slack source marks on PostgreSQL", () => {
     );
     expect(held.rows).toEqual([{ n: 0 }]);
   });
+
+  test("a delete, the purge of old marks and a turn's start find an agent's post through its index in a large outbox", async () => {
+    const where = await message();
+    const client = await pool.connect();
+    try {
+      // The rows an outbox row names are not what is under test.
+      await client.query("SET session_replication_role = replica");
+      await client.query(
+        `INSERT INTO slack_outbox (id, workspace_id, agent_id, slack_app_id,
+           installation_id, kind, channel_id, thread_ts, body, dedupe_key,
+           status, slack_ts)
+         SELECT gen_random_uuid(), $1, gen_random_uuid(), gen_random_uuid(),
+           gen_random_uuid(), 'reply', 'C' || n % 50, '1.0', '{"text":"a"}',
+           'reply:' || n, 'sent', '1700000000.' || n
+         FROM generate_series(100000, 150000) n`,
+        [where.workspaceId],
+      );
+      await client.query("ANALYZE slack_outbox");
+      const captured: { query: string; params: unknown[] }[] = [];
+      const traced = drizzle(pool, {
+        schema,
+        logger: {
+          logQuery: (query, params) => captured.push({ query, params }),
+        },
+      }) as unknown as Database;
+      await createPostgresSlackSourceMarkStore(
+        traced,
+        deletionBucket().store,
+      ).markDeleted({ ...where, at });
+      await purgeUnknownSlackSourceMarks(traced, { limit: 10, dryRun: true });
+      await createPostgresContextFragmentSource(traced).recordsDeletedAt({
+        workspaceId: where.workspaceId,
+        agentId: randomUUID(),
+        conversationId: conversationIdSchema.parse(randomUUID()),
+        topicId: conversationTopicIdSchema.parse(randomUUID()),
+      });
+      const asking = captured.filter(({ query }) =>
+        /slack_outbox own|max\(d\.marked_at\)/.test(query),
+      );
+      expect(asking).toHaveLength(3);
+      for (const { query, params } of asking) {
+        const { rows } = await client.query<{ "QUERY PLAN": string }>(
+          `EXPLAIN (COSTS OFF) ${query}`,
+          params,
+        );
+        const plan = rows.map((row) => row["QUERY PLAN"]).join("\n");
+        // Kept in the job's log, so the plans can be read from a run.
+        console.log(plan);
+        // A turn start may as well go by its conversation's turns.
+        if (query.includes("slack_outbox own")) {
+          expect(plan).toContain("slack_outbox_post_idx");
+        }
+        expect(plan).not.toContain("Seq Scan on slack_outbox");
+      }
+    } finally {
+      client.release(true);
+    }
+  }, 60_000);
 });

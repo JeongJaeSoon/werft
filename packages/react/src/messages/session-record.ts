@@ -15,13 +15,10 @@ export const sessionRecordKo = {
   "session.record.waiting": "기다리는 중",
   "session.record.waitedFor": "{minutes}분째",
   "session.record.routine": "루틴",
+  "session.record.routineName": "“{name}”",
   "session.record.routineStarted": "시작함",
-  "session.record.reminder": "리마인드",
-  "session.record.sent": "보냄",
-  "session.record.watch": "지켜보기",
-  "session.record.watching": "지켜보는 중",
-  "session.record.paused": "멈춤",
-  "session.record.nextCheck": "다음 확인 {time}",
+  "session.record.continued": "이어서 함",
+  "session.record.watch": "지켜보는 중",
   "session.record.toolsSkipped.sharedChannel":
     "다른 조직에 공유했거나 초대 중인 채널이라 워크스페이스에 연결된 도구를 쓰지 않았습니다",
   "session.record.toolsSkipped.requester":
@@ -30,6 +27,8 @@ export const sessionRecordKo = {
     "Slack에서 채널의 공유 여부나 요청한 사람을 확인하지 못해 워크스페이스에 연결된 도구를 쓰지 않았습니다",
   "session.record.toolsSkipped.earlierRequester":
     "이 작업에 게스트이거나 확인되지 않은 사람이 참여해 워크스페이스에 연결된 도구를 쓰지 않았습니다",
+  "session.record.toolsSkipped.agentTurn":
+    "이 작업에 게스트이거나 확인되지 않은 사람이 참여해, 에이전트가 스스로 이어 간 턴에서는 워크스페이스에 연결된 도구를 쓰지 않았습니다. 구성원이 글을 쓰면 이어서 할 수 있습니다",
 } as const;
 
 export const sessionRecordEn: Record<keyof typeof sessionRecordKo, string> = {
@@ -48,13 +47,10 @@ export const sessionRecordEn: Record<keyof typeof sessionRecordKo, string> = {
   "session.record.waiting": "Waiting",
   "session.record.waitedFor": "{minutes} min so far",
   "session.record.routine": "Routine",
+  "session.record.routineName": "“{name}”",
   "session.record.routineStarted": "Started",
-  "session.record.reminder": "Reminder",
-  "session.record.sent": "Sent",
-  "session.record.watch": "Watch",
-  "session.record.watching": "Watching",
-  "session.record.paused": "Paused",
-  "session.record.nextCheck": "Next check {time}",
+  "session.record.continued": "Went on",
+  "session.record.watch": "Watching",
   "session.record.toolsSkipped.sharedChannel":
     "The channel is shared with another organization or has a pending invitation to one, so tools connected to the workspace were not used",
   "session.record.toolsSkipped.requester":
@@ -63,6 +59,8 @@ export const sessionRecordEn: Record<keyof typeof sessionRecordKo, string> = {
     "Slack could not confirm whether the channel is shared or who made the request, so tools connected to the workspace were not used",
   "session.record.toolsSkipped.earlierRequester":
     "A guest or someone who could not be confirmed took part in this work, so tools connected to the workspace were not used",
+  "session.record.toolsSkipped.agentTurn":
+    "A guest or someone who could not be confirmed took part in this work, so tools connected to the workspace were not used in the turn the agent carried on by itself. It can go on once a member writes",
 };
 
 export const sessionRecordJa: Record<keyof typeof sessionRecordKo, string> = {
@@ -81,13 +79,10 @@ export const sessionRecordJa: Record<keyof typeof sessionRecordKo, string> = {
   "session.record.waiting": "待機中",
   "session.record.waitedFor": "{minutes}分経過",
   "session.record.routine": "ルーティン",
+  "session.record.routineName": "「{name}」",
   "session.record.routineStarted": "開始",
-  "session.record.reminder": "リマインド",
-  "session.record.sent": "送信済み",
-  "session.record.watch": "見守り",
-  "session.record.watching": "見守り中",
-  "session.record.paused": "停止",
-  "session.record.nextCheck": "次の確認 {time}",
+  "session.record.continued": "続けて作業",
+  "session.record.watch": "見守り中",
   "session.record.toolsSkipped.sharedChannel":
     "他の組織と共有中、または招待中のチャンネルのため、ワークスペースに接続されたツールは使いませんでした",
   "session.record.toolsSkipped.requester":
@@ -96,4 +91,6 @@ export const sessionRecordJa: Record<keyof typeof sessionRecordKo, string> = {
     "Slackでチャンネルの共有状況または依頼した人を確認できなかったため、ワークスペースに接続されたツールは使いませんでした",
   "session.record.toolsSkipped.earlierRequester":
     "この作業にゲストまたは確認できない人が加わったため、ワークスペースに接続されたツールは使いませんでした",
+  "session.record.toolsSkipped.agentTurn":
+    "この作業にゲストまたは確認できない人が加わったため、エージェントが自分で続けたターンでは、ワークスペースに接続されたツールは使いませんでした。メンバーが書き込むと続けられます",
 };

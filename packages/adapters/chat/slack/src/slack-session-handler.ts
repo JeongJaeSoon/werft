@@ -46,7 +46,9 @@ import {
   type SlackChannelQuestion,
 } from "./slack-audience.ts";
 import { botTalkWaits } from "./slack-bot-talk.ts";
+import { standingsOf, writtenPosts } from "./slack-carried-authors.ts";
 import { messageKindFollower } from "./slack-channel-conversion.ts";
+import { tryCodeChannel } from "./slack-code-channel-trial.ts";
 import { SlackApiError, type SlackThreadApi } from "./slack-config-api.ts";
 import {
   agentForSlackEvent,
@@ -56,7 +58,8 @@ import {
   slackBatchCallerOf,
   slackCallerOf,
 } from "./slack-decision.ts";
-import { unescapeSlackText } from "./slack-entities.ts";
+import { requestTextOf, unescapeSlackText } from "./slack-entities.ts";
+import { SLACK_SEARCH_PASS_FIELD } from "./slack-events-service.ts";
 import { tellHiddenWork } from "./slack-hidden-work.ts";
 import {
   CHANNEL_KIND_OF,
@@ -69,7 +72,7 @@ import {
   slackTaskReplyWaitMs,
   slackTraceOf,
 } from "./slack-inbox.ts";
-import { mentionsBot, withoutBotMention } from "./slack-mention.ts";
+import { mentionsBot, placeOf, withoutBotMention } from "./slack-mention.ts";
 import { slackMessageSchema, unreadablePlace } from "./slack-message-place.ts";
 import type { SlackThreadNoticeRecord } from "./slack-notice-sink.ts";
 import { slackThreadNoticeDedupeKey } from "./slack-outbox-enqueue.ts";
@@ -82,10 +85,12 @@ import {
   slackBatchMessage,
 } from "./slack-reply-batch.ts";
 import type { SlackSessionHandlerDeps } from "./slack-session-handler-deps.ts";
+import { leaveShared } from "./slack-shared-work.ts";
 import {
   budgetZeroNoticeTo,
   callerLimitedNotice,
   githubConnectNotice,
+  releaseNotice,
 } from "./slack-start-refusals.ts";
 import {
   closedNotice,
@@ -93,6 +98,7 @@ import {
   heldReplyPosts,
   SLACK_HELD_REPLY_MAX,
   slackTsBefore,
+  stoppedNotice,
   stoppedWorkHandling,
   stoppedWorkKeptNotice,
   stoppedWorkLineKey,
@@ -220,6 +226,15 @@ export function createSlackSessionHandler(
     const dm = event.channel_type === "im";
     const threadTs = event.thread_ts ?? event.ts;
     const surfaceRef = formatSurfaceRef(event.channel, threadTs);
+    const channel = { teamId: claim.teamId, channelId: event.channel };
+    const own = { ts: event.ts, slackUserId: event.user, botId: event.bot_id };
+    const channelPlace = () =>
+      deps.buffer.place({
+        kind: "channel",
+        workspaceId: agent.workspaceId,
+        agentId: agent.agentId,
+        ...channel,
+      });
     // A stop word's key ends in its Slack ts.
     const stopKeyPrefix = `slack-stop:${claim.teamId}:${event.channel}:`;
     /** Where a line for this post's writers goes. */
@@ -227,7 +242,8 @@ export function createSlackSessionHandler(
       ...agent,
       slackAppId: claim.slackAppId,
       teamId: claim.teamId,
-      channelId: event.channel,
+      threadTs,
+      ...placeOf(event.channel, dm, threadTs, event.ts),
     };
     // Not told who wrote, to the last try: the post ends with no turn made,
     // and its writer is told so once in the thread.
@@ -235,7 +251,6 @@ export function createSlackSessionHandler(
       if (!slackInboundLastTry(claim.attempts)) return;
       await deps.notices.record({
         ...writtenAt,
-        threadTs,
         slackUserId,
         reason: "author_unconfirmed",
         notice: { message: "authorUnconfirmed" },
@@ -254,13 +269,7 @@ export function createSlackSessionHandler(
     const bufferedInput = async (): Promise<
       BufferedInputReceipt | null | "current_path"
     > => {
-      const place = await deps.buffer.place({
-        kind: "channel",
-        workspaceId: agent.workspaceId,
-        agentId: agent.agentId,
-        teamId: claim.teamId,
-        channelId: event.channel,
-      });
+      const place = await channelPlace();
       if (place.rollout === "off") return "current_path";
       const live = await deps.bindings.findLiveSlackChannel(
         agent.installationId,
@@ -472,13 +481,7 @@ export function createSlackSessionHandler(
       > & {
         route: TakenRoute;
       })[] = [];
-      const place = await deps.buffer.place({
-        kind: "channel",
-        workspaceId: agent.workspaceId,
-        agentId: agent.agentId,
-        teamId: claim.teamId,
-        channelId: event.channel,
-      });
+      const place = await channelPlace();
       if (place.rollout !== "on") return taken;
       const live = await deps.bindings.findLiveSlackChannel(
         agent.installationId,
@@ -689,13 +692,7 @@ export function createSlackSessionHandler(
         deps.logger.info("Slack reply taken with another as one turn", ids);
         return null;
       }
-      const place = await deps.buffer.place({
-        kind: "channel",
-        workspaceId: agent.workspaceId,
-        agentId: agent.agentId,
-        teamId: claim.teamId,
-        channelId: event.channel,
-      });
+      const place = await channelPlace();
       if (place.rollout !== "on") return "current_path";
       // A reply held for its work's judgment keeps that grade, the work
       // closed since or not, and its hold answers it: the checks below were
@@ -1041,13 +1038,7 @@ export function createSlackSessionHandler(
       // A reply its hold sent to the work waits unsaid: nobody asked.
       say = true,
     ): Promise<void> => {
-      const place = await deps.buffer.place({
-        kind: "channel",
-        workspaceId: agent.workspaceId,
-        agentId: agent.agentId,
-        teamId: claim.teamId,
-        channelId: event.channel,
-      });
+      const place = await channelPlace();
       if (place.rollout !== "on") return;
       const closed = await deps.boundReplies.closedWork(sessionId);
       if (closed === null) {
@@ -1103,13 +1094,7 @@ export function createSlackSessionHandler(
       notice?: SlackNoticeMessage;
     }> => {
       // A DM has no channel conversation, so its channel state reads active.
-      const place = await deps.buffer.place({
-        kind: "channel",
-        workspaceId: agent.workspaceId,
-        agentId: agent.agentId,
-        teamId: claim.teamId,
-        channelId: event.channel,
-      });
+      const place = await channelPlace();
       if (place.rollout !== "on") return { handling: "current_path" };
       const live = dm
         ? await deps.bindings.ensureDmBinding(agent.installationId)
@@ -1156,17 +1141,12 @@ export function createSlackSessionHandler(
     ): Promise<{
       text: string;
       carried: NonNullable<MentionTurnRequest["carried"]>;
+      written: MentionTurnRequest["written"];
     } | null> => {
       if (dm || fromBot || requesterUserId === null || !event.user) {
         return null;
       }
-      const place = await deps.buffer.place({
-        kind: "channel",
-        workspaceId: agent.workspaceId,
-        agentId: agent.agentId,
-        teamId: claim.teamId,
-        channelId: event.channel,
-      });
+      const place = await channelPlace();
       if (place.rollout !== "on") return null;
       const live = await deps.bindings.findLiveSlackChannel(
         agent.installationId,
@@ -1254,6 +1234,7 @@ export function createSlackSessionHandler(
           channelId: event.channel,
           slackUserId: next.user,
           botToken,
+          fresh: true,
         });
         if (unheard !== null) break;
         let role: BatchPost["role"] = "context";
@@ -1297,12 +1278,7 @@ export function createSlackSessionHandler(
         // their own turns after.
         const joined = slackBatchMessage(read, "mentions");
         if (joined.length > CONVERSATION_TURN_TEXT_MAX) break;
-        if (
-          !messageTextSchema.safeParse(slackBatchMessage(read, "mentions"))
-            .success
-        ) {
-          break;
-        }
+        if (!messageTextSchema.safeParse(joined).success) break;
         posts.push({ ts: next.ts, slackUserId: next.user, text, role });
         if (mentioned) mentions.push(next.ts);
         ended.push(follower.id);
@@ -1315,6 +1291,7 @@ export function createSlackSessionHandler(
           mentions,
           inboundEventIds: ended,
         },
+        written: writtenPosts(channel, posts),
       };
     };
 
@@ -1329,7 +1306,7 @@ export function createSlackSessionHandler(
       requesterUserId: string | null,
       text: string,
       slackSubject: MentionTurnRequest["surfaceSubject"],
-      carried?: MentionTurnRequest["carried"],
+      behind: Pick<MentionTurnRequest, "carried" | "written">,
     ): Promise<void> => {
       if (requesterUserId === null) {
         deps.logger.info("Slack mention not made a turn", {
@@ -1377,6 +1354,7 @@ export function createSlackSessionHandler(
           });
         }
       };
+      const searchPass = claim.payload[SLACK_SEARCH_PASS_FIELD];
       const started = await deps.mentionTurns.start(
         {
           workspaceId: agent.workspaceId,
@@ -1398,7 +1376,8 @@ export function createSlackSessionHandler(
           requesterUserId,
           text,
           surfaceSubject: slackSubject,
-          ...(carried === undefined ? {} : { carried }),
+          ...behind,
+          ...(typeof searchPass === "string" ? { searchPass } : {}),
           ...slackTraceOf(claim),
         },
         processing,
@@ -1422,13 +1401,7 @@ export function createSlackSessionHandler(
      * listens to.
      */
     const stopHandling = async (): Promise<TableHandling | null> => {
-      const place = await deps.buffer.place({
-        kind: "channel",
-        workspaceId: agent.workspaceId,
-        agentId: agent.agentId,
-        teamId: claim.teamId,
-        channelId: event.channel,
-      });
+      const place = await channelPlace();
       const live = dm
         ? await deps.bindings.ensureDmBinding(agent.installationId)
         : await deps.bindings.findLiveSlackChannel(
@@ -1555,7 +1528,7 @@ export function createSlackSessionHandler(
           ...here,
           slackUserId: event.user,
           reason: "nothing_to_stop",
-          notice: { message: "nothingToStop" },
+          notice: stoppedNotice(stopped),
           onceKey: `${agent.installationId}:${surfaceRef}:${event.user}:stop:${event.ts}`,
         });
         return true;
@@ -1589,10 +1562,7 @@ export function createSlackSessionHandler(
       }
       await deps.notices.recordInThread({
         ...line,
-        notice:
-          stopped.cancelled > 0
-            ? { message: "sessionStoppedQueued", count: stopped.cancelled }
-            : { message: "sessionStopped" },
+        notice: stoppedNotice(stopped),
       });
       return true;
     };
@@ -1853,7 +1823,7 @@ export function createSlackSessionHandler(
       const held: typeof written = [];
       for (const post of written) {
         if (deleted.has(post.ts)) continue;
-        let may = post.bot ?? heard.get(post.slackUserId);
+        let may = post.botId !== undefined || heard.get(post.slackUserId);
         if (may === undefined) {
           may =
             (await deps.audience.unheardReason({
@@ -1862,6 +1832,7 @@ export function createSlackSessionHandler(
               channelId: event.channel,
               slackUserId: post.slackUserId,
               botToken,
+              fresh: true,
             })) === null &&
             // A bot may post as a user, with no bot_id on its post: Slack
             // says who is one. Not known, the reply is left out.
@@ -1902,7 +1873,6 @@ export function createSlackSessionHandler(
     const tellGaveUp = async () => {
       await deps.notices.record({
         ...writtenAt,
-        threadTs,
         slackUserId: event.user,
         reason: "input_failed",
         notice: { message: "failed" },
@@ -1926,13 +1896,7 @@ export function createSlackSessionHandler(
       if (event.thread_ts === undefined || event.thread_ts === event.ts) {
         return {};
       }
-      const place = await deps.buffer.place({
-        kind: "channel",
-        workspaceId: agent.workspaceId,
-        agentId: agent.agentId,
-        teamId: claim.teamId,
-        channelId: event.channel,
-      });
+      const place = await channelPlace();
       if (place.rollout !== "shadow") return {};
       const unheard = await deps.audience.unheardReason({
         agentId: agent.agentId,
@@ -2155,7 +2119,6 @@ export function createSlackSessionHandler(
     const opening = {
       ...writtenAt,
       claim,
-      threadTs,
       readerSlackUserId: reader,
     };
     if (command === null && found !== null && sessionId === null) {
@@ -2424,8 +2387,7 @@ export function createSlackSessionHandler(
       await dayLine(mentionTable.notice, {});
       return;
     }
-    // After the channel checks, before the decision to submit: `!help` asks
-    // for no linked account.
+    // After the channel checks, before the submit: `!help` needs no account.
     const asked = { ...agent, claim, event, user, threadTs, dm, ids, route };
     if (await runThreadCommand(deps, command, asked)) return;
     let release: { id: string } | null = null;
@@ -2488,6 +2450,7 @@ export function createSlackSessionHandler(
       }
       return;
     }
+    if (await runThreadCommand(deps, command, asked, true)) return;
     if (found === null && release === null) {
       deps.logger.warn("Slack agent has no active release; refused", ids);
       await notice("no_active_release", { message: "noActiveRelease" });
@@ -2515,20 +2478,17 @@ export function createSlackSessionHandler(
       });
       return;
     }
-    // A held text an edit changed is decoded already, so it is not decoded
-    // again; the agent's mention is still taken out of it, as an edit may add
-    // one (a stop, say).
     const message =
       batch !== undefined
         ? slackBatchMessage(batch.posts)
-        : editedText === undefined
-          ? unescapeSlackText(withoutBotMention(event.text, agent.botUserId))
-          : withoutBotMention(editedText, agent.botUserId);
+        : requestTextOf(event.text, editedText, agent.botUserId);
     if (!messageTextSchema.safeParse(message).success) {
       const on = { ...asked, botToken, notice, decision, requestId, message };
       await continueOnMention(deps, mentioned && !fromBot && route, on);
       return;
     }
+    const post = { ...asked, ...channel, mentioned, fromBot, message };
+    if (await tryCodeChannel(deps, { ...post, botToken })) return;
     await unmuteOnRequest(deps, { ...asked, mentioned, fromBot, message });
     if (mentionHandling === "m2") {
       // Only where the thread's work closed: the mentions its close let go
@@ -2543,14 +2503,18 @@ export function createSlackSessionHandler(
       const behind = released
         ? await mentionsBehind(message, decision.actorUserId, resource)
         : null;
+      const { text, ...taken } = behind ?? {
+        text: message,
+        written: writtenPosts(channel, [own]),
+      };
       await mentionTurn(
         botToken,
         decision.actorUserId,
-        behind?.text ?? message,
+        text,
         event.user
           ? { subject: decision.subject, slackUserId: event.user }
           : null,
-        behind?.carried,
+        taken,
       );
       return;
     }
@@ -2558,6 +2522,7 @@ export function createSlackSessionHandler(
       slackCallerOf(decision, requestId),
       (batch?.posts ?? []).map((post) => post.kind),
     );
+    const writer = { ...writtenAt, caller, readerSlackUserId: event.user };
     // A stop word alone in a thread its open work is bound to, by its
     // requester or anyone the session lets control it: the work stops and
     // the message is no input. Anyone else's goes on as input.
@@ -2578,14 +2543,9 @@ export function createSlackSessionHandler(
       const stopped = await stopRequest(caller, found, sessionId);
       if (stopped) return;
     }
-    if (
-      found !== null &&
-      sessionId !== null &&
-      found.openedByTs !== event.ts &&
-      mentioned &&
-      !dm
-    ) {
-      await waitOutClosedWork(found, sessionId);
+    if (found !== null && sessionId !== null && found.openedByTs !== event.ts) {
+      if (dm) await leaveShared(deps, writer, found.id, sessionId);
+      else if (mentioned) await waitOutClosedWork(found, sessionId);
     }
     // Work stopped or paused: no turn and a line, unless this mention resumes
     // it for its turn. A bot's mention waits where the bot talk goes nowhere.
@@ -2605,6 +2565,18 @@ export function createSlackSessionHandler(
       found !== null && sessionId !== null && found.openedByTs !== event.ts
         ? await heldReplies(sessionId, botToken, allowedOn?.approvedAt ?? null)
         : heldOf([]);
+    const beside = [
+      ...(batch?.posts ?? []).filter((post) => post !== batch?.lead),
+      ...unheard.posts,
+    ];
+    const authors = {
+      written: writtenPosts(channel, [own, ...beside]),
+      standings: await standingsOf(
+        deps,
+        { agentId: agent.agentId, teamId: claim.teamId, botToken },
+        beside,
+      ),
+    };
     const slackMessage: SlackMessageRef = {
       team_id: claim.teamId,
       channel_id: event.channel,
@@ -2687,6 +2659,7 @@ export function createSlackSessionHandler(
                 },
           origin: messageOrigin(slackMessage, {
             topic: { topicId, engagement: openedAs },
+            written: authors.written,
           }),
           ...slackTraceOf(claim),
         });
@@ -2725,12 +2698,10 @@ export function createSlackSessionHandler(
                   }),
             },
             ...(batch === undefined && attached.length === 0
-              ? {}
+              ? { written: authors.written }
               : {
-                  sources: carriedSourcesOf(batch, attached, {
-                    teamId: claim.teamId,
-                    channelId: event.channel,
-                  }),
+                  ...authors,
+                  sources: carriedSourcesOf(batch, attached, channel),
                 }),
           }),
         });
@@ -2761,6 +2732,10 @@ export function createSlackSessionHandler(
         link.openedByTs !== event.ts
       ) {
         await waitOutClosedWork(link, link.sessionId, true, mentioned);
+      }
+      // Shown to more people since the look above.
+      if (dm && error.code === "NOT_FOUND" && joined !== null) {
+        await leaveShared(deps, writer, link.id, joined);
       }
       deps.logger.warn("Slack input refused by the session", {
         ...ids,
@@ -2899,7 +2874,7 @@ export function createSlackSessionHandler(
           connectCard: true,
         });
       } else if (error.code === "RELEASE_SPEC_UNAVAILABLE") {
-        await notice("release_unavailable", { message: "releaseUnavailable" });
+        await notice("release_unavailable", releaseNotice(error.details));
       } else if (reasonCodeOf(error.details) === AGENT_BUDGET_ZERO_REASON) {
         await notice(
           AGENT_BUDGET_ZERO_REASON,

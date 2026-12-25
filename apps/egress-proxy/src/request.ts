@@ -429,7 +429,11 @@ const MAX_TRAILER_BYTES = 16 * 1024;
  * Chunked bodies are framed rather than refused: git over http sends one
  * whenever a request outgrows its `http.postBuffer`.
  */
-export function createBodyFramer(body: RequestBody): BodyFramer {
+export function createBodyFramer(
+  body: RequestBody,
+  /** Hears the body's own bytes, without the chunk framing. */
+  onData?: (bytes: Uint8Array) => void,
+): BodyFramer {
   if (body.kind === "length") {
     let left = body.bytes;
     return {
@@ -438,6 +442,7 @@ export function createBodyFramer(body: RequestBody): BodyFramer {
       },
       take(chunk) {
         const take = Math.min(left, chunk.byteLength);
+        onData?.(chunk.subarray(0, take));
         left -= take;
         return {
           dropped: chunk.byteLength - take,
@@ -460,6 +465,7 @@ export function createBodyFramer(body: RequestBody): BodyFramer {
       while (at < chunk.byteLength && state !== "done") {
         if (state === "data") {
           const take = Math.min(left, chunk.byteLength - at);
+          onData?.(chunk.subarray(at, at + take));
           at += take;
           left -= take;
           if (left === 0) {

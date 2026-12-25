@@ -22,7 +22,7 @@ import {
   TEST_CONNECTION_ID,
 } from "@werft-ai/db/testing/spec-pins";
 import { createLogger } from "@werft-ai/observability";
-import { SecretKey } from "@werft-ai/platform";
+import { guestUse, SecretKey } from "@werft-ai/platform";
 import { startFakeSlackApi } from "@werft-ai/testkit/fakes/slack";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import {
@@ -179,7 +179,7 @@ describe("the publish notices' step", () => {
     slackPublishNotices({
       db,
       secretKey: key,
-      members: { fill() {} },
+      members: { fill: () => Promise.resolve() },
       apiUrl: slack.url,
       logger,
       turn,
@@ -263,6 +263,45 @@ describe("the publish notices' step", () => {
       await close();
     }
   });
+
+  test.each([
+    { isRestricted: true, sent: 0 },
+    { isRestricted: false, sent: 1 },
+  ])(
+    "who is in the channel decides the notice, whatever the workspace stored for guest use: %o",
+    async ({ isRestricted, sent }) => {
+      expect(guestUse.open).toBe(false);
+      for (const stored of [true, false]) {
+        await open();
+        try {
+          const person = `U${randomBytes(4).toString("hex").toUpperCase()}`;
+          slack.users.set(person, { teamId: TEAM, isRestricted });
+          const [room] = slack.seedChannels([
+            { name: "mixed", people: [person] },
+          ]);
+          const channelId = room?.id ?? "";
+          const w = await owedAgent(db, channelId);
+          room?.members.push(w.slackAppId);
+          await db
+            .update(workspaces)
+            .set({ settings: { slack_guest_enabled: stored } });
+          await createPostgresChannelMemberStore(db).remember(
+            w.installationId,
+            channelId,
+            [person],
+            new Date(),
+          );
+          // The first pass reads the people; the second one knows them.
+          const pass = () =>
+            step({ retryAt: new Map(), after: null })({ limit: 10 });
+          await pass();
+          expect((await pass()).sent).toBe(sent);
+        } finally {
+          await close();
+        }
+      }
+    },
+  );
 });
 
 describe.skipIf(testDatabaseUrl() === undefined)(

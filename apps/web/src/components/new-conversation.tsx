@@ -36,6 +36,7 @@ import { SquarePen } from "lucide-react";
 import {
   type FormEvent,
   type KeyboardEvent,
+  type ReactElement,
   useId,
   useRef,
   useState,
@@ -46,7 +47,11 @@ import { MESSAGE_MAX_BYTES } from "../auth/limits.ts";
 import { useI18n } from "../i18n/i18n.tsx";
 import { newSessionRefusal } from "../routes/agent-detail/new-session.tsx";
 import { AgentTile } from "./agent-avatar.tsx";
-import { EmergencyStopWord, listedAgentState } from "./agent-state.tsx";
+import {
+  EmergencyStopWord,
+  listedAgentState,
+  RosterStateDot,
+} from "./agent-state.tsx";
 import { FormError } from "./auth-page.tsx";
 import { reasonCode } from "./refusal.ts";
 
@@ -90,7 +95,7 @@ type CreateBody = {
 type Attempt = { readonly key: string; readonly body: CreateBody };
 
 /** An agent a session can be asked of here: switched on, not stopped, with a budget. */
-function startable(agent: AgentListItem): boolean {
+export function startable(agent: AgentListItem): boolean {
   return (
     agent.activation === "active" &&
     !emergencyStopped(agent) &&
@@ -100,17 +105,25 @@ function startable(agent: AgentListItem): boolean {
 }
 
 /**
- * The sidebar's one start: pick an agent, write the first message, and the
- * session it makes opens. `agents` are the work side's, in its order.
+ * Starts a session: pick an agent, write the first message, and the session
+ * it makes opens. `agents` are the work side's, in its order, or the one
+ * agent whose screen it stands on.
  */
 export function NewConversation({
   agents,
+  title,
+  trigger,
   onStarted,
 }: {
   readonly agents: readonly AgentListItem[];
-  readonly onStarted: () => void;
+  /** The dialog's title and its button's words, for a start elsewhere. */
+  readonly title?: string;
+  /** The button that opens it, in place of the sidebar's row. */
+  readonly trigger?: ReactElement;
+  readonly onStarted?: () => void;
 }) {
   const { t, locale } = useI18n();
+  const name = title ?? t("shell.newChat");
   const { client } = useWerft();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -158,7 +171,7 @@ export function NewConversation({
       void queryClient.invalidateQueries(sessionListsFilter(client));
       void queryClient.invalidateQueries(agentSessionListsFilter(client));
       setOpen(false);
-      onStarted();
+      onStarted?.();
       await navigate({
         to: "/sessions/$id",
         params: { id: created.session_id },
@@ -236,22 +249,38 @@ export function NewConversation({
       }}
     >
       <DialogTrigger asChild>
-        <AppNavItem
-          variant="filled"
-          icon={<SquarePen aria-hidden="true" />}
-          disabled={scopeReason !== undefined}
-          title={scopeReason ?? t("shell.newChat")}
-        >
-          {t("shell.newChat")}
-        </AppNavItem>
+        {trigger ?? (
+          <AppNavItem
+            variant="filled"
+            icon={<SquarePen aria-hidden="true" />}
+            disabled={scopeReason !== undefined}
+            title={scopeReason ?? name}
+          >
+            {name}
+          </AppNavItem>
+        )}
       </DialogTrigger>
-      <DialogContent className="max-h-[calc(100dvh-var(--werft-space-8))] overflow-y-auto">
-        <form onSubmit={submit} className="grid min-w-0 gap-4" noValidate>
-          <DialogHeader>
-            <DialogTitle>{t("shell.newChat")}</DialogTitle>
+      <DialogContent
+        className="max-h-[calc(100dvh-var(--werft-space-8))] overflow-y-auto p-6 sm:max-w-130"
+        onOpenAutoFocus={(event) => {
+          // With the agent already known, writing starts at once; with a
+          // choice, the first field is the search or the list.
+          if (agents.length !== 1) return;
+          event.preventDefault();
+          document.getElementById(textId)?.focus();
+        }}
+      >
+        <form
+          onSubmit={submit}
+          className="grid min-w-0 grid-cols-1 gap-4"
+          noValidate
+        >
+          <DialogHeader className="text-left">
+            <DialogTitle>{name}</DialogTitle>
             <DialogDescription>{t("shell.start.lead")}</DialogDescription>
           </DialogHeader>
-          <FieldSet>
+          {/* A fieldset is as wide as its longest line unless told otherwise. */}
+          <FieldSet className="min-w-0">
             <FieldLegend id={legendId} variant="label">
               {t("shell.start.agent")}
             </FieldLegend>
@@ -282,14 +311,16 @@ export function NewConversation({
                 }}
                 disabled={create.isPending}
                 aria-labelledby={legendId}
-                // -m-1 p-1 keeps the radios' focus ring (4px out) from being cut by the scroll box.
-                className="-m-1 max-h-64 gap-1 overflow-y-auto p-1"
+                // One column no wider than the box: a long description would
+                // push the state dot out of it.
+                className="max-h-51 grid-cols-1 gap-0 overflow-y-auto rounded-control border"
               >
                 {listed.map((each) => (
                   <Field
                     key={each.id}
                     orientation="horizontal"
                     data-agent={each.id}
+                    className="min-h-10 items-center px-3 hover:bg-hover has-data-[state=checked]:bg-hover"
                   >
                     <RadioGroupItem
                       id={`${itemId}-${each.id}`}
@@ -316,6 +347,7 @@ export function NewConversation({
                           (each.description ?? "")
                         )}
                       </Text>
+                      <RosterStateDot agent={each} said={!startable(each)} />
                     </FieldLabel>
                   </Field>
                 ))}
@@ -327,6 +359,7 @@ export function NewConversation({
             <Textarea
               id={textId}
               rows={3}
+              className="min-h-21"
               value={message}
               readOnly={create.isPending}
               aria-describedby={hintId}
@@ -357,7 +390,7 @@ export function NewConversation({
             <FormError>{t("shell.start.needAgent")}</FormError>
           ) : null}
           {error ? <FormError>{error}</FormError> : null}
-          <DialogFooter>
+          <DialogFooter className="flex-row justify-end">
             <DialogClose asChild>
               <Button
                 type="button"

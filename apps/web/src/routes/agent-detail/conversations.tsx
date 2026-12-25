@@ -6,13 +6,12 @@ import {
 import { Link as RouterLink } from "@tanstack/react-router";
 import { type ApiClient, isApiError, unwrap } from "@werft-ai/client";
 import type {
-  Agent,
   ConversationTurnItem,
   ConversationTurnRequesterKind,
   Initiator,
   ListConversationTurnsResponse,
 } from "@werft-ai/contracts";
-import { memberSummariesQuery } from "@werft-ai/core";
+import { memberSummariesQuery, readOnceMore } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import { OPERATIONS_MESSAGES } from "@werft-ai/react/components";
 import {
@@ -36,6 +35,7 @@ import {
   Text,
 } from "@werft-ai/ui";
 import { useRef, useState } from "react";
+import { shownOnly } from "../../api/conversation-lists.ts";
 import { scopedKey } from "../../api/queries.ts";
 import { useMe } from "../../auth/guard.tsx";
 import {
@@ -44,14 +44,16 @@ import {
   useCursorPage,
 } from "../../components/list-pages.tsx";
 import { LoadFailure } from "../../components/load-failure.tsx";
-import { PHONE_LINE, PHONE_ROW } from "../../components/stacked-cells.ts";
+import {
+  PHONE_LINE,
+  PHONE_ROW,
+  WRAPPED_CELL,
+} from "../../components/stacked-cells.ts";
 import { type MessageKey, type Translate, useI18n } from "../../i18n/i18n.tsx";
 import {
   TurnDetailDialog,
-  toolLabel,
   WAITING_LABEL,
 } from "./conversation-turn-detail.tsx";
-import { DmSetting } from "./dm-setting.tsx";
 import { FollowUpsSection } from "./follow-ups.tsx";
 
 /** Rows on one page of the list. */
@@ -87,6 +89,7 @@ const DECISION_LABEL = {
   propose_task: "agent.conversations.decision.propose_task",
   propose_routine: "agent.conversations.decision.propose_routine",
   introduce: "agent.conversations.decision.introduce",
+  report_channel: "agent.conversations.decision.report_channel",
 } as const satisfies Record<NonNullable<Turn["decision"]>, MessageKey>;
 
 const STATE_LABEL = {
@@ -102,6 +105,11 @@ const STATE_DOT = {
   no_decision: "failed",
   voided_by_delete: "idle",
 } as const satisfies Record<Turn["state"], StatusDotStatus>;
+
+const PLACE_LABEL = {
+  channel: "agent.conversations.place.channel",
+  dm: "agent.conversations.dm.title",
+} as const satisfies Record<Turn["place"], MessageKey>;
 
 const LIMIT_LABEL = {
   model_call_limit: "agent.conversations.limit.model_call_limit",
@@ -129,49 +137,50 @@ function turnPagesQuery(
   const initiator = show === "all" ? undefined : show;
   return infiniteQueryOptions({
     queryKey: scopedKey(client, "agent-conversation-turns", agentId, show),
-    queryFn: ({ pageParam }) =>
-      unwrap(
-        client.GET("/v1/agents/{id}/conversation-turns", {
-          params: {
-            path: { id: agentId },
-            query: {
-              limit: TURN_PAGE_SIZE,
-              ...(initiator ? { initiator } : {}),
-              ...(pageParam ? { cursor: pageParam } : {}),
+    queryFn: async ({ pageParam }) =>
+      shownOnly(
+        (await unwrap(
+          client.GET("/v1/agents/{id}/conversation-turns", {
+            params: {
+              path: { id: agentId },
+              query: {
+                limit: TURN_PAGE_SIZE,
+                ...(initiator ? { initiator } : {}),
+                ...(pageParam ? { cursor: pageParam } : {}),
+              },
             },
-          },
-        }),
-      ) as Promise<ListConversationTurnsResponse>,
+          }),
+        )) as ListConversationTurnsResponse,
+      ),
     initialPageParam: null as string | null,
     getNextPageParam: (page) => page.next_cursor,
+    refetchInterval: readOnceMore(),
     enabled,
     retry: false,
   });
 }
 
 /**
- * The agent's one-to-one conversation setting, then its conversation turns,
- * newest first: when, for whom, how each ended, what it cost and why; a row
- * opens what was said, where the reader may see it.
+ * The agent's conversation turns, newest first: when, for whom, how each
+ * ended and where; a row opens what was said, why, and what it cost. The
+ * server lists only what the reader may see.
  */
 export function ConversationsTab({
-  agent,
+  agentId,
   manages,
   mounted,
 }: {
-  readonly agent: Agent;
-  /** Admin or the agent's admin: who the server answers. */
+  readonly agentId: string;
   readonly manages: boolean;
   /** Read once the tab has been opened. */
   readonly mounted: boolean;
 }) {
   const { t } = useI18n();
   const { client } = useWerft();
-  const agentId = agent.id;
   const [show, setShow] = useState<Show>("all");
   const [page, setPage] = useState(1);
   const pages = useInfiniteQuery(
-    turnPagesQuery(client, agentId, show, manages && mounted),
+    turnPagesQuery(client, agentId, show, mounted),
   );
   const listed = useCursorPage({
     list: pages,
@@ -179,17 +188,16 @@ export function ConversationsTab({
     pageSize: TURN_PAGE_SIZE,
     onPageChange: setPage,
   });
-  const forbidden = !manages || isApiError(pages.error, "FORBIDDEN");
+  const forbidden = isApiError(pages.error, "FORBIDDEN");
   // The agent went away after the page read it: no rows of it stay.
   const gone = isApiError(pages.error, "NOT_FOUND");
   return (
     <>
-      <DmSetting agent={agent} manages={manages} />
       <FollowUpsSection agentId={agentId} manages={manages} mounted={mounted} />
       <Section
         className="min-w-0"
         title={t("agent.conversations.title")}
-        description={t("agent.conversations.hint")}
+        description={`${t("agent.conversations.hint")} ${t("agent.conversations.privateChannels")}`}
       >
         {forbidden ? (
           <Text variant="sub">{t("agent.conversations.forbidden")}</Text>
@@ -249,9 +257,6 @@ export function ConversationsTab({
   );
 }
 
-const WRAPPED = `${PHONE_LINE} whitespace-normal wrap-anywhere`;
-const NUMBER = `${PHONE_LINE} max-md:text-left`;
-
 const short = (id: string) => id.slice(0, 8);
 
 function TurnTable({
@@ -297,10 +302,7 @@ function TurnTable({
     started: t("agent.conversations.column.started"),
     requester: t("agent.conversations.column.requester"),
     outcome: t("agent.conversations.column.outcome"),
-    model: t("agent.conversations.column.model"),
-    tokens: t("agent.conversations.column.tokens"),
-    cost: t("agent.conversations.column.cost"),
-    links: t("agent.conversations.column.links"),
+    place: t("agent.conversations.column.place"),
   };
   return (
     <>
@@ -318,16 +320,12 @@ function TurnTable({
                 {column.outcome}
               </TableHead>
               <TableHead scope="col" ratio={1}>
-                {column.model}
-              </TableHead>
-              <TableHead scope="col" ratio={0} variant="numeric">
-                {column.tokens}
-              </TableHead>
-              <TableHead scope="col" ratio={0} variant="numeric">
-                {column.cost}
+                {column.place}
               </TableHead>
               <TableHead scope="col" ratio={0}>
-                <span className="sr-only">{column.links}</span>
+                <span className="sr-only">
+                  {t("agent.conversations.details")}
+                </span>
               </TableHead>
             </TableRow>
           </TableHeader>
@@ -350,28 +348,16 @@ function TurnTable({
                 }}
               >
                 <TableCell className={PHONE_LINE}>
-                  <RowLines>
-                    <TableTime value={row.started_at} locale={locale} />
-                    <Text variant="meta">
-                      {row.ended_at ? (
-                        <>
-                          {t("agent.conversations.endedAt")}{" "}
-                          <TableTime value={row.ended_at} locale={locale} />
-                        </>
-                      ) : (
-                        t("agent.conversations.notEnded")
-                      )}
-                    </Text>
-                  </RowLines>
+                  <TableTime value={row.started_at} locale={locale} />
                 </TableCell>
                 <TableCell
                   keepOnPhone
-                  className={WRAPPED}
+                  className={WRAPPED_CELL}
                   data-label={column.requester}
                 >
                   {requesterLabel(t, row, nameOf)}
                 </TableCell>
-                <TableCell keepOnPhone className={WRAPPED}>
+                <TableCell keepOnPhone className={WRAPPED_CELL}>
                   <RowLines>
                     <StatusText
                       status={STATE_DOT[row.state]}
@@ -413,106 +399,6 @@ function TurnTable({
                     row.state !== "decided" ? (
                       <Text variant="meta">{t(STATE_LABEL[row.state])}</Text>
                     ) : null}
-                    {row.withheld ? (
-                      <Text variant="meta" className="whitespace-normal">
-                        {t("agent.conversations.withheld")}
-                      </Text>
-                    ) : row.decision_reason ? (
-                      <Text
-                        variant="meta"
-                        className="line-clamp-2 whitespace-normal wrap-anywhere"
-                        title={row.decision_reason}
-                      >
-                        {row.decision_reason}
-                      </Text>
-                    ) : null}
-                    {row.read_tools && row.read_tools.length > 0 ? (
-                      <Text variant="meta" className="whitespace-normal">
-                        {t("agent.conversations.readTools", {
-                          tools: row.read_tools
-                            .map((tool) => toolLabel(t, tool))
-                            .join(", "),
-                        })}
-                      </Text>
-                    ) : null}
-                  </RowLines>
-                </TableCell>
-                <TableCell
-                  keepOnPhone
-                  className={WRAPPED}
-                  data-label={column.model}
-                >
-                  <Text
-                    as="span"
-                    className="wrap-anywhere"
-                    title={row.models.join(", ") || undefined}
-                  >
-                    {row.models.length > 0
-                      ? row.models.join(", ")
-                      : t("agent.conversations.noModel")}
-                  </Text>
-                </TableCell>
-                <TableCell
-                  keepOnPhone
-                  variant="numeric"
-                  className={NUMBER}
-                  data-label={column.tokens}
-                >
-                  <RowLines>
-                    <span>
-                      {t("agent.conversations.tokensIn", {
-                        count: format.tokens(row.input_tokens),
-                      })}
-                    </span>
-                    <Text variant="meta" className="whitespace-normal">
-                      {t("agent.conversations.tokensOut", {
-                        count: format.tokens(row.output_tokens),
-                      })}
-                    </Text>
-                  </RowLines>
-                </TableCell>
-                <TableCell
-                  keepOnPhone
-                  variant="numeric"
-                  className={NUMBER}
-                  data-label={column.cost}
-                >
-                  <RowLines>
-                    <span>{format.usd(row.cost_usd)}</span>
-                    {/* The sums can still grow while a call has no usage report. */}
-                    {row.unpriced_calls > 0 ? (
-                      <Text variant="meta" className="whitespace-normal">
-                        {t("agent.conversations.unpriced", {
-                          count: row.unpriced_calls,
-                        })}
-                      </Text>
-                    ) : null}
-                  </RowLines>
-                </TableCell>
-                <TableCell keepOnPhone className={PHONE_LINE}>
-                  <span className="flex flex-col items-start gap-1">
-                    <Button
-                      variant="link"
-                      size="sm"
-                      className="h-auto p-0"
-                      data-turn-details=""
-                      aria-label={t("agent.conversations.detailsOf", {
-                        time: new Date(row.started_at).toLocaleString(locale),
-                      })}
-                      onClick={(event) => open(row.id, event.currentTarget)}
-                    >
-                      {t("agent.conversations.details")}
-                    </Button>
-                    {row.slack_thread ? (
-                      <Link
-                        href={row.slack_thread.url}
-                        target="_blank"
-                        rel="noreferrer"
-                        variant="table"
-                      >
-                        {t("agent.conversations.slackThread")}
-                      </Link>
-                    ) : null}
                     {row.thread_task_session_id ? (
                       <Link asChild variant="table">
                         <RouterLink
@@ -524,7 +410,40 @@ function TurnTable({
                         </RouterLink>
                       </Link>
                     ) : null}
-                  </span>
+                  </RowLines>
+                </TableCell>
+                <TableCell
+                  keepOnPhone
+                  className={WRAPPED_CELL}
+                  data-label={column.place}
+                >
+                  <RowLines>
+                    <span>{t(PLACE_LABEL[row.place])}</span>
+                    {row.slack_thread ? (
+                      <Link
+                        href={row.slack_thread.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        variant="table"
+                      >
+                        {t("agent.conversations.slackThread")}
+                      </Link>
+                    ) : null}
+                  </RowLines>
+                </TableCell>
+                <TableCell keepOnPhone className={PHONE_LINE}>
+                  <Button
+                    variant="link"
+                    size="sm"
+                    className="h-auto p-0"
+                    data-turn-details=""
+                    aria-label={t("agent.conversations.detailsOf", {
+                      time: new Date(row.started_at).toLocaleString(locale),
+                    })}
+                    onClick={(event) => open(row.id, event.currentTarget)}
+                  >
+                    {t("agent.conversations.details")}
+                  </Button>
                 </TableCell>
               </TableRow>
             ))}

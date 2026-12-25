@@ -358,7 +358,7 @@ describe("에이전트 지침 구역", () => {
       "GET /v1/auth/me": () => json(200, memberMe()),
       "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
     });
-    await screen.findByText(/설정을 볼 수만 있습니다/);
+    await screen.findByText(/보기만 할 수 있습니다/);
     const found = await section();
     expect(found.querySelector("pre")?.textContent).toBe("표로 답한다.");
     expect(within(found).queryByRole("button", { name: "고치기" })).toBeNull();

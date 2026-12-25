@@ -131,7 +131,7 @@ describe("세션 화면: 갈라진 세션", () => {
     const line = headLine();
     if (!line) throw new Error("no head line");
     expect(line.textContent).toBe(
-      "에이전트 결제 봇·결제 웹훅 조사에서 갈라짐·체크포인트 #3·여기서 갈라진 세션 v2 브랜치에도 고치기",
+      "에이전트 결제 봇·결제 웹훅 조사에서 갈라짐·저장 지점 #3·여기서 갈라진 세션 v2 브랜치에도 고치기",
     );
     // The agent's link comes once its page is known to be readable.
     await within(line).findByRole("link", { name: "결제 봇" });
@@ -204,7 +204,7 @@ describe("세션 화면: 갈라진 세션", () => {
     );
   });
 
-  test("볼 수 없는 세션에서 갈라졌으면 이름도 링크도 없이 체크포인트만 보인다", async () => {
+  test("볼 수 없는 세션에서 갈라졌으면 이름도 링크도 없이 저장 지점만 보인다", async () => {
     const user = await setupUser();
     at({
       forked_from: {
@@ -219,14 +219,14 @@ describe("세션 화면: 갈라진 세션", () => {
     const line = headLine();
     if (!line) throw new Error("no head line");
     expect(line.textContent).toBe(
-      "에이전트 결제 봇·볼 수 없는 세션에서 갈라짐·체크포인트 #2",
+      "에이전트 결제 봇·볼 수 없는 세션에서 갈라짐·저장 지점 #2",
     );
     expect(line.querySelector('a[href^="/sessions/"]')).toBeNull();
 
     await user.click(screen.getByRole("tab", { name: "상세" }));
     const from = screen.getByRole("region", { name: "갈라져 나온 곳" });
     expect(from.textContent).toBe(
-      "갈라져 나온 곳볼 수 없는 세션체크포인트 #2에서볼 수 있는 권한이 없어 이름과 링크를 보이지 않습니다.",
+      "갈라져 나온 곳볼 수 없는 세션저장 지점 #2에서볼 수 있는 권한이 없어 이름과 링크를 보이지 않습니다.",
     );
     expect(within(from).queryAllByRole("link")).toEqual([]);
   });
@@ -239,7 +239,6 @@ describe("세션 화면: 갈라진 세션", () => {
         fork(FORK_ID, "v2 브랜치에도 고치기", "running", 4),
         fork(OTHER_FORK_ID, "재시도 간격 실험", "idle", 2),
       ],
-      private_channels_pending: true,
     });
     await heading();
     expect(headLine()?.textContent).toBe(
@@ -276,13 +275,10 @@ describe("세션 화면: 갈라진 세션", () => {
     const rows = within(forks).getAllByRole("listitem");
     expect(rows.map((row) => row.textContent)).toEqual([
       expect.stringMatching(
-        /^v2 브랜치에도 고치기.+ · 체크포인트 #4에서.*진행 중$/,
+        /^v2 브랜치에도 고치기.+ · 저장 지점 #4에서.*진행 중$/,
       ),
-      expect.stringMatching(
-        /^재시도 간격 실험.+ · 체크포인트 #2에서.*쉬는 중$/,
-      ),
+      expect.stringMatching(/^재시도 간격 실험.+ · 저장 지점 #2에서.*쉬는 중$/),
     ]);
-    expect(within(forks).getByText(/비공개 채널 확인이 아직/)).toBeTruthy();
   });
 
   test("갈래가 있으면 상세 탭 주소가 상세 탭을 열고 맨 위에 갈라짐 묶음을 둔다", async () => {
@@ -309,7 +305,7 @@ describe("세션 화면: 갈라진 세션", () => {
       within(from)
         .getAllByRole("link")
         .map((link) => [link.textContent, link.getAttribute("href")]),
-    ).toEqual([["결제 웹훅 조사체크포인트 #3에서", `/sessions/${SOURCE_ID}`]]);
+    ).toEqual([["결제 웹훅 조사저장 지점 #3에서", `/sessions/${SOURCE_ID}`]]);
   });
 
   test("최근 20개까지만 실려 오면 그보다 많을 수 있다고 센다", async () => {

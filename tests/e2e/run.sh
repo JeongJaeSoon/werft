@@ -193,8 +193,8 @@ mkdir -p "$out/workers"
 echo "$project" >"$out/project"
 
 # --otel-ingest: trace export on, to the collector of tests/otel-ingest,
-# and the conversation runtime on with a bearer of this run's own. Only this
-# stack's; the compose defaults stay as they are.
+# and the conversation runtime on. Only this stack's; the compose defaults
+# stay as they are.
 otel_files=()
 if [ -n "$otel" ]; then
   otel_files=(-f infra/compose.conversation-runtime.yml -f tests/otel-ingest/compose.yml)
@@ -380,14 +380,11 @@ seed_credentials e2e_owner_cookie "${seeds[@]}" -- \
 echo "== execution settings" >&2
 # The worker idle time is the console's: 120 s here, the reasons in
 # tests/e2e/compose.yml. A load run (scripts/seat-load) exports its own.
-# The mode's cost limit, the real model's turn time and the conformance
-# approvals' wait are the console's too.
+# The mode's cost limit and the conformance approvals' wait are the console's
+# too.
 settings="\"worker_idle_sec\":${WORKER_IDLE_TIMEOUT_SEC:-120}"
 if [ -n "${SESSION_COST_LIMIT_USD:-}" ]; then
   settings+=",\"session_cost_limit_usd\":${SESSION_COST_LIMIT_USD}"
-fi
-if [ -n "$real_model" ]; then
-  settings+=",\"max_turn_seconds\":${MAX_TURN_SECONDS:-600}"
 fi
 if [ -n "$conformance" ]; then
   # A pending approval waits 30 minutes by default, too long for a

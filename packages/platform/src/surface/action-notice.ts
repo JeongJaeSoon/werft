@@ -1,7 +1,11 @@
 import {
   DEFAULT_USER_LOCALE,
+  GITHUB_ACTION_FAILURE_VALUES,
+  GITHUB_FAILURE_WORDS,
+  type GitHubActionFailure,
+  type GitHubFailureWhy,
+  githubFailureWhy,
   type UserLocale,
-  type WorkflowsPushReason,
 } from "@werft-ai/contracts";
 import type {
   ActionNotice,
@@ -23,81 +27,78 @@ export function intentNoticeDedupeKey(pushIntentId: string): string {
 type Copy = Record<ActionNoticeResult, (notice: ActionNotice) => string>;
 
 const short = (notice: ActionNotice) => (notice.commit ?? "").slice(0, 7);
-const code = (notice: ActionNotice) => notice.reason ?? "unknown";
-
-/** The refusals a notice puts in words; any other keeps its code. */
-type ExplainedPushReason =
-  | WorkflowsPushReason
-  | "default_branch"
-  | "non_fast_forward"
-  | "repository_not_allowed";
 
 /**
- * A push that was refused for one of these says why, and whom to ask, in
- * place of the code: the reader is the person who asked for the change, not
- * the one who can turn a permission on.
+ * Why, in 해요체, as the thread speaks; the console says the same in its own
+ * (packages/react/src/messages/github-failures.ts).
  */
-const PUSH_WHY: Record<UserLocale, Record<ExplainedPushReason, string>> = {
-  ko: {
-    workflows_off:
-      'workflow 파일을 push하려면 Werft에서 "workflow 파일 수정과 CI 결과 보기"를 켜야 해요. 워크스페이스 관리자에게 에이전트 GitHub 설정에서 켜 달라고 요청하세요.',
-    workflows_ceiling_off:
-      'workflow 파일을 push하려면 워크스페이스 GitHub 상한에서 "workflow 파일 수정과 CI 결과 보기"를 켜야 해요. 이 상한은 워크스페이스 어드민만 바꿀 수 있으니 그분들에게 요청하세요.',
-    workflows_both_off:
-      'workflow 파일을 push하려면 워크스페이스 GitHub 상한과 에이전트 GitHub 설정에서 "workflow 파일 수정과 CI 결과 보기"를 둘 다 켜야 해요. 워크스페이스 어드민에게 상한부터 켜 달라고 요청하세요.',
-    workflows_permission_missing:
-      "workflow 파일을 push하려면 GitHub App에 Workflows 권한이 필요해요. 워크스페이스 관리자에게 요청하세요.",
-    workflows_refused:
-      "workflow 파일을 push하려면 Workflows 권한이 필요해요. 워크스페이스 관리자에게 에이전트 GitHub 설정과 GitHub App 권한을 확인해 달라고 요청하세요.",
-    default_branch:
-      "기본 브랜치에는 바로 push하지 않아요. 에이전트에게 작업 브랜치로 push하고 PR을 열어 달라고 요청하세요.",
-    non_fast_forward:
-      "원격 브랜치가 앞서 있어서 덮어쓰지 않았어요. 에이전트에게 원격 변경을 받아 온 뒤 다시 push해 달라고 요청하세요.",
-    repository_not_allowed:
-      "이 에이전트는 이 저장소에 push할 수 없어요. 에이전트 관리자에게 에이전트 GitHub 설정에서 저장소와 push 허용을 확인해 달라고 요청하세요.",
-  },
-  ja: {
-    workflows_off:
-      "workflowファイルをpushするには、Werftで「ワークフローファイルの変更と CI 結果の確認」をオンにする必要があります。ワークスペース管理者に、エージェントのGitHub設定でオンにするよう依頼してください。",
-    workflows_ceiling_off:
-      "workflowファイルをpushするには、ワークスペースのGitHub上限で「ワークフローファイルの変更と CI 結果の確認」をオンにする必要があります。この上限を変えられるのはワークスペースの管理者だけなので、依頼してください。",
-    workflows_both_off:
-      "workflowファイルをpushするには、ワークスペースのGitHub上限とエージェントのGitHub設定の両方で「ワークフローファイルの変更と CI 結果の確認」をオンにする必要があります。ワークスペースの管理者に、まず上限をオンにするよう依頼してください。",
-    workflows_permission_missing:
-      "workflowファイルをpushするには、GitHub AppにWorkflows権限が必要です。ワークスペース管理者に依頼してください。",
-    workflows_refused:
-      "workflowファイルをpushするには、Workflows権限が必要です。ワークスペース管理者に、エージェントのGitHub設定とGitHub Appの権限を確認するよう依頼してください。",
-    default_branch:
-      "デフォルトブランチには直接pushしません。エージェントに、作業ブランチへpushしてPRを作成するよう依頼してください。",
-    non_fast_forward:
-      "リモートブランチが先に進んでいるため、上書きしませんでした。エージェントに、リモートの変更を取り込んでからもう一度pushするよう依頼してください。",
-    repository_not_allowed:
-      "このエージェントはこのリポジトリにpushできません。エージェントの管理者に、エージェントのGitHub設定でリポジトリとpushの許可を確認するよう依頼してください。",
-  },
-  en: {
-    workflows_off:
-      'Pushing a workflow file needs "Edit workflow files and see CI results" turned on in Werft. Ask a workspace admin to turn it on in the agent\'s GitHub settings.',
-    workflows_ceiling_off:
-      'Pushing a workflow file needs "Edit workflow files and see CI results" turned on in the workspace GitHub ceiling. Only a workspace admin can change the ceiling, so ask one of them.',
-    workflows_both_off:
-      'Pushing a workflow file needs "Edit workflow files and see CI results" turned on in both the workspace GitHub ceiling and the agent\'s GitHub settings. Ask a workspace admin to turn the ceiling on first.',
-    workflows_permission_missing:
-      "Pushing a workflow file needs the Workflows permission on the GitHub App. Ask a workspace admin for it.",
-    workflows_refused:
-      "Pushing a workflow file needs the Workflows permission. Ask a workspace admin to check the agent's GitHub settings and the GitHub App's permissions.",
-    default_branch:
-      "Werft does not push straight to the default branch. Ask the agent to push a work branch and open a pull request.",
-    non_fast_forward:
-      "The remote branch is ahead, so it was not overwritten. Ask the agent to bring in the remote changes and push again.",
-    repository_not_allowed:
-      "This agent cannot push to this repository. Ask a person who manages the agent to check the repository and its push setting in the agent's GitHub settings.",
-  },
+const WHY_KO: Record<GitHubFailureWhy, string> = {
+  workflows_off:
+    'workflow 파일을 push하려면 Werft에서 "workflow 파일 수정과 CI 결과 보기"를 켜야 해요. 워크스페이스 어드민에게 에이전트 GitHub 설정에서 켜 달라고 요청하세요.',
+  workflows_ceiling_off:
+    'workflow 파일을 push하려면 워크스페이스 GitHub 상한에서 "workflow 파일 수정과 CI 결과 보기"를 켜야 해요. 이 상한은 워크스페이스 어드민만 바꿀 수 있으니 그분들에게 요청하세요.',
+  workflows_both_off:
+    'workflow 파일을 push하려면 워크스페이스 GitHub 상한과 에이전트 GitHub 설정에서 "workflow 파일 수정과 CI 결과 보기"를 둘 다 켜야 해요. 워크스페이스 어드민에게 상한부터 켜 달라고 요청하세요.',
+  workflows_permission_missing:
+    "workflow 파일을 push하려면 GitHub App에 Workflows 권한이 필요해요. 워크스페이스 어드민에게 요청하세요.",
+  workflows_refused:
+    "workflow 파일을 push하려면 Workflows 권한이 필요해요. 워크스페이스 어드민에게 에이전트 GitHub 설정과 GitHub App 권한을 확인해 달라고 요청하세요.",
+  default_branch:
+    "기본 브랜치에는 바로 push하지 않아요. 에이전트에게 작업 브랜치로 push하고 PR을 열어 달라고 요청하세요.",
+  non_fast_forward:
+    "원격 브랜치가 앞서 있어서 덮어쓰지 않았어요. 에이전트에게 원격 변경을 받아 온 뒤 다시 push해 달라고 요청하세요.",
+  repository_not_allowed:
+    "이 에이전트는 이 저장소에 push할 수 없어요. 에이전트 관리자에게 에이전트 GitHub 설정에서 저장소와 push 허용을 확인해 달라고 요청하세요.",
+  attribution_mismatch:
+    "새 commit의 작성자가 이 세션의 commit에 있어야 할 표기와 달라요. 에이전트에게 작성자를 바로잡아 commit을 다시 만들고 push해 달라고 요청하세요. 저장소의 브랜치에 이미 있는 commit은 그대로 두어도 돼요.",
+  uncommitted_changes:
+    "commit하지 않은 변경이 남아 있었어요. 에이전트에게 commit한 뒤 다시 push해 달라고 요청하세요.",
+  internal_registry_address:
+    "lock 파일에 이 설치 안에서만 쓰는 패키지 주소가 들어 있어요. 에이전트에게 공개 주소로 되돌린 뒤 다시 push해 달라고 요청하세요.",
+  unrelated_history:
+    "작업의 이력이 이 저장소와 이어지지 않아 다른 저장소의 것일 수 있어요. 에이전트에게 어느 저장소의 작업인지 확인해 달라고 요청하세요.",
+  remote_rejected:
+    "GitHub가 push를 받지 않았어요. 저장소가 보관(archived) 상태가 아닌지, 브랜치 규칙이 push를 허용하는지, GitHub App에 쓰기 권한이 있는지 확인하세요.",
+  github_refused:
+    "GitHub 설정이 허용하지 않아요. 에이전트 관리자에게 에이전트 GitHub 설정과 GitHub App을 확인해 달라고 요청하세요.",
+  github_disabled:
+    "에이전트 설정에서 GitHub가 꺼져 있어요. 에이전트 관리자에게 켜 달라고 요청하세요.",
+  over_workspace_ceiling:
+    "워크스페이스 GitHub 상한이 허용하지 않아요. 워크스페이스 어드민에게 상한을 확인해 달라고 요청하세요.",
+  superseded_by_turn:
+    "답을 기다리는 사이 다른 요청이 들어와, 변경이 섞이지 않게 취소했어요. 아직 필요하면 다시 요청하세요.",
+  session_closed: "세션이 먼저 닫혔어요. 아직 필요하면 새 세션에서 요청하세요.",
+  rejected_before:
+    "같은 commit을 이 브랜치로 보내는 요청은 이미 거절됐어요. 에이전트에게 commit을 바꾸거나 다른 브랜치를 써 달라고 요청하세요.",
+  request_open:
+    "같은 브랜치로 보내는 앞선 요청이 아직 끝나지 않았어요. 끝난 뒤 다시 요청하세요.",
+  agent_deleted: "에이전트가 삭제됐어요.",
+  head_moved:
+    "브랜치가 push한 commit을 가리키지 않아 PR을 기록하지 않았어요. GitHub에서 브랜치를 확인하세요.",
+  closed_unrecorded:
+    "기록하기 전에 PR이 닫혔거나 머지됐어요. GitHub에서 확인하세요.",
+  duplicate_pull_request:
+    "맞는 PR이 둘 이상이라 고르지 않았어요. GitHub에서 확인하세요.",
+  base_not_found:
+    "PR을 합치라고 한 브랜치가 저장소에 없어 열지 않았어요. 저장소에 있는 브랜치로 다시 요청하세요.",
+  base_differs:
+    "이 작업의 PR이 이미 다른 브랜치로 열려 있어서, 말한 브랜치로는 열지 않았어요. GitHub에서 합칠 브랜치를 바꾸거나, 그 PR을 닫고 다시 요청하세요.",
+  not_saved:
+    "작업이 끝난 때의 상태가 저장되지 않아 보낼 것이 없었어요. 에이전트에게 다시 push해 달라고 요청하세요.",
+  settings_changed:
+    "요청한 뒤 저장소 설정이 바뀌었어요. 에이전트에게 다시 해 달라고 요청하세요.",
+  no_connection:
+    "이 저장소에 쓸 수 있는 GitHub 연결이 없어요. 워크스페이스 어드민에게 연결을 확인해 달라고 요청하세요.",
+  not_confirmed:
+    "끝났는지 확인하지 못했어요. GitHub에서 확인하고, 없으면 다시 요청하세요.",
+  unknown:
+    "진행하다 실패했고 원인은 확인하지 못했어요. 에이전트에게 다시 해 달라고 요청하고, 계속 실패하면 워크스페이스 어드민에게 알리세요.",
 };
 
-const pushWhy = (locale: UserLocale, notice: ActionNotice) =>
-  Object.hasOwn(PUSH_WHY[locale], notice.reason ?? "")
-    ? PUSH_WHY[locale][notice.reason as ExplainedPushReason]
-    : undefined;
+const WHY: Record<UserLocale, Record<GitHubFailureWhy, string>> = {
+  ko: WHY_KO,
+  ...GITHUB_FAILURE_WORDS,
+};
 
 const PUSH_FAILED: Record<UserLocale, (notice: ActionNotice) => string> = {
   ko: (n) => `push하지 못했어요: ${n.repository} ${n.branch}`,
@@ -108,65 +109,64 @@ const PUSH_FAILED: Record<UserLocale, (notice: ActionNotice) => string> = {
 const COPY: Record<UserLocale, Copy> = {
   ko: {
     pushed: (n) => `push했어요: ${n.repository} ${n.branch} (${short(n)})`,
-    push_failed: (n) => `${PUSH_FAILED.ko(n)} (${code(n)})`,
+    push_failed: PUSH_FAILED.ko,
     opened: (n) => `PR #${n.number}을 열었어요: ${n.repository}`,
     pr_updated: (n) =>
       `열려 있던 PR #${n.number}에 새 push(${short(n)})를 반영했어요: ${n.repository}`,
-    pr_failed: (n) =>
-      `PR을 열지 못했어요: ${n.repository} ${n.branch} (${code(n)})`,
+    pr_failed: (n) => `PR을 열지 못했어요: ${n.repository} ${n.branch}`,
     pr_closed: (n) =>
       `이 push의 PR #${n.number}이 이미 닫혔어요: ${n.repository}`,
     pr_uncertain: (n) =>
-      `PR이 열렸는지 확인하지 못했어요 (${code(n)}). GitHub에서 ${n.repository} ${n.branch}를 확인해 주세요.`,
-    push_cancelled: (n) =>
-      `push 요청이 진행되지 않고 끝났어요: ${n.repository} ${n.branch} (${code(n)}). 다시 push하려면 다시 요청해 주세요.`,
+      `PR이 열렸는지 확인하지 못했어요: ${n.repository} ${n.branch}`,
+    push_cancelled: PUSH_FAILED.ko,
   },
   ja: {
     pushed: (n) => `pushしました: ${n.repository} ${n.branch} (${short(n)})`,
-    push_failed: (n) => `${PUSH_FAILED.ja(n)} (${code(n)})`,
+    push_failed: PUSH_FAILED.ja,
     opened: (n) => `PR #${n.number} を作成しました: ${n.repository}`,
     pr_updated: (n) =>
       `作成済みの PR #${n.number} に新しい push (${short(n)}) を反映しました: ${n.repository}`,
-    pr_failed: (n) =>
-      `PRを作成できませんでした: ${n.repository} ${n.branch} (${code(n)})`,
+    pr_failed: (n) => `PRを作成できませんでした: ${n.repository} ${n.branch}`,
     pr_closed: (n) =>
       `このpushのPR #${n.number} はすでにクローズされています: ${n.repository}`,
     pr_uncertain: (n) =>
-      `PRが作成されたか確認できませんでした (${code(n)})。GitHubで ${n.repository} ${n.branch} を確認してください。`,
-    push_cancelled: (n) =>
-      `pushリクエストは実行されずに終了しました: ${n.repository} ${n.branch} (${code(n)})。pushするにはもう一度依頼してください。`,
+      `PRが作成されたか確認できませんでした: ${n.repository} ${n.branch}`,
+    push_cancelled: PUSH_FAILED.ja,
   },
   en: {
     pushed: (n) => `Pushed ${n.repository} ${n.branch} (${short(n)})`,
-    push_failed: (n) => `${PUSH_FAILED.en(n)} (${code(n)})`,
+    push_failed: PUSH_FAILED.en,
     opened: (n) => `Opened PR #${n.number} in ${n.repository}`,
     pr_updated: (n) =>
       `Updated the open PR #${n.number} in ${n.repository} with the new push (${short(n)})`,
-    pr_failed: (n) =>
-      `Could not open a PR for ${n.repository} ${n.branch} (${code(n)})`,
+    pr_failed: (n) => `Could not open a PR for ${n.repository} ${n.branch}`,
     pr_closed: (n) =>
       `PR #${n.number} for this push was already closed in ${n.repository}`,
     pr_uncertain: (n) =>
-      `Could not confirm whether a PR was opened (${code(n)}). Check ${n.repository} ${n.branch} on GitHub.`,
-    push_cancelled: (n) =>
-      `The push request ended without a push: ${n.repository} ${n.branch} (${code(n)}). Ask again to push.`,
+      `Could not confirm whether a PR was opened for ${n.repository} ${n.branch}`,
+    push_cancelled: PUSH_FAILED.en,
   },
 };
 
+/** The result as a failure, or null for one that went through. */
+export const actionFailureOf = (
+  notice: ActionNotice,
+): GitHubActionFailure | null =>
+  GITHUB_ACTION_FAILURE_VALUES.find((result) => result === notice.result) ??
+  null;
+
 /**
- * The notice's words in the reader's language (English when unknown). The
- * link goes in the row's `link_url`, which the outbox labels itself.
+ * The notice's words in the reader's language (English when unknown): what
+ * happened and, when it did not go through, why and what to do, never the
+ * code. The link goes in the row's `link_url`, which the outbox labels itself.
  */
 export function actionNoticeText(
   locale: UserLocale | null | undefined,
   notice: ActionNotice,
 ): string {
   const language = locale ?? DEFAULT_USER_LOCALE;
-  const why =
-    notice.result === "push_failed" || notice.result === "push_cancelled"
-      ? pushWhy(language, notice)
-      : undefined;
-  return why === undefined
-    ? COPY[language][notice.result](notice)
-    : `${PUSH_FAILED[language](notice)}\n${why}`;
+  const text = COPY[language][notice.result](notice);
+  return actionFailureOf(notice) === null
+    ? text
+    : `${text}\n${WHY[language][githubFailureWhy(notice.reason)]}`;
 }

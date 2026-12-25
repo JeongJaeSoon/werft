@@ -391,7 +391,7 @@ describe("checkpoint quiescence", () => {
     expect(ledger.prepareCheckpoint()).toEqual(ready);
   });
 
-  test("only the shell commands among the live background tasks are offered to be stopped", () => {
+  test("the live background tasks are offered to be stopped by kind", () => {
     const ledger = new TurnLedger("s1");
     ledger.observe({
       type: "system",
@@ -403,6 +403,55 @@ describe("checkpoint quiescence", () => {
       ],
     });
     expect(ledger.backgroundShellTaskIds()).toEqual(["sh"]);
+    expect(ledger.backgroundSubagentIds()).toEqual(["sub"]);
+  });
+
+  test("a background shell is known by the command of the call that started it", () => {
+    const ledger = new TurnLedger("s1");
+    const call = (id: string, command: string) => ({
+      type: "tool_use",
+      id,
+      name: "Bash",
+      input: { command, run_in_background: true },
+    });
+    ledger.observe({
+      type: "assistant",
+      session_id: "s1",
+      message: { content: [call("t1", "bun dev"), call("t2", "bun test")] },
+    });
+    for (const [task_id, tool_use_id] of [
+      ["a", "t1"],
+      ["b", "t2"],
+    ]) {
+      ledger.observe({
+        type: "system",
+        subtype: "task_started",
+        session_id: "s1",
+        task_id,
+        tool_use_id,
+      });
+    }
+    ledger.observe({
+      type: "system",
+      subtype: "background_tasks_changed",
+      session_id: "s1",
+      tasks: [
+        { task_id: "a", task_type: "local_bash" },
+        { task_id: "b", task_type: "local_bash" },
+        { task_id: "c", task_type: "local_bash" },
+        { task_id: "d", task_type: "local_agent" },
+      ],
+    });
+
+    expect(ledger.liveBackgroundTasks()).toEqual([
+      { id: "a", command: "bun dev" },
+      { id: "b", command: "bun test" },
+      { id: "c", command: null },
+      { id: "d", command: null },
+    ]);
+    expect(ledger.backgroundShellTaskIds((c) => c === "bun dev")).toEqual([
+      "a",
+    ]);
   });
 
   test("an init with no input pending opens the engine's answer before a word of it", () => {
@@ -727,6 +776,19 @@ describe("approval-wait checkpoint", () => {
       expect(ledger.prepareCheckpoint("approval_wait").status).toBe("ready");
     },
   );
+
+  test("a subagent's call asked about twice at once does not park until both are answered", () => {
+    const ledger = new TurnLedger("s1");
+    ledger.queued("a");
+    ledger.toolStarting("toolu_inner");
+    ledger.permissionStarting("toolu_inner", "agent_1");
+    ledger.permissionStarting("toolu_inner", "agent_1");
+    ledger.permissionSettled("toolu_inner");
+    expect(ledger.parkable()).toMatchObject({ ok: false, background: true });
+    ledger.permissionSettled("toolu_inner");
+    ledger.toolSettled("toolu_inner");
+    expect(ledger.parkable()).toEqual({ ok: true, resume: "s1" });
+  });
 
   test("names the settled calls whose results the mirror does not hold, until it does", () => {
     const ledger = new TurnLedger("s1");

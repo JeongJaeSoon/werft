@@ -133,7 +133,7 @@ ok
 
 step=kc-add
 B open "$PAGE" >/dev/null || fail "open $PAGE"
-click "공급자 추가"
+click "로그인 서비스 추가"
 type_in '[name="display_name"]' Keycloak
 type_in '[name="issuer"]' "$KC"
 click "만들기"
@@ -166,9 +166,10 @@ click "켜기"
 expect_text main "켰습니다."
 click "규칙 바꾸기"
 type_in '[name="allowed_domains"]' acme.example
-select=$(B select '[name="jit_role"]' member) || fail "select jit_role"
-[ "$select" = "selected member" ] || fail "jit_role: $select"
 click "저장"
+expect_text main "acme.example"
+B open "$PAGE" >/dev/null || fail "open $PAGE"
+click '[role=switch][aria-label="초대받은 사람만"]'
 # The later steps only sign in people from acme.example, so a rule that was
 # dropped on the way would not show there.
 ap_as owner 2>/dev/null || fail "no owner cookie"

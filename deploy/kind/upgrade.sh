@@ -25,6 +25,17 @@
 #                        through, with as many session and checkpoint rows,
 #                        and run on. The rollback and list steps need one
 #                        release on both sides and run only without it.
+#                        Web DM turns are sent all through the upgrade and a
+#                        restart of the egress proxies after it; each sent
+#                        while the runtimes or those proxies are replaced must
+#                        be answered once.
+#   UPGRADE_EVIDENCE_DIR
+#                        where FROM_RELEASE leaves the DM turns and the logs of
+#                        the api, slack, runtime and egress proxy Pods, if
+#                        given, also when the run fails
+#   UPGRADE_RUNTIME_REPLICAS
+#                        conversation runtimes that upgrade ends on (2); 1 has
+#                        a gap while the one is replaced
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -56,6 +67,11 @@ if [ -n "$FROM_RELEASE" ] && ! [[ "$FROM_RELEASE" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]
   echo "FROM_RELEASE must be a release tag vX.Y.Z, not '${FROM_RELEASE}'" >&2
   exit 1
 fi
+RUNTIME_REPLICAS="${UPGRADE_RUNTIME_REPLICAS:-2}"
+if ! [[ "$RUNTIME_REPLICAS" =~ ^[1-9]$ ]]; then
+  echo "UPGRADE_RUNTIME_REPLICAS must be 1 to 9, not '${RUNTIME_REPLICAS}'" >&2
+  exit 1
+fi
 
 # shellcheck source=lib.sh
 . "$here/lib.sh"
@@ -65,6 +81,7 @@ kind_claim_cluster
 
 forward_pid=""
 follow_pids=""
+traffic_pid=""
 auth="$STATE_DIR/upgrade-auth-header"
 work="$STATE_DIR/upgrade-work"
 # follow_logs <tag> <component>...: keeps what those components' Pods log from
@@ -96,8 +113,12 @@ finish() {
   local status=$?
   local pid
   [ -z "$forward_pid" ] || kill "$forward_pid" 2>/dev/null || true
-  for pid in $follow_pids; do kill "$pid" 2>/dev/null || true; done
+  for pid in $follow_pids $traffic_pid; do kill "$pid" 2>/dev/null || true; done
   rm -f "$auth" "$auth.approve"
+  if [ -n "${UPGRADE_EVIDENCE_DIR:-}" ]; then
+    mkdir -p "$UPGRADE_EVIDENCE_DIR" &&
+      cp "$work"/dm-* "$work"/pod-*.log "$UPGRADE_EVIDENCE_DIR"/ 2>/dev/null || true
+  fi
   if [ "$status" != 0 ] && [ -f "$KUBECONFIG" ]; then
     echo "== k8s-upgrade: state after the failure" >&2
     helm history "$RELEASE" --namespace "$NAMESPACE" >&2 || true
@@ -132,6 +153,11 @@ rm -rf "${work:?}"
 mkdir -p "$work"
 printf 'worker:\n  namespace:\n    name: %s\n' "$NAMESPACE" >"$work/legacy-values.yaml"
 if [ -n "$FROM_RELEASE" ]; then
+  # A release with one runtime alone reads no replicas. Two runtimes and two
+  # workers do not fit a runner-sized node at the runtime's default request;
+  # its limit, which sets how many turns it runs, stays.
+  printf 'conversationRuntime:\n  replicas: %s\n  resources:\n    requests:\n      memory: 1Gi\n' \
+    "$RUNTIME_REPLICAS" >>"$work/legacy-values.yaml"
   helm pull oci://ghcr.io/jeongjaesoon/werft --version "${FROM_RELEASE#v}" --destination "$work"
   export CHART_PACKAGE="$work/werft-${FROM_RELEASE#v}.tgz"
 fi
@@ -194,7 +220,7 @@ kind_release_key "http://127.0.0.1:${API_PORT}" "$auth" || fail "the checks' age
 #     worker the upgrade is to carry. Fixed when a worker starts, so saved
 #     before any scene launches one.
 # No scene waits for a park or an idle end; each frees a worker by pausing.
-# The rest (lease 30 s, pending_request_ttl_sec 1800, max_turn_seconds 3600,
+# The rest (lease 30 s, pending_request_ttl_sec 1800, the hour a turn runs,
 # turn_stall_after_sec 1800) are longer than any scene or not stretched by
 # a hook.
 sed -n 's/^Cookie: //p' "${auth}.approve" |
@@ -247,6 +273,12 @@ prefix_kept() {
   echo "${name}: first ${count} events kept, $(wc -l <"$work/ids-now-${name}" | tr -d ' ') now"
 }
 worker_pods() { k get pods -l "werft.session-id=$1" -o name | sort; }
+# What the Pods ask of the node against what it has: whether the next one
+# schedules, and how close a release is to the point where it would not.
+node_room() {
+  echo "node requests, $1 (allocatable $(kubectl get nodes -o jsonpath='{.items[0].status.allocatable.memory}')):"
+  kubectl describe nodes | grep -E '^ +(cpu|memory) +[0-9]+[^ ]* +\('
+}
 settle_receipt() {
   local receipt="$1" what="$2" status="" _
   for _ in $(seq 1 120); do
@@ -277,6 +309,7 @@ worker_before="$(worker_pods "$s1")"
 [ "$(echo "$worker_before" | grep -c .)" = 1 ] || fail "S1 does not have exactly one worker Pod: ${worker_before}"
 echo "S1 waits on ${request_before} in ${worker_before}"
 wait_turn "$s2" 1
+node_room "two workers, installed release"
 revision="$(get "/v1/sessions/${s2}" | jq .revision)"
 paused="$(post "/v1/sessions/${s2}/pause" "$(jq -nc --argjson r "$revision" '{expected_revision: $r, reason: "upgrade test"}')")"
 settle_receipt "$(echo "$paused" | jq -r .receipt_id)" pause
@@ -372,6 +405,64 @@ if [ -n "$FROM_RELEASE" ]; then
     echo "$verdict" | jq -e '.verdict == "proceed" and .affected == []' >/dev/null ||
       fail "upgrade-check did not say proceed with nothing to approve"
   }
+  # console <method> <path> [body]: as the signed-in first owner.
+  console() {
+    local answered
+    answered="$(curl -sS --fail-with-body --max-time 10 -X "$1" "http://127.0.0.1:${console_port:-$API_PORT}$2" -H @"${auth}.approve" \
+      -H "Idempotency-Key: $(openssl rand -hex 16)" ${3:+-H 'Content-Type: application/json' -d "$3"})" ||
+      { echo "$1 $2: ${answered}" >&2; return 1; }
+    printf '%s\n' "$answered"
+  }
+  # A forward to a Pod replaced since it was opened answers nothing.
+  open_api
+  agent="$(console GET /v1/agents | jq -r --arg r "$KIND_RELEASE_ID" '.. | objects | select(.active_release_id? == $r) | .id')"
+  [[ "$agent" =~ ^[0-9a-f-]{36}$ ]] || fail "the checks' agent was not found: '${agent}'"
+  console PUT "/v1/agents/${agent}/dm/settings" '{"dm_enabled":true}' >/dev/null
+  # On is reached from shadow only.
+  for mode in shadow on; do
+    console POST "/v1/agents/${agent}/slack/notice/rollout" "{\"rollout\":\"${mode}\"}" >/dev/null
+  done
+  runtime_pods() {
+    k get pods -l app.kubernetes.io/component=conversation-runtime -o json |
+      jq -r '.items[] | select(.metadata.deletionTimestamp == null) | "\(.metadata.name) \(.spec.containers[0].image)"' | sort
+  }
+  k rollout status "deploy/${fullname}-conversation-runtime" --timeout=600s
+  runtimes_before="$(runtime_pods)"
+  # One DM turn a topic until dm-stop, over a forward of its own that is put up
+  # again when a rollout ends its Pod. Each turn is 8 s in the fake model, so
+  # some are running whenever a runtime goes.
+  send_dms() {
+    local n=0 pid="" tries body sent
+    console_port=$((API_PORT + 1))
+    trap '[ -z "$pid" ] || kill "$pid" 2>/dev/null || true' EXIT
+    trap 'exit 1' TERM
+    while [ ! -e "$work/dm-stop" ]; do
+      n=$((n + 1))
+      body="$(jq -nc --arg n "$n" '{topic_id: null, client_message_id: "upgrade-\($n)", body: ("GATE-SPEC " + ({id: "upgrade-dm-\($n)", steps: [{delayMs: 8000, tool: "mcp__conversation__reply", input: {body: "answer \($n)", reason: "asked"}}], final: "done"} | tojson))}')"
+      tries=0
+      # The same key sends it once, however often the answer was lost.
+      until sent="$(console POST "/v1/agents/${agent}/dm/messages" "$body" 2>/dev/null)"; do
+        tries=$((tries + 1))
+        [ "$tries" -lt 150 ] || { echo "DM ${n} was never taken" >"$work/dm-failed"; return; }
+        [ -z "$pid" ] || kill "$pid" 2>/dev/null || true
+        kubectl -n "$NAMESPACE" port-forward --address 127.0.0.1 "svc/${fullname}-api" "${console_port}:3000" >/dev/null 2>&1 &
+        pid=$!
+        sleep 2
+      done
+      jq -c --arg phase "$(cat "$work/dm-phase")" '{id, topic_id, not_started, phase: $phase}' <<<"$sent" >>"$work/dm-sent.jsonl"
+      # A Pod's log goes with it; it says why a turn failed, or a call was cut.
+      # Only Running ones: following a Pod before that fails and leaves a file
+      # that stops a later try.
+      for pod in $(k get pods -l 'app.kubernetes.io/component in (api,slack,conversation-runtime,egress-proxy)' --field-selector=status.phase=Running -o name); do
+        [ -e "$work/pod-${pod#pod/}.log" ] || kubectl -n "$NAMESPACE" logs -f "$pod" >"$work/pod-${pod#pod/}.log" 2>/dev/null &
+      done
+      sleep 3
+    done
+  }
+  echo proxy >"$work/dm-phase"
+  send_dms &
+  traffic_pid=$!
+
   old_api="$(image_of api)"
   old_proxy="$(image_of egress-proxy)"
   old_workers="$(env_of scheduler WORKER_IMAGES)"
@@ -390,6 +481,7 @@ if [ -n "$FROM_RELEASE" ]; then
   [ "$(image_of egress-proxy)" = "${image_repo}-egress-proxy@${egress_proxy_new}" ] || fail "the egress proxy runs $(image_of egress-proxy)"
   [ "$(image_of api)" = "$old_api" ] || fail "the proxy phase moved the api to $(image_of api)"
   echo "egress proxy on this checkout; the api still on ${FROM_RELEASE}"
+  echo control >"$work/dm-phase"
 
   jq --arg repo "$image_repo" --arg ch "$control_host_new" --arg ep "$egress_proxy_new" \
     '.images.controlHost = {repository: ($repo + "-control-host"), digest: $ch}
@@ -405,7 +497,12 @@ if [ -n "$FROM_RELEASE" ]; then
   [ "$(get "/v1/sessions/${s1}/pending-requests" | jq -r '.items[0].request_id')" = "$request_before" ] ||
     fail "S1's pending request changed across the control phase"
   [ "$(worker_pods "$s1")" = "$worker_before" ] || fail "S1's worker Pod changed: $(worker_pods "$s1")"
+  # A new chart can change the runtime's Pod template, which replaces the Pods
+  # in the first phase too, beside the egress proxy.
+  runtimes_control="$(runtime_pods)"
+  [ "$runtimes_control" = "$runtimes_before" ] || printf 'runtimes already replaced before the worker phase:\n%s\n' "$runtimes_control"
   echo "control plane on this checkout; S1 still waits on ${request_before} in ${worker_before}"
+  echo workers >"$work/dm-phase"
 
   deployed_values "$work/deployed-control.json"
   next_workers final "$work/deployed-control.json" "$work/target/files/release-images.json" '{}' >"$work/workers.json"
@@ -437,8 +534,96 @@ if [ -n "$FROM_RELEASE" ]; then
   [ "$restored" = "$checkpoint_before" ] || fail "S2 resumed from revision ${restored}, not the ${checkpoint_before} it paused at"
   post "/v1/sessions/${s2}/messages" "$(jq -nc --arg m 'GATE-SPEC {"id":"upgrade-second","steps":[],"final":"turn two done"}' '{message: $m}')" >/dev/null
   wait_turn "$s2" 2
+  node_room "after the upgrade"
   [ "$(pod_image "$s2")" = "${image_repo}-worker@${worker_new}" ] || fail "S2 runs $(pod_image "$s2"), not this checkout's worker"
   echo "S2 resumed from ${FROM_RELEASE}'s checkpoint revision ${restored} and ran turn 2 on this checkout's worker"
+  pass
+
+  # Both proxies are this checkout's now: a stopping one lets the calls under
+  # way finish and holds no other call back meanwhile.
+  step "DM turns are answered while the egress proxies are replaced"
+  echo proxy_again >"$work/dm-phase"
+  # One model call that a stopping proxy waits on for longer than a held call
+  # would be kept (20 s), so that a hold shows in the turns sent meanwhile.
+  body="$(jq -nc '{topic_id: null, client_message_id: "upgrade-held", body: ("GATE-SPEC " + ({id: "upgrade-dm-held", steps: [{delayMs: 70000, tool: "mcp__conversation__reply", input: {body: "held answer", reason: "asked"}}], final: "done"} | tojson))}')"
+  console POST "/v1/agents/${agent}/dm/messages" "$body" |
+    jq -c '{id, topic_id, not_started, phase: "held"}' >>"$work/dm-sent.jsonl"
+  sleep 10
+  restarted="$(date -u +%s)"
+  old_proxies="$(k get pods -l app.kubernetes.io/component=egress-proxy -o name)"
+  k rollout restart "deploy/${fullname}-egress-proxy" >/dev/null
+  k rollout status "deploy/${fullname}-egress-proxy" --timeout=600s
+  # A replaced Pod is still finishing its calls when the rollout is done.
+  # shellcheck disable=SC2086
+  k wait --for=delete $old_proxies --timeout=200s
+  pass
+
+  step "DM turns are answered while the conversation runtimes roll one by one"
+  touch "$work/dm-stop"
+  wait "$traffic_pid" || fail "the DM sender stopped early"
+  traffic_pid=""
+  [ ! -e "$work/dm-failed" ] || fail "$(cat "$work/dm-failed")"
+  runtimes_after="$(runtime_pods)"
+  printf 'runtimes on %s:\n%s\nruntimes now:\n%s\n' "$FROM_RELEASE" "$runtimes_before" "$runtimes_after"
+  [ "$(grep -c "${image_repo}-worker@${worker_new}" <<<"$runtimes_after")" = "$RUNTIME_REPLICAS" ] ||
+    fail "not ${RUNTIME_REPLICAS} runtimes on this checkout's worker image"
+  # A follower can end early; the Pods still up are read again.
+  for pod in $(k get pods -l 'app.kubernetes.io/component in (api,slack,conversation-runtime,egress-proxy)' -o name); do
+    k logs "$pod" >"$work/pod-${pod#pod/}.log"
+  done
+  # dm_turns: what became of each message sent, one JSON line each.
+  dm_turns() {
+    local message
+    while read -r message; do
+      console GET "/v1/agents/${agent}/dm/topics/$(jq -r .topic_id <<<"$message")" |
+        jq -c --argjson m "$message" '$m + {turns: [.messages[] | select(.id == $m.id) | .turns[] | {attempt, state, decision, end_reason, started_at, ended_at}]}'
+    done <"$work/dm-sent.jsonl"
+  }
+  for _ in $(seq 1 30); do
+    dm_turns >"$work/dm-turns.jsonl"
+    jq -es 'all(.[]; (.turns | length > 0) and all(.turns[]; .state == "ended"))' "$work/dm-turns.jsonl" >/dev/null && break
+    sleep 10
+  done
+  # sent, answered_once and answered_twice count messages; ends counts their
+  # turns, of which a message may have more than one.
+  tally_of() {
+    jq -sc --arg phase "$1" 'def replies: [.turns[] | select(.decision == "reply")] | length;
+      map(select($phase == "" or .phase == $phase))
+      | {sent: length, answered_once: map(select(replies == 1)) | length, answered_twice: map(select(replies > 1)) | length,
+         not_started: map(select(.not_started != null)) | length,
+         ends: ([.[].turns[] | .end_reason // .state] | group_by(.) | map({(.[0]): length}) | add // {})}' "$work/dm-turns.jsonl"
+  }
+  for phase in proxy control workers held proxy_again; do
+    echo "DM turns sent in the ${phase} phase: $(tally_of "$phase")"
+  done
+  echo "DM turns in all: $(tally_of "")"
+  # Every message that took anything but one turn, and each turn a runtime failed.
+  jq -c 'select((.turns | length) != 1 or .turns[0].decision != "reply")' "$work/dm-turns.jsonl"
+  grep -h 'conversation_turn\.ended.*"failed"\|conversation_turn\.report_failed\|serve_failed\|runner_failed\|Proxy stopping cut' "$work"/pod-*.log || true
+  # The worker phase replaces the runtimes and nothing else. The release's egress
+  # proxy may cut the model calls under way, so the counts of the first two
+  # phases are not judged; a turn lost with its runtime fails in any phase.
+  tally="$(tally_of workers)"
+  jq -e '.sent >= 10 and .answered_once == .sent and .answered_twice == 0 and .not_started == 0' <<<"$tally" >/dev/null ||
+    fail "a DM sent while the runtimes rolled was not answered exactly once: ${tally}"
+  tally="$(tally_of proxy_again)"
+  jq -e '.sent >= 5 and .answered_once == .sent and .answered_twice == 0 and .not_started == 0' <<<"$tally" >/dev/null ||
+    fail "a DM sent while the egress proxies were replaced was not answered exactly once: ${tally}"
+  # seconds: how long a turn took, whole seconds.
+  seconds='def at: sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601; (.ended_at | at) - (.started_at | at)'
+  slowest="$(jq -s "[.[] | select(.phase == \"proxy_again\") | .turns[] | ${seconds}] | max" "$work/dm-turns.jsonl")"
+  echo "slowest turn sent while the egress proxies were replaced: ${slowest} s"
+  jq -e '(.ends.failed // 0) == 0' <<<"$tally" >/dev/null && [ "$slowest" -lt 25 ] ||
+    fail "a model call was held back while a proxy waited for another: ${tally}, slowest ${slowest} s"
+  jq -es --argjson restarted "$restarted" 'def at: sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601;
+    [.[] | select(.phase == "held") | .turns] as $held
+    | ($held | length) == 1 and ($held[0] | length) == 1
+      and $held[0][0].decision == "reply" and ($held[0][0].ended_at | at) - $restarted >= 30' \
+    "$work/dm-turns.jsonl" >/dev/null ||
+    fail "the call held across the proxy restart did not answer at its first attempt: $(grep '"held"' "$work/dm-turns.jsonl")"
+  tally="$(tally_of "")"
+  jq -e '.answered_twice == 0 and ((.ends.lease_expired // 0) + (.ends.not_taken // 0)) == 0' <<<"$tally" >/dev/null ||
+    fail "the upgrade lost a turn with its runtime, or answered one twice: ${tally}"
   pass
   exit 0
 fi

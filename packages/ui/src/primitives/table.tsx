@@ -566,6 +566,7 @@ export function TableRow({
  *
  * While the table is measured its columns take their content's width, so a
  * `text` column drops the floor and ceiling that hold it before it is fitted.
+ * Once fitted it drops its full width too, which would squeeze the others.
  */
 const CELL_VARIANT = {
   default: "",
@@ -574,7 +575,7 @@ const CELL_VARIANT = {
   nowrap: "",
   numeric: "text-right tabular-nums",
   switch: "text-right [&>[data-slot=switch]]:ml-auto",
-  text: "w-full min-w-[var(--werft-row-text-min-width)] max-w-0 group-data-[measuring]/table:w-auto group-data-[measuring]/table:min-w-0 group-data-[measuring]/table:max-w-none [&_[data-slot=row-lines]>*:not(:first-child)]:truncate",
+  text: "w-full group-data-[fitted]/table:w-auto min-w-[var(--werft-row-text-min-width)] max-w-0 group-data-[measuring]/table:w-auto group-data-[measuring]/table:min-w-0 group-data-[measuring]/table:max-w-none [&_[data-slot=row-lines]>*:not(:first-child)]:truncate",
 } as const;
 
 export type TableCellVariant = keyof typeof CELL_VARIANT;

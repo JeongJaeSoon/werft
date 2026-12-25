@@ -30,6 +30,7 @@ import {
   turnsHoldPlace,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { renameOutboxSources } from "../surface/index.ts";
 
 /**
  * Gives each key the input row it lacks, of the inputs that became turns of
@@ -256,16 +257,10 @@ export async function recordSourceInput(
   const holds = (column: SourcesColumn | OwnSourcesColumn) =>
     sourcesHoldPlace(column, input.place);
   await renameTurnSources(tx, parseSessionId(input.sessionId), holds, name);
-  const rows = rowsOf<{ id: string; sources: unknown }>(
-    await tx.execute(sql`
-        SELECT id::text, sources FROM slack_outbox
-        WHERE session_id = ${input.sessionId}::uuid AND sources IS NOT NULL
-          AND ${holds(ownSourcesColumn("slack_outbox.sources"))}
-        FOR UPDATE`),
+  await renameOutboxSources(
+    tx,
+    input.sessionId,
+    holds(ownSourcesColumn("slack_outbox.sources")),
+    name,
   );
-  for (const row of rows) {
-    await tx.execute(sql`
-        UPDATE slack_outbox SET sources = ${JSON.stringify(name(row.sources))}::jsonb
-        WHERE id = ${row.id}::uuid`);
-  }
 }

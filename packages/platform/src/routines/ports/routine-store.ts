@@ -1,6 +1,8 @@
 import type {
   LookAroundSource,
+  RoutineHold,
   RoutineKind,
+  RoutineRunReason,
   RoutineSchedule,
   RoutineSkipReason,
   RoutineTimeZone,
@@ -9,7 +11,9 @@ import type {
 } from "@werft-ai/contracts";
 import { AppError } from "@werft-ai/runtime-core";
 import type { Principal } from "../../access-control/index.ts";
+import type { SessionViewer } from "../../sessions/ports/session-share-store.ts";
 import type { RoutineTick } from "../routine-tick.ts";
+import type { LookAroundChannel } from "./look-around-channel-store.ts";
 
 // Times are epoch ms, read on the database's clock.
 
@@ -88,7 +92,8 @@ export type RoutineRunRecord = {
   state: RoutineRunState;
   /**
    * Why the time did not run through: set on every `skipped` run and on a
-   * `failed` one, but for a run failed before reasons were kept.
+   * `failed` one, but for a run failed before reasons were kept and one closed
+   * on a deleted source.
    */
   reason: RoutineSkipReason | null;
   /** Scheduled times a `server_down` record covers; 0 on every other row. */
@@ -110,9 +115,16 @@ export type RoutineRunRecord = {
 };
 
 /** A run as the console reads it. */
-export type RoutineRunRead = RoutineRunRecord & {
+export type RoutineRunRead = Omit<RoutineRunRecord, "reason"> & {
+  /** The stored reason, or the deleted source that closed the run. */
+  reason: RoutineRunReason | null;
   /** Its session's provider tokens now; read only while the run is open. */
   sessionTokensNow: number | null;
+  /**
+   * What its session cost, as a decimal string; null with no session, one
+   * another run or earlier work shares, or one whose cost `viewer` is not told.
+   */
+  costUsd: string | null;
   /** The run is open and its session is paused, or pausing, for its tokens. */
   pausedForTokens: boolean;
   /**
@@ -134,6 +146,11 @@ export type RoutineRunRead = RoutineRunRecord & {
     | "unposted_refused",
     number
   >;
+  /** The Slack channels it watched, in id order. */
+  channels: Pick<
+    LookAroundChannel,
+    "channelId" | "name" | "state" | "reason" | "posts"
+  >[];
 };
 
 /** A look-around routine's runs since a time, summed. */
@@ -224,6 +241,10 @@ export type RoutineJoinedSession = {
   lastTurn: TurnStatus | null;
   /** A turn of it waits on a person, the last or one before queued ones. */
   awaitsInput: boolean;
+  /** A message a turn of it came from was deleted: it takes no turn again. */
+  sourceDeleted: boolean;
+  /** `sourceDeleted`, and no turn of it runs or waits on a person's answer. */
+  stoppedOnDeletedSource: boolean;
   /** What it has spent so far. */
   providerTokens: number;
 };
@@ -259,6 +280,11 @@ export interface RoutineStore {
   /** Inserts the routine `on`. */
   create(input: RoutineCreateInput): Promise<RoutineRecord>;
   find(workspaceId: string, routineId: string): Promise<RoutineRecord | null>;
+  /**
+   * Why no run of the routine may open until a member saves its instructions;
+   * null when one may.
+   */
+  holdOf(routineId: string): Promise<RoutineHold | null>;
   /**
    * The `on` routines whose next run time has come, earliest first, `limit`
    * at most. Nothing is held: `claim` reads each again.
@@ -314,7 +340,8 @@ export interface RoutineStore {
   ): Promise<RoutineRunRecord>;
   /**
    * `open` to `ended`, which clears the misses in a row, or to `failed` for
-   * `reason`, which adds one and pauses an `on` routine it brings to the stop.
+   * `reason`, which adds one and pauses an `on` routine it brings to the stop;
+   * for `source_deleted` the misses in a row stay as they are.
    * A one-time routine is `ended` instead, however its run went: here, and
    * where `claim` or `skipRun` skips it.
    */
@@ -322,7 +349,7 @@ export interface RoutineStore {
   finishRun(
     runId: string,
     state: "failed",
-    reason: RoutineSkipReason,
+    reason: RoutineRunReason,
   ): Promise<RoutineRunFinish>;
   /**
    * Whether a budget refused a model call of a turn the run's routine asked
@@ -342,10 +369,13 @@ export interface RoutineStore {
   runs(routineId: string): Promise<RoutineRunRecord[]>;
   /** The agent's routines not deleted, newest first. */
   list(workspaceId: string, agentId: string): Promise<RoutineRecord[]>;
-  /** A page of the routine's runs, `size` at most. */
+  /**
+   * A page of the routine's runs, `size` at most. A run whose session `viewer`
+   * may not see is there, its `sessionId` null.
+   */
   runPage(
     routineId: string,
-    page: { cursor?: string; size: number },
+    page: { viewer: SessionViewer; cursor?: string; size: number },
   ): Promise<RoutineRunPage>;
   /** The routine's runs scheduled at `since` or after, summed. */
   runSums(routineId: string, since: number): Promise<RoutineRunSums>;
@@ -370,4 +400,26 @@ export interface RoutineStore {
       | { to: "deleted" },
     audit: RoutineAudit,
   ): Promise<RoutineMoveResult | null>;
+  /**
+   * Makes these the channels a look-around routine watches, its other places
+   * as they are; one it watched already keeps its id. Writes a
+   * `set_routine_channels` receipt with the ids before and after, or none
+   * when they are the same. Null when the workspace has no such routine.
+   */
+  setChannelsAudited(
+    workspaceId: string,
+    routineId: string,
+    channelIds: readonly string[],
+    audit: RoutineAudit,
+  ): Promise<RoutineMoveResult | null>;
+  /**
+   * Keeps `instructions` as the word of whoever saves them, changed or not,
+   * with a receipt. Null when the workspace has no such routine.
+   */
+  saveInstructionsAudited(
+    workspaceId: string,
+    routineId: string,
+    instructions: string,
+    audit: RoutineAudit,
+  ): Promise<{ routine: RoutineRecord; receiptId: string } | null>;
 }

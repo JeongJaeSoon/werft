@@ -10,13 +10,10 @@ import {
   useRouterState,
   useSearch,
 } from "@tanstack/react-router";
-import { type ApiClient, isApiError, unwrap } from "@werft-ai/client";
+import { type ApiClient, unwrap } from "@werft-ai/client";
 import type {
-  CountSessionsResponse,
-  MemberLimitsResponse,
   UsageBreakdownBy,
   UsageBreakdownResponse,
-  UsageOutcomesResponse,
   UsagePeopleResponse,
   UsageSeriesQuery,
   UsageSeriesResponse,
@@ -24,27 +21,16 @@ import type {
   UsageToolCallsResponse,
   UsageToolsResponse,
 } from "@werft-ai/contracts";
-import {
-  privateChannelsPending,
-  refetchWhilePending,
-  scopedKey,
-  teamsQuery,
-} from "@werft-ai/core";
+import { readOnceMore, scopedKey, teamsQuery } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import {
   Findings,
   findTools,
-  InstallationLimits,
-  MoreLink,
-  OPERATIONS_MESSAGES,
   OperationsHead,
   type OperationsTab,
-  QueueAgents,
-  QueueFlow,
-  QueueHistoryChart,
-  SessionCounts,
   sortTools,
   TOOL_DETAIL_CALLS,
+  type ToolCallPick,
   type ToolCallSort,
   ToolDetail,
   type ToolSort,
@@ -57,39 +43,34 @@ import {
   UsageBasis,
   UsageBreakdown,
   UsageCell,
-  UsageCostTable,
   UsageCostTrend,
   UsageFilters,
   UsageGrid,
   UsageInitiatorSplit,
-  UsageKpis,
-  UsageOutcomes,
   type UsagePeriod,
   type UsagePickOption,
   UsageReadAt,
   type UsageSplit,
-  UsageTokenMix,
   UsageToolCallsCard,
   UsageTotalsCard,
   UsageTrendCard,
   type UsageTrendKind,
-  viewerSessionCounts,
 } from "@werft-ai/react/components";
 import {
-  Badge,
+  APP_NAV_BESIDE,
   Card,
   EmptyState,
   linkVariants,
-  Section,
-  Skeleton,
+  Sheet,
+  SheetContent,
+  useMediaQuery,
 } from "@werft-ai/ui";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useHasPermission } from "../auth/guard.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
-import { PrivateChannelsPending } from "../components/private-channels-pending.tsx";
-import { UnansweredAgentsNotice } from "../components/unanswered-agents.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
-import { slotsOf, useInstallationLimits } from "./execution-now.tsx";
+import { INSTALLATION_READ } from "./execution-now.tsx";
+import { searchOfCost } from "./model-calls-search.ts";
 import {
   type OperationsSearch,
   type OperationsToolsSearch,
@@ -97,7 +78,6 @@ import {
   operationsSearch,
 } from "./operations-search.ts";
 import { builtinToolNote } from "./operations-tool-notes.ts";
-import { SESSION_FILTERS } from "./sessions.tsx";
 import {
   narrowed,
   narrowKey,
@@ -106,15 +86,15 @@ import {
   type UsageNarrow,
   usagePeriod,
 } from "./usage.tsx";
-import { UsageAdminZeroed } from "./usage-admin-zeroed.tsx";
+import {
+  CostliestSessions,
+  CostReview,
+  OwnSessionLimits,
+  SeatTime,
+} from "./usage-cost-cards.tsx";
 
 const USAGE_STALE_MS = 60_000;
-const TOP_AGENTS = 3;
-const USAGE_TRENDS: readonly UsageTrendKind[] = [
-  "sessions",
-  "runTime",
-  "tokens",
-];
+const USAGE_TRENDS: readonly UsageTrendKind[] = ["sessions", "runTime"];
 
 function useUsageFilters() {
   // Every tab with filters validates its search as OperationsSearch at least.
@@ -224,33 +204,6 @@ function usageBreakdownQuery(
           },
         }),
       ) as Promise<UsageBreakdownResponse>,
-    retry: false,
-  });
-}
-
-/** The period's session cost against the outcomes those sessions reached. */
-function usageOutcomesQuery(
-  client: ApiClient,
-  scope: UsageSummaryScope,
-  since: string,
-  until: string,
-  narrow: UsageNarrow = {},
-) {
-  return queryOptions({
-    queryKey: scopedKey(
-      client,
-      "usage-outcomes",
-      scope,
-      since,
-      until,
-      ...narrowKey(narrow),
-    ),
-    queryFn: () =>
-      unwrap(
-        client.GET("/v1/usage/outcomes", {
-          params: { query: { scope, since, until, ...narrowQuery(narrow) } },
-        }),
-      ) as Promise<UsageOutcomesResponse>,
     retry: false,
   });
 }
@@ -419,6 +372,7 @@ function usageToolCallsQuery(
   since: string,
   until: string,
   agentId: string | undefined,
+  pick: ToolCallPick,
   sort: ToolCallSort,
 ) {
   return queryOptions({
@@ -430,10 +384,11 @@ function usageToolCallsQuery(
       since,
       until,
       agentId ?? null,
+      pick,
       sort,
     ),
-    queryFn: () =>
-      unwrap(
+    queryFn: async () => {
+      const page = (await unwrap(
         client.GET("/v1/usage/tools/{name}/calls", {
           params: {
             path: { name },
@@ -443,76 +398,52 @@ function usageToolCallsQuery(
               until,
               sort,
               limit: TOOL_DETAIL_CALLS,
+              ...(pick === "failed" ? { outcome: "failed" as const } : {}),
               ...(agentId ? { agent_id: agentId } : {}),
             },
           },
         }),
-      ) as Promise<UsageToolCallsResponse>,
-    refetchInterval: refetchWhilePending(),
+      )) as UsageToolCallsResponse;
+      // An older server lists nameless rows for the sessions it hides.
+      return {
+        ...page,
+        calls: page.calls.filter((call) => call.session_id !== null),
+      };
+    },
+    refetchInterval: readOnceMore(),
     retry: false,
   });
-}
-
-/**
- * The execution queue over the last hour, for the installation's readers.
- * An api from before it answers 404: the section is left out.
- */
-function ExecutionQueue() {
-  const { client } = useWerft();
-  const flow = useQuery({
-    queryKey: scopedKey(client, "execution-queue"),
-    queryFn: () => unwrap(client.GET("/v1/execution-queue")),
-    refetchInterval: refetchWhilePending(60_000),
-    retry: false,
-  });
-  if (flow.isError && isApiError(flow.error, "NOT_FOUND")) return null;
-  return (
-    <>
-      <QueueFlow
-        flow={flow.data}
-        error={
-          flow.isError ? (
-            <Card className="py-0">
-              <LoadFailure
-                error={flow.error}
-                onRetry={() => void flow.refetch()}
-              />
-            </Card>
-          ) : undefined
-        }
-      />
-      {/* An api from before the samples answers without them: no chart. */}
-      {flow.isError || (flow.data && !flow.data.history) ? null : (
-        <QueueHistoryChart history={flow.data?.history} />
-      )}
-      {flow.isError || (flow.data && !flow.data.agents) ? null : (
-        <QueueAgents agents={flow.data?.agents} />
-      )}
-    </>
-  );
 }
 
 const TAB_PATHS: Readonly<Record<OperationsTab, string>> = {
-  overview: "/operations",
   usage: "/operations/usage",
+  calls: "/operations/model-calls",
+  now: "/operations",
   tools: "/operations/tools",
   limits: "/operations/limits",
 };
 
-const TABS: readonly OperationsTab[] = ["overview", "usage", "tools", "limits"];
+const TABS: readonly OperationsTab[] = [
+  "usage",
+  "calls",
+  "now",
+  "tools",
+  "limits",
+];
 
 function useCurrentTab() {
   const pathname = useRouterState({
     // The screen on show, not the one still loading: the head moves with it.
     select: (s) => (s.resolvedLocation ?? s.location).pathname,
   });
-  const tabs = TABS;
   const current =
-    tabs.find(
-      (tab) =>
-        tab !== "overview" && pathname.replace(/\/$/, "") === TAB_PATHS[tab],
-    ) ?? "overview";
-  return { tabs, current };
+    TABS.find((tab) => pathname.replace(/\/$/, "") === TAB_PATHS[tab]) ?? "now";
+  // Budgets are the admins' to read.
+  const admin = useHasPermission(INSTALLATION_READ);
+  return {
+    tabs: admin ? TABS : TABS.filter((tab) => tab !== "limits"),
+    current,
+  };
 }
 
 function periodFiltersFor(
@@ -550,174 +481,6 @@ export function OperationsLayout() {
   );
 }
 
-export function OperationsOverviewScreen() {
-  const { t } = useI18n();
-  const { client } = useWerft();
-  const filters = useUsageFilters();
-  const { since, until } = usagePeriod(filters.days);
-  const counts = useQuery({
-    queryKey: scopedKey(client, "session-counts"),
-    queryFn: () =>
-      unwrap(
-        client.GET("/v1/sessions/counts"),
-      ) as Promise<CountSessionsResponse>,
-    refetchInterval: refetchWhilePending(30_000),
-    retry: false,
-  });
-  const limits = useInstallationLimits(filters.operator);
-  const installationCounts = filters.operator
-    ? limits.data?.usage.sessions
-    : undefined;
-  // The KPIs add up the series: the summary is slow over a long period.
-  const series = useQuery({
-    ...usageSeriesQuery(client, filters.scope, since, until),
-    placeholderData: keepPreviousData,
-    staleTime: USAGE_STALE_MS,
-  });
-  const tools = useQuery({
-    ...usageToolsQuery(client, filters.scope, since, until, undefined),
-    placeholderData: keepPreviousData,
-    staleTime: USAGE_STALE_MS,
-  });
-  const agents = useQuery({
-    ...usageBreakdownQuery(client, filters.scope, since, "agent", until),
-    placeholderData: keepPreviousData,
-    staleTime: USAGE_STALE_MS,
-  });
-  return (
-    <div
-      aria-busy={
-        series.isPending || tools.isPending || agents.isPending || undefined
-      }
-      className="flex min-w-0 flex-col gap-8"
-    >
-      <PrivateChannelsPending pending={privateChannelsPending(counts.data)} />
-      <UnansweredAgentsNotice />
-      <SessionCounts
-        // The whole installation's for its operator; a server older than
-        // those figures, or anyone else, gets the ones they can see.
-        installation={installationCounts !== undefined}
-        counts={
-          installationCounts ??
-          (filters.operator && !limits.isError && !limits.data
-            ? undefined
-            : counts.data && viewerSessionCounts(counts.data.counts))
-        }
-        slots={
-          !filters.operator || limits.isError
-            ? undefined
-            : limits.data
-              ? slotsOf(limits.data)
-              : null
-        }
-        statusLink={(status, link) => {
-          const filter = SESSION_FILTERS.find((name) => name === status);
-          return (
-            <Link
-              to="/sessions"
-              search={filter ? { status: filter } : {}}
-              className={link.className}
-            >
-              {link.children}
-            </Link>
-          );
-        }}
-        error={
-          counts.isError ? (
-            <Card className="py-0">
-              <LoadFailure
-                error={counts.error}
-                onRetry={() => void counts.refetch()}
-              />
-            </Card>
-          ) : undefined
-        }
-      />
-      {filters.operator ? <ExecutionQueue /> : null}
-      <div>
-        <UsageFilters
-          {...(filters.operator
-            ? { scope: filters.scope, onScopeChange: filters.setScope }
-            : {})}
-          days={filters.days}
-          onDaysChange={filters.setDays}
-        />
-        <Section
-          title={t("operations.recent", { days: filters.days })}
-          actions={
-            <MoreLink asChild>
-              <Link to="/operations/usage" search={(prev) => prev}>
-                {t("operations.usageMore")}
-              </Link>
-            </MoreLink>
-          }
-        >
-          {series.isError ? (
-            <Card className="py-0">
-              <LoadFailure
-                error={series.error}
-                onRetry={() => void series.refetch()}
-              />
-            </Card>
-          ) : (
-            <UsageKpis
-              buckets={series.data?.buckets}
-              unknownPrice={series.data?.unknown_price}
-            />
-          )}
-        </Section>
-      </div>
-      <div className="grid grid-cols-1 gap-8 lg:grid-cols-2">
-        <Section
-          title={t("operations.findings")}
-          description={t("operations.findings.description")}
-          actions={
-            <MoreLink asChild>
-              <Link to="/operations/tools" search={(prev) => prev}>
-                {t("operations.findings.more")}
-              </Link>
-            </MoreLink>
-          }
-        >
-          {tools.isError ? (
-            <Card className="py-0">
-              <LoadFailure
-                error={tools.error}
-                onRetry={() => void tools.refetch()}
-              />
-            </Card>
-          ) : (
-            <Findings data={tools.data} />
-          )}
-        </Section>
-        <Section
-          title={t("operations.topAgents")}
-          description={t("operations.topAgentsNote", { days: filters.days })}
-        >
-          {agents.isError ? (
-            <Card className="py-0">
-              <LoadFailure
-                error={agents.error}
-                onRetry={() => void agents.refetch()}
-              />
-            </Card>
-          ) : (
-            <UsageCostTable
-              label={t("operations.topAgents")}
-              head={t("operations.agent")}
-              by="agent"
-              rows={agents.data?.rows.slice(0, TOP_AGENTS)}
-              tokens={false}
-              conversation
-              placeholderRows={TOP_AGENTS}
-            />
-          )}
-        </Section>
-      </div>
-    </div>
-  );
-}
-
 type Answer<T> = { readonly data: T | undefined; readonly error: Error | null };
 
 type UsageSet = {
@@ -737,7 +500,6 @@ type UsageSet = {
     readonly find: string | undefined;
     readonly all: boolean;
   };
-  readonly outcomes: Answer<UsageOutcomesResponse>;
   /** Absent when the reader may not see each person's share. */
   readonly people: Answer<UsagePeopleResponse> | undefined;
 };
@@ -815,11 +577,6 @@ export function OperationsUsageScreen() {
   // The split's every name, for how many the cost trend's rest holds; by
   // agent or model the same answer as above.
   const names = useQuery(breakdown(split));
-  const outcomes = useQuery({
-    ...usageOutcomesQuery(client, filters.scope, since, until, narrow),
-    placeholderData: keepPreviousData,
-    staleTime: USAGE_STALE_MS,
-  });
   // Each person's share of the person part: the workspace's readers, on the
   // installation scope its figures are.
   const seesPeople =
@@ -841,8 +598,8 @@ export function OperationsUsageScreen() {
   // picked scope and period and none is fetching, or at once when the picked
   // period is already cached; otherwise the set on screen stays.
   const queries = seesPeople
-    ? [series, cost, names, models, agents, splits, outcomes, people]
-    : [series, cost, names, models, agents, splits, outcomes];
+    ? [series, cost, names, models, agents, splits, people]
+    : [series, cost, names, models, agents, splits];
   const key = `${filters.scope} ${since} ${until} ${narrow.team_id} ${narrow.agent_id} ${split}`;
   const answered =
     !picks.settling &&
@@ -869,7 +626,6 @@ export function OperationsUsageScreen() {
         find,
         all,
       },
-      outcomes: { data: outcomes.data, error: outcomes.error },
       people: seesPeople
         ? { data: people.data, error: people.error }
         : undefined,
@@ -903,7 +659,25 @@ export function OperationsUsageScreen() {
       buckets={shown?.series.data?.buckets}
       unknownPrice={shown?.series.data?.unknown_price}
       mix={shown?.models.error ? null : shown?.models.data?.totals}
+      callsLink={(children) => (
+        <Link
+          to="/operations/model-calls"
+          search={searchOfCost(
+            filters.scope,
+            shown?.days ?? filters.days,
+            narrow.agent_id,
+          )}
+          className={linkVariants()}
+        >
+          {children}
+        </Link>
+      )}
     />
+  );
+  const ownLimits = (
+    <UsageCell span={6}>
+      <OwnSessionLimits />
+    </UsageCell>
   );
   return (
     <>
@@ -944,6 +718,15 @@ export function OperationsUsageScreen() {
             <UsageCell span={12}>{totals}</UsageCell>
           </UsageGrid>
           <EmptyState title={t("operations.usageEmpty")} />
+          {/* Limits hold before a first session, and sessions from before
+              the period may hold seats in it. */}
+          <UsageGrid>
+            {filters.scope === "me" ? (
+              ownLimits
+            ) : (
+              <SeatTime since={since} until={until} narrow={narrow} />
+            )}
+          </UsageGrid>
         </div>
       ) : (
         <div
@@ -974,7 +757,7 @@ export function OperationsUsageScreen() {
             </UsageCell>
             <UsageCell span={4}>{totals}</UsageCell>
             {USAGE_TRENDS.map((kind) => (
-              <UsageCell key={kind} span={4}>
+              <UsageCell key={kind} span={6}>
                 <UsageTrendCard
                   kind={kind}
                   buckets={shown?.series.data?.buckets}
@@ -982,7 +765,7 @@ export function OperationsUsageScreen() {
                 />
               </UsageCell>
             ))}
-            <UsageCell span={7}>
+            <UsageCell span={12}>
               <UsageBreakdown
                 // A new split starts with an empty search box.
                 key={shown?.splits.by ?? split}
@@ -1017,14 +800,23 @@ export function OperationsUsageScreen() {
                 )}
               />
             </UsageCell>
-            <UsageCell span={5}>
-              {/* The models' read fills the token mix: its failure, and the
-                  retry, take the card's place. */}
-              {shown?.models.error ? (
-                failure(shown.models.error, models.refetch)
-              ) : (
-                <UsageTokenMix totals={shown?.models.data?.totals} />
-              )}
+            {/* The models' read is of the cache hits alone: without it they
+                are a dash above. */}
+            {shown?.models.error ? (
+              <UsageCell span={12}>
+                {failure(shown.models.error, models.refetch)}
+              </UsageCell>
+            ) : null}
+            <UsageCell span={12}>
+              <CostliestSessions
+                // Another scope is another list: the workspace's rows do not
+                // stand under "mine" while that is read.
+                key={filters.scope}
+                scope={filters.scope}
+                since={since}
+                until={until}
+                narrow={narrow}
+              />
             </UsageCell>
             <UsageCell span={6}>
               {shown?.agents.error ? null : (
@@ -1044,27 +836,16 @@ export function OperationsUsageScreen() {
                 </div>
               )}
             </UsageCell>
-            <UsageCell span={6}>
-              <UsageOutcomes
-                data={shown?.outcomes.error ? undefined : shown?.outcomes.data}
-                error={
-                  shown?.outcomes.error ? (
-                    <LoadFailure
-                      error={shown.outcomes.error}
-                      onRetry={() => void outcomes.refetch()}
-                    />
-                  ) : undefined
-                }
-              />
-            </UsageCell>
-            <UsageCell span={12}>
-              <UsageAdminZeroed
-                scope={filters.scope}
-                since={since}
-                until={until}
-                narrow={narrow}
-              />
-            </UsageCell>
+            {filters.scope === "me" ? (
+              ownLimits
+            ) : (
+              <>
+                <UsageCell span={6}>
+                  <CostReview since={since} until={until} narrow={narrow} />
+                </UsageCell>
+                <SeatTime since={since} until={until} narrow={narrow} />
+              </>
+            )}
           </UsageGrid>
           <UsageBasis
             scope={shown?.scope ?? filters.scope}
@@ -1097,74 +878,41 @@ export function OperationsToolsScreen() {
   const [sort, setSort] = useState<ToolSort>("calls");
   const [query, setQuery] = useState("");
   const [picked, setPicked] = useState<string>();
+  const [callPick, setCallPick] = useState<ToolCallPick>("failed");
   const [callSort, setCallSort] = useState<ToolCallSort>("recent");
-  const detailId = useId();
+  const beside = useMediaQuery(APP_NAV_BESIDE, true);
+  // The answer before a filter changed keeps the cards and the panel in place,
+  // their figures drawn as loading: they are not the picked period's.
+  const loading = tools.isPending || tools.isPlaceholderData;
   const rows = tools.data?.tools;
-  // A pick that left this period's list stays: its calls answer for it.
-  const tool =
-    picked === undefined ? rows?.[0] : rows?.find((row) => row.name === picked);
-  const name = rows && (picked ?? tool?.name);
-  // Another period's list cannot say the pick is missing from this one.
-  const unlisted =
-    name !== undefined && tool === undefined && !tools.isPlaceholderData;
+  // A period or an agent without the picked tool closes its panel.
+  const tool = rows?.find((row) => row.name === picked);
   const callsQuery = usageToolCallsQuery(
     client,
-    name ?? "",
+    tool?.name ?? "",
     filters.scope,
     since,
     until,
     agentId,
+    callPick,
     callSort,
   );
   const calls = useQuery({
     ...callsQuery,
-    // Asked once the period's own list came and holds a tool.
-    enabled:
-      name !== undefined && !tools.isPlaceholderData && rows?.length !== 0,
-    // Only a sort change keeps the old answer: it is the same tool and days.
+    // Asked once the period's own list came and holds the tool.
+    enabled: tool !== undefined && !tools.isPlaceholderData,
+    // The same tool and days keep their chart; which calls are listed, and
+    // in what order, are the key's last two.
     placeholderData: (previous, previousQuery) =>
-      previousQuery?.queryKey.slice(0, -1).join("\n") ===
-      callsQuery.queryKey.slice(0, -1).join("\n")
+      previousQuery?.queryKey.slice(0, -2).join("\n") ===
+      callsQuery.queryKey.slice(0, -2).join("\n")
         ? previous
         : undefined,
     staleTime: USAGE_STALE_MS,
   });
-  // Said only once this period's calls answered with none: a tool cut off a
-  // long list was still called.
-  const quiet =
-    unlisted &&
-    calls.data !== undefined &&
-    calls.data.per_day.every((day) => day.calls === 0);
-  const shown = rows && findTools(sortTools(rows, sort), query);
-  const detail =
-    tools.isError || rows?.length === 0 ? undefined : (
-      <ToolDetail
-        id={detailId}
-        // Said only for the reader's own pick, not the first row shown by
-        // default; the words stay while the pick leaves the list and returns.
-        announce={picked !== undefined}
-        listed={!unlisted}
-        quietPeriod={
-          quiet
-            ? OPERATIONS_MESSAGES[locale].usageFilters.days(filters.days)
-            : undefined
-        }
-        name={name}
-        tool={tool}
-        perDay={calls.data?.per_day}
-        calls={calls.data?.calls}
-        callSort={callSort}
-        onCallSortChange={setCallSort}
-        error={
-          calls.isError ? (
-            <LoadFailure
-              error={calls.error}
-              onRetry={() => void calls.refetch()}
-            />
-          ) : undefined
-        }
-      />
-    );
+  const describe = (name: string) =>
+    rows?.find((row) => row.name === name)?.description ??
+    builtinToolNote(locale, name);
   return (
     <>
       <UsageFilters
@@ -1173,43 +921,53 @@ export function OperationsToolsScreen() {
           : {})}
         days={filters.days}
         onDaysChange={filters.setDays}
+        periods={USAGE_TAB_PERIODS}
+        basis={
+          // An API from before the time answers without it.
+          tools.isError ||
+          (tools.data && !tools.data.refreshed_at) ? undefined : (
+            <UsageReadAt
+              refreshedAt={tools.data?.refreshed_at}
+              className="leading-4"
+            />
+          )
+        }
       />
       <div
-        aria-busy={tools.isPending || undefined}
-        className="@container flex min-w-0 flex-col gap-8"
+        aria-busy={loading || undefined}
+        className="@container flex min-w-0 flex-col gap-4"
       >
-        {tools.isError ? null : rows?.length === 0 ? null : tools.data &&
+        {tools.isError || rows?.length === 0 ? null : (
+          <Findings data={loading ? undefined : tools.data} />
+        )}
+        {tools.isError || rows?.length === 0 ? null : tools.data &&
           tools.data.per_day === undefined ? (
           // An API from before per_day: its sentence over the listed tools.
           <ToolsSummary
-            tools={rows}
+            tools={loading ? undefined : rows}
             period={t("operations.recent", { days: filters.days })}
           />
         ) : (
-          <UsageToolCallsCard perDay={tools.data?.per_day} />
+          <UsageToolCallsCard
+            perDay={loading ? undefined : tools.data?.per_day}
+            perHour={loading ? undefined : tools.data?.per_hour}
+          />
         )}
-        <PrivateChannelsPending pending={privateChannelsPending(calls.data)} />
-        {/* No gap of its own: the picked tool keeps its space from the
-            table, and its heading sticks over the table in this box. */}
-        <div className="flex min-w-0 flex-col">
-          <Section
-            title={t("operations.tools")}
-            badge={
-              <Badge>
-                {rows ? (
-                  rows.length
-                ) : (
-                  <Skeleton
-                    inline
-                    decorative
-                    width="0.75rem"
-                    height="1lh"
-                    className="justify-center"
-                  />
-                )}
-              </Badge>
-            }
-          >
+        <ToolTable
+          tools={
+            loading || !rows
+              ? undefined
+              : findTools(sortTools(rows, sort), query)
+          }
+          sort={sort}
+          onOpen={(name) => {
+            setPicked(name);
+            setCallPick("failed");
+            setCallSort("recent");
+          }}
+          describe={describe}
+          searched={query !== ""}
+          filter={
             <ToolsFilter
               sort={sort}
               onSortChange={setSort}
@@ -1227,63 +985,57 @@ export function OperationsToolsScreen() {
                   }),
               }}
             />
-            {tools.isError ? (
-              <Card className="py-0">
-                <LoadFailure
-                  error={tools.error}
-                  onRetry={() => void tools.refetch()}
-                />
-              </Card>
-            ) : (
-              <ToolTable
-                tools={shown}
-                label={t("operations.tools")}
-                selected={tool?.name}
-                onSelect={setPicked}
-                controls={detail ? detailId : undefined}
-                describe={(name) =>
-                  rows?.find((row) => row.name === name)?.description ??
-                  builtinToolNote(locale, name)
-                }
-                searched={query !== ""}
+          }
+          error={
+            tools.isError ? (
+              <LoadFailure
+                error={tools.error}
+                onRetry={() => void tools.refetch()}
               />
-            )}
-          </Section>
-          {detail}
-        </div>
+            ) : undefined
+          }
+        />
       </div>
-    </>
-  );
-}
-
-export function OperationsLimitsScreen() {
-  const { client } = useWerft();
-  const operator = useHasPermission("usage.installation_read");
-  const installation = useInstallationLimits(operator);
-  const own = useQuery({
-    queryKey: scopedKey(client, "limits", "me"),
-    queryFn: () =>
-      unwrap(
-        client.GET("/v1/limits", { params: { query: { scope: "me" } } }),
-      ) as Promise<MemberLimitsResponse>,
-    enabled: !operator,
-    retry: false,
-  });
-  const limits = operator ? installation : own;
-  return (
-    <InstallationLimits
-      scope={operator ? "installation" : "me"}
-      limits={limits.data}
-      error={
-        limits.isError ? (
-          <Card className="py-0">
-            <LoadFailure
-              error={limits.error}
-              onRetry={() => void limits.refetch()}
+      <Sheet
+        // The page stays usable beside the panel; a phone's covers it.
+        modal={!beside}
+        open={tool !== undefined}
+        onOpenChange={(open) => {
+          if (!open) setPicked(undefined);
+        }}
+      >
+        {tool === undefined ? null : (
+          <SheetContent
+            side={beside ? "right" : "bottom"}
+            title={tool.name}
+            closeLabel={t("common.close")}
+            className={beside ? "w-110" : undefined}
+            // A drawer beside the page stays open on Escape by itself.
+            onEscapeKeyDown={() => setPicked(undefined)}
+          >
+            <ToolDetail
+              tool={tool}
+              loading={loading}
+              note={describe(tool.name)}
+              perDay={calls.data?.per_day}
+              perHour={calls.data?.per_hour}
+              calls={calls.isPlaceholderData ? undefined : calls.data?.calls}
+              callPick={callPick}
+              onCallPickChange={setCallPick}
+              callSort={callSort}
+              onCallSortChange={setCallSort}
+              error={
+                calls.isError ? (
+                  <LoadFailure
+                    error={calls.error}
+                    onRetry={() => void calls.refetch()}
+                  />
+                ) : undefined
+              }
             />
-          </Card>
-        ) : undefined
-      }
-    />
+          </SheetContent>
+        )}
+      </Sheet>
+    </>
   );
 }

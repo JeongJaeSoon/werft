@@ -44,18 +44,21 @@ function user(id: string, role: WorkspaceRole): Caller {
 const owner = user(OWNER, "admin");
 const admin = user(ADMIN, "admin");
 const member = user(MEMBER, "member");
-const ownerKey = callerFor(
-  {
-    kind: "api_key",
-    id: KEY,
-    owner_id: WORKSPACE,
-    workspace_id: WORKSPACE,
-    scopes: [...scopesForRole("admin")],
-  },
-  { kind: "api" },
-  crypto.randomUUID(),
-  { creatorId: OWNER },
-);
+const keyOf = (creatorId: string, role: WorkspaceRole) =>
+  callerFor(
+    {
+      kind: "api_key",
+      id: KEY,
+      owner_id: WORKSPACE,
+      workspace_id: WORKSPACE,
+      scopes: [...scopesForRole(role)],
+    },
+    { kind: "api" },
+    crypto.randomUUID(),
+    { creatorId },
+  );
+const ownerKey = keyOf(OWNER, "admin");
+const memberKey = keyOf(MEMBER, "member");
 
 function setup(
   options: {
@@ -171,9 +174,14 @@ async function connected(context: ReturnType<typeof setup>, caller = admin) {
 }
 
 describe("who may change workspace MCP servers", () => {
-  test("a member reads but does not register; a key never does", async () => {
+  test("a member and a member's key neither list nor register; a key never registers", async () => {
     const { service } = setup();
-    expect((await service.list(member)).items).toEqual([]);
+    expect((await service.list(admin)).items).toEqual([]);
+    for (const caller of [member, memberKey]) {
+      expect(await refusal(service.list(caller))).toMatchObject({
+        code: "FORBIDDEN",
+      });
+    }
     expect(await refusal(service.discover(member, FAKE_MCP_URL))).toMatchObject(
       {
         code: "FORBIDDEN",
@@ -213,6 +221,38 @@ describe("who may change workspace MCP servers", () => {
         }),
       ),
     ).toMatchObject({ code: "BACKEND_UNAVAILABLE" });
+  });
+
+  test("an agent's connection is changed from a console session only, and not without the secret store", async () => {
+    const agent = crypto.randomUUID();
+    const runs = (context: ReturnType<typeof setup>, caller: Caller) => [
+      context.service.putAgentBearerToken(caller, agent, KEY, {
+        token: crypto.randomUUID(),
+      }),
+      context.service.startAgentOAuth(caller, agent, KEY),
+      context.service.completeAgentOAuth(caller, agent, KEY, {
+        code: "example-code",
+        state: crypto.randomUUID(),
+      }),
+      context.service.disconnectAgent(caller, agent, KEY),
+    ];
+    const ownerOverApi = callerFor(
+      userPrincipal(OWNER, WORKSPACE, "admin"),
+      { kind: "api" },
+      crypto.randomUUID(),
+    );
+    for (const run of runs(setup(), ownerOverApi)) {
+      expect(await refusal(run)).toEqual({
+        code: "FORBIDDEN",
+        reason: "web_session_required",
+      });
+    }
+    for (const run of runs(setup({ secretStoreOn: false }), owner)) {
+      expect(await refusal(run)).toEqual({
+        code: "BACKEND_UNAVAILABLE",
+        reason: "secret_store_off",
+      });
+    }
   });
 
   test("without the secret store nothing can be registered", async () => {
@@ -1152,7 +1192,7 @@ describe("the address check before a server is stored", () => {
     stored.access = "x".repeat(12);
 
     const listed = workspaceMcpServerListSchema.parse(
-      await context.service.list(member),
+      await context.service.list(admin),
     );
     expect(listed.items).toMatchObject([
       {

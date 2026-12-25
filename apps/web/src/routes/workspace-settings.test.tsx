@@ -15,7 +15,7 @@ const { screen, waitFor, within } = harness;
 
 // Where the settings that left "General" are now.
 const AUDIT_LOG = "/audit-log";
-const NETWORK_ACCESS = "/settings/workspace/network-access";
+const NETWORK_ACCESS = "/settings/workspace/network-access?tab=web";
 const MCP_SERVERS = "/settings/workspace/mcp-servers";
 
 // The Slack page also reads the token, the apps it made and, for the owner,
@@ -49,16 +49,15 @@ const renderAt: typeof harness.renderAt = (path, routes, locale) =>
   );
 
 const RETENTION = `/v1/workspaces/${WORKSPACE_ID}/audit-retention`;
-const GUEST = `/v1/workspaces/${WORKSPACE_ID}/slack-guest`;
-const retentionSave = () =>
-  within(screen.getByRole("region", { name: "감사 기록 보존 기간" })).getByRole(
-    "button",
-    { name: "저장" },
+const PREFLIGHT = `/v1/workspaces/${WORKSPACE_ID}/web-fetch-preflight`;
+const retentionSave = () => screen.getByRole("button", { name: "저장" });
+/** Opens the dialog of the audit log's retention line; answers its input. */
+const openRetention = async (user: Awaited<ReturnType<typeof setupUser>>) => {
+  await user.click(
+    await screen.findByRole("button", { name: "감사 기록 보존 기간 변경" }),
   );
-const findRetentionSave = async () =>
-  within(
-    await screen.findByRole("region", { name: "감사 기록 보존 기간" }),
-  ).getByRole("button", { name: "저장" });
+  return (await screen.findByLabelText("보여 줄 기간(일)")) as HTMLInputElement;
+};
 const APPS = `/v1/workspaces/${WORKSPACE_ID}/slack/apps`;
 const TOKEN = `/v1/workspaces/${WORKSPACE_ID}/slack/config-token`;
 const NO_SECRET = {
@@ -109,14 +108,21 @@ const LINK_APP = {
   agent: null,
 };
 const adminMe = () => me(undefined, "admin");
-const withGuest = (body: ReturnType<typeof me>, enabled: boolean) => ({
-  ...body,
-  workspace: body.workspace && {
-    ...body.workspace,
-    settings: { ...body.workspace.settings, slack_guest_enabled: enabled },
-  },
+const withPreflight = (enabled: boolean) => {
+  const body = adminMe();
+  return {
+    ...body,
+    workspace: body.workspace && {
+      ...body.workspace,
+      settings: { ...body.workspace.settings, web_fetch_preflight: enabled },
+    },
+  };
+};
+const savedPreflight = (enabled: boolean) => ({
+  web_fetch_preflight: enabled,
+  receipt_id: "019a0000-0000-7000-8000-00000000f001",
 });
-const GUEST_SWITCH = { name: "Slack 게스트도 에이전트를 쓸 수 있게 하기" };
+const PREFLIGHT_SWITCH = { name: "WebFetch 전에 Anthropic에 도메인 확인하기" };
 // The Slack card with no token and no app yet.
 const START = "아직 등록된 토큰이 없습니다";
 const TOKEN_MENU = { name: "App Configuration Token 메뉴" };
@@ -158,22 +164,13 @@ describe("워크스페이스 설정", () => {
         return json(200, { audit_retention_days: days });
       },
     });
-    const input = (await screen.findByLabelText(
-      "보여 줄 기간(일)",
-    )) as HTMLInputElement;
-    expect(input.value).toBe("90");
-    const unit = input.nextElementSibling;
-    expect(unit?.textContent).toBe("일");
-    expect(unit?.getAttribute("aria-hidden")).toBe("true");
-    expect(
-      (input.getAttribute("aria-describedby") ?? "")
-        .split(" ")
-        .map((id) => document.getElementById(id)?.textContent),
-    ).toEqual([
-      "감사 기록 화면에 허용·거절한 요청을 이 기간만큼 보여 줍니다. 기록은 지우지 않습니다.",
-      "30일보다 짧게 할 수 없고, 프라이머리 오너만 바꿀 수 있습니다.",
-    ]);
     const user = await setupUser();
+    const input = await openRetention(user);
+    expect(input.value).toBe("90");
+    expect(
+      document.getElementById(input.getAttribute("aria-describedby") ?? "")
+        ?.textContent,
+    ).toBe("30일보다 짧게 할 수 없고, 프라이머리 오너만 바꿀 수 있습니다.");
     await user.clear(input);
     await user.type(input, "180");
     await user.click(retentionSave());
@@ -181,62 +178,9 @@ describe("워크스페이스 설정", () => {
     expect(
       api.calls.filter((c) => c.method === "POST").map((c) => c.body),
     ).toEqual([{ audit_retention_days: 180 }]);
-    await waitFor(() =>
-      expect(
-        api.calls.filter((c) => c.path === "/v1/auth/me").length,
-      ).toBeGreaterThan(1),
-    );
-  });
-
-  test("고치지 않은 입력은 다시 읽은 보존 기간을 따른다", async () => {
-    let days = 90;
-    const ownerMe = () => {
-      const body = me();
-      return {
-        ...body,
-        workspace: body.workspace && {
-          ...body.workspace,
-          settings: { ...body.workspace.settings, audit_retention_days: days },
-        },
-      };
-    };
-    const { services } = renderAt(AUDIT_LOG, {
-      "GET /v1/auth/me": () => json(200, ownerMe()),
-    });
-    const input = (await screen.findByLabelText(
-      "보여 줄 기간(일)",
-    )) as HTMLInputElement;
-    expect(input.value).toBe("90");
-    // Another owner raised it; the next read brings the new value.
-    days = 365;
-    await services.queryClient.invalidateQueries({ queryKey: ["me"] });
-    await waitFor(() => expect(input.value).toBe("365"));
-  });
-
-  test("저장하는 동안 고친 입력은 저장이 끝나도 남는다", async () => {
-    let release = () => {};
-    const held = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    renderAt(AUDIT_LOG, {
-      "GET /v1/auth/me": () => json(200, me()),
-      [`POST ${RETENTION}`]: async () => {
-        await held;
-        return json(200, { audit_retention_days: 180 });
-      },
-    });
-    const input = (await screen.findByLabelText(
-      "보여 줄 기간(일)",
-    )) as HTMLInputElement;
-    const user = await setupUser();
-    await user.clear(input);
-    await user.type(input, "180");
-    await user.click(retentionSave());
-    await user.clear(input);
-    await user.type(input, "200");
-    release();
-    await screen.findByText("감사 기록 화면에 180일치를 보여 줍니다.");
-    expect(input.value).toBe("200");
+    expect(
+      await screen.findByText(/최근 180일의 기록이 보입니다/),
+    ).toBeTruthy();
   });
 
   for (const [typed, reason] of [
@@ -252,8 +196,8 @@ describe("워크스페이스 설정", () => {
         [`POST ${RETENTION}`]: () =>
           apiError(400, "BAD_REQUEST", "Invalid request body"),
       });
-      const input = await screen.findByLabelText("보여 줄 기간(일)");
       const user = await setupUser();
+      const input = await openRetention(user);
       await user.clear(input);
       await user.type(input, typed);
       await user.click(retentionSave());
@@ -264,7 +208,7 @@ describe("워크스페이스 설정", () => {
   test("화면의 최소·최대치는 계약의 값과 같다", async () => {
     const contract = await import("@werft-ai/contracts");
     const { AUDIT_RETENTION_MIN_DAYS, AUDIT_RETENTION_MAX_DAYS } = await import(
-      "./workspace-settings.tsx"
+      "./audit-retention.tsx"
     );
     expect([AUDIT_RETENTION_MIN_DAYS, AUDIT_RETENTION_MAX_DAYS]).toEqual([
       contract.AUDIT_RETENTION_MIN_DAYS,
@@ -278,8 +222,8 @@ describe("워크스페이스 설정", () => {
       [`POST ${RETENTION}`]: () =>
         apiError(400, "BAD_REQUEST", "Invalid request body"),
     });
-    const input = await screen.findByLabelText("보여 줄 기간(일)");
     const user = await setupUser();
+    const input = await openRetention(user);
     await user.clear(input);
     await user.type(input, "99999");
     await user.click(retentionSave());
@@ -295,53 +239,33 @@ describe("워크스페이스 설정", () => {
         apiError(403, "FORBIDDEN", "Only an owner can change audit retention"),
     });
     const user = await setupUser();
-    await user.click(await findRetentionSave());
+    await openRetention(user);
+    await user.click(retentionSave());
     expect((await screen.findByRole("alert")).textContent).toBe(
       "프라이머리 오너만 바꿀 수 있습니다",
     );
   });
 
-  test("관리자가 게스트 사용을 켜면 서버에 저장하고 다시 읽은 값으로 켜짐이다", async () => {
-    let enabled = false;
-    const { api } = renderAt("/settings/workspace/integrations/slack", {
-      "GET /v1/auth/me": () => json(200, withGuest(adminMe(), enabled)),
-      [`POST ${GUEST}`]: async (request: Request) => {
-        enabled = ((await request.json()) as { slack_guest_enabled: boolean })
-          .slack_guest_enabled;
-        return json(200, { slack_guest_enabled: enabled });
-      },
+  test.each([
+    ["어드민", adminMe],
+    ["구성원", memberMe],
+  ])("Slack 화면에는 %s에게 켜고 끄는 스위치가 없다", async (_, who) => {
+    renderAt("/settings/workspace/integrations/slack", {
+      "GET /v1/auth/me": () => json(200, who()),
     });
-    const region = await screen.findByRole("region", { name: "Slack 게스트" });
-    const toggle = within(region).getByRole("switch", GUEST_SWITCH);
-    expect(toggle.getAttribute("aria-checked")).toBe("false");
-    expect(screen.getByText("꺼짐")).toBeDefined();
-    expect(document.querySelector('input[type="checkbox"]')).toBeNull();
-    expect(
-      document.getElementById(toggle.getAttribute("aria-describedby") ?? "")
-        ?.textContent,
-    ).toContain("자기 Slack 계정을 연결해야");
-    const user = await setupUser();
-    await user.click(toggle);
-    expect((await screen.findByRole("status")).textContent).toBe(
-      "이제 Slack 게스트도 에이전트를 쓸 수 있습니다.",
-    );
-    expect(
-      api.calls.filter((c) => c.path === GUEST).map((c) => c.body),
-    ).toEqual([{ slack_guest_enabled: true }]);
-    await waitFor(() =>
-      expect(toggle.getAttribute("aria-checked")).toBe("true"),
-    );
-    expect(screen.getByText("켜짐")).toBeDefined();
+    await screen.findByRole("region", { name: "Slack" });
+    expect(screen.queryAllByRole("switch")).toHaveLength(0);
+    expect(screen.queryAllByText(/게스트/)).toHaveLength(0);
   });
 
-  test("게스트 스위치는 설정 행 컨트롤 칸의 마지막이고, 읽지 않는 켜짐·꺼짐 글자가 바로 앞에 있다", async () => {
-    renderAt("/settings/workspace/integrations/slack", {
-      "GET /v1/auth/me": () => json(200, withGuest(adminMe(), false)),
+  test("스위치는 설정 행 컨트롤 칸의 마지막이고, 읽지 않는 켜짐·꺼짐 글자가 바로 앞에 있다", async () => {
+    renderAt(NETWORK_ACCESS, {
+      "GET /v1/auth/me": () => json(200, withPreflight(false)),
     });
-    const toggle = await screen.findByRole("switch", GUEST_SWITCH);
+    const toggle = await screen.findByRole("switch", PREFLIGHT_SWITCH);
     const row = toggle.closest('[data-slot="setting-row"]');
     expect(row?.closest("section")?.getAttribute("aria-labelledby")).toBe(
-      screen.getByRole("heading", { name: "Slack 게스트" }).id,
+      screen.getByRole("heading", { name: "웹 읽기" }).id,
     );
     // bun's toBe passes on unrelated DOM nodes; compare elements with ===.
     const slot = toggle.parentElement;
@@ -353,43 +277,24 @@ describe("워크스페이스 설정", () => {
       "꺼짐",
     );
     expect(row?.querySelector(`label[for="${toggle.id}"]`)?.textContent).toBe(
-      GUEST_SWITCH.name,
+      PREFLIGHT_SWITCH.name,
     );
   });
 
   test("관리자가 WebFetch 사전 도메인 확인을 끄면 서버에 저장하고 다시 읽은 값으로 꺼짐이다", async () => {
-    const PREFLIGHT = `/v1/workspaces/${WORKSPACE_ID}/web-fetch-preflight`;
     let enabled = true;
-    const withPreflight = () => {
-      const body = adminMe();
-      return {
-        ...body,
-        workspace: body.workspace && {
-          ...body.workspace,
-          settings: {
-            ...body.workspace.settings,
-            web_fetch_preflight: enabled,
-          },
-        },
-      };
-    };
-    const { api } = renderAt("/settings/workspace", {
-      "GET /v1/auth/me": () => json(200, withPreflight()),
+    const { api } = renderAt(NETWORK_ACCESS, {
+      "GET /v1/auth/me": () => json(200, withPreflight(enabled)),
       [`POST ${PREFLIGHT}`]: async (request: Request) => {
         enabled = ((await request.json()) as { web_fetch_preflight: boolean })
           .web_fetch_preflight;
-        return json(200, {
-          web_fetch_preflight: enabled,
-          receipt_id: "019a0000-0000-7000-8000-00000000f001",
-        });
+        return json(200, savedPreflight(enabled));
       },
     });
     const region = await screen.findByRole("region", {
-      name: "WebFetch 사전 도메인 확인(Anthropic)",
+      name: "웹 읽기",
     });
-    const toggle = within(region).getByRole("switch", {
-      name: "WebFetch 전에 Anthropic에 도메인 확인하기",
-    });
+    const toggle = within(region).getByRole("switch", PREFLIGHT_SWITCH);
     expect(toggle.getAttribute("aria-checked")).toBe("true");
     expect(
       document.getElementById(toggle.getAttribute("aria-describedby") ?? "")
@@ -399,7 +304,7 @@ describe("워크스페이스 설정", () => {
     );
     const user = await setupUser();
     await user.click(toggle);
-    expect((await screen.findByRole("status")).textContent).toBe(
+    await screen.findByText(
       "이제부터 시작하거나 이어지는 세션은 Anthropic 도메인 확인 없이 WebFetch를 씁니다. 가져올 수 있는 주소는 egress 허용 목록이 정합니다.",
     );
     expect(
@@ -457,7 +362,7 @@ describe("워크스페이스 설정", () => {
     const user = await setupUser();
     await user.click(toggle);
     await screen.findByText(
-      "이제부터 세션이 웹 검색을 쓸 수 있습니다. 에이전트 권한 탭에서 끈 에이전트는 쓰지 않습니다.",
+      "이제부터 세션이 웹 검색을 쓸 수 있습니다. 에이전트의 연결 탭에서 끈 에이전트는 쓰지 않습니다.",
     );
     expect(
       api.calls.filter((c) => c.path === SEARCH).map((c) => c.body),
@@ -586,9 +491,9 @@ describe("워크스페이스 설정", () => {
     );
   });
 
-  test("구성원이 MCP 서버 주소를 열면 목록만 있고 개인 계정 MCP 결과 검토는 없다", async () => {
+  test("구성원이 MCP 서버 주소를 열면 권한이 없다고 하고 개인 계정 MCP 결과 검토는 없다", async () => {
     renderAt(MCP_SERVERS, { "GET /v1/auth/me": () => json(200, memberMe()) });
-    await screen.findByText("등록한 서버가 없습니다.");
+    await screen.findByText("이 화면을 볼 권한이 없습니다");
     expect(
       screen.queryByRole("region", { name: "개인 계정 MCP 결과 검토" }) ===
         null,
@@ -597,21 +502,19 @@ describe("워크스페이스 설정", () => {
 
   test("키보드로 스위치에 가서 Space로 켜고 Enter로 끈다", async () => {
     let enabled = false;
-    const { api } = renderAt("/settings/workspace/integrations/slack", {
-      "GET /v1/auth/me": () => json(200, withGuest(me(), enabled)),
-      [`POST ${GUEST}`]: async (request: Request) => {
-        enabled = ((await request.json()) as { slack_guest_enabled: boolean })
-          .slack_guest_enabled;
-        return json(200, { slack_guest_enabled: enabled });
+    const { api } = renderAt(NETWORK_ACCESS, {
+      "GET /v1/auth/me": () => json(200, withPreflight(enabled)),
+      [`POST ${PREFLIGHT}`]: async (request: Request) => {
+        enabled = ((await request.json()) as { web_fetch_preflight: boolean })
+          .web_fetch_preflight;
+        return json(200, savedPreflight(enabled));
       },
     });
-    const toggle = await screen.findByRole("switch", GUEST_SWITCH);
+    const toggle = await screen.findByRole("switch", PREFLIGHT_SWITCH);
     const user = await setupUser();
-    // The events entrance's last control comes right before the guest card.
-    within(await screen.findByRole("region", { name: "이벤트 입구 주소" }))
-      .getByRole("button", { name: "저장" })
-      .focus();
-    await user.tab();
+    for (let i = 0; i < 60 && document.activeElement !== toggle; i += 1) {
+      await user.tab();
+    }
     expect(document.activeElement === toggle).toBe(true);
     await user.keyboard(" ");
     await waitFor(() =>
@@ -623,25 +526,25 @@ describe("워크스페이스 설정", () => {
       expect(toggle.getAttribute("aria-checked")).toBe("false"),
     );
     expect(
-      api.calls.filter((c) => c.path === GUEST).map((c) => c.body),
-    ).toEqual([{ slack_guest_enabled: true }, { slack_guest_enabled: false }]);
+      api.calls.filter((c) => c.path === PREFLIGHT).map((c) => c.body),
+    ).toEqual([{ web_fetch_preflight: true }, { web_fetch_preflight: false }]);
   });
 
   test("저장 중에도 포커스가 스위치에 남고, 그동안 다시 누른 Space는 보내지 않는다", async () => {
     let enabled = false;
     let release = () => {};
-    const { api } = renderAt("/settings/workspace/integrations/slack", {
-      "GET /v1/auth/me": () => json(200, withGuest(me(), enabled)),
-      [`POST ${GUEST}`]: async (request: Request) => {
-        const sent = (await request.json()) as { slack_guest_enabled: boolean };
+    const { api } = renderAt(NETWORK_ACCESS, {
+      "GET /v1/auth/me": () => json(200, withPreflight(enabled)),
+      [`POST ${PREFLIGHT}`]: async (request: Request) => {
+        const sent = (await request.json()) as { web_fetch_preflight: boolean };
         await new Promise<void>((resolve) => {
           release = resolve;
         });
-        enabled = sent.slack_guest_enabled;
-        return json(200, { slack_guest_enabled: enabled });
+        enabled = sent.web_fetch_preflight;
+        return json(200, savedPreflight(enabled));
       },
     });
-    const toggle = await screen.findByRole("switch", GUEST_SWITCH);
+    const toggle = await screen.findByRole("switch", PREFLIGHT_SWITCH);
     const user = await setupUser();
     toggle.focus();
     await user.keyboard(" ");
@@ -664,27 +567,25 @@ describe("워크스페이스 설정", () => {
       expect(toggle.getAttribute("aria-checked")).toBe("false"),
     );
     expect(
-      api.calls.filter((c) => c.path === GUEST).map((c) => c.body),
-    ).toEqual([{ slack_guest_enabled: true }, { slack_guest_enabled: false }]);
+      api.calls.filter((c) => c.path === PREFLIGHT).map((c) => c.body),
+    ).toEqual([{ web_fetch_preflight: true }, { web_fetch_preflight: false }]);
   });
 
-  test("라벨 글자를 눌러도 게스트 사용이 바뀐다", async () => {
-    const { api } = renderAt("/settings/workspace/integrations/slack", {
-      "GET /v1/auth/me": () => json(200, withGuest(me(), false)),
-      [`POST ${GUEST}`]: () => json(200, { slack_guest_enabled: true }),
+  test("라벨 글자를 눌러도 스위치가 바뀐다", async () => {
+    const { api } = renderAt(NETWORK_ACCESS, {
+      "GET /v1/auth/me": () => json(200, withPreflight(false)),
+      [`POST ${PREFLIGHT}`]: () => json(200, savedPreflight(true)),
     });
-    await screen.findByRole("switch", GUEST_SWITCH);
+    await screen.findByRole("switch", PREFLIGHT_SWITCH);
     const user = await setupUser();
-    await user.click(screen.getByText(GUEST_SWITCH.name));
-    expect((await screen.findByRole("status")).textContent).toBe(
-      "이제 Slack 게스트도 에이전트를 쓸 수 있습니다.",
-    );
+    await user.click(screen.getByText(PREFLIGHT_SWITCH.name));
+    await screen.findByText(/WebFetch 전에 Anthropic에 도메인을 확인합니다/);
     expect(
-      api.calls.filter((c) => c.path === GUEST).map((c) => c.body),
-    ).toEqual([{ slack_guest_enabled: true }]);
+      api.calls.filter((c) => c.path === PREFLIGHT).map((c) => c.body),
+    ).toEqual([{ web_fetch_preflight: true }]);
   });
 
-  test("보존 기간 저장 중에도 포커스가 저장 버튼에 남고, 다시 눌러도 한 번만 보낸다", async () => {
+  test("보존 기간 저장은 다시 눌러도 한 번만 보내고, 끝나면 초점이 [변경]으로 돌아온다", async () => {
     let release = () => {};
     const { api } = renderAt(AUDIT_LOG, {
       "GET /v1/auth/me": () => json(200, me()),
@@ -695,103 +596,63 @@ describe("워크스페이스 설정", () => {
         return json(200, { audit_retention_days: 90 });
       },
     });
-    const button = await findRetentionSave();
     const user = await setupUser();
-    await user.click(button);
-    await waitFor(() =>
-      expect(button.getAttribute("aria-disabled")).toBe("true"),
-    );
-    expect(document.activeElement === button).toBe(true);
+    await openRetention(user);
+    await user.click(retentionSave());
+    await screen.findByRole("button", { name: "저장 중" });
     await user.keyboard("{Enter}");
     release();
     await screen.findByText("감사 기록 화면에 90일치를 보여 줍니다.");
-    expect(document.activeElement === button).toBe(true);
+    const change = await screen.findByRole("button", {
+      name: "감사 기록 보존 기간 변경",
+    });
+    await waitFor(() => expect(document.activeElement === change).toBe(true));
     expect(api.calls.filter((c) => c.path === RETENTION)).toHaveLength(1);
   });
 
-  test("워크스페이스 설정 권한이 없으면 스위치가 이유와 함께 닫혀 있고, 서버에 묻지 않는다", async () => {
-    const body = me();
-    const { api } = renderAt("/settings/workspace/integrations/slack", {
-      "GET /v1/auth/me": () =>
-        json(200, {
-          ...body,
-          permissions: body.permissions.filter((p) => p !== "workspace.manage"),
-        }),
-    });
-    const toggle = await screen.findByRole("switch", GUEST_SWITCH);
-    expect(toggle.hasAttribute("disabled")).toBe(true);
-    expect(
-      document.getElementById(toggle.getAttribute("aria-describedby") ?? "")
-        ?.textContent,
-    ).toBe(
-      "워크스페이스 설정 변경 권한이 있어야 할 수 있습니다. 지금 역할: 어드민.",
-    );
-    const user = await setupUser();
-    await user.click(toggle);
-    expect(api.calls.some((c) => c.path === GUEST)).toBe(false);
-  });
-
-  test("켜져 있으면 끄는 값을 보낸다", async () => {
-    const { api } = renderAt("/settings/workspace/integrations/slack", {
-      "GET /v1/auth/me": () => json(200, withGuest(me(), true)),
-      [`POST ${GUEST}`]: () => json(200, { slack_guest_enabled: false }),
-    });
-    const user = await setupUser();
-    await user.click(await screen.findByRole("switch", GUEST_SWITCH));
-    expect((await screen.findByRole("status")).textContent).toBe(
-      "이제 Slack 게스트는 에이전트를 쓸 수 없습니다.",
-    );
-    expect(
-      api.calls.filter((c) => c.path === GUEST).map((c) => c.body),
-    ).toEqual([{ slack_guest_enabled: false }]);
-  });
-
   test("[보안] 구성원이 일반 주소를 열면 다른 어드민 화면과 같은 권한 안내이고, 설정은 없다", async () => {
-    renderAt("/settings/workspace", {
+    const { api } = renderAt("/settings/workspace", {
       "GET /v1/auth/me": () => json(200, memberMe()),
     });
     await screen.findByText("이 화면을 볼 권한이 없습니다");
+    expect(api.calls.some((c) => c.path.endsWith("/memory-ceiling"))).toBe(
+      false,
+    );
     expect(screen.queryAllByRole("switch")).toHaveLength(0);
     expect(screen.queryByRole("region", { name: "기본 정보" }) === null).toBe(
       true,
     );
   });
 
-  test("게스트 설정을 서버가 403으로 거절하면 같은 이유 문구이고 서버의 영어 문구는 없다", async () => {
-    renderAt("/settings/workspace/integrations/slack", {
+  test("설정을 서버가 403으로 거절하면 같은 이유 문구이고 서버의 영어 문구는 없다", async () => {
+    renderAt(NETWORK_ACCESS, {
       "GET /v1/auth/me": () => json(200, adminMe()),
-      [`POST ${GUEST}`]: () =>
+      [`POST ${PREFLIGHT}`]: () =>
         apiError(
           403,
           "FORBIDDEN",
-          "Only an admin can change the Slack guest setting",
+          "Only an admin can change the WebFetch host check",
         ),
     });
     const user = await setupUser();
-    await user.click(await screen.findByRole("switch", GUEST_SWITCH));
+    await user.click(await screen.findByRole("switch", PREFLIGHT_SWITCH));
     expect((await screen.findByRole("alert")).textContent).toBe(
       "워크스페이스 설정 변경 권한이 있어야 할 수 있습니다. 지금 역할: 어드민.",
     );
   });
 
-  test("이름과 ID는 읽기만 하고, 사용할 모델 카드는 없다", async () => {
+  test("이름은 바꿀 수 있고 ID는 읽기만 하며, 사용할 모델 카드는 없다", async () => {
     renderAt("/settings/workspace", {
       "GET /v1/auth/me": () => json(200, me()),
     });
-    const name = (await screen.findByRole("textbox", {
-      name: "워크스페이스 이름",
-    })) as HTMLInputElement;
-    expect(name.value).toBe("Acme");
-    expect(name.readOnly).toBe(true);
-    expect(screen.getByText(WORKSPACE_ID).className).toContain("font-mono");
-    // Nothing here saves: the name has no API to.
+    const basics = within(
+      await screen.findByRole("region", { name: "기본 정보" }),
+    );
+    basics.getByText("Acme");
+    basics.getByText(WORKSPACE_ID);
     expect(
-      within(screen.getByRole("region", { name: "기본 정보" })).queryAllByRole(
-        "button",
-        { name: "저장" },
-      ),
-    ).toHaveLength(0);
-    expect(screen.getAllByText("읽기 전용")).toHaveLength(1);
+      basics.getAllByRole("button").map((button) => button.textContent),
+    ).toEqual(["변경", "복사"]);
     // Model connections in Settings own the models; this page lists none.
     expect(screen.queryByRole("region", { name: "사용할 모델" }) === null).toBe(
       true,
@@ -810,7 +671,7 @@ describe("워크스페이스 설정", () => {
     });
     await user.click(await screen.findByRole("button", { name: "복사" }));
     const message = await screen.findByText("워크스페이스 ID를 복사했습니다.");
-    expect(message.closest("[aria-live=polite]")).not.toBeNull();
+    expect(message.closest("output") === null).toBe(false);
     expect(written).toEqual([WORKSPACE_ID]);
   });
 
@@ -831,7 +692,7 @@ describe("워크스페이스 설정", () => {
     const message = await screen.findByText(
       "복사하지 못했습니다. ID를 직접 선택해 복사하세요.",
     );
-    expect(message.closest("[aria-live=polite]")).not.toBeNull();
+    expect(message.closest("output") === null).toBe(false);
     expect(globalThis.getSelection?.()?.toString()).toBe(WORKSPACE_ID);
   });
 
@@ -893,7 +754,9 @@ describe("워크스페이스 설정", () => {
     ).toEqual([{ value: "fake-config-value" }]);
     expect(await screen.findByText("토큰 확인됨")).toBeDefined();
     expect(screen.getByRole("button", TOKEN_MENU)).toBeDefined();
-    expect(screen.getByRole("region", { name: "Slack 게스트" })).toBeDefined();
+    expect(
+      screen.getByRole("region", { name: "자동으로 만든 Slack 앱" }),
+    ).toBeDefined();
     // The start card is gone; focus is on the token's heading, before its menu.
     await waitFor(() =>
       expect(
@@ -1374,7 +1237,6 @@ describe("워크스페이스 설정", () => {
     });
     const start = await screen.findByRole("region", { name: "Slack" });
     expect(await within(start).findByText(START)).toBeDefined();
-    expect(screen.queryByRole("region", { name: "Slack 게스트" })).toBeNull();
     expect(
       screen.queryByRole("region", { name: "자동으로 만든 Slack 앱" }),
     ).toBeNull();
@@ -1407,7 +1269,7 @@ describe("워크스페이스 설정", () => {
     ).toBe("password");
   });
 
-  test("토큰을 지웠어도 만든 앱이 있으면 등록 안 됨 행 아래에 게스트와 앱 목록이 남는다", async () => {
+  test("토큰을 지웠어도 만든 앱이 있으면 등록 안 됨 행 아래에 앱 목록이 남는다", async () => {
     renderAt("/settings/workspace/integrations/slack", {
       "GET /v1/auth/me": () => json(200, me()),
       [`GET ${TOKEN}`]: () => json(200, UNSET_TOKEN),
@@ -1422,7 +1284,6 @@ describe("워크스페이스 설정", () => {
       within(section).getByRole("button", { name: "토큰 등록" }),
     ).toBeDefined();
     expect(screen.queryByText(START)).toBeNull();
-    expect(screen.getByRole("region", { name: "Slack 게스트" })).toBeDefined();
     expect(
       await screen.findByRole("region", { name: "자동으로 만든 Slack 앱" }),
     ).toBeDefined();
@@ -1441,7 +1302,6 @@ describe("워크스페이스 설정", () => {
     expect(
       within(section).getByRole("button", { name: "토큰 재등록" }),
     ).toBeDefined();
-    expect(screen.queryByRole("region", { name: "Slack 게스트" })).toBeNull();
     expect(
       screen.queryByRole("region", { name: "자동으로 만든 Slack 앱" }),
     ).toBeNull();
@@ -1450,7 +1310,7 @@ describe("워크스페이스 설정", () => {
     expect(within(zone).getByRole("button", DELETE_TOKEN)).toBeDefined();
   });
 
-  test("앱 목록을 읽는 동안에는 토큰 칸만 기다리고 게스트·앱 목록을 먼저 그리지 않는다", async () => {
+  test("앱 목록을 읽는 동안에는 토큰 칸만 기다리고 앱 목록을 먼저 그리지 않는다", async () => {
     let release: (() => void) | undefined;
     const { api } = renderAt("/settings/workspace/integrations/slack", {
       "GET /v1/auth/me": () => json(200, me()),
@@ -1472,7 +1332,9 @@ describe("워크스페이스 설정", () => {
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(screen.getByRole("region", { name: "Slack 앱 생성" })).toBeDefined();
     expect(screen.queryByRole("button", { name: "토큰 등록" })).toBeNull();
-    expect(screen.queryByRole("region", { name: "Slack 게스트" })).toBeNull();
+    expect(
+      screen.queryByRole("region", { name: "자동으로 만든 Slack 앱" }),
+    ).toBeNull();
     expect(screen.queryByText(START)).toBeNull();
     release?.();
     expect(await screen.findByText(START)).toBeDefined();
@@ -1527,7 +1389,9 @@ describe("워크스페이스 설정", () => {
     );
     await user.click(screen.getByRole("button", { name: "등록" }));
     expect(await screen.findByText("토큰 확인됨")).toBeDefined();
-    expect(screen.getByRole("region", { name: "Slack 게스트" })).toBeDefined();
+    expect(
+      screen.getByRole("region", { name: "자동으로 만든 Slack 앱" }),
+    ).toBeDefined();
     expect(screen.queryByText(START)).toBeNull();
   });
 
@@ -1583,20 +1447,20 @@ describe("워크스페이스 설정", () => {
       await screen.findByRole("region", { name: "Slack 앱 생성" }),
     ).toBeDefined();
     expect(screen.queryByText(START)).toBeNull();
-    expect(screen.getByRole("region", { name: "Slack 게스트" })).toBeDefined();
+    expect(
+      screen.getByRole("region", { name: "자동으로 만든 Slack 앱" }),
+    ).toBeDefined();
   });
 
-  test("구성원은 토큰을 읽지 않고 게스트 설정을 읽기 전용으로 본다", async () => {
+  test("구성원은 토큰을 읽지 않는다", async () => {
     const { api } = renderAt("/settings/workspace/integrations/slack", {
       "GET /v1/auth/me": () => json(200, memberMe()),
     });
-    expect(
-      await screen.findByRole("region", { name: "Slack 게스트" }),
-    ).toBeDefined();
+    await screen.findByRole("region", { name: "Slack" });
     expect(screen.queryByText(START)).toBeNull();
     expect(
-      screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)[0],
-    ).toBe("Slack 게스트");
+      screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent),
+    ).toEqual(["Slack 채널 읽기", "Slack"]);
     expect(
       api.calls.filter((c) => c.path.endsWith("/slack/config-token")),
     ).toHaveLength(0);
@@ -1643,22 +1507,27 @@ describe("워크스페이스 설정", () => {
     );
   });
 
-  test("일반에는 기본 정보와 WebFetch 확인, 기억 상한만 있다: 나간 설정 셋은 새 자리에만 있다", async () => {
+  test("일반에는 기본 정보, 에이전트 기억, 위험 구역만 있고, 구역 목록이 같은 순서로 그 구역들을 가리킨다", async () => {
     renderAt("/settings/workspace", {
       "GET /v1/auth/me": () => json(200, adminMe()),
       [`GET /v1/workspaces/${WORKSPACE_ID}/memory-ceiling`]: () =>
         json(200, { access_ceiling: "read_write" }),
     });
-    await screen.findByRole("radiogroup", { name: "에이전트 기억 상한" });
+    await screen.findByRole("group", { name: "기억을 어디까지 쓰나" });
+    const sections = ["기본 정보", "에이전트 기억", "위험 구역"];
     expect(
       within(screen.getByRole("main"))
         .getAllByRole("heading", { level: 2 })
         .map((heading) => heading.textContent),
-    ).toEqual([
-      "기본 정보",
-      "WebFetch 사전 도메인 확인(Anthropic)",
-      "에이전트 기억 상한",
-    ]);
+    ).toEqual(sections);
+    const links = within(
+      screen.getByRole("navigation", { name: "일반 설정의 구역" }),
+    ).getAllByRole("link");
+    expect(links.map((link) => link.textContent)).toEqual(sections);
+    for (const link of links) {
+      const target = link.getAttribute("href")?.slice(1) ?? "";
+      expect(document.getElementById(target)?.tagName).toBe("SECTION");
+    }
   });
 
   test("끝에 /가 붙은 주소에서도 설정 내비가 지금 페이지를 가리킨다", async () => {

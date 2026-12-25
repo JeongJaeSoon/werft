@@ -101,6 +101,19 @@ async function importSets(names: readonly string[], scope?: string) {
 }
 
 describe("허용 주소 [묶음 가져오기]", () => {
+  test("다른 탭에서 가져와도 허용 주소 탭으로 옮겨 저장 전 줄을 보인다", async () => {
+    renderAt(`${PAGE}?tab=web`, routes([]));
+    await importSets(["npm"]);
+    expect(within(await pendingList()).getAllByRole("listitem")).toHaveLength(
+      1,
+    );
+    expect(
+      screen
+        .getByRole("tab", { name: "허용 주소" })
+        .getAttribute("aria-selected"),
+    ).toBe("true");
+  });
+
   test("[보안] 고른 묶음의 주소가 '저장 전' 줄로 들어오고, 이때 서버에는 아무것도 보내지 않는다", async () => {
     const { api } = renderAt(PAGE, routes([]));
     await screen.findByText("허용한 주소가 없습니다.");

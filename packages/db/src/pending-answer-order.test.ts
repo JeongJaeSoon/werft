@@ -1,13 +1,12 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
 import {
-  createAuthorizationPolicy,
+  type Caller,
   createPendingRequestService,
   type SessionCatalog,
   SessionServiceError,
   type WorkerGateway,
 } from "@werft-ai/platform";
-import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
@@ -18,6 +17,8 @@ import {
 import * as schema from "./schema.ts";
 import { pendingRequests } from "./schema.ts";
 import { testWorkerGateway } from "./testing/gateway.ts";
+import { newWorkspaceAdmin } from "./testing/people.ts";
+import { databasePolicy } from "./testing/policy.ts";
 import { claimedSession } from "./testing/sessions.ts";
 import { testSessionCatalog } from "./testing/spec-pins.ts";
 
@@ -27,7 +28,6 @@ import { testSessionCatalog } from "./testing/spec-pins.ts";
  * expiry makes it stale.
  */
 
-const OWNER = testCaller("00000000-0000-4000-8000-00000000000a");
 const CATALOG: SessionCatalog = testSessionCatalog({
   provider: {
     kind: "litellm",
@@ -51,10 +51,12 @@ const CATALOG: SessionCatalog = testSessionCatalog({
 let client: PGlite;
 let db: PgliteDatabase<typeof schema>;
 let gateway: WorkerGateway;
+let owner: Caller;
 
 beforeEach(async () => {
   client = await migratedPGlite();
   db = drizzle(client, { schema });
+  owner = await newWorkspaceAdmin(db);
   gateway = testWorkerGateway(db, CATALOG, {
     pending: createPostgresWorkerPendingStore(db),
   });
@@ -69,7 +71,7 @@ async function askingSession() {
   const { sessionId, principal, scope } = await claimedSession(
     db,
     gateway,
-    OWNER,
+    owner,
   );
   const next = await gateway.nextInput(principal, scope);
   if (!next.input) throw new Error("no input delivered");
@@ -89,11 +91,11 @@ async function askingSession() {
 
 async function answerCode(sessionId: string, requestId: string) {
   const service = createPendingRequestService({
-    authorization: createAuthorizationPolicy(),
+    authorization: databasePolicy(db),
     store: createPostgresPendingRequests(db),
   });
   try {
-    await service.answer(OWNER, sessionId, {
+    await service.answer(owner, sessionId, {
       idempotencyKey: crypto.randomUUID(),
       body: { request_id: requestId, kind: "permission", decision: "allow" },
     });

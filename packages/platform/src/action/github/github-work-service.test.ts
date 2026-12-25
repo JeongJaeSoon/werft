@@ -19,21 +19,25 @@ import {
   type GitHubWorkStore,
 } from "./github-work-service.ts";
 
+const WORKSPACE = crypto.randomUUID();
 const SESSION = "11111111-1111-4111-8111-111111111111";
 const SECRET_INPUT = "s3cret-input-value";
 const HEAD = "0123456789abcdef0123456789abcdef01234567";
 const principal: Principal = {
   kind: "api_key",
-  id: "owner-a",
-  owner_id: "owner-a",
-  workspace_id: null,
+  id: WORKSPACE,
+  owner_id: WORKSPACE,
+  workspace_id: WORKSPACE,
   scopes: ["sessions:read", "sessions:write"],
 };
 const actor = {
-  caller: testCaller("owner-a"),
+  caller: testCaller(WORKSPACE),
   principal,
-  ownerId: "owner-a",
+  ownerId: WORKSPACE,
 };
+
+/** When the gate says a run must have been sent by. */
+const SEND_BEFORE = 1_700_000_000_000;
 
 function harness(
   options: {
@@ -55,6 +59,7 @@ function harness(
   let clock = 0;
   const works: GitHubWork[] = [];
   const calls: string[] = [];
+  const sendBefore: number[] = [];
   const receipts: GitHubGateReceipt[] = [];
   const dispatches: Parameters<GitHubWorkStore["recordDispatch"]>[0][] = [];
   const reviews: Parameters<GitHubWorkStore["recordReview"]>[0][] = [];
@@ -64,6 +69,9 @@ function harness(
   const api: GitHubApi = {
     maxBodyLength: 65_536,
     getRepository: async () => {
+      throw new Error("not used");
+    },
+    hasBranch: async () => {
       throw new Error("not used");
     },
     getBranchHead: async () => {
@@ -94,6 +102,12 @@ function harness(
       throw new Error("not used");
     },
     listPullRequestFiles: async () => {
+      throw new Error("not used");
+    },
+    listPullRequestReviews: async () => {
+      throw new Error("not used");
+    },
+    getRepositoryPermission: async () => {
       throw new Error("not used");
     },
     listWorkflowRunJobs: async () => {
@@ -140,6 +154,7 @@ function harness(
     },
     dispatchWorkflow: async (input) => {
       calls.push(`dispatch ${input.workflow} ${input.ref}`);
+      sendBefore.push(input.sendBefore);
       fail();
       return options.run === undefined
         ? { id: 42, html_url: "https://github.com/acme/app/actions/runs/42" }
@@ -196,8 +211,9 @@ function harness(
             truncated: false,
           };
     },
-    rerunWorkflow: async (runId, failedOnly) => {
+    rerunWorkflow: async (runId, failedOnly, before) => {
       calls.push(`rerun ${runId} ${failedOnly}`);
+      sendBefore.push(before);
       fail();
     },
     submitReview: async (input) => {
@@ -224,8 +240,9 @@ function harness(
         api,
         unit: async () => "app:test:1",
         allowedBy: { workflow: "ci.yml" },
+        sendBefore: SEND_BEFORE,
         context: {
-          ownerId: "owner-a",
+          ownerId: WORKSPACE,
           sessionId: work.sessionId,
           agentId: "agent-1",
           agentReleaseId: "release-1",
@@ -283,6 +300,7 @@ function harness(
     service,
     works,
     calls,
+    sendBefore,
     receipts,
     dispatches,
     reviews,
@@ -403,6 +421,34 @@ describe("dispatching a workflow", () => {
     expect(JSON.stringify(receipts)).not.toContain(SECRET_INPUT);
   });
 
+  test("a run or rerun that waited too long to be sent says nothing was started and to ask again", async () => {
+    const { service, receipts, dispatches, sendBefore } = harness({
+      fail: new GitHubCallError("run", null, null, null, null, true),
+    });
+    for (const start of [
+      () =>
+        service.dispatch(actor, SESSION, { workflow: "ci.yml", ref: "main" }),
+      () => service.rerun(actor, SESSION, 42, {}),
+    ]) {
+      expect(await refusal(start())).toEqual({
+        code: "BACKEND_UNAVAILABLE",
+        details: {
+          receipt_id: `receipt-${receipts.length}`,
+          hint: expect.stringMatching(
+            /^Nothing was started: .*Ask for the run again$/,
+          ),
+        },
+      });
+      expect(receipts.at(-1)).toMatchObject({
+        status: "failed",
+        result: { status: null, unsent: true },
+      });
+    }
+    expect(dispatches).toEqual([]);
+    // The gate's own time, passed on.
+    expect(sendBefore).toEqual([SEND_BEFORE, SEND_BEFORE]);
+  });
+
   test("a gate refusal is GITHUB_REFUSED with its reason_code and receipt_id, and GitHub is not called", async () => {
     for (const reason of [
       "workflow_not_allowed",
@@ -442,7 +488,7 @@ describe("dispatching a workflow", () => {
     const { service, works } = harness();
     const reader = {
       ...actor,
-      caller: testCaller("owner-a", ["sessions:read"]),
+      caller: testCaller(WORKSPACE, ["sessions:read"]),
     };
     expect(
       (
@@ -716,10 +762,10 @@ describe("rerunning a run", () => {
     expect(calls).toEqual(["rerun 42 true"]);
     expect(receipts).toEqual([
       {
-        ownerId: "owner-a",
+        ownerId: WORKSPACE,
         sessionId: SESSION,
         actor: {
-          principal: { kind: "api_key", id: "owner-a" },
+          principal: { kind: "api_key", id: WORKSPACE },
           actor_user_id: null,
           agent_id: null,
         },
@@ -781,16 +827,16 @@ describe("reviewing a pull request", () => {
       },
     ]);
     expect(calls).toEqual([
-      "opener owner-a app 12",
+      `opener ${WORKSPACE} app 12`,
       "pull 12",
       `review 12 REQUEST_CHANGES ${COMMIT} ${REVIEW_BODY}`,
     ]);
     expect(receipts).toEqual([
       {
-        ownerId: "owner-a",
+        ownerId: WORKSPACE,
         sessionId: SESSION,
         actor: {
-          principal: { kind: "api_key", id: "owner-a" },
+          principal: { kind: "api_key", id: WORKSPACE },
           actor_user_id: null,
           agent_id: null,
         },
@@ -993,7 +1039,7 @@ describe("reviewing a pull request", () => {
     const { service, works } = harness();
     const reader = {
       ...actor,
-      caller: testCaller("owner-a", ["sessions:read"]),
+      caller: testCaller(WORKSPACE, ["sessions:read"]),
     };
     expect(
       (

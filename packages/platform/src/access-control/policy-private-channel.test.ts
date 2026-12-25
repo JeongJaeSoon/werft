@@ -17,7 +17,6 @@ import type {
   SessionViewer,
 } from "../sessions/ports/session-share-store.ts";
 import type { ChannelMemberCheckable } from "../surface/ports/channel-member-checkable.ts";
-import { createMemberService } from "./member-service.ts";
 import {
   type AgentAuthority,
   type Caller,
@@ -104,6 +103,9 @@ const agents: AgentAuthority = {
     return person.userId === USERS.outsider
       ? { allowed: false, basis: "managing_team", teamId: null }
       : { allowed: true, basis: "public", teamId: null };
+  },
+  async usableAgents(_workspaceId, person) {
+    return person.userId === USERS.outsider ? [] : [AGENT];
   },
 };
 
@@ -416,8 +418,14 @@ describe("a decision from Slack", () => {
         viewers,
       },
     );
-    expect(viewers.map((viewer) => viewer.privateChannels)).toEqual([
-      [CONVERSATION],
+    expect(viewers).toEqual([
+      {
+        userId: USERS.nonmember,
+        apiKeyId: null,
+        keyAgentId: null,
+        agentIds: [AGENT],
+        privateChannels: [CONVERSATION],
+      },
     ]);
     expect(asked).toEqual([]);
   });
@@ -443,27 +451,26 @@ describe("a decision from Slack", () => {
 });
 
 describe("the private channels a read across sessions takes", () => {
-  test("are those whose member may use the agent; a key has none", async () => {
+  test("are those whose member may use the agent, beside the agents they may use; a key has no channel", async () => {
     const of = (caller: Caller, identity: IdentityReader) =>
       policyFor(identity).privateChannelsOf?.(caller.subject, WORKSPACE);
     const none = {
       conversationIds: [],
+      agentIds: [AGENT],
       pending: false,
       pendingConversationIds: [],
     };
     expect(await of(person("member"), plain)).toEqual({
+      ...none,
       conversationIds: [CONVERSATION],
-      pending: false,
-      pendingConversationIds: [],
     });
-    for (const who of [
-      "nonmember",
-      "requester",
-      "owner",
-      "outsider",
-    ] as const) {
+    for (const who of ["nonmember", "requester", "owner"] as const) {
       expect(await of(person(who), plain)).toEqual(none);
     }
+    expect(await of(person("outsider"), plain)).toEqual({
+      ...none,
+      agentIds: [],
+    });
     expect(await of(KEYS.personal.caller, KEYS.personal.identity)).toEqual(
       none,
     );
@@ -483,6 +490,7 @@ describe("the private channels a read across sessions takes", () => {
       ),
     ).toEqual({
       conversationIds: [],
+      agentIds: [AGENT],
       pending: true,
       pendingConversationIds: [CONVERSATION],
     });
@@ -511,6 +519,7 @@ describe("the private channels a read across sessions takes", () => {
     }).privateChannelsOf?.(caller.subject, WORKSPACE);
     expect(seen).toEqual({
       conversationIds: [],
+      agentIds: [],
       pending: false,
       pendingConversationIds: [],
     });
@@ -663,148 +672,6 @@ describe("Codex round 1 (94S-1999)", () => {
       ).toBe("not_found");
     }
   });
-});
-// Answer 15 (PR2): an offboarded requester's session in a private channel
-// goes to whoever in the channel may write to it, never to an owner outside.
-describe("taking over a private channel's session", () => {
-  function takeovers(inChannel: readonly string[]) {
-    const taken: unknown[] = [];
-    const sessions = sessionsSeen();
-    const service = createMemberService({
-      authorization: policyFor(plain, {
-        check: members((userId) => inChannel.includes(userId)).check,
-      }),
-      store: {
-        setAccess: async () => {
-          throw new Error("not a takeover");
-        },
-        listAwaitingTakeover: async () => ({ items: [], total: 0 }),
-        listDepartedRequesterSessions: async () => null,
-        takeOver: async (input) => {
-          taken.push({
-            sessionId: input.sessionId,
-            newRequesterId: input.newRequesterId,
-            justification: input.justification,
-          });
-          return { outcome: "taken_over", receiptId: "r" };
-        },
-      },
-      sessions: {
-        privateChannels: (ownerId, sessionId) =>
-          sessions.privateChannels?.(ownerId, sessionId) ?? Promise.resolve([]),
-      },
-    });
-    return { service, taken };
-  }
-
-  const WITH_OWNER = [...IN_CHANNEL, USERS.owner];
-  test.each([
-    [
-      "a member of the channel",
-      "member",
-      PRIVATE_SESSION,
-      IN_CHANNEL,
-      null,
-      "taken",
-    ],
-    [
-      "an owner in the channel",
-      "owner",
-      PRIVATE_SESSION,
-      WITH_OWNER,
-      null,
-      "taken",
-    ],
-    [
-      "an owner in the channel, the reason dropped",
-      "owner",
-      PRIVATE_SESSION,
-      WITH_OWNER,
-      "audit",
-      "taken",
-    ],
-    [
-      "an owner outside the channel",
-      "owner",
-      PRIVATE_SESSION,
-      IN_CHANNEL,
-      null,
-      "NOT_FOUND",
-    ],
-    [
-      "an owner outside the channel, with a reason",
-      "owner",
-      PRIVATE_SESSION,
-      IN_CHANNEL,
-      "audit",
-      "NOT_FOUND",
-    ],
-    [
-      "a member outside the channel",
-      "nonmember",
-      PRIVATE_SESSION,
-      IN_CHANNEL,
-      null,
-      "NOT_FOUND",
-    ],
-    [
-      "the requester who left",
-      "requester",
-      PRIVATE_SESSION,
-      IN_CHANNEL,
-      null,
-      "NOT_FOUND",
-    ],
-    [
-      "in the channel without the agent",
-      "outsider",
-      PRIVATE_SESSION,
-      IN_CHANNEL,
-      null,
-      "NOT_FOUND",
-    ],
-    [
-      "an owner, a session outside any channel (as before)",
-      "owner",
-      OPEN_SESSION,
-      IN_CHANNEL,
-      null,
-      "taken",
-    ],
-    [
-      "a member, a session outside any channel (as before)",
-      "member",
-      OPEN_SESSION,
-      IN_CHANNEL,
-      null,
-      "FORBIDDEN",
-    ],
-  ] as const)(
-    "%s",
-    async (_name, who, sessionId, inChannel, justification, expected) => {
-      const { service, taken } = takeovers(inChannel);
-      const outcome = await service
-        .takeOverSession(person(who), sessionId, justification)
-        .then(
-          () => "taken",
-          (error: unknown) =>
-            error instanceof SessionServiceError ? error.code : String(error),
-        );
-      expect(outcome).toBe(expected);
-      expect(taken).toEqual(
-        expected === "taken"
-          ? [
-              {
-                sessionId,
-                newRequesterId: USERS[who],
-                justification:
-                  sessionId === PRIVATE_SESSION ? null : justification,
-              },
-            ]
-          : [],
-      );
-    },
-  );
 });
 // 94S-2052, Architect: a channel no binding names is held private, and each
 // such decision leaves a warning to count them by.

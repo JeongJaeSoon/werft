@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import {
   type GitHubPullRequestOutcomeMetadata,
   OPEN_PULL_REQUEST_STAGES,
+  type OpenPullRequestRequest,
   PULL_REQUEST_OUTCOME_TITLE_MAX_LENGTH,
   type PullRequest,
   type PullRequestReceiptResult,
@@ -30,6 +31,7 @@ import {
 import {
   insertPrincipalReceipt,
   queueAchievementJudgment,
+  sessionFrozen,
 } from "../sessions/index.ts";
 
 type Row = typeof pullRequests.$inferSelect;
@@ -215,6 +217,20 @@ export async function findPullRequest(
   return row ? publicPullRequest(row) : null;
 }
 
+/**
+ * What to hold once `content` is asked for as well, or null when that changes
+ * nothing: the first content stays, but the last `base` named counts.
+ */
+function heldContent(
+  held: unknown,
+  content: OpenPullRequestRequest,
+): OpenPullRequestRequest | null {
+  if (held === null) return content;
+  const first = held as OpenPullRequestRequest;
+  const { base } = content;
+  return base === undefined || base === first.base ? null : { ...first, base };
+}
+
 type SavePullRequestInput = Parameters<PullRequestStore["savePullRequest"]>[0];
 
 /**
@@ -398,11 +414,11 @@ export function createPostgresPullRequests(db: Database): PullRequestStore {
                 details: { intent_refusal: intent.refusalCode },
               });
             }
-            // The first content stays.
-            if (intent.pullRequest === null) {
+            const next = heldContent(intent.pullRequest, content);
+            if (next !== null) {
               await tx
                 .update(pushIntents)
-                .set({ pullRequest: content, updatedAt: sql`now()` })
+                .set({ pullRequest: next, updatedAt: sql`now()` })
                 .where(eq(pushIntents.id, intent.id));
             }
             return await scheduled(intent.repositoryId, null, intent.id);
@@ -476,19 +492,49 @@ export function createPostgresPullRequests(db: Database): PullRequestStore {
             details: { push_request_id: later.id },
           });
         }
-        const keep = request.pullRequestIntent !== null;
+        const next = heldContent(request.pullRequestIntent, content);
+        // The claim read what was held and may be past the create.
+        if (next !== null && stage === "opening") {
+          return refused("base_differs", {
+            details: { push_request_id: request.id },
+          });
+        }
         const due = request.state === "pushed" && stage === null;
-        if (!keep || due) {
+        if (next !== null || due) {
           await tx
             .update(pushRequests)
             .set({
-              pullRequestIntent: request.pullRequestIntent ?? content,
+              pullRequestIntent: next ?? request.pullRequestIntent,
               ...(due ? { prState: "due", prNextAttemptAt: null } : {}),
             })
             .where(eq(pushRequests.id, request.id));
         }
         return await scheduled(request.repositoryId, request.id, intentId);
       });
+    },
+
+    async scheduleTarget(ownerId, sessionId, ref) {
+      const [table, id] =
+        ref.pushIntentId === undefined
+          ? [pushRequests, ref.pushRequestId]
+          : [pushIntents, ref.pushIntentId];
+      const [row] = await db
+        .select({
+          id: table.id,
+          sessionId: table.sessionId,
+          repositoryId: table.repositoryId,
+          targetBranch: table.targetBranch,
+        })
+        .from(table)
+        .where(
+          and(
+            eq(table.id, id.toLowerCase()),
+            eq(table.sessionId, sessionId),
+            eq(table.ownerId, ownerId),
+          ),
+        )
+        .limit(1);
+      return row ?? null;
     },
 
     async previewAgent(ownerId, sessionId) {
@@ -505,6 +551,31 @@ export function createPostgresPullRequests(db: Database): PullRequestStore {
         )
         .limit(1);
       return row?.agentId ?? null;
+    },
+
+    async isFrozenSession(ownerId, sessionId) {
+      const [row] = await db
+        .select({ id: sessions.id })
+        .from(sessions)
+        .where(
+          and(
+            eq(sessions.id, sessionId),
+            eq(sessions.ownerId, ownerId),
+            sessionFrozen(),
+          ),
+        )
+        .limit(1);
+      return row !== undefined;
+    },
+
+    async listPullRequestSources(ownerId, sessionId) {
+      const rows = await db
+        .select({ id: pushRequests.id })
+        .from(pushRequests)
+        .innerJoin(sessions, eq(sessions.id, pushRequests.sessionId))
+        .where(and(eq(sessions.id, sessionId), eq(sessions.ownerId, ownerId)))
+        .orderBy(asc(pushRequests.createdAt), asc(pushRequests.id));
+      return rows.map((row) => row.id);
     },
 
     async findSource(ownerId, sessionId, pushRequestId) {
@@ -591,11 +662,17 @@ export function createPostgresPullRequests(db: Database): PullRequestStore {
       return insertReceipt(db, input);
     },
 
-    recordStateChange({ url, ...input }) {
+    recordStateChange({ url, outcome, ...input }) {
       return db.transaction(async (tx) => {
         const receiptId = await insertReceipt(tx, input);
         // closed_at too: the refresher skips one closed over 30 days ago. The
         // lease too: a read that began before this change must not finish.
+        const changed = and(
+          eq(sessionOutcomes.sessionId, input.sessionId),
+          eq(sessionOutcomes.type, "github_pull_request"),
+          eq(sessionOutcomes.url, url),
+          ne(sessionOutcomes.state, "merged"),
+        );
         await tx
           .update(sessionOutcomes)
           .set({
@@ -604,14 +681,20 @@ export function createPostgresPullRequests(db: Database): PullRequestStore {
             leaseToken: null,
             leaseExpiresAt: null,
           })
-          .where(
-            and(
-              eq(sessionOutcomes.sessionId, input.sessionId),
-              eq(sessionOutcomes.type, "github_pull_request"),
-              eq(sessionOutcomes.url, url),
-              ne(sessionOutcomes.state, "merged"),
-            ),
-          );
+          .where(changed);
+        // A close is written at once, so the refresher sees no change and the
+        // judgment is queued here. A merge is left for its read: a merged row
+        // is never read again, and only that read fills it.
+        if (outcome === "closed") {
+          const moved = await tx
+            .update(sessionOutcomes)
+            .set({ state: "closed", stateChangedAt: new Date() })
+            .where(and(changed, eq(sessionOutcomes.state, "open")))
+            .returning({ id: sessionOutcomes.id });
+          if (moved.length > 0) {
+            await queueAchievementJudgment(tx, input.sessionId);
+          }
+        }
         return receiptId;
       });
     },

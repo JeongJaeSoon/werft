@@ -116,6 +116,14 @@ export type WorkerBinding = {
   // checkpoint of the new one has committed: `restore` is then null, and the
   // worker brings this one's workspace back where the volume holds none.
   workspaceRestore?: CheckpointRef;
+  // The volume's seal for `restore`, handed to this claim alone.
+  workspaceReuse?: {
+    // Every additional repository the session ever had.
+    heldRepositoryIds: string[];
+    nonce: string;
+    fingerprint: string;
+    instructionsCommit?: string;
+  };
   // `sessions.legacy_runtime_configs` as stored: the run configs the earlier
   // checkpoints were made under, before the session's model moved.
   // Unvalidated; the claim reads what still parses. Absent or null when it
@@ -239,13 +247,12 @@ export type ClaimInput = {
   // restarted is not bound to one that did not: where the volume is gone
   // that worker would clone anew and the uncommitted files would be lost.
   workspaceRestore?: true;
+  // The worker announced `workspace_reuse`: it may be handed a volume's seal.
+  workspaceReuse?: true;
   // The worker announced `remote_base_restore`. A session whose checkpoint
   // names a remote base is not bound to one that did not: that worker could
   // not open the bundles, which leave out what the remote has.
   remoteBaseRestore?: true;
-  // The worker announced `egress_start_bind`: its `egress_report` token waits
-  // for the worker's own bind, and no `/forward` question binds it.
-  egressStartBind?: true;
   // The worker announced `session_shell_environment`: its claim may carry the
   // public values of its repositories' configuration files.
   sessionEnvironment?: true;
@@ -502,7 +509,7 @@ export type DeliveredInput = {
   memoryAccess: MemoryAccess;
   /** The agent's instructions changed since the session's previous turn. */
   preface?: { agents_md: string | null };
-  /** The refusals of the parked turn this one carries on that stay in it. */
+  /** The calls that stay refused in this turn; none ends every refusal. */
   refusedCalls?: RefusedCall[] | undefined;
 };
 export type NextInputResult =
@@ -525,6 +532,11 @@ export type NextInputResult =
        * the worker stops its background work, captures, and goes or stays.
        */
       stopBackground?: true;
+      /**
+       * With `stopBackground`: a turn does wait, and a new worker is to take
+       * it. One that stays, its capture failed, is handed it at its next poll.
+       */
+      workerChange?: true;
       /**
        * A seat handover is asked of the attempt's launch, and another
        * transaction held the launch row: nothing was read of the ask and
@@ -917,6 +929,8 @@ export interface WorkerUnitOfWork {
     input: ProviderUsageInput,
   ): Promise<ProviderUsageResult>;
   nextInputAtomic(input: NextInputInput): Promise<NextInputResult>;
+  // The repositories' `start` lines a resume runs again.
+  startCommands?(sessionId: string): Promise<readonly string[]>;
   // Whether nextInputAtomic would now answer anything but "nothing yet",
   // read without a lock for a poll that is waiting. Nothing is handed out on
   // it: true only sends the poll back to the fenced read. So it errs towards

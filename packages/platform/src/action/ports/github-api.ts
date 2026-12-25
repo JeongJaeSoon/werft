@@ -55,6 +55,19 @@ export type GitHubPullRequestFile = {
   patch: string | null;
 };
 
+/** A submitted review of a pull request, without what it says. */
+export type GitHubPullRequestReview = {
+  id: number;
+  /** Null when GitHub no longer has the account. */
+  author: { login: string; isBot: boolean } | null;
+  /** GitHub's word for it: `APPROVED`, `CHANGES_REQUESTED`, `COMMENTED`, `DISMISSED`. */
+  state: string;
+  submittedAt: Date;
+};
+
+/** What a person may do in a repository, by every way they were given it. */
+export type GitHubRepositoryPermission = "admin" | "write" | "read" | "none";
+
 /** One job of a workflow run. */
 export type GitHubWorkflowJob = {
   id: number;
@@ -81,6 +94,8 @@ export interface GitHubApi {
   getBranchHead(
     branch: string,
   ): Promise<{ commitSha: string; treeSha: string }>;
+  /** Whether the repository has a branch of exactly this name. */
+  hasBranch(branch: string): Promise<boolean>;
   /** One level of a tree, never recursive. `truncated`: GitHub cut the list. */
   readTree(
     treeSha: string,
@@ -147,6 +162,20 @@ export interface GitHubApi {
     page: number,
   ): Promise<{ files: GitHubPullRequestFile[] }>;
   /**
+   * One page (from 1) of the pull request's reviews, oldest first, and
+   * whether GitHub may hold more. A review still being written is left out.
+   * One request, never retried or held back for a rate limit.
+   */
+  listPullRequestReviews(
+    number: number,
+    page: number,
+  ): Promise<{ reviews: GitHubPullRequestReview[]; more: boolean }>;
+  /**
+   * The highest permission `login` has in the repository. GitHub names the
+   * maintain role `write` and the triage role `read`. One request, as above.
+   */
+  getRepositoryPermission(login: string): Promise<GitHubRepositoryPermission>;
+  /**
    * Reads the pull request's body and writes back what `edit` makes of it,
    * with `title` in the same write when one is given. When `edit` answers
    * null nothing is written, the title included.
@@ -160,12 +189,14 @@ export interface GitHubApi {
    * Squash-merges it on `sha`, which GitHub checks against the head, with
    * rule bypass off. No auto-merge, no other method. A 400 or 405 (not
    * mergeable now) is GitHubCallError with that status. `already` is a pull
-   * request GitHub found merged before this call did anything.
+   * request GitHub found merged before this call did anything. `queued` is
+   * one it did not merge but may yet.
    */
   mergePullRequest(input: { number: number; sha: string }): Promise<{
     merged: boolean;
     sha: string | null;
     already?: boolean;
+    queued?: boolean;
   }>;
   /** Closes or reopens it; answers the pull request as GitHub left it. */
   setPullRequestState(
@@ -177,11 +208,16 @@ export interface GitHubApi {
     marker: string,
     body: string,
   ): Promise<ForgeComment>;
-  /** `ref` is sent as `refs/heads/<ref>`. Null when GitHub names no run. */
+  /**
+   * `ref` is sent as `refs/heads/<ref>`. Null when GitHub names no run. A
+   * write waits its turn: one whose turn comes after `sendBefore` (epoch
+   * milliseconds) is not sent, and fails as an `unsent` GitHubCallError.
+   */
   dispatchWorkflow(input: {
     workflow: string;
     ref: string;
     inputs: Readonly<Record<string, string>>;
+    sendBefore: number;
   }): Promise<{ id: number; html_url: string } | null>;
   getWorkflowRun(runId: number): Promise<GitHubWorkflowRun>;
   /**
@@ -203,7 +239,12 @@ export interface GitHubApi {
   ): Promise<ReadableStream<Uint8Array>>;
   /** Needs `checks: read` and `actions: read`; `perPage` runs of each list. */
   getCommitCi(sha: string, perPage: number): Promise<GitHubCommitCi>;
-  rerunWorkflow(runId: number, failedOnly: boolean): Promise<void>;
+  /** `sendBefore` as for a dispatch. */
+  rerunWorkflow(
+    runId: number,
+    failedOnly: boolean,
+    sendBefore: number,
+  ): Promise<void>;
   /** Always on `commitId`: GitHub files the review on that commit. */
   submitReview(input: {
     number: number;

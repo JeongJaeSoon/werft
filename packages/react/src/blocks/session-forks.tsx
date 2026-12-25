@@ -172,12 +172,7 @@ const ROW =
  * The top of the details tab: the session it was forked from and the ones
  * forked from it, a row each.
  */
-export function SessionForkGroup({
-  session,
-}: {
-  readonly session: ForkLinks &
-    Pick<SessionDetailData, "private_channels_pending">;
-}) {
+export function SessionForkGroup({ session }: { readonly session: ForkLinks }) {
   const { t, locale } = useBlockText();
   const { renderLink } = useWerft();
   const fromHeading = useId();
@@ -278,9 +273,6 @@ export function SessionForkGroup({
               </li>
             ))}
           </ul>
-          {session.private_channels_pending ? (
-            <Text variant="meta">{t("session.fork.pending")}</Text>
-          ) : null}
         </section>
       ) : null}
     </div>

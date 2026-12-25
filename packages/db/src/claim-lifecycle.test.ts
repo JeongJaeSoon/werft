@@ -12,7 +12,7 @@ import {
   type SchedulerLogger,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { and, eq, sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import {
   createPostgresSchedulerStore,
@@ -30,11 +30,9 @@ import {
   workspaces,
 } from "./schema.ts";
 import { enqueueWithin } from "./sessions/enqueue.ts";
-import { takeOverSession } from "./sessions/takeover-marks.ts";
 import { fixtureAgent } from "./testing/fixture-agent.ts";
 import { fixtureTeam } from "./testing/fixture-team.ts";
 import { insertUnreservedLaunch } from "./testing/launches.ts";
-import { idOf, person } from "./testing/people.ts";
 import {
   releaseSpecColumns,
   sessionPinColumns,
@@ -716,78 +714,25 @@ describe("claim lifecycle", () => {
     }
   });
 
-  // What an earlier build copied at accept stays on an open session until it
-  // closes. Each of these was a refusal or a 503 wait before user variables
-  // were retired; now the claim and its retry bind without the values.
-  // The gateway drops `user_env` before the claim reaches here
-  // (worker-gateway-user-env.test.ts), so a worker of any release claims as
-  // one that announced nothing.
-  test("a session that holds a copied value is claimed without it, whatever the copy holds", async () => {
-    const day = 24 * 60 * 60 * 1000;
-    const snapshot = (
-      entries: Record<string, unknown>[],
-      capturedAt = new Date(),
-    ) => ({ entries, skipped: [], captured_at: capturedAt.toISOString() });
-    const plain = (name: string, value: string) => ({
-      name,
-      scope: "agent",
-      kind: "plain",
-      version: 1,
-      value,
-    });
-    const value = `FAKE-SECRET-${crypto.randomUUID()}`;
-    const copies = {
-      plain: snapshot([plain("REGION", value)]),
-      reservedName: snapshot([plain("PATH", value)]),
-      pastRetention: snapshot(
-        [plain("REGION", value)],
-        new Date(Date.now() - 30 * day - 60_000),
-      ),
-      tooLarge: snapshot([plain("REGION", value.padEnd(128 * 1024 + 1, "x"))]),
-      unreadable: { entries: [{ name: "REGION", value }] },
-    };
-    for (const [shape, envStart] of Object.entries(copies)) {
-      const backend = new NonceHoldingBackend();
-      const sessionId = await queuedSession();
-      await db
-        .update(sessions)
-        .set({ envStart })
-        .where(eq(sessions.id, sessionId));
-      const [ref] = (await pass(backend)).launched;
-      if (!ref) throw new Error("nothing launched");
-      const nonce = backend.nonceOf(ref);
-
-      const first = await claim(ref, nonce);
-      const retry = await claim(ref, nonce);
-      expect([shape, first.outcome, retry.outcome]).toEqual([
-        shape,
-        "claimed",
-        "replayed",
-      ]);
-      expect(JSON.stringify([first, retry])).not.toContain(value);
-      const [row] = await db
-        .select({ status: sessions.status, envStart: sessions.envStart })
-        .from(sessions)
-        .where(eq(sessions.id, sessionId));
-      expect([shape, row?.status]).not.toEqual([shape, "failed"]);
-      // Left where it was, for the close and the purge to clear.
-      expect(row?.envStart).toEqual(envStart);
-      const queued = await db
-        .select({ status: turns.status })
-        .from(turns)
-        .where(eq(turns.sessionId, sessionId));
-      expect(queued.map((turn) => turn.status)).not.toContain("failed");
-      const refusals = await db
-        .select({ id: receipts.id })
-        .from(receipts)
-        .where(
-          and(
-            eq(receipts.operation, "reject_session_env"),
-            sql`${receipts.targetRef}->>'session_id' = ${sessionId}`,
-          ),
-        );
-      expect([shape, refusals]).toEqual([shape, []]);
-    }
+  test("a session that pinned only bare extension names is claimed by a worker that announced nothing", async () => {
+    const backend = new NonceHoldingBackend();
+    const sessionId = await queuedSession();
+    await db
+      .update(sessions)
+      .set({
+        extensions: [
+          {
+            bundle_id: crypto.randomUUID(),
+            name: "skill",
+            digest: "0".repeat(64),
+            scope: "agent",
+          },
+        ],
+      })
+      .where(eq(sessions.id, sessionId));
+    const [ref] = (await pass(backend)).launched;
+    if (!ref) throw new Error("nothing launched");
+    expect((await claim(ref, backend.nonceOf(ref))).outcome).toBe("claimed");
   });
 });
 
@@ -885,30 +830,18 @@ describe("an unclaimed exit", () => {
   test("whose takeover mark is cleared between the give-back teardown and the rebuild is built again as the same launch and claimed, with no failure counted and no LAUNCH_FAILED", async () => {
     const backend = new NonceHoldingBackend();
     const { sessionId, receiptId, ref } = await launched(backend);
-    const workspaceId = crypto.randomUUID();
-    await db
-      .insert(workspaces)
-      .values({ id: workspaceId, slug: `ws-${workspaceId}`, name: "ws" });
-    const manager = await person(db, workspaceId, "admin");
-    await db
-      .update(sessions)
-      .set({ workspaceId, takeoverRequiredAt: new Date() })
-      .where(eq(sessions.id, sessionId));
+    await markTakeover(sessionId, new Date());
     expect((await claim(ref, backend.nonceOf(ref))).outcome).toBe("no_session");
     backend.exit(ref);
-    let takeover: string | undefined;
+    let cleared = false;
     backend.onTerminated = async () => {
       backend.onTerminated = undefined;
-      takeover = await takeOverSession(db, {
-        sessionId,
-        ownerId: "owner-a",
-        workspaceId,
-        newRequesterId: idOf(manager),
-      });
+      await markTakeover(sessionId, null);
+      cleared = true;
     };
 
     const exited = await pass(backend, ONE_FAILURE);
-    expect(takeover).toBe("taken_over");
+    expect(cleared).toBe(true);
     expect(exited.reensured).toEqual([ref]);
     expect(exited.launchesAwaitingTakeover).toEqual([]);
     expect(exited.launchesQuarantined).toEqual([]);

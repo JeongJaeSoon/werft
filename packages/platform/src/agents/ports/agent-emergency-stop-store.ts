@@ -21,6 +21,15 @@ export type ReenableAgentResult =
 
 export interface AgentEmergencyStopStore {
   /**
+   * What a stop would stop now: the agent's sessions that have not ended,
+   * and its session and conversation turns under way. Null for an agent the
+   * workspace does not have.
+   */
+  preview(input: {
+    workspaceId: string;
+    agentId: string;
+  }): Promise<{ openSessions: number; runningTurns: number } | null>;
+  /**
    * In one transaction, with the acting person's right read again: the
    * agent is `paused` with who stopped it, when and why, each of its open
    * sessions is stopped, the approvals and questions they wait on are

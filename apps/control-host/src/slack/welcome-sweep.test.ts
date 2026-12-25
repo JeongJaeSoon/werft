@@ -147,7 +147,7 @@ function sweepOver(
         return "enqueued";
       },
     },
-    members: { fill: () => {}, idle: async () => {} },
+    members: { fill: async () => {}, idle: async () => {} },
     apiUrl: "http://slack.invalid",
     logger: loggerOf().logger,
     turn,

@@ -7,6 +7,7 @@ import {
   CSRF_HEADER_VALUE,
   personalMcpReviewResponseSchema,
   REQUEST_BODY_MAX_BYTES,
+  renameWorkspaceResponseSchema,
   slackGuestResponseSchema,
   webFetchPreflightResponseSchema,
   webSearchResponseSchema,
@@ -15,14 +16,17 @@ import {
   type AuditChatTextSettingStore,
   type AuditRetentionStore,
   type AuthorizationPolicy,
+  type ChannelReadingSettingStore,
   createAuthorizationPolicy,
   type DecisionLog,
+  guestUse,
   type PersonalMcpReviewSettingStore,
   type Principal,
   type PublicWebReadSettingStore,
   type SlackGuestSettingStore,
   type WebFetchPreflightSettingStore,
   type WebSearchSettingStore,
+  type WorkspaceNameStore,
 } from "@werft-ai/platform";
 import { fakeWebSessions } from "../../../testing/web-session.ts";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
@@ -139,6 +143,14 @@ const publicWebRead: PublicWebReadSettingStore = {
   },
 };
 
+const channelReadingWrites: unknown[] = [];
+const channelReading: ChannelReadingSettingStore = {
+  async setChannelReading({ workspaceId, setting }) {
+    channelReadingWrites.push({ workspaceId, setting });
+    return PUBLIC_WEB_READ_RECEIPT;
+  },
+};
+
 const reviewAll = new Map<string, boolean>([[WORKSPACE, false]]);
 const reviewWrites: { principal: Principal; actorUserId: string }[] = [];
 const REVIEW_RECEIPT = "019a0000-0000-7000-8000-00000000f002";
@@ -159,11 +171,29 @@ const personalMcpReview: PersonalMcpReviewSettingStore = {
   },
 };
 
+const names = new Map<string, string>();
+const RENAME_RECEIPT = "019a0000-0000-7000-8000-00000000f004";
+const workspaceName: WorkspaceNameStore = {
+  async rename({ workspaceId, name, expectedName }) {
+    if (storageDown) {
+      throw Object.assign(new Error("connection refused"), {
+        code: "ECONNREFUSED",
+      });
+    }
+    const now = names.get(workspaceId);
+    if (now === undefined) return { outcome: "not_found" };
+    if (now !== expectedName) return { outcome: "stale" };
+    names.set(workspaceId, name);
+    return { outcome: "renamed", receiptId: RENAME_RECEIPT };
+  },
+};
+
 const app = createApiApp({
   identity,
   keyStore,
   registerRoutes: (router) =>
     registerWorkspaceRoutes(router, {
+      workspaceName,
       authorization: createAuthorizationPolicy({
         identity: adminIsPrimaryOwner,
         decisions,
@@ -174,6 +204,7 @@ const app = createApiApp({
       webFetchPreflight,
       webSearch,
       publicWebRead,
+      channelReading,
       personalMcpReview,
     }),
 });
@@ -359,27 +390,55 @@ function setSlackGuest(
   });
 }
 
-test("an admin turns Slack guests on and off, and each change is recorded", async () => {
-  for (const [role, enabled] of [
-    ["admin", true],
-    ["admin", false],
-  ] as const) {
-    recorded.length = 0;
-    const response = await setSlackGuest(cookieFor(role), {
-      slack_guest_enabled: enabled,
-    });
-    expect(response.status, role).toBe(200);
-    expect(slackGuestResponseSchema.parse(await response.json())).toEqual({
-      slack_guest_enabled: enabled,
-    });
-    expect(guests.get(WORKSPACE)).toBe(enabled);
-    expect(recorded).toEqual([
-      expect.objectContaining({
-        action: "workspace.manage",
-        resource: { kind: "workspace", id: WORKSPACE, owner_scope: WORKSPACE },
-      }),
-    ]);
+test("with guest use open, an admin turns Slack guests on and off, and each change is recorded", async () => {
+  guestUse.open = true;
+  try {
+    for (const enabled of [true, false]) {
+      recorded.length = 0;
+      const response = await setSlackGuest(cookieFor("admin"), {
+        slack_guest_enabled: enabled,
+      });
+      expect(response.status).toBe(200);
+      expect(slackGuestResponseSchema.parse(await response.json())).toEqual({
+        slack_guest_enabled: enabled,
+      });
+      expect(guests.get(WORKSPACE)).toBe(enabled);
+      expect(recorded).toEqual([
+        expect.objectContaining({
+          action: "workspace.manage",
+          resource: {
+            kind: "workspace",
+            id: WORKSPACE,
+            owner_scope: WORKSPACE,
+          },
+        }),
+      ]);
+    }
+  } finally {
+    guestUse.open = false;
   }
+});
+
+test("turning Slack guests on is refused with the reason, and what is stored stays", async () => {
+  for (const stored of [true, false]) {
+    guests.set(WORKSPACE, stored);
+    const response = await setSlackGuest(cookieFor("admin"), {
+      slack_guest_enabled: true,
+    });
+    expect(response.status).toBe(422);
+    expect(
+      apiErrorResponseSchema.parse(await response.json()).error,
+    ).toMatchObject({
+      code: "UNSUPPORTED_CAPABILITY",
+      message:
+        "Slack guests cannot use agents in this version, so the setting cannot be turned on",
+    });
+    expect(guests.get(WORKSPACE)).toBe(stored);
+  }
+  const off = await setSlackGuest(cookieFor("admin"), {
+    slack_guest_enabled: false,
+  });
+  expect(off.status).toBe(200);
 });
 
 test("a member is refused for the role before the body is read", async () => {
@@ -414,7 +473,7 @@ test("the Slack guest setting takes a boolean and nothing else", async () => {
 });
 
 test("the Slack guest setting needs a session and a workspace that is the caller's", async () => {
-  const body = { slack_guest_enabled: true };
+  const body = { slack_guest_enabled: false };
   expect((await setSlackGuest(null, body)).status).toBe(401);
   expect(
     (await setSlackGuest(cookieFor("admin"), body, OTHER_WORKSPACE)).status,
@@ -736,6 +795,55 @@ test("public web read takes one boolean, from a session, for the caller's worksp
   expect(publicWebReadWrites).toEqual([]);
 });
 
+test("[보안] only an admin sets how the workspace's agents read Slack channels, within its bounds", async () => {
+  channelReadingWrites.length = 0;
+  const setting = {
+    channel_history_days: 14,
+    channel_history_posts: 100,
+    channel_search: false,
+  };
+  const set = async (
+    role: "admin" | "member" | null,
+    body: unknown,
+    workspaceId = WORKSPACE,
+  ) => {
+    const response = await app.request(
+      `/v1/workspaces/${workspaceId}/channel-reading`,
+      {
+        method: "POST",
+        headers: {
+          ...(role === null ? {} : { Cookie: cookieFor(role) }),
+          [CSRF_HEADER_NAME]: CSRF_HEADER_VALUE,
+          "Content-Type": "application/json",
+        },
+        body: typeof body === "string" ? body : JSON.stringify(body),
+      },
+    );
+    return response;
+  };
+  const refusals = [
+    // Refused before the body is read.
+    await set("member", "not json"),
+    await set(null, setting),
+    await set("admin", setting, OTHER_WORKSPACE),
+    await set("admin", { ...setting, channel_history_days: 0 }),
+    await set("admin", { ...setting, channel_history_posts: 101 }),
+    await set("admin", { channel_history_days: 14 }),
+    await set("admin", `{"a":"${" ".repeat(REQUEST_BODY_MAX_BYTES)}"}`),
+  ];
+  expect(refusals.map(({ status }) => status)).toEqual([
+    403, 401, 404, 400, 400, 400, 413,
+  ]);
+  expect(channelReadingWrites).toEqual([]);
+
+  const saved = await set("admin", setting);
+  expect(await saved.json()).toEqual({
+    ...setting,
+    receipt_id: PUBLIC_WEB_READ_RECEIPT,
+  });
+  expect(channelReadingWrites).toEqual([{ workspaceId: WORKSPACE, setting }]);
+});
+
 function setPersonalMcpReview(
   auth: { cookie: string } | { key: true } | null,
   body: unknown,
@@ -816,12 +924,14 @@ test("an API key is refused the review switch even by a policy that allows it, s
     registerRoutes: (router) =>
       registerWorkspaceRoutes(router, {
         authorization: allowing,
+        workspaceName,
         retention,
         auditSlackText,
         slackGuests,
         webFetchPreflight,
         webSearch,
         publicWebRead,
+        channelReading,
         personalMcpReview,
       }),
   });
@@ -894,6 +1004,106 @@ test("the review switch needs a session and a workspace that is the caller's", a
   } finally {
     storageDown = false;
   }
+});
+
+function rename(
+  auth: { cookie: string } | { key: true } | null,
+  body: unknown,
+  workspaceId = WORKSPACE,
+) {
+  return app.request(`/v1/workspaces/${workspaceId}`, {
+    method: "PATCH",
+    headers: {
+      ...(auth !== null && "cookie" in auth ? { Cookie: auth.cookie } : {}),
+      ...(auth !== null && "key" in auth
+        ? { Authorization: `Bearer ${key.plaintext}` }
+        : {}),
+      [CSRF_HEADER_NAME]: CSRF_HEADER_VALUE,
+      "Content-Type": "application/json",
+    },
+    body: typeof body === "string" ? body : JSON.stringify(body),
+  });
+}
+
+test("an admin renames the workspace from the name they read; the ends are trimmed", async () => {
+  names.set(WORKSPACE, "Acme");
+  const auth = { cookie: cookieFor("admin") };
+  const response = await rename(auth, {
+    name: `  ${"가".repeat(120)} `,
+    expected_name: "Acme",
+  });
+  expect(response.status).toBe(200);
+  expect(renameWorkspaceResponseSchema.parse(await response.json())).toEqual({
+    name: "가".repeat(120),
+    receipt_id: RENAME_RECEIPT,
+  });
+  expect(names.get(WORKSPACE)).toBe("가".repeat(120));
+
+  const late = await rename(auth, { name: "Mine", expected_name: "Acme" });
+  expect(late.status).toBe(412);
+  expect(await errorCode(late)).toBe("VERSION_MISMATCH");
+  expect(names.get(WORKSPACE)).toBe("가".repeat(120));
+});
+
+test("a member, an API key, nobody and another workspace's admin rename nothing", async () => {
+  names.set(WORKSPACE, "Acme");
+  const body = { name: "New", expected_name: "Acme" };
+  for (const refused of [body, "not json"]) {
+    expect(
+      (await rename({ cookie: cookieFor("member") }, refused)).status,
+    ).toBe(403);
+    expect((await rename({ key: true }, refused)).status).toBe(403);
+    expect((await rename(null, refused)).status).toBe(401);
+    expect(
+      (
+        await rename(
+          { cookie: cookieFor("admin", { workspaceId: OTHER_WORKSPACE }) },
+          refused,
+        )
+      ).status,
+    ).toBe(404);
+  }
+  // Gone, or no longer an admin, by the time the write runs.
+  names.delete(WORKSPACE);
+  expect((await rename({ cookie: cookieFor("admin") }, body)).status).toBe(404);
+  names.set(WORKSPACE, "Acme");
+  storageDown = true;
+  try {
+    expect((await rename({ cookie: cookieFor("admin") }, body)).status).toBe(
+      503,
+    );
+  } finally {
+    storageDown = false;
+  }
+  expect(names.get(WORKSPACE)).toBe("Acme");
+});
+
+test("a name that cannot be shown as written, or without the name it replaces, is refused", async () => {
+  names.set(WORKSPACE, "Acme");
+  const auth = { cookie: cookieFor("admin") };
+  for (const name of [
+    "",
+    "   ",
+    "a".repeat(121),
+    "Acme\nadmin",
+    "Acme\u0007",
+    "Acme \u202Enimda",
+    "Ac\u200Bme",
+    "\u3164",
+  ]) {
+    const response = await rename(auth, { name, expected_name: "Acme" });
+    expect(response.status, JSON.stringify(name)).toBe(400);
+  }
+  expect((await rename(auth, { name: "New" })).status).toBe(400);
+  expect(
+    (
+      await rename(
+        auth,
+        `{"name":"New",${" ".repeat(REQUEST_BODY_MAX_BYTES)}"expected_name":"Acme"}`,
+      )
+    ).status,
+  ).toBe(413);
+  expect(names.get(WORKSPACE)).toBe("Acme");
 });
 
 function setAgentAccess(

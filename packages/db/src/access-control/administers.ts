@@ -7,6 +7,7 @@ import {
   isNotNull,
   isNull,
   ne,
+  not,
   or,
   type SQL,
   type SQLWrapper,
@@ -224,7 +225,8 @@ export function ownerlessNow(db: Database) {
 const managerRow = alias(memberships, "manager_membership");
 const publishedAgent = alias(agents, "published_agent");
 
-function workspaceManager(
+/** `userId` is an admin of `workspaceId`. */
+export function workspaceManager(
   db: Database,
   workspaceId: string | SQLWrapper,
   userId: string | SQLWrapper,
@@ -337,7 +339,7 @@ const usageMember = alias(memberTeamMembers, "usage_member");
 export function agentUsable(
   db: Database,
   workspaceId: string | SQLWrapper,
-  who: { userId: string | null; keyAgentId: string | null },
+  who: { userId: string | SQLWrapper | null; keyAgentId: string | null },
   agentId: string | SQLWrapper,
 ): SQL {
   const closed = exists(
@@ -357,8 +359,12 @@ export function agentUsable(
   if (who.keyAgentId !== null && UUID.test(who.keyAgentId)) {
     branches.push(sql`${agentId} = ${who.keyAgentId.toLowerCase()}::uuid`);
   }
-  if (who.userId !== null && UUID.test(who.userId)) {
-    const userId = who.userId.toLowerCase();
+  if (
+    who.userId !== null &&
+    (typeof who.userId !== "string" || UUID.test(who.userId))
+  ) {
+    const userId =
+      typeof who.userId === "string" ? who.userId.toLowerCase() : who.userId;
     const listed = exists(
       db
         .select({ one: sql`1` })
@@ -393,47 +399,38 @@ export function agentUsable(
   return or(...branches) as SQL;
 }
 
-/**
- * `agentUsable` for someone who is also inside the agent: what hides an
- * agent's name and filter from a session reader. A key bound to the agent is
- * inside it.
- */
-export function agentReachable(
-  db: Database,
-  workspaceId: string | SQLWrapper,
-  who: { userId: string | null; keyAgentId: string | null },
-  agentId: string | SQLWrapper,
-): SQL {
-  const inside: SQL[] = [];
-  if (who.keyAgentId !== null && UUID.test(who.keyAgentId)) {
-    inside.push(sql`${agentId} = ${who.keyAgentId.toLowerCase()}::uuid`);
-  }
-  if (who.userId !== null && UUID.test(who.userId)) {
-    inside.push(
-      insideAgent(db, workspaceId, who.userId.toLowerCase(), agentId),
-    );
-  }
-  if (inside.length === 0) return sql`false`;
-  return and(agentUsable(db, workspaceId, who, agentId), or(...inside)) as SQL;
-}
-
 const heldAgent = alias(agents, "held_agent");
 const heldTeam = alias(memberTeams, "held_team");
 
+/** Who a name is for: a session's viewer is one. */
+export type NameReader = {
+  userId: string | null;
+  keyAgentId?: string | null | undefined;
+  /** Set for a person held to the workspace's Slack guest setting. */
+  guest?: unknown;
+};
+
 /**
- * Whether a session's reader sees its agent by name: `agentReachable`, or a
- * live member reading a session of an agent the holding team of migration
- * 0243 still holds. Those sessions reach every member (session-shares.ts), so
- * their agent's name goes with them; the agent's own page stays closed.
+ * The one answer to "is this agent named to `who`", its id included: every
+ * read that lists sessions, usage or requests by agent asks it. A person is
+ * told of the agents they may use (`agentUsable`; a guest, of those they are
+ * inside), and of one the holding team of migration 0243 still holds, whose
+ * sessions reach every member (session-shares.ts) though its own page stays
+ * closed. A key no person stands behind is told of its own agent alone.
  */
 export function agentNamedInSession(
   db: Database,
   workspaceId: string | SQLWrapper,
-  who: { userId: string | null; keyAgentId: string | null },
+  who: NameReader,
   agentId: string | SQLWrapper,
 ): SQL {
-  const reachable = agentReachable(db, workspaceId, who, agentId);
-  if (who.userId === null || !UUID.test(who.userId)) return reachable;
+  const keyAgentId = who.keyAgentId ?? null;
+  const own =
+    keyAgentId !== null && UUID.test(keyAgentId)
+      ? sql`${agentId} = ${keyAgentId.toLowerCase()}::uuid`
+      : sql`false`;
+  if (who.userId === null || !UUID.test(who.userId)) return own;
+  const userId = who.userId.toLowerCase();
   const held = exists(
     db
       .select({ one: sql`1` })
@@ -444,9 +441,55 @@ export function agentNamedInSession(
       ),
   );
   return or(
-    reachable,
-    and(held, liveMember(db, workspaceId, who.userId.toLowerCase())),
+    own,
+    and(
+      liveMember(db, workspaceId, userId),
+      or(
+        who.guest === undefined
+          ? agentUsable(db, workspaceId, { userId, keyAgentId }, agentId)
+          : insideAgent(db, workspaceId, userId, agentId),
+        held,
+      ),
+    ),
   ) as SQL;
+}
+
+/** Those of `listed` that `who` is told by name; a null is no agent. */
+export async function agentsNamedInSessions(
+  db: Database,
+  who: NameReader,
+  listed: readonly (string | null)[],
+): Promise<Set<string>> {
+  const agentIds = [...new Set(listed.filter((id) => id !== null))];
+  if (agentIds.length === 0) return new Set();
+  const rows = await db
+    .select({ id: agents.id })
+    .from(agents)
+    .where(
+      and(
+        inArray(agents.id, agentIds),
+        agentNamedInSession(db, agents.workspaceId, who, agents.id),
+      ),
+    );
+  return new Set(rows.map((row) => row.id));
+}
+
+/** The workspace's agents `who` is not told of by name. */
+export async function agentsHiddenFrom(
+  db: Database,
+  workspaceId: string,
+  who: NameReader,
+): Promise<string[]> {
+  const rows = await db
+    .select({ id: agents.id })
+    .from(agents)
+    .where(
+      and(
+        eq(agents.workspaceId, workspaceId),
+        not(agentNamedInSession(db, workspaceId, who, agents.id)),
+      ),
+    );
+  return rows.map((row) => row.id);
 }
 
 /** True while `userId` is an enabled member of `workspaceId`: a disabled member administers nothing. */

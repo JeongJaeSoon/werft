@@ -5,6 +5,7 @@ import {
   apiErrorResponseSchema,
   CSRF_HEADER_NAME,
   CSRF_HEADER_VALUE,
+  type RoutineLocalTime,
   requestBodyInvalidDetailsSchema,
   WEB_SESSION_COOKIE_NAME,
 } from "@werft-ai/contracts";
@@ -182,7 +183,8 @@ function app(
         getTurn: async () => null,
         getReceipt: async () => null,
         auditHiddenTitles: async () => null,
-        auditDeletedTexts: async () => new Map(),
+        auditStoredTexts: async () => new Map(),
+        auditToolCalls: async () => new Map(),
         auditAnsweredInSlack: async () => new Map(),
         hiddenAgentRefs: async () => ({
           agentIds: new Set<string>(),
@@ -718,6 +720,50 @@ describe("GET /v1/sessions validation", () => {
       { limit: 50, relation: "shared", q: "Fix" },
       { relation: "administered", q: "abc" },
     ]);
+  });
+
+  test("counts by agent answers the rows as they were read, and refuses another split", async () => {
+    const seen: unknown[] = [];
+    const counted = {
+      counts: {
+        queued: 0,
+        running: 1,
+        needs_input: 0,
+        idle: 0,
+        failed: 0,
+        stopped: 0,
+        cut_off: 0,
+      },
+      agents: [
+        {
+          agent: null,
+          agent_hidden: true,
+          sessions: { running: 1, needs_input: 0, idle: 0 },
+        },
+      ],
+      total: 1,
+    };
+    const reader = app(
+      {
+        countSessions: async (_owner, query) => {
+          seen.push(query);
+          return counted;
+        },
+      },
+      undefined,
+      allowing,
+    );
+    const headers = { Authorization: bearerFor("owner-a") };
+    const response = await reader.request("/v1/sessions/counts?by=agent", {
+      headers,
+    });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual(counted);
+    expect(seen).toEqual([{ by: "agent" }]);
+    expect(
+      (await reader.request("/v1/sessions/counts?by=model", { headers }))
+        .status,
+    ).toBe(400);
   });
 
   test("counts take agent_id as the list does and refuse one that is not an id", async () => {
@@ -1594,7 +1640,8 @@ describe("POST /v1/sessions/{id}/recovery-decisions validation", () => {
         getTurn: async () => null,
         getReceipt: async () => null,
         auditHiddenTitles: async () => null,
-        auditDeletedTexts: async () => new Map(),
+        auditStoredTexts: async () => new Map(),
+        auditToolCalls: async () => new Map(),
         auditAnsweredInSlack: async () => new Map(),
         hiddenAgentRefs: async () => ({
           agentIds: new Set<string>(),
@@ -1914,7 +1961,17 @@ describe("session titles (94S-804)", () => {
       agentId: crypto.randomUUID(),
       name: "Weekly report",
       scheduleText: "Weekly on Wed at 14:00 (Asia/Seoul)",
+      schedule: {
+        kind: "weekly" as const,
+        days: [3],
+        time: "14:00" as RoutineLocalTime,
+      },
+      timeZone: "Asia/Seoul",
       deleted: false,
+    };
+    const schedule = {
+      schedule: routine.schedule,
+      time_zone: routine.timeZone,
     };
     const readable = {
       id: routine.id,
@@ -1954,8 +2011,13 @@ describe("session titles (94S-804)", () => {
       const list = await api.request("/v1/sessions", { headers });
       expect(list.status).toBe(200);
       const page = (await list.json()) as {
-        items: Array<{ routine_source: unknown }>;
+        items: Array<{ routine_source: unknown; routine_schedule?: unknown }>;
       };
+      expect(page.items.map((item) => item.routine_schedule)).toEqual([
+        canRead ? schedule : undefined,
+        undefined,
+        undefined,
+      ]);
       expect(page.items.map((item) => item.routine_source)).toEqual([
         expected,
         withheld,

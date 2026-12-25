@@ -134,7 +134,6 @@ function Sessions({
       const key = sessionWaitMessage(reason);
       return key && t(key);
     },
-    cutOff: t("session.status.ownershipLost"),
     admissionAxis: t("sessions.column.admission"),
     runtime: t("sessions.column.runtime"),
     lastEvent: t("sessions.column.lastEvent"),

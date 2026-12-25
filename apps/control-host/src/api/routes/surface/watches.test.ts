@@ -1,0 +1,238 @@
+import { describe, expect, test } from "bun:test";
+import {
+  type AgentId,
+  CSRF_HEADER_NAME,
+  CSRF_HEADER_VALUE,
+  type SessionId,
+  type WaitId,
+} from "@werft-ai/contracts";
+import {
+  cancelWaitResponseSchema,
+  listWatchesResponseSchema,
+  type WaitItem,
+} from "@werft-ai/contracts/watches-api";
+import {
+  InvalidCursorError,
+  SessionServiceError,
+  type StoppedWaitService,
+  type WatchService,
+} from "@werft-ai/platform";
+import { fakeWebSessions } from "../../../testing/web-session.ts";
+import type { HiddenAgentRefs } from "../../agent-refs.ts";
+import { recordRouteErrors } from "../../route-error-coverage.ts";
+import { registerWatchRoutes } from "./watches.ts";
+
+const createApiApp = recordRouteErrors("routes/surface/watches.test.ts");
+
+const WORKSPACE = crypto.randomUUID();
+const AGENT = crypto.randomUUID();
+const WAIT = crypto.randomUUID() as WaitId;
+const { cookieFor, identity } = fakeWebSessions(WORKSPACE);
+
+const ITEM: WaitItem = {
+  id: WAIT,
+  agent_id: AGENT as AgentId,
+  session_id: crypto.randomUUID() as SessionId,
+  state: "waiting",
+  held_reason: null,
+  connection_refused: false,
+  end_reason: null,
+  target: {
+    kind: "pr_checks",
+    repository: "acme/api",
+    pull_request_number: 491,
+    branch: null,
+    url: null,
+  },
+  asked_by: { kind: "slack_user" },
+  created_at: "2026-12-14T00:00:00.000Z",
+  expires_at: "2026-12-21T00:00:00.000Z",
+  held_at: null,
+  ended_at: null,
+  slack_thread: null,
+  note: null,
+  events: [],
+};
+
+const unused = async () => {
+  throw new Error("not called here");
+};
+
+const app = (
+  service: Partial<WatchService>,
+  markSeen: StoppedWaitService["markSeen"] = unused,
+  names: { hiddenAgentRefs?: HiddenAgentRefs } = {},
+) =>
+  createApiApp({
+    identity,
+    ...names,
+    registerRoutes: (router) =>
+      registerWatchRoutes(
+        router,
+        { list: unused, cancel: unused, ...service },
+        { markSeen },
+      ),
+  });
+
+const signedIn = (csrf = true) => ({
+  Cookie: cookieFor("admin"),
+  ...(csrf ? { [CSRF_HEADER_NAME]: CSRF_HEADER_VALUE } : {}),
+});
+
+const REFUSALS = [
+  ["FORBIDDEN", 403],
+  ["NOT_FOUND", 404],
+  ["BACKEND_UNAVAILABLE", 503],
+] as const;
+
+describe("GET /v1/watches", () => {
+  test("answers the service's page for the query given: the open ones, 50 a page, unless it says", async () => {
+    const asked: unknown[] = [];
+    const page = {
+      items: [{ type: "wait" as const, wait: ITEM }],
+      next_cursor: "eyJ4IjoxfQ",
+      open_count: 4,
+      ended_count: 2,
+    };
+    const service = app({
+      list: async (_caller, query) => {
+        asked.push(query);
+        return page;
+      },
+    });
+    const response = await service.request(
+      `/v1/watches?agent_id=${AGENT}&state=ended&limit=2&cursor=abc`,
+      { headers: signedIn() },
+    );
+    expect(response.status).toBe(200);
+    expect(listWatchesResponseSchema.parse(await response.json())).toEqual(
+      page,
+    );
+    await service.request("/v1/watches", { headers: signedIn() });
+    expect(asked).toEqual([
+      { agent_id: AGENT, state: "ended", limit: 2, cursor: "abc" },
+      { state: "open", limit: 50 },
+    ]);
+  });
+
+  test("refuses a bad query, and keeps the service's refusals", async () => {
+    for (const query of [
+      "state=held",
+      "limit=101",
+      "agent_id=x",
+      `agent_id=${AGENT}&session_id=${ITEM.session_id}`,
+    ]) {
+      const response = await app({}).request(`/v1/watches?${query}`, {
+        headers: signedIn(),
+      });
+      expect(response.status).toBe(400);
+    }
+    for (const [error, status] of [
+      [new InvalidCursorError(), 400],
+      ...REFUSALS.map(
+        ([code, status]) =>
+          [new SessionServiceError(code, "refused"), status] as const,
+      ),
+    ] as const) {
+      const response = await app({
+        list: async () => {
+          throw error;
+        },
+      }).request("/v1/watches", { headers: signedIn() });
+      expect(response.status).toBe(status);
+    }
+  });
+});
+
+describe("POST /v1/waits/{wait_id}/seen", () => {
+  const post = (
+    markSeen: StoppedWaitService["markSeen"],
+    id: string,
+    csrf = true,
+  ) =>
+    app({}, markSeen).request(`/v1/waits/${id}/seen`, {
+      method: "POST",
+      headers: signedIn(csrf),
+    });
+
+  test("marks the wait given with no body, and only with the CSRF header", async () => {
+    const marked: string[] = [];
+    const markSeen = async (_caller: unknown, id: WaitId) => {
+      marked.push(id);
+    };
+    const response = await post(markSeen, WAIT);
+    expect(response.status).toBe(204);
+    expect(await response.text()).toBe("");
+    expect((await post(markSeen, WAIT, false)).status).toBe(403);
+    expect((await post(markSeen, "x")).status).toBe(404);
+    expect(marked).toEqual([WAIT]);
+  });
+
+  test("keeps the service's refusals", async () => {
+    for (const [code, status] of REFUSALS) {
+      const response = await post(async () => {
+        throw new SessionServiceError(code, "refused");
+      }, WAIT);
+      expect(response.status).toBe(status);
+    }
+  });
+});
+
+describe("POST /v1/waits/{wait_id}/cancel", () => {
+  const cancelled = { wait: ITEM, receipt_id: crypto.randomUUID() };
+  const post = (service: Partial<WatchService>, id: string, csrf = true) =>
+    app(service).request(`/v1/waits/${id}/cancel`, {
+      method: "POST",
+      headers: signedIn(csrf),
+    });
+
+  test("answers the service's cancel for the wait given, and only with the CSRF header", async () => {
+    const asked: string[] = [];
+    const service: Partial<WatchService> = {
+      cancel: async (_caller, id) => {
+        asked.push(id);
+        return cancelled;
+      },
+    };
+    const response = await post(service, WAIT);
+    expect(response.status).toBe(200);
+    expect(cancelWaitResponseSchema.parse(await response.json())).toEqual(
+      cancelled,
+    );
+    expect((await post(service, WAIT, false)).status).toBe(403);
+    expect(asked).toEqual([WAIT]);
+  });
+
+  // Keeps the registered route behind agent-refs.ts, whose own test goes over
+  // every such answer.
+  test("names the wait's agent to no one who is not told of it", async () => {
+    const response = await app({ cancel: async () => cancelled }, unused, {
+      hiddenAgentRefs: async (_, { agentIds }) => ({
+        agentIds: new Set(agentIds),
+        releaseIds: new Set(),
+      }),
+    }).request(`/v1/waits/${WAIT}/cancel`, {
+      method: "POST",
+      headers: signedIn(),
+    });
+    expect(cancelWaitResponseSchema.parse(await response.json())).toEqual({
+      ...cancelled,
+      wait: { ...ITEM, agent_id: null },
+    });
+  });
+
+  test("refuses an id that is no UUID, and keeps the service's refusals", async () => {
+    expect((await post({}, "x")).status).toBe(404);
+    for (const [code, status] of REFUSALS) {
+      const response = await post(
+        {
+          cancel: async () => {
+            throw new SessionServiceError(code, "refused");
+          },
+        },
+        WAIT,
+      );
+      expect(response.status).toBe(status);
+    }
+  });
+});

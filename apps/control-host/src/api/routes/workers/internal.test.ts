@@ -10,7 +10,7 @@ import {
   type WorkerGateway,
   WorkerGatewayError,
 } from "@werft-ai/platform";
-import { envRuntimeTokenOf } from "../../../testing/runtime-tokens.ts";
+import { enrolledRuntimeTokenOf } from "../../../testing/runtime-tokens.ts";
 import { createApiApp } from "../../app.ts";
 import { registerInternalApiRoutes } from "./internal.ts";
 
@@ -51,7 +51,7 @@ const app = createApiApp({
           call: () => unreachable("conversation read tools"),
           decide: () => unreachable("conversation decision tools"),
         },
-        runtimeTokenOf: envRuntimeTokenOf([RUNTIME_BEARER]),
+        runtimeTokenOf: enrolledRuntimeTokenOf([RUNTIME_BEARER]),
       },
     }),
 });

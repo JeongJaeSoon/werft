@@ -752,6 +752,7 @@ describe("tellSlackRequester", () => {
           teamId: "T0TEAM",
           channelId: "C0ROOM1",
           threadTs: "100.000100",
+          messageTs: "100.000100",
         },
       },
       { message: "taskConnect", link_url },
@@ -780,10 +781,46 @@ describe("tellSlackRequester", () => {
       {
         channelId: "C0ROOM1",
         userId: "U0ASKER",
-        threadTs: "100.000100",
+        // A new mention in the channel: shown there, not under its thread.
+        threadTs: "",
         text: slackOutboxText(body),
         blocks: notice.blocks,
       },
     ]);
+  });
+
+  test("a mention inside a thread is told in that thread", async () => {
+    const threads: string[] = [];
+    await tellSlackRequester(
+      {
+        logger: { warn: () => {} },
+        botToken: async () => "bot",
+        outbox: { readerLocale: async () => "en" },
+        slack: {
+          postEphemeral: async (_token, input) => {
+            threads.push(input.threadTs);
+            return {
+              httpStatus: 200,
+              retryAfterHeader: null,
+              body: { ok: true },
+            };
+          },
+        },
+      },
+      {
+        turnId: 1 as never,
+        workspaceId: "ws-1",
+        subject: { slackUserId: "U0ASKER" } as never,
+        thread: {
+          appId: "app-1",
+          teamId: "T0TEAM",
+          channelId: "C0ROOM1",
+          threadTs: "100.000100",
+          messageTs: "200.000200",
+        },
+      },
+      { message: "taskConnect" },
+    );
+    expect(threads).toEqual(["100.000100"]);
   });
 });

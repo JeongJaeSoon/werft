@@ -15,9 +15,13 @@ import {
   type UsageOutcomesResponse,
   type UsagePeopleQuery,
   type UsagePeopleResponse,
+  type UsageSeatTimeQuery,
+  type UsageSeatTimeResponse,
   type UsageSeriesQuery,
   type UsageSeriesResponse,
   type UsageSeriesUnit,
+  type UsageSessionsQuery,
+  type UsageSessionsResponse,
   type UsageSummaryQuery,
   type UsageSummaryResponse,
   type UsageToolCallsQuery,
@@ -25,6 +29,7 @@ import {
   type UsageToolsQuery,
   type UsageToolsResponse,
 } from "@werft-ai/contracts";
+import type { ExecutionQueueFlow } from "@werft-ai/contracts/execution-queue";
 import {
   type AuthorizationPolicy,
   type Caller,
@@ -44,23 +49,25 @@ import {
   sessionBudgetOf,
 } from "../limits/index.ts";
 import type { WorkerLimits } from "../scheduler/ports/execution-backend.ts";
-import { pendingField, viewerFor } from "../sessions/index.ts";
-import type {
-  AdminZeroedUsageRecord,
-  SessionByRequesterRecord,
-  UnknownPriceUsageRecord,
-  UsageAchievementCountsRecord,
-  UsageBreakdownFiguresRecord,
-  UsageBreakdownRecord,
-  UsageConversationCostRecord,
-  UsageNarrow,
-  UsageOutcomeFiguresRecord,
-  UsagePeopleRecord,
-  UsageReader,
-  UsageSummaryFilter,
-  UsageSummaryRecord,
-  UsageToolRecord,
-  UsageTotalsFilter,
+import { levelOfRuntime, viewerFor, viewerOf } from "../sessions/index.ts";
+import {
+  type AdminZeroedUsageRecord,
+  HIDDEN_AGENT_ID,
+  type SessionByRequesterRecord,
+  type UnknownPriceUsageRecord,
+  type UsageAchievementCountsRecord,
+  type UsageBreakdownFiguresRecord,
+  type UsageBreakdownRecord,
+  type UsageConversationCostRecord,
+  type UsageNarrow,
+  type UsageOutcomeFiguresRecord,
+  type UsagePeopleRecord,
+  type UsageReader,
+  type UsageSummaryFilter,
+  type UsageSummaryRecord,
+  type UsageToolRecord,
+  type UsageToolsFilter,
+  type UsageTotalsFilter,
 } from "./ports/usage-reader.ts";
 
 // The rollup stops each column at the largest safe integer, as
@@ -238,8 +245,29 @@ function narrowed<F extends UsageTotalsFilter>(
   filter: F,
   narrow: UsageNarrow | undefined,
 ): F {
-  return narrow === undefined ? filter : { ...filter, narrow };
+  if (narrow === undefined) return filter;
+  return { ...filter, narrow: { ...narrow, ...ofAgent(filter, narrow) } };
 }
+
+/**
+ * The agent a read narrows to: one not named to the person answers as one
+ * that does not exist.
+ */
+function ofAgent(
+  filter: UsageTotalsFilter,
+  { agentId }: { agentId?: string | undefined },
+): { agentId?: string } {
+  if (agentId === undefined) return {};
+  const hidden =
+    filter.kind === "user" &&
+    filter.hiddenAgentIds?.includes(agentId.toLowerCase());
+  return { agentId: hidden ? HIDDEN_AGENT_ID : agentId };
+}
+
+const namedAgent = (row: { id: string | null; name: string | null }) =>
+  row.id === HIDDEN_AGENT_ID
+    ? { id: null, name: null, agent_hidden: true as const }
+    : { id: row.id, name: row.name };
 
 const DAY_MS = 86_400_000;
 
@@ -297,7 +325,17 @@ export function createUsageService(deps: {
     });
     const userId = actor.actor?.userId ?? null;
     if (userId !== null) {
-      return { kind: "user", ownerId: actor.ownerId, userId };
+      const { viewer } = await viewerFor(authorization, actor);
+      const hiddenAgentIds = await reader.agentsHiddenFrom(
+        actor.ownerId,
+        viewer,
+      );
+      return {
+        kind: "user",
+        ownerId: actor.ownerId,
+        userId,
+        ...(hiddenAgentIds.length > 0 && { hiddenAgentIds }),
+      };
     }
     throw new SessionServiceError(
       "FORBIDDEN",
@@ -305,27 +343,81 @@ export function createUsageService(deps: {
     );
   }
 
-  // Another workspace's agent, or none, is not found for anyone; only then
-  // does the caller's standing on it decide.
-  async function agentFilter(
+  // The tool calls by hour of a period a series would answer in hours for.
+  const toolHours = (
+    filter: UsageSummaryFilter,
+    { period, ...tools }: UsageToolsFilter & { name?: string },
+    until: Date,
+  ) =>
+    until.getTime() - period.since.getTime() > DAY_MS
+      ? undefined
+      : reader.usageToolHours(filter, {
+          ...tools,
+          period: { since: period.since, until },
+        });
+
+  // Another workspace's agent, one the caller is not told of, or none, is not
+  // found; only then does the caller's standing on it decide.
+  async function requireAgent(
     actor: Caller,
     agentId: string | undefined,
-  ): Promise<UsageTotalsFilter> {
+    action: "usage.agent_read" | "usage.people_read",
+  ): Promise<string> {
+    const { viewer } = await viewerFor(authorization, actor);
     if (
       agentId === undefined ||
-      !(await reader.agentExists(actor.ownerId, agentId))
+      !(await reader.agentExists(actor.ownerId, agentId)) ||
+      (await reader.agentsHiddenFrom(actor.ownerId, viewer)).includes(
+        agentId.toLowerCase(),
+      )
     ) {
       throw new SessionServiceError("NOT_FOUND", "Agent not found");
     }
-    await requirePermitted(authorization, actor, "usage.agent_read", {
+    await requirePermitted(authorization, actor, action, {
       kind: "agent",
       id: agentId,
     });
-    return { kind: "agent", ownerId: actor.ownerId, agentId };
+    return agentId;
   }
 
+  const agentFilter = async (
+    actor: Caller,
+    agentId: string | undefined,
+  ): Promise<UsageTotalsFilter> => ({
+    kind: "agent",
+    ownerId: actor.ownerId,
+    agentId: await requireAgent(actor, agentId, "usage.agent_read"),
+  });
+
+  const limitsService = createLimitsService(deps);
+
   return {
-    ...createLimitsService(deps),
+    ...limitsService,
+
+    // The figures count every owner's sessions; the sessions named are only
+    // those the caller may read.
+    async getExecutionQueueFlow(actor: Caller): Promise<ExecutionQueueFlow> {
+      const flow = await limitsService.getExecutionQueueFlow(actor);
+      const { viewer } = await viewerFor(authorization, actor);
+      const held = await reader.seatSessions(actor.ownerId, viewer);
+      return {
+        ...flow,
+        seat_sessions: held.map((session) => ({
+          session_id: session.sessionId,
+          title: session.title,
+          agent: session.agent,
+          created_by:
+            session.createdBy === null
+              ? null
+              : {
+                  user_id: session.createdBy.userId,
+                  display_name: session.createdBy.displayName,
+                },
+          status: session.status,
+          held_since: session.heldSince.toISOString(),
+        })),
+      };
+    },
 
     async getUsageSummary(
       actor: Caller,
@@ -383,10 +475,8 @@ export function createUsageService(deps: {
           ? null
           : await reader.usageSummaryGroups(filter, period, query.group_by);
       const summary = grouped ?? (await reader.usageSummary(filter, period));
-      // An agent's name is on every session of it the caller reads; another
-      // person is named only to the installation reader.
+      // Another person is named only to the installation reader.
       const named = (id: string | null) =>
-        query.group_by === "agent" ||
         filter.kind === "installation" ||
         (filter.kind === "user" && id === filter.userId);
       return {
@@ -394,8 +484,12 @@ export function createUsageService(deps: {
         ...(grouped
           ? {
               groups: grouped.groups.map((group) => ({
-                id: group.id,
-                name: named(group.id) ? group.name : null,
+                ...(query.group_by === "agent"
+                  ? namedAgent(group)
+                  : {
+                      id: group.id,
+                      name: named(group.id) ? group.name : null,
+                    }),
                 session_count: group.sessionCount,
                 run_seconds: group.runSeconds,
                 cost_usd: group.costUsd,
@@ -453,8 +547,7 @@ export function createUsageService(deps: {
         ...(query.group_by === "agent"
           ? {
               groups: outcomes.groups.map((group) => ({
-                id: group.id,
-                name: group.name,
+                ...namedAgent(group),
                 ...figures(group),
               })),
             }
@@ -470,22 +563,22 @@ export function createUsageService(deps: {
         query.scope === "agent"
           ? await agentFilter(actor, query.agent_id)
           : await filterFor(actor, query.scope);
-      const seen = await viewerFor(authorization, actor);
+      const { viewer } = await viewerFor(authorization, actor);
       const read = await reader.usageAchievements(filter, {
         period: {
           since: query.since,
           ...(query.until === undefined ? {} : { until: query.until }),
         },
-        ...(query.scope === "agent" || query.agent_id === undefined
+        ...(query.scope === "agent"
           ? {}
-          : { agentId: query.agent_id }),
+          : ofAgent(filter, { agentId: query.agent_id })),
         ...(query.type_id === undefined ? {} : { typeId: query.type_id }),
         ...(query.category_id === undefined
           ? {}
           : { categoryId: query.category_id }),
         recentLimit: USAGE_RECENT_ACHIEVEMENTS_LIMIT,
         ownerId: actor.ownerId,
-        viewer: seen.viewer,
+        viewer,
       });
       const counts = (row: UsageAchievementCountsRecord) => ({
         achievement_count: row.achievementCount,
@@ -499,7 +592,6 @@ export function createUsageService(deps: {
         },
         refreshed_at: read.readAt.toISOString(),
         session_count: read.sessionCount,
-        ...pendingField(seen.pending),
         sessions_with_achievement_count: read.sessionsWithAchievementCount,
         cost_usd: read.costUsd,
         cost_complete: read.incompleteTurnCount === 0,
@@ -533,45 +625,34 @@ export function createUsageService(deps: {
           ...counts(row),
         })),
         by_agent: read.byAgent.map((row) => ({
-          id: row.id,
-          name: row.name,
+          ...namedAgent(row),
           session_count: row.sessionCount,
           cost_usd: row.costUsd,
           achievement_count: row.achievementCount,
           cost_per_achievement_usd: row.costPerAchievementUsd,
         })),
-        recent: read.recent.map((row) => {
-          const shown = {
-            id: row.id,
-            created_at: row.createdAt.toISOString(),
-            rule_id: row.ruleId,
-            rule_title: row.ruleTitle,
-            evidence_kind: row.evidenceKind,
-            judge: row.judge,
-            review_state: row.reviewState,
-            type_key: row.typeKey,
-            type_name: row.typeName,
-            agent_id: row.agentId,
-            agent_name: row.agentName,
-            session_cost_usd: row.sessionCostUsd,
-            session_achievement_count: row.sessionAchievementCount,
-            file_changes: row.fileChanges,
-          };
-          return row.hidden
-            ? {
-                ...shown,
-                hidden: true as const,
-                ...(row.link === null ? {} : { link: row.link }),
-              }
-            : {
-                ...shown,
-                hidden: false as const,
-                session_id: row.sessionId,
-                session_title: row.sessionTitle,
-                title: row.title,
-                link: row.link,
-              };
-        }),
+        recent: read.recent.map((row) => ({
+          id: row.id,
+          created_at: row.createdAt.toISOString(),
+          rule_id: row.ruleId,
+          rule_title: row.ruleTitle,
+          evidence_kind: row.evidenceKind,
+          judge: row.judge,
+          review_state: row.reviewState,
+          type_key: row.typeKey,
+          type_name: row.typeName,
+          ...(row.agentId === HIDDEN_AGENT_ID
+            ? { agent_id: null, agent_name: null, agent_hidden: true as const }
+            : { agent_id: row.agentId, agent_name: row.agentName }),
+          session_cost_usd: row.sessionCostUsd,
+          session_achievement_count: row.sessionAchievementCount,
+          file_changes: row.fileChanges,
+          hidden: false as const,
+          session_id: row.sessionId,
+          session_title: row.sessionTitle,
+          title: row.title,
+          link: row.link,
+        })),
       };
     },
 
@@ -606,11 +687,11 @@ export function createUsageService(deps: {
           ? {}
           : {
               by: query.by,
-              top: series.top.map((key) => ({
-                key: key.key,
-                label: key.label,
-                kind: key.kind,
-                cost_usd: key.costUsd,
+              top: series.top.map(({ key, label, kind, costUsd }) => ({
+                ...(key === HIDDEN_AGENT_ID
+                  ? { key: null, label: null, kind: "hidden" as const }
+                  : { key, label, kind }),
+                cost_usd: costUsd,
               })),
             }),
         unknown_price: unknownPriceFigures(
@@ -635,9 +716,9 @@ export function createUsageService(deps: {
           ...(bucket.top === undefined || bucket.restCostUsd === undefined
             ? {}
             : {
-                top: bucket.top.map((key) => ({
-                  key: key.key,
-                  cost_usd: key.costUsd,
+                top: bucket.top.map(({ key, costUsd }) => ({
+                  key: key === HIDDEN_AGENT_ID ? null : key,
+                  cost_usd: costUsd,
                 })),
                 rest_cost_usd: bucket.restCostUsd,
               }),
@@ -679,8 +760,9 @@ export function createUsageService(deps: {
             );
       return {
         rows: shown.map(({ key, label, conversation, ...figures }) => ({
-          key,
-          label,
+          ...(key === HIDDEN_AGENT_ID
+            ? { key: null, label: null, agent_hidden: true as const }
+            : { key, label }),
           ...breakdownFigures(figures),
           cost_usd: breakdownRowCost(figures),
           ...conversationOf(conversation),
@@ -754,13 +836,7 @@ export function createUsageService(deps: {
           id: actor.ownerId,
         });
       } else {
-        if (!(await reader.agentExists(actor.ownerId, agentId))) {
-          throw new SessionServiceError("NOT_FOUND", "Agent not found");
-        }
-        await requirePermitted(authorization, actor, "usage.people_read", {
-          kind: "agent",
-          id: agentId,
-        });
+        await requireAgent(actor, agentId, "usage.people_read");
       }
       const read = await reader.usagePeople(
         narrowOf(actor, query) ?? { ownerId: actor.ownerId },
@@ -790,6 +866,82 @@ export function createUsageService(deps: {
       };
     },
 
+    // Every team's figures side by side, so for the workspace's admins alone,
+    // with a team or an agent named too.
+    async getUsageSeatTime(
+      actor: Caller,
+      query: UsageSeatTimeQuery,
+    ): Promise<UsageSeatTimeResponse> {
+      await requireInstallationReader(authorization, actor);
+      const read = await reader.usageSeatTime(
+        narrowOf(actor, query) ?? { ownerId: actor.ownerId },
+        {
+          since: query.since,
+          ...(query.until === undefined ? {} : { until: query.until }),
+        },
+      );
+      return {
+        period: {
+          since: query.since.toISOString(),
+          until: read.until.toISOString(),
+        },
+        refreshed_at: read.readAt.toISOString(),
+        rows: read.rows.map((row) => ({
+          team: row.team,
+          isolation_level: levelOfRuntime(row.runtime),
+          agent_count: row.agentCount,
+          seat_seconds: row.seatSeconds,
+        })),
+      };
+    },
+
+    // The scope decides whose sessions count, the reader which of them this
+    // caller may see: an admin is not shown a session that is not open to them.
+    async getUsageSessions(
+      actor: Caller,
+      query: UsageSessionsQuery,
+    ): Promise<UsageSessionsResponse> {
+      const filter = narrowed(
+        await filterFor(actor, query.scope),
+        narrowOf(actor, query),
+      );
+      const { viewer } = await viewerFor(authorization, actor);
+      const read = await reader.usageSessions(filter, {
+        period: {
+          since: query.since,
+          ...(query.until === undefined ? {} : { until: query.until }),
+        },
+        limit: query.limit,
+        ownerId: actor.ownerId,
+        viewer,
+      });
+      return {
+        period: {
+          since: query.since.toISOString(),
+          until: read.until.toISOString(),
+        },
+        refreshed_at: read.readAt.toISOString(),
+        sessions: read.sessions.map((session) => ({
+          session_id: session.sessionId,
+          title: session.title,
+          agent: session.agent,
+          agent_hidden: session.agentHidden,
+          created_by:
+            session.createdBy === null
+              ? null
+              : {
+                  user_id: session.createdBy.userId,
+                  display_name: session.createdBy.displayName,
+                },
+          created_at: session.createdAt.toISOString(),
+          cost_usd: session.costUsd,
+          cost_complete: session.costComplete,
+          token_count: session.providerTokens,
+          run_seconds: session.runSeconds,
+        })),
+      };
+    },
+
     async getUsageTools(
       actor: Caller,
       query: UsageToolsQuery,
@@ -800,20 +952,23 @@ export function createUsageService(deps: {
           since: query.since,
           ...(query.until === undefined ? {} : { until: query.until }),
         },
-        ...(query.agent_id === undefined ? {} : { agentId: query.agent_id }),
+        ...ofAgent(filter, { agentId: query.agent_id }),
       };
       // Every date of a longer period would be thousands of rows; such a
       // period answers as before, without them.
-      const until = query.until ?? new Date();
+      const readAt = new Date();
+      const until = query.until ?? readAt;
       const days =
         until.getTime() - query.since.getTime() <=
-        USAGE_PERIOD_MAX_DAYS * 86_400_000;
-      const [rows, findings, perDay] = await Promise.all([
+        USAGE_PERIOD_MAX_DAYS * DAY_MS;
+      const [rows, findings, perDay, perHour] = await Promise.all([
         reader.usageTools(filter, tools, USAGE_TOOLS_LIMIT),
         reader.usageToolFindings(filter, tools),
         days ? reader.usageToolDays(filter, tools) : undefined,
+        toolHours(filter, tools, until),
       ]);
       return {
+        refreshed_at: readAt.toISOString(),
         tools: rows.map((row) => ({
           name: row.name,
           ...toolFigures(row),
@@ -825,6 +980,15 @@ export function createUsageService(deps: {
           figures: toolFigures(finding),
         })),
         ...(perDay === undefined ? {} : { per_day: perDay }),
+        ...(perHour === undefined
+          ? {}
+          : {
+              per_hour: perHour.map((hour) => ({
+                since: hour.since.toISOString(),
+                calls: hour.calls,
+                failed: hour.failed,
+              })),
+            }),
       };
     },
 
@@ -839,32 +1003,44 @@ export function createUsageService(deps: {
           since: query.since,
           ...(query.until === undefined ? {} : { until: query.until }),
         },
-        ...(query.agent_id === undefined ? {} : { agentId: query.agent_id }),
+        ...ofAgent(filter, { agentId: query.agent_id }),
       };
-      const seen = await viewerFor(authorization, actor);
+      const { viewer } = await viewerFor(authorization, actor);
       const page = await reader.usageToolCalls(filter, {
         ...tools,
         name,
         sort: query.sort,
+        ...(query.outcome === undefined ? {} : { outcome: query.outcome }),
         limit: query.limit,
         ...(query.cursor === undefined ? {} : { cursor: query.cursor }),
         ownerId: actor.ownerId,
-        viewer: seen.viewer,
+        viewer,
       });
+      const named = { ...tools, name };
+      const [perDay, perHour] = await Promise.all([
+        reader.usageToolDays(filter, named),
+        toolHours(filter, named, query.until ?? new Date()),
+      ]);
       return {
         calls: page.calls.map((call) => ({
           session_id: call.sessionId,
           title: call.title,
           agent: call.agent,
+          ...(call.agentHidden ? { agent_hidden: true as const } : {}),
           occurred_at: call.occurredAt.toISOString(),
           duration_ms: call.durationMs,
           outcome: call.outcome,
         })),
         next_cursor: page.nextCursor,
-        per_day: (await reader.usageToolDays(filter, { ...tools, name })).map(
-          ({ date, calls }) => ({ date, calls }),
-        ),
-        ...pendingField(seen.pending),
+        per_day: perDay.map(({ date, calls }) => ({ date, calls })),
+        ...(perHour === undefined
+          ? {}
+          : {
+              per_hour: perHour.map(({ since, calls }) => ({
+                since: since.toISOString(),
+                calls,
+              })),
+            }),
       };
     },
 
@@ -881,6 +1057,14 @@ export function createUsageService(deps: {
       // tell, the same answer every session read gives.
       if (!usage) {
         throw new SessionServiceError("NOT_FOUND", "Resource not found");
+      }
+      if (!(await reader.sessionCostSeen(sessionId, viewerOf(actor)))) {
+        throw new SessionServiceError(
+          "FORBIDDEN",
+          "What a session cost is read by whoever started it and the people of its agent",
+          undefined,
+          { reason_code: "role" },
+        );
       }
       const limits = await limitsNow();
       const unknownPrice = await reader.unknownPriceUsage({ sessionId });

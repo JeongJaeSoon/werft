@@ -7,14 +7,12 @@ import {
   type CountSessionsQuery,
   type CountSessionsResponse,
   type CreateSessionResponse,
-  CUT_OFF_TURN_REASONS,
   checkpointBlockReasonSchema,
   executionObservationSchema,
   type InputWait,
   knownSurface,
   type ListSessionsQuery,
   type ListTurnsQuery,
-  PAUSE_REASON_VALUES,
   type PostSessionMessageResponse,
   postSessionMessageResponseSchema,
   type ReceiptRead,
@@ -56,7 +54,6 @@ import {
   callerLimitRefusal,
   InvalidCursorError,
   projectDurability,
-  publicStatus,
   receiptActorOf,
   sessionRepositoryOf,
   storedPendingReasonHoldsWork,
@@ -72,18 +69,16 @@ import {
   isNotNull,
   isNull,
   max,
-  ne,
   not,
   or,
   sql,
 } from "drizzle-orm";
 import {
   agentNamedInSession,
-  agentReachable,
+  agentsNamedInSessions,
   inputRefusal,
   keyReaches,
   lockAgentUsage,
-  lockAgentUse,
   lockCallerLimit,
   lockPreviewManager,
   lockRequester,
@@ -93,8 +88,8 @@ import {
   pinnedLimitOf,
   recordCallerLimited,
   requesterAuthOf,
+  sessionCostsSeen,
   sessionReach,
-  sessionVisibilityBranches,
   startReach,
   writeStartShare,
 } from "../access-control/index.ts";
@@ -147,8 +142,9 @@ import {
   type SessionCloseParticipation,
 } from "./close-participation.ts";
 import { contextGapAttention } from "./context-gap.ts";
-import { givenUpContext } from "./context-restart.ts";
+import { continuedTurn } from "./continued-turn.ts";
 import { answeredCreate } from "./create-session-replay.ts";
+import { cutOffInputEdited } from "./cut-off-input.ts";
 import { drainAttention } from "./drain.ts";
 import { enqueueWithin } from "./enqueue.ts";
 import {
@@ -163,8 +159,8 @@ import {
   originOf,
   type SessionInputParticipation,
   type StartFrom,
+  type TurnGiven,
   type TurnPlace,
-  type TurnSources,
   withoutSurface,
 } from "./input-participation.ts";
 import { runningRuntimeOf } from "./launch-record-reads.ts";
@@ -175,7 +171,9 @@ import { readInputWaits } from "./pending-requests.ts";
 import {
   actionableOfSession,
   actionableOfTurn,
+  awaitingOfSession,
   READ_AT,
+  sessionStanding,
 } from "./pending-status.ts";
 import { newTurnQueue, turnPersonFlags } from "./queue-keys.ts";
 import { receiptReadFromRow } from "./receipt-reads.ts";
@@ -191,6 +189,7 @@ import {
   workspaceStopRefusesInput,
   workspaceStopRefusesStart,
 } from "./runnable-gates.ts";
+import { countVisibleSessions } from "./session-agent-counts.ts";
 import { sessionDetailFlags } from "./session-detail-flags.ts";
 import {
   type ArchivedEventCache,
@@ -201,17 +200,14 @@ import {
   sameChunks,
 } from "./session-event-archives.ts";
 import { recordStatus } from "./session-events.ts";
-import {
-  LAST_TURN_CUT_OFF,
-  sessionFilter,
-  statusCounts,
-} from "./session-fleet.ts";
+import { LAST_TURN_CUT_OFF, sessionFilter } from "./session-fleet.ts";
 import {
   forkLinksOf,
   lockCopiedFork,
   lockForkSource,
   openFork,
 } from "./session-forks.ts";
+import { sharedToDm, toldColumns } from "./session-projections.ts";
 import { newSessionPin, pinRefusesLive } from "./session-spec-pin.ts";
 import { sessionWakeups } from "./session-wakeups.ts";
 import {
@@ -317,8 +313,7 @@ async function insertQueuedTurn(
     requesterKind?: string | null;
     requesterId?: string | null;
     requesterAuth?: RequesterAuth | null;
-    /** What the turn is stored with of where its input came from. */
-    sources: TurnSources;
+    given: TurnGiven;
     /** The lost turn this one continues, whose input it already is. */
     continues?: number;
     handedOn: boolean;
@@ -353,7 +348,8 @@ async function insertQueuedTurn(
             prependedTurn: input.continues,
             prependSkipReason: "continuation" as const,
           }),
-      sources: input.sources,
+      sources: input.given.sources,
+      textAuthors: input.given.textAuthors,
       ...turnPersonFlags(input),
       ...(await newTurnQueue(tx, input)),
     })
@@ -441,23 +437,17 @@ export function createPostgresSessionUnitOfWork(
             workspaceId,
             input.agentReleaseId,
           );
+          // Before every refusal that names a limit or the agent's state: the
+          // caller may have lost the agent since the policy decided.
           if (input.agentPrivate || !usage.allowed) {
             return { outcome: "agent_private" };
           }
-          // Before every refusal that names a limit or the agent's state: the
-          // caller may have left the agent since the policy decided.
-          const releaseId = input.agentReleaseId;
-          const useRefused = async () =>
-            !(await lockAgentUse(tx, requester, workspaceId, releaseId));
           if (input.callerLimited !== undefined) {
-            if (await useRefused()) return { outcome: "agent_use_refused" };
             return {
               outcome: "caller_limited",
               dimension: input.callerLimited,
             };
           }
-          // Right after the usage rows, which already hold what lockAgentUse
-          // reads again.
           limitedAgentId = await agentOfRelease(tx, input.agentReleaseId);
           if (limitedAgentId !== null) {
             callerLimit = await lockCallerLimit(tx, {
@@ -467,7 +457,6 @@ export function createPostgresSessionUnitOfWork(
               channelId: input.callerSubject?.surface.channel_id ?? null,
             });
           }
-          if (await useRefused()) return { outcome: "agent_use_refused" };
           if (
             input.preview &&
             (limitedAgentId === null ||
@@ -487,7 +476,13 @@ export function createPostgresSessionUnitOfWork(
         // As a fork that never was, to someone who no longer sees its source.
         if (
           forkSource !== undefined &&
-          (await lockSessionReach(tx, requester, forkSource)) !== "ok"
+          // A fork runs its source's agent, whose use is held above.
+          (await lockSessionReach(
+            tx,
+            requester,
+            forkSource,
+            usage?.allowed === true,
+          )) !== "ok"
         ) {
           return { outcome: "fork_not_copied", status: null };
         }
@@ -559,13 +554,9 @@ export function createPostgresSessionUnitOfWork(
           workspaceId,
           releaseId: input.agentReleaseId,
           from,
+          readBefore: input.readBefore,
         });
-        if (surfaceRefusal === "source_deleted") {
-          return { outcome: "source_deleted" };
-        }
-        if (surfaceRefusal === "emergency_stopped") {
-          return { outcome: "emergency_stopped" };
-        }
+        if (surfaceRefusal !== null) return { outcome: surfaceRefusal };
         const refused = await admitInput(tx, {
           message: input.message,
           limits: input.limits,
@@ -598,6 +589,7 @@ export function createPostgresSessionUnitOfWork(
           input.captureGitHubPolicyStart === true
             ? await captureGitHubPolicyStart(tx, input.agentReleaseId)
             : null;
+        const model = input.model ?? null;
         await tx.insert(sessions).values({
           id: sessionId,
           ownerId: scope.principal,
@@ -611,15 +603,12 @@ export function createPostgresSessionUnitOfWork(
           titleSource: input.titleSource ?? "derived",
           channel: input.channel ?? null,
           parentConversationId: input.parentConversationId ?? null,
-          model: input.model ?? null,
+          model,
           unmetered: input.unmetered ?? false,
           agentReleaseId: input.agentReleaseId,
           preview: input.preview === true,
-          ...((await newSessionPin(
-            tx,
-            input.agentReleaseId,
-            input.model ?? null,
-          )) ?? {}),
+          ...toldColumns(input.closedToGuests),
+          ...((await newSessionPin(tx, input.agentReleaseId, model)) ?? {}),
           permissionWaitOverride: input.permissionWait ?? null,
           workspaceId: actor?.workspaceId ?? null,
           createdByUserId: actor?.userId ?? null,
@@ -644,6 +633,8 @@ export function createPostgresSessionUnitOfWork(
           scope: input.shareScope,
           remember: input.rememberShareScope,
         });
+        const { readBefore } = input;
+        const taken = { workspaceId, sessionId, from, readBefore };
         await insertQueuedTurn(tx, {
           sessionId,
           sequence: 1,
@@ -653,17 +644,15 @@ export function createPostgresSessionUnitOfWork(
           place: from?.place ?? null,
           traceContext: input.traceContext ?? null,
           ...usageRecord(usage, requester),
-          requesterAuth: requesterAuthOf(actor, requester),
+          requesterAuth: await requesterAuthOf(tx, actor, requester),
           ...callerRecord(callerLimit, input.callerSubject),
-          sources: await participation.startSources(tx, { sessionId, from }),
+          given: await participation.startSources(tx, taken),
           handedOn: input.task !== undefined,
         });
         await participation.takeInput(tx, {
-          workspaceId: actor?.workspaceId,
+          ...taken,
           agentOf: () => agentOfRelease(tx, input.agentReleaseId),
-          sessionId,
           sequence: 1,
-          from,
         });
         if (input.task !== undefined) {
           await writeTaskRequest(tx, {
@@ -822,9 +811,8 @@ export function createPostgresSessionUnitOfWork(
           )
           .limit(1)
           .for("update");
-        if (!session) {
+        if (!session || (await sharedToDm(tx, sessionId, from.origin?.place)))
           return { outcome: "not_found" };
-        }
         if (platform !== undefined) {
           // Before any check of the input itself: a follow-up already queued
           // is the answer, whatever the session would say to a new one now.
@@ -896,7 +884,12 @@ export function createPostgresSessionUnitOfWork(
             )));
         if (
           platform === undefined &&
-          (await lockSessionReach(tx, requester, session)) !== "ok"
+          (await lockSessionReach(
+            tx,
+            requester,
+            session,
+            usage?.allowed === true,
+          )) !== "ok"
         ) {
           return { outcome: "not_found" };
         }
@@ -982,47 +975,15 @@ export function createPostgresSessionUnitOfWork(
         if (session.status === "failed" && pinRefusesLive(session)) {
           return { outcome: "pin_required" };
         }
-        // A continuation carries the input of the turn it goes on from, read
-        // where that turn keeps it. Only a cut-off turn (its worker's lost
-        // lease, or an emergency stop of its channel) has one to give: any
-        // other turn's end already said what it came to.
-        const [lost] =
+        const lost =
           input.continueTurn === undefined
-            ? []
-            : await tx
-                .select({ message: turns.message })
-                .from(turns)
-                .where(
-                  and(
-                    eq(turns.sessionId, sessionId),
-                    eq(turns.sequence, input.continueTurn),
-                    eq(turns.status, "failed"),
-                    inArray(turns.terminalReason, [...CUT_OFF_TURN_REASONS]),
-                  ),
-                )
-                .limit(1);
-        if (input.continueTurn !== undefined && !lost) {
-          return { outcome: "not_found" };
-        }
-        // A turn after the lost one already goes on from it: a message sent
-        // since, or one that waited behind it. The button goes with it. One
-        // cancelled before it ran (an emergency stop's) goes on from nothing.
-        if (input.continueTurn !== undefined) {
-          const [later] = await tx
-            .select({ sequence: turns.sequence })
-            .from(turns)
-            .where(
-              and(
-                eq(turns.sessionId, sessionId),
-                gt(turns.sequence, input.continueTurn),
-                ne(turns.status, "cancelled"),
-              ),
-            )
-            .limit(1);
-          if (later || givenUpContext(session, input.continueTurn))
-            return { outcome: "superseded" };
-        }
-        const message = lost?.message ?? input.message;
+            ? { message: input.message }
+            : await continuedTurn(tx, session, {
+                sequence: input.continueTurn,
+                onWeb: input.channel === "web",
+              });
+        if ("outcome" in lost) return lost;
+        const { message } = lost;
         // The sources the turn would carry, its own and those of the turns
         // before it; one of them gone refuses it.
         const carried = await participation.inputSources(tx, {
@@ -1031,7 +992,21 @@ export function createPostgresSessionUnitOfWork(
           from: platform === undefined ? from : null,
         });
         if (carried.deleted) return { outcome: "source_deleted" };
-        const sources = carried.sources;
+        if (
+          input.continueTurn !== undefined &&
+          session.workspaceId !== null &&
+          (await cutOffInputEdited(
+            tx,
+            {
+              workspaceId: session.workspaceId,
+              sessionId,
+              sequence: input.continueTurn,
+            },
+            participation,
+          ))
+        ) {
+          return { outcome: "source_edited" };
+        }
         const refused = await admitInput(tx, { message, limits: input.limits });
         if (refused) return refused;
         const sequence = await inputSequence(tx, session);
@@ -1040,7 +1015,7 @@ export function createPostgresSessionUnitOfWork(
           sequence,
           message,
           traceContext: input.traceContext ?? null,
-          sources,
+          given: carried.given,
           handedOn: conversationTurnId !== undefined,
           ...(input.continueTurn === undefined
             ? {}
@@ -1051,7 +1026,8 @@ export function createPostgresSessionUnitOfWork(
                 channel: input.channel ?? null,
                 place: from.origin?.place ?? null,
                 ...usageRecord(usage, requester),
-                requesterAuth: requesterAuthOf(
+                requesterAuth: await requesterAuthOf(
+                  tx,
                   input.principal.actor,
                   requester,
                 ),
@@ -1361,10 +1337,10 @@ export function createPostgresSessionReader(
     executor: Database,
     rows: {
       session: SessionRow;
-      awaitingInput: boolean;
+      awaiting: NonNullable<SessionRecord["awaiting"]>;
       lastEventAt: Date | null;
     }[],
-    // READ_AT of the statement that read awaitingInput.
+    // READ_AT of the statement that read awaiting.
     readAt: string,
     line: LineRead | undefined,
     // Whose eyes: a session whose agent this viewer may not use shows no
@@ -1450,33 +1426,16 @@ export function createPostgresSessionReader(
         ),
       );
     const waits = await sessionWaits(executor, ids, line);
-    const agentIds = [...new Set(releases.map((release) => release.id))];
     const usable =
-      viewer === undefined || agentIds.length === 0
-        ? null
-        : new Set(
-            (
-              await executor
-                .select({ id: agents.id })
-                .from(agents)
-                .where(
-                  and(
-                    inArray(agents.id, agentIds),
-                    agentNamedInSession(
-                      executor,
-                      agents.workspaceId,
-                      {
-                        userId: viewer.userId,
-                        keyAgentId: viewer.keyAgentId ?? null,
-                      },
-                      agents.id,
-                    ),
-                  ),
-                )
-            ).map((agent) => agent.id),
-          );
+      viewer &&
+      (await agentsNamedInSessions(
+        executor,
+        viewer,
+        releases.map((release) => release.id),
+      ));
+    const costSeen = viewer && (await sessionCostsSeen(executor, viewer, ids));
     const wakeups = await sessionWakeups(executor, ids);
-    return rows.map(({ session: row, awaitingInput, lastEventAt }) => {
+    return rows.map(({ session: row, awaiting, lastEventAt }) => {
       const mine = openTurns.filter((turn) => turn.sessionId === row.id);
       const current = mine
         .filter((turn) => turn.status !== "queued")
@@ -1512,7 +1471,7 @@ export function createPostgresSessionReader(
         slackPlace: slackPlaceOf(release?.id, firstTurnOf(row)?.slackMessage),
         revision: row.revision,
         admission_state: row.admissionState,
-        status: publicStatus(row.status, awaitingInput),
+        ...sessionStanding(row, awaiting),
         input_wait: summaryWait(inputWaits.get(row.id) ?? null),
         wait_reason: waits.get(row.id)?.reason ?? null,
         waiting_since: waits.get(row.id)?.since.toISOString() ?? null,
@@ -1527,12 +1486,16 @@ export function createPostgresSessionReader(
           .length,
         turn_time_ms: turnTimes.get(row.id) ?? 0,
         last_turn_cut_off: cutOff.has(row.id),
+        closed_unfinished:
+          row.admissionState === "closed" && row.closedUnfinished === true,
         wakeup: wakeups.get(row.id) ?? null,
         admin_termination: row.adminStop,
         parent_conversation_id:
           row.parentConversationId as ConversationId | null,
         // numeric(14, 6) read as a number: toFixed(6) gives back its digits.
-        cost_usd: row.costUsd.toFixed(6),
+        ...(costSeen?.has(row.id) === false
+          ? {}
+          : { cost_usd: row.costUsd.toFixed(6) }),
         last_event_at: lastEventAt?.toISOString() ?? null,
         created_at: row.createdAt.toISOString(),
         updated_at: row.updatedAt.toISOString(),
@@ -1546,16 +1509,18 @@ export function createPostgresSessionReader(
       query: CountSessionsQuery,
       viewer: SessionViewer,
     ): Promise<CountSessionsResponse> {
-      const counts = await statusCounts(
+      const read = await countVisibleSessions(
         db,
-        sessionFilter(db, sources, ownerId, query, viewer),
-        sessionVisibilityBranches(db, viewer),
+        sources,
+        ownerId,
+        query,
+        viewer,
       );
       const total = SESSION_STATUS_VALUES.reduce(
-        (sum, status) => sum + counts[status],
+        (sum, status) => sum + read.counts[status],
         0,
       );
-      return { counts, total };
+      return { ...read, total };
     },
 
     async listSessions(
@@ -1576,7 +1541,7 @@ export function createPostgresSessionReader(
             .select({
               session: sessions,
               cursorAt: CREATED_AT_TEXT,
-              awaitingInput: sql<boolean>`exists (${actionableOfSession(db)})`,
+              awaiting: awaitingOfSession(db),
               lastEventAt: LAST_EVENT_AT,
               readAt: READ_AT,
             })
@@ -1633,6 +1598,7 @@ export function createPostgresSessionReader(
             .select({
               session: sessions,
               pendingCount: sql<number>`(SELECT count(*)::int FROM (${actionableOfSession(tx)}) AS actionable)`,
+              awaiting: awaitingOfSession(tx),
               lastEventAt: LAST_EVENT_AT,
               readAt: READ_AT,
               isolation: sql<string>`current_setting('transaction_isolation')`,
@@ -1652,7 +1618,7 @@ export function createPostgresSessionReader(
             [
               {
                 session: row,
-                awaitingInput: read.pendingCount > 0,
+                awaiting: read.awaiting,
                 lastEventAt: read.lastEventAt,
               },
             ],
@@ -1749,9 +1715,6 @@ export function createPostgresSessionReader(
             checkpoint_revision: row.checkpointRevision,
             input_wait:
               (await readInputWaits(tx, [row], read.readAt)).get(row.id) ??
-              null,
-            pause_reason:
-              PAUSE_REASON_VALUES.find((value) => value === row.pauseReason) ??
               null,
             pending_request_count: read.pendingCount,
             wait_position: await waitPosition(tx, summary, line),
@@ -1919,11 +1882,7 @@ export function createPostgresSessionReader(
       const agentIds = new Set<string>();
       const releaseIds = new Set<string>();
       if (!isUuid(ownerId)) return { agentIds, releaseIds };
-      const who = {
-        userId: viewer.userId,
-        keyAgentId: viewer.keyAgentId ?? null,
-      };
-      const unusable = not(agentReachable(db, ownerId, who, agents.id));
+      const unusable = not(agentNamedInSession(db, ownerId, viewer, agents.id));
       const named = refs.agentIds.filter(isUuid).map((id) => id.toLowerCase());
       if (named.length > 0) {
         for (const row of await db

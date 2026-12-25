@@ -3,16 +3,19 @@ import {
   type EmergencyStopSlackBindingRequest,
   type EmergencyStopSlackBindingResponse,
   type ListSlackBindingsResponse,
+  type PatchSlackBindingRequest,
   type PutSlackBindingRequest,
   type PutSlackBindingResponse,
   type ReenableSlackBindingRequest,
   type ReenableSlackBindingResponse,
   type ResolveSlackBindingRequest,
   type ResolveSlackBindingResponse,
+  type RoutineChannelRefusal,
   SLACK_BINDING_LIST_LIMIT,
   SLACK_BINDING_MESSAGES,
   SLACK_BINDING_REASON_CODES,
   type SurfaceBinding,
+  type SurfaceChannelKind,
 } from "@werft-ai/contracts";
 import {
   ACTOR_INACTIVE,
@@ -27,6 +30,7 @@ import type { AgentWelcomable } from "./ports/agent-welcomable.ts";
 import type { ChannelIntroductionStore } from "./ports/channel-introduction-store.ts";
 import type { ChannelJoinable } from "./ports/channel-joinable.ts";
 import type {
+  ChannelGuestsReadable,
   ChannelKindReadable,
   ChannelSharingReadable,
 } from "./ports/channel-kind-readable.ts";
@@ -34,7 +38,15 @@ import type {
   SurfaceBindingAdmin,
   SurfaceBindingLookup,
   SurfaceBindingRecord,
+  UnjoinedBindings,
 } from "./ports/surface-binding-store.ts";
+
+/** A channel a look-around routine of the agent is to read. */
+export type WatchedChannel = {
+  agentId: string;
+  installationId: string;
+  channelId: string;
+};
 
 // `binding.manage` on the agent, which a workspace admin and that agent's admins
 // hold.
@@ -59,6 +71,7 @@ const REFUSALS = {
   reason_required: () => bindingError("BAD_REQUEST", "reasonRequired"),
   not_channel: () => bindingError("BAD_REQUEST", "notChannel"),
   already_stopped: () => bindingError("REVISION_CONFLICT", "alreadyStopped"),
+  external_shared: () => bindingError("BAD_REQUEST", "agentAccountExternal"),
   outranked: OUTRANKED,
   actor_inactive: ACTOR_INACTIVE,
 } satisfies Record<string, () => SessionServiceError>;
@@ -94,6 +107,9 @@ export function surfaceBindingView(
     ceiling: record.ceiling,
     home: record.home,
     memory_write_policy: record.memoryWritePolicy,
+    agent_account: record.agentAccount,
+    agent_account_guest_paused_at:
+      record.agentAccountGuestPausedAt?.toISOString() ?? null,
     status: record.status,
     ...(record.approvedAt === null
       ? {}
@@ -133,7 +149,10 @@ export function createSurfaceBindingService(deps: {
   authorization: AuthorizationPolicy;
   store: SurfaceBindingAdmin &
     Pick<SurfaceBindingLookup, "findLiveSlackChannel">;
+  /** Asked only of a channel `join` did not get the bot into. */
+  unjoined?: UnjoinedBindings;
   channels: ChannelKindReadable & ChannelSharingReadable;
+  guests: ChannelGuestsReadable;
   /** Joins a bound channel; absent where no bot token can be read. */
   join?: ChannelJoinable;
   welcome?: Pick<AgentWelcomable, "welcome">;
@@ -246,35 +265,82 @@ export function createSurfaceBindingService(deps: {
     };
   }
 
+  // What Slack says of the channel a save names, once the save is allowed
+  // there. `mayBind`: the save may make the binding, which then needs to know
+  // whether the channel is shared even when it names no setting.
+  async function allowedChannel(
+    caller: Caller,
+    agentId: string,
+    request: Pick<
+      PutSlackBindingRequest,
+      "channel_id" | "listen" | "agent_account"
+    >,
+    mayBind: boolean,
+  ): Promise<{ channelKind: SurfaceChannelKind; externalShared: boolean }> {
+    await permitted(caller, agentId);
+    const channelKind =
+      request.channel_id === null
+        ? "dm"
+        : await channels.kindOf(caller.ownerId, agentId, request.channel_id);
+    if (request.channel_id !== null && channelKind === "dm") {
+      throw bindingError("BAD_REQUEST", "dmChannel");
+    }
+    // People of another organization never agreed to the notice, so a
+    // channel they share listens for mentions only: free is refused, and a
+    // new binding that names no setting starts at mention. Unknown, the
+    // save goes on: what is held is judged again on every post. The agent's
+    // account is for the agent's own people, so it is turned on only where
+    // Slack says no other organization shares the channel and no guest is
+    // in it.
+    const sharing =
+      request.channel_id !== null &&
+      (request.listen === "free" ||
+        request.agent_account === true ||
+        (mayBind && request.listen === undefined))
+        ? await channels.sharingOf(caller.ownerId, agentId, request.channel_id)
+        : undefined;
+    if (request.agent_account === true && sharing !== "internal") {
+      throw bindingError(
+        "BAD_REQUEST",
+        sharing === "external"
+          ? "agentAccountExternal"
+          : "agentAccountSharingUnknown",
+      );
+    }
+    if (request.agent_account === true && request.channel_id !== null) {
+      const guests = await deps.guests.guestsIn(
+        caller.ownerId,
+        agentId,
+        request.channel_id,
+      );
+      if (guests !== "absent") {
+        throw bindingError(
+          "BAD_REQUEST",
+          guests === "present"
+            ? "agentAccountGuest"
+            : "agentAccountGuestUnknown",
+        );
+      }
+    }
+    const externalShared = sharing === "external";
+    if (externalShared && request.listen === "free") {
+      throw bindingError("BAD_REQUEST", "externalShared");
+    }
+    return { channelKind, externalShared };
+  }
+
   return {
     async putSlackBinding(
       caller: Caller,
       agentId: string,
       request: PutSlackBindingRequest,
     ): Promise<PutSlackBindingResponse> {
-      await permitted(caller, agentId);
-      const channelKind =
-        request.channel_id === null
-          ? "dm"
-          : await channels.kindOf(caller.ownerId, agentId, request.channel_id);
-      if (request.channel_id !== null && channelKind === "dm") {
-        throw bindingError("BAD_REQUEST", "dmChannel");
-      }
-      // People of another organization never agreed to the notice, so a
-      // channel they share listens for mentions only: free is refused, and a
-      // new binding that names no setting starts at mention. Unknown, the
-      // save goes on: what is held is judged again on every post.
-      const externalShared =
-        request.channel_id !== null &&
-        (request.listen === "free" || request.listen === undefined) &&
-        (await channels.sharingOf(
-          caller.ownerId,
-          agentId,
-          request.channel_id,
-        )) === "external";
-      if (externalShared && request.listen === "free") {
-        throw bindingError("BAD_REQUEST", "externalShared");
-      }
+      const { channelKind, externalShared } = await allowedChannel(
+        caller,
+        agentId,
+        request,
+        true,
+      );
       const result = accepted(
         await store.set({
           principal: caller,
@@ -291,6 +357,9 @@ export function createSurfaceBindingService(deps: {
           ...(request.report_mode === undefined
             ? {}
             : { reportMode: request.report_mode }),
+          ...(request.agent_account === undefined
+            ? {}
+            : { agentAccount: request.agent_account }),
           home: request.home,
           ceiling: request.ceiling ?? DEFAULT_SURFACE_CEILING,
           ...(request.reason === undefined ? {} : { reason: request.reason }),
@@ -303,6 +372,99 @@ export function createSurfaceBindingService(deps: {
         receipt_id: result.receiptId,
         dropped_buffered: result.droppedBuffered,
       };
+    },
+
+    /** Changes only what the request names on a channel already bound. */
+    async patchSlackBinding(
+      caller: Caller,
+      agentId: string,
+      request: PatchSlackBindingRequest,
+    ): Promise<PutSlackBindingResponse> {
+      const { channelKind } = await allowedChannel(
+        caller,
+        agentId,
+        request,
+        false,
+      );
+      const { mode, listen, home, reason } = request;
+      const result = accepted(
+        await store.change({
+          principal: caller,
+          workspaceId: caller.ownerId,
+          agentId,
+          channelId: request.channel_id,
+          channelKind,
+          ...(mode === undefined ? {} : { mode }),
+          ...(listen === undefined ? {} : { listen }),
+          ...(request.report_mode === undefined
+            ? {}
+            : { reportMode: request.report_mode }),
+          ...(request.agent_account === undefined
+            ? {}
+            : { agentAccount: request.agent_account }),
+          ...(home === undefined ? {} : { home }),
+          ...(reason === undefined ? {} : { reason }),
+        }),
+      );
+      // An outcome the store does not name is taken as a lost membership.
+      if (result.outcome !== "set") throw ACTOR_INACTIVE();
+      return {
+        slack_binding: surfaceBindingView(await joined(result.binding)),
+        receipt_id: result.receiptId,
+        dropped_buffered: result.droppedBuffered,
+      };
+    },
+
+    /**
+     * Gets a public channel ready for the agent to read: null once its bot is
+     * in it, else why it is not taken. A channel the agent was not set in is
+     * joined listening to mentions alone, a setting its binding holds before
+     * the bot is in; where the join fails no such binding stays.
+     */
+    async watchSlackChannel(
+      caller: Caller,
+      { agentId, installationId, channelId }: WatchedChannel,
+    ): Promise<RoutineChannelRefusal | null> {
+      await permitted(caller, agentId);
+      const kind = await channels.kindOf(caller.ownerId, agentId, channelId);
+      if (kind !== "public_channel") return "private_channel";
+      const sharing = await channels.sharingOf(
+        caller.ownerId,
+        agentId,
+        channelId,
+      );
+      if (sharing === "external") return "external_shared";
+      if (sharing === null) return "sharing_unconfirmed";
+      const live = await store.findLiveSlackChannel(installationId, channelId);
+      if (live !== null) {
+        if (live.mode === "off" || live.listen === "off") return "channel_off";
+        return (await joined(live)).membership?.state === "joined"
+          ? null
+          : "not_in_channel";
+      }
+      const made = await store.set({
+        principal: caller,
+        workspaceId: caller.ownerId,
+        agentId,
+        channelId,
+        channelKind: kind,
+        mode: "on",
+        listen: "mention",
+        home: false,
+        ceiling: DEFAULT_SURFACE_CEILING,
+      });
+      // An emergency stop holds the channel still.
+      if (made.outcome === "reason_required") return "channel_off";
+      const result = accepted(made);
+      if (result.outcome !== "set") throw ACTOR_INACTIVE();
+      const { membership } = await joined(result.binding);
+      if (membership?.state === "joined") return null;
+      await deps.unjoined?.dropUnjoined({
+        principal: caller,
+        bindingId: result.binding.id,
+        revision: result.binding.revision,
+      });
+      return "not_in_channel";
     },
 
     /**

@@ -134,7 +134,7 @@ async function scene() {
 }
 
 describe("a conversation turn's hold, as the ingest listener reads it", () => {
-  test("D1 a held turn under its own lease is held, lost for 0, with the turn's row ids", async () => {
+  test("a held turn under its own lease is held, lost for 0, with the turn's row ids", async () => {
     const { store, leased, rowOf } = await scene();
     const lease = await leased(new Date());
     expect<unknown>(await store.holdOf(lease)).toEqual({
@@ -146,7 +146,7 @@ describe("a conversation turn's hold, as the ingest listener reads it", () => {
     });
   }, 60_000);
 
-  test("D2 a lease run out 2 s ago, not yet swept, is lost for 2 s and marked lease_expired", async () => {
+  test("a lease run out 2 s ago, not yet swept, is lost for 2 s and marked lease_expired", async () => {
     const { store, leased, age } = await scene();
     const lease = await leased(new Date());
     await age(lease.turnId, "lease_expires_at", 2);
@@ -161,7 +161,7 @@ describe("a conversation turn's hold, as the ingest listener reads it", () => {
     expect(hold.lostForMs).toBeLessThan(3_000);
   }, 60_000);
 
-  test("D3 a turn reported 2 s ago is lost for 2 s and not marked lease_expired", async () => {
+  test("a turn reported 2 s ago is lost for 2 s and not marked lease_expired", async () => {
     const { store, ended, age } = await scene();
     const lease = await ended(new Date());
     await age(lease.turnId, "ended_at", 2);
@@ -176,7 +176,7 @@ describe("a conversation turn's hold, as the ingest listener reads it", () => {
     expect(hold.lostForMs).toBeLessThan(3_000);
   }, 60_000);
 
-  test("D4 a forgotten turn still names its holder: the lease's ids outlive its end", async () => {
+  test("a forgotten turn still names its holder: the lease's ids outlive its end", async () => {
     const { store, queue, ended, queueRow } = await scene();
     const at = new Date();
     const lease = await ended(at);
@@ -202,7 +202,7 @@ describe("a conversation turn's hold, as the ingest listener reads it", () => {
     expect(hold.lostForMs).toBeLessThan(60_000);
   }, 60_000);
 
-  test("D5 a turn still queued is not the holder's", async () => {
+  test("a turn still queued is not the holder's", async () => {
     const { store, queued } = await scene();
     const turnId = await queued(new Date());
     expect(
@@ -214,7 +214,7 @@ describe("a conversation turn's hold, as the ingest listener reads it", () => {
     ).toBe("not_holder");
   }, 60_000);
 
-  test("D6 one runtime's id with another runtime's turn is not the holder", async () => {
+  test("one runtime's id with another runtime's turn is not the holder", async () => {
     const { store, leased } = await scene();
     const a = await leased(new Date());
     const b = await leased(new Date());
@@ -224,7 +224,7 @@ describe("a conversation turn's hold, as the ingest listener reads it", () => {
     expect(await store.holdOf(b)).toMatchObject({ held: true });
   }, 60_000);
 
-  test("B5 a span under another runtime token than the lease's, or under none, is not the holder's; a lease that names no token is the env tokens' alone", async () => {
+  test("B5 a span under another runtime token than the lease's, or under none, is not the holder's; a lease that names no token is no token's", async () => {
     const { store, leased, token } = await scene();
     const tokenOf = (origin: ConversationRuntimeToken["origin"]) => ({
       id: randomUUID(),
@@ -242,15 +242,13 @@ describe("a conversation turn's hold, as the ingest listener reads it", () => {
     expect(await store.holdOf(lease, mine)).toMatchObject({ held: true });
 
     const untokened = await leased(new Date());
-    expect(await store.holdOf(untokened, tokenOf("enrolled"))).toBe(
-      "not_holder",
-    );
-    expect(await store.holdOf(untokened, tokenOf("env"))).toMatchObject({
-      held: true,
-    });
+    for (const origin of ["enrolled", "env"] as const) {
+      expect(await store.holdOf(untokened, tokenOf(origin))).toBe("not_holder");
+    }
+    expect(await store.holdOf(untokened)).toMatchObject({ held: true });
   }, 60_000);
 
-  test("D7 the right runtime under another lease id is not the holder, held or ended 400 s ago", async () => {
+  test("the right runtime under another lease id is not the holder, held or ended 400 s ago", async () => {
     const { store, leased, ended, age } = await scene();
     const held = await leased(new Date());
     const old = await ended(new Date());
@@ -265,7 +263,7 @@ describe("a conversation turn's hold, as the ingest listener reads it", () => {
     }
   }, 60_000);
 
-  test("D8 a turn id with no row is unknown", async () => {
+  test("a turn id with no row is unknown", async () => {
     const { store } = await scene();
     expect(
       await store.holdOf({
@@ -276,7 +274,7 @@ describe("a conversation turn's hold, as the ingest listener reads it", () => {
     ).toBe("unknown_turn");
   }, 60_000);
 
-  test("D9 a turn that ended never leased is no one's", async () => {
+  test("a turn that ended never leased is no one's", async () => {
     const { store, queue, queued, queueRow } = await scene();
     const at = new Date();
     const turnId = await queued(at);
@@ -291,7 +289,7 @@ describe("a conversation turn's hold, as the ingest listener reads it", () => {
     ).toBe("not_holder");
   }, 60_000);
 
-  test("D10 a turn swept long after its lease ran out is lost since the lease, not the sweep", async () => {
+  test("a turn swept long after its lease ran out is lost since the lease, not the sweep", async () => {
     const { store, ended, age } = await scene();
     const lease = await ended(new Date());
     await age(lease.turnId, "lease_expires_at", 400);
@@ -302,7 +300,7 @@ describe("a conversation turn's hold, as the ingest listener reads it", () => {
     expect(hold.lostForMs).toBeGreaterThanOrEqual(400_000);
   }, 60_000);
 
-  test("D11 an input's earlier try's lease does not hold its next try", async () => {
+  test("an input's earlier try's lease does not hold its next try", async () => {
     const { store, queue, queued } = await scene();
     const at = new Date();
     const input = conversationInputIdSchema.parse(randomUUID());
@@ -344,7 +342,7 @@ describe("a conversation turn's hold, as the ingest listener reads it", () => {
     ).toMatchObject({ held: true });
   }, 60_000);
 
-  test("D12 ids in upper case find the same row, whose turn id comes back in lower case", async () => {
+  test("ids in upper case find the same row, whose turn id comes back in lower case", async () => {
     const { store, leased } = await scene();
     const lease = await leased(new Date());
     const hold = await store.holdOf({
@@ -358,7 +356,7 @@ describe("a conversation turn's hold, as the ingest listener reads it", () => {
     expect<string>(lease.turnId).toBe(lease.turnId.toLowerCase());
   }, 60_000);
 
-  test("D13 the read leaves a run-out lease as it stands: still leased", async () => {
+  test("the read leaves a run-out lease as it stands: still leased", async () => {
     const { store, leased, age, queueRow } = await scene();
     const lease = await leased(new Date());
     await age(lease.turnId, "lease_expires_at", 2);

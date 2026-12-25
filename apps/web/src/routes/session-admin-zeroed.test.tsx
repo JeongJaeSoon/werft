@@ -5,10 +5,10 @@ import type {
   SessionUsageResponse,
 } from "@werft-ai/contracts";
 import { AGENT_ID, agentServer } from "../test-support/fake-agents.ts";
-import { json, me, memberMe } from "../test-support/fake-api.ts";
+import { apiError, json, me, memberMe } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 
-const { renderAt, screen } = await appHarness();
+const { renderAt, screen, waitFor } = await appHarness();
 
 const SESSION_ID = "0a000000-0000-4000-8000-0000000000b3";
 const AT = "2026-12-12T00:00:00.000Z";
@@ -109,7 +109,7 @@ const ZEROED = {
   models: [{ model: "claude-sonnet-5", call_count: 1, token_count: 1_100_000 }],
 };
 const LINE =
-  "관리자가 0원으로 바꿈: claude-sonnet-5 호출 1건, 토큰 110만개는 비용에 들어가지 않습니다";
+  "관리자가 0원으로 바꿈: claude-sonnet-5 호출 1건, 토큰 1.1M개는 비용에 들어가지 않습니다";
 
 describe("세션 상세: 관리자가 0원으로 바꾼 모델의 호출", () => {
   for (const [who, signedIn] of [
@@ -131,6 +131,20 @@ describe("세션 상세: 관리자가 0원으로 바꾼 모델의 호출", () =>
     // The progress line and the details tab both show the cost.
     expect(await screen.findAllByText("$3.00")).toHaveLength(2);
     expect(screen.queryByText(/관리자가 0원으로 바꿈/)).toBeNull();
+  });
+
+  test("비용을 볼 수 없는 사람에게는 비용도 오류도 그리지 않는다", async () => {
+    const { api } = renderAt(`/sessions/${SESSION_ID}`, {
+      ...routes(memberMe(), usage(undefined)),
+      [`GET /v1/sessions/${SESSION_ID}/usage`]: () =>
+        apiError(403, "FORBIDDEN", "refused", false, { reason_code: "role" }),
+    });
+    await waitFor(() =>
+      expect(api.calls.some((one) => one.path.endsWith("/usage"))).toBe(true),
+    );
+    expect(await screen.findAllByText("결제 봇")).not.toHaveLength(0);
+    expect(screen.queryByText("$3.00")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   test("칸이 없는 옛 API의 답에도 적지 않는다", async () => {

@@ -182,7 +182,7 @@ function InviteFlow({
   }, [uncopied, onUncopied]);
 
   const invite = useMutation<
-    { invite_token: string; expires_at: string },
+    { accept_path: string; expires_at: string },
     ApiError,
     { email: string; role: WorkspaceRole }
   >({
@@ -193,9 +193,7 @@ function InviteFlow({
       if (mounted.current) {
         // A new link after browser Back: the last one's copy notice is not about it.
         setOutcome(null);
-        setUrl(
-          `${window.location.origin}/invite/${encodeURIComponent(created.invite_token)}`,
-        );
+        setUrl(`${window.location.origin}${created.accept_path}`);
         await funnel.history.push("link", { expires: created.expires_at });
       }
       await queryClient.invalidateQueries({

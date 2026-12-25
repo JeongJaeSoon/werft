@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { FINAL_ADMISSION_STATES } from "@werft-ai/contracts";
 import type { StructuredLogger } from "@werft-ai/observability";
 import type {
   ActiveExecution,
@@ -120,19 +121,6 @@ export type PostgresSchedulerStoreOptions = {
 };
 
 const DESIRED_RUNNING = "running";
-
-/**
- * The one admission state a session never comes back from. Everything else
- * is resumed into the same session, and its workspace kept — `stopped`,
- * `paused`, a task set aside and an active session no worker serves only
- * until their time is up, then only via
- * `claimWorkspaceReclaim`, which resume and launch wait for. Such a session
- * resumes from its checkpoint, restored over whatever the volume held, so
- * its volume is a cache past that point, not the session's work.
- */
-const FINAL_ADMISSION_STATES: Array<
-  (typeof sessions.admissionState.enumValues)[number]
-> = ["closed"];
 
 /**
  * What `last_launch_error` and the failed input's receipt keep of the
@@ -1176,8 +1164,17 @@ export function createPostgresSchedulerStore(
             sql`${sessions.id} IN (SELECT r.id::uuid FROM jsonb_array_elements_text(${JSON.stringify(judgeable)}::jsonb) AS r(id))`,
             or(
               sql`${sessions.workspaceRetainedUntil} > ${DB_NOW}`,
+              // The workspace of a session that may come back is kept: one
+              // that is `stopped`, `paused`, set aside or active with no
+              // worker only until its time is up, then only via
+              // `claimWorkspaceReclaim`, which resume and launch wait for.
+              // It resumes from its checkpoint, restored over whatever the
+              // volume held, so past that point the volume is a cache, not
+              // the session's work.
               and(
-                notInArray(sessions.admissionState, FINAL_ADMISSION_STATES),
+                notInArray(sessions.admissionState, [
+                  ...FINAL_ADMISSION_STATES,
+                ]),
                 or(
                   keptWithoutClaim(),
                   and(
@@ -1333,6 +1330,7 @@ export function createPostgresSchedulerStore(
           workspaceReclaimId: null,
           workspaceReclaimWorkspaceId: null,
           ...(outcome === "removed" ? { workspaceReclaimedAt: DB_NOW } : {}),
+          workspaceStamp: outcome === "removed" ? null : undefined,
         })
         .where(
           and(

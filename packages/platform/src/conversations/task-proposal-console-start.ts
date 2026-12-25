@@ -7,9 +7,9 @@ import {
   type AuthorizationPolicy,
   type Caller,
   NOT_FOUND,
-  permitted,
   requirePermitted,
   SessionServiceError,
+  wouldAllow,
 } from "../access-control/index.ts";
 import type { LinkedAccountStore } from "../access-control/ports/linked-account-store.ts";
 import type { AgentStore } from "../agents/ports/agent-store.ts";
@@ -24,7 +24,7 @@ import type { TaskProposalPress } from "./task-proposal-start.ts";
  * alone can tell a private channel's members. Whoever the console lists it
  * for may press it: a signed-in person inside the agent. A task started from
  * a thread carries that thread on, so one who may not view the conversation
- * may not start it either.
+ * may not start it either: it is not there for them.
  */
 export function createConsoleTaskProposalStart(deps: {
   authorization: AuthorizationPolicy;
@@ -39,6 +39,22 @@ export function createConsoleTaskProposalStart(deps: {
     press: TaskProposalPress & { installationId: string },
   ): Promise<TaskProposalStartResult>;
 }) {
+  /** The session the proposal opened, for a caller who may read it. */
+  async function openedSession(
+    caller: Caller,
+    key: { proposalId: TaskProposalId; agentId: string },
+  ): Promise<string | null> {
+    const id = (await deps.proposals.startable(key))?.startedSessionId ?? null;
+    if (id === null) return null;
+    const readable = await wouldAllow(
+      deps.authorization,
+      caller,
+      "session.read",
+      { kind: "session", id },
+    );
+    return readable ? id : null;
+  }
+
   return {
     async startTaskProposal(
       caller: Caller,
@@ -68,19 +84,10 @@ export function createConsoleTaskProposalStart(deps: {
       if (proposal === null || proposal.workspaceId !== caller.ownerId) {
         throw NOT_FOUND();
       }
-      if (
-        !(await permitted(deps.authorization, caller, "conversation.view", {
-          kind: "conversation",
-          id: proposal.conversationId,
-        }))
-      ) {
-        throw new SessionServiceError(
-          "FORBIDDEN",
-          "Only those who may view this conversation start its proposal",
-          undefined,
-          { reason_code: "conversation_withheld" },
-        );
-      }
+      await requirePermitted(deps.authorization, caller, "conversation.view", {
+        kind: "conversation",
+        id: proposal.conversationId,
+      });
       const { thread } = proposal;
       // One Slack account a person links in a team, so a page holds it.
       const account = (await deps.links.list(caller.ownerId, userId, 100)).find(
@@ -102,7 +109,18 @@ export function createConsoleTaskProposalStart(deps: {
         channelId: thread.channelId,
         threadTs: thread.threadTs,
       });
-      return { result, reason: null };
+      if (result !== "started" && result !== "already_started") {
+        return { result, reason: null };
+      }
+      // The press stands whether or not its session can be named now.
+      const opened = await openedSession(caller, { proposalId, agentId }).catch(
+        () => null,
+      );
+      return {
+        result,
+        reason: null,
+        ...(opened === null ? {} : { session_id: opened }),
+      };
     },
   };
 }

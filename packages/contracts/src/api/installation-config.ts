@@ -132,12 +132,9 @@ export const INSTALLATION_CONFIG = {
     default: "warn",
   },
   /**
-   * How long one turn runs before it goes on in a new one: a turn past it
-   * stops before its next tool and a turn queued for it carries it on, in
-   * the same worker. Nothing fails; a turn whose input never reached the
-   * engine in that time is the one that does. A worker is started with it
-   * and keeps the value it was started with; a change reaches the next
-   * launch.
+   * Read by nothing: a turn runs 3600 seconds before it goes on in a new
+   * one. A save is taken and changes nothing, so a web or api of the release
+   * before still reads and saves it. The stored value stays.
    */
   max_turn_seconds: {
     removedEnv: "MAX_TURN_SECONDS",
@@ -146,7 +143,7 @@ export const INSTALLATION_CONFIG = {
   },
   /**
    * Retries of a failed provider request before the turn fails; 0 fails it
-   * at the first. Fixed per worker, as the turn time is.
+   * at the first. A worker keeps the value it was started with.
    */
   provider_max_retries: {
     removedEnv: "PROVIDER_MAX_RETRIES",
@@ -321,6 +318,15 @@ export const INSTALLATION_CONFIG = {
    */
   slack_close_links: {
     removedEnv: "SLACK_ROLE_CLOSE_LINKS",
+    schema: z.boolean(),
+    default: true,
+  },
+  /**
+   * Whether a session that rested comes back to the workspace volume it left
+   * where that still matches its checkpoint; off, no volume is marked and no
+   * mark is used. Read at each claim and each exit. Removed next release.
+   */
+  workspace_reuse: {
     schema: z.boolean(),
     default: true,
   },
@@ -643,6 +649,7 @@ export const installationConfigEntriesSchema = z
       rule("slack_events_bot_per_minute"),
     ),
     slack_close_links: entrySchema(rule("slack_close_links")),
+    workspace_reuse: entrySchema(rule("workspace_reuse")),
     turn_stall_after_sec: entrySchema(rule("turn_stall_after_sec")),
     queue_owner_share_percent: entrySchema(rule("queue_owner_share_percent")),
     queue_slot_hold_sec: entrySchema(rule("queue_slot_hold_sec")),
@@ -771,6 +778,7 @@ export const updateInstallationConfigRequestSchema = z
     ).optional(),
     slack_events_bot_per_minute: rule("slack_events_bot_per_minute").optional(),
     slack_close_links: rule("slack_close_links").optional(),
+    workspace_reuse: rule("workspace_reuse").optional(),
     turn_stall_after_sec: rule("turn_stall_after_sec").optional(),
     queue_owner_share_percent: rule("queue_owner_share_percent").optional(),
     queue_slot_hold_sec: rule("queue_slot_hold_sec").optional(),

@@ -4,7 +4,10 @@ import type {
   UsageToolCallsFilter,
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
-import { sessionVisibleTo } from "../access-control/index.ts";
+import {
+  agentNamedInSession,
+  sessionVisibleTo,
+} from "../access-control/index.ts";
 import {
   decodeToolCallCursor,
   encodeToolCallCursor,
@@ -40,11 +43,10 @@ function after(cursor: ToolCallCursor | undefined): SQL {
 }
 
 /**
- * One page of a tool's calls whose tool_use was stored in [since, until).
- * A session shows its id and title only in the caller's owner partition and
- * when sessionVisibleTo says the caller may read it and the cleanup of unused
- * sessions did not hide it; installation scope
- * crosses owners, where a workspace share means nothing to this caller.
+ * One page of a tool's calls whose tool_use was stored in [since, until), of
+ * the sessions the caller may read: in the caller's owner partition (installation
+ * scope crosses owners, where a workspace share means nothing to this caller),
+ * by sessionVisibleTo, and not hidden by the cleanup of unused sessions.
  */
 export async function toolCallPage(
   db: Database,
@@ -60,23 +62,25 @@ export async function toolCallPage(
   const result = await db
     .execute(sql`
       SELECT c.use_event_id, c.ord, c.at, c.at::text AS at_text, c.ms, c.outcome,
-        a.name AS agent,
-        CASE WHEN EXISTS (
-          SELECT 1 FROM sessions
-          WHERE sessions.id = c.session_id AND sessions.owner_id = ${options.ownerId}
-            AND ${sessionVisibleTo(db, options.viewer)}
-            AND NOT ${sessionCleanedUp(sql`c.session_id`)}
-        ) THEN s.id END AS session_id,
+        a.name AS agent, ar.agent_id IS NOT NULL AND a.id IS NULL AS agent_hidden,
+        s.id AS session_id,
         ${sources.servedTitle("s")} AS title
       FROM tool_calls c
       JOIN sessions s ON s.id = c.session_id
       LEFT JOIN agent_releases ar ON ar.id = s.agent_release_id
       LEFT JOIN agents a ON a.id = ar.agent_id
+        AND ${agentNamedInSession(db, sql`a.workspace_id`, options.viewer, sql`a.id`)}
       WHERE c.name = ${options.name}
         AND c.created_at >= ${stamp(options.period.since)}
         AND c.created_at < ${stamp(options.until)}
-        AND ${scope.sessions}
+        AND ${scope.sessions}${options.outcome === undefined ? sql`` : sql` AND c.outcome = ${options.outcome}`}
         AND ${after(cursor)}
+        AND EXISTS (
+          SELECT 1 FROM sessions
+          WHERE sessions.id = c.session_id AND sessions.owner_id = ${options.ownerId}
+            AND ${sessionVisibleTo(db, options.viewer)}
+            AND NOT ${sessionCleanedUp(sql`c.session_id`)}
+        )
       ORDER BY ${order(options.sort)}
       LIMIT ${options.limit + 1}`)
     .catch(rethrowCursorCastError);
@@ -88,7 +92,8 @@ export async function toolCallPage(
     ms: string | number | null;
     outcome: UsageToolCallRecord["outcome"];
     agent: string | null;
-    session_id: string | null;
+    agent_hidden: boolean;
+    session_id: string;
     title: string | null;
   }>(result);
   const page = rows.slice(0, options.limit);
@@ -114,8 +119,9 @@ export async function toolCallPage(
   return {
     calls: page.map((row) => ({
       sessionId: row.session_id,
-      title: row.session_id === null ? null : row.title,
+      title: row.title,
       agent: row.agent,
+      agentHidden: row.agent_hidden,
       occurredAt: new Date(row.at),
       durationMs: row.ms === null ? null : Number(row.ms),
       outcome: row.outcome,
@@ -164,6 +170,48 @@ export async function toolCallDays(
     failed: string | number;
   }>(result).map((row) => ({
     date: row.date,
+    calls: Number(row.calls),
+    failed: Number(row.failed),
+  }));
+}
+
+/**
+ * As toolCallDays, per UTC hour. No table holds hours, so it reads the calls
+ * one by one: for a period of a day at most.
+ */
+export async function toolCallHours(
+  db: Database,
+  filter: UsageSummaryFilter,
+  options: { name?: string; since: Date; until: Date; agentId?: string },
+): Promise<{ since: Date; calls: number; failed: number }[]> {
+  const scope = scopeOf(filter, options.agentId);
+  const named =
+    options.name === undefined ? sql`true` : sql`c.name = ${options.name}`;
+  const hourOf = (at: SQL) => sql`date_trunc('hour', ${at}, 'UTC')`;
+  const result = await db.execute(sql`
+    WITH hours AS (
+      SELECT generate_series(${hourOf(stamp(options.since))},
+        ${hourOf(sql`${stamp(options.until)} - interval '1 microsecond'`)},
+        interval '1 hour') AS hour
+    ),
+    counted AS (
+      SELECT ${hourOf(sql`c.created_at`)} AS hour, count(*) AS calls,
+        count(*) FILTER (WHERE c.outcome = 'failed') AS failed
+      FROM tool_calls c JOIN sessions s ON s.id = c.session_id
+      WHERE ${named} AND c.created_at >= ${stamp(options.since)}
+        AND c.created_at < ${stamp(options.until)} AND ${scope.sessions}
+      GROUP BY 1
+    )
+    SELECT hours.hour, coalesce(counted.calls, 0) AS calls,
+      coalesce(counted.failed, 0) AS failed
+    FROM hours LEFT JOIN counted USING (hour)
+    ORDER BY hours.hour`);
+  return rowsOf<{
+    hour: Date | string;
+    calls: string | number;
+    failed: string | number;
+  }>(result).map((row) => ({
+    since: new Date(row.hour),
     calls: Number(row.calls),
     failed: Number(row.failed),
   }));

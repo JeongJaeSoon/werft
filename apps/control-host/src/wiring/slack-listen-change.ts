@@ -1,11 +1,11 @@
 import { slackNoticeFor } from "@werft-ai/contracts";
 import { changeBindingListen, type Database } from "@werft-ai/db";
-import {
-  type AgentIdentityStore,
-  type AuthorizationPolicy,
-  type LinkedAccountStore,
-  type SecretStore,
-  type SurfaceBindingStore,
+import type {
+  AgentIdentityStore,
+  AuthorizationPolicy,
+  LinkedAccountStore,
+  SecretStore,
+  SurfaceBindingStore,
 } from "@werft-ai/platform";
 import {
   authorizeSlackInput,
@@ -54,7 +54,7 @@ export function slackListenChanger(deps: {
         user: await deps.botApi.userInfo(botToken, pressed.slackUserId),
         action: "session.submit",
         channel: { id: pressed.channelId, dm: false },
-        resource: { kind: "surface_binding" },
+        resource: { kind: "surface_binding", channelChange: true },
         requestId,
         connectUrl,
       });

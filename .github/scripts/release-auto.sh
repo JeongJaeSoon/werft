@@ -19,11 +19,12 @@
 #           push run of the commit (it promotes no main-<12> of its own)
 #   conformance  a ci.yml push or manual run of GITHUB_SHA passed the
 #           conformance suite on every engine (no pull request runs it)
-#   k8s-smoke  a ci.yml push or manual run of GITHUB_SHA passed k8s-smoke, or
+#   k8s-smoke  a ci.yml push or manual run of GITHUB_SHA passed its two jobs
+#           (k8s-smoke and k8s-smoke-levels), or
 #           is the main push that skipped it for the PR run of its tree that
 #           passed it. A main push plans it only for some commits (ci-plan.sh),
-#           so a pushed v* tag and an sdk-v release hold their commit to it
-#           here; none found stops the release, it is not run in its place
+#           so a pushed v* tag holds its commit to it here; none found
+#           stops the release, it is not run in its place
 #   k8s-upgrade  a k8s-upgrade.yml run of GITHUB_SHA passed the upgrade from
 #           the release before (the CHANGELOG.md heading under the top one);
 #           waits for one still going
@@ -279,18 +280,22 @@ conformance() {
 # attempt, so a rerun of k8s-smoke that failed is no pass. Pages of 30: a
 # jobs page carries every step, and pages of 100 often come back as a 502.
 k8s_smoke() {
-  local sha="${GITHUB_SHA:?}" ids id lines conclusion passed
+  local sha="${GITHUB_SHA:?}" ids id lines conclusion passed job both
   ids="$(gh api "repos/${repo}/actions/workflows/ci.yml/runs?head_sha=${sha}&status=completed&per_page=100" \
     --jq "[.workflow_runs[] | select(.head_sha == \"${sha}\" and (.event == \"push\" or .event == \"workflow_dispatch\")) | .id] | sort | reverse | .[]")" \
     || fail "could not read the ci.yml runs of ${sha}"
   for id in $ids; do
     lines="$(gh api --paginate "repos/${repo}/actions/runs/${id}/jobs?filter=all&per_page=30" \
-      --jq '.jobs[] | select(.name == "k8s-smoke" or .name == "changes")
-        | (if .name == "k8s-smoke" then "deploy/kind/smoke.sh" else "k8s-smoke passed in the reused PR run" end) as $step
+      --jq '.jobs[] | select(.name == "k8s-smoke" or .name == "k8s-smoke-levels" or .name == "changes")
+        | (if .name == "changes" then "k8s-smoke passed in the reused PR run" else "deploy/kind/smoke.sh" end) as $step
         | "\(.run_attempt) \(.name) \(.conclusion // "none") \(any(.steps[]?; .name == $step and .conclusion == "success"))"')" \
       || fail "could not read the jobs of ci.yml run ${id}"
-    read -r _ _ conclusion passed <<<"$(awk '$2 == "k8s-smoke"' <<<"$lines" | sort -n | tail -n 1)"
-    if [ "${conclusion:-}" = success ] && [ "${passed:-}" = true ]; then
+    both=true
+    for job in k8s-smoke k8s-smoke-levels; do
+      read -r _ _ conclusion passed <<<"$(awk -v job="$job" '$2 == job' <<<"$lines" | sort -n | tail -n 1)"
+      [ "${conclusion:-}" = success ] && [ "${passed:-}" = true ] || both=false
+    done
+    if [ "$both" = true ]; then
       echo "k8s-smoke: passed in ci.yml run ${id}"
       return 0
     fi
@@ -358,6 +363,7 @@ suite_jobs() {
       ;;
     quickstart)
       printf 'quickstart (docs/quickstart.md)\tdocs/quickstart.md\n'
+      printf 'quickstart (getting-started/quickstart.mdx)\tgetting-started/quickstart.mdx\n'
       printf 'quickstart (reference/api-guide.mdx)\treference/api-guide.mdx\n'
       ;;
     workspace-quota)

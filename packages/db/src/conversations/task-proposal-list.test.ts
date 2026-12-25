@@ -6,7 +6,10 @@ import type {
   ConversationTurnId,
   TaskProposalId,
 } from "@werft-ai/contracts";
-import { InvalidCursorError } from "@werft-ai/platform";
+import {
+  type ConversationViewer,
+  InvalidCursorError,
+} from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -118,16 +121,29 @@ async function world() {
     return { proposalId, threadTs, turnId };
   }
 
-  const list = (userId: string, cursor?: string, limit = 50) =>
+  /** Someone in the channel, unless a case takes it away. */
+  const viewerOf = (userId: string, presentIn: string[] = [conversation.id]) =>
+    ({ userId, agentIds: [agent.id], presentIn }) as const;
+
+  const list = (
+    userId: string,
+    cursor?: string,
+    limit = 50,
+    viewer: ConversationViewer = viewerOf(userId),
+  ) =>
     store().openPage({
       workspaceId,
       userId,
+      viewer,
       ...(cursor === undefined ? {} : { cursor }),
       limit,
     });
 
-  const skip = (userId: string, proposalId: TaskProposalId) =>
-    store().skip({ workspaceId, userId, proposalId });
+  const skip = (
+    userId: string,
+    proposalId: TaskProposalId,
+    viewer: ConversationViewer = viewerOf(userId),
+  ) => store().skip({ workspaceId, userId, viewer, proposalId });
 
   return {
     workspaceId,
@@ -135,6 +151,7 @@ async function world() {
     conversationId: conversation.id,
     person,
     propose,
+    viewerOf,
     list,
     skip,
   };
@@ -205,6 +222,8 @@ describe("open task proposals across agents", () => {
         },
       ],
       thread: { teamId: "T0LIST", channelId: "C0LIST", threadTs },
+      lookedAt: [],
+      unpostedReason: null,
     });
   });
 
@@ -248,6 +267,43 @@ describe("open task proposals across agents", () => {
     expect(await w.list(member)).toEqual({ items: [], nextCursor: null });
   });
 
+  test("one in a channel the reader may not see is no line of the list nor theirs to skip, their agent's admin or not; its agent is still asked about", async () => {
+    const w = await world();
+    const { proposalId } = await w.propose();
+    const admin = await w.person("admin");
+    const member = await w.person("member", true);
+    for (const userId of [admin, member]) {
+      const away = w.viewerOf(userId, []);
+      expect(await w.list(userId, undefined, 1, away)).toEqual({
+        items: [],
+        nextCursor: null,
+      });
+      expect(await w.skip(userId, proposalId, away)).toBe(false);
+      expect(await skipRows({ proposalId })).toEqual([]);
+      expect(ids(await w.list(userId))).toEqual([proposalId]);
+      expect(
+        await store().openAgentIds({ workspaceId: w.workspaceId, userId }),
+      ).toEqual([w.agentId]);
+    }
+    expect(
+      await store().openAgentIds({
+        workspaceId: w.workspaceId,
+        userId: await w.person("member"),
+      }),
+    ).toEqual([]);
+    // An owner from before workspaces has no id of that shape.
+    const userId = await w.person("admin");
+    expect(
+      await store().openAgentIds({ workspaceId: "local", userId }),
+    ).toEqual([]);
+    expect(
+      await store().openAgentIds({
+        workspaceId: w.workspaceId,
+        userId: "local",
+      }),
+    ).toEqual([]);
+  });
+
   test("another workspace's proposals are never listed", async () => {
     const here = await world();
     const there = await world();
@@ -260,6 +316,7 @@ describe("open task proposals across agents", () => {
       await store().openPage({
         workspaceId: there.workspaceId,
         userId: admin,
+        viewer: { ...there.viewerOf(admin), agentIds: [there.agentId] },
         limit: 50,
       }),
     ).toEqual({ items: [], nextCursor: null });
@@ -338,6 +395,7 @@ describe("open task proposals across agents", () => {
       store().openPage({
         workspaceId: w.workspaceId,
         userId: admin,
+        viewer: w.viewerOf(admin),
         agentId,
         limit: 50,
       });

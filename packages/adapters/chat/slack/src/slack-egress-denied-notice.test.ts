@@ -26,7 +26,7 @@ const turn = (
   ...over,
 });
 
-async function textsFor(
+async function rowsFor(
   turns: SurfaceUnansweredTurn[],
   consoleOrigin: string | null = "https://console.example",
 ) {
@@ -42,11 +42,36 @@ async function textsFor(
     consoleOrigin,
     limit: 10,
   });
-  return rows.map(({ kind, body }) => ({ kind, text: body.text }));
+  return rows;
 }
 
+/** What goes out where the company's members alone read the thread. */
+async function textsFor(...args: Parameters<typeof rowsFor>) {
+  return (await rowsFor(...args)).map(({ kind, body }) => ({
+    kind,
+    text:
+      body.for_members === undefined
+        ? body.text
+        : body.text.replace(body.tail ?? body.text, () =>
+            String(body.for_members),
+          ),
+  }));
+}
+
+test("a channel's row has the addresses in its line for members, a direct message's in its text", async () => {
+  const egressDenied = [{ host: "db.internal.example", port: 5432 }];
+  const [channel, direct] = await rowsFor([
+    turn(1, { egressDenied }),
+    turn(2, { egressDenied, channelId: "D0ASKER" }),
+  ]);
+  expect(channel?.body.text).not.toContain("db.internal.example");
+  expect(channel?.body.for_members).toContain("db.internal.example");
+  expect(direct?.body.text).toContain("db.internal.example");
+  expect(direct?.body.for_members).toBeUndefined();
+});
+
 const ACCESS =
-  "https://console.example/agents/00000000-0000-4000-8000-00000000a6e1?tab=permissions";
+  "https://console.example/agents/00000000-0000-4000-8000-00000000a6e1?tab=connect#con-addr";
 
 test("a turn the egress refused addresses in says which under its answer, once, with the agent's access page, in the thread's language", async () => {
   expect(
@@ -75,7 +100,7 @@ test("a turn the egress refused addresses in says which under its answer, once, 
     { kind: "reply", text: "done" },
     {
       kind: "reply",
-      text: `done\n\n막힌 주소: \`api.example.com:443\`. 워크스페이스 관리자만 열 수 있고, 에이전트 관리자는 허용을 요청할 수 있어요\n${ACCESS}`,
+      text: `done\n\n막힌 주소: \`api.example.com:443\`. 워크스페이스 어드민만 열 수 있고, 에이전트 관리자는 허용을 요청할 수 있어요\n${ACCESS}`,
     },
     {
       kind: "failure_notice",
@@ -105,7 +130,7 @@ test("past five addresses the line counts the rest, and with no console it names
   ).toEqual([
     {
       kind: "reply",
-      text: "done\n\n막힌 주소: `a.example:443`, `b.example:443`, `c.example:443`, `d.example:443`, `e.example:443` 외 2곳. 워크스페이스 관리자만 열 수 있고, 에이전트 관리자는 허용을 요청할 수 있어요",
+      text: "done\n\n막힌 주소: `a.example:443`, `b.example:443`, `c.example:443`, `d.example:443`, `e.example:443` 외 2곳. 워크스페이스 어드민만 열 수 있고, 에이전트 관리자는 허용을 요청할 수 있어요",
     },
   ]);
 });
@@ -120,9 +145,9 @@ test("where someone outside the company may read it, the line names no address a
     ),
   ).toEqual(
     [
-      "막힌 주소가 있습니다. 워크스페이스 어드민에게 물어보세요.",
-      "Some addresses were blocked. Ask a workspace admin.",
-      "ブロックされた宛先があります。ワークスペースの管理者に確認してください。",
+      "막힌 바깥 주소가 있어요. 에이전트 관리자가 콘솔의 막힌 기록에서 볼 수 있어요.",
+      "Some outside addresses were blocked. An agent admin can see them in the console's Refusal log.",
+      "ブロックされた外部の宛先があります。エージェント管理者がコンソールの「拒否の記録」で確認できます。",
     ].map((line) => ({ kind: "reply", text: `done\n\n${line}` })),
   );
 });
@@ -146,6 +171,7 @@ test("a line said to the person who asked alone carries no blocked addresses", a
         state: "failed",
         events: [],
         budgetRefusal: { owner: "user", first: false },
+        budgetTellable: true,
         egressDenied: [{ host: "api.example.com", port: 443 }],
       }),
     ]),

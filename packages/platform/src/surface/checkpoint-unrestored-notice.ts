@@ -1,5 +1,6 @@
 import {
   DEFAULT_USER_LOCALE,
+  RECOVERY_LABELS,
   type ReplacedBase,
   type StashLeftOut,
   type UserLocale,
@@ -231,9 +232,9 @@ export function remoteBaseRefusedDedupeKey(
 }
 
 const REFUSED_COPY: Record<UserLocale, string> = {
-  ko: "저장소에 접근할 수 없어서 세션을 이어 가지 못하고 있어요. 바꾼 파일은 체크포인트에 그대로 있어요. 접근 권한을 되돌린 뒤 '복원 다시 시도'를 눌러 주세요.",
-  ja: "リポジトリにアクセスできないため、セッションを続けられません。変更したファイルはチェックポイントに残っています。アクセス権を戻してから「復元を再試行」を押してください。",
-  en: "The session cannot go on because its repository cannot be reached. The changed files are still in the checkpoint. Give the access back, then choose Retry the restore.",
+  ko: `저장소에 접근할 수 없어서 세션을 이어 가지 못하고 있어요. 바꾼 파일은 체크포인트에 그대로 있어요. 접근 권한을 되돌린 뒤 '${RECOVERY_LABELS.ko.retryRestore}'를 눌러 주세요.`,
+  ja: `リポジトリにアクセスできないため、セッションを続けられません。変更したファイルはチェックポイントに残っています。アクセス権を戻してから「${RECOVERY_LABELS.ja.retryRestore}」を押してください。`,
+  en: `The session cannot go on because its repository cannot be reached. The changed files are still in the checkpoint. Give the access back, then choose ${RECOVERY_LABELS.en.retryRestore}.`,
 };
 
 export function remoteBaseRefusedNoticeText(

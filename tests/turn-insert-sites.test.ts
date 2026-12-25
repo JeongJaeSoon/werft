@@ -36,6 +36,7 @@ const SITES: Record<string, "input" | "platform"> = {
   // the limit already admitted.
   "packages/db/src/sessions/recovery-control.ts#rerunUnknownTurn": "platform",
   "packages/db/src/sessions/cut-turn-retry.ts#retryCutTurn": "platform",
+  "packages/db/src/waits/wait-wakes.ts#queueWokenTurn": "platform",
 };
 
 function sources(directory: string): string[] {
@@ -97,9 +98,28 @@ const calls = (node: ts.Node, name: string): node is ts.CallExpression =>
 
 const RAW_INSERT = /\binsert\s+into\s+(?:"?public"?\.)?"?turns"?[\s(]/i;
 
+/** Whether the insert's values, written out in its own `.values({…})`, name `textAuthors`. */
+function namesAuthors(insert: ts.CallExpression): boolean {
+  const call = insert.parent.parent;
+  if (!ts.isCallExpression(call)) return false;
+  const [values] = call.arguments;
+  return (
+    values !== undefined &&
+    ts.isObjectLiteralExpression(values) &&
+    values.properties.some(
+      (one) =>
+        one.name !== undefined &&
+        ts.isIdentifier(one.name) &&
+        one.name.text === "textAuthors",
+    )
+  );
+}
+
 type Scan = {
   /** `<file>#<function>` of each turn insert. */
   inserts: string[];
+  /** Those whose values do not name `textAuthors`: null is an older image's. */
+  unauthored: string[];
   /** What each call of an `input` inserter lacks; empty when it lacks nothing. */
   inputCalls: { at: string; problems: string[] }[];
 };
@@ -121,7 +141,7 @@ function scan(file: string, text: string, inputInserters: Set<string>): Scan {
       }
     }
   }
-  const found: Scan = { inserts: [], inputCalls: [] };
+  const found: Scan = { inserts: [], unauthored: [], inputCalls: [] };
   const visit = (node: ts.Node) => {
     if (
       ts.isCallExpression(node) &&
@@ -136,6 +156,7 @@ function scan(file: string, text: string, inputInserters: Set<string>): Scan {
           (ts.isPropertyAccessExpression(table) && table.name.text === "turns"))
       ) {
         found.inserts.push(at(node));
+        if (!namesAuthors(node)) found.unauthored.push(at(node));
       }
     }
     if (
@@ -145,6 +166,7 @@ function scan(file: string, text: string, inputInserters: Set<string>): Scan {
       RAW_INSERT.test(node.getText(source))
     ) {
       found.inserts.push(at(node));
+      found.unauthored.push(at(node));
     }
     for (const inserter of inputInserters) {
       if (calls(node, inserter)) {
@@ -200,13 +222,14 @@ function scanAll(): Scan {
       .filter(([, held]) => held === "input")
       .map(([site]) => site.slice(site.indexOf("#") + 1)),
   );
-  const all: Scan = { inserts: [], inputCalls: [] };
+  const all: Scan = { inserts: [], unauthored: [], inputCalls: [] };
   for (const directory of SCANNED) {
     for (const file of sources(join(ROOT, directory))) {
       const text = readFileSync(file, "utf8");
       if (!/\bturns\b/i.test(text)) continue;
       const found = scan(file, text, inputInserters);
       all.inserts.push(...found.inserts);
+      all.unauthored.push(...found.unauthored);
       all.inputCalls.push(...found.inputCalls);
     }
   }
@@ -222,6 +245,10 @@ describe("turn insert sites and the storage limit", () => {
       Object.keys(SITES).sort(),
     );
   }, 60_000);
+
+  test("every inserted turn says whose posts it was given", () => {
+    expect(found.unauthored).toEqual([]);
+  });
 
   test("an input turn is written only after admitInput, in a transaction that answers the refusal at commit", () => {
     // A new session and an added message.
@@ -241,16 +268,20 @@ describe("the scan", () => {
     scan(join(ROOT, "packages/db/src/sample.ts"), text, inputInserters);
 
   test("finds an insert under an alias, through a namespace, and in SQL text", () => {
-    const { inserts } = scanned(`
+    const { inserts, unauthored } = scanned(`
       import { turns as t } from "./schema.ts";
       import * as schema from "./schema.ts";
-      async function aliased(tx) { await tx.insert(t).values({}); }
+      async function aliased(tx) { await tx.insert(t).values({ textAuthors: [] }); }
       async function namespaced(tx) { await tx.insert(schema.turns).values({}); }
       async function raw(tx) { await tx.execute(sql\`INSERT INTO "turns" (message) VALUES (\${m})\`); }
       async function other(tx) { await tx.insert(sessions).values({}); }
     `);
     expect(inserts.sort()).toEqual([
       "packages/db/src/sample.ts#aliased",
+      "packages/db/src/sample.ts#namespaced",
+      "packages/db/src/sample.ts#raw",
+    ]);
+    expect(unauthored.sort()).toEqual([
       "packages/db/src/sample.ts#namespaced",
       "packages/db/src/sample.ts#raw",
     ]);

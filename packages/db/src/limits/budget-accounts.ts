@@ -143,6 +143,42 @@ export async function agentBudgetIsZero(
 }
 
 /**
+ * Whether an agent's budget is 0 or this month's charges reached it, so not
+ * even a person's work goes on. What calls in flight hold is not counted:
+ * they are the very turn that asks.
+ */
+export async function agentBudgetSpent(
+  db: Database,
+  workspaceId: string,
+  agentId: string,
+): Promise<boolean> {
+  const owner = { kind: "agent" as const, agentId };
+  const limit = await budgetLimitOf(db, workspaceId, owner);
+  const columns = ownerColumns(owner);
+  const [spent] = await db
+    .select({
+      costUsd: budgetAccounts.spentCostUsd,
+      tokens: budgetAccounts.spentTokens,
+    })
+    .from(budgetAccounts)
+    .where(
+      and(
+        eq(budgetAccounts.workspaceId, workspaceId),
+        eq(budgetAccounts.ownerKind, columns.ownerKind),
+        eq(budgetAccounts.ownerId, columns.ownerId),
+        sql`${budgetAccounts.periodStart} = ${periodStartNow}::date`,
+      ),
+    );
+  const none = { costUsd: 0, tokens: 0 };
+  return !admitsBudgetReserve({
+    rootKind: "user",
+    limit,
+    held: { spent: spent ?? none, reserved: none },
+    reserve: none,
+  });
+}
+
+/**
  * The limit an owner's account is held to; null is none, which an agent's
  * never is.
  */
@@ -674,6 +710,8 @@ export type BudgetUsage = {
   estimatedCallCount: number;
   /** The part of the dollars spent no provider bills, at list price. */
   convertedCostUsd: number;
+  /** Any agent of the workspace has such a part this month. */
+  convertedInWorkspace: boolean;
   costUsd: BudgetPartUsage;
   tokens: BudgetPartUsage;
 };
@@ -725,6 +763,12 @@ export async function budgetUsageOf(
       spentCostUsd: budgetAccounts.spentCostUsd,
       spentTokens: budgetAccounts.spentTokens,
       spentConvertedUsd: budgetAccounts.spentConvertedUsd,
+      convertedInWorkspace: sql<boolean>`EXISTS (
+        SELECT 1 FROM ${budgetAccounts} AS any_agent
+        WHERE any_agent.workspace_id = ${workspaceId}
+          AND any_agent.owner_kind = 'agent'
+          AND any_agent.period_start = now_month.start::date
+          AND any_agent.spent_converted_usd > 0)`,
       reservedCostUsd: budgetAccounts.reservedCostUsd,
       reservedTokens: budgetAccounts.reservedTokens,
       estimated: sql<number>`(
@@ -773,6 +817,7 @@ export async function budgetUsageOf(
     agentStopPercent: ROOT_NONE_LIMIT_PERCENT,
     estimatedCallCount: row.estimated ?? 0,
     convertedCostUsd: row.spentConvertedUsd ?? 0,
+    convertedInWorkspace: row.convertedInWorkspace,
     costUsd: partOf(
       (amount) => amount.costUsd,
       limit.costUsd === null ? null : { costUsd: limit.costUsd, tokens: null },

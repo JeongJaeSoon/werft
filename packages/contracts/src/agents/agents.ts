@@ -16,7 +16,6 @@ import {
   PAGE_LIMIT_MAX,
   pageSchema,
   paginationQuerySchema,
-  privateChannelsPendingSchema,
   receiptIdSchema,
   sessionIdSchema,
   sha256HexSchema,
@@ -175,6 +174,13 @@ export const agentSchema = z
     security_level: securityLevelSchema,
     /** `repository` follows the attached repository's file; `blocked` always wins. PATCH changes it, no release is made. A reader of an older api, which sends none, sees `repository`. */
     docker_policy: dockerPolicySchema.default("repository"),
+    /**
+     * Whether MCP calls use the agent's own account in every public channel no
+     * one set by hand, later ones included; a channel shared with another
+     * organization, or with a guest or someone who may be one, never does. PATCH
+     * changes it, no release is made. Absent from an older server.
+     */
+    agent_account_public_channels: z.boolean().optional(),
     /** One-to-one conversations, on the web and in Slack DMs; applies at once. */
     dm_enabled: z.boolean(),
     /**
@@ -422,6 +428,11 @@ export const agentSummarySchema = z
      * model has left it.
      */
     release_model: z.string().min(1).nullable(),
+    /**
+     * The model the newest draft names while there is no active release, else
+     * null. Absent from a server older than the field.
+     */
+    draft_model: z.string().min(1).nullable().optional(),
     /** Admins by display name (email when unset), then admin teams by name. */
     admins: z.array(z.string()),
     /**
@@ -435,8 +446,9 @@ export const agentSummarySchema = z
      * the clock parked that no one has answered yet.
      */
     parked_wait_count: z.number().int().nonnegative(),
-    // Absent from a server older than them. The cost sums the visible sessions
-    // created in the FLEET_COST_DAYS before today's 00:00 UTC; the task is the
+    // Absent from a server older than them. The cost sums the sessions created
+    // in the FLEET_COST_DAYS before today's 00:00 UTC whose cost the caller is
+    // told, and is absent when they see some and are told none; the task is the
     // newest running or needing input; the count, requests the caller may answer.
     cost_usd: costUsdSchema.optional(),
     current_task: z
@@ -579,10 +591,7 @@ export const listAgentsQuerySchema = paginationQuerySchema.extend({
       "Keeps the agents this team manages (`managing_team_id`). A team of no agent, or of another workspace, gives an empty page.",
   }),
 });
-export const listAgentsResponseSchema = pageSchema(agentListItemSchema).extend(
-  // Only with include=summary: the sessions the summaries count.
-  { private_channels_pending: privateChannelsPendingSchema },
-);
+export const listAgentsResponseSchema = pageSchema(agentListItemSchema);
 /** The repositories whose files turned docker on for agents the reader administers. */
 export const listRepositoryDockerNoticesResponseSchema = z.object({
   items: z.array(
@@ -688,6 +697,8 @@ export const updateAgentRequestSchema = z
     security_level: securityLevelSchema.optional(),
     /** Row only, no release. `blocked` stops Docker for the agent whatever its repository's file says. */
     docker_policy: dockerPolicySchema.optional(),
+    /** Row only, no release. A channel's own `agent_account` wins over it. */
+    agent_account_public_channels: z.boolean().optional(),
     card: agentCardRequestSchema.optional(),
     /** Absent: the connection the agent's draft names, else the one it runs on. */
     connection_id: z.string().min(1).max(128).optional(),

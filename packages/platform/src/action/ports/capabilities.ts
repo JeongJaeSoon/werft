@@ -6,7 +6,7 @@ import type { GitHubApi } from "./github-api.ts";
 /** Repository metadata and file reads: the PR template and the push executor's default branch. */
 export type RepositoryReadable = Pick<
   GitHubApi,
-  "getRepository" | "getBranchHead" | "readTree" | "readBlob"
+  "getRepository" | "getBranchHead" | "hasBranch" | "readTree" | "readBlob"
 >;
 
 export type PullRequestReadable = Pick<
@@ -37,6 +37,12 @@ export type Reviewable = Pick<GitHubApi, "maxBodyLength" | "submitReview">;
 export type WorkflowRunnable = Pick<
   GitHubApi,
   "dispatchWorkflow" | "getWorkflowRun" | "getCommitCi" | "rerunWorkflow"
+>;
+
+/** The reviews a pull request has, and what their authors may do in its repository. */
+export type ReviewReadable = Pick<
+  GitHubApi,
+  "listPullRequestReviews" | "getRepositoryPermission"
 >;
 
 /** A run's jobs and a job's log. */

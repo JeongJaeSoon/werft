@@ -36,6 +36,7 @@ import { rowsOf } from "../statement-rows.ts";
 import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
 import { migrationsThrough } from "../testing/migrations-through.ts";
+import { newAdmin } from "../testing/people.ts";
 import { createPostgresChannelIntroductionTurns } from "./channel-introduction-turns.ts";
 import { createPostgresChannelIntroductionStore } from "./channel-introductions.ts";
 import {
@@ -274,7 +275,10 @@ describe("a new agent's shadow day", () => {
       await options.before?.(intro);
       return turns().wakeAtomic({
         intro: { ...intro, ...placed },
-        sources: options.sources ?? [],
+        sources: (options.sources ?? []).map((ts) => ({
+          ts,
+          slackUserId: "U0WRITER",
+        })),
         turn: turnWrite(),
       });
     };
@@ -578,13 +582,13 @@ describe("a new agent's shadow day", () => {
     await setConversationRollout(db, {
       ...w.place,
       rollout: "shadow",
-      by: "operator_cli",
+      by: await newAdmin(db, w.place.workspaceId),
     });
     await endShadowDays(db, DAY_OVER, 1_000);
     await setConversationRollout(db, {
       ...w.place,
       rollout: "on",
-      by: "operator_cli",
+      by: await newAdmin(db, w.place.workspaceId),
     });
     expect(await dayRecord(w.place.agentId)).toEqual({
       startedAt: null,
@@ -625,7 +629,7 @@ describe("a new agent's shadow day", () => {
     const kept = await setConversationRollout(db, {
       ...w.place,
       rollout: "shadow",
-      by: "operator_cli",
+      by: await newAdmin(db, w.place.workspaceId),
     });
     expect(kept.outcome).toBe("unchanged");
     expect(await w.agent()).toEqual({
@@ -647,7 +651,7 @@ describe("a new agent's shadow day", () => {
     await setConversationRollout(db, {
       ...w.place,
       rollout: "off",
-      by: "operator_cli",
+      by: await newAdmin(db, w.place.workspaceId),
     });
     expect(await w.invite("C0FIRST", INVITED_AT)).toBe("rollout_not_on");
     await endShadowDays(db, DAY_OVER, 1_000);
@@ -664,7 +668,7 @@ describe("a new agent's shadow day", () => {
     await setConversationRollout(db, {
       ...w.place,
       rollout: "off",
-      by: "operator_cli",
+      by: await newAdmin(db, w.place.workspaceId),
     });
     await endShadowDays(db, DAY_OVER, 1_000);
     expect(await w.agent()).toEqual({
@@ -675,7 +679,7 @@ describe("a new agent's shadow day", () => {
     await setConversationRollout(db, {
       ...w.place,
       rollout: "shadow",
-      by: "operator_cli",
+      by: await newAdmin(db, w.place.workspaceId),
     });
     await endShadowDays(db, DAY_OVER, 1_000);
     expect(await w.agent()).toEqual({
@@ -766,11 +770,11 @@ describe("a new agent's shadow day", () => {
     }[] = [
       {
         why: "a person's choice",
-        meanwhile: (w: Listening) =>
+        meanwhile: async (w: Listening) =>
           setConversationRollout(db, {
             ...w.place,
             rollout: "off",
-            by: "operator_cli",
+            by: await newAdmin(db, w.place.workspaceId),
           }),
         rollout: "off",
       },

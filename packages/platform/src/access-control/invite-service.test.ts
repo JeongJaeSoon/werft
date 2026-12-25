@@ -280,7 +280,9 @@ describe("invite service", () => {
                   accountDisabled: false,
                   primaryOwner: true,
                   administeredAgents: [],
+                  teams: [],
                   lastActiveAt: null,
+                  photoVersion: "a1",
                 },
               ]
             : [],
@@ -301,6 +303,7 @@ describe("invite service", () => {
           user_id: MEMBER,
           disabled_at: null,
           primary_owner: true,
+          photo_url: `/v1/members/${MEMBER}/photo?v=a1`,
           actions: expect.objectContaining({
             disable: { allowed: false, reason: "primary_owner" },
           }),

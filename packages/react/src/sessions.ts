@@ -46,7 +46,6 @@ import {
   sessionEgressDenialsQuery,
   sessionGithubWorkQuery,
   sessionLaunchRecordsQuery,
-  sessionOutcomesQuery,
   sessionQuery,
   sessionShareQuery,
   sessionsQuery,
@@ -99,11 +98,6 @@ export function useSession(id: string) {
 export function useSessionUsage(id: string, enabled: boolean) {
   const { client } = useWerft();
   return useQuery({ ...sessionUsageQuery(client, id), enabled });
-}
-
-export function useSessionOutcomes(id: string, enabled: boolean) {
-  const { client } = useWerft();
-  return useQuery({ ...sessionOutcomesQuery(client, id), enabled });
 }
 
 export function useSessionShare(id: string, enabled: boolean) {

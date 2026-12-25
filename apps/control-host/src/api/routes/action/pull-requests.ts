@@ -1,4 +1,6 @@
 import {
+  adminClosePullRequestsRequestSchema,
+  adminClosePullRequestsResponseSchema,
   commentPullRequestRequestSchema,
   commentPullRequestResponseSchema,
   openPullRequestQuerySchema,
@@ -6,6 +8,7 @@ import {
   openPullRequestResponseSchema,
   openPullRequestResultSchema,
   pushRequestParamsSchema,
+  sessionIdParamsSchema,
 } from "@werft-ai/contracts";
 import type { PullRequestService } from "@werft-ai/platform";
 import {
@@ -77,6 +80,24 @@ export function registerPullRequestRoutes(
       commentPullRequestResponseSchema,
       commented,
       commented.comment.created ? 201 : 200,
+    );
+  });
+
+  apiRoute(router, "adminCloseSessionPullRequests", async (context) => {
+    const params = requireParams(context, sessionIdParamsSchema);
+    const body = await parseJsonBody(
+      context,
+      adminClosePullRequestsRequestSchema,
+    );
+    const closed = await service.closeForAdmin(
+      actorOf(context),
+      params.id,
+      body.justification,
+    );
+    return jsonWithSchema(
+      context,
+      adminClosePullRequestsResponseSchema,
+      closed,
     );
   });
 }

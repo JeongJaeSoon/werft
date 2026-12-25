@@ -133,6 +133,7 @@ describe("the tables the purge of a session reads", () => {
       "authz_decisions",
       "tool_call_audits",
       "egress_accesses",
+      "egress_requests",
       "egress_denials",
       "session_outcomes",
       "pull_requests",

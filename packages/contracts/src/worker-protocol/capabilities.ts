@@ -151,8 +151,8 @@ export const workerCapabilitiesSchema = z
     /**
      * The worker binds the claim's `egress_report` token to its own address
      * through the egress proxy (`POST /egress-bind`) before its engine starts,
-     * and starts the engine without the token when that fails. The token of a
-     * worker without the key is bound by the first `/forward` question.
+     * and starts the engine without the token when that fails. A worker
+     * without the key is issued none.
      */
     egress_start_bind: z.literal(true).optional(),
     /**
@@ -164,6 +164,12 @@ export const workerCapabilitiesSchema = z
      * session: it would clone anew where the volume is gone.
      */
     workspace_restore: z.literal(true).optional(),
+    /**
+     * A claim may carry `workspace_reuse`: the volume was sealed as what
+     * `restore` brings back (`/workspace-stamp`), and the worker keeps it
+     * once it has checked that itself. A worker without the key restores.
+     */
+    workspace_reuse: z.literal(true).optional(),
     /**
      * A claim may carry a checkpoint whose bundles leave out the history the
      * session's remote has: the worker fetches the commits the manifest's

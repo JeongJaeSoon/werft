@@ -14,6 +14,13 @@ import { SecretScrubber } from "./secret-scrubber.ts";
 const secretShapes = () =>
   fakeSecrets().filter((fake) => fake.shape !== "private_key");
 
+const FIXED_LENGTH = [
+  "aws_access_key",
+  "aws_session_key",
+  "google_api_key",
+  "npm_token",
+];
+
 describe("masking", () => {
   test("every way of masking leaves the one marker [REDACTED]", () => {
     const [fake] = fakeSecrets();
@@ -80,6 +87,43 @@ describe("masking", () => {
     expect(masked).toEqual([]);
   });
 
+  test("a platform token and a grant are masked inside an address encoded once or twice", () => {
+    const leaked: string[] = [];
+    const encoded = [
+      encodeURIComponent,
+      (text: string) => encodeURIComponent(encodeURIComponent(text)),
+      (text: string) =>
+        encodeURIComponent(text).replace(/%../g, (hex) => hex.toLowerCase()),
+    ];
+    for (const { shape, value } of fakeSecrets()) {
+      if (shape !== "platform_token" && shape !== "mcp_grant") continue;
+      for (const lead of [
+        "https://werft.example/invite#token=",
+        "https://werft.example/invite/",
+        "https://werft.example/login#setup=",
+      ]) {
+        for (const [index, encode] of encoded.entries()) {
+          const shown = sanitizeText(`${encode(`${lead}${value}&next=1`)} end`);
+          const kept = `${encode(lead)}${REDACTED}${encode("&next=1")} end`;
+          if (shown !== kept) leaked.push(`${shape} after ${lead}, ${index}`);
+        }
+      }
+    }
+    expect(leaked).toEqual([]);
+  });
+
+  test("a value glued to letters or digits stays when a percent sign is further back", () => {
+    const masked: string[] = [];
+    for (const { shape, value } of fakeSecrets()) {
+      if (shape !== "platform_token" && shape !== "mcp_grant") continue;
+      for (const lead of ["%3", "%3Dab9", "%zz", "3D"]) {
+        const said = `${lead}${value}`;
+        if (sanitizeText(said) !== said) masked.push(`${shape} after ${lead}`);
+      }
+    }
+    expect(masked).toEqual([]);
+  });
+
   test("a credential followed by an underscore and a word is masked, the word stays where the value ends", () => {
     const leaked: string[] = [];
     const eaten: string[] = [];
@@ -90,7 +134,7 @@ describe("masking", () => {
       if (shown.includes(fake.value)) leaked.push(fake.shape);
       // These shapes end where `_` cannot belong to them.
       const endsAtUnderscore =
-        fake.shape === "slack" || fake.shape === "aws_access_key";
+        fake.shape === "slack" || FIXED_LENGTH.includes(fake.shape);
       if (endsAtUnderscore && shown !== `E_${REDACTED}_${tail}`) {
         eaten.push(fake.shape);
       }
@@ -102,7 +146,7 @@ describe("masking", () => {
   test("a fixed-length credential glued to a letter or a digit at its end stays", () => {
     const masked: string[] = [];
     for (const fake of secretShapes()) {
-      if (fake.shape !== "aws_access_key") continue;
+      if (!FIXED_LENGTH.includes(fake.shape)) continue;
       for (const tail of ["ab", "9", "Q"]) {
         if (sanitizeText(`${fake.value}${tail}`) !== `${fake.value}${tail}`) {
           masked.push(`${fake.shape} before ${tail}`);

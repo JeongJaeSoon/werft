@@ -1,11 +1,13 @@
-import { randomUUID } from "node:crypto";
-import { isWorkspaceManager, type SessionStatus } from "@werft-ai/contracts";
+import {
+  ENDED_ADMISSION_STATES,
+  isWorkspaceManager,
+  type SessionStatus,
+} from "@werft-ai/contracts";
 import type {
+  FrozenSessionRecord,
   MemberStore,
   MembershipRole,
   SetAccessResult,
-  TakeOverResult,
-  TakeoverRecord,
 } from "@werft-ai/platform";
 import {
   accessRefusal,
@@ -18,10 +20,10 @@ import {
   asc,
   desc,
   eq,
+  exists,
   inArray,
-  isNotNull,
   isNull,
-  ne,
+  notInArray,
   or,
   sql,
 } from "drizzle-orm";
@@ -32,6 +34,7 @@ import {
   agents,
   apiKeys,
   memberships,
+  sessionOutcomes,
   sessions,
   users,
   webSessions,
@@ -41,23 +44,18 @@ import {
   insertPrincipalReceipt,
   markAwaitingTakeover,
   releaseAwaitingTakeover,
+  requesterDeparted,
+  sessionFrozen,
   stopRequesterTurns,
-  takeOverSession,
 } from "../sessions/index.ts";
 import { decidedTransaction } from "./authz-decisions.ts";
 import { memberColumns, memberRecord } from "./invites.ts";
 import { revokeUserLinkedAccounts } from "./linked-accounts.ts";
 import { keepsAdminSignIn, lockLoginSettings } from "./login-settings.ts";
 import { agentsEmptiedByDisable } from "./managing-team-keep-one.ts";
-import {
-  actorStillMember,
-  isPrimaryOwner,
-  leftWithoutAdmin,
-} from "./people-locks.ts";
+import { isPrimaryOwner, leftWithoutAdmin } from "./people-locks.ts";
 import { sessionVisibleTo } from "./session-shares.ts";
 import { wakeRevokedWebSessions } from "./web-session-wake.ts";
-
-const TAKEOVER = "takeover";
 
 type SetAccessInput = Parameters<MemberStore["setAccess"]>[0];
 
@@ -126,8 +124,8 @@ async function cutOff(
   };
 }
 
-// Sessions no manager has taken over yet go back to the person who asked for
-// them, wherever they are live again; the cookies and keys stay revoked. Only
+// Frozen sessions go back to the person who asked for them, wherever they are
+// live again; the cookies and keys stay revoked. Only
 // in the workspaces whose memberships this transaction holds: elsewhere a
 // disable could commit after the liveness read below. The tables are written
 // as the quoted names drizzle renders: the sessions function only takes SQL
@@ -406,42 +404,57 @@ export function createPostgresMemberStore(
         throw error;
       }),
 
-    async listAwaitingTakeover(
+    async listFrozenSessions(
       workspaceId: string,
       limit: number,
-      filter: { agentId?: string; sessionId?: string } = {},
-    ): Promise<{ items: TakeoverRecord[]; total: number }> {
+    ): Promise<{ items: FrozenSessionRecord[]; total: number }> {
+      const notEnded = notInArray(sessions.admissionState, [
+        ...ENDED_ADMISSION_STATES,
+      ]);
       const rows = await db
         .select({
           sessionId: sessions.id,
           agentId: agentReleases.agentId,
           departedUserId: sessions.createdByUserId,
           status: sessions.status,
+          admissionState: sessions.admissionState,
+          revision: sessions.revision,
           createdAt: sessions.createdAt,
-          takeoverRequiredAt: sessions.takeoverRequiredAt,
+          frozenAt: sessions.takeoverRequiredAt,
           // Counted before the limit cuts the rows.
-          total: sql<number>`(count(*) over ())::int`,
+          total: sql<number>`(count(*) filter (where ${notEnded}) over ())::int`,
         })
         .from(sessions)
         .leftJoin(agentReleases, eq(agentReleases.id, sessions.agentReleaseId))
         .where(
           and(
             eq(sessions.workspaceId, workspaceId),
-            isNotNull(sessions.takeoverRequiredAt),
-            isNotNull(sessions.createdByUserId),
-            ne(sessions.admissionState, "closed"),
-            filter.agentId === undefined
-              ? undefined
-              : eq(agentReleases.agentId, filter.agentId.toLowerCase()),
-            filter.sessionId === undefined
-              ? undefined
-              : eq(sessions.id, filter.sessionId.toLowerCase()),
+            sessionFrozen(),
+            // An ended one stays while there is a pull request left to close.
+            or(
+              notEnded,
+              exists(
+                db
+                  .select({ id: sessionOutcomes.id })
+                  .from(sessionOutcomes)
+                  .where(
+                    and(
+                      eq(sessionOutcomes.sessionId, sessions.id),
+                      openPullRequest,
+                    ),
+                  ),
+              ),
+            ),
           ),
         )
         .orderBy(asc(sessions.takeoverRequiredAt), asc(sessions.id))
         .limit(limit);
+      const openPullRequests = await openPullRequestsOf(
+        db,
+        rows.map((row) => row.sessionId),
+      );
       const items = rows.flatMap((row) =>
-        row.departedUserId === null || row.takeoverRequiredAt === null
+        row.departedUserId === null || row.frozenAt === null
           ? []
           : [
               {
@@ -449,8 +462,11 @@ export function createPostgresMemberStore(
                 agentId: row.agentId,
                 departedUserId: row.departedUserId,
                 status: row.status as SessionStatus,
+                admissionState: row.admissionState,
+                revision: row.revision,
                 createdAt: row.createdAt,
-                takeoverRequiredAt: row.takeoverRequiredAt,
+                frozenAt: row.frozenAt,
+                openPullRequests: openPullRequests(row.sessionId),
               },
             ],
       );
@@ -486,19 +502,11 @@ export function createPostgresMemberStore(
         .from(sessions)
         .innerJoin(agentReleases, eq(agentReleases.id, sessions.agentReleaseId))
         .innerJoin(users, eq(users.id, sessions.createdByUserId))
-        .innerJoin(
-          memberships,
-          and(
-            eq(memberships.userId, users.id),
-            eq(memberships.workspaceId, sessions.workspaceId),
-          ),
-        )
         .where(
           and(
             eq(sessions.workspaceId, workspaceId),
             eq(agentReleases.agentId, agent.id),
-            ne(sessions.admissionState, "closed"),
-            or(isNotNull(memberships.disabledAt), isNotNull(users.disabledAt)),
+            requesterDeparted(db),
             sessionVisibleTo(db, viewer),
           ),
         )
@@ -509,38 +517,26 @@ export function createPostgresMemberStore(
         total: rows[0]?.total ?? 0,
       };
     },
-
-    takeOver(input): Promise<TakeOverResult> {
-      const sessionId = input.sessionId.toLowerCase();
-      return db.transaction(async (tx) => {
-        if (!(await actorStillMember(tx, input.principal))) {
-          return { outcome: "actor_inactive" };
-        }
-        const taken = await takeOverSession(tx, {
-          sessionId,
-          ownerId: input.principal.ownerId,
-          workspaceId: input.workspaceId,
-          newRequesterId: input.newRequesterId,
-        });
-        if (taken !== "taken_over") return { outcome: taken };
-        const receiptId = randomUUID();
-        await insertPrincipalReceipt(tx, input.principal, {
-          id: receiptId,
-          ownerId: input.principal.ownerId,
-          actor: receiptActorOf(input.principal),
-          operation: TAKEOVER,
-          targetRef: {
-            session_id: sessionId,
-            turn_id: null,
-            request_id: null,
-          },
-          status: "succeeded",
-          result: input.justification
-            ? { justification: input.justification }
-            : null,
-        });
-        return { outcome: "taken_over", receiptId };
-      });
-    },
   };
+}
+
+const openPullRequest = and(
+  eq(sessionOutcomes.type, "github_pull_request"),
+  eq(sessionOutcomes.state, "open"),
+);
+
+async function openPullRequestsOf(db: Database, sessionIds: string[]) {
+  const rows = await db
+    .select({
+      sessionId: sessionOutcomes.sessionId,
+      url: sessionOutcomes.url,
+      number: sessionOutcomes.externalId,
+    })
+    .from(sessionOutcomes)
+    .where(and(inArray(sessionOutcomes.sessionId, sessionIds), openPullRequest))
+    .orderBy(asc(sessionOutcomes.createdAt), asc(sessionOutcomes.url));
+  return (sessionId: string) =>
+    rows
+      .filter((row) => row.sessionId === sessionId)
+      .map((row) => ({ number: Number(row.number), url: row.url }));
 }

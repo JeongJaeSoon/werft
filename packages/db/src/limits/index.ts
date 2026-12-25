@@ -2,6 +2,7 @@
 // only the names other domains use, not a barrel over the directory.
 export {
   agentBudgetIsZero,
+  agentBudgetSpent,
   budgetDaysOf,
   budgetLimitRowOf,
   budgetUsageOf,
@@ -20,6 +21,7 @@ export {
   BUDGET_TIME_ZONE_CHANGES_KEY,
   BUDGET_TIME_ZONE_KEY,
   budgetMonthStartInstant,
+  budgetNextMonthStart,
   budgetTimeZoneNow,
   databaseKnowsTimeZone,
   pendingBudgetTimeZoneChange,
@@ -47,6 +49,14 @@ export {
   budgetAccountRefused,
   sessionLimitRefused,
 } from "./exchange-budget.ts";
+export {
+  CALL_DAY,
+  CALL_DAY_WAIT,
+  CALL_HOUR,
+  CALL_LEFT_OUT,
+  CALL_SLOW,
+  CALL_SUMMED_BY,
+} from "./model-call-days.ts";
 export {
   conversationCallGradeFacts,
   conversationCallLineFacts,

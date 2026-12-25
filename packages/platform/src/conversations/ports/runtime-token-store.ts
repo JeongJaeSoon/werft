@@ -1,8 +1,5 @@
-/** Where a runtime token came from: given to a runtime that enrolled, or read from the API's launch environment. */
+/** Where a runtime token came from: given to a runtime that enrolled, or read from the launch environment of an API before v0.6.19, which opens nothing now. */
 export type ConversationRuntimeTokenOrigin = "enrolled" | "env";
-
-/** The seat the API's own runtime bearers stand for. */
-export const ENV_RUNTIME_TOKEN_SEAT = "default";
 
 /** A runtime token as the server tells it: never its text, nor its hash. */
 export type ConversationRuntimeToken = {
@@ -13,43 +10,26 @@ export type ConversationRuntimeToken = {
 
 /**
  * Whether `token` may act on a lease taken under the token `heldBy`: that
- * token alone. A lease that names no token, taken by an older API or by a
- * caller that named none, is open to a caller that names none and to an
- * `env` token, the bearers such a lease was taken under.
+ * token alone. A lease that names no token is open to a caller that names none.
  */
 export function holdsLease(
   heldBy: string | null,
   token: ConversationRuntimeToken | undefined,
 ): boolean {
-  if (heldBy === null) return token === undefined || token.origin === "env";
-  return token?.id === heldBy;
+  return (token?.id ?? null) === heldBy;
 }
 
 /**
  * Whether a new process asking under `token` succeeds the one that took a
  * lease under `heldBy`: a token of the same seat, the token itself included.
- * A lease that names no token is succeeded by a caller that names none and
- * by an `env` token.
+ * A lease that names no token is succeeded by a caller that names none.
  */
 export function succeedsHolder(
   heldBy: Pick<ConversationRuntimeToken, "id" | "seat"> | null,
   token: ConversationRuntimeToken | undefined,
 ): boolean {
-  if (heldBy === null) return token === undefined || token.origin === "env";
-  return token?.seat === heldBy.seat;
+  return token?.seat === heldBy?.seat;
 }
-
-/** What taking up the launch environment's bearers did. */
-export type EnvRuntimeTokenAdoption = {
-  /** Rows made for a bearer the table did not know. */
-  readonly adopted: number;
-  /** Env rows revoked as the environment no longer names them. */
-  readonly revoked: number;
-  /** Env rows made live again as the environment names them once more. */
-  readonly restored: number;
-  /** Bearers the environment names whose row was revoked for a reason: refused still. */
-  readonly stillRevoked: number;
-};
 
 /**
  * Why a token was taken back: its seat enrolled again, its runtime left, an
@@ -66,7 +46,7 @@ export type ConversationRuntimeEnrolledVia = "kubernetes" | "socket";
 
 /** A live token as a bearer names it, with the one process it was given to. */
 export type ConversationRuntimeBearer = ConversationRuntimeToken & {
-  /** Null for an env token, which any process holding its text may use. */
+  /** Null for an env token. */
   readonly runtimeId: string | null;
 };
 
@@ -108,20 +88,11 @@ export type ConversationRuntimeEnrollment =
 
 export interface ConversationRuntimeTokenStore {
   /**
-   * Makes the launch environment's bearers, by hash, the `default` seat's
-   * env tokens, and revokes every live env token it no longer names, so the
-   * environment says which env bearers open the routes, as it always has.
-   * Run once per start; of two APIs started on different values, the later
-   * one's stand. A row revoked only because the environment stopped naming
-   * it is live again once it names it again, as editing the environment and
-   * starting again always did; a row revoked for a reason (an operator,
-   * misuse, a new enrolment, a runtime that left) is never made live again.
+   * Takes back every env token still live, with no reason: an API from before
+   * v0.6.19 rolled back to makes such a row live again.
    */
-  adoptEnv(
-    hashes: readonly Uint8Array[],
-    now: Date,
-  ): Promise<EnvRuntimeTokenAdoption>;
-  /** The live token with this hash; an unknown and a revoked one are alike null. */
+  revokeEnv(now: Date): Promise<void>;
+  /** The live token a runtime enrolled for with this hash; null for any other. */
   byHash(hash: Uint8Array): Promise<ConversationRuntimeBearer | null>;
   /**
    * Gives `seat` a token for `runtimeId`, in one transaction with taking
@@ -165,6 +136,12 @@ export interface ConversationRuntimeTokenStore {
       }
     | { readonly outcome: "unknown" | "live" | "holds_turns" }
   >;
+  /**
+   * Removes the Kubernetes enrolments that have not asked since `before` and
+   * hold no turn, ending them, with a receipt each. One an operator revoked,
+   * or one revoked as a copy was used, stays.
+   */
+  forgetSilent(before: Date): Promise<ConversationRuntimeToken[]>;
   /** Every token: live ones first, then the newest. */
   list(): Promise<ConversationRuntimeTokenRecord[]>;
 }

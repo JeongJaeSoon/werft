@@ -51,6 +51,8 @@ type Account = {
 // Slack user id → the account it links to, as the stores would read it now.
 let accounts: Map<string, Account>;
 let guestsEnabled: boolean;
+// What the person's linked accounts, the one that acts among them, say.
+let linkedKind: { kind: "member" | "guest"; external: boolean };
 let recorded: Parameters<DecisionLog["record"]>[0][];
 let recordFails: boolean;
 // Channel id (null for the DM row) → the live binding the store resolves.
@@ -75,6 +77,7 @@ function link(slackUser: string, n: number, role: WorkspaceRole = "member") {
 beforeEach(() => {
   accounts = new Map();
   guestsEnabled = false;
+  linkedKind = { kind: "member", external: false };
   recorded = [];
   recordFails = false;
   stored = new Map();
@@ -110,6 +113,7 @@ const deps = () => ({
   authorization: createAuthorizationPolicy({
     identity,
     slackGuests: { enabled: async () => guestsEnabled },
+    linkedSlack: { kindOf: async () => linkedKind },
     sessions: {
       async visibleTo(_ownerId, sessionId, viewer) {
         return sessionId !== PRIVATE_SESSION || viewer.userId === userId(1);
@@ -249,6 +253,8 @@ function bind(channelId: string | null, binding: Binding) {
     ceiling: everything,
     home: false,
     memoryWritePolicy: "deny",
+    agentAccount: false,
+    agentAccountGuestPausedAt: null,
     status: "ready",
     approvedAt: null,
     membership: null,
@@ -291,7 +297,62 @@ const pressing = (user: SlackUser, ceiling: SurfaceCeiling = everything) =>
     binding: { ceiling },
   });
 
-describe("design 3.2, a mention and its approval", () => {
+describe("an input of now is judged by its own event", () => {
+  const session = { kind: "session", id: SESSION } as const;
+  const linkOf = { kind: "session_link", id: SESSION } as const;
+  // As each way in asks it.
+  const WAYS = {
+    "a message that starts work": {
+      action: "session.submit",
+      resource: { kind: "surface_binding", releaseId: "rel-1" },
+    },
+    "a message in a thread": { action: "session.submit", resource: linkOf },
+    "a card press": { action: "session.approve", resource: session },
+    "a card press that sends a message": {
+      action: "session.submit",
+      resource: session,
+    },
+    "a thread command": { action: "session.read", resource: linkOf },
+    "a proposal button": {
+      action: "session.submit",
+      resource: { kind: "surface_binding", releaseId: "rel-1" },
+    },
+    "a proposal's work link": { action: "session.read", resource: linkOf },
+  } satisfies Record<string, Pick<SlackInput, "action" | "resource">>;
+
+  for (const [way, asked] of Object.entries(WAYS)) {
+    test(`${way}, alike in a channel and a direct message`, async () => {
+      for (const role of ["member", "admin"] as const) {
+        link("U0B", AGENT_ADMIN, role);
+        for (const told of [
+          { kind: "member", external: false },
+          { kind: "guest", external: false },
+          { kind: "member", external: true },
+        ] as const) {
+          for (const enabled of [false, true]) {
+            linkedKind = told;
+            guestsEnabled = enabled;
+            bind(null, {});
+            for (const channel of [
+              { id: CHANNEL, dm: false },
+              { id: "D0B", dm: true },
+            ]) {
+              const { decision } = await judge(
+                input(slackUser("U0B"), { ...asked, channel }),
+              );
+              expect({ channel, reason: decision.reason_code }).toEqual({
+                channel,
+                reason: "ok",
+              });
+            }
+          }
+        }
+      }
+    });
+  }
+});
+
+describe("a mention and its approval", () => {
   test("a linked member asks, an admin approves, and an unlinked one is told to link", async () => {
     link("U0B", 1);
     link("U0C", 2, "admin");
@@ -390,27 +451,50 @@ describe("the channel's stored binding (94S-177)", () => {
     });
   });
 
-  test("a mention or DM from a member outside the managing team starts nothing and is told so", async () => {
+  test("a mention or DM from a member outside the managing team starts work, and a routine of theirs is refused and told so", async () => {
     link("U0Z", OUTSIDER);
     const start = { kind: "surface_binding", releaseId: "rel-1" } as const;
     bind(null, {});
     for (const dm of [false, true]) {
-      const refused = await judge(
-        input(slackUser("U0Z"), {
-          resource: start,
-          channel: { id: dm ? "D0OUT" : CHANNEL, dm },
-        }),
-      );
-      expect(refused).toMatchObject({
-        actorUserId: null,
-        subject: { actor_user_id: userId(OUTSIDER) },
-        decision: { outcome: "deny", reason_code: "role" },
-        notice: { message: "noRequestRight" },
+      const channel = { id: dm ? "D0OUT" : CHANNEL, dm };
+      expect(
+        await judge(input(slackUser("U0Z"), { resource: start, channel })),
+      ).toMatchObject({
+        actorUserId: userId(OUTSIDER),
+        decision: { outcome: "allow" },
+        notice: null,
       });
     }
     expect(
+      await judge(
+        input(slackUser("U0Z"), {
+          resource: { ...start, channelChange: true },
+        }),
+      ),
+    ).toMatchObject({
+      actorUserId: null,
+      subject: { actor_user_id: userId(OUTSIDER) },
+      decision: { outcome: "deny", reason_code: "role" },
+      notice: { message: "noRequestRight" },
+    });
+    expect(
       recorded.map((entry) => entry.request.subject.surface?.channel_kind),
-    ).toEqual(["public_channel", "dm"]);
+    ).toEqual(["public_channel", "dm", "public_channel"]);
+  });
+
+  // Keeps [Continue in a new context] and `!mute` from being judged as a message.
+  test("a press that controls the session is judged as control", async () => {
+    link("U0B", 1);
+    const resource = { kind: "session", id: SESSION } as const;
+    await judge(input(slackUser("U0B"), { resource }));
+    await judge(
+      input(slackUser("U0B"), {
+        resource: { ...resource, sessionAct: "control" },
+      }),
+    );
+    expect(recorded.map(({ request }) => request.resource.session_act)).toEqual(
+      [undefined, "control"],
+    );
   });
 
   test("an admin, the agent's admin and its team start it; an unlinked Slack user is told to link", async () => {
@@ -773,7 +857,7 @@ describe("the channel's sharing, told before a session's MCP calls are judged on
     } as typeof member);
   });
 
-  test("a member's turn that bundles a guest's post or one whose author was not read gets the agent's memory read-only", async () => {
+  test("a turn that bundles several posts gets the agent's memory as the place table says of its authors", async () => {
     link("U0B", 1);
     const member = slackCallerOf(await judge(input(slackUser("U0B"))), "req");
     // Every other part of the place as open as it gets.
@@ -785,20 +869,22 @@ describe("the channel's sharing, told before a session's MCP calls are judged on
         requesterKind: "user",
         slackUserKind:
           slackBatchCallerOf(member, authors).actor?.slackUserKind ?? "unknown",
-        slackPlace: "internal",
+        companyOnly: true,
+        askedInside: true,
+        turnOrigin: "other",
         preview: false,
         conversation: false,
         earlierBelowReadWrite: false,
       });
     expect(memoryOf([])).toBe("read_write");
     expect(memoryOf(["member", "member"])).toBe("read_write");
-    expect(memoryOf(["member", "guest"])).toBe("read_only");
-    expect(memoryOf(["member", undefined])).toBe("read_only");
-    expect(memoryOf([undefined])).toBe("read_only");
+    expect(memoryOf(["member", "guest"])).toBe("off");
+    expect(memoryOf(["member", undefined])).toBe("off");
+    expect(memoryOf([undefined])).toBe("off");
   });
 });
 
-describe("a channel whose ceiling is a summary (D13)", () => {
+describe("a channel whose ceiling is a summary", () => {
   const summary: SurfaceCeiling = { ...everything, disclosure: "summary" };
 
   test("a read is redacted to a summary, and there is nothing to tell", async () => {

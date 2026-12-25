@@ -122,6 +122,9 @@ export type FakeSlackWebApi = {
   refusedBlockTypes: Set<string>;
 };
 
+/** What an `action_token` the fake lets an app search with starts with. */
+export const FAKE_ACTION_TOKEN = "mock-action-";
+
 /** A post of a thread as conversations.replies gives it. */
 export type FakeSlackThreadPost = {
   ts: string;
@@ -398,7 +401,7 @@ export function createFakeSlackWebApi(
     };
   };
 
-  const methods: Record<string, (context: Context) => object | null> = {
+  const methods: Record<string, (context: Context) => object> = {
     "auth.revoke"(context) {
       const app = installedBot(context);
       const token = context.token ?? "";
@@ -411,10 +414,7 @@ export function createFakeSlackWebApi(
       if (context.token && accessTokens.has(context.token)) {
         return { team_id: teamId, user_id: userId };
       }
-      const app = [...apps.values()].find((candidate) =>
-        candidate.botTokens.includes(context.token ?? ""),
-      );
-      if (!app) return null;
+      const app = installedBot(context);
       return {
         team_id: teamId,
         user_id: `U${app.appId}BOT`,
@@ -424,10 +424,7 @@ export function createFakeSlackWebApi(
     },
 
     "bots.info"(context) {
-      const app = [...apps.values()].find((candidate) =>
-        candidate.botTokens.includes(context.token ?? ""),
-      );
-      if (!app) return null;
+      const app = installedBot(context);
       if (context.params.bot !== `B${app.appId}`) {
         throw new SlackError("bot_not_found");
       }
@@ -599,7 +596,7 @@ export function createFakeSlackWebApi(
       installedBot(context);
       const { channel, oldest, latest, limit } = context.params;
       if (!channel) throw new SlackError("channel_not_found");
-      const top = [...threads]
+      const all = [...threads]
         .flatMap(([at, posts]) =>
           at.startsWith(`${channel}/`) ? posts.slice(0, 1) : [],
         )
@@ -608,16 +605,15 @@ export function createFakeSlackWebApi(
             (oldest === undefined || Number(post.ts) > Number(oldest)) &&
             (latest === undefined || Number(post.ts) < Number(latest)),
         )
-        .sort((a, b) => Number(b.ts) - Number(a.ts))
-        .slice(0, Number(limit ?? 100))
-        .map((post) => ({
-          ts: post.ts,
-          text: post.text,
-          ...(post.user === undefined ? {} : { user: post.user }),
-          ...(post.botId === undefined ? {} : { bot_id: post.botId }),
-          ...(post.subtype === undefined ? {} : { subtype: post.subtype }),
-        }));
-      return { messages: top, has_more: false };
+        .sort((a, b) => Number(b.ts) - Number(a.ts));
+      const top = all.slice(0, Number(limit ?? 100)).map((post) => ({
+        ts: post.ts,
+        text: post.text,
+        ...(post.user === undefined ? {} : { user: post.user }),
+        ...(post.botId === undefined ? {} : { bot_id: post.botId }),
+        ...(post.subtype === undefined ? {} : { subtype: post.subtype }),
+      }));
+      return { messages: top, has_more: all.length > top.length };
     },
 
     // A seeded thread from its first post, then what the bot posted in it.
@@ -730,6 +726,50 @@ export function createFakeSlackWebApi(
       }
       if (!listed.members.includes(app.appId)) listed.members.push(app.appId);
       return { channel: { id: listed.id, is_member: true } };
+    },
+
+    // Seeded posts of public channels that hold a word of the query; only
+    // with an action token of the fake's own form, and the scope when the
+    // token's are known.
+    "assistant.search.context"(context) {
+      installedBot(context);
+      const held = tokenScopes.get(context.token ?? "");
+      if (held !== undefined && !held.split(",").includes("search:read.public"))
+        throw new SlackError("missing_scope");
+      if (!context.params.action_token?.startsWith(FAKE_ACTION_TOKEN)) {
+        throw new SlackError("invalid_action_token");
+      }
+      const query = context.params.query ?? "";
+      const only = /in:<#([^>]+)>/.exec(query)?.[1];
+      const words = query
+        .replace(/in:<#[^>]+>/, "")
+        .toLowerCase()
+        .split(/\s+/)
+        .filter((word) => word !== "");
+      const found = [...threads].flatMap(([at, posts]) => {
+        const channel = at.slice(0, at.indexOf("/"));
+        const listed = conversations.find((item) => item.id === channel);
+        return channel.startsWith("C") &&
+          listed?.isPrivate !== true &&
+          (only === undefined || only === channel)
+          ? posts
+              .filter((post) =>
+                words.some((word) => post.text.toLowerCase().includes(word)),
+              )
+              .map((post) => ({
+                team_id: teamId,
+                channel_id: channel,
+                ...(listed === undefined ? {} : { channel_name: listed.name }),
+                message_ts: post.ts,
+                content: post.text,
+                is_author_bot: post.botId !== undefined,
+                ...(post.user === undefined
+                  ? {}
+                  : { author_user_id: post.user }),
+              }))
+          : [];
+      });
+      return { results: { messages: found.slice(0, 20) } };
     },
 
     // The app's DM with one person, the same D channel each time; a token
@@ -1489,6 +1529,7 @@ export function createFakeSlackWebApi(
             ...(seed.name === undefined ? {} : { name: seed.name }),
             isBot: seed.is_bot === true,
             deleted: seed.deleted === true,
+            isRestricted: seed.is_restricted === true,
             ...(seed.unread === undefined ? {} : { unread: seed.unread }),
           });
         }
@@ -1665,7 +1706,6 @@ export function createFakeSlackWebApi(
         const failure = failures.get(method);
         if (failure !== undefined) throw new SlackError(failure);
         const answer = run(context);
-        if (answer === null) return null;
         calls.push({ method, ok: true });
         const hold = holds.get(method);
         if (hold !== undefined) await hold();
@@ -1769,11 +1809,10 @@ export function startFakeSlackApi(
     hostname: "127.0.0.1",
     port: 0,
     async fetch(request) {
-      const answered = await api.handle(request);
-      if (answered) return answered;
-      return new URL(request.url).pathname === "/api/auth.test"
-        ? Response.json({ ok: false, error: "invalid_auth" })
-        : new Response("not found", { status: 404 });
+      return (
+        (await api.handle(request)) ??
+        new Response("not found", { status: 404 })
+      );
     },
   });
   return {

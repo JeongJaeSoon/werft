@@ -91,6 +91,10 @@ function harness(
     refuse?: GitHubRefusal;
     /** The repository's files; a template among them is read for the body. */
     files?: Record<string, FakeFile>;
+    /** The number of the pull request the session's branch has on record. */
+    recorded?: number;
+    /** The branch reads fail. */
+    branchFails?: boolean;
     /** How long the template read takes before it answers. */
     readDelayMs?: number;
   } = {},
@@ -105,6 +109,10 @@ function harness(
   const forge: GitHubApi = {
     maxBodyLength: 65_536,
     ...repository,
+    hasBranch: async (branch) => {
+      if (options.branchFails) throw new ForgeCredentialError("branch (502)");
+      return branch === "develop" || branch === "release";
+    },
     getRepository: async () => {
       calls.push("template read");
       if (options.readDelayMs !== undefined) {
@@ -118,6 +126,8 @@ function harness(
       throw new Error("not used");
     },
     listPullRequestFiles: unused,
+    listPullRequestReviews: unused,
+    getRepositoryPermission: unused,
     listWorkflowRunJobs: unused,
     readJobLog: unused,
     getPullRequest: unused,
@@ -193,9 +203,13 @@ function harness(
         cleanedUp: async () => null,
       },
     }),
-    store: {} as never,
+    store: {
+      findBranchPullRequest: async () =>
+        options.recorded === undefined ? null : { number: options.recorded },
+    } as never,
     catalog: CATALOG,
     gate,
+    branches: undefined as never,
     redact: (line) => line,
     attribution: {
       attribution: async () => null,
@@ -230,6 +244,86 @@ describe("opening a pull request for a pushed request", () => {
     ]);
     expect(created[0]?.base).toBe("develop");
     expect(pushRequestMarkerOf(created[0]?.body ?? "")).toBe(PUSH);
+  });
+
+  describe("into the branch the person named", () => {
+    const named = (base: string) => job({ intent: { title: "T", base } });
+    const run = async (
+      options: Parameters<typeof harness>[0],
+      work: PullRequestJob,
+    ) => {
+      const h = harness(options);
+      const outcome = await h.service.openForPushRequest(work, {
+        deadline: deadline(),
+      });
+      return { outcome, into: h.created.map((made) => made.base) };
+    };
+
+    test("opens there", async () => {
+      const { outcome, into } = await run({}, named("release"));
+      expect(outcome).toMatchObject({
+        kind: "opened",
+        pullRequest: { base: "release" },
+      });
+      expect(into).toEqual(["release"]);
+    });
+
+    test("one that is gone by now opens nothing, nor into the registered branch", async () => {
+      const { outcome, into } = await run({}, named("gone"));
+      expect(outcome).toMatchObject({
+        kind: "stop",
+        stage: "failed",
+        error: "base_not_found",
+      });
+      expect(into).toEqual([]);
+    });
+
+    test("one GitHub does not answer about is asked again, with nothing opened", async () => {
+      const { outcome, into } = await run(
+        { branchFails: true },
+        named("release"),
+      );
+      expect(outcome).toMatchObject({ kind: "retry", error: "lookup_failed" });
+      expect(into).toEqual([]);
+    });
+
+    test("a pull request open into another is left alone, and one into it is adopted", async () => {
+      const elsewhere = await run({ existing: [listed()] }, named("release"));
+      expect(elsewhere.outcome).toMatchObject({
+        kind: "stop",
+        stage: "failed",
+        error: "base_differs",
+        details: { number: 7, base: "develop" },
+      });
+      const there = await run(
+        { existing: [listed({ base: "release" })] },
+        named("release"),
+      );
+      expect(there.outcome).toMatchObject({
+        kind: "opened",
+        pullRequest: { number: 7, base: "release", created: false },
+      });
+      expect([...elsewhere.into, ...there.into]).toEqual([]);
+    });
+
+    test("a later push that names none stays on the session's open pull request; a closed one or a stranger's does not hold it", async () => {
+      const open = listed({ base: "release" });
+      const stays = await run({ existing: [open], recorded: 7 }, job());
+      expect(stays.outcome).toMatchObject({
+        kind: "opened",
+        pullRequest: { number: 7, base: "release", created: false },
+      });
+      expect(stays.into).toEqual([]);
+      for (const options of [
+        {
+          existing: [listed({ base: "release", state: "closed" })],
+          recorded: 7,
+        },
+        { existing: [open] },
+      ]) {
+        expect((await run(options, job())).into).toEqual(["develop"]);
+      }
+    });
   });
 
   test("hands back the template record of the repository template the body was laid out on", async () => {

@@ -27,7 +27,6 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresAgentIdentityStore } from "../access-control/agent-identities.ts";
-import { createPostgresConversationCalls } from "../conversations/conversation-call-store.ts";
 import { createPostgresConversationStore } from "../conversations/conversation-store.ts";
 import { createPostgresConversationTurnQueue } from "../conversations/conversation-turn-queue.ts";
 import { beginConversationTurn } from "../conversations/conversation-turns.ts";
@@ -59,6 +58,7 @@ import {
   emergencyStopHolds,
 } from "../surface/emergency-stop-hold.ts";
 import { slackSessionThreadNotices } from "../surface/model-cut-notices.ts";
+import { slackOutsideStopNotices } from "../surface/outside-stop-notices.ts";
 import { slackSessionInputParticipation } from "../surface/session-input-participation.ts";
 import { createPostgresSessionLinkStore } from "../surface/session-links.ts";
 import {
@@ -75,6 +75,7 @@ import { testWorkerGateway, workerOf } from "../testing/gateway.ts";
 import { launchSession } from "../testing/launches.ts";
 import { claimedSession } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
+import { issueTurnPermit } from "../testing/turn-permit.ts";
 import { NEW_WORKER_LINE } from "./cut-off-input.ts";
 import { stopJoiningSession, stopSessionsWork } from "./emergency-stop.ts";
 import {
@@ -116,6 +117,7 @@ const decideRecoveryAtomic = (
 ) =>
   decideRecoveryWith(on, input, {
     ...slackSessionInputParticipation,
+    ...slackOutsideStopNotices,
     notices: slackSessionThreadNotices,
   });
 const resumeAtomic = (on: Database, input: Parameters<typeof resumeWith>[1]) =>
@@ -959,16 +961,14 @@ describe("work that meets an emergency stop as it runs", () => {
     if (!conversation) throw new Error("no conversation");
     const issue = () => {
       const turnId = conversationTurnIdSchema.parse(randomUUID());
-      return createPostgresConversationCalls(db).issueTurnPermitAtomic({
+      return issueTurnPermit(db, {
         turnId,
         tokenHash: hashConversationCallToken(randomUUID()),
         workspaceId: s.workspaceId,
         agentId: s.agentId,
         conversationId: conversation.id as never,
         topicId: conversationTopicIdSchema.parse(randomUUID()),
-        requester: { kind: "operator", id: "ops@host" },
         releaseId: null,
-        root: { kind: "key", keyKind: "operator", createdByUserId: null },
         connectionId: "conn-messages",
         path: "/v1/messages",
         model: "claude-sonnet-5",

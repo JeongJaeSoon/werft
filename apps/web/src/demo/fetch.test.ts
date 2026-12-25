@@ -81,6 +81,22 @@ describe("demo fetch", () => {
     expect(fixtureKey(new URL("https://d.test/a?b=2&a=1"))).toBe("/a?a=1&b=2");
   });
 
+  test("a tool's recorded calls are narrowed to the outcome asked for", async () => {
+    const calls = [{ outcome: "ok" }, { outcome: "failed" }];
+    const demo = createDemoFetch({
+      recorded_at: RECORDED,
+      responses: { "/v1/calls": { status: 200, json: { calls, total: 2 } } },
+    });
+    const read = async (query: string) =>
+      (await demo(`https://demo.example.test/v1/calls${query}`)).json();
+
+    expect(await read("")).toEqual({ calls, total: 2 });
+    expect(await read("?outcome=failed")).toEqual({
+      calls: [{ outcome: "failed" }],
+      total: 2,
+    });
+  });
+
   test("timestamps move forward by the time since the recording", async () => {
     const demoFetch = createDemoFetch(fixtures, {
       now: at(Date.parse(RECORDED) + 10 * DAY),

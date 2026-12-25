@@ -1,11 +1,14 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
+import { randomBytes } from "node:crypto";
 import type { Page, Request, Route } from "playwright-core";
 import fixtures from "../../apps/web/src/demo/fixtures.json" with {
   type: "json",
 };
+import { authEn } from "../../apps/web/src/i18n/auth.ts";
 import { commonEn } from "../../apps/web/src/i18n/common.ts";
 import { errorsEn } from "../../apps/web/src/i18n/errors.ts";
 import { membersEn } from "../../apps/web/src/i18n/members.ts";
+import { shellEn } from "../../apps/web/src/i18n/shell.ts";
 import { ERROR_GUIDANCE_BY_LOCALE } from "../../packages/react/src/components/feedback/error-guidance.ts";
 import axeBaseline from "./axe-baseline.json" with { type: "json" };
 import {
@@ -20,8 +23,10 @@ import {
  * What the console does when the API answers other than the fixtures do, in
  * a real browser: the later of two tabs is told someone changed it first, a
  * 401 sends the reader to sign in, a 500 and a dropped connection say so and
- * a retry recovers, and a confirm pressed twice sends one request. Messages
- * are the i18n tables' own entries, in English.
+ * a retry recovers, a confirm pressed twice sends one request, and an invite's
+ * token stays out of every request address. Also what only a laid-out page
+ * shows: a long conversation and a long description stay in their boxes.
+ * Messages are the i18n tables' own entries, in English.
  */
 
 const GUIDANCE = ERROR_GUIDANCE_BY_LOCALE.en;
@@ -38,15 +43,17 @@ afterAll(async () => {
 /** A test whose pages are closed, their traces kept, however it ends. */
 function scene(
   name: string,
-  body: (open: () => Promise<Page>) => Promise<void>,
+  body: (
+    open: (view?: { readonly width: number }) => Promise<Page>,
+  ) => Promise<void>,
 ) {
   test(
     name,
     async () => {
       const pages: Page[] = [];
       try {
-        await body(async () => {
-          const page = await openPage(site);
+        await body(async (view) => {
+          const page = await openPage(site, view);
           pages.push(page);
           return page;
         });
@@ -80,7 +87,7 @@ const changed = (route: Route) =>
     body: JSON.stringify({ ...doHyun, role: "admin" }),
   });
 
-/** Opens /members, picks admin for 김도현 and returns the confirm button. */
+/** Opens /members, asks to make 김도현 an admin and returns the confirm button. */
 async function roleConfirm(page: Page) {
   await page.goto(`${site.url}/members`);
   await page
@@ -89,13 +96,11 @@ async function roleConfirm(page: Page) {
     })
     .click();
   await page
-    .getByRole("menuitem", { name: membersEn["members.edit.title"] })
+    .getByRole("menuitem", { name: membersEn["members.promote"] })
     .click();
-  const dialog = page.getByRole("dialog");
-  await dialog.getByRole("radio", { name: commonEn["role.admin"] }).click();
-  return dialog.getByRole("button", {
-    name: membersEn["members.roleChangeConfirm"],
-  });
+  return page
+    .getByRole("dialog")
+    .getByRole("button", { name: membersEn["members.promote"] });
 }
 
 scene(
@@ -181,6 +186,231 @@ scene("a confirm pressed twice sends one request", async (open) => {
   await confirm.dblclick();
   await page.getByText(madeAdmin).waitFor();
   expect(sent).toHaveLength(1);
+});
+
+type Agents = { items: { id: string; name: string; description: string }[] };
+const agentList = (
+  fixtures.responses["/v1/agents?include=summary&limit=100"] as { json: Agents }
+).json;
+const [reviewer] = agentList.items;
+if (!reviewer) throw new Error("the fixtures lost their agents");
+const fulfil = (route: Route, body: unknown) =>
+  route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify(body),
+  });
+
+const TOPIC = "00000000-0000-4000-8000-00d000000001";
+/** A conversation several windows long. */
+const LONG_DM = {
+  messages: Array.from({ length: 20 }, (_, at) => {
+    const minute = String(at).padStart(2, "0");
+    const id = `00000000-0000-4000-8000-00d1000000${minute}`;
+    return {
+      id,
+      source: "web",
+      sent_at: `2026-12-15T01:${minute}:00.000Z`,
+      body: `Question ${at + 1}`,
+      body_state: null,
+      slack: null,
+      mirror: "not_target",
+      not_started: null,
+      turns: [
+        {
+          id: `00000000-0000-4000-8000-00d2000000${minute}`,
+          attempt: 1,
+          state: "ended",
+          waiting: null,
+          started_at: `2026-12-15T01:${minute}:01.000Z`,
+          ended_at: `2026-12-15T01:${minute}:09.000Z`,
+          decision: "reply",
+          end_reason: "decided",
+          // The link carries hidden words ("opens in a new tab"): placed
+          // absolutely, they are what stretched the page.
+          answer: `Answer ${at + 1}\n\n${"A line of the answer. ".repeat(20)}[Source](https://example.com/)`,
+        },
+      ],
+      topic_id: TOPIC,
+      session_ids: [],
+    };
+  }),
+  next_cursor: null,
+  open: false,
+  dm_enabled: true,
+};
+
+for (const width of [1440, 390]) {
+  scene(
+    `a long one-to-one conversation scrolls in its own box at ${width}`,
+    async (open) => {
+      const page = await open({ width });
+      await page.route(`**/v1/agents/${reviewer.id}/dm/messages?*`, (route) =>
+        fulfil(route, LONG_DM),
+      );
+      await page.goto(`${site.url}/dm/${reviewer.id}`);
+      await page.getByText("Answer 20", { exact: true }).waitFor();
+      const size = await page.evaluate(() => {
+        const page = document.documentElement;
+        const box = document.querySelector(
+          "[data-slot=dm-conversation] > section",
+        );
+        return {
+          pastWindow: page.scrollHeight - page.clientHeight,
+          boxScrolls: box !== null && box.scrollHeight > box.clientHeight,
+        };
+      });
+      expect(size).toEqual({ pastWindow: 0, boxScrolls: true });
+    },
+  );
+}
+
+scene("a phone's new conversation keeps each agent's state", async (open) => {
+  const page = await open({ width: 390 });
+  await page.route("**/v1/agents?*", (route) =>
+    fulfil(route, {
+      ...agentList,
+      items: agentList.items.map((agent) => ({
+        ...agent,
+        description: "A description longer than the row. ".repeat(6).trim(),
+      })),
+    }),
+  );
+  await page.goto(`${site.url}/my-sessions`);
+  await page
+    .getByRole("button", { name: shellEn["shell.newChat"] })
+    .filter({ visible: true })
+    .first()
+    .click();
+  const row = page.getByRole("dialog").locator("[data-agent]").first();
+  await row.waitFor();
+  const past = await row.evaluate((element) => {
+    const list = element.closest("[role=radiogroup]");
+    const dot = element.querySelector("label > :last-child");
+    if (!list || !dot) return null;
+    const edge = list.getBoundingClientRect().left + list.clientWidth;
+    const shown = dot.getBoundingClientRect();
+    return {
+      sideways: list.scrollWidth > list.clientWidth,
+      dotInside: shown.width > 0 && shown.right <= edge,
+    };
+  });
+  expect(past).toEqual({ sideways: false, dotInside: true });
+});
+
+const PROVIDER = {
+  id: "0d6a3f1c-2b7e-4c58-9a1d-6e5f4a3b2c1d",
+  display_name: "Keycloak",
+};
+const viewer = (
+  fixtures.responses["/v1/auth/me"] as {
+    json: { user: { id: string }; workspace: unknown };
+  }
+).json;
+
+/**
+ * A signed-out page on an invite link. `asked` holds the address and the
+ * Referer of each request it makes, `sent` the body of each POST; accepting,
+ * by either way in, signs it in.
+ */
+async function invitePage(page: Page) {
+  const asked: string[] = [];
+  const sent: string[] = [];
+  page.on("request", (request) => {
+    asked.push(`${request.url()} ${request.headers().referer ?? ""}`);
+    if (request.method() === "POST") sent.push(request.postData() ?? "");
+  });
+  let joined = false;
+  const answer = (route: Route, body: unknown) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(body),
+    });
+  await page.route("**/v1/auth/me", (route) =>
+    joined ? route.fallback() : apiError(route, 401, "UNAUTHORIZED"),
+  );
+  await page.route("**/v1/auth/login-methods", (route) =>
+    answer(route, { password: "on", providers: [PROVIDER] }),
+  );
+  await page.route(
+    `**/v1/auth/providers/${PROVIDER.id}/invite/start`,
+    (route) =>
+      answer(route, {
+        // The provider's own page is left out: it sends the browser back here.
+        authorization_url: `${site.url}/auth/callback/${PROVIDER.id}?code=c1&state=s1`,
+      }),
+  );
+  const accepted = { user_id: viewer.user.id, workspace: viewer.workspace };
+  await page.route("**/v1/invites/accept", (route) => {
+    joined = true;
+    return answer(route, { ...accepted, role: "member" });
+  });
+  await page.route("**/v1/auth/oidc/callback", (route) => {
+    joined = true;
+    return answer(route, { outcome: "signed_in", ...accepted, role: "member" });
+  });
+  return { asked, sent };
+}
+
+scene(
+  "an invite link opens and is accepted by password and by provider",
+  async (open) => {
+    const token = `apv_${randomBytes(32).toString("base64url")}`;
+    const holding = (texts: string[]) =>
+      texts.filter((text) => text.includes(token)).length;
+
+    const byPassword = await open();
+    const first = await invitePage(byPassword);
+    await byPassword.goto(`${site.url}/invite#token=${token}`);
+    await byPassword
+      .getByRole("button", { name: authEn["invite.account.new"] })
+      .click();
+    await byPassword.locator("input[type=password]").waitFor();
+    // The step is in the address by now; a reload has to find the token again.
+    await byPassword.reload();
+    const field = byPassword.locator("input[type=password]");
+    await field.fill(randomBytes(16).toString("hex"));
+    await byPassword
+      .getByRole("button", { name: authEn["invite.submit"] })
+      .click();
+    await byPassword.waitForURL((url) => url.pathname === "/");
+    expect({
+      posted: holding(first.sent),
+      addresses: holding(first.asked),
+    }).toEqual({ posted: 1, addresses: 0 });
+
+    const byProvider = await open();
+    const second = await invitePage(byProvider);
+    await byProvider.goto(`${site.url}/invite#token=${token}`);
+    await byProvider
+      .getByRole("button", {
+        name: authEn["invite.provider.submit"].replace(
+          "{name}",
+          PROVIDER.display_name,
+        ),
+      })
+      .click();
+    await byProvider.waitForURL((url) => url.pathname === "/");
+    expect({
+      posted: holding(second.sent),
+      addresses: holding(second.asked),
+    }).toEqual({ posted: 1, addresses: 0 });
+  },
+);
+
+scene("an invite link sent before v0.6.17 opens", async (open) => {
+  const token = `apv_${randomBytes(32).toString("base64url")}`;
+  const page = await open();
+  const { asked } = await invitePage(page);
+  await page.goto(`${site.url}/invite/${token}`);
+  await page
+    .getByRole("button", { name: authEn["invite.account.new"] })
+    .waitFor();
+  expect(new URL(page.url()).pathname).toBe("/invite");
+  const urls = asked.map((line) => line.split(" ")[0] ?? "");
+  expect(urls.length).toBeGreaterThan(1);
+  expect(urls.slice(1).filter((url) => url.includes(token)).length).toBe(0);
 });
 
 const AXE_SCRIPT = Bun.resolveSync("axe-core/axe.min.js", import.meta.dir);

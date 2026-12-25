@@ -7,6 +7,18 @@ export const agentEmergencyStopRequestSchema = z
   .strict();
 
 /**
+ * What an emergency stop of the agent would stop now, as counts only: they
+ * cover sessions the reader may not see, so none is named.
+ */
+export const agentEmergencyStopPreviewSchema = z
+  .object({
+    agent_id: agentIdSchema,
+    open_sessions: z.number().int().nonnegative(),
+    running_turns: z.number().int().nonnegative(),
+  })
+  .strict();
+
+/**
  * What an emergency stop of the agent stopped, as counts only: nothing
  * anyone wrote in its sessions or conversations is returned.
  */
@@ -37,6 +49,9 @@ export const reenableAgentResponseSchema = z
 
 export type AgentEmergencyStopRequest = z.infer<
   typeof agentEmergencyStopRequestSchema
+>;
+export type AgentEmergencyStopPreview = z.infer<
+  typeof agentEmergencyStopPreviewSchema
 >;
 export type AgentEmergencyStopResponse = z.infer<
   typeof agentEmergencyStopResponseSchema

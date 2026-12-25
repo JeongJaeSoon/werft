@@ -24,7 +24,7 @@ import {
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 
-describe("the branch head read over the real policy (a1/S3)", () => {
+describe("the branch head read over the real policy", () => {
   let pool: PGlite;
   let db: schema.Database;
   let heads: ReturnType<typeof createInstructionsHeadService>;

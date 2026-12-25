@@ -21,6 +21,7 @@ import {
   memberTeamMembers,
   memberTeams,
   receipts,
+  sessionShares,
   sessions,
   users,
   workspaces,
@@ -79,7 +80,11 @@ integration("session share scopes on PostgreSQL", () => {
   }
 
   const idOf = (caller: Caller) => caller.actor?.userId ?? "";
-  const asUser = (caller: Caller) => ({ userId: idOf(caller), apiKeyId: null });
+  const asUser = (caller: Caller) => ({
+    userId: idOf(caller),
+    apiKeyId: null,
+    agentIds: [],
+  });
 
   async function agentKey(workspaceId: string) {
     const id = randomUUID();
@@ -134,6 +139,18 @@ integration("session share scopes on PostgreSQL", () => {
       });
     }
     return teamId;
+  }
+
+  /** A private session no person started, which only an old row still is. */
+  async function unstartedPrivate(workspaceId: string, apiKeyId: string) {
+    const sessionId = await session(workspaceId, { apiKeyId });
+    await db.insert(sessionShares).values({
+      sessionId,
+      ownerId: workspaceId,
+      workspaceId,
+      scope: "private",
+    });
+    return sessionId;
   }
 
   function share(
@@ -240,12 +257,14 @@ integration("session share scopes on PostgreSQL", () => {
     const a = await person(ws);
     const keyId = await agentKey(ws);
     const otherKey = await agentKey(ws);
-    const mine = await session(ws, { apiKeyId: keyId });
+    const mine = await unstartedPrivate(ws, keyId);
     const theirs = await session(ws, { userId: idOf(a) });
-    const owner = await person(ws, "admin");
-    await share(owner, mine, "private");
     await share(a, theirs, "private");
-    const asKey = (apiKeyId: string) => ({ userId: null, apiKeyId });
+    const asKey = (apiKeyId: string) => ({
+      userId: null,
+      apiKeyId,
+      agentIds: [],
+    });
     expect(await shares().visibleTo(ws, mine, asKey(keyId))).toBe(true);
     expect(await shares().visibleTo(ws, mine, asKey(otherKey))).toBe(false);
     expect(await shares().visibleTo(ws, theirs, asKey(keyId))).toBe(false);
@@ -260,9 +279,8 @@ integration("session share scopes on PostgreSQL", () => {
     const [a, b] = [await person(ws), await person(ws)];
     const owner = await person(ws, "admin");
     const mine = await session(ws, { userId: idOf(a) });
-    const keys = await session(ws, { apiKeyId: await agentKey(ws) });
+    const keys = await unstartedPrivate(ws, await agentKey(ws));
     await share(a, mine, "private");
-    await share(owner, keys, "private");
     for (const [by, id] of [
       [a, mine],
       [owner, keys],

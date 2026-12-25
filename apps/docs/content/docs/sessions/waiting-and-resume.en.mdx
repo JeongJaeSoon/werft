@@ -3,33 +3,11 @@ title: "Waiting for approval and resuming"
 description: Answer pending permission requests and questions, and pause, resume, or restart sessions.
 ---
 
-This page shows SDK/HTTP API developers and teammates how to inspect and answer pending permission requests and questions in `needs_input`, and how to `pause`, `resume`, or `restart` a session.
+This page shows HTTP API developers and teammates how to inspect and answer pending permission requests and questions in `needs_input`, and how to `pause`, `resume`, or `restart` a session.
 
-Examples reuse the session (`sessionId` / `SID`) from [Start a session](/sessions/start). `pause`, `resume`, and `restart` require `sessions:control`. Only signed-in humans who are the turn requester, an agent admin, or a workspace admin can answer requests ([Permissions](/agents/permissions)); workspace API keys (personal or agent) receive `403 FORBIDDEN` (`reason_code: web_session_required`). The HTTP examples below sign in via `POST /v1/auth/login` and send the `Cookie` plus `X-Requested-With: werft-web`.
+Examples reuse the session (`SID`) from [Start a session](/sessions/start). `pause`, `resume`, and `restart` require `sessions:control`. Only signed-in humans who are the turn requester, an agent admin, or a workspace admin can answer requests ([Permissions](/agents/permissions)); workspace API keys (personal or agent) receive `403 FORBIDDEN` (`reason_code: web_session_required`). The HTTP examples below sign in via `POST /v1/auth/login` and send the `Cookie` plus `X-Requested-With: werft-web`.
 
 ## 1. Inspect pending requests
-
-<Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
-<Tab>
-
-```ts
-await werft.sessions.messages.send(sessionId, {
-  message:
-    'GATE-SPEC {"id":"deny","steps":[{"tool":"Write","input":{"file_path":".kube/settings.json","content":"{}\\n"}}],"final":"updated settings"}',
-});
-let pending = await werft.sessions.requests.list(sessionId);
-while (pending.length === 0) {
-  await new Promise((resolve) => setTimeout(resolve, 2000));
-  pending = await werft.sessions.requests.list(sessionId);
-}
-const [request] = pending;
-if (request.kind === "permission") console.log(request.tool, request.input);
-```
-
-The SDK has no method that answers. `waitForTurn` waits until the turn ends, and a person answers pending requests in the web console or Slack. `waitForTurn` throws `TurnBlockedError` if the session becomes `paused`, `stopped`, `recovery_required`, or `closed` ([TypeScript SDK](/sdk)).
-
-</Tab>
-<Tab>
 
 ```bash
 curl -sS "$API/v1/sessions/$SID/messages" \
@@ -47,9 +25,6 @@ curl -sS "$API/v1/sessions/$SID/pending-requests" -H "Authorization: Bearer $KEY
 
 Reference: [`GET /v1/sessions/{id}/pending-requests`](/reference/http-api/pending-requests/listPendingRequests)
 
-</Tab>
-</Tabs>
-
 Pending requests have `kind: "permission"` (`tool`, `input`) or `kind: "question"` (`questions[]` with `question_id`, `prompt`, `options[]`).
 
 The `summary` of a `permission` request lists named values in `details`: `change` is the file the tool writes, `branch` is the branch a push goes to, and `reason` is the first line of what the agent wrote about a command. A value the request does not carry is left out. When there is none, `details` is absent, so read `input`.
@@ -61,12 +36,12 @@ In the web console, a request card shows its kind (approval or question), how lo
 - **Auto-pause (park)**: After 5 minutes without an answer—or immediately when no execution slot is free and another session is waiting—the session pauses (`pause_reason: awaiting_input`) and releases its worker. Notices post to the linked Slack thread (or the requester's Slack DM) and web chat.
 - **Expiry (default 7 days)**: When `on_expiry` is `hold` (parked), an expired request keeps the session paused (`expired: true`, omitted from `pending_request_count`) and still accepts late answers without `409`. When `on_expiry` is `carry_on` (unparked), expiry declines and continues. After expiry, a human message (web or Slack thread; response includes `resumed: true`) or `resume` treats the request as declined and continues (API keys and Slack bots do not wake it). Once a human takes over the pause or the session resumes, late answers return `409 REQUEST_EXPIRED`.
 - **Non-parkable requests**: Requests without an approval checkpoint expire as declined after 30 minutes (`409 REQUEST_EXPIRED`).
-- **Calls blocked by `auto` mode**: A request for a call that `auto` mode blocked parks and expires by the same rules. If you allow it after the session parked, the call runs once when the agent makes the same call again in the turn that continues; if the agent does not make it again, nothing runs. If the person who allowed it can no longer approve, or the agent's permission settings changed in the meantime, the call does not run in that turn. If you deny it or it expires, an identical call is refused without asking again until the turn that continues ends.
-- **Queued messages while parked**: Messages sent during `awaiting_input` queue as turns (receipt `accepted`; `waitForTurn` throws `TurnBlockedError`). When answered or woken, turns run in order: pre-park queued messages → answered turn → post-park queued messages. After a human takes over the pause, messages return `409 SESSION_PAUSED`.
+- **Calls blocked by `auto` mode**: A request for a call that `auto` mode blocked parks and expires by the same rules. If you allow it after the session parked, the call runs once when the agent makes the same call again in the turn that continues; if the agent does not make it again, nothing runs. If the agent's permission settings changed in the meantime, the call does not run in that turn. If you deny it, it expires, or the person who allowed it can no longer approve by then, an identical call is refused without asking again until a person sends a new message.
+- **Queued messages while parked**: Messages sent during `awaiting_input` queue as turns (receipt `accepted`). When answered or woken, turns run in order: pre-park queued messages → answered turn → post-park queued messages. After a human takes over the pause, messages return `409 SESSION_PAUSED`.
 
 ### Allow for session (`remember: "session"`)
 
-When a permission request proposes a rule, include `remember: "session"` on `allow` (Slack card button **Allow for session**; not on web console) to skip repeated prompts for that rule in this session. The grant stays bound to the approver (re-checked for `session.approve` and private-channel membership on every call) and does not carry across workers unless a parked request moves to a new worker. It cannot be used on `deny`, questions, requests without a suggested rule, `auto`-mode ask rules, or tools outside the server allowlist.
+When a permission request proposes a rule, include `remember: "session"` on `allow` (Slack card button **Allow for session**; not on web console) to skip repeated prompts for that rule in this session. The grant stays bound to the approver (re-checked for `session.approve` and private-channel membership on every call). It lasts only for the worker run it was given to, or, when given after the turn parked, for the next worker run that receives it. Starting the session over ends it. So does denying a later call that the rule covers, and you are then asked again. It cannot be used on `deny`, questions, requests without a suggested rule, `auto`-mode ask rules, or tools outside the server allowlist.
 
 ## 2. Answer a permission request
 
@@ -125,26 +100,6 @@ To answer with free text instead of options, pass `selected_option_ids: []` and 
 
 ### Pause (`pause`)
 
-<Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
-<Tab>
-
-```ts
-import { waitForReceipt } from "@werft-ai/sdk";
-
-let session = await werft.sessions.get(sessionId);
-const paused = await werft.sessions.pause(sessionId, {
-  expected_revision: session.revision,
-  reason: "lunch",
-});
-const receipt = await waitForReceipt(werft, paused.receipt_id);
-console.log(receipt.operation, receipt.status);
-session = await werft.sessions.get(sessionId);
-console.log(session.admission_state, session.checkpoint_revision);
-```
-
-</Tab>
-<Tab>
-
 ```bash
 until [ "$(curl -sS "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" | jq -r .status)" = idle ]; do
   sleep 2
@@ -163,26 +118,9 @@ curl -sS "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" | jq '{admissio
 
 Reference: [`POST /v1/sessions/{id}/pause`](/reference/http-api/session-control/pauseSession)
 
-</Tab>
-</Tabs>
-
 Messages sent while `paused` return `409 SESSION_PAUSED` (except `awaiting_input` and `heavy_token_use` below). If draining takes over 60 seconds, `attention` becomes `PAUSE_BLOCKED`—answer or interrupt open requests.
 
 ### Resume (`resume`)
-
-<Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
-<Tab>
-
-```ts
-const resumed = await werft.sessions.resume(sessionId, {
-  expected_revision: session.revision,
-});
-await waitForReceipt(werft, resumed.receipt_id);
-console.log((await werft.sessions.get(sessionId)).admission_state);
-```
-
-</Tab>
-<Tab>
 
 ```bash
 REV=$(curl -sS "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" | jq .revision)
@@ -199,16 +137,62 @@ curl -sS "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" | jq '{admissio
 
 Reference: [`POST /v1/sessions/{id}/resume`](/reference/http-api/session-control/resumeSession)
 
-</Tab>
-</Tabs>
-
 ### Start over (`restart`)
 
-`restart` clears only the conversation context while keeping all workspace files (including uncommitted changes); running turns stop and queued messages/requests are dropped. Choose **Start over** from the ⋯ (**More actions**) menu on the **Details** tab of the web console's session screen, or call [`POST /v1/sessions/{id}/restart`](/reference/http-api/session-control/restartSession) with an empty body.
+`restart` clears only the conversation context while keeping all workspace files (including uncommitted changes); running turns stop and queued messages/requests are dropped. Press **Start over** on the **Details** tab of the web console's session screen, or call [`POST /v1/sessions/{id}/restart`](/reference/http-api/session-control/restartSession) with an empty body.
 
 ```bash
 curl -sS -X POST "$API/v1/sessions/$SID/restart" -H "Authorization: Bearer $KEY" -H "Idempotency-Key: $(uuidgen)"
 ```
+
+## Wait for a pull request and carry on [#waits]
+
+When you ask for work that depends on something happening on GitHub, such as "fix CI until it passes" or "address the review when it comes", the agent sets a wait and ends its turn. The Werft server watches GitHub and starts a new turn in the same session once it happens. Nobody has to call the agent again.
+
+An agent can wait for these three things only.
+
+| Waits for | Carries on when |
+|---|---|
+| CI | Every check on the pull request's newest commit has finished, passed or failed |
+| Review | A person who can write to the repository leaves a new review. Reviews by bots do not count |
+| Merge | The pull request is merged or closed |
+
+An agent can also wait for a pull request it opens in the same turn. The push goes out and the pull request opens after the turn ends, so the console shows **Opening a PR** until it has a number. When the agent pushes a new commit to an open pull request, it waits for that commit's CI. If the push fails or the pull request cannot be opened, the agent gets the reason and carries on from there.
+
+To set a wait:
+
+- The turn must come from a person or a routine. A turn sent with an agent API key or by a Slack bot cannot set one.
+- The agent needs a [monthly budget](/usage-and-limits) above 0. The turns that carry the work on are paid from it.
+- The repository must be the session's own, or one the agent's GitHub settings allow. Waiting for CI also needs **Edit workflow files and see CI results** turned on in those settings.
+
+A turn that carries the work on runs with the permissions of the person who first asked. Each time, the server checks again that this person can still give the agent work.
+
+### When a wait stops or ends
+
+| Reason | To carry on |
+|---|---|
+| The same failure came three times in a row, or three of the turns it started failed | Write in the session or its Slack thread |
+| The turns it started were stopped by a budget or the session's limit | Raise the budget or limit, then write in the session or its Slack thread |
+| The agent's budget for this month ran short | An admin raises the monthly budget, or the next month starts |
+| The session was stopped, or waits for a person's answer | Resume the session, or answer |
+| The provider refuses the model connection's key or model | It carries on by itself once an admin fixes the [model connection](/run-server/self-hosting/model-connections) |
+| The end date passed. It is seven days unless you name another | Ask again |
+| The person who asked can no longer give this agent work | Someone who can asks again |
+| What it waited for happened, in a session a guest or an unconfirmed person took part in | A member writes in the session or its Slack thread |
+| The turn that was pushing stopped or failed, so its push was canceled | Ask again |
+| Someone pressed **Turn off** | Ask again |
+
+Nothing carries on while the workspace is under an emergency stop or the agent is stopped. Once the stop is lifted, the server looks at what happened in the meantime and carries on from there.
+
+### See and turn off waits
+
+- **Slack thread**: The thread gets a message when a wait is set and when it stops. Only the person who asked can press **Turn off** on it. A muted thread gets a message only when the work stopped because of repeated failures, the budget, the end date, or lost access, or when it carries on only once a member writes.
+- **Web console**: **Watching** on the agent's **Conversation log** tab shows the status and end date of each wait. Expand a row to see what has come in. The same waits show under the **Watching** tab of **My sessions** (those you asked for) and as a card at the end of the session's conversation. The person who asked and the agent's admins can press **Turn off**. A wait set in a direct message is shown only to that person, and one set in a private channel only to the channel's current members.
+- **Inbox**: When work stops in a session with no Slack thread, the person who asked finds the reason under **Inbox** › **Stopped work**. It leaves the list once they press **Open session**.
+
+The console calls [`GET /v1/watches`](/reference/http-api/agents/listWatches) and [`POST /v1/waits/{wait_id}/cancel`](/reference/http-api/agents/cancelWait). Both take a web sign-in only and refuse API keys.
+
+The worker of a session that waits for CI stays up to 30 minutes past its usual idle time, so the work carries on with everything still installed. It leaves at once when another session needs its slot. A worker that waits for a review or a merge leaves as usual.
 
 ## Sessions auto-paused for heavy token use
 

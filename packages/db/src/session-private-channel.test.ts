@@ -160,22 +160,23 @@ describe("private_channel sessions on the reads", () => {
 
   afterAll(() => client.close());
 
-  const seen = async (viewer: SessionViewer) =>
+  // Everyone here may use the agent.
+  const seen = async (viewer: Omit<SessionViewer, "agentIds">) =>
     (
       await createPostgresSessionReader(db).listSessions(
         ws,
         { limit: 100 },
-        viewer,
+        { ...viewer, agentIds: [agentId] },
       )
     ).items
       .map((item) => item.id)
       .filter((id) => (Object.values(ids) as string[]).includes(id))
       .sort();
-  const counted = async (viewer: SessionViewer) => {
+  const counted = async (viewer: Omit<SessionViewer, "agentIds">) => {
     const counts = await createPostgresSessionReader(db).countSessions(
       ws,
       {},
-      viewer,
+      { ...viewer, agentIds: [agentId] },
     );
     return Object.values(counts).reduce(
       (sum: number, value) => sum + (typeof value === "number" ? value : 0),
@@ -403,6 +404,7 @@ describe("private_channel sessions on the reads", () => {
             createdByApiKeyId: null,
             agentReleaseId: null,
           },
+          true,
         ),
       );
     expect(await reach({ userId: member, apiKeyId: null })).toBe("ok");
@@ -411,22 +413,22 @@ describe("private_channel sessions on the reads", () => {
     );
     // An answer is the approver table's: the requester answers, a member of
     // the channel who did not ask does not, though the requester left; a
-    // key never does.
-    const answers = (who: { userId: string; apiKeyId: string | null }) =>
+    // key never does, nor a caller without a workspace.
+    const answers = (
+      who: { userId: string; apiKeyId: string | null },
+      workspaceId: string | null = ws,
+    ) =>
       db.transaction((tx) =>
         lockApprover(
           tx as unknown as Database,
-          callerFor(
-            {
-              kind: "user",
-              id: who.userId,
-              workspace_id: ws,
-              role: "member",
-              scopes: [...scopesForRole("member")],
+          {
+            ownerId: ws,
+            actor: {
+              principal: { kind: "user", id: who.userId },
+              ...who,
+              workspaceId,
             },
-            { kind: "web" },
-            "r",
-          ),
+          },
           {
             ...who,
             role: "member",
@@ -445,6 +447,9 @@ describe("private_channel sessions on the reads", () => {
     expect(await answers({ userId: requester, apiKeyId: null })).toBe("ok");
     expect(await answers({ userId: member, apiKeyId: null })).toBe("role");
     expect(await answers({ userId: requester, apiKeyId: randomUUID() })).toBe(
+      "role",
+    );
+    expect(await answers({ userId: requester, apiKeyId: null }, null)).toBe(
       "role",
     );
   });
@@ -477,6 +482,7 @@ describe("private_channel sessions on the reads", () => {
       shares.visibleTo(ws, widened, {
         userId,
         apiKeyId: null,
+        agentIds: [agentId],
         privateChannels,
       });
     expect(await sees(member, [privateChannel])).toBe(true);
@@ -503,6 +509,7 @@ describe("private_channel sessions on the reads", () => {
             createdByApiKeyId: null,
             agentReleaseId: null,
           },
+          true,
         ),
       );
     expect(await reach({ userId: requester, apiKeyId: null })).toBe("ok");
@@ -582,12 +589,17 @@ describe("private_channel sessions on the reads", () => {
     });
     const shares = createPostgresSessionShareStore(db);
     expect(
-      await shares.visibleTo(ws, session, { userId: member, apiKeyId: null }),
+      await shares.visibleTo(ws, session, {
+        userId: member,
+        apiKeyId: null,
+        agentIds: [agentId],
+      }),
     ).toBe(false);
     expect(
       await shares.visibleTo(ws, session, {
         userId: member,
         apiKeyId: null,
+        agentIds: [agentId],
         privateChannels: [shared],
       }),
     ).toBe(true);
@@ -667,7 +679,11 @@ describe("private_channel sessions on the reads", () => {
       });
       const shares = createPostgresSessionShareStore(db);
       expect(
-        await shares.visibleTo(ws, session, { userId: member, apiKeyId: null }),
+        await shares.visibleTo(ws, session, {
+          userId: member,
+          apiKeyId: null,
+          agentIds: [agentId],
+        }),
       ).toBe(true);
       expect(await shares.privateChannels(ws, session)).toEqual([]);
     },
@@ -700,7 +716,12 @@ describe("private_channel sessions on the reads", () => {
     });
     const shares = createPostgresSessionShareStore(db);
     const sees = (userId: string, privateChannels: string[]) =>
-      shares.visibleTo(ws, named, { userId, apiKeyId: null, privateChannels });
+      shares.visibleTo(ws, named, {
+        userId,
+        apiKeyId: null,
+        agentIds: [agentId],
+        privateChannels,
+      });
     expect(await sees(member, [privateChannel])).toBe(true);
     expect(await sees(member, [])).toBe(false);
     expect(await sees(requester, [privateChannel])).toBe(true);

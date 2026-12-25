@@ -55,7 +55,9 @@ import {
   channelBindingKind,
   lockChannelKind,
   lockChannelSessions,
+  lockPlaceAgent,
   moveChannelSessionScope,
+  moveRevokedBindings,
 } from "./channel-scope.ts";
 import {
   cancelChannelPosts,
@@ -74,12 +76,17 @@ import {
 import { tellChannelNowPublic } from "./slack-channel-notices.ts";
 import {
   ACTIVE_OR_LEFT,
+  agentAccountWrite,
   channelOf,
   clearOtherHomes,
   bindingColumns as columns,
   isLiveConflict,
   type LockedBinding,
   recordOf,
+  reopenGone,
+  type SaveInput,
+  savedOver,
+  settingsOver,
   webListenChange,
   writeReceipt,
 } from "./surface-binding-record.ts";
@@ -87,10 +94,23 @@ import {
 // Lock order: the actor's membership, the agent, its identity, then the
 // binding rows, as the identity store takes the install before its rows.
 
+const NEVER_BOUND = { outcome: "not_found" } as const;
+
 async function set(
   db: Database,
   input: Parameters<SurfaceBindingStore["set"]>[0],
 ): Promise<SetSurfaceBindingResult> {
+  const result = await save(db, input);
+  if (result.outcome === "not_found") {
+    throw new Error("a whole save makes the binding it does not find");
+  }
+  return result;
+}
+
+async function save(
+  db: Database,
+  input: SaveInput,
+): Promise<SetSurfaceBindingResult | typeof NEVER_BOUND> {
   const { workspaceId } = input;
   if (!UUID.test(input.agentId)) return { outcome: "agent_not_found" };
   const agentId = input.agentId.toLowerCase();
@@ -152,17 +172,7 @@ async function set(
       );
 
       const [current] = await tx
-        .select({
-          id: surfaceBindings.id,
-          agentId: surfaceBindings.agentId,
-          status: surfaceBindings.status,
-          surfaceKind: surfaceBindings.surfaceKind,
-          listen: surfaceBindings.listen,
-          home: surfaceBindings.home,
-          emergencyStoppedAt: surfaceBindings.emergencyStoppedAt,
-          emergencyStoppedBy: surfaceBindings.emergencyStoppedBy,
-          emergencyStopReason: surfaceBindings.emergencyStopReason,
-        })
+        .select(savedOver)
         .from(surfaceBindings)
         .where(channelOf(installationId, input.channelId))
         .limit(1)
@@ -172,6 +182,11 @@ async function set(
       if (current && current.agentId !== agentId) {
         return { outcome: "conflict" };
       }
+      const settings = settingsOver(input, current);
+      if (!settings) return NEVER_BOUND;
+      const { mode, home, ceiling } = settings;
+      const account = agentAccountWrite(input.agentAccount, current);
+      if (account === "external_shared") return { outcome: account };
       const isLeft = current?.status === "left";
       // A channel Slack deleted stays inactive through any save: only a join
       // of the bot shows it is there after all.
@@ -186,7 +201,7 @@ async function set(
           current.status === "pending_approval" ||
           current.surfaceKind !== "private_channel");
       const startsWaiting = waits && current?.status !== "pending_approval";
-      if ((waits || isGone || (isLeft && !reopens)) && input.home) {
+      if ((waits || isGone || (isLeft && !reopens)) && home) {
         return { outcome: "pending_home" };
       }
       // Turned on again after an emergency stop: the stop ends here, and why
@@ -195,10 +210,10 @@ async function set(
       if (endsStop && input.reason === undefined) {
         return { outcome: "reason_required" };
       }
-      if (input.home) await clearOtherHomes(tx, agentId, current?.id);
+      if (home) await clearOtherHomes(tx, agentId, current?.id);
       const values = {
         surfaceKind: input.channelKind,
-        mode: input.mode,
+        mode,
         // Absent, an update keeps the channel's and an insert takes the default.
         ...(input.listen === undefined ? {} : { listen: input.listen }),
         ...webListenChange(current?.listen, input.listen, right.userId),
@@ -208,14 +223,15 @@ async function set(
         ...(input.reportMode === undefined
           ? {}
           : { reportMode: input.reportMode }),
-        home: input.home,
-        ceilingActions: [...input.ceiling.actions],
-        ceilingDisclosure: input.ceiling.disclosure,
+        ...account,
+        home,
+        ceilingActions: [...ceiling.actions],
+        ceilingDisclosure: ceiling.disclosure,
         ...(waits ? { status: "pending_approval" as const } : {}),
         ...(reopens ? { status: "ready" as const } : {}),
         // Saved off while its stop holds, a channel stays off when a member
         // ends the stop.
-        ...(stop !== undefined && !endsStop
+        ...(stop !== undefined && !endsStop && input.mode !== undefined
           ? { emergencyStopPriorMode: "off" }
           : {}),
         // A channel written while its stop holds (a new install's) starts
@@ -569,6 +585,7 @@ export function createPostgresSurfaceBindingStore(
 ): SurfaceBindingStore {
   return {
     set: (input) => set(db, input),
+    change: (input) => save(db, input),
     emergencyStop: (input) => emergencyStop(db, input),
     endEmergencyStop: (input) => endEmergencyStop(db, input),
     findBinding: (workspaceId, bindingId) =>
@@ -1231,29 +1248,6 @@ async function markGone(
   }
 }
 
-// A public channel Slack was thought to have deleted has the bot in it
-// again: in use, as before.
-async function reopenGone(tx: Database, current: LockedBinding): Promise<void> {
-  await tx
-    .update(surfaceBindings)
-    .set({
-      status: "ready",
-      revision: sql`${surfaceBindings.revision} + 1`,
-      updatedAt: DB_NOW,
-    })
-    .where(eq(surfaceBindings.id, current.id));
-  const [after] = await tx
-    .select(columns)
-    .from(surfaceBindings)
-    .where(eq(surfaceBindings.id, current.id));
-  if (!after)
-    throw new Error(`surface binding ${current.id} vanished in its tx`);
-  await writeReceipt(tx, null, recordOf(after), "set_surface_binding", {
-    reason: "rejoined_channel",
-    previous_status: current.status,
-  });
-}
-
 // A channel's binding and its sessions follow what Slack says the channel is
 // now, in one transaction.
 async function channelKindChanged(
@@ -1274,17 +1268,7 @@ async function channelKindChanged(
     // session before the agent, and an archive the agent before the binding.
     // A conversation made below needs the agent too (its foreign key).
     const held = await lockChannelSessions(tx, place);
-    if (UUID.test(place.agentId)) {
-      await tx.execute(sql`
-        SELECT id FROM agents WHERE id = ${place.agentId.toLowerCase()}::uuid
-        FOR SHARE`);
-    }
-    // Who loses each session, read before the binding or a share is written:
-    // the visibility the plan read.
-    const losing =
-      kind === "private_channel" && held.size > 0
-        ? ((await change?.peopleLosing?.(tx, [...held])) ?? null)
-        : null;
+    await lockPlaceAgent(tx, place);
     let binding: ChannelKindChanged["binding"] = "unchanged";
     const current = UUID.test(place.installationId)
       ? await lockBinding(
@@ -1334,14 +1318,8 @@ async function channelKindChanged(
         binding = nowPrivate ? "now_private" : "now_public";
       }
     }
-    const plan = await moveChannelSessionScope(
-      tx,
-      place,
-      kind,
-      held,
-      change,
-      losing,
-    );
+    await moveRevokedBindings(tx, place, kind);
+    const plan = await moveChannelSessionScope(tx, place, kind, held, change);
     const told = await tellChannelNowPublic(tx, place, current, plan, change);
     return { binding, told, ...plan };
   });

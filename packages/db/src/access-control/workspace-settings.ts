@@ -1,20 +1,25 @@
+import { storedWorkspaceSettingsSchema } from "@werft-ai/contracts";
 import type {
   AuditChatTextSettingStore,
+  ChannelReadingSettingStore,
   PersonalMcpReviewSettingStore,
   PublicWebReadSettingStore,
+  RenameWorkspaceResult,
   RoleAction,
   SlackGuestSetting,
   SlackGuestSettingStore,
   WebFetchPreflightSettingStore,
   WebSearchSettingStore,
+  WorkspaceNameStore,
 } from "@werft-ai/platform";
-import { PRIMARY_OWNER_ACTIONS, roleHolds } from "@werft-ai/platform";
+import { guestUse, PRIMARY_OWNER_ACTIONS, roleHolds } from "@werft-ai/platform";
 import { eq, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { workspaces } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 import { lockedRole, lockPrimaryOwner } from "./people-locks.ts";
+import { notifyPermissionChange } from "./permission-store.ts";
 
 // Holds the actor's membership under a share lock: the same lock offboarding
 // takes, so a manager disabled mid-request cannot still write a setting.
@@ -49,12 +54,16 @@ export async function setJudgeIfUnset(
   return rowsOf<{ judge: unknown }>(result)[0];
 }
 
+/** Whether the guest setting of `w`, an alias of workspaces, was ever written. */
+export const guestsWereOn = sql`w.settings ? 'slack_guest_enabled'`;
+
 export function createPostgresSlackGuestSetting(
   db: Database,
 ): SlackGuestSetting & SlackGuestSettingStore {
   return {
     // Anything but a stored `true` is the default: off.
     async enabled(workspaceId) {
+      if (!guestUse.open) return false;
       const [row] = await db
         .select({
           enabled: sql<boolean>`coalesce(${workspaces.settings} -> 'slack_guest_enabled' = 'true'::jsonb, false)`,
@@ -71,10 +80,11 @@ export function createPostgresSlackGuestSetting(
         const rows = await tx
           .update(workspaces)
           .set({
-            settings: sql`jsonb_set(${workspaces.settings}, '{slack_guest_enabled}', to_jsonb(${enabled}::boolean))`,
+            settings: sql`jsonb_set(${workspaces.settings}, '{slack_guest_enabled}', to_jsonb(${enabled}::boolean), ${enabled}::boolean)`,
           })
           .where(eq(workspaces.id, workspaceId))
           .returning({ id: workspaces.id });
+        if (rows.length > 0) await notifyPermissionChange(tx, workspaceId);
         return rows.length > 0;
       });
     },
@@ -230,6 +240,79 @@ export function createPostgresPublicWebReadSetting(
           result: {
             public_web_read_before: before.enabled,
             public_web_read_after: enabled,
+          },
+        });
+      });
+    },
+  };
+}
+
+export function createPostgresWorkspaceNameStore(
+  db: Database,
+): WorkspaceNameStore {
+  return {
+    async rename({ workspaceId, actorUserId, principal, name, expectedName }) {
+      return db.transaction(async (tx): Promise<RenameWorkspaceResult> => {
+        if (!(await lockManager(tx, workspaceId, actorUserId))) {
+          return { outcome: "not_found" };
+        }
+        const [before] = await tx
+          .select({ name: workspaces.name })
+          .from(workspaces)
+          .where(eq(workspaces.id, workspaceId))
+          .for("update");
+        if (before === undefined) return { outcome: "not_found" };
+        if (before.name !== expectedName) return { outcome: "stale" };
+        if (before.name === name) {
+          return { outcome: "renamed", receiptId: null };
+        }
+        await tx
+          .update(workspaces)
+          .set({ name })
+          .where(eq(workspaces.id, workspaceId));
+        const receiptId = await writeSucceededReceipt(tx, principal, {
+          operation: "rename_workspace",
+          resource: { kind: "workspace", id: workspaceId },
+          workspaceId,
+          result: { name_before: before.name, name_after: name },
+        });
+        return { outcome: "renamed", receiptId };
+      });
+    },
+  };
+}
+
+export function createPostgresChannelReadingSetting(
+  db: Database,
+): ChannelReadingSettingStore {
+  return {
+    async setChannelReading({ workspaceId, actorUserId, principal, setting }) {
+      return db.transaction(async (tx) => {
+        if (!(await lockManager(tx, workspaceId, actorUserId))) return null;
+        const [row] = await tx
+          .select({ settings: workspaces.settings })
+          .from(workspaces)
+          .where(eq(workspaces.id, workspaceId))
+          .for("update");
+        if (row === undefined) return null;
+        const before = storedWorkspaceSettingsSchema.parse(row.settings);
+        await tx
+          .update(workspaces)
+          .set({
+            settings: sql`${workspaces.settings} || ${JSON.stringify(setting)}::jsonb`,
+          })
+          .where(eq(workspaces.id, workspaceId));
+        return writeSucceededReceipt(tx, principal, {
+          operation: "set_channel_reading",
+          resource: { kind: "workspace", id: workspaceId },
+          workspaceId,
+          result: {
+            channel_history_days_before: before.channel_history_days,
+            channel_history_days_after: setting.channel_history_days,
+            channel_history_posts_before: before.channel_history_posts,
+            channel_history_posts_after: setting.channel_history_posts,
+            channel_search_before: before.channel_search,
+            channel_search_after: setting.channel_search,
           },
         });
       });

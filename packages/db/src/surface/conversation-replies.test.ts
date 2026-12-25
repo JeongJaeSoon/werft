@@ -1,4 +1,11 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  test,
+} from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
 import {
   type ConversationInputId,
@@ -25,7 +32,7 @@ import { createPostgresConversationRoutineProposals } from "./routine-proposals.
 import { mirrorPosted } from "./slack-input-holds.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
-// v1-b/E1: a turn's "reply" decision posts its answer in its topic's thread,
+// A turn's "reply" decision posts its answer in its topic's thread,
 // as a row of no session, everything on it read from the server's records.
 
 let client: PGlite;
@@ -202,6 +209,34 @@ describe("a conversation turn's reply decision", () => {
     });
   });
 
+  test("carries the channels its turn read, from the turn's record and not the answer's words", async () => {
+    const turnId = await turnOf({
+      threadTs: nextTs(),
+      answer: "읽은 곳: #nowhere(지난 7일)",
+    });
+    await client.query(
+      `INSERT INTO conversation_turn_channel_reads
+         (turn_id, team_id, channel_id, channel_name, method, since, until, posts)
+       VALUES ($1, $2, 'C0SUPPORT', 'support', 'history', now() - interval '7 days', now(), 4)`,
+      [turnId, TEAM],
+    );
+    await replies().post(turnId);
+    expect((await rowsOfTurn(turnId))[0]?.body).toMatchObject({
+      channels_read: {
+        history: [{ id: "C0SUPPORT", name: "support", days: 7 }],
+        search: [],
+      },
+    });
+    const plain = await turnOf({
+      threadTs: nextTs(),
+      answer: "읽은 곳: #nowhere(지난 7일)",
+    });
+    await replies().post(plain);
+    expect((await rowsOfTurn(plain))[0]?.body).not.toHaveProperty(
+      "channels_read",
+    );
+  });
+
   test("its AI line reads the thread's notice language: the agent card's, else the requester's", async () => {
     const read: (string | undefined)[] = [];
     try {
@@ -232,7 +267,7 @@ describe("a conversation turn's reply decision", () => {
     expect(read).toEqual(["en", "ja", "ko", undefined]);
   });
 
-  test("goes to the turn's thread whatever channel the answer names (G3)", async () => {
+  test("goes to the turn's thread whatever channel the answer names", async () => {
     const threadTs = nextTs();
     const turnId = await turnOf({
       threadTs,
@@ -243,7 +278,7 @@ describe("a conversation turn's reply decision", () => {
       { channel_id: ROOM, thread_ts: threadTs },
     ]);
     // The claim reads the turn's conversation as the row's scope, so the
-    // send's guard keeps no other channel (A3).
+    // send's guard keeps no other channel.
     const [claimed] = (
       await outbox().claim({ limit: 10, leaseMs: 60_000 })
     ).filter((row) => row.conversationTurnId === turnId);
@@ -838,6 +873,10 @@ describe("a web turn's reply decision", () => {
 });
 
 describe("the table's conversation_reply rule", () => {
+  let turnId: ConversationTurnId;
+  beforeEach(async () => {
+    turnId = await turnOf({ threadTs: nextTs() });
+  });
   const entry = (over: Partial<SurfaceOutboxEntry>): SurfaceOutboxEntry => ({
     workspaceId: WORKSPACE,
     agentId: AGENT,
@@ -851,7 +890,7 @@ describe("the table's conversation_reply rule", () => {
     sessionLinkId: null,
     body: { text: "Done." },
     dedupeKey: `conversation_reply:${crypto.randomUUID()}`,
-    conversationTurnId: crypto.randomUUID() as ConversationTurnId,
+    conversationTurnId: turnId,
     ...over,
   });
 

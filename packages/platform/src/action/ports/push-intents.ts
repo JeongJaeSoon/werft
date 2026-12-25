@@ -36,6 +36,27 @@ export type CreatePushIntentInput = {
   sourceRef?: string | null;
 };
 
+/** An intent of a session with what became of it, as a wait on it reads it. */
+export type SessionPush = {
+  repositoryId: string;
+  branch: string;
+  /**
+   * The pull request it opened, or the session's open one from the same
+   * branch; null while there is none.
+   */
+  pullRequestNumber: number | null;
+  /** Whether a pull request is to be opened once it is pushed. */
+  pullRequestAsked: boolean;
+  /** Why it was not pushed, as a code; null while it may be, or was. */
+  failure: string | null;
+  /** Why its pull request will not open, though it was pushed. */
+  pullRequestFailure: string | null;
+  /** It was cancelled because its turn ended without completing. */
+  turnCut: boolean;
+  /** Pushed, whatever became of its pull request. */
+  pushed: boolean;
+};
+
 export type PushIntentWrite =
   | { outcome: "created" | "existing"; intent: PushIntent }
   /** The turn is no longer running: finalize already ended it. */
@@ -100,7 +121,7 @@ export interface PushIntentStore {
   claimNext(leaseMs: number): Promise<PushIntentJob | null>;
   /** Ends a claimed intent without a request. False when the claim is lost. */
   end(
-    job: Pick<PushIntentJob, "id" | "claimToken">,
+    job: Pick<PushIntentJob, "id" | "sessionId" | "claimToken">,
     status: "failed" | "cancelled",
     code: PushIntentRefusal,
   ): Promise<boolean>;

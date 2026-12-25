@@ -61,7 +61,7 @@ A leading `*.` opens every name under the rest. `*.docs.example.com` opens `cdn1
 | --- | --- |
 | `400 host_invalid` | `host` contains a wildcard other than a leading `*.` (`*` alone, `*.com`, `docs.*.com`, `cdn*.example.com`, `*.*.example.com`), a scheme, path, port, or zone id |
 | `400 resolves_to_private` | A name that resolves to a private address (whatever `acknowledge_private` says; write a private destination as its IP address) |
-| `400 packages_redirect_host` | `host:port` is on the session rule "Package download hosts" (case, a trailing dot and IPv6 brackets aside) |
+| `400 packages_redirect_host` | `host:port` is on the session rule "Extra addresses for package files" (case, a trailing dot and IPv6 brackets aside) |
 | `400 address_not_allowed` | Metadata, loopback, link-local, multicast, reserved, unspecified, installation host, or mixed public/private |
 | `400 private_address_unacknowledged` | Private address sent without `"acknowledge_private": true` |
 | `400 path_pattern_invalid` | A path pattern that is not accepted. In `details`, `index` (pattern position counted from 0), `problem` (`syntax`, `too_long`, `repeat_too_large`, `too_complex`), and `at` (character position counted from 0) tell where it went wrong; the console shows the position and character counted from 1 |
@@ -74,7 +74,7 @@ A leading `*.` opens every name under the rest. `*.docs.example.com` opens `cdn1
 
 ### Addresses that carry credentials [#credential-addresses]
 
-A model connection, a repository's Git host, a workspace MCP server, the public package registries, GitHub Packages and the object store are saved too. The entry shows "This address is already open and Werft handles it" (the API returns `notice: "credential_route"`). Requests keep the credential route with or without the entry: the public registries through the packages route, GET and HEAD only; GitHub Packages with the workspace token and its allowlist; Git hosts, MCP servers and the object store through their own routes and checks.
+A model connection, a repository's Git host, a workspace MCP server, the public package registries, GitHub Packages and the object store are not refused either: they are saved with a notice only. The entry shows "This address is already open and Werft handles it" (the API returns `notice: "credential_route"`). Requests keep the credential route with or without the entry: the public registries through the packages route, GET and HEAD only; GitHub Packages with the workspace token and its allowlist; Git hosts, MCP servers and the object store through their own routes and checks.
 
 A model connection address is the one exception. When you list the `host:port` of a model connection that no other route shares **by that exact name**, a session's code can call it directly **with its own key**. The installation's credential is not attached, and such direct calls are not counted in the session's usage or cost. Such an entry says "A session can call this address directly" (the API returns `direct_calls: true`). Wildcard entries and public web read do not open it. One entry for that exact name, on the workspace or the agent, opens it even beside a wildcard entry, and only for the port, methods and paths the exact-name entries allow. A model connection whose name resolves to a private address cannot be opened directly: that name is refused as `resolves_to_private`.
 
@@ -150,7 +150,7 @@ Connections blocked because their address is not listed, or because the request 
 
 When a turn asked for in Slack ends after a connection outside the allowed addresses was refused, one line under that turn's answer names the refused `host:port`. Paths and queries are not included. A method or path refused at an address that is already open is not listed there, and neither is a `host:port` refused because it carries a credential.
 
-Where someone outside the company may read it, the line names no address and says only "Some addresses were blocked. Ask a workspace admin." That covers a channel shared with another organization or with a pending invitation to one, a turn asked for by a guest or a person of another organization, a channel already known to hold a guest, and a channel whose kind or sharing is unknown. Werft does not ask Slack again to find guests, so an internal channel where no guest is known yet does show the addresses. Sharing is read from what Slack last reported, so a channel whose share event (`channel_shared`) was missed still counts as internal.
+Where the readers are not confirmed to be members alone, the line names no address and says only "Some outside addresses were blocked. An agent admin can see them in the console's Refusal log." It gives no count either. That covers a channel shared with another organization or with a pending invitation to one, a turn asked for by a guest or a person of another organization, a channel whose kind or sharing is unknown, and a channel that holds a guest, whose members could not be confirmed, or that holds a person of no known kind. When the stored member list is missing or old, Werft asks Slack right before it sends the post. If no answer comes within a few seconds, the post goes out at once without the addresses, and that channel is not asked about again for a minute. An agent admin or a workspace admin reads the blocked addresses in the console. Sharing is read from what Slack last reported, so a channel whose share event (`channel_shared`) was missed still counts as internal.
 
 Each row's `reasons`, `methods`, and `hints` carry each value from the refusals grouped into it once, and the console shows the reasons and refused methods under the row. The API and records from before these fields existed have none of the three.
 
@@ -165,6 +165,18 @@ Each row's `reasons`, `methods`, and `hints` carry each value from the refusals 
 | `websocket` | Asked for a connection upgrade such as websocket at an address Werft opens |
 | `tls_handshake_failed` | The tool did not finish TLS with Werft's certificate (it may not trust the certificate) |
 | `web_search_off` | A model call carried the web search tool while web search is off for the agent. The host is the model connection's |
+| `not_connected` | An API connection's address with no connection on |
+| `foreign_key` | A key slot of an API connection held a value Werft did not give this session |
+| `keyless` | The address opens only to requests carrying the key Werft gave |
+| `look_around` | No API connection key is used in a look-around run |
+| `two_connections` | One request carried the keys of two connections |
+| `place` | No key is used where guests or other organizations may take part |
+| `no_key` | No key is stored for the connection |
+| `key_unusable` | The stored key cannot be used |
+| `github_read_only` | A request that writes carried the session's GitHub token, which only reads |
+| `github_unavailable` | No GitHub App token could be issued for the session's repositories |
+| `access_lost` | Whoever asked for the work can no longer use the session |
+| `budget_spent` | The agent's monthly budget is 0 or spent |
 
 A `git_fetch` in `hints` means a POST whose path ends in `/git-upload-pack`, that is a git clone or fetch, was refused. Only this kind of hint is kept, not the path. The console shows "A git fetch was refused. Switch to all methods, or use the fetch-only example in the docs." with a link to [Open git fetch only](#git-fetch-only).
 
@@ -174,8 +186,8 @@ Rows are ordered newest-refused first, 50 per page (up to 100 via `limit`, pagin
 
 | Scope | Console screen | API |
 | --- | --- | --- |
-| Whole workspace (admins only) | Website access › **Refusal log** tab | `GET /v1/workspace/egress-denials` (`agent_id: null` for sessions without an agent) |
-| One agent (admins · agent admins) | Agent detail › **Access** tab | `GET /v1/agents/{id}/egress-denials` (`404` if missing or deleted) |
+| Whole workspace (admins only) | Website access › **Blocked addresses** tab | `GET /v1/workspace/egress-denials` (`agent_id: null` for sessions without an agent) |
+| One agent (admins · agent admins) | Agent detail › **Connections** tab | `GET /v1/agents/{id}/egress-denials` (`404` if missing or deleted) |
 
 ## Check reached addresses
 
@@ -205,10 +217,10 @@ Agent admins can ask workspace admins to allow a refused destination for their a
 
 ### Agent admins: submit an allow request
 
-1. On the agent's **Access** tab under **Refusal log**, click **Ask to allow** on the row. Rows with an open or already-allowed request hide the button.
+1. On the agent's **Connections** tab under **Refusal log**, click **Ask to allow** on the row. Rows with an open or already-allowed request hide the button. Workspace admins see **Allow** in place of **Ask to allow**. It opens the allow dialog described below and allows the address there. An open request of this agent is allowed by it; with none, the allowed address is added directly.
 2. Optionally add a one-line note for the workspace admins and submit.
 3. Opening or joining a request records a `request_egress_destination` receipt along with the agent's first/last refused times and `recorded_denied_turns` ("N recorded refused turns").
-4. Track request status (Requested, Allowed, or Returned with reason) on the agent's **Access** tab. A returned request shown there is only one that this agent also asked for.
+4. Track request status (Requested, Allowed, or Returned with reason) on the agent's **Connections** tab. A returned request shown there is only one that this agent also asked for.
 
 A workspace keeps at most one open request per `host:port`. If another agent already opened a request for the same address, your agent joins that request instead of creating a duplicate.
 
@@ -257,7 +269,7 @@ When a workspace admin turns it on, a public address that is not in the allowed 
 | Scope | Where to change it | API |
 | --- | --- | --- |
 | Whole workspace | **Public web reading** under **Settings > System > Website access** | `POST /v1/workspaces/{id}/public-web-read` |
-| One agent | **Public web reading** on the agent's **Permissions** tab | `GET` and `PUT /v1/agents/{id}/public-web-read` |
+| One agent | **Public web reading** on the agent's **Connections** tab | `GET` and `PUT /v1/agents/{id}/public-web-read` |
 
 It applies to an agent's sessions when either of the two is on. Only workspace admins turn it on or off; agent managers can see it. Each change leaves a receipt (`set_public_web_read`, and `set_agent_public_web_read` for an agent).
 
@@ -286,7 +298,7 @@ Web search (WebSearch) is a path of its own, apart from allowed addresses. Queri
 | Scope | Default | Where | Who changes it |
 | --- | --- | --- | --- |
 | Workspace | Off for a new workspace. A workspace that existed before this feature stays on after the upgrade | **Settings › System › Website access › Web search (WebSearch)** | Workspace admins |
-| One agent | Follows the workspace | Agent detail **Permissions** tab › **Web search** | Workspace admins (agent admins only read it) |
+| One agent | Follows the workspace | Agent detail **Connections** tab › **Web search** | Workspace admins (agent admins only read it) |
 
 - A session uses web search only while the workspace has it on and the agent is not turned off. While the workspace has it off, it is off whatever the agent's value.
 - Sessions of a turned-off agent do not see the WebSearch tool (from the next session started or resumed). For a session already running, the egress proxy refuses with `403` any model call carrying the web search tool from the next call on, and leaves one line under **Refusal log** of the session and the agent with the model connection's host and the reason `web_search_off`. The request body is not kept.
@@ -305,7 +317,7 @@ In the same section a workspace admin can pick an **Allow list** or a **Block li
 
 ## HTTPS inspection (installation CA) [#https-inspection]
 
-This is the installation's certificate authority (CA) used when the egress proxy opens and inspects HTTPS traffic. Workspace owners and admins manage it in the console under **Settings > System > Website access** (`/settings/workspace/network-access`), in the **HTTPS inspection** section, from a signed-in web session (API keys are refused).
+This is the installation's certificate authority (CA) used when the egress proxy opens and inspects HTTPS traffic. Workspace owners and admins manage it in the console under **Settings > System > Website access** (`/settings/workspace/network-access`), in the **Certificate for inspecting HTTPS** section, from a signed-in web session (API keys are refused).
 
 There is one CA for the whole installation, and it is created automatically when first needed. Only public certificates and SHA-256 fingerprints appear in the console and API; the private key is never shown.
 
@@ -325,34 +337,70 @@ Werft opens HTTPS only at addresses with an entry narrowed by method or path ([N
 
 There is no way to delete the CA; you can only rotate it.
 
-1. To create the first CA before it is needed, click **Make one now** under **HTTPS inspection**.
-2. To replace an existing CA without disrupting running sessions, click **Rotate**. A new CA is created as **Next** (`next`), and sessions started afterward trust both. Once every run started before it has ended, the new CA takes over as **Current** (`current`) and the old private key is deleted.
-3. To switch immediately without waiting for open runs, click **Switch now**. The old private key is deleted right away; sessions already running get certificate errors on inspected addresses until restarted, while new sessions work at once.
-4. For tools that require manual trust configuration, click **Download certificate** on a row to save its public certificate (`.crt`). A **Retired** (`retired`) CA's public certificate stays trusted by new sessions for 24 hours (`trusted_until`).
+1. To create the first CA before it is needed, click **Create now** under **Certificate for inspecting HTTPS**.
+2. To replace an existing CA without disrupting running sessions, click **Replace**. A new CA is created as **Next** (`next`), and sessions started afterward trust both. Once every run started before it has ended, the new CA takes over as **Current** (`current`) and the old private key is deleted.
+3. To switch immediately without waiting for open runs, click **Replace now**. The old private key is deleted right away; sessions already running get certificate errors on inspected addresses until restarted, while new sessions work at once.
+4. For tools that require manual trust configuration, click **Download certificate** on a row to save its public certificate (`.crt`). A **Previous** (`retired`) CA's public certificate stays trusted by new sessions for 24 hours (`trusted_until`).
 
-A CA is valid for two years from the day it is made, and Werft does not rotate it on its own as the expiry date (`expires_at`) approaches. The leaf certificates the proxy obtains for each inspected address last 24 hours, and their expiry is not cut back to the CA's. So the moment the CA expires, the leaves it signed are no longer trusted either, and connections to inspected addresses fail. Click **Rotate** well before the expiry date shown under **HTTPS inspection**, and check that the new CA has taken over as **Current**. If the expiry date draws near while the handover is still waiting, use **Switch now**.
+A CA is valid for two years from the day it is made, and Werft does not rotate it on its own as the expiry date (`expires_at`) approaches. The leaf certificates the proxy obtains for each inspected address last 24 hours, and their expiry is not cut back to the CA's. So the moment the CA expires, the leaves it signed are no longer trusted either, and connections to inspected addresses fail. Click **Replace** well before the expiry date shown under **Certificate for inspecting HTTPS**, and check that the new CA has taken over as **Current**. If the expiry date draws near while the handover is still waiting, use **Replace now**.
 
-This box is console-only and is not for API keys or scripts. Opening it only reads the current state and never creates a CA. **Rotate** creates the first CA if none exists, or rotates an existing one using **Rotate** (`staged`) or **Switch now** (`now`). Pressing **Rotate** while a `next` CA is already waiting is refused with `409 rotation_pending`.
+This box is console-only and is not for API keys or scripts. Opening it only reads the current state and never creates a CA. **Replace** creates the first CA if none exists, or rotates an existing one using **Replace** (`staged`) or **Replace now** (`now`). Pressing **Replace** while a `next` CA is already waiting is refused with `409 rotation_pending`.
 
 ## Manage API connections [#api-connections]
 
-An API connection registers the address and key of an external API that needs a key. An agent never receives the real key. It gets a stand-in value, and the goal is that the stand-in is swapped for the stored key as the request leaves. This version only registers connections, stores keys, and switches them on and off. It does not swap values in requests yet.
+An API connection registers the address and key of an external API that needs a key. An agent never receives the real key. It gets a stand-in value, and the egress proxy swaps the stand-in for the stored key as the request leaves. When a session runs, the environment variable named by each connection that has a key gets the stand-in. Runs started by a look-around get none.
 
-Registering a connection, storing a key, and switching a connection on or off need the `api_connection.manage` permission, which only workspace admins have. Agent admins, members, and API keys are refused. You must call it from a signed-in console session. There is no screen for this yet, so you use the API.
+A connection belongs to the workspace or to one agent.
 
-1. Register a connection with `POST /v1/workspace/api-connections`. Give a name, the addresses (`host` and an optional `port`, default `443`), and where the value goes (a Bearer header or a named request header). If you set the stand-in length (`fake_length`), at least 14 characters must remain after its prefix (`fake_prefix`). A new connection is off for every agent.
-2. Store a key with `PUT /v1/workspace/api-connections/{id}/key`. Choose the whole workspace or one agent, and send a value for each registered field. A value must be at least 8 bytes. Personal keys are not accepted. Saving again for the same level creates a new version.
-3. Switch a connection on or off for each agent with `PUT /v1/workspace/api-connections/{id}/agents/{agent_id}`.
+| | Workspace connection | Agent connection |
+| --- | --- | --- |
+| Register, store a key, delete | Workspace admins and the primary owner | That agent's admins, workspace admins, and the primary owner |
+| Which agents use it | Every agent | That agent only |
+| API path | `/v1/workspace/api-connections` | `/v1/agents/{id}/api-connections` |
 
-A stored value cannot be read back. The response and the receipt show only the last four characters (`last4`) of each field.
+There is no switch. A connection is in use as soon as it has a key. Members and API keys are refused, and you must call the API from a signed-in console session. There is no screen for this yet.
 
-Each change leaves one receipt:
+1. Register a connection with a `POST` to a path in the table. Give a name, the addresses (`host` and an optional `port`, default `443`), where the value goes (a Bearer header or a named request header), and the environment variable name. If you set the stand-in length (`fake_length`), at least 14 characters must remain after its prefix (`fake_prefix`).
+2. Store a key with `PUT .../{connection_id}/key` under the same path. Send a value for each registered field. A value must be at least 8 bytes. There are no personal keys. Saving again creates a new version.
+3. Delete it with `DELETE .../{connection_id}`. No operation changes an address. Delete the connection and register it again.
+
+Write an environment variable name with uppercase letters, digits and `_`. Names the platform sets, and names a tool reads its own settings from (`EDITOR`, names that start with `NPM_CONFIG_`, engine settings), are refused as `reserved`. The list is the one a repository's `.werft` file is held to. If a connection registered earlier uses a name that is blocked now, the session does not get it and that field in the `GET` list has `env_name_usable: false`. Delete the connection and register it under another name.
+
+`GET` returns the name, the addresses, the environment variable names, and when and by whom the connection last changed. An agent's list also shows the workspace connections, and marks the ones its own replace as `overridden`. No part of a stored value can be read back.
+
+Each change leaves one receipt, which names the connection, its addresses, and the agent when it is an agent connection.
 
 | Action | Receipt name |
 | --- | --- |
 | Register a connection | `create_api_connection` |
 | Store a key | `set_api_connection_key` |
-| Switch on or off for an agent | `set_agent_api_connection` |
+| Delete a connection | `delete_api_connection` |
+
+### Same environment variable name
+
+When an agent connection and a workspace connection use the same environment variable name, that workspace connection does not exist for that agent. The address, the place, and the key all come from the agent connection. They are never mixed. If the agent connection has no usable key, the workspace key is not used instead. Once you delete the agent connection, the next request uses the workspace connection again.
+
+### Which addresses open [#api-connection-addresses]
+
+- **Registered by an admin**: When a workspace admin or the primary owner registers a connection, its address opens for that connection without an allowed address entry.
+- **Registered by an agent admin**: It opens no new address. The key is added only where the address is already allowed, within the allowed methods and paths. A blocked request shows up under [refused addresses](#check-refused-addresses) and leads to an [allow request](#submit-and-handle-allow-requests).
+- **The address of a replaced workspace connection**: If the agent connection has the same host and port and the workspace connection has a key, the address stays open and gets the agent's key. Deleting the workspace connection closes it from the next request.
+
+An entry that blocks or narrows that host and port always applies. Only workspace admins change outbound network settings.
+
+An address that only public web read opens gets no key, since nobody named it as allowed.
+
+### When a request leaves [#api-connection-requests]
+
+The key is added only to requests whose [HTTPS the egress proxy inspects](#https-inspection). Plain HTTP and connections that are not inspected never get it.
+
+- **Address**: The real key goes only to the addresses the connection names. A stand-in sent anywhere else is worth nothing. A request with an empty key header leaves only when the address is also an allowed address. So once you register a connection, GET requests to that address that used to work without a key through public web read are blocked too.
+- **Place**: Only the stand-in in the place the connection names (after `Authorization: Bearer`, or in a named header) is swapped. A request with any other value there is refused. Common credential headers the client adds itself, such as `Cookie` and `x-api-key`, are not sent. A value in a header with another name, or in the URL, is sent as it is. Basic auth, keys at the end of a URL, and secrets used as files are not covered yet.
+- **When no key is added**: A request that carries the stand-in is refused in a guest's turn, in a channel shared with another organization, and wherever Werft cannot confirm external sharing or the requester. Once a guest or an unconfirmed person has taken part in the work, it is refused in a member's turn too, until the run doing that work ends.
+- **Look-around runs**: Connections are not used in look-around runs, not even to read. They are used in a session you open from a proposal with **Start**.
+- **Responses**: If the real key comes back in a response, the proxy drops that header or cuts the response off. Only the key exactly as written is caught, not a re-encoded one such as base64. A compressed response cannot be checked, so it is not passed on.
+
+Each request leaves one row with the time, session, connection, method, path, and which level's key was used. Query values are masked as `***`, and so are webhook paths that contain a secret. If the row cannot be written, the request is not sent.
 
 ## Read next
 

@@ -12,6 +12,7 @@ import {
   type RotatedConfigToken,
 } from "@werft-ai/platform";
 import { z } from "zod";
+import type { SlackCodeChannelApi } from "./slack-code-channel-trial.ts";
 
 // The App Configuration API calls the platform makes with a workspace's
 // config token: rotating the token and creating, updating and deleting the
@@ -182,6 +183,10 @@ const authTestAnswer = z.object({
 
 const botsInfoAnswer = z.object({
   bot: z.object({ app_id: slackId }),
+});
+
+const botUserAnswer = z.object({
+  bot: z.object({ user_id: slackId.optional() }),
 });
 
 const updateAnswer = z.object({
@@ -575,11 +580,35 @@ export interface SlackChannelHistoryApi {
   channelHistory(
     token: string,
     input: { channelId: string; oldest: string; latest: string; limit: number },
-  ): Promise<SlackChannelMessage[]>;
+  ): Promise<{
+    messages: SlackChannelMessage[];
+    /** Older ones of the period are left past this page. */
+    more: boolean;
+  }>;
   channelAbout(
     token: string,
     channelId: string,
   ): Promise<{ name: string; topic: string; purpose: string }>;
+}
+
+/** A message `assistant.search.context` found, in a public channel. */
+export type SlackFoundMessage = SlackThreadMessage & {
+  teamId: string;
+  channelId: string;
+  channelName?: string;
+};
+
+/**
+ * `assistant.search.context` (`search:read.public`): public channels' messages
+ * for a query, the nearest first, 20 at most. `pass` is the `action_token` of
+ * the message that called the app: Slack answers `invalid_action_token` once
+ * it is too old, and 429 after some ten calls in a minute.
+ */
+export interface SlackSearchApi {
+  searchPublicMessages(
+    botToken: string,
+    input: { query: string; pass: string },
+  ): Promise<SlackFoundMessage[]>;
 }
 
 /**
@@ -588,6 +617,14 @@ export interface SlackChannelHistoryApi {
  */
 export interface SlackDirectMessageApi {
   openDirectMessage(botToken: string, slackUserId: string): Promise<string>;
+}
+
+/**
+ * `bots.info`: the user a bot posts as; null for a bot with none (an older
+ * app or a webhook) and for one Slack does not find.
+ */
+export interface SlackBotUserApi {
+  botUserOf(token: string, botId: string): Promise<string | null>;
 }
 
 /** `conversations.info`, read for whether another organization shares it. */
@@ -879,6 +916,8 @@ const listChannelsAnswer = z.object({
       is_private: z.boolean().default(true),
       is_member: z.boolean().default(false),
       is_archived: z.boolean().default(false),
+      is_ext_shared: z.boolean().default(false),
+      is_pending_ext_shared: z.boolean().default(false),
     }),
   ),
   response_metadata: z
@@ -909,6 +948,26 @@ const channelHistoryAnswer = z.object({
       }),
     )
     .max(1000),
+  has_more: z.boolean().default(false),
+});
+
+const searchAnswer = z.object({
+  results: z.object({
+    messages: z
+      .array(
+        z.object({
+          team_id: slackId,
+          channel_id: slackId,
+          channel_name: z.string().min(1).max(255).optional(),
+          message_ts: z.string().regex(/^[0-9]{1,20}\.[0-9]{1,20}$/),
+          author_user_id: slackId.optional(),
+          is_author_bot: z.boolean().optional(),
+          content: z.string().optional(),
+        }),
+      )
+      .max(1000)
+      .default([]),
+  }),
 });
 
 const channelAboutAnswer = z.object({
@@ -948,9 +1007,12 @@ export function createSlackBotApi(
   SlackBotDirectory &
   SlackPeopleDirectoryApi &
   SlackChannelMemberApi &
+  SlackBotUserApi &
   SlackChannelSharingApi &
   SlackThreadApi &
   SlackChannelHistoryApi &
+  SlackSearchApi &
+  SlackCodeChannelApi &
   SlackDirectMessageApi {
   const call = slackCaller(options);
   const send = slackSender(options);
@@ -969,7 +1031,7 @@ export function createSlackBotApi(
         },
         channelHistoryAnswer,
       );
-      return answer.messages.slice(0, input.limit).map((message) => ({
+      const messages = answer.messages.slice(0, input.limit).map((message) => ({
         ts: message.ts,
         text: message.text ?? "",
         ...(message.thread_ts === undefined
@@ -978,6 +1040,40 @@ export function createSlackBotApi(
         ...(message.user === undefined ? {} : { user: message.user }),
         ...(message.bot_id === undefined ? {} : { botId: message.bot_id }),
         ...(message.subtype === undefined ? {} : { subtype: message.subtype }),
+      }));
+      return {
+        messages,
+        more: answer.has_more || answer.messages.length > messages.length,
+      };
+    },
+
+    async searchPublicMessages(token, { query, pass }) {
+      const { results } = await call(
+        "assistant.search.context",
+        {
+          token,
+          body: new URLSearchParams({
+            query,
+            action_token: pass,
+            content_types: "messages",
+            channel_types: "public_channel",
+            limit: "20",
+          }),
+        },
+        searchAnswer,
+      );
+      return results.messages.map((found) => ({
+        teamId: found.team_id,
+        channelId: found.channel_id,
+        ts: found.message_ts,
+        text: found.content ?? "",
+        ...(found.channel_name === undefined
+          ? {}
+          : { channelName: found.channel_name }),
+        ...(found.author_user_id === undefined
+          ? {}
+          : { user: found.author_user_id }),
+        ...(found.is_author_bot ? { subtype: "bot_message" } : {}),
       }));
     },
 
@@ -992,6 +1088,21 @@ export function createSlackBotApi(
         topic: channel.topic?.value ?? "",
         purpose: channel.purpose?.value ?? "",
       };
+    },
+
+    async botUserOf(token, botId) {
+      try {
+        const { bot } = await call(
+          "bots.info",
+          { token, body: new URLSearchParams({ bot: botId }) },
+          botUserAnswer,
+        );
+        return bot.user_id ?? null;
+      } catch (error) {
+        if (error instanceof SlackApiError && error.code === "bot_not_found")
+          return null;
+        throw error;
+      }
     },
 
     async openDirectMessage(token, slackUserId) {
@@ -1220,6 +1331,9 @@ export function createSlackBotApi(
             name: channel.name,
             is_private: channel.is_private,
             is_member: channel.is_member,
+            ...((channel.is_ext_shared || channel.is_pending_ext_shared) && {
+              external_shared: true,
+            }),
           })),
         nextCursor: answer.response_metadata?.next_cursor || null,
       };
@@ -1238,6 +1352,23 @@ export function createSlackBotApi(
         },
         z.object({}),
       );
+    },
+
+    async createCodeChannel(botToken, input) {
+      const answer = await call(
+        "agents.conversations.create",
+        {
+          token: botToken,
+          body: {
+            name: input.name,
+            session_id: input.sessionId,
+            origin_channel_id: input.originChannelId,
+            origin_message_ts: input.originMessageTs,
+          },
+        },
+        z.object({ channel_id: slackId }),
+      );
+      return { channelId: answer.channel_id };
     },
 
     async permalink(botToken, input) {

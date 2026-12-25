@@ -17,6 +17,7 @@ import {
   saveBudgetLimit,
 } from "@werft-ai/db";
 import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
+import { issueTurnPermit } from "@werft-ai/db/testing/turn-permit";
 import { createLogger, MemoryLogSink } from "@werft-ai/observability";
 import {
   type BudgetRoot,
@@ -142,51 +143,38 @@ async function newTopic(): Promise<ConversationTopicId> {
   return id;
 }
 
-/** An operator's turn on a topic of its own unless one is named. */
-async function operatorTurn(topicId?: ConversationTopicId) {
-  const turnId = conversationTurnIdSchema.parse(crypto.randomUUID());
-  const issued = await calls.issueOperatorTurn({
-    workspaceId: WORKSPACE,
-    agentId,
-    conversationId: conversationIdSchema.parse(conversationId),
-    topicId: topicId ?? (await newTopic()),
-    turnId,
-    operator: "ops@api-host",
-    releaseId: null,
-    connectionId,
-    ...LIMITS,
-    ttlMs: 180_000,
-  });
-  if (issued.outcome !== "issued") throw new Error(issued.outcome);
-  return { turnId, token: issued.token };
-}
+/** A turn no budget is asked of, on a topic of its own unless one is named. */
+const operatorTurn = (topicId?: ConversationTopicId) =>
+  rootedTurn(
+    { kind: "key", keyKind: "operator", createdByUserId: null },
+    topicId,
+  );
 
-/** A turn whose root is `root`, written the way a product path would. */
+/** A turn whose root is `root`. */
 async function rootedTurn(root: BudgetRoot, topicId?: ConversationTopicId) {
   const turnId = conversationTurnIdSchema.parse(crypto.randomUUID());
   const token = [
     CONVERSATION_TURN_PERMIT_TOKEN_PREFIX,
     crypto.randomUUID(),
   ].join("");
-  const issued = await store.issueTurnPermitAtomic({
-    turnId,
-    tokenHash: hashConversationCallToken(token),
-    workspaceId: WORKSPACE,
-    agentId,
-    conversationId: conversationIdSchema.parse(conversationId),
-    topicId: topicId ?? (await newTopic()),
-    requester:
-      root.kind === "user"
-        ? { kind: "user", id: root.userId }
-        : { kind: "slack_bot", id: "B0BOT" },
-    releaseId: null,
+  const issued = await issueTurnPermit(
+    db as never,
+    {
+      turnId,
+      tokenHash: hashConversationCallToken(token),
+      workspaceId: WORKSPACE,
+      agentId,
+      conversationId: conversationIdSchema.parse(conversationId),
+      topicId: topicId ?? (await newTopic()),
+      releaseId: null,
+      connectionId,
+      path: "/v1/messages",
+      ...LIMITS,
+      callKey: conversationCallKeySchema.parse(`turn-${turnId}:m2`),
+      ttlMs: 180_000,
+    },
     root,
-    connectionId,
-    path: "/v1/messages",
-    ...LIMITS,
-    callKey: conversationCallKeySchema.parse(`turn-${turnId}:m2`),
-    ttlMs: 180_000,
-  });
+  );
   if (issued.outcome !== "issued") throw new Error(issued.outcome);
   return { turnId, token };
 }
@@ -286,7 +274,7 @@ describe("a conversation turn's provider calls", () => {
         state: "settled",
         callClass: "m2",
         conversationTurnId: turn.turnId,
-        callKey: `operator-${turn.turnId}:m2`,
+        callKey: `turn-${turn.turnId}:m2`,
         attempt: n + 1,
         rootKind: "key",
         requesterUserId: null,
@@ -311,17 +299,6 @@ describe("a conversation turn's provider calls", () => {
       "settled",
     ]);
     expect((await permitOf(turn.turnId))?.calls).toBe(3);
-    // The turn's row is an m2 turn its operator requested.
-    const [row] = await db
-      .select()
-      .from(schema.conversationTurns)
-      .where(eq(schema.conversationTurns.id, turn.turnId));
-    expect(row).toMatchObject({
-      origin: "m2",
-      state: "running",
-      requesterKind: "operator",
-      requesterId: "ops@api-host",
-    });
   });
 
   test("a priced call answered by a model nothing prices is marked on the account's month, and the next turn's call is refused, saying why and when it lifts", async () => {

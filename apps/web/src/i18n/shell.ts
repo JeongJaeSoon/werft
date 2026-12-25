@@ -21,8 +21,6 @@ export const shellKo = {
   "shell.theme.system": "시스템 설정",
   "shell.theme.light": "밝게",
   "shell.theme.dark": "어둡게",
-  "shell.waiting": "답변 대기 {count}개",
-  "shell.waitingMore": "답변 대기 {count}개 이상",
   "shell.newChat": "새 대화",
   "shell.group.agents": "에이전트",
   "shell.group.sessions": "세션",
@@ -62,19 +60,17 @@ export const shellKo = {
   "shell.more.note.members": "사람, 팀, 초대",
   "shell.more.note.auditLog": "누가 무엇을 바꿨는지",
   "shell.more.note.workspaceSettings": "조직, 연결·도구, 시스템",
-  "shell.more.note.account":
-    "언어·테마, 연동 계정, 로그인 수단, 로그인한 기기, 개인 API 키",
   "shell.mySessions": "내 세션",
   "shell.lostCheckpoints":
     "시험 설치: 다시 켜서 세션 {count}개의 맥락을 잃었습니다",
   "shell.lostCheckpoints.close": "닫기",
+  "shell.slackAccount.unconfirmed":
+    "Slack에서 계정을 확인하지 못했습니다. 잠시 뒤 다시 시도해 주세요.",
+  "shell.slackAccount.unreadable":
+    "Slack에서 계정을 확인하지 못했습니다. 워크스페이스 어드민에게 Slack 연결을 확인해 달라고 알려 주세요.",
   "shell.primaryOwner": "이 워크스페이스의 프라이머리 오너가 되었습니다.",
   "shell.primaryOwner.close": "닫기",
   "shell.lostCheckpoints.closeFailed": "닫지 못했습니다.",
-  "shell.noDiskQuota.test": "시험 모드: 디스크 quota 없음, 운영 불가",
-  "shell.noDiskQuota":
-    "디스크 quota가 꺼져 있습니다. 측정으로만 막아서 한도를 잠깐 넘을 수 있습니다. 운영에서는 XFS quota를 켜세요.",
-  "shell.noDiskQuota.guide": "XFS 디스크 준비 안내",
 };
 
 export const shellEn: Record<keyof typeof shellKo, string> = {
@@ -100,8 +96,6 @@ export const shellEn: Record<keyof typeof shellKo, string> = {
   "shell.theme.system": "System",
   "shell.theme.light": "Light",
   "shell.theme.dark": "Dark",
-  "shell.waiting": "{count} waiting for an answer",
-  "shell.waitingMore": "{count}+ waiting for an answer",
   "shell.newChat": "New conversation",
   "shell.group.agents": "Agents",
   "shell.group.sessions": "Sessions",
@@ -144,19 +138,17 @@ export const shellEn: Record<keyof typeof shellKo, string> = {
   "shell.more.note.auditLog": "Who changed what",
   "shell.more.note.workspaceSettings":
     "Organization, connections & tools, system",
-  "shell.more.note.account":
-    "Language & theme, linked accounts, sign-in methods, signed-in devices, personal API keys",
   "shell.mySessions": "My sessions",
   "shell.lostCheckpoints":
     "Test installation: a restart lost the context of {count} sessions",
   "shell.lostCheckpoints.close": "Close",
+  "shell.slackAccount.unconfirmed":
+    "We couldn't check your account in Slack. Try again in a moment.",
+  "shell.slackAccount.unreadable":
+    "We couldn't check your account in Slack. Ask a workspace admin to check the Slack connection.",
   "shell.primaryOwner": "You are now the primary owner of this workspace.",
   "shell.primaryOwner.close": "Close",
   "shell.lostCheckpoints.closeFailed": "Could not close it.",
-  "shell.noDiskQuota.test": "Test mode: no disk quota, not for production",
-  "shell.noDiskQuota":
-    "The disk quota is off. Only measurement holds the limit, so a workspace can briefly pass it. Turn the XFS quota on for production.",
-  "shell.noDiskQuota.guide": "How to prepare an XFS disk",
 };
 
 export const shellJa: Record<keyof typeof shellKo, string> = {
@@ -182,8 +174,6 @@ export const shellJa: Record<keyof typeof shellKo, string> = {
   "shell.theme.system": "システム設定",
   "shell.theme.light": "ライト",
   "shell.theme.dark": "ダーク",
-  "shell.waiting": "回答待ち {count}件",
-  "shell.waitingMore": "回答待ち {count}件以上",
   "shell.newChat": "新しい会話",
   "shell.group.agents": "エージェント",
   "shell.group.sessions": "セッション",
@@ -225,18 +215,16 @@ export const shellJa: Record<keyof typeof shellKo, string> = {
   "shell.more.note.members": "メンバー・チーム・招待",
   "shell.more.note.auditLog": "誰が何を変更したか",
   "shell.more.note.workspaceSettings": "組織、連携・ツール、システム",
-  "shell.more.note.account":
-    "言語・テーマ、連携アカウント、ログイン方法、ログイン中の端末、個人 API キー",
   "shell.mySessions": "自分のセッション",
   "shell.lostCheckpoints":
     "試験インストール: 再起動でセッション{count}件のコンテキストを失いました",
   "shell.lostCheckpoints.close": "閉じる",
+  "shell.slackAccount.unconfirmed":
+    "Slackでアカウントを確認できませんでした。しばらくしてからもう一度お試しください。",
+  "shell.slackAccount.unreadable":
+    "Slackでアカウントを確認できませんでした。ワークスペースの管理者に、Slackの接続を確認するよう伝えてください。",
   "shell.primaryOwner":
     "このワークスペースのプライマリーオーナーになりました。",
   "shell.primaryOwner.close": "閉じる",
   "shell.lostCheckpoints.closeFailed": "閉じられませんでした。",
-  "shell.noDiskQuota.test": "試験モード: ディスク quota なし、運用不可",
-  "shell.noDiskQuota":
-    "ディスク quota がオフです。測定だけで抑えるため、一時的に上限を超えることがあります。運用では XFS quota をオンにしてください。",
-  "shell.noDiskQuota.guide": "XFS ディスクの準備手順",
 };

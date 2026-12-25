@@ -21,10 +21,7 @@ import {
   createMemoryConversationTurnQueue,
   hashToken,
 } from "@werft-ai/platform";
-import {
-  createConversationRuntimeTokensAdmin,
-  operatorRuntimeTokenRequests,
-} from "./conversation-runtime-tokens-admin.ts";
+import { createConversationRuntimeTokensAdmin } from "./conversation-runtime-tokens-admin.ts";
 
 const WORKSPACE = crypto.randomUUID();
 const NOW = new Date("2026-12-16T09:00:00.000Z");
@@ -157,7 +154,6 @@ function harness() {
   }
   return {
     admin: createConversationRuntimeTokensAdmin(deps),
-    operator: operatorRuntimeTokenRequests(deps),
     tokens,
     queue,
     audits,
@@ -230,6 +226,7 @@ describe("the admins' runtime tokens", () => {
         revoked_at: null,
         revoke_reason: null,
         held_turns: 1,
+        responding: true,
       },
     ]);
     const written = JSON.stringify(listed);
@@ -237,6 +234,17 @@ describe("the admins' runtime tokens", () => {
     expect(
       written.includes(Buffer.from(hashToken(runtime.token)).toString("hex")),
     ).toBe(false);
+  });
+
+  test("say a server that holds no turn and never asked is not responding", async () => {
+    const h = harness();
+    await h.enrolled("werft-conversation-runtime-0");
+
+    const listed = conversationRuntimeTokensSchema.parse(
+      await h.admin.list(signedIn()),
+    );
+
+    expect(listed.tokens.map((token) => token.responding)).toEqual([false]);
   });
 
   test("are a signed-in admin's alone: a member and an admin's API key are refused, and nothing changes", async () => {
@@ -313,20 +321,12 @@ describe("the admins' runtime tokens", () => {
       details: { reason_code: "runtime_token_live" },
     });
 
-    // An env token the environment stopped naming keeps its turn until the
-    // lease runs out.
-    const text = ["runtime", "bearer", crypto.randomUUID()].join("-");
-    await h.tokens.adoptEnv([hashToken(text)], NOW);
-    const env = await h.tokens.byHash(hashToken(text));
-    if (env === null) throw new Error("the env token was not adopted");
-    await h.hold({
-      tokenId: env.id,
-      seat: env.seat,
-      runtimeId: crypto.randomUUID(),
-    });
-    await h.tokens.adoptEnv([], NOW);
+    // One whose turn has not ended with it yet.
+    const holding = await h.enrolled("werft-conversation-runtime-1");
+    await h.admin.revoke(admin, holding.tokenId);
+    await h.hold(holding);
     expect(
-      refusalOf(await h.admin.remove(admin, env.id).catch((e) => e)),
+      refusalOf(await h.admin.remove(admin, holding.tokenId).catch((e) => e)),
     ).toEqual({
       code: "REQUEST_STALE",
       details: { reason_code: "runtime_token_holds_turns" },
@@ -337,11 +337,11 @@ describe("the admins' runtime tokens", () => {
       ),
     ).toEqual({ code: "NOT_FOUND", details: null });
     expect((await h.tokens.list()).map((token) => token.id).sort()).toEqual(
-      [live.tokenId, env.id].sort(),
+      [live.tokenId, holding.tokenId].sort(),
     );
 
-    await h.queue.endHeldByToken({ tokenId: env.id, now: NOW });
-    const removed = await h.admin.remove(admin, env.id);
+    await h.queue.endHeldByToken({ tokenId: holding.tokenId, now: NOW });
+    const removed = await h.admin.remove(admin, holding.tokenId);
     expect(removed).toEqual({ receipt_id: h.audits.at(-1)?.receiptId ?? "" });
     expect(h.audits.at(-1)).toMatchObject({
       userId: admin.actor?.userId as string,
@@ -350,132 +350,5 @@ describe("the admins' runtime tokens", () => {
     expect((await h.tokens.list()).map((token) => token.id)).toEqual([
       live.tokenId,
     ]);
-  });
-});
-
-describe("the operator's errand at the API's own socket", () => {
-  const ask = (
-    h: ReturnType<typeof harness>,
-    method: string,
-    path: string,
-    body?: unknown,
-  ) =>
-    h.operator(
-      new Request(`http://conversation-turns${path}`, {
-        method,
-        ...(body === undefined
-          ? {}
-          : {
-              headers: { "content-type": "application/json" },
-              body: JSON.stringify(body),
-            }),
-      }),
-      path,
-    );
-
-  test("lists the tokens and revokes one, leaving a log line that names who ran it and no receipt", async () => {
-    const h = harness();
-    const runtime = await h.enrolled("3f2a9c1d7b44");
-    const turnId = await h.hold(runtime);
-
-    const listed = await ask(h, "GET", "/conversation-runtime-tokens");
-    expect(listed.status).toBe(200);
-    expect(
-      conversationRuntimeTokensSchema.parse(await listed.json()).tokens,
-    ).toMatchObject([{ id: runtime.tokenId, held_turns: 1 }]);
-
-    const revoked = await ask(
-      h,
-      "POST",
-      "/conversation-runtime-tokens/revoke",
-      {
-        id: runtime.tokenId,
-        operator: { user: "root", host: "werft-api-0" },
-      },
-    );
-    expect(revoked.status).toBe(200);
-    expect(await revoked.json()).toMatchObject({
-      outcome: "revoked",
-      token: { id: runtime.tokenId, revoke_reason: "operator" },
-      ended_turn_ids: [turnId],
-    });
-    expect(h.audits).toEqual([]);
-    expect(
-      h.lines.filter(
-        (line) => line.message === "conversation_runtime.revoked_by_operator",
-      ),
-    ).toEqual([
-      {
-        message: "conversation_runtime.revoked_by_operator",
-        fields: {
-          runtime_token_id: runtime.tokenId,
-          seat: "3f2a9c1d7b44",
-          operator_user: "root",
-          operator_host: "werft-api-0",
-          ended_turn_ids: [turnId],
-        },
-      },
-    ]);
-  });
-
-  test("answers anything else, and a revoke that names no one or no live token, with a refusal", async () => {
-    const h = harness();
-    const runtime = await h.enrolled("3f2a9c1d7b44");
-    const operator = { user: "root", host: "werft-api-0" };
-    const cases: [string, string, unknown, number, string][] = [
-      ["POST", "/conversation-runtime-tokens", {}, 404, "invalid_request"],
-      [
-        "DELETE",
-        "/conversation-runtime-tokens",
-        undefined,
-        404,
-        "invalid_request",
-      ],
-      [
-        "GET",
-        "/conversation-runtime-tokens/revoke",
-        undefined,
-        404,
-        "invalid_request",
-      ],
-      [
-        "POST",
-        "/conversation-runtime-tokens/enroll",
-        {},
-        404,
-        "invalid_request",
-      ],
-      [
-        "POST",
-        "/conversation-runtime-tokens/revoke",
-        { id: runtime.tokenId },
-        400,
-        "invalid_request",
-      ],
-      [
-        "POST",
-        "/conversation-runtime-tokens/revoke",
-        { id: "nope", operator },
-        400,
-        "invalid_request",
-      ],
-      [
-        "POST",
-        "/conversation-runtime-tokens/revoke",
-        { id: crypto.randomUUID(), operator },
-        404,
-        "not_found",
-      ],
-    ];
-    for (const [method, path, body, status, outcome] of cases) {
-      const answered = await ask(h, method, path, body);
-      expect([path, method, answered.status, await answered.json()]).toEqual([
-        path,
-        method,
-        status,
-        { outcome },
-      ]);
-    }
-    expect((await h.tokens.list())[0]?.revokedAt).toBeNull();
   });
 });

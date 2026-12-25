@@ -548,6 +548,7 @@ integration("the managing team on PostgreSQL", () => {
         },
         sharingOf: async () => null,
       },
+      guests: { guestsIn: async () => "unknown" },
     });
     const identities = createAgentIdentityService({
       authorization: policy,
@@ -653,6 +654,7 @@ integration("the managing team on PostgreSQL", () => {
           await store.summaries(workspaceId, [agentId, other], {
             userId: idOf(who),
             apiKeyId: null,
+            agentIds: [],
           })
         ).keys(),
       ].sort();

@@ -32,8 +32,6 @@ export type ReconcilerRun = {
   reminded: string[];
   inputReturns: AnnouncedInputReturn[];
   webSessionsDeleted: number;
-  // Sessions whose copied variable values this pass dropped.
-  envStartsPurged: number;
   // Failed Slack inbox rows whose payload this pass cleared.
   slackInboundPayloadsPurged: number;
   // Buffered Slack messages past their time (and of those, the unjudged), or
@@ -41,6 +39,8 @@ export type ReconcilerRun = {
   judgmentBufferPurged: JudgmentBufferPurge;
   // Marks of deleted and edited Slack messages nothing points at.
   slackSourceMarksPurged: { deleted: number; edited: number };
+  // Kept authors of Slack messages nothing points at.
+  slackPostAuthorsPurged: number;
   // Channel summary versions no longer current at any time in the last 7
   // days, and the lines only they held.
   channelSummaryHistoryPruned: ChannelSummaryHistoryPrune;
@@ -120,11 +120,6 @@ export async function runReconciler(input: {
     dryRun: boolean;
     limit: number;
   }): Promise<number>;
-  // Variable values an open session copied at accept.
-  purgeExpiredEnvStart(options: {
-    dryRun: boolean;
-    limit: number;
-  }): Promise<number>;
   // Payloads of Slack inbox rows that failed and were received 7 days ago.
   purgeFailedSlackInboundPayloads(options: {
     dryRun: boolean;
@@ -144,6 +139,11 @@ export async function runReconciler(input: {
     dryRun: boolean;
     limit: number;
   }): Promise<{ deleted: number; edited: number }>;
+  // Who wrote a Slack message nothing points at any more.
+  sweepSlackPostAuthors(options: {
+    dryRun: boolean;
+    limit: number;
+  }): Promise<number>;
   // Old versions of channel summaries, past their 7 days of history.
   pruneChannelSummaryHistory(options: {
     dryRun: boolean;
@@ -159,6 +159,8 @@ export async function runReconciler(input: {
     dryRun: boolean;
     limit: number;
   }): Promise<number>;
+  // GitHub webhook deliveries past their 7 days or their workspace's limit.
+  purgeGitHubWebhookDeliveries(options: { dryRun: boolean }): Promise<number>;
   // DM hand-offs to a standalone session given the closing rules a DM's task
   // has, or those taken back losing them. Before the closes below, so a
   // hand-off filled now is a task they see.
@@ -275,11 +277,6 @@ export async function runReconciler(input: {
     dry_run: dryRun,
     deleted_count: webSessionsDeleted,
   });
-  const envStartsPurged = await input.purgeExpiredEnvStart({ dryRun, limit });
-  input.logger.info("Expired session variable values purged", {
-    dry_run: dryRun,
-    purged_count: envStartsPurged,
-  });
   const slackInboundPayloadsPurged =
     await input.purgeFailedSlackInboundPayloads({ dryRun, limit });
   input.logger.info("Failed Slack inbound payloads purged", {
@@ -312,6 +309,14 @@ export async function runReconciler(input: {
     deleted_count: slackSourceMarksPurged.deleted,
     edited_count: slackSourceMarksPurged.edited,
   });
+  const slackPostAuthorsPurged = await input.sweepSlackPostAuthors({
+    dryRun,
+    limit,
+  });
+  input.logger.info("Unused Slack post authors purged", {
+    dry_run: dryRun,
+    purged_count: slackPostAuthorsPurged,
+  });
   const channelSummaryHistoryPruned = await input.pruneChannelSummaryHistory({
     dryRun,
     limit,
@@ -337,6 +342,13 @@ export async function runReconciler(input: {
   input.logger.info("Ended sign-in attempt windows deleted", {
     dry_run: dryRun,
     deleted_count: authAttemptsPurged,
+  });
+  const webhookDeliveriesPurged = await input.purgeGitHubWebhookDeliveries({
+    dryRun,
+  });
+  input.logger.info("Old GitHub webhook deliveries deleted", {
+    dry_run: dryRun,
+    deleted_count: webhookDeliveriesPurged,
   });
   const handOffClosing = await input.syncHandOffClosing({ dryRun, limit });
   input.logger.info("Hand-off closing rules synced", {
@@ -437,10 +449,10 @@ export async function runReconciler(input: {
     reminded,
     inputReturns,
     webSessionsDeleted,
-    envStartsPurged,
     slackInboundPayloadsPurged,
     judgmentBufferPurged,
     slackSourceMarksPurged,
+    slackPostAuthorsPurged,
     channelSummaryHistoryPruned,
     slackMembersPurged,
     handOffClosing,

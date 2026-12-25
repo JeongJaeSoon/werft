@@ -16,6 +16,7 @@ export {
   coAuthorOfLink,
   sessionUrlOf,
 } from "./git-attribution.ts";
+export { levelOfRuntime } from "./launch-record-read.ts";
 export { agentBudgetZeroError } from "./not-runnable.ts";
 export type { SessionOutputSource } from "./output-service.ts";
 export type { SessionFleetReader } from "./ports/session-fleet.ts";
@@ -25,4 +26,4 @@ export {
   type SessionService,
   selfApproval,
 } from "./session-service.ts";
-export { pendingField, viewerFor } from "./session-viewer.ts";
+export { viewerFor, viewerOf } from "./session-viewer.ts";

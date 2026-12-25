@@ -1,0 +1,457 @@
+// What a task's thread hears of a stop made away from it.
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
+import type { PGlite } from "@electric-sql/pglite";
+import { slackNoticeText } from "@werft-ai/contracts";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { eq, sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/pglite";
+import {
+  createPostgresSessionControl,
+  createPostgresTurnInterrupts,
+} from "../index.ts";
+import type { Database } from "../queries.ts";
+import * as schema from "../schema.ts";
+import { sessions, turns } from "../schema.ts";
+import { stopRequesterTurns } from "../sessions/departed-turns.ts";
+import { testWorkerGateway } from "../testing/gateway.ts";
+import { claimedSession } from "../testing/sessions.ts";
+import { testSessionCatalog } from "../testing/spec-pins.ts";
+import { slackOutsideStopNotices } from "./outside-stop-notices.ts";
+import { createPostgresSessionLinkStore } from "./session-links.ts";
+import { readByMembersOnly } from "./session-slack-place.ts";
+import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
+
+let client: PGlite;
+let db: Database;
+let sessionId: string;
+let ownerId: string;
+
+const WORKSPACE = "00000000-0000-4000-8000-000000000471";
+const INSTALLATION = "00000000-0000-4000-8000-000000000472";
+const AGENT = "00000000-0000-4000-8000-000000000473";
+const LINK = "00000000-0000-4000-8000-000000000475";
+const APP = "00000000-0000-4000-8000-000000000476";
+const BINDING = "00000000-0000-4000-8000-000000000477";
+const ACTOR = "00000000-0000-4000-8000-000000000478";
+
+const CATALOG = testSessionCatalog({
+  provider: {
+    kind: "litellm",
+    endpoint: "https://litellm.invalid",
+    auth: {
+      kind: "api_key",
+      value: randomUUID(),
+      ref: { stored: "connection:test-connection" },
+    },
+  },
+  models: ["claude-sonnet-5"],
+  repositories: {
+    "sample-app": {
+      url: "https://example.invalid/app.git",
+      branch: "main",
+      auth: { kind: "github_app", registered: true },
+    },
+  },
+});
+
+beforeEach(async () => {
+  client = await migratedPGlite();
+  db = drizzle(client, { schema }) as unknown as Database;
+  ownerId = randomUUID();
+  const gateway = testWorkerGateway(db, CATALOG);
+  const worker = await claimedSession(db, gateway, { ownerId });
+  await gateway.nextInput(worker.principal, worker.scope);
+  sessionId = worker.sessionId;
+
+  // Only the rows the notice and the outbox read.
+  await client.exec("SET session_replication_role = replica");
+  await client.query(
+    `INSERT INTO users (id, email, display_name)
+     VALUES ($1, 'a@example.invalid', 'Kim <!channel>')`,
+    [ACTOR],
+  );
+  await client.query(
+    `INSERT INTO agents (id, workspace_id, slug, name, managing_team_id)
+     VALUES ($1, $2, 'notes', 'Notes', $3)`,
+    [AGENT, WORKSPACE, randomUUID()],
+  );
+  await client.query(
+    `INSERT INTO slack_apps (id, workspace_id, kind, agent_id, state, app_id,
+       client_id, redirect_url)
+     VALUES ($1, $2, 'agent', $3, 'created', 'A0APP', 'A0APP.c',
+       'https://example.invalid/slack/callback')`,
+    [APP, WORKSPACE, AGENT],
+  );
+  await client.query(
+    `INSERT INTO slack_installations (id, workspace_id, app_id, team_id)
+     VALUES ($1, $2, 'A0APP', 'T1')`,
+    [INSTALLATION, WORKSPACE],
+  );
+  await client.query(
+    `INSERT INTO surface_bindings (id, workspace_id, agent_id, surface,
+       installation_id, external_surface_id, surface_kind, status,
+       external_shared, external_shared_at, mode, ceiling_actions,
+       ceiling_disclosure)
+     VALUES ($1, $2, $3, 'slack', $4, 'C1', 'public_channel', 'ready', false,
+       now(), 'on', '{}', 'full')`,
+    [BINDING, WORKSPACE, AGENT, INSTALLATION],
+  );
+  await client.query(
+    `INSERT INTO slack_channel_member_cache (installation_id, channel_id,
+       member_ids, fetched_at)
+     VALUES ($1, 'C1', ARRAY['U1'], now())`,
+    [INSTALLATION],
+  );
+  await client.query(
+    `INSERT INTO slack_people_kinds (installation_id, slack_user_id, kind,
+       seen_at) VALUES ($1, 'U1', 'member', now())`,
+    [INSTALLATION],
+  );
+  await client.query(
+    `INSERT INTO slack_people_reads (installation_id, read_at)
+     VALUES ($1, now())`,
+    [INSTALLATION],
+  );
+  await client.query(
+    `INSERT INTO session_links (id, workspace_id, owner_id, session_id,
+       installation_id, surface_binding_id, surface_ref, channel_id,
+       thread_id, opened_by_ts, agent_id, release_id, created_at)
+     VALUES ($1, $2, $3, $4, $5, $6, 'C1:900.000100', 'C1', '900.000100',
+       '900.000100', $7, 'rel-1', now() - interval '1 hour')`,
+    [LINK, WORKSPACE, ownerId, sessionId, INSTALLATION, BINDING, AGENT],
+  );
+}, 60_000);
+
+afterEach(async () => {
+  await client.close();
+});
+
+// Only the owner and the person acting are read below the authorization.
+const principal = () =>
+  ({
+    ownerId,
+    actor: { principal: ownerId, userId: ACTOR },
+  }) as unknown as Parameters<
+    ReturnType<typeof createPostgresTurnInterrupts>["interruptAtomic"]
+  >[0]["principal"];
+
+const stopRows = async () =>
+  (
+    (await db.execute(sql`
+      SELECT body ->> 'text' AS text, body ->> 'for_members' AS for_members,
+        channel_id
+      FROM slack_outbox
+      WHERE dedupe_key LIKE 'outside_stop:%' ORDER BY created_at, id`)) as unknown as {
+      rows: { text: string; for_members: string | null; channel_id: string }[];
+    }
+  ).rows;
+
+/** What the thread reads of each, were it sent now. */
+async function told(): Promise<string[]> {
+  const heard: string[] = [];
+  for (const { text, for_members, channel_id } of await stopRows()) {
+    const members = await readByMembersOnly(db, {
+      installationId: INSTALLATION,
+      channelId: channel_id,
+    });
+    heard.push(members ? (for_members ?? text) : text);
+  }
+  return heard;
+}
+
+const said = (
+  message: Parameters<typeof slackNoticeText>[1]["message"],
+  name?: string,
+) =>
+  slackNoticeText("en", { message }).replace("{name}", () => name ?? "{name}");
+const NAME = "Kim &lt;!channel&gt;";
+
+async function control() {
+  const [row] = await db
+    .select({ revision: sessions.revision })
+    .from(sessions)
+    .where(eq(sessions.id, sessionId));
+  return {
+    principal: principal(),
+    sessionId,
+    idempotencyKey: randomUUID(),
+    payloadHash: randomUUID(),
+    expectedRevision: row?.revision ?? -1,
+    reason: "because",
+    now: new Date(),
+  };
+}
+
+const pause = async () =>
+  createPostgresSessionControl(db).pauseAtomic(await control());
+const terminate = async () =>
+  createPostgresSessionControl(db).terminateAtomic(await control());
+const interrupt = (fromThread?: true) =>
+  createPostgresTurnInterrupts(db).interruptAtomic({
+    principal: principal(),
+    sessionId,
+    idempotencyKey: randomUUID(),
+    payloadHash: randomUUID(),
+    targetTurnId: "1",
+    ...(fromThread ? { fromThread } : {}),
+  });
+
+test("a pause is told once, and again only for a later pause", async () => {
+  expect((await pause()).outcome).toBe("accepted");
+  expect((await pause()).outcome).toBe("rejected");
+  expect(await told()).toEqual([said("outsidePausedBy", NAME)]);
+  await db
+    .update(sessions)
+    .set({ admissionState: "active" })
+    .where(eq(sessions.id, sessionId));
+  await pause();
+  expect(await told()).toHaveLength(2);
+});
+
+test("stopping a turn parked for an answer is told", async () => {
+  const [turn] = await db.select({ id: turns.id }).from(turns);
+  await db.update(turns).set({ status: "completed", endedAt: new Date() });
+  await client.query(
+    `INSERT INTO pending_requests (session_id, request_id, turn_id,
+       attempt_id, kind, payload, input_hash, expires_at, parked_at)
+     VALUES ($1, gen_random_uuid(), $2, 'att-1', 'permission', '{}', 'h',
+       now() + interval '1 hour', now())`,
+    [sessionId, turn?.id],
+  );
+  expect((await interrupt()).outcome).toBe("accepted");
+  expect(await told()).toEqual([said("outsideInterruptedBy", NAME)]);
+});
+
+test("a person's pause of a task waiting for an answer is told", async () => {
+  await db
+    .update(sessions)
+    .set({ admissionState: "paused", pauseReason: "awaiting_input" })
+    .where(eq(sessions.id, sessionId));
+  expect((await pause()).outcome).toBe("accepted");
+  expect(await told()).toEqual([said("outsidePausedBy", NAME)]);
+});
+
+test("closing what was already told as ended says nothing, until it works again", async () => {
+  const again = () =>
+    db
+      .update(sessions)
+      .set({ admissionState: "active" })
+      .where(eq(sessions.id, sessionId));
+  expect((await terminate()).outcome).toBe("accepted");
+  await again();
+  expect((await terminate()).outcome).toBe("accepted");
+  expect(await told()).toEqual([said("outsideEndedBy", NAME)]);
+
+  await client.query(
+    `INSERT INTO turns (session_id, sequence, message, status)
+     VALUES ($1, 2, 'again', 'queued')`,
+    [sessionId],
+  );
+  await again();
+  expect((await terminate()).outcome).toBe("accepted");
+  expect(await told()).toHaveLength(2);
+});
+
+test.each([
+  ["pending", 1],
+  ["sending", 1],
+  ["sent", 1],
+  ["uncertain", 1],
+  ["voided_by_delete", 1],
+  ["failed", 2],
+])(
+  "ending again after an ended line left %s leaves %i line(s)",
+  async (status, lines) => {
+    expect((await terminate()).outcome).toBe("accepted");
+    // A row being sent is held under a claim.
+    await client.query(
+      `UPDATE slack_outbox SET status = $1,
+       claim_token = CASE WHEN $1 = 'sending' THEN gen_random_uuid() END,
+       lease_expires_at = CASE WHEN $1 = 'sending' THEN now() END`,
+      [status],
+    );
+    await db
+      .update(sessions)
+      .set({ admissionState: "active" })
+      .where(eq(sessions.id, sessionId));
+    expect((await terminate()).outcome).toBe("accepted");
+    expect(await told()).toHaveLength(lines);
+  },
+);
+
+test("a terminate is told as ended, and one of a session already stopping is not", async () => {
+  await terminate();
+  await terminate();
+  expect(await told()).toEqual([said("outsideEndedBy", NAME)]);
+});
+
+test("a close is told as ended", async () => {
+  await db.update(turns).set({ status: "completed", endedAt: new Date() });
+  await db
+    .update(sessions)
+    .set({
+      admissionState: "paused",
+      executionId: null,
+      podId: null,
+      checkpointRevision: 0,
+    })
+    .where(eq(sessions.id, sessionId));
+  const result = await createPostgresSessionControl(db).closeAtomic(
+    await control(),
+  );
+  expect(result.outcome).toBe("accepted");
+  expect(await told()).toEqual([said("outsideEndedBy", NAME)]);
+});
+
+test("a turn stopped away from the thread is told, with what to do next", async () => {
+  await interrupt();
+  await interrupt();
+  expect(await told()).toEqual([said("outsideInterruptedBy", NAME)]);
+});
+
+test("a turn stopped while a message waits asks for nothing", async () => {
+  await client.query(
+    `INSERT INTO turns (session_id, sequence, message, status)
+     VALUES ($1, 2, 'next', 'queued')`,
+    [sessionId],
+  );
+  await interrupt();
+  expect(await told()).toEqual([said("outsideInterruptedNextBy", NAME)]);
+});
+
+test("nothing is told where no turn ran, or where the thread asked", async () => {
+  await interrupt(true);
+  expect(await told()).toEqual([]);
+  await db.update(turns).set({ status: "completed", endedAt: new Date() });
+  expect((await interrupt()).outcome).toBe("accepted");
+  expect(await told()).toEqual([]);
+});
+
+for (const [place, change] of [
+  [
+    "a channel shared with another organization",
+    "UPDATE surface_bindings SET external_shared = true",
+  ],
+  [
+    "a channel whose sharing is unknown",
+    "UPDATE surface_bindings SET external_shared_at = NULL",
+  ],
+  [
+    "a channel whose members were never read",
+    "DELETE FROM slack_channel_member_cache",
+  ],
+  [
+    "a channel whose member list was voided before any read",
+    "UPDATE slack_channel_member_cache SET member_ids = '{}', fetched_at = NULL, invalidated_at = now()",
+  ],
+  [
+    "a channel somebody just joined, its list voided and not yet read again",
+    "UPDATE slack_channel_member_cache SET member_ids = '{}', invalidated_at = now()",
+  ],
+  [
+    "a channel with a person of no known kind",
+    "DELETE FROM slack_people_kinds",
+  ],
+  ["a channel with a guest", "UPDATE slack_people_kinds SET kind = 'guest'"],
+  [
+    "a channel whose member list has grown old",
+    "UPDATE slack_channel_member_cache SET fetched_at = now() - interval '6 minutes'",
+  ],
+  [
+    "a workspace whose people were read too long ago",
+    "UPDATE slack_people_reads SET read_at = now() - interval '61 minutes'",
+  ],
+  [
+    "a workspace whose people were never read",
+    "DELETE FROM slack_people_reads",
+  ],
+  [
+    "a channel no longer connected",
+    "UPDATE surface_bindings SET status = 'revoked', revoked_at = now()",
+  ],
+] as const) {
+  test(`no name is said in ${place}`, async () => {
+    await client.exec(change);
+    await pause();
+    expect(await told()).toEqual([said("outsidePaused")]);
+  });
+}
+
+test("a channel's row has the name in its line for members, and no such line where a guest or another company's person asked", async () => {
+  await pause();
+  expect(await stopRows()).toEqual([
+    {
+      text: said("outsidePaused"),
+      for_members: said("outsidePausedBy", NAME),
+      channel_id: "C1",
+    },
+  ]);
+  for (const kind of ["guest", "external"]) {
+    await db.execute(sql`DELETE FROM slack_outbox`);
+    await db
+      .update(sessions)
+      .set({ admissionState: "active" })
+      .where(eq(sessions.id, sessionId));
+    await db.execute(sql`
+      UPDATE turns SET requester_auth = ${JSON.stringify({ slack_user_kind: kind })}::jsonb`);
+    await pause();
+    expect(await stopRows()).toEqual([
+      { text: said("outsidePaused"), for_members: null, channel_id: "C1" },
+    ]);
+  }
+});
+
+test("a direct message says the name with nobody to ask about", async () => {
+  await client.exec(
+    `UPDATE surface_bindings SET surface_kind = 'dm', external_surface_id = NULL;
+     UPDATE session_links SET channel_id = 'D1'`,
+  );
+  await pause();
+  expect(await stopRows()).toEqual([
+    {
+      text: said("outsidePausedBy", NAME),
+      for_members: null,
+      channel_id: "D1",
+    },
+  ]);
+});
+
+test("a turn stopped for a disabled member says neither who nor why", async () => {
+  await db.update(turns).set({ requesterKind: "user", requesterId: ACTOR });
+  await db.transaction((tx) =>
+    stopRequesterTurns(
+      tx as unknown as Database,
+      {
+        userId: ACTOR,
+        workspaceId: null,
+        principal: {},
+        actor: null,
+      },
+      {
+        continuedSources: async () => null,
+        notices: {} as never,
+        queuedInputCancelled: async () => {},
+        ...slackOutsideStopNotices,
+      },
+    ),
+  );
+  expect(await told()).toEqual([said("outsideStopped")]);
+});
+
+test("a muted thread is told too", async () => {
+  await createPostgresSessionLinkStore(db).setMuted(
+    { id: LINK, sessionId },
+    true,
+  );
+  await pause();
+  const store = createPostgresSlackOutboxStore(db);
+  const going: string[] = [];
+  for (const claim of await store.claim({ limit: 20, leaseMs: 30_000 })) {
+    const begun = await store.beginSend(claim);
+    if (begun !== false && begun !== "rate_limited") {
+      going.push(claim.body.text);
+    }
+  }
+  expect(going).toEqual([said("outsidePaused")]);
+});

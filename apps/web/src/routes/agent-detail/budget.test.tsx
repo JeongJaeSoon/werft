@@ -43,6 +43,8 @@ function usageOf(
     converted?: number;
     reserved?: number;
     zone?: string;
+    /** Absent as from an API older than the field. */
+    inWorkspace?: boolean;
   } = {},
 ): AgentBudgetUsage {
   const { billed = 0, converted = 0, reserved = 0 } = figures;
@@ -56,6 +58,9 @@ function usageOf(
       spent,
       billed,
       converted,
+      ...(figures.inWorkspace === undefined
+        ? {}
+        : { converted_in_workspace: figures.inWorkspace }),
       reserved,
       agent_stopped: spent + reserved >= of * 0.8,
       stopped: spent + reserved >= of,
@@ -287,31 +292,43 @@ describe("에이전트 월 예산", () => {
     ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
 
-  test("환산한 비용이 있을 때만 청구된 비용과 나눠 보이고 무엇인지 설명한다", async () => {
+  test("워크스페이스에 환산한 비용이 있으면 이 에이전트에 없어도 청구된 비용과 나눠 보이고 무엇인지 설명한다", async () => {
     const limit = { cost_usd: 100 };
-    renderAt(
-      CARD,
-      budgetServer({
-        limit,
-        usage: usageOf(limit, { billed: 12, converted: 30 }),
-      }).routes,
-    );
-    const split = await section();
-    expect(split.textContent).toContain("$42.00 / $100.00");
-    expect(split.textContent).toContain(
-      "청구된 비용 $12.00 · 환산한 비용 $30.00",
-    );
-    expect(split.textContent).toContain(CONVERTED_NOTE);
-    cleanup();
-
-    renderAt(
-      CARD,
-      budgetServer({ limit, usage: usageOf(limit, { billed: 12 }) }).routes,
-    );
-    const plain = await section();
-    expect(plain.textContent).toContain("$12.00 / $100.00");
-    expect(plain.textContent).not.toContain("청구된 비용");
-    expect(plain.textContent).not.toContain(CONVERTED_NOTE);
+    for (const [figures, spent, split] of [
+      [
+        { billed: 12, converted: 30, inWorkspace: true },
+        "$42.00",
+        "청구된 비용 $12.00 · 환산한 비용 $30.00",
+      ],
+      [
+        { billed: 12, inWorkspace: true },
+        "$12.00",
+        "청구된 비용 $12.00 · 환산한 비용 $0.00",
+      ],
+      [{ billed: 12, inWorkspace: false }, "$12.00", null],
+      // An older API does not say, so this agent's own cost decides.
+      [
+        { billed: 12, converted: 30 },
+        "$42.00",
+        "청구된 비용 $12.00 · 환산한 비용 $30.00",
+      ],
+      [{ billed: 12 }, "$12.00", null],
+    ] as const) {
+      renderAt(
+        CARD,
+        budgetServer({ limit, usage: usageOf(limit, figures) }).routes,
+      );
+      const { textContent } = await section();
+      expect(textContent).toContain(`${spent} / $100.00`);
+      if (split === null) {
+        expect(textContent).not.toContain("청구된 비용");
+        expect(textContent).not.toContain(CONVERTED_NOTE);
+      } else {
+        expect(textContent).toContain(split);
+        expect(textContent).toContain(CONVERTED_NOTE);
+      }
+      cleanup();
+    }
   });
 
   test("모델에 단가가 없으면 예산에서 빠지지 않는다고 세 언어로 말하고, 단가를 적는 곳은 어드민에게만 연다", async () => {
@@ -363,6 +380,81 @@ describe("에이전트 월 예산", () => {
     expect(within(box).queryByRole("button", { name: "저장" }) === null).toBe(
       true,
     );
+  });
+
+  test("[저장]은 구역 제목 줄에 있고, 저장하지 않은 변경이 있는지는 글로 말하지 않으며, 칸에서 Enter로도 저장한다", async () => {
+    const user = await setupUser();
+    const { api } = renderAt(
+      CARD,
+      budgetServer({ limit: { cost_usd: 100 } }).routes,
+    );
+    const box = await section();
+    const save = await within(box).findByRole("button", { name: "저장" });
+    const title = within(box).getByRole("heading", { name: "월 예산" });
+    expect(title.parentElement?.parentElement?.contains(save)).toBe(true);
+    expect(save.getAttribute("aria-disabled")).toBe("true");
+    expect(box.textContent).not.toContain("저장하지 않은");
+    await user.clear(amountField(box));
+    await user.type(amountField(box), "120");
+    expect(save.getAttribute("aria-disabled")).toBeNull();
+    expect(box.textContent).not.toContain("저장하지 않은");
+    await user.keyboard("{Enter}");
+    await said(box, "notice");
+    expect(budgetCalls(api, "PUT").map((call) => call.body)).toEqual([
+      { cost_usd: 120, expected_revision: "1" },
+    ]);
+  });
+
+  test("설정 탭의 목차는 구역을 화면의 차례로 잇고, 누르면 그 구역으로 가며, 볼 수 없는 구역은 빠진다", async () => {
+    const all = [
+      "기본",
+      "에이전트 지침",
+      "스킬",
+      "Docker",
+      "패키지 레지스트리",
+      "변경 이력",
+      "월 예산",
+      "위험 구역",
+    ];
+    for (const [server, shown] of [
+      [budgetServer(), all],
+      [
+        budgetServer({
+          who: memberMe(),
+          read: () => apiError(403, "FORBIDDEN", "Forbidden"),
+        }),
+        all.filter((name) => name !== "월 예산"),
+      ],
+    ] as const) {
+      renderAt(CARD, server.routes);
+      const nav = await screen.findByRole("navigation", {
+        name: "이 쪽의 구역",
+      });
+      const links = () =>
+        within(nav).getAllByRole("link") as HTMLAnchorElement[];
+      await waitFor(() =>
+        expect(links().map((link) => link.textContent)).toEqual([...shown]),
+      );
+      const targets = links().map((link) =>
+        document.getElementById(link.getAttribute("href")?.slice(1) ?? ""),
+      );
+      expect(targets.map((target) => target?.tabIndex)).toEqual(
+        shown.map(() => -1),
+      );
+      for (const [at, target] of targets.entries())
+        expect(
+          at === 0 ||
+            Boolean(
+              targets[at - 1]?.compareDocumentPosition(target as Node) ===
+                Node.DOCUMENT_POSITION_FOLLOWING,
+            ),
+          shown[at],
+        ).toBe(true);
+      const user = await setupUser();
+      await user.click(within(nav).getByRole("link", { name: "Docker" }));
+      expect(document.activeElement?.id).toBe("set-docker");
+      cleanup();
+    }
   });
 
   test("읽기가 403인 사람에게는 절을 그리지 않는다", async () => {
@@ -608,7 +700,7 @@ describe("예산 0인 에이전트의 화면", () => {
 
 describe("개요의 비용 칸", () => {
   const agentUsage = () => {
-    const { since, until } = usagePeriod(7);
+    const { since, until } = usagePeriod(30);
     return {
       scope: "agent",
       session_count: 3,
@@ -641,11 +733,7 @@ describe("개요의 비용 칸", () => {
       "GET /v1/usage/summary": () => json(200, agentUsage()),
     });
     const note = await costNote();
-    await waitFor(() =>
-      expect(note()).toBe(
-        "제공업체 청구액과 다를 수 있음 · 이번 달 예산의 81%",
-      ),
-    );
+    await waitFor(() => expect(note()).toBe("세션 3개 · 이번 달 예산의 81%"));
     cleanup();
 
     const { api } = renderAt(`/agents/${AGENT_ID}`, {
@@ -654,6 +742,6 @@ describe("개요의 비용 칸", () => {
     });
     const plain = await costNote();
     await waitFor(() => expect(budgetCalls(api, "GET").length).toBe(1));
-    await waitFor(() => expect(plain()).toBe("제공업체 청구액과 다를 수 있음"));
+    await waitFor(() => expect(plain()).toBe("세션 3개"));
   });
 });

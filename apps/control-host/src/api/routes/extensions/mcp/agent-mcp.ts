@@ -1,13 +1,21 @@
 import {
   agentIdParamsSchema,
+  agentMcpConnectionResponseSchema,
   agentWorkspaceMcpServerListSchema,
   agentWorkspaceMcpToolsParamsSchema,
+  completeWorkspaceMcpOAuthRequestSchema,
+  disconnectAgentMcpConnectionResponseSchema,
   putAgentWorkspaceMcpServersRequestSchema,
   putAgentWorkspaceMcpServersResponseSchema,
   putAgentWorkspaceMcpToolsRequestSchema,
   putAgentWorkspaceMcpToolsResponseSchema,
+  putWorkspaceMcpBearerTokenRequestSchema,
+  startWorkspaceMcpOAuthResponseSchema,
 } from "@werft-ai/contracts";
-import type { AgentWorkspaceMcpService } from "@werft-ai/platform";
+import type {
+  AgentWorkspaceMcpService,
+  WorkspaceMcpService,
+} from "@werft-ai/platform";
 import {
   type ApiRouter,
   apiRoute,
@@ -19,6 +27,13 @@ import { requireParams } from "../../errors.ts";
 export function registerAgentWorkspaceMcpRoutes(
   router: ApiRouter,
   service: AgentWorkspaceMcpService,
+  connections: Pick<
+    WorkspaceMcpService,
+    | "putAgentBearerToken"
+    | "startAgentOAuth"
+    | "completeAgentOAuth"
+    | "disconnectAgent"
+  >,
 ) {
   apiRoute(router, "listAgentWorkspaceMcpServers", async (context) => {
     const params = requireParams(context, agentIdParamsSchema);
@@ -58,5 +73,70 @@ export function registerAgentWorkspaceMcpRoutes(
         body,
       ),
     );
+  });
+
+  // The agent's own connection is written with the workspace server's steps;
+  // the answer is the agent's tab as it reads after.
+  apiRoute(router, "putAgentMcpToken", async (context) => {
+    const params = requireParams(context, agentWorkspaceMcpToolsParamsSchema);
+    const body = await parseJsonBody(
+      context,
+      putWorkspaceMcpBearerTokenRequestSchema,
+    );
+    const caller = context.get("caller");
+    await connections.putAgentBearerToken(
+      caller,
+      params.id,
+      params.server_id,
+      body,
+    );
+    return jsonWithSchema(context, agentMcpConnectionResponseSchema, {
+      servers: await service.list(caller, params.id),
+    });
+  });
+
+  apiRoute(router, "startAgentMcpOAuth", async (context) => {
+    const params = requireParams(context, agentWorkspaceMcpToolsParamsSchema);
+    return jsonWithSchema(
+      context,
+      startWorkspaceMcpOAuthResponseSchema,
+      await connections.startAgentOAuth(
+        context.get("caller"),
+        params.id,
+        params.server_id,
+      ),
+    );
+  });
+
+  apiRoute(router, "completeAgentMcpOAuth", async (context) => {
+    const params = requireParams(context, agentWorkspaceMcpToolsParamsSchema);
+    const body = await parseJsonBody(
+      context,
+      completeWorkspaceMcpOAuthRequestSchema,
+    );
+    const caller = context.get("caller");
+    await connections.completeAgentOAuth(
+      caller,
+      params.id,
+      params.server_id,
+      body,
+    );
+    return jsonWithSchema(context, agentMcpConnectionResponseSchema, {
+      servers: await service.list(caller, params.id),
+    });
+  });
+
+  apiRoute(router, "disconnectAgentMcp", async (context) => {
+    const params = requireParams(context, agentWorkspaceMcpToolsParamsSchema);
+    const caller = context.get("caller");
+    const revoked = await connections.disconnectAgent(
+      caller,
+      params.id,
+      params.server_id,
+    );
+    return jsonWithSchema(context, disconnectAgentMcpConnectionResponseSchema, {
+      servers: await service.list(caller, params.id),
+      revoked,
+    });
   });
 }

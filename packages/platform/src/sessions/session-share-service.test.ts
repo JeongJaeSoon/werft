@@ -11,8 +11,38 @@ import {
 import type { SessionShareStore } from "./ports/session-share-store.ts";
 import {
   createSessionShareService,
-  startShareOf,
+  startShareOf as startShareBy,
 } from "./session-share-service.ts";
+
+test("getShare passes on the audience the store read, and adds none it did not", async () => {
+  const read = (audience: { audience?: "agent_users" }) =>
+    createSessionShareService({
+      authorization: {
+        authorize: async () => ({ outcome: "allow" }),
+      } as unknown as AuthorizationPolicy,
+      store: {
+        get: async () => ({ updatedAt: null, ...audience }),
+      } as unknown as SessionShareStore,
+    }).getShare(
+      callerFor(
+        {
+          kind: "user",
+          id: crypto.randomUUID(),
+          workspace_id: crypto.randomUUID(),
+          role: "member",
+          scopes: [...scopesForRole("member")],
+        },
+        { kind: "web" },
+        crypto.randomUUID(),
+      ),
+      crypto.randomUUID(),
+    );
+
+  expect((await read({ audience: "agent_users" })).audience).toBe(
+    "agent_users",
+  );
+  expect("audience" in (await read({}))).toBe(false);
+});
 
 describe("setShare: a private session is not widened", () => {
   const workspace = crypto.randomUUID();
@@ -32,25 +62,31 @@ describe("setShare: a private session is not widened", () => {
     authorize: async () => ({ outcome: "allow" }),
   } as unknown as AuthorizationPolicy;
 
-  test("the store's private_fixed is a 409 with reason_code private_session", async () => {
-    const service = createSessionShareService({
-      authorization: allowAll,
-      store: {
-        set: async () => ({ outcome: "private_fixed" }),
-      } as unknown as SessionShareStore,
-    });
-    const refused = await service
-      .setShare(caller, crypto.randomUUID(), { scope: "workspace" })
-      .then(
-        () => null,
-        (error: unknown) => error,
-      );
-    expect(refused).toBeInstanceOf(SessionServiceError);
-    expect(refused).toMatchObject({
-      code: "REVISION_CONFLICT",
-      details: { reason_code: "private_session" },
-    });
-  });
+  test.each([
+    ["private_fixed", "workspace", "private_session"],
+    ["no_starter", "private", "session_without_starter"],
+  ] as const)(
+    "the store's %s is a 409 with its reason_code",
+    async (outcome, scope, reason_code) => {
+      const service = createSessionShareService({
+        authorization: allowAll,
+        store: {
+          set: async () => ({ outcome }),
+        } as unknown as SessionShareStore,
+      });
+      const refused = await service
+        .setShare(caller, crypto.randomUUID(), { scope })
+        .then(
+          () => null,
+          (error: unknown) => error,
+        );
+      expect(refused).toBeInstanceOf(SessionServiceError);
+      expect(refused).toMatchObject({
+        code: "REVISION_CONFLICT",
+        details: { reason_code },
+      });
+    },
+  );
 });
 
 describe("listAuditTargets: the primary owner's alone", () => {
@@ -60,23 +96,31 @@ describe("listAuditTargets: the primary owner's alone", () => {
     const person = crypto.randomUUID();
     const recorded: string[] = [];
     const read: unknown[] = [];
+    const usable = crypto.randomUUID();
     const service = createSessionShareService({
-      authorization: createAuthorizationPolicy({
-        identity: {
-          reread: async ({ principal }) => ({
-            status: "ok",
-            principal,
-            ...(principal.id === primary && { primaryOwner: true as const }),
-          }),
-        },
-        decisions: {
-          async record({ request, decision }) {
-            recorded.push(
-              `${request.subject.principal?.kind} ${decision.outcome} ${request.resource.kind} ${request.resource.id}`,
-            );
+      authorization: {
+        privateChannelsOf: async () => ({
+          conversationIds: [crypto.randomUUID()],
+          agentIds: [usable],
+          pending: false,
+        }),
+        authorize: createAuthorizationPolicy({
+          identity: {
+            reread: async ({ principal }) => ({
+              status: "ok",
+              principal,
+              ...(principal.id === primary && { primaryOwner: true as const }),
+            }),
           },
-        },
-      }),
+          decisions: {
+            async record({ request, decision }) {
+              recorded.push(
+                `${request.subject.principal?.kind} ${decision.outcome} ${request.resource.kind} ${request.resource.id}`,
+              );
+            },
+          },
+        }).authorize,
+      },
       store: {
         auditTargets: async (input: unknown) => {
           read.push(input);
@@ -126,14 +170,53 @@ describe("listAuditTargets: the primary owner's alone", () => {
     ]);
 
     await service.listAuditTargets(caller("admin", primary), query);
+    // Told what the reader may use, and no private channel they are in.
     expect(read).toMatchObject([
-      { ownerId: workspace, workspaceId: workspace, userId: person },
+      {
+        ownerId: workspace,
+        workspaceId: workspace,
+        userId: person,
+        viewer: {
+          userId: primary,
+          agentIds: [usable],
+          privateChannels: [],
+        },
+      },
     ]);
     expect(recorded.at(-1)).toBe(`user allow ${looked}`);
   });
 });
 
 describe("startShareOf: how a new session starts shared", () => {
+  const startShareOf = (
+    input: Parameters<typeof startShareBy>[0],
+    signedInPerson: boolean,
+  ) => startShareBy(input, signedInPerson, crypto.randomUUID());
+
+  test("private is a person's to choose: where none starts the session it is a 400 with a reason", () => {
+    const byNobody = (input: Parameters<typeof startShareBy>[0]) =>
+      startShareBy(input, false, null);
+    let refused: unknown;
+    try {
+      byNobody({ body: { share_scope: "private" } });
+    } catch (error) {
+      refused = error;
+    }
+    expect(refused).toBeInstanceOf(SessionServiceError);
+    expect(refused).toMatchObject({
+      code: "BAD_REQUEST",
+      details: { reason_code: "session_without_starter" },
+    });
+    expect(byNobody({ body: { share_scope: "workspace" } })).toEqual({});
+    expect(byNobody({ body: {} })).toEqual({});
+    // A place's own scope is no one's choice.
+    for (const shareScope of ["private", "private_channel"] as const) {
+      expect(
+        byNobody({ shareScope, body: { share_scope: "private" } }),
+      ).toEqual({ shareScope });
+    }
+  });
+
   test("a person signed in to the console has the choice sent remembered, private or workspace", () => {
     expect(startShareOf({ body: { share_scope: "private" } }, true)).toEqual({
       shareScope: "private",

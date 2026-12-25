@@ -116,6 +116,62 @@ describe("PUT /v1/agents/{id}/slack-bindings", () => {
     });
   });
 
+  test("the agent account switch reaches the service as sent, off for the DM too, and the reply names it", async () => {
+    const asked: unknown[] = [];
+    const api = app({
+      putSlackBinding: async (_caller, _agentId, request) => {
+        asked.push(request.agent_account);
+        return {
+          slack_binding: {
+            ...VIEW,
+            agent_account: request.agent_account ?? false,
+          },
+          receipt_id: RECEIPT,
+          dropped_buffered: 0,
+        };
+      },
+    });
+    const on = await put(api, { ...BODY, agent_account: true });
+    expect(on.status).toBe(200);
+    expect(
+      putSlackBindingResponseSchema.parse(await on.json()).slack_binding
+        .agent_account,
+    ).toBe(true);
+    const dmOff = await put(api, {
+      channel_id: null,
+      channel_kind: "dm",
+      mode: "on",
+      agent_account: false,
+    });
+    expect(dmOff.status).toBe(200);
+    expect(asked).toEqual([true, false]);
+  });
+
+  test("turning the agent account on in a shared channel, or one with a guest, answers 400 with its reason code", async () => {
+    for (const reason_code of [
+      "agent_account_external_shared",
+      "sharing_unknown",
+      "guest_in_channel",
+      "guest_unknown",
+    ]) {
+      const response = await put(
+        app({
+          putSlackBinding: async () => {
+            throw new SessionServiceError("BAD_REQUEST", "공유", undefined, {
+              reason_code,
+            });
+          },
+        }),
+        { ...BODY, agent_account: true },
+      );
+      expect(response.status).toBe(400);
+      expect(await errorOf(response)).toMatchObject({
+        code: "BAD_REQUEST",
+        details: { reason_code },
+      });
+    }
+  });
+
   test("a malformed body, agent id or oversized body never reaches the service", async () => {
     const untouched = app({});
     for (const body of [
@@ -129,6 +185,8 @@ describe("PUT /v1/agents/{id}/slack-bindings", () => {
         ceiling: { actions: ["session.recover"], disclosure: "full" },
       },
       { ...BODY, name: "#ops" },
+      { channel_id: null, channel_kind: "dm", mode: "on", agent_account: true },
+      { ...BODY, agent_account: "on" },
     ]) {
       expect((await put(untouched, body)).status).toBe(400);
     }
@@ -171,6 +229,107 @@ describe("PUT /v1/agents/{id}/slack-bindings", () => {
       });
     }
     expect((await put(app({ putSlackBinding: outage }), BODY)).status).toBe(
+      503,
+    );
+  });
+});
+
+describe("PATCH /v1/agents/{id}/slack-bindings", () => {
+  const patch = (api: ReturnType<typeof app>, body: unknown, agent = AGENT) =>
+    api.request(`/v1/agents/${agent}/slack-bindings`, {
+      method: "PATCH",
+      headers: owner,
+      body: JSON.stringify(body),
+    });
+
+  test("the service gets only what the body names, with nothing filled in", async () => {
+    const asked: unknown[] = [];
+    const api = app({
+      patchSlackBinding: async (_caller, agentId, request) => {
+        asked.push({ agentId, request });
+        return { slack_binding: VIEW, receipt_id: RECEIPT };
+      },
+    });
+    const bodies = [
+      { channel_id: "C0OPS", listen: "mention" },
+      { channel_id: "C0OPS", report_mode: null },
+      { channel_id: "C0OPS", agent_account: false },
+      { channel_id: "C0OPS", home: true },
+      { channel_id: "C0OPS", mode: "on", reason: "checked" },
+    ];
+    for (const body of bodies) {
+      const response = await patch(api, body);
+      expect(response.status).toBe(200);
+      expect(
+        putSlackBindingResponseSchema.parse(await response.json()),
+      ).toEqual({ slack_binding: VIEW, receipt_id: RECEIPT });
+    }
+    expect(asked).toEqual(
+      bodies.map((request) => ({ agentId: AGENT, request })),
+    );
+  });
+
+  test("a body that changes nothing, names no channel or names the ceiling never reaches the service", async () => {
+    const untouched = app({});
+    for (const body of [
+      { channel_id: "C0OPS" },
+      { channel_id: "C0OPS", reason: "checked" },
+      { channel_id: null, mode: "on" },
+      { mode: "on" },
+      { channel_id: "C0OPS", mode: "all" },
+      {
+        channel_id: "C0OPS",
+        ceiling: { actions: ["session.read"], disclosure: "full" },
+      },
+    ]) {
+      expect((await patch(untouched, body)).status).toBe(400);
+    }
+    expect(
+      (
+        await patch(
+          untouched,
+          { channel_id: "C0OPS", mode: "on" },
+          "not-an-agent",
+        )
+      ).status,
+    ).toBe(404);
+    expect(
+      (
+        await patch(untouched, {
+          channel_id: "C0OPS",
+          mode: "on",
+          pad: "x".repeat(REQUEST_BODY_MAX_BYTES),
+        })
+      ).status,
+    ).toBe(413);
+  });
+
+  test("each refusal keeps its code and status", async () => {
+    const cases: [SessionServiceError, number][] = [
+      [
+        new SessionServiceError("FORBIDDEN", "no", undefined, {
+          reason_code: "role",
+        }),
+        403,
+      ],
+      [new SessionServiceError("NOT_FOUND", "Resource not found"), 404],
+      [new SessionServiceError("SLACK_NOT_INSTALLED", "연결"), 409],
+      [new SessionServiceError("REVISION_CONFLICT", "동시에"), 409],
+    ];
+    const body = { channel_id: "C0OPS", listen: "mention" };
+    for (const [error, status] of cases) {
+      const response = await patch(
+        app({
+          patchSlackBinding: async () => {
+            throw error;
+          },
+        }),
+        body,
+      );
+      expect(response.status).toBe(status);
+      expect(await errorOf(response)).toMatchObject({ code: error.code });
+    }
+    expect((await patch(app({ patchSlackBinding: outage }), body)).status).toBe(
       503,
     );
   });

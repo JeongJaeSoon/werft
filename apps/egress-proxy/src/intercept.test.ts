@@ -10,6 +10,7 @@ import { createHash, X509Certificate } from "node:crypto";
 import net from "node:net";
 import tls from "node:tls";
 import type { AccessCounts, AccessKey } from "./access-report.ts";
+import { createConnectionRequests } from "./connection-request.ts";
 import {
   addressKeys,
   addressMemory,
@@ -30,6 +31,7 @@ import {
   type EgressProxyServer,
   startEgressProxy,
 } from "./proxy.ts";
+import { startRequestEnds } from "./request-ends.ts";
 import { testAuthority } from "./test-support/test-authority.ts";
 
 /** Every line the proxy under test wrote, as one text each. */
@@ -94,7 +96,19 @@ const authority = {
   rules: {} as Record<string, unknown[]>,
   leaf: null as (() => Served) | null,
   leafAsked: [] as string[],
+  ends: [] as Array<Record<string, unknown> & Record<string, number>>,
+  /** The key headers of each host an API connection is on for. */
+  connections: {} as Record<string, string[]>,
+  /** The answer to a request on such a connection, and what each asked. */
+  swap: (): Served | Promise<Served> => ({ status: 503 }),
+  asked: [] as Array<Record<string, unknown>>,
+  /** The features of each question about a destination. */
+  features: [] as string[][],
 };
+
+/** The key the fake authorizer hands out; no service's shape. */
+const realKey = `not-a-real-key-${crypto.randomUUID()}`;
+const upstreamHeaders: Headers[] = [];
 
 let authorizer: ReturnType<typeof Bun.serve>;
 let upstream: ReturnType<typeof Bun.serve>;
@@ -152,6 +166,11 @@ const startProxy = (
       token: crypto.randomUUID(),
       logger: recording,
     }),
+    connectionRequests: createConnectionRequests({
+      authorizerUrl: `http://127.0.0.1:${authorizer.port}`,
+      token: crypto.randomUUID(),
+      logger: recording,
+    }),
     forwardAllow: createForwardAllow({
       authorizerUrl: `http://127.0.0.1:${authorizer.port}`,
       token: crypto.randomUUID(),
@@ -181,6 +200,7 @@ beforeAll(async () => {
       const body = (await request.json().catch(() => null)) as {
         host?: string;
         public_key?: string;
+        features?: string[];
       } | null;
       const host = body?.host ?? "";
       if (path === "/leaf") {
@@ -198,17 +218,33 @@ beforeAll(async () => {
           not_after: new X509Certificate(leaf).validToDate.toISOString(),
         });
       }
+      if (path === "/egress-request-ends") {
+        authority.ends.push(
+          ...(body as unknown as { ends: typeof authority.ends }).ends,
+        );
+        return new Response(null, { status: 204 });
+      }
+      if (path === "/connection-request") {
+        authority.asked.push(body as Record<string, unknown>);
+        const served = await authority.swap();
+        return Response.json(served.body ?? {}, { status: served.status });
+      }
       if (path !== "/forward") return new Response(null, { status: 404 });
       if (!(host in names) || host === "unlisted.example.com") {
         return Response.json({ decision: "deny", reason: "not_listed" });
       }
       const rules = authority.rules[host];
+      authority.features.push(body?.features ?? []);
       return Response.json({
         decision: "allow",
         network: "public",
         deny: ["db.internal"],
         credential_hosts: [],
         ...(rules === undefined ? {} : { rules }),
+        ...(authority.connections[host] !== undefined &&
+        body?.features?.includes("api-connections")
+          ? { connection: { headers: authority.connections[host] } }
+          : {}),
       });
     },
   });
@@ -220,7 +256,31 @@ beforeAll(async () => {
       const url = new URL(request.url);
       received.push(`${request.method} ${url.pathname}${url.search}`);
       receivedHosts.push(request.headers.get("host") ?? "");
+      upstreamHeaders.push(new Headers(request.headers));
       if (server.upgrade(request, { data: undefined })) return undefined;
+      const sent = request.headers.get("authorization") ?? "";
+      if (url.pathname === "/echo-header") {
+        return new Response("ok", { headers: { "x-you-sent": sent } });
+      }
+      if (url.pathname === "/echo-body") {
+        // The key arrives in two chunks of a chunked answer.
+        const text = new TextEncoder().encode(`you sent ${sent}`);
+        return new Response(
+          new ReadableStream({
+            async start(controller) {
+              controller.enqueue(text.slice(0, 24));
+              await Bun.sleep(20);
+              controller.enqueue(text.slice(24));
+              controller.close();
+            },
+          }),
+        );
+      }
+      if (url.pathname === "/compressed") {
+        return new Response(Bun.gzipSync(sent), {
+          headers: { "content-encoding": "gzip" },
+        });
+      }
       // Said aloud, as the proxy keeps an upstream connection only then.
       return new Response("ok", { headers: { connection: "keep-alive" } });
     },
@@ -242,6 +302,18 @@ beforeEach(() => {
   };
   authority.leaf = null;
   authority.leafAsked.length = 0;
+  authority.connections = {};
+  authority.swap = () => ({
+    status: 200,
+    body: {
+      decision: "allow",
+      headers: { authorization: `Bearer ${realKey}` },
+    },
+  });
+  authority.asked.length = 0;
+  authority.ends.length = 0;
+  authority.features.length = 0;
+  upstreamHeaders.length = 0;
   dialled.length = 0;
   dialledTls.length = 0;
   reported.length = 0;
@@ -356,7 +428,472 @@ const refusal = (message: string) => {
   return `HTTP/1.1 403 Forbidden\r\ncontent-type: text/plain; charset=utf-8\r\ncontent-length: ${body.length}\r\nconnection: close\r\n\r\n${body}`;
 };
 
+describe("a tunnel to an API connection's address", () => {
+  beforeEach(() => {
+    // No entry narrows it: the connection alone has its requests read.
+    authority.rules = {};
+    authority.connections = { "api.example.com": ["authorization"] };
+  });
+
+  const OTHER_CREDENTIAL_HEADERS = [
+    "api-key",
+    "private-token",
+    "x-access-token",
+    "x-auth-token",
+    "x-goog-api-key",
+  ];
+
+  const withStandIn = (path: string) =>
+    get(
+      path,
+      "authorization: Bearer werft_fake_stand_in",
+      "cookie: own=1",
+      ...OTHER_CREDENTIAL_HEADERS.map((name) => `${name}: own`),
+      "x-api-key: own",
+    );
+
+  test("[보안] the upstream gets the answered key and none of the client's credentials", async () => {
+    const answer = await ask(withStandIn("/v1/items?q=secret-word&flag"));
+    expect(answer).toStartWith("HTTP/1.1 200 OK\r\n");
+    expect(answer).not.toContain(realKey);
+    expect(Object.fromEntries(upstreamHeaders[0] ?? [])).toMatchObject({
+      authorization: `Bearer ${realKey}`,
+      "accept-encoding": "identity",
+    });
+    expect(upstreamHeaders[0]?.has("cookie")).toBe(false);
+    expect(upstreamHeaders[0]?.has("x-api-key")).toBe(false);
+    for (const name of OTHER_CREDENTIAL_HEADERS) {
+      expect(upstreamHeaders[0]?.has(name)).toBe(false);
+    }
+    expect(authority.asked).toEqual([
+      {
+        token,
+        client: "127.0.0.1",
+        host: "api.example.com",
+        port: 443,
+        methods: ["GET"],
+        path: "/v1/items",
+        raw_path: "/v1/items",
+        recorded_path: "/v1/items?q=***&***",
+        headers: { authorization: "Bearer werft_fake_stand_in" },
+      },
+    ]);
+    expect(lines.join("\n")).not.toContain(realKey);
+    expect(lines.join("\n")).not.toContain("secret-word");
+  });
+
+  test("[보안] an allow without a key goes out keyless, whether the client sent a credential or none", async () => {
+    authority.swap = () => ({
+      status: 200,
+      body: { decision: "allow", headers: {} },
+    });
+    for (const request of [withStandIn("/user"), get("/user")]) {
+      expect(await ask(request)).toStartWith("HTTP/1.1 200 OK\r\n");
+    }
+    expect(upstreamHeaders).toHaveLength(2);
+    for (const sent of upstreamHeaders) {
+      expect(sent.has("authorization")).toBe(false);
+    }
+    expect(authority.asked[1]).toMatchObject({ headers: {} });
+  });
+
+  test("a drain waits for a kept connection's request whose key is still being asked for", async () => {
+    const through = await startProxy();
+    try {
+      const { raw } = await tunnel("api.example.com:443", through);
+      const socket = await secured(raw, "api.example.com");
+      const kept = get("/", "connection: keep-alive");
+      expect(await exchange(socket, kept)).toStartWith("HTTP/1.1 200 OK\r\n");
+      const answered = authority.swap();
+      const told = Promise.withResolvers<void>();
+      authority.swap = async () => {
+        await told.promise;
+        return answered;
+      };
+      const second = exchange(socket, kept);
+      await until(() => authority.asked.length === 2);
+      let drained = false;
+      const draining = through.drain().then(() => {
+        drained = true;
+      });
+      await Bun.sleep(50);
+      expect(drained).toBe(false);
+      told.resolve();
+      expect(await second).toStartWith("HTTP/1.1 200 OK\r\n");
+      expect(upstreamHeaders[1]?.get("authorization")).toBe(
+        `Bearer ${realKey}`,
+      );
+      await draining;
+    } finally {
+      through.stop();
+    }
+  });
+
+  test("[보안] a refusal or an unread answer sends nothing upstream", async () => {
+    authority.swap = () => ({
+      status: 200,
+      body: { decision: "deny", reason: "foreign_key" },
+    });
+    expect(await ask(withStandIn("/"))).toBe(
+      refusal("this address takes only the key Werft gave the session"),
+    );
+    for (const served of [
+      { status: 503 },
+      { status: 200, body: { decision: "allow" } },
+      { status: 200, body: { decision: "deny" } },
+      // A header the connection does not name is not the authorizer's to set.
+      {
+        status: 200,
+        body: { decision: "allow", headers: { host: "elsewhere.invalid" } },
+      },
+    ]) {
+      authority.swap = () => served;
+      expect(await ask(withStandIn("/"))).toStartWith("HTTP/1.1 503 ");
+    }
+    expect(dialled).toEqual([]);
+    expect(received).toEqual([]);
+  });
+
+  test("only a tunnel's question offers to read its requests", async () => {
+    const raw = net.connect(proxy.port, "127.0.0.1");
+    raw.on("error", () => undefined);
+    raw.write(
+      `GET http://api.example.com/ HTTP/1.1\r\nhost: api.example.com\r\nproxy-authorization: ${basic(token)}\r\n\r\n`,
+    );
+    await until(() => authority.features.length > 0);
+    raw.destroy();
+    await ask(get("/"));
+    expect(
+      authority.features.map((told) => told.includes("api-connections")),
+    ).toEqual([false, true]);
+  });
+
+  test("[보안] how each request ended is told under the row its allow named", async () => {
+    let row = 0;
+    authority.swap = () => ({
+      status: 200,
+      body: {
+        decision: "allow",
+        request_id: `row-${++row}`,
+        headers: { authorization: `Bearer ${realKey}` },
+      },
+    });
+    const ends = startRequestEnds({
+      authorizerUrl: `http://127.0.0.1:${authorizer.port}`,
+      token: crypto.randomUUID(),
+      logger: silent,
+      intervalMs: 20,
+    });
+    const silentUpstream = Bun.listen({
+      hostname: "127.0.0.1",
+      port: 0,
+      tls: { key: site.key, cert: site.cert },
+      socket: { data() {} },
+    });
+    const through = await startProxy({ ends });
+    const unreachable = await startProxy({
+      ends,
+      connect: () => Promise.reject(new Error("no route")),
+    });
+    const hanging = await startProxy({
+      ends,
+      connect: (options) =>
+        Bun.connect({
+          hostname: "127.0.0.1",
+          port: silentUpstream.port,
+          socket: options.socket,
+          ...(options.tls === undefined
+            ? {}
+            : { tls: { ...options.tls, ca: roots.pem } }),
+        }),
+    });
+    const sent = async (proxied: EgressProxyServer, path: string) => {
+      const { raw } = await tunnel("api.example.com:443", proxied);
+      const socket = await secured(raw, "api.example.com");
+      return { socket, answer: exchange(socket, withStandIn(path)) };
+    };
+    try {
+      for (const [proxied, path] of [
+        [through, "/v1/items"],
+        [through, "/echo-body"],
+        [unreachable, "/v1/items"],
+      ] as const) {
+        const { socket, answer } = await sent(proxied, path);
+        await answer;
+        socket.destroy();
+      }
+      const left = await sent(hanging, "/v1/items");
+      await until(() => row === 4);
+      await Bun.sleep(50);
+      left.socket.destroy();
+      await until(() => authority.ends.length === 4);
+      expect(authority.ends).toMatchObject([
+        { request_id: "row-1", status: 200, end_reason: "done" },
+        { request_id: "row-2", status: 200, end_reason: "echo_cut" },
+        { request_id: "row-3", status: null, end_reason: "upstream_failed" },
+        { request_id: "row-4", status: null, end_reason: "client_closed" },
+      ]);
+      expect(authority.ends[0]?.bytes_sent).toBeGreaterThan(0);
+      expect(authority.ends[0]?.bytes_received).toBeGreaterThan(0);
+      expect(JSON.stringify(authority.ends)).not.toContain(realKey);
+      expect(JSON.stringify(authority.ends)).not.toContain("/v1/items");
+    } finally {
+      through.stop();
+      unreachable.stop();
+      hanging.stop();
+      silentUpstream.stop(true);
+      await ends.stop();
+    }
+  });
+
+  test("[보안] a request cut off on either side is still told how it ended", async () => {
+    let row = 0;
+    let held: Promise<void> | null = null;
+    const answered = () => ({
+      status: 200,
+      body: {
+        decision: "allow",
+        request_id: `row-${++row}`,
+        headers: { authorization: `Bearer ${realKey}` },
+      },
+    });
+    authority.swap = answered;
+    const ends = startRequestEnds({
+      authorizerUrl: `http://127.0.0.1:${authorizer.port}`,
+      token: crypto.randomUUID(),
+      logger: silent,
+      intervalMs: 20,
+    });
+    const answering = (reply: string) =>
+      Bun.listen({
+        hostname: "127.0.0.1",
+        port: 0,
+        tls: { key: site.key, cert: site.cert },
+        socket: {
+          data(socket) {
+            socket.end(reply);
+          },
+        },
+      });
+    const headless = answering("");
+    const closeEnded = answering("HTTP/1.1 200 OK\r\n\r\nwhole");
+    const to = (port: number): Partial<EgressProxyOptions> => ({
+      ends,
+      connect: (options) =>
+        Bun.connect({
+          hostname: "127.0.0.1",
+          port,
+          socket: options.socket,
+          ...(options.tls === undefined
+            ? {}
+            : { tls: { ...options.tls, ca: roots.pem } }),
+        }),
+    });
+    let own: string[] = [];
+    const cut = await startProxy(to(headless.port));
+    const closed = await startProxy(to(closeEnded.port));
+    const turned = await startProxy({ ends, selfAddresses: () => own });
+    const sent = async (proxied: EgressProxyServer) => {
+      const { raw } = await tunnel("api.example.com:443", proxied);
+      const socket = await secured(raw, "api.example.com");
+      return { socket, answer: exchange(socket, withStandIn("/v1/items")) };
+    };
+    try {
+      for (const proxied of [cut, closed]) {
+        const before = authority.ends.length;
+        const { socket, answer } = await sent(proxied);
+        await answer;
+        await until(() => authority.ends.length > before);
+        socket.destroy();
+      }
+
+      // The client leaves while the key is still being asked for.
+      const told = Promise.withResolvers<void>();
+      held = told.promise;
+      authority.swap = async () => {
+        const served = answered();
+        await held;
+        return served;
+      };
+      const left = await sent(closed);
+      await until(() => row === 3);
+      left.socket.destroy();
+      await Bun.sleep(50);
+      told.resolve();
+      await until(() => authority.ends.length === 3);
+
+      // The address becomes the proxy's own between the answer and the dial.
+      authority.swap = () => {
+        own = ["93.184.216.34"];
+        return answered();
+      };
+      const refused = await sent(turned);
+      expect(await refused.answer).toStartWith("HTTP/1.1 403 ");
+      await until(() => authority.ends.length === 4);
+      refused.socket.destroy();
+
+      expect(authority.ends).toMatchObject([
+        { request_id: "row-1", status: null, end_reason: "upstream_failed" },
+        { request_id: "row-2", status: 200, end_reason: "done" },
+        { request_id: "row-3", status: null, end_reason: "client_closed" },
+        { request_id: "row-4", status: null, end_reason: "upstream_failed" },
+      ]);
+    } finally {
+      cut.stop();
+      closed.stop();
+      turned.stop();
+      headless.stop(true);
+      closeEnded.stop(true);
+      await ends.stop();
+    }
+  });
+
+  test("[보안] an answer closed before all the body its head promised is not told as done", async () => {
+    let row = 0;
+    authority.swap = () => ({
+      status: 200,
+      body: {
+        decision: "allow",
+        request_id: `row-${++row}`,
+        headers: { authorization: `Bearer ${realKey}` },
+      },
+    });
+    const ends = startRequestEnds({
+      authorizerUrl: `http://127.0.0.1:${authorizer.port}`,
+      token: crypto.randomUUID(),
+      logger: silent,
+      intervalMs: 20,
+    });
+    const chunked = "HTTP/1.1 200 OK\r\ntransfer-encoding: chunked\r\n\r\n";
+    const answers = [
+      // Cut short: of a length, inside a chunk, and before the last chunk.
+      ["GET", "HTTP/1.1 200 OK\r\ncontent-length: 100\r\n\r\nfour"],
+      ["GET", `${chunked}64\r\nfour`],
+      ["GET", `${chunked}4\r\nfour\r\n`],
+      // Whole: framed to the end, ended by the close, or with no body.
+      ["GET", "HTTP/1.1 200 OK\r\ncontent-length: 4\r\n\r\nfour"],
+      ["GET", `${chunked}4\r\nfour\r\n0\r\n\r\n`],
+      ["GET", "HTTP/1.1 200 OK\r\n\r\nfour"],
+      ["HEAD", "HTTP/1.1 200 OK\r\ncontent-length: 100\r\n\r\n"],
+      ["GET", "HTTP/1.1 204 No Content\r\n\r\n"],
+      ["GET", "HTTP/1.1 304 Not Modified\r\ncontent-length: 100\r\n\r\n"],
+    ] as const;
+    try {
+      for (const [index, [method, reply]] of answers.entries()) {
+        const closing = Bun.listen({
+          hostname: "127.0.0.1",
+          port: 0,
+          tls: { key: site.key, cert: site.cert },
+          socket: {
+            data(socket) {
+              socket.end(reply);
+            },
+          },
+        });
+        const through = await startProxy({
+          ends,
+          connect: (options) =>
+            Bun.connect({
+              hostname: "127.0.0.1",
+              port: closing.port,
+              socket: options.socket,
+              ...(options.tls === undefined
+                ? {}
+                : { tls: { ...options.tls, ca: roots.pem } }),
+            }),
+        });
+        try {
+          const { raw } = await tunnel("api.example.com:443", through);
+          const socket = await secured(raw, "api.example.com");
+          socket.write(withStandIn("/v1/items").replace(/^GET /, `${method} `));
+          await until(() => authority.ends.length > index);
+          socket.destroy();
+        } finally {
+          through.stop();
+          closing.stop(true);
+        }
+      }
+      expect(
+        authority.ends.map((end) => `${end.status} ${end.end_reason}`),
+      ).toEqual([
+        "200 upstream_failed",
+        "200 upstream_failed",
+        "200 upstream_failed",
+        "200 done",
+        "200 done",
+        "200 done",
+        "200 done",
+        "204 done",
+        "304 done",
+      ]);
+    } finally {
+      await ends.stop();
+    }
+  });
+
+  test("[보안] a key the upstream sends back never reaches the client", async () => {
+    const inHeader = await ask(withStandIn("/echo-header"));
+    expect(inHeader).toStartWith("HTTP/1.1 200 OK\r\n");
+    expect(inHeader).not.toContain("x-you-sent");
+    expect(inHeader).not.toContain(realKey);
+    for (const path of ["/echo-body", "/compressed"]) {
+      const answer = await ask(withStandIn(path));
+      expect(answer).not.toContain(realKey.slice(0, 20));
+      expect(answer).not.toContain("content-encoding");
+    }
+    expect(lines.join("\n")).not.toContain(realKey);
+  });
+
+  test("an answer the upstream's close ends arrives whole, though its tail could begin the key", async () => {
+    const tail = `done: ${realKey.slice(0, 9)}`;
+    const closing = Bun.listen({
+      hostname: "127.0.0.1",
+      port: 0,
+      tls: { key: site.key, cert: site.cert },
+      socket: {
+        data(socket) {
+          socket.end(`HTTP/1.1 200 OK\r\n\r\n${tail}`);
+        },
+      },
+    });
+    const through = startProxy({
+      connect: (options) =>
+        Bun.connect({
+          hostname: "127.0.0.1",
+          port: closing.port,
+          socket: options.socket,
+          ...(options.tls === undefined
+            ? {}
+            : { tls: { ...options.tls, ca: roots.pem } }),
+        }),
+    });
+    try {
+      const { raw } = await tunnel("api.example.com:443", await through);
+      const socket = await secured(raw, "api.example.com");
+      const answer = await exchange(socket, withStandIn("/"));
+      expect(answer).toEndWith(`\r\n\r\n${tail}`);
+      socket.destroy();
+    } finally {
+      (await through).stop();
+      closing.stop(true);
+    }
+  });
+});
+
 describe("a tunnel to an address whose entries name methods or paths", () => {
+  test("closed, it is no connection a stop waits for", async () => {
+    const through = await startProxy();
+    for (let i = 0; i < 20; i += 1) {
+      const { raw } = await tunnel("api.example.com:443", through);
+      const socket = await secured(raw, "api.example.com");
+      socket.destroy();
+      raw.destroy();
+    }
+    await until(() => through.open() === 0);
+    expect(through.open()).toBe(0);
+    through.stop();
+  });
+
   test("a socket this proxy accepted is upgraded as the TLS server", async () => {
     const { raw, answer } = await tunnel("api.example.com:443");
     expect(answer).toBe("HTTP/1.1 200 Connection Established\r\n\r\n");

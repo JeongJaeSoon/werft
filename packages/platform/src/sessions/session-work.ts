@@ -1,14 +1,7 @@
-import { type AdmissionState, admissionStateSchema } from "@werft-ai/contracts";
-
-/**
- * The admissions a session's work is closed in: closing or closed. Any other is
- * work still open, an idle, paused or stopped session included: a reply to its
- * thread is the work's to take.
- */
-export const CLOSED_WORK_ADMISSION_STATES = [
-  "closing",
-  "closed",
-] as const satisfies readonly AdmissionState[];
+import {
+  admissionStateSchema,
+  CLOSING_ADMISSION_STATES,
+} from "@werft-ai/contracts";
 
 /**
  * Whether a session's work is closed, by the admission_state a sessions row
@@ -17,7 +10,7 @@ export const CLOSED_WORK_ADMISSION_STATES = [
  */
 export function sessionWorkClosed(admissionState: string | undefined): boolean {
   if (admissionState === undefined) return true;
-  return (CLOSED_WORK_ADMISSION_STATES as readonly AdmissionState[]).includes(
+  return CLOSING_ADMISSION_STATES.includes(
     admissionStateSchema.parse(admissionState),
   );
 }

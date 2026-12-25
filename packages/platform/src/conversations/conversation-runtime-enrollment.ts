@@ -139,14 +139,13 @@ export function createConversationRuntimeEnrollment(deps: {
     /**
      * Whether `runtimeId` is the process the token was given to. Another
      * process using it holds a copy: the token is taken back at once, and the
-     * runtime it was given to enrols again by itself. An env token is any
-     * process's that holds its text.
+     * runtime it was given to enrols again by itself.
      */
     async usedByOwn(
       token: ConversationRuntimeToken & { readonly runtimeId?: string | null },
       runtimeId: string,
     ): Promise<boolean> {
-      if (token.runtimeId == null || token.runtimeId === runtimeId) {
+      if (token.runtimeId === runtimeId) {
         return true;
       }
       const revoked = await deps.tokens.revoke({
@@ -189,31 +188,6 @@ export function createConversationRuntimeEnrollment(deps: {
         now: now(),
         audit: input.audit,
       });
-    },
-
-    /**
-     * An operator inside the API's container takes a token back. No one is
-     * signed in there, so the record is this log line and names who ran it.
-     */
-    async revokeByOperator(input: {
-      id: string;
-      operator: { user: string; host: string };
-    }): Promise<ConversationRuntimeRevocation | null> {
-      const revoked = await deps.tokens.revoke({
-        id: input.id,
-        reason: "operator",
-        now: now(),
-      });
-      if (revoked !== null) {
-        deps.logger.warn("conversation_runtime.revoked_by_operator", {
-          runtime_token_id: revoked.token.id,
-          seat: revoked.token.seat,
-          operator_user: input.operator.user,
-          operator_host: input.operator.host,
-          ended_turn_ids: revoked.endedTurnIds,
-        });
-      }
-      return revoked;
     },
   };
 }

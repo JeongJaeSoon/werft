@@ -39,6 +39,21 @@ export const WAIT_HELD_REASON_VALUES = [
 ] as const;
 export type WaitHeldReason = (typeof WAIT_HELD_REASON_VALUES)[number];
 
+/**
+ * What a `same_failure` hold really was, where its woken turns were refused
+ * the model and did not break: the agent's month (`budget`), the session's
+ * own limit, a model of unknown price, more than one of those (`limits`), or
+ * some of those and some failures (`mixed`).
+ */
+export const WAIT_HELD_CAUSE_VALUES = [
+  "budget",
+  "session_limit",
+  "unknown_price",
+  "limits",
+  "mixed",
+] as const;
+export type WaitHeldCause = (typeof WAIT_HELD_CAUSE_VALUES)[number];
+
 /** Why a wait ended. */
 export const WAIT_END_REASON_VALUES = [
   // The woken turn ended without arming again.
@@ -47,16 +62,35 @@ export const WAIT_END_REASON_VALUES = [
   "expired",
   "cancelled_by_person",
   "cancelled_by_agent",
-  // Its session closed, or the person who asked can no longer reach it.
+  // The turn that asked for its push did not complete, so nothing was pushed.
+  "push_cancelled",
+  // Its session closed.
   "place_gone",
+  // The person who asked can no longer use the agent or reach the session.
+  "asker_gone",
+  // What it waited for came, in work someone not known to be a member took
+  // part in: a person has to write for it to go on.
+  "needs_person",
 ] as const;
 export type WaitEndReason = (typeof WAIT_END_REASON_VALUES)[number];
+
+/** The holds and ends the person who asked must hear of: they may have to act. */
+export type WaitStopReason =
+  | Extract<WaitHeldReason, "same_failure" | "budget">
+  | Extract<WaitEndReason, "expired" | "asker_gone" | "needs_person">;
 
 // The inbound event box: one row for each thing from outside on its way to
 // becoming an agent's turn, kept as the record of what moved the agent.
 
-/** Where an inbound event came from: GitHub as the server read it, or Slack. */
-export const INBOUND_SOURCE_VALUES = ["github_read", "slack"] as const;
+/**
+ * Where an inbound event came from: GitHub as the server read it, Slack, or
+ * Werft itself, whose push for the session did not go through.
+ */
+export const INBOUND_SOURCE_VALUES = [
+  "github_read",
+  "slack",
+  "werft_push",
+] as const;
 export type InboundSource = (typeof INBOUND_SOURCE_VALUES)[number];
 
 /** What happened: the same words as what a wait waits for. */
@@ -96,5 +130,7 @@ export const INBOUND_DROP_REASON_VALUES = [
   "superseded",
   // The person who asked can no longer use the agent or left the channel.
   "asker_gone",
+  // Told to the person who asked instead: they have to write for more.
+  "needs_person",
 ] as const;
 export type InboundDropReason = (typeof INBOUND_DROP_REASON_VALUES)[number];

@@ -10,10 +10,10 @@ import { storePendingRecords } from "../deletion-records.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { createPostgresSessionPurge } from "../sessions/cleanup-purge.ts";
+import { removeAllRecordsRecorded } from "../testing/conversation-records.ts";
 import { deletionBucket } from "../testing/deletion-bucket.ts";
 import { seedSessionCleanup } from "../testing/session-cleanups.ts";
 import { newPartitionedSession } from "../testing/sessions.ts";
-import { deleteConversationRecords } from "./conversation-records.ts";
 import { slackSessionCloseParticipation } from "./session-close-participation.ts";
 import { slackSessionPurgeParticipation } from "./session-purge-participation.ts";
 import { createPostgresSlackInstallStore } from "./slack-install-states.ts";
@@ -194,11 +194,10 @@ describe("what was deleted since the backup a database is restored from", () => 
     });
 
   const deleteRecords = (db: Database, bucket: Bucket) =>
-    deleteConversationRecords(
-      db,
-      { conversationId: CONVERSATION, by: ADMIN },
-      bucket.store,
-    );
+    removeAllRecordsRecorded(db, bucket.store, {
+      id: CONVERSATION,
+      workspaceId: WORKSPACE,
+    });
 
   /** One pass of the delete booked when the app was removed. */
   const uninstallPass = (
@@ -456,6 +455,22 @@ describe("what was deleted since the backup a database is restored from", () => 
     expect(await pending(client)).toBe(0);
   });
 
+  test("a removed post of an agent's is recorded, and marked after a restore", async () => {
+    const bucket = deletionBucket();
+    const ts = "1700000000.000900";
+    const taken = await backupWith(`
+      INSERT INTO slack_outbox (id, workspace_id, agent_id, slack_app_id, installation_id, kind, channel_id, thread_ts, body, dedupe_key, status, slack_ts)
+      SELECT gen_random_uuid(), workspace_id, '${AGENT}', gen_random_uuid(), id, 'reply', '${PLACE.channelId}', '1.0', '{"text":"an answer"}', 'reply:own', 'sent', '${ts}'
+      FROM slack_installations`);
+    const original = await restored(taken);
+    await deleteInSlack(original.db, bucket, ts);
+    const older = await restored(taken);
+    expect(await start(older.db, bucket)).toBe(1);
+    expect(
+      await one(older.client, "SELECT ts AS value FROM deleted_sources"),
+    ).toBe(ts);
+  });
+
   test("a message Werft had already let go when Slack deleted it leaves no record, and goes again by the same retention after a restore", async () => {
     const bucket = deletionBucket();
     const taken = await backupWith(`
@@ -542,16 +557,6 @@ describe("what was deleted since the backup a database is restored from", () => 
     expect(
       (await client.query("SELECT DISTINCT state FROM session_cleanups")).rows,
     ).toEqual([{ state: "deleted" }]);
-
-    await expect(deleteRecords(db, bucket)).rejects.toThrow(
-      "Nothing is deleted yet",
-    );
-    expect(
-      await one(
-        client,
-        "SELECT count(*)::int AS value FROM receipts WHERE operation = 'delete_conversation_records'",
-      ),
-    ).toBe(0);
 
     const other = { ...KEY, appId: "A0OTHER" };
     await registerSlackInstallation(db, other);

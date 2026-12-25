@@ -5,6 +5,7 @@ import {
 } from "@werft-ai/contracts/queue-keys";
 import { and, desc, eq, isNotNull, or, type SQL, sql } from "drizzle-orm";
 import { agentIdOfRelease } from "../agents/index.ts";
+import { isLookAroundRoutine } from "../github/index.ts";
 import type { Database } from "../queries.ts";
 import { sessions, turns } from "../schema.ts";
 
@@ -102,6 +103,18 @@ export const personWaitsOnTurn = or(
   eq(turns.sentByPerson, true),
   eq(turns.fromPersonMessage, true),
 ) as SQL<boolean>;
+
+/**
+ * A routine's turn, of `turns` as the query names it: it too asks an idle
+ * worker for its seat, or it would wait out that worker's background work. A
+ * look-around run can wait.
+ */
+export function routineAsksForSeat() {
+  // Built at use: github and sessions import each other.
+  return sql<boolean>`(
+    ${turns.requesterKind} = 'routine'
+    AND NOT ${isLookAroundRoutine(turns.requesterKind, turns.requesterId)})`;
+}
 
 /**
  * turnPersonFlags of the turn the attempt runs now, and whose share of the

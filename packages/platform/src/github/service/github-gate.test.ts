@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setSystemTime, test } from "bun:test";
 import {
   type AgentGitHub,
   type AgentGitHubFeatures,
@@ -27,6 +27,7 @@ import type {
 } from "../ports/github-app-store.ts";
 import {
   AGENT_DELETED_REFUSAL,
+  GitHubCallError,
   type GitHubConnection,
   type GitHubConnections,
   type GitHubDispatchRecord,
@@ -104,9 +105,14 @@ function fakeApi(): GitHubApi {
   };
   return {
     maxBodyLength: 65_536,
-    getRepository: unused,
+    getRepository: async () => ({
+      id: 1,
+      defaultBranch: "main",
+      private: true,
+    }),
     itemState: unused,
     getBranchHead: unused,
+    hasBranch: unused,
     readTree: unused,
     readBlob: unused,
     findPullRequestForBranch: unused,
@@ -117,6 +123,8 @@ function fakeApi(): GitHubApi {
       throw new Error("not used");
     },
     listPullRequestFiles: unused,
+    listPullRequestReviews: unused,
+    getRepositoryPermission: unused,
     listWorkflowRunJobs: unused,
     readJobLog: unused,
     getPullRequest: unused,
@@ -143,7 +151,7 @@ function fakeConnection(
     granted?: GitHubPermissions;
     /** The installation a repository is under; default one for all. */
     unit?: (repo: RepoRef) => string;
-    /** A session token asked for fails with this ForgeCredentialError. */
+    /** Any token asked for fails with this ForgeCredentialError. */
     credentialError?: string;
   } = {},
 ) {
@@ -174,6 +182,9 @@ function fakeConnection(
       options.installed === undefined ? true : options.installed,
     credential: async (repo, permissions, use) => {
       issued.push({ repo, permissions, use });
+      if (options.credentialError !== undefined) {
+        throw new ForgeCredentialError(options.credentialError);
+      }
       if (refuse) throw new GitHubPermissionError("422");
       const { granted } = options;
       if (
@@ -239,10 +250,15 @@ function harness(
     githubEnabled?: boolean;
     pushStopped?: boolean;
     agentDeleted?: boolean;
+    sourceDeleted?: boolean;
     ceiling?: GitHubCeiling;
     author?: ReturnType<typeof fakeConnection> | null;
     reviewer?: ReturnType<typeof fakeConnection> | null;
     dispatches?: GitHubDispatchRecord[];
+    /** The branches an agent has pushed to. */
+    pushedBranches?: string[] | "unreadable";
+    /** Called as a branch is held for a run. */
+    onHold?: () => void;
     catalog?: SessionCatalog;
     registered?: Partial<
       Record<GitHubAppRole, readonly RegisteredGitHubConnection[]>
@@ -303,6 +319,7 @@ function harness(
   const receipts: GitHubGateReceipt[] = [];
   const asked: Array<{ repositoryId: string; role: GitHubAppRole }> = [];
   const ownPullRequestReads: string[] = [];
+  const held: Array<[repository: number, branch: string]> = [];
   const store: GitHubGateStore = {
     context: async (sessionId): Promise<GitHubSessionContext | null> =>
       sessionId !== SESSION
@@ -311,6 +328,7 @@ function harness(
             ownerId: "owner-a",
             sessionId,
             pushStopped: options.pushStopped === true,
+            sourceDeleted: options.sourceDeleted === true,
             repositoryId: state.repositoryId,
             attachedRepositoryIds: state.attached,
             repository,
@@ -333,6 +351,12 @@ function harness(
         (record) =>
           record.repositoryId === repositoryId && record.runId === runId,
       ) ?? null,
+    holdForRun: async (repository, branch) => {
+      if (options.pushedBranches === "unreadable") throw new Error("down");
+      held.push([repository, branch]);
+      options.onHold?.();
+      return !options.pushedBranches?.includes(branch);
+    },
     recordReceipt: async (receipt) => {
       receipts.push(receipt);
       return `receipt-${receipts.length}`;
@@ -387,6 +411,7 @@ function harness(
     reviewer,
     ghes,
     ownPullRequestReads,
+    held,
   };
 }
 
@@ -952,6 +977,86 @@ describe("refusals", () => {
     });
   });
 
+  describe("a branch an agent has pushed to", () => {
+    const runs = [
+      { purpose: "dispatch", workflow: { file: "ci.yml", ref: "release/1" } },
+      { purpose: "rerun", runId: 7 },
+    ] as const;
+    const allowed = {
+      github: settings({
+        features: features({ actions: true }),
+        actions_allow: [{ workflow: "ci.yml", ref: "release/*" }],
+      }),
+      ceiling: ALL_ON,
+      dispatches: [
+        { runId: 7, repositoryId: "app", workflow: "ci.yml", ref: "release/1" },
+      ],
+    };
+
+    for (const work of runs) {
+      test(`takes no ${work.purpose}, and the refusal says why and who can start it`, async () => {
+        const { grant, receipts } = harness({
+          ...allowed,
+          pushedBranches: ["release/1"],
+        });
+        const error = await grant(work).catch((caught: unknown) => caught);
+        expect(error).toMatchObject({ reasonCode: "pushed_ref_refused" });
+        const { message } = error as Error;
+        expect(message).toContain("An agent has pushed to this branch");
+        expect(message).toContain("ask a person to start it on GitHub");
+        expect(receipts.at(-1)).toMatchObject({
+          operation: `${work.purpose}_workflow`,
+          status: "failed",
+          result: { reason_code: "pushed_ref_refused", ref: "release/1" },
+          error: { code: "GITHUB_REFUSED", message },
+        });
+      });
+
+      test(`is looked for by the repository's own number ahead of a ${work.purpose}, and unread stops it`, async () => {
+        const other = harness({ ...allowed, pushedBranches: ["release/2"] });
+        expect(await other.grant(work)).not.toBeNull();
+        expect(other.held).toEqual([[1, "release/1"]]);
+        const unread = harness({ ...allowed, pushedBranches: "unreadable" });
+        await expect(unread.grant(work)).rejects.toThrow("down");
+      });
+
+      test(`a ${work.purpose} must have been sent well within the minute its branch is held, counted from before the hold`, async () => {
+        const start = 1_800_000_000_000;
+        setSystemTime(start);
+        try {
+          const { grant } = harness({
+            ...allowed,
+            // The answer takes the hold's whole minute to arrive.
+            onHold: () => setSystemTime(start + 60_000),
+          });
+          expect((await grant(work))?.sendBefore).toBe(start + 30_000);
+        } finally {
+          setSystemTime();
+        }
+      });
+
+      test(`GitHub not naming the repository stops a ${work.purpose}, with a receipt`, async () => {
+        const author = fakeConnection("author");
+        author.connection.api = () => ({
+          ...fakeApi(),
+          getRepository: async () => {
+            throw new GitHubCallError("repository lookup", 502, null);
+          },
+        });
+        const { grant, receipts, held } = harness({ ...allowed, author });
+        await expect(grant(work)).rejects.toBeInstanceOf(
+          GitHubUnavailableError,
+        );
+        expect(held).toEqual([]);
+        expect(receipts.at(-1)).toMatchObject({
+          operation: `${work.purpose}_workflow`,
+          status: "failed",
+          result: { status: 502 },
+        });
+      });
+    }
+  });
+
   test("a refusal receipt names the operation of the work: dispatch_workflow, rerun_workflow, mint_github_token", async () => {
     const off = { github: settings({ features: features() }), ceiling: ALL_ON };
     const dispatch = harness(off);
@@ -1026,6 +1131,26 @@ describe("refusals", () => {
     },
   );
 
+  test.each(["push", "pull_request", "merge"] as const)(
+    "%s is refused once a source of the session was deleted",
+    async (purpose) => {
+      const { grant, receipts, author } = harness({ sourceDeleted: true });
+      expect((await refused(grant({ purpose }))).reason).toBe(
+        "session_stopped",
+      );
+      expect(receipts).toMatchObject([
+        {
+          status: "failed",
+          result: { reason_code: "session_stopped", purpose },
+        },
+      ]);
+      expect(author?.issued).toEqual([]);
+      expect(await grant({ purpose: "clone" })).toMatchObject({
+        role: "author",
+      });
+    },
+  );
+
   test("a refusal receipt names the human who started the session unless the work names an actor", async () => {
     const { grant, receipts } = harness({ githubEnabled: false });
     await refused(grant({ purpose: "clone" }));
@@ -1068,6 +1193,45 @@ describe("credentials and receipts", () => {
     expect(JSON.stringify(receipts)).not.toContain(
       first?.gitCredential.password ?? "?",
     );
+  });
+
+  test("a refused token request leaves a failed receipt for a clone, a push and a pull request, on a configured connection as on a console's", async () => {
+    const failing = { credentialError: "not installed" };
+    for (const [made, connection] of [
+      [
+        harness({ author: fakeConnection("author", failing) }),
+        { connection_id: null },
+      ],
+      [
+        harness({
+          registered: {
+            author: [registered(CONNECTION_A, 101, true, failing).entry],
+          },
+        }),
+        { connection_id: CONNECTION_A, pin_state: "pinned_unreachable" },
+      ],
+    ] as const) {
+      const { grant, receipts } = made;
+      for (const purpose of ["clone", "push", "pull_request"] as const) {
+        const before = receipts.length;
+        const error = await (grant({ purpose }) as Promise<unknown>).catch(
+          (caught: unknown) => caught,
+        );
+        expect(error).toBeInstanceOf(ForgeCredentialError);
+        expect((error as ForgeCredentialError).receiptId).toBe(
+          `receipt-${before + 1}`,
+        );
+        expect(receipts).toHaveLength(before + 1);
+        const { result, ...receipt } = receipts[before] ?? {};
+        expect(receipt).toMatchObject({ status: "failed", error: null });
+        expect(result).toMatchObject({
+          repository_id: "app",
+          role: "author",
+          ...connection,
+        });
+        expect("pin_state" in (result ?? {})).toBe("pin_state" in connection);
+      }
+    }
   });
 
   test("a release read gets a contents:read token of its own and a receipt on the workspace; the session's clone still mints its own", async () => {
@@ -2393,8 +2557,8 @@ describe("sessionGrant", () => {
     },
   } satisfies SessionCatalog;
   const DEFAULTS = {
-    contents: "write",
-    pull_requests: "write",
+    contents: "read",
+    pull_requests: "read",
   } satisfies GitHubPermissions;
   const bundle = (options: Parameters<typeof harness>[0] = {}) => {
     const built = harness({
@@ -2403,24 +2567,34 @@ describe("sessionGrant", () => {
       github: settings({ repositories: ["app", "docs"] }),
       ...options,
     });
-    return { ...built, sessionGrant: () => built.gate.sessionGrant?.(SESSION) };
+    return {
+      ...built,
+      sessionGrant: (wanted: RepoRef | null = null) =>
+        built.gate.sessionGrant?.(SESSION, wanted),
+    };
   };
 
-  test("cuts one token to the session's repository and the attached ones, with the permissions of the features on", async () => {
+  test("cuts one read-only token to the session's repository and the attached ones, CI reads with workflows on", async () => {
     const { sessionGrant, author, receipts } = bundle({
       github: settings({
         repositories: ["app", "docs"],
-        features: features({ workflows: true }),
+        // No switch adds a write.
+        features: features({
+          workflows: true,
+          actions: true,
+          review: true,
+          merge: true,
+        }),
       }),
     });
     const permissions = {
       ...DEFAULTS,
-      workflows: "write",
       actions: "read",
       checks: "read",
     } satisfies GitHubPermissions;
     expect(await sessionGrant()).toMatchObject({
-      tokens: [{ repositoryIds: ["app", "docs"], permissions }],
+      repositoryIds: ["app", "docs"],
+      permissions,
     });
     expect(author?.sessionIssued).toEqual([
       {
@@ -2445,35 +2619,24 @@ describe("sessionGrant", () => {
     expect(unattended.receipts.at(-1)?.actor).toBeNull();
   });
 
-  test("leaves out the permissions of a switch the agent or the ceiling has off", async () => {
-    const on = settings({
-      repositories: ["app"],
-      features: features({ workflows: true, actions: true }),
+  test("reads no CI when the ceiling has workflows off", async () => {
+    const { sessionGrant } = bundle({
+      github: settings({
+        repositories: ["app"],
+        features: features({ workflows: true }),
+      }),
+      ceiling: GITHUB_CEILING_NONE,
     });
-    const actionsOff = bundle({
-      github: on,
-      ceiling: { ...ALL_ON, actions: false },
-    });
-    expect(
-      (await actionsOff.sessionGrant())?.tokens[0]?.permissions.actions,
-    ).toBe("read");
-    const allOff = bundle({ github: on, ceiling: GITHUB_CEILING_NONE });
-    expect((await allOff.sessionGrant())?.tokens[0]?.permissions).toEqual(
-      DEFAULTS,
-    );
+    expect((await sessionGrant())?.permissions).toEqual(DEFAULTS);
   });
 
   test("leaves out the own repository once the agent's list drops it or the catalog moved it", async () => {
     const dropped = bundle({ github: settings({ repositories: ["docs"] }) });
-    expect((await dropped.sessionGrant())?.tokens).toMatchObject([
-      { repositoryIds: ["docs"] },
-    ]);
+    expect((await dropped.sessionGrant())?.repositoryIds).toEqual(["docs"]);
     const moved = bundle({
       repository: { url: "https://github.com/acme/old.git", branch: "main" },
     });
-    expect((await moved.sessionGrant())?.tokens).toMatchObject([
-      { repositoryIds: ["docs"] },
-    ]);
+    expect((await moved.sessionGrant())?.repositoryIds).toEqual(["docs"]);
   });
 
   test("is null when the agent has GitHub off, and when no App serves the repositories", async () => {
@@ -2496,64 +2659,55 @@ describe("sessionGrant", () => {
     expect(receipts).toEqual([]);
   });
 
-  test("one App under two installations gets one token per installation, each cut to its own repositories", async () => {
+  test("under two installations the token is the wanted repository's, else the session's own; another repository's failure does not matter", async () => {
     const author = fakeConnection("author", {
       unit: (repo) => `installation-${repo.owner}`,
     });
-    const { sessionGrant } = bundle({
-      author,
-      catalog: {
-        ...BUNDLE,
-        repositories: {
-          ...BUNDLE.repositories,
-          docs: {
-            url: "https://github.com/other/docs.git",
-            branch: "main",
-            auth: { kind: "github_app", registered: true },
-          },
+    const catalog = {
+      ...BUNDLE,
+      repositories: {
+        ...BUNDLE.repositories,
+        docs: {
+          url: "https://github.com/other/docs.git",
+          branch: "main",
+          auth: { kind: "github_app", registered: true },
         },
       },
-    });
-    expect((await sessionGrant())?.tokens).toMatchObject([
-      { repositoryIds: ["app"] },
-      { repositoryIds: ["docs"] },
+    } satisfies SessionCatalog;
+    const { sessionGrant } = bundle({ author, catalog });
+    const granted = async (wanted: RepoRef | null) =>
+      (await sessionGrant(wanted))?.repositoryIds;
+    expect(await granted(null)).toEqual(["app"]);
+    expect(await granted({ owner: "Other", name: "Docs" })).toEqual(["docs"]);
+    expect(await granted({ owner: "acme", name: "elsewhere" })).toEqual([
+      "app",
     ]);
     expect(author.sessionIssued.map(({ repos }) => repos)).toEqual([
       [{ owner: "acme", name: "app" }],
       [{ owner: "other", name: "docs" }],
+      [{ owner: "acme", name: "app" }],
     ]);
+    const lookup = author.connection.quotaKey;
+    author.connection.quotaKey = async (repo) => {
+      if (repo.owner === "other") throw new ForgeCredentialError("failed");
+      return lookup(repo);
+    };
+    expect(await granted(null)).toEqual(["app"]);
   });
 
-  test("a GitHub Enterprise Server connection is asked for the default permissions only", async () => {
-    const { sessionGrant, author, ghes } = bundle({
-      github: settings({
-        repositories: ["app", "ghes"],
-        features: features({ workflows: true, actions: true }),
-      }),
+  test("an Enterprise Server's token is never issued: it would go to github.com", async () => {
+    const beside = bundle({
+      github: settings({ repositories: ["app", "ghes"] }),
     });
-    const grant = await sessionGrant();
-    expect(author?.sessionIssued[0]?.permissions).toMatchObject({
-      workflows: "write",
-      actions: "write",
-    });
-    expect(ghes.sessionIssued).toEqual([
-      { repos: [{ owner: "acme", name: "app" }], permissions: DEFAULTS },
-    ]);
-    // What the grant reports is what each token was asked for.
-    expect(grant?.tokens.map(({ permissions }) => permissions)).toMatchObject([
-      { workflows: "write", actions: "write" },
-      DEFAULTS,
-    ]);
-    const onlyHost = bundle({
-      github: settings({
-        repositories: ["ghes"],
-        features: features({ workflows: true, actions: true }),
-      }),
+    expect((await beside.sessionGrant())?.repositoryIds).toEqual(["app"]);
+    const only = bundle({
+      github: settings({ repositories: ["ghes"] }),
       repositoryId: "ghes",
     });
-    expect((await onlyHost.sessionGrant())?.tokens).toEqual([
-      expect.objectContaining({ permissions: DEFAULTS }),
-    ]);
+    expect(await only.sessionGrant()).toBeNull();
+    expect([...beside.ghes.sessionIssued, ...only.ghes.sessionIssued]).toEqual(
+      [],
+    );
   });
 
   test("GitHub refusing the permissions is app_permission_missing, with a failed receipt", async () => {
@@ -2641,9 +2795,12 @@ describe("sessionGrant", () => {
         },
       ]).pins,
     });
+    const app = { owner: "acme", name: "app" };
     expect(
-      (await refused(removed.sessionGrant() as Promise<unknown>)).reason,
+      (await refused(removed.sessionGrant(app) as Promise<unknown>)).reason,
     ).toBe("pinned_app_removed");
+    // Asked for no repository in particular, the other one's App answers.
+    expect((await removed.sessionGrant())?.repositoryIds).toEqual(["docs"]);
     expect(removed.receipts[0]).toMatchObject({
       error: { code: "GITHUB_REFUSED" },
       result: { reason_code: "pinned_app_removed" },
@@ -2660,7 +2817,7 @@ describe("sessionGrant", () => {
         },
       ]).pins,
     });
-    await expect(elsewhere.sessionGrant()).rejects.toBeInstanceOf(
+    await expect(elsewhere.sessionGrant(app)).rejects.toBeInstanceOf(
       ForgeCredentialError,
     );
     expect(elsewhere.receipts[0]).toMatchObject({

@@ -1,7 +1,10 @@
+import { parseArgs } from "node:util";
+
 import { startAccessReports } from "./access-report.ts";
 import { startAddressReports } from "./address-report.ts";
 import { createWaitRoom } from "./admission.ts";
 import { type EgressProxyConfig, egressProxyConfigFromEnv } from "./config.ts";
+import { createConnectionRequests } from "./connection-request.ts";
 import {
   addressKeys,
   addressMemory,
@@ -12,12 +15,14 @@ import {
   privateRefusal,
   startCredentialProxy,
 } from "./credential.ts";
+import type { EgressGrant } from "./credential-grant.ts";
 import {
   createDenialReporter,
   createMcpServerRefusalReporter,
   type EgressDenial,
   type McpServerRefusal,
 } from "./denial-report.ts";
+import { drainThenStop } from "./drain.ts";
 import { createEgressWho, type EgressWho } from "./egress-identity.ts";
 import { createForwardAllow, type ForwardAllow } from "./forward-allow.ts";
 import { createLeafCerts } from "./leaf-certs.ts";
@@ -26,6 +31,10 @@ import {
   PROXY_SERVICE,
   type ProxyLogger,
 } from "./logger.ts";
+import {
+  createModelCallReporter,
+  type ModelCall,
+} from "./model-call-report.ts";
 import {
   connectionRoomBytesFor,
   connectionsWithin,
@@ -48,6 +57,7 @@ import {
   queueRoomMibFor,
   queueRssMibOf,
 } from "./request-bodies.ts";
+import { startRequestEnds } from "./request-ends.ts";
 import { sourceDigest } from "./source.ts";
 
 const MIB = 1024 * 1024;
@@ -61,7 +71,10 @@ const MIB = 1024 * 1024;
  */
 export async function main(
   environment: NodeJS.ProcessEnv = process.env,
+  /** `drainCapMs`: how long a stop waits for the calls under way. */
+  stopping: { drainCapMs?: number | undefined } = {},
 ): Promise<{ readonly port: number; stop(): void | Promise<void> }> {
+  const { drainCapMs } = stopping;
   const config = egressProxyConfigFromEnv(environment);
   const logger = createProxyLogger(config.logLevel, undefined, {
     service: PROXY_SERVICE,
@@ -129,6 +142,14 @@ export async function main(
           token: config.credential.authorizerToken,
           logger,
         });
+  const modelCalls =
+    config.credential === null
+      ? null
+      : createModelCallReporter({
+          authorizerUrl: config.credential.authorizerUrl,
+          token: config.credential.authorizerToken,
+          logger,
+        });
   const options = listenerOptions(config, {
     logger,
     connections,
@@ -138,6 +159,7 @@ export async function main(
     ...(who === undefined ? {} : { who }),
     ...(reportDenial === undefined ? {} : { reportDenial }),
     ...(holds === null ? {} : { reportPackageHold: holds }),
+    ...(modelCalls === null ? {} : { reportModelCall: modelCalls }),
     ...(config.credential === null
       ? {}
       : {
@@ -156,9 +178,18 @@ export async function main(
           token: config.credential.authorizerToken,
           logger,
         });
+  const ends =
+    config.credential === null
+      ? null
+      : startRequestEnds({
+          authorizerUrl: config.credential.authorizerUrl,
+          token: config.credential.authorizerToken,
+          logger,
+        });
   const forward = await startEgressProxy({
     ...options.forward,
     ...(access === null ? {} : { access }),
+    ...(ends === null ? {} : { ends }),
     // The certificates a tunnel's TLS is ended with where an entry narrows
     // its address, signed by the same authorizer for a key made here.
     ...(config.credential === null
@@ -174,13 +205,23 @@ export async function main(
   if (
     config.credential === null ||
     options.credential === null ||
-    holds === null
+    holds === null ||
+    modelCalls === null
   ) {
     logger.warn(
       "Credential routes are off (EGRESS_AUTHORIZER_URL unset); workers cannot reach their provider or repository",
       {},
     );
-    return forward;
+    return {
+      port: forward.port,
+      stop: () =>
+        drainThenStop({
+          credential: null,
+          forward,
+          logger,
+          capMs: drainCapMs,
+        }),
+    };
   }
   const credential = startCredentialProxy(options.credential);
   // Every address of this proxy, for the API to hold off a private
@@ -192,16 +233,26 @@ export async function main(
   });
   return {
     port: forward.port,
-    // The word that this proxy stopped goes out while it still answers:
-    // said after the listeners closed, a proxy killed in between would
-    // leave a row that stands for whatever takes its address.
+    // The word that this proxy stopped goes out once its calls ended, while
+    // it still answers: said before, the API lists no installation host and
+    // holds every new model call; said after the listeners closed, a proxy
+    // killed in between would leave a row that stands for whatever takes its
+    // address.
     async stop(): Promise<void> {
-      await reports.stop();
-      credential.stop();
-      forward.stop();
+      await drainThenStop({
+        credential,
+        forward,
+        logger,
+        capMs: drainCapMs,
+        beforeClose: reports.stop,
+      });
       await access?.stop();
+      await ends?.stop();
       forwardAllow?.stop();
       holds.stop();
+      // The calls this stop cut are told before the process goes.
+      await modelCalls.settled();
+      modelCalls.stop();
     },
   };
 }
@@ -261,6 +312,7 @@ export function listenerOptions(
     who?: EgressWho;
     reportDenial?: (denial: EgressDenial) => void;
     reportPackageHold?: (hold: PackageHold) => void;
+    reportModelCall?: (grant: EgressGrant, call: ModelCall) => void;
     reportMcpServerRefusal?: (refusal: McpServerRefusal) => void;
   },
 ): { forward: EgressProxyOptions; credential: CredentialProxyOptions | null } {
@@ -286,6 +338,15 @@ export function listenerOptions(
       ? {}
       : { forwardAllow: parts.forwardAllow }),
     ...(parts.who === undefined ? {} : { who: parts.who }),
+    ...(config.credential === null
+      ? {}
+      : {
+          connectionRequests: createConnectionRequests({
+            authorizerUrl: config.credential.authorizerUrl,
+            token: config.credential.authorizerToken,
+            logger,
+          }),
+        }),
     sourceDigest: sourceDigest(import.meta.dir),
   };
   const routes = config.credential;
@@ -306,6 +367,9 @@ export function listenerOptions(
     ...(parts.reportPackageHold === undefined
       ? {}
       : { reportPackageHold: parts.reportPackageHold }),
+    ...(parts.reportModelCall === undefined
+      ? {}
+      : { reportModelCall: parts.reportModelCall }),
     ...(parts.reportMcpServerRefusal === undefined
       ? {}
       : { reportMcpServerRefusal: parts.reportMcpServerRefusal }),
@@ -318,10 +382,31 @@ export function listenerOptions(
   return { forward, credential };
 }
 
+/**
+ * `--drain-seconds` shortens the wait where no other proxy takes the new calls
+ * meanwhile.
+ */
+export function drainCapOf(args: string[]): number | undefined {
+  const given = parseArgs({
+    args,
+    options: { "drain-seconds": { type: "string" } },
+  }).values["drain-seconds"];
+  if (given === undefined) return undefined;
+  const seconds = Number(given);
+  if (!(seconds >= 0)) {
+    throw new Error("--drain-seconds takes a number of seconds");
+  }
+  return seconds * 1000;
+}
+
 if (import.meta.main) {
-  const server = await main();
+  const server = await main(process.env, {
+    drainCapMs: drainCapOf(process.argv.slice(2)),
+  });
   for (const signal of ["SIGINT", "SIGTERM"] as const) {
-    process.on(signal, () => {
+    // Once each: the same signal again ends the process without the drain,
+    // while the other of the two only drains along with the first.
+    process.once(signal, () => {
       void Promise.resolve(server.stop()).finally(() => process.exit(0));
     });
   }

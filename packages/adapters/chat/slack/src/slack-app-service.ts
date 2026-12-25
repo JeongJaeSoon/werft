@@ -504,6 +504,7 @@ export function createSlackAppService(deps: {
       }
     }
     const manifestInput: AgentAppManifestInput = {
+      agentId: begun.agent.id,
       name: begun.agent.name,
       botName: begun.agent.slug,
       description: begun.agent.role,
@@ -570,15 +571,6 @@ export function createSlackAppService(deps: {
       );
     },
 
-    /** The operator's CLI: whoever holds the database holds this right. */
-    createAgentAppAsOperator(
-      workspaceId: string,
-      agentId: string,
-      request: CreateSlackAppRequest,
-    ): Promise<CreateSlackAppResponse> {
-      return create(workspaceId, agentId, null, request);
-    },
-
     async getAgentApp(
       caller: Caller,
       agentId: string,
@@ -618,6 +610,7 @@ export function createSlackAppService(deps: {
       if (record === null || agent === null) throw NOT_FOUND();
       const eventsUrl = await eventsUrlOf(agentId);
       return buildAgentAppManifest({
+        agentId: agent.id,
         name: agent.name,
         botName: agent.slug,
         description: agent.role,
@@ -711,72 +704,6 @@ export function createSlackAppService(deps: {
       return {
         items: botItems(request.allowed_user_ids, state.bots, state.truncated),
         truncated: state.truncated,
-      };
-    },
-
-    /** The operator CLI's read of the list: whoever holds the database may. */
-    async listAgentAppBotsAsOperator(
-      workspaceId: string,
-      agentId: string,
-    ): Promise<GetSlackAppBotsResponse> {
-      const { allowed, bots, truncated } = await workspaceBots(
-        await botSource(workspaceId, agentId),
-      );
-      return { items: botItems(allowed, bots, truncated), truncated };
-    },
-
-    /**
-     * The operator CLI's allow or disallow of one bot, checked as the web
-     * save checks it. A disallow reads nothing from Slack, so it works when
-     * Slack does not answer. Allowing a bot already allowed, or disallowing
-     * one that is not, changes and records nothing.
-     */
-    async changeAgentAppBotAsOperator(
-      workspaceId: string,
-      agentId: string,
-      change: { action: "allow" | "disallow"; botUserId: string },
-    ): Promise<{
-      changed: boolean;
-      added: string[];
-      removed: string[];
-      allowed_user_ids: string[];
-    }> {
-      const { apps } = ready();
-      if (change.action === "allow") {
-        const source = await botSource(workspaceId, agentId);
-        // Already allowed, as far as it was read: nothing to add or ask
-        // Slack, so a disallow made meanwhile is not undone, and a bot Slack
-        // lost may stay.
-        if (source.allowed.includes(change.botUserId)) {
-          return {
-            changed: false,
-            added: [],
-            removed: [],
-            allowed_user_ids: source.allowed,
-          };
-        }
-        assertAddable(
-          [change.botUserId],
-          await workspaceBots(source, [change.botUserId]),
-        );
-      } else if ((await apps.getAllowedBots(workspaceId, agentId)) === null) {
-        throw NOT_FOUND();
-      }
-      // The list is changed under the row's lock, so a run at the same time
-      // keeps its own change.
-      const saved = await apps.changeAllowedBotAsOperator({
-        workspaceId,
-        agentId,
-        change,
-      });
-      if (saved === "not_found") throw NOT_FOUND();
-      const added = saved.after.filter((id) => !saved.before.includes(id));
-      const removed = saved.before.filter((id) => !saved.after.includes(id));
-      return {
-        changed: added.length + removed.length > 0,
-        added,
-        removed,
-        allowed_user_ids: saved.after,
       };
     },
 
@@ -1202,6 +1129,7 @@ export function createSlackAppService(deps: {
     const appId = record.appId;
     const manifest = buildAgentAppManifest({
       ...input,
+      agentId: record.agentId,
       redirectUrl: record.redirectUrl,
     });
     // A Request URL is verified once Slack reaches it with a signed request

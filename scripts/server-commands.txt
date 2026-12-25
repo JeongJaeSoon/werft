@@ -1,0 +1,42 @@
+# Every file of apps/control-host/src/cli in the published control-host image.
+# A command run on the server passes no login and no permission check, so one
+# is added only for what the console and the API cannot do. The image smoke
+# (.github/scripts/image-smoke.sh) and tests/images.test.ts fail on a file that
+# is not here.
+
+# Run by an operator
+admin.ts
+budget-unknown.ts
+grants.ts
+login-recovery.ts
+master-key-rewrap.ts
+settings.ts
+slack-app.ts
+
+# Run by the install: migrate, maintenance and chart jobs, scripts/local.sh
+checkpoint-gc.ts
+cut-turn-retry-since.ts
+forget-lost-checkpoints.ts
+isolation-check-targets.ts
+isolation-check-vm.ts
+session-archive.ts
+session-purge.ts
+upgrade-check.ts
+
+# What they share
+cli-args.ts
+database-command.ts
+kube-request.ts
+one-shot-job.ts
+
+# Removed: each fails and says what to do instead
+removed-command.ts
+agents-without-budget.ts
+conversation-records.ts
+conversation-runtime-tokens.ts
+conversation-turn.ts
+private-channel-sessions.ts
+slack-inbound-payloads.ts
+slack-install.ts
+slack-interaction-sign.ts
+slack-notice.ts

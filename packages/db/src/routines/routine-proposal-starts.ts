@@ -10,6 +10,7 @@ import {
 import type {
   ClosedTaskProposal,
   ConversationRoutineDraft,
+  RoutineCreateInput,
   RoutineDraftSource,
   RoutineProposalStartStore,
 } from "@werft-ai/platform";
@@ -48,6 +49,16 @@ export async function openRoutineProposal(
       ${new Date(input.nowMs).toISOString()}::timestamptz,
       ${new Date(input.nowMs + input.openForMs).toISOString()}::timestamptz)`);
   return proposalId;
+}
+
+/** Ends the open proposal a turn made: its [Start] does nothing from here. */
+export async function expireRoutineProposalOf(
+  tx: Database,
+  turnId: ConversationTurnId,
+): Promise<void> {
+  await tx.execute(sql`
+    UPDATE routine_proposals SET state = 'expired'
+    WHERE turn_id = ${turnId}::uuid AND state = 'open'`);
 }
 
 type ProposalRow = {
@@ -146,7 +157,7 @@ export function createPostgresRoutineProposalStarts(db: Database): {
           return "expired";
         }
         const { draft } = proposal;
-        const routine = await insertRoutine(tx, {
+        const made = {
           id: randomUUID(),
           workspaceId: proposal.workspace_id,
           agentId: proposal.agent_id,
@@ -162,7 +173,8 @@ export function createPostgresRoutineProposalStarts(db: Database): {
           kind: draft.sources === undefined ? "task" : "look_around",
           sources: draft.sources?.map(watchedSource) ?? null,
           nextRunAt: input.nextRunAt,
-        });
+        } satisfies RoutineCreateInput;
+        const routine = await insertRoutine(tx, made, input.audit.principal);
         await writeSucceededReceipt(tx, input.audit.principal, {
           id: input.audit.receiptId,
           operation: CREATE_OPERATION,

@@ -32,7 +32,7 @@ const integrationTest = testDatabaseUrl() ? test : test.skip;
 // so is an index whose predicate calls one of those functions.
 // Listed exactly, so a migration that loses, disables or rewrites one fails
 // as well; a migration that changes one on purpose updates its line here.
-const MIGRATIONS_ONLY = [
+const HAND_WRITTEN = [
   // An agent of the holding team keeps at least one admin row; checked at commit.
   "constraint agent_admin_teams.agent_admin_teams_keep_one TRIGGER DEFERRABLE INITIALLY DEFERRED",
   "constraint agent_admins.agent_admins_keep_one TRIGGER DEFERRABLE INITIALLY DEFERRED",
@@ -129,9 +129,8 @@ const MIGRATIONS_ONLY = [
   // 0508: a row an older image takes from the old allowed addresses takes the
   // host:port's allows out of every bundle of its workspace.
   "function egress_destination_removed() trigger language plpgsql volatility=v parallel=u body md5 9593cca6b075475e0ffe3375bad973c6",
-  // 0249: a session's copied variable values go when it closes, by one write
-  // every close path passes through.
-  "function env_start_without_values(snapshot jsonb) jsonb language sql volatility=i parallel=u body md5 961af7aed215f5220cdabdca4a5a3e41",
+  // 0634: an inbound event row changes once, to how it ended.
+  "function inbound_events_settle_once() trigger language plpgsql volatility=v parallel=u body md5 b8119fa46401f7e43eced61a86712379",
   // 0410: the two procfs files that list the database server's addresses,
   // read by the owner's right for a caller that has none; PUBLIC may not run it.
   "function installation_database_network_files() TABLE(fib_trie text, if_inet6 text) language sql volatility=v parallel=u security definer set search_path=pg_catalog, pg_temp body md5 6d8068ac8b3e6260a227f164172d6ca0",
@@ -157,7 +156,6 @@ const MIGRATIONS_ONLY = [
   "function queue_unassigned_session_count() double precision language sql volatility=s parallel=u body md5 77ab23e0fa3455549b846ff0e7980c2a",
   "function refuse_catalog_mcp_write() trigger language plpgsql volatility=v parallel=u body md5 e8ec9e5377b643dbb783aed17b4548c5",
   // 0172: a system pause's reason is cleared once the session leaves it.
-  "function sessions_clear_env_values() trigger language plpgsql volatility=v parallel=u body md5 dc88ade530dc71df6e1156e1525f8a04",
   "function sessions_clear_pause_reason() trigger language plpgsql volatility=v parallel=u body md5 42f7916898b6ee5d3ea948c318a3d61c",
   // 0127, capped by 0129: a session's provider tokens are counted as usage
   // rows are inserted; usage_breakdown_rollup also keeps session_model_usage.
@@ -196,11 +194,6 @@ const MIGRATIONS_ONLY = [
   "function version_names_catalog_mcp(version_id uuid) boolean language sql volatility=s parallel=u body md5 dbdc479590ff6c2047bb6f3c08f5298b",
   "function worker_credentials_carried_binding() trigger language plpgsql volatility=v parallel=u body md5 c177fc2107e2ae0bb773a103bc2b5a5f",
   "function workspaces_hold_primary_owner() trigger language plpgsql volatility=v parallel=u body md5 2e2c3f7aa2477136545cb906a7f8209c",
-  // 0271: the sessions the variable purge reads. Its predicate calls
-  // env_start_without_values, which exists only where the migrations ran; a
-  // migration that changes that function's line above rebuilds this index.
-  "index CREATE INDEX sessions_env_start_values_idx ON public.sessions USING btree (id) WHERE ((env_start IS NOT NULL) AND (env_start IS DISTINCT FROM env_start_without_values(env_start)))",
-  "relation sessions_env_start_values_idx kind=i",
   // An agent of the holding team keeps at least one admin row; checked at commit.
   "trigger CREATE CONSTRAINT TRIGGER agent_admin_teams_keep_one AFTER DELETE OR UPDATE OF agent_id ON public.agent_admin_teams DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION agent_admins_keep_one() enabled=O",
   "trigger CREATE CONSTRAINT TRIGGER agent_admins_keep_one AFTER DELETE OR UPDATE OF agent_id ON public.agent_admins DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION agent_admins_keep_one() enabled=O",
@@ -255,6 +248,7 @@ const MIGRATIONS_ONLY = [
   "trigger CREATE TRIGGER credential_bindings_exclusive_target BEFORE INSERT OR UPDATE ON public.credential_bindings FOR EACH ROW EXECUTE FUNCTION credential_bindings_exclusive_target() enabled=O",
   "trigger CREATE TRIGGER egress_accesses_audit_export_mark AFTER INSERT OR DELETE OR UPDATE ON public.egress_accesses FOR EACH ROW EXECUTE FUNCTION audit_export_mark() enabled=O",
   "trigger CREATE TRIGGER egress_denials_audit_export_mark AFTER INSERT OR DELETE OR UPDATE ON public.egress_denials FOR EACH ROW EXECUTE FUNCTION audit_export_mark() enabled=O",
+  "trigger CREATE TRIGGER inbound_events_settle_once BEFORE UPDATE ON public.inbound_events FOR EACH ROW EXECUTE FUNCTION inbound_events_settle_once() enabled=O",
   "trigger CREATE TRIGGER launch_plans_audit_export_mark AFTER INSERT OR DELETE OR UPDATE ON public.launch_plans FOR EACH ROW EXECUTE FUNCTION audit_export_mark() enabled=O",
   "trigger CREATE TRIGGER launch_plans_fill_once BEFORE UPDATE ON public.launch_plans FOR EACH ROW EXECUTE FUNCTION launch_plans_fill_once() enabled=O",
   "trigger CREATE TRIGGER memberships_hold_new_admin AFTER INSERT OR UPDATE OF role, disabled_at, user_id, workspace_id ON public.memberships FOR EACH ROW WHEN (((new.role = 'admin'::text) AND (new.disabled_at IS NULL))) EXECUTE FUNCTION memberships_hold_new_admin() enabled=O",
@@ -268,7 +262,6 @@ const MIGRATIONS_ONLY = [
   "trigger CREATE TRIGGER push_requests_carried_binding BEFORE INSERT ON public.push_requests FOR EACH ROW WHEN ((new.repository_binding IS NOT NULL)) EXECUTE FUNCTION push_requests_carried_binding() enabled=O",
   "trigger CREATE TRIGGER receipts_agent_workspace_mcp_word AFTER INSERT ON public.receipts FOR EACH ROW WHEN (((new.operation = 'set_agent_workspace_mcp'::text) AND (new.status = 'succeeded'::receipt_status))) EXECUTE FUNCTION agent_workspace_mcp_receipt_word() enabled=O",
   "trigger CREATE TRIGGER receipts_audit_export_mark AFTER INSERT OR DELETE OR UPDATE ON public.receipts FOR EACH ROW EXECUTE FUNCTION audit_export_mark() enabled=O",
-  "trigger CREATE TRIGGER sessions_clear_env_values_trg BEFORE UPDATE OF admission_state ON public.sessions FOR EACH ROW WHEN (((new.admission_state = 'closed'::admission_state) AND (old.admission_state IS DISTINCT FROM 'closed'::admission_state) AND (new.env_start IS NOT NULL))) EXECUTE FUNCTION sessions_clear_env_values() enabled=O",
   "trigger CREATE TRIGGER sessions_clear_pause_reason BEFORE UPDATE ON public.sessions FOR EACH ROW WHEN (((new.pause_reason IS NOT NULL) AND (new.admission_state <> ALL (ARRAY['pausing'::admission_state, 'paused'::admission_state])))) EXECUTE FUNCTION sessions_clear_pause_reason() enabled=O",
   "trigger CREATE TRIGGER sessions_pin_required_insert BEFORE INSERT ON public.sessions FOR EACH ROW WHEN (((new.status <> ALL (ARRAY['failed'::session_status, 'stopped'::session_status])) AND ((new.agent_release_id IS NULL) OR (new.runtime_spec IS NULL) OR ((new.runtime_spec ->> 'model'::text) IS DISTINCT FROM new.model)))) EXECUTE FUNCTION sessions_pin_required() enabled=O",
   "trigger CREATE TRIGGER sessions_pin_required_update BEFORE UPDATE OF status, model, agent_release_id, runtime_spec, spec_source, spec_source_digest, spec_digest ON public.sessions FOR EACH ROW WHEN (((new.status <> ALL (ARRAY['failed'::session_status, 'stopped'::session_status])) AND ((new.agent_release_id IS NULL) OR (new.runtime_spec IS NULL) OR ((new.runtime_spec ->> 'model'::text) IS DISTINCT FROM new.model)))) EXECUTE FUNCTION sessions_pin_required() enabled=O",
@@ -289,6 +282,70 @@ const MIGRATIONS_ONLY = [
   "trigger CREATE TRIGGER workspace_egress_destinations_removed AFTER DELETE ON public.workspace_egress_destinations FOR EACH ROW EXECUTE FUNCTION egress_destination_removed() enabled=O",
   "trigger CREATE TRIGGER workspaces_hold_primary_owner AFTER INSERT OR UPDATE OF primary_owner_user_id ON public.workspaces FOR EACH ROW WHEN ((new.primary_owner_user_id IS NOT NULL)) EXECUTE FUNCTION workspaces_hold_primary_owner() enabled=O",
 ];
+
+// To be dropped soon: what user variables leave in the database. schema.ts
+// declares none of it, so no statement names it; it stays until every release
+// that may run beside a migration has stopped naming it too. The migration
+// that drops it deletes this list.
+const TO_BE_DROPPED = [
+  "column env_variable_grants.agent_id uuid not null",
+  "column env_variable_grants.allow_automation boolean not null default false",
+  "column env_variable_grants.granted_at timestamp with time zone not null default now()",
+  "column env_variable_grants.granted_by uuid",
+  "column env_variable_grants.variable_id uuid not null",
+  "column env_variable_grants.workspace_id uuid not null",
+  "column env_variables.agent_id uuid",
+  "column env_variables.allow_automation boolean not null default false",
+  "column env_variables.deleted_at timestamp with time zone",
+  "column env_variables.deleted_by uuid",
+  "column env_variables.engine_delivery boolean not null default false",
+  "column env_variables.grant_all boolean not null default false",
+  "column env_variables.grant_version bigint not null default nextval('env_variable_versions_seq'::regclass)",
+  "column env_variables.id uuid not null",
+  "column env_variables.kind text not null",
+  "column env_variables.name text not null",
+  "column env_variables.updated_at timestamp with time zone not null default now()",
+  "column env_variables.updated_by uuid",
+  "column env_variables.value text",
+  "column env_variables.version bigint not null default nextval('env_variable_versions_seq'::regclass)",
+  "column env_variables.workspace_id uuid not null",
+  "column sessions.env_start jsonb",
+  "constraint env_variable_grants.env_variable_grants_agent_fk FOREIGN KEY (workspace_id, agent_id) REFERENCES agents(workspace_id, id)",
+  "constraint env_variable_grants.env_variable_grants_variable_fk FOREIGN KEY (workspace_id, variable_id) REFERENCES env_variables(workspace_id, id) ON DELETE CASCADE",
+  "constraint env_variable_grants.env_variable_grants_variable_id_agent_id_pk PRIMARY KEY (variable_id, agent_id)",
+  "constraint env_variables.env_variables_agent_fk FOREIGN KEY (workspace_id, agent_id) REFERENCES agents(workspace_id, id)",
+  "constraint env_variables.env_variables_allow_automation_check CHECK (((NOT allow_automation) OR ((kind = 'secret'::text) AND (agent_id IS NOT NULL))))",
+  "constraint env_variables.env_variables_deleted_check CHECK (((deleted_at IS NULL) = (deleted_by IS NULL)))",
+  "constraint env_variables.env_variables_engine_delivery_check CHECK (((NOT engine_delivery) OR (kind = 'secret'::text)))",
+  "constraint env_variables.env_variables_grant_all_check CHECK (((NOT grant_all) OR ((kind = 'plain'::text) AND (agent_id IS NULL))))",
+  "constraint env_variables.env_variables_kind_check CHECK ((kind = ANY (ARRAY['plain'::text, 'secret'::text])))",
+  "constraint env_variables.env_variables_name_check CHECK ((name ~ '^[A-Z][A-Z0-9_]{0,63}$'::text))",
+  "constraint env_variables.env_variables_pkey PRIMARY KEY (id)",
+  "constraint env_variables.env_variables_value_check CHECK ((((deleted_at IS NOT NULL) OR ((kind = 'plain'::text) = (value IS NOT NULL))) AND ((value IS NULL) OR (octet_length(value) <= 49152))))",
+  "constraint env_variables.env_variables_workspace_id_uniq UNIQUE (workspace_id, id)",
+  "constraint env_variables.env_variables_workspace_id_workspaces_id_fk FOREIGN KEY (workspace_id) REFERENCES workspaces(id)",
+  "function env_start_without_values(snapshot jsonb) jsonb language sql volatility=i parallel=u body md5 961af7aed215f5220cdabdca4a5a3e41",
+  "function sessions_clear_env_values() trigger language plpgsql volatility=v parallel=u body md5 dc88ade530dc71df6e1156e1525f8a04",
+  "index CREATE INDEX sessions_env_start_values_idx ON public.sessions USING btree (id) WHERE ((env_start IS NOT NULL) AND (env_start IS DISTINCT FROM env_start_without_values(env_start)))",
+  "index CREATE UNIQUE INDEX env_variable_grants_variable_id_agent_id_pk ON public.env_variable_grants USING btree (variable_id, agent_id)",
+  "index CREATE UNIQUE INDEX env_variables_agent_name_uniq ON public.env_variables USING btree (workspace_id, agent_id, name) WHERE ((agent_id IS NOT NULL) AND (deleted_at IS NULL))",
+  "index CREATE UNIQUE INDEX env_variables_pkey ON public.env_variables USING btree (id)",
+  "index CREATE UNIQUE INDEX env_variables_workspace_id_uniq ON public.env_variables USING btree (workspace_id, id)",
+  "index CREATE UNIQUE INDEX env_variables_workspace_name_uniq ON public.env_variables USING btree (workspace_id, name) WHERE ((agent_id IS NULL) AND (deleted_at IS NULL))",
+  "relation env_variable_grants kind=r",
+  "relation env_variable_grants_variable_id_agent_id_pk kind=i",
+  "relation env_variable_versions_seq kind=S",
+  "relation env_variables kind=r",
+  "relation env_variables_agent_name_uniq kind=i",
+  "relation env_variables_pkey kind=i",
+  "relation env_variables_workspace_id_uniq kind=i",
+  "relation env_variables_workspace_name_uniq kind=i",
+  "relation sessions_env_start_values_idx kind=i",
+  "trigger CREATE TRIGGER sessions_clear_env_values_trg BEFORE UPDATE OF admission_state ON public.sessions FOR EACH ROW WHEN (((new.admission_state = 'closed'::admission_state) AND (old.admission_state IS DISTINCT FROM 'closed'::admission_state) AND (new.env_start IS NOT NULL))) EXECUTE FUNCTION sessions_clear_env_values() enabled=O",
+];
+
+// Sorted as readCatalog returns its lines.
+const MIGRATIONS_ONLY = [...HAND_WRITTEN, ...TO_BE_DROPPED].sort();
 
 // The same 0549 CHECK as schema.ts declares it, without the NOT VALID the
 // migration leaves it with.

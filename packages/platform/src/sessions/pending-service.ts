@@ -5,6 +5,7 @@ import {
   type ListPendingRequestsResponse,
   type PostSessionAnswerRequest,
   type PostSessionAnswerResponse,
+  type StoppedWaitItem,
 } from "@werft-ai/contracts";
 import {
   ACTOR_INACTIVE,
@@ -27,7 +28,9 @@ import {
   REQUEST_CANCELLED_BY_WORKSPACE_STOP,
   type RequestStopReason,
 } from "./ports/pending-requests.ts";
+import { requesterInactive } from "./session-refusals.ts";
 import { idempotencyConflict, selfApproval } from "./session-service.ts";
+import { viewerFor } from "./session-viewer.ts";
 
 const STOPPED_BY: Record<RequestStopReason, string> = {
   [REQUEST_CANCELLED_BY_AGENT_STOP]: "An emergency stop of the agent",
@@ -40,8 +43,10 @@ const STOPPED_BY: Record<RequestStopReason, string> = {
 export function createPendingRequestService(deps: {
   authorization: AuthorizationPolicy;
   store: PendingRequestStore;
+  /** The caller's stopped waits, listed beside what they may answer. */
+  stoppedWaits?: { list(caller: Caller): Promise<StoppedWaitItem[]> };
 }) {
-  const { authorization, store } = deps;
+  const { authorization, store, stoppedWaits } = deps;
   const mayAnswer = (actor: Caller, sessionId: string, requestId?: string) =>
     mayAnswerRequest(authorization, actor, sessionId, requestId);
 
@@ -110,16 +115,19 @@ export function createPendingRequestService(deps: {
         open === undefined || judged === null
           ? null
           : open.filter((_, index) => judged[index] === true);
+      const { viewer } = await viewerFor(authorization, actor);
       const listed =
         mine === null
           ? await store.listOpenAcross(
               actor.ownerId,
+              viewer,
               ANSWERABLE_PENDING_REQUESTS_MAX + 1,
             )
           : mine.length === 0
             ? []
             : await store.listOpenAcross(
                 actor.ownerId,
+                viewer,
                 ANSWERABLE_PENDING_REQUESTS_MAX,
                 mine
                   .slice(0, ANSWERABLE_PENDING_REQUESTS_MAX)
@@ -139,6 +147,7 @@ export function createPendingRequestService(deps: {
             session_id: item.sessionId,
             session_title: item.sessionTitle,
             agent_name: item.agentName,
+            ...(item.agentHidden ? { agent_hidden: true as const } : {}),
             request: { ...item.request, answerable: true },
           })),
         ...(mine === null
@@ -147,6 +156,9 @@ export function createPendingRequestService(deps: {
               more: mine.length > ANSWERABLE_PENDING_REQUESTS_MAX,
               session_count: new Set(mine.map((ref) => ref.sessionId)).size,
             }),
+        ...(stoppedWaits && {
+          stopped_waits: await stoppedWaits.list(actor),
+        }),
       };
     },
 
@@ -165,18 +177,23 @@ export function createPendingRequestService(deps: {
     async answer(
       actor: Caller,
       sessionId: string,
-      input: { idempotencyKey: string; body: PostSessionAnswerRequest },
+      input: {
+        idempotencyKey: string;
+        body: PostSessionAnswerRequest;
+        /** The Slack channel it was pressed in. */
+        channelId?: string;
+      },
     ): Promise<PostSessionAnswerResponse> {
-      const decision = await requireAllowed(
-        authorization,
-        actor,
-        "session.approve",
-        {
+      const judge = () =>
+        requireAllowed(authorization, actor, "session.approve", {
           kind: "session",
           id: sessionId,
           pending_request_id: input.body.request_id,
-        },
-      ).catch(async (error: unknown) => {
+          ...("remember" in input.body && input.body.remember !== undefined
+            ? { lasting: true as const }
+            : {}),
+        });
+      const decision = await judge().catch(async (error: unknown) => {
         if (!selfApproval(error)) throw error;
         const receiptId = await store.recordSelfApproval({
           principal: actor,
@@ -209,6 +226,7 @@ export function createPendingRequestService(deps: {
           surface: actor.subject.surface.kind,
           decisionId: decision.decision_id,
         },
+        channelId: input.channelId,
         answererSubject: actor.subject,
       });
       switch (result.outcome) {
@@ -262,10 +280,7 @@ export function createPendingRequestService(deps: {
             "A Slack message this session drew on was deleted; it takes no answers and cannot be resumed, only closed",
           );
         case "awaiting_takeover":
-          throw new SessionServiceError(
-            "TAKEOVER_REQUIRED",
-            "The person who asked for this session has left; it takes no answers until an owner takes it over",
-          );
+          throw requesterInactive();
         case "actor_inactive":
           throw ACTOR_INACTIVE();
         case "role":
@@ -274,6 +289,16 @@ export function createPendingRequestService(deps: {
             "This principal holds sessions:approve but may not use it on this session",
             undefined,
             { reason_code: "role" },
+          );
+        case "member_approval_only":
+          // The session or the person changed since the policy judged: asked
+          // again, it refuses and keeps the refusal in the decision log.
+          await judge();
+          throw new SessionServiceError(
+            "FORBIDDEN",
+            "Only a member may give this approval",
+            undefined,
+            { reason_code: result.outcome },
           );
         default:
           return result.response;

@@ -419,6 +419,18 @@ describe("session achievements", () => {
     expect(card.textContent).toContain("판정 비용 $0.00 (세션 비용과 별도)");
   });
 
+  test("a judging cost the reader is not told leaves its part of the line out", async () => {
+    const { judge_cost_usd: _, ...untold } = listed;
+    renderAt(
+      `/sessions/${SESSION_ID}`,
+      routes(() => json(200, untold)),
+    );
+    const card = await openCard();
+    expect(within(card).getByText(/^마지막 판정/).textContent).toEndWith(
+      " · 판정 2회",
+    );
+  });
+
   test("judge calls counted from an estimate add the session usage's sentence under the judging cost", async () => {
     renderAt(
       `/sessions/${SESSION_ID}`,

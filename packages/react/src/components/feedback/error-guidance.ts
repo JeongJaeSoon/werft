@@ -56,8 +56,6 @@ export const ERROR_GUIDANCE: Record<ApiErrorCode, string> = {
     "작업이 중간에 끊겼습니다 — 마지막 저장 지점 뒤에 한 일을 확인한 뒤 새 메시지로 이어 가세요.",
   LOGIN_LINK_REQUIRED:
     "이 공급자 계정을 같은 이메일의 콘솔 계정에 자동으로 연결할 수 없습니다 — 그 계정에 쓰던 수단으로 로그인한 뒤 내 계정 > 로그인 수단에서 연결하세요. 그 수단으로 로그인할 수 없으면 어드민에게 요청하세요.",
-  TAKEOVER_REQUIRED:
-    "요청한 분이 떠나 어드민이 이어받을 때까지 멈춥니다 — 워크스페이스 어드민에게 인수를 요청하세요.",
   SOURCE_DELETED:
     "이 세션이 참고한 Slack 글이 삭제되어 세션이 멈췄습니다. 메시지를 보내거나 다시 시작할 수 없고 닫기만 할 수 있습니다.",
   MEMORY_REVISION_CURRENT:
@@ -78,7 +76,7 @@ export const ERROR_GUIDANCE: Record<ApiErrorCode, string> = {
   CREDENTIAL_UNBOUND:
     "연결 설정이 바뀌어 시작하지 못했습니다 — 에이전트 관리자에게 문의하세요.",
   AGENT_NOT_RUNNABLE:
-    "이 에이전트는 지금 쓸 수 없습니다(일시 정지·보관됐거나, 설정이 승인되지 않았거나, 월 예산이 없습니다) — 에이전트 관리자나 워크스페이스 관리자에게 문의하세요.",
+    "이 에이전트는 지금 쓸 수 없습니다(일시 정지·보관됐거나, 설정이 승인되지 않았거나, 월 예산이 없습니다) — 에이전트 관리자나 워크스페이스 어드민에게 문의하세요.",
   CREDENTIAL_REF_IN_USE:
     "이 자격 이름은 이미 다른 에이전트의 Slack 앱 연결이 쓰고 있습니다 — 다른 이름을 고르세요.",
   SELF_PROTECTED:
@@ -131,7 +129,7 @@ export const ERROR_GUIDANCE: Record<ApiErrorCode, string> = {
   PENDING_REQUESTS_OPEN:
     "아직 답하지 않은 승인·질문이 있습니다 — 모두 답하거나 만료된 뒤 재개하세요.",
   MEMORY_ACCESS_ABOVE_CEILING:
-    "워크스페이스 기억 상한보다 높은 설정입니다 — 상한 이하를 고르거나 워크스페이스 관리자에게 상한을 올려 달라고 하세요.",
+    "워크스페이스 기억 상한보다 높은 설정입니다 — 상한 이하를 고르거나 워크스페이스 어드민에게 상한을 올려 달라고 하세요.",
   TEAM_MANAGES_AGENTS:
     "이 팀이 담당 팀인 에이전트가 있습니다 — 그 에이전트들의 담당 팀을 먼저 옮기세요.",
   MCP_SERVER_QUOTA_EXCEEDED:
@@ -215,8 +213,6 @@ const ERROR_GUIDANCE_EN: Record<ApiErrorCode, string> = {
     "The work was cut off partway — check what it did after the last save point, then send a new message to continue.",
   LOGIN_LINK_REQUIRED:
     "This provider account can't be connected to the console account with the same email — log in the way you used to, then connect it in My account > Sign-in methods. If you can't log in that way, ask an admin.",
-  TAKEOVER_REQUIRED:
-    "The requester has left, so this waits until an admin takes it over — ask a workspace admin or admin to take it over.",
   SOURCE_DELETED:
     "A Slack message this session drew on was deleted, so the session stopped. It can't take messages or resume; you can only close it.",
   MEMORY_REVISION_CURRENT:
@@ -394,8 +390,6 @@ const ERROR_GUIDANCE_JA: Record<ApiErrorCode, string> = {
     "作業が途中で途切れました — 最後の保存地点より後に行ったことを確認してから、新しいメッセージで続けてください。",
   LOGIN_LINK_REQUIRED:
     "このプロバイダーのアカウントを、同じメールアドレスのコンソールアカウントに自動で連携できません。そのアカウントで使っていた方法でログインしてから、アカウント > ログイン方法で連携してください。その方法でログインできない場合は、管理者に依頼してください。",
-  TAKEOVER_REQUIRED:
-    "依頼者が離れたため、管理者が引き継ぐまで止まります — ワークスペースの管理者に引き継ぎを依頼してください。",
   SOURCE_DELETED:
     "このセッションが参照した Slack のメッセージが削除されたため、セッションは止まりました。メッセージの送信や再開はできず、閉じることだけができます。",
   MEMORY_REVISION_CURRENT:

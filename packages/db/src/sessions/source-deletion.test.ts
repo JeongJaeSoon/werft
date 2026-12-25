@@ -26,6 +26,7 @@ import {
   workspaces,
 } from "../schema.ts";
 import { createPostgresSlackSourceMarkStore } from "../surface/slack-source-marks.ts";
+import { idOf, person } from "../testing/people.ts";
 import { fixtureRelease, TEST_MODEL } from "../testing/spec-pins.ts";
 import { sourceDeletedTransition } from "./source-deletion.ts";
 
@@ -379,51 +380,59 @@ describe("a deleted source stops the session", () => {
     expect(after.sourceDeletedAt).not.toBeNull();
   });
 
-  test("a park left by an earlier turn takes no answer once a source is deleted", async () => {
-    const sessionId = await create(slackMessage(A));
-    const workspaceId = await workspaceOf(sessionId);
-    await db
-      .update(sessions)
-      .set({ admissionState: "pausing", pauseReason: "awaiting_input" })
-      .where(eq(sessions.id, sessionId));
-    const [turn] = await db
-      .select({ id: turns.id })
-      .from(turns)
-      .where(eq(turns.sessionId, sessionId));
-    if (turn === undefined) throw new Error("no turn");
-    await db.insert(pendingRequests).values({
-      requestId: "req-parked",
-      sessionId,
-      turnId: turn.id,
-      attemptId: "attempt-1",
-      kind: "permission",
-      payload: {},
-      inputHash: "hash",
-      expiresAt: new Date(Date.now() + 3_600_000),
-      parkedAt: new Date(),
-    });
-    await createPostgresSlackSourceMarkStore(db).markDeleted(
-      mark(workspaceId, A),
-    );
-    expect((await row(sessionId)).admissionState).toBe("pausing");
-    await db
-      .update(sessions)
-      .set({ workspaceId: null })
-      .where(eq(sessions.id, sessionId));
-    const answered = await createPostgresPendingRequests(db).answerAtomic({
-      principal: OWNER,
-      sessionId,
-      idempotencyKey: crypto.randomUUID(),
-      payloadHash: "answer",
-      answer: {
-        request_id: "req-parked",
+  test.each([
+    ["the running turn's", null],
+    ["one parked by an earlier turn", new Date()],
+  ])(
+    "%s request takes no answer once a source is deleted",
+    async (_whose, parkedAt) => {
+      const sessionId = await create(slackMessage(A));
+      const workspaceId = await workspaceOf(sessionId);
+      await db
+        .update(sessions)
+        .set({ admissionState: "pausing", pauseReason: "awaiting_input" })
+        .where(eq(sessions.id, sessionId));
+      const [turn] = await db
+        .select({ id: turns.id })
+        .from(turns)
+        .where(eq(turns.sessionId, sessionId));
+      if (turn === undefined) throw new Error("no turn");
+      await db.insert(pendingRequests).values({
+        requestId: "req-parked",
+        sessionId,
+        turnId: turn.id,
+        attemptId: "attempt-1",
         kind: "permission",
-        decision: "allow",
-      },
-      approval: { surface: "web", decisionId: crypto.randomUUID() },
-    });
-    expect(answered.outcome).toBe("source_deleted");
-  });
+        payload: {},
+        inputHash: "hash",
+        expiresAt: new Date(Date.now() + 3_600_000),
+        parkedAt,
+      });
+      await createPostgresSlackSourceMarkStore(db).markDeleted(
+        mark(workspaceId, A),
+      );
+      expect((await row(sessionId)).admissionState).toBe("pausing");
+      // A Slack session with no conversation is its requester's to answer.
+      const requester = await person(db, workspaceId, "member");
+      await db
+        .update(turns)
+        .set({ requesterKind: "user", requesterId: idOf(requester) })
+        .where(eq(turns.id, turn.id));
+      const answered = await createPostgresPendingRequests(db).answerAtomic({
+        principal: { ...requester, ownerId: OWNER.ownerId },
+        sessionId,
+        idempotencyKey: crypto.randomUUID(),
+        payloadHash: "answer",
+        answer: {
+          request_id: "req-parked",
+          kind: "permission",
+          decision: "allow",
+        },
+        approval: { surface: "web", decisionId: crypto.randomUUID() },
+      });
+      expect(answered.outcome).toBe("source_deleted");
+    },
+  );
 
   test("a resume waiting on its worker stops, and the session closes from there", async () => {
     const sessionId = await create(slackMessage(A));

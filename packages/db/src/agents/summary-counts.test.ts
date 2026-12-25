@@ -70,6 +70,7 @@ async function summaryOf(agentId = world.agentId) {
   const summaries = await agentSummaries(db, world.workspaceId, [agentId], {
     userId: viewer.actor?.userId ?? "",
     apiKeyId: null,
+    agentIds: [],
   });
   return summaries.get(agentId);
 }
@@ -107,6 +108,20 @@ async function repositories(names: string[], switchOn: boolean) {
     .set({ githubEnabled: switchOn })
     .where(eq(agents.id, world.agentId));
 }
+
+test("a draft tells the model its newest card names, and an older card without one tells null", async () => {
+  expect((await summaryOf())?.draft_model).toBeNull();
+  await db.insert(agentVersions).values({
+    id: randomUUID(),
+    agentId: world.agentId,
+    versionNo: 2,
+    card: { capabilities: { mcp: null }, model: "model-newest" },
+    contentSha256: "b".repeat(64),
+  });
+  const summary = await summaryOf();
+  expect(summary?.draft_model).toBe("model-newest");
+  expect(summary?.release_model).toBeNull();
+});
 
 test("an agent with nothing connected counts zero for each", async () => {
   const summary = await summaryOf();

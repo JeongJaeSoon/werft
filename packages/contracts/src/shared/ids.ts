@@ -78,6 +78,12 @@ export const sessionLinkIdSchema = z.uuid();
 export const installationIdSchema = z.uuid();
 export const memoryIdSchema = z.uuid();
 export const sha256HexSchema = z.string().regex(/^[0-9a-f]{64}$/);
+// The commit a session fetched an attached repository at first, which every
+// later fetch of it in that session takes again, whatever the branch did
+// since. SHA-1 or SHA-256 object names, as git reports them.
+export const repositoryPinCommitSchema = z
+  .string()
+  .regex(/^[0-9a-f]{40}([0-9a-f]{24})?$/);
 
 export const sessionIdParamsSchema = z.object({ id: sessionIdSchema });
 export const turnIdParamsSchema = sessionIdParamsSchema.extend({
@@ -98,16 +104,6 @@ export const paginationQuerySchema = z.object({
     .min(1)
     .max(PAGE_LIMIT_MAX)
     .default(PAGE_LIMIT_DEFAULT),
-});
-
-/**
- * On a read across sessions (a list, a count, a summary): some private
- * channel's members were not yet confirmed, so what that channel's sessions
- * hold is left out for now. Absent otherwise. Read again shortly to see it.
- */
-export const privateChannelsPendingSchema = z.literal(true).optional().meta({
-  description:
-    "Present and true while some private channel's members are still being confirmed: that channel's sessions are left out of this answer, which may hold more when read again shortly. No count is given.",
 });
 
 export function pageSchema<T extends z.ZodType>(item: T) {

@@ -75,15 +75,24 @@ export function SessionShareAction({
   }
   const { scope } = share;
   if (scope === "workspace" || scope === "team" || scope === "people") {
-    return <ShareChange sessionId={session.id} share={share} scope={scope} />;
+    return (
+      <ShareChange
+        sessionId={session.id}
+        share={share}
+        scope={scope}
+        inSlack={session.channel === "slack"}
+      />
+    );
   }
   return null;
 }
 
 function ContinueInTeam({ agentId }: { readonly agentId: string }) {
   const { client } = useWerft();
-  // An agent the viewer cannot read leaves no way to start one from here.
-  const agent = useQuery(agentQuery(client, agentId));
+  // The session's screen reads it; drawn once the share is known, this would
+  // ask a second time. An agent the viewer cannot read leaves no way to start
+  // one from here.
+  const agent = useQuery({ ...agentQuery(client, agentId), enabled: false });
   return agent.data ? <ContinueFrom detail={agent.data} /> : null;
 }
 
@@ -114,17 +123,21 @@ function ShareChange({
   sessionId,
   share,
   scope,
+  inSlack,
 }: {
   readonly sessionId: string;
   readonly share: SessionShareView;
   /** `share.scope`, one a team's session has. */
   readonly scope: "workspace" | "team" | "people";
+  /** Started in a Slack thread, which only a `workspace` session keeps. */
+  readonly inSlack: boolean;
 }) {
   const { t } = useI18n();
   const { client } = useWerft();
   const queryClient = useQueryClient();
   const legendId = useId();
   const hintId = useId();
+  const slackId = useId();
   const itemId = useId();
   const teamsId = useId();
   const [open, setOpen] = useState(false);
@@ -156,10 +169,18 @@ function ShareChange({
     scope === "people"
       ? ["workspace", "team", "people", "private"]
       : ["workspace", "team", "private"];
+  // A public channel's session goes back to following its channel.
+  const channel = share.audience === "agent_users";
   const hint =
-    choice === "workspace" && share.audience_limited
-      ? "session.shareChange.workspaceLimitedHint"
-      : HINTS[choice];
+    choice !== "workspace"
+      ? HINTS[choice]
+      : channel
+        ? "session.shareChange.channelHint"
+        : share.audience_limited
+          ? "session.shareChange.workspaceLimitedHint"
+          : HINTS[choice];
+  const leavesSlack =
+    inSlack && scope === "workspace" && choice !== "workspace";
   const failure = save.error
     ? reasonCode(save.error) === "private_session"
       ? t("session.shareChange.privateRefused")
@@ -230,7 +251,7 @@ function ShareChange({
               }}
               disabled={save.isPending}
               aria-labelledby={legendId}
-              aria-describedby={hintId}
+              aria-describedby={leavesSlack ? `${hintId} ${slackId}` : hintId}
               className="grid gap-2"
             >
               {choices.map((value) => (
@@ -244,12 +265,21 @@ function ShareChange({
                             : "session.shareChange.people",
                           { count: share.user_ids.length },
                         )
-                      : t(LABELS[value])}
+                      : t(
+                          value === "workspace" && channel
+                            ? "session.shareChange.channel"
+                            : LABELS[value],
+                        )}
                   </FieldLabel>
                 </Field>
               ))}
             </RadioGroup>
             <FieldDescription id={hintId}>{t(hint)}</FieldDescription>
+            {leavesSlack ? (
+              <FieldDescription id={slackId}>
+                {t("session.shareChange.leavesSlack")}
+              </FieldDescription>
+            ) : null}
           </FieldSet>
           {choice === "team" ? (
             <FieldSet aria-describedby={noTeam ? teamsId : undefined}>

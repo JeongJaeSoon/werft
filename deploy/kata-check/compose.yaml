@@ -17,3 +17,16 @@ services:
     environment:
       PGPASSWORD: ${POSTGRES_PASSWORD:?run.sh sets it}
     command: ["psql", "-h", "db", "-U", "postgres", "-tAc", "SELECT 1"]
+  # N12: a compose container's way out, with and without the proxy.
+  net:
+    image: docker:29.10.2-cli@sha256:cc8dfc3346c62e18fef4a763004e6a4a09edbe23c2796b5a531bc416fea27439
+    entrypoint: []
+  # N12: a network that sets its own MTU keeps it over dockerd's default.
+  net-small:
+    image: docker:29.10.2-cli@sha256:cc8dfc3346c62e18fef4a763004e6a4a09edbe23c2796b5a531bc416fea27439
+    entrypoint: []
+    networks: [small]
+networks:
+  small:
+    driver_opts:
+      com.docker.network.driver.mtu: "1400"

@@ -15,6 +15,7 @@ import {
   contractProblems,
   GROWING_TABLES,
   migrationSafetyProblems,
+  SMALL_TABLES,
 } from "./migration-safety.ts";
 import * as schema from "./schema.ts";
 
@@ -53,20 +54,44 @@ function withMigration(sql: string): string {
 const problemsOf = (...statements: string[]) =>
   migrationSafetyProblems(
     withMigration(statements.join("--> statement-breakpoint\n")),
-  ).map((problem) => problem.replace(/^\d+_under_test/, "under_test"));
+  )
+    .filter((problem) => /^\d+_under_test/.test(problem))
+    .map((problem) => problem.replace(/^\d+_under_test/, "under_test"));
+
+// Released before their table was on GROWING_TABLES, and a released migration
+// does not change. Nothing is added: a new migration follows the rules.
+const RELEASED = [
+  "0203_worker_credentials_packages.sql: a new constraint on worker_credentials",
+  "0240_push_intent_superseded_reason.sql: a new constraint on push_intents",
+  "0270_remove_profiles.sql: a NOT NULL column without a DEFAULT fails on a non-empty agent_releases",
+  "0270_remove_profiles.sql: SET NOT NULL scans agent_releases",
+  "0270_remove_profiles.sql: SET NOT NULL scans agent_releases",
+  "0270_remove_profiles.sql: SET NOT NULL scans agent_releases",
+  "0270_remove_profiles.sql: SET NOT NULL scans agent_releases",
+  "0288_remove_external_credentials.sql: UPDATE on worker_credentials",
+  "0322_budget_root_slack_bot.sql: a new constraint on budget_reservations",
+  "0392_egress_denials.sql: a new constraint on worker_credentials",
+  "0510_release_instructions_length.sql: VALIDATE CONSTRAINT agent_releases_instructions_length_check",
+  "0518_routine_run_end_tokens.sql: a new constraint on routine_runs",
+];
 
 describe("migration safety", () => {
   test("the packaged migrations after the baseline follow the rules", () => {
-    expect(migrationSafetyProblems(MIGRATIONS_FOLDER)).toEqual([]);
+    const problems = migrationSafetyProblems(MIGRATIONS_FOLDER);
+    expect(
+      problems.map((problem, i) =>
+        problem.startsWith(RELEASED[i] ?? "\n") ? RELEASED[i] : problem,
+      ),
+    ).toEqual(RELEASED);
   });
 
-  test("every growing table is a table in the schema", () => {
-    const tables = new Set<string>(
-      Object.values(schema)
-        .filter((value) => isTable(value))
-        .map((table) => getTableName(table)),
-    );
-    expect(GROWING_TABLES.filter((name) => !tables.has(name))).toEqual([]);
+  test("every table of the schema is told to grow or to stay small, once", () => {
+    const tables: string[] = Object.values(schema)
+      .filter((value) => isTable(value))
+      .map((table) => getTableName(table));
+    expect(
+      [...GROWING_TABLES, ...Object.values(SMALL_TABLES).flat()].sort(),
+    ).toEqual(tables.sort());
   });
 
   test.each([

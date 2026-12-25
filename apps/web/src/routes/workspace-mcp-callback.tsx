@@ -5,16 +5,56 @@ import {
   useParams,
   useSearch,
 } from "@tanstack/react-router";
-import { type ApiError, isApiError, unwrap } from "@werft-ai/client";
-import type { WorkspaceMcpServer } from "@werft-ai/contracts";
+import {
+  type ApiClient,
+  type ApiError,
+  isApiError,
+  unwrap,
+} from "@werft-ai/client";
 import { useWerft } from "@werft-ai/react";
 import { Button } from "@werft-ai/ui";
 import { useEffect, useRef, useState } from "react";
 import { AuthPage } from "../components/auth-page.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
+import {
+  type McpSignInSubject,
+  markMcpSignIn,
+  mcpSignInOf,
+} from "./mcp-sign-in-mark.ts";
 import { workspaceMcpRefusal } from "./workspace-mcp-servers.tsx";
 
 const FROM = "/settings/workspace/mcp-servers/$serverId/callback";
+
+type Answer = { code: string; state: string; iss?: string };
+
+/** Finishes the sign-in as its subject's; answers with the server's name. */
+async function completeSignIn(
+  client: ApiClient,
+  serverId: string,
+  subject: McpSignInSubject | null,
+  body: Answer,
+): Promise<string> {
+  if (subject === null) {
+    const server = await unwrap(
+      client.POST("/v1/workspace/mcp-servers/{id}/oauth/complete", {
+        params: { path: { id: serverId } },
+        body,
+      }),
+    );
+    return server.name;
+  }
+  const answer = await unwrap(
+    client.POST(
+      "/v1/agents/{id}/mcp/workspace-servers/{server_id}/oauth/complete",
+      { params: { path: { id: subject.id, server_id: serverId } }, body },
+    ),
+  );
+  return (
+    answer.servers.items.find(
+      (item) => item.server_id === serverId.toLowerCase(),
+    )?.name ?? ""
+  );
+}
 
 /**
  * Public, like the login callback: behind the session guard an expired
@@ -25,39 +65,38 @@ export function WorkspaceMcpCallback() {
   const search = useSearch({ from: FROM });
   // Taken once: the address loses its query on the first effect.
   const [given] = useState(search);
+  // Read here, dropped in the effect: an initializer may run twice.
+  const [subject] = useState(() => mcpSignInOf(serverId));
   const { t } = useI18n();
   const { client } = useWerft();
   const navigate = useNavigate();
   const started = useRef(false);
   const [failure, setFailure] = useState<ApiError | null>(null);
   const { code, state, iss, error } = given;
-  const complete = useMutation<
-    WorkspaceMcpServer,
-    ApiError,
-    { code: string; state: string; iss?: string }
-  >({
+  const complete = useMutation<string, ApiError, Answer>({
     // A 401 here is answered on this screen, not by the sign-in redirect.
     meta: { public: true },
     // The variables hold the code; keep them nowhere once the attempt ends.
     gcTime: 0,
-    mutationFn: (body) =>
-      unwrap(
-        client.POST("/v1/workspace/mcp-servers/{id}/oauth/complete", {
-          params: { path: { id: serverId } },
-          body,
-        }),
-      ),
+    mutationFn: (body) => completeSignIn(client, serverId, subject, body),
     // No invalidation: out here the client has no query scope, and the list
     // keeps no stale time, so it reads the new connection when it mounts.
-    onSuccess: async (server) => {
-      await navigate({
-        to: "/settings/workspace/mcp-servers",
-        state: (previous) => ({
-          ...previous,
-          workspaceMcpConnected: server.name,
-        }),
-        replace: true,
-      });
+    onSuccess: async (name) => {
+      if (subject === null) {
+        await navigate({
+          to: "/settings/workspace/mcp-servers",
+          state: (previous) => ({ ...previous, workspaceMcpConnected: name }),
+          replace: true,
+        });
+      } else {
+        await navigate({
+          to: "/agents/$id",
+          params: { id: subject.id },
+          search: { tab: "connect" },
+          state: (previous) => ({ ...previous, agentMcpConnected: name }),
+          replace: true,
+        });
+      }
     },
     onError: setFailure,
   });
@@ -66,6 +105,7 @@ export function WorkspaceMcpCallback() {
   useEffect(() => {
     if (started.current) return;
     started.current = true;
+    markMcpSignIn(serverId, null);
     // The code is single-use; it must not stay in the address or history.
     void navigate({ to: ".", search: {}, replace: true });
     if (usable)
@@ -74,7 +114,16 @@ export function WorkspaceMcpCallback() {
         // Detach the observer so gcTime 0 drops the attempt and its code.
         { onSettled: () => complete.reset() },
       );
-  }, [navigate, complete.mutate, complete.reset, usable, code, state, iss]);
+  }, [
+    navigate,
+    complete.mutate,
+    complete.reset,
+    usable,
+    code,
+    state,
+    iss,
+    serverId,
+  ]);
 
   const text =
     error !== undefined
@@ -92,9 +141,19 @@ export function WorkspaceMcpCallback() {
       <output aria-live="polite">{text}</output>
       {done ? (
         <Button asChild variant="outline">
-          <Link to="/settings/workspace/mcp-servers">
-            {t("workspaceMcp.callback.back")}
-          </Link>
+          {subject === null ? (
+            <Link to="/settings/workspace/mcp-servers">
+              {t("workspaceMcp.callback.back")}
+            </Link>
+          ) : (
+            <Link
+              to="/agents/$id"
+              params={{ id: subject.id }}
+              search={{ tab: "connect" }}
+            >
+              {t("agentMcpConnection.callbackBack")}
+            </Link>
+          )}
         </Button>
       ) : null}
     </AuthPage>

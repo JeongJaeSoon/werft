@@ -2,9 +2,11 @@ import {
   ADMISSION_STATE_VALUES,
   AUDIENCE_KIND_VALUES,
   type AuthorizationAction,
+  LOOK_AROUND_UNPOSTED_REASON_VALUES,
   RECEIPT_STATUS_VALUES,
   SESSION_SCOPE_VALUES,
   SESSION_STATUS_VALUES,
+  type SlackUserKind,
 } from "@werft-ai/contracts";
 import { sql } from "drizzle-orm";
 import { customType, pgEnum } from "drizzle-orm/pg-core";
@@ -14,6 +16,12 @@ export const bytea = customType<{ data: Uint8Array }>({
     return "bytea";
   },
 });
+
+/**
+ * Who someone was to the workspace when they wrote a row. `unknown`: nobody
+ * could tell, so not a member.
+ */
+export type PersonKind = SlackUserKind | "unknown";
 
 /** The largest `sessions.cost_usd` numeric(14, 6) holds; sums saturate here. */
 export const MAX_SESSION_COST_USD = 99_999_999.999999;
@@ -86,6 +94,9 @@ export const SESSION_SCOPES_SQL = textArrayLiteral(SESSION_SCOPE_VALUES);
 export const GRANT_ACTIONS_SQL = textArrayLiteral(GRANT_ACTION_VALUES);
 export const RESOURCE_KINDS_SQL = sql.raw(sqlList(GRANT_RESOURCE_KIND_VALUES));
 export const AUDIENCE_KINDS_SQL = sql.raw(sqlList(AUDIENCE_KIND_VALUES));
+export const UNPOSTED_REASONS_SQL = sql.raw(
+  sqlList(LOOK_AROUND_UNPOSTED_REASON_VALUES),
+);
 // `actions` must be a subset of what the row's resource kind admits.
 export const ACTIONS_FOR_RESOURCE_SQL = sql.raw(
   `CASE "resource_kind" ${GRANT_RESOURCE_KIND_VALUES.map((kind) => {

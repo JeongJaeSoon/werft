@@ -36,6 +36,7 @@ import {
   DEFAULT_WORKSPACE_CAPTURE_LIMITS,
   LARGE_NEW_FILE_BYTES,
   type WorkspaceCapture,
+  workspaceFingerprint,
   workspaceRefusal,
 } from "./workspace-capture.ts";
 
@@ -121,9 +122,13 @@ async function capture(
   options: {
     limits?: Partial<typeof DEFAULT_WORKSPACE_CAPTURE_LIMITS>;
     keepBranches?: boolean;
+    writeIndex?: boolean;
+    writeStash?: boolean;
   } = {},
 ) {
   return captureWorkspace({
+    writeIndex: options.writeIndex ?? false,
+    writeStash: options.writeStash ?? false,
     root,
     bundlePath: bundlePath(),
     signal: new AbortController().signal,
@@ -359,6 +364,73 @@ exec "$REAL_GIT" "$@"`);
       (await git(restored, "rev-parse", `${CHECKPOINT_WORKTREE_REF}^`)).trim(),
     ).toBe(head);
   });
+
+  test("the fingerprint holds while the workspace does, and moves with whatever the capture carries", async () => {
+    await commitFiles({ "a.txt": "a\n", ".gitignore": "cache/\n" });
+    await writeFile(join(root, "a.txt"), "edited\n");
+    const print = async () => {
+      const result = await capture({
+        keepBranches: true,
+        writeIndex: true,
+        writeStash: true,
+      });
+      if (result.status !== "captured") throw new Error(result.reason);
+      return result.capture.fingerprint;
+    };
+    const first = await print();
+
+    // A second later, so a dated snapshot commit would differ.
+    await Bun.sleep(1_100);
+    await mkdir(join(root, "cache"));
+    await writeFile(join(root, "cache", "built"), "ignored\n");
+    expect(await print()).toBe(first);
+
+    const changes = [
+      () => writeFile(join(root, "a.txt"), "edited again\n"),
+      () => git(root, "add", "a.txt"),
+      () => git(root, "stash", "push", "--quiet"),
+      () => git(root, "switch", "--quiet", "--create", "other"),
+      () => git(root, "commit", "--quiet", "--allow-empty", "-m", "more"),
+    ];
+    let before = first;
+    for (const [at, change] of changes.entries()) {
+      await change();
+      const after = await print();
+      expect({ at, moved: after !== before }).toEqual({ at, moved: true });
+      before = after;
+    }
+  });
+
+  test("the fingerprint alone is the one a capture reports, with nothing bundled", async () => {
+    await commitFiles({ "a.txt": "a\n" });
+    await writeFile(join(root, "a.txt"), "edited\n");
+    const alone = await workspaceFingerprint({
+      root,
+      signal: new AbortController().signal,
+      keepBranches: true,
+      instructionFiles: ["AGENTS.md", "CLAUDE.md"],
+    });
+
+    expect(alone).toEqual({
+      status: "captured",
+      fingerprint: (await captured()).fingerprint,
+    });
+    expect(existsSync(join(root, ".git", "werft-unwritten.bundle"))).toBe(
+      false,
+    );
+  });
+
+  // Reading an untracked file needs procfs, which macOS lacks.
+  test.skipIf(!existsSync("/proc/self/fd"))(
+    "the fingerprint moves with an untracked file",
+    async () => {
+      await commitFiles({ "a.txt": "a\n" });
+      await writeFile(join(root, "scratch.txt"), "one\n");
+      const first = (await captured()).fingerprint;
+      await writeFile(join(root, "scratch.txt"), "two\n");
+      expect((await captured()).fingerprint).not.toBe(first);
+    },
+  );
 
   test("a clean tree is captured at HEAD itself", async () => {
     const head = await commitFiles({ "a.txt": "a\n" });

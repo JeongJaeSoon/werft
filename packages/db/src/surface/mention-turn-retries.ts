@@ -1,4 +1,5 @@
 import {
+  agentBudgetUrl,
   type BudgetZeroReader,
   budgetReserveNotice,
   budgetZeroNotice,
@@ -45,9 +46,11 @@ import {
   keepUnansweredInput,
   keptTurnRequest,
   markTurnGaveUp,
+  markTurnProviderRefused,
   outsideTry,
   placeRefusedTry,
   releaseKeptTurnRequest,
+  turnClosedToAsker,
   turnsHeldByToken,
 } from "../conversations/index.ts";
 import { budgetTimeZoneNow, providerRefusalsOf } from "../limits/index.ts";
@@ -64,6 +67,7 @@ import {
   mentionOf,
   receivedAt,
 } from "./ports/mentions-waiting.ts";
+import { forMemberInside, readByOutsider } from "./read-by-members.ts";
 import { channelInside } from "./slack-channel-left.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
@@ -184,6 +188,8 @@ export function createPostgresMentionTurnRetries(
   db: Database,
   secretKey: SecretKey,
   now?: () => Date,
+  /** For the link an admin's budget line carries; null, it goes without. */
+  consoleOrigin: string | null = null,
 ): MentionTurnRetryStore &
   MentionTurnRetryRequests &
   WebInputTurnRetryRequests &
@@ -300,6 +306,12 @@ export function createPostgresMentionTurnRetries(
       // A line a try ends on, with no try again: the turn's one line.
       const keyOfInput = lineKey[line];
       const last = keyOfInput === undefined;
+      const reader = {
+        installationId: sql`t.slack_installation_id`,
+        channelId: sql`tp.slack_channel_id`,
+        slackUserId: sql`t.slack_subject ->> 'slackUserId'`,
+        judgedKind: sql`t.slack_subject #>> '{subject,surface,slack_user_kind}'`,
+      };
       const [turn] = rowsOf<{
         workspace_id: string;
         agent_id: string;
@@ -325,7 +337,7 @@ export function createPostgresMentionTurnRetries(
         caller_id: string | null;
         top_level: boolean;
         outsider: boolean;
-        members_only: boolean;
+        for_member: boolean;
       }>(
         await db.execute(sql`
           SELECT t.workspace_id, t.agent_id, t.sources,
@@ -345,7 +357,7 @@ export function createPostgresMentionTurnRetries(
               AND p.refused_reserve_cost_usd IS NOT NULL, false)
               AS budget_short,
             coalesce(p.root_kind = 'none', false) AS unasked_root,
-            CASE WHEN p.refused_by = 'budget_zero'
+            CASE WHEN p.refused_by IS NOT NULL
               AND t.requester_kind = 'user'
             THEN ${budgetZeroReader(
               db,
@@ -383,36 +395,8 @@ export function createPostgresMentionTurnRetries(
             EXISTS (SELECT 1 FROM conversation_engagements e
               WHERE e.conversation_turn_id = t.id
                 AND e.ts = tp.slack_thread_ts) AS top_level,
-            -- A channel not heard to be internal is one others may read.
-            (NOT ${channelInside(
-              sql`t.slack_installation_id`,
-              sql`tp.slack_channel_id`,
-            )}
-              OR EXISTS (SELECT 1 FROM slack_people_kinds k
-                WHERE k.installation_id = t.slack_installation_id
-                  AND k.slack_user_id = t.slack_subject ->> 'slackUserId'
-                  AND k.kind <> 'member')
-              -- The kind the turn was judged on: a guest may have no row yet.
-              OR coalesce(t.slack_subject
-                #>> '{subject,surface,slack_user_kind}', 'member')
-                <> 'member') AS outsider,
-            -- A line everyone there reads, known to be members alone. In a
-            -- channel no list of who is in it (a void empties the list) or a
-            -- person of no kind is not that.
-            (coalesce(t.slack_subject
-                #>> '{subject,surface,slack_user_kind}' = 'member', false)
-              AND (left(tp.slack_channel_id, 1) = 'D'
-                OR EXISTS (SELECT 1 FROM slack_channel_member_cache mc
-                  WHERE mc.installation_id = t.slack_installation_id
-                    AND mc.channel_id = tp.slack_channel_id
-                    AND cardinality(mc.member_ids) > 0
-                    AND NOT EXISTS (
-                      SELECT 1 FROM unnest(mc.member_ids) AS m (id)
-                      LEFT JOIN slack_people_kinds k
-                        ON k.installation_id = mc.installation_id
-                        AND k.slack_user_id = m.id
-                      WHERE k.kind IS DISTINCT FROM 'member')))
-            ) AS members_only
+            ${readByOutsider(reader)} AS outsider,
+            ${forMemberInside(reader)} AS for_member
           FROM conversation_turns t
           JOIN conversation_topics tp ON tp.id = t.topic_id
           LEFT JOIN users u
@@ -450,12 +434,14 @@ export function createPostgresMentionTurnRetries(
       ) {
         return "silent";
       }
+      const budgetUrl = agentBudgetUrl(consoleOrigin, turn.agent_id);
       const zeroNotice =
         line === "budget" && turn.refused_by === "budget_zero"
           ? budgetZeroNotice(
               turn.budget_tellable && !turn.outsider
                 ? turn.budget_zero_reader
                 : null,
+              budgetUrl,
             )
           : null;
       // In a channel, that it cannot be answered, or has no budget at all, is
@@ -471,6 +457,9 @@ export function createPostgresMentionTurnRetries(
       // unknown price beside it when it refused the call too.
       const short =
         line === "budget" && turn.budget_short && !turn.unknown_price_too;
+      // That its provider refused is the company's alone to read: in a channel,
+      // said only if members alone read it as the line is sent.
+      const refusalNamed = line === "provider_refused" && turn.for_member;
       const text: SlackNoticeMessage =
         line === "waiting"
           ? "mentionWaiting"
@@ -485,7 +474,7 @@ export function createPostgresMentionTurnRetries(
                   : line === "too_large"
                     ? "mentionTooLarge"
                     : line === "provider_refused"
-                      ? turn.members_only && !turn.outsider
+                      ? refusalNamed && turn.channel_id.startsWith("D")
                         ? "mentionProviderRefused"
                         : "mentionExpiredShort"
                       : line === "expired"
@@ -503,9 +492,20 @@ export function createPostgresMentionTurnRetries(
                                     turn.budget_tellable && !turn.outsider,
                                     turn.unasked_root,
                                   )
-                                : turn.unknown_price_too
-                                  ? "budgetAccountAgentAndUnknownPrice"
-                                  : "budgetAccountAgent";
+                                : !turn.budget_tellable || turn.outsider
+                                  ? "budgetUntold"
+                                  : turn.unknown_price_too
+                                    ? "budgetAccountAgentAndUnknownPrice"
+                                    : "budgetAccountAgent";
+      // A used-up budget's line in a DM is its reader's alone too; in a
+      // channel thread others read it, so it carries no link.
+      const link_url =
+        zeroNotice?.link_url ??
+        (text.startsWith("budgetAccountAgent") &&
+        turn.budget_zero_reader?.role === "admin" &&
+        turn.channel_id.startsWith("D")
+          ? budgetUrl
+          : undefined);
       const locale = turn.locale ?? DEFAULT_USER_LOCALE;
       // A budget line lifts on the next 1st of the month under way.
       const lift = line === "budget" ? await budgetTimeZoneNow(db) : null;
@@ -536,6 +536,13 @@ export function createPostgresMentionTurnRetries(
               lift?.liftsOn,
             ),
             locale,
+            ...(refusalNamed &&
+              !channel_id.startsWith("D") && {
+                for_members: slackNoticeText(locale, {
+                  message: "mentionProviderRefused",
+                }),
+              }),
+            ...(link_url === undefined ? {} : { link_url }),
           }),
           // The last line is the turn's one line, as its answer would be.
           dedupeKey:
@@ -586,6 +593,10 @@ export function createPostgresMentionTurnRetries(
 
     async gaveUp(turnId) {
       await markTurnGaveUp(db, turnId);
+    },
+
+    async providerRefused(turnId) {
+      await markTurnProviderRefused(db, turnId);
     },
 
     async unaskedRequestOf(turnId) {
@@ -673,8 +684,8 @@ export function createPostgresMentionTurnRetries(
       const [turn] = rowsOf<{
         workspace_id: string;
         agent_id: string;
-        conversation_id: string;
-        topic_id: string;
+        conversation_id: ConversationId;
+        topic_id: ConversationTopicId;
         slack_installation_id: string;
         requester_id: string;
         slack_subject: ConversationTurnSurfaceSubject | null;
@@ -708,8 +719,10 @@ export function createPostgresMentionTurnRetries(
       ) {
         return "moved";
       }
-      // As a first mention is taken only under it.
-      if (turn.rollout !== "on") return "off";
+      // As a first mention is taken only under it, and from those let in.
+      if (turn.rollout !== "on" || (await turnClosedToAsker(db, turnId))) {
+        return "off";
+      }
       if (text === null) return null;
       return {
         workspaceId: turn.workspace_id,
@@ -723,6 +736,7 @@ export function createPostgresMentionTurnRetries(
           ts: turn.ts,
         },
         requesterUserId: turn.requester_id,
+        written: [],
         text,
         surfaceSubject: turn.slack_subject,
         inputId: turn.input_id,

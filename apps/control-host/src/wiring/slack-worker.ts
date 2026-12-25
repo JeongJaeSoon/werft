@@ -21,6 +21,7 @@ import {
   createSlackChannelConversionHandler,
   createSlackChannelLifecycleHandler,
   createSlackChannelSharingHandler,
+  createSlackGuestPauseHandler,
   createSlackMemberCacheInvalidator,
   createSlackMemberJoinedHandler,
   createSlackMemberLeftHandler,
@@ -64,6 +65,11 @@ export interface SlackInboundDeps {
   bindings: SurfaceBindingStore;
   members: Pick<ChannelMemberStore, "forget">;
   refill?: (ref: SlackChannelRef) => void;
+  /** A guest's pause of a channel's agent account, on its member events. */
+  guestPause?: Omit<
+    Param<typeof createSlackGuestPauseHandler>,
+    "agents" | "logger" | "next"
+  >;
   cards: Pick<SurfaceCardSettleStore, "markChoiceCardsDueIn"> | undefined;
   settings: Param<typeof createSlackSessionHandler>["settings"];
   sessionLinks: SessionLinkStore;
@@ -107,7 +113,8 @@ export interface SlackInboundDeps {
 
 /**
  * The channel sharing handler wraps the member-cache void, which wraps the
- * channel conversion handler, which wraps
+ * guest pause (when given), which wraps the channel conversion handler,
+ * which wraps
  * the channel lifecycle handler, which wraps the
  * left-handler, which wraps the joined-handler, which wraps the Home tab
  * handler, which wraps the session handler.
@@ -156,6 +163,7 @@ export function wireSlackInbound(deps: SlackInboundDeps): SlackInboundHandler {
     notices: deps.notices,
     logger: deps.logger,
     connectUrl: slackConnectUrl(deps.consoleOrigin),
+    consoleOrigin: deps.consoleOrigin,
     agentsUrl: slackAgentsUrl(deps.consoleOrigin),
     githubSetupUrls: slackGitHubSetupUrls(deps.consoleOrigin),
   });
@@ -186,28 +194,37 @@ export function wireSlackInbound(deps: SlackInboundDeps): SlackInboundHandler {
       next: sessionHandler,
     }),
   });
+  const conversion = createSlackChannelConversionHandler({
+    agents: deps.identities,
+    bindings: deps.bindings,
+    logger: deps.logger,
+    slack: slackApi,
+    botToken,
+    next: createSlackChannelLifecycleHandler({
+      agents: deps.identities,
+      bindings: deps.bindings,
+      conversations: deps.conversations,
+      next: createSlackMemberLeftHandler({
+        agents: deps.identities,
+        bindings: deps.bindings,
+        next: memberJoined,
+      }),
+    }),
+  });
   const chain = createSlackMemberCacheInvalidator({
     agents: deps.identities,
     members: deps.members,
     ...(deps.refill === undefined ? {} : { refill: deps.refill }),
     ...(deps.cards === undefined ? {} : { cards: deps.cards }),
-    next: createSlackChannelConversionHandler({
-      agents: deps.identities,
-      bindings: deps.bindings,
-      logger: deps.logger,
-      slack: slackApi,
-      botToken,
-      next: createSlackChannelLifecycleHandler({
-        agents: deps.identities,
-        bindings: deps.bindings,
-        conversations: deps.conversations,
-        next: createSlackMemberLeftHandler({
-          agents: deps.identities,
-          bindings: deps.bindings,
-          next: memberJoined,
-        }),
-      }),
-    }),
+    next:
+      deps.guestPause === undefined
+        ? conversion
+        : createSlackGuestPauseHandler({
+            ...deps.guestPause,
+            agents: deps.identities,
+            logger: deps.logger,
+            next: conversion,
+          }),
   });
   return createSlackChannelSharingHandler({
     agents: deps.identities,

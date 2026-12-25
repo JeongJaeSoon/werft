@@ -2,7 +2,9 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import * as ts from "typescript";
-import { ownersFile, schemaSource, tableOwnerGaps } from "./table-owners.ts";
+import { ownersFile, schemaTables, tableOwnerGaps } from "./table-owners.ts";
+import { tableWritesBaseline } from "./table-writes.baseline.ts";
+import { isProductSource, tableWrites } from "./table-writes.ts";
 
 /**
  * The rules that keep code names out of the code (docs/architecture/modules.md):
@@ -14,7 +16,9 @@ import { ownersFile, schemaSource, tableOwnerGaps } from "./table-owners.ts";
  *      SDK README, Slack copy, what the model reads) carries one
  *   M4 a domain has one folder name on every layer, and a module's files do
  *      not sit in another module's folder
- *   M5 every table has one owner folder (docs/architecture/table-owners.md)
+ *   M5 every table is declared in the folder that owns it, the owner
+ *      docs/architecture/table-owners.md gives
+ *   M6 only that folder writes it, apart from tests/table-writes.baseline.ts
  *
  * Each rule is a function of paths and text, so the cases below break it on
  * purpose without touching the tree.
@@ -453,11 +457,25 @@ describe("module map", () => {
   );
 
   test(
-    "M5: every schema.ts table has one owner folder",
+    "M5: every table is declared in the folder table-owners.md gives",
     () => {
+      expect(tableOwnerGaps(read(ownersFile), schemaTables(read))).toEqual([]);
+    },
+    slow,
+  );
+
+  test(
+    "M6: a table is written in its owner folder, or where the baseline says",
+    () => {
+      const { schedulerToSessions, elsewhere, unread } = tableWritesBaseline;
       expect(
-        tableOwnerGaps(read(ownersFile), schemaSource(read), repositoryFiles()),
-      ).toEqual([]);
+        tableWrites(
+          repositoryFiles()
+            .filter(isProductSource)
+            .map((file) => [file, read(file)] as const),
+          schemaTables(read),
+        ),
+      ).toEqual({ outside: { ...schedulerToSessions, ...elsewhere }, unread });
     },
     slow,
   );
@@ -604,7 +622,6 @@ describe("module map", () => {
         ].join("\n"),
         "apps/docs/content/docs/index.mdx": "Kollegium keeps the agents.",
         "docs/openapi.json": '{"description":"The Lotse team"}',
-        "packages/sdk/README.md": "Werft SDK",
         "apps/worker/src/conversation/conversation-tools.ts":
           'export const text = "Use Kiel";',
         "packages/contracts/src/access-control/linked-accounts.ts":
@@ -653,11 +670,20 @@ describe("module map", () => {
       "sessions: the map says platform · db, the tree has platform · db · route",
     ]);
   });
-  const schema = [
-    'export const sessions = pgTable("sessions", {});',
-    'export const agents = pgTable("agents", {});',
-    'export const sessionTypes = pgEnum("session_type", []);',
-  ].join("\n");
+  const schema: Record<string, string> = {
+    "packages/db/src/schema.ts": [
+      'export * from "./sessions/schema-executions.ts";',
+      'export * from "./agents/schema.ts";',
+      'export { sessionStatus } from "./schema-shared.ts";',
+    ].join("\n"),
+    "packages/db/src/sessions/schema-executions.ts": [
+      'export const sessions = pgTable("sessions", {});',
+      'export const sessionTypes = pgEnum("session_type", []);',
+    ].join("\n"),
+    "packages/db/src/agents/schema.ts":
+      'export const agentRows = pgTable("agents", {});',
+  };
+  const tables = schemaTables((file) => schema[file] ?? "");
   const owners = [
     "<!-- table-owners:begin -->",
     "| 표 | 주인 폴더 | 비고 |",
@@ -666,43 +692,92 @@ describe("module map", () => {
     "| `agents` | `agents` | Kollegium |",
     "<!-- table-owners:end -->",
   ].join("\r\n");
-  const dbTree = [
-    "packages/db/src/sessions/store.ts",
-    "packages/db/src/agents/store.ts",
-  ];
 
-  test("M5 catches a table the owner list lacks, a row with no table, a row written twice and an owner that is no db folder", () => {
-    expect(tableOwnerGaps(owners, schema, dbTree)).toEqual([]);
+  test("M5 catches a row with another owner, with no table or written twice, and a table declared outside a domain folder", () => {
+    expect(tableOwnerGaps(owners, tables)).toEqual([]);
     expect(
       tableOwnerGaps(
         owners.replace(
           "| `agents` | `agents` | Kollegium |",
           [
-            "| `agents` | `billing` | Kollegium |",
+            "| `agents` | `sessions` | Kollegium |",
             "| `agents` | `agents` | Kollegium |",
             "| `gone` | `sessions` | Kiel |",
           ].join("\n"),
         ),
-        `${schema}\nexport const turns = pgTable("turns", {});`,
-        dbTree,
+        [
+          ...tables,
+          { id: "seeds", name: "seeds", file: "packages/db/src/testing/s.ts" },
+          { id: "turns", name: "turns", file: "packages/db/src/schema.ts" },
+        ],
       ),
     ).toEqual([
       "agents: docs/architecture/table-owners.md has it twice",
-      "agents: its owner billing is no folder of packages/db/src/",
+      "agents: docs/architecture/table-owners.md says sessions, its declaration is in agents",
       "gone: in docs/architecture/table-owners.md, not a table of packages/db/src/schema.ts",
-      "turns: a table of packages/db/src/schema.ts docs/architecture/table-owners.md does not list",
+      "seeds: declared in packages/db/src/testing/s.ts, which is no domain folder",
+      "turns: declared in packages/db/src/schema.ts, which is no domain folder",
     ]);
   });
 
-  test("M5 refuses testing as an owner folder", () => {
-    expect(
-      tableOwnerGaps(
-        owners.replace("| `agents` | `agents` |", "| `agents` | `testing` |"),
-        schema,
-        [...dbTree, "packages/db/src/testing/seed.ts"],
-      ),
-    ).toEqual([
-      "agents: its owner testing holds test helpers; give it a domain folder",
-    ]);
+  test("M6 finds a write in drizzle and in SQL, however the table is named", () => {
+    const store = "packages/db/src/sessions/store.ts";
+    const writes = (text: string, file = store) =>
+      tableWrites([[file, text]], tables);
+    const outside = (count: number) => ({
+      outside: { [`${store} -> agents`]: count },
+      unread: {},
+    });
+    const none = { outside: {}, unread: {} };
+
+    for (const [text, count] of [
+      ['import { agentRows } from "../schema.ts"; db.insert(agentRows);', 1],
+      ['import { agentRows as a } from "../schema.ts"; db.update(a);', 1],
+      [
+        'import * as schema from "../schema.ts"; db.delete(schema.agentRows);',
+        1,
+      ],
+      ["const f = (t: typeof schema) => db.delete(t.agentRows);", 1],
+      [
+        'import { agentRows } from "../schema.ts"; const f = (t: typeof agentRows) => db.update(t);',
+        1,
+      ],
+      ["sql`INSERT INTO agents (id) VALUES (${id})`;", 1],
+      ["sql`\n  update only public.agents AS a\n  SET name = ${name}`;", 1],
+      ['sql.raw("DELETE FROM \\"agents\\"");', 1],
+      [
+        'import { agentRows } from "../schema.ts"; sql`WITH gone AS (DELETE FROM ${agentRows}) MERGE INTO agents USING gone`;',
+        2,
+      ],
+      ['sql`TRUNCATE ${sql.identifier("agents")}`;', 1],
+    ] as const)
+      expect([text, writes(text)]).toEqual([text, outside(count)]);
+
+    for (const text of [
+      'import { sessions } from "../schema.ts"; db.insert(sessions);',
+      "sql`SELECT 1 FROM agents FOR UPDATE OF agents`;",
+      "sql`SELECT 1 -- then DELETE FROM agents\n`;",
+      "// DELETE FROM agents",
+      'const seen = new Map(); seen.delete(id); hash.update(text).digest("hex");',
+    ])
+      expect([text, writes(text)]).toEqual([text, none]);
+
+    // The nearest declaration names the table, and one it cannot read is told.
+    for (const text of [
+      'import { agentRows } from "../schema.ts"; const f = (agentRows: Table) => db.delete(agentRows).where(x);',
+      "sql`DELETE FROM ${target}`;",
+      '"DELETE FROM " + target;',
+    ])
+      expect([text, writes(text)]).toEqual([
+        text,
+        { outside: {}, unread: { [store]: 1 } },
+      ]);
+
+    // A file at the root of packages/db/src, or in an app, owns no table.
+    for (const file of ["packages/db/src/shared.ts", "apps/worker/src/a.ts"])
+      expect(writes("sql`DELETE FROM sessions`;", file)).toEqual({
+        outside: { [`${file} -> sessions`]: 1 },
+        unread: {},
+      });
   });
 });

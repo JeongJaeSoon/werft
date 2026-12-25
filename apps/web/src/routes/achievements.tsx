@@ -2,10 +2,11 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Link as RouterLink } from "@tanstack/react-router";
 import { unwrap } from "@werft-ai/client";
 import type {
+  AgentListItem,
   ListAchievementCategoriesResponse,
   UsageAchievementsResponse,
 } from "@werft-ai/contracts";
-import { privateChannelsPending, refetchWhilePending } from "@werft-ai/core";
+import { readOnceMore } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import {
   OPERATIONS_MESSAGES,
@@ -32,14 +33,15 @@ import {
   TableTime,
   Text,
 } from "@werft-ai/ui";
-import { type ReactNode, useState } from "react";
+import { Fragment, type ReactNode, useState } from "react";
 import { agentsQuery, scopedKey } from "../api/queries.ts";
 import { useHasPermission } from "../auth/guard.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
-import { PrivateChannelsPending } from "../components/private-channels-pending.tsx";
+import { SummaryDot } from "../components/member-table.tsx";
 import { ScreenTabs } from "../components/screen-tabs.tsx";
 import { SelectFilter } from "../components/select-filter.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
+import { OutcomeCosts } from "./achievement-outcomes.tsx";
 import {
   ACHIEVEMENT_STATE_STATUS,
   EstimatedCalls,
@@ -89,11 +91,21 @@ const STATE_LABEL = {
 
 // A stacked phone row's line under its first cell: the hidden cells it
 // stands for, each after its column's name; an empty one ("—") is left out.
-function phoneLine(cells: ReadonlyArray<readonly [string, string]>): string {
+function phoneLine(cells: ReadonlyArray<readonly [string, string]>): ReactNode {
   return cells
     .filter(([, value]) => value !== "—")
-    .map(([column, value]) => `${column} ${value}`)
-    .join(" · ");
+    .map(([column, value], index) => (
+      <Fragment key={column}>
+        {index === 0 ? null : <SummaryDot />}
+        {`${column} ${value}`}
+      </Fragment>
+    ));
+}
+
+/** The API's order, with the agents not published yet after the rest. */
+function draftsLast(agents: readonly AgentListItem[]): AgentListItem[] {
+  const draft = (agent: AgentListItem) => agent.activation === "draft";
+  return [...agents.filter((agent) => !draft(agent)), ...agents.filter(draft)];
 }
 
 /** The figures and the rules they are counted by, which every member reads. */
@@ -139,7 +151,7 @@ export function AchievementsScreen() {
         client.GET("/v1/usage/achievements", { params: { query } }),
       ) as Promise<UsageAchievementsResponse>,
     placeholderData: keepPreviousData,
-    refetchInterval: refetchWhilePending(),
+    refetchInterval: readOnceMore(),
     retry: false,
   });
   const agents = useQuery(agentsQuery(client));
@@ -152,6 +164,8 @@ export function AchievementsScreen() {
     retry: false,
   });
   const data = figures.data;
+  // An older server also lists rows for the sessions the reader cannot see.
+  const recent = data?.recent.filter((row) => !row.hidden) ?? [];
   const value = (text: (data: UsageAchievementsResponse) => ReactNode) =>
     data ? (
       text(data)
@@ -185,7 +199,6 @@ export function AchievementsScreen() {
     >
       <AchievementTabs current="/achievements" />
 
-      <PrivateChannelsPending pending={privateChannelsPending(figures.data)} />
       <div data-slot="achievements-top" className="flex min-w-0 flex-col gap-4">
         <div className="flex flex-wrap gap-2">
           <SelectFilter
@@ -205,7 +218,7 @@ export function AchievementsScreen() {
             onChange={setAgentId}
             options={[
               ["", t("achievements.filter.allAgents")],
-              ...(agents.data?.items ?? []).map(
+              ...draftsLast(agents.data?.items ?? []).map(
                 (agent) => [agent.id, agent.name] as const,
               ),
             ]}
@@ -234,7 +247,7 @@ export function AchievementsScreen() {
             aria-busy={figures.isFetching || undefined}
             className="flex min-w-0 flex-col gap-[var(--werft-space-section)]"
           >
-            <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+            <div className="grid grid-cols-2 gap-2 md:grid-cols-4 md:gap-3">
               <StatCard
                 label={t("achievements.counted")}
                 value={value((d) => format.count(d.achievement_count))}
@@ -392,7 +405,12 @@ export function AchievementsScreen() {
                           </TableHeader>
                           <TableBody>
                             {data.by_agent.map((agent) => (
-                              <TableRow key={agent.id ?? ""}>
+                              <TableRow
+                                key={
+                                  agent.id ??
+                                  (agent.agent_hidden ? "hidden" : "")
+                                }
+                              >
                                 <TableCell
                                   summary={phoneLine([
                                     [
@@ -409,8 +427,11 @@ export function AchievementsScreen() {
                                   ])}
                                 >
                                   {agent.name ??
-                                    OPERATIONS_MESSAGES[locale].usageCostTable
-                                      .noAgent}
+                                    OPERATIONS_MESSAGES[locale].usageCostTable[
+                                      agent.agent_hidden
+                                        ? "hiddenAgent"
+                                        : "noAgent"
+                                    ]}
                                 </TableCell>
                                 <TableCell variant="numeric">
                                   {format.count(agent.achievement_count)}
@@ -456,7 +477,7 @@ export function AchievementsScreen() {
                     </span>
                   }
                 >
-                  {data.recent.length === 0 ? (
+                  {recent.length === 0 ? (
                     <EmptyState title={t("achievements.empty")} />
                   ) : (
                     <TableContainer label={t("achievements.recent")}>
@@ -487,7 +508,7 @@ export function AchievementsScreen() {
                           </TableRow>
                         </TableHeader>
                         <TableBody>
-                          {data.recent.map((row) => (
+                          {recent.map((row) => (
                             <RecentRow key={row.id} row={row} />
                           ))}
                         </TableBody>
@@ -500,6 +521,15 @@ export function AchievementsScreen() {
           </div>
         )}
       </div>
+      {/* Its API takes no category, so a chosen one would not narrow it. */}
+      {categoryId === "" ? (
+        <OutcomeCosts
+          scope={scope}
+          since={since}
+          until={until}
+          agentId={agentId || undefined}
+        />
+      ) : null}
     </Page>
   );
 }
@@ -520,14 +550,19 @@ function RecentRow({ row }: { readonly row: Recent }) {
         variant="nowrap"
         summary={
           <>
-            {status} · <SessionName row={row} />
+            {status}
+            <SummaryDot />
+            <SessionName row={row} />
           </>
         }
       >
-        <TableTime value={row.created_at} locale={locale} />
+        <TableTime value={row.created_at} locale={locale} dateAlone />
       </TableCell>
       <TableCell>
-        {row.agent_name ?? OPERATIONS_MESSAGES[locale].usageCostTable.noAgent}
+        {row.agent_name ??
+          OPERATIONS_MESSAGES[locale].usageCostTable[
+            row.agent_hidden ? "hiddenAgent" : "noAgent"
+          ]}
       </TableCell>
       <TableCell>
         <SessionName row={row} />
@@ -542,22 +577,7 @@ function RecentRow({ row }: { readonly row: Recent }) {
       </TableCell>
       <TableCell variant="nowrap">{status}</TableCell>
       <TableCell className="text-subtle-foreground">
-        {row.hidden ? (
-          row.link === undefined ? (
-            OPERATIONS_MESSAGES[locale].toolCalls.hidden
-          ) : (
-            <Link
-              href={row.link}
-              target="_blank"
-              rel="noreferrer"
-              variant="table"
-            >
-              {pullRequestName(row.link)}
-            </Link>
-          )
-        ) : row.title === null || row.link === null ? (
-          OPERATIONS_MESSAGES[locale].toolCalls.hidden
-        ) : github ? (
+        {github ? (
           <Link
             href={row.link}
             target="_blank"
@@ -576,9 +596,6 @@ function RecentRow({ row }: { readonly row: Recent }) {
 }
 
 function SessionName({ row }: { readonly row: Recent }) {
-  const { locale } = useI18n();
-  if (row.hidden || row.session_id === null)
-    return OPERATIONS_MESSAGES[locale].toolCalls.hidden;
   return (
     <Link asChild variant="table">
       <RouterLink
@@ -613,10 +630,4 @@ function FileChanges({
       )}
     </Text>
   );
-}
-
-// The server sends a hidden row's link only as https://github.com/<owner>/<repo>/pull/<n>.
-function pullRequestName(link: string): string {
-  const [, owner, repo, , number] = new URL(link).pathname.split("/");
-  return `${owner}/${repo}#${number}`;
 }

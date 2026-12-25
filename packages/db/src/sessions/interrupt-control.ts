@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
   type ControlAcceptedResponse,
-  type TURN_PERMISSION_REVOKED_REASON,
+  type PlatformInterruptReason,
   terminalTurnStatusSchema,
 } from "@werft-ai/contracts";
 import type { StructuredLogger } from "@werft-ai/observability";
@@ -11,7 +11,7 @@ import type {
   TurnInterrupts,
 } from "@werft-ai/platform";
 import { receiptActorOf } from "@werft-ai/platform";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNotNull, isNull } from "drizzle-orm";
 import { lockSessionWriter } from "../access-control/index.ts";
 import {
   controlReplay,
@@ -34,6 +34,7 @@ import {
   type ControlResultEvent,
   logControlResult,
 } from "./control-observability.ts";
+import type { OutsideStopParticipation } from "./outside-stop.ts";
 import { type ContinuationSources, closeParkedGroup } from "./parked-group.ts";
 import { cancelParkedRequests } from "./pending-requests.ts";
 import {
@@ -67,7 +68,12 @@ export async function interruptTurn(
     actor: ReturnType<typeof receiptActorOf> | null;
     at: Date;
     /** Kept on the receipt until the turn ends, which then ends as it. */
-    reason?: typeof TURN_PERMISSION_REVOKED_REASON;
+    reason?: PlatformInterruptReason;
+    /**
+     * The caller may stop a running turn but not control the session: an
+     * ended turn's requests, and the resume they wait for, stay.
+     */
+    keepParked?: boolean;
   },
   sources: ContinuationSources,
 ): Promise<string> {
@@ -125,7 +131,7 @@ export async function interruptTurn(
           isNull(pendingRequests.resolvedAt),
         ),
       );
-  } else {
+  } else if (!input.keepParked) {
     // A parked turn has already ended; interrupting it gives up the
     // resume its requests wait for. Once it is carried on, its
     // answers and grants may already be with a worker: the turn
@@ -169,10 +175,13 @@ export async function interruptTurn(
  */
 export function createPostgresTurnInterrupts(
   db: Database,
-  sources: ContinuationSources,
+  sources: ContinuationSources & OutsideStopParticipation,
   options: { logger?: StructuredLogger } = {},
 ): TurnInterrupts {
   refuseWithoutSources(sources, ["continuedSources"]);
+  if (typeof sources.stoppedOutside !== "function") {
+    throw new Error("the interrupts need the part of the surface that tells");
+  }
   return {
     async interruptAtomic(
       input: InterruptTurnInput,
@@ -195,6 +204,7 @@ export function createPostgresTurnInterrupts(
         const writer = await lockSessionWriter(tx, {
           principal: input.principal,
           action: "session.control",
+          act: "interrupt",
         });
 
         // The session row lock is what finalize and the execution-gone path
@@ -254,6 +264,29 @@ export function createPostgresTurnInterrupts(
         }
 
         const at = await dbNow(tx);
+        // Of an ended turn, only one still parked for an answer is stopped.
+        const [parked] = open
+          ? []
+          : await tx
+              .select({ id: pendingRequests.requestId })
+              .from(pendingRequests)
+              .where(
+                and(
+                  eq(pendingRequests.turnId, turn.id),
+                  isNotNull(pendingRequests.parkedAt),
+                  isNull(pendingRequests.settledAt),
+                ),
+              )
+              .limit(1);
+        const keepParked = writer.turnOnly() !== null;
+        if (!input.fromThread && (open || (parked && !keepParked))) {
+          await sources.stoppedOutside(tx, {
+            sessionId,
+            kind: "interrupted",
+            actorUserId: input.principal.actor?.userId ?? null,
+            key: `turn:${turn.id}`,
+          });
+        }
         const receiptId = await interruptTurn(
           tx,
           {
@@ -263,6 +296,7 @@ export function createPostgresTurnInterrupts(
             ownerId: scope.principal,
             actor: scope.actor,
             at,
+            keepParked,
           },
           sources,
         );

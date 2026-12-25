@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { components } from "@werft-ai/client";
+import { ApiError, type components } from "@werft-ai/client";
 import { putAgentGitHubSettingsRequestSchema } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { AGENT_ID, agentServer } from "../../test-support/fake-agents.ts";
@@ -13,10 +13,10 @@ import {
 import { appHarness } from "../../test-support/render-app.tsx";
 import { expectStackGap } from "../../test-support/stack-gap.ts";
 
-const { act, renderAt, screen, waitFor, within } = await appHarness();
+const { cleanup, renderAt, screen, waitFor, within } = await appHarness();
 // After the harness: the screen pulls in @werft-ai/ui, which must load
 // against the test DOM.
-const { pendingCount } = await import("./github.tsx");
+const { retryUnlessUnusable } = await import("../installed-repositories.tsx");
 const PATH = `/v1/agents/${AGENT_ID}`;
 const DETAIL = `/agents/${AGENT_ID}?tab=github`;
 const SESSION = "00000000-0000-4000-8000-0000000000c1";
@@ -51,7 +51,7 @@ const TAB: Tab = {
     },
   ],
   start_repository_id: null,
-  push_attached: "deny",
+  push_attached: "allow",
   legacy_defaults: null,
   options: {
     repository_ceiling_unset: false,
@@ -143,8 +143,49 @@ function routesFor(
   };
 }
 
+type SettingsPut = components["schemas"]["PutAgentGitHubSettingsRequest"];
+
+/** Saves the tab's settings like the server, a revision a save. */
+function settingsServer(tab: Tab = TAB) {
+  let live = tab;
+  const sent: SettingsPut[] = [];
+  return {
+    sent,
+    /** Another person's save, which no read has shown yet. */
+    change: (next: Partial<Tab>) => {
+      live = { ...live, ...next };
+    },
+    routes: {
+      [`GET ${PATH}/github`]: () => json(200, live),
+      [`PUT ${PATH}/github/settings`]: async (request: Request) => {
+        const body = (await request.json()) as SettingsPut;
+        sent.push(body);
+        if (body.expected_revision !== live.settings_revision)
+          return apiError(409, "REVISION_CONFLICT", "stale");
+        live = {
+          ...live,
+          github: body.settings,
+          settings_revision: (live.settings_revision ?? 0) + 1,
+          push_attached: body.push_attached ?? live.push_attached,
+        };
+        return json(200, {
+          settings_revision: live.settings_revision,
+          receipt_id: RECEIPT_ID,
+        });
+      },
+    },
+  };
+}
+const isOn = (name: string) =>
+  switchNamed(name).getAttribute("aria-checked") === "true";
+const rowNamed = (name: string) =>
+  switchNamed(name).closest('[data-slot="setting-row"]') as HTMLElement;
+
 // Off in SETTINGS: a click on it is the simplest change to the settings.
-const WORKFLOWS = "workflow 파일 수정과 CI 결과 보기";
+const WORKFLOWS = "workflow 파일 고치고 CI 결과 보기";
+const ACTIONS = "workflow 실행";
+const ALLOWLIST = "실행할 수 있는 workflow";
+const BLOCKED = "이 에이전트의 push는 모든 저장소에서 막혀 있습니다.";
 const switchNamed = (name: string) =>
   screen.getByRole("switch", { name }) as HTMLButtonElement;
 const repoSwitch = (repo: string) => switchNamed(`acme/${repo} 사용`);
@@ -177,14 +218,13 @@ async function addWorkflow(
   workflow: string,
   ref = "",
 ) {
-  await user.click(screen.getByRole("button", { name: "워크플로 추가" }));
+  await user.click(screen.getByRole("button", { name: "workflow 추가" }));
   const dialog = await screen.findByRole("dialog");
-  await user.type(within(dialog).getByLabelText("워크플로 파일"), workflow);
+  await user.type(within(dialog).getByLabelText("workflow 파일"), workflow);
   if (ref !== "") {
     await user.type(within(dialog).getByLabelText("ref 패턴 (선택)"), ref);
   }
   await user.click(within(dialog).getByRole("button", { name: "추가" }));
-  return dialog;
 }
 
 describe("에이전트 GitHub 탭", () => {
@@ -347,7 +387,6 @@ describe("에이전트 GitHub 탭", () => {
       repository: { installation_id: 77, github_repository_id: 12 },
       enabled: true,
     });
-    expect(screen.queryByText(/저장하지 않은 변경/)).toBeNull();
     expect(
       api.calls.filter((c) => c.path.endsWith("/github/settings")),
     ).toEqual([]);
@@ -356,6 +395,36 @@ describe("에이전트 GitHub 탭", () => {
         "true",
       ),
     );
+  });
+
+  test("an unusable installation is not asked for again, another fault is", () => {
+    expect(
+      retryUnlessUnusable(
+        0,
+        new ApiError(409, "INSTALLATION_SUSPENDED", "suspended"),
+      ),
+    ).toBe(false);
+    expect(
+      retryUnlessUnusable(0, new ApiError(500, "INTERNAL_ERROR", "down")),
+    ).toBe(true);
+  });
+
+  test("a refused repository list is asked for once", async () => {
+    const { server } = await activeAgent();
+    const { api } = renderAt(
+      DETAIL,
+      routesFor(server, structuredClone(TAB), {
+        [`GET ${PATH}/github/repositories`]: () =>
+          apiError(403, "FORBIDDEN", "Forbidden"),
+      }),
+    );
+    const asked = () =>
+      api.calls.filter((call) => call.path === `${PATH}/github/repositories`)
+        .length;
+    await waitFor(() => expect(asked()).toBe(1));
+    // react-query's first retry would come after one second.
+    await new Promise((done) => setTimeout(done, 1_500));
+    expect(asked()).toBe(1);
   });
 
   test("설치 목록에만 있던 저장소를 켠 요청이 끝나기 전에 끄면, 끄기는 켜기 응답의 ref로 나간다", async () => {
@@ -546,14 +615,8 @@ describe("에이전트 GitHub 탭", () => {
     expect(describedBy(switchNamed("acme/billing-api 사용"))).toMatch(
       /워크스페이스가 허용한 저장소 범위 밖/,
     );
-    expectLocked(
-      "workflow 파일 수정과 CI 결과 보기",
-      /워크스페이스 상한 밖입니다/,
-    );
-    expectLocked(
-      "workflow 직접 실행 (실행·재실행·취소)",
-      /GitHub Enterprise에 있어/,
-    );
+    expectLocked(WORKFLOWS, /워크스페이스 상한 밖입니다/);
+    expectLocked(ACTIONS, /GitHub Enterprise에 있어/);
     expectLocked("리뷰 승인", /리뷰용 App이 없습니다/);
     // No repository is pinned by a release any more: those with no reason
     // may change, the one in use included.
@@ -564,18 +627,15 @@ describe("에이전트 GitHub 탭", () => {
     expect(screen.queryByRole("switch", { name: "이슈 쓰기" })).toBeNull();
     // A ceiling reason links to where it is lifted; the host one does not.
     expect(
-      within(rowOf("workflow 파일 수정과 CI 결과 보기"))
+      within(rowOf(WORKFLOWS))
         .getByRole("link", { name: "앱 연동 > GitHub" })
         .getAttribute("href"),
     ).toBe("/settings/workspace/integrations/github");
     expect(
-      within(rowOf("workflow 직접 실행 (실행·재실행·취소)")).queryByRole(
-        "link",
-        {
-          name: "앱 연동 > GitHub",
-        },
-      ),
-    ).toBeNull();
+      within(rowOf(ACTIONS)).queryByRole("link", {
+        name: "앱 연동 > GitHub",
+      }) === null,
+    ).toBe(true);
   });
 
   test("작성용 App이 없는 저장소와, 고른 저장소에 리뷰용 App이 없는 리뷰 승인에 App 미설치를 단다", async () => {
@@ -635,7 +695,6 @@ describe("에이전트 GitHub 탭", () => {
       ["GitHub", "github-overview"],
       ["에이전트가 쓰는 저장소", "github-repositories"],
       ["에이전트가 쓸 수 있는 기능", "github-features"],
-      ["push 규칙", "github-push"],
       ["최근 기록", "github-activity"],
       ["위험 구역", "github-danger"],
     ] as const;
@@ -663,7 +722,6 @@ describe("에이전트 GitHub 탭", () => {
       "github-repositories",
       "github-features",
       "github-allowlist",
-      "github-push",
       "github-activity",
       "github-danger",
     ];
@@ -692,15 +750,13 @@ describe("에이전트 GitHub 탭", () => {
           (cell) => cell.dataset.variant,
         ),
       ).toEqual(["default", "switch"]);
-    expect(
-      screen.getByRole("table", { name: "Actions 허용 목록" }),
-    ).toBeTruthy();
+    expect(screen.getByRole("table", { name: ALLOWLIST })).toBeTruthy();
     // The add button is on its own section's title row.
     const allowlist = screen
-      .getByRole("heading", { name: "Actions 허용 목록" })
+      .getByRole("heading", { name: ALLOWLIST })
       .closest("section") as HTMLElement;
     expect(
-      within(allowlist).getByRole("button", { name: "워크플로 추가" }),
+      within(allowlist).getByRole("button", { name: "workflow 추가" }),
     ).toBeTruthy();
     // Turning GitHub off is in the danger zone, not a switch at the top.
     expect(screen.queryByRole("switch", { name: "GitHub 사용" })).toBeNull();
@@ -742,19 +798,23 @@ describe("에이전트 GitHub 탭", () => {
     const user = await setupUser();
     await screen.findByRole("heading", { name: "에이전트가 쓰는 저장소" });
     await openSection(user, "최근 기록");
-    expect(await screen.findByText("GitHub 설정 저장")).toBeTruthy();
-    const table = screen.getByRole("table", { name: "최근 기록" });
-    // 시각 is as wide as the longest relative time, unwrapped; 기록 takes
-    // the rest, and each part of its detail line wraps whole.
+    const table = await screen.findByRole("table", { name: "최근 기록" });
+    expect(within(table).getByText("GitHub 설정 저장")).toBeTruthy();
     expect(
-      [...table.querySelectorAll("th")].map((head) => head.dataset.variant),
-    ).toEqual(["default", "nowrap"]);
+      [...table.querySelectorAll("th")].map((head) => head.textContent),
+    ).toEqual(["시각", "한 일", "저장소", "세션"]);
+    // A receipt about no repository or session says so with a dash.
+    expect(
+      [...table.querySelectorAll("tbody td")]
+        .slice(2)
+        .map((cell) => cell.textContent),
+    ).toEqual(["—", "—"]);
     expect(table.querySelector("time")?.className).toContain(
       "whitespace-nowrap",
     );
-    expect(screen.getByText("에이전트 관리자가 변경").className).toContain(
-      "inline-block",
-    );
+    expect(
+      within(table).getByText("에이전트 관리자가 변경").className,
+    ).toContain("inline-block");
     for (const cell of table.querySelectorAll<HTMLElement>("th, td"))
       expect(/\b(text-end|text-right)\b/.test(cell.className)).toBe(false);
     expect(
@@ -794,407 +854,381 @@ describe("에이전트 GitHub 탭", () => {
     expect(await screen.findByText("later_reason")).toBeTruthy();
   });
 
-  test("바꾼 것은 저장 전 상자에 세고, 되돌리면 상자가 사라진다", async () => {
-    const { server } = await activeAgent();
-    renderAt(DETAIL, routesFor(server, TAB));
-    const user = await setupUser();
-    await screen.findByRole("heading", { name: "에이전트가 쓰는 저장소" });
-    expect(screen.queryByText(/저장하지 않은 변경/)).toBeNull();
-    expect(screen.queryByRole("button", { name: "저장" })).toBeNull();
-
-    await user.click(switchNamed(WORKFLOWS));
-    await screen.findByText("저장하지 않은 변경 1건");
-    await addWorkflow(user, "deploy.yml", "main");
-    await screen.findByText("저장하지 않은 변경 2건");
-    const added = screen
-      .getByText("deploy.yml")
-      .closest('[role="row"], tr, li') as HTMLElement;
-    expect(within(added).getByText("저장 전")).toBeTruthy();
-    // A held entry carries no such badge.
-    const held = screen
-      .getByText("ci.yml")
-      .closest('[role="row"], tr, li') as HTMLElement;
-    expect(within(held).queryByText("저장 전")).toBeNull();
-
-    await user.click(screen.getByRole("button", { name: "되돌리기" }));
-    await waitFor(() =>
-      expect(screen.queryByText(/저장하지 않은 변경/)).toBeNull(),
-    );
-    expect(screen.queryByText("deploy.yml")).toBeNull();
-    expect(switchNamed(WORKFLOWS).getAttribute("aria-checked")).toBe("false");
-  });
-
-  test("저장하지 않은 변경이 있는 동안 저장 상자는 탭 끝에서 화면 아래에 붙고, 이름과 키보드로 닿는다", async () => {
-    const { server } = await activeAgent();
-    const sent: unknown[] = [];
-    renderAt(
-      DETAIL,
-      routesFor(server, TAB, {
-        [`PUT ${PATH}/github/settings`]: async (request) => {
-          sent.push(await request.json());
-          return json(200, { settings_revision: 4, receipt_id: RECEIPT_ID });
-        },
-      }),
-    );
-    const user = await setupUser();
-    await screen.findByRole("heading", { name: "에이전트가 쓰는 저장소" });
-    // Each section says how it saves: the push section in the bar, the
-    // repository switches at once, with the other settings on the first one.
-    expect(
-      screen.getByText(/화면 아래에 붙는 저장 막대에서 함께 저장/),
-    ).toBeTruthy();
-    expect(
-      screen.getByText(
-        /처음 켜면 나머지 GitHub 설정도 지금 적용 중인 값으로 함께 저장됩니다/,
-      ),
-    ).toBeTruthy();
-
-    const push = switchNamed(WORKFLOWS);
-    await user.click(push);
-    const region = await screen.findByRole("region", {
-      name: "저장하지 않은 변경 1건",
-    });
-    const bar = region.parentElement as HTMLElement;
-    expect(bar.className.split(" ")).toEqual(
-      // On a phone it stands on the tab line, not under it.
-      expect.arrayContaining([
-        "sticky",
-        "bottom-(--werft-shell-foot)",
-        "bg-background",
-      ]),
-    );
-    // Below every section, the push section included, so it is in view there.
-    expect(
-      push.compareDocumentPosition(region) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-    expect(
-      screen
-        .getByRole("heading", { name: "최근 기록" })
-        .compareDocumentPosition(region) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-
-    // From the switch, Tab reaches the bar's save and Enter saves.
-    const save = within(region).getByRole("button", { name: "저장" });
-    push.focus();
-    for (let step = 0; step < 80 && document.activeElement !== save; step++)
-      await user.tab();
-    expect(document.activeElement === save).toBe(true);
-    await user.keyboard("{Enter}");
-    await waitFor(() => expect(sent).toHaveLength(1));
-    expect(sent[0]).toMatchObject({
-      settings: { features: { workflows: true, checks: true } },
-    });
-  });
-
-  test("저장 막대가 있는 동안만 문서가 막대 높이만큼 아래 scroll 여백을 두어, 초점이 막대 뒤로 숨지 않는다", async () => {
-    const { server } = await activeAgent();
-    renderAt(DETAIL, routesFor(server, TAB));
-    const user = await setupUser();
-    await screen.findByRole("heading", { name: "에이전트가 쓰는 저장소" });
-    const root = document.documentElement;
-    expect(root.style.scrollPaddingBottom).toBe("");
-
-    await user.click(switchNamed(WORKFLOWS));
-    await screen.findByRole("region", { name: "저장하지 않은 변경 1건" });
-    expect(root.style.scrollPaddingBottom).toMatch(/^\d+px$/);
-
-    await user.click(screen.getByRole("button", { name: "되돌리기" }));
-    await waitFor(() =>
-      expect(screen.queryByText(/저장하지 않은 변경/)).toBeNull(),
-    );
-    expect(root.style.scrollPaddingBottom).toBe("");
-  });
-
-  test("첫 변경을 만든 스위치가 새로 뜬 저장 막대 아래에 있으면 화면이 겹친 만큼 올라간다", async () => {
-    const { server } = await activeAgent();
-    renderAt(DETAIL, routesFor(server, TAB));
-    const user = await setupUser();
-    await screen.findByRole("heading", { name: "에이전트가 쓰는 저장소" });
-    const push = switchNamed(WORKFLOWS);
-    // happy-dom lays nothing out: put the switch 30px into where the bar
-    // starts, as at the foot of a phone screen.
-    const rect = (top: number, bottom: number) =>
-      ({
-        top,
-        bottom,
-        left: 0,
-        right: 0,
-        width: 0,
-        height: bottom - top,
-        x: 0,
-        y: top,
-      }) as DOMRect;
-    const original = HTMLElement.prototype.getBoundingClientRect;
-    const scrolled: number[] = [];
-    const originalScrollBy = window.scrollBy;
-    HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
-      if (this === push) return rect(700, 730);
-      if (this.className.includes("sticky")) return rect(700, 850);
-      return original.call(this);
-    };
-    window.scrollBy = ((_x: number, y: number) => {
-      scrolled.push(y);
-    }) as typeof window.scrollBy;
-    try {
-      await user.click(push);
-      await screen.findByRole("region", { name: "저장하지 않은 변경 1건" });
-      expect(document.activeElement === push).toBe(true);
-      expect(scrolled).toEqual([30]);
-    } finally {
-      HTMLElement.prototype.getBoundingClientRect = original;
-      window.scrollBy = originalScrollBy;
-    }
-  });
-
-  test("저장 막대가 뜰 때 초점이 탭 밖(다이얼로그 등)이면 화면을 움직이지 않고, 큰 초점 영역은 제 위쪽 끝까지만 올린다", async () => {
-    const { server } = await activeAgent();
-    renderAt(DETAIL, routesFor(server, TAB));
-    const user = await setupUser();
-    await screen.findByRole("heading", { name: "에이전트가 쓰는 저장소" });
-    const push = switchNamed(WORKFLOWS);
-    const outside = document.createElement("button");
-    document.body.append(outside);
-    const rect = (top: number, bottom: number) =>
-      ({
-        top,
-        bottom,
-        left: 0,
-        right: 0,
-        width: 0,
-        height: bottom - top,
-        x: 0,
-        y: top,
-      }) as DOMRect;
-    const original = HTMLElement.prototype.getBoundingClientRect;
-    const scrolled: number[] = [];
-    const originalScrollBy = window.scrollBy;
-    let pushTop = 700;
-    HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
-      if (this === push) return rect(pushTop, 1400);
-      if (this === outside) return rect(900, 930);
-      if (this.className.includes("sticky")) return rect(700, 850);
-      return original.call(this);
-    };
-    window.scrollBy = ((_x: number, y: number) => {
-      scrolled.push(y);
-    }) as typeof window.scrollBy;
-    try {
-      // A change made while focus stays outside the tab: click() moves no focus.
-      act(() => {
-        outside.focus();
-        push.click();
-      });
-      expect(document.activeElement === outside).toBe(true);
-      await screen.findByRole("region", { name: "저장하지 않은 변경 1건" });
-      await user.click(screen.getByRole("button", { name: "되돌리기" }));
-      await waitFor(() =>
-        expect(screen.queryByText(/저장하지 않은 변경/)).toBeNull(),
+  describe("a setting saves as it is changed", () => {
+    async function open(
+      tab: Tab = TAB,
+      extra: Parameters<typeof routesFor>[2] = {},
+      contract?: "warn",
+    ) {
+      const { server } = await activeAgent();
+      const settings = settingsServer(tab);
+      const rendered = renderAt(
+        DETAIL,
+        routesFor(server, tab, { ...settings.routes, ...extra }),
+        "ko",
+        contract,
       );
-      expect(scrolled).toEqual([]);
-
-      // A focused box taller than the room above the bar keeps its top.
-      pushTop = 200;
-      act(() => push.focus());
-      await user.keyboard(" ");
-      await screen.findByRole("region", { name: "저장하지 않은 변경 1건" });
-      expect(scrolled).toEqual([200]);
-    } finally {
-      HTMLElement.prototype.getBoundingClientRect = original;
-      window.scrollBy = originalScrollBy;
-      outside.remove();
-    }
-  });
-
-  test("머리글 요약과 push 구역에 push 전 사람 승인은 없다", async () => {
-    const { server } = await activeAgent();
-    renderAt(DETAIL, routesFor(server, TAB));
-    await screen.findByRole("heading", { name: "에이전트가 쓸 수 있는 기능" });
-    expect(screen.queryByText(/push 전 승인/)).toBeNull();
-    expect(
-      screen.queryByRole("switch", { name: "push 전 사람 승인" }),
-    ).toBeNull();
-  });
-
-  test("설정이 없으면 바꾼 것이 없어도 기본값을 PUT으로 저장하고 새 릴리스는 만들지 않는다", async () => {
-    const { server } = await activeAgent({ github: null });
-    const defaults = SETTINGS;
-    const sent: unknown[] = [];
-    let row = false;
-    const tab = {
-      ...TAB,
-      github: null,
-      settings_revision: null,
-      push_attached: "allow" as const,
-      legacy_defaults: defaults,
-    };
-    const { api } = renderAt(
-      DETAIL,
-      routesFor(server, tab, {
-        // The tab follows the row once it is saved.
-        [`GET ${PATH}/github`]: () =>
-          json(
-            200,
-            row
-              ? { ...TAB, github: defaults, settings_revision: 0 }
-              : { ...tab, active_release_id: null },
-          ),
-        [`PUT ${PATH}/github/settings`]: async (request) => {
-          sent.push(await request.json());
-          row = true;
-          return json(200, { settings_revision: 0, receipt_id: RECEIPT_ID });
-        },
-      }),
-    );
-    const user = await setupUser();
-    await screen.findByRole("heading", { name: "에이전트가 쓸 수 있는 기능" });
-    await screen.findByText("GitHub 설정을 아직 저장하지 않았습니다");
-    // Nothing drafted yet, so there is nothing to revert.
-    expect(screen.queryByRole("button", { name: "되돌리기" })).toBeNull();
-
-    const save = screen.getByRole("button", {
-      name: "저장",
-    }) as HTMLButtonElement;
-    expect(save.disabled).toBe(false);
-    await user.click(save);
-    await screen.findByText("GitHub 설정을 저장했습니다.");
-    expect(sent).toEqual([
-      {
-        expected_revision: null,
-        settings: defaults,
-        start_repository_id: null,
-        // An untouched push rule is left to the server, which reads the
-        // release active when it saves, not the one this tab loaded.
-      },
-    ]);
-    expect(api.calls.filter((c) => c.path.endsWith("/releases"))).toEqual([]);
-    await waitFor(() =>
-      expect(
-        screen.queryByText("GitHub 설정을 아직 저장하지 않았습니다"),
-      ).toBeNull(),
-    );
-    expect(screen.queryByRole("button", { name: "저장" })).toBeNull();
-  });
-
-  test("설정이 없을 때 첫 저장에서 push 규칙을 바꿨으면 그 값을 보낸다", async () => {
-    const { server } = await activeAgent({ github: null });
-    const sent: unknown[] = [];
-    renderAt(
-      DETAIL,
-      routesFor(
-        server,
-        {
-          ...TAB,
-          github: null,
-          settings_revision: null,
-          push_attached: "allow" as const,
-          legacy_defaults: SETTINGS,
-        },
-        {
-          [`PUT ${PATH}/github/settings`]: async (request) => {
-            sent.push(await request.json());
-            return json(200, { settings_revision: 0, receipt_id: RECEIPT_ID });
-          },
-        },
-      ),
-    );
-    const user = await setupUser();
-    await screen.findByRole("heading", { name: "에이전트가 쓸 수 있는 기능" });
-    await user.selectOptions(screen.getByLabelText("첨부 저장소 push"), "deny");
-    await user.click(await screen.findByRole("button", { name: "저장" }));
-    await screen.findByText("GitHub 설정을 저장했습니다.");
-    expect(sent).toEqual([
-      {
-        expected_revision: null,
-        settings: SETTINGS,
-        start_repository_id: null,
-        push_attached: "deny",
-      },
-    ]);
-  });
-
-  test("설정이 없으면 되돌려도 첫 저장을 남기고, 되돌리기를 누르면 포커스를 저장 상자로 옮긴다", async () => {
-    const { server } = await activeAgent({ github: null });
-    let made = 0;
-    renderAt(
-      DETAIL,
-      routesFor(
-        server,
-        {
-          ...TAB,
-          github: null,
-          settings_revision: null,
-          legacy_defaults: SETTINGS,
-        },
-        {
-          [`PUT ${PATH}/github/settings`]: () => {
-            made += 1;
-            return apiError(409, "REVISION_CONFLICT", "saved by someone else");
-          },
-        },
-      ),
-    );
-    const user = await setupUser();
-    await screen.findByRole("heading", { name: "에이전트가 쓸 수 있는 기능" });
-    const region = () =>
-      screen.getByRole("region", {
-        name: "GitHub 설정을 아직 저장하지 않았습니다",
+      const user = await setupUser();
+      await screen.findByRole("heading", {
+        name: "에이전트가 쓸 수 있는 기능",
       });
+      return { ...rendered, ...settings, user };
+    }
 
-    // Undone by hand still leaves the first save.
-    await user.click(switchNamed(WORKFLOWS));
-    await user.click(switchNamed(WORKFLOWS));
-    expect(region() !== null).toBe(true);
-    expect(screen.queryByRole("button", { name: "되돌리기" })).toBeNull();
-
-    await user.click(switchNamed(WORKFLOWS));
-    const revert = await screen.findByRole("button", { name: "되돌리기" });
-    revert.focus();
-    await user.keyboard("{Enter}");
-    await waitFor(() =>
-      expect(screen.queryByRole("button", { name: "되돌리기" })).toBeNull(),
-    );
-    expect(document.activeElement === region()).toBe(true);
-    expect(switchNamed(WORKFLOWS).getAttribute("aria-checked")).toBe("false");
-
-    // A conflict on a save without a draft keeps the first save on offer.
-    await user.click(screen.getByRole("button", { name: "저장" }));
-    await screen.findByText(/다른 곳에서 GitHub 설정이 먼저 바뀌어/);
-    expect(made).toBe(1);
-    expect(region().getAttribute("data-variant")).toBe("red");
-    await user.click(screen.getByRole("button", { name: "버리고 새로 읽기" }));
-    expect(document.activeElement === region()).toBe(true);
-    expect(
-      screen.queryByText(/다른 곳에서 GitHub 설정이 먼저 바뀌어/),
-    ).toBeNull();
-  });
-
-  test("설정이 없는 릴리스라도 GitHub 사용이 꺼져 있으면 첫 저장을 내밀지 않는다", async () => {
-    const { server } = await activeAgent({ github: null });
-    renderAt(
-      DETAIL,
-      routesFor(server, {
+    test("sends one change on the revision read, makes no release, and passes an API from before too", async () => {
+      const { user, sent, api } = await open({
         ...TAB,
-        enabled: false,
+        start_repository_id: "werft-sandbox",
+      });
+      await user.click(switchNamed(WORKFLOWS));
+      await screen.findByText("GitHub 설정을 저장했습니다.");
+      expect(sent).toEqual([
+        {
+          expected_revision: 3,
+          settings: {
+            ...SETTINGS,
+            features: { ...SETTINGS.features, workflows: true, checks: true },
+          },
+          start_repository_id: null,
+          // No push_attached: the server keeps the saved policy.
+        },
+      ]);
+      expect(isOn(WORKFLOWS)).toBe(true);
+      expect(
+        api.calls.filter(
+          (c) => c.path.endsWith("/releases") || c.path.endsWith("/activate"),
+        ),
+      ).toEqual([]);
+      // Strict, with the start repository required, as that API checks it.
+      const before = putAgentGitHubSettingsRequestSchema.required({
+        start_repository_id: true,
+      });
+      expect(before.safeParse(sent[0]).success).toBe(true);
+      const { start_repository_id: _left, ...without } = sent[0] ?? {};
+      expect(before.safeParse(without).success).toBe(false);
+      // Only turning off running workflows empties their list.
+      await user.click(switchNamed(WORKFLOWS));
+      await waitFor(() => expect(sent).toHaveLength(2));
+      expect(sent[1]?.settings).toEqual(SETTINGS);
+    });
+
+    test("a refused change goes back to the saved value and says why on its own row", async () => {
+      const { user } = await open(TAB, {
+        [`PUT ${PATH}/github/settings`]: () =>
+          apiError(403, "FORBIDDEN", "not yours"),
+      });
+      await user.click(switchNamed(WORKFLOWS));
+      await within(rowNamed(WORKFLOWS)).findByText(/^저장하지 못했습니다: /);
+      expect(isOn(WORKFLOWS)).toBe(false);
+      expect(screen.getAllByText(/^저장하지 못했습니다: /)).toHaveLength(1);
+    });
+
+    test("a change over someone else's save is refused, shows theirs, and goes through when made again", async () => {
+      const { user, sent, change } = await open();
+      const theirs = {
+        ...SETTINGS,
+        features: { ...SETTINGS.features, review: true },
+      };
+      change({ settings_revision: 4, github: theirs });
+      await user.click(switchNamed(WORKFLOWS));
+      await within(rowNamed(WORKFLOWS)).findByText(
+        /다른 곳에서 먼저 바꿨습니다/,
+      );
+      expect(isOn(WORKFLOWS)).toBe(false);
+      expect(isOn("리뷰 승인")).toBe(true);
+      await user.click(switchNamed(WORKFLOWS));
+      await waitFor(() => expect(sent).toHaveLength(2));
+      expect(sent[1]).toMatchObject({
+        expected_revision: 4,
+        settings: { features: { review: true, workflows: true } },
+      });
+    });
+
+    test("while one saves nothing else is sent, and a save left by leaving the tab still lands", async () => {
+      let answer = () => {};
+      const held = new Promise<void>((resolve) => {
+        answer = resolve;
+      });
+      const put = `PUT ${PATH}/github/settings` as const;
+      const settings = settingsServer();
+      const { user, history } = await open(TAB, {
+        ...settings.routes,
+        [put]: async (request) => {
+          await held;
+          return (settings.routes[put] as (r: Request) => Promise<Response>)(
+            request,
+          );
+        },
+      });
+      await user.click(switchNamed(WORKFLOWS));
+      await waitFor(() => expect(isOn(WORKFLOWS)).toBe(true));
+      const remove = screen.getByRole("button", { name: "ci.yml 빼기" });
+      expect(remove.getAttribute("aria-disabled")).toBe("true");
+      await user.click(remove);
+      await user.click(switchNamed(WORKFLOWS));
+      await user.click(switchNamed("리뷰 승인"));
+      expect(screen.queryAllByRole("dialog")).toHaveLength(0);
+      history.push(`/agents/${AGENT_ID}?tab=settings`);
+      await waitFor(() =>
+        expect(
+          screen.queryAllByRole("switch", { name: WORKFLOWS }),
+        ).toHaveLength(0),
+      );
+      answer();
+      history.push(DETAIL);
+      await screen.findByRole("switch", { name: WORKFLOWS });
+      await waitFor(() => expect(isOn(WORKFLOWS)).toBe(true));
+      expect(settings.sent).toHaveLength(1);
+    });
+
+    test("waits for a repository switch in flight, and saves over the revision it left", async () => {
+      let answer = () => {};
+      const held = new Promise<void>((resolve) => {
+        answer = resolve;
+      });
+      const repositories = ["werft-sandbox", "docs-site"];
+      const settings = settingsServer();
+      const { user } = await open(TAB, {
+        ...settings.routes,
+        [ACCESS]: async () => {
+          await held;
+          settings.change({
+            settings_revision: 4,
+            github: { ...SETTINGS, repositories },
+          });
+          return accessed();
+        },
+      });
+      await user.click(repoSwitch("docs-site"));
+      await user.click(switchNamed(WORKFLOWS));
+      expect(settings.sent).toEqual([]);
+      answer();
+      await waitFor(() => expect(settings.sent).toHaveLength(1));
+      expect(settings.sent[0]).toMatchObject({
+        expected_revision: 4,
+        settings: { repositories, features: { workflows: true } },
+      });
+    });
+
+    test("with no settings saved yet, the first change saves them all as they apply now", async () => {
+      const { user, sent } = await open({
+        ...TAB,
         github: null,
+        settings_revision: null,
         legacy_defaults: SETTINGS,
-      }),
+      });
+      expect(
+        screen.getAllByText(/이 에이전트에는 저장한 GitHub 설정이 아직/),
+      ).toHaveLength(1);
+      expect(sent).toEqual([]);
+      await user.click(switchNamed(WORKFLOWS));
+      await waitFor(() =>
+        expect(
+          screen.queryAllByText(/이 에이전트에는 저장한 GitHub 설정이 아직/),
+        ).toHaveLength(0),
+      );
+      expect(sent).toEqual([
+        {
+          expected_revision: null,
+          settings: {
+            ...SETTINGS,
+            features: { ...SETTINGS.features, workflows: true, checks: true },
+          },
+          start_repository_id: null,
+          // No push_attached: the server reads the release active as it saves.
+        },
+      ]);
+    });
+
+    test.each([
+      ["리뷰 승인", "review", /사람 대신 PR을 승인합니다/],
+      ["자기 PR 병합", "merge", /check나 리뷰를 기다리지 않고 병합합니다/],
+    ] as const)(
+      "%s starts off and is turned on only once confirmed, and off at once",
+      async (name, feature, says) => {
+        const { user, sent } = await open();
+        expect(isOn(name)).toBe(false);
+        await user.click(switchNamed(name));
+        const dialog = await screen.findByRole("dialog");
+        expect(dialog.textContent).toMatch(says);
+        await user.click(within(dialog).getByRole("button", { name: "취소" }));
+        expect(isOn(name)).toBe(false);
+        expect(sent).toEqual([]);
+
+        await user.click(switchNamed(name));
+        await user.click(
+          within(await screen.findByRole("dialog")).getByRole("button", {
+            name: "켜기",
+          }),
+        );
+        await waitFor(() =>
+          expect(screen.queryAllByRole("dialog")).toHaveLength(0),
+        );
+        expect(sent.map((body) => body.settings.features)).toEqual([
+          { ...SETTINGS.features, [feature]: true },
+        ]);
+        await user.click(switchNamed(name));
+        await waitFor(() => expect(sent).toHaveLength(2));
+        expect(sent[1]?.settings.features[feature]).toBe(false);
+      },
     );
-    await screen.findByRole("heading", { name: "에이전트가 쓸 수 있는 기능" });
-    expect(screen.queryByRole("button", { name: "저장" })).toBeNull();
-    expect(
-      screen.queryByText("GitHub 설정을 아직 저장하지 않았습니다"),
-    ).toBeNull();
+
+    test("a refusal after confirming closes the dialog and leaves the reason on the row", async () => {
+      const { user } = await open(TAB, {
+        [`PUT ${PATH}/github/settings`]: () =>
+          apiError(403, "FORBIDDEN", "not yours"),
+      });
+      await user.click(switchNamed("자기 PR 병합"));
+      await user.click(
+        within(await screen.findByRole("dialog")).getByRole("button", {
+          name: "켜기",
+        }),
+      );
+      await within(rowNamed("자기 PR 병합")).findByText(
+        /^저장하지 못했습니다: /,
+      );
+      expect(screen.queryAllByRole("dialog")).toHaveLength(0);
+      expect(isOn("자기 PR 병합")).toBe(false);
+    });
+
+    test("turning off running workflows says the list goes with it, and asks nothing once the list is empty", async () => {
+      const { user, sent } = await open();
+      await user.click(switchNamed(ACTIONS));
+      const dialog = await screen.findByRole("dialog");
+      expect(dialog.textContent).toContain("workflow 1개도 목록에서");
+      await user.click(within(dialog).getByRole("button", { name: "취소" }));
+      expect(isOn(ACTIONS)).toBe(true);
+      expect(sent).toEqual([]);
+
+      await user.click(screen.getByRole("button", { name: "ci.yml 빼기" }));
+      await screen.findByText("목록에 없는 workflow는 실행하지 않습니다.");
+      await waitFor(() =>
+        expect(switchNamed(ACTIONS).hasAttribute("aria-disabled")).toBe(false),
+      );
+      await user.click(switchNamed(ACTIONS));
+      await waitFor(() => expect(isOn(ACTIONS)).toBe(false));
+      expect(screen.queryAllByRole("dialog")).toHaveLength(0);
+    });
+
+    test("turned off with entries on the list, running workflows empties it in the same save", async () => {
+      const { user, sent } = await open();
+      await user.click(switchNamed(ACTIONS));
+      await user.click(
+        within(await screen.findByRole("dialog")).getByRole("button", {
+          name: "끄기",
+        }),
+      );
+      await waitFor(() => expect(sent).toHaveLength(1));
+      expect(sent[0]?.settings).toMatchObject({
+        features: { actions: false },
+        actions_allow: [],
+      });
+      await waitFor(() =>
+        expect(
+          screen.queryAllByRole("heading", { name: ALLOWLIST }),
+        ).toHaveLength(0),
+      );
+    });
+
+    test("a workflow is added and taken off the list one save at a time, and the keyboard stays by the list", async () => {
+      const { user, sent } = await open();
+      await addWorkflow(user, "deploy.yml", "main");
+      await screen.findByText("GitHub 설정을 저장했습니다.");
+      const added = { workflow: "deploy.yml", ref: "main" };
+      expect(sent[0]?.settings.actions_allow).toEqual([
+        ...SETTINGS.actions_allow,
+        added,
+      ]);
+      await waitFor(() =>
+        expect(switchNamed(ACTIONS).hasAttribute("aria-disabled")).toBe(false),
+      );
+      await user.click(screen.getByRole("button", { name: "ci.yml 빼기" }));
+      await waitFor(() => expect(sent).toHaveLength(2));
+      expect(sent[1]?.settings.actions_allow).toEqual([added]);
+      expect(document.activeElement?.id).toBe("github-allowlist");
+    });
+
+    test("an agent whose pushes go through says nothing of a block", async () => {
+      await open();
+      expect(screen.queryAllByText(BLOCKED)).toHaveLength(0);
+      expect(screen.queryAllByText("push 막힘")).toHaveLength(0);
+    });
+
+    // The last two are an older server's: both refuse a push now, and
+    // production only warns on an answer outside the contract.
+    test.each([
+      ["deny", { push_attached: "deny" }, undefined],
+      ["the retired ask", { push_attached: "ask" }, "deny"],
+      [
+        "the retired approval switch",
+        { github: { ...SETTINGS, push_approval: true } },
+        "deny",
+      ],
+    ])(
+      "pushes blocked by %s stay blocked through another save, and are unblocked once confirmed",
+      async (_name, held, kept) => {
+        const { user, sent } = await open(
+          { ...TAB, ...held } as Tab,
+          {},
+          "warn",
+        );
+        expect(screen.getAllByText(BLOCKED)).toHaveLength(1);
+        expect(screen.getAllByText("push 막힘")).toHaveLength(1);
+        await user.click(switchNamed(WORKFLOWS));
+        await waitFor(() => expect(sent).toHaveLength(1));
+        expect(sent[0]?.push_attached).toBe(kept as "deny");
+        expect("push_approval" in (sent[0]?.settings ?? {})).toBe(false);
+        await waitFor(() =>
+          expect(switchNamed(WORKFLOWS).hasAttribute("aria-disabled")).toBe(
+            false,
+          ),
+        );
+        expect(screen.getAllByText(BLOCKED)).toHaveLength(1);
+
+        await user.click(screen.getByRole("button", { name: "막음 풀기" }));
+        const dialog = await screen.findByRole("dialog");
+        expect(dialog.textContent).toMatch(
+          /사람의 승인 없이 .*이 화면에서는 다시 막을 수 없습니다/,
+        );
+        await user.click(
+          within(dialog).getByRole("button", { name: "막음 풀기" }),
+        );
+        await screen.findByText("push 막음을 풀었습니다.");
+        expect(sent[1]).toMatchObject({
+          expected_revision: 4,
+          settings: { features: { workflows: true } },
+          push_attached: "allow",
+        });
+        await waitFor(() =>
+          expect(document.activeElement?.id).toBe("github-features"),
+        );
+        expect(screen.queryAllByText(BLOCKED)).toHaveLength(0);
+        expect(screen.queryAllByText("push 막힘")).toHaveLength(0);
+      },
+    );
+
+    test("cancelling keeps pushes blocked and sends nothing", async () => {
+      const { user, sent } = await open({ ...TAB, push_attached: "deny" });
+      await user.click(screen.getByRole("button", { name: "막음 풀기" }));
+      await user.click(
+        within(await screen.findByRole("dialog")).getByRole("button", {
+          name: "취소",
+        }),
+      );
+      expect(sent).toEqual([]);
+      expect(screen.getAllByText(BLOCKED)).toHaveLength(1);
+    });
   });
 
   test("허용 목록은 agent/ 브랜치와 경로·중복을 받지 않는다", async () => {
     const { server } = await activeAgent();
-    renderAt(DETAIL, routesFor(server, TAB));
+    const { api } = renderAt(DETAIL, routesFor(server, TAB));
     const user = await setupUser();
     await user.click(
-      await screen.findByRole("button", { name: "워크플로 추가" }),
+      await screen.findByRole("button", { name: "workflow 추가" }),
     );
     const dialog = await screen.findByRole("dialog");
-    const file = within(dialog).getByLabelText("워크플로 파일");
+    const file = within(dialog).getByLabelText("workflow 파일");
     const ref = within(dialog).getByLabelText("ref 패턴 (선택)");
     const add = within(dialog).getByRole("button", { name: "추가" });
 
@@ -1210,200 +1244,7 @@ describe("에이전트 GitHub 탭", () => {
     await user.type(ref, "release/*");
     await user.click(add);
     await screen.findByText("이미 목록에 있는 항목입니다.");
-    expect(screen.queryByText(/저장하지 않은 변경/)).toBeNull();
-  });
-
-  test("저장하면 현재 revision과 함께 PUT하고 릴리스는 만들지 않는다", async () => {
-    const { server } = await activeAgent();
-    const sent: unknown[] = [];
-    const { api } = renderAt(
-      DETAIL,
-      routesFor(server, TAB, {
-        [`PUT ${PATH}/github/settings`]: async (request) => {
-          sent.push(await request.json());
-          return json(200, { settings_revision: 4, receipt_id: RECEIPT_ID });
-        },
-      }),
-    );
-    const user = await setupUser();
-    await screen.findByRole("heading", { name: "에이전트가 쓸 수 있는 기능" });
-    await user.click(switchNamed(WORKFLOWS));
-    await user.click(await screen.findByRole("button", { name: "저장" }));
-
-    await screen.findByText("GitHub 설정을 저장했습니다.");
-    expect(sent).toEqual([
-      {
-        expected_revision: 3,
-        settings: {
-          ...SETTINGS,
-          features: { ...SETTINGS.features, workflows: true, checks: true },
-        },
-        start_repository_id: null,
-        // Untouched, so the server keeps the row's policy.
-      },
-    ]);
-    expect(
-      api.calls.filter(
-        (c) => c.path.endsWith("/releases") || c.path.endsWith("/activate"),
-      ),
-    ).toEqual([]);
-    await waitFor(() =>
-      expect(screen.queryByText(/저장하지 않은 변경/)).toBeNull(),
-    );
-  });
-
-  test("첨부 저장소 push는 저장된 값을 보여 주고, 바꾸면 한 칸만 PUT하며, 되돌리면 초안이 사라진다", async () => {
-    const { server } = await activeAgent();
-    const sent: unknown[] = [];
-    const { api } = renderAt(
-      DETAIL,
-      routesFor(server, TAB, {
-        [`PUT ${PATH}/github/settings`]: async (request) => {
-          sent.push(await request.json());
-          return json(200, { settings_revision: 4, receipt_id: RECEIPT_ID });
-        },
-      }),
-    );
-    const user = await setupUser();
-    await screen.findByRole("heading", { name: "에이전트가 쓸 수 있는 기능" });
-    const select = screen.getByLabelText(
-      "첨부 저장소 push",
-    ) as HTMLSelectElement;
-    expect(select.value).toBe("deny");
-    // No person approves a push, so there is no option asking one.
-    expect(Array.from(select.options, (option) => option.value)).toEqual([
-      "allow",
-      "deny",
-    ]);
-
-    await user.selectOptions(select, "allow");
-    await screen.findByText(/저장하지 않은 변경 1건/);
-    await user.selectOptions(select, "deny");
-    await waitFor(() =>
-      expect(screen.queryByText(/저장하지 않은 변경/)).toBeNull(),
-    );
-
-    await user.selectOptions(select, "allow");
-    await screen.findByText(/첨부 저장소는 사람 승인 없이 붙으므로/);
-    await user.click(await screen.findByRole("button", { name: "저장" }));
-    await screen.findByText("GitHub 설정을 저장했습니다.");
-    expect(sent).toEqual([
-      {
-        expected_revision: 3,
-        settings: SETTINGS,
-        start_repository_id: null,
-        push_attached: "allow",
-      },
-    ]);
-    expect(
-      api.calls.filter(
-        (c) => c.path.endsWith("/releases") || c.path.endsWith("/activate"),
-      ),
-    ).toEqual([]);
-    await waitFor(() =>
-      expect(screen.queryByText(/저장하지 않은 변경/)).toBeNull(),
-    );
-  });
-
-  test("이전 서버가 첨부 저장소 push를 ask로 주면 허용하지 않음으로 읽고, 저장하면 deny를 보낸다", async () => {
-    const { server } = await activeAgent();
-    const sent: unknown[] = [];
-    // Production only warns on an answer outside the contract.
-    renderAt(
-      DETAIL,
-      routesFor(
-        server,
-        { ...TAB, push_attached: "ask" as never },
-        {
-          [`PUT ${PATH}/github/settings`]: async (request) => {
-            sent.push(await request.json());
-            return json(200, { settings_revision: 4, receipt_id: RECEIPT_ID });
-          },
-        },
-      ),
-      "ko",
-      "warn",
-    );
-    const user = await setupUser();
-    await screen.findByRole("heading", { name: "에이전트가 쓸 수 있는 기능" });
-    const select = screen.getByLabelText(
-      "첨부 저장소 push",
-    ) as HTMLSelectElement;
-    expect(select.value).toBe("deny");
-    expect(screen.queryByText(/저장하지 않은 변경/)).toBeNull();
-    await user.click(switchNamed(WORKFLOWS));
-    await user.click(await screen.findByRole("button", { name: "저장" }));
-    await waitFor(() => expect(sent).toHaveLength(1));
-    expect(sent[0]).toMatchObject({ push_attached: "deny" });
-  });
-
-  test("이전 서버가 push 전 사람 승인을 켠 설정을 주면 허용하지 않음으로 읽고, 그 칸은 저장에 보내지 않는다", async () => {
-    const { server } = await activeAgent();
-    const sent: { push_attached?: string; settings?: object }[] = [];
-    renderAt(
-      DETAIL,
-      routesFor(
-        server,
-        {
-          ...TAB,
-          github: { ...TAB.github, push_approval: true } as never,
-          push_attached: "allow",
-        },
-        {
-          [`PUT ${PATH}/github/settings`]: async (request) => {
-            sent.push((await request.json()) as (typeof sent)[number]);
-            return json(200, { settings_revision: 4, receipt_id: RECEIPT_ID });
-          },
-        },
-      ),
-      "ko",
-      "warn",
-    );
-    const user = await setupUser();
-    await screen.findByRole("heading", { name: "에이전트가 쓸 수 있는 기능" });
-    const select = screen.getByLabelText(
-      "첨부 저장소 push",
-    ) as HTMLSelectElement;
-    expect(select.value).toBe("deny");
-    await user.click(switchNamed(WORKFLOWS));
-    await user.click(await screen.findByRole("button", { name: "저장" }));
-    await waitFor(() => expect(sent).toHaveLength(1));
-    expect(sent[0]?.push_attached).toBe("deny");
-    expect(sent[0]?.settings).not.toHaveProperty("push_approval");
-  });
-
-  test("시작 저장소 칸은 없고, 저장은 시작 저장소를 늘 null로 보내 그 칸이 필수인 옛 API도 받는다", async () => {
-    const { server } = await activeAgent();
-    const sent: Record<string, unknown>[] = [];
-    renderAt(
-      DETAIL,
-      routesFor(
-        server,
-        { ...TAB, start_repository_id: "werft-sandbox" },
-        {
-          [`PUT ${PATH}/github/settings`]: async (request) => {
-            sent.push((await request.json()) as Record<string, unknown>);
-            return json(200, { settings_revision: 4, receipt_id: RECEIPT_ID });
-          },
-        },
-      ),
-    );
-    const user = await setupUser();
-    await screen.findByRole("heading", { name: "에이전트가 쓸 수 있는 기능" });
-    expect(screen.queryByRole("heading", { name: "시작 저장소" })).toBeNull();
-    expect(screen.queryByRole("combobox", { name: "시작 저장소" })).toBeNull();
-    await user.click(switchNamed(WORKFLOWS));
-    await user.click(await screen.findByRole("button", { name: "저장" }));
-    await waitFor(() => expect(sent).toHaveLength(1));
-    expect(sent[0]?.start_repository_id).toBeNull();
-    // The request as an API from before checks it: strict, field required.
-    const before = putAgentGitHubSettingsRequestSchema.required({
-      start_repository_id: true,
-    });
-    const { start_repository_id: _left, ...without } = sent[0] ?? {};
-    expect(before.safeParse(without).success).toBe(false);
-    expect(before.safeParse({ ...sent[0], extra: 1 }).success).toBe(false);
-    expect(before.safeParse(sent[0]).success).toBe(true);
+    expect(api.calls.filter((c) => c.method === "PUT")).toEqual([]);
   });
 
   test("저장소 스위치 하나는 요청 하나이고, 저장 버튼 없이 바로 반영된다", async () => {
@@ -1446,8 +1287,6 @@ describe("에이전트 GitHub 탭", () => {
       ).toBeGreaterThan(1),
     );
     expect(puts()).toHaveLength(1);
-    expect(screen.queryByText(/저장하지 않은 변경/)).toBeNull();
-    expect(screen.queryByRole("button", { name: "저장" })).toBeNull();
     expect(
       api.calls.filter((c) => c.path.endsWith("/github/settings")),
     ).toEqual([]);
@@ -1556,15 +1395,18 @@ describe("에이전트 GitHub 탭", () => {
     await user.click(repoSwitch("werft-sandbox"));
     await waitFor(() => expect(bodies).toHaveLength(1));
     await user.click(repoSwitch("werft-sandbox"));
-    await user.click(repoSwitch("docs-site"));
     expect(repoSwitch("werft-sandbox").getAttribute("aria-checked")).toBe(
       "true",
     );
+    await waitFor(() => expect(gates).toHaveLength(1));
+    gates[0]?.();
+    await waitFor(() => expect(gates).toHaveLength(2));
+    // The first is over; one pressed now still waits for the second.
+    await user.click(repoSwitch("docs-site"));
     expect(repoSwitch("docs-site").getAttribute("aria-checked")).toBe("true");
-    for (let sent = 1; sent <= 3; sent += 1) {
-      await waitFor(() => expect(gates).toHaveLength(sent));
-      gates[sent - 1]?.();
-    }
+    gates[1]?.();
+    await waitFor(() => expect(gates).toHaveLength(3));
+    gates[2]?.();
     await waitFor(() => expect(bodies).toHaveLength(3));
     expect(overlapped).toBe(false);
     expect(bodies).toEqual([
@@ -1828,40 +1670,6 @@ describe("에이전트 GitHub 탭", () => {
     expect(new Set(anchors).size).toBe(2);
   });
 
-  test("세부 설정 초안이 있어도 켠 저장소는 켜진 채로 보인다", async () => {
-    const { server } = await activeAgent();
-    const tab = structuredClone(TAB);
-    renderAt(
-      DETAIL,
-      routesFor(server, tab, {
-        [ACCESS]: () => {
-          tab.github = {
-            ...SETTINGS,
-            repositories: ["werft-sandbox", "docs-site"],
-          };
-          return accessed();
-        },
-      }),
-    );
-    const user = await setupUser();
-    await screen.findByRole("heading", { name: "에이전트가 쓸 수 있는 기능" });
-    await user.selectOptions(
-      screen.getByLabelText("첨부 저장소 push"),
-      "allow",
-    );
-    await screen.findByText(/저장하지 않은 변경 1건/);
-    await user.click(repoSwitch("docs-site"));
-    await waitFor(() =>
-      expect(
-        screen
-          .getAllByRole("switch", { name: "acme/docs-site 사용" })[0]
-          ?.getAttribute("aria-checked"),
-      ).toBe("true"),
-    );
-    await new Promise((resolve) => setTimeout(resolve, 100));
-    expect(repoSwitch("docs-site").getAttribute("aria-checked")).toBe("true");
-  });
-
   test("카탈로그가 받은 뒤에도 옛 설치 목록이 catalog_id 없이 오면 같은 이름의 행에 합친다", async () => {
     const { repositoryRows } = await import("./github-repositories.tsx");
     const rows = repositoryRows(
@@ -1884,23 +1692,33 @@ describe("에이전트 GitHub 탭", () => {
     expect(rows.find((row) => row.key === "werft-sandbox")?.on).toBe(true);
   });
 
-  test("에이전트를 맡지 않은 구성원에게는 저장소 스위치와 허용 목록의 빼기 칸이 없다", async () => {
+  test("에이전트를 맡지 않은 구성원에게는 저장소 스위치, 허용 목록의 빼기 칸, 막음 풀기가 없다", async () => {
     const { server } = await activeAgent();
     renderAt(
       DETAIL,
-      routesFor(server, TAB, {
-        "GET /v1/auth/me": () => json(200, memberMe()),
-        "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
-      }),
+      routesFor(
+        server,
+        { ...TAB, push_attached: "deny" },
+        {
+          "GET /v1/auth/me": () => json(200, memberMe()),
+          "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
+        },
+      ),
     );
-    await screen.findByText(/볼 수만 있습니다/);
+    await screen.findByText(/보기만 할 수 있습니다/);
     const repositories = await screen.findByRole("table", {
       name: "에이전트가 쓰는 저장소",
     });
     expect(within(repositories).queryByRole("switch")).toBeNull();
-    const allowlist = screen.getByRole("table", { name: "Actions 허용 목록" });
+    const allowlist = screen.getByRole("table", { name: ALLOWLIST });
     expect(within(allowlist).getAllByRole("columnheader")).toHaveLength(2);
     expect(within(allowlist).queryByRole("button")).toBeNull();
+    // Told of the block, but the server would refuse the way out.
+    expect(screen.queryAllByText(BLOCKED)).toHaveLength(1);
+    expect(screen.queryAllByRole("button", { name: "막음 풀기" })).toHaveLength(
+      0,
+    );
+    expect(switchNamed(WORKFLOWS).disabled).toBe(true);
   });
 
   test("저장소 행은 owner/repo 링크와 스위치 하나뿐이다", async () => {
@@ -1927,705 +1745,6 @@ describe("에이전트 GitHub 탭", () => {
     expect(screen.queryByRole("button", { name: /고르기/ })).toBeNull();
   });
 
-  test("저장소 스위치가 대기 중이면 세부 설정 저장은 잠깐 막는다", async () => {
-    const { server } = await activeAgent();
-    let release: () => void = () => {};
-    const held = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    renderAt(
-      DETAIL,
-      routesFor(server, TAB, {
-        [ACCESS]: async () => {
-          await held;
-          return accessed();
-        },
-      }),
-    );
-    const user = await setupUser();
-    await screen.findByRole("heading", { name: "에이전트가 쓸 수 있는 기능" });
-    await user.click(switchNamed(WORKFLOWS));
-    const save = (await screen.findByRole("button", {
-      name: "저장",
-    })) as HTMLButtonElement;
-    expect(save.disabled).toBe(false);
-    await user.click(repoSwitch("docs-site"));
-    await waitFor(() => expect(save.disabled).toBe(true));
-    release();
-    await waitFor(() => expect(save.disabled).toBe(false));
-  });
-
-  test("시작 저장소가 없던 초안은, 다른 곳에서 시작 저장소를 정해도 손으로 되돌리면 사라진다", async () => {
-    const { server } = await activeAgent();
-    let live: Tab = TAB;
-    const { services } = renderAt(
-      DETAIL,
-      routesFor(server, TAB, {
-        [`GET ${PATH}/github`]: () => json(200, live),
-      }),
-    );
-    const user = await setupUser();
-    await screen.findByRole("heading", { name: "에이전트가 쓸 수 있는 기능" });
-    await user.click(switchNamed(WORKFLOWS));
-    await screen.findByText("저장하지 않은 변경 1건");
-    live = {
-      ...TAB,
-      settings_revision: 4,
-      start_repository_id: "werft-sandbox",
-    };
-    await services.queryClient.invalidateQueries();
-    await screen.findByText(/다른 곳에서 GitHub 설정이 바뀌어/);
-    await user.click(switchNamed(WORKFLOWS));
-    await waitFor(() =>
-      expect(screen.queryByText(/저장하지 않은 변경/)).toBeNull(),
-    );
-    expect(screen.queryByText(/다른 곳에서 GitHub 설정이 바뀌어/)).toBeNull();
-  });
-
-  test("저장소 없이 시작한 설정도 첫 저장은 바로 낼 수 있다", async () => {
-    const { server } = await activeAgent({ repository: null, github: null });
-    const sent: unknown[] = [];
-    const empty: Settings = {
-      repositories: [],
-      features: {
-        workflows: false,
-        actions: false,
-        checks: false,
-        issues: false,
-        review: false,
-      },
-      actions_allow: [],
-    };
-    renderAt(
-      DETAIL,
-      routesFor(
-        server,
-        {
-          ...TAB,
-          github: null,
-          settings_revision: null,
-          push_attached: "allow" as const,
-          legacy_defaults: empty,
-        },
-        {
-          [`PUT ${PATH}/github/settings`]: async (request) => {
-            sent.push(await request.json());
-            return json(200, { settings_revision: 0, receipt_id: RECEIPT_ID });
-          },
-        },
-      ),
-    );
-    const user = await setupUser();
-    await screen.findByRole("heading", { name: "에이전트가 쓰는 저장소" });
-    expect(
-      screen.getByText(/이 에이전트에는 저장한 GitHub 설정이 아직/),
-    ).toBeTruthy();
-    for (const id of ["werft-sandbox", "docs-site"]) {
-      expect(repoSwitch(id).getAttribute("aria-checked")).toBe("false");
-      expect(repoSwitch(id).disabled).toBe(false);
-    }
-
-    expect(switchNamed(WORKFLOWS).getAttribute("aria-checked")).toBe("false");
-    // The first save is on offer before any change, even with no repository.
-    await screen.findByText("GitHub 설정을 아직 저장하지 않았습니다");
-    const save = screen.getByRole("button", {
-      name: "저장",
-    }) as HTMLButtonElement;
-    expect(save.disabled).toBe(false);
-
-    await user.click(screen.getByRole("button", { name: "저장" }));
-    await screen.findByText("GitHub 설정을 저장했습니다.");
-    expect(sent).toEqual([
-      {
-        expected_revision: null,
-        settings: empty,
-        start_repository_id: null,
-      },
-    ]);
-  });
-
-  test("다른 곳에서 먼저 저장했으면 덮어쓰지 않고 알리며, 초안은 남겨 둔다", async () => {
-    const { server } = await activeAgent();
-    renderAt(
-      DETAIL,
-      routesFor(server, TAB, {
-        [`PUT ${PATH}/github/settings`]: () =>
-          json(409, {
-            error: {
-              code: "REVISION_CONFLICT",
-              message: "The settings changed",
-              retryable: false,
-              request_id: "req-1",
-            },
-          }),
-      }),
-    );
-    const user = await setupUser();
-    await screen.findByRole("heading", { name: "에이전트가 쓸 수 있는 기능" });
-    await user.click(switchNamed(WORKFLOWS));
-    await user.click(await screen.findByRole("button", { name: "저장" }));
-    await screen.findByText(/다른 곳에서 GitHub 설정이 먼저 바뀌어/);
-    // The draft stays until it is discarded.
-    expect(screen.getByText("저장하지 않은 변경 1건")).toBeTruthy();
-    expect(
-      screen.getByRole("button", { name: "버리고 새로 읽기" }),
-    ).toBeTruthy();
-  });
-
-  test("다른 곳에서 저장한 뒤 다시 읽어도, 그 전에 만든 초안은 저장하지 않는다", async () => {
-    const { server } = await activeAgent();
-    let live: Tab = TAB;
-    let puts = 0;
-    const { services } = renderAt(
-      DETAIL,
-      routesFor(server, TAB, {
-        [`GET ${PATH}/github`]: () => json(200, live),
-        [`PUT ${PATH}/github/settings`]: () => {
-          puts += 1;
-          return json(200, { settings_revision: 5, receipt_id: RECEIPT_ID });
-        },
-      }),
-    );
-    const user = await setupUser();
-    await screen.findByRole("heading", { name: "에이전트가 쓸 수 있는 기능" });
-    await user.click(switchNamed(WORKFLOWS));
-    // Someone else saves while the draft is open.
-    live = {
-      ...TAB,
-      settings_revision: 4,
-      github: {
-        ...SETTINGS,
-        features: { ...SETTINGS.features, workflows: true, checks: true },
-      },
-    };
-    await services.queryClient.invalidateQueries();
-    await screen.findByText(/다른 곳에서 GitHub 설정이 바뀌어/);
-    const save = screen.getByRole("button", {
-      name: "저장",
-    }) as HTMLButtonElement;
-    expect(save.disabled).toBe(true);
-    await user.click(save);
-    expect(puts).toBe(0);
-
-    await user.click(screen.getByRole("button", { name: "버리고 새로 읽기" }));
-    await waitFor(() =>
-      expect(screen.queryByText(/다른 곳에서 GitHub 설정이 바뀌어/)).toBeNull(),
-    );
-    expect(switchNamed(WORKFLOWS).getAttribute("aria-checked")).toBe("true");
-  });
-
-  test("손으로 되돌린 변경은 초안을 남기지 않아, 다른 곳에서 저장한 뒤의 새 변경이 새 revision으로 저장된다", async () => {
-    const { server } = await activeAgent();
-    let live: Tab = TAB;
-    const sent: { expected_revision: number | null }[] = [];
-    const { services } = renderAt(
-      DETAIL,
-      routesFor(server, TAB, {
-        [`GET ${PATH}/github`]: () => json(200, live),
-        [`PUT ${PATH}/github/settings`]: async (request) => {
-          sent.push(
-            (await request.json()) as { expected_revision: number | null },
-          );
-          return json(200, { settings_revision: 5, receipt_id: RECEIPT_ID });
-        },
-      }),
-    );
-    const user = await setupUser();
-    await screen.findByRole("heading", { name: "에이전트가 쓸 수 있는 기능" });
-    await user.click(switchNamed(WORKFLOWS));
-    await user.click(switchNamed(WORKFLOWS));
-    expect(screen.queryByText(/저장하지 않은 변경/)).toBeNull();
-
-    live = { ...TAB, settings_revision: 4 };
-    await services.queryClient.invalidateQueries();
-    await waitFor(() =>
-      expect(screen.queryByText(/저장하지 않은 변경/)).toBeNull(),
-    );
-
-    await user.click(switchNamed(WORKFLOWS));
-    await user.click(await screen.findByRole("button", { name: "저장" }));
-    await waitFor(() => expect(sent).toHaveLength(1));
-    expect(sent[0]?.expected_revision).toBe(4);
-    expect(screen.queryByText(/다른 곳에서 GitHub 설정이 바뀌어/)).toBeNull();
-  });
-
-  describe("저장소 스위치가 revision을 올린 뒤의 세부 설정 초안", () => {
-    const STALE = /다른 곳에서 GitHub 설정이 바뀌어/;
-    const withDocs = (revision: number): Tab => ({
-      ...TAB,
-      settings_revision: revision,
-      github: { ...SETTINGS, repositories: ["werft-sandbox", "docs-site"] },
-    });
-    // The switch handler really moves the server: the next GET shows it.
-    async function setup(
-      answered: number,
-      held?: Promise<void>,
-      receipt: string | null = RECEIPT_ID,
-    ) {
-      const { server } = await activeAgent();
-      let live: Tab = TAB;
-      const sent: { expected_revision: number | null; settings: Settings }[] =
-        [];
-      const { services } = renderAt(
-        DETAIL,
-        routesFor(server, TAB, {
-          [`GET ${PATH}/github`]: () => json(200, live),
-          [ACCESS]: async () => {
-            await held;
-            live = withDocs(answered);
-            return json(200, {
-              settings_revision: answered,
-              receipt_id: receipt,
-              enabled: true,
-              repository: {
-                ref: "r1.docs-site",
-                repository: "acme/docs-site",
-                private: null,
-              },
-            });
-          },
-          [`PUT ${PATH}/github/settings`]: async (request) => {
-            sent.push((await request.json()) as (typeof sent)[number]);
-            return json(200, { settings_revision: 9, receipt_id: RECEIPT_ID });
-          },
-        }),
-      );
-      const user = await setupUser();
-      await screen.findByRole("heading", {
-        name: "에이전트가 쓸 수 있는 기능",
-      });
-      return { user, sent, services };
-    }
-
-    test("초안을 만든 뒤 스위치를 켜도 저장이 막히지 않고 켠 저장소를 싣는다", async () => {
-      const { user, sent } = await setup(4);
-      await user.click(switchNamed(WORKFLOWS));
-      await user.click(repoSwitch("docs-site"));
-      await waitFor(() =>
-        expect(repoSwitch("docs-site").getAttribute("aria-checked")).toBe(
-          "true",
-        ),
-      );
-      const save = (await screen.findByRole("button", {
-        name: "저장",
-      })) as HTMLButtonElement;
-      await waitFor(() => expect(save.disabled).toBe(false));
-      expect(screen.queryByText(STALE)).toBeNull();
-      await user.click(save);
-      await waitFor(() => expect(sent).toHaveLength(1));
-      expect(sent[0]?.expected_revision).toBe(4);
-      expect(sent[0]?.settings.repositories).toEqual([
-        "werft-sandbox",
-        "docs-site",
-      ]);
-    });
-
-    test("설정이 없을 때 스위치가 첫 행을 만들면 초안의 push 규칙은 그 행의 값을 따르고, 저장은 그 값을 보내지 않는다", async () => {
-      const { server } = await activeAgent({ github: null });
-      const first: Tab = {
-        ...TAB,
-        github: null,
-        settings_revision: null,
-        push_attached: "deny",
-        legacy_defaults: SETTINGS,
-      };
-      let live: Tab = first;
-      const sent: Record<string, unknown>[] = [];
-      renderAt(
-        DETAIL,
-        routesFor(server, first, {
-          [`GET ${PATH}/github`]: () => json(200, live),
-          [ACCESS]: async () => {
-            // The release active when the row was made allows the push.
-            live = { ...withDocs(1), push_attached: "allow" };
-            return json(200, {
-              settings_revision: 1,
-              receipt_id: RECEIPT_ID,
-              enabled: true,
-              repository: {
-                ref: "r1.docs-site",
-                repository: "acme/docs-site",
-                private: null,
-              },
-            });
-          },
-          [`PUT ${PATH}/github/settings`]: async (request) => {
-            sent.push((await request.json()) as Record<string, unknown>);
-            return json(200, { settings_revision: 2, receipt_id: RECEIPT_ID });
-          },
-        }),
-      );
-      const user = await setupUser();
-      await screen.findByRole("heading", {
-        name: "에이전트가 쓸 수 있는 기능",
-      });
-      const select = screen.getByLabelText(
-        "첨부 저장소 push",
-      ) as HTMLSelectElement;
-      expect(select.value).toBe("deny");
-      await user.click(switchNamed(WORKFLOWS));
-      await user.click(repoSwitch("docs-site"));
-      await waitFor(() => expect(select.value).toBe("allow"));
-      const save = (await screen.findByRole("button", {
-        name: "저장",
-      })) as HTMLButtonElement;
-      await waitFor(() => expect(save.disabled).toBe(false));
-      await user.click(save);
-      await waitFor(() => expect(sent).toHaveLength(1));
-      expect(sent[0]?.expected_revision).toBe(1);
-      expect(sent[0]).not.toHaveProperty("push_attached");
-    });
-
-    test("설정이 없을 때 첫 행을 만든 스위치 뒤 다시 읽기가 실패해도, 다음 읽기가 성공하면 초안이 그 행으로 옮겨 간다", async () => {
-      const { server } = await activeAgent({ github: null });
-      const first: Tab = {
-        ...TAB,
-        github: null,
-        settings_revision: null,
-        push_attached: "deny",
-        legacy_defaults: SETTINGS,
-      };
-      let live: Tab = first;
-      let failing = false;
-      const sent: Record<string, unknown>[] = [];
-      renderAt(
-        DETAIL,
-        routesFor(server, first, {
-          [`GET ${PATH}/github`]: () =>
-            failing ? apiError(500, "INTERNAL_ERROR", "down") : json(200, live),
-          [ACCESS]: () => {
-            failing = true;
-            live = { ...withDocs(1), push_attached: "allow" };
-            return json(200, {
-              settings_revision: 1,
-              receipt_id: RECEIPT_ID,
-              enabled: true,
-              repository: {
-                ref: "r1.docs-site",
-                repository: "acme/docs-site",
-                private: null,
-              },
-            });
-          },
-          [`PUT ${PATH}/github/settings`]: async (request) => {
-            sent.push((await request.json()) as Record<string, unknown>);
-            return json(200, { settings_revision: 2, receipt_id: RECEIPT_ID });
-          },
-        }),
-      );
-      const user = await setupUser();
-      await screen.findByRole("heading", {
-        name: "에이전트가 쓸 수 있는 기능",
-      });
-      await user.click(switchNamed(WORKFLOWS));
-      await user.click(repoSwitch("docs-site"));
-      await new Promise((resolve) => setTimeout(resolve, 100));
-      failing = false;
-      await user.click(
-        await screen.findByRole("button", { name: "다시 시도" }),
-      );
-      const select = screen.getByLabelText(
-        "첨부 저장소 push",
-      ) as HTMLSelectElement;
-      await waitFor(() => expect(select.value).toBe("allow"));
-      const save = (await screen.findByRole("button", {
-        name: "저장",
-      })) as HTMLButtonElement;
-      await waitFor(() => expect(save.disabled).toBe(false));
-      expect(screen.queryByText(STALE)).toBeNull();
-      await user.click(save);
-      await waitFor(() => expect(sent).toHaveLength(1));
-      expect(sent[0]?.expected_revision).toBe(1);
-      expect(sent[0]).not.toHaveProperty("push_attached");
-    });
-
-    test("스위치 응답을 기다리는 사이에 만든 초안도 응답 뒤에 옮겨 받는다", async () => {
-      let release: () => void = () => {};
-      const held = new Promise<void>((resolve) => {
-        release = resolve;
-      });
-      const { user, sent } = await setup(4, held);
-      await user.click(repoSwitch("docs-site"));
-      await user.click(switchNamed(WORKFLOWS));
-      release();
-      const save = (await screen.findByRole("button", {
-        name: "저장",
-      })) as HTMLButtonElement;
-      await waitFor(() => expect(save.disabled).toBe(false));
-      expect(screen.queryByText(STALE)).toBeNull();
-      await user.click(save);
-      await waitFor(() => expect(sent).toHaveLength(1));
-      expect(sent[0]?.expected_revision).toBe(4);
-      expect(sent[0]?.settings.repositories).toContain("docs-site");
-    });
-
-    test("이미 그 상태라 바뀐 게 없는 스위치(receipt 없음)는, 다른 곳 저장이 만든 +1을 옮기지 않는다", async () => {
-      const { user, sent } = await setup(4, undefined, null);
-      await user.click(switchNamed(WORKFLOWS));
-      await user.click(repoSwitch("docs-site"));
-      await screen.findByText(STALE);
-      const save = screen.getByRole("button", {
-        name: "저장",
-      }) as HTMLButtonElement;
-      expect(save.disabled).toBe(true);
-      await user.click(save);
-      expect(sent).toHaveLength(0);
-    });
-
-    test("다시 읽기가 실패해 새 ref의 id를 모르면, 다음 읽기가 성공한 뒤에 옮겨 받는다", async () => {
-      const { server } = await activeAgent();
-      let live: Tab = TAB;
-      let failing = false;
-      const sent: { expected_revision: number | null; settings: Settings }[] =
-        [];
-      renderAt(
-        DETAIL,
-        routesFor(server, TAB, {
-          [`GET ${PATH}/github`]: () =>
-            failing ? apiError(500, "INTERNAL_ERROR", "down") : json(200, live),
-          [ACCESS]: () => {
-            failing = true;
-            // The row's ref is one the page has not read yet.
-            return json(200, {
-              settings_revision: 4,
-              receipt_id: RECEIPT_ID,
-              enabled: true,
-              repository: {
-                ref: "r1.docs-site-moved",
-                repository: "acme/docs-site",
-                private: null,
-              },
-            });
-          },
-          [`PUT ${PATH}/github/settings`]: async (request) => {
-            sent.push((await request.json()) as (typeof sent)[number]);
-            return json(200, { settings_revision: 9, receipt_id: RECEIPT_ID });
-          },
-        }),
-      );
-      const user = await setupUser();
-      await screen.findByRole("heading", {
-        name: "에이전트가 쓸 수 있는 기능",
-      });
-      await user.click(switchNamed(WORKFLOWS));
-      await user.click(repoSwitch("docs-site"));
-      await new Promise((resolve) => setTimeout(resolve, 100));
-      const next = withDocs(4);
-      live = {
-        ...next,
-        options: {
-          ...next.options,
-          repositories: next.options.repositories.map((option) =>
-            option.id === "docs-site"
-              ? { ...option, ref: "r1.docs-site-moved" }
-              : option,
-          ),
-        },
-      };
-      failing = false;
-      await user.click(
-        await screen.findByRole("button", { name: "다시 시도" }),
-      );
-      // The re-read has landed once the switch shows the saved row.
-      await waitFor(() =>
-        expect(
-          screen
-            .getAllByRole("switch", { name: "acme/docs-site 사용" })[0]
-            ?.getAttribute("aria-checked"),
-        ).toBe("true"),
-      );
-      const save = (await screen.findByRole("button", {
-        name: "저장",
-      })) as HTMLButtonElement;
-      await waitFor(() => expect(save.disabled).toBe(false));
-      expect(screen.queryByText(STALE)).toBeNull();
-      await user.click(save);
-      await waitFor(() => expect(sent).toHaveLength(1));
-      expect(sent[0]?.expected_revision).toBe(4);
-      expect(sent[0]?.settings.repositories).toContain("docs-site");
-    });
-
-    test("id를 모르는 스위치 뒤에 온 스위치도 순서대로 이어 받는다", async () => {
-      const { server } = await activeAgent();
-      let live: Tab = TAB;
-      let failing = false;
-      const sent: { expected_revision: number | null; settings: Settings }[] =
-        [];
-      renderAt(
-        DETAIL,
-        routesFor(server, TAB, {
-          [`GET ${PATH}/github`]: () =>
-            failing ? apiError(500, "INTERNAL_ERROR", "down") : json(200, live),
-          [ACCESS]: async (request) => {
-            failing = true;
-            const { enabled } = (await request.json()) as { enabled: boolean };
-            // The first answer names a ref the page has not read yet.
-            return json(200, {
-              settings_revision: enabled ? 4 : 5,
-              receipt_id: RECEIPT_ID,
-              enabled,
-              repository: enabled
-                ? {
-                    ref: "r1.docs-site-moved",
-                    repository: "acme/docs-site",
-                    private: null,
-                  }
-                : {
-                    ref: "r1.werft-sandbox",
-                    repository: "acme/werft-sandbox",
-                    private: null,
-                  },
-            });
-          },
-          [`PUT ${PATH}/github/settings`]: async (request) => {
-            sent.push((await request.json()) as (typeof sent)[number]);
-            return json(200, { settings_revision: 9, receipt_id: RECEIPT_ID });
-          },
-        }),
-      );
-      const user = await setupUser();
-      await screen.findByRole("heading", {
-        name: "에이전트가 쓸 수 있는 기능",
-      });
-      await user.click(switchNamed(WORKFLOWS));
-      await user.click(repoSwitch("docs-site"));
-      await screen.findByRole("button", { name: "다시 시도" });
-      await user.click(repoSwitch("werft-sandbox"));
-      await new Promise((resolve) => setTimeout(resolve, 100));
-      live = {
-        ...TAB,
-        settings_revision: 5,
-        github: { ...SETTINGS, repositories: ["docs-site"] },
-        options: {
-          ...TAB.options,
-          repositories: TAB.options.repositories.map((option) =>
-            option.id === "docs-site"
-              ? { ...option, ref: "r1.docs-site-moved" }
-              : option,
-          ),
-        },
-      };
-      failing = false;
-      await user.click(
-        await screen.findByRole("button", { name: "다시 시도" }),
-      );
-      await waitFor(() =>
-        expect(repoSwitch("docs-site").getAttribute("aria-checked")).toBe(
-          "true",
-        ),
-      );
-      const save = (await screen.findByRole("button", {
-        name: "저장",
-      })) as HTMLButtonElement;
-      await waitFor(() => expect(save.disabled).toBe(false));
-      expect(screen.queryByText(STALE)).toBeNull();
-      await user.click(save);
-      await waitFor(() => expect(sent).toHaveLength(1));
-      expect(sent[0]?.expected_revision).toBe(5);
-      expect(sent[0]?.settings.repositories).toEqual(["docs-site"]);
-    });
-
-    test("사이에 다른 곳 저장이 끼었으면(+2) 옮기지 않고 stale로 둔다", async () => {
-      let release: () => void = () => {};
-      const held = new Promise<void>((resolve) => {
-        release = resolve;
-      });
-      const { user, sent } = await setup(5, held);
-      await user.click(repoSwitch("docs-site"));
-      await user.click(switchNamed(WORKFLOWS));
-      release();
-      await screen.findByText(STALE);
-      const save = screen.getByRole("button", {
-        name: "저장",
-      }) as HTMLButtonElement;
-      expect(save.disabled).toBe(true);
-      await user.click(save);
-      expect(sent).toHaveLength(0);
-    });
-  });
-
-  test("workflow 스위치 둘과 직접 실행의 도움말이 보이고, 파일 수정 스위치는 checks도 같이 저장한다", async () => {
-    const { server } = await activeAgent();
-    const sent: { settings: Settings }[] = [];
-    renderAt(
-      DETAIL,
-      routesFor(server, TAB, {
-        [`PUT ${PATH}/github/settings`]: async (request) => {
-          sent.push((await request.json()) as { settings: Settings });
-          return json(200, { settings_revision: 4, receipt_id: RECEIPT_ID });
-        },
-      }),
-    );
-    const user = await setupUser();
-    await screen.findByRole("heading", { name: "Actions 허용 목록" });
-    const edits = switchNamed("workflow 파일 수정과 CI 결과 보기");
-    const runs = switchNamed("workflow 직접 실행 (실행·재실행·취소)");
-    expect(
-      edits.compareDocumentPosition(runs) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-    expect(screen.queryByRole("switch", { name: /Checks/ }) === null).toBe(
-      true,
-    );
-    expect(
-      screen.getByText(
-        "켜면 에이전트가 스스로 workflow를 실행하고, 다시 돌리고, 취소합니다. push와 PR로 도는 CI는 이 스위치와 상관없이 GitHub가 돌립니다.",
-      ),
-    ).toBeTruthy();
-    expect(
-      screen.getByText(
-        "켜면 에이전트가 스스로 workflow 파일을 고쳐 push하고, PR의 CI 결과를 읽습니다.",
-      ),
-    ).toBeTruthy();
-    await user.click(edits);
-    await user.click(await screen.findByRole("button", { name: "저장" }));
-    await waitFor(() => expect(sent).toHaveLength(1));
-    expect(sent[0]?.settings.features).toMatchObject({
-      workflows: true,
-      checks: true,
-      actions: true,
-    });
-  });
-
-  test("머지·리뷰 승인은 꺼진 채로 보이고, 켜는 것이 무엇인지와 저장소 규칙 안내가 늘 보이며, 머지를 켜면 merge를 실어 저장한다 (94S-2492)", async () => {
-    const { server } = await activeAgent();
-    const sent: { settings: Settings }[] = [];
-    renderAt(
-      DETAIL,
-      routesFor(server, TAB, {
-        [`PUT ${PATH}/github/settings`]: async (request) => {
-          sent.push((await request.json()) as { settings: Settings });
-          return json(200, { settings_revision: 4, receipt_id: RECEIPT_ID });
-        },
-      }),
-    );
-    const user = await setupUser();
-    await screen.findByRole("heading", { name: "Actions 허용 목록" });
-    const review = switchNamed("리뷰 승인");
-    const merge = switchNamed("자기 PR 머지");
-    // A row saved before the key has no `merge`: it reads as off.
-    expect(SETTINGS.features.merge).toBeUndefined();
-    expect(merge.getAttribute("aria-checked")).toBe("false");
-    expect(review.getAttribute("aria-checked")).toBe("false");
-    expect(
-      review.compareDocumentPosition(merge) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-    expect(
-      screen.getByText("켜면 에이전트가 스스로 리뷰를 남기고 승인합니다."),
-    ).toBeTruthy();
-    expect(
-      screen.getByText(
-        "켜면 에이전트가 스스로 자기 PR을 머지합니다. 필수 check와 리뷰 조건은 저장소 규칙이 정합니다. 규칙이 없는 저장소에서는 check나 리뷰를 기다리지 않습니다. 충돌이 있거나 draft인 PR은 병합하지 않습니다.",
-      ),
-    ).toBeTruthy();
-    await user.click(merge);
-    expect(screen.getByText("저장하지 않은 변경 1건")).toBeTruthy();
-    await user.click(await screen.findByRole("button", { name: "저장" }));
-    await waitFor(() => expect(sent).toHaveLength(1));
-    expect(sent[0]?.settings.features.merge).toBe(true);
-    // The other switches go as they were.
-    expect(sent[0]?.settings.features).toMatchObject(SETTINGS.features);
-  });
-
   test("머지 option이 없는 응답(이 스위치가 없던 서버)에서도 탭이 그려지고 머지 스위치는 잠긴다 (94S-2492)", async () => {
     const { server } = await activeAgent();
     const { merge: _merge, ...before } = TAB.options.features;
@@ -2636,36 +1755,11 @@ describe("에이전트 GitHub 탭", () => {
         options: { ...TAB.options, features: before },
       }),
     );
-    await screen.findByRole("heading", { name: "Actions 허용 목록" });
-    const merge = switchNamed("자기 PR 머지");
+    await screen.findByRole("heading", { name: ALLOWLIST });
+    const merge = switchNamed("자기 PR 병합");
     expect(merge.getAttribute("aria-checked")).toBe("false");
     expect(merge.hasAttribute("disabled")).toBe(true);
     expect(switchNamed("리뷰 승인").hasAttribute("disabled")).toBe(false);
-  });
-
-  test("Actions를 끄면 허용 목록도 비워서 저장한다", async () => {
-    const { server } = await activeAgent();
-    const sent: { settings: Settings }[] = [];
-    renderAt(
-      DETAIL,
-      routesFor(server, TAB, {
-        [`PUT ${PATH}/github/settings`]: async (request) => {
-          sent.push((await request.json()) as { settings: Settings });
-          return json(200, { settings_revision: 4, receipt_id: RECEIPT_ID });
-        },
-      }),
-    );
-    const user = await setupUser();
-    await screen.findByRole("heading", { name: "Actions 허용 목록" });
-    await user.click(switchNamed("workflow 직접 실행 (실행·재실행·취소)"));
-    expect(
-      screen.queryByRole("heading", { name: "Actions 허용 목록" }),
-    ).toBeNull();
-    expect(screen.getByText("저장하지 않은 변경 2건")).toBeTruthy();
-    await user.click(await screen.findByRole("button", { name: "저장" }));
-    await waitFor(() => expect(sent).toHaveLength(1));
-    expect(sent[0]?.settings.features.actions).toBe(false);
-    expect(sent[0]?.settings.actions_allow).toEqual([]);
   });
 
   test("GitHub 사용을 끄려면 확인을 거치고, 꺼지면 설정은 읽기만 한다", async () => {
@@ -2766,16 +1860,88 @@ describe("에이전트 GitHub 탭", () => {
     const rows = await screen.findByRole("table", { name: "최근 기록" });
     expect(within(rows).getByText("GitHub 설정 저장")).toBeTruthy();
     expect(within(rows).getByText("워크플로 실행 거절")).toBeTruthy();
-    // Each part wraps whole, so the repository never splits at its hyphen.
-    const repository = within(rows).getByText("acme/werft-sandbox");
-    expect(repository.className).toContain("inline-block");
-    expect(repository.parentElement?.textContent).toMatch(
-      /^deploy\.yml @ main · acme\/werft-sandbox · 허용 목록 밖 · 세션/,
+    const [, did, repository, session] =
+      within(rows).getAllByRole("row")[1]?.querySelectorAll("td") ?? [];
+    expect(did?.textContent).toBe(
+      "워크플로 실행 거절거절deploy.yml @ main · 허용 목록 밖",
     );
-    expect(within(rows).queryByText(/(^| )werft-sandbox( |$)/)).toBeNull();
-    expect(
-      within(rows).getByRole("link", { name: /세션/ }).getAttribute("href"),
-    ).toBe(`/sessions/${SESSION}`);
+    expect(repository?.textContent).toBe("acme/werft-sandbox");
+    expect(session?.querySelector("a")?.getAttribute("href")).toBe(
+      `/sessions/${SESSION}`,
+    );
+  });
+
+  test("[보안] 머리의 GitHub App 이름은 어드민에게만 읽어 보이고, 에이전트 관리자는 App 목록을 부르지 않는다", async () => {
+    const { server } = await activeAgent();
+    const AT = "2026-10-30T00:00:00.000Z";
+    const app = (role: "author" | "reviewer", name: string) => ({
+      role,
+      app_id: 1,
+      slug: name,
+      name,
+      html_url: `https://github.com/apps/${name}`,
+      private_key: { updated_at: AT, updated_by: null },
+      created_at: AT,
+      updated_at: AT,
+    });
+    for (const [who, shown] of [
+      [me(), true],
+      [memberMe(), false],
+    ] as const) {
+      const path = `/v1/workspaces/${who.workspace?.id}/github-apps`;
+      const { api } = renderAt(
+        DETAIL,
+        routesFor(server, TAB, {
+          "GET /v1/auth/me": () => json(200, who),
+          [`GET ${path}`]: () =>
+            json(200, {
+              github_apps: [
+                app("author", "werft-hanbit"),
+                app("reviewer", "werft-reviewer"),
+              ],
+            }),
+        }),
+      );
+      const head = await screen.findByRole("region", { name: "GitHub" });
+      await within(head).findByText(
+        shown ? "GitHub App werft-hanbit · 저장소 1개" : "저장소 1개",
+      );
+      expect(head.textContent).not.toContain("werft-reviewer");
+      expect(api.calls.some((call) => call.path === path)).toBe(shown);
+      cleanup();
+    }
+  });
+
+  test("[보안] 화면을 보는 중에 어드민에서 빠지면 이미 읽은 App 이름도 사라진다", async () => {
+    const { server } = await activeAgent();
+    const AT = "2026-10-30T00:00:00.000Z";
+    let who = me();
+    const { services } = renderAt(
+      DETAIL,
+      routesFor(server, TAB, {
+        "GET /v1/auth/me": () => json(200, who),
+        [`GET /v1/workspaces/${who.workspace?.id}/github-apps`]: () =>
+          json(200, {
+            github_apps: [
+              {
+                role: "author",
+                app_id: 1,
+                slug: "werft-hanbit",
+                name: "werft-hanbit",
+                html_url: "https://github.com/apps/werft-hanbit",
+                private_key: { updated_at: AT, updated_by: null },
+                created_at: AT,
+                updated_at: AT,
+              },
+            ],
+          }),
+      }),
+    );
+    await screen.findByText("GitHub App werft-hanbit · 저장소 1개");
+    who = { ...memberMe(), workspace: who.workspace };
+    await services.queryClient.refetchQueries({ type: "active" });
+    await screen.findByText("저장소 1개");
+    expect(document.body.textContent).not.toContain("werft-hanbit");
   });
 
   test("설정을 읽는 동안 자리표시 셋 중 하나만 불러오는 중이라고 읽는다", async () => {
@@ -2793,27 +1959,5 @@ describe("에이전트 GitHub 탭", () => {
     expect(
       busy.querySelectorAll('output.werft-skeleton:not([aria-hidden="true"])'),
     ).toHaveLength(1);
-  });
-});
-
-describe("GitHub 탭 계산", () => {
-  test("바뀐 권한·허용 목록 항목을 하나씩 세고, 저장소는 세지 않는다", () => {
-    expect(pendingCount(SETTINGS, SETTINGS)).toBe(0);
-    expect(
-      pendingCount(SETTINGS, {
-        ...SETTINGS,
-        features: { ...SETTINGS.features, review: true },
-        actions_allow: [{ workflow: "ci.yml" }],
-      }),
-    ).toBe(3);
-    expect(
-      pendingCount(SETTINGS, { ...SETTINGS, repositories: ["docs-site"] }),
-    ).toBe(0);
-    expect(pendingCount(SETTINGS, SETTINGS, "allow", "deny")).toBe(1);
-    // `merge` left out and `merge: false` are the same saved state.
-    const off = { ...SETTINGS.features, merge: false };
-    const on = { ...SETTINGS.features, merge: true };
-    expect(pendingCount(SETTINGS, { ...SETTINGS, features: off })).toBe(0);
-    expect(pendingCount(SETTINGS, { ...SETTINGS, features: on })).toBe(1);
   });
 });

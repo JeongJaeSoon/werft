@@ -19,6 +19,7 @@ import {
 import { and, desc, eq, inArray, not, or, type SQL, sql } from "drizzle-orm";
 import {
   agentNamedInSession,
+  sessionCostSeenBy,
   sessionRelationIs,
   sessionVisibleTo,
 } from "../access-control/index.ts";
@@ -30,6 +31,7 @@ import { rowsOf } from "../statement-rows.ts";
 import { sessionCleanedUp } from "./cleanup-hidden.ts";
 import { answerableRefs, openPlaces } from "./pending-requests.ts";
 import { publicStatusOfSessionIs } from "./pending-status.ts";
+import { requesterDeparted } from "./requester-departed.ts";
 import type { SessionSourceParticipation } from "./source-participation.ts";
 
 type FleetSources = Pick<
@@ -46,7 +48,7 @@ function filterSessions(
   query: CountSessionsQuery,
   viewer: SessionViewer,
   hideCleanedUp: boolean,
-  unseen = false,
+  { unseen = false, ofThousands = false } = {},
 ) {
   const q = query.q?.toLowerCase();
   const statuses = query.status?.split(",");
@@ -57,7 +59,7 @@ function filterSessions(
     // NULL, and that session is out of view too.
     unseen
       ? sql`(${sessionVisibleTo(db, viewer)}) IS NOT TRUE`
-      : sessionVisibleTo(db, viewer),
+      : sessionVisibleTo(db, viewer, "view_session", ofThousands),
     statuses === undefined
       ? undefined
       : or(
@@ -85,21 +87,12 @@ function filterSessions(
             .where(
               and(
                 eq(agentReleases.agentId, query.agent_id),
-                // An agent the viewer may not use, or is outside, filters
-                // like one that is not there, save one the holding team
-                // holds, named on its sessions.
-                agentNamedInSession(
-                  db,
-                  agents.workspaceId,
-                  {
-                    userId: viewer.userId,
-                    keyAgentId: viewer.keyAgentId ?? null,
-                  },
-                  agents.id,
-                ),
+                // One not named to the viewer filters like one not there.
+                agentNamedInSession(db, agents.workspaceId, viewer, agents.id),
               ),
             ),
         ),
+    query.requester_departed === undefined ? undefined : requesterDeparted(db),
     query.relation === undefined || query.relation === "all"
       ? undefined
       : sessionRelationIs(db, viewer, query.relation),
@@ -117,7 +110,8 @@ function filterSessions(
 
 /**
  * What GET /v1/sessions, its counts and the fleet's lists all read, so a count
- * is always the list read to its end with the same filters.
+ * is always the list read to its end with the same filters. `ofThousands` as
+ * in sessionVisibleTo.
  */
 export function sessionFilter(
   db: Database,
@@ -125,8 +119,11 @@ export function sessionFilter(
   ownerId: string,
   query: CountSessionsQuery,
   viewer: SessionViewer,
+  ofThousands = false,
 ) {
-  return filterSessions(db, sources, ownerId, query, viewer, true);
+  return filterSessions(db, sources, ownerId, query, viewer, true, {
+    ofThousands,
+  });
 }
 
 // The session's last turn was cut off: by its worker's lost lease, by an
@@ -223,7 +220,12 @@ function sessionScope(
 
 // From 00:00 UTC FLEET_COST_DAYS back, as the console's usage overview reads.
 const IN_COST_WINDOW = sql`${sessions.createdAt} >= date_trunc('day', now(), 'UTC') - make_interval(days => ${FLEET_COST_DAYS}::int)`;
-const COST_SUM = sql<string>`coalesce(sum(${sessions.costUsd}), 0)::text`;
+// Of the sessions whose cost the viewer is told: 0 over no session, null over
+// some with none told.
+const costSum = (db: Database, viewer: SessionViewer) =>
+  sql<
+    string | null
+  >`CASE WHEN count(*) = 0 THEN '0' ELSE (sum(${sessions.costUsd}) FILTER (WHERE ${sessionCostSeenBy(db, viewer)}))::text END`;
 // Built on call: agents/index.ts is still loading when a cycle reaches here.
 const agentOfSession = () => agentIdOfRelease(sessions.agentReleaseId);
 const ofAgentsIf = (agentIds: readonly string[] | undefined) =>
@@ -263,7 +265,7 @@ export function createPostgresSessionFleet(
 
     async costOf(ownerId, query, viewer) {
       const [row] = await db
-        .select({ cost: COST_SUM })
+        .select({ cost: costSum(db, viewer) })
         .from(sessions)
         .where(
           and(
@@ -271,14 +273,16 @@ export function createPostgresSessionFleet(
             IN_COST_WINDOW,
           ),
         );
-      return row?.cost ?? "0";
+      return row?.cost ?? null;
     },
 
     // Numbers only, whatever `query` filters on.
     outOfViewCounts(ownerId, query, viewer) {
       return statusCounts(
         db,
-        filterSessions(db, sources, ownerId, query, viewer, true, true),
+        filterSessions(db, sources, ownerId, query, viewer, true, {
+          unseen: true,
+        }),
         [undefined],
       );
     },
@@ -298,7 +302,7 @@ export function createPostgresSessionFleet(
           .where(seen)
           .groupBy(sql`1`),
         db
-          .select({ agentId: agent, cost: COST_SUM })
+          .select({ agentId: agent, cost: costSum(db, viewer) })
           .from(sessions)
           .where(
             and(
@@ -321,10 +325,11 @@ export function createPostgresSessionFleet(
       return new Map(
         agentIds.map((id): [string, AgentFleetRead] => {
           const task = tasks.find((row) => row.agentId === id);
+          const sum = costs.find((row) => row.agentId === id);
           return [
             id,
             {
-              costUsd: costs.find((row) => row.agentId === id)?.cost ?? "0",
+              costUsd: sum === undefined ? "0" : sum.cost,
               currentTask: task
                 ? { session_id: task.id, title: task.title }
                 : null,

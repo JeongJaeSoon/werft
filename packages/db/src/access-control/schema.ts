@@ -8,14 +8,14 @@ import {
   AUTH_ATTEMPT_KIND_VALUES,
   AUTHORIZATION_OUTCOME_VALUES,
   type AuthAttemptKind,
-  ENV_VARIABLE_KIND_VALUES,
-  ENV_VARIABLE_NAME_PATTERN,
-  ENV_VARIABLE_VALUE_MAX_BYTES,
   LINKED_ACCOUNT_PROVIDER_VALUES,
   LINKED_ACCOUNT_REVOKED_REASON_VALUES,
   LINKED_ACCOUNT_STATUS_VALUES,
   NEW_SESSION_SHARE_SCOPE_VALUES,
   type NewSessionShareScope,
+  PHOTO_CONTENT_TYPE_VALUES,
+  type PhotoContentType,
+  SESSION_SHARE_SCOPE_VALUES,
   TEAM_MEMBER_ROLE_VALUES,
   USER_LOCALE_VALUES,
   type UserLocale,
@@ -41,7 +41,7 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
-import { agents, sessionShares, slackInstallations } from "../schema.ts";
+import { agents, sessions, slackInstallations } from "../schema.ts";
 import {
   ACTIONS_FOR_RESOURCE_SQL,
   AUDIENCE_KINDS_SQL,
@@ -228,6 +228,36 @@ export const loginMethods = pgTable(
     check(
       "login_methods_external_check",
       sql`CASE WHEN ${table.kind} = 'password' THEN ${table.issuer} IS NULL AND ${table.subject} IS NULL ELSE ${table.issuer} IS NOT NULL AND ${table.subject} IS NOT NULL END`,
+    ),
+  ],
+);
+
+/**
+ * The photo a person's external account gave at their last sign-in with it.
+ * `login_method_id` names that account: unlinking it deletes the row.
+ */
+export const userPhotos = pgTable(
+  "user_photos",
+  {
+    userId: uuid("user_id")
+      .primaryKey()
+      .references(() => users.id),
+    loginMethodId: uuid("login_method_id")
+      .notNull()
+      .references(() => loginMethods.id),
+    contentType: text("content_type").$type<PhotoContentType>().notNull(),
+    bytes: bytea().notNull(),
+    /** The start of the bytes' sha256, for the address a browser caches by. */
+    version: text().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    index("user_photos_login_method_idx").on(table.loginMethodId),
+    check(
+      "user_photos_content_type_check",
+      sql`${table.contentType} IN (${sqlLiterals(PHOTO_CONTENT_TYPE_VALUES)})`,
     ),
   ],
 );
@@ -717,7 +747,8 @@ export const authzDecisions = pgTable(
     justificationReference: text("justification_reference"),
     policyVersion: text("policy_version").notNull(),
     requestId: text("request_id").notNull(),
-    // Access decisions; null on every other row.
+    // Access decisions; null on every other row, save the turn an audit read
+    // of tool calls opened.
     accessAxis: text("access_axis").$type<AccessAxis>(),
     sessionId: uuid("session_id"),
     turnId: integer("turn_id"),
@@ -1117,6 +1148,41 @@ export const agentCallerLimits = pgTable(
   ],
 );
 
+// Who sees a session. No row reads as `workspace`, which is what every
+// session made before this table, and every web, API and channel session
+// since, starts as.
+export const sessionShares = pgTable(
+  "session_shares",
+  {
+    sessionId: uuid("session_id").primaryKey(),
+    ownerId: text("owner_id").notNull(),
+    workspaceId: uuid("workspace_id").notNull(),
+    scope: text().notNull(),
+    updatedBy: uuid("updated_by").references(() => users.id),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    revision: integer().notNull().default(1),
+  },
+  (table) => [
+    // NOT NULL workspace_id makes this pin the row to its session's
+    // workspace; a legacy session has none and cannot be shared.
+    foreignKey({
+      name: "session_shares_session_fk",
+      columns: [table.sessionId, table.ownerId, table.workspaceId],
+      foreignColumns: [sessions.id, sessions.ownerId, sessions.workspaceId],
+    }),
+    unique("session_shares_workspace_session_key").on(
+      table.workspaceId,
+      table.sessionId,
+    ),
+    check(
+      "session_shares_scope_check",
+      sql`${table.scope} IN (${sqlLiterals(SESSION_SHARE_SCOPE_VALUES)})`,
+    ),
+  ],
+);
+
 // The people or teams a `people` or `team` share names; a team is read for
 // its live members at every decision.
 export const sessionShareTargets = pgTable(
@@ -1258,120 +1324,5 @@ export const credentialBindings = pgTable(
       "credential_bindings_ref_check",
       sql`${table.credentialRef} ~ ${sql.raw(`'${CREDENTIAL_REF_PATTERN}'`)}`,
     ),
-  ],
-);
-
-// One counter for every variable write and grant write. A deleted and
-// re-created variable never repeats a version, so an `If-Match` that was read
-// before the delete cannot match the new row by accident.
-export const envVariableVersionsSeq = pgSequence("env_variable_versions_seq");
-
-// User variables a workspace (`agent_id` null) or one agent registers. A secret
-// keeps its value in `secret_values`, never here; its columns exist so the
-// secret path adds no migration.
-export const envVariables = pgTable(
-  "env_variables",
-  {
-    id: uuid().primaryKey(),
-    workspaceId: uuid("workspace_id")
-      .notNull()
-      .references(() => workspaces.id),
-    agentId: uuid("agent_id"),
-    name: text().notNull(),
-    kind: text().notNull(),
-    value: text(),
-    engineDelivery: boolean("engine_delivery").notNull().default(false),
-    allowAutomation: boolean("allow_automation").notNull().default(false),
-    grantAll: boolean("grant_all").notNull().default(false),
-    version: bigint({ mode: "number" })
-      .notNull()
-      .default(sql`nextval('env_variable_versions_seq')`),
-    grantVersion: bigint("grant_version", { mode: "number" })
-      .notNull()
-      .default(sql`nextval('env_variable_versions_seq')`),
-    /** No foreign key: the row outlives the account. */
-    updatedBy: uuid("updated_by"),
-    updatedAt: timestamp("updated_at", { withTimezone: true })
-      .notNull()
-      .defaultNow(),
-    /** A deleted variable keeps its row without its value. */
-    deletedAt: timestamp("deleted_at", { withTimezone: true }),
-    deletedBy: uuid("deleted_by"),
-  },
-  (table) => [
-    foreignKey({
-      name: "env_variables_agent_fk",
-      columns: [table.workspaceId, table.agentId],
-      foreignColumns: [agents.workspaceId, agents.id],
-    }),
-    // The grant rows' composite key: a grant cannot name a variable of
-    // another workspace.
-    unique("env_variables_workspace_id_uniq").on(table.workspaceId, table.id),
-    uniqueIndex("env_variables_workspace_name_uniq")
-      .on(table.workspaceId, table.name)
-      .where(sql`${table.agentId} IS NULL AND ${table.deletedAt} IS NULL`),
-    uniqueIndex("env_variables_agent_name_uniq")
-      .on(table.workspaceId, table.agentId, table.name)
-      .where(sql`${table.agentId} IS NOT NULL AND ${table.deletedAt} IS NULL`),
-    check(
-      "env_variables_deleted_check",
-      sql`(${table.deletedAt} IS NULL) = (${table.deletedBy} IS NULL)`,
-    ),
-    check(
-      "env_variables_name_check",
-      sql`${table.name} ~ ${sql.raw(`'${ENV_VARIABLE_NAME_PATTERN}'`)}`,
-    ),
-    check(
-      "env_variables_kind_check",
-      sql`${table.kind} IN (${sql.raw(sqlList(ENV_VARIABLE_KIND_VALUES))})`,
-    ),
-    // A plain value lives here; a secret's never does. A deleted one has none.
-    check(
-      "env_variables_value_check",
-      sql`(${table.deletedAt} IS NOT NULL OR (${table.kind} = 'plain') = (${table.value} IS NOT NULL)) AND (${table.value} IS NULL OR octet_length(${table.value}) <= ${sql.raw(String(ENV_VARIABLE_VALUE_MAX_BYTES))})`,
-    ),
-    check(
-      "env_variables_engine_delivery_check",
-      sql`NOT ${table.engineDelivery} OR ${table.kind} = 'secret'`,
-    ),
-    check(
-      "env_variables_allow_automation_check",
-      sql`NOT ${table.allowAutomation} OR (${table.kind} = 'secret' AND ${table.agentId} IS NOT NULL)`,
-    ),
-    check(
-      "env_variables_grant_all_check",
-      sql`NOT ${table.grantAll} OR (${table.kind} = 'plain' AND ${table.agentId} IS NULL)`,
-    ),
-  ],
-);
-
-// The agents a workspace-level variable is granted to. Without a row (and
-// without `grant_all`) no agent receives the value.
-export const envVariableGrants = pgTable(
-  "env_variable_grants",
-  {
-    workspaceId: uuid("workspace_id").notNull(),
-    variableId: uuid("variable_id").notNull(),
-    agentId: uuid("agent_id").notNull(),
-    /** Secrets only: the agent's unattended sessions may receive the value. */
-    allowAutomation: boolean("allow_automation").notNull().default(false),
-    /** No foreign key: the row outlives the account. */
-    grantedBy: uuid("granted_by"),
-    grantedAt: timestamp("granted_at", { withTimezone: true })
-      .notNull()
-      .defaultNow(),
-  },
-  (table) => [
-    primaryKey({ columns: [table.variableId, table.agentId] }),
-    foreignKey({
-      name: "env_variable_grants_variable_fk",
-      columns: [table.workspaceId, table.variableId],
-      foreignColumns: [envVariables.workspaceId, envVariables.id],
-    }).onDelete("cascade"),
-    foreignKey({
-      name: "env_variable_grants_agent_fk",
-      columns: [table.workspaceId, table.agentId],
-      foreignColumns: [agents.workspaceId, agents.id],
-    }),
   ],
 );

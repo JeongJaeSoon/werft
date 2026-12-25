@@ -10,6 +10,7 @@ import {
   userIdSchema,
   workspaceIdSchema,
 } from "../shared/index.ts";
+import { photoUrlSchema } from "./workspaces.ts";
 
 // Teams: a group of people in a workspace. Naming a team an
 // agent's admin makes every member of it one. Every member of the workspace
@@ -64,6 +65,7 @@ export const teamMemberViewSchema = z
     user_id: userIdSchema,
     email: z.string(),
     display_name: z.string().nullable(),
+    photo_url: photoUrlSchema,
     role: teamMemberRoleSchema,
     added_by: userIdSchema.nullable(),
     added_at: timestampSchema,
@@ -85,6 +87,7 @@ export const teamMemberPublicViewSchema = z
   .object({
     user_id: userIdSchema,
     display_name: z.string().nullable(),
+    photo_url: photoUrlSchema,
     role: teamMemberRoleSchema,
   })
   .strict();
@@ -272,6 +275,11 @@ export const addAgentAdminRequestSchema = z
     },
   );
 
+const teamAdminNamesSchema = z.array(z.string().nullable()).meta({
+  description:
+    "The display names of the team's active members who administer the agent through it; null for one who set no name. Names only, and a disabled member is left out.",
+});
+
 export const agentAdminsViewSchema = z
   .object({
     users: z.array(
@@ -290,11 +298,24 @@ export const agentAdminsViewSchema = z
         .object({
           team_id: teamIdSchema,
           name: teamNameSchema,
+          member_names: teamAdminNamesSchema.optional(),
           created_by: userIdSchema.nullable(),
           created_at: timestampSchema,
         })
         .strict(),
     ),
+    managing_team: z
+      .object({
+        team_id: teamIdSchema,
+        name: teamNameSchema,
+        member_names: teamAdminNamesSchema,
+      })
+      .strict()
+      .optional()
+      .meta({
+        description:
+          "The agent's managing team and who administers the agent through it. In the holding team for agents that had none, only its leads do. Absent from a server older than the field.",
+      }),
   })
   .strict();
 

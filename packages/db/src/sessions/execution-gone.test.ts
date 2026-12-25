@@ -7,12 +7,11 @@ import {
   type StructuredLogger,
 } from "@werft-ai/observability";
 import {
-  createAuthorizationPolicy,
+  type Caller,
   createPendingRequestService,
   type SessionCatalog,
   type WorkerGateway,
 } from "@werft-ai/platform";
-import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
@@ -34,6 +33,8 @@ import {
 } from "../schema.ts";
 import { testWorkerGateway } from "../testing/gateway.ts";
 import { launchSession } from "../testing/launches.ts";
+import { newWorkspaceAdmin } from "../testing/people.ts";
+import { databasePolicy } from "../testing/policy.ts";
 import { claimedSession } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
 
@@ -42,7 +43,6 @@ import { testSessionCatalog } from "../testing/spec-pins.ts";
  * one transaction, and its locks taken in one order.
  */
 
-const OWNER = testCaller("00000000-0000-4000-8000-00000000000a");
 const CATALOG: SessionCatalog = testSessionCatalog({
   provider: {
     kind: "litellm",
@@ -68,6 +68,7 @@ let client: PGlite;
 let db: PgliteDatabase<typeof schema>;
 let gateway: WorkerGateway;
 let statements: string[];
+let owner: Caller;
 
 beforeEach(async () => {
   client = await migratedPGlite();
@@ -76,6 +77,7 @@ beforeEach(async () => {
     schema,
     logger: { logQuery: (query) => statements.push(query) },
   });
+  owner = await newWorkspaceAdmin(db);
   gateway = testWorkerGateway(db, CATALOG);
 });
 
@@ -85,7 +87,7 @@ afterEach(async () => {
 
 /** A worker whose turn is still open when its execution is seen gone. */
 async function turnInFlight() {
-  const worker = await claimedSession(db, gateway, OWNER);
+  const worker = await claimedSession(db, gateway, owner);
   const first = await gateway.nextInput(worker.principal, worker.scope);
   if (!first.input) throw new Error("no input delivered");
   return worker;
@@ -116,7 +118,7 @@ async function idleWithInputQueued(options: { checkpointed?: boolean } = {}) {
           },
   });
   const appended = await createPostgresSessionUnitOfWork(db).appendInputAtomic({
-    principal: OWNER,
+    principal: owner,
     sessionId: worker.sessionId,
     idempotencyKey: crypto.randomUUID(),
     payloadHash: crypto.randomUUID(),
@@ -135,7 +137,7 @@ async function answeredAskingTurn() {
   const pending = testWorkerGateway(db, CATALOG, {
     pending: createPostgresWorkerPendingStore(db),
   });
-  const worker = await claimedSession(db, pending, OWNER);
+  const worker = await claimedSession(db, pending, owner);
   const next = await pending.nextInput(worker.principal, worker.scope);
   if (!next.input) throw new Error("no input delivered");
   const requestId = `req_${crypto.randomUUID()}`;
@@ -154,9 +156,9 @@ async function answeredAskingTurn() {
     },
   });
   await createPendingRequestService({
-    authorization: createAuthorizationPolicy(),
+    authorization: databasePolicy(db),
     store: createPostgresPendingRequests(db),
-  }).answer(OWNER, worker.sessionId, {
+  }).answer(owner, worker.sessionId, {
     idempotencyKey: crypto.randomUUID(),
     body: { request_id: requestId, kind: "permission", decision: "allow" },
   });
@@ -522,7 +524,7 @@ describe("confirmExecutionGoneAtomic: lock order", () => {
   test("an exit that leaves its turn unknown, a person's interrupt of it still waiting, takes its locks in this order", async () => {
     const worker = await turnInFlight();
     const asked = await createPostgresTurnInterrupts(db).interruptAtomic({
-      principal: OWNER,
+      principal: owner,
       sessionId: worker.sessionId,
       idempotencyKey: crypto.randomUUID(),
       payloadHash: crypto.randomUUID(),
