@@ -1,0 +1,11 @@
+#!/bin/sh
+# Typechecks and tests what a push changes: pre-push.ts.
+if [ ! -d node_modules ] || ! command -v bun >/dev/null; then
+  echo "pre-push: not checked. Run 'bun install' in this checkout first." >&2
+  exit 0
+fi
+# git names this repository in the environment of a hook. A test that makes a
+# repository of its own would write to this one instead.
+unset $(git rev-parse --local-env-vars)
+# --no-orphans: the checks end with the push when it is interrupted.
+exec bun --no-env-file --no-orphans scripts/git-hooks/pre-push.ts

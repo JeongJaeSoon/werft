@@ -91,6 +91,7 @@ import {
   attentionOf,
   useSkillAttention,
 } from "./skill-pending-marker.tsx";
+import { SLACK_APPROVALS_PATH, useSlackApprovals } from "./slack-approvals.tsx";
 import { chooseTheme, THEMES, type Theme, useTheme } from "./theme.ts";
 import { isWorkPath, WorkNavList } from "./work-nav.tsx";
 
@@ -101,6 +102,7 @@ type NavPath =
   | "/sessions/cleanups"
   | "/agents"
   | "/agents/ownerless"
+  | typeof SLACK_APPROVALS_PATH
   | "/dm"
   | "/teams"
   | "/operations/usage"
@@ -384,11 +386,18 @@ export function useUnlistedScreens(): readonly UnlistedScreen[] {
   const ownerless = useHasPermission("agent.ownerless.manage");
   const cleanups = useHasPermission("session.admin_list");
   const packages = useHasPermission("workspace.manage");
+  const slackApprovals = useSlackApprovals().access === "some";
   return allowed<UnlistedScreen>(
     ownerless && {
       to: "/agents/ownerless",
       label: "ownerlessAgents.nav",
       icon: User,
+      under: "nav.agents",
+    },
+    slackApprovals && {
+      to: SLACK_APPROVALS_PATH,
+      label: "slackApprovals.nav",
+      icon: MessageSquare,
       under: "nav.agents",
     },
     cleanups && {
@@ -675,7 +684,13 @@ function NetworkAccessRow(props: NavRowProps) {
 }
 
 function AgentsRow(props: NavRowProps) {
-  return <CountedRow {...props} attention={useOwnerlessAttention()} />;
+  const { t } = useI18n();
+  const count = useSlackApprovals().left;
+  const attention = attentionOf([
+    useOwnerlessAttention(),
+    { count, label: t("slackApprovals.todo", { count }) },
+  ]);
+  return <CountedRow {...props} attention={attention} />;
 }
 
 /** The one row for every settings page adds up what waits on them. */
