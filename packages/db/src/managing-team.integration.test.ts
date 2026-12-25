@@ -875,6 +875,7 @@ integration("the managing team on PostgreSQL", () => {
           revoked_api_key_ids: [],
           paused_routine_ids: [],
           cancelled_requests: 0,
+          cancelled_address_requests: [],
         },
       },
     ]);
