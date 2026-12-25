@@ -138,6 +138,8 @@ const SKIPPED = {
     "A deletion record names another workspace than the one its target is in and was not applied",
   place_deleted:
     "A deletion record names a conversation in whose place another one is deleted and was not applied; sessions only it names may be shown",
+  hidden_since:
+    "A deletion record names a conversation that was hidden again after it and was not applied: what was hidden since stays as it is, and sessions only the record names may be shown",
 } as const;
 
 /**

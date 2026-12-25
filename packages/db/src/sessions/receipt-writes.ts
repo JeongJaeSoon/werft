@@ -157,3 +157,32 @@ export async function insertAcceptance(
   await insertReceipt(tx, receipt);
   await insertIdempotencyKey(tx, { ...key, receiptId: receipt.id });
 }
+
+/** The error text of a receipt whose conversation was deleted. */
+export const EMPTIED_BY_DELETION =
+  "Emptied by the deletion of its conversation";
+
+/**
+ * Empties what a failure of the sessions says, for a deletion of their
+ * conversation: a worker's words of its end, a receipt's error text, the
+ * files a refused push names. The receipts are the audit log: each stays as
+ * it is but for these two, and the text put there says why they are empty.
+ */
+export async function emptyFailuresOf(
+  tx: Database,
+  ownerId: string,
+  sessionIds: readonly string[],
+): Promise<void> {
+  const ids = `{${sessionIds.join(",")}}`;
+  await tx.execute(sql`
+    UPDATE attempts SET end_reason = NULL WHERE session_id = ANY(${ids}::uuid[])`);
+  await tx.execute(sql`
+    UPDATE receipts SET
+      error = CASE WHEN error ? 'message' THEN jsonb_set(error, '{message}',
+        to_jsonb(${EMPTIED_BY_DELETION}::text)) ELSE error END,
+      result = CASE WHEN result ? 'files'
+        THEN jsonb_set(result, '{files}', '[]') ELSE result END
+    WHERE owner_id = ${ownerId}
+      AND target_ref ->> 'session_id' = ANY(${ids}::text[])
+      AND (error ? 'message' OR result ? 'files')`);
+}

@@ -158,7 +158,8 @@ An admin hides a conversation that holds personal data or a secret in the consol
 - When the time comes, the reconciler deletes the conversation's turns and inputs, judgment and engagement records, its lines in the channel summary, its proposals and the text of what was posted. The [purge job](#안-쓰는-세션-정리), which runs once a day, deletes the sessions' content and files, so the console shows "Deleting" for up to about a day. Once it has started it cannot be undone.
 - A session whose workspace was kept because the outcome of its work is not known is deleted with the rest, without waiting for that period to end. The screen that schedules the deletion says when there is such work, and the audit log keeps that there was, without content.
 - If the primary owner changes after the scheduling, the deletion stays scheduled. When less than a day is left, it is put off to a day after the change. The new primary owner sees how many are scheduled and the earliest time in the notice at the top of the console, and can cancel them under **Hidden conversations**. The same holds when a server command made the change.
-- That the sessions existed, their cost and the audit records, which hold no content, stay. So do the messages in Slack and [what is listed below](#삭제해도-남는-것). The thread stays closed.
+- That the sessions existed, their cost and the audit records, which hold no content, stay. So do the messages in Slack and [what is listed below](#삭제해도-남는-것).
+- The thread stays closed. Mentioning the agent there again opens no session; the agent answers by asking for a new thread. It says so once from the time the thread was hidden, so it stays silent if it already has.
 - The [record of the deletion](/run-server/self-hosting/backup-and-restore#백업-뒤에-지운-내용) is written first; when it cannot be, the deletion waits for the next pass. So a restore from an older backup deletes it again. The record of hiding is kept in the same place, and a restore from a backup made before the hiding hides it again. A scheduled deletion is not recorded, so a restore leaves the conversation hidden.
 
 If your sign-in service does not say that you just signed in, no deletion is scheduled and the conversation stays hidden.
@@ -170,11 +171,23 @@ These columns may hold words that came from the conversation, and they stay when
 | What stays | Columns in PostgreSQL | What to do |
 | --- | --- | --- |
 | Titles of pull requests | `session_outcomes.metadata` | GitHub has them too. Change them in GitHub as well |
-| Names of branches | `pull_requests.head`, `agent_pushed_branches.branch`, `agent_waits.push_branch`, `github_workflow_dispatches.ref`, `receipts.result` | GitHub has them too. Delete the branches in GitHub as well |
+| Names of branches, which may be made of words of the conversation | `sessions.branch`, `pull_requests.head`, `pull_requests.base`, `agent_pushed_branches.branch`, `agent_waits.push_branch`, `github_workflow_dispatches.ref`, `receipts.result` | Delete the branches that reached GitHub in GitHub as well. The branch of a refused push is in Werft alone, in an audit record that cannot be changed |
 | The agent's memory files | `memory_documents.path`, `memory_revisions.title`, `memory_revisions.body`, `memory_revisions.unmerged` | Check and change them on the [memory screen](/agents/memory) |
 | Routines made in the conversation | `routines.name`, `routines.instructions` | Change them in the routine's settings. The screen names such routines before the deletion |
 | Addresses and paths the sessions reached. Values after a question mark are masked before they are stored | `egress_requests.host`, `egress_requests.path`, `egress_denials.host`, `egress_accesses.host` | Audit records; they cannot be changed |
 | The reason typed to read it in Audit view | `authz_decisions.justification` | An audit record; it cannot be changed. Do not copy content into the reason |
+
+Every row of the audit log stays. In those of a deleted conversation, the files a refused push names (`receipts.result`) and the error text (`receipts.error`) are emptied, and the error text then says that a deletion emptied it. Who did what and when, the outcome, the error code, the branch and the commit stay as they were. Copies already exported keep what was there before.
+
+Copies that are already outside Werft are not deleted. Delete each where you need to:
+
+- Server logs and exported traces
+- Database backups made before the deletion
+- Exported files and CSV files already downloaded
+- Commits, branches and pull requests in GitHub
+- Messages that stay in Slack
+
+After a restore from a backup made before the deletion, the API deletes the conversation again as it starts, by the [record of the deletion](/run-server/self-hosting/backup-and-restore#백업-뒤에-지운-내용) in the object store. The conversation comes back when the installation uses no object store, when the object store was also put back to before the deletion, or when the record cannot be read. Hide and delete it again then.
 
 ## Conversation records deleted earlier [#대화-기록의-관리자-삭제]
 

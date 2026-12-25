@@ -1,8 +1,12 @@
 // Test fixtures only: a word put wherever a conversation's words are kept.
 import { randomBytes, randomUUID } from "node:crypto";
+import { receiptActorOf } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
+import { recordSessionPush } from "../action/session-pushes.ts";
 import type { Database } from "../queries.ts";
 import { createPostgresRoutineStore } from "../routines/routine-store.ts";
+import { inputReceiptError } from "../sessions/finalize-terminal.ts";
+import { insertSystemReceipt } from "../sessions/receipt-writes.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {
   HIDING_CHANNEL,
@@ -41,9 +45,13 @@ export async function putWords(
       ${topicId}::uuid, 'web_input', 'received', 'user', ${randomUUID()},
       ${word})`);
   await run(sql`
-    UPDATE turns SET message = ${word} WHERE session_id = ${sessionId}::uuid`);
+    UPDATE turns SET message = ${word}, terminal_reason = ${word},
+      result_json = ${said}::jsonb WHERE session_id = ${sessionId}::uuid`);
   await run(sql`
-    UPDATE sessions SET title = ${word} WHERE id = ${sessionId}::uuid`);
+    UPDATE sessions SET title = ${word}, task_request = ${said}::jsonb,
+      task_interpretation = ${said}::jsonb, restore_failure_reason = ${word}
+    WHERE id = ${sessionId}::uuid`);
+  await failed(db, world, sessionId, word);
   await run(sql`
     INSERT INTO task_proposals (id, workspace_id, agent_id, conversation_id,
       topic_id, turn_id, source_ts, draft, state, expires_at)
@@ -274,6 +282,61 @@ export async function putWords(
         'buffer_m1', ${`{${refs.join(",")}}`}::text[], 1, 'judged', 'quiet',
         'out_of_scope', now())`);
   }
+}
+
+/**
+ * What failed in the session, by its words: a call a person denied, an
+ * attempt, the input it was at, and a push that was refused for a file.
+ */
+async function failed(
+  db: Database,
+  world: HidingWorld,
+  sessionId: string,
+  word: string,
+): Promise<void> {
+  const path = `docs/${word}.md`;
+  const said = `cannot open ${path}`;
+  const attemptId = randomUUID();
+  await db.execute(sql`
+    INSERT INTO attempts (id, session_id, execution_id, lease_epoch,
+      execution_generation, auth_revision, state, lease_expires_at, ended_at,
+      end_reason)
+    VALUES (${attemptId}, ${sessionId}::uuid, ${randomUUID()}, 1, 1, 0,
+      'exited', now(), now(), ${said})`);
+  await db.execute(sql`
+    INSERT INTO pending_requests (request_id, session_id, turn_id, attempt_id,
+      kind, payload, input_hash, expires_at, resolved_at, answered_at,
+      settled_at, answer, tool_use_id)
+    SELECT ${randomUUID()}, session_id, id, ${attemptId}, 'permission',
+      ${JSON.stringify({ path })}::jsonb, 'hash', now(), now(), now(), now(),
+      ${JSON.stringify({ decision: "deny", message: word })}::jsonb,
+      ${randomUUID()}
+    FROM turns WHERE session_id = ${sessionId}::uuid LIMIT 1`);
+  await insertSystemReceipt(db, {
+    id: randomUUID(),
+    ownerId: world.workspaceId,
+    operation: "append_message",
+    targetRef: { session_id: sessionId, turn_id: "1", request_id: null },
+    status: "failed",
+    error: inputReceiptError({ status: "failed", reason: said }),
+    requestId: null,
+  });
+  await recordSessionPush(db, {
+    ownerId: world.workspaceId,
+    sessionId,
+    turnId: "1",
+    actor: receiptActorOf(world.member),
+    requestId: randomUUID(),
+    repositoryId: "app",
+    command: {
+      ref: "refs/heads/fix/it",
+      commit: randomBytes(20).toString("hex"),
+    },
+    policyApproval: null,
+    policyFields: null,
+    outcome: { state: "failed", refusal: "secret_found", files: [path] },
+    reason: `files: ${path}`,
+  });
 }
 
 /**

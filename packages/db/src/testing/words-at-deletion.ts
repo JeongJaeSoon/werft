@@ -12,8 +12,9 @@
  *   or a setting a person typed on another screen.
  *
  * A column the database keeps to a set of values is not listed. Neither is a
- * table the purge of a session deletes or empties, which the maps of
- * `sessions/cleanup-tables.ts` and `sessions/cleanup-skeleton.ts` decide.
+ * table the purge of a session deletes, by the map of
+ * `sessions/cleanup-tables.ts`; of the rows that purge empties, the map of
+ * `sessions/cleanup-skeleton.ts` says to what.
  */
 export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   // The conversation.
@@ -74,6 +75,15 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
     "team_id channel_id thread_ts counted_turns human_ts stop_turn",
   slack_thread_status: "sent_status disabled_reason",
 
+  // Its sessions. The branch is the one a session began on.
+  sessions:
+    "claude_session_id owner_id repo_url +branch pod_id execution_id repository_id agent_release_id checkpoint_pending_reason checkpoint_pending_attempt_id workspace_reclaim_id workspace_reclaim_workspace_id checkpoint_restore_attempt_id execution_revoked_reason restore_attempt_id -restore_failure_reason partition repository_mode -title model pause_reason permission_wait_override first_worker_image runtime_engine runtime_sdk_version runtime_cli_version runtime_profile_sha256 attached_repository_ids platform_prompt github_policy_start mcp_start env_start extensions legacy_runtime_configs runtime_spec spec_source spec_source_digest spec_digest engine_settings_start usage_basis requester_kind requester_id caller_limit caller_limit_digest workspace_mcp_start -task_request -task_interpretation task_closing task_closed_reason release_unapplied_id release_unapplied_reason execution_revoked_by admin_stop workspace_stamp told_channel_ids",
+  turns:
+    "-message status -result_json attempt_id -terminal_reason slack_message trace_context usage_basis requester_kind requester_id caller_channel caller_limit_digest requester_auth sources prepend_skip_reason queue_owner queue_source boundary_stop_reason agents_md_digest text_authors",
+  // One a person denied stays, emptied; the others go.
+  pending_requests:
+    "request_id attempt_id kind -payload input_hash -answer settled_outcome tool_use_id tool answered_by settled_reason settled_answer_result checkpoint_ref session_allow_subject allow_subject answered_by_kind",
+
   // What its sessions leave beside their own rows.
   achievement_judgment_exchanges: "exchange_id reserve connection_id",
   achievement_judgment_usage: "exchange_id",
@@ -83,7 +93,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   agent_waits:
     "repository_id slack_thread_key baseline -note asked_by_kind asked_by_id failure_shapes held_reason end_reason +push_branch",
   attempts:
-    "id execution_id state end_reason model agent_release_id image_packages_digest egress_ca_fingerprints",
+    "id execution_id state -end_reason model agent_release_id image_packages_digest egress_ca_fingerprints",
   inbound_events: "dedupe_key target_kind origin_ref facts payload reason",
   launch_plans:
     "runtime deviation agent_level worker_launch_id image runtime_class_name disk extensions docker_deviation docker_policy repository_configs tools tool_deviation",
@@ -108,7 +118,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   // What they wrote in GitHub, which has it as well.
   agent_pushed_branches: "+branch",
   github_workflow_dispatches: "repository_id agent_release_id workflow +ref",
-  pull_requests: "url owner_id repository_id +head base",
+  pull_requests: "url owner_id repository_id +head +base",
   session_commit_attributions:
     "digest author_name author_email co_author_name co_author_email agent_session",
   session_outcomes:
@@ -143,8 +153,8 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   egress_denials: "attempt_id +host reason method hint connection_reason",
   egress_requests:
     "attempt_id requester_kind requester_id key_subject method +host +path end_reason identity",
-  // The branch a push went to.
-  receipts: "owner_id operation target_ref +result error actor request_id",
+  // What stays is the branch of a push; the files it was refused for go.
+  receipts: "owner_id operation target_ref +result -error actor request_id",
   slack_uninstall_purges: "counts",
   tool_call_audits:
     "owner_id attempt_id call_key tool_use_id parent_tool_use_id tool_name mcp_server input_sha256 basis agent_release_id principal_kind principal_id surface pending_request_id answered_by answer_surface requester_kind requester_id",

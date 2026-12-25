@@ -22,7 +22,8 @@ export const SESSION_TABLES_ON_PURGE = {
   approval_checkpoint_voids: "purge",
   approval_spends: "purge",
   approval_checkpoints: "purge",
-  // No text; the usage ledger and the provider exchanges point at it.
+  // The usage ledger and the provider exchanges point at it. Its one text, why
+  // it ended, goes with a deletion of the conversation.
   attempts: "keep",
   authz_decisions: "keep",
   checkpoint_bundle_verdicts: "purge",

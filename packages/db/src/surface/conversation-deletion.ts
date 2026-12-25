@@ -23,6 +23,7 @@ import type { Database } from "../queries.ts";
 import {
   closeToPurge,
   emptyAchievementsOf,
+  emptyFailuresOf,
   endWorkspaceRetention,
   insertSystemReceipt,
   lockSessionForControl,
@@ -216,6 +217,8 @@ export function createPostgresConversationDeletion(
       if (sessions.some((session) => session.state !== "purged")) {
         return "waiting" as const;
       }
+      // Not before: what still ends or is tried again reads them.
+      await emptyFailuresOf(tx, workspaceId, sessionIds);
       await advanceHiddenDeletion(tx, hiddenId, "deleted", now);
       await insertSystemReceipt(tx, {
         id: randomUUID(),

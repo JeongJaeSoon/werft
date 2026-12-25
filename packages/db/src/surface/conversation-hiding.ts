@@ -955,7 +955,10 @@ async function askedAt(
 }
 
 /** Why a record of a hiding is not carried out again. */
-export type WithdrawalUnkept = "other_workspace" | "place_deleted";
+export type WithdrawalUnkept =
+  | "other_workspace"
+  | "place_deleted"
+  | "hidden_since";
 
 /**
  * Hides again, in a restored database, what an admin had hidden: by no one,
@@ -1001,19 +1004,23 @@ const hiddenBefore = async (
 /**
  * Null for a record that can be carried out. Not when a session or the topic
  * it names is another workspace's, nor when a conversation is being deleted at
- * its place that the record does not say was deleted before: that one stays,
- * and nothing of the record's joins its deletion.
+ * its place that the record does not say was deleted before, or one was hidden
+ * there after the record was made: that one stays, and nothing of the record's
+ * joins it.
  */
 export async function withdrawalUnkept(
   tx: Database,
   record: ConversationWithdrawalRecord,
 ): Promise<WithdrawalUnkept | null> {
   if (await ofOtherWorkspace(tx, record)) return "other_workspace";
-  const before = await hiddenBefore(tx, record);
-  return before.some(
-    ({ id, begun }) => begun && !record.deleted_before.includes(id),
+  const others = (await hiddenBefore(tx, record)).filter(
+    ({ id }) => !record.deleted_before.includes(id),
+  );
+  if (others.some(({ begun }) => begun)) return "place_deleted";
+  return others.some(
+    ({ hidden_at }) => new Date(hidden_at) > new Date(record.at),
   )
-    ? "place_deleted"
+    ? "hidden_since"
     : null;
 }
 

@@ -158,7 +158,8 @@ purge job은 세션마다 내용을 지우기 전에 [지운 기록](/run-server
 - 기한이 지나면 reconciler가 대화의 턴과 입력, 판단·관여 기록, 채널 요약의 줄, 제안, 게시한 글의 본문을 지우고, 세션의 내용과 파일은 하루 한 번 도는 [purge job](#안-쓰는-세션-정리)이 지운다. 그래서 기한부터 하루쯤 콘솔에 "삭제하는 중"으로 보인다. 시작한 뒤에는 되돌릴 수 없다.
 - 결과를 확인하지 못한 일이 있어 작업 공간을 보존하던 세션도 보존 기간을 기다리지 않고 함께 삭제한다. 예약하는 화면이 그런 일이 있는지 말하고, 있었다는 사실은 내용 없이 감사 기록에 남는다.
 - 예약한 뒤 프라이머리 오너가 바뀌어도 예약은 그대로다. 남은 시간이 하루보다 짧으면 바뀐 때부터 하루로 늘어난다. 새 프라이머리 오너는 콘솔 위쪽의 안내에서 예약된 수와 가장 이른 시각을 보고 **숨긴 대화**에서 취소할 수 있다. 서버 명령으로 바꾼 때도 같다.
-- 세션이 있었다는 사실, 비용, 내용 없는 감사 기록은 남는다. Slack에 올라간 글과 [아래의 것](#삭제해도-남는-것)도 남는다. 삭제한 스레드는 계속 닫혀 있다.
+- 세션이 있었다는 사실, 비용, 내용 없는 감사 기록은 남는다. Slack에 올라간 글과 [아래의 것](#삭제해도-남는-것)도 남는다.
+- 삭제한 스레드는 계속 닫혀 있다. 거기서 에이전트를 다시 부르면 새 스레드에서 말해 달라고 답하고, 세션은 열리지 않는다. 이 답은 숨긴 때부터 한 번뿐이라, 이미 했으면 더 하지 않는다.
 - 지우기 전에 [지운 기록](/run-server/self-hosting/backup-and-restore#백업-뒤에-지운-내용)을 쓰고, 쓰지 못하면 다음 회차로 미룬다. 그래서 옛 백업으로 복원해도 다시 지운다. 숨긴 기록도 같은 곳에 남아, 숨기기 전 백업으로 복원하면 다시 숨긴다. 삭제 예약은 기록하지 않으므로 복원하면 숨긴 상태로 돌아간다.
 
 로그인 방식이 방금 로그인했다는 것을 알려 주지 않으면 삭제는 예약되지 않고 대화는 숨긴 채로 남는다.
@@ -170,11 +171,23 @@ purge job은 세션마다 내용을 지우기 전에 [지운 기록](/run-server
 | 남는 것 | PostgreSQL의 칸 | 할 일 |
 | --- | --- | --- |
 | 풀 리퀘스트의 제목 | `session_outcomes.metadata` | GitHub에도 있다. GitHub에서도 고친다 |
-| 브랜치 이름 | `pull_requests.head`, `agent_pushed_branches.branch`, `agent_waits.push_branch`, `github_workflow_dispatches.ref`, `receipts.result` | GitHub에도 있다. GitHub에서도 브랜치를 삭제한다 |
+| 브랜치 이름. 대화의 말로 지은 이름일 수 있다 | `sessions.branch`, `pull_requests.head`, `pull_requests.base`, `agent_pushed_branches.branch`, `agent_waits.push_branch`, `github_workflow_dispatches.ref`, `receipts.result` | GitHub에 올라간 브랜치는 GitHub에서도 삭제한다. 거절된 push의 브랜치 이름은 Werft에만 있고 감사 기록이라 고칠 수 없다 |
 | 에이전트의 기억 파일 | `memory_documents.path`, `memory_revisions.title`, `memory_revisions.body`, `memory_revisions.unmerged` | [기억 화면](/agents/memory)에서 확인하고 고친다 |
 | 대화에서 만든 루틴 | `routines.name`, `routines.instructions` | 루틴의 설정에서 고친다. 삭제하기 전의 화면이 그런 루틴을 알려 준다 |
 | 세션이 나간 주소와 경로. 물음표 뒤의 값은 가려서 저장한다 | `egress_requests.host`, `egress_requests.path`, `egress_denials.host`, `egress_accesses.host` | 감사 기록이라 고칠 수 없다 |
 | 감사 보기로 읽을 때 적은 사유 | `authz_decisions.justification` | 감사 기록이라 고칠 수 없다. 사유에 내용을 옮겨 적지 않는다 |
+
+감사 기록의 행은 모두 남는다. 다만 삭제한 대화의 감사 기록에서는 거절된 push의 파일 목록(`receipts.result`)과 오류 글(`receipts.error`)을 비우고, 오류 글 자리에 삭제로 비웠다고 적는다. 누가 언제 무엇을 했는지, 결과, 오류 코드, 브랜치, commit은 그대로다. 이미 내보낸 사본에는 비우기 전의 것이 남는다.
+
+Werft 밖에 이미 있는 사본은 삭제되지 않는다. 필요하면 각각 삭제한다.
+
+- 서버 로그와 내보낸 trace
+- 삭제하기 전에 만든 DB 백업
+- 내보낸 파일과 이미 받은 CSV
+- GitHub에 올라간 commit, 브랜치, 풀 리퀘스트
+- Slack에 남은 글
+
+삭제하기 전의 백업으로 복원하면 API가 시작할 때 object store의 [지운 기록](/run-server/self-hosting/backup-and-restore#백업-뒤에-지운-내용)대로 다시 삭제한다. object store를 쓰지 않거나, object store까지 삭제하기 전으로 되돌렸거나, 기록을 읽지 못하면 대화가 돌아온다. 그때는 다시 숨기고 삭제한다.
 
 ## 예전에 지운 대화 기록 [#대화-기록의-관리자-삭제]
 

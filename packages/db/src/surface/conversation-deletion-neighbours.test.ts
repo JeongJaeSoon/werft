@@ -4,6 +4,7 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresConversationStore } from "../conversations/conversation-store.ts";
+import { topicHiddenAt } from "../conversations/hidden-conversations.ts";
 import { createPostgresSessionPurge } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
@@ -212,6 +213,13 @@ test("deleting a conversation changes no row of its neighbours", async () => {
       [mine.sessionId, theirs.sessionId, copy].sort(),
     );
     expect(await rowsHolding(db, word)).toEqual({});
+    const hiddenAt = async (topicId: string) =>
+      rowsOf<{ at: unknown }>(
+        await db.execute(sql`
+          SELECT ${topicHiddenAt(sql`${topicId}::uuid`)} AS at`),
+      )[0]?.at;
+    expect(await hiddenAt(mine.topicId)).not.toBeNull();
+    expect(await hiddenAt(elsewhere.topicId)).toBeNull();
 
     const after = await everyRow(db);
     const compared = new Set<string>();
