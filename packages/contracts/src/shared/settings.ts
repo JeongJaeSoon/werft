@@ -51,11 +51,13 @@ export function positiveNumberSetting(
 
 /**
  * Loop timers, waits, the worker lease and batch sizes that are code values
- * now, and the conversation turn dispatch switch the API no longer reads.
- * Several hold only in relation to one another, which tests check; an
+ * now, and what the API and the conversation runtime no longer read: the turn
+ * dispatch switch and the shared runtime bearers. Several hold only in relation to one another, which tests check; an
  * installation that still sets one is told it is ignored and runs on.
  */
 export const REMOVED_TIMER_SETTINGS = [
+  "CONVERSATION_RUNTIME_TOKEN",
+  "CONVERSATION_RUNTIME_TOKEN_PREVIOUS",
   "CONVERSATION_TURN_DISPATCH",
   "EXECUTION_DOCKER_REQUEST_TIMEOUT_SEC",
   "EXECUTION_DOCKER_STOP_TIMEOUT_SEC",

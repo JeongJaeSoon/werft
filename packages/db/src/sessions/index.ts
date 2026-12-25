@@ -136,6 +136,7 @@ export {
   emptyJoinedSlackTurns,
   leaveToPurge,
   purgeSessionAgain,
+  recordSessionPurge,
 } from "./purge-again.ts";
 export { pushStopped, sessionPushStopped } from "./push-stop.ts";
 export {
@@ -158,6 +159,7 @@ export {
   insertSystemReceiptsFrom,
   insertUnlinkedReceipt,
   principalReceipt,
+  receiptExists,
   requestIdOf,
   systemReceipt,
   unlinkedReceipt,
@@ -186,6 +188,7 @@ export {
   RESTORE_FAILURES_CLEARED,
 } from "./restore-failures.ts";
 export { failResume } from "./resume-control.ts";
+export { attemptAskerStands } from "./revoked-turns.ts";
 export {
   afterRoomReturn,
   recordRoomWait,

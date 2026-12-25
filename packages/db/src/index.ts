@@ -141,6 +141,7 @@ export * from "./action/push-follow-ups.ts";
 export * from "./action/push-intents.ts";
 export { branchPushesOf } from "./action/push-request-reads.ts";
 export * from "./action/push-requests.ts";
+export * from "./action/session-pushes.ts";
 export { agentDeleted } from "./agents/agent-deletion.ts";
 export * from "./agents/agents.ts";
 export * from "./agents/release-mcp.ts";
@@ -220,6 +221,7 @@ export * from "./extensions/mcp/workspace-mcp.ts";
 export { createPostgresSkillGitSourceStore } from "./extensions/skills/skill-git-sources.ts";
 export { createPostgresSkillRepositoryStore } from "./extensions/skills/skill-repositories.ts";
 export * from "./github/agent-github.ts";
+export * from "./github/agent-pushed-branches.ts";
 export * from "./github/catalog-repositories.ts";
 export * from "./github/github-app-manifest-states.ts";
 export * from "./github/github-apps.ts";
@@ -231,6 +233,7 @@ export * from "./github/github-settings.ts";
 export * from "./github/github-webhook-deliveries.ts";
 export * from "./github/github-webhook-settings.ts";
 export * from "./github/mcp-egress.ts";
+export * from "./github/session-identity.ts";
 export * from "./inbound/index.ts";
 export * from "./limits/budget-accounts.ts";
 export * from "./limits/budget-alerts.ts";
@@ -264,6 +267,7 @@ export {
   recordProviderThrottle,
 } from "./limits/provider-throttles.ts";
 export * from "./memory/access-settings.ts";
+export * from "./memory/deletion-replay.ts";
 export * from "./memory/memory-store.ts";
 export * from "./memory/refusal-list.ts";
 export * from "./migration-head.ts";
@@ -327,6 +331,10 @@ export { createPostgresSessionEndingReadStore } from "./sessions/ending-rows.ts"
 export * from "./sessions/execution-revocation.ts";
 export * from "./sessions/execution-seats.ts";
 export { createPostgresEgressForwardMark } from "./sessions/forward-allowed-turn.ts";
+export {
+  noteFreshDatabase,
+  takeFreshDatabase,
+} from "./sessions/fresh-database.ts";
 export { heartbeatLane } from "./sessions/heartbeat-batch.ts";
 export * from "./sessions/installation-config.ts";
 export * from "./sessions/installation-settings.ts";
@@ -890,6 +898,7 @@ export * from "./surface/routine-run-notices.ts";
 export * from "./surface/session-links.ts";
 export { readByMembersOnly } from "./surface/session-slack-place.ts";
 export * from "./surface/shadow-day-results.ts";
+export * from "./surface/slack-app-approvals.ts";
 export * from "./surface/slack-app-close.ts";
 export * from "./surface/slack-apps.ts";
 export * from "./surface/slack-channel-members.ts";

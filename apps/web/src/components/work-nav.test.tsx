@@ -497,6 +497,8 @@ describe("the work side's rows", () => {
     session: null,
     agent_name: null,
     asked_as: "requester",
+    ended_at: "2026-12-18T01:00:00.000Z",
+    work_kinds: [],
     told_at: "2026-12-18T01:00:00.000Z",
   });
   for (const [items, more, shown, name, stopped, endings] of [

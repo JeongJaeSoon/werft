@@ -18,6 +18,7 @@ export {
   authorizationParams,
   GOOGLE_ISSUER,
   policyProblem,
+  reauthParams,
   tokenIssuers,
 } from "./issuer-rules.ts";
 export { fetchJwks } from "./jwks.ts";

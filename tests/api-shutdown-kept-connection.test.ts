@@ -22,7 +22,7 @@ import { createApiApp } from "../apps/control-host/src/api/app.ts";
 import { registerConversationRuntimeRoutes } from "../apps/control-host/src/api/routes/workers/conversation-runtime.ts";
 import { registerWorkerRoutes } from "../apps/control-host/src/api/routes/workers/worker.ts";
 import { createShutdown } from "../apps/control-host/src/api/shutdown.ts";
-import { envRuntimeTokenOf } from "../apps/control-host/src/testing/runtime-tokens.ts";
+import { enrolledRuntimeTokenOf } from "../apps/control-host/src/testing/runtime-tokens.ts";
 import { createProxyLogger } from "../apps/egress-proxy/src/logger.ts";
 import { startEgressProxy } from "../apps/egress-proxy/src/proxy.ts";
 import { HttpConversationTurnSource } from "../apps/worker/src/conversation/turn-source.ts";
@@ -291,7 +291,7 @@ describe("a poll whose caller goes down while it waits, through the egress proxy
               call: async () => ({ outcome: "read", text: "{}" }),
               decide: async () => ({ outcome: "accepted" }),
             },
-            runtimeTokenOf: envRuntimeTokenOf([BEARER]),
+            runtimeTokenOf: enrolledRuntimeTokenOf([BEARER]),
           }),
       }),
     );

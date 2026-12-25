@@ -44,10 +44,12 @@ const ROOM_REASONS = {
  * The conversation runtime: the worker image started on this entry point
  * instead of the session worker's. One process serves the conversation turns
  * of every agent and topic of the installation; it claims no session, mounts
- * no workspace volume and checks out no repository.
+ * no workspace volume and checks out no repository. `door` is where a test
+ * mounts its way to enrol.
  */
 export async function main(
   environment: NodeJS.ProcessEnv & ConversationRuntimeEnvironment = process.env,
+  door: { tokenFile?: string } = {},
 ): Promise<void> {
   const config = conversationRuntimeConfigFromEnv(environment);
   const logger = createConsoleLogger({
@@ -82,13 +84,13 @@ export async function main(
     gatewayUrl: config.gatewayUrl,
     runtimeId,
     seat: hostname(),
-    envToken: config.gatewayToken,
     requestTimeoutMs: config.requestTimeoutMs,
     logger,
+    ...door,
   });
   const source = new HttpConversationTurnSource({
     baseUrl: config.gatewayUrl,
-    token: bearer.token,
+    token: bearer,
     runtimeId,
     waitMs: CONVERSATION_NEXT_TURN_MAX_WAIT_MS,
     requestTimeoutMs: config.requestTimeoutMs,
@@ -115,7 +117,7 @@ export async function main(
     await host.run();
     // Only a run that ended on a stop reaches here, every turn reported; one
     // refused for good threw, its bearer already taken back.
-    await leaveRuntimeBearer(bearer, source, logger);
+    await leaveRuntimeBearer(source, logger);
   } finally {
     for (const { signal, handler } of handlers) process.off(signal, handler);
     relay.stop();

@@ -1,4 +1,8 @@
-import type { EndingAskedAs, SessionId } from "@werft-ai/contracts";
+import type {
+  EndingAskedAs,
+  SessionId,
+  UnconfirmedWorkKind,
+} from "@werft-ai/contracts";
 import type { SessionViewer } from "./session-share-store.ts";
 
 /**
@@ -45,6 +49,9 @@ export type UnseenEndingNotice = {
   agentName: string | null;
   /** Null when they cannot see the session now. */
   session: { title: string | null } | null;
+  endedAt: Date;
+  /** For an admin of the agent who cannot see the session; else empty. */
+  workKinds: UnconfirmedWorkKind[];
   toldAt: Date;
 };
 

@@ -4,6 +4,7 @@ import {
   GITHUB_MCP_SERVER,
   parseUserId,
   receiptActorSchema,
+  slackDateTime,
   TURN_WORKER_GONE_REASON,
   type UserId,
   type UserLocale,
@@ -42,10 +43,9 @@ import {
   retainedIfUnsaved,
 } from "./close-control.ts";
 import { closedSession } from "./closed-session.ts";
-import { unconfirmedOf, unconfirmedWorkOf } from "./ending-rows.ts";
+import { kindsOf, unconfirmedOf, unconfirmedWorkOf } from "./ending-rows.ts";
 import { sessionHidden } from "./hidden-session.ts";
 import type { OutsideStopParticipation } from "./outside-stop.ts";
-import { requesterRootOf } from "./request-places.ts";
 import { recordStatus } from "./session-events.ts";
 import type { SessionSourceParticipation } from "./source-participation.ts";
 
@@ -451,8 +451,7 @@ async function cutTurnCalls(
 }
 
 /**
- * Tells whoever asked for the work that is left: the person whose word its
- * turn carried, or the agent's admins for the agent's own. One notice each,
+ * Tells whoever the work that is left was for (`askersOf`): one notice each,
  * however much of it was theirs.
  */
 async function tell(
@@ -525,6 +524,8 @@ async function tell(
                 agentName: facts?.agentName ?? "",
                 session: sees ? { title: facts?.title ?? null } : null,
                 sessionId: session.id,
+                endedAt: slackDateTime(ending.createdAt),
+                kinds: kindsOf(left),
               }),
             urls: sees ? urls : [],
           });
@@ -543,27 +544,19 @@ async function tell(
 
 type Told = { as: EndingAskedAs; userId: UserId };
 
-/** Who asked for the turn's work and is still a member; none for a bot's. */
+/**
+ * Who asked for the turn's work while they are a member; else the agent's
+ * admins: it was the agent's own, or nobody who asked is left to tell.
+ */
 async function askersOf(tx: Database, turnId: number): Promise<Told[]> {
   const place = await turnRowPlace(tx, async () => [], turnId);
-  const [turn] = await tx
-    .select({
-      requesterKind: turns.requesterKind,
-      requesterId: turns.requesterId,
-      requesterAuth: turns.requesterAuth,
-    })
-    .from(turns)
-    .where(eq(turns.id, turnId));
-  if (place === null || !turn || place.workspaceId === null) return [];
-  const kind = requesterRootOf(turn).requester_kind;
-  const own =
-    place.place === "scheduled" || kind === "agent" || kind === "routine";
+  if (place === null || place.workspaceId === null) return [];
   const requester =
     place.place === "scheduled"
       ? null
       : (place.requesterUserId?.toLowerCase() ?? null);
-  if (requester === null && !own) return [];
-  const told: Told[] = [];
+  const admins: Told[] = [];
+  // The requester comes first, if at all.
   for await (const page of approverCandidatePages(
     tx,
     place.workspaceId,
@@ -573,12 +566,10 @@ async function askersOf(tx: Database, turnId: number): Promise<Told[]> {
     for (const candidate of page) {
       const userId = parseUserId(candidate.userId.toLowerCase());
       if (userId === requester) return [{ as: "requester", userId }];
-      if (requester === null && candidate.agentAdmin) {
-        told.push({ as: "agent_admin", userId });
-      }
+      if (candidate.agentAdmin) admins.push({ as: "agent_admin", userId });
     }
   }
-  return told;
+  return admins;
 }
 
 /**

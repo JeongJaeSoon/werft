@@ -126,6 +126,7 @@ function completed(): components["schemas"]["CompleteSlackInstallResponse"] {
     receipt_id: null,
     finalized: true,
     warnings: [],
+    return_to: null,
   };
 }
 

@@ -125,7 +125,7 @@ describe("the kinds of sign-in a workspace MCP server takes", () => {
       kind: "bearer",
       token,
     });
-    const listed = await context.service.list(member);
+    const listed = await context.service.list(admin);
     expect(workspaceMcpServerListSchema.parse(listed)).toEqual(listed);
     expect(JSON.stringify(listed)).not.toContain(token);
   });

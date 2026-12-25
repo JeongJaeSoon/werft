@@ -6,8 +6,6 @@ import type {
 } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
 import {
-  Alert,
-  AlertDescription,
   ConfirmDialog,
   EmptyState,
   formatTimestamp,
@@ -205,9 +203,6 @@ function Seats() {
 
   const busy = revoke.isPending || remove.isPending;
   const tokens = list.data?.tokens ?? [];
-  const env = tokens.some(
-    (token) => token.origin === "env" && token.revoked_at === null,
-  );
 
   if (list.isPending) return <StatusScreen kind="loading" />;
   if (list.error) {
@@ -222,13 +217,6 @@ function Seats() {
     <div className="flex flex-col gap-[var(--werft-space-block)]">
       {list.data.unanswered ? (
         <UnansweredAlert unanswered={list.data.unanswered} />
-      ) : null}
-      {env ? (
-        <Alert>
-          <AlertDescription>
-            {t("conversationRuntimes.envNotice")}
-          </AlertDescription>
-        </Alert>
       ) : null}
       {tokens.length === 0 ? (
         <EmptyState
@@ -316,12 +304,9 @@ function Seats() {
         consequence={
           confirming?.kind === "remove"
             ? t("conversationRuntimes.removeConsequence")
-            : t(
-                target?.origin === "env"
-                  ? "conversationRuntimes.revokeEnvConsequence"
-                  : "conversationRuntimes.revokeConsequence",
-                { count: count(target?.held_turns ?? 0) },
-              )
+            : t("conversationRuntimes.revokeConsequence", {
+                count: count(target?.held_turns ?? 0),
+              })
         }
         target={target?.seat ?? null}
         confirmLabel={t(

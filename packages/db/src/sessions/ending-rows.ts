@@ -161,6 +161,11 @@ const isUnconfirmed = (item: EndingWork) =>
 export const unconfirmedOf = (work: readonly EndingWork[] | null) =>
   (work ?? []).filter(isUnconfirmed);
 
+/** Each kind of the work once. */
+export const kindsOf = (work: readonly EndingWork[]) => [
+  ...new Set(work.map(({ kind }) => kind)),
+];
+
 const GITHUB_WEB = "https://github.com";
 
 /**
@@ -263,6 +268,8 @@ export function createPostgresEndingNoticeStore(
           title: sql<
             string | null
           >`CASE WHEN ${visible} THEN ${parts.servedTitle("sessions")} END`,
+          endedAt: sessionEndings.createdAt,
+          work: sessionEndings.work,
           toldAt,
         })
         .from(sessionEndingNotices)
@@ -278,10 +285,12 @@ export function createPostgresEndingNoticeStore(
         )
         .orderBy(asc(toldAt), asc(receiptId))
         .limit(input.limit);
-      return rows.map(({ visible: sees, title, ...row }) => ({
+      return rows.map(({ visible: sees, title, work, ...row }) => ({
         ...row,
         sessionId: parseSessionId(row.sessionId),
         session: sees ? { title } : null,
+        workKinds:
+          sees || row.as === "requester" ? [] : kindsOf(unconfirmedOf(work)),
       }));
     },
 

@@ -239,6 +239,7 @@ export * from "./extensions/ports/skill-git-source-store.ts";
 export * from "./extensions/ports/skill-repository-store.ts";
 export * from "./access-control/ports/decision-log.ts";
 export * from "./scheduler/ports/execution-backend.ts";
+export * from "./github/ports/agent-pushed-branches.ts";
 export * from "./github/ports/github-app-store.ts";
 export * from "./github/ports/github-gate.ts";
 export * from "./github/ports/github-mcp.ts";
@@ -248,6 +249,7 @@ export * from "./access-control/ports/identity-store.ts";
 export * from "./settings/ports/installation-settings-store.ts";
 export * from "./access-control/ports/linked-account-store.ts";
 export * from "./access-control/ports/login-method-store.ts";
+export * from "./access-control/ports/reauth-proof.ts";
 export * from "./access-control/ports/login-provider-store.ts";
 export * from "./access-control/ports/login-settings-store.ts";
 export * from "./access-control/ports/profile-store.ts";
@@ -279,6 +281,7 @@ export * from "./sessions/ports/session-start-channels.ts";
 export * from "./titles/ports/session-title-store.ts";
 export * from "./sessions/ports/session-unit-of-work.ts";
 export * from "./settings/ports/settings-document-store.ts";
+export * from "./surface/ports/surface-app-approval-store.ts";
 export * from "./surface/ports/surface-app-store.ts";
 export * from "./surface/ports/surface-config-token-store.ts";
 export * from "./surface/ports/bound-reply-store.ts";
@@ -395,6 +398,13 @@ export {
   pushReceiptActor,
 } from "./action/change-request/push-decision.ts";
 export * from "./action/change-request/push-request-service.ts";
+export { createPushSender } from "./action/change-request/push-sender.ts";
+export {
+  createSessionPush,
+  PUSH_NOT_LENT,
+  type SessionGitPush,
+  type SessionPushRecord,
+} from "./action/change-request/session-push.ts";
 export * from "./sessions/session-outcome-service.ts";
 export * from "./sessions/session-repository.ts";
 export * from "./sessions/admission-machine.ts";

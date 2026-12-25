@@ -1,4 +1,3 @@
-import { timingSafeEqual } from "node:crypto";
 import { statSync } from "node:fs";
 import { dirname } from "node:path";
 import {
@@ -52,18 +51,12 @@ import {
   webInputTurnRefusal,
   webInputTurnRefused,
 } from "@werft-ai/platform";
+import { isWireValue } from "@werft-ai/system";
 import { kubernetesEnrollmentFromServiceAccount } from "./kubernetes-enrollment.ts";
 
-// A bearer an operator could type from memory is not a lock.
-const MIN_TOKEN_LENGTH = 32;
-// A worker's bearers: its launch nonce and its session credential. The
-// runtime token table is never asked about one, so a worker's calls read
-// nothing more than they did.
-const WORKER_BEARER_PREFIXES = ["wln_", "wsc_"] as const;
-// Prefixes of bearers the server makes. The ingest listener picks its lane by
-// the bearer alone, and a token the server issued is never the API's own, so
-// a runtime bearer put in the API's environment never looks like one.
-const SERVER_MADE_PREFIXES = [...WORKER_BEARER_PREFIXES, "wrt_"] as const;
+// A worker's bearers. The runtime token table is never asked about one, so a
+// worker's calls read nothing more than they did.
+const WORKER_BEARERS = ["launchToken", "runToken"] as const;
 
 // What a turn may use at most. The engine's own request (its system prompt,
 // with no tools) is about 16 KiB before the input. What its agent's
@@ -76,11 +69,6 @@ export const TURN_MAX_REQUEST_BYTES = CONVERSATION_TOPIC_SESSION_MAX_BYTES;
 // waits for its place however long that is.
 export const TURN_TAKE_MS = 30_000;
 
-export type ConversationRuntimeConfig = {
-  /** The bearers the runtime's routes accept: the current one, then the one being rotated out. */
-  tokens: readonly string[];
-};
-
 /** Whether the folder Compose mounts for the enrolment socket is there. */
 export function enrollmentSocketMounted(
   socketPath: string = CONVERSATION_RUNTIME_ENROLL_SOCKET,
@@ -92,71 +80,13 @@ export function enrollmentSocketMounted(
 }
 
 /**
- * Whether either way of enrolling is there. The chart and Compose mount these
- * only while the runtime is on.
+ * Whether either way of enrolling is there, which is what turns the runtime's
+ * routes on: the chart and Compose mount these only while the runtime is on.
  */
 export const runtimeCanEnroll = (
   socketMounted: () => boolean = enrollmentSocketMounted,
   kubernetes: () => unknown = kubernetesEnrollmentFromServiceAccount,
 ) => socketMounted() || kubernetes() !== null;
-
-/**
- * The runtime is on when a bearer is set or a runtime can enrol for its own.
- * Otherwise it is off: its routes are not served. Without a set bearer only
- * enrolled ones open the routes.
- * `CONVERSATION_RUNTIME_TOKEN_PREVIOUS` is the bearer being rotated out,
- * accepted beside the current one until the runtime has restarted on the new
- * value.
- */
-export function conversationRuntimeConfigFromEnv(
-  env: Record<string, string | undefined>,
-  canEnroll: () => boolean = runtimeCanEnroll,
-): ConversationRuntimeConfig | null {
-  const current = env.CONVERSATION_RUNTIME_TOKEN || undefined;
-  const previous = env.CONVERSATION_RUNTIME_TOKEN_PREVIOUS || undefined;
-  if (current === undefined && previous !== undefined) {
-    throw new Error(
-      "CONVERSATION_RUNTIME_TOKEN_PREVIOUS is set without CONVERSATION_RUNTIME_TOKEN",
-    );
-  }
-  if (current === undefined && !canEnroll()) return null;
-  for (const [name, value] of [
-    ["CONVERSATION_RUNTIME_TOKEN", current],
-    ["CONVERSATION_RUNTIME_TOKEN_PREVIOUS", previous],
-  ] as const) {
-    if (value !== undefined && value.length < MIN_TOKEN_LENGTH) {
-      throw new Error(
-        `${name} must be at least ${MIN_TOKEN_LENGTH} characters`,
-      );
-    }
-    const prefix = SERVER_MADE_PREFIXES.find((made) => value?.startsWith(made));
-    if (prefix !== undefined) {
-      throw new Error(
-        `${name} must not start with ${prefix}, the prefix of a bearer the server makes`,
-      );
-    }
-  }
-  return {
-    tokens: [current, previous].filter((token) => token !== undefined),
-  };
-}
-
-/** Whether a bearer is one of the runtime's, compared as digests. */
-export function conversationRuntimeBearer(
-  tokens: readonly string[],
-): (token: string | null) => boolean {
-  const expected = tokens.map((token) => hashToken(token));
-  return (token) => {
-    if (token === null) return false;
-    const given = hashToken(token);
-    // Every candidate is compared, so the time does not say which matched.
-    let matched = false;
-    for (const candidate of expected) {
-      if (timingSafeEqual(given, candidate)) matched = true;
-    }
-    return matched;
-  };
-}
 
 /**
  * The live runtime token a bearer is, by its hash; null for no bearer, a
@@ -169,7 +99,7 @@ export function conversationRuntimeTokenOf(
     if (
       token === null ||
       token === "" ||
-      WORKER_BEARER_PREFIXES.some((prefix) => token.startsWith(prefix))
+      WORKER_BEARERS.some((bearer) => isWireValue(bearer, token))
     ) {
       return null;
     }
@@ -178,37 +108,9 @@ export function conversationRuntimeTokenOf(
 }
 
 /**
- * Takes the launch environment's bearers into the token table, once per
- * start. Logs counts and never a bearer or its hash.
- */
-export async function adoptEnvRuntimeTokens(
-  tokens: Pick<ConversationRuntimeTokenStore, "adoptEnv">,
-  config: ConversationRuntimeConfig,
-  logger: Pick<StructuredLogger, "info" | "warn">,
-  now = new Date(),
-): Promise<void> {
-  const adoption = await tokens.adoptEnv(
-    config.tokens.map((token) => hashToken(token)),
-    now,
-  );
-  logger.info("conversation_runtime.env_tokens_adopted", {
-    adopted: adoption.adopted,
-    revoked: adoption.revoked,
-    restored: adoption.restored,
-  });
-  if (adoption.stillRevoked > 0) {
-    logger.warn("conversation_runtime.env_token_revoked", {
-      count: adoption.stillRevoked,
-      reason:
-        "환경 변수의 runtime 토큰 가운데 운영자나 서버가 까닭을 적어 거둔 것이 있어 그 값은 계속 거절합니다",
-    });
-  }
-}
-
-/**
- * The internal listener's runtime routes, none while the runtime is off:
- * this API's own bearers go into the token table first, and the routes'
- * token check reads that table. `served` is what else the routes take.
+ * The internal listener's runtime routes, none while the runtime is off. The
+ * rows an older API made for its environment's bearers are taken back first.
+ * `served` is what else the routes take.
  */
 export async function conversationRuntimeRoutes<
   Served extends {
@@ -217,13 +119,13 @@ export async function conversationRuntimeRoutes<
     followUpTool: Pick<FollowUpTool, "call">;
   },
 >(
-  tokens: Pick<ConversationRuntimeTokenStore, "adoptEnv" | "byHash">,
-  config: ConversationRuntimeConfig | null,
+  tokens: Pick<ConversationRuntimeTokenStore, "revokeEnv" | "byHash">,
+  on: boolean,
   logger: StructuredLogger,
   served: Served,
 ) {
-  if (config === null) return {};
-  await adoptEnvRuntimeTokens(tokens, config, logger);
+  if (!on) return {};
+  await tokens.revokeEnv(new Date());
   return {
     conversationRuntime: {
       ...served,

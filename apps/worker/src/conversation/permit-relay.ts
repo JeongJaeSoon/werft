@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { mint } from "@werft-ai/system";
 
 /** Only the call the relay makes, so a test double need not be a whole fetch. */
 export type RelayFetch = (
@@ -54,7 +54,7 @@ export class PermitRelay {
 
   /** A new session's key: it carries nothing until a turn holds a permit on it. */
   open(): string {
-    const key = randomBytes(32).toString("hex");
+    const key = mint("conversationRelayKey");
     this.permits.set(key, null);
     return key;
   }

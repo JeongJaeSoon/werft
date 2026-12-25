@@ -302,6 +302,7 @@ export function FormDialog({
   opener,
   gated = false,
   blocked = false,
+  destructive = false,
   children,
 }: {
   readonly open: boolean;
@@ -319,6 +320,8 @@ export function FormDialog({
   readonly gated?: boolean;
   /** Keeps the submit button off while the form still lacks what it needs. */
   readonly blocked?: boolean;
+  /** What it does cannot be taken back here, so the submit button is red. */
+  readonly destructive?: boolean;
   readonly children: ReactNode;
 }) {
   return (
@@ -344,6 +347,7 @@ export function FormDialog({
           onSubmit={onSubmit}
           gated={gated}
           blocked={blocked}
+          destructive={destructive}
         >
           {children}
         </DialogForm>
@@ -363,6 +367,7 @@ function DialogForm({
   onSubmit,
   gated,
   blocked,
+  destructive,
   children,
 }: {
   readonly pending: boolean;
@@ -374,6 +379,7 @@ function DialogForm({
   readonly onSubmit: (form: FormData) => void;
   readonly gated: boolean;
   readonly blocked: boolean;
+  readonly destructive: boolean;
   readonly children: ReactNode;
 }) {
   const { t } = useI18n();
@@ -413,7 +419,11 @@ function DialogForm({
         </DialogClose>
         {/* aria-disabled, not disabled: it stays in the tab order, and a
             click still runs the browser's check, which says what is missing. */}
-        <Button type="submit" aria-disabled={off || undefined}>
+        <Button
+          type="submit"
+          variant={destructive ? "destructive" : "default"}
+          aria-disabled={off || undefined}
+        >
           {pending ? pendingLabel : submitLabel}
         </Button>
       </DialogFooter>

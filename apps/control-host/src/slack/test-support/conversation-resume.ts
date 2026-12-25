@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type {
@@ -44,6 +44,9 @@ export async function conversationResumeRuntime(input: {
   stopAtDecision?: "before" | "after";
 }) {
   const directory = await mkdtemp(join(tmpdir(), "conversation-resume-"));
+  // Beside the topics' directory, which the runtime clears at start.
+  const tokenFile = `${directory}.enroll`;
+  await writeFile(tokenFile, "service-account");
   const model = startFakeAnthropicServer(input.model);
   const decisionReached = Promise.withResolvers<void>();
   const releaseDecision = Promise.withResolvers<void>();
@@ -75,6 +78,13 @@ export async function conversationResumeRuntime(input: {
             request,
           ),
         );
+      }
+      if (path.endsWith("/conversation-runtime/enroll")) {
+        return Response.json({
+          token: input.token,
+          token_id: crypto.randomUUID(),
+          seat: "runtime-0",
+        });
       }
       const decision = path.endsWith("/decision-tool")
         ? stopAtDecision
@@ -132,8 +142,9 @@ export async function conversationResumeRuntime(input: {
     start(old = false) {
       resultReported = Promise.withResolvers<void>();
       const environment = {
-        CONVERSATION_RUNTIME_TOKEN: input.token,
-        // The old release scans this at start: the tmpfs below exists.
+        // The old release takes its bearer from here.
+        ...(old ? { CONVERSATION_RUNTIME_TOKEN: input.token } : {}),
+        // It scans this at start: the tmpfs below exists.
         CONVERSATION_TOPICS_DIR: old ? "/workspace" : directory,
         CONVERSATION_STATUS_FILE: old
           ? "/tmp/conversation-test-status"
@@ -148,7 +159,12 @@ export async function conversationResumeRuntime(input: {
       if (old) container = `conversation-resume-${crypto.randomUUID()}`;
       child = Bun.spawn(
         container === undefined
-          ? [process.execPath, "run", ENTRY]
+          ? // Its entry, with a way to enrol that needs no Pod or volume.
+            [
+              process.execPath,
+              "-e",
+              `await (await import("./${ENTRY}")).main(undefined, { tokenFile: ${JSON.stringify(tokenFile)} });`,
+            ]
           : [
               "docker",
               "run",
@@ -191,6 +207,7 @@ export async function conversationResumeRuntime(input: {
         api.stop(true);
         model.stop();
         await rm(directory, { recursive: true, force: true });
+        await rm(tokenFile, { force: true });
       }
     },
   };

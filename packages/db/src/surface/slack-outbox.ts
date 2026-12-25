@@ -31,11 +31,9 @@ import type {
   SurfaceToldPlace,
   SurfaceUnansweredTurn,
   SurfaceUnpostedInstruction,
-  SurfaceWorkReportDue,
 } from "@werft-ai/platform";
 import {
   SURFACE_EDIT_RATE_LIMITED_CODE,
-  SURFACE_OUTBOX_KIND_VALUES,
   SURFACE_PROGRESS_EDIT_INTERVAL_MS,
   SURFACE_PROGRESS_EDIT_SPACING_MS,
   SURFACE_PROGRESS_STOPPED_CODE,
@@ -120,7 +118,6 @@ import {
   joinSession,
   joinTurn,
   lastTurnSequence,
-  messageStartsOver,
   parentConversationOf,
   parkedGroupWaits,
   pendingRequestsJoined,
@@ -199,7 +196,17 @@ import {
   heldRowPlace,
   mirrorPosted,
 } from "./slack-input-holds.ts";
-import { entry, rateBlocks, rowOf } from "./slack-outbox-entry.ts";
+import {
+  outboxRowDue,
+  rateBlocks,
+  rowsBehindInThread,
+} from "./slack-outbox-due.ts";
+import {
+  entry,
+  rowOf,
+  type WorkReportRow,
+  workReportsOf,
+} from "./slack-outbox-entry.ts";
 import {
   introductionCardOf,
   pressedCardOf,
@@ -1692,21 +1699,7 @@ export function createPostgresSlackOutboxStore(
       // SQL: work_start:<link>, needs_person:<link>:<report>:<turn>, and
       // for a wait on input :<round>, the requests the turn has asked.
       const session = expression(sql`session_links.session_id`);
-      const rows = rowsOf<{
-        session_link_id: string;
-        session_id: string;
-        workspace_id: string;
-        agent_id: string;
-        slack_app_id: string;
-        installation_id: string;
-        channel_id: string;
-        thread_ts: string;
-        locale: UserLocale | null;
-        requester_slack_user_id: string | null;
-        report: SurfaceWorkReportDue["report"];
-        turn_id: number | null;
-        round: number | null;
-      }>(
+      const rows = rowsOf<WorkReportRow>(
         await db.execute(sql`
           SELECT * FROM (
             SELECT
@@ -1791,29 +1784,7 @@ export function createPostgresSlackOutboxStore(
           LIMIT ${limit}
         `),
       );
-      const reports: SurfaceWorkReportDue[] = [];
-      for (const row of rows) {
-        reports.push({
-          sessionLinkId: row.session_link_id,
-          sessionId: row.session_id,
-          workspaceId: row.workspace_id,
-          agentId: row.agent_id,
-          slackAppId: row.slack_app_id,
-          installationId: row.installation_id,
-          channelId: row.channel_id,
-          threadTs: row.thread_ts,
-          locale: row.locale,
-          requesterSlackUserId: row.requester_slack_user_id,
-          report:
-            row.report === "recovery" &&
-            (await messageStartsOver(db, row.session_id)) !== null
-              ? "unanswered"
-              : row.report,
-          turnId: row.turn_id === null ? null : Number(row.turn_id),
-          round: row.round === null ? null : Number(row.round),
-        });
-      }
-      return reports;
+      return workReportsOf(db, rows);
     },
 
     async unpromptedRequests(limit) {
@@ -2176,26 +2147,27 @@ export function createPostgresSlackOutboxStore(
         })
         .where(
           sql`${t.id} IN (
-            SELECT c.id FROM slack_outbox c
-            -- A kind a later release added waits for an image that sends it.
-            WHERE c.status = 'pending' AND c.kind IN (${sqlLiterals(SURFACE_OUTBOX_KIND_VALUES)})
-              AND (c.claim_token IS NULL OR c.lease_expires_at <= now())
-              AND (c.next_attempt_at IS NULL OR c.next_attempt_at <= now())
-              AND c.held_for_input_id IS NULL
-              AND NOT EXISTS (${rateBlocks(sql.raw("c"))})
+            WITH behind AS MATERIALIZED (${rowsBehindInThread})
+            SELECT c.id
+            -- The rows due, in order before the rest is asked of them, so it
+            -- is asked of the first until enough are found, not of every row
+            -- that waits: OFFSET 0 keeps the planner from merging the two,
+            -- and CASE from joining what it asks.
+            FROM (
+              SELECT due.id, due.seq FROM slack_outbox due
+              WHERE ${outboxRowDue(sql.raw("due"))}
+              ORDER BY due.seq OFFSET 0
+            ) o
+            JOIN slack_outbox c ON c.id = o.id
+            -- Whether it is due is asked again of the row once it is locked.
+            WHERE CASE WHEN ${outboxRowDue(sql.raw("c"))} THEN
+              NOT EXISTS (${rateBlocks(sql.raw("c"))})
               -- What a session told of other channels says waits for what it
               -- said before in the thread: each is asked about on its own. The
               -- threads' waiting rows are read once, and only for such a row.
               AND (NOT EXISTS (
                   SELECT 1 ${fromToldSession("c")})
-                OR c.id NOT IN (SELECT w.id FROM (
-                  SELECT o.id, o.seq > min(o.seq) FILTER (WHERE o.kind <> 'progress')
-                    OVER (PARTITION BY o.session_link_id) AS behind
-                  FROM slack_outbox o
-                  WHERE o.status IN ('pending', 'sending')
-                    AND o.session_link_id IS NOT NULL
-                    AND o.held_for_input_id IS NULL) w
-                  WHERE w.behind))
+                OR c.id NOT IN (SELECT id FROM behind))
               -- An emergency stop's line goes after every send of its agent
               -- to the channel already under way through an install it covers,
               -- a send's own retries included, is done or its lease is.
@@ -2227,7 +2199,8 @@ export function createPostgresSlackOutboxStore(
                       AND p.lease_expires_at > now())
                     OR p.next_attempt_at > now())
               ))
-            ORDER BY c.seq
+              ELSE false END
+            ORDER BY o.seq
             LIMIT ${limit}
             FOR UPDATE OF c SKIP LOCKED
           )`,
