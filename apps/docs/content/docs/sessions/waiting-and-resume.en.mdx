@@ -254,6 +254,7 @@ A turn that read [posts in other channels](/integrations/slack-use#other-channel
 |---|---|
 | The session that handed the work over is stopped, started over or closed, or someone who can stop the work writes "stop" or `!restart` in the Slack thread | The handed work ends too |
 | Only the session with the handed work is stopped or closed | The agent that handed it over is told and carries on |
+| The session with the handed work waits for an approval or an answer | The handed work waits too. If the approval is denied, what the agent answers after that is the result. If nobody answers before the request [expires](#parking-and-expiry-rules), the handed work ends, and the agent that handed it over is told why and carries on. An answer after that carries on only the session that had the handed work |
 | The agent, the channel or the workspace is under an emergency stop | The handed work ends. Lifting the stop does not carry it on. Ask again in the same place, and the agent reads the answers that had come back and goes on |
 | The two agents say the same thing three times, or ask and answer for 30 minutes with no result, not counting the time the other agent works | The agent that handed the work over says what it needs, and the two write nothing more until a person does |
 | The Slack message the request came from is deleted | The handed work ends, and what the two wrote is removed |

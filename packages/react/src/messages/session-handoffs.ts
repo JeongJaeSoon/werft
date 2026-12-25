@@ -35,6 +35,8 @@ export const sessionHandoffsKo = {
   "session.handoff.end.asker_gone":
     "{agent}: 부탁한 사람이 지금은 일을 시작할 수 없어 시작하지 못했습니다.",
   "session.handoff.end.could_not_start": "{agent}: 일을 시작하지 못했습니다.",
+  "session.handoff.end.not_answered":
+    "{agent}: 승인이나 답을 기한 안에 받지 못해 끝났습니다.",
   "session.handoff.end.failed": "{agent}: 답을 내지 못하고 끝났습니다.",
   "session.handoff.end.stopped": "{agent}: 맡긴 일만 따로 멈췄습니다.",
   "session.handoff.end.giver_stopped":
@@ -107,6 +109,8 @@ export const sessionHandoffsEn: Record<keyof typeof sessionHandoffsKo, string> =
     "session.handoff.end.asker_gone":
       "{agent}: it did not start, as the person who asked cannot start work now.",
     "session.handoff.end.could_not_start": "{agent}: it could not start.",
+    "session.handoff.end.not_answered":
+      "{agent}: it ended, as nobody gave the approval or answer it needed in time.",
     "session.handoff.end.failed": "{agent}: it ended without an answer.",
     "session.handoff.end.stopped":
       "{agent}: only the handed-over work was stopped.",
@@ -186,6 +190,8 @@ export const sessionHandoffsJa: Record<keyof typeof sessionHandoffsKo, string> =
       "{agent}: 依頼した人が今は作業を始められないため、開始できませんでした。",
     "session.handoff.end.could_not_start":
       "{agent}: 作業を開始できませんでした。",
+    "session.handoff.end.not_answered":
+      "{agent}: 承認や回答を期限までに受け取れず、終わりました。",
     "session.handoff.end.failed": "{agent}: 回答を出せないまま終わりました。",
     "session.handoff.end.stopped": "{agent}: 依頼した作業だけを止めました。",
     "session.handoff.end.giver_stopped":

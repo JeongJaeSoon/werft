@@ -10,7 +10,11 @@ import {
 import { maskSecrets } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
-import { answersSaid, budgetRefusedOnTurn } from "../sessions/index.ts";
+import {
+  answersSaid,
+  budgetRefusedOnTurn,
+  parkStanding,
+} from "../sessions/index.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {
@@ -31,19 +35,21 @@ const LAST_TURN = sql`LEFT JOIN LATERAL (
 
 /**
  * Whether the work of `h`'s session is over: it runs no turn, none is in
- * line or waits on a person, and nothing it waits for will wake it. A turn
- * that is run again, or one an answer queues, is written with the end of the
- * one before it, so it is never missed in between.
+ * line or parked till a person answers, and nothing it waits for will wake
+ * it. A turn that is run again, or one an answer queues, is written with the
+ * end of the one before it, so it is never missed in between.
  */
 const workOver = (goesOn: SessionGoesOn) => sql<boolean>`(
   s.admission_state IN ('closing', 'closed')
   OR s.source_deleted_at IS NOT NULL
   OR (NOT ${goesOn("s")} AND NOT EXISTS (
     SELECT 1 FROM turns t WHERE t.session_id = s.id
-      AND t.status IN (${sqlLiterals(UNFINISHED_TURN_STATUSES)}))))`;
+      AND t.status IN (${sqlLiterals(UNFINISHED_TURN_STATUSES)}))
+    AND ${parkStanding("s")} IS DISTINCT FROM 'open'))`;
 
 type EndedWork = {
   source_deleted: boolean;
+  not_answered: boolean;
   turn_id: number;
   sequence: number;
   status: TurnStatus;
@@ -63,6 +69,7 @@ async function answerOf(tx: Database, turnId: number): Promise<string> {
 
 function endOf(work: EndedWork, answer: string): HandoffEndReason {
   if (work.source_deleted) return "source_deleted";
+  if (work.not_answered) return "not_answered";
   switch (work.status) {
     case "completed":
       return answer === "" ? "failed" : "done";
@@ -115,6 +122,7 @@ export async function settleHandoff(
   const [work] = rowsOf<EndedWork>(
     await tx.execute(sql`
       SELECT s.source_deleted_at IS NOT NULL AS source_deleted,
+        ${parkStanding("s")} IS NOT DISTINCT FROM 'lapsed' AS not_answered,
         last.id::int AS turn_id, last.sequence, last.status,
         last.terminal_reason,
         ${budgetRefusedOnTurn(sql`s.id`, sql`last.id`)} AS budget_refused

@@ -39,6 +39,9 @@ export const HANDOFF_END_REASON_VALUES = [
   // The receiver said it cannot do it.
   "declined",
   ...HANDOFF_REFUSAL_VALUES,
+  // Its session asked a person to allow or answer something, and nobody did
+  // while the request was open.
+  "not_answered",
   // The receiver's turn failed, or its session ended with no answer.
   "failed",
   // A person stopped the receiver's session alone.
@@ -48,6 +51,8 @@ export const HANDOFF_END_REASON_VALUES = [
   "source_deleted",
 ] as const;
 export type HandoffEndReason = (typeof HANDOFF_END_REASON_VALUES)[number];
+/** An end the receiver itself said nothing of. */
+export type HandoffFailure = Exclude<HandoffEndReason, "done" | "declined">;
 
 /**
  * What the two say to each other. The giver writes `request` and `answer`,

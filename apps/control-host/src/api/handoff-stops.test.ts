@@ -23,8 +23,9 @@ import {
 } from "@werft-ai/db";
 import { idOf, person } from "@werft-ai/db/testing/people";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { eq } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { approvalWait } from "../testing/approval-wait.ts";
 import {
   endLastTurn,
   type HandoffWorld,
@@ -34,6 +35,7 @@ import {
   passOf,
   receiverSessionOf,
   storeOf,
+  talkOf,
 } from "../testing/handoffs.ts";
 
 /**
@@ -287,6 +289,56 @@ describe("a deleted agent", () => {
     expect(await stands(id)).toBe("ended: agent_unavailable");
     await pass();
     expect(await turnsIn(world.giverSessionId)).toBe(2);
+  });
+});
+
+describe("work that waits for a person to allow something", () => {
+  /** Its worker gave up waiting, and the platform holds the session. */
+  async function parked() {
+    const { id, sessionId } = await working();
+    const wait = await approvalWait(db, sessionId);
+    await pass();
+    expect(await stands(id)).toBe("working");
+    await wait.park();
+    expect(await admissionOf(sessionId)).toBe("paused");
+    await pass();
+    return { id, sessionId, wait };
+  }
+
+  test("goes on however long the answer takes, and nobody is told it ended", async () => {
+    const { id } = await parked();
+    expect(await stands(id)).toBe("working");
+    expect(await turnsIn(world.giverSessionId)).toBe(1);
+  });
+
+  test.each(["allow", "deny"] as const)(
+    "goes on with the answer %s, and ends with what the agent then says",
+    async (decision) => {
+      const { id, sessionId, wait } = await parked();
+      await wait.answer(world.asker, decision);
+      await pass();
+      expect(await stands(id)).toBe("working");
+      await endLastTurn(db, sessionId, "completed", { result: "It is so." });
+      await pass();
+      expect(await stands(id)).toBe("ended: done");
+      expect((await talkOf(db, id)).at(-1)?.body).toBe("It is so.");
+      expect(await turnsIn(world.giverSessionId)).toBe(2);
+    },
+  );
+
+  test("ends when nobody answered in time, and the giver is told why", async () => {
+    const { id, wait } = await parked();
+    await wait.lapse();
+    await pass();
+    expect(await stands(id)).toBe("ended: not_answered");
+    const [, told] = await db
+      .select({ message: turns.message })
+      .from(turns)
+      .where(eq(turns.sessionId, world.giverSessionId))
+      .orderBy(asc(turns.sequence));
+    expect(told?.message).toContain(
+      "Not done: nobody allowed or answered what its session asked, in time.",
+    );
   });
 });
 

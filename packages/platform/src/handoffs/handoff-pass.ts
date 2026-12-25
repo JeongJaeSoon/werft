@@ -166,6 +166,8 @@ export const HANDOFF_END_WORDS: Readonly<Record<HandoffEndReason, string>> = {
   no_budget: "Not done: that agent has no budget left to work with.",
   asker_gone: "Not done: the person who asked may not have work done any more.",
   could_not_start: "Not done: its session could not be started.",
+  not_answered:
+    "Not done: nobody allowed or answered what its session asked, in time.",
   failed: "Not done: its turn failed or ended with no answer.",
   stopped: "Not done: a person stopped that work.",
   giver_stopped: "Not done: it was stopped with the work it was part of.",
