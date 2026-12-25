@@ -41,7 +41,6 @@ import { usageOf } from "../usage/index.ts";
 import {
   type ApprovalWaitSubjects,
   tellParkExpired,
-  type WaitLineReach,
 } from "./approval-reminders.ts";
 import {
   finishClose,
@@ -52,6 +51,7 @@ import { closedSession } from "./closed-session.ts";
 import { onlyReadTheWeb } from "./egress-accesses.ts";
 import {
   causeOf,
+  type EndingMessages,
   kindsOf,
   unconfirmedOf,
   unconfirmedWorkOf,
@@ -93,7 +93,8 @@ export type EndingNotice = {
 };
 
 export type SessionEndingParts = OutsideStopParticipation &
-  Pick<SessionSourceParticipation, "servedTitle"> & {
+  Pick<SessionSourceParticipation, "servedTitle"> &
+  Pick<EndingMessages, "readsExpiredLine"> & {
     /** Read on the pass's own transaction, never a second connection. */
     people(tx: Database): {
       subjects: ApprovalWaitSubjects;
@@ -571,10 +572,7 @@ export async function tellWaitEnded(
   if (!session || !turn) return;
   const left = await expiredTurnCalls(tx, session, turn);
   const cut = left.length > 0;
-  const { reached } = await tellParkExpired(tx, parts.approvals, at, {
-    stage: "ended",
-    cut,
-  });
+  await tellParkExpired(tx, parts.approvals, at, { stage: "ended", cut });
   if (!cut || (await hidden(tx, session.id))) return;
   const now = await dbNow(tx);
   const [ending] = await tx
@@ -590,13 +588,14 @@ export async function tellWaitEnded(
       createdAt: now,
     })
     .returning();
-  if (ending) await tell(tx, parts, session, ending, left, [], reached);
+  if (ending) await tell(tx, parts, session, ending, left, []);
 }
 
 /**
  * Tells whoever the work that is left was for (`askersOf`): one notice each,
- * however much of it was theirs. Those `reached` by an expired request's line
- * have it for their message.
+ * however much of it was theirs. One who reads an expired request's line has
+ * that for their message; while nobody can say whether they do, the inbox
+ * judges it as they open it.
  */
 async function tell(
   tx: Database,
@@ -605,7 +604,6 @@ async function tell(
   ending: EndingRow,
   left: readonly EndingWork[],
   pushes: readonly EndedPush[],
-  reached: WaitLineReach = new Map(),
 ): Promise<boolean> {
   const turnOfPush = new Map(pushes.map((push) => [push.id, push.turnId]));
   const turnIds = new Set(
@@ -651,17 +649,28 @@ async function tell(
       .onConflictDoNothing();
   };
   for (const [userId, as] of people) {
-    const readable = reached.get(userId);
-    if (readable !== undefined) {
-      await note(userId, as, readable ? "slack" : "inbox");
-      continue;
-    }
     const { sees, memberOf } = await seesSession(tx, members, {
       session,
       workspaceId,
       agentId,
       userId,
     });
+    const [line] = rowsOf<{ read: boolean | null }>(
+      await tx.execute(
+        sql`SELECT ${parts.readsExpiredLine(
+          {
+            sessionId: sql`${session.id}::uuid`,
+            turnId: sql`${ending.turnId}::bigint`,
+            userId: sql`${userId}::uuid`,
+          },
+          sql`${sees && memberOf !== undefined ? null : sees}::boolean`,
+        )} AS read`,
+      ),
+    );
+    if (line?.read !== false) {
+      await note(userId, as, line?.read === true ? "slack" : "inbox");
+      continue;
+    }
     const subject =
       agentId === null || as === "workspace_admin"
         ? null

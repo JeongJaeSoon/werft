@@ -316,6 +316,15 @@ async function inPrivateChannel(s: Working, members: string[] | null) {
   return id;
 }
 
+/** The session is its creator's alone. */
+const narrow = (s: Working) =>
+  db.insert(sessionShares).values({
+    sessionId: s.sessionId,
+    ownerId: s.workspaceId,
+    workspaceId: s.workspaceId,
+    scope: "private",
+  });
+
 /** The session has a thread in that channel, which its notices go to. */
 async function inThread(s: Working) {
   const bindingId = randomUUID();
@@ -956,14 +965,6 @@ describe("who is told", () => {
     ]);
   });
 
-  const narrow = (s: Working) =>
-    db.insert(sessionShares).values({
-      sessionId: s.sessionId,
-      ownerId: s.workspaceId,
-      workspaceId: s.workspaceId,
-      scope: "private",
-    });
-
   test("the agent's admins once, when who asked is no longer a member; one who cannot see the session gets the agent, the time and the kinds of work alone", async () => {
     const w = await world();
     await linkSlack(w, w.admin);
@@ -1561,6 +1562,63 @@ describe("a turn its worker ended on a request that expired", () => {
     expect(await inbox(w, w.requester)).toMatchObject([
       { cause: "wait_expired", session: null, workKinds: [] },
     ]);
+  });
+
+  test.each([
+    ["the session's own", false],
+    ["a private channel's", true],
+  ])(
+    "a person with no Slack account is told in the inbox, though %s thread has the line",
+    async (_, inChannel) => {
+      const w = await world();
+      const s = await working(w);
+      const channels = inChannel ? [await inPrivateChannel(s, [])] : [];
+      await inThread(s);
+      await calling(s);
+      await expire(s);
+      expect(await inTheThread(w)).toEqual([SAID.approvalWaitCut]);
+      expect(await lines(w)).toEqual([]);
+      expect(await inbox(w, w.requester, channels)).toMatchObject([
+        { cause: "wait_expired", session: { title: "Fix the build" } },
+      ]);
+    },
+  );
+
+  test("a person who cannot see the session is told by a direct message with neither the title nor the work, though its thread has the line", async () => {
+    const w = await world();
+    await linkSlack(w, w.requester);
+    const s = await working(w);
+    await inThread(s);
+    await calling(s);
+    // Another made it, and shares it with nobody.
+    await db
+      .update(sessions)
+      .set({ createdByUserId: idOf(w.admin) })
+      .where(eq(sessions.id, s.sessionId));
+    await narrow(s);
+    await expire(s);
+    const told = await lines(w);
+    expect(told).toHaveLength(1);
+    expect(told[0]?.text).not.toContain("Fix the build");
+    await slackRefuses(w, "approval_dm");
+    expect(await inbox(w, w.requester)).toMatchObject([
+      { cause: "wait_expired", session: null, workKinds: [] },
+    ]);
+  });
+
+  test("a person no longer a member is told nowhere, and the agent's admin is, though the thread has a line", async () => {
+    const w = await world();
+    await linkSlack(w, w.requester);
+    await linkSlack(w, w.admin);
+    const s = await working(w);
+    await inThread(s);
+    await calling(s);
+    await leaves(w, w.requester);
+    await expire(s);
+    expect((await lines(w)).map(({ to }) => to)).toEqual([slackIdOf(w.admin)]);
+    expect(await inbox(w, w.requester)).toEqual([]);
+    await slackRefuses(w, "approval_dm");
+    expect(await inbox(w, w.admin)).toHaveLength(1);
   });
 
   test("a person who left it and has no Slack account is told in the inbox", async () => {

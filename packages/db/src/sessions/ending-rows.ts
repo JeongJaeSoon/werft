@@ -279,15 +279,20 @@ export type EndingNoticeOf = Record<
 export type EndingMessages = {
   /** It was given up, and never read. */
   messageFailed(of: EndingNoticeOf): SQL;
-  /** An expired request's line, not given up, that only its place shows. */
-  lineInThread(of: EndingNoticeOf): SQL;
+  /**
+   * Whether they can read the line that told of the turn's expired request;
+   * false when none did, or it was given up. A direct message is theirs. A
+   * thread's is read by one with a linked Slack account who `sees` the
+   * session: null when that is all nobody can say.
+   */
+  readsExpiredLine(of: Omit<EndingNoticeOf, "receiptId">, sees: SQL): SQL;
 };
 
 /**
  * The endings a person is told of in the console, a turn's cut off by an
  * expired request included: those with no Slack account to take a message,
- * those whose message Slack did not take, and those whose line went to a
- * thread they cannot see. Only while they are still who it was for, as the
+ * those whose message Slack did not take, and those who cannot read the line
+ * that went to a thread. Only while they are still who it was for, as the
  * message is judged when it goes.
  */
 export function createPostgresEndingNoticeStore(
@@ -329,7 +334,7 @@ export function createPostgresEndingNoticeStore(
             eq(userId, input.userId),
             isNull(seenAt),
             eq(sessions.workspaceId, input.workspaceId),
-            sql`((${way} = 'inbox' AND NOT (${parts.lineInThread(notice)} AND ${visible} IS TRUE))
+            sql`((${way} = 'inbox' AND ${parts.readsExpiredLine(notice, visible)} IS NOT TRUE)
               OR ${parts.messageFailed(notice)})`,
             noticeRecipientHolds(db, {
               workspaceId: sql`${sessions.workspaceId}`,

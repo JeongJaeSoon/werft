@@ -168,18 +168,9 @@ async function recipientsOf(
 }
 
 /**
- * Whom a line is written for, by their id: true when they can read it where
- * it goes, or its sender asks Slack so first; false for a line in the thread
- * of a private channel nobody could say they are in. One known to have left
- * the channel is not here.
- */
-export type WaitLineReach = ReadonlyMap<string, boolean>;
-
-/**
  * Writes each line: the requester's in the session's thread, or else, as
  * everyone else's, a direct message to a person with a linked Slack
- * account. `wrote` when a row went in; `reached` is who has one, now or
- * from before, whether or not Slack takes it.
+ * account. True when a row went in, which says nothing of who can read it.
  */
 async function tell(
   tx: Database,
@@ -194,9 +185,8 @@ async function tell(
       inThread: boolean,
     ) => string;
   },
-): Promise<{ wrote: boolean; reached: WaitLineReach }> {
+): Promise<boolean> {
   let wrote = false;
-  const reached = new Map<string, boolean>();
   for (const { stage, recipient, direct, memberOf, subject } of input.to
     .sends) {
     const row = {
@@ -212,10 +202,7 @@ async function tell(
         text: (locale) => input.text(stage, locale, true),
       });
       if (line === "enqueued") wrote = true;
-      if (line !== "no_thread") {
-        if (direct) reached.set(recipient.userId, memberOf === undefined);
-        continue;
-      }
+      if (line !== "no_thread") continue;
     }
     if (!direct || subject === null) continue;
     const dm = await notices.dm(tx, {
@@ -226,9 +213,8 @@ async function tell(
       ...(memberOf === undefined ? {} : { memberOf }),
     });
     if (dm === "enqueued") wrote = true;
-    if (dm !== "no_app") reached.set(recipient.userId, true);
   }
-  return { wrote, reached };
+  return wrote;
 }
 
 /**
@@ -302,7 +288,7 @@ export async function remindParkedGroups(
         )
         .limit(1);
       if (!open) return false;
-      const { wrote } = await tell(tx, deps.notices, {
+      return tell(tx, deps.notices, {
         sessionId: group.sessionId,
         turnRowId,
         to,
@@ -314,7 +300,6 @@ export async function remindParkedGroups(
             inThread,
           }),
       });
-      return wrote;
     });
     if (sent) told.add(parseSessionId(group.sessionId));
   }
@@ -327,16 +312,16 @@ export async function remindParkedGroups(
  * the session stays paused on it, still answerable; `ended` when it could
  * not park and its turn ended there, `cut` when that cut off work outside
  * nobody could confirm. In the expiry's or the turn's end's transaction,
- * which holds the session row. Returns whom a line is for.
+ * which holds the session row.
  */
 export async function tellParkExpired(
   tx: Database,
   deps: WaitDeps,
   input: { sessionId: string; turnRowId: number },
   how: { stage: "expired" } | { stage: "ended"; cut: boolean },
-): Promise<{ reached: WaitLineReach }> {
+): Promise<boolean> {
   const to = await recipientsOf(tx, deps, input.turnRowId, ["expired"]);
-  if (to === null) return { reached: new Map() };
+  if (to === null) return false;
   return tell(tx, deps.notices, {
     ...input,
     to,

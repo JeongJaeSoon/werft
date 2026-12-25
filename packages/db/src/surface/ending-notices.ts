@@ -84,7 +84,11 @@ const endingDmOf = ({ receiptId, userId }: EndingNoticeOf) =>
     WHERE o.dedupe_key = ${SESSION_ENDING_KEY_PREFIX} || ${receiptId} || ':told:' || ${userId}`;
 
 /** The expired request's line to the person: a direct message, or a thread's. */
-const expiredLineOf = ({ sessionId, turnId, userId }: EndingNoticeOf) => {
+const expiredLineOf = ({
+  sessionId,
+  turnId,
+  userId,
+}: Omit<EndingNoticeOf, "receiptId">) => {
   const key = sql`${APPROVAL_WAIT_DEDUPE_PREFIX} || ${turnId} || ':expired:' || ${userId}`;
   return sql`SELECT 1 FROM slack_outbox o
     WHERE o.session_id = ${sessionId}
@@ -98,6 +102,13 @@ export const slackEndingNotices: Pick<SessionEndingParts, "endingDm"> &
   messageFailed: (of) => sql`(EXISTS (${endingDmOf(of)} AND o.status = 'failed')
     OR (EXISTS (${expiredLineOf(of)} AND o.status = 'failed')
       AND NOT EXISTS (${endingDmOf(of)})))`,
-  lineInThread: (of) =>
-    sql`EXISTS (${expiredLineOf(of)} AND o.status <> 'failed')`,
+  readsExpiredLine: (of, sees) => sql`(EXISTS (${expiredLineOf(of)}
+      AND o.status <> 'failed' AND o.kind = 'approval_dm')
+    OR (EXISTS (${expiredLineOf(of)}
+      AND o.status <> 'failed' AND o.kind <> 'approval_dm'
+      AND EXISTS (SELECT 1 FROM slack_installations i
+        JOIN linked_accounts la ON la.external_tenant = i.team_id
+        WHERE i.id = o.installation_id AND la.workspace_id = o.workspace_id
+          AND la.user_id = ${of.userId} AND la.provider = 'slack'
+          AND la.status = 'active')) AND ${sees}))`,
 };
