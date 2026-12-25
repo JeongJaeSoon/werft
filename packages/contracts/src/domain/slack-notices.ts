@@ -358,6 +358,12 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // answer or a person's input carries it on.
   approvalWaitExpired:
     "승인 요청의 기한이 지나 작업을 일시 정지했어요. 지금 요청에 답하면 이어지고, {continue}",
+  // One that could not pause on it ended there, taking no answer any more.
+  approvalWaitEnded:
+    "답이 없이 요청의 기한이 지나 작업을 멈췄어요. 세션에서 이어 말하면 다시 이어 가요.",
+  // The same, when it cut off work outside that nobody could confirm.
+  approvalWaitCut:
+    "답을 기다리던 요청이 만료되어 하던 일이 끊겼어요. 하던 일이 밖에 이미 반영됐을 수 있어요. 끝났는지는 확인하지 못했어요. 세션에서 이어 말하면 다시 이어 가요.",
   // A task the agent proposed on its own: its [Start] button, and what the
   // presser alone is told when the press starts nothing.
   proposalStart: "시작",
@@ -766,6 +772,10 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "Webのセッションで続けて話すと、リクエストを拒否として扱って再開します。",
     approvalWaitExpired:
       "承認リクエストの期限が切れたため、作業を一時停止しました。今リクエストに答えると続き、{continue}",
+    approvalWaitEnded:
+      "回答がないままリクエストの期限が切れたため、作業を止めました。セッションで続けて話すと再開します。",
+    approvalWaitCut:
+      "回答を待っていたリクエストの期限が切れたため、作業が途中で止まりました。進行中の作業がすでに外部に反映されている可能性があります。終わったかどうかは確認できませんでした。セッションで続けて話すと再開します。",
     proposalStart: "開始",
     proposalExpired:
       "この提案は期限が切れたため閉じました。必要なら私をメンションしてもう一度依頼してください",
@@ -1131,6 +1141,10 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "writing in its session on the web carries it on with the request declined.",
     approvalWaitExpired:
       "The approval request expired, so this task is paused. Answering it now carries the task on, and {continue}",
+    approvalWaitEnded:
+      "Nobody answered the request before it expired, so this task stopped. Writing in its session carries it on.",
+    approvalWaitCut:
+      "A request expired with no answer, which cut off the work in progress. It may already have taken effect outside. I could not confirm whether it finished. Writing in its session carries it on.",
     proposalStart: "Start",
     proposalExpired:
       "This proposal expired and is closed. Mention me to ask again if you still need it",

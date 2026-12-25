@@ -829,6 +829,7 @@ describe("createConversationReadTools", () => {
       s.state.threadTask = {
         ...own,
         ownerId: "o",
+        ended: false,
         told: false,
         eventsAfter: undefined,
       };
@@ -836,7 +837,10 @@ describe("createConversationReadTools", () => {
         tasks: [{ name: "this thread's task" }],
       });
       expect(await route(own)).toEqual({ outcome: "accepted" });
-      s.state.threadTask = { ...s.state.threadTask, status: "stopped" };
+      // What it reads as does not say it ended: one that failed takes work.
+      s.state.threadTask = { ...s.state.threadTask, status: "failed" };
+      expect((await s.data("list_open_tasks")).tasks).toHaveLength(1);
+      s.state.threadTask = { ...s.state.threadTask, ended: true };
       expect(await s.data("list_open_tasks")).toMatchObject({ tasks: [] });
     },
   );
@@ -853,6 +857,7 @@ describe("createConversationReadTools", () => {
       s.state.threadTask = {
         ...openTask("this thread's task"),
         ownerId: "o",
+        ended: false,
         told: false,
         eventsAfter: undefined,
       };
@@ -905,6 +910,7 @@ describe("read_task_progress", () => {
     titleSources: [placeSource(at("90.0"))],
     status: "running",
     createdAt: new Date("2026-12-08T01:00:00.000Z"),
+    ended: false,
     told: false,
     eventsAfter: "ev_9",
     ...overrides,

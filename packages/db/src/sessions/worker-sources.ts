@@ -1,6 +1,6 @@
 import type { RoutinesParticipation } from "./cut-turn-retry.ts";
 import type { OutsideStopParticipation } from "./outside-stop.ts";
-import type { ContinuationSources } from "./parked-group.ts";
+import type { ContinuationSources, ExpiredWaitLine } from "./parked-group.ts";
 import type { FollowSources } from "./release-follow.ts";
 import type { HandoffSources } from "./turn-handoff.ts";
 
@@ -9,4 +9,5 @@ export type WorkerSources = HandoffSources &
   ContinuationSources &
   OutsideStopParticipation &
   RoutinesParticipation &
+  ExpiredWaitLine &
   FollowSources;

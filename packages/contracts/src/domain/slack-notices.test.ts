@@ -400,6 +400,13 @@ describe("approvalWaitText", () => {
         expect(expired).toBe(m.approvalWaitExpired.replace("{continue}", go));
         expect(expired).not.toContain(other);
         expect(expired).not.toMatch(/\{(time|continue)\}|<!date/);
+        // It takes no answer any more, and going on declines nothing.
+        expect(approvalWaitText(locale, { stage: "ended", place })).toBe(
+          m.approvalWaitEnded,
+        );
+        expect(
+          approvalWaitText(locale, { stage: "ended", cut: true, place }),
+        ).toBe(m.approvalWaitCut);
         for (const stage of ["parked", "reminder", "last"] as const) {
           expect(said(stage)).toContain(date);
           expect(said(stage)).not.toContain(other);

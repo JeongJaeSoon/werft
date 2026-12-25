@@ -189,7 +189,7 @@ else
 fi
 ```
 
-기대: 대화 턴은 `finalDelayMs` 동안 걸리므로 작업은 멘션 40–50초 뒤에 돈다. 멈춘 뒤 작업의 턴은 하나뿐이고 `interrupted`(`error_during_execution`)다. "멈춰"는 입력이 되지 않는다. 세션은 `stopped`·`admission_state` `active`, receipt는 `create_session`·`interrupt`. 스레드에 `failure_notice` 한 줄(멈춤 안내, 아래 Gotchas의 언어)이 오고, 진행 메시지는 `다음 요청을 기다리고 있어요`로 고쳐진다. 상태의 마지막 값은 `active`다. 멈춤 단어 목록은 `packages/platform/src/surface/stop-request.ts`의 `STOP_REQUEST_WORDS`이고, 글 전체가 그 단어 하나일 때만 멈춘다. 봇 멘션을 뺀 뒤 Unicode 정규화(NFKC)와 앞뒤 공백, 끝의 `.`·`!`·`。`, 대소문자는 무시한다.
+기대: 대화 턴은 `finalDelayMs` 동안 걸리므로 작업은 멘션 40–50초 뒤에 돈다. 멈춘 뒤 작업의 턴은 하나뿐이고 `interrupted`(`error_during_execution`)다. "멈춰"는 입력이 되지 않는다. 세션은 `idle`·`admission_state` `active`, receipt는 `create_session`·`interrupt`. 스레드에 `failure_notice` 한 줄(멈춤 안내, 아래 Gotchas의 언어)이 오고, 진행 메시지는 `다음 요청을 기다리고 있어요`로 고쳐진다. 상태의 마지막 값은 `active`다. 멈춤 단어 목록은 `packages/platform/src/surface/stop-request.ts`의 `STOP_REQUEST_WORDS`이고, 글 전체가 그 단어 하나일 때만 멈춘다. 봇 멘션을 뺀 뒤 Unicode 정규화(NFKC)와 앞뒤 공백, 끝의 `.`·`!`·`。`, 대소문자는 무시한다.
 
 ### P-Z1-6 — 결정 없는 턴 세 번
 

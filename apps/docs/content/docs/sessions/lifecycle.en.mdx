@@ -33,9 +33,11 @@ Reference: [`GET /v1/sessions/{id}`](/reference/http-api/sessions/getSession)
 | `queued` | Input accepted, waiting for a worker |
 | `running` | Worker is executing a turn |
 | `needs_input` | Waiting on an answerable permission request or question |
-| `idle` | No active turn; ready for next message |
-| `stopped` | Stopped after `interrupt` or `pause`, or ended by `close` or `terminate` |
-| `failed` | Execution failed (reason in `attention`) |
+| `idle` | No turn waiting or running; ready for next message |
+| `stopped` | Ended by `close` or `terminate`, or the session was stopped with its turn cut short |
+| `failed` | The last turn failed, or a recovery decision is needed (reason in `attention`) |
+
+While `admission_state` is `active`, `status` comes from the session's turns: a running turn first, then a waiting one, then a failed last turn, and `idle` when there is none of these. A turn a person stopped or cancelled leaves the session `idle`; that it was stopped stays on the turn's own `status`. A new message after a failure makes the session `queued`, and the failure stays on its turn. A session that could not start because its model left the connection reads `failed` even with a turn waiting, and still does when some of what waits is cancelled; put the model back and send a message to go on.
 
 ### `admission_state`
 

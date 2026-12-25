@@ -120,6 +120,8 @@ export type ConversationOpenTask = {
 export type ConversationThreadTask = ConversationOpenTask & {
   /** The partition its events are read in. */
   ownerId: string;
+  /** Ended, or on its way there: nothing is handed to it. */
+  ended: boolean;
   /** Told of channels other than its own: it says what its thread was told. */
   told: boolean;
   /** Its newest events are the ones after this cursor; undefined: all. */

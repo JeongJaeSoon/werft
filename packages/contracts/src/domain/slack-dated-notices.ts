@@ -21,9 +21,14 @@ export function approvalWaitText(
   input: { place: ApprovalPlace; inThread?: boolean } & (
     | { stage: "parked" | "reminder" | "last"; expiresAt: Date }
     | { stage: "expired" }
+    // `cut`: work of the turn's own outside, whose end nobody could confirm.
+    | { stage: "ended"; cut?: boolean }
   ),
 ): string {
   const messages = SLACK_NOTICE_MESSAGES[locale];
+  if (input.stage === "ended") {
+    return input.cut ? messages.approvalWaitCut : messages.approvalWaitEnded;
+  }
   let text: string = messages.approvalWaitExpired;
   if (input.stage !== "expired") {
     const time = slackDateTime(input.expiresAt);

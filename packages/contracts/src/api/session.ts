@@ -58,11 +58,6 @@ export const SESSION_STATUS_VALUES = [
   "failed",
   "stopped",
 ] as const;
-/** The statuses a session stays in once it has ended. */
-export const ENDED_SESSION_STATUSES = [
-  "failed",
-  "stopped",
-] as const satisfies readonly (typeof SESSION_STATUS_VALUES)[number][];
 export const ADMISSION_STATE_VALUES = [
   "active",
   "pausing",
@@ -380,8 +375,8 @@ export const sessionDurabilitySchema = z.object({
   context_reset_turn_id: turnIdSchema.nullable(),
 });
 
-const NEEDS_INPUT_PROJECTION =
-  "needs_input is derived when read: a running session or turn with at least one pending request a client can still answer (open, unexpired, raised by the attempt that holds the turn), or an idle session whose turn was parked on requests still open (`input_wait.state: parked`). It returns to running as soon as none is left, whether by an answer, the worker settling the request, expiry or the attempt losing the session, with no change to updated_at. The event stream reports both edges as status events: needs_input right after the question that opened the wait, and the status read here once the wait ends — at the answer or settlement that ended it, or within one reconciler pass when nothing was written (expiry, a lost attempt).";
+const STATUS_PROJECTION =
+  "While `admission_state` is `active`, what the session's turns say: running with one in flight, else queued with one waiting, else failed when the last turn that ran failed, else idle. A turn a person stopped leaves the session idle; how it ended is on the turn. A session whose model left its connection reads failed though input waits. needs_input is derived when read: a running session or turn with at least one pending request a client can still answer (open, unexpired, raised by the attempt that holds the turn), or an idle session whose turn was parked on requests still open (`input_wait.state: parked`). It returns to running as soon as none is left, whether by an answer, the worker settling the request, expiry or the attempt losing the session, with no change to updated_at. The event stream reports both edges as status events: needs_input right after the question that opened the wait, and the status read here once the wait ends — at the answer or settlement that ended it, or within one reconciler pass when nothing was written (expiry, a lost attempt).";
 
 export const SESSION_TITLE_MAX_GRAPHEMES = 80;
 // Bounds the input before it is segmented; a title never needs more.
@@ -654,7 +649,7 @@ export const sessionSummarySchema = z.object({
   }),
   revision: revisionSchema,
   admission_state: admissionStateSchema,
-  status: sessionStatusSchema.meta({ description: NEEDS_INPUT_PROJECTION }),
+  status: sessionStatusSchema.meta({ description: STATUS_PROJECTION }),
   awaiting: z.array(z.enum(PENDING_REQUEST_KIND_VALUES)).optional().meta({
     description:
       "While `status` is `needs_input`, the kinds of request it waits on: `permission`, `question` or both. Empty otherwise. Absent from a server older than the field.",

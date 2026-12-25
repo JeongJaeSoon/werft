@@ -52,6 +52,7 @@ export {
   stoppableSessions,
   stopSessionsWork,
 } from "./emergency-stop.ts";
+export type { EndingMessages, EndingNoticeOf } from "./ending-rows.ts";
 export { enqueueWithin } from "./enqueue.ts";
 export { eventWithNeutralFields } from "./event-payload.ts";
 export { executionQueueFlow, seatSessions } from "./execution-queue.ts";

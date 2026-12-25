@@ -1,4 +1,8 @@
-import { parseSessionId, type UnconfirmedWork } from "@werft-ai/contracts";
+import {
+  type EndingCause,
+  parseSessionId,
+  type UnconfirmedWork,
+} from "@werft-ai/contracts";
 import {
   type EndingLook,
   type EndingNoticeStore,
@@ -179,6 +183,10 @@ const isUnconfirmed = (item: EndingWork) =>
 export const unconfirmedOf = (work: readonly EndingWork[] | null) =>
   (work ?? []).filter(isUnconfirmed);
 
+/** What cut the work off, of an ending whose person was told. */
+export const causeOf = (ending: { goneAt: Date | null }): EndingCause =>
+  ending.goneAt === null ? "wait_expired" : "closed";
+
 /** Each kind of the work once. */
 export const kindsOf = (work: readonly EndingWork[]) => [
   ...new Set(work.map(({ kind }) => kind)),
@@ -201,6 +209,8 @@ export async function unconfirmedWorkOf(
       and(
         eq(sessionEndings.sessionId, sessionId),
         isNotNull(sessionEndings.toldAt),
+        // Not what an expired request cut off while it was open (`causeOf`).
+        isNotNull(sessionEndings.goneAt),
       ),
     )
     .orderBy(asc(sessionEndings.createdAt));
@@ -259,21 +269,43 @@ export async function unconfirmedWorkOf(
   });
 }
 
-/** The surface's part: whether the direct message to the person never went. */
-export type EndingDmFailed = (receiptId: SQL, userId: SQL) => SQL;
+/** One person's notice of one ending, in SQL. */
+export type EndingNoticeOf = Record<
+  "receiptId" | "userId" | "sessionId" | "turnId",
+  SQL
+>;
+
+/** The surface's part, of the message that told them. */
+export type EndingMessages = {
+  /** It was given up, and never read. */
+  messageFailed(of: EndingNoticeOf): SQL;
+  /**
+   * Whether they can read the line that told of the turn's expired request;
+   * false when none did, or it was given up. A direct message is theirs. A
+   * thread's is read by one with a linked Slack account who `sees` the
+   * session: null when that is all nobody can say.
+   */
+  readsExpiredLine(of: Omit<EndingNoticeOf, "receiptId">, sees: SQL): SQL;
+};
 
 /**
- * The endings a person is told of in the console: those with no Slack
- * account to take a message, and those whose message Slack did not take. Only
- * while they are still who it was for, as the message is judged when it goes.
+ * The endings a person is told of in the console, a turn's cut off by an
+ * expired request included: those with no Slack account to take a message,
+ * those whose message Slack did not take, and those who cannot read the line
+ * that went to a thread. Only while they are still who it was for, as the
+ * message is judged when it goes.
  */
 export function createPostgresEndingNoticeStore(
   db: Database,
-  parts: Pick<SessionSourceParticipation, "servedTitle"> & {
-    endingDmFailed: EndingDmFailed;
-  },
+  parts: Pick<SessionSourceParticipation, "servedTitle"> & EndingMessages,
 ): EndingNoticeStore {
   const { receiptId, userId, seenAt, way, toldAt } = sessionEndingNotices;
+  const notice: EndingNoticeOf = {
+    receiptId: sql`${receiptId}`,
+    userId: sql`${userId}`,
+    sessionId: sql`${sessionEndings.sessionId}`,
+    turnId: sql`${sessionEndings.turnId}`,
+  };
   return {
     async list(input) {
       const visible = sessionVisibleTo(db, input.viewer);
@@ -290,6 +322,7 @@ export function createPostgresEndingNoticeStore(
             string | null
           >`CASE WHEN ${visible} THEN ${parts.servedTitle("sessions")} END`,
           endedAt: sessionEndings.createdAt,
+          goneAt: sessionEndings.goneAt,
           work: sessionEndings.work,
           toldAt,
         })
@@ -301,7 +334,8 @@ export function createPostgresEndingNoticeStore(
             eq(userId, input.userId),
             isNull(seenAt),
             eq(sessions.workspaceId, input.workspaceId),
-            sql`(${way} = 'inbox' OR ${parts.endingDmFailed(sql`${receiptId}`, sql`${userId}`)})`,
+            sql`((${way} = 'inbox' AND ${parts.readsExpiredLine(notice, visible)} IS NOT TRUE)
+              OR ${parts.messageFailed(notice)})`,
             noticeRecipientHolds(db, {
               workspaceId: sql`${sessions.workspaceId}`,
               agentId: sql`${agentId}`,
@@ -318,11 +352,12 @@ export function createPostgresEndingNoticeStore(
         rows.map((row) => row.agentId),
       );
       return rows.map(
-        ({ visible: sees, title, work, agentId: ofAgent, ...row }) => {
+        ({ visible: sees, title, work, goneAt, agentId: ofAgent, ...row }) => {
           // Told in the place of whoever asked, who has its id to go by.
           const unseen = !sees && row.as !== "requester";
           return {
             ...row,
+            cause: causeOf({ goneAt }),
             sessionId: unseen ? null : parseSessionId(row.sessionId),
             agentName:
               ofAgent !== null && named.has(ofAgent) ? row.agentName : null,

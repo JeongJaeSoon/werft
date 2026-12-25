@@ -1076,20 +1076,20 @@ export function createPostgresSessionUnitOfWork(
             from: from.origin,
           });
         }
+        // Queueing it settled a session that takes input (enqueueWithin). Any
+        // other that failed waits on this input now, so it reads as queued.
+        const revived =
+          startsOver === null &&
+          session.status === "failed" &&
+          session.admissionState !== "active";
         await tx
           .update(sessions)
           .set({
-            // A session the scheduler gave up launching is left
-            // `failed` with nothing queued; this input is what launches it
-            // again, so it reads as queued from here. So does one it started
-            // over.
-            status: sql`CASE WHEN ${sessions.status} = 'failed' OR ${startsOver !== null} THEN 'queued'::session_status ELSE ${sessions.status} END`,
+            ...(revived ? { status: "queued" as const } : {}),
             updatedAt: new Date(),
           })
           .where(eq(sessions.id, sessionId));
-        // The stream said failed; without this it would until the turn
-        // starts, while reads already say queued.
-        if (session.status === "failed") {
+        if (revived) {
           await recordStatus(tx, {
             sessionId,
             phase: "queued",

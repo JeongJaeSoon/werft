@@ -42,6 +42,7 @@ import {
   settleEndedAttemptExchanges,
   settleExpiredJudgmentExchanges,
   settleSessionEndings,
+  settleStaleStatuses,
   sweepSlackPostAuthors,
   syncHandOffClosing,
   unknownBudgetByAccount,
@@ -382,6 +383,15 @@ export function reconcileOnce(
     parkDue: (options) => parkDueRequests(db, options),
     expireParked: (options) => expireParkedGroups(db, options),
     remindParked: (options) => remindParkedGroups(db, options),
+    settleStatuses: (options) =>
+      settleStaleStatuses(db, {
+        ...options,
+        onError: (sessionId, error) =>
+          logger.warn("Session status not settled", {
+            session_id: sessionId,
+            error: String(error),
+          }),
+      }),
     announceInputReturns: (options) => announceLapsedInputWaits(db, options),
     deleteExpiredWebSessions: (options) =>
       deleteExpiredWebSessions(db, options),

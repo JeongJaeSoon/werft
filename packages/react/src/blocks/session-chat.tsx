@@ -14,8 +14,13 @@ import {
   stoppedBackgroundCommands,
   TURN_AGENT_DELETED_REASON,
   TURN_EMERGENCY_STOPPED_REASON,
+  TURN_INPUT_WAIT_EXPIRED_REASON,
+  TURN_INPUT_WAIT_PARKED_REASON,
   TURN_PERMISSION_REVOKED_REASON,
+  TURN_RAN_LONG_REASON,
+  TURN_SLOT_YIELDED_REASON,
   TURN_SOURCE_DELETED_REASON,
+  TURN_WORKER_DRAINED_REASON,
   TURN_WORKER_GONE_REASON,
   TURN_WORKSPACE_QUOTA_EXCEEDED_REASON,
   type TurnEventMessageKey,
@@ -72,6 +77,27 @@ const TAKEN_BACK: Partial<Record<string, TurnEventMessageKey>> = {
   [TURN_PERMISSION_REVOKED_REASON]: "session.event.permissionRevoked",
   [TURN_SOURCE_DELETED_REASON]: "session.event.sourceDeleted",
 };
+
+/** An interrupted turn that goes on by itself, or that an event line tells of. */
+const TOLD_ELSEWHERE: ReadonlySet<string | null> = new Set([
+  TURN_INPUT_WAIT_PARKED_REASON,
+  TURN_INPUT_WAIT_EXPIRED_REASON,
+  TURN_SLOT_YIELDED_REASON,
+  TURN_RAN_LONG_REASON,
+  TURN_WORKER_DRAINED_REASON,
+]);
+
+/** The words of a turn that ended without a result and did not fail. */
+function stoppedTurnKey(turn: TurnSummary): TurnEventMessageKey | undefined {
+  const taken = TAKEN_BACK[turn.terminal_reason ?? ""];
+  if (taken) return taken;
+  if (turn.status === "cancelled") return "session.event.turnCancelled";
+  if (
+    turn.status === "interrupted" &&
+    !TOLD_ELSEWHERE.has(turn.terminal_reason)
+  )
+    return "session.event.turnStopped";
+}
 
 /** When the stream last said the session stopped or failed, else its last event. */
 export function sessionEndedAt(
@@ -559,13 +585,13 @@ export function chatItems(
     }
   }
   for (const turn of turns ?? []) {
-    const taken = TAKEN_BACK[turn.terminal_reason ?? ""];
-    if (taken) {
+    const stopped = stoppedTurnKey(turn);
+    if (stopped) {
       items.push({
         kind: "notice",
         id: `ended:${turn.turn_id}`,
         at: turn.ended_at ?? turn.created_at,
-        text: formatMessage({ key: taken }),
+        text: formatMessage({ key: stopped }),
       });
       continue;
     }

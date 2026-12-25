@@ -66,7 +66,10 @@ import {
   createPostgresSessionUnitOfWork as createSessionUnitOfWorkWith,
 } from "./sessions/postgres-unit-of-work.ts";
 import { interruptRevokedTurns as interruptRevokedTurnsWith } from "./sessions/revoked-turns.ts";
-import { settleSessionEndings as settleSessionEndingsWith } from "./sessions/session-endings.ts";
+import {
+  settleSessionEndings as settleSessionEndingsWith,
+  tellWaitEnded,
+} from "./sessions/session-endings.ts";
 import { createPostgresSessionFleet as createSessionFleetWith } from "./sessions/session-fleet.ts";
 import { createPostgresSessionStops as createSessionStopsWith } from "./sessions/stop-control.ts";
 import { createPostgresTaskCloses as createTaskClosesWith } from "./sessions/task-close.ts";
@@ -406,21 +409,18 @@ const approvalWaitDeps = (
   };
 };
 
+const sessionEndingParts = {
+  people: approvalWaitDeps,
+  servedTitle: sessionSources.servedTitle,
+  ...slackOutsideStopNotices,
+  ...slackEndingNotices,
+};
+
 /** The reconciler's pass over the sessions people ended while they worked. */
 export const settleSessionEndings = (
   db: Database,
   options: Parameters<typeof settleSessionEndingsWith>[2],
-) =>
-  settleSessionEndingsWith(
-    db,
-    {
-      people: approvalWaitDeps,
-      servedTitle: sessionSources.servedTitle,
-      ...slackOutsideStopNotices,
-      ...slackEndingNotices,
-    },
-    options,
-  );
+) => settleSessionEndingsWith(db, sessionEndingParts, options);
 
 /** What the inbox lists of the ended sessions no message told a person of. */
 export const createPostgresEndingNoticeStore = (db: Database) =>
@@ -639,6 +639,12 @@ const workerSources = {
   notices: slackSessionThreadNotices,
   ...slackOutsideStopNotices,
   ...routineRunTokens,
+  tellWaitEnded: (tx: Database, turn: Parameters<typeof tellWaitEnded>[2]) =>
+    tellWaitEnded(
+      tx,
+      { ...sessionEndingParts, approvals: approvalWaitDeps(tx) },
+      turn,
+    ),
 };
 
 /** The session shares: a narrower share detaches the session's channel threads. */
@@ -788,7 +794,7 @@ export const expireParkedGroups = (
   options: Parameters<typeof expireParkedGroupsWith>[2],
 ) =>
   expireParkedGroupsWith(db, continuationSources, options, (tx, input) =>
-    tellParkExpired(tx, approvalWaitDeps(tx), input),
+    tellParkExpired(tx, approvalWaitDeps(tx), input, { stage: "expired" }),
   );
 
 /** The interrupts: a parked turn carried on keeps its sources. */

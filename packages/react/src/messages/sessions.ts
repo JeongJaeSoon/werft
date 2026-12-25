@@ -482,6 +482,8 @@ export const sessionsKo = {
     "요청에 답이 없어 만료되었고, 거절로 처리했습니다.",
   "session.event.inputWaitHeld":
     "기한이 지나 일시 정지했습니다. 카드에 답하면 이어 가고, 답하지 않고 메시지를 보내거나 다시 시작하면 그 요청은 거절로 처리합니다.",
+  "session.event.inputWaitEnded":
+    "요청에 답이 없이 기한이 지나 작업을 멈췄습니다. 메시지를 보내면 이어 갑니다.",
   "session.event.heavyTokenUsePaused":
     "토큰을 많이 써서 일시 정지했습니다. 계속하려면 메시지를 남겨 주세요.",
   "session.event.agentDeleted": "에이전트가 삭제되어 이 작업을 멈췄습니다.",
@@ -489,6 +491,8 @@ export const sessionsKo = {
     "이 작업을 요청한 사람이나 API 키의 권한이 거둬져 멈췄습니다.",
   "session.event.sourceDeleted":
     "이 작업의 근거가 된 Slack 메시지가 지워져 멈췄습니다.",
+  "session.event.turnStopped": "이 작업은 끝나기 전에 멈췄습니다.",
+  "session.event.turnCancelled": "이 작업은 취소되었습니다.",
   "session.event.noApproverChannel":
     "이 요청을 승인할 수 있는 사람이 이 채널에 없어 진행하지 않았습니다. 에이전트 관리자가 이 채널에 참여하고 Slack 계정을 연결하게 해 주세요.",
   "session.event.init": "세션 시작",
@@ -974,6 +978,8 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "Nobody answered the request before it expired, so it counts as declined.",
   "session.event.inputWaitHeld":
     "The request expired and the work is paused. Answering the card carries it on; sending a message or resuming without answering counts the request as declined.",
+  "session.event.inputWaitEnded":
+    "Nobody answered the request before it expired, so the work stopped. Send a message to carry it on.",
   "session.event.heavyTokenUsePaused":
     "Paused because this work has used a lot of tokens. Send a message to keep going.",
   "session.event.agentDeleted":
@@ -982,6 +988,8 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "This work stopped because the person or API key that asked for it lost permission.",
   "session.event.sourceDeleted":
     "This work stopped because a Slack message it was based on was deleted.",
+  "session.event.turnStopped": "This work was stopped before it finished.",
+  "session.event.turnCancelled": "This work was cancelled.",
   "session.event.noApproverChannel":
     "No one in this channel can approve this request, so it was not carried out. Ask an agent admin to join this channel and connect their Slack account.",
   "session.event.init": "Session started",
@@ -1454,6 +1462,8 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
     "リクエストに回答がないまま期限切れになったため、拒否として扱いました。",
   "session.event.inputWaitHeld":
     "期限が過ぎたため一時停止しました。カードに回答すると再開し、回答せずにメッセージを送るか再開すると、そのリクエストは拒否として扱います。",
+  "session.event.inputWaitEnded":
+    "リクエストに回答がないまま期限が過ぎたため、作業を止めました。メッセージを送ると再開します。",
   "session.event.heavyTokenUsePaused":
     "トークンを多く使ったため一時停止しました。続けるにはメッセージを残してください。",
   "session.event.agentDeleted":
@@ -1462,6 +1472,8 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
     "この作業を依頼した人またはAPIキーの権限が取り消されたため、停止しました。",
   "session.event.sourceDeleted":
     "この作業のもとになった Slack メッセージが削除されたため、停止しました。",
+  "session.event.turnStopped": "この作業は完了する前に停止しました。",
+  "session.event.turnCancelled": "この作業はキャンセルされました。",
   "session.event.noApproverChannel":
     "このチャンネルにはこのリクエストを承認できる人がいないため、実行しませんでした。エージェントの管理者にこのチャンネルへの参加とSlackアカウントの連携を依頼してください。",
   "session.event.init": "セッション開始",

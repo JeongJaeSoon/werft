@@ -1148,10 +1148,16 @@ export async function a2Statements(
   await db
     .update(sessions)
     .set({
+      status: sql`(CASE WHEN ${sessions.id} = ${busy}::uuid
+        THEN 'running' ELSE 'queued' END)::session_status`,
       executionRevokedAt: new Date(),
       executionRevokedReason: "agent_archived",
     })
     .where(inArray(sessions.id, [busy, queued]));
+  await db
+    .update(sessions)
+    .set({ status: "idle" })
+    .where(inArray(sessions.id, [lost, answered]));
   await db.insert(turns).values([
     { sessionId: busy, sequence: 1, message: "going", status: "running" },
     {
@@ -1171,22 +1177,16 @@ export async function a2Statements(
   const lostFacts = await statuses.facts(lost);
   if (
     queuedFacts?.admissionState !== "active" ||
-    !queuedFacts.queuedTurn ||
-    queuedFacts.runningTurn ||
+    queuedFacts.status !== "queued" ||
     queuedFacts.unknownTurn ||
     !queuedFacts.executionRevoked ||
-    busyFacts?.queuedTurn !== false ||
-    !busyFacts.runningTurn ||
+    busyFacts?.status !== "running" ||
     busyFacts.unknownTurn ||
     !busyFacts.executionRevoked ||
     !lostFacts?.unknownTurn ||
-    lostFacts.runningTurn ||
+    lostFacts.status !== "idle" ||
     lostFacts.executionRevoked ||
-    (await statuses.facts(working))?.queuedTurn !== false ||
-    queuedFacts.answerableRequest ||
-    busyFacts.answerableRequest ||
-    lostFacts.answerableRequest ||
-    (await statuses.facts(answered))?.answerableRequest !== true
+    (await statuses.facts(answered))?.status !== "needs_input"
   ) {
     throw new Error("the thread's status read another session's turns");
   }

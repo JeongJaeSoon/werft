@@ -27,6 +27,7 @@ export const sessionsJoined = () => ({
   table: sql`${sessions}`,
   id: columnAsJoined(sessions.id),
   admissionState: columnAsJoined(sessions.admissionState),
+  status: columnAsJoined(sessions.status),
   ownerId: columnAsJoined(sessions.ownerId),
   createdByUserId: columnAsJoined(sessions.createdByUserId),
   parentConversationId: columnAsJoined(sessions.parentConversationId),
