@@ -870,7 +870,8 @@ integration("the managing team on PostgreSQL", () => {
             mcp_servers: [],
             repositories: [],
           },
-          removed_admins: { user_ids: [], team_ids: [] },
+          // Whoever made the agent was named its admin, and was not kept.
+          removed_admins: { user_ids: [idOf(owner)], team_ids: [] },
           revoked_api_key_ids: [],
           paused_routine_ids: [],
           cancelled_requests: 0,

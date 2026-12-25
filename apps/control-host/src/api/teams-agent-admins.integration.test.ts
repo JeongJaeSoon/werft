@@ -394,7 +394,11 @@ integration("teams and agent admins refuse every API key over HTTP", () => {
         name: "managing team",
         method: "PUT",
         path: `/v1/agents/${agentId}/managing-team`,
-        body: { team_id: otherManagingId },
+        // The admins the requests around it add and take back go over.
+        body: {
+          team_id: otherManagingId,
+          keep: { admin_user_ids: [adminVictim], admin_team_ids: [lentId] },
+        },
       },
       {
         name: "usage",
@@ -580,7 +584,14 @@ integration("teams and agent admins refuse every API key over HTTP", () => {
     const asAgentAdmin: [string, string, unknown, HeadersInit?][] = [
       ["POST", `/v1/agents/${agentId}/admins`, { user_id: spare }],
       ["DELETE", `/v1/agents/${agentId}/admins/users/${spare}`, undefined],
-      ["PUT", `/v1/agents/${agentId}/managing-team`, { team_id: managingId }],
+      [
+        "PUT",
+        `/v1/agents/${agentId}/managing-team`,
+        {
+          team_id: managingId,
+          keep: { admin_user_ids: [agentAdmin], admin_team_ids: [loanId] },
+        },
+      ],
       [
         "PUT",
         `/v1/agents/${agentId}/usage`,
