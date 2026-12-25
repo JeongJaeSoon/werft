@@ -165,6 +165,31 @@ test.each<[string, readonly LifecycleStep[], boolean, boolean]>([
   },
 );
 
+test("an answer from before a fresh start is none of the context whose first turn was never handed over", async () => {
+  const read = await lifecycle.undone(lifecycle.db, async (tx) => {
+    const { sessionId } = await lifecycle.reach(tx, [
+      ...RUNS,
+      "turn_ended",
+      "input",
+    ]);
+    // As a start_fresh after the answer leaves it, held before a worker came.
+    await tx
+      .update(sessions)
+      .set({
+        admissionState: "recovery_required",
+        executionId: null,
+        contextResetTurnSequence: 1,
+        contextResetCheckpointRevision: sessions.checkpointRevision,
+      })
+      .where(eq(sessions.id, sessionId));
+    return {
+      hold: (await standing(tx, sessionId)).hold,
+      left: (await messageStartsOver(tx, sessionId))?.plan.stopped?.reason,
+    };
+  });
+  expect(read).toEqual({ hold: "halted:2", left: "not_started" });
+});
+
 test.each([
   [
     "its worker was revoked",
