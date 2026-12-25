@@ -765,6 +765,7 @@ integration(
         failed_steps: [],
         message: null,
         bot_token_unreadable: false,
+        retrying: false,
       });
       expect(
         slack.calls.filter((call) => call.method === "auth.revoke").length -

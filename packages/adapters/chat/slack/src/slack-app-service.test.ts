@@ -1088,28 +1088,113 @@ describe("Slack app service", () => {
     ]);
   });
 
-  test("an answer that cannot be written leaves the row creating, never a second app", async () => {
-    const { service, apps, creates } = await setup();
+  test("an app that cannot be recorded is taken out of Slack, so the next creation leaves one", async () => {
+    const { service, apps, slack } = await setup();
     apps.faults.finishCreate = 3;
+    const create = () =>
+      service.createAgentApp(user("admin"), AGENT, {
+        replace_uncertain: false,
+      });
+    expect((await refusal(create())).code).toBe("BACKEND_UNAVAILABLE");
+    expect([...slack.state.apps.keys()]).toEqual([]);
+    expect(apps.cleanups.size).toBe(0);
+    expect((await create()).slack_app.app_id).toBe("A0FAKE2");
+    expect([...slack.state.apps.keys()]).toEqual(["A0FAKE2"]);
+  });
+
+  test("an app that cannot be recorded with the database away is still taken out of Slack, and its row stays uncertain", async () => {
+    const { service, apps, slack, advance } = await setup();
+    apps.faults.finishCreate = 3;
+    apps.store.bookUnkeptApp = () => Promise.reject(new Error("no database"));
+    const create = () =>
+      service.createAgentApp(user("admin"), AGENT, {
+        replace_uncertain: false,
+      });
+    expect((await refusal(create())).code).toBe("BACKEND_UNAVAILABLE");
+    expect([...slack.state.apps.keys()]).toEqual([]);
+    advance(SLACK_APP_CREATE_STALE_MS + 1);
+    expect(await refusal(create())).toMatchObject({
+      code: "SLACK_APP_CREATING",
+      details: { uncertain: true },
+    });
+  });
+
+  test("an app whose creation was recorded after all is kept", async () => {
+    const { service, apps, slack } = await setup();
+    // The commits land, their answers do not.
+    const finish = apps.store.finishCreate;
+    apps.store.finishCreate = async (input) => {
+      await finish(input);
+      throw new Error("connection lost");
+    };
+    const made = await service.createAgentApp(user("admin"), AGENT, {
+      replace_uncertain: false,
+    });
+    expect(made.slack_app).toMatchObject({
+      state: "created",
+      app_id: "A0FAKE1",
+    });
+    expect([...slack.state.apps.keys()]).toEqual(["A0FAKE1"]);
+  });
+
+  test("an app the cleanup could not take out of Slack is listed for the admins until they check it again", async () => {
+    const { service, slack } = await setup();
+    const made = await service.createAgentApp(user("admin"), AGENT, {
+      replace_uncertain: false,
+    });
+    const id = made.slack_app.id;
+    slack.state.next.delete = () =>
+      Promise.reject(
+        new SlackApiError("apps.manifest.delete", "no_permission", true),
+      );
+    const left = async () =>
+      (await service.listMadeApps(user("admin"), WORKSPACE)).left_in_slack?.map(
+        (item) => item.slack_app.id,
+      );
+    expect(await left()).toEqual([]);
     expect(
-      (
-        await refusal(
-          service.createAgentApp(user("admin"), AGENT, {
-            replace_uncertain: false,
-          }),
-        )
-      ).code,
-    ).toBe("BACKEND_UNAVAILABLE");
+      (await service.deleteApp(user("admin"), WORKSPACE, id)).slack_cleanup,
+    ).toMatchObject({ outcome: "failed", retrying: false });
+    expect(await left()).toEqual([id]);
+    for (const caller of [
+      user("member", { id: AGENT_ADMIN }),
+      user("admin", { surface: "api" }),
+    ]) {
+      expect(
+        (await refusal(service.recheckDeletedApp(caller, WORKSPACE, id))).code,
+      ).toBe("FORBIDDEN");
+    }
+    expect(await left()).toEqual([id]);
+    const recheck = () =>
+      service.recheckDeletedApp(user("admin"), WORKSPACE, id);
+    expect((await recheck()).slack_cleanup).toMatchObject({ outcome: "done" });
+    expect(await left()).toEqual([]);
+    // A second click finds nothing left to do.
+    expect((await recheck()).slack_cleanup).toBeNull();
+  });
+
+  test("an admin's check believes another user's token that the app is out of Slack", async () => {
+    const { service, slack, tokenStore } = await setup();
+    const made = await service.createAgentApp(user("admin"), AGENT, {
+      replace_uncertain: false,
+    });
+    slack.state.userId = "U0SECOND";
+    const meta = tokenStore.meta.get(WORKSPACE);
+    if (meta) meta.accessExpiresAt = new Date(0);
+    // As Slack answers for an app deleted by hand.
+    slack.state.apps.clear();
+    slack.api.deleteApp = () =>
+      Promise.reject(
+        new SlackApiError("apps.manifest.delete", "no_permission", true),
+      );
+    const id = made.slack_app.id;
     expect(
-      (
-        await refusal(
-          service.createAgentApp(user("admin"), AGENT, {
-            replace_uncertain: false,
-          }),
-        )
-      ).code,
-    ).toBe("SLACK_APP_CREATING");
-    expect(creates()).toBe(1);
+      (await service.deleteApp(user("admin"), WORKSPACE, id)).slack_cleanup,
+    ).toMatchObject({ outcome: "failed", retrying: false });
+    expect(
+      (await service.recheckDeletedApp(user("admin"), WORKSPACE, id))
+        .slack_cleanup,
+    ).toMatchObject({ outcome: "done" });
   });
 
   test("Slack refusing the manifest marks the row failed so a retry can create", async () => {
@@ -1337,6 +1422,7 @@ describe("Slack app service", () => {
     const { service } = await setup();
     expect(await service.listMadeApps(user("admin"), WORKSPACE)).toEqual({
       items: [],
+      left_in_slack: [],
     });
     const made = await service.createAgentApp(user("admin"), AGENT, {
       replace_uncertain: false,
@@ -1547,8 +1633,9 @@ describe("Slack app service", () => {
     expect(deleted.slack_cleanup).toEqual({
       outcome: "failed",
       failed_steps: ["auth.revoke"],
-      message: expect.stringContaining("api.slack.com/apps"),
+      message: expect.stringContaining("tries again on its own"),
       bot_token_unreadable: false,
+      retrying: true,
     });
     expect(deleted.slack_cleanup?.message).not.toContain("revoke it yourself");
     expect([...apps.deleteReceipts.values()]).toEqual([deleted.slack_cleanup]);
@@ -1587,6 +1674,7 @@ describe("Slack app service", () => {
       failed_steps: ["auth.revoke"],
       message: expect.stringContaining("the stored value is damaged"),
       bot_token_unreadable: true,
+      retrying: false,
     });
     expect([...apps.deleteReceipts.values()]).toEqual([deleted.slack_cleanup]);
     expect(
@@ -1620,6 +1708,7 @@ describe("Slack app service", () => {
       failed_steps: [],
       message: null,
       bot_token_unreadable: false,
+      retrying: false,
     });
   });
 

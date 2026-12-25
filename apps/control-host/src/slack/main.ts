@@ -175,6 +175,7 @@ import {
   wireSlackInbound,
   wireSlackOutbound,
 } from "../wiring/slack-worker.ts";
+import { slackAppCleanupStep } from "./app-cleanups.ts";
 import {
   slackChannelIntroductionStep,
   slackChannelIntroductions,
@@ -1328,6 +1329,17 @@ export async function main(
           dmOpenWait,
           ...outboxSettings,
         }),
+    );
+    // Last: no answer waits for an app being taken out of Slack.
+    await slackAppCleanupStep(
+      {
+        db,
+        secretKey,
+        apiUrl: slackApiUrlFrom(environment),
+        ...send,
+        logger,
+      },
+      { limit: settings.batchSize, deadline },
     );
     return drain;
   } finally {

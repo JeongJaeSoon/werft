@@ -59,6 +59,7 @@ const NAMED_TO_THOSE_TOLD = {
     "putGitHubPackagesToken",
     "putSkillRepositorySkillSwitch",
     "putWorkspaceSkillAttachment",
+    "recheckDeletedSlackApp",
     "retrySlackEventsUpdates",
     "updateSlackSettings",
   ],

@@ -382,7 +382,7 @@ export const slackAppSecretParamsSchema = slackAppParamsSchema
   .extend({ purpose: slackAppSecretPurposeSchema })
   .strict();
 
-/** The Slack calls a delete makes once Werft's side is closed, each once. */
+/** The Slack calls a delete makes once Werft's side is closed. */
 export const SLACK_APP_CLEANUP_STEP_VALUES = [
   "auth.revoke",
   "apps.manifest.delete",
@@ -390,10 +390,12 @@ export const SLACK_APP_CLEANUP_STEP_VALUES = [
 
 /**
  * What the Slack side of a delete came to. `failed`: the steps named did
- * not go through and are not tried again, so the app may still be in Slack;
- * the delete stands. `bot_token_unreadable`: the stored bot token did not
- * open under this server's master key, so `auth.revoke` was never sent and
- * the token may still work until it is revoked in Slack's app settings.
+ * not go through, so the app may still be in Slack; the delete stands.
+ * `retrying`: Werft tries them again on its own; false when it is done or
+ * waits for an admin, and absent in what an earlier release wrote.
+ * `bot_token_unreadable`: the stored bot token did not open under this
+ * server's master key, so `auth.revoke` was never sent and the token may
+ * still work until it is revoked in Slack's app settings.
  */
 export const slackAppCleanupSchema = z
   .object({
@@ -401,41 +403,48 @@ export const slackAppCleanupSchema = z
     failed_steps: z.array(z.enum(SLACK_APP_CLEANUP_STEP_VALUES)),
     message: z.string().nullable(),
     bot_token_unreadable: z.boolean(),
+    retrying: z.boolean().optional(),
   })
   .strict();
 
 export const deleteSlackAppResponseSchema = z
   .object({
     slack_app: slackAppSchema,
-    /** Null when the app was already deleted: nothing was tried again. */
+    /** Null when nothing was tried: it is done, or another try is due. */
     slack_cleanup: slackAppCleanupSchema.nullable(),
   })
   .strict();
 
-/**
- * The apps this console made in the workspace and still keeps: agent apps
- * and the account-link app, not ones failed, abandoned or deleted.
- */
+const madeSlackAppSchema = z
+  .object({
+    slack_app: slackAppSchema,
+    /** Null for the account-link app. */
+    agent: z
+      .object({
+        id: agentIdSchema,
+        name: z.string(),
+        slug: z.string(),
+        /** Whether the agent's bot is installed in Slack now. */
+        installed: z.boolean(),
+      })
+      .strict()
+      .nullable(),
+  })
+  .strict();
+
 export const listWorkspaceSlackAppsResponseSchema = z
   .object({
-    items: z.array(
-      z
-        .object({
-          slack_app: slackAppSchema,
-          /** Null for the account-link app. */
-          agent: z
-            .object({
-              id: agentIdSchema,
-              name: z.string(),
-              slug: z.string(),
-              /** Whether the agent's bot is installed in Slack now. */
-              installed: z.boolean(),
-            })
-            .strict()
-            .nullable(),
-        })
-        .strict(),
-    ),
+    /**
+     * The apps this console made in the workspace and still keeps: agent apps
+     * and the account-link app, not ones failed, abandoned or deleted.
+     */
+    items: z.array(madeSlackAppSchema),
+    /**
+     * Apps closed here that Werft could not take out of Slack: an admin
+     * deletes each there, then has it checked again. One Werft still tries on
+     * its own is not listed.
+     */
+    left_in_slack: z.array(madeSlackAppSchema).optional(),
   })
   .strict();
 

@@ -277,6 +277,7 @@ export * from "./sessions/ports/session-start-channels.ts";
 export * from "./titles/ports/session-title-store.ts";
 export * from "./sessions/ports/session-unit-of-work.ts";
 export * from "./settings/ports/settings-document-store.ts";
+export * from "./surface/ports/surface-app-cleanup.ts";
 export * from "./surface/ports/surface-app-store.ts";
 export * from "./surface/ports/surface-config-token-store.ts";
 export * from "./surface/ports/bound-reply-store.ts";

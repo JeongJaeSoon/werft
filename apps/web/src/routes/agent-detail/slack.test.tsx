@@ -3733,7 +3733,18 @@ describe("Slack management", () => {
     ).toBeDefined();
   });
 
-  test("tells to delete the app in Slack when Slack's cleanup failed", async () => {
+  test.each([
+    [
+      "that Werft goes on while it tries again",
+      true,
+      "Slack 앱을 삭제했습니다. Slack이 아직 답하지 않아, Slack에 남은 앱은 Werft가 이어서 삭제합니다.",
+    ],
+    [
+      "to delete the app in Slack once it does not",
+      false,
+      "Werft에서는 Slack 앱을 삭제했지만 Slack 쪽 정리에 실패했습니다. Slack 앱 관리 화면(api.slack.com/apps)에서 앱을 지워 주세요.",
+    ],
+  ])("Slack's cleanup failed: tells %s", async (_name, retrying, notice) => {
     let app: typeof APP | null = APP;
     renderAt(DETAIL, {
       ...routes(APP),
@@ -3747,6 +3758,7 @@ describe("Slack management", () => {
             failed_steps: ["apps.manifest.delete"],
             message: "Slack-side cleanup failed",
             bot_token_unreadable: false,
+            retrying,
           },
         });
       },
@@ -3760,11 +3772,7 @@ describe("Slack management", () => {
         name: "앱 삭제",
       }),
     );
-    expect(
-      await screen.findByText(
-        "Werft에서는 Slack 앱을 삭제했지만 Slack 쪽 정리에 실패했습니다. Slack 앱 관리 화면(api.slack.com/apps)에서 앱을 지워 주세요.",
-      ),
-    ).toBeDefined();
+    expect(await screen.findByText(notice)).toBeDefined();
     expect(screen.queryByText("Slack 앱을 삭제했습니다.") === null).toBe(true);
   });
 

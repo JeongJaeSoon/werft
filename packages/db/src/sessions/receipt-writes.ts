@@ -1,6 +1,7 @@
 import { parseRequestId, type RequestId } from "@werft-ai/contracts";
-import { type SQL, sql } from "drizzle-orm";
+import { eq, type SQL, sql } from "drizzle-orm";
 import type { PgInsertValue } from "drizzle-orm/pg-core";
+import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { idempotencyKeys, receipts } from "../schema.ts";
 
@@ -112,6 +113,21 @@ export function insertSystemReceiptsFrom(tx: Database, rows: SQL) {
   return tx.execute(
     sql`INSERT INTO ${receipts} (id, owner_id, operation, target_ref, status, result) ${rows}`,
   );
+}
+
+/** Adds to a written receipt's result what its work came to afterwards. */
+export async function mergeReceiptResult(
+  tx: Database,
+  receiptId: string,
+  result: Record<string, unknown>,
+): Promise<void> {
+  await tx
+    .update(receipts)
+    .set({
+      result: sql`${receipts.result} || ${JSON.stringify(result)}::jsonb`,
+      updatedAt: DB_NOW,
+    })
+    .where(eq(receipts.id, receiptId));
 }
 
 /** The insert of one idempotency key row. */

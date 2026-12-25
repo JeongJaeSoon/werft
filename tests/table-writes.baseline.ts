@@ -69,7 +69,6 @@ export const tableWritesBaseline = {
     "packages/db/src/sessions/installation-settings.ts -> push_requests": 1,
     "packages/db/src/sessions/settings-document.ts -> catalog_repositories": 3,
     "packages/db/src/sessions/settings-document.ts -> repository_configs": 1,
-    "packages/db/src/surface/slack-apps.ts -> receipts": 1,
 
     // Slack and the conversation it carries: a post or a purge writes both.
     "packages/db/src/surface/channel-introduction-turns.ts -> conversation_topics": 1,

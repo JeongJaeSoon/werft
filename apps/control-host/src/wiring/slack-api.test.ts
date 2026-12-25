@@ -156,7 +156,7 @@ describe("the stores an app is removed by", () => {
     });
 
     next = Promise.withResolvers();
-    await stores.apps.finishDelete({
+    await stores.apps.deleteApp({
       workspaceId,
       slackAppId,
       actor: null,

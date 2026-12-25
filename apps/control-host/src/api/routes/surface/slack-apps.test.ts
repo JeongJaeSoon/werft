@@ -632,6 +632,29 @@ describe("deleting a Slack app", () => {
     });
     expect(slack.state.apps.has("A0FAKE1")).toBe(false);
   });
+
+  test("only a workspace admin checks a deleted app's cleanup again", async () => {
+    const deleted = [...apps.rows.values()].find(
+      (row) => row.agentId === AGENT && row.state === "deleted",
+    );
+    if (!deleted) throw new Error("no deleted app");
+    const check = (id: string, cookie: string) =>
+      call("POST", `${deletePath(id)}/cleanup`, { cookie });
+    // The agent's admin may delete the app, and still not this.
+    expect(
+      (await check(deleted.id, cookieFor("member", { userId: AGENT_ADMIN })))
+        .status,
+    ).toBe(403);
+    expect((await check(crypto.randomUUID(), cookieFor("admin"))).status).toBe(
+      404,
+    );
+    const checked = await check(deleted.id, cookieFor("admin"));
+    expect(checked.status).toBe(200);
+    expect(deleteSlackAppResponseSchema.parse(checked.json)).toMatchObject({
+      slack_app: { id: deleted.id, state: "deleted" },
+      slack_cleanup: null,
+    });
+  });
 });
 
 describe("a Slack app's secrets", () => {

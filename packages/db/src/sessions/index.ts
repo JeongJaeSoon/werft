@@ -157,6 +157,7 @@ export {
   insertSystemReceipt,
   insertSystemReceiptsFrom,
   insertUnlinkedReceipt,
+  mergeReceiptResult,
   principalReceipt,
   requestIdOf,
   systemReceipt,

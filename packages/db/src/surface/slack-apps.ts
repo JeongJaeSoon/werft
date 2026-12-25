@@ -6,7 +6,7 @@ import {
 } from "@werft-ai/contracts";
 import {
   type DeletionRecords,
-  SecretDecryptError,
+  type MadeSurfaceApp,
   type SecretKey,
   type SecretOwner,
   type SecretSlot,
@@ -29,6 +29,7 @@ import {
   lt,
   ne,
   or,
+  type SQL,
   sql,
 } from "drizzle-orm";
 import {
@@ -45,8 +46,8 @@ import {
   agentReleases,
   agents,
   agentVersions,
-  receipts,
   secretValues,
+  slackAppCleanups,
   slackApps,
   slackInstallations,
   surfaceBindings,
@@ -61,6 +62,11 @@ import {
 } from "../secrets/index.ts";
 import { insertPrincipalReceipt } from "../sessions/index.ts";
 import { notDeleted } from "../soft-delete.ts";
+import {
+  bookSlackAppCleanup,
+  recheckSlackAppCleanup,
+  slackAppCleanupStore,
+} from "./slack-app-cleanups.ts";
 import { closeSlackApp } from "./slack-app-close.ts";
 
 type Row = typeof slackApps.$inferSelect;
@@ -435,6 +441,7 @@ export function createPostgresSlackAppStore(
   records: DeletionRecords = "disabled",
 ): SurfaceAppStore {
   return {
+    ...slackAppCleanupStore(db, key),
     async setEvents(workspaceId, slackAppId, events) {
       await db
         .update(slackApps)
@@ -957,63 +964,28 @@ export function createPostgresSlackAppStore(
       return row ? recordOf(db, row) : null;
     },
 
-    async listMade(workspaceId) {
-      if (!UUID.test(workspaceId)) return [];
-      const rows = await db
-        .select({
-          app: slackApps,
-          name: agents.name,
-          slug: agents.slug,
-          installed: sql<boolean>`exists (${db
-            .select({ one: sql`1` })
-            .from(agentIdentities)
-            .where(
-              and(
-                eq(agentIdentities.workspaceId, slackApps.workspaceId),
-                eq(agentIdentities.agentId, slackApps.agentId),
-                eq(agentIdentities.provider, "slack_bot"),
-                eq(agentIdentities.status, "active"),
-              ),
-            )})`,
-        })
-        .from(slackApps)
-        .leftJoin(
-          agents,
-          and(
-            eq(agents.workspaceId, slackApps.workspaceId),
-            eq(agents.id, slackApps.agentId),
-          ),
-        )
-        .where(
-          and(
-            eq(slackApps.workspaceId, workspaceId.toLowerCase()),
-            inArray(slackApps.kind, ["agent", "link"]),
-            inArray(slackApps.state, [...LIVE_STATES]),
-          ),
-        )
-        .orderBy(
-          sql`${slackApps.kind} = 'agent'`,
-          agents.name,
-          slackApps.createdAt,
-        );
-      const summaries = await describeSecrets(
+    listMade: (workspaceId) =>
+      madeApps(
         db,
         workspaceId,
-        rows.map((row) => appOwner(row.app)),
-      );
-      return rows.map((row) => ({
-        app: recordFrom(row.app, summaries),
-        agent:
-          row.app.agentId === null || row.name === null || row.slug === null
-            ? null
-            : {
-                id: row.app.agentId,
-                name: row.name,
-                slug: row.slug,
-                installed: row.installed,
-              },
-      }));
-    },
+        and(
+          inArray(slackApps.kind, ["agent", "link"]),
+          inArray(slackApps.state, [...LIVE_STATES]),
+        ),
+      ),
+
+    listLeftInSlack: (workspaceId) =>
+      madeApps(
+        db,
+        workspaceId,
+        inArray(
+          slackApps.id,
+          db
+            .select({ id: slackAppCleanups.slackAppId })
+            .from(slackAppCleanups)
+            .where(isNull(slackAppCleanups.nextAt)),
+        ),
+      ),
 
     linkAppClient(workspaceId) {
       if (!UUID.test(workspaceId)) return Promise.resolve(null);
@@ -1055,56 +1027,11 @@ export function createPostgresSlackAppStore(
       return row?.user ?? null;
     },
 
-    beginDelete(input) {
+    async deleteApp(input) {
       const workspaceId = input.workspaceId.toLowerCase();
-      if (!UUID.test(input.slackAppId)) {
-        return Promise.resolve({ outcome: "not_found" as const });
-      }
+      if (!UUID.test(input.slackAppId)) return { outcome: "not_found" };
       const slackAppId = input.slackAppId.toLowerCase();
-      return db.transaction(async (tx) => {
-        const [peek] = await tx
-          .select({ agentId: slackApps.agentId })
-          .from(slackApps)
-          .where(
-            and(
-              eq(slackApps.id, slackAppId),
-              eq(slackApps.workspaceId, workspaceId),
-            ),
-          );
-        if (!peek) return { outcome: "not_found" as const };
-        const refused = await actorRefusal(
-          tx,
-          workspaceId,
-          peek.agentId,
-          input.actor,
-        );
-        if (refused) return { outcome: refused };
-        const row = await lockedApp(tx, workspaceId, slackAppId);
-        if (!row) return { outcome: "not_found" as const };
-        if (row.state === "creating") {
-          return { outcome: "creating" as const, app: await recordOf(tx, row) };
-        }
-        if (row.state !== "created" && row.state !== "deleting") {
-          return { outcome: "settled" as const, app: await recordOf(tx, row) };
-        }
-        const [updated] = await tx
-          .update(slackApps)
-          .set({ state: "deleting", updatedAt: DB_NOW })
-          .where(eq(slackApps.id, row.id))
-          .returning();
-        if (!updated) throw new Error("slack_apps update returned no row");
-        return { outcome: "begun" as const, app: await recordOf(tx, updated) };
-      });
-    },
-
-    async finishDelete(input) {
-      const workspaceId = input.workspaceId.toLowerCase();
-      const slackAppId = input.slackAppId.toLowerCase();
-      const finished = await db.transaction(async (tx) => {
-        // The agents first, as an archive takes its agent: an archive
-        // revokes bindings before identities, this close the other way round,
-        // so the two must queue before either holds a row of the other's.
-        // An install's identity or binding may be another agent's.
+      const deleted = await db.transaction(async (tx) => {
         const [owner] = await tx
           .select({ agentId: slackApps.agentId, appId: slackApps.appId })
           .from(slackApps)
@@ -1114,9 +1041,21 @@ export function createPostgresSlackAppStore(
               eq(slackApps.workspaceId, workspaceId),
             ),
           );
+        if (!owner) return { outcome: "not_found" as const };
+        const refused = await actorRefusal(
+          tx,
+          workspaceId,
+          owner.agentId,
+          input.actor,
+        );
+        if (refused) return { outcome: refused };
+        // The agents first, as an archive takes its agent: an archive
+        // revokes bindings before identities, this close the other way round,
+        // so the two must queue before either holds a row of the other's.
+        // An install's identity or binding may be another agent's.
         const touched = new Set<string>();
-        if (owner?.agentId) touched.add(owner.agentId);
-        if (owner?.appId) {
+        if (owner.agentId) touched.add(owner.agentId);
+        if (owner.appId) {
           const installs = and(
             eq(slackInstallations.workspaceId, workspaceId),
             eq(slackInstallations.appId, owner.appId),
@@ -1160,13 +1099,17 @@ export function createPostgresSlackAppStore(
             ),
           )
           .for("no key update");
-        if (!row) throw new Error(`Slack app ${slackAppId} not found`);
-        // Two deletes can both begin; the one that waited here finds it done.
-        if (row.state === "deleted") {
+        if (!row) return { outcome: "not_found" as const };
+        if (row.state === "creating") {
+          return { outcome: "creating" as const, app: await recordOf(tx, row) };
+        }
+        if (
+          (row.state !== "created" && row.state !== "deleting") ||
+          row.appId === null
+        ) {
           return { outcome: "settled" as const, app: await recordOf(tx, row) };
         }
         const by = receiptBy(input.actor);
-        const closedBy = by === "operator_cli" ? null : by.userId;
         const closed = await closeSlackApp(
           tx,
           {
@@ -1174,28 +1117,24 @@ export function createPostgresSlackAppStore(
             slackAppId,
             appId: row.appId,
             agentId: row.agentId,
-            closedBy,
+            closedBy: by === "operator_cli" ? null : by.userId,
           },
           records,
         );
-        // Read before it goes: the revoke after commit needs it. One sealed
-        // under another key is dropped all the same, or the app would stay
-        // `deleting` with no way out; the receipt and the answer say so.
-        let botToken: string | null = null;
-        let botTokenUnreadable = false;
-        try {
-          botToken = await readSecretInTx(
-            tx,
-            key,
-            secretSlot(row, "slack_bot_token"),
-          );
-        } catch (error) {
-          if (!(error instanceof SecretDecryptError)) throw error;
-          botTokenUnreadable = true;
-        }
-        for (const purpose of SLACK_APP_SECRET_PURPOSE_VALUES) {
-          await deleteSecretInTx(tx, secretSlot(row, purpose));
-        }
+        await deleteSecretInTx(tx, secretSlot(row, "slack_signing_secret"));
+        await deleteSecretInTx(tx, secretSlot(row, "slack_client_secret"));
+        const receiptId = randomUUID();
+        const { tried, botTokenUnreadable } = await bookSlackAppCleanup(
+          tx,
+          key,
+          {
+            workspaceId,
+            slackAppId,
+            appId: row.appId,
+            maker: row.createdByTokenUser,
+            receiptId,
+          },
+        );
         const [updated] = await tx
           .update(slackApps)
           .set({
@@ -1208,74 +1147,177 @@ export function createPostgresSlackAppStore(
           .where(eq(slackApps.id, row.id))
           .returning();
         if (!updated) throw new Error("slack_apps update returned no row");
-        const receiptId = randomUUID();
-        await insertPrincipalReceipt(tx, by === "operator_cli" ? null : by, {
+        await writeAppReceipt(tx, row, by, {
           id: receiptId,
-          ownerId: workspaceId,
           operation: "delete_slack_app",
-          targetRef:
-            row.agentId === null
-              ? {
-                  resource: { kind: "workspace", id: workspaceId },
-                  workspace_id: workspaceId,
-                }
-              : {
-                  resource: { kind: "agent", id: row.agentId },
-                  workspace_id: workspaceId,
-                },
-          status: "succeeded",
-          // Counts and ids only: no token or secret is ever in it.
-          result: {
-            slack_app_id: row.id,
-            app_id: row.appId,
-            kind: row.kind,
-            agent_id: row.agentId,
-            closed,
-            bot_token_unreadable: botTokenUnreadable,
-            slack_cleanup: null,
-          },
-          ...(closedBy === null
-            ? {}
-            : {
-                actor: {
-                  principal: { kind: "user", id: closedBy },
-                  actor_user_id: closedBy,
-                  agent_id: null,
-                },
-              }),
+          result: { closed, bot_token_unreadable: botTokenUnreadable },
         });
         return {
+          ...tried,
           outcome: "deleted" as const,
           app: await recordOf(tx, updated),
           closed,
-          botToken,
           botTokenUnreadable,
-          receiptId,
         };
       });
       // Not waited for: the app is deleted whatever the object store does.
       if (records !== "disabled") {
         storePendingRecords(db, records).catch(() => {});
       }
-      return finished;
+      return deleted;
     },
 
-    async recordDeleteCleanup(workspaceId, receiptId, cleanup) {
-      await db
-        .update(receipts)
-        .set({
-          result: sql`jsonb_set(${receipts.result}, '{slack_cleanup}', ${JSON.stringify(cleanup)}::jsonb)`,
-          updatedAt: DB_NOW,
-        })
-        .where(
-          and(
-            eq(receipts.id, receiptId),
-            eq(receipts.ownerId, workspaceId.toLowerCase()),
-            eq(receipts.operation, "delete_slack_app"),
-          ),
+    async recheckCleanup(input) {
+      const workspaceId = input.workspaceId.toLowerCase();
+      if (!UUID.test(input.slackAppId)) return { outcome: "not_found" };
+      return db.transaction(async (tx) => {
+        const refused = await actorRefusal(tx, workspaceId, null, input.actor);
+        if (refused) return { outcome: refused };
+        const row = await lockedApp(
+          tx,
+          workspaceId,
+          input.slackAppId.toLowerCase(),
         );
+        if (!row) return { outcome: "not_found" as const };
+        const app = await recordOf(tx, row);
+        const receiptId = randomUUID();
+        const tried = await recheckSlackAppCleanup(tx, key, row.id, receiptId);
+        if (tried === null) return { outcome: "settled" as const, app };
+        await writeAppReceipt(tx, row, receiptBy(input.actor), {
+          id: receiptId,
+          operation: "recheck_slack_app_delete",
+          result: {},
+        });
+        return { outcome: "begun" as const, app, tried };
+      });
+    },
+
+    bookUnkeptApp(workspaceId, slackAppId, made) {
+      return db.transaction(async (tx) => {
+        const row = await lockedApp(tx, workspaceId, slackAppId);
+        if (!row) throw new Error(`Slack app ${slackAppId} not found`);
+        // A finish whose commit was not heard of kept it after all.
+        if (row.appId === made.appId) return null;
+        await tx
+          .update(slackApps)
+          .set({
+            state: "abandoned",
+            appId: made.appId,
+            createdByTokenUser: made.maker,
+            updatedAt: DB_NOW,
+          })
+          .where(eq(slackApps.id, row.id));
+        const { tried } = await bookSlackAppCleanup(tx, key, {
+          workspaceId,
+          slackAppId,
+          ...made,
+          receiptId: null,
+        });
+        return tried;
+      });
     },
   };
+}
+
+/** The workspace's apps `which` holds for, with the agent each was made for. */
+async function madeApps(
+  db: Database,
+  workspaceId: string,
+  which: SQL | undefined,
+): Promise<MadeSurfaceApp[]> {
+  if (!UUID.test(workspaceId)) return [];
+  const rows = await db
+    .select({
+      app: slackApps,
+      name: agents.name,
+      slug: agents.slug,
+      installed: sql<boolean>`exists (${db
+        .select({ one: sql`1` })
+        .from(agentIdentities)
+        .where(
+          and(
+            eq(agentIdentities.workspaceId, slackApps.workspaceId),
+            eq(agentIdentities.agentId, slackApps.agentId),
+            eq(agentIdentities.provider, "slack_bot"),
+            eq(agentIdentities.status, "active"),
+          ),
+        )})`,
+    })
+    .from(slackApps)
+    .leftJoin(
+      agents,
+      and(
+        eq(agents.workspaceId, slackApps.workspaceId),
+        eq(agents.id, slackApps.agentId),
+      ),
+    )
+    .where(and(eq(slackApps.workspaceId, workspaceId.toLowerCase()), which))
+    .orderBy(
+      sql`${slackApps.kind} = 'agent'`,
+      agents.name,
+      slackApps.createdAt,
+    );
+  const summaries = await describeSecrets(
+    db,
+    workspaceId,
+    rows.map((row) => appOwner(row.app)),
+  );
+  return rows.map((row) => ({
+    app: recordFrom(row.app, summaries),
+    agent:
+      row.app.agentId === null || row.name === null || row.slug === null
+        ? null
+        : {
+            id: row.app.agentId,
+            name: row.name,
+            slug: row.slug,
+            installed: row.installed,
+          },
+  }));
+}
+
+/** The receipt of a person's act on one app; never a token or secret in it. */
+async function writeAppReceipt(
+  tx: Database,
+  row: Pick<Row, "id" | "workspaceId" | "agentId" | "appId" | "kind">,
+  by: ReceiptBy,
+  receipt: {
+    id: string;
+    operation: "delete_slack_app" | "recheck_slack_app_delete";
+    result: Record<string, unknown>;
+  },
+): Promise<void> {
+  const person = by === "operator_cli" ? null : by;
+  await insertPrincipalReceipt(tx, person, {
+    id: receipt.id,
+    ownerId: row.workspaceId,
+    operation: receipt.operation,
+    targetRef: {
+      resource:
+        row.agentId === null
+          ? { kind: "workspace", id: row.workspaceId }
+          : { kind: "agent", id: row.agentId },
+      workspace_id: row.workspaceId,
+    },
+    status: "succeeded",
+    result: {
+      slack_app_id: row.id,
+      app_id: row.appId,
+      kind: row.kind,
+      agent_id: row.agentId,
+      ...receipt.result,
+      slack_cleanup: null,
+    },
+    ...(person === null
+      ? {}
+      : {
+          actor: {
+            principal: { kind: "user", id: person.userId },
+            actor_user_id: person.userId,
+            agent_id: null,
+          },
+        }),
+  });
 }
 
 /** The kind of one of the workspace's apps, for the per-app secret route. */

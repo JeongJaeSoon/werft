@@ -404,6 +404,7 @@ export const responseSchemas = {
   "DELETE /v1/workspaces/{id}/github-packages/token": githubPackagesWriteResponseSchema,
   "PUT /v1/workspaces/{id}/github-packages/allowlist": githubPackagesWriteResponseSchema,
   "DELETE /v1/workspaces/{id}/slack/apps/{app_id}": deleteSlackAppResponseSchema,
+  "POST /v1/workspaces/{id}/slack/apps/{app_id}/cleanup": deleteSlackAppResponseSchema,
   "PUT /v1/workspaces/{id}/slack/apps/{app_id}/secrets/{purpose}": putSlackSecretResponseSchema,
   "GET /v1/login-providers": listLoginProvidersResponseSchema,
   "POST /v1/login-providers": loginProviderResponseSchema,

@@ -10,8 +10,6 @@ import {
   SLACK_BINDING_MESSAGES,
   type SlackAgentWarning,
   type SlackApp,
-  type SlackAppCleanup,
-  type SlackAppCleanupStep,
   type SlackAppSettings,
   type SlackBot,
   type SlackBotRefusal,
@@ -27,6 +25,7 @@ import {
   type Caller,
   type CreatedSurfaceApp,
   delay,
+  type MadeSurfaceApp,
   NOT_FOUND,
   OUTRANKED,
   requirePermitted,
@@ -34,20 +33,24 @@ import {
   type SecretStore,
   SessionServiceError,
   type SurfaceAppActor,
+  type SurfaceAppCleanupStore,
   type SurfaceAppEvents,
   type SurfaceAppLifecycle,
   type SurfaceAppLookup,
   type SurfaceAppRecord,
 } from "@werft-ai/platform";
 import {
-  SLACK_APP_GONE_CODES,
+  createSlackAppCleanups,
+  recordCreatedSlackApp,
+} from "./slack-app-cleanup.ts";
+import {
   SlackApiError,
   type SlackBotDirectory,
   type SlackConfigApi,
   SlackRateLimitedError,
   type SlackWorkspaceBot,
 } from "./slack-config-api.ts";
-import { type SlackConfigTokens, slackLacksApp } from "./slack-config-token.ts";
+import type { SlackConfigTokens } from "./slack-config-token.ts";
 import { slackEventsUrl } from "./slack-events-finalize.ts";
 import {
   type AgentAppManifestInput,
@@ -63,16 +66,10 @@ const SLACK_INSTALL_ACTION = "binding.manage" as const;
 const WORKSPACE_ACTION = "workspace.manage" as const;
 /** Longer than the create call's timeout plus the write after it. */
 export const SLACK_APP_CREATE_STALE_MS = 60_000;
-const FINISH_ATTEMPTS = 3;
 /** A manifest check begun longer ago than this died with its process. */
 export const SLACK_MANIFEST_CHECK_STALE_MS = 10 * 60_000;
 /** The longest Retry-After a start's manifest check waits out, once. */
 const MANIFEST_RATE_WAIT_MAX_SECONDS = 120;
-const SLACK_CLEANUP_FAILED_MESSAGE =
-  "Werft closed the app, but Slack's side could not be cleaned up: delete the app in Slack's app management page (api.slack.com/apps)";
-
-const BOT_TOKEN_UNREADABLE_MESSAGE =
-  "Werft closed the app, but its bot token could not be opened on this server (the key differs, or the stored value is damaged), so it was not revoked in Slack: revoke it yourself in the app's settings (api.slack.com/apps, OAuth & Permissions), and delete the app there if it is still listed";
 
 const FORBIDDEN_WEB_ONLY = () =>
   new SessionServiceError(
@@ -206,7 +203,10 @@ export function botItems(
   return [...live, ...gone];
 }
 
-type ServiceApps = SurfaceAppLifecycle & SurfaceAppEvents & SurfaceAppLookup;
+type ServiceApps = SurfaceAppLifecycle &
+  SurfaceAppEvents &
+  SurfaceAppLookup &
+  SurfaceAppCleanupStore;
 
 export type SlackAppService = ReturnType<typeof createSlackAppService>;
 
@@ -268,6 +268,16 @@ export function createSlackAppService(deps: {
     return { apps: deps.apps, tokens: deps.tokens };
   }
 
+  function cleanups() {
+    const { apps, tokens } = ready();
+    return createSlackAppCleanups({
+      store: apps,
+      tokens,
+      api,
+      logger: deps.logger,
+    });
+  }
+
   function requireConsole(caller: Caller) {
     if (
       caller.subject.surface.kind !== "web" ||
@@ -275,6 +285,15 @@ export function createSlackAppService(deps: {
     ) {
       throw FORBIDDEN_WEB_ONLY();
     }
+  }
+
+  async function permitWorkspace(caller: Caller, workspaceId: string) {
+    if (workspaceId !== caller.ownerId) throw NOT_FOUND();
+    await requirePermitted(authorization, caller, WORKSPACE_ACTION, {
+      kind: "workspace",
+      id: workspaceId,
+    });
+    requireConsole(caller);
   }
 
   async function permitAgent(caller: Caller, agentId: string) {
@@ -444,20 +463,6 @@ export function createSlackAppService(deps: {
     );
   }
 
-  async function finish(
-    apps: Pick<SurfaceAppLifecycle, "finishCreate">,
-    input: Parameters<SurfaceAppLifecycle["finishCreate"]>[0],
-  ): Promise<SurfaceAppRecord> {
-    for (let attempt = 1; ; attempt += 1) {
-      try {
-        return await apps.finishCreate(input);
-      } catch {
-        if (attempt >= FINISH_ATTEMPTS)
-          throw answerLost("apps.manifest.create");
-      }
-    }
-  }
-
   async function create(
     workspaceId: string,
     agentId: string,
@@ -532,12 +537,13 @@ export function createSlackAppService(deps: {
       if (error instanceof SlackApiError) throw refuse(error);
       throw error;
     }
-    const record = await finish(apps, {
+    const record = await recordCreatedSlackApp(apps, cleanups(), {
       workspaceId,
       slackAppId: begun.app.id,
       created: created.app,
       tokenUserId: created.tokenUserId,
     });
+    if (record === null) throw answerLost("apps.manifest.create");
     deps.onAgentAppChanged?.(agentId);
     const warnings: SlackWarning[] =
       previousTokenUser !== null && previousTokenUser !== created.tokenUserId
@@ -711,19 +717,13 @@ export function createSlackAppService(deps: {
       caller: Caller,
       workspaceId: string,
     ): Promise<ListWorkspaceSlackAppsResponse> {
-      if (workspaceId !== caller.ownerId) throw NOT_FOUND();
-      await requirePermitted(authorization, caller, WORKSPACE_ACTION, {
-        kind: "workspace",
-        id: workspaceId,
-      });
-      requireConsole(caller);
+      await permitWorkspace(caller, workspaceId);
       const { apps } = ready();
-      const made = await apps.listMade(workspaceId);
+      const view = (made: MadeSurfaceApp[]) =>
+        made.map(({ app, agent }) => ({ slack_app: slackAppView(app), agent }));
       return {
-        items: made.map(({ app, agent }) => ({
-          slack_app: slackAppView(app),
-          agent,
-        })),
+        items: view(await apps.listMade(workspaceId)),
+        left_in_slack: view(await apps.listLeftInSlack(workspaceId)),
       };
     },
 
@@ -747,10 +747,60 @@ export function createSlackAppService(deps: {
           : { kind: "agent", id: found.agentId },
       );
       requireConsole(caller);
-      const begun = await apps.beginDelete({
+      // Werft's side closes first, whatever Slack can be reached for.
+      const finished = await apps.deleteApp({
         workspaceId,
         slackAppId,
         actor: actorOf(caller, action),
+      });
+      switch (finished.outcome) {
+        case "not_found":
+          throw NOT_FOUND();
+        case "actor_inactive":
+          throw ACTOR_INACTIVE();
+        case "outranked":
+          throw OUTRANKED();
+        case "creating":
+          throw creating(finished.app, true);
+        case "settled":
+          // Already deleted: what is left in Slack has its own tries.
+          return { slack_app: slackAppView(finished.app), slack_cleanup: null };
+      }
+      if (finished.app.agentId !== null) {
+        deps.onAgentAppChanged?.(finished.app.agentId);
+      }
+      const tried = {
+        workspaceId,
+        slackAppId: finished.slackAppId,
+        appId: finished.appId,
+        maker: finished.maker,
+        attempt: finished.attempt,
+        botToken: finished.botToken,
+      };
+      const slackCleanup = await cleanups().run(tried, {
+        botTokenUnreadable: finished.botTokenUnreadable,
+      });
+      return {
+        // Read again: the bot token goes once Slack no longer takes it.
+        slack_app: slackAppView(
+          (await apps.find(workspaceId, slackAppId)) ?? finished.app,
+        ),
+        slack_cleanup: slackCleanup,
+      };
+    },
+
+    /** An admin's try at the Slack side of a delete that stopped. */
+    async recheckDeletedApp(
+      caller: Caller,
+      workspaceId: string,
+      slackAppId: string,
+    ): Promise<DeleteSlackAppResponse> {
+      await permitWorkspace(caller, workspaceId);
+      const { apps } = ready();
+      const begun = await apps.recheckCleanup({
+        workspaceId,
+        slackAppId,
+        actor: actorOf(caller, WORKSPACE_ACTION),
       });
       switch (begun.outcome) {
         case "not_found":
@@ -759,48 +809,12 @@ export function createSlackAppService(deps: {
           throw ACTOR_INACTIVE();
         case "outranked":
           throw OUTRANKED();
-        case "creating":
-          throw creating(begun.app, true);
         case "settled":
-          // Already deleted: the Slack side was tried then, not again.
           return { slack_app: slackAppView(begun.app), slack_cleanup: null };
       }
-      const appId = begun.app.appId;
-      if (appId === null) throw new Error("deleting Slack app has no app id");
-      // Werft's side closes first, whatever Slack can be reached for.
-      const finished = await apps.finishDelete({
-        workspaceId,
-        slackAppId,
-        actor: actorOf(caller, action),
-      });
-      if (finished.outcome === "settled") {
-        // A delete that ran alongside closed it and tried Slack's side.
-        return { slack_app: slackAppView(finished.app), slack_cleanup: null };
-      }
-      if (finished.app.agentId !== null) {
-        deps.onAgentAppChanged?.(finished.app.agentId);
-      }
-      const slackCleanup = await cleanUpInSlack(workspaceId, {
-        appId,
-        maker: begun.app.createdByTokenUser,
-        botToken: finished.botToken,
-        botTokenUnreadable: finished.botTokenUnreadable,
-      });
-      try {
-        await apps.recordDeleteCleanup(
-          workspaceId,
-          finished.receiptId,
-          slackCleanup,
-        );
-      } catch (error) {
-        deps.logger?.warn("Slack app delete cleanup not recorded", {
-          slack_app_id: slackAppId,
-          error: error instanceof Error ? error.message : String(error),
-        });
-      }
       return {
-        slack_app: slackAppView(finished.app),
-        slack_cleanup: slackCleanup,
+        slack_app: slackAppView(begun.app),
+        slack_cleanup: await cleanups().run(begun.tried, { asked: true }),
       };
     },
 
@@ -1033,88 +1047,6 @@ export function createSlackAppService(deps: {
     },
   };
   return service;
-
-  /**
-   * After a delete committed: `auth.revoke` with the app's bot token, then
-   * `apps.manifest.delete`, each once. A token or app Slack no longer has
-   * counts as done. A failure is named, never tried again. A token that did
-   * not open is never sent, and its revoke is named as failed.
-   */
-  async function cleanUpInSlack(
-    workspaceId: string,
-    app: {
-      appId: string;
-      maker: string | null;
-      botToken: string | null;
-      botTokenUnreadable: boolean;
-    },
-  ): Promise<SlackAppCleanup> {
-    const { tokens } = ready();
-    const failed: SlackAppCleanupStep[] = [];
-    const note = (step: SlackAppCleanupStep, error: unknown) => {
-      failed.push(step);
-      deps.logger?.warn("Slack app delete: Slack-side cleanup failed", {
-        method: step,
-        app_id: app.appId,
-        ...(error instanceof SlackApiError
-          ? { slack_error: error.code, answered: error.answered }
-          : { error: error instanceof Error ? error.name : "unknown" }),
-      });
-    };
-    if (app.botToken !== null) {
-      const botToken = app.botToken;
-      try {
-        await api.revokeBotToken(botToken);
-      } catch (error) {
-        if (!isTokenGone(error)) note("auth.revoke", error);
-      }
-    }
-    try {
-      await tokens.withToken(workspaceId, (token) =>
-        api.deleteApp(token, app.appId),
-      );
-    } catch (error) {
-      const gone =
-        error instanceof SlackApiError &&
-        error.answered &&
-        (SLACK_APP_GONE_CODES.has(error.code) ||
-          // Slack answers delete for an app removed in its own UI with
-          // no_permission, which a foreign app gets too: export decides.
-          (error.code === "no_permission" &&
-            app.maker !== null &&
-            (await slackLacksApp(api, tokens, workspaceId, {
-              appId: app.appId,
-              maker: app.maker,
-            }).catch(() => false))));
-      if (!gone) note("apps.manifest.delete", error);
-    }
-    if (app.botTokenUnreadable) {
-      failed.unshift("auth.revoke");
-      deps.logger?.warn(
-        "Slack app delete: bot token did not open, not revoked in Slack",
-        { app_id: app.appId },
-      );
-      return {
-        outcome: "failed",
-        failed_steps: failed,
-        message: BOT_TOKEN_UNREADABLE_MESSAGE,
-        bot_token_unreadable: true,
-      };
-    }
-    return failed.length === 0
-      ? {
-          outcome: "done",
-          failed_steps: [],
-          message: null,
-          bot_token_unreadable: false,
-        }
-      : {
-          outcome: "failed",
-          failed_steps: failed,
-          message: SLACK_CLEANUP_FAILED_MESSAGE,
-          bot_token_unreadable: false,
-        };
-  }
 
   async function updateAgentAppManifest(
     workspaceId: string,

@@ -69,9 +69,11 @@ export function useSlackApp(agentId: string) {
         t(
           cleanup?.bot_token_unreadable
             ? "slack.deletedTokenUnreadable"
-            : cleanup?.outcome === "failed"
-              ? "slack.deletedCleanupFailed"
-              : "slack.deleted",
+            : cleanup?.retrying
+              ? "slack.deletedStillCleaning"
+              : cleanup?.outcome === "failed"
+                ? "slack.deletedCleanupFailed"
+                : "slack.deleted",
         ),
       );
       await refresh();
