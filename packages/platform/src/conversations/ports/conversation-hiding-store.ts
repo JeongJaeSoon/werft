@@ -179,9 +179,7 @@ export interface ConversationHidingStore {
   /** The requests that wait, oldest first. */
   requests(workspaceId: string): Promise<HideRequestRow[]>;
   /** False when it no longer waits. */
-  refuse(
-    input: Omit<HidingAct, "viewer" | "all"> & { requestId: string },
-  ): Promise<boolean>;
+  refuse(input: HidingAct & { requestId: string }): Promise<boolean>;
   toldOf(
     input: Omit<HidingReader, "all"> & { ref: HidingRef },
   ): Promise<HidingTold>;

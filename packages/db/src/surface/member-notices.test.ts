@@ -160,7 +160,7 @@ async function transfer(from: Person, to: Person) {
       workspaceId,
       fromUserId: from.id,
       toUserId: to.id,
-      fromPasswordHash: sender?.hash ?? "",
+      proof: { kind: "password", passwordHash: sender?.hash ?? "" },
       receiptId: randomUUID(),
       requestId: randomUUID(),
     }),

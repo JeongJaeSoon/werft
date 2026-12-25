@@ -72,6 +72,11 @@ import { cancelWaitsOf } from "../waits/index.ts";
 import { agentSessionStopParts, cancelPostsOf } from "./channel-stop.ts";
 import { postOfHidden } from "./hidden-threads.ts";
 import {
+  tellOfHiding,
+  tellOfRefusal,
+  tellOfRequest,
+} from "./hiding-notices.ts";
+import {
   type HidingPlace,
   placeOfRef,
   readPlace,
@@ -423,15 +428,27 @@ export function createPostgresConversationHiding(
       principal: act.principal,
       reason: REQUEST_CANCELLED_BY_HIDING,
     });
-    await settleHideRequests(tx, requestsAt(place, sessionIds), "hidden", {
-      userId: act.userId,
-      at: now,
-    });
+    const settled = await settleHideRequests(
+      tx,
+      requestsAt(place, sessionIds),
+      "hidden",
+      { userId: act.userId, at: now },
+    );
     await leaveReceipt(tx, act, "hide_conversation", sessionId, {
       hidden_id: id,
       topic_id: topicId,
       reason: why.reason,
       hidden_at: now.toISOString(),
+    });
+    await tellOfHiding(tx, {
+      hiddenId: id,
+      workspaceId: act.workspaceId,
+      hiderId: act.userId,
+      reason: why.reason,
+      place,
+      found,
+      held,
+      askers: settled.map((request) => request.requestedByUserId),
     });
     const record = await holdDeletionRecord(
       tx,
@@ -695,7 +712,9 @@ export function createPostgresConversationHiding(
       }));
     },
 
-    refuse({ requestId, ...act }) {
+    async refuse({ requestId, ...act }) {
+      const { place } = await requested(act.workspaceId, requestId);
+      if (place === null) return false;
       return db.transaction(async (tx) => {
         const [refused] = await settleHideRequests(
           tx,
@@ -709,6 +728,16 @@ export function createPostgresConversationHiding(
           hide_request_id: requestId,
           requested_by: refused.requestedByUserId,
         });
+        await tellOfRefusal(
+          tx,
+          {
+            id: requestId,
+            workspaceId: act.workspaceId,
+            askerId: refused.requestedByUserId,
+          },
+          place,
+          await sessionsOfPlace(tx, place, act.viewer),
+        );
         return true;
       });
     },
@@ -758,15 +787,27 @@ export function createPostgresHideAsks(db: Database): ConversationHideAsks {
       ) {
         return null;
       }
-      await insertHideRequest(db, {
-        id: requestId,
-        workspaceId,
-        sessionId: own.sessionId,
-        topicId: own.topicId,
-        userId,
-        reason,
+      return db.transaction(async (tx) => {
+        await insertHideRequest(tx, {
+          id: requestId,
+          workspaceId,
+          sessionId: own.sessionId,
+          topicId: own.topicId,
+          userId,
+          reason,
+        });
+        const waiting = await askedAt(tx, own, userId);
+        // Not of one that waited before.
+        if (waiting?.id === requestId) {
+          await tellOfRequest(tx, {
+            id: requestId,
+            workspaceId,
+            askerId: userId,
+            reason,
+          });
+        }
+        return waiting;
       });
-      return askedAt(db, own, userId);
     },
 
     async withdraw({ workspaceId, userId, requestId }) {

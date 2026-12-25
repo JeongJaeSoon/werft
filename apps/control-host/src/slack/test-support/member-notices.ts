@@ -138,7 +138,7 @@ export function memberNoticeWorld() {
           workspaceId,
           fromUserId: from.id,
           toUserId: to.id,
-          fromPasswordHash: "argon2id$placeholder",
+          proof: { kind: "password", passwordHash: "argon2id$placeholder" },
           receiptId: randomUUID(),
           requestId: randomUUID(),
         }),

@@ -403,6 +403,31 @@ const NOTICES = [
     who: "slackSystem.notices.given.who",
     where: "slackSystem.notices.given.where",
   },
+  {
+    what: "slackSystem.notices.hidden",
+    who: "slackSystem.notices.hidden.who",
+    where: "slackSystem.notices.hidden.where",
+  },
+  {
+    what: "slackSystem.notices.hiddenYours",
+    who: "slackSystem.notices.hiddenYours.who",
+    where: "slackSystem.notices.hiddenYours.where",
+  },
+  {
+    what: "slackSystem.notices.hideDone",
+    who: "slackSystem.notices.hideDone.who",
+    where: "slackSystem.notices.hideDone.where",
+  },
+  {
+    what: "slackSystem.notices.hideRefused",
+    who: "slackSystem.notices.hideRefused.who",
+    where: "slackSystem.notices.hideRefused.where",
+  },
+  {
+    what: "slackSystem.notices.hideAsked",
+    who: "slackSystem.notices.hideAsked.who",
+    where: "slackSystem.notices.hideAsked.where",
+  },
 ] as const satisfies readonly Record<"what" | "who" | "where", MessageKey>[];
 
 function Notices() {

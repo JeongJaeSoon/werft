@@ -1,4 +1,8 @@
-import type { UserLocale } from "@werft-ai/contracts";
+import type {
+  ConversationHideReason,
+  HiddenConversationReason,
+  UserLocale,
+} from "@werft-ai/contracts";
 
 /**
  * What the workspace's own Slack app tells one person in a direct message.
@@ -15,8 +19,41 @@ export type MemberNotice =
       kind: "primary_owner_given";
       facts: { to_name: string; by: "self" | "operator" };
     }
+  /** To the primary owner. No `requester_name`: no person asked for the work. */
+  | {
+      kind: "conversation_hidden";
+      facts: NoticedConversation & {
+        hidden_id: string;
+        hider_name: string;
+        requester_name: string | null;
+        reason: HiddenConversationReason;
+      };
+    }
+  /**
+   * To who spoke in a conversation an admin hid, `done` if they had asked
+   * for it; `restored_by` is who can bring it back.
+   */
+  | {
+      kind: "conversation_hidden_yours" | "conversation_hide_done";
+      facts: NoticedConversation & { restored_by: "admin" | "primary_owner" };
+    }
+  /** To who asked for one to be hidden, which stays as it was. */
+  | { kind: "conversation_hide_refused"; facts: NoticedConversation }
+  /** To the admins; nothing in it tells which conversation. */
+  | {
+      kind: "conversation_hide_asked";
+      facts: { requester_name: string; reason: ConversationHideReason | null };
+    }
   /** An admin's own trial, from the settings screen. */
   | { kind: "test"; facts: Record<string, never> };
+
+/** A conversation by nothing that was said in it, its title included. */
+export type NoticedConversation = {
+  agent_name: string;
+  place: "dm" | "thread" | "web";
+  /** The start of a session's id, as the console shows it. */
+  short_id: string;
+};
 
 /**
  * One notice to one person. `sourceKey` names what happened: with the kind

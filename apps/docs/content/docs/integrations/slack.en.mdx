@@ -80,10 +80,16 @@ This app does not read the channel list, channel messages, DMs, email addresses 
 | An admin revoked a personal API key | The key's owner | The bar at the top (14 days), **My account › Personal API keys** |
 | Became the primary owner | The person who received it | The bar at the top (14 days) |
 | Transferred the primary owner role | The person who gave it, or the previous primary owner when the server's operator changed it | **Audit log** |
+| An admin [hid a conversation](/integrations/slack-data#대화를-숨기거나-삭제하면) | The primary owner, unless they hid it themselves | **Sessions > Hidden conversations** |
+| An admin hid a conversation you spoke in | Who spoke in it | The screen at the conversation's address |
+| A conversation asked to be hidden was hidden | The person who asked | The screen at the conversation's address |
+| A conversation asked to be hidden stays visible | The person who asked | The conversation is still there |
+| Someone asked to hide a conversation | Every admin but the one who asked | **Sessions > Hidden conversations** |
 
 - These are security notices, so members cannot turn them off. Revoking your own key sends none.
+- A notice of a hidden conversation has the agent's name, whether it was a thread or a DM, and the first 8 characters of the session ID. It never has the conversation's title or text, or the channel's name. The notice an admin gets of a request has only who asked and the reason they chose. Bringing a conversation back or deleting it sends none.
 - They go only to active members who linked their Slack account. Werft never guesses a person from a matching email. Others see them in the console only, and linking later does not bring past notices by DM.
-- A notice names the key at most. It never contains the key's value or the reason it was revoked.
+- A notice of a revoked key names the key at most. It never contains the key's value or the reason it was revoked.
 - A notice Slack may or may not have received is not sent again, so nobody gets it twice. The same facts stay in the console.
 
 ### When it is disconnected, or no longer wanted
