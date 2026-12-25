@@ -109,7 +109,10 @@ const answered = {
   ...detail,
   effective_behavior: { applied: null, draft: null },
   unavailable_security_levels: [
-    { level: "highest", reason: "isolation_level_unavailable" },
+    {
+      level: "highest" as const,
+      reason: "isolation_level_unavailable" as const,
+    },
   ],
 };
 
