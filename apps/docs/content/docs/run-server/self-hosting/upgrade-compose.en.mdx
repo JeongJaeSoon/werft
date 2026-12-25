@@ -163,7 +163,7 @@ From this release, changing an agent's responsible team cuts the connections, se
 
 `PUT /v1/agents/{id}/managing-team` without `keep` cuts everything. A console tab opened before the upgrade does not send it either, so reload it before changing a responsible team.
 
-The migration `0723_agent_team_periods` waits up to 30 seconds for locks on `agents`, `member_teams` and `routines`. Past that it fails without changing anything; run it again.
+The migration `agent_team_periods` waits up to 30 seconds for locks on `agents`, `member_teams` and `routines`. Past that it fails without changing anything; run it again.
 
 Before rolling back to an earlier release, change the reason on the routines this rule paused to one that release knows. Otherwise it cannot read that agent's routines. While you are rolled back, the rules of this release do not apply. Changes of the responsible team are still recorded in the meantime and carry on when you upgrade again.
 

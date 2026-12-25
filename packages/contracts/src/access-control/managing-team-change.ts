@@ -1,9 +1,7 @@
 import { z } from "zod";
 
 import { timestampSchema, userIdSchema } from "../shared/index.ts";
-
-// teams.ts's own shape: it takes `managingTeamKeepSchema` from here.
-const teamIdSchema = z.uuid();
+import { teamIdSchema } from "./teams.ts";
 
 /** The HTTP methods as the registration named them; null for reads alone. */
 const methodsSchema = z.array(z.string()).nullable();
@@ -77,10 +75,6 @@ export const agentOwnConnectionsSchema = z
   .strict();
 export type AgentOwnConnections = z.infer<typeof agentOwnConnectionsSchema>;
 
-export const previewManagingTeamChangeQuerySchema = z
-  .object({ team_id: teamIdSchema })
-  .strict();
-
 const namedTeamSchema = z
   .object({ team_id: teamIdSchema, name: z.string() })
   .strict();
@@ -142,25 +136,6 @@ export type ManagingTeamChangePreview = z.infer<
   typeof managingTeamChangePreviewSchema
 >;
 
-const kept = <T extends z.ZodType>(id: T) => z.array(id).optional();
-
-/**
- * What goes over with the agent. Anything not named here is cut, a list left
- * out cutting all of its kind. An id that is no longer there is passed over.
- */
-export const managingTeamKeepSchema = z
-  .object({
-    secret_ids: kept(z.uuid()),
-    address_ids: kept(z.uuid()),
-    mcp_server_ids: kept(z.uuid()),
-    repository_ids: kept(z.string().min(1)),
-    admin_user_ids: kept(userIdSchema),
-    admin_team_ids: kept(teamIdSchema),
-    api_key_ids: kept(z.uuid()),
-  })
-  .strict();
-export type ManagingTeamKeep = z.infer<typeof managingTeamKeepSchema>;
-
 /** A part of the review that is gone through on its own. */
 export const MANAGING_TEAM_REVIEW_PARTS = [
   "connections",
@@ -201,15 +176,4 @@ export const getManagingTeamReviewResponseSchema = z
   .strict();
 export type GetManagingTeamReviewResponse = z.infer<
   typeof getManagingTeamReviewResponseSchema
->;
-
-export const reviewManagingTeamChangeRequestSchema = z
-  .object({
-    part: managingTeamReviewPartSchema,
-    /** The `changed_at` that was shown; a later change is reviewed anew. */
-    changed_at: timestampSchema,
-  })
-  .strict();
-export type ReviewManagingTeamChangeRequest = z.infer<
-  typeof reviewManagingTeamChangeRequestSchema
 >;
