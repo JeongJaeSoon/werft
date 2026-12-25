@@ -409,6 +409,8 @@ helm -n werft history werft
 helm -n werft rollback werft <revision> --wait --timeout 10m
 ```
 
+`<revision>`에는 `helm history`에서 `APP VERSION`이 되돌아갈 판(예: `v0.6.18`)이고 `STATUS`가 `superseded`인 revision 가운데 마지막 것을 넣는다. 바로 앞의 revision을 고르지 않는다. 위 단계대로 올리면 egress proxy, 제어 영역, worker를 차례로 바꾸며 새 판의 revision이 셋 생기고, 바로 앞의 것은 제어 영역이 이미 새 판이라 그리로 돌아가도 되돌려지지 않는다. `3`단계의 `upgrade-check.ts`도 이 revision의 값으로 실행한다.
+
 롤백은 migrate hook을 실행하지 않으며 DB는 새 schema에 남는다. [실행 전 게이트](/run-server/self-hosting/upgrade-compose#실행-전-게이트)의 롤백 하한과 `3`단계의 직접 `upgrade-check.ts` 결과를 확인한 뒤에만 되돌린다. 에이전트가 다른 채널을 한 번이라도 읽은 뒤(대화든 둘러보기든)에는 `v0.6.18`보다 앞선 판으로 되돌리지 않는다. 롤포워드가 우선이다.
 
 ## 옛 worker 이미지 지우기

@@ -21,7 +21,7 @@ outcome: "게시 chart로 운영 서버를 설치한다"
 | S3 호환 object store | versioning·Object Lock·SSE-S3(`AES256`)가 켜진 bucket 하나 |
 | 외부 네트워크 | `ghcr.io`에서 chart와 이미지 무로그인 pull |
 
-NetworkPolicy를 강제하지 않는 CNI에서는 worker 격리가 적용되지 않는다. 기본 보호 모드 `locked`는 위 bucket 설정을 요구하며, 맞지 않으면 api가 기동을 거부한다. AWS 외 endpoint를 쓸 때는 `config.aws.endpointUrl`과 credential allowlist를 함께 맞추고 [checkpoint bucket 준비](/run-server/self-hosting/prepare-storage#2-checkpoint-bucket-준비)와 [workspace 저장소 계약](/run-server/self-hosting/reference/storage)을 확인한다. chart와 이미지 선택 기준은 [배포 패키지 계약](/run-server/self-hosting/reference/packages)에 있다.
+NetworkPolicy를 강제하지 않는 CNI에서는 worker 격리가 적용되지 않는다. 기본 보호 모드 `locked`는 위 bucket 설정을 요구하며, 맞지 않으면 api가 기동을 거부한다. AWS 외 endpoint를 쓸 때는 `config.aws.endpointUrl`을 맞추고 [checkpoint bucket 준비](/run-server/self-hosting/prepare-storage#2-checkpoint-bucket-준비)와 [workspace 저장소 계약](/run-server/self-hosting/reference/storage)을 확인한다. chart와 이미지 선택 기준은 [배포 패키지 계약](/run-server/self-hosting/reference/packages)에 있다.
 
 chart는 PostgreSQL, object store, Secret, Git 서버를 만들지 않으며, worker Pod도 미리 만들지 않고 scheduler가 세션마다 생성한다. 게시 이미지는 `linux/amd64`·`linux/arm64` 멀티아키텍처 index이며, 설정 문서의 저장소 URL은 worker가 egress proxy로 닿을 수 있어야 한다(kind 시험 Git 서버는 운영용이 아니다). 운영 데이터가 없는 시험 클러스터라면 [chart 시험용 DB와 object store](/run-server/self-hosting/try-locally#3-chart-시험용-db와-object-store)로 시험용 DB와 object store를 함께 세울 수 있다.
 

@@ -21,7 +21,7 @@ outcome: "公開 chart で運用サーバーを設置します"
 | S3 互換 object store | versioning・Object Lock・SSE-S3（`AES256`）が有効な bucket |
 | 外部ネットワーク | `ghcr.io` から chart とイメージをログイン不要で pull 可能 |
 
-NetworkPolicy を強制しない CNI では worker の隔離が働きません。既定の保護モード `locked` は上記の bucket 設定を要求し、満たさない場合 api は起動を拒否します。AWS 以外の endpoint を使う場合は `config.aws.endpointUrl` と credential allowlist を併せて設定し、[checkpoint bucket の準備](/run-server/self-hosting/prepare-storage#2-checkpoint-bucket-준비)と [ストレージと上限](/run-server/self-hosting/reference/storage)を確認します。chart とイメージの選定基準は [配布パッケージ契約](/run-server/self-hosting/reference/packages)にあります。
+NetworkPolicy を強制しない CNI では worker の隔離が働きません。既定の保護モード `locked` は上記の bucket 設定を要求し、満たさない場合 api は起動を拒否します。AWS 以外の endpoint を使う場合は `config.aws.endpointUrl` を設定し、[checkpoint bucket の準備](/run-server/self-hosting/prepare-storage#2-checkpoint-bucket-준비)と [ストレージと上限](/run-server/self-hosting/reference/storage)を確認します。chart とイメージの選定基準は [配布パッケージ契約](/run-server/self-hosting/reference/packages)にあります。
 
 chart は PostgreSQL・object store・Secret・Git サーバーを作成せず、worker Pod も事前作成しません（scheduler がセッションごとに作成します）。公開イメージは `linux/amd64`・`linux/arm64` のマルチアーキテクチャ index であり、設定文書のリポジトリ URL は worker が egress proxy 経由で到達できる必要があります（kind 試験用 Git サーバーは運用向けではありません）。運用データのない試験クラスタでは [chart 試験用の DB と object store](/run-server/self-hosting/try-locally#3-chart-시험용-db와-object-store) を使って試験用 DB と object store をまとめて構築できます。
 
