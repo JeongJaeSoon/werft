@@ -834,6 +834,7 @@ const slackJudgments = createJudgmentReviewService({
 const hiding = createConversationHidingService({
   authorization,
   store: createPostgresConversationHiding(db, deletionRecords),
+  channels: slackStartChannels,
 });
 const conversationConsole = conversationConsoleRoutes({
   db,

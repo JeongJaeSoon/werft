@@ -53,6 +53,7 @@ import {
   budgetZeroRefusal,
   useBudgetZeroOnSession,
 } from "../components/budget-zero.tsx";
+import { hideRequestsQuery } from "../components/hidden-conversation.tsx";
 import {
   CursorListFailure,
   type GoToPage,
@@ -246,14 +247,15 @@ export function sessionSearch(search: Record<string, unknown>): SessionSearch {
 
 /**
  * The sessions page's tabs: every session, each status, and last, for those
- * who may list them, the sessions the cleanup deletes, on a screen of its own.
+ * who may list them, the sessions the cleanup deletes and the conversations
+ * hidden, each on a screen of its own.
  */
 export function SessionTabs({
   value,
   counts,
   onPick,
 }: {
-  readonly value: SessionFilter | "all" | "cleanups";
+  readonly value: SessionFilter | "all" | "cleanups" | "hidden";
   readonly counts: CountSessionsResponse | undefined;
   /** A status picked, or null for every session. */
   readonly onPick: (status: SessionFilter | null) => void;
@@ -261,6 +263,10 @@ export function SessionTabs({
   const { t } = useI18n();
   const navigate = useNavigate();
   const cleanups = useHasPermission("session.admin_list");
+  const { client } = useWerft();
+  const hides = useHasPermission("conversation.hide");
+  const requests = useQuery({ ...hideRequestsQuery(client), enabled: hides });
+  const waiting = requests.data?.length || undefined;
   const row = useRef<HTMLDivElement>(null);
   const counted = Boolean(counts);
   // A phone's row is wider than the page, and its last tab is a screen of its
@@ -276,11 +282,11 @@ export function SessionTabs({
   return (
     <Tabs
       value={value}
-      // The arrows only move between the tabs: the last one is another screen.
+      // The arrows only move between the tabs: the last ones are other screens.
       activationMode="manual"
       onValueChange={(next) =>
-        next === "cleanups"
-          ? void navigate({ to: "/sessions/cleanups" })
+        next === "cleanups" || next === "hidden"
+          ? void navigate({ to: `/sessions/${next}` })
           : onPick(filterNamed(next) ?? null)
       }
     >
@@ -317,6 +323,21 @@ export function SessionTabs({
         {cleanups ? (
           <TabsTrigger value="cleanups" className={trigger}>
             {t("sessionCleanups.nav")}
+          </TabsTrigger>
+        ) : null}
+        {hides ? (
+          <TabsTrigger
+            value="hidden"
+            count={waiting}
+            countTone="attention"
+            countLabel={
+              waiting
+                ? t("hiddenConversations.waiting", { count: waiting })
+                : undefined
+            }
+            className={trigger}
+          >
+            {t("hiddenConversations.nav")}
           </TabsTrigger>
         ) : null}
       </TabsList>

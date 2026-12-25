@@ -1,15 +1,16 @@
-import type {
-  ConversationDeleteReason,
-  ConversationHidingResponse,
-  HiddenConversationView,
-  HideConversationRequest,
-  HidingConversationView,
-  ListConversationHideRequestsResponse,
-  ListHiddenConversationsQuery,
-  ListHiddenConversationsResponse,
-  PreviewConversationHidingResponse,
-  RequestConversationHidingRequest,
-  RequestConversationHidingResponse,
+import {
+  type ConversationDeleteReason,
+  type ConversationHidingResponse,
+  type HiddenConversationView,
+  type HideConversationRequest,
+  type HidingConversationView,
+  type ListConversationHideRequestsResponse,
+  type ListHiddenConversationsQuery,
+  type ListHiddenConversationsResponse,
+  type PreviewConversationHidingResponse,
+  type RequestConversationHidingRequest,
+  type RequestConversationHidingResponse,
+  slackMessageUrl,
 } from "@werft-ai/contracts";
 import {
   type AuthorizationPolicy,
@@ -23,7 +24,11 @@ import type {
   ReauthProof,
   ReauthRefusal,
 } from "../access-control/ports/reauth-proof.ts";
-import { viewerFor } from "../sessions/index.ts";
+import {
+  type SessionStartChannels,
+  startChannelReads,
+  viewerFor,
+} from "../sessions/index.ts";
 import type {
   ConversationHidingStore,
   HiddenChange,
@@ -59,14 +64,18 @@ export function hidingRefOf(pasted: string): HidingRef | null {
 }
 
 const conversationView = (
-  found: HidingConversation,
+  { place, ...found }: HidingConversation,
+  channelName: string | null,
 ): HidingConversationView => ({
   session_id: found.sessionId as HidingConversationView["session_id"],
   topic_id: found.topicId,
   place: {
-    kind: found.place.kind,
-    channel_id: found.place.channelId,
-    thread_ts: found.place.threadTs,
+    kind: place.kind,
+    channel_name: channelName,
+    thread_url:
+      place.channelId && place.threadTs
+        ? slackMessageUrl(place.channelId, place.threadTs)
+        : null,
   },
   title: found.title,
   agent_id: found.agentId as HidingConversationView["agent_id"],
@@ -90,6 +99,7 @@ const conversationView = (
 function hiddenView(
   row: HiddenConversationRow,
   { all }: Pick<HidingReader, "all">,
+  conversation: HidingConversationView | null,
 ): HiddenConversationView {
   return {
     id: row.id,
@@ -102,8 +112,8 @@ function hiddenView(
     delete_after: row.deleteAfter?.toISOString() ?? null,
     deleted_at: row.deletedAt?.toISOString() ?? null,
     name_id: row.nameId,
-    restorable: row.state === "hidden" && (all || row.conversation !== null),
-    conversation: row.conversation && conversationView(row.conversation),
+    restorable: row.state === "hidden" && (all || conversation !== null),
+    conversation,
   };
 }
 
@@ -142,10 +152,46 @@ function settled(change: HiddenChange): void {
 export function createConversationHidingService(deps: {
   authorization: AuthorizationPolicy;
   store: ConversationHidingStore;
+  /** Names a conversation's channel; absent, it has no name. */
+  channels?: SessionStartChannels;
   newId?: () => string;
 }) {
   const { authorization, store } = deps;
   const newId = deps.newId ?? (() => crypto.randomUUID());
+  const { startChannelsOf } = startChannelReads(deps.channels);
+
+  /** Each as the caller is shown it. */
+  async function viewsOf(
+    caller: Caller,
+    found: readonly (HidingConversation | null)[],
+  ): Promise<(HidingConversationView | null)[]> {
+    const channels = await startChannelsOf(
+      caller,
+      found.map((one) =>
+        one?.agentId && one.place.channelId
+          ? { agentId: one.agentId, channelId: one.place.channelId }
+          : null,
+      ),
+    );
+    return found.map(
+      (one, index) =>
+        one && conversationView(one, channels[index]?.name ?? null),
+    );
+  }
+
+  async function rowViewsOf(
+    caller: Caller,
+    reader: HidingReader,
+    rows: readonly HiddenConversationRow[],
+  ): Promise<HiddenConversationView[]> {
+    const views = await viewsOf(
+      caller,
+      rows.map((row) => row.conversation),
+    );
+    return rows.map((row, index) =>
+      hiddenView(row, reader, views[index] ?? null),
+    );
+  }
 
   /** The signed-in person asking, once the policy lets them. */
   async function person(
@@ -183,12 +229,14 @@ export function createConversationHidingService(deps: {
   });
 
   async function get(
+    caller: Caller,
     reader: HidingReader,
     hiddenId: string,
   ): Promise<HiddenConversationView> {
     const row = await store.find({ ...reader, hiddenId });
-    if (row === null) throw NOT_FOUND();
-    return hiddenView(row, reader);
+    const [view] = row ? await rowViewsOf(caller, reader, [row]) : [];
+    if (view === undefined) throw NOT_FOUND();
+    return view;
   }
 
   return {
@@ -200,13 +248,13 @@ export function createConversationHidingService(deps: {
       const ref = hidingRefOf(conversation);
       const found = ref && (await store.preview({ ...reader, ref }));
       if (found === null || found.outcome === "not_found") throw NOT_FOUND();
-      return found.outcome === "hidden"
-        ? { state: "hidden", hidden_id: found.hiddenId }
-        : {
-            state: "shown",
-            conversation:
-              found.conversation && conversationView(found.conversation),
-          };
+      if (found.outcome === "hidden") {
+        return { state: "hidden", hidden_id: found.hiddenId };
+      }
+      const [conversationShown = null] = await viewsOf(caller, [
+        found.conversation,
+      ]);
+      return { state: "shown", conversation: conversationShown };
     },
 
     async hide(
@@ -226,7 +274,7 @@ export function createConversationHidingService(deps: {
       const hidden = await store.hide(what);
       if (hidden.outcome === "not_found") throw NOT_FOUND();
       if (hidden.outcome === "already_hidden") throw ALREADY_HIDDEN();
-      return get(by, hidden.hiddenId);
+      return get(caller, by, hidden.hiddenId);
     },
 
     async list(
@@ -236,7 +284,7 @@ export function createConversationHidingService(deps: {
       const reader = await admin(caller);
       const page = await store.list({ ...reader, cursor, limit });
       return {
-        items: page.items.map((row) => hiddenView(row, reader)),
+        items: await rowViewsOf(caller, reader, page.items),
         next_cursor: page.nextCursor,
       };
     },
@@ -245,7 +293,7 @@ export function createConversationHidingService(deps: {
       caller: Caller,
       hiddenId: string,
     ): Promise<HiddenConversationView> {
-      return get(await admin(caller), hiddenId);
+      return get(caller, await admin(caller), hiddenId);
     },
 
     async restore(caller: Caller, hiddenId: string): Promise<void> {

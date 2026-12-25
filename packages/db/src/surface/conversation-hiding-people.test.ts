@@ -17,6 +17,7 @@ import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { joinFixtureTeam } from "../testing/fixture-team.ts";
 import {
+  HIDING_CHANNEL,
   type HidingWorld,
   hidingDm,
   hidingThread,
@@ -126,6 +127,30 @@ describe("the permission table", () => {
     const { sessionId } = await hidingDm(db, world);
     expect(await may(await PEOPLE[who](), sessionId)).toEqual([...expected]);
   });
+});
+
+test("a conversation is placed by its thread, and its channel named only to who may know the name", async () => {
+  const { sessionId } = await newThread();
+  const named = createConversationHidingService({
+    authorization,
+    store: createPostgresConversationHiding(db, "disabled"),
+    channels: {
+      named: async ({ viewerUserId }) => ({
+        name: viewerUserId === idOf(world.admin) ? "support" : null,
+        is_private: true,
+      }),
+      botName: async () => null,
+    },
+  });
+  const place = async (caller: Caller) => {
+    const found = await named.preview(caller, sessionId);
+    return found.state === "shown" ? found.conversation?.place : null;
+  };
+  const thread_url = `https://slack.com/archives/${HIDING_CHANNEL}/p${1700010000 + threads}0`;
+  expect([await place(world.admin), await place(world.primaryOwner)]).toEqual([
+    { kind: "channel", channel_name: "support", thread_url },
+    { kind: "channel", channel_name: null, thread_url },
+  ]);
 });
 
 describe("a session of a hidden conversation", () => {

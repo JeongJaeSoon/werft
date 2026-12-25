@@ -58,9 +58,10 @@ export const isAccountPath = (pathname: string): boolean =>
 
 /**
  * A session's own address, with its id, also with the trailing slash the
- * router allows. The cleanups list beside the sessions is not one.
+ * router allows. The lists beside the sessions are not one.
  */
-export const SESSION_PATH = /^\/sessions\/(?!cleanups\/?$)([^/]+)\/?$/;
+export const SESSION_PATH =
+  /^\/sessions\/(?!(?:cleanups|hidden)\/?$)([^/]+)\/?$/;
 const AGENT_PATH = /^\/dm\/([^/]+)/;
 
 // What waits on a person, then what runs, then the rest in the list's order.

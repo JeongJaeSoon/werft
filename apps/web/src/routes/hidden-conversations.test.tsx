@@ -1,0 +1,638 @@
+import { beforeEach, describe, expect, test } from "bun:test";
+import type {
+  AuthMeResponse,
+  HiddenConversationView,
+  HidingConversationView,
+  ListConversationHideRequestsResponse,
+} from "@werft-ai/contracts";
+import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { agentListItem, agentServer } from "../test-support/fake-agents.ts";
+import {
+  apiError,
+  json,
+  me,
+  memberPage,
+  USER_ID,
+} from "../test-support/fake-api.ts";
+import { appHarness } from "../test-support/render-app.tsx";
+
+const { cleanup, renderAt, screen, waitFor, within } = await appHarness();
+
+const PAGE = "/sessions/hidden";
+const LIST = "/v1/admin/hidden-conversations";
+const REQUESTS = "/v1/admin/conversation-hide-requests";
+const PREVIEW = "GET /v1/admin/conversation-hiding-preview";
+const METHODS = "GET /v1/auth/me/login-methods";
+const REAUTH = "POST /v1/auth/me/reauth/start";
+const CALLBACK = "POST /v1/auth/oidc/callback";
+const PROVIDER = crypto.randomUUID();
+const FLOW_KEY = "ap.conversationDeletion";
+const AT = "2026-12-10T03:00:00.000Z";
+const LATER = "2099-01-02T03:00:00.000Z";
+
+const AGENT = agentListItem({ name: "배포 지기" });
+const PEOPLE = {
+  junu: { id: crypto.randomUUID(), name: "이준우" },
+  minseo: { id: crypto.randomUUID(), name: "최민서" },
+};
+
+type Routes = Parameters<typeof renderAt>[1];
+type HideRequest = ListConversationHideRequestsResponse["items"][number];
+
+const who = (
+  ...more: AuthMeResponse["permissions"]
+): Record<string, () => Response> => ({
+  "GET /v1/auth/me": () =>
+    json(200, {
+      ...me(),
+      permissions: [...me().permissions, "session.admin_list", ...more],
+    }),
+});
+const ADMIN = who("conversation.hide");
+const PRIMARY = who("conversation.hide", "conversation.delete");
+
+const conversationOf = (
+  fields: Partial<HidingConversationView> = {},
+): HidingConversationView => {
+  const id = crypto.randomUUID() as HidingConversationView["sessions"][0]["id"];
+  return {
+    session_id: id,
+    topic_id: null,
+    place: {
+      kind: "channel",
+      channel_name: "support",
+      thread_url: "https://slack.com/archives/C0SUPPORT/p1700010000000100",
+    },
+    title: null,
+    agent_id: AGENT.id,
+    requested_by_user_id: PEOPLE.junu
+      .id as HidingConversationView["requested_by_user_id"],
+    last_at: AT,
+    sessions: [
+      {
+        id,
+        relation: "own",
+        title: null,
+        status: "idle",
+        agent_id: AGENT.id,
+        requested_by_user_id: null,
+        waiting_count: 0,
+      },
+    ],
+    in_channel_summary: false,
+    memory_file_count: 0,
+    pull_request_urls: [],
+    ...fields,
+  };
+};
+
+const copyOf = (title: string): HidingConversationView["sessions"][0] => ({
+  id: crypto.randomUUID() as HidingConversationView["sessions"][0]["id"],
+  relation: "copy",
+  title,
+  status: "running",
+  agent_id: AGENT.id,
+  requested_by_user_id: PEOPLE.minseo
+    .id as HidingConversationView["requested_by_user_id"],
+  waiting_count: 1,
+});
+
+const rowOf = (
+  fields: Partial<HiddenConversationView> = {},
+): HiddenConversationView => {
+  const conversation =
+    fields.conversation === undefined ? conversationOf() : fields.conversation;
+  return {
+    id: crypto.randomUUID(),
+    state: "hidden",
+    reason: "mistake",
+    hidden_at: AT,
+    hidden_by_user_id: USER_ID as HiddenConversationView["hidden_by_user_id"],
+    delete_reason: null,
+    delete_after: null,
+    deleted_at: null,
+    name_id: conversation?.session_id ?? crypto.randomUUID(),
+    restorable: conversation !== null,
+    conversation,
+    ...fields,
+  };
+};
+
+const requestOf = (
+  { id }: { id: string },
+  reason: HideRequest["reason"],
+): HideRequest => ({
+  id: crypto.randomUUID(),
+  requested_by_user_id: id as HideRequest["requested_by_user_id"],
+  requested_at: AT,
+  reason,
+});
+
+/** The hidden conversations and the requests as they stand, and who is named in them. */
+const server = (
+  self: Routes,
+  rows: () => HiddenConversationView[],
+  requests: () => HideRequest[] = () => [],
+): Routes => ({
+  ...agentServer([AGENT]),
+  ...self,
+  "GET /v1/members": () =>
+    json(
+      200,
+      memberPage({
+        items: [
+          { id: USER_ID, name: "정서윤" },
+          PEOPLE.junu,
+          PEOPLE.minseo,
+        ].map(({ id, name }) => ({
+          user_id: id,
+          email: `${id}@example.com`,
+          display_name: name,
+          role: "member" as const,
+          disabled_at: null,
+          created_at: AT,
+        })),
+        next_cursor: null,
+      }),
+    ),
+  [`GET ${LIST}`]: () => json(200, { items: rows(), next_cursor: null }),
+  [`GET ${REQUESTS}`]: () => json(200, { items: requests() }),
+});
+
+const sent = ({ api }: ReturnType<typeof renderAt>) =>
+  api.calls
+    .filter(({ method }) => method !== "GET")
+    .map(({ method, path, body }) => [method, path, body]);
+const button = (name: string | RegExp) =>
+  screen.findByRole("button", { name }) as Promise<HTMLButtonElement>;
+const short = (id: string) => id.slice(0, 8);
+const focused = (element: Element | null) =>
+  waitFor(() => expect(document.activeElement === element).toBe(true));
+const gone = (work: () => Element | null) =>
+  waitFor(() => expect(work() === null).toBe(true));
+
+describe("숨기기 부탁", () => {
+  test("[숨기지 않음]은 다시 묻지 않고 줄을 치우며, 초점은 다음 줄로 간다", async () => {
+    let asks = [
+      requestOf(PEOPLE.junu, "sensitive"),
+      requestOf(PEOPLE.minseo, null),
+    ];
+    const [first] = asks;
+    const app = renderAt(PAGE, {
+      ...server(
+        ADMIN,
+        () => [],
+        () => asks,
+      ),
+      [`POST ${REQUESTS}/${first?.id}/refuse`]: () => {
+        asks = asks.slice(1);
+        return new Response(null, { status: 204 });
+      },
+    });
+    const table = await screen.findByRole("region", { name: "숨기기 부탁" });
+    // Who, when and why; nothing of what was said or where.
+    await within(table).findByText("이준우");
+    within(table).getByText("이유 없음");
+    screen.getByRole("tab", { name: /숨긴 대화.*기다리는 부탁 2개/ });
+    const user = await setupUser();
+    await user.click(await button("이준우 님이 부탁한 대화 숨기지 않음"));
+    await screen.findByText("숨기지 않기로 했습니다. 이준우 님에게 알립니다.");
+    await focused(await button("최민서 님이 부탁한 대화 숨기기"));
+    await gone(() =>
+      screen.queryByRole("button", { name: /이준우 님이 부탁한/ }),
+    );
+    expect(sent(app)).toEqual([
+      ["POST", `${REQUESTS}/${first?.id}/refuse`, null],
+    ]);
+  });
+
+  test("[숨기기]는 한 번 더 묻고, 볼 수 없던 대화면 숨긴 뒤에도 프라이머리 오너만 되살린다고 알린다", async () => {
+    const ask = requestOf(PEOPLE.junu, "sensitive");
+    const row = rowOf({ conversation: null, reason: "sensitive" });
+    let hidden = false;
+    const app = renderAt(PAGE, {
+      ...server(
+        ADMIN,
+        () => (hidden ? [row] : []),
+        () => (hidden ? [] : [ask]),
+      ),
+      [`POST ${LIST}`]: () => {
+        hidden = true;
+        return json(201, row);
+      },
+    });
+    const user = await setupUser();
+    await user.click(await button("이준우 님이 부탁한 대화 숨기기"));
+    const dialog = within(await screen.findByRole("dialog"));
+    await focused(dialog.getByRole("button", { name: "취소" }));
+    await user.click(dialog.getByRole("button", { name: "숨기기" }));
+    const banner = await screen.findByText(
+      /되살려야 하면 프라이머리 오너에게 ID를 알려 주세요/,
+    );
+    await focused(banner.closest('[role="status"]'));
+    expect(sent(app)).toEqual([["POST", LIST, { hide_request_id: ask.id }]]);
+  });
+});
+
+describe("링크로 숨기기", () => {
+  test("[보안] 볼 수 없는 것과 없는 것은 같은 말로 답하고, 찾으면 안내 화면으로 간다", async () => {
+    const link = "https://acme.slack.com/archives/C0SUPPORT/p1700010000000100";
+    let found: () => Response = () => apiError(404, "NOT_FOUND", "none");
+    const { history } = renderAt(PAGE, {
+      ...server(ADMIN, () => []),
+      [PREVIEW]: () => found(),
+    });
+    const user = await setupUser();
+    await user.click(await button("링크로 숨기기"));
+    const box = await screen.findByRole("textbox", {
+      name: "Slack 메시지 링크나 세션 주소",
+    });
+    const find = await button("찾기");
+    const refused = async (text: string) => {
+      await user.click(find);
+      await screen.findByText(text);
+      expect(box.getAttribute("aria-invalid")).toBe("true");
+      await focused(box);
+    };
+    await refused("링크를 넣으세요.");
+    await user.type(box, link);
+    await refused(
+      "맞는 대화를 찾지 못했습니다. 받은 링크 전체를 넣었는지 확인하세요.",
+    );
+    found = () =>
+      json(200, { state: "hidden", hidden_id: crypto.randomUUID() });
+    await refused("이미 숨긴 대화입니다.");
+    found = () => json(200, { state: "shown", conversation: null });
+    await user.click(find);
+    await screen.findByRole("heading", { name: "대화 숨기기" });
+    expect(
+      new URLSearchParams(history.location.search).get("conversation"),
+    ).toBe(link);
+  });
+});
+
+describe("숨긴 대화 목록", () => {
+  test("[보안] 어드민에게 볼 수 없는 대화는 ID와 시각만 나오고, 되살리기와 삭제 취소가 없다", async () => {
+    const unseen = rowOf({ conversation: null });
+    const booked = rowOf({
+      state: "delete_scheduled",
+      delete_reason: "secret",
+      delete_after: LATER,
+      restorable: false,
+    });
+    renderAt(
+      PAGE,
+      server(ADMIN, () => [unseen, booked]),
+    );
+    const cells = async (id: string) => {
+      const row = (
+        await screen.findByText(short(id), { selector: "code" })
+      ).closest("tr") as HTMLElement;
+      return [...row.querySelectorAll("td")].map((cell) => cell.textContent);
+    };
+    const [, , ...rest] = await cells(unseen.name_id);
+    expect(rest.slice(0, 4)).toEqual(["—", "—", "—", "—"]);
+    expect(rest.at(-1)).toBe("프라이머리 오너에게 부탁");
+    expect(rest.at(-2)).not.toContain("정서윤");
+    await screen.findByText("이준우");
+    expect((await cells(booked.name_id)).at(-1)).toBe(
+      "프라이머리 오너에게 부탁",
+    );
+    expect(screen.queryByRole("button", { name: /삭제 취소/ }) === null).toBe(
+      true,
+    );
+    expect(screen.queryByRole("link", { name: /support/ }) === null).toBe(true);
+  });
+
+  test("사람, 에이전트, ID로 찾고, 되살리면 줄이 사라진다", async () => {
+    const kept = rowOf({ conversation: null });
+    const back = rowOf();
+    let rows = [kept, back];
+    const app = renderAt(PAGE, {
+      ...server(ADMIN, () => rows),
+      [`POST ${LIST}/${back.id}/restore`]: () => {
+        rows = [kept];
+        return new Response(null, { status: 204 });
+      },
+    });
+    const user = await setupUser();
+    await screen.findByText("이준우");
+    const box = screen.getByRole("searchbox", {
+      name: "사람, 에이전트, ID로 찾기",
+    });
+    await user.type(box, "없는 사람");
+    await screen.findByText("맞는 대화가 없습니다.");
+    await user.clear(box);
+    await user.type(box, "준우");
+    expect(
+      screen.queryByText(short(kept.name_id), { selector: "code" }) === null,
+    ).toBe(true);
+    await user.click(await button(/^되살리기: #support의 스레드/));
+    const dialog = within(await screen.findByRole("dialog"));
+    await focused(dialog.getByRole("button", { name: "취소" }));
+    await user.click(dialog.getByRole("button", { name: "되살리기" }));
+    await screen.findByText("대화를 되살렸습니다.");
+    await screen.findByText("맞는 대화가 없습니다.");
+    expect(sent(app)).toEqual([["POST", `${LIST}/${back.id}/restore`, null]]);
+  });
+});
+
+describe("숨기기 전 안내", () => {
+  const shown = (conversation: HidingConversationView | null) => ({
+    [PREVIEW]: () => json(200, { state: "shown", conversation }),
+  });
+
+  test("이유를 골라야 숨기고, 뺀 복제 세션과 아직 남은 것을 숨긴 뒤에 말한다", async () => {
+    const [kept, taken] = [copyOf("환불 안내문"), copyOf("번역")];
+    const seen = conversationOf({ title: "환불 문의", memory_file_count: 1 });
+    const conversation = {
+      ...seen,
+      sessions: [...seen.sessions, kept, taken],
+    };
+    const row = rowOf({ conversation });
+    let hidden = false;
+    const app = renderAt(`${PAGE}/new?conversation=${seen.session_id}`, {
+      ...server(ADMIN, () => (hidden ? [row] : [])),
+      ...shown(conversation),
+      [`POST ${LIST}`]: () => {
+        hidden = true;
+        return json(201, row);
+      },
+    });
+    const user = await setupUser();
+    await screen.findByText(
+      "진행 중인 세션 2개가 멈춥니다. 기다리던 승인이나 질문 2개가 취소됩니다. 되살려도 저절로 다시 시작하지 않습니다.",
+    );
+    const hide = await button("숨기기");
+    await user.click(hide);
+    await screen.findByText("이유를 고르세요.");
+    const [first] = screen.getAllByRole("radio");
+    await focused(first ?? null);
+    expect(sent(app)).toEqual([]);
+    await user.click(screen.getByRole("checkbox", { name: /환불 안내문/ }));
+    await screen.findByText("함께 숨기지 않은 복제한 세션 1개");
+    await user.click(screen.getByRole("radio", { name: "잘못 만든 대화" }));
+    await user.click(hide);
+    await screen.findByText(
+      "아직 남아 있는 것: Slack에 올라간 글, 이 대화에서 적은 기억 1곳, 함께 숨기지 않은 복제한 세션 1개",
+    );
+    expect(app.history.location.pathname).toBe(PAGE);
+    expect(sent(app)).toEqual([
+      [
+        "POST",
+        LIST,
+        {
+          conversation: seen.session_id,
+          reason: "mistake",
+          keep_session_ids: [kept.id],
+        },
+      ],
+    ]);
+  });
+
+  test("[보안] 볼 수 없는 대화면 받은 링크만 보이고, 누구의 것인지도 멈추는 일의 수도 없다", async () => {
+    const link = "https://acme.slack.com/archives/D0PRIVATE/p1700010000000100";
+    renderAt(`${PAGE}/new?conversation=${encodeURIComponent(link)}`, {
+      ...server(ADMIN, () => []),
+      ...shown(null),
+    });
+    await screen.findByText(link);
+    await screen.findByText(/내가 볼 수 없는 대화입니다/);
+    const main = screen.getByRole("main").textContent;
+    expect(main).not.toContain("이준우");
+    expect(main).not.toContain("진행 중인 세션");
+    expect(screen.queryByRole("checkbox") === null).toBe(true);
+  });
+});
+
+describe("한 대화와 삭제", () => {
+  beforeEach(() => sessionStorage.removeItem(FLOW_KEY));
+  const row = rowOf();
+  const one = `${PAGE}/${row.id}`;
+  const DELETION = `${LIST}/${row.id}/deletion`;
+  const booked: HiddenConversationView = {
+    ...row,
+    state: "delete_scheduled",
+    delete_reason: "secret",
+    delete_after: LATER,
+    restorable: false,
+  };
+  const methodsOf = (kind: "password" | "oidc") => () =>
+    json(200, {
+      methods: [
+        {
+          id: crypto.randomUUID(),
+          kind,
+          provider:
+            kind === "oidc"
+              ? { id: PROVIDER, display_name: "Keycloak", enabled: true }
+              : null,
+          issuer: kind === "oidc" ? "https://keycloak.test" : null,
+          email_at_link: null,
+          created_at: AT,
+          last_login_at: null,
+          usable: true,
+        },
+      ],
+      linkable: [],
+      can_change: true,
+    });
+  const oneServer = (
+    self: Routes,
+    now: () => HiddenConversationView,
+  ): Routes => ({
+    ...server(self, () => [now()]),
+    [`GET ${LIST}/${row.id}`]: () => json(200, now()),
+  });
+  const SCHEDULED = /^1월 2일 .*에 삭제합니다\.$/;
+
+  test("[보안] 어드민에게는 한 대화 화면도 삭제 화면도 없다", async () => {
+    for (const path of [one, `${one}/delete`]) {
+      const { api } = renderAt(
+        path,
+        oneServer(ADMIN, () => row),
+      );
+      await waitFor(() =>
+        expect(
+          document.querySelector('[data-status="not-found"]') === null,
+        ).toBe(false),
+      );
+      expect(api.calls.some(({ path }) => path.startsWith(LIST))).toBe(false);
+      cleanup();
+    }
+  });
+
+  test("예약하면 되살리기와 삭제가 사라지고, 취소하면 숨긴 채로 돌아온다", async () => {
+    let now = booked;
+    const app = renderAt(one, {
+      ...oneServer(PRIMARY, () => now),
+      [`DELETE ${DELETION}`]: () => {
+        now = row;
+        return new Response(null, { status: 204 });
+      },
+    });
+    const user = await setupUser();
+    const undo = await button("삭제 취소");
+    for (const name of ["되살리기", "대화 삭제"])
+      expect(screen.queryByRole("button", { name }) === null).toBe(true);
+    await user.click(undo);
+    await screen.findByText("삭제를 취소했습니다. 대화는 숨긴 채로 있습니다.");
+    await button("되살리기");
+    await button("대화 삭제");
+    expect(sent(app)).toEqual([["DELETE", DELETION, null]]);
+  });
+
+  test("[보안] 비밀번호가 있으면 이유와 맞는 비밀번호를 받아야 예약한다", async () => {
+    const [wrong, right] = [crypto.randomUUID(), crypto.randomUUID()];
+    let now = row;
+    const app = renderAt(`${one}/delete`, {
+      ...oneServer(PRIMARY, () => now),
+      [METHODS]: methodsOf("password"),
+      [`POST ${DELETION}`]: async (request) => {
+        const body = (await request.json()) as { current_password: string };
+        if (body.current_password !== right)
+          return apiError(403, "FORBIDDEN", "wrong");
+        now = booked;
+        return new Response(null, { status: 204 });
+      },
+    });
+    const user = await setupUser();
+    const box = (await screen.findByLabelText(
+      "지금 비밀번호",
+    )) as HTMLInputElement;
+    const book = await button("7일 뒤 삭제");
+    await user.click(book);
+    await screen.findByText("이유를 고르세요.");
+    await user.click(
+      screen.getByRole("radio", { name: "당사자나 고객이 삭제를 요청함" }),
+    );
+    await user.click(book);
+    await focused(box);
+    expect(sent(app)).toEqual([]);
+    await user.type(box, wrong);
+    await user.click(book);
+    await screen.findByText(
+      "비밀번호가 맞지 않습니다. 삭제를 예약하지 않았습니다.",
+    );
+    expect(box.value).toBe("");
+    await user.type(box, right);
+    await user.click(book);
+    await screen.findByText(SCHEDULED);
+    expect(app.history.location.pathname).toBe(PAGE);
+    expect(sent(app)).toEqual(
+      [wrong, right].map((current_password) => [
+        "POST",
+        DELETION,
+        { reason: "requested", current_password },
+      ]),
+    );
+  });
+
+  test("[보안] 비밀번호가 없으면 다시 로그인하러 가고, 아직 아무것도 예약하지 않는다", async () => {
+    const app = renderAt(`${one}/delete`, {
+      ...oneServer(PRIMARY, () => row),
+      [METHODS]: methodsOf("oidc"),
+      [REAUTH]: () =>
+        json(200, {
+          authorization_url: "https://keycloak.test/auth?state=flow-1",
+        }),
+    });
+    const user = await setupUser();
+    const leave = await button("다시 로그인하고 7일 뒤 삭제");
+    await user.click(screen.getByRole("radio", { name: "개인정보가 들어감" }));
+    await user.click(leave);
+    await waitFor(() =>
+      expect(app.left).toEqual(["https://keycloak.test/auth?state=flow-1"]),
+    );
+    expect(sent(app)).toEqual([
+      [
+        "POST",
+        "/v1/auth/me/reauth/start",
+        {
+          action: {
+            kind: "delete_conversation",
+            hidden_id: row.id,
+            reason: "personal_data",
+          },
+        },
+      ],
+    ]);
+  });
+
+  describe("로그인 서비스에서 돌아온 뒤", () => {
+    const back = (search: string, answer: () => Response) => {
+      sessionStorage.setItem(
+        FLOW_KEY,
+        JSON.stringify({ state: "flow-1", hiddenId: row.id, reason: "secret" }),
+      );
+      return renderAt(`/auth/callback/${PROVIDER}${search}`, {
+        ...oneServer(PRIMARY, () => booked),
+        [`GET ${LIST}/${row.id}`]: () => json(200, row),
+        [METHODS]: methodsOf("oidc"),
+        [CALLBACK]: answer,
+      });
+    };
+
+    test("예약했으면 목록에서 언제 삭제하는지 말한다", async () => {
+      const { history } = back("?code=c1&state=flow-1", () =>
+        json(200, {
+          outcome: "reauthenticated",
+          action: {
+            kind: "delete_conversation",
+            hidden_id: row.id,
+            reason: "secret",
+          },
+        }),
+      );
+      await screen.findByText(SCHEDULED);
+      expect(history.location.pathname).toBe(PAGE);
+      expect(sessionStorage.getItem(FLOW_KEY)).toBeNull();
+    });
+
+    const refused = (
+      status: number,
+      code: Parameters<typeof apiError>[1],
+      reason_code?: string,
+    ) =>
+      apiError(
+        status,
+        code,
+        "refused",
+        false,
+        reason_code ? { reason_code } : undefined,
+      );
+    test.each([
+      [
+        "?code=c1&state=flow-1",
+        refused(403, "FORBIDDEN", "login_time_missing"),
+        /로그인 서비스가 방금 다시 로그인했는지 확인해 주지 않아/,
+      ],
+      [
+        "?code=c1&state=flow-1",
+        refused(403, "FORBIDDEN", "other_account"),
+        /다른 계정으로 다시 로그인했습니다/,
+      ],
+      [
+        "?code=c1&state=flow-1",
+        refused(404, "NOT_FOUND"),
+        /그 사이 이 대화의 상태가 바뀌었습니다/,
+      ],
+      ["?error=access_denied&state=flow-1", refused(500, "INTERNAL"), /./],
+    ])(
+      "[보안] 예약하지 못했으면 삭제 화면에서 까닭과 숨긴 채라는 것을 말하고, 고른 이유는 남는다 (%#)",
+      async (search, answer, text) => {
+        const { history } = back(search, () => answer);
+        const alert = await screen.findByRole("alert");
+        expect(alert.textContent).toMatch(text);
+        expect(alert.textContent).toContain("대화는 숨긴 채로 있습니다.");
+        await focused(alert);
+        expect(history.location.pathname).toBe(`${one}/delete`);
+        expect(
+          screen
+            .getAllByRole("radio")
+            .map((radio) => radio.getAttribute("aria-checked")),
+        ).toEqual(["false", "true", "false", "false"]);
+      },
+    );
+  });
+});

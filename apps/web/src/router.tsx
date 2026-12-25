@@ -41,6 +41,16 @@ import { BootstrapScreen } from "./routes/bootstrap.tsx";
 import { ConversationRuntimesScreen } from "./routes/conversation-runtimes.tsx";
 import { DmAgentScreen, type DmSearch, dmSearch } from "./routes/dm.tsx";
 import { ExecutionLimitsScreen } from "./routes/execution-limits.tsx";
+import {
+  DeleteConversationScreen,
+  HiddenConversationScreen,
+} from "./routes/hidden-conversation-detail.tsx";
+import { HiddenConversationsScreen } from "./routes/hidden-conversations.tsx";
+import {
+  HideConversationScreen,
+  type HideConversationSearch,
+  hideConversationSearch,
+} from "./routes/hide-conversation.tsx";
 import { HomeScreen } from "./routes/home.tsx";
 import { InboxScreen } from "./routes/inbox.tsx";
 import { InviteScreen } from "./routes/invite.tsx";
@@ -567,6 +577,32 @@ const sessionCleanups = createRoute({
   component: SessionCleanupsScreen,
 });
 
+const hiddenConversations = createRoute({
+  getParentRoute: () => authed,
+  path: "/sessions/hidden",
+  component: HiddenConversationsScreen,
+});
+
+const hideConversation = createRoute({
+  getParentRoute: () => authed,
+  path: "/sessions/hidden/new",
+  validateSearch: (search: Record<string, unknown>): HideConversationSearch =>
+    hideConversationSearch(search),
+  component: HideConversationScreen,
+});
+
+const hiddenConversation = createRoute({
+  getParentRoute: () => authed,
+  path: "/sessions/hidden/$id",
+  component: HiddenConversationScreen,
+});
+
+const deleteConversation = createRoute({
+  getParentRoute: () => authed,
+  path: "/sessions/hidden/$id/delete",
+  component: DeleteConversationScreen,
+});
+
 /**
  * A screen's address before it moved. Links kept elsewhere still open it: the
  * query and the hash go along, and the old address leaves no history entry. A
@@ -772,6 +808,10 @@ const routeTree = root.addChildren([
     ownerlessAgents,
     workspacePermissions,
     sessionCleanups,
+    hiddenConversations,
+    hideConversation,
+    hiddenConversation,
+    deleteConversation,
     operations.addChildren([
       operationsUsage,
       operationsModelCalls,

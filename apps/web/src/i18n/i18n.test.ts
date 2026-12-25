@@ -125,6 +125,11 @@ import {
   githubUserLinkJa,
   githubUserLinkKo,
 } from "./github-user-link.ts";
+import {
+  hiddenConversationsEn,
+  hiddenConversationsJa,
+  hiddenConversationsKo,
+} from "./hidden-conversations.ts";
 import { homeEn, homeJa, homeKo } from "./home.ts";
 import {
   homeTimelineEn,
@@ -795,6 +800,7 @@ describe("i18n", () => {
         authKo,
         homeKo,
         homeTimelineKo,
+        hiddenConversationsKo,
         inboxKo,
         membersKo,
         teamsKo,
@@ -872,6 +878,7 @@ describe("i18n", () => {
         authJa,
         homeJa,
         homeTimelineJa,
+        hiddenConversationsJa,
         inboxJa,
         membersJa,
         teamsJa,
@@ -949,6 +956,7 @@ describe("i18n", () => {
         authEn,
         homeEn,
         homeTimelineEn,
+        hiddenConversationsEn,
         inboxEn,
         membersEn,
         teamsEn,

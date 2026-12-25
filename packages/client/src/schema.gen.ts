@@ -13227,8 +13227,8 @@ export interface components {
                 place: {
                     /** @enum {string} */
                     kind: "channel" | "private_channel" | "dm" | "routine" | "web";
-                    channel_id: string | null;
-                    thread_ts: string | null;
+                    channel_name: string | null;
+                    thread_url: string | null;
                 };
                 title: string | null;
                 agent_id: string | null;
@@ -13294,8 +13294,8 @@ export interface components {
                 place: {
                     /** @enum {string} */
                     kind: "channel" | "private_channel" | "dm" | "routine" | "web";
-                    channel_id: string | null;
-                    thread_ts: string | null;
+                    channel_name: string | null;
+                    thread_url: string | null;
                 };
                 title: string | null;
                 agent_id: string | null;

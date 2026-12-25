@@ -1,0 +1,787 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link, useLocation, useNavigate } from "@tanstack/react-router";
+import { type ApiError, unwrap } from "@werft-ai/client";
+import type {
+  HiddenConversationView,
+  ListConversationHideRequestsResponse,
+  PreviewConversationHidingResponse,
+} from "@werft-ai/contracts";
+import { useWerft } from "@werft-ai/react";
+import { shortSessionId } from "@werft-ai/react/components";
+import {
+  Alert,
+  AlertActions,
+  AlertDescription,
+  Badge,
+  Button,
+  Code,
+  ConfirmDialog,
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  EmptyState,
+  Field,
+  FieldDescription,
+  FieldError,
+  FieldLabel,
+  formatTableDateTime,
+  Input,
+  Page,
+  SearchInput,
+  Section,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableHeader,
+  TableRow,
+  TableTime,
+  Text,
+  Link as TextLink,
+} from "@werft-ai/ui";
+import { Check } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { useHasPermission } from "../auth/guard.tsx";
+import {
+  AgentMemoryButton,
+  amountText,
+  type ConversationNames,
+  counted,
+  hiddenByText,
+  hiddenConversationsQuery,
+  hiddenRefusalKey,
+  hideRequestsQuery,
+  placeText,
+  RestoreDialog,
+  reasonText,
+  SlackThreadButton,
+  UndoDeletionButton,
+  useConversationNames,
+  useRereadHidden,
+} from "../components/hidden-conversation.tsx";
+import { LoadFailure } from "../components/load-failure.tsx";
+import { SEARCH_MAX } from "../components/search-term.ts";
+import { StatusScreen } from "../components/status-screen.tsx";
+import { ToastProvider, useNotify } from "../components/toast.tsx";
+import { errorKey, type MessageKey, useI18n } from "../i18n/i18n.tsx";
+import { SessionTabs, useSessionCounts } from "./sessions.tsx";
+
+type HideRequest = ListConversationHideRequestsResponse["items"][number];
+
+const hideButtonId = (id: string) => `hide-request-${id}`;
+const BY_LINK_ID = "hide-by-link";
+
+/** The sessions page's last tab: what is hidden, and what people asked to have hidden. */
+export function HiddenConversationsScreen() {
+  const { t } = useI18n();
+  if (!useHasPermission("conversation.hide")) {
+    return <StatusScreen kind="not-found" />;
+  }
+  return (
+    <ToastProvider dismissLabel={t("common.dismiss")}>
+      <Page title={t("sessionList.adminTitle")}>
+        <HiddenConversations />
+      </Page>
+    </ToastProvider>
+  );
+}
+
+function HiddenConversations() {
+  const { t, locale } = useI18n();
+  const { client } = useWerft();
+  const navigate = useNavigate();
+  const notify = useNotify();
+  const sessions = useSessionCounts();
+  const listed = useQuery(hiddenConversationsQuery(client));
+  const requests = useQuery(hideRequestsQuery(client));
+  const names = useConversationNames(
+    (listed.data ?? []).map((row) => row.conversation),
+    [
+      ...(listed.data ?? []).map((row) => row.hidden_by_user_id),
+      ...(requests.data ?? []).map((request) => request.requested_by_user_id),
+    ],
+  );
+  const news = useLocation({
+    select: ({ state }) => state.hiddenConversations,
+  });
+  const deleteAfter = listed.data?.find(
+    ({ id }) => id === news?.booked,
+  )?.delete_after;
+  const said = news?.restored
+    ? t("hiddenConversations.restored")
+    : deleteAfter
+      ? t("hiddenConversations.scheduled", {
+          at: formatTableDateTime(deleteAfter, locale, { now: Date.now() }),
+        })
+      : null;
+  useEffect(() => {
+    if (!said) return;
+    notify(said);
+    // Said once: Back or a reload does not bring it over newer news.
+    void navigate({
+      to: ".",
+      replace: true,
+      state: ({ hiddenConversations: _, ...rest }) => rest,
+    });
+  }, [said, notify, navigate]);
+  return (
+    <div className="flex min-w-0 flex-col gap-10">
+      <SessionTabs
+        value="hidden"
+        counts={sessions.data}
+        onPick={(status) =>
+          void navigate({ to: "/sessions", search: status ? { status } : {} })
+        }
+      />
+      <JustHidden rows={listed.data ?? []} />
+      <Requests names={names} />
+      <Hidden names={names} />
+    </div>
+  );
+}
+
+/** What was just hidden, and what of it is still there to see to. */
+function JustHidden({
+  rows,
+}: {
+  readonly rows: readonly HiddenConversationView[];
+}) {
+  const { t } = useI18n();
+  const primary = useHasPermission("conversation.delete");
+  const banner = useRef<HTMLDivElement>(null);
+  const hid = useLocation({
+    select: ({ state }) => state.hiddenConversations?.hid,
+  });
+  const row = rows.find(
+    ({ id, state }) => id === hid?.id && state === "hidden",
+  );
+  const shown = row?.id;
+  useEffect(() => {
+    if (shown) banner.current?.focus({ preventScroll: true });
+  }, [shown]);
+  if (!row) return null;
+  const conversation = row.conversation;
+  const slack = conversation?.place.thread_url;
+  const memories = conversation?.memory_file_count ?? 0;
+  const left = hid?.left ?? 0;
+  const todo = [
+    slack ? t("hiddenConversations.slack") : "",
+    memories > 0 ? counted(t, "hiddenConversations.memory", memories) : "",
+    left > 0 ? counted(t, "hiddenConversations.left", left) : "",
+  ].filter(Boolean);
+  return (
+    <Alert
+      ref={banner}
+      role="status"
+      tabIndex={-1}
+      icon={<Check strokeWidth={1.5} />}
+    >
+      <AlertDescription>
+        {t(
+          primary
+            ? "hiddenConversations.doneOwner"
+            : conversation
+              ? "hiddenConversations.done"
+              : "hiddenConversations.doneUnseen",
+        )}
+      </AlertDescription>
+      {todo.length > 0 ? (
+        <AlertDescription>
+          {t("hiddenConversations.todo", { what: todo.join(", ") })}
+        </AlertDescription>
+      ) : null}
+      {slack || (memories > 0 && conversation?.agent_id) ? (
+        <AlertActions>
+          {slack ? <SlackThreadButton url={slack} /> : null}
+          {memories > 0 && conversation?.agent_id ? (
+            <AgentMemoryButton agentId={conversation.agent_id} />
+          ) : null}
+        </AlertActions>
+      ) : null}
+    </Alert>
+  );
+}
+
+function Count({ of }: { readonly of: readonly unknown[] | undefined }) {
+  return of?.length ? (
+    <span className="font-normal text-subtle-foreground"> {of.length}</span>
+  ) : null;
+}
+
+/** Who asked, when and why: nothing else of the conversation. */
+function Requests({ names }: { readonly names: ConversationNames }) {
+  const { t, locale } = useI18n();
+  const { client } = useWerft();
+  const cache = useQueryClient();
+  const notify = useNotify();
+  const [finding, setFinding] = useState(false);
+  const [hiding, setHiding] = useState<HideRequest | null>(null);
+  const listed = useQuery(hideRequestsQuery(client));
+  const requests = listed.data ?? [];
+
+  const refuse = useMutation<unknown, ApiError, HideRequest>({
+    mutationFn: ({ id }) =>
+      unwrap(
+        client.POST("/v1/admin/conversation-hide-requests/{id}/refuse", {
+          params: { path: { id } },
+        }),
+      ),
+    onSuccess: (_, request) =>
+      notify(
+        t("hiddenConversations.refused", {
+          name: names.person(request.requested_by_user_id),
+        }),
+      ),
+    onError: (error) =>
+      notify(
+        t(
+          error.code === "NOT_FOUND"
+            ? "hiddenConversations.askGone"
+            : errorKey(error.code),
+        ),
+        { tone: "error" },
+      ),
+    onSettled: (_, error, request) => {
+      if (!error || error.code === "NOT_FOUND") {
+        // The row leaves with the focus in it: the next one takes it.
+        const at = requests.findIndex(({ id }) => id === request.id);
+        const next = requests[at + 1];
+        document
+          .getElementById(next ? hideButtonId(next.id) : BY_LINK_ID)
+          ?.focus();
+        cache.setQueryData(hideRequestsQuery(client).queryKey, (now) =>
+          now?.filter(({ id }) => id !== request.id),
+        );
+      }
+      void listed.refetch();
+    },
+  });
+
+  return (
+    <Section
+      title={
+        <>
+          {t("hiddenConversations.asks")}
+          <Count of={listed.data} />
+        </>
+      }
+      description={t("hiddenConversations.asksHint")}
+      actions={
+        <Button
+          id={BY_LINK_ID}
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => setFinding(true)}
+        >
+          {t("hiddenConversations.byLink")}
+        </Button>
+      }
+    >
+      {listed.isPending ? (
+        <StatusScreen kind="loading" />
+      ) : listed.error ? (
+        <LoadFailure
+          error={listed.error}
+          onRetry={() => void listed.refetch()}
+        />
+      ) : requests.length === 0 ? (
+        <Text variant="meta">{t("hiddenConversations.asksNone")}</Text>
+      ) : (
+        <TableContainer label={t("hiddenConversations.asks")}>
+          <Table stackOnPhone>
+            <TableHeader>
+              <TableRow>
+                <TableHead ratio={1}>
+                  {t("hiddenConversations.askBy")}
+                </TableHead>
+                <TableHead ratio={1}>
+                  {t("hiddenConversations.askAt")}
+                </TableHead>
+                <TableHead ratio={2}>
+                  {t("hiddenConversations.reason")}
+                </TableHead>
+                <TableHead variant="actions">
+                  <span className="sr-only">
+                    {t("hiddenConversations.askActions")}
+                  </span>
+                </TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {requests.map((request) => {
+                const name = names.person(request.requested_by_user_id);
+                const reason = request.reason
+                  ? reasonText(t, request.reason)
+                  : t("hiddenConversations.noReason");
+                return (
+                  <TableRow key={request.id}>
+                    <TableCell
+                      summary={`${formatTableDateTime(request.requested_at, locale, { now: Date.now() })} · ${reason}`}
+                    >
+                      {name}
+                    </TableCell>
+                    <TableCell className="text-muted-foreground">
+                      <TableTime value={request.requested_at} locale={locale} />
+                    </TableCell>
+                    <TableCell
+                      className={
+                        request.reason ? undefined : "text-muted-foreground"
+                      }
+                    >
+                      {reason}
+                    </TableCell>
+                    <TableCell variant="actions" keepOnPhone>
+                      <span className="inline-flex gap-2">
+                        <Button
+                          id={hideButtonId(request.id)}
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          aria-label={t("hiddenConversations.askHide", {
+                            name,
+                          })}
+                          onClick={() => setHiding(request)}
+                        >
+                          {t("hiddenConversations.ok")}
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          aria-label={t("hiddenConversations.askRefuse", {
+                            name,
+                          })}
+                          aria-busy={
+                            (refuse.isPending &&
+                              refuse.variables.id === request.id) ||
+                            undefined
+                          }
+                          onClick={() => {
+                            if (!refuse.isPending) refuse.mutate(request);
+                          }}
+                        >
+                          {t("hiddenConversations.refuse")}
+                        </Button>
+                      </span>
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+        </TableContainer>
+      )}
+      <HideRequested
+        request={hiding}
+        names={names}
+        onClose={() => setHiding(null)}
+      />
+      <FindDialog open={finding} onOpenChange={setFinding} />
+    </Section>
+  );
+}
+
+function HideRequested({
+  request,
+  names,
+  onClose,
+}: {
+  readonly request: HideRequest | null;
+  readonly names: ConversationNames;
+  readonly onClose: () => void;
+}) {
+  const { t, locale } = useI18n();
+  const { client } = useWerft();
+  const navigate = useNavigate();
+  const notify = useNotify();
+  const reread = useRereadHidden();
+  const primary = useHasPermission("conversation.delete");
+  const hide = useMutation<HiddenConversationView, ApiError, string>({
+    mutationFn: async (id) =>
+      (await unwrap(
+        client.POST("/v1/admin/hidden-conversations", {
+          body: { hide_request_id: id },
+        }),
+      )) as HiddenConversationView,
+    onSuccess: ({ id }) =>
+      navigate({
+        to: ".",
+        replace: true,
+        state: (previous) => ({
+          ...previous,
+          hiddenConversations: { hid: { id, left: 0 } },
+        }),
+      }),
+    onError: (error) =>
+      notify(
+        t(
+          error.code === "NOT_FOUND"
+            ? "hiddenConversations.askGone"
+            : hiddenRefusalKey(error),
+        ),
+        { tone: "error" },
+      ),
+    onSettled: () => {
+      onClose();
+      void reread();
+    },
+  });
+  if (!request) return null;
+  return (
+    <ConfirmDialog
+      open
+      onOpenChange={(open) => {
+        if (!open && !hide.isPending) onClose();
+      }}
+      title={t("hiddenConversations.askTitle")}
+      consequence={
+        <span className="flex flex-col gap-2">
+          <span className="font-medium text-foreground">
+            {t("hiddenConversations.askWho", {
+              name: names.person(request.requested_by_user_id),
+              at: formatTableDateTime(request.requested_at, locale, {
+                now: Date.now(),
+              }),
+              reason: request.reason
+                ? reasonText(t, request.reason)
+                : t("hiddenConversations.noReason"),
+            })}
+          </span>
+          <span>{t("hiddenConversations.askWhat")}</span>
+          <span>{t("hiddenConversations.askStays")}</span>
+          <span>
+            {t(
+              primary
+                ? "hiddenConversations.askToldOwner"
+                : "hiddenConversations.askTold",
+            )}
+          </span>
+        </span>
+      }
+      confirmLabel={t("hiddenConversations.ok")}
+      cancelLabel={t("common.cancel")}
+      busy={hide.isPending}
+      onConfirm={() => hide.mutate(request.id)}
+    />
+  );
+}
+
+/** Looks a conversation up by a link; nothing is hidden before the next screen. */
+function FindDialog({
+  open,
+  onOpenChange,
+}: {
+  readonly open: boolean;
+  readonly onOpenChange: (open: boolean) => void;
+}) {
+  const { t } = useI18n();
+  const { client } = useWerft();
+  const navigate = useNavigate();
+  const primary = useHasPermission("conversation.delete");
+  const input = useRef<HTMLInputElement>(null);
+  const [refused, setRefused] = useState<MessageKey | null>(null);
+  const refuse = (key: MessageKey) => {
+    setRefused(key);
+    input.current?.focus();
+  };
+  const find = useMutation<PreviewConversationHidingResponse, ApiError, string>(
+    {
+      mutationFn: async (conversation) =>
+        (await unwrap(
+          client.GET("/v1/admin/conversation-hiding-preview", {
+            params: { query: { conversation } },
+          }),
+        )) as PreviewConversationHidingResponse,
+      onSuccess: (found, conversation) =>
+        found.state === "hidden"
+          ? refuse("hiddenConversations.already")
+          : void navigate({
+              to: "/sessions/hidden/new",
+              search: { conversation },
+            }),
+      onError: (error) =>
+        refuse(
+          error.code === "NOT_FOUND"
+            ? "hiddenConversations.findNone"
+            : errorKey(error.code),
+        ),
+    },
+  );
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        setRefused(null);
+        onOpenChange(next);
+      }}
+    >
+      <DialogContent aria-describedby={undefined}>
+        <form
+          className="flex flex-col gap-4"
+          noValidate
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (find.isPending) return;
+            const typed = input.current?.value.trim() ?? "";
+            if (typed) find.mutate(typed);
+            else refuse("hiddenConversations.findEmpty");
+          }}
+        >
+          <DialogHeader>
+            <DialogTitle>{t("hiddenConversations.byLink")}</DialogTitle>
+          </DialogHeader>
+          <Field>
+            <FieldLabel>{t("hiddenConversations.find")}</FieldLabel>
+            <Input
+              ref={input}
+              autoComplete="off"
+              maxLength={2048}
+              className="font-mono"
+              onChange={() => setRefused(null)}
+            />
+            <FieldDescription>
+              {t(
+                primary
+                  ? "hiddenConversations.findHintOwner"
+                  : "hiddenConversations.findHint",
+              )}
+            </FieldDescription>
+            <FieldError>{refused ? t(refused) : null}</FieldError>
+          </Field>
+          <DialogFooter>
+            <DialogClose asChild>
+              <Button type="button" variant="outline">
+                {t("common.cancel")}
+              </Button>
+            </DialogClose>
+            <Button type="submit" aria-busy={find.isPending || undefined}>
+              {t("hiddenConversations.findAction")}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function Hidden({ names }: { readonly names: ConversationNames }) {
+  const { t, locale } = useI18n();
+  const { client } = useWerft();
+  const primary = useHasPermission("conversation.delete");
+  const [query, setQuery] = useState("");
+  const [restoring, setRestoring] = useState<HiddenConversationView | null>(
+    null,
+  );
+  const listed = useQuery(hiddenConversationsQuery(client));
+  const words = query.trim().toLocaleLowerCase(locale);
+  const rows = (listed.data ?? []).filter((row) => {
+    const { conversation } = row;
+    return [
+      row.name_id,
+      ...(conversation
+        ? [
+            placeText(t, conversation.place),
+            names.agent(conversation.agent_id),
+            names.person(conversation.requested_by_user_id),
+            hiddenByText(t, row, names),
+            reasonText(t, row.reason),
+          ]
+        : []),
+    ].some((text) => text.toLocaleLowerCase(locale).includes(words));
+  });
+  return (
+    <Section
+      title={
+        <>
+          {t("hiddenConversations.nav")}
+          <Count of={listed.data} />
+        </>
+      }
+      description={t(
+        primary ? "hiddenConversations.descOwner" : "hiddenConversations.desc",
+      )}
+    >
+      {listed.isPending ? (
+        <StatusScreen kind="loading" />
+      ) : listed.error ? (
+        <LoadFailure
+          error={listed.error}
+          onRetry={() => void listed.refetch()}
+        />
+      ) : listed.data.length === 0 ? (
+        <EmptyState title={t("hiddenConversations.none")} />
+      ) : (
+        <div className="flex flex-col gap-4">
+          <SearchInput
+            type="search"
+            aria-label={t("hiddenConversations.search")}
+            placeholder={t("hiddenConversations.search")}
+            maxLength={SEARCH_MAX}
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            wrapperClassName="w-full max-w-none flex-none sm:w-60"
+          />
+          {rows.length === 0 ? (
+            <Text role="status" variant="meta">
+              {t("hiddenConversations.noMatch")}
+            </Text>
+          ) : (
+            <TableContainer label={t("hiddenConversations.nav")}>
+              <Table stackOnPhone>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead ratio={1}>
+                      {t("hiddenConversations.column.conversation")}
+                    </TableHead>
+                    <TableHead ratio={0}>
+                      {t("hiddenConversations.column.id")}
+                    </TableHead>
+                    <TableHead ratio={1}>
+                      {t("hiddenConversations.column.agent")}
+                    </TableHead>
+                    <TableHead ratio={0}>
+                      {t("hiddenConversations.column.requester")}
+                    </TableHead>
+                    <TableHead ratio={1}>
+                      {t("hiddenConversations.column.set")}
+                    </TableHead>
+                    <TableHead ratio={1}>
+                      {t("hiddenConversations.reason")}
+                    </TableHead>
+                    <TableHead ratio={0}>
+                      {t("hiddenConversations.column.by")}
+                    </TableHead>
+                    <TableHead variant="actions">
+                      <span className="sr-only">
+                        {t("hiddenConversations.restore")}
+                      </span>
+                    </TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {rows.map((row) => (
+                    <HiddenRow
+                      key={row.id}
+                      row={row}
+                      names={names}
+                      onRestore={() => setRestoring(row)}
+                    />
+                  ))}
+                </TableBody>
+              </Table>
+            </TableContainer>
+          )}
+        </div>
+      )}
+      <RestoreDialog
+        row={restoring}
+        names={names}
+        onClose={() => setRestoring(null)}
+      />
+    </Section>
+  );
+}
+
+function HiddenRow({
+  row,
+  names,
+  onRestore,
+}: {
+  readonly row: HiddenConversationView;
+  readonly names: ConversationNames;
+  readonly onRestore: () => void;
+}) {
+  const { t, locale } = useI18n();
+  const primary = useHasPermission("conversation.delete");
+  const { conversation } = row;
+  const place = conversation
+    ? placeText(t, conversation.place)
+    : t("hiddenConversations.unseen");
+  const id = shortSessionId(row.name_id);
+  const agent = conversation ? names.agent(conversation.agent_id) : "—";
+  const requester = conversation
+    ? names.person(conversation.requested_by_user_id)
+    : "—";
+  return (
+    <TableRow>
+      <TableCell
+        summary={(conversation
+          ? [id, agent, requester, reasonText(t, row.reason)]
+          : [
+              id,
+              formatTableDateTime(row.hidden_at, locale, { now: Date.now() }),
+            ]
+        ).join(" · ")}
+      >
+        <span className="flex flex-col items-start">
+          {primary ? (
+            <TextLink asChild variant="table">
+              <Link to="/sessions/hidden/$id" params={{ id: row.id }}>
+                {place}
+              </Link>
+            </TextLink>
+          ) : (
+            place
+          )}
+          {row.state === "delete_scheduled" && row.delete_after ? (
+            <Badge variant="red">
+              {t("hiddenConversations.deleteTag", {
+                at: formatTableDateTime(row.delete_after, locale, {
+                  dateAlone: true,
+                }),
+              })}
+            </Badge>
+          ) : row.state === "deleting" ? (
+            <Badge variant="gray">{t("hiddenConversations.deleting")}</Badge>
+          ) : null}
+        </span>
+      </TableCell>
+      <TableCell>
+        <Code className="text-subtle-foreground" title={row.name_id}>
+          {id}
+        </Code>
+      </TableCell>
+      <TableCell>{agent}</TableCell>
+      <TableCell>{requester}</TableCell>
+      <TableCell>{conversation ? amountText(t, conversation) : "—"}</TableCell>
+      <TableCell>{conversation ? reasonText(t, row.reason) : "—"}</TableCell>
+      <TableCell>
+        {conversation ? `${hiddenByText(t, row, names)} ` : null}
+        <TableTime
+          value={row.hidden_at}
+          locale={locale}
+          className="text-muted-foreground"
+        />
+      </TableCell>
+      <TableCell variant="actions" keepOnPhone>
+        {row.restorable ? (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            aria-label={t("hiddenConversations.restoreOf", {
+              name: `${place} ${id}`,
+            })}
+            onClick={onRestore}
+          >
+            {t("hiddenConversations.restore")}
+          </Button>
+        ) : row.state === "deleting" ? null : primary ? (
+          <UndoDeletionButton
+            row={row}
+            label={t("hiddenConversations.undoOf", { id })}
+          />
+        ) : (
+          <span className="text-muted-foreground">
+            {t("hiddenConversations.askOwner")}
+          </span>
+        )}
+      </TableCell>
+    </TableRow>
+  );
+}

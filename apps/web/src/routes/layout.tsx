@@ -241,7 +241,10 @@ function AuthedShell() {
   const phone = !useMediaQuery(APP_NAV_BESIDE, true);
   const [phoneSlot, setPhoneSlot] = useState<HTMLElement | null>(null);
   const tabs =
-    phone && !SESSION_PATH.test(pathname) && !DM_AGENT_PATH.test(pathname);
+    phone &&
+    ![SESSION_PATH, DM_AGENT_PATH, HIDDEN_STEP_PATH].some((path) =>
+      path.test(pathname),
+    );
 
   return (
     // Phone header, sidebar, main, phone tabs in reading order. Below md
@@ -305,7 +308,11 @@ const DM_LIST_PATH = /^\/dm\/?$/;
 // Under these items every address is a tab of one page, under the item's
 // title, not a screen of its own.
 const ONE_PAGE_ITEMS =
-  /^\/(?:members|operations|settings\/workspace\/integrations|agents\/ownerless|sessions\/cleanups|achievements\/rules)(?:\/|$)/;
+  /^\/(?:members|operations|settings\/workspace\/integrations|agents\/ownerless|sessions\/(?:cleanups|hidden)|achievements\/rules)(?:\/|$)/;
+
+const HIDDEN_CONVERSATION_PATH = /^\/sessions\/hidden\/[^/]+/;
+// Their buttons stand at the screen's foot, where the tabs would be.
+const HIDDEN_STEP_PATH = /^\/sessions\/hidden\/(?:new|[^/]+\/delete)\/?$/;
 
 interface PhoneHead {
   /** The words on the line: the page's title, or the list a screen is under. */
@@ -386,6 +393,13 @@ function usePhoneHead(
     const agentId = DM_AGENT_PATH.exec(pathname)?.[1];
     const name = agents.data?.items.find((item) => item.id === agentId)?.name;
     return { title: name ?? t("dm.title"), own: true, back: "/dm" };
+  }
+  if (HIDDEN_CONVERSATION_PATH.test(pathname)) {
+    return {
+      title: t("hiddenConversations.nav"),
+      own: false,
+      back: "/sessions/hidden",
+    };
   }
   // A page no item names for this person still leads back to where the
   // phone reaches the admin side, unless it is the work side's.

@@ -18663,13 +18663,13 @@
                               "web"
                             ]
                           },
-                          "channel_id": {
+                          "channel_name": {
                             "type": [
                               "string",
                               "null"
                             ]
                           },
-                          "thread_ts": {
+                          "thread_url": {
                             "type": [
                               "string",
                               "null"
@@ -18678,8 +18678,8 @@
                         },
                         "required": [
                           "kind",
-                          "channel_id",
-                          "thread_ts"
+                          "channel_name",
+                          "thread_url"
                         ],
                         "additionalProperties": false
                       },
@@ -19065,13 +19065,13 @@
                           "web"
                         ]
                       },
-                      "channel_id": {
+                      "channel_name": {
                         "type": [
                           "string",
                           "null"
                         ]
                       },
-                      "thread_ts": {
+                      "thread_url": {
                         "type": [
                           "string",
                           "null"
@@ -19080,8 +19080,8 @@
                     },
                     "required": [
                       "kind",
-                      "channel_id",
-                      "thread_ts"
+                      "channel_name",
+                      "thread_url"
                     ],
                     "additionalProperties": false
                   },

@@ -40,8 +40,10 @@ export const hidingConversationSchema = z
     place: z
       .object({
         kind: z.enum(["channel", "private_channel", "dm", "routine", "web"]),
-        channel_id: z.string().nullable(),
-        thread_ts: z.string().nullable(),
+        /** A private channel's goes to its members alone. */
+        channel_name: z.string().nullable(),
+        /** Its Slack thread; null for one held in no thread. */
+        thread_url: z.string().nullable(),
       })
       .strict(),
     title: z.string().nullable(),
