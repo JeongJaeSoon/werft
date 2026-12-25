@@ -230,6 +230,36 @@ describe(`the AI line a row reads on ${ENGINE}`, () => {
     }
   });
 
+  test("a reply is marked unasked when no person asked for its turn, nor for the one it carries on", async () => {
+    const root = (kind: string) => ({
+      method: "wait",
+      root: { requester_kind: kind },
+    });
+    for (const [kind, auth, unasked] of [
+      [null, null, undefined],
+      ["user", { method: "slack_link" }, undefined],
+      ["api_key", null, undefined],
+      ["routine", null, true],
+      ["slack_bot", null, true],
+      ["agent", null, true],
+      // Woken by a wait: whoever's turn armed it.
+      ["agent", root("user"), undefined],
+      ["agent", root("routine"), true],
+    ] as const) {
+      await client.query(
+        "UPDATE turns SET requester_kind = $2, requester_auth = $3::jsonb WHERE session_id = $1 AND sequence = 3",
+        [SESSION, kind, auth && JSON.stringify(auth)],
+      );
+      for (const key of [`reply:${LINK}:3`, `after_turn:${LINK}:3:9`]) {
+        await begun(key, 3, "reply");
+        const [row] = await db
+          .select({ body: schema.slackOutbox.body })
+          .from(schema.slackOutbox);
+        expect([kind, auth, row?.body.unasked]).toEqual([kind, auth, unasked]);
+      }
+    }
+  });
+
   test("is read for a posted card's redraw", async () => {
     for (const [value, expected] of [
       ["shadow", undefined],

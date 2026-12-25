@@ -104,12 +104,44 @@ function cutAt(
   return end > from ? end : null;
 }
 
+// A control, an escape, or one character.
+const PIECE = /<[^<>\n]*>|&(?:amp|lt|gt);|[\s\S]/gu;
+
+/**
+ * Escaped mrkdwn as one line that shows at most `max` characters, a longer
+ * one ending with "…". A link counts by its label and is never cut open.
+ */
+export function slackOneLine(text: string, max: number): string {
+  const line = linkBareUrls(text)
+    .trim()
+    .replaceAll(FENCE, "`")
+    .replace(/\s+/g, " ");
+  let kept = "";
+  let shown = 0;
+  let code = false;
+  for (const [piece] of line.matchAll(PIECE)) {
+    const label = piece.startsWith("<") ? piece.slice(1, -1).split("|") : null;
+    shown += label === null ? 1 : [...(label.at(-1) ?? "")].length;
+    if (shown > max && kept !== "") {
+      return `${kept.trimEnd()}…${code ? "`" : ""}`;
+    }
+    if (piece === "`") code = !code;
+    kept += piece;
+  }
+  return kept;
+}
+
 /**
  * A post's escaped mrkdwn as sections that read as its text did, cut at line
  * ends where it can and inside a long line where it cannot, code cut open
- * closed and opened again. Null when it cannot be cut.
+ * closed and opened again. Null when it cannot be cut. `open`: shown whole.
+ * Slack may fold a long section otherwise, and folds one a reader opened
+ * again each time the post is edited.
  */
-export function slackTextSections(text: string): unknown[] | null {
+export function slackTextSections(
+  text: string,
+  open = false,
+): unknown[] | null {
   const linked = linkBareUrls(text);
   const spans = codeSpans(linked);
   const pieces: string[] = [];
@@ -147,5 +179,6 @@ export function slackTextSections(text: string): unknown[] | null {
     .map((piece) => ({
       type: "section",
       text: { type: "mrkdwn", text: piece, verbatim: true },
+      ...(open ? { expand: true } : {}),
     }));
 }

@@ -89,9 +89,19 @@ describe("a conversation reply row", () => {
       {
         type: "section",
         text: { type: "mrkdwn", text: "The plan is set.", verbatim: true },
+        expand: true,
       },
       slackAiLabelBlock("ko", "Ada"),
     ]);
+  });
+
+  test("what the agent says unasked is left for Slack to fold, whatever its kind", async () => {
+    const { deliver, posted } = deliveryAnswering([]);
+    const text = "By the way. ".repeat(100);
+    await deliver(row({ text, unasked: true }));
+    await deliver(row({ text }, { kind: "look_around_post" }));
+    expect(posted).toHaveLength(2);
+    expect(JSON.stringify(posted)).not.toContain("expand");
   });
 
   test("a section reads no name as a link, and a bare URL stays one", async () => {

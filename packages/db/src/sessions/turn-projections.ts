@@ -515,6 +515,35 @@ export async function turnRequester(
   return row;
 }
 
+const UNASKED_KINDS: readonly (string | null)[] = [
+  "agent",
+  "routine",
+  "slack_bot",
+];
+
+/** Whether a turn whose requester is of this kind is one no person asked for. */
+export const nobodyAsked = (requesterKind: string | null) =>
+  UNASKED_KINDS.includes(requesterKind);
+
+/**
+ * Whether no person asked for turn `sequence` of `sessionId`. A turn that
+ * carries another on, as one a wait woke does, is whoever's that one was.
+ */
+export async function turnUnasked(
+  tx: Database,
+  turn: { sessionId: string; sequence: number },
+): Promise<boolean> {
+  const [row] = rowsOf<{ kind: string | null }>(
+    await tx.execute(sql`
+      SELECT coalesce(t.requester_auth #>> '{root,requester_kind}',
+        t.requester_kind) AS kind
+      FROM turns t
+      WHERE t.session_id = ${turn.sessionId}::uuid
+        AND t.sequence = ${turn.sequence}`),
+  );
+  return row !== undefined && nobodyAsked(row.kind);
+}
+
 /**
  * Who asked the turn outer outbox row `row` speaks of (its `session_id` and
  * `sources_turn`), if a person did: a query the caller puts in parentheses.

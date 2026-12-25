@@ -97,7 +97,9 @@ function asked(input: Asked): { text: string; blocks: unknown[][] } {
     texts.push(lead, ...more);
     return [lead, ...more].flatMap(
       (part) =>
-        slackTextSections(part) ?? [{ type: "section", text: plain(part) }],
+        slackTextSections(part, true) ?? [
+          { type: "section", text: plain(part), expand: true },
+        ],
     );
   });
   return { text: texts.join("\n"), blocks };

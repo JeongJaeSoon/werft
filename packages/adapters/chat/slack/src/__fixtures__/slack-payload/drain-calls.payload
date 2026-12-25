@@ -33,6 +33,7 @@
       {
         "blocks": [
           {
+            "expand": true,
             "text": {
               "text": "done",
               "type": "mrkdwn",
