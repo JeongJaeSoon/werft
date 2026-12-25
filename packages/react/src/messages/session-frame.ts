@@ -1,3 +1,5 @@
+import { DOCKER_NOT_YET } from "@werft-ai/contracts";
+
 /**
  * The session screen's frame: the head's line under the title, the side
  * panel and its tabs, the panel a long absence opens, and the details tab's
@@ -51,6 +53,10 @@ export const sessionFrameKo = {
   "session.info.cost": "비용",
   "session.info.retained": "작업 공간 보관",
   "session.info.retainedUntil": "{at}까지",
+  "session.docker.title": "Docker",
+  "session.docker.note":
+    "Docker 세션입니다. 이 세션의 도구는 세션 자격(이 세션에서만 통하는 토큰)을 읽을 수 있습니다. 진짜 키와 비밀의 진짜 값은 세션 밖에 있습니다.",
+  "session.docker.unavailable": `Docker 없이 시작했습니다. ${DOCKER_NOT_YET.ko}`,
 } as const;
 
 export const sessionFrameEn: Record<keyof typeof sessionFrameKo, string> = {
@@ -101,6 +107,10 @@ export const sessionFrameEn: Record<keyof typeof sessionFrameKo, string> = {
   "session.info.cost": "Cost",
   "session.info.retained": "Workspace kept",
   "session.info.retainedUntil": "Until {at}",
+  "session.docker.title": "Docker",
+  "session.docker.note":
+    "This is a Docker session. Tools in this session can read its session credentials (tokens that work only for this session). Real keys and the real values of secrets stay outside the session.",
+  "session.docker.unavailable": `It started without Docker. ${DOCKER_NOT_YET.en}`,
 };
 
 export const sessionFrameJa: Record<keyof typeof sessionFrameKo, string> = {
@@ -151,4 +161,8 @@ export const sessionFrameJa: Record<keyof typeof sessionFrameKo, string> = {
   "session.info.cost": "費用",
   "session.info.retained": "作業スペースの保管",
   "session.info.retainedUntil": "{at}まで",
+  "session.docker.title": "Docker",
+  "session.docker.note":
+    "Docker セッションです。このセッションのツールは、セッションの認証情報(このセッションでだけ使えるトークン)を読めます。本物のキーと秘密の本当の値はセッションの外にあります。",
+  "session.docker.unavailable": `Docker なしで開始しました。${DOCKER_NOT_YET.ja}`,
 };

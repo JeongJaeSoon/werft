@@ -199,7 +199,8 @@ scheduler·reconciler·slack 루프의 주기와 기한은 코드에 고정된�
 | `EXECUTION_K8S_WORKER_TOLERATIONS` | 없음 | JSON array 형식 tolerations |
 | `EXECUTION_K8S_WORKER_RUNTIME_CLASS` | 없음 | 표준 수준 worker Pod의 `runtimeClassName`(values `worker.runtimeClassName`, [더 강한 격리](/run-server/self-hosting/kubernetes#6-더-강한-격리gvisor-선택)) |
 | `EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS` | 없음 | 가장 높은 수준 worker Pod의 `runtimeClassName`(values `worker.vm.runtimeClassName`). 비어 있으면 이 수준의 worker는 만들지 않고, 더 낮은 수준으로 대신 띄우지도 않음 |
-| `EXECUTION_K8S_DOCKER_NAMESPACE` | 없음 | docker 세션 Pod의 namespace(values `worker.vm.docker`, [docker 세션 자리](/run-server/self-hosting/kubernetes#8-docker-세션-자리선택)). 비어 있으면 아래 docker 값을 읽지 않음. 있으면 `EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS`도 있어야 함 |
+| `EXECUTION_K8S_DOCKER_NAMESPACE` | 없음 | docker 세션 Pod의 namespace(values `worker.vm.docker`, [docker 세션 자리](/run-server/self-hosting/kubernetes#8-docker-세션-자리선택)). 비어 있으면 아래 docker 값을 읽지 않음. 있으면 `EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS`도 있어야 함. api는 이 값이 있을 때만 [docker 세션의 격리 확인](/run-server/self-hosting/kubernetes#docker-gate) 결과를 보임 |
+| `EXECUTION_K8S_ISOLATION_CHECK_JOB` | 없음 | chart가 그린 격리 확인 Job의 이름(values `isolationCheck.enabled`). 이 값이 있을 때만 scheduler가 격리 확인 Job의 결과를 읽어 저장하고 api가 보임. 어느 Job을 기다릴지는 설치·업그레이드 때 migrate Job이 데이터베이스에 적음. chart만 넣음 |
 | `EXECUTION_K8S_PREVIOUS_DOCKER_NAMESPACE` | 없음 | docker를 끄거나 이름을 바꾼 뒤 남은 namespace. 그 안의 worker와 workspace를 계속 읽고 거둠 |
 | `EXECUTION_K8S_DOCKER_IMAGE` | 없음 | docker 칸 이미지, `<image>@sha256:<digest>`(values `worker.vm.docker.image`) |
 | `EXECUTION_K8S_DOCKER_START_CONFIGMAP` | 없음 | docker 칸 시작 스크립트의 ConfigMap 이름. chart가 내용 hash를 넣어 짓는다. 바뀌면 떠 있는 docker Pod를 교체 |

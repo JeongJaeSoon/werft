@@ -5,6 +5,7 @@ export * from "./chart-mark.ts";
 export * from "./conversation.ts";
 export * from "./cost.ts";
 export * from "./input-origin.ts";
+export * from "./isolation-check.ts";
 export * from "./memory.ts";
 export * from "./model-call.ts";
 export * from "./progress-note.ts";

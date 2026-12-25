@@ -166,6 +166,8 @@ export interface SessionDetailProps extends SessionActionProps {
     session: SessionDetailData,
     share: SessionShareView,
   ) => ReactNode;
+  /** The host's link to its guide, after the line that a session runs Docker. */
+  readonly dockerGuide?: ReactNode;
   /**
    * The host's words for when a routine runs, in the reader's language.
    * Without it the head shows the API's English `schedule_text`.
@@ -242,6 +244,7 @@ export function SessionDetail({
   watching,
   noApproverAction,
   shareAction,
+  dockerGuide,
   routineSchedule,
   budgetLink,
   setsBudget = false,
@@ -795,6 +798,7 @@ export function SessionDetail({
           shareFailure={shareFailure}
           retryShare={() => void share.refetch({ cancelRefetch: false })}
           shareAction={shareAction}
+          dockerGuide={dockerGuide}
           viewerUserId={viewerUserId}
           tokens={usage.data?.token_count}
           cost={usage.data ? <Cost usage={usage.data} /> : null}
