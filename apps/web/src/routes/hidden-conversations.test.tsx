@@ -1,9 +1,11 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import type {
-  AuthMeResponse,
-  HiddenConversationView,
-  HidingConversationView,
-  ListConversationHideRequestsResponse,
+import {
+  type AuthMeResponse,
+  type HiddenConversationView,
+  type HidingConversationView,
+  INSTALLATION_CONFIG,
+  INSTALLATION_CONFIG_KEYS,
+  type ListConversationHideRequestsResponse,
 } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { agentListItem } from "../test-support/fake-agents.ts";
@@ -120,6 +122,16 @@ const rowOf = (
     ...fields,
   };
 };
+
+const configOf = (reason: "object_store_disabled" | null) => ({
+  ...Object.fromEntries(
+    INSTALLATION_CONFIG_KEYS.map((key) => {
+      const value = INSTALLATION_CONFIG[key].default;
+      return [key, { value, default: value, saved: false, blocked: false }];
+    }),
+  ),
+  session_archive: { available: reason === null, reason },
+});
 
 const requestOf = (
   { id }: { id: string },
@@ -517,6 +529,29 @@ describe("한 대화와 삭제", () => {
       ).toBe(true);
       for (const name of ["되살리기", "삭제 취소", "대화 삭제"])
         expect(screen.queryByRole("button", { name }) === null).toBe(true);
+    },
+  );
+
+  test.each([
+    ["다시 삭제된다고", null, /백업을 복원해도 다시 삭제됩니다\./],
+    [
+      "되살아날 수 있다고",
+      "object_store_disabled",
+      /되돌릴 수 없습니다\. 백업을 복원하면 되살아날 수 있습니다\. 그때는 다시 숨기고 삭제하세요\./,
+    ],
+    ["되살아날 수 있다고", "unread", /백업을 복원하면 되살아날 수 있습니다\./],
+  ] as const)(
+    "삭제하기 전에, 백업을 복원하면 %s 말한다(파일 저장소: %p)",
+    async (_, reason, said) => {
+      renderAt(`${one}/delete`, {
+        ...oneServer(PRIMARY, () => row),
+        [METHODS]: methodsOf("password"),
+        "GET /v1/installation-config": () =>
+          reason === "unread"
+            ? apiError(500, "INTERNAL", "unread")
+            : json(200, configOf(reason)),
+      });
+      await screen.findByText(said);
     },
   );
 

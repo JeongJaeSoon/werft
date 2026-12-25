@@ -70,6 +70,7 @@ import { ToastProvider } from "../components/toast.tsx";
 import { docsSiteUrl } from "../docs-site.ts";
 import { errorKey, type MessageKey, useI18n } from "../i18n/i18n.tsx";
 import { useLeave } from "../services.tsx";
+import { installationConfigQuery } from "./audit-export-status.tsx";
 import {
   deletionRefusalKey,
   keepDeletionFlow,
@@ -509,6 +510,9 @@ function Deletion({ row, conversation, names }: Shown) {
             <Link to="/sessions/hidden/$id" params={{ id: row.id }}>
               {shortSessionId(row.name_id)}
             </Link>
+  // Whether deletions leave a record a restored backup is told by.
+  const archive = useQuery(installationConfigQuery(client)).data
+    ?.session_archive;
           </PageBreadcrumbLink>
         </PageBreadcrumb>
       }
@@ -613,7 +617,12 @@ function Deletion({ row, conversation, names }: Shown) {
               at: formatTableDateTime(deleteAfter.toISOString(), locale, {
                 now: Date.now(),
               }),
-            })}
+            })}{" "}
+            {t(
+              archive && archive.reason !== "object_store_disabled"
+                ? "hiddenConversations.backupDeletes"
+                : "hiddenConversations.backupReturns",
+            )}
           </AlertDescription>
         </Alert>
         {byPassword === undefined ? null : (

@@ -211,7 +211,10 @@ export const hiddenConversationsKo = {
   "hiddenConversations.outside": "이미 밖으로 내보낸 사본은 삭제되지 않습니다.",
   "hiddenConversations.outsideDoc": "삭제해도 남는 것",
   "hiddenConversations.when":
-    "대화의 글은 {at}에, 세션의 내용과 파일은 그 뒤 하루 안에 삭제합니다. {at}까지는 숨긴 채로 두고, 언제든 취소할 수 있습니다. 삭제한 뒤에는 되돌릴 수 없고, 백업을 복원해도 되살아나지 않습니다.",
+    "대화의 글은 {at}에, 세션의 내용과 파일은 그 뒤 하루 안에 삭제합니다. {at}까지는 숨긴 채로 두고, 언제든 취소할 수 있습니다. 삭제한 뒤에는 되돌릴 수 없습니다.",
+  "hiddenConversations.backupDeletes": "백업을 복원해도 다시 삭제됩니다.",
+  "hiddenConversations.backupReturns":
+    "백업을 복원하면 되살아날 수 있습니다. 그때는 다시 숨기고 삭제하세요.",
   "hiddenConversations.unsettled":
     "이 대화에는 결과를 확인하지 못한 일이 있습니다",
   "hiddenConversations.unsettledHint":
@@ -508,7 +511,11 @@ export const hiddenConversationsEn: Record<
     "Copies already exported from Werft are not deleted.",
   "hiddenConversations.outsideDoc": "What a deletion leaves",
   "hiddenConversations.when":
-    "The words are deleted on {at}, and what its sessions hold, with their files, within a day after that. Until {at} it stays hidden and you can cancel at any time. After that it cannot be undone, and restoring a backup does not bring it back.",
+    "The words are deleted on {at}, and what its sessions hold, with their files, within a day after that. Until {at} it stays hidden and you can cancel at any time. After that it cannot be undone.",
+  "hiddenConversations.backupDeletes":
+    "If a backup is restored, it is deleted again.",
+  "hiddenConversations.backupReturns":
+    "Restoring a backup may bring it back. If it does, hide and delete it again.",
   "hiddenConversations.unsettled":
     "This conversation has work whose result nobody confirmed",
   "hiddenConversations.unsettledHint":
@@ -802,7 +809,11 @@ export const hiddenConversationsJa: Record<
   "hiddenConversations.outside": "すでに外へ書き出した写しは削除されません。",
   "hiddenConversations.outsideDoc": "削除しても残るもの",
   "hiddenConversations.when":
-    "会話のメッセージは {at} に、セッションの内容とファイルはその後 1 日以内に削除します。{at} までは非表示のままで、いつでも取り消せます。削除後は元に戻せず、バックアップを復元しても戻りません。",
+    "会話のメッセージは {at} に、セッションの内容とファイルはその後 1 日以内に削除します。{at} までは非表示のままで、いつでも取り消せます。削除後は元に戻せません。",
+  "hiddenConversations.backupDeletes":
+    "バックアップを復元しても、もう一度削除されます。",
+  "hiddenConversations.backupReturns":
+    "バックアップを復元すると、会話が戻ることがあります。そのときは、もう一度非表示にして削除してください。",
   "hiddenConversations.unsettled":
     "この会話には結果を確認できていない作業があります",
   "hiddenConversations.unsettledHint":
