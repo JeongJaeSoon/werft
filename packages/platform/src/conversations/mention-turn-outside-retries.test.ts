@@ -82,7 +82,6 @@ function pass(options: {
           return "enqueued";
         },
       },
-      reactions: { react: async () => "none" },
       tasks: { spawn: log("spawn"), route: log("route") },
       calls: {
         endTurn: async () => ({
@@ -634,7 +633,6 @@ describe("unasked turns placed again, with the queue's order", () => {
               },
               queue: { outcome: async () => engineFailed },
               replies: { post: async () => "none" as never },
-              reactions: { react: async () => "none" },
               tasks: {
                 spawn: async () => "none" as never,
                 route: async () => "none" as never,

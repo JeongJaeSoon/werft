@@ -120,8 +120,12 @@ function entry(kind: "reply" | "input_notice", dedupeKey: string, text = "x") {
 }
 
 /** Enqueues a post and marks it as Slack took it; its row's id. */
-async function posted(kind: "reply" | "input_notice", key: string) {
-  expect(await store().enqueue(entry(kind, key))).toBe("enqueued");
+async function posted(
+  kind: "reply" | "input_notice",
+  key: string,
+  text?: string,
+) {
+  expect(await store().enqueue(entry(kind, key, text))).toBe("enqueued");
   seq += 1;
   const [row] = await db
     .update(schema.slackOutbox)
@@ -134,6 +138,19 @@ async function posted(kind: "reply" | "input_notice", key: string) {
   if (row === undefined) throw new Error("not enqueued");
   return row;
 }
+
+/** The agent's own app, which its cards and progress message go out through. */
+const ownApp = () =>
+  db.insert(schema.slackApps).values({
+    id: randomUUID(),
+    workspaceId: world.workspaceId,
+    kind: "agent",
+    agentId,
+    state: "created",
+    appId: "A0ASKING",
+    clientId: "1.1",
+    redirectUrl: "https://console.example/cb",
+  });
 
 const inWords = (request: string): PostSessionAnswerRequest => ({
   request_id: request,
@@ -256,6 +273,33 @@ test("other words after a reply are another question", async () => {
   expect(await questionAskedAgain(db, again)).toBeNull();
 });
 
+test("what the agent said since comes with a question asked again, and with no other", async () => {
+  await ownApp();
+  await client.query(
+    `INSERT INTO events (session_id, type, payload, turn_id, attempt_id,
+       source_sequence)
+     SELECT session_id, 'assistant', '{"text":"Added it."}', turn_id,
+       attempt_id, 1000 FROM pending_requests WHERE request_id = $1`,
+    [requestId],
+  );
+  const asked = async () =>
+    (await store().unpromptedRequests(10)).map(({ prompt, events }) => ({
+      request: prompt.requestId,
+      said: events?.map((event) => event.payload),
+    }));
+  expect(await asked()).toEqual([{ request: requestId, said: undefined }]);
+
+  await posted("input_notice", cardKey(requestId));
+  await reply("950.1");
+  const again = await askAgain();
+  expect(await asked()).toEqual([
+    { request: again, said: [{ text: "Added it." }] },
+  ]);
+  // A muted thread is asked, and hears no answers.
+  await client.exec("UPDATE session_links SET muted = true");
+  expect(await asked()).toEqual([{ request: again, said: undefined }]);
+});
+
 test("only the newest reply says whose answer is waited for, until it comes", async () => {
   const card = await posted("input_notice", cardKey(requestId));
   const earlier = await posted("reply", "reply:one");
@@ -302,6 +346,36 @@ test("only the newest reply says whose answer is waited for, until it comes", as
   expect(await store().postFoot?.(newest.id)).toEqual(none as never);
   // Its card is redrawn for the answer beside it.
   expect(await cards().markDue()).toBe(2);
+});
+
+test("called instead of whoever asked, another person is waited for: on the newest reply and on the progress message alike", async () => {
+  await client.query(
+    `UPDATE agents SET conversation_rollout = 'on' WHERE id = $1`,
+    [agentId],
+  );
+  await ownApp();
+  const waitedFor = async () => {
+    const due = (await store().progressDue?.(10, 0)) ?? [];
+    return due.map((row) => row.state.replace(/~\d+$/, "").split(":").at(-1));
+  };
+  const first = `U${idOf(asker).slice(0, 8).toUpperCase()}`;
+  await posted("input_notice", cardKey(requestId));
+  const earlier = await posted("reply", "reply:one");
+  expect(await store().postFoot?.(earlier.id)).toMatchObject({
+    rendered: expect.stringContaining(`:question:${first}@`),
+  });
+  expect(await waitedFor()).toEqual([first]);
+
+  const newest = await posted(
+    "reply",
+    "reply:two",
+    "<@U0INSTEAD> can you say?",
+  );
+  expect(await store().postFoot?.(newest.id)).toMatchObject({
+    rendered: expect.stringContaining(":question:U0INSTEAD@"),
+  });
+  expect(await store().postFoot?.(earlier.id)).toMatchObject({ waits: null });
+  expect(await waitedFor()).toEqual(["U0INSTEAD"]);
 });
 
 test("a person is not named where someone from outside may read", async () => {

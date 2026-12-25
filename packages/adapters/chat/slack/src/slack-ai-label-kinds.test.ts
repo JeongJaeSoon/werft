@@ -534,6 +534,16 @@ describe("the AI line on outbox rows", () => {
     ]);
   });
 
+  test("a link keeps its address when a word follows it with no space", async () => {
+    expect(
+      await sections(
+        "[PR #5](https://c.example/a/5)에 올렸어요. (https://c.example/b_(c)).",
+      ),
+    ).toEqual([
+      "PR #5 (<https://c.example/a/5>)에 올렸어요. (<https://c.example/b_(c)>).",
+    ]);
+  });
+
   // Where the escaping reads code in a text, and whether it is fenced.
   const codeIn = (text: string) => {
     const spans: { start: number; end: number; fence: boolean }[] = [];

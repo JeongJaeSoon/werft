@@ -26,6 +26,7 @@ describe("the Home tab view", () => {
         botUserId: "U0BOT",
         channelIds: ["C0ONE", "C0TWO"],
         settingsUrl: SETTINGS,
+        emoji: false,
       }),
     ).toEqual({
       type: "home",
@@ -101,6 +102,7 @@ describe("the Home tab view", () => {
       botUserId: "U0BOT",
       channelIds: [],
       settingsUrl: SETTINGS,
+      emoji: false,
     });
     const lines = (view.blocks as { text?: { text: string } }[])
       .slice(1)
@@ -123,6 +125,7 @@ describe("the Home tab view", () => {
       botUserId: "U0BOT",
       channelIds: ["C0ONE"],
       settingsUrl: null,
+      emoji: false,
     });
     expect(view.blocks).toEqual([
       { type: "header", text: { type: "plain_text", text: "a", emoji: false } },
@@ -148,6 +151,7 @@ describe("the Home tab view", () => {
       botUserId: "U0BOT",
       channelIds: [...ids, "<!channel>"],
       settingsUrl: null,
+      emoji: false,
     });
     const last = (view.blocks as { text: { text: string } }[]).at(-1);
     expect(last?.text.text).toBe(
@@ -166,6 +170,7 @@ describe("the Home tab view", () => {
       botUserId: "U0BOT",
       channelIds: [],
       settingsUrl: null,
+      emoji: false,
     });
     const [header, , role] = view.blocks as {
       text: { type: string; text: string };
@@ -219,6 +224,7 @@ function harness(
     locale?: UserLocale | null;
     dropped?: boolean;
     token?: string | null;
+    botScopes?: string[];
   } = {},
 ) {
   const published: { userId: string; view: Record<string, unknown> }[] = [];
@@ -244,6 +250,8 @@ function harness(
         slug: "release-notes",
         role: "Writes the release notes",
       }),
+      findForAgent: async () =>
+        ({ botScopes: options.botScopes ?? [] }) as never,
     },
     bindings: {
       list: async () => [
@@ -277,7 +285,46 @@ function harness(
   return { handle, published, passed, asked };
 }
 
+describe("the emoji an agent is called by", () => {
+  const LOCALES: UserLocale[] = ["ko", "ja", "en"];
+  const words = (locale: UserLocale, emoji: boolean) =>
+    JSON.stringify(
+      slackAppHomeView({
+        locale,
+        agentName: "a",
+        role: "r",
+        botUserId: "U0BOT",
+        channelIds: [],
+        settingsUrl: null,
+        emoji,
+      }),
+    );
+  test.each(LOCALES)(
+    "are all listed in %s where its app hears them",
+    (locale) => {
+      const listed = words(locale, true);
+      for (const sign of ["🤖", "🔍", "📝", "🛑", "👀", "🙋", "✅", "⚠️"]) {
+        expect(listed).toContain(sign);
+        expect(words(locale, false)).not.toContain(sign);
+      }
+    },
+  );
+});
+
 describe("opening the Home tab", () => {
+  test("tells of emoji once the app may read them", async () => {
+    for (const [botScopes, told] of [
+      [["chat:write"], false],
+      [["chat:write", "reactions:read"], true],
+    ] as const) {
+      const h = harness({ botScopes: [...botScopes] });
+      await h.handle(
+        claimOf({ type: "app_home_opened", user: "U0OPENER", tab: "home" }),
+      );
+      expect(JSON.stringify(h.published).includes("🔍")).toBe(told);
+    }
+  });
+
   test("draws the tab for the opener in their language, naming only the ready public channels of this install", async () => {
     const h = harness();
     await h.handle(
@@ -301,6 +348,7 @@ describe("opening the Home tab", () => {
           botUserId: "U0BOT",
           channelIds: ["C0HOME", "C0OPEN"],
           settingsUrl: SETTINGS,
+          emoji: false,
         }),
       },
     ]);
@@ -368,6 +416,7 @@ describe("opening the Home tab", () => {
           slug: "a",
           role: "",
         }),
+        findForAgent: async () => null,
       },
       bindings: { list: async () => [] },
       readers: { readerLocale: async () => null },

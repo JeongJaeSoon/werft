@@ -200,12 +200,13 @@ export async function progressDue(
           session_links.thread_id AS thread_ts,
           ${workLocale} AS locale,
           ${firstTurnStartedAt(session)} AS started_at,
-          coalesce(
-            -- Closed: the message's last word, once it is up or on its
-            -- way. The link closes only after this row is in
-            -- (closeFinishedLinks), and takes no update after.
-            CASE WHEN ${sessionClosed(row)}
-              AND last.dedupe_key IS NOT NULL THEN 'closed:' || (
+          -- Closed or stopped: a word for the message that is up or on its way,
+          -- never a first one. The link closes only after the closed row is in
+          -- (closeFinishedLinks), and takes no update after.
+          CASE WHEN last.dedupe_key IS NULL AND (${sessionClosed(row)}
+            OR ${personStopMark(session)} IS NOT NULL) THEN NULL
+          ELSE coalesce(
+            CASE WHEN ${sessionClosed(row)} THEN 'closed:' || (
               ${lastTurnSequence(session, "ct")}
             ) || ${closedReasonMark(row)} END,
             ${sessionHoldMark(row, session)},
@@ -230,7 +231,7 @@ export async function progressDue(
             ) THEN coalesce(${outsideWaitMark(link, session)}, ${endedTurnMark(session)}, 'idle:0') END
           ) || coalesce('~' || (
             SELECT pn.revision FROM session_progress_notes pn
-            WHERE pn.session_id = ${session}), '') AS state,
+            WHERE pn.session_id = ${session}), '') END AS state,
           last.dedupe_key AS last_key,
           last.again,
           coalesce(last.updates, 0) AS updates,

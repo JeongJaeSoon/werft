@@ -26,6 +26,7 @@ import {
   createSlackMemberJoinedHandler,
   createSlackMemberLeftHandler,
   createSlackPostFoot,
+  createSlackReactionHandler,
   createSlackSessionHandler,
   createSlackSessionStoppedHandler,
   createSlackWelcome,
@@ -101,6 +102,7 @@ export interface SlackInboundDeps {
   homeAgents: Param<typeof createSlackAppHomeHandler>["apps"];
   homeReaders: Param<typeof createSlackAppHomeHandler>["readers"];
   introductions: Param<typeof createSlackMemberJoinedHandler>["introductions"];
+  emojiAsks: Param<typeof createSlackReactionHandler>["asks"];
   buffer: JudgmentBufferStore;
   boundReplies: BoundReplyStore;
   /**
@@ -120,7 +122,8 @@ export interface SlackInboundDeps {
  * which wraps
  * the channel lifecycle handler, which wraps the
  * left-handler, which wraps the joined-handler, which wraps the Home tab
- * handler, which wraps the stop button's, which wraps the session handler.
+ * handler, which wraps the stop button's, which wraps the emoji's, which wraps
+ * the session handler.
  */
 export function wireSlackInbound(deps: SlackInboundDeps): SlackInboundHandler {
   const { secrets } = deps;
@@ -208,7 +211,18 @@ export function wireSlackInbound(deps: SlackInboundDeps): SlackInboundHandler {
         botToken,
         connectUrl: slackConnectUrl(deps.consoleOrigin),
         logger: deps.logger,
-        next: sessionHandler,
+        next: createSlackReactionHandler({
+          agents: deps.identities,
+          bindings: deps.bindings,
+          asks: deps.emojiAsks,
+          audience,
+          readers: deps.homeReaders,
+          notices: deps.notices,
+          slack: slackApi,
+          botToken,
+          logger: deps.logger,
+          next: sessionHandler,
+        }),
       }),
     }),
   });

@@ -725,6 +725,7 @@ const agentStore = createPostgresAgentStore(db);
 const surfaceBindingStore = createPostgresSurfaceBindingStore(db);
 const {
   api: slackBotApi,
+  removeAnswer: removeSlackAnswer,
   join: slackJoin,
   welcome: slackWelcome,
   startChannels: slackStartChannels,
@@ -2146,6 +2147,7 @@ const auth = {
 };
 const slackPresses = wireSlackPresses({
   ...proposalStarts,
+  removeAnswer: removeSlackAnswer,
   sharing: slackChannelKinds,
   signingSecrets: slackSigningSecrets,
   gate: slackEventsGateOf(installationConfig),

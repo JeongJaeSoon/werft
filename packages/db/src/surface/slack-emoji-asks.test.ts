@@ -1,0 +1,171 @@
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  test,
+} from "bun:test";
+import { randomUUID } from "node:crypto";
+import type { PGlite } from "@electric-sql/pglite";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { eq, sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/pglite";
+import type { Database } from "../queries.ts";
+import * as schema from "../schema.ts";
+import { makeFixtureRelease } from "../testing/spec-pins.ts";
+import { createPostgresSlackEmojiStore } from "./slack-emoji-asks.ts";
+
+const TEAM = "T0EMOJI";
+const CHANNEL = "C0EMOJI";
+const THREAD = "1792800000.000100";
+const SCOPE = "reactions:read";
+
+let client: PGlite;
+let db: Database;
+let workspaceId: string;
+
+beforeAll(async () => {
+  client = await migratedPGlite();
+  db = drizzle(client, { schema }) as unknown as Database;
+}, 60_000);
+beforeEach(() => {
+  workspaceId = randomUUID();
+});
+afterAll(() => client.close());
+
+const store = () => createPostgresSlackEmojiStore(db);
+
+/** An agent of the workspace whose app is in the channel. */
+async function inChannel(
+  over: {
+    scopes?: string[];
+    status?: "ready" | "pending_approval";
+    mode?: "on" | "off";
+  } = {},
+) {
+  const releaseId = await makeFixtureRelease(db, { workspaceId });
+  const [release] = await db
+    .select({ agentId: schema.agentReleases.agentId })
+    .from(schema.agentReleases)
+    .where(eq(schema.agentReleases.id, releaseId));
+  if (release === undefined) throw new Error("no release");
+  const { agentId } = release;
+  const installationId = randomUUID();
+  const appId = `A${installationId.slice(0, 8)}`;
+  await db.insert(schema.slackApps).values({
+    id: randomUUID(),
+    workspaceId,
+    kind: "agent",
+    agentId,
+    state: "created",
+    appId,
+    clientId: "1.1",
+    redirectUrl: "https://console.example/cb",
+    botScopes: over.scopes ?? [SCOPE],
+  });
+  await db.insert(schema.slackInstallations).values({
+    id: installationId,
+    workspaceId,
+    appId,
+    teamId: TEAM,
+    status: "verified",
+    botUserId: "U0BOT",
+    verifiedAt: new Date(),
+  });
+  await db.insert(schema.surfaceBindings).values({
+    id: randomUUID(),
+    workspaceId,
+    agentId,
+    surface: "slack",
+    installationId,
+    externalSurfaceId: CHANNEL,
+    surfaceKind: "public_channel",
+    mode: over.mode ?? "on",
+    ceilingActions: [],
+    ceilingDisclosure: "summary",
+    ...(over.status === undefined ? {} : { status: over.status }),
+  });
+  return agentId;
+}
+
+const agentsIn = (self: string) =>
+  store().agentsIn({
+    workspaceId,
+    teamId: TEAM,
+    channelId: CHANNEL,
+    threadTs: THREAD,
+    self,
+  });
+
+describe("the agents an emoji in a channel could be for", () => {
+  test("every agent told reads the same ones, in the same order", async () => {
+    const agents = [await inChannel(), await inChannel(), await inChannel()];
+    const lists = await Promise.all(agents.map(agentsIn));
+    expect(lists[0]?.map((one) => one.agentId)).toEqual([...agents].sort());
+    expect(lists[1]).toEqual(lists[0] ?? []);
+    expect(lists[2]).toEqual(lists[0] ?? []);
+  });
+
+  test("one whose app may not read emoji is left out, as Slack tells it of none; another workspace's too", async () => {
+    const agent = await inChannel();
+    await inChannel({ scopes: ["chat:write"] });
+    const mine = workspaceId;
+    workspaceId = randomUUID();
+    await inChannel();
+    workspaceId = mine;
+    expect((await agentsIn(agent)).map((one) => one.agentId)).toEqual([agent]);
+  });
+
+  test("one turned off there is not called on", async () => {
+    const off = await inChannel({ mode: "off" });
+    const on = await inChannel();
+    expect(
+      new Map((await agentsIn(on)).map((one) => [one.agentId, one.callable])),
+    ).toEqual(
+      new Map([
+        [off, false],
+        [on, true],
+      ]),
+    );
+  });
+});
+
+describe("one ask of an emoji on a message", () => {
+  const claim = (agentId: string, ts: string, over = {}) =>
+    store().claim({
+      workspaceId,
+      teamId: TEAM,
+      channelId: CHANNEL,
+      postTs: THREAD,
+      ask: "take",
+      ts,
+      agentId,
+      ...over,
+    });
+  const later = () =>
+    db.execute(sql`UPDATE slack_emoji_asks
+      SET created_at = created_at - interval '11 minutes'
+      WHERE workspace_id = ${workspaceId}::uuid`);
+
+  test("the first holds it, asked again or not; another emoji and another message are their own", async () => {
+    const agent = await inChannel();
+    expect(await claim(agent, "1.1")).toBe(true);
+    expect(await claim(agent, "1.1")).toBe(true);
+    expect(await claim(agent, "1.2", { ask: "look" })).toBe(true);
+    expect(await claim(agent, "1.3", { postTs: "1792800000.000200" })).toBe(
+      true,
+    );
+  });
+
+  test("one that became nothing gives way: to the same agent at once, to another once it had its time", async () => {
+    const agent = await inChannel();
+    const other = await inChannel();
+    expect(await claim(agent, "1.1")).toBe(true);
+    expect(await claim(agent, "1.2")).toBe(true);
+    expect(await claim(other, "1.3")).toBe(false);
+    await later();
+    expect(await claim(other, "1.3")).toBe(true);
+    expect(await claim(agent, "1.2")).toBe(false);
+  });
+});

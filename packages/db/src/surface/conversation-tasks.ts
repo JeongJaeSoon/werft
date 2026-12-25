@@ -31,6 +31,7 @@ import { rowsOf } from "../statement-rows.ts";
 import { conversationReplyDedupeKey } from "./conversation-replies.ts";
 import { conversationTurnLocale } from "./notice-locale.ts";
 import { releaseReservation } from "./session-link-openers.ts";
+import { emojiAboutTs } from "./slack-emoji-asks.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
 /**
@@ -66,6 +67,7 @@ export function createPostgresConversationTasks(
         team_id: string | null;
         channel_id: string | null;
         ts: string | null;
+        about_ts: string | null;
       }>(
         await db.execute(sql`
           SELECT t.workspace_id, t.agent_id, t.conversation_id, t.topic_id,
@@ -79,7 +81,7 @@ export function createPostgresConversationTasks(
             b.id AS binding_id, b.surface_kind,
             ${kind} AS conversation_kind,
             tp.slack_thread_ts AS thread_ts,
-            e.team_id, e.channel_id, e.ts
+            e.team_id, e.channel_id, e.ts, ${emojiAboutTs(sql`e`)} AS about_ts
           FROM conversation_turns t
           JOIN conversation_topics tp ON tp.id = t.topic_id
           -- A person's mention alone opens a task (G2), never unsolicited talk.
@@ -126,6 +128,7 @@ export function createPostgresConversationTasks(
           channelId: turn.channel_id,
           threadTs: turn.thread_ts,
           messageTs: turn.ts,
+          aboutTs: turn.about_ts,
         },
         shareScope:
           shareScopeOf({

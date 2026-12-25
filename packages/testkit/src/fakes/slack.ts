@@ -100,8 +100,10 @@ export type FakeSlackWebApi = {
   updates: { channelId: string; ts: string; text: string; blocks: unknown }[];
   /** Every chat.delete accepted, in order. */
   deletions: { channelId: string; ts: string }[];
-  /** Every reactions.add accepted, in order, with the app that added it. */
+  /** The reactions on messages now, in the order apps added them. */
   reactions: { appId: string; channelId: string; ts: string; name: string }[];
+  /** What was posted to a press's `response_url`, in order. */
+  pressAnswers: { path: string; body: unknown }[];
   /** Every views.open accepted, in order. */
   views: { triggerId: string; view: unknown }[];
   /** Every views.update accepted, in order. */
@@ -289,6 +291,7 @@ export function createFakeSlackWebApi(
   const updates: FakeSlackWebApi["updates"] = [];
   const deletions: FakeSlackWebApi["deletions"] = [];
   const reactions: FakeSlackWebApi["reactions"] = [];
+  const pressAnswers: FakeSlackWebApi["pressAnswers"] = [];
   const views: FakeSlackWebApi["views"] = [];
   const viewUpdates: FakeSlackWebApi["viewUpdates"] = [];
   const homes: FakeSlackWebApi["homes"] = [];
@@ -622,6 +625,22 @@ export function createFakeSlackWebApi(
       const { channel, ts } = context.params;
       if (!channel) throw new SlackError("channel_not_found");
       if (!ts) throw new SlackError("thread_not_found");
+      // A reply's own ts gives that reply alone, naming its thread.
+      for (const [at, posts] of threads) {
+        const reply = posts.slice(1).find((post) => post.ts === ts);
+        if (!at.startsWith(`${channel}/`) || reply === undefined) continue;
+        const { botId, ...rest } = reply;
+        return {
+          messages: [
+            {
+              ...rest,
+              ...(botId === undefined ? {} : { bot_id: botId }),
+              thread_ts: at.slice(channel.length + 1),
+            },
+          ],
+          has_more: false,
+        };
+      }
       const posted = messages
         .filter(
           (message) =>
@@ -853,6 +872,22 @@ export function createFakeSlackWebApi(
         throw new SlackError("already_reacted");
       }
       reactions.push(reaction);
+      return {};
+    },
+
+    // Takes off the asking app's own alone, as Slack does.
+    "reactions.remove"(context) {
+      const app = installedBot(context);
+      const { channel, timestamp, name } = context.params;
+      const at = reactions.findIndex(
+        (r) =>
+          r.appId === app.appId &&
+          r.channelId === channel &&
+          r.ts === timestamp &&
+          r.name === name,
+      );
+      if (at === -1) throw new SlackError("no_reaction");
+      reactions.splice(at, 1);
       return {};
     },
 
@@ -1103,6 +1138,7 @@ export function createFakeSlackWebApi(
     updates,
     deletions,
     reactions,
+    pressAnswers,
     viewUpdates,
     homes,
     views,
@@ -1389,7 +1425,15 @@ export function createFakeSlackWebApi(
         return Response.json({ ok: true, messages: messages.slice(after) });
       }
       if (url.pathname === "/fake/reactions" && request.method === "GET") {
-        return Response.json({ ok: true, reactions });
+        return Response.json({ ok: true, reactions, pressAnswers });
+      }
+      // Stands in for hooks.slack.com: where a press's `response_url` points.
+      if (
+        url.pathname.startsWith("/press-answers/") &&
+        request.method === "POST"
+      ) {
+        pressAnswers.push({ path: url.pathname, body: await request.json() });
+        return new Response("ok");
       }
       if (url.pathname === "/fake/homes" && request.method === "GET") {
         return Response.json({ ok: true, homes });

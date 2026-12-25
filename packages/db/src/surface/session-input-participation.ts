@@ -2,6 +2,7 @@ import {
   type MessageIntake,
   type ReadBefore,
   readMessageOrigin,
+  type StoredSourceSet,
   sourceSetOf,
   type TextAuthor,
 } from "@werft-ai/platform";
@@ -50,6 +51,14 @@ async function textAuthorsOfIntake(
 }
 
 /**
+ * Whether an input's sources go past the posts it is made of itself, as an
+ * emoji's are the asking and the message it is on.
+ */
+const carriesWhatWasRead = (sources: StoredSourceSet | null | undefined) =>
+  sources !== undefined &&
+  (sources === null || sources.inherited.length > 0 || !!sources.overflow);
+
+/**
  * Slack's part in the acceptance of a session's input: the checks, locks and
  * rows the acceptance had for an input from Slack, each where it was.
  */
@@ -63,7 +72,7 @@ export const slackSessionInputParticipation: SessionInputParticipation<MessageIn
         ? null
         : {
             place: read.message,
-            carriesSources: read.intake.sources !== undefined,
+            carriesSources: carriesWhatWasRead(read.intake.sources),
             part: read.intake,
           };
     },

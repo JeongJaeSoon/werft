@@ -27,13 +27,16 @@ const sessionStoppedSchema = z.object({
   channel: z.string().regex(SLACK_ID),
   thread_ts: z.string().regex(/^\d+\.\d+$/),
   user: z.string().regex(SLACK_ID),
+  /** An emoji on a message of the work, as the door reads one: not Slack's own. */
+  emoji: z.literal(true).optional(),
 });
 
 /**
  * Slack's own stop button, shown while a thread's status is `processing`:
  * the same stop as the progress message's button, for whoever pressed it. The
- * thread's status follows the session, so nothing sets it here. Every other
- * event goes to `next`.
+ * thread's status follows the session, so nothing sets it here. An emoji that
+ * stops is the same, but says nothing where there is nothing to stop. Every
+ * other event goes to `next`.
  */
 export function createSlackSessionStoppedHandler(
   deps: Parameters<typeof authorizeSlackInput>[0] & {
@@ -84,6 +87,7 @@ export function createSlackSessionStoppedHandler(
     const { sessionId } = route;
     // A short answer of the agent, with no work behind it.
     if (sessionId === null) {
+      if (parsed.data.emoji) return;
       await tell("nothing_to_stop", { message: "nothingToStop" });
       return;
     }
@@ -137,6 +141,7 @@ export function createSlackSessionStoppedHandler(
       session_id: sessionId,
       outcome: stopped.outcome,
     });
+    if (parsed.data.emoji && stopped.outcome === "nothing_running") return;
     const said = workStopNotice(stopped);
     if (said !== null) await tell(stopped.outcome, said);
   };

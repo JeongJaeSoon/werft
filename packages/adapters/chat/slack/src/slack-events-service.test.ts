@@ -115,6 +115,8 @@ function world(
   const readyChannels = new Map<string, "public_channel" | "private_channel">();
   const rejectedChannels = new Set<string>();
   const echoes: unknown[] = [];
+  /** The thread of the work each message is of, for an emoji that stops. */
+  const workThreads = new Map<string, string>();
   const held = options.hold ?? {};
   const service = createSlackEventsService({
     gate: openSlackEventsGate,
@@ -143,6 +145,7 @@ function world(
     },
     installs: installs.store,
     sourceMarks: marks.store,
+    emoji: { stopThread: async ({ ts }) => workThreads.get(ts) ?? null },
     mirrorEchoes: {
       matchMirrorEcho: async (echo) => {
         echoes.push(echo);
@@ -247,6 +250,7 @@ function world(
   return {
     service,
     echoes,
+    workThreads,
     signingSecrets,
     inbox,
     marks,
@@ -566,6 +570,102 @@ describe("Slack events service", () => {
     ]);
   });
 
+  describe("an emoji on a message", () => {
+    const POST = "1761300000.000100";
+    const reaction = (over: Record<string, unknown> = {}) => ({
+      type: "reaction_added",
+      user: "U0PERSON",
+      reaction: "robot_face",
+      item: { type: "message", channel: "C0CHAN", ts: POST },
+      item_user: "U0WRITER",
+      event_ts: "1761300050.000200",
+      ...over,
+    });
+    const received = async (event: Record<string, unknown>) => {
+      const w = world();
+      await w.install();
+      w.workThreads.set(POST, "1761300000.000001");
+      const answer = await w.service.receive(w.signed(w.event(event)));
+      return { answer, rows: [...w.inbox.rows.values()] };
+    };
+
+    test.each([
+      "robot_face",
+      "mag",
+      "memo",
+      "pencil",
+      "robot_face::skin-tone-2",
+      "memo::skin-tone-6",
+    ])("%s asks: kept for its message", async (name) => {
+      const { answer, rows } = await received(reaction({ reaction: name }));
+      expect(answer).toMatchObject({ kind: "ack", result: "recorded" });
+      expect(rows).toMatchObject([
+        {
+          status: "received",
+          eventType: "reaction_added",
+          conversationKey: `${APP_ROW}:C0CHAN:${POST}`,
+          payload: { event: reaction({ reaction: name }) },
+        },
+      ]);
+    });
+
+    test.each([
+      ["with no meaning", { reaction: "tada" }],
+      ["for an answer, which none is", { reaction: "+1" }],
+      ["of the statuses the agent shows", { reaction: "eyes" }],
+      ["put on by the agent itself", { user: BOT_USER }],
+      ["put on by Slack", { user: "USLACK" }],
+      ["put on by no one Slack names", { user: undefined }],
+      ["on a message of the agent's own", { item_user: BOT_USER }],
+      ["on a message of no person's", { item_user: undefined }],
+      ["on a file", { item: { type: "file", file: "F0FILE" } }],
+      [
+        "that stops, on a message no work is of",
+        {
+          reaction: "octagonal_sign",
+          item: { type: "message", channel: "C0CHAN", ts: "1761300000.000900" },
+        },
+      ],
+      ["taken off", { type: "reaction_removed" }],
+    ] as const)("one %s leaves no ask behind", async (_name, over) => {
+      const { answer, rows } = await received(reaction(over));
+      expect(answer.kind).toBe("ack");
+      expect(rows.filter((row) => row.status === "received")).toEqual([]);
+      if (!("type" in over)) expect(rows).toEqual([]);
+    });
+
+    test("one that stops work is kept as Slack's own stop of the work's thread", async () => {
+      const { rows } = await received(
+        reaction({ reaction: "octagonal_sign", item_user: BOT_USER }),
+      );
+      expect(rows).toMatchObject([
+        {
+          status: "received",
+          stopWord: true,
+          eventType: "agent_session_stopped",
+          conversationKey: `${APP_ROW}:C0CHAN:1761300000.000001`,
+          payload: {
+            event: {
+              type: "agent_session_stopped",
+              channel: "C0CHAN",
+              thread_ts: "1761300000.000001",
+              user: "U0PERSON",
+              emoji: true,
+            },
+          },
+        },
+      ]);
+    });
+
+    test("one in a channel the agent left is not kept", async () => {
+      const w = world();
+      await w.install();
+      w.leftChannels.add("C0CHAN");
+      await w.service.receive(w.signed(w.event(reaction())));
+      expect(w.inbox.rows.size).toBe(0);
+    });
+  });
+
   test("the verified-envelope entry records what the HTTP path records", async () => {
     const overHttp = world();
     await overHttp.install();
@@ -704,39 +804,26 @@ describe("Slack events service", () => {
     });
   });
 
-  test("events other than messages pass the bot rules: joins, leaves and the Home tab opening are received, a reaction is unsupported", async () => {
+  test("events other than messages pass the bot rules: joins, leaves and the Home tab opening are received", async () => {
     const w = world();
     await w.install();
     w.readyChannels.set("C0CHAN", "public_channel");
     const cases = [
-      [
-        { type: "member_joined_channel", user: BOT_USER, channel: "C0CHAN" },
-        "received",
-        undefined,
-      ],
-      [
-        { type: "member_left_channel", user: BOT_USER, channel: "G0CHAN" },
-        "received",
-        undefined,
-      ],
-      [{ type: "channel_left", channel: "C0CHAN" }, "received", undefined],
-      [{ type: "group_left", channel: "G0CHAN" }, "received", undefined],
-      [
-        {
-          type: "app_home_opened",
-          user: "U0P",
-          channel: "D0HOME",
-          tab: "home",
-        },
-        "received",
-        undefined,
-      ],
-      [{ type: "reaction_added", user: "U0P" }, "dropped", "unsupported_event"],
+      { type: "member_joined_channel", user: BOT_USER, channel: "C0CHAN" },
+      { type: "member_left_channel", user: BOT_USER, channel: "G0CHAN" },
+      { type: "channel_left", channel: "C0CHAN" },
+      { type: "group_left", channel: "G0CHAN" },
+      {
+        type: "app_home_opened",
+        user: "U0P",
+        channel: "D0HOME",
+        tab: "home",
+      },
     ] as const;
-    for (const [fields, status, reason] of cases) {
+    for (const fields of cases) {
       const result = await w.service.receive(w.signed(w.event(fields)));
-      expect(result).toMatchObject({ kind: "ack", status });
-      expect(result.kind === "ack" ? result.reason : null).toBe(reason);
+      expect(result).toMatchObject({ kind: "ack", status: "received" });
+      expect(result.kind === "ack" ? result.reason : null).toBeUndefined();
     }
   });
 
@@ -821,7 +908,7 @@ describe("Slack events service", () => {
         { subtype: "message_changed", message: { subtype: "tombstone" } },
       ],
       [
-        { type: "reaction_added", user: "U0P", reaction: "eyes" },
+        { type: "reaction_removed", user: "U0P", reaction: "eyes" },
         { user: "U0P" },
       ],
     ] as const;
@@ -971,10 +1058,10 @@ describe("Slack events service", () => {
         undefined,
       ],
     ] as const;
-    for (const [fields, status, reason] of cases) {
+    for (const fields of cases) {
       const result = await w.service.receive(w.signed(w.event(fields)));
-      expect(result).toMatchObject({ kind: "ack", status });
-      expect(result.kind === "ack" ? result.reason : null).toBe(reason);
+      expect(result).toMatchObject({ kind: "ack", status: "received" });
+      expect(result.kind === "ack" ? result.reason : null).toBeUndefined();
     }
   });
 
@@ -1708,6 +1795,22 @@ describe("Slack edits and deletes", () => {
     // envelope's, which the world sets to NOW.
     at: new Date(1792800000 * 1000),
   };
+
+  test("[보안] a file deleted in Slack is forgotten, whichever channel had it", async () => {
+    const w = world();
+    await w.install();
+    const gone = w.event({
+      type: "file_deleted",
+      file_id: "F0GONE",
+      event_ts: "1792800000.000800",
+    });
+    expect(await w.service.receive(w.signed(gone))).toMatchObject({
+      kind: "ack",
+      status: "processed",
+    });
+    expect(w.marks.droppedFiles).toEqual(["F0GONE"]);
+    expect(w.marks.deleted.size).toBe(0);
+  });
 
   test("a delete leaves one mark and an inbox row processed without its payload", async () => {
     const w = world();

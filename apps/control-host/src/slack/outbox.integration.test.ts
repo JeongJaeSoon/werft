@@ -66,6 +66,7 @@ import {
   createPostgresWorkerUnitOfWork,
   type Database,
   events,
+  holdSlackRequestMark,
   linkedAccounts,
   memberships,
   moveSummaryLinks,
@@ -77,8 +78,11 @@ import {
   SlackOutboxDmThreadError,
   sessionLinks,
   sessions,
+  settleSlackRequestMark,
   slackApps,
   slackOutbox,
+  slackRequestMarks,
+  slackRequestMarksDue,
   slackThreadStatus,
   surfaceBindings,
   turns,
@@ -124,6 +128,7 @@ import {
   settingsDocument,
 } from "../testing/settings.ts";
 import { slackCatalog, slackSessionHandler } from "./main.ts";
+import { slackRequestMarksStep } from "./request-marks.ts";
 
 const CONNECTIONS = `connections:
   main:
@@ -8438,6 +8443,215 @@ describe.each(ENGINES)("a progress link's progress message on %s", (engine) => {
     await outboxPass();
     expect(await progressRows()).toEqual([]);
     expect(postedLines()).toEqual(["Done."]);
+  });
+
+  describe("the emoji on the message that asked", () => {
+    const marksPass = () => {
+      const secrets = createPostgresSecretStore(db, key);
+      return slackRequestMarksStep({
+        db,
+        slack: createSlackBotApi({ apiUrl: slack.url }),
+        botToken: (workspaceId, slackAppId) =>
+          slackBotToken(secrets, workspaceId, slackAppId),
+        logger,
+        limit: 10,
+        deadline: Date.now() + 10_000,
+      });
+    };
+    const shown = (ts = THREAD) =>
+      slack.reactions.filter((one) => one.ts === ts).map((one) => one.name);
+    const reactionCalls = () =>
+      slack.calls.filter((call) => call.method.startsWith("reactions."));
+    // As if the wait a failed try left ran out.
+    const waitOver = () =>
+      db.update(slackRequestMarks).set({ nextAt: sql`now()` });
+    const asked = async () => {
+      const fixture = await agentInSlack();
+      await mention(fixture, THREAD);
+      return { fixture, sessionId: await sessionOf(fixture) };
+    };
+    const admission = (set: Partial<typeof sessions.$inferInsert>) =>
+      db.update(sessions).set(set);
+
+    beforeEach(() => {
+      slack.reactions.length = 0;
+      slack.calls.length = 0;
+    });
+
+    const standings: [
+      string,
+      (sessionId: string) => Promise<unknown>,
+      string[],
+    ][] = [
+      ["waits for its turn", (id) => setTurn(id, "queued"), ["eyes"]],
+      ["is at work", (id) => setTurn(id, "running"), ["eyes"]],
+      ["asks its person", (id) => askQuestion(id), ["raising_hand"]],
+      ["is done", (id) => endTurn(id, 1, "completed"), ["white_check_mark"]],
+      ["was cut short", (id) => endTurn(id, 1, "failed"), ["warning"]],
+      [
+        "is stuck until someone recovers it",
+        () => admission({ admissionState: "recovery_required" }),
+        ["warning"],
+      ],
+      ["is paused", () => admission({ admissionState: "paused" }), []],
+      [
+        "was stopped by a person",
+        async (sessionId) => {
+          await endTurn(sessionId, 1, "failed");
+          await db.insert(schema.sessionStops).values({
+            sessionId,
+            idempotencyKey: randomUUID(),
+            cancelled: 1,
+          });
+        },
+        [],
+      ],
+      [
+        "lost the message it came from",
+        () => admission({ sourceDeletedAt: new Date() }),
+        [],
+      ],
+    ];
+    test.each(standings)("work that %s", async (_name, stand, emoji) => {
+      const { sessionId } = await asked();
+      // First seen at work, so another emoji has to go.
+      await setTurn(sessionId, "running");
+      await marksPass();
+      expect(shown()).toEqual(["eyes"]);
+      await stand(sessionId);
+      await marksPass();
+      expect(shown()).toEqual(emoji);
+      // Nothing moved: Slack is asked nothing more.
+      const calls = reactionCalls().length;
+      await marksPass();
+      expect(reactionCalls()).toHaveLength(calls);
+    });
+
+    test("work done stays marked so, whatever is asked in its thread since, which has an emoji of its own", async () => {
+      const { fixture, sessionId } = await asked();
+      await endTurn(sessionId, 1, "completed");
+      await marksPass();
+      await mention(fixture, "100.000200");
+      await marksPass();
+      expect(shown()).toEqual(["white_check_mark"]);
+      expect(shown("100.000200")).toEqual(["eyes"]);
+      await endTurn(sessionId, 2, "failed");
+      await marksPass();
+      expect(shown()).toEqual(["white_check_mark"]);
+      expect(shown("100.000200")).toEqual(["warning"]);
+    });
+
+    test("an emoji a person put on stays, the agent's own of the same name aside", async () => {
+      const { sessionId } = await asked();
+      const theirs = {
+        appId: PERSON,
+        channelId: CHANNEL,
+        ts: THREAD,
+        name: "eyes",
+      };
+      slack.reactions.push(theirs);
+      await marksPass();
+      expect(shown()).toEqual(["eyes", "eyes"]);
+      await endTurn(sessionId, 1, "completed");
+      await marksPass();
+      expect(shown()).toEqual(["eyes", "white_check_mark"]);
+      expect(slack.reactions).toContainEqual(theirs);
+    });
+
+    test("a send that failed is made again as the work stands then, and leaves the last emoji alone", async () => {
+      const { sessionId } = await asked();
+      slack.failures.set("reactions.add", "internal_error");
+      await marksPass();
+      expect(shown()).toEqual([]);
+      // Not before its wait is over.
+      slack.failures.clear();
+      await marksPass();
+      expect(shown()).toEqual([]);
+      await askQuestion(sessionId);
+      await waitOver();
+      await marksPass();
+      expect(shown()).toEqual(["raising_hand"]);
+      // The new one goes on, the old one cannot be taken off yet.
+      slack.failures.set("reactions.remove", "internal_error");
+      await endTurn(sessionId, 1, "completed");
+      await db.update(pendingRequests).set({ expiresAt: new Date(0) });
+      await marksPass();
+      expect(shown()).toEqual(["raising_hand", "white_check_mark"]);
+      slack.failures.clear();
+      await waitOver();
+      await marksPass();
+      expect(shown()).toEqual(["white_check_mark"]);
+    });
+
+    test("a try that ended before Slack's answer was kept leaves no emoji behind", async () => {
+      const { sessionId } = await asked();
+      const [due] = await slackRequestMarksDue(db, 10);
+      if (due === undefined) throw new Error("no mark is due");
+      expect(await holdSlackRequestMark(db, due)).toBe(true);
+      // Another pass reading the same mark does not have it too.
+      expect(await holdSlackRequestMark(db, due)).toBe(false);
+      slack.reactions.push({
+        appId: APP_ID,
+        channelId: CHANNEL,
+        ts: THREAD,
+        name: "eyes",
+      });
+      await endTurn(sessionId, 1, "completed");
+      await waitOver();
+      await marksPass();
+      expect(shown()).toEqual(["white_check_mark"]);
+      // The try that was cut off settles late: nothing of it is kept.
+      await settleSlackRequestMark(db, due, { kind: "shown" });
+      await marksPass();
+      expect(shown()).toEqual(["white_check_mark"]);
+    });
+
+    test("an emoji Slack takes no more changes no work: the answer still goes out", async () => {
+      const { sessionId } = await asked();
+      slack.failures.set("reactions.add", "message_not_found");
+      await marksPass();
+      await endTurn(sessionId, 1, "completed", [[text("Done.")]]);
+      await outboxPass();
+      expect(postedLines()).toEqual(["Done."]);
+      const calls = reactionCalls().length;
+      await waitOver();
+      await marksPass();
+      expect(reactionCalls()).toHaveLength(calls);
+    });
+
+    test("an app that may put no emoji on is asked for none", async () => {
+      const fixture = await agentInSlack();
+      await db
+        .update(slackApps)
+        .set({ botScopes: ["chat:write"] })
+        .where(eq(slackApps.agentId, fixture.agentId));
+      await mention(fixture, THREAD);
+      await marksPass();
+      expect(reactionCalls()).toEqual([]);
+      expect(await db.select().from(slackRequestMarks)).toEqual([]);
+    });
+
+    test("in a channel an emergency stop is on, the agent moves no emoji", async () => {
+      const { sessionId } = await asked();
+      await marksPass();
+      await db.update(surfaceBindings).set({
+        emergencyStoppedAt: new Date(),
+        emergencyStopReason: "checking",
+        emergencyStopPriorMode: "on",
+        mode: "off",
+      });
+      await endTurn(sessionId, 1, "completed");
+      await marksPass();
+      expect(shown()).toEqual(["eyes"]);
+      await db.update(surfaceBindings).set({
+        emergencyStoppedAt: null,
+        emergencyStopReason: null,
+        emergencyStopPriorMode: null,
+        mode: "on",
+      });
+      await marksPass();
+      expect(shown()).toEqual(["white_check_mark"]);
+    });
   });
 });
 

@@ -538,6 +538,8 @@ export type SlackThreadMessage = {
   text: string;
   /** What a person attached to it, named in `text` too. */
   files?: SlackPostFile[];
+  /** Set on every message of a thread with replies, its first one too. */
+  threadTs?: string;
 };
 
 /**
@@ -567,10 +569,7 @@ export interface SlackThreadApi {
 }
 
 /** A message at the top of a channel, as `conversations.history` gives it. */
-export type SlackChannelMessage = SlackThreadMessage & {
-  /** Set on a thread's first message, and on a reply sent to the channel too. */
-  threadTs?: string;
-};
+export type SlackChannelMessage = SlackThreadMessage;
 
 /**
  * `conversations.history` (`channels:history`, `groups:history`, which an
@@ -790,6 +789,8 @@ export interface SlackBotSender {
     botToken: string,
     input: { channelId: string; ts: string; name: string },
   ): Promise<SlackSendResponse>;
+  /** `reactions.remove` of the bot's own; answers as `addReaction`. */
+  removeReaction?: SlackBotSender["addReaction"];
   /** `users.info`'s 48px profile image; null when Slack names none. */
   userImage(botToken: string, userId: string): Promise<string | null>;
   /** `chat.postEphemeral`; Slack's `message_ts` comes back as `ts`. */
@@ -989,6 +990,7 @@ const threadRepliesAnswer = z.object({
     .array(
       z.object({
         ts: z.string().regex(/^[0-9]{1,20}\.[0-9]{1,20}$/),
+        thread_ts: z.string().optional(),
         user: slackId.optional(),
         bot_id: z.string().max(64).optional(),
         subtype: z.string().max(64).optional(),
@@ -1140,10 +1142,11 @@ export function createSlackBotApi(
         messages: answer.messages
           .slice(0, input.limit)
           .map(postWithFiles)
-          .map(({ bot_id, user, ...message }) => ({
+          .map(({ bot_id, user, thread_ts, ...message }) => ({
             ...message,
             ...(user === undefined ? {} : { user }),
             ...(bot_id === undefined ? {} : { botId: bot_id }),
+            ...(thread_ts === undefined ? {} : { threadTs: thread_ts }),
           })),
         nextCursor: answer.response_metadata?.next_cursor || null,
       };
@@ -1449,6 +1452,14 @@ export function createSlackBotApi(
 
     addReaction(botToken, input) {
       return send("reactions.add", botToken, {
+        channel: input.channelId,
+        timestamp: input.ts,
+        name: input.name,
+      });
+    },
+
+    removeReaction(botToken, input) {
+      return send("reactions.remove", botToken, {
         channel: input.channelId,
         timestamp: input.ts,
         name: input.name,

@@ -244,7 +244,6 @@ function harness(
           openForMs: async () => TASK_PROPOSAL_OPEN_FOR_MS,
         }),
       ),
-      reactions: { react: noSlack("react") },
       tasks: { spawn: noSlack("spawn"), route: noSlack("route") },
       calls,
       retries,

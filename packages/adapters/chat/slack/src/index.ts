@@ -23,6 +23,8 @@ export * from "./slack-config-api.ts";
 export * from "./slack-config-token.ts";
 export * from "./slack-decision.ts";
 export type { DockerBlocker } from "./slack-docker-block.ts";
+export * from "./slack-emoji-ask.ts";
+export * from "./slack-emoji-pick.ts";
 export * from "./slack-events-finalize.ts";
 export * from "./slack-events-service.ts";
 export * from "./slack-file-api.ts";
@@ -56,6 +58,7 @@ export {
   SLACK_TASK_REPLY_BATCH_MAX,
   slackBatchMessage,
 } from "./slack-reply-batch.ts";
+export * from "./slack-request-marks.ts";
 export type { RoutinePauser, RoutinePress } from "./slack-routine-notice.ts";
 export * from "./slack-routine-run-over.ts";
 export * from "./slack-secret-service.ts";

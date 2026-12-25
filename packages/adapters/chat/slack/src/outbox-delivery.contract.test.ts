@@ -90,6 +90,7 @@ const bodies: Record<SurfaceOutboxKind, SurfaceOutboxClaim["body"]> = {
     ...publishNoticeBody({
       agentName: "Ops",
       agentSummary: "Triages incoming issues",
+      emoji: false,
       publisherName: "Ada",
       teamName: "Platform",
       locale: "en",

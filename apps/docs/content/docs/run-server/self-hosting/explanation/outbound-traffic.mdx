@@ -53,7 +53,7 @@ worker가 Werft 자신에게 보내는 요청(worker gateway, 그리고 설정�
 | 항목 | GitHub 도구 | MCP 서버 | Slack | 저장소 받기와 checkpoint |
 | --- | --- | --- | --- | --- |
 | 누가 시작하나 | 에이전트의 `mcp__github__` 도구 호출 | 에이전트의 MCP 도구 호출 | 세션의 답과 알림 | worker(clone, fetch, LFS, checkpoint 저장·복원) |
-| 어디로 | `api.github.com`, `github.com`(GitHub Enterprise는 등록한 주소) | 워크스페이스에 등록한 서버 URL | `slack.com` | 등록한 저장소의 Git 호스트, object store bucket |
+| 어디로 | `api.github.com`, `github.com`(GitHub Enterprise는 등록한 주소) | 워크스페이스에 등록한 서버 URL | `slack.com`, `files.slack.com`, `hooks.slack.com` | 등록한 저장소의 Git 호스트, object store bucket |
 | 어떤 길 | egress proxy `3129` → Werft 서버 → GitHub | egress proxy `3129` → MCP 서버 | 서버가 직접 보냅니다. | egress proxy `3129` → 대상 |
 | 키는 누가 붙이나 | 서버가 GitHub App의 installation token을 붙이고 App 이름으로 움직입니다. | egress proxy가 등록한 자격 증명을 붙입니다. | 서버가 Slack token을 붙입니다. | 저장소 로그인은 egress proxy가 붙이고, object store 요청은 api가 하나씩 서명합니다. |
 | 무엇이 기록되나(어디서 보나) | receipt, 감사 기록, 세션 이벤트 | 세션 이벤트, egress proxy 로그의 `Credential route` 줄 | Slack thread의 게시물. 콘솔에서 보는 전송 기록은 확인 못 함 | 저장소는 접속 기록(`route: repository`), object store는 egress proxy 로그 |
@@ -123,6 +123,8 @@ WebFetch 사전 확인을 켠 채 `api.anthropic.com`을 허용하지 않으면 
 | 나감 | api | SSO의 OIDC issuer(discovery, key, token) | 보통 `443` | SSO를 설정했을 때 |
 | 나감 | 서버 | `github.com`, `api.github.com`(App token 발급, 계정 연결, 패키지 token 확인, GitHub 도구와 push) | `443` | GitHub App이나 GitHub token을 등록했을 때 |
 | 나감 | api, slack | `slack.com` | `443` | Slack 앱을 설치했을 때 |
+| 나감 | api | `files.slack.com` | `443` | 작업이 Slack에 붙인 파일을 읽을 때 |
+| 나감 | api | `hooks.slack.com` | `443` | 이모지로 부탁할 에이전트를 고른 뒤 그 물음을 지울 때 |
 | 나감 | api | 모델 연결의 모델 목록(`GET /v1/models`) | 연결 주소의 포트 | 콘솔에서 목록을 조회할 때 |
 | 나감 | api | 워크스페이스 MCP 서버(연결 확인과 로그인) | 서버 URL의 포트 | MCP 서버를 등록했을 때 |
 | 나감 | 서버 | `OTEL_EXPORTER_OTLP_ENDPOINT` | 주소의 포트 | trace 내보내기를 설정했을 때 |

@@ -1,19 +1,37 @@
-import { DEFAULT_USER_LOCALE, type UserLocale } from "@werft-ai/contracts";
+import {
+  DEFAULT_USER_LOCALE,
+  SLACK_EMOJI_ASK_SIGNS,
+  type UserLocale,
+} from "@werft-ai/contracts";
 import type { SurfaceAiLabel } from "@werft-ai/platform";
 import { slackChannelsReadLine } from "./slack-channels-read-line.ts";
 import { slackContextLine } from "./slack-sections.ts";
 
 const WORDS: Readonly<
-  Record<UserLocale, { agent: string; requested: (name: string) => string }>
+  Record<
+    UserLocale,
+    {
+      agent: string;
+      requested: (name: string) => string;
+      /** Asked by an emoji on a message. */
+      put: (name: string, sign: string) => string;
+    }
+  >
 > = {
-  ko: { agent: "AI 에이전트 · Werft", requested: (name) => `${name} 님 요청` },
+  ko: {
+    agent: "AI 에이전트 · Werft",
+    requested: (name) => `${name} 님 요청`,
+    put: (name, sign) => `${name} 님이 ${sign}로 부탁`,
+  },
   ja: {
     agent: "AIエージェント · Werft",
     requested: (name) => `${name} さんの依頼`,
+    put: (name, sign) => `${name} さんが${sign}で依頼`,
   },
   en: {
     agent: "AI agent · Werft",
     requested: (name) => `Requested by ${name}`,
+    put: (name, sign) => `Requested by ${name} with ${sign}`,
   },
 };
 
@@ -27,6 +45,7 @@ const NAME_MAX = 80;
 export function slackAiLabelText(
   locale: UserLocale | undefined,
   requestedBy?: string,
+  emoji?: SurfaceAiLabel["emoji"],
 ): string {
   const words = WORDS[locale ?? DEFAULT_USER_LOCALE];
   const name = [...(requestedBy?.replace(/\s+/g, " ").trim() ?? "")];
@@ -35,20 +54,21 @@ export function slackAiLabelText(
     name.length <= NAME_MAX
       ? name.join("")
       : `${name.slice(0, NAME_MAX - 1).join("")}…`;
-  return `${words.agent} · ${words.requested(shown)}`;
+  return `${words.agent} · ${emoji === undefined ? words.requested(shown) : words.put(shown, SLACK_EMOJI_ASK_SIGNS[emoji])}`;
 }
 
 /** The line as a context block: plain text, so a name is never a link or mention. */
 export function slackAiLabelBlock(
   locale: UserLocale | undefined,
   requestedBy?: string,
+  emoji?: SurfaceAiLabel["emoji"],
 ): unknown {
   return {
     type: "context",
     elements: [
       {
         type: "plain_text",
-        text: slackAiLabelText(locale, requestedBy),
+        text: slackAiLabelText(locale, requestedBy, emoji),
         emoji: false,
       },
     ],
@@ -84,7 +104,11 @@ function slackFootBlock(
   locale: UserLocale | undefined,
   label: SurfaceAiLabel | undefined,
 ): unknown {
-  const asker = label?.askedAbove ? null : (label?.requestedBy ?? null);
+  // An emoji shows no words of theirs, wherever it was put.
+  const asker =
+    label?.askedAbove && label.emoji === undefined
+      ? null
+      : (label?.requestedBy ?? null);
   if (asker === null)
     return slackContextLine(slackFootText(foot, locale, label));
   return {
@@ -92,7 +116,7 @@ function slackFootBlock(
     elements: [
       {
         type: "plain_text",
-        text: slackAiLabelText(locale, asker),
+        text: slackAiLabelText(locale, asker, label?.emoji),
         emoji: false,
       },
       { type: "mrkdwn", text: `· ${foot}`, verbatim: true },
@@ -128,7 +152,8 @@ export function withSlackAiLabel(
             ],
           },
         ]),
-    said ?? slackAiLabelBlock(locale, label.requestedBy ?? undefined),
+    said ??
+      slackAiLabelBlock(locale, label.requestedBy ?? undefined, label.emoji),
   ];
 }
 

@@ -353,6 +353,25 @@ describe("Werft's line of it", () => {
     expect(all).not.toContain("<@U0OTHER>");
   });
 
+  test("[보안] nor do they lead to another channel, whichever of them it is in", async () => {
+    const link =
+      "https://acme.slack.com/archives/C0ELSEWHERE/p1700000000000100";
+    const said: ProgressNoteText = {
+      plan: link,
+      now: `보는 중 ${link}`,
+      changed: `<${link}|여기>`,
+      learned: `[글](${link})`,
+      blockedOn: link,
+    };
+    for (const part of Object.keys(said) as (keyof ProgressNoteText)[]) {
+      const note = { ...EMPTY, now: "보는 중", [part]: said[part] };
+      const call = await only(row({ note }));
+      expect(JSON.stringify([call.text, call.blocks])).not.toContain(
+        "C0ELSEWHERE",
+      );
+    }
+  });
+
   test("an unknown state is a mistake, not a line", () => {
     expect(() =>
       slackProgressBody({

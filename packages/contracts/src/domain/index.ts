@@ -12,6 +12,7 @@ export * from "./recovery-labels.ts";
 export * from "./routine-schedule.ts";
 export * from "./slack-budget-notices.ts";
 export * from "./slack-dated-notices.ts";
+export * from "./slack-emoji.ts";
 export * from "./slack-notice.ts";
 export * from "./slack-notices.ts";
 export * from "./slack-routine-notice.ts";

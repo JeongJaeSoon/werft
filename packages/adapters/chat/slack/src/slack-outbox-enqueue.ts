@@ -273,6 +273,32 @@ export function finalReplyText(
 }
 
 /**
+ * The last thing the model wrote between its last two questions, the events
+ * ending with the later one's tool call: its answer to what came in between.
+ */
+export function saidBetweenQuestions(
+  events: SurfaceUnansweredTurn["events"],
+): string {
+  const calls = events.map(({ payload }) => eventToolCall(payload)?.name);
+  const end = calls.findLastIndex((name) => name !== undefined);
+  if (end === -1) return "";
+  const asks = calls[end];
+  let parts: string[] = [];
+  let after = true;
+  for (const [index, { payload }] of events.slice(0, end).entries()) {
+    const text = eventText(payload);
+    if (calls[index] !== undefined) {
+      after = true;
+      if (calls[index] === asks) parts = [];
+    } else if (text !== null && text.trim() !== "") {
+      parts = after ? [text] : [...parts, text];
+      after = false;
+    }
+  }
+  return parts.join("\n\n").trim();
+}
+
+/**
  * The start of the outbox keys the cleanup's lines carry. The outbox's claim
  * takes such a failure notice to a muted thread too; it compares this same
  * spelling (packages/db session-cleanup-notice.ts).
@@ -1003,17 +1029,37 @@ export async function enqueueSlackPrompts(deps: {
         guard,
       },
     );
-    await deps.outbox.enqueue({
+    const place = {
       workspaceId: row.workspaceId,
       agentId: row.agentId,
       appId: row.slackAppId,
       installationId: row.installationId,
-      kind: "input_notice",
       channelId: row.channelId,
       threadTs: row.threadTs,
       surfaceUserId: null,
       sessionId: row.sessionId,
       sessionLinkId: row.sessionLinkId,
+      sources: row.sources,
+      sourcesTurn: row.sourcesTurn,
+    };
+    // Ahead of the question: once that is in, the request is not read again.
+    const said = saidBetweenQuestions(row.events ?? []);
+    if (said !== "") {
+      await deps.outbox.enqueue({
+        ...place,
+        kind: "reply",
+        body: {
+          text: said,
+          locale,
+          ...(link_url === undefined ? {} : { link_url }),
+          ...(asker === null ? {} : { mention_user_ids: [asker] }),
+        },
+        dedupeKey: `${slackTurnDedupeKey("completed", row.sessionLinkId, row.sourcesTurn ?? 0)}:${row.prompt.requestId}`,
+      });
+    }
+    await deps.outbox.enqueue({
+      ...place,
+      kind: "input_notice",
       body: {
         text: message.text,
         locale,
@@ -1024,8 +1070,6 @@ export async function enqueueSlackPrompts(deps: {
           : { mention_user_ids: mentionUserIds }),
       },
       dedupeKey: slackPromptDedupeKey(row.sessionLinkId, row.prompt.requestId),
-      sources: row.sources,
-      sourcesTurn: row.sourcesTurn,
     });
   }
   return pending.length;

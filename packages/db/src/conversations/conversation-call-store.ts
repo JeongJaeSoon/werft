@@ -65,6 +65,7 @@ import { rowsOf } from "../statement-rows.ts";
 import {
   conversationReplyDedupeKey,
   heardListen,
+  openSlackRequestMark,
   recordSlackPostAuthors,
   takeJudgmentForTurn,
 } from "../surface/index.ts";
@@ -575,6 +576,15 @@ export function createPostgresConversationCalls(
                   )
                   .returning({ ts: conversationEngagements.ts });
           if (engaged === undefined) throw mentionEngaged.abort();
+          if (input.retryOf === undefined) {
+            await openSlackRequestMark(tx, {
+              workspaceId: input.workspaceId,
+              agentId: input.agentId,
+              teamId: message.teamId,
+              channelId: message.channelId,
+              askTs: message.ts,
+            });
+          }
           // The posts released with the mention, its one turn's too: a mention
           // among them is engaged by it, so its other event finds it taken. As
           // a reply: the turn's mention, which its readers take it by, stays

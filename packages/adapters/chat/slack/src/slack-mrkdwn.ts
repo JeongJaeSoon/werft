@@ -149,16 +149,19 @@ const LINK =
 const CONTROL = /<[^<>\n]+>/g;
 const BARE_URL = /\bhttps?:\/\/[^\s<>]+/g;
 
-/** Trailing punctuation belongs to the sentence, a `)` only when unbalanced. */
+/**
+ * Trailing punctuation belongs to the sentence, and so does everything from a
+ * `)` the URL never opened: `(https://a.b/c)에` has a particle right after it.
+ */
 export function urlEnd(url: string): number {
-  let unbalanced = url.split(")").length - url.split("(").length;
-  let end = url.length;
-  for (;;) {
-    const last = url[end - 1] ?? "";
-    if (last === ")" && unbalanced > 0) unbalanced -= 1;
-    else if (!/[*~_.,;:!?'"]/.test(last) || end === 0) return end;
-    end -= 1;
+  let open = 0;
+  let end = 0;
+  for (; end < url.length; end += 1) {
+    if (url[end] === "(") open += 1;
+    else if (url[end] === ")" && --open < 0) break;
   }
+  while (end > 0 && /[*~_.,;:!?'"]/.test(url[end - 1] ?? "")) end -= 1;
+  return end;
 }
 
 type Inline = { links: "slack" | "plain"; marks: "convert" | "strip" };

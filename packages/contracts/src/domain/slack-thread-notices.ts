@@ -14,6 +14,10 @@ const ko = {
   taskStoppedBeforeStartQueued:
     "요청하신 대로 작업을 시작하기 전에 멈추고 닫았어요. 기다리던 글 {count}개도 처리하지 않았어요. 다시 하려면 새로 맡겨 주세요.",
   nothingToStop: "지금 멈출 작업이 없어요.",
+  // To whoever put an emoji on a message to ask an agent for it.
+  noAgentHere: "지금 이 채널에서 부를 수 있는 에이전트가 없어요.",
+  emojiPostUnread:
+    "게스트나 다른 회사 사람이 쓴 글이라 에이전트가 읽지 않아요. 부탁할 내용을 직접 적어 멘션해 주세요.",
   // The same three, to someone who may not control the session, when turns
   // they did not ask for are still queued. `{count}` is their own messages.
   sessionStoppedOthersWait:
@@ -103,6 +107,9 @@ export const SLACK_THREAD_NOTICES = {
     taskStoppedBeforeStartQueued:
       "ご依頼どおり、作業を始める前に止めて閉じました。待っていた{count}件のメッセージも処理していません。もう一度行うには、新しく依頼してください。",
     nothingToStop: "今止める作業はありません。",
+    noAgentHere: "今このチャンネルで呼べるエージェントはいません。",
+    emojiPostUnread:
+      "ゲストや他社の方が書いた投稿なので、エージェントは読みません。依頼の内容を書いてメンションしてください。",
     sessionStoppedOthersWait:
       "ご依頼どおり実行中の作業を止めました。待っていた別の依頼が残っているため、作業はその依頼で続きます。",
     sessionStoppedQueuedOthersWait:
@@ -173,6 +180,9 @@ export const SLACK_THREAD_NOTICES = {
     taskStoppedBeforeStartQueued:
       "Stopped and closed the task before it started, as you asked. {count} waiting messages were not processed either. To do it again, ask for it as a new task.",
     nothingToStop: "There's nothing to stop right now.",
+    noAgentHere: "There is no agent to call in this channel right now.",
+    emojiPostUnread:
+      "A guest or someone from another company wrote this message, so the agent does not read it. Mention the agent and write what you need.",
     sessionStoppedOthersWait:
       "Stopped what was running, as you asked. Other requests are still waiting, so the task goes on with those.",
     sessionStoppedQueuedOthersWait:

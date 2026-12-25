@@ -12,7 +12,7 @@ import { rowsOf } from "../statement-rows.ts";
 export type SlackPostFile = { id: string; name: string | null };
 
 const filesOf = (sessionId: string) => sql`
-  SELECT t.sequence, s.workspace_id, s.agent_id, p.ts, file.position,
+  SELECT t.sequence, s.workspace_id, s.agent_release_id, p.ts, file.position,
     file.value->>'id' AS id, file.value->>'name' AS name
   FROM turns t
   JOIN sessions s ON s.id = t.session_id
@@ -53,8 +53,9 @@ export function createPostgresSessionFiles(db: Database) {
     ): Promise<{ workspaceId: string; agentId: string } | null> {
       const [row] = rowsOf<{ workspace_id: string; agent_id: string }>(
         await db.execute(sql`
-          SELECT workspace_id, agent_id FROM (${filesOf(sessionId)}) f
-          WHERE id = ${fileId} LIMIT 1`),
+          SELECT f.workspace_id, r.agent_id FROM (${filesOf(sessionId)}) f
+          JOIN agent_releases r ON r.id = f.agent_release_id
+          WHERE f.id = ${fileId} LIMIT 1`),
       );
       return row === undefined
         ? null

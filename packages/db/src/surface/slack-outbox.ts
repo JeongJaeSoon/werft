@@ -120,6 +120,7 @@ import {
   parkedGroupWaits,
   pendingRequestsJoined,
   previousAfterTurnResult,
+  questionAskedAgain,
   requestsAskedIn,
   retryRunAgain,
   sessionAlias,
@@ -351,6 +352,7 @@ const rateBlocks = (row: SQL) => sql`
 // intent made is that turn's sender's: its `requested_by` is the session's
 // creator. A row of any other key, or a sender who is no user, has the line
 // alone. `askedAbove`: that person's own post opened the row's thread.
+// `emoji`: the one on a message they asked for the turn by.
 const aiLabelOf = (alias: "o" | "st") => {
   const row = outboxRow(alias);
   return sql`(
@@ -360,6 +362,17 @@ const aiLabelOf = (alias: "o" | "st") => {
         AND ask.actor_id = u.id
         AND ask.slack_message->>'ts' = ${row}.thread_ts
     ) THEN '{"askedAbove": true}'::jsonb ELSE '{}'::jsonb END
+    || COALESCE((SELECT jsonb_build_object('emoji', x.ask)
+      FROM turns asked JOIN slack_emoji_asks x ON x.agent_id = a.id
+        AND x.channel_id = ${row}.channel_id
+        AND x.ts = asked.slack_message->>'ts'
+        AND x.team_id = asked.slack_message->>'team_id'
+      WHERE asked.session_id = ${row}.session_id AND asked.actor_id = u.id
+        AND asked.sequence = CASE WHEN ${row}.kind = 'progress' THEN (
+          SELECT max(pt.sequence) FROM turns pt
+          WHERE pt.session_id = ${row}.session_id AND pt.actor_id IS NOT NULL)
+          ELSE ${row}.sources_turn END
+      LIMIT 1), '{}'::jsonb)
   FROM agents a LEFT JOIN users u ON u.id = CASE
       WHEN ${row}.dedupe_key LIKE 'reply:%' OR ${row}.dedupe_key LIKE 'failure:%'
         OR ${row}.dedupe_key LIKE 'prompt:%'
@@ -782,6 +795,21 @@ export function createPostgresSlackOutboxStore(
   const noticeVersions = options.noticeVersions ?? SLACK_NOTICE_VERSIONS;
   const progressIntervalMs =
     options.progressIntervalMs ?? SURFACE_PROGRESS_EDIT_INTERVAL_MS;
+  const neutralEvent = ({
+    type,
+    payload,
+    neutral,
+    runtimeKind,
+  }: Awaited<ReturnType<typeof answersSaid>>[number]) => ({
+    type,
+    payload:
+      neutral !== null || options.neutralize === undefined
+        ? withStoredNeutralFields(payload, neutral)
+        : options.neutralize(runtimeKind, {
+            event: type,
+            data: payload,
+          } as SessionEventPayload).data,
+  });
   return {
     threadStatus: createPostgresSlackThreadStatusStore(db),
     postFoot: (id) => postFootOf(db, id),
@@ -1399,16 +1427,7 @@ export function createPostgresSlackOutboxStore(
           state: status === "completed" ? "completed" : "failed",
           events: said
             .filter((event) => event.turnId === turnRowId)
-            .map(({ type, payload, neutral, runtimeKind }) => ({
-              type,
-              payload:
-                neutral !== null || options.neutralize === undefined
-                  ? withStoredNeutralFields(payload, neutral)
-                  : options.neutralize(runtimeKind, {
-                      event: type,
-                      data: payload,
-                    } as SessionEventPayload).data,
-            })),
+            .map(neutralEvent),
         }),
       );
     },
@@ -1784,6 +1803,9 @@ export function createPostgresSlackOutboxStore(
           requestId: joinedRequests.requestId,
           sources: joinedTurns.sources as SQL<StoredSourceSet | null>, // Kiel's column knows only the outer type; Wache wrote a StoredSourceSet.
           sourcesTurn: joinedTurns.sequence,
+          turnRowId: joinedTurns.id,
+          answers: sql<boolean>`(NOT ${sessionLinks.muted}
+            AND ${reportsTurns(sql.raw('"session_links"'))})`,
           payload: joinedRequests.payload,
           expiresAt: joinedRequests.expiresAt,
         })
@@ -1818,7 +1840,14 @@ export function createPostgresSlackOutboxStore(
         .limit(limit);
       const prompts: SurfacePendingPrompt[] = [];
       // One at a time: most tools read nothing, a GitHub tool a row or two.
-      for (const { requestId, payload, expiresAt, ...row } of asked) {
+      for (const {
+        requestId,
+        payload,
+        expiresAt,
+        turnRowId,
+        answers,
+        ...row
+      } of asked) {
         const prompt = await surfacePromptOf(db, {
           sessionId: row.sessionId,
           requestId,
@@ -1833,7 +1862,18 @@ export function createPostgresSlackOutboxStore(
           JSON.stringify(payload),
         );
         const mentionUserIds = [...(asker === null ? [] : [asker]), ...called];
-        prompts.push({ ...row, prompt, mentionUserIds });
+        const again =
+          answers && (await questionAskedAgain(db, requestId)) !== null;
+        prompts.push({
+          ...row,
+          prompt,
+          mentionUserIds,
+          ...(again
+            ? {
+                events: (await answersSaid(db, [turnRowId])).map(neutralEvent),
+              }
+            : {}),
+        });
       }
       return prompts;
     },

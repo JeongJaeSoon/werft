@@ -123,6 +123,8 @@ export type DueChannelIntroduction = ChannelIntroductionKey & {
   invitedAt: number;
   /** False for a channel chosen in the console that no person invited the bot to. */
   invited: boolean;
+  /** Its app hears an emoji put on a message. */
+  emoji: boolean;
   /** True when the channel hears mentions alone, so no tasks are offered in it. */
   quiet: boolean;
   /** When it was queued, epoch ms: the join, a private channel's approval, or the invite. */

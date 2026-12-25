@@ -266,6 +266,9 @@ export function slackOutboxAiLabel(
     const channelsRead = claim.body.channels_read;
     return {
       requestedBy: claim.body.requested_by ?? null,
+      ...(claim.body.requested_with === undefined
+        ? {}
+        : { emoji: claim.body.requested_with }),
       ...(channelsRead === undefined ? {} : { channelsRead }),
     };
   }

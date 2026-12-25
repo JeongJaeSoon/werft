@@ -1,5 +1,6 @@
 import { slackScopeSegmentSchema, slackTsSchema } from "@werft-ai/contracts";
 import { z } from "zod";
+import { slackReactedSchema } from "./slack-emoji-ask.ts";
 import { postWithFiles } from "./slack-post-files.ts";
 
 // A message's place in the forms Slack gives it, which the session's origin
@@ -18,6 +19,8 @@ const slackMessageShape = z.object({
   attachments: z.unknown().optional(),
   bot_id: z.string().optional(),
   channel_type: z.string().optional(),
+  // Set by `createSlackReactionHandler`: the message an emoji asks about.
+  reacted: slackReactedSchema.optional(),
 });
 
 /** A post as the handler reads it, one of a person's with files as `postWithFiles`. */

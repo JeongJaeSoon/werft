@@ -1,6 +1,8 @@
 import {
   DEFAULT_USER_LOCALE,
   SLACK_BINDING_LIST_LIMIT,
+  SLACK_EMOJI_GUIDE,
+  SLACK_EMOJI_SCOPE,
   type UserLocale,
 } from "@werft-ai/contracts";
 import type {
@@ -89,6 +91,8 @@ export function slackAppHomeView(input: {
   channelIds: readonly string[];
   /** The console's Slack settings of the agent; null with no console. */
   settingsUrl: string | null;
+  /** The agent's app hears an emoji put on a message. */
+  emoji: boolean;
 }): Record<string, unknown> {
   const m = SLACK_APP_HOME_MESSAGES[input.locale];
   const heading = (text: string) => ({
@@ -118,6 +122,14 @@ export function slackAppHomeView(input: {
       ...(role === "" ? [] : [heading(m.does), plain(role)]),
       heading(m.call),
       { type: "section", text: { type: "mrkdwn", text: m.callHow(bot) } },
+      ...(input.emoji
+        ? [
+            {
+              type: "section",
+              text: { type: "mrkdwn", text: SLACK_EMOJI_GUIDE[input.locale] },
+            },
+          ]
+        : []),
       heading(m.channels),
       shown.length === 0
         ? plain(m.noChannels)
@@ -161,7 +173,7 @@ const appHomeOpenedSchema = z.object({
  */
 export function createSlackAppHomeHandler(deps: {
   agents: Pick<AgentIdentityStore, "resolveSlackEvent">;
-  apps: Pick<SurfaceAppLookup, "manifestAgent">;
+  apps: Pick<SurfaceAppLookup, "findForAgent" | "manifestAgent">;
   bindings: Pick<SurfaceBindingAdmin, "list">;
   readers: Pick<SurfaceOutboxWriter, "readerLocale">;
   slack: Pick<SlackBotApi, "publishView">;
@@ -200,6 +212,7 @@ export function createSlackAppHomeHandler(deps: {
         ? [binding.channelId]
         : [],
     );
+    const app = await deps.apps.findForAgent(workspaceId, agentId);
     const locale =
       (await deps.readers.readerLocale({
         workspaceId,
@@ -216,6 +229,7 @@ export function createSlackAppHomeHandler(deps: {
         botUserId: resolved.botUserId,
         channelIds,
         settingsUrl: deps.settingsUrl(agentId),
+        emoji: app?.botScopes?.includes(SLACK_EMOJI_SCOPE) === true,
       }),
     });
   };

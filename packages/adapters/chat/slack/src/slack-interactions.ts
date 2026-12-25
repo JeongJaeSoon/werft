@@ -73,6 +73,11 @@ import {
 } from "./slack-decision.ts";
 import { createDockerPress, type DockerBlocker } from "./slack-docker-block.ts";
 import {
+  createEmojiPickPress,
+  isEmojiPick,
+  type SlackEmojiPicker,
+} from "./slack-emoji-pick.ts";
+import {
   admitSecretLookup,
   type SlackEventsGate,
   type SlackSignedRequest,
@@ -150,6 +155,8 @@ export type SlackInteractionDeps = WorkPressDeps & {
   waits?: WaitTurner;
   /** Changes what a channel hears for whoever pressed the buttons that ask. */
   listen?: ListenChanger;
+  /** Hands an emoji's ask to the agent its person chose. */
+  emoji?: SlackEmojiPicker;
   /** The MCP account questions a turn's requester alone is asked. */
   mcpAsks?: Pick<McpAccountAskStore, "forPress" | "choose">;
   slack: Pick<SlackBotApi, "userInfo"> &
@@ -288,6 +295,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     blocker: deps.docker,
   });
   const pressWait = createWaitPress(pressHost, deps);
+  const pressEmojiPick = createEmojiPickPress(pressHost, deps);
 
   /**
    * Redraws a card from its request as stored, in the language it was
@@ -1452,7 +1460,10 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
       );
       if (alone.success) {
         if (alone.data.api_app_id !== app.appId) return ok("app_mismatch");
-        return pressMcpAsk(agentId, target, alone.data);
+        const press = isEmojiPick(alone.data.actions[0]?.action_id ?? "")
+          ? pressEmojiPick
+          : pressMcpAsk;
+        return press(agentId, target, alone.data);
       }
       const actions = slackBlockActionsPayloadSchema.safeParse(parsed.data);
       if (actions.success) {

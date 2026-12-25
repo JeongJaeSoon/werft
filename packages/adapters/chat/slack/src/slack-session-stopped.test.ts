@@ -157,6 +157,14 @@ describe("Slack's own stop button on a thread at work", () => {
     expect(h.passed).toEqual([]);
   });
 
+  test("stops a DM's work the same", async () => {
+    const h = harness();
+    await h.handle(claimOf({ ...PRESSED, channel: "D0WORK" }));
+    expect(h.routed).toEqual([`D0WORK:${THREAD}`]);
+    expect(h.stops).toHaveLength(1);
+    expect(h.told).toEqual([]);
+  });
+
   test("[보안] someone who may not stop it is told so alone, and the work goes on", async () => {
     const h = harness({ stopped: { outcome: "not_permitted" } });
     await h.handle(claimOf(PRESSED));
@@ -215,5 +223,31 @@ describe("Slack's own stop button on a thread at work", () => {
     await h.handle(claimOf({ type: "message", channel: "C0WORK" }));
     expect(h.passed).toHaveLength(1);
     expect(h.stops).toEqual([]);
+  });
+});
+
+describe("an emoji that stops, on a message of the work", () => {
+  const PUT_ON = { ...PRESSED, emoji: true };
+
+  test("is the same stop, for whoever put it on", async () => {
+    const h = harness();
+    await h.handle(claimOf(PUT_ON));
+    expect(h.stops).toMatchObject([{ by: "user-1", session: "session-1" }]);
+  });
+
+  test("[보안] someone who may not stop it is told so alone", async () => {
+    const h = harness({ stopped: { outcome: "not_permitted" } });
+    await h.handle(claimOf(PUT_ON));
+    expect(h.told).toMatchObject([
+      { slackUserId: "U0PRESSER", notice: { message: "stopNotPermitted" } },
+    ]);
+  });
+
+  test("does and says nothing where nothing is at work", async () => {
+    const answer = harness({ session: null });
+    await answer.handle(claimOf(PUT_ON));
+    const resting = harness({ stopped: { outcome: "nothing_running" } });
+    await resting.handle(claimOf(PUT_ON));
+    expect([answer.told, resting.told]).toEqual([[], []]);
   });
 });

@@ -9,7 +9,6 @@ import {
   type ConversationRuntimeTurn,
   type ConversationTopicId,
   type ConversationTurnCallRefusal,
-  type ConversationTurnDecision,
   type ConversationTurnId,
   type ConversationTurnLeaseId,
   type ConversationTurnPriorityClass,
@@ -384,36 +383,6 @@ export interface ConversationReplyStore {
   post(turnId: ConversationTurnId): Promise<ConversationReplyEffect>;
 }
 
-/**
- * The decisions that mean "the agent took this message on": answering, making a
- * new task, handing it to an open one. Staying quiet is not one.
- */
-export const CONVERSATION_ANSWERING_DECISIONS = [
-  "reply",
-  "spawn_task",
-  "route_to_task",
-] as const satisfies readonly ConversationTurnDecision[];
-
-/**
- * What a turn's 👀 did: `enqueued` its reaction row; `duplicate` when the
- * message holds one already; `none` when the turn made no such decision;
- * `no_message` when no Slack message called it, or the agent has no Slack
- * app; `no_scope` when the app lacks `reactions:write`; `unchecked` when
- * the turn's read messages overflowed, which a reaction row cannot be held to.
- */
-export type ConversationReactionEffect =
-  | "enqueued"
-  | "duplicate"
-  | "none"
-  | "no_message"
-  | "no_scope"
-  | "unchecked";
-
-export interface ConversationReactionStore {
-  /** Puts one 👀 on the message that called the turn, once it took it on. */
-  react(turnId: ConversationTurnId): Promise<ConversationReactionEffect>;
-}
-
 const tokenOf = (input: { token?: ConversationRuntimeToken }) =>
   input.token === undefined ? {} : { token: input.token };
 
@@ -476,8 +445,6 @@ export type MentionTurnEndings = {
   spawned: number;
   /** Turns whose route_to_task decision handed the message to its task. */
   routed: number;
-  /** Turns that put a 👀 on the message that called them. */
-  reacted: number;
   /**
    * Unasked turns of a person's reply or an overheard post refused their
    * topic's place, their next try queued in the same class, uncounted.
@@ -527,7 +494,6 @@ export async function endMentionTurns(deps: {
   statuses: MentionTurnStatusStore;
   queue: Pick<ConversationTurnQueue, "outcome">;
   replies: ConversationReplyStore;
-  reactions: ConversationReactionStore;
   /** The effects of a spawn_task and a route_to_task decision. */
   tasks: {
     spawn(turnId: ConversationTurnId): Promise<ConversationTaskOutcome>;
@@ -598,7 +564,6 @@ export async function endMentionTurns(deps: {
     replied: 0,
     spawned: 0,
     routed: 0,
-    reacted: 0,
     placedAgain: 0,
     waiting: 0,
     late: 0,
@@ -882,10 +847,6 @@ export async function endMentionTurns(deps: {
       const web = "web" in turn;
       // Before the thread is set back: a failure here leaves the turn due,
       // and the next pass runs it again under the same key.
-      // The 👀 row first, so it is queued ahead of the answer it announces.
-      if (!web && (await deps.reactions.react(turn.turnId)) === "enqueued") {
-        result.reacted += 1;
-      }
       if (!web && (await deps.tasks.spawn(turn.turnId)) === "opened") {
         result.spawned += 1;
       }

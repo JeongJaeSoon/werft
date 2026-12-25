@@ -103,6 +103,26 @@ test("a file is read for the sessions whose message has it only", async () => {
   expect(await files().reader(one.sessionId, "F9")).toBeNull();
 });
 
+test("[보안] a file of another channel, posted at the same instant or not, is no session's here", async () => {
+  const { sessionId, workspaceId } = await twoTurns();
+  for (const ts of [FIRST_TS, "1792800000.000900"]) {
+    await recordSlackPostAuthors(db, workspaceId, [
+      {
+        place: { teamId: SLACK_TEAM, channelId: "C0PRIVATE", ts },
+        writer: { kind: "slack_user", id: "U0ASKER" },
+        files: [{ id: "F0PRIVATE", name: "payroll.pdf" }],
+      },
+    ]);
+  }
+  expect(await files().reader(sessionId, "F0PRIVATE")).toBeNull();
+  expect(await files().kept(sessionId)).toEqual(new Set(["F1", "F2", "F3"]));
+  expect((await files().upToTurn(sessionId, 2)).map(({ id }) => id)).toEqual([
+    "F1",
+    "F2",
+    "F3",
+  ]);
+});
+
 test("a deleted message takes its files along, and its settled session is collected again", async () => {
   const { sessionId, workspaceId } = await twoTurns();
   await db.execute(sql`UPDATE sessions SET

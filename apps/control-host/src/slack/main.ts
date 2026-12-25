@@ -19,7 +19,6 @@ import {
   createPostgresChannelMemberStore,
   createPostgresConversationCalls,
   createPostgresConversationProposals,
-  createPostgresConversationReactions,
   createPostgresConversationReplies,
   createPostgresConversationRoutes,
   createPostgresConversationRoutineProposals,
@@ -46,6 +45,7 @@ import {
   createPostgresSessionStops,
   createPostgresSessionUnitOfWork,
   createPostgresSlackAppStore,
+  createPostgresSlackEmojiStore,
   createPostgresSlackInboundEventStore,
   createPostgresSlackOutboxStore,
   createPostgresSurfaceBindingStore,
@@ -138,7 +138,6 @@ import {
   createSlackChannelSharingReader,
   drainSlackInbox,
   drainSlackOutbox,
-  SLACK_REACTION_SCOPE,
   type SlackAudienceCache,
   type SlackInboundHandler,
   type SlackInboxDrain,
@@ -192,6 +191,7 @@ import {
   slackPublishNoticeStep,
   slackPublishNotices,
 } from "./publish-notices.ts";
+import { slackRequestMarksStep } from "./request-marks.ts";
 import { slackShadowDayStep } from "./shadow-days.ts";
 import { slackWelcomeSweep, slackWelcomeSweepStep } from "./welcome-sweep.ts";
 
@@ -527,6 +527,7 @@ export function slackSessionHandler(deps: {
     welcomeOutbox: createPostgresSlackOutboxStore(db),
     homeAgents: createPostgresSlackAppStore(db, secretKey),
     homeReaders: createPostgresSlackOutboxStore(db),
+    emojiAsks: createPostgresSlackEmojiStore(db),
     introductions: createPostgresChannelIntroductionStore(db),
     cards: createPostgresSlackOutboxStore(db).cards,
     logger,
@@ -614,7 +615,7 @@ type TaskRequester = Pick<
 > & {
   thread: Pick<
     PendingConversationTask["thread"],
-    "appId" | "teamId" | "channelId" | "threadTs" | "messageTs"
+    "appId" | "teamId" | "channelId" | "threadTs" | "messageTs" | "aboutTs"
   >;
 };
 
@@ -654,7 +655,7 @@ export async function tellSlackRequester(
       userId: slackUserId,
       // Asked in the channel itself: nobody has opened its thread yet.
       threadTs:
-        task.thread.threadTs === task.thread.messageTs
+        task.thread.threadTs === (task.thread.aboutTs ?? task.thread.messageTs)
           ? ""
           : task.thread.threadTs,
       ...slackWerftNoticeEphemeral(
@@ -999,11 +1000,6 @@ export function slackMentionTurnEndings(deps: {
   return endMentionTurns({
     statuses,
     queue,
-    reactions: createPostgresConversationReactions(
-      db,
-      createPostgresSlackOutboxStore(db),
-      SLACK_REACTION_SCOPE,
-    ),
     replies: createPostgresConversationReplies(
       db,
       createPostgresSlackOutboxStore(db),
@@ -1184,6 +1180,14 @@ export async function main(
     ) {
       logger.info("Slack mention turns pass", mentions);
     }
+    await slackRequestMarksStep({
+      db,
+      slack: slackApi,
+      botToken,
+      logger,
+      limit: settings.batchSize,
+      deadline,
+    });
     // An approval wait's direct message the reconciler could not place in a
     // private channel, and a follow-up set there, ask Slack here, where Slack
     // may be asked.

@@ -69,7 +69,6 @@ test("each outbox row that names no session is one of these", () => {
     // What the conversation itself says, not a session.
     [`${db}/channel-introduction-turns.ts`]: 2,
     [`${db}/conversation-proposals.ts`]: 1,
-    [`${db}/conversation-reactions.ts`]: 1,
     [`${db}/conversation-replies.ts`]: 1,
     [`${db}/conversation-rollout.ts`]: 1,
     [`${db}/conversation-routes.ts`]: 1,
@@ -125,6 +124,7 @@ test("each call that writes in Slack is one of these", () => {
     [`${host}/slack/main.ts`]: 1,
     [`${slack}/slack-account-ask.ts`]: 1,
     [`${slack}/slack-app-home.ts`]: 1,
+    [`${slack}/slack-emoji-ask.ts`]: 1,
     // Proposals and routines, before any session of theirs.
     [`${host}/wiring/slack-proposal-start.ts`]: 2,
     [`${host}/wiring/slack-routine-pause.ts`]: 1,

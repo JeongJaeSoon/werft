@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { SLACK_EMOJI_ASK_VALUES } from "../../domain/slack-emoji.ts";
 import { agentIdSchema } from "../../shared/index.ts";
 
 /** Slack sends a modal's whole state on submit; the same bound as events. */
@@ -93,6 +94,11 @@ export const SLACK_INTERACTION_ACTIONS = {
    * it on. Its value is a {@link slackProposalValueSchema} naming the draft.
    */
   routineProposalStart: "routine_proposal.start",
+  /**
+   * An agent's name on the question whoever put an emoji on a message alone
+   * sees, one button each. Its value is a {@link slackEmojiPickValueSchema}.
+   */
+  emojiPick: "emoji.pick",
 } as const;
 export const SLACK_QUESTION_VIEW_CALLBACK = "question.answer";
 /** Retired with its button: a modal still open submits nothing. */
@@ -126,6 +132,19 @@ export const slackRoutineValueSchema = z.object({ t: z.uuid() }).strict();
 
 /** A wait's [Turn off] value. */
 export const slackWaitValueSchema = z.object({ w: z.uuid() }).strict();
+
+/**
+ * The agent picked for an emoji's ask: the agent, the message's ts, what is
+ * asked and when the emoji was put on.
+ */
+export const slackEmojiPickValueSchema = z
+  .object({
+    a: z.uuid(),
+    p: slackTs,
+    e: z.enum(SLACK_EMOJI_ASK_VALUES),
+    t: slackTs,
+  })
+  .strict();
 
 export const slackDockerValueSchema = z.object({ a: z.uuid() }).strict();
 
@@ -200,6 +219,8 @@ export const slackEphemeralBlockActionsPayloadSchema = z.looseObject({
     thread_ts: slackTs.optional(),
   }),
   actions: slackBlockActionsPayloadSchema.shape.actions,
+  /** Where Slack takes a change to the message, which has no ts to edit. */
+  response_url: z.string().max(512).optional(),
   state: z
     .looseObject({
       values: z.record(z.string(), z.record(z.string(), z.unknown())),
@@ -257,6 +278,7 @@ export type SlackInteractionValue = z.infer<typeof slackInteractionValueSchema>;
 export type SlackProposalValue = z.infer<typeof slackProposalValueSchema>;
 export type SlackRoutineValue = z.infer<typeof slackRoutineValueSchema>;
 export type SlackWaitValue = z.infer<typeof slackWaitValueSchema>;
+export type SlackEmojiPickValue = z.infer<typeof slackEmojiPickValueSchema>;
 export type SlackDockerValue = z.infer<typeof slackDockerValueSchema>;
 export type SlackListenUndoValue = z.infer<typeof slackListenUndoValueSchema>;
 export type SlackMcpAskValue = z.infer<typeof slackMcpAskValueSchema>;

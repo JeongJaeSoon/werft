@@ -87,6 +87,8 @@ export type PendingConversationTask = {
     channelId: string;
     threadTs: string;
     messageTs: string;
+    /** The message an emoji asked about; null when the person wrote. */
+    aboutTs?: string | null;
   };
   /** A DM's task is its person's; a private channel's, its members'. */
   shareScope: "private" | "private_channel" | null;

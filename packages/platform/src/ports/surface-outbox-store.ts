@@ -9,6 +9,7 @@ import type {
   ConversationTurnId,
   ProgressNoteText,
   SessionRefusedLimit,
+  SlackEmojiAsk,
   SlackMirrorCorrelationId,
   SlackNoticeVersion,
   TaskProposalId,
@@ -67,6 +68,12 @@ export type SurfacePendingPrompt = SurfaceLinkedTurnTarget & {
   /** Whom the card may call: that account first, then the colleagues it names. */
   mentionUserIds?: string[];
   prompt: AskedRequest;
+  /**
+   * For a question asked again after a reply about something else: the events
+   * `SurfaceUnansweredTurn` has, of the turn so far. What the agent said of
+   * that reply is in them, and no turn ends to post it.
+   */
+  events?: { type: string; payload: unknown }[];
 };
 
 /**
@@ -389,6 +396,8 @@ export type SurfaceOutboxBody = {
    * their Werft name, for its AI line; absent when no linked person asked.
    */
   requested_by?: string;
+  /** Beside `requested_by`: the emoji on a message they asked by. */
+  requested_with?: SlackEmojiAsk;
   /** On a `conversation_reply`: the other channels its answer was made from. */
   channels_read?: AnswerChannelsRead;
   /**
@@ -467,6 +476,8 @@ export type SurfaceOutboxBody = {
   publish?: {
     agent_name: string;
     agent_summary: string | null;
+    /** The agent's app hears an emoji put on a message. */
+    emoji?: true;
     publisher_name: string | null;
     team_name: string;
   };
@@ -619,6 +630,8 @@ export type SurfaceOutboxPostedAs = {
 export type SurfaceAiLabel = {
   requestedBy: string | null;
   askedAbove?: true;
+  /** They asked by this emoji on a message, not in words. */
+  emoji?: SlackEmojiAsk;
   channelsRead?: AnswerChannelsRead;
 };
 

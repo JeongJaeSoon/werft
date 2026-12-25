@@ -57,6 +57,7 @@ import {
   slackBatchCallerOf,
   slackCallerOf,
 } from "./slack-decision.ts";
+import { slackReactedMessage } from "./slack-emoji-ask.ts";
 import { unescapeSlackText } from "./slack-entities.ts";
 import { SLACK_SEARCH_PASS_FIELD } from "./slack-events-service.ts";
 import { tellHiddenWork } from "./slack-hidden-work.ts";
@@ -230,6 +231,11 @@ export function createSlackSessionHandler(
     const surfaceRef = formatSurfaceRef(event.channel, threadTs);
     const channel = { teamId: claim.teamId, channelId: event.channel };
     const own = { ts: event.ts, slackUserId: event.user, botId: event.bot_id };
+    // The message an emoji asked about, this event the asking of it.
+    const { reacted } = event;
+    // The post in the channel itself its lines go beside, its thread unopened.
+    const topTs =
+      reacted === undefined || reacted.threaded ? event.ts : threadTs;
     const channelPlace = () =>
       deps.buffer.place({
         kind: "channel",
@@ -245,7 +251,7 @@ export function createSlackSessionHandler(
       slackAppId: claim.slackAppId,
       teamId: claim.teamId,
       threadTs,
-      ...placeOf(event.channel, dm, threadTs, event.ts),
+      ...placeOf(event.channel, dm, threadTs, topTs),
     };
     // Not told who wrote, to the last try: the post ends with no turn made,
     // and its writer is told so once in the thread.
@@ -1685,7 +1691,7 @@ export function createSlackSessionHandler(
           teamId: claim.teamId,
           channelId: event.channel,
         },
-        [event.ts],
+        reacted === undefined ? [event.ts] : [event.ts, reacted.ts],
       );
       if (deleted.length > 0) return true;
       if (
@@ -1816,7 +1822,11 @@ export function createSlackSessionHandler(
       const written = heldReplyPosts(posts.messages, {
         threadTs,
         postTs: event.ts,
-        own: new Set([event.ts, ...(batch?.posts ?? []).map((p) => p.ts)]),
+        own: new Set([
+          event.ts,
+          ...(reacted === undefined ? [] : [reacted.ts]),
+          ...(batch?.posts ?? []).map((p) => p.ts),
+        ]),
         ...from,
         from: from.ts,
         approvedAt,
@@ -2063,7 +2073,9 @@ export function createSlackSessionHandler(
       !dm &&
       !fromBot &&
       event.thread_ts !== undefined &&
-      event.thread_ts !== event.ts
+      event.thread_ts !== event.ts &&
+      // An emoji asks outright, with no words for M1 to judge.
+      reacted === undefined
     ) {
       const routed = await boundReplyRoute(sessionId, found.id, mentioned);
       if (routed !== "current_path" && routed !== "session") {
@@ -2182,7 +2194,8 @@ export function createSlackSessionHandler(
     // beside it in the channel: an ephemeral line in the thread the mention
     // would start shows nowhere its writer looks.
     const noticeThreadTs = (message: SlackNotice["message"]) =>
-      message === "pendingApproval" && event.thread_ts === undefined
+      message === "pendingApproval" &&
+      (event.thread_ts === undefined || topTs === threadTs)
         ? ""
         : threadTs;
     const notice = async (
@@ -2495,12 +2508,16 @@ export function createSlackSessionHandler(
     }
     // A held text an edit changed is decoded already; the agent's mention is
     // still taken out of it, as an edit may add one (a stop, say).
+    const words =
+      editedText === undefined
+        ? unescapeSlackText(withoutBotMention(event.text, agent.botUserId))
+        : withoutBotMention(editedText, agent.botUserId);
     const message =
       batch !== undefined
         ? slackBatchMessage(batch.posts)
-        : editedText === undefined
-          ? unescapeSlackText(withoutBotMention(event.text, agent.botUserId))
-          : withoutBotMention(editedText, agent.botUserId);
+        : reacted === undefined
+          ? words
+          : slackReactedMessage(words, reacted);
     if (!messageTextSchema.safeParse(message).success) {
       const on = { ...asked, botToken, notice, decision, requestId, message };
       await continueOnMention(deps, mentioned && !fromBot && route, on);
@@ -2510,10 +2527,43 @@ export function createSlackSessionHandler(
     const files = fromBot
       ? {}
       : filesOfOurs(event.files, slackUserKindOf(user, claim.teamId));
+    // What the emoji is on goes with the ask, as read under its writer.
+    const about =
+      reacted === undefined
+        ? []
+        : [
+            {
+              ts: reacted.ts,
+              slackUserId: reacted.user,
+              ...(reacted.files === undefined ? {} : { files: reacted.files }),
+            },
+          ];
+    const standingsNow = (posts: Parameters<typeof standingsOf>[2]) =>
+      standingsOf(
+        deps,
+        { agentId: agent.agentId, teamId: claim.teamId, botToken },
+        posts,
+      );
+    const writtenBy = (
+      posts: Parameters<typeof standingsOf>[2],
+      standings: Awaited<ReturnType<typeof standingsOf>>,
+    ) =>
+      writtenPosts(channel, [
+        { ...own, ...files },
+        ...posts.map(({ files, ...post }) => ({
+          ...post,
+          ...filesOfOurs(
+            files,
+            standings.find((author) => author.id === post.slackUserId)
+              ?.standing,
+          ),
+        })),
+      ]);
     if (mentionHandling === "m2") {
       // Only where the thread's work closed: the mentions its close let go
       // together are one turn. Elsewhere each is its own.
       const released =
+        reacted === undefined &&
         (
           await deps.sessionLinks.closedSessions(
             agent.installationId,
@@ -2529,7 +2579,17 @@ export function createSlackSessionHandler(
         : null;
       const { text, ...taken } = behind ?? {
         text: message,
-        written: writtenPosts(channel, [{ ...own, ...files }]),
+        written: writtenBy(about, await standingsNow(about)),
+        // Deleted, it ends the turn as the asking post would.
+        ...(reacted === undefined
+          ? {}
+          : {
+              carried: {
+                posts: [reacted.ts],
+                mentions: [],
+                inboundEventIds: [],
+              },
+            }),
       };
       await mentionTurn(
         botToken,
@@ -2580,14 +2640,15 @@ export function createSlackSessionHandler(
       if (fromBot) {
         if (await botTalkWaits(deps, claim, link, sessionId, event.ts)) return;
       } else if (
-        await answersQuestion(deps, {
+        reacted === undefined &&
+        (await answersQuestion(deps, {
           caller,
           sessionId,
           text: message,
           channel,
           ts: event.ts,
           beside: (batch?.posts ?? []).map((post) => post.ts),
-        })
+        }))
       ) {
         return;
       }
@@ -2603,28 +2664,12 @@ export function createSlackSessionHandler(
             allowedOn?.approvedAt ?? null,
           );
     const beside = [
+      ...about,
       ...(batch?.posts ?? []).filter((post) => post !== batch?.lead),
       ...unheard.posts,
     ];
-    const standings = await standingsOf(
-      deps,
-      { agentId: agent.agentId, teamId: claim.teamId, botToken },
-      beside,
-    );
-    const authors = {
-      written: writtenPosts(channel, [
-        { ...own, ...files },
-        ...beside.map(({ files, ...post }) => ({
-          ...post,
-          ...filesOfOurs(
-            files,
-            standings.find((author) => author.id === post.slackUserId)
-              ?.standing,
-          ),
-        })),
-      ]),
-      standings,
-    };
+    const standings = await standingsNow(beside);
+    const authors = { written: writtenBy(beside, standings), standings };
     const slackMessage: SlackMessageRef = {
       team_id: claim.teamId,
       channel_id: event.channel,
@@ -2633,7 +2678,8 @@ export function createSlackSessionHandler(
       permalink: await slackPermalinkOf(
         deps,
         botToken,
-        { channelId: event.channel, ts: event.ts },
+        // The asking itself is no message to go to.
+        { channelId: event.channel, ts: reacted?.ts ?? event.ts },
         ids,
       ),
     };
@@ -2683,6 +2729,7 @@ export function createSlackSessionHandler(
     };
     // The replies a stop left unheard that the turn asked for carries.
     let attached: string[] = [];
+    const aboutTs = about.map((post) => post.ts);
     try {
       // Before the turn: the turn's transaction takes the message as this
       // topic's input.
@@ -2712,7 +2759,16 @@ export function createSlackSessionHandler(
                 },
           origin: messageOrigin(slackMessage, {
             topic: { topicId, engagement: openedAs },
-            written: authors.written,
+            ...(reacted === undefined
+              ? { written: authors.written }
+              : {
+                  ...authors,
+                  sources: carriedSourcesOf(
+                    batch,
+                    [event.ts, ...aboutTs],
+                    channel,
+                  ),
+                }),
           }),
           ...slackTraceOf(claim),
         });
@@ -2750,11 +2806,17 @@ export function createSlackSessionHandler(
                     ],
                   }),
             },
-            ...(batch === undefined && attached.length === 0
+            ...(batch === undefined &&
+            attached.length === 0 &&
+            reacted === undefined
               ? { written: authors.written }
               : {
                   ...authors,
-                  sources: carriedSourcesOf(batch, attached, channel),
+                  sources: carriedSourcesOf(
+                    batch,
+                    [...attached, ...aboutTs],
+                    channel,
+                  ),
                 }),
           }),
         });

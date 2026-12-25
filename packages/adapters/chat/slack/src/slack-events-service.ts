@@ -11,10 +11,13 @@ import {
   type SlackInboundDropReason,
   type SlackInboundEventStatus,
   type SlackPeopleEventCallback,
+  slackEmojiMeaning,
   slackEventCallbackSchema,
   slackEventEnvelopeSchema,
   slackMirrorCorrelationIdSchema,
   slackPeopleEventCallbackSchema,
+  slackScopeSegmentSchema,
+  slackTsSchema,
   slackUrlVerificationSchema,
   slackUserKindOf,
 } from "@werft-ai/contracts";
@@ -34,6 +37,7 @@ import {
   type SurfaceBindingLookup,
   type SurfaceInstallStore,
 } from "@werft-ai/platform";
+import { z } from "zod";
 import { agentForSlackEvent } from "./slack-decision.ts";
 import { unescapeSlackText } from "./slack-entities.ts";
 import {
@@ -278,6 +282,8 @@ export type SlackEventsOutcome =
 
 type Classified =
   | { status: "dropped"; dropReason: SlackInboundDropReason }
+  // Nothing the agent hears: no row of it is written.
+  | { status: "ignored" }
   // An edit or a delete: its mark is made, and nothing of the event is kept.
   | { status: "processed"; marked: true }
   | {
@@ -285,7 +291,21 @@ type Classified =
       redact?: { botUserId: string; mention: boolean };
       /** A stop word alone, its mention of the agent aside, or Slack's stop button. */
       stopWord?: true;
+      /** What is kept in place of the event as it came. */
+      event?: SlackEventCallback["event"];
     };
+
+const reactedItemSchema = z.object({
+  type: z.literal("message"),
+  channel: slackScopeSegmentSchema,
+  ts: slackTsSchema,
+});
+
+/** An emoji that means nothing to an agent, as most in a channel are. */
+const idleEmoji = (event: unknown) => {
+  const { type, reaction } = (event ?? {}) as Record<string, unknown>;
+  return type === "reaction_added" && slackEmojiMeaning(reaction) === null;
+};
 
 const PENDING_EVENT_FIELDS = [
   "type",
@@ -554,6 +574,17 @@ export function createSlackEventsService(deps: {
   installs: Pick<SurfaceInstallStore, "revokeInstallation">;
   bindings: Pick<SurfaceBindingLookup, "findLiveSlackChannel" | "wasRejected">;
   sourceMarks: SlackSourceMarkStore;
+  /** Which thread's work an emoji that stops is on; none is stopped without. */
+  emoji?: {
+    stopThread(input: {
+      workspaceId: string;
+      teamId: string;
+      channelId: string;
+      agentId: string;
+      installationId: string;
+      ts: string;
+    }): Promise<string | null>;
+  };
   /** Links an uncertain mirror to its post when Slack sends the post back. */
   mirrorEchoes: SurfaceMirrorEchoes;
   /** Takes a person's kind from `user_change` and `team_join`. */
@@ -642,6 +673,7 @@ export function createSlackEventsService(deps: {
     if (!ACCEPTED_TYPES.has(event.type)) {
       return { status: "dropped", dropReason: "unsupported_event" };
     }
+    if (idleEmoji(event)) return { status: "ignored" };
     const key = { appId: envelope.api_app_id, teamId: envelope.team_id };
     if (event.type === "app_uninstalled" || event.type === "tokens_revoked") {
       if (event.type === "tokens_revoked" && !hasBotTokens(event)) {
@@ -832,6 +864,9 @@ export function createSlackEventsService(deps: {
     if (event.type === "agent_session_stopped") {
       return { status: "received", stopWord: true };
     }
+    if (event.type === "reaction_added") {
+      return emojiOf(app, envelope, agentId, resolved, at);
+    }
     // A bot's is no stop: it keeps its place in its thread.
     return (event.type === "message" || event.type === "app_mention") &&
       event.bot_id === undefined &&
@@ -839,6 +874,72 @@ export function createSlackEventsService(deps: {
       isStopRequest(withoutBotMention(event.text, resolved.botUserId))
       ? { status: "received", stopWord: true }
       : { status: "received" };
+  }
+
+  /**
+   * What an emoji a person put on a message is to the agent: an ask of a
+   * person's message, or a stop of the agent's work there. Any other, and any
+   * the agent or another put on themselves, leaves nothing behind.
+   */
+  async function emojiOf(
+    app: SlackEventsAppRef,
+    { team_id: teamId, event }: SlackEventCallback,
+    agentId: string,
+    agent: Extract<
+      Awaited<ReturnType<typeof agentForSlackEvent>>,
+      { status: "resolved" }
+    >,
+    at: <T>(call: () => Promise<T>) => Promise<T>,
+  ): Promise<Classified> {
+    const ignored = { status: "ignored" } as const;
+    const { user } = event;
+    const meaning = slackEmojiMeaning(event.reaction);
+    const item = reactedItemSchema.safeParse(event.item);
+    if (meaning === null || !item.success || user === undefined) return ignored;
+    const bots = [
+      agent.botUserId,
+      ...agent.werftBotUserIds,
+      ...agent.allowedBotUserIds,
+      SLACKBOT_USER_ID,
+    ];
+    if (bots.includes(user)) return ignored;
+    const { channel, ts } = item.data;
+    if (!channel.startsWith("D")) {
+      const bound = await at(() =>
+        deps.bindings.findLiveSlackChannel(agent.installationId, channel),
+      );
+      if (bound?.status === "left" || bound?.status === "gone") return ignored;
+    }
+    if (meaning !== "stop") {
+      // Slack names no writer for a message that is no person's.
+      return typeof event.item_user !== "string" ||
+        bots.includes(event.item_user)
+        ? ignored
+        : { status: "received" };
+    }
+    const threadTs = await at(async () =>
+      deps.emoji?.stopThread({
+        workspaceId: app.workspaceId,
+        teamId,
+        channelId: channel,
+        agentId,
+        installationId: agent.installationId,
+        ts,
+      }),
+    );
+    return threadTs == null
+      ? ignored
+      : {
+          status: "received",
+          stopWord: true,
+          event: {
+            type: "agent_session_stopped",
+            channel,
+            thread_ts: threadTs,
+            user,
+            emoji: true,
+          },
+        };
   }
 
   /**
@@ -910,6 +1011,13 @@ export function createSlackEventsService(deps: {
     const classified = await classify(agentId, app, envelope, () =>
       run?.signal.throwIfAborted(),
     );
+    if (classified.status === "ignored") {
+      return { kind: "ack", result: "ignored", ...ids };
+    }
+    const kept =
+      "event" in classified && classified.event !== undefined
+        ? classified.event
+        : envelope.event;
     const base = {
       workspaceId: app.workspaceId,
       agentId,
@@ -917,8 +1025,8 @@ export function createSlackEventsService(deps: {
       teamId: envelope.team_id,
       appId: envelope.api_app_id,
       eventId: envelope.event_id,
-      eventType: envelope.event.type,
-      eventSubtype: envelope.event.subtype ?? null,
+      eventType: kept.type,
+      eventSubtype: kept.subtype ?? null,
       eventTime:
         envelope.event_time === undefined
           ? null
@@ -937,7 +1045,7 @@ export function createSlackEventsService(deps: {
               classified.redact.mention,
             ),
           }
-        : unredacted,
+        : { ...unredacted, event: kept },
       (pass) => deps.searchPasses.seal(agentId, pass),
     );
     const row: SurfaceInboundEventInput =
@@ -954,10 +1062,7 @@ export function createSlackEventsService(deps: {
               ...base,
               status: classified.status,
               payload,
-              conversationKey: slackConversationKey(
-                app.slackAppId,
-                envelope.event,
-              ),
+              conversationKey: slackConversationKey(app.slackAppId, kept),
               ...("stopWord" in classified && classified.stopWord
                 ? { stopWord: true }
                 : {}),
@@ -1028,12 +1133,14 @@ export function createSlackEventsService(deps: {
       const { signingSecret: _, ...app } = verified.app;
       const body = jsonOf(request.rawBody);
       // Only a signed request is counted, so a forged one takes no one's room.
-      const admitted = isPeopleEvent(body)
-        ? { ok: true as const }
-        : await deps.gate.admit({
-            agentId: verified.agentId,
-            bot: fromAnotherBot(body, app.appId),
-          });
+      const admitted =
+        isPeopleEvent(body) ||
+        idleEmoji((body as { event?: unknown } | undefined)?.event)
+          ? { ok: true as const }
+          : await deps.gate.admit({
+              agentId: verified.agentId,
+              bot: fromAnotherBot(body, app.appId),
+            });
       if (!admitted.ok) {
         return { kind: "rate_limited", retryAfter: admitted.retryAfter };
       }

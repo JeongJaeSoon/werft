@@ -1363,6 +1363,7 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
       state: "queued" as const,
       invitedAt: Date.now(),
       invited: true,
+      emoji: false,
       quiet: false,
       queuedAt: Date.now(),
       changedAt: Date.now(),
