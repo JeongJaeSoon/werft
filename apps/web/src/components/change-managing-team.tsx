@@ -435,8 +435,9 @@ function Consequences({
   const keep = keepOf(preview, chosen);
   const cut = (kind: KeepKind, all: readonly unknown[]) =>
     all.length - (keep[kind]?.length ?? 0);
+  const comma = locale === "ja" ? "、" : ", ";
   const listed = (parts: readonly (readonly [number, string])[]) =>
-    parts.flatMap(([count, text]) => (count > 0 ? [text] : [])).join(", ");
+    parts.flatMap(([count, text]) => (count > 0 ? [text] : [])).join(comma);
 
   const connections =
     cut("secret_ids", own.secrets) +
@@ -468,7 +469,7 @@ function Consequences({
       items: admins.users.map((row) => ({
         id: row.user_id,
         name: row.name || t("teamChange.unnamedPerson"),
-        note: row.team_names.join(", "),
+        note: row.team_names.join(comma),
       })),
     },
     {
@@ -495,7 +496,7 @@ function Consequences({
               }),
         ]
           .filter(Boolean)
-          .join(", "),
+          .join(comma),
       })),
     },
   ];

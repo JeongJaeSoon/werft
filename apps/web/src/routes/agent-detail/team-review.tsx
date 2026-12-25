@@ -161,7 +161,9 @@ export function TeamReview({
   };
   const done = [
     review.removed_admins.length > 0
-      ? t("teamReview.removed", { names: review.removed_admins.join(", ") })
+      ? t("teamReview.removed", {
+          names: review.removed_admins.join(locale === "ja" ? "、" : ", "),
+        })
       : null,
     review.revoked_api_key_count > 0
       ? t("teamReview.revoked", { count: review.revoked_api_key_count })
