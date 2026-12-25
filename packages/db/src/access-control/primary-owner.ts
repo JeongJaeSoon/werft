@@ -45,7 +45,12 @@ export async function transferPrimaryOwner(
     if ((await lockOwnerName(tx, workspaceId)) !== fromUserId) {
       return { outcome: "not_primary_owner" };
     }
-    const refusal = await reauthRefusal(tx, fromUserId, input.proof);
+    const refusal = await reauthRefusal(
+      tx,
+      fromUserId,
+      input.proof,
+      receiptWrites.receiptExists,
+    );
     if (refusal) return { outcome: refusal };
     const to = people.find((person) => person.userId === toUserId);
     if (!to?.live || to.role !== "admin") return { outcome: "not_live_admin" };

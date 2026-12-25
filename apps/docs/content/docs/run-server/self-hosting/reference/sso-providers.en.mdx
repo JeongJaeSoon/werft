@@ -54,7 +54,7 @@ A provider that had **Join without an invite** on with no allowed domains before
 
 ### Signing in again to confirm it is you [#reauth]
 
-A primary owner who signs in only with SSO, without a password, signs in again to prove who they are when they [transfer the role](/run-server/self-hosting/users-and-keys#5-멤버-내보내기와-인수). werft asks the IdP to sign the person in again (`max_age=0`, and `prompt=login` except for Google) and checks that `auth_time` in the returned id_token is not older than the request. It holds the gap between `auth_time` and `iat` against the time between the request and the return, so the clocks of the server and the IdP may differ. Both values are whole seconds, so it allows one second. Without `auth_time`, or with one from before the request, the role is not transferred. Only this value decides, not the provider's name. Signing in again once counts for one transfer.
+A primary owner who signs in only with SSO, without a password, signs in again to prove who they are when they [transfer the role](/run-server/self-hosting/users-and-keys#5-멤버-내보내기와-인수). werft asks the IdP to sign the person in again (`max_age=0`, and `prompt=login` except for Google) and checks that `auth_time` in the returned id_token is not older than the request. It holds the gap between `auth_time` and `iat` against the time between the request and the return, so the clocks of the server and the IdP may differ. Both values are whole seconds, so it allows 1 second. Without `auth_time`, or with one from before the request, the role is not transferred. Only this value decides, not the provider's name. Signing in again once counts for one transfer.
 
 | Provider | `auth_time` |
 | --- | --- |

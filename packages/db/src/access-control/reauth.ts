@@ -6,13 +6,7 @@ import type {
 } from "@werft-ai/platform";
 import { and, eq } from "drizzle-orm";
 import type { Database } from "../queries.ts";
-import {
-  loginMethods,
-  loginProviders,
-  receipts,
-  users,
-  webSessions,
-} from "../schema.ts";
+import { loginMethods, loginProviders, users, webSessions } from "../schema.ts";
 import { notDeleted } from "../soft-delete.ts";
 import { liveOf } from "./login-sessions.ts";
 
@@ -63,12 +57,14 @@ export async function reauthMethod(
 /**
  * Why the proof no longer holds; null when it does. Ask with the user row
  * locked (`lockPeople`): a new password and a removed way to sign in wait
- * for that lock, or are seen here.
+ * for that lock, or are seen here. `receiptExists` reads the receipts, which
+ * are the sessions' to read: a confirmation with one was used.
  */
 export async function reauthRefusal(
   tx: Database,
   userId: string,
   proof: ReauthProof,
+  receiptExists: (tx: Database, id: string) => Promise<boolean>,
 ): Promise<ReauthRefusal | null> {
   if (proof.kind === "password") {
     const [user] = await tx
@@ -85,11 +81,9 @@ export async function reauthRefusal(
   if (account.issuer !== proof.issuer || account.subject !== proof.subject) {
     return "other_account";
   }
-  const [used] = await tx
-    .select({ id: receipts.id })
-    .from(receipts)
-    .where(eq(receipts.id, proof.confirmationId));
-  return used ? "already_used" : null;
+  return (await receiptExists(tx, proof.confirmationId))
+    ? "already_used"
+    : null;
 }
 
 /**
