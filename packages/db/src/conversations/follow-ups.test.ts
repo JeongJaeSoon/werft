@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
+  CHANNEL_READ_WITHHELD_VALUES,
   CONVERSATION_TURN_LEASE_MS,
   type ConversationTopicId,
   type ConversationTurnId,
@@ -171,17 +172,20 @@ describe("follow-ups", () => {
   });
 
   test.each([
-    ["another", "C0ELSE", null],
-    ["its own", FOLLOW_UP_CHANNEL, "look at CI"],
+    ["another channel", "C0ELSE", null, null],
+    ...CHANNEL_READ_WITHHELD_VALUES.map(
+      (why) => [`another channel, ${why} since`, "C0ELSE", why, null] as const,
+    ),
+    ["its own channel", FOLLOW_UP_CHANNEL, null, "look at CI"],
   ])(
-    "a note is handed to a later turn as its draft is: its turn read %s channel",
-    async (_, channel, handed) => {
+    "a note is handed to a later turn as its draft is: its turn read %s",
+    async (_, channel, refused, handed) => {
       const turnId = await followUpTurn(db, world, topicId);
       await client.query(
         `INSERT INTO conversation_turn_channel_reads
-           (turn_id, team_id, channel_id, channel_name, method, posts)
-         VALUES ($1, $2, $3, 'read', 'history', 1)`,
-        [turnId, FOLLOW_UP_TEAM, channel],
+           (turn_id, team_id, channel_id, channel_name, method, posts, refused)
+         VALUES ($1, $2, $3, 'read', 'history', 1, $4)`,
+        [turnId, FOLLOW_UP_TEAM, channel, refused],
       );
       const { followUp } = await armed(turnId, { note: "look at CI" });
       await client.query(

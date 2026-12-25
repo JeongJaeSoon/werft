@@ -9,6 +9,8 @@ const SECTION_LABEL = {
   "slack-token": "workspace.tokenSection",
   "slack-addresses": "workspace.addressesTitle",
   "slack-events": "workspace.eventsTitle",
+  "slack-system": "slackSystem.title",
+  "slack-system-notices": "slackSystem.notices",
   "slack-apps": "workspace.slackApps",
   "slack-reading": "workspace.channelReading",
   "slack-search": "workspace.channelSearch",

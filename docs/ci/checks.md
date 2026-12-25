@@ -63,7 +63,7 @@ ruleset의 필수 이름은 아래 여섯 개다. 이름은 그 job이 PR에서 
 | `changes` | 바뀐 경로로 이 run의 계획을 낸다. PR은 checkout한 merge의 두 번째 부모가 PR head이면 첫 부모(그때의 main)와 diff하고, 아니면 전체 검증을 한다. 읽을 수 없는 base는 PR을 실패시킨다 | 항상 | 1분 / 3분 |
 | `check (static)` | `bun run typecheck`, `bun run lint`, 제3자 고지 파일이 lockfile과 맞는다, 가져온 UI의 이름이 제 폴더 밖에 없다 | 모든 PR. 재사용하지 않은 main push | 6분 / 9분 |
 | `baseline-ratchet` | `tests/architecture.baseline.ts`의 목록이 PR이 병합될 main보다 커지지 않았다. `lineCap`에 있는 파일은 min(적힌 값, 그 main에서 잰 줄 수)를 넘지 않았다. 파일이 줄어도 `lineCap`은 고치지 않아도 된다. 커졌으면 PR에 `baseline-grows` label이 있어야 지나간다. label은 돌 때 읽으므로, label을 붙인 뒤 `gh run rerun <run id> --failed`로 이 job과 `check`만 다시 돌린다 | 모든 PR. PR이 아닌 run에서는 돌지 않고, `check`는 PR에서 이 job의 성공만, 그 밖에서는 생략만 받는다 | 1분 / 3분 |
-| `migration-order` | PR을 job이 도는 때의 main에 merge한 결과에서, migration이 어느 차례로 돌아도 같은 schema가 되고, 그것이 `schema.ts`와 같고, 직전 릴리스의 행을 잃지 않는다([DB를 바꾸는 PR](#db를-바꾸는-pr)) | 모든 PR. migration을 더하지 않는 PR에서는 받을 것이 없어 바로 끝난다. main에 migration이 들어오면 `migration-recheck.yml`이 다시 돌린다. `check`가 읽는 방식은 `baseline-ratchet`과 같다. migration 열 개를 더하는 변경에서 시험은 20초, job은 1분 남짓 걸렸다(2026-12-25) | 2분 / 15분 |
+| `migration-order` | PR을 job이 도는 때의 main에 merge한 결과에서, migration이 어느 차례로 돌아도 같은 schema가 되고, 그것이 `schema.ts`와 같고, 직전 릴리스의 행을 잃지 않는다([DB를 바꾸는 PR](#db를-바꾸는-pr)) | 모든 PR과 main push. migration을 더하지 않는 PR과, 마지막 릴리스 뒤에 들어온 migration이 없는 push에서는 시험할 것이 없어 바로 끝난다. main push에서는 그 migration들을 들어온 차례대로 다시 본다. 같은 tree를 PR이 시험했어도 건너뛰지 않는다. main에 migration이 들어오면 `migration-recheck.yml`이 PR의 것을 다시 돌린다. `check`는 두 곳 모두에서 성공만 받는다. migration 열 개를 더하는 변경에서 시험은 20초, job은 1분 남짓 걸렸다(2026-12-25) | 2분 / 15분 |
 | `docs-checks` | `tests/`의 저장소 정책·문서 시험과, `tests/` 밖에서 문서 쪽을 읽는 단위 시험과, `CHANGELOG.md`를 읽는 `packages/db/src/migration-safety.test.ts`(`--pages`에는 없다). 파일 목록(`unit-part.ts docs`)을 job 하나에서 돌린다. 세 job으로 나눴을 때 run 51064197882에서 3.3·5.0·6.0분이 걸려, 한 job으로는 13분쯤 걸린다 | 문서만 바꾼 PR과 push. 코드와 `apps/docs/content`의 문서 페이지를 함께 바꾼 PR은 정책 시험(`tests/`)을 빼고 페이지를 읽는 단위 시험 셋만(`unit-part.ts docs --pages`, 1분 안). 이 PR의 integration domain과 묶음이 그 시험을 고르지 못하는 경우가 있어서다. `ci-plan.sh`가 내는 `docs_pages`로 정하고, main push는 모든 domain이 돌아 따로 더하지 않는다 | 14분 / 20분 |
 | `check (<묶음>)` | `surface` domain이 맡지 않는 시험을 아홉 묶음으로(`unit: packages`, `unit: db`, `unit: db sessions, conversations, scheduler`, `unit: worker, web`, `unit: control Slack`, `unit: control API`, `unit: other apps`, `unit: slow tests`, `unit: tests`). 묶음은 바뀐 경로가 닿는 domain의 시험 파일이 든 것만 돈다. 이 선택은 integration domain을 고르는 `integration-jobs.ts select`를 그대로 쓴다. web 경로만 바뀌면 `db`·`sessions` domain에 닿지 않아 두 db 묶음은 돌지 않는다. 바뀐 경로를 읽지 못하면 모든 묶음이 돈다. main push는 묶음을 고르지 않고 다 돈다. 패키지 시험이 import 없이 `apps/`나 저장소 루트를 훑으면 이 선택이 못 보므로 그런 시험은 `tests/`에 둔다 | web console만 바꾼 PR과 push, `only: check`로 손으로 돌린 run(묶음을 고르지 않고 다 돈다) | 11분 / 20분 |
 | `integration (<domain>)` | [integration의 구성원](#integration의-구성원)과 같은 job이다. `check`도 읽는다 | 아래 | 아래 |
@@ -314,20 +314,29 @@ bun run check:fast
 
 ### DB를 바꾸는 PR
 
-`schema.ts`를 고친 뒤 `bun run --cwd packages/db db:generate`를 부르면 `packages/db/migrations/<만든 시각 UTC>_<이름>.sql` 파일 하나가 생긴다. 번호와 snapshot은 없다. 그래서 DB를 바꾸는 PR 둘은 migration 폴더에서 충돌하지 않고, main에 다른 migration이 들어와도 파일을 옮기거나 다시 만들지 않는다. `0000`–`0727`은 `meta/_journal.json`에 적힌 채로 닫혔다.
+`schema.ts`를 고친 뒤 `bun run --cwd packages/db db:generate`를 부르면 `packages/db/migrations/<만든 시각 UTC>_<이름>.sql` 파일 하나가 생긴다. 번호와 snapshot은 없다. 그래서 DB를 바꾸는 PR 둘은 migration 폴더에서 충돌하지 않고, main에 다른 migration이 들어와도 파일을 옮기거나 다시 만들지 않는다. `0000`–`0734`는 `meta/_journal.json`에 적힌 채로 닫혔다.
 
 충돌이 없다고 두 변경이 맞는 것은 아니다. 맞지 않는 짝은 아래에서 막힌다.
 
 | 맞지 않는 짝 | 잡는 것 |
 | --- | --- |
 | 들어간 차례에 따라 schema가 달라지거나 적용이 실패한다(한쪽이 없앤 열을 다른 쪽이 쓰는 둘) | `migration-order`. 빈 DB에 파일 차례대로 적용한 결과와, main의 것을 먼저 적용하고 PR의 것을 적용한 결과를 견준다 |
-| 행을 고치는 migration이 다른 쪽과 같은 표를 다룬다 | `migration-order`. 뒤에 들어가는 PR은 main을 merge하고, 자기 migration의 시각이 main의 것보다 앞서면 이름의 시각도 고친다. 무엇을 할지는 실패한 줄에 나온다 |
+| 행을 고치는 migration이 다른 쪽과 같은 표를 다룬다 | `migration-order`. 뒤에 들어가는 PR은 main을 merge하고, 자기 migration의 시각이 main의 것보다 앞서면 이름의 시각도 고친다. 무엇을 할지는 실패한 줄에 나온다. 행을 그대로 둔다고 아는 문(`ALTER TABLE`, `CREATE INDEX` 같은 것)만 빼고 모두 행을 고치는 것으로 치고, 파일에 없는 SQL을 만들어 돌리는 문은 모든 표를 다룬다고 본다. trigger, 다른 파일의 함수, `ON DELETE CASCADE`가 다른 표에 하는 일은 읽지 못한다 |
 | 차례와 상관없이, 합친 migration이 합친 `schema.ts`와 다르다(같은 CHECK 목록에 서로 다른 값을 더한 둘) | `migration-order`. 합친 결과에서 `schema-drift.integration.test.ts`를 돌린다 |
 
 `migration-order`는 PR의 run이 시작된 때가 아니라 job이 도는 때의 main에 PR을 merge해서 시험한다. main에 migration이 들어오면 `migration-recheck.yml`이 migration을 더하는 열린 PR마다 이 job을 다시 돌리고, 그동안 `check`의 앞 결과는 사라져 병합할 수 없다. PR의 CI가 아직 돌고 있으면 `check`가 끝나기 직전에 main을 다시 보고 스스로 실패한다. 다시 돌릴 수 없는 run(30일이 지남)의 head에는 `check`를 pending으로 적는다. 이때는 main을 merge해 push한다.
 
-- 남는 틈: PR 둘이 몇 초 사이에 이어서 병합되면 뒤의 것은 앞의 것과 함께 시험되지 않은 채 들어간다. main push의 `ci.yml`이 같은 시험을 돌려 실패하고, `main-failure.yml`이 이슈에 적는다. 그 commit은 릴리스되지 않는다.
-- `migration-recheck.yml`이 실패했거나 한 PR을 다시 보려면 `gh workflow run migration-recheck.yml -f pr=<번호>`를 돌린다.
+**병합할 때.** main에 migration이 들어온 뒤 다시 돌기 시작할 때까지 앞의 초록이 남는다. main push부터 첫 job이 시작할 때까지 중앙값 90초, 열에 하나는 230초가 넘고 가장 길게는 18분이었다(run 37개). `check`가 끝나고도 같은 run의 다른 job이 도는 동안에는 다시 돌릴 수 없는데, 그 시간은 중앙값 44초, 가장 길게는 8분이었다(run 25개, 모두 2026-12-25에 잼). GitHub API를 읽지 못한 PR은 초록인 채로 남고 `migration-recheck.yml`이 실패한다. 그래서 병합하는 쪽이 본다.
+
+- migration을 더하는 PR은 그 PR의 `migration-order`가 main의 마지막 migration commit보다 나중에 시작해(job의 `started_at`과 commit의 시각을 견준다) 통과했고 `check`도 초록일 때만 병합한다. `.github/scripts/migration-recheck.sh --ready <PR 번호>`가 읽기만 해서 답한다.
+- 아니면 `gh workflow run migration-recheck.yml -f pr=<번호>`로 다시 돌린다.
+- migration을 더하는 PR에는 auto-merge를 켜지 않는다. migration이 없는 PR은 다른 PR처럼 병합한다.
+
+**함께 시험되지 않은 둘이 main에 들어갔을 때.** main push의 `migration-order`는 마지막 릴리스 태그 뒤에 migration을 더한 commit을 모두 본다. commit마다 그 PR의 head에 없던, 먼저 들어온 migration과 행의 차례를 견주고, main에 들어온 차례대로 적용한 schema가 빈 DB와 같은지 본다. PR의 head를 읽지 못하면 실패한다. 다음 push에 밀려 돌지 못한 commit도 그 다음 run이 보고, 빨강은 풀 때까지 이어져 그동안 릴리스되지 않는다.
+
+- 푸는 사람은 두 migration을 main에 들어온 차례대로 함께 읽고, 이미 적용한 설치(데모)의 그 표도 함께 본다.
+- 고칠 행이나 schema가 있으면 새 migration을 넣는다. 들어간 파일은 고치지 않는다.
+- 행의 차례는 같은 PR에서 `migration-order.integration.test.ts`의 `READ_TOGETHER`에 짝과 지금 맞는 까닭을 적는다.
 - `docs/openapi.json`, `packages/client/src/schema.gen.ts`, `tests/fixtures/golden/db/a2-statements.json`에서 충돌하면 손으로 풀지 않는다. 다른 충돌을 풀고 나서 `bun run --cwd apps/control-host openapi:generate`, `bun run --cwd packages/client api:generate`, `bun run --cwd packages/db a2:generate`로 다시 만든다.
 
 ## 규칙

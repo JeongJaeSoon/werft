@@ -109,7 +109,7 @@ const FORBIDDEN_WEB_ONLY = () =>
     undefined,
     { reason_code: "web_session_required" },
   );
-const stateInvalid = (reason: StateRefusal) =>
+export const stateInvalid = (reason: StateRefusal) =>
   new SessionServiceError(
     "SLACK_INSTALL_STATE_INVALID",
     reason === "expired"
@@ -118,12 +118,12 @@ const stateInvalid = (reason: StateRefusal) =>
     undefined,
     { reason_code: reason },
   );
-const rejected = (reason: Rejection, details: object = {}) =>
+export const rejected = (reason: Rejection, details: object = {}) =>
   new SessionServiceError(
     "SLACK_INSTALL_REJECTED",
     reason === "slack_error"
       ? "Slack refused the install"
-      : "Slack's answer does not match this agent's app; nothing was stored",
+      : "Slack's answer does not match this app; nothing was stored",
     undefined,
     { reason_code: reason, ...details },
   );
@@ -178,7 +178,7 @@ const returningTo = (
 export const slackBotTokenRef = (slackAppId: string) =>
   `${secretOwnerRef({ kind: "slack_app", id: slackAppId })}/slack_bot_token`;
 
-function slackCallFailed(error: unknown): never {
+export function slackCallFailed(error: unknown): never {
   if (error instanceof SlackApiError) {
     throw error.answered
       ? rejected("slack_error", slackCallDetails(error))

@@ -8,7 +8,7 @@ import {
 } from "./migration-journal.ts";
 
 /** The last migration that has a number; every later one is named by its time. */
-export const LAST_NUMBERED = "0727_slack_outbox_row_errors";
+export const LAST_NUMBERED = "0734_session_found_by_search";
 
 const ADD = "make one with `bun run --cwd packages/db db:generate`";
 

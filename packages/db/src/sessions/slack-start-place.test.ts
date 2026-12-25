@@ -80,6 +80,29 @@ test("[보안] a session is closed to guests when its start says so, and only th
   }
 });
 
+test("a session keeps what a search found of its first message, and nothing when there was none", async () => {
+  const foundBySearch = {
+    history: [],
+    search: [{ id: "C0PRODUCT", name: "product" }],
+    found_at: "2026-12-03T04:12:00.000Z",
+  };
+  for (const found of [{}, { foundBySearch }]) {
+    const s = await slackAcceptanceStage(db);
+    const made = await createPostgresSessionUnitOfWork(db).acceptInputAtomic({
+      ...slackStart(s),
+      ...found,
+    });
+    if (made.outcome !== "accepted") throw new Error(made.outcome);
+    const { rows } = await client.query(
+      "SELECT found_by_search FROM sessions WHERE id = $1",
+      [made.response.session_id],
+    );
+    expect(rows).toEqual([
+      { found_by_search: "foundBySearch" in found ? foundBySearch : null },
+    ]);
+  }
+});
+
 test("a turn a Slack bot asked for says which, its Slack message kept or not; a person's names none", async () => {
   const s = await slackAcceptanceStage(db);
   const made = await createPostgresSessionUnitOfWork(db).acceptInputAtomic(

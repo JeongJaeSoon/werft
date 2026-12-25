@@ -281,7 +281,7 @@ describe("a turn's preface", () => {
     await sendInput(db, OWNER, sessionId, "withdrawn input");
     await cancelQueuedInput(db, sessionId, {
       now: new Date(),
-      by: "terminate",
+      by: "emergency stop",
     });
     await sendInput(db, OWNER, sessionId, "third input");
     const third = await next(worker);

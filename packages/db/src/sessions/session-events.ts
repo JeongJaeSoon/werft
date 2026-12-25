@@ -1,16 +1,26 @@
 import {
+  CUT_OFF_TURN_REASONS,
   type InputWaitEventData,
   inputWaitEventDataSchema,
   type SessionEventName,
   type StatusEventPhase,
   sessionEventPayloadSchema,
 } from "@werft-ai/contracts";
-import { publicStatus } from "@werft-ai/platform";
+import { IN_FLIGHT_STATUSES, publicStatus } from "@werft-ai/platform";
 import { and, desc, eq, lt, notExists, sql } from "drizzle-orm";
+import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
 import { notifyAfterCommit } from "../commit-notices.ts";
 import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
-import { events, sessionEventArchives, sessions } from "../schema.ts";
+import {
+  events,
+  sessionEventArchives,
+  sessions,
+  turns,
+  unassignedSessions,
+} from "../schema.ts";
+import { sqlLiterals } from "../sql-literals.ts";
+import { rowsOf } from "../statement-rows.ts";
 import type { ControlStageMeasure } from "./control-locks.ts";
 import { actionableOfSession, awaitingInputAt } from "./pending-status.ts";
 
@@ -118,7 +128,6 @@ export async function recordInputWaitStage(
     stage: InputWaitEventData["stage"];
     requestIds: string[];
     turnRowId: number | null;
-    measure?: ControlStageMeasure;
     now: Date;
   },
 ) {
@@ -133,7 +142,6 @@ export async function recordInputWaitStage(
       request_ids: input.requestIds,
     }),
     turnRowId: input.turnRowId,
-    ...(input.measure ? { measure: input.measure } : {}),
     now: input.now,
   });
 }
@@ -172,6 +180,135 @@ export async function recordStatus(
 }
 
 /**
+ * What a statement's `sessions` row reads as while it takes input (admission
+ * `active`), by its turns alone: running, else queued, else failed when the
+ * last turn that ran failed, else idle. Who stopped a turn, or that it was
+ * cut off, is that turn's to say; one cancelled before it ran is not the last.
+ */
+export const STATUS_OF_TURNS = sql<
+  "running" | "queued" | "failed" | "idle"
+>`(CASE
+  WHEN EXISTS (SELECT 1 FROM ${turns} t WHERE t.session_id = ${sessions}.id
+    AND t.status IN (${sqlLiterals(IN_FLIGHT_STATUSES)})) THEN 'running'
+  WHEN EXISTS (SELECT 1 FROM ${turns} t WHERE t.session_id = ${sessions}.id
+    AND t.status = 'queued') THEN 'queued'
+  WHEN (SELECT t.status = 'failed' AND (t.terminal_reason IS NULL
+      OR t.terminal_reason NOT IN (${sqlLiterals(CUT_OFF_TURN_REASONS)}))
+    FROM ${turns} t
+    WHERE t.session_id = ${sessions}.id AND t.status <> 'cancelled'
+    ORDER BY t.sequence DESC LIMIT 1) THEN 'failed'
+  ELSE 'idle' END)::session_status`;
+
+/**
+ * After a write that queued, ended or cancelled turns: a session that takes
+ * input reads as its turns say, the stream says so once, and with nothing
+ * left to run no worker is asked for. Any other admission keeps the status
+ * its own writer gave it, and so does a session that failed for want of its
+ * model: what waits there runs with the next input, which asks for a worker.
+ */
+export async function settleStatus(
+  tx: Database,
+  input: { sessionId: string; now: Date; turnRowId?: number },
+): Promise<void> {
+  const [settled] = await tx
+    .update(sessions)
+    .set({ status: STATUS_OF_TURNS })
+    .where(
+      and(
+        eq(sessions.id, input.sessionId),
+        eq(sessions.admissionState, "active"),
+        sql`${sessions.status} IS DISTINCT FROM ${STATUS_OF_TURNS}`,
+        sql`NOT (${sessions.status} = 'failed' AND ${STATUS_OF_TURNS} = 'queued'
+          AND ${sessions.executionId} IS NULL AND ${sessions.podId} IS NULL
+          AND NOT EXISTS (SELECT 1 FROM ${unassignedSessions} u
+            WHERE u.session_id = ${sessions}.id))`,
+      ),
+    )
+    .returning({ status: sessions.status });
+  if (settled === undefined) return;
+  if (settled.status === "idle" || settled.status === "failed") {
+    await tx
+      .delete(unassignedSessions)
+      .where(eq(unassignedSessions.sessionId, input.sessionId));
+  }
+  await recordStatus(tx, {
+    sessionId: input.sessionId,
+    phase: publicStatus(
+      settled.status,
+      await awaitingInputAt(tx, input.sessionId, await dbNow(tx)),
+    ),
+    turnRowId: input.turnRowId ?? null,
+    now: input.now,
+  });
+}
+
+/**
+ * Every way back to taking input: the admission, the status its turns say and
+ * what else the way back writes, in one update. The caller tells the stream,
+ * with why, and reads the returned status there.
+ */
+export async function takeInputAgain(
+  tx: Database,
+  sessionId: string,
+  also: PgUpdateSetSource<typeof sessions>,
+) {
+  const [session] = await tx
+    .update(sessions)
+    .set({ ...also, admissionState: "active", status: STATUS_OF_TURNS })
+    .where(eq(sessions.id, sessionId))
+    .returning({ status: sessions.status });
+  if (!session) throw new Error(`Session ${sessionId} is gone`);
+  return session.status;
+}
+
+/**
+ * Sessions that take input and read as something their turns do not say: rows
+ * a release before `settleStatus` left, or writes while an upgrade runs both.
+ */
+export async function settleStaleStatuses(
+  db: Database,
+  options: {
+    limit: number;
+    dryRun: boolean;
+    /** One session's failure is told here; the others are still settled. */
+    onError: (sessionId: string, error: unknown) => void;
+  },
+): Promise<string[]> {
+  const stale = rowsOf<{ id: string }>(
+    await db.execute(sql`
+      SELECT id FROM (
+        SELECT s.id FROM ${turns} t JOIN ${sessions} s ON s.id = t.session_id
+        WHERE t.status = 'queued'
+          AND s.admission_state = 'active' AND s.status = 'idle'
+        UNION
+        SELECT s.id FROM ${sessions} s
+        WHERE s.admission_state = 'active' AND (s.status = 'stopped'
+          OR (s.status = 'queued' AND NOT EXISTS (SELECT 1 FROM ${turns} t
+            WHERE t.session_id = s.id AND t.status = 'queued')))
+      ) stale
+      LIMIT ${options.limit}`),
+  ).map((row) => row.id);
+  if (options.dryRun) return stale;
+  const settled: string[] = [];
+  for (const sessionId of stale) {
+    try {
+      await db.transaction(async (tx) => {
+        await tx
+          .select({ id: sessions.id })
+          .from(sessions)
+          .where(eq(sessions.id, sessionId))
+          .for("update");
+        await settleStatus(tx, { sessionId, now: await dbNow(tx) });
+      });
+      settled.push(sessionId);
+    } catch (error) {
+      options.onError(sessionId, error);
+    }
+  }
+  return settled;
+}
+
+/**
  * Read before a write that can close requests: true when the stream says
  * the session is waiting and it still is at `at`. Only a wait both
  * announced and real is one whose end this write may announce; a wait that
@@ -196,31 +333,20 @@ export async function announceInputWaitEnded(
     waitingBefore: boolean;
     turnRowId: number | null;
     at: Date;
-    measure?: ControlStageMeasure;
   },
 ) {
   if (!input.waitingBefore) return;
-  const measure = input.measure ?? (async (_stage, work) => work());
-  if (
-    await measure("wait_after_stop_ms", () =>
-      awaitingInputAt(tx, input.sessionId, input.at),
-    )
-  ) {
-    return;
-  }
-  const [session] = await measure("read_stopped_session_ms", () =>
-    tx
-      .select({ status: sessions.status })
-      .from(sessions)
-      .where(eq(sessions.id, input.sessionId))
-      .limit(1),
-  );
+  if (await awaitingInputAt(tx, input.sessionId, input.at)) return;
+  const [session] = await tx
+    .select({ status: sessions.status })
+    .from(sessions)
+    .where(eq(sessions.id, input.sessionId))
+    .limit(1);
   if (!session) return;
   await recordStatus(tx, {
     sessionId: input.sessionId,
     phase: publicStatus(session.status, false),
     turnRowId: input.turnRowId,
-    measure,
     now: input.at,
   });
 }

@@ -5,10 +5,12 @@
 // runs, the outbox store included: constructing that store only closes over
 // the database handle, so where it is built changes nothing observable.
 import {
+  agentNameOf,
   createPostgresAgentStore,
   createPostgresChannelIntroductionStore,
   createPostgresChannelMemberStore,
   createPostgresLinkedAccountStore,
+  createPostgresMemberNoticeStore,
   createPostgresSessionPlaceChannels,
   createPostgresSlackAppStore,
   createPostgresSlackInboundEventStore,
@@ -83,6 +85,7 @@ import {
   createSlackEventsService,
   createSlackInstallService,
   createSlackInteractionService,
+  createSlackLastNotice,
   createSlackLinkAppService,
   createSlackRoutineThreadFinder,
   createSlackSecretService,
@@ -94,6 +97,7 @@ import {
   createSlackWelcome,
   type SlackChannelMembers,
   type SlackGuestQuestion,
+  type SlackLastNotice,
   slackBotToken,
   slackPublicUrlsOf,
 } from "./chat-slack.ts";
@@ -479,6 +483,7 @@ export interface SlackServicesStageDeps {
   mirrorEchoes: Param<typeof createSlackEventsService>["mirrorEchoes"];
   people: Param<typeof createSlackEventsService>["people"];
   searchPasses: Param<typeof createSlackEventsService>["searchPasses"];
+  memberNotices: Param<typeof createSlackLastNotice>["store"];
   eventsGate: Param<typeof createSlackEventsService>["gate"];
   identities: AgentIdentityStore;
   installs: SurfaceInstallStore;
@@ -505,15 +510,16 @@ export const slackRemovalStores = (
   installs: createPostgresSlackInstallStore(db, deletionRecords),
 });
 
-/** The events service's stores that only close over what they are given. */
+/** The services' stores that only close over what they are given. */
 export function slackEventsStores(
   db: Database,
   deletionRecords: DeletionRecords,
 ): Pick<
   SlackServicesStageDeps,
-  "inbox" | "sourceMarks" | "mirrorEchoes" | "people"
+  "inbox" | "sourceMarks" | "mirrorEchoes" | "people" | "memberNotices"
 > {
   return {
+    memberNotices: createPostgresMemberNoticeStore(db),
     inbox: createPostgresSlackInboundEventStore(db),
     sourceMarks: createPostgresSlackSourceMarkStore(db, deletionRecords),
     mirrorEchoes: createPostgresSlackOutboxStore(db),
@@ -575,6 +581,7 @@ export interface SlackServicesStage {
   install: ReturnType<typeof createSlackInstallService>;
   approvals: ReturnType<typeof createSlackAppApprovalService>;
   linkApps: ReturnType<typeof createSlackLinkAppService>;
+  lastNotice: SlackLastNotice;
 }
 
 /**
@@ -621,7 +628,14 @@ export function wireSlackServices(
     api: deps.botApi,
     tokenRevoked: deps.tokenRevoked,
   });
+  const lastNotice = createSlackLastNotice({
+    store: deps.memberNotices,
+    slack: deps.botApi,
+    consoleOrigin: deps.consoleOrigin,
+    logger: deps.logger,
+  });
   const apps = createSlackAppService({
+    lastNotice,
     authorization,
     apps: appStore,
     tokens: config.tokens,
@@ -684,6 +698,7 @@ export function wireSlackServices(
       tokens: config.tokens,
     }),
     linkApps,
+    lastNotice,
   };
 }
 
@@ -738,6 +753,7 @@ export function wireSlackInteractions(deps: SlackInteractionsStageDeps) {
     botToken: async (workspaceId, slackAppId) =>
       slackBotToken(secrets(), workspaceId, slackAppId),
     outbox: deps.outbox,
+    agentName: (agentId) => agentNameOf(deps.db, agentId),
     connectUrl: slackConnectUrl(deps.consoleOrigin),
     logger: deps.logger,
   });

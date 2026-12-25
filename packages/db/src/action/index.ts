@@ -9,6 +9,9 @@ export {
 } from "./push-follow-ups.ts";
 export { settleTurnPushIntents } from "./push-intents.ts";
 export {
+  type EndedPush,
+  endedPushesOf,
+  openPushIdsOf,
   pushDeciderKind,
   pushIntentActorOf,
   pushOnItsWayTo,

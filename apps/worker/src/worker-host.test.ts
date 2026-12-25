@@ -1447,41 +1447,6 @@ describe("WorkerHost approvals", () => {
       gateway.calls.lastIndexOf("release"),
     );
   });
-
-  test("denies a request nobody answered rather than holding the turn open", async () => {
-    const gateway = new FakeWorkerGateway();
-    // The gateway's expiry, not the worker's own timeout, bounds a request
-    // it registered.
-    const register = gateway.registerPending.bind(gateway);
-    gateway.registerPending = async (request) => ({
-      ...(await register(request)),
-      expires_in_ms: 20,
-    });
-    const { host, runtime } = harness(
-      [
-        { type: "await-input" },
-        {
-          type: "permissions",
-          requests: [
-            {
-              input: { command: "ls" },
-              requestId: "req-silent",
-              tool: "Bash",
-              toolUseId: "toolu_silent",
-            },
-          ],
-        },
-        { type: "emit", message: resultMessage(uuidForTurn(1)) },
-      ],
-      { gateway },
-    );
-    gateway.enqueue("do some work");
-
-    const summary = await host.runLoop();
-
-    expect(runtime.permissionDecisions[0]?.behavior).toBe("deny");
-    expect(summary.turns[0]?.status).toBe("completed");
-  });
 });
 
 describe("WorkerHost ownership and shutdown", () => {

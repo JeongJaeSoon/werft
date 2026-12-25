@@ -6,12 +6,9 @@ import {
   slackChannelSharingOf,
   slackPermalinkSchema,
 } from "@werft-ai/contracts";
-import {
-  type CreatedSurfaceApp,
-  OutsideError,
-  type RotatedConfigToken,
-} from "@werft-ai/platform";
+import type { CreatedSurfaceApp, RotatedConfigToken } from "@werft-ai/platform";
 import { z } from "zod";
+import { rateLimitedBy, SlackApiError } from "./slack-api-error.ts";
 import type { SlackCodeChannelApi } from "./slack-code-channel-trial.ts";
 
 // The App Configuration API calls the platform makes with a workspace's
@@ -28,72 +25,11 @@ export const SLACK_APP_GONE_CODES: ReadonlySet<string> = new Set([
 ]);
 export const SLACK_HTTP_TIMEOUT_MS = 10_000;
 
-/**
- * `answered`: Slack said no (`ok:false`), so nothing changed on its side.
- * Otherwise the call may or may not have taken effect: Slack was
- * unreachable, timed out or answered something unreadable.
- */
-export class SlackApiError extends OutsideError {
-  /** Null when no answer came. */
-  readonly httpStatus: number | null;
-  readonly failure: SlackCallFailure;
-  /** Slack's `errors` lines (`pointer: message`); never the rest of the body. */
-  readonly details: readonly string[];
-
-  constructor(
-    readonly method: string,
-    readonly code: string,
-    readonly answered: boolean,
-    detail: {
-      httpStatus?: number;
-      failure?: SlackCallFailure;
-      details?: readonly string[];
-    } = {},
-  ) {
-    super("slack", `${method}: ${code}`);
-    this.name = "SlackApiError";
-    this.httpStatus = detail.httpStatus ?? null;
-    this.failure = detail.failure ?? "slack_error";
-    this.details = detail.details ?? [];
-  }
-}
-
-/**
- * How a Slack call failed: no answer, a non-JSON answer (`http_status`), an
- * answer that does not parse, or Slack's own `error`.
- */
-export type SlackCallFailure =
-  | "unreachable"
-  | "timeout"
-  | "http_status"
-  | "unexpected_answer"
-  | "slack_error";
-
-/** Used when a 429 carries no readable Retry-After. */
-const DEFAULT_RETRY_AFTER_SECONDS = 60;
-
-/** Slack answered 429: no call before `retryAfterSeconds` have passed. */
-export class SlackRateLimitedError extends SlackApiError {
-  constructor(
-    method: string,
-    readonly retryAfterSeconds: number,
-    /** False when the 429 named no readable wait and a default stands in. */
-    readonly retryAfterStated = true,
-  ) {
-    super(method, "ratelimited", true, { httpStatus: 429 });
-    this.name = "SlackRateLimitedError";
-  }
-}
-
-function rateLimitedBy(
-  method: string,
-  response: Response,
-): SlackRateLimitedError {
-  const seconds = Number(response.headers.get("retry-after"));
-  return Number.isSafeInteger(seconds) && seconds > 0
-    ? new SlackRateLimitedError(method, seconds)
-    : new SlackRateLimitedError(method, DEFAULT_RETRY_AFTER_SECONDS, false);
-}
+export {
+  SlackApiError,
+  type SlackCallFailure,
+  SlackRateLimitedError,
+} from "./slack-api-error.ts";
 
 export interface SlackConfigApi {
   rotateConfigToken(refreshToken: string): Promise<RotatedConfigToken>;
@@ -242,7 +178,7 @@ function scopeList(scopes: string): string[] {
     .filter((scope) => scope.length > 0);
 }
 
-function slackCaller(options?: SlackApiOptions) {
+export function slackCaller(options?: SlackApiOptions) {
   const apiUrl = (options?.apiUrl ?? SLACK_API_URL).replace(/\/+$/, "");
   const fetchImpl = options?.fetch ?? fetch;
   const timeoutMs = options?.timeoutMs ?? SLACK_HTTP_TIMEOUT_MS;
@@ -251,24 +187,35 @@ function slackCaller(options?: SlackApiOptions) {
     method: string,
     init: {
       token?: string;
-      body: URLSearchParams | object;
+      body: URLSearchParams | FormData | object;
       /** Reads the headers of an answer that passed. */
       onHeaders?: (headers: Headers) => void;
     },
     schema: z.ZodType<T>,
   ): Promise<T> {
-    const json = !(init.body instanceof URLSearchParams);
+    const form = init.body instanceof FormData;
+    const json = !form && !(init.body instanceof URLSearchParams);
     let response: Response;
     try {
       response = await fetchImpl(`${apiUrl}/${method}`, {
         method: "POST",
         headers: {
           ...(init.token ? { Authorization: `Bearer ${init.token}` } : {}),
-          "Content-Type": json
-            ? "application/json; charset=utf-8"
-            : "application/x-www-form-urlencoded",
+          // A form names its own type, with the boundary fetch picks.
+          ...(form
+            ? {}
+            : {
+                "Content-Type": json
+                  ? "application/json; charset=utf-8"
+                  : "application/x-www-form-urlencoded",
+              }),
         },
-        body: json ? JSON.stringify(init.body) : init.body.toString(),
+        body:
+          init.body instanceof FormData
+            ? init.body
+            : json
+              ? JSON.stringify(init.body)
+              : init.body.toString(),
         signal: AbortSignal.timeout(timeoutMs),
       });
     } catch (error) {
@@ -790,7 +737,10 @@ export interface SlackBotSender {
   ): Promise<SlackSendResponse>;
   /** `users.info`'s 48px profile image; null when Slack names none. */
   userImage(botToken: string, userId: string): Promise<string | null>;
-  /** `chat.postEphemeral`; Slack's `message_ts` comes back as `ts`. */
+  /**
+   * `chat.postEphemeral`; Slack's `message_ts` comes back as `ts`. `username`
+   * as `postMessage` takes it.
+   */
   postEphemeral(
     botToken: string,
     input: {
@@ -799,6 +749,7 @@ export interface SlackBotSender {
       /** "" for the channel itself, outside any thread. */
       threadTs: string;
       text: string;
+      username?: string;
       blocks?: unknown[];
     },
   ): Promise<SlackSendResponse>;
@@ -1485,6 +1436,7 @@ export function createSlackBotApi(
         user: input.userId,
         ...(input.threadTs === "" ? {} : { thread_ts: input.threadTs }),
         text: input.text,
+        ...(input.username === undefined ? {} : { username: input.username }),
         ...(input.blocks === undefined ? {} : { blocks: input.blocks }),
         link_names: false,
       });

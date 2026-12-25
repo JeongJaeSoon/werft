@@ -120,8 +120,8 @@ describe(`session lifecycle on ${engine.runtimeKind}`, () => {
         "interrupted",
       );
 
-      // 6. terminate: a turn in flight ends unknown and the session waits
-      // for a recovery decision.
+      // 6. terminate: the session closes at once, and the turn in flight ends
+      // unknown when its worker is gone.
       const doomedId = scriptId("life-doomed");
       const doomed = await api.send(
         sessionId,
@@ -143,14 +143,12 @@ describe(`session lifecycle on ${engine.runtimeKind}`, () => {
         reason: "conformance",
       });
       expect(terminate.status).toBe(202);
-      const ended = await api.sessionUntil(
-        sessionId,
-        "needs a recovery decision",
-        (s) => s.admission_state === "recovery_required",
+      expect((await api.session(sessionId)).admission_state).toBe("closed");
+      const ended = await api.receiptUntil(
+        (terminate.body as { receipt_id: string }).receipt_id,
+        (receipt) => receipt.status !== "accepted",
       );
-      // The stop was asked for: stopped, not failed, while the unknown turn
-      // still holds the session for a recovery decision.
-      expect(ended.status).toBe("stopped");
+      expect(ended.status).toBe("succeeded");
       expect((await api.turn(sessionId, doomed.turn_id)).status).toBe(
         "outcome_unknown",
       );

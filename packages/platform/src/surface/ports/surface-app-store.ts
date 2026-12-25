@@ -10,6 +10,7 @@ import type {
 } from "@werft-ai/contracts";
 import type { Principal, RoleAction } from "../../access-control/index.ts";
 import type { SecretSummary } from "../../secrets/ports/secret-store.ts";
+import type { MemberNoticeClaim } from "./member-notice-store.ts";
 
 /** What Slack answers to `apps.manifest.create`; the secrets are stored, never shown. */
 export type CreatedSurfaceApp = {
@@ -90,7 +91,12 @@ export type BeginAgentAppResult =
 
 /** As for an agent's app; the name is what the link app is called after. */
 export type BeginLinkAppResult =
-  | { outcome: "begun"; app: SurfaceAppRecord; workspaceName: string }
+  | {
+      outcome: "begun";
+      app: SurfaceAppRecord;
+      workspaceName: string;
+      workspaceSlug: string;
+    }
   | { outcome: "exists"; app: SurfaceAppRecord }
   | { outcome: "creating"; app: SurfaceAppRecord; uncertain: boolean }
   | { outcome: "workspace_not_found" | "actor_inactive" | "outranked" };
@@ -117,6 +123,8 @@ export type FinishDeleteResult =
        */
       botToken: string | null;
       botTokenUnreadable: boolean;
+      /** Of a workspace's own app that was sending notices: its last one. */
+      lastNotice: MemberNoticeClaim | null;
       receiptId: string;
     };
 
