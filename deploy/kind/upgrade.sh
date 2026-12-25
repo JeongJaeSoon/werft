@@ -607,7 +607,7 @@ if [ -n "$FROM_RELEASE" ]; then
     echo "failed turn ${turn}: ${at}, runtime ${version}, ${reason}/${detail} after ${took} ms, decision ${decision}"
     calls_of "t.id = '${turn}'" | tee "$work/dm-calls" || true
     while read -r exchange; do
-      grep -F "$exchange" "$work"/pod-*.log | sed 's|.*/pod-||' | head -n 20 || true
+      grep -F "$exchange" "$work"/pod-*.log | sed -n 's|.*/pod-||; 1,20p' || true
     done < <(sed -n 's/.*, exchange \([^-].*\)$/\1/p' "$work/dm-calls")
   done <"$work/dm-failed-turns"
   echo "turns a runtime failed: ${answered_first} after their answer was recorded, ${tried_again} before it"
