@@ -9030,7 +9030,7 @@ describe.each(ENGINES)("a task's close on %s", (engine) => {
     expect(await closes().closeOnPullRequests(10)).toBe(0);
   });
 
-  test("its pull request closed unmerged: it closes as cancelled, and the message says it was cancelled", async () => {
+  test("its pull request closed unmerged once its work is done: it closes as cancelled, and the message still says it is done", async () => {
     const sessionId = await taskInThread();
     await pullRequest(sessionId, "closed");
     expect(await closes().closeOnPullRequests(10)).toBe(1);
@@ -9038,7 +9038,7 @@ describe.each(ENGINES)("a task's close on %s", (engine) => {
       admission: "closed",
       reason: "cancelled",
     });
-    expect(await lastWords()).toEqual([werftWord("cancelled")]);
+    expect(await lastWords()).toEqual([werftWord("done")]);
     expect(await linkOf()).toEqual({ closedReason: "cancelled" });
   });
 
@@ -9080,7 +9080,8 @@ describe.each(ENGINES)("a task's close on %s", (engine) => {
 
   test.each([
     ["completed", werftWord("done")],
-    ["cancelled", werftWord("cancelled")],
+    // Its work was done by then.
+    ["cancelled", werftWord("done")],
   ] as const)(
     "its requester's %s closes it so, once, and the message says it last",
     async (reason, said) => {

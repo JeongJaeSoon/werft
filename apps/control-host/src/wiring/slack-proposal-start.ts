@@ -58,6 +58,7 @@ import {
   type TaskProposalStarter,
 } from "./chat-slack.ts";
 import { agentRepositoriesOn } from "./github-agent-context.ts";
+import { slackLaterPosts } from "./proposal-later-posts.ts";
 import { type Param, slackConnectUrl } from "./slack-shared.ts";
 
 type InteractionDeps = Param<typeof createSlackInteractionService>;
@@ -70,7 +71,8 @@ export type SlackProposalStartDeps = {
     ReturnType<typeof createSlackBotApi>,
     "postEphemeral" | "threadReplies" | "postMessage"
   > &
-    SlackAuthorApi;
+    SlackAuthorApi &
+    Param<typeof slackLaterPosts>["slack"];
   authorization: InteractionDeps["authorization"] & AuthorizationPolicy;
   agents: AgentIdentityStore;
   links: InteractionDeps["links"];
@@ -208,6 +210,16 @@ export function slackTaskProposalStarter(
             return null;
           }
         },
+        readLaterPosts: (_press, proposal) =>
+          slackLaterPosts(
+            {
+              db,
+              slack: deps.botApi,
+              botToken: () => token(pressed),
+              logger: deps.logger,
+            },
+            proposal,
+          ),
         async placeOf(proposal) {
           const live = await deps.bindings.findLiveSlackChannel(
             proposal.thread.installationId,

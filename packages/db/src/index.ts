@@ -139,7 +139,11 @@ import { slackSessionPurgeParticipation } from "./surface/session-purge-particip
 import { slackSessionPlaceParticipation } from "./surface/session-slack-place.ts";
 import { createPostgresChannelMemberStore as createChannelMemberStoreWith } from "./surface/slack-channel-members.ts";
 import { authorsToAsk } from "./surface/slack-post-authors.ts";
-import { slackWaitNotices, tellNoWaitInDm } from "./surface/wait-notices.ts";
+import {
+  slackIdOfWaitAsker,
+  slackWaitNotices,
+  tellNoWaitInDm,
+} from "./surface/wait-notices.ts";
 import {
   cancelSessionWaits,
   createPostgresConversationWaitStore as createConversationWaitStoreWith,
@@ -248,6 +252,7 @@ export { takeMentionCarried } from "./conversations/slack-turn-inputs.ts";
 export { syncHandOffClosing } from "./conversations/standalone-tasks.ts";
 export { createPostgresTaskProposalStore } from "./conversations/task-proposals.ts";
 export { slackAskerOf } from "./conversations/turn-asker.ts";
+export { slackIdOfWaitAsker };
 export { createPostgresChannelReadStore } from "./conversations/turn-channel-reads.ts";
 export { recordTurnRepositoryRead } from "./conversations/turn-repository-reads.ts";
 export * from "./conversations/turn-telemetry.ts";

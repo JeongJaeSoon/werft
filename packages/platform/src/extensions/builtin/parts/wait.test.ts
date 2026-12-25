@@ -12,6 +12,7 @@ import type {
   WaitArmOutcome,
   WaitArmStore,
 } from "../../../waits/ports/wait-arm-store.ts";
+import { waitEndTextIn } from "../../../waits/wait-end.ts";
 import type { WerftMcpCall } from "../part.ts";
 import { WERFT_WAIT_TOOL, waitPart } from "./wait.ts";
 
@@ -25,6 +26,11 @@ const NOT_YET = {
   againInMs: 60_000,
   baseline: { review_id: 6 },
   ignored: [],
+};
+const ASKER = {
+  workspaceId: "ws-1",
+  agentId: "agent-1",
+  askedBy: { kind: "user" as const, id: "ada" },
 };
 const PUSH = randomUUID();
 /** A push asked for in this turn, with a pull request to open after it. */
@@ -65,7 +71,8 @@ function world(
           return (
             options.outcome ?? {
               outcome: "armed",
-              expiresAt: new Date("2026-12-30T00:00:00Z"),
+              expiresAt: new Date("2026-12-30T16:00:00Z"),
+              asker: ASKER,
             }
           );
         },
@@ -89,6 +96,9 @@ function world(
           return { repositoryId: "repo-7", answer: options.read ?? NOT_YET };
         },
       },
+      endTextOf: waitEndTextIn(async (asker) =>
+        asker === ASKER ? "Asia/Seoul" : null,
+      ),
     }).tools ?? [];
   if (tool === undefined) throw new Error("no tool");
   const ask = async (args: object) => {
@@ -114,7 +124,7 @@ describe("wait_for", () => {
       until: "2027-01-06T09:00:00+09:00",
     });
     expect(answer.isError).toBe(false);
-    expect(answer.text).toContain("2026-12-30T00:00:00.000Z");
+    expect(answer.text).toContain("2026-12-31 01:00 (Asia/Seoul)");
     expect(reads).toEqual([
       {
         sessionId: "session-1",

@@ -6,9 +6,16 @@ import {
   type WaitNotice,
   waitNoticeText,
 } from "@werft-ai/contracts";
+import type { WaitAskerOfAgent } from "@werft-ai/platform";
 import { and, eq, type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
-import { linkedAccounts, slackOutbox, turns } from "../schema.ts";
+import {
+  linkedAccounts,
+  slackApps,
+  slackInstallations,
+  slackOutbox,
+  turns,
+} from "../schema.ts";
 import { requesterSlackKindOf } from "../sessions/index.ts";
 import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -141,6 +148,26 @@ export async function slackUserOf(
       ),
     );
   return account?.slackUserId ?? null;
+}
+
+/** The same in the team the agent's own app is installed in. */
+export async function slackIdOfWaitAsker(
+  db: Database,
+  asker: WaitAskerOfAgent,
+): Promise<string | null> {
+  const [install] = await db
+    .select({ id: slackInstallations.id })
+    .from(slackInstallations)
+    .innerJoin(slackApps, eq(slackApps.appId, slackInstallations.appId))
+    .where(
+      and(
+        eq(slackApps.agentId, asker.agentId),
+        eq(slackInstallations.workspaceId, asker.workspaceId),
+        eq(slackInstallations.status, "verified"),
+      ),
+    )
+    .limit(1);
+  return install === undefined ? null : slackUserOf(db, asker, install.id);
 }
 
 /** What `judge` says of the thread and the person who asked there. */

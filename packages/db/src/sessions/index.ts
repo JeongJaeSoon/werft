@@ -366,7 +366,6 @@ export {
   budgetRefusalOfTurn,
   budgetRefusedOnTurn,
   capacityWaitMark,
-  closedReasonMark,
   cutTurnRetryOf,
   executionsJoined,
   firstAnswerableTurn,
@@ -433,6 +432,7 @@ export {
   turnAwaitsInput,
 } from "./usage-record.ts";
 export {
+  closedReasonMark,
   endedTurnMark,
   personStop,
   personStopMark,

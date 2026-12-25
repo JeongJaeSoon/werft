@@ -135,7 +135,7 @@ const standing = (db: Database) => {
   const session = sessionAlias("s");
   return sql`coalesce(
     CASE WHEN ${sessionClosed(session)}
-      THEN 'closed:0' || ${closedReasonMark(session)} END,
+      THEN 'closed:0' || ${closedReasonMark(session, id)} END,
     ${sessionHoldMark(session, id)},
     ${personStopMark(id)},
     CASE WHEN EXISTS (SELECT 1 ${fromSessions("sessions")}

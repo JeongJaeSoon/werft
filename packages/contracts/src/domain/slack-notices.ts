@@ -390,6 +390,15 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // again for the task's first turn.
   proposalStartWordsUnread:
     "처음 답에 쓴 말을 다시 읽지 못해서, 그 말을 빼고 초안만으로 작업을 열었어요",
+  // To its presser alone, when what was said in the thread after the card
+  // could not be read. A mention there surely reaches the work; a reply
+  // without one is judged first.
+  proposalLaterPostsUnread:
+    "카드 뒤에 스레드에서 한 말을 읽지 못해서, 제안에 있던 내용만으로 시작했어요. 바뀐 것이 있으면 이 스레드에서 멘션해 다시 써 주세요",
+  // The same where nothing said in the thread is read: another organization
+  // shares the channel.
+  proposalLaterPostsNotRead:
+    "이 채널에서는 스레드에서 한 말을 읽지 않아서, 제안에 있던 내용만으로 시작했어요. 더할 것이 있으면 이 스레드에서 멘션해 써 주세요.",
   // A look-around run's post over what it proposed, `{name}` its routine and
   // `{count}` the proposals, each a card in its thread.
   lookAroundPostHeading:
@@ -797,6 +806,10 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "この提案を開始できるのは、ワークスペースのメンバーだけです",
     proposalStartWordsUnread:
       "最初の返信をもう一度読めなかったため、その言葉を除いて下書きだけで作業を開きました",
+    proposalLaterPostsUnread:
+      "カードのあとにスレッドで書かれた内容を読めなかったため、提案の内容だけで始めました。変わったことがあれば、このスレッドでメンションしてもう一度書いてください",
+    proposalLaterPostsNotRead:
+      "このチャンネルではスレッドで書かれた内容を読まないため、提案の内容だけで始めました。付け加えることがあれば、このスレッドでメンションして書いてください。",
     lookAroundPostHeading:
       "「{name}」の見回りで、取り組めそうなことが{count}件見つかりました。スレッドの提案ごとに［開始］を押すと作業を開きます。",
     lookAroundStartPost:
@@ -1166,6 +1179,10 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "Only members of the workspace can start this proposal",
     proposalStartWordsUnread:
       "Your first reply couldn't be read again, so the task opened with the draft alone, without it",
+    proposalLaterPostsUnread:
+      "What was said in the thread after the card couldn't be read, so this started from the proposal alone. If anything changed, mention me in this thread and write it again",
+    proposalLaterPostsNotRead:
+      "What people say in threads isn't read in this channel, so this started from the proposal alone. If there's anything to add, mention me in this thread and write it.",
     lookAroundPostHeading:
       "The '{name}' look-around found {count} things worth doing. Press [Start] on a proposal in the thread to open its task.",
     lookAroundStartPost:

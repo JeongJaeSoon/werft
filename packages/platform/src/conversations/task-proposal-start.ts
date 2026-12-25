@@ -62,6 +62,12 @@ import {
   withDirectSources,
 } from "./source-sets.ts";
 import type { TaskProposalMessages } from "./task-proposal-expiry.ts";
+import {
+  type LaterPost,
+  type LaterPosts,
+  laterPostsBlock,
+  sourceRoom,
+} from "./task-proposal-later-posts.ts";
 import type { AuthorStanding, CarriedAuthors } from "./text-authors.ts";
 import type { ThreadOpening, ThreadSessionRouter } from "./thread-sessions.ts";
 
@@ -170,18 +176,16 @@ export const CARD_DONE_WHEN =
   "What was offered above is done, and its result is told in the thread.";
 
 /**
- * The proposal's goal and when it is done, its notes, then its starter's
- * words. When it is done is left out when it would take the message past a
+ * The proposal's goal and when it is done, its notes, then what was `said`
+ * since. When it is done is left out when it would take the message past a
  * session message's size, then the notes, so the task still opens.
  */
 function draftMessage(
   { goal, doneWhen, changes = false }: StartableTaskProposal["draft"],
   offered: string,
-  words: ProposalStarterWords | undefined,
+  said: string,
   leftOut: () => void,
 ): string {
-  const said =
-    words === undefined ? "" : `\n\n${STARTER_WORDS_LABEL}\n${words.text}`;
   const notes = { changes, language: textLanguage(offered) };
   const message = `${proposedHead({ goal, doneWhen }, notes)}${said}`;
   if (fitsSessionMessage(message)) return message;
@@ -218,16 +222,58 @@ function withReadPlaces(
   return text;
 }
 
-/** The proposal's sources, with the starting reply's among the direct. */
-function withWords(
+/**
+ * What was said since the card, as the task's first turn carries it: the
+ * starting reply alone as its starter's words, or in its place among what
+ * else people said. The oldest go first where the sources or the message
+ * have no room, never the starting reply.
+ */
+function saidSince(
   proposal: StartableTaskProposal,
+  draft: StartableTaskProposal["draft"],
   words: ProposalStarterWords | undefined,
+  posts: readonly LaterPost[],
+  starter: string,
+): { said: string; posts: LaterPost[]; leftOut: number } {
+  const own = words && { ...words, slackUserId: starter };
+  const others = posts.filter(({ ts }) => ts !== own?.ts);
+  const room = sourceRoom(proposal.sources) - (own === undefined ? 0 : 1);
+  for (
+    let leftOut = Math.max(0, others.length - Math.max(0, room));
+    leftOut < others.length;
+    leftOut += 1
+  ) {
+    const kept = [...others.slice(leftOut), ...(own ? [own] : [])].sort(
+      (a, b) => Number(a.ts) - Number(b.ts),
+    );
+    const said = `\n\n${laterPostsBlock(kept, leftOut, starter)}`;
+    let fits = true;
+    draftMessage(draft, proposal.offered, said, () => {
+      fits = false;
+    });
+    if (fits) return { said, posts: kept, leftOut };
+  }
+  return {
+    said: own === undefined ? "" : `\n\n${STARTER_WORDS_LABEL}\n${own.text}`,
+    posts: own === undefined ? [] : [own],
+    leftOut: others.length,
+  };
+}
+
+/** The proposal's sources, with those of `posts` among the direct. */
+function withPosts(
+  proposal: StartableTaskProposal,
+  posts: readonly LaterPost[],
 ): StoredSourceSet | null | "overflow" {
-  if (words === undefined) return proposal.sources;
+  if (posts.length === 0) return proposal.sources;
   const { teamId, channelId } = proposal.thread;
-  const set = withDirectSources(sourceSetOf(proposal.sources), [
-    { inputId: null, place: { teamId, channelId, ts: words.ts } },
-  ]);
+  const set = withDirectSources(
+    sourceSetOf(proposal.sources),
+    posts.map(({ ts }) => ({
+      inputId: null,
+      place: { teamId, channelId, ts },
+    })),
+  );
   return set.overflow ? "overflow" : storedSourceSet(set);
 }
 
@@ -245,6 +291,15 @@ export type ProposalPressPlace = Pick<
 const TARGET_LINES: Record<LookAroundWithdrawnReason, SlackNotice> = {
   target_gone: { message: "proposalTargetGone" },
   target_closed: { message: "proposalTargetClosed" },
+};
+
+/** What the presser is told of what was said since the card and left out. */
+const LATER_LINES: Record<
+  Exclude<LaterPosts["outcome"], "read">,
+  SlackNoticeMessage
+> = {
+  unread: "proposalLaterPostsUnread",
+  external_shared: "proposalLaterPostsNotRead",
 };
 
 const STOP_LINES: Record<LifecycleStop, SlackNotice> = {
@@ -305,6 +360,12 @@ function unheardLine(place: ProposalPressPlace | null): SlackNotice {
  * proposal: its starter's next press for a session that did not open reads
  * the reply again from Slack, and one that cannot be read opens the draft
  * alone, its starter told so.
+ *
+ * What people said in the proposal's thread after its card goes there too,
+ * each with who said it, and wins over the draft: `readLaterPosts` reads it at
+ * the press by the rule a turn's thread read goes by. The task stays the
+ * presser's, who else spoke notwithstanding. Where it cannot be read the task
+ * opens without it, its presser alone told so.
  *
  * The places its turn read of repositories end that first turn's message,
  * as places only: the task reads them again in its own workspace. It is
@@ -379,6 +440,11 @@ export async function startTaskProposal(
       press: TaskProposalPress,
       ts: string,
     ): Promise<string | null>;
+    /** What people said in the proposal's thread after its card, read now. */
+    readLaterPosts(
+      press: TaskProposalPress,
+      proposal: StartableTaskProposal,
+    ): Promise<LaterPosts>;
     /** What the proposal's turn read of other channels, as it is started. */
     channelReads: Pick<ChannelReadGate, "standing">;
     /** As `ChannelReadAudience` has it; without it that is never known. */
@@ -552,10 +618,7 @@ export async function startTaskProposal(
     if (text === null) unread = true;
     else carried = { text, ts: proposal.startReplyTs };
   }
-  const sources = withWords(proposal, carried);
-  if (sources === "overflow") {
-    return heldBack({ message: "proposalTooMuchText" }, "not_startable");
-  }
+  const later = await deps.readLaterPosts(press, proposal);
   // Its thread is told what its task was asked. Where that may not be told
   // there now, or it is not known, it is no more than its card shows already.
   const open =
@@ -574,8 +637,25 @@ export async function startTaskProposal(
   const draft = open
     ? proposal.draft
     : { ...proposal.draft, goal: proposal.offered, doneWhen: CARD_DONE_WHEN };
+  const since = saidSince(
+    proposal,
+    draft,
+    carried,
+    later.outcome === "read" ? later.posts : [],
+    press.slackUserId,
+  );
+  if (since.leftOut > 0) {
+    deps.logger.info("Posts since the proposal's card left out: too long", {
+      ...ids,
+      dropped_posts: since.leftOut,
+    });
+  }
+  const sources = withPosts(proposal, since.posts);
+  if (sources === "overflow") {
+    return heldBack({ message: "proposalTooMuchText" }, "not_startable");
+  }
   const message = withReadPlaces(
-    draftMessage(draft, proposal.offered, carried, () =>
+    draftMessage(draft, proposal.offered, since.said, () =>
       deps.logger.info("Task proposal's done-when left out: too long", ids),
     ),
     proposal.repositoryReads,
@@ -730,33 +810,35 @@ export async function startTaskProposal(
   const standingsIn = (set: StoredSourceSet | null) =>
     deps.carriedAuthors(proposal, set).catch(() => []);
   const standings = await standingsIn(sources);
-  // The starting reply is the presser's, whom this press just judged.
+  // The starting reply is the presser's, whom this press just judged; anyone
+  // else heard in the thread is a member, as its read holds.
   const authors: Pick<MessageIntake, "written"> & {
     standings: readonly AuthorStanding[];
   } =
-    carried === undefined
+    since.posts.length === 0
       ? { standings }
       : {
-          written: [
-            {
-              place: {
-                teamId: thread.teamId,
-                channelId: thread.channelId,
-                ts: carried.ts,
-              },
-              writer: { kind: "slack_user", id: press.slackUserId },
-            },
-          ],
+          written: since.posts.map(({ ts, slackUserId: id }) => ({
+            place: { teamId: thread.teamId, channelId: thread.channelId, ts },
+            writer: { kind: "slack_user", id },
+          })),
           standings: [
             ...standings,
-            {
-              kind: "slack_user",
-              teamId: thread.teamId,
-              id: press.slackUserId,
-              standing: judged.subject.surface.slack_user_kind ?? "unknown",
-            },
+            ...[...new Set(since.posts.map((post) => post.slackUserId))].map(
+              (id): AuthorStanding => ({
+                kind: "slack_user",
+                teamId: thread.teamId,
+                id,
+                standing:
+                  id === press.slackUserId
+                    ? (judged.subject.surface.slack_user_kind ?? "unknown")
+                    : "member",
+              }),
+            ),
           ],
         };
+  // Whether this press put its message in: only then is what it left out told.
+  let asked = false;
   // The thread's session is another task of the same post's: this one goes
   // into it as a message, keyed by its proposal so a press again adds it once.
   if (sessionId !== null && proposal.siblingSessionId === sessionId) {
@@ -768,18 +850,22 @@ export async function startTaskProposal(
         // message is taken by one turn.
         origin: messageOrigin(source, { sources, ...authors }),
       });
+      asked = true;
     } catch (error) {
       if (!(error instanceof SessionServiceError)) throw error;
-      return failed(
-        reasonCodeOf(error.details) === AGENT_BUDGET_ZERO_REASON
-          ? await deps.budgetZeroLine(proposal, judged.subject)
-          : {
-              message: RETRYABLE_SESSION_CODES.has(error.code)
-                ? "proposalStartUnfinished"
-                : "proposalNotStarted",
-            },
-        error.code,
-      );
+      // An earlier press added it, before more was said in the thread.
+      if (error.code !== "IDEMPOTENCY_CONFLICT") {
+        return failed(
+          reasonCodeOf(error.details) === AGENT_BUDGET_ZERO_REASON
+            ? await deps.budgetZeroLine(proposal, judged.subject)
+            : {
+                message: RETRYABLE_SESSION_CODES.has(error.code)
+                  ? "proposalStartUnfinished"
+                  : "proposalNotStarted",
+              },
+          error.code,
+        );
+      }
     }
   }
   if (sessionId === null) {
@@ -866,9 +952,16 @@ export async function startTaskProposal(
       );
     }
     sessionId = opened.sessionId;
-    if (unread) {
-      await deps.tellPresser(press, { message: "proposalStartWordsUnread" });
-    }
+    asked = true;
+  }
+  if (asked && later.outcome !== "read") {
+    deps.logger.info("Posts since the proposal's card not read", {
+      ...ids,
+      reason: later.outcome,
+    });
+    await deps.tellPresser(press, { message: LATER_LINES[later.outcome] });
+  } else if (asked && unread) {
+    await deps.tellPresser(press, { message: "proposalStartWordsUnread" });
   }
   await deps.store.recordSession({ ...key, sessionId });
   deps.logger.info("Task proposal started", {

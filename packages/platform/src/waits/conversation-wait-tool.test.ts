@@ -66,6 +66,7 @@ function rig(
     answer?: WaitAnswer | Error;
     arm?: Awaited<ReturnType<ConversationWaitStore["arm"]>>;
     open?: number;
+    timeZone?: string;
   } = {},
 ) {
   const turn: ConversationToolTurn = {
@@ -85,6 +86,7 @@ function rig(
     reached: [] as Parameters<ConversationWaitStore["askerReaches"]>[0][],
     reads: [] as unknown[],
     toldInDm: [] as string[],
+    zonesOf: [] as unknown[],
   };
   const tool = createConversationWaitTool({
     store: { admit: async () => ({ outcome: "admitted", turn }) },
@@ -135,13 +137,18 @@ function rig(
         return { repositoryId: "", answer };
       },
     },
+    timeZoneOf: async (asker) => {
+      seen.zonesOf.push(asker);
+      return options.timeZone ?? null;
+    },
   });
-  const call = (args: ConversationWaitToolArgs) =>
+  const call = (args: ConversationWaitToolArgs, localUntil?: true) =>
     tool.call({
       runtimeId: id() as ConversationRuntimeId,
       turnId: turn.turnId,
       leaseId: id() as ConversationTurnLeaseId,
       args,
+      ...(localUntil && { localUntil }),
     });
   return { turn, call, seen };
 }
@@ -200,6 +207,38 @@ describe("who may wait in a conversation, and where", () => {
 });
 
 describe("waiting on a pull request from a thread", () => {
+  test("a runtime that takes it is told the end in the asker's time zone, as the wait's line shows them", async () => {
+    const { turn, call, seen } = rig({
+      timeZone: "Asia/Seoul",
+      arm: { outcome: "armed", expiresAt: new Date("2027-01-01T23:00:00Z") },
+    });
+    const until = "2027-01-01T23:00:00.000Z";
+    expect(await call(WAIT)).toEqual({ outcome: "waiting", until });
+    expect(seen.zonesOf).toEqual([]);
+    expect(await call(WAIT, true)).toEqual({
+      outcome: "waiting",
+      until,
+      until_local: "2027-01-02 08:00 (Asia/Seoul)",
+    });
+    expect(seen.zonesOf).toEqual([
+      {
+        workspaceId: turn.workspaceId,
+        agentId: turn.agentId,
+        askedBy: { kind: "user", id: turn.requester.id },
+      },
+    ]);
+  });
+
+  test("a turn a wait woke is told it in the zone of who asked first", async () => {
+    const first = { kind: "user" as const, id: id() };
+    const { call, seen } = rig({
+      requester: { kind: "agent", id: id() },
+      arming: { wokenFor: first },
+    });
+    await call(WAIT, true);
+    expect(seen.zonesOf).toMatchObject([{ askedBy: first }]);
+  });
+
   test("arms for the person who asked, on the post they called it with, after one read as the agent", async () => {
     const { turn, call, seen } = rig();
     expect(await call(WAIT)).toEqual({

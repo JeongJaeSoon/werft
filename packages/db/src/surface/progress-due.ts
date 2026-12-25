@@ -210,7 +210,7 @@ export async function progressDue(
           ELSE coalesce(
             CASE WHEN ${sessionClosed(row)} THEN 'closed:' || (
               ${lastTurnSequence(session, "ct")}
-            ) || ${closedReasonMark(row)} END,
+            ) || ${closedReasonMark(row, session)} END,
             ${sessionHoldMark(row, session)},
             ${personStopMark(session)},
             -- A worker waiting for room, as the session's wait_reason reads it.

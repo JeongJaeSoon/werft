@@ -277,6 +277,7 @@ integration("action_notice rows on PostgreSQL", () => {
       expect(opened?.body).toMatchObject({
         text: OPENED[locale],
         link_url: "https://github.com/acme/app/pull/7",
+        link_to: "pull_request",
         locale,
       });
     });
@@ -330,6 +331,7 @@ integration("action_notice rows on PostgreSQL", () => {
       expect(updated?.body).toMatchObject({
         text,
         link_url: "https://github.com/acme/app/pull/7",
+        link_to: "pull_request",
       });
     });
   }

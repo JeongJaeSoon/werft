@@ -339,6 +339,8 @@ export type SurfaceOutboxBody = {
    */
   for_members?: string;
   link_url?: string;
+  /** What `link_url` opens, where that is not the Werft console. */
+  link_to?: "pull_request";
   locale?: UserLocale;
   mention_user_ids?: string[];
   /** Block Kit, shown in place of `text`, which stays the notification. */

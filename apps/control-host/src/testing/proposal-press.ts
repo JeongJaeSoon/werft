@@ -416,7 +416,16 @@ export function wiredProposalPresses(
   /** The requests of `asked` whose decision was not to be recorded. */
   const unrecorded: AuthorizationRequest[] = [];
   /** The thread's posts as Slack gives them now. */
-  const thread: { ts: string; user?: string; text: string }[] = [];
+  const thread: {
+    ts: string;
+    user?: string;
+    botId?: string;
+    text: string;
+  }[] = [];
+  /** What Slack says of a person who is no plain member of the team. */
+  const people = new Map<string, Record<string, unknown>>();
+  /** Slack's answer to every read of the thread while set. */
+  let threadRefusal: Error | null = null;
   /** What the next session to be created is refused with, once. */
   let refuseNext: Error | null = null;
   const sessions = {
@@ -491,7 +500,13 @@ export function wiredProposalPresses(
         team_id: TEAM,
         is_bot: false,
         deleted: false,
+        ...people.get(id),
       }),
+      channelSharing: async () => {
+        if (sharing === null) throw new Error("no answer");
+        return sharing;
+      },
+      botUserOf: async () => "U0BOT",
       postEphemeral: async (
         _token: string,
         message: { userId: string; text: string; username?: string },
@@ -510,15 +525,26 @@ export function wiredProposalPresses(
       },
       threadReplies: async (
         _token: string,
-        ask: { oldest?: string; latest?: string },
-      ) => ({
-        messages: thread.filter(
+        ask: {
+          oldest?: string;
+          latest?: string;
+          limit: number;
+          cursor?: string;
+        },
+      ) => {
+        if (threadRefusal !== null) throw threadRefusal;
+        const from = Number(ask.cursor ?? 0);
+        const within = thread.filter(
           (post) =>
             (ask.oldest === undefined || post.ts >= ask.oldest) &&
             (ask.latest === undefined || post.ts <= ask.latest),
-        ),
-        nextCursor: null,
-      }),
+        );
+        const next = from + ask.limit;
+        return {
+          messages: within.slice(from, next),
+          nextCursor: next < within.length ? String(next) : null,
+        };
+      },
     } as unknown as SlackInteractionsStageDeps["botApi"],
     answerPress: async () => {},
     authorization: {
@@ -718,6 +744,14 @@ export function wiredProposalPresses(
     asked,
     unrecorded,
     thread,
+    /** Slack says `of` of the person from now on. */
+    personIs: (slackUserId: string, of: Record<string, unknown>) => {
+      people.set(slackUserId, of);
+    },
+    /** Slack refuses every read of the thread from now on, with `error`. */
+    refuseThreadReads: (error: Error) => {
+      threadRefusal = error;
+    },
     /** The warnings logged, in order. */
     warnings: () => sink.records.filter((record) => record.level === "warn"),
     refuseNextSession: (error: Error) => {

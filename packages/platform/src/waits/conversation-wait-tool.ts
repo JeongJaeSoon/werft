@@ -31,6 +31,8 @@ import type {
   ConversationWaitStore,
   ConversationWaitTarget,
 } from "./ports/conversation-wait-store.ts";
+import type { WaitAskerTimeZone } from "./ports/wait-arm-store.ts";
+import { waitEndTextIn } from "./wait-end.ts";
 import type { WaitBaseline, WaitGitHubReader } from "./wait-github-read.ts";
 
 export type ConversationWaitToolOutcome =
@@ -106,6 +108,7 @@ export function createConversationWaitTool(deps: {
   budgets: Pick<AgentBudgetStore, "get">;
   repositories: Pick<GitHubConversationReadGate, "conversationRepositories">;
   reader: Pick<WaitGitHubReader, "readToArm">;
+  timeZoneOf: WaitAskerTimeZone;
   now?: () => Date;
 }) {
   const now = deps.now ?? (() => new Date());
@@ -139,9 +142,11 @@ export function createConversationWaitTool(deps: {
         turnId: ConversationTurnId;
         leaseId: ConversationTurnLeaseId;
         args: ConversationWaitToolArgs;
+        /** The runtime takes the end in the asker's own time zone too. */
+        localUntil?: boolean;
       } & ConversationRuntimeTokenCaller,
     ): Promise<ConversationWaitToolOutcome> {
-      const { args, ...lease } = request;
+      const { args, localUntil, ...lease } = request;
       const admitted = await deps.store.admit({
         ...lease,
         tool: CONVERSATION_WAIT_TOOL,
@@ -261,9 +266,18 @@ export function createConversationWaitTool(deps: {
         againInMs: seen.againInMs,
         until: args.until === undefined ? null : new Date(args.until),
       });
-      return armed.outcome === "armed"
-        ? { outcome: "waiting", until: armed.expiresAt.toISOString() }
-        : armed;
+      if (armed.outcome !== "armed") return armed;
+      const { expiresAt } = armed;
+      return {
+        outcome: "waiting",
+        until: expiresAt.toISOString(),
+        ...(localUntil && {
+          until_local: await waitEndTextIn(deps.timeZoneOf)(
+            { workspaceId, agentId, askedBy },
+            expiresAt,
+          ),
+        }),
+      };
     },
   };
 }

@@ -313,6 +313,23 @@ describe("a conversation turn's reply decision", () => {
     });
   });
 
+  test.each([
+    ["ko", "표 정리를 마쳤습니다. 결과는 README에 있습니다."],
+    ["en", "The table is sorted and the results are in the notes."],
+    ["ja", "表の整理が終わりました。結果はREADMEにあります。"],
+  ])(
+    "the AI line of an agent's own turn reads the answer's language: %s",
+    async (locale, answer) => {
+      const turnId = await turnOf({ threadTs: nextTs(), answer });
+      await client.query(
+        "UPDATE conversation_turns SET requester_kind = 'agent', requester_id = $2 WHERE id = $1",
+        [turnId, AGENT],
+      );
+      await replies().post(turnId);
+      expect((await rowsOfTurn(turnId))[0]?.body.locale).toBe(locale);
+    },
+  );
+
   test("posts nothing for any other decision, none, or one a delete voided", async () => {
     for (const turn of [
       { decision: "no_reply" as const },

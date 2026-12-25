@@ -268,7 +268,10 @@ async function enqueueInThread(
         text: actionNoticeText(link.locale, input.notice),
         ...(input.notice.url === undefined
           ? {}
-          : { link_url: input.notice.url }),
+          : {
+              link_url: input.notice.url,
+              link_to: "pull_request" as const,
+            }),
         ...(link.locale === null ? {} : { locale: link.locale }),
       },
       dedupeKey: input.dedupeKey,

@@ -39,8 +39,26 @@ export type WaitArmRefusal =
   /** Someone not known to be a member took part (`attemptRequesterRefusal`). */
   | "outsider";
 
+/** The person a wait is for, as the agent's Slack app may know them. */
+export type WaitAskerOfAgent = {
+  workspaceId: string;
+  agentId: string;
+  askedBy: { kind: "user" | "slack_user"; id: string };
+};
+
+/** The time zone a wait's person reads Slack in; null when it is not known. */
+export type WaitAskerTimeZone = (
+  asker: WaitAskerOfAgent,
+) => Promise<string | null>;
+
+/** A wait's end as its line on the screen dates it for its person. */
+export type WaitEndText = (
+  asker: WaitAskerOfAgent,
+  expiresAt: Date,
+) => Promise<string>;
+
 export type WaitArmOutcome =
-  | { outcome: "armed"; expiresAt: Date }
+  | { outcome: "armed"; expiresAt: Date; asker: WaitAskerOfAgent }
   | { outcome: "refused"; reason: WaitArmRefusal };
 
 /**

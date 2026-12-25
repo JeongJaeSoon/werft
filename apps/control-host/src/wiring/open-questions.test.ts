@@ -269,11 +269,12 @@ describe("the question open to a reply's writer", () => {
     };
     await post(at(3), randomUUID(), "routine_notice");
     await post(at(4), agent, "input_mirror");
+    await post(at(5), agent, "instruction");
     // The agent only reacted to this one.
-    await post(at(5), agent, "reaction");
-    expect((await openTo(at(6)))?.text).toBe(QUESTION);
-    await post(at(7), agent, "routine_notice");
-    expect(await lookFor(at(8))).toBe("last_post_not_to_them");
+    await post(at(6), agent, "reaction");
+    expect((await openTo(at(7)))?.text).toBe(QUESTION);
+    await post(at(8), agent, "routine_notice");
+    expect(await lookFor(at(9))).toBe("last_post_not_to_them");
   });
 
   test("takes one of each person it asked", async () => {

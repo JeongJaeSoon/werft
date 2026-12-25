@@ -144,7 +144,15 @@ describe("arming", () => {
       askedByKind: "user",
       askedById: idOf(world.asker),
     });
-    expect(outcome).toEqual({ outcome: "armed", expiresAt: wait.expiresAt });
+    expect(outcome).toEqual({
+      outcome: "armed",
+      expiresAt: wait.expiresAt,
+      asker: {
+        workspaceId: world.workspaceId,
+        agentId: world.agentId,
+        askedBy: { kind: "user", id: idOf(world.asker) },
+      },
+    });
     expect(wait.expiresAt.getTime() - wait.createdAt.getTime()).toBe(7 * DAY);
     const nextIn = (wait.nextCheckAt?.getTime() ?? 0) - before.getTime();
     expect(nextIn).toBeGreaterThanOrEqual(60_000);
@@ -154,7 +162,7 @@ describe("arming", () => {
   test("an end date a person named is taken, and one already past is refused", async () => {
     const call = await running();
     const until = new Date((await dbNow(db)).getTime() + 14 * DAY);
-    expect(await store().arm(call, request(412, { until }))).toEqual({
+    expect(await store().arm(call, request(412, { until }))).toMatchObject({
       outcome: "armed",
       expiresAt: until,
     });
@@ -449,7 +457,11 @@ describe("arming again", () => {
     for (const pullRequestNumber of [412, 500]) {
       expect(
         await store().arm(call, request(pullRequestNumber, { until })),
-      ).toEqual({ outcome: "armed", expiresAt: first.expiresAt });
+      ).toMatchObject({
+        outcome: "armed",
+        expiresAt: first.expiresAt,
+        asker: { askedBy: { kind: "user", id: idOf(world.asker) } },
+      });
     }
     const armed = await rows();
     expect(armed.map(({ pullRequestNumber }) => pullRequestNumber)).toEqual([

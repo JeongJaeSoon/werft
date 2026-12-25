@@ -1,5 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { instantOf, localDateTimeAt, resolvedTimeZone } from "./zoned-time.ts";
+import {
+  instantOf,
+  localDateTimeAt,
+  resolvedTimeZone,
+  zonedTimeText,
+} from "./zoned-time.ts";
 
 const iso = (ms: number) => new Date(ms).toISOString();
 
@@ -75,6 +80,17 @@ describe("instantOf", () => {
         }),
       ),
     ).toBe("2027-11-07T05:30:00.000Z");
+  });
+});
+
+describe("zonedTimeText", () => {
+  test("names the zone whose date it says, UTC where none is known", () => {
+    const at = new Date("2027-01-01T23:05:00Z");
+    expect(zonedTimeText(at, "Asia/Seoul")).toBe(
+      "2027-01-02 08:05 (Asia/Seoul)",
+    );
+    expect(zonedTimeText(at, null)).toBe("2027-01-01 23:05 (UTC)");
+    expect(zonedTimeText(at, "Nowhere/Land")).toBe("2027-01-01 23:05 (UTC)");
   });
 });
 

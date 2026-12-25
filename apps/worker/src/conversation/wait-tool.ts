@@ -88,7 +88,7 @@ export function waitToolAnswer(
   switch (answer.outcome) {
     case "waiting":
       return {
-        text: `Waiting until ${answer.until} at the latest. Say in your reply what you are waiting for: a new turn starts here once it happens.`,
+        text: `Waiting until ${answer.until_local ?? answer.until} at the latest. Say in your reply what you are waiting for: a new turn starts here once it happens.`,
         isError: false,
       };
     case "already_happened":

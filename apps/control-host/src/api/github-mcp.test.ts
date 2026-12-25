@@ -194,6 +194,7 @@ beforeEach(async () => {
           throw new Error("not used");
         },
       },
+      waitEndTextOf: async (_asker, at) => at.toISOString(),
       logger: { warn() {} },
     },
   );

@@ -23,6 +23,7 @@ import type {
   WaitArmRequest,
   WaitArmStore,
   WaitCall,
+  WaitEndText,
 } from "../../../waits/ports/wait-arm-store.ts";
 import {
   type WerftMcpPart,
@@ -170,6 +171,7 @@ const refused = (text: string): WerftMcpToolResult => ({
 export function waitPart(deps: {
   store: WaitArmStore;
   reader: Pick<WaitGitHubReader, "readToArm" | "judgeReads">;
+  endTextOf: WaitEndText;
 }): WerftMcpPart {
   type Found = Pick<WaitArmRequest, "target" | "reading"> | WerftMcpToolResult;
 
@@ -292,7 +294,7 @@ export function waitPart(deps: {
             return outcome.outcome === "refused"
               ? refused(`Refused: ${REFUSED[outcome.reason]}`)
               : said(
-                  `Waiting until ${outcome.expiresAt.toISOString()} at the latest. Finish this turn now: a new one starts here once it happens.`,
+                  `Waiting until ${await deps.endTextOf(outcome.asker, outcome.expiresAt)} at the latest. Finish this turn now: a new one starts here once it happens.`,
                 );
           },
         }),

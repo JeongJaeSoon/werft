@@ -27,11 +27,7 @@ import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { actionableOfTurn } from "./pending-status.ts";
 import type { Expression, SessionAlias } from "./session-fragments.ts";
-import {
-  columnAsJoined,
-  endedByPerson,
-  type SessionRowName,
-} from "./session-projections.ts";
+import { columnAsJoined, type SessionRowName } from "./session-projections.ts";
 
 // What a session's turns, events, requests and launches say about its work,
 // as SQL another domain puts in its own statement: one statement, one
@@ -707,19 +703,6 @@ export const sessionAwaitsRecovery = (session: SessionAlias) =>
 /** Whether `session` is a task: one with closing rules. */
 export const sessionIsTask = (session: SessionAlias) =>
   sql`${session}.task_closing IS NOT NULL`;
-
-/**
- * How a closed `session` ended, as a mark: :cancelled, also for one a person
- * ended before its last turn was done, :abandoned for one the system closed
- * for want of a recovery decision, or none.
- */
-export const closedReasonMark = (session: SessionAlias) =>
-  sql`CASE WHEN ${session}.task_closed_reason = 'cancelled'
-      OR (${session}.task_closed_reason IS NULL AND ${endedByPerson(session)}
-        AND (SELECT lt.status FROM turns lt WHERE lt.session_id = ${session}.id
-          ORDER BY lt.sequence DESC LIMIT 1) IS DISTINCT FROM 'completed')
-      THEN ':cancelled'
-    WHEN ${session}.task_closed_reason = 'abandoned' THEN ':abandoned' ELSE '' END`;
 
 /**
  * What the completed turns `turnRowIds` said, in order: their assistant

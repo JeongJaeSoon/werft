@@ -4286,6 +4286,26 @@ describe.each(ENGINES)(
       },
     );
 
+    // The line of a proposal started in a shared channel asks for a mention.
+    test("with the rollout on, a mention in a shared channel's thread goes into the task open there", async () => {
+      const fixture = await agentInSlack();
+      await deliver(fixture, mention("100.000100"));
+      await drain(handler().handle);
+      await db
+        .update(agents)
+        .set({ conversationRollout: "on" })
+        .where(eq(agents.id, fixture.agentId));
+      slack.channels.set(CHANNEL, { isExtShared: true });
+      await deliver(
+        fixture,
+        mention("100.000200", { thread_ts: "100.000100" }),
+      );
+      await drain(handler().handle);
+      const [session, ...others] = await sessionsOf(fixture);
+      expect(others).toEqual([]);
+      expect(await turnsOf(session?.id)).toHaveLength(2);
+    });
+
     test("no one is told of a task that ended or left its thread before the share, or began after it, nor while Slack does not say", async () => {
       const fixture = await agentInSlack();
       await deliver(fixture, mention("100.000100"));

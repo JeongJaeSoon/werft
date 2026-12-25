@@ -117,6 +117,7 @@ export function registerWaitToolRoute(
         turnId: body.turn_id,
         leaseId: body.lease_id,
         args: body.args,
+        ...(body.local_until && { localUntil: true }),
       });
       switch (answered.outcome) {
         case "unknown_turn":

@@ -1034,19 +1034,31 @@ export type ConversationFollowUpToolResponse = z.infer<
   typeof conversationFollowUpToolResponseSchema
 >;
 
-/** A wait tool call, its arguments the waits contract's, as a follow-up's. */
+/**
+ * A wait tool call, its arguments the waits contract's, as a follow-up's.
+ * `local_until`: the runtime takes `until_local` in the answer; one older
+ * than this field sends none.
+ */
 export const conversationWaitToolRequestSchema =
-  conversationFollowUpToolRequestSchema;
+  conversationFollowUpToolRequestSchema.extend({
+    local_until: z.literal(true).optional(),
+  });
 /**
  * `waiting`: the agent goes on in the thread once it happens, by `until` at
- * the latest. `already_happened`: nothing waits, and `facts` is what was read
+ * the latest; `until_local` is that time in the zone of the person who asked,
+ * whose Slack shows the wait's line in it, when it is known.
+ * `already_happened`: nothing waits, and `facts` is what was read
  * of it, names and numbers alone. `reason` is read as a follow-up tool's is.
  */
 export const conversationWaitToolResponseSchema = z.discriminatedUnion(
   "outcome",
   [
     z
-      .object({ outcome: z.literal("waiting"), until: timestampSchema })
+      .object({
+        outcome: z.literal("waiting"),
+        until: timestampSchema,
+        until_local: z.string().min(1).max(128).optional(),
+      })
       .strict(),
     z
       .object({
