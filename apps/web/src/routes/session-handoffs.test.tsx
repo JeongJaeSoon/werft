@@ -13,7 +13,7 @@ import { AGENT_ID, agentServer } from "../test-support/fake-agents.ts";
 import { json, me } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 
-const { renderAt, screen, waitFor, within } = await appHarness();
+const { cleanup, renderAt, screen, waitFor, within } = await appHarness();
 
 const SESSION_ID = randomUUID();
 const GIVER_ID = randomUUID();
@@ -368,7 +368,7 @@ describe("the session that handed work on", () => {
     expect(rows).toHaveLength(2);
     expect(rows[0]?.textContent).toContain("PR 1234 리뷰");
     expect(rows[0]?.textContent).toContain("리뷰 도우미 · 7분 · $0.41");
-    expect(rows[0]?.textContent).toContain("끝남");
+    expect(rows[0]?.textContent).toContain("마침");
     expect(rows[0]?.querySelector("a")?.getAttribute("href")).toBe(
       `/sessions/${REVIEW_ID}`,
     );
@@ -377,6 +377,18 @@ describe("the session that handed work on", () => {
         document.querySelector("[data-slot=session-progress]")?.textContent,
       ).toContain("$0.32 · 맡긴 일 $0.78"),
     );
+  });
+
+  test("reads as in progress while an answer is awaited, and idle when a person is", async () => {
+    const head = async () =>
+      (await screen.findByRole("heading", { level: 1 })).textContent;
+    open({ given: [docs()] });
+    await line();
+    expect(await head()).toContain("진행 중");
+    cleanup();
+    open({ given: [docs({ state: "held" })] });
+    expect((await line()).dataset.standing).toBe("held");
+    expect(await head()).toContain("쉬는 중");
   });
 
   test("the outputs stay a press away, and the address opens on them", async () => {

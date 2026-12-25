@@ -66,7 +66,7 @@ export const sessionHandoffsKo = {
   "session.handoff.noTitle": "제목 없음",
   "session.handoff.withheld": "볼 수 없는 세션",
   "session.handoff.state.opening": "시작하는 중",
-  "session.handoff.state.done": "끝남",
+  "session.handoff.state.done": "마침",
   "session.handoff.state.declined": "하지 못함",
   "session.handoff.state.failed": "하지 못함",
   "session.handoff.state.stopped": "멈춤",
@@ -148,7 +148,7 @@ export const sessionHandoffsEn: Record<keyof typeof sessionHandoffsKo, string> =
     "session.handoff.state.declined": "Could not do it",
     "session.handoff.state.failed": "Could not do it",
     "session.handoff.state.stopped": "Stopped",
-    "session.handoff.state.working": "Working",
+    "session.handoff.state.working": "In progress",
     "session.handoff.state.asking": "Waiting for an answer",
     "session.handoff.state.held": "Waiting for a person",
   };

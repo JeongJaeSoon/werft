@@ -98,7 +98,18 @@ function CutWords({ children }: { readonly children: ReactNode }) {
   }, [open]);
   return (
     <>
-      <div ref={words} id={id} className={open ? undefined : "line-clamp-5"}>
+      <div
+        ref={words}
+        id={id}
+        // Not a line clamp, which counts no lines in Markdown's flex column.
+        // The fade hides that a list's gaps leave its last line cut across.
+        className={cn(
+          !open && "max-h-[5lh] overflow-hidden",
+          !open &&
+            long &&
+            "[mask-image:linear-gradient(to_bottom,black_60%,transparent)]",
+        )}
+      >
         {children}
       </div>
       {long ? (

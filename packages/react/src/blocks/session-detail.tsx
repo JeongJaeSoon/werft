@@ -427,13 +427,18 @@ export function SessionDetail({
   const said = stopped ? { ...detail, attention: null } : detail;
   // Pressed, and still there to be started over.
   const filled = filledFor === id && startsOver(detail);
-  const state =
+  const ownState =
     stopped || ending
       ? "stopped"
       : sessionStateName({
           ...detail,
           last_turn_cut_off: cutOff && !reopening,
         });
+  // It goes on by itself once the answer is back. Held work waits on a person.
+  const state =
+    ownState === "idle" && goesOn(given.filter((one) => one.state !== "held"))
+      ? "running"
+      : ownState;
   // Abandon settles the earliest first, as the server does. Until the turns
   // are read, nobody knows whether one is unknown, so nothing is offered.
   const unknownTurnId =
