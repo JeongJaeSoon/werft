@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { WorkspaceDescriptor } from "@werft-ai/contracts";
@@ -162,11 +162,16 @@ export async function remoteHolds(
   }
 }
 
-/** `commit` in a new bare repository at `into`; false where it is gone. */
-export async function fetchCommitAlone(
+/**
+ * `commit` and its whole history in a new bare repository at `into`; false
+ * where it is gone. What the object store `beside` already has is read from
+ * there and not downloaded, so `into` needs it to stay.
+ */
+export async function fetchCommitBeside(
   access: RepositoryAccess,
   into: string,
   commit: string,
+  beside: string,
   signal: AbortSignal,
 ): Promise<boolean> {
   const remote = repositoryGit(access, into, signal);
@@ -174,7 +179,8 @@ export async function fetchCommitAlone(
     remote.git(["init", "--quiet", "--bare", "--template=", into]),
     "init",
   );
-  return fetchCommits(remote, [commit], { depth: "--depth=1" });
+  await writeFile(join(into, "objects", "info", "alternates"), `${beside}\n`);
+  return fetchCommits(remote, [commit]);
 }
 
 /**

@@ -791,7 +791,11 @@ describe("a sealed volume of a repository session", () => {
   /** `lost` names a later pointer the plan gives up on for the sealed one. */
   async function reopen(
     { from, offer }: Awaited<ReturnType<typeof sealed>>,
-    { lost, generation = 2 }: { lost?: number; generation?: number } = {},
+    {
+      lost,
+      generation = 2,
+      light = true,
+    }: { lost?: number; generation?: number; light?: boolean } = {},
   ) {
     const planned = () => {
       const answer = planOf(from);
@@ -805,7 +809,7 @@ describe("a sealed volume of a repository session", () => {
         },
       };
     };
-    const gateway = new Gateway(true, planned, {
+    const gateway = new Gateway(light, planned, {
       ...from.ref,
       revision: lost ?? from.ref.revision,
     });
@@ -921,8 +925,9 @@ describe("a sealed volume of a repository session", () => {
     volume: Awaited<ReturnType<typeof sealed>>,
     generation: number,
     work: () => Promise<unknown> = async () => {},
+    light = true,
   ) {
-    const taken = await reopen(volume, { generation });
+    const taken = await reopen(volume, { generation, light });
     if (taken.plan.mode !== "resume") throw new Error("expected a resume plan");
     expect(taken.plan.reusedVolume).toBe(true);
     await work();
@@ -1006,6 +1011,127 @@ describe("a sealed volume of a repository session", () => {
     expect(await back.restore()).not.toHaveProperty("replacedBase");
     await historyIsBack();
     expect(await read("after.txt")).toBe("the session's own\n");
+  });
+
+  /** A whole one taken once since others pushed what the session never fetched. */
+  async function othersAhead() {
+    const first = await sealed("CLAUDE.md", {
+      light: false,
+      work: async () => {
+        await git(workspace, "branch", "side");
+        await commit(workspace, { "own.txt": "the session's\n" });
+        await writeFile(join(workspace, "edited.txt"), noise(100_000));
+      },
+    });
+    await commit(other, { "theirs.txt": "someone else's\n" });
+    await commit(other, { "later.txt": "someone else's\n" });
+    await git(other, "push", "--quiet", origin, "main");
+    return reused(first, 2, async () => {}, false);
+  }
+
+  const failNextPut = (objects: MemoryCheckpointObjectStore) => {
+    const put = objects.putImmutable;
+    objects.putImmutable = async () => {
+      objects.putImmutable = put;
+      throw new Error("the store is down");
+    };
+  };
+
+  async function othersAheadIsBack(last: string, edited = "edited since\n") {
+    expect(await read("own.txt")).toBe("the session's\n");
+    expect(await read("edited.txt")).toBe(edited);
+    expect(await git(workspace, "log", "-2", "--format=%s")).toBe(
+      `write ${last}\nwrite own.txt\n`,
+    );
+    expect(await git(workspace, "branch", "--format=%(refname:short)")).toBe(
+      "main\nside\n",
+    );
+  }
+
+  test.each([
+    ["the second onto the first", undefined, 1],
+    ["the second whole too, the first leaving it no room", 80_000, undefined],
+  ])(
+    "is saved after others pushed past it, %s",
+    async (_name, limit, built) => {
+      const volume = await othersAhead();
+      bundleLimit = limit;
+      const { gateway, port, plan } = await reopen(volume, {
+        generation: 3,
+        light: false,
+      });
+      expect(plan).toMatchObject({ reusedVolume: true });
+      const { objects } = volume.from;
+      await publish(port, gateway, objects, 3);
+      // Not `commit`, which takes what the file held along.
+      await writeFile(join(workspace, "after.txt"), "since\n");
+      await git(workspace, "add", "after.txt");
+      await git(workspace, "commit", "--quiet", "-m", "write after.txt");
+      const edited = noise(100_000);
+      await writeFile(join(workspace, "edited.txt"), edited);
+
+      const next = await publish(port, gateway, objects, 3);
+
+      expect(next.manifest.workspace.baseBundles?.length).toBe(built);
+      expect(next.manifest.workspace.remoteBase).toBeUndefined();
+      bundleLimit = undefined;
+      const from = { ...next, objects };
+      await (
+        await replacement(from, { light: false, generation: 4 })
+      ).restore();
+      await othersAheadIsBack("after.txt", edited);
+      await rewriteRemote({ "new.txt": "rewritten\n" });
+      await (
+        await replacement(from, { light: false, generation: 5 })
+      ).restore();
+      await othersAheadIsBack("after.txt", edited);
+    },
+  );
+
+  test("keeps the work of a save that failed in the next one", async () => {
+    const volume = await othersAhead();
+    const { objects } = volume.from;
+    const { gateway, port } = await reopen(volume, {
+      generation: 3,
+      light: false,
+    });
+    await commit(workspace, { "after.txt": "since\n" });
+    await writeFile(join(workspace, "edited.txt"), "edited since\n");
+    failNextPut(objects);
+    await expect(publish(port, gateway, objects, 3)).rejects.toThrow(
+      "nothing published",
+    );
+
+    const next = await publish(port, gateway, objects, 3);
+
+    const from = { ...next, objects };
+    await (await replacement(from, { light: false, generation: 4 })).restore();
+    await othersAheadIsBack("after.txt");
+  });
+
+  test("is saved again by the worker after one whose save failed", async () => {
+    const volume = await othersAhead();
+    const { objects } = volume.from;
+    const failed = await reopen(volume, { generation: 3, light: false });
+    failNextPut(objects);
+    await expect(
+      publish(failed.port, failed.gateway, objects, 3),
+    ).rejects.toThrow("nothing published");
+    // Nothing to seal, so the next worker restores what was saved last.
+    expect(await failed.port.workspaceSeal()).toBeUndefined();
+
+    const { gateway, port, logged } = await reopen(volume, {
+      generation: 4,
+      light: false,
+    });
+    expect(logged).toContainEqual(declinedFor("no_seal"));
+    await commit(workspace, { "again.txt": "since\n" });
+    await writeFile(join(workspace, "edited.txt"), "edited since\n");
+    const next = await publish(port, gateway, objects, 4);
+
+    const from = { ...next, objects };
+    await (await replacement(from, { light: false, generation: 5 })).restore();
+    await othersAheadIsBack("again.txt");
   });
 
   test("is restored over where only the stash of a light one changed", async () => {
