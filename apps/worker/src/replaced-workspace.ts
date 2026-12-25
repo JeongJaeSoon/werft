@@ -493,7 +493,9 @@ export async function mergeOntoClone(input: {
   }
   const tree = (await required(staging(["write-tree"]), "write-tree")).trim();
   // git's own checkout: it refuses to write through a link or into `.git`.
-  await check(git(["read-tree", "-m", "-u", "HEAD", tree]), "read-tree");
+  // Not `-m`, which stops at a file that looks edited: nothing here is, but
+  // the clone's move changed the ctimes its index holds.
+  await check(git(["read-tree", "--reset", "-u", "HEAD", tree]), "read-tree");
   await check(
     git(["reset", "--quiet", "--mixed", "--intent-to-add", "HEAD"]),
     "reset",
