@@ -10657,28 +10657,34 @@ describe.each(ENGINES)(
       const past = (ms: number) => new Date(endedAt.getTime() + ms);
       // The failed try's call, and the agent's account it is charged to.
       const charged = async () => {
-        const { rows } = await db.execute<{
-          call: string;
-          reservation: string;
-          spent: number;
-          held: number;
-        }>(sql`
+        const { rows } = (await db.execute(sql`
           SELECT c.state AS call, r.state AS reservation,
             a.spent_cost_usd::float8 AS spent,
             a.reserved_cost_usd::float8 AS held
           FROM conversation_calls c
           JOIN budget_reservations r ON r.call_id = c.id::text
           JOIN budget_accounts a ON a.id = r.account_id
-          WHERE c.conversation_turn_id = ${failed.turn_id}::uuid`);
-        return rows;
+          WHERE c.conversation_turn_id = ${failed.turn_id}::uuid`)) as {
+          rows: {
+            call: string;
+            reservation: string;
+            spent: number;
+            held: number;
+          }[];
+        };
+        const [row] = rows;
+        if (row === undefined || rows.length > 1) {
+          throw new Error(`the try has ${rows.length} calls charged`);
+        }
+        return row;
       };
-      const [out] = await charged();
+      const out = await charged();
       expect(out).toMatchObject({
         call: "in_flight",
         reservation: "reserved",
         spent: 0,
       });
-      expect(out?.held).toBeGreaterThan(0);
+      expect(out.held).toBeGreaterThan(0);
 
       // The engine's own gap is over, and the call may still be running.
       for (const ms of [
@@ -10690,12 +10696,12 @@ describe.each(ENGINES)(
           gaveUp: 0,
         });
       }
-      expect(await charged()).toEqual([out]);
+      expect(await charged()).toEqual(out);
       expect(
         await endings(past(MENTION_TURN_CALL_SETTLE_WAIT_MS)),
       ).toMatchObject({ retried: 1, gaveUp: 0 });
       // Out of flight, what it reserved still held.
-      expect(await charged()).toEqual([{ ...out, call: "timed_out" }]);
+      expect(await charged()).toEqual({ ...out, call: "timed_out" });
 
       const next = await leased();
       expect(next.turn_id).not.toBe(failed.turn_id);
@@ -10703,15 +10709,15 @@ describe.each(ENGINES)(
       expect(nextCall.outcome).toBe("ok");
       await nextCall.settle();
       expect((await call.settle()).outcome).toBe("settled");
-      const [settled] = await charged();
+      const settled = await charged();
       expect(settled).toMatchObject({
         call: "settled",
         reservation: "settled",
         held: 0,
       });
-      expect(settled?.spent).toBeCloseTo(0.002, 9);
+      expect(settled.spent).toBeCloseTo(0.002, 9);
       expect((await call.settle()).outcome).toBe("already_settled");
-      expect(await charged()).toEqual([settled]);
+      expect(await charged()).toEqual(settled);
 
       expect((await decide(failed, "Too late.")).outcome).not.toBe("recorded");
       expect(await decide(next, "Here it is.")).toMatchObject({

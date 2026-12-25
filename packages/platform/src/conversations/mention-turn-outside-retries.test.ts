@@ -302,7 +302,7 @@ describe("a mention's tries that end outside the model", () => {
         due: [dueOf()],
         at: T0 + ms,
         queued,
-        refusal: more.refusal,
+        ...(more.refusal === undefined ? {} : { refusal: more.refusal }),
         attempt: () => ({
           counted: 0,
           outsideTries: more.outsideTries ?? 1,
