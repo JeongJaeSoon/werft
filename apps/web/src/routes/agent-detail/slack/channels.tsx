@@ -83,6 +83,7 @@ import {
   useSlackChannels,
   useSlackNotice,
 } from "./queries.ts";
+import { RemoveChannel } from "./remove-channel.tsx";
 import { type BindingEdit, bindChannel, saveBinding } from "./save-binding.ts";
 import {
   type Binding,
@@ -989,63 +990,71 @@ export function SlackChannels({
       ) : null,
       // A left or gone binding takes no input and sends nothing, so a switch
       // that reads "on" would be a lie.
-      use: !live ? (
-        <Text as="span" variant="sub">
-          {t("slack.inactive")}
-        </Text>
-      ) : manages ? (
-        <div className="flex flex-wrap items-center justify-end gap-2 md:flex-nowrap">
-          {row.status === "pending_approval" && canApprove
-            ? DECISIONS.map((one) => (
-                <RowAction
-                  key={one.decision}
-                  aria-label={t(one.of, { channel: name })}
-                  disabled={resolve.isPending}
-                  onClick={() =>
-                    resolve.mutate({ row, decision: one.decision })
+      use:
+        manages && row.status === "gone" ? (
+          <RemoveChannel
+            agentId={agentId}
+            bindingId={row.id}
+            name={name}
+            onDone={notify}
+          />
+        ) : !live ? (
+          <Text as="span" variant="sub">
+            {t("slack.inactive")}
+          </Text>
+        ) : manages ? (
+          <div className="flex flex-wrap items-center justify-end gap-2 md:flex-nowrap">
+            {row.status === "pending_approval" && canApprove
+              ? DECISIONS.map((one) => (
+                  <RowAction
+                    key={one.decision}
+                    aria-label={t(one.of, { channel: name })}
+                    disabled={resolve.isPending}
+                    onClick={() =>
+                      resolve.mutate({ row, decision: one.decision })
+                    }
+                  >
+                    {t(one.label)}
+                  </RowAction>
+                ))
+              : null}
+            <RowMenu
+              label={t("slack.channelMenu", { channel: name })}
+              disabled={update.isPending}
+            >
+              {(close) => (
+                <RowMenuItem
+                  onSelect={() =>
+                    setStopTarget({
+                      kind: row.emergency_stop ? "resume" : "stop",
+                      row,
+                      name,
+                      opener: close(),
+                    })
                   }
                 >
-                  {t(one.label)}
-                </RowAction>
-              ))
-            : null}
-          <RowMenu
-            label={t("slack.channelMenu", { channel: name })}
-            disabled={update.isPending}
-          >
-            {(close) => (
-              <RowMenuItem
-                onSelect={() =>
-                  setStopTarget({
-                    kind: row.emergency_stop ? "resume" : "stop",
-                    row,
-                    name,
-                    opener: close(),
-                  })
-                }
-              >
-                {t(
-                  row.emergency_stop
-                    ? "slack.emergencyStop.lift"
-                    : "slack.emergencyStop.action",
-                )}
-              </RowMenuItem>
-            )}
-          </RowMenu>
-          <Switch
-            aria-label={t("slack.inUseOf", { channel: name })}
-            checked={inUse(row)}
-            aria-disabled={update.isPending}
-            onCheckedChange={(checked) =>
-              change(row, checked ? "on" : "off", name)
-            }
-          />
-        </div>
-      ) : (
-        <Text as="span" variant="sub">
-          {t(inUse(row) ? "slack.on" : "slack.off")}
-        </Text>
-      ),
+                  {t(
+                    row.emergency_stop
+                      ? "slack.emergencyStop.lift"
+                      : "slack.emergencyStop.action",
+                  )}
+                </RowMenuItem>
+              )}
+            </RowMenu>
+            <Switch
+              aria-label={t("slack.inUseOf", { channel: name })}
+              checked={inUse(row)}
+              aria-disabled={update.isPending}
+              onCheckedChange={(checked) =>
+                change(row, checked ? "on" : "off", name)
+              }
+            />
+          </div>
+        ) : (
+          <Text as="span" variant="sub">
+            {t(inUse(row) ? "slack.on" : "slack.off")}
+          </Text>
+        ),
     };
   };
   const views = rows.map(viewOf);

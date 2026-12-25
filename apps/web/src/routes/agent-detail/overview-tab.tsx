@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { isApiError } from "@werft-ai/client";
 import type { AgentDetail, SessionSummary } from "@werft-ai/contracts";
-import { agentSessionsQuery } from "@werft-ai/core";
+import { agentSessionsQuery, usageAgentCostsQuery } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import {
   costWithUnknownPrice,
@@ -121,17 +121,22 @@ function Figures({ agentId }: { readonly agentId: string }) {
 }
 
 /**
- * The agent's cost over the last 30 days. Who may read it depends on whether
- * the viewer manages this agent, which the role alone does not tell, so the
- * server's 403 decides.
+ * The agent's cost over the last 30 days, sessions and conversations, as the
+ * agent list tells it. Who may read it depends on whether the viewer manages
+ * this agent, which the role alone does not tell, so the server decides: it
+ * leaves the agent out. The usage summary says how whole the sessions' part is.
  */
 function MonthCost({ agentId }: { readonly agentId: string }) {
   const { t, locale } = useI18n();
   const { client } = useWerft();
   const { since, until } = usagePeriod(30);
-  const { data, error, isError } = useQuery(
+  const { data } = useQuery(
     usageSummaryQuery(client, "agent", since, { until, agentId }),
   );
+  const costs = useQuery(usageAgentCostsQuery(client, [agentId]));
+  const micros = costs.data?.items.find(
+    (item) => item.agent_id === agentId,
+  )?.cost_micros;
   // Readers of the budget only; anyone else keeps the plain note.
   const budget = useAgentBudget(agentId).data;
   const share = budget
@@ -142,27 +147,32 @@ function MonthCost({ agentId }: { readonly agentId: string }) {
       label={t("agent.glance.cost")}
       badge={<Badge variant="gray">{t("usage.kpi.estimated")}</Badge>}
       value={
-        isError
-          ? {
-              missing: isApiError(error, "FORBIDDEN")
-                ? t("agent.glance.costWithheld")
-                : t("agents.cards.unavailable"),
-            }
-          : data &&
-            costWithUnknownPrice(
-              OPERATIONS_MESSAGES[locale],
-              data.cost_usd,
-              data.unknown_price?.call_count ?? 0,
-            )
+        costs.isPending
+          ? undefined
+          : costs.isError || micros === undefined
+            ? {
+                missing: t(
+                  costs.isError
+                    ? "agents.cards.unavailable"
+                    : "agent.glance.costWithheld",
+                ),
+              }
+            : costWithUnknownPrice(
+                OPERATIONS_MESSAGES[locale],
+                micros / 1_000_000,
+                data?.unknown_price?.call_count ?? 0,
+              )
       }
       // A partial sum must not pass for the whole spend.
       flag={
-        data && !isError && !data.cost_complete ? (
+        data && !data.cost_complete ? (
           <Badge variant="amber">{t("agent.glance.costPartial")}</Badge>
         ) : null
       }
       note={[
-        data && t("agent.glance.costNote", { count: data.session_count }),
+        data
+          ? t("agent.glance.costNote", { count: data.session_count })
+          : t("agent.glance.costOf"),
         share !== null && t("agentBudget.ofMonth", { percent: share }),
       ]
         .filter(Boolean)

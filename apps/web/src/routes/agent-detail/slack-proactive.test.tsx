@@ -205,7 +205,7 @@ describe("Slack first-suggestion line", () => {
         channel("C3", { listen: "mention" }),
       ],
       on: true,
-      text: "이 에이전트는 #team-ops, #payments에서는 먼저 제안하고, #dev에서는 부를 때만 답합니다.",
+      text: "먼저 제안하는 채널이 2개, 부를 때만 답하는 채널이 1개입니다.",
     },
     {
       name: "on, every channel suggests",
@@ -286,7 +286,7 @@ describe("Slack first-suggestion line", () => {
     });
   }
 
-  test("names three channels and counts the rest past four, and leaves out channels that do not take part", async () => {
+  test("counts only the channels that take part", async () => {
     renderAt(
       DETAIL,
       routes({
@@ -316,39 +316,12 @@ describe("Slack first-suggestion line", () => {
     await within(box).findByRole("switch", { name: "먼저 제안하기" });
     await waitFor(() =>
       expect(sentence(box)).toBe(
-        "이 에이전트는 #home, #team-ops, #payments 외 3개에서는 먼저 제안하고, #dev에서는 부를 때만 답합니다.",
+        "먼저 제안하는 채널이 6개, 부를 때만 답하는 채널이 1개입니다.",
       ),
     );
   });
 
-  test("names four channels in full and counts the rest from the fifth", async () => {
-    const four = [
-      HOME,
-      channel("C1"),
-      channel("C2"),
-      channel("C4"),
-      channel("C3", { listen: "mention" }),
-    ];
-    const five = [...four, channel("C5")];
-    for (const [rows, text] of [
-      [
-        four,
-        "이 에이전트는 #home, #team-ops, #payments, #ops에서는 먼저 제안하고, #dev에서는 부를 때만 답합니다.",
-      ],
-      [
-        five,
-        "이 에이전트는 #home, #team-ops, #payments 외 2개에서는 먼저 제안하고, #dev에서는 부를 때만 답합니다.",
-      ],
-    ] as const) {
-      cleanup();
-      renderAt(DETAIL, routes({ items: () => rows }));
-      const box = await line();
-      await within(box).findByRole("switch", { name: "먼저 제안하기" });
-      await waitFor(() => expect(sentence(box)).toBe(text));
-    }
-  });
-
-  test("names a channel it cannot read as its ID, and asks a reader who does not manage the agent for no names", async () => {
+  test("tells a reader who does not manage the agent the same, and asks for no names", async () => {
     const { api } = renderAt(DETAIL, {
       ...routes({
         items: () => [channel("C1"), channel("C9", { listen: "mention" })],
@@ -358,7 +331,7 @@ describe("Slack first-suggestion line", () => {
     });
     const box = await line();
     expect(sentence(box)).toBe(
-      "이 에이전트는 채널 ID: C1에서는 먼저 제안하고, 채널 ID: C9에서는 부를 때만 답합니다.",
+      "먼저 제안하는 채널이 1개, 부를 때만 답하는 채널이 1개입니다.",
     );
     expect(
       api.calls.some((call) => call.path.endsWith("/slack-channels")),
@@ -771,7 +744,7 @@ describe("Slack first-suggestion line", () => {
     );
     const box = await line();
     expect(sentence(box)).toBe(
-      "이 에이전트는 #team-ops에서는 먼저 제안하고, #dev에서는 부를 때만 답합니다.",
+      "먼저 제안하는 채널이 1개, 부를 때만 답하는 채널이 1개입니다.",
     );
     expect(within(box).queryAllByRole("switch")).toHaveLength(0);
     expect(within(box).queryAllByRole("button")).toHaveLength(0);

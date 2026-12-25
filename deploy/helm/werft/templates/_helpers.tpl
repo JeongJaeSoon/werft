@@ -800,6 +800,26 @@ waiting on a token that no longer opens anything.
   mountPath: /tmp
 {{- end -}}
 
+{{- define "ap.auditExportKeyName" -}}{{ include "ap.fullname" . }}-audit-export-key{{- end -}}
+
+{{/*
+The audit export's key as a file, for migrate and the reconciler. Optional:
+without it the export alone waits, and says so.
+*/}}
+{{- define "ap.auditExportKeyVolume" -}}
+- name: audit-export-key
+  secret:
+    secretName: {{ include "ap.auditExportKeyName" . }}
+    defaultMode: 0440
+    optional: true
+{{- end -}}
+
+{{- define "ap.auditExportKeyMount" -}}
+- name: audit-export-key
+  mountPath: /run/werft/audit-export
+  readOnly: true
+{{- end -}}
+
 {{/*
 The worker images' runtime combinations: images.workers as WORKER_IMAGES, or
 the runtimes of images.worker and images.workerPrevious. The api and slack

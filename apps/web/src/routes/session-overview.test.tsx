@@ -81,7 +81,7 @@ const classes = (element: Element | null | undefined) =>
   (element?.getAttribute("class") ?? "").split(/\s+/);
 
 describe("the admin sessions table's columns", () => {
-  test("each heading's ratio and kind, as the design's data-cols", async () => {
+  test("each heading's ratio and kind: the design's data-cols, but the id and the start time never give way", async () => {
     const session = summary({ title: "배포 점검" });
     show([session]);
     await rowOf(session);
@@ -99,7 +99,7 @@ describe("the admin sessions table's columns", () => {
       "0.6",
       "1",
       "0",
-      "0.8",
+      "0",
       null,
       null,
       null,

@@ -40,7 +40,11 @@ export function TurnOffWatchDialog({
         : unwrap(
             client.POST("/v1/agents/{id}/follow-ups/{follow_up_id}/cancel", {
               params: {
-                path: { id: watch.agent_id, follow_up_id: watch.follow_up.id },
+                path: {
+                  // No button opens this for a line without its agent.
+                  id: watch.agent_id ?? "",
+                  follow_up_id: watch.follow_up.id,
+                },
               },
             }),
           ),

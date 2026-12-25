@@ -33,7 +33,7 @@ export const AGENT_REF_PATHS: Partial<Record<ApiOperationId, AgentRefPaths>> = {
     releases: ["achievement.agent_release_id"],
   },
   listAchievementRules: { agents: ["items.*.agent_ids.*"] },
-  listWatches: { agents: ["items.*.wait.agent_id"] },
+  listWatches: { agents: ["items.*.agent_id", "items.*.wait.agent_id"] },
   cancelWait: { agents: ["wait.agent_id"] },
   createPushRequest: PUSH_REQUEST,
   getPushRequest: PUSH_REQUEST,

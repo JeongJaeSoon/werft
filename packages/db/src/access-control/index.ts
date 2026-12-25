@@ -81,6 +81,7 @@ export {
   readPermissionSources,
 } from "./permission-store.ts";
 export { callerKindOf, userKindNow } from "./person-kind.ts";
+export { namedLoginMethod } from "./primary-owner.ts";
 export { requestAuditOf } from "./request-audit.ts";
 export {
   keyReaches,
@@ -123,7 +124,7 @@ export {
 } from "./session-shares.ts";
 export { lockSessionWriter, type SessionWrite } from "./session-writer.ts";
 export { requesterAuthOf, turnSubmitter } from "./turn-submission.ts";
-export { userDisplayName } from "./user-names.ts";
+export { namedPeople, userDisplayName } from "./user-names.ts";
 export { budgetZeroReader, namedWorkspaceAdmins } from "./workspace-admins.ts";
 export {
   createPostgresSlackGuestSetting,

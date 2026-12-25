@@ -31,6 +31,9 @@ spec:
         - name: migrate
           image: {{ include "ap.image" (dict "root" . "name" "controlHost") }}
           imagePullPolicy: {{ .Values.images.pullPolicy }}
+          # An upgrade moves the egress proxy first, with this chart and the
+          # release before's control-host image, which may not have the last
+          # two steps' files.
           args:
             - sh
             - -c
@@ -39,10 +42,9 @@ spec:
               bun run apps/control-host/src/wiring/installation-config-carry.ts --before-migrate &&
               bun run --cwd packages/db db:migrate &&
               bun run packages/db/src/app-role.ts &&
-              bun run apps/control-host/src/wiring/installation-config-carry.ts
+              bun run apps/control-host/src/wiring/installation-config-carry.ts &&
+              if [ -e packages/db/src/sessions/audit-export-key.ts ]; then bun run packages/db/src/sessions/audit-export-key.ts; fi
               {{- if and .Values.scheduler.enabled .Values.isolationCheck.enabled }}
-              {{- /* An upgrade's first step runs this chart on the deployed image,
-              which may be from before this command. Where it is, it must succeed. */}}
               {{- $due := "apps/control-host/src/cli/isolation-check-due.ts" }}
               {{- $check := printf "%s-isolation-check" (include "ap.fullname" .) }} &&
               if [ -f {{ $due }} ]; then
@@ -73,5 +75,7 @@ spec:
             {{- include "ap.containerSecurityContext" . | nindent 12 }}
           volumeMounts:
             {{- include "ap.tmpMount" . | nindent 12 }}
+            {{- include "ap.auditExportKeyMount" . | nindent 12 }}
       volumes:
         {{- include "ap.tmpVolume" . | nindent 8 }}
+        {{- include "ap.auditExportKeyVolume" . | nindent 8 }}

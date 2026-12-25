@@ -1,6 +1,7 @@
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
   type IdentityStore,
+  type LoginMethodStore,
   type LoginSettingsStore,
   messageOf,
   passwordClosedTo,
@@ -11,8 +12,9 @@ import {
 const PERSONAL_NOTICE_MS = 14 * 24 * 60 * 60 * 1000;
 
 /**
- * What the console's notices tell this person. They are for the notices
- * alone: a read that fails is logged and leaves its notice out.
+ * What the console's notices tell this person, as `/v1/auth/me` answers it but
+ * for `given`. They are for the notices alone: a read that fails is logged and
+ * leaves its notice out.
  */
 export async function readPersonalNotices(
   deps: {
@@ -23,6 +25,7 @@ export async function readPersonalNotices(
       | "primaryOwnerGivenBy"
       | "noticesEndedByOthers"
     >;
+    loginMethods?: Pick<LoginMethodStore, "changes"> | undefined;
     loginSettings?: Pick<LoginSettingsStore, "read"> | undefined;
     logger?: Pick<StructuredLogger, "warn"> | undefined;
   },
@@ -40,7 +43,8 @@ export async function readPersonalNotices(
       deps.logger?.warn(`${name} notice not read`, { error: messageOf(error) });
       return none;
     });
-  const [namedAt, revokedKeys, given, slackEnded] = await Promise.all([
+  const { loginMethods } = deps;
+  const [namedAt, revokedKeys, given, slackEnded, changes] = await Promise.all([
     primaryOwner
       ? read("Primary owner", () => identity.primaryOwnerNamedAt(...of), null)
       : null,
@@ -53,10 +57,31 @@ export async function readPersonalNotices(
     primaryOwner
       ? read("Slack app", () => identity.noticesEndedByOthers(...of), null)
       : null,
+    loginMethods
+      ? read("Login method", () => loginMethods.changes(...of), [])
+      : [],
   ]);
   return {
-    namedAt,
-    revokedKeys,
+    ...(namedAt && { primary_owner_since: namedAt.toISOString() }),
+    ...(revokedKeys.length > 0 && {
+      api_keys_revoked: revokedKeys.map((key) => ({
+        name: key.name,
+        revoked_at: key.revokedAt.toISOString(),
+      })),
+    }),
+    ...(slackEnded && {
+      slack_notices_ended: {
+        at: slackEnded.at.toISOString(),
+        by_name: slackEnded.byName,
+      },
+    }),
+    ...(changes.length > 0 && {
+      login_methods_changed: changes.map(({ at, change, method }) => ({
+        at: at.toISOString(),
+        change,
+        method,
+      })),
+    }),
     given: given && {
       ...given,
       // Unread, the password is as good as open: they are told to change it.
@@ -68,6 +93,5 @@ export async function readPersonalNotices(
           false,
         )),
     },
-    slackEnded,
   };
 }

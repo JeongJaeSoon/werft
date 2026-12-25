@@ -295,6 +295,8 @@ const REASONS = {
   private_address: "settingsTransfer.why.private_address",
   bad_address: "settingsTransfer.why.bad_address",
   bad_name: "settingsTransfer.why.bad_name",
+  object_store_disabled: "settingsTransfer.why.object_store_disabled",
+  unknown_time_zone: "settingsTransfer.why.unknown_time_zone",
   unknown: "settingsTransfer.why.unknown",
 } as const satisfies Record<
   Exclude<PlanLeave["reason"], "different">,

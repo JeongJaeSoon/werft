@@ -26,7 +26,10 @@ import {
 } from "../../packages/adapters/execution/kubernetes/src/testing/runtime-class-names.ts";
 import { parseImageRuntime } from "../../packages/runtime-core/src/image-runtime.ts";
 import { nextWorkersGate } from "./next-workers-gate.ts";
-import { checkWorkerDocker } from "./render-check-docker.ts";
+import {
+  checkWorkerDocker,
+  withFixedExportKey,
+} from "./render-check-docker.ts";
 import {
   checkWorkerNamespace,
   NOT_JUDGED,
@@ -127,7 +130,7 @@ type Manifest = {
 // helm template is given no --namespace, so the release is in helm's default.
 const RELEASE_NAMESPACE = "default";
 
-function helmTemplate(
+function helmTemplateAsMade(
   args: string[],
   source = chart,
 ): { ok: boolean; out: string } {
@@ -136,6 +139,14 @@ function helmTemplate(
   });
   if (result.error) throw result.error;
   return { ok: result.status === 0, out: result.stdout + result.stderr };
+}
+
+function helmTemplate(
+  args: string[],
+  source = chart,
+): { ok: boolean; out: string } {
+  const { ok, out } = helmTemplateAsMade(args, source);
+  return { ok, out: withFixedExportKey(out) };
 }
 
 function render(args: string[], source = chart): Manifest[] {
@@ -712,6 +723,7 @@ function checkAppDatabase(
         "db:migrate",
         "packages/db/src/app-role.ts",
         "installation-config-carry.ts",
+        "packages/db/src/sessions/audit-export-key.ts",
       ].every((step) => {
         const at = script.indexOf(step, from);
         from = at + step.length;
@@ -728,6 +740,84 @@ function checkAppDatabase(
     errors.push(
       `${label}: werft_app connects ${JSON.stringify(onApp)}, not ${JSON.stringify(apps)}`,
     );
+  }
+  return errors;
+}
+
+/**
+ * The audit export's key: made anew by each render as a hook Secret between
+ * the ExternalSecret (-10) and migrate, and given as an optional read-only
+ * file to migrate and the reconciler alone. No other Pod names the Secret.
+ */
+function checkAuditExportKey(label: string, args: string[]): string[] {
+  const errors: string[] = [];
+  const fail = (message: string) =>
+    errors.push(`${label}: audit export key: ${message}`);
+  const renders = [0, 1].map(
+    () =>
+      Bun.YAML.parse(helmTemplateAsMade(args).out) as (
+        | (Manifest & { stringData?: Record<string, string> })
+        | null
+      )[],
+  );
+  const [first, second] = renders.map((manifests) =>
+    manifests.find(
+      (m) => m?.kind === "Secret" && componentOf(m) === "audit-export-key",
+    ),
+  );
+  if (!first || !second) return [`${label}: audit export key: no Secret`];
+  const key = first.stringData?.key ?? "";
+  if (!/^[A-Za-z0-9]{64}$/.test(key) || key === second.stringData?.key) {
+    fail("not 64 letters and digits made anew by each render");
+  }
+  const hook = first.metadata.annotations ?? {};
+  const migrate = renders[0]?.find((m) => m && componentOf(m) === "migrate");
+  const weight = Number(hook["helm.sh/hook-weight"]);
+  if (
+    hook["helm.sh/hook"] !== "pre-install,pre-upgrade" ||
+    hook["helm.sh/hook-delete-policy"] !== "before-hook-creation" ||
+    !(weight > -10) ||
+    !(
+      weight <
+      Number(
+        migrate?.metadata.annotations?.["helm.sh/hook-weight"] ?? Number.NaN,
+      )
+    )
+  ) {
+    fail("not a hook run between the ExternalSecret and migrate");
+  }
+  const step = "packages/db/src/sessions/audit-export-key.ts";
+  if (
+    !JSON.stringify(migrate).includes(
+      `if [ -e ${step} ]; then bun run ${step}; fi`,
+    )
+  ) {
+    fail("migrate does not pass over the step in an image without its file");
+  }
+  const readers: string[] = [];
+  for (const m of renders[0] ?? []) {
+    if (!m || m === first) continue;
+    if (!JSON.stringify(m).includes(first.metadata.name)) continue;
+    const component = componentOf(m);
+    readers.push(component);
+    const pod = podSpecOf(m);
+    const volume = pod?.volumes?.find(
+      (v: { secret?: { secretName?: string } }) =>
+        v.secret?.secretName === first.metadata.name,
+    );
+    const mount = pod?.containers?.[0]?.volumeMounts?.find(
+      (each: { name: string }) => each.name === volume?.name,
+    );
+    if (
+      volume?.secret.optional !== true ||
+      mount?.mountPath !== "/run/werft/audit-export" ||
+      mount.readOnly !== true
+    ) {
+      fail(`${component} does not mount it as an optional read-only file`);
+    }
+  }
+  if (readers.sort().join() !== "migrate,reconciler") {
+    fail(`given to ${readers.join() || "nobody"}, not migrate and reconciler`);
   }
   return errors;
 }
@@ -3479,6 +3569,8 @@ errors.push(
     slackOff,
     APP_DATABASE_APPS.filter((app) => app !== "slack"),
   ),
+  ...checkAuditExportKey("default", ["-f", ciDigests]),
+  ...checkAuditExportKey("aws example", ["-f", ciDigests, "-f", awsExample]),
   ...checkSlack("default", render(["-f", ciDigests]), true),
   ...checkSlack(
     "aws example",
@@ -5392,6 +5484,7 @@ async function checkIsolationCheck(): Promise<string[]> {
   // The migrate Job's last step names the very check Jobs that will run, which
   // the scheduler waits for; where none runs it names none.
   const DUE = "apps/control-host/src/cli/isolation-check-due.ts";
+  const EXPORT_KEY = "packages/db/src/sessions/audit-export-key.ts";
   const VM_CLASS = "worker.vm.runtimeClassName=kata";
   for (const [sets, jobs] of [
     [[], [ISOLATION_CHECK]],
@@ -5407,7 +5500,7 @@ async function checkIsolationCheck(): Promise<string[]> {
     const script: string = migrate
       ? (podSpecOf(migrate).containers[0].args ?? []).at(-1)
       : "";
-    const want = `installation-config-carry.ts${
+    const want = `bun run ${EXPORT_KEY}; fi${
       jobs.length === 0
         ? ""
         : ` && if [ -f ${DUE} ]; then bun run ${DUE}${jobs.map((name) => ` --job ${name}`).join("")}; fi`
@@ -5418,19 +5511,22 @@ async function checkIsolationCheck(): Promise<string[]> {
       );
     }
     if (jobs.length === 0) continue;
-    // Run on an image from before that command, and on one that has it, where
-    // it is the last to run and its failure is the Job's.
+    // Run on an image from before the last two commands, and on one that has
+    // them, where the failure of either, or of one before, is the Job's.
     for (const [image, broken, wantStatus] of [
       ["before", "", 0],
       ["current", "", 0],
       ["current", DUE, 1],
+      ["current", EXPORT_KEY, 1],
       ["before", "db:migrate", 1],
       ["current", "db:migrate", 1],
     ] as const) {
       const cwd = mkdtempSync(join(tmpdir(), "migrate-job-"));
       if (image === "current") {
-        mkdirSync(join(cwd, dirname(DUE)), { recursive: true });
-        writeFileSync(join(cwd, DUE), "");
+        for (const file of [DUE, EXPORT_KEY]) {
+          mkdirSync(join(cwd, dirname(file)), { recursive: true });
+          writeFileSync(join(cwd, file), "");
+        }
       }
       mkdirSync(join(cwd, "bin"));
       writeFileSync(
@@ -5448,7 +5544,7 @@ async function checkIsolationCheck(): Promise<string[]> {
       );
       if (
         status !== wantStatus ||
-        stored !== (image === "current" && broken !== "db:migrate")
+        stored !== (image === "current" && (broken === "" || broken === DUE))
       ) {
         fail(
           `on an image ${image === "current" ? "with" : "from before"} ${DUE}${broken && `, ${broken} failing,`} the migrate Job exits ${status} after:\n${stdout}`,

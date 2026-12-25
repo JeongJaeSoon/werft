@@ -223,9 +223,9 @@ export const auditViewJa = {
   "auditView.other": "ほかの人を探す",
   "auditView.targets": "対象",
   "auditView.targetsHint":
-    "{name} さんの個人の会話、非公開チャンネルの会話、共有範囲外のセッションです。タイトルと本文はここには表示されません。",
+    "{name} さんの1対1の会話、非公開チャンネルの会話、共有範囲外のセッションです。タイトルと本文はここには表示されません。",
   "auditView.none": "この人には、閲覧できる非公開の会話がありません。",
-  "auditView.kind.dm": "個人の会話",
+  "auditView.kind.dm": "1対1の会話",
   "auditView.kind.channel": "非公開チャンネルの会話",
   "auditView.kind.session": "セッション",
   "auditView.column.kind": "種類",
