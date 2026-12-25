@@ -47,7 +47,7 @@ export const READ_TOOL_DESCRIPTIONS: Record<ConversationReadTool, string> = {
   read_turns:
     "Lists this conversation's recent ended turns: when, what was decided and why, and the answer given. Only this thread's in a channel another organization shares or is invited to.",
   list_open_tasks:
-    "Lists this conversation's tasks that have not ended: their id, name, status and start.",
+    "Lists this conversation's tasks that have not ended: their id, name, status and start, and, when given, the `link` people open it by and how its `pull_request` stands. When one already does what this message is about, propose and start nothing new: reply in one or two sentences that it is under way, or how far it got, with its `link`, and leave out its id and whatever people were already told, such as the cause. A `pull_request` of none means it opened none: if it changed anything, say that nobody outside the task can see or use the change yet, never that it is fixed.",
   read_task_progress:
     "Reads the task of this topic's own thread, ended or not: its status and its last steps (what it said, the tools it called, how its turns ended). Only that thread's task; null when it has none. It reads only: it changes nothing in the task and sends it nothing.",
 };

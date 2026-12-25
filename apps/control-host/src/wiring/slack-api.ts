@@ -35,7 +35,6 @@ import {
   type AuditThreadReader,
   type ChannelGuestsReadable,
   type ChannelMemberStore,
-  type ChannelReadAudience,
   type ChannelSharingReadable,
   type ConversationThreadReader,
   createSessionStop,
@@ -725,7 +724,6 @@ export interface SlackInteractionsStageDeps {
     typeof slackTaskProposalStarter
   >[0]["lookAroundTargets"];
   channelReads: Parameters<typeof slackTaskProposalStarter>[0]["channelReads"];
-  outsidersIn?: ChannelReadAudience["outsidersIn"];
   logger: StructuredLogger;
   /** What a press of [Block] on the Docker notice saves the agent through. */
   agentSettings: Parameters<typeof slackDockerBlocker>[0]["agentSettings"];

@@ -7,12 +7,14 @@ import {
   type ConversationTurnDecision,
   type ConversationTurnId,
   ENDED_SESSION_STATUSES,
+  type GitHubPullRequestOutcomeState,
   normalizeSessionTitle,
 } from "@werft-ai/contracts";
 import {
   type ConversationReadToolStore,
   type ConversationRoutineDraft,
   type ConversationTaskDraft,
+  type ConversationToolTurn,
   holdsLease,
   placeSource,
   type SourcePlace,
@@ -115,6 +117,22 @@ const seenByNoOne = (s: SQL) =>
  */
 const taskTitle = (s: SQL) =>
   sql`CASE WHEN NOT (${toldSession(s)}) THEN ${servedTitle("sessions")} END`;
+
+/** The task's open thread in a conversation's channel or DM. */
+const threadHere = (
+  s: SQL,
+  { installationId, place, thread }: ConversationToolTurn,
+) => sql`(SELECT l.thread_id FROM session_links l
+  WHERE l.session_id = ${s}.id AND l.role = 'primary'
+    AND l.closed_at IS NULL AND l.revoked_at IS NULL
+    AND l.installation_id = ${installationId}::uuid
+    AND l.channel_id = ${place.kind === "channel" ? place.channelId : (thread?.channelId ?? null)}::text)`;
+
+/** How the newest pull request the task opened stands. */
+const newestPullRequest = (s: SQL) =>
+  sql`(SELECT o.state FROM session_outcomes o
+  WHERE o.session_id = ${s}.id AND o.type = 'github_pull_request'
+  ORDER BY o.created_at DESC, o.id DESC LIMIT 1)`;
 
 /** Every source of a stored set, as directSourceDeletedAt reads direct ones. */
 const allSources = (sources: string) =>
@@ -567,13 +585,18 @@ export function createPostgresConversationReadToolStore(
         title_sources: unknown;
         status: string;
         created_at: Date | string;
+        thread_ts: string | null;
+        closed_to_guests: boolean;
+        pull_request: GitHubPullRequestOutcomeState | null;
       }>(
         await db.execute(sql`
           SELECT ${s}.id, ${taskTitle(s)} AS title,
             CASE WHEN ${s}.title_source IN ('derived', 'generated') THEN (
               ${firstTurnSources("sessions")}
             ) END AS title_sources,
-            ${s}.status, ${s}.created_at
+            ${s}.status, ${s}.created_at, ${s}.closed_to_guests,
+            ${threadHere(s, turn)} AS thread_ts,
+            ${newestPullRequest(s)} AS pull_request
           ${fromSessions("sessions")}
           WHERE ${s}.workspace_id = ${turn.workspaceId}::uuid
             AND ${mine}
@@ -596,6 +619,9 @@ export function createPostgresConversationReadToolStore(
           titleSources: shown ? [...set.direct, ...set.inherited] : [],
           status: row.status,
           createdAt: new Date(row.created_at),
+          threadTs: row.thread_ts,
+          closedToGuests: row.closed_to_guests,
+          pullRequest: row.pull_request,
         };
       });
     },

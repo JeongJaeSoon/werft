@@ -451,6 +451,76 @@ describe("wireConversationReads", () => {
     ).toBeNull();
   });
 
+  test("a turn's open tasks are judged by who is in its channel, and linked to this console", async () => {
+    const stage = await proposalPressStage(db);
+    // Its channel is one the agent is bound to, on an install verified now.
+    await client.query(
+      "UPDATE slack_installations SET status = 'verified', verified_at = now(), bot_user_id = 'U0BOT' WHERE workspace_id = $1",
+      [stage.workspaceId],
+    );
+    await client.query(
+      "UPDATE surface_bindings SET status = 'ready' WHERE workspace_id = $1",
+      [stage.workspaceId],
+    );
+    const [turn] = (
+      await client.query(
+        `SELECT ct.id AS "turnId", ct.workspace_id AS "workspaceId",
+           ct.agent_id AS "agentId", ct.conversation_id AS "conversationId",
+           ct.topic_id AS "topicId",
+           json_build_object('kind', 'channel', 'teamId', c.team_id,
+             'channelId', c.channel_id, 'private', false) AS place
+         FROM conversation_turns ct JOIN conversations c ON c.id = ct.conversation_id
+         WHERE ct.id = $1`,
+        [stage.turnId],
+      )
+    ).rows as object[];
+    const task = {
+      title: null,
+      titleSources: [],
+      status: "running",
+      createdAt: new Date(0),
+      threadTs: null,
+      pullRequest: null,
+    };
+    const listed = async (outsiders: "absent" | "present") => {
+      const { readTools } = wireConversationReads({
+        db,
+        catalog: PRESS_CATALOG,
+        store: {
+          admit: async () => ({
+            outcome: "admitted",
+            turn: {
+              ...turn,
+              requester: { kind: "operator", id: "op" },
+              installationId: crypto.randomUUID(),
+              thread: null,
+            },
+          }),
+          openTasks: async () => [
+            { ...task, sessionId: "open", closedToGuests: false },
+            { ...task, sessionId: "closed", closedToGuests: true },
+          ],
+          markInternalRead: async () => true,
+        },
+        sharing: { sharingOf: async () => "internal" },
+        channels: { outsidersIn: async () => outsiders },
+        consoleOrigin: "https://console.example",
+        logger: { warn() {} },
+      } as unknown as Parameters<typeof wireConversationReads>[0]);
+      const read = await readTools.call({ tool: "list_open_tasks" } as never);
+      if (read.outcome !== "read") throw new Error(read.outcome);
+      return (JSON.parse(read.text).tasks as { link: string }[]).map(
+        ({ link }) => link,
+      );
+    };
+    const open = "https://console.example/sessions/open";
+    expect(await listed("present")).toEqual([open]);
+    expect(await listed("absent")).toEqual([
+      open,
+      "https://console.example/sessions/closed",
+    ]);
+  });
+
   test("a turn is told what holds of every task, and never which servers or repositories its agent has, wherever its channel is", async () => {
     const stage = await proposalPressStage(db);
     await db.insert(schema.workspaceMcpServers).values({

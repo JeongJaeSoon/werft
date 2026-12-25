@@ -1627,7 +1627,6 @@ const proposalStarts = {
   consoleOrigin,
   lookAroundTargets: wireLookAroundTargetReader(db, github),
   channelReads,
-  outsidersIn: channelReads.outsidersIn,
 };
 // M1 judges unmentioned Slack posts; without it they wait for the disk's floor.
 const m1Judgments =
@@ -1781,6 +1780,7 @@ const conversationReads = wireConversationReads({
   sharing: slackChannelKinds,
   catalog,
   channels: channelReads,
+  consoleOrigin,
   logger,
 });
 // Wakes the polls on the turn queue; while it hears nothing they poll as before.

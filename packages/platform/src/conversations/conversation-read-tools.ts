@@ -18,6 +18,7 @@ import {
   ENDED_SESSION_STATUSES,
   SEARCH_COPIED_REASON,
   type SseEvent,
+  slackMessageUrl,
 } from "@werft-ai/contracts";
 import type {
   ConversationRepositoryRead,
@@ -26,7 +27,7 @@ import type {
 import { repositoryIdOf } from "../catalog/index.ts";
 import type { ConversationRuntimeTokenCaller } from "../ports/conversation-turn-queue.ts";
 import { nextRunAt, readRoutineSchedule } from "../routines/index.ts";
-import { withoutBudgetAmounts } from "../sessions/index.ts";
+import { sessionUrlOf, withoutBudgetAmounts } from "../sessions/index.ts";
 import type { SessionViewer } from "../sessions/ports/session-share-store.ts";
 import type { SessionReader } from "../sessions/ports/session-unit-of-work.ts";
 import {
@@ -37,6 +38,7 @@ import {
 import { maskSecrets } from "../text-checks.ts";
 import {
   CHANNEL_READ_WITHHELD_REASON,
+  type ChannelReadAudience,
   type ChannelReadGate,
 } from "./channel-read-gate.ts";
 import type { ChannelReads } from "./channel-reads.ts";
@@ -47,6 +49,8 @@ import type {
 } from "./conversation-repository-reads.ts";
 import type { AgentRepositoriesOf } from "./conversation-tasks.ts";
 import type {
+  ConversationListedTask,
+  ConversationOpenTask,
   ConversationReadToolStore,
   ConversationThreadMessage,
   ConversationThreadReader,
@@ -257,6 +261,10 @@ export function createConversationReadTools(deps: {
   /** The reads of the chat's other channels; absent, a turn has none. */
   channels?: Pick<ChannelReadGate, "recheck"> &
     Pick<ChannelReads, "call" | "searchCopied">;
+  /** As `ChannelReadAudience` has it; without it that is never known. */
+  outsidersIn?: ChannelReadAudience["outsidersIn"] | undefined;
+  /** Where the web console is; absent, a task with no thread has no link. */
+  consoleOrigin?: string | null;
   now?: () => Date;
 }) {
   const now = deps.now ?? (() => new Date());
@@ -450,12 +458,14 @@ export function createConversationReadTools(deps: {
   }
 
   // The tasks list_open_tasks lists, and the only ones route_to_task names:
-  // outside an internal channel, the turn's own thread's alone.
+  // outside an internal channel, the turn's own thread's alone. In one, a task
+  // a guest does not see is left out unless nobody there is one, or everybody
+  // there is in its thread already.
   async function openTasks(
     turn: ConversationToolTurn,
     member: "member" | null,
     internal: boolean,
-  ) {
+  ): Promise<(ConversationOpenTask | ConversationListedTask)[]> {
     if (!internal) {
       const task = await threadTask(turn, member);
       return task === null ||
@@ -463,11 +473,43 @@ export function createConversationReadTools(deps: {
         ? []
         : [task];
     }
-    return deps.store.openTasks({
+    const tasks = await deps.store.openTasks({
       turn,
       viewer: viewerOf(turn, member),
       limit: CONVERSATION_READ_LIST_LIMIT,
     });
+    const { place, thread, installationId } = turn;
+    if (place.kind === "dm") return tasks;
+    const forAll = tasks.filter(
+      (task) =>
+        !task.closedToGuests ||
+        (task.threadTs !== null && task.threadTs === thread?.ts),
+    );
+    if (forAll.length === tasks.length || installationId === null) {
+      return forAll;
+    }
+    const outsiders = await deps.outsidersIn?.({
+      workspaceId: turn.workspaceId,
+      agentId: turn.agentId,
+      installationId,
+      teamId: place.teamId,
+      channelId: place.channelId,
+    });
+    return outsiders === "absent" ? tasks : forAll;
+  }
+
+  // Where a person opens the task: its thread, or its page in the console.
+  function linkOf(
+    turn: ConversationToolTurn,
+    { sessionId, threadTs }: ConversationListedTask,
+  ): string | null {
+    const channelId =
+      turn.place.kind === "channel"
+        ? turn.place.channelId
+        : turn.thread?.channelId;
+    return threadTs === null || channelId === undefined
+      ? sessionUrlOf(deps.consoleOrigin ?? null, sessionId)
+      : slackMessageUrl(channelId, threadTs);
   }
 
   const threadTask = (turn: ConversationToolTurn, member: "member" | null) =>
@@ -584,6 +626,10 @@ export function createConversationReadTools(deps: {
         name: task.title,
         status: task.status,
         created_at: task.createdAt.toISOString(),
+        ...("pullRequest" in task && {
+          link: linkOf(turn, task),
+          pull_request: task.pullRequest ?? "none",
+        }),
       })),
       dropLast,
     );
