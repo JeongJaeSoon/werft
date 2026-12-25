@@ -3,7 +3,7 @@ import {
   type ConversationTurnId,
   SCHEDULED_TURN_GRACE_MS,
 } from "@werft-ai/contracts";
-import { dataBlock } from "./data-block.ts";
+import { dataBlock } from "../data-block.ts";
 import {
   FOLLOW_UP_WAKING,
   type FollowUpPassDeps,

@@ -1,5 +1,10 @@
 import { type GitHubMcpTool, githubMcpToolNames } from "@werft-ai/contracts";
-import { REPEAT_RUN_STOP_TIMES, repeatRunTimes } from "../../repeat-run.ts";
+import {
+  plain,
+  REPEAT_RUN_QUIET_MS,
+  REPEAT_RUN_STOP_TIMES,
+  repeatRunTimes,
+} from "../../repeat-run.ts";
 
 // The next two values are thresholds for telling that bot talk repeats or has
 // stalled, not a cap on how much work is taken.
@@ -14,7 +19,7 @@ export const BOT_TALK_SAME_SHAPE_TIMES = REPEAT_RUN_STOP_TIMES;
  * How long bot talk may go on with no person and no progress before the
  * thread's next bot mention waits for a person.
  */
-export const BOT_TALK_QUIET_MS = 30 * 60_000;
+export const BOT_TALK_QUIET_MS = REPEAT_RUN_QUIET_MS;
 
 /**
  * The bot-started turns read for their shapes, newest first. A shape that
@@ -88,17 +93,6 @@ export interface BotTalkStore {
 export type BotTalkVerdict =
   | { outcome: "run" }
   | { outcome: "wait_for_person"; reason: "same_shape" | "no_progress" };
-
-/** Text as compared: no mentions, links or runs of white space. */
-export function plain(text: string): string {
-  return text
-    .replace(/<[@#!][^>]*>/g, " ")
-    .replace(/<https?:[^>]*>/g, " ")
-    .replace(/https?:\/\/\S+/g, " ")
-    .replace(/@\S+/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-}
 
 /**
  * The turn's shape: its tool calls and their results when it made any

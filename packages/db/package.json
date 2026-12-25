@@ -22,6 +22,7 @@
     "./testing/linked-slack": "./src/testing/linked-slack.ts",
     "./testing/member-manage-allow": "./src/testing/member-manage-allow.ts",
     "./testing/people": "./src/testing/people.ts",
+    "./testing/policy": "./src/testing/policy.ts",
     "./testing/sessions": "./src/testing/sessions.ts",
     "./testing/setup-link": "./src/testing/setup-link.ts",
     "./testing/login-provider": "./src/testing/login-provider.ts",

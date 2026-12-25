@@ -26,13 +26,13 @@ import {
   type UsableRepository,
   usableRepositories,
 } from "../catalog/index.ts";
+import { dataBlock } from "../data-block.ts";
 import type { GitHubAgentContextReader } from "../github/ports/github-gate.ts";
 import type {
   SessionLinkRecord,
   SessionLinkStore,
 } from "../surface/ports/session-link-store.ts";
 import type { ChannelReadGate } from "./channel-read-gate.ts";
-import { dataBlock } from "./data-block.ts";
 import { messageOrigin } from "./message-origin.ts";
 import { isStoredSourceSet, type StoredSourceSet } from "./source-sets.ts";
 import type { CarriedAuthors } from "./text-authors.ts";

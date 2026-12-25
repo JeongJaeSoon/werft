@@ -4,8 +4,8 @@ import {
   SCHEDULED_TURN_GRACE_MS,
   type SlackChannelSharing,
 } from "@werft-ai/contracts";
+import { dataBlock } from "../data-block.ts";
 import type { ChannelMembership } from "../surface/ports/channel-member-checkable.ts";
-import { dataBlock } from "./data-block.ts";
 import { followUpNext } from "./follow-up-rules.ts";
 import type {
   DueFollowUp,

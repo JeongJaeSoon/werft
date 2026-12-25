@@ -17,6 +17,7 @@ import {
   type TaskReplyKind,
 } from "@werft-ai/contracts";
 import { z } from "zod";
+import { DATA_CLOSE, DATA_LINE, DATA_OPEN, dataBlock } from "../data-block.ts";
 import {
   type CurrentPost,
   type FittedContext,
@@ -28,7 +29,6 @@ import {
   type ConversationCallResult,
   providerLimited,
 } from "./conversation-call-executor.ts";
-import { DATA_CLOSE, DATA_LINE, DATA_OPEN, dataBlock } from "./data-block.ts";
 import { MENTION_TURN_RETRY_DELAYS_MS } from "./mention-turn-retry-store.ts";
 import type { ChannelSummarySourceKey } from "./ports/channel-summary-store.ts";
 import { SOURCE_SET_LIMIT, type SourceKey } from "./source-sets.ts";

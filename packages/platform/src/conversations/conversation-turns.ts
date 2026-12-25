@@ -18,6 +18,7 @@ import {
   type ConversationTurnTake,
   type JudgmentAnswer,
 } from "@werft-ai/contracts";
+import { dataBlock } from "../data-block.ts";
 import { delayOrAbort } from "../polling.ts";
 import type {
   ConversationTurnOutcome,
@@ -29,7 +30,6 @@ import type {
   ConversationTaskOutcome,
   ConversationTurnSurfaceSubject,
 } from "./conversation-tasks.ts";
-import { dataBlock } from "./data-block.ts";
 import type { M1Speaker } from "./m1-judgments.ts";
 import {
   MENTION_TURN_ATTEMPTS,
