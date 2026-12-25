@@ -87,7 +87,6 @@ export const outputsKo = {
   "session.github.state.pushed": "push됨",
   "session.github.state.deleted": "삭제됨",
   "session.github.state.refused": "push 안 됨",
-  "session.github.at": "push {at}",
   "session.github.reason.serverUpdated":
     "업데이트하면서 이 요청은 올라가지 않았습니다. 이어서 말하면 다시 올립니다.",
   "session.github.reason.pullRequestNotOpened":
@@ -189,7 +188,6 @@ export const outputsJa: Record<keyof typeof outputsKo, string> = {
   "session.github.state.pushed": "push 済み",
   "session.github.state.deleted": "削除済み",
   "session.github.state.refused": "push できませんでした",
-  "session.github.at": "push {at}",
   "session.github.reason.serverUpdated":
     "アップデートにより、このリクエストは push されませんでした。続けて伝えると、もう一度 push します。",
   "session.github.reason.pullRequestNotOpened":
@@ -292,14 +290,14 @@ export const outputsEn: Record<keyof typeof outputsKo, string> = {
   "session.github.state.pushed": "Pushed",
   "session.github.state.deleted": "Deleted",
   "session.github.state.refused": "Not pushed",
-  "session.github.at": "Push {at}",
   "session.github.reason.serverUpdated":
-    "This request was not pushed because of an update. Ask again and it is pushed.",
+    "This request was not pushed because of an update. Ask again to push it.",
   "session.github.reason.pullRequestNotOpened":
-    "The push went through, but an update kept its PR from being opened. Ask again and it is opened.",
+    "The push went through, but an update kept its PR from being opened. Ask again to open it.",
   "session.github.reason.pullRequestUnknown":
     "The push went through, but whether its PR is open could not be checked. Look at it on GitHub.",
-  "session.github.showEarlier": "Show {count} earlier pushes to the same name",
+  "session.github.showEarlier":
+    "Show earlier pushes to the same name ({count})",
   "session.github.hideEarlier": "Hide earlier pushes",
   "session.attribution.coAuthor": "Commit co-author: {login}",
   "session.attribution.appOnly":

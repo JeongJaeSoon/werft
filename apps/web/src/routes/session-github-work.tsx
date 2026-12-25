@@ -12,7 +12,6 @@ import { Button, Code, RelativeTime, Text } from "@werft-ai/ui";
 import { Tag, Upload } from "lucide-react";
 import { useState } from "react";
 import { LoadFailure } from "../components/load-failure.tsx";
-import { withNodes } from "../components/with-nodes.tsx";
 import { type MessageKey, useI18n } from "../i18n/i18n.tsx";
 import { OutputRow, OutputRows } from "./session-output-row.tsx";
 
@@ -129,11 +128,7 @@ function PushRow({
             </>
           )}
           <span aria-hidden="true"> · </span>
-          <span>
-            {withNodes((vars) => t("session.github.at", vars), {
-              at: <RelativeTime value={push.sent_at} locale={locale} />,
-            })}
-          </span>
+          <RelativeTime value={push.sent_at} locale={locale} />
         </>
       }
       note={
