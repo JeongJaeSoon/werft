@@ -133,12 +133,22 @@ export async function startPushedRepositories(
         }
         await writePushedPack(work, pack, objects, has);
         const scanned: string[] = [];
+        const scanner = scannerFor({
+          secrets: [planted, ...(options.secrets ?? [])],
+          scanned,
+          ...(options.answer === undefined ? {} : { answer: options.answer }),
+        });
         const pusher = createGitPusher({
-          scanner: scannerFor({
-            secrets: [planted, ...(options.secrets ?? [])],
-            scanned,
-            ...(options.answer === undefined ? {} : { answer: options.answer }),
-          }),
+          scanner: {
+            async scan(files, own = "") {
+              if (!`${own}/`.startsWith(`${directory}/`)) {
+                throw new Error(
+                  "the scan was given no place on the push's disk",
+                );
+              }
+              return await scanner.scan(files, own);
+            },
+          },
           gitRunner: async (args, settings) => {
             const { failing, ending } = options;
             if (failing === undefined || !args.includes(failing)) {

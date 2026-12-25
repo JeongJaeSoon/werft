@@ -133,7 +133,8 @@ export function gitleaksPushScanner(
     ...options,
   });
   return {
-    scan: (files) => scanFiles(files, settings),
+    scan: (files, scratchRoot = settings.scratchRoot) =>
+      scanFiles(files, { ...settings, scratchRoot }),
   };
 }
 

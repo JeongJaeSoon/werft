@@ -73,13 +73,17 @@ describe("gitleaksPushScanner", () => {
     );
     const root = scratch();
     const zipped = Buffer.from([0x50, 0x4b, 3, 4, 0, 10, 0xff, 10, 1]);
+    // Its copies are as large as the push: they go where the push is held.
     const result = await gitleaksPushScanner({
       executable,
-      scratchRoot: root,
-    }).scan([
-      { from: onDisk("0", zipped), path: "a/data.bin" },
-      { from: onDisk("1", "one\ntwo\n"), path: "go.sum" },
-    ]);
+      scratchRoot: join(dir, "no-such-dir"),
+    }).scan(
+      [
+        { from: onDisk("0", zipped), path: "a/data.bin" },
+        { from: onDisk("1", "one\ntwo\n"), path: "go.sum" },
+      ],
+      root,
+    );
     expect(result).toEqual({
       kind: "scanned",
       findings: [

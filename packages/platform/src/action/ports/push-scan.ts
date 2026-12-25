@@ -33,11 +33,18 @@ export type PushScanResult =
 
 /**
  * Looks for secrets in what goes to GitHub: the files a push adds and the
- * texts written there. `scanned` means every file was read whole, whatever its type, and no comment or settings file in them was
- * heeded.
+ * texts written there. `scanned` means every file was read whole, whatever its
+ * type, and no comment or settings file in them was heeded.
  */
 export interface PushScanner {
-  scan(files: readonly PushScanFile[]): Promise<PushScanResult>;
+  /**
+   * What the scan writes for itself goes in `directory`, or without one with
+   * the other temporary files, which a server may hold in memory.
+   */
+  scan(
+    files: readonly PushScanFile[],
+    directory?: string,
+  ): Promise<PushScanResult>;
 }
 
 const SECRET_FILE = new RegExp(

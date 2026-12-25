@@ -126,7 +126,10 @@ export async function pushSecrets(input: {
       }),
     );
     for (let at = 0; at < written.length; at += SCAN_FILES) {
-      const scan = await scanner.scan(written.slice(at, at + SCAN_FILES));
+      const scan = await scanner.scan(
+        written.slice(at, at + SCAN_FILES),
+        directory,
+      );
       if (scan.kind === "failed") return failedScan(scan);
       for (const { at: index, line, rule } of scan.findings) {
         const { what = "", by = "", above = 0 } = texts[at + index] ?? {};
@@ -169,7 +172,7 @@ export async function pushSecrets(input: {
         const path = blobs[at]?.[0]?.path ?? "";
         files.push({ from: join(out, String(at)), path });
       }
-      const scan = await scanner.scan(files);
+      const scan = await scanner.scan(files, directory);
       if (scan.kind === "failed") return failedScan(scan);
       await rm(out, { recursive: true, force: true });
       for (const finding of scan.findings) {
@@ -217,7 +220,10 @@ async function secretNames(
   if (paths.length === 0) return { kind: "scanned", rules };
   const from = join(input.directory, "names");
   await writeFile(from, paths.map((path) => oneLine(path)).join("\n"));
-  const scan = await input.scanner.scan([{ from, path: "names" }]);
+  const scan = await input.scanner.scan(
+    [{ from, path: "names" }],
+    input.directory,
+  );
   if (scan.kind === "failed") return scan;
   for (const { line, lastLine, rule } of scan.findings) {
     for (const path of paths.slice(line - 1, lastLine)) rules.set(path, rule);
