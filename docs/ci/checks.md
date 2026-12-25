@@ -141,7 +141,7 @@ PR의 merge를 막지 않는다. 아래 표의 다섯 workflow(D2 gate, Keycloak
 | --- | --- | --- | --- | --- |
 | `d2-gate.yml` | 이 checkout으로 빌드한 이미지의 compose 스택 전체에서 D2 완료 gate 항목(A–E, R1–R2, S1–S4, H1–H5) | - | 매일 07:11 | 이슈 `ci-d2-gate-failure` |
 | `keycloak-login.yml` | 실제 Keycloak을 상대로 provider 로그인이 끝까지 된다: 추가, 시험 로그인, 켜기, 연결, 첫 가입, 미확인 계정 거절, 끄면 세션 종료, 틀린 PKCE 거절, 로그에 secret 없음 | - | 매일 18:47 | 이슈 `ci-keycloak-login-failure` |
-| `k8s-replicas.yml` | api replica 둘 중 어디에 닿아도 세션 흐름이 맞고 turn이 두 번 돌지 않는다 | - | 매일 19:07 | 이슈 `ci-k8s-replicas-failure` |
+| `k8s-replicas.yml` | api replica 둘 중 어디에 닿아도 세션 흐름이 맞고 turn이 두 번 돌지 않는다. 대화 런타임이 둘일 때 한 주제의 턴이 겹치지 않고, 턴을 맡은 런타임이 죽어도(둘일 때와 하나일 때) 그 멘션이 답을 받는다. `compose` job은 같은 것을 `scripts/test-ops.sh`로 옵션 없이 설치한 단일 서버와 mock Slack으로 보고, 런타임을 껐을 때 부른 사람에게 가는 안내도 본다(`tests/test-ops-runtime/run.sh`) | - | 매일 19:07 | 이슈 `ci-k8s-replicas-failure` |
 | `k8s-upgrade.yml` | 기다리는 세션과 멈춘 세션이 helm upgrade와 rollback을 지나도 그대로다. 직전 릴리스가 낸 chart와 이미지를 설치해 문서 절차대로 이 checkout으로 올리는 길(`FROM_RELEASE`)과, 이 checkout을 양쪽에 두고 rollback·목록까지 보는 길(`from_release=none`)을 둘 다 본다. 손으로는 `gh workflow run k8s-upgrade.yml --ref <tag 또는 branch> -f from_release=<직전 판 vX.Y.Z, previous, none>`으로 돌린다(기본 `previous`는 이 commit보다 앞선 가장 새 릴리스) | - | 매일 19:37(두 길 모두). 새 릴리스 heading을 단 main push(`CHANGELOG.md`)에서 직전 판에서 올리는 길 | 이슈 `ci-k8s-upgrade-failure`. 판을 고르는 `plan` job의 실패도 이슈에 남는다 |
 | `k8s-netpol.yml` | chart의 NetworkPolicy가 실제 cluster에서 지켜진다. 정책을 끄면 열리고 다시 켜면 닫힌다 | - | 매일 20:17 | 이슈 `ci-k8s-netpol-failure` |
 | `worker-compat.yml` | 지원 기간 안 릴리스의 worker 이미지 위에 지금 egress proxy와 control host를 차례로 올려도 turn이 끝나고 checkpoint에서 이어진다 | workflow 자신, `worker-compat-plan.sh`, `tests/compat/` | 매일 04:41. 릴리스 때 `images.yml`이 부르고, 실패하면 릴리스가 멈춘다 | 빨간 run뿐 |

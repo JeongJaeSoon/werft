@@ -333,6 +333,17 @@ Upgrade in this order.
 3. In **Access by member**, check the results for a few admins and members.
 4. If only the permission document is wrong, follow [Undo a change](/roles-and-permissions#undo). Once you have saved assignments, do not roll back to `v0.6.15` or earlier. Those releases do not know about assignments and would not apply your denials.
 
+<a id="단일-서버-설치에서-응답-서버가-기본으로-켜지는-릴리스" />
+#### Release that turns the response server on by default on a single server
+
+From `v0.6.17`, an installation run with `scripts/test-ops.sh` has the response server (`conversation-runtime`) on by default. An installation that never turned it on gets it at the next `upgrade` or `start`, and each container uses `2560m` more memory. There is nothing to add to the env file.
+
+- To upgrade without it, add `--no-conversation-runtime` to `upgrade`. If you have already upgraded, turn it off with `start --no-conversation-runtime`. Later `upgrade` and `start` runs keep the choice.
+- Before you turn it off, set agents that are `on` or `shadow` to **Off** ([how to find them](/run-server/self-hosting/upgrade-kubernetes#대화-런타임이-기본으로-켜지는-릴리스)). Without a response server, mentions and direct messages get no answer, and the person who called is told so after about 2 minutes.
+- To turn it back on, use `start --conversation-runtime`.
+
+Compose files you run yourself do not change. They have a response server only when you add `infra/compose.conversation-runtime.yml`.
+
 <a id="v0615-다음-판으로-올릴-때" />
 ### Upgrading past `v0.6.15`
 
