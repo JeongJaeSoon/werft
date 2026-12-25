@@ -39,6 +39,7 @@ import {
   slackQuestionBefore,
 } from "./chat-slack.ts";
 import { wireConversationCallExecutor } from "./conversation-calls.ts";
+import { slackOpenQuestions } from "./open-questions.ts";
 import {
   type SlackProposalStartDeps,
   slackReplyProposalStarter,
@@ -257,6 +258,11 @@ export function wireM1JudgmentRunner(deps: Deps) {
       db: deps.db,
       links: createPostgresLinkedAccountStore(deps.db),
       logger: deps.logger,
+    }),
+    questions: slackOpenQuestions({
+      db: deps.db,
+      secrets: deps.proposals.secrets,
+      slack: deps.proposals.botApi,
     }),
     // Read at startup: a value not read stops the api.
     diskBytes: judgmentBufferDiskBytesFromEnv(process.env),

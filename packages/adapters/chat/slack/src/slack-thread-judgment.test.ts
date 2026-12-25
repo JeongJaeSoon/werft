@@ -66,6 +66,8 @@ async function receive(options: {
   /** A post of the channel itself, which the agent takes unmentioned. */
   topLevel?: true;
   type?: "app_mention";
+  /** What the post answers of the agent's, a judgment having read it so. */
+  answered?: object;
 }) {
   const engagedAsked: unknown[] = [];
   const workAsked: string[] = [];
@@ -103,10 +105,14 @@ async function receive(options: {
               revokedAt: null,
             }
           : null,
+      statusOf: async () => ({ muted: false }),
       // A turn already taken: the retry path hands its input back.
       closedSessions: async () => [],
       slackTurn: async () =>
         (options.taken ?? true) ? { sequence: 3, requesterId: "user-1" } : null,
+    },
+    threadConversations: {
+      conversationOf: async () => ({ turn: null, muted: false }),
     },
     inbox: { followers: async () => [] },
     buffer: {
@@ -197,6 +203,9 @@ async function receive(options: {
         ...(options.topLevel === true ? {} : { thread_ts: "1.0" }),
         user: "U1",
         text: options.text ?? "sounds good",
+        ...(options.answered === undefined
+          ? {}
+          : { answered: options.answered }),
         ...(options.channelType === null
           ? {}
           : { channel_type: options.channelType ?? "channel" }),
@@ -627,6 +636,33 @@ describe("once the rollout is on, a bound thread's unmentioned reply is routed b
     ).rejects.toThrow(WENT_ON);
     expect(lastTaskReplies).toEqual([]);
   });
+
+  test.each([
+    ["a mention is judged", undefined, 1],
+    [
+      "an answer to what the agent asked back, judged already, is not again",
+      {
+        posts: [
+          { ts: "1.0", own: false, text: "every morning at 10" },
+          { ts: "1.5", own: true, text: "Which repository?" },
+        ],
+      },
+      0,
+    ],
+  ])("work begun in its thread since: %s", async (_name, answered, judged) => {
+    await expect(
+      receive({
+        rollout: "on",
+        linked: true,
+        taken: false,
+        type: "app_mention",
+        work: "open",
+        text: `<@${BOT}> acme/web`,
+        ...(answered === undefined ? {} : { answered }),
+      }),
+    ).rejects.toThrow(WENT_ON);
+    expect(lastTaskReplies).toHaveLength(judged);
+  });
 });
 
 // The installing team's members, and someone of the organization that
@@ -772,7 +808,10 @@ function sharedChannelHandler(options: {
       slackTurn: async () => null,
       setMuted: async () => false,
     },
-    threadConversations: { setConversationMuted: async () => "same" },
+    threadConversations: {
+      conversationOf: async () => ({ turn: null, muted: false }),
+      setConversationMuted: async () => "same",
+    },
     leaseMs: 60_000,
     buffer: {
       place: async () => ({
@@ -809,6 +848,7 @@ function sharedChannelHandler(options: {
       setStatus: async () => undefined,
     },
     boundReplies: {
+      deletedPosts: async () => [],
       hiddenWork: async () => null,
       engagedBefore: async () => false,
       closedWork: async () => null,
@@ -1019,6 +1059,79 @@ describe("a channel shared with another organization (Slack Connect): unheard un
       { ts: "3.0", text: "pick this up again", carried: undefined },
       { ts: "3.1", text: "and the logs too", carried: undefined },
     ]);
+  });
+});
+
+describe("a reply that answers what the agent asked its writer back", () => {
+  const posts = [
+    { ts: "1.0", own: false, text: "every morning at 10" },
+    { ts: "1.5", own: true, text: "Which repository?" },
+  ];
+  const answerBy = (user: string, ts: string) => ({
+    ...mentionBy(user, ts, "acme/web", "1.0"),
+    answered: { posts },
+  });
+
+  test("is its writer's turn, with the request it goes on and where that was asked", async () => {
+    const thread = sharedChannelHandler({ sharing: "internal" });
+    await thread.receive(answerBy(MEMBER, "2.0"));
+    const wrote = (ts: string) => ({
+      place: { teamId: TEAM, channelId: "C1", ts },
+      writer: { kind: "slack_user", id: MEMBER },
+    });
+    expect(thread.turns).toMatchObject([
+      {
+        message: { ts: "2.0" },
+        surfaceSubject: { slackUserId: MEMBER, firstAskedTs: "1.0" },
+        carried: { posts: ["1.0"], mentions: [], inboundEventIds: [] },
+        written: [wrote("2.0"), wrote("1.0")],
+      },
+    ]);
+    expect(thread.turns[0]?.text).toStartWith("acme/web\n");
+    expect(thread.turns[0]?.text).toContain("> every morning at 10");
+    expect(thread.turns[0]?.text).toContain("> Which repository?");
+  });
+
+  test.each([
+    ["a member", MEMBER, "internal"],
+    ["a member, the channel shared", MEMBER, "external"],
+    ["someone linked to no one", "U0STRANGER", "internal"],
+    ["someone of another organization", PARTNER, "external"],
+  ] as const)(
+    "is decided as a mention by the same person is: %s",
+    async (_who, user, sharing) => {
+      const decided = async (event: Record<string, unknown>) => {
+        const thread = sharedChannelHandler({ sharing });
+        await thread.receive(event);
+        return {
+          turns: thread.turns.length,
+          decisions: thread.decisions.map(({ decision, request }) => ({
+            action: request.action,
+            outcome: decision.outcome,
+            reason: decision.reason_code,
+          })),
+        };
+      };
+      expect(await decided(answerBy(user, "2.0"))).toEqual(
+        await decided(mentionBy(user, "2.0", "acme/web", "1.0")),
+      );
+    },
+  );
+
+  test("behind another's mention in a thread whose work closed, it is its own turn, with its request", async () => {
+    const thread = sharedChannelHandler({
+      sharing: "internal",
+      closedWork: true,
+    });
+    await thread.receive(mentionBy(COLLEAGUE, "1.9", "look again", "1.0"), [
+      answerBy(MEMBER, "2.0"),
+    ]);
+    expect(thread.turns.map((turn) => turn.carried)).toEqual([undefined]);
+    // Nor does it take those behind it into its own.
+    await thread.receive(answerBy(MEMBER, "2.0"), [
+      postBy(COLLEAGUE, "2.1", "and the docs", "1.0"),
+    ]);
+    expect(thread.turns[1]?.carried?.posts).toEqual(["1.0"]);
   });
 });
 

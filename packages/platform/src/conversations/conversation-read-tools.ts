@@ -259,6 +259,11 @@ export function createConversationReadTools(deps: {
     workspaceId: string,
     agentId: string,
   ) => Promise<readonly { serverId: string; name: string }[]>;
+  /**
+   * The time zone of the turn's requester, as their own profile says it, for
+   * a routine whose thread names none; null when it is not known.
+   */
+  timeZoneOf?: (turn: ConversationToolTurn) => Promise<string | null>;
   /** Whether another organization shares the turn's channel, as of now. */
   sharingOf: ReturnType<typeof turnChannelSharingNow>;
   /** The reads of the chat's other channels; absent, a turn has none. */
@@ -780,7 +785,13 @@ export function createConversationReadTools(deps: {
       // A draft that could never run, or whose zone is not known here, goes
       // back to the model to ask the person again rather than onto a card.
       if (decision.tool === "propose_routine") {
-        const read = readRoutineSchedule(decision.schedule, decision.time_zone);
+        const timeZone =
+          decision.time_zone ?? (await deps.timeZoneOf?.(turn)) ?? null;
+        if (timeZone === null) {
+          return { outcome: "refused", reason: "bad_schedule" };
+        }
+        decision = { ...decision, time_zone: timeZone };
+        const read = readRoutineSchedule(decision.schedule, timeZone);
         if (
           "problem" in read ||
           nextRunAt(read.schedule, read.timeZone, now().getTime()) === null

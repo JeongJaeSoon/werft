@@ -22,7 +22,7 @@ import {
   askOfTurn,
   askSubjectOf,
   handOffClosing,
-  keptTurnRequest,
+  keptTurnWords,
   lockedDeletedSource,
   recordRouteEffect,
   releaseKeptTurnRequest,
@@ -342,7 +342,8 @@ export function createPostgresConversationRoutes(
       );
     },
 
-    requestText: (turnId) => keptTurnRequest(db, secretKey, turnId),
+    requestText: async (turnId) =>
+      (await keptTurnWords(db, secretKey, turnId))?.text ?? null,
 
     async openTask(route): Promise<ConversationRouteTask | null> {
       const linked = await openTaskThread(db, route);

@@ -182,7 +182,7 @@ export {
   withdrawForThreadWork,
 } from "./task-proposals.ts";
 export { repliesBecame } from "./thread-replies.ts";
-export { turnClosedToAsker } from "./turn-asker.ts";
+export { slackAskerOf, turnClosedToAsker } from "./turn-asker.ts";
 export {
   type AskRow,
   askOfTurn,
@@ -200,3 +200,4 @@ export {
   outboxSources,
   sourceSetHoldsMark,
 } from "./turn-sources.ts";
+export { keptTurnWords } from "./turn-words.ts";

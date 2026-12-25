@@ -104,6 +104,10 @@ export function turnTools(turn: ConversationRuntimeTurn): string[] {
 export const CONVERSATION_TURN_INSTRUCTIONS =
   "Each turn ends with one call to a decision tool, also after reading with the read tools. Text written outside a decision tool reaches nobody: an answer goes in reply's body. A line that starts with \u{1F4CE} names the files attached to a message. They cannot be opened: when the request needs what is in them, say so and ask for it in words.";
 
+/** Added for a turn that proposes tasks and drafts no routine: one nobody called. */
+export const UNCALLED_TURN_INSTRUCTIONS =
+  "Nobody called you in this turn, so it cannot set up anything that runs at a set time or again and again, and neither can a task you propose. When that is what someone here wants of you, propose no task for it and do not say you will do it or that you cannot: reply in one or two sentences, asking them to mention you and say it again, since you can draft the routine once they do. Promise nothing else that this turn's tools cannot do. Write what you post in the language of the message you answer.";
+
 /** Sent once, in the same turn, when the engine ended it with no decision. */
 export const DECISION_ASKED_AGAIN =
   "No decision tool was called, so nothing reached the person. Call one decision tool now, and no other tool: to answer, put the answer in reply's body.";
@@ -135,8 +139,13 @@ const startedFor = (turn: ConversationRuntimeTurn) =>
 
 /** The platform's word to a turn's engine: with repository reads, how to read. */
 export function turnInstructions(turn: ConversationRuntimeTurn) {
+  const decisions = turnDecisionTools(turn);
   return [
     { text: CONVERSATION_TURN_INSTRUCTIONS },
+    ...(decisions.includes("propose_task") &&
+    !decisions.includes("propose_routine")
+      ? [{ text: UNCALLED_TURN_INSTRUCTIONS }]
+      : []),
     ...(turnRepositoryReadTools(turn).length === 0
       ? []
       : [{ text: REPOSITORY_READ_INSTRUCTIONS }]),

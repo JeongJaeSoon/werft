@@ -1761,8 +1761,9 @@ const turnQueueOn = (on: typeof db) =>
 const conversationTurnQueue = turnQueueOn(db);
 const conversationReadToolStore = createPostgresConversationReadToolStore(db);
 const conversationReads = wireConversationReads({
+  ...slackReads,
   store: conversationReadToolStore,
-  db,
+  slack: slackBotApi,
   threads: slackThreads,
   door: slackChannelMembers,
   events: sessionReader,
@@ -1771,7 +1772,6 @@ const conversationReads = wireConversationReads({
   catalog,
   channels: channelReads,
   consoleOrigin,
-  logger,
 });
 const agentMemory = createMemoryService(
   createPostgresMemoryStore(db, deletionRecords),

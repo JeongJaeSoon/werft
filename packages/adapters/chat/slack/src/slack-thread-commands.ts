@@ -492,6 +492,25 @@ async function restartOf(
   return { lines: [] };
 }
 
+/** Whether the thread is muted now: its conversation, or the work it is bound to. */
+export async function threadMuted(
+  deps: {
+    sessionLinks: Pick<SessionLinkStore, "statusOf">;
+    threadConversations: ThreadConversationReadable;
+  },
+  thread: Parameters<ThreadConversationReadable["conversationOf"]>[0],
+  {
+    link,
+    sessionId,
+  }: { link: { id: string } | null; sessionId: string | null },
+): Promise<boolean> {
+  if ((await deps.threadConversations.conversationOf(thread)).muted) {
+    return true;
+  }
+  if (link === null || sessionId === null) return false;
+  return (await deps.sessionLinks.statusOf({ id: link.id, sessionId })).muted;
+}
+
 /**
  * A person's post that asks the agent something in a muted thread, once
  * the decision let it in, unmutes it as `!unmute` does, and the thread hears
