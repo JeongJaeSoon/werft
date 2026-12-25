@@ -75,7 +75,7 @@ export async function stopSessionsOnDeletedSource(
       SELECT s.id::text AS id FROM sessions s
       WHERE s.workspace_id = ${source.workspaceId}::uuid
         AND s.source_deleted_at IS NULL
-        AND s.admission_state NOT IN (${sqlLiterals(CLOSING_ADMISSION_STATES)})
+        AND s.admission_state <> 'closed'
         AND ${surface.sessionHoldsSource("s.id", source)}
       ORDER BY s.id`),
   );
@@ -139,7 +139,8 @@ export async function endSourceDeletedSession(
  * its admission: nothing runs there, and source_deleted_at holds it, since
  * resume, start_fresh, retry_restore, a message, a claim and a turn's
  * delivery all refuse while it is set. So is a legacy pod binding, which
- * has no drain. Closing and closed are left as they are.
+ * has no drain, and a closing session: its turn is cut and nothing it holds
+ * reaches out, and it closes as it was asked to. Closed is left as it is.
  */
 export function sourceDeletedTransition(session: {
   admissionState: AdmissionState;
@@ -149,7 +150,7 @@ export function sourceDeletedTransition(session: {
   drainer: boolean;
 }): { into: AdmissionState; pauseReceipt: "open" | "settled" | null } | null {
   const from = session.admissionState;
-  if (from === "closing" || from === "closed") return null;
+  if (from === "closed") return null;
   if (session.legacy) return { into: from, pauseReceipt: null };
   if (session.pauseReason === "awaiting_input") {
     // The park's receipt is superseded by a pause the worker drains; a
@@ -249,10 +250,12 @@ export function stopOnDeletedSource(
         SELECT ${surface.hasOpenWait("s")} AS open
         FROM sessions s WHERE s.id = ${session.id}::uuid`),
     );
+    // The thread hears of a close as a close, not of a second stop.
     if (
-      unfinished.length > 0 ||
-      session.pauseReason === "awaiting_input" ||
-      waits?.open
+      session.admissionState !== "closing" &&
+      (unfinished.length > 0 ||
+        session.pauseReason === "awaiting_input" ||
+        waits?.open)
     ) {
       await surface.stoppedOutside(tx, {
         sessionId: session.id,

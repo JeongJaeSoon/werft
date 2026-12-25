@@ -79,7 +79,7 @@ describe("the transition a deleted source makes", () => {
       into: "recovery_required",
       pauseReceipt: null,
     },
-    { from: "closing", bound: true, into: null },
+    { from: "closing", bound: true, into: "closing", pauseReceipt: null },
     { from: "closed", into: null },
   ];
 
