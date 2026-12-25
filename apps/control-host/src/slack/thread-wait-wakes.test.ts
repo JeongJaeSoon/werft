@@ -8,6 +8,7 @@ import {
   type ConversationTurnLeaseId,
   SLACK_NOTICE_MESSAGES,
   USER_LOCALE_VALUES,
+  type WaitId,
 } from "@werft-ai/contracts";
 import {
   CONVERSATION_WAIT_TOOL,
@@ -154,6 +155,21 @@ const pass = () =>
     },
   })({ limit: 10, deadline: Date.now() + 30_000 });
 
+/** Leaves whoever asks in the channel `repository` alone, as an admin's save writes it. */
+async function limitTo(repository: string) {
+  const { agentId, workspaceId } = w.world;
+  await w.db
+    .insert(schema.agentUsage)
+    .values({ agentId, workspaceId, scope: "workspace" });
+  await w.db.insert(schema.agentCallerLimits).values({
+    agentId,
+    workspaceId,
+    targetKind: "channel",
+    channelId: FOLLOW_UP_CHANNEL,
+    repositories: [repository],
+  });
+}
+
 const QUIET = { queued: 0, waiting: 0, held: 0, ended: 0, failed: 0 };
 
 const waits = async () =>
@@ -197,6 +213,21 @@ describe("a wait armed in a thread", () => {
     // Neither a pass again nor a read again wakes it twice.
     expect(await reads()).toBe(0);
     expect(await pass()).toEqual(QUIET);
+    // Nor another replica's pass that listed the wait before it woke.
+    const [{ id }] = (
+      await w.client.query<{ id: WaitId }>("SELECT id FROM agent_waits")
+    ).rows as [{ id: WaitId }];
+    expect(
+      await schema.createPostgresThreadWaitWakes(w.db).judge({
+        workspaceId: w.world.workspaceId,
+        waitId: id,
+        block: null,
+        asker: "member",
+        sharing: "internal",
+        turn: null,
+        repositoryStands: true,
+      }),
+    ).toEqual({ outcome: "gone" });
     const { turn, turnId } = await w.runNext(REPLY);
     expect(turn.wait_tools).toEqual([CONVERSATION_WAIT_TOOL]);
     expect(turn.follow_up_tools).toBeUndefined();
@@ -616,6 +647,12 @@ describe("[보안] as it wakes, the server asks again", () => {
       },
     ],
     [
+      "whoever asks in the channel may not have it work in the repository",
+      "asker_gone",
+      true,
+      () => limitTo("acme/web"),
+    ],
+    [
       "the agent is out of the channel",
       "place_gone",
       false,
@@ -718,6 +755,11 @@ describe("[보안] a turn may wait only", () => {
           "UPDATE memberships SET disabled_at = now() WHERE user_id = $1",
           [w.person.userId],
         ),
+    ],
+    [
+      "on a repository the agent may work in for that channel",
+      "not_readable",
+      () => limitTo("acme/web"),
     ],
     [
       "on a repository of the agent's, whether or not there is such a pull request",
