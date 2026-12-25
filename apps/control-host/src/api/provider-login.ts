@@ -407,8 +407,9 @@ export function createProviderLogin(deps: ProviderLoginDeps) {
 
     /**
      * The callback of a `link` flow, up to which external account is to be
-     * linked and what the person proved themselves with before they left. Only the session the link was started from ends it, and that
-     * is settled before the provider is asked anything. Throws
+     * linked and what the person proved themselves with before they left.
+     * Only the session the link was started from ends it, and that is
+     * settled before the provider is asked anything. Throws
      * ProviderLoginError.
      */
     async finishLink(

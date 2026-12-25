@@ -56,6 +56,8 @@ outcome: "プロバイダーごとの入力値と画面の理由コードを調�
 
 パスワードがなく SSO だけでログインするプライマリーオーナーは、[役割を移すとき](/run-server/self-hosting/users-and-keys#5-멤버-내보내기와-인수)に再ログインして本人であることを示します。werft は IdP に再ログインを要求し（`max_age=0`、Google 以外では `prompt=login` も）、返ってきた id_token の `auth_time` が要求した時刻以降かを確かめます。`auth_time` と `iat` の間隔を、要求してから戻るまでにかかった時間と比べるので、サーバーと IdP の時計がずれていてもかまいません。どちらの値も秒単位なので、1 秒までは許容します。`auth_time` がないか、要求する前の時刻の場合は移しません。プロバイダーの名前ではなく、この値だけで決めます。1 回の再ログインで移せるのは 1 回だけです。
 
+パスワードのない人が[ログイン方法を連携するとき](/run-server/self-hosting/sso#8-계정-연결과-끊기)も、同じ方法で確認します。違いは一つです。`auth_time` がなくても連携はできますが、その方法はログインにのみ使用でき、ここで説明する本人確認には使えません。`auth_time` が要求する前の時刻の場合は連携しません。
+
 | プロバイダー | `auth_time` |
 | --- | --- |
 | Google Workspace | Google は、認証リクエストの `claims` で `auth_time` を求め、設定で有効にしたアプリにだけ送ります。werft は `claims` で求めないため届きません。[運用者コマンド](/run-server/self-hosting/recover#프라이머리-오너가-사라졌을-때)を使います |
@@ -226,6 +228,7 @@ Keycloak はユーザーごとに `email_verified` を送ります。Keycloak �
 | `403` | `login_time_stale` | `auth_time` が再ログインを要求する前の時刻です。IdP が以前のログインのまま戻しました |
 | `403` | `other_account` | このセッションにログインしたアカウントとは別のアカウントで再ログインしました |
 | `403` | `domain_not_allowed` | プロバイダーでログインしたアカウントが、許可されたドメインの外です |
+| `403` | `method_unconfirmed` | このセッションにログインした方法は本人確認なしで連携されたため、再ログインしてもこの操作の本人確認になりません。元の方法でログインしてからやり直します |
 | `409 REVISION_CONFLICT` | `password_required` | パスワードのあるアカウントが再ログインで本人確認をしようとしました。パスワードを使います |
 | `409 LOGIN_LINK_REQUIRED` | | 証明されたアドレスのアカウントにこのプロバイダーの別のアカウントがすでに接続されているか、招待での参加で招待と違うアドレスが証明されたので、プロバイダーのアカウントを結び付けませんでした |
 | `409 ALREADY_EXISTS` | `login_method_linked`、`issuer_linked` またはなし | `login_method_linked`：このプロバイダーのアカウントがすでにユーザーに接続されています（自分のアカウントを含む）。`issuer_linked`：接続しようとするユーザーに同じ issuer の別のアカウントがあります。なし：同じ issuer のプロバイダーをもう一つ作ろうとしました |
@@ -247,7 +250,7 @@ Keycloak はユーザーごとに `email_verified` を送ります。Keycloak �
 | `set_password_login`, `set_emergency_admin` | パスワードログインを開く・閉じる、緊急管理者の変更 |
 | `set_credential_lifetimes` | ログインと API key の最大有効期間の変更 |
 | `apply_credential_lifetimes` | 有効期限のない API key に 30 日後の期限を付ける |
-| `link_login_method`, `unlink_login_method` | アカウントの接続、解除 |
+| `link_login_method`, `unlink_login_method` | アカウントの接続、解除。画面から接続した場合、`result` の `confirmed_with` は本人確認に使ったもの（`password`、`provider`）で、確認できなかった場合は `null` です。パスワードと証拠の値は残しません |
 | `rename_self` | 自分の表示名の変更 |
 | `accept_invite` | 招待の承諾（プロバイダーでの参加を含む） |
 | `issue_password_reset`, `reset_password` | 再設定 token の発行、使用 |
