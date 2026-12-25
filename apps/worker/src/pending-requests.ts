@@ -875,6 +875,9 @@ export class PendingRequestRegistry {
           this.answersAfter = sequence;
           if (this.apply(answer, input_hash, answer_surface)) answered = true;
         }
+        for (const { request_id, message } of response.cancelled ?? []) {
+          if (this.cancelled(request_id, message)) answered = true;
+        }
         this.options.onPolled?.(response.control);
         if (response.control !== null) {
           this.options.onControl?.(response.control, { answered });
@@ -949,6 +952,21 @@ export class PendingRequestRegistry {
         this.deliveries.delete(item.request_id);
       }
     }
+  }
+
+  /**
+   * The gateway cancelled the request while the turn runs on: its callback is
+   * denied and the row settled. One handed to a park is the resumed turn's.
+   * True when a callback was waiting on it.
+   */
+  private cancelled(requestId: string, message: string): boolean {
+    if (this.parked.has(requestId)) return false;
+    if (this.pending.has(requestId)) {
+      this.close(requestId, { kind: "cancelled", reason: "refused", message });
+      return true;
+    }
+    if (this.unsettled(requestId)) this.settlements.set(requestId, CANCELLED);
+    return false;
   }
 
   /** True when the answer reached its callback as one. */

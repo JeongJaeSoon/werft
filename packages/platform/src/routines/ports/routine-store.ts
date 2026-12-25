@@ -27,7 +27,11 @@ export type RoutineState = "on" | "paused" | "ended" | "deleted";
  * A person stopped it, or it stopped itself after runs missed in a row, or
  * (a look-around one) after runs in a row whose proposals were all ignored.
  */
-export type RoutinePausedReason = "person" | "misses" | "ignored";
+export type RoutinePausedReason =
+  | "person"
+  | "misses"
+  | "ignored"
+  | "managing_team_changed";
 /**
  * `skipped` is recorded ended; only `open` moves, to `ended`, `failed`, or
  * `skipped` when the server was down past its time.
@@ -156,12 +160,20 @@ export type RoutineRunRead = Omit<RoutineRunRecord, "reason"> & {
   >[];
 };
 
-/** A look-around routine's runs since a time, summed. */
+/**
+ * A look-around routine's runs since a time, summed, of the time its agent's
+ * present managing team has had it.
+ */
 export type RoutineRunSums = {
+  /** When that team came to it, if after the time asked for. */
+  teamSince: Date | null;
   runs: number;
   proposals: number;
   started: number;
-  /** What the runs' own sessions cost, as a decimal string. */
+  /**
+   * What the runs' own sessions cost in that time, as a decimal string: one
+   * of a run before the team came may have gone on under it.
+   */
   costUsd: string;
 };
 
@@ -185,12 +197,28 @@ export type RoutineCreateResult =
       routine: RoutineRecord;
       receiptId: string;
     }
-  | { outcome: "conflict" };
+  | { outcome: "conflict" }
+  | { outcome: "team_changed" };
+
+export type RoutineTurnOn = {
+  to: "on";
+  nextRunAt: number | null;
+  makerChecked: boolean;
+  teamChangedAt: string | null;
+};
 
 /** `receiptId` is null when the routine was already where it was asked to go. */
 export type RoutineMoveResult = {
   routine: RoutineRecord;
   receiptId: string | null;
+};
+
+/** The routine beside the last change of its agent's managing team. */
+export type RoutineTeam = {
+  /** When that change was; null when there was none. */
+  changedAt: string | null;
+  /** It was made before that change: whoever made it may stop it, not start. */
+  madeForEarlier: boolean;
 };
 
 export type ClaimedRoutine = {
@@ -288,6 +316,9 @@ export interface RoutineStore {
    * null when one may.
    */
   holdOf(routineId: string): Promise<RoutineHold | null>;
+  teamOf(routineId: string): Promise<RoutineTeam>;
+  /** When the agent's managing team last changed; null when it never did. */
+  teamChangedAt(agentId: string): Promise<string | null>;
   /**
    * The `on` routines whose next run time has come, earliest first, `limit`
    * at most. Nothing is held: `claim` reads each again.
@@ -385,29 +416,31 @@ export interface RoutineStore {
     routineId: string,
     page: { viewer: SessionViewer; cursor?: string; size: number },
   ): Promise<RoutineRunPage>;
-  /** The routine's runs scheduled at `since` or after, summed. */
+  /** The routine's runs scheduled at `since` or after: see the type. */
   runSums(routineId: string, since: number): Promise<RoutineRunSums>;
   /**
    * `create` with a `create_routine` receipt, once per idempotency key: the
-   * key again with the same payload answers the routine it made.
+   * key again with the same payload answers the routine it made. It was judged
+   * as of `teamChangedAt`: `team_changed` when the agent's managing team
+   * changed since, nothing made.
    */
   createAudited(
     input: RoutineCreateInput,
+    teamChangedAt: string | null,
     audit: RoutineCreateAudit,
   ): Promise<RoutineCreateResult>;
   /**
    * `pause` (by a person), `resume` or `remove` of a routine of the
    * workspace, with its receipt. Null when the workspace has no such routine.
+   * Turning it on was judged as of `teamChangedAt` (`RoutineTeam.changedAt`):
+   * `team_changed` when its agent's managing team changed since, nothing done.
    */
   moveAudited(
     workspaceId: string,
     routineId: string,
-    move:
-      | { to: "paused" }
-      | { to: "on"; nextRunAt: number | null; makerChecked: boolean }
-      | { to: "deleted" },
+    move: { to: "paused" } | RoutineTurnOn | { to: "deleted" },
     audit: RoutineAudit,
-  ): Promise<RoutineMoveResult | null>;
+  ): Promise<RoutineMoveResult | "team_changed" | null>;
   /**
    * Makes these the channels a look-around routine watches, its other places
    * as they are; one it watched already keeps its id. Writes a

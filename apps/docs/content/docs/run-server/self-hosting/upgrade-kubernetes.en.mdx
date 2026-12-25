@@ -237,6 +237,10 @@ The migrate Job of the release after `v0.6.19` drops the tables of the retired u
 
 From the release after `v0.6.19`, agent settings have new names in the API, and the api sizes its DB pool from `max_connections` and its largest replica count. While a rolling upgrade has the new console in front of an earlier api, publishing, reverting or previewing an agent may be refused with `400`. Reload open console tabs once the rollout is over, or after you roll back to `v0.6.19`. For the programs to change and how to roll back, see [the matching section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#에이전트-설정의-api-이름과-api의-db-연결-수가-바뀌는-릴리스).
 
+### Release that cuts what is not picked when the responsible team changes [#담당-팀을-바꿀-때-고르지-않은-것을-끊는-릴리스]
+
+From the release after `v0.6.19`, changing an agent's responsible team cuts the connections, separately added administrators and API keys that were not picked, and pauses its routines. Past sessions and past usage belong to the team of that time. For what the upgrade changes at once and the SQL to run before rolling back, see [the matching section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#담당-팀을-바꿀-때-고르지-않은-것을-끊는-릴리스).
+
 ### Release that looks at whether a sign-in method is confirmed [#로그인-방법이-확인됐는지-보는-릴리스]
 
 From the release after `v0.6.19`, every sign-in method that an earlier release connected to an existing account becomes **not confirmed**. **Before you upgrade, the primary owner checks that they can sign in with their original method.** If they cannot, the person who runs the server names another admin with [`admin set-primary-owner`](/run-server/self-hosting/recover#프라이머리-오너가-사라졌을-때). For what changes and how to confirm a method again, see [the matching section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#로그인-방법이-확인됐는지-보는-릴리스).

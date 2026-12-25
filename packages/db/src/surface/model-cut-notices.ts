@@ -1,9 +1,11 @@
 import { randomUUID } from "node:crypto";
 import {
+  DEFAULT_USER_LOCALE,
   MODEL_NOT_ALLOWED_EVENT_CODE,
   type ModelCutCause,
   type ReleaseUnappliedReason,
   type ReplacedBase,
+  SLACK_NOTICE_MESSAGES,
   type StashLeftOut,
   type UserLocale,
 } from "@werft-ai/contracts";
@@ -526,6 +528,20 @@ export function enqueueMutedUnsavedDrainNotice(
   });
 }
 
+function enqueueRequestsCancelledNotice(
+  tx: Database,
+  input: { sessionId: string; changeId: string },
+): Promise<number> {
+  return enqueueThreadNotice(tx, input.sessionId, {
+    throughMute: true,
+    text: (locale) =>
+      SLACK_NOTICE_MESSAGES[locale ?? DEFAULT_USER_LOCALE]
+        .requestsCancelledTeamChanged,
+    dedupeKey: (_workspaceId, linkId) =>
+      `requests-cancelled:${input.changeId}:${input.sessionId}:${linkId}`,
+  });
+}
+
 /** The Slack thread's part of the session runtime's notices. */
 export const slackSessionThreadNotices: SessionThreadNotices = {
   enqueueRepositoryStop(tx, { sessionId, repository, reason }) {
@@ -537,6 +553,7 @@ export const slackSessionThreadNotices: SessionThreadNotices = {
   enqueueActionNotice,
   enqueueEndedIntentNotices,
   enqueueNoApproverNotice,
+  enqueueRequestsCancelledNotice,
   enqueueCallerLimitedNotice,
   writeModelCut,
   enqueueRuntimeRetiredNotices,

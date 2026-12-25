@@ -69,6 +69,7 @@ const console_: Way = async (heard, sharing) => {
         routine: { ...input, state: "on", createdAt: NOW },
       }),
       list: async () => [],
+      teamChangedAt: async () => null,
     },
     bindings: {
       findBinding: async () => binding,

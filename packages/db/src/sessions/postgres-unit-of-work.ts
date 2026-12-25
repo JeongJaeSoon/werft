@@ -208,7 +208,11 @@ import {
   lockForkSource,
   openFork,
 } from "./session-forks.ts";
-import { sharedToDm, toldColumns } from "./session-projections.ts";
+import {
+  repositoryColumns,
+  sharedToDm,
+  toldColumns,
+} from "./session-projections.ts";
 import { newSessionPin, pinRefusesLive } from "./session-spec-pin.ts";
 import { sessionWakeups } from "./session-wakeups.ts";
 import {
@@ -572,20 +576,6 @@ export function createPostgresSessionUnitOfWork(
         if (fork !== null && "outcome" in fork) return fork;
         const sessionId = fork?.id ?? randomUUID();
         const actor = input.principal.actor;
-        const repository =
-          input.repository === "none"
-            ? {
-                repositoryMode: "none" as const,
-                repositoryId: null,
-                repoUrl: null,
-                branch: null,
-              }
-            : {
-                repositoryMode: "repository" as const,
-                repositoryId: input.repository.id,
-                repoUrl: input.repository.url,
-                branch: input.repository.branch,
-              };
         const githubPolicyStart =
           input.captureGitHubPolicyStart === true
             ? await captureGitHubPolicyStart(tx, input.agentReleaseId)
@@ -594,7 +584,10 @@ export function createPostgresSessionUnitOfWork(
         await tx.insert(sessions).values({
           id: sessionId,
           ownerId: scope.principal,
-          ...repository,
+          // The clock, not the transaction's start: it is the team's that
+          // manages the agent held above (session-team.ts).
+          createdAt: sql`clock_timestamp()`,
+          ...repositoryColumns(input.repository),
           attachedRepositoryIds: input.attachedRepositoryIds ?? null,
           extensions: input.extensions ?? null,
           githubPolicySource: input.githubPolicySource ?? "release",

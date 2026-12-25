@@ -804,6 +804,8 @@ describe("OpenAPI document", () => {
         "/v1/agents/{id}/identities",
         "/v1/agents/{id}/identities/{identity_id}",
         "/v1/agents/{id}/managing-team",
+        "/v1/agents/{id}/managing-team/change",
+        "/v1/agents/{id}/managing-team/review",
         "/v1/invites",
         "/v1/invites/accept",
         "/v1/invites/{id}",

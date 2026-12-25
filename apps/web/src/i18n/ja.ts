@@ -46,6 +46,7 @@ import { linkedJa } from "./linked.ts";
 import { loginMethodsJa } from "./login-methods.ts";
 import { loginProvidersJa } from "./login-providers.ts";
 import { loginSessionsJa } from "./login-sessions.ts";
+import { managingTeamChangeJa } from "./managing-team-change.ts";
 import { membersJa } from "./members.ts";
 import { memoryAccessJa } from "./memory-access.ts";
 import { modelsJa } from "./models.ts";
@@ -494,6 +495,7 @@ export const ja: Record<MessageKey, string> = {
   ...homeJa,
   ...homeTimelineJa,
   ...inboxJa,
+  ...managingTeamChangeJa,
   ...membersJa,
   ...teamsJa,
   ...agentListJa,

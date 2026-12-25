@@ -111,7 +111,9 @@ import type { SurfaceToldPlace } from "../surface/ports/told-place.ts";
  * `sessionId`, see there). No request waits behind it, so it goes while that
  * person is still the agent's admin and nothing more. Keyed once per agent,
  * person and run of lowered launches (`isolationLoweredDmKey`), or once per
- * person and guest pause of a channel's agent account.
+ * person and guest pause of a channel's agent account. The one telling a
+ * person that the addresses they asked for were cancelled goes to them as
+ * the asker, an admin still or not (`addressRequestsCancelledDmKey`).
  * `look_around_post`: the one post at the top of a look-around routine's
  * channel (`threadTs` "") listing what its run proposed, when it proposed
  * more than one, with no session; keyed once per run. Each proposal's card

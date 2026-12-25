@@ -17,6 +17,8 @@
 | `agent_admins` | `access-control` | Musterrolle |
 | `agent_caller_limits` | `access-control` | Musterrolle |
 | `agent_identities` | `access-control` | Musterrolle |
+| `agent_team_changes` | `access-control` | Musterrolle. 담당 팀을 마지막으로 바꾼 때와 그때 끊은 것, 새 팀이 확인한 부분. 바꾼 줄은 `agents`의 trigger가 넣고 앱이 나머지를 채운다 |
+| `agent_team_periods` | `access-control` | Musterrolle. 어느 팀이 언제부터 언제까지 맡았는가. `agents`의 trigger만 쓴다(`access-control/session-team.ts`가 읽는다) |
 | `agent_usage` | `access-control` | Musterrolle |
 | `api_keys` | `access-control` | Musterrolle |
 | `auth_attempt_windows` | `access-control` | Musterrolle |

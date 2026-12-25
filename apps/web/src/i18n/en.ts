@@ -46,6 +46,7 @@ import { linkedEn } from "./linked.ts";
 import { loginMethodsEn } from "./login-methods.ts";
 import { loginProvidersEn } from "./login-providers.ts";
 import { loginSessionsEn } from "./login-sessions.ts";
+import { managingTeamChangeEn } from "./managing-team-change.ts";
 import { membersEn } from "./members.ts";
 import { memoryAccessEn } from "./memory-access.ts";
 import { modelsEn } from "./models.ts";
@@ -497,6 +498,7 @@ export const en: Record<MessageKey, string> = {
   ...homeEn,
   ...homeTimelineEn,
   ...inboxEn,
+  ...managingTeamChangeEn,
   ...membersEn,
   ...teamsEn,
   ...agentListEn,

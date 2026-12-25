@@ -257,7 +257,7 @@ export const networkAccessKo = {
   "networkAccess.denied.gitFetchDoc": "받기만 예 보기",
   "networkAccess.docsNewTab": "(새 탭에서 열림)",
   "networkAccess.error.request_closed":
-    "이미 허용했거나 거절한 요청입니다. 목록을 새로 읽었습니다.",
+    "이미 허용, 거절 또는 취소된 요청입니다. 목록을 새로 읽었습니다.",
   "networkAccess.error.requesters_archived":
     "요청한 에이전트가 모두 보관되어 에이전트별로 허용할 곳이 없습니다. 워크스페이스 전체로 허용하거나 거절하세요. 요청은 열린 채 남았습니다.",
   "networkAccess.tab.requests": "요청",
@@ -603,7 +603,7 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.denied.gitFetchDoc": "See the fetch-only example",
   "networkAccess.docsNewTab": "(opens in a new tab)",
   "networkAccess.error.request_closed":
-    "This request was already allowed or declined. The list has been read again.",
+    "This request was already allowed, declined or cancelled. The list has been read again.",
   "networkAccess.error.requesters_archived":
     "Every agent that asked is archived, so there is no agent to allow it for. Allow it for the whole workspace, or decline it. The request is still open.",
   "networkAccess.tab.requests": "Requests",
@@ -954,7 +954,7 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.denied.gitFetchDoc": "取得専用の例を見る",
   "networkAccess.docsNewTab": "（新しいタブで開きます）",
   "networkAccess.error.request_closed":
-    "この申請はすでに許可または却下されています。一覧を読み直しました。",
+    "この申請はすでに許可、却下、または取り消しされています。一覧を読み直しました。",
   "networkAccess.error.requesters_archived":
     "申請したエージェントがすべてアーカイブされているため、エージェントごとに許可する先がありません。ワークスペース全体に許可するか、却下してください。申請は未処理のまま残っています。",
   "networkAccess.tab.requests": "申請",

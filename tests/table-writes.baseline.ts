@@ -34,7 +34,6 @@ export const tableWritesBaseline = {
   elsewhere: {
     // An agent's row and what hangs on it are saved in one transaction, each
     // part written by the folder whose setting changed.
-    "packages/db/src/access-control/agent-admins.ts -> agents": 1,
     "packages/db/src/access-control/agent-identities.ts -> surface_bindings": 1,
     "packages/db/src/access-control/agent-ownership.ts -> agents": 1,
     "packages/db/src/access-control/member-teams.ts -> agent_usage_targets": 1,

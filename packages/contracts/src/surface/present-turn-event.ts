@@ -124,6 +124,7 @@ export type TurnEventMessageKey =
   | "session.event.inputWaitExpired"
   | "session.event.inputWaitHeld"
   | "session.event.inputWaitEnded"
+  | "session.event.inputWaitTeamChanged"
   | "session.event.agentDeleted"
   | "session.event.permissionRevoked"
   | "session.event.sourceDeleted"
@@ -427,20 +428,21 @@ function toolResult(
  */
 /**
  * The stage of the control plane's record that a turn's requests parked or
- * lapsed unanswered (declined, held for an answer, or its turn's end), those
- * a reader of the session is told of; null for anything else, a lost wait
- * included.
+ * lapsed unanswered (declined, held for an answer, or its turn's end) or were
+ * cancelled as the agent's managing team changed, those a reader of the
+ * session is told of; null for anything else, a lost wait included.
  */
 export function inputWaitNoticeStage(
   data: Record<string, unknown>,
-): "parked" | "expired" | "held" | "ended" | null {
+): "parked" | "expired" | "held" | "ended" | "team_changed" | null {
   return data.subtype === "input_wait" &&
     eventEngineEvent(data) === null &&
     Array.isArray(data.request_ids) &&
     (data.stage === "parked" ||
       data.stage === "expired" ||
       data.stage === "held" ||
-      data.stage === "ended")
+      data.stage === "ended" ||
+      data.stage === "team_changed")
     ? data.stage
     : null;
 }
@@ -795,6 +797,7 @@ function system(data: Record<string, unknown>): TurnEventPresentation {
                 expired: "session.event.inputWaitExpired",
                 held: "session.event.inputWaitHeld",
                 ended: "session.event.inputWaitEnded",
+                team_changed: "session.event.inputWaitTeamChanged",
               } as const
             )[waited],
           ),

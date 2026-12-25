@@ -358,6 +358,7 @@ export function agentServer({
         receipt_id: changed ? RECEIPT_ID : null,
       });
     },
+    [`GET ${path}/managing-team/review`]: () => json(200, { review: null }),
     [`GET ${path}`]: () => json(200, detail()),
     [`GET ${path}/emergency-stop`]: () =>
       json(200, { agent_id: AGENT_ID, open_sessions: 6, running_turns: 1 }),
