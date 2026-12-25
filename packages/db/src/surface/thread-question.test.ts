@@ -378,10 +378,16 @@ test("called instead of whoever asked, another person is waited for: on the newe
   expect(await waitedFor()).toEqual(["U0INSTEAD"]);
 });
 
-test("a person is not named where someone from outside may read", async () => {
+test.each([
+  [
+    "someone from outside may read",
+    "UPDATE surface_bindings SET external_shared = true",
+  ],
+  ["who reads is not known", "DELETE FROM slack_channel_member_cache"],
+])("a person is not named where %s", async (_where, change) => {
   const card = await posted("input_notice", cardKey(requestId));
   const newest = await posted("reply", "reply:one");
-  await client.exec("UPDATE surface_bindings SET external_shared = true");
+  await client.exec(change);
   expect(await store().postFoot?.(newest.id)).toMatchObject({
     waits: { for: "question", personName: null },
     questionTs: card.ts,

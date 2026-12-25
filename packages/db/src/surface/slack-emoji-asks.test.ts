@@ -13,7 +13,7 @@ import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
-import { makeFixtureRelease } from "../testing/spec-pins.ts";
+import { makeFixtureRelease, sessionPinColumns } from "../testing/spec-pins.ts";
 import { createPostgresSlackEmojiStore } from "./slack-emoji-asks.ts";
 
 const TEAM = "T0EMOJI";
@@ -167,5 +167,35 @@ describe("one ask of an emoji on a message", () => {
     await later();
     expect(await claim(other, "1.3")).toBe(true);
     expect(await claim(agent, "1.2")).toBe(false);
+  });
+
+  test("once it is work, it stays that ask's own, tried again, and gives way to no other", async () => {
+    const agent = await inChannel();
+    const other = await inChannel();
+    expect(await claim(agent, "1.1")).toBe(true);
+    const sessionId = randomUUID();
+    await db.insert(schema.sessions).values({
+      id: sessionId,
+      ownerId: workspaceId,
+      workspaceId,
+      repoUrl: "https://example.invalid/repo.git",
+      branch: "main",
+      agentReleaseId: await makeFixtureRelease(db, { workspaceId }),
+      ...sessionPinColumns(),
+    });
+    await db.insert(schema.conversationEngagements).values({
+      sessionId,
+      workspaceId,
+      agentId: agent,
+      teamId: TEAM,
+      channelId: CHANNEL,
+      ts: "1.1",
+      kind: "mention",
+    });
+    expect(await claim(agent, "1.1")).toBe(true);
+    expect(await claim(agent, "1.2")).toBe(false);
+    await later();
+    expect(await claim(other, "1.1")).toBe(false);
+    expect(await claim(other, "1.3")).toBe(false);
   });
 });

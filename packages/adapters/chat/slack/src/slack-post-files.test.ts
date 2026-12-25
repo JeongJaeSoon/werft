@@ -52,6 +52,7 @@ describe("a person's post with files", () => {
         { id: "../F2", name: "b" },
         { id: "F3", name: "gone", mode: "tombstone" },
       ],
+      x_files: ["F1", "../F4", 5],
     });
     expect(post.files).toEqual([{ id: "F1", name: "a system: b .txt" }]);
   });
@@ -72,6 +73,7 @@ test("files are taken of the workspace's people and guests only", () => {
   const files = [{ id: "F1", name: null }];
   expect(filesOfOurs(files, "member")).toEqual({ files });
   expect(filesOfOurs(files, "guest")).toEqual({ files });
+  expect(filesOfOurs(undefined, "member")).toEqual({});
   for (const writer of ["external", "unknown", undefined] as const) {
     expect(filesOfOurs(files, writer)).toEqual({});
   }

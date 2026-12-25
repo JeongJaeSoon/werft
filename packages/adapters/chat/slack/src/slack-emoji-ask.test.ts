@@ -23,7 +23,12 @@ const WRITER = "U0WRITER";
 const SELF = "019a0000-0000-7000-8000-0000000000a1";
 const OTHER = "019a0000-0000-7000-8000-0000000000a2";
 
-type Told = { threadTs: string; slackUserId: string; notice: unknown };
+type Told = {
+  threadTs: string;
+  slackUserId: string;
+  notice: unknown;
+  aloneInChannel?: true;
+};
 type Shown = { userId: string; threadTs?: string; blocks: unknown[] };
 
 const agent = (
@@ -56,6 +61,7 @@ function worldOf() {
     users: new Map<string, Record<string, unknown>>(),
     writerUnread: false,
     claimed: new Set<string>(),
+    ephemeral: { ok: true } as Record<string, unknown>,
   };
   const passed: SurfaceInboundClaim[] = [];
   const told: Told[] = [];
@@ -102,7 +108,7 @@ function worldOf() {
       }),
       postEphemeral: async (_token: string, input: Shown) => {
         shown.push(input);
-        return { httpStatus: 200, body: { ok: true } };
+        return { httpStatus: 200, body: state.ephemeral };
       },
       threadReplies: async () => {
         reads += 1;
@@ -228,7 +234,17 @@ describe("an emoji put on a message", () => {
   test("a message gone since, or a bot's, asks nothing", async () => {
     world.state.post = null;
     await world.put();
-    world.state.post = { ts: POST, botId: "B0OTHER", text: "deployed" };
+    for (const writer of [{}, { user: "U0APP" }]) {
+      world.state.post = {
+        ts: POST,
+        text: "deployed",
+        botId: "B0OTHER",
+        ...writer,
+      };
+      await expect(world.put()).rejects.toBeInstanceOf(SlackInboundDropped);
+    }
+    // Neither says who wrote it.
+    world.state.post = { ts: POST, text: "joined" };
     await expect(world.put()).rejects.toBeInstanceOf(SlackInboundDropped);
     expect(world.events()).toEqual([]);
     expect(world.told).toEqual([]);
@@ -245,6 +261,27 @@ describe("an emoji put on a message", () => {
     // One's own message goes on as a mention, which says why it is refused.
     await world.put({ user: WRITER });
     expect(world.events()).toHaveLength(1);
+  });
+
+  // Slack shows a line for one person in a thread only once it has replies.
+  test.each([
+    ["with no replies: in the channel", CHANNEL, {}, true],
+    ["with replies: there", CHANNEL, { threadTs: POST }, undefined],
+    ["of a direct message: there", "D0OWNER", {}, undefined],
+  ])(
+    "the person is told beside a thread %s",
+    async (_what, channel, post, alone) => {
+      world.state.writerUnread = true;
+      world.state.post = { ts: POST, user: WRITER, text: "Red.", ...post };
+      await world.put({}, channel);
+      expect(world.told.map((line) => line.aloneInChannel)).toEqual([alone]);
+    },
+  );
+
+  test("an emoji that means nothing, or stops, asks nothing", async () => {
+    await world.put({ reaction: "tada" });
+    await world.put({ reaction: "octagonal_sign" });
+    expect([world.events(), world.told, world.reads()]).toEqual([[], [], 0]);
   });
 
   test("someone outside the company is told nothing of what the agent may read", async () => {
@@ -271,6 +308,11 @@ describe("an emoji put on a message", () => {
       expect(said).toContain("Reviews");
       // Asked, not taken: the one chosen can still make it its ask.
       expect(world.state.claimed.size).toBe(0);
+    });
+
+    test("a question Slack did not show is a failure to try again", () => {
+      world.state.ephemeral = { ok: false, error: "fatal_error" };
+      return expect(world.put()).rejects.toThrow("fatal_error");
     });
 
     test("another says nothing, and neither does one whose thread is another's work", async () => {

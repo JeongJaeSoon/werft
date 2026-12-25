@@ -55,10 +55,15 @@ describe("the line under a post", () => {
   });
 
   test("leads to the progress message otherwise, and is not there without one", async () => {
+    const progress = { url: link(PROGRESS), label: "진행 글 보기" };
     expect((await read({ ...NONE, progressTs: PROGRESS }))?.foot).toEqual({
       text: "",
-      link: { url: link(PROGRESS), label: "진행 글 보기" },
+      link: progress,
     });
+    // The question's own post is not up yet.
+    expect((await read({ ...WAITS, questionTs: null }))?.foot?.link).toEqual(
+      progress,
+    );
     expect((await read(NONE))?.foot).toBeNull();
     expect(await read(null)).toBeNull();
   });

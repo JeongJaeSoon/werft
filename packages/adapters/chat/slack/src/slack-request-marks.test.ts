@@ -100,16 +100,23 @@ describe("moving the emoji on a message that asked", () => {
     expect(settled).toEqual([{ kind: "shown" }]);
   });
 
-  test("Slack's wait is waited, the old one left on until the new one is", async () => {
-    answers.set("add white_check_mark", {
-      httpStatus: 429,
-      body: null,
-      retryAfterHeader: "42",
-    });
-    await sweep([mark()]);
-    expect(calls).toEqual(["add white_check_mark"]);
-    expect(settled).toEqual([{ kind: "again", afterMs: 42_000 }]);
-  });
+  test.each([
+    ["42", 42_000],
+    ["0", 1_000],
+    ["soon", 1_000],
+  ])(
+    "Slack's wait (%s) is waited, the old one left on until the new one is",
+    async (retryAfterHeader, afterMs) => {
+      answers.set("add white_check_mark", {
+        httpStatus: 429,
+        body: null,
+        retryAfterHeader,
+      });
+      await sweep([mark()]);
+      expect(calls).toEqual(["add white_check_mark"]);
+      expect(settled).toEqual([{ kind: "again", afterMs }]);
+    },
+  );
 
   test.each([
     ["an outage", { httpStatus: 503, body: null }],

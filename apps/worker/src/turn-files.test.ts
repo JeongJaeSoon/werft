@@ -13,7 +13,11 @@ afterEach(() => {
 
 const SCOPE = { session_id: randomUUID() } as unknown as WorkerScope;
 
-function stage(answers: Record<string, SessionFileAnswer | "throws">) {
+/** `cutOff`: the calls that get no answer before the first that does. */
+function stage(
+  answers: Record<string, SessionFileAnswer | "throws">,
+  cutOff = 0,
+) {
   const home = mkdtempSync(join(tmpdir(), "turn-files-"));
   homes.push(home);
   const asked: string[] = [];
@@ -24,7 +28,11 @@ function stage(answers: Record<string, SessionFileAnswer | "throws">) {
       async sessionFile({ file_id }) {
         asked.push(file_id);
         const answer = answers[file_id];
-        if (answer === undefined || answer === "throws") {
+        if (
+          asked.length <= cutOff ||
+          answer === undefined ||
+          answer === "throws"
+        ) {
           throw new Error("unreachable");
         }
         return answer;
@@ -90,6 +98,17 @@ test("a file is asked for once, and again only for a reason that may pass", asyn
   await files.take(SCOPE, all);
   await files.take(SCOPE, all);
   expect(asked.sort()).toEqual(["F1", "F2", "F3", "F3"]);
+});
+
+test("a call cut off is made again at once, and said only when it goes on", async () => {
+  const once = stage({ F1: stored("one") }, 1);
+  await once.files.take(SCOPE, [{ id: "F1", name: "a" }]);
+  expect(readdirSync(once.directory)).toEqual(["F1.txt"]);
+  expect(once.warned).toEqual([]);
+
+  const on = stage({ F1: "throws" });
+  await on.files.take(SCOPE, [{ id: "F1", name: "a" }]);
+  expect(on.warned).toHaveLength(1);
 });
 
 test("a file no message has any more is taken out", async () => {
