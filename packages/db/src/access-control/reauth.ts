@@ -5,42 +5,12 @@ import type {
   ReauthProof,
   ReauthRefusal,
 } from "@werft-ai/platform";
-import { and, eq, inArray, notExists, sql } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import type { Database } from "../queries.ts";
-import {
-  loginMethods,
-  loginProviders,
-  receipts,
-  users,
-  webSessions,
-  workspaces,
-} from "../schema.ts";
+import { loginMethods, loginProviders, users, webSessions } from "../schema.ts";
 import { notDeleted } from "../soft-delete.ts";
 import { liveOf } from "./login-sessions.ts";
-
-/**
- * Whether a way to sign in confirms its person. A row that does not say does,
- * unless it was connected by address alone: the receipt of such a link, made
- * in the same transaction and so at the same time, says it was.
- */
-export const confirmsPerson = (db: Database) => {
-  const linkedByAddress = db
-    .select({ id: receipts.id })
-    .from(receipts)
-    .where(
-      and(
-        inArray(
-          receipts.ownerId,
-          db.select({ id: sql`${workspaces.id}::text` }).from(workspaces),
-        ),
-        eq(receipts.createdAt, loginMethods.createdAt),
-        eq(receipts.operation, "link_login_method"),
-        sql`${receipts.result}->>'login_method_id' = ${loginMethods.id}::text`,
-        sql`${receipts.result}->>'via' = 'verified_email'`,
-      ),
-    );
-  return sql<boolean>`coalesce(${loginMethods.confirmed}, ${notExists(linkedByAddress)})`;
-};
+import { confirmsPerson } from "./login-settings.ts";
 
 /** The provider account a live session was signed in with. */
 async function sessionAccount(

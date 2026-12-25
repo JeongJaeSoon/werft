@@ -21,18 +21,14 @@ import {
 import { deletedBy, notDeleted } from "../soft-delete.ts";
 import { lockSubjectAndProvider, signUpWithInvite } from "./identity.ts";
 import {
+  confirmsPerson,
   lockLoginSettings,
   passwordOpenTo,
   userWorkspaceReceiptExists,
   writeUserWorkspaceReceipt,
 } from "./login-settings.ts";
 import { deletePhotoFrom } from "./profiles.ts";
-import {
-  confirmsPerson,
-  linkProofHolds,
-  reauthMethod,
-  reauthReceiptId,
-} from "./reauth.ts";
+import { linkProofHolds, reauthMethod, reauthReceiptId } from "./reauth.ts";
 import { wakeRevokedWebSessions } from "./web-session-wake.ts";
 
 /**

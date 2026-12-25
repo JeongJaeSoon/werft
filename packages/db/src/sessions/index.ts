@@ -161,6 +161,7 @@ export {
   insertUnlinkedReceipt,
   principalReceipt,
   receiptExists,
+  receiptsWrittenWith,
   requestIdOf,
   systemReceipt,
   unlinkedReceipt,

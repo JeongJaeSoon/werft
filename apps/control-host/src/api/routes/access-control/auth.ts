@@ -1102,8 +1102,7 @@ export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
       undefined,
       { reason_code: "session_too_old" },
     );
-  // Whoever holds a session left open can neither add their own way in to
-  // the account nor take one away: the person signs in again first.
+  // A session left open adds no way in and takes none away: sign in first.
   const requireFreshSession = async (
     methods: Pick<LoginMethodStore, "sessionIsFresh">,
     session: { sessionId: string; userId: string },

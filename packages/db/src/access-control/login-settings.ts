@@ -33,11 +33,13 @@ import {
   memberships,
   users,
   webSessions,
+  workspaces,
 } from "../schema.ts";
 import {
   insertRequestReceipt,
   insertSystemReceipt,
   receiptExists,
+  receiptsWrittenWith,
   secretOwnerWorkspace,
 } from "../sessions/index.ts";
 import { notDeleted } from "../soft-delete.ts";
@@ -274,6 +276,20 @@ export async function writeUserWorkspaceReceipt(
 /** Whether such a receipt was written under this id. */
 export const userWorkspaceReceiptExists = (tx: Database, id: string) =>
   receiptExists(tx, id);
+
+/**
+ * Whether a way to sign in confirms its person. A row that does not say does,
+ * unless it was connected by address alone, as the receipt of its link says.
+ */
+export const confirmsPerson = (db: Database) => {
+  const linkedByAddress = receiptsWrittenWith(db, {
+    ownerIds: db.select({ id: sql`${workspaces.id}::text` }).from(workspaces),
+    createdAt: loginMethods.createdAt,
+    operation: "link_login_method",
+    result: sql`jsonb_build_object('login_method_id', ${loginMethods.id}, 'via', 'verified_email')`,
+  });
+  return sql<boolean>`coalesce(${loginMethods.confirmed}, ${notExists(linkedByAddress)})`;
+};
 
 async function recordOf(
   db: Database,
