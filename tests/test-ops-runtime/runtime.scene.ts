@@ -9,8 +9,8 @@ import { docker, serviceContainer } from "../conformance/docker.ts";
 import { e2eEnv, e2eOwnerCookie, poll, scripted } from "../e2e/client.ts";
 
 /**
- * The conversation runtime of the installation run.sh deployed with
- * scripts/test-ops.sh and no option: mentions in the mock Slack, answered
+ * The conversation runtime of the installation run.sh deployed from a release
+ * bundle with no option: mentions in the mock Slack, answered
  * whatever becomes of the runtime that runs them. The tests are one sequence.
  */
 const { apiUrl } = e2eEnv({ needsMessages: false });
@@ -37,7 +37,7 @@ async function json<T>(url: string, init?: RequestInit): Promise<T> {
 }
 
 async function testOps(...args: string[]) {
-  const run = Bun.spawn(["scripts/test-ops.sh", ...args], {
+  const run = Bun.spawn([process.env.TEST_OPS_SCRIPT ?? "", ...args], {
     stdout: "inherit",
     stderr: "inherit",
   });

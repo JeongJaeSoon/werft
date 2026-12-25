@@ -1,24 +1,27 @@
-# Installs the newest published release the way an outside operator does:
-# no registry login, no token, only what the release publishes (the
-# images by digest, the chart as an OCI package). /readyz answering 200 and
-# a conversation runtime that came up unasked are the pass. A package that
+# Installs a published release the way an outside operator does: no registry
+# login, no token, only what the release publishes (the single-server bundle,
+# the images by digest, the chart as an OCI package). /readyz answering 200
+# and a conversation runtime that came up unasked are the pass; on compose
+# also the first account, made and logged in with in a browser. A package that
 # cannot be pulled fails the job at the pull step.
 #
 #   release  read the release's manifest from GitHub, anonymously
-#   compose  the docs site's single-server install on a host with an xfs
-#            prjquota Docker root: manifest, preflight, deploy at the
-#            release's source commit
+#   compose  the docs site's single-server install from the bundle, on a host
+#            with an xfs prjquota Docker root
 #   kind     helm pull of the published chart, installed on kind
 #
-# The jobs use no image and no chart built from this checkout. The compose
-# job runs the release's own checkout (infra/, scripts/); the kind job runs
-# this checkout's deploy/kind harness over the pulled chart package.
+# images.yml starts it for each release a merge makes, at the release's tag. It
+# builds nothing then; the browser scene and the deploy/kind harness are the
+# checkout's.
+#
+# A pull request that changes this file or its scripts, and a dispatch with
+# from_source, install a bundle and images built from the checkout instead,
+# on compose alone.
 #
 # The failure check: dispatch with control_host_digest set to a digest no
 # registry has. The compose job must fail at "Pull the release images".
 #
-# Not a required check. The pull request trigger covers only this file and
-# its scripts.
+# Not a required check.
 name: Install rehearsal
 
 on:
@@ -27,6 +30,9 @@ on:
     paths:
       - .github/workflows/install-rehearsal.yml
       - .github/scripts/rehearsal-release.sh
+      - .github/scripts/test-ops-bundle.sh
+      - tests/test-ops-runtime/bundle.sh
+      - tests/test-ops-runtime/first-owner.scene.ts
   workflow_dispatch:
     inputs:
       release_tag:
@@ -34,6 +40,11 @@ on:
         type: string
         required: false
         default: ''
+      from_source:
+        description: 'Install a bundle built from the ref this runs on instead of a release'
+        type: boolean
+        required: false
+        default: false
       control_host_digest:
         description: 'Failure check: replace the control-host digest with this one (sha256:...), which must make the pull fail'
         type: string
@@ -57,11 +68,11 @@ env:
 
 jobs:
   release:
+    if: github.event_name != 'pull_request' && github.event.inputs.from_source != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
       tag: ${{ steps.read.outputs.tag }}
-      commit: ${{ steps.read.outputs.commit }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -82,32 +93,28 @@ jobs:
 
   compose:
     needs: release
+    # A skipped release job is a bundle of the checkout's.
+    if: ${{ !cancelled() && needs.release.result != 'failure' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 30
+    env:
+      TAG: ${{ needs.release.outputs.tag || 'v0.0.0-source' }}
     steps:
-      # Outside the checkout, as test-ops.sh requires, and spelled without `..`.
+      # Outside the checkout and the bundle, as test-ops.sh requires, and
+      # spelled without `..`.
       - name: Where the settings live
         run: |
           echo "TEST_OPS_ENV_FILE=$RUNNER_TEMP/rehearsal/test-ops.env" >>"$GITHUB_ENV"
           echo "TEST_OPS_STATE_DIR=$RUNNER_TEMP/rehearsal/state" >>"$GITHUB_ENV"
-      # The release's own source: the commit its manifest names, which is
-      # what the docs site's single-server page tells an operator to check out.
+          echo "TEST_OPS_SCRIPT=$RUNNER_TEMP/bundle/werft-test-ops-$TAG/scripts/test-ops.sh" >>"$GITHUB_ENV"
+      # For the browser scene, and the source of a bundle built here. The
+      # installation runs from the bundle alone.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.release.outputs.commit }}
           persist-credentials: false
-      # setup-bun, not ./.github/actions/bun-setup: that path reads the
-      # release's checkout, so the pin would follow the release, not this file.
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.4.5
-      # Not scripts/bun-install.sh: an older release's checkout has none. Same
-      # retry: a registry download that stalls or ends early fails one run.
-      - run: bun install --frozen-lockfile || bun install --frozen-lockfile
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        with:
-          name: rehearsal-release-manifest
-          path: ${{ runner.temp }}/manifest
+      - uses: ./.github/actions/bun-setup
+      - run: scripts/bun-install.sh --frozen-lockfile
+      - uses: ./.github/actions/headless-browser
       # The scheduler's quota probe needs an xfs Docker root with prjquota,
       # which a runner's ext4 does not have.
       - name: Docker root on xfs with prjquota
@@ -125,6 +132,34 @@ jobs:
           P="quota-probe-$(date +%s)"
           docker volume create --driver local --opt size=64m "$P"
           docker volume rm "$P"
+      - if: needs.release.result == 'skipped'
+        name: Build the bundle and its images from the checkout
+        env:
+          BUNDLE_REGISTRY: rehearsal-registry
+          REGISTRY_IMAGE: ghcr.io/jeongjaesoon/werft-ci/registry@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373
+          BUN_IMAGE: ghcr.io/jeongjaesoon/werft-ci/bun@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18
+        run: tests/test-ops-runtime/bundle.sh "$TAG" "$RUNNER_TEMP/bundle"
+      - if: needs.release.result == 'success'
+        name: Download the release's bundle without a login
+        run: |
+          base="https://github.com/${GITHUB_REPOSITORY}/releases/download/$TAG"
+          mkdir -p "$RUNNER_TEMP/bundle"
+          cd "$RUNNER_TEMP/bundle"
+          curl -fsSLO "$base/werft-test-ops-$TAG.tar.gz"
+          curl -fsSLO "$base/werft-test-ops-$TAG.tar.gz.sha256"
+      - name: Unpack the bundle
+        run: |
+          cd "$RUNNER_TEMP/bundle"
+          sha256sum -c "werft-test-ops-$TAG.tar.gz.sha256"
+          tar -xzf "werft-test-ops-$TAG.tar.gz"
+          mkdir -p "$RUNNER_TEMP/manifest"
+          cp "werft-test-ops-$TAG/release-manifest.json" "$RUNNER_TEMP/manifest/"
+      # The one the release job read, whose digest the failure check replaces.
+      - if: needs.release.result == 'success'
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: rehearsal-release-manifest
+          path: ${{ runner.temp }}/manifest
       # An empty Docker config: whatever the runner holds cannot log in.
       - name: Pull the release images without a login
         env:
@@ -139,27 +174,14 @@ jobs:
             docker pull "$ref"
           done
       - name: Settings for the installation
-        env:
-          MANIFEST: ${{ runner.temp }}/manifest/release-manifest.json
         run: |
-          umask 077
-          mkdir -p "$(dirname "$TEST_OPS_ENV_FILE")" "$TEST_OPS_STATE_DIR"
+          settings="$RUNNER_TEMP/rehearsal/settings.json"
+          mkdir -p "$TEST_OPS_STATE_DIR"
           chmod 700 "$TEST_OPS_STATE_DIR"
-          sed -e '/^POSTGRES_PASSWORD=/d' -e '/^POSTGRES_APP_PASSWORD=/d' -e '/^EGRESS_AUTHORIZER_TOKEN=/d' -e '/^PLATFORM_SECRET_KEY=/d' \
-            -e '/^ANTHROPIC_API_KEY=/d' -e '/^PLATFORM_SETTINGS_DOCUMENT=/d' \
-            infra/test-ops.env.example >"$TEST_OPS_ENV_FILE"
-          {
-            echo "POSTGRES_PASSWORD=$(openssl rand -hex 16)"
-            echo "POSTGRES_APP_PASSWORD=$(openssl rand -hex 16)"
-            echo "EGRESS_AUTHORIZER_TOKEN=$(openssl rand -hex 24)"
-            echo "PLATFORM_SECRET_KEY=$(openssl rand -hex 32)"
-            echo "PLATFORM_SETTINGS_DOCUMENT=$(dirname "$TEST_OPS_ENV_FILE")/settings.json"
-          } >>"$TEST_OPS_ENV_FILE"
-          # The settings the published release reads: this job runs the
-          # release's own commit, so the schema is that release's, not the
-          # branch's that runs the workflow. No model key goes in: the docs
-          # leave it to the console after the install, and readyz needs none.
-          cat >"$(dirname "$TEST_OPS_ENV_FILE")/settings.json" <<'JSON'
+          "$TEST_OPS_SCRIPT" init-config --console-origin http://127.0.0.1:3000 --settings-document "$settings"
+          # No model key goes in: the docs leave it to the console after the
+          # install, and readyz needs none.
+          cat >"$settings" <<'JSON'
           {
             "version": 1,
             "connections": {
@@ -180,25 +202,21 @@ jobs:
             "mcp_servers": {}
           }
           JSON
-          chmod 644 "$(dirname "$TEST_OPS_ENV_FILE")/settings.json"
-          # The release's own docs build the deploy manifest this way; its
-          # test-ops.sh has no `manifest` verb.
-          digest="$(bun run scripts/lib/test-ops.ts settings-digest "$(dirname "$TEST_OPS_ENV_FILE")/settings.json")"
-          jq --arg d "$digest" '{source_commit: .commit, images: {
-            control_host: (.images["control-host"] | "\(.image)@\(.digest)"),
-            worker: (.images.worker | "\(.image)@\(.digest)"),
-            egress_proxy: (.images["egress-proxy"] | "\(.image)@\(.digest)")},
-            settings_digest: $d}' "$MANIFEST" >"$RUNNER_TEMP/release.json"
-          cat "$RUNNER_TEMP/release.json"
+          chmod 644 "$settings"
+          "$TEST_OPS_SCRIPT" manifest "$RUNNER_TEMP/bundle/werft-test-ops-$TAG/release-manifest.json" "$settings" | tee "$RUNNER_TEMP/release.json"
       - name: Preflight and deploy
         run: |
-          scripts/test-ops.sh preflight "$RUNNER_TEMP/release.json"
-          scripts/test-ops.sh deploy "$RUNNER_TEMP/release.json"
+          "$TEST_OPS_SCRIPT" preflight "$RUNNER_TEMP/release.json"
+          "$TEST_OPS_SCRIPT" deploy "$RUNNER_TEMP/release.json"
       - name: readyz answers 200
         run: |
           code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:3000/readyz)"
           echo "GET /readyz -> ${code}"
           [ "$code" = 200 ]
+      - name: The first account is made in the browser and logs in, out and in again
+        env:
+          E2E_API_URL: http://127.0.0.1:3000
+        run: bun test ./tests/test-ops-runtime/first-owner.scene.ts
       # The deploy above was given no option about it. Whether it answers is
       # tests/test-ops-runtime's to show: this installation has no model key.
       - name: One conversation runtime is healthy, and none is left once turned off
@@ -209,7 +227,7 @@ jobs:
           on="$(runtimes)"
           echo "no option given: ${on:-none}"
           [ "$(grep -c '(healthy)' <<<"$on")" = 1 ]
-          scripts/test-ops.sh start --no-conversation-runtime
+          "$TEST_OPS_SCRIPT" start --no-conversation-runtime
           off="$(runtimes)"
           echo "--no-conversation-runtime: ${off:-none}"
           [ -z "$off" ]
@@ -217,7 +235,7 @@ jobs:
         name: Why the install stopped
         run: |
           docker ps -a || true
-          scripts/test-ops.sh status || true
+          "$TEST_OPS_SCRIPT" status || true
       # The runner's own Docker config may hold a Docker Hub login for the
       # third-party images compose names (postgres, LocalStack). None of
       # ours is read through it: ghcr.io must have no stored auth.
@@ -291,3 +309,38 @@ jobs:
       - if: '!cancelled()'
         name: Nothing pulled from Docker Hub
         run: .github/scripts/assert-no-docker-hub-images.sh docker
+
+  # Nobody watches a run images.yml started. The failure check is meant to fail.
+  report-failure:
+    needs: [release, compose, kind]
+    if: >-
+      always() && github.event_name == 'workflow_dispatch'
+      && github.event.inputs.from_source != 'true' && github.event.inputs.control_host_digest == ''
+      && (needs.compose.result != 'success' || needs.kind.result != 'success')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    # The job writes issues; nothing else in this workflow may.
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Open or update the failure issue
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.release.outputs.tag }}
+          COMPOSE_RESULT: ${{ needs.compose.result }}
+          KIND_RESULT: ${{ needs.kind.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          {
+            echo "<!-- ci-install-rehearsal-failure -->"
+            echo "Installing the published release ${TAG:-(not read)} ended \`${COMPOSE_RESULT}\` on compose and \`${KIND_RESULT}\` on kind ([run ${GITHUB_RUN_ID}](${RUN_URL}))."
+            echo
+            echo "Run it again with \`gh workflow run install-rehearsal.yml -f release_tag=<tag>\`."
+          } >body.md
+          .github/scripts/upsert-ci-issue.sh ci-install-rehearsal-failure \
+            "CI: the published release did not install" body.md

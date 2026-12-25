@@ -9,11 +9,12 @@ const text = readFileSync(
 );
 
 type Step = {
+  if?: string;
   uses?: string;
   run?: string;
   env?: Record<string, string>;
 };
-type Job = { needs?: string; steps: Step[] };
+type Job = { if?: string; needs?: string | string[]; steps: Step[] };
 const workflow = Bun.YAML.parse(text) as {
   permissions: Record<string, string>;
   jobs: Record<string, Job>;
@@ -39,18 +40,29 @@ describe("install rehearsal workflow", () => {
     for (const use of uses) expect(use).toMatch(/@[0-9a-f]{40}$/);
   });
 
-  test("installs only what the release publishes", () => {
+  test("installs only what the release publishes, or, told so, what the checkout builds", () => {
     // No image is built and no chart is packaged from this checkout.
     expect(text).not.toMatch(
       /docker (buildx )?build|chart-package|deploy\/helm/,
     );
     expect(text).not.toMatch(/local\.sh/);
-    const compose = workflow.jobs.compose;
-    const checkout = compose?.steps.find((step) =>
-      step.uses?.startsWith("actions/checkout@"),
+    // The bundle alone is run, never the checkout's own scripts/test-ops.sh.
+    const compose = workflow.jobs.compose?.steps ?? [];
+    for (const { run } of compose) {
+      expect(run ?? "").not.toMatch(/(^|[\s"])scripts\/test-ops\.sh/m);
+    }
+    expect(text).toContain(
+      "TEST_OPS_SCRIPT=$RUNNER_TEMP/bundle/werft-test-ops-$TAG/scripts/test-ops.sh",
     );
-    expect(checkout).toBeDefined();
-    expect(text).toContain("ref: ${{ needs.release.outputs.commit }}");
+    expect(workflow.jobs.release?.if).toBe(
+      "github.event_name != 'pull_request' && github.event.inputs.from_source != 'true'",
+    );
+    const built = compose.filter(
+      ({ run }) => run?.includes("test-ops-runtime/bundle.sh") ?? false,
+    );
+    expect(built.map((step) => step.if)).toEqual([
+      "needs.release.result == 'skipped'",
+    ]);
     const kind = workflow.jobs.kind?.steps.map((step) => step.run ?? "") ?? [];
     expect(kind.some((run) => run.includes("helm pull"))).toBe(true);
     expect(kind.some((run) => run.includes("CHART_PACKAGE="))).toBe(true);
@@ -88,8 +100,13 @@ describe("install rehearsal workflow", () => {
       workflow.jobs[job]?.steps.map((step) => step.run ?? "") ?? [];
     const compose = runs("compose");
     const deploy = compose.findIndex((run) =>
-      run.includes('test-ops.sh deploy "$RUNNER_TEMP/release.json"\n'),
+      run.includes('"$TEST_OPS_SCRIPT" deploy "$RUNNER_TEMP/release.json"\n'),
     );
+    // While it is still up, the first account logs in through a browser.
+    const login = compose.findIndex((run) =>
+      run.includes("first-owner.scene.ts"),
+    );
+    expect(login).toBeGreaterThan(deploy);
     const seen = compose.findIndex((run) => run.includes("(healthy)"));
     expect(deploy).toBeGreaterThan(-1);
     expect(seen).toBeGreaterThan(deploy);
