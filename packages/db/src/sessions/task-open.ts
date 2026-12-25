@@ -1,6 +1,21 @@
-import { taskRequestSchema } from "@werft-ai/contracts";
+import {
+  taskClosingSchema,
+  taskInterpretationSchema,
+  taskRequestSchema,
+} from "@werft-ai/contracts";
 import { sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
+
+/** What a task session's row holds of its task; nothing for any other. */
+export function taskRecord(
+  task: { interpretation: unknown; closing: unknown } | undefined,
+) {
+  if (task === undefined) return {};
+  return {
+    taskInterpretation: taskInterpretationSchema.parse(task.interpretation),
+    taskClosing: taskClosingSchema.parse(task.closing),
+  };
+}
 
 /**
  * Writes a task session's request: the requester's text, attached by

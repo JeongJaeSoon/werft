@@ -92,7 +92,6 @@ import {
   type SQL,
   sql,
 } from "drizzle-orm";
-import { builtinToolsDenyOf } from "../access-control/index.ts";
 import { queuePushFollowUps, settleTurnPushIntents } from "../action/index.ts";
 import { sessionAgentsMd } from "../agents/index.ts";
 import {
@@ -125,7 +124,6 @@ import {
 } from "../scheduler/index.ts";
 import {
   achievementJudgments,
-  agentReleases,
   approvalCheckpoints,
   attempts,
   checkpointOutputs,
@@ -239,9 +237,9 @@ import { hasRestorePoint, restoreBaseRevision } from "./pause-policy.ts";
 import { awaitingInputAt } from "./pending-status.ts";
 import { messageStartsOver, raiseGapOrStartOver } from "./recovery-control.ts";
 import { type FollowSources, followActiveRelease } from "./release-follow.ts";
+import { releaseRunOf } from "./release-run.ts";
 import * as repo from "./repository-commands.ts";
 import { finishTurnRepositoryCommands } from "./repository-commands.ts";
-import { responseLanguageOf } from "./response-language.ts";
 import {
   boundedReason,
   noticeIfRefused,
@@ -264,7 +262,6 @@ import { sessionRepositoryOf } from "./session-repository.ts";
 import { launchAsks, launchAskUnread, seatHandoverPolls } from "./slot-room.ts";
 import { standingRefusals } from "./standing-refusals.ts";
 import { RAN_TURN_STATUSES } from "./status-sets.ts";
-import { threadAttachedOf } from "./thread-attachment.ts";
 import { type SessionThreadNotices, tellSeatStop } from "./thread-notices.ts";
 import { pauseForTokensIfDue as pauseForTokens } from "./token-pause.ts";
 import { insertToolCallAudits } from "./tool-call-audit.ts";
@@ -1406,29 +1403,6 @@ function sessionSpecOf(
     spec: verdict.record.spec_source,
     specDigest: verdict.record.spec_digest,
     model: verdict.record.spec_source.model,
-  };
-}
-
-async function releaseRunOf(
-  tx: Database,
-  session: SessionRow,
-): Promise<
-  Pick<WorkerBinding, "releaseLanguage" | "callerToolsDeny" | "threadAttached">
-> {
-  const callerToolsDeny = builtinToolsDenyOf(session.callerLimit);
-  if (session.agentReleaseId === null) {
-    return { callerToolsDeny, releaseLanguage: null };
-  }
-  const threadAttached = await threadAttachedOf(tx, session.id);
-  const [release] = await tx
-    .select({ snapshot: agentReleases.runtimeConfigSnapshot })
-    .from(agentReleases)
-    .where(eq(agentReleases.id, session.agentReleaseId))
-    .limit(1);
-  return {
-    callerToolsDeny,
-    ...(threadAttached ? { threadAttached } : {}),
-    releaseLanguage: responseLanguageOf(release?.snapshot),
   };
 }
 

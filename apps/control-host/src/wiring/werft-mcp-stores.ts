@@ -5,6 +5,7 @@ import {
 } from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
+  type createWerftMcpServer,
   type GitHubConversationReadGate,
   lookAroundTargetReader,
 } from "@werft-ai/platform";
@@ -49,3 +50,19 @@ export function werftMcpStores(
     logger,
   };
 }
+
+/** Logs a failed call, without its message: that can carry what a part read. */
+export const werftMcpFaultLog =
+  (
+    logger: Pick<StructuredLogger, "error">,
+  ): NonNullable<
+    Parameters<typeof createWerftMcpServer>[0]["onInternalError"]
+  > =>
+  (error, { method, name, call }) =>
+    logger.error("Werft MCP call failed", {
+      session_id: call.sessionId,
+      request_id: call.requestId,
+      method,
+      name,
+      error: error instanceof Error ? error.name : "error",
+    });

@@ -298,10 +298,7 @@ const workLocale = sessionNoticeLocale(
 
 // The request id of a card's key: whatever follows the link id, or the session
 // id, neither of which holds a colon (slackPromptDedupeKey).
-const promptRequestId = (
-  row: SQL,
-  prefix: "prompt:" | "push:" | "owner_prompt:",
-) => {
+const promptRequestId = (row: SQL, prefix: `${string}:`) => {
   const from = prefix.length + 1;
   return sql`substr(${row}.dedupe_key, ${sql.raw(String(from))} + position(':' in substr(${row}.dedupe_key, ${sql.raw(String(from))})))`;
 };
