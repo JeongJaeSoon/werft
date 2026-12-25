@@ -72,6 +72,7 @@ export {
   lockPeople,
 } from "./people-locks.ts";
 export {
+  lockStartPermission,
   lockWritePermission,
   notifyPermissionChange,
   readPermissionSources,

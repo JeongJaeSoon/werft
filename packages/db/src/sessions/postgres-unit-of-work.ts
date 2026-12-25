@@ -83,6 +83,7 @@ import {
   lockPreviewManager,
   lockRequester,
   lockSessionReach,
+  lockStartPermission,
   lockWritePermission,
   NO_REQUESTER,
   pinnedLimitOf,
@@ -416,14 +417,8 @@ export function createPostgresSessionUnitOfWork(
             : await lockForkSource(tx, input.fork.id, forkAsker);
         // Keys from before workspaces have no settings.
         const workspaceId = input.principal.actor?.workspaceId;
-        if (
-          !(await lockWritePermission(
-            tx,
-            workspaceId,
-            requester.userId,
-            "session.submit",
-          ))
-        ) {
+        // The workspace's row before the agent's, whoever asks.
+        if (!(await lockStartPermission(tx, workspaceId, requester.userId))) {
           return { outcome: "actor_inactive" };
         }
         let usage: UsageDecision | null = null;
