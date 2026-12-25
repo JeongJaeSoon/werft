@@ -55,12 +55,17 @@ export type AgentBotAllowList = {
 };
 
 /** What the manifest says about the agent, read with its active release. */
+/** One an app offers in a new direct message: its button, and what it sends. */
+export type StarterQuestion = { title: string; message: string };
+
 export type SurfaceAppAgent = {
   id: string;
   name: string;
   slug: string;
   /** The active release card's role, else the agent's description; may be empty. */
   role: string;
+  /** Those made of `role` as it is; none kept for an earlier one. */
+  questions?: readonly StarterQuestion[] | null;
   /** The language the active release answers in; null when it follows the reader. */
   language?: UserLocale | null;
 };

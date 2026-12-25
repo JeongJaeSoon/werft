@@ -246,6 +246,7 @@
 | `deleted_sources` | `surface` | Wache |
 | `edited_sources` | `surface` | Wache |
 | `session_links` | `surface` | Wache |
+| `slack_app_questions` | `surface` | Wache. 에이전트의 Slack 앱이 1:1을 처음 여는 사람에게 보여 주는 추천 질문. 앱마다 한 행이고, 공개된 소개 글로만 만든다. 어느 소개 글로 만들었고 Slack에 어디까지 보냈는지를 해시로 둔다 |
 | `slack_apps` | `surface` | Wache |
 | `slack_channel_kind_checks` | `surface` | Wache. 매일 채널 종류 확인이 채널마다 마지막으로 본 시각. 가장 오래 안 본 채널부터 돌게 한다 |
 | `slack_channel_lifecycle` | `surface` | Wache. Slack 채널 연결의 상태 |

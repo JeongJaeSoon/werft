@@ -313,6 +313,7 @@ describe("database schema", () => {
       "skill_git_sources",
       "skill_repositories",
       "skill_repository_skills",
+      "slack_app_questions",
       "slack_apps",
       "slack_channel_kind_checks",
       "slack_channel_lifecycle",
