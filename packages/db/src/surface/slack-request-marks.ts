@@ -182,6 +182,10 @@ const GIVEN_UP = sql.raw(
  * (`wanted`) and whether that changes no more (`final`). A turn with no session
  * shows its answer's way out; one not decided yet shows nothing. A session that
  * left the thread it was asked in shows nothing there for good.
+ *
+ * Each OFFSET 0 keeps the planner from writing `state`, a long query of its
+ * own, out again wherever `wanted` and `final` name it, and those again
+ * wherever the caller does: planned so, one read takes PostgreSQL over 30 s.
  */
 export const marksAsTheyStand = (db: Database, which: SQL) => sql`
   SELECT marks.*, CASE
@@ -273,7 +277,9 @@ export const marksAsTheyStand = (db: Database, which: SQL) => sql`
         JOIN slack_installations bi ON bi.id = b.installation_id
         WHERE ${stopCovers(sql.raw("m"))}
           AND b.emergency_stopped_at IS NOT NULL)
-  ) marks`;
+    OFFSET 0
+  ) marks
+  OFFSET 0`;
 
 /**
  * The marks that do not show where their work stands, and the ones that will
