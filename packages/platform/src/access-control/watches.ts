@@ -86,6 +86,7 @@ function waitItem(wait: WaitListed): WaitItem {
       kind: target.kind,
       repository: target.repository,
       pull_request_number: target.pullRequestNumber,
+      commit_sha: target.commitSha,
       branch: target.branch,
       url: target.url,
     },
@@ -162,6 +163,7 @@ export function createStoppedWaitService({
         ...(wait.heldCause === null ? {} : { held_cause: wait.heldCause }),
         repository: wait.repository,
         pull_request_number: wait.pullRequestNumber,
+        commit_sha: wait.commitSha,
         stopped_at: wait.stoppedAt.toISOString(),
       }));
     },

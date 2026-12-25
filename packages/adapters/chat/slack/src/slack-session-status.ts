@@ -34,16 +34,6 @@ export type SlackSessionLifecycle =
   | "recovery"
   | "closed";
 
-/**
- * A push intent or a pull request stage of the session. The database fills
- * these; slackSessionStatus does not read them yet.
- */
-export type SlackStatusActionStage = {
-  kind: "push_intent" | "pull_request";
-  id: string;
-  state: string;
-};
-
 /** One session's state, as `slackSessionStatus` reads it. */
 export type SlackSessionStatusMaterial = {
   lifecycle: SlackSessionLifecycle;
@@ -53,7 +43,6 @@ export type SlackSessionStatusMaterial = {
   runningTurn: boolean;
   /** A queued turn, platform continuation and follow-up turns included. */
   queuedTurn: boolean;
-  actionStages: readonly SlackStatusActionStage[];
 };
 
 /**
@@ -260,7 +249,6 @@ export function slackStatusMaterial(
     answerableRequest: facts.answerableRequest,
     runningTurn: facts.runningTurn,
     queuedTurn: facts.queuedTurn,
-    actionStages: facts.actionStages,
   };
 }
 

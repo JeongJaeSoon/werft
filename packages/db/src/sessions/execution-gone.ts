@@ -405,7 +405,6 @@ type LostTurnsInput = {
   sessionId: string;
   now: Date;
   controlResults: ControlResultEvent[];
-  settlePushIntents: (turnRowId: number) => Promise<unknown>;
 };
 
 /**
@@ -541,8 +540,7 @@ export function logCutTurnsPassedOver(
  * as `end` says, and the session goes on from its last checkpoint. Only a
  * turn that left no trace of reaching outside runs again by itself
  * (retryCutTurn); what any other did after that checkpoint is for a person
- * to check. `settlePushIntents` is the action domain's settlement of each
- * turn's push intents, run in its place in this order.
+ * to check.
  */
 export async function endLostWorkerTurns(
   tx: Database,
@@ -574,8 +572,6 @@ export async function endLostWorkerTurns(
         at: now,
       })),
     );
-    // The turn left no state to push.
-    await input.settlePushIntents(turn.id);
   }
   if (lostTurns.length > 0) {
     // A terminal head would block delivery of what is queued behind it.

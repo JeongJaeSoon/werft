@@ -51,7 +51,7 @@ test("query keys", () => {
     sessionTurns: keys.sessionTurns("id-1"),
     sessionCheckpoints: keys.sessionCheckpoints("id-1"),
     sessionEgressDenials: keys.sessionEgressDenials("id-1"),
-    sessionGithubWork: keys.sessionGithubWork("id-1"),
+    sessionPushes: keys.sessionPushes("id-1"),
     waitingSessionsBy: keys.waitingSessionsBy("shared"),
     usageAgentCosts: keys.usageAgentCosts(["id-2", "id-1"]),
   }).toMatchSnapshot();
@@ -447,18 +447,10 @@ for (const [list, path, query] of [
   });
 }
 
-// A push is asked for after its turn ended and no event says so, so the list
-// is read often even while nothing is open.
-test("sessionGithubWorkQuery reads every 10 s while a push waits and every 15 s otherwise", () => {
+// A turn pushes with no event that says so.
+test("sessionPushesQuery is read again every 15 s", () => {
   const { client } = recordingClient();
-  const interval = queries.sessionGithubWorkQuery(client, "s-1")
-    .refetchInterval as unknown as (query: {
-    state: { data: unknown };
-  }) => number;
-  const request = (state: string) => ({ state, pr_state: null });
-  const at = (data: unknown) => interval({ state: { data } });
-  expect(at({ items: [request("requested")], intents: [] })).toBe(10_000);
-  expect(at({ items: [request("pushed")], intents: [] })).toBe(15_000);
-  expect(at({ items: [], intents: [] })).toBe(15_000);
-  expect(at(undefined)).toBe(15_000);
+  expect(queries.sessionPushesQuery(client, "s-1").refetchInterval).toBe(
+    15_000,
+  );
 });

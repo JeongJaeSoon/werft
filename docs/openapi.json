@@ -31,8 +31,8 @@
       "description": "List and answer pending permission and question requests."
     },
     {
-      "name": "Push requests",
-      "description": "Ask for a session's result to be pushed to its `agent/<session-id>` branch, and read where that push stands."
+      "name": "Pushes & pull requests",
+      "description": "Read what a session pushed to GitHub, and open, change and comment on the pull requests of its branches."
     },
     {
       "name": "GitHub work",
@@ -122,7 +122,7 @@
         "Events",
         "Pending requests",
         "Session control",
-        "Push requests",
+        "Pushes & pull requests",
         "GitHub work"
       ]
     },
@@ -3811,7 +3811,7 @@
           }
         ]
       },
-      "CreatePushRequestRequest": {
+      "OpenPullRequestRequest": {
         "type": "object",
         "properties": {
           "repository_id": {
@@ -3819,21 +3819,11 @@
             "minLength": 1,
             "maxLength": 128
           },
-          "branch": {
+          "head": {
             "type": "string",
-            "pattern": "^[a-z0-9][a-z0-9-]{0,39}$"
+            "minLength": 1,
+            "maxLength": 255
           },
-          "checkpoint_revision": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 2147483647
-          }
-        },
-        "additionalProperties": false
-      },
-      "OpenPullRequestRequest": {
-        "type": "object",
-        "properties": {
           "title": {
             "type": "string",
             "minLength": 1,
@@ -3900,14 +3890,85 @@
             "maxLength": 255
           }
         },
+        "required": [
+          "head"
+        ],
         "additionalProperties": false
       },
-      "OpenPullRequestQuery": {
+      "UpdatePullRequestRequest": {
         "type": "object",
         "properties": {
-          "schedule": {
+          "repository_id": {
             "type": "string",
-            "const": "true"
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 8000
+          },
+          "changes": {
+            "maxItems": 50,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1000
+            }
+          },
+          "rationale": {
+            "type": "string",
+            "maxLength": 8000
+          },
+          "testing": {
+            "type": "string",
+            "maxLength": 8000
+          },
+          "notes": {
+            "type": "string",
+            "maxLength": 8000
+          },
+          "related": {
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "number": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "repository_id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                },
+                "closes": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "number"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "body": {
+            "type": "string",
+            "maxLength": 60000
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "open",
+              "closed"
+            ]
           }
         },
         "additionalProperties": false
@@ -3915,6 +3976,11 @@
       "CommentPullRequestRequest": {
         "type": "object",
         "properties": {
+          "repository_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
           "body": {
             "type": "string",
             "minLength": 1,
@@ -15802,12 +15868,12 @@
                                 "action.tool.searchContents",
                                 "action.tool.readWebPage",
                                 "action.tool.searchWeb",
-                                "action.tool.requestPush",
                                 "action.tool.openPullRequest",
                                 "action.tool.updatePullRequest",
                                 "action.tool.commentPullRequest",
                                 "action.tool.closePullRequest",
                                 "action.tool.reopenPullRequest",
+                                "action.tool.mergePullRequest",
                                 "action.tool.attachRepository",
                                 "action.tool.useTool",
                                 "action.tool.useMcpTool"
@@ -15850,7 +15916,6 @@
                                 "type": "string",
                                 "enum": [
                                   "change",
-                                  "branch",
                                   "reason"
                                 ]
                               },
@@ -16171,12 +16236,12 @@
                                 "action.tool.searchContents",
                                 "action.tool.readWebPage",
                                 "action.tool.searchWeb",
-                                "action.tool.requestPush",
                                 "action.tool.openPullRequest",
                                 "action.tool.updatePullRequest",
                                 "action.tool.commentPullRequest",
                                 "action.tool.closePullRequest",
                                 "action.tool.reopenPullRequest",
+                                "action.tool.mergePullRequest",
                                 "action.tool.attachRepository",
                                 "action.tool.useTool",
                                 "action.tool.useMcpTool"
@@ -16219,7 +16284,6 @@
                                 "type": "string",
                                 "enum": [
                                   "change",
-                                  "branch",
                                   "reason"
                                 ]
                               },
@@ -16572,12 +16636,12 @@
                                     "action.tool.searchContents",
                                     "action.tool.readWebPage",
                                     "action.tool.searchWeb",
-                                    "action.tool.requestPush",
                                     "action.tool.openPullRequest",
                                     "action.tool.updatePullRequest",
                                     "action.tool.commentPullRequest",
                                     "action.tool.closePullRequest",
                                     "action.tool.reopenPullRequest",
+                                    "action.tool.mergePullRequest",
                                     "action.tool.attachRepository",
                                     "action.tool.useTool",
                                     "action.tool.useMcpTool"
@@ -16620,7 +16684,6 @@
                                     "type": "string",
                                     "enum": [
                                       "change",
-                                      "branch",
                                       "reason"
                                     ]
                                   },
@@ -16895,6 +16958,12 @@
                     {
                       "type": "null"
                     }
+                  ]
+                },
+                "commit_sha": {
+                  "type": [
+                    "string",
+                    "null"
                   ]
                 },
                 "stopped_at": {
@@ -19604,390 +19673,10 @@
         ],
         "additionalProperties": false
       },
-      "PushRequest": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-          },
-          "session_id": {
-            "type": "string",
-            "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-          },
-          "repository_id": {
-            "type": "string",
-            "minLength": 1
-          },
-          "checkpoint_revision": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 2147483647
-          },
-          "git_commit": {
-            "type": "string",
-            "pattern": "^[0-9a-f]{40}$"
-          },
-          "target_branch": {
-            "type": "string",
-            "minLength": 1
-          },
-          "state": {
-            "type": "string",
-            "enum": [
-              "requested",
-              "approved",
-              "rejected",
-              "pushing",
-              "pushed",
-              "failed"
-            ]
-          },
-          "requested_by": {
-            "type": "object",
-            "properties": {
-              "principal": {
-                "type": "object",
-                "properties": {
-                  "kind": {
-                    "type": "string",
-                    "enum": [
-                      "api_key",
-                      "user",
-                      "installation"
-                    ]
-                  },
-                  "id": {
-                    "type": "string",
-                    "minLength": 1
-                  }
-                },
-                "required": [
-                  "kind",
-                  "id"
-                ],
-                "additionalProperties": false
-              },
-              "actor_user_id": {
-                "anyOf": [
-                  {
-                    "type": "string",
-                    "format": "uuid",
-                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "agent_id": {
-                "anyOf": [
-                  {
-                    "type": "string",
-                    "format": "uuid",
-                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              }
-            },
-            "required": [
-              "principal",
-              "actor_user_id",
-              "agent_id"
-            ],
-            "additionalProperties": false
-          },
-          "requested_at": {
-            "type": "string",
-            "format": "date-time",
-            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
-          },
-          "resolved_by": {
-            "anyOf": [
-              {
-                "anyOf": [
-                  {
-                    "type": "object",
-                    "properties": {
-                      "principal": {
-                        "type": "object",
-                        "properties": {
-                          "kind": {
-                            "type": "string",
-                            "enum": [
-                              "api_key",
-                              "user",
-                              "installation"
-                            ]
-                          },
-                          "id": {
-                            "type": "string",
-                            "minLength": 1
-                          }
-                        },
-                        "required": [
-                          "kind",
-                          "id"
-                        ],
-                        "additionalProperties": false
-                      },
-                      "actor_user_id": {
-                        "anyOf": [
-                          {
-                            "type": "string",
-                            "format": "uuid",
-                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
-                      },
-                      "agent_id": {
-                        "anyOf": [
-                          {
-                            "type": "string",
-                            "format": "uuid",
-                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
-                      }
-                    },
-                    "required": [
-                      "principal",
-                      "actor_user_id",
-                      "agent_id"
-                    ],
-                    "additionalProperties": false
-                  },
-                  {
-                    "type": "object",
-                    "properties": {
-                      "kind": {
-                        "type": "string",
-                        "const": "policy"
-                      },
-                      "agent_release_id": {
-                        "anyOf": [
-                          {
-                            "type": "string",
-                            "minLength": 1,
-                            "maxLength": 128
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
-                      },
-                      "policy_source": {
-                        "type": "string",
-                        "enum": [
-                          "release",
-                          "agent"
-                        ]
-                      },
-                      "agent_settings_revision": {
-                        "anyOf": [
-                          {
-                            "type": "integer",
-                            "minimum": -9007199254740991,
-                            "maximum": 9007199254740991
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
-                      }
-                    },
-                    "required": [
-                      "kind",
-                      "agent_release_id"
-                    ],
-                    "additionalProperties": false
-                  }
-                ]
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "resolved_at": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date-time",
-                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "resolution_reason": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "request_receipt_id": {
-            "type": "string",
-            "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-          },
-          "resolution_receipt_id": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "uuid",
-                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "finished_at": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date-time",
-                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "push_receipt_id": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "uuid",
-                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "origin": {
-            "default": "direct",
-            "type": "string",
-            "enum": [
-              "direct",
-              "intent"
-            ]
-          },
-          "flow": {
-            "default": "legacy",
-            "type": "string",
-            "enum": [
-              "legacy",
-              "actions"
-            ]
-          },
-          "push_error": {
-            "default": null,
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "pr_state": {
-            "default": null,
-            "anyOf": [
-              {
-                "type": "string",
-                "enum": [
-                  "due",
-                  "opening",
-                  "opened",
-                  "closed_unrecorded",
-                  "uncertain",
-                  "failed",
-                  "cancelled"
-                ]
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "pr_error": {
-            "default": null,
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "pr_number": {
-            "default": null,
-            "anyOf": [
-              {
-                "type": "integer",
-                "exclusiveMinimum": 0,
-                "maximum": 9007199254740991
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "pr_url": {
-            "default": null,
-            "type": [
-              "string",
-              "null"
-            ]
-          }
-        },
-        "required": [
-          "id",
-          "session_id",
-          "repository_id",
-          "checkpoint_revision",
-          "git_commit",
-          "target_branch",
-          "state",
-          "requested_by",
-          "requested_at",
-          "resolved_by",
-          "resolved_at",
-          "resolution_reason",
-          "request_receipt_id",
-          "resolution_receipt_id",
-          "finished_at",
-          "push_receipt_id",
-          "origin",
-          "flow",
-          "push_error",
-          "pr_state",
-          "pr_error",
-          "pr_number",
-          "pr_url"
-        ],
-        "additionalProperties": false
-      },
-      "ListPushRequestsResponse": {
+      "ListSessionPushesResponse": {
         "type": "object",
         "properties": {
           "items": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/PushRequest"
-            }
-          },
-          "intents": {
-            "default": [],
             "type": "array",
             "items": {
               "type": "object",
@@ -20002,70 +19691,47 @@
                   "format": "uuid",
                   "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                 },
-                "repository_id": {
-                  "type": "string",
-                  "minLength": 1
-                },
-                "target_branch": {
-                  "type": "string",
-                  "minLength": 1
-                },
-                "status": {
-                  "type": "string",
-                  "enum": [
-                    "deferred",
-                    "pinned",
-                    "requested",
-                    "failed",
-                    "cancelled"
-                  ]
-                },
-                "refusal_code": {
-                  "anyOf": [
-                    {
-                      "type": "string",
-                      "enum": [
-                        "turn_ended_without_checkpoint",
-                        "turn_finalized_without_pin",
-                        "superseded_by_turn",
-                        "session_closed",
-                        "rejected_before",
-                        "request_open",
-                        "github_disabled",
-                        "over_workspace_ceiling",
-                        "repository_not_allowed",
-                        "checkpoint_unavailable",
-                        "source_missing",
-                        "attribution_mismatch",
-                        "uncommitted_changes",
-                        "pinned_source_invalid"
-                      ]
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
-                "push_request_id": {
-                  "anyOf": [
-                    {
-                      "type": "string",
-                      "format": "uuid",
-                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
-                "source_ref": {
-                  "default": null,
+                "turn_id": {
                   "type": [
                     "string",
                     "null"
                   ]
                 },
-                "created_at": {
+                "repository_id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "ref": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "previous_commit": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "commit": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "sent",
+                    "pushed",
+                    "refused"
+                  ]
+                },
+                "reason": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "sent_at": {
                   "type": "string",
                   "format": "date-time",
                   "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
@@ -20074,21 +19740,85 @@
               "required": [
                 "id",
                 "session_id",
+                "turn_id",
                 "repository_id",
-                "target_branch",
-                "status",
-                "refusal_code",
-                "push_request_id",
-                "source_ref",
-                "created_at"
+                "ref",
+                "previous_commit",
+                "commit",
+                "state",
+                "reason",
+                "sent_at"
               ],
               "additionalProperties": false
             }
           }
         },
         "required": [
-          "items",
-          "intents"
+          "items"
+        ],
+        "additionalProperties": false
+      },
+      "ListPullRequestsResponse": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "session_id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "repository_id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "number": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "url": {
+                  "type": "string",
+                  "format": "uri"
+                },
+                "head": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "base": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "created_at": {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                },
+                "receipt_id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                }
+              },
+              "required": [
+                "session_id",
+                "repository_id",
+                "number",
+                "url",
+                "head",
+                "base",
+                "created_at",
+                "receipt_id"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "items"
         ],
         "additionalProperties": false
       },
@@ -20098,11 +19828,6 @@
           "pull_request": {
             "type": "object",
             "properties": {
-              "push_request_id": {
-                "type": "string",
-                "format": "uuid",
-                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-              },
               "session_id": {
                 "type": "string",
                 "format": "uuid",
@@ -20141,7 +19866,6 @@
               }
             },
             "required": [
-              "push_request_id",
               "session_id",
               "repository_id",
               "number",
@@ -20205,62 +19929,12 @@
         ],
         "additionalProperties": false
       },
-      "ScheduledPullRequestResponse": {
-        "type": "object",
-        "properties": {
-          "status": {
-            "type": "string",
-            "const": "scheduled"
-          },
-          "push_request_id": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "uuid",
-                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "push_intent_id": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "uuid",
-                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "receipt_id": {
-            "type": "string",
-            "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-          }
-        },
-        "required": [
-          "status",
-          "push_request_id",
-          "push_intent_id",
-          "receipt_id"
-        ],
-        "additionalProperties": false
-      },
-      "CommentPullRequestResponse": {
+      "UpdatePullRequestResponse": {
         "type": "object",
         "properties": {
           "pull_request": {
             "type": "object",
             "properties": {
-              "push_request_id": {
-                "type": "string",
-                "format": "uuid",
-                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-              },
               "session_id": {
                 "type": "string",
                 "format": "uuid",
@@ -20299,7 +19973,121 @@
               }
             },
             "required": [
-              "push_request_id",
+              "session_id",
+              "repository_id",
+              "number",
+              "url",
+              "head",
+              "base",
+              "created_at",
+              "receipt_id"
+            ],
+            "additionalProperties": false
+          },
+          "body_source": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "repository",
+                      "agent",
+                      "platform"
+                    ]
+                  },
+                  "path": {
+                    "type": "string"
+                  },
+                  "skipped": {
+                    "type": "string"
+                  },
+                  "related_dropped": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "kind"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "open",
+              "closed"
+            ]
+          },
+          "changed": {
+            "type": "boolean"
+          },
+          "receipt_id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          }
+        },
+        "required": [
+          "pull_request",
+          "body_source",
+          "state",
+          "changed",
+          "receipt_id"
+        ],
+        "additionalProperties": false
+      },
+      "CommentPullRequestResponse": {
+        "type": "object",
+        "properties": {
+          "pull_request": {
+            "type": "object",
+            "properties": {
+              "session_id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "repository_id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "number": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "url": {
+                "type": "string",
+                "format": "uri"
+              },
+              "head": {
+                "type": "string",
+                "minLength": 1
+              },
+              "base": {
+                "type": "string",
+                "minLength": 1
+              },
+              "created_at": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              "receipt_id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              }
+            },
+            "required": [
               "session_id",
               "repository_id",
               "number",
@@ -20324,7 +20112,10 @@
                 "format": "uri"
               },
               "marker": {
-                "type": "string"
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "created": {
                 "type": "boolean"
@@ -70725,6 +70516,12 @@
                                 }
                               ]
                             },
+                            "commit_sha": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
                             "branch": {
                               "type": [
                                 "string",
@@ -71133,6 +70930,12 @@
                       {
                         "type": "null"
                       }
+                    ]
+                  },
+                  "commit_sha": {
+                    "type": [
+                      "string",
+                      "null"
                     ]
                   },
                   "branch": {
@@ -117078,24 +116881,24 @@
         }
       }
     },
-    "/v1/sessions/{id}/push-requests": {
-      "post": {
-        "operationId": "createPushRequest",
+    "/v1/sessions/{id}/pushes": {
+      "get": {
+        "operationId": "listSessionPushes",
         "tags": [
-          "Push requests"
+          "Pushes & pull requests"
         ],
-        "summary": "Ask for the session's latest checkpoint to be pushed",
-        "description": "Pins the session's latest committed checkpoint: its `checkpoint_revision`, the `git_commit` its verified manifest names, the repository and the target branch. The commit cannot be chosen. `checkpoint_revision` (default: the latest committed one) may name the revision you looked at; it is refused as `checkpoint_moved` once a newer one has been saved. Work the session did after that revision may not be in it. `repository_id` (default: the session's own) may name another catalog repository the session's agent settings list in `github.repositories` and the workspace ceiling allows; the session's workspace has it as a git remote of that name. `branch` (default: none) makes the target `agent/<session-id>-<branch>` instead of `agent/<session-id>`, so one session can push to several branches, each its own pull request. The session's push policy decides at once: a push it allows is created `approved` (its `resolved_by` is the policy) and the platform pushes it within seconds; one it refuses is 403 `repository_not_allowed`. No person approves a push. The push itself is the platform's, never the worker's.\n\nA session has at most one open request (`requested`, `approved` or `pushing`) per repository and branch; there is no limit on how many it makes. Every attempt, refused ones included, leaves a `request_push` receipt naming the repository and branch; a refusal's `error.details.receipt_id` names it. A replayed Idempotency-Key answers the request it created.\n\n**Scope:** `sessions:write` (API key or cookie session). **Idempotency-Key:** required.",
-        "x-scope": "sessions:write",
+        "summary": "List what the session pushed",
+        "description": "Every branch and tag the session's own `git push` sent to GitHub, newest first, at most 200. A row is written before the send. `state` is `sent` until the end is known, and stays so when nobody learned it: the ref on GitHub says it then. It becomes `pushed`, or `refused` with GitHub's reason in `reason`. A push refused before it was sent has no row; its `push` receipt says why.\n\nA push an earlier version had taken to send later is here too, under the id it had, with `turn_id` null. An update ends the ones still waiting: `refused` with `reason` `server_updated` was not sent; `pushed` with `pull_request_not_opened` is on GitHub without its pull request; `pushed` with `pull_request_unknown` is on GitHub, and nobody learned whether its pull request is open.\n\n**Scope:** `sessions:read` (API key or cookie session).",
+        "x-scope": "sessions:read",
         "security": [
           {
             "bearerApiKey": [
-              "sessions:write"
+              "sessions:read"
             ]
           },
           {
             "cookieSession": [
-              "sessions:write"
+              "sessions:read"
             ]
           }
         ],
@@ -117110,48 +116913,11 @@
               "format": "uuid",
               "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
             }
-          },
-          {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "required": true,
-            "description": "Required, 1–255 characters; a UUID per user intent works. A retry with the same key and the same body returns the original response and runs the command once; the same key with a different body answers `409 IDEMPOTENCY_CONFLICT`. A missing or invalid key answers `400 BAD_REQUEST`, after the body is read.",
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 255
-            }
-          },
-          {
-            "name": "X-Requested-With",
-            "in": "header",
-            "required": false,
-            "description": "Required with a cookie session: the literal `werft-web`.",
-            "schema": {
-              "type": "string",
-              "enum": [
-                "werft-web"
-              ]
-            }
           }
         ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "example": {
-                "repository_id": "docs",
-                "branch": "fix-typo"
-              },
-              "schema": {
-                "$ref": "#/components/schemas/CreatePushRequestRequest"
-              }
-            }
-          }
-        },
         "responses": {
-          "201": {
-            "description": "The request, pinned and approved by the push policy.",
+          "200": {
+            "description": "The session's pushes.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -117160,67 +116926,23 @@
             "content": {
               "application/json": {
                 "example": {
-                  "id": "5b9e2c17-4f3a-4d6e-8a1b-7c0d9e2f3a41",
-                  "session_id": "0f8b6a52-3d1e-4c7a-9b2f-5e6d7c8a9b01",
-                  "repository_id": "sample-app",
-                  "checkpoint_revision": 3,
-                  "git_commit": "4f2a9c1e7b3d5a8f0c6e2b9d1a4f7c3e5b8d0a2c",
-                  "target_branch": "agent/0f8b6a52-3d1e-4c7a-9b2f-5e6d7c8a9b01",
-                  "state": "requested",
-                  "requested_by": {
-                    "principal": {
-                      "kind": "user",
-                      "id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35"
-                    },
-                    "actor_user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
-                    "agent_id": null
-                  },
-                  "requested_at": "2026-10-11T08:30:00Z",
-                  "resolved_by": null,
-                  "resolved_at": null,
-                  "resolution_reason": null,
-                  "request_receipt_id": "c4a1e9d2-7b3f-4e8a-a6c5-1d2e3f4a5b6c",
-                  "resolution_receipt_id": null,
-                  "finished_at": null,
-                  "push_receipt_id": null
-                },
-                "schema": {
-                  "$ref": "#/components/schemas/PushRequest"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "- `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema; the `Idempotency-Key` header is missing, empty or longer than 255 characters. Fix the request before retrying.",
-            "headers": {
-              "X-Request-Id": {
-                "$ref": "#/components/headers/RequestId"
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "allOf": [
+                  "items": [
                     {
-                      "$ref": "#/components/schemas/ApiErrorResponse"
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "error": {
-                          "type": "object",
-                          "properties": {
-                            "code": {
-                              "type": "string",
-                              "enum": [
-                                "BAD_REQUEST"
-                              ]
-                            }
-                          }
-                        }
-                      }
+                      "id": "5b9e2c17-4f3a-4d6e-8a1b-7c0d9e2f3a41",
+                      "session_id": "0f8b6a52-3d1e-4c7a-9b2f-5e6d7c8a9b01",
+                      "turn_id": "1",
+                      "repository_id": "sample-app",
+                      "ref": "refs/heads/add-retry-to-sync",
+                      "previous_commit": null,
+                      "commit": "4f2a9c1e7b3d5a8f0c6e2b9d1a4f7c3e5b8d0a2c",
+                      "state": "pushed",
+                      "reason": null,
+                      "sent_at": "2026-10-11T08:30:00Z"
                     }
                   ]
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ListSessionPushesResponse"
                 }
               }
             }
@@ -117261,7 +116983,7 @@
             }
           },
           "403": {
-            "description": "- `FORBIDDEN`: CSRF: a cookie-authenticated request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`); API-key requests never need the header. Scope: the credential does not hold `sessions:write`, checked before the body or the resource is read. Also with `details.refusal: repository_not_allowed` when `repository_id` names a repository the session's agent settings do not list, the workspace ceiling does not allow, or its agent has GitHub off, or when the agent's push policy is `deny` (a retired push approval switch or `ask` saved before reads as `deny`). With `reason_code: member_approval_only` when a guest, or someone who can't be confirmed as a member, asks for it in a session that counts as a member's work, signed in or with a personal key.",
+            "description": "- `FORBIDDEN`: Scope: the credential does not hold `sessions:read`, checked before the body or the resource is read.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -117330,8 +117052,116 @@
               }
             }
           },
-          "408": {
-            "description": "- `REQUEST_TIMEOUT`: The request body did not arrive in full within 15 seconds. The connection is closed; resend the request (with the same `Idempotency-Key`).",
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "description": "- `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BACKEND_UNAVAILABLE"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/sessions/{id}/pull-requests": {
+      "get": {
+        "operationId": "listPullRequests",
+        "tags": [
+          "Pushes & pull requests"
+        ],
+        "summary": "List the session's pull requests",
+        "description": "The pull requests the session opened or took over, newest first, as they were recorded. `GET /v1/sessions/{id}/outcomes` says which are merged or closed.\n\n**Scope:** `sessions:read` (API key or cookie session).",
+        "x-scope": "sessions:read",
+        "security": [
+          {
+            "bearerApiKey": [
+              "sessions:read"
+            ]
+          },
+          {
+            "cookieSession": [
+              "sessions:read"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The session's id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The session's pull requests.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "example": {
+                  "items": [
+                    {
+                      "session_id": "0f8b6a52-3d1e-4c7a-9b2f-5e6d7c8a9b01",
+                      "repository_id": "sample-app",
+                      "number": 42,
+                      "url": "https://github.com/acme/sample-app/pull/42",
+                      "head": "add-retry-to-sync",
+                      "base": "main",
+                      "created_at": "2026-10-11T08:40:00Z",
+                      "receipt_id": "a7b8c9d0-e1f2-4a3b-8c4d-5e6f7a8b9c0d"
+                    }
+                  ]
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ListPullRequestsResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "- `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -117353,7 +117183,7 @@
                             "code": {
                               "type": "string",
                               "enum": [
-                                "REQUEST_TIMEOUT"
+                                "UNAUTHORIZED"
                               ]
                             }
                           }
@@ -117365,8 +117195,8 @@
               }
             }
           },
-          "409": {
-            "description": "- `IDEMPOTENCY_CONFLICT`: This `Idempotency-Key` was already used for this operation and resource with a different body. Use a new key for a new intent.\n- `PUSH_SOURCE_MISSING`: The session has no repository, or no committed checkpoint, to push.\n- `PUSH_REQUEST_OPEN`: The session already has an open push request (`requested`, `approved` or `pushing`) to the same repository and branch; the refusal receipt's `result.push_request_id` names it. Here: the session already has an open request (`requested`, `approved`, `pushing`) to this repository and branch, or an earlier request's pull request stage there is still `due` or `opening`; requests to other branches or repositories are not held back.\n- `CHECKPOINT_UNAVAILABLE`: The session has no committed checkpoint that can serve this request. Here: the latest checkpoint's manifest did not verify; a push never falls back to an older one.\n- `CHECKPOINT_MOVED`: The commit or checkpoint named no longer matches what the push request pinned. Here: the session checkpointed again while the request was being pinned; send it again.",
+          "403": {
+            "description": "- `FORBIDDEN`: Scope: the credential does not hold `sessions:read`, checked before the body or the resource is read.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -117388,11 +117218,7 @@
                             "code": {
                               "type": "string",
                               "enum": [
-                                "IDEMPOTENCY_CONFLICT",
-                                "PUSH_SOURCE_MISSING",
-                                "PUSH_REQUEST_OPEN",
-                                "CHECKPOINT_UNAVAILABLE",
-                                "CHECKPOINT_MOVED"
+                                "FORBIDDEN"
                               ]
                             }
                           }
@@ -117404,8 +117230,8 @@
               }
             }
           },
-          "413": {
-            "description": "- `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB.",
+          "404": {
+            "description": "- `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -117427,7 +117253,7 @@
                             "code": {
                               "type": "string",
                               "enum": [
-                                "PAYLOAD_TOO_LARGE"
+                                "NOT_FOUND"
                               ]
                             }
                           }
@@ -117482,476 +117308,13 @@
           }
         }
       },
-      "get": {
-        "operationId": "listPushRequests",
-        "tags": [
-          "Push requests"
-        ],
-        "summary": "List the session's push requests",
-        "description": "Every push request of the session, newest first, with its state and who requested and resolved it. An `agent_id` or `agent_release_id` of an agent the caller is not told of is null.\n\n**Scope:** `sessions:read` (API key or cookie session).",
-        "x-scope": "sessions:read",
-        "security": [
-          {
-            "bearerApiKey": [
-              "sessions:read"
-            ]
-          },
-          {
-            "cookieSession": [
-              "sessions:read"
-            ]
-          }
-        ],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "description": "The session's id.",
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The session's push requests.",
-            "headers": {
-              "X-Request-Id": {
-                "$ref": "#/components/headers/RequestId"
-              }
-            },
-            "content": {
-              "application/json": {
-                "example": {
-                  "items": [
-                    {
-                      "id": "5b9e2c17-4f3a-4d6e-8a1b-7c0d9e2f3a41",
-                      "session_id": "0f8b6a52-3d1e-4c7a-9b2f-5e6d7c8a9b01",
-                      "repository_id": "sample-app",
-                      "checkpoint_revision": 3,
-                      "git_commit": "4f2a9c1e7b3d5a8f0c6e2b9d1a4f7c3e5b8d0a2c",
-                      "target_branch": "agent/0f8b6a52-3d1e-4c7a-9b2f-5e6d7c8a9b01",
-                      "state": "requested",
-                      "requested_by": {
-                        "principal": {
-                          "kind": "user",
-                          "id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35"
-                        },
-                        "actor_user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
-                        "agent_id": null
-                      },
-                      "requested_at": "2026-10-11T08:30:00Z",
-                      "resolved_by": null,
-                      "resolved_at": null,
-                      "resolution_reason": null,
-                      "request_receipt_id": "c4a1e9d2-7b3f-4e8a-a6c5-1d2e3f4a5b6c",
-                      "resolution_receipt_id": null,
-                      "finished_at": null,
-                      "push_receipt_id": null
-                    }
-                  ]
-                },
-                "schema": {
-                  "$ref": "#/components/schemas/ListPushRequestsResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "- `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie.",
-            "headers": {
-              "X-Request-Id": {
-                "$ref": "#/components/headers/RequestId"
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "allOf": [
-                    {
-                      "$ref": "#/components/schemas/ApiErrorResponse"
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "error": {
-                          "type": "object",
-                          "properties": {
-                            "code": {
-                              "type": "string",
-                              "enum": [
-                                "UNAUTHORIZED"
-                              ]
-                            }
-                          }
-                        }
-                      }
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "- `FORBIDDEN`: Scope: the credential does not hold `sessions:read`, checked before the body or the resource is read.",
-            "headers": {
-              "X-Request-Id": {
-                "$ref": "#/components/headers/RequestId"
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "allOf": [
-                    {
-                      "$ref": "#/components/schemas/ApiErrorResponse"
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "error": {
-                          "type": "object",
-                          "properties": {
-                            "code": {
-                              "type": "string",
-                              "enum": [
-                                "FORBIDDEN"
-                              ]
-                            }
-                          }
-                        }
-                      }
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "- `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists.",
-            "headers": {
-              "X-Request-Id": {
-                "$ref": "#/components/headers/RequestId"
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "allOf": [
-                    {
-                      "$ref": "#/components/schemas/ApiErrorResponse"
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "error": {
-                          "type": "object",
-                          "properties": {
-                            "code": {
-                              "type": "string",
-                              "enum": [
-                                "NOT_FOUND"
-                              ]
-                            }
-                          }
-                        }
-                      }
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "500": {
-            "$ref": "#/components/responses/InternalError"
-          },
-          "503": {
-            "description": "- `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`.",
-            "headers": {
-              "X-Request-Id": {
-                "$ref": "#/components/headers/RequestId"
-              },
-              "Retry-After": {
-                "$ref": "#/components/headers/RetryAfter"
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "allOf": [
-                    {
-                      "$ref": "#/components/schemas/ApiErrorResponse"
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "error": {
-                          "type": "object",
-                          "properties": {
-                            "code": {
-                              "type": "string",
-                              "enum": [
-                                "BACKEND_UNAVAILABLE"
-                              ]
-                            }
-                          }
-                        }
-                      }
-                    }
-                  ]
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/sessions/{id}/push-requests/{push_request_id}": {
-      "get": {
-        "operationId": "getPushRequest",
-        "tags": [
-          "Push requests"
-        ],
-        "summary": "Read one push request",
-        "description": "One push request: what it pinned, its state (`approved`, then `pushing`, `pushed` or `failed` once the platform pushes it; `rejected` when it ended unpushed), and who resolved it (`resolved_by`). `requested` and a person in `resolved_by` appear only on requests from before push approval was retired: a `requested` one is closed as `rejected` (`resolution_reason: push_approval_removed`), and an approved one the session's push policy no longer allows ends `rejected` (`repository_not_allowed`) before it is pushed, each with a `resolve_push` receipt.\n\nThe API pushes an approved request within seconds: exactly the pinned commit, to `refs/heads/agent/<session-id>` on the repository the request pinned, never by force. It refuses, as `failed`, when the catalog entry for the repository changed after the request, the target is the repository's default branch, or the remote branch holds a commit the pinned one does not build on. `finished_at` and `push_receipt_id` are set once it ends; that `push` receipt (`GET /v1/receipts/{receipt_id}`) names the remote, the ref, the commit it replaced, the approver, and on failure the `refusal`.\n\n**Scope:** `sessions:read` (API key or cookie session).",
-        "x-scope": "sessions:read",
-        "security": [
-          {
-            "bearerApiKey": [
-              "sessions:read"
-            ]
-          },
-          {
-            "cookieSession": [
-              "sessions:read"
-            ]
-          }
-        ],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "description": "The session's id.",
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-            }
-          },
-          {
-            "name": "push_request_id",
-            "in": "path",
-            "required": true,
-            "description": "The push request's id.",
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The push request as it stands now.",
-            "headers": {
-              "X-Request-Id": {
-                "$ref": "#/components/headers/RequestId"
-              }
-            },
-            "content": {
-              "application/json": {
-                "example": {
-                  "id": "5b9e2c17-4f3a-4d6e-8a1b-7c0d9e2f3a41",
-                  "session_id": "0f8b6a52-3d1e-4c7a-9b2f-5e6d7c8a9b01",
-                  "repository_id": "sample-app",
-                  "checkpoint_revision": 3,
-                  "git_commit": "4f2a9c1e7b3d5a8f0c6e2b9d1a4f7c3e5b8d0a2c",
-                  "target_branch": "agent/0f8b6a52-3d1e-4c7a-9b2f-5e6d7c8a9b01",
-                  "state": "requested",
-                  "requested_by": {
-                    "principal": {
-                      "kind": "user",
-                      "id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35"
-                    },
-                    "actor_user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
-                    "agent_id": null
-                  },
-                  "requested_at": "2026-10-11T08:30:00Z",
-                  "resolved_by": null,
-                  "resolved_at": null,
-                  "resolution_reason": null,
-                  "request_receipt_id": "c4a1e9d2-7b3f-4e8a-a6c5-1d2e3f4a5b6c",
-                  "resolution_receipt_id": null,
-                  "finished_at": null,
-                  "push_receipt_id": null
-                },
-                "schema": {
-                  "$ref": "#/components/schemas/PushRequest"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "- `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie.",
-            "headers": {
-              "X-Request-Id": {
-                "$ref": "#/components/headers/RequestId"
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "allOf": [
-                    {
-                      "$ref": "#/components/schemas/ApiErrorResponse"
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "error": {
-                          "type": "object",
-                          "properties": {
-                            "code": {
-                              "type": "string",
-                              "enum": [
-                                "UNAUTHORIZED"
-                              ]
-                            }
-                          }
-                        }
-                      }
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "- `FORBIDDEN`: Scope: the credential does not hold `sessions:read`, checked before the body or the resource is read.",
-            "headers": {
-              "X-Request-Id": {
-                "$ref": "#/components/headers/RequestId"
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "allOf": [
-                    {
-                      "$ref": "#/components/schemas/ApiErrorResponse"
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "error": {
-                          "type": "object",
-                          "properties": {
-                            "code": {
-                              "type": "string",
-                              "enum": [
-                                "FORBIDDEN"
-                              ]
-                            }
-                          }
-                        }
-                      }
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "- `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists.",
-            "headers": {
-              "X-Request-Id": {
-                "$ref": "#/components/headers/RequestId"
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "allOf": [
-                    {
-                      "$ref": "#/components/schemas/ApiErrorResponse"
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "error": {
-                          "type": "object",
-                          "properties": {
-                            "code": {
-                              "type": "string",
-                              "enum": [
-                                "NOT_FOUND"
-                              ]
-                            }
-                          }
-                        }
-                      }
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "500": {
-            "$ref": "#/components/responses/InternalError"
-          },
-          "503": {
-            "description": "- `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`.",
-            "headers": {
-              "X-Request-Id": {
-                "$ref": "#/components/headers/RequestId"
-              },
-              "Retry-After": {
-                "$ref": "#/components/headers/RetryAfter"
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "allOf": [
-                    {
-                      "$ref": "#/components/schemas/ApiErrorResponse"
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "error": {
-                          "type": "object",
-                          "properties": {
-                            "code": {
-                              "type": "string",
-                              "enum": [
-                                "BACKEND_UNAVAILABLE"
-                              ]
-                            }
-                          }
-                        }
-                      }
-                    }
-                  ]
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/sessions/{id}/push-requests/{push_request_id}/pull-request": {
       "post": {
         "operationId": "openPullRequest",
         "tags": [
-          "Push requests"
+          "Pushes & pull requests"
         ],
-        "summary": "Open a pull request from a pushed request",
-        "description": "Opens a pull request on the request's repository's forge (GitHub or GHES) from the request's branch (`agent/<session-id>` or `agent/<session-id>-<branch>`) into `base`, or into that catalog entry's `branch` when the call names none. A `base` the repository does not have is refused with `NOT_FOUND` and `refusal: base_not_found`; the pull request is not opened into another branch in its place. Only a `pushed` request opens one (without `?schedule=true`; a request that is not pushed yet is refused with `PUSH_NOT_PUSHED`, as before; with `?schedule=true` the call is held until the push finishes for a push request made with the agent action flows on, and refused with `PUSH_NOT_PUSHED` for one made with them off (the legacy flow), and `PUSH_REQUEST_RESOLVED` answers a request a later one superseded), and only while the catalog entry is still the one the request pinned. The platform calls GitHub with its own credential: an installation token of the catalog's GitHub App, scoped to this repository with `contents: read` and `pull_requests: write`.\n\nThe content is the structured fields `summary`, `changes`, `rationale`, `testing`, `notes` and `related`, or the legacy `body` text, never both. The platform lays the fields out on the repository's pull request template when its default branch has one (`.github/`, the repository root or `docs/`, a `pull_request_template.md` or the one file of a `PULL_REQUEST_TEMPLATE/` directory; read at the default branch's commit as it is when the request is handled, never from the pull request's own branch), under the template's headings or at its `<!-- werft:slot summary -->` lines, keeping the template's own text, comments and checkboxes; otherwise on its default template, a heading per field that has content, in English. A template that is over 16 KiB, not a plain UTF-8 file, ambiguous (several in a directory), unreadable, or written with HTML, tables, reference definitions or comments that share a row with text is passed over for the default template, and the pull request still opens; `body_source.kind` is `repository` with the template's `path`, or `platform` with `skipped` saying why, and the receipt's `template` records the commit, path and blob read. The template's own mentions, closing keywords and references are broken like the fields', a secret-shaped value is replaced like theirs, and it cannot pass for the platform's tail. On either layout, `related` items become `Closes #N` (an issue of the pull request's own repository, when `closes` is true) or `Refs owner/repo#N`, written by the platform from the catalog, and an item whose `repository_id` the session's catalog does not have is left out (`body_source.related_dropped` counts them). A legacy `body` is used as written. `body_source` says which one the platform wrote, and is null when the pull request was already open and its body was left alone.\n\n`title` (default `Agent session <session-id>`) and the text are cleaned before GitHub sees them: `@` mentions, cross-repository references (`owner/repo#N`), closing keywords (`Closes #N` and the like) and HTML comments are broken with a zero-width space, a secret-shaped value (a private key block whole) is replaced by `[REDACTED]`, an engine's own signature line (Claude Code's `Generated with` link) is removed, and the body is cut to GitHub's limit, the last fields first. The body ends with a line naming the session and the commit. This call never approves, merges or asks for reviews. A session's agent merges the pull request of its own push request with the built-in `github` MCP server's `merge_pull_request`, only while the workspace allows it.\n\nSafe to retry: a request opens at most one pull request. When one is already recorded, or GitHub already has an open one for the branch on the pushed commit, it is answered with `created: false` (200). An open one into another branch than the `base` of the call is left as it is: `REVISION_CONFLICT` with `refusal: base_differs` and its `number`, `url` and `base`. An open one on another commit is not adopted: `PUSH_REQUEST_RESOLVED` with `refusal: head_moved` (`expected_sha`, `actual_sha`), or `BACKEND_UNAVAILABLE` when GitHub only lags behind the push. A pull request this call created on a moved head ends the stage for good: later calls answer the same `head_moved` without asking GitHub. Every attempt, refused ones included, leaves an `open_pull_request` receipt; `receipt_id` names this one, and a refusal's `error.details.receipt_id` names it.\n\nA verified credential that holds `sessions:approve` opens one, as for a push decision. One that may only submit to the session (an agent's key without `sessions:approve`, or the key that started the session) opens one too, since the request was already pushed. The token is issued through the agent's GitHub settings: with GitHub off for the agent, or the repository outside its agent settings, the call is refused with `GITHUB_REFUSED`. Worker credentials are not accepted on `/v1` (401).\n\n**Scope:** `sessions:approve` (API key or cookie session). **Idempotency-Key:** ignored.",
+        "summary": "Open a pull request from a branch the session pushed",
+        "description": "Opens a pull request on the repository's forge (GitHub or GHES) from the branch `head` into `base`, or into the catalog entry's `branch` when the call names none. `repository_id` (default: the session's own) names the repository. Only a branch this session pushed, and that still holds the commit it pushed, opens one: a branch it never pushed is refused with `PUSH_NOT_PUSHED`, and one that holds another commit now with `REVISION_CONFLICT` and `refusal: head_moved`. A `base` the repository does not have is refused with `NOT_FOUND` and `refusal: base_not_found`; the pull request is not opened into another branch in its place. The platform calls GitHub with its own credential: an installation token of the catalog's GitHub App, scoped to this repository with `contents: read` and `pull_requests: write`.\n\nThe content is the structured fields `summary`, `changes`, `rationale`, `testing`, `notes` and `related`, or the legacy `body` text, never both. The platform lays the fields out on the repository's pull request template when its default branch has one (`.github/`, the repository root or `docs/`, a `pull_request_template.md` or the one file of a `PULL_REQUEST_TEMPLATE/` directory; read at the default branch's commit as it is when the request is handled, never from the pull request's own branch), under the template's headings or at its `<!-- werft:slot summary -->` lines, keeping the template's own text, comments and checkboxes; otherwise on its default template, a heading per field that has content, in English. A template that is over 16 KiB, not a plain UTF-8 file, ambiguous (several in a directory), unreadable, or written with HTML, tables, reference definitions or comments that share a row with text is passed over for the default template, and the pull request still opens; `body_source.kind` is `repository` with the template's `path`, or `platform` with `skipped` saying why, and the receipt's `template` records the commit, path and blob read. The template's own mentions, closing keywords and references are broken like the fields', a secret-shaped value is replaced like theirs, and it cannot pass for the platform's tail. On either layout, `related` items become `Closes #N` (an issue of the pull request's own repository, when `closes` is true) or `Refs owner/repo#N`, written by the platform from the catalog, and an item whose `repository_id` the session's catalog does not have is left out (`body_source.related_dropped` counts them). A legacy `body` is used as written. `body_source` says which one the platform wrote, and is null when the pull request was already open and its body was left alone.\n\n`title` (default `Agent session <session-id>`) and the text are cleaned before GitHub sees them: `@` mentions, cross-repository references (`owner/repo#N`), closing keywords (`Closes #N` and the like) and HTML comments are broken with a zero-width space, a secret-shaped value (a private key block whole) is replaced by `[REDACTED]`, an engine's own signature line (Claude Code's `Generated with` link) is removed, and the body is cut to GitHub's limit, the last fields first. The body ends with a line naming the session and the commit. This call never approves, merges or asks for reviews. A session's agent merges its own pull request with the built-in `github` MCP server's `merge_pull_request`, only while the workspace allows it.\n\nSafe to retry: a branch has at most one open pull request. When GitHub already has an open one for the branch, on the pushed commit, it is answered with `created: false` (200). An open one into another branch than the `base` of the call is left as it is: `REVISION_CONFLICT` with `refusal: base_differs` and its `number`, `url` and `base`. Every attempt, refused ones included, leaves an `open_pull_request` receipt; `receipt_id` names this one, and a refusal's `error.details.receipt_id` names it.\n\nA verified credential that holds `sessions:approve` opens one. One that may only submit to the session (an agent's key without `sessions:approve`, or the key that started the session) opens one too, since the branch was already pushed. The token is issued through the agent's GitHub settings: with GitHub off for the agent, or the repository outside its agent settings, the call is refused with `GITHUB_REFUSED`. Worker credentials are not accepted on `/v1` (401).\n\n**Scope:** `sessions:approve` (API key or cookie session). **Idempotency-Key:** ignored.",
         "x-scope": "sessions:approve",
         "security": [
           {
@@ -117978,27 +117341,6 @@
             }
           },
           {
-            "name": "push_request_id",
-            "in": "path",
-            "required": true,
-            "description": "The push request's id.",
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-            }
-          },
-          {
-            "name": "schedule",
-            "in": "query",
-            "required": false,
-            "description": "`true` holds the call until a push that is not finished yet is pushed, instead of refusing it.",
-            "schema": {
-              "type": "string",
-              "const": "true"
-            }
-          },
-          {
             "name": "X-Requested-With",
             "in": "header",
             "required": false,
@@ -118016,6 +117358,7 @@
           "content": {
             "application/json": {
               "example": {
+                "head": "add-retry-to-sync",
                 "title": "Add retry to the sync job"
               },
               "schema": {
@@ -118036,12 +117379,11 @@
               "application/json": {
                 "example": {
                   "pull_request": {
-                    "push_request_id": "5b9e2c17-4f3a-4d6e-8a1b-7c0d9e2f3a41",
                     "session_id": "0f8b6a52-3d1e-4c7a-9b2f-5e6d7c8a9b01",
                     "repository_id": "sample-app",
                     "number": 42,
                     "url": "https://github.com/acme/sample-app/pull/42",
-                    "head": "agent/0f8b6a52-3d1e-4c7a-9b2f-5e6d7c8a9b01",
+                    "head": "add-retry-to-sync",
                     "base": "main",
                     "created_at": "2026-10-11T08:40:00Z",
                     "receipt_id": "a7b8c9d0-e1f2-4a3b-8c4d-5e6f7a8b9c0d"
@@ -118058,23 +117400,8 @@
               }
             }
           },
-          "202": {
-            "description": "Only with `?schedule=true` and a push that is not finished: `status: \"scheduled\"`. The platform keeps the content of the first call and opens the pull request once the push is done. A repeated call answers `scheduled` again and changes nothing but the branch it names in `base`.",
-            "headers": {
-              "X-Request-Id": {
-                "$ref": "#/components/headers/RequestId"
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ScheduledPullRequestResponse"
-                }
-              }
-            }
-          },
           "400": {
-            "description": "- `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema; a query parameter or the page cursor is invalid. Fix the request before retrying.",
+            "description": "- `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema. Fix the request before retrying.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -118250,7 +117577,7 @@
             }
           },
           "409": {
-            "description": "- `PUSH_NOT_PUSHED`: The push request has not been pushed (`state` is not `pushed`); a pull request opens only from a pushed branch.\n- `PUSH_REQUEST_RESOLVED`: The push request has already ended or been replaced, so the call has nothing left to act on. `error.details.refusal` says which: `already_resolved`, `superseded` (a later push request to the same target exists), `intent_ended` (the push intent ended before it became a request) or `head_moved` (the branch's open pull request holds another commit).\n- `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. Here: a pull request is already open into another branch than `base`.\n- `CATALOG_MISMATCH`: The catalog no longer allows what the request depends on: the session's connection, model or repository, or the repository entry a push request pinned. Here: the catalog entry for the repository changed after the push request pinned it.\n- `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's settings decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `pushed_ref_refused` (an agent has pushed to the branch or merged into it), `run_ref_unprovable`) is 403, and so is `agent_deleted` (the session's agent was deleted, so nothing is written to GitHub from it); one an owner fixes outside the agent's settings (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called.",
+            "description": "- `PUSH_NOT_PUSHED`: The session has not pushed the branch; a pull request opens only from a branch it pushed.\n- `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. Here: the branch holds another commit than the one the session pushed (`refusal: head_moved`), or its pull request is open into another branch than `base` (`base_differs`).\n- `CATALOG_MISMATCH`: The catalog no longer allows what the request depends on: the session's connection, model or repository. Here: the repository is no longer registered.\n- `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's settings decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `pushed_ref_refused` (an agent has pushed to the branch or merged into it), `run_ref_unprovable`) is 403, and so is `agent_deleted` (the session's agent was deleted, so nothing is written to GitHub from it); one an owner fixes outside the agent's settings (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -118273,7 +117600,6 @@
                               "type": "string",
                               "enum": [
                                 "PUSH_NOT_PUSHED",
-                                "PUSH_REQUEST_RESOLVED",
                                 "REVISION_CONFLICT",
                                 "CATALOG_MISMATCH",
                                 "GITHUB_REFUSED"
@@ -118367,14 +117693,14 @@
         }
       }
     },
-    "/v1/sessions/{id}/push-requests/{push_request_id}/pull-request/comments": {
-      "post": {
-        "operationId": "commentPullRequest",
+    "/v1/sessions/{id}/pull-requests/{number}": {
+      "patch": {
+        "operationId": "updatePullRequest",
         "tags": [
-          "Push requests"
+          "Pushes & pull requests"
         ],
-        "summary": "Post or update a comment on the pull request",
-        "description": "Posts a comment on the pull request opened from this push request, or edits the one posted before with the same `marker` (default `status`), so a progress note is updated in place instead of piling up. The comment carries a hidden line `<!-- werft:<session-id>:<marker> -->` that finds it again. `body` is cleaned the same way as a pull request body.\n\nEvery attempt, refused ones included, leaves a `comment_pull_request` receipt with the actor, the pull request, the comment id and `created`. The same credentials as opening the pull request are needed.\n\n**Scope:** `sessions:approve` (API key or cookie session). **Idempotency-Key:** ignored.",
+        "summary": "Change, close or reopen a pull request of the session",
+        "description": "Changes the title or the body of a pull request the session opened or took over, and closes it without merging (`state: \"closed\"`) or opens it again (`\"open\"`). `repository_id` (default: the session's own) names the repository. Structured fields replace the whole body, a field left out is empty, and the text is cleaned and laid out as when a pull request is opened; the body keeps its last line naming the session and the commit. `changed` says whether this call closed or reopened it. A merged pull request is neither closed nor reopened: `PULL_REQUEST_MERGED`.\n\nEvery attempt, refused ones included, leaves an `update_pull_request` receipt. The same credentials as opening the pull request are needed.\n\n**Scope:** `sessions:approve` (API key or cookie session). **Idempotency-Key:** ignored.",
         "x-scope": "sessions:approve",
         "security": [
           {
@@ -118401,14 +117727,407 @@
             }
           },
           {
-            "name": "push_request_id",
+            "name": "number",
             "in": "path",
             "required": true,
-            "description": "The push request's id.",
+            "description": "The pull request's number on its repository.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,9}$"
+            }
+          },
+          {
+            "name": "X-Requested-With",
+            "in": "header",
+            "required": false,
+            "description": "Required with a cookie session: the literal `werft-web`.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "werft-web"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "example": {
+                "title": "Add retry to the sync job"
+              },
+              "schema": {
+                "$ref": "#/components/schemas/UpdatePullRequestRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The pull request as this call left it.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "example": {
+                  "pull_request": {
+                    "session_id": "0f8b6a52-3d1e-4c7a-9b2f-5e6d7c8a9b01",
+                    "repository_id": "sample-app",
+                    "number": 42,
+                    "url": "https://github.com/acme/sample-app/pull/42",
+                    "head": "add-retry-to-sync",
+                    "base": "main",
+                    "created_at": "2026-10-11T08:40:00Z",
+                    "receipt_id": "a7b8c9d0-e1f2-4a3b-8c4d-5e6f7a8b9c0d"
+                  },
+                  "body_source": null,
+                  "state": "open",
+                  "changed": false,
+                  "receipt_id": "c9d0e1f2-a3b4-4c5d-8e6f-7a8b9c0d1e2f"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/UpdatePullRequestResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "- `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema. Fix the request before retrying.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BAD_REQUEST"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "- `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "UNAUTHORIZED"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "- `FORBIDDEN`: CSRF: a cookie-authenticated request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`); API-key requests never need the header. Scope: the credential does not hold `sessions:approve`, judged once the request is read. Also when the principal holds neither `sessions:approve` nor `sessions:write`, or the repository has no GitHub credential.\n- `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's settings decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `pushed_ref_refused` (an agent has pushed to the branch or merged into it), `run_ref_unprovable`) is 403, and so is `agent_deleted` (the session's agent was deleted, so nothing is written to GitHub from it); one an owner fixes outside the agent's settings (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "FORBIDDEN",
+                                "GITHUB_REFUSED"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "- `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "NOT_FOUND"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "- `REQUEST_TIMEOUT`: The request body did not arrive in full within 15 seconds. The connection is closed; resend the request (with the same `Idempotency-Key`).",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "REQUEST_TIMEOUT"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "- `PULL_REQUEST_MISSING`: The session has no such pull request. Here: the session has no pull request of that number in the repository.\n- `PULL_REQUEST_MERGED`: The pull request was merged; a merged pull request is neither closed nor reopened.\n- `CATALOG_MISMATCH`: The catalog no longer allows what the request depends on: the session's connection, model or repository. Here: the repository is no longer registered.\n- `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's settings decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `pushed_ref_refused` (an agent has pushed to the branch or merged into it), `run_ref_unprovable`) is 403, and so is `agent_deleted` (the session's agent was deleted, so nothing is written to GitHub from it); one an owner fixes outside the agent's settings (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "PULL_REQUEST_MISSING",
+                                "PULL_REQUEST_MERGED",
+                                "CATALOG_MISMATCH",
+                                "GITHUB_REFUSED"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "- `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "PAYLOAD_TOO_LARGE"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "description": "- `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. Here: GitHub refused or failed the call, after waiting out any rate limit it named (at most two retries).",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BACKEND_UNAVAILABLE"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/sessions/{id}/pull-requests/{number}/comments": {
+      "post": {
+        "operationId": "commentPullRequest",
+        "tags": [
+          "Pushes & pull requests"
+        ],
+        "summary": "Comment on a pull request of the session",
+        "description": "Posts a comment on a pull request the session opened or took over. With a `marker` it edits the comment the session posted before with the same one, so a progress note is updated in place instead of piling up: such a comment carries a hidden line `<!-- werft:<session-id>:<marker> -->` that finds it again. `body` is cleaned the same way as a pull request body.\n\nEvery attempt, refused ones included, leaves a `comment_pull_request` receipt with the actor, the pull request, the comment id and `created`. The same credentials as opening the pull request are needed.\n\n**Scope:** `sessions:approve` (API key or cookie session). **Idempotency-Key:** ignored.",
+        "x-scope": "sessions:approve",
+        "security": [
+          {
+            "bearerApiKey": [
+              "sessions:approve"
+            ]
+          },
+          {
+            "cookieSession": [
+              "sessions:approve"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The session's id.",
             "schema": {
               "type": "string",
               "format": "uuid",
               "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "number",
+            "in": "path",
+            "required": true,
+            "description": "The pull request's number on its repository.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,9}$"
             }
           },
           {
@@ -118450,12 +118169,11 @@
               "application/json": {
                 "example": {
                   "pull_request": {
-                    "push_request_id": "5b9e2c17-4f3a-4d6e-8a1b-7c0d9e2f3a41",
                     "session_id": "0f8b6a52-3d1e-4c7a-9b2f-5e6d7c8a9b01",
                     "repository_id": "sample-app",
                     "number": 42,
                     "url": "https://github.com/acme/sample-app/pull/42",
-                    "head": "agent/0f8b6a52-3d1e-4c7a-9b2f-5e6d7c8a9b01",
+                    "head": "add-retry-to-sync",
                     "base": "main",
                     "created_at": "2026-10-11T08:40:00Z",
                     "receipt_id": "a7b8c9d0-e1f2-4a3b-8c4d-5e6f7a8b9c0d"
@@ -118651,7 +118369,7 @@
             }
           },
           "409": {
-            "description": "- `PULL_REQUEST_MISSING`: No pull request was opened from this push request yet; open it first.\n- `CATALOG_MISMATCH`: The catalog no longer allows what the request depends on: the session's connection, model or repository, or the repository entry a push request pinned. Here: the catalog entry for the repository changed after the push request pinned it.\n- `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's settings decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `pushed_ref_refused` (an agent has pushed to the branch or merged into it), `run_ref_unprovable`) is 403, and so is `agent_deleted` (the session's agent was deleted, so nothing is written to GitHub from it); one an owner fixes outside the agent's settings (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called.",
+            "description": "- `PULL_REQUEST_MISSING`: The session has no such pull request. Here: the session has no pull request of that number in the repository.\n- `CATALOG_MISMATCH`: The catalog no longer allows what the request depends on: the session's connection, model or repository. Here: the repository is no longer registered.\n- `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's settings decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `pushed_ref_refused` (an agent has pushed to the branch or merged into it), `run_ref_unprovable`) is 403, and so is `agent_deleted` (the session's agent was deleted, so nothing is written to GitHub from it); one an owner fixes outside the agent's settings (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -120973,7 +120691,7 @@
           "Sessions"
         ],
         "summary": "What the session made: the pull requests it opened and the reviews it submitted",
-        "description": "The session's outcomes, oldest first. Each pull request the platform's pull request opening recorded is one `github_pull_request` outcome, written in the same transaction as its `open_pull_request` receipt (`receipt_id`); opening it again for a later push request of the session answers the same pull request and adds none. Each review the session submitted is one `github_review` outcome, written in the same transaction as its `review_pull_request` receipt: `url` is the review's, `external_id` the review id, `state` always `submitted`, and `metadata` the pull request `number`, the `event`, the `commit_id` reviewed and `opened_by_session_id` (null for a pull request the platform did not open); never the review's body. Only the server writes outcomes.\n\nA pull request's `state` is `open`, `merged` or `closed` as GitHub last answered, at `state_checked_at` (null until the first answer): GitHub tells the platform nothing, so the platform reads each pull request again on an interval (every 5 minutes in its first day, hourly to 30 days, then daily; a closed one daily for 30 days; a merged one never). A failed read keeps the state and sets `check_error` (`not_found`, `forge_failed`, `github_refused`). `metadata.adopted` is true when the platform answered a pull request it did not create, already open for the session's branch, and null when unknown. `metadata.title` is the pull request's title cut to 200 characters, as the platform sent it or GitHub last answered; null until the first read of one the platform did not create, and on a row written before titles were kept until its next read, so a pull request already merged then keeps null. `metadata.file_changes` counts the files the merge `added` (GitHub's `added` and `copied`), `modified` (`modified`, `renamed` and `changed`) and `removed`, read once when the platform first saw the merge; it is null before the merge, and for one merged before they were recorded or whose files GitHub could not list whole (over 3,000 files, or a failed read). It is absent from a server older than the field. A review is never read again. Reading changes nothing.\n\n**Auth:** console only (cookie session); not for external callers; scope `sessions:read`.",
+        "description": "The session's outcomes, oldest first. Each pull request the platform's pull request opening recorded is one `github_pull_request` outcome, written in the same transaction as its `open_pull_request` receipt (`receipt_id`); opening it again after a later push of the session answers the same pull request and adds none. Each review the session submitted is one `github_review` outcome, written in the same transaction as its `review_pull_request` receipt: `url` is the review's, `external_id` the review id, `state` always `submitted`, and `metadata` the pull request `number`, the `event`, the `commit_id` reviewed and `opened_by_session_id` (null for a pull request the platform did not open); never the review's body. Only the server writes outcomes.\n\nA pull request's `state` is `open`, `merged` or `closed` as GitHub last answered, at `state_checked_at` (null until the first answer): GitHub tells the platform nothing, so the platform reads each pull request again on an interval (every 5 minutes in its first day, hourly to 30 days, then daily; a closed one daily for 30 days; a merged one never). A failed read keeps the state and sets `check_error` (`not_found`, `forge_failed`, `github_refused`). `metadata.adopted` is true when the platform answered a pull request it did not create, already open for the session's branch, and null when unknown. `metadata.title` is the pull request's title cut to 200 characters, as the platform sent it or GitHub last answered; null until the first read of one the platform did not create, and on a row written before titles were kept until its next read, so a pull request already merged then keeps null. `metadata.file_changes` counts the files the merge `added` (GitHub's `added` and `copied`), `modified` (`modified`, `renamed` and `changed`) and `removed`, read once when the platform first saw the merge; it is null before the merge, and for one merged before they were recorded or whose files GitHub could not list whole (over 3,000 files, or a failed read). It is absent from a server older than the field. A review is never read again. Reading changes nothing.\n\n**Auth:** console only (cookie session); not for external callers; scope `sessions:read`.",
         "x-scope": "sessions:read",
         "security": [
           {
@@ -156822,7 +156540,7 @@
           "Agents"
         ],
         "summary": "What agents are watching, newest first",
-        "description": "Two kinds of row in one list, told apart by `type`. A `follow_up` is a time an agent set to look at a Slack thread again, with the fields of GET /v1/agents/{id}/follow-ups except `withheld`. A `wait` is something on GitHub a session waits for (`target`): the checks of a pull request, a review of it, or its merge. When it happens, the server starts the session's next turn. A wait can be on a push of the session that is still on its way: `target.branch` names its branch, and `target.pull_request_number` is null until the pull request it opens has a number. A wait in `state` `held` stopped for its `held_reason`. It goes on once someone writes in the session (`same_failure`), once the agent has monthly budget again (`budget`), or once the session itself runs again after it was stopped or waited for a person's answer (`work_stopped`). For `same_failure`, `held_cause` is there when its turns were refused the model: `budget` (the agent's monthly budget), `session_limit`, `unknown_price`, `limits` (more than one of them) or `mixed` (some were refused and some failed). An `ended` one has its `end_reason`: `done` (the turn it started did not wait again), `expired`, `cancelled_by_person`, `cancelled_by_agent`, `push_cancelled` (the turn that asked for the push did not complete), `place_gone` (its session closed), `asker_gone` (the person who asked may no longer give the agent work) or `needs_person`. Take any other reason or cause as unknown. A wait that ended with `needs_person` told the person who asked that its thing happened: someone not known to be a member took part in the session, so the agent goes on only once a member writes. `connection_refused` is true on a `waiting` one whose thing happened while the model provider refuses the connection the session would call: it goes on by itself once the connection works again. Newest `created_at` first (ties by `id`, descending), `limit` per page (default 50, at most 100); pass `next_cursor` back as `cursor`, null on the last page, and a cursor that does not decode answers 400. `state` is `open` (the default) or `ended`. With `agent_id`, the list is that agent's: the workspace's admins, the agent's admins and its managing team's members see what anyone asked for, and anyone else who may see the agent sees the follow-ups of the conversations they may view and the waits they asked for. Rows set in a direct message are listed only to its person, and rows set in a private channel only to its current members, whatever the caller's role. Any other row the caller may not see is left out the same way: it is not in the page, in the counts or behind a cursor. A channel's members are confirmed with Slack in the background, so a member's first read may leave its rows out and one a few seconds later list them. An agent the caller may not see answers 404. With `session_id`, it is that session's by the same rule: the waits armed in it, and the follow-ups of the Slack thread it is the newest session of. A session the caller may not read is refused as GET /v1/sessions/{id} refuses it, and one of an agent they may not see answers 404. `agent_id` and `session_id` together answer 400. With neither, the list is what the caller asked for, whichever the agent; follow-ups of an agent or a conversation they may no longer see, and waits of a session they may no longer read, are left out. A wait's `agent_id` is null for an agent the caller is not told of. Cancel a follow-up with POST /v1/agents/{id}/follow-ups/{follow_up_id}/cancel and a wait with POST /v1/waits/{wait_id}/cancel. A wait ends at `expires_at` if nothing happens. Its `note` is what the agent wrote it does next, kept only while open. Its `events` are the last 50 things that came in for it, oldest first, and what became of each: `delivered` started the turn `turn_id` of the session, `dropped` woke no one for its `drop_reason`, and `received` is kept until the wait goes on. A `drop_reason` is `not_repository_writer` (a review by someone who may not write to the repository), `not_a_person` (a bot's review), `superseded` (the agent set the same wait again before going on from it), `target_ended` or `expired` (the wait ended first), `asker_gone` (the person who asked lost their access), or `needs_person` (the person who asked was told instead); take any other value as unknown. An event carries `checks` (how many failed, and the names of the first 20), `review` (its author and its state as GitHub names it) or `merged` (false when the pull request was closed unmerged), by its `kind`, or `push_failure` when the push the wait was on did not go through. `open_count` and `ended_count` count the rows the caller sees in each state, whatever the page holds. Signed in; API keys are refused. It changes nothing.\n\n**Auth:** console only (cookie session); not for external callers; no scope.",
+        "description": "Two kinds of row in one list, told apart by `type`. A `follow_up` is a time an agent set to look at a Slack thread again, with the fields of GET /v1/agents/{id}/follow-ups except `withheld`. A `wait` is something on GitHub a session waits for (`target`): the checks of a commit (`target.commit_sha`), a review of a pull request, or its merge. When it happens, the server starts the session's next turn. `target.pull_request_number` is null where the commit has no pull request; on a wait armed before an update it can also be a push whose pull request was never opened, and `target.branch` names its branch then. A wait in `state` `held` stopped for its `held_reason`. It goes on once someone writes in the session (`same_failure`), once the agent has monthly budget again (`budget`), or once the session itself runs again after it was stopped or waited for a person's answer (`work_stopped`). For `same_failure`, `held_cause` is there when its turns were refused the model: `budget` (the agent's monthly budget), `session_limit`, `unknown_price`, `limits` (more than one of them) or `mixed` (some were refused and some failed). An `ended` one has its `end_reason`: `done` (the turn it started did not wait again), `expired`, `cancelled_by_person`, `cancelled_by_agent`, `push_cancelled` (the turn that asked for the push did not complete), `place_gone` (its session closed), `asker_gone` (the person who asked may no longer give the agent work) or `needs_person`. Take any other reason or cause as unknown. A wait that ended with `needs_person` told the person who asked that its thing happened: someone not known to be a member took part in the session, so the agent goes on only once a member writes. `connection_refused` is true on a `waiting` one whose thing happened while the model provider refuses the connection the session would call: it goes on by itself once the connection works again. Newest `created_at` first (ties by `id`, descending), `limit` per page (default 50, at most 100); pass `next_cursor` back as `cursor`, null on the last page, and a cursor that does not decode answers 400. `state` is `open` (the default) or `ended`. With `agent_id`, the list is that agent's: the workspace's admins, the agent's admins and its managing team's members see what anyone asked for, and anyone else who may see the agent sees the follow-ups of the conversations they may view and the waits they asked for. Rows set in a direct message are listed only to its person, and rows set in a private channel only to its current members, whatever the caller's role. Any other row the caller may not see is left out the same way: it is not in the page, in the counts or behind a cursor. A channel's members are confirmed with Slack in the background, so a member's first read may leave its rows out and one a few seconds later list them. An agent the caller may not see answers 404. With `session_id`, it is that session's by the same rule: the waits armed in it, and the follow-ups of the Slack thread it is the newest session of. A session the caller may not read is refused as GET /v1/sessions/{id} refuses it, and one of an agent they may not see answers 404. `agent_id` and `session_id` together answer 400. With neither, the list is what the caller asked for, whichever the agent; follow-ups of an agent or a conversation they may no longer see, and waits of a session they may no longer read, are left out. A wait's `agent_id` is null for an agent the caller is not told of. Cancel a follow-up with POST /v1/agents/{id}/follow-ups/{follow_up_id}/cancel and a wait with POST /v1/waits/{wait_id}/cancel. A wait ends at `expires_at` if nothing happens. Its `note` is what the agent wrote it does next, kept only while open. Its `events` are the last 50 things that came in for it, oldest first, and what became of each: `delivered` started the turn `turn_id` of the session, `dropped` woke no one for its `drop_reason`, and `received` is kept until the wait goes on. A `drop_reason` is `not_repository_writer` (a review by someone who may not write to the repository), `not_a_person` (a bot's review), `superseded` (the agent set the same wait again before going on from it), `target_ended` or `expired` (the wait ended first), `asker_gone` (the person who asked lost their access), or `needs_person` (the person who asked was told instead); take any other value as unknown. An event carries `checks` (how many failed, and the names of the first 20), `review` (its author and its state as GitHub names it) or `merged` (false when the pull request was closed unmerged), by its `kind`, or `push_failure` when the push the wait was on did not go through. `open_count` and `ended_count` count the rows the caller sees in each state, whatever the page holds. Signed in; API keys are refused. It changes nothing.\n\n**Auth:** console only (cookie session); not for external callers; no scope.",
         "security": [
           {
             "cookieSession": []
@@ -156913,6 +156631,7 @@
                           "kind": "pr_checks",
                           "repository": "acme/api",
                           "pull_request_number": 491,
+                          "commit_sha": "4f2a9c1e7b3d5a8f0c6e2b9d1a4f7c3e5b8d0a2c",
                           "branch": null,
                           "url": "https://github.com/acme/api/pull/491"
                         },

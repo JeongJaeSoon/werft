@@ -258,7 +258,6 @@ export {
   sessionIsPrivate,
   sessionRuntimeKind,
   sessionsJoined,
-  sessionsRowId,
   shareScopeOf,
   taskCloseReason,
   titleSources,

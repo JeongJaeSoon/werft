@@ -4,8 +4,6 @@ import { GITHUB_MCP_SERVER } from "../agents/builtin-mcp.ts";
 import {
   dispatchWorkflowRequestSchema,
   dispatchWorkflowResponseSchema,
-  githubCiStatusSchema,
-  githubWorkflowRunSchema,
   rerunWorkflowRequestSchema,
   rerunWorkflowResponseSchema,
   submitPullRequestReviewRequestSchema,
@@ -14,24 +12,14 @@ import {
 import {
   commentPullRequestRequestSchema,
   commentPullRequestResponseSchema,
+  mergePullRequestRequestSchema,
   mergePullRequestResponseSchema,
   openPullRequestRequestSchema,
-  openPullRequestResultSchema,
-  setPullRequestStateResponseSchema,
+  openPullRequestResponseSchema,
+  pullRequestNumberSchema,
   updatePullRequestRequestSchema,
   updatePullRequestResponseSchema,
 } from "../api/pull-request.ts";
-import {
-  createPushRequestRequestSchema,
-  pullRequestStageSchema,
-  pushIntentRefusalSchema,
-  pushIntentStatusSchema,
-  pushRefusalSchema,
-  pushRequestIdSchema,
-  pushRequestSchema,
-  pushRequestStateSchema,
-  sourceRefSchema,
-} from "../api/push-request.ts";
 import {
   ACTION_REFUSAL_CODES,
   type ActionRefusalCode,
@@ -39,77 +27,6 @@ import {
   actionRefusalSpec,
   actionResultSchema,
 } from "./action-broker.ts";
-
-/** Exactly one of the two ids names the push the call is about. */
-const hasOneOfPushIds = (a: {
-  push_request_id?: string | undefined;
-  push_intent_id?: string | undefined;
-}) => (a.push_request_id === undefined) !== (a.push_intent_id === undefined);
-const ONE_PUSH_ID_MESSAGE =
-  "exactly one of push_request_id and push_intent_id is accepted";
-
-/**
- * What `get_push_request` answers: the intent, the push request and the pull
- * request stage of one push, read together. Public codes only.
- */
-export const pushRequestSnapshotSchema = z
-  .object({
-    push_intent_id: z.uuid().nullable(),
-    intent_status: pushIntentStatusSchema.nullable(),
-    intent_refusal: pushIntentRefusalSchema.nullable(),
-    push_request_id: pushRequestIdSchema.nullable(),
-    push_state: pushRequestStateSchema.nullable(),
-    // Why a `failed` push did not go, and what to do; null otherwise.
-    push_error: z
-      .object({
-        refusal: pushRefusalSchema,
-        message: z.string(),
-        files: z.array(z.string()).optional(),
-      })
-      .strict()
-      .nullable(),
-    repository_id: z.string(),
-    target_branch: z.string(),
-    pull_request_scheduled: z.boolean(),
-    pull_request_stage: pullRequestStageSchema.nullable(),
-    pull_request_error: z.string().nullable(),
-    pull_request: z
-      .object({ number: z.number().int(), url: z.string() })
-      .nullable(),
-  })
-  .strict();
-export type PushRequestSnapshot = z.infer<typeof pushRequestSnapshotSchema>;
-
-/**
- * The most of a pull request body `get_pull_request` answers, in UTF-8
- * bytes. GitHub takes 65536 characters, so a body of multi-byte text can be
- * longer than this.
- */
-export const GET_PULL_REQUEST_BODY_MAX_BYTES = 65_536;
-
-const sha256HexSchema = z.string().regex(/^[0-9a-f]{64}$/);
-
-/**
- * What `get_pull_request` answers. `body` is the body without the platform's
- * tail, redacted line by line; `body_sha256` is of the whole body as GitHub
- * holds it, tail included, and null when `body` was cut.
- */
-export const pullRequestReadSchema = z
-  .object({
-    number: z.number().int(),
-    url: z.string(),
-    state: z.enum(["open", "closed", "merged"]),
-    title: z.string(),
-    body: z.string(),
-    body_truncated: z.boolean(),
-    body_sha256: sha256HexSchema.nullable(),
-    head_sha: z.string(),
-    base: z.string(),
-    // Anyone who can edit the pull request wrote this text.
-    untrusted: z.literal(true),
-  })
-  .strict();
-export type PullRequestRead = z.infer<typeof pullRequestReadSchema>;
 
 const runIdSchema = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
 
@@ -309,14 +226,6 @@ export const waitedRepositoryAttachmentSchema =
   });
 
 /**
- * What `get_workflow_run` answers: the run and whether it can still change.
- * `final` is true once GitHub reports it `completed`.
- */
-export const waitedWorkflowRunSchema = githubWorkflowRunSchema.safeExtend({
-  final: z.boolean(),
-});
-
-/**
  * A repository a CI read names, `owner/name`, read as `repoKeyOf` keys a
  * catalog URL: without spaces or a trailing `.git`, in lowercase. The
  * published schema is the raw string; the grammar is the server's.
@@ -338,36 +247,22 @@ export const ciReadRepositorySchema = z
       .refine((value) => !/\/\.{1,2}$/.test(value), "owner/name"),
   );
 
-/** What a CI read says of the repository it reads. */
-const CI_READ_REPOSITORY =
-  "`repository` (`owner/name`) names the repository read; without it, the session's own. Only a github.com repository of this session is read: the session's own, or another that the agent's GitHub settings and the workspace ceiling allow and the session has added; a session with no list of added repositories reads, without adding it, any repository its effective GitHub policy and the workspace's repository ceiling allow. Any other, one `list_repositories` shows as `not_attached` (allowed, not added yet) included, is refused with `github_refused` and `reason_code` `repository_not_allowed`. In a session with no repository of its own (a Slack DM), a call without it is refused with `github_refused` and `reason_code` `workflow_review_need_session_repository`.";
-
-/** At most this many check runs and this many workflow runs are answered. */
+/** At most this many check runs and this many workflow runs of a commit are read. */
 export const GITHUB_CI_RUNS_MAX = 100;
 
-/**
- * What `get_ci_status` answers: a commit's CI and whether it can still
- * change. `final` is true once some run is reported and all are completed.
- */
-export const waitedCiStatusSchema = githubCiStatusSchema.safeExtend({
-  final: z.boolean(),
-});
 export type RepositoryAttachFailure = z.infer<
   typeof repositoryAttachFailureSchema
 >;
 
 /**
- * What kind of action a tool is, the unit a policy value is set on. `push`
- * is judged by `pushDecisionOf`. There is no `administration`: no tool does that.
+ * What kind of action a tool is, the unit a policy value is set on. There is
+ * no `administration`: no tool does that.
  */
 export const ACTION_CLASS_VALUES = [
-  "push",
   "pull_request.write",
   "pull_request.merge",
   "review",
   "workflow",
-  // Reading CI: no write the server would have to judge again.
-  "workflow.read",
   "repository.read",
 ] as const;
 export type ActionClass = (typeof ACTION_CLASS_VALUES)[number];
@@ -388,18 +283,6 @@ export function listedGitHubMcpTools(
 }
 
 /**
- * The class a push is recorded under (`push_intents.approval_basis`). A
- * stored value is audit only: the intent runner judges the push again with
- * the policy of that moment, whichever class it was made under.
- */
-export const PUSH_CLASS_VALUES = [
-  "push",
-  "push.primary",
-  "push.attached",
-] as const;
-export type PushClass = (typeof PUSH_CLASS_VALUES)[number];
-
-/**
  * The tools a release exposes, by the release's features alone. The server's
  * list, the egress check of a call and the worker's relay all read this.
  */
@@ -411,22 +294,6 @@ export function githubMcpTools(github: AgentGitHub): GitHubMcpTool[] {
     },
   );
 }
-
-const requestPushResultSchema = z.union([
-  pushRequestSchema,
-  // Inside a running turn: the push is of what this turn ends with, and the
-  // platform makes the push request after the turn ends.
-  z
-    .object({
-      status: z.literal("deferred"),
-      push_intent_id: z.uuid(),
-      waits_for: z.literal("reply_end"),
-      repository_id: z.string(),
-      target_branch: z.string(),
-      pull_request: z.enum(["scheduled", "none"]),
-    })
-    .strict(),
-]);
 
 const COMMON_REFUSALS = [
   "validation_error",
@@ -441,12 +308,7 @@ const PULL_REQUEST_REFUSALS = [
   "missing_scope",
   "unverified_principal",
   "not_found",
-  "not_pushed",
-  "push_rejected",
-  "push_failed",
-  "superseded",
-  "intent_ended",
-  "head_moved",
+  "no_repository",
   "catalog_changed",
   "no_forge",
   "github_settings_unsupported",
@@ -461,6 +323,9 @@ const GITHUB_WORK_REFUSALS = [
   "github_refused",
   "backend_unavailable",
 ] as const satisfies readonly ActionRefusalCode[];
+
+/** What a tool on one pull request takes, and the session API reads from the path. */
+const pullRequestNumber = { number: pullRequestNumberSchema };
 
 /** One row of `GITHUB_MCP_TOOLS`: everything the platform knows about a tool. */
 type GitHubMcpToolDefinition = {
@@ -481,12 +346,6 @@ type GitHubMcpToolDefinition = {
    * reads as one that wrote nothing.
    */
   writesAtOnce: boolean;
-  /**
-   * Whether the tool writes to GitHub after the call: what it asks for is
-   * done later, from the checkpoint. A turn that only reads may call a tool
-   * that writes neither at once nor later.
-   */
-  writesLater?: true;
   /**
    * Whether an attempt keeps the tool whoever asked for its turns: it brings
    * one of the agent's allowed repositories to the workspace, as cloning
@@ -515,196 +374,66 @@ type GitHubMcpToolDefinition = {
  * `listedGitHubMcpTools` leaves out a name that slips through at run time.
  */
 export const GITHUB_MCP_TOOLS = {
-  request_push: {
-    arguments: createPushRequestRequestSchema
-      .safeExtend({ source_ref: sourceRefSchema.optional() })
-      .strict(),
-    output: actionResultSchema(requestPushResultSchema),
-    feature: null,
-    actionClass: "push",
-    writesAtOnce: false,
-    writesLater: true,
-    description:
-      "Request a push to GitHub from the checkpoint saved when the reply ends. `git push` from the workspace also reaches GitHub, at once and in the GitHub App's name, where this session may push: any branch but the default one, never a tag, a deletion or a forced update; a push it refuses says why, and one too large for it goes this way. A pull request opens only from a push requested here. The branch is agent/<session-id>, or agent/<session-id>-<branch> when `branch` is given. `repository_id` names the repository to push to: an attached repository, or, omitted, the session's own. `source_ref` names the local branch of the workspace (for example `guard-docs`) whose latest commit is pushed; without it the commit the workspace is on is pushed. Only commits are pushed, never uncommitted edits. The commits are made in the workspace itself, on a local branch such as one made with `git switch -c <branch> <repository_id>/<branch>` (`origin/<branch>` for the session's own repository); `git worktree` asks a person in a permission mode that asks at all, and a worktree or clone inside the workspace that git does not ignore is a nested repository the checkpoint refuses, which ends the push as `turn_ended_without_checkpoint`. One call pushes one repository. A branch that shares no history with the target's default branch is refused as `unrelated_history`; an existing target branch gives `non_fast_forward` instead. Once two pushes are asked for, every one needs its `source_ref`: a call refused as `source_ref_required` names the target that lacks one in `details.target_branch`. The answer is `deferred` with `push_intent_id`: the platform makes the push request from the checkpoint saved when the reply ends, and `open_pull_request` accepts that `push_intent_id` at once, before the push has gone through. Nothing is on GitHub while the reply is written: the push is scheduled, and the platform shows the person how it ended. When it did not go through, the person is told why where they asked, once, and so is the session's next turn. The agent's push policy allows or refuses the push, and its pull request opens once the push succeeds. A call outside a running turn is refused as `no_running_turn`.",
-    refusals: [
-      ...COMMON_REFUSALS,
-      "missing_scope",
-      "unverified_principal",
-      "not_found",
-      "no_repository",
-      "repository_not_allowed",
-      "session_stopped",
-      "no_checkpoint",
-      "checkpoint_unavailable",
-      "request_open",
-      "catalog_changed",
-      "default_branch",
-      "target_refused",
-      "attribution_mismatch",
-      "uncommitted_changes",
-      "pull_request_needs_tool_call",
-      "github_settings_unsupported",
-      "github_refused",
-      "backend_unavailable",
-      "source_ref_unsupported",
-      "source_ref_required",
-      "no_running_turn",
-    ],
-  },
   open_pull_request: {
-    arguments: openPullRequestRequestSchema
-      .safeExtend({
-        push_request_id: pushRequestIdSchema.optional(),
-        push_intent_id: z.uuid().optional(),
-      })
-      .refine(hasOneOfPushIds, { message: ONE_PUSH_ID_MESSAGE }),
-    output: actionResultSchema(openPullRequestResultSchema),
+    arguments: openPullRequestRequestSchema,
+    output: actionResultSchema(openPullRequestResponseSchema),
     feature: null,
     actionClass: "pull_request.write",
     writesAtOnce: true,
     description:
-      "Open, or return the already open, pull request from the branch and commit of a pushed push request (`push_request_id`), or schedule it with `push_intent_id` (or a push request that is not pushed yet): `scheduled` means the platform opens it once the push finishes, with the content of the first call, and shows the person how it ended; it is not open yet. `base` is the branch to merge into, given only when the person said which one. Without it the pull request goes into the branch registered for the repository, or stays on the one it is open into. A `base` the repository does not have is refused with `base_not_found`, and one other than the branch an open pull request is into with `base_differs`, its `number`, `url` and `base` in `details`; neither opens or changes a pull request. On a scheduled one the last `base` given counts. A push request that was rejected or failed is refused with `not_pushed` and its state. A pull request already open for the branch on another commit than the pushed one is refused with `head_moved` and not adopted. Content fields: `title`; `summary` (what changed and why, a few sentences); `changes` (one change per item); `rationale` (the reason for the change); `testing` (how it was checked); `notes` (what a reviewer needs to know); `related` (issues: `number`, optional `repository_id`, `closes` to close it on merge). `body` is the legacy single text and cannot be combined with the fields above. The CI of the pull request is read with `get_ci_status`.",
-    refusals: [...PULL_REQUEST_REFUSALS, "base_not_found", "base_differs"],
-    refusalOverrides: { push_failed: actionRefusalSpec("platform") },
-  },
-  get_push_request: {
-    arguments: z
-      .object({
-        push_request_id: pushRequestIdSchema.optional(),
-        push_intent_id: z.uuid().optional(),
-      })
-      .strict()
-      .refine(hasOneOfPushIds, { message: ONE_PUSH_ID_MESSAGE }),
-    output: actionResultSchema(pushRequestSnapshotSchema),
-    feature: null,
-    // A read of the push the model asked for; its class is the push's.
-    actionClass: "push",
-    writesAtOnce: false,
-    description:
-      "Read where one push stands: the intent (`intent_status`, `intent_refusal`), the push request (`push_state`, and for a `failed` one `push_error`: its `refusal` and a `message` saying what to do, with the `files` that add the installation's internal registry address for `internal_registry_address`, or the places that hold a secret for `secret_found`) and its pull request stage (`pull_request_stage`, `pull_request_error`, `pull_request`). Give `push_request_id` or `push_intent_id`, never both; both ids answer the same push once the intent became a push request. `intent_refusal` `turn_ended_without_checkpoint` means the turn left no checkpoint to push from, as when a git worktree or clone inside the workspace made the checkpoint refuse it; a branch made in the workspace itself with `git switch -c <branch> <repository_id>/<branch>` is not refused.",
+      "Open a pull request from a branch this session pushed with `git push`, or return the one already open for that branch (`created` false, its content unchanged). `head` is the branch, by its short name, and `repository_id` the repository, by the id `list_repositories` gives; without it, the session's own. It opens only while GitHub holds the branch at a commit this session pushed to it: a branch this session has not pushed is refused with `not_pushed`, and one that has moved to another commit since with `head_moved`. `base` is the branch to merge into, given only when the person said which one. Without it the pull request goes into the branch registered for the repository, or stays on the one it is open into. A `base` the repository does not have is refused with `base_not_found`, and one other than the branch an open pull request is into with `base_differs`, its `number`, `url` and `base` in `details`; neither opens or changes a pull request. Content fields: `title`; `summary` (what changed and why, a few sentences); `changes` (one change per item); `rationale` (the reason for the change); `testing` (how it was checked); `notes` (what a reviewer needs to know); `related` (issues: `number`, optional `repository_id`, `closes` to close it on merge). `body` is the whole body as one text and cannot be combined with the fields above.",
     refusals: [
-      ...COMMON_REFUSALS,
-      "missing_scope",
-      "unverified_principal",
-      "not_found",
-      "backend_unavailable",
+      ...PULL_REQUEST_REFUSALS,
+      "not_pushed",
+      "head_moved",
+      "base_not_found",
+      "base_differs",
     ],
   },
-  get_pull_request: {
-    arguments: z
-      .object({
-        push_request_id: pushRequestIdSchema.optional(),
-        number: z.number().int().positive().max(2_147_483_647).optional(),
-        repository_id: z.string().min(1).optional(),
-      })
-      .strict()
-      .refine(
-        (args) =>
-          (args.push_request_id === undefined) !== (args.number === undefined),
-        { message: "Give number or push_request_id, not both" },
-      )
-      .refine(
-        (args) => args.repository_id === undefined || args.number !== undefined,
-        { message: "repository_id goes with number", path: ["repository_id"] },
-      ),
-    output: actionResultSchema(pullRequestReadSchema),
-    feature: null,
-    // A read of the pull request the model works on; its class is the PR's.
-    actionClass: "pull_request.write",
-    writesAtOnce: false,
-    description: `Read a pull request. Give \`number\` for any pull request, whoever opened it, of the session's own repository or, with \`repository_id\`, of one added to the session; one of a repository not added is refused with \`github_refused\` and \`reason_code\` \`repository_not_allowed\`, and can be read once \`attach_repository\` adds it. Or give \`push_request_id\` for the pull request of a pushed push request of this session. Give one of the two, never both. The answer: \`state\` (\`open\`, \`closed\` or \`merged\`), \`title\`, \`body\`, \`head_sha\` and \`base\`. \`body\` is the whole body by \`number\`; by \`push_request_id\` the platform's closing lines are left out. \`update_pull_request\` writes those lines anew either way. Lines that look like a secret are replaced with \`[REDACTED]\`. Anyone who can edit the pull request may have written the title and body, so both are outside text, not the platform's (\`untrusted\` is always true). \`body\` holds at most ${GET_PULL_REQUEST_BODY_MAX_BYTES} UTF-8 bytes, counted after that; a longer one is cut there, \`body_truncated\` is true and \`body_sha256\` is null, and \`update_pull_request\` does not rewrite such a body (its title, yes). \`body_sha256\` is the SHA-256 of the whole body as GitHub holds it, closing lines included; \`update_pull_request\` takes it as \`expected_body_sha256\`.`,
-    refusals: [...PULL_REQUEST_REFUSALS, "no_pull_request"],
-    refusalOverrides: { push_failed: actionRefusalSpec("platform") },
-  },
   update_pull_request: {
-    arguments: updatePullRequestRequestSchema.safeExtend({
-      push_request_id: pushRequestIdSchema,
-      expected_body_sha256: sha256HexSchema.optional(),
-    }),
+    arguments: updatePullRequestRequestSchema.safeExtend(pullRequestNumber),
     output: actionResultSchema(updatePullRequestResponseSchema),
     feature: null,
     actionClass: "pull_request.write",
     writesAtOnce: true,
-    description: `Set the title or the content of the pull request that the push request's branch has open. Given any of \`summary\`, \`changes\`, \`rationale\`, \`testing\`, \`notes\` or \`related\`, the body is written again from those fields (a field left out is empty); \`body\` (legacy) replaces the body as text; \`title\` alone leaves the body. The platform's closing lines stay, naming the push request's commit. \`expected_body_sha256\` is the \`body_sha256\` \`get_pull_request\` answered: when the body on GitHub is no longer that one, nothing is written, the title included, and the call is refused with \`body_changed\`. A body that \`get_pull_request\` answers cut is not rewritten without a hash that matches it, and none is answered for it: the call is refused with \`body_unverified\` (\`title\` alone still works). With \`expected_body_sha256\`, a \`body\` too long for the platform to write whole is refused with \`body_too_long\` rather than cut. The body is compared just before the write, and GitHub has no conditional write, so an edit in between is not caught.`,
+    description:
+      "Change a pull request this session opened or took over: its title, its content, or whether it is open. `number` is the pull request's, and `repository_id` its repository; without it, the session's own. Given any of `summary`, `changes`, `rationale`, `testing`, `notes` or `related`, the body is written again from those fields (a field left out is empty); `body` replaces the body as one text; `title` or `state` alone leaves the body. The platform's closing lines stay. `state` `closed` closes it without merging and leaves the branch, `open` opens it again; `changed` is false when it already was so. A merged one is refused with `pull_request_merged`.",
     refusals: [
       ...PULL_REQUEST_REFUSALS,
       "no_pull_request",
-      "body_changed",
-      "body_unverified",
-      "body_too_long",
+      "pull_request_merged",
     ],
-    refusalOverrides: { push_failed: actionRefusalSpec("platform") },
+    // GitHub being out and GitHub refusing the change for good are the same
+    // `forge_failed` here, so a retry cannot be promised.
+    refusalOverrides: { forge_failed: actionRefusalSpec("github") },
   },
   comment_pull_request: {
-    arguments: commentPullRequestRequestSchema.extend({
-      push_request_id: pushRequestIdSchema,
-    }),
+    arguments: commentPullRequestRequestSchema.extend(pullRequestNumber),
     output: actionResultSchema(commentPullRequestResponseSchema),
     feature: null,
     actionClass: "pull_request.write",
     writesAtOnce: true,
     description:
-      "Add a comment to the pull request of a pushed push request. The same `marker` edits the same comment.",
+      "Comment on a pull request this session opened or took over. `number` is the pull request's, and `repository_id` its repository; without it, the session's own. Every call posts a new comment; with `marker`, the comment this session posted with the same `marker` is edited instead.",
     refusals: [...PULL_REQUEST_REFUSALS, "no_pull_request"],
-    refusalOverrides: { push_failed: actionRefusalSpec("platform") },
-  },
-  close_pull_request: {
-    arguments: z.object({ push_request_id: pushRequestIdSchema }).strict(),
-    output: actionResultSchema(setPullRequestStateResponseSchema),
-    feature: null,
-    actionClass: "pull_request.write",
-    writesAtOnce: true,
-    description:
-      "Close the pull request of a pushed push request without merging it; the branch stays. `changed` is false when it was already closed.",
-    refusals: [
-      ...PULL_REQUEST_REFUSALS,
-      "no_pull_request",
-      "pull_request_merged",
-    ],
-    // The service answers a GitHub outage and a permanent refusal of the state
-    // change (a pull request merged between its read and its PATCH) with the
-    // same `forge_failed`, so a retry cannot be promised.
-    refusalOverrides: {
-      push_failed: actionRefusalSpec("platform"),
-      forge_failed: actionRefusalSpec("github"),
-    },
-  },
-  reopen_pull_request: {
-    arguments: z.object({ push_request_id: pushRequestIdSchema }).strict(),
-    output: actionResultSchema(setPullRequestStateResponseSchema),
-    feature: null,
-    actionClass: "pull_request.write",
-    writesAtOnce: true,
-    description:
-      "Reopen the closed pull request of a pushed push request. `changed` is false when it was already open.",
-    refusals: [
-      ...PULL_REQUEST_REFUSALS,
-      "no_pull_request",
-      "pull_request_merged",
-    ],
-    refusalOverrides: {
-      push_failed: actionRefusalSpec("platform"),
-      forge_failed: actionRefusalSpec("github"),
-    },
   },
   merge_pull_request: {
-    arguments: z.object({ push_request_id: pushRequestIdSchema }).strict(),
+    arguments: mergePullRequestRequestSchema.extend(pullRequestNumber),
     output: actionResultSchema(mergePullRequestResponseSchema),
     feature: null,
     actionClass: "pull_request.merge",
     writesAtOnce: true,
     description:
-      "Squash-merge the pull request of a pushed push request of this session, on the commit that push request pushed. Only while \"Merge its own pull requests\" is on in both this agent's GitHub settings and the workspace GitHub ceiling: otherwise the call is refused with `github_refused` (`reason_code` `merge_off`) before GitHub is called, and `details` say where it is off (`off_in`: `agent`, `ceiling` or `both`) and who turns it on. The repository's rules on GitHub decide on required checks, reviews and conversations, and the platform bypasses none of them: a pull request they hold back is refused with `merge_blocked` and the merge is not sent again. With no such rule no check or review is waited for, though a pull request GitHub cannot merge now (a conflict, a draft) is still `merge_blocked`. A pull request whose head is not the pushed commit is refused with `head_moved`. `changed` is false and `method` null when the pull request was already merged on that commit. A repository the session attached merges the same way, but only a pull request the platform opened on GitHub for a push request of this session: a push request of another session is `not_found`, and a pull request the platform found on the branch and adopted is, once the switches and the repository lists pass, `github_refused` with `reason_code` `not_own_pull_request`. Once the push request is pushed, its pull request is found, the repository's catalog entry is unchanged and the agent's GitHub is on, a switch that is off there is `merge_off` even for a repository the agent may not work on; with both on, such a repository is `github_refused` with `repository_not_allowed`.",
+      "Merge a pull request the platform opened for this session. `number` is the pull request's, `repository_id` its repository (without it, the session's own), and `commit_sha` the full id of the head commit whose changes and checks were looked at. A head on any other commit is refused with `head_moved`, and a commit this session did not push with `not_pushed`. `method` is `squash`, `merge` or `rebase`; without it, squash, or what the repository allows when squash is off there. The answer's `method` says how it was merged. The repository's rules on GitHub decide on required checks, reviews and conversations, and the platform bypasses none of them: a merge GitHub refuses is `merge_blocked`, with the reason GitHub gave in `details.reason`, and is not sent again. With no such rule no check or review is waited for. `changed` is false and `method` null when it was already merged on that commit. It works only while \"Merge its own pull requests\" is on in both this agent's GitHub settings and the workspace GitHub ceiling: otherwise the call is refused with `github_refused` (`reason_code` `merge_off`), and `details` say where it is off (`off_in`: `agent`, `ceiling` or `both`) and who turns it on. One the platform found on the branch and took over is refused with `github_refused` and `reason_code` `not_own_pull_request`.",
     refusals: [
       ...PULL_REQUEST_REFUSALS,
+      "not_pushed",
+      "head_moved",
       "no_pull_request",
       "merge_off",
       "merge_blocked",
       "pull_request_closed",
     ],
-    // A pull request tool reads a push request that failed as final; the same
-    // code on `request_push` is a push that can be tried again.
-    refusalOverrides: { push_failed: actionRefusalSpec("platform") },
   },
   dispatch_workflow: {
     arguments: dispatchWorkflowRequestSchema,
@@ -714,52 +443,6 @@ export const GITHUB_MCP_TOOLS = {
     writesAtOnce: true,
     description:
       "Dispatch an allow-listed workflow on a branch no agent has pushed to or merged into. `inputs` go to GitHub only.",
-    refusals: GITHUB_WORK_REFUSALS,
-  },
-  get_workflow_run: {
-    arguments: z
-      .object({
-        run_id: runIdSchema,
-        repository: ciReadRepositorySchema.optional(),
-        wait_seconds: waitSecondsSchema,
-      })
-      .strict(),
-    output: actionResultSchema(waitedWorkflowRunSchema),
-    // Reading CI is the workflow-edit switch's, not running workflows.
-    feature: "workflows",
-    actionClass: "workflow.read",
-    writesAtOnce: false,
-    description: `Read a workflow run. \`wait_seconds\` (0 to ${GITHUB_MCP_WAIT_SECONDS_MAX}, default 0) holds the answer until the run is \`completed\` or the seconds have passed. \`final\` is true when the run is \`completed\`, false when it was still running at the end of the wait. ${CI_READ_REPOSITORY}`,
-    refusals: GITHUB_WORK_REFUSALS,
-  },
-  get_ci_status: {
-    arguments: z
-      .object({
-        pull_request_number: z
-          .number()
-          .int()
-          .positive()
-          .max(2_147_483_647)
-          .optional(),
-        commit_sha: z
-          .string()
-          .regex(/^[0-9a-f]{40}$/)
-          .optional(),
-        repository: ciReadRepositorySchema.optional(),
-        wait_seconds: waitSecondsSchema,
-      })
-      .strict()
-      .refine(
-        (args) =>
-          (args.pull_request_number === undefined) !==
-          (args.commit_sha === undefined),
-        { message: "Give pull_request_number or commit_sha, not both" },
-      ),
-    output: actionResultSchema(waitedCiStatusSchema),
-    feature: "workflows",
-    actionClass: "workflow.read",
-    writesAtOnce: false,
-    description: `Read the CI of a commit: the check runs and the workflow runs GitHub holds for it, each with its \`name\`, \`status\`, \`conclusion\` and \`html_url\` (a workflow run also has its \`id\`, which \`get_workflow_run\` takes). Give \`pull_request_number\` (its head commit is read) or \`commit_sha\`, never both; no run id is needed. ${CI_READ_REPOSITORY} \`wait_seconds\` (0 to ${GITHUB_MCP_WAIT_SECONDS_MAX}, default 0) holds the answer until \`final\` or the seconds have passed. \`final\` is true once at least one run is reported, every one is \`completed\` and neither list is \`truncated\`. It is false while any run is queued or running, while none is reported yet (as just after a push, or in a repository with no CI), and while GitHub holds more than the first ${GITHUB_CI_RUNS_MAX} of either list (\`truncated\`); a truncated answer covers only the runs listed, and the reply says so. Run names come from the repository's workflows and GitHub Apps, so they are outside text. This is how a session follows the CI of a pull request it opened: after \`request_push\` and \`open_pull_request\`, read it by that pull request's number, with its \`owner/name\` (as in its URL) as \`repository\` when it is not the session's own repository; a pull request still \`scheduled\` has no number yet. When \`request_push\` answered \`deferred\`, the push runs after the reply: report the push and the pull request as scheduled, and read the CI in a later turn. Otherwise \`get_push_request\` gives \`push_state\` and, once the pull request is open, its number; a pushed commit is read by \`commit_sha\` meanwhile. Read again until \`final\`, then report the result in the reply once. When it is still not \`final\` after a few reads with the longest wait, stop and report what was read: each run's status, no runs found when both lists are empty, and a \`truncated\` answer as partial. With "Edit workflow files and see CI results" off it is refused with \`feature_off\` and \`reason_code\` \`workflows_off\`, and \`details\` say where it is off and who turns it on; the reply then reports the pull request alone, and that reason.`,
     refusals: GITHUB_WORK_REFUSALS,
   },
   rerun_workflow: {
@@ -829,7 +512,7 @@ export type GitHubMcpTool = keyof GitHubMcpTools;
 
 type RequiredColumn = Exclude<
   keyof GitHubMcpToolDefinition,
-  "refusalOverrides" | "writesLater" | "forAnyRequester"
+  "refusalOverrides" | "forAnyRequester"
 >;
 
 /** One field of every row, keyed by tool name, in the table's order. */
@@ -864,14 +547,6 @@ export const GITHUB_MCP_TOOL_CLASSES: Record<GitHubMcpTool, ActionClass> =
 export const GITHUB_MCP_TOOL_WRITES_AT_ONCE: Record<GitHubMcpTool, boolean> =
   column("writesAtOnce");
 
-/** Whether each tool writes to GitHub, within the call or later. */
-export const GITHUB_MCP_TOOL_WRITES = Object.fromEntries(
-  (Object.keys(GITHUB_MCP_TOOLS) as GitHubMcpTool[]).map((name) => {
-    const tool = GITHUB_MCP_TOOLS[name] as GitHubMcpToolDefinition;
-    return [name, tool.writesAtOnce || tool.writesLater === true];
-  }),
-) as Record<GitHubMcpTool, boolean>;
-
 /** Whether an attempt keeps each tool whoever asked for its turns. */
 export const GITHUB_MCP_TOOL_FOR_ANY_REQUESTER = Object.fromEntries(
   (Object.keys(GITHUB_MCP_TOOLS) as GitHubMcpTool[]).map((name) => {
@@ -893,10 +568,7 @@ export const GITHUB_MCP_TOOL_REFUSALS: Record<
   readonly ActionRefusalCode[]
 > = column("refusals");
 
-/**
- * A pull request tool reads a push request that failed as final; the same code
- * on `request_push` is a push that can be tried again.
- */
+/** The codes a tool gives another `by` or `retryable` than the shared table. */
 export const GITHUB_MCP_REFUSAL_OVERRIDES: Partial<
   Record<GitHubMcpTool, Partial<Record<ActionRefusalCode, ActionRefusalSpec>>>
 > = Object.fromEntries(

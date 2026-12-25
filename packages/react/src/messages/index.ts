@@ -2,7 +2,6 @@ import { checkpointsEn, checkpointsJa, checkpointsKo } from "./checkpoints.ts";
 import { flowEn, flowJa, flowKo } from "./flow.ts";
 import { formsEn, formsJa, formsKo } from "./forms.ts";
 import {
-  githubFailureKey,
   githubFailuresEn,
   githubFailuresJa,
   githubFailuresKo,
@@ -28,7 +27,6 @@ export {
   formsEn,
   formsJa,
   formsKo,
-  githubFailureKey,
   githubFailuresEn,
   githubFailuresJa,
   githubFailuresKo,

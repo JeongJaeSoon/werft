@@ -20,7 +20,6 @@ import {
   isNull,
   lt,
   lte,
-  ne,
   notInArray,
   or,
   sql,
@@ -50,6 +49,7 @@ import {
   readCheckpointPointer,
 } from "../sessions/index.ts";
 import { sqlLiterals } from "../sql-literals.ts";
+import { rowsOf } from "../statement-rows.ts";
 
 export { CHECKPOINT_OBJECTS_LOST_REASON };
 
@@ -676,22 +676,19 @@ export function createPostgresCheckpointStore(
 
     async listPinnedCommits(sessionId: string, limit: number) {
       if (limit <= 0) return [];
-      const rows = await db
-        .select({
-          gitCommit: pushRequests.gitCommit,
-          newest: sql<Date>`max(${pushRequests.createdAt})`,
-        })
-        .from(pushRequests)
-        .where(
-          and(
-            eq(pushRequests.sessionId, sessionId),
-            ne(pushRequests.state, "rejected"),
-          ),
-        )
-        .groupBy(pushRequests.gitCommit)
-        .orderBy(desc(sql`max(${pushRequests.createdAt})`))
-        .limit(limit);
-      return rows.map((row) => row.gitCommit);
+      // An older push of a branch is below the newer one, or no longer there.
+      const rows = rowsOf<{ commit: string }>(
+        await db.execute(sql`
+          SELECT commit FROM (
+            SELECT DISTINCT ON (repository_id, ref, state) commit, sent_at
+            FROM session_pushes
+            WHERE session_id = ${sessionId} AND state <> 'refused'
+              AND commit IS NOT NULL AND ref LIKE 'refs/heads/%'
+            ORDER BY repository_id, ref, state, sent_at DESC
+          ) AS newest
+          GROUP BY commit ORDER BY max(sent_at) DESC LIMIT ${limit}`),
+      );
+      return rows.map((row) => row.commit);
     },
   };
 }

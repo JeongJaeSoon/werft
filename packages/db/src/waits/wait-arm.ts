@@ -15,12 +15,19 @@ import {
   type WaitCall,
   waitExpired,
 } from "@werft-ai/platform";
-import { and, eq, type SQL, sql } from "drizzle-orm";
-import { pushOnItsWayTo, sessionPushOf } from "../action/index.ts";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { dbNow } from "../db-clock.ts";
 import { causeOfTurn } from "../github/index.ts";
 import type { Database } from "../queries.ts";
-import { agentReleases, agents, routines, sessions, turns } from "../schema.ts";
+import {
+  agentReleases,
+  agents,
+  pullRequests,
+  routines,
+  sessionPushes,
+  sessions,
+  turns,
+} from "../schema.ts";
 import { attemptRequestersOf } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {
@@ -92,38 +99,41 @@ async function requestersRefused(
 }
 
 /**
- * What names the pull request beside its repository: its number or the push
- * that opens it, and for checks the session's push still on its way to its
- * branch, whose failure the wait must hear of.
+ * The commit and the pull request the wait is on: a commit's is the newest
+ * the session has from a branch it pushed that commit to. It is what one
+ * wait is told from another by, so a fix pushed to the branch goes on in
+ * the same wait.
  */
-async function pushOf(
+async function subjectOf(
   tx: Database,
   sessionId: string,
   target: WaitArmRequest["target"],
-  { headBranch }: WaitArmRequest["reading"],
 ) {
-  if ("pushIntentId" in target) {
-    const { pushIntentId: intentId } = target;
-    const push = await sessionPushOf(tx, { sessionId, intentId });
-    if (push === null) throw new Error("the push is not the session's");
-    return {
-      pullRequestNumber: null,
-      push: { intentId, branch: push.branch },
-    };
+  if (target.commitSha === undefined) {
+    return { pullRequestNumber: target.pullRequestNumber };
   }
-  const { repositoryId, pullRequestNumber } = target;
-  const intentId =
-    headBranch === undefined
-      ? null
-      : await pushOnItsWayTo(tx, {
-          sessionId,
-          repositoryId,
-          branch: headBranch,
-        });
-  return {
-    pullRequestNumber,
-    push: intentId && headBranch ? { intentId, branch: headBranch } : null,
-  };
+  const { commitSha, repositoryId } = target;
+  const [found] = await tx
+    .select({ number: pullRequests.number })
+    .from(pullRequests)
+    .innerJoin(
+      sessionPushes,
+      and(
+        eq(sessionPushes.sessionId, pullRequests.sessionId),
+        eq(sessionPushes.repositoryId, pullRequests.repositoryId),
+        eq(sessionPushes.ref, sql`'refs/heads/' || ${pullRequests.head}`),
+      ),
+    )
+    .where(
+      and(
+        eq(pullRequests.sessionId, sessionId),
+        eq(pullRequests.repositoryId, repositoryId),
+        eq(sessionPushes.commit, commitSha),
+      ),
+    )
+    .orderBy(desc(pullRequests.createdAt))
+    .limit(1);
+  return { commitSha, pullRequestNumber: found?.number ?? null };
 }
 
 export function createPostgresWaitArmStore(
@@ -187,7 +197,7 @@ export function createPostgresWaitArmStore(
         });
         if (waitExpired(now, expiresAt)) return refused("past_end");
         const { kind, repositoryId } = target;
-        const push = await pushOf(tx, call.sessionId, target, reading);
+        const subject = await subjectOf(tx, call.sessionId, target);
         const armed = await armWait(tx, {
           id,
           workspaceId,
@@ -196,7 +206,7 @@ export function createPostgresWaitArmStore(
             sessionId: call.sessionId as SessionId,
             armedTurnSequence: turn.sequence,
           },
-          target: { kind, repositoryId, ...push },
+          target: { kind, repositoryId, ...subject },
           baseline: reading.baseline,
           note,
           askedBy,
@@ -216,30 +226,16 @@ export function createPostgresWaitArmStore(
         return { outcome: "armed", expiresAt: armed.expiresAt };
       }),
 
-    pushOf: (call, intentId) =>
-      sessionPushOf(db, { sessionId: call.sessionId, intentId }),
-
     takeBack: (call, target) =>
       db.transaction(async (tx) => {
         const agent = await lockedAgentOf(tx, call.sessionId);
         if (agent === undefined) return 0;
         const { workspaceId } = agent;
-        let onIt: SQL;
-        if ("pushIntentId" in target) {
-          const push = await sessionPushOf(tx, {
-            sessionId: call.sessionId,
-            intentId: target.pushIntentId,
-          });
-          if (push === null) return 0;
-          onIt = sql`w.repository_id = ${push.repositoryId}
-            AND (w.push_branch = ${push.branch}
-              OR w.pull_request_number = ${push.pullRequestNumber}::integer)`;
-        } else {
-          const { pullRequestNumber, repositoryName } = target;
-          onIt = sql`w.pull_request_number = ${pullRequestNumber}
-            AND (${repositoryName}::text IS NULL
-              OR lower(r.owner || '/' || r.name) = ${repositoryName})`;
-        }
+        const { repositoryName } = target;
+        const onIt =
+          target.commitSha === undefined
+            ? sql`w.pull_request_number = ${target.pullRequestNumber}`
+            : sql`w.commit_sha = ${target.commitSha}`;
         const open = rowsOf<{ id: WaitId }>(
           await tx.execute(sql`
             SELECT w.id FROM agent_waits w
@@ -247,7 +243,9 @@ export function createPostgresWaitArmStore(
             WHERE w.workspace_id = ${workspaceId}::uuid
               AND w.session_id = ${call.sessionId}::uuid
               AND w.state <> 'ended' AND w.target_kind = ${target.kind}
-              AND ${onIt}`),
+              AND ${onIt}
+              AND (${repositoryName}::text IS NULL
+                OR lower(r.owner || '/' || r.name) = ${repositoryName})`),
         );
         const now = await dbNow(tx);
         for (const { id } of open) {

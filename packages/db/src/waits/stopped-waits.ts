@@ -30,6 +30,7 @@ type StoppedRow = {
   held_cause: WaitHeldCause | null;
   repository: string;
   pull_request_number: number | null;
+  commit_sha: string | null;
   stopped_at: Date | string;
 };
 
@@ -49,7 +50,7 @@ export function createPostgresStoppedWaitStore(
             coalesce(w.end_reason, w.held_reason) AS reason,
             ${heldCauseOfWait} AS held_cause,
             coalesce(r.owner || '/' || r.name, w.repository_id) AS repository,
-            w.pull_request_number, ${STOPPED_AT} AS stopped_at
+            w.pull_request_number, w.commit_sha, ${STOPPED_AT} AS stopped_at
           FROM agent_waits w
           JOIN ${sessions} ON ${sessions}.id = w.session_id
           LEFT JOIN catalog_repositories r ON r.id = w.repository_id
@@ -88,7 +89,9 @@ export function createPostgresStoppedWaitStore(
         reason: row.reason,
         heldCause: row.held_cause,
         repository: row.repository,
-        pullRequestNumber: row.pull_request_number,
+        // 0 is a commit with no pull request (schema.ts).
+        pullRequestNumber: row.pull_request_number || null,
+        commitSha: row.commit_sha,
         stoppedAt: new Date(row.stopped_at),
       }));
     },

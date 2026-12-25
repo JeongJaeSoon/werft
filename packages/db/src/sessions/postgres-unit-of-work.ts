@@ -84,7 +84,6 @@ import {
   lockRequester,
   lockSessionReach,
   lockWritePermission,
-  NO_REQUESTER,
   pinnedLimitOf,
   recordCallerLimited,
   requesterAuthOf,
@@ -93,11 +92,6 @@ import {
   startReach,
   writeStartShare,
 } from "../access-control/index.ts";
-import {
-  pushFollowUpQueued,
-  pushFollowUpRefusal,
-  pushFollowUpRequester,
-} from "../action/index.ts";
 import { earlierInSecond, releaseLabel } from "../agents/index.ts";
 import { workerRuntimeView } from "../checkpoints/index.ts";
 import {
@@ -761,11 +755,11 @@ export function createPostgresSessionUnitOfWork(
         if (await participation.handedOnEnded(tx, from)) {
           return { outcome: "conflict" };
         }
-        const platform = input.platform;
-        const requester =
-          platform === undefined
-            ? await lockRequester(tx, input.principal, "sessions:write")
-            : NO_REQUESTER;
+        const requester = await lockRequester(
+          tx,
+          input.principal,
+          "sessions:write",
+        );
         if (!requester) return { outcome: "actor_inactive" };
         // The locks the input's surface takes before the session's row, so
         // that it and whoever takes them in that order never wait on each
@@ -813,22 +807,6 @@ export function createPostgresSessionUnitOfWork(
           .for("update");
         if (!session || (await sharedToDm(tx, sessionId, from.origin?.place)))
           return { outcome: "not_found" };
-        if (platform !== undefined) {
-          // Before any check of the input itself: a follow-up already queued
-          // is the answer, whatever the session would say to a new one now.
-          if (await pushFollowUpQueued(tx, sessionId, platform.pushRequestId))
-            return { outcome: "already_queued" };
-          // No person sends the follow-up, so no sender's limit is read
-          // below; the person of the turn that pushed is held to theirs instead.
-          const dimension = await pushFollowUpRefusal(
-            tx,
-            continued.notices,
-            sessionId,
-            platform.pushRequestId,
-          );
-          if (dimension !== null)
-            return { outcome: "caller_limited", dimension };
-        }
         if (
           !(await keyReaches(tx, requester, session.agentReleaseId)) ||
           !(await lockWritePermission(
@@ -844,9 +822,7 @@ export function createPostgresSessionUnitOfWork(
         // but said after it: a session the requester cannot see does not exist
         // for them, whoever its agent is.
         const usage =
-          platform === undefined &&
-          session.agentReleaseId !== null &&
-          session.workspaceId !== null
+          session.agentReleaseId !== null && session.workspaceId !== null
             ? await lockAgentUsage(
                 tx,
                 requester,
@@ -871,7 +847,6 @@ export function createPostgresSessionUnitOfWork(
         // member rows; said after it, and before the usage refusal, so a
         // creator who lost the agent hears why their preview stopped.
         const previewHeld =
-          platform !== undefined ||
           !session.preview ||
           (limitedAgentId !== null &&
             session.workspaceId !== null &&
@@ -883,7 +858,6 @@ export function createPostgresSessionUnitOfWork(
               limitedAgentId,
             )));
         if (
-          platform === undefined &&
           (await lockSessionReach(
             tx,
             requester,
@@ -989,7 +963,7 @@ export function createPostgresSessionUnitOfWork(
         const carried = await participation.inputSources(tx, {
           workspaceId: session.workspaceId,
           sessionId,
-          from: platform === undefined ? from : null,
+          from,
         });
         if (carried.deleted) return { outcome: "source_deleted" };
         if (
@@ -1020,42 +994,26 @@ export function createPostgresSessionUnitOfWork(
           ...(input.continueTurn === undefined
             ? {}
             : { continues: input.continueTurn }),
-          ...(platform === undefined
-            ? {
-                actorId: input.principal.actor?.userId ?? null,
-                channel: input.channel ?? null,
-                place: from.origin?.place ?? null,
-                ...usageRecord(usage, requester),
-                requesterAuth: await requesterAuthOf(
-                  tx,
-                  input.principal.actor,
-                  requester,
-                ),
-                ...callerRecord(senderLimit, input.callerSubject),
-              }
-            : {
-                // The agent's turn: no person, no surface, no usage basis.
-                actorId: null,
-                channel: null,
-                place: null,
-                ...(await pushFollowUpRequester(tx, {
-                  agentReleaseId: session.agentReleaseId,
-                  pushRequestId: platform.pushRequestId,
-                  decision: platform.decision,
-                })),
-              }),
+          actorId: input.principal.actor?.userId ?? null,
+          channel: input.channel ?? null,
+          place: from.origin?.place ?? null,
+          ...usageRecord(usage, requester),
+          requesterAuth: await requesterAuthOf(
+            tx,
+            input.principal.actor,
+            requester,
+          ),
+          ...callerRecord(senderLimit, input.callerSubject),
         });
-        if (platform === undefined) {
-          const releaseId = session.agentReleaseId;
-          await participation.takeInput(tx, {
-            workspaceId: session.workspaceId,
-            agentOf: async () =>
-              releaseId === null ? null : agentOfRelease(tx, releaseId),
-            sessionId,
-            sequence,
-            from: from.origin,
-          });
-        }
+        const releaseId = session.agentReleaseId;
+        await participation.takeInput(tx, {
+          workspaceId: session.workspaceId,
+          agentOf: async () =>
+            releaseId === null ? null : agentOfRelease(tx, releaseId),
+          sessionId,
+          sequence,
+          from: from.origin,
+        });
         await tx
           .update(sessions)
           .set({

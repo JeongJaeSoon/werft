@@ -46,8 +46,6 @@ import {
   createPostgresMemoryStore,
   createPostgresProfileStore,
   createPostgresPullRequests,
-  createPostgresPushIntents,
-  createPostgresPushRequests,
   createPostgresRepositoryAttachments,
   createPostgresRepositoryPins,
   createPostgresSecretStore,
@@ -138,12 +136,12 @@ import {
   createMemoryService,
   createOutcomeRefresher,
   createPullRequestService,
-  createPushRequestService,
   createRepositoryAttachmentService,
   createSessionAchievementService,
   createSessionAttributionService,
   createSessionOutcomeService,
   createSessionOutputService,
+  createSessionPushList,
   createSessionService,
   createSessionShareService,
   createSessionTitler,
@@ -383,7 +381,6 @@ import { registerSessionShareRoutes } from "./routes/access-control/session-shar
 import { registerTeamRoutes } from "./routes/access-control/teams.ts";
 import { registerAgentPullRequestRoutes } from "./routes/action/agent-pull-request.ts";
 import { registerPullRequestRoutes } from "./routes/action/pull-requests.ts";
-import { registerPushRequestRoutes } from "./routes/action/push-requests.ts";
 import {
   refuseDeletedAgents,
   registerAgentRoutes,
@@ -1533,18 +1530,6 @@ const agentPullRequest = createAgentPullRequestService({
   authorization,
   agents: agentStore,
 });
-const pushStore = createPostgresPushRequests(db);
-const pushIntentStore = createPostgresPushIntents(db);
-const pushRequestsFor = (authorization: AuthorizationPolicy) =>
-  createPushRequestService({
-    authorization,
-    store: pushStore,
-    intents: pushIntentStore,
-    source: checkpoints.pushSource,
-    installations: githubResolver,
-    catalog,
-  });
-const pushRequests = pushRequestsFor(authorization);
 const pullRequestStore = createPostgresPullRequests(db);
 const pullRequestsFor = (authorization: AuthorizationPolicy) =>
   createPullRequestService({
@@ -1575,7 +1560,6 @@ const githubMcp = createGitHubMcpServer({
   authorization,
   ...githubMcpLogs(logger),
   services: (bound) => ({
-    pushRequests: pushRequestsFor(bound),
     pullRequests: pullRequestsFor(bound),
     githubWork: githubWorkFor(bound),
     attachments: repositoryAttachments,
@@ -1587,14 +1571,9 @@ const pushes = wirePushes({
   secretKey,
   catalog,
   gate: github,
-  store: pushStore,
-  intents: pushIntentStore,
+  installations: githubResolver,
   sessions: githubMcpStore,
-  bundles: checkpoints.pushSource,
   attributions: commitAttributions,
-  createFromIntent: (job) => pushRequests.createFromIntent(job),
-  pushRequests: pushRequestsFor,
-  opener: pullRequests,
   git: {
     maxGitMemoryBytes: checkpointGitMemoryBytes,
     internalOrigins: internalRouteOrigin === null ? [] : [internalRouteOrigin],
@@ -2245,8 +2224,11 @@ const app = createApiApp({
       }),
     );
     registerPendingRoutes(router, pendingRequests);
-    registerPushRequestRoutes(router, pushRequests);
-    registerPullRequestRoutes(router, pullRequests);
+    registerPullRequestRoutes(
+      router,
+      pullRequests,
+      createSessionPushList({ authorization, records: pushes.records }),
+    );
     registerGitHubWorkRoutes(router, githubWork);
     registerSessionAttributionRoutes(
       router,

@@ -44,7 +44,6 @@ export const inboxKo = {
     "{repository} {pr} 일이 멈췄습니다. 까닭은 세션에서 확인하세요.",
   "inbox.stopped.not_opened":
     "{repository}에서 PR이 열리지 않아 그만 기다립니다. 이어 가려면 세션에 글을 쓰세요.",
-  "inbox.stopped.pr": "PR #{number}",
   "inbox.stopped.newPr": "새 PR",
   "inbox.stopped.since": "멈춘 지 {wait}",
   "inbox.stopped.open": "세션 열기",
@@ -135,7 +134,6 @@ export const inboxEn: Record<keyof typeof inboxKo, string> = {
     "Work on {repository} {pr} stopped. Open the session to see why.",
   "inbox.stopped.not_opened":
     "The pull request in {repository} was not opened, so the agent stopped waiting. Write in the session if you still need it.",
-  "inbox.stopped.pr": "PR #{number}",
   "inbox.stopped.newPr": "new PR",
   "inbox.stopped.since": "stopped {wait} ago",
   "inbox.stopped.open": "Open session",
@@ -226,7 +224,6 @@ export const inboxJa: Record<keyof typeof inboxKo, string> = {
     "{repository} {pr} の対応が止まりました。理由はセッションで確認してください。",
   "inbox.stopped.not_opened":
     "{repository} でPRが作成されなかったため、待つのをやめます。続ける場合はセッションに書き込んでください。",
-  "inbox.stopped.pr": "PR #{number}",
   "inbox.stopped.newPr": "新しいPR",
   "inbox.stopped.since": "停止から{wait}",
   "inbox.stopped.open": "セッションを開く",

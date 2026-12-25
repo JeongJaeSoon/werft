@@ -9,6 +9,7 @@ import type {
   ConversationTurnId,
   PendingQuestion,
   PermissionClassifier,
+  PushRequestState,
   SessionRefusedLimit,
   SlackMirrorCorrelationId,
   SlackNoticeVersion,
@@ -17,7 +18,6 @@ import type {
   UserLocale,
   WaitId,
 } from "@werft-ai/contracts";
-import type { PushRequestDisplay } from "../action/ports/push-requests.ts";
 import type { StoredSourceSet } from "../conversations/index.ts";
 import type {
   PendingRequestDisplay,
@@ -906,6 +906,21 @@ export type SurfaceProgressLink = {
 };
 
 /**
+ * A push request of an earlier version as its card shows it. `repositoryName`:
+ * the catalog's owner/name, null when the catalog has no row for the id.
+ */
+export type SurfacePushDisplay = {
+  repositoryId: string;
+  repositoryName: string | null;
+  targetBranch: string;
+  gitCommit: string;
+  state: PushRequestState;
+  /** It waited for a decision until an update ended it, and was not sent. */
+  endedUnsent: boolean;
+  decidedByUserId: string | null;
+};
+
+/**
  * What a posted card is redrawn from: its row's language and link, the
  * request as the database holds it now, and the Slack account of whoever
  * decided it in the card's workspace.
@@ -916,7 +931,7 @@ export type SurfacePromptCard = {
   decidedVia: "slack" | "web" | null;
   linkUrl: string | null;
   deciderSlackUserId: string | null;
-  display: PendingRequestDisplay | ({ kind: "push" } & PushRequestDisplay);
+  display: PendingRequestDisplay | ({ kind: "push" } & SurfacePushDisplay);
   /** The session's parent conversation, as the outbox claim reads it. */
   conversationScope?: SurfaceConversationScope | null;
   /** More than its person sees the session. */
@@ -940,12 +955,6 @@ export type SurfaceThreadStatusFacts = {
   answerableRequest: boolean;
   runningTurn: boolean;
   queuedTurn: boolean;
-  /** Push intents still waiting and pull request stages still open. */
-  actionStages: {
-    kind: "push_intent" | "pull_request";
-    id: string;
-    state: string;
-  }[];
 };
 
 export type SurfaceThreadStatusTarget = {
@@ -1072,6 +1081,7 @@ export type SurfaceCardRendered =
   | "closed"
   | "stopped"
   | "workspaceStopped"
+  | "notPushed"
   | "done"
   | "started"
   // A channel introduction's card: each task's state in its order, so the

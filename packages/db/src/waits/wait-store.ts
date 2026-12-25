@@ -20,7 +20,7 @@ import type { Database } from "../queries.ts";
 import { textArrayLiteral } from "../schema-shared.ts";
 import { rowsOf } from "../statement-rows.ts";
 
-/** A push of the wait's own session, and the branch it goes to. */
+/** A push an earlier version's wait hangs on, and the branch it goes to. */
 type WaitPush = { intentId: string; branch: string };
 
 /** A session or a conversation topic, with the turn that armed the wait there. */
@@ -29,17 +29,18 @@ export type WaitPlace =
   | { topicId: ConversationTopicId; armedTurnId: ConversationTurnId };
 
 /**
- * A pull request is named by its repository and number, or, until the push
- * that opens it has one, by that push; a thread by its key. `push` stays
- * beside the number while it matters whether it went through.
+ * A commit whose checks are waited for has the number of its pull request
+ * beside it, null for none; a review or a merge is of a number alone, and a
+ * thread is named by its key. `push` is an earlier version's.
  */
 export type WaitTarget =
   | ({
       kind: Exclude<WaitTargetKind, "slack_reply">;
       repositoryId: string;
     } & (
-      | { pullRequestNumber: number; push?: null }
-      | { pullRequestNumber: number | null; push: WaitPush }
+      | { pullRequestNumber: number; commitSha?: null; push?: null }
+      | { pullRequestNumber: number | null; commitSha: string; push?: null }
+      | { pullRequestNumber: number | null; commitSha?: null; push: WaitPush }
     ))
   | { kind: "slack_reply"; slackThreadKey: string };
 
@@ -97,6 +98,7 @@ export type WaitRow = {
   target_kind: WaitTargetKind;
   repository_id: string | null;
   pull_request_number: number | null;
+  commit_sha: string | null;
   push_intent_id: string | null;
   push_branch: string | null;
   slack_thread_key: string | null;
@@ -143,17 +145,22 @@ function targetOf(row: WaitRow): WaitTarget {
     }
     return { kind: "slack_reply", slackThreadKey: row.slack_thread_key };
   }
-  const { repository_id: repositoryId, pull_request_number: number } = row;
+  const { repository_id: repositoryId, commit_sha: commitSha } = row;
+  // 0 is a commit with no pull request (schema.ts).
+  const number = row.pull_request_number || null;
   const push =
     row.push_intent_id === null || row.push_branch === null
       ? null
       : { intentId: row.push_intent_id, branch: row.push_branch };
   const target = repositoryId && { kind: row.target_kind, repositoryId };
-  if (target && number !== null) {
-    return { ...target, pullRequestNumber: number, push };
+  if (target && commitSha !== null) {
+    return { ...target, pullRequestNumber: number, commitSha };
   }
   if (target && push !== null) {
-    return { ...target, pullRequestNumber: null, push };
+    return { ...target, pullRequestNumber: number, push };
+  }
+  if (target && number !== null) {
+    return { ...target, pullRequestNumber: number };
   }
   throw new Error(`wait ${row.id} has no pull request`);
 }
@@ -232,26 +239,21 @@ export async function armWait(
     pullRequest === null
       ? sql`(coalesce(session_id, topic_id), slack_thread_key)
           WHERE state <> 'ended' AND slack_thread_key IS NOT NULL`
-      : pullRequest.pullRequestNumber === null
-        ? sql`(coalesce(session_id, topic_id), target_kind, repository_id, push_branch)
-            WHERE state <> 'ended' AND repository_id IS NOT NULL
-              AND pull_request_number IS NULL`
-        : sql`(coalesce(session_id, topic_id), target_kind, repository_id, pull_request_number)
-            WHERE state <> 'ended' AND repository_id IS NOT NULL`;
+      : sql`(coalesce(session_id, topic_id), target_kind, repository_id, pull_request_number)
+          WHERE state <> 'ended' AND repository_id IS NOT NULL`;
   const rows = rowsOf<WaitRow>(
     await db.execute(sql`
       INSERT INTO agent_waits (id, workspace_id, agent_id, session_id,
         armed_turn_sequence, topic_id, armed_turn_id, target_kind, repository_id,
-        pull_request_number, push_intent_id, push_branch, slack_thread_key, baseline, note, state,
+        pull_request_number, commit_sha, slack_thread_key, baseline, note, state,
         asked_by_kind, asked_by_id, failure_shapes, expires_at, next_check_at,
         created_at)
       VALUES (${input.id}::uuid, ${input.workspaceId}::uuid,
         ${input.agentId}::uuid, ${session}::uuid, ${sequence}::integer,
         ${topic}::uuid,
         ${armedTurn}::uuid, ${target.kind}, ${pullRequest?.repositoryId ?? null},
-        ${pullRequest?.pullRequestNumber ?? null}::integer,
-        ${pullRequest?.push?.intentId ?? null}::uuid,
-        ${pullRequest?.push?.branch ?? null}, ${thread},
+        ${pullRequest === null ? null : (pullRequest.pullRequestNumber ?? 0)}::integer,
+        ${pullRequest?.commitSha ?? null}, ${thread},
         ${JSON.stringify(input.baseline)}::jsonb, ${input.note}, 'waiting',
         ${input.askedBy.kind}, ${input.askedBy.id},
         ${textArrayLiteral(input.failureShapes ?? [])}, ${timestamp(input.expiresAt)},
@@ -260,8 +262,9 @@ export async function armWait(
       DO UPDATE SET
         armed_turn_sequence = EXCLUDED.armed_turn_sequence,
         armed_turn_id = EXCLUDED.armed_turn_id,
-        push_intent_id = EXCLUDED.push_intent_id,
-        push_branch = EXCLUDED.push_branch,
+        commit_sha = EXCLUDED.commit_sha,
+        push_intent_id = NULL,
+        push_branch = NULL,
         baseline = EXCLUDED.baseline,
         note = EXCLUDED.note,
         state = 'waiting',

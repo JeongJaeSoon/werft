@@ -613,9 +613,9 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
   }
 
   /**
-   * A press on a push card posted before push approval was retired: nothing
-   * is decided. The card is redrawn from its request, which the push executor
-   * closes unpushed, and the person is told why.
+   * A press on the card of a push request, which nothing makes any more:
+   * nothing is decided. The card is redrawn from its request, which the
+   * update ends unsent, and the person is told so.
    */
   async function retiredPush(
     { pressed }: Allowed,
@@ -624,9 +624,9 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     await card();
     await tell(
       pressed,
-      SLACK_PROMPT_MESSAGES[pressed.locale].pushApprovalRemoved,
+      SLACK_PROMPT_MESSAGES[pressed.locale].settled.notPushed,
     );
-    return "push_approval_removed";
+    return "push_not_sent";
   }
 
   function handled(agentId: string, outcome: SlackInteractionOutcome) {

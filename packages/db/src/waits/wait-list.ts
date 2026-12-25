@@ -110,6 +110,15 @@ function inScope(db: Database, scope: WaitListScope): SQL {
   );
 }
 
+function targetUrl(row: ListedRow): string | null {
+  const page = row.pull_request_number
+    ? `pull/${row.pull_request_number}`
+    : row.commit_sha && `commit/${row.commit_sha}`;
+  return row.repository_url && page
+    ? `${row.repository_url.replace(/\.git$/, "")}/${page}`
+    : null;
+}
+
 /** The rows as the list shows them, with the events of all read at once. */
 async function listedOf(
   db: Database,
@@ -132,12 +141,11 @@ async function listedOf(
       target: {
         kind: row.target_kind,
         repository: row.repository ?? row.repository_id,
-        pullRequestNumber: row.pull_request_number,
+        // 0 is a commit with no pull request (schema.ts).
+        pullRequestNumber: row.pull_request_number || null,
+        commitSha: row.commit_sha,
         branch: row.push_branch,
-        url:
-          row.repository_url === null || row.pull_request_number === null
-            ? null
-            : `${row.repository_url.replace(/\.git$/, "")}/pull/${row.pull_request_number}`,
+        url: targetUrl(row),
       },
       // The three come of one joined row, all or none.
       thread:

@@ -115,7 +115,6 @@ import {
   createInviteRequestSchema,
   createInviteResponseSchema,
   createLoginProviderRequestSchema,
-  createPushRequestRequestSchema,
   createRoutineRequestSchema,
   createSessionRequestSchema,
   createSessionResponseSchema,
@@ -271,7 +270,7 @@ import {
   listMyTeamsResponseSchema,
   listOwnerlessAgentsResponseSchema,
   listPendingRequestsResponseSchema,
-  listPushRequestsResponseSchema,
+  listPullRequestsResponseSchema,
   listRepositoryDockerNoticesResponseSchema,
   listRoutinesResponseSchema,
   listSessionAchievementsResponseSchema,
@@ -285,6 +284,7 @@ import {
   listSessionGitHubRefusalsResponseSchema,
   listSessionOutcomesResponseSchema,
   listSessionOutputsResponseSchema,
+  listSessionPushesResponseSchema,
   listSessionsQuerySchema,
   listSessionsResponseSchema,
   listSettingsConnectionsResponseSchema,
@@ -321,7 +321,6 @@ import {
   memoryIndexResponseSchema,
   modelCallIdParamsSchema,
   myLoginMethodParamsSchema,
-  openPullRequestQuerySchema,
   openPullRequestRequestSchema,
   openPullRequestResponseSchema,
   PHOTO_CONTENT_TYPE_VALUES,
@@ -354,9 +353,8 @@ import {
   providerLoginCallbackResponseSchema,
   publicWebReadRequestSchema,
   publicWebReadResponseSchema,
+  pullRequestParamsSchema,
   pullRequestReviewParamsSchema,
-  pushRequestParamsSchema,
-  pushRequestSchema,
   putAgentBudgetLimitRequestSchema,
   putAgentBudgetLimitResponseSchema,
   putAgentCallerLimitsRequestSchema,
@@ -471,7 +469,6 @@ import {
   SLACK_INSTALL_STATE_TTL_SECONDS,
   saveAgentResponseSchema,
   saveRoutineInstructionsRequestSchema,
-  scheduledPullRequestResponseSchema,
   searchSlackChannelsQuerySchema,
   searchSlackChannelsResponseSchema,
   sessionDurabilitySchema,
@@ -579,6 +576,8 @@ import {
   updateLoginSettingsRequestSchema,
   updateLoginSettingsResponseSchema,
   updateMemberRequestSchema,
+  updatePullRequestRequestSchema,
+  updatePullRequestResponseSchema,
   updateSessionRequestSchema,
   updateSlackSettingsRequestSchema,
   updateSlackSettingsResponseSchema,
@@ -728,9 +727,8 @@ const requestComponents = {
   ResumeSessionRequest: resumeSessionRequestSchema,
   RestartSessionResponse: restartSessionResponseSchema,
   RecoveryDecisionRequest: recoveryDecisionRequestSchema,
-  CreatePushRequestRequest: createPushRequestRequestSchema,
   OpenPullRequestRequest: openPullRequestRequestSchema,
-  OpenPullRequestQuery: openPullRequestQuerySchema,
+  UpdatePullRequestRequest: updatePullRequestRequestSchema,
   CommentPullRequestRequest: commentPullRequestRequestSchema,
   DispatchWorkflowRequest: dispatchWorkflowRequestSchema,
   RerunWorkflowRequest: rerunWorkflowRequestSchema,
@@ -893,10 +891,10 @@ const responseComponents = {
   ListMembersResponse: listMembersResponseSchema,
   MemberView: memberViewSchema,
   SetAccessResponse: setAccessResponseSchema,
-  PushRequest: pushRequestSchema,
-  ListPushRequestsResponse: listPushRequestsResponseSchema,
+  ListSessionPushesResponse: listSessionPushesResponseSchema,
+  ListPullRequestsResponse: listPullRequestsResponseSchema,
   OpenPullRequestResponse: openPullRequestResponseSchema,
-  ScheduledPullRequestResponse: scheduledPullRequestResponseSchema,
+  UpdatePullRequestResponse: updatePullRequestResponseSchema,
   CommentPullRequestResponse: commentPullRequestResponseSchema,
   DispatchWorkflowResponse: dispatchWorkflowResponseSchema,
   GitHubWorkflowRun: githubWorkflowRunSchema,
@@ -1284,9 +1282,9 @@ export const OPENAPI_TAGS = [
     description: "List and answer pending permission and question requests.",
   },
   {
-    name: "Push requests",
+    name: "Pushes & pull requests",
     description:
-      "Ask for a session's result to be pushed to its `agent/<session-id>` branch, and read where that push stands.",
+      "Read what a session pushed to GitHub, and open, change and comment on the pull requests of its branches.",
   },
   {
     name: "GitHub work",
@@ -1388,7 +1386,7 @@ const OPENAPI_TAG_GROUPS = [
       "Events",
       "Pending requests",
       "Session control",
-      "Push requests",
+      "Pushes & pull requests",
       "GitHub work",
     ],
   },
@@ -1455,13 +1453,6 @@ export type RouteDeclaration = {
     | { status: 204; description?: string }
     // A retired route: it answers only its errors, so no success is listed.
     | { status: 204; never: true; description?: undefined };
-  // A second success status the route can answer, with its own body.
-  alsoSucceeds?: {
-    status: 202;
-    schema: ComponentName;
-    description: string;
-    example?: unknown;
-  };
   errors: number[];
   errorCodes?: Partial<Record<number, readonly ApiErrorCode[]>>;
   // Appended to ERROR_CODE_WHEN's sentence where a code is narrower here.
@@ -1502,7 +1493,6 @@ const COMMON_ERROR_CODES: Partial<Record<number, readonly ApiErrorCode[]>> = {
   503: ["BACKEND_UNAVAILABLE"],
 };
 
-// What an approval and a rejection of a push request are refused with.
 // Example values shared across declarations, so the examples read as one
 // session's story.
 const EXAMPLE_SESSION_ID = "0f8b6a52-3d1e-4c7a-9b2f-5e6d7c8a9b01";
@@ -2403,38 +2393,25 @@ const EXAMPLE_TURN_SUMMARY = {
   started_at: "2026-10-11T08:00:05Z",
   ended_at: "2026-10-11T08:03:12Z",
 };
-const EXAMPLE_PUSH_REQUEST_ID = "5b9e2c17-4f3a-4d6e-8a1b-7c0d9e2f3a41";
 const EXAMPLE_GIT_COMMIT = "4f2a9c1e7b3d5a8f0c6e2b9d1a4f7c3e5b8d0a2c";
-const EXAMPLE_ACTOR = {
-  principal: { kind: "user", id: EXAMPLE_USER_ID },
-  actor_user_id: EXAMPLE_USER_ID,
-  agent_id: null,
-};
-const EXAMPLE_PUSH_REQUEST = {
-  id: EXAMPLE_PUSH_REQUEST_ID,
+const EXAMPLE_SESSION_PUSH = {
+  id: "5b9e2c17-4f3a-4d6e-8a1b-7c0d9e2f3a41",
   session_id: EXAMPLE_SESSION_ID,
+  turn_id: "1",
   repository_id: "sample-app",
-  checkpoint_revision: 3,
-  git_commit: EXAMPLE_GIT_COMMIT,
-  target_branch: `agent/${EXAMPLE_SESSION_ID}`,
-  state: "requested",
-  requested_by: EXAMPLE_ACTOR,
-  requested_at: "2026-10-11T08:30:00Z",
-  resolved_by: null,
-  resolved_at: null,
-  resolution_reason: null,
-  request_receipt_id: EXAMPLE_RECEIPT_ID,
-  resolution_receipt_id: null,
-  finished_at: null,
-  push_receipt_id: null,
+  ref: "refs/heads/add-retry-to-sync",
+  previous_commit: null,
+  commit: EXAMPLE_GIT_COMMIT,
+  state: "pushed",
+  reason: null,
+  sent_at: "2026-10-11T08:30:00Z",
 };
 const EXAMPLE_PULL_REQUEST = {
-  push_request_id: EXAMPLE_PUSH_REQUEST_ID,
   session_id: EXAMPLE_SESSION_ID,
   repository_id: "sample-app",
   number: 42,
   url: "https://github.com/acme/sample-app/pull/42",
-  head: `agent/${EXAMPLE_SESSION_ID}`,
+  head: "add-retry-to-sync",
   base: "main",
   created_at: "2026-10-11T08:40:00Z",
   receipt_id: "a7b8c9d0-e1f2-4a3b-8c4d-5e6f7a8b9c0d",
@@ -6462,91 +6439,55 @@ export const API_ROUTE_DECLARATIONS = [
     },
   },
   {
-    method: "post",
-    path: "/v1/sessions/{id}/push-requests",
-    operationId: "createPushRequest",
-    tag: "Push requests",
-    summary: "Ask for the session's latest checkpoint to be pushed",
-    description:
-      "Pins the session's latest committed checkpoint: its `checkpoint_revision`, the `git_commit` its verified manifest names, the repository and the target branch. The commit cannot be chosen. `checkpoint_revision` (default: the latest committed one) may name the revision you looked at; it is refused as `checkpoint_moved` once a newer one has been saved. Work the session did after that revision may not be in it. `repository_id` (default: the session's own) may name another catalog repository the session's agent settings list in `github.repositories` and the workspace ceiling allows; the session's workspace has it as a git remote of that name. `branch` (default: none) makes the target `agent/<session-id>-<branch>` instead of `agent/<session-id>`, so one session can push to several branches, each its own pull request. The session's push policy decides at once: a push it allows is created `approved` (its `resolved_by` is the policy) and the platform pushes it within seconds; one it refuses is 403 `repository_not_allowed`. No person approves a push. The push itself is the platform's, never the worker's.\n\nA session has at most one open request (`requested`, `approved` or `pushing`) per repository and branch; there is no limit on how many it makes. Every attempt, refused ones included, leaves a `request_push` receipt naming the repository and branch; a refusal's `error.details.receipt_id` names it. A replayed Idempotency-Key answers the request it created.",
-    scope: "write",
-    body: "CreatePushRequestRequest",
-    requestExample: { repository_id: "docs", branch: "fix-typo" },
-    success: {
-      status: 201,
-      schema: "PushRequest",
-      description: "The request, pinned and approved by the push policy.",
-      example: EXAMPLE_PUSH_REQUEST,
-    },
-    errors: [...CONFLICTS, 413, 503],
-    errorCodes: {
-      403: ["FORBIDDEN"],
-      409: [
-        "IDEMPOTENCY_CONFLICT",
-        "PUSH_SOURCE_MISSING",
-        "PUSH_REQUEST_OPEN",
-        "CHECKPOINT_UNAVAILABLE",
-        "CHECKPOINT_MOVED",
-      ],
-    },
-    errorNotes: {
-      FORBIDDEN: `Also with \`details.refusal: repository_not_allowed\` when \`repository_id\` names a repository the session's agent settings do not list, the workspace ceiling does not allow, or its agent has GitHub off, or when the agent's push policy is \`deny\` (a retired push approval switch or \`ask\` saved before reads as \`deny\`). ${GITHUB_WRITE_MEMBERS_ONLY}`,
-      PUSH_REQUEST_OPEN:
-        "Here: the session already has an open request (`requested`, `approved`, `pushing`) to this repository and branch, or an earlier request's pull request stage there is still `due` or `opening`; requests to other branches or repositories are not held back.",
-      CHECKPOINT_UNAVAILABLE:
-        "Here: the latest checkpoint's manifest did not verify; a push never falls back to an older one.",
-      CHECKPOINT_MOVED:
-        "Here: the session checkpointed again while the request was being pinned; send it again.",
-    },
-  },
-  {
     method: "get",
-    path: "/v1/sessions/{id}/push-requests",
-    operationId: "listPushRequests",
-    tag: "Push requests",
-    summary: "List the session's push requests",
+    path: "/v1/sessions/{id}/pushes",
+    operationId: "listSessionPushes",
+    tag: "Pushes & pull requests",
+    summary: "List what the session pushed",
     description:
-      "Every push request of the session, newest first, with its state and who requested and resolved it. An `agent_id` or `agent_release_id` of an agent the caller is not told of is null.",
+      "Every branch and tag the session's own `git push` sent to GitHub, newest first, at most 200. A row is written before the send. `state` is `sent` until the end is known, and stays so when nobody learned it: the ref on GitHub says it then. It becomes `pushed`, or `refused` with GitHub's reason in `reason`. A push refused before it was sent has no row; its `push` receipt says why.\n\nA push an earlier version had taken to send later is here too, under the id it had, with `turn_id` null. An update ends the ones still waiting: `refused` with `reason` `server_updated` was not sent; `pushed` with `pull_request_not_opened` is on GitHub without its pull request; `pushed` with `pull_request_unknown` is on GitHub, and nobody learned whether its pull request is open.",
     scope: "read",
     success: {
       status: 200,
-      schema: "ListPushRequestsResponse",
-      description: "The session's push requests.",
-      example: { items: [EXAMPLE_PUSH_REQUEST] },
+      schema: "ListSessionPushesResponse",
+      description: "The session's pushes.",
+      example: { items: [EXAMPLE_SESSION_PUSH] },
     },
     errors: [401, 404, 503],
   },
   {
     method: "get",
-    path: "/v1/sessions/{id}/push-requests/{push_request_id}",
-    operationId: "getPushRequest",
-    tag: "Push requests",
-    summary: "Read one push request",
+    path: "/v1/sessions/{id}/pull-requests",
+    operationId: "listPullRequests",
+    tag: "Pushes & pull requests",
+    summary: "List the session's pull requests",
     description:
-      "One push request: what it pinned, its state (`approved`, then `pushing`, `pushed` or `failed` once the platform pushes it; `rejected` when it ended unpushed), and who resolved it (`resolved_by`). `requested` and a person in `resolved_by` appear only on requests from before push approval was retired: a `requested` one is closed as `rejected` (`resolution_reason: push_approval_removed`), and an approved one the session's push policy no longer allows ends `rejected` (`repository_not_allowed`) before it is pushed, each with a `resolve_push` receipt.\n\nThe API pushes an approved request within seconds: exactly the pinned commit, to `refs/heads/agent/<session-id>` on the repository the request pinned, never by force. It refuses, as `failed`, when the catalog entry for the repository changed after the request, the target is the repository's default branch, or the remote branch holds a commit the pinned one does not build on. `finished_at` and `push_receipt_id` are set once it ends; that `push` receipt (`GET /v1/receipts/{receipt_id}`) names the remote, the ref, the commit it replaced, the approver, and on failure the `refusal`.",
+      "The pull requests the session opened or took over, newest first, as they were recorded. `GET /v1/sessions/{id}/outcomes` says which are merged or closed.",
     scope: "read",
     success: {
       status: 200,
-      schema: "PushRequest",
-      description: "The push request as it stands now.",
-      example: EXAMPLE_PUSH_REQUEST,
+      schema: "ListPullRequestsResponse",
+      description: "The session's pull requests.",
+      example: { items: [EXAMPLE_PULL_REQUEST] },
     },
     errors: [401, 404, 503],
   },
   {
     method: "post",
-    path: "/v1/sessions/{id}/push-requests/{push_request_id}/pull-request",
+    path: "/v1/sessions/{id}/pull-requests",
     operationId: "openPullRequest",
-    tag: "Push requests",
-    summary: "Open a pull request from a pushed request",
+    tag: "Pushes & pull requests",
+    summary: "Open a pull request from a branch the session pushed",
     description:
-      "Opens a pull request on the request's repository's forge (GitHub or GHES) from the request's branch (`agent/<session-id>` or `agent/<session-id>-<branch>`) into `base`, or into that catalog entry's `branch` when the call names none. A `base` the repository does not have is refused with `NOT_FOUND` and `refusal: base_not_found`; the pull request is not opened into another branch in its place. Only a `pushed` request opens one (without `?schedule=true`; a request that is not pushed yet is refused with `PUSH_NOT_PUSHED`, as before; with `?schedule=true` the call is held until the push finishes for a push request made with the agent action flows on, and refused with `PUSH_NOT_PUSHED` for one made with them off (the legacy flow), and `PUSH_REQUEST_RESOLVED` answers a request a later one superseded), and only while the catalog entry is still the one the request pinned. The platform calls GitHub with its own credential: an installation token of the catalog's GitHub App, scoped to this repository with `contents: read` and `pull_requests: write`.\n\nThe content is the structured fields `summary`, `changes`, `rationale`, `testing`, `notes` and `related`, or the legacy `body` text, never both. The platform lays the fields out on the repository's pull request template when its default branch has one (`.github/`, the repository root or `docs/`, a `pull_request_template.md` or the one file of a `PULL_REQUEST_TEMPLATE/` directory; read at the default branch's commit as it is when the request is handled, never from the pull request's own branch), under the template's headings or at its `<!-- werft:slot summary -->` lines, keeping the template's own text, comments and checkboxes; otherwise on its default template, a heading per field that has content, in English. A template that is over 16 KiB, not a plain UTF-8 file, ambiguous (several in a directory), unreadable, or written with HTML, tables, reference definitions or comments that share a row with text is passed over for the default template, and the pull request still opens; `body_source.kind` is `repository` with the template's `path`, or `platform` with `skipped` saying why, and the receipt's `template` records the commit, path and blob read. The template's own mentions, closing keywords and references are broken like the fields', a secret-shaped value is replaced like theirs, and it cannot pass for the platform's tail. On either layout, `related` items become `Closes #N` (an issue of the pull request's own repository, when `closes` is true) or `Refs owner/repo#N`, written by the platform from the catalog, and an item whose `repository_id` the session's catalog does not have is left out (`body_source.related_dropped` counts them). A legacy `body` is used as written. `body_source` says which one the platform wrote, and is null when the pull request was already open and its body was left alone.\n\n`title` (default `Agent session <session-id>`) and the text are cleaned before GitHub sees them: `@` mentions, cross-repository references (`owner/repo#N`), closing keywords (`Closes #N` and the like) and HTML comments are broken with a zero-width space, a secret-shaped value (a private key block whole) is replaced by `[REDACTED]`, an engine's own signature line (Claude Code's `Generated with` link) is removed, and the body is cut to GitHub's limit, the last fields first. The body ends with a line naming the session and the commit. This call never approves, merges or asks for reviews. A session's agent merges the pull request of its own push request with the built-in `github` MCP server's `merge_pull_request`, only while the workspace allows it.\n\nSafe to retry: a request opens at most one pull request. When one is already recorded, or GitHub already has an open one for the branch on the pushed commit, it is answered with `created: false` (200). An open one into another branch than the `base` of the call is left as it is: `REVISION_CONFLICT` with `refusal: base_differs` and its `number`, `url` and `base`. An open one on another commit is not adopted: `PUSH_REQUEST_RESOLVED` with `refusal: head_moved` (`expected_sha`, `actual_sha`), or `BACKEND_UNAVAILABLE` when GitHub only lags behind the push. A pull request this call created on a moved head ends the stage for good: later calls answer the same `head_moved` without asking GitHub. Every attempt, refused ones included, leaves an `open_pull_request` receipt; `receipt_id` names this one, and a refusal's `error.details.receipt_id` names it.\n\nA verified credential that holds `sessions:approve` opens one, as for a push decision. One that may only submit to the session (an agent's key without `sessions:approve`, or the key that started the session) opens one too, since the request was already pushed. The token is issued through the agent's GitHub settings: with GitHub off for the agent, or the repository outside its agent settings, the call is refused with `GITHUB_REFUSED`. Worker credentials are not accepted on `/v1` (401).",
+      "Opens a pull request on the repository's forge (GitHub or GHES) from the branch `head` into `base`, or into the catalog entry's `branch` when the call names none. `repository_id` (default: the session's own) names the repository. Only a branch this session pushed, and that still holds the commit it pushed, opens one: a branch it never pushed is refused with `PUSH_NOT_PUSHED`, and one that holds another commit now with `REVISION_CONFLICT` and `refusal: head_moved`. A `base` the repository does not have is refused with `NOT_FOUND` and `refusal: base_not_found`; the pull request is not opened into another branch in its place. The platform calls GitHub with its own credential: an installation token of the catalog's GitHub App, scoped to this repository with `contents: read` and `pull_requests: write`.\n\nThe content is the structured fields `summary`, `changes`, `rationale`, `testing`, `notes` and `related`, or the legacy `body` text, never both. The platform lays the fields out on the repository's pull request template when its default branch has one (`.github/`, the repository root or `docs/`, a `pull_request_template.md` or the one file of a `PULL_REQUEST_TEMPLATE/` directory; read at the default branch's commit as it is when the request is handled, never from the pull request's own branch), under the template's headings or at its `<!-- werft:slot summary -->` lines, keeping the template's own text, comments and checkboxes; otherwise on its default template, a heading per field that has content, in English. A template that is over 16 KiB, not a plain UTF-8 file, ambiguous (several in a directory), unreadable, or written with HTML, tables, reference definitions or comments that share a row with text is passed over for the default template, and the pull request still opens; `body_source.kind` is `repository` with the template's `path`, or `platform` with `skipped` saying why, and the receipt's `template` records the commit, path and blob read. The template's own mentions, closing keywords and references are broken like the fields', a secret-shaped value is replaced like theirs, and it cannot pass for the platform's tail. On either layout, `related` items become `Closes #N` (an issue of the pull request's own repository, when `closes` is true) or `Refs owner/repo#N`, written by the platform from the catalog, and an item whose `repository_id` the session's catalog does not have is left out (`body_source.related_dropped` counts them). A legacy `body` is used as written. `body_source` says which one the platform wrote, and is null when the pull request was already open and its body was left alone.\n\n`title` (default `Agent session <session-id>`) and the text are cleaned before GitHub sees them: `@` mentions, cross-repository references (`owner/repo#N`), closing keywords (`Closes #N` and the like) and HTML comments are broken with a zero-width space, a secret-shaped value (a private key block whole) is replaced by `[REDACTED]`, an engine's own signature line (Claude Code's `Generated with` link) is removed, and the body is cut to GitHub's limit, the last fields first. The body ends with a line naming the session and the commit. This call never approves, merges or asks for reviews. A session's agent merges its own pull request with the built-in `github` MCP server's `merge_pull_request`, only while the workspace allows it.\n\nSafe to retry: a branch has at most one open pull request. When GitHub already has an open one for the branch, on the pushed commit, it is answered with `created: false` (200). An open one into another branch than the `base` of the call is left as it is: `REVISION_CONFLICT` with `refusal: base_differs` and its `number`, `url` and `base`. Every attempt, refused ones included, leaves an `open_pull_request` receipt; `receipt_id` names this one, and a refusal's `error.details.receipt_id` names it.\n\nA verified credential that holds `sessions:approve` opens one. One that may only submit to the session (an agent's key without `sessions:approve`, or the key that started the session) opens one too, since the branch was already pushed. The token is issued through the agent's GitHub settings: with GitHub off for the agent, or the repository outside its agent settings, the call is refused with `GITHUB_REFUSED`. Worker credentials are not accepted on `/v1` (401).",
     scope: "approve",
     scopeCheckedBy: "service",
     idempotent: false,
-    query: "OpenPullRequestQuery",
     body: "OpenPullRequestRequest",
-    requestExample: { title: "Add retry to the sync job" },
+    requestExample: {
+      head: EXAMPLE_PULL_REQUEST.head,
+      title: "Add retry to the sync job",
+    },
     success: {
       status: 201,
       schema: "OpenPullRequestResponse",
@@ -6559,18 +6500,11 @@ export const API_ROUTE_DECLARATIONS = [
         receipt_id: EXAMPLE_PULL_REQUEST.receipt_id,
       },
     },
-    alsoSucceeds: {
-      status: 202,
-      schema: "ScheduledPullRequestResponse",
-      description:
-        'Only with `?schedule=true` and a push that is not finished: `status: "scheduled"`. The platform keeps the content of the first call and opens the pull request once the push is done. A repeated call answers `scheduled` again and changes nothing but the branch it names in `base`.',
-    },
     errors: [...CONFLICTS, 403, 413, 503],
     errorCodes: {
       403: ["FORBIDDEN", "GITHUB_REFUSED"],
       409: [
         "PUSH_NOT_PUSHED",
-        "PUSH_REQUEST_RESOLVED",
         "REVISION_CONFLICT",
         "CATALOG_MISMATCH",
         "GITHUB_REFUSED",
@@ -6580,21 +6514,65 @@ export const API_ROUTE_DECLARATIONS = [
       FORBIDDEN:
         "Also when the principal holds neither `sessions:approve` nor `sessions:write`, or the repository has no GitHub credential (a GitHub App).",
       REVISION_CONFLICT:
-        "Here: a pull request is already open into another branch than `base`.",
-      CATALOG_MISMATCH:
-        "Here: the catalog entry for the repository changed after the push request pinned it.",
+        "Here: the branch holds another commit than the one the session pushed (`refusal: head_moved`), or its pull request is open into another branch than `base` (`base_differs`).",
+      CATALOG_MISMATCH: "Here: the repository is no longer registered.",
+      BACKEND_UNAVAILABLE:
+        "Here: GitHub refused or failed the call, after waiting out any rate limit it named (at most two retries).",
+    },
+  },
+  {
+    method: "patch",
+    path: "/v1/sessions/{id}/pull-requests/{number}",
+    operationId: "updatePullRequest",
+    tag: "Pushes & pull requests",
+    summary: "Change, close or reopen a pull request of the session",
+    description:
+      'Changes the title or the body of a pull request the session opened or took over, and closes it without merging (`state: "closed"`) or opens it again (`"open"`). `repository_id` (default: the session\'s own) names the repository. Structured fields replace the whole body, a field left out is empty, and the text is cleaned and laid out as when a pull request is opened; the body keeps its last line naming the session and the commit. `changed` says whether this call closed or reopened it. A merged pull request is neither closed nor reopened: `PULL_REQUEST_MERGED`.\n\nEvery attempt, refused ones included, leaves an `update_pull_request` receipt. The same credentials as opening the pull request are needed.',
+    scope: "approve",
+    scopeCheckedBy: "service",
+    idempotent: false,
+    body: "UpdatePullRequestRequest",
+    requestExample: { title: "Add retry to the sync job" },
+    success: {
+      status: 200,
+      schema: "UpdatePullRequestResponse",
+      description: "The pull request as this call left it.",
+      example: {
+        pull_request: EXAMPLE_PULL_REQUEST,
+        body_source: null,
+        state: "open",
+        changed: false,
+        receipt_id: "c9d0e1f2-a3b4-4c5d-8e6f-7a8b9c0d1e2f",
+      },
+    },
+    errors: [...CONFLICTS, 403, 413, 503],
+    errorCodes: {
+      403: ["FORBIDDEN", "GITHUB_REFUSED"],
+      409: [
+        "PULL_REQUEST_MISSING",
+        "PULL_REQUEST_MERGED",
+        "CATALOG_MISMATCH",
+        "GITHUB_REFUSED",
+      ],
+    },
+    errorNotes: {
+      FORBIDDEN:
+        "Also when the principal holds neither `sessions:approve` nor `sessions:write`, or the repository has no GitHub credential.",
+      PULL_REQUEST_MISSING:
+        "Here: the session has no pull request of that number in the repository.",
+      CATALOG_MISMATCH: "Here: the repository is no longer registered.",
       BACKEND_UNAVAILABLE:
         "Here: GitHub refused or failed the call, after waiting out any rate limit it named (at most two retries).",
     },
   },
   {
     method: "post",
-    path: "/v1/sessions/{id}/push-requests/{push_request_id}/pull-request/comments",
+    path: "/v1/sessions/{id}/pull-requests/{number}/comments",
     operationId: "commentPullRequest",
-    tag: "Push requests",
-    summary: "Post or update a comment on the pull request",
+    tag: "Pushes & pull requests",
+    summary: "Comment on a pull request of the session",
     description:
-      "Posts a comment on the pull request opened from this push request, or edits the one posted before with the same `marker` (default `status`), so a progress note is updated in place instead of piling up. The comment carries a hidden line `<!-- werft:<session-id>:<marker> -->` that finds it again. `body` is cleaned the same way as a pull request body.\n\nEvery attempt, refused ones included, leaves a `comment_pull_request` receipt with the actor, the pull request, the comment id and `created`. The same credentials as opening the pull request are needed.",
+      "Posts a comment on a pull request the session opened or took over. With a `marker` it edits the comment the session posted before with the same one, so a progress note is updated in place instead of piling up: such a comment carries a hidden line `<!-- werft:<session-id>:<marker> -->` that finds it again. `body` is cleaned the same way as a pull request body.\n\nEvery attempt, refused ones included, leaves a `comment_pull_request` receipt with the actor, the pull request, the comment id and `created`. The same credentials as opening the pull request are needed.",
     scope: "approve",
     scopeCheckedBy: "service",
     idempotent: false,
@@ -6627,8 +6605,9 @@ export const API_ROUTE_DECLARATIONS = [
     errorNotes: {
       FORBIDDEN:
         "Also when the principal holds neither `sessions:approve` nor `sessions:write`, the deployment does not authenticate callers, or the repository has no GitHub credential.",
-      CATALOG_MISMATCH:
-        "Here: the catalog entry for the repository changed after the push request pinned it.",
+      PULL_REQUEST_MISSING:
+        "Here: the session has no pull request of that number in the repository.",
+      CATALOG_MISMATCH: "Here: the repository is no longer registered.",
       BACKEND_UNAVAILABLE:
         "Here: GitHub refused or failed the call, after waiting out any rate limit it named (at most two retries).",
     },
@@ -6870,7 +6849,7 @@ export const API_ROUTE_DECLARATIONS = [
     summary:
       "What the session made: the pull requests it opened and the reviews it submitted",
     description:
-      "The session's outcomes, oldest first. Each pull request the platform's pull request opening recorded is one `github_pull_request` outcome, written in the same transaction as its `open_pull_request` receipt (`receipt_id`); opening it again for a later push request of the session answers the same pull request and adds none. Each review the session submitted is one `github_review` outcome, written in the same transaction as its `review_pull_request` receipt: `url` is the review's, `external_id` the review id, `state` always `submitted`, and `metadata` the pull request `number`, the `event`, the `commit_id` reviewed and `opened_by_session_id` (null for a pull request the platform did not open); never the review's body. Only the server writes outcomes.\n\nA pull request's `state` is `open`, `merged` or `closed` as GitHub last answered, at `state_checked_at` (null until the first answer): GitHub tells the platform nothing, so the platform reads each pull request again on an interval (every 5 minutes in its first day, hourly to 30 days, then daily; a closed one daily for 30 days; a merged one never). A failed read keeps the state and sets `check_error` (`not_found`, `forge_failed`, `github_refused`). `metadata.adopted` is true when the platform answered a pull request it did not create, already open for the session's branch, and null when unknown. `metadata.title` is the pull request's title cut to 200 characters, as the platform sent it or GitHub last answered; null until the first read of one the platform did not create, and on a row written before titles were kept until its next read, so a pull request already merged then keeps null. `metadata.file_changes` counts the files the merge `added` (GitHub's `added` and `copied`), `modified` (`modified`, `renamed` and `changed`) and `removed`, read once when the platform first saw the merge; it is null before the merge, and for one merged before they were recorded or whose files GitHub could not list whole (over 3,000 files, or a failed read). It is absent from a server older than the field. A review is never read again. Reading changes nothing.",
+      "The session's outcomes, oldest first. Each pull request the platform's pull request opening recorded is one `github_pull_request` outcome, written in the same transaction as its `open_pull_request` receipt (`receipt_id`); opening it again after a later push of the session answers the same pull request and adds none. Each review the session submitted is one `github_review` outcome, written in the same transaction as its `review_pull_request` receipt: `url` is the review's, `external_id` the review id, `state` always `submitted`, and `metadata` the pull request `number`, the `event`, the `commit_id` reviewed and `opened_by_session_id` (null for a pull request the platform did not open); never the review's body. Only the server writes outcomes.\n\nA pull request's `state` is `open`, `merged` or `closed` as GitHub last answered, at `state_checked_at` (null until the first answer): GitHub tells the platform nothing, so the platform reads each pull request again on an interval (every 5 minutes in its first day, hourly to 30 days, then daily; a closed one daily for 30 days; a merged one never). A failed read keeps the state and sets `check_error` (`not_found`, `forge_failed`, `github_refused`). `metadata.adopted` is true when the platform answered a pull request it did not create, already open for the session's branch, and null when unknown. `metadata.title` is the pull request's title cut to 200 characters, as the platform sent it or GitHub last answered; null until the first read of one the platform did not create, and on a row written before titles were kept until its next read, so a pull request already merged then keeps null. `metadata.file_changes` counts the files the merge `added` (GitHub's `added` and `copied`), `modified` (`modified`, `renamed` and `changed`) and `removed`, read once when the platform first saw the merge; it is null before the merge, and for one merged before they were recorded or whose files GitHub could not list whole (over 3,000 files, or a failed read). It is absent from a server older than the field. A review is never read again. Reading changes nothing.",
     scope: "read",
     auth: "session",
     success: {
@@ -9994,7 +9973,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "What agents are watching, newest first",
     description:
-      "Two kinds of row in one list, told apart by `type`. A `follow_up` is a time an agent set to look at a Slack thread again, with the fields of GET /v1/agents/{id}/follow-ups except `withheld`. A `wait` is something on GitHub a session waits for (`target`): the checks of a pull request, a review of it, or its merge. When it happens, the server starts the session's next turn. A wait can be on a push of the session that is still on its way: `target.branch` names its branch, and `target.pull_request_number` is null until the pull request it opens has a number. A wait in `state` `held` stopped for its `held_reason`. It goes on once someone writes in the session (`same_failure`), once the agent has monthly budget again (`budget`), or once the session itself runs again after it was stopped or waited for a person's answer (`work_stopped`). For `same_failure`, `held_cause` is there when its turns were refused the model: `budget` (the agent's monthly budget), `session_limit`, `unknown_price`, `limits` (more than one of them) or `mixed` (some were refused and some failed). An `ended` one has its `end_reason`: `done` (the turn it started did not wait again), `expired`, `cancelled_by_person`, `cancelled_by_agent`, `push_cancelled` (the turn that asked for the push did not complete), `place_gone` (its session closed), `asker_gone` (the person who asked may no longer give the agent work) or `needs_person`. Take any other reason or cause as unknown. A wait that ended with `needs_person` told the person who asked that its thing happened: someone not known to be a member took part in the session, so the agent goes on only once a member writes. `connection_refused` is true on a `waiting` one whose thing happened while the model provider refuses the connection the session would call: it goes on by itself once the connection works again. Newest `created_at` first (ties by `id`, descending), `limit` per page (default 50, at most 100); pass `next_cursor` back as `cursor`, null on the last page, and a cursor that does not decode answers 400. `state` is `open` (the default) or `ended`. With `agent_id`, the list is that agent's: the workspace's admins, the agent's admins and its managing team's members see what anyone asked for, and anyone else who may see the agent sees the follow-ups of the conversations they may view and the waits they asked for. Rows set in a direct message are listed only to its person, and rows set in a private channel only to its current members, whatever the caller's role. Any other row the caller may not see is left out the same way: it is not in the page, in the counts or behind a cursor. A channel's members are confirmed with Slack in the background, so a member's first read may leave its rows out and one a few seconds later list them. An agent the caller may not see answers 404. With `session_id`, it is that session's by the same rule: the waits armed in it, and the follow-ups of the Slack thread it is the newest session of. A session the caller may not read is refused as GET /v1/sessions/{id} refuses it, and one of an agent they may not see answers 404. `agent_id` and `session_id` together answer 400. With neither, the list is what the caller asked for, whichever the agent; follow-ups of an agent or a conversation they may no longer see, and waits of a session they may no longer read, are left out. A wait's `agent_id` is null for an agent the caller is not told of. Cancel a follow-up with POST /v1/agents/{id}/follow-ups/{follow_up_id}/cancel and a wait with POST /v1/waits/{wait_id}/cancel. A wait ends at `expires_at` if nothing happens. Its `note` is what the agent wrote it does next, kept only while open. Its `events` are the last 50 things that came in for it, oldest first, and what became of each: `delivered` started the turn `turn_id` of the session, `dropped` woke no one for its `drop_reason`, and `received` is kept until the wait goes on. A `drop_reason` is `not_repository_writer` (a review by someone who may not write to the repository), `not_a_person` (a bot's review), `superseded` (the agent set the same wait again before going on from it), `target_ended` or `expired` (the wait ended first), `asker_gone` (the person who asked lost their access), or `needs_person` (the person who asked was told instead); take any other value as unknown. An event carries `checks` (how many failed, and the names of the first 20), `review` (its author and its state as GitHub names it) or `merged` (false when the pull request was closed unmerged), by its `kind`, or `push_failure` when the push the wait was on did not go through. `open_count` and `ended_count` count the rows the caller sees in each state, whatever the page holds. Signed in; API keys are refused. It changes nothing.",
+      "Two kinds of row in one list, told apart by `type`. A `follow_up` is a time an agent set to look at a Slack thread again, with the fields of GET /v1/agents/{id}/follow-ups except `withheld`. A `wait` is something on GitHub a session waits for (`target`): the checks of a commit (`target.commit_sha`), a review of a pull request, or its merge. When it happens, the server starts the session's next turn. `target.pull_request_number` is null where the commit has no pull request; on a wait armed before an update it can also be a push whose pull request was never opened, and `target.branch` names its branch then. A wait in `state` `held` stopped for its `held_reason`. It goes on once someone writes in the session (`same_failure`), once the agent has monthly budget again (`budget`), or once the session itself runs again after it was stopped or waited for a person's answer (`work_stopped`). For `same_failure`, `held_cause` is there when its turns were refused the model: `budget` (the agent's monthly budget), `session_limit`, `unknown_price`, `limits` (more than one of them) or `mixed` (some were refused and some failed). An `ended` one has its `end_reason`: `done` (the turn it started did not wait again), `expired`, `cancelled_by_person`, `cancelled_by_agent`, `push_cancelled` (the turn that asked for the push did not complete), `place_gone` (its session closed), `asker_gone` (the person who asked may no longer give the agent work) or `needs_person`. Take any other reason or cause as unknown. A wait that ended with `needs_person` told the person who asked that its thing happened: someone not known to be a member took part in the session, so the agent goes on only once a member writes. `connection_refused` is true on a `waiting` one whose thing happened while the model provider refuses the connection the session would call: it goes on by itself once the connection works again. Newest `created_at` first (ties by `id`, descending), `limit` per page (default 50, at most 100); pass `next_cursor` back as `cursor`, null on the last page, and a cursor that does not decode answers 400. `state` is `open` (the default) or `ended`. With `agent_id`, the list is that agent's: the workspace's admins, the agent's admins and its managing team's members see what anyone asked for, and anyone else who may see the agent sees the follow-ups of the conversations they may view and the waits they asked for. Rows set in a direct message are listed only to its person, and rows set in a private channel only to its current members, whatever the caller's role. Any other row the caller may not see is left out the same way: it is not in the page, in the counts or behind a cursor. A channel's members are confirmed with Slack in the background, so a member's first read may leave its rows out and one a few seconds later list them. An agent the caller may not see answers 404. With `session_id`, it is that session's by the same rule: the waits armed in it, and the follow-ups of the Slack thread it is the newest session of. A session the caller may not read is refused as GET /v1/sessions/{id} refuses it, and one of an agent they may not see answers 404. `agent_id` and `session_id` together answer 400. With neither, the list is what the caller asked for, whichever the agent; follow-ups of an agent or a conversation they may no longer see, and waits of a session they may no longer read, are left out. A wait's `agent_id` is null for an agent the caller is not told of. Cancel a follow-up with POST /v1/agents/{id}/follow-ups/{follow_up_id}/cancel and a wait with POST /v1/waits/{wait_id}/cancel. A wait ends at `expires_at` if nothing happens. Its `note` is what the agent wrote it does next, kept only while open. Its `events` are the last 50 things that came in for it, oldest first, and what became of each: `delivered` started the turn `turn_id` of the session, `dropped` woke no one for its `drop_reason`, and `received` is kept until the wait goes on. A `drop_reason` is `not_repository_writer` (a review by someone who may not write to the repository), `not_a_person` (a bot's review), `superseded` (the agent set the same wait again before going on from it), `target_ended` or `expired` (the wait ended first), `asker_gone` (the person who asked lost their access), or `needs_person` (the person who asked was told instead); take any other value as unknown. An event carries `checks` (how many failed, and the names of the first 20), `review` (its author and its state as GitHub names it) or `merged` (false when the pull request was closed unmerged), by its `kind`, or `push_failure` when the push the wait was on did not go through. `open_count` and `ended_count` count the rows the caller sees in each state, whatever the page holds. Signed in; API keys are refused. It changes nothing.",
     auth: "session",
     query: "ListWatchesQuery",
     success: {
@@ -10017,6 +9996,7 @@ export const API_ROUTE_DECLARATIONS = [
                 kind: "pr_checks",
                 repository: "acme/api",
                 pull_request_number: 491,
+                commit_sha: EXAMPLE_GIT_COMMIT,
                 branch: null,
                 url: "https://github.com/acme/api/pull/491",
               },
@@ -14864,7 +14844,6 @@ const PATH_PARAMETER_DESCRIPTIONS: Readonly<Record<string, string>> = {
   "outputs/{path}":
     "The `path` the outputs list gives, percent-encoded as one segment (`out/report.md` is `out%2Freport.md`).",
   "pull-requests/{number}": "The pull request's number on its repository.",
-  "push-requests/{push_request_id}": "The push request's id.",
   "receipts/{id}": "The receipt's id.",
   "secrets/{purpose}": "Which of the Slack app's secrets.",
   "sessions/{id}": "The session's id.",
@@ -15079,7 +15058,9 @@ function paramsSchemaFor(path: string): z.ZodObject {
   }
   if (path.startsWith("/v1/workspaces/{id}")) return workspaceParamsSchema;
   if (path.includes("{turn_id}")) return turnIdParamsSchema;
-  if (path.includes("{push_request_id}")) return pushRequestParamsSchema;
+  if (path.startsWith("/v1/sessions/{id}/pull-requests/{number}")) {
+    return pullRequestParamsSchema;
+  }
   if (path.includes("{run_id}")) return workflowRunParamsSchema;
   if (path === "/v1/sessions/{id}/github/pull-requests/{number}/reviews") {
     return pullRequestReviewParamsSchema;
@@ -15319,16 +15300,6 @@ function createApiRouteConfig(route: RouteDeclaration): ApiRouteConfig {
               },
   };
   if ("never" in success) delete responses[success.status];
-  if (route.alsoSucceeds !== undefined) {
-    responses[route.alsoSucceeds.status] = {
-      description: route.alsoSucceeds.description,
-      headers: responseHeaders(),
-      content: jsonContent(
-        route.alsoSucceeds.schema,
-        route.alsoSucceeds.example,
-      ),
-    };
-  }
   const errors = new Set<number>(route.errors);
   if (csrf || route.scope) errors.add(403);
   if (route.method !== "get") errors.add(408);

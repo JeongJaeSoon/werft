@@ -27,11 +27,11 @@ import type {
   ListMembersResponse,
   ListMyTeamsResponse,
   ListPendingRequestsResponse,
-  ListPushRequestsResponse,
   ListRepositoryDockerNoticesResponse,
   ListSessionCheckpointsResponse,
   ListSessionEgressDenialsResponse,
   ListSessionOutcomesResponse,
+  ListSessionPushesResponse,
   ListSessionsResponse,
   ListTeamsResponse,
   ListTurnsResponse,
@@ -274,9 +274,7 @@ export function queryKeysOf(client: ApiClient) {
       [s, "sessions", id, "egress-denials"] as const,
     sessionLaunchRecords: (id: string) =>
       [s, "sessions", id, "launch-records"] as const,
-    /** A session's push requests and intents, as the web's GitHub work list. */
-    sessionGithubWork: (id: string) =>
-      [s, "sessions", id, "github-work"] as const,
+    sessionPushes: (id: string) => [s, "sessions", id, "pushes"] as const,
     usageAgentCosts: (ids: readonly string[]) =>
       [s, "usage-agent-costs", [...ids].sort()] as const,
   };
@@ -1037,47 +1035,24 @@ export function sessionLaunchRecordsQuery(client: ApiClient, id: string) {
   );
 }
 
-// Something is moving (waiting for approval, a turn to end, a pull request to
-// open): look often. A push is asked for after its turn ended, with no event
-// to announce it, so even an idle list is read every 15 s: it is what shows a
-// new approval request while the page is open.
-const GITHUB_WORK_ACTIVE_MS = 10_000;
-const GITHUB_WORK_IDLE_MS = 15_000;
-const OPEN_PUSH_STATES = new Set(["requested", "approved", "pushing"]);
-const OPEN_PR_STAGES = new Set(["due", "opening"]);
-const WAITING_INTENTS = new Set(["deferred", "pinned"]);
+// A turn pushes while it runs, with no session event to say so.
+const PUSHES_REFETCH_MS = 15_000;
 
-/** A session's push requests and the pushes its turns asked for. */
-export function sessionGithubWorkQuery(
+/** What the session's `git push` sent to GitHub, newest first. */
+export function sessionPushesQuery(
   client: ApiClient,
   id: string,
   options: { enabled?: boolean } = {},
 ) {
   return queryOptions(
-    queryKeysOf(client).sessionGithubWork(id),
+    queryKeysOf(client).sessionPushes(id),
     () =>
       unwrap(
-        client.GET("/v1/sessions/{id}/push-requests", {
-          params: { path: { id } },
-        }),
-      ) as Promise<ListPushRequestsResponse>,
+        client.GET("/v1/sessions/{id}/pushes", { params: { path: { id } } }),
+      ) as Promise<ListSessionPushesResponse>,
     {
       ...(options.enabled === undefined ? {} : { enabled: options.enabled }),
-      refetchInterval: (query) => {
-        const data = query.state.data;
-        const active =
-          data !== undefined &&
-          (data.items.some(
-            (request) =>
-              OPEN_PUSH_STATES.has(request.state) ||
-              (request.pr_state !== null &&
-                OPEN_PR_STAGES.has(request.pr_state)),
-          ) ||
-            (data.intents ?? []).some((intent) =>
-              WAITING_INTENTS.has(intent.status),
-            ));
-        return active ? GITHUB_WORK_ACTIVE_MS : GITHUB_WORK_IDLE_MS;
-      },
+      refetchInterval: PUSHES_REFETCH_MS,
     },
   );
 }

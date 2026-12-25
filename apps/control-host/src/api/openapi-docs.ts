@@ -247,21 +247,20 @@ export const ERROR_CODE_WHEN: Partial<Record<ApiErrorCode, When>> = {
   LOGIN_LINK_REQUIRED:
     "The verified address has an account this external login cannot be joined to: it already has another account of this issuer, or, for an invite, the provider vouches for another address. Nothing is joined; sign in with the existing account, or ask an owner.",
   PUSH_SOURCE_MISSING:
-    "The session has no repository, or no committed checkpoint, to push.",
+    "Only in receipts of an earlier version: the session had nothing to push.",
   PUSH_REQUEST_OPEN:
-    "The session already has an open push request (`requested`, `approved` or `pushing`) to the same repository and branch; the refusal receipt's `result.push_request_id` names it.",
+    "Only in receipts of an earlier version: the session had an open push request to the same repository and branch.",
   PUSH_REQUEST_DECIDED:
     "The name `PUSH_REQUEST_RESOLVED` had before it was renamed; it appears in receipts written before.",
   PUSH_REQUEST_RESOLVED:
-    "The push request has already ended or been replaced, so the call has nothing left to act on. `error.details.refusal` says which: `already_resolved`, `superseded` (a later push request to the same target exists), `intent_ended` (the push intent ended before it became a request) or `head_moved` (the branch's open pull request holds another commit).",
+    "Only in receipts of an earlier version: the push request had already ended or been replaced.",
   CHECKPOINT_MOVED:
-    "The commit or checkpoint named no longer matches what the push request pinned.",
+    "Only in receipts of an earlier version: the commit or checkpoint named no longer matched what the push request pinned.",
   CATALOG_MISMATCH:
-    "The catalog no longer allows what the request depends on: the session's connection, model or repository, or the repository entry a push request pinned.",
+    "The catalog no longer allows what the request depends on: the session's connection, model or repository.",
   PUSH_NOT_PUSHED:
-    "The push request has not been pushed (`state` is not `pushed`); a pull request opens only from a pushed branch.",
-  PULL_REQUEST_MISSING:
-    "No pull request was opened from this push request yet; open it first.",
+    "The session has not pushed the branch; a pull request opens only from a branch it pushed.",
+  PULL_REQUEST_MISSING: "The session has no such pull request.",
   PULL_REQUEST_MERGED:
     "The pull request was merged; a merged pull request is neither closed nor reopened.",
   PULL_REQUEST_MERGE_BLOCKED:

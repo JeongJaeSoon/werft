@@ -249,9 +249,9 @@ export function createGitHubGate(deps: {
           ? {}
           : { workflow: work.workflow.file, ref: work.workflow.ref }),
         ...(work.runId === undefined ? {} : { run_id: work.runId }),
-        ...(work.pushRequestId === undefined
+        ...(work.pullRequestUrl === undefined
           ? {}
-          : { push_request_id: work.pushRequestId }),
+          : { pull_request_url: work.pullRequestUrl }),
         ...(work.repositoryName === undefined
           ? {}
           : { repository: work.repositoryName }),
@@ -476,11 +476,10 @@ export function createGitHubGate(deps: {
       }
       if (attachedMerge) {
         const recorded =
-          work.pushRequestId === undefined || work.pullRequestUrl === undefined
+          work.pullRequestUrl === undefined
             ? null
             : await store.ownPullRequest(
                 context.sessionId,
-                work.pushRequestId,
                 work.pullRequestUrl,
               );
         if (

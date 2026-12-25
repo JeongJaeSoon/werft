@@ -9,7 +9,7 @@ import { repositoryBinding } from "../../catalog/index.ts";
 import type { GitHubMcpStore } from "../../github/ports/github-mcp.ts";
 import { refusedCallActor } from "../../workers/index.ts";
 import type { PushReceivable } from "../ports/git-push.ts";
-import { type PushOutcome, pushRefusalError } from "../ports/push-requests.ts";
+import { type PushOutcome, pushRefusalError } from "../ports/push-outcome.ts";
 import type {
   PushCommand,
   SessionPushBy,
@@ -17,9 +17,8 @@ import type {
 } from "../ports/session-pushes.ts";
 import { REQUESTER_REFUSAL_HINTS } from "../tools/dispatch.ts";
 import { actorFor, sessionBoundAuthorization } from "../tools/session-bound.ts";
-import type { PushExecutorLogger } from "./push-executor.ts";
-import type { PushRequestService } from "./push-request-service.ts";
-import type { PushSender, PushTarget } from "./push-sender.ts";
+import type { SessionPushPolicy } from "./push-policy.ts";
+import type { PushLogger, PushSender, PushTarget } from "./push-sender.ts";
 import {
   pushAdvertisement,
   pushRefusedAtOnce,
@@ -41,7 +40,7 @@ const LISTING_TIME_MS = 60_000;
 const REFS_A_PUSH = 50;
 
 export const PUSH_NOT_LENT =
-  "git push does not reach GitHub here. Push and open pull requests with the platform's GitHub tools (mcp__github__request_push, mcp__github__open_pull_request). If this agent has no GitHub tools, an administrator turns GitHub on in the agent's GitHub tab.";
+  "git push does not reach GitHub from this session: its agent has GitHub off, or its settings do not push to this repository. An administrator changes that in the agent's GitHub tab; tell the requester.";
 
 const LEND_REFUSALS = {
   not_lent: PUSH_NOT_LENT,
@@ -55,9 +54,8 @@ type Attempt = { sessionId: string; attemptId: string };
 
 /**
  * A session's own `git push`, in the GitHub App's name. The client's request
- * ends here: its commits are checked and sent by the same function as a push
- * request's (push-sender.ts), so nothing goes to GitHub unread and neither
- * way lets through what the other refuses.
+ * ends here: its commits are checked and sent by push-sender.ts, so nothing
+ * goes to GitHub unread.
  */
 export function createSessionPush(deps: {
   store: Pick<
@@ -66,13 +64,11 @@ export function createSessionPush(deps: {
   >;
   /** Why the App's name is not lent to the attempt now; null when it is. */
   lendRefusal(attempt: Attempt): Promise<keyof typeof LEND_REFUSALS | null>;
-  pushRequests: (
-    authorization: AuthorizationPolicy,
-  ) => Pick<PushRequestService, "judgeSessionPush">;
+  policy(authorization: AuthorizationPolicy): SessionPushPolicy;
   records: SessionPushRecords;
   sender: PushSender;
   receiver: PushReceivable;
-  logger: PushExecutorLogger;
+  logger: PushLogger;
   tempRoot?: string;
   /** How long a push may take once its turn has come. */
   pushTimeMs?: number;
@@ -117,13 +113,11 @@ export function createSessionPush(deps: {
       return { refused: "a push goes out only while a turn runs" };
     }
     const requestId = randomUUID();
-    const target = await deps
-      .pushRequests(sessionBoundAuthorization(sessionId))
-      .judgeSessionPush(
-        actorFor(state.ownerId, state.actor, requestId),
-        sessionId,
-        repositoryId,
-      );
+    const target = await deps.policy(sessionBoundAuthorization(sessionId))(
+      actorFor(state.ownerId, state.actor, requestId),
+      sessionId,
+      repositoryId,
+    );
     const base = {
       ownerId: state.ownerId,
       sessionId,
@@ -136,11 +130,7 @@ export function createSessionPush(deps: {
     };
     if (target.status !== "ok") {
       return {
-        refused: await refusedAtOnce(
-          base,
-          target.refusal,
-          target.fields.reason_code,
-        ),
+        refused: await refusedAtOnce(base, target.refusal, target.reasonCode),
       };
     }
     const { session, entry, policyApproval } = target;
@@ -413,8 +403,7 @@ export function createSessionPush(deps: {
 
 export type SessionGitPush = ReturnType<typeof createSessionPush>;
 
-const UNREAD =
-  "the push could not be checked, so it was not sent; try again, or use mcp__github__request_push";
+const UNREAD = "the push could not be checked, so it was not sent; try again";
 const UNKNOWN =
   "the push was sent, but GitHub's answer did not arrive, so whether the branch moved is not known; look at the branch on GitHub before you push again";
 const NOT_SENT = { id: null, unknown: false };

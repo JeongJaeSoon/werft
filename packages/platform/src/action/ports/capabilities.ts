@@ -16,16 +16,12 @@ export type PullRequestReadable = Pick<
   | "listPullRequestFileStatuses"
   | "listPullRequestFiles"
   | "findPullRequestForBranch"
-  | "findPullRequestsForBranch"
   | "isAncestor"
 >;
 
 export type PullRequestWritable = Pick<
   GitHubApi,
-  | "maxBodyLength"
-  | "createPullRequest"
-  | "updatePullRequestBody"
-  | "setPullRequestState"
+  "maxBodyLength" | "createPullRequest" | "updatePullRequest"
 >;
 
 export type PullRequestMergeable = Pick<GitHubApi, "mergePullRequest">;
@@ -36,7 +32,11 @@ export type Reviewable = Pick<GitHubApi, "maxBodyLength" | "submitReview">;
 
 export type WorkflowRunnable = Pick<
   GitHubApi,
-  "dispatchWorkflow" | "getWorkflowRun" | "getCommitCi" | "rerunWorkflow"
+  | "dispatchWorkflow"
+  | "getWorkflowRun"
+  | "getCommitCi"
+  | "hasActiveWorkflow"
+  | "rerunWorkflow"
 >;
 
 /** The reviews a pull request has, and what their authors may do in its repository. */

@@ -139,12 +139,24 @@ export function dayOf(value: string, locale: Locale): string {
 export const onPullRequest = ({ target }: Wait): boolean =>
   labelOf(TARGET_LABEL, target.kind) !== null;
 
-/** "PR #491 · CI가 끝나면", or "PR을 여는 중 · CI가 끝나면" while it has no number. */
+/** "PR #491", or "commit 1a2b3c4" with no pull request; null for one not opened yet. */
+export function waitSubject({
+  pull_request_number: number,
+  commit_sha: commit,
+}: {
+  readonly pull_request_number: number | null;
+  readonly commit_sha?: string | null | undefined;
+}): string | null {
+  if (number !== null) return `PR #${number}`;
+  return commit ? `commit ${commit.slice(0, 7)}` : null;
+}
+
+/** "PR #491 · CI가 끝나면", or "PR을 여는 중 · CI가 끝나면" while it is not opened. */
 export function waitTitle(t: Translate, wait: Wait): string {
   const { state, target } = wait;
   const what = t(labelOf(TARGET_LABEL, target.kind) ?? "waits.unknown");
-  const number = target.pull_request_number;
-  if (number !== null) return t("waits.title", { number, what });
+  const pr = waitSubject(target);
+  if (pr !== null) return t("waits.title", { pr, what });
   if (!onPullRequest(wait)) return what;
   return t(
     state === "waiting" ? "waits.title.opening" : "waits.title.notOpened",
@@ -256,10 +268,7 @@ export function wentOnFrom(
   { target }: Wait,
   event: WaitEvent,
 ): string {
-  const pr =
-    target.pull_request_number === null
-      ? t("waits.wentOn.newPr")
-      : t("waits.wentOn.pr", { number: target.pull_request_number });
+  const pr = waitSubject(target) ?? t("waits.wentOn.newPr");
   return t(
     event.push_failure !== null
       ? "waits.wentOn.pushFailed"
@@ -317,7 +326,7 @@ function resultOf(t: Translate, wait: Wait, event: WaitEvent): string {
 }
 
 function expiredKey(wait: Wait): MessageKey {
-  if (wait.target.pull_request_number === null && onPullRequest(wait))
+  if (waitSubject(wait.target) === null && onPullRequest(wait))
     return "waits.next.notOpened";
   return wait.target.kind === "pr_review"
     ? "waits.next.expiredReview"
@@ -360,9 +369,10 @@ export function WaitDetails({
   const { t, locale } = useI18n();
   const { target } = wait;
   const next = nextOf(t, locale, wait);
+  const byCommit = target.pull_request_number === null && target.commit_sha;
   const name =
     target.pull_request_number === null
-      ? `${target.repository} · ${target.branch}`
+      ? `${target.repository} · ${waitSubject(target) ?? target.branch}`
       : `${target.repository} #${target.pull_request_number}`;
   return (
     <div className="flex min-w-0 flex-1 flex-col gap-3 ps-5 pb-2">
@@ -374,7 +384,11 @@ export function WaitDetails({
             ...(onPullRequest(wait)
               ? [
                   {
-                    label: t("waits.detail.pullRequest"),
+                    label: t(
+                      byCommit
+                        ? "waits.detail.commit"
+                        : "waits.detail.pullRequest",
+                    ),
                     value: target.url ? (
                       <Link href={target.url} target="_blank" rel="noreferrer">
                         {name}

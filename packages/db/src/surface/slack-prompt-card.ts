@@ -9,10 +9,7 @@ import type {
   SurfacePromptCard,
 } from "@werft-ai/platform";
 import { and, eq, type SQL, sql } from "drizzle-orm";
-import {
-  createPostgresPushRequests,
-  pushDeciderKind,
-} from "../action/index.ts";
+import { pushCardOf } from "../action/index.ts";
 import { conversationSessionSourceParticipation } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import { linkedAccounts } from "../schema.ts";
@@ -45,18 +42,15 @@ export async function promptCardOf(
   let display: SurfacePromptCard["display"] | null = null;
   let decidedVia: SurfacePromptCard["decidedVia"] = null;
   if (prefix === "push") {
-    const push = await createPostgresPushRequests(
-      db,
-      slackSessionThreadNotices,
-    ).displayOf(row.ownerId, row.sessionId, requestId);
+    const push = await pushCardOf(db, row, requestId);
     if (push === null) return null;
-    display = { kind: "push", ...push };
-    const principal = await pushDeciderKind(db, requestId);
+    const { decidedBy, ...drawn } = push;
+    display = { kind: "push", ...drawn };
     // A Slack press decides as the installation; anyone else is the web's.
     decidedVia =
-      principal === null
+      decidedBy === null
         ? null
-        : principal === "installation"
+        : decidedBy === "installation"
           ? "slack"
           : "web";
   } else if (prefix === "prompt") {

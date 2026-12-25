@@ -8,7 +8,7 @@ import type {
   WaitState,
   WaitTargetKind,
 } from "@werft-ai/contracts";
-import type { SessionPush } from "../action/ports/push-intents.ts";
+import type { AskedPush } from "../action/ports/asked-push.ts";
 import { REPEAT_RUN_STOP_TIMES, repeatRunTimes } from "../repeat-run.ts";
 
 /**
@@ -105,7 +105,7 @@ export const WAIT_PUSH_LOOK_EVERY_MS = 15_000;
  */
 export function pushStands(
   number: number | null,
-  push: SessionPush,
+  push: AskedPush,
 ):
   | { next: "later" }
   | { next: "read"; pullRequestNumber: number }

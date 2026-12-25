@@ -28,7 +28,7 @@ export type WerftMcpPartDeps = {
   lookAroundProposals: LookAroundProposalStore;
   lookAroundTargets: LookAroundTargetReader;
   waitArms: WaitArmStore;
-  waitReader: Pick<WaitGitHubReader, "readToArm" | "judgeReads">;
+  waitReader: Pick<WaitGitHubReader, "readToArm">;
   waits?: typeof WAITS;
   logger: { warn(message: string, fields?: Record<string, unknown>): void };
 };

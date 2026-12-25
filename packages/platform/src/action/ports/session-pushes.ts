@@ -1,8 +1,9 @@
 import type {
   GitHubPolicyReceiptFields,
   ReceiptActor,
+  SessionPush,
 } from "@werft-ai/contracts";
-import type { PushOutcome, PushPolicyApproval } from "./push-requests.ts";
+import type { PushOutcome, PushPolicyApproval } from "./push-outcome.ts";
 
 /** One ref a push names, and what it is to hold; null deletes it. */
 export type PushCommand = { ref: string; commit: string | null };
@@ -52,4 +53,6 @@ export interface SessionPushRecords {
    * row. An unknown end leaves the row as `begin` wrote it.
    */
   end(push: SessionPushRecord): Promise<void>;
+  /** The newest pushes of the owner's session, newest first. */
+  list(ownerId: string, sessionId: string): Promise<SessionPush[]>;
 }

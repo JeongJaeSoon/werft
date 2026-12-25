@@ -102,7 +102,6 @@ import {
   runtimeConfigWithMcp,
   type SessionCatalog,
   storedRuntimeRuns,
-  trustedGitHubTools,
 } from "../catalog/index.ts";
 import {
   type CheckpointRequestDecision,
@@ -194,7 +193,6 @@ import {
   egressTrustForClaim,
 } from "./egress-trust-wire.ts";
 import { finalizeAnswer } from "./finalize-answer.ts";
-import { earlierGitHubServers } from "./github-tool-additions.ts";
 import {
   type ImagePackagesDeps,
   imagePackagesCalls,
@@ -205,6 +203,7 @@ import {
   claimedExtensionsOf,
   servedLegacyConfigs,
   withExtensions,
+  withGitHubTools,
   withRestoreExtensions,
 } from "./legacy-runtime-configs.ts";
 import {
@@ -1099,29 +1098,9 @@ export function createWorkerGateway(
       const legacy = mcp.filter((server) => server.name !== GITHUB_MCP_SERVER);
       const attached = legacy.length !== mcp.length;
       const github = mcp.find((server) => server.name === GITHUB_MCP_SERVER);
-      // Checkpoints made while an old pin's `actions` still ran workflows name
-      // the tools that pin exposed then.
-      const pinTools = binding.githubMcp?.pinTools;
-      const pinned =
-        github === undefined || pinTools === undefined
-          ? undefined
-          : {
-              ...github,
-              tools: pinTools,
-              ...(github.trusted === undefined
-                ? {}
-                : { trusted: trustedGitHubTools(pinTools) }),
-            };
-      const beforeAdded = [github, pinned].flatMap((server) =>
-        server === undefined
-          ? []
-          : [
-              ...(server === pinned ? [server] : []),
-              ...earlierGitHubServers(server),
-            ].map((earlier) =>
-              mcp.map((entry) => (entry === github ? earlier : entry)),
-            ),
-      );
+      // Checkpoints made by an earlier version name the tools it served.
+      const earlierTools =
+        github === undefined ? [] : (binding.githubMcp?.earlierTools ?? []);
       // Checkpoints made by a control-host that did not claim workspace
       // servers (mid-deploy) name the others only.
       const workspaceNames = new Set(
@@ -1140,28 +1119,41 @@ export function createWorkerGateway(
         // none, or is from a row that kept no servers: nothing tells which.
         ...(stored.includes(config) ? [config] : []),
       ];
-      const beforeAddition = (config: RuntimeConfig) =>
-        beforeAdded.map((servers) => withMcp(config, servers, mcpToken));
+      // A config kept since the update names the tools of this version, though
+      // its checkpoint may be from before: its list is replaced, not added to.
+      const asEarlier = (config: RuntimeConfig, tools: string[]) =>
+        config.mcp_servers === undefined
+          ? withMcp(
+              config,
+              mcp.map((entry) =>
+                entry === github ? { ...entry, tools } : entry,
+              ),
+              mcpToken,
+            )
+          : withGitHubTools(config, tools);
       const beforeLimit =
         unlimited.tools.length === current.tools.length
           ? []
           : offerings(unlimited, false);
-      // The lists from before a tool was added only fill what the cap leaves,
-      // so no config offered before is pushed out; the running one's first.
-      return appendNew(
+      const own = beforeLimit.length === 0 ? [current] : [unlimited, current];
+      const underEarlier = (
+        lists: readonly string[][],
+        configs: readonly RuntimeConfig[],
+      ) =>
+        lists.flatMap((tools) =>
+          configs.map((config) => asEarlier(config, tools)),
+        );
+      // Ahead of the cap, the list the version before served: the newest
+      // checkpoint of a session that has not run since the update names it,
+      // made under what the session runs now or the config it kept last. The
+      // rest only fill what the cap leaves.
+      return [
+        underEarlier(earlierTools.slice(0, 1), [...own, ...stored.slice(0, 1)]),
         beforeLimit,
-        appendNew(
-          offerings(current, running),
-          appendNew(
-            kept.flatMap((config) => offerings(config, false)),
-            [
-              ...beforeAddition(current),
-              ...(beforeLimit.length === 0 ? [] : beforeAddition(unlimited)),
-              ...kept.flatMap(beforeAddition),
-            ],
-          ),
-        ),
-      );
+        offerings(current, running),
+        kept.flatMap((config) => offerings(config, false)),
+        underEarlier(earlierTools, [...own, ...kept]),
+      ].reduce(appendNew, []);
     };
     // What a claim offered with the workspace server named `werft` comes
     // first: those are the configs the session's checkpoints carry.

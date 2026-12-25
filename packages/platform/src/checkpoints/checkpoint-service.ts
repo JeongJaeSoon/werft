@@ -8,7 +8,6 @@ import {
   MAX_PROTECTED_COMMITS,
 } from "@werft-ai/contracts";
 import type {
-  AttributionMismatch,
   CheckpointBlockReason,
   CheckpointCodec,
   CheckpointManifest,
@@ -45,7 +44,6 @@ import {
   diffFromOf,
 } from "./checkpoint-changes.ts";
 import { checkpointOutputs } from "./checkpoint-outputs.ts";
-import { checkpointPushSource } from "./checkpoint-push-source.ts";
 import { checkpointRestore } from "./checkpoint-restore.ts";
 import {
   bundleVerdictKey,
@@ -203,23 +201,6 @@ export type RestorePlanResult =
       mismatches: readonly CompatibilityMismatch[];
       status: "incompatible";
     };
-
-export type PushSourceResult =
-  | {
-      gitCommit: string;
-      revision: number;
-      status: "ready";
-      /**
-       * The local branches the checkpoint kept, which a push request may
-       * name as its source instead of the snapshot `gitCommit`. Absent for
-       * a checkpoint from before sources.
-       */
-      sources?: Array<{ commit: string; name: string }>;
-      /** What the worker found wrong with the commits; absent when nothing. */
-      mismatches?: AttributionMismatch[];
-    }
-  | { status: "none" }
-  | { reason: string; status: "unavailable" };
 
 export type SessionOutputsResult =
   | { outputs: readonly CheckpointOutput[]; revision: number; status: "ready" }
@@ -1899,11 +1880,9 @@ function createCheckpointCore(deps: CheckpointServiceDependencies) {
   return {
     badArtifact,
     checkpointRefOf,
-    digestObject,
     noop,
     pinnedVersions,
     verifiedBody,
-    writeFully,
     badWorkspaceBundle,
     bundleCooldownKey,
     bundleGate,
@@ -2013,8 +1992,8 @@ export function createCheckpointService(deps: CheckpointServiceDependencies) {
     verifyAttemptManifest,
 
     /**
-     * The commits the repair must not remake: every commit a push request
-     * pinned and the pointer's own, then the workspace commits of up to
+     * The commits the repair must not remake: those the session pushed and
+     * the pointer's own, then the workspace commits of up to
      * MAX_PROTECTED_COMMITS - 1 earlier checkpoints while room is left. Past
      * the bound the required commits alone must fit, or this throws. A checkpoint whose
      * manifest does not verify makes the list incomplete, and an incomplete
@@ -2026,8 +2005,8 @@ export function createCheckpointService(deps: CheckpointServiceDependencies) {
       pointer: CheckpointPointer | null;
     }): Promise<string[]> {
       if (input.pointer === null) return [];
-      // Every commit a push request pinned comes first and is never cut: a
-      // remote may hold it, or an approval may still push it. If those alone
+      // Every commit the session pushed comes first and is never cut: a
+      // remote may hold it. If those alone
       // do not fit the list, a shorter list would let the repair remake one,
       // so there is no list.
       const pinned = await store.listPinnedCommits(
@@ -2102,9 +2081,8 @@ export function createCheckpointService(deps: CheckpointServiceDependencies) {
           );
         }
         // A checkpoint that recorded any attribution entry, a mismatch or the
-        // working-tree snapshot marker, was refused by request_push, so no
-        // push ever pinned its commit: it stays open to repair and to
-        // judgment. Protecting it would hide the wrong commits below it from
+        // working-tree snapshot marker, holds commits a push refuses: it
+        // stays open to repair and to judgment. Protecting it would hide the wrong commits below it from
         // the next turn's check (a snapshot commit sits on the unjudged tip).
         if ((verdict.manifest.attribution?.mismatches.length ?? 0) > 0) {
           continue;
@@ -2119,7 +2097,7 @@ export function createCheckpointService(deps: CheckpointServiceDependencies) {
       ];
       if (required.length > MAX_PROTECTED_COMMITS) {
         throw new Error(
-          `${required.length} commits are pinned by push requests or the latest checkpoint; more than ${MAX_PROTECTED_COMMITS} cannot be listed, and a shorter list would let the repair remake a pushed commit`,
+          `${required.length} commits are pushed or the latest checkpoint's; more than ${MAX_PROTECTED_COMMITS} cannot be listed, and a shorter list would let the repair remake a pushed commit`,
         );
       }
       return [...new Set([...required, ...commits])].slice(
@@ -2128,7 +2106,6 @@ export function createCheckpointService(deps: CheckpointServiceDependencies) {
       );
     },
 
-    ...checkpointPushSource(core),
     ...checkpointOutputs(core),
     ...checkpointRestore(core),
   };

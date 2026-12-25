@@ -270,10 +270,31 @@ export type FakeGitHub = {
     ref: string,
     commit: string | null,
   ): Promise<void>;
+  /**
+   * What the repository's settings and rules say of merging: the methods it
+   * allows (all three until set), and GitHub's words for refusing every merge.
+   */
+  setMerging(
+    owner: string,
+    name: string,
+    merging: { methods?: MergeMethod[]; refusal?: string | null },
+  ): void;
+  /**
+   * The check runs GitHub has for a commit from now on; none until set. The
+   * repository has one workflow that is on from the first call.
+   */
+  setCheckRuns(
+    owner: string,
+    name: string,
+    sha: string,
+    runs: { name: string; status: string; conclusion: string | null }[],
+  ): void;
   /** What `GET /repos` and the git `HEAD` both report as the default. */
   setDefaultBranch(owner: string, name: string, branch: string): Promise<void>;
   stop(): Promise<void>;
 };
+
+type MergeMethod = "squash" | "merge" | "rebase";
 
 export type FakeGitHubOptions = {
   appId: number;
@@ -339,6 +360,12 @@ type Served = {
   private: boolean;
   internal: boolean;
   license: string | null;
+  mergeMethods: MergeMethod[];
+  mergeRefusal: string | null;
+  checks: Map<
+    string,
+    { name: string; status: string; conclusion: string | null }[]
+  >;
   pulls: FakeGitHubPullRequest[];
   comments: Map<number, FakeGitHubComment[]>;
   runs: FakeGitHubWorkflowRun[];
@@ -899,7 +926,40 @@ export async function startFakeGitHub(
         default_branch: found.defaultBranch,
         private: found.private,
         ...visibilityOf(found),
+        // GitHub leaves these out for a token that may not write contents.
+        ...(can("contents", "write")
+          ? {
+              allow_squash_merge: found.mergeMethods.includes("squash"),
+              allow_merge_commit: found.mergeMethods.includes("merge"),
+              allow_rebase_merge: found.mergeMethods.includes("rebase"),
+            }
+          : {}),
       });
+    }
+    const checkRuns = /^\/commits\/([0-9a-f]{40})\/check-runs$/.exec(rest);
+    if (checkRuns?.[1] && method === "GET") {
+      if (!can("checks", "read")) return forbidden();
+      const listed = found.checks.get(checkRuns[1]) ?? [];
+      return Response.json({
+        total_count: listed.length,
+        check_runs: listed.map((run, index) => ({
+          id: index + 1,
+          ...run,
+          html_url: `${htmlBase}/runs/${index + 1}`,
+        })),
+      });
+    }
+    if (rest === "/actions/runs" && method === "GET") {
+      if (!can("actions", "read")) return forbidden();
+      return Response.json({ total_count: 0, workflow_runs: [] });
+    }
+    if (rest === "/actions/workflows" && method === "GET") {
+      if (!can("actions", "read")) return forbidden();
+      const workflows =
+        found.checks.size === 0
+          ? []
+          : [{ id: 1, name: "ci", path: "ci.yml", state: "active" }];
+      return Response.json({ total_count: workflows.length, workflows });
     }
     const pullJson = (pull: FakeGitHubPullRequest) => ({
       number: pull.number,
@@ -1360,10 +1420,10 @@ export async function startFakeGitHub(
         details: { message: "merged", sha: "c".repeat(40) },
       };
       if (method === "PUT") {
-        // GitHub takes other options; the port promises only this one, so the
+        // GitHub takes other options; the port promises only these, so the
         // fake refuses the rest and a changed adapter fails the contract.
         if (
-          input.merge_method !== "squash" ||
+          !["squash", "merge", "rebase"].includes(String(input.merge_method)) ||
           input.merge_action !== "direct_merge" ||
           input.bypass_rules !== false
         ) {
@@ -1388,6 +1448,19 @@ export async function startFakeGitHub(
             { status: 409 },
           );
         }
+        const methodOff = !found.mergeMethods.includes(
+          input.merge_method as MergeMethod,
+        );
+        if (methodOff || found.mergeRefusal !== null) {
+          return Response.json(
+            {
+              message:
+                found.mergeRefusal ??
+                `Merge method ${String(input.merge_method)} is not allowed on this repository`,
+            },
+            { status: 405 },
+          );
+        }
         pull.merge_uuid = `merge-${pull.number}`;
         return Response.json(
           {
@@ -1395,7 +1468,7 @@ export async function startFakeGitHub(
             details: {
               message: "queued",
               uuid: pull.merge_uuid,
-              merge_method: "squash",
+              merge_method: input.merge_method,
               merge_action: "direct_merge",
               expected_head_sha: input.sha,
               bypass_rules: false,
@@ -1893,12 +1966,26 @@ export async function startFakeGitHub(
         private: repoOptions.private ?? true,
         internal: repoOptions.internal ?? false,
         license: repoOptions.license ?? null,
+        mergeMethods: ["squash", "merge", "rebase"],
+        mergeRefusal: null,
+        checks: new Map(),
         pulls: [],
         comments: new Map(),
         runs: [],
         reviews: [],
       });
       return nextId;
+    },
+    setMerging(owner, name, { methods, refusal }) {
+      const found = served.get(`${owner}/${name}`);
+      if (!found) throw new Error(`no repository ${owner}/${name}`);
+      if (methods !== undefined) found.mergeMethods = methods;
+      if (refusal !== undefined) found.mergeRefusal = refusal;
+    },
+    setCheckRuns(owner, name, sha, runs) {
+      const found = served.get(`${owner}/${name}`);
+      if (!found) throw new Error(`no repository ${owner}/${name}`);
+      found.checks.set(sha, runs);
     },
     setPrivate(owner, name, on) {
       const found = served.get(`${owner}/${name}`);

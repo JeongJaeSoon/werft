@@ -1,8 +1,4 @@
 import type { AdmissionState } from "@werft-ai/contracts";
-import {
-  OPEN_PULL_REQUEST_STAGES,
-  WAITING_PUSH_INTENT_STATUSES,
-} from "@werft-ai/contracts";
 import type {
   SurfaceThreadStatusClaim,
   SurfaceThreadStatusFacts,
@@ -17,10 +13,8 @@ import {
   actionableOfSession,
   sessionExecutionRevoked,
   sessionsJoined,
-  sessionsRowId,
   sessionTurnIn,
 } from "../sessions/index.ts";
-import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { linkDetached } from "./detached-threads.ts";
 import { channelLeft } from "./slack-channel-left.ts";
@@ -83,7 +77,6 @@ export function createPostgresSlackThreadStatusStore(
     if (sessionIds.length === 0)
       return new Map<string, SurfaceThreadStatusFacts>();
     const sessions = sessionsJoined();
-    const SESSION_ID = sessionsRowId();
     const turnIs = (statuses: readonly string[]) =>
       sessionTurnIn('"sessions"."id"', statuses);
     const rows = await db
@@ -95,19 +88,6 @@ export function createPostgresSlackThreadStatusStore(
         runningTurn: turnIs(IN_FLIGHT_STATUSES),
         queuedTurn: turnIs(["queued"]),
         answerableRequest: exists(actionableOfSession(db)),
-        actionStages: sql<
-          { kind: "push_intent" | "pull_request"; id: string; state: string }[]
-        >`coalesce((
-          SELECT json_agg(stage ORDER BY stage.created_at) FROM (
-            SELECT 'push_intent' AS kind, i.id, i.status AS state, i.created_at
-            FROM push_intents i
-            WHERE i.session_id = ${SESSION_ID} AND i.status IN (${sqlLiterals(WAITING_PUSH_INTENT_STATUSES)})
-            UNION ALL
-            SELECT 'pull_request', p.id, p.pr_state, p.created_at
-            FROM push_requests p
-            WHERE p.session_id = ${SESSION_ID} AND p.pr_state IN (${sqlLiterals(OPEN_PULL_REQUEST_STAGES)})
-          ) stage
-        ), '[]'::json)`,
       })
       .from(sessions.table)
       .where(
@@ -126,11 +106,6 @@ export function createPostgresSlackThreadStatusStore(
           answerableRequest: Boolean(row.answerableRequest),
           runningTurn: Boolean(row.runningTurn),
           queuedTurn: Boolean(row.queuedTurn),
-          actionStages: row.actionStages.map(({ kind, id, state }) => ({
-            kind,
-            id,
-            state,
-          })),
         } satisfies SurfaceThreadStatusFacts,
       ]),
     );

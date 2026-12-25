@@ -17,8 +17,12 @@ import {
 import type { RepositoryReadable } from "../ports/capabilities.ts";
 import type { CommitAttributionLedger } from "../ports/commit-attributions.ts";
 import type { GitPushInput, Pushable } from "../ports/git-push.ts";
-import type { PushOutcome } from "../ports/push-requests.ts";
-import type { PushExecutorLogger } from "./push-executor.ts";
+import type { PushOutcome } from "../ports/push-outcome.ts";
+
+export type PushLogger = {
+  info(message: string, fields?: Readonly<Record<string, unknown>>): void;
+  warn(message: string, fields?: Readonly<Record<string, unknown>>): void;
+};
 
 export type PushTarget = {
   sessionId: string;
@@ -31,11 +35,7 @@ type PushAccess = {
   headers: GitPushInput["headers"];
 };
 
-/**
- * The one way a session's commits reach a repository: the checks and the send
- * of a push request (push-executor.ts) and of a session's own `git push`
- * (session-push.ts), so neither lets through what the other refuses.
- */
+/** The one way a session's commits reach a repository: their checks and the send. */
 export function createPushSender(deps: {
   gate: GitHubGate;
   pusher: Pushable;
@@ -45,7 +45,7 @@ export function createPushSender(deps: {
    */
   attributions?: CommitAttributionLedger;
   branches: Pick<AgentPushedBranches, "markPushed">;
-  logger: Pick<PushExecutorLogger, "warn">;
+  logger: Pick<PushLogger, "warn">;
 }) {
   /** The credential a push to the repository goes with, or why there is none. */
   async function access(

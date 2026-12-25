@@ -42,11 +42,10 @@ export type GitHubWork = {
   /** rerun only: the gate finds its workflow and ref in github_workflow_dispatches. */
   runId?: number;
   /**
-   * merge only: the session's push request, and the URL of the pull request
-   * of it that is merged. In a repository besides the session's own the gate
-   * merges only a pull request the platform opened for it (`ownPullRequest`).
+   * merge only: the URL of the session's pull request that is merged. In a
+   * repository besides the session's own the gate merges only a pull request
+   * the platform opened for it (`ownPullRequest`).
    */
-  pushRequestId?: string;
   pullRequestUrl?: string;
   /** review only: what a refusal's receipt names. */
   review?: { number: number; commitId: string; event: GitHubReviewEvent };
@@ -66,8 +65,8 @@ export type GitHubFailure =
   | { kind: "permanent"; reasonCode: "github_refused" | "github_api_base" };
 
 /**
- * A failed call to GitHub. Carries GitHub's status and request id only:
- * never its message, which may echo what the request sent (dispatch inputs).
+ * A failed call to GitHub. Carries GitHub's status and request id. Its message
+ * may echo what the request sent (dispatch inputs), so only a merge's is kept.
  */
 export class GitHubCallError extends OutsideError {
   override readonly name = "GitHubCallError";
@@ -81,6 +80,8 @@ export class GitHubCallError extends OutsideError {
     readonly retryAt: Date | null = null,
     /** Its turn came after the time it had to be sent by: GitHub got nothing. */
     readonly unsent = false,
+    /** GitHub's own words, only for a request that carries no caller value. */
+    readonly said: string | null = null,
   ) {
     super(
       "github",
@@ -423,15 +424,12 @@ export interface GitHubGateStore
   ): Promise<GitHubDispatchRecord | null>;
   recordReceipt(receipt: GitHubGateReceipt): Promise<string>;
   /**
-   * The pull request at `url` recorded for this session's push request (its
-   * own, or one on its branch): its repository, and whether the platform
-   * opened it on GitHub rather than adopting one it found there. Null when
-   * the push request is another session's or no such pull request is
-   * recorded for it.
+   * The pull request at `url` recorded for this session: its repository, and
+   * whether the platform opened it on GitHub rather than adopting one it
+   * found there. Null when the session has none there.
    */
   ownPullRequest(
     sessionId: string,
-    pushRequestId: string,
     url: string,
   ): Promise<{ repositoryId: string; opened: boolean } | null>;
 }

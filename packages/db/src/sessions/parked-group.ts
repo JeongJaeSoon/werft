@@ -12,15 +12,10 @@ import {
   and,
   asc,
   eq,
-  gt,
   inArray,
   isNotNull,
   isNull,
-  lt,
   lte,
-  notExists,
-  notInArray,
-  or,
   sql,
 } from "drizzle-orm";
 import { dbNow } from "../db-clock.ts";
@@ -28,7 +23,6 @@ import type { Database } from "../queries.ts";
 import {
   pendingRequests,
   permissionGrants,
-  pushIntents,
   receipts,
   sessions,
   turnContinuations,
@@ -529,7 +523,6 @@ async function continueParkedTurn(
     })
     .from(turns)
     .where(eq(turns.id, group.turnRowId));
-  const parkedSequence = parkedTurn?.sequence ?? 0;
   // A caller limit set since the park refuses the turn going on, as it
   // would refuse an input from its requester: the group ends unused.
   const limited = await carriedTurnRefusal(
@@ -549,28 +542,6 @@ async function continueParkedTurn(
     return { refused: limited };
   }
   const sequence = await carryingSequence(tx, session.id);
-  // A turn counts when it ran or still will before this one: one cancelled
-  // or failed before it started (a revoked continuation, a launch given up
-  // on) left nothing, a continuation of this very group is the turn taking
-  // over, and input taken while the park held the session runs after.
-  const [intervening] = await tx
-    .select({ id: turns.id })
-    .from(turns)
-    .where(
-      and(
-        eq(turns.sessionId, session.id),
-        gt(turns.sequence, parkedSequence),
-        lt(turns.sequence, sequence),
-        or(
-          isNotNull(turns.attemptId),
-          notInArray(turns.status, ["cancelled", "failed"]),
-        ),
-        notExists(
-          sql`(SELECT 1 FROM ${turnContinuations} c WHERE c.turn_id = ${turns.id} AND c.parked_turn_id = ${group.turnRowId})`,
-        ),
-      ),
-    )
-    .limit(1);
   const [turn] = await tx
     .insert(turns)
     .values({
@@ -615,12 +586,6 @@ async function continueParkedTurn(
   await tx
     .insert(turnContinuations)
     .values({ turnId: turn.id, parkedTurnId: group.turnRowId });
-  await carryPushIntents(tx, sources.notices, {
-    parkedTurnRowId: group.turnRowId,
-    continuationRowId: turn.id,
-    // A turn between the park and this one may have left its own commits.
-    intervened: intervening !== undefined,
-  });
   await enqueueWithin(tx, {
     sessionId: session.id,
     turnId: turn.id,
@@ -638,48 +603,6 @@ async function continueParkedTurn(
     );
   }
   return "continued";
-}
-
-/**
- * The pushes a parked turn asked to make when it ended stay deferred through
- * the park. The turn that carries it on takes them over and pins them at its
- * own end, whose checkpoint holds the parked turn's commits. When another
- * turn runs first, that checkpoint would hold work the push never asked
- * for, so they end as superseded, visible in the intent list.
- */
-export async function carryPushIntents(
-  tx: Database,
-  notices: SessionThreadNotices,
-  input: {
-    parkedTurnRowId: number;
-    continuationRowId: number;
-    intervened: boolean;
-  },
-) {
-  const held = and(
-    eq(pushIntents.turnId, input.parkedTurnRowId),
-    eq(pushIntents.status, "deferred"),
-  );
-  const rows = await tx
-    .update(pushIntents)
-    .set(
-      input.intervened
-        ? {
-            status: "cancelled",
-            refusalCode: "superseded_by_turn",
-            settledAt: sql`now()`,
-            updatedAt: sql`now()`,
-          }
-        : { turnId: input.continuationRowId, updatedAt: sql`now()` },
-    )
-    .where(held)
-    .returning({ id: pushIntents.id });
-  if (input.intervened) {
-    await notices.enqueueEndedIntentNotices(
-      tx,
-      rows.map((row) => row.id),
-    );
-  }
 }
 
 function answeredByPerson(row: GroupRow): boolean {

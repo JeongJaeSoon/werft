@@ -33,9 +33,11 @@ export type WaitListed = {
     kind: PullRequestWaitKind;
     /** `owner/name`, or the catalog's id once the repository left it. */
     repository: string;
-    /** Null while the push that opens it is on its way. */
+    /** Null for a commit with no pull request, or a push that opens it later. */
     pullRequestNumber: number | null;
-    /** The branch of the session's push it waits on; null for none. */
+    /** The commit whose checks it waits for; null for one of a number alone. */
+    commitSha: string | null;
+    /** The branch of the push an earlier version's wait hangs on; null for none. */
     branch: string | null;
     url: string | null;
   };
@@ -76,8 +78,9 @@ export type StoppedWait = {
   heldCause: WaitHeldCause | null;
   /** `owner/name`, or the catalog's id once the repository left it. */
   repository: string;
-  /** Null where its pull request was never opened. */
+  /** Null where it has none, or was never opened. */
   pullRequestNumber: number | null;
+  commitSha: string | null;
   stoppedAt: Date;
 };
 

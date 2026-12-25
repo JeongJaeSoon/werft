@@ -1,15 +1,21 @@
 import { randomUUID } from "node:crypto";
-import { type PushReceiptResult, parseRequestId } from "@werft-ai/contracts";
+import {
+  type PushReceiptResult,
+  parseRequestId,
+  sessionPushStateSchema,
+} from "@werft-ai/contracts";
 import {
   pushRefusalError,
   type SessionPushRecord,
   type SessionPushRecords,
 } from "@werft-ai/platform";
-import { eq, sql } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { routineOfTurn } from "../github/index.ts";
 import type { Database } from "../queries.ts";
 import { sessionPushes } from "../schema.ts";
 import { insertRequestReceipt } from "../sessions/index.ts";
+
+const LISTED_AT_MOST = 200;
 
 /** What a session's own `git push` leaves: a row a ref and its receipt. */
 export function createPostgresSessionPushes(db: Database): SessionPushRecords {
@@ -43,6 +49,31 @@ export function createPostgresSessionPushes(db: Database): SessionPushRecords {
           })
           .where(eq(sessionPushes.id, push.id));
       }),
+    async list(ownerId, sessionId) {
+      const rows = await db
+        .select()
+        .from(sessionPushes)
+        .where(
+          and(
+            eq(sessionPushes.ownerId, ownerId),
+            eq(sessionPushes.sessionId, sessionId),
+          ),
+        )
+        .orderBy(desc(sessionPushes.sentAt), desc(sessionPushes.id))
+        .limit(LISTED_AT_MOST);
+      return rows.map((row) => ({
+        id: row.id,
+        session_id: row.sessionId,
+        turn_id: row.turnSequence === null ? null : String(row.turnSequence),
+        repository_id: row.repositoryId,
+        ref: row.ref,
+        previous_commit: row.previousCommit,
+        commit: row.commit,
+        state: sessionPushStateSchema.parse(row.state),
+        reason: row.reason,
+        sent_at: row.sentAt.toISOString(),
+      }));
+    },
   };
 }
 

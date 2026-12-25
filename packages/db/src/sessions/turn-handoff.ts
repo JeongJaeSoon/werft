@@ -1,6 +1,6 @@
 import { type RequesterAuth, requesterAuthSchema } from "@werft-ai/contracts";
 import { eq } from "drizzle-orm";
-import { failedActionsLine } from "../action/index.ts";
+import { endedByUpdateLine } from "../action/index.ts";
 import { notifyAfterCommit } from "../commit-notices.ts";
 import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
@@ -106,9 +106,9 @@ export async function prepareTurnHandoff(
     },
     sources,
   );
-  const failed = await failedActionsLine(tx, turn);
-  if (failed !== null) {
-    delivered.message = `${failed}\n\n${delivered.message}`;
+  const ended = await endedByUpdateLine(tx, turn);
+  if (ended !== null) {
+    delivered.message = `${ended}\n\n${delivered.message}`;
   }
   if (await answersOutside(tx, sources, session)) {
     delivered.message = `${SHARED_CHANNEL_LINE}\n\n${delivered.message}`;

@@ -10,8 +10,10 @@ import { SLACK_NOTICE_MESSAGES } from "./slack-notices.ts";
 /** The wait a line is about: a pull request's, and until when it waits. */
 export type WaitNoticeSubject = {
   kind: Exclude<WaitTargetKind, "slack_reply">;
-  /** Null while the session's own pull request is still to be opened. */
+  /** Null where the commit has none, or it is still to be opened. */
   pullRequestNumber: number | null;
+  /** The commit whose checks it waits for. */
+  commitSha?: string | null | undefined;
   expiresAt: Date;
 };
 
@@ -344,11 +346,13 @@ export function waitNoticeText(
     text = text.replaceAll("{held}", slackDate(notice.heldAt));
   }
   if ("now" in notice) text = text.replaceAll("{now}", slackDate(notice.now));
-  const { pullRequestNumber: number } = subject;
+  const { pullRequestNumber: number, commitSha } = subject;
   const pr =
-    number === null
-      ? SLACK_WAIT_MESSAGES[locale].newPullRequest
-      : `PR #${number}`;
+    number !== null
+      ? `PR #${number}`
+      : commitSha
+        ? `commit ${commitSha.slice(0, 7)}`
+        : SLACK_WAIT_MESSAGES[locale].newPullRequest;
   return text
     .replaceAll("{pr}", pr)
     .replaceAll("{until}", slackDate(subject.expiresAt));

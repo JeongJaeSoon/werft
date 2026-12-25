@@ -172,7 +172,6 @@ function declaredNames(route: RouteDeclaration, kind: Kind): string[] {
   return [
     "schema" in success ? success.schema : undefined,
     "ndjson" in success ? success.ndjson : undefined,
-    route.alsoSucceeds?.schema,
   ].filter((name) => name !== undefined);
 }
 

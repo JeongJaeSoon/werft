@@ -7,6 +7,7 @@ import { Button } from "@werft-ai/ui";
 import { ArrowRight } from "lucide-react";
 import { knownCodeLabel, useI18n } from "../i18n/i18n.tsx";
 import { BudgetStopHelp } from "../routes/agent-detail/budget.tsx";
+import { waitSubject } from "./watched-wait.tsx";
 
 /**
  * Why the work stopped and what to do about it. It leaves the lists once its
@@ -25,24 +26,21 @@ export function StoppedWait({ wait }: { readonly wait: StoppedWaitItem }) {
     onSettled: () =>
       queryClient.invalidateQueries(answerablePendingRequestsQuery(client)),
   });
-  const number = wait.pull_request_number;
+  const pr = waitSubject(wait);
   return (
     <>
       <p className="m-0 [overflow-wrap:anywhere]">
         {knownCodeLabel(
           t,
           "inbox.stopped",
-          number === null && wait.reason === "expired"
+          pr === null && wait.reason === "expired"
             ? "not_opened"
             : wait.held_cause
               ? `refused_${wait.held_cause}`
               : wait.reason,
           {
             repository: wait.repository,
-            pr:
-              number === null
-                ? t("inbox.stopped.newPr")
-                : t("inbox.stopped.pr", { number }),
+            pr: pr ?? t("inbox.stopped.newPr"),
           },
         )}
       </p>

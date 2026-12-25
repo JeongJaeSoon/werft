@@ -10,7 +10,6 @@ import {
   type WerftConfigFailureReason,
 } from "@werft-ai/contracts";
 import type {
-  ActionNotice,
   CallerLimitDimension,
   CheckpointStateInput,
 } from "@werft-ai/platform";
@@ -43,19 +42,6 @@ export type SessionThreadNotices = {
       reason: WerftConfigFailureReason;
     },
   ): Promise<number>;
-  /**
-   * A push or pull request result; `action:<push request id>:<result>`
-   * makes a repeat a no-op.
-   */
-  enqueueActionNotice(
-    tx: Database,
-    input: { sessionId: string; pushRequestId: string; notice: ActionNotice },
-  ): Promise<"enqueued" | "duplicate" | "no_thread">;
-  /** Each of these push intents that ended (`failed` or `cancelled`), once. */
-  enqueueEndedIntentNotices(
-    tx: Database,
-    intentIds: readonly string[],
-  ): Promise<void>;
   /** A request refused because no one may answer it where it was asked. */
   enqueueNoApproverNotice(
     tx: Database,

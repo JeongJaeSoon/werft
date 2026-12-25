@@ -58,9 +58,7 @@ import {
 } from "../sessions/index.ts";
 import { wakeSlack } from "../slack-wake.ts";
 import {
-  enqueueActionNotice,
   enqueueCallerLimitedNotice,
-  enqueueEndedIntentNotices,
   enqueueNoApproverNotice,
   sessionNoticeThread,
 } from "./action-notices.ts";
@@ -428,8 +426,6 @@ export const slackSessionThreadNotices: SessionThreadNotices = {
       dedupeKey: () => `repository-stop:${sessionId}:${repository}`,
     });
   },
-  enqueueActionNotice,
-  enqueueEndedIntentNotices,
   enqueueNoApproverNotice,
   enqueueCallerLimitedNotice,
   writeModelCut,

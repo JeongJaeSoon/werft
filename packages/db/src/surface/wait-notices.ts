@@ -140,6 +140,7 @@ export const slackWaitNotices: WaitNotices = async (tx, wait, notice, now) => {
       {
         kind: wait.target.kind,
         pullRequestNumber: wait.target.pullRequestNumber,
+        commitSha: wait.target.commitSha,
         expiresAt: wait.expiresAt,
       },
       said,

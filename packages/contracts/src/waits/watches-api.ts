@@ -78,8 +78,10 @@ export const waitItemSchema = z.object({
     kind: z.enum(WAIT_TARGET_KIND_VALUES),
     /** `owner/name`. */
     repository: z.string(),
-    /** Null while the session's own pull request is still to be opened. */
+    /** Null where the commit has none, or it is still to be opened. */
     pull_request_number: z.number().int().positive().nullable(),
+    /** The commit whose checks it waits for; absent from an older server. */
+    commit_sha: z.string().nullable().optional(),
     /** The branch of the push it waits on; null where it waits on none. */
     branch: z.string().nullable(),
     url: z.url().nullable(),
