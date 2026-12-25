@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import * as dbModule from "@werft-ai/db";
 import { KubernetesBackend } from "@werft-ai/execution-kubernetes";
 import {
   LABELS,
@@ -142,6 +143,10 @@ describe("the quota-off warning", () => {
 });
 
 describe("the scheduler pass", () => {
+  // No database answers here, so nothing says that the API is done.
+  const replayed = spyOn(dbModule, "deletionsReplayed").mockResolvedValue(true);
+  afterAll(() => replayed.mockRestore());
+
   test("hands its own logger to the backend it builds", async () => {
     const stop = new Error("stopped at the backend");
     const built = spyOn(backendModule, "schedulerBackendFor").mockRejectedValue(

@@ -15,6 +15,7 @@ const base: PassStatus = {
   lastFailureReason: null,
   lastSkippedAt: null,
   lastDegradedAt: null,
+  waiting: null,
   lastPassDurationMs: 10,
   consecutiveFailures: 0,
   passDeadlineAt: null,

@@ -243,6 +243,21 @@ export const pendingDeletionRecords = pgTable("pending_deletion_records", {
     .defaultNow(),
 });
 
+// The last time the API carried out every recorded deletion, and on which
+// database (deletion-replay.ts). The roles do no work on another.
+export const deletionReplay = pgTable(
+  "deletion_replay",
+  {
+    id: boolean().primaryKey().default(true),
+    servedBy: text("served_by").notNull(),
+    writtenIn: text("written_in").notNull(),
+    replayedAt: timestamp("replayed_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [check("deletion_replay_single_row_check", sql`${table.id}`)],
+);
+
 // `derives_from_id`: a summary, translation, redaction or promotion keeps its
 // line back to what it was made from. Both ends are in one workspace.
 export const memoryDerivations = pgTable(

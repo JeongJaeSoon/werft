@@ -1,7 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { BOT_SCOPES, scopesForRole } from "@werft-ai/contracts";
 import { callerFor, createAuthorizationPolicy } from "@werft-ai/platform";
-import { createSlackAppService } from "./slack-app-service.ts";
+import {
+  createSlackAppService,
+  SLACK_MANIFEST_CHECK_STALE_MS,
+} from "./slack-app-service.ts";
 import {
   agentDigest,
   codeChannelTrial,
@@ -15,6 +18,7 @@ import {
   createMemoryAgentIdentityStore,
   createMemoryConfigTokenStore,
   createMemorySecretStore,
+  createMemorySlackAppApprovalStarts,
   createMemorySlackAppStore,
   createMemorySlackInstallStore,
 } from "./testing/slack-fakes.ts";
@@ -35,6 +39,7 @@ afterEach(() => {
 type Manifest = {
   features: { code_channels?: { enabled: boolean } };
   oauth_config: { scopes: { bot: string[] } };
+  settings: { event_subscriptions?: { bot_events: string[] } };
 };
 
 /** Two agents of one workspace, and the console's steps on their Slack apps. */
@@ -71,6 +76,7 @@ async function workspace() {
     receiptId: crypto.randomUUID(),
   });
   const authorization = createAuthorizationPolicy({});
+  let ahead = 0;
   const service = createSlackAppService({
     authorization,
     apps: apps.store,
@@ -78,12 +84,14 @@ async function workspace() {
     api: slack.api,
     consoleOrigin: "https://console.example.test",
     eventsPublicUrl: async () => "https://events.example.test",
+    now: () => new Date(Date.now() + ahead),
   });
   const installs = createMemorySlackInstallStore();
   const install = createSlackInstallService({
     authorization,
     apps: apps.store,
     states: installs.store,
+    approvals: createMemorySlackAppApprovalStarts(apps, installs),
     secrets: secrets.store,
     tokens,
     identities: createMemoryAgentIdentityStore(installs.installations).store,
@@ -98,14 +106,25 @@ async function workspace() {
     service,
     caller,
     manifestOf,
+    /** The API's next start, once the app's last check is no longer recent. */
+    restart: () => {
+      ahead += SLACK_MANIFEST_CHECK_STALE_MS + 1_000;
+      return service.syncAgentAppManifests();
+    },
     updates: () =>
       slack.state.calls.filter(({ method }) => method.endsWith(".update"))
         .length,
     create: (agentId: string) =>
       service.createAgentApp(caller, agentId, { replace_uncertain: false }),
-    /** The console's one button; the admin approves what Slack then shows. */
-    async installOnce(agentId: string) {
-      const { authorize_url } = await install.start(caller, agentId);
+    /** One of the console's two buttons; the admin approves what Slack then shows. */
+    async installOnce(
+      agentId: string,
+      from: "install" | "approvals" = "install",
+    ) {
+      const { authorize_url } =
+        from === "install"
+          ? await install.start(caller, agentId)
+          : await install.startApproval(caller, agentId, { return_to: from });
       const asked = new URL(authorize_url).searchParams.get("scope");
       const held = (await manifestOf(agentId)).oauth_config.scopes.bot;
       // Slack grants what is asked for, and only what the manifest names.
@@ -156,12 +175,48 @@ describe("the app of the trial's agent", () => {
     },
   );
 
+  test("one approved from the approvals gets them, and waits for no approval before or after", async () => {
+    const ctx = await workspace();
+    codeChannelTrial.agent = noTrial;
+    await ctx.create(TRIAL);
+    await ctx.installOnce(TRIAL);
+    pickTrial();
+    expect(await ctx.reauthorization(TRIAL)).toBeNull();
+    expect(await ctx.installOnce(TRIAL, "approvals")).toEqual(
+      WITH_CODE_CHANNELS,
+    );
+    expect((await ctx.manifestOf(TRIAL)).features.code_channels).toEqual({
+      enabled: true,
+    });
+    expect(await ctx.reauthorization(TRIAL)).toBeNull();
+  });
+
+  test("correcting its events at a start neither adds code channels nor takes them away", async () => {
+    const ctx = await workspace();
+    codeChannelTrial.agent = noTrial;
+    await ctx.create(TRIAL);
+    await ctx.installOnce(TRIAL);
+    await ctx.service.recheckAgentAppEvents(ctx.caller, TRIAL);
+    pickTrial();
+    const correct = async () => {
+      const { settings } = await ctx.manifestOf(TRIAL);
+      settings.event_subscriptions?.bot_events.push("reaction_added");
+      expect((await ctx.restart()).sent).toBe(1);
+      const { features, oauth_config } = await ctx.manifestOf(TRIAL);
+      return [features.code_channels, oauth_config.scopes.bot];
+    };
+    expect(await correct()).toEqual([undefined, [...BOT_SCOPES]]);
+    await ctx.installOnce(TRIAL, "approvals");
+    expect(await correct()).toEqual([{ enabled: true }, WITH_CODE_CHANNELS]);
+  });
+
   test("another agent's app is asked for nothing new and told of no approval", async () => {
     const ctx = await workspace();
     await ctx.create(OTHER);
     const before = await ctx.manifestOf(OTHER);
     expect(await ctx.installOnce(OTHER)).toEqual([...BOT_SCOPES]);
     expect(ctx.updates()).toBe(0);
+    expect(await ctx.installOnce(OTHER, "approvals")).toEqual([...BOT_SCOPES]);
     expect(await ctx.reauthorization(OTHER)).toBeNull();
     await ctx.service.recheckAgentAppEvents(ctx.caller, OTHER);
     const after = await ctx.manifestOf(OTHER);

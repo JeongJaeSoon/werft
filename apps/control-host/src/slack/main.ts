@@ -116,6 +116,7 @@ import { extensionDepsFor } from "../api/extension-deps.ts";
 import { eventNeutralizer } from "../api/neutral-fields.ts";
 import { consoleOriginFrom, slackApiUrlFrom } from "../api/slack-config.ts";
 import { queueDatabaseUrl } from "../database-url.ts";
+import { requireDeletionsReplayed } from "../job-database.ts";
 import { PASS_LOOP_ROLES } from "../pass-loop/loop.ts";
 import { roleLogger } from "../role-logger.ts";
 import {
@@ -138,7 +139,6 @@ import {
   createSlackChannelSharingReader,
   drainSlackInbox,
   drainSlackOutbox,
-  SLACK_REACTION_SCOPE,
   type SlackAudienceCache,
   type SlackInboundHandler,
   type SlackInboxDrain,
@@ -1002,7 +1002,6 @@ export function slackMentionTurnEndings(deps: {
     reactions: createPostgresConversationReactions(
       db,
       createPostgresSlackOutboxStore(db),
-      SLACK_REACTION_SCOPE,
     ),
     replies: createPostgresConversationReplies(
       db,
@@ -1098,6 +1097,7 @@ export async function main(
   const passOver = new AbortController();
   try {
     const db = sendNoticesAfterCommit(drizzle(pool, { schema }), notices);
+    await requireDeletionsReplayed(db);
     // Inbox and outbox share one pass budget. The inbox stops at half of it,
     // so a steady stream of mentions cannot starve the answers.
     const started = Date.now();

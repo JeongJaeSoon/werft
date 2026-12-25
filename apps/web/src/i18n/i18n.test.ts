@@ -214,6 +214,11 @@ import {
   skillRepositoryWaitKo,
 } from "./skill-repository-wait.ts";
 import { skillReviewEn, skillReviewJa, skillReviewKo } from "./skill-review.ts";
+import {
+  slackApprovalsEn,
+  slackApprovalsJa,
+  slackApprovalsKo,
+} from "./slack-approvals.ts";
 import { teamsEn, teamsJa, teamsKo } from "./teams.ts";
 import { usageEn, usageJa, usageKo } from "./usage.ts";
 import { usingAgentsEn, usingAgentsJa, usingAgentsKo } from "./using-agents.ts";
@@ -822,6 +827,7 @@ describe("i18n", () => {
         dmKo,
         rosterKo,
         executionLimitsKo,
+        slackApprovalsKo,
         auditLogKo,
         auditViewKo,
         outputsKo,
@@ -899,6 +905,7 @@ describe("i18n", () => {
         dmJa,
         rosterJa,
         executionLimitsJa,
+        slackApprovalsJa,
         auditLogJa,
         auditViewJa,
         outputsJa,
@@ -976,6 +983,7 @@ describe("i18n", () => {
         dmEn,
         rosterEn,
         executionLimitsEn,
+        slackApprovalsEn,
         auditLogEn,
         auditViewEn,
         outputsEn,

@@ -1,0 +1,11 @@
+#!/bin/sh
+# Lints the files being committed.
+if [ ! -d node_modules ] || ! command -v bun >/dev/null; then
+  echo "pre-commit: not linted. Run 'bun install' in this checkout first." >&2
+  exit 0
+fi
+bun --no-env-file run --silent biome check --staged --diagnostic-level=error \
+  --vcs-enabled=true --vcs-client-kind=git --vcs-use-ignore-file=false \
+  --no-errors-on-unmatched && exit 0
+echo "pre-commit: not committed, lint failed. 'bunx biome check --write <file>' fixes most of it. Then git add the file and commit again." >&2
+exit 1
