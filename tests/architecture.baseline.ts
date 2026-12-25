@@ -699,6 +699,7 @@ export const pathFixed: readonly string[] = [
   "packages/db/src/testing/fixture-agent.ts",
   "packages/db/src/testing/fixture-team.ts",
   "packages/db/src/testing/follow-ups.ts",
+  "packages/db/src/testing/gateway.ts",
   "packages/db/src/testing/launches.ts",
   "packages/db/src/testing/linked-slack.ts",
   "packages/db/src/testing/login-provider.ts",
