@@ -67,6 +67,10 @@ import { createPostgresSessionCleanup as createSessionCleanupWith } from "./sess
 import { createPostgresConsoleChanges as createConsoleChangesWith } from "./sessions/console-changes.ts";
 import { createPostgresSessionControl as createSessionControlWith } from "./sessions/control-unit-of-work.ts";
 import { releaseSharedTakeoverMarks as releaseSharedTakeoverMarksWith } from "./sessions/departed-turns.ts";
+import {
+  cancelAddressRequests,
+  countAddressRequests,
+} from "./sessions/egress-allow-requests.ts";
 import { egressCaKeyRewrap } from "./sessions/egress-ca.ts";
 import { keepEgressDenial } from "./sessions/egress-denials.ts";
 import {
@@ -99,6 +103,7 @@ import {
   sessionPlaceChannelsOf,
 } from "./sessions/workspace-mcp-egress.ts";
 import { noticeSent } from "./surface/action-notice-sent.ts";
+import { enqueueAddressRequestsCancelledDms } from "./surface/address-requests-cancelled-notices.ts";
 import {
   enqueueApprovalWaitDm,
   enqueueApprovalWaitLine,
@@ -662,6 +667,14 @@ export const createPostgresManagingTeamStore = (db: Database) =>
       lock: lockWaitingSessions,
       cancel: (tx, input) =>
         cancelRequestsOfTeamChange(tx, input, continuationSources),
+    },
+    addressRequests: {
+      count: countAddressRequests,
+      async cancel(tx, by) {
+        const cancelled = await cancelAddressRequests(tx, by);
+        await enqueueAddressRequestsCancelledDms(tx, { ...by, cancelled });
+        return cancelled;
+      },
     },
   });
 

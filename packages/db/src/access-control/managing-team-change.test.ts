@@ -834,6 +834,7 @@ describe("what a change of managing team takes along", () => {
       revoked_api_key_ids: expect.any(Array),
       paused_routine_ids: expect.any(Array),
       cancelled_requests: 0,
+      cancelled_address_requests: [],
     } as never);
     const removed = result.removed_admins as unknown as {
       user_ids: string[];
@@ -1115,6 +1116,68 @@ describe("what the new team looks through", () => {
       .set({ revokedAt: sql`now()` })
       .where(eq(apiKeys.id, old));
     expect((await reviewed(w)).to_review).toEqual([]);
+  });
+
+  test("the keys from before wait until they are revoked or someone keeps them, which its receipt names", async () => {
+    const w = await world();
+    const made = (days: number) =>
+      key(w, w.agentId, {
+        createdAt: new Date(Date.now() - days * 86_400_000),
+      });
+    const [first, second] = [await made(2), await made(1)];
+    // As the release before this one changed it.
+    await db
+      .update(agents)
+      .set({ managingTeamId: w.to })
+      .where(eq(agents.id, w.agentId));
+    const { changed_at: changedAt } = await reviewed(w);
+    const keepAt = (by: Caller, at = changedAt) =>
+      store().markReviewed({
+        actor: acting(by),
+        agentId: w.agentId,
+        part: "api_keys",
+        changedAt: at,
+      });
+    const kept = async () =>
+      db
+        .select({ actor: receipts.actor, result: receipts.result })
+        .from(receipts)
+        .where(
+          and(
+            eq(receipts.ownerId, w.workspaceId),
+            eq(receipts.operation, "keep_agent_api_keys"),
+          ),
+        );
+    // Of a change that was not the one shown: nothing is kept.
+    await keepAt(w.newcomer, new Date(0).toISOString());
+    expect((await reviewed(w)).to_review).toEqual(["api_keys"]);
+    expect(await kept()).toEqual([]);
+
+    await keepAt(w.newcomer);
+    await keepAt(w.admin);
+    expect((await reviewed(w)).to_review).toEqual([]);
+    const [receipt, ...more] = await kept();
+    expect(more).toEqual([]);
+    expect(receipt?.actor).toMatchObject({ actor_user_id: idOf(w.newcomer) });
+    expect(
+      sorted((receipt?.result as { api_key_ids: string[] }).api_key_ids),
+    ).toEqual(sorted([first, second]));
+    expect((await held(w)).keys).toEqual(
+      expect.arrayContaining([first, second]),
+    );
+  });
+
+  test("a key named to go over with the change waits for no one", async () => {
+    const w = await world();
+    const id = await key(w, w.agentId, {
+      createdAt: new Date(Date.now() - 86_400_000),
+    });
+    await moved(w, { api_key_ids: [id] });
+    expect((await held(w)).keys).toEqual([id]);
+    expect(await reviewed(w)).toMatchObject({
+      earlier_api_key_count: 0,
+      to_review: [],
+    });
   });
 
   test("a deleted agent, or one of another workspace, has none", async () => {

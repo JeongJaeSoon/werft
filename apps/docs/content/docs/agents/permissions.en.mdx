@@ -202,7 +202,7 @@ The agent's settings go over as they are. Connections, API keys and separately a
 | Separately added administrators (people and teams, the creator too) | Removed. Only the ones you pick stay | Only the people kept administer it | Administers it |
 | API keys | Revoked. Only the ones you pick stay | Cannot see them | Sees the keys that are left and revokes them |
 | Routines | Go over, paused | Their creator can pause and delete their own, not turn them on | Checks what each does and where it reports, then turns it on |
-| Waiting approvals and questions | Cancelled, and whoever asked is told | Is told | Cannot see them |
+| Waiting approvals, questions and address requests | Cancelled, and whoever asked is told | Is told | Cannot see them |
 | The agent's memory | Goes over | Hears it in answers, cannot see the files | Sees and edits it |
 | Past sessions shared with the responsible team | Stay with the team of that time | Sees them as before | Cannot see them |
 | "Only me" sessions, sessions shared with chosen people or teams | Stay | As chosen | As chosen |
@@ -212,6 +212,8 @@ The agent's settings go over as they are. Connections, API keys and separately a
 | Who can use it | Stays | Keeps talking to it if listed, or if it is open to everyone | Always can |
 | Monthly budget and this month's spending | Carry on. Counting does not start over | Cannot see them | Sees them. Only an admin edits the budget |
 | Past usage and cost | Counted for the team of that time | Sees its own time | Sees from the change on |
+| A routine's runs, proposals, starts and cost this month | Counted from when the responsible team now took the agent | Cannot see them | Sees them, with the time counting started |
+| Records of refused and reached addresses | Stay. Blocked addresses stay blocked | Cannot see them | Sees from the change on |
 | Audit records | Stay | Admins only | Admins only |
 
 - A connection or key someone adds after the dialog opened is cut too. Everything not picked is cut, and the change and the cutting happen together or not at all.
@@ -219,7 +221,11 @@ The agent's settings go over as they are. Connections, API keys and separately a
 - A secret that goes over takes the addresses it goes to with it, and one that is cut loses them with it.
 - If someone in the new team, or the new team itself, was added separately, that entry goes away. They keep administering the agent through the responsible team.
 - After the change, the top of the Access tab lists what the new team should check. It goes away once the cut connections and repositories and the paused routines have all been checked. The value of a cut secret is not kept, so enter it again to reconnect.
-- An agent whose responsible team changed before this rule existed still has the API keys of that time. The list shows how many; revoke the ones you will not use.
+- A cut secret or a revoked API key cannot be brought back: enter the value again or create a new key. The dialog says so too when the change cuts a secret or revokes a key.
+- The cost of a session that goes on across the change is split between the teams by when it was spent. The session's screen shows its whole cost, which can differ from a team's total ([Cost](/usage-and-limits#cost)).
+- A workspace admin sees every record of refused and reached addresses, those from before the change too.
+- The notice about a cancelled address request says that the responsible team changed, not which team it is now. An address another agent asked for too stays open as that agent's request.
+- An agent whose responsible team changed before this rule existed still has the API keys of that time. The list shows how many; revoke the ones you will not use. That line stays until every key is revoked or someone presses **Keep using**, and the audit log keeps who did.
 
 The table below shows who can see past sessions. Teams are told apart by ID, not by name: renaming a team changes nothing, and a new team made with a deleted team's name opens nothing. An administrator who was kept cannot see them either unless they belong to the team of that time.
 
@@ -233,7 +239,7 @@ The table below shows who can see past sessions. Teams are told apart by ID, not
 
 Cut connections and revoked API keys do not come back when the first team takes the agent back.
 
-The API is `PUT /v1/agents/{id}/managing-team`. Name what goes over in `keep`; everything not named is cut. Read what would change with `GET /v1/agents/{id}/managing-team/change?team_id=…`, and what to check afterwards with `GET /v1/agents/{id}/managing-team/review`.
+The API is `PUT /v1/agents/{id}/managing-team`. Name what goes over in `keep`; everything not named is cut. Read what would change with `GET /v1/agents/{id}/managing-team/change?team_id=…`, and what to check afterwards with `GET /v1/agents/{id}/managing-team/review`. Mark a part as checked with `POST /v1/agents/{id}/managing-team/review` and its `part`; to go on using the API keys made before the change, send `{"part": "api_keys", "keep": true}`.
 
 ### Who can use it [#who-can-use]
 

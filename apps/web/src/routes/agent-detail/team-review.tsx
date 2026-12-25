@@ -72,7 +72,8 @@ export function CutBadge() {
 
 /**
  * What the new managing team goes through once it has the agent. Opening a
- * part is having gone through it; the section goes once all of them are.
+ * part is having gone through it, but for the API keys, which wait until they
+ * are revoked or someone keeps them; the section goes once all of them are.
  */
 export function TeamReview({
   agentId,
@@ -88,13 +89,7 @@ export function TeamReview({
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const read = useTeamReview(agentId);
   const mark = useScreenWrite(
-    (
-      api,
-      body: {
-        readonly part: ManagingTeamReviewPart;
-        readonly changed_at: string;
-      },
-    ) =>
+    (api, body: components["schemas"]["ReviewManagingTeamChangeRequest"]) =>
       unwrap(
         api.POST("/v1/agents/{id}/managing-team/review", {
           params: { path: { id: agentId } },
@@ -189,14 +184,32 @@ export function TeamReview({
             title={title}
             description={hint}
             actions={
-              <RowAction
-                onClick={() => {
-                  mark.mutate({ part, changed_at: review.changed_at });
-                  open();
-                }}
-              >
-                {label}
-              </RowAction>
+              part === "api_keys" ? (
+                <>
+                  <RowAction
+                    disabled={mark.isPending}
+                    onClick={() =>
+                      mark.mutate({
+                        part,
+                        keep: true,
+                        changed_at: review.changed_at,
+                      })
+                    }
+                  >
+                    {t("teamReview.keysKeep")}
+                  </RowAction>
+                  <RowAction onClick={open}>{label}</RowAction>
+                </>
+              ) : (
+                <RowAction
+                  onClick={() => {
+                    mark.mutate({ part, changed_at: review.changed_at });
+                    open();
+                  }}
+                >
+                  {label}
+                </RowAction>
+              )
             }
           />
         );

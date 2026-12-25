@@ -1791,6 +1791,41 @@ describe("사용량", () => {
     expect(screen.queryByRole("figure", { name: /비용 추이/ })).toBeNull();
   });
 
+  test.each([
+    { figure: "비용", cost_usd: "1.50", cost_complete: true },
+    { figure: "아직 보고되지 않은 비용", cost_usd: "0", cost_complete: false },
+  ])(
+    "사용량 탭: 시작한 세션이 없어도 $figure이 있는 기간은 빈 상태가 아니다",
+    async ({ cost_usd, cost_complete }) => {
+      setSystemTime(NOW);
+      renderAt("/operations/usage", {
+        "GET /v1/auth/me": () => json(200, memberMe()),
+        ...usageRoutes,
+        "GET /v1/usage/series": () => {
+          const body = series("me", 30);
+          return json(200, {
+            ...body,
+            buckets: body.buckets.map((bucket, i) => ({
+              ...bucket,
+              session_count: 0,
+              cost_usd: i === 0 ? cost_usd : "0",
+              cost_complete: i === 0 ? cost_complete : true,
+              token_count: 0,
+              run_seconds: 0,
+            })),
+          });
+        },
+      });
+      // Drawn from the series, which the table does not wait for.
+      expect(
+        await screen.findByRole("figure", { name: /비용 추이/ }),
+      ).toBeTruthy();
+      expect(
+        screen.queryByText("이 기간에 시작한 세션이 없습니다."),
+      ).toBeNull();
+    },
+  );
+
   test("사용량 탭에서 90일을 고르면 URL과 차트가 함께 바뀐다", async () => {
     setSystemTime(NOW);
     const { history } = renderAt("/operations/usage", {

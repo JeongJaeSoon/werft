@@ -78,6 +78,9 @@ export type AgentOwnConnections = z.infer<typeof agentOwnConnectionsSchema>;
 const namedTeamSchema = z
   .object({ team_id: teamIdSchema, name: z.string() })
   .strict();
+const countedTeamSchema = namedTeamSchema.extend({
+  member_count: z.number().int().nonnegative(),
+});
 
 /**
  * What changing the managing team to `to` would do now. Nothing is held: what
@@ -86,13 +89,14 @@ const namedTeamSchema = z
 export const managingTeamChangePreviewSchema = z
   .object({
     from: namedTeamSchema,
-    to: namedTeamSchema
-      .extend({ member_count: z.number().int().nonnegative() })
-      .strict(),
+    to: countedTeamSchema,
     connections: agentOwnConnectionsSchema,
     /** Routines that are on, which the change pauses. */
     routines_on: z.number().int().nonnegative(),
-    /** Approvals and questions waiting for an answer, which it cancels. */
+    /**
+     * Approvals, questions and requests to allow an address that wait for an
+     * answer, which it cancels.
+     */
     waiting_requests: z.number().int().nonnegative(),
     /**
      * Named admins who would stop being admins. People of the new team, and
@@ -109,11 +113,7 @@ export const managingTeamChangePreviewSchema = z
             })
             .strict(),
         ),
-        teams: z.array(
-          namedTeamSchema
-            .extend({ member_count: z.number().int().nonnegative() })
-            .strict(),
-        ),
+        teams: z.array(countedTeamSchema),
       })
       .strict(),
     api_keys: z.array(

@@ -8,10 +8,12 @@ import {
   createPostgresDecisionLog,
   createPostgresEgressAllowRequestStore,
   createPostgresEgressDestinationStore,
+  createPostgresManagingTeamStore,
   memberships,
   users,
 } from "@werft-ai/db";
 import { fixtureEgressEntry } from "@werft-ai/db/testing/egress-entry";
+import { acting, joinTeam, newTeam, person } from "@werft-ai/db/testing/people";
 import {
   makeFixtureRelease,
   SESSION_PIN_SQL_COLUMNS,
@@ -1081,6 +1083,138 @@ describe("reading requests", () => {
         decided_at: returned.decided_at ?? "",
       },
     ]);
+  });
+});
+
+describe("when the agent goes to another managing team", () => {
+  /** Hands a1 to a new team of one; answers its member. */
+  const handOver = async () => {
+    const newcomer = await person(db, ws.a, "member");
+    const teamId = await newTeam(db, admin());
+    await joinTeam(db, admin(), teamId, newcomer);
+    const moved = await createPostgresManagingTeamStore(db).set({
+      actor: acting(admin()),
+      receiptId: crypto.randomUUID(),
+      agentId: agentsOf.a1,
+      teamId,
+      keep: {},
+    });
+    expect(moved.outcome).toBe("set");
+    return newcomer;
+  };
+  const listOfA1 = async (who: Caller) =>
+    (await requests.listOfAgent(who, agentsOf.a1, { limit: 50 })).items;
+
+  test("its open requests are cancelled; one another agent asked too stays open for that agent", async () => {
+    const shared = await ask(agentAdmin(), agentsOf.a1);
+    await ask(admin(), agentsOf.a2);
+    const alone = await ask(
+      agentAdmin(),
+      agentsOf.a1,
+      "docs.example.com",
+      8443,
+    );
+    await handOver();
+
+    const open = await requests.list(admin(), { state: "open", limit: 50 });
+    expect(
+      open.items.map((one) => [one.id, one.agents.map((a) => a.agent_id)]),
+    ).toEqual([[shared.request.id, [agentsOf.a2]]]);
+    const closed = await requests.list(admin(), { state: "closed", limit: 50 });
+    const asked = (host: string) =>
+      closed.items.find((one) => one.host === host);
+    for (const [host, ask] of [
+      ["api.example.com", shared],
+      ["docs.example.com", alone],
+    ] as const) {
+      expect(asked(host)).toMatchObject({
+        state: "cancelled",
+        agents: ask.request.agents.filter((a) => a.agent_id === agentsOf.a1),
+        decided_by: { user_id: people.admin },
+        scope: null,
+        reason: null,
+      });
+    }
+    expect(asked("docs.example.com")?.id).toBe(alone.request.id);
+    expect(await receipts("set_agent_managing_team")).toMatchObject([
+      {
+        cancelled_address_requests: expect.arrayContaining(
+          closed.items.map(({ id, host, port }) => ({ id, host, port })),
+        ),
+      },
+    ]);
+    // It is decided: no one allows it any more.
+    expect(
+      await refusal(
+        requests.decide(admin(), alone.request.id, {
+          decision: "allow",
+          scope: "agent",
+        }),
+      ),
+    ).toEqual({ code: "REVISION_CONFLICT", reason: "request_closed" });
+  });
+
+  test("one allowed or returned before stays as it was decided", async () => {
+    const returned = await ask(agentAdmin(), agentsOf.a1);
+    await requests.decide(admin(), returned.request.id, {
+      decision: "return",
+      reason: "Use the mirror",
+    });
+    await handOver();
+    expect((await listOfA1(admin())).map((one) => one.state)).toEqual([
+      "returned",
+    ]);
+  });
+
+  test("[보안] the new team reads and asks only from its own time; a workspace admin reads every request", async () => {
+    const before = await ask(agentAdmin(), agentsOf.a1);
+    await requests.decide(admin(), before.request.id, {
+      decision: "return",
+      reason: "Use the mirror",
+    });
+    await ask(agentAdmin(), agentsOf.a1, "docs.example.com", 8443);
+    const newcomer = await handOver();
+    expect(await listOfA1(newcomer)).toEqual([]);
+    expect(await refusal(ask(newcomer, agentsOf.a1))).toEqual({
+      code: "BAD_REQUEST",
+      reason: "not_denied",
+    });
+
+    await refused(ws.a, a1Release, [["api.example.com", 443, 7]]);
+    await pool.query(
+      "UPDATE egress_denials SET created_at = clock_timestamp() WHERE created_at = $1",
+      [at(7)],
+    );
+    const made = await ask(newcomer, agentsOf.a1);
+    expect(made.request.agents.map((a) => a.recorded_denied_turns)).toEqual([
+      1,
+    ]);
+    expect(made.request.last_returned).toBeNull();
+    expect(await listOfA1(newcomer)).toEqual([made.request]);
+    const every = await listOfA1(admin());
+    expect(every.map((one) => one.state).sort()).toEqual([
+      "cancelled",
+      "open",
+      "returned",
+    ]);
+    expect(every.find((one) => one.state === "open")?.last_returned?.id).toBe(
+      before.request.id,
+    );
+  });
+
+  test("[보안] the store refuses an ask by someone who manages the agent no more", async () => {
+    await handOver();
+    const asked = await createPostgresEgressAllowRequestStore(db).create({
+      principal: agentAdmin(),
+      actorUserId: people.agentAdmin,
+      workspaceId: ws.a,
+      agentId: agentsOf.a1,
+      host: "api.example.com",
+      port: 443,
+      note: null,
+    });
+    expect(asked).toEqual({ outcome: "agent_not_found" });
+    expect(await states()).toEqual([]);
   });
 });
 

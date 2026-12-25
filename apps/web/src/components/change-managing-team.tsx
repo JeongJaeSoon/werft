@@ -628,6 +628,9 @@ function Consequences({
           ))}
         </ul>
       </details>
+      {cut("secret_ids", own.secrets) + revoked > 0 ? (
+        <Text variant="sub">{t("teamChange.final")}</Text>
+      ) : null}
     </>
   );
 }

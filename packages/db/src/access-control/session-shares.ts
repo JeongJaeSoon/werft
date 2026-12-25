@@ -161,13 +161,15 @@ const anyOf = (branches: SQL[]): SQL =>
 /**
  * Whether `viewer`, who sees the session row the enclosing query reads from
  * `sessions`, is also told what it cost: the people inside the team that
- * managed its agent when it was made, as they read that time's usage, and
- * whoever started it, whose own usage it is.
- * Everyone else it is open to sees the session without a cost.
+ * managed its agent when it was made, and whoever started it, whose own usage
+ * it is. Everyone else it is open to sees the session without a cost. What a
+ * session spent in one team's time, `at` a moment of it, is for that team
+ * (`sessionParts`).
  */
 export function sessionCostSeenBy(
   db: Database,
   viewer: SessionViewerIdentity,
+  at: SQL = sessionMadeAt,
 ): SQL {
   const userId = uuidOrNull(viewer.userId);
   return anyOf([
@@ -176,7 +178,7 @@ export function sessionCostSeenBy(
     ...(userId === null
       ? []
       : [workspaceManager(db, sql`${sessions}.workspace_id`, userId)]),
-    ...insideTeamAt(db, viewer, sessionMadeAt),
+    ...insideTeamAt(db, viewer, at),
     ...startedBy(viewer),
   ]);
 }
@@ -219,19 +221,30 @@ export function sessionVisibleTo(
   act: SessionReachAct = "view_session",
   ofThousands = false,
 ): SQL {
-  const at = sql`${sessions}.parent_conversation_id`;
-  return withinShare(
-    db,
-    viewer,
-    act,
-    // A share still the channel's holds its members alone, though the channel
-    // is public now.
-    sql`${viewer.guest ? sql`NOT ${sessions}.closed_to_guests AND ` : sql``}(CASE WHEN ${shareScope} = 'private_channel' THEN ${uuidIn(at, presentIn(viewer))}
-      WHEN ${at} IS NULL THEN true
-      ELSE ${conversationVisibleTo(viewer, at)} END)`,
-    ofThousands,
-  );
+  return withinShare(db, viewer, act, doorOpenTo(viewer), ofThousands);
 }
+
+// The door of where the session was asked for. A share still the channel's
+// holds its members alone, though the channel is public now.
+const doorOpenTo = (viewer: SessionViewer): SQL => {
+  const at = sql`${sessions}.parent_conversation_id`;
+  return sql`${viewer.guest ? sql`NOT ${sessions}.closed_to_guests AND ` : sql``}(CASE WHEN ${shareScope} = 'private_channel' THEN ${uuidIn(at, presentIn(viewer))}
+      WHEN ${at} IS NULL THEN true
+      ELSE ${conversationVisibleTo(viewer, at)} END)`;
+};
+
+/**
+ * Whether what the session spent at `at` adds to what `viewer`'s team spent,
+ * though they may not see it: it was left to the agent's team, theirs then,
+ * and past the door of where it was asked for. An amount, never its title or
+ * its id.
+ */
+export const sessionSpentForTeam = (
+  db: Database,
+  viewer: SessionViewer,
+  at: SQL,
+): SQL =>
+  sql`(${doorOpenTo(viewer)} AND ${shareScope} = 'workspace' AND ${anyOf(insideTeamAt(db, viewer, at))})`;
 
 /** Whether `viewer` sees the conversation with the id `at`. */
 export const conversationVisibleTo = (viewer: SessionViewer, at: SQL): SQL =>

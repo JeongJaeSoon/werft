@@ -39,6 +39,7 @@ export {
   setAsideReclaimable,
 } from "./dormant.ts";
 export { CLOSE, openDrainReceipt } from "./drain.ts";
+export type { CancelledAddressRequest } from "./egress-allow-requests.ts";
 export { placedFor } from "./egress-bundle-match.ts";
 export { keepEgressDenial } from "./egress-denials.ts";
 export { createPostgresEgressForwardRead } from "./egress-forward.ts";
@@ -246,6 +247,13 @@ export {
   turnInputHanded,
   turnSince,
 } from "./session-parent-commands.ts";
+export {
+  sessionPart,
+  sessionParts,
+  turnWithin,
+  unindexed,
+  wholeSessions,
+} from "./session-parts.ts";
 export {
   closedTaskReasonOf,
   fromSessions,

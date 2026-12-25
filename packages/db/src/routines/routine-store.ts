@@ -35,6 +35,7 @@ import {
 import { type SQL, sql } from "drizzle-orm";
 import {
   callerKindOf,
+  presentTeamSince,
   routineHoldOf,
   sessionCostSeenBy,
   sessionVisibleTo,
@@ -62,6 +63,8 @@ import {
   lastTurnStatus,
   principalReceipt,
   routineTurnStatuses,
+  sessionPart,
+  sessionParts,
   sessionProviderTokens,
   turnAwaitsInput,
 } from "../sessions/index.ts";
@@ -827,30 +830,42 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
     },
 
     async runSums(routineId, since) {
+      const from = sql`${instant(since)}::timestamptz`;
       const [row] = rowsOf<{
+        team_since: Date | string | null;
         runs: number;
         proposals: number;
         started: number;
         cost_usd: string;
       }>(
         await db.execute(sql`
-          WITH ran AS (
-            SELECT id, session_id FROM routine_runs
-            WHERE routine_id = ${routineId}::uuid
-              AND scheduled_at >= ${instant(since)}::timestamptz
+          WITH team AS (
+            SELECT ${presentTeamSince(sql`r.agent_id`)} AS since
+            FROM routines r WHERE r.id = ${routineId}::uuid
+          ), of_month AS (
+            SELECT id, session_id, scheduled_at FROM routine_runs
+            WHERE routine_id = ${routineId}::uuid AND scheduled_at >= ${from}
+          ), ran AS (
+            SELECT id FROM of_month
+            WHERE scheduled_at >= (SELECT since FROM team)
           ), made AS (
             SELECT p.state FROM task_proposals p
             WHERE p.routine_run_id IN (SELECT id FROM ran)
           )
-          SELECT (SELECT count(*)::int FROM ran) AS runs,
+          SELECT (SELECT since FROM team WHERE since > ${from}) AS team_since,
+            (SELECT count(*)::int FROM ran) AS runs,
             (SELECT count(*)::int FROM made) AS proposals,
             (SELECT count(*)::int FROM made WHERE state = 'started')
               AS started,
-            (SELECT coalesce(sum(s.cost_usd), 0)::text FROM sessions s
-              WHERE s.id IN (SELECT session_id FROM ran)) AS cost_usd`),
+            (SELECT coalesce(sum(${sessionPart.costUsd}), 0)::text
+              FROM ${sessionParts(
+                sql`sessions.id IN (SELECT session_id FROM of_month)`,
+              )}
+              WHERE ${sessionPart.until} = 'infinity') AS cost_usd`),
       );
       if (row === undefined) throw new Error("no sums");
       return {
+        teamSince: row.team_since === null ? null : new Date(row.team_since),
         runs: row.runs,
         proposals: row.proposals,
         started: row.started,

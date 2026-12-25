@@ -30,6 +30,7 @@ import {
   DangerZoneRow,
   EmptyState,
   FieldError,
+  formatTimestamp,
   ItemCount,
   KeyValueList,
   Link,
@@ -549,6 +550,13 @@ function RoutineView({
                               ),
                             }),
                           ]),
+                      ...(month.team_since
+                        ? [
+                            t("agent.routines.month.teamSince", {
+                              at: formatTimestamp(month.team_since, locale),
+                            }),
+                          ]
+                        : []),
                     ].join(" · "),
                   },
                 ]

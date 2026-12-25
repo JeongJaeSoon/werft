@@ -42,13 +42,27 @@ export type SetAgentManagingTeamRequest = z.infer<
   typeof setAgentManagingTeamRequestSchema
 >;
 
-export const reviewManagingTeamChangeRequestSchema = z
-  .object({
-    part: managingTeamReviewPartSchema,
-    /** The `changed_at` that was shown; a later change is reviewed anew. */
-    changed_at: timestampSchema,
-  })
-  .strict();
+/** The `changed_at` that was shown; a later change is reviewed anew. */
+const shownChange = { changed_at: timestampSchema };
+export const reviewManagingTeamChangeRequestSchema = z.discriminatedUnion(
+  "part",
+  [
+    z
+      .object({
+        part: managingTeamReviewPartSchema.exclude(["api_keys"]),
+        ...shownChange,
+      })
+      .strict(),
+    // Looking at the keys settles nothing: someone says that they stay.
+    z
+      .object({
+        part: z.literal("api_keys"),
+        keep: z.literal(true),
+        ...shownChange,
+      })
+      .strict(),
+  ],
+);
 export type ReviewManagingTeamChangeRequest = z.infer<
   typeof reviewManagingTeamChangeRequestSchema
 >;

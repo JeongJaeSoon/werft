@@ -231,7 +231,13 @@ function world(
     },
     runSums: async (_routineId, since) => {
       summedSince.push(new Date(since).toISOString());
-      return { runs: 9, proposals: 3, started: 1, costUsd: "0.42" };
+      return {
+        teamSince: new Date(NOW),
+        runs: 9,
+        proposals: 3,
+        started: 1,
+        costUsd: "0.42",
+      };
     },
     teamChangedAt: async (id) => teams.get(id)?.changedAt ?? null,
     createAudited: async (input, teamChangedAt, audit) => {
@@ -1799,6 +1805,7 @@ describe("a routine's runs", () => {
     const seen = await read(watching.id);
     expect(seen.runs.map((r) => r.proposals)).toEqual([proposals]);
     expect(seen.this_month).toMatchObject({
+      team_since: new Date(NOW).toISOString(),
       runs: 9,
       proposals: 3,
       started: 1,

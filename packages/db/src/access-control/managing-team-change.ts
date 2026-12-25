@@ -123,6 +123,14 @@ export type ManagingTeamParts = {
       },
     ): Promise<number>;
   };
+  /** The agent's open requests to allow an address. */
+  addressRequests: {
+    count(db: Database, agentId: string): Promise<number>;
+    cancel(
+      tx: Database,
+      by: AgentRef & { userId: string; changeId: string },
+    ): Promise<{ id: string; host: string; port: number }[]>;
+  };
 };
 
 type Move = { actor: TeamActor; agentId: string; teamId: string };
@@ -326,7 +334,9 @@ async function previewMove(
       to: team(move.to),
       connections: await ownOf(tx, parts, agent),
       routines_on: await parts.routines.countOn(tx, input.agentId),
-      waiting_requests: await parts.requests.count(tx, input.agentId),
+      waiting_requests:
+        (await parts.requests.count(tx, input.agentId)) +
+        (await parts.addressRequests.count(tx, input.agentId)),
       admins: {
         users: admins.users.flatMap(({ through, ...user }) =>
           through ? [] : [user],
@@ -515,6 +525,13 @@ async function setTeam(
     now: await dbNow(tx),
     principal,
   });
+  // After the addresses were cut: one an admin allows meanwhile is the new
+  // team's, and stands.
+  const addressRequests = await parts.addressRequests.cancel(tx, {
+    ...agent,
+    userId,
+    changeId: input.receiptId,
+  });
 
   const cut = { ...connections, addresses, repositories };
   const record: AgentTeamChangeRecord = {
@@ -526,7 +543,7 @@ async function setTeam(
     },
     removed_admins: removed,
     revoked_api_key_count: revoked.filter(({ live }) => live).length,
-    cancelled_request_count: cancelled,
+    cancelled_request_count: cancelled + addressRequests.length,
   };
   await tx
     .update(agentTeamChanges)
@@ -554,11 +571,27 @@ async function setTeam(
       revoked_api_key_ids: revoked.map(({ id }) => id),
       paused_routine_ids: routineIds,
       cancelled_requests: cancelled,
+      cancelled_address_requests: addressRequests.map(({ id, host, port }) => ({
+        id,
+        host,
+        port,
+      })),
     },
   });
   await notifyPermissionChange(tx, workspaceId);
   return { outcome: "set", agent: await agentRow(tx, agentId) };
 }
+
+/**
+ * The agent's live keys from before its last change of managing team, when
+ * that change was made before any was cut and left them as they were.
+ */
+const keysFromBefore = (agent: AgentRef) =>
+  and(
+    unrevokedKeys(agent),
+    unexpired,
+    sql`${apiKeys.createdAt} <= (SELECT c.changed_at FROM ${agentTeamChanges} c WHERE c.agent_id = ${agent.agentId}::uuid AND c.record IS NULL)`,
+  );
 
 async function reviewOf(
   db: Database,
@@ -579,17 +612,7 @@ async function reviewOf(
   const own = await ownOf(db, parts, agent);
   const cut = stillCut(record?.cut ?? NOTHING, own);
   const routines = await parts.routines.countStopped(db, agent.agentId);
-  // A change made before any was cut left the keys of its time as they were.
-  const earlierKeys = record
-    ? 0
-    : await db.$count(
-        apiKeys,
-        and(
-          unrevokedKeys(agent),
-          unexpired,
-          sql`${apiKeys.createdAt} <= (SELECT c.changed_at FROM ${agentTeamChanges} c WHERE c.agent_id = ${agent.agentId}::uuid)`,
-        ),
-      );
+  const earlierKeys = await db.$count(apiKeys, keysFromBefore(agent));
   const { user_ids: userIds, team_ids: teamIds } = record?.removed_admins ?? {
     user_ids: [],
     team_ids: [],
@@ -697,16 +720,32 @@ export function createPostgresManagingTeamStoreWith(
         const may = await actorMayManage(tx, actor, people, agentId);
         if (may === "no") return { outcome: "actor_inactive" as const };
         if (may === "no_agent") return { outcome: "not_found" as const };
-        await tx
+        const column = REVIEWED_COLUMN[part];
+        const marked = await tx
           .update(agentTeamChanges)
-          .set({ [REVIEWED_COLUMN[part]]: DB_NOW })
+          .set({ [column]: DB_NOW })
           .where(
             and(
               eq(agentTeamChanges.agentId, agentId),
+              isNull(agentTeamChanges[column]),
               // As it was shown, to the millisecond.
               sql`date_trunc('milliseconds', ${agentTeamChanges.changedAt}) = ${changedAt}::timestamptz`,
             ),
-          );
+          )
+          .returning({ agentId: agentTeamChanges.agentId });
+        if (part !== "api_keys" || marked.length === 0) return null;
+        const keys = await tx
+          .select({ id: apiKeys.id })
+          .from(apiKeys)
+          .where(keysFromBefore({ workspaceId, agentId }))
+          .orderBy(apiKeys.id);
+        if (keys.length === 0) return null;
+        await writeSucceededReceipt(tx, actor.principal, {
+          operation: "keep_agent_api_keys",
+          resource: { kind: "agent", id: agentId },
+          workspaceId,
+          result: { api_key_ids: keys.map(({ id }) => id) },
+        });
         return null;
       });
       return (

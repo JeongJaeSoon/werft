@@ -1,9 +1,9 @@
 -- Which team managed an agent when, so that what was shared with "the team" and
 -- what was spent stays with the team of its moment, and what the last change of
 -- team cut. The previous release reads neither table; the triggers record the
--- changes it still makes. Adding the foreign keys, the triggers and the check
--- waits for locks on agents, member_teams and routines; past 30 s the wait ends
--- and the migration is run again.
+-- changes it still makes. Adding the foreign keys, the triggers and the checks
+-- waits for locks on agents, member_teams, routines and egress_allow_requests;
+-- past 30 s the wait ends and the migration is run again.
 SET lock_timeout = '30s';--> statement-breakpoint
 CREATE TABLE "agent_team_changes" (
 	"agent_id" uuid PRIMARY KEY NOT NULL,
@@ -29,6 +29,7 @@ CREATE TABLE "agent_team_periods" (
 );
 --> statement-breakpoint
 ALTER TABLE "routines" DROP CONSTRAINT "routines_state_check";--> statement-breakpoint
+ALTER TABLE "egress_allow_requests" DROP CONSTRAINT "egress_allow_requests_value_check";--> statement-breakpoint
 ALTER TABLE "agent_team_changes" ADD CONSTRAINT "agent_team_changes_agent_fk" FOREIGN KEY ("workspace_id","agent_id") REFERENCES "public"."agents"("workspace_id","id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "agent_team_changes" ADD CONSTRAINT "agent_team_changes_from_team_fk" FOREIGN KEY ("workspace_id","from_team_id") REFERENCES "public"."member_teams"("workspace_id","id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "agent_team_changes" ADD CONSTRAINT "agent_team_changes_to_team_fk" FOREIGN KEY ("workspace_id","to_team_id") REFERENCES "public"."member_teams"("workspace_id","id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
@@ -36,6 +37,7 @@ ALTER TABLE "agent_team_periods" ADD CONSTRAINT "agent_team_periods_agent_fk" FO
 ALTER TABLE "agent_team_periods" ADD CONSTRAINT "agent_team_periods_team_fk" FOREIGN KEY ("workspace_id","team_id") REFERENCES "public"."member_teams"("workspace_id","id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 CREATE INDEX "agent_team_periods_team_idx" ON "agent_team_periods" USING btree ("team_id");--> statement-breakpoint
 ALTER TABLE "routines" ADD CONSTRAINT "routines_state_check" CHECK ("routines"."state" IN ('on','paused','ended','deleted') AND ("routines"."state" = 'paused') = ("routines"."paused_reason" IS NOT NULL) AND ("routines"."paused_reason" IS NULL OR "routines"."paused_reason" IN ('person','misses','ignored','managing_team_changed')) AND ("routines"."paused_reason" IS DISTINCT FROM 'ignored' OR "routines"."kind" = 'look_around') AND ("routines"."state" = 'deleted') = ("routines"."deleted_at" IS NOT NULL));--> statement-breakpoint
+ALTER TABLE "egress_allow_requests" ADD CONSTRAINT "egress_allow_requests_value_check" CHECK ("egress_allow_requests"."port" BETWEEN 1 AND 65535 AND "egress_allow_requests"."host" <> '' AND "egress_allow_requests"."state" IN ('open', 'allowed', 'returned', 'cancelled') AND ("egress_allow_requests"."state" = 'open') = ("egress_allow_requests"."decided_at" IS NULL) AND ("egress_allow_requests"."state" = 'allowed') = ("egress_allow_requests"."scope" IS NOT NULL) AND ("egress_allow_requests"."scope" IS NULL OR "egress_allow_requests"."scope" IN ('workspace', 'agent')) AND ("egress_allow_requests"."reason" IS NULL OR "egress_allow_requests"."state" = 'returned'));--> statement-breakpoint
 -- The holding team of migration 0243 stands for no team: the time under it goes
 -- to the team the agent is given next.
 CREATE FUNCTION "agent_team_periods_follow"() RETURNS trigger LANGUAGE plpgsql AS $$

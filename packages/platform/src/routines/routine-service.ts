@@ -621,8 +621,9 @@ export function createRoutineService(deps: {
   };
 
   /**
-   * The routine's calendar month so far, by its own clock. What it cost is for
-   * those who read the agent's usage, as the agent's own cost is.
+   * The routine's calendar month so far, by its own clock, from when the
+   * present managing team came to it in one that saw a change. What it cost is
+   * for those who read the agent's usage, as the agent's own cost is.
    */
   const monthOf = async (caller: Caller, routine: RoutineRecord) => {
     const { year, month } = localDateTimeAt(routine.timeZone, now());
@@ -636,6 +637,7 @@ export function createRoutineService(deps: {
       id: routine.agentId,
     });
     return {
+      team_since: sums.teamSince?.toISOString() ?? null,
       runs: sums.runs,
       proposals: sums.proposals,
       started: sums.started,

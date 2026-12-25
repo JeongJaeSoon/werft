@@ -25,7 +25,8 @@ export const managingTeamChangeKo = {
     "넘기면 {toSubject} 지침을 고쳐 이 에이전트로 쓸 수 있습니다. 값은 보이지 않습니다.",
   "teamChange.routines": "켜진 루틴 {count}개를 멈춥니다",
   "teamChange.routinesHint": "{toSubject} 확인하고 다시 켭니다.",
-  "teamChange.requests": "기다리는 승인과 질문 {count}개를 취소합니다",
+  "teamChange.requests":
+    "기다리는 승인, 질문, 주소 허용 요청 {count}개를 취소합니다",
   "teamChange.requestsHint": "요청한 사람에게 알립니다.",
   "teamChange.people": "들어올 수 있는 사람",
   "teamChange.manages": "{to} {count}명과 어드민이 관리합니다",
@@ -59,6 +60,8 @@ export const managingTeamChangeKo = {
     "워크스페이스가 모두에게 연 연결과 모델은 그대로 씁니다.",
   "teamChange.sameUse":
     "쓸 수 있는 사람, 월 예산, 이번 달에 쓴 비용은 바뀌지 않습니다.",
+  "teamChange.final":
+    "끊은 비밀 값과 폐기한 API 키는 되살릴 수 없습니다. 쓰려면 값을 다시 넣거나 키를 새로 만들어야 합니다.",
   "teamChange.submit": "{toTowards} 바꾸기",
   "teamChange.submitEmpty": "바꾸기",
 
@@ -76,12 +79,14 @@ export const managingTeamChangeKo = {
   "teamReview.routinesHint": "내용과 보내는 곳을 확인하고 켜세요.",
   "teamReview.routinesOpen": "루틴 보기",
   "teamReview.keys": "담당 팀이 바뀌기 전에 만든 API 키 {count}개",
-  "teamReview.keysHint": "지금도 쓸 수 있습니다. 쓰지 않을 키는 폐기하세요.",
+  "teamReview.keysHint":
+    "지금도 쓸 수 있습니다. 쓰지 않을 키는 폐기하고, 남은 키를 그대로 두려면 계속 쓰기를 누르세요.",
   "teamReview.keysOpen": "API 키 보기",
+  "teamReview.keysKeep": "계속 쓰기",
   "teamReview.removed": "관리자에서 뺐습니다: {names}",
   "teamReview.revoked": "API 키 {count}개를 폐기했습니다",
   "teamReview.cancelled":
-    "승인과 질문 {count}개를 취소하고 요청한 사람에게 알렸습니다",
+    "승인, 질문, 주소 허용 요청 {count}개를 취소하고 요청한 사람에게 알렸습니다",
 
   "teamCut.badge": "끊김",
   "teamCut.secrets": "끊긴 비밀 값",
@@ -125,7 +130,8 @@ export const managingTeamChangeEn: Record<
     "{toSubject} can then use what goes over through this agent by editing its instructions. The values stay hidden.",
   "teamChange.routines": "Pauses routines that are on ({count})",
   "teamChange.routinesHint": "{toSubject} checks them and turns them on again.",
-  "teamChange.requests": "Cancels waiting approvals and questions ({count})",
+  "teamChange.requests":
+    "Cancels waiting approvals, questions and address requests ({count})",
   "teamChange.requestsHint": "The people who asked are told.",
   "teamChange.people": "Who can get in",
   "teamChange.manages": "{to} (members: {count}) and admins manage it",
@@ -162,6 +168,8 @@ export const managingTeamChangeEn: Record<
     "Connections and models the workspace opened to every agent stay in use.",
   "teamChange.sameUse":
     "Who can use it, the monthly budget and this month's cost do not change.",
+  "teamChange.final":
+    "Cut secrets and revoked API keys cannot be brought back. To use them again, enter the value again or make a new key.",
   "teamChange.submit": "Change to {toTowards}",
   "teamChange.submitEmpty": "Change",
 
@@ -180,12 +188,14 @@ export const managingTeamChangeEn: Record<
     "Check what each does and where it reports, then turn it on.",
   "teamReview.routinesOpen": "View routines",
   "teamReview.keys": "API keys made before the team changed: {count}",
-  "teamReview.keysHint": "They still work. Revoke the ones you will not use.",
+  "teamReview.keysHint":
+    "They still work. Revoke the ones you will not use, then press Keep using to leave the rest as they are.",
   "teamReview.keysOpen": "View API keys",
+  "teamReview.keysKeep": "Keep using",
   "teamReview.removed": "Removed as admins: {names}",
   "teamReview.revoked": "API keys revoked: {count}",
   "teamReview.cancelled":
-    "Approvals and questions cancelled, with the people who asked told: {count}",
+    "Approvals, questions and address requests cancelled, with the people who asked told: {count}",
 
   "teamCut.badge": "Cut",
   "teamCut.secrets": "Cut secrets",
@@ -231,7 +241,8 @@ export const managingTeamChangeJa: Record<
     "引き継ぐと、{toSubject}は指示を書き換えてこのエージェントから使えます。値は表示されません。",
   "teamChange.routines": "オンのルーティン{count}件を止めます",
   "teamChange.routinesHint": "{toSubject}が確認して、もう一度オンにします。",
-  "teamChange.requests": "待っている承認と質問{count}件を取り消します",
+  "teamChange.requests":
+    "待っている承認、質問、アドレスの許可申請{count}件を取り消します",
   "teamChange.requestsHint": "依頼した人に知らせます。",
   "teamChange.people": "入れる人",
   "teamChange.manages": "{to}の{count}人と管理者が管理します",
@@ -266,6 +277,8 @@ export const managingTeamChangeJa: Record<
   "teamChange.sameShared":
     "ワークスペースが全員に開いた接続とモデルはそのまま使います。",
   "teamChange.sameUse": "使える人、月の予算、今月使った費用は変わりません。",
+  "teamChange.final":
+    "切ったシークレットと失効した API キーは元に戻せません。使うには、値を入れ直すか、キーを新しく作る必要があります。",
   "teamChange.submit": "{toTowards}に変更",
   "teamChange.submitEmpty": "変更",
 
@@ -284,12 +297,14 @@ export const managingTeamChangeJa: Record<
   "teamReview.routinesHint": "内容と報告先を確認してからオンにしてください。",
   "teamReview.routinesOpen": "ルーティンを見る",
   "teamReview.keys": "担当チームが変わる前に作った API キー{count}件",
-  "teamReview.keysHint": "今も使えます。使わないキーは失効させてください。",
+  "teamReview.keysHint":
+    "今も使えます。使わないキーは失効させ、残りのキーをそのままにするには「使い続ける」を押してください。",
   "teamReview.keysOpen": "API キーを見る",
+  "teamReview.keysKeep": "使い続ける",
   "teamReview.removed": "管理者から外しました：{names}",
   "teamReview.revoked": "API キー{count}件を失効させました",
   "teamReview.cancelled":
-    "承認と質問{count}件を取り消し、依頼した人に知らせました",
+    "承認、質問、アドレスの許可申請{count}件を取り消し、依頼した人に知らせました",
 
   "teamCut.badge": "切断",
   "teamCut.secrets": "切れたシークレット",

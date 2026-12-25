@@ -6,19 +6,24 @@ import type { Caller } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { createPostgresSessionFleet } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
   agentAdmins,
   agentReleases,
   agents,
+  agentUsage,
   apiKeys,
+  memberTeamMembers,
   memberTeams,
+  providerUsage,
   sessions,
 } from "../schema.ts";
 import { holdFixtureTeam } from "../testing/fixture-team.ts";
 import { acting, idOf, joinTeam, newTeam, person } from "../testing/people.ts";
 import { makeFixtureRelease, sessionPinColumns } from "../testing/spec-pins.ts";
+import { agentsNamedInSessions } from "./administers.ts";
 import { createPostgresTeamStore } from "./member-teams.ts";
 import { lockSessionReach, NO_REQUESTER } from "./requester-locks.ts";
 import {
@@ -28,6 +33,7 @@ import {
   sessionVisibilityBranches,
   sessionVisibleTo,
 } from "./session-shares.ts";
+import { agentSpans } from "./session-team.ts";
 
 // Who sees a session shared with "the team" as its agent moves between teams.
 // Every session is the starter's, who is in no team.
@@ -173,12 +179,14 @@ async function world() {
     }
     return told;
   };
+  const spansOf = (who: Who) => agentSpans(db, ws, idOf(people[who]));
   return {
     ws,
     agentId,
     releaseId,
     people,
     teams,
+    spansOf,
     moveTo,
     session,
     share,
@@ -255,8 +263,21 @@ describe("a session shared with the team, as its agent changes teams", () => {
     });
     if (next.outcome !== "created") throw new Error(next.outcome);
     await joinTeam(db, w.people.owner, next.team.id, w.people.outsider);
-    // Deleted: its people and the admins no longer see it either.
+    // Deleted: its people and the admins no longer see it either, nor do its
+    // people read what was used in its time.
     expect(await w.seers(row)).toEqual(["starter"]);
+    expect(await w.spansOf("a")).toEqual([]);
+    // The audit view still lists it, among its starter's.
+    const listed = await createPostgresSessionShareStore(db).auditTargets({
+      ownerId: w.ws,
+      workspaceId: w.ws,
+      userId: idOf(w.people.starter),
+      viewer: { userId: idOf(w.people.owner), apiKeyId: null, agentIds: [] },
+      limit: 10,
+    });
+    expect(listed.items).toMatchObject([
+      { kind: "session", id: row.id, share_scope: "workspace" },
+    ]);
     expect(await w.share(row.id, "people", ["outsider"])).toMatchObject({
       outcome: "changed",
     });
@@ -276,12 +297,138 @@ describe("a session shared with the team, as its agent changes teams", () => {
       outcome: "changed",
     });
     expect(await w.seers(reopened)).toEqual(BY_B_NOW);
-    // What it cost is of when it was made.
+    // Its own cost is told to the team it was made in.
     expect(await w.pricedTo(reopened)).toEqual(BY_A);
     expect(await w.share(untouched.id, "workspace")).toMatchObject({
       outcome: "unchanged",
     });
     expect(await w.seers(untouched)).toEqual(BY_A);
+  });
+
+  test("whoever left the former team reads neither its sessions, its usage nor the agent's name", async () => {
+    const w = await world();
+    await w.moveTo("a");
+    const row = await w.session();
+    // Someone stays, so the team keeps an admin.
+    await joinTeam(db, w.people.owner, w.teams.a, w.people.outsider);
+    await w.moveTo("b");
+    // For the teams named, and none is.
+    await db
+      .insert(agentUsage)
+      .values({ agentId: w.agentId, workspaceId: w.ws, scope: "private" })
+      .onConflictDoUpdate({
+        target: agentUsage.agentId,
+        set: { scope: "private" },
+      });
+    const told = async (who: Who) => ({
+      session: (await w.seers(row)).includes(who),
+      spans: (await w.spansOf(who)).length,
+      named: (
+        await agentsNamedInSessions(
+          db,
+          { userId: idOf(w.people[who]), keyAgentId: null },
+          [w.agentId],
+        )
+      ).size,
+    });
+    const all = { session: true, spans: 1, named: 1 };
+    expect([await told("a"), await told("outsider")]).toEqual([all, all]);
+    await db
+      .update(memberTeamMembers)
+      .set({ removedAt: new Date() })
+      .where(
+        and(
+          eq(memberTeamMembers.teamId, w.teams.a),
+          eq(memberTeamMembers.userId, idOf(w.people.a)),
+        ),
+      );
+    expect([await told("a"), await told("outsider")]).toEqual([
+      { session: false, spans: 0, named: 0 },
+      all,
+    ]);
+  });
+
+  test("a session made at the very moment of the change is the new team's alone", async () => {
+    const w = await world();
+    await w.moveTo("a");
+    await w.moveTo("b");
+    const { id } = await w.session();
+    await client.query(
+      `UPDATE sessions SET created_at = (SELECT started_at FROM agent_team_periods
+         WHERE agent_id = $2 AND team_id = $3) WHERE id = $1`,
+      [id, w.agentId, w.teams.b],
+    );
+    const [row] = await db.select().from(sessions).where(eq(sessions.id, id));
+    if (!row) throw new Error("no session");
+    expect(await w.seers(row)).toEqual(BY_B_NOW);
+    expect(await w.pricedTo(row)).toEqual(BY_B_NOW);
+  });
+
+  test("the agents list tells each team what was spent in its time, also in sessions it may not see", async () => {
+    const w = await world();
+    await w.moveTo("a");
+    const [shared, own] = [await w.session(), await w.session()];
+    await w.share(own.id, "private");
+    await Bun.sleep(2);
+    const before = new Date();
+    await w.moveTo("b");
+    await Bun.sleep(2);
+    const after = await w.session();
+    await client.exec("SET session_replication_role = replica");
+    for (const [row, recordedAt, costUsd] of [
+      [shared, before, 1],
+      [shared, new Date(), 2],
+      [own, new Date(), 4],
+      [after, new Date(), 8],
+    ] as const) {
+      await db.insert(providerUsage).values({
+        exchangeId: randomUUID(),
+        sessionId: row.id,
+        attemptId: randomUUID(),
+        model: "model-a",
+        inputTokens: 1,
+        outputTokens: 1,
+        cacheReadInputTokens: 0,
+        cacheCreationInputTokens: 0,
+        cacheCreation1hInputTokens: 0,
+        estimated: false,
+        costUsd,
+        pricedBy: "table",
+        recordedAt,
+      });
+      await client.query(
+        "UPDATE sessions SET cost_usd = cost_usd + $2 WHERE id = $1",
+        [row.id, costUsd],
+      );
+    }
+    await client.exec("SET session_replication_role = origin");
+    const fleet = createPostgresSessionFleet(db);
+    const read = async (who: Who) => {
+      const viewer = {
+        userId: idOf(w.people[who]),
+        apiKeyId: null,
+        agentIds: [],
+      };
+      const agent = (await fleet.agentFleet(w.ws, [w.agentId], viewer)).get(
+        w.agentId,
+      );
+      return {
+        sessions: agent?.sessionCount,
+        cost: Number(agent?.costUsd),
+        // Over the sessions list, of those in it.
+        listed: Number(await fleet.costOf(w.ws, {}, viewer)),
+      };
+    };
+    expect(await read("a")).toEqual({ sessions: 1, cost: 1, listed: 1 });
+    // What someone keeps to themselves is in no other's list.
+    expect(await read("b")).toEqual({ sessions: 1, cost: 10, listed: 8 });
+    expect(await read("owner")).toEqual({ sessions: 2, cost: 11, listed: 11 });
+    // Their own, whole.
+    expect(await read("starter")).toEqual({
+      sessions: 3,
+      cost: 15,
+      listed: 15,
+    });
   });
 
   test("private and named-people sessions are as before the change", async () => {

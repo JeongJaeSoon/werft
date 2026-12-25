@@ -118,7 +118,31 @@ async function choosing() {
   return { user, dialog };
 }
 
+const FINAL =
+  "끊은 비밀 값과 폐기한 API 키는 되살릴 수 없습니다. 쓰려면 값을 다시 넣거나 키를 새로 만들어야 합니다.";
+
 describe("담당 팀을 바꾸는 확인 창", () => {
+  test("되살릴 수 없다는 줄은 끊을 비밀 값이나 폐기할 API 키가 있을 때만 나온다", async () => {
+    renderAt(`${DETAIL}?tab=permissions`, world());
+    const { user, dialog } = await choosing();
+    const line = () => within(dialog).queryByText(FINAL);
+    const open = (name: string) =>
+      user.click(within(dialog).getByRole("button", { name }));
+    const tick = (name: RegExp) =>
+      user.click(within(dialog).getByRole("checkbox", { name }));
+    await open("넘길 것 고르기");
+    await tick(/DEPLOY_HOOK_KEY/);
+    await tick(/VENDOR_API_KEY/);
+    // The key is still to be revoked.
+    expect(line()).not.toBeNull();
+    await open("남길 것 고르기");
+    await tick(/배포 알림/);
+    // The address, the server and the repository can be turned on again.
+    expect(line()).toBeNull();
+    await tick(/VENDOR_API_KEY/);
+    expect(line()).not.toBeNull();
+  });
+
   test("멈추는 것, 들어올 수 있는 사람, 새로 보는 것을 말하고 [바꾸기] 전에는 아무것도 바꾸지 않는다", async () => {
     const { api } = renderAt(`${DETAIL}?tab=permissions`, world());
     const { user, dialog } = await choosing();
@@ -126,7 +150,8 @@ describe("담당 팀을 바꾸는 확인 창", () => {
       "연결 4개, 저장소 1개를 끊습니다",
       "켜진 루틴 2개를 멈춥니다",
       "결제 팀이 확인하고 다시 켭니다.",
-      "기다리는 승인과 질문 3개를 취소합니다",
+      "기다리는 승인, 질문, 주소 허용 요청 3개를 취소합니다",
+      FINAL,
       "결제 팀 4명과 어드민이 관리합니다",
       "따로 지정한 팀 1개, API 키 1개를 뺍니다",
       "재무는 더 쓸 수 없습니다",
@@ -247,7 +272,7 @@ describe("새 담당 팀이 확인할 것", () => {
       "담당 팀이 바뀌기 전에 만든 API 키 1개",
       "관리자에서 뺐습니다: 이준우, 고객지원 팀",
       "API 키 2개를 폐기했습니다",
-      "승인과 질문 1개를 취소하고 요청한 사람에게 알렸습니다",
+      "승인, 질문, 주소 허용 요청 1개를 취소하고 요청한 사람에게 알렸습니다",
     ]) {
       expect(within(section).getByText(line)).toBeDefined();
     }
@@ -269,14 +294,50 @@ describe("새 담당 팀이 확인할 것", () => {
         expect(screen.queryByRole("button", { name: button })).toBeNull(),
       );
     }
-    left = [];
+  });
+
+  test("API 키 줄은 보기만으로 사라지지 않고, 계속 쓰기를 누르면 사라진다", async () => {
+    let left: readonly ManagingTeamReviewPart[] = ["api_keys"];
+    const answer = () =>
+      json(200, { review: { ...REVIEW, to_review: [...left] } });
+    const { api } = renderAt(
+      `${DETAIL}?tab=permissions`,
+      world({
+        [`GET ${REVIEW_ROUTE}`]: answer,
+        [`POST ${REVIEW_ROUTE}`]: () => {
+          left = [];
+          return answer();
+        },
+      }),
+    );
+    const user = await setupUser();
+    const posts = () =>
+      api.calls.filter((call) => call.method === "POST").map((c) => c.body);
+    await user.click(await screen.findByRole("button", { name: "계속 쓰기" }));
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("region", { name: "결제 팀이 확인할 것" }),
+      ).toBeNull(),
+    );
+    expect(posts()).toEqual([{ part: "api_keys", keep: true, changed_at: AT }]);
+  });
+
+  test("API 키 보기는 키 목록을 열 뿐 아무것도 보내지 않는다", async () => {
+    const { api } = renderAt(
+      `${DETAIL}?tab=permissions`,
+      world({
+        [`GET ${REVIEW_ROUTE}`]: () =>
+          json(200, { review: { ...REVIEW, to_review: ["api_keys"] } }),
+      }),
+    );
+    const user = await setupUser();
     await user.click(
       await screen.findByRole("button", { name: "API 키 보기" }),
     );
     expect(
       await screen.findByRole("heading", { name: "에이전트 키" }),
     ).toBeDefined();
-    expect(screen.queryByText("결제 팀이 확인할 것")).toBeNull();
+    expect(api.calls.filter((call) => call.method === "POST")).toEqual([]);
   });
 
   test("바뀐 적이 없거나 다 확인했으면 보이지 않는다", async () => {

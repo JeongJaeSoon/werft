@@ -262,7 +262,7 @@ test("the cost beside an agent in a list is of the time its reader reads", async
   ).toBe(7_750_000);
 });
 
-test("a model call is read in the time its session was made, or it was", async () => {
+test("a model call is read in the time it was made in, its session made before or not", async () => {
   const [before, after] = [
     await session(day("07"), 0),
     await session(day("12"), 0),
@@ -291,7 +291,9 @@ test("a model call is read in the time its session was made, or it was", async (
       endedAt: new Date(day("13")),
       ...values,
     });
-  // Of a session of the first team that went on after the change.
+  await made({ sessionId: before, endedAt: new Date(day("08")) });
+  // The same one went on after the change: not the first team's any more, and
+  // the new team does not see the session.
   await made({ sessionId: before });
   await made({ sessionId: after });
   await made({ conversationId, endedAt: new Date(day("05")) });
@@ -319,7 +321,8 @@ test("a model call is read in the time its session was made, or it was", async (
     );
     return counts.all;
   };
+  // One in both teams sees the session, and reads both times.
   expect([await calls("a"), await calls("b"), await calls("both")]).toEqual([
-    2, 3, 5,
+    2, 3, 6,
   ]);
 });

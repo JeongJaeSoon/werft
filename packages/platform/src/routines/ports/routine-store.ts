@@ -157,12 +157,20 @@ export type RoutineRunRead = Omit<RoutineRunRecord, "reason"> & {
   >[];
 };
 
-/** A look-around routine's runs since a time, summed. */
+/**
+ * A look-around routine's runs since a time, summed, of the time its agent's
+ * present managing team has had it.
+ */
 export type RoutineRunSums = {
+  /** When that team came to it, if after the time asked for. */
+  teamSince: Date | null;
   runs: number;
   proposals: number;
   started: number;
-  /** What the runs' own sessions cost, as a decimal string. */
+  /**
+   * What the runs' own sessions cost in that time, as a decimal string: one
+   * of a run before the team came may have gone on under it.
+   */
   costUsd: string;
 };
 
@@ -400,7 +408,7 @@ export interface RoutineStore {
     routineId: string,
     page: { viewer: SessionViewer; cursor?: string; size: number },
   ): Promise<RoutineRunPage>;
-  /** The routine's runs scheduled at `since` or after, summed. */
+  /** The routine's runs scheduled at `since` or after: see the type. */
   runSums(routineId: string, since: number): Promise<RoutineRunSums>;
   /**
    * `create` with a `create_routine` receipt, once per idempotency key: the

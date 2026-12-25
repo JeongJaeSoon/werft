@@ -8,6 +8,7 @@ import {
   conversationCalls,
   sessions,
 } from "../schema.ts";
+import { sessionPart, sessionParts, wholeSessions } from "../sessions/index.ts";
 import { notDeleted } from "../soft-delete.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { talkCost, talkFrom } from "./talk-cost.ts";
@@ -16,7 +17,7 @@ import { talkCost, talkFrom } from "./talk-cost.ts";
  * Each named agent of the workspace, not deleted, with its spend since
  * `since` as the usage breakdown by agent adds it: its sessions' cost and its
  * conversation calls' beside them, a released call adding nothing. With
- * `spans`, of what was made in one of them alone. Summed as numerics and
+ * `spans`, of what was spent in one of them alone. Summed as numerics and
  * turned into whole millionths of a dollar once, at the end.
  */
 export async function agentCostsOf(
@@ -32,6 +33,10 @@ export async function agentCostsOf(
   const read = spans?.filter((span) => asked.has(span.agentId));
   const spent = (agentId: SQL, at: SQL) =>
     read === undefined ? sql`true` : withinSpans(agentId, at, read);
+  const ofPicked = sql`${sessions.ownerId} = ${ownerId}
+    AND ${sessions.createdAt} >= ${from}
+    AND ${sessions.agentReleaseId} IN (SELECT id FROM ${agentReleases}
+      WHERE agent_id IN (SELECT id FROM picked))`;
   const picked = db
     .select({ id: agents.id })
     .from(agents)
@@ -49,13 +54,10 @@ export async function agentCostsOf(
     await db.execute(sql`
       WITH picked AS (${picked}),
       spent AS (
-        SELECT ${agentReleases.agentId} AS agent_id, sum(${sessions.costUsd}) AS cost
-        FROM ${sessions}
+        SELECT ${agentReleases.agentId} AS agent_id, sum(${sessionPart.costUsd}) AS cost
+        FROM ${read === undefined ? wholeSessions(ofPicked) : sessionParts(ofPicked)}
         JOIN ${agentReleases} ON ${agentReleases.id} = ${sessions.agentReleaseId}
-        WHERE ${sessions.ownerId} = ${ownerId}
-          AND ${sessions.createdAt} >= ${from}
-          AND ${agentReleases.agentId} IN (SELECT id FROM picked)
-          AND ${spent(sql`${agentReleases.agentId}`, sql`${sessions.createdAt}`)}
+        WHERE ${spent(sql`${agentReleases.agentId}`, sessionPart.teamSince)}
         GROUP BY 1
       ),
       talk AS (

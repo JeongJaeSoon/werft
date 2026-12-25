@@ -26848,7 +26848,7 @@
       "checkConstraints": {
         "egress_allow_requests_value_check": {
           "name": "egress_allow_requests_value_check",
-          "value": "\"egress_allow_requests\".\"port\" BETWEEN 1 AND 65535 AND \"egress_allow_requests\".\"host\" <> '' AND \"egress_allow_requests\".\"state\" IN ('open', 'allowed', 'returned') AND (\"egress_allow_requests\".\"state\" = 'open') = (\"egress_allow_requests\".\"decided_at\" IS NULL) AND (\"egress_allow_requests\".\"state\" = 'allowed') = (\"egress_allow_requests\".\"scope\" IS NOT NULL) AND (\"egress_allow_requests\".\"scope\" IS NULL OR \"egress_allow_requests\".\"scope\" IN ('workspace', 'agent')) AND (\"egress_allow_requests\".\"reason\" IS NULL OR \"egress_allow_requests\".\"state\" = 'returned')"
+          "value": "\"egress_allow_requests\".\"port\" BETWEEN 1 AND 65535 AND \"egress_allow_requests\".\"host\" <> '' AND \"egress_allow_requests\".\"state\" IN ('open', 'allowed', 'returned', 'cancelled') AND (\"egress_allow_requests\".\"state\" = 'open') = (\"egress_allow_requests\".\"decided_at\" IS NULL) AND (\"egress_allow_requests\".\"state\" = 'allowed') = (\"egress_allow_requests\".\"scope\" IS NOT NULL) AND (\"egress_allow_requests\".\"scope\" IS NULL OR \"egress_allow_requests\".\"scope\" IN ('workspace', 'agent')) AND (\"egress_allow_requests\".\"reason\" IS NULL OR \"egress_allow_requests\".\"state\" = 'returned')"
         }
       },
       "isRLSEnabled": false

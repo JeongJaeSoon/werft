@@ -101,6 +101,26 @@ export async function managedAllAlong(
   );
 }
 
+/**
+ * As though the agent's managing team had come to it at `at`: what is dated
+ * before is of an earlier time.
+ */
+export async function cameToItsTeam(
+  db: Database,
+  agentId: string,
+  at: Date,
+): Promise<void> {
+  await db
+    .delete(agentTeamPeriods)
+    .where(eq(agentTeamPeriods.agentId, agentId));
+  await db.execute(
+    sql`INSERT INTO agent_team_periods (agent_id, workspace_id, team_id, started_at, ended_at)
+        SELECT id, workspace_id, managing_team_id, since::timestamptz, until::timestamptz
+        FROM agents, (VALUES ('-infinity', ${at.toISOString()}), (${at.toISOString()}, 'infinity')) AS period(since, until)
+        WHERE id = ${agentId}`,
+  );
+}
+
 interface Queryable {
   query(
     text: string,

@@ -39,6 +39,7 @@ const STATES = {
   open: "agentEgress.state.open",
   allowed: "agentEgress.state.allowed",
   returned: "agentEgress.state.returned",
+  cancelled: "agentEgress.state.cancelled",
 } as const satisfies Record<EgressAllowRequest["state"], MessageKey>;
 
 /** How many of the agent's latest requests the refused lines are matched to. */

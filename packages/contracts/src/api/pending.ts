@@ -71,7 +71,7 @@ const pendingRequestBase = {
     .optional()
     .meta({
       description:
-        "Only on an item of `cancelled`: an emergency stop of the session's agent (`agent_emergency_stopped`) or of its whole workspace (`workspace_emergency_stopped`), the agent's deletion (`agent_deleted`) or a change of its managing team (`managing_team_changed`) cancelled the request, and it takes no answer again, turned on again or not.",
+        "Only on an item of `cancelled`: what cancelled the request, an emergency stop of the session's agent or of its whole workspace, the agent's deletion or a change of its managing team. It takes no answer again, turned on again or not.",
     }),
 };
 export const CLASSIFIER_REASON_MAX_LENGTH = 1000;
@@ -133,7 +133,7 @@ export const listPendingRequestsResponseSchema = z.object({
   }),
   cancelled: z.array(pendingRequestSchema).optional().meta({
     description:
-      "The session's requests an emergency stop, its agent's deletion or a change of its agent's managing team cancelled, oldest first, kept once the agent is on again: each with `closed_reason` and `answerable: false`. Not in `items` and not counted in `pending_request_count`. Absent when there is none, and from a server older than the field.",
+      "The session's requests cancelled for a `closed_reason`, oldest first, kept once the agent is on again: each with it and `answerable: false`. Not in `items` and not counted in `pending_request_count`. Absent when there is none, and from a server older than the field.",
   }),
 });
 

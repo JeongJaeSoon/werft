@@ -63,6 +63,7 @@ export const RECEIPT_OPERATION_LABEL: Record<ReceiptOperation, string> = {
   remove_team_member: "팀에서 빠짐",
   set_team_member_role: "팀 역할 변경",
   set_agent_managing_team: "담당 팀 지정",
+  keep_agent_api_keys: "에이전트 API 키 계속 쓰기",
   set_team_budget_limit: "팀 월 예산 한도 변경",
   set_agent_budget_limit: "에이전트 월 예산 변경",
   set_agent_usage: "에이전트 사용 범위 변경",

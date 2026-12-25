@@ -65,9 +65,9 @@ export type AgentUsageSpan = {
 
 /**
  * Keeps only the sessions and conversation calls of the owner's agents that
- * the agent and team name: the team is the one that managed the agent when
- * the session or the call was made. An id the owner does not have keeps
- * nothing.
+ * the agent and team name: of a session, what was spent while the team managed
+ * the agent; the session itself is of the team it was made in. An id the owner
+ * does not have keeps nothing.
  */
 export type UsageNarrow = {
   ownerId: string;

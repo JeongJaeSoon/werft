@@ -30,6 +30,7 @@ export {
   agentPrivateError,
   isAgentPrivate,
   permitted,
+  readsPresentTeamOnly,
   refusedUnlessUndecided,
   requireAllowed,
   requirePermitted,

@@ -224,6 +224,8 @@ Agent admins can ask workspace admins to allow a refused destination for their a
 
 A workspace keeps at most one open request per `host:port`. If another agent already opened a request for the same address, your agent joins that request instead of creating a duplicate.
 
+When an agent's responsible team changes, the agent's open requests are cancelled (`cancelled`) and whoever asked is told why. Once the agent is refused again, a new request can be made. An agent's refused addresses, reached addresses and request status show only what came after the present team took it; a workspace admin sees all of them ([When the responsible team changes](/agents/permissions#change-team)).
+
 ### Workspace admins: review and decide requests
 
 1. Open the **Requests** tab on **Website access** to see open requests (the default) or closed ones. `open_count` also appears beside the Settings and Website access menu items.
@@ -241,7 +243,7 @@ A workspace keeps at most one open request per `host:port`. If another agent alr
 | `400 not_denied` | No recorded refusal for that `host:port` on this agent |
 | `409 already_allowed` | Already allowed for the workspace or agent (shown as "Already allowed") |
 | `409 requesters_archived` | Every requesting agent is archived so `scope: "agent"` cannot apply (request stays open) |
-| `409 request_closed` | Request was already allowed or returned |
+| `409 request_closed` | Request was already allowed, returned, or cancelled because the responsible team changed |
 | `403` / `404` | Lacks permission (including API keys) or belongs to another workspace |
 
 ## Three ways out [#outbound-ways]

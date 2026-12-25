@@ -24,12 +24,28 @@ import { uuidOrNull } from "./conversation-visibility.ts";
  */
 export const openedToTeamAt = sql`greatest(sessions.created_at, (SELECT osh.updated_at FROM ${sessionShares} osh WHERE osh.session_id = sessions.id AND osh.scope = 'workspace' AND osh.revision > 0))`;
 
-/** The moment what it cost, and whose work it was, is counted at. */
+/**
+ * The moment that says which team sees what the session cost, and counts it as
+ * its work. What a team spent goes by when it was spent (session-parts.ts).
+ */
 export const sessionMadeAt = sql`sessions.created_at`;
 
 /** The period `tp` of the agent `agentId` that holds the moment `at`. */
 export const periodAt = (agentId: SQL, at: SQL): SQL =>
   sql`tp.agent_id = ${agentId} AND tp.started_at <= ${at} AND tp.ended_at > ${at}`;
+
+/** When the team that manages the agent `agentId` now came to it. */
+export const presentTeamSince = (agentId: SQL): SQL =>
+  sql`coalesce((SELECT np.started_at FROM ${agentTeamPeriods} np WHERE np.agent_id = ${agentId} AND np.ended_at = 'infinity'), '-infinity')`;
+
+/**
+ * What fell in one of the periods `lp` of an agent, of a total over all of
+ * them: its own `sum` in a later one, and in the `first` whatever those leave.
+ * So the parts add up to the total, with what no call explains in the first.
+ */
+export const partOf = (total: SQL, sum: SQL, first: SQL): SQL =>
+  sql`CASE WHEN ${first} THEN ${total} - coalesce(sum(${sum}) FILTER (WHERE NOT ${first}) OVER (), 0)
+    ELSE coalesce(${sum}, 0) END`;
 
 // `where` may read the period `tp` and its team `tt`.
 const teamAt = (at: SQL, where: SQL): SQL =>

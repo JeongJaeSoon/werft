@@ -182,9 +182,15 @@ describe("reached addresses folded by agent", () => {
     );
     expect(asked).toEqual([
       { action: "egress_access.read", kind: "agent", id: AGENT },
+      { action: "egress_access.read", kind: "workspace", id: WORKSPACE },
     ]);
     expect(summarized).toEqual([
-      { workspaceId: WORKSPACE, agentId: AGENT, limit: 50 },
+      {
+        workspaceId: WORKSPACE,
+        agentId: AGENT,
+        presentTeamOnly: false,
+        limit: 50,
+      },
     ]);
   });
 

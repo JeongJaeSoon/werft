@@ -75,7 +75,8 @@ export interface ManagingTeamStore {
   ): Promise<ManagingTeamReview | null>;
   /**
    * Marks a part of the change made at `changedAt` as gone through; one that
-   * a later change replaced is left as it is.
+   * a later change replaced is left as it is. `api_keys` is someone saying
+   * that the keys stay, with its receipt.
    */
   markReviewed(input: {
     actor: TeamActor;

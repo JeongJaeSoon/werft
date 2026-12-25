@@ -952,6 +952,42 @@ describe("둘러보기 회차의 결과와 이번 달", () => {
       { ...month, cost_usd: null },
       "회차 1,214 · 제안 6 · 시작됨 4",
     ],
+    ...(
+      [
+        ["ko", "이번 달", "회차 0 · 제안 0 · 시작됨 0", "담당 팀이 바뀐", "셈"],
+        [
+          "en",
+          "This month",
+          "Runs 0 · Proposals 0 · Started 0",
+          "Counted from",
+          "when the responsible team changed",
+        ],
+        [
+          "ja",
+          "今月",
+          "実行 0 · 提案 0 · 開始済み 0",
+          "担当チームが変わった",
+          "から集計",
+        ],
+      ] as const
+    ).map(
+      ([locale, term, counts, before, after]) =>
+        [
+          `says in ${locale} from when it counts after a change of team`,
+          locale,
+          term,
+          {
+            runs: 0,
+            proposals: 0,
+            started: 0,
+            cost_usd: null,
+            team_since: "2026-12-10T00:00:00.000Z",
+          },
+          expect.stringMatching(
+            new RegExp(`^${counts} · ${before}.+${after}$`),
+          ),
+        ] as const,
+    ),
     [
       "has no line from a server without it",
       "ko",
@@ -980,7 +1016,7 @@ describe("둘러보기 회차의 결과와 이번 달", () => {
       const label = [...document.querySelectorAll("dl dt")].find(
         ({ textContent }) => textContent === term,
       );
-      expect(label?.nextElementSibling?.textContent).toBe(said);
+      expect(label?.nextElementSibling?.textContent).toEqual(said);
     });
   }
 });

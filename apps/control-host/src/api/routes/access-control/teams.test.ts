@@ -887,6 +887,17 @@ describe("what a change of managing team does, before and after it", () => {
     expect(
       (await call(app({}), "POST", review, { ...body, pad: PAD })).status,
     ).toBe(413);
+    // The keys are kept by someone who says so, not by having been looked at.
+    const keys = { part: "api_keys", changed_at: REVIEW.changed_at };
+    for (const [given, status] of [
+      [keys, 400],
+      [{ ...keys, keep: false }, 400],
+      [{ ...body, keep: true }, 400],
+      [{ ...keys, keep: true }, 200],
+    ] as const) {
+      const kept = changing({ markReviewed: async () => ({ review: REVIEW }) });
+      expect((await call(kept, "POST", review, given)).status).toBe(status);
+    }
     for (const [fail, status] of [
       [forbidden, 403],
       [notFound, 404],

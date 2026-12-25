@@ -163,6 +163,7 @@ export const agentRoutinesKo = {
   "agent.routines.month.counts":
     "회차 {runs} · 제안 {proposals} · 시작됨 {started}",
   "agent.routines.month.cost": "회차에 든 비용 {cost}",
+  "agent.routines.month.teamSince": "담당 팀이 바뀐 {at}부터 셈",
   "agent.routines.proposals.title": "열린 제안",
   "agent.routines.proposals.kind": "제안",
   "agent.routines.proposals.expires": "만료",
@@ -423,6 +424,8 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.month.counts":
     "Runs {runs} · Proposals {proposals} · Started {started}",
   "agent.routines.month.cost": "Cost of the runs {cost}",
+  "agent.routines.month.teamSince":
+    "Counted from {at}, when the responsible team changed",
   "agent.routines.proposals.title": "Open proposals",
   "agent.routines.proposals.kind": "Proposal",
   "agent.routines.proposals.expires": "Expires",
@@ -684,6 +687,7 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.month.counts":
     "実行 {runs} · 提案 {proposals} · 開始済み {started}",
   "agent.routines.month.cost": "実行にかかった費用 {cost}",
+  "agent.routines.month.teamSince": "担当チームが変わった{at}から集計",
   "agent.routines.proposals.title": "未対応の提案",
   "agent.routines.proposals.kind": "提案",
   "agent.routines.proposals.expires": "期限",
