@@ -39,26 +39,6 @@ const SLACK_NOTICE_MESSAGES_KO = {
   continueDeleted:
     "원래 글이 지워져 이어서 할 수 없어요. 필요한 내용을 새로 적어 주세요.",
   capacityWait: "서버에 빈 곳을 기다리는 중이에요. 빈 곳이 나면 바로 시작해요",
-  progressQueued: "곧 시작해요",
-  progressRunning: "작업하고 있어요",
-  // A running turn whose model provider said to wait: fixed words, no model.
-  progressProviderWait: "모델 회사 한도에 걸려 잠시 기다리는 중이에요",
-  progressNeedsInput: "확인을 기다리고 있어요",
-  progressIdle: "다음 요청을 기다리고 있어요",
-  progressStarted: "시작",
-  // Its session closed: the message's last word.
-  progressClosed: "작업을 마쳤어요",
-  // Its task closed as cancelled, by its requester or its pull request.
-  progressCancelled: "작업을 취소했어요",
-  // Its task closed as abandoned on its time rules.
-  progressAbandoned:
-    "오래 답이 없어 작업을 닫았어요. 이어서 하려면 저를 멘션하세요.",
-  // Its task closed by its own rules while it waited on a recovery decision.
-  progressUndecided:
-    "복구 결정 없이 기한이 지나 작업을 닫았어요. 이어서 하려면 저를 멘션하세요.",
-  // The progress message's buttons that close its task.
-  taskCloseComplete: "완료",
-  taskCloseCancel: "취소",
   // A notify_only thread's one start line, never edited.
   workStarted: "작업을 시작했어요",
   // A person needed where no card asks: a request the thread
@@ -133,8 +113,9 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // A person's DM to an agent with one-to-one conversations off, once a day
   // per person; also a DM turn's thread that the turning off ended unanswered.
   dmOff: "이 에이전트는 지금 개인 대화를 받지 않아요",
+  // Also a DM's, once a day per person and pause.
   agentInactive:
-    "이 에이전트는 지금 멈춰 있어요. 에이전트 관리자에게 문의하세요",
+    "이 에이전트는 지금 멈춰 있어요. 에이전트 관리자에게 문의하고, 다시 켜진 뒤에 다시 말해 주세요",
   agentDeleted: "이 에이전트는 삭제됐어요. 이 작업은 시작할 수 없어요.",
   // A mention while the agent's whole workspace is emergency-stopped.
   workspaceStopped:
@@ -256,6 +237,15 @@ const SLACK_NOTICE_MESSAGES_KO = {
     "작업에 이어서 맡기려면 웹 콘솔에서 Slack 계정을 연결해 주세요.",
   routeNoRight: "이 작업에 이어서 맡길 권한이 없어요",
   routeFailed: "작업에 넘기지 못했어요.",
+  // A task asked for that an emergency stop met before it started, in the
+  // words a request's card closes with: of the agent, of its workspace, or of
+  // the agent in the channel.
+  taskAgentStopped: "에이전트가 긴급 정지되어 취소됨",
+  taskWorkspaceStopped: "워크스페이스가 긴급 정지되어 취소됨",
+  taskChannelStopped: "이 채널에서 에이전트가 긴급 정지되어 취소됨",
+  // The same line sent once every one of those stops has ended.
+  taskStopOver:
+    "에이전트가 잠시 멈춰 있어서 이 부탁을 끝내지 못했어요. 지금은 다시 쓸 수 있으니, 필요하면 다시 말해 주세요.",
   routeMirror: "원래 스레드에서 이어서 할게요 ↗",
   // A DM's message handed to its person's standalone session.
   routeStandalone: "작업으로 시작했어요",
@@ -457,7 +447,15 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // A follow-up the agent set in the thread, whose time the server let pass.
   followUpServerDown:
     "서버가 쉬는 동안 이 스레드를 다시 확인하기로 한 때가 지나가 건너뛰었어요. 아직 필요하면 다시 요청해 주세요.",
+  // The agent tried to wait for a pull request in a DM.
+  waitNotInDm:
+    "DM에서는 PR 소식을 기다렸다가 이어서 할 수 없어요. 작업으로 맡겨 달라고 하면 그 작업이 기다렸다가 이어서 해요.",
   followUpCancelled: "이 스레드의 예약한 확인을 취소했어요.",
+  // A reminder held for a person: it stays in the console's list.
+  followUpHeldQuiet:
+    "7일 동안 이 스레드에 새 글이 없어 리마인드를 멈췄어요. 목록에는 '멈춤'으로 남아 있어요. 이어서 보려면 저를 불러 주세요.",
+  followUpHeldSame:
+    "같은 답이 세 번 이어져 리마인드를 멈췄어요. 목록에는 '멈춤'으로 남아 있어요. 이어서 보려면 저를 불러 주세요.",
   // What the presser of [Pause] alone is told.
   routinePaused: "루틴을 멈췄어요. 웹 콘솔에서 다시 켤 수 있어요",
   routineAlreadyPaused: "이 루틴은 이미 멈춰 있어요",
@@ -561,20 +559,6 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     continueDeleted:
       "元のメッセージが削除されたため、続けられません。必要な内容を新しく送ってください。",
     capacityWait: "サーバーの空きを待っています。空きが出しだい始めます",
-    progressQueued: "まもなく始めます",
-    progressRunning: "作業しています",
-    progressProviderWait: "モデル提供元の上限に達したため、少し待っています",
-    progressNeedsInput: "確認を待っています",
-    progressIdle: "次の依頼を待っています",
-    progressStarted: "開始",
-    progressClosed: "作業を終えました",
-    progressCancelled: "作業を取り消しました",
-    progressAbandoned:
-      "長い間動きがないため作業を閉じました。続けるには私をメンションしてください。",
-    progressUndecided:
-      "復旧の判断がないまま期限が過ぎたため、作業を閉じました。続けるには私をメンションしてください。",
-    taskCloseComplete: "完了",
-    taskCloseCancel: "取り消す",
     workStarted: "作業を始めました",
     needsPersonInput:
       "回答が必要なリクエストがあります。セッションで回答してください",
@@ -629,7 +613,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     channelOff: "このチャンネルではオフになっています",
     dmOff: "このエージェントは現在、1対1の会話を受け付けていません",
     agentInactive:
-      "このエージェントは現在停止しています。エージェントの管理者にお問い合わせください",
+      "このエージェントは現在停止しています。エージェントの管理者に問い合わせ、再開後にもう一度話しかけてください",
     agentDeleted:
       "このエージェントは削除されたため、この作業は開始できません。",
     workspaceStopped:
@@ -712,6 +696,12 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "作業に続けて任せるには、Webコンソールで Slack アカウントを連携してください。",
     routeNoRight: "この作業に続けて任せる権限がありません",
     routeFailed: "作業に引き継げませんでした。",
+    taskAgentStopped: "エージェントが緊急停止されたため取り消し",
+    taskWorkspaceStopped: "ワークスペースが緊急停止されたため取り消し",
+    taskChannelStopped:
+      "このチャンネルでエージェントが緊急停止されたため取り消し",
+    taskStopOver:
+      "エージェントが一時停止していたため、このご依頼を完了できませんでした。現在は再び利用できます。必要であれば、もう一度お声がけください。",
     routeMirror: "元のスレッドで続けます ↗",
     routeStandalone: "作業として始めました",
     mentionRetrying: "今はお答えできませんでした。もう一度やってみます",
@@ -852,7 +842,13 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "サーバーが止まっていた間に、ルーティン「{name}」の実行{count}回が過ぎたためスキップしました。次の実行は予定の時刻に行います。",
     followUpServerDown:
       "サーバーが止まっていた間に、このスレッドをあとで確認する予定の時刻が過ぎたためスキップしました。まだ必要な場合は、もう一度依頼してください。",
+    waitNotInDm:
+      "DMでは、PRの動きを待ってから続けることができません。タスクとして任せると伝えれば、そのタスクが待ってから続けます。",
     followUpCancelled: "このスレッドで予定していた確認を取り消しました。",
+    followUpHeldQuiet:
+      "7 日間このスレッドに新しい投稿がないため、リマインドを止めました。一覧には「停止中」として残っています。続けて確認するには、私を呼んでください。",
+    followUpHeldSame:
+      "同じ返答が 3 回続いたため、リマインドを止めました。一覧には「停止中」として残っています。続けて確認するには、私を呼んでください。",
     routinePaused: "ルーティンを停止しました。Webコンソールで再開できます",
     routineAlreadyPaused: "このルーティンはすでに停止しています",
     routineDeleted: "このルーティンは削除されています",
@@ -936,21 +932,6 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "The original message was deleted, so it can't be continued. Send what you need as a new message.",
     capacityWait:
       "Waiting for free server capacity. It starts as soon as capacity frees up",
-    progressQueued: "Starting soon",
-    progressRunning: "Working on it",
-    progressProviderWait:
-      "Waiting a moment: the model provider's rate limit was reached",
-    progressNeedsInput: "Waiting for input",
-    progressIdle: "Waiting for the next request",
-    progressStarted: "Started",
-    progressClosed: "This task is done",
-    progressCancelled: "This task was cancelled",
-    progressAbandoned:
-      "This task was closed after a long time without activity. Mention me to continue.",
-    progressUndecided:
-      "This task was closed because its time ran out without a recovery decision. Mention me to continue.",
-    taskCloseComplete: "Done",
-    taskCloseCancel: "Cancel",
     workStarted: "Started working on this",
     needsPersonInput:
       "A request is waiting for your answer. Answer it in the session",
@@ -1004,7 +985,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "This agent is not published yet. Try it in the web console and publish it to use it in Slack",
     channelOff: "This agent is turned off in this channel",
     dmOff: "This agent is not taking one-to-one conversations right now",
-    agentInactive: "This agent is stopped right now. Contact the agent's admin",
+    agentInactive:
+      "This agent is stopped right now. Contact the agent's admin, and write again once it is back on",
     agentDeleted: "This agent was deleted, so this task can't be started.",
     workspaceStopped:
       "A workspace admin emergency-stopped this workspace. It takes no new requests until it is turned on again. Contact a workspace admin",
@@ -1084,6 +1066,12 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "To hand this to the task, link your Slack account in the web console.",
     routeNoRight: "This request doesn't have permission to add to that task",
     routeFailed: "This couldn't be handed to the task.",
+    taskAgentStopped: "Cancelled: the agent was emergency-stopped",
+    taskWorkspaceStopped: "Cancelled: the workspace was emergency-stopped",
+    taskChannelStopped:
+      "Cancelled: the agent was emergency-stopped in this channel",
+    taskStopOver:
+      "The agent was stopped for a while, so it didn't finish this request. It's available again now. If you still need this, just ask again.",
     routeMirror: "Continuing in the original thread ↗",
     routeStandalone: "Started this as a task",
     mentionRetrying: "I couldn't answer just now. I'll try again.",
@@ -1224,7 +1212,13 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "{count} runs of the routine '{name}' passed while the server was down, so they were skipped. The next run goes at its scheduled time.",
     followUpServerDown:
       "The time set to check this thread again passed while the server was down, so it was skipped. Ask again if it is still needed.",
+    waitNotInDm:
+      "I can't wait for a pull request and carry on in a DM. Ask me to run it as a task, and the task will wait and carry on.",
     followUpCancelled: "The scheduled check of this thread was cancelled.",
+    followUpHeldQuiet:
+      'I paused the reminder because this thread had no new post for 7 days. It stays in the list as "Paused". To pick it up again, mention me.',
+    followUpHeldSame:
+      'I paused the reminder because the same answer came three times in a row. It stays in the list as "Paused". To pick it up again, mention me.',
     routinePaused:
       "The routine is paused. You can turn it back on in the web console",
     routineAlreadyPaused: "This routine is already paused",

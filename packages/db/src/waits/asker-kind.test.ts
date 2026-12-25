@@ -21,6 +21,7 @@ import {
   checksSeen,
   endTurn,
   turnsOf,
+  WAIT_SESSION_BUDGET,
   type WaitWorld,
   waitDue,
   waitWorld,
@@ -161,7 +162,7 @@ const claimDue = () =>
   createPostgresWaitReadStore(db).claimDue({ limit: 10, leaseMs: 120_000 });
 
 const wake = () =>
-  runWaitWakes(db, (_, error) => {
+  runWaitWakes(db, WAIT_SESSION_BUDGET, (_, error) => {
     throw error;
   });
 

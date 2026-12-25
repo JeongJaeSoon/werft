@@ -70,9 +70,16 @@ export const TURN_PERMISSION_REVOKED_REASON = "permission_revoked";
  */
 export const TURN_SOURCE_DELETED_REASON = "source_deleted";
 
+/**
+ * The terminal reason of a turn, running or still queued, of a person who was
+ * disabled.
+ */
+export const TURN_REQUESTER_DISABLED_REASON = "requester_disabled";
+
 /** What the platform itself interrupts a running turn for. */
 export type PlatformInterruptReason =
   | typeof TURN_PERMISSION_REVOKED_REASON
+  | typeof TURN_REQUESTER_DISABLED_REASON
   | typeof TURN_SOURCE_DELETED_REASON;
 
 /**

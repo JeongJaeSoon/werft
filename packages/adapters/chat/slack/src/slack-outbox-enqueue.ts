@@ -23,12 +23,16 @@ import {
 } from "@werft-ai/contracts";
 import type {
   SurfaceAfterTurnReply,
+  SurfaceCapacityWait,
   SurfaceOutboxDue,
   SurfaceOutboxEntry,
   SurfaceOutboxWriter,
+  SurfacePendingPrompt,
   SurfaceProgressDue,
   SurfaceUnansweredTurn,
+  SurfaceUnpostedInstruction,
   SurfaceWorkReportDue,
+  UnmirroredWebInput,
 } from "@werft-ai/platform";
 import { askAgainAfter } from "@werft-ai/platform";
 import {
@@ -36,6 +40,12 @@ import {
   type SlackDirectMessageApi,
   SlackRateLimitedError,
 } from "./slack-config-api.ts";
+import {
+  endedRow,
+  enqueueEachOrThrow,
+  type SlackEnqueueEach,
+  type SlackEnqueueErrors,
+} from "./slack-enqueue-each.ts";
 import { slackHideAskBlocks } from "./slack-hide-ask.ts";
 import type { SlackInboxLogger } from "./slack-inbox.ts";
 import type {
@@ -47,7 +57,9 @@ import {
   sessionUrl,
   slackInstructionSender,
   slackOutboxGuard,
+  slackWerftNoticeLine,
 } from "./slack-outbox-render.ts";
+import { slackProgressBody } from "./slack-progress-message.ts";
 import {
   consoleLink,
   escapeMrkdwn,
@@ -56,16 +68,18 @@ import {
   slackOwnershipLostNotice,
   slackPromptMessage,
 } from "./slack-prompts.ts";
-import { slackProgressMessage } from "./slack-session-status.ts";
+import { slackRestartedBlocks } from "./slack-restart-notice.ts";
 
 /** Enqueues the instructions sent from the web or the API, once each. */
 export async function enqueueSlackInstructions(deps: {
   outbox: Pick<SurfaceOutboxDue, "unpostedInstructions"> &
     Pick<SurfaceOutboxWriter, "enqueue">;
+  each?: SlackEnqueueEach;
   limit: number;
 }): Promise<number> {
-  const turns = await deps.outbox.unpostedInstructions(deps.limit);
-  for (const turn of turns) {
+  const keyOf = (turn: SurfaceUnpostedInstruction) =>
+    `instruction:${turn.sessionLinkId}:${turn.turnId}`;
+  const put = async (turn: SurfaceUnpostedInstruction) => {
     const username = slackInstructionSender(
       turn.channel,
       turn.senderName,
@@ -89,12 +103,20 @@ export async function enqueueSlackInstructions(deps: {
             ? { username }
             : { username, slack_user_id: turn.senderSlackUserId },
       },
-      dedupeKey: `instruction:${turn.sessionLinkId}:${turn.turnId}`,
+      dedupeKey: keyOf(turn),
       sources: turn.sources,
       sourcesTurn: turn.turnId,
     });
-  }
-  return turns.length;
+    return true;
+  };
+  return (deps.each ?? enqueueEachOrThrow)({
+    name: "instructions",
+    limit: deps.limit,
+    read: (limit) => deps.outbox.unpostedInstructions(limit),
+    endsAs: (turn) =>
+      endedRow(turn, { kind: "instruction", dedupeKey: keyOf(turn) }),
+    put,
+  });
 }
 
 /**
@@ -115,6 +137,7 @@ export type SlackDmOpenWait = { until: number; streak: number };
 export async function enqueueSlackInputMirrors(deps: {
   outbox: Pick<SurfaceOutboxDue, "unmirroredInputs" | "dropInputMirror"> &
     Pick<SurfaceOutboxWriter, "enqueue">;
+  each?: SlackEnqueueEach;
   slack: SlackDirectMessageApi;
   /** Null without a master key: a DM is not opened, and the input waits. */
   botToken:
@@ -125,23 +148,21 @@ export async function enqueueSlackInputMirrors(deps: {
   dmOpenWait: SlackDmOpenWait;
   now: () => number;
 }): Promise<number> {
-  const inputs = await deps.outbox.unmirroredInputs(deps.limit);
   const wait = deps.dmOpenWait;
-  let enqueued = 0;
-  for (const input of inputs) {
+  const put = async (input: UnmirroredWebInput) => {
     if (input.place === "web_only") {
       await deps.outbox.dropInputMirror(input.inputId);
-      continue;
+      return false;
     }
     let place: { channelId: string; threadTs: string };
     if (input.place === "known") place = input;
     else {
-      if (deps.now() < wait.until) continue;
+      if (deps.now() < wait.until) return false;
       const token =
         deps.botToken === null
           ? null
           : await deps.botToken(input.workspaceId, input.slackAppId);
-      if (token === null) continue;
+      if (token === null) return false;
       try {
         place = {
           channelId: await deps.slack.openDirectMessage(token, input.dmUserId),
@@ -176,10 +197,9 @@ export async function enqueueSlackInputMirrors(deps: {
           },
         );
         if (refused) await deps.outbox.dropInputMirror(input.inputId);
-        continue;
+        return false;
       }
     }
-    enqueued += 1;
     const username = slackInstructionSender(
       "web",
       input.senderName,
@@ -208,8 +228,22 @@ export async function enqueueSlackInputMirrors(deps: {
       inputId: input.inputId,
       correlationId: slackMirrorCorrelationIdSchema.parse(crypto.randomUUID()),
     });
-  }
-  return enqueued;
+    return true;
+  };
+  return (deps.each ?? enqueueEachOrThrow)({
+    name: "input_mirrors",
+    limit: deps.limit,
+    read: (limit) => deps.outbox.unmirroredInputs(limit),
+    endsAs: (input) =>
+      endedRow(input, {
+        kind: "input_mirror",
+        dedupeKey: `input_mirror:${input.inputId}`,
+        inputId: input.inputId,
+      }),
+    put,
+    // It stays on the web, and what waited for its thread closes.
+    end: (input) => deps.outbox.dropInputMirror(input.inputId),
+  });
 }
 
 /** One outbox row per turn and kind: what makes a turn answered. */
@@ -274,6 +308,32 @@ export function finalReplyText(
 }
 
 /**
+ * The last thing the model wrote between its last two questions, the events
+ * ending with the later one's tool call: its answer to what came in between.
+ */
+export function saidBetweenQuestions(
+  events: SurfaceUnansweredTurn["events"],
+): string {
+  const calls = events.map(({ payload }) => eventToolCall(payload)?.name);
+  const asks = calls.filter((name) => name !== undefined).at(-1);
+  if (asks === undefined) return "";
+  const end = calls.lastIndexOf(asks);
+  let parts: string[] = [];
+  let after = true;
+  for (const [index, { payload }] of events.slice(0, end).entries()) {
+    const text = eventText(payload);
+    if (calls[index] !== undefined) {
+      after = true;
+      if (calls[index] === asks) parts = [];
+    } else if (text !== null && text.trim() !== "") {
+      parts = after ? [text] : [...parts, text];
+      after = false;
+    }
+  }
+  return parts.join("\n\n").trim();
+}
+
+/**
  * The start of the outbox keys the cleanup's lines carry. The outbox's claim
  * takes such a failure notice to a muted thread too; it compares this same
  * spelling (packages/db session-cleanup-notice.ts).
@@ -289,6 +349,11 @@ export function slackThreadNoticeDedupeKey(onceKey: string): string {
     ? onceKey
     : `thread_notice:${onceKey}`;
 }
+
+const noticeLines = (
+  locale: UserLocale,
+  { notice, more = [] }: Pick<SlackThreadNoticeRecord, "notice" | "more">,
+) => [notice, ...more].map((line) => slackNoticeText(locale, line)).join(" ");
 
 /**
  * Refusal notices become ephemeral outbox rows, one per onceKey, in the
@@ -341,9 +406,7 @@ export function createOutboxSlackNoticeSink(
         sessionId: null,
         sessionLinkId: null,
         body: {
-          text: [notice.notice, ...(notice.more ?? [])]
-            .map((line) => slackNoticeText(locale, line))
-            .join(" "),
+          text: noticeLines(locale, notice),
           locale,
           ...link,
           ...(notice.notice.message === "hideAsk"
@@ -380,19 +443,24 @@ export function slackThreadNoticeEntry(
     time: _time,
     ...link
   } = notice.notice;
-  const text = slackNoticeText(locale, notice.notice);
+  const text = noticeLines(locale, notice);
   // A connect card: the words over [connectInConsole]. Without a link it is
   // safe to show, the words go as the thread's line.
   const [button] = notice.connectCard
     ? consoleLink(SLACK_NOTICE_MESSAGES[locale].connectInConsole, link.link_url)
     : [];
   const card =
-    button === undefined
-      ? null
-      : [
+    button !== undefined
+      ? [
           { type: "section", text: plain(text) },
           { type: "actions", elements: [button] },
-        ];
+        ]
+      : notice.restarted?.items.length
+        ? [
+            slackWerftNoticeLine(text, locale),
+            ...slackRestartedBlocks(locale, notice.restarted),
+          ]
+        : null;
   return {
     workspaceId: notice.workspaceId,
     agentId: notice.agentId,
@@ -448,33 +516,52 @@ export function slackProgressDedupeKey(
 export async function enqueueSlackProgress(deps: {
   outbox: Pick<SurfaceOutboxDue, "progressDue"> &
     Pick<SurfaceOutboxWriter, "enqueue">;
+  each?: SlackEnqueueEach;
   consoleOrigin: string | null;
   limit: number;
 }): Promise<number> {
   const progressDue = deps.outbox.progressDue;
   if (progressDue === undefined) return 0;
+  const each = deps.each ?? enqueueEachOrThrow;
   let enqueued = 0;
   // Until none is owed, so a link that closes this pass is not left showing
   // an old stage behind a full batch of others; a round that adds nothing
   // (its rows refused or already in) ends it.
   for (let round = 0; round < SLACK_PROGRESS_ROUNDS; round += 1) {
-    const due = await progressDue.call(
-      deps.outbox,
-      deps.limit,
-      SLACK_CAPACITY_WAIT_NOTICE_MS,
-    );
-    let added = 0;
-    for (const row of due) {
-      if ((await enqueueProgress(deps, row)) === "enqueued") added += 1;
-    }
+    let owed = 0;
+    const added = await each({
+      name: "progress",
+      limit: deps.limit,
+      read: async (limit) => {
+        const due = await progressDue.call(
+          deps.outbox,
+          limit,
+          SLACK_CAPACITY_WAIT_NOTICE_MS,
+        );
+        owed = due.length;
+        return due;
+      },
+      endsAs: (row) => endedRow(row, progressRowOf(row)),
+      put: async (row) => (await enqueueProgress(deps, row)) === "enqueued",
+    });
     enqueued += added;
-    if (due.length < deps.limit || added === 0) break;
+    if (owed < deps.limit || added === 0) break;
   }
   return enqueued;
 }
 
 /** At most this many batches of progress updates a pass. */
 export const SLACK_PROGRESS_ROUNDS = 10;
+
+const progressRowOf = (row: SurfaceProgressDue) => ({
+  kind: "progress" as const,
+  dedupeKey: slackProgressDedupeKey(
+    row.sessionLinkId,
+    row.updates + 1,
+    row.state,
+  ),
+  progressKey: slackProgressKey(row.sessionLinkId),
+});
 
 function enqueueProgress(
   deps: {
@@ -483,45 +570,25 @@ function enqueueProgress(
   },
   row: SurfaceProgressDue,
 ) {
-  const link_url = sessionUrl(deps.consoleOrigin, row.sessionId);
-  const locale = row.locale ?? DEFAULT_USER_LOCALE;
-  const message = slackProgressMessage({
-    locale,
-    state: row.state,
-    startedAt: row.startedAt,
-    ...(link_url === undefined ? {} : { linkUrl: link_url }),
-    ...(row.task
-      ? {
-          closes: {
-            sessionId: row.sessionId,
-            sessionLinkId: row.sessionLinkId,
-          },
-        }
-      : {}),
-  });
   return deps.outbox.enqueue({
     workspaceId: row.workspaceId,
     agentId: row.agentId,
     appId: row.slackAppId,
     installationId: row.installationId,
-    kind: "progress",
     channelId: row.channelId,
     threadTs: row.threadTs,
     surfaceUserId: null,
     sessionId: row.sessionId,
     sessionLinkId: row.sessionLinkId,
-    body: {
-      text: message.text,
-      locale,
-      blocks: message.blocks,
-      ...(link_url === undefined ? {} : { link_url }),
-    },
-    dedupeKey: slackProgressDedupeKey(
-      row.sessionLinkId,
-      row.updates + 1,
-      row.state,
-    ),
-    progressKey: slackProgressKey(row.sessionLinkId),
+    body: slackProgressBody({
+      row,
+      locale: row.locale ?? DEFAULT_USER_LOCALE,
+      linkUrl: sessionUrl(deps.consoleOrigin, row.sessionId),
+      nowSeconds: Date.now() / 1000,
+    }),
+    sources: row.sources,
+    sourcesTurn: row.sourcesTurn,
+    ...progressRowOf(row),
   });
 }
 
@@ -554,13 +621,20 @@ const WORK_REPORT_MESSAGES = {
 export async function enqueueSlackWorkReports(deps: {
   outbox: Pick<SurfaceOutboxDue, "workReportsDue"> &
     Pick<SurfaceOutboxWriter, "enqueue">;
+  each?: SlackEnqueueEach;
   consoleOrigin: string | null;
   limit: number;
 }): Promise<number> {
   const workReportsDue = deps.outbox.workReportsDue;
   if (workReportsDue === undefined) return 0;
-  const due = await workReportsDue.call(deps.outbox, deps.limit);
-  for (const row of due) {
+  const keyOf = (row: SurfaceWorkReportDue) =>
+    slackWorkReportDedupeKey(
+      row.sessionLinkId,
+      row.report,
+      row.turnId,
+      row.round,
+    );
+  const put = async (row: SurfaceWorkReportDue) => {
     const link_url = sessionUrl(deps.consoleOrigin, row.sessionId);
     const locale = row.locale ?? DEFAULT_USER_LOCALE;
     const asker = row.report === "started" ? null : row.requesterSlackUserId;
@@ -583,15 +657,18 @@ export async function enqueueSlackWorkReports(deps: {
         ...(link_url === undefined ? {} : { link_url }),
         ...(asker === null ? {} : { mention_user_ids: [asker] }),
       },
-      dedupeKey: slackWorkReportDedupeKey(
-        row.sessionLinkId,
-        row.report,
-        row.turnId,
-        row.round,
-      ),
+      dedupeKey: keyOf(row),
     });
-  }
-  return due.length;
+    return true;
+  };
+  return (deps.each ?? enqueueEachOrThrow)({
+    name: "work_reports",
+    limit: deps.limit,
+    read: (limit) => workReportsDue.call(deps.outbox, limit),
+    endsAs: (row) =>
+      endedRow(row, { kind: "failure_notice", dedupeKey: keyOf(row) }),
+    put,
+  });
 }
 
 /** One notice per thread per launch that waits: a wait is told once. */
@@ -610,17 +687,19 @@ export function slackCapacityWaitDedupeKey(
 export async function enqueueSlackCapacityWaits(deps: {
   outbox: Pick<SurfaceOutboxDue, "capacityWaits"> &
     Pick<SurfaceOutboxWriter, "enqueue">;
+  each?: SlackEnqueueEach;
   consoleOrigin: string | null;
   limit: number;
 }): Promise<number> {
   const capacityWaits = deps.outbox.capacityWaits;
   if (capacityWaits === undefined) return 0;
-  const waits = await capacityWaits.call(
-    deps.outbox,
-    deps.limit,
-    SLACK_CAPACITY_WAIT_NOTICE_MS,
-  );
-  for (const wait of waits) {
+  const keyOf = (wait: SurfaceCapacityWait) =>
+    slackCapacityWaitDedupeKey(
+      wait.sessionLinkId,
+      wait.executionId,
+      wait.generation,
+    );
+  const put = async (wait: SurfaceCapacityWait) => {
     const link_url = sessionUrl(deps.consoleOrigin, wait.sessionId);
     const locale = wait.locale ?? DEFAULT_USER_LOCALE;
     await deps.outbox.enqueue({
@@ -640,14 +719,19 @@ export async function enqueueSlackCapacityWaits(deps: {
         locale,
         ...(link_url === undefined ? {} : { link_url }),
       },
-      dedupeKey: slackCapacityWaitDedupeKey(
-        wait.sessionLinkId,
-        wait.executionId,
-        wait.generation,
-      ),
+      dedupeKey: keyOf(wait),
     });
-  }
-  return waits.length;
+    return true;
+  };
+  return (deps.each ?? enqueueEachOrThrow)({
+    name: "capacity_waits",
+    limit: deps.limit,
+    read: (limit) =>
+      capacityWaits.call(deps.outbox, limit, SLACK_CAPACITY_WAIT_NOTICE_MS),
+    endsAs: (wait) =>
+      endedRow(wait, { kind: "failure_notice", dedupeKey: keyOf(wait) }),
+    put,
+  });
 }
 
 // Where a person signs in to the accounts of their own.
@@ -694,11 +778,32 @@ function withOutsideRoutine(
 export async function enqueueSlackTurnAnswers(deps: {
   outbox: Pick<SurfaceOutboxDue, "unansweredTurns"> &
     Pick<SurfaceOutboxWriter, "enqueue">;
+  each?: SlackEnqueueEach;
+  /** The lines beside an answer still to go in; the role's, over passes. */
+  notes?: SlackEnqueueErrors["notes"];
   consoleOrigin: string | null;
   limit: number;
 }): Promise<number> {
-  const turns = await deps.outbox.unansweredTurns(deps.limit);
-  for (const turn of turns) {
+  const each = deps.each ?? enqueueEachOrThrow;
+  const notes = deps.notes ?? new Map<string, SurfaceOutboxEntry>();
+  // Its turn is answered by then, so no read finds such a line again.
+  const putNotes = () =>
+    each({
+      name: "answer_notes",
+      limit: deps.limit,
+      read: async () => [...notes.values()],
+      endsAs: (note) => ({
+        ...note,
+        body: { text: "" },
+        givenUp: true as const,
+      }),
+      put: async (note) => {
+        await deps.outbox.enqueue(note);
+        return notes.delete(note.dedupeKey);
+      },
+      end: async (note) => notes.delete(note.dedupeKey),
+    });
+  const put = async (turn: SurfaceUnansweredTurn) => {
     const link_url = sessionUrl(deps.consoleOrigin, turn.sessionId);
     const locale = turn.locale ?? DEFAULT_USER_LOCALE;
     // How the turn ended decides its notice: one its worker's going away
@@ -921,16 +1026,34 @@ export async function enqueueSlackTurnAnswers(deps: {
       sourcesTurn: turn.turnId,
     });
     if (unused.length > 0 && !direct && turn.requesterSlackUserId !== null) {
-      await deps.outbox.enqueue({
+      const dedupeKey = `workspace_tools:${turn.sessionLinkId}:${turn.turnId}`;
+      notes.set(dedupeKey, {
         ...place,
         kind: "notice",
         surfaceUserId: turn.requesterSlackUserId,
         body: { text: unused.join("\n\n"), locale },
-        dedupeKey: `workspace_tools:${turn.sessionLinkId}:${turn.turnId}`,
+        dedupeKey,
       });
+      await putNotes();
     }
-  }
-  return turns.length;
+    return true;
+  };
+  if (notes.size > 0) await putNotes();
+  return each({
+    name: "answers",
+    limit: deps.limit,
+    read: (limit) => deps.outbox.unansweredTurns(limit),
+    endsAs: (turn) =>
+      endedRow(turn, {
+        kind: turn.state === "completed" ? "reply" : "failure_notice",
+        dedupeKey: slackTurnDedupeKey(
+          turn.state,
+          turn.sessionLinkId,
+          turn.turnId,
+        ),
+      }),
+    put,
+  });
 }
 
 /** One follow-up per thread for each answer an engine gave after its turn. */
@@ -957,23 +1080,27 @@ export const SLACK_AFTER_TURN_MENTIONS_REQUESTER = true;
 export async function enqueueSlackAfterTurnReplies(deps: {
   outbox: Pick<SurfaceOutboxDue, "afterTurnReplies"> &
     Pick<SurfaceOutboxWriter, "enqueue">;
+  each?: SlackEnqueueEach;
   consoleOrigin: string | null;
   limit: number;
 }): Promise<number> {
-  let enqueued = 0;
-  let after: string | undefined;
-  for (let page = 0; page < AFTER_TURN_PAGES_MAX; page += 1) {
-    const replies: SurfaceAfterTurnReply[] = await deps.outbox.afterTurnReplies(
-      deps.limit,
-      after,
-    );
-    for (const reply of replies) {
-      after = reply.resultId;
-      if (await enqueueAfterTurnReply(deps, reply)) enqueued += 1;
-    }
-    if (replies.length < deps.limit || enqueued >= deps.limit) break;
-  }
-  return enqueued;
+  return (deps.each ?? enqueueEachOrThrow)({
+    name: "after_turn_replies",
+    limit: deps.limit,
+    pages: AFTER_TURN_PAGES_MAX,
+    read: (limit, after: SurfaceAfterTurnReply | undefined) =>
+      deps.outbox.afterTurnReplies(limit, after?.resultId),
+    endsAs: (reply) =>
+      endedRow(reply, {
+        kind: "reply",
+        dedupeKey: slackAfterTurnDedupeKey(
+          reply.sessionLinkId,
+          reply.turnId,
+          reply.resultSequence,
+        ),
+      }),
+    put: (reply) => enqueueAfterTurnReply(deps, reply),
+  });
 }
 
 async function enqueueAfterTurnReply(
@@ -1024,11 +1151,13 @@ async function enqueueAfterTurnReply(
 export async function enqueueSlackPrompts(deps: {
   outbox: Pick<SurfaceOutboxDue, "unpromptedRequests"> &
     Pick<SurfaceOutboxWriter, "enqueue">;
+  each?: SlackEnqueueEach;
   consoleOrigin: string | null;
   limit: number;
 }): Promise<number> {
-  const pending = await deps.outbox.unpromptedRequests(deps.limit);
-  for (const row of pending) {
+  const keyOf = (row: SurfacePendingPrompt) =>
+    slackPromptDedupeKey(row.sessionLinkId, row.prompt.requestId);
+  const put = async (row: SurfacePendingPrompt) => {
     const locale = row.locale ?? DEFAULT_USER_LOCALE;
     const link_url = sessionUrl(deps.consoleOrigin, row.sessionId);
     // A card is the agent's words, never a person's own, so the outbox guard
@@ -1038,39 +1167,69 @@ export async function enqueueSlackPrompts(deps: {
       channelId: row.channelId,
       conversationScope: row.conversationScope ?? null,
     });
+    const { requesterSlackUserId: asker } = row;
+    const mentionUserIds =
+      row.mentionUserIds ?? (asker === null ? [] : [asker]);
     const message = slackPromptMessage(
       { ...row.prompt, sessionId: row.sessionId },
       {
         locale,
         requesterSlackUserId: row.requesterSlackUserId,
+        mentionUserIds,
         ...(link_url === undefined ? {} : { linkUrl: link_url }),
         guard,
       },
     );
-    await deps.outbox.enqueue({
+    const place = {
       workspaceId: row.workspaceId,
       agentId: row.agentId,
       appId: row.slackAppId,
       installationId: row.installationId,
-      kind: "input_notice",
       channelId: row.channelId,
       threadTs: row.threadTs,
       surfaceUserId: null,
       sessionId: row.sessionId,
       sessionLinkId: row.sessionLinkId,
+      sources: row.sources,
+      sourcesTurn: row.sourcesTurn,
+    };
+    // Ahead of the question: once that is in, the request is not read again.
+    const said = saidBetweenQuestions(row.events ?? []);
+    if (said !== "") {
+      await deps.outbox.enqueue({
+        ...place,
+        kind: "reply",
+        body: {
+          text: said,
+          locale,
+          ...(link_url === undefined ? {} : { link_url }),
+          ...(asker === null ? {} : { mention_user_ids: [asker] }),
+        },
+        dedupeKey: `${slackTurnDedupeKey("completed", row.sessionLinkId, row.sourcesTurn ?? 0)}:${row.prompt.requestId}`,
+      });
+    }
+    await deps.outbox.enqueue({
+      ...place,
+      kind: "input_notice",
       body: {
         text: message.text,
         locale,
         blocks: message.blocks,
         ...(link_url === undefined ? {} : { link_url }),
-        ...(row.requesterSlackUserId === null
+        ...(mentionUserIds.length === 0
           ? {}
-          : { mention_user_ids: [row.requesterSlackUserId] }),
+          : { mention_user_ids: mentionUserIds }),
       },
-      dedupeKey: slackPromptDedupeKey(row.sessionLinkId, row.prompt.requestId),
-      sources: row.sources,
-      sourcesTurn: row.sourcesTurn,
+      dedupeKey: keyOf(row),
     });
-  }
-  return pending.length;
+    return true;
+  };
+  return (deps.each ?? enqueueEachOrThrow)({
+    name: "prompts",
+    limit: deps.limit,
+    read: (limit) => deps.outbox.unpromptedRequests(limit),
+    endsAs: (row) =>
+      endedRow(row, { kind: "input_notice", dedupeKey: keyOf(row) }),
+    put,
+  });
 }

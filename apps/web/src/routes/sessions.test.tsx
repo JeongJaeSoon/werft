@@ -5756,7 +5756,7 @@ describe("session runtime", () => {
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
   });
 
-  test("starting over asks first, says what it keeps, sends no body and reports it done", async () => {
+  test("starting over sends no body, and reports it done where its line in the chat can't be read", async () => {
     const user = await setupUser();
     const { api } = renderAt(`/sessions/${SESSION_ID}?tab=info`, {
       ...detailRoutes,
@@ -5768,14 +5768,6 @@ describe("session runtime", () => {
         }),
     });
     await user.click(await screen.findByRole("button", { name: "새로 시작" }));
-    const dialog = await screen.findByRole("alertdialog", {
-      name: "앞 대화를 잊고 새로 시작할까요?",
-    });
-    expect(dialog.textContent).toContain(
-      "작업 파일은 커밋하지 않은 것까지 그대로 둡니다",
-    );
-    expect(api.calls.some((call) => call.method === "POST")).toBe(false);
-    await user.click(within(dialog).getByRole("button", { name: "새로 시작" }));
     await waitFor(() =>
       expect(
         api.calls
@@ -5783,27 +5775,11 @@ describe("session runtime", () => {
           .map((call) => [call.path, call.body]),
       ).toEqual([[`/v1/sessions/${SESSION_ID}/restart`, null]]),
     );
-    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(
       await screen.findByText(
         "새로 시작했습니다. 앞 대화는 이어받지 않고, 작업 파일은 그대로입니다. 할 일을 다시 보내 주세요.",
       ),
     ).toBeTruthy();
-  });
-
-  test("backing out of the start-over dialog sends nothing", async () => {
-    const user = await setupUser();
-    const { api } = renderAt(`/sessions/${SESSION_ID}?tab=info`, detailRoutes);
-    await user.click(await screen.findByRole("button", { name: "새로 시작" }));
-    const dialog = await screen.findByRole("alertdialog", {
-      name: "앞 대화를 잊고 새로 시작할까요?",
-    });
-    await user.click(within(dialog).getByRole("button", { name: "취소" }));
-    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
-    expect(api.calls.some((call) => call.method === "POST")).toBe(false);
-    await waitFor(() =>
-      expect(document.activeElement?.textContent).toBe("새로 시작"),
-    );
   });
 
   test("a terminate dialog opened on a running session sends the admission it showed, even after the session moved to recovery", async () => {

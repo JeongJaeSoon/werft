@@ -259,7 +259,10 @@ export function SessionRecord({
           id: item.id,
           at: item.at,
           icon: Info,
-          what: item.text,
+          what:
+            item.kind === "lateForSlack"
+              ? t("session.record.lateForSlack")
+              : item.text,
           under: clock(item.at),
           signIn: item.kind === "notice" && item.signIn === true,
         });

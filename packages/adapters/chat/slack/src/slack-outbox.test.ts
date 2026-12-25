@@ -6,6 +6,7 @@ import type {
   SurfaceOutboxEntry,
 } from "@werft-ai/platform";
 import { settleSlackCards } from "./slack-card-settle.ts";
+import { drainSlackOutbox } from "./slack-outbox.ts";
 import {
   createOutboxSlackNoticeSink,
   finalReplyText,
@@ -146,7 +147,7 @@ describe("createOutboxSlackNoticeSink", () => {
       onceKey: "T0ACME:C0OPS:100.000100:stop:100.000300",
     });
     expect(enqueued[0]?.body).toEqual({
-      text: "Stopped the task as you asked. 2 waiting messages were not processed either. Write in this thread again to carry on.",
+      text: "Stopped the task as you asked. 2 waiting messages were not processed either. Mention me again to carry on.",
       locale: "en",
     });
   });
@@ -403,6 +404,50 @@ describe("slackOutboxText", () => {
     const fits = "b".repeat(SLACK_TEXT_MAX);
     expect(slackOutboxText({ text: fits })).toBe(fits);
   });
+});
+
+test("a drain of what is queued only sends it, after the closing of what may not go, and writes nothing else", async () => {
+  const asked: string[] = [];
+  const left = [
+    { id: "1", kind: "conversation_reply", channelId: "C", body: {} },
+  ];
+  const answers: Record<string, () => unknown> = {
+    expireSending: () => [],
+    closeUnaddressed: () => [],
+    claim: () => left.splice(0),
+    settle: () => true,
+  };
+  const outbox = new Proxy(
+    {},
+    {
+      // Told when looked up: the status step swallows what its store throws.
+      get: (_, name: string) => {
+        asked.push(name);
+        return answers[name];
+      },
+    },
+  );
+  const drain = await drainSlackOutbox({
+    outbox,
+    slack: {},
+    botToken: async () => null,
+    delivery: { direct: async () => ({ kind: "sent", ref: "1.1" }) },
+    sharingOf: async () => "internal",
+    logger: { info: () => {}, warn: () => {} },
+    consoleOrigin: null,
+    batchSize: 10,
+    leaseMs: 1_000,
+    deadline: Date.now() + 10_000,
+    queuedOnly: true,
+  } as never);
+  expect(drain.sent).toBe(1);
+  expect(asked).toEqual([
+    "expireSending",
+    "closeUnaddressed",
+    "claim",
+    "settle",
+    "claim",
+  ]);
 });
 
 test("one dedupe key per turn and kind", () => {

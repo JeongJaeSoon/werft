@@ -12,8 +12,10 @@ import {
   type FollowUpRecord,
   type FollowUpStore,
   type FollowUpTryRead,
+  type FollowUpTurnWrite,
   type FollowUpWake,
   type FollowUpWakeInput,
+  followUpHold,
   placeSource,
   type StoredSourceSet,
   sameSource,
@@ -36,39 +38,38 @@ import {
   lockTurnTopic,
 } from "./conversation-turn-queue.ts";
 import { lockedDeletedSource } from "./deleted-sources.ts";
+import { followUpChain } from "./follow-up-chain.ts";
 import { leftForLaterTurns } from "./input-texts.ts";
+import { threadWorkOver, threadWorkSession } from "./session-work.ts";
 import { followUpClosedToAsker } from "./turn-asker.ts";
+import { wokenTurns } from "./turn-asks.ts";
 import { conversationTurnHoldsPlace } from "./turn-sources.ts";
 
 // How a due follow-up wakes: the one place its conditions are judged, and
 // the writes that end one with no turn (a deleted post, a closed app).
 
 /**
- * Whether a follow-up woke the turn, in SQL: the turn it names, or a try of
- * it in the thread's line that a later try took its place on the row.
+ * Whether a follow-up or a wait woke the turn, in SQL: the turn it names, or
+ * a follow-up's try in the thread's line that a later try took its place on
+ * the row.
  */
-export const wokenByFollowUp = (turnId: SQL) => sql`(EXISTS (
-    SELECT 1 FROM conversation_follow_ups woke
-    WHERE woke.woken_turn_id = ${turnId})
+export const turnWoken = (turnId: SQL) => sql`(EXISTS (
+    SELECT 1 FROM ${wokenTurns} woke WHERE woke.turn_id = ${turnId})
   OR EXISTS (
     SELECT 1 FROM conversation_turn_queue tried
     JOIN conversation_follow_ups woke ON woke.id = tried.input_id
     WHERE tried.turn_id = ${turnId}))`;
 
-/**
- * The post the follow-up that woke the turn rests on, as a SQL value: what a
- * proposal of the woken turn is made from. Null for a turn none woke.
- */
-export const followUpSourceOfTurn = (turnId: SQL) => sql<string | null>`(
-  SELECT woke.source_ts FROM conversation_follow_ups woke
-  WHERE woke.woken_turn_id = ${turnId})`;
-
 const ended = (
   state: "dropped" | "cancelled",
   reason: FollowUpDropReason | "cancelled_by_person",
+  at: SQL = sql`now()`,
 ) =>
-  sql`state = ${state}, note = NULL, ended_at = now(), held_at = NULL, end_reason = ${reason}`;
-const dropped = (reason: FollowUpDropReason) => ended("dropped", reason);
+  sql`state = ${state}, ended_at = ${at}, held_at = NULL, end_reason = ${reason}
+    ${reason === "restarted" ? sql`` : sql`, note = NULL`}`;
+
+const dropped = (reason: FollowUpDropReason, at?: SQL) =>
+  ended("dropped", reason, at);
 
 /** What a follow-up's end does to its try that has not started. */
 export const CANCELLED_TRY = "interrupted";
@@ -167,16 +168,87 @@ async function endOpen(tx: Database, which: SQL, end: SQL): Promise<number> {
   return open.length;
 }
 
+/**
+ * Deletes the notes a restart left for whoever sets their follow-up again.
+ * Before the open ones are dropped: one being set again holds its old row,
+ * so it is waited for here and the new one is among those open after.
+ */
+const forgetKeptNotes = (tx: Database, which: SQL) =>
+  tx.execute(sql`
+    UPDATE conversation_follow_ups f SET note = NULL
+    WHERE f.state = 'dropped' AND f.note IS NOT NULL AND ${which}`);
+
 /** Cancels the open follow-ups of the topics an admin hides. */
-export const cancelFollowUpsOfTopics = (
+export async function cancelFollowUpsOfTopics(
   tx: Database,
   topicIds: SQL,
-): Promise<number> =>
-  endOpen(
-    tx,
-    sql`f.topic_id IN (${topicIds})`,
-    ended("cancelled", "cancelled_by_person"),
+): Promise<void> {
+  const theirs = sql`f.topic_id IN (${topicIds})`;
+  await forgetKeptNotes(tx, theirs);
+  await endOpen(tx, theirs, ended("cancelled", "cancelled_by_person"));
+}
+
+/** Whether follow-up `f`, or wait `w`, is of a thread the session was linked to. */
+const ofLinkedThread = (
+  row: "f" | "w",
+  sessionId: string,
+  which: SQL = sql`true`,
+) => sql`(
+  (${sql.raw(row)}.agent_id, ${sql.raw(row)}.topic_id) IN (
+    SELECT own.agent_id, own.id FROM session_links sl
+    JOIN conversation_topics own ON own.agent_id = sl.agent_id
+      AND own.slack_channel_id = sl.channel_id
+      AND own.slack_thread_ts = sl.thread_id
+    WHERE sl.session_id = ${sessionId}::uuid AND ${which}))`;
+
+/** Whether follow-up `f`, or wait `w`, is of the thread the session is the work of. */
+export const ofSessionThread = (row: "f" | "w", sessionId: string) =>
+  ofLinkedThread(
+    row,
+    sessionId,
+    sql`${threadWorkSession(sql`own.agent_id`, sql`own.id`)} = ${sessionId}::uuid`,
   );
+
+/**
+ * Whether follow-up `f`, or wait `w` of a thread, ended as the session was
+ * started over, whose time it has then; whatever is the thread's work since.
+ */
+export const endedByRestartOf = (row: "f" | "w", sessionId: string) => sql`(
+  ${sql.raw(row)}.end_reason = 'restarted'
+  AND ${ofLinkedThread(row, sessionId)}
+  AND EXISTS (SELECT 1 FROM session_stops over
+    WHERE over.session_id = ${sessionId}::uuid AND over.kind = 'restart'
+      AND over.created_at = ${sql.raw(row)}.ended_at))`;
+
+/**
+ * Ends the open follow-up of the session's own thread as its person starts
+ * the session over, at the time of the restart; under the session's lock.
+ */
+export async function dropFollowUpsOfRestart(
+  tx: Database,
+  { sessionId, now }: { sessionId: string; now: Date },
+): Promise<void> {
+  await endOpen(
+    tx,
+    ofSessionThread("f", sessionId),
+    dropped("restarted", sql`${now.toISOString()}::timestamptz`),
+  );
+}
+
+/**
+ * Deletes the kept notes that no one may use any more: their time has come,
+ * or the thread's session closed. Answers how many.
+ */
+export async function forgetFollowUpNotes(db: Database): Promise<number> {
+  return rowsOf(
+    await db.execute(sql`
+      UPDATE conversation_follow_ups f SET note = NULL
+      WHERE f.state = 'dropped' AND f.note IS NOT NULL
+        AND (f.due_at <= now()
+          OR ${threadWorkOver(sql`f.agent_id`, sql`f.topic_id`)})
+      RETURNING f.id`),
+  ).length;
+}
 
 /**
  * Drops the open follow-ups, pending or held, that rest on a post Slack
@@ -188,18 +260,16 @@ export async function dropFollowUpsOfSource(
   tx: Database,
   mark: { workspaceId: string; teamId: string; channelId: string; ts: string },
 ): Promise<void> {
-  await endOpen(
-    tx,
-    sql`f.workspace_id = ${mark.workspaceId}::uuid
+  const resting = sql`f.workspace_id = ${mark.workspaceId}::uuid
       AND EXISTS (SELECT 1 FROM conversations c
         WHERE c.id = f.conversation_id AND c.team_id = ${mark.teamId}
           AND c.channel_id = ${mark.channelId})
       AND (f.source_ts = ${mark.ts} OR EXISTS (
         SELECT 1 FROM conversation_turns ct
         WHERE ct.id = f.armed_turn_id AND ct.sources IS NOT NULL
-          AND ${conversationTurnHoldsPlace(mark)}))`,
-    dropped("source_deleted"),
-  );
+          AND ${conversationTurnHoldsPlace(mark)}))`;
+  await forgetKeptNotes(tx, resting);
+  await endOpen(tx, resting, dropped("source_deleted"));
 }
 
 /**
@@ -212,12 +282,10 @@ export async function dropFollowUpsOfAgent(
   tx: Database,
   agent: { workspaceId: string; agentId: string },
 ): Promise<number> {
-  return endOpen(
-    tx,
-    sql`f.workspace_id = ${agent.workspaceId}::uuid
-      AND f.agent_id = ${agent.agentId}::uuid`,
-    dropped("channel_unreachable"),
-  );
+  const theirs = sql`f.workspace_id = ${agent.workspaceId}::uuid
+      AND f.agent_id = ${agent.agentId}::uuid`;
+  await forgetKeptNotes(tx, theirs);
+  return endOpen(tx, theirs, dropped("channel_unreachable"));
 }
 
 /** What a follow-up rests on: all its arming turn read, and the post at `ts` it answered. */
@@ -243,18 +311,23 @@ export function followUpSources(
   });
 }
 
-type Seen = {
+/** Where something armed in a thread wakes the agent, and what it rests on. */
+type WokenPlace = {
   agent_id: string;
   conversation_id: ConversationId;
   topic_id: ConversationTopicId;
   armed_turn_id: string;
-  asked_by_kind: string;
-  asked_by_id: string;
   source_ts: string;
   kind: string;
   channel_state: string;
   team_id: string | null;
   channel_id: string | null;
+};
+
+type Seen = WokenPlace & {
+  asked_by_kind: string;
+  asked_by_id: string;
+  rearmed_from: string | null;
   thread_ts: string | null;
 };
 
@@ -271,6 +344,127 @@ type Binding = {
   install: string;
 };
 
+/**
+ * Reads what a woken turn's place is judged by, held as the agent's own turn
+ * of a judgment takes them: the agent's row, the posts' marks, then the
+ * channel's bindings. `sources` is what the turn starts from; `live` is the
+ * binding it would answer through, null where the agent is in the channel no
+ * more; `stopped`, an emergency stop of the agent, its workspace or the
+ * channel.
+ */
+export async function lockWokenPlace(
+  tx: Database,
+  workspaceId: string,
+  seen: WokenPlace,
+) {
+  const agentRow = await shareAgentRow(tx, seen.agent_id);
+  const [armed] = rowsOf<{ state: string; sources: StoredSourceSet | null }>(
+    await tx.execute(sql`
+      SELECT state, sources FROM conversation_turns
+      WHERE id = ${seen.armed_turn_id}::uuid`),
+  );
+  const sources = followUpSources(armed?.sources ?? null, {
+    teamId: seen.team_id,
+    channelId: seen.channel_id,
+    ts: seen.source_ts,
+  });
+  const deleted = await lockedDeletedSource(tx, {
+    workspaceId,
+    sessionId: null,
+    sources,
+    throughTurn: null,
+  });
+  const [agent] = rowsOf<{ status: string; rollout: string }>(
+    await tx.execute(sql`
+      SELECT status, conversation_rollout AS rollout FROM agents
+      WHERE id = ${seen.agent_id}::uuid
+        AND workspace_id = ${workspaceId}::uuid`),
+  );
+  // Held as an admin's change of one waits: the live one, and one a stop
+  // still holds.
+  const bindings = rowsOf<Binding>(
+    await tx.execute(sql`
+      SELECT b.installation_id, ${heardListen("b")} AS listen,
+        b.revoked_at IS NULL AS live,
+        b.status,
+        b.mode, b.surface_kind, b.membership, b.external_shared,
+        b.emergency_stopped_at IS NOT NULL AS stopped, i.status AS install
+      FROM surface_bindings b
+      JOIN slack_installations i ON i.id = b.installation_id
+      WHERE b.agent_id = ${seen.agent_id}::uuid AND b.surface = 'slack'
+        AND b.external_surface_id = ${seen.channel_id}
+        AND i.team_id = ${seen.team_id}
+        AND (b.revoked_at IS NULL OR b.emergency_stopped_at IS NOT NULL)
+      ORDER BY b.id
+      FOR SHARE OF b`),
+  );
+  const live = bindings.find((binding) => binding.live);
+  const reached =
+    seen.kind === "channel" &&
+    seen.channel_state === "active" &&
+    live?.status === "ready" &&
+    live.mode === "on" &&
+    live.install !== "revoked" &&
+    (live.membership === null || live.membership === "joined");
+  return {
+    armedState: armed?.state,
+    sources,
+    deleted: deleted !== null,
+    active: agent?.status === "active",
+    rollout: agent?.rollout,
+    stopped: agentRow.stopped || bindings.some((binding) => binding.stopped),
+    live: reached ? live : null,
+  };
+}
+
+/**
+ * Writes the turn something armed in the thread wakes, with its permit. No
+ * one asks now: the agent's own turn, charged as root none.
+ */
+export async function writeWokenTurn(
+  tx: Database,
+  scope: Pick<WokenPlace, "agent_id" | "conversation_id" | "topic_id"> & {
+    workspaceId: string;
+  },
+  from: { sources: StoredSourceSet | null; live: Binding },
+  turn: FollowUpTurnWrite,
+): Promise<Extract<FollowUpWake, { outcome: "issued" }>> {
+  const place = {
+    workspaceId: scope.workspaceId,
+    agentId: scope.agent_id,
+    conversationId: scope.conversation_id,
+    topicId: scope.topic_id,
+  };
+  await tx.insert(conversationTurns).values({
+    id: turn.turnId,
+    ...place,
+    origin: "m2",
+    state: "running",
+    requesterKind: "agent",
+    requesterId: scope.agent_id,
+    sources: from.sources,
+    releaseId: turn.releaseId,
+    slackInstallationId: from.live.installation_id,
+    // Its writer's until queued: no pass ends it in between.
+    slackStatusClaimedAt: sql`now()`,
+  });
+  const issued = await insertTurnPermitIn(
+    tx,
+    { ...turn, ...place },
+    { kind: "none" },
+  );
+  if (issued.outcome !== "issued") {
+    throw new Error(`woken turn permit not written: ${issued.outcome}`);
+  }
+  return {
+    outcome: "issued",
+    turnId: turn.turnId,
+    expiresAt: issued.expiresAt,
+    place: issued.place,
+    listen: from.live.listen,
+  };
+}
+
 function wake(db: Database, input: FollowUpWakeInput): Promise<FollowUpWake> {
   return db.transaction(async (tx): Promise<FollowUpWake> => {
     // Read unlocked, for what the locks below are of. Its own row is locked
@@ -279,7 +473,7 @@ function wake(db: Database, input: FollowUpWakeInput): Promise<FollowUpWake> {
     const [seen] = rowsOf<Seen>(
       await tx.execute(sql`
         SELECT f.agent_id, f.conversation_id, f.topic_id, f.armed_turn_id,
-          f.asked_by_kind, f.asked_by_id, f.source_ts, c.kind, c.channel_state, c.team_id, c.channel_id,
+          f.asked_by_kind, f.asked_by_id, f.rearmed_from, f.source_ts, c.kind, c.channel_state, c.team_id, c.channel_id,
           tp.slack_thread_ts AS thread_ts
         FROM conversation_follow_ups f
         JOIN conversations c ON c.id = f.conversation_id
@@ -289,50 +483,8 @@ function wake(db: Database, input: FollowUpWakeInput): Promise<FollowUpWake> {
           AND f.state = 'pending' AND f.due_at <= now()`),
     );
     if (seen === undefined) return { outcome: "gone" };
-    // As the agent's own turn of a judgment takes them: the agent's row,
-    // the posts' marks, the channel's binding.
-    const { stopped } = await shareAgentRow(tx, seen.agent_id);
-    const [armed] = rowsOf<{ state: string; sources: StoredSourceSet | null }>(
-      await tx.execute(sql`
-        SELECT state, sources FROM conversation_turns
-        WHERE id = ${seen.armed_turn_id}::uuid`),
-    );
-    // What the woken turn starts from.
-    const sources = followUpSources(armed?.sources ?? null, {
-      teamId: seen.team_id,
-      channelId: seen.channel_id,
-      ts: seen.source_ts,
-    });
-    const deleted = await lockedDeletedSource(tx, {
-      workspaceId: input.workspaceId,
-      sessionId: null,
-      sources,
-      throughTurn: null,
-    });
-    const [agent] = rowsOf<{ status: string; rollout: string }>(
-      await tx.execute(sql`
-        SELECT status, conversation_rollout AS rollout FROM agents
-        WHERE id = ${seen.agent_id}::uuid
-          AND workspace_id = ${input.workspaceId}::uuid`),
-    );
-    // The channel's bindings of the agent, held as an admin's change of one
-    // waits: the live one, and one a stop still holds.
-    const bindings = rowsOf<Binding>(
-      await tx.execute(sql`
-        SELECT b.installation_id, ${heardListen("b")} AS listen,
-          b.revoked_at IS NULL AS live,
-          b.status,
-          b.mode, b.surface_kind, b.membership, b.external_shared,
-          b.emergency_stopped_at IS NOT NULL AS stopped, i.status AS install
-        FROM surface_bindings b
-        JOIN slack_installations i ON i.id = b.installation_id
-        WHERE b.agent_id = ${seen.agent_id}::uuid AND b.surface = 'slack'
-          AND b.external_surface_id = ${seen.channel_id}
-          AND i.team_id = ${seen.team_id}
-          AND (b.revoked_at IS NULL OR b.emergency_stopped_at IS NOT NULL)
-        ORDER BY b.id
-        FOR SHARE OF b`),
-    );
+    const place = await lockWokenPlace(tx, input.workspaceId, seen);
+    const { live } = place;
     const [mine] = rowsOf<{ woken_turn_id: ConversationTurnId | null }>(
       await tx.execute(sql`
         SELECT woken_turn_id FROM conversation_follow_ups
@@ -376,35 +528,17 @@ function wake(db: Database, input: FollowUpWakeInput): Promise<FollowUpWake> {
       input.late ? drop(reason) : { outcome: "wait", on };
 
     // It lives only once its arming turn ended with a decision.
-    if (armed?.state === "running" || armed?.state === "received") {
+    const { armedState } = place;
+    if (armedState === "running" || armedState === "received") {
       return waitOr("arming_turn", "arming_turn_unfinished");
     }
-    if (armed?.state !== "decided") return drop("arming_turn_unfinished");
-    if (deleted !== null) return drop("source_deleted");
-    // `stopped`: an emergency stop of the agent or of its whole workspace.
-    if (
-      agent?.status !== "active" ||
-      stopped ||
-      input.block === "agent_stopped"
-    ) {
-      return drop("agent_stopped");
-    }
-    if (bindings.some((binding) => binding.stopped)) {
+    if (armedState !== "decided") return drop("arming_turn_unfinished");
+    if (place.deleted) return drop("source_deleted");
+    if (!place.active || place.stopped || input.block === "agent_stopped") {
       return drop("agent_stopped");
     }
     if (input.block === "no_admin") return drop("no_admin");
-    const live = bindings.find((binding) => binding.live);
-    if (
-      seen.kind !== "channel" ||
-      seen.channel_state !== "active" ||
-      live === undefined ||
-      live.status !== "ready" ||
-      live.mode !== "on" ||
-      live.install === "revoked" ||
-      (live.membership !== null && live.membership !== "joined")
-    ) {
-      return drop("channel_unreachable");
-    }
+    if (live === null) return drop("channel_unreachable");
     // A share heard since the caller asked counts too.
     if (live.external_shared || input.sharing === "external") {
       return drop("channel_shared");
@@ -421,24 +555,48 @@ function wake(db: Database, input: FollowUpWakeInput): Promise<FollowUpWake> {
     if (await followUpClosedToAsker(tx, input.workspaceId, seen)) {
       return drop("channel_unreachable");
     }
-    if (agent.rollout !== "on") return drop("conversation_off");
+    if (place.rollout !== "on") return drop("conversation_off");
     if (input.block === "budget_refused") return drop("budget_refused");
     // Said on the console's list alone: its people cannot mend a connection.
     if (input.block === "provider_refused") {
       return waitOr("connection", "provider_refused");
     }
-    if (input.late) {
-      return drop(
-        "server_down",
-        seen.channel_id === null || !seen.thread_ts
-          ? null
-          : {
-              installationId: live.installation_id,
-              channelId: seen.channel_id,
-              threadTs: seen.thread_ts,
-            },
+    const line =
+      seen.channel_id === null || !seen.thread_ts
+        ? null
+        : {
+            installationId: live.installation_id,
+            channelId: seen.channel_id,
+            threadTs: seen.thread_ts,
+          };
+    // One already judged to wake keeps its wake, however its tries go.
+    if (mine.woken_turn_id === null) {
+      const [at] = rowsOf<{ now: number; woken: boolean }>(
+        await tx.execute(sql`
+          SELECT (extract(epoch FROM now()) * 1000)::float8 AS now,
+            ${turnWoken(sql`${seen.armed_turn_id}::uuid`)} AS woken`),
       );
+      if (at === undefined) throw new Error("the clock read no row");
+      const reason = followUpHold({
+        // One set again after a restart was set by who pressed for it.
+        armedBy: at.woken && seen.rearmed_from === null ? "woken" : "person",
+        ...(await followUpChain(tx, {
+          agentId: seen.agent_id,
+          topicId: seen.topic_id,
+        })),
+        now: at.now,
+      });
+      if (reason !== null) {
+        if (!input.dryRun) {
+          await tx.execute(sql`
+            UPDATE conversation_follow_ups
+            SET state = 'held', end_reason = ${reason}, held_at = now()
+            WHERE id = ${input.id}::uuid`);
+        }
+        return { outcome: "held", reason, line };
+      }
     }
+    if (input.late) return drop("server_down", line);
     const { turn } = input;
     if (input.dryRun || turn === null) return { outcome: "would_wake" };
 
@@ -471,46 +629,60 @@ function wake(db: Database, input: FollowUpWakeInput): Promise<FollowUpWake> {
         listen: live.listen,
       };
     }
-    const scope = {
-      workspaceId: input.workspaceId,
-      agentId: seen.agent_id,
-      conversationId: seen.conversation_id,
-      topicId: seen.topic_id,
-    };
-    await tx.insert(conversationTurns).values({
-      id: turn.turnId,
-      ...scope,
-      origin: "m2",
-      state: "running",
-      // No one asks now: the agent's own turn, charged as root none.
-      requesterKind: "agent",
-      requesterId: seen.agent_id,
-      sources,
-      releaseId: turn.releaseId,
-      slackInstallationId: live.installation_id,
-      // Its writer's until queued: no pass ends it in between.
-      slackStatusClaimedAt: sql`now()`,
-    });
+    const issued = await writeWokenTurn(
+      tx,
+      { ...seen, workspaceId: input.workspaceId },
+      { sources: place.sources, live },
+      turn,
+    );
     await tx.execute(sql`
       UPDATE conversation_follow_ups SET woken_turn_id = ${turn.turnId}::uuid
       WHERE id = ${input.id}::uuid`);
-    const issued = await insertTurnPermitIn(
-      tx,
-      { ...turn, ...scope },
-      { kind: "none" },
-    );
-    if (issued.outcome !== "issued") {
-      throw new Error(`follow-up turn permit not written: ${issued.outcome}`);
-    }
-    return {
-      outcome: "issued",
-      turnId: turn.turnId,
-      expiresAt: issued.expiresAt,
-      place: issued.place,
-      listen: live.listen,
-    };
+    return issued;
   });
 }
+
+/**
+ * The live binding of the agent (`agentId`) in the channel of conversation
+ * `c`, to join LATERAL as `b` where what is due in a thread is read.
+ */
+export const bindingInChannel = (agentId: SQL) => sql`LATERAL (
+  SELECT b.installation_id AS binding_installation_id,
+    b.surface_kind = 'private_channel' AS binding_private,
+    b.external_shared, b.external_shared_at
+  FROM surface_bindings b
+  JOIN slack_installations i ON i.id = b.installation_id
+  WHERE b.agent_id = ${agentId} AND b.surface = 'slack'
+    AND b.external_surface_id = c.channel_id
+    AND i.team_id = c.team_id AND b.revoked_at IS NULL
+  ORDER BY b.id
+  LIMIT 1) b ON true`;
+
+export type BoundRow = {
+  channel_id: string | null;
+  binding_installation_id: string | null;
+  binding_private: boolean | null;
+  external_shared: boolean | null;
+  external_shared_at: Date | string | null;
+};
+
+export const boundOf = (
+  row: BoundRow,
+): Pick<DueFollowUp, "channelId" | "binding"> => ({
+  channelId: row.channel_id,
+  binding:
+    row.binding_installation_id === null
+      ? null
+      : {
+          installationId: row.binding_installation_id,
+          private: row.binding_private === true,
+          externalShared: row.external_shared === true,
+          sharingObservedAt:
+            row.external_shared_at === null
+              ? null
+              : new Date(row.external_shared_at),
+        },
+});
 
 /** The store's half that wakes: `recordOf` reads a follow-up's row. */
 export function followUpWakes<Row>(
@@ -527,34 +699,14 @@ export function followUpWakes<Row>(
           : sql`AND (date_trunc('milliseconds', f.due_at), f.id) > (
               timestamptz 'epoch' + ${after.dueAt} * interval '1 millisecond',
               ${after.id}::uuid)`;
-      const rows = rowsOf<
-        Row & {
-          note_handed: string | null;
-          channel_id: string | null;
-          binding_installation_id: string | null;
-          binding_private: boolean | null;
-          external_shared: boolean | null;
-          external_shared_at: Date | string | null;
-        }
-      >(
+      const rows = rowsOf<Row & BoundRow & { note_handed: string | null }>(
         await db.execute(sql`
           SELECT f.*, ${leftForLaterTurns(sql`f.note`)} AS note_handed,
-            c.channel_id, b.installation_id AS binding_installation_id,
-            b.private AS binding_private,
-            b.external_shared, b.external_shared_at
+            c.channel_id, b.*
           FROM conversation_follow_ups f
           JOIN conversations c ON c.id = f.conversation_id
           JOIN conversation_turns ct ON ct.id = f.armed_turn_id
-          LEFT JOIN LATERAL (
-            SELECT b.installation_id, b.external_shared, b.external_shared_at,
-              b.surface_kind = 'private_channel' AS private
-            FROM surface_bindings b
-            JOIN slack_installations i ON i.id = b.installation_id
-            WHERE b.agent_id = f.agent_id AND b.surface = 'slack'
-              AND b.external_surface_id = c.channel_id
-              AND i.team_id = c.team_id AND b.revoked_at IS NULL
-            ORDER BY b.id
-            LIMIT 1) b ON true
+          LEFT JOIN ${bindingInChannel(sql`f.agent_id`)}
           WHERE f.state = 'pending' AND f.due_at <= now() ${from}
           ORDER BY date_trunc('milliseconds', f.due_at), f.id
           LIMIT ${limit}`),
@@ -563,19 +715,7 @@ export function followUpWakes<Row>(
         (row): DueFollowUp => ({
           // Read for the turn it wakes: the note as that one may have it.
           followUp: { ...recordOf(row), note: row.note_handed },
-          channelId: row.channel_id,
-          binding:
-            row.binding_installation_id === null
-              ? null
-              : {
-                  installationId: row.binding_installation_id,
-                  private: row.binding_private === true,
-                  externalShared: row.external_shared === true,
-                  sharingObservedAt:
-                    row.external_shared_at === null
-                      ? null
-                      : new Date(row.external_shared_at),
-                },
+          ...boundOf(row),
         }),
       );
     },

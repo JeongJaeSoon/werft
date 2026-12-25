@@ -52,6 +52,30 @@ describe("slackNoticeFor", () => {
     );
   });
 
+  test("a stopped agent's line asks for the message again, promising no later answer", () => {
+    expect(
+      USER_LOCALE_VALUES.map((locale) => [
+        locale,
+        slackNoticeText(locale, { message: "agentInactive" }),
+      ]),
+    ).toEqual(
+      expect.arrayContaining([
+        [
+          "ko",
+          "이 에이전트는 지금 멈춰 있어요. 에이전트 관리자에게 문의하고, 다시 켜진 뒤에 다시 말해 주세요",
+        ],
+        [
+          "ja",
+          "このエージェントは現在停止しています。エージェントの管理者に問い合わせ、再開後にもう一度話しかけてください",
+        ],
+        [
+          "en",
+          "This agent is stopped right now. Contact the agent's admin, and write again once it is back on",
+        ],
+      ]),
+    );
+  });
+
   test("the copy is the wording the design gives", () => {
     expect(SLACK_NOTICE_MESSAGES.ko).toMatchObject({
       connect: "웹에서 Slack 계정을 연결해 주세요",
@@ -86,11 +110,11 @@ describe("slackNoticeFor", () => {
   test("a stop's lines are the wording decided for them, the count in each language", () => {
     expect(SLACK_NOTICE_MESSAGES.ko).toMatchObject({
       sessionStopped:
-        "요청하신 대로 작업을 멈췄어요. 이어서 하려면 이 스레드에 다시 써 주세요.",
+        "요청하신 대로 작업을 멈췄어요. 이어서 하려면 저를 다시 불러 주세요.",
       sessionStoppedQueued:
-        "요청하신 대로 작업을 멈췄어요. 기다리던 글 {count}개도 처리하지 않았어요. 이어서 하려면 이 스레드에 다시 써 주세요.",
+        "요청하신 대로 작업을 멈췄어요. 기다리던 글 {count}개도 처리하지 않았어요. 이어서 하려면 저를 다시 불러 주세요.",
       nothingToStop: "지금 멈출 작업이 없어요.",
-      stopNotPermitted: "이 스레드의 작업을 멈출 권한이 없어요",
+      stopNotPermitted: "멈출 권한이 없어요. 작업은 계속 중이에요.",
       taskStoppedBeforeStart:
         "요청하신 대로 작업을 시작하기 전에 멈추고 닫았어요. 다시 하려면 새로 맡겨 주세요.",
     });

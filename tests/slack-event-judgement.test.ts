@@ -25,20 +25,24 @@ test("one place reads a person off a Slack event, and every way in asks it", asy
   expect(await filesWith(/\bauthorizeSlackInput\(/)).toEqual([
     "apps/control-host/src/wiring/slack-listen-change.ts",
     "apps/control-host/src/wiring/slack-proposal-start.ts",
+    "apps/control-host/src/wiring/slack-requester-check.ts",
     "apps/control-host/src/wiring/slack-routine-pause.ts",
     "apps/control-host/src/wiring/slack-routine-proposal-start.ts",
+    "apps/control-host/src/wiring/slack-wait-rearm.ts",
     "apps/control-host/src/wiring/slack-wait-turn-off.ts",
     `${SLACK}/slack-decision.ts`,
     `${SLACK}/slack-hide-ask.ts`,
     `${SLACK}/slack-interactions.ts`,
     `${SLACK}/slack-session-handler.ts`,
+    `${SLACK}/slack-session-stopped.ts`,
     `${SLACK}/slack-thread-commands.ts`,
   ]);
 }, 30_000);
 
-test("only a kept answer's subject is marked as judged again", async () => {
+test("only a kept answer's subject, and whom a woken turn is for, are marked as judged again", async () => {
   expect(await filesWith(/judged_again: true/)).toEqual([
     "packages/contracts/src/access-control/authorization-requests.ts",
+    "packages/db/src/conversations/turn-asks.ts",
   ]);
   expect(await filesWith(/\bgivenSubjectSchema\.\w*[pP]arse\(/)).toEqual([
     "packages/platform/src/action/tools/approval.ts",

@@ -4,6 +4,7 @@ export const THREAD_COMMAND_NAMES = [
   "status",
   "mute",
   "unmute",
+  "restart",
 ] as const;
 export type ThreadCommandName = (typeof THREAD_COMMAND_NAMES)[number];
 

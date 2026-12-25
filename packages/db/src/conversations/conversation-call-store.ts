@@ -31,7 +31,7 @@ import {
 } from "@werft-ai/platform";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import {
-  workspaceStopHolds,
+  agentWorkspaceStopHolds,
   workspaceStoppedOf,
 } from "../access-control/index.ts";
 import { releaseSnapshotOf } from "../agents/index.ts";
@@ -65,6 +65,7 @@ import { rowsOf } from "../statement-rows.ts";
 import {
   conversationReplyDedupeKey,
   heardListen,
+  openSlackRequestMark,
   recordSlackPostAuthors,
   takeJudgmentForTurn,
 } from "../surface/index.ts";
@@ -221,24 +222,18 @@ function issueIn(
  * emergency stop of the agent holds, read under that share: the stop writes
  * the row, so it waits for a turn written first and ends it, and a turn
  * after it reads the stop here. One of the agent's whole workspace is read
- * the same way, under a share of the workspace's row, taken after the
+ * the same way, under a share of the workspace's row, taken before the
  * agent's.
  */
 export async function shareAgentRow(tx: Database, agentId: string) {
+  const workspaceStopped = await agentWorkspaceStopHolds(tx, agentId);
   const [agent] = await tx
-    .select({
-      stoppedAt: agents.emergencyStoppedAt,
-      workspaceId: agents.workspaceId,
-    })
+    .select({ stoppedAt: agents.emergencyStoppedAt })
     .from(agents)
     .where(eq(agents.id, agentId))
     .for("share");
   if (agent == null) return { stopped: false };
-  return {
-    stopped:
-      agent.stoppedAt !== null ||
-      (await workspaceStopHolds(tx, agent.workspaceId, "share")),
-  };
+  return { stopped: agent.stoppedAt !== null || workspaceStopped };
 }
 
 /** Takes back a mention's turn whose message another turn engaged first. */
@@ -508,6 +503,7 @@ export function createPostgresConversationCalls(
           if (input.retryOf !== undefined) {
             const [agent] = await tx
               .select({
+                status: agents.status,
                 rollout: agents.conversationRollout,
                 dmOff: dmOffIn(input.conversationId),
               })
@@ -518,6 +514,8 @@ export function createPostgresConversationCalls(
             // a rollout off: let go, nothing said.
             if (agent?.rollout !== "on" || agent.dmOff)
               return { outcome: "rollout_off" as const };
+            if (agent.status !== "active")
+              return { outcome: "agent_inactive" as const };
             // The try it follows must still be ended as its pass read it,
             // read after the binding's lock, so after any stop: one a stop
             // ended (the channel on again since, or the binding above would
@@ -595,6 +593,15 @@ export function createPostgresConversationCalls(
                   )
                   .returning({ ts: conversationEngagements.ts });
           if (engaged === undefined) throw mentionEngaged.abort();
+          if (input.retryOf === undefined) {
+            await openSlackRequestMark(tx, {
+              workspaceId: input.workspaceId,
+              agentId: input.agentId,
+              teamId: message.teamId,
+              channelId: message.channelId,
+              askTs: message.ts,
+            });
+          }
           // The posts released with the mention, its one turn's too: a mention
           // among them is engaged by it, so its other event finds it taken. As
           // a reply: the turn's mention, which its readers take it by, stays

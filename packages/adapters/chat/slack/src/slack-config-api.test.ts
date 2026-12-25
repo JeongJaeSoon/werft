@@ -124,6 +124,28 @@ describe("what a read of channels takes from Slack's answer", () => {
     }
   });
 
+  test("a thread's post with files is a post like any other, its files named", async () => {
+    const post = { ts: "100.1", user: "U1", text: "the plan" };
+    const { messages } = await answering({
+      messages: [
+        post,
+        { ...post, subtype: "file_share", files: [{ id: "F1", name: "n" }] },
+      ],
+    }).threadReplies("xoxb-fixture", {
+      channelId: "C0OPS",
+      threadTs: "100.1",
+      limit: 2,
+    });
+    expect(messages).toStrictEqual([
+      post,
+      {
+        ...post,
+        text: "the plan\n\n\u{1F4CE} n",
+        files: [{ id: "F1", name: "n" }],
+      },
+    ]);
+  });
+
   test("a found post names its channel, author and thread where Slack did", async () => {
     const post = {
       team_id: "T1",

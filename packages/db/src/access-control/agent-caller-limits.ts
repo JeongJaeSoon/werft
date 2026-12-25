@@ -585,6 +585,15 @@ export async function callerRefusalNow(
     : inputRefusal(limit, reach, pinnedLimitOf(session.callerLimit));
 }
 
+/** Whether the limits leave the caller the repository, read where no session is. */
+export async function callerReachesRepository(
+  tx: Database,
+  caller: Caller & { repositoryId: string },
+): Promise<boolean> {
+  const limit = await callerLimitOf(tx, caller, false);
+  return limit?.repositories?.includes(caller.repositoryId) ?? true;
+}
+
 export async function recordCallerLimited(
   tx: Database,
   input: {

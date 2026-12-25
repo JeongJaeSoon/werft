@@ -72,6 +72,7 @@ import type {
   SessionCleanupAdminService,
   SessionOutcomeService,
   SessionOutputService,
+  SessionRestartService,
   SessionService,
   SessionShareService,
   SessionStops,
@@ -309,6 +310,7 @@ function apiApp() {
         router,
         {} as WatchService,
         {} as StoppedWaitService,
+        {} as SessionRestartService,
         {} as EndingNoticeService,
       );
       registerTaskProposalStartRoutes(

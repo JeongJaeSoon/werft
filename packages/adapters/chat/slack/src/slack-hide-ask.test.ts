@@ -119,6 +119,7 @@ async function said(
         appId: "A0APP",
         agentId: "agent",
         teamId: TEAM,
+        attempts: 1,
       },
       event: { channel: "C0OPS", ts, user: PERSON },
       user: { id: PERSON, team_id: TEAM } as never,

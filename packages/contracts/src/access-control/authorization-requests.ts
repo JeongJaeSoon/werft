@@ -418,8 +418,8 @@ export const authorizationSurfaceSchema = z
     // The routine whose run this is. It names no person and no bot: the
     // routine is read again, and its agent is who acts.
     routine_id: z.uuid().optional(),
-    // No event of now: what one said earlier, judged again. Only
-    // `givenSubjectSchema` sets it.
+    // No event of now: what one said earlier, judged again. Set by
+    // `givenSubjectSchema`, and where a woken turn reads who asked.
     judged_again: z.literal(true).optional(),
   })
   .strict()

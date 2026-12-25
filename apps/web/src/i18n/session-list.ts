@@ -42,7 +42,7 @@ export const sessionListKo = {
   "mySessions.tab.ended": "끝남",
   "mySessions.watching": "지켜보는 중",
   "mySessions.watching.hint":
-    "에이전트가 일하다가 걸어 둔 일입니다. PR에 소식이 오면 이어서 합니다. 때맞춰 스레드를 다시 보기로 한 일은 지금은 때가 되었는지 기록만 합니다.",
+    "에이전트가 일하다가 걸어 둔 일입니다. PR에 소식이 오거나 기다리던 답글이 달리면 이어서 합니다. 때맞춰 스레드를 다시 보기로 한 일은 지금은 때가 되었는지 기록만 합니다.",
   "mySessions.stopped": "사람이 볼 일",
   "mySessions.count": "{count}개",
   "mySessions.when": "시각",
@@ -94,6 +94,8 @@ export const sessionListKo = {
     "좁히면 다시 넓힐 수 없습니다. 이 세션은 나만 보게 되고, 팀과 이어가려면 새 팀 세션을 엽니다.",
   "session.shareChange.leavesSlack":
     "저장하면 Slack 스레드에는 더 올리지 않고 웹에서만 이어 갑니다. 다시 넓혀도 스레드에 이어지지 않으며, 이미 올라간 글은 채널에 남습니다.",
+  "session.shareChange.leavesSlackPrivate":
+    "저장하면 Slack 스레드에는 더 올리지 않고 웹에서만 이어 갑니다. 이미 올라간 글은 채널에 남습니다.",
   "session.shareChange.teams": "팀",
   "session.shareChange.teamsLoading": "내 팀을 읽는 중…",
   "session.shareChange.teamsFailed": "내 팀 목록을 읽지 못했습니다.",
@@ -158,7 +160,7 @@ export const sessionListEn: Record<keyof typeof sessionListKo, string> = {
   "mySessions.tab.ended": "Ended",
   "mySessions.watching": "Watching",
   "mySessions.watching.hint":
-    "What agents set for themselves while working. They go on when a pull request has news. For a thread one said it would look at again, Werft for now only records when the time comes.",
+    "What agents set for themselves while working. They go on when a pull request has news or a reply they wait for comes. For a thread one said it would look at again, Werft for now only records when the time comes.",
   "mySessions.stopped": "Needs a look",
   "mySessions.count": "Total {count}",
   "mySessions.when": "When",
@@ -212,6 +214,8 @@ export const sessionListEn: Record<keyof typeof sessionListKo, string> = {
     "Once narrowed, it cannot be widened again. Only you will see this session; to carry on with your team, open a new team session.",
   "session.shareChange.leavesSlack":
     "Once saved, nothing more is posted to the Slack thread and the session continues only on the web. Widening it later does not reconnect the thread, and messages already posted stay in the channel.",
+  "session.shareChange.leavesSlackPrivate":
+    "Once saved, nothing more is posted to the Slack thread and the session continues only on the web. Messages already posted stay in the channel.",
   "session.shareChange.teams": "Teams",
   "session.shareChange.teamsLoading": "Reading your teams…",
   "session.shareChange.teamsFailed": "Could not read your teams.",
@@ -275,7 +279,7 @@ export const sessionListJa: Record<keyof typeof sessionListKo, string> = {
   "mySessions.tab.ended": "終了",
   "mySessions.watching": "見守り中",
   "mySessions.watching.hint":
-    "エージェントが作業の途中で見守ると決めたものです。PRに動きがあれば続けます。時間をおいてスレッドをもう一度見ると決めたものは、現時点では時刻になったかを記録するだけです。",
+    "エージェントが作業の途中で見守ると決めたものです。PRに動きがあるか、待っていた返信が来れば続けます。時間をおいてスレッドをもう一度見ると決めたものは、現時点では時刻になったかを記録するだけです。",
   "mySessions.stopped": "人の確認が必要",
   "mySessions.count": "{count}件",
   "mySessions.when": "日時",
@@ -329,6 +333,8 @@ export const sessionListJa: Record<keyof typeof sessionListKo, string> = {
     "狭めると再び広げられません。このセッションは自分だけが見られるようになり、チームと続けるには新しいチームのセッションを開きます。",
   "session.shareChange.leavesSlack":
     "保存すると、Slack のスレッドにはこれ以上投稿されず、Web だけで続きます。あとで広げてもスレッドにはつながらず、投稿済みのメッセージはチャンネルに残ります。",
+  "session.shareChange.leavesSlackPrivate":
+    "保存すると、Slack のスレッドにはこれ以上投稿されず、Web だけで続きます。投稿済みのメッセージはチャンネルに残ります。",
   "session.shareChange.teams": "チーム",
   "session.shareChange.teamsLoading": "自分のチームを読み込んでいます…",
   "session.shareChange.teamsFailed": "自分のチーム一覧を読み込めませんでした。",

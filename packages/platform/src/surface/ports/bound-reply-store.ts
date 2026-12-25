@@ -6,6 +6,7 @@ import type {
   UserLocale,
 } from "@werft-ai/contracts";
 import type { ChannelConversationKey } from "../../conversations/ports/conversation-store.ts";
+import type { RepliedQuestion } from "../../sessions/ports/pending-requests.ts";
 import type { SurfaceInboundFence } from "./surface-inbound-event-store.ts";
 
 /**
@@ -77,12 +78,17 @@ export type ClosedWork = {
 /**
  * Work that is stopped or paused, as a post in its thread finds it: work still
  * open (a stop or a pause closes nothing) whose session takes no input until
- * it is resumed.
+ * it is resumed, or whose person stopped it (`byPerson`).
  */
 export type StoppedWork = {
   admission: "stopping" | "stopped" | "pausing" | "paused";
   /** Why the system paused it; null for a person's pause, and for a stop. */
   pauseReason: (typeof PAUSE_REASON_VALUES)[number] | null;
+  /**
+   * A person stopped the work and nothing holds its session: no resume is
+   * needed, and it goes on once someone asks the agent.
+   */
+  byPerson: boolean;
   /** What a resume of it is asked against. */
   revision: number;
   /** Which stop this is: a session stopped again after a resume is in another. */
@@ -131,6 +137,19 @@ export interface BoundReplyStore {
    * open.
    */
   closedWork(sessionId: string): Promise<ClosedWork | null>;
+  /**
+   * Whether the link's thread has a progress message up, which says itself
+   * that the work was stopped.
+   */
+  progressShown(sessionLinkId: string): Promise<boolean>;
+  /**
+   * The question a reply under the answer key `key` answers: the one it did
+   * already, else the last the session asked that may still take an answer.
+   */
+  repliedQuestion(
+    sessionId: string,
+    key: string,
+  ): Promise<RepliedQuestion | null>;
   /** The session's work when it is stopped or paused; null for any other. */
   stoppedWork(sessionId: string): Promise<StoppedWork | null>;
   /** The thread's work when the cleanup hides it; null for any other. */

@@ -15,7 +15,7 @@
 //   web-user.mjs <run> key <who> <personal|agent> <scope,scope> [agent id]  secret → keys/<who>
 //   web-user.mjs <run> demo-login <owner|member>  source-defined demo credentials
 //   web-user.mjs <run> slack-config <who> <workspace>  mock config token, never printed
-//   web-user.mjs <run> slack-install <who> <agent id>  mock OAuth with the person's cookie
+//   web-user.mjs <run> slack-install <who> <agent id> [scope,scope]  mock OAuth with the person's cookie, with more bot scopes
 //   web-user.mjs <run> slack-event <agent> <mode> [channel seq [parent]]  signed mock inbound request (join|leave: the bot enters or leaves channel, leave as group_left/channel_left, leave-member as member_left_channel; archive|unarchive|rename|channel-delete: Slack's channel_* or group_* (G channel) lifecycle event, rename to the last word; a higher seq is later; edit|delete|delete-bot|tombstone change post seq, parent 0 for none, the last word tags the event id)
 //   web-user.mjs <run> slack-cards <agent>           the mock's cards: ts, buttons, updates so far
 //   web-user.mjs <run> slack-click <agent> <allow|allow-session|deny|continue|start-fresh|task-complete|task-cancel>  press that button on the newest card, signed by the mock
@@ -207,13 +207,20 @@ switch (cmd) {
       });
       break;
     }
+    // Scopes the build does not ask for yet, as an admin who allowed them.
+    const asked = new URL(start.json.authorize_url);
+    if (rest[1])
+      asked.searchParams.set(
+        "scope",
+        `${asked.searchParams.get("scope")},${rest[1]}`,
+      );
     let grant;
     try {
       grant = JSON.parse(
         composeBun(
           'let status; try { const url = new URL(await Bun.stdin.text()); const r = await fetch("http://mock-slack:4020/fake/oauth/authorize" + url.search); status = r.status; if (!r.ok) throw new Error(); console.log(await r.text()); } catch { console.error(`mock authorize failed (HTTP ${status ?? "unavailable"})`); process.exit(1); }',
           [],
-          start.json.authorize_url,
+          asked.href,
         ),
       );
     } catch (error) {

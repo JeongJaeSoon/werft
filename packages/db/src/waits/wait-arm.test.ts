@@ -27,6 +27,7 @@ import {
   endTurn,
   requestedPush,
   setWaitBudget,
+  WAIT_SESSION_BUDGET,
   type WaitWorld,
   waitDue,
   waitSession,
@@ -112,7 +113,7 @@ async function wokenBy(id: string) {
   );
   if (due === undefined) throw new Error("the wait is not due");
   await reads.record(due, checksSeen(["lint"]));
-  const applied = await runWaitWakes(db, (_, error) => {
+  const applied = await runWaitWakes(db, WAIT_SESSION_BUDGET, (_, error) => {
     throw error;
   });
   expect(applied.woken).toBe(1);
@@ -575,6 +576,7 @@ describe("taking back", () => {
       state: "ended",
       note: null,
     });
-    expect((await runWaitWakes(db, () => {})).woken).toBe(0);
+    const applied = await runWaitWakes(db, WAIT_SESSION_BUDGET, () => {});
+    expect(applied.woken).toBe(0);
   });
 });

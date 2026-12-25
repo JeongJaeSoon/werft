@@ -63,6 +63,7 @@ import {
 import { insertPrincipalReceipt } from "../sessions/index.ts";
 import { notDeleted } from "../soft-delete.ts";
 import { takeLastNotice } from "./member-notices.ts";
+import { noticeLocale } from "./notice-locale.ts";
 import { closeSlackApp } from "./slack-app-close.ts";
 
 type Row = typeof slackApps.$inferSelect;
@@ -348,7 +349,10 @@ async function agentForApp(
     };
   }
   const [version] = await tx
-    .select({ card: agentVersions.card })
+    .select({
+      card: agentVersions.card,
+      language: noticeLocale(sql`${agentReleases.id}`, sql`NULL`),
+    })
     .from(agentReleases)
     .innerJoin(agentVersions, eq(agentVersions.id, agentReleases.versionId))
     .where(
@@ -368,6 +372,7 @@ async function agentForApp(
       typeof role === "string" && role.trim() !== ""
         ? role
         : (agent.description ?? ""),
+    language: version?.language ?? null,
     active: true,
   };
 }
@@ -980,6 +985,7 @@ export function createPostgresSlackAppStore(
               name: agent.name,
               slug: agent.slug,
               role: agent.role,
+              language: agent.language ?? null,
             };
       });
     },

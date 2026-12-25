@@ -14,6 +14,7 @@ import {
   createPostgresPendingRequests,
   createPostgresSessionControl,
   createPostgresSessionReader,
+  createPostgresSessionStops,
   createPostgresSessionUnitOfWork,
   createPostgresWorkerPendingStore,
   createPostgresWorkerUnitOfWork,
@@ -1063,6 +1064,40 @@ describe("a park every request of which expired unanswered", () => {
     });
     expect(await carriedOn(turn.turnRowId)).toEqual([]);
     expect(await slotsOf(turn.sessionId)).toBe(0);
+  });
+
+  test("once a stop took back what a park waited on, a person's input wakes it as the next turn, and nothing is carried on", async () => {
+    const turn = await parked();
+    const [session] = await db
+      .select({ ownerId: sessions.ownerId })
+      .from(sessions)
+      .where(eq(sessions.id, turn.sessionId));
+    expect(
+      await createPostgresSessionStops(db).cancelQueued({
+        principal: { ownerId: session?.ownerId ?? "" },
+        sessionId: turn.sessionId,
+        idempotencyKey: "slack-stop:parked",
+      }),
+    ).toMatchObject({ outcome: "cancelled", waits: 1, closed: false });
+    expect(await admission(turn.sessionId)).toEqual({
+      admission: "paused",
+      pauseReason: "awaiting_input",
+    });
+
+    expect(await sendAs(await person(), turn.sessionId, "go on")).toMatchObject(
+      { outcome: "accepted", response: { resumed: true } },
+    );
+
+    expect(await admission(turn.sessionId)).toEqual({
+      admission: "resuming",
+      pauseReason: null,
+    });
+    expect(await carriedOn(await parkedTurnOf(turn.requestId))).toEqual([]);
+    // 2 was kept for the turn the answer would have carried on.
+    expect(await line(turn.sessionId)).toEqual([
+      [1, "interrupted", "first input"],
+      [3, "queued", "go on"],
+    ]);
   });
 
   test("a resume wakes it: the turn goes on with the denial", async () => {

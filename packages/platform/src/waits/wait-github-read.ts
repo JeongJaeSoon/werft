@@ -12,6 +12,7 @@ import type {
 } from "../action/ports/github-api.ts";
 import {
   GitHubCallError,
+  type GitHubConversationReadGate,
   type GitHubGate,
   GitHubGateError,
   type GitHubGrant,
@@ -82,15 +83,26 @@ export type WaitReading =
    */
   | { kind: "unread"; againInMs: number }
   /** The push it waits on first did not go through. */
-  | { kind: "push_failed"; pushIntentId: string; facts: WaitFacts };
+  | { kind: "push_failed"; pushIntentId: string; facts: WaitFacts }
+  /** The agent, not a session, was refused the read: it waits in vain. */
+  | { kind: "refused" };
 
-export type PullRequestWaitTarget = {
-  /** The session whose GitHub settings and connection the read runs under. */
-  sessionId: SessionId;
+/**
+ * Whose GitHub settings and connection a read runs under: a session's, or
+ * those an agent reads with for a conversation, read-only and with no session.
+ */
+export type WaitReadAs =
+  | { sessionId: SessionId }
+  | { workspaceId: string; agentId: string };
+
+export type PullRequestWaitTarget = WaitReadAs & {
   repositoryId: string;
   pullRequestNumber: number;
   kind: PullRequestWaitKind;
 };
+
+/** What the reader needs of the gate's answer. */
+type ReadGrant = Pick<GitHubGrant, "api" | "unit">;
 
 /** Throws once the unit's share is spent or paused: the read stops there. */
 type Spend = (
@@ -147,20 +159,20 @@ function keptNames(failed: readonly string[]): string[] {
 /**
  * Reads GitHub for a wait on a pull request and says whether what it waits
  * for has happened. It wakes no one and writes nothing: what it saw goes back
- * to the caller. Every read passes the gate as the session's own, so a
- * repository or a switch taken from the agent stops the reads.
+ * to the caller. Every read passes the gate as the session's own, or as the
+ * agent's own read, so a repository or a switch taken from the agent stops
+ * the reads.
  */
 export function createWaitGitHubReader(deps: {
-  gate: Pick<GitHubGate, "grant">;
+  gate: Pick<GitHubGate, "grant"> &
+    Pick<GitHubConversationReadGate, "conversationRead">;
   quota: Pick<SessionOutcomeStore, "spend" | "noteRateLimit">;
   /**
    * The session's own pushes to the repository, by branch. One asked for in a
    * turn goes out after it, so until then GitHub shows the commit before it,
    * and may a while longer: `replaced` are those it pushed another one after.
    */
-  branchPushes(
-    target: Pick<PullRequestWaitTarget, "sessionId" | "repositoryId">,
-  ): Promise<
+  branchPushes(target: { sessionId: SessionId; repositoryId: string }): Promise<
     readonly {
       branch: string;
       onItsWay: boolean;
@@ -183,13 +195,30 @@ export function createWaitGitHubReader(deps: {
     return grant;
   }
 
-  const granted = (
-    { sessionId, repositoryId }: PullRequestWaitTarget,
+  async function granted(
+    target: PullRequestWaitTarget,
     purpose: "actions_read" | "pull_request_read",
-  ) => grantFor({ sessionId, repositoryId, purpose });
+  ): Promise<ReadGrant> {
+    const { repositoryId } = target;
+    if ("sessionId" in target) {
+      return grantFor({ sessionId: target.sessionId, repositoryId, purpose });
+    }
+    const { workspaceId, agentId } = target;
+    const kind = purpose === "actions_read" ? "ci_status" : "pull_request";
+    const read = await deps.gate.conversationRead({
+      workspaceId,
+      agentId,
+      repositoryId,
+      kind,
+    });
+    if (read === null) {
+      throw new GitHubUnavailableError("The repository is not on GitHub");
+    }
+    return read;
+  }
 
   async function reviewsAfter(
-    grant: GitHubGrant,
+    grant: ReadGrant,
     number: number,
     baseline: WaitBaseline,
     spend: Spend,
@@ -213,7 +242,7 @@ export function createWaitGitHubReader(deps: {
 
   /** Why a review wakes no one, or null when a person who may write left it. */
   async function ignoredFor(
-    grant: GitHubGrant,
+    grant: ReadGrant,
     author: GitHubPullRequestReview["author"],
     spend: Spend,
   ): Promise<IgnoredReview["reason"] | null> {
@@ -300,7 +329,7 @@ export function createWaitGitHubReader(deps: {
     const ciGrant = await granted(target, "actions_read");
     const grant = await granted(target, "pull_request_read");
     // Before the pull request: a push that ends in between has moved its head.
-    const pushes = await deps.branchPushes(target);
+    const pushes = "sessionId" in target ? await deps.branchPushes(target) : [];
     // The pull request, its commit's check runs, and its workflow runs.
     await spend(ciGrant, 3);
     const { pullRequest } = await grant.api.getPullRequest(number);
@@ -377,7 +406,9 @@ export function createWaitGitHubReader(deps: {
         });
       } catch (error) {
         if (error instanceof GitHubGateError) {
-          return { kind: "unread", againInMs: REFUSED_AGAIN_MS };
+          return "sessionId" in target
+            ? { kind: "unread", againInMs: REFUSED_AGAIN_MS }
+            : { kind: "refused" };
         }
         if (error instanceof GitHubCallError) {
           if (unit !== null && error.retryAt !== null) {
@@ -405,24 +436,39 @@ export function createWaitGitHubReader(deps: {
     },
 
     /**
-     * Reads once for a session about to arm a wait, as any GitHub read of
-     * its tools: outside the share, and failing as they fail. A review is
-     * waited for from here on, so `baseline` is the newest one there is.
-     * `repositoryName` is `owner/name`, which the gate maps to a repository
-     * the session may work on; with neither it nor an id, the session's own.
+     * Reads once for a turn about to arm a wait, as any GitHub read of its
+     * tools: outside the share, and failing as they fail. A review is waited
+     * for from here on, so `baseline` is the newest one there is. For a
+     * session, `repositoryName` is `owner/name`, which the gate maps to a
+     * repository it may work on; with neither it nor an id, the session's own.
      */
     async readToArm({
       repository,
       ...asked
-    }: Omit<PullRequestWaitTarget, "repositoryId"> & {
-      repository: Pick<GitHubWork, "repositoryId" | "repositoryName">;
-    }): Promise<{ repositoryId: string; answer: WaitAnswer }> {
-      const grant = await grantFor({
-        sessionId: asked.sessionId,
-        ...repository,
-        purpose: "pull_request_read",
-      });
-      const { repositoryId } = grant.context;
+    }: Pick<PullRequestWaitTarget, "kind" | "pullRequestNumber"> &
+      (
+        | {
+            sessionId: SessionId;
+            repository: Pick<GitHubWork, "repositoryId" | "repositoryName">;
+          }
+        | {
+            workspaceId: string;
+            agentId: string;
+            repository: { repositoryId: string };
+          }
+      )): Promise<{ repositoryId: string; answer: WaitAnswer }> {
+      const purpose = "pull_request_read";
+      let grant: ReadGrant;
+      let repositoryId: string;
+      if ("sessionId" in asked) {
+        const { sessionId } = asked;
+        const own = await grantFor({ sessionId, ...repository, purpose });
+        grant = own;
+        repositoryId = own.context.repositoryId;
+      } else {
+        repositoryId = repository.repositoryId as string;
+        grant = await granted({ ...asked, repositoryId }, purpose);
+      }
       const free: Spend = async () => {};
       if (asked.kind !== "pr_review") {
         const answer = await readAs({ ...asked, repositoryId }, {}, free);
@@ -446,9 +492,11 @@ export function createWaitGitHubReader(deps: {
      * Has the gate judge the reads a wait of this kind will make, for one
      * armed before there is a pull request to read. Throws as they would.
      */
-    async judgeReads(
-      target: Omit<PullRequestWaitTarget, "pullRequestNumber">,
-    ): Promise<void> {
+    async judgeReads(target: {
+      sessionId: SessionId;
+      repositoryId: string;
+      kind: PullRequestWaitKind;
+    }): Promise<void> {
       const { sessionId, repositoryId, kind } = target;
       if (kind === "pr_checks") {
         await grantFor({ sessionId, repositoryId, purpose: "actions_read" });

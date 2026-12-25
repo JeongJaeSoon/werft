@@ -19,7 +19,6 @@ Werft does not train any AI model on messages it reads in Slack. Agents call mod
 ### Messages read in other channels
 
 - **The messages it read**: Only the message's location (team, channel, ts) is stored. When the original is deleted in Slack, answers written from it are left out of what later answers draw on. An answer already posted stays.
-- **Messages found by search**: Neither the text nor the location is stored. The agent puts what it found in its own words, but a quote shorter than 40 characters may stay in the answer and in a session started from it. Deleting the original does not delete that quote.
 - **The agent's answer**: Stored like any other answer.
 - **Channels a look-around watches**: The messages themselves are not stored. Only the few lines the agent wrote about each channel, with links to the messages, go to the look-around's session, where they are stored like its other input.
 

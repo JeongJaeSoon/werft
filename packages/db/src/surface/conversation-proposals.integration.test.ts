@@ -1,9 +1,14 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import {
+  type ConversationTopicId,
   type ConversationTurnId,
+  conversationCallKeySchema,
+  conversationIdSchema,
   TASK_PROPOSAL_OPEN_FOR_MS,
+  type TaskProposalId,
 } from "@werft-ai/contracts";
+import { hashConversationCallToken } from "@werft-ai/platform";
 import {
   createTempDatabase,
   type TempDatabase,
@@ -12,12 +17,27 @@ import {
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
+import { createPostgresAgentEmergencyStopStore } from "../agents/agent-emergency-stop.ts";
+import { createPostgresWorkspaceEmergencyStopStore } from "../agents/workspace-emergency-stop.ts";
 import type { Database } from "../queries.ts";
+import { createPostgresRoutineStore } from "../routines/routine-store.ts";
 import * as schema from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { withAdminTeam } from "../testing/fixture-agent.ts";
 import { fixtureTeamSql } from "../testing/fixture-team.ts";
+import { backendPid, waitsOn } from "../testing/lock-wait.ts";
+import { idOf, person } from "../testing/people.ts";
+import { routineInput } from "../testing/routines.ts";
+import { issueTurnPermit } from "../testing/turn-permit.ts";
 import { createPostgresConversationProposals } from "./conversation-proposals.ts";
+import { createPostgresConversationReplies } from "./conversation-replies.ts";
+import {
+  createPostgresLookAroundPosts,
+  lookAroundProposalKey,
+} from "./look-around-posts.ts";
+import { linkTaskEnded } from "./session-link-openers.ts";
+import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
+import { createPostgresSurfaceBindingStore } from "./surface-bindings.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 
@@ -32,6 +52,7 @@ integration("task proposals of one thread at once on PostgreSQL", () => {
   let agentId: string;
   let installationId: string;
   let conversationId: string;
+  const bindingId = randomUUID();
   const TEAM = "T0PROPOSE";
   const CHANNEL = "C0PROPOSE";
   let count = 0;
@@ -86,7 +107,7 @@ integration("task proposals of one thread at once on PostgreSQL", () => {
            ceiling_actions, ceiling_disclosure, status)
          VALUES ($1, $2, $3, 'slack', $4, $5, 'public_channel', 'on', 'free',
            '{}', 'full', 'ready')`,
-        [randomUUID(), workspaceId, agentId, installationId, CHANNEL],
+        [bindingId, workspaceId, agentId, installationId, CHANNEL],
       );
     });
   }, 60_000);
@@ -273,6 +294,417 @@ integration("task proposals of one thread at once on PostgreSQL", () => {
     }
     expect((await threadNow(thread)).posts).toEqual([]);
   }, 30_000);
+
+  type Stop = { stop(on: Database): Promise<unknown>; end(): Promise<unknown> };
+
+  /** Each emergency stop that covers the thread, by an admin. */
+  async function stopOf(kind: string): Promise<Stop> {
+    const principal = await person(db, workspaceId, "admin");
+    const by = { principal, workspaceId, reason: "a leak" };
+    if (kind === "agent") {
+      const store = createPostgresAgentEmergencyStopStore;
+      return {
+        stop: (on) => store(on).stop({ ...by, agentId }),
+        end: () => store(db).reenable({ ...by, agentId }),
+      };
+    }
+    if (kind === "workspace") {
+      const store = createPostgresWorkspaceEmergencyStopStore;
+      const input = { ...by, actorUserId: idOf(principal) };
+      return {
+        stop: (on) => store(on).stop(input),
+        end: () => store(db).reenable(input),
+      };
+    }
+    const store = createPostgresSurfaceBindingStore;
+    return {
+      stop: (on) => store(on).emergencyStop({ ...by, agentId, bindingId }),
+      end: () => store(db).endEmergencyStop({ ...by, agentId, bindingId }),
+    };
+  }
+
+  /** A turn of a new thread ended on `decision`. */
+  async function decided(decision: string): Promise<ConversationTurnId> {
+    const turnId = (await threadOfTwo()).turns[0] as ConversationTurnId;
+    if (decision === "reply") {
+      await unchecked(async (query) => {
+        await query(
+          "UPDATE conversation_turns SET decision = 'reply', task_draft = NULL WHERE id = $1",
+          [turnId],
+        );
+      });
+    }
+    return turnId;
+  }
+
+  /** Says what the turn decided, over `on`. */
+  const post = (on: Database, turnId: ConversationTurnId) =>
+    createPostgresConversationReplies(
+      on,
+      createPostgresSlackOutboxStore(on),
+      createPostgresConversationProposals(on, {
+        openForMs: async () => TASK_PROPOSAL_OPEN_FOR_MS,
+      }),
+      { propose: () => Promise.reject(new Error("no routine")) },
+    ).post(turnId);
+
+  /** The turns with a post a send takes now. */
+  async function taken() {
+    const claims = await createPostgresSlackOutboxStore(db).claim({
+      limit: 100,
+      leaseMs: 60_000,
+    });
+    const ids = claims.map((claim) => claim.id);
+    const { rows } = await pool.query<{ turn: string }>(
+      "SELECT conversation_turn_id AS turn FROM slack_outbox WHERE id = ANY($1::uuid[]) AND conversation_turn_id IS NOT NULL",
+      [ids],
+    );
+    return rows.map((row) => row.turn);
+  }
+
+  /** Runs `work` in a transaction left open until `release` is called. */
+  async function heldOpen<T>(work: (tx: Database) => Promise<T>) {
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let reached = (_pid: number) => {};
+    const written = new Promise<number>((resolve) => {
+      reached = resolve;
+    });
+    const done = db.transaction(async (tx) => {
+      const pid = await backendPid(tx);
+      const result = await work(tx);
+      reached(pid);
+      await held;
+      return result;
+    });
+    // A failure before the write is thrown here, not waited for.
+    const pid = await Promise.race([
+      written,
+      done.then(() => Promise.reject(new Error("ended before it was held"))),
+    ]);
+    return { pid, done, release };
+  }
+
+  describe.each(["agent", "workspace", "channel"])(
+    "a stop of the %s",
+    (kind) => {
+      test.each(["reply", "propose_task"])(
+        "that meets a %s being written keeps it from going out",
+        async (decision) => {
+          const { stop, end } = await stopOf(kind);
+          const turnId = await decided(decision);
+          const writing = await heldOpen((tx) => post(tx, turnId));
+          try {
+            let settled = false;
+            const stopping = stop(db).finally(() => {
+              settled = true;
+            });
+            // A card's writer holds its turn; an answer's holds nothing.
+            await waitsOn(db, writing.pid, () => settled);
+            writing.release();
+            expect(await writing.done).toBe("enqueued");
+            expect(await stopping).toMatchObject({ outcome: "stopped" });
+          } finally {
+            writing.release();
+            await writing.done.catch(() => {});
+          }
+          expect(await taken()).not.toContain(turnId);
+          await end();
+          expect(await taken()).not.toContain(turnId);
+          // What it decides on from then on goes out.
+          const later = await decided(decision);
+          expect(await post(db, later)).toBe("enqueued");
+          expect(await taken()).toEqual([later]);
+        },
+        60_000,
+      );
+
+      test("being written keeps a card that meets it from being made", async () => {
+        const { stop, end } = await stopOf(kind);
+        const turnId = await decided("propose_task");
+        const stopping = await heldOpen((tx) => stop(tx));
+        try {
+          let settled = false;
+          const posting = post(db, turnId).finally(() => {
+            settled = true;
+          });
+          expect(await waitsOn(db, stopping.pid, () => settled)).toBe(true);
+          stopping.release();
+          expect(await stopping.done).toMatchObject({ outcome: "stopped" });
+          expect(await posting).toBe("none");
+        } finally {
+          stopping.release();
+          await stopping.done.catch(() => {});
+        }
+        await end();
+        expect(await post(db, turnId)).toBe("none");
+        expect(await taken()).toEqual([]);
+      }, 60_000);
+    },
+  );
+
+  /** `db`, counting its transactions: a stop that began again shows two. */
+  function counted() {
+    const seen = { attempts: 0 };
+    const on = new Proxy(db, {
+      get(target, name) {
+        const value = Reflect.get(target, name, target);
+        if (typeof value !== "function") return value;
+        return (...args: unknown[]) => {
+          if (name === "transaction") seen.attempts += 1;
+          return Reflect.apply(value, target, args);
+        };
+      },
+    });
+    return { on, seen };
+  }
+
+  /** Until `count` backends of this database wait on a lock at once. */
+  async function lockWaits(count: number) {
+    let waiting = 0;
+    for (const until = Date.now() + 4_000; Date.now() < until; ) {
+      waiting =
+        rowsOf<{ waiting: number }>(
+          await db.execute(sql`
+            SELECT count(*)::int AS waiting FROM pg_stat_activity
+            WHERE datname = current_database() AND wait_event_type = 'Lock'`),
+        )[0]?.waiting ?? 0;
+      if (waiting >= count) break;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    expect(waiting).toBe(count);
+  }
+
+  test("a workspace's stop under way as a turn is written ends on its first try, and the turn is refused", async () => {
+    const { stop, end } = await stopOf("workspace");
+    const { topicId } = await threadOfTwo();
+    const turnId = randomUUID() as ConversationTurnId;
+    // Whoever holds the agent keeps the stop between its two rows.
+    const holding = await heldOpen((tx) =>
+      tx.execute(sql`
+        SELECT 1 FROM agents WHERE id = ${agentId}::uuid FOR SHARE`),
+    );
+    const { on, seen } = counted();
+    try {
+      const stopping = stop(on);
+      await lockWaits(1);
+      const writing = issueTurnPermit(db, {
+        turnId,
+        tokenHash: hashConversationCallToken(randomUUID()),
+        workspaceId,
+        agentId,
+        conversationId: conversationIdSchema.parse(conversationId),
+        topicId: topicId as ConversationTopicId,
+        releaseId: null,
+        connectionId: "conn-messages",
+        path: "/v1/messages",
+        model: "claude-haiku-4-5",
+        maxTokens: 256,
+        maxRequestBytes: 4_096,
+        callKey: conversationCallKeySchema.parse(`turn-${turnId}:m2`),
+        ttlMs: 180_000,
+      });
+      await lockWaits(2);
+      holding.release();
+      const [stopped, written] = await Promise.all([stopping, writing]);
+      expect(stopped).toMatchObject({ outcome: "stopped" });
+      expect(written).toEqual({ outcome: "channel_stopped" });
+      expect(seen.attempts).toBe(1);
+    } finally {
+      holding.release();
+      await holding.done.catch(() => {});
+    }
+    await end();
+  }, 30_000);
+
+  test("a channel's stop that meets a card being written ends on its first try", async () => {
+    const { stop, end } = await stopOf("channel");
+    const { topicId, turns } = await threadOfTwo();
+    // Whoever holds the topic keeps the card's writer at its turn.
+    const holding = await heldOpen((tx) =>
+      tx.execute(sql`
+        SELECT 1 FROM conversation_topics
+        WHERE id = ${topicId}::uuid FOR UPDATE`),
+    );
+    const { on, seen } = counted();
+    try {
+      const posting = post(db, turns[0] as ConversationTurnId);
+      await lockWaits(1);
+      const stopping = stop(on);
+      await lockWaits(2);
+      holding.release();
+      const [posted, stopped] = await Promise.all([posting, stopping]);
+      expect(posted).toBe("enqueued");
+      expect(stopped).toMatchObject({ outcome: "stopped" });
+      expect(seen.attempts).toBe(1);
+    } finally {
+      holding.release();
+      await holding.done.catch(() => {});
+    }
+    expect(await taken()).toEqual([]);
+    await end();
+    expect(await taken()).toEqual([]);
+  }, 30_000);
+
+  /** What a look-around run that is over proposed, in the channel. */
+  async function lookedAround(): Promise<TaskProposalId> {
+    const runId = randomUUID();
+    const proposalId = randomUUID() as TaskProposalId;
+    const routine = await createPostgresRoutineStore(db).create(
+      routineInput(
+        { workspaceId, agentId, installationId, sessionId: "" },
+        {
+          kind: "look_around",
+          sources: [{ id: "s", kind: "issues", repositoryId: randomUUID() }],
+          channelId: CHANNEL,
+        },
+      ),
+    );
+    await unchecked(async (query) => {
+      await query(
+        `INSERT INTO routine_runs (id, routine_id, scheduled_at, state, ended_at)
+         VALUES ($1, $2, now(), 'ended', now())`,
+        [runId, routine.id],
+      );
+      await query(
+        `INSERT INTO task_proposals (id, workspace_id, agent_id, source_kind,
+           routine_run_id, target_key, draft, state, opened_at, expires_at)
+         VALUES ($1, $2, $3, 'look_around', $4, $5, $6::jsonb, 'open', now(),
+           now() + interval '1 day')`,
+        [
+          proposalId,
+          workspaceId,
+          agentId,
+          runId,
+          `issue:${proposalId}`,
+          JSON.stringify({
+            goal: "fix it",
+            doneWhen: "green",
+            repository: null,
+            offer: "Fix it",
+            changes: true,
+          }),
+        ],
+      );
+    });
+    return proposalId;
+  }
+  const cardsOf = async (proposalId: TaskProposalId) =>
+    (
+      await pool.query<{ status: string }>(
+        "SELECT status FROM slack_outbox WHERE dedupe_key = $1",
+        [lookAroundProposalKey(proposalId)],
+      )
+    ).rows.map((row) => row.status);
+
+  /** A mention's task about to start: the link its thread was reserved. */
+  async function starting(): Promise<string> {
+    const turnId = await decided("propose_task");
+    const linkId = randomUUID();
+    const ts = nextTs();
+    await unchecked(async (query) => {
+      await query(
+        "UPDATE conversation_turns SET decision = 'spawn_task' WHERE id = $1",
+        [turnId],
+      );
+      await query(
+        "INSERT INTO conversation_engagements (workspace_id, agent_id, team_id, channel_id, ts, kind, conversation_turn_id) VALUES ($1, $2, $3, $4, $5, 'mention', $6)",
+        [workspaceId, agentId, TEAM, CHANNEL, ts, turnId],
+      );
+      await query(
+        `INSERT INTO session_links (id, workspace_id, owner_id, installation_id,
+           surface_binding_id, surface_ref, channel_id, thread_id, opened_by_ts,
+           agent_id, created_by, release_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8, $9, $10, 'rel-1')`,
+        [
+          linkId,
+          workspaceId,
+          workspaceId,
+          installationId,
+          bindingId,
+          `${CHANNEL}:${ts}`,
+          CHANNEL,
+          ts,
+          agentId,
+          randomUUID(),
+        ],
+      );
+    });
+    return linkId;
+  }
+
+  describe.each(["agent", "workspace", "channel"])(
+    "beside a stop of the %s",
+    (kind) => {
+      test("a look-around's card being written is not sent", async () => {
+        const { stop, end } = await stopOf(kind);
+        const proposalId = await lookedAround();
+        const writing = await heldOpen((tx) =>
+          createPostgresLookAroundPosts(tx)(10),
+        );
+        try {
+          let settled = false;
+          const stopping = stop(db).finally(() => {
+            settled = true;
+          });
+          expect(await waitsOn(db, writing.pid, () => settled)).toBe(true);
+          writing.release();
+          await writing.done;
+          expect(await stopping).toMatchObject({ outcome: "stopped" });
+        } finally {
+          writing.release();
+          await writing.done.catch(() => {});
+        }
+        await end();
+        expect(await cardsOf(proposalId)).toEqual(["failed"]);
+      }, 60_000);
+
+      test("a look-around's card that meets it is not written", async () => {
+        const { stop, end } = await stopOf(kind);
+        const proposalId = await lookedAround();
+        const stopping = await heldOpen((tx) => stop(tx));
+        try {
+          let settled = false;
+          const posting = createPostgresLookAroundPosts(db)(10).finally(() => {
+            settled = true;
+          });
+          expect(await waitsOn(db, stopping.pid, () => settled)).toBe(true);
+          stopping.release();
+          expect(await stopping.done).toMatchObject({ outcome: "stopped" });
+          await posting;
+        } finally {
+          stopping.release();
+          await stopping.done.catch(() => {});
+        }
+        await end();
+        await createPostgresLookAroundPosts(db)(10);
+        expect(await cardsOf(proposalId)).toEqual([]);
+      }, 60_000);
+
+      test("a task about to start keeps it waiting for nothing, and finds itself stopped", async () => {
+        const { stop, end } = await stopOf(kind);
+        const linkId = await starting();
+        const opening = await heldOpen((tx) => linkTaskEnded(tx, linkId));
+        try {
+          let settled = false;
+          const stopping = stop(db).finally(() => {
+            settled = true;
+          });
+          expect(await waitsOn(db, opening.pid, () => settled)).toBe(false);
+          expect(await stopping).toMatchObject({ outcome: "stopped" });
+          opening.release();
+          expect(await opening.done).toBe(false);
+        } finally {
+          opening.release();
+          await opening.done.catch(() => {});
+        }
+        await end();
+        expect(await linkTaskEnded(db, linkId)).toBe(true);
+      }, 60_000);
+    },
+  );
 
   test("left to race with nothing held, each of ten threads still ends with one open proposal and one post", async () => {
     for (let round = 0; round < 10; round += 1) {

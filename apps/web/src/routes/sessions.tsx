@@ -74,6 +74,7 @@ import { usePhoneHeaderSlot } from "../components/phone-header-slot.tsx";
 import { reasonCode, reasonKey } from "../components/refusal.ts";
 import { SEARCH_MAX, useSearchTerm } from "../components/search-term.ts";
 import { SelectFilter } from "../components/select-filter.tsx";
+import { useBackAfterLong } from "../components/session-seen.ts";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { ToastProvider } from "../components/toast.tsx";
 import { errorKey, useI18n } from "../i18n/i18n.tsx";
@@ -788,6 +789,7 @@ export function SessionDetailScreen() {
       : {};
   const principal = useMe()?.principal;
   const phoneHeaderSlot = usePhoneHeaderSlot();
+  const longAway = useBackAfterLong(id);
   return (
     // The screen fills the shell's main area, so the chat reaches the bottom.
     <div className="flex flex-1 flex-col">
@@ -800,6 +802,7 @@ export function SessionDetailScreen() {
           budgetLink={budgetZero.link}
           setsBudget={budgetZero.sets}
           budgetZeroSaid={budgetZero.said}
+          longAway={longAway}
           phoneHeaderSlot={phoneHeaderSlot}
           viewerUserId={principal?.kind === "user" ? principal.id : undefined}
           tab={tab ?? "outputs"}

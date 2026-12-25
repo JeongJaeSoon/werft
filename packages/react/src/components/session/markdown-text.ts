@@ -1,7 +1,12 @@
+import { CHART_MARK } from "@werft-ai/contracts";
 import type { Definition, Nodes, Root, RootContent } from "mdast";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { gfmFromMarkdown } from "mdast-util-gfm";
 import { gfm } from "micromark-extension-gfm";
+
+/** Raw HTML as text, without the mark that asks Slack for a chart. */
+export const htmlText = (value: string): string =>
+  value.replace(CHART_MARK, "");
 
 /**
  * A reply as a tree. Raw HTML stays an `html` node, which the renderer shows
@@ -58,8 +63,9 @@ function plain(
     case "text":
     case "inlineCode":
     case "code":
-    case "html":
       return node.value;
+    case "html":
+      return htmlText(node.value);
     // The renderer links an image by its alt text, or its address without one.
     case "image":
       return node.alt || node.url;

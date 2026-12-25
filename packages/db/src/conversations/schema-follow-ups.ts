@@ -34,7 +34,8 @@ import {
  * A follow-up an agent's turn set in its thread, to wake a turn of the
  * agent's own there at `due_at`. One is open (pending, or held for a person)
  * per thread: setting another replaces it. It ends once, and its note, the
- * agent's own words, is kept only while open. Its place is its arming
+ * agent's own words, is kept only while open, or till its time once a restart
+ * of the thread's session ended it. Its place is its arming
  * turn's, and it goes with that turn, or with the turn it woke.
  */
 export const conversationFollowUps = pgTable(
@@ -63,6 +64,9 @@ export const conversationFollowUps = pgTable(
     endedAt: timestamp("ended_at", { withTimezone: true }),
     // When it was held; set only while held.
     heldAt: timestamp("held_at", { withTimezone: true }),
+    // The one a restart of the thread's session ended that a person set again
+    // as this. No foreign key: either row may go first, with its turn.
+    rearmedFrom: uuid("rearmed_from"),
   },
   (table) => [
     foreignKey({
@@ -97,6 +101,13 @@ export const conversationFollowUps = pgTable(
     index("conversation_follow_ups_due_idx")
       .on(table.dueAt)
       .where(sql`${table.state} = 'pending'`),
+    // Set again once, however often the button is pressed.
+    uniqueIndex("conversation_follow_ups_rearmed_from_uniq")
+      .on(table.rearmedFrom)
+      .where(sql`${table.rearmedFrom} IS NOT NULL`),
+    index("conversation_follow_ups_kept_note_idx")
+      .on(table.dueAt)
+      .where(sql`${table.state} = 'dropped' AND ${table.note} IS NOT NULL`),
     index("conversation_follow_ups_armed_turn_idx").on(table.armedTurnId),
     index("conversation_follow_ups_woken_turn_idx").on(table.wokenTurnId),
     index("conversation_follow_ups_agent_idx").on(
@@ -134,7 +145,7 @@ export const conversationFollowUps = pgTable(
         WHEN 'woken' THEN ${table.note} IS NULL AND ${table.endReason} IS NULL AND ${table.endedAt} IS NOT NULL AND ${table.wokenTurnId} IS NOT NULL
         WHEN 'replaced' THEN ${table.note} IS NULL AND ${table.endReason} IS NULL AND ${table.endedAt} IS NOT NULL
         WHEN 'cancelled' THEN ${table.note} IS NULL AND ${table.endReason} IS NOT NULL AND ${table.endReason} IN ('cancelled_by_person', 'cancelled_by_agent') AND ${table.endedAt} IS NOT NULL
-        ELSE ${table.note} IS NULL AND ${table.endReason} IS NOT NULL AND ${table.endReason} NOT IN ('cancelled_by_person', 'cancelled_by_agent') AND ${table.endedAt} IS NOT NULL
+        ELSE (${table.note} IS NULL OR ${table.endReason} = 'restarted') AND ${table.endReason} IS NOT NULL AND ${table.endReason} NOT IN ('cancelled_by_person', 'cancelled_by_agent') AND ${table.endedAt} IS NOT NULL
       END`,
     ),
   ],

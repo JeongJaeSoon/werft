@@ -1,9 +1,8 @@
 import type {
   AgentId,
-  SessionId,
+  ConversationId,
   WaitHeldCause,
   WaitId,
-  WaitTargetKind,
   WorkspaceId,
 } from "@werft-ai/contracts";
 import type {
@@ -15,9 +14,11 @@ import type {
 import { and, eq, type SQL, sql } from "drizzle-orm";
 import {
   agentNamedInSession,
+  conversationVisibleTo,
   sessionVisibleTo,
 } from "../access-control/index.ts";
 import { agentIdOfRelease } from "../agents/index.ts";
+import { topicIdHidden } from "../conversations/index.ts";
 import {
   decodeCreatedAtCursor,
   encodeCreatedAtCursor,
@@ -27,25 +28,27 @@ import { dbNow } from "../db-clock.ts";
 import { createPostgresInboundEventStore } from "../inbound/index.ts";
 import type { Database } from "../queries.ts";
 import { sessions } from "../schema.ts";
-import { sessionCleanedUp } from "../sessions/index.ts";
+import { cancelTurnsOfWait, sessionCleanedUp } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 import { heldCauseOfWait } from "./held-cause.ts";
 import { nextCallRefused } from "./next-call.ts";
+import { stopWokenTry, waitOfSession } from "./wait-ends.ts";
 import {
   cancelWait,
   dropOpenEvent,
+  isTopicWait,
   recordOf,
   type WaitRow,
 } from "./wait-store.ts";
+import { lockOpenWait } from "./wait-wakes.ts";
+import { workWentOn } from "./woken-turn.ts";
 
 /** How many of the things that came in a row shows. */
 const EVENTS_SHOWN = 50;
 
 type ListedRow = WaitRow & {
-  session_id: SessionId;
-  target_kind: Exclude<WaitTargetKind, "slack_reply">;
-  repository_id: string;
+  conversation_id: ConversationId | null;
   at: string;
   cursor_at: string;
   repository: string | null;
@@ -61,7 +64,10 @@ const listedRows = (where: SQL, tail: SQL = sql``) => sql`
   SELECT w.*, w.created_at::text AS cursor_at,
     extract(epoch FROM w.created_at)::text AS at,
     r.owner || '/' || r.name AS repository, r.url AS repository_url,
-    th.team_id, th.channel_id, th.thread_id AS thread_ts,
+    tp.conversation_id,
+    coalesce(th.team_id, tp.slack_team_id) AS team_id,
+    coalesce(th.channel_id, tp.slack_channel_id) AS channel_id,
+    coalesce(th.thread_id, tp.slack_thread_ts) AS thread_ts,
     -- Only once its thing happened (nothing more to check): it says why the
     -- agent has not gone on.
     (w.state = 'waiting' AND w.next_check_at IS NULL
@@ -69,6 +75,7 @@ const listedRows = (where: SQL, tail: SQL = sql``) => sql`
     ${heldCauseOfWait} AS held_cause
   FROM agent_waits w
   LEFT JOIN catalog_repositories r ON r.id = w.repository_id
+  LEFT JOIN conversation_topics tp ON tp.id = w.topic_id
   LEFT JOIN LATERAL (
     SELECT i.team_id, l.channel_id, l.thread_id
     FROM session_links l
@@ -76,15 +83,18 @@ const listedRows = (where: SQL, tail: SQL = sql``) => sql`
     WHERE l.session_id = w.session_id AND l.role = 'primary'
       AND l.thread_id <> ''
     ORDER BY l.created_at LIMIT 1) th ON true
-  WHERE w.session_id IS NOT NULL AND w.target_kind <> 'slack_reply'
-    AND ${where}
+  WHERE ${where}
   ${tail}`;
 
 function inScope(db: Database, scope: WaitListScope): SQL {
   return sql.join(
     [
       sql`w.workspace_id = ${scope.workspaceId}::uuid`,
-      sql`EXISTS (SELECT 1 FROM ${sessions} WHERE ${sessions.id} = w.session_id AND ${sessionVisibleTo(db, scope.viewer)} AND NOT ${sessionCleanedUp(sessions.id)})`,
+      sql`(EXISTS (SELECT 1 FROM ${sessions} WHERE ${sessions.id} = w.session_id AND ${sessionVisibleTo(db, scope.viewer)} AND NOT ${sessionCleanedUp(sessions.id)})
+        OR (NOT ${topicIdHidden(sql`w.topic_id`)} AND w.topic_id IN (SELECT st.id FROM conversation_topics st
+          WHERE st.conversation_id IN (SELECT place.id FROM conversations place
+            WHERE place.workspace_id = ${scope.workspaceId}::uuid
+              AND ${conversationVisibleTo(scope.viewer, sql`place.id`)}))))`,
       ...(scope.agentId === null
         ? []
         : [sql`w.agent_id = ${scope.agentId}::uuid`]),
@@ -103,12 +113,16 @@ function inScope(db: Database, scope: WaitListScope): SQL {
       ...(scope.askedBy === null
         ? []
         : [sql`w.asked_by_kind = 'user' AND w.asked_by_id = ${scope.askedBy}`]),
-      ...(scope.sessionId === null
-        ? []
-        : [sql`w.session_id = ${scope.sessionId}::uuid`]),
+      ...(scope.sessionId === null ? [] : [waitOfSession(scope.sessionId)]),
     ],
     sql` AND `,
   );
+}
+
+function listedPlace(row: ListedRow): WaitListed["place"] {
+  if (row.session_id !== null) return { sessionId: row.session_id };
+  if (row.conversation_id === null) throw new Error("the wait has no place");
+  return { conversationId: row.conversation_id };
 }
 
 /** The rows as the list shows them, with the events of all read at once. */
@@ -127,7 +141,7 @@ async function listedOf(
     cursor: encodeCreatedAtCursor({ created_at: row.cursor_at, id: row.id }),
     row: {
       ...recordOf(row),
-      sessionId: row.session_id,
+      place: listedPlace(row),
       connectionRefused: row.connection_refused,
       heldCause: row.held_cause,
       target: {
@@ -172,16 +186,31 @@ async function findListed(
   return listed?.row ?? null;
 }
 
-/** Ends the wait a person turned off, and the event it had not carried on. */
+/**
+ * Ends the wait a person turned off, the event it had not carried on from,
+ * and the turn it woke that has not started. One at work is left to finish.
+ * The session before its wait, as whoever arms or judges one locks them.
+ */
 async function cancelOpen(
   tx: Database,
-  workspaceId: WorkspaceId,
-  id: WaitId,
+  { workspaceId, id, place }: WaitListed,
 ): Promise<boolean> {
-  const now = await dbNow(tx);
-  if ((await cancelWait(tx, workspaceId, id, "person", now)) === null) {
-    return false;
+  const sessionId = "sessionId" in place ? place.sessionId : null;
+  if (sessionId !== null) {
+    await tx
+      .select({ id: sessions.id })
+      .from(sessions)
+      .where(eq(sessions.id, sessionId))
+      .for("update");
   }
+  const wait = await lockOpenWait(tx, workspaceId, id);
+  if (wait === null) return false;
+  const now = await dbNow(tx);
+  if (sessionId !== null) {
+    await cancelTurnsOfWait(tx, { sessionId, waitId: id, now });
+  }
+  if (isTopicWait(wait)) await stopWokenTry(tx, id, wait.place.topicId);
+  await cancelWait(tx, workspaceId, id, "person", now);
   await dropOpenEvent(tx, workspaceId, id, "target_ended", now);
   return true;
 }
@@ -215,8 +244,7 @@ export function createPostgresWaitListStore(db: Database): WaitListStore {
           SELECT count(*) FILTER (WHERE w.state <> 'ended') AS open,
             count(*) FILTER (WHERE w.state = 'ended') AS ended
           FROM agent_waits w
-          WHERE ${inScope(db, scope)} AND w.session_id IS NOT NULL
-            AND w.target_kind <> 'slack_reply'`),
+          WHERE ${inScope(db, scope)}`),
       );
       return { open: Number(row?.open ?? 0), ended: Number(row?.ended ?? 0) };
     },
@@ -240,8 +268,8 @@ export function createPostgresWaitListStore(db: Database): WaitListStore {
       db.transaction(async (tx) => {
         const before = await findListed(tx, workspaceId, id);
         if (before === null) return null;
-        if (!(await cancelOpen(tx, workspaceId, id))) {
-          return { wait: before, receiptId: null };
+        if (!(await cancelOpen(tx, before))) {
+          return { wait: before, receiptId: null, turnGoesOn: false };
         }
         const wait = await findListed(tx, workspaceId, id);
         if (wait === null) throw new Error("the cancelled wait is not there");
@@ -252,11 +280,13 @@ export function createPostgresWaitListStore(db: Database): WaitListStore {
           workspaceId,
           result: {
             wait_id: wait.id,
-            session_id: wait.sessionId,
+            ...("sessionId" in wait.place
+              ? { session_id: wait.place.sessionId }
+              : { conversation_id: wait.place.conversationId }),
             state_before: before.state,
           },
         });
-        return { wait, receiptId };
+        return { wait, receiptId, turnGoesOn: await workWentOn(tx, id) };
       }),
   };
 }

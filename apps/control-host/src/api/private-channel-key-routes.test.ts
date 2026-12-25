@@ -368,6 +368,8 @@ const ROUTES: Record<string, Call> = {
   closeSession: { body: REVISION },
   terminateSession: { body: REVISION },
   restartSession: {},
+  listSessionRestarts: {},
+  rearmSessionWait: { body: { type: "wait", id: crypto.randomUUID() } },
   resumeSession: { body: REVISION },
   decideSessionRecovery: {
     body: {

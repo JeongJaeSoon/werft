@@ -10,6 +10,7 @@ import {
   createPostgresDirectMessageReadStore,
   createPostgresFollowUpStore,
   createPostgresJudgmentReviewStore,
+  createPostgresSessionRestartStore,
   createPostgresWaitListStore,
   rolloutOf,
 } from "@werft-ai/db";
@@ -28,6 +29,7 @@ import {
   createDirectMessageReadService,
   createDirectMessageWriteService,
   createJudgmentReviewService,
+  createSessionRestartService,
   createThreadPostTexts,
   createWatchService,
   type EndingNoticeService,
@@ -117,6 +119,10 @@ export function conversationConsoleRoutes(deps: {
     followUps,
     waits: createPostgresWaitListStore(db),
   });
+  const restarts = createSessionRestartService({
+    authorization,
+    restarts: createPostgresSessionRestartStore(db),
+  });
   const dms = createPostgresDirectMessageReadStore(db);
   const directMessages = createDirectMessageReadService({
     authorization,
@@ -157,7 +163,13 @@ export function conversationConsoleRoutes(deps: {
       registerConversationFollowUpRoutes(router, followUps);
       registerConversationHidingRoutes(router, hiding);
       registerSlackJudgmentRoutes(router, judgments);
-      registerWatchRoutes(router, watches, stoppedWaits, deps.endingNotices);
+      registerWatchRoutes(
+        router,
+        watches,
+        stoppedWaits,
+        restarts,
+        deps.endingNotices,
+      );
       registerDirectMessageRoutes(router, directMessages);
       registerDirectMessageWriteRoutes(router, directMessageWrites);
     },

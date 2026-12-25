@@ -484,6 +484,40 @@ export async function withdrawUnpostedLookArounds(db: Database): Promise<void> {
 }
 
 /**
+ * Withdraws, in an emergency stop's transaction, the open proposals of the
+ * agents `covered` picks (over aliases `p` and its routine `r`) whose card is
+ * not on its way to Slack: none goes up once it is turned on again. With
+ * `channelId`, only those that go up in that channel, wherever their routine
+ * is. Run before the stop cancels its unsent posts: a card's writer holds the
+ * proposal, so its row is there to cancel once this has waited for it.
+ */
+export async function withdrawStoppedLookArounds(
+  tx: Database,
+  covered: SQL,
+  channelId?: string,
+): Promise<void> {
+  const goesUpThere =
+    channelId === undefined
+      ? sql``
+      : sql`AND ${channelId} = CASE WHEN ${watchedOtherChannels}
+          THEN coalesce((SELECT post.channel_id FROM slack_outbox post
+            WHERE post.dedupe_key =
+              'look_around_post:' || p.routine_run_id::text), ${liveHome})
+          ELSE r.channel_id END`;
+  await tx.execute(sql`
+    UPDATE task_proposals p SET state = 'withdrawn', ended_at = now(),
+      withdrawn_reason = 'unposted'
+    FROM routine_runs rr, routines r
+    WHERE p.source_kind = 'look_around' AND p.state = 'open'
+      AND rr.id = p.routine_run_id AND r.id = rr.routine_id
+      AND ${covered} ${goesUpThere}
+      AND NOT EXISTS (SELECT 1 FROM slack_outbox card
+        WHERE card.dedupe_key = 'look_around_proposal:' || p.id::text
+          AND (card.status IN ('sending', 'sent', 'uncertain')
+            OR card.error_code = 'missing_ts'))`);
+}
+
+/**
  * Where a look-around proposal `p` stands, as a subquery of one row or none:
  * its routine, its card in Slack, and the conversation of the card's channel,
  * which its task is opened under and judged on. No row for a thread's

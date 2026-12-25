@@ -6,6 +6,31 @@ import {
 import { WAIT_SAME_FAILURE_TIMES } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 
+/** Why a woken turn did none of its work. */
+export type WokenTurnCause = Exclude<WaitHeldCause, "mixed"> | "failed";
+
+/**
+ * Of a turn `t`: the first refusal it met that says of what (`limits` for a
+ * budget no longer charged), or that it failed; null for one that worked.
+ */
+export const wokenTurnCause = sql<WokenTurnCause | null>`coalesce((
+  SELECT CASE
+    WHEN e.payload->>'budget_owner' = 'agent' THEN 'budget'
+    WHEN e.payload->>'session_limit' = 'spend' THEN 'session_limit'
+    WHEN e.payload->>'session_limit' = 'unknown_price_tokens' THEN 'unknown_price'
+    ELSE 'limits'
+  END
+  FROM events e
+  WHERE e.session_id = t.session_id AND e.turn_id = t.id
+    AND e.type = 'error'
+    AND e.payload->>'code' = ${BUDGET_ACCOUNT_REFUSED_EVENT_CODE}
+    AND (e.payload ? 'budget_owner' OR e.payload ? 'session_limit')
+  ORDER BY e.id LIMIT 1),
+  CASE
+    WHEN t.terminal_reason = ${TURN_BUDGET_EXCEEDED_REASON} THEN 'session_limit'
+    WHEN t.status = 'failed' THEN 'failed'
+  END)`;
+
 /**
  * Why the woken turns of a `same_failure` hold did nothing, when the model
  * was refused to any of them: of the session's last ones up to `heldAt` and
@@ -28,24 +53,9 @@ export const heldCauseOf = (
     ELSE 'limits'
   END
   FROM (
-    SELECT coalesce(refused.cause, CASE
-      WHEN t.terminal_reason = ${TURN_BUDGET_EXCEEDED_REASON} THEN 'session_limit'
-      WHEN t.status = 'failed' THEN 'failed'
-    END) AS cause, row_number() OVER (ORDER BY t.sequence DESC) AS back
+    SELECT ${wokenTurnCause} AS cause,
+      row_number() OVER (ORDER BY t.sequence DESC) AS back
     FROM turns t
-    LEFT JOIN LATERAL (
-      SELECT CASE
-        WHEN e.payload->>'budget_owner' = 'agent' THEN 'budget'
-        WHEN e.payload->>'session_limit' = 'spend' THEN 'session_limit'
-        WHEN e.payload->>'session_limit' = 'unknown_price_tokens' THEN 'unknown_price'
-        ELSE 'limits'
-      END AS cause
-      FROM events e
-      WHERE e.session_id = t.session_id AND e.turn_id = t.id
-        AND e.type = 'error'
-        AND e.payload->>'code' = ${BUDGET_ACCOUNT_REFUSED_EVENT_CODE}
-        AND (e.payload ? 'budget_owner' OR e.payload ? 'session_limit')
-      ORDER BY e.id LIMIT 1) refused ON true
     WHERE t.session_id = ${sessionId}
       AND t.requester_auth ->> 'method' = 'wait'
       AND t.created_at <= ${heldAt}

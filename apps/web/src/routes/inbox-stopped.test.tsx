@@ -59,6 +59,10 @@ test.each<[string, string, (number | null)?, string?]>([
   ["budget", "이번 달 에이전트 예산이 모자라 hanbit/payments PR #491 일을"],
   ["expired", "끝나는 날이 지나 hanbit/payments PR #491 일을"],
   [
+    "session_limit",
+    "세션 한도에 닿아 hanbit/payments PR #491 일을 멈췄습니다.",
+  ],
+  [
     "asker_gone",
     "이 에이전트에 일을 맡길 권한이 없어져 hanbit/payments PR #491",
   ],

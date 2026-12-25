@@ -21,6 +21,7 @@ import {
   turnsForStatus,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { holdWaitsOfStop } from "../waits/index.ts";
 import { lockChannelKind, narrowLinkedSession } from "./channel-scope.ts";
 import {
   markCutTurnsTold,
@@ -234,12 +235,12 @@ export function createPostgresSessionLinkStore(db: Database): SessionLinkStore {
           .where(and(eq(t.id, linkId), isNull(t.sessionId)))
           .returning({ id: t.id });
         if (attached.length === 0) return;
-        if (stopped)
-          await stopJoiningSession(
-            tx,
-            sessionId.toLowerCase(),
-            slackSessionStopParticipation,
+        if (stopped) {
+          const joining = sessionId.toLowerCase();
+          await holdWaitsOfStop(tx, sql`w.session_id = ${joining}::uuid`, () =>
+            stopJoiningSession(tx, joining, slackSessionStopParticipation),
           );
+        }
         // An admin hid the thread as this session was being made: it is
         // hidden with it, and stopped as the rest were.
         if (hiddenId !== null)

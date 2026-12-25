@@ -436,6 +436,7 @@ export function buildSdkOptions(
     ) {
       hooks.wakeupScheduled?.(input.tool_use_id, input.tool_response);
     }
+    if (hooks.endsTurn?.() === true) return { continue: false };
     const note = notes.get(input.tool_use_id);
     notes.delete(input.tool_use_id);
     const preflight =
@@ -677,6 +678,9 @@ export function buildSdkOptions(
       }
     },
     cwd: config.cwd,
+    ...(config.readableDirectories === undefined
+      ? {}
+      : { additionalDirectories: [...config.readableDirectories] }),
     env: runtimeEnvironment(config),
     // The checkpoint quiescence gate. PreToolUse runs for
     // every tool before the permission check, auto-allowed ones included, so

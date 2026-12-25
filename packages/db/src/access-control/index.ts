@@ -19,6 +19,7 @@ export {
 } from "./agent-admins.ts";
 export {
   builtinToolsDenyOf,
+  callerReachesRepository,
   callerRefusalNow,
   inputRefusal,
   lockCallerLimit,
@@ -65,6 +66,7 @@ export {
   heldRequesterKind,
   linkSpeaks,
   personalKeyOwner,
+  slackAccountOf,
   storedRequester,
 } from "./linked-slack-accounts.ts";
 export {
@@ -81,6 +83,7 @@ export {
   readRole,
 } from "./people-locks.ts";
 export {
+  lockStartPermission,
   lockWritePermission,
   notifyPermissionChange,
   readPermissionSources,
@@ -147,6 +150,7 @@ export {
   setJudgeIfUnset,
 } from "./workspace-settings.ts";
 export {
+  agentWorkspaceStopHolds,
   recordEgressStopRefusal,
   recordWorkspaceStopRefusal,
   setWorkspaceStopped,
