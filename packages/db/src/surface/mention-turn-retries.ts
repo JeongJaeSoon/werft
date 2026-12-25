@@ -53,7 +53,11 @@ import {
   turnClosedToAsker,
   turnsHeldByToken,
 } from "../conversations/index.ts";
-import { budgetTimeZoneNow, providerRefusalsOf } from "../limits/index.ts";
+import {
+  budgetTimeZoneNow,
+  closeTurnCalls,
+  providerRefusalsOf,
+} from "../limits/index.ts";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { conversationReplyDedupeKey } from "./conversation-replies.ts";
@@ -230,10 +234,12 @@ export function createPostgresMentionTurnRetries(
                   AND left(o.dedupe_key, ${MENTION_RETRY_NOTICE_KEY_PREFIX.length})
                     <> ${MENTION_RETRY_NOTICE_KEY_PREFIX})
               -- A call whose report came past the wait counts as one still
-              -- out then, whichever pass reads it. Not of a try its lease's
-              -- end closed: its calls left flight with it, and what a
-              -- provider reports of one later is its cost alone.
-              OR (q.outcome ->> 'reason' IS DISTINCT FROM 'lease_expired'
+              -- out then, whichever pass reads it. Not of a try whose lease
+              -- ended or whose engine failed: its calls are closed, by that
+              -- end or once the wait is over, and what a provider reports of
+              -- one later is its cost alone.
+              OR (coalesce(q.outcome ->> 'reason', '')
+                  NOT IN ('lease_expired', 'engine_failed')
                 AND EXISTS (SELECT 1 FROM conversation_calls c
                   WHERE c.conversation_turn_id = t.id
                     AND c.ended_at > q.ended_at
@@ -581,6 +587,10 @@ export function createPostgresMentionTurnRetries(
       }
       if (enqueued === "silent") return "silent";
       return enqueued === "enqueued" ? "enqueued" : "duplicate";
+    },
+
+    async closeCalls(turnId) {
+      await db.transaction((tx) => closeTurnCalls(tx, [turnId]));
     },
 
     async letGo(turnId) {

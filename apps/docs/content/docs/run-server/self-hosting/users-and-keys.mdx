@@ -176,7 +176,7 @@ admin이 콘솔 **구성원** 화면에서 구성원을 비활성화한다. 이 
 
 첫 admin을 만들거나 admin을 복구하면 그 사람이 프라이머리 오너가 된다. 이 기능 전에 설치한 workspace는 올릴 때 마지막으로 만들거나 복구한 admin이, 그 사람이 살아 있는 admin이 아니면 가장 오래된 살아 있는 admin이 된다.
 
-**넘기기.** 지금 프라이머리 오너가 콘솔의 **설정 > 조직 설정 > 일반**에서 **프라이머리 오너 넘기기**를 누르거나, 로그인한 세션으로 `POST /v1/workspaces/{id}/primary-owner`에 `user_id`(받을 admin)와 `current_password`(본인의 지금 비밀번호)를 보낸다. 받는 사람의 수락 없이 바로 넘어가고, 앞 사람은 admin으로 남는다. 받는 사람은 이 workspace의 살아 있는 admin이어야 한다. API key로는 부를 수 없다. 넘긴 일은 감사 기록에 `transfer_primary_owner`로 남는다. 받은 사람의 콘솔에는 14일 동안 안내 띠가 보인다. 비밀번호 없이 SSO로만 로그인하는 프라이머리 오너는 비밀번호를 적는 대신 같은 화면에서 로그인 서비스로 가서 다시 로그인하고, 마치면 바로 넘어간다. 로그인 서비스가 방금 로그인했다는 증거를 주지 않으면 콘솔에서 넘길 수 없다([공급자마다 다른 점](/run-server/self-hosting/reference/sso-providers#reauth)). 그때는 서버를 관리하는 사람이 [운영자 명령](/run-server/self-hosting/recover#프라이머리-오너가-사라졌을-때)으로 넘긴다.
+**넘기기.** 지금 프라이머리 오너가 콘솔의 **설정 > 조직 설정 > 일반**에서 **프라이머리 오너 넘기기**를 누르거나, 로그인한 세션으로 `POST /v1/workspaces/{id}/primary-owner`에 `user_id`(받을 admin)와 `current_password`(본인의 지금 비밀번호)를 보낸다. 받는 사람의 수락 없이 바로 넘어가고, 앞 사람은 admin으로 남는다. 받는 사람은 이 workspace의 살아 있는 admin이어야 한다. API key로는 부를 수 없다. 넘긴 일은 감사 기록에 `transfer_primary_owner`로 남는다. 받은 사람의 콘솔에는 14일 동안 안내 띠가 보인다. 비밀번호 없이 SSO로만 로그인하는 프라이머리 오너는 콘솔에서 넘길 수 없다. 서버를 관리하는 사람이 [운영자 명령](/run-server/self-hosting/recover#프라이머리-오너가-사라졌을-때)으로 넘긴다.
 
 - 한 번에 membership을 비활성으로 만들고, 그 사람의 로그인 세션 전부와 그 workspace의 개인 key를 폐기하고, 연결된 Slack 계정을 회수한다. 에이전트 key는 건드리지 않는다.
 - 그 사람이 요청한 turn은 멈춘다. 줄 서 있던 것은 취소되고, 돌던 것은 중단 요청을 받고, 답을 기다리며 세워 둔 것은 포기한다. 다른 사람이 요청한 turn은 그대로 돈다.
