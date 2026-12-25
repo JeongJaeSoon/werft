@@ -346,9 +346,9 @@ A CA is valid for two years from the day it is made, and Werft does not rotate i
 
 This box is console-only and is not for API keys or scripts. Opening it only reads the current state and never creates a CA. **Replace** creates the first CA if none exists, or rotates an existing one using **Replace** (`staged`) or **Replace now** (`now`). Pressing **Replace** while a `next` CA is already waiting is refused with `409 rotation_pending`.
 
-## Manage API connections [#api-connections]
+## Secrets and API connections [#api-connections]
 
-An API connection registers the address and key of an external API that needs a key. An agent never receives the real key. It gets a stand-in value, and the egress proxy swaps the stand-in for the stored key as the request leaves. When a session runs, the environment variable named by each connection that has a key gets the stand-in. Runs started by a look-around get none.
+A secret registers the address and key of an external API that needs a key. The API calls it an API connection. An agent never receives the real key. It gets a stand-in value, and the egress proxy swaps the stand-in for the stored key as the request leaves. When a session runs, the environment variable named by each connection that has a key gets the stand-in. Runs started by a look-around get none.
 
 A connection belongs to the workspace or to one agent.
 
@@ -356,17 +356,32 @@ A connection belongs to the workspace or to one agent.
 | --- | --- | --- |
 | Register, store a key, delete | Workspace admins and the primary owner | That agent's admins, workspace admins, and the primary owner |
 | Which agents use it | Every agent | That agent only |
+| Screen | **Workspace settings > Connections & tools > Secrets** | **Secrets** in the agent's **Connections** tab |
 | API path | `/v1/workspace/api-connections` | `/v1/agents/{id}/api-connections` |
 
-There is no switch. A connection is in use as soon as it has a key. Members and API keys are refused, and you must call the API from a signed-in console session. There is no screen for this yet.
+There is no switch. A connection is in use as soon as it has a key. Members and API keys are refused, and you must call the API from a signed-in console session.
 
-1. Register a connection with a `POST` to a path in the table. Give a name, the addresses (`host` and an optional `port`, default `443`), where the value goes (a Bearer header or a named request header), and the environment variable name. If you set the stand-in length (`fake_length`), at least 14 characters must remain after its prefix (`fake_prefix`).
+### Add, change, and delete on the screen [#secrets-screen]
+
+1. Select **Add a secret** and enter the name, the value, the address, and how to attach it. The name becomes the environment variable name in sessions. The address must be `https`. Add the port if it is not 443. The value goes after `Authorization: Bearer` by default, or in a request header you name.
+2. To replace a value, select **Change** in its row and enter the new one. It is attached from the next request. To change the name, the address, or how it is attached, delete the secret and add it again.
+3. To delete it, select **Change**, then **Delete**. You confirm after seeing which agents can no longer use it.
+
+A stored value is never shown again to anyone, not even its last characters. The list shows the name, the address, the date of the last use, and when and by whom it was changed. The date of the last use is a UTC date. In an agent's list it counts that agent's use only.
+
+An agent's **Connections** tab shows that agent's values together with the workspace's. Values marked **Workspace** cannot be changed there. Anyone who is neither an admin nor an admin of the agent sees a notice in place of the list.
+
+When an agent admin's value goes to an address that is still blocked, its row says **Blocked**. Once the agent has been refused at that address, you can ask to allow it from that row. Workspace admins allow it there directly.
+
+### Register through the API [#api-connections-api]
+
+1. Register a connection with a `POST` to a path in the table. Give a name, the addresses (`host` and an optional `port`, default `443`), where the value goes (a Bearer header or a named request header), and the environment variable name. If you set the stand-in length (`fake_length`), at least 14 characters must remain after its prefix (`fake_prefix`). Send a `value` with every field to store the key together with the connection. If the key cannot be stored, the connection is not kept either.
 2. Store a key with `PUT .../{connection_id}/key` under the same path. Send a value for each registered field. A value must be at least 8 bytes. There are no personal keys. Saving again creates a new version.
 3. Delete it with `DELETE .../{connection_id}`. No operation changes an address. Delete the connection and register it again.
 
 Write an environment variable name with uppercase letters, digits and `_`. Names the platform sets, and names a tool reads its own settings from (`EDITOR`, names that start with `NPM_CONFIG_`, engine settings), are refused as `reserved`. The list is the one a repository's `.werft` file is held to. If a connection registered earlier uses a name that is blocked now, the session does not get it and that field in the `GET` list has `env_name_usable: false`. Delete the connection and register it under another name.
 
-`GET` returns the name, the addresses, the environment variable names, and when and by whom the connection last changed. An agent's list also shows the workspace connections, and marks the ones its own replace as `overridden`. For each address, an agent's list also says in `open` whether this agent's requests can carry the connection's key there under the current settings. No part of a stored value can be read back.
+`GET` returns the name, the addresses, the environment variable names, when and by whom the connection last changed, and the date it was last used. An agent's list also shows the workspace connections, and marks the ones its own replace as `overridden`. For each address, an agent's list also says in `open` whether this agent's requests can carry the connection's key there under the current settings. No part of a stored value can be read back.
 
 Each change leaves one receipt, which names the connection, its addresses, and the agent when it is an agent connection.
 
@@ -403,6 +418,14 @@ The key is added only to requests whose [HTTPS the egress proxy inspects](#https
 - **Responses**: If the real key comes back in a response, the proxy drops that header or cuts the response off. Only the key exactly as written is caught, not a re-encoded one such as base64. A compressed response cannot be checked, so it is not passed on.
 
 Each request leaves one row with the time, session, connection, method, path, and which level's key was used. Query values are masked as `***`, and so are webhook paths that contain a secret. If the row cannot be written, the request is not sent.
+
+### View the requests [#secret-requests]
+
+Workspace admins see every agent's requests in the **Requests** tab of **Secrets**. Agent admins see their agent's requests in its **Connections** tab. You can filter by secret, by whose value was attached, and by who asked. Nothing after the `?` of a path is shown.
+
+- **Only requests of sessions you can view have a line.** A session you cannot open on the session screen has no line, even for an admin.
+- **Requests of sessions you cannot view** are only added up for each secret and address: the number of requests, the failures, and the date of the last use. These totals are not shown while you filter by who asked.
+- **Download CSV** holds the lines the screen shows, with the same filters. It does not hold the totals.
 
 ## Read next
 
