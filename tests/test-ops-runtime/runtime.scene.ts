@@ -1,5 +1,6 @@
 import { beforeAll, expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
+import { SLACK_NOTICE_MESSAGES } from "@werft-ai/contracts";
 import {
   setUpChat,
   slackUserOf,
@@ -125,13 +126,11 @@ async function mention(id: string, ms = 0): Promise<string> {
   return ts;
 }
 
-/** What the agent posted in the thread, oldest first. */
-async function postsIn(thread: string): Promise<Posted[]> {
-  const { messages } = await json<{ messages: Posted[] }>(
-    `${slackUrl}/fake/messages`,
-  );
-  return messages.filter((message) => message.threadTs === thread);
-}
+/** Everything the agent posted, oldest first. */
+const posted = async () =>
+  (await json<{ messages: Posted[] }>(`${slackUrl}/fake/messages`)).messages;
+const postsIn = async (thread: string) =>
+  (await posted()).filter((post) => post.threadTs === thread);
 
 const answered = (id: string, thread: string, ms = 240_000) =>
   poll(`the answer to ${id}`, ms, async () => {
@@ -317,28 +316,37 @@ test("turned off there is no runtime, and a mention's caller is told it cannot b
   await testOps("start", "--no-conversation-runtime");
   expect(await runtimes()).toEqual([]);
   const thread = await mention("turned-off");
-  const posts = await poll("the line to the caller", 240_000, async () => {
-    const all = await postsIn(thread);
-    return all.some((post) => post.method === "chat.postEphemeral")
-      ? all
-      : null;
-  });
-  show("turned-off", posts, await triesOf(thread));
-  // The thread is told that it waits; that it ends, its caller alone.
-  expect(posts.map(({ method, userId }) => ({ method, userId }))).toEqual([
-    { method: "chat.postMessage", userId: null },
-    { method: "chat.postEphemeral", userId: slackUserOf(TAG, 0) },
-  ]);
-});
-
-test("turned on again, it answers a mention told to wait meanwhile", async () => {
-  const thread = await mention("waiting");
+  // The thread is told once that it waits; that it ends, its caller alone,
+  // in the channel, since no one has opened the thread.
   await poll("the line that it waits", 60_000, async () =>
     (await postsIn(thread)).length > 0 ? true : null,
   );
+  const toCaller = await poll("the line to the caller", 240_000, async () => {
+    const all = (await posted()).filter(
+      (post) => post.method === "chat.postEphemeral",
+    );
+    return all.length > 0 ? all : null;
+  });
+  const posts = await postsIn(thread);
+  show("turned-off", [...posts, ...toCaller], await triesOf(thread));
+  expect(posts.map((post) => post.text)).toEqual([
+    expect.stringContaining(SLACK_NOTICE_MESSAGES.ko.mentionWaiting),
+  ]);
+  expect(toCaller).toEqual([
+    expect.objectContaining({
+      userId: slackUserOf(TAG, 0),
+      text: expect.stringContaining(
+        SLACK_NOTICE_MESSAGES.ko.mentionExpiredShort,
+      ),
+    }),
+  ]);
+});
+
+test("turned on again, it answers a mention sent while it was off", async () => {
+  const thread = await mention("sent-while-off");
   await testOps("start", "--conversation-runtime");
   expect(await runtimes()).toHaveLength(2);
-  const posts = await answered("waiting", thread);
-  show("waiting", posts, await triesOf(thread));
-  expect(posts).toHaveLength(2);
+  const posts = await answered("sent-while-off", thread);
+  show("sent-while-off", posts, await triesOf(thread));
+  expect(posts).toHaveLength(1);
 });
