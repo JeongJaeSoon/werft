@@ -24,7 +24,7 @@ import {
   sessionIsPrivate,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { getWait } from "../waits/index.ts";
+import { getWait, heldByStop, waitHeldByStop } from "../waits/index.ts";
 import { slackSessionThreadNotices } from "./model-cut-notices.ts";
 
 /**
@@ -161,6 +161,12 @@ export const waitOpen = (waitId: SQL): SQL => sql`EXISTS (
     WHERE w.id = (${waitId})::uuid AND w.state <> 'ended'
   )`;
 
+/** Whether an emergency stop holds that wait: its line says so meanwhile. */
+export const waitStopped = (waitId: SQL): SQL => sql`EXISTS (
+    SELECT 1 FROM agent_waits w
+    WHERE w.id = (${waitId})::uuid AND ${waitHeldByStop}
+  )`;
+
 /** What the redraw of a card that no prompt asks for reads. */
 export const cardReadsOf = (
   db: Database,
@@ -173,12 +179,14 @@ export const cardReadsOf = (
         ? null
         : await getWait(db, workspaceId as WorkspaceId, body.wait_id);
     if (wait === null) return null;
-    const { target, endReason } = wait;
+    const { target, endReason, expiresAt } = wait;
     return {
       kind: target.kind,
       pullRequestNumber:
         target.kind === "slack_reply" ? null : target.pullRequestNumber,
+      expiresAt,
       endReason,
+      stopped: heldByStop(wait),
     };
   },
 });

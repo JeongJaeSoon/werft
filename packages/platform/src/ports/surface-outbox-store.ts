@@ -1064,6 +1064,8 @@ export interface SurfaceThreadStatusStore {
  */
 export type SurfaceCardRendered =
   | CardChoice
+  // A wait's line while an emergency stop holds the wait: it may open again.
+  | "waitStopped"
   | "allowed"
   | "allowedSession"
   | "denied"
@@ -1092,9 +1094,11 @@ export type SurfaceCardProposal = {
 };
 
 /** The wait an armed line tells of, as its redraw reads it. */
-export type SurfaceCardWait = Omit<WaitNoticeSubject, "expiresAt"> & {
+export type SurfaceCardWait = WaitNoticeSubject & {
   /** Null while it is open. */
   endReason: WaitEndReason | null;
+  /** An emergency stop holds it. */
+  stopped: boolean;
 };
 
 /** One task a channel introduction's card offers, as its redraw reads it. */

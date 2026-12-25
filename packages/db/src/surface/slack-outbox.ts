@@ -203,6 +203,7 @@ import {
   pressedCardOf,
   promptCardOf,
   waitOpen,
+  waitStopped,
 } from "./slack-prompt-card.ts";
 import { ms, type Raw, released, SENT_CARD } from "./slack-shared.ts";
 import {
@@ -443,12 +444,19 @@ const requestWaits = (db: Database, alias: Exclude<OutboxAlias, "st">) => {
 )`;
 };
 
-// Every CardChoice: the card still waits on its request.
+// Every CardChoice, and a wait's line while a stop holds the wait: the card
+// still waits on its request.
 const CHOICES = sql.raw(
-  "('open', 'reject_only', 'open_requester_left', 'reject_only_requester_left')",
+  "('open', 'reject_only', 'open_requester_left', 'reject_only_requester_left', 'waitStopped')",
 );
 
 const SHOWS_CHOICE = sql`coalesce(o.settle_rendered, 'open') IN ${CHOICES}`;
+
+// A wait's line says an emergency stop holds the wait when none does, or the
+// other way round.
+const STOP_UNTOLD = sql`(o.body ->> 'wait_id' IS NOT NULL
+  AND ${waitStopped(sql`o.body ->> 'wait_id'`)}
+    <> (coalesce(o.settle_rendered, 'open') = 'waitStopped'))`;
 
 const cardFenced = (fence: SurfaceCardFence) =>
   sql`id = ${fence.id} AND settle_claim_token = ${fence.claimToken}`;
@@ -503,7 +511,7 @@ function createPostgresSlackCardSettleStore(
     markDue() {
       return markDueWhere(
         sql`o.settle_state IS NULL AND ${SHOWS_CHOICE}
-          AND NOT ${requestWaits(db, "o")}`,
+          AND (NOT ${requestWaits(db, "o")} OR ${STOP_UNTOLD})`,
       );
     },
 

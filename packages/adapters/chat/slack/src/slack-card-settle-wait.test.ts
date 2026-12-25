@@ -36,9 +36,13 @@ const claimOf = (): SurfaceCardClaim => ({
 async function settleWith(
   endReason: WaitEndReason | null,
   edit: () => void = () => {},
+  {
+    stopped = false,
+    rendered = null,
+  }: { stopped?: boolean; rendered?: SurfaceCardClaim["rendered"] } = {},
 ) {
   const calls: unknown[][] = [];
-  const batches = [[claimOf()], []];
+  const batches = [[{ ...claimOf(), rendered }], []];
   const told = (name: string) => async (_fence: unknown, input?: unknown) => {
     calls.push([name, input]);
     return true;
@@ -51,6 +55,8 @@ async function settleWith(
       kind: "pr_checks",
       pullRequestNumber: 412,
       endReason,
+      expiresAt: new Date("2026-10-10T03:00:00Z"),
+      stopped,
     }),
     beginSend: async () => new Date(0),
     finish: told("finish"),
@@ -109,6 +115,40 @@ describe("the line of a wait in the card settle pass", () => {
 
   test("while the wait is open the post is left as it is", async () => {
     expect((await settleWith(null)).map(([name]) => name)).toEqual(["skip"]);
+  });
+
+  /** What the one edit wrote, and as what it was finished. */
+  const edited = (calls: unknown[][]) => {
+    expect(calls.map(([name]) => name)).toEqual(["updateMessage", "finish"]);
+    const [[, edit], [, finish]] = calls as [
+      [string, { text: string; blocks: unknown[] }],
+      [string, { rendered: string }],
+    ];
+    return {
+      text: edit.text,
+      rendered: finish.rendered,
+      button: JSON.stringify(edit.blocks).includes("wait.turn_off"),
+    };
+  };
+
+  test("while an emergency stop holds the wait the same post says so, over its [Turn off]", async () => {
+    const calls = await settleWith(null, undefined, { stopped: true });
+    expect(edited(calls)).toEqual({
+      text: expect.stringContaining("긴급 정지로 PR #412 일을 멈췄어요."),
+      rendered: "waitStopped",
+      button: true,
+    });
+  });
+
+  test("once the wait goes on after the stop the post says what it waits for again", async () => {
+    const calls = await settleWith(null, undefined, {
+      rendered: "waitStopped",
+    });
+    expect(edited(calls)).toEqual({
+      text: "waiting for CI",
+      rendered: "open",
+      button: true,
+    });
   });
 
   test("an edit Slack refuses is owed again later", async () => {

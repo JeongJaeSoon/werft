@@ -1,6 +1,7 @@
 import {
   DEFAULT_USER_LOCALE,
   slackMessageUrl,
+  waitNoticeText,
   waitOverText,
 } from "@werft-ai/contracts";
 import type {
@@ -43,6 +44,7 @@ import {
   slackExpiredTaskProposalMessage,
   slackStartedTaskProposalMessage,
 } from "./slack-task-proposal.ts";
+import { slackWaitArmedBlocks } from "./slack-wait-notice.ts";
 
 /** Lease 60s, takeover grace 30s, window 5 min. */
 export const SLACK_CARD_SETTLE_TIMING = {
@@ -131,8 +133,30 @@ async function drawChoice(
   if (claim.body.wait_id !== undefined) {
     const wait = await store.wait(claim);
     if (wait === null) return null;
-    if (wait.endReason === null) return "keep";
     const locale = claim.body.locale ?? DEFAULT_USER_LOCALE;
+    if (wait.endReason === null) {
+      // As it was posted, unless an emergency stop holds the wait: it says so
+      // until the wait goes on, over its [Turn off] all the while.
+      const { stopped } = wait;
+      const edited =
+        claim.rendered === "waitStopped" || claim.uncertain || claim.inherited;
+      if (!stopped && !edited) return "keep";
+      const text = stopped
+        ? waitNoticeText(locale, wait, {
+            is: "held",
+            reason: "emergency_stopped",
+          })
+        : claim.body.text;
+      return {
+        rendered: stopped ? "waitStopped" : "open",
+        text,
+        blocks: slackWaitArmedBlocks({
+          locale,
+          waitId: claim.body.wait_id,
+          line: slackWerftNoticeLine(text, locale),
+        }),
+      };
+    }
     const text = waitOverText(locale, wait, wait.endReason);
     return {
       rendered: "done",
