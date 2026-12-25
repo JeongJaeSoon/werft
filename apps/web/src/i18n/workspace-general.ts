@@ -60,7 +60,7 @@ export const workspaceGeneralKo = {
   "workspace.transfer.passwordNow":
     "이 계정에는 비밀번호가 있습니다. 비밀번호로 본인을 확인하세요.",
   "workspace.transfer.methodUnconfirmed":
-    "지금 쓰는 로그인 방법은 아직 확인되지 않았습니다. 원래 방법으로 로그인해 연결을 끊고 다시 연결하면 확인됩니다. 원래 방법을 쓸 수 없으면서버를 관리하는 사람에게 서버에서 admin set-primary-owner 명령으로 넘겨 달라고 요청하세요.",
+    "지금 쓰는 로그인 방법은 아직 확인되지 않았습니다. 원래 방법으로 로그인해 연결을 끊고 다시 연결하면 확인됩니다. 원래 방법을 쓸 수 없으면 서버를 관리하는 사람에게 서버에서 admin set-primary-owner 명령으로 넘겨 달라고 요청하세요.",
   "workspace.transfer.notOwner": "이제 프라이머리 오너가 아닙니다.",
   "workspace.transfer.unconfirmed":
     "다시 로그인한 것을 확인하지 못했습니다. 시간이 지났거나 다른 창에서 끝났을 수 있습니다. 다시 해 보세요.",
