@@ -1,6 +1,6 @@
 import type { ConversationRuntimeTurn } from "@werft-ai/contracts";
 import {
-  activeAgentsMd,
+  activeAgentCard,
   allowTurnRequestBytes,
   createPostgresAgentBudgetStore,
   createPostgresAgentWorkspaceMcpStore,
@@ -9,6 +9,7 @@ import {
 } from "@werft-ai/db";
 import {
   channelSharingNow,
+  conversationAgentText,
   createConversationReadTools,
   createConversationRepositoryReads,
   createFollowUpTool,
@@ -65,6 +66,11 @@ export function wireConversationReads(
     channelSharingNow({ sharing: deps.sharing }),
   );
   const workspaceMcp = createPostgresAgentWorkspaceMcpStore(deps.db);
+  const repositoriesOf = agentRepositoriesOn(deps.db, deps.catalog);
+  const serversOnOf = async (workspaceId: string, agentId: string) =>
+    ((await workspaceMcp.list(workspaceId, agentId)) ?? []).filter(
+      (server) => server.on,
+    );
   const sharingOf = turnChannelSharingNow({ store, sharing: deps.sharing });
   return {
     followUpTool: createFollowUpTool({
@@ -77,8 +83,22 @@ export function wireConversationReads(
       contexts,
       turns: store,
       repositoryReads: repositories.readable,
-      instructions: ({ scope }) =>
-        activeAgentsMd(deps.db, scope.workspace_id, scope.agent_id),
+      instructions: async ({ scope }) => {
+        const ids = [scope.workspace_id, scope.agent_id] as const;
+        const agent = await activeAgentCard(deps.db, ...ids);
+        if (agent === null) return "";
+        const [repositories, servers] = await Promise.all([
+          repositoriesOf(...ids),
+          serversOnOf(...ids),
+        ]);
+        return conversationAgentText({
+          ...agent,
+          reach: {
+            repositories: repositories.length,
+            servers: servers.map(({ name }) => name),
+          },
+        });
+      },
       allowRequestBytes: (turnId, bytes) =>
         allowTurnRequestBytes(deps.db, turnId, bytes),
       logger: deps.logger,
@@ -91,11 +111,8 @@ export function wireConversationReads(
       contexts,
       events: deps.events,
       repositories: repositories.reads,
-      repositoriesOf: agentRepositoriesOn(deps.db, deps.catalog),
-      serversOnOf: async (workspaceId, agentId) =>
-        ((await workspaceMcp.list(workspaceId, agentId)) ?? []).filter(
-          (server) => server.on,
-        ),
+      repositoriesOf,
+      serversOnOf,
       sharingOf,
     }),
   };

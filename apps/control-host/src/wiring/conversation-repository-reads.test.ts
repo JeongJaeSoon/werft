@@ -8,6 +8,7 @@ import {
   type ConversationTurnId,
   conversationCallKeySchema,
   conversationIdSchema,
+  conversationInstructionsRoom,
   conversationRuntimeIdSchema,
   conversationTopicIdSchema,
   conversationTurnIdSchema,
@@ -26,6 +27,7 @@ import {
   type AgentRecord,
   type ConversationChannelBinding,
   type ConversationToolTurn,
+  conversationAgentText,
   createGitHubGate,
   type GitHubApi,
   type GitHubConnection,
@@ -46,6 +48,8 @@ import {
 } from "./conversation-repository-reads.ts";
 import { wireGitHubAgentContext } from "./github-agent-context.ts";
 
+// What the agent store reads back, as a real agent's card holds.
+const CAPABILITIES = { tools: ["Read"], mcp: null, forbidden: [] };
 const NOW = Date.parse("2026-12-15T00:00:00.000Z");
 const WORKSPACE = crypto.randomUUID();
 const AGENT = crypto.randomUUID();
@@ -350,12 +354,13 @@ describe("wireConversationReads", () => {
     const workspaceId = crypto.randomUUID();
     const first = await makeFixtureRelease(db, {
       workspaceId,
-      card: { agents_md: "Answer in Korean." },
+      card: { capabilities: CAPABILITIES, agents_md: "Answer in Korean." },
     });
     const { agentId } = await releaseAgent(db, first);
     let last: unknown = null;
     const { topicSessionChecks } = wireConversationReads({
       db,
+      catalog: PRESS_CATALOG,
       store: { previousTurn: () => Promise.resolve(last) },
       logger: { warn() {} },
     } as unknown as Parameters<typeof wireConversationReads>[0]);
@@ -399,11 +404,14 @@ describe("wireConversationReads", () => {
       };
       return {
         started: out.fresh_input.text,
-        notice: out.instructions_notice?.split("\n\n")[1],
+        notice: out.instructions_notice,
       };
     };
 
-    expect((await told()).started).toContain("Answer in Korean.");
+    const { started } = await told();
+    expect(started).toContain('Your name is "fixture agent".');
+    expect(started).toContain("Answer in Korean.");
+    expect(started).toContain("- no GitHub repository");
 
     const [release] = await db
       .select()
@@ -415,7 +423,11 @@ describe("wireConversationReads", () => {
       id: versionId,
       agentId,
       versionNo: 2,
-      card: { model: TEST_MODEL, agents_md: "Answer in Japanese." },
+      card: {
+        model: TEST_MODEL,
+        capabilities: CAPABILITIES,
+        agents_md: "Answer in Japanese.",
+      },
       contentSha256: sha256(versionId),
     });
     const draft = `sha256:${sha256("draft")}`;
@@ -424,13 +436,18 @@ describe("wireConversationReads", () => {
       .values({ ...release, id: draft, versionId });
     expect((await told()).notice).toBeUndefined();
     await activateRelease(db, draft);
-    expect((await told()).notice).toBe("Answer in Japanese.");
+    expect((await told()).notice).toContain("Answer in Japanese.");
     await activateRelease(db, first);
-    expect((await told()).notice).toBe("Answer in Korean.");
+    expect((await told()).notice).toContain("Answer in Korean.");
+    await db
+      .update(schema.agents)
+      .set({ name: "docs keeper" })
+      .where(eq(schema.agents.id, agentId));
+    expect((await told()).notice).toContain('Your name is "docs keeper".');
 
-    expect(await schema.activeAgentsMd(db, crypto.randomUUID(), agentId)).toBe(
-      "",
-    );
+    expect(
+      await schema.activeAgentCard(db, crypto.randomUUID(), agentId),
+    ).toBeNull();
   });
 
   test("a turn's permit is raised by the bytes of its agent's stored instructions, for its own calls alone, and never lowered", async () => {
@@ -460,11 +477,12 @@ describe("wireConversationReads", () => {
     }
     const release = await makeFixtureRelease(db, {
       workspaceId: stage.workspaceId,
-      card: { agents_md: '지침\n"' },
+      card: { capabilities: CAPABILITIES, agents_md: '지침\n"' },
     });
     const { agentId } = await releaseAgent(db, release);
     const { topicSessionChecks } = wireConversationReads({
       db,
+      catalog: PRESS_CATALOG,
       store: { previousTurn: () => Promise.resolve(null) },
       logger: { warn() {} },
     } as unknown as Parameters<typeof wireConversationReads>[0]);
@@ -485,8 +503,16 @@ describe("wireConversationReads", () => {
       true,
       true,
     );
-    // Two characters of three bytes, a line break and a quote of two.
-    const raised = CONVERSATION_TOPIC_SESSION_MAX_BYTES + 10;
+    const raised =
+      CONVERSATION_TOPIC_SESSION_MAX_BYTES +
+      conversationInstructionsRoom(
+        conversationAgentText({
+          name: "fixture agent",
+          agentsMd: '지침\n"',
+          language: null,
+          reach: { repositories: 0, servers: [] },
+        }),
+      );
     expect(await bytesOf(stage.turnId)).toBe(raised);
     expect(await bytesOf(other.turnId)).toBe(
       CONVERSATION_TOPIC_SESSION_MAX_BYTES,

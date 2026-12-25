@@ -835,7 +835,10 @@ export * from "./agents/agent-emergency-stop.ts";
 export * from "./agents/channel-search.ts";
 export * from "./agents/dm-enabled.ts";
 export * from "./agents/public-web-read.ts";
-export { activeAgentsMd } from "./agents/session-agents-md.ts";
+export {
+  type ActiveAgentCard,
+  activeAgentCard,
+} from "./agents/session-agents-md.ts";
 export * from "./agents/web-search.ts";
 export * from "./agents/workspace-emergency-stop.ts";
 export * from "./sessions/image-packages.ts";
