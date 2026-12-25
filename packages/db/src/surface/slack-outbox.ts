@@ -125,6 +125,7 @@ import {
   retryRunAgain,
   sessionAlias,
   sessionAwaitsRecovery,
+  sessionHidden,
   sessionLimitOfTurn,
   sessionNeedsInput,
   sessionOpen,
@@ -303,6 +304,17 @@ const promptRequestId = (row: SQL, prefix: "prompt:" | "push:") => {
   return sql`substr(${row}.dedupe_key, ${sql.raw(String(from))} + position(':' in substr(${row}.dedupe_key, ${sql.raw(String(from))})))`;
 };
 
+// Row `row` is what an engine said after a turn ended, of an agent turned off
+// since or a session deleted since. It is closed, so neither turning the agent
+// on nor restoring the session posts it late.
+const lateOfGone = (row: SQL) => sql`(
+  ${row}.dedupe_key LIKE 'after_turn:%' AND (NOT EXISTS (
+    SELECT 1 FROM agents la
+    WHERE la.id = ${row}.agent_id AND la.status = 'active'
+  ) OR EXISTS (
+    SELECT 1 ${fromSessions("s")}
+    WHERE s.id = ${row}.session_id AND ${sessionHidden("s")})))`;
+
 // Where a row may still go: an installation not revoked, for a session's row
 // the link it names (a row from before the column: its session's link in its
 // thread) still taking it, and for an input notice its request still
@@ -332,6 +344,7 @@ const addressed = (
     WHERE ${stopCovers(row)} AND b.emergency_stopped_at IS NOT NULL
   ))
   AND NOT ${ofSilencedTurn(row)}
+  AND NOT ${lateOfGone(row)}
   AND (${row}.kind <> 'channel_notice' OR ${channelNoticeCurrent(row, noticeVersions)})
   -- A line to an agent's admin has no session on its row: an image from
   -- before it closes every row with a session and no link in the thread.
@@ -1487,17 +1500,22 @@ export function createPostgresSlackOutboxStore(
             -- nor an answer from after it closed.
             AND et.created_at >= l.created_at
             AND (l.closed_at IS NULL OR e.created_at < l.closed_at)
+            -- Nor, where only the work's ends are told, one from before such
+            -- threads took them.
+            AND (e.created_at >= l.after_turn_since
+              OR NOT ${reportsWorkOnly(sql.raw("l"))})
             -- After the turn's own reply or failure notice, once every send
             -- of either is over: a follow-up never goes ahead of what it
             -- follows. Only under one the whole thread was shown: a notice
             -- to the requester alone keeps what follows it from the thread.
-            AND EXISTS (
+            -- A turn the work went on past has no reply to come.
+            AND (${completedPassed("et", sql.raw("l"))} OR EXISTS (
               SELECT 1 FROM slack_outbox own
               WHERE own.dedupe_key IN (
                   'reply:' || l.id || ':' || et.sequence,
                   'failure:' || l.id || ':' || et.sequence)
                 AND own.status NOT IN ('pending', 'sending')
-                AND own.slack_user_id IS NULL)
+                AND own.slack_user_id IS NULL))
             AND NOT EXISTS (
               SELECT 1 FROM slack_outbox own
               WHERE own.dedupe_key IN (
@@ -1528,8 +1546,6 @@ export function createPostgresSlackOutboxStore(
           -- A muted thread, or one that hears of no turns, gets nothing.
           AND NOT l.muted
           AND ${reportsTurns(sql.raw("l"))}
-          -- Nor one that hears only of its work's ends (v1-b/P2).
-          AND NOT ${reportsWorkOnly(sql.raw("l"))}
           -- A link closed since still takes what it owed (linkTakesNew).
           AND (l.closed_at IS NULL
             OR l.closed_at > now() - ${AFTER_TURN_CLOSED_LINK_GRACE})

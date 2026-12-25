@@ -783,7 +783,8 @@ export type SurfaceUnansweredTurn = SurfaceLinkedTurnTarget & {
  * ended (its events marked `after_turn`), up to one `result` that ends it,
  * with no follow-up row in the link's thread yet. Found only once the
  * turn's own reply or failure notice is in and past its sends, so the
- * follow-up never goes ahead of it.
+ * follow-up never goes ahead of it; or once the work went on past a turn
+ * whose thread hears only of its work's ends, which gets no reply.
  */
 export type SurfaceAfterTurnReply = SurfaceLinkedTurnTarget & {
   /** The public turn id, 1-based within the session. */

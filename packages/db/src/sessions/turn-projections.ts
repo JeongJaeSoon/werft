@@ -37,7 +37,7 @@ import { columnAsJoined, type SessionRowName } from "./session-projections.ts";
 /** The alias of the outer statement's turns row whose wait a fragment reads. */
 export type WaitingTurnAlias = '"turns"' | "ot";
 /** The alias of the outer statement's turns row a later turn passed. */
-export type PassedTurnAlias = "t";
+export type PassedTurnAlias = "t" | "et";
 /** The alias of the outer statement's after-turn result row. */
 export type AfterTurnResultAlias = "e";
 

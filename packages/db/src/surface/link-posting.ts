@@ -111,7 +111,8 @@ export const endsProgressMessage = (link: SQL) => sql`(
 /**
  * Whether a link's thread hears only of its work's ends (`notify_only`,
  * `progress`): the reply once nothing is left to run, each failure, a
- * person needed. `per_step` hears of every turn.
+ * person needed, and what background work brings after its turn ended.
+ * `per_step` hears of every turn.
  */
 export const reportsWorkOnly = (link: SQL) => sql`(
   NOT ${unmovedSummary(link)}

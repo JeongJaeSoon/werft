@@ -412,7 +412,9 @@ describe("an answer is not posted", () => {
       "while its agent is stopped in an emergency",
       (at) =>
         client.query(
-          "UPDATE surface_bindings SET emergency_stopped_at = now() WHERE id = $1",
+          `UPDATE surface_bindings SET mode = 'off', emergency_stopped_at = now(),
+             emergency_stop_reason = 'stopped', emergency_stop_prior_mode = 'on'
+           WHERE id = $1`,
           [BINDINGS[at.place]],
         ),
     ],
@@ -435,5 +437,38 @@ describe("an answer is not posted", () => {
     for (const each of [at, other]) await sayAfter(each, 1, said("done"));
     await change(at);
     expect(await passes()).toEqual(inThread(other, "done"));
+  });
+
+  test("while its agent is paused, nor once it is turned on again", async () => {
+    const at = await work();
+    await turn(at, 1, "completed");
+    await passes();
+    await sayAfter(at, 1, said("done"));
+    const set = (status: string) =>
+      client.query("UPDATE agents SET status = $2 WHERE id = $1", [
+        AGENT,
+        status,
+      ]);
+    await set("paused");
+    expect(await passes()).toEqual([]);
+    await set("active");
+    expect(await passes()).toEqual([]);
+    await sayAfter(at, 1, said("later"));
+    expect(await passes()).toEqual(inThread(at, "later"));
+  });
+
+  test("of a session that was deleted", async () => {
+    const at = await work();
+    await turn(at, 1, "completed");
+    await passes();
+    await sayAfter(at, 1, said("done"));
+    await client.query(
+      `INSERT INTO session_cleanups (session_id, state, notice_id, period_days,
+         last_used_at, notified_at, slack_notice, deleted_at, purge_after)
+       VALUES ($1, 'deleted', $2, 30, now(), now(), 'sent', now(),
+         now() + interval '1 day')`,
+      [at.session, crypto.randomUUID()],
+    );
+    expect(await passes()).toEqual([]);
   });
 });
