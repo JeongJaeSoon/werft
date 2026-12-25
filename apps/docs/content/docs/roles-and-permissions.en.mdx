@@ -133,6 +133,8 @@ A member who can use an agent is listed under its **Who can use it** but is neit
 
 The public channel row is for people who can use the agent. **Who can use it** starts as everyone in the workspace, so unless you change it, everyone in the workspace sees the sessions started in public channels, past ones included, along with the agent's name. To narrow that, set [Who can use it](/agents/permissions#who-can-use) to chosen teams only, or narrow that session's own sharing.
 
+A **Responsible team** session belongs to the team that was responsible when it was shared. Changing the responsible team does not open past sessions to the new one ([When the responsible team changes](/agents/permissions#change-team)).
+
 For a session that came from Slack, where it came from is checked first, and its share applies only to those who pass. A DM's session is visible only to that person. A public channel's session is visible only to people who can use the agent. A private channel's session is visible only to people who are in that channel now and can use the agent. The person who started it stops seeing it when they leave the channel. A [Slack guest](/integrations/slack#guest-use) cannot see a session that came from Slack. For how a workspace admin handles a session outside its share, see [Sessions outside the share scope](/run-server/self-hosting/users-and-keys#7-공유-범위-밖의-세션).
 
 ## What you can do on a session you see [#session-acts]
@@ -251,7 +253,7 @@ Action names match the console's **Matrix**. The workspace admin and agent admin
 | Action | Workspace admin | Agent admin | Member | Assignable | Notes |
 | --- | --- | --- | --- | --- | --- |
 | View installation usage | Yes | — | — | — | Members see their own usage. |
-| View agent usage | Yes | Yes | — | — | After the responsible team changes, the new team sees past usage too. |
+| View agent usage | Yes | Yes | — | — | After the responsible team changes, past usage stays with the team of that time and the new team sees what came after. |
 | View usage by person | Yes | — | — | — | |
 | View judgments | Yes | Yes | — | — | Only the records and counts of conversations you can view. |
 | View how conversations were handled | Yes | Yes | — | — | The managing team's members too. Only the turns of conversations you can view. |

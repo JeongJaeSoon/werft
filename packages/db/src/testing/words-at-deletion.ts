@@ -208,6 +208,8 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   agent_pull_request_settings: "template template_name",
   agent_releases:
     "id card_sha256 runtime_config_snapshot effective_tools policy_pins note repository_id runtime_spec spec_source spec_source_digest spec_digest connection_id instructions_snapshot",
+  // The names of what a change of team cut, all set on other screens.
+  agent_team_changes: "record",
   agent_versions: "card content_sha256",
   agent_workspace_mcp_server_tools: "blocked",
   agents:

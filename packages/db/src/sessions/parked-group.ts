@@ -7,7 +7,11 @@ import {
   type PostSessionAnswerRequest,
   type ReceiptActor,
 } from "@werft-ai/contracts";
-import type { CallerLimitDimension, WorkerFence } from "@werft-ai/platform";
+import {
+  type CallerLimitDimension,
+  REQUEST_CANCELLED_BY_TEAM_CHANGE,
+  type WorkerFence,
+} from "@werft-ai/platform";
 import {
   and,
   asc,
@@ -755,6 +759,11 @@ export function continuationMessage(rows: GroupRow[], cut = true): string {
     const payload = row.payload as StoredPayload;
     const answer = row.answer as PostSessionAnswerRequest | null;
     const tool = payload.kind === "permission" ? payload.tool : row.tool;
+    if (row.settledReason === REQUEST_CANCELLED_BY_TEAM_CHANGE) {
+      return payload.kind === "permission"
+        ? `- Your ${tool} call: the agent's managing team changed before anyone answered, so it is denied.`
+        : "- Your question: the agent's managing team changed before anyone answered.";
+    }
     if (answer === null) {
       return payload.kind === "permission"
         ? `- Your ${tool} call: nobody answered before it expired, so it is denied.`

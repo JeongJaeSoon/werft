@@ -7,7 +7,6 @@ import {
   createDatabaseAgentAuthority,
   createPostgresAchievementJudgments,
   createPostgresAchievementRuleStore,
-  createPostgresAgentAdminStore,
   createPostgresAgentCallerLimitsStore,
   createPostgresAgentGitHubStore,
   createPostgresAgentIdentityStore,
@@ -109,7 +108,6 @@ import {
   conversationCallGates,
   createAchievementJudge,
   createAchievementRuleService,
-  createAgentAdminService,
   createAgentCallerLimitsService,
   createAgentGitHubService,
   createAgentIdentityService,
@@ -1334,10 +1332,6 @@ carryOperatorPrivateOnStart({
   repositories: createRepositoryNetworkCarry(db),
 });
 void workspaceMcp.readUnreadAgentTools();
-const agentAdmins = createAgentAdminService({
-  authorization,
-  store: createPostgresAgentAdminStore(db),
-});
 const agentUsage = createAgentUsageService({
   authorization,
   store: createPostgresAgentUsageStore(db),
@@ -2269,7 +2263,13 @@ const app = createApiApp({
     });
     registerSlackNoticeRoutes(router, slackNotices);
     registerApiKeyRoutes(router, apiKeys);
-    registerTeamRoutes(router, access.teams, agentAdmins, slackChannels);
+    registerTeamRoutes(
+      router,
+      access.teams,
+      access.agentAdmins,
+      access.managingTeams,
+      slackChannels,
+    );
     registerPermissionRoutes(router, access.permissions);
     registerAgentUsageRoutes(router, agentUsage);
     registerAgentCallerLimitsRoutes(router, agentCallerLimits);

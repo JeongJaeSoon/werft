@@ -56,6 +56,7 @@ const app = createApiApp({
           },
           agentExists: async () => false,
           agentsHiddenFrom: async () => [],
+          agentSpans: async () => [],
           // Every id asked is the owner's agent that spent a dollar.
           agentCosts: async (_owner, agentIds) =>
             new Map(agentIds.map((id) => [id, 1_000_000])),

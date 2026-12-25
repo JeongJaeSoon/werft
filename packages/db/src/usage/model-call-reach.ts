@@ -3,6 +3,7 @@ import { eq, inArray, or, type SQL, sql } from "drizzle-orm";
 import {
   conversationVisibleTo,
   sessionVisibleTo,
+  withinSpans,
 } from "../access-control/index.ts";
 import { hiddenExchanges } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
@@ -35,12 +36,17 @@ export async function inReach(
   db: Database,
   reader: ModelCallReader,
 ): Promise<SQL> {
-  const { workspaceId, viewer, agentIds, own } = reader;
+  const { workspaceId, viewer, agentIds, spans, own } = reader;
   const hidden = await hiddenCalls(db, reader);
   const every = sql`c.workspace_id = ${workspaceId}::uuid
     AND c.exchange_id <> ALL(${sql.param(hidden)}::text[])`;
   if (agentIds === null) return every;
   const reached = [inArray(sql`c.agent_id`, [...agentIds])];
+  // A call is of when it was made, whichever team its session is of: so is
+  // what it cost.
+  if (spans !== undefined) {
+    reached.push(withinSpans(sql`c.agent_id`, sql`c.ended_at`, spans));
+  }
   if (own && viewer.userId !== null) {
     // Listed first: only then are they found by an index and not among a
     // period's calls.

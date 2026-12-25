@@ -36,6 +36,7 @@ import { type SQL, sql } from "drizzle-orm";
 import {
   callerKindOf,
   namedPeople,
+  presentTeamSince,
   routineHoldOf,
   sessionCostSeenBy,
   sessionVisibleTo,
@@ -64,12 +65,19 @@ import {
   principalReceipt,
   routineTurnStatuses,
   sessionCleanedUp,
+  sessionPart,
+  sessionParts,
   sessionProviderTokens,
   turnAwaitsInput,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 import { emptyFindings } from "./look-around-channels.ts";
+import {
+  lockedTeamStands,
+  routineTeamOf,
+  teamChangedAtOf,
+} from "./team-change-routines.ts";
 
 // The states each move may start from; any other move is refused.
 const ROUTINE_MOVES = {
@@ -296,13 +304,18 @@ export async function insertRoutine(
   principal: Principal | null,
 ): Promise<RoutineRecord> {
   const kind = principal && (await callerKindOf(executor, principal));
+  // A change of the agent's managing team stops every routine made before it
+  // and none made after, which its clock then tells apart.
+  await executor.execute(
+    sql`SELECT 1 FROM agents WHERE id = ${input.agentId}::uuid FOR SHARE`,
+  );
   const [row] = rowsOf<RoutineRow>(
     await executor.execute(sql`
       INSERT INTO routines (id, workspace_id, agent_id, created_by_user_id,
         name, instructions, instructions_by_user_id, instructions_by_kind,
         schedule, time_zone, installation_id,
         channel_id, thread_ts, run_token_max, kind, sources, state,
-        next_run_at, maker_checked)
+        next_run_at, maker_checked, created_at)
       VALUES (${input.id}::uuid, ${input.workspaceId}::uuid,
         ${input.agentId}::uuid, ${input.createdByUserId}::uuid,
         ${input.name}, ${input.instructions},
@@ -311,7 +324,7 @@ export async function insertRoutine(
         ${input.installationId}::uuid, ${input.channelId},
         ${input.threadTs}, ${input.runTokenMax}::bigint, ${input.kind},
         ${input.sources === null ? null : JSON.stringify(input.sources)}::jsonb,
-        'on', ${instant(input.nextRunAt)}::timestamptz, true)
+        'on', ${instant(input.nextRunAt)}::timestamptz, true, clock_timestamp())
       RETURNING *`),
   );
   if (row === undefined) throw new Error("routine store: insert lost");
@@ -337,6 +350,8 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
     create: (input) => insertRoutine(db, input, null),
 
     holdOf: (routineId) => routineHoldOf(db, routineId),
+    teamOf: (routineId) => routineTeamOf(db, routineId),
+    teamChangedAt: (agentId) => teamChangedAtOf(db, agentId),
 
     async find(workspaceId, routineId) {
       const [row] = rowsOf<RoutineRow>(
@@ -822,30 +837,42 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
     },
 
     async runSums(routineId, since) {
+      const from = sql`${instant(since)}::timestamptz`;
       const [row] = rowsOf<{
+        team_since: Date | string | null;
         runs: number;
         proposals: number;
         started: number;
         cost_usd: string;
       }>(
         await db.execute(sql`
-          WITH ran AS (
-            SELECT id, session_id FROM routine_runs
-            WHERE routine_id = ${routineId}::uuid
-              AND scheduled_at >= ${instant(since)}::timestamptz
+          WITH team AS (
+            SELECT ${presentTeamSince(sql`r.agent_id`)} AS since
+            FROM routines r WHERE r.id = ${routineId}::uuid
+          ), of_month AS (
+            SELECT id, session_id, scheduled_at FROM routine_runs
+            WHERE routine_id = ${routineId}::uuid AND scheduled_at >= ${from}
+          ), ran AS (
+            SELECT id FROM of_month
+            WHERE scheduled_at >= (SELECT since FROM team)
           ), made AS (
             SELECT p.state FROM task_proposals p
             WHERE p.routine_run_id IN (SELECT id FROM ran)
           )
-          SELECT (SELECT count(*)::int FROM ran) AS runs,
+          SELECT (SELECT since FROM team WHERE since > ${from}) AS team_since,
+            (SELECT count(*)::int FROM ran) AS runs,
             (SELECT count(*)::int FROM made) AS proposals,
             (SELECT count(*)::int FROM made WHERE state = 'started')
               AS started,
-            (SELECT coalesce(sum(s.cost_usd), 0)::text FROM sessions s
-              WHERE s.id IN (SELECT session_id FROM ran)) AS cost_usd`),
+            (SELECT coalesce(sum(${sessionPart.costUsd}), 0)::text
+              FROM ${sessionParts(
+                sql`sessions.id IN (SELECT session_id FROM of_month)`,
+              )}
+              WHERE ${sessionPart.until} = 'infinity') AS cost_usd`),
       );
       if (row === undefined) throw new Error("no sums");
       return {
+        teamSince: row.team_since === null ? null : new Date(row.team_since),
         runs: row.runs,
         proposals: row.proposals,
         started: row.started,
@@ -853,7 +880,7 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
       };
     },
 
-    createAudited: (input, audit) =>
+    createAudited: (input, teamChangedAt, audit) =>
       db.transaction(async (tx) => {
         const scope = createScope(
           input.workspaceId,
@@ -880,6 +907,9 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
             routine: routineOf(row),
             receiptId: existing.receiptId,
           };
+        }
+        if (!(await lockedTeamStands(tx, input.agentId, teamChangedAt))) {
+          return { outcome: "team_changed" as const };
         }
         const routine = await insertRoutine(tx, input, audit.principal);
         await insertAcceptance(
@@ -927,6 +957,12 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
           (before.state === "ended" && move.to === "paused")
         ) {
           return { routine: before, receiptId: null };
+        }
+        if (
+          move.to === "on" &&
+          !(await lockedTeamStands(tx, before.agentId, move.teamChangedAt))
+        ) {
+          return "team_changed" as const;
         }
         const routine = await moveRoutine(
           tx,

@@ -169,6 +169,11 @@ import {
   loginSessionsJa,
   loginSessionsKo,
 } from "./login-sessions.ts";
+import {
+  managingTeamChangeEn,
+  managingTeamChangeJa,
+  managingTeamChangeKo,
+} from "./managing-team-change.ts";
 import { membersEn, membersJa, membersKo } from "./members.ts";
 import {
   memoryAccessEn,
@@ -843,6 +848,7 @@ describe("i18n", () => {
         homeTimelineKo,
         hiddenConversationsKo,
         inboxKo,
+        managingTeamChangeKo,
         membersKo,
         teamsKo,
         agentListKo,
@@ -927,6 +933,7 @@ describe("i18n", () => {
         homeTimelineJa,
         hiddenConversationsJa,
         inboxJa,
+        managingTeamChangeJa,
         membersJa,
         teamsJa,
         agentListJa,
@@ -1011,6 +1018,7 @@ describe("i18n", () => {
         homeTimelineEn,
         hiddenConversationsEn,
         inboxEn,
+        managingTeamChangeEn,
         membersEn,
         teamsEn,
         agentListEn,

@@ -93,6 +93,9 @@ export const RECEIPT_OPERATION_VALUES = [
   "remove_team_member",
   "set_team_member_role",
   "set_agent_managing_team",
+  // Someone said that the agent's API keys from before its managing team
+  // changed stay in use.
+  "keep_agent_api_keys",
   // A team's monthly budget limit, set, changed or taken off.
   "set_team_budget_limit",
   // An agent's monthly budget limit, set, changed or taken off.

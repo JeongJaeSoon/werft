@@ -65,8 +65,9 @@ export const passesMute = (row: SQL) => sql`(${cleanupNoticeRow(row)} OR (
 /**
  * The other rows of a task's thread that a mute does not keep back: a turn
  * that failed or ended unknown, a card asking for an approval or an answer,
- * the lines saying a person is needed or no one may answer, the ones saying
- * work was not saved or did not come back, and a refusal told to its
+ * the lines saying a person is needed or no one may answer, the one saying
+ * what it waited on was cancelled, the ones saying work was not saved or did
+ * not come back, and a refusal told to its
  * requester alone. A turn whose work a shutdown could not save is told by
  * that line (`passesMute`), not by its failure too.
  */
@@ -80,6 +81,7 @@ export const mutedWorkTakes = (row: SQL) => sql`(
     OR ${row}.dedupe_key LIKE 'checkpoint-transcript-full:%'
     OR ${row}.dedupe_key LIKE 'checkpoint-stash-unrestored:%'
     OR ${row}.dedupe_key LIKE 'checkpoint-base-missing:%'
+    OR ${row}.dedupe_key LIKE 'requests-cancelled:%'
     OR ${row}.dedupe_key LIKE 'remote-base-refused:%'))
   OR (${row}.kind = 'failure_notice'
     AND (${row}.dedupe_key LIKE 'needs_person:%'

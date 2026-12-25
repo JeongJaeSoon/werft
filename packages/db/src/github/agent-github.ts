@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
+  type AgentOwnConnections,
   GITHUB_FEATURES_DEFAULT,
   GITHUB_GATE_RECEIPT_OPERATION_VALUES,
   githubEffectiveFeatures,
@@ -269,6 +270,99 @@ async function writeAgentReceipt(
     result,
   });
   return receiptId;
+}
+
+/** The agent's repositories: its settings', else its active release's. */
+async function repositoriesOf(
+  db: Database,
+  agent: { workspaceId: string; agentId: string },
+  held: SettingsValues | undefined,
+) {
+  const [row] = await db
+    .select({ releaseId: agents.activeReleaseId })
+    .from(agents)
+    .where(eq(agents.id, agent.agentId));
+  const base =
+    held === undefined
+      ? await seedOf(db, row?.releaseId ?? null, agent.workspaceId)
+      : settingsOf(held);
+  if (base === null || base.repositories.length === 0) return null;
+  const names = new Map(
+    (
+      await db
+        .select({
+          id: catalogRepositories.id,
+          name: sql<string>`${catalogRepositories.owner} || '/' || ${catalogRepositories.name}`,
+        })
+        .from(catalogRepositories)
+        .where(inArray(catalogRepositories.id, base.repositories))
+    ).map((repository) => [repository.id, repository.name]),
+  );
+  return {
+    base,
+    repositories: base.repositories.map((id) => ({
+      id,
+      name: names.get(id) ?? id,
+    })),
+  };
+}
+
+/** The repositories the agent's GitHub settings turn on, by name. */
+export async function agentOwnRepositories(
+  db: Database,
+  agent: { workspaceId: string; agentId: string },
+): Promise<AgentOwnConnections["repositories"]> {
+  const [held] = await db
+    .select()
+    .from(agentGitHubSettings)
+    .where(eq(agentGitHubSettings.agentId, agent.agentId));
+  return (await repositoriesOf(db, agent, held))?.repositories ?? [];
+}
+
+/**
+ * Turns the agent's repositories off but those in `keep`, as its settings
+ * write that `userId` makes, and answers which. A release's own list is then
+ * no longer read. The caller holds the agent's row.
+ */
+export async function cutAgentRepositories(
+  tx: Database,
+  input: {
+    principal: Principal;
+    workspaceId: string;
+    agentId: string;
+    userId: string;
+  },
+  keep: ReadonlySet<string>,
+): Promise<AgentOwnConnections["repositories"]> {
+  const held = await lockSettings(tx, input.agentId);
+  const on = await repositoriesOf(tx, input, held);
+  const cut = on?.repositories.filter(({ id }) => !keep.has(id)) ?? [];
+  if (on === null || cut.length === 0) return [];
+  const { base } = on;
+  const gone = new Set<unknown>(cut.map(({ id }) => id));
+  const next = {
+    repositories: base.repositories.filter((id) => !gone.has(id)),
+    pushApproval: false,
+    features: base.features,
+    actionsAllow: base.actionsAllow.filter(
+      (entry) =>
+        !gone.has((entry as { repository_id?: unknown }).repository_id),
+    ),
+    startRepositoryId: null,
+    pushAttached: pushPolicyOfRow(base),
+  };
+  const revision = await writeSettings(tx, input.agentId, input, held, next);
+  if (revision === undefined) {
+    throw new Error("the agent's GitHub settings moved under its lock");
+  }
+  await writeAgentReceipt(tx, input, input.agentId, {
+    agent_id: input.agentId,
+    change: "managing_team",
+    agent_settings_revision: revision,
+    before: held === undefined ? null : valuesOf(held),
+    after: valuesOf(next),
+  });
+  return cut;
 }
 
 export function createPostgresAgentGitHubStore(db: Database): AgentGitHubStore {

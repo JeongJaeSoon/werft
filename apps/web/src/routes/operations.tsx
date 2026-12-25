@@ -645,6 +645,9 @@ export function OperationsUsageScreen() {
     (shown?.series.data?.buckets.every(
       (bucket) =>
         bucket.session_count === 0 &&
+        // A team also spends in sessions made before it managed the agent.
+        Number(bucket.cost_usd) === 0 &&
+        bucket.cost_complete &&
         Number(bucket.conversation_cost_usd) === 0 &&
         bucket.conversation_cost_complete,
     ) ??
