@@ -117,7 +117,7 @@ Werft provides no API to delete sessions. Only installations enabling [Unused se
 | Records of deletions (ids, revision numbers, Slack message locations, times) | Bucket `deletions/` | Indefinite; [must outlast every backup](/run-server/self-hosting/backup-and-restore#백업-뒤에-지운-내용) | None | None |
 | Records of deletions not yet written to the bucket (`pending_deletion_records`) | PostgreSQL | Until written to the bucket | API, reconciler | None |
 | Workspace volumes | Docker volume / PVC | `24`h `stopped`/`paused`, `14`d auto-closed | Scheduler | Session rules' workspace TTLs |
-| Process stdout logs | json-file / node log driver | Compose `50` MB × `5` files per container | Rotation | `x-logging`, node driver |
+| Process stdout logs | json-file / node log driver | On Docker, `50` MB × `5` files for each Compose service and session container (no limit on the trial LocalStack) | Rotation; a session container's logs are deleted with it | `x-logging` for Compose services, fixed for session containers, node driver on Kubernetes |
 | Unsettled provider usage reservations | PostgreSQL | Until settled (`7`d released unbilled; open kept) | API, reconciler, operator CLI | None |
 
 - **Content storage and masking**: prompts, replies, and tool I/O live in `turns.message`, session events, transcripts, and archived events. Event/log masking is documented in [Execution isolation](/run-server/self-hosting/explanation/isolation#로그와-이벤트의-가림); `turns.message` and transcripts store raw content.
