@@ -241,6 +241,7 @@ function harness(
     githubEnabled?: boolean;
     pushStopped?: boolean;
     agentDeleted?: boolean;
+    sourceDeleted?: boolean;
     ceiling?: GitHubCeiling;
     author?: ReturnType<typeof fakeConnection> | null;
     reviewer?: ReturnType<typeof fakeConnection> | null;
@@ -313,6 +314,7 @@ function harness(
             ownerId: "owner-a",
             sessionId,
             pushStopped: options.pushStopped === true,
+            sourceDeleted: options.sourceDeleted === true,
             repositoryId: state.repositoryId,
             attachedRepositoryIds: state.attached,
             repository,
@@ -1025,6 +1027,26 @@ describe("refusals", () => {
         },
       ]);
       expect([author?.issued, reviewer?.issued]).toEqual([[], []]);
+    },
+  );
+
+  test.each(["push", "pull_request", "merge"] as const)(
+    "%s is refused once a source of the session was deleted",
+    async (purpose) => {
+      const { grant, receipts, author } = harness({ sourceDeleted: true });
+      expect((await refused(grant({ purpose }))).reason).toBe(
+        "session_stopped",
+      );
+      expect(receipts).toMatchObject([
+        {
+          status: "failed",
+          result: { reason_code: "session_stopped", purpose },
+        },
+      ]);
+      expect(author?.issued).toEqual([]);
+      expect(await grant({ purpose: "clone" })).toMatchObject({
+        role: "author",
+      });
     },
   );
 

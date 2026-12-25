@@ -116,6 +116,8 @@ export type EgressTokenIdentity = {
   turnSequence: number | null;
   agentId: string | null;
   binding: string | null;
+  /** Its last turn or its session was stopped: it opens no allowed address. */
+  stopped: boolean;
 };
 
 /**

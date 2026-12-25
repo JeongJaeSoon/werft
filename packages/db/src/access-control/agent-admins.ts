@@ -348,7 +348,53 @@ async function listAdmins(
       ),
     )
     .orderBy(asc(agentAdminTeams.createdAt), asc(agentAdminTeams.teamId));
-  return { users: people, teams };
+  const [managing] = await db
+    .select({
+      teamId: memberTeams.id,
+      name: memberTeams.name,
+      holdsUnassigned: memberTeams.holdsUnassigned,
+    })
+    .from(agents)
+    .innerJoin(memberTeams, eq(memberTeams.id, agents.managingTeamId))
+    .where(eq(agents.id, agentId));
+  if (!managing) throw new Error(`agent ${agentId} has no managing team`);
+  const members = await db
+    .select({
+      teamId: memberTeamMembers.teamId,
+      role: memberTeamMembers.role,
+      name: users.displayName,
+    })
+    .from(memberTeamMembers)
+    .innerJoin(users, eq(users.id, memberTeamMembers.userId))
+    .where(
+      and(
+        inArray(memberTeamMembers.teamId, [
+          managing.teamId,
+          ...teams.map((team) => team.teamId),
+        ]),
+        isNull(memberTeamMembers.removedAt),
+        liveMember(db, workspaceId, memberTeamMembers.userId),
+      ),
+    )
+    .orderBy(asc(users.displayName), asc(users.id));
+  const inTeam = (teamId: string) =>
+    members.filter((member) => member.teamId === teamId);
+  return {
+    users: people,
+    teams: teams.map((team) => ({
+      ...team,
+      memberNames: inTeam(team.teamId).map((member) => member.name),
+    })),
+    managingTeam: {
+      teamId: managing.teamId,
+      name: managing.name,
+      memberNames: inTeam(managing.teamId)
+        .filter((member) =>
+          adminByManagingRole(member.role, managing.holdsUnassigned),
+        )
+        .map((member) => member.name),
+    },
+  };
 }
 
 // The acting person may change this agent's admins: a live member whose role

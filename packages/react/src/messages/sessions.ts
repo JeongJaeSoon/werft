@@ -482,6 +482,8 @@ export const sessionsKo = {
   "session.event.agentDeleted": "에이전트가 삭제되어 이 작업을 멈췄습니다.",
   "session.event.permissionRevoked":
     "이 작업을 요청한 사람이나 API 키의 권한이 거둬져 멈췄습니다.",
+  "session.event.sourceDeleted":
+    "이 작업의 근거가 된 Slack 메시지가 지워져 멈췄습니다.",
   "session.event.noApproverChannel":
     "이 요청을 승인할 수 있는 사람이 이 채널에 없어 진행하지 않았습니다. 에이전트 관리자가 이 채널에 참여하고 Slack 계정을 연결하게 해 주세요.",
   "session.event.init": "세션 시작",
@@ -968,6 +970,8 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "This work stopped because the agent was deleted.",
   "session.event.permissionRevoked":
     "This work stopped because the person or API key that asked for it lost permission.",
+  "session.event.sourceDeleted":
+    "This work stopped because a Slack message it was based on was deleted.",
   "session.event.noApproverChannel":
     "No one in this channel can approve this request, so it was not carried out. Ask an agent admin to join this channel and connect their Slack account.",
   "session.event.init": "Session started",
@@ -1441,6 +1445,8 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
     "エージェントが削除されたため、この作業を停止しました。",
   "session.event.permissionRevoked":
     "この作業を依頼した人またはAPIキーの権限が取り消されたため、停止しました。",
+  "session.event.sourceDeleted":
+    "この作業のもとになった Slack メッセージが削除されたため、停止しました。",
   "session.event.noApproverChannel":
     "このチャンネルにはこのリクエストを承認できる人がいないため、実行しませんでした。エージェントの管理者にこのチャンネルへの参加とSlackアカウントの連携を依頼してください。",
   "session.event.init": "セッション開始",

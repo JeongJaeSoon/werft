@@ -192,6 +192,21 @@ export type SetSurfaceBindingResult =
   | { outcome: "actor_inactive" }
   | { outcome: "outranked" };
 
+/** As `set` takes them; what is absent keeps the channel's. */
+export type ChangeSurfaceBindingInput = {
+  principal: Principal;
+  workspaceId: string;
+  agentId: string;
+  channelId: string;
+  channelKind: SurfaceChannelKind;
+  mode?: BindingMode;
+  listen?: BindingListen;
+  reportMode?: ReportModeChoice | null;
+  agentAccount?: boolean;
+  home?: boolean;
+  reason?: string;
+};
+
 export type EndEmergencyStopResult =
   | { outcome: "ended"; bindingId: string; receiptId: string }
   | { outcome: "not_stopped"; bindingId: string }
@@ -256,6 +271,14 @@ export interface SurfaceBindingStore {
      */
     reason?: string;
   }): Promise<SetSurfaceBindingResult>;
+  /**
+   * `set` for a channel already bound, writing only what is named: the rest
+   * is kept as the locked row has it. A channel with no live binding is
+   * `not_found`.
+   */
+  change(
+    input: ChangeSurfaceBindingInput,
+  ): Promise<SetSurfaceBindingResult | { outcome: "not_found" }>;
   /**
    * Ends the stop on this one live binding and nothing else: it goes back
    * on only when the stop found it on, its settings and the channel's
@@ -559,7 +582,13 @@ export interface UnjoinedBindings {
  */
 export type SurfaceBindingAdmin = Pick<
   SurfaceBindingStore,
-  "set" | "emergencyStop" | "endEmergencyStop" | "list" | "approve" | "reject"
+  | "set"
+  | "change"
+  | "emergencyStop"
+  | "endEmergencyStop"
+  | "list"
+  | "approve"
+  | "reject"
 >;
 
 /**

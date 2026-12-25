@@ -36,6 +36,7 @@ import { type SQL, sql } from "drizzle-orm";
 import {
   callerKindOf,
   routineHoldOf,
+  sessionCostSeenBy,
   sessionVisibleTo,
   userDisplayName,
 } from "../access-control/index.ts";
@@ -185,9 +186,9 @@ function runOf(row: RunRow): RoutineRunRecord {
 }
 
 /**
- * A run's reason as it is read. No look-around run fails with none stored but
- * one closed on a deleted source (`finishRun`); `sourceDeleted` is whether its
- * session, a look-around's, was stopped on one.
+ * A run's reason as it is read. No run fails with none stored but one closed
+ * on a deleted source (`finishRun`), and those from before reasons were kept;
+ * `sourceDeleted` is whether its session was stopped on one by the run's end.
  */
 const runReason = (
   row: Pick<RunRow, "state" | "reason">,
@@ -547,12 +548,14 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
       const [row] = rowsOf<{
         last_turn: TurnStatus | null;
         awaits_input: boolean;
+        source_deleted: boolean;
         stopped_on_deleted_source: boolean;
         provider_tokens: Big;
       }>(
         await db.execute(sql`
           SELECT ${lastTurnStatus(sql`s.id`)} AS last_turn,
             ${turnAwaitsInput(sql`s.id`)} AS awaits_input,
+            s.source_deleted_at IS NOT NULL AS source_deleted,
             s.source_deleted_at IS NOT NULL AND NOT EXISTS (
               SELECT 1 FROM turns t
               WHERE t.session_id = s.id
@@ -566,6 +569,7 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
         : {
             lastTurn: row.last_turn,
             awaitsInput: row.awaits_input,
+            sourceDeleted: row.source_deleted,
             stoppedOnDeletedSource: row.stopped_on_deleted_source,
             providerTokens: Number(row.provider_tokens),
           };
@@ -705,6 +709,7 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
           source_deleted: boolean;
           session_visible: boolean;
           session_tokens_now: Big | null;
+          cost_usd: string | null;
           paused_for_tokens: boolean;
           paused_for_input: boolean;
           proposals: RoutineRunRead["proposals"];
@@ -716,15 +721,22 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
           .execute(sql`
             SELECT u.*,
               EXISTS (SELECT 1 FROM sessions s
-                JOIN routines x ON x.id = u.routine_id
-                WHERE s.id = u.session_id AND x.kind = 'look_around'
-                  AND s.source_deleted_at IS NOT NULL) AS source_deleted,
+                WHERE s.id = u.session_id
+                  AND s.source_deleted_at <= u.ended_at) AS source_deleted,
               EXISTS (SELECT 1 FROM ${sessions}
                 WHERE ${sessions.id} = u.session_id
                   AND ${sessionVisibleTo(db, page.viewer)}) AS session_visible,
               CASE WHEN u.state = 'open'
                 THEN ${sessionProviderTokens(sql`u.session_id`)}
               END AS session_tokens_now,
+              CASE WHEN coalesce(u.session_tokens_at_start, 0) = 0
+                AND NOT EXISTS (SELECT 1 FROM routine_runs x
+                  WHERE x.session_id = u.session_id AND x.id <> u.id)
+                THEN (SELECT ${sessions.costUsd}::text FROM ${sessions}
+                  WHERE ${sessions.id} = u.session_id
+                    AND ${sessionVisibleTo(db, page.viewer)}
+                    AND ${sessionCostSeenBy(db, page.viewer)})
+              END AS cost_usd,
               u.state = 'open' AND EXISTS (
                 SELECT 1 FROM sessions s
                 WHERE s.id = u.session_id
@@ -788,6 +800,7 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
             reason: runReason(row, row.source_deleted),
             sessionId: row.session_visible ? row.session_id : null,
             sessionTokensNow: numberOrNull(row.session_tokens_now),
+            costUsd: row.cost_usd,
             pausedForTokens: row.paused_for_tokens,
             pausedForInput: row.paused_for_input,
             proposals: row.proposals,

@@ -1448,8 +1448,20 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
         at: new Date(),
       });
 
-      expect(await outboxPass()).toMatchObject({ sent: 1, voided: 0 });
+      // Turn 1's reply, and the word that turn 2 was stopped.
+      expect(await outboxPass()).toMatchObject({ sent: 2, voided: 0 });
       expect(await statuses()).toEqual([["sent", null]]);
+      expect(
+        (await rows())
+          .filter((row) => row.kind !== "reply")
+          .map((row) => [
+            row.kind,
+            row.status,
+            Object.values(SLACK_NOTICE_MESSAGES).some(
+              (said) => said.outsideSourceDeleted === row.body.text,
+            ),
+          ]),
+      ).toEqual([["failure_notice", "sent", true]]);
     });
 
     test("an overflowed set is still judged by an earlier turn's message it no longer lists", async () => {

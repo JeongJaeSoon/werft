@@ -361,6 +361,8 @@ const SLACK_NOTICE_MESSAGES_KO = {
     "이 스레드에는 이미 다른 작업이 열려 있어요. 새 스레드에서 저를 멘션해 다시 요청해 주세요",
   proposalTooMuchText:
     "제안에 담긴 글이 너무 많아 시작할 수 없어요. 저를 멘션해 작업을 다시 요청해 주세요",
+  proposalRecordsGone:
+    "이 제안을 만든 기록이 정리되어 시작할 수 없어요. 저를 멘션해 작업을 다시 요청해 주세요",
   proposalNotStarted:
     "작업을 시작하지 못했어요. 에이전트 관리자에게 문의해 주세요",
   // To its starter alone, when the task's session could not open yet.
@@ -756,6 +758,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "このスレッドでは別の作業がすでに開いています。新しいスレッドで私をメンションして、もう一度依頼してください",
     proposalTooMuchText:
       "この提案に含まれる内容が多すぎて開始できません。私をメンションして、もう一度作業を依頼してください",
+    proposalRecordsGone:
+      "この提案の元になった記録が整理されたため、開始できません。私をメンションして、もう一度作業を依頼してください",
     proposalNotStarted:
       "作業を始められませんでした。エージェント管理者に連絡してください",
     proposalStartUnfinished:
@@ -1111,6 +1115,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "Another task is already open in this thread. Mention me in a new thread to ask again",
     proposalTooMuchText:
       "This proposal holds too much text to start. Mention me to ask for the task again",
+    proposalRecordsGone:
+      "The records this proposal came from were cleaned up, so it can't start. Mention me to ask for the task again",
     proposalNotStarted:
       "The task couldn't be started. Contact the agent's admin",
     proposalStartUnfinished:

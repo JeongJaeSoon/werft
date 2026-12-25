@@ -33,6 +33,7 @@ export function createPostgresSessionTitleStore(
             status: turns.status,
             resultJson: turns.resultJson,
             attemptId: turns.attemptId,
+            sourceDeletedAt: sessions.sourceDeletedAt,
           })
           .from(sessions)
           .innerJoin(
@@ -52,7 +53,8 @@ export function createPostgresSessionTitleStore(
             (from) => deriveSessionTitle(from) === row.title,
           ) ||
           row.status !== "completed" ||
-          row.attemptId !== input.attemptId
+          row.attemptId !== input.attemptId ||
+          row.sourceDeletedAt !== null
         ) {
           return { outcome: "skipped" };
         }
@@ -99,6 +101,7 @@ export function createPostgresSessionTitleStore(
             gt(sessionTitleRequests.expiresAt, DB_NOW),
             eq(sessionTitleRequests.authRevision, sessions.authRevision),
             isNull(sessions.executionRevokedAt),
+            isNull(sessions.sourceDeletedAt),
             // No call goes out for an emergency-stopped workspace.
             sql`NOT ${workspaceStoppedOf(sql`${sessions.workspaceId}`)}`,
           ),
@@ -133,6 +136,7 @@ export function createPostgresSessionTitleStore(
           .select({
             authRevision: sessions.authRevision,
             executionRevokedAt: sessions.executionRevokedAt,
+            sourceDeletedAt: sessions.sourceDeletedAt,
             connectionId: sql<
               string | null
             >`${sessions.runtimeSpec} -> 'connection' ->> 'id'`,
@@ -146,7 +150,8 @@ export function createPostgresSessionTitleStore(
         if (
           !session ||
           claimed.issuedRevision !== session.authRevision ||
-          session.executionRevokedAt !== null
+          session.executionRevokedAt !== null ||
+          session.sourceDeletedAt !== null
         ) {
           return { outcome: "invalid_token" };
         }
