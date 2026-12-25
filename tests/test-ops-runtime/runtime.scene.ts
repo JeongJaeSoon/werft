@@ -1,4 +1,4 @@
-import { beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { SLACK_NOTICE_MESSAGES } from "@werft-ai/contracts";
 import {
@@ -6,7 +6,14 @@ import {
   slackUserOf,
 } from "../../scripts/seat-load/company-chat.ts";
 import { docker, serviceContainer } from "../conformance/docker.ts";
-import { e2eEnv, e2eOwnerCookie, poll, scripted } from "../e2e/client.ts";
+import {
+  deleteAtEnd,
+  deleteMadeAgents,
+  e2eEnv,
+  e2eOwnerCookie,
+  poll,
+  scripted,
+} from "../e2e/client.ts";
 
 /**
  * The conversation runtime of the installation run.sh deployed from a release
@@ -217,6 +224,7 @@ beforeAll(async () => {
         rules: [],
       },
     });
+    deleteAtEnd(apiUrl, cookie, made.agent.id);
     const { settings } = await post<{ settings: { id: string } }>(
       `/v1/agents/${made.agent.id}/settings`,
       {
@@ -249,6 +257,7 @@ beforeAll(async () => {
   });
   channel = channels[0] as typeof channel;
 }, 120_000);
+afterAll(deleteMadeAgents);
 
 test("a new installation given no option runs one runtime, and it answers a mention", async () => {
   const running = await runtimes();
