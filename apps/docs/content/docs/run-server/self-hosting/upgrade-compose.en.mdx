@@ -135,6 +135,14 @@ For releases up through `v0.6.13`, follow the corresponding version sections in 
 <a id="비공개-채널의-옛-세션을-옮기는-릴리스" />
 <a id="the-release-that-moves-old-private-channel-sessions" />
 
+<a id="v0619-다음-판으로-올릴-때" />
+### Upgrading past `v0.6.19`
+
+<a id="외부-접속-추적-번호의-모양이-바뀌는-릴리스" />
+#### The release that changes the shape of the egress trace ID
+
+Upgrading from `v0.6.17` or later needs nothing. Upgrading straight from `v0.6.16` or earlier, an attempt that starts while the api is on the new release and the egress proxy is still on the old one does not get the addresses the workspace allows. They open again from the session's next attempt. To avoid this, upgrade to one of `v0.6.17` through `v0.6.19` first.
+
 <a id="v0618-다음-판으로-올릴-때" />
 ### Upgrading past `v0.6.18`
 
