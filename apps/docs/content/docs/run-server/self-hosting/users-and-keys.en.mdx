@@ -141,7 +141,7 @@ A key gets its expiry when it is issued. See [Maximum lifetime of sign-ins and A
 <a id="3-폐기-연락과-실행-권한" />
 ### 3. Revocation contacts and execution grants
 
-Tell users whom to contact to revoke a key. A personal key is revoked by its maker under **My account › Personal API keys**, and an agent key by a workspace admin or that agent's admin. When the maker of a personal key cannot revoke it, an admin [revokes that key alone](/members#revoke-a-members-personal-api-key) or disables that member ([step 5](#5-멤버-내보내기와-인수)).
+Tell users whom to contact to revoke a key. A personal key is revoked by its maker under **My account › Personal API keys**, and an agent key by a workspace admin or that agent's admin. When the maker of a personal key cannot revoke it, an admin [revokes that key alone](/members) or disables that member ([step 5](#5-멤버-내보내기와-인수)).
 
 A workspace admin revokes and restores a session's execution grant by calling the API from an admin sign-in session: send `{"reason": "<text>"}` to `POST /v1/admin/sessions/{id}/execution-revocation` and `POST /v1/admin/sessions/{id}/execution-restore`. There is no screen for it yet. It reaches only that workspace's sessions, and only by a session id already known. It works whatever the session's share scope or private channel, and neither the answer nor the records carry the session's content. An API key cannot call it.
 
