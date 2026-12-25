@@ -103,7 +103,9 @@ export function SlackApps() {
       description={t("workspace.slackAppsHint")}
       box={apps.isPending || apps.isError || none}
     >
-      <OutcomeLine outcome={outcome} live />
+      {left.length > 0 || outcome ? (
+        <OutcomeLine outcome={outcome} live />
+      ) : null}
       {apps.isPending ? (
         <Skeleton width="50%" label={t("status.loading.title")} />
       ) : apps.isError ? (
