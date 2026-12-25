@@ -217,6 +217,7 @@ import {
 } from "../wiring/slack-api.ts";
 import { slackHomeTabs } from "../wiring/slack-home-tabs.ts";
 import { startSlackSystemApp } from "../wiring/slack-system-app.ts";
+import { startStarterQuestions } from "../wiring/starter-questions.ts";
 import { startDueReads, waitWorkerHold, wireInbox } from "../wiring/waits.ts";
 import { startConfigReads } from "../wiring/werft-config-pass.ts";
 import {
@@ -1639,6 +1640,14 @@ const m1Judgments =
         proposals: proposalStarts,
         wakeup: conversationTurnNotifier,
       }).start();
+startStarterQuestions({
+  db,
+  agents: agentStore,
+  catalog,
+  egressUrl: judgeEgressUrl,
+  slackApps,
+  logger,
+});
 const interrupts = createInterruptService({
   authorization,
   store: createPostgresTurnInterrupts(db, { logger }),

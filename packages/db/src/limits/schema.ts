@@ -819,7 +819,8 @@ export const conversationCalls = pgTable(
     // In flight past the lease with no report: its end is unknown, still
     // held. Older images ignore it and treat the row as in flight.
     unknownAt: timestamp("unknown_at", { withTimezone: true }),
-    // What the call is for. All empty on a row an image from before these
+    // What the call is for. All empty on the agent's own that no conversation
+    // has a part in (NO_CONVERSATION), and on a row an image from before these
     // columns issued; a call with a key has the rest but its topic and release.
     conversationId: uuid("conversation_id").$type<ConversationId>(),
     // Emptied when the buffer drops the topic; the call stays.
