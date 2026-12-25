@@ -2,7 +2,7 @@ import type { UserLocale } from "../access-control/auth.ts";
 import type {
   AuthorizationDecision,
   AuthorizationReason,
-} from "../access-control/authorization.ts";
+} from "../access-control/authorization-requests.ts";
 import type { SlackSurfaceAction } from "../agents/surfaces.ts";
 import {
   TURN_STORAGE_UNAVAILABLE_REASON,

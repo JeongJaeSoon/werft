@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { USER_LOCALE_VALUES } from "../access-control/auth.ts";
+import { slackUserKindOf } from "../access-control/authorization.ts";
 import {
   AUTHORIZATION_REASON_VALUES,
   type AuthorizationReason,
   authorizationSurfaceSchema,
-  slackUserKindOf,
-} from "../access-control/authorization.ts";
+} from "../access-control/authorization-requests.ts";
 import { APPROVAL_PLACE_VALUES } from "../api/event.ts";
 import {
   agentBudgetUrl,

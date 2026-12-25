@@ -16,13 +16,12 @@ import {
   turnIdSchema,
   userIdSchema,
 } from "../shared/index.ts";
-import { receiptStatusSchema } from "./receipt.ts";
 import {
-  attemptStateSchema,
   messageInputSchema,
   messageTextSchema,
-  turnStatusSchema,
-} from "./session.ts";
+} from "../shared/message-text.ts";
+import { receiptStatusSchema } from "./receipt.ts";
+import { attemptStateSchema, turnStatusSchema } from "./session.ts";
 
 export const sessionMessageSchema = z
   .object({ message: messageTextSchema })

@@ -15,12 +15,10 @@ import { costUsdSchema } from "../domain/cost.ts";
 import { routineScheduleSchema } from "../domain/routine-schedule.ts";
 import { taskClosedReasonSchema } from "../domain/task.ts";
 import { unconfirmedWorkSchema } from "../domain/unconfirmed-work.ts";
-import { REPOSITORY_INSTRUCTIONS_MAX_BYTES } from "../shared/agent-card.ts";
 import {
   agentIdSchema,
   agentReleaseIdSchema,
   pageSchema,
-  paginationQuerySchema,
   receiptIdSchema,
   requestIdSchema,
   revisionSchema,
@@ -41,10 +39,6 @@ import {
   runtimeKindSchema,
 } from "../shared/runtime-kind.ts";
 import { ANSWERABLE_PENDING_REQUESTS_MAX } from "./pending.ts";
-import {
-  ADDITIONAL_REPOSITORY_ID_PATTERN,
-  additionalRepositoryIdUsable,
-} from "./push-request.ts";
 import { receiptStatusSchema } from "./receipt.ts";
 
 export {
@@ -522,25 +516,6 @@ export const inputWaitSchema = z
   })
   .strict();
 
-// Seconds, both optional: the installation's value stands for one left out.
-export const MAX_PERMISSION_WAIT_SECONDS = 604_800;
-export const permissionWaitRequestSchema = z
-  .object({
-    park_after_seconds: z
-      .number()
-      .int()
-      .nonnegative()
-      .max(MAX_PERMISSION_WAIT_SECONDS)
-      .optional(),
-    expire_after_seconds: z
-      .number()
-      .int()
-      .positive()
-      .max(MAX_PERMISSION_WAIT_SECONDS)
-      .optional(),
-  })
-  .strict();
-
 export const SESSION_EXTENSION_SCOPE_VALUES = [
   "workspace",
   "agent",
@@ -1003,125 +978,6 @@ export const sessionDetailSchema = sessionSummarySchema.extend({
   }),
 });
 
-export const MESSAGE_MAX_BYTES = 32 * 1024;
-export const PAYLOAD_TOO_LARGE_ISSUE = "PAYLOAD_TOO_LARGE";
-export const REQUEST_BODY_MAX_BYTES = 64 * 1024;
-/**
- * An agent save may carry `agents_md` up to its own refusal size; the rest of
- * the body keeps the default room.
- */
-export const AGENT_SAVE_BODY_MAX_BYTES =
-  REPOSITORY_INSTRUCTIONS_MAX_BYTES + REQUEST_BODY_MAX_BYTES;
-const utf8 = new TextEncoder();
-export const messageTextSchema = z
-  .string()
-  .min(1)
-  .refine((text) => utf8.encode(text).length <= MESSAGE_MAX_BYTES, {
-    message: `Message exceeds ${MESSAGE_MAX_BYTES} UTF-8 bytes`,
-    // Lets HTTP handlers answer 413 instead of the generic 400.
-    params: { code: PAYLOAD_TOO_LARGE_ISSUE },
-  })
-  .meta({ description: `At most ${MESSAGE_MAX_BYTES} bytes of UTF-8` });
-/**
- * A message a client sends. Stored and queued messages keep
- * `messageTextSchema`, so one written before the blank rule still reads.
- */
-export const messageInputSchema = messageTextSchema
-  // "" is already refused by the length check; one issue is enough.
-  .refine((text) => text === "" || text.trim() !== "", {
-    message: "Message is blank",
-  })
-  .meta({
-    description: `At most ${MESSAGE_MAX_BYTES} bytes of UTF-8, not whitespace alone`,
-  });
-
-/** Who sees a session as it opens: its creator alone, or the workspace. */
-export const NEW_SESSION_SHARE_SCOPE_VALUES = ["private", "workspace"] as const;
-export const newSessionShareScopeSchema = z.enum(
-  NEW_SESSION_SHARE_SCOPE_VALUES,
-);
-export type NewSessionShareScope = z.infer<typeof newSessionShareScopeSchema>;
-
-export const createSessionRequestSchema = z
-  .object({
-    title: sessionTitleSchema.optional().meta({
-      description: `The session's name. Omitted, it is derived from \`message\`: whitespace and line breaks collapsed to one space, the ends trimmed, and text longer than ${SESSION_TITLE_MAX_GRAPHEMES} characters cut to ${SESSION_TITLE_MAX_GRAPHEMES - 1} and an ellipsis (…). Rename it later with \`PATCH /v1/sessions/{id}\`.`,
-    }),
-    repository_id: z.string().min(1).optional().meta({
-      description:
-        "The catalog repository the session works on, judged by the workspace ceiling and the agent's GitHub settings. Omitted, a session of an agent with GitHub settings starts without a repository and attaches what it needs, a session of an agent with none works on the `repository_id` of the agent's settings, else starts in an empty workspace with no repository of its own, pushing only to those in `attached_repository_ids`.",
-    }),
-    attached_repository_ids: z
-      .array(
-        z
-          .string()
-          .regex(ADDITIONAL_REPOSITORY_ID_PATTERN)
-          .refine(additionalRepositoryIdUsable, {
-            message: "Not a repository id a git remote can be named",
-          }),
-      )
-      .refine((ids) => new Set(ids).size === ids.length, {
-        message: "attached_repository_ids lists a repository twice",
-      })
-      .optional()
-      .meta({
-        description: `Catalog repositories besides the session's own that it may fetch, push to and open pull requests on. Each one has to be listed in the agent settings' GitHub settings (\`github.repositories\`), inside the workspace ceiling, and other than the session's repository; otherwise 403 \`GITHUB_REFUSED\` with \`repository_not_allowed\`, as is any list sent for an agent with no GitHub settings. A session started without a repository works on these alone, and names one in each push request. Omitted, the same as \`[]\`: the session starts with none besides its own, and its agent attaches others those settings list with the built-in MCP tool \`attach_repository\` when it needs them.`,
-      }),
-    extensions: z
-      .object({
-        enable: z.array(z.uuid()).max(32).optional(),
-        disable: z.array(z.uuid()).max(32).optional(),
-      })
-      .strict()
-      .optional()
-      .meta({
-        description:
-          "Accepted and ignored: a skill is on or off for the agent, and every session of the agent, from the web, Slack or the API, gets the same skills. The session runs with the bundles its workspace and agent require, unless one is forbidden; a required one that cannot be given refuses the create with `UNSUPPORTED_CAPABILITY`, `details.reason_code` naming why (`required_removed`, `required_replaced`, `forbidden_revived`, `bundle_not_approved`, `no_current_version`, `skill_name_collision`, `feature_unsupported`) and `details.bundle` the bundle name. An attachment that follows a skill's current version uses the version current at create. The resolved list is fixed at create and returned as `extensions`.",
-      }),
-    message: messageInputSchema,
-    agent_id: agentIdSchema.optional().meta({
-      description:
-        "The agent the session runs, as `id` from `GET /v1/agents`. The session starts on the agent's settings as they are now, the last saved; a save made later reaches it from its next turn. Send this or `agent_release_id`, not both (400). An agent in another workspace, one the caller may not use, one not there, or one with no settings in use yet answers 404, as settings that are not there do.",
-    }),
-    agent_release_id: agentReleaseIdSchema.optional().meta({
-      deprecated: true,
-      description:
-        "Deprecated: send `agent_id`; this field is removed in the next release, and a session created with it answers with a `Deprecation` header. Names the agent by the id of any of its settings; the session runs the agent's settings as they are now, whichever id is sent. A preview is the exception: it needs this field and runs the settings named. An agent with no settings in use is judged on the settings named. Send this or `agent_id`, not both (400).",
-    }),
-    model: z.string().min(1).optional().meta({
-      description:
-        "One of the models the settings' connection offers. Omitted, the model of the agent settings' card.",
-    }),
-    preview: z.boolean().optional().meta({
-      description:
-        "Starts a preview: the agent's admin tries the settings `agent_release_id` names before the agent is published; sent with `agent_id` instead, 400. For a published agent, 400 with `details.reason_code` `agent_published`: its sessions run the settings as saved. Only a person signed in to the console may send it (400 for an API key or Slack), and only one who manages the settings' agent (403 `FORBIDDEN` with `reason_code: role`; someone who cannot see the agent gets 404 as for settings that are not there). The session is shared with its creator alone and cannot be widened (409), every later message and answer needs the sender to still manage the agent, and it counts toward no achievement. Omitted, false.",
-    }),
-    share_scope: newSessionShareScopeSchema.optional().meta({
-      description:
-        "Who sees the session: `private`, its creator alone, or `workspace`. Omitted, `workspace`; the server never fills in the sender's remembered choice. Sent by a person signed in to the console, it also becomes their choice for this workspace, `session_defaults.share_scope` of `GET /v1/auth/me`, in the same write as the session, unless `remember_share_scope` is false; an API key's choice is not remembered. `private` needs a person who starts the session: sent with an agent key, 400 with `details.reason_code` `session_without_starter`. A preview is always `private`.",
-    }),
-    remember_share_scope: z.boolean().optional().meta({
-      description:
-        "False: `share_scope` opens this session alone and the sender's remembered choice stays as it was, as when the console continues a private session in a team one. Omitted, true.",
-    }),
-    permission_wait: permissionWaitRequestSchema.optional().meta({
-      description:
-        "How long the session's permission and question requests wait for an answer, in seconds: `park_after_seconds` before the platform parks the turn and frees its worker (0 parks at once), `expire_after_seconds` from the request until it stops taking answers and is denied. Each can only shorten the installation's value; a longer one is taken as the installation's. Omitted, the installation's values apply. A request takes the values in force when it is raised.",
-    }),
-  })
-  .strict()
-  .refine(
-    (body) =>
-      (body.agent_id === undefined) !== (body.agent_release_id === undefined),
-    {
-      message: "Send exactly one of agent_id and agent_release_id",
-      path: ["agent_id"],
-    },
-  )
-  .refine((body) => body.preview !== true || body.agent_id === undefined, {
-    message: "A preview names the release it tries: send agent_release_id",
-    path: ["agent_id"],
-  });
 export const createSessionResponseSchema = z.object({
   session_id: sessionIdSchema,
   turn_id: turnIdSchema,
@@ -1133,9 +989,6 @@ export const createSessionResponseSchema = z.object({
       "The extension bundles the new session runs with. Absent when the session runs with none.",
   }),
 });
-export const updateSessionRequestSchema = z
-  .object({ title: sessionTitleSchema })
-  .strict();
 export const SESSION_RELATION_VALUES = [
   "all",
   "started",
@@ -1143,54 +996,7 @@ export const SESSION_RELATION_VALUES = [
   "administered",
 ] as const;
 export const sessionRelationSchema = z.enum(SESSION_RELATION_VALUES);
-export const SESSION_SEARCH_MAX_CHARS = 200;
-function commaSeparatedValues(values: readonly string[]) {
-  const value = `(?:${values.join("|")})`;
-  return z.string().regex(new RegExp(`^${value}(?:,${value})*$`));
-}
-const sessionFilterQuerySchema = z.object({
-  status: commaSeparatedValues(SESSION_STATUS_VALUES).optional().meta({
-    description:
-      "Keeps sessions reporting any of these comma-separated statuses, including derived `needs_input`. For example, `idle,stopped,failed`.",
-  }),
-  admission_state: commaSeparatedValues(ADMISSION_STATE_VALUES)
-    .optional()
-    .meta({
-      description:
-        "Keeps sessions in any of these comma-separated admission states, for example `closed,stopped`. When `status` is also supplied, a session must match both filters.",
-    }),
-  relation: sessionRelationSchema.optional().meta({
-    description:
-      "Narrows the sessions the caller can read, never widens them; omitted, `all`. `started`: the caller started it (for an API key, the key or the person who created it). `shared`: someone else's session shared with the caller by name or through a team the caller is a member of; sessions every workspace member sees appear only under `all`. `administered`: a session of an agent the caller administers, directly or through a team.",
-  }),
-  agent_id: agentIdSchema.optional().meta({
-    description:
-      "Keeps the sessions created for this agent, whichever of its settings they are pinned to. An agent with no session the caller can read, or no such agent, gives an empty page and zero counts.",
-  }),
-  q: z.string().trim().min(1).max(SESSION_SEARCH_MAX_CHARS).optional().meta({
-    description:
-      "Matches a session whose title contains it, ignoring case, or whose id starts with it.",
-  }),
-  requester_departed: z.literal("true").optional().meta({
-    description:
-      "Keeps open sessions whose requester is no longer a live member of the workspace. With `agent_id`, it lists what `GET /v1/agents/{id}/departed-requester-sessions` counts in `total`.",
-  }),
-});
-export const listSessionsQuerySchema = paginationQuerySchema
-  .extend({
-    last_turn_cut_off: z.enum(["true", "false"]).optional().meta({
-      description:
-        "Keeps the sessions whose `last_turn_cut_off` is this value. With `status=idle`, `true` lists what `counts.cut_off` counts and `false` the rest of `counts.idle`.",
-    }),
-  })
-  .extend(sessionFilterQuerySchema.shape);
 export const listSessionsResponseSchema = pageSchema(sessionSummarySchema);
-export const countSessionsQuerySchema = sessionFilterQuerySchema.extend({
-  by: z.enum(["agent"]).optional().meta({
-    description:
-      "`agent` also answers `agents`, the same sessions split by agent. A server older than the parameter ignores it.",
-  }),
-});
 /** The days back, from 00:00 UTC, an agent's or a count's `cost_usd` sums. */
 export const FLEET_COST_DAYS = 30;
 /**
@@ -1278,14 +1084,9 @@ export type SessionAttachedRepository = z.infer<
 >;
 export type SessionSummary = z.infer<typeof sessionSummarySchema>;
 export type InputWait = z.infer<typeof inputWaitSchema>;
-export type PermissionWaitRequest = z.infer<typeof permissionWaitRequestSchema>;
 export type SessionDetail = z.infer<typeof sessionDetailSchema>;
-export type CreateSessionRequest = z.infer<typeof createSessionRequestSchema>;
 export type CreateSessionResponse = z.infer<typeof createSessionResponseSchema>;
-export type UpdateSessionRequest = z.infer<typeof updateSessionRequestSchema>;
-export type ListSessionsQuery = z.infer<typeof listSessionsQuerySchema>;
 export type ListSessionsResponse = z.infer<typeof listSessionsResponseSchema>;
 export type SessionRelation = z.infer<typeof sessionRelationSchema>;
-export type CountSessionsQuery = z.infer<typeof countSessionsQuerySchema>;
 export type CountSessionsResponse = z.infer<typeof countSessionsResponseSchema>;
 export type GetSessionResponse = z.infer<typeof getSessionResponseSchema>;

@@ -1,12 +1,12 @@
 import { z } from "zod";
 
-import { newSessionShareScopeSchema } from "../api/session.ts";
 import {
   receiptIdSchema,
   timestampSchema,
   userIdSchema,
   workspaceIdSchema,
 } from "../shared/index.ts";
+import { newSessionShareScopeSchema } from "../shared/session-share-scope.ts";
 import {
   authorizationActionSchema,
   principalSchema,
