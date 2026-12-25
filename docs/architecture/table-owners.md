@@ -48,6 +48,7 @@
 | `push_follow_ups` | `action` | Kiel |
 | `push_intents` | `action` | Kiel |
 | `push_requests` | `action` | Kiel |
+| `session_pushes` | `action` | Kiel. 세션의 push가 보낸 브랜치와 태그 하나에 한 줄. 보내기 전에 적고, 결과를 모르면 `sent`로 남는다 |
 | `agent_activation_events` | `agents` | Kollegium |
 | `agent_releases` | `agents` | Kollegium |
 | `agent_versions` | `agents` | Kollegium |

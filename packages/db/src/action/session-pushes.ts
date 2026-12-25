@@ -1,15 +1,56 @@
 import { randomUUID } from "node:crypto";
 import { type PushReceiptResult, parseRequestId } from "@werft-ai/contracts";
-import { pushRefusalError, type SessionPushRecord } from "@werft-ai/platform";
+import {
+  pushRefusalError,
+  type SessionPushRecord,
+  type SessionPushRecords,
+} from "@werft-ai/platform";
+import { eq, sql } from "drizzle-orm";
 import { routineOfTurn } from "../github/index.ts";
 import type { Database } from "../queries.ts";
+import { sessionPushes } from "../schema.ts";
 import { insertRequestReceipt } from "../sessions/index.ts";
+
+/** What a session's own `git push` leaves: a row a ref and its receipt. */
+export function createPostgresSessionPushes(db: Database): SessionPushRecords {
+  return {
+    async begin({ command, previousCommit, ...push }) {
+      const id = randomUUID();
+      await db.insert(sessionPushes).values({
+        id,
+        ownerId: push.ownerId,
+        sessionId: push.sessionId,
+        turnSequence: Number(push.turnId),
+        requestId: push.requestId,
+        actor: push.actor,
+        repositoryId: push.repositoryId,
+        ref: command.ref,
+        previousCommit,
+        commit: command.commit,
+      });
+      return id;
+    },
+    end: (push) =>
+      db.transaction(async (tx) => {
+        await insertPushReceipt(tx, push);
+        if (push.id === null || push.unknown) return;
+        await tx
+          .update(sessionPushes)
+          .set({
+            state: push.outcome.state === "pushed" ? "pushed" : "refused",
+            reason: push.reason,
+            endedAt: sql`now()`,
+          })
+          .where(eq(sessionPushes.id, push.id));
+      }),
+  };
+}
 
 /**
  * The `push` receipt of one ref of a session's own `git push`. It names no
  * push request, since there was none, and the App as who GitHub saw.
  */
-export async function recordSessionPush(
+async function insertPushReceipt(
   db: Database,
   push: SessionPushRecord,
 ): Promise<void> {

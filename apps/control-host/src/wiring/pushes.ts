@@ -1,8 +1,8 @@
 import {
   createPostgresAgentPushedBranches,
   createPostgresPullRequestDrain,
+  createPostgresSessionPushes,
   type Database,
-  recordSessionPush,
   sessionPushLendRefusal,
 } from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
@@ -61,7 +61,7 @@ export function wirePushes(
     store: deps.sessions,
     pushRequests: deps.pushRequests,
     lendRefusal: (attempt) => sessionPushLendRefusal(db, attempt),
-    record: (pushed) => recordSessionPush(db, pushed),
+    records: createPostgresSessionPushes(db),
     sender: createPushSender({ gate, pusher, attributions, branches, logger }),
     receiver: pusher,
     logger,

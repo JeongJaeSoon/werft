@@ -534,7 +534,7 @@ export function createGitPusher(options: {
           files: secrets.files,
         };
       }
-      if (!(await input.stillAllowed())) {
+      if (!(await input.stillAllowed(previousCommit))) {
         return refused("push_failed", "the push is no longer allowed");
       }
       const pushed = await git(

@@ -23,6 +23,7 @@ import {
   GitHubGateError,
   type GitHubMcpSessionState,
   type PullRequestStore,
+  type PushCommand,
   type PushOutcome,
   type PushRequestStore,
   repositoryBinding,
@@ -104,6 +105,8 @@ type Session = {
   unjudged: boolean;
   /** Fails the record of the branches agents pushed to. */
   unrecorded: boolean;
+  /** Fails the session's own record of its pushes, at one of its ends. */
+  unwritten: "begin" | "end" | null;
   /** What the secret scan finds, or answers instead. */
   scan: NonNullable<Parameters<typeof inProcessPushScanner>[0]>;
 };
@@ -138,7 +141,10 @@ function sharedHost() {
             .pushRequests(authorization)
             .judgeSessionPush(actor, id, repository),
       }),
-      record: (record) => at(record.sessionId).record(record),
+      records: {
+        begin: (record) => at(record.sessionId).records.begin(record),
+        end: (record) => at(record.sessionId).records.end(record),
+      },
       sender: {
         access: (target) => at(target.sessionId).sender.access(target),
         send: (target, ...rest) =>
@@ -178,6 +184,7 @@ async function session(
     git: defaultGitRunner,
     unjudged: false,
     unrecorded: false,
+    unwritten: null,
     scan: {},
     ...change,
   };
@@ -322,6 +329,14 @@ async function session(
   });
   const logger = { info: () => {}, warn: () => {}, error: () => {} } as never;
   const records: SessionPushRecord[] = [];
+  /** What was on record ahead of each send, and GitHub's refs at the time. */
+  const begun: Array<
+    PushCommand & {
+      id: string;
+      previousCommit: string | null;
+      remote: Record<string, string>;
+    }
+  > = [];
   const calls: string[] = [];
   let judged = 0;
   const deps: Deps = {
@@ -381,8 +396,22 @@ async function session(
         source: undefined as never,
         catalog,
       }),
-    record: async (record) => {
-      records.push(record);
+    records: {
+      begin: async ({ command, previousCommit }) => {
+        if (settings.unwritten === "begin") throw new Error("down");
+        const id = crypto.randomUUID();
+        begun.push({
+          id,
+          ...command,
+          previousCommit,
+          remote: await github.refs("acme", name),
+        });
+        return id;
+      },
+      end: async (record) => {
+        if (settings.unwritten === "end") throw new Error("down");
+        records.push(record);
+      },
     },
     sender: createPushSender({ gate, pusher, attributions, branches, logger }),
     receiver: pusher,
@@ -414,6 +443,7 @@ async function session(
     commit,
     bundleOf,
     argv,
+    begun,
     records,
     calls,
     url,
@@ -739,6 +769,80 @@ describe("[보안] a session's own git push", () => {
     expect((await own.gitPush("HEAD~1:refs/heads/older")).code).toBe(0);
     expect((await own.remote())["refs/heads/older"]).toBe(commit);
     expect(await own.left()).toEqual([]);
+  });
+
+  describe("is on record before it is sent", () => {
+    const pushEnds =
+      (code: number, line = ""): GitCommandRunner =>
+      async (args, options) =>
+        args.includes("push")
+          ? { exitCode: code, stdout: line, stderr: "" }
+          : defaultGitRunner(args, options);
+
+    test("with its branch and the commits before and after, and only what is sent", async () => {
+      const own = await session();
+      const one = await own.commit({ "a.txt": "a\n" });
+      expect((await own.gitPush("HEAD:refs/heads/topic")).code).toBe(0);
+      const two = await own.commit({ "a.txt": "b\n" });
+      expect((await own.gitPush("HEAD:refs/heads/topic")).code).toBe(0);
+      const topic = { ref: "refs/heads/topic" };
+      expect(own.begun).toMatchObject([
+        { ...topic, commit: one, previousCommit: null },
+        { ...topic, commit: two, previousCommit: one },
+      ]);
+      expect(own.begun.map(({ remote }) => remote["refs/heads/topic"])).toEqual(
+        [undefined, one],
+      );
+      expect(own.records.map(({ id, unknown }) => [id, unknown])).toEqual(
+        own.begun.map(({ id }) => [id, false]),
+      );
+      expect((await own.gitPush("HEAD:refs/heads/main")).code).not.toBe(0);
+      expect(own.begun).toHaveLength(2);
+      expect(own.records.at(-1)?.id).toBeNull();
+    });
+
+    test("and is not sent when it cannot be written", async () => {
+      const own = await session({ unwritten: "begin" });
+      await own.commit({ "a.txt": "a\n" });
+      const pushed = await own.gitPush("HEAD:refs/heads/topic");
+      expect(pushed.code).not.toBe(0);
+      expect(pushed.said).toContain("so it was not sent");
+      expect(own.sentTo()).toEqual([]);
+      expect(await own.remote()).toEqual({ "refs/heads/main": own.first });
+    });
+
+    test("and a push whose result is not known is said to be so, not failed", async () => {
+      const own = await session({ git: pushEnds(128) });
+      await own.commit({ "a.txt": "a\n" });
+      const pushed = await own.gitPush("HEAD:refs/heads/topic");
+      expect(pushed.code).not.toBe(0);
+      expect(pushed.said).toContain("whether the branch moved is not known");
+      expect(own.records).toMatchObject([
+        { id: own.begun[0]?.id, unknown: true },
+      ]);
+    });
+
+    test("and one GitHub turned down is known to have failed", async () => {
+      const own = await session({
+        git: pushEnds(1, "!\tx:refs/heads/topic\t[remote rejected] (no)\n"),
+      });
+      await own.commit({ "a.txt": "a\n" });
+      expect((await own.gitPush("HEAD:refs/heads/topic")).code).not.toBe(0);
+      expect(own.records).toMatchObject([
+        {
+          id: own.begun[0]?.id,
+          unknown: false,
+          outcome: { state: "failed", refusal: "remote_rejected" },
+        },
+      ]);
+    });
+
+    test("and its end not being written does not fail it", async () => {
+      const own = await session({ unwritten: "end" });
+      const commit = await own.commit({ "a.txt": "a\n" });
+      expect((await own.gitPush("HEAD:refs/heads/topic")).code).toBe(0);
+      expect(own.begun).toMatchObject([{ commit }]);
+    });
   });
 
   test("pushes several branches at once, each judged alone, and a body sent in chunks", async () => {

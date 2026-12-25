@@ -2,30 +2,25 @@ import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type {
-  GitHubPolicyReceiptFields,
-  PushReasonCode,
-  PushRefusal,
-  ReceiptActor,
-} from "@werft-ai/contracts";
+import type { PushReasonCode, PushRefusal } from "@werft-ai/contracts";
 import { messageOf } from "@werft-ai/runtime-core";
 import type { AuthorizationPolicy } from "../../access-control/index.ts";
 import { repositoryBinding } from "../../catalog/index.ts";
 import type { GitHubMcpStore } from "../../github/ports/github-mcp.ts";
 import { refusedCallActor } from "../../workers/index.ts";
 import type { PushReceivable } from "../ports/git-push.ts";
-import {
-  type PushOutcome,
-  type PushPolicyApproval,
-  pushRefusalError,
-} from "../ports/push-requests.ts";
+import { type PushOutcome, pushRefusalError } from "../ports/push-requests.ts";
+import type {
+  PushCommand,
+  SessionPushBy,
+  SessionPushRecords,
+} from "../ports/session-pushes.ts";
 import { REQUESTER_REFUSAL_HINTS } from "../tools/dispatch.ts";
 import { actorFor, sessionBoundAuthorization } from "../tools/session-bound.ts";
 import type { PushExecutorLogger } from "./push-executor.ts";
 import type { PushRequestService } from "./push-request-service.ts";
 import type { PushSender, PushTarget } from "./push-sender.ts";
 import {
-  type PushCommand,
   pushAdvertisement,
   pushRefusedAtOnce,
   pushReport,
@@ -56,24 +51,6 @@ const LEND_REFUSALS = {
     "this agent's monthly budget is 0 or spent, so nothing is pushed until it is raised or the next month starts",
 };
 
-/** One ref of a session's `git push`, as its `push` receipt records it. */
-export type SessionPushRecord = {
-  ownerId: string;
-  sessionId: string;
-  turnId: string;
-  actor: ReceiptActor;
-  requestId: string;
-  repositoryId: string;
-  /** Null when the push ended before it named a ref. */
-  command: PushCommand | null;
-  policyApproval: PushPolicyApproval | null;
-  policyFields: GitHubPolicyReceiptFields | null;
-  outcome: PushOutcome;
-  /** What the client was told of a push that failed; null is pushed. */
-  reason: string | null;
-};
-
-type Pushed = Omit<SessionPushRecord, "command" | "outcome" | "reason">;
 type Attempt = { sessionId: string; attemptId: string };
 
 /**
@@ -92,7 +69,7 @@ export function createSessionPush(deps: {
   pushRequests: (
     authorization: AuthorizationPolicy,
   ) => Pick<PushRequestService, "judgeSessionPush">;
-  record(push: SessionPushRecord): Promise<void>;
+  records: SessionPushRecords;
   sender: PushSender;
   receiver: PushReceivable;
   logger: PushExecutorLogger;
@@ -175,16 +152,18 @@ export function createSessionPush(deps: {
 
   /** Records how a ref ended and gives back what the client is told of it. */
   async function ended(
-    push: Pushed,
+    push: SessionPushBy,
     command: PushCommand | null,
     outcome: PushOutcome,
     reason = outcome.state === "pushed" ? null : reasonOf(outcome),
+    sent: { id: string | null; unknown: boolean } = NOT_SENT,
   ): Promise<string | null> {
     try {
-      await deps.record({ ...push, command, outcome, reason });
+      await deps.records.end({ ...push, ...sent, command, outcome, reason });
     } catch (error) {
-      // What went out cannot be taken back: the line stands in for the row.
-      logger.warn("A session's push was not recorded", {
+      // What went out cannot be taken back. Its row says it was sent, and the
+      // line how it ended.
+      logger.warn("How a session's push ended was not recorded", {
         session_id: push.sessionId,
         turn_id: push.turnId,
         repository_id: push.repositoryId,
@@ -201,7 +180,7 @@ export function createSessionPush(deps: {
 
   /** The end of a push whose refs are not looked at. */
   async function refusedAtOnce(
-    push: Pushed,
+    push: SessionPushBy,
     refusal: PushRefusal,
     reasonCode?: PushReasonCode,
   ): Promise<string> {
@@ -276,9 +255,10 @@ export function createSessionPush(deps: {
         command: PushCommand,
         outcome: PushOutcome,
         reason?: string,
+        sent?: { id: string | null; unknown: boolean },
       ) => ({
         ref: command.ref,
-        reason: await ended(record, command, outcome, reason),
+        reason: await ended(record, command, outcome, reason, sent),
       });
       const pushes = commands.map((command) => ({
         command,
@@ -321,6 +301,7 @@ export function createSessionPush(deps: {
         }
         signal.throwIfAborted();
         if (Date.now() >= deadline) over ??= LATE;
+        let id: string | null = null;
         const outcome =
           opened === null || over !== undefined
             ? null
@@ -340,15 +321,35 @@ export function createSessionPush(deps: {
                       },
                       deadline,
                       stillAllowed,
+                      begin: async (previousCommit) => {
+                        id = await deps.records.begin({
+                          ...record,
+                          command,
+                          previousCommit,
+                        });
+                      },
                     },
                     { session_id: attempt.sessionId, ref },
                   ),
                 directory,
               ).catch(unread(attempt, ref));
+        // GitHub's own refusal says the branch did not move; an answer that
+        // broke off, or none, says nothing.
+        const unknown =
+          id !== null &&
+          (outcome === null ||
+            (outcome.state === "failed" &&
+              outcome.refusal === "push_failed" &&
+              outcome.reasonCode === undefined));
         refs.push(
-          outcome === null || over !== undefined
-            ? await end(command, failed("push_failed"), over ?? UNREAD)
-            : await end(command, outcome),
+          outcome === null || over !== undefined || unknown
+            ? await end(
+                command,
+                failed("push_failed"),
+                unknown ? UNKNOWN : (over ?? UNREAD),
+                { id, unknown },
+              )
+            : await end(command, outcome, undefined, { id, unknown }),
         );
       }
       return pushReport(refs);
@@ -414,6 +415,9 @@ export type SessionGitPush = ReturnType<typeof createSessionPush>;
 
 const UNREAD =
   "the push could not be checked, so it was not sent; try again, or use mcp__github__request_push";
+const UNKNOWN =
+  "the push was sent, but GitHub's answer did not arrive, so whether the branch moved is not known; look at the branch on GitHub before you push again";
+const NOT_SENT = { id: null, unknown: false };
 const LATE =
   "the push ran out of time before this branch, so it was not sent; push it again";
 const TOO_MANY = `one push takes at most ${REFS_A_PUSH} branches; push them in parts, a few branches at a time`;

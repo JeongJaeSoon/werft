@@ -82,13 +82,12 @@ export function createPushSender(deps: {
     target: PushTarget & { branch: string },
     push: Pick<
       GitPushInput,
-      | "directory"
-      | "bundles"
-      | "commit"
-      | "remoteBase"
-      | "deadline"
-      | "stillAllowed"
-    >,
+      "directory" | "bundles" | "commit" | "remoteBase" | "deadline"
+    > & {
+      stillAllowed(): Promise<boolean>;
+      /** Puts the push on record, told what the branch holds: a throw stops it. */
+      begin?(previousCommit: string | null): Promise<void>;
+    },
     /** Names the push in the log. */
     fields: Readonly<Record<string, unknown>>,
   ): Promise<PushOutcome> {
@@ -132,10 +131,12 @@ export function createPushSender(deps: {
       remoteUrl: repository.url,
       ref: remote.remoteRef,
       headers,
-      stillAllowed: async () => {
+      stillAllowed: async (previousCommit) => {
         if (!(await push.stillAllowed())) return false;
         runStarting = !(await deps.branches.markPushed(id, branch));
-        return !runStarting;
+        if (runStarting) return false;
+        await push.begin?.(previousCommit);
+        return true;
       },
     });
     if (pushed.status === "pushed") {

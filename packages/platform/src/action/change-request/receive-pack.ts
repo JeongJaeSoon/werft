@@ -1,3 +1,5 @@
+import type { PushCommand } from "../ports/session-pushes.ts";
+
 /**
  * The server half of git's receive-pack over smart HTTP, as far as a push
  * that is checked before it goes on needs it: what a client is shown, the
@@ -15,12 +17,6 @@ const CAPABILITIES =
 const MAX_REASON_CHARS = 1_000;
 
 const COMMAND = /^([0-9a-f]{40}) ([0-9a-f]{40}) ([^\0\n]+)/;
-
-export type PushCommand = {
-  ref: string;
-  /** Null when the client asks for the ref to be deleted. */
-  commit: string | null;
-};
 
 function line(text: string): string {
   const length = Buffer.byteLength(text) + 4;

@@ -38,10 +38,10 @@ export type GitPushInput = {
    */
   deadline: number;
   /**
-   * Asked once everything is checked, right ahead of the send: false, or a
-   * failure to tell, leaves the push unsent.
+   * Asked once everything is checked, right ahead of the send, and told what
+   * `ref` holds: false, or a failure to tell, leaves the push unsent.
    */
-  stillAllowed: () => Promise<boolean>;
+  stillAllowed: (previousCommit: string | null) => Promise<boolean>;
   /** Absent, or with no bundle, no commit is checked (a host without a ledger). */
   attribution?: GitPushAttribution;
   /**

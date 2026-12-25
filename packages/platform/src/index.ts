@@ -264,6 +264,7 @@ export * from "./action/ports/pull-requests.ts";
 export * from "./action/ports/push-follow-ups.ts";
 export * from "./action/ports/push-intents.ts";
 export * from "./action/ports/push-requests.ts";
+export * from "./action/ports/session-pushes.ts";
 export * from "./sessions/ports/repository-attachments.ts";
 export * from "./scheduler/ports/scheduler-store.ts";
 export * from "./secrets/ports/secret-store.ts";
@@ -400,7 +401,6 @@ export {
   createSessionPush,
   PUSH_NOT_LENT,
   type SessionGitPush,
-  type SessionPushRecord,
 } from "./action/change-request/session-push.ts";
 export * from "./sessions/session-outcome-service.ts";
 export * from "./sessions/session-repository.ts";

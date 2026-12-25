@@ -13,7 +13,7 @@ import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import { recordSessionPush } from "../action/index.ts";
+import { createPostgresSessionPushes } from "../action/index.ts";
 import { agentIdOfRelease } from "../agents/index.ts";
 import { createPostgresPushRequests } from "../index.ts";
 import type { Database } from "../queries.ts";
@@ -28,6 +28,7 @@ import {
   pushIntents,
   pushRequests,
   receipts,
+  sessionPushes,
   sessionShares,
   sessions,
   turns,
@@ -287,8 +288,20 @@ describe("[보안] the App's name on a session's own requests", () => {
       policyApproval: null,
       policyFields: null,
     } as const;
-    await recordSessionPush(db, {
+    const records = createPostgresSessionPushes(db);
+    const begin = (ref: string, previousCommit: string | null) =>
+      records.begin({
+        ...push,
+        command: { ref, commit: "b".repeat(40) },
+        previousCommit,
+      });
+    const pushed = await begin("refs/heads/fix/it", "a".repeat(40));
+    const refused = await begin("refs/heads/kept", null);
+    const unheard = await begin("refs/heads/unheard", null);
+    await records.end({
       ...push,
+      id: pushed,
+      unknown: false,
       outcome: {
         state: "pushed",
         previousCommit: "a".repeat(40),
@@ -297,12 +310,56 @@ describe("[보안] the App's name on a session's own requests", () => {
       },
       reason: null,
     });
-    await recordSessionPush(db, {
+    await records.end({
       ...push,
+      id: null,
+      unknown: false,
       command: { ref: "refs/tags/v1", commit: "b".repeat(40) },
       outcome: { state: "failed", refusal: "target_refused" },
       reason: "never a tag",
     });
+    const wrote = await db
+      .select()
+      .from(receipts)
+      .where(eq(receipts.requestId, push.requestId));
+    expect(wrote).toHaveLength(2);
+    for (const [id, unknown] of [
+      [refused, false],
+      [unheard, true],
+    ] as const) {
+      await records.end({
+        ...push,
+        // Another push's, so the receipts read below stay the two above.
+        requestId: randomUUID(),
+        id,
+        unknown,
+        outcome: { state: "failed", refusal: "remote_rejected" },
+        reason: "a rule of the repository",
+      });
+    }
+    const sent = await db.select().from(sessionPushes);
+    expect(new Map(sent.map((row) => [row.id, row]))).toMatchObject(
+      new Map([
+        [
+          pushed,
+          {
+            sessionId: world.sessionId,
+            turnSequence: 1,
+            actor,
+            repositoryId: "app",
+            ref: "refs/heads/fix/it",
+            previousCommit: "a".repeat(40),
+            commit: "b".repeat(40),
+            state: "pushed",
+            reason: null,
+            endedAt: expect.any(Date),
+          },
+        ],
+        [refused, { state: "refused", reason: "a rule of the repository" }],
+        [unheard, { state: "sent", reason: null, endedAt: null }],
+      ] as never),
+    );
+    expect(sent).toHaveLength(3);
     const rows = await db
       .select()
       .from(receipts)

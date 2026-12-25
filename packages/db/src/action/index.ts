@@ -23,4 +23,4 @@ export {
   toolSummaryContext,
 } from "./push-requests.ts";
 export { purgeSessionPushes } from "./session-purge.ts";
-export { recordSessionPush } from "./session-pushes.ts";
+export { createPostgresSessionPushes } from "./session-pushes.ts";

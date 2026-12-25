@@ -103,6 +103,7 @@ export const GROWING_TABLES: readonly string[] = [
   "session_model_usage",
   "session_outcomes",
   "session_pre_metering_cost",
+  "session_pushes",
   "session_repository_attachments",
   "session_repository_commands",
   "session_repository_pins",
