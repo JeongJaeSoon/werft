@@ -62,7 +62,10 @@ export const workspaceSlackSystemKo = {
   "slackSystem.notices.received.where": "콘솔 위 알림 띠",
   "slackSystem.notices.given": "프라이머리 오너를 넘김",
   "slackSystem.notices.given.who": "넘긴 사람",
-  "slackSystem.notices.given.where": "감사 기록",
+  "slackSystem.notices.given.where": "콘솔 위 알림 띠, 감사 기록",
+  "slackSystem.notices.ended": "다른 관리자가 Werft 앱을 해제하거나 삭제함",
+  "slackSystem.notices.ended.who": "프라이머리 오너",
+  "slackSystem.notices.ended.where": "콘솔 위 알림 띠, 감사 기록",
   "slackSystem.installed":
     "Werft 앱을 설치했습니다. 이제 보안 알림을 Slack DM으로도 보냅니다.",
   "slackSystem.back": "Slack 설정으로",
@@ -149,7 +152,13 @@ export const workspaceSlackSystemEn: Record<
   "slackSystem.notices.received.where": "The bar at the top of the console",
   "slackSystem.notices.given": "Transferred the primary owner role",
   "slackSystem.notices.given.who": "The person who gave it",
-  "slackSystem.notices.given.where": "Audit log",
+  "slackSystem.notices.given.where":
+    "The bar at the top of the console, Audit log",
+  "slackSystem.notices.ended":
+    "Another admin disconnected or deleted the Werft app",
+  "slackSystem.notices.ended.who": "The primary owner",
+  "slackSystem.notices.ended.where":
+    "The bar at the top of the console, Audit log",
   "slackSystem.installed":
     "Installed the Werft app. Security notices now also go out by Slack DM.",
   "slackSystem.back": "To Slack settings",
@@ -235,7 +244,10 @@ export const workspaceSlackSystemJa: Record<
   "slackSystem.notices.received.where": "コンソール上部の通知バー",
   "slackSystem.notices.given": "プライマリーオーナーを譲渡",
   "slackSystem.notices.given.who": "譲渡した人",
-  "slackSystem.notices.given.where": "監査ログ",
+  "slackSystem.notices.given.where": "コンソール上部の通知バー、監査ログ",
+  "slackSystem.notices.ended": "ほかの管理者が Werft アプリを解除または削除",
+  "slackSystem.notices.ended.who": "プライマリーオーナー",
+  "slackSystem.notices.ended.where": "コンソール上部の通知バー、監査ログ",
   "slackSystem.installed":
     "Werft アプリをインストールしました。セキュリティ通知を Slack の DM でも送ります。",
   "slackSystem.back": "Slack の設定へ",

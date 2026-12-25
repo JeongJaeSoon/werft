@@ -403,6 +403,11 @@ const NOTICES = [
     who: "slackSystem.notices.given.who",
     where: "slackSystem.notices.given.where",
   },
+  {
+    what: "slackSystem.notices.ended",
+    who: "slackSystem.notices.ended.who",
+    where: "slackSystem.notices.ended.where",
+  },
 ] as const satisfies readonly Record<"what" | "who" | "where", MessageKey>[];
 
 function Notices() {
