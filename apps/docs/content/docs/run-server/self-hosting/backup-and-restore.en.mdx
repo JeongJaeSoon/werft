@@ -72,6 +72,15 @@ A record holds ids, revision numbers, the location of a Slack message, and times
 
 If the object store refuses the record, nothing is deleted. If it does not answer within 4 seconds, Werft cannot tell whether the record was stored, so it does not delete right away and says that it could not confirm the deletion. If the record was stored, the API deletes the content when it next starts. To delete it right away, delete it again. Cleanup jobs wait for their next run, so while the object store is down, content stays past its retention. A message deleted in Slack and the removal of a Slack app do not wait: they take effect right away, and the reconciler retries their records on every pass.
 
+Until the API has finished deleting again, `slack`, `scheduler`, and `reconciler` do no work. You do not have to start the roles in any order after a restore. While they wait:
+
+- Their logs say `waiting for the api to carry out the recorded deletions` once a minute, and each role's `--health` is unhealthy with the same reason. They start on their own within seconds once the API is done.
+- If the wait does not end, read the API log. An API that cannot reach the bucket or the database does not start, and logs why. If it was cut short while deleting, its next start goes on with what is left.
+- When the database server restarts or another one takes its place, the API looks at the records again within 5 seconds, and the three roles wait briefly meanwhile. A restart of the API alone does not make them wait.
+- The [session event archiving](/run-server/self-hosting/reference/storage#세션-이벤트-보관) job moves nothing meanwhile and leaves it to its next run.
+
+If the record of a conversation record deletion or of a Slack app's cleanup names another workspace than the one its target is in, the API does not apply it and logs an error at every start. Records of agent memory and of Slack messages are looked up only inside the workspace they name, so a mismatch deletes nothing and logs nothing. If you see the error, check that you have not attached another installation's database or bucket.
+
 Before you restore, check the following.
 
 - **The original bucket must be readable.** The restore copies the records made since the backup from the original bucket named in the backup. If it cannot read them, it stops before it starts anything. For a LocalStack installation, the original `localstack` must be running.
@@ -156,7 +165,11 @@ Kubernetes installations use AWS managed features and chart CronJobs instead of 
 
 - **Checkpoints and bucket authority**: Committed checkpoints are pinned by S3 version and legal hold so overwrites or deletes keep the version intact. Restores point to existing versions in the same bucket rather than copying the bucket, so do not swap buckets while unreclaimed checkpoints exist. Events moved to `session-archive/` by [session event archiving](/run-server/self-hosting/reference/storage#세션-이벤트-보관) exist only as those objects; restoring the database without the bucket makes those events unreadable.
 - **Lifecycle rules**: Do not set S3 expiration rules. Lifecycle policies are unaware of database state and can delete objects before a hold is applied or after GC lifts a hold, breaking finalize or GC. For `session-archive/`, allow only transitions to storage classes the API can read immediately (`STANDARD_IA`, `ONEZONE_IA`, `GLACIER_IR`, or `INTELLIGENT_TIERING` without archive tiers). Moving to `GLACIER` or `DEEP_ARCHIVE` makes those session events unreadable. Set no transition on `deletions/` either. If company policy requires an expiration, make it longer than the retention of your oldest backup or snapshot. Content whose record expired sooner comes back when that backup is restored.
-- **Deleted content**: The bucket stays the same, so there are no records to copy. If the original database is still up, first make sure [no record is waiting to be written](#백업-뒤에-지운-내용). Then restore RDS to the earlier point and restart the API. At start it deletes again what the records under `deletions/` name. Restart every API pod that was running before the database was restored.
+- **Deleted content**: The bucket stays the same, so there are no records to copy. Restore in this order.
+  1. If the original database is still up, make sure [no record is waiting to be written](#백업-뒤에-지운-내용).
+  2. Bring the `api`, `slack`, `scheduler`, and `reconciler` Deployments down with `kubectl scale --replicas=0`. If you replace the database while the API runs, deleted content can show in the console and the API for a few seconds before it is deleted again.
+  3. Restore RDS to the earlier point and point the installation at the restored database.
+  4. Scale the four Deployments back up, in any order. Until the API has deleted again what the records under `deletions/` name, the Pods of the other three are `Running` but not `Ready`, and are not restarted for it. `kubectl logs` and `kubectl describe pod` show why.
 - **Sessions with a cleanup notice**: If the restored point is more than a day old, the reconciler takes back cleanup notices, shows hidden sessions again, and starts over from the `7`-day notice. If it is less than a day old, the notices and restore windows continue as they were at that point.
 - **Separating snapshots from GC and purge schedules**: Because RDS snapshots capture pointers from that point in time, align snapshot retention with the GC cadence. Also keep `sessionPurge.schedule` out of backup and snapshot windows: the job deletes objects before database rows, so an overlapping backup can fail when reading missing objects. Restores skip sessions being purged or past their recovery window, report the count, and let the next job finish cleanup.
 
