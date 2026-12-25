@@ -51,7 +51,7 @@ function passOver(
   given: {
     at: number;
     guests?: "absent" | "present" | "unknown";
-    channel?: "unread" | "silent" | "korean";
+    channel?: "unread" | "silent" | "korean" | "after a long post";
     woke?: ChannelIntroductionWoke;
     outcome?: ConversationTurnOutcome | "pending" | null;
     turn?: Awaited<ReturnType<ChannelIntroductionTurnStore["turnOf"]>>;
@@ -115,11 +115,21 @@ function passOver(
           given.channel === "silent"
             ? []
             : [
+                ...(given.channel === "after a long post"
+                  ? [
+                      {
+                        ts: "1764999900.000100",
+                        slackUserId: "U3",
+                        text: "x".repeat(40_000),
+                      },
+                    ]
+                  : []),
                 {
                   ts: "1765000000.000100",
                   slackUserId: "U1",
                   text:
-                    given.channel === "korean"
+                    given.channel === "korean" ||
+                    given.channel === "after a long post"
                       ? "배포가 또 실패했어요. 다시 돌려도 같은 자리에서 멈춰요. 누가 봐 줄 수 있나요"
                       : "the deploy failed again",
                 },
@@ -617,12 +627,14 @@ describe("what an introduction is written in", () => {
     });
     await quiet.run();
     expect(quiet.steps).toEqual(["guests", "greet:ja"]);
-    const broke = passOver(introOf({ inviterLanguage: "ja" }), {
-      at,
-      channel: "korean",
-      woke: { outcome: "no_budget" },
-    });
-    await broke.run();
-    expect(broke.steps.at(-1)).toBe("greet:ko");
+    for (const channel of ["korean", "after a long post"] as const) {
+      const broke = passOver(introOf({ inviterLanguage: "ja" }), {
+        at,
+        channel,
+        woke: { outcome: "no_budget" },
+      });
+      await broke.run();
+      expect(broke.steps.at(-1)).toBe("greet:ko");
+    }
   });
 });

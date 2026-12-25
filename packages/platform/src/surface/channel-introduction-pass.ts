@@ -10,7 +10,7 @@ import type {
   ConversationTurnOutcome,
   ConversationTurnQueue,
 } from "../ports/conversation-turn-queue.ts";
-import { textLanguage } from "../text-language.ts";
+import { LANGUAGE_READ_MAX, textLanguage } from "../text-language.ts";
 import type {
   ChannelIntroductionKey,
   ChannelIntroductionSource,
@@ -31,6 +31,8 @@ export const CHANNEL_INTRODUCTION_TURN_TRIES = 3;
 /** The most messages read from before the invite, and how far back. */
 export const CHANNEL_INTRODUCTION_HISTORY_MAX = 50;
 export const CHANNEL_INTRODUCTION_HISTORY_MS = 7 * 24 * 60 * 60_000;
+/** Of each post, what the channel's language is read from: every post counts. */
+const POST_LANGUAGE_MAX = LANGUAGE_READ_MAX / CHANNEL_INTRODUCTION_HISTORY_MAX;
 
 /**
  * The fixed first line of an introduction's turn: a person invited the agent,
@@ -287,7 +289,11 @@ export async function runChannelIntroductionPass(
       return greet(
         intro,
         language ??
-          textLanguage(messages.map(({ text }) => text).join("\n")) ??
+          textLanguage(
+            messages
+              .map(({ text }) => text.slice(0, POST_LANGUAGE_MAX - 1))
+              .join("\n"),
+          ) ??
           undefined,
       );
     }

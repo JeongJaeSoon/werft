@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { textLanguage } from "./text-language.ts";
+import { LANGUAGE_READ_MAX, textLanguage } from "./text-language.ts";
 
 describe("which language a text reads as", () => {
   test.each([
@@ -15,6 +15,14 @@ describe("which language a text reads as", () => {
     ["漢字 병기한 한국어 글입니다", "ko"],
   ] as const)("%s", (text, language) => {
     expect(textLanguage(text)).toBe(language);
+  });
+
+  test("by its start alone, however long it is", () => {
+    const start = "가 ".repeat(LANGUAGE_READ_MAX / 2);
+    expect(textLanguage(`${start}${"word ".repeat(20_000)}`)).toBe("ko");
+    const from = performance.now();
+    for (let i = 0; i < 50; i += 1) textLanguage("a".repeat(40_000));
+    expect(performance.now() - from).toBeLessThan(2_000);
   });
 
   test.each([
