@@ -66,7 +66,7 @@ describe("createWorkerHost", () => {
   });
 });
 
-describe("the claim's bound egress report token, as the assembled worker's own git takes it", () => {
+describe("the claim's bound egress trace ID, as the assembled worker's own git takes it", () => {
   const PROXY_VARIABLES = [
     "HTTPS_PROXY",
     "https_proxy",
@@ -164,7 +164,7 @@ describe("the claim's bound egress report token, as the assembled worker's own g
     const fetched: Array<string | undefined> = [];
     const fetch = spyOn(branchInstructions, "fetchBranchInstructions");
     fetch.mockImplementation(async (input) => {
-      fetched.push(input.egressReportToken);
+      fetched.push(input.egressTraceId);
       return null;
     });
     undo.push(() => fetch.mockRestore());
@@ -723,6 +723,29 @@ describe("the claim's runtime config", () => {
         runtime_config: { ...runtimeConfig, agents_md },
       }),
     ).toEqual(fingerprint({ principal, runtime_config: runtimeConfig }));
+  });
+
+  test("runtimeStart passes on that the answer follows the person's language, and the fingerprint does not move", () => {
+    const following = { ...runtimeConfig, follow_user_language: true as const };
+    expect(
+      runtimeStart(config, claude, { ...launch(), runtimeConfig: following })
+        .config.followUserLanguage,
+    ).toBe(true);
+    expect(
+      "followUserLanguage" in runtimeStart(config, claude, launch()).config,
+    ).toBe(false);
+    const fingerprint = claimFingerprint(config);
+    expect(fingerprint({ principal, runtime_config: following })).toEqual(
+      fingerprint({ principal, runtime_config: runtimeConfig }),
+    );
+  });
+
+  test("runtimeStart hands the runtime the way to ask for attached repositories' values", () => {
+    const repositoryEnvironments = async () => [];
+    expect(
+      runtimeStart(config, claude, { ...launch(), repositoryEnvironments })
+        .repositoryEnvironments,
+    ).toBe(repositoryEnvironments);
   });
 
   const engineSettings = {

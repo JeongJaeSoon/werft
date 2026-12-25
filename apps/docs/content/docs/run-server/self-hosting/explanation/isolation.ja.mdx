@@ -277,7 +277,7 @@ scheduler pass は PostgreSQL advisory lock（`pg_try_advisory_lock`）一つで
 
 worker Pod（`app.kubernetes.io/part-of=werft`、`app.kubernetes.io/component=worker`、`werft.installation=<installationId>`）は全 ingress を遮断し、egress は `egress-proxy` のポート `3128`・`3129` のみ許可します。DB・`api`・他 worker・cloud metadata へ直接届かず、`api` gateway 要求も proxy を経由します。自分のノードのアドレスには、ネットワークプラグインによって届くことがあります。[Pod とその Pod が動くノードとの通信は常に許可されます](https://kubernetes.io/docs/concepts/services-networking/network-policies/)。設置・アップグレード後の隔離確認はノードの `10250`・`22` ポートを試し、接続できると `WARNING` 行を残します（[ノードのポートの行を読む](/run-server/self-hosting/kubernetes#node-ports)）。EKS ではまだ測定していません。`egress-proxy` は worker からのみ、`api` authorizer（`3100`）は `egress-proxy` からのみ接続を受けます。クラスタ CNI が NetworkPolicy を強制する必要があります（kind の kindnet は既定強制、EKS は VPC CNI network policy agent の有効化が必要）。
 
-worker と `egress-proxy` はサービスメッシュ（Istio）の外に置きます。境界は NetworkPolicy だけであるべきだからです。sidecar を付けると、worker は istiod と DNS から遮断されて設定を受け取れず、`egress-proxy` が見る送信元アドレスが全 worker で同じ 1 つになり、worker の egress report token を送信元アドレスに結び付ける保護が弱まります。そのため chart と scheduler は、これらの Pod に mesh 除外の label を付けます。設置側の案内は[サービスメッシュ（Istio）があるクラスタ](/run-server/self-hosting/kubernetes#service-mesh)にあります。
+worker と `egress-proxy` はサービスメッシュ（Istio）の外に置きます。境界は NetworkPolicy だけであるべきだからです。sidecar を付けると、worker は istiod と DNS から遮断されて設定を受け取れず、`egress-proxy` が見る送信元アドレスが全 worker で同じ 1 つになり、worker の外部接続の追跡番号を送信元アドレスに結び付ける保護が弱まります。そのため chart と scheduler は、これらの Pod に mesh 除外の label を付けます。設置側の案内は[サービスメッシュ（Istio）があるクラスタ](/run-server/self-hosting/kubernetes#service-mesh)にあります。
 
 ### worker namespace [#worker-namespace]
 

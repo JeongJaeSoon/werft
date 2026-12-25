@@ -1,6 +1,6 @@
 {
-  "id": "7c84186a-51b5-4f52-b6f6-f0a2978e06f4",
-  "prevId": "109d650f-13a5-414e-b2d3-5764f93d89b3",
+  "id": "ceec668e-b482-44bb-957b-7284e348dfdd",
+  "prevId": "2e336555-a2c4-4f89-8b00-c4c226bff6e5",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -25737,6 +25737,13 @@
           "type": "bigint",
           "primaryKey": false,
           "notNull": false
+        },
+        "sets_attached_environment": {
+          "name": "sets_attached_environment",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         }
       },
       "indexes": {

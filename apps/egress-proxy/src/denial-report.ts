@@ -57,21 +57,21 @@ export function reportedMethodOf(method: string | undefined) {
 
 const BASIC = /^basic +([A-Za-z0-9+/]+={0,2})$/i;
 const MAX_TOKEN_LENGTH = 512;
-// What the worker writes (runtime-core/src/egress-report.ts).
-const REPORT_USER = "werft";
-// The one shape of a trace id that stands as the user name.
-const [TRACE_AS_USER] = WIRE_VALUES.egressTraceId.reads;
+// What the worker writes (runtime-core/src/egress-trace.ts).
+const TRACE_AS_USER = WIRE_VALUES.egressTraceId.prefix;
 const TRACE_PASSWORD = "none";
+// Whose password a trace id of the former shape is.
+const FORMER_USER = "werft";
 
 /**
- * The `egress_report` token in a refused request's `Proxy-Authorization`,
- * whose Basic credentials an HTTP client builds from the userinfo the worker
- * put on its proxy variable (runtime-core/src/egress-report.ts): a trace id
- * as the user name beside the word `none`, or either kind of token as the
- * password of the user `werft`. Anything else, an operator's own proxy
- * credentials among them, is no token and is not sent on.
+ * The egress trace ID in a request's `Proxy-Authorization`, whose Basic
+ * credentials an HTTP client builds from the userinfo the worker put on its
+ * proxy variable (runtime-core/src/egress-trace.ts): the user name beside the
+ * word `none`, or the password of the user `werft`. Anything else, an
+ * operator's own proxy credentials among them, is no trace id and is not
+ * sent on.
  */
-export function reportTokenOf(field: string | undefined): string | undefined {
+export function egressTraceIdOf(field: string | undefined): string | undefined {
   if (field === undefined) return undefined;
   const encoded = BASIC.exec(field.trim())?.[1];
   if (encoded === undefined) return undefined;
@@ -86,7 +86,7 @@ export function reportTokenOf(field: string | undefined): string | undefined {
   const user = decodeURIComponentOrNull(decoded.slice(0, colon));
   const password = decodeURIComponentOrNull(decoded.slice(colon + 1));
   const token =
-    user === REPORT_USER
+    user === FORMER_USER
       ? password
       : user?.startsWith(TRACE_AS_USER) && password === TRACE_PASSWORD
         ? user

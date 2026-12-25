@@ -14,7 +14,7 @@ import { listenerProblem } from "../listener-problem.ts";
 
 /**
  * Where the egress proxy reports a destination its forward port refused,
- * with the `egress_report` token it read off the refused request. On the
+ * with the egress trace ID it read off the refused request. On the
  * authorizer's listener, behind the same bearer: only the proxy says what it
  * refused, and nobody's API key reaches this port.
  */

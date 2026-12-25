@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  type AttachedEnvironmentRequest,
   type PermissionGrant,
   REPOSITORY_PINS_MAX,
   type RuntimeConfig,
@@ -10,6 +11,7 @@ import {
   type AgentInput,
   approvalInputHash,
   type RuntimeEvent,
+  type RuntimeStart,
   type TurnEnded,
   WorkerGatewayRequestError,
 } from "@werft-ai/runtime-core";
@@ -453,6 +455,46 @@ describe("WorkerHost over a run that implements the contract itself", () => {
         GIT_CONFIG_VALUE_0: "werft-dev[bot]",
       },
     ]);
+  });
+
+  test("the engine asks for an attached repository's values under the turn it runs", async () => {
+    const run = new ScriptedRun();
+    const gateway = new FakeWorkerGateway();
+    const asked: unknown[] = [];
+    let ask: RuntimeStart["repositoryEnvironments"];
+    let answer: unknown;
+    run.onSend = async (sent) => {
+      answer = await ask?.();
+      finish(run, sent);
+    };
+    const worker = new WorkerHost({
+      checkpoints: unwiredCheckpoints,
+      execution: { bootstrapNonce: "wln_test", generation: 1, id: "exec-1" },
+      gateway: Object.assign(gateway, {
+        attachedEnvironment: async (request: AttachedEnvironmentRequest) => {
+          asked.push(request);
+          return {
+            repositories: [{ repository_id: "api", env: { STAGE: "test" } }],
+          };
+        },
+      }),
+      runtimes: {
+        launcherFor: () => ({
+          start: (launch) => {
+            ask = launch.repositoryEnvironments;
+            return run;
+          },
+        }),
+      },
+      timeouts,
+      workspace: noWorkspace,
+    });
+    const turnId = gateway.enqueue("hello");
+    await worker.runLoop();
+    expect(answer).toEqual([
+      { repositoryId: "api", values: { STAGE: "test" } },
+    ]);
+    expect(asked).toEqual([expect.objectContaining({ turn_id: turnId })]);
   });
 
   test("hands the engine routes to the claim's repositories and their Go modules before the run starts; a failed or empty route write is only logged and names no Go module", async () => {

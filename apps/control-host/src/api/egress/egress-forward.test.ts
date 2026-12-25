@@ -15,7 +15,7 @@ import {
 import {
   createEgressForwardHandler,
   EGRESS_FORWARD_PATH,
-  egressTokenElsewhereLine,
+  egressTraceElsewhereLine,
 } from "./egress-forward.ts";
 
 const proxyBearer = `pb-${crypto.randomUUID()}`;
@@ -687,17 +687,17 @@ function address(text: string): EgressClientAddress {
   return parsed;
 }
 
-describe("the operator's warning about a token held to another address", () => {
+describe("the operator's warning about a trace ID held to another address", () => {
   test("names the attempt, the bound address and the asking one", () => {
     const attemptId = crypto.randomUUID();
     expect(
-      egressTokenElsewhereLine({
+      egressTraceElsewhereLine({
         attemptId,
         boundAddress: address("10.0.3.2"),
         askingAddress: address("10.0.9.9"),
       }),
     ).toEqual([
-      "Egress token refused: it is held to another address",
+      "Egress trace ID refused: it is held to another address",
       {
         attempt_id: attemptId,
         bound_address: "10.0.3.2",

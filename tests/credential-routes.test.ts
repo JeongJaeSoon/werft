@@ -2135,8 +2135,8 @@ describe("WebFetch on an address the proxy reads request by request", () => {
           },
           settingSources: [],
           tools: ["WebFetch", "Bash"],
-          // The proxy asks about an address only for a report token's call.
-          egressReportToken: ["wed", crypto.randomUUID()].join("_"),
+          // The proxy asks about an address only for a call with a trace ID.
+          egressTraceId: `egress-trace-${crypto.randomUUID()}`,
           trustedCaBundle: authorities,
           combinedCaBundle: authorities,
           skipWebFetchPreflight: true,

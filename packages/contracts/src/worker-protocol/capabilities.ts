@@ -31,6 +31,13 @@ export const workerCapabilitiesSchema = z
      */
     session_shell_environment: z.literal(true).optional(),
     /**
+     * After an `attach_repository` call the worker asks for the repository's
+     * values (`/attached-environment`) and sets them for the agent's commands
+     * while that repository is checked out. A worker without the key has them
+     * told to the model as text.
+     */
+    attached_environment: z.literal(true).optional(),
+    /**
      * `runtime_config` may carry `disallowed_tools`, the deny rules the engine
      * is started with in every permission mode.
      */
@@ -47,6 +54,11 @@ export const workerCapabilitiesSchema = z
      * is asked to answer in.
      */
     response_language: z.literal(true).optional(),
+    /**
+     * `runtime_config` may carry `follow_user_language`: the engine is told
+     * to answer in the language the person writes in.
+     */
+    follow_user_language: z.literal(true).optional(),
     /**
      * `runtime_config` may carry `skip_web_fetch_preflight`, which turns off
      * the engine's check of a WebFetch host with Anthropic.
@@ -144,9 +156,9 @@ export const workerCapabilitiesSchema = z
      */
     boundary_stop: z.literal(true).optional(),
     /**
-     * The worker binds the claim's `egress_report` token to its own address
+     * The worker binds the claim's egress trace ID to its own address
      * through the egress proxy (`POST /egress-bind`) before its engine starts,
-     * and starts the engine without the token when that fails. A worker
+     * and starts the engine without the ID when that fails. A worker
      * without the key is issued none.
      */
     egress_start_bind: z.literal(true).optional(),

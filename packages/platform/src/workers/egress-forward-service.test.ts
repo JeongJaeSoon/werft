@@ -3,7 +3,7 @@ import {
   createEgressForwardService,
   type EgressForwardOutcome,
   type EgressForwardServiceDeps,
-  type EgressTokenElsewhere,
+  type EgressTraceElsewhere,
   egressClientAddressOf,
   forwardHostOf,
 } from "./egress-forward-service.ts";
@@ -38,7 +38,7 @@ function service(
   }> = [];
   const found: Array<{ host: string; port: number; readsOnly?: boolean }> = [];
   const bound: string[] = [];
-  const shown: EgressTokenElsewhere[] = [];
+  const shown: EgressTraceElsewhere[] = [];
   const marks: Array<{ sessionId: string; attemptId: string }> = [];
   const accesses: unknown[] = [];
   const deps: EgressForwardServiceDeps = {
@@ -1002,7 +1002,7 @@ describe("the token held to its worker's address", () => {
  */
 function startBoundToken() {
   let binding: "pending" | "revoked" | EgressClientAddress = "pending";
-  const shown: EgressTokenElsewhere[] = [];
+  const shown: EgressTraceElsewhere[] = [];
   const compare = (client: EgressClientAddress): EgressForwardBindFinding =>
     binding === "pending"
       ? { outcome: "unbound" }

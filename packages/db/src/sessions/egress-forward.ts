@@ -201,7 +201,7 @@ async function findForEntryRules(
 
 /**
  * The egress proxy's question about one destination, read and never locked:
- * the attempt behind the `egress_report` token must hold its session as an
+ * the attempt behind the egress trace ID must hold its session as an
  * egress refusal's does, and an allow is placed on its workspace or its
  * agent, the agent's own first, with no block placed there. An entry taken
  * away is seen by the next question.

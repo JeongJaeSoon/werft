@@ -27,6 +27,7 @@ import {
   type ImageRuntime,
   type ParkedApproval,
   type RuntimeEvent,
+  type RuntimeStart,
   type ToolDecisionObserver,
   type TurnEnded,
   type WorkerGatewayClient,
@@ -84,8 +85,8 @@ export type RuntimeLaunch = RuntimeResumePlan & {
   gitEnvironment?: GitEnvironment;
   sessionEnvironment?: Readonly<Record<string, string>>;
   shellEnvironment?: Readonly<Record<string, string>>;
-  /** The claim's `egress_report` token for the engine's proxy variables. */
-  egressReportToken?: string;
+  /** The claim's egress trace ID for the engine's proxy variables. */
+  egressTraceId?: string;
   /** Where the claim's inspected-HTTPS authorities were written. */
   egressTrust?: EgressTrustFiles;
   /**
@@ -98,6 +99,7 @@ export type RuntimeLaunch = RuntimeResumePlan & {
   principal: ClaimPrincipal;
   runtimeConfig: RuntimeConfig;
   toolDecisions?: ToolDecisionObserver;
+  repositoryEnvironments?: RuntimeStart["repositoryEnvironments"];
   /** The claim's; absent is a session with a repository. */
   workspace?: WorkspaceDescriptor;
 };

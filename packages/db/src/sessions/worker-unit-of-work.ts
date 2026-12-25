@@ -185,7 +185,7 @@ import { recordCutOff } from "./cut-off-input.ts";
 import type { RoutinesParticipation } from "./cut-turn-retry.ts";
 import { drainBlocker, drainOf, openDrainReceipt } from "./drain.ts";
 import { authorizeEgress, specConnectionId } from "./egress-authorize.ts";
-import { egressReportCredentials } from "./egress-token-address.ts";
+import { egressTraceRows } from "./egress-token-address.ts";
 import {
   carryParkedAnswers,
   closeGoneWorkerRequests,
@@ -251,7 +251,7 @@ import { awaitingInputAt } from "./pending-status.ts";
 import { followActiveRelease } from "./release-follow.ts";
 import * as repo from "./repository-commands.ts";
 import { finishTurnRepositoryCommands } from "./repository-commands.ts";
-import { responseLanguageOf } from "./response-language.ts";
+import { releaseLanguageOf } from "./response-language.ts";
 import {
   boundedReason,
   noticeIfRefused,
@@ -1503,7 +1503,7 @@ async function releaseRunOf(
     .limit(1);
   return {
     callerToolsDeny,
-    releaseLanguage: responseLanguageOf(release?.snapshot),
+    ...releaseLanguageOf(release?.snapshot),
   };
 }
 
@@ -1606,7 +1606,7 @@ async function issueCredentials(
             expiresAt,
           },
         ]),
-    ...egressReportCredentials(input, attemptId, expiresAt),
+    ...egressTraceRows(input, attemptId, expiresAt),
   ]);
 }
 

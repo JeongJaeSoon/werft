@@ -654,9 +654,9 @@ export function createForwardAllow(options: {
     } catch {}
     const fields = { outcome: bound, status };
     if (bound === "unread") {
-      logger.warn("Egress token bind could not be asked", fields);
+      logger.warn("Egress trace ID bind could not be asked", fields);
     } else {
-      logger.info("Egress token bind asked", fields);
+      logger.info("Egress trace ID bind asked", fields);
     }
     return bound;
   }

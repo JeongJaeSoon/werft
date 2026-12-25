@@ -79,7 +79,7 @@ export type UnlistedRequest = {
 };
 
 /**
- * `token` is the request's `egress_report` token, read only off a destination
+ * `token` is the request's egress trace ID, read only off a destination
  * that may be echoed and reported; `words` is the lists' 403 text.
  */
 export type Unlisted = (
