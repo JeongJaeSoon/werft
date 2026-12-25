@@ -179,7 +179,7 @@ describe("a row working on which throws", () => {
 
   describe("given up on", () => {
     const answer = { kind: "conversation_reply", personAsked: true } as const;
-    const givenUp = (over: Partial<SurfaceOutboxClaim>, enqueue?: () => void) =>
+    const givenUp = (over: Partial<SurfaceOutboxClaim>, enqueue = () => {}) =>
       drain([row("a", { rowErrorForMs: HOUR_MS, ...over })], {
         throws: { a: "before" },
         enqueue,
