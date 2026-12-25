@@ -128,6 +128,7 @@ export { budgetZeroReader, namedWorkspaceAdmins } from "./workspace-admins.ts";
 export {
   createPostgresSlackGuestSetting,
   lockManager,
+  newAgentPackages,
   setJudgeIfUnset,
 } from "./workspace-settings.ts";
 export {

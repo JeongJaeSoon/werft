@@ -491,6 +491,7 @@ describe("an import", () => {
       "setting:github_ceiling",
       "setting:github_packages_allowlist",
       "setting:github_repository_ceiling",
+      "setting:new_agent_packages",
       "setting:packages_redirect_hosts",
       "setting:public_web_read",
       "setting:web_search",

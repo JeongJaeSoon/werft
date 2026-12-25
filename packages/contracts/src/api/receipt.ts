@@ -245,6 +245,9 @@ export const RECEIPT_OPERATION_VALUES = [
   // on or off; the result holds the value before and after.
   "set_public_web_read",
   "set_agent_public_web_read",
+  // Whether a workspace's new agents start with the public package registries
+  // on, changed; the result holds the value before and after.
+  "set_new_agent_packages",
   // How a workspace's agents read Slack channels, changed; the result holds
   // the values before and after.
   "set_channel_reading",

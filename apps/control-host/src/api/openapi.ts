@@ -328,6 +328,8 @@ import {
   memoryIndexResponseSchema,
   modelCallIdParamsSchema,
   myLoginMethodParamsSchema,
+  newAgentPackagesRequestSchema,
+  newAgentPackagesResponseSchema,
   openPullRequestQuerySchema,
   openPullRequestRequestSchema,
   openPullRequestResponseSchema,
@@ -792,6 +794,8 @@ const requestComponents = {
   WebSearchRequest: webSearchRequestSchema,
   PublicWebReadRequest: publicWebReadRequestSchema,
   PublicWebReadResponse: publicWebReadResponseSchema,
+  NewAgentPackagesRequest: newAgentPackagesRequestSchema,
+  NewAgentPackagesResponse: newAgentPackagesResponseSchema,
   AgentPublicWebRead: agentPublicWebReadSchema,
   ChannelReadingRequest: channelReadingRequestSchema,
   ChannelReadingResponse: channelReadingResponseSchema,
@@ -3154,6 +3158,30 @@ export const API_ROUTE_DECLARATIONS = [
       example: {
         public_web_read: true,
         receipt_id: "019a0000-0000-7000-8000-0000000000c2",
+      },
+    },
+    errors: [400, 401, 403, 404, 413, 503],
+    idempotent: false,
+  },
+  {
+    method: "post",
+    path: "/v1/workspaces/{id}/new-agent-packages",
+    operationId: "setNewAgentPackages",
+    tag: "Workspace settings",
+    summary:
+      "Turn the public package registries on or off for new agents (admin)",
+    description:
+      "Whether an agent made from now on starts with `packages_enabled` on: its sessions then download from the public npm, RubyGems, Go and PyPI registries, and no other address opens. No agent that exists already changes; each is switched with `packages_enabled` (PATCH /v1/agents/{id}). On in an installation first set up with this version or later, off in one upgraded from an earlier version until an admin turns it on. Writes a `set_new_agent_packages` receipt with the values before and after. The current value is `workspace.settings.new_agent_packages` in GET /v1/auth/me.",
+    auth: "session",
+    body: "NewAgentPackagesRequest",
+    requestExample: { new_agent_packages: true },
+    success: {
+      status: 200,
+      schema: "NewAgentPackagesResponse",
+      description: "Saved; the value as stored and the receipt's id.",
+      example: {
+        new_agent_packages: true,
+        receipt_id: "019a0000-0000-7000-8000-0000000000c6",
       },
     },
     errors: [400, 401, 403, 404, 413, 503],

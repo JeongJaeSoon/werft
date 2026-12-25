@@ -90,6 +90,7 @@ export const receiptOperationEn: Record<ReceiptOperation, string> = {
   set_agent_web_search: "Change agent web search",
   set_public_web_read: "Change public web read",
   set_agent_public_web_read: "Change agent public web read",
+  set_new_agent_packages: "Change new agents' public package downloads",
   set_channel_reading: "Change Slack channel reading",
   set_agent_channel_search: "Change agent Slack channel search",
   set_personal_mcp_review_all: "Change review of personal account MCP results",
@@ -340,6 +341,8 @@ export const receiptOperationJa: Record<ReceiptOperation, string> = {
   set_agent_web_search: "エージェントの Web 検索の変更",
   set_public_web_read: "公開 Web の読み取りの変更",
   set_agent_public_web_read: "エージェントの公開 Web の読み取りの変更",
+  set_new_agent_packages:
+    "新しいエージェントの公開パッケージのダウンロードの変更",
   set_channel_reading: "Slack チャンネルの読み取りの変更",
   set_agent_channel_search: "エージェントの Slack チャンネル検索の変更",
   set_personal_mcp_review_all: "個人アカウントの MCP 結果の確認の変更",

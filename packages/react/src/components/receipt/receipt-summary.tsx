@@ -106,6 +106,7 @@ export const RECEIPT_OPERATION_LABEL: Record<ReceiptOperation, string> = {
   set_agent_web_search: "에이전트 웹 검색 변경",
   set_public_web_read: "공개 웹 읽기 변경",
   set_agent_public_web_read: "에이전트 공개 웹 읽기 변경",
+  set_new_agent_packages: "새 에이전트의 공개 패키지 받기 변경",
   set_channel_reading: "Slack 채널 읽기 변경",
   set_agent_channel_search: "에이전트 Slack 채널 검색 변경",
   set_personal_mcp_review_all: "개인 계정 MCP 결과 검토 변경",

@@ -55,6 +55,7 @@ import {
   lockTeamsForRule,
   lockWritePermission,
   managingTeamAllowed,
+  newAgentPackages,
   ownerlessNow,
   revokeAgentIdentities,
   teamKeepsAdmin,
@@ -89,6 +90,7 @@ import {
   apiKeys,
   extensionAttachments,
   surfaceBindings,
+  workspaces,
 } from "../schema.ts";
 import { insertPrincipalReceipt } from "../sessions/index.ts";
 import { notDeleted } from "../soft-delete.ts";
@@ -741,6 +743,11 @@ export function createPostgresAgentStore(db: Database): AgentStore {
         if (!(await teamKeepsAdmin(tx, input.managingTeam.id.toLowerCase()))) {
           return { outcome: "team_empty" };
         }
+        const [workspace] = await tx
+          .select({ packages: newAgentPackages })
+          .from(workspaces)
+          .where(eq(workspaces.id, input.workspaceId));
+        const packagesEnabled = workspace?.packages ?? false;
         const agentId = randomUUID();
         const inserted = await tx
           .insert(agents)
@@ -751,6 +758,7 @@ export function createPostgresAgentStore(db: Database): AgentStore {
             name: input.name,
             description: input.description ?? null,
             managingTeamId: input.managingTeam.id.toLowerCase(),
+            packagesEnabled,
             createdBy: input.createdBy,
           })
           .onConflictDoNothing({
@@ -801,6 +809,7 @@ export function createPostgresAgentStore(db: Database): AgentStore {
           result: {
             managing_team_id: input.managingTeam.id.toLowerCase(),
             monthly_budget_usd: budgetUsd,
+            packages_enabled: packagesEnabled,
             default_skills: defaults.skills,
             workspace_mcp_servers_off: defaults.mcpServersOff,
           },

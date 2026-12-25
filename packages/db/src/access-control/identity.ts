@@ -191,6 +191,8 @@ export async function bootstrapAdmin(
             id: input.workspaceId,
             slug: input.workspaceSlug,
             name: input.workspaceName,
+            // Only here: every other workspace reads as off without it.
+            settings: { new_agent_packages: true },
           })
           .returning()
       )[0];

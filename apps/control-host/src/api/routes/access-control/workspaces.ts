@@ -5,6 +5,8 @@ import {
   auditSlackTextResponseSchema,
   channelReadingRequestSchema,
   channelReadingResponseSchema,
+  newAgentPackagesRequestSchema,
+  newAgentPackagesResponseSchema,
   personalMcpReviewRequestSchema,
   personalMcpReviewResponseSchema,
   publicWebReadRequestSchema,
@@ -25,6 +27,7 @@ import {
   type AuthorizationPolicy,
   type ChannelReadingSettingStore,
   guestUse,
+  type NewAgentPackagesSettingStore,
   NOT_FOUND,
   type PersonalMcpReviewSettingStore,
   type PublicWebReadSettingStore,
@@ -51,6 +54,7 @@ export interface WorkspaceRouteDeps {
   webFetchPreflight: WebFetchPreflightSettingStore;
   webSearch: WebSearchSettingStore;
   publicWebRead: PublicWebReadSettingStore;
+  newAgentPackages: NewAgentPackagesSettingStore;
   channelReading: ChannelReadingSettingStore;
   personalMcpReview: PersonalMcpReviewSettingStore;
 }
@@ -358,6 +362,48 @@ export function registerWorkspaceRoutes(
       throw NOT_FOUND();
     }
     return jsonWithSchema(context, publicWebReadResponseSchema, {
+      ...body,
+      receipt_id: receiptId,
+    });
+  });
+  apiRoute(router, "setNewAgentPackages", async (context) => {
+    const caller = context.get("caller");
+    const principal = context.get("principal");
+    const params = requireParams(context, workspaceParamsSchema);
+    const workspaceId = params.id.toLowerCase();
+    // Asked before the body is read, as for audit retention.
+    const decision = await deps.authorization.authorize({
+      subject: caller.subject,
+      action: "workspace.manage",
+      resource: {
+        kind: "workspace",
+        id: workspaceId,
+        owner_scope: workspaceId,
+      },
+      request_id: caller.requestId,
+    });
+    if (decision.reason_code === "not_found") {
+      throw NOT_FOUND();
+    }
+    if (decision.outcome !== "allow" || principal.kind !== "user") {
+      throw new SessionServiceError(
+        "FORBIDDEN",
+        "Only an admin can change what new agents start with",
+        undefined,
+        { reason_code: decision.reason_code },
+      );
+    }
+    const body = await parseJsonBody(context, newAgentPackagesRequestSchema);
+    const receiptId = await deps.newAgentPackages.setNewAgentPackages({
+      workspaceId,
+      actorUserId: principal.id,
+      principal: caller,
+      enabled: body.new_agent_packages,
+    });
+    if (receiptId === null) {
+      throw NOT_FOUND();
+    }
+    return jsonWithSchema(context, newAgentPackagesResponseSchema, {
       ...body,
       receipt_id: receiptId,
     });

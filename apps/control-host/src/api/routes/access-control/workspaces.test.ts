@@ -20,6 +20,7 @@ import {
   createAuthorizationPolicy,
   type DecisionLog,
   guestUse,
+  type NewAgentPackagesSettingStore,
   type PersonalMcpReviewSettingStore,
   type Principal,
   type PublicWebReadSettingStore,
@@ -143,6 +144,14 @@ const publicWebRead: PublicWebReadSettingStore = {
   },
 };
 
+const newAgentPackagesWrites: { workspaceId: string; enabled: boolean }[] = [];
+const newAgentPackages: NewAgentPackagesSettingStore = {
+  async setNewAgentPackages({ workspaceId, enabled }) {
+    newAgentPackagesWrites.push({ workspaceId, enabled });
+    return PUBLIC_WEB_READ_RECEIPT;
+  },
+};
+
 const channelReadingWrites: unknown[] = [];
 const channelReading: ChannelReadingSettingStore = {
   async setChannelReading({ workspaceId, setting }) {
@@ -204,6 +213,7 @@ const app = createApiApp({
       webFetchPreflight,
       webSearch,
       publicWebRead,
+      newAgentPackages,
       channelReading,
       personalMcpReview,
     }),
@@ -795,6 +805,67 @@ test("public web read takes one boolean, from a session, for the caller's worksp
   expect(publicWebReadWrites).toEqual([]);
 });
 
+function setNewAgentPackages(
+  cookie: string | null,
+  body: unknown,
+  workspaceId = WORKSPACE,
+) {
+  return app.request(`/v1/workspaces/${workspaceId}/new-agent-packages`, {
+    method: "POST",
+    headers: {
+      ...(cookie === null ? {} : { Cookie: cookie }),
+      [CSRF_HEADER_NAME]: CSRF_HEADER_VALUE,
+      "Content-Type": "application/json",
+    },
+    body: typeof body === "string" ? body : JSON.stringify(body),
+  });
+}
+
+test("[보안] an admin sets whether new agents start with package downloads on, with the receipt of each change", async () => {
+  for (const enabled of [true, false]) {
+    newAgentPackagesWrites.length = 0;
+    const response = await setNewAgentPackages(cookieFor("admin"), {
+      new_agent_packages: enabled,
+    });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      new_agent_packages: enabled,
+      receipt_id: PUBLIC_WEB_READ_RECEIPT,
+    });
+    expect(newAgentPackagesWrites).toEqual([
+      { workspaceId: WORKSPACE, enabled },
+    ]);
+  }
+});
+
+test("[보안] what new agents start with is refused to a member before the body is read, and to anyone but the workspace's own admin", async () => {
+  newAgentPackagesWrites.length = 0;
+  const body = { new_agent_packages: true };
+  for (const sent of [body, "not json"]) {
+    const response = await setNewAgentPackages(cookieFor("member"), sent);
+    expect(response.status).toBe(403);
+    expect(
+      apiErrorResponseSchema.parse(await response.json()).error,
+    ).toMatchObject({ code: "FORBIDDEN", details: { reason_code: "role" } });
+  }
+  const statuses = [];
+  for (const bad of [
+    { new_agent_packages: "true" },
+    {},
+    { ...body, extra: 1 },
+    `{"new_agent_packages":${" ".repeat(REQUEST_BODY_MAX_BYTES)}true}`,
+  ]) {
+    statuses.push((await setNewAgentPackages(cookieFor("admin"), bad)).status);
+  }
+  statuses.push((await setNewAgentPackages(null, body)).status);
+  statuses.push(
+    (await setNewAgentPackages(cookieFor("admin"), body, OTHER_WORKSPACE))
+      .status,
+  );
+  expect(statuses).toEqual([400, 400, 400, 413, 401, 404]);
+  expect(newAgentPackagesWrites).toEqual([]);
+});
+
 test("[보안] only an admin sets how the workspace's agents read Slack channels, within its bounds", async () => {
   channelReadingWrites.length = 0;
   const setting = {
@@ -931,6 +1002,7 @@ test("an API key is refused the review switch even by a policy that allows it, s
         webFetchPreflight,
         webSearch,
         publicWebRead,
+        newAgentPackages,
         channelReading,
         personalMcpReview,
       }),
