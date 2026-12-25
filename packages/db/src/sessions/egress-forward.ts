@@ -74,7 +74,8 @@ export async function findForEntryRules(
   db: Database,
   where: {
     workspaceId: string;
-    sessionId: string;
+    /** Null where no session asks: nothing is lent the App's name then. */
+    sessionId: string | null;
     agentId: string | null;
     host: string;
     port: number;
@@ -130,6 +131,7 @@ export async function findForEntryRules(
       : [];
   const lendsGitHub =
     where.apiConnections &&
+    where.sessionId !== null &&
     isGitHubApi(where) &&
     (await sessionLendsGitHub(db, where.sessionId));
   const headers = [

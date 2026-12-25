@@ -3,6 +3,7 @@ import {
   parseUserId,
   parseWorkspaceId,
   type UserId,
+  type WorkspaceId,
 } from "@werft-ai/contracts";
 import {
   type ApiConnectionStore,
@@ -90,8 +91,56 @@ export function createPostgresApiConnectionStore(
     return { name: connection.name, hosts };
   }
 
+  /** Seals the connection's key, with the receipt that names no value of it. */
+  async function saveKey(
+    tx: Database,
+    caller: Caller,
+    key: SecretKey,
+    of: {
+      workspaceId: WorkspaceId;
+      agentId: string | null;
+      connectionId: string;
+      named: { name: string; hosts: { host: string; port: number }[] };
+      values: ReadonlyMap<number, string>;
+      userId: UserId;
+    },
+  ) {
+    const { workspaceId, agentId, connectionId } = of;
+    const result = await putApiConnectionKey(tx, key, {
+      workspaceId,
+      connectionId,
+      subject:
+        agentId === null
+          ? { kind: "workspace" }
+          : { kind: "agent", agentId: parseAgentId(agentId) },
+      values: of.values,
+      setByUserId: of.userId,
+    });
+    if (result.outcome === "stored") {
+      await writeSucceededReceipt(tx, caller, {
+        operation: "set_api_connection_key",
+        resource: { kind: "workspace", id: workspaceId },
+        workspaceId,
+        result: {
+          connection_id: connectionId,
+          ...(agentId === null ? {} : { agent_id: agentId }),
+          ...of.named,
+          version: result.version,
+        },
+      });
+    }
+    return result;
+  }
+
   return {
     create(caller, agentId, request, rules) {
+      const values = new Map(
+        request.fields.flatMap(({ field_no, value }) =>
+          value === undefined ? [] : [[field_no, value] as const],
+        ),
+      );
+      if (values.size > 0 && !secret)
+        return Promise.resolve({ refused: "secret_store_off" });
       return db.transaction(async (tx) => {
         const actor = await authorize(tx, caller, agentId);
         if ("refused" in actor) return actor;
@@ -132,6 +181,19 @@ export function createPostgresApiConnectionStore(
             hosts,
           },
         });
+        if (values.size > 0 && secret) {
+          const kept = await saveKey(tx, caller, secret, {
+            workspaceId,
+            agentId,
+            connectionId: id,
+            named: { name: request.name, hosts },
+            values,
+            userId: actor.userId,
+          });
+          // Thrown, so the connection is not left behind without its key.
+          if (kept.outcome !== "stored")
+            throw new Error(`the key was not stored: ${kept.outcome}`);
+        }
         return { saved: { id } };
       });
     },
@@ -150,17 +212,15 @@ export function createPostgresApiConnectionStore(
           "share",
         );
         if (!named) return { refused: "not_found" };
-        const result = await putApiConnectionKey(tx, secret, {
+        const result = await saveKey(tx, caller, secret, {
           workspaceId,
+          agentId,
           connectionId,
-          subject:
-            agentId === null
-              ? { kind: "workspace" }
-              : { kind: "agent", agentId: parseAgentId(agentId) },
+          named,
           values: new Map(
             request.fields.map(({ field_no, value }) => [field_no, value]),
           ),
-          setByUserId: actor.userId,
+          userId: actor.userId,
         });
         if (result.outcome !== "stored") {
           return {
@@ -171,17 +231,6 @@ export function createPostgresApiConnectionStore(
                 : "not_found",
           };
         }
-        await writeSucceededReceipt(tx, caller, {
-          operation: "set_api_connection_key",
-          resource: { kind: "workspace", id: workspaceId },
-          workspaceId,
-          result: {
-            connection_id: connectionId,
-            ...(agentId === null ? {} : { agent_id: agentId }),
-            ...named,
-            version: result.version,
-          },
-        });
         return { saved: { version: result.version } };
       });
     },

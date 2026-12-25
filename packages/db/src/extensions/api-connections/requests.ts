@@ -19,6 +19,7 @@ import {
 import {
   attemptRequestersOf,
   createPostgresEgressForwardRead,
+  findForEntryRules,
   placedFor,
   type SessionPlaceParticipation,
 } from "../../sessions/index.ts";
@@ -194,4 +195,33 @@ export async function endEgressRequests(
       })
       .where(and(eq(egressRequests.id, id), isNull(egressRequests.endedAt)));
   }
+}
+
+/**
+ * Whether the connection's key would be let out to the address for this
+ * agent, by the two reads the egress proxy's question makes.
+ */
+export async function reaches(
+  db: Database,
+  of: {
+    workspaceId: string;
+    agentId: string;
+    address: { host: string; port: number };
+  },
+  connection: { id: string; opens_hosts: boolean },
+): Promise<boolean> {
+  const fields = await agentApiConnectionFields(db, of);
+  const opens =
+    fields.find((field) => field.connectionId === connection.id)
+      ?.opensAddress ?? connection.opens_hosts;
+  const apart = await findForEntryRules(db, {
+    workspaceId: of.workspaceId,
+    sessionId: null,
+    agentId: of.agentId,
+    ...of.address,
+    apiConnections: false,
+    publicWebRead: false,
+  });
+  if (apart.outcome === "listed") return true;
+  return opens && !(apart.outcome === "unlisted" && apart.blocked);
 }

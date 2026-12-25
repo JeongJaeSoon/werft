@@ -41,7 +41,10 @@ export {
 export { CLOSE, openDrainReceipt } from "./drain.ts";
 export { placedFor } from "./egress-bundle-match.ts";
 export { keepEgressDenial } from "./egress-denials.ts";
-export { createPostgresEgressForwardRead } from "./egress-forward.ts";
+export {
+  createPostgresEgressForwardRead,
+  findForEntryRules,
+} from "./egress-forward.ts";
 export { egressTurnStopped, lastHandedTurn } from "./egress-turn.ts";
 export {
   cancelWaitingRequests,

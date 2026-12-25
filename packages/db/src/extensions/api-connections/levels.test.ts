@@ -636,10 +636,14 @@ describe("a workspace's and an agent's API connections", () => {
     await connection(other, { env: "THEIRS_KEY", host: AGENT_HOST });
     // Only the rows' own columns matter here, not what they point at.
     await client.exec("SET session_replication_role = replica");
-    const request = (keySubject: string | null, at: string) => ({
+    const request = (
+      keySubject: string | null,
+      at: string | Date,
+      by: string = agentId,
+    ) => ({
       id: randomUUID(),
       workspaceId,
-      agentId,
+      agentId: by,
       sessionId,
       attemptId,
       connectionId: shared,
@@ -655,6 +659,9 @@ describe("a workspace's and an agent's API connections", () => {
       request("workspace", "2026-12-01T00:00:00.000Z"),
       request("workspace", "2026-12-02T00:00:00.000Z"),
       request(null, "2026-12-03T00:00:00.000Z"),
+      // The other agent's: the workspace's list counts it, this agent's does not.
+      request("workspace", "2026-12-02T23:59:59.000Z", other),
+      request("workspace", new Date(), other),
       // One in the App's name: no connection's use.
       {
         ...request(null, "2026-12-04T00:00:00.000Z"),
@@ -678,8 +685,11 @@ describe("a workspace's and an agent's API connections", () => {
           },
         ],
         opens_hosts: true,
-        last_used_at: "2026-12-02T00:00:00.000Z",
+        last_used_on: new Date().toISOString().slice(0, 10),
+        used_by: [{ agent_id: other, name: "other" }],
+        replaced_by: [{ agent_id: agentId, name: expect.any(String) }],
         updated_by: world.admin,
+        updated_by_name: expect.any(String),
       }),
     ]);
     const forAgent = await listAgentApiConnections(db, {
@@ -688,15 +698,21 @@ describe("a workspace's and an agent's API connections", () => {
     });
     if (!forAgent) throw new Error("the agent is the workspace's");
     expect(
-      forAgent.connections.map(({ id, level, overridden }) => ({
+      forAgent.connections.map(({ id, level, overridden, last_used_on }) => ({
         id,
         level,
         overridden,
+        last_used_on,
       })),
     ).toEqual(
       expect.arrayContaining([
-        { id: shared, level: "workspace", overridden: true },
-        { id: mine, level: "agent", overridden: false },
+        {
+          id: shared,
+          level: "workspace",
+          overridden: true,
+          last_used_on: "2026-12-02",
+        },
+        { id: mine, level: "agent", overridden: false, last_used_on: null },
       ]),
     );
     expect(forAgent.connections).toHaveLength(2);

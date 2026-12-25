@@ -142,6 +142,12 @@ export function createApiConnectionService(deps: {
           );
         }
       }
+      const keyed = request.fields.filter(({ value }) => value !== undefined);
+      if (keyed.length > 0 && keyed.length < request.fields.length)
+        throw invalid(
+          "fields_mismatch",
+          "A key has a value for every field of the connection",
+        );
       const hosts = new Set(
         request.hosts.map(({ host, port }) => `${host}:${port ?? 443}`),
       );

@@ -235,6 +235,85 @@ describe("API connections as stored", () => {
     });
   });
 
+  test("[보안] a connection and its key are saved together, or neither is", async () => {
+    const { ws, admin } = await world();
+    const agentId = await agent(ws, admin);
+    const value = fakeKey();
+    const keyed = () => {
+      const { fields, ...rest } = registration();
+      return { ...rest, fields: fields.map((one) => ({ ...one, value })) };
+    };
+    const written = async () =>
+      (
+        await db
+          .select({ operation: receipts.operation, result: receipts.result })
+          .from(receipts)
+          .where(eq(receipts.ownerId, ws))
+      ).filter(({ operation }) => operation.includes("api_connection"));
+    for (const [level, subject] of [
+      [null, WORKSPACE],
+      [agentId, agentOf(agentId)],
+    ] as const) {
+      const { id } = await management().create(admin, level, keyed());
+      const saved = await readApiConnectionKey(db, key, ws, id, subject);
+      expect(saved?.version).toBe(1);
+      expect(saved?.values.get(1) === value).toBe(true);
+    }
+    const audit = await written();
+    expect(audit.map(({ operation }) => operation).sort()).toEqual([
+      "create_api_connection",
+      "create_api_connection",
+      "set_api_connection_key",
+      "set_api_connection_key",
+    ]);
+    expect(JSON.stringify(audit).includes(value.slice(-4))).toBe(false);
+
+    const { fields, ...rest } = keyed();
+    const withoutStore = createApiConnectionService({
+      authorization: createAuthorizationPolicy({
+        identity: createDatabaseIdentityReader(db),
+        agents: createDatabaseAgentAuthority(db),
+      }),
+      store: createPostgresApiConnectionStore(db, null),
+    });
+    for (const [write, refusal] of [
+      // One field without a value.
+      [
+        () =>
+          management().create(admin, agentId, {
+            ...rest,
+            name: "Half",
+            fields: [
+              ...fields,
+              { placement: "bearer", field_no: 2, env_name: envName() },
+            ],
+          }),
+        { details: { reason_code: "fields_mismatch" } },
+      ],
+      // A value the sealing refuses, past the contract.
+      [
+        () =>
+          management().create(admin, agentId, {
+            ...rest,
+            name: "Short",
+            fields: fields.map((one) => ({ ...one, value: "short" })),
+          }),
+        {},
+      ],
+      [
+        () =>
+          withoutStore.create(admin, agentId, { ...rest, name: "Off", fields }),
+        { code: "BACKEND_UNAVAILABLE" },
+      ],
+    ] as const) {
+      await expect(write()).rejects.toMatchObject(refusal);
+    }
+    expect(
+      (await management().listForAgent(admin, agentId)).connections,
+    ).toHaveLength(2);
+    expect(await written()).toHaveLength(4);
+  });
+
   test("a key that does not fit its connection is refused by reason", async () => {
     const { admin } = await world();
     const api = management();

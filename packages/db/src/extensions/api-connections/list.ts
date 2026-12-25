@@ -2,7 +2,8 @@ import type {
   ListAgentApiConnectionsResponse,
   ListApiConnectionsResponse,
 } from "@werft-ai/contracts";
-import { and, asc, eq, inArray, isNotNull, isNull, max, or } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import type { Database } from "../../queries.ts";
 import {
   agents,
@@ -11,10 +12,10 @@ import {
   apiConnectionKeys,
   apiConnections,
   egressRequests,
+  users,
 } from "../../schema.ts";
-import { findForEntryRules } from "../../sessions/egress-forward.ts";
-import { agentApiConnectionFields } from "./agent-fields.ts";
 import { envNameUnusable } from "./api-connections.ts";
+import { reaches } from "./requests.ts";
 
 // What the console lists of connections. No query here reads a key value.
 
@@ -53,11 +54,41 @@ async function summaries(
     .select()
     .from(apiConnectionKeys)
     .where(inArray(apiConnectionKeys.connectionId, ids));
-  return connections.map((row) => {
+  const used = await db
+    .select({
+      connectionId: egressRequests.connectionId,
+      on: sql<string>`to_char(max(${egressRequests.allowedAt}) AT TIME ZONE 'UTC', 'YYYY-MM-DD')`,
+    })
+    .from(egressRequests)
+    .where(
+      and(
+        inArray(egressRequests.connectionId, ids),
+        isNotNull(egressRequests.keySubject),
+        agentId === null ? undefined : eq(egressRequests.agentId, agentId),
+      ),
+    )
+    .groupBy(egressRequests.connectionId);
+  const changed = connections.map((row) => {
     const own = row.agentId === null ? "workspace" : `agent:${row.agentId}`;
     const key = keys.find(
       (held) => held.connectionId === row.id && held.subject === own,
     );
+    return {
+      row,
+      at: key?.setAt ?? row.createdAt,
+      by: key ? key.setByUserId : row.createdByUserId,
+    };
+  });
+  const people = await db
+    .select({ id: users.id, name: users.displayName })
+    .from(users)
+    .where(
+      inArray(
+        users.id,
+        changed.flatMap(({ by }) => by ?? []),
+      ),
+    );
+  return changed.map(({ row, at, by }) => {
     return {
       agentId: row.agentId,
       summary: {
@@ -76,8 +107,11 @@ async function summaries(
             param_name: paramName,
           })),
         opens_hosts: row.opensHosts,
-        updated_at: (key?.setAt ?? row.createdAt).toISOString(),
-        updated_by: key ? key.setByUserId : row.createdByUserId,
+        updated_at: at.toISOString(),
+        updated_by: by,
+        updated_by_name: people.find(({ id }) => id === by)?.name ?? null,
+        last_used_on:
+          used.find(({ connectionId }) => connectionId === row.id)?.on ?? null,
       },
     };
   });
@@ -88,27 +122,47 @@ export async function listApiConnections(
   workspaceId: string,
 ): Promise<ListApiConnectionsResponse> {
   const rows = await summaries(db, workspaceId, null);
+  const ids = rows.map(({ summary }) => summary.id);
+  const named = { agent_id: agents.id, name: agents.name };
+  const live = and(
+    eq(agents.workspaceId, workspaceId),
+    isNull(agents.deletedAt),
+  );
   const used = await db
-    .select({
-      connectionId: egressRequests.connectionId,
-      at: max(egressRequests.allowedAt),
-    })
+    .selectDistinct({ connectionId: egressRequests.connectionId, ...named })
     .from(egressRequests)
+    .innerJoin(agents, and(eq(agents.id, egressRequests.agentId), live))
     .where(
       and(
-        inArray(
-          egressRequests.connectionId,
-          rows.map(({ summary }) => summary.id),
-        ),
+        inArray(egressRequests.connectionId, ids),
         isNotNull(egressRequests.keySubject),
+        sql`${egressRequests.allowedAt} > now() - interval '7 days'`,
       ),
     )
-    .groupBy(egressRequests.connectionId);
-  const lastUsed = new Map(used.map((row) => [row.connectionId, row.at]));
+    .orderBy(asc(agents.name), asc(agents.id));
+  const theirs = alias(apiConnectionFields, "workspace_fields");
+  const replaced = await db
+    .selectDistinct({ connectionId: theirs.connectionId, ...named })
+    .from(theirs)
+    .innerJoin(
+      apiConnectionFields,
+      and(
+        eq(apiConnectionFields.workspaceId, theirs.workspaceId),
+        eq(apiConnectionFields.envName, theirs.envName),
+      ),
+    )
+    .innerJoin(agents, and(eq(agents.id, apiConnectionFields.agentId), live))
+    .where(inArray(theirs.connectionId, ids))
+    .orderBy(asc(agents.name), asc(agents.id));
+  const of = (listed: typeof used, id: string) =>
+    listed
+      .filter(({ connectionId }) => connectionId === id)
+      .map(({ agent_id, name }) => ({ agent_id, name }));
   return {
     connections: rows.map(({ summary }) => ({
       ...summary,
-      last_used_at: lastUsed.get(summary.id)?.toISOString() ?? null,
+      used_by: of(used, summary.id),
+      replaced_by: of(replaced, summary.id),
     })),
   };
 }
@@ -162,32 +216,4 @@ export async function listAgentApiConnections(
     });
   }
   return { connections };
-}
-
-/**
- * Whether the connection's key would be let out to the address for this
- * agent, by the two reads the egress proxy's question makes.
- */
-async function reaches(
-  db: Database,
-  of: {
-    workspaceId: string;
-    agentId: string;
-    address: { host: string; port: number };
-  },
-  connection: { id: string; opens_hosts: boolean },
-): Promise<boolean> {
-  const fields = await agentApiConnectionFields(db, of);
-  const opens =
-    fields.find((field) => field.connectionId === connection.id)
-      ?.opensAddress ?? connection.opens_hosts;
-  const apart = await findForEntryRules(db, {
-    workspaceId: of.workspaceId,
-    agentId: of.agentId,
-    ...of.address,
-    apiConnections: false,
-    publicWebRead: false,
-  });
-  if (apart.outcome === "listed") return true;
-  return opens && !(apart.outcome === "unlisted" && apart.blocked);
 }

@@ -19,6 +19,8 @@ const fieldShape = {
     .max(4082)
     .optional(),
   fake_length: z.number().int().min(14).max(4096).nullable().optional(),
+  /** Every field's or none's: the key, saved with the connection or not at all. */
+  value: secretValueSchema.optional(),
 };
 
 export const apiConnectionHeaderSchema = z
@@ -113,13 +115,25 @@ const connectionSummaryShape = {
   /** When the key was last saved, or else when it was registered, and who. */
   updated_at: timestampSchema,
   updated_by: z.uuid().nullable(),
+  /** Null once that account is gone. */
+  updated_by_name: z.string().nullable(),
+  /** The UTC date a key of it last went out; for one agent, that agent's. */
+  last_used_on: z.iso.date().nullable(),
 };
+
+const namedAgentSchema = z.strictObject({
+  agent_id: z.uuid(),
+  name: z.string(),
+});
 
 export const listApiConnectionsResponseSchema = z.strictObject({
   connections: z.array(
     z.strictObject({
       ...connectionSummaryShape,
-      last_used_at: timestampSchema.nullable(),
+      /** The agents its key went out for in the last 7 days. */
+      used_by: z.array(namedAgentSchema),
+      /** The agents that use their own connection in its place. */
+      replaced_by: z.array(namedAgentSchema),
     }),
   ),
 });
