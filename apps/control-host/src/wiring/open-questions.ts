@@ -75,11 +75,7 @@ export function slackOpenQuestions(deps: {
           .filter((posted) => posted !== null),
       );
       // That it waits for their answer leaves its question the last it wrote.
-      const waits = await waitsSaid(
-        db,
-        topicId,
-        turns.map(({ askedTs }) => askedTs),
-      );
+      const waits = await waitsSaid(db, topicId);
       const exchange = await slackQuestionTo(
         deps.slack,
         token,

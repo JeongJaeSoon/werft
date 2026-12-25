@@ -1,6 +1,6 @@
 import type { ConversationTopicId } from "@werft-ai/contracts";
 import type { AskedTurn } from "@werft-ai/platform";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { wokenTurns } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -66,13 +66,12 @@ export async function turnsAskedBy(
 }
 
 /**
- * The posts in a topic that say work handed on for one of the posts `askedTs`
- * waits for the answer of the person who asked, as somebody else had answered.
+ * The posts in a topic that say work handed on waits for the answer of the
+ * person who asked for it, as somebody else had answered.
  */
 export async function waitsSaid(
   db: Database,
   topicId: ConversationTopicId,
-  askedTs: readonly string[],
 ): Promise<string[]> {
   const rows = await db
     .select({ ts: slackOutbox.slackTs })
@@ -88,7 +87,6 @@ export async function waitsSaid(
     .where(
       and(
         eq(agentHandoffs.giverTopicId, topicId),
-        inArray(agentHandoffs.giverSourceTs, [...askedTs]),
         eq(slackOutbox.status, "sent"),
       ),
     );
