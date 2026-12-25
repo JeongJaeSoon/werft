@@ -371,6 +371,39 @@ describe("a post that throws as it is queued", () => {
     ]);
   });
 
+  test("as an answer given after its turn, holds those of its own thread alone", async () => {
+    const said = [["a", 7] as const, ["a", 8] as const, ["b", 9] as const].map(
+      ([link, resultSequence]) => ({
+        ...turn(link),
+        resultSequence,
+        resultId: String(resultSequence),
+      }),
+    );
+    const due: Partial<SurfaceOutboxDue> = {
+      afterTurnReplies: async (limit, after) =>
+        said
+          .filter(
+            (reply) =>
+              Number(reply.resultId) > Number(after ?? 0) &&
+              !rows.has(
+                `after_turn:${reply.sessionLinkId}:1:${reply.resultSequence}`,
+              ),
+          )
+          .slice(0, limit),
+    };
+    throwing.add("after_turn:a:1:7");
+    expect(await pass(due)).toEqual({
+      posted: ["after_turn:b:1:9"],
+      failed: null,
+    });
+    throwing.clear();
+    now += 30 * SECOND;
+    expect((await pass(due)).posted).toEqual([
+      "after_turn:a:1:7",
+      "after_turn:a:1:8",
+    ]);
+  });
+
   test("is not counted when the error is every post's: the pass ends on it", async () => {
     throwing.add("reply:a:1");
     const due = { unansweredTurns: answersOf([turn("a"), turn("b")]) };
