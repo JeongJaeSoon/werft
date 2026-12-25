@@ -138,7 +138,6 @@ export const baseline: Baseline = {
     "packages/db/src/access-control/api-keys.ts -> packages/db/src/sessions/receipt-writes.ts",
     "packages/db/src/access-control/api-keys.ts -> packages/db/src/sessions/schema.ts",
     "packages/db/src/access-control/audit-events.ts -> packages/contracts/src/api/receipt.ts",
-    "packages/db/src/access-control/audit-events.ts -> packages/db/src/routines/schema.ts",
     "packages/db/src/access-control/audit-events.ts -> packages/db/src/sessions/schema.ts",
     "packages/db/src/access-control/auth-attempts.ts -> packages/db/src/sessions/index.ts",
     "packages/db/src/access-control/auth-attempts.ts -> packages/db/src/sessions/receipt-writes.ts",
