@@ -175,7 +175,7 @@ import {
 } from "./answer-recheck.ts";
 import { forgeUnavailable, moved } from "./catalog-refusals.ts";
 import { claimCapabilitiesOf, UNCARRIED_CLAIMS } from "./claim-carry.ts";
-import { claimGrantsOf, refusedCallConfigOf } from "./claim-grants.ts";
+import { approvalConfigOf, claimGrantsOf } from "./claim-grants.ts";
 import {
   workspaceOnlyPlan,
   workspaceRestoreOnWire,
@@ -1847,7 +1847,7 @@ export function createWorkerGateway(
                   ? { agents_md: binding.agentsMd }
                   : {}),
                 ...webToolsConfigOf(binding, request.capabilities),
-                ...refusedCallConfigOf(request.capabilities),
+                ...approvalConfigOf(request.capabilities),
               },
               neutralSettings,
             ),

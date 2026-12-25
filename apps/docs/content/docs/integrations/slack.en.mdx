@@ -94,11 +94,12 @@ This app does not read the channel list, channel messages, DMs, email addresses 
 | An admin revoked a personal API key | The key's owner | The bar at the top (14 days), **My account › Personal API keys** |
 | Became the primary owner | The person who received it | The bar at the top (14 days) |
 | Transferred the primary owner role | The person who gave it, or the previous primary owner when the server's operator changed it | The bar at the top (14 days), or the **Audit log** when the operator changed it |
+| A sign-in method was connected to an account or disconnected from it | The account's owner, even when they did it themselves | The bar at the top (14 days), **My account › Sign-in methods** |
 | Another admin disconnected this app's notices or deleted the app | The primary owner | The bar at the top (14 days) |
 
 - These are security notices, so members cannot turn them off. Revoking your own key sends none.
 - They go only to active members who linked their Slack account. Werft never guesses a person from a matching email. Others see them in the console only, and linking later does not bring past notices by DM.
-- A notice names the key at most. It never contains the key's value or the reason it was revoked.
+- A notice names the key or the sign-in service at most. It never contains the key's value or the reason it was revoked.
 - A notice Slack may or may not have received is not sent again, so nobody gets it twice. The same facts stay in the console.
 
 ### When it is disconnected, or no longer wanted
@@ -196,7 +197,7 @@ Mention the agent (or write directly in a DM) with a single `!` command to run i
 - **`!help`**: Shows available commands only to you (no linked Slack account required), including stop words when the conversation switch is on. Example: `@agent !help`
 - **`!status`**: Shows only you what is going on in the thread. It creates no turn and does not touch running work. In a task's thread, only someone who can read its session sees the status: the running turn and waiting messages, approvals waited on, a cut-off turn, a stop or pause, a retry in progress, and whether the thread is muted. Someone with a linked account that cannot read the session sees only `You can't see the status of this task.` Someone with no linked account is shown how to link one, and someone from another organization is told the command is for members only. In a thread with no task, it says whether the conversation is writing an answer or waiting its turn. Example: `@agent !status`
 - **`!restart`**: [Starts the thread's work over](/sessions/waiting-and-resume). Only someone who can stop the session can use it. Anyone else, and anyone who uses it in a thread with no work, sees a notice only they can see. The line saying the work started over is posted once, in a muted thread too, with **Wait again** beside each wait that ended. Anyone who can write to the session can press it, and the turns that carry the work on then run with that person's permissions. Example: `@agent !restart`
-- **`!mute` / `!unmute`**: With `!mute`, the agent stops posting in the thread. It keeps reading and working, tells the thread only if the work fails, is cancelled or needs an answer, and leaves the results on the web. The thread is told once when it changes. In a task's thread, only someone who can write to its session can use it. In a channel thread with no task, the conversation's answers, its task proposal cards and its scheduled run draft cards are not posted. `!unmute`, or a person mentioning the agent with a request, makes it answer again. A bot's mention or a mention the decision refused does not. Example: `@agent !mute`
+- **`!mute` / `!unmute`**: With `!mute`, the agent stops posting in the thread. It keeps reading and working, tells the thread only if the work fails, is cancelled or needs an answer, and leaves the results on the web. The thread is told once when it changes. In a task's thread, only someone who can write to its session can use it. In a channel thread with no task, the conversation's answers, its task proposal cards and its routine draft cards are not posted. `!unmute`, or a person mentioning the agent with a request, makes it answer again. A bot's mention or a mention the decision refused does not. Example: `@agent !mute`
   - Still posted in a muted thread: a turn or mention that failed for good or ended with an unknown result; whatever needs a person to go on, such as approval and question cards and the line saying a person is needed; the line saying no one may answer a request; the lines saying part of the work is missing from the saved copy, was rolled back to an earlier one, or could not be saved because storage is full; the notice before a task's session is deleted; the line saying a worker shut down without saving the work; and, in a conversation thread, the line saying a follow-up was cancelled. Each is told once. A card is posted once, is not chased, and is edited to its ended state once answered.
   - A refusal only its requester sees (pressing an approval button without the right to answer, a budget or call limit) still shows in a muted thread.
   - Not posted: answers and progress lines (waiting its turn, running late, picked up, trying again). Progress lines already posted are edited when the thread is muted to "Progress updates are off because this thread is muted. Use !status to see where things stand.", and so is a task thread's progress message. Unmuting before that edit goes out leaves them as they were. See the hidden state with `!status` or on the agent's **Conversations** screen in the console. A stop made by a person in the thread gets no extra line.
@@ -236,7 +237,7 @@ You can also start it from the console. Open a turn on the agent's **Conversatio
 - Workspace admins and agent admins can see turn details.
 - A press on the web counts as a press in that thread by the presser's linked Slack account. So you need a [linked Slack account](#link-a-slack-account) and permission to ask for tasks in that channel.
 
-### Scheduled run drafts [#routine-drafts]
+### Routine drafts [#routine-drafts]
 
 When you mention the agent in a channel and ask for something to repeat at set times, such as "every weekday at 9 sum up yesterday's failed builds", the agent reads the name, task, schedule and time zone and posts a **draft card** in that thread.
 
@@ -245,8 +246,8 @@ When you mention the agent in a channel and ask for something to repeat at set t
 - If you did not say the time zone, the agent posts no card and asks again in the same thread. If the time zone is not known, a one-time schedule is already past, or the schedule never runs again, it answers asking you to request it again instead of posting a card.
 - It works in channels only. In a DM, from a web input or on the console's test turn, no draft card is posted.
 - Like a task proposal, a draft stays open for the installation setting `task_proposal_open_sec`.
-- The person who presses **Start** becomes the owner of that scheduled run, and the card is drawn again as started. A draft starts only once: if two people press at the same moment, only one routine is made.
-- If someone without permission to turn on scheduled runs in this channel presses it, nothing is turned on, and only that person is told to ask the managing team. Only those who can create a scheduled run (workspace admins, the agent's admins and members of its managing team) can turn it on. Someone who may only use the agent cannot.
+- The person who presses **Start** becomes the owner of that routine, and the card is drawn again as started. A draft starts only once: if two people press at the same moment, only one routine is made.
+- If someone without permission to turn on routines in this channel presses it, nothing is turned on, and only that person is told to ask the managing team. Only those who can create a routine (workspace admins, the agent's admins and members of its managing team) can turn it on. Someone who may only use the agent cannot.
 - After the draft's open time passes, it expires and the card's **Start** button disappears.
 
 Ask it to look and propose, such as "every weekday morning look around this repository's issues and CI and propose what is worth doing", and the draft is a **look-around draft**.

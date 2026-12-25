@@ -138,6 +138,7 @@ describe("database schema", () => {
       "audit_export_bundles",
       "audit_export_marks",
       "audit_export_start",
+      "audit_export_status",
       "auth_attempt_windows",
       "authz_decision_repeats",
       "authz_decisions",

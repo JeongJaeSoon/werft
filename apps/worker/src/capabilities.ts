@@ -43,6 +43,9 @@ export const WORKER_CAPABILITIES: WorkerCapabilities = {
   // worker-host.ts holds a session allow and asks `/allow-check` before
   // each call it covers; the engine is never handed the rule.
   session_allow_check: true,
+  // tool-audit.ts reports a covered call with the rules offered for it, when
+  // `runtime_config.session_allow_rules` says the server takes them.
+  session_allow_rules: true,
   // The Claude adapter puts a call auto mode refused to a person when
   // `runtime_config.classifier_approval` says so (composition.ts).
   classifier_approval: true,

@@ -60,7 +60,7 @@ import {
 import { slackReactedMessage } from "./slack-emoji-ask.ts";
 import { typedSlackText } from "./slack-entities.ts";
 import { SLACK_SEARCH_PASS_FIELD } from "./slack-events-service.ts";
-import { tryPlanBlock } from "./slack-fold-trial.ts";
+import { tryTrials } from "./slack-fold-trial.ts";
 import { tellHiddenWork } from "./slack-hidden-work.ts";
 import {
   CHANNEL_KIND_OF,
@@ -2344,7 +2344,7 @@ export function createSlackSessionHandler(
     }
     if (await runThreadCommand(deps, command, asked, true)) return;
     const tried = {
-      agentId: agent.agentId,
+      appId: claim.appId,
       channelId: event.channel,
       threadTs,
       eventType: event.type,
@@ -2353,7 +2353,7 @@ export function createSlackSessionHandler(
       text: withoutBotMention(event.text, agent.botUserId),
       botToken,
     };
-    if (await tryPlanBlock(deps, tried)) return;
+    if (await tryTrials(deps, agent, tried)) return;
     if (found === null && release === null) {
       deps.logger.warn("Slack agent has no active release; refused", ids);
       await notice("no_active_release", { message: "noActiveRelease" });

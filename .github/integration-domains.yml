@@ -742,6 +742,7 @@ domains:
       - packages/core/src/bundle-budget.test.ts
       - tests/a0-deferred-paths.
       - tests/a2-fragments.
+      - tests/agent-cost-window.
       - tests/architecture.
       - tests/bundle-total.
       - tests/codex-purge-setting.
@@ -773,6 +774,7 @@ domains:
       - tests/permission-results.
       - tests/receipt-agent-refs.
       - tests/receipt-writes.
+      - tests/schema-descriptions.
       - tests/server-auth-wiring.
       - tests/server-file-read.
       - tests/server-heartbeat-wiring.

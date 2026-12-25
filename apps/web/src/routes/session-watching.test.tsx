@@ -220,6 +220,16 @@ describe("what a session watches", () => {
     expect((await cards()).textContent).toContain("PR #491 · CI가 끝나면");
   });
 
+  test("a follow-up of an agent the reader is no longer told of is shown, with no way to turn it off", async () => {
+    const mine = { ...followUp({}, SESSION.id), agent_id: null };
+    renderAt(PATH, routes(watchServer([mine])));
+    const [card] = within(await cards()).getAllByRole("article");
+    expect(card?.textContent).toContain("PR 리뷰가 달렸는지 본다");
+    expect(within(card as HTMLElement).queryAllByRole("button")).toHaveLength(
+      0,
+    );
+  });
+
   test("a follow-up that woke is a reminder in the chat, by when it did; one turned off is not", async () => {
     // The server keeps no note of one that ended.
     const ended = (over: Parameters<typeof followUp>[0]) =>

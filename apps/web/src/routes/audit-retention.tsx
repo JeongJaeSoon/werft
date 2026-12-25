@@ -42,8 +42,11 @@ function outOfBounds(t: Translate, days: number): string | null {
  * it in a dialog; anyone else sees it locked, and why.
  */
 export function AuditRetention({
+  copied,
   onOutcome,
 }: {
+  /** File storage holds a copy of the records this page no longer shows. */
+  readonly copied: boolean;
   readonly onOutcome: OnOutcome;
 }) {
   const { t } = useI18n();
@@ -83,7 +86,9 @@ export function AuditRetention({
     <div className="flex flex-col gap-1">
       <div className="flex flex-wrap items-center gap-2">
         <Text variant="meta">
-          {t("auditLog.retention", { days: String(current) })}
+          {t(copied ? "auditExport.copied" : "auditLog.retention", {
+            days: String(current),
+          })}
         </Text>
         <RowAction
           aria-label={t("limits.changeOf", { name: t("workspace.retention") })}

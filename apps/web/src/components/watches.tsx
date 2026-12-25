@@ -283,8 +283,10 @@ export function useTurnOff(
         {notice}
       </output>
     ),
+    // A follow-up is turned off under its agent, so not by one not told of it.
     button: (watch, manages) =>
       OPEN_STATES.includes(lineOf(watch).state) &&
+      !(watch.type === "follow_up" && watch.agent_id === null) &&
       (manages || askedByMe(watch)) ? (
         <TurnOffButton
           watch={watch}

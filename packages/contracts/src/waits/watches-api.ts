@@ -104,7 +104,8 @@ export const waitItemSchema = z.object({
 export const watchItemSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("follow_up"),
-    agent_id: agentIdSchema,
+    /** Null for an agent the caller is not told of. */
+    agent_id: agentIdSchema.nullable(),
     /** The newest session of its Slack thread; null when it has none. */
     session_id: sessionIdSchema.nullable(),
     follow_up: followUpItemSchema.omit({ withheld: true }),

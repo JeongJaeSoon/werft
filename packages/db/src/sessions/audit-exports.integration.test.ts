@@ -6,7 +6,7 @@ import {
   expect,
   test,
 } from "bun:test";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import {
   createTempDatabase,
   type TempDatabase,
@@ -16,6 +16,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool, type PoolClient } from "pg";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
+import { auditExportProof } from "./audit-export-key.ts";
 import {
   confirmAuditExportBundle,
   markAuditExportBacklog,
@@ -31,6 +32,8 @@ import {
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 
+const KEY = randomBytes(32).toString("hex");
+
 integration("audit export marks racing on PostgreSQL", () => {
   let database: TempDatabase;
   let pool: Pool;
@@ -45,6 +48,10 @@ integration("audit export marks racing on PostgreSQL", () => {
       options: "-c lock_timeout=10000",
     });
     db = drizzle(pool, { schema }) as unknown as Database;
+    await pool.query(
+      "INSERT INTO werft_private.audit_export_key (value) VALUES ($1)",
+      [KEY],
+    );
     await startAuditExport(db);
   }, 60_000);
 
@@ -126,7 +133,7 @@ integration("audit export marks racing on PostgreSQL", () => {
         ...ALL,
       });
       expect(bundle?.rows.map(({ id }) => id)).toEqual([since]);
-      await confirmAuditExportBundle(db, {
+      await confirmAuditExportBundle(db, KEY, {
         table: "authz_decisions",
         workspaceId: null,
         ...stored(),
@@ -165,9 +172,9 @@ integration("audit export marks racing on PostgreSQL", () => {
           )
           .then(),
       );
-      let confirming: Promise<number | null>;
+      let confirming: ReturnType<typeof confirmAuditExportBundle>;
       try {
-        confirming = confirmAuditExportBundle(db, {
+        confirming = confirmAuditExportBundle(db, KEY, {
           table: "receipts",
           workspaceId: null,
           ...stored(),
@@ -201,24 +208,28 @@ integration("audit export marks racing on PostgreSQL", () => {
       ...stored(),
       rows: bundle.rows,
     } as const;
+    const at = new Date().toISOString();
+    const text = JSON.stringify({
+      object_key: confirmed.objectKey,
+      version_id: confirmed.versionId,
+      sha256: confirmed.sha256,
+      table: confirmed.table,
+      workspace_id: null,
+      first_at: at,
+      last_at: at,
+      rows: bundle.rows.map(({ id: row, version }) => ({ id: row, version })),
+    });
     const first = await open((client) =>
       client
-        .query(
-          "SELECT audit_export_confirm($1, $2, $3, 'authz_decisions', NULL, now(), now(), $4::jsonb)",
-          [
-            confirmed.objectKey,
-            confirmed.versionId,
-            confirmed.sha256,
-            JSON.stringify(
-              bundle.rows.map(({ id: row, version }) => ({ id: row, version })),
-            ),
-          ],
-        )
+        .query("SELECT audit_export_confirm($1, $2)", [
+          text,
+          auditExportProof(KEY, "confirm", text),
+        ])
         .then(),
     );
-    let second: Promise<number | null>;
+    let second: ReturnType<typeof confirmAuditExportBundle>;
     try {
-      second = confirmAuditExportBundle(db, confirmed);
+      second = confirmAuditExportBundle(db, KEY, confirmed);
       await waitForLockWaiters(1);
     } finally {
       await first.end("COMMIT");

@@ -101,6 +101,7 @@ const REFUSABLE_CAPABILITIES = [
   "renamed_extension_plugins",
   "werft_mcp",
   "session_allow_check",
+  "session_allow_rules",
   "classifier_approval",
   "grant_policy",
   "classifier_park",
