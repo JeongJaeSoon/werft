@@ -238,7 +238,7 @@ beforeAll(async () => {
       );
     },
   });
-});
+}, 60_000);
 
 afterAll(async () => {
   await client.close();
@@ -268,7 +268,8 @@ describe("an agent the caller may not see", () => {
       expect(hidden.status, route).toBe(answer === "404" ? 404 : 403);
       expect(seen.status, route).toBe(403);
     }
-  });
+    // Three requests a route: past the default 5 s on a loaded machine.
+  }, 60_000);
 
   test("a stopped channel of it is turned on by no one who sees neither, as if it were not there", async () => {
     let reached = 0;
