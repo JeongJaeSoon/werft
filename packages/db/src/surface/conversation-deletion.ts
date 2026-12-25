@@ -1,14 +1,7 @@
 import { randomUUID } from "node:crypto";
-import {
-  CONVERSATION_DELETE_AFTER_DAYS,
-  type ConversationDeleteReason,
-} from "@werft-ai/contracts";
-import {
-  type ConversationWithdrawalRecord,
-  type DeletionRecords,
-  type HiddenChange,
-  type HidingAct,
-  receiptActorOf,
+import type {
+  ConversationWithdrawalRecord,
+  DeletionRecords,
 } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import { transactionWithBindingRetry } from "../control-shared.ts";
@@ -28,7 +21,6 @@ import {
 import type { Database } from "../queries.ts";
 import {
   closeToPurge,
-  insertPrincipalReceipt,
   insertSystemReceipt,
   lockSessionForControl,
 } from "../sessions/index.ts";
@@ -47,13 +39,12 @@ import {
   lookAroundProposalKey,
 } from "./look-around-posts.ts";
 
-// Deleting a hidden conversation for good: booked, carried out days later by
-// the reconciler, and carried out again in a database restored from a backup.
-// Its row stays, so the thread it was in stays closed. Memory files and what
-// is in Slack are not reached.
+// Deleting a hidden conversation for good: carried out by the reconciler days
+// after it was booked, and again in a database restored from a backup. Its
+// row stays, so the thread it was in stays closed. Memory files and what is
+// in Slack are not reached.
 
 const DELETIONS_PER_RUN = 20;
-const DAY_MS = 24 * 60 * 60_000;
 
 export type ConversationDeletionRun = {
   /** Conversations with nothing left to delete. */
@@ -62,51 +53,6 @@ export type ConversationDeletionRun = {
   waiting: number;
   failed: number;
 };
-
-/**
- * Books the deletion of a hidden conversation, in the transaction that proved
- * who asks: the caller has checked that it is the primary owner, just now.
- */
-export async function scheduleConversationDeletion(
-  tx: Database,
-  act: Omit<HidingAct, "viewer" | "all"> & {
-    hiddenId: string;
-    reason: ConversationDeleteReason;
-  },
-): Promise<HiddenChange> {
-  const { workspaceId, hiddenId, userId, reason } = act;
-  const row = await lockedHidden(tx, workspaceId, hiddenId);
-  if (row === null) return { outcome: "not_found" };
-  if (row.state !== "hidden") {
-    return { outcome: "wrong_state", state: row.state };
-  }
-  const now = await dbNow(tx);
-  const after = new Date(
-    now.getTime() + CONVERSATION_DELETE_AFTER_DAYS * DAY_MS,
-  );
-  await setHiddenDeletion(tx, hiddenId, {
-    state: "delete_scheduled",
-    reason,
-    userId,
-    after,
-  });
-  await insertPrincipalReceipt(tx, act.principal, {
-    id: act.receiptId,
-    ownerId: workspaceId,
-    actor: receiptActorOf(act.principal),
-    operation: "schedule_conversation_deletion",
-    targetRef: { session_id: row.session_id, turn_id: null, request_id: null },
-    status: "succeeded",
-    result: {
-      hidden_id: hiddenId,
-      topic_id: row.topic_id,
-      reason,
-      scheduled_at: now.toISOString(),
-      delete_after: after.toISOString(),
-    },
-  });
-  return { outcome: "done" };
-}
 
 /**
  * What the installation holds of the conversation outside its sessions. A

@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { newSessionShareScopeSchema } from "../api/session.ts";
+import { CONVERSATION_DELETE_REASON_VALUES } from "../domain/hidden-conversations.ts";
 import {
   receiptIdSchema,
   timestampSchema,
@@ -181,6 +182,14 @@ export const reauthActionSchema = z.discriminatedUnion("kind", [
       kind: z.literal("transfer_primary_owner"),
       /** Who becomes the primary owner. */
       user_id: userIdSchema,
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("delete_conversation"),
+      /** The hidden conversation whose deletion is booked. */
+      hidden_id: z.uuid(),
+      reason: z.enum(CONVERSATION_DELETE_REASON_VALUES),
     })
     .strict(),
 ]);
@@ -497,6 +506,12 @@ export const issuePasswordResetRequestSchema = z
 /** Proved again, as a password reset link is: a session alone moves nothing. */
 export const transferPrimaryOwnerRequestSchema =
   issuePasswordResetRequestSchema.extend({ user_id: userIdSchema });
+export const conversationDeletionParamsSchema = z.object({ id: z.uuid() });
+/** The same proof, for what cannot be undone once its days are over. */
+export const scheduleConversationDeletionRequestSchema =
+  issuePasswordResetRequestSchema.extend({
+    reason: z.enum(CONVERSATION_DELETE_REASON_VALUES),
+  });
 export const issuePasswordResetResponseSchema = z
   .object({
     user_id: userIdSchema,

@@ -70,6 +70,7 @@ export {
   lockActorAccount,
   lockedRole,
   lockPeople,
+  lockPrimaryOwner,
 } from "./people-locks.ts";
 export {
   lockWritePermission,
@@ -77,6 +78,7 @@ export {
   readPermissionSources,
 } from "./permission-store.ts";
 export { callerKindOf, userKindNow } from "./person-kind.ts";
+export { reauthRefusal } from "./reauth.ts";
 export {
   keyReaches,
   lockAgentUsage,

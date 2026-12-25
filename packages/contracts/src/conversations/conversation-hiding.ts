@@ -1,5 +1,11 @@
 import { z } from "zod";
 import { sessionStatusSchema } from "../api/session.ts";
+import {
+  CONVERSATION_DELETE_REASON_VALUES,
+  CONVERSATION_HIDE_REASON_VALUES,
+  HIDDEN_CONVERSATION_REASON_VALUES,
+  HIDDEN_CONVERSATION_STATE_VALUES,
+} from "../domain/hidden-conversations.ts";
 import { HIDDEN_SESSION_RELATION_VALUES } from "../domain/hidden-sessions.ts";
 import {
   agentIdSchema,
@@ -10,12 +16,6 @@ import {
   timestampSchema,
   userIdSchema,
 } from "../shared/index.ts";
-import {
-  CONVERSATION_DELETE_REASON_VALUES,
-  CONVERSATION_HIDE_REASON_VALUES,
-  HIDDEN_CONVERSATION_REASON_VALUES,
-  HIDDEN_CONVERSATION_STATE_VALUES,
-} from "./hidden-conversations.ts";
 
 // Hiding a conversation, asking for it, and the list of the hidden ones.
 // Ids, times and chosen reasons; a title only for who may see it.

@@ -7,6 +7,10 @@ import type {
   SessionStatus,
 } from "@werft-ai/contracts";
 import type { Principal } from "../../access-control/index.ts";
+import type {
+  ReauthProof,
+  ReauthRefusal,
+} from "../../access-control/ports/reauth-proof.ts";
 import type { SessionViewer } from "../../sessions/ports/session-share-store.ts";
 
 /** How a conversation to hide is named: whole, but for a session's prefix. */
@@ -152,6 +156,18 @@ export interface ConversationHidingStore {
       ),
   ): Promise<HideResult>;
   restore(input: HidingAct & { hiddenId: string }): Promise<HiddenChange>;
+  /**
+   * Books the deletion of a hidden conversation, days from now, for the
+   * primary owner who just proved who they are. `primary_owner_only` when
+   * the role moved since the caller checked it.
+   */
+  scheduleDeletion(
+    input: Omit<HidingAct, "viewer" | "all"> & {
+      hiddenId: string;
+      reason: ConversationDeleteReason;
+      proof: ReauthProof;
+    },
+  ): Promise<HiddenChange | { outcome: "unproven"; refusal: ReauthRefusal }>;
   /**
    * Calls off a booked deletion whose days are not over; the conversation
    * stays hidden. For the primary owner, as the caller has checked.

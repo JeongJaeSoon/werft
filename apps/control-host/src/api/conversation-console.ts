@@ -1,7 +1,6 @@
 import {
   createDatabaseAgentAuthority,
   createPostgresConversationCalls,
-  createPostgresConversationHiding,
   createPostgresConversationInputStore,
   createPostgresConversationStore,
   createPostgresConversationTurnListStore,
@@ -16,17 +15,16 @@ import {
   type AgentStore,
   type AuditThreadReader,
   type AuthorizationPolicy,
+  type ConversationHidingService,
   type ConversationThreadReader,
   createAuditThreadPostTexts,
   createConversationCalls,
   createConversationFollowUpService,
-  createConversationHidingService,
   createConversationTurnListService,
   createDirectMessageReadService,
   createDirectMessageWriteService,
   createThreadPostTexts,
   createWatchService,
-  type DeletionRecords,
   type SessionCatalog,
   type StoppedWaitService,
   type ThreadPostTexts,
@@ -72,7 +70,7 @@ export function conversationConsoleRoutes(deps: {
   catalog: Pick<SessionCatalog, "connections">;
   postTexts: ConsolePostTexts;
   stoppedWaits: StoppedWaitService;
-  deletionRecords: DeletionRecords;
+  hiding: ConversationHidingService;
 }): (router: ApiRouter) => void {
   const { db, authorization, agents, catalog, stoppedWaits } = deps;
   const { postTexts, auditPostTexts } = deps.postTexts;
@@ -87,10 +85,6 @@ export function conversationConsoleRoutes(deps: {
     authorization,
     agents,
     store: createPostgresFollowUpStore(db),
-  });
-  const hiding = createConversationHidingService({
-    authorization,
-    store: createPostgresConversationHiding(db, deps.deletionRecords),
   });
   const watches = createWatchService({
     authorization,
@@ -132,7 +126,7 @@ export function conversationConsoleRoutes(deps: {
   return (router) => {
     registerConversationTurnRoutes(router, turnList);
     registerConversationFollowUpRoutes(router, followUps);
-    registerConversationHidingRoutes(router, hiding);
+    registerConversationHidingRoutes(router, deps.hiding);
     registerWatchRoutes(router, watches, stoppedWaits);
     registerDirectMessageRoutes(router, directMessages);
     registerDirectMessageWriteRoutes(router, directMessageWrites);

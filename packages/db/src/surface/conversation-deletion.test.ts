@@ -28,10 +28,7 @@ import {
   hidingWorld,
 } from "../testing/hiding.ts";
 import { idOf } from "../testing/people.ts";
-import {
-  createPostgresConversationDeletion,
-  scheduleConversationDeletion,
-} from "./conversation-deletion.ts";
+import { createPostgresConversationDeletion } from "./conversation-deletion.ts";
 import { createPostgresConversationHiding } from "./conversation-hiding.ts";
 
 const DAY = 24 * 60 * 60_000;
@@ -74,14 +71,19 @@ async function hidden(id: string, records?: Records) {
   return done.hiddenId;
 }
 
-const book = (hiddenId: string) =>
-  db.transaction((tx) =>
-    scheduleConversationDeletion(tx, {
-      ...actIn(world, world.primaryOwner),
-      hiddenId,
-      reason: "personal_data",
-    }),
+/** Booked by a person who just gave the password their account has. */
+async function book(hiddenId: string, by = world.primaryOwner) {
+  const [user] = rowsOf<{ hash: string }>(
+    await db.execute(sql`
+      SELECT password_hash AS hash FROM users WHERE id = ${idOf(by)}::uuid`),
   );
+  return hidingOf().scheduleDeletion({
+    ...actIn(world, by),
+    hiddenId,
+    reason: "personal_data",
+    proof: { kind: "password", passwordHash: user?.hash ?? "" },
+  });
+}
 
 const inDays = (days: number) => new Date(Date.now() + days * DAY);
 
@@ -248,6 +250,23 @@ describe("a deletion carried out", () => {
       { kind: "conversation_deleted", hidden_id: id },
     ]);
   });
+});
+
+test("[보안] a deletion is booked for the primary owner of that moment alone, with the password their account has then", async () => {
+  const mine = await hidingThread(db, world, thread());
+  const id = await hidden(mine.sessionId);
+  expect(await book(id, world.admin)).toEqual({
+    outcome: "primary_owner_only",
+  });
+  expect(
+    await hidingOf().scheduleDeletion({
+      ...actIn(world, world.primaryOwner),
+      hiddenId: id,
+      reason: "personal_data",
+      proof: { kind: "password", passwordHash: "one changed since" },
+    }),
+  ).toEqual({ outcome: "unproven", refusal: "sender_changed" });
+  expect(await stateOf(id)).toBe("hidden");
 });
 
 describe("calling a deletion off", () => {

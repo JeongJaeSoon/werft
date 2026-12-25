@@ -1,4 +1,5 @@
 import type {
+  ConversationDeleteReason,
   ConversationHidingResponse,
   HiddenConversationView,
   HideConversationRequest,
@@ -18,6 +19,10 @@ import {
   SessionServiceError,
   wouldAllow,
 } from "../access-control/index.ts";
+import type {
+  ReauthProof,
+  ReauthRefusal,
+} from "../access-control/ports/reauth-proof.ts";
 import { viewerFor } from "../sessions/index.ts";
 import type {
   ConversationHidingStore,
@@ -119,7 +124,7 @@ function settled(change: HiddenChange): void {
     case "primary_owner_only":
       throw new SessionServiceError(
         "FORBIDDEN",
-        "Only the primary owner restores a conversation you may not see",
+        "Only the primary owner does this",
         undefined,
         { reason_code: "primary_owner_only" },
       );
@@ -245,6 +250,33 @@ export function createConversationHidingService(deps: {
 
     async restore(caller: Caller, hiddenId: string): Promise<void> {
       settled(await store.restore({ ...(await act(caller)), hiddenId }));
+    },
+
+    /**
+     * Books the deletion for the primary owner, who the caller has checked
+     * may do it and just proved who they are; answers why the proof no
+     * longer holds, null once it is booked.
+     */
+    async scheduleDeletion(
+      caller: Caller,
+      input: {
+        hiddenId: string;
+        reason: ConversationDeleteReason;
+        proof: ReauthProof;
+      },
+    ): Promise<ReauthRefusal | null> {
+      const userId = caller.actor?.userId;
+      if (!userId) throw NOT_FOUND();
+      const change = await store.scheduleDeletion({
+        workspaceId: caller.ownerId,
+        userId,
+        principal: caller,
+        receiptId: newId(),
+        ...input,
+      });
+      if (change.outcome === "unproven") return change.refusal;
+      settled(change);
+      return null;
     },
 
     async cancelDeletion(caller: Caller, hiddenId: string): Promise<void> {

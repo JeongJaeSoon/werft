@@ -19,6 +19,7 @@ import {
   createPostgresCatalogRepositoryStore,
   createPostgresCommitAttributionLedger,
   createPostgresConversationCalls,
+  createPostgresConversationHiding,
   createPostgresConversationReadToolStore,
   createPostgresConversationTurnQueue,
   createPostgresExtensionBundleStore,
@@ -119,6 +120,7 @@ import {
   createAgentUsageService,
   createApiKeyService,
   createCatalogRegistry,
+  createConversationHidingService,
   createConversationRuntimeTurns,
   createDecisionsClient,
   createExtensionBundleService,
@@ -829,6 +831,10 @@ const slackJudgments = createJudgmentReviewService({
   authorization,
   store: createPostgresJudgmentReviewStore(db),
 });
+const hiding = createConversationHidingService({
+  authorization,
+  store: createPostgresConversationHiding(db, deletionRecords),
+});
 const conversationConsole = conversationConsoleRoutes({
   db,
   secretKey,
@@ -837,7 +843,7 @@ const conversationConsole = conversationConsoleRoutes({
   catalog,
   postTexts: slackPostTexts,
   stoppedWaits,
-  deletionRecords,
+  hiding,
 });
 const agentSettings = agentSettingRoutes({
   db,
@@ -2120,6 +2126,7 @@ const auth = {
   profiles,
   syncPhoto: createGooglePhotoSync({ profiles, logger, ...outbound.oidc }),
   identity,
+  scheduleDeletion: hiding.scheduleDeletion,
   permissionReader: access.permissionReader,
   authorization,
   providers: providerLogin,

@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
+  CONVERSATION_DELETE_AFTER_DAYS,
   type ConversationDeleteReason,
   type HiddenConversationReason,
   type HiddenConversationState,
@@ -24,7 +25,12 @@ import {
   receiptActorOf,
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
-import { sessionVisibleTo } from "../access-control/index.ts";
+import {
+  lockPeople,
+  lockPrimaryOwner,
+  reauthRefusal,
+  sessionVisibleTo,
+} from "../access-control/index.ts";
 import { transactionWithBindingRetry } from "../control-shared.ts";
 import {
   cancelFollowUpsOfTopics,
@@ -33,6 +39,7 @@ import {
   insertHiddenConversation,
   insertHideRequest,
   lockThreadHiding,
+  setHiddenDeletion,
   settleHideRequests,
   stopTopicConversationTurns,
 } from "../conversations/index.ts";
@@ -79,6 +86,7 @@ import {
 const HIDE = "hide_conversation";
 const RESTORE = "restore_conversation";
 const REFUSE = "refuse_hide_request";
+const DAY_MS = 24 * 60 * 60_000;
 
 export type HiddenRow = {
   id: string;
@@ -551,6 +559,53 @@ export function createPostgresConversationHiding(
       );
       keep(record);
       return change;
+    },
+
+    scheduleDeletion(act) {
+      const { workspaceId, hiddenId, userId, reason } = act;
+      return db.transaction(async (tx) => {
+        await lockPeople(tx, workspaceId, [userId]);
+        if (!(await lockPrimaryOwner(tx, workspaceId, userId))) {
+          return { outcome: "primary_owner_only" };
+        }
+        const refusal = await reauthRefusal(tx, userId, act.proof);
+        if (refusal !== null) return { outcome: "unproven", refusal };
+        const row = await lockedHidden(tx, workspaceId, hiddenId);
+        if (row === null) return { outcome: "not_found" };
+        if (row.state !== "hidden") {
+          return { outcome: "wrong_state", state: row.state };
+        }
+        const now = await dbNow(tx);
+        const after = new Date(
+          now.getTime() + CONVERSATION_DELETE_AFTER_DAYS * DAY_MS,
+        );
+        await setHiddenDeletion(tx, hiddenId, {
+          state: "delete_scheduled",
+          reason,
+          userId,
+          after,
+        });
+        await insertPrincipalReceipt(tx, act.principal, {
+          id: act.receiptId,
+          ownerId: workspaceId,
+          actor: receiptActorOf(act.principal),
+          operation: "schedule_conversation_deletion",
+          targetRef: {
+            session_id: row.session_id,
+            turn_id: null,
+            request_id: null,
+          },
+          status: "succeeded",
+          result: {
+            hidden_id: hiddenId,
+            topic_id: row.topic_id,
+            reason,
+            scheduled_at: now.toISOString(),
+            delete_after: after.toISOString(),
+          },
+        });
+        return { outcome: "done" };
+      });
     },
 
     cancelDeletion({ workspaceId, hiddenId, principal, receiptId }) {

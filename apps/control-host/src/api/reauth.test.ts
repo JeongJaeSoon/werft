@@ -14,6 +14,7 @@ import {
   CSRF_HEADER_VALUE,
   LOGIN_FLOW_COOKIE_NAME,
   LOGIN_FLOW_TTL_MINUTES,
+  parseSessionId,
   providerLoginCallbackResponseSchema,
   startProviderLoginResponseSchema,
   WEB_SESSION_COOKIE_NAME,
@@ -23,6 +24,7 @@ import * as schema from "@werft-ai/db";
 import { seedLoginProvider } from "@werft-ai/db/testing/login-provider";
 import {
   createAuthorizationPolicy,
+  createConversationHidingService,
   derivedSecretKey,
   SecretKey,
 } from "@werft-ai/platform";
@@ -195,13 +197,18 @@ beforeAll(async () => {
   client = await migratedPGlite();
   db = drizzle(client, { schema }) as unknown as Database;
   const identity = new schema.DatabaseIdentityStore(db);
+  const authorization = createAuthorizationPolicy({
+    identity: schema.createDatabaseIdentityReader(db),
+  });
   const auth = {
     identity,
+    scheduleDeletion: createConversationHidingService({
+      authorization,
+      store: schema.createPostgresConversationHiding(db, "disabled"),
+    }).scheduleDeletion,
     passwords: new PasswordChecks(),
     loginMethods: schema.createPostgresLoginMethodStore(db),
-    authorization: createAuthorizationPolicy({
-      identity: schema.createDatabaseIdentityReader(db),
-    }),
+    authorization,
     providers: createProviderLogin({
       providers: schema.createPostgresLoginProviderStore(db, KEY),
       // On loopback, so the stand-in providers' plain http is allowed.
@@ -600,5 +607,122 @@ describe("handing the role on after signing in again", () => {
       code: "REVISION_CONFLICT",
       reason: "not_eligible",
     });
+  });
+});
+
+describe("deleting a hidden conversation after signing in again", () => {
+  const hidden = async () => {
+    const id = randomUUID();
+    await db.insert(schema.hiddenConversations).values({
+      id,
+      workspaceId,
+      sessionId: parseSessionId(randomUUID()),
+      state: "hidden",
+      reason: "sensitive",
+      hiderSaw: true,
+      hiddenAt: new Date(),
+    });
+    return id;
+  };
+  const booked = async (id: string) =>
+    (
+      await db
+        .select({
+          state: schema.hiddenConversations.state,
+          reason: schema.hiddenConversations.deleteReason,
+          by: schema.hiddenConversations.deleteByUserId,
+        })
+        .from(schema.hiddenConversations)
+        .where(eq(schema.hiddenConversations.id, id))
+    )[0];
+  const UNBOOKED = { state: "hidden", reason: null, by: null } as const;
+  const action = (id: string) => ({
+    action: { kind: "delete_conversation", hidden_id: id, reason: "secret" },
+  });
+  const begin = (id: string, session = sam.session) =>
+    request("POST", START, { body: action(id), cookies: [session] });
+  const byPassword = (id: string, current_password: string, who = pat) =>
+    request("POST", `/v1/admin/hidden-conversations/${id}/deletion`, {
+      body: { reason: "secret", current_password },
+      cookies: [who.session],
+    });
+
+  test("a password books it, and a wrong one, another admin's or a second one does not", async () => {
+    await nameOwner(PAT);
+    const id = await hidden();
+    expect((await byPassword(id, made())).status).toBe(403);
+    expect((await byPassword(id, made(), sam)).status).toBe(403);
+    expect(await booked(id)).toEqual(UNBOOKED);
+    expect((await byPassword(randomUUID(), PAT_WORD)).status).toBe(404);
+    expect((await byPassword(id, PAT_WORD)).status).toBe(204);
+    expect(await booked(id)).toEqual({
+      state: "delete_scheduled",
+      reason: "secret",
+      by: pat.id,
+    });
+    expect(await refusalOf(await byPassword(id, PAT_WORD))).toEqual({
+      status: 409,
+      code: "REQUEST_STALE",
+      reason: "wrong_state",
+    });
+    expect((await byPassword(randomUUID(), PAT_WORD)).status).toBe(404);
+    expect((await byPassword(id, "")).status).toBe(400);
+    expect((await byPassword(id, "x".repeat(65 * 1024))).status).toBe(413);
+    // Who has a password does not go round it by a provider.
+    expect(await refusalOf(await begin(await hidden(), pat.session))).toEqual({
+      status: 409,
+      code: "REVISION_CONFLICT",
+      reason: "password_required",
+    });
+  });
+
+  test("without a password a fresh sign-in at the provider books it, and nothing else does", async () => {
+    const id = await hidden();
+    for (const [claims, reason] of [
+      [SAM_AT_A, "login_time_missing"],
+      [{ ...SAM_AT_A, auth_time: nowSeconds() - 90 }, "login_time_stale"],
+      [{ ...samAt("alex-at-a"), auth_time: nowSeconds() }, "other_account"],
+    ] as const) {
+      const finish = await answered(await begin(id), a, claims);
+      expect(await refusalOf(await finish([sam.session]))).toMatchObject({
+        status: 403,
+        reason,
+      });
+    }
+    expect(await booked(id)).toEqual(UNBOOKED);
+
+    const fresh = { ...SAM_AT_A, auth_time: nowSeconds() };
+    const response = await (await answered(await begin(id), a, fresh))([
+      sam.session,
+    ]);
+    expect([response.status, await response.json()]).toEqual([
+      200,
+      { outcome: "reauthenticated", ...action(id) },
+    ]);
+    expect(await booked(id)).toMatchObject({
+      state: "delete_scheduled",
+      by: sam.id,
+    });
+  });
+
+  test("the primary owner's alone: a role that moved while they signed in books nothing", async () => {
+    const id = await hidden();
+    const finish = await answered(await begin(id), a, {
+      ...SAM_AT_A,
+      auth_time: nowSeconds(),
+    });
+    await nameOwner(PAT);
+    expect((await finish([sam.session])).status).toBe(403);
+    expect((await begin(id)).status).toBe(403);
+    expect(await booked(id)).toEqual(UNBOOKED);
+  });
+
+  // Last here: it leaves Pat's failure window full.
+  test("wrong passwords count against the login failure window", async () => {
+    await nameOwner(PAT);
+    const id = await hidden();
+    for (let i = 0; i < 5; i += 1) await byPassword(id, made());
+    expect((await byPassword(id, PAT_WORD)).status).toBe(429);
+    expect(await booked(id)).toEqual(UNBOOKED);
   });
 });

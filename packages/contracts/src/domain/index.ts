@@ -3,6 +3,7 @@ export * from "./channel-read-calls.ts";
 export * from "./channel-reads.ts";
 export * from "./conversation.ts";
 export * from "./cost.ts";
+export * from "./hidden-conversations.ts";
 export * from "./hidden-sessions.ts";
 export * from "./input-origin.ts";
 export * from "./memory.ts";

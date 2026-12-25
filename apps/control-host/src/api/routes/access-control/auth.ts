@@ -5,6 +5,7 @@ import {
   bootstrapRequestSchema,
   bootstrapResponseSchema,
   clampDisplayName,
+  conversationDeletionParamsSchema,
   issuePasswordResetRequestSchema,
   issuePasswordResetResponseSchema,
   LOGIN_FLOW_COOKIE_NAME,
@@ -25,6 +26,7 @@ import {
   providerLoginCallbackRequestSchema,
   providerLoginCallbackResponseSchema,
   type ReauthAction,
+  scheduleConversationDeletionRequestSchema,
   scopesForRole,
   setupLinkCheckRequestSchema,
   startProviderInviteRequestSchema,
@@ -108,12 +110,15 @@ import {
   registerReauthRoute,
   requireReauthActionPermitted,
   runReauthAction,
+  type ScheduleDeletion,
 } from "./reauth.ts";
 import { registerViewMarkRoutes } from "./view-marks.ts";
 
 export interface AuthRouteDeps {
   permissionReader?: PermissionReader;
   identity: IdentityStore;
+  /** Absent: no conversation is deleted here. */
+  scheduleDeletion?: ScheduleDeletion;
   /** The same instance as invite acceptance's: one window for every account. */
   passwords: PasswordChecks;
   logger?: StructuredLogger;
@@ -256,7 +261,7 @@ async function reauthenticate(
   deps: {
     passwords: PasswordChecks;
     identity: IdentityStore;
-    logger: StructuredLogger | undefined;
+    logger?: StructuredLogger | undefined;
   },
   who: { userId: string; email: string },
   password: string,
@@ -852,17 +857,19 @@ export function registerPublicAuthRoutes(
   ) => {
     const { identity, action } = answer;
     const requestId = context.get("requestId");
+    const caller = callerOf(session, requestId);
     // Asked again: the power may have gone while they signed in.
     await storageMapped(() =>
       requireReauthActionPermitted(
         deps.authorization,
-        callerOf(session, requestId),
+        caller,
         session.workspaceId,
         action,
       ),
     );
     await runReauthAction(deps, {
       who: session,
+      caller,
       action,
       proof: {
         kind: "provider",
@@ -1210,7 +1217,45 @@ export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
     );
     await runReauthAction(deps, {
       who: { userId: principal.id, workspaceId: params.id },
+      caller: context.get("caller"),
       action: { kind: "transfer_primary_owner", user_id: body.user_id },
+      proof: { kind: "password", passwordHash },
+      requestId: context.get("requestId"),
+    });
+    return context.body(null, 204);
+  });
+
+  apiRoute(router, "scheduleConversationDeletion", async (context) => {
+    const session = ownSession(context);
+    const caller = context.get("caller");
+    const { id } = requireParams(context, conversationDeletionParamsSchema);
+    const { reason, current_password } = await parseJsonBody(
+      context,
+      scheduleConversationDeletionRequestSchema,
+    );
+    const action = {
+      kind: "delete_conversation",
+      hidden_id: id,
+      reason,
+    } as const;
+    await storageMapped(() =>
+      requireReauthActionPermitted(
+        deps.authorization,
+        caller,
+        session.workspaceId,
+        action,
+      ),
+    );
+    const passwordHash = await reauthenticate(
+      deps,
+      session,
+      current_password,
+      deps.passwords.clientOf(context),
+    );
+    await runReauthAction(deps, {
+      who: session,
+      caller,
+      action,
       proof: { kind: "password", passwordHash },
       requestId: context.get("requestId"),
     });

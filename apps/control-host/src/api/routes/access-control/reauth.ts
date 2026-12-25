@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
+  type ConversationDeleteReason,
   REAUTH_REASONS,
   type ReauthAction,
   startProviderLoginResponseSchema,
@@ -11,6 +12,7 @@ import {
   type Caller,
   type IdentityStore,
   type LoginMethodStore,
+  NOT_FOUND,
   type ReauthProof,
   type ReauthRefusal,
   type ResolvedWebSession,
@@ -32,8 +34,22 @@ import {
   setLoginFlowCookie,
 } from "./provider-flow.ts";
 
+/**
+ * Books a hidden conversation's deletion in the transaction that reads the
+ * proof again; answers why it no longer holds.
+ */
+export type ScheduleDeletion = (
+  caller: Caller,
+  input: {
+    hiddenId: string;
+    reason: ConversationDeleteReason;
+    proof: ReauthProof;
+  },
+) => Promise<ReauthRefusal | null>;
+
 interface ReauthDeps {
   identity: Pick<IdentityStore, "transferPrimaryOwner">;
+  scheduleDeletion?: ScheduleDeletion;
   authorization?: AuthorizationPolicy;
   loginMethods?: Pick<LoginMethodStore, "reauthMethod">;
   providers?: Pick<ProviderLogin, "startReauth">;
@@ -59,14 +75,27 @@ export async function requireReauthActionPermitted(
         kind: "workspace",
         id: workspaceId,
       });
+      return;
+    case "delete_conversation":
+      if (!authorization) {
+        throw new SessionServiceError(
+          "FORBIDDEN",
+          "A conversation is deleted from the primary owner's session",
+        );
+      }
+      await requirePermitted(authorization, caller, "conversation.delete", {
+        kind: "workspace",
+        id: workspaceId,
+      });
   }
 }
 
 /** Does what the person proved themselves for; throws when it is not done. */
 export async function runReauthAction(
-  deps: Pick<ReauthDeps, "identity" | "logger">,
+  deps: Pick<ReauthDeps, "identity" | "scheduleDeletion" | "logger">,
   input: {
     who: { userId: string; workspaceId: string };
+    caller: Caller;
     action: ReauthAction;
     proof: ReauthProof;
     requestId: string;
@@ -110,6 +139,19 @@ export async function runReauthAction(
         user_id: action.user_id,
         previous_user_id: who.userId,
       });
+      return;
+    }
+    case "delete_conversation": {
+      const { scheduleDeletion } = deps;
+      if (!scheduleDeletion) throw NOT_FOUND();
+      const refusal = await storageMapped(() =>
+        scheduleDeletion(input.caller, {
+          hiddenId: action.hidden_id,
+          reason: action.reason,
+          proof,
+        }),
+      );
+      if (refusal !== null) throw reauthRefused(refusal);
     }
   }
 }
