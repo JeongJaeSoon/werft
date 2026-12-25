@@ -274,6 +274,11 @@ describe("settings files", () => {
       );
     expect(weaker(held, [...written, ...completed])).toEqual([]);
     expect(weaker(givenUp, completed)).toEqual([]);
+    // On an option a reader takes, no name is given up.
+    const onOption = WORKSPACE_POLICY.secretRead.readers.flatMap((reader) =>
+      givenUp.map((name) => `${reader} x -nf${name}`),
+    );
+    expect(onOption.filter((line) => !wide(line) || !kept(line))).toEqual([]);
     expect(weaker(givenUp, written)).toHaveLength(
       commands.length * givenUp.length * written.length,
     );
