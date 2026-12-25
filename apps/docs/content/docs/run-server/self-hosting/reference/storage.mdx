@@ -129,7 +129,7 @@ Werft는 API key로 부르는 삭제 API를 제공하지 않는다. 세션과 �
 설치 설정 `session_cleanup_after_days`(기본 `0` 꺼짐, `30`–`3650`일)를 켜면 reconciler가 미사용 만료 `7`일 전 스레드·콘솔에 알린 뒤 만료 시 숨김 표시하고, `7`일 복구 유예 후 열린 세션을 닫아 purge job이 완전 삭제한다. 알림 후 스레드 활동이 있거나 대기·실행 중인 세션은 제외된다. 에이전트가 건 기다리기가 끝나지 않은 세션은 그 기다리기가 끝나거나 기한이 될 때까지 알리지도 숨기지도 않는다.
 
 - **삭제 범위**: 세션 이벤트, checkpoint 행·객체(`sessions/<id>/`), 보관 이벤트(`session-archive/`), push 요청, `slack_outbox`. 세션·turn 행은 뼈대만 남기고, receipt·도구 호출·사용량·PR·대화 기록·메모리는 유지한다(`purge_inactive_session` receipt 기록).
-- **일정과 수동 실행**: Helm은 `sessionPurge.schedule`(기본 `0 6 * * *`), Compose는 `maintenance`가 주 `1`회 실행한다. 백업과 겹치지 않게 실행한다([백업과 복원](/run-server/self-hosting/backup-and-restore#kubernetes-설치)).
+- **일정과 수동 실행**: Helm은 `sessionPurge.schedule`(기본 `0 6 * * *`), Compose는 `maintenance`가 하루 `1`회(UTC 자정) 실행한다. 백업과 겹치지 않게 실행한다([백업과 복원](/run-server/self-hosting/backup-and-restore#kubernetes-설치)).
 
 ```bash
 docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/session-purge.ts
@@ -155,7 +155,7 @@ purge job은 세션마다 내용을 지우기 전에 [지운 기록](/run-server
 ### 삭제하면
 
 - 프라이머리 오너만 숨긴 대화를 콘솔에서 삭제한다. 이유를 고르고 지금 비밀번호나 다시 로그인으로 본인임을 확인하면 `7`일 뒤로 예약된다. 그 전에는 취소할 수 있고, 취소하면 숨긴 채로 남는다.
-- 기한이 지나면 reconciler가 대화의 턴과 입력, 판단·관여 기록, 채널 요약의 줄, 제안, 게시한 글의 본문을 지우고, 세션의 내용과 파일은 [purge job](#안-쓰는-세션-정리)이 지운다. 시작한 뒤에는 되돌릴 수 없다.
+- 기한이 지나면 reconciler가 대화의 턴과 입력, 판단·관여 기록, 채널 요약의 줄, 제안, 게시한 글의 본문을 지우고, 세션의 내용과 파일은 하루 한 번 도는 [purge job](#안-쓰는-세션-정리)이 지운다. 그래서 기한부터 하루쯤 콘솔에 "삭제하는 중"으로 보인다. 시작한 뒤에는 되돌릴 수 없다.
 - 세션이 있었다는 사실, 비용, 내용 없는 감사 기록은 남는다. Slack에 올라간 글과 에이전트의 기억 파일은 삭제되지 않는다. 삭제한 스레드는 계속 닫혀 있다.
 - 지우기 전에 [지운 기록](/run-server/self-hosting/backup-and-restore#백업-뒤에-지운-내용)을 쓰고, 쓰지 못하면 다음 회차로 미룬다. 그래서 옛 백업으로 복원해도 다시 지운다. 숨긴 기록도 같은 곳에 남아, 숨기기 전 백업으로 복원하면 다시 숨긴다. 삭제 예약은 기록하지 않으므로 복원하면 숨긴 상태로 돌아간다.
 
