@@ -3921,55 +3921,7 @@
       "when": 1798191538242,
       "tag": "0734_session_found_by_search",
       "breakpoints": true
-    },
-    {
-      "idx": 735,
-      "version": "7",
-      "when": 1798205351567,
-      "tag": "0735_attached_environment",
-      "breakpoints": true
-    },
-    {
-      "idx": 736,
-      "version": "7",
-      "when": 1798205351568,
-      "tag": "0736_look_around_marks",
-      "breakpoints": true
-    },
-    {
-      "idx": 737,
-      "version": "7",
-      "when": 1798205351569,
-      "tag": "0737_warm_launches",
-      "breakpoints": true
-    },
-    {
-      "idx": 738,
-      "version": "7",
-      "when": 1798205351570,
-      "tag": "0738_flaky_unicorn",
-      "breakpoints": true
-    },
-    {
-      "idx": 739,
-      "version": "7",
-      "when": 1798205351571,
-      "tag": "0739_unsaved_leave",
-      "breakpoints": true
-    },
-    {
-      "idx": 740,
-      "version": "7",
-      "when": 1798205351572,
-      "tag": "0740_budget_limits_agent_cost",
-      "breakpoints": true
-    },
-    {
-      "idx": 741,
-      "version": "7",
-      "when": 1798205351573,
-      "tag": "0741_drop_user_variable_structure",
-      "breakpoints": true
     }
-  ]
+  ],
+  "closed": "Nothing is added here. A new migration is a file named by its time: bun run --cwd packages/db db:generate"
 }

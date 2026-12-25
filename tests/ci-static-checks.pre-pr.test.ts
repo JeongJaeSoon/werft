@@ -37,13 +37,11 @@ const MERGE_BASE = "git merge-base HEAD origin/main";
 const MERGE_TREE = "git merge-tree --write-tree HEAD origin/main";
 const DIFF = "git diff --name-only origin/main...HEAD";
 const FILES = "bun .github/scripts/integration-jobs.ts files db";
-const RESTACK = "bun run --cwd packages/db db:restack --check";
 
 describe("scripts/pre-pr.ts", () => {
-  test("runs the checks in order and skips the migration check", () => {
+  test("runs the checks in order", () => {
     const { code, commands, envs, output } = check({
       [MERGE_BASE]: { stdout: `${BASE}\n` },
-      // A database change that is not a migration.
       [DIFF]: { stdout: "packages/db/src/schema.ts\n" },
     });
 
@@ -62,20 +60,7 @@ describe("scripts/pre-pr.ts", () => {
     expect(envs["bun .github/scripts/baseline-ratchet.ts"]).toEqual({
       BASE_SHA: BASE,
     });
-    expect(output).toContain("skipped: the branch changes no migration");
     expect(output).toContain("no changed test file runs in an integration job");
-  });
-
-  test("checks the migration when the branch changes one", () => {
-    const { commands } = check({
-      // A migration comes with other files, such as the schema it was made from.
-      [DIFF]: {
-        stdout:
-          "packages/db/migrations/0700_new.sql\npackages/db/src/schema.ts\n",
-      },
-    });
-
-    expect(commands.at(-1)).toBe(RESTACK);
   });
 
   test("names the job of each changed test file", () => {
@@ -103,7 +88,7 @@ describe("scripts/pre-pr.ts", () => {
     expect(output).not.toContain("all checks passed");
   });
 
-  // Every command of a branch that changes a migration, with its step's name.
+  // Every command, with its step's name.
   test.each([
     ["git fetch --quiet origin main", "fetch origin/main"],
     ["bun scripts/changed.ts test", "changed tests"],
@@ -114,7 +99,6 @@ describe("scripts/pre-pr.ts", () => {
     [`${FILES} 1`, "integration jobs"],
     [`${FILES} 2`, "integration jobs"],
     [MERGE_TREE, "merge with origin/main"],
-    [RESTACK, "migration"],
   ])("stops when `%s` fails and names the step", (failing, step) => {
     const replies = {
       [DIFF]: { stdout: "packages/db/migrations/0700_new.sql\n" },
