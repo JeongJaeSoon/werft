@@ -424,6 +424,13 @@ function stillCut(
   };
 }
 
+const NOTHING: AgentOwnConnections = {
+  secrets: [],
+  addresses: [],
+  mcp_servers: [],
+  repositories: [],
+};
+
 type ChangeRow = typeof agentTeamChanges.$inferSelect;
 
 /** What an earlier change cut that no one went through yet, still cut. */
@@ -431,16 +438,10 @@ function leftOver(
   earlier: ChangeRow | undefined,
   own: AgentOwnConnections,
 ): AgentOwnConnections {
-  const nothing = {
-    secrets: [],
-    addresses: [],
-    mcp_servers: [],
-    repositories: [],
-  };
-  if (!earlier?.record) return nothing;
+  if (!earlier?.record) return NOTHING;
   const { repositories, ...connections } = stillCut(earlier.record.cut, own);
   return {
-    ...nothing,
+    ...NOTHING,
     ...(earlier.connectionsReviewedAt === null ? connections : {}),
     ...(earlier.repositoriesReviewedAt === null ? { repositories } : {}),
   };
@@ -576,15 +577,7 @@ async function reviewOf(
   if (!change) return null;
   const { record } = change;
   const own = await ownOf(db, parts, agent);
-  const cut = stillCut(
-    record?.cut ?? {
-      secrets: [],
-      addresses: [],
-      mcp_servers: [],
-      repositories: [],
-    },
-    own,
-  );
+  const cut = stillCut(record?.cut ?? NOTHING, own);
   const routines = await parts.routines.countStopped(db, agent.agentId);
   // A change made before any was cut left the keys of its time as they were.
   const earlierKeys = record
