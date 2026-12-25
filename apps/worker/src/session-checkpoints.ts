@@ -110,9 +110,9 @@ import {
   storeWait,
   transcriptsWith,
   versionsOf,
-  workspaceIsGone,
 } from "./restore-plan-parts.ts";
 import { StageTimer } from "./stage-timer.ts";
+import { clearStaleVolume, workspaceToRestore } from "./stale-volume.ts";
 import { withinUploadBudget } from "./upload-budget.ts";
 import {
   committedInstructionsOf,
@@ -340,39 +340,12 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
     this.#codec = options.runtime.checkpointCodec;
   }
 
-  /**
-   * The claim's `workspace_restore` when the volume holds no workspace to
-   * keep: a restarted session's checkpoint, restored without its conversation.
-   * With a workspace there, that one is kept as it is and nothing is restored,
-   * unless the claim says it is stale.
-   */
-  async workspaceRestore(
-    claim: BootstrapClaimResponse,
-  ): Promise<CheckpointRef | null> {
-    const kept = claim.restore === null ? claim.workspace_restore : undefined;
-    if (kept === undefined) return null;
-    return claim.workspace_stale === true ||
-      (await workspaceIsGone(this.#options.workspaceRoot))
-      ? kept
-      : null;
+  workspaceRestore(claim: BootstrapClaimResponse) {
+    return workspaceToRestore(claim, this.#options.workspaceRoot);
   }
 
-  async clearStale(
-    claim: BootstrapClaimResponse,
-    signal: AbortSignal,
-  ): Promise<boolean> {
-    if (
-      claim.workspace_stale !== true ||
-      claim.restore !== null ||
-      claim.workspace_restore !== undefined
-    ) {
-      return false;
-    }
-    await clearWorkspace(this.#options.workspaceRoot, signal);
-    this.#options.logger.warn("worker.workspace.stale_cleared", {
-      execution_generation: claim.execution_generation,
-    });
-    return true;
+  clearStale(claim: BootstrapClaimResponse, signal: AbortSignal) {
+    return clearStaleVolume(claim, this.#options, signal);
   }
 
   async restorePlan(

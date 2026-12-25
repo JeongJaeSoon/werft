@@ -10,6 +10,7 @@ import { and, asc, eq, isNull, type SQL, sql } from "drizzle-orm";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { executions, workerLaunches } from "../schema.ts";
+import { restartsContext } from "./context-restart.ts";
 import { launchRuntimeColumns } from "./launch-binding.ts";
 
 /** A warm launch no session was given. The one place that says so. */
@@ -62,6 +63,24 @@ export async function assignWarm(
     .update(workerLaunches)
     .set({ ...launch, createdAt: DB_NOW })
     .where(eq(workerLaunches.executionId, executionId));
+  return true;
+}
+
+/**
+ * Whether a restart was asked for since the session was given this launch,
+ * when it is a warm one: the restart keeps the session's own volume, which its
+ * worker does not have. That worker is then asked to go.
+ */
+export async function sentAwayByRestart(
+  tx: Database,
+  launch: Pick<typeof workerLaunches.$inferSelect, "executionId" | "warm">,
+  session: Parameters<typeof restartsContext>[0],
+): Promise<boolean> {
+  if (!launch.warm || !restartsContext(session)) return false;
+  await tx
+    .update(executions)
+    .set({ desiredState: "terminated" })
+    .where(eq(executions.id, launch.executionId));
   return true;
 }
 

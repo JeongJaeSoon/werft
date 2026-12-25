@@ -174,7 +174,6 @@ import {
 import {
   applyContextRestart,
   holdsWorkspaceRestore,
-  restartsContext,
   restoreUnmet,
   reusableStamp,
   workspaceRestoreOf,
@@ -284,7 +283,7 @@ import {
   turnInterruptPending,
 } from "./turn-interrupts.ts";
 import { grantMissedBy, unspentGrants } from "./unspent-grants.ts";
-import { deleteUnassignedWarm } from "./warm-launches.ts";
+import { deleteUnassignedWarm, sentAwayByRestart } from "./warm-launches.ts";
 import { builtinToolsOf } from "./web-search.ts";
 import { leavesAtBoundary } from "./worker-change.ts";
 import {
@@ -1861,17 +1860,9 @@ export function createPostgresWorkerUnitOfWork(
         // report of an attempt that lost the session, which spends its budget.
         if (
           !held ||
-          (await launchRefusal("claimLocked", held, judgedAt)) !== null
+          (await launchRefusal("claimLocked", held, judgedAt)) !== null ||
+          (await sentAwayByRestart(tx, launch, held))
         ) {
-          return { outcome: "no_session" };
-        }
-        // A restart asked for since the session was given a warm worker keeps
-        // the session's own volume, which that worker does not have.
-        if (launch.warm && restartsContext(held)) {
-          await tx
-            .update(executions)
-            .set({ desiredState: "terminated" })
-            .where(eq(executions.id, launch.executionId));
           return { outcome: "no_session" };
         }
         // The claim is a turn boundary: the worker bound below is handed the
