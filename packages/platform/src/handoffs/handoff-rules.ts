@@ -3,6 +3,7 @@ import type {
   HandoffEndReason,
   HandoffId,
   HandoffState,
+  RequesterAuth,
 } from "@werft-ai/contracts";
 import {
   plain,
@@ -59,6 +60,30 @@ export function handOffRefusal(turn: HandingTurn): HandOffRefusal | null {
   if (turn.readers !== "company") return "shared_channel";
   if (!turn.readsOpen) return "read_elsewhere";
   return null;
+}
+
+/**
+ * Whose word a turn is, by the requester it is stored with. A person is one
+ * signed in on the web or known by their Slack account: a key of theirs may
+ * be a script's. What came back from other agents names them in `via`.
+ */
+export function turnBegunBy(requester: {
+  kind: string | null;
+  auth: RequesterAuth | null;
+}): Pick<HandingTurn, "begunByPerson" | "wokenBy"> {
+  const { kind, auth } = requester;
+  if (auth !== null && "root" in auth) {
+    return {
+      begunByPerson: auth.root?.requester_kind === "user",
+      wokenBy: "other",
+    };
+  }
+  const signedIn =
+    auth?.method === "web_session" || auth?.method === "slack_link";
+  return {
+    begunByPerson: kind === "user" && signedIn,
+    wokenBy: (auth?.via?.length ?? 0) > 0 ? "handoff" : "person",
+  };
 }
 
 /** One handoff of those a turn made, as what came back is judged. */

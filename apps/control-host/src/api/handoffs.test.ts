@@ -17,12 +17,10 @@ import {
 import * as schema from "@werft-ai/db";
 import {
   agents,
-  agentUsage,
   type Database,
   handoffMessages,
   memberships,
   memberTeamMembers,
-  memberTeams,
   saveBudgetLimit,
   sessions,
   turns,
@@ -42,6 +40,7 @@ import {
   handoffRow,
   handoffSessions,
   handoffWorld,
+  makeReceiverPrivate,
   passOf,
   receiverSessionOf,
   storeOf,
@@ -223,32 +222,12 @@ describe("handing work on", () => {
 });
 
 describe("who the work is done for", () => {
-  const privateReceiver = async () => {
-    await db.insert(agentUsage).values({
-      agentId: world.receiver.agentId,
-      workspaceId: world.workspaceId,
-      scope: "private",
-    });
-    const { workspaceId } = world;
-    const team = randomUUID();
-    await db
-      .insert(memberTeams)
-      .values({ id: team, workspaceId, name: "the receiver's own" });
-    await db.insert(memberTeamMembers).values({
-      id: randomUUID(),
-      workspaceId,
-      teamId: team,
-      userId: idOf(await person(db, workspaceId, "member")),
-      role: "lead",
-    });
-    await db
-      .update(agents)
-      .set({ managingTeamId: team })
-      .where(eq(agents.id, world.receiver.agentId));
-  };
-
   test.each([
-    ["the person cannot use the agent", privateReceiver, "agent_unavailable"],
+    [
+      "the person cannot use the agent",
+      () => makeReceiverPrivate(db, world),
+      "agent_unavailable",
+    ],
     [
       "the agent is paused",
       () =>

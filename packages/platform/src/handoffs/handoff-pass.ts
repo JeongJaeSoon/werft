@@ -14,6 +14,12 @@ import { type Caller, SessionServiceError } from "../access-control/index.ts";
 import { dataBlock } from "../data-block.ts";
 import { type Polling, startPolling } from "../polling.ts";
 import type { SessionService } from "../sessions/index.ts";
+import {
+  ANSWER_HANDOFF_TOOL,
+  ASK_GIVER_TOOL,
+  DECLINE_HANDOFF_TOOL,
+  READ_HANDOFFS_TOOL,
+} from "./handoff-tool-names.ts";
 import type {
   HandoffAnswer,
   HandoffAsker,
@@ -139,7 +145,7 @@ const RULES =
 export const handoffRequestInput = (giver: string | null, request: string) =>
   [
     `Another agent${giver === null ? "" : `, ${giver},`} hands you this work. ${RULES}`,
-    "Your last answer goes back to it as the result. Ask it, or tell it you cannot do the work, with the handoff tools.",
+    `Your last answer goes back to it as the result. Ask it what you need to know with \`${ASK_GIVER_TOOL}\`, or tell it that you cannot do the work with \`${DECLINE_HANDOFF_TOOL}\`.`,
     "What it asks of you:",
     dataBlock(request),
   ].join("\n");
@@ -151,9 +157,10 @@ export const handoffAnswerInput = (giver: string | null, answer: string) =>
     dataBlock(answer),
   ].join("\n");
 
-const END_WORDS: Readonly<Record<HandoffEndReason, string>> = {
-  done: "It did the work. Its answer:",
-  declined: "It says it cannot do the work:",
+/** What the giver reads of how a handoff ended, before what came back with it. */
+export const HANDOFF_END_WORDS: Readonly<Record<HandoffEndReason, string>> = {
+  done: "It did the work.",
+  declined: "It says it cannot do the work.",
   agent_unavailable: "Not done: the person who asked cannot use that agent.",
   agent_paused: "Not done: that agent is paused.",
   no_budget: "Not done: that agent has no budget left to work with.",
@@ -165,15 +172,15 @@ const END_WORDS: Readonly<Record<HandoffEndReason, string>> = {
   source_deleted: "Not done: a message the work rested on was deleted.",
 };
 
-const LEFT_OUT = "[The rest is left out here: read all of it with the tool.]";
+const LEFT_OUT = `[The rest is left out here: read all of it with \`${READ_HANDOFFS_TOOL}\`.]`;
 
 function backWords(back: HandoffBack, textMax: number): string {
   const says =
     back.state === "asking"
-      ? "It asks you this, and waits for your answer:"
+      ? `It asks you this, and waits for your answer with \`${ANSWER_HANDOFF_TOOL}\`:`
       : back.state === "held"
         ? "It asks you this. The two of you have gone back and forth without getting further, so your answer is taken only once the person writes: tell them what is needed from them, and end your turn."
-        : END_WORDS[back.endReason ?? "failed"];
+        : `${HANDOFF_END_WORDS[back.endReason ?? "failed"]}${back.text === null ? "" : " It wrote:"}`;
   const cut = (text: string) =>
     text.length <= textMax
       ? text

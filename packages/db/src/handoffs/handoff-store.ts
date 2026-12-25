@@ -6,15 +6,39 @@ import type {
 } from "@werft-ai/contracts";
 import type {
   HandoffAnswer,
+  HandoffCallStore,
+  HandoffGiver,
   HandoffStore,
   HandoffToOpen,
   HandoffWriting,
   HandoffWritten,
 } from "@werft-ai/platform";
-import { and, asc, eq, inArray, isNull, lt, max, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  eq,
+  inArray,
+  isNull,
+  lt,
+  max,
+  or,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import { DB_NOW, fromDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
-import { agentHandoffs, agents, handoffMessages, turns } from "../schema.ts";
+import {
+  agentHandoffs,
+  agents,
+  handoffMessages,
+  sessions,
+  turns,
+} from "../schema.ts";
+import {
+  createHandoffCallStore,
+  type HandingPlace,
+  turnStopped,
+} from "./handoff-calls.ts";
 import {
   endedWork,
   type SessionGoesOn,
@@ -45,15 +69,70 @@ const giverName = sql<
 export type HandoffStoreParts = {
   /** Whether something the session waits for will wake it. */
   goesOn: SessionGoesOn;
+  /** Who reads the places a session answers in. */
+  placeOf: HandingPlace;
   /** One handoff that could not be settled: the others are. */
   onError(id: HandoffId, error: unknown): void;
 };
+
+/**
+ * Holds the giver's place to the end of the transaction. Null when its turn
+ * may hand nothing on any more; else which handoffs are the turn's own, and
+ * which are of the cut-off turns it runs again.
+ */
+async function holdGiver(
+  tx: Database,
+  giver: HandoffGiver,
+): Promise<{ turn: SQL; cutOff: SQL } | null> {
+  if (giver.at === "conversation") {
+    await tx.execute(
+      sql`SELECT pg_advisory_xact_lock(hashtext(${`handoff:${giver.topicId}`}))`,
+    );
+    return {
+      turn: eq(agentHandoffs.giverTurnId, giver.turnId),
+      cutOff: sql`false`,
+    };
+  }
+  const { sessionId, turnSequence } = giver;
+  const [session] = await tx
+    .select()
+    .from(sessions)
+    .where(eq(sessions.id, sessionId))
+    .for("update");
+  const turnAt = async (sequence: number) => {
+    const [turn] = await tx
+      .select({
+        id: turns.id,
+        sequence: turns.sequence,
+        status: turns.status,
+        prependedTurn: turns.prependedTurn,
+      })
+      .from(turns)
+      .where(and(eq(turns.sessionId, sessionId), eq(turns.sequence, sequence)));
+    return turn;
+  };
+  const turn = await turnAt(turnSequence);
+  if (session === undefined || turn === undefined) return null;
+  if (await turnStopped(tx, session, turn)) return null;
+  const cutOff: number[] = [];
+  let before = turn.prependedTurn;
+  while (before !== null) {
+    cutOff.push(before);
+    before = (await turnAt(before))?.prependedTurn ?? null;
+  }
+  const ofTurns = (sequences: number[]) =>
+    and(
+      eq(agentHandoffs.giverSessionId, sessionId),
+      inArray(agentHandoffs.giverTurnSequence, sequences),
+    ) as SQL;
+  return { turn: ofTurns([turnSequence]), cutOff: ofTurns(cutOff) };
+}
 
 /** Handoffs and what is written of them. */
 export function createPostgresHandoffStore(
   db: Database,
   parts: HandoffStoreParts,
-): HandoffStore {
+): HandoffStore & HandoffCallStore {
   /** What the receiver writes to the giver, from the turn it runs. */
   async function writeBack(
     tx: Database,
@@ -82,6 +161,8 @@ export function createPostgresHandoffStore(
   }
 
   return {
+    ...createHandoffCallStore(db, parts.placeOf),
+
     hand: (input) =>
       db.transaction(async (tx) => {
         const { giver } = input;
@@ -99,25 +180,37 @@ export function createPostgresHandoffStore(
                 conversationId: giver.conversationId,
                 shareScope: giver.shareScope,
               };
-        // Two calls of one turn at once: the second reads what the first made.
-        await tx.execute(
-          sql`SELECT pg_advisory_xact_lock(hashtext(${`handoff:${giver.at === "session" ? giver.sessionId : giver.topicId}`}))`,
-        );
-        const [made] = await tx
-          .select({ id: agentHandoffs.id })
+        // The place is held: of two calls at once the second reads what the
+        // first made, and a stop comes before them or finds what they made.
+        const from = await holdGiver(tx, giver);
+        if (from === null) return { outcome: "stopped" };
+        const made = await tx
+          .select({
+            id: agentHandoffs.id,
+            title: agentHandoffs.title,
+            sendKey: agentHandoffs.sendKey,
+            ownTurn: sql<boolean>`${from.turn}`,
+          })
           .from(agentHandoffs)
           .where(
             and(
-              giver.at === "session"
-                ? and(
-                    eq(agentHandoffs.giverSessionId, giver.sessionId),
-                    eq(agentHandoffs.giverTurnSequence, giver.turnSequence),
-                  )
-                : eq(agentHandoffs.giverTurnId, giver.turnId),
-              eq(agentHandoffs.sendKey, input.request.key),
+              or(from.turn, from.cutOff),
+              eq(agentHandoffs.receiverAgentId, input.receiverAgentId),
             ),
-          );
-        if (made !== undefined) return { outcome: "handed", id: made.id };
+          )
+          .orderBy(asc(agentHandoffs.createdAt), asc(agentHandoffs.id));
+        const same = made.find(
+          ({ sendKey, ownTurn }) =>
+            sendKey === input.request.key && (ownTurn || !input.again),
+        );
+        if (same !== undefined) return { outcome: "handed", id: same.id };
+        const earlier = made.filter(({ ownTurn }) => !ownTurn);
+        if (earlier.length > 0 && !input.again) {
+          return {
+            outcome: "handed_before",
+            earlier: earlier.map(({ id, title }) => ({ id, title })),
+          };
+        }
         const verdict = await talkVerdict(
           tx,
           { ...place, receiverAgentId: input.receiverAgentId },

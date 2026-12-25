@@ -768,7 +768,12 @@ export const createPostgresWaitReadStore = (
 export const createPostgresHandoffStore = (
   db: Database,
   onError: Parameters<typeof createHandoffStoreWith>[1]["onError"],
-) => createHandoffStoreWith(db, { goesOn: sessionHasOpenWait, onError });
+) =>
+  createHandoffStoreWith(db, {
+    goesOn: sessionHasOpenWait,
+    placeOf: slackSessionPlaceParticipation.place,
+    onError,
+  });
 
 /** The reconciler's pass that wakes the waits armed in sessions. */
 export const runWaitWakes = (

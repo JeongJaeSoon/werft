@@ -48,12 +48,21 @@ export type NewHandoff = {
   toldChannels: ToldChannels | null;
   title: string;
   request: HandoffWriting;
+  /** The turn knows what the turn it runs again handed on, and means more. */
+  again?: boolean;
 };
 
 export type HandedOn =
   | { outcome: "handed"; id: HandoffId }
   /** The two said the same to each other too often since a person wrote. */
-  | { outcome: "repeats" };
+  | { outcome: "repeats" }
+  /** The giver's turn is over, or a person stops it or started it over. */
+  | { outcome: "stopped" }
+  /** The turn runs one again that was cut off after it handed that agent these. */
+  | {
+      outcome: "handed_before";
+      earlier: { id: HandoffId; title: string | null }[];
+    };
 
 /** A handoff whose session is to be opened, held by its lease until then. */
 export type HandoffToOpen = {
@@ -128,7 +137,10 @@ export type HandoffWritten =
 
 /** Work handed from one agent to another, and what the two write about it. */
 export interface HandoffStore {
-  /** Records the handoff once for its turn and key; again, the one there is. */
+  /**
+   * Records the handoff once for its turn and key; again, the one there is.
+   * A turn that runs a cut-off one again is given that one's too.
+   */
   hand(input: NewHandoff): Promise<HandedOn>;
   /** The handoffs whose session is due, each leased to this caller. */
   claimToOpen(input: {

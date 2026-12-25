@@ -1,0 +1,214 @@
+import {
+  ENDED_ADMISSION_STATES,
+  type RequesterAuth,
+  requesterAuthSchema,
+  type SessionId,
+  UNFINISHED_TURN_STATUSES,
+} from "@werft-ai/contracts";
+import {
+  type HandingTurn,
+  type HandoffCallStore,
+  turnBegunBy,
+} from "@werft-ai/platform";
+import {
+  and,
+  desc,
+  eq,
+  getTableColumns,
+  isNull,
+  lte,
+  or,
+  sql,
+} from "drizzle-orm";
+import type { Database } from "../queries.ts";
+import {
+  agentHandoffs,
+  agentReleases,
+  agents,
+  sessions,
+  turns,
+} from "../schema.ts";
+import {
+  givenUpContext,
+  requesterRootOf,
+  type SessionPlaceParticipation,
+  turnInterruptPending,
+} from "../sessions/index.ts";
+import { lastWordOfEach, receiverName } from "./handoff-returns.ts";
+
+// What the tools of a session read of the turn that calls them.
+
+type SessionRow = typeof sessions.$inferSelect;
+type TurnRow = typeof turns.$inferSelect;
+
+/** Where a session's answers land, read by the layer above. */
+export type HandingPlace = SessionPlaceParticipation["place"];
+
+/** Whether the turn is over, or a person stops it or started it over. */
+export async function turnStopped(
+  tx: Database,
+  session: Pick<
+    SessionRow,
+    "admissionState" | "contextRestartRequestedAt" | "contextResetTurnSequence"
+  >,
+  turn: Pick<TurnRow, "id" | "sequence" | "status">,
+): Promise<boolean> {
+  return (
+    ENDED_ADMISSION_STATES.includes(session.admissionState) ||
+    !(UNFINISHED_TURN_STATUSES as readonly string[]).includes(turn.status) ||
+    givenUpContext(session, turn.sequence) ||
+    (await turnInterruptPending(tx, turn.id))
+  );
+}
+
+const READERS: Readonly<
+  Record<Awaited<ReturnType<HandingPlace>>, HandingTurn["readers"]>
+> = {
+  internal: "company",
+  external: "shared",
+  unconfirmed: "unknown",
+  stale: "unknown",
+};
+
+/**
+ * When a person last wrote to the session, by the turn: their own message, or
+ * one a conversation handed on to it. What an agent wrote for them is none.
+ */
+async function personWroteAt(
+  db: Database,
+  turn: Pick<TurnRow, "sessionId" | "sequence">,
+): Promise<Date | null> {
+  const [last] = await db
+    .select({ at: turns.createdAt })
+    .from(turns)
+    .where(
+      and(
+        eq(turns.sessionId, turn.sessionId),
+        lte(turns.sequence, turn.sequence),
+        or(
+          eq(turns.sentByPerson, true),
+          and(
+            eq(turns.fromPersonMessage, true),
+            isNull(sql`${turns.requesterAuth}->'via'`),
+          ),
+        ),
+      ),
+    )
+    .orderBy(desc(turns.sequence))
+    .limit(1);
+  return last?.at ?? null;
+}
+
+/** The person a turn is for, on the credential they came in on themselves. */
+const personOf = (turn: TurnRow): { userId: string; auth: RequesterAuth } => {
+  const root = requesterRootOf(turn);
+  const auth = requesterAuthSchema.parse(root.requester_auth);
+  if (root.requester_id === null) throw new Error("a person has no id");
+  return { userId: root.requester_id, auth };
+};
+
+export const createHandoffCallStore = (
+  db: Database,
+  placeOf: HandingPlace,
+): HandoffCallStore => ({
+  async isHanded(sessionId) {
+    const [session] = await db
+      .select({ by: sessions.handedByAgentId })
+      .from(sessions)
+      .where(eq(sessions.id, sessionId));
+    return (session?.by ?? null) !== null;
+  },
+
+  async callingTurn({ sessionId, attemptId }) {
+    const [row] = await db
+      .select({
+        turn: getTableColumns(turns),
+        session: getTableColumns(sessions),
+        workspaceId: agents.workspaceId,
+        agentId: agents.id,
+      })
+      .from(turns)
+      .innerJoin(sessions, eq(sessions.id, turns.sessionId))
+      .innerJoin(agentReleases, eq(agentReleases.id, sessions.agentReleaseId))
+      .innerJoin(agents, eq(agents.id, agentReleases.agentId))
+      .where(
+        and(
+          eq(turns.sessionId, sessionId),
+          eq(turns.attemptId, attemptId),
+          eq(turns.status, "running"),
+        ),
+      );
+    if (row === undefined) return null;
+    const { turn, session, workspaceId, agentId } = row;
+    if (await turnStopped(db, session, turn)) return null;
+    const begun = turnBegunBy({
+      kind: turn.requesterKind,
+      auth: requesterAuthSchema.safeParse(turn.requesterAuth).data ?? null,
+    });
+    const place = await placeOf(db, {
+      sessionId,
+      agentId,
+      parentConversationId: session.parentConversationId,
+    });
+    return {
+      workspaceId,
+      agentId,
+      sessionId: sessionId as SessionId,
+      sequence: turn.sequence,
+      facts: {
+        ...begun,
+        handed: session.handedByAgentId !== null,
+        // A web 1:1 conversation is no session, and what a session read may
+        // go into work that only those who see the session see.
+        place: "other",
+        readers: READERS[place],
+        readsOpen: true,
+      },
+      asker:
+        begun.begunByPerson && begun.wokenBy !== "other"
+          ? personOf(turn)
+          : null,
+      personWroteAt: (await personWroteAt(db, turn)) ?? session.createdAt,
+      toldChannels: session.closedToGuests
+        ? { channels: session.toldChannelIds }
+        : null,
+    };
+  },
+
+  async givenBy(sessionId, id) {
+    const rows = await db
+      .select({
+        id: agentHandoffs.id,
+        title: agentHandoffs.title,
+        receiverAgentName: receiverName,
+        state: agentHandoffs.state,
+        endReason: agentHandoffs.endReason,
+      })
+      .from(agentHandoffs)
+      .where(
+        and(
+          eq(agentHandoffs.giverSessionId, sessionId as SessionId),
+          id === undefined ? undefined : eq(agentHandoffs.id, id),
+        ),
+      )
+      .orderBy(desc(agentHandoffs.createdAt), desc(agentHandoffs.id));
+    const words = await lastWordOfEach(
+      db,
+      rows.map((row) => row.id),
+    );
+    return rows.map((row) => {
+      const word = words.get(row.id);
+      return {
+        ...row,
+        word:
+          word === undefined
+            ? null
+            : {
+                kind: word.kind,
+                told: word.deliveredAt !== null,
+                text: word.body,
+              },
+      };
+    });
+  },
+});

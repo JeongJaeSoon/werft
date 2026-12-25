@@ -1,5 +1,6 @@
 import {
   type HandoffEndReason,
+  type HandoffId,
   type HandoffMessageKind,
   type HandoffState,
   UNFINISHED_TURN_STATUSES,
@@ -27,7 +28,7 @@ import {
 // What the receivers wrote back, as the giver is told of it: once for each,
 // in the transaction that stores the turn which takes it.
 
-const receiverName = sql<
+export const receiverName = sql<
   string | null
 >`(SELECT a.name FROM agents a WHERE a.id = ${agentHandoffs.receiverAgentId})`;
 
@@ -64,6 +65,25 @@ type Made = {
   word: HandoffMessageRow | undefined;
 };
 
+/** What the receiver of each handoff wrote last, where it wrote at all. */
+export async function lastWordOfEach(
+  db: Database,
+  ids: readonly HandoffId[],
+): Promise<Map<HandoffId, HandoffMessageRow>> {
+  if (ids.length === 0) return new Map();
+  const last = await db
+    .selectDistinctOn([handoffMessages.handoffId])
+    .from(handoffMessages)
+    .where(
+      and(
+        inArray(handoffMessages.handoffId, [...ids]),
+        inArray(handoffMessages.kind, ["question", "decline", "result"]),
+      ),
+    )
+    .orderBy(asc(handoffMessages.handoffId), desc(handoffMessages.sequence));
+  return new Map(last.map((word) => [word.handoffId, word]));
+}
+
 /** The handoffs `which` holds for, each with the word it came back with. */
 async function madeBy(db: Database, which: SQL): Promise<Made[]> {
   const rows = await db
@@ -71,21 +91,10 @@ async function madeBy(db: Database, which: SQL): Promise<Made[]> {
     .from(agentHandoffs)
     .where(which)
     .orderBy(asc(agentHandoffs.createdAt), asc(agentHandoffs.id));
-  if (rows.length === 0) return [];
-  const last = await db
-    .selectDistinctOn([handoffMessages.handoffId])
-    .from(handoffMessages)
-    .where(
-      and(
-        inArray(
-          handoffMessages.handoffId,
-          rows.map(({ handoff }) => handoff.id),
-        ),
-        inArray(handoffMessages.kind, ["question", "decline", "result"]),
-      ),
-    )
-    .orderBy(asc(handoffMessages.handoffId), desc(handoffMessages.sequence));
-  const words = new Map(last.map((word) => [word.handoffId, word]));
+  const words = await lastWordOfEach(
+    db,
+    rows.map(({ handoff }) => handoff.id),
+  );
   return rows.map((row) => {
     const { id, state, endReason } = row.handoff;
     const word = words.get(id);

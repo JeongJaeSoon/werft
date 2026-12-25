@@ -329,6 +329,7 @@ export {
 } from "./tool-calls.ts";
 export { carriedTurnRefusal, turnCallerRefusal } from "./turn-caller-limit.ts";
 export { slotOnItsWayBack } from "./turn-end-return.ts";
+export { turnInterruptPending } from "./turn-interrupts.ts";
 export {
   type AfterTurnResultAlias,
   actorOfTurn,

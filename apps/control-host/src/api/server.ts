@@ -1626,7 +1626,14 @@ const outcomeRefresher = createOutcomeRefresher({
   logger,
 }).start();
 const dueReads = startDueReads(db, github, slackChannelMembers, logger);
-const handoffs = wireHandoffs(db, sessions, sessionControls, logger).start();
+const handoffs = wireHandoffs(db, {
+  sessions,
+  controls: sessionControls,
+  agents,
+  place: sessionPlace,
+  logger,
+});
+const handoffPass = handoffs.pass.start();
 // A replica judges sessions with new evidence; only it writes achievements.
 const achievementJudgments = createPostgresAchievementJudgments(db);
 const judgmentEgress = createPostgresJudgmentEgress(db);
@@ -1700,10 +1707,16 @@ const githubMcpGrantKey =
 // The built-in `werft` MCP server every session has: what it serves is its
 // parts', and a claim trusts exactly the tools they name.
 const werftVersion = werftVersionOf(process.env);
-const werftMcpServerParts = werftMcpParts(
-  { version: werftVersion },
-  { ...werftMcpStores(db, installationConfig, github, logger), authorization },
-);
+const werftMcpServerParts = [
+  ...werftMcpParts(
+    { version: werftVersion },
+    {
+      ...werftMcpStores(db, installationConfig, github, logger),
+      authorization,
+    },
+  ),
+  handoffs.tools,
+];
 const werftMcp = createWerftMcpServer({
   parts: werftMcpServerParts,
   version: werftVersion,
@@ -2431,7 +2444,7 @@ onStopSignals(
         { name: "pull-request-drain", close: () => pullRequestDrain.stop() },
         { name: "outcome-refresher", close: () => outcomeRefresher.stop() },
         ...dueReads,
-        { name: "handoffs", close: () => handoffs.stop() },
+        { name: "handoffs", close: () => handoffPass.stop() },
         { name: "achievement-judge", close: () => achievementJudge.stop() },
         ...(m1Judgments === undefined
           ? []

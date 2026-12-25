@@ -36,17 +36,18 @@ afterAll(async () => {
   await client?.close();
 });
 
+const session = async () =>
+  (await queuedSession(db, {
+    principal: world.asker,
+    agentReleaseId: world.releaseId,
+  })) as SessionId;
+
 beforeEach(async () => {
   world = await waitWorld(db);
   await db
     .update(agents)
     .set({ memoryAccess: "read_write" })
     .where(eq(agents.id, world.agentId));
-  const session = async () =>
-    (await queuedSession(db, {
-      principal: world.asker,
-      agentReleaseId: world.releaseId,
-    })) as SessionId;
   own = await session();
   handed = await session();
   await db
@@ -80,6 +81,7 @@ test("no session is forked from it", async () => {
 test("purging either side's session empties what the two wrote, and no other's", async () => {
   const store = createPostgresHandoffStore(db, {
     goesOn: () => sql<boolean>`false`,
+    placeOf: slackSessionPlaceParticipation.place,
     onError: (_, error) => {
       throw error;
     },
@@ -105,7 +107,7 @@ test("purging either side's session empties what the two wrote, and no other's",
     return made.id;
   };
   const gone = await handFrom(own);
-  const stays = await handFrom(world.sessionId);
+  const stays = await handFrom(await session());
   await slackSessionPurgeParticipation.clear(db, {
     sessionId: own,
     turnIds: [],

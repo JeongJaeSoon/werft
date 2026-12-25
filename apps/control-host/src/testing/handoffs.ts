@@ -11,12 +11,17 @@ import type {
 import {
   agentHandoffs,
   agentReleases,
+  agents,
+  agentUsage,
+  createPostgresAgentStore,
   createPostgresHandoffStore,
   createPostgresSessionControl,
   createPostgresSessionReader,
   createPostgresSessionUnitOfWork,
   type Database,
   handoffMessages,
+  memberTeamMembers,
+  memberTeams,
   turns,
 } from "@werft-ai/db";
 import { joinFixtureTeam } from "@werft-ai/db/testing/fixture-team";
@@ -24,13 +29,15 @@ import { idOf, person } from "@werft-ai/db/testing/people";
 import { databasePolicy } from "@werft-ai/db/testing/policy";
 import {
   type Caller,
+  createAgentService,
   createSessionService,
+  createWerftMcpServer,
   type NewHandoff,
   type SessionService,
 } from "@werft-ai/platform";
 import { and, asc, desc, eq } from "drizzle-orm";
 import { wireHandoffs } from "../wiring/handoffs.ts";
-import { testCatalog } from "./catalog.ts";
+import { TEST_RUNTIMES, testCatalog } from "./catalog.ts";
 import { sessionReleases, workspaceRelease } from "./releases.ts";
 
 const catalog = testCatalog();
@@ -100,6 +107,31 @@ export async function handoffWorld(db: Database): Promise<HandoffWorld> {
   };
 }
 
+/** Leaves the receiver to a team the asker is not in. */
+export async function makeReceiverPrivate(
+  db: Database,
+  { workspaceId, receiver }: HandoffWorld,
+): Promise<void> {
+  const teamId = randomUUID();
+  await db
+    .insert(agentUsage)
+    .values({ agentId: receiver.agentId, workspaceId, scope: "private" });
+  await db
+    .insert(memberTeams)
+    .values({ id: teamId, workspaceId, name: "the receiver's own" });
+  await db.insert(memberTeamMembers).values({
+    id: randomUUID(),
+    workspaceId,
+    teamId,
+    userId: idOf(await person(db, workspaceId, "member")),
+    role: "lead",
+  });
+  await db
+    .update(agents)
+    .set({ managingTeamId: teamId })
+    .where(eq(agents.id, receiver.agentId));
+}
+
 export const storeOf = (db: Database) =>
   createPostgresHandoffStore(db, (_, error) => {
     throw error;
@@ -109,10 +141,80 @@ export const passOf = (
   db: Database,
   sessions: Pick<SessionService, "createSession" | "appendMessage">,
   warnings: unknown[] = [],
+) => wired(db, sessions, warnings).pass;
+
+const wired = (
+  db: Database,
+  sessions: Pick<SessionService, "createSession" | "appendMessage">,
+  warnings: unknown[] = [],
 ) =>
-  wireHandoffs(db, sessions, createPostgresSessionControl(db), {
-    info: () => {},
-    warn: (message, fields) => warnings.push({ message, ...fields }),
+  wireHandoffs(db, {
+    sessions,
+    controls: createPostgresSessionControl(db),
+    agents: createAgentService({
+      authorization: databasePolicy(db),
+      store: createPostgresAgentStore(db),
+      catalog,
+      runtimes: TEST_RUNTIMES,
+    }),
+    place: { observe: async () => {} },
+    logger: {
+      info: () => {},
+      warn: (message, fields) => warnings.push({ message, ...fields }),
+    },
+  });
+
+/** Calls a tool as the turn the session runs; the first text it answers. */
+export async function callTool(
+  db: Database,
+  world: Pick<HandoffWorld, "sessions">,
+  sessionId: SessionId,
+  name: string,
+  args: Record<string, unknown> = {},
+): Promise<{ text: string; isError: boolean }> {
+  const attemptId = await runLastTurn(db, sessionId);
+  const answer = await serverOf(db, world)(
+    { sessionId, attemptId },
+    {
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/call",
+      params: { name, arguments: args },
+    },
+    randomUUID(),
+  );
+  const result = answer?.result as
+    | { content: { text: string }[]; isError?: boolean }
+    | undefined;
+  if (result === undefined) throw new Error(answer?.error?.message);
+  return {
+    text: result.content[0]?.text ?? "",
+    isError: result.isError === true,
+  };
+}
+
+/** The names of the tools the session is shown. */
+export async function toolsOf(
+  db: Database,
+  world: Pick<HandoffWorld, "sessions">,
+  sessionId: SessionId,
+): Promise<string[]> {
+  const answer = await serverOf(db, world)(
+    { sessionId, attemptId: randomUUID() },
+    { jsonrpc: "2.0", id: 1, method: "tools/list" },
+    randomUUID(),
+  );
+  const { tools } = answer?.result as { tools: { name: string }[] };
+  return tools.map(({ name }) => name);
+}
+
+const serverOf = (db: Database, world: Pick<HandoffWorld, "sessions">) =>
+  createWerftMcpServer({
+    parts: [wired(db, world.sessions).tools],
+    version: "test",
+    onInternalError: (error) => {
+      throw error;
+    },
   });
 
 /** The credential the giver's turn is stored with. */
@@ -180,6 +282,27 @@ export async function receiverSessionOf(
   const { receiverSessionId } = await handoffRow(db, id);
   if (receiverSessionId === null) throw new Error("no session was opened");
   return receiverSessionId;
+}
+
+/** Has an attempt run the session's last turn; the attempt's id. */
+async function runLastTurn(
+  db: Database,
+  sessionId: SessionId,
+): Promise<string> {
+  const [last] = await db
+    .select({ id: turns.id, status: turns.status, attemptId: turns.attemptId })
+    .from(turns)
+    .where(eq(turns.sessionId, sessionId))
+    .orderBy(desc(turns.sequence))
+    .limit(1);
+  const attemptId = last?.attemptId ?? `attempt-${randomUUID()}`;
+  if (last?.status === "queued") {
+    await db
+      .update(turns)
+      .set({ status: "running", attemptId, startedAt: new Date() })
+      .where(eq(turns.id, last.id));
+  }
+  return attemptId;
 }
 
 /** Ends the session's last turn as its worker leaves it. */

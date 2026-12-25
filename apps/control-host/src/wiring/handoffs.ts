@@ -5,6 +5,7 @@ import {
 } from "@werft-ai/db";
 import {
   createHandoffPass,
+  handoffPart,
   mergeSources,
   type ReadBefore,
   sourceSetOf,
@@ -35,22 +36,32 @@ function readBefore(sources: readonly unknown[]): ReadBefore {
   };
 }
 
-/** The pass that carries work agents hand each other on. */
-export const wireHandoffs = (
+/**
+ * Work agents hand each other: the tools of the built-in `werft` server they
+ * do it with, and the pass that carries it on.
+ */
+export function wireHandoffs(
   db: Database,
-  sessions: PassDeps["sessions"],
-  controls: Parameters<typeof endHandedSession>[1],
-  logger: PassDeps["logger"],
-) =>
-  createHandoffPass({
-    store: createPostgresHandoffStore(db, (id, error) =>
-      logger.warn("Handoff not settled", {
-        handoff_id: id,
-        error: String(error),
-      }),
-    ),
-    sessions,
-    endSession: (sessionId) => endHandedSession(db, controls, sessionId),
-    readBefore,
-    logger,
-  });
+  deps: Pick<PassDeps, "sessions" | "logger"> &
+    Omit<Parameters<typeof handoffPart>[0], "store"> & {
+      controls: Parameters<typeof endHandedSession>[1];
+    },
+) {
+  const { agents, controls, logger, place, sessions } = deps;
+  const store = createPostgresHandoffStore(db, (id, error) =>
+    logger.warn("Handoff not settled", {
+      handoff_id: id,
+      error: String(error),
+    }),
+  );
+  return {
+    tools: handoffPart({ store, agents, place }),
+    pass: createHandoffPass({
+      store,
+      sessions,
+      endSession: (sessionId) => endHandedSession(db, controls, sessionId),
+      readBefore,
+      logger,
+    }),
+  };
+}
