@@ -269,7 +269,7 @@ test("[보안] a deletion is booked for the primary owner of that moment alone, 
       reason: "personal_data",
       proof: { kind: "password", passwordHash: "one changed since" },
     }),
-  ).toEqual({ outcome: "unproven", refusal: "sender_changed" });
+  ).toEqual({ outcome: "sender_changed" });
   expect(await stateOf(id)).toBe("hidden");
 });
 
@@ -300,11 +300,10 @@ test("[보안] one sign-in at the provider books one deletion", async () => {
     await hidden((await hidingThread(db, world, thread())).sessionId),
     await hidden((await hidingThread(db, world, thread())).sessionId),
   ];
+  // One that books nothing leaves the sign-in to be used.
+  expect(await bookWith(randomUUID())).toEqual({ outcome: "not_found" });
   expect(await bookWith(first)).toEqual({ outcome: "done" });
-  expect(await bookWith(second)).toEqual({
-    outcome: "unproven",
-    refusal: "already_used",
-  });
+  expect(await bookWith(second)).toEqual({ outcome: "already_used" });
   expect(await stateOf(second)).toBe("hidden");
 });
 

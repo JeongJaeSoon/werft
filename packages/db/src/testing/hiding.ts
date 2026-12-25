@@ -217,7 +217,10 @@ export const viewerIn = (
 });
 
 /** One act of an admin of the world: the primary owner's reaches all. */
-export const actIn = (world: HidingWorld, caller: Caller): HidingAct => ({
+export const actIn = (
+  world: HidingWorld,
+  caller: Caller,
+): HidingAct & { principal: Caller } => ({
   workspaceId: world.workspaceId,
   userId: idOf(caller),
   viewer: viewerIn(world, caller),

@@ -5,6 +5,7 @@ import {
   type HiddenConversationReason,
   type HiddenConversationState,
   type HiddenSessionRelation,
+  parseRequestId,
   parseWorkspaceId,
   TURN_CONVERSATION_HIDDEN_REASON,
 } from "@werft-ai/contracts";
@@ -27,9 +28,9 @@ import {
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import {
-  checkReauth,
   lockPeople,
   lockPrimaryOwner,
+  onceProven,
   sessionVisibleTo,
 } from "../access-control/index.ts";
 import { transactionWithBindingRetry } from "../control-shared.ts";
@@ -63,6 +64,7 @@ import {
   failForksOf,
   hideSessions,
   insertPrincipalReceipt,
+  insertRequestReceiptAs,
   receiptExists,
   sessionHidingOf,
   stopSessionsWork,
@@ -321,6 +323,20 @@ const requestOf = (workspaceId: string, requestId: string): SQL =>
 type Receipt = Parameters<typeof insertPrincipalReceipt>[2];
 
 /** The receipt of an act: ids, times and a chosen reason, no word said there. */
+const receiptOf = (
+  act: Pick<HidingAct, "workspaceId" | "principal">,
+  operation: Receipt["operation"],
+  sessionId: string | null,
+  result: Receipt["result"],
+) => ({
+  ownerId: act.workspaceId,
+  actor: receiptActorOf(act.principal),
+  operation,
+  targetRef: { session_id: sessionId, turn_id: null, request_id: null },
+  status: "succeeded" as const,
+  result,
+});
+
 const leaveReceipt = (
   tx: Database,
   act: Pick<HidingAct, "workspaceId" | "principal" | "receiptId">,
@@ -330,12 +346,7 @@ const leaveReceipt = (
 ) =>
   insertPrincipalReceipt(tx, act.principal, {
     id: act.receiptId,
-    ownerId: act.workspaceId,
-    actor: receiptActorOf(act.principal),
-    operation,
-    targetRef: { session_id: sessionId, turn_id: null, request_id: null },
-    status: "succeeded",
-    result,
+    ...receiptOf(act, operation, sessionId, result),
   });
 
 export function createPostgresConversationHiding(
@@ -576,39 +587,45 @@ export function createPostgresConversationHiding(
         if (!(await lockPrimaryOwner(tx, workspaceId, userId))) {
           return { outcome: "primary_owner_only" };
         }
-        const proved = await checkReauth(tx, userId, act.proof, receiptExists);
-        if (proved.refusal !== null) {
-          return { outcome: "unproven", refusal: proved.refusal };
-        }
-        const row = await lockedHidden(tx, workspaceId, hiddenId);
-        if (row === null) return { outcome: "not_found" };
-        if (row.state !== "hidden") {
-          return { outcome: "wrong_state", state: row.state };
-        }
-        const now = await dbNow(tx);
-        const after = new Date(
-          now.getTime() + CONVERSATION_DELETE_AFTER_DAYS * DAY_MS,
-        );
-        await setHiddenDeletion(tx, hiddenId, {
-          state: "delete_scheduled",
-          reason,
-          userId,
-          after,
-        });
-        await leaveReceipt(
-          tx,
-          { ...act, receiptId: proved.receiptId },
-          "schedule_conversation_deletion",
-          row.session_id,
-          {
-            hidden_id: hiddenId,
-            topic_id: row.topic_id,
+        let state: HiddenConversationState = "hidden";
+        const receipts = { receiptExists, insertRequestReceiptAs };
+        const { outcome } = await onceProven(tx, act, receipts, async () => {
+          const row = await lockedHidden(tx, workspaceId, hiddenId);
+          if (row === null) return { outcome: "not_found", receipt: null };
+          state = row.state;
+          if (state !== "hidden") {
+            return { outcome: "wrong_state", receipt: null };
+          }
+          const now = await dbNow(tx);
+          const after = new Date(
+            now.getTime() + CONVERSATION_DELETE_AFTER_DAYS * DAY_MS,
+          );
+          await setHiddenDeletion(tx, hiddenId, {
+            state: "delete_scheduled",
             reason,
-            scheduled_at: now.toISOString(),
-            delete_after: after.toISOString(),
-          },
-        );
-        return { outcome: "done" };
+            userId,
+            after,
+          });
+          return {
+            outcome: "done",
+            receipt: {
+              requestId: parseRequestId(act.principal.requestId),
+              ...receiptOf(
+                act,
+                "schedule_conversation_deletion",
+                row.session_id,
+                {
+                  hidden_id: hiddenId,
+                  topic_id: row.topic_id,
+                  reason,
+                  scheduled_at: now.toISOString(),
+                  delete_after: after.toISOString(),
+                },
+              ),
+            },
+          };
+        });
+        return outcome === "wrong_state" ? { outcome, state } : { outcome };
       });
     },
 

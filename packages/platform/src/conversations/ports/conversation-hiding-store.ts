@@ -6,7 +6,7 @@ import type {
   HiddenSessionRelation,
   SessionStatus,
 } from "@werft-ai/contracts";
-import type { Principal } from "../../access-control/index.ts";
+import type { Caller, Principal } from "../../access-control/index.ts";
 import type {
   ReauthProof,
   ReauthRefusal,
@@ -156,12 +156,13 @@ export interface ConversationHidingStore {
    * up. `primary_owner_only` when the role moved since the caller checked it.
    */
   scheduleDeletion(
-    input: Omit<HidingAct, "viewer" | "all" | "receiptId"> & {
+    input: Pick<HidingAct, "workspaceId" | "userId"> & {
+      principal: Caller;
       hiddenId: string;
       reason: ConversationDeleteReason;
       proof: ReauthProof;
     },
-  ): Promise<HiddenChange | { outcome: "unproven"; refusal: ReauthRefusal }>;
+  ): Promise<HiddenChange | { outcome: ReauthRefusal }>;
   /**
    * Calls off a booked deletion whose days are not over; the conversation
    * stays hidden. For the primary owner, as the caller has checked.

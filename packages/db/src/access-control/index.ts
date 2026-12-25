@@ -79,7 +79,7 @@ export {
   readPermissionSources,
 } from "./permission-store.ts";
 export { callerKindOf, userKindNow } from "./person-kind.ts";
-export { checkReauth } from "./reauth.ts";
+export { onceProven } from "./reauth.ts";
 export {
   keyReaches,
   lockAgentUsage,

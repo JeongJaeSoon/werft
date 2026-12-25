@@ -321,9 +321,15 @@ export function createConversationHidingService(deps: {
         principal: caller,
         ...input,
       });
-      if (change.outcome === "unproven") return change.refusal;
-      settled(change);
-      return null;
+      switch (change.outcome) {
+        case "sender_changed":
+        case "other_account":
+        case "already_used":
+          return change.outcome;
+        default:
+          settled(change);
+          return null;
+      }
     },
 
     async cancelDeletion(caller: Caller, hiddenId: string): Promise<void> {

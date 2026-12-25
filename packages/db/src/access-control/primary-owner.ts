@@ -9,7 +9,7 @@ import { receipts, users, workspaces } from "../schema.ts";
 import * as receiptWrites from "../sessions/index.ts";
 import { adminBySignIn } from "./login-settings.ts";
 import { lockPeople, namePrimaryOwner } from "./people-locks.ts";
-import { checkReauth } from "./reauth.ts";
+import { onceProven } from "./reauth.ts";
 
 export type OperatorPrimaryOwnerResult =
   | {
@@ -45,35 +45,36 @@ export async function transferPrimaryOwner(
     if ((await lockOwnerName(tx, workspaceId)) !== fromUserId) {
       return { outcome: "not_primary_owner" };
     }
-    const proved = await checkReauth(
-      tx,
-      fromUserId,
-      input.proof,
-      receiptWrites.receiptExists,
-    );
-    if (proved.refusal !== null) return { outcome: proved.refusal };
-    const to = people.find((person) => person.userId === toUserId);
-    if (!to?.live || to.role !== "admin") return { outcome: "not_live_admin" };
-    if (toUserId === fromUserId) return { outcome: "transferred" };
-    await namePrimaryOwner(tx, workspaceId, toUserId);
-    await receiptWrites.insertRequestReceipt(tx, {
-      id: proved.receiptId,
-      ownerId: workspaceId,
-      requestId: parseRequestId(input.requestId),
-      operation: "transfer_primary_owner",
-      targetRef: {
-        resource: { kind: "workspace", id: workspaceId },
-        workspace_id: workspaceId,
-      },
-      status: "succeeded",
-      result: { user_id: toUserId, previous_user_id: fromUserId },
-      actor: {
-        principal: { kind: "user", id: fromUserId },
-        actor_user_id: fromUserId,
-        agent_id: null,
-      },
+    const person = { userId: fromUserId, proof: input.proof };
+    return onceProven(tx, person, receiptWrites, async () => {
+      const to = people.find((person) => person.userId === toUserId);
+      if (!to?.live || to.role !== "admin") {
+        return { outcome: "not_live_admin", receipt: null };
+      }
+      if (toUserId === fromUserId) {
+        return { outcome: "transferred", receipt: null };
+      }
+      await namePrimaryOwner(tx, workspaceId, toUserId);
+      return {
+        outcome: "transferred",
+        receipt: {
+          ownerId: workspaceId,
+          requestId: parseRequestId(input.requestId),
+          operation: "transfer_primary_owner",
+          targetRef: {
+            resource: { kind: "workspace", id: workspaceId },
+            workspace_id: workspaceId,
+          },
+          status: "succeeded" as const,
+          result: { user_id: toUserId, previous_user_id: fromUserId },
+          actor: {
+            principal: { kind: "user", id: fromUserId },
+            actor_user_id: fromUserId,
+            agent_id: null,
+          },
+        },
+      };
     });
-    return { outcome: "transferred" };
   });
 }
 

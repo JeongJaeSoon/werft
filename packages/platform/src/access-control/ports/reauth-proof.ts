@@ -9,7 +9,7 @@ export type ReauthProof =
   /**
    * The account that just signed in again at the provider. It has to be the
    * one the session was signed in with. It counts once: the receipt of what
-   * it was used for takes `confirmationId` as its id (`checkReauth`).
+   * it was used for takes `confirmationId` as its id.
    */
   | {
       kind: "provider";

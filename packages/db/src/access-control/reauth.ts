@@ -55,37 +55,75 @@ export async function reauthMethod(
 }
 
 /**
- * Whether the proof still holds: the id the receipt of the action takes, or
- * why not. A confirmation at the provider is used up by that receipt, written
- * in this transaction, and its key refuses a second one that did not wait for
- * the lock. Ask with the user row locked (`lockPeople`): a new password and a
- * removed way to sign in wait for that lock, or are seen here.
- * `receiptExists` reads the receipts, which are the sessions' to read.
+ * Why the proof no longer holds; null when it does. Ask with the user row
+ * locked (`lockPeople`): a new password and a removed way to sign in wait
+ * for that lock, or are seen here.
  */
-export async function checkReauth(
+async function reauthRefusal(
   tx: Database,
   userId: string,
   proof: ReauthProof,
-  receiptExists: (tx: Database, id: string) => Promise<boolean>,
-): Promise<{ refusal: ReauthRefusal } | { refusal: null; receiptId: string }> {
+  receiptExists: ReceiptWrites<never>["receiptExists"],
+): Promise<ReauthRefusal | null> {
   if (proof.kind === "password") {
     const [user] = await tx
       .select({ passwordHash: users.passwordHash })
       .from(users)
       .where(eq(users.id, userId));
-    return user?.passwordHash === proof.passwordHash
-      ? { refusal: null, receiptId: randomUUID() }
-      : { refusal: "sender_changed" };
+    return user?.passwordHash === proof.passwordHash ? null : "sender_changed";
   }
   const account = await sessionAccount(tx, {
     sessionId: proof.sessionId,
     userId,
   });
-  if (!account) return { refusal: "sender_changed" };
+  if (!account) return "sender_changed";
   if (account.issuer !== proof.issuer || account.subject !== proof.subject) {
-    return { refusal: "other_account" };
+    return "other_account";
   }
   return (await receiptExists(tx, proof.confirmationId))
-    ? { refusal: "already_used" }
-    : { refusal: null, receiptId: proof.confirmationId };
+    ? "already_used"
+    : null;
+}
+
+/** The receipts, which are the sessions' to read and write. */
+type ReceiptWrites<Values> = {
+  receiptExists(tx: Database, id: string): Promise<boolean>;
+  insertRequestReceiptAs(
+    tx: Database,
+    id: string,
+    values: Values,
+  ): PromiseLike<unknown>;
+};
+
+/**
+ * Does what a person proved themselves for, in the caller's transaction with
+ * their user row locked (`lockPeople`). A confirmation at the provider is used
+ * up by the receipt of what was done, which takes its id: so `act` answers
+ * with that receipt, or with null when it did nothing and the confirmation
+ * may still be used. The key refuses a second receipt that did not wait for
+ * the lock.
+ */
+export async function onceProven<Outcome extends string, Values>(
+  tx: Database,
+  person: { userId: string; proof: ReauthProof },
+  receipts: ReceiptWrites<Values>,
+  act: () => Promise<{ outcome: Outcome; receipt: Values | null }>,
+): Promise<{ outcome: Outcome | ReauthRefusal }> {
+  const { userId, proof } = person;
+  const refusal = await reauthRefusal(
+    tx,
+    userId,
+    proof,
+    receipts.receiptExists,
+  );
+  if (refusal) return { outcome: refusal };
+  const { outcome, receipt } = await act();
+  if (receipt !== null) {
+    await receipts.insertRequestReceiptAs(
+      tx,
+      proof.kind === "provider" ? proof.confirmationId : randomUUID(),
+      receipt,
+    );
+  }
+  return { outcome };
 }

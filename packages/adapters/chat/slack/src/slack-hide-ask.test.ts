@@ -82,9 +82,9 @@ function world(told: HidingTold, linked = true, allowed = linked) {
 async function said(
   text: string,
   told: HidingTold,
-  { linked = true, allowed = linked, ts = "100.000200" } = {},
+  { linked = true, allowed = true, ts = "100.000200" } = {},
 ) {
-  const { deps, reads } = world(told, linked, allowed);
+  const { deps, reads } = world(told, linked, linked && allowed);
   const notices: unknown[] = [];
   const ran = await runThreadCommand(
     {

@@ -100,6 +100,15 @@ export function insertRequestReceipt(tx: Database, values: RequestValues) {
   return insertReceipt(tx, requestReceipt(values));
 }
 
+/** A request receipt under an id that `receiptExists` is asked about. */
+export function insertRequestReceiptAs(
+  tx: Database,
+  id: string,
+  values: Without<RequestValues, "id">,
+) {
+  return insertRequestReceipt(tx, { ...values, id });
+}
+
 export function insertUnlinkedReceipt(tx: Database, values: UnlinkedValues) {
   return insertReceipt(tx, unlinkedReceipt(values));
 }
