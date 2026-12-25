@@ -312,10 +312,10 @@ const wired = () => ({
 let sentAt = 0;
 
 /** One pass of the slack role; what went out, in order. */
-async function pass(beforeBegin?: () => Promise<void>) {
+async function pass(beforeBegin?: (text: string) => Promise<void>) {
   const posted: string[] = [];
   const send = async ({ row, begin }: Parameters<RowDelivery["direct"]>[0]) => {
-    await beforeBegin?.();
+    await beforeBegin?.(row.body.text);
     if ((await begin()) === false) return { kind: "lease_lost" as const };
     posted.push(row.body.text);
     sentAt += 1;
@@ -756,6 +756,47 @@ describe("an answer made from another channel that is not posted", () => {
     expect(await pass()).toEqual([NOT_POSTED]);
     expect(await later()).toEqual([]);
   });
+});
+
+test("a line working on which throws every time ends after its tries; its thread's next line waits for that and the other threads' do not", async () => {
+  const [first, faulty, last] = [await work(), await work(), await work()];
+  await line(first, "reply:first:1");
+  await line(faulty, "reply:faulty:1");
+  await line(faulty, "reply:faulty:2");
+  await line(last, "reply:last:1");
+  const throwing = () =>
+    pass(async (text) => {
+      if (text === "reply:faulty:1") throw new Error("not this one");
+    });
+  const waitsOver = () =>
+    client.exec(
+      `UPDATE slack_outbox SET next_attempt_at = NULL, claim_token = NULL,
+         lease_expires_at = NULL WHERE status = 'pending'`,
+    );
+  const faults = async () =>
+    (
+      await client.query(
+        `SELECT status, attempts, error_code FROM slack_outbox
+         WHERE dedupe_key = 'reply:faulty:1'`,
+      )
+    ).rows;
+
+  expect(await throwing()).toEqual(["reply:first:1", "reply:last:1"]);
+  expect(await faults()).toEqual([
+    { status: "pending", attempts: 1, error_code: "row_error" },
+  ]);
+  for (const attempts of [2, 3, 4]) {
+    await waitsOver();
+    expect(await throwing()).toEqual([]);
+    expect(await faults()).toEqual([
+      { status: "pending", attempts, error_code: "row_error" },
+    ]);
+  }
+  await waitsOver();
+  expect(await throwing()).toEqual(["reply:faulty:2"]);
+  expect(await faults()).toEqual([
+    { status: "failed", attempts: 5, error_code: "row_error" },
+  ]);
 });
 
 describe("a session told of no other channel", () => {

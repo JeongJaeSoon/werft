@@ -197,6 +197,7 @@ import {
   mirrorPosted,
 } from "./slack-input-holds.ts";
 import {
+  nothingHoldsBack,
   outboxRowDue,
   rateBlocks,
   rowsBehindInThread,
@@ -2187,10 +2188,9 @@ export function createPostgresSlackOutboxStore(
             JOIN slack_outbox c ON c.id = o.id
             -- Whether it is due is asked again of the row once it is locked.
             WHERE CASE WHEN ${outboxRowDue(sql.raw("c"))} THEN
-              NOT EXISTS (${rateBlocks(sql.raw("c"))})
+              ${nothingHoldsBack(sql.raw("c"))}
               -- What a session told of other channels says waits for what it
-              -- said before in the thread: each is asked about on its own. The
-              -- threads' waiting rows are read once, and only for such a row.
+              -- said before in the thread, read once and only for such a row.
               AND (NOT EXISTS (
                   SELECT 1 ${fromToldSession("c")})
                 OR c.id NOT IN (SELECT id FROM behind))

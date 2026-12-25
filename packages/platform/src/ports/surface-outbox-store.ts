@@ -296,6 +296,11 @@ export const SURFACE_RATE_LIMITED_CODE = "ratelimited";
  * the install's progress messages rather than one channel's posts.
  */
 export const SURFACE_EDIT_RATE_LIMITED_CODE = "ratelimited_edit";
+/**
+ * Working on a row threw before its send began. While the row waits to be
+ * tried again, the later rows of its thread wait behind it.
+ */
+export const SURFACE_ROW_ERROR_CODE = "row_error";
 
 /**
  * `uncertain`: the send was under way when its lease ran out or its answer

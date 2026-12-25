@@ -65,6 +65,7 @@ import {
 import {
   type StoredSourceSet,
   SURFACE_OUTBOX_KIND_VALUES,
+  SURFACE_ROW_ERROR_CODE,
   type SurfaceOutboxBody,
   type SurfaceOutboxKind,
   type SurfaceOutboxStatus,
@@ -1401,6 +1402,13 @@ export const slackOutbox = pgTable(
     index("slack_outbox_uncertain_idx")
       .on(table.seq)
       .where(sql`${table.status} = 'uncertain' AND ${table.kind} = 'reply'`),
+    // Read by every claim and every metrics scrape (nothingHoldsBack,
+    // readSlackOutboxState); few rows, as few throw.
+    index("slack_outbox_row_error_idx")
+      .on(table.status)
+      .where(
+        sql`${table.errorCode} = ${sqlLiterals([SURFACE_ROW_ERROR_CODE])}`,
+      ),
   ],
 );
 
