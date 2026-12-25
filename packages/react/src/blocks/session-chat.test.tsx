@@ -955,6 +955,18 @@ describe("chatItems for a push or a pull request that did not happen", () => {
     ]);
   });
 
+  test("names the files whose names kept a push back", () => {
+    const [item] = failed({
+      reason: "secret_found",
+      files: ["apps/server.pem", "id_rsa"],
+    });
+    expect(item).toMatchObject({
+      text: expect.stringContaining(
+        'session.githubFailure.secret_found {} · session.githubFailure.files {"files":"apps/server.pem, id_rsa"}',
+      ),
+    });
+  });
+
   test("a code this build does not know is a cause not found, never the code", () => {
     const [item] = failed({ result: "pr_failed", reason: "new_code" });
     expect(JSON.stringify(item)).toContain("session.githubFailure.unknown");

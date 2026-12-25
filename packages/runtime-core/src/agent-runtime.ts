@@ -19,12 +19,12 @@ export type AgentInput = {
 
 /**
  * What people answered, before this input, about calls auto mode had refused:
- * arguments hashes (`approvalInputHash`) of the main thread's calls. Read
- * only with `classifierApproval`.
+ * arguments hashes (`approvalInputHash`). Read only with
+ * `classifierApproval`.
  */
 export type CarriedAnswers = {
   /**
-   * Allowed: the run sends the next same call to the host as a
+   * Allowed: the run sends the main thread's next same call to the host as a
    * `refusedBefore` ask instead of to auto mode, once; one the host does not
    * allow there stays refused as those below do.
    */
