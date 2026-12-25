@@ -337,7 +337,8 @@ bun run check:fast
 - 푸는 사람은 두 migration을 main에 들어온 차례대로 함께 읽고, 이미 적용한 설치(데모)의 그 표도 함께 본다.
 - 고칠 행이나 schema가 있으면 새 migration을 넣는다. 들어간 파일은 고치지 않는다.
 - 행의 차례는 같은 PR에서 `migration-order.integration.test.ts`의 `READ_TOGETHER`에 짝과 지금 맞는 까닭을 적는다.
-- `docs/openapi.json`, `packages/client/src/schema.gen.ts`, `tests/fixtures/golden/db/a2-statements.json`에서 충돌하면 손으로 풀지 않는다. 다른 충돌을 풀고 나서 `bun run --cwd apps/control-host openapi:generate`, `bun run --cwd packages/client api:generate`, `bun run --cwd packages/db a2:generate`로 다시 만든다.
+
+**생성 파일이 충돌하면.** `docs/openapi.json`, `packages/client/src/schema.gen.ts`, `tests/fixtures/golden/db/a2-statements.json`의 충돌은 손으로 풀지 않는다. 다른 충돌을 풀고 나서 `bun run --cwd apps/control-host openapi:generate`, `bun run --cwd packages/client api:generate`, `bun run --cwd packages/db a2:generate`로 다시 만든다.
 
 ## 규칙
 
