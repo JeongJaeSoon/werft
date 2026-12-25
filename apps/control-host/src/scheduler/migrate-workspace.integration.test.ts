@@ -133,6 +133,7 @@ integration(
       database = await createTempDatabase({ prefix: "migrate_ws_it" });
       pool = new Pool({ connectionString: database.url });
       db = drizzle(pool, { schema });
+      await schema.markDeletionsReplayed(db, await schema.servedBy(db));
       await db.insert(sessions).values({
         branch: `session/${sessionId}`,
         id: sessionId,
