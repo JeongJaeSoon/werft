@@ -4211,7 +4211,7 @@ describe.each(ENGINES)(
       const ended = (await links()).find((l) => l.threadId === "100.000100");
       await db
         .update(sessions)
-        .set({ status: "stopped" })
+        .set({ admissionState: "closed", status: "stopped" })
         .where(eq(sessions.id, ended?.sessionId ?? ""));
       await db
         .update(schema.sessionLinks)

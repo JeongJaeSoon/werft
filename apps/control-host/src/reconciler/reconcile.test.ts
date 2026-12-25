@@ -62,6 +62,10 @@ describe("reconciler run", () => {
         expect(options).toEqual({ dryRun: false, limit: 100 });
         return ["session-r"];
       },
+      settleStatuses: async (options) => {
+        expect(options).toEqual({ dryRun: false, limit: 100 });
+        return ["session-s"];
+      },
       announceInputReturns: async (options) => {
         expect(options).toEqual({ dryRun: false, limit: 100 });
         return [{ sessionId: "session-e", phase: "running" }];
@@ -226,6 +230,11 @@ describe("reconciler run", () => {
         level: "info",
         message: "Parked approval waits reminded",
         fields: { dry_run: false, session_ids: ["session-r"] },
+      }),
+      expect.objectContaining({
+        level: "info",
+        message: "Session statuses settled from their turns",
+        fields: { dry_run: false, session_ids: ["session-s"] },
       }),
       expect.objectContaining({
         level: "info",
@@ -407,6 +416,10 @@ describe("reconciler run", () => {
         seen.push(dryRun);
         return [];
       },
+      settleStatuses: async ({ dryRun }) => {
+        seen.push(dryRun);
+        return [];
+      },
       announceInputReturns: async ({ dryRun }) => {
         seen.push(dryRun);
         return [];
@@ -479,7 +492,7 @@ describe("reconciler run", () => {
       },
     });
 
-    expect(seen).toEqual(Array(19).fill(true));
+    expect(seen).toEqual(Array(20).fill(true));
     expect(run.toolCalls).toBeNull();
     expect(run.taskTimeRules).toBeNull();
     expect(run.sessionCleanup).toBeNull();
@@ -533,6 +546,7 @@ describe("reconciler run", () => {
         parkDue: async () => [],
         expireParked: async () => [],
         remindParked: async () => [],
+        settleStatuses: async () => [],
         announceInputReturns: async () => [],
         deleteExpiredWebSessions: async () => 0,
         purgeFailedSlackInboundPayloads: async () => 0,
@@ -619,6 +633,7 @@ describe("reconciler run", () => {
         later.push("remindParked");
         throw new Error("approver table unreadable");
       },
+      settleStatuses: async () => [],
       announceInputReturns: async () => {
         later.push("announceInputReturns");
         return [];

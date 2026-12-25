@@ -6,7 +6,7 @@ import {
   type ConversationTopicId,
   type ConversationTurnDecision,
   type ConversationTurnId,
-  ENDED_SESSION_STATUSES,
+  ENDED_ADMISSION_STATES,
   normalizeSessionTitle,
 } from "@werft-ai/contracts";
 import {
@@ -37,6 +37,7 @@ import {
   toldSession,
 } from "../sessions/index.ts";
 import { wakeSlack } from "../slack-wake.ts";
+import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {
   recordIntroductionDrafts,
@@ -569,10 +570,7 @@ export function createPostgresConversationReadToolStore(
           ${fromSessions("sessions")}
           WHERE ${s}.workspace_id = ${turn.workspaceId}::uuid
             AND ${mine}
-            AND ${s}.status::text NOT IN (${sql.join(
-              ENDED_SESSION_STATUSES.map((status) => sql`${status}`),
-              sql`, `,
-            )})
+            AND ${s}.admission_state NOT IN (${sqlLiterals(ENDED_ADMISSION_STATES)})
             AND ${visible}
             AND NOT ${sessionCleanedUp(sql`${s}.id`)}
           ORDER BY ${s}.created_at DESC, ${s}.id DESC
@@ -614,10 +612,12 @@ export function createPostgresConversationReadToolStore(
         status: string;
         created_at: Date | string;
         told: boolean;
+        ended: boolean;
       }>(
         await db.execute(sql`
           SELECT ${s}.id, ${s}.owner_id, ${taskTitle(s)} AS title,
             (${toldSession(s)}) AS told,
+            ${s}.admission_state IN (${sqlLiterals(ENDED_ADMISSION_STATES)}) AS ended,
             CASE WHEN ${s}.title_source IN ('derived', 'generated') THEN (
               ${firstTurnSources("sessions")}
             ) END AS title_sources,
@@ -635,6 +635,7 @@ export function createPostgresConversationReadToolStore(
         sessionId: row.id,
         ownerId: row.owner_id,
         told: row.told,
+        ended: row.ended,
         title: shown ? row.title : null,
         titleSources: shown ? [...set.direct, ...set.inherited] : [],
         status: row.status,

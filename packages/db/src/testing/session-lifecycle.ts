@@ -13,7 +13,7 @@ import type {
   AdmissionFacts,
   Caller,
 } from "@werft-ai/platform";
-import { asc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { conversationSessionSourceParticipation } from "../conversations/index.ts";
 import { createSessionUnitOfWorkWithoutSurface } from "../index.ts";
@@ -23,9 +23,11 @@ import {
   agentReleases,
   agentUsage,
   attempts,
+  events,
   receipts,
   sessions,
   turns,
+  unassignedSessions,
 } from "../schema.ts";
 import {
   contextCoverage,
@@ -80,6 +82,15 @@ export type Observed = {
   wokeForTurn: boolean;
   /** An interrupt is still open though no turn runs. */
   openInterrupt: boolean;
+  /** What the session reads as after it, beside what that is read from. */
+  standing: {
+    status: string;
+    /** The phase of the last status its stream told. */
+    said: string | null;
+    turns: { status: string; reason: string | null }[];
+    /** A worker is asked for. */
+    workerWanted: boolean;
+  };
 };
 
 /** An event of the table, or one of the ways a turn ends that the table does not tell apart. */
@@ -155,10 +166,38 @@ export async function sessionLifecycle(client: PGlite) {
   };
   const turnsOf = (tx: Database, sessionId: string) =>
     tx
-      .select({ sequence: turns.sequence, status: turns.status })
+      .select({
+        sequence: turns.sequence,
+        status: turns.status,
+        reason: turns.terminalReason,
+      })
       .from(turns)
       .where(eq(turns.sessionId, sessionId))
       .orderBy(asc(turns.sequence));
+  const standingOf = async (
+    tx: Database,
+    sessionId: string,
+  ): Promise<Observed["standing"]> => {
+    const [told] = await tx
+      .select({ phase: sql<string>`${events.payload}->>'phase'` })
+      .from(events)
+      .where(and(eq(events.sessionId, sessionId), eq(events.type, "status")))
+      .orderBy(desc(events.id))
+      .limit(1);
+    const wanted = await tx
+      .select({ id: unassignedSessions.sessionId })
+      .from(unassignedSessions)
+      .where(eq(unassignedSessions.sessionId, sessionId));
+    return {
+      status: (await rowOf(tx, sessionId)).status,
+      said: told?.phase ?? null,
+      turns: (await turnsOf(tx, sessionId)).map(({ status, reason }) => ({
+        status,
+        reason,
+      })),
+      workerWanted: wanted.length > 0,
+    };
+  };
   const runningTurn = async (tx: Database, sessionId: string) =>
     (await turnsOf(tx, sessionId)).find((turn) => turn.status === "running");
 
@@ -258,7 +297,7 @@ export async function sessionLifecycle(client: PGlite) {
     return {};
   };
 
-  const events: Record<
+  const does: Record<
     LifecycleStep,
     (tx: Database, session: LifecycleSession) => Promise<Moved>
   > = {
@@ -528,7 +567,7 @@ export async function sessionLifecycle(client: PGlite) {
     told = [];
     let moved: Moved;
     try {
-      moved = await tx.transaction((inner) => events[step](inner, session));
+      moved = await tx.transaction((inner) => does[step](inner, session));
     } catch (error) {
       if (!hasCode(error, "STALE_EPOCH")) throw error;
       moved = { refused: "stale_worker" };
@@ -566,6 +605,7 @@ export async function sessionLifecycle(client: PGlite) {
         openInterrupt:
           [...after.values()].includes("interrupt accepted") &&
           !turnsAfter.some(({ status }) => status === "running"),
+        standing: await standingOf(tx, sessionId),
       },
       session: moved.session ?? session,
     };

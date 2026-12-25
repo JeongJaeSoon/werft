@@ -261,6 +261,7 @@ import {
   recordEvent,
   recordInputWaitStage,
   recordStatus,
+  settleStatus,
   streamClock,
 } from "./session-events.ts";
 import { sessionRepositoryOf } from "./session-repository.ts";
@@ -925,11 +926,18 @@ async function parkOnApprovalCheckpoint(
     turnRowId: turn.id,
     now,
   });
+  const takesInput = session.admissionState === "active";
   await tx
     .update(sessions)
-    .set({ status: "idle", lastTurnAt: now, updatedAt: now })
+    .set({
+      ...(takesInput ? {} : { status: "idle" as const }),
+      lastTurnAt: now,
+      updatedAt: now,
+    })
     .where(eq(sessions.id, session.id));
-  if (session.status !== "idle") {
+  if (takesInput) {
+    await settleStatus(tx, { sessionId: session.id, turnRowId: turn.id, now });
+  } else if (session.status !== "idle") {
     await recordStatus(tx, {
       sessionId: session.id,
       phase: publicStatus(
@@ -2796,21 +2804,26 @@ export function createPostgresWorkerUnitOfWork(
           turnRowId: turn.id,
           now,
         });
-        const settled =
-          parked.length > 0 || boundary === "held"
-            ? "idle"
-            : boundary === "carried"
-              ? "queued"
-              : SESSION_STATUS_BY_TERMINAL[input.terminal.status];
         // A person's close waits for no recovery decision: the session stays
         // closing, and its worker's exit closes it.
         const recovers =
           unknownOutcome && fenced.session.admissionState !== "closing";
+        // One that takes input reads as its turns say (settleStatus, below).
+        // One on its way out of it, or held for a decision, reads as this
+        // turn ended.
+        const settled =
+          fenced.session.admissionState === "active" && !unknownOutcome
+            ? null
+            : parked.length > 0 || boundary === "held"
+              ? "idle"
+              : boundary === "carried"
+                ? "queued"
+                : SESSION_STATUS_BY_TERMINAL[input.terminal.status];
         expectFenced(
           await tx
             .update(sessions)
             .set({
-              status: settled,
+              ...(settled === null ? {} : { status: settled }),
               lastTurnAt: now,
               updatedAt: now,
               ...(recovers
@@ -2847,7 +2860,13 @@ export function createPostgresWorkerUnitOfWork(
         // turn holds a question, so the stored status is the public one.
         const recovering =
           recovers && fenced.session.admissionState !== "recovery_required";
-        if (settled !== fenced.session.status || recovering) {
+        if (settled === null) {
+          await settleStatus(tx, {
+            sessionId: fence.sessionId,
+            turnRowId: turn.id,
+            now,
+          });
+        } else if (settled !== fenced.session.status || recovering) {
           await recordStatus(tx, {
             sessionId: fence.sessionId,
             phase:
@@ -3414,7 +3433,7 @@ export function confirmExecutionGone(
         unresolved,
         lost,
       });
-      await writeExitSession(tx, session, settlement, now);
+      const status = await writeExitSession(tx, session, settlement, now);
       const startupOutcome = await settleRunEnd(tx, session, settlement, now);
       await noticeIfRefused(tx, sources.notices, session.id, startupOutcome);
       if (
@@ -3437,7 +3456,12 @@ export function confirmExecutionGone(
         observedAt,
         told: sources,
       });
-      await recordExitStatus(tx, session, settlement, observedAt);
+      await recordExitStatus(
+        tx,
+        session,
+        { ...settlement, status },
+        observedAt,
+      );
       await carryParkedAnswers(tx, session, settlement, observedAt, sources);
       await settleCloseReceipts(tx, session, settlement, {
         observedAt,

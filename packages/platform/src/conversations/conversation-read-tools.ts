@@ -15,7 +15,6 @@ import {
   type ConversationTurnId,
   type ConversationTurnLeaseId,
   conversationDecisionTools,
-  ENDED_SESSION_STATUSES,
   SEARCH_COPIED_REASON,
   type SseEvent,
 } from "@werft-ai/contracts";
@@ -458,10 +457,7 @@ export function createConversationReadTools(deps: {
   ) {
     if (!internal) {
       const task = await threadTask(turn, member);
-      return task === null ||
-        (ENDED_SESSION_STATUSES as readonly string[]).includes(task.status)
-        ? []
-        : [task];
+      return task === null || task.ended ? [] : [task];
     }
     return deps.store.openTasks({
       turn,

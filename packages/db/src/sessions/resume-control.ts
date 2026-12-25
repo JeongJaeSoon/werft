@@ -40,7 +40,7 @@ import {
   principalReceipt,
 } from "./receipt-writes.ts";
 import { wakeScheduler } from "./scheduler-wake.ts";
-import { recordStatus } from "./session-events.ts";
+import { recordStatus, takeInputAgain } from "./session-events.ts";
 import { pinRefusesLive } from "./session-spec-pin.ts";
 import { dropTimedParks } from "./timed-park.ts";
 import { HEAVY_TOKEN_USE, tokenPauseHeld } from "./token-pause.ts";
@@ -175,21 +175,14 @@ export async function completeResume(
   now: Date,
 ) {
   const result = await resumeReceiptResult(tx, session);
-  await tx
-    .update(sessions)
-    .set({
-      admissionState: "active",
-      status: result.queued_turn_count > 0 ? "queued" : "idle",
-      updatedAt: now,
-    })
-    .where(eq(sessions.id, session.id));
+  const status = await takeInputAgain(tx, session.id, { updatedAt: now });
   await tx
     .update(receipts)
     .set({ status: "succeeded", error: null, result, updatedAt: now })
     .where(openResumeReceipt(session.id));
   await recordStatus(tx, {
     sessionId: session.id,
-    phase: result.queued_turn_count > 0 ? "queued" : "idle",
+    phase: status,
     extra: {
       admission_state: "active",
       resumed_from_checkpoint_revision: session.checkpointRevision,
@@ -532,14 +525,10 @@ async function cancelPause(
   // The drainer keeps its epoch and lease: the turn in flight runs on, and
   // the worker learns the pause is gone when its pause release is refused
   // as stale.
-  await tx
-    .update(sessions)
-    .set({
-      revision: sql`${sessions.revision} + 1`,
-      admissionState: "active",
-      updatedAt: now,
-    })
-    .where(eq(sessions.id, session.id));
+  const status = await takeInputAgain(tx, session.id, {
+    revision: sql`${sessions.revision} + 1`,
+    updatedAt: now,
+  });
   await tx
     .update(receipts)
     .set({
@@ -559,7 +548,7 @@ async function cancelPause(
   await recordStatus(tx, {
     sessionId: session.id,
     phase: publicStatus(
-      session.status,
+      status,
       await awaitingInputAt(tx, session.id, await dbNow(tx)),
     ),
     extra: {

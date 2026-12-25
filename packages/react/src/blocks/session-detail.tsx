@@ -7,7 +7,7 @@ import type {
 } from "@werft-ai/contracts";
 import {
   BUDGET_ACCOUNT_EVENT_MESSAGES,
-  ENDED_SESSION_STATUSES,
+  ENDED_ADMISSION_STATES,
   isCutOffTurnReason,
   TURN_WORKER_DRAINED_REASON,
 } from "@werft-ai/contracts";
@@ -505,9 +505,7 @@ export function SessionDetail({
             unconfirmed={detail.unconfirmed_work}
             finishedNote={finishedNote?.(detail)}
             watching={watching}
-            ended={ENDED_SESSION_STATUSES.some(
-              (status) => status === detail.status,
-            )}
+            ended={ENDED_ADMISSION_STATES.includes(detail.admission_state)}
             after={
               <>
                 {waiting}
