@@ -904,12 +904,27 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
                   fresh_till: Date | string | null;
                   claim: string | null;
                   replier: string | null;
+                  called: boolean;
                 }>(
                   await db.execute(sql`
                   SELECT i.topic_id, i.received_at,
                     COALESCE(i.body, t.message) AS body,
                     CASE WHEN i.requester_kind = 'slack_user'
                       THEN i.requester_id END AS replier,
+                    -- A mention of the agent is the thread's first message
+                    -- or one of its messages the agent holds.
+                    EXISTS (
+                      SELECT 1 FROM conversation_topics tp
+                      JOIN conversation_engagements e
+                        ON e.agent_id = i.agent_id
+                        AND e.workspace_id = i.workspace_id
+                        AND e.team_id = i.slack_team_id
+                        AND e.channel_id = i.slack_channel_id
+                      WHERE tp.id = i.topic_id AND e.kind = 'mention'
+                        AND (e.ts = tp.slack_thread_ts OR EXISTS (
+                          SELECT 1 FROM conversation_inputs ci
+                          WHERE ci.topic_id = tp.id
+                            AND ci.slack_ts = e.ts))) AS called,
                     -- When a later claim's look gives the reply up: as long
                     -- as it is fresh, or its judge is taken to have died.
                     (SELECT least(j.created_at + ${replyFreshFor()},
@@ -952,6 +967,7 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
           const claimed: ClaimedReplyJudgment = {
             id: row.id,
             held: row.held,
+            called: post.called,
             freshTill: new Date(post.fresh_till ?? 0),
             ...(post.claim === null ? {} : { claim: post.claim }),
             ...(post.replier === null ? {} : { replier: post.replier }),

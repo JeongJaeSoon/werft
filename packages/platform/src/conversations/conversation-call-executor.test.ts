@@ -14,6 +14,7 @@ import {
   CONVERSATION_CALL_TIMEOUT_MS,
   type ConversationCallRequest,
   createConversationCallExecutor,
+  worthAskingAgain,
 } from "./conversation-call-executor.ts";
 import type { ConversationCalls } from "./conversation-calls.ts";
 
@@ -44,7 +45,9 @@ function harness(options: {
   issue?: () => Issue | Promise<Issue>;
   answer?: () => OutboundResponse | Promise<OutboundResponse>;
   giveUp?: () => GiveUp | Promise<GiveUp>;
+  countMalformed?: () => void;
 }) {
+  const counted: string[] = [];
   const issues: Parameters<ConversationCalls["issue"]>[0][] = [];
   const givenUp: string[] = [];
   const requests: OutboundRequest[] = [];
@@ -68,6 +71,10 @@ function harness(options: {
           ? options.giveUp()
           : { outcome: "timed_out" as const };
       },
+      async countMalformed(callId) {
+        counted.push(callId);
+        options.countMalformed?.();
+      },
     },
     egressUrl: "http://egress-proxy:3129/",
     http: async (request) => {
@@ -78,7 +85,7 @@ function harness(options: {
     },
     logger: { warn: (message, fields) => logs.push({ message, fields }) },
   });
-  return { executor, issues, requests, logs, givenUp };
+  return { executor, issues, requests, logs, givenUp, counted };
 }
 
 const request: ConversationCallRequest<string> = {
@@ -194,7 +201,7 @@ describe("createConversationCallExecutor", () => {
           throw new SyntaxError(`not JSON: ${text}`);
         },
       }),
-    ).toEqual({ outcome: "malformed", callId: CALL_ID, retryable: false });
+    ).toEqual({ outcome: "malformed", callId: CALL_ID, retryable: true });
     expect(logs).toHaveLength(1);
     expect(JSON.stringify(logs)).not.toContain(ANSWER);
   });
@@ -328,22 +335,24 @@ describe("createConversationCallExecutor", () => {
       {
         answer: () =>
           answered(200, `{"content":[{"type":"text","text":"${ANSWER}`),
-        result: { outcome: "malformed", retryable: false },
+        result: { outcome: "malformed", retryable: true },
         givesUp: false,
       },
       {
         answer: () => answered(200, { content: [{ type: "tool_use" }] }),
-        result: { outcome: "malformed", retryable: false },
+        result: { outcome: "malformed", retryable: true },
         givesUp: false,
       },
       {
         answer: () => answered(200, messagesAnswer(`no tag: ${ANSWER}`)),
-        result: { outcome: "malformed", retryable: false },
+        result: { outcome: "malformed", retryable: true },
         givesUp: false,
       },
     ];
     for (const { answer, result, givesUp } of cases) {
-      const { executor, requests, logs, givenUp } = harness({ answer });
+      const { executor, requests, logs, givenUp, counted } = harness({
+        answer,
+      });
       expect(await executor.run(request)).toEqual({
         ...result,
         callId: CALL_ID,
@@ -355,7 +364,70 @@ describe("createConversationCallExecutor", () => {
       expect(logged).not.toContain(PROMPT);
       expect(logged).not.toContain(TOKEN);
       expect(givenUp).toEqual(givesUp === false ? [] : [CALL_ID]);
+      expect(counted).toEqual(result.outcome === "malformed" ? [CALL_ID] : []);
     }
+  });
+
+  test("an answer not in its shape that cannot be counted is malformed all the same", async () => {
+    const { executor } = harness({
+      answer: () => answered(200, messagesAnswer("no tag")),
+      countMalformed: () => {
+        throw new Error("database gone");
+      },
+    });
+    expect(await executor.run(request)).toEqual({
+      outcome: "malformed",
+      callId: CALL_ID,
+      retryable: true,
+    });
+  });
+
+  describe("the answer's schema", () => {
+    const answerSchema = { type: "object", additionalProperties: false };
+    const formatsOf = (requests: OutboundRequest[]) =>
+      requests.map(
+        (sent) => JSON.parse(sent.body ?? "").output_config?.format ?? null,
+      );
+    const format = { type: "json_schema", schema: answerSchema };
+
+    test("goes with the request, and is reserved for", async () => {
+      const { executor, requests, issues } = harness({});
+      await executor.run({ ...request, answerSchema });
+      expect(formatsOf(requests)).toEqual([format]);
+      expect(issues[0]?.maxRequestBytes).toBe(
+        Buffer.byteLength(requests[0]?.body ?? ""),
+      );
+    });
+
+    test("a model that refuses it is asked again without it, then no more with it; another model still is", async () => {
+      const { executor, requests } = harness({
+        answer: () =>
+          formatsOf(requests).at(-1) === null
+            ? answered(200, messagesAnswer(`<decision>${ANSWER}</decision>`))
+            : answered(400, { error: { message: ANSWER } }),
+      });
+      const refused = await executor.run({ ...request, answerSchema });
+      expect(refused).toMatchObject({ status: 400, retryable: true });
+      expect(worthAskingAgain(refused)).toBe(true);
+      for (const _ of [1, 2]) {
+        expect((await executor.run({ ...request, answerSchema })).outcome).toBe(
+          "answered",
+        );
+      }
+      await executor.run({ ...request, answerSchema, model: "claude-other" });
+      expect(formatsOf(requests)).toEqual([format, null, null, format]);
+    });
+
+    test("a request refused without it too was not refused for it: no third try, and the next request has it again", async () => {
+      const { executor, requests } = harness({
+        answer: () => answered(400, { error: { message: ANSWER } }),
+      });
+      await executor.run({ ...request, answerSchema });
+      const plain = await executor.run({ ...request, answerSchema });
+      expect(worthAskingAgain(plain)).toBe(false);
+      await executor.run({ ...request, answerSchema });
+      expect(formatsOf(requests)).toEqual([format, null, format]);
+    });
   });
 
   test("a 429 with no retry-after gives the soonest rate limit reset still ahead as its wait, and none when every reset is past", async () => {

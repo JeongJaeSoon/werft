@@ -1056,6 +1056,10 @@ export const judgmentChannelTallies = pgTable(
     unlistenedCount: bigint("unlistened_count", { mode: "number" })
       .notNull()
       .default(0),
+    /** Judgment and summary answers not in the shape asked for, each call. */
+    malformedCount: bigint("malformed_count", { mode: "number" })
+      .notNull()
+      .default(0),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull(),
   },
   (table) => [
@@ -1075,6 +1079,10 @@ export const judgmentChannelTallies = pgTable(
     check(
       "judgment_channel_tallies_unlistened_check",
       sql`${table.unlistenedCount} >= 0`,
+    ),
+    check(
+      "judgment_channel_tallies_malformed_check",
+      sql`${table.malformedCount} >= 0`,
     ),
     check(
       "judgment_channel_tallies_slack_check",

@@ -1266,6 +1266,169 @@ describe("an unasked turn the budget refused, told in its thread", () => {
   });
 });
 
+describe("a reply whose judgment could not be read", () => {
+  const REPLY = "100.000002";
+  const unread: Pick<M1Judge, "judge"> = {
+    judge: async (subject) => ({
+      record: {
+        verdict: { outcome: "failed", decision: "quiet", reason: "malformed" },
+        refs: subject.posts.map((post) => post.ts),
+        sources: { keys: [], overflow: false },
+        releaseId: null,
+        callKey: conversationCallKeySchema.parse(`${subject.key}:m1`),
+        attempts: 2,
+        summary: null,
+        target: null,
+      },
+      left: [],
+      modelCalled: true,
+      unread: true,
+    }),
+  };
+
+  /** A held reply in the thread of a post the agent engaged as `kind`. */
+  async function judged(kind: "mention" | "proactive", engagedTs: string) {
+    const at = await place();
+    await client.query(
+      `INSERT INTO conversation_engagements (workspace_id, agent_id, team_id,
+        channel_id, ts, kind, conversation_turn_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+      [WORKSPACE, AGENT, TEAM, CHANNEL, engagedTs, kind, randomUUID()],
+    );
+    await db.transaction((tx) =>
+      holdBufferedInput(
+        tx,
+        { workspaceId: WORKSPACE, agentId: AGENT, teamId: TEAM },
+        {
+          topicId: at.topicId,
+          channelId: CHANNEL,
+          ts: REPLY,
+          buffered: { body: "and on Friday?", slackUserId: "U0P" },
+          judgment: "m1_engaged",
+        },
+      ),
+    );
+    const spoken: M1Spoken[] = [];
+    await runReplyJudgments({
+      store: createPostgresM1JudgmentStore(db),
+      judge: unread,
+      speaker: { speak: async (each) => void spoken.push(each) },
+      logger: { warn: () => {}, info: () => {} },
+      deadline: Number.POSITIVE_INFINITY,
+    });
+    return { at, spoken };
+  }
+  const records = async () =>
+    (
+      await client.query(
+        `SELECT outcome, decision, reason, target_ts, turn_id
+         FROM conversation_judgments WHERE agent_id = $1`,
+        [AGENT],
+      )
+    ).rows;
+
+  test("in a thread a mention called the agent in: one unasked turn, and the record it is tied to says it was unread", async () => {
+    const { at, spoken } = await judged("mention", "100.000001");
+    expect(spoken.map((each) => each.target.ts)).toEqual([REPLY]);
+    const [first] = spoken;
+    if (first === undefined) throw new Error("one");
+    const { turnId, issued } = issue(at, first.judgmentId, {
+      sources: [REPLY],
+    });
+    expect((await issued).outcome).toBe("issued");
+    expect(await records()).toEqual([
+      {
+        outcome: "failed",
+        decision: "speak",
+        reason: "malformed",
+        target_ts: REPLY,
+        turn_id: turnId,
+      },
+    ]);
+    // Judged and answered once: neither is done again.
+    expect(await createPostgresM1JudgmentStore(db).claimReplies()).toEqual([]);
+    expect(
+      (await issue(at, first.judgmentId, { sources: [REPLY] }).issued).outcome,
+    ).toBe("duplicate");
+    expect((await turnsOf()).rows).toHaveLength(1);
+  });
+
+  test("the agent spoke first in the thread, or was called in another: quiet, no turn", async () => {
+    for (const [kind, engagedTs] of [
+      ["proactive", "100.000001"],
+      ["mention", "200.000001"],
+    ] as const) {
+      await fresh();
+      const { spoken } = await judged(kind, engagedTs);
+      expect(spoken).toEqual([]);
+      expect(await records()).toEqual([
+        {
+          outcome: "failed",
+          decision: "quiet",
+          reason: "malformed",
+          target_ts: null,
+          turn_id: null,
+        },
+      ]);
+    }
+  });
+
+  test("a failure of another reason, or of an overheard batch, cannot be recorded as speaking", async () => {
+    const at = await place();
+    const engaged = await spoke(at, REPLY, [REPLY], "m1_engaged");
+    const batch = await spoke(at);
+    for (const [id, reason] of [
+      [engaged, "timed_out"],
+      [batch, "malformed"],
+    ] as const) {
+      let error: unknown;
+      try {
+        await client.query(
+          "UPDATE conversation_judgments SET outcome = 'failed', reason = $2 WHERE id = $1",
+          [id, reason],
+        );
+      } catch (thrown) {
+        error = thrown;
+      }
+      expect(String(error)).toContain("conversation_judgments_verdict_check");
+    }
+  });
+
+  test("each answer not in its shape adds one to its channel's tally", async () => {
+    const at = await place();
+    const callId = conversationCallIdSchema.parse(randomUUID());
+    const issued = await calls().issueAtomic({
+      callId,
+      tokenHash: hashConversationCallToken(randomUUID()),
+      workspaceId: WORKSPACE,
+      agentId: AGENT,
+      conversationId: at.conversationId,
+      topicId: null,
+      callClass: "m1",
+      releaseId: null,
+      callKey: conversationCallKeySchema.parse(`${randomUUID()}:m1`),
+      attempt: 1,
+      root: { kind: "none" },
+      connectionId: "conn-messages",
+      path: "/v1/messages",
+      ...LIMITS,
+      reserve: conversationCallReserve(LIMITS),
+      unmetered: false,
+      pricedBy: "table",
+      ttlMs: 120_000,
+    });
+    expect(issued.outcome).toBe("issued");
+    await calls().countMalformed({ callId });
+    await calls().countMalformed({ callId });
+    const { rows } = await client.query(
+      `SELECT slack_channel_id, malformed_count::int AS malformed
+       FROM judgment_channel_tallies WHERE agent_id = $1`,
+      [AGENT],
+    );
+    expect(rows).toEqual([{ slack_channel_id: CHANNEL, malformed: 2 }]);
+  });
+});
+
 describe("conversation_judgments' unasked columns (migration)", () => {
   const insert = (fields: {
     decision: "speak" | "quiet" | null;
