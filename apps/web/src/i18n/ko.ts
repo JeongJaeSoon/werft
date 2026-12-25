@@ -45,6 +45,7 @@ import { linkedKo } from "./linked.ts";
 import { loginMethodsKo } from "./login-methods.ts";
 import { loginProvidersKo } from "./login-providers.ts";
 import { loginSessionsKo } from "./login-sessions.ts";
+import { managingTeamChangeKo } from "./managing-team-change.ts";
 import { membersKo } from "./members.ts";
 import { memoryAccessKo } from "./memory-access.ts";
 import { modelsKo } from "./models.ts";
@@ -337,6 +338,7 @@ export const slackKo = {
   "slack.judgments.answerAll": "모든 결과",
   "slack.judgments.answer": "결과",
   "slack.judgments.answerNone": "없음",
+  "slack.judgments.answeredWithLater": "뒤의 글에서 함께 답함",
   "slack.judgments.answer.replied": "답하기로 정함",
   "slack.judgments.answer.no_reply": "답하지 않기로 정함",
   "slack.judgments.answer.no_decision": "정하지 못하고 끝남",
@@ -365,6 +367,7 @@ export const slackKo = {
   "slack.judgments.headApiBase":
     "GitHub가 저장소를 찾지 못해 더 새 지침이 있는지 모릅니다. 설치의 GitHub API 주소와 GitHub App의 저장소 접근 권한을 확인하세요.",
   "slack.judgments.reason.not_for_agent": "에이전트에게 한 말이 아님",
+  "slack.judgments.reason.addressed_to_other_agent": "다른 에이전트를 부른 글",
   "slack.judgments.reason.human_conversation": "사람끼리의 대화",
   "slack.judgments.reason.already_handled": "이미 처리됨",
   "slack.judgments.reason.out_of_scope": "맡은 일 밖",
@@ -496,6 +499,7 @@ export const ko = {
   ...homeKo,
   ...homeTimelineKo,
   ...inboxKo,
+  ...managingTeamChangeKo,
   ...membersKo,
   ...teamsKo,
   ...agentListKo,

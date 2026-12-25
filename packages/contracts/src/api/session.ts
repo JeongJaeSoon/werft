@@ -816,6 +816,40 @@ export const sessionTaskSchema = z.object({
 export type SessionTask = z.infer<typeof sessionTaskSchema>;
 export type TaskClosedBy = (typeof TASK_CLOSED_BY_VALUES)[number];
 
+/** What a session's work may wait on a person for. */
+export const SESSION_PROGRESS_WAIT_VALUES = [
+  "question",
+  "permission",
+  "pr_review",
+] as const;
+export type SessionProgressWait = (typeof SESSION_PROGRESS_WAIT_VALUES)[number];
+export const isSessionProgressWait = (
+  value: string | undefined,
+): value is SessionProgressWait =>
+  (SESSION_PROGRESS_WAIT_VALUES as readonly (string | undefined)[]).includes(
+    value,
+  );
+
+export const sessionProgressSchema = z.object({
+  now: z.string().min(1).meta({
+    description: "The agent's own words, in Markdown.",
+  }),
+  updated_at: timestampSchema,
+  waits_for: z.enum(SESSION_PROGRESS_WAIT_VALUES).nullable().meta({
+    description:
+      "What the work waits on a person for in its Slack thread: an answer, an approval or a pull request's review. Null when it waits on nobody, and for a session with no Slack thread.",
+  }),
+  waits_on_name: z.string().min(1).nullable().meta({
+    description:
+      "The member waited on. Null when `waits_for` is, or when more than one person may answer.",
+  }),
+  slack_url: z.url().nullable().meta({
+    description:
+      "The progress message in Slack; it opens only for someone who can read it there. Null when there is none.",
+  }),
+});
+export type SessionProgress = z.infer<typeof sessionProgressSchema>;
+
 /** The most recent forks a session detail lists. */
 export const SESSION_FORKS_SHOWN = 20;
 export const sessionForkedFromSchema = z.object({
@@ -833,6 +867,9 @@ export const sessionForkSchema = z.object({
   revision: revisionSchema,
 });
 export type SessionFork = z.infer<typeof sessionForkSchema>;
+
+export const SESSION_DOCKER_VALUES = ["on", "unavailable"] as const;
+export type SessionDocker = (typeof SESSION_DOCKER_VALUES)[number];
 
 export const sessionDetailSchema = sessionSummarySchema.extend({
   workspace_retained_until: timestampSchema.nullable().optional().meta({
@@ -931,9 +968,17 @@ export const sessionDetailSchema = sessionSummarySchema.extend({
     description:
       "Whether the caller may read `GET /v1/sessions/{id}/egress-accesses`: an admin of the workspace or of the session's agent. Absent from a server older than the field.",
   }),
+  progress: sessionProgressSchema.nullable().optional().meta({
+    description:
+      "What the agent last said it is doing. Null when it said nothing, or when the message its turn came from was deleted. Absent from a server older than the field.",
+  }),
   isolation_level: securityLevelSchema.nullable().optional().meta({
     description:
       "The isolation level of the worker running the session now. Null while no worker runs it. Absent from a server older than the field.",
+  }),
+  docker: z.enum(SESSION_DOCKER_VALUES).nullable().optional().meta({
+    description:
+      "How the worker running the session now was started, of Docker. `on`: with it, so the session's tools can read its session credentials. `unavailable`: without it, though a repository asked for it, because the installation does not provide it. Null when no repository asked, when the agent blocks Docker, and while no worker runs the session. Absent from a server older than the field.",
   }),
   launch_records_readable: z.boolean().optional().meta({
     description:

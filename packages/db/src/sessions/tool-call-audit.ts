@@ -6,7 +6,10 @@ import {
   TOOL_AUDIT_RECORD_VERSION,
   type ToolAuditBasis,
 } from "@werft-ai/contracts";
-import type { ToolAuditOutcome } from "@werft-ai/platform";
+import {
+  REQUEST_CANCELLED_BY_TEAM_CHANGE,
+  type ToolAuditOutcome,
+} from "@werft-ai/platform";
 import { and, eq, inArray, isNotNull } from "drizzle-orm";
 import { requestPlace, turnPlace } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
@@ -460,6 +463,9 @@ function endedBy(
   request: PendingRow,
   at: Date,
 ): "expired" | "cancelled" | null {
+  if (request.settledReason === REQUEST_CANCELLED_BY_TEAM_CHANGE) {
+    return "cancelled";
+  }
   if (request.settledOutcome === "expired") return "expired";
   if (request.settledOutcome === "cancelled") return "cancelled";
   if (request.resolvedAt !== null) {

@@ -8,6 +8,7 @@ import {
   type ConversationTurnId,
   conversationCallKeySchema,
   conversationIdSchema,
+  conversationInstructionsRoom,
   conversationRuntimeIdSchema,
   conversationTopicIdSchema,
   conversationTurnIdSchema,
@@ -26,11 +27,13 @@ import {
   type AgentRecord,
   type ConversationChannelBinding,
   type ConversationToolTurn,
+  conversationAgentText,
   createGitHubGate,
   type GitHubApi,
   type GitHubConnection,
   type GitHubGateReceipt,
   type SessionCatalog,
+  TASK_REACH_TEXT,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
@@ -47,6 +50,8 @@ import {
 } from "./conversation-repository-reads.ts";
 import { wireGitHubAgentContext } from "./github-agent-context.ts";
 
+// What the agent store reads back, as a real agent's card holds.
+const CAPABILITIES = { tools: ["Read"], mcp: null, forbidden: [] };
 const NOW = Date.parse("2026-12-15T00:00:00.000Z");
 const WORKSPACE = crypto.randomUUID();
 const AGENT = crypto.randomUUID();
@@ -351,12 +356,13 @@ describe("wireConversationReads", () => {
     const workspaceId = crypto.randomUUID();
     const first = await makeFixtureRelease(db, {
       workspaceId,
-      card: { agents_md: "Answer in Korean." },
+      card: { capabilities: CAPABILITIES, agents_md: "Answer in Korean." },
     });
     const { agentId } = await releaseAgent(db, first);
     let last: unknown = null;
     const { topicSessionChecks } = wireConversationReads({
       db,
+      catalog: PRESS_CATALOG,
       store: { previousTurn: () => Promise.resolve(last) },
       logger: { warn() {} },
     } as unknown as Parameters<typeof wireConversationReads>[0]);
@@ -400,11 +406,14 @@ describe("wireConversationReads", () => {
       };
       return {
         started: out.fresh_input.text,
-        notice: out.instructions_notice?.split("\n\n")[1],
+        notice: out.instructions_notice,
       };
     };
 
-    expect((await told()).started).toContain("Answer in Korean.");
+    const { started } = await told();
+    expect(started).toContain('Your name is "fixture agent".');
+    expect(started).toContain("Answer in Korean.");
+    expect(started).toContain(TASK_REACH_TEXT);
 
     const [release] = await db
       .select()
@@ -416,7 +425,11 @@ describe("wireConversationReads", () => {
       id: versionId,
       agentId,
       versionNo: 2,
-      card: { model: TEST_MODEL, agents_md: "Answer in Japanese." },
+      card: {
+        model: TEST_MODEL,
+        capabilities: CAPABILITIES,
+        agents_md: "Answer in Japanese.",
+      },
       contentSha256: sha256(versionId),
     });
     const draft = `sha256:${sha256("draft")}`;
@@ -425,13 +438,148 @@ describe("wireConversationReads", () => {
       .values({ ...release, id: draft, versionId });
     expect((await told()).notice).toBeUndefined();
     await activateRelease(db, draft);
-    expect((await told()).notice).toBe("Answer in Japanese.");
+    expect((await told()).notice).toContain("Answer in Japanese.");
     await activateRelease(db, first);
-    expect((await told()).notice).toBe("Answer in Korean.");
+    expect((await told()).notice).toContain("Answer in Korean.");
+    await db
+      .update(schema.agents)
+      .set({ name: "docs keeper" })
+      .where(eq(schema.agents.id, agentId));
+    expect((await told()).notice).toContain('Your name is "docs keeper".');
 
-    expect(await schema.activeAgentsMd(db, crypto.randomUUID(), agentId)).toBe(
-      "",
+    expect(
+      await schema.activeAgentCard(db, crypto.randomUUID(), agentId),
+    ).toBeNull();
+  });
+
+  test("a turn's open tasks are judged by who is in its channel, and linked to this console", async () => {
+    const stage = await proposalPressStage(db);
+    // Its channel is one the agent is bound to, on an install verified now.
+    await client.query(
+      "UPDATE slack_installations SET status = 'verified', verified_at = now(), bot_user_id = 'U0BOT' WHERE workspace_id = $1",
+      [stage.workspaceId],
     );
+    await client.query(
+      "UPDATE surface_bindings SET status = 'ready' WHERE workspace_id = $1",
+      [stage.workspaceId],
+    );
+    const [turn] = (
+      await client.query(
+        `SELECT ct.id AS "turnId", ct.workspace_id AS "workspaceId",
+           ct.agent_id AS "agentId", ct.conversation_id AS "conversationId",
+           ct.topic_id AS "topicId",
+           json_build_object('kind', 'channel', 'teamId', c.team_id,
+             'channelId', c.channel_id, 'private', false) AS place
+         FROM conversation_turns ct JOIN conversations c ON c.id = ct.conversation_id
+         WHERE ct.id = $1`,
+        [stage.turnId],
+      )
+    ).rows as object[];
+    const task = {
+      title: null,
+      titleSources: [],
+      status: "running",
+      createdAt: new Date(0),
+      threadTs: null,
+      pullRequest: null,
+    };
+    const listed = async (outsiders: "absent" | "present") => {
+      const { readTools } = wireConversationReads({
+        db,
+        catalog: PRESS_CATALOG,
+        store: {
+          admit: async () => ({
+            outcome: "admitted",
+            turn: {
+              ...turn,
+              requester: { kind: "operator", id: "op" },
+              installationId: crypto.randomUUID(),
+              thread: null,
+            },
+          }),
+          openTasks: async () => [
+            { ...task, sessionId: "open", closedToGuests: false },
+            { ...task, sessionId: "closed", closedToGuests: true },
+          ],
+          markInternalRead: async () => true,
+          readTooMuch: async () => false,
+        },
+        sharing: { sharingOf: async () => "internal" },
+        channels: { outsidersIn: async () => outsiders },
+        consoleOrigin: "https://console.example",
+        logger: { warn() {} },
+      } as unknown as Parameters<typeof wireConversationReads>[0]);
+      const read = await readTools.call({ tool: "list_open_tasks" } as never);
+      if (read.outcome !== "read") throw new Error(read.outcome);
+      return (JSON.parse(read.text).tasks as { link: string }[]).map(
+        ({ link }) => link,
+      );
+    };
+    const open = "https://console.example/sessions/open";
+    expect(await listed("present")).toEqual([open]);
+    expect(await listed("absent")).toEqual([
+      open,
+      "https://console.example/sessions/closed",
+    ]);
+  });
+
+  test("a turn is told what holds of every task, and never which servers or repositories its agent has, wherever its channel is", async () => {
+    const stage = await proposalPressStage(db);
+    await db.insert(schema.workspaceMcpServers).values({
+      id: crypto.randomUUID(),
+      workspaceId: stage.workspaceId,
+      name: "payroll",
+      url: "https://payroll.example.com",
+      authKind: "none",
+      toolDefault: "allow_all",
+      tools: [{ name: "post", description: null }],
+    });
+    const { rows } = await client.query<{
+      conversation_id: string;
+      topic_id: string;
+    }>(
+      "SELECT conversation_id, topic_id FROM conversation_turns WHERE id = $1",
+      [stage.turnId],
+    );
+    const told = async () => {
+      const { topicSessionChecks } = wireConversationReads({
+        db,
+        catalog: PRESS_CATALOG,
+        store: { previousTurn: () => Promise.resolve(null) },
+        sharing: { sharingOf: async () => null },
+        logger: { warn() {} },
+      } as unknown as Parameters<typeof wireConversationReads>[0]);
+      const out = await topicSessionChecks.handOut(
+        {
+          turn_id: conversationTurnIdSchema.parse(crypto.randomUUID()),
+          scope: {
+            workspace_id: stage.workspaceId,
+            agent_id: stage.agentId,
+            ...rows[0],
+          },
+          input: { text: "hi" },
+          fresh_input: { text: "hi" },
+        } as unknown as ConversationRuntimeTurn,
+        conversationRuntimeIdSchema.parse(crypto.randomUUID()),
+        true,
+      );
+      return out.fresh_input.text;
+    };
+    // Internal, shared, and never heard of.
+    for (const [externalShared, externalSharedAt] of [
+      [false, new Date()],
+      [true, new Date()],
+      [false, null],
+    ] as const) {
+      await db
+        .update(schema.surfaceBindings)
+        .set({ externalShared, externalSharedAt })
+        .where(eq(schema.surfaceBindings.agentId, stage.agentId));
+      const text = await told();
+      expect(text).toContain(TASK_REACH_TEXT);
+      expect(text).not.toContain("payroll");
+      expect(text).not.toContain("sandbox");
+    }
   });
 
   test("a turn's permit is raised by the bytes of its agent's stored instructions, for its own calls alone, and never lowered", async () => {
@@ -461,11 +609,12 @@ describe("wireConversationReads", () => {
     }
     const release = await makeFixtureRelease(db, {
       workspaceId: stage.workspaceId,
-      card: { agents_md: '지침\n"' },
+      card: { capabilities: CAPABILITIES, agents_md: '지침\n"' },
     });
     const { agentId } = await releaseAgent(db, release);
     const { topicSessionChecks } = wireConversationReads({
       db,
+      catalog: PRESS_CATALOG,
       store: { previousTurn: () => Promise.resolve(null) },
       logger: { warn() {} },
     } as unknown as Parameters<typeof wireConversationReads>[0]);
@@ -486,8 +635,15 @@ describe("wireConversationReads", () => {
       true,
       true,
     );
-    // Two characters of three bytes, a line break and a quote of two.
-    const raised = CONVERSATION_TOPIC_SESSION_MAX_BYTES + 10;
+    const raised =
+      CONVERSATION_TOPIC_SESSION_MAX_BYTES +
+      conversationInstructionsRoom(
+        conversationAgentText({
+          name: "fixture agent",
+          agentsMd: '지침\n"',
+          language: null,
+        }),
+      );
     expect(await bytesOf(stage.turnId)).toBe(raised);
     expect(await bytesOf(other.turnId)).toBe(
       CONVERSATION_TOPIC_SESSION_MAX_BYTES,
@@ -614,6 +770,15 @@ describe("wireConversationReads", () => {
       outcome: "refused",
       reason: "unknown_repository",
     });
+    // Its settings still list it.
+    await db
+      .update(schema.agents)
+      .set({ githubEnabled: false })
+      .where(eq(schema.agents.id, stage.agentId));
+    expect(await propose("acme/werft-sandbox")).toEqual({
+      outcome: "refused",
+      reason: "unknown_repository",
+    });
     expect(recorded).toEqual([
       expect.objectContaining({ repository: "sandbox" }),
     ]);
@@ -625,7 +790,10 @@ describe("wireConversationReads", () => {
     const { readTools } = wireConversationReads({
       db,
       catalog: PRESS_CATALOG,
-      store: { admit: async () => ({ outcome: "admitted", turn }) },
+      store: {
+        admit: async () => ({ outcome: "admitted", turn }),
+        readTooMuch: async () => false,
+      },
       channels: {
         call: async (...asked: unknown[]) => {
           calls.push(asked);

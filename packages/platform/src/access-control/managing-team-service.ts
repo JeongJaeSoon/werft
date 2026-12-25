@@ -1,0 +1,99 @@
+import type {
+  GetManagingTeamReviewResponse,
+  ManagingTeamChangePreview,
+  ReviewManagingTeamChangeRequest,
+  SetAgentManagingTeamRequest,
+  SetAgentManagingTeamResponse,
+} from "@werft-ai/contracts";
+import { accepted, personOf } from "./agent-admin-service.ts";
+import type { AuthorizationPolicy, Caller } from "./policy.ts";
+import type { ManagingTeamStore } from "./ports/managing-team-store.ts";
+import { requirePermitted } from "./require-permitted.ts";
+import { SessionServiceError } from "./service-errors.ts";
+
+// Which team manages an agent, what changing it cuts, and what the new team
+// looks through afterwards.
+export function createManagingTeamService(deps: {
+  authorization: AuthorizationPolicy;
+  store: ManagingTeamStore;
+  newId?: () => string;
+}) {
+  const { authorization, store } = deps;
+  const newId = deps.newId ?? (() => crypto.randomUUID());
+
+  /** The person who administers the agent, as the store judges them again. */
+  const adminOf = async (caller: Caller, agentId: string) => {
+    await requirePermitted(authorization, caller, "agent.admin.manage", {
+      kind: "agent",
+      id: agentId,
+    });
+    return { principal: caller, ...personOf(caller) };
+  };
+
+  return {
+    /**
+     * Replaces the agent's managing team, and cuts what `keep` does not name.
+     * Admins name any live team; anyone else who administers the agent only a
+     * team they are in.
+     */
+    async set(
+      caller: Caller,
+      agentId: string,
+      { team_id: teamId, keep = {} }: SetAgentManagingTeamRequest,
+    ): Promise<SetAgentManagingTeamResponse> {
+      const actor = await adminOf(caller, agentId);
+      const receiptId = newId();
+      const result = accepted(
+        await store.set({ actor, receiptId, agentId, teamId, keep }),
+      );
+      return {
+        agent: result.agent,
+        receipt_id: result.outcome === "unchanged" ? null : receiptId,
+      };
+    },
+
+    /** What `set` to this team would do now; writes nothing. */
+    async preview(
+      caller: Caller,
+      agentId: string,
+      teamId: string,
+    ): Promise<ManagingTeamChangePreview> {
+      const actor = await adminOf(caller, agentId);
+      const result = accepted(await store.preview({ actor, agentId, teamId }));
+      if (result.outcome === "unchanged") {
+        throw new SessionServiceError(
+          "REVISION_CONFLICT",
+          "That team manages the agent already",
+        );
+      }
+      return result.preview;
+    },
+
+    /** The agent's last change of managing team, for those who manage it. */
+    async review(
+      caller: Caller,
+      agentId: string,
+    ): Promise<GetManagingTeamReviewResponse> {
+      await requirePermitted(authorization, caller, "agent.settings_read", {
+        kind: "agent",
+        id: agentId,
+      });
+      return { review: await store.review(caller.ownerId, agentId) };
+    },
+
+    /** Marks one part of that change as gone through. */
+    async markReviewed(
+      caller: Caller,
+      agentId: string,
+      { part, changed_at: changedAt }: ReviewManagingTeamChangeRequest,
+    ): Promise<GetManagingTeamReviewResponse> {
+      const actor = await adminOf(caller, agentId);
+      const result = accepted(
+        await store.markReviewed({ actor, agentId, part, changedAt }),
+      );
+      return { review: result.review };
+    },
+  };
+}
+
+export type ManagingTeamService = ReturnType<typeof createManagingTeamService>;

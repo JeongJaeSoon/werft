@@ -388,6 +388,8 @@ export interface GitHubConversationReadGate {
     repo: RepoRef;
     permissions: GitHubPermissions;
     api: GitHubApi;
+    /** The rate-limit unit `api` spends from, as a grant's. */
+    unit(): Promise<string>;
   } | null>;
   /**
    * What an agent's turn may read now, judged as `conversationRead` judges

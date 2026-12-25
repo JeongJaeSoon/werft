@@ -11,6 +11,7 @@ import {
   type RegisterPendingRequest,
   type RegisterPendingResponse,
   type SessionEventPayload,
+  type TurnFile,
   type WorkerScope,
 } from "@werft-ai/contracts";
 import {
@@ -44,6 +45,8 @@ async function waitFor(check: () => boolean, what: string) {
     await Bun.sleep(1);
   }
 }
+
+const LOG = { id: "F1", name: "error.log", this_turn: true as const };
 
 function registry(
   options: Partial<PendingRequestsOptions> & { timeoutMs?: number } = {},
@@ -123,9 +126,9 @@ function registry(
       );
     },
     // Answers the callback the engine knows as `request_id`.
-    async answer(answer: PostSessionAnswerRequest) {
+    async answer(answer: PostSessionAnswerRequest, files?: TurnFile[]) {
       const requestId = await idFor(answer.request_id);
-      gateway.answer({ ...answer, request_id: requestId });
+      gateway.answer({ ...answer, request_id: requestId }, undefined, files);
       return requestId;
     },
   };
@@ -590,6 +593,40 @@ describe("PendingRequestRegistry", () => {
     });
   });
 
+  test("lays out the files an answer came with, and tells the engine beside its words", async () => {
+    const given: unknown[] = [];
+    for (const [filesOf, told] of [
+      [async () => "Files: F1", "it broke\n\nFiles: F1"],
+      [async () => undefined, "it broke"],
+      [
+        () => Promise.reject(new Error("no room left")),
+        expect.stringMatching(/^it broke\n\nThe files .* could not be read/),
+      ],
+    ] as const) {
+      const harness = registry({
+        filesOf: (files) => {
+          given.push(files);
+          return filesOf();
+        },
+      });
+      const decision = harness.ask(question("req-files"));
+      const words = {
+        question_id: "q0",
+        selected_option_ids: [],
+        free_text: "it broke",
+      };
+      await harness.answer(
+        { request_id: "req-files", kind: "question", answers: [words] },
+        [LOG],
+      );
+      expect(await decision).toEqual({
+        kind: "answered",
+        answers: [{ ...words, free_text: told }],
+      });
+    }
+    expect(given).toEqual([[LOG], [LOG], [LOG]]);
+  });
+
   test.each([
     ["stale", { outcome: "cancelled", answer_result: "stale" }],
     ["unknown", { outcome: "answered", answer_result: "unknown" }],
@@ -782,6 +819,48 @@ describe("PendingRequestRegistry", () => {
       kind: "cancelled",
       reason: "refused",
       message: "The answer was given for different tool arguments",
+    });
+  });
+
+  test("denies the request the gateway cancelled and leaves the others waiting", async () => {
+    const gateway = new FakeWorkerGateway();
+    const poll = gateway.pendingControl.bind(gateway);
+    const cancelled: string[] = [];
+    gateway.pendingControl = async (request) => ({
+      ...(await poll(request)),
+      // Handed out again until the worker settles it, as the real one does.
+      cancelled: cancelled
+        .filter((id) => !gateway.settled.some((s) => s.request_id === id))
+        .map((request_id) => ({ request_id, message: "The team changed" })),
+    });
+    const harness = registry({ gateway });
+    const first = harness.ask(permission("req-cancelled"));
+    const second = harness.ask(permission("req-kept", "pwd"));
+    const requestId = await harness.idFor("req-cancelled");
+    const keptId = await harness.idFor("req-kept");
+
+    cancelled.push(requestId);
+
+    expect(await first).toEqual({
+      kind: "cancelled",
+      reason: "refused",
+      message: "The team changed",
+    });
+    await waitFor(() => gateway.settled.length === 1, "settlement");
+    expect(gateway.settled).toEqual([
+      { request_id: requestId, outcome: "cancelled", reason: "refused" },
+    ]);
+    expect(harness.registry.outstanding).toBe(1);
+    expect(harness.lost).toHaveLength(0);
+
+    gateway.answer({
+      request_id: keptId,
+      kind: "permission",
+      decision: "allow",
+    });
+    expect(await second).toEqual({
+      kind: "selected",
+      optionKind: "allow_once",
     });
   });
 

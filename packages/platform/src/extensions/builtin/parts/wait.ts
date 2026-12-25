@@ -114,6 +114,8 @@ const REFUSED: Record<WaitArmRefusal, string> = {
     "this agent has no monthly budget, or a budget of 0, and work it goes on with by itself is paid from that budget. Tell the person: an admin can set the agent's budget in the Werft console, and then they can ask again.",
   turned_off:
     "a person turned off the wait that started this turn. Finish what you can now, and do not wait again unless a person asks.",
+  restarted:
+    "a person started this session over while this turn ran, so its work is no longer wanted. End the turn.",
   past_end:
     "the time to stop waiting has passed. Say in your reply how far the work got.",
   outsider:

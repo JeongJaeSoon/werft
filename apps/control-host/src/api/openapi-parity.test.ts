@@ -57,6 +57,7 @@ import type {
   JudgmentReviewService,
   LaunchRecordReadService,
   LinkedAccountService,
+  ManagingTeamService,
   MemberService,
   MemoryAccessService,
   MemoryRefusalListService,
@@ -70,6 +71,7 @@ import type {
   SessionOutcomeService,
   SessionOutputService,
   SessionPushList,
+  SessionRestartService,
   SessionService,
   SessionShareService,
   SessionStops,
@@ -307,6 +309,7 @@ function apiApp() {
         router,
         {} as WatchService,
         {} as StoppedWaitService,
+        {} as SessionRestartService,
         {} as EndingNoticeService,
       );
       registerTaskProposalStartRoutes(
@@ -353,6 +356,7 @@ function apiApp() {
         router,
         {} as TeamService,
         {} as AgentAdminService,
+        {} as ManagingTeamService,
         {} as SlackChannelSearchService,
       );
       registerAgentUsageRoutes(router, {} as AgentUsageService);

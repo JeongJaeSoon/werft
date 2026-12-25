@@ -35,6 +35,7 @@ import {
   type SessionEventPayload,
   type TerminateSessionResponse,
 } from "@werft-ai/contracts";
+import type { RearmSessionWaitResponse } from "@werft-ai/contracts/watches-api";
 import {
   agentQuery,
   agentSessionListsFilter,
@@ -47,6 +48,7 @@ import {
   sessionLaunchRecordsQuery,
   sessionPushesQuery,
   sessionQuery,
+  sessionRestartsQuery,
   sessionShareQuery,
   sessionsQuery,
   sessionTurnsQuery,
@@ -115,6 +117,12 @@ export function useSessionTurns(id: string, enabled: boolean) {
   return useQuery({ ...sessionTurnsQuery(client, id), enabled });
 }
 
+/** Where the session was started over; none to a host with an API key. */
+export function useSessionRestarts(id: string, enabled: boolean) {
+  const { client } = useWerft();
+  return useQuery({ ...sessionRestartsQuery(client, id), enabled });
+}
+
 export function useSessionCheckpoints(id: string, enabled: boolean) {
   const { client } = useWerft();
   return useInfiniteQuery({ ...sessionCheckpointsQuery(client, id), enabled });
@@ -164,6 +172,7 @@ type SessionPart =
   | "pending"
   | "usage"
   | "turns"
+  | "restarts"
   | "github"
   | "denials";
 
@@ -202,6 +211,9 @@ function refreshSession(
         break;
       case "turns":
         void queryClient.invalidateQueries(sessionTurnsQuery(client, id));
+        break;
+      case "restarts":
+        void queryClient.invalidateQueries(sessionRestartsQuery(client, id));
         break;
       case "github":
         void queryClient.invalidateQueries(sessionPushesQuery(client, id));
@@ -719,6 +731,26 @@ export function useSessionControl(id: string) {
   });
 }
 
+/** Waits again for one thing a restart of the session ended. */
+export function useRearmSessionWait(id: string) {
+  const { client } = useWerft();
+  const queryClient = useQueryClient();
+  return useMutation<
+    RearmSessionWaitResponse,
+    ApiError,
+    Body["RearmSessionWaitRequest"]
+  >({
+    mutationFn: (body) =>
+      unwrap(
+        client.POST("/v1/sessions/{id}/rearm", {
+          params: { path: { id } },
+          body,
+        }),
+      ) as Promise<RearmSessionWaitResponse>,
+    onSuccess: () => refreshSession(queryClient, client, id, ["restarts"]),
+  });
+}
+
 /**
  * An admin's stop of any session in the workspace, with the reason they
  * give: its requester can no longer resume it.
@@ -866,7 +898,16 @@ const EVENT_STALES: Partial<
   Record<SessionEventPayload["event"], readonly SessionPart[]>
 > = {
   question: ["detail", "pending"],
-  status: ["list", "detail", "pending", "usage", "turns", "github", "denials"],
+  status: [
+    "list",
+    "detail",
+    "pending",
+    "usage",
+    "turns",
+    "restarts",
+    "github",
+    "denials",
+  ],
   // No event tells of a refused connection. Each read of them is kept in the
   // audit log, so a turn's end reads them again, not each tool's result.
   result: ["detail", "usage", "github", "denials"],

@@ -669,6 +669,40 @@ describe("Claude SDK adapter options", () => {
     expect(ledger.prepareCheckpoint().status).toBe("ready");
   });
 
+  test("a tool call that ends stops the engine once the host says the turn is over, and is settled first", async () => {
+    const ledger = new TurnLedger("s1");
+    let over = false;
+    const options = buildSdkOptions(
+      config,
+      {
+        onPermission: async () => ({ behavior: "allow" }),
+        endsTurn: () => over,
+      },
+      ledger,
+    );
+    const call = (event: "PostToolUse" | "PreToolUse", toolUseId: string) => {
+      const callback = options.hooks?.[event]?.[0]?.hooks[0];
+      if (callback === undefined) throw new Error(`${event} hook is required`);
+      return callback(
+        {
+          hook_event_name: event,
+          tool_name: "mcp__conversation__reply",
+          tool_input: {},
+          tool_use_id: toolUseId,
+        } as never,
+        toolUseId,
+        { signal: new AbortController().signal },
+      );
+    };
+
+    await call("PreToolUse", "toolu_1");
+    expect(await call("PostToolUse", "toolu_1")).toEqual({});
+    await call("PreToolUse", "toolu_2");
+    over = true;
+    expect(await call("PostToolUse", "toolu_2")).toEqual({ continue: false });
+    expect(ledger.prepareCheckpoint().status).toBe("ready");
+  });
+
   test("the PreToolUse gate refuses a call the host's precheck refuses, before the ledger admits it", async () => {
     const ledger = new TurnLedger("s1");
     const asked: Array<[string, Record<string, unknown>]> = [];

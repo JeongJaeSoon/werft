@@ -91,6 +91,7 @@ import {
   stoppedBeforeAnswer,
 } from "./stopped-before-answer.ts";
 import { callerLimitedRefusal } from "./turn-caller-limit.ts";
+import { type CancelledTurnReason, cancelledFor } from "./turn-stops.ts";
 
 // Control receipts a close supersedes: whichever of these is still open
 // was waiting on an outcome the close makes irrelevant.
@@ -261,7 +262,7 @@ export async function cancelQueuedInput(
   tx: Database,
   input: {
     sessionId: string;
-    terminalReason: string;
+    terminalReason: CancelledTurnReason;
     error: { code: "SESSION_CLOSED" | "CONTROL_SUPERSEDED"; message: string };
     now: Date;
     /**
@@ -273,6 +274,8 @@ export async function cancelQueuedInput(
     requestedBy?: string;
     /** With `requestedBy`: leaves a turn that took another's post in too. */
     alone?: true;
+    /** Only the turns this wait woke. */
+    wokenBy?: string;
   },
 ) {
   const cancelled = await tx
@@ -280,7 +283,7 @@ export async function cancelQueuedInput(
     .set({
       status: "cancelled",
       endedAt: input.now,
-      terminalReason: input.terminalReason,
+      terminalReason: cancelledFor(input.terminalReason),
     })
     .where(
       and(
@@ -299,6 +302,10 @@ export async function cancelQueuedInput(
                   WHERE i.turn_id = ${turns.id} AND NOT
                     (i.requester_kind = 'user' AND i.requester_id = ${input.requestedBy}))`,
             ),
+        input.wokenBy === undefined
+          ? undefined
+          : sql`${turns.requesterAuth} ->> 'method' = 'wait'
+              AND ${turns.requesterAuth} ->> 'wait_id' = ${input.wokenBy}`,
       ),
     )
     .returning({ id: turns.id, sequence: turns.sequence });
@@ -905,7 +912,7 @@ async function abandon(
     .update(turns)
     .set({
       status: "cancelled",
-      terminalReason: "operator_abandoned",
+      terminalReason: cancelledFor("operator_abandoned"),
       endedAt: now,
       resultJson: settledResultJson(turn.resultJson, {
         decision: "abandon",

@@ -1,18 +1,28 @@
 import { randomUUID } from "node:crypto";
 import {
+  type ConversationTurnId,
   DEFAULT_USER_LOCALE,
+  type UserLocale,
   type WaitNotice,
   waitNoticeText,
 } from "@werft-ai/contracts";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { linkedAccounts, slackOutbox, turns } from "../schema.ts";
 import { requesterSlackKindOf } from "../sessions/index.ts";
 import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
-import type { SessionWait, WaitNotices } from "../waits/index.ts";
+import {
+  isSessionWait,
+  type SessionWait,
+  type WaitNotices,
+} from "../waits/index.ts";
 import { sessionNoticeThread } from "./action-notices.ts";
+import { noticeLocale } from "./notice-locale.ts";
+import { MENTION_RETRY_NOTICE_KEY_PREFIX } from "./ports/mentions-waiting.ts";
 import { forMemberInside, readByOutsider } from "./read-by-members.ts";
+
+type PlacedWait = Parameters<WaitNotices>[1];
 
 /**
  * The outbox key prefix of the lines a muted thread takes too (passesMute):
@@ -23,7 +33,7 @@ import { forMemberInside, readByOutsider } from "./read-by-members.ts";
 export const WAIT_TOLD_KEY_PREFIX = "wait-told:";
 
 /** One line for each time the wait is armed until a day, held, resumed or ended. */
-function lineOf(wait: SessionWait, notice: WaitNotice, now: Date) {
+function lineOf(wait: PlacedWait, notice: WaitNotice, now: Date) {
   const line = (told: boolean, calls: boolean, what: string) => ({
     told,
     calls,
@@ -42,18 +52,78 @@ function lineOf(wait: SessionWait, notice: WaitNotice, now: Date) {
       return line(false, false, `resumed:${notice.heldAt.getTime()}`);
     case "expired":
     case "asker_gone":
+    case "channel_shared":
+    case "repository_gone":
     case "needs_person":
       return line(true, true, "ended");
   }
 }
 
-/** The asker's Slack account in the installation's team, if one is linked. */
-async function slackUserOf(
+/** Where the wait's lines go, and in which language; undefined for nowhere. */
+async function threadOf(tx: Database, wait: PlacedWait, told: boolean) {
+  if (isSessionWait(wait)) {
+    const { sessionId } = wait.place;
+    return sessionNoticeThread(tx, sessionId, told ? "any" : "reporting");
+  }
+  const [thread] = rowsOf<{
+    id: null;
+    workspaceId: string;
+    agentId: string;
+    slackAppId: string;
+    installationId: string;
+    channelId: string;
+    threadTs: string;
+    locale: UserLocale | null;
+  }>(
+    await tx.execute(sql`
+      SELECT NULL AS id, tp.workspace_id AS "workspaceId",
+        tp.agent_id AS "agentId", sa.id AS "slackAppId",
+        b.installation_id AS "installationId",
+        tp.slack_channel_id AS "channelId", tp.slack_thread_ts AS "threadTs",
+        ${noticeLocale(
+          sql`a.active_release_id`,
+          sql`(SELECT u.locale FROM users u WHERE u.id::text = ${wait.askedBy.id})`,
+        )} AS locale
+      FROM conversation_topics tp
+      JOIN agents a ON a.id = tp.agent_id
+      JOIN surface_bindings b ON b.external_surface_id = tp.slack_channel_id
+        AND b.agent_id = tp.agent_id
+        AND b.surface = 'slack' AND b.revoked_at IS NULL
+      JOIN slack_installations i ON i.id = b.installation_id
+        AND i.team_id = tp.slack_team_id
+      JOIN slack_apps sa ON sa.app_id = i.app_id AND sa.agent_id = tp.agent_id
+      WHERE tp.id = ${wait.place.topicId}::uuid
+        AND (${told} OR tp.muted_at IS NULL)`),
+  );
+  return thread;
+}
+
+/** The kind of Slack user the turn that armed the wait was judged on. */
+async function askerKindOf(tx: Database, wait: PlacedWait): Promise<SQL> {
+  if (!isSessionWait(wait)) {
+    return sql`(SELECT t.slack_subject #>> '{subject,surface,slack_user_kind}'
+      FROM conversation_turns t
+      WHERE t.id = ${wait.place.armedTurnId}::uuid)`;
+  }
+  const [armedBy] = await tx
+    .select({ auth: turns.requesterAuth })
+    .from(turns)
+    .where(
+      and(
+        eq(turns.sessionId, wait.place.sessionId),
+        eq(turns.sequence, wait.place.armedTurnSequence),
+      ),
+    );
+  return sql`${requesterSlackKindOf(wait.askerRoot?.requester_auth ?? armedBy?.auth)}::text`;
+}
+
+/** The asker's Slack account in the installation's team, if one is known. */
+export async function slackUserOf(
   tx: Database,
-  wait: SessionWait,
+  wait: { workspaceId: string; askedBy: SessionWait["askedBy"] },
   installationId: string,
 ): Promise<string | null> {
-  if (wait.askedBy.kind !== "user") return null;
+  if (wait.askedBy.kind === "slack_user") return wait.askedBy.id;
   const [account] = await tx
     .select({ slackUserId: linkedAccounts.externalUserId })
     .from(linkedAccounts)
@@ -77,26 +147,17 @@ async function slackUserOf(
 async function readBy(
   judge: typeof readByOutsider,
   tx: Database,
-  wait: SessionWait,
+  wait: PlacedWait,
   link: { installationId: string; channelId: string },
   asker: string | null,
 ): Promise<boolean> {
-  const [armedBy] = await tx
-    .select({ auth: turns.requesterAuth })
-    .from(turns)
-    .where(
-      and(
-        eq(turns.sessionId, wait.place.sessionId),
-        eq(turns.sequence, wait.place.armedTurnSequence),
-      ),
-    );
   const [row] = rowsOf<{ judged: boolean }>(
     await tx.execute(
       sql`SELECT ${judge({
         installationId: sql`${link.installationId}::uuid`,
         channelId: sql`${link.channelId}::text`,
         slackUserId: sql`${asker}::text`,
-        judgedKind: sql`${requesterSlackKindOf(armedBy?.auth)}::text`,
+        judgedKind: await askerKindOf(tx, wait),
       })} AS judged`,
     ),
   );
@@ -104,17 +165,30 @@ async function readBy(
 }
 
 /**
- * Slack's part in a wait: Werft's grey line in the session's thread, calling
- * the person who asked where the wait stopped or ended. A session with no
- * thread has none to tell.
+ * Tells the DM of a turn that tried to wait there, once, where it can be
+ * asked for. Under the retry line's prefix, so it is not read as the turn's
+ * own answer, which follows.
+ */
+export async function tellNoWaitInDm(
+  db: Database,
+  turnId: ConversationTurnId,
+): Promise<void> {
+  // Loaded when used, as in `tellDmTurnedOff`.
+  const { tellTurnThreads } = await import("./conversation-rollout.ts");
+  await tellTurnThreads(db, [turnId], {
+    line: "waitNotInDm",
+    keyPrefix: `${MENTION_RETRY_NOTICE_KEY_PREFIX}wait-not-in-dm:`,
+  });
+}
+
+/**
+ * Slack's part in a wait: Werft's grey line in the thread it was armed in,
+ * calling the person who asked where the wait stopped or ended. A session
+ * with no thread has none to tell, nor has an agent out of the channel.
  */
 export const slackWaitNotices: WaitNotices = async (tx, wait, notice, now) => {
   const { told, calls, dedupeKey } = lineOf(wait, notice, now);
-  const link = await sessionNoticeThread(
-    tx,
-    wait.place.sessionId,
-    told ? "any" : "reporting",
-  );
+  const link = await threadOf(tx, wait, told);
   if (!link) return;
   const locale = link.locale ?? DEFAULT_USER_LOCALE;
   const asker = calls ? await slackUserOf(tx, wait, link.installationId) : null;
@@ -129,18 +203,29 @@ export const slackWaitNotices: WaitNotices = async (tx, wait, notice, now) => {
       if (named) forMembers = notice;
     }
   }
-  if (notice.is === "held" && notice.cause) {
-    if (await readBy(readByOutsider, tx, wait, link, asker)) {
-      shown = { ...notice, cause: "withheld" };
-    }
+  const saysLimit =
+    (notice.is === "held" && notice.cause) ||
+    (notice.is === "resumed" && notice.from === "session_limit") ||
+    (notice.is === "expired" && notice.while === "session_limit");
+  if (saysLimit && (await readBy(readByOutsider, tx, wait, link, asker))) {
+    // Going on speaks for itself: the turn's reply follows.
+    if (notice.is === "resumed") return;
+    shown =
+      notice.is === "held"
+        ? { ...notice, cause: "withheld" }
+        : { is: "expired", while: "unfinished" };
   }
   const textOf = (said: WaitNotice) => {
     const text = waitNoticeText(
       locale,
       {
         kind: wait.target.kind,
-        pullRequestNumber: wait.target.pullRequestNumber,
-        commitSha: wait.target.commitSha,
+        ...(wait.target.kind === "slack_reply"
+          ? { pullRequestNumber: null }
+          : {
+              pullRequestNumber: wait.target.pullRequestNumber,
+              commitSha: wait.target.commitSha,
+            }),
         expiresAt: wait.expiresAt,
       },
       said,
@@ -159,7 +244,7 @@ export const slackWaitNotices: WaitNotices = async (tx, wait, notice, now) => {
       channelId: link.channelId,
       threadTs: link.threadTs,
       slackUserId: null,
-      sessionId: wait.place.sessionId,
+      sessionId: isSessionWait(wait) ? wait.place.sessionId : null,
       sessionLinkId: link.id,
       body: {
         text: textOf(shown),

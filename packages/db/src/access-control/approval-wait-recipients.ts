@@ -113,7 +113,8 @@ export const approvalDmRecipientHolds = (db: Database, row: SQL): SQL =>
 /**
  * SQL: the outbox row `row`, a line to an agent's admin (`agent_admin_dm`),
  * may still go. Only a repository notice can fall back to workspace managers,
- * and only while no live agent administrator exists.
+ * and only while no live agent administrator exists. One telling that what a
+ * person asked for was cancelled goes to them as the asker.
  */
 export const agentAdminDmHolds = (db: Database, row: SQL): SQL =>
   approvalWaitRecipientHolds({
@@ -133,7 +134,8 @@ export const agentAdminDmHolds = (db: Database, row: SQL): SQL =>
             concat('repository-docker:', a.id, ':', m.user_id, ':',
               (extract(epoch from n.notified_at) * 1000)::bigint, ':', n.repository_id)
       ))`,
-    standing: sql`((${row}.dedupe_key LIKE 'repository-docker:%'
+    standing: sql`(${row}.dedupe_key LIKE 'address-requests-cancelled:%'
+      OR (${row}.dedupe_key LIKE 'repository-docker:%'
       AND ${repositoryNoticeFallback(db, sql`m.workspace_id`, sql`${row}.agent_id`, sql`m.role`)})
       OR ${administers(db, sql`m.workspace_id`, sql`m.user_id`, sql`${row}.agent_id`)})`,
   });

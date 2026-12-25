@@ -17,7 +17,8 @@
 // an execution backend.
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
-import { setLogIdentity } from "@werft-ai/observability";
+import type { Database } from "@werft-ai/db";
+import { type StructuredLogger, setLogIdentity } from "@werft-ai/observability";
 import { queueDatabaseUrl } from "./database-url.ts";
 import type {
   PassAnswer,
@@ -168,10 +169,12 @@ async function runOnce(
   if (role === "slack") {
     // No SIGTERM handler either: an event claimed by a pass that ends early
     // is claimed again once its lease runs out.
-    const { main, slackRoleStartup } = await import("./slack/main.ts");
+    const { main, servedPass, slackRoleStartup } = await import(
+      "./slack/main.ts"
+    );
     // Every pass, the loop's or one run by hand, passes the startup gate.
     await slackRoleStartup(process.env);
-    await main();
+    await (mode === "--serve" ? servedPass() : main());
     return { code: 0 };
   }
   const { answerFor, main } = await import("./scheduler/main.ts");
@@ -198,6 +201,12 @@ async function supervise(role: PassLoopRoleName): Promise<number> {
     read: () => Promise<readonly string[]>;
     watchMs: number;
   } | null = null;
+  let startIsolationChecks:
+    | ((
+        db: Database,
+        logger: StructuredLogger,
+      ) => { stop: () => Promise<void> } | null)
+    | undefined;
   let wakeDatabaseUrl: string | undefined;
   let startupWarnings: string[] = [];
   // The passes would refuse a bad setting one by one; refuse it here, once.
@@ -234,6 +243,18 @@ async function supervise(role: PassLoopRoleName): Promise<number> {
     );
     const read = inspectedReaderFor(process.env, execution);
     inspect = read === null ? null : { read, watchMs: INSPECT_WATCH_MS };
+    const checks = await import("./scheduler/isolation-checks.ts");
+    startIsolationChecks = (db, logger) =>
+      // A check Pod runs the worker image, and a retracted one runs nowhere.
+      everyImageRetracted
+        ? null
+        : checks.startIsolationChecks({
+            db,
+            environment: process.env,
+            execution,
+            image,
+            logger,
+          });
   } else if (role === "slack") {
     const { slackRoleStartup } = await import("./slack/main.ts");
     await slackRoleStartup(process.env);
@@ -281,15 +302,23 @@ async function supervise(role: PassLoopRoleName): Promise<number> {
           logger,
           inspect,
         );
+  // On the reports' connection: both send a small statement now and then.
+  const isolationChecks = startIsolationChecks?.(ownReports.db, logger);
   const addressReports = {
     stop: async () => {
-      await Promise.all([ownReports.stop(), inspectedReports?.stop()]);
+      await Promise.all([
+        ownReports.stop(),
+        inspectedReports?.stop(),
+        isolationChecks?.stop(),
+      ]);
     },
   };
   let wakeup: PassWakeup | undefined;
   let wakeListener: PassWakeListener | undefined;
   if (wakeDatabaseUrl !== undefined) {
-    wakeup = new Wakeup();
+    // A person waits on the Slack role: it gathers wakes for as long as those
+    // of one commit take, and those that come later while its pass runs.
+    wakeup = role === "slack" ? new Wakeup(10) : new Wakeup();
     wakeListener = await passWakeListener(
       role,
       wakeDatabaseUrl,

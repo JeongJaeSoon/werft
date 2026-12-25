@@ -35,7 +35,6 @@ import {
   lookAroundPostKey,
   lookAroundProposalKey,
 } from "./look-around-posts.ts";
-import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 import { proposalCardOf } from "./slack-prompt-card.ts";
 import { createPostgresTaskProposalMessages } from "./task-proposal-messages.ts";
 
@@ -144,8 +143,7 @@ describe("what a look-around run proposed, in its routine's channel", () => {
       )
     ).rows;
 
-  const post = () =>
-    createPostgresLookAroundPosts(db, createPostgresSlackOutboxStore(db))(50);
+  const post = () => createPostgresLookAroundPosts(db)(50);
 
   test("a run's one proposal goes once to the top of the channel as its card, with what it offers and never the task's instructions, however often it is asked for", async () => {
     const { runId } = await run();
@@ -284,10 +282,7 @@ describe("what a look-around run proposed, in its routine's channel", () => {
       for (let n = 1; n <= 10; n += 1) {
         await proposal(stuck.runId, `goal ${n}`, false, "high");
       }
-      const pass = createPostgresLookAroundPosts(
-        db,
-        createPostgresSlackOutboxStore(db),
-      );
+      const pass = createPostgresLookAroundPosts(db);
       await pass(10);
       await client.query(
         "UPDATE slack_outbox SET status = $2 WHERE dedupe_key = $1",

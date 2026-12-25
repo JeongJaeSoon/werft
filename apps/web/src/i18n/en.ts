@@ -46,6 +46,7 @@ import { linkedEn } from "./linked.ts";
 import { loginMethodsEn } from "./login-methods.ts";
 import { loginProvidersEn } from "./login-providers.ts";
 import { loginSessionsEn } from "./login-sessions.ts";
+import { managingTeamChangeEn } from "./managing-team-change.ts";
 import { membersEn } from "./members.ts";
 import { memoryAccessEn } from "./memory-access.ts";
 import { modelsEn } from "./models.ts";
@@ -335,6 +336,7 @@ export const slackEn = {
   "slack.judgments.answerAll": "All outcomes",
   "slack.judgments.answer": "Outcome",
   "slack.judgments.answerNone": "None",
+  "slack.judgments.answeredWithLater": "Answered with a later message",
   "slack.judgments.answer.replied": "Decided to reply",
   "slack.judgments.answer.no_reply": "Decided not to reply",
   "slack.judgments.answer.no_decision": "Ended with no decision",
@@ -364,6 +366,7 @@ export const slackEn = {
   "slack.judgments.headApiBase":
     "GitHub did not find the repository, so whether it has newer instructions is unknown. Check this installation's GitHub API address and the GitHub App's access to the repository.",
   "slack.judgments.reason.not_for_agent": "Not for the agent",
+  "slack.judgments.reason.addressed_to_other_agent": "Calls another agent",
   "slack.judgments.reason.human_conversation": "People talking",
   "slack.judgments.reason.already_handled": "Already handled",
   "slack.judgments.reason.out_of_scope": "Out of scope",
@@ -497,6 +500,7 @@ export const en: Record<MessageKey, string> = {
   ...homeEn,
   ...homeTimelineEn,
   ...inboxEn,
+  ...managingTeamChangeEn,
   ...membersEn,
   ...teamsEn,
   ...agentListEn,

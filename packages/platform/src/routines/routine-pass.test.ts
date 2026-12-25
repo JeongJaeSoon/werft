@@ -11,6 +11,7 @@ import { type Caller, SessionServiceError } from "../access-control/index.ts";
 import {
   dataBlock,
   type ReadBefore,
+  SESSION_READ_TOO_MUCH,
   type StoredSourceSet,
   type ThreadOpening,
 } from "../conversations/index.ts";
@@ -2613,6 +2614,21 @@ describe("runRoutinePass, a look-around routine that watches a channel", () => {
         inherited: [],
       },
     });
+    expect(world.created[0]?.[1].body.message).not.toContain(
+      SESSION_READ_TOO_MUCH,
+    );
+  });
+
+  test("its session is told why its tools are off when more was read than a source set holds", async () => {
+    const { world, pass } = watching([...SOURCES, CHANNEL_SOURCE]);
+    world.watched = marked("abc");
+    world.channels = [channelRead()];
+    world.read = { direct: [], inherited: [], overflow: true };
+    world.standings = [];
+    await pass();
+    expect(world.created[0]?.[1].body.message).toEndWith(
+      `\n\n${SESSION_READ_TOO_MUCH}`,
+    );
   });
 
   test("[보안] its session is given no finding past 255 posts, which leaves room for the reply that starts a task of it, and is told how many were left out", async () => {

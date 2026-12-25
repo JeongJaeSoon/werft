@@ -28,7 +28,7 @@ import {
   sessions,
   turns,
 } from "../schema.ts";
-import { attemptRequestersOf } from "../sessions/index.ts";
+import { attemptRequestersOf, givenUpContext } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {
   armWait,
@@ -59,13 +59,20 @@ export type WaitArmParts = {
 /** The session's agent and workspace, its row locked as the wakes lock it. */
 async function lockedAgentOf(tx: Database, sessionId: string) {
   const [agent] = await tx
-    .select({ workspaceId: agents.workspaceId, agentId: agents.id })
+    .select({
+      workspaceId: agents.workspaceId,
+      agentId: agents.id,
+      contextRestartRequestedAt: sessions.contextRestartRequestedAt,
+      contextResetTurnSequence: sessions.contextResetTurnSequence,
+    })
     .from(sessions)
     .innerJoin(agentReleases, eq(agentReleases.id, sessions.agentReleaseId))
     .innerJoin(agents, eq(agents.id, agentReleases.agentId))
     .where(eq(sessions.id, sessionId))
     .for("update", { of: sessions });
-  return agent as { workspaceId: WorkspaceId; agentId: AgentId } | undefined;
+  return agent as
+    | (typeof agent & { workspaceId: WorkspaceId; agentId: AgentId })
+    | undefined;
 }
 
 /**
@@ -163,6 +170,7 @@ export function createPostgresWaitArmStore(
         if (agent === undefined || turn === undefined) {
           return refused("no_turn");
         }
+        if (givenUpContext(agent, turn.sequence)) return refused("restarted");
         const outsider = await requestersRefused(tx, call);
         if (outsider !== null) return refused(outsider);
         const { workspaceId, agentId } = agent;

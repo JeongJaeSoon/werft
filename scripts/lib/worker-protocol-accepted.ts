@@ -10,6 +10,8 @@
  * Refreshing the baseline turns entries stale; the contract test then fails
  * until they are removed.
  */
+const TURN = "conversation-runtime/next-turn response $.turn<0>";
+const TURNS = "packages/platform/src/conversations/conversation-turns.test.ts";
 
 export const ACCEPTED: readonly {
   problem: string;
@@ -26,4 +28,14 @@ export const ACCEPTED: readonly {
     why: "sent only to a worker that announced the capability of that name, and in no restore config",
     proof: "packages/platform/src/workers/worker-gateway-workspace-mcp.test.ts",
   })),
+  {
+    problem: `${TURN}: no branch of the receiver's union accepts the sender; the closest one refuses:`,
+    why: "the line under it",
+    proof: TURNS,
+  },
+  {
+    problem: `  ${TURN}.wait_tools: the receiver refuses this key (additionalProperties: false)`,
+    why: "handed only to a runtime that names it in takes",
+    proof: TURNS,
+  },
 ];

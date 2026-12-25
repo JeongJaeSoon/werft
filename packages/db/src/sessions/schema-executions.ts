@@ -1123,7 +1123,8 @@ export const egressBundlePlaces = pgTable(
 
 // A request to allow a host:port the workspace's agents were refused: one
 // open request per address, whichever agents ask. Closed ones stay as the
-// record of what was allowed or returned, and why.
+// record of what was allowed or returned, and why; one is cancelled when the
+// agent that asked goes to another managing team.
 export const egressAllowRequests = pgTable(
   "egress_allow_requests",
   {
@@ -1133,7 +1134,9 @@ export const egressAllowRequests = pgTable(
       .references(() => workspaces.id, { onDelete: "cascade" }),
     host: text().notNull(),
     port: integer().notNull(),
-    state: text().$type<"open" | "allowed" | "returned">().notNull(),
+    state: text()
+      .$type<"open" | "allowed" | "returned" | "cancelled">()
+      .notNull(),
     decidedByUserId: uuid("decided_by_user_id"),
     decidedAt: timestamp("decided_at", { withTimezone: true }),
     /** Where an allowed request's addresses went. */
@@ -1159,7 +1162,7 @@ export const egressAllowRequests = pgTable(
     ),
     check(
       "egress_allow_requests_value_check",
-      sql`${table.port} BETWEEN 1 AND 65535 AND ${table.host} <> '' AND ${table.state} IN ('open', 'allowed', 'returned') AND (${table.state} = 'open') = (${table.decidedAt} IS NULL) AND (${table.state} = 'allowed') = (${table.scope} IS NOT NULL) AND (${table.scope} IS NULL OR ${table.scope} IN ('workspace', 'agent')) AND (${table.reason} IS NULL OR ${table.state} = 'returned')`,
+      sql`${table.port} BETWEEN 1 AND 65535 AND ${table.host} <> '' AND ${table.state} IN ('open', 'allowed', 'returned', 'cancelled') AND (${table.state} = 'open') = (${table.decidedAt} IS NULL) AND (${table.state} = 'allowed') = (${table.scope} IS NOT NULL) AND (${table.scope} IS NULL OR ${table.scope} IN ('workspace', 'agent')) AND (${table.reason} IS NULL OR ${table.state} = 'returned')`,
     ),
   ],
 );

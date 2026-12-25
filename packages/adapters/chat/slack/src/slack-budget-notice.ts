@@ -6,9 +6,15 @@ import {
 } from "@werft-ai/contracts";
 import {
   asWerftNotice,
+  type SurfaceBudgetNoticeTarget,
   type SurfaceOutboxDue,
   type SurfaceOutboxWriter,
 } from "@werft-ai/platform";
+import {
+  endedRow,
+  enqueueEachOrThrow,
+  type SlackEnqueueEach,
+} from "./slack-enqueue-each.ts";
 
 /** Once per agent account month and line; the store spells it in SQL too. */
 export function slackBudgetNoticeDedupeKey(target: {
@@ -25,10 +31,10 @@ export function slackBudgetNoticeDedupeKey(target: {
 export async function enqueueSlackBudgetNotices(deps: {
   outbox: Pick<SurfaceOutboxDue, "untoldBudgetAlerts"> &
     Pick<SurfaceOutboxWriter, "enqueue">;
+  each?: SlackEnqueueEach;
   limit: number;
 }): Promise<number> {
-  const targets = (await deps.outbox.untoldBudgetAlerts?.(deps.limit)) ?? [];
-  for (const target of targets) {
+  const put = async (target: SurfaceBudgetNoticeTarget) => {
     const locale = target.locale ?? DEFAULT_USER_LOCALE;
     await deps.outbox.enqueue({
       workspaceId: target.workspaceId,
@@ -49,6 +55,18 @@ export async function enqueueSlackBudgetNotices(deps: {
       }),
       dedupeKey: slackBudgetNoticeDedupeKey(target),
     });
-  }
-  return targets.length;
+    return true;
+  };
+  return (deps.each ?? enqueueEachOrThrow)({
+    name: "budget_notices",
+    limit: deps.limit,
+    read: async (limit) =>
+      (await deps.outbox.untoldBudgetAlerts?.(limit)) ?? [],
+    endsAs: (target) =>
+      endedRow(target, {
+        kind: "budget_notice",
+        dedupeKey: slackBudgetNoticeDedupeKey(target),
+      }),
+    put,
+  });
 }

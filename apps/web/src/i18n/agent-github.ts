@@ -145,6 +145,8 @@ export const agentGitHubKo = {
   "agentGitHub.activity.set_agent_github.on": "GitHub 사용 켬",
   "agentGitHub.activity.set_agent_github.off": "GitHub 사용 끔",
   "agentGitHub.activity.set_agent_github.settings": "GitHub 설정 저장",
+  "agentGitHub.activity.set_agent_github.managing_team":
+    "담당 팀이 바뀌어 저장소를 끊음",
   "agentGitHub.activity.create_agent_release":
     "에이전트 설정 저장(GitHub 설정이 바뀜)",
   "agentGitHub.activity.activate_agent": "저장한 설정 적용(GitHub 설정이 바뀜)",
@@ -350,6 +352,8 @@ export const agentGitHubEn: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.activity.set_agent_github.on": "GitHub turned on",
   "agentGitHub.activity.set_agent_github.off": "GitHub turned off",
   "agentGitHub.activity.set_agent_github.settings": "GitHub settings saved",
+  "agentGitHub.activity.set_agent_github.managing_team":
+    "Repositories cut as the responsible team changed",
   "agentGitHub.activity.create_agent_release":
     "Agent settings saved (GitHub settings changed)",
   "agentGitHub.activity.activate_agent":
@@ -557,6 +561,8 @@ export const agentGitHubJa: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.activity.set_agent_github.on": "GitHub をオン",
   "agentGitHub.activity.set_agent_github.off": "GitHub をオフ",
   "agentGitHub.activity.set_agent_github.settings": "GitHub 設定を保存",
+  "agentGitHub.activity.set_agent_github.managing_team":
+    "担当チームの変更でリポジトリを切断",
   "agentGitHub.activity.create_agent_release":
     "エージェントの設定を保存（GitHub の設定を変更）",
   "agentGitHub.activity.activate_agent":

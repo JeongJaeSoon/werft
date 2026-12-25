@@ -38,9 +38,10 @@ const ROUTINE_VIEW: Routine = {
   created_at: "2026-12-14T00:00:00.000Z",
 };
 
-const refused = (code: "FORBIDDEN" | "NOT_FOUND") => async () => {
-  throw new SessionServiceError(code, "refused");
-};
+const refused =
+  (code: "FORBIDDEN" | "NOT_FOUND" | "REVISION_CONFLICT") => async () => {
+    throw new SessionServiceError(code, "refused");
+  };
 
 const app = (service: Partial<RoutineService>) =>
   createApiApp({
@@ -385,6 +386,15 @@ describe("the other routine routes", () => {
       [403, "FORBIDDEN"],
       [404, "NOT_FOUND"],
     ]);
+    // The agent's managing team changed as it was turned on.
+    expect(
+      await errorOf(
+        await app({ resume: refused("REVISION_CONFLICT") }).request(
+          `/v1/routines/${ROUTINE}/resume`,
+          send("POST"),
+        ),
+      ),
+    ).toEqual([409, "REVISION_CONFLICT"]);
   });
 
   test("saving the instructions passes them as they were sent, and answers whether it still waits", async () => {

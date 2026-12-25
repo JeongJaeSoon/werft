@@ -164,115 +164,74 @@
   "question-answered": {
     "blocks": [
       {
+        "expand": true,
         "text": {
-          "emoji": false,
           "text": "Which branch should I rebase onto?",
-          "type": "plain_text"
+          "type": "mrkdwn",
+          "verbatim": true
         },
         "type": "section"
-      },
-      {
-        "elements": [
-          {
-            "text": ":speech_balloon:",
-            "type": "mrkdwn"
-          },
-          {
-            "emoji": false,
-            "text": "Chose release/2026-11",
-            "type": "plain_text"
-          },
-          {
-            "text": "· <@U0DECIDER>",
-            "type": "mrkdwn"
-          },
-          {
-            "text": "<https://console.example/sessions/019a0000|Open on the web>",
-            "type": "mrkdwn"
-          }
-        ],
-        "type": "context"
       }
     ],
-    "text": "*Answered* · <@U0DECIDER>\nWhich branch should I rebase onto?\nChose release/2026-11\n<https://console.example/sessions/019a0000|Open on the web>"
+    "foot": "“release/2026-11” chosen",
+    "text": "Which branch should I rebase onto?"
   },
   "question-answered-on-web-two": {
     "blocks": [
       {
+        "expand": true,
         "text": {
-          "emoji": false,
           "text": "Which branch should I rebase onto?",
-          "type": "plain_text"
+          "type": "mrkdwn",
+          "verbatim": true
         },
         "type": "section"
       },
       {
-        "elements": [
-          {
-            "emoji": false,
-            "text": "Chose main",
-            "type": "plain_text"
-          }
-        ],
-        "type": "context"
-      },
-      {
+        "expand": true,
         "text": {
-          "emoji": false,
-          "text": "Anything else I should know?",
-          "type": "plain_text"
+          "text": "• main\n• release/2026-11",
+          "type": "mrkdwn",
+          "verbatim": true
         },
         "type": "section"
       },
       {
         "elements": [
           {
-            "text": ":speech_balloon: *Answered on the web* · <@U0DECIDER>",
-            "type": "mrkdwn"
-          },
-          {
-            "text": "<https://console.example/sessions/019a0000|Open on the web>",
-            "type": "mrkdwn"
+            "text": "“main” chosen",
+            "type": "mrkdwn",
+            "verbatim": true
           }
         ],
         "type": "context"
+      },
+      {
+        "expand": true,
+        "text": {
+          "text": "Anything else I should know?",
+          "type": "mrkdwn",
+          "verbatim": true
+        },
+        "type": "section"
       }
     ],
-    "text": "*Answered on the web* · <@U0DECIDER>\nWhich branch should I rebase onto?\nChose main\nAnything else I should know?\n<https://console.example/sessions/019a0000|Open on the web>"
+    "foot": "Answered",
+    "text": "Which branch should I rebase onto?\n• main\n• release/2026-11\nAnything else I should know?"
   },
   "question-typed-answer": {
     "blocks": [
       {
+        "expand": true,
         "text": {
-          "emoji": false,
           "text": "Anything else I should know?",
-          "type": "plain_text"
+          "type": "mrkdwn",
+          "verbatim": true
         },
         "type": "section"
-      },
-      {
-        "elements": [
-          {
-            "text": ":speech_balloon:",
-            "type": "mrkdwn"
-          },
-          {
-            "emoji": false,
-            "text": "Chose a typed answer",
-            "type": "plain_text"
-          },
-          {
-            "text": "· <@U0DECIDER>",
-            "type": "mrkdwn"
-          },
-          {
-            "text": "<https://console.example/sessions/019a0000|Open on the web>",
-            "type": "mrkdwn"
-          }
-        ],
-        "type": "context"
       }
     ],
-    "text": "*Answered* · <@U0DECIDER>\nAnything else I should know?\nChose a typed answer\n<https://console.example/sessions/019a0000|Open on the web>"
+    "foot": "Answered in words",
+    "text": "Anything else I should know?"
   }
 }

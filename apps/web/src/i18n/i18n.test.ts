@@ -164,6 +164,11 @@ import {
   loginSessionsJa,
   loginSessionsKo,
 } from "./login-sessions.ts";
+import {
+  managingTeamChangeEn,
+  managingTeamChangeJa,
+  managingTeamChangeKo,
+} from "./managing-team-change.ts";
 import { membersEn, membersJa, membersKo } from "./members.ts";
 import {
   memoryAccessEn,
@@ -837,6 +842,7 @@ describe("i18n", () => {
         homeKo,
         homeTimelineKo,
         inboxKo,
+        managingTeamChangeKo,
         membersKo,
         teamsKo,
         agentListKo,
@@ -920,6 +926,7 @@ describe("i18n", () => {
         homeJa,
         homeTimelineJa,
         inboxJa,
+        managingTeamChangeJa,
         membersJa,
         teamsJa,
         agentListJa,
@@ -1003,6 +1010,7 @@ describe("i18n", () => {
         homeEn,
         homeTimelineEn,
         inboxEn,
+        managingTeamChangeEn,
         membersEn,
         teamsEn,
         agentListEn,
@@ -1087,6 +1095,8 @@ describe("i18n", () => {
     for (const key of Object.keys(ko)) {
       // Ends in a package's own name, which holds digits, dots and hyphens.
       if (key.startsWith("runtimePackages.use.")) continue;
+      // Ends in the contract's reason code, and one holds a digit.
+      if (key.startsWith("isolationChecks.gate.")) continue;
       expect(key).toMatch(/^[a-z][A-Za-z]*(\.[a-zA-Z_][A-Za-z_]*)+$/);
     }
   });

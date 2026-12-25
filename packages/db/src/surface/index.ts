@@ -18,8 +18,10 @@ export {
   lockStopScope,
   type StopScopeBinding,
   stopAgentSessions,
+  stopAgentTurns,
   stopChannelWork,
   stopWorkspaceSessions,
+  stopWorkspaceTurns,
 } from "./channel-stop.ts";
 export { conversationReplyDedupeKey } from "./conversation-replies.ts";
 export {
@@ -60,3 +62,4 @@ export {
   recordSlackPostAuthors,
   touchSlackPostAuthors,
 } from "./slack-post-authors.ts";
+export { openSlackRequestMark } from "./slack-request-marks.ts";

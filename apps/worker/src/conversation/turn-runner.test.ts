@@ -16,6 +16,7 @@ import {
   conversationTurnIdSchema,
   FOLLOW_UP_WAKING,
 } from "@werft-ai/contracts";
+import { CONVERSATION_WAIT_TOOL } from "@werft-ai/contracts/conversation-waits";
 import type {
   AgentRun,
   RuntimeEvent,
@@ -42,6 +43,7 @@ import {
   laterInstructions,
   turnInstructions,
   turnTools,
+  UNCALLED_TURN_INSTRUCTIONS,
 } from "./turn-runner.ts";
 
 const TOKEN = ["wec", "one-call-token"].join("_");
@@ -113,21 +115,24 @@ describe("what a turn is told of a later time", () => {
   test("nothing is said of it once follow-ups are woken; a turn's own words go by the constant and its tools", () => {
     const tools = [...CALLED, "propose_routine"];
     expect(laterInstructions(names([...tools, "wait_for"]), "on")).toBeNull();
-    for (const [decision_tools, routine] of [
-      [tools, true],
-      [CALLED, false],
-    ] as const) {
-      const words = turnInstructions({
-        ...turn,
-        decision_tools:
-          decision_tools as unknown as ConversationRuntimeTurn["decision_tools"],
-      }).map(({ text }) => text);
-      expect(words).toEqual([
-        CONVERSATION_TURN_INSTRUCTIONS,
-        ...(FOLLOW_UP_WAKING === "on"
-          ? []
-          : [told(...CALLED, ...(routine ? ["propose_routine"] : []))]),
-      ]);
+    // As a mention's turn comes: in a channel with the routine draft, in a DM
+    // without it, and with the wait tool or, from an older host, without.
+    for (const decisions of [tools, CALLED]) {
+      for (const wait_tools of [[CONVERSATION_WAIT_TOOL], undefined]) {
+        const words = turnInstructions(
+          conversationRuntimeTurnSchema.parse({
+            ...turn,
+            decision_tools: decisions,
+            wait_tools,
+          }),
+        ).map(({ text }) => text);
+        expect(words).toEqual([
+          CONVERSATION_TURN_INSTRUCTIONS,
+          ...(FOLLOW_UP_WAKING === "on"
+            ? []
+            : [told(...decisions, ...(wait_tools ?? []))]),
+        ]);
+      }
     }
   });
 });
@@ -672,6 +677,7 @@ describe("a conversation turn of an input tried before", () => {
             });
           }),
         decisionTool: async () => ({ outcome: "accepted" }),
+        waitTool: async () => ({ outcome: "none_set" }),
       }),
     });
 
@@ -704,6 +710,7 @@ describe("createConversationTurnRunner", () => {
       // Where its session sees the engine exit, before the directory goes.
       processObserver: expect.any(EngineProcesses),
       precheckTool: expect.any(Function),
+      endsTurn: expect.any(Function),
     });
     expect(seen.start?.config).toEqual({
       mode: "new",
@@ -1134,7 +1141,32 @@ describe("a conversation turn's repository read tools", () => {
     expect(toolsOf(seen)).toEqual([...READS, ...OWN]);
     expect(seen.start?.bundle.instructions).toEqual([
       { text: CONVERSATION_TURN_INSTRUCTIONS },
+      { text: UNCALLED_TURN_INSTRUCTIONS },
     ]);
+  });
+
+  test("only a turn that proposes tasks and drafts no routine is told to have the person call it for one", () => {
+    const told = (decision_tools: ConversationRuntimeTurn["decision_tools"]) =>
+      turnInstructions({ ...turn, decision_tools }).some(
+        ({ text }) => text === UNCALLED_TURN_INSTRUCTIONS,
+      );
+    expect(told(["reply", "no_reply", "propose_task"])).toBe(true);
+    expect(told(["reply", "spawn_task", "propose_routine"])).toBe(false);
+    // A person's DM has no routine draft either, and proposes no task.
+    expect(told(["reply", "spawn_task", "no_reply"])).toBe(false);
+    expect(told(["introduce", "no_reply"])).toBe(false);
+  });
+
+  test("a turn given the wait tool has it, and the topic's next turn without it goes on in no session that has", async () => {
+    const { module, seen } = reading("no_reply", { reason: "quiet" });
+    const { runner } = runnerWith(module);
+    const given = { ...own(), wait_tools: ["wait_for", "a_later_wait"] };
+    expect((await runner.run(given, live())).outcome).toBe("completed");
+    const tools = [...READS, "wait_for", ...OWN];
+    expect(toolsOf(seen)).toEqual(tools);
+    expect(seen.start?.config.tools).toEqual(named(tools));
+    await runner.run({ ...own(), topic_session: "keep" }, live());
+    expect(toolsOf(seen)).toEqual([...READS, ...OWN]);
   });
 
   test("a turn given the five repository read tools an older control host serves gives its engine those five, never the changed-files or CI log reads", async () => {
@@ -1171,6 +1203,7 @@ describe("a conversation turn's repository read tools", () => {
     expect(toolsOf(seen)).toEqual([...READS, ...repository, ...OWN]);
     expect(seen.start?.bundle.instructions).toEqual([
       { text: CONVERSATION_TURN_INSTRUCTIONS },
+      { text: UNCALLED_TURN_INSTRUCTIONS },
       { text: REPOSITORY_READ_INSTRUCTIONS },
     ]);
     expect(turnTools(given)).toEqual([...(seen.start?.config.tools ?? [])]);

@@ -55,6 +55,8 @@ test("each outbox row that names no session is one of these", () => {
     // conversation, which its channel reads.
     [`${slack}/slack-budget-notice.ts`]: 1,
     [`${slack}/slack-channel-notice.ts`]: 1,
+    // To the one who asked to be told: a link, sent while they may open it.
+    [`${slack}/slack-finish-tell.ts`]: 1,
     // Said in a conversation's thread in place of an answer it may not have.
     [`${slack}/slack-outbox.ts`]: 1,
     [`${slack}/slack-outbox-enqueue.ts`]: 2,
@@ -66,10 +68,10 @@ test("each outbox row that names no session is one of these", () => {
     [`${slack}/slack-welcome.ts`]: 1,
     // To the requester alone.
     [`${db}/action-notices.ts`]: 1,
+    [`${db}/address-requests-cancelled-notices.ts`]: 1,
     // What the conversation itself says, not a session.
     [`${db}/channel-introduction-turns.ts`]: 2,
     [`${db}/conversation-proposals.ts`]: 1,
-    [`${db}/conversation-reactions.ts`]: 1,
     [`${db}/conversation-replies.ts`]: 1,
     [`${db}/conversation-rollout.ts`]: 1,
     [`${db}/conversation-routes.ts`]: 1,
@@ -95,6 +97,7 @@ test("each outbox row that names no session is one of these", () => {
 test("each writer of outbox rows past the store is one of these", () => {
   expect(uses(/insert\(slackOutbox\)|INSERT INTO slack_outbox\b/g)).toEqual({
     [`${db}/action-notices.ts`]: 2,
+    [`${db}/address-requests-cancelled-notices.ts`]: 1,
     [`${db}/approval-wait-notices.ts`]: 2,
     [`${db}/channel-stop.ts`]: 2,
     [`${db}/detached-threads.ts`]: 2,
@@ -126,12 +129,11 @@ test("each call that writes in Slack is one of these", () => {
     [`${host}/slack/main.ts`]: 1,
     [`${slack}/slack-account-ask.ts`]: 1,
     [`${slack}/slack-app-home.ts`]: 1,
+    [`${slack}/slack-emoji-ask.ts`]: 1,
     // `postAgentEphemeral` and the post in it, for the callers listed here.
     [`${slack}/slack-sender-name.ts`]: 2,
     // The workspace's own app, to one member of their own account.
     [`${slack}/slack-member-notice.ts`]: 1,
-    // What Slack answered to a request for a code channel; names no session.
-    [`${slack}/slack-code-channel-trial.ts`]: 1,
     // Proposals and routines, before any session of theirs.
     [`${host}/wiring/slack-proposal-start.ts`]: 2,
     [`${host}/wiring/slack-routine-pause.ts`]: 1,

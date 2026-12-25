@@ -9,6 +9,7 @@ import type { Database } from "../queries.ts";
 import { slackApps } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { noticeLocale } from "./notice-locale.ts";
+import { hearsEmoji } from "./slack-emoji-asks.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
 /**
@@ -75,13 +76,14 @@ export async function carriedPublishPart(
     app_id: string;
     agent_name: string;
     agent_summary: string | null;
+    emoji: boolean;
     publisher_name: string | null;
     team_name: string;
   }>(
     await tx.execute(sql`
       SELECT sa.id AS app_id, a.name AS agent_name,
              a.description AS agent_summary, pu.display_name AS publisher_name,
-             t.name AS team_name
+             t.name AS team_name, ${hearsEmoji(sql`sa`)} AS emoji
       FROM agents a
       JOIN member_teams t ON t.id = a.managing_team_id
       JOIN agent_releases r ON r.id = a.active_release_id
@@ -102,6 +104,7 @@ export async function carriedPublishPart(
     publish: {
       agent_name: row.agent_name,
       agent_summary: row.agent_summary,
+      ...(row.emoji ? { emoji: true as const } : {}),
       publisher_name: row.publisher_name,
       team_name: row.team_name,
     },
@@ -176,6 +179,7 @@ export function createPostgresPublishNoticeStore(
         agent_id: string;
         agent_name: string;
         agent_summary: string | null;
+        emoji: boolean;
         publisher_name: string | null;
         team_id: string;
         team_name: string;
@@ -191,6 +195,7 @@ export function createPostgresPublishNoticeStore(
                  t.id AS team_id, t.name AS team_name,
                  t.managing_slack_channel_id AS channel_id,
                  sa.id AS app_id, i.id AS installation_id, i.team_id AS slack_team_id,
+                 ${hearsEmoji(sql`sa`)} AS emoji,
                  ${noticeLocale(sql`a.active_release_id`, sql`pu.locale`)} AS locale
           FROM agents a
           JOIN member_teams t ON t.id = a.managing_team_id
@@ -210,6 +215,7 @@ export function createPostgresPublishNoticeStore(
         agentId: row.agent_id,
         agentName: row.agent_name,
         agentSummary: row.agent_summary,
+        emoji: row.emoji,
         publisherName: row.publisher_name,
         teamId: row.team_id,
         teamName: row.team_name,

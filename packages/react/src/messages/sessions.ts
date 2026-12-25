@@ -9,6 +9,7 @@ import {
   budgetRefusalsJa,
   budgetRefusalsKo,
 } from "./budget-refusals.ts";
+import { inputWaitsEn, inputWaitsJa, inputWaitsKo } from "./input-waits.ts";
 import { remindersEn, remindersJa, remindersKo } from "./reminders.ts";
 import {
   repositoryConfigEn,
@@ -207,6 +208,7 @@ export const sessionsKo = {
   "session.pending.closedWorkspaceEmergencyStop":
     "워크스페이스가 긴급 정지되어 취소됨",
   "session.pending.closedAgentDeleted": "에이전트가 삭제되어 취소됨",
+  "session.pending.closedTeamChanged": "에이전트의 담당 팀이 바뀌어 취소됨",
   "session.pending.parked":
     "답을 기다리며 일시 정지했습니다. 답이 없으면 {at}에 거절로 보고, 작업은 열려 있어 {continue}",
   "session.pending.parkExpired":
@@ -475,14 +477,7 @@ export const sessionsKo = {
     "둘러보기 세션에 요청이 들어와, 이제부터 읽기만 하지 않는 일반 세션입니다.",
   "session.event.noApprover":
     "이 요청을 승인할 수 있는 사람이 없어 진행하지 않았습니다. 에이전트 관리자를 지정해 주세요.",
-  "session.event.inputWaitParked":
-    "답을 기다리는 동안 작업을 멈췄습니다. 요청에 답하면 이어 갑니다.",
-  "session.event.inputWaitExpired":
-    "요청에 답이 없어 만료되었고, 거절로 처리했습니다.",
-  "session.event.inputWaitHeld":
-    "기한이 지나 일시 정지했습니다. 카드에 답하면 이어 가고, 답하지 않고 메시지를 보내거나 다시 시작하면 그 요청은 거절로 처리합니다.",
-  "session.event.inputWaitEnded":
-    "요청에 답이 없이 기한이 지나 작업을 멈췄습니다. 메시지를 보내면 이어 갑니다.",
+  ...inputWaitsKo,
   "session.event.heavyTokenUsePaused":
     "토큰을 많이 써서 일시 정지했습니다. 계속하려면 메시지를 남겨 주세요.",
   "session.event.agentDeleted": "에이전트가 삭제되어 이 작업을 멈췄습니다.",
@@ -694,6 +689,8 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "Cancelled because the workspace was emergency-stopped",
   "session.pending.closedAgentDeleted":
     "Cancelled because the agent was deleted",
+  "session.pending.closedTeamChanged":
+    "Cancelled because the agent's responsible team changed",
   "session.pending.parked":
     "Paused while waiting for an answer. With no answer by {at}, it counts as declined; the task stays open, and {continue}",
   "session.pending.parkExpired":
@@ -970,14 +967,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "A request came into this look-around session. From now on it is an ordinary session that no longer only reads.",
   "session.event.noApprover":
     "No one can approve this request, so it was not carried out. Please assign an admin to this agent.",
-  "session.event.inputWaitParked":
-    "Stopped the work while it waits for an answer. Answering the request carries it on.",
-  "session.event.inputWaitExpired":
-    "Nobody answered the request before it expired, so it counts as declined.",
-  "session.event.inputWaitHeld":
-    "The request expired and the work is paused. Answering the card carries it on; sending a message or resuming without answering counts the request as declined.",
-  "session.event.inputWaitEnded":
-    "Nobody answered the request before it expired, so the work stopped. Send a message to carry it on.",
+  ...inputWaitsEn,
   "session.event.heavyTokenUsePaused":
     "Paused because this work has used a lot of tokens. Send a message to keep going.",
   "session.event.agentDeleted":
@@ -1184,6 +1174,8 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.pending.closedWorkspaceEmergencyStop":
     "ワークスペースが緊急停止されたため取り消し",
   "session.pending.closedAgentDeleted": "エージェントが削除されたため取り消し",
+  "session.pending.closedTeamChanged":
+    "エージェントの担当チームが変わったため取り消し",
   "session.pending.parked":
     "回答を待って一時停止しました。{at}までに回答がなければ拒否として扱い、作業は開いたままなので{continue}",
   "session.pending.parkExpired":
@@ -1453,14 +1445,7 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
     "見回りセッションにリクエストが入りました。これ以降は読み取りだけに限らない通常のセッションです。",
   "session.event.noApprover":
     "このリクエストを承認できる人がいないため、実行しませんでした。エージェントの管理者を指定してください。",
-  "session.event.inputWaitParked":
-    "回答を待つ間、作業を止めました。リクエストに回答すると再開します。",
-  "session.event.inputWaitExpired":
-    "リクエストに回答がないまま期限切れになったため、拒否として扱いました。",
-  "session.event.inputWaitHeld":
-    "期限が過ぎたため一時停止しました。カードに回答すると再開し、回答せずにメッセージを送るか再開すると、そのリクエストは拒否として扱います。",
-  "session.event.inputWaitEnded":
-    "リクエストに回答がないまま期限が過ぎたため、作業を止めました。メッセージを送ると再開します。",
+  ...inputWaitsJa,
   "session.event.heavyTokenUsePaused":
     "トークンを多く使ったため一時停止しました。続けるにはメッセージを残してください。",
   "session.event.agentDeleted":

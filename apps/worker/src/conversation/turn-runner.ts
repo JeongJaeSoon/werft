@@ -18,6 +18,7 @@ import {
   type ConversationTurnResult,
   FOLLOW_UP_WAKING,
 } from "@werft-ai/contracts";
+import { CONVERSATION_WAIT_TOOL } from "@werft-ai/contracts/conversation-waits";
 import type {
   AgentInputAttachment,
   RuntimeModule,
@@ -78,6 +79,10 @@ export function turnChannelReadTools(
   return CHANNEL_READ_TOOL_VALUES.filter((tool) => named.has(tool));
 }
 
+/** Whether a turn's engine is given the tool to wait with. */
+const turnWaits = (turn: ConversationRuntimeTurn) =>
+  turn.wait_tools?.includes(CONVERSATION_WAIT_TOOL) === true;
+
 /** The tools a turn's engine is started with. */
 export function turnTools(turn: ConversationRuntimeTurn): string[] {
   return [
@@ -86,6 +91,7 @@ export function turnTools(turn: ConversationRuntimeTurn): string[] {
     ...[
       ...turnRepositoryReadTools(turn),
       ...turnChannelReadTools(turn),
+      ...(turnWaits(turn) ? [CONVERSATION_WAIT_TOOL] : []),
       ...turnDecisionTools(turn),
     ].map((tool) => `mcp__${CONVERSATION_TOOL_SERVER}__${tool}`),
   ];
@@ -97,7 +103,11 @@ export function turnTools(turn: ConversationRuntimeTurn): string[] {
  * win where the two differ.
  */
 export const CONVERSATION_TURN_INSTRUCTIONS =
-  "Each turn ends with one call to a decision tool, also after reading with the read tools. Text written outside a decision tool reaches nobody: an answer goes in reply's body.";
+  "Each turn ends with one call to a decision tool, also after reading with the read tools. Text written outside a decision tool reaches nobody: an answer goes in reply's body. A line that starts with \u{1F4CE} names the files attached to a message. They cannot be opened: when the request needs what is in them, say so and ask for it in words.";
+
+/** Added for a turn that proposes tasks and drafts no routine: one nobody called. */
+export const UNCALLED_TURN_INSTRUCTIONS =
+  "Nobody called you in this turn, so it cannot set up anything that runs at a set time or again and again, and neither can a task you propose. When that is what someone here wants of you, propose no task for it and do not say you will do it or that you cannot: reply in one or two sentences, asking them to mention you and say it again, since you can draft the routine once they do. Promise nothing else that this turn's tools cannot do. Write what you post in the language of the message you answer.";
 
 /** Sent once, in the same turn, when the engine ended it with no decision. */
 export const DECISION_ASKED_AGAIN =
@@ -114,8 +124,8 @@ const bytesOf = (text: string) => utf8.encode(JSON.stringify(text)).length;
 const TURN_OVERHEAD_BYTES = 1_024;
 
 // The engine was started on one model, provider, output cap and set of
-// decision, repository and channel read tools: a turn on others starts its
-// own, so no turn is given a tool its requester is not.
+// decision, wait, repository and channel read tools: a turn on others starts
+// its own, so no turn is given a tool its requester is not.
 const startedFor = (turn: ConversationRuntimeTurn) =>
   JSON.stringify([
     turn.model,
@@ -125,16 +135,15 @@ const startedFor = (turn: ConversationRuntimeTurn) =>
     turnDecisionTools(turn),
     turnRepositoryReadTools(turn),
     turnChannelReadTools(turn),
+    turnWaits(turn),
   ]);
-
-const WAIT_TOOL = "wait_for";
 
 /**
  * What a turn that can answer is told of a later time while nothing wakes it
  * at one: to promise no such thing, and what to do instead, naming only the
  * tools in `tools`. Null once follow-ups are woken, for a turn that only
- * works or stays quiet, and for one that proposes tasks and drafts no
- * routine: nobody asked that one for anything.
+ * works or stays quiet, and for one nobody called, which is told its own
+ * (`UNCALLED_TURN_INSTRUCTIONS`).
  */
 export function laterInstructions(
   tools: readonly string[],
@@ -151,9 +160,9 @@ export function laterInstructions(
     drafts
       ? 'When someone asks for something at a set time, even once ("tell me again tomorrow"), draft it with propose_routine.'
       : 'When someone asks for something at a set time, even once ("tell me again tomorrow"), say in your reply that you cannot do that here.',
-    ...(has(WAIT_TOOL)
+    ...(has(CONVERSATION_WAIT_TOOL)
       ? [
-          `${WAIT_TOOL} is not for a set time and stays open to you: with it you wait for a pull request's checks, review or merge, or for a reply in this thread, and once it waits you may say that you will go on here when that happens.`,
+          `${CONVERSATION_WAIT_TOOL} is not for a set time and stays open to you: with it you wait for a pull request's checks, review or merge, or for a reply in this thread, and once it waits you may say that you will go on here when that happens.`,
         ]
       : []),
   ].join(" ");
@@ -164,10 +173,15 @@ export function laterInstructions(
  * and with repository reads, how to read.
  */
 export function turnInstructions(turn: ConversationRuntimeTurn) {
+  const decisions = turnDecisionTools(turn);
   const later = laterInstructions(turnTools(turn));
   return [
     { text: CONVERSATION_TURN_INSTRUCTIONS },
     ...(later === null ? [] : [{ text: later }]),
+    ...(decisions.includes("propose_task") &&
+    !decisions.includes("propose_routine")
+      ? [{ text: UNCALLED_TURN_INSTRUCTIONS }]
+      : []),
     ...(turnRepositoryReadTools(turn).length === 0
       ? []
       : [{ text: REPOSITORY_READ_INSTRUCTIONS }]),
@@ -334,6 +348,9 @@ export function createConversationTurnRunner(deps: {
               decisionOnly.has(permitKey) && !decides.has(tool)
                 ? DECISION_TOOLS_ONLY
                 : null,
+            // Accepted by the control host: nothing is left for the model to
+            // say. One it refused leaves none here, and the model decides again.
+            endsTurn: () => deps.tools.decision(permitKey) !== undefined,
           })
           .start({
             config: {
@@ -377,6 +394,7 @@ export function createConversationTurnRunner(deps: {
                   turnDecisionTools(turn),
                   turnRepositoryReadTools(turn),
                   turnChannelReadTools(turn),
+                  turnWaits(turn),
                 ),
               ],
             },

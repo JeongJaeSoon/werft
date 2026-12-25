@@ -90,6 +90,7 @@ import {
   exportSettingsResponseSchema,
   getGitHubAppResponseSchema,
   getGitHubRepositoryAppPinsResponseSchema,
+  getManagingTeamReviewResponseSchema,
   getReceiptResponseSchema,
   getSessionResponseSchema,
   getSlackAppBotsResponseSchema,
@@ -187,6 +188,7 @@ import {
   loginSettingsResponseSchema,
   lookupSlackChannelsResponseSchema,
   lostCheckpointNoticesSchema,
+  managingTeamChangePreviewSchema,
   memberViewSchema,
   memoryCeilingSchema,
   memoryHeldRevisionResponseSchema,
@@ -352,7 +354,9 @@ import {
 } from "@werft-ai/contracts/task-proposals-api";
 import {
   cancelWaitResponseSchema,
+  listSessionRestartsResponseSchema,
   listWatchesResponseSchema,
+  rearmSessionWaitResponseSchema,
 } from "@werft-ai/contracts/watches-api";
 import type { ZodType } from "zod";
 
@@ -517,6 +521,8 @@ export const responseSchemas = {
   "POST /v1/sessions/{id}/close": controlAcceptedResponseSchema,
   "POST /v1/sessions/{id}/terminate": terminateSessionResponseSchema,
   "POST /v1/sessions/{id}/restart": restartSessionResponseSchema,
+  "GET /v1/sessions/{id}/restarts": listSessionRestartsResponseSchema,
+  "POST /v1/sessions/{id}/rearm": rearmSessionWaitResponseSchema,
   "POST /v1/sessions/{id}/resume": resumeSessionResponseSchema,
   "POST /v1/sessions/{id}/recovery-decisions": controlAcceptedResponseSchema,
   "GET /v1/invites": listInvitesResponseSchema,
@@ -735,6 +741,9 @@ export const responseSchemas = {
   "POST /v1/agents/{id}/admins": agentAdminChangeResponseSchema,
   "DELETE /v1/agents/{id}/admins/{kind}/{subject_id}": agentAdminChangeResponseSchema,
   "PUT /v1/agents/{id}/managing-team": setAgentManagingTeamResponseSchema,
+  "GET /v1/agents/{id}/managing-team/change": managingTeamChangePreviewSchema,
+  "GET /v1/agents/{id}/managing-team/review": getManagingTeamReviewResponseSchema,
+  "POST /v1/agents/{id}/managing-team/review": getManagingTeamReviewResponseSchema,
   "GET /v1/agents/{id}/usage": agentUsageSchema,
   "PUT /v1/agents/{id}/usage": putAgentUsageResponseSchema,
   "GET /v1/agents/{id}/caller-limits": agentCallerLimitsSchema,

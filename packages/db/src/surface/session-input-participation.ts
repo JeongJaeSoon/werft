@@ -2,6 +2,7 @@ import {
   type MessageIntake,
   type ReadBefore,
   readMessageOrigin,
+  type StoredSourceSet,
   sourceSetOf,
   type TextAuthor,
 } from "@werft-ai/platform";
@@ -50,6 +51,14 @@ async function textAuthorsOfIntake(
 }
 
 /**
+ * Whether an input's sources go past the posts it is made of itself, as an
+ * emoji's are the asking and the message it is on.
+ */
+const carriesWhatWasRead = (sources: StoredSourceSet | null | undefined) =>
+  sources !== undefined &&
+  (sources === null || sources.inherited.length > 0 || !!sources.overflow);
+
+/**
  * Slack's part in the acceptance of a session's input: the checks, locks and
  * rows the acceptance had for an input from Slack, each where it was.
  */
@@ -63,12 +72,15 @@ export const slackSessionInputParticipation: SessionInputParticipation<MessageIn
         ? null
         : {
             place: read.message,
-            carriesSources: read.intake.sources !== undefined,
+            carriesSources: carriesWhatWasRead(read.intake.sources),
             part: read.intake,
           };
     },
 
-    async startRefused(tx, { workspaceId, releaseId, from, readBefore }) {
+    async startRefused(
+      tx,
+      { workspaceId, releaseId, threadLinkId, from, readBefore },
+    ) {
       const message = from?.place;
       const carried =
         from?.part.sources ?? (readBefore as ReadBefore | undefined)?.restsOn;
@@ -101,7 +113,7 @@ export const slackSessionInputParticipation: SessionInputParticipation<MessageIn
         return "source_deleted";
       }
       if (message === undefined) return null;
-      // The binding's lock is the last this refusal takes.
+      // The binding's lock is the last this refusal waits for.
       if (
         releaseId !== undefined &&
         (await channelEmergencyStopped(tx, {
@@ -112,7 +124,10 @@ export const slackSessionInputParticipation: SessionInputParticipation<MessageIn
       ) {
         return "emergency_stopped";
       }
-      return null;
+      return threadLinkId !== undefined &&
+        (await linkTaskEnded(tx, threadLinkId))
+        ? "conflict"
+        : null;
     },
 
     async startSources(tx, { workspaceId, sessionId, from, readBefore }) {

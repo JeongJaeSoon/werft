@@ -109,6 +109,8 @@ export type RuntimeHooks = {
     tool: string,
     input: Record<string, unknown>,
   ) => Promise<string | null>;
+  /** True as a tool call ends: the turn ends there (`RuntimeHostDeps`). */
+  endsTurn?: () => boolean;
 };
 
 export type DriverMode =

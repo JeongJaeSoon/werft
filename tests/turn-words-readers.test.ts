@@ -46,9 +46,20 @@ const READERS: Record<string, GoesTo> = {
     "the console",
   "packages/db/src/conversations/conversation-turn-list.ts#turnRows":
     "the console",
+  "packages/db/src/conversations/conversation-turns.ts#handSpawnTo": "nobody",
   "packages/db/src/conversations/direct-message-reads.ts#placedMessages":
     "the console",
+  // Compared with one another, to see the same answer come three times.
+  "packages/db/src/conversations/follow-up-chain.ts#followUpChain": "nobody",
+  // Whether the note is still there.
+  "packages/db/src/conversations/follow-up-restart.ts#followUpBlock": "nobody",
+  // The note moves to the follow-up set again in its place.
+  "packages/db/src/conversations/follow-up-restart.ts#rearmFollowUp":
+    "another turn",
   "packages/db/src/conversations/follow-up-wake.ts#due": "another turn",
+  "packages/db/src/conversations/follow-up-wake.ts#forgetFollowUpNotes":
+    "nobody",
+  "packages/db/src/conversations/follow-up-wake.ts#forgetKeptNotes": "nobody",
   "packages/db/src/conversations/follow-up-wake.ts#wokenAtomic": "nobody",
   // The note of the follow-up a set replaces.
   "packages/db/src/conversations/follow-ups.ts#armAtomic": "another turn",

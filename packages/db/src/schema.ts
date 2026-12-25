@@ -1,6 +1,7 @@
 // drizzle-kit and every `import * as schema` read the tables from here. Each
 // table lives in its owner folder (docs/architecture/table-owners.md).
 export * from "./access-control/schema.ts";
+export * from "./access-control/schema-agent-teams.ts";
 export * from "./access-control/schema-permissions.ts";
 export * from "./action/schema.ts";
 export * from "./agents/schema.ts";
@@ -21,6 +22,7 @@ export * from "./limits/schema.ts";
 export * from "./memory/schema.ts";
 export * from "./routines/schema.ts";
 export * from "./routines/schema-look-around-channels.ts";
+export * from "./scheduler/schema-isolation-checks.ts";
 export * from "./scheduler/schema-launch-plans.ts";
 export {
   AUDIENCE_KIND_VALUES,
@@ -41,6 +43,7 @@ export * from "./sessions/schema-cleanups.ts";
 export * from "./sessions/schema-endings.ts";
 export * from "./sessions/schema-executions.ts";
 export * from "./sessions/schema-forks.ts";
+export * from "./sessions/schema-progress-notes.ts";
 export * from "./sessions/schema-scheduler-totals.ts";
 export * from "./sessions/schema-stops.ts";
 export * from "./sessions/schema-turn-settled-totals.ts";
@@ -48,8 +51,12 @@ export * from "./surface/schema.ts";
 export * from "./surface/schema-install-states.ts";
 export * from "./surface/schema-introductions.ts";
 export * from "./surface/schema-member-notices.ts";
+export * from "./surface/schema-session-files.ts";
+export * from "./surface/schema-slack-emoji.ts";
 export * from "./surface/schema-slack-people.ts";
 export * from "./surface/schema-slack-post-authors.ts";
+export * from "./surface/schema-slack-rate-blocks.ts";
+export * from "./surface/schema-task-thread-mirrors.ts";
 export * from "./surface/schema-thread-personal-sessions.ts";
 export * from "./surface/schema-uninstall-purges.ts";
 export * from "./usage/schema.ts";

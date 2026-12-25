@@ -46,6 +46,7 @@ import { linkedJa } from "./linked.ts";
 import { loginMethodsJa } from "./login-methods.ts";
 import { loginProvidersJa } from "./login-providers.ts";
 import { loginSessionsJa } from "./login-sessions.ts";
+import { managingTeamChangeJa } from "./managing-team-change.ts";
 import { membersJa } from "./members.ts";
 import { memoryAccessJa } from "./memory-access.ts";
 import { modelsJa } from "./models.ts";
@@ -332,6 +333,7 @@ export const slackJa = {
   "slack.judgments.answerAll": "すべての結果",
   "slack.judgments.answer": "結果",
   "slack.judgments.answerNone": "なし",
+  "slack.judgments.answeredWithLater": "後のメッセージでまとめて返信",
   "slack.judgments.answer.replied": "返信すると決定",
   "slack.judgments.answer.no_reply": "返信しないと決定",
   "slack.judgments.answer.no_decision": "決まらず終了",
@@ -360,6 +362,8 @@ export const slackJa = {
   "slack.judgments.headApiBase":
     "GitHub がリポジトリを見つけられなかったため、より新しい指示があるか分かりません。このインストールの GitHub API アドレスと、GitHub App のリポジトリへのアクセス権限を確認してください。",
   "slack.judgments.reason.not_for_agent": "エージェント宛てではない",
+  "slack.judgments.reason.addressed_to_other_agent":
+    "ほかのエージェントを呼んだ投稿",
   "slack.judgments.reason.human_conversation": "人どうしの会話",
   "slack.judgments.reason.already_handled": "対応済み",
   "slack.judgments.reason.out_of_scope": "担当外",
@@ -494,6 +498,7 @@ export const ja: Record<MessageKey, string> = {
   ...homeJa,
   ...homeTimelineJa,
   ...inboxJa,
+  ...managingTeamChangeJa,
   ...membersJa,
   ...teamsJa,
   ...agentListJa,

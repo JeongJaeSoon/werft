@@ -188,6 +188,12 @@ describe("에이전트 대화 탭의 지켜보는 일", () => {
       "12월 21일까지 예산이 다시 열리면 저절로 이어서 합니다.",
     ],
     [
+      "the session's limit",
+      { state: "held", held_reason: "session_limit" },
+      "멈춤 · 세션 한도에 닿음",
+      "12월 21일까지 세션 한도가 오르면 저절로 이어서 합니다.",
+    ],
+    [
       "turns refused by the budget",
       { state: "held", held_reason: "same_failure", held_cause: "budget" },
       "멈춤 · 월 예산이 모자라 이어 가지 못함",
@@ -226,6 +232,23 @@ describe("에이전트 대화 탭의 지켜보는 일", () => {
       { state: "held", held_reason: "work_stopped" },
       "멈춤 · 세션이 멈춰 있음",
       "12월 21일까지 세션이 다시 움직이면 저절로 이어서 합니다.",
+    ],
+    [
+      "an emergency stop",
+      { state: "held", held_reason: "emergency_stopped" },
+      "긴급 정지로 멈춤",
+      "정지를 풀어도 저절로 이어지지 않습니다. 풀린 뒤 12월 21일까지",
+    ],
+    [
+      "its time running out in an emergency stop",
+      {
+        state: "ended",
+        held_reason: "emergency_stopped",
+        end_reason: "expired",
+        ended_at: "2026-12-21T03:00:30.000Z",
+      },
+      "12월 21일 · 기한이 지남",
+      "긴급 정지",
     ],
     [
       "a woken turn at work",
@@ -509,6 +532,45 @@ describe("에이전트 대화 탭의 지켜보는 일", () => {
     ).toBe(`/sessions/${WATCHED_SESSION_ID}`);
   });
 
+  test("a wait for a reply names no pull request: not in its row, its details, or the question that turns it off", async () => {
+    const reply = wait({
+      session_id: null,
+      target: {
+        kind: "slack_reply",
+        repository: null,
+        pull_request_number: null,
+        branch: null,
+        url: null,
+      },
+      note: "답을 보고 이어서 하기",
+      events: [
+        event({
+          kind: "slack_reply",
+          state: "dropped",
+          drop_reason: "not_a_person",
+        }),
+      ],
+    });
+    renderAt(
+      TAB,
+      adminRoutes(() => page([reply])),
+    );
+    const { row, details, user } = await opened();
+    expect(row.textContent).toContain("스레드에 답글이 오면");
+    expect(details.textContent).toContain(
+      "Slack답글이 옴넘기지 않음 · 구성원이 쓴 것이 아님",
+    );
+    expect(details.textContent).not.toContain("GitHub");
+    await user.click(within(row).getByRole("button", { name: /끄기/ }));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.textContent).toContain(
+      "이 스레드의 답글을 더 기다리지 않습니다",
+    );
+    for (const { textContent } of [row, details, dialog]) {
+      expect(textContent).not.toContain("PR");
+    }
+  });
+
   test("a value a later server adds still lists, as unknown", async () => {
     // Production only warns on an answer outside the contract.
     renderAt(
@@ -648,16 +710,25 @@ describe("에이전트 대화 탭의 지켜보는 일", () => {
       wait(),
       "에이전트가 이 일을 더 기다리지 않습니다. 스레드에서",
       "기다리기를 껐습니다.",
+      {},
+    ],
+    [
+      "wait with work under way",
+      wait(),
+      "에이전트가 이 PR을 더 기다리지 않습니다.",
+      "기다리기를 껐습니다. 지금 하던 일은 끝까지 합니다.",
+      { turn_goes_on: true },
     ],
     [
       "follow-up",
       followUp(),
       "에이전트가 이 스레드를 다시 확인하지 않습니다.",
       "리마인드를 껐습니다.",
+      {},
     ],
   ] as const)(
     "turning a %s off asks once, posts it, reads the list again and says so",
-    async (_kind, watch, body, said) => {
+    async (_kind, watch, body, said, more) => {
       const path =
         watch.type === "wait"
           ? cancelWait(watch.wait.id)
@@ -672,6 +743,7 @@ describe("에이전트 대화 탭의 지켜보는 일", () => {
               ? { wait: watch.wait }
               : { follow_up: { ...watch.follow_up, withheld: false } }),
             receipt_id: crypto.randomUUID(),
+            ...more,
           });
         },
       });

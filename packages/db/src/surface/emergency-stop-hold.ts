@@ -1,5 +1,15 @@
+import {
+  type ConversationRouteEffect,
+  type ConversationTaskEffect,
+  type ConversationTurnId,
+  DEFAULT_USER_LOCALE,
+  SLACK_NOTICE_MESSAGES,
+  type SlackNoticeMessage,
+  type UserLocale,
+} from "@werft-ai/contracts";
 import { type SQL, sql } from "drizzle-orm";
 import { workspaceStoppedOf } from "../access-control/index.ts";
+import type { StoppedScope } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import { fromSessions } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -16,12 +26,127 @@ export const stopCovers = (row: SQL) => sql`(
     SELECT coalesce(ri.team_id, ri.id::text) FROM slack_installations ri
     WHERE ri.id = ${row}.installation_id))`;
 
-// Outbox row `row` is what a conversation turn of a since deleted agent says:
-// its answer, or a line about it. The delete leaves the install as it was.
-export const ofDeletedAgentsTurn = (row: SQL) => sql`(
-  ${row}.conversation_turn_id IS NOT NULL AND EXISTS (
+// Outbox row `row` is what a conversation turn no longer says: its answer, or
+// a line about it, of a since deleted agent (the delete leaves the install as
+// it was), or of a turn an emergency stop gave up. A row written beside the
+// stop, which its cancel could not see, is found here before it is sent.
+export const ofSilencedTurn = (row: SQL) => sql`(
+  ${row}.conversation_turn_id IS NOT NULL AND (EXISTS (
     SELECT 1 FROM agents da
-    WHERE da.id = ${row}.agent_id AND da.deleted_at IS NOT NULL))`;
+    WHERE da.id = ${row}.agent_id AND da.deleted_at IS NOT NULL
+  ) OR EXISTS (
+    SELECT 1 FROM conversation_turns gt
+    WHERE gt.id = ${row}.conversation_turn_id AND gt.given_up_at IS NOT NULL)))`;
+
+const STOPPED_LINE = {
+  agent: "taskAgentStopped",
+  workspace: "taskWorkspaceStopped",
+  channel: "taskChannelStopped",
+} as const satisfies Record<StoppedScope, SlackNoticeMessage>;
+
+/**
+ * What a mention's thread is told of a task that did not start, or of a
+ * message not handed to one, once a stop of `stoppedBy` met it first; null
+ * for no stop, or an effect that says nothing or did happen.
+ */
+export const stoppedTaskLine = (
+  effect: ConversationTaskEffect | ConversationRouteEffect,
+  stoppedBy: StoppedScope | null,
+): SlackNoticeMessage | null =>
+  stoppedBy !== null && (effect === "refused" || effect === "failed")
+    ? STOPPED_LINE[stoppedBy]
+    : null;
+
+/**
+ * Whether the thread is still to be told that a stop cancelled what `turnId`
+ * asked for: one line a thread, however many of its requests the stop met and
+ * however many stops came before the line went. Held to the end of the
+ * transaction, so two requests of a thread judge it in turn.
+ */
+export async function threadOwedStopLine(
+  tx: Database,
+  turnId: ConversationTurnId,
+  thread: {
+    agentId: string;
+    installationId: string;
+    channelId: string;
+    threadTs: string;
+  },
+): Promise<boolean> {
+  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(
+    'stop_line:' || ${thread.agentId.toLowerCase()} || ':' || ${thread.installationId.toLowerCase()}
+      || ':' || ${thread.channelId} || ':' || ${thread.threadTs}, 0))`);
+  const told = rowsOf(
+    await tx.execute(sql`
+      SELECT 1 FROM slack_outbox o
+      WHERE o.kind = 'emergency_stop_notice'
+        AND NOT ${ofChannelStop("o")}
+        AND o.agent_id = ${thread.agentId}::uuid
+        AND o.installation_id = ${thread.installationId}::uuid
+        AND o.channel_id = ${thread.channelId}
+        AND o.thread_ts = ${thread.threadTs}
+        AND (o.status = 'pending' OR (o.status <> 'failed'
+          AND o.created_at >= (SELECT t.given_up_at FROM conversation_turns t
+            WHERE t.id = ${turnId}::uuid)))
+      LIMIT 1`),
+  );
+  return told.length === 0;
+}
+
+// Outbox row `row`, an 'emergency_stop_notice', is the channel's one line of
+// its own stop (enqueueEmergencyStopNotice), not a cancelled request's.
+const ofChannelStop = (row: string) =>
+  sql`${sql.raw(row)}.dedupe_key LIKE 'emergency-stop:%'`;
+
+/**
+ * What the emergency stops make of outbox row `id` as its send begins. Any
+ * other post ends under a stop of its channel, whose bindings are held in id
+ * order as the stop takes them, so one under way is waited for. A line that
+ * says a stop stopped something goes as it was written while any stop still
+ * covers it. Once all of them have ended, a channel's own line is not sent,
+ * and a cancelled request's thread is told it can ask again: `text`.
+ */
+export async function emergencyStopAtSend(
+  tx: Database,
+  id: string,
+): Promise<{ ends: boolean; text?: string }> {
+  const [notice] = rowsOf<{
+    held: boolean;
+    of_channel: boolean;
+    locale: UserLocale | null;
+  }>(
+    await tx.execute(sql`
+      SELECT ${ofChannelStop("o")} AS of_channel, o.body ->> 'locale' AS locale,
+        ${workspaceStoppedOf(sql`o.workspace_id`)} OR EXISTS (
+          SELECT 1 FROM agents a
+          WHERE a.id = o.agent_id AND a.emergency_stopped_at IS NOT NULL
+        ) OR EXISTS (
+          SELECT 1 FROM surface_bindings b
+          JOIN slack_installations bi ON bi.id = b.installation_id
+          WHERE ${stopCovers(sql.raw("o"))} AND b.emergency_stopped_at IS NOT NULL
+        ) AS held
+      FROM slack_outbox o
+      WHERE o.id = ${id}::uuid AND o.kind = 'emergency_stop_notice'`),
+  );
+  if (notice !== undefined) {
+    if (notice.held) return { ends: false };
+    if (notice.of_channel) return { ends: true };
+    const messages =
+      SLACK_NOTICE_MESSAGES[notice.locale ?? DEFAULT_USER_LOCALE];
+    return { ends: false, text: messages.taskStopOver };
+  }
+  const bindings = rowsOf<{ stopped: boolean }>(
+    await tx.execute(sql`
+      SELECT b.emergency_stopped_at IS NOT NULL AS stopped
+      FROM slack_outbox o
+      CROSS JOIN surface_bindings b
+      JOIN slack_installations bi ON bi.id = b.installation_id
+      WHERE o.id = ${id}::uuid AND ${stopCovers(sql.raw("o"))}
+      ORDER BY b.id
+      FOR SHARE OF b`),
+  );
+  return { ends: bindings.some((binding) => binding.stopped) };
+}
 
 // The session's Slack channels (one of its threads', or its parent
 // conversation's) joined to `b`, a binding that holds a stop there.

@@ -12,9 +12,14 @@ export {
   ownerlessNow,
   reachesBeforePublishNow,
 } from "./administers.ts";
-export { lockedAdministers, managingTeamAllowed } from "./agent-admins.ts";
+export {
+  actorMayManage,
+  lockedAdministers,
+  managingTeamAllowed,
+} from "./agent-admins.ts";
 export {
   builtinToolsDenyOf,
+  callerReachesRepository,
   callerRefusalNow,
   inputRefusal,
   lockCallerLimit,
@@ -61,6 +66,7 @@ export {
   heldRequesterKind,
   linkSpeaks,
   personalKeyOwner,
+  slackAccountOf,
   storedRequester,
 } from "./linked-slack-accounts.ts";
 export {
@@ -76,6 +82,7 @@ export {
   readRole,
 } from "./people-locks.ts";
 export {
+  lockStartPermission,
   lockWritePermission,
   notifyPermissionChange,
   readPermissionSources,
@@ -113,6 +120,7 @@ export {
   sessionCostSeenBy,
   sessionCostsSeen,
   sessionRelationIs,
+  sessionSpentForTeam,
   sessionStarter,
   sessionVisibilityBranches,
   sessionVisibleTo,
@@ -122,6 +130,13 @@ export {
   turnRowPlace,
   writeStartShare,
 } from "./session-shares.ts";
+export {
+  agentSpans,
+  partOf,
+  periodAt,
+  presentTeamSince,
+  withinSpans,
+} from "./session-team.ts";
 export { lockSessionWriter, type SessionWrite } from "./session-writer.ts";
 export { requesterAuthOf, turnSubmitter } from "./turn-submission.ts";
 export { namedPeople, userDisplayName } from "./user-names.ts";
@@ -132,6 +147,7 @@ export {
   setJudgeIfUnset,
 } from "./workspace-settings.ts";
 export {
+  agentWorkspaceStopHolds,
   recordEgressStopRefusal,
   recordWorkspaceStopRefusal,
   setWorkspaceStopped,

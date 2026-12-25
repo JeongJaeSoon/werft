@@ -1,19 +1,33 @@
-import type { SlackNoticeVersion } from "@werft-ai/contracts";
-import type { SurfaceOutboxDue, SurfaceOutboxWriter } from "@werft-ai/platform";
+import type { SlackNoticeVersion, UserLocale } from "@werft-ai/contracts";
+import type {
+  SurfaceChannelNoticeTarget,
+  SurfaceOutboxDue,
+  SurfaceOutboxWriter,
+} from "@werft-ai/platform";
+import {
+  endedRow,
+  enqueueEachOrThrow,
+  type SlackEnqueueEach,
+} from "./slack-enqueue-each.ts";
 
 /**
  * The line a channel hears when the agent starts reading every message of
- * it, in each notice language, Korean first. It names no agent: the post goes
- * out under the agent's own Slack name and icon. The outbox escapes it, so it
- * notifies no one.
+ * it. It names no agent: the post goes out under the agent's own Slack name
+ * and icon. The outbox escapes it, so it notifies no one.
  */
-export const SLACK_CHANNEL_NOTICE_LINES = [
-  "이 채널의 글을 에이전트가 짧게 읽고 판단해요. 관여한 것만 남겨요.",
-  "このチャンネルの投稿をエージェントが短時間読んで判断します。関わったものだけを残します。",
-] as const;
+const LINES: Readonly<Record<UserLocale, string>> = {
+  ko: "이 채널의 글을 에이전트가 짧게 읽고 판단해요. 관여한 것만 남겨요.",
+  en: "The agent briefly reads what is posted in this channel to decide what to do. It keeps only what it took part in.",
+  ja: "このチャンネルの投稿をエージェントが短時間読んで判断します。関わったものだけを残します。",
+};
 
+/** The line under an introduction, in the introduction's own language. */
+export const slackChannelNoticeLine = (locale: UserLocale): string =>
+  LINES[locale];
+
+/** The line of a post of its own, Korean first, then Japanese. */
 export function slackChannelNoticeText(): string {
-  return SLACK_CHANNEL_NOTICE_LINES.join("\n");
+  return `${LINES.ko}\n${LINES.ja}`;
 }
 
 /**
@@ -41,12 +55,12 @@ export function slackChannelNoticeDedupeKey(target: {
 export async function enqueueSlackChannelNotices(deps: {
   outbox: Pick<SurfaceOutboxDue, "unnoticedChannels"> &
     Pick<SurfaceOutboxWriter, "enqueue">;
+  each?: SlackEnqueueEach;
   limit: number;
 }): Promise<number> {
   const unnoticedChannels = deps.outbox.unnoticedChannels;
   if (unnoticedChannels === undefined) return 0;
-  const targets = await unnoticedChannels.call(deps.outbox, deps.limit);
-  for (const target of targets) {
+  const put = async (target: SurfaceChannelNoticeTarget) => {
     await deps.outbox.enqueue({
       workspaceId: target.workspaceId,
       agentId: target.agentId.toLowerCase(),
@@ -61,6 +75,17 @@ export async function enqueueSlackChannelNotices(deps: {
       body: { text: slackChannelNoticeText(), locale: "ko" },
       dedupeKey: slackChannelNoticeDedupeKey(target),
     });
-  }
-  return targets.length;
+    return true;
+  };
+  return (deps.each ?? enqueueEachOrThrow)({
+    name: "channel_notices",
+    limit: deps.limit,
+    read: (limit) => unnoticedChannels.call(deps.outbox, limit),
+    endsAs: (target) =>
+      endedRow(target, {
+        kind: "channel_notice",
+        dedupeKey: slackChannelNoticeDedupeKey(target),
+      }),
+    put,
+  });
 }

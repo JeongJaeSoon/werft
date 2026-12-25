@@ -41,22 +41,11 @@ export type FollowUpChain = {
   lastPersonAt: number | null;
 };
 
-/**
- * Reads a woken turn's chain, for whether it may set its thread's next
- * follow-up. Where a refused set is to leave the follow-up held, with the
- * refused note, for a person.
- */
+/** Reads a woken turn's chain, for whether it may set its thread's next follow-up. */
 export type FollowUpChainReads = {
-  chainOf(turn: ConversationToolTurn): Promise<FollowUpChain>;
-};
-
-/**
- * The chain as it is read until a thread's events are: none is known, so the
- * thread is quiet and a woken turn sets no next follow-up (`thread_quiet`).
- * Its refusal holds nothing yet.
- */
-export const QUIET_FOLLOW_UP_CHAIN: FollowUpChainReads = {
-  chainOf: async () => ({ thread: [], lastPersonAt: null }),
+  chainOf(
+    turn: Pick<ConversationToolTurn, "agentId" | "topicId">,
+  ): Promise<FollowUpChain>;
 };
 
 const refused = (reason: FollowUpSetRefusal | "tool_call_limit") =>
@@ -75,10 +64,11 @@ function turnKindOf(
  * The follow-up tool, as the control host answers it: the turn is the one
  * its lease names, the call counts as a tool call, and whether the turn may
  * set a follow-up where it is is judged by the server's values alone, never
- * by what the runtime was handed. A set replaces the thread's open one; a
- * cancel ends it, as the agent. While the pass wakes none
- * (`FOLLOW_UP_WAKING`) a set is refused, since it would be a promise nobody
- * keeps; one set before is still cancelled.
+ * by what the runtime was handed. A set replaces the thread's open one; one
+ * refused because its chain waits for a person is kept, held with its note;
+ * a cancel ends the open one, as the agent. While the pass wakes none
+ * (`FOLLOW_UP_WAKING`) a set is refused and nothing is kept, since it would
+ * be a promise nobody keeps; one set before is still cancelled.
  */
 export function createFollowUpTool(deps: {
   store: Pick<ConversationReadToolStore, "admit">;
@@ -88,14 +78,13 @@ export function createFollowUpTool(deps: {
     turn: ConversationToolTurn,
   ): Promise<SlackChannelSharing | null | "unbound">;
   budgets: Pick<AgentBudgetStore, "get">;
-  chains?: FollowUpChainReads;
+  chains: FollowUpChainReads;
   /** `FOLLOW_UP_WAKING`; a test sets its own. */
   waking?: typeof FOLLOW_UP_WAKING;
   now?: () => Date;
 }) {
   const now = deps.now ?? (() => new Date());
   const waking = deps.waking ?? FOLLOW_UP_WAKING;
-  const chains = deps.chains ?? QUIET_FOLLOW_UP_CHAIN;
 
   return {
     async call(
@@ -153,7 +142,7 @@ export function createFollowUpTool(deps: {
         kind === "woken" ? "member" : arming.authorKind;
       const chain: FollowUpChain =
         kind === "woken"
-          ? await chains.chainOf(turn)
+          ? await deps.chains.chainOf(turn)
           : { thread: [], lastPersonAt: null };
       const setting = followUpSetting({
         requesterKind,
@@ -168,7 +157,15 @@ export function createFollowUpTool(deps: {
         lastPersonAt: chain.lastPersonAt,
         now: now().getTime(),
       });
-      if (setting.outcome === "refused") return refused(setting.reason);
+      const hold =
+        setting.outcome === "refused" &&
+        (setting.reason === "waits_for_person" ||
+          setting.reason === "thread_quiet")
+          ? setting.reason
+          : null;
+      if (setting.outcome === "refused" && hold === null) {
+        return refused(setting.reason);
+      }
       const askedBy =
         kind === "woken"
           ? arming.wokenFor
@@ -195,10 +192,12 @@ export function createFollowUpTool(deps: {
         sourceTs: arming.sourceTs,
         afterMinutes: args.after_minutes,
         note: args.note,
+        hold,
         holder: lease,
       });
       switch (armed.outcome) {
         case "armed":
+          if (hold !== null) return refused(hold);
           return {
             outcome: "set",
             due_at: new Date(armed.followUp.dueAt).toISOString(),

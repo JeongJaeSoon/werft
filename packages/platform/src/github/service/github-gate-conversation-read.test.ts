@@ -704,6 +704,7 @@ describe("conversationRead: properties", () => {
       "api",
       "permissions",
       "repo",
+      "unit",
     ]);
     const clone = await gate.grant({ sessionId: SESSION, purpose: "clone" });
     expect(
