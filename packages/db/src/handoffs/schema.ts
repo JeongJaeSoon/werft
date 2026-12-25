@@ -85,7 +85,8 @@ export const agentHandoffs = pgTable(
     openedAt: timestamp("opened_at", { withTimezone: true }),
     endedAt: timestamp("ended_at", { withTimezone: true }),
     endReason: text("end_reason").$type<HandoffEndReason>(),
-    // When a turn of the giver took the end, or it was settled that none will.
+    // When a turn of the giver took the end, or it was settled that none will;
+    // of `giver_stopped`, when the session that did the work was ended too.
     endToldAt: timestamp("end_told_at", { withTimezone: true }),
   },
   (table) => [

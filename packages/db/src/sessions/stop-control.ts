@@ -30,6 +30,7 @@ import { rowsOf } from "../statement-rows.ts";
 import { requestContextRestart } from "./context-restart.ts";
 import { lockSessionForControl } from "./control-locks.ts";
 import type { SessionStopParticipation } from "./emergency-stop.ts";
+import type { HandingSessionParticipation } from "./handed-participation.ts";
 import { hasRestorePoint, restoreBaseRevision } from "./pause-policy.ts";
 import {
   cancelQueuedInput,
@@ -100,11 +101,13 @@ export type ContextRestartParticipation = {
 export function createPostgresSessionStops(
   db: Database,
   participation: Pick<SessionStopParticipation, "queuedInputCancelled"> &
-    ContextRestartParticipation,
+    ContextRestartParticipation &
+    HandingSessionParticipation,
 ): SessionStops {
   if (
     typeof participation?.queuedInputCancelled !== "function" ||
-    typeof participation.contextRestarted !== "function"
+    typeof participation.contextRestarted !== "function" ||
+    typeof participation.handingSessionStopped !== "function"
   ) {
     throw new Error("a stop of a session needs its surface's part");
   }
@@ -238,6 +241,10 @@ export function createPostgresSessionStops(
         if (cancelled.length > 0) {
           await participation.queuedInputCancelled(tx, sessionId);
         }
+        const handedOnStopped = await participation.handingSessionStopped(tx, {
+          sessionId,
+          askedBy: ownInputOf,
+        });
         let restarted: Partial<typeof sessionStops.$inferInsert> = {};
         if (input.restart && !closed) {
           restarted = {
@@ -285,6 +292,7 @@ export function createPostgresSessionStops(
           outcome: "cancelled",
           ...result,
           ...(othersWait ? { othersWait } : {}),
+          ...(handedOnStopped ? { handedOnStopped } : {}),
           closed,
         };
       });

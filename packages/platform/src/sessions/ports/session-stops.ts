@@ -45,6 +45,8 @@ export type StopQueuedResult =
        * not ask for are still queued: the session goes on with those.
        */
       othersWait?: true;
+      /** Work the session had handed to other agents was ended too. */
+      handedOnStopped?: true;
     };
 
 export interface SessionStops {

@@ -1013,6 +1013,8 @@ export function createPostgresSessionUnitOfWork(
         const startsOver =
           input.continueTurn === undefined &&
           input.wokenBy === undefined &&
+          input.handoffMessageId === undefined &&
+          input.handoffReturns === undefined &&
           personTurn({ ...usageRecord(usage, requester), requesterAuth })
             ? await messageStartsOver(tx, sessionId)
             : null;

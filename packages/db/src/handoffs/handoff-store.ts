@@ -24,6 +24,7 @@ import { giveUpReturn, returnsToTell } from "./handoff-returns.ts";
 import {
   alreadyWritten,
   askerOf,
+  endTold,
   type HandoffRow,
   lockHandoff,
   moveHandoff,
@@ -32,6 +33,7 @@ import {
   untakenMessage,
   writeMessage,
 } from "./handoff-rows.ts";
+import { stoppedToEnd, stopWorkOfEndedGivers } from "./handoff-stops.ts";
 import { talkVerdict } from "./handoff-talk.ts";
 
 const NOT_OPEN: HandoffWritten = { outcome: "not_open" };
@@ -286,6 +288,14 @@ export function createPostgresHandoffStore(
         }
       }
       return settled;
+    },
+
+    stopWorkOfEndedGivers: (limit) => stopWorkOfEndedGivers(db, limit),
+
+    stoppedToEnd: (limit) => stoppedToEnd(db, limit),
+
+    async stoppedEnded(id) {
+      await endTold(db, { id });
     },
 
     returnsToTell: (input) => returnsToTell(db, input),

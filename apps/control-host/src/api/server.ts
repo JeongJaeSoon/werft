@@ -766,14 +766,15 @@ const sessionReader = createPostgresSessionReader(db, {
   archivedEvents: archivedEventSource(checkpointStorage),
   line: installationConfig.lineRules(executionSeats),
 });
+const sessionControls = createPostgresSessionControl(db, {
+  connect: () => pool.connect(),
+  logger,
+});
 const sessions = createSessionService({
   originWording: slackOriginWording,
   authorization,
   inputs: createPostgresSessionUnitOfWork(db),
-  controls: createPostgresSessionControl(db, {
-    connect: () => pool.connect(),
-    logger,
-  }),
+  controls: sessionControls,
   reader: sessionReader,
   catalog,
   releases: { ...agents, ...newSessionGitHubReaders(db) },
@@ -1625,7 +1626,7 @@ const outcomeRefresher = createOutcomeRefresher({
   logger,
 }).start();
 const dueReads = startDueReads(db, github, slackChannelMembers, logger);
-const handoffs = wireHandoffs(db, sessions, logger).start();
+const handoffs = wireHandoffs(db, sessions, sessionControls, logger).start();
 // A replica judges sessions with new evidence; only it writes achievements.
 const achievementJudgments = createPostgresAchievementJudgments(db);
 const judgmentEgress = createPostgresJudgmentEgress(db);

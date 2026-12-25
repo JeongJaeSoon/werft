@@ -1,8 +1,8 @@
-import type { HandoffId } from "@werft-ai/contracts";
 import { type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
+import { agentHandoffs } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { lockHandoff, moveHandoff } from "./handoff-rows.ts";
+import { stopHandoffs } from "./handoff-stops.ts";
 
 // What the two agents wrote, taken out again with what it came from. The
 // rows stay, so who handed what to whom, and how it ended, still reads.
@@ -68,19 +68,10 @@ export async function forgetHandoffsOfTurns(
   tx: Database,
   turnIds: SQL,
 ): Promise<number> {
-  const made = rowsOf<{ id: HandoffId }>(
-    await tx.execute(sql`
-      SELECT h.id FROM agent_handoffs h
-      WHERE h.giver_turn_id IN (${turnIds}) ORDER BY h.id`),
+  await stopHandoffs(
+    tx,
+    sql`${agentHandoffs.giverTurnId} IN (${turnIds})`,
+    "giver_stopped",
   );
-  for (const { id } of made) {
-    const handoff = await lockHandoff(tx, { id });
-    if (handoff !== null && handoff.state !== "ended") {
-      await moveHandoff(tx, handoff, {
-        state: "ended",
-        reason: "giver_stopped",
-      });
-    }
-  }
   return emptyMessages(tx, sql`h.giver_turn_id IN (${turnIds})`);
 }

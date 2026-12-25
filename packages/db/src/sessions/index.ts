@@ -61,7 +61,10 @@ export {
   holdAttemptFence,
 } from "./fence.ts";
 export { sessionFrozen } from "./frozen.ts";
-export type { HandedSessionParticipation } from "./handed-participation.ts";
+export type {
+  HandedSessionParticipation,
+  HandingSessionParticipation,
+} from "./handed-participation.ts";
 export {
   type HiddenSession,
   hiddenSession,

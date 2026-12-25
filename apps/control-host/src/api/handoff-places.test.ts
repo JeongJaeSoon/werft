@@ -15,7 +15,9 @@ import {
   conversations,
   createPostgresSessionShareStore,
   createPostgresSlackSourceMarkStore,
+  createPostgresSurfaceBindingStore,
   type Database,
+  sessions,
   slackInstallations,
   surfaceBindings,
   turns,
@@ -29,7 +31,7 @@ import {
   SessionServiceError,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import {
   endLastTurn,
@@ -269,6 +271,67 @@ describe("what it came from is deleted", () => {
     await deletePost();
     expect(await bodies(apart)).toEqual(["Add up the third quarter's sales."]);
   });
+});
+
+test("an emergency stop of a channel ends what its conversations and sessions handed on, and no other's", async () => {
+  const [here, there] = [
+    await placeOf("public_channel"),
+    await placeOf("public_channel"),
+  ];
+  const fromHere = await handInConversation(here, null);
+  const unopened = await handInConversation(here, null);
+  const fromThere = await handInConversation(there, null);
+  const fromSession = await handIn(db, world);
+  await db
+    .update(sessions)
+    .set({ parentConversationId: here as never })
+    .where(eq(sessions.id, world.giverSessionId));
+  await db.execute(sql`UPDATE agent_handoffs
+    SET next_open_at = now() + interval '1 hour' WHERE id = ${unopened}::uuid`);
+  await pass();
+  const admission = async (id: HandoffId) => {
+    const sessionId = await receiverSessionOf(db, id);
+    const [row] = await db
+      .select({ state: sessions.admissionState, idle: turns.status })
+      .from(sessions)
+      .innerJoin(turns, eq(turns.sessionId, sessions.id))
+      .where(eq(sessions.id, sessionId));
+    return row;
+  };
+
+  const [binding] = await db
+    .select({ id: surfaceBindings.id })
+    .from(surfaceBindings)
+    .innerJoin(
+      conversations,
+      eq(conversations.channelId, surfaceBindings.externalSurfaceId),
+    )
+    .where(eq(conversations.id, here));
+  const stopped = await createPostgresSurfaceBindingStore(db).emergencyStop({
+    principal: await person(db, world.workspaceId, "admin"),
+    workspaceId: world.workspaceId,
+    agentId: world.giver.agentId,
+    bindingId: binding?.id ?? "",
+    reason: "a leak suspected",
+  });
+  expect(stopped.outcome).toBe("stopped");
+  const reason = async (id: HandoffId) => (await handoffRow(db, id)).endReason;
+  for (const id of [fromHere, unopened, fromSession]) {
+    expect(await reason(id)).toBe("giver_stopped");
+  }
+  // What waited there never runs, before the pass has closed the sessions.
+  for (const id of [fromHere, fromSession]) {
+    expect((await admission(id))?.idle).toBe("cancelled");
+  }
+  expect(await reason(fromThere)).toBeNull();
+  expect(await admission(fromThere)).toEqual({
+    state: "active",
+    idle: "queued",
+  });
+  await pass();
+  for (const id of [fromHere, fromSession]) {
+    expect((await admission(id))?.state).toBe("closed");
+  }
 });
 
 test("nobody changes who sees handed work by its own share", async () => {

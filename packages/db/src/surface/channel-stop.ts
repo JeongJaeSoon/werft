@@ -3,16 +3,22 @@ import {
   type ConversationInputId,
   DEFAULT_USER_LOCALE,
   SLACK_NOTICE_MESSAGES,
+  TURN_AGENT_DELETED_REASON,
   TURN_EMERGENCY_STOPPED_REASON,
   type UserLocale,
 } from "@werft-ai/contracts";
 import { asWerftNotice, type EmergencyStopCounts } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
-import { agentIdentityOfInstall } from "../access-control/index.ts";
+import { agentIdentityOfInstall, uuidIn } from "../access-control/index.ts";
 import {
   channelConversationIds,
   stopChannelConversationTurns,
 } from "../conversations/index.ts";
+import {
+  stopAgentHandoffs,
+  stopChannelHandoffs,
+  stopWorkspaceHandoffs,
+} from "../handoffs/index.ts";
 import type { Database } from "../queries.ts";
 import {
   cutTurnsOf,
@@ -137,7 +143,9 @@ export async function lockStopScope(
  *   fenced out, so nothing it does after this is taken. One with a restore
  *   point is paused for `emergency_stopped`, one already paused is marked
  *   so; neither resumes, and no session takes input, while the stop holds.
- *   It goes on only when a person resumes it and continues the turn.
+ *   It goes on only when a person resumes it and continues the turn. What
+ *   the agent handed other agents from the channel is stopped with it, and
+ *   ended for good.
  * - Each running conversation turn there ends without a decision: its
  *   permit takes no more provider calls and its lease is ended, so no
  *   decision it reaches is recorded.
@@ -152,6 +160,7 @@ export async function stopChannelWork(
   const team = installationTeam(place.installationId);
   const open = stoppableSessions(place.workspaceId);
   const made = sessionMadeUnderLinkKey("l");
+  const inChannel = channelConversationIds(place, team);
   const held = rowsOf<{ id: string }>(
     await tx.execute(sql`
       ${open.select}
@@ -173,17 +182,27 @@ export async function stopChannelWork(
               AND l.agent_id = ${place.agentId}::uuid
               AND l.session_id IS NULL
               AND ${made.made})
-          OR ${open.parentConversation} IN (
-            ${channelConversationIds(place, team)})
+          OR ${open.parentConversation} IN (${inChannel})
         )
       ${open.order}`),
   ).map((row) => row.id);
+  // The sessions other agents work in for one of these; what a conversation
+  // of the channel handed on is among them already.
+  const handed = rowsOf<{ id: string }>(
+    await tx.execute(sql`
+      ${open.select}
+        AND ${uuidIn(open.handedFrom, held)}`),
+  ).map((row) => row.id);
   const stopped = await stopSessionsWork(
     tx,
-    held,
+    [...new Set([...held, ...handed])],
     input,
     slackSessionStopParticipation,
   );
+  await stopChannelHandoffs(tx, {
+    sessionIds: held,
+    conversationIds: inChannel,
+  });
   const counts: EmergencyStopCounts = { ...stopped, posts: 0 };
   counts.turns += await stopChannelConversationTurns(tx, place, team);
   counts.posts += await cancelChannelPosts(tx, place);
@@ -215,21 +234,32 @@ type OpenSessionsStop = Parameters<typeof stopSessionsWork>[2] & {
  * order: its running turn fails as cut off, its queued input is cancelled
  * and its worker is fenced out; one with a restore point is paused for
  * `emergency_stopped`. Answers the sessions it went through with the counts.
- * With `cause`, each ends for the deletion of the agent instead.
+ * With `cause`, each ends for the deletion of the agent instead. What the
+ * agent handed on or was handed ends with it: a stop goes through the
+ * sessions other agents work in for it too, while a deletion, which is not
+ * theirs, leaves those to the handoffs' pass.
  */
 export async function stopAgentSessions(
   tx: Database,
   place: { workspaceId: string; agentId: string },
   input: OpenSessionsStop,
 ): Promise<{ ids: string[]; sessions: number; turns: number }> {
-  return stopOpenSessions(
-    tx,
-    place.workspaceId,
-    sql`AND s.agent_release_id IN (
+  const { workspaceId, agentId } = place;
+  const deleted = input.cause === TURN_AGENT_DELETED_REASON;
+  const own = sql`s.agent_release_id IN (
           SELECT r.id FROM agent_releases r
-          WHERE r.agent_id = ${place.agentId}::uuid)`,
+          WHERE r.agent_id = ${agentId}::uuid)`;
+  const stopped = await stopOpenSessions(
+    tx,
+    workspaceId,
+    deleted
+      ? sql`AND ${own}`
+      : sql`AND (${own}
+          OR ${stoppableSessions(workspaceId).handedBy} = ${agentId}::uuid)`,
     input,
   );
+  await stopAgentHandoffs(tx, { ...place, deleted });
+  return stopped;
 }
 
 /**
@@ -241,7 +271,9 @@ export async function stopWorkspaceSessions(
   workspaceId: string,
   input: { now: Date; attempt: number; skip: readonly string[] },
 ): Promise<{ ids: string[]; sessions: number; turns: number }> {
-  return stopOpenSessions(tx, workspaceId, sql``, input);
+  const stopped = await stopOpenSessions(tx, workspaceId, sql``, input);
+  await stopWorkspaceHandoffs(tx, workspaceId);
+  return stopped;
 }
 
 async function stopOpenSessions(

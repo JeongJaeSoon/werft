@@ -118,6 +118,9 @@ export type HandoffReturns = {
   late: boolean;
 };
 
+/** A handoff that ended with its giver's stop, whose own session goes on. */
+export type StoppedHandoff = { id: HandoffId; sessionId: SessionId };
+
 /** What a writing did. `not_open`: the handoff waits for no such word now. */
 export type HandoffWritten =
   | { outcome: "written"; state: HandoffState }
@@ -152,6 +155,15 @@ export interface HandoffStore {
    * work's result, or why there is none.
    */
   settleEnded(limit: number): Promise<HandoffId[]>;
+  /**
+   * Ends what sessions handed on that have closed since, or lost the message
+   * they rest on: `giver_stopped`, as a stop of the giver itself ends it.
+   */
+  stopWorkOfEndedGivers(limit: number): Promise<void>;
+  /** The handoffs a giver's stop ended whose session has yet to end too. */
+  stoppedToEnd(limit: number): Promise<StoppedHandoff[]>;
+  /** The session of a handoff its giver's stop ended is over as well. */
+  stoppedEnded(id: HandoffId): Promise<void>;
   /**
    * What came back to sessions that no turn of theirs has taken, once the
    * turn that handed it on is over and the session takes input; by turn, as

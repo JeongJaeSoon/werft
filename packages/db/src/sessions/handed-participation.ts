@@ -66,6 +66,19 @@ export type HandedSessionParticipation = {
   ): Promise<HandedWords | null>;
 };
 
+/** The part handed work has in a stop of the session that handed it on. */
+export type HandingSessionParticipation = {
+  /**
+   * Ends what the session handed to other agents, that person's requests
+   * alone where `askedBy` names one: nothing of it comes back. Called with
+   * the session's row held; true when any of it still went on.
+   */
+  handingSessionStopped(
+    tx: Database,
+    stop: { sessionId: string; askedBy: string | null },
+  ): Promise<boolean>;
+};
+
 /** The words of another agent's an input is; undefined for any other input. */
 export async function agentsWords(
   tx: Database,

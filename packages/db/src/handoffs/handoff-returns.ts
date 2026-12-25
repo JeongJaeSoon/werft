@@ -11,12 +11,12 @@ import {
   returnsDue,
 } from "@werft-ai/platform";
 import { and, asc, desc, eq, inArray, type SQL, sql } from "drizzle-orm";
-import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { agentHandoffs, handoffMessages } from "../schema.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import {
   askerOf,
+  endTold,
   type HandoffMessageRow,
   type HandoffRow,
   lockHandoff,
@@ -42,7 +42,8 @@ function wordOf(
 }
 
 /** What a handoff, as `u`, came to that its giver has not been told. */
-const UNTOLD = sql`((u.state = 'ended' AND u.end_told_at IS NULL)
+const UNTOLD = sql`((u.state = 'ended' AND u.end_told_at IS NULL
+    AND u.end_reason <> 'giver_stopped')
   OR (u.state IN ('asking', 'held') AND EXISTS (
     SELECT 1 FROM handoff_messages q WHERE q.handoff_id = u.id
       AND q.kind = 'question' AND q.delivered_at IS NULL)))`;
@@ -95,9 +96,16 @@ async function madeBy(db: Database, which: SQL): Promise<Made[]> {
   });
 }
 
-const isTold = ({ handoff, word }: Made): boolean =>
+/** Whether the giver was told, or never will be: it was stopped. */
+const isTold = ({
+  handoff,
+  word,
+}: {
+  handoff: HandoffRow;
+  word: HandoffMessageRow | null | undefined;
+}): boolean =>
   handoff.state === "ended"
-    ? handoff.endToldAt !== null
+    ? handoff.endToldAt !== null || handoff.endReason === "giver_stopped"
     : (word?.deliveredAt ?? null) !== null;
 
 function backOf({ handoff, receiverAgentName, word }: Made): HandoffBack {
@@ -195,11 +203,7 @@ export async function untoldReturn(
           );
   if ((word?.id ?? null) !== ref.messageId) return null;
   if (word !== null && (word.body === null) !== ref.emptied) return null;
-  const told =
-    handoff.state === "ended"
-      ? handoff.endToldAt !== null
-      : word?.deliveredAt !== null;
-  return told ? null : { handoff, word };
+  return isTold({ handoff, word }) ? null : { handoff, word };
 }
 
 export async function markTold(
@@ -209,12 +213,6 @@ export async function markTold(
   if (handoff.state === "ended") await endTold(tx, handoff);
   if (word !== null) await markTaken(tx, word);
 }
-
-const endTold = (tx: Database, { id }: Pick<HandoffRow, "id">) =>
-  tx
-    .update(agentHandoffs)
-    .set({ endToldAt: DB_NOW })
-    .where(eq(agentHandoffs.id, id));
 
 /** Tells no one: work that waits for the giver's word ends with `reason`. */
 export async function giveUpReturn(
@@ -227,5 +225,5 @@ export async function giveUpReturn(
   await markTold(tx, one);
   if (one.handoff.state === "ended") return;
   await moveHandoff(tx, one.handoff, { state: "ended", reason });
-  await endTold(tx, one.handoff);
+  if (reason !== "giver_stopped") await endTold(tx, one.handoff);
 }

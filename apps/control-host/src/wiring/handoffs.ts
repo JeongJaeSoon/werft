@@ -1,4 +1,8 @@
-import { createPostgresHandoffStore, type Database } from "@werft-ai/db";
+import {
+  createPostgresHandoffStore,
+  type Database,
+  endHandedSession,
+} from "@werft-ai/db";
 import {
   createHandoffPass,
   mergeSources,
@@ -35,6 +39,7 @@ function readBefore(sources: readonly unknown[]): ReadBefore {
 export const wireHandoffs = (
   db: Database,
   sessions: PassDeps["sessions"],
+  controls: Parameters<typeof endHandedSession>[1],
   logger: PassDeps["logger"],
 ) =>
   createHandoffPass({
@@ -45,6 +50,7 @@ export const wireHandoffs = (
       }),
     ),
     sessions,
+    endSession: (sessionId) => endHandedSession(db, controls, sessionId),
     readBefore,
     logger,
   });

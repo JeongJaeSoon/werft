@@ -36,6 +36,7 @@ import { createPostgresGitHubGateStore as createGitHubGateStoreWith } from "./gi
 import {
   createPostgresHandoffStore as createHandoffStoreWith,
   handedSessions,
+  stopsHandedOn,
 } from "./handoffs/index.ts";
 import { settleDeadUnknownBudgetWith } from "./limits/budget-unknown.ts";
 import {
@@ -660,6 +661,7 @@ export const createPostgresSessionShareStore = (db: Database) =>
 export const createPostgresSessionStops = (db: Database) =>
   createSessionStopsWith(db, {
     ...slackSessionStopParticipation,
+    ...stopsHandedOn,
     async contextRestarted(tx, restart) {
       await endWaitsOfRestart(tx, restart);
       await dropFollowUpsOfRestart(tx, restart);
@@ -841,7 +843,7 @@ export const createPostgresTurnInterrupts = (
 ) =>
   createTurnInterruptsWith(
     db,
-    { ...continuationSources, ...slackOutsideStopNotices },
+    { ...continuationSources, ...slackOutsideStopNotices, ...stopsHandedOn },
     options,
   );
 
@@ -899,6 +901,7 @@ export * from "./sessions/settings-document.ts";
 export { endSourceDeletedSession } from "./sessions/source-deletion.ts";
 export * from "./sessions/stop-control.ts";
 export * from "./sessions/storage-counter-check.ts";
+export { endHandedSession } from "./sessions/system-terminate.ts";
 export * from "./sessions/task-close.ts";
 export * from "./sessions/task-fields.ts";
 export * from "./sessions/telemetry-ingest-store.ts";

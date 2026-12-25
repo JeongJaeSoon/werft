@@ -6,6 +6,7 @@ import {
   type HandoffEndReason,
   type HandoffId,
   MESSAGE_MAX_BYTES,
+  type SessionId,
   scopesForRole,
   WORKSPACE_STOPPED_REASON,
 } from "@werft-ai/contracts";
@@ -231,6 +232,8 @@ export function createHandoffPass(deps: {
    * the turn is stored with them, and one of them deleted refuses it.
    */
   readBefore(sources: readonly unknown[]): unknown;
+  /** Ends a session whose work its giver's stop ended; one over is left so. */
+  endSession(sessionId: SessionId): Promise<void>;
   newRequestId?: () => string;
   logger: Logger;
 }) {
@@ -383,6 +386,15 @@ export function createHandoffPass(deps: {
   }
 
   async function runOnce(stopped: () => boolean = () => false): Promise<void> {
+    await store.stopWorkOfEndedGivers(AT_ONCE);
+    await each(
+      await store.stoppedToEnd(AT_ONCE),
+      async ({ id, sessionId }) => {
+        await deps.endSession(sessionId);
+        await store.stoppedEnded(id);
+      },
+      byId,
+    );
     await openDue(stopped);
     await each(
       await store.answersToTake({

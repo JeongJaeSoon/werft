@@ -51,10 +51,14 @@ export async function lockHandoff(
   return row ?? null;
 }
 
-/** Moves a held handoff; a move the rules do not allow is a mistake. */
+/**
+ * Moves a held handoff; a move the rules do not allow is a mistake. A giver
+ * that was stopped is told of no end, so `end_told_at` waits there for the
+ * pass to end the session that did the work.
+ */
 export async function moveHandoff(
   tx: Database,
-  handoff: Pick<HandoffRow, "id" | "state">,
+  handoff: Pick<HandoffRow, "id" | "state" | "receiverSessionId">,
   to:
     | {
         state: "working";
@@ -77,7 +81,11 @@ export async function moveHandoff(
         ? {
             endedAt: DB_NOW,
             endReason: to.reason,
-            endToldAt: to.reason === "giver_stopped" ? DB_NOW : null,
+            endToldAt:
+              to.reason === "giver_stopped" &&
+              handoff.receiverSessionId === null
+                ? DB_NOW
+                : null,
           }
         : {}),
       ...(to.state === "working" && to.receiverSessionId !== undefined
@@ -86,6 +94,12 @@ export async function moveHandoff(
     })
     .where(eq(agentHandoffs.id, handoff.id));
 }
+
+export const endTold = (tx: Database, { id }: Pick<HandoffRow, "id">) =>
+  tx
+    .update(agentHandoffs)
+    .set({ endToldAt: DB_NOW })
+    .where(eq(agentHandoffs.id, id));
 
 const CUT = "\n\n[The rest is left out: it was too long.]";
 

@@ -110,7 +110,7 @@ export const passOf = (
   sessions: Pick<SessionService, "createSession" | "appendMessage">,
   warnings: unknown[] = [],
 ) =>
-  wireHandoffs(db, sessions, {
+  wireHandoffs(db, sessions, createPostgresSessionControl(db), {
     info: () => {},
     warn: (message, fields) => warnings.push({ message, ...fields }),
   });

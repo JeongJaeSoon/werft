@@ -71,6 +71,7 @@ import {
   PREPEND_SKIP_REASONS,
   type PrependSkipReason,
 } from "./prepend-skip-reasons.ts";
+import { beganFromColumns } from "./schema-began-from.ts";
 import { attempts } from "./schema-executions.ts";
 import { sessionStopMarkerColumns } from "./schema-stop-markers.ts";
 import { sessionWorkspaceColumns } from "./workspace-columns.ts";
@@ -232,16 +233,7 @@ export const sessions = pgTable(
       "checkpoint_collection_settled_at",
       { withTimezone: true },
     ),
-    // The session and the checkpoint revision this session's first checkpoint
-    // was copied from (session_forks); both null on every other session.
-    // Written with the row and never changed. No foreign key: the record
-    // outlives what the source keeps.
-    forkedFromSessionId: uuid("forked_from_session_id"),
-    forkedFromRevision: integer("forked_from_revision"),
-    // Whose handed work it does, and the session it was handed from (null: a
-    // conversation), whose viewers alone see this one. Never changed.
-    handedByAgentId: uuid("handed_by_agent_id"),
-    handedFromSessionId: uuid("handed_from_session_id"),
+    ...beganFromColumns,
     podId: text("pod_id"),
     pinned: boolean().notNull().default(false),
     lastTurnAt: timestamp("last_turn_at", { withTimezone: true }),

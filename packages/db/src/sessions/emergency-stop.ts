@@ -100,8 +100,9 @@ const refuseWithoutSurface = (participation: SessionStopParticipation) => {
 /**
  * The workspace's sessions a stop may cover, as `s`: those not closing or
  * closed, and those that are while an execution is still bound to them. The
- * statement up to its condition on them, the id and parent conversation it
- * tests, and the id order a stop locks them in.
+ * statement up to its condition on them, the id, the parent conversation and
+ * the session and agent that handed it its work, which it tests, and the id
+ * order a stop locks them in.
  */
 export const stoppableSessions = (workspaceId: string) => ({
   select: sql`SELECT s.id::text AS id FROM sessions s
@@ -110,6 +111,8 @@ export const stoppableSessions = (workspaceId: string) => ({
           OR s.execution_id IS NOT NULL)`,
   id: sql`s.id`,
   parentConversation: sql`s.parent_conversation_id`,
+  handedFrom: sql`s.handed_from_session_id`,
+  handedBy: sql`s.handed_by_agent_id`,
   order: sql`ORDER BY s.id`,
 });
 

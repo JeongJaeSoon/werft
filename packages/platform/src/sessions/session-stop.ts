@@ -21,6 +21,8 @@ export type SessionStopResult =
       closed: boolean;
       /** As the store's: the session goes on with turns not the caller's. */
       othersWait?: true;
+      /** As the store's: work it had handed to other agents was ended. */
+      handedOnStopped?: true;
     }
   | { outcome: "nothing_running"; othersWait?: true }
   /**
@@ -83,6 +85,7 @@ export function createSessionStop(deps: {
         cancelled: number;
         closed: boolean;
         othersWait?: true;
+        handedOnStopped?: true;
       }
   > {
     try {
@@ -150,6 +153,7 @@ export function createSessionStop(deps: {
       cancelled: queued.cancelled,
       closed: queued.closed,
       ...(queued.othersWait ? { othersWait: true as const } : {}),
+      ...(queued.handedOnStopped ? { handedOnStopped: true as const } : {}),
     };
   }
 
@@ -165,7 +169,9 @@ export function createSessionStop(deps: {
         return { outcome: "nothing_running" };
       }
       if (stopped.outcome !== "stopped") return { outcome: stopped.outcome };
-      return stopped.interrupted || stopped.cancelled > 0
+      return stopped.interrupted ||
+        stopped.cancelled > 0 ||
+        stopped.handedOnStopped
         ? stopped
         : {
             outcome: "nothing_running",
