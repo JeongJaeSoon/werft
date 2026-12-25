@@ -50,6 +50,7 @@ const ROUTES: Record<string, "404" | "itself"> = {
   "GET /v1/agents/{id}/egress-denials": "404",
   "GET /v1/agents/{id}/egress-destinations": "404",
   "GET /v1/agents/{id}/egress-requests": "404",
+  "GET /v1/agents/{id}/egress-requests/file": "404",
   "GET /v1/agents/{id}/emergency-stop": "404",
   "GET /v1/agents/{id}/follow-ups": "404",
   "GET /v1/agents/{id}/github": "404",
