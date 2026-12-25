@@ -577,8 +577,9 @@ pass
 
 # The docker namespace's admission rules on a real API server (docker_rules),
 # after the step above since it needs that RuntimeClass by name: kind has no
-# Kata, so nothing starts. The Pod is the scheduler's, printed by
-# docker-pod-shape.ts from the scheduler's own env.
+# Kata, so no session starts. The Pod is the scheduler's, printed by
+# docker-pod-shape.ts from the scheduler's own env. The scheduler's own check of
+# this cluster, which runs a Pod of that shape, must then find it unfit.
 step docker-rules
 helm upgrade "$RELEASE" "$root/deploy/helm/werft" \
   --namespace "$NAMESPACE" --reuse-values --set worker.vm.docker.enabled=true --timeout 10m
@@ -597,6 +598,18 @@ start="$(jq -r '.items[] | select(.kind == "ConfigMap") | "-n \(.metadata.namesp
 # shellcheck disable=SC2086 # two words and a name, all from the shape
 kubectl get $start -o name || fail "the chart drew no start script ConfigMap the scheduler names (${start})"
 docker_rules "$(jq -c '.items[] | select(.kind == "Pod")' <<<"$shape")" "${fullname}-docker-pods-"
+# The check gives up after 240 seconds; the loop before it takes up to 30.
+found=""
+for _ in $(seq 1 300); do
+  found="$(k exec deploy/postgres -- psql -U postgres -d sessions -Atc \
+    "SELECT verdict, reason_codes, details FROM isolation_checks WHERE kind = 'docker' ORDER BY checked_at DESC LIMIT 1")"
+  [ -z "$found" ] || break
+  sleep 1
+done
+echo "the scheduler's Docker check: ${found}"
+# On a runc class it is either refused by its start script or never ran.
+grep -Eq '^(failed|unproven)\|.*(not_a_vm_runtime|no_kata_node)' <<<"$found" ||
+  fail "the scheduler's Docker check did not close the gate for the missing VM runtime: ${found:-no result}"
 pass
 
 fi # levels
