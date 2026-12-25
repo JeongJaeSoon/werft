@@ -95,13 +95,12 @@ import {
   githubConnectNotice,
   releaseNotice,
 } from "./slack-start-refusals.ts";
+import { stopThreadWork } from "./slack-stop-request.ts";
 import {
-  closedNotice,
   heldOf,
   heldReplyPosts,
   SLACK_HELD_REPLY_MAX,
   slackTsBefore,
-  stoppedNotice,
   stoppedWorkHandling,
   stoppedWorkKeptNotice,
   stoppedWorkLineKey,
@@ -1335,12 +1334,7 @@ export function createSlackSessionHandler(
         });
         return;
       }
-      const held = await deps.inbox.renew(claim, deps.leaseMs);
-      if (held === null) throw new SlackLeaseLost();
-      if (held.installationStatus === "revoked") {
-        throw new SlackInboundDropped("installation_revoked");
-      }
-      await stopIfLeft();
+      await stillOurs();
       // A task may have taken the thread since it was read.
       if (found === null) {
         await deferIfThreadTaken(deps, agent.installationId, surfaceRef);
@@ -1447,150 +1441,6 @@ export function createSlackSessionHandler(
     const stopKey = `${stopKeyPrefix}${event.ts}`;
 
     /**
-     * Stops the thread's work for the person who wrote the stop word and
-     * says so in the thread, or to them alone that they may not. False when
-     * the message is input after all: the work closed.
-     */
-    const stopRequest = async (
-      caller: Caller,
-      link: SessionLinkRecord,
-      sessionId: string,
-    ): Promise<boolean> => {
-      const held = await deps.inbox.renew(claim, deps.leaseMs);
-      if (held === null) throw new SlackLeaseLost();
-      if (held.installationStatus === "revoked") {
-        throw new SlackInboundDropped("installation_revoked");
-      }
-      await stopIfLeft();
-      const here = {
-        workspaceId: agent.workspaceId,
-        agentId: agent.agentId,
-        installationId: agent.installationId,
-        slackAppId: claim.slackAppId,
-        teamId: claim.teamId,
-        channelId: event.channel,
-        threadTs,
-      };
-      // Input queued until now is cancelled: the thread's earlier posts are
-      // in, and its later ones wait for this event's lease.
-      let stopped: Awaited<ReturnType<typeof deps.stops.stop>>;
-      try {
-        stopped = await deps.stops.stop(caller, sessionId, {
-          idempotencyKey: stopKey,
-        });
-      } catch (error) {
-        const refused =
-          error instanceof SessionServiceError &&
-          !RETRYABLE_SESSION_CODES.has(error.code)
-            ? error.code
-            : null;
-        // What may clear is tried again, and told only on the last try: after
-        // it the row ends `failed` and the writer would hear nothing. A refusal
-        // waiting cannot clear is told at once, and the thread's next post is
-        // not held behind five more tries.
-        if (refused === null && !slackInboundLastTry(claim.attempts)) {
-          throw error;
-        }
-        if (refused !== null) {
-          deps.logger.info("Slack stop request refused", {
-            ...ids,
-            session_id: sessionId,
-            code: refused,
-          });
-        }
-        await deps.notices.record({
-          ...here,
-          slackUserId: event.user,
-          reason: "stop_failed",
-          notice: { message: refused === null ? "stopGaveUp" : "stopFailed" },
-          onceKey: `${agent.installationId}:${surfaceRef}:${event.user}:stop_failed:${event.ts}`,
-        });
-        if (addressed !== undefined) addressed.told = true;
-        if (refused === null) throw error;
-        throw new SlackInboundDropped("stop_failed");
-      }
-      deps.logger.info("Slack stop request", {
-        ...ids,
-        session_id: sessionId,
-        outcome: stopped.outcome,
-        ...(stopped.outcome === "stopped"
-          ? { interrupted: stopped.interrupted, cancelled: stopped.cancelled }
-          : {}),
-      });
-      if (stopped.outcome === "closed") return false;
-      if (
-        stopped.outcome === "not_permitted" ||
-        stopped.outcome === "restricted"
-      ) {
-        await deps.notices.record({
-          ...here,
-          slackUserId: event.user,
-          reason: "stop_not_permitted",
-          notice: {
-            message:
-              stopped.outcome === "restricted"
-                ? "restrictedByAdmin"
-                : "stopNotPermitted",
-          },
-          onceKey: `${agent.installationId}:${surfaceRef}:${event.user}:stop:${event.ts}`,
-        });
-        // Told, and the work goes on: a word meant to stop it is no input.
-        return true;
-      }
-      if (stopped.outcome === "nothing_running") {
-        // Nothing to stop: the word is no input, and only whoever wrote it is
-        // told, once per post.
-        await deps.notices.record({
-          ...here,
-          slackUserId: event.user,
-          reason: "nothing_to_stop",
-          notice: stoppedNotice(stopped),
-          onceKey: `${agent.installationId}:${surfaceRef}:${event.user}:stop:${event.ts}`,
-        });
-        return true;
-      }
-      const line = {
-        ...here,
-        sessionId,
-        sessionLinkId: link.id,
-        onceKey: `${agent.installationId}:${surfaceRef}:stop:${event.ts}`,
-        // Whoever may stop it is its requester or one who may control it:
-        // the line answers them, as a task's thread line does its requester.
-        readerSlackUserId: event.user,
-      };
-      if (stopped.outcome === "stopped" && stopped.closed) {
-        try {
-          await deps.notices.recordInThread({
-            ...line,
-            notice: closedNotice(stopped.cancelled),
-          });
-        } catch (error) {
-          // Not retried: the closed session's link may close before a
-          // retry, which then ends as a stop already made and would not
-          // write the line either.
-          deps.logger.warn("Slack stop line lost for a task it closed", {
-            ...ids,
-            session_id: sessionId,
-            code: error instanceof Error ? error.name : "error",
-          });
-        }
-        return true;
-      }
-      // The progress message says who stopped it and when, and no more.
-      if (
-        stopped.cancelled > 0 ||
-        stopped.othersWait ||
-        !(await deps.boundReplies.progressShown(link.id))
-      ) {
-        await deps.notices.recordInThread({
-          ...line,
-          notice: stoppedNotice(stopped),
-        });
-      }
-      return true;
-    };
-
-    /**
      * A mention of stopped work by someone who may control its session
      * resumes it: the session's own resume judges the right and
      * the state. True once the resume is accepted; the mention's turn is
@@ -1602,12 +1452,7 @@ export function createSlackSessionHandler(
       sessionId: string,
       stopped: StoppedWork,
     ): Promise<boolean> => {
-      const held = await deps.inbox.renew(claim, deps.leaseMs);
-      if (held === null) throw new SlackLeaseLost();
-      if (held.installationStatus === "revoked") {
-        throw new SlackInboundDropped("installation_revoked");
-      }
-      await stopIfLeft();
+      await stillOurs();
       try {
         // Keyed by the post: its other event and a retry ask the same resume
         // again. Once the work is stopped again its revision differs, so the
@@ -2250,6 +2095,15 @@ export function createSlackSessionHandler(
       if (live?.status === "gone")
         throw new SlackInboundDropped("channel_gone");
     };
+    /** Before the event is acted on: it is still this handler's to act on. */
+    const stillOurs = async (): Promise<void> => {
+      const held = await deps.inbox.renew(claim, deps.leaseMs);
+      if (held === null) throw new SlackLeaseLost();
+      if (held.installationStatus === "revoked") {
+        throw new SlackInboundDropped("installation_revoked");
+      }
+      await stopIfLeft();
+    };
 
     // A channel whose kind Slack now reports otherwise than the binding was set
     // for is not the place the binding allowed. `app_mention` carries no
@@ -2626,7 +2480,30 @@ export function createSlackSessionHandler(
       if (bound.link.sessionId === null) {
         await deps.threadSessions.attach(bound.link.id, bound.sessionId);
       }
-      if (await stopRequest(caller, bound.link, bound.sessionId)) return;
+      await stillOurs();
+      const taken = await stopThreadWork(deps, {
+        caller,
+        session: { id: bound.sessionId, linkId: bound.link.id },
+        here: {
+          workspaceId: agent.workspaceId,
+          agentId: agent.agentId,
+          installationId: agent.installationId,
+          slackAppId: claim.slackAppId,
+          teamId: claim.teamId,
+          channelId: event.channel,
+          threadTs,
+        },
+        surfaceRef,
+        ts: event.ts,
+        slackUserId: event.user,
+        stopKey,
+        attempts: claim.attempts,
+        ids,
+        told: () => {
+          if (addressed !== undefined) addressed.told = true;
+        },
+      });
+      if (taken) return;
     }
     if (bound !== null) {
       if (dm) await leaveShared(deps, writer, bound.link.id, bound.sessionId);
@@ -2684,14 +2561,9 @@ export function createSlackSessionHandler(
       ),
     };
 
-    const held = await deps.inbox.renew(claim, deps.leaseMs);
-    if (held === null) throw new SlackLeaseLost();
-    if (held.installationStatus === "revoked") {
-      throw new SlackInboundDropped("installation_revoked");
-    }
     // The permalink lookup is the slow step; the bot may have left meanwhile.
     // A leave that lands after this read still finds the turn in flight.
-    await stopIfLeft();
+    await stillOurs();
 
     let link: SessionLinkRecord;
     if (found !== null) {

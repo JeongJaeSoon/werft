@@ -54,7 +54,6 @@ import {
   createPostgresSecretStore,
   createPostgresSessionAttributionStore,
   createPostgresSessionControl,
-  createPostgresSessionFiles,
   createPostgresSessionFleet,
   createPostgresSessionOutcomes,
   createPostgresSessionReader,
@@ -167,8 +166,6 @@ import {
   derivedSecretKey,
   publicUpstreamJudge,
   registryCatalog,
-  resolveAgentRelease,
-  SessionServiceError,
   SKILL_DAILY_CHECK_PASS_MS,
   searchPasses,
   settingsJudgeConnections,
@@ -211,12 +208,10 @@ import {
   wireBranchHeads,
   wireReleaseInstructions,
 } from "../wiring/release-instructions.ts";
-import { releaseStartableIn } from "../wiring/release-startable.ts";
-import { wireSessionFiles } from "../wiring/session-files.ts";
+import { wireActiveReleaseWarning } from "../wiring/release-startable.ts";
+import { wireWorkerSessionFiles } from "../wiring/session-files.ts";
 import { renderedHostExtractor } from "../wiring/skill-hosts.ts";
 import {
-  type SlackServicesStageDeps,
-  slackApiOptions,
   slackEventsStores,
   slackRemovalStores,
   wireSlackBindings,
@@ -905,31 +900,6 @@ const installationStatusReader = createInstallationStatusReader({
   // Declared with the hosts below; read only once a request comes.
   installationHosts: () => hostsHealth.state(),
 });
-const slackActiveReleaseWarning: SlackServicesStageDeps["activeReleaseWarning"] =
-  async (workspaceId, agentId) => {
-    const release = (await agentStore.get(workspaceId, agentId))
-      ?.active_release;
-    if (!release) return { code: "no_active_release" };
-    try {
-      await resolveAgentRelease(
-        { store: agentStore, catalog },
-        workspaceId,
-        release.id,
-      );
-    } catch (error) {
-      if (
-        error instanceof SessionServiceError &&
-        error.code === "RELEASE_SPEC_UNAVAILABLE"
-      ) {
-        return { code: "release_unavailable", release_id: release.id };
-      }
-      throw error;
-    }
-    // Missing and dropped from the catalog take the same fix: a new release.
-    return (await releaseStartableIn(db, catalog, workspaceId, release))
-      ? null
-      : { code: "repository_required", release_id: release.id };
-  };
 const {
   secrets: slackSecrets,
   signingSecrets: slackSigningSecrets,
@@ -956,7 +926,7 @@ const {
   consoleOrigin,
   eventsPublicUrl: slackEventsBase,
   appKind: (ws, appId) => slackAppKind(db, ws, appId),
-  activeReleaseWarning: slackActiveReleaseWarning,
+  activeReleaseWarning: wireActiveReleaseWarning(db, agentStore, catalog),
 });
 // Once per start: an agent app whose manifest lacks only the events this
 // build subscribes to is sent them, so a deploy needs no recheck per agent.
@@ -1850,7 +1820,6 @@ const conversationTurns = createConversationRuntimeTurns({
 // a clock of their own, so a listener that is down only adds latency.
 const notifier = new PostgresSessionNotifier(databaseUrl, logger);
 void notifier.start();
-const sessionFileObjects = extensionBundleObjects(checkpointStorage);
 const workers = createWorkerGateway({
   work: createPostgresWorkerUnitOfWork(db, { logger, beats, secretKey }),
   ...installedGatewayRuntimes,
@@ -1881,18 +1850,10 @@ const workers = createWorkerGateway({
   repositoryPins: repositoryPinStore,
   ...workerReportStores(db, logger),
   memory: agentMemory,
-  ...(sessionFileObjects === undefined
-    ? {}
-    : {
-        sessionFiles: wireSessionFiles({
-          files: createPostgresSessionFiles(db),
-          objects: sessionFileObjects,
-          apps: slackReads.appStore,
-          secrets: slackReads.secrets,
-          slack: slackApiOptions(slackReads),
-          logger,
-        }),
-      }),
+  ...wireWorkerSessionFiles(
+    slackReads,
+    extensionBundleObjects(checkpointStorage),
+  ),
   attribution: {
     store: sessionAttribution,
     ledger: commitAttributions,

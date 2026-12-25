@@ -100,6 +100,7 @@ import {
   transcriptReportOf,
   unknownOutcome,
   unsavedTerminal,
+  unsentTerminal,
   type WorkerHostOptions,
   type WorkerRunSummary,
 } from "./worker-host-types.ts";
@@ -1593,24 +1594,9 @@ export class WorkerHost {
    * it would had the engine answered at once, and the session keeps going.
    */
   private endUnsent(turn: Turn): boolean {
-    if (turn.sent || turn.closed || !turn.fresh) return false;
-    if (turn.timedOut) {
-      this.settleTurn({
-        status: "failed",
-        reason: TURN_TIMEOUT_BEFORE_INPUT_REASON,
-        result: null,
-        usage: null,
-      });
-      return true;
-    }
-    if (!turn.interrupting) return false;
-    this.settleTurn({
-      status: "interrupted",
-      reason: TURN_INTERRUPTED_BEFORE_INPUT_REASON,
-      result: null,
-      usage: null,
-    });
-    return true;
+    const end = unsentTerminal(turn);
+    if (end !== undefined) this.settleTurn(end);
+    return end !== undefined;
   }
 
   private async deliver(

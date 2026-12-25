@@ -2,7 +2,7 @@ import {
   TURN_FILE_KIND_VALUES,
   TURN_FILES_OBJECT_DIRECTORY,
 } from "@werft-ai/contracts";
-import type { createPostgresSessionFiles } from "@werft-ai/db";
+import { createPostgresSessionFiles, type Database } from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
   type SecretStore,
@@ -16,10 +16,36 @@ import {
   SLACK_FILES_SCOPE,
   slackBotToken,
 } from "./chat-slack.ts";
+import { slackApiOptions } from "./slack-api.ts";
 
 /** Where a session's files are in the object store, one object a file. */
 export const sessionFilesPrefix = (sessionId: string) =>
   `${sessionObjectPrefix(sessionId)}${TURN_FILES_OBJECT_DIRECTORY}/`;
+
+type SessionFilesDeps = Parameters<typeof wireSessionFiles>[0];
+
+/** The worker gateway's files; none where the install keeps no objects. */
+export const wireWorkerSessionFiles = (
+  deps: Pick<SessionFilesDeps, "secrets" | "logger"> & {
+    db: Database;
+    appStore: SessionFilesDeps["apps"];
+    apiUrl: string;
+    fetch?: typeof fetch;
+  },
+  objects: SessionFilesDeps["objects"] | undefined,
+): { sessionFiles?: WorkerSessionFiles } =>
+  objects === undefined
+    ? {}
+    : {
+        sessionFiles: wireSessionFiles({
+          files: createPostgresSessionFiles(deps.db),
+          objects,
+          apps: deps.appStore,
+          secrets: deps.secrets,
+          slack: slackApiOptions(deps),
+          logger: deps.logger,
+        }),
+      };
 
 /**
  * The files of the Slack messages a session's turns take, read from Slack with

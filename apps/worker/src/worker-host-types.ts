@@ -19,7 +19,9 @@ import type {
 } from "@werft-ai/contracts";
 import {
   TURN_BUDGET_EXCEEDED_REASON,
+  TURN_INTERRUPTED_BEFORE_INPUT_REASON,
   TURN_STORAGE_UNAVAILABLE_REASON,
+  TURN_TIMEOUT_BEFORE_INPUT_REASON,
 } from "@werft-ai/contracts";
 import {
   type AgentRun,
@@ -635,6 +637,20 @@ export function unsavedTerminal(
     ...settlement,
     status: "failed",
     reason: TURN_STORAGE_UNAVAILABLE_REASON,
+  };
+}
+
+/** What a turn whose input never went out settles as, once something ends it. */
+export function unsentTerminal(turn: Turn): Settlement | undefined {
+  if (turn.sent || turn.closed || !turn.fresh) return undefined;
+  if (!turn.timedOut && !turn.interrupting) return undefined;
+  return {
+    status: turn.timedOut ? "failed" : "interrupted",
+    reason: turn.timedOut
+      ? TURN_TIMEOUT_BEFORE_INPUT_REASON
+      : TURN_INTERRUPTED_BEFORE_INPUT_REASON,
+    result: null,
+    usage: null,
   };
 }
 

@@ -5444,7 +5444,7 @@ describe.each(ENGINES)("the Slack card settle on %s", (engine) => {
     });
   });
 
-  test("a question answered on the web keeps its text with `웹에서 <label> 선택됨 · who`; a typed answer shows only as 직접 입력", async () => {
+  test("a question answered on the web keeps its words, with what was chosen and when under them, and nothing typed", async () => {
     const { actorId } = await cardThread({
       kind: "question",
       questions: [
@@ -5472,8 +5472,10 @@ describe.each(ENGINES)("the Slack card settle on %s", (engine) => {
     await outboxPass();
     const [update] = updated();
     expect(lines(update?.blocks ?? [])).toEqual([
-      "README 한국어 PR을 어떤 방식으로 진행할까요?",
-      `:speech_balloon: | 웹에서 main에서 새 브랜치 (Recommended), 직접 입력 선택됨 | · <@${PERSON}> | <${CONSOLE}/sessions/${(await cardRow()).sessionId}|웹에서 열기>`,
+      `<@${PERSON}> 님, README 한국어 PR을 어떤 방식으로 진행할까요?`,
+      expect.stringMatching(
+        /^Werft · ‘main에서 새 브랜치 \(Recommended\)’로 정함 · <!date\^/,
+      ),
     ]);
     expect(JSON.stringify(update)).not.toContain("secret plan");
     expect(await cardRow()).toMatchObject({ settleRendered: "answered" });
@@ -7839,7 +7841,7 @@ describe.each(ENGINES)("a progress link's progress message on %s", (engine) => {
       ]),
     ).toEqual([
       ["sent", "1:running:1"],
-      ["sent", "2:needs_input:1"],
+      ["sent", `2:needs_input:1:question:${PERSON}`],
       ["sent", "3:queued:2"],
     ]);
   });
@@ -7877,7 +7879,7 @@ describe.each(ENGINES)("a progress link's progress message on %s", (engine) => {
       ]),
     ).toEqual([
       ["sent", "1:running:1"],
-      ["sent", "2:needs_input:1"],
+      ["sent", `2:needs_input:1:question:${PERSON}`],
     ]);
   });
 
@@ -8045,7 +8047,7 @@ describe.each(ENGINES)("a progress link's progress message on %s", (engine) => {
     await outboxPass();
     await intervalOver();
     await outboxPass();
-    expect(postedLines()).toEqual([ko.capacityWait]);
+    expect(postedLines()).toEqual([werftWord("capacityWait")]);
     expect(slack.updates).toEqual([]);
     expect((await rows()).map((row) => row.kind)).toEqual(["progress"]);
 
@@ -8517,7 +8519,14 @@ describe.each(ENGINES)("a progress link's progress message on %s", (engine) => {
     ][] = [
       ["waits for its turn", (id) => setTurn(id, "queued"), ["eyes"]],
       ["is at work", (id) => setTurn(id, "running"), ["eyes"]],
-      ["asks its person", (id) => askQuestion(id), ["raising_hand"]],
+      [
+        "asks its person",
+        async (id) => {
+          await setTurn(id, "queued");
+          await askQuestion(id);
+        },
+        ["raising_hand"],
+      ],
       ["is done", (id) => endTurn(id, 1, "completed"), ["white_check_mark"]],
       ["was cut short", (id) => endTurn(id, 1, "failed"), ["warning"]],
       [
