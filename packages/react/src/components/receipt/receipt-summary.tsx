@@ -252,7 +252,7 @@ export const RECEIPT_OPERATION_LABEL: Record<ReceiptOperation, string> = {
   delete_memory_again: "서버 시작 때 에이전트 기억 다시 지우기",
   delete_inactive_session: "안 쓰는 세션 지우기",
   restore_inactive_session: "지운 세션 되살리기",
-  purge_inactive_session: "지운 세션 완전히 지우기",
+  purge_inactive_session: "지운 세션의 내용 삭제",
   defer_inactive_session: "지운 세션 정리 미루기",
   hide_conversation: "대화 숨기기",
   restore_conversation: "숨긴 대화 되살리기",

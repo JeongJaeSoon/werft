@@ -482,6 +482,23 @@ describe("한 대화와 삭제", () => {
     expect(sent(app)).toEqual([["DELETE", DELETION, null]]);
   });
 
+  test("삭제한 뒤에는 언제 삭제했는지 말하고, 읽거나 되살리는 길이 없다", async () => {
+    renderAt(
+      one,
+      oneServer(PRIMARY, () => ({
+        ...booked,
+        state: "deleted",
+        deleted_at: LATER,
+      })),
+    );
+    await screen.findByText(/^1월 2일 .*에 삭제했습니다$/);
+    expect(
+      screen.queryByRole("link", { name: "감사 보기에서 열람" }) === null,
+    ).toBe(true);
+    for (const name of ["되살리기", "삭제 취소", "대화 삭제"])
+      expect(screen.queryByRole("button", { name }) === null).toBe(true);
+  });
+
   test("[보안] 비밀번호가 있으면 이유와 맞는 비밀번호를 받아야 예약한다", async () => {
     const [wrong, right] = [crypto.randomUUID(), crypto.randomUUID()];
     let now = row;

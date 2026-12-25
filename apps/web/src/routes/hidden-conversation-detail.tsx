@@ -187,11 +187,13 @@ function Detail({ row, conversation, names }: Shown) {
       }
       actions={
         <>
-          <Button asChild variant="outline">
-            <Link to="/audit-log/view" search={auditSearch(conversation)}>
-              {t("hiddenConversations.audit")}
-            </Link>
-          </Button>
+          {row.state === "deleted" ? null : (
+            <Button asChild variant="outline">
+              <Link to="/audit-log/view" search={auditSearch(conversation)}>
+                {t("hiddenConversations.audit")}
+              </Link>
+            </Button>
+          )}
           {row.restorable ? (
             <Button
               type="button"
@@ -222,6 +224,15 @@ function Detail({ row, conversation, names }: Shown) {
             <AlertTitle>{t("hiddenConversations.deleting")}</AlertTitle>
             <AlertDescription>
               {t("hiddenConversations.deletingHint")}
+            </AlertDescription>
+          </Alert>
+        ) : row.state === "deleted" && row.deleted_at ? (
+          <Alert>
+            <AlertTitle>
+              {t("hiddenConversations.deleted", { at: at(row.deleted_at) })}
+            </AlertTitle>
+            <AlertDescription>
+              {t("hiddenConversations.lostKeeps")}
             </AlertDescription>
           </Alert>
         ) : null}
@@ -257,7 +268,9 @@ function Detail({ row, conversation, names }: Shown) {
               },
             ]}
           />
-          <Text variant="meta">{t("hiddenConversations.oneHint")}</Text>
+          {row.state === "deleted" ? null : (
+            <Text variant="meta">{t("hiddenConversations.oneHint")}</Text>
+          )}
         </div>
         {conversation.sessions.length > 0 ? (
           <Section title={t("hiddenConversations.together")}>

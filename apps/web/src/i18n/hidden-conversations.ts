@@ -208,7 +208,8 @@ export const hiddenConversationsKo = {
   "hiddenConversations.bookedHint":
     "그때까지 취소할 수 있습니다. 취소하면 숨긴 채로 남습니다.",
   "hiddenConversations.deletingHint":
-    "내용을 삭제하고 있습니다. 이제 취소할 수 없습니다.",
+    "내용을 삭제하고 있습니다. 하루쯤 걸릴 수 있고, 이제 취소할 수 없습니다.",
+  "hiddenConversations.deleted": "{at}에 삭제했습니다",
   "hiddenConversations.scheduled": "{at}에 삭제합니다.",
   "hiddenConversations.undo": "삭제 취소",
   "hiddenConversations.undoOf": "삭제 취소: {id}",
@@ -475,7 +476,8 @@ export const hiddenConversationsEn: Record<
   "hiddenConversations.bookedHint":
     "You can cancel until then. If you do, it stays hidden.",
   "hiddenConversations.deletingHint":
-    "Its content is being deleted. It can no longer be cancelled.",
+    "Its content is being deleted. This can take about a day, and can no longer be cancelled.",
+  "hiddenConversations.deleted": "Deleted on {at}",
   "hiddenConversations.scheduled": "It will be deleted on {at}.",
   "hiddenConversations.undo": "Cancel deletion",
   "hiddenConversations.undoOf": "Cancel deletion: {id}",
@@ -740,7 +742,8 @@ export const hiddenConversationsJa: Record<
   "hiddenConversations.bookedHint":
     "それまでは取り消せます。取り消すと非表示のまま残ります。",
   "hiddenConversations.deletingHint":
-    "内容を削除しています。もう取り消せません。",
+    "内容を削除しています。1 日ほどかかることがあり、もう取り消せません。",
+  "hiddenConversations.deleted": "{at} に削除しました",
   "hiddenConversations.scheduled": "{at} に削除します。",
   "hiddenConversations.undo": "削除を取り消す",
   "hiddenConversations.undoOf": "削除を取り消す: {id}",
