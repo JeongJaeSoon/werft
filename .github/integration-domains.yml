@@ -52,8 +52,7 @@ always_with:
       - packages/db/
       - apps/control-host/src/
     files:
-      - packages/db/src/action/pull-request-drain-barriers.integration.test.ts
-      - packages/db/src/action/pull-request-schedule-barriers.integration.test.ts
+      - packages/db/src/action/pull-requests.integration.test.ts
       - packages/db/src/claim-replay.integration.test.ts
       - packages/db/src/conversations/web-input-turn-locks.integration.test.ts
       - packages/db/src/retire-catalog-mcp-locks.integration.test.ts

@@ -12,6 +12,7 @@ exports[`tools/list every tool has a description of its fields and an outputSche
       "additionalProperties": false,
       "properties": {
         "base": {
+          "description": "The branch to merge into, by short name. Left out, the branch registered for the repository, or the open pull request's own.",
           "maxLength": 255,
           "minLength": 1,
           "type": "string",
@@ -30,6 +31,7 @@ exports[`tools/list every tool has a description of its fields and an outputSche
           "type": "array",
         },
         "head": {
+          "description": "The branch the session pushed, by short name.",
           "maxLength": 255,
           "minLength": 1,
           "type": "string",
@@ -69,6 +71,7 @@ exports[`tools/list every tool has a description of its fields and an outputSche
           "type": "array",
         },
         "repository_id": {
+          "description": "The repository the call is about. Left out, the session's own.",
           "maxLength": 128,
           "minLength": 1,
           "type": "string",
@@ -331,11 +334,13 @@ exports[`tools/list every tool has a description of its fields and an outputSche
           "type": "array",
         },
         "repository_id": {
+          "description": "The repository the call is about. Left out, the session's own.",
           "maxLength": 128,
           "minLength": 1,
           "type": "string",
         },
         "state": {
+          "description": "\`closed\` closes it without merging, \`open\` opens it again.",
           "enum": [
             "open",
             "closed",
@@ -561,6 +566,7 @@ exports[`tools/list every tool has a description of its fields and an outputSche
           "type": "string",
         },
         "marker": {
+          "description": "The comment the session posted with the same marker is edited, and no second one posted. Left out, every call posts a comment of its own.",
           "pattern": "^[a-z0-9][a-z0-9-]{0,39}$",
           "type": "string",
         },
@@ -570,6 +576,7 @@ exports[`tools/list every tool has a description of its fields and an outputSche
           "type": "integer",
         },
         "repository_id": {
+          "description": "The repository the call is about. Left out, the session's own.",
           "maxLength": 128,
           "minLength": 1,
           "type": "string",
@@ -759,10 +766,12 @@ exports[`tools/list every tool has a description of its fields and an outputSche
       "additionalProperties": false,
       "properties": {
         "commit_sha": {
+          "description": "The head commit whose checks and changes were looked at.",
           "pattern": "^[0-9a-f]{40}$",
           "type": "string",
         },
         "method": {
+          "description": "Left out, squash, or what the repository allows when squash is off.",
           "enum": [
             "squash",
             "merge",
@@ -776,6 +785,7 @@ exports[`tools/list every tool has a description of its fields and an outputSche
           "type": "integer",
         },
         "repository_id": {
+          "description": "The repository the call is about. Left out, the session's own.",
           "maxLength": 128,
           "minLength": 1,
           "type": "string",
