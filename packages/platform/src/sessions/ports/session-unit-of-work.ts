@@ -176,11 +176,16 @@ export type AcceptSessionInput = {
    * in the same. A fork not copied yet opens nothing (`fork_not_copied`).
    */
   fork?: { id: string; linkId?: string };
+  // The session does work another agent handed on: the handoff's id. Who
+  // handed it and from where is read from that record, held here.
+  handoffId?: string;
   message: string;
   limits: InputLimitsSource;
 };
 
 export type AcceptSessionResult =
+  /** The handoff no longer waits for a session: its giver was stopped. */
+  | { outcome: "handoff_ended" }
   /** `status` is where the fork stands; null when the owner has no such fork. */
   | { outcome: "fork_not_copied"; status: SessionForkStatus | null }
   | { outcome: "accepted" | "replayed"; response: CreateSessionResponse }
@@ -260,10 +265,22 @@ export type AppendMessageInput = {
    * `idempotencyKey` is not used either: one lost turn, one continuation.
    */
   continueTurn?: number;
+  /**
+   * What the agent that handed the session its work wrote back to it, by its
+   * id in the handoff's record. The one input such a session takes: any
+   * other is `handed_work`.
+   */
+  handoffMessageId?: string;
+  // As `AcceptSessionInput.readBefore`.
+  readBefore?: unknown;
 };
 
 export type AppendMessageResult =
   | { outcome: "accepted" | "replayed"; response: PostSessionMessageResponse }
+  /** The session does another agent's work and takes only its answers. */
+  | { outcome: "handed_work" }
+  /** The handoff no longer waits for the answer. */
+  | { outcome: "handoff_ended" }
   | { outcome: "conflict" | "not_found" }
   /** The push request's follow-up turn is already in the session. */
   | { outcome: "already_queued" }

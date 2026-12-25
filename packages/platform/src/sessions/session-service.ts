@@ -110,6 +110,8 @@ export function createSessionService(deps: SessionServiceDeps) {
         conversationTurnId?: ConversationTurnId;
         /** Channels the input's own surface asked Slack about as it came. */
         placeObserved?: readonly string[];
+        /** What the agent that handed the session its work answers it. */
+        handoffAnswer?: { messageId: string; readBefore: unknown };
       },
     ): Promise<PostSessionMessageResponse> {
       // A private agent's refusal is kept for the write: a retry of an input
@@ -126,7 +128,7 @@ export function createSessionService(deps: SessionServiceDeps) {
           throw error;
         },
       );
-      if (agentPrivate === null) {
+      if (agentPrivate === null && input.handoffAnswer === undefined) {
         await observePlace({ sessionId }, input.placeObserved);
       }
       const result = await inputs.appendInputAtomic({
@@ -137,7 +139,12 @@ export function createSessionService(deps: SessionServiceDeps) {
         message: input.body.message,
         limits: await inputLimits(),
         callerSubject: actor.subject,
-        channel: actor.subject.surface.kind,
+        ...(input.handoffAnswer === undefined
+          ? { channel: actor.subject.surface.kind }
+          : {
+              handoffMessageId: input.handoffAnswer.messageId,
+              readBefore: input.handoffAnswer.readBefore,
+            }),
         ...(input.origin === undefined ? {} : { origin: input.origin }),
         ...(input.traceContext === undefined
           ? {}

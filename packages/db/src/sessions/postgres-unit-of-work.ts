@@ -154,6 +154,11 @@ import {
   lineOfPageTurn,
   pageTurnRowId,
 } from "./event-page.ts";
+import {
+  type HandedInput,
+  type HandedSessionParticipation,
+  withoutHandedWork,
+} from "./handed-participation.ts";
 import { acceptanceTransaction, admitInput } from "./input-limits.ts";
 import {
   type InputFrom,
@@ -366,17 +371,31 @@ async function insertQueuedTurn(
   });
 }
 
+/** The credential of someone whose request `agentId` handed on, with that agent. */
+const passedThrough = (
+  { requesterAuth }: HandedInput,
+  agentId: string | null,
+): RequesterAuth | null =>
+  requesterAuth && { ...requesterAuth, via: [{ agent_id: agentId }] };
+
+const withAuthors = (
+  given: TurnGiven,
+  authors: TurnGiven["textAuthors"] = [],
+): TurnGiven => ({ ...given, textAuthors: [...given.textAuthors, ...authors] });
+
 /**
  * The acceptance of a session's input. `participation` is the part the
  * surface an input came from has in it; left out, no surface takes part and
  * an input that brings anything from one is not accepted (withoutSurface).
  * `continued` stores a parked turn a person's input carries on, and tells
- * the thread what carrying it on ended.
+ * the thread what carrying it on ended. `handedWork` answers for the handoffs
+ * a session may be opened for.
  */
 export function createPostgresSessionUnitOfWork(
   db: Database,
   participation: SessionInputParticipation = withoutSurface,
   continued: ContinuationSources,
+  handedWork: HandedSessionParticipation = withoutHandedWork,
 ): SessionUnitOfWork {
   return {
     acceptInputAtomic(input: AcceptSessionInput): Promise<AcceptSessionResult> {
@@ -551,6 +570,16 @@ export function createPostgresSessionUnitOfWork(
             return { outcome: "caller_limited", dimension };
           }
         }
+        const handed =
+          input.handoffId === undefined || !workspaceId
+            ? null
+            : await handedWork.take(tx, {
+                workspaceId,
+                handoffId: input.handoffId,
+              });
+        if (input.handoffId !== undefined && handed === null) {
+          return { outcome: "handoff_ended" };
+        }
         // What the input's surface refuses it for, with the locks it takes
         // for that: after every lock taken above, and before the task
         // count's lock and the GitHub policy's rows below.
@@ -607,6 +636,8 @@ export function createPostgresSessionUnitOfWork(
           titleSource: input.titleSource ?? "derived",
           channel: input.channel ?? null,
           parentConversationId: input.parentConversationId ?? null,
+          handedByAgentId: handed?.byAgentId ?? null,
+          handedFromSessionId: handed?.fromSessionId ?? null,
           model,
           unmetered: input.unmetered ?? false,
           agentReleaseId: input.agentReleaseId,
@@ -648,11 +679,23 @@ export function createPostgresSessionUnitOfWork(
           place: from?.place ?? null,
           traceContext: input.traceContext ?? null,
           ...usageRecord(usage, requester),
-          requesterAuth: await requesterAuthOf(tx, actor, requester),
+          requesterAuth:
+            handed === null
+              ? await requesterAuthOf(tx, actor, requester)
+              : passedThrough(handed, handed.byAgentId),
           ...callerRecord(callerLimit, input.callerSubject),
-          given: await participation.startSources(tx, taken),
+          given: withAuthors(
+            await participation.startSources(tx, taken),
+            handed?.textAuthors,
+          ),
           handedOn: input.task !== undefined,
         });
+        if (input.handoffId !== undefined) {
+          await handedWork.opened(tx, {
+            handoffId: input.handoffId,
+            sessionId,
+          });
+        }
         await participation.takeInput(tx, {
           ...taken,
           agentOf: () => agentOfRelease(tx, input.agentReleaseId),
@@ -805,6 +848,7 @@ export function createPostgresSessionUnitOfWork(
             githubPolicyStart: sessions.githubPolicyStart,
             callerLimit: sessions.callerLimit,
             preview: sessions.preview,
+            handedByAgentId: sessions.handedByAgentId,
           })
           .from(sessions)
           .where(
@@ -897,6 +941,15 @@ export function createPostgresSessionUnitOfWork(
         ) {
           return { outcome: "not_found" };
         }
+        // Said only to someone who sees the session. A push's follow-up is the
+        // agent's own turn and goes in.
+        if (
+          platform === undefined &&
+          (session.handedByAgentId === null) !==
+            (input.handoffMessageId === undefined)
+        ) {
+          return { outcome: "handed_work" };
+        }
         if (!previewHeld) {
           return { outcome: "preview_refused" };
         }
@@ -988,12 +1041,21 @@ export function createPostgresSessionUnitOfWork(
               });
         if ("outcome" in lost) return lost;
         const { message } = lost;
+        const answer =
+          input.handoffMessageId === undefined
+            ? undefined
+            : await handedWork.answered(tx, {
+                sessionId,
+                messageId: input.handoffMessageId,
+              });
+        if (answer === null) return { outcome: "handoff_ended" };
         // The sources the turn would carry, its own and those of the turns
         // before it; one of them gone refuses it.
         const carried = await participation.inputSources(tx, {
           workspaceId: session.workspaceId,
           sessionId,
           from: platform === undefined ? from : null,
+          readBefore: input.readBefore,
         });
         if (carried.deleted) return { outcome: "source_deleted" };
         if (
@@ -1019,7 +1081,7 @@ export function createPostgresSessionUnitOfWork(
           sequence,
           message,
           traceContext: input.traceContext ?? null,
-          given: carried.given,
+          given: withAuthors(carried.given, answer?.textAuthors),
           handedOn: conversationTurnId !== undefined,
           ...(input.continueTurn === undefined
             ? {}
@@ -1030,11 +1092,14 @@ export function createPostgresSessionUnitOfWork(
                 channel: input.channel ?? null,
                 place: from.origin?.place ?? null,
                 ...usageRecord(usage, requester),
-                requesterAuth: await requesterAuthOf(
-                  tx,
-                  input.principal.actor,
-                  requester,
-                ),
+                requesterAuth:
+                  answer === undefined
+                    ? await requesterAuthOf(
+                        tx,
+                        input.principal.actor,
+                        requester,
+                      )
+                    : passedThrough(answer, session.handedByAgentId),
                 ...callerRecord(senderLimit, input.callerSubject),
               }
             : {

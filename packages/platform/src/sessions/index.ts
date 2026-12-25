@@ -27,3 +27,4 @@ export {
   selfApproval,
 } from "./session-service.ts";
 export { viewerFor, viewerOf } from "./session-viewer.ts";
+export type { TextAuthor } from "./turn-text-authors.ts";

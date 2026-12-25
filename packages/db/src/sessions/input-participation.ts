@@ -121,6 +121,8 @@ export type SessionInputParticipation<Part = unknown> = {
       workspaceId: string | null;
       sessionId: string;
       from: InputFrom<Part> | null;
+      /** As `AcceptSessionInput.readBefore`. */
+      readBefore?: unknown;
     },
   ): Promise<{ deleted: true } | { deleted: false; given: TurnGiven }>;
   /** As SessionSourceParticipation's, for a turn a person goes on from. */

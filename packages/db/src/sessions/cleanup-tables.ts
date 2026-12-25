@@ -15,6 +15,9 @@
  */
 export const SESSION_TABLES_ON_PURGE = {
   achievement_judgments: "keep",
+  // Who handed what work to whom and how it ended. Its title and its messages
+  // are emptied when either session is purged.
+  agent_handoffs: "keep",
   // What a session waited for and how it ended. The note, its one text, is
   // empty once the wait has ended, and a session that is purged is long closed.
   agent_waits: "keep",

@@ -35,6 +35,7 @@ import { routineOnFor } from "./identity-reader.ts";
 import { lockActorAccount } from "./people-locks.ts";
 import {
   behindPrivateChannel,
+  giverSession,
   inPublicChannel,
   usageReachesPublicly,
 } from "./session-shares.ts";
@@ -628,10 +629,26 @@ export async function lockSessionReach(
     .limit(1);
   const scope = share?.scope ?? "workspace";
   const [door] = await tx
-    .select({ behind: behindPrivateChannel, open: inPublicChannel })
+    .select({
+      behind: behindPrivateChannel,
+      open: inPublicChannel,
+      handedFrom: sessions.handedFromSessionId,
+    })
     .from(sessions)
     .where(eq(sessions.id, session.id))
     .limit(1);
+  // Work another session handed on is seen by whoever sees that one too. It
+  // hands nothing on itself, so this goes one step. Whether they may use the
+  // giver's agent is the policy's call, made just before.
+  if (door?.handedFrom != null) {
+    const giver = await giverSession(tx, door.handedFrom);
+    if (
+      giver === undefined ||
+      (await lockSessionReach(tx, requester, giver, true)) !== "ok"
+    ) {
+      return "not_found";
+    }
+  }
   const targets =
     scope === "people" || scope === "team"
       ? await tx

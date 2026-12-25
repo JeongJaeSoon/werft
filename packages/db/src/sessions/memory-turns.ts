@@ -197,6 +197,9 @@ export async function memoryAccessNow(
   if (session.workspaceId === null || session.agentReleaseId === null) {
     return "off";
   }
+  // Work another agent handed it is answered where the receiver's memory was
+  // never judged against the readers.
+  if (session.handedByAgentId !== null) return "off";
   const [row] = rowsOf<{
     agent_id: string | null;
     agent_access: MemoryAccess | null;

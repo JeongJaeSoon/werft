@@ -231,7 +231,8 @@ export async function sessionCostsSeen(
  * those inside the agent, and in a public channel those who may use it. Read
  * at this decision, so a new managing team or a member leaving the team
  * applies to sessions already made. A guest is held from one told of other
- * channels, whichever channels they are in.
+ * channels, whichever channels they are in. Work another session handed on is
+ * seen by those who see that session as well.
  *
  * With `act`, whether they may do that to it instead (`decideReach`).
  */
@@ -241,16 +242,49 @@ export function sessionVisibleTo(
   act: SessionReachAct = "view_session",
 ): SQL {
   const at = sql`${sessions}.parent_conversation_id`;
-  return withinShare(
-    db,
-    viewer,
-    act,
-    // A share still the channel's holds its members alone, though the channel
-    // is public now.
-    sql`${viewer.guest ? sql`NOT ${sessions}.closed_to_guests AND ` : sql``}(CASE WHEN ${shareScope} = 'private_channel' THEN ${uuidIn(at, presentIn(viewer))}
+  // A share still the channel's holds its members alone, though the channel
+  // is public now.
+  const door = sql`${viewer.guest ? sql`NOT ${sessions}.closed_to_guests AND ` : sql``}(CASE WHEN ${shareScope} = 'private_channel' THEN ${uuidIn(at, presentIn(viewer))}
       WHEN ${at} IS NULL THEN true
-      ELSE ${conversationVisibleTo(viewer, at)} END)`,
+      ELSE ${conversationVisibleTo(viewer, at)} END)`;
+  // The conversation is its giver's agent's; who reads the work in a public
+  // channel may use the agent that does it too.
+  const uses = sql`(${sessions}.handed_by_agent_id IS NULL OR EXISTS (SELECT 1 FROM ${agentReleases} har WHERE har.id = ${sessions}.agent_release_id AND ${uuidIn(sql`har.agent_id`, viewer.agentIds)}))`;
+  return andOfGiver(
+    withinShare(db, viewer, act, door, uses),
+    withinShare(db, viewer, "view_session", door, uses),
   );
+}
+
+/**
+ * `rule` of the session the enclosing query reads from `sessions`, and
+ * `giverRule` of the session that handed it its work, if one did: read under
+ * the same name, so one text of the rule serves both. It goes one step, as
+ * handed work hands nothing on. A giver whose content is cleaned up lost its
+ * share with it, so it lets nobody through.
+ */
+const andOfGiver = (rule: SQL, giverRule: SQL): SQL =>
+  sql`(${rule} AND (${sessions}.handed_from_session_id IS NULL OR EXISTS (SELECT 1 FROM (SELECT giver.* FROM ${sessions} giver WHERE giver.id = ${sessions}.handed_from_session_id AND NOT ${sessionCleanedUp(sql`giver.id`)}) AS ${sql.identifier("sessions")} WHERE ${giverRule})))`;
+
+/** The session that handed another its work, unless its content is cleaned up. */
+export async function giverSession(db: Database, sessionId: string) {
+  const [giver] = await db
+    .select({
+      id: sessions.id,
+      workspaceId: sessions.workspaceId,
+      createdByUserId: sessions.createdByUserId,
+      createdByApiKeyId: sessions.createdByApiKeyId,
+      agentReleaseId: sessions.agentReleaseId,
+    })
+    .from(sessions)
+    .where(
+      and(
+        eq(sessions.id, sessionId),
+        sql`NOT ${sessionCleanedUp(sessions.id)}`,
+      ),
+    )
+    .limit(1);
+  return giver;
 }
 
 /** Whether `viewer` sees the conversation with the id `at`. */
@@ -283,19 +317,18 @@ export async function submittedSessionsInShare(
   viewer: SessionViewerIdentity,
 ): Promise<Set<string>> {
   const person = viewer.userId !== null && viewer.apiKeyId === null;
+  const inShare = withinShare(
+    db,
+    viewer,
+    "view_session",
+    person ? sql`true` : sql`NOT ${behindPrivateChannel}`,
+    sql`true`,
+  );
   const rows = await db
     .select({ id: sessions.id, closedToGuests: sessions.closedToGuests })
     .from(sessions)
     .where(
-      and(
-        inArray(sessions.id, [...sessionIds]),
-        withinShare(
-          db,
-          viewer,
-          "view_session",
-          person ? sql`true` : sql`NOT ${behindPrivateChannel}`,
-        ),
-      ),
+      and(inArray(sessions.id, [...sessionIds]), andOfGiver(inShare, inShare)),
     );
   const kind = rows.some((row) => row.closedToGuests)
     ? await outsideKindOfUser(db, workspaceId, viewer.userId)
@@ -315,19 +348,21 @@ export const usageReachesPublicly = (act: SessionReachAct): boolean =>
 
 // Past `door`, the share's own rule; a channel's share has no other. The door
 // of a public channel has asked whether the viewer may use the agent. A guest
-// let into the channel is given no more than before.
+// let into the channel is given no more than before. `uses`: the viewer may
+// use the session's own agent where that is not the channel's.
 const withinShare = (
   db: Database,
   viewer: SessionViewerIdentity & Pick<SessionViewer, "guest">,
   act: SessionReachAct,
   door: SQL,
+  uses: SQL,
 ): SQL =>
   sql`(${door} AND ${anyOf([
     sql`${shareScope} = 'private_channel'`,
     ...(viewer.userId !== null &&
     viewer.guest === undefined &&
     usageReachesPublicly(act)
-      ? [sql`(${shareScope} = 'workspace' AND ${inPublicChannel})`]
+      ? [sql`(${shareScope} = 'workspace' AND ${inPublicChannel} AND ${uses})`]
       : []),
     sql`(${shareScope} = 'workspace' AND ${workspaceWide(db, viewer)})`,
     ...ownedBy(viewer),
@@ -388,7 +423,8 @@ export function sessionRelationIs(
 ): SQL {
   switch (relation) {
     case "started":
-      return anyOf(startedBy(viewer));
+      // An agent opened handed work: it is found where it was handed on.
+      return sql`(${anyOf(startedBy(viewer))} AND ${sessions}.handed_by_agent_id IS NULL)`;
     case "shared":
       // IS NOT TRUE: a session no person started compares NULL, not false.
       return sql`(${anyOf(sharedWith(viewer))} AND ${anyOf(startedBy(viewer))} IS NOT TRUE)`;
@@ -406,8 +442,9 @@ export function sessionRelationIs(
  * those who pass the door of where it was asked for, its creator, the people
  * or teams it is shared with, and for `workspace` every member, or outside a
  * public channel only those inside a managed agent. Each person once. Null where
- * a Slack channel's membership decides (a private channel) or the session is
- * in no workspace: neither is a count of members.
+ * a Slack channel's membership decides (a private channel), another session
+ * does (handed work) or the session is in no workspace: none is a count of
+ * members.
  */
 export async function sessionAudienceCount(
   db: Database,
@@ -419,7 +456,7 @@ export async function sessionAudienceCount(
   // Qualified by hand: users, memberships and the share tables are read again
   // inside insideAgent and the scope.
   const result = await db.execute(sql`
-    SELECT CASE WHEN ${sessions}.workspace_id IS NULL OR ${behindPrivateChannel} THEN NULL ELSE (
+    SELECT CASE WHEN ${sessions}.workspace_id IS NULL OR ${sessions}.handed_by_agent_id IS NOT NULL OR ${behindPrivateChannel} THEN NULL ELSE (
       SELECT count(DISTINCT aud_u.id)::int FROM ${users} aud_u
       JOIN ${memberships} aud_m ON aud_m.user_id = aud_u.id AND aud_m.workspace_id = ${sessions}.workspace_id AND aud_m.disabled_at IS NULL
       WHERE aud_u.disabled_at IS NULL AND (
@@ -531,6 +568,7 @@ async function setShare(
         id: sessions.id,
         preview: sessions.preview,
         createdByUserId: sessions.createdByUserId,
+        handedByAgentId: sessions.handedByAgentId,
       })
       .from(sessions)
       .where(
@@ -543,6 +581,7 @@ async function setShare(
       .limit(1)
       .for("no key update");
     if (!session) return { outcome: "not_found" };
+    if (session.handedByAgentId !== null) return { outcome: "handed_fixed" };
     // A preview stays its creator's alone: what the agent does before it is
     // published is not shown to the team.
     if (session.preview && input.scope !== "private") {
@@ -1063,6 +1102,7 @@ type PlaceRow = {
   sessionId: string;
   workspaceId: string | null;
   shareScope: SessionShareScope;
+  handed: boolean;
   channel: string | null;
   creatorUserId: string | null;
   creatorApiKeyId: string | null;
@@ -1094,6 +1134,7 @@ function placeQuery(db: Database, where: SQL, turnRowId = false) {
       ...(turnRowId ? { turnRowId: turns.id } : {}),
       workspaceId: sessions.workspaceId,
       shareScope: sql<SessionShareScope>`${shareScope}`,
+      handed: sql<boolean>`(${sessions.handedByAgentId} IS NOT NULL)`,
       // Where this turn was asked; older turns kept none.
       channel: sql<
         string | null

@@ -1,0 +1,83 @@
+CREATE TABLE "agent_handoffs" (
+	"id" uuid PRIMARY KEY NOT NULL,
+	"workspace_id" uuid NOT NULL,
+	"giver_agent_id" uuid NOT NULL,
+	"receiver_agent_id" uuid NOT NULL,
+	"giver_session_id" uuid,
+	"giver_turn_sequence" integer,
+	"giver_topic_id" uuid,
+	"giver_turn_id" uuid,
+	"conversation_id" uuid,
+	"share_scope" text,
+	"told_channels" jsonb,
+	"send_key" text NOT NULL,
+	"title" text,
+	"state" text DEFAULT 'opening' NOT NULL,
+	"asked_by_user_id" uuid NOT NULL,
+	"asked_auth" jsonb,
+	"person_wrote_at" timestamp with time zone NOT NULL,
+	"receiver_session_id" uuid,
+	"open_tries" integer DEFAULT 0 NOT NULL,
+	"next_open_at" timestamp with time zone,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"opened_at" timestamp with time zone,
+	"ended_at" timestamp with time zone,
+	"end_reason" text,
+	CONSTRAINT "agent_handoffs_receiver_session_uniq" UNIQUE("receiver_session_id"),
+	CONSTRAINT "agent_handoffs_state_check" CHECK ("agent_handoffs"."state" IN ('opening', 'working', 'asking', 'held', 'ended')),
+	CONSTRAINT "agent_handoffs_agents_check" CHECK ("agent_handoffs"."giver_agent_id" <> "agent_handoffs"."receiver_agent_id"),
+	CONSTRAINT "agent_handoffs_place_check" CHECK (("agent_handoffs"."giver_session_id" IS NULL) = ("agent_handoffs"."giver_turn_sequence" IS NULL)
+        AND ("agent_handoffs"."giver_topic_id" IS NULL) = ("agent_handoffs"."giver_turn_id" IS NULL)
+        AND num_nonnulls("agent_handoffs"."giver_session_id", "agent_handoffs"."giver_topic_id") = 1
+        AND ("agent_handoffs"."giver_topic_id" IS NULL OR "agent_handoffs"."conversation_id" IS NOT NULL)),
+	CONSTRAINT "agent_handoffs_share_scope_check" CHECK ("agent_handoffs"."share_scope" IS NULL OR ("agent_handoffs"."share_scope" IN ('private', 'private_channel') AND "agent_handoffs"."giver_topic_id" IS NOT NULL)),
+	CONSTRAINT "agent_handoffs_send_key_check" CHECK (char_length("agent_handoffs"."send_key") BETWEEN 1 AND 256),
+	CONSTRAINT "agent_handoffs_title_check" CHECK ("agent_handoffs"."title" IS NULL OR char_length("agent_handoffs"."title") BETWEEN 1 AND 80),
+	CONSTRAINT "agent_handoffs_open_tries_check" CHECK ("agent_handoffs"."open_tries" >= 0),
+	CONSTRAINT "agent_handoffs_opened_check" CHECK (("agent_handoffs"."receiver_session_id" IS NULL) = ("agent_handoffs"."opened_at" IS NULL)
+        AND CASE "agent_handoffs"."state"
+          WHEN 'opening' THEN "agent_handoffs"."receiver_session_id" IS NULL AND "agent_handoffs"."next_open_at" IS NOT NULL
+          WHEN 'ended' THEN "agent_handoffs"."next_open_at" IS NULL
+          ELSE "agent_handoffs"."receiver_session_id" IS NOT NULL AND "agent_handoffs"."next_open_at" IS NULL
+        END),
+	CONSTRAINT "agent_handoffs_ended_check" CHECK (CASE "agent_handoffs"."state"
+        WHEN 'ended' THEN "agent_handoffs"."ended_at" IS NOT NULL AND "agent_handoffs"."end_reason" IS NOT NULL
+          AND "agent_handoffs"."end_reason" IN ('done', 'declined', 'agent_unavailable', 'agent_paused', 'no_budget', 'asker_gone', 'could_not_start', 'failed', 'stopped', 'giver_stopped', 'source_deleted')
+        ELSE "agent_handoffs"."ended_at" IS NULL AND "agent_handoffs"."end_reason" IS NULL
+      END)
+);
+--> statement-breakpoint
+CREATE TABLE "handoff_messages" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"handoff_id" uuid NOT NULL,
+	"sequence" integer NOT NULL,
+	"kind" text NOT NULL,
+	"written_key" text NOT NULL,
+	"body" text,
+	"sources" jsonb,
+	"text_authors" jsonb DEFAULT '[]'::jsonb NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"delivered_at" timestamp with time zone,
+	CONSTRAINT "handoff_messages_sequence_uniq" UNIQUE("handoff_id","sequence"),
+	CONSTRAINT "handoff_messages_written_uniq" UNIQUE("handoff_id","written_key"),
+	CONSTRAINT "handoff_messages_sequence_check" CHECK ("handoff_messages"."sequence" >= 1),
+	CONSTRAINT "handoff_messages_kind_check" CHECK ("handoff_messages"."kind" IN ('request', 'question', 'answer', 'decline', 'result')),
+	CONSTRAINT "handoff_messages_written_key_check" CHECK (char_length("handoff_messages"."written_key") BETWEEN 1 AND 256),
+	CONSTRAINT "handoff_messages_body_check" CHECK ("handoff_messages"."body" IS NULL OR char_length("handoff_messages"."body") BETWEEN 1 AND 20000)
+);
+--> statement-breakpoint
+ALTER TABLE "sessions" ADD COLUMN "handed_by_agent_id" uuid;--> statement-breakpoint
+ALTER TABLE "sessions" ADD COLUMN "handed_from_session_id" uuid;--> statement-breakpoint
+ALTER TABLE "agent_handoffs" ADD CONSTRAINT "agent_handoffs_giver_session_id_sessions_id_fk" FOREIGN KEY ("giver_session_id") REFERENCES "public"."sessions"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "agent_handoffs" ADD CONSTRAINT "agent_handoffs_asked_by_user_id_users_id_fk" FOREIGN KEY ("asked_by_user_id") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "agent_handoffs" ADD CONSTRAINT "agent_handoffs_receiver_session_id_sessions_id_fk" FOREIGN KEY ("receiver_session_id") REFERENCES "public"."sessions"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "agent_handoffs" ADD CONSTRAINT "agent_handoffs_giver_fk" FOREIGN KEY ("workspace_id","giver_agent_id") REFERENCES "public"."agents"("workspace_id","id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "agent_handoffs" ADD CONSTRAINT "agent_handoffs_receiver_fk" FOREIGN KEY ("workspace_id","receiver_agent_id") REFERENCES "public"."agents"("workspace_id","id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "handoff_messages" ADD CONSTRAINT "handoff_messages_handoff_id_agent_handoffs_id_fk" FOREIGN KEY ("handoff_id") REFERENCES "public"."agent_handoffs"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+CREATE UNIQUE INDEX "agent_handoffs_session_send_uniq" ON "agent_handoffs" USING btree ("giver_session_id","giver_turn_sequence","send_key") WHERE "agent_handoffs"."giver_session_id" IS NOT NULL;--> statement-breakpoint
+CREATE UNIQUE INDEX "agent_handoffs_turn_send_uniq" ON "agent_handoffs" USING btree ("giver_turn_id","send_key") WHERE "agent_handoffs"."giver_turn_id" IS NOT NULL;--> statement-breakpoint
+CREATE INDEX "agent_handoffs_topic_idx" ON "agent_handoffs" USING btree ("giver_topic_id","created_at");--> statement-breakpoint
+CREATE INDEX "agent_handoffs_open_idx" ON "agent_handoffs" USING btree ("state","next_open_at") WHERE "agent_handoffs"."state" <> 'ended';--> statement-breakpoint
+CREATE INDEX "agent_handoffs_giver_idx" ON "agent_handoffs" USING btree ("workspace_id","giver_agent_id","created_at");--> statement-breakpoint
+CREATE INDEX "agent_handoffs_receiver_idx" ON "agent_handoffs" USING btree ("workspace_id","receiver_agent_id","created_at");--> statement-breakpoint
+CREATE INDEX "handoff_messages_sources_idx" ON "handoff_messages" USING gin ("sources" jsonb_path_ops) WHERE "handoff_messages"."sources" IS NOT NULL;
