@@ -351,7 +351,7 @@ describe("who each settings screen opens for", () => {
     missing(`${SETTINGS}/permissions`),
     refused(`${SETTINGS}/api-keys`),
     everyone(`${SETTINGS}/integrations/slack`),
-    everyone(`${SETTINGS}/integrations/github`),
+    refused(`${SETTINGS}/integrations/github`),
     everyone(`${SETTINGS}/mcp-servers`),
     everyone(`${SETTINGS}/skills`),
     refused(`${SETTINGS}/model-connections`),
