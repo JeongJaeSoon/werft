@@ -27,8 +27,8 @@ const serverOfInSql = (address: SQL) => sql`lower(
 const QUERY_OR_FRAGMENT = "[?#].*$";
 const USERINFO = "^([A-Za-z][A-Za-z0-9+.-]*://)?[^/\\\\]*@";
 // What is left names a host and at most a port, or, with no scheme, is Git's
-// `host:path` or a path. A password holding a `?` or a `#` was cut short, and
-// what it leaves is no port.
+// `host:path` or a path. Anything else was cut in the wrong place and is no
+// address.
 const ADDRESS =
   "^([A-Za-z][A-Za-z0-9+.-]*://([^\\[\\]/\\\\:@]*|\\[[0-9A-Fa-f:.]+\\])(:[0-9]*)?([/\\\\].*)?|[^/\\\\:]*(:[^/].*|[/\\\\].*)?)$";
 

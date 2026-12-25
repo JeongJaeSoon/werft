@@ -3,6 +3,7 @@ import {
   type Principal,
   type SecretKey,
   WORKSPACE_MCP_WORKSPACE_REF as SUBJECT,
+  savedToolWords,
   secretOwnerRef,
   WORKSPACE_MCP_WORKSPACE,
   type WorkspaceMcpCredential,
@@ -1270,17 +1271,22 @@ export function createPostgresWorkspaceMcpStore(
         const server = await heldServer(tx, ws, input.serverId);
         if (server === null) return { outcome: "not_found" as const };
         const listed = new Set(server.tools.map((tool) => tool.name));
-        const names = Object.keys(input.choices).sort();
-        const unknown = names.find((name) => !listed.has(name));
+        const { stale, words } = savedToolWords({
+          listed,
+          stored: server.toolChoices,
+          expected: input.expected.choices,
+          next: input.choices,
+        });
+        if (stale || server.toolDefault !== input.expected.toolDefault) {
+          return { outcome: "stale" as const };
+        }
+        const unknown = Object.keys(input.choices)
+          .sort()
+          .find((name) => !listed.has(name));
         if (unknown !== undefined) {
           return { outcome: "tool_unknown" as const, tool: unknown };
         }
-        const after = {
-          tool_default: input.toolDefault,
-          tool_choices: Object.fromEntries(
-            names.map((name) => [name, input.choices[name] ?? "block"]),
-          ),
-        };
+        const after = { tool_default: input.toolDefault, tool_choices: words };
         const before = {
           tool_default: server.toolDefault,
           tool_choices: Object.fromEntries(
@@ -1355,6 +1361,16 @@ export function createPostgresWorkspaceMcpStore(
         const before = acceptedOf(server).sort();
         const after = [...new Set(input.accepted ?? before)].sort();
         const layersBefore = layersOf(server);
+        const {
+          expectedAccepted: seen = before,
+          expectedLayers: seenLayers = layersBefore,
+        } = input;
+        if (
+          [...seen].sort().join() !== before.join() ||
+          inLayerOrder(seenLayers).join() !== inLayerOrder(layersBefore).join()
+        ) {
+          return { outcome: "stale" as const };
+        }
         const layers = inLayerOrder(input.layers ?? layersBefore);
         const [stays] = after;
         if (before.length === 0 || stays === undefined) {

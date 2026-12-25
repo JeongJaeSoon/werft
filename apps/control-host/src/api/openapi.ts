@@ -1692,6 +1692,9 @@ const AGENT_MCP_CONNECTION_USE =
   "The agent's calls use it in Slack channels whose agent account is on with no guest or person of another organization in them, and, while everyone who had a say is on the agent's managing team, an admin of the agent or a workspace admin, in direct messages and in web sessions only its owner or the agent's managing team sees; elsewhere they use the workspace's.";
 const WORKSPACE_MCP_MANAGERS =
   "Admins signed in to the console as a person; never an API key.";
+/** What a save that names the values it began from answers, over newer ones. */
+const savedSince = (...fields: string[]) =>
+  `Send what you last read as ${fields.map((field) => `\`${field}\``).join(" and ")}: if someone else saved since, the call answers 412 \`VERSION_MISMATCH\` and changes nothing.`;
 const PERSONAL_MCP_CALLERS =
   "Any member signed in to the console as a person, for their own connection only; never an API key.";
 const EGRESS_DESTINATION_MANAGERS =
@@ -2914,7 +2917,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Audit log",
     summary: "List or export the workspace's audit log",
     description:
-      'Lists the caller\'s workspace\'s access decisions (`kind: decision`: who tried what, and whether it was allowed or why it was refused) and command receipts (`kind: receipt`: what was changed), newest first by `at`, `kind` and `id`. Rows of one request share `request_id`, the `X-Request-Id` of that request. Only rows inside the workspace\'s retention window (`audit_retention_days`) are listed, from both sources; `retention_start` is its start, and an earlier `from` reads as it. A receipt\'s `result` and `error` are not listed, except the server and tool of an MCP call (`mcp`), the names before and after a workspace\'s rename (`renamed`) and, for an admin\'s revoke of a member\'s personal key, the key\'s name and the reason (`key_revocation`): read the rest with GET /v1/receipts/{id}. Pass `next_cursor` back as `cursor` for the next page; it is null on the last one.\n\nWith `Accept: application/x-ndjson` the same filters stream every matching row, one JSON object per line and `limit` ignored, starting after `cursor` when one is sent. Each row also carries `cursor`, its own position. The export reads page by page to the last matching row, however many there are. The last line is `{"kind":"end","rows":N}`; a stream without it was cut short (the reader signed out or lost access, storage failed, or the client stopped reading) and resumes with the `cursor` of the last row received. One export per workspace runs at a time in each API process; another waits its turn instead of being refused, and until then its stream carries only `{"kind":"waiting","ahead":N}` lines, N being how many exports go first, again each time that changes and every 15 seconds.\n\nRequires a signed-in member with `audit_log.read`. Admins have this permission by default. A team or individual assignment can grant it to other members. An explicit denial takes precedence, including for admins. Members without access receive 403. Each allowed or refused read records an access decision.',
+      'Lists the caller\'s workspace\'s access decisions (`kind: decision`: who tried what, and whether it was allowed or why it was refused) and command receipts (`kind: receipt`: what was changed), newest first by `at`, `kind` and `id`. Rows of one request share `request_id`, the `X-Request-Id` of that request. Only rows inside the workspace\'s retention window (`audit_retention_days`) are listed, from both sources; `retention_start` is its start, and an earlier `from` reads as it. A receipt\'s `result` and `error` are not listed, except the server and tool of an MCP call (`mcp`), the names before and after a workspace\'s rename (`renamed`) and, for an admin\'s revoke of a member\'s personal key, the key\'s name and the reason (`key_revocation`): read the rest with GET /v1/receipts/{id}. A name is given only to a reader who may see what it names: a routine\'s to those who see its agent, a key\'s to its owner and to those who manage members; to anyone else it is null. Pass `next_cursor` back as `cursor` for the next page; it is null on the last one.\n\nWith `Accept: application/x-ndjson` the same filters stream every matching row, one JSON object per line and `limit` ignored, starting after `cursor` when one is sent. Each row also carries `cursor`, its own position. The export reads page by page to the last matching row, however many there are. The last line is `{"kind":"end","rows":N}`; a stream without it was cut short (the reader signed out or lost access, storage failed, or the client stopped reading) and resumes with the `cursor` of the last row received. One export per workspace runs at a time in each API process; another waits its turn instead of being refused, and until then its stream carries only `{"kind":"waiting","ahead":N}` lines, N being how many exports go first, again each time that changes and every 15 seconds.\n\nRequires a signed-in member with `audit_log.read`. Admins have this permission by default. A team or individual assignment can grant it to other members. An explicit denial takes precedence, including for admins. Members without access receive 403. Each allowed or refused read records an access decision.',
     scope: "read",
     auth: "session",
     query: "ListAuditEventsQuery",
@@ -8959,12 +8962,14 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "putWorkspaceMcpTools",
     tag: "Workspace settings",
     summary: "Set which of a workspace MCP server's tools agents may call",
-    description: `${WORKSPACE_MCP_MANAGERS} \`tool_default\` is what a tool no admin chose for gets: \`read_only\` lets only the tools the server marks \`readOnlyHint: true\` (a tool that says nothing counts as one that writes), \`allow_all\` every tool. A server registered from this release starts \`read_only\`; one registered before keeps \`allow_all\`. \`tool_choices\` replaces every admin word, \`allow\` or \`block\` by tool name, and a word wins over the default; a tool the server lists later follows the default. Every name must be one of the tools last read (400 \`tool_unknown\`). A tool blocked now is refused at a running session's next \`tools/call\` (\`tool_not_allowed\`); a tool allowed now reaches a session that starts after the save at once and a session already running from its next turn. Writes a \`set_workspace_mcp_tools\` receipt with the default and the words before and after; \`receipt_id\` is null when nothing changed.`,
+    description: `${WORKSPACE_MCP_MANAGERS} \`tool_default\` is what a tool no admin chose for gets: \`read_only\` lets only the tools the server marks \`readOnlyHint: true\` (a tool that says nothing counts as one that writes), \`allow_all\` every tool. A server registered from this release starts \`read_only\`; one registered before keeps \`allow_all\`. \`tool_choices\` replaces every admin word for the tools last read, \`allow\` or \`block\` by tool name, and a word wins over the default; a tool the server lists later follows the default. Every name must be one of the tools last read (400 \`tool_unknown\`); a word for a tool the server no longer lists stays as it was. ${savedSince("expected_tool_default", "expected_tool_choices")} A tool blocked now is refused at a running session's next \`tools/call\` (\`tool_not_allowed\`); a tool allowed now reaches a session that starts after the save at once and a session already running from its next turn. Writes a \`set_workspace_mcp_tools\` receipt with the default and the words before and after; \`receipt_id\` is null when nothing changed.`,
     auth: "session",
     body: "PutWorkspaceMcpToolsRequest",
     requestExample: {
       tool_default: "read_only",
       tool_choices: { close_issue: "allow" },
+      expected_tool_default: "read_only",
+      expected_tool_choices: {},
     },
     success: {
       status: 200,
@@ -8975,7 +8980,8 @@ export const API_ROUTE_DECLARATIONS = [
         receipt_id: EXAMPLE_RECEIPT_ID,
       },
     },
-    errors: [400, 401, 403, 404, 413, 503],
+    errors: [400, 401, 403, 404, 412, 413, 503],
+    errorCodes: { 412: ["VERSION_MISMATCH"] },
     idempotent: false,
   },
   {
@@ -9007,10 +9013,13 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "putWorkspaceMcpConnectionLayers",
     tag: "Workspace settings",
     summary: "Set whose connections a workspace MCP server takes",
-    description: `${WORKSPACE_MCP_MANAGERS} \`connection_layers\` names \`workspace\`, \`agent\`, \`user\` (a person's own) or several of them, and replaces what the server took; a server takes all three until this is set, whatever kinds of sign-in it takes. A layer turned off keeps no connection: its connections and their secrets are deleted, and an OAuth sign-in is revoked at the authorization server (best effort). A request that would disconnect someone answers 400 \`connections_would_disconnect\` with their number in \`details.connections\` and changes nothing until it is sent again with \`acknowledge_disconnects: true\`. With the \`workspace\` layer off, putting a token in for the workspace and starting its sign-in answer 400 \`layer_off\`. A server that takes no credential answers 400 \`no_credential\`, one of an \`auth_kind\` this release does not know 400 \`auth_kind_unsupported\`. Writes a \`set_workspace_mcp_connection_layers\` receipt with the layers before and after and the number disconnected; \`receipt_id\` is null when nothing changed.`,
+    description: `${WORKSPACE_MCP_MANAGERS} \`connection_layers\` names \`workspace\`, \`agent\`, \`user\` (a person's own) or several of them, and replaces what the server took; a server takes all three until this is set, whatever kinds of sign-in it takes. ${savedSince("expected_connection_layers")} A layer turned off keeps no connection: its connections and their secrets are deleted, and an OAuth sign-in is revoked at the authorization server (best effort). A request that would disconnect someone answers 400 \`connections_would_disconnect\` with their number in \`details.connections\` and changes nothing until it is sent again with \`acknowledge_disconnects: true\`. With the \`workspace\` layer off, putting a token in for the workspace and starting its sign-in answer 400 \`layer_off\`. A server that takes no credential answers 400 \`no_credential\`, one of an \`auth_kind\` this release does not know 400 \`auth_kind_unsupported\`. Writes a \`set_workspace_mcp_connection_layers\` receipt with the layers before and after and the number disconnected; \`receipt_id\` is null when nothing changed.`,
     auth: "session",
     body: "PutWorkspaceMcpConnectionLayersRequest",
-    requestExample: { connection_layers: ["workspace", "agent"] },
+    requestExample: {
+      connection_layers: ["workspace", "agent"],
+      expected_connection_layers: ["workspace", "agent", "user"],
+    },
     success: {
       status: 200,
       schema: "PutWorkspaceMcpAcceptedAuthKindsResponse",
@@ -9024,7 +9033,8 @@ export const API_ROUTE_DECLARATIONS = [
         disconnected: 0,
       },
     },
-    errors: [400, 401, 403, 404, 413, 503],
+    errors: [400, 401, 403, 404, 412, 413, 503],
+    errorCodes: { 412: ["VERSION_MISMATCH"] },
     idempotent: false,
   },
   {
@@ -9033,10 +9043,13 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "putWorkspaceMcpAcceptedAuthKinds",
     tag: "Workspace settings",
     summary: "Set the kinds of sign-in a workspace MCP server takes",
-    description: `${WORKSPACE_MCP_MANAGERS} \`accepted_auth_kinds\` names \`bearer\` (a static token), \`oauth\` (a sign-in) or both, and replaces what the server took. Whose connection it is and how it signs in are apart: a connection signs in with one of these kinds, chosen when it is made, and one subject has one connection to a server. The server's \`auth_kind\` stays the kind of the workspace's own connection, and moves when the workspace puts in a token on a server it signed in to, or signs in to one it had a token for; the other credential is deleted then, and a replaced sign-in is revoked at the authorization server (best effort). Adding \`oauth\` to a server registered with a token reads its OAuth metadata as registration does and pins it; when that cannot be read the request is refused and the server takes what it took. Taking a kind out disconnects every connection made with it, the workspace's and any other: such a request answers 400 \`connections_would_disconnect\` with their number in \`details.connections\` and changes nothing until it is sent again with \`acknowledge_disconnects: true\`. Where the kind taken out was the workspace's, \`auth_kind\` moves to the kind that stays and the server waits for a connection. A server that takes no credential answers 400 \`no_credential\`, one of an \`auth_kind\` this release does not know 400 \`auth_kind_unsupported\`. Writes a \`set_workspace_mcp_accepted_auth_kinds\` receipt with the kinds before and after and the number disconnected; \`receipt_id\` is null when nothing changed.`,
+    description: `${WORKSPACE_MCP_MANAGERS} \`accepted_auth_kinds\` names \`bearer\` (a static token), \`oauth\` (a sign-in) or both, and replaces what the server took. ${savedSince("expected_accepted_auth_kinds")} Whose connection it is and how it signs in are apart: a connection signs in with one of these kinds, chosen when it is made, and one subject has one connection to a server. The server's \`auth_kind\` stays the kind of the workspace's own connection, and moves when the workspace puts in a token on a server it signed in to, or signs in to one it had a token for; the other credential is deleted then, and a replaced sign-in is revoked at the authorization server (best effort). Adding \`oauth\` to a server registered with a token reads its OAuth metadata as registration does and pins it; when that cannot be read the request is refused and the server takes what it took. Taking a kind out disconnects every connection made with it, the workspace's and any other: such a request answers 400 \`connections_would_disconnect\` with their number in \`details.connections\` and changes nothing until it is sent again with \`acknowledge_disconnects: true\`. Where the kind taken out was the workspace's, \`auth_kind\` moves to the kind that stays and the server waits for a connection. A server that takes no credential answers 400 \`no_credential\`, one of an \`auth_kind\` this release does not know 400 \`auth_kind_unsupported\`. Writes a \`set_workspace_mcp_accepted_auth_kinds\` receipt with the kinds before and after and the number disconnected; \`receipt_id\` is null when nothing changed.`,
     auth: "session",
     body: "PutWorkspaceMcpAcceptedAuthKindsRequest",
-    requestExample: { accepted_auth_kinds: ["bearer", "oauth"] },
+    requestExample: {
+      accepted_auth_kinds: ["bearer", "oauth"],
+      expected_accepted_auth_kinds: ["bearer"],
+    },
     success: {
       status: 200,
       schema: "PutWorkspaceMcpAcceptedAuthKindsResponse",
@@ -9050,7 +9063,8 @@ export const API_ROUTE_DECLARATIONS = [
         disconnected: 0,
       },
     },
-    errors: [400, 401, 403, 404, 413, 503],
+    errors: [400, 401, 403, 404, 412, 413, 503],
+    errorCodes: { 412: ["VERSION_MISMATCH"] },
     idempotent: false,
   },
   {
@@ -11854,11 +11868,13 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "putAgentWorkspaceMcpTools",
     tag: "Agents",
     summary: "Block tools of a workspace MCP server for the agent",
-    description:
-      "`tool_choices` names the tools of the server the agent may not call afterwards, each as `block`; every other tool follows the workspace's rules. An agent narrows those rules only: `allow` is refused with 400 `agent_cannot_allow`, so a tool the workspace blocks stays blocked. Every name must be one of the server's tools last read (400 `tool_unknown`); a server not in the workspace answers 404. It makes no new settings version: a session that starts after the save leaves the tools out, and a running session's next call of one is refused (`tool_not_allowed`). Writes a `set_agent_workspace_mcp_tools` receipt with the blocked names before and after; `receipt_id` is null when nothing changed. Agent managers with a web session only; API keys are refused.",
+    description: `\`tool_choices\` names the tools of the server the agent may not call afterwards, each as \`block\`; every other tool the server lists follows the workspace's rules. An agent narrows those rules only: \`allow\` is refused with 400 \`agent_cannot_allow\`, so a tool the workspace blocks stays blocked. Every name must be one of the server's tools last read (400 \`tool_unknown\`), and a block of a tool the server no longer lists stays; a server not in the workspace answers 404. ${savedSince("expected_tool_choices")} It makes no new settings version: a session that starts after the save leaves the tools out, and a running session's next call of one is refused (\`tool_not_allowed\`). Writes a \`set_agent_workspace_mcp_tools\` receipt with the blocked names before and after; \`receipt_id\` is null when nothing changed. Agent managers with a web session only; API keys are refused.`,
     auth: "session",
     body: "PutAgentWorkspaceMcpToolsRequest",
-    requestExample: { tool_choices: { search_issues: "block" } },
+    requestExample: {
+      tool_choices: { search_issues: "block" },
+      expected_tool_choices: {},
+    },
     success: {
       status: 200,
       schema: "PutAgentWorkspaceMcpToolsResponse",
@@ -11868,7 +11884,8 @@ export const API_ROUTE_DECLARATIONS = [
         receipt_id: EXAMPLE_RECEIPT_ID,
       },
     },
-    errors: [400, 401, 403, 404, 413, 503],
+    errors: [400, 401, 403, 404, 412, 413, 503],
+    errorCodes: { 412: ["VERSION_MISMATCH"] },
     idempotent: false,
   },
   {

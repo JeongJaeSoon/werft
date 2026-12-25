@@ -193,11 +193,11 @@ describe("a repository's address in a receipt", () => {
     ["https://git.example.com?a=b", "https://git.example.com"],
     ["http://someone@[fd00::1]:8080/a", "http://[fd00::1]:8080/a"],
     ["git@git.example.com:acme/app.git", "git.example.com:acme/app.git"],
-    // Cut at the `?`, this would leave part of the password as a port.
+    // Cut at the `?`, what is left names no port.
     ["https://someone:wo?rd@git.example.com/a", null],
   ] as const;
 
-  test.each(CASES)("is written without its credential: %s", (url, kept) => {
+  test.each(CASES)("is written with its path alone: %s", (url, kept) => {
     expect(repositoryAddressInReceipt(url)).toBe(kept);
   });
 

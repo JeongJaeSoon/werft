@@ -1069,11 +1069,74 @@ describe("서버가 받는 인증 방식", () => {
     expect(
       await screen.findByText("tracker의 연결 단위를 바꿨습니다."),
     ).toBeDefined();
+    const body = {
+      connection_layers: ["agent", "user"],
+      expected_connection_layers: ["workspace", "agent", "user"],
+    };
     expect(writes(api.calls).map((call) => call.body)).toEqual([
-      { connection_layers: ["agent", "user"] },
-      { connection_layers: ["agent", "user"], acknowledge_disconnects: true },
+      body,
+      { ...body, acknowledge_disconnects: true },
     ]);
   });
+
+  test.each([
+    {
+      route: "accepted-auth-kinds",
+      button: "tracker이(가) 받는 방식 변경",
+      box: "OAuth",
+      now: { accepted_auth_kinds: ["bearer" as const] },
+      expected: "expected_accepted_auth_kinds",
+      seen: ["bearer", "oauth"],
+      left: ["true", "false"],
+    },
+    {
+      route: "connection-layers",
+      button: "tracker의 연결 단위 변경",
+      box: "워크스페이스",
+      now: { connection_layers: ["workspace" as const, "agent" as const] },
+      expected: "expected_connection_layers",
+      seen: ["workspace", "agent", "user"],
+      left: ["true", "true", "false"],
+    },
+  ])(
+    "$route: a save over what someone else saved says so and the boxes show what is saved now",
+    async ({ route, button, box, now, expected, seen, left }) => {
+      const open: WorkspaceMcpServer = {
+        ...tokenAndOauth(),
+        connection_layers: ["workspace", "agent", "user"],
+      };
+      let current = open;
+      const { api } = renderAt(PAGE, {
+        ...routes([]),
+        [`GET ${LIST}`]: () => json(200, { items: [current] }),
+        [`PUT ${LIST}/${TRACKER}/${route}`]: () =>
+          apiError(412, "VERSION_MISMATCH", "changed since"),
+      });
+      const user = await setupUser();
+      await user.click(
+        within(await pageOf("tracker")).getByRole("button", { name: button }),
+      );
+      const dialog = await screen.findByRole("dialog");
+      await user.click(within(dialog).getByRole("checkbox", { name: box }));
+      current = { ...open, ...now };
+      await user.click(within(dialog).getByRole("button", { name: "저장" }));
+      expect(
+        await within(dialog).findByText(
+          "그사이 다른 사람이 이 설정을 바꿔서 저장하지 않았습니다. 저장된 값을 다시 읽었으니 확인한 뒤 고치세요.",
+        ),
+      ).toBeDefined();
+      await waitFor(() =>
+        expect(
+          within(dialog)
+            .getAllByRole("checkbox")
+            .map((one) => one.getAttribute("aria-checked")),
+        ).toEqual(left),
+      );
+      expect(writes(api.calls).map((call) => call.body)).toEqual([
+        expect.objectContaining({ [expected]: seen }),
+      ]);
+    },
+  );
 
   test("a server with the workspace level off offers the workspace no token and no sign-in", async () => {
     renderAt(
@@ -1210,9 +1273,13 @@ describe("서버가 받는 인증 방식", () => {
     expect(
       await screen.findByText("tracker이(가) 받는 방식을 바꿨습니다."),
     ).toBeDefined();
+    const body = {
+      accepted_auth_kinds: ["bearer"],
+      expected_accepted_auth_kinds: ["bearer", "oauth"],
+    };
     expect(writes(api.calls).map((call) => call.body)).toEqual([
-      { accepted_auth_kinds: ["bearer"] },
-      { accepted_auth_kinds: ["bearer"], acknowledge_disconnects: true },
+      body,
+      { ...body, acknowledge_disconnects: true },
     ]);
     await waitFor(() => expect(document.activeElement === opener).toBe(true));
   });
@@ -1243,9 +1310,10 @@ describe("서버가 받는 인증 방식", () => {
     await user.click(token);
     await user.click(within(dialog).getByRole("button", { name: "저장" }));
     await within(dialog).findByRole("button", { name: "끊고 저장" });
+    const read = { expected_accepted_auth_kinds: ["bearer", "oauth"] };
     expect(writes(api.calls).map((call) => call.body)).toEqual([
-      { accepted_auth_kinds: ["bearer"] },
-      { accepted_auth_kinds: ["oauth"] },
+      { accepted_auth_kinds: ["bearer"], ...read },
+      { accepted_auth_kinds: ["oauth"], ...read },
     ]);
   });
 });

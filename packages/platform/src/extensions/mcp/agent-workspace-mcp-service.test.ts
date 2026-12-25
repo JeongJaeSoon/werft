@@ -142,6 +142,7 @@ describe("the agent workspace MCP service", () => {
       await refusal(
         service.putTools(owner("web"), AGENT, SERVER, {
           tool_choices: { search_issues: "block", close_issue: "allow" },
+          expected_tool_choices: {},
         }),
       ),
     ).toBe("BAD_REQUEST:agent_cannot_allow:tool_choices.close_issue");
@@ -150,6 +151,7 @@ describe("the agent workspace MCP service", () => {
       await refusal(
         service.putTools(owner("api"), AGENT, SERVER, {
           tool_choices: { close_issue: "block" },
+          expected_tool_choices: {},
         }),
       ),
     ).toBe("FORBIDDEN:web_session_required:");
@@ -158,6 +160,7 @@ describe("the agent workspace MCP service", () => {
       await refusal(
         service.putTools(owner("web"), AGENT, SERVER.toUpperCase(), {
           tool_choices: { search_issues: "block", close_issue: "block" },
+          expected_tool_choices: { search_issues: "block" },
         }),
       ),
     ).toBe("saved");
@@ -167,6 +170,7 @@ describe("the agent workspace MCP service", () => {
         agentId: AGENT,
         serverId: SERVER,
         blocked: ["close_issue", "search_issues"],
+        expectedBlocked: ["search_issues"],
         userId: USER,
       }),
     ]);
@@ -178,6 +182,7 @@ describe("the agent workspace MCP service", () => {
         { outcome: "tool_unknown", tool: "gone" },
         "BAD_REQUEST:tool_unknown:tool_choices.gone",
       ],
+      [{ outcome: "stale" }, "VERSION_MISMATCH::"],
       [{ outcome: "server_unknown" }, "NOT_FOUND::"],
       [{ outcome: "not_found" }, "NOT_FOUND::"],
       [{ outcome: "actor_inactive" }, "FORBIDDEN::"],
@@ -192,6 +197,7 @@ describe("the agent workspace MCP service", () => {
         await refusal(
           service.putTools(owner("web"), AGENT, SERVER, {
             tool_choices: { gone: "block" },
+            expected_tool_choices: {},
           }),
         ),
       ).toBe(expected);
@@ -298,6 +304,7 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
         await seen(
           service.putTools(owner("web"), AGENT, SERVER, {
             tool_choices: { gone: "block" },
+            expected_tool_choices: {},
           }),
         ),
       ).toEqual(expected);

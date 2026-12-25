@@ -70,6 +70,33 @@ export function workspaceMcpAcceptedAuthKinds(
   return (stored ?? [authKind]).filter(isConnectionAuthKind);
 }
 
+/**
+ * What a save of tool words makes of the ones stored. A client is shown the
+ * words of listed tools only, so `stale` asks of those and of the ones it
+ * says it read, and a stored word for a tool no longer listed is kept.
+ */
+export function savedToolWords(input: {
+  listed: ReadonlySet<string>;
+  stored: Readonly<Record<string, string>>;
+  expected: Readonly<Record<string, string>>;
+  next: Readonly<Record<string, string>>;
+}): { stale: boolean; words: Record<string, string> } {
+  const { listed, stored, expected, next } = input;
+  const wordOf = (words: Readonly<Record<string, string>>, name: string) =>
+    Object.hasOwn(words, name) ? words[name] : undefined;
+  return {
+    stale: [...listed, ...Object.keys(expected)].some(
+      (name) => wordOf(stored, name) !== wordOf(expected, name),
+    ),
+    words: Object.fromEntries(
+      [
+        ...Object.entries(stored).filter(([name]) => !listed.has(name)),
+        ...Object.entries(next),
+      ].sort(([a], [b]) => (a < b ? -1 : 1)),
+    ),
+  };
+}
+
 export type WorkspaceMcpNetwork = "public" | "private";
 /** What a server URL's name resolved to, judged as a model endpoint is. */
 export type WorkspaceMcpServerNetwork =
@@ -355,8 +382,10 @@ export interface WorkspaceMcpServerStore {
     | { outcome: "not_found" | "actor_inactive" | "stale" }
   >;
   /**
-   * Replaces the server's default and every admin word, with a receipt of
-   * both before and after; `receiptId` is null when nothing changed.
+   * Replaces the server's default and every admin word for a listed tool,
+   * with a receipt of both before and after; `receiptId` is null when nothing
+   * changed. `expected` is what the caller last read: `stale`, and nothing
+   * changed, when they are others by now.
    */
   setToolRules(
     input: ManagerCheck & {
@@ -364,6 +393,10 @@ export interface WorkspaceMcpServerStore {
       serverId: string;
       toolDefault: "allow_all" | "read_only";
       choices: Record<string, "allow" | "block">;
+      expected: {
+        toolDefault: "allow_all" | "read_only";
+        choices: Record<string, "allow" | "block">;
+      };
     },
   ): Promise<
     | {
@@ -372,7 +405,7 @@ export interface WorkspaceMcpServerStore {
         receiptId: string | null;
       }
     | { outcome: "tool_unknown"; tool: string }
-    | { outcome: "not_found" | "actor_inactive" }
+    | { outcome: "not_found" | "actor_inactive" | "stale" }
   >;
   /**
    * Sets whether an agent created from now on starts with the server on,
@@ -404,6 +437,9 @@ export interface WorkspaceMcpServerStore {
    *
    * `layers` sets whose connections it takes the same way: those of a layer
    * turned off go, once acknowledged. Either left out stays as it is.
+   *
+   * `expectedAccepted` and `expectedLayers` are what the caller last read:
+   * `stale`, and nothing changed, when they are others by now.
    */
   setAcceptedAuthKinds(
     input: ManagerCheck & {
@@ -411,6 +447,8 @@ export interface WorkspaceMcpServerStore {
       serverId: string;
       accepted?: readonly WorkspaceMcpConnectionAuthKind[];
       layers?: readonly WorkspaceMcpConnectionLayer[];
+      expectedAccepted?: readonly WorkspaceMcpConnectionAuthKind[];
+      expectedLayers?: readonly WorkspaceMcpConnectionLayer[];
       oauth: WorkspaceMcpOAuthPin | null;
       acknowledgeDisconnects: boolean;
     },
@@ -428,6 +466,7 @@ export interface WorkspaceMcpServerStore {
         outcome:
           | "not_found"
           | "actor_inactive"
+          | "stale"
           | "unsupported_kind"
           | "oauth_unknown";
       }
