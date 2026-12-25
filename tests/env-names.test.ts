@@ -348,6 +348,7 @@ const SEEN = [
   "OTEL_TRACES_EXPORTER",
   "OTEL_TRACES_SAMPLER",
   "OTEL_TRACES_SAMPLER_ARG",
+  "PACKAGES_MIN_RELEASE_AGE_DAYS",
   "PATH",
   "PLATFORM_SECRET_KEY",
   "PLATFORM_SECRET_KEY_FILE",
@@ -380,6 +381,7 @@ const SEEN = [
   "SLACK_ROLE_MAX_CONSECUTIVE_FAILURES",
   "SLACK_ROLE_PASS_TIMEOUT_SEC",
   "TOKEN",
+  "TRACE_CONTENT_MODE",
   "TRACE_FENCED_GRACE_SEC",
   "TRACE_INGEST_PORT",
   "TRACE_INGEST_URL",
@@ -576,6 +578,9 @@ const NOT_NAMES_PASSED: Readonly<
     docker: 1,
     installedDescriptors: 1,
   },
+  "apps/control-host/src/wiring/installation-config-carry.ts": {
+    createPostgresInstallationConfigStore: 1,
+  },
   "apps/worker/src/config.ts": { egressCredentialUrl: 1, name: 1 },
   "apps/worker/src/conversation/config.ts": { name: 1 },
   "apps/worker/src/workspace.ts": { extra: 1, transport: 1 },
@@ -624,6 +629,22 @@ describe("environment variable names", () => {
       if (Object.keys(identifiers).length > 0) passing[path] = identifiers;
     });
     expect(passing).toEqual(NOT_NAMES_PASSED);
+  }, 60_000);
+
+  test("the package age is read only where migrate carries it from", () => {
+    const files = Bun.spawnSync(["git", "ls-files", "apps", "packages"], {
+      cwd: root,
+    })
+      .stdout.toString()
+      .split("\n")
+      .filter(isServiceFile);
+    expect(
+      files.filter((path) =>
+        namesRead(readFileSync(join(root, path), "utf8"), path).has(
+          "PACKAGES_MIN_RELEASE_AGE_DAYS",
+        ),
+      ),
+    ).toEqual([CARRIED_TABLE]);
   }, 60_000);
 
   test("each read form gives its name", () => {
