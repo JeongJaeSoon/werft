@@ -13,7 +13,13 @@ import {
   users,
 } from "@werft-ai/db";
 import { fixtureEgressEntry } from "@werft-ai/db/testing/egress-entry";
-import { acting, joinTeam, newTeam, person } from "@werft-ai/db/testing/people";
+import {
+  acting,
+  idOf,
+  joinTeam,
+  newTeam,
+  person,
+} from "@werft-ai/db/testing/people";
 import {
   makeFixtureRelease,
   SESSION_PIN_SQL_COLUMNS,
@@ -1087,11 +1093,15 @@ describe("reading requests", () => {
 });
 
 describe("when the agent goes to another managing team", () => {
-  /** Hands a1 to a new team of one; answers its member. */
-  const handOver = async () => {
+  const teamOfOne = async () => {
     const newcomer = await person(db, ws.a, "member");
     const teamId = await newTeam(db, admin());
     await joinTeam(db, admin(), teamId, newcomer);
+    return { newcomer, teamId };
+  };
+  /** Hands a1 to a new team of one; answers its member. */
+  const handOver = async () => {
+    const { newcomer, teamId } = await teamOfOne();
     const moved = await createPostgresManagingTeamStore(db).set({
       actor: acting(admin()),
       receiptId: crypto.randomUUID(),
@@ -1101,6 +1111,14 @@ describe("when the agent goes to another managing team", () => {
     });
     expect(moved.outcome).toBe("set");
     return newcomer;
+  };
+  /** a1 is refused api.example.com:443 in its present team's time. */
+  const refusedNow = async () => {
+    await refused(ws.a, a1Release, [["api.example.com", 443, 7]]);
+    await pool.query(
+      "UPDATE egress_denials SET created_at = clock_timestamp() WHERE created_at = $1",
+      [at(7)],
+    );
   };
   const listOfA1 = async (who: Caller) =>
     (await requests.listOfAgent(who, agentsOf.a1, { limit: 50 })).items;
@@ -1180,11 +1198,7 @@ describe("when the agent goes to another managing team", () => {
       reason: "not_denied",
     });
 
-    await refused(ws.a, a1Release, [["api.example.com", 443, 7]]);
-    await pool.query(
-      "UPDATE egress_denials SET created_at = clock_timestamp() WHERE created_at = $1",
-      [at(7)],
-    );
+    await refusedNow();
     const made = await ask(newcomer, agentsOf.a1);
     expect(made.request.agents.map((a) => a.recorded_denied_turns)).toEqual([
       1,
@@ -1201,6 +1215,92 @@ describe("when the agent goes to another managing team", () => {
       before.request.id,
     );
   });
+
+  test.each([
+    ["alone", false],
+    ["with another agent", true],
+  ])(
+    "[보안] a request still open from before the present team (asked %s) is not its own: it asks for the address anew",
+    async (_, shared) => {
+      const old = await requests.create(agentAdmin(), agentsOf.a1, {
+        host: "api.example.com",
+        port: 443,
+        note: "a former note",
+      });
+      if (shared) await ask(admin(), agentsOf.a2);
+      const other = await ask(
+        agentAdmin(),
+        agentsOf.a1,
+        "docs.example.com",
+        8443,
+      );
+      const { newcomer, teamId } = await teamOfOne();
+      // The row alone, as a change that cancels nothing leaves it.
+      await pool.query(
+        "UPDATE agents SET managing_team_id = $1 WHERE id = $2",
+        [teamId, agentsOf.a1],
+      );
+      await refusedNow();
+      expect(await listOfA1(newcomer)).toEqual([]);
+
+      const made = await ask(newcomer, agentsOf.a1);
+      expect(made).toMatchObject({
+        outcome: shared ? "joined" : "created",
+        request: {
+          state: "open",
+          agents: [
+            {
+              requested_by: { user_id: idOf(newcomer) },
+              recorded_denied_turns: 1,
+            },
+          ],
+        },
+      });
+      expect(made.request.agents).toHaveLength(1);
+      expect(await listOfA1(newcomer)).toEqual([made.request]);
+      for (const told of ["a former note", people.agentAdmin]) {
+        expect(JSON.stringify(made)).not.toContain(told);
+      }
+      expect((await ask(newcomer, agentsOf.a1)).outcome).toBe(
+        "already_requested",
+      );
+
+      // The former ask is an admin's to read, closed; the other agent's
+      // stands, and so does one for an address not asked for again.
+      const open = await requests.list(admin(), { state: "open", limit: 50 });
+      expect(
+        new Map(
+          open.items.map((one) => [one.id, one.agents.map((a) => a.agent_id)]),
+        ),
+      ).toEqual(
+        new Map([
+          [
+            made.request.id,
+            shared ? [agentsOf.a2, agentsOf.a1] : [agentsOf.a1],
+          ],
+          [other.request.id, [agentsOf.a1]],
+        ]),
+      );
+      const closed = await requests.list(admin(), {
+        state: "closed",
+        limit: 50,
+      });
+      expect(closed.items).toMatchObject([
+        {
+          state: "cancelled",
+          decided_by: null,
+          agents: [{ agent_id: agentsOf.a1, note: "a former note" }],
+        },
+      ]);
+      if (!shared) expect(closed.items[0]?.id).toBe(old.request.id);
+      expect(
+        (await receipts("request_egress_destination")).at(-1),
+      ).toMatchObject({
+        request_id: made.request.id,
+        cancelled_request_id: closed.items[0]?.id,
+      });
+    },
+  );
 
   test("[보안] the store refuses an ask by someone who manages the agent no more", async () => {
     await handOver();

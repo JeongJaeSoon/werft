@@ -15,6 +15,7 @@ import {
   agents,
   agentUsage,
   apiKeys,
+  conversations,
   memberTeamMembers,
   memberTeams,
   providerUsage,
@@ -364,7 +365,7 @@ describe("a session shared with the team, as its agent changes teams", () => {
     expect(await w.pricedTo(row)).toEqual(BY_B_NOW);
   });
 
-  test("the agents list tells each team what was spent in its time, also in sessions it may not see", async () => {
+  test("the agents list tells each team what was spent in its time, also in sessions it may not see, save those of a private channel", async () => {
     const w = await world();
     await w.moveTo("a");
     const [shared, own] = [await w.session(), await w.session()];
@@ -374,12 +375,29 @@ describe("a session shared with the team, as its agent changes teams", () => {
     await w.moveTo("b");
     await Bun.sleep(2);
     const after = await w.session();
+    // Asked for in a private channel none of these readers is in.
+    const channel = await w.session();
+    const conversationId = randomUUID();
     await client.exec("SET session_replication_role = replica");
+    // No binding calls it public, so it is held private.
+    await db.insert(conversations).values({
+      id: conversationId,
+      workspaceId: w.ws,
+      agentId: w.agentId,
+      kind: "channel",
+      teamId: "T0ACME",
+      channelId: "C0PRIV",
+    });
+    await db
+      .update(sessions)
+      .set({ parentConversationId: conversationId })
+      .where(eq(sessions.id, channel.id));
     for (const [row, recordedAt, costUsd] of [
       [shared, before, 1],
       [shared, new Date(), 2],
       [own, new Date(), 4],
       [after, new Date(), 8],
+      [channel, new Date(), 16],
     ] as const) {
       await db.insert(providerUsage).values({
         exchangeId: randomUUID(),

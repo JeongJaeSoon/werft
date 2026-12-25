@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
+import type { EgressDestinationId } from "@werft-ai/contracts";
 import {
   type Caller,
   createApiKeyService,
@@ -24,9 +25,13 @@ import * as schema from "./schema.ts";
 import {
   apiConnections,
   apiKeys,
+  egressAllowRequestAgents,
+  egressAllowRequests,
+  egressBundleEntries,
   pendingRequests,
   routines,
 } from "./schema.ts";
+import { createPostgresEgressAllowRequestStore } from "./sessions/egress-allow-requests.ts";
 import {
   answerAs,
   askingSession,
@@ -280,6 +285,71 @@ integration("a change of managing team beside another write", () => {
       await overlapping((tx) => turnOn(early, earlyId, tx), change(early)),
     ).toEqual(["on", "set"]);
     expect(await routinesOf(early)).toEqual(["paused managing_team_changed"]);
+  }, 60_000);
+
+  test("[보안] an address request allowed as the team changes is closed already, or stands as the admin's own decision", async () => {
+    const asked = async (w: World) => {
+      const request = {
+        id: randomUUID(),
+        workspaceId: w.workspaceId,
+        host: "api.example.com",
+        port: 443,
+      };
+      await db
+        .insert(egressAllowRequests)
+        .values({ ...request, state: "open" as const });
+      await db.insert(egressAllowRequestAgents).values({
+        requestId: request.id,
+        workspaceId: w.workspaceId,
+        agentId: w.agentId,
+        requestedByUserId: idOf(w.former),
+        firstDeniedAt: new Date(),
+        lastDeniedAt: new Date(),
+        recordedDeniedTurns: 1,
+      });
+      return { id: request.id, by: await person(db, w.workspaceId, "admin") };
+    };
+    const allow = async (
+      w: World,
+      { id, by }: Awaited<ReturnType<typeof asked>>,
+      on: Database = db,
+    ) =>
+      (
+        await createPostgresEgressAllowRequestStore(on).allow({
+          principal: by,
+          actorUserId: idOf(by),
+          workspaceId: w.workspaceId,
+          id,
+          scope: "agent",
+          network: "public",
+          methods: null,
+          newId: () => randomUUID() as EgressDestinationId,
+        })
+      ).outcome;
+    const left = async (w: World, id: string) => {
+      const [request] = await db
+        .select({ state: egressAllowRequests.state })
+        .from(egressAllowRequests)
+        .where(eq(egressAllowRequests.id, id));
+      const opened = await db.$count(
+        egressBundleEntries,
+        eq(egressBundleEntries.workspaceId, w.workspaceId),
+      );
+      return [request?.state, opened];
+    };
+    const late = await world();
+    const lateAsk = await asked(late);
+    expect(await overlapping(change(late), () => allow(late, lateAsk))).toEqual(
+      ["set", "closed"],
+    );
+    expect(await left(late, lateAsk.id)).toEqual(["cancelled", 0]);
+
+    const early = await world();
+    const earlyAsk = await asked(early);
+    expect(
+      await overlapping((tx) => allow(early, earlyAsk, tx), change(early)),
+    ).toEqual(["allowed", "set"]);
+    expect(await left(early, earlyAsk.id)).toEqual(["allowed", 1]);
   }, 60_000);
 
   test("an answer given as the team changes is told the request was cancelled, or stands", async () => {

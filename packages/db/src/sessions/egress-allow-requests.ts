@@ -284,7 +284,7 @@ const lockedOpen = async (
       .for("update")
   )[0] ?? null;
 
-const openAsksOf = (db: Database, agentId: string) =>
+const openAsksOf = (db: Database, agentId: string, which?: SQL) =>
   db
     .select({
       id: egressAllowRequests.id,
@@ -302,6 +302,7 @@ const openAsksOf = (db: Database, agentId: string) =>
       and(
         eq(egressAllowRequestAgents.agentId, agentId),
         eq(egressAllowRequests.state, "open"),
+        which,
       ),
     )
     .$dynamic();
@@ -319,16 +320,18 @@ export type CancelledAddressRequest = {
 };
 
 /**
- * Cancels what the agent asked for, as its managing team changes; the caller
- * holds the agent's row, so none is asked meanwhile. A request other agents
- * asked too stays open for them: this agent's ask goes to a cancelled one of
- * its own. One allowed or returned before this gets its lock stands.
+ * Cancels what the agent asked for (`which` narrows it), as its managing team
+ * changes; the caller holds the agent's row, so none is asked meanwhile. A
+ * request other agents asked too stays open for them: this agent's ask goes to
+ * a cancelled one of its own. One allowed or returned before this gets its
+ * lock stands. `userId` is who changed the team, null when not known.
  */
 export async function cancelAddressRequests(
   tx: Database,
-  by: { workspaceId: string; agentId: string; userId: string },
+  by: { workspaceId: string; agentId: string; userId: string | null },
+  which?: SQL,
 ): Promise<CancelledAddressRequest[]> {
-  const asks = await openAsksOf(tx, by.agentId)
+  const asks = await openAsksOf(tx, by.agentId, which)
     .orderBy(asc(egressAllowRequests.id))
     .for("update", { of: egressAllowRequests });
   const askers = await agentIdsOf(
@@ -433,6 +436,17 @@ export function createPostgresEgressAllowRequestStore(
         });
         const line = refusals?.items[0];
         if (line === undefined) return { outcome: "not_denied" as const };
+        // An ask from before the present team came is not its own. It is
+        // cancelled here, should the change of team not have done so.
+        const [stale] = await cancelAddressRequests(
+          tx,
+          { workspaceId: ws, agentId, userId: null },
+          and(
+            eq(egressAllowRequests.host, input.host),
+            eq(egressAllowRequests.port, input.port),
+            sql`${egressAllowRequestAgents.createdAt} < ${presentTeamSince(sql`${agentId}::uuid`)}`,
+          ),
+        );
         // A request opened by another transaction is waited on and joined;
         // one closed under us leaves room for a new one.
         let open: { id: string } | null = null;
@@ -490,6 +504,7 @@ export function createPostgresEgressAllowRequestStore(
             first_denied_at: line.first_denied_at,
             last_denied_at: line.last_denied_at,
             recorded_denied_turns: line.denied_turns,
+            ...(stale && { cancelled_request_id: stale.id }),
           },
         });
         return {

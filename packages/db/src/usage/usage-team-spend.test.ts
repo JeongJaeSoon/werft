@@ -260,7 +260,7 @@ beforeAll(async () => {
     reviewState: "auto",
     createdAt: day("12"),
   });
-  // Three calls of the judge, one of which no call row tells.
+  // Four calls of the judge, one in each time and one that no call row tells.
   await db.insert(achievementJudgments).values({
     id: judgmentId,
     workspaceId: ws,
@@ -268,16 +268,17 @@ beforeAll(async () => {
     sessionId: ids.first,
     trigger: "evidence",
     status: "succeeded",
-    calls: 3,
+    calls: 4,
     estimatedCalls: 1,
-    costUsd: 0.7,
+    costUsd: 1.5,
     nextAttemptAt: day("06"),
-    finishedAt: day("11"),
+    finishedAt: day("15"),
   });
   await db.insert(achievementJudgmentUsage).values(
     [
       { at: day("06"), costUsd: 0.1 },
       { at: day("11"), costUsd: 0.2 },
+      { at: day("15"), costUsd: 0.8 },
     ].map(({ at, costUsd }) => ({
       exchangeId: randomUUID(),
       judgmentId,
@@ -511,8 +512,8 @@ test("each team reads its own part of the agent's results, and of what judging t
     {
       cost: 83,
       achieved: 1,
-      judged: 0.5,
-      calls: 2,
+      judged: 1.3,
+      calls: 3,
       estimated: 1,
       recent: [19],
     },
@@ -527,8 +528,8 @@ test("each team reads its own part of the agent's results, and of what judging t
     {
       cost: 255,
       achieved: 1,
-      judged: 0.7,
-      calls: 3,
+      judged: 1.5,
+      calls: 4,
       estimated: 1,
       recent: [31],
     },
