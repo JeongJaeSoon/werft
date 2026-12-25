@@ -190,6 +190,23 @@ describe("a branch a pull request may be opened from", () => {
 });
 
 describe("a pull request that is open already", () => {
+  test("is not the session's for a commit it pushed there: it merges and closes nothing", async () => {
+    const world = pullRequestWorld();
+    // Someone else's, whose branch now ends at the session's commit.
+    world.add({ number: 7 });
+    expect(world.pulls.get(7)?.headSha).toBe(PUSHED);
+    for (const write of [
+      merge(world),
+      update(world, { state: "closed" }),
+      update(world, { title: "Mine" }),
+      comment(world, { body: "Mine" }),
+    ]) {
+      expect((await refusalOf(write)).details.refusal).toBe("no_pull_request");
+    }
+    expect(world.calls).toEqual([]);
+    expect(world.pulls.get(7)?.state).toBe("open");
+  });
+
   test("is taken over: its text stays and its tail names this commit", async () => {
     const world = pullRequestWorld();
     const old = TAIL.replace("aaaaaaa", "bbbbbbb").replace(

@@ -130,6 +130,7 @@ Inside a session, the agent uses GitHub with two commands and the nine tools of 
 
 - `git push` and `gh api` run in the shell (Bash). An agent that cannot use Bash cannot push, so it cannot open a pull request, and it cannot read CI results.
 - A pull request opens only from a branch the session has pushed, and only while the branch still ends at the commit the session pushed. If someone else, or another session, has pushed to it since, the call is refused with `head_moved`. The same holds for taking over a pull request that is already open.
+- A branch or pull request that another person or another session made is changed only when a person named it in that conversation and asked for the change. Without that, the agent pushes to a new branch. Protect a branch that nobody may change with [GitHub's rules](#default-branch-protection).
 - A merge takes the pull request's number and the commit that was checked. It does not happen if more commits came in since, if the target branch changed, or if the pull request is stacked on another. GitHub decides whether the pull request can be merged, and its reason is passed on when it cannot.
 
 <a id="approved-tool-calls" />
