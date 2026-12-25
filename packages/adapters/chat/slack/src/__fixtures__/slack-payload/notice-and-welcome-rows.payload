@@ -173,7 +173,7 @@
       "releaseUnreadable": "The agent couldn't start because this version can't read its current settings. Upgrade to a newer version, or have an agent admin use other settings from the change history in the web console",
       "replyUndelivered": "{people} Your message couldn't be delivered. Please send it again.",
       "repositoryRequired": "The agent couldn't start because it has no repository it can use (none was chosen, it was removed from the catalog, or the workspace ceiling does not allow it) or its GitHub settings can't be read. An agent admin needs to check the GitHub settings in the web console and, if a repository is needed, choose one and save",
-      "requestsCancelledTeamChanged": "The agent's managing team changed, so the request waiting for an answer was cancelled. If you still need it, please ask again.",
+      "requestsCancelledTeamChanged": "The agent's responsible team changed, so the request waiting for an answer was cancelled. If you still need it, please ask again.",
       "restrictedByAdmin": "A workspace admin restricted your permission to do this. Contact an admin if you need it",
       "rolloutLowered": "This agent is turned off right now, so your request could not be handled.",
       "routeConnect": "To hand this to the task, link your Slack account in the web console.",

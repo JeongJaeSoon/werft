@@ -20,7 +20,7 @@ export const inputWaitsEn: Record<keyof typeof inputWaitsKo, string> = {
   "session.event.inputWaitHeld":
     "The request expired and the work is paused. Answering the card carries it on; sending a message or resuming without answering counts the request as declined.",
   "session.event.inputWaitTeamChanged":
-    "The agent's managing team changed, so the request waiting for an answer was cancelled. If you still need it, please ask again.",
+    "The agent's responsible team changed, so the request waiting for an answer was cancelled. If you still need it, please ask again.",
   "session.event.inputWaitEnded":
     "Nobody answered the request before it expired, so the work stopped. Send a message to carry it on.",
 };

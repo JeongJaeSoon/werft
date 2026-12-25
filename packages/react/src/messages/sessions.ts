@@ -691,7 +691,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.pending.closedAgentDeleted":
     "Cancelled because the agent was deleted",
   "session.pending.closedTeamChanged":
-    "Cancelled because the agent's managing team changed",
+    "Cancelled because the agent's responsible team changed",
   "session.pending.parked":
     "Paused while waiting for an answer. With no answer by {at}, it counts as declined; the task stays open, and {continue}",
   "session.pending.parkExpired":

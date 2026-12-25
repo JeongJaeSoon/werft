@@ -1136,7 +1136,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     noApproverChannel:
       "No one in this channel can approve this request, so it was not carried out. Ask an agent admin to join this channel and connect their Slack account.",
     requestsCancelledTeamChanged:
-      "The agent's managing team changed, so the request waiting for an answer was cancelled. If you still need it, please ask again.",
+      "The agent's responsible team changed, so the request waiting for an answer was cancelled. If you still need it, please ask again.",
     approvalWaitParked:
       "This task paused while waiting for approval. It continues once the request is answered in its session on the web. With no answer by {time}, it stays paused and waiting: an answer still carries it on, and {continue}",
     approvalWaitReminder:
