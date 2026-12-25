@@ -139,7 +139,6 @@ describe("agent waits", () => {
           kind: "pr_checks",
           repositoryId: "acme/api",
           pullRequestNumber: 412,
-          push: null,
         },
         baseline: { last_review: 7 },
         note: "fix what the checks say",
@@ -715,6 +714,21 @@ describe("agent waits", () => {
           armedTurnSequence: null,
           armedTurnId: world.armedTurnId,
         }),
+      ],
+      [
+        "agent_waits_commit_check",
+        "a commit that is not a whole id",
+        () => ({ commitSha: "a".repeat(39) }),
+      ],
+      [
+        "agent_waits_commit_check",
+        "a commit on a wait for something else than checks",
+        () => ({ targetKind: "pr_merged", commitSha: "a".repeat(40) }),
+      ],
+      [
+        "agent_waits_target_check",
+        "no pull request yet, and no commit",
+        () => ({ pullRequestNumber: 0 }),
       ],
       [
         "agent_waits_target_check",

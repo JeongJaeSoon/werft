@@ -100,7 +100,7 @@ export const watchedWaitsKo = {
   "waits.off": "끄기",
   "waits.off.title": "이 일을 더 지켜보지 않을까요?",
   "waits.off.body":
-    "에이전트가 이 일을 더 기다리지 않습니다.스레드에서 다시 부탁하면 새로 걸 수 있습니다.",
+    "에이전트가 이 일을 더 기다리지 않습니다. 스레드에서 다시 부탁하면 새로 걸 수 있습니다.",
   "waits.off.done": "기다리기를 껐습니다.",
   "waits.off.alreadyEnded": "이미 끝난 기다리기입니다.",
   "waits.wentOn.newPr": "새 PR",
@@ -216,7 +216,7 @@ export const watchedWaitsEn: Record<keyof typeof watchedWaitsKo, string> = {
   "waits.off": "Turn off",
   "waits.off.title": "Stop watching this?",
   "waits.off.body":
-    "The agent stops waiting for this.Ask again in the thread to set a new one.",
+    "The agent stops waiting for this. Ask again in the thread to set a new one.",
   "waits.off.done": "Turned off the wait.",
   "waits.off.alreadyEnded": "That wait had already ended.",
   "waits.wentOn.newPr": "New PR",
