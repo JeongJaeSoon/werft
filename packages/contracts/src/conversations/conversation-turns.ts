@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { auditAuthorKindSchema } from "../access-control/authorization.ts";
 import {
   CONVERSATION_CALL_REFUSED_BY_VALUES,
   INITIATOR_VALUES,
@@ -313,6 +314,10 @@ const auditedBodyStateSchema = z.enum([
   "hidden",
   "no_access",
 ]);
+const slackAuthorKindSchema = auditAuthorKindSchema.nullable().optional().meta({
+  description:
+    "Who wrote the text in Slack: a member of the company, a `guest`, someone of another organization (`external`), or `unconfirmed` when Slack did not say. Null for a text written in the console and while `body` is null. Absent from a server before the field.",
+});
 
 /**
  * One turn as an audit read shows it: the turn's own read, never withheld,
@@ -323,7 +328,10 @@ export const auditedConversationTurnSchema = readConversationTurnResponseSchema
   .extend({
     messages: z.array(
       readConversationTurnResponseSchema.shape.messages.element
-        .extend({ body_state: auditedBodyStateSchema.nullable() })
+        .extend({
+          body_state: auditedBodyStateSchema.nullable(),
+          author_kind: slackAuthorKindSchema,
+        })
         .strict(),
     ),
     /**
@@ -339,6 +347,7 @@ export const auditedConversationTurnSchema = readConversationTurnResponseSchema
         body: z.string().nullable(),
         /** Null exactly when `body` is there. */
         body_state: auditedBodyStateSchema.nullable(),
+        author_kind: slackAuthorKindSchema,
       })
       .strict()
       .nullable(),

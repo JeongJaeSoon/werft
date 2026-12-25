@@ -52,7 +52,7 @@ curl -sS -X POST "$API/v1/admin/sessions/$SESSION/execution-revocation" \
 
 ### 3. 허용 주소, MCP, 키 끊기
 
-세션이 쓴 연결과 자격을 거둔다. 아래는 모두 사람의 로그인 세션으로 하며 API key로는 하지 못한다. 허용 주소는 workspace owner와 어드민, MCP 서버와 구성원은 어드민, key 폐기는 그 종류의 key를 발급할 수 있는 사람이 한다. 콘솔에서는 왼쪽 메뉴의 **구성원·팀**(`/members`)과 **워크스페이스 설정**(`/settings/workspace`)을 쓰고, 개인 key는 **내 계정**의 **개인 API 키**(`/account`)에서 폐기한다.
+세션이 쓴 연결과 자격을 거둔다. 아래는 모두 사람의 로그인 세션으로 하며 API key로는 하지 못한다. 허용 주소, MCP 서버, 구성원은 워크스페이스 어드민이 다룬다. 개인 key는 만든 사람과 워크스페이스 어드민이, 에이전트 key는 그 에이전트의 관리자와 워크스페이스 어드민이 폐기한다. 콘솔에서는 왼쪽 메뉴의 **구성원·팀**(`/members`)과 **워크스페이스 설정**(`/settings/workspace`)을 쓰고, 개인 key는 **내 계정**의 **개인 API 키**(`/account`)에서 폐기한다.
 
 | 끊을 것 | 콘솔 | 화면이 부르는 경로(참고) | 효과 |
 | --- | --- | --- | --- |
@@ -64,7 +64,7 @@ curl -sS -X POST "$API/v1/admin/sessions/$SESSION/execution-revocation" \
 
 그 설치의 GitHub 접근을 막으려면 GitHub의 App 설치 설정에서 그 설치를 **Suspend**한다. push뿐 아니라 clone과 읽기도 거절된다. 세션, 돌던 턴, 모델 연결, worker 자격은 멈추지 않으므로 1·2단계를 대신하지 못한다. 설정 문서로 연결한 App은 해제한 뒤에도 api가 받아 둔 token을 계속 써서 push와 새 세션의 clone이 실패할 수 있다. api를 다시 시작하거나 token이 만료 10분 전이 되기를 기다린다(1시간짜리 token이면 발급 뒤 약 50분). 같은 App 키를 다시 등록하는 것으로는 풀리지 않는다([GitHub App suspend](/run-server/self-hosting/stop-test-record#app-suspend)).
 
-세션을 시작한 key는 관리 목록 `GET /v1/admin/sessions`의 `created_by_api_key_id`로 찾는다(관리 목록 화면은 준비 중이며, 그때까지는 예외로 어드민 로그인 세션으로 API를 부른다). 개인 key는 만든 사람이, 에이전트 key는 어드민이나 그 에이전트의 관리자가 폐기한다. 개인 key를 만든 사람이 폐기할 수 없으면 어드민이 그 구성원을 비활성화한다([폐기 연락과 실행 권한](/run-server/self-hosting/users-and-keys#3-폐기-연락과-실행-권한)). 허용 주소와 MCP 도구의 자세한 규칙은 [허용 주소](/agents/network-access)와 [워크스페이스 MCP 서버](/agents/permissions#workspace-mcp-servers)를 본다.
+세션을 시작한 key는 관리 목록 `GET /v1/admin/sessions`의 `created_by_api_key_id`로 찾는다(관리 목록 화면은 준비 중이며, 그때까지는 예외로 어드민 로그인 세션으로 API를 부른다). 개인 key를 만든 사람이 폐기할 수 없으면 어드민이 [그 key만 폐기](/members)하거나 그 구성원을 비활성화한다([폐기 연락과 실행 권한](/run-server/self-hosting/users-and-keys#3-폐기-연락과-실행-권한)). 허용 주소와 MCP 도구의 자세한 규칙은 [허용 주소](/agents/network-access)와 [워크스페이스 MCP 서버](/agents/permissions#workspace-mcp-servers)를 본다.
 
 ### 4. 기록 모으기
 

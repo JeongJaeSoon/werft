@@ -1,5 +1,6 @@
 {{- if .Values.scheduler.enabled }}
 {{- $health := list "bun" "run" "apps/control-host/src/main.ts" "scheduler" "--health" -}}
+{{- $alive := include "ap.aliveCommand" "scheduler" -}}
 {{- $workers := include "ap.workerNamespaces" . | fromJson }}
 {{- $docker := include "ap.dockerNamespaces" . | fromJson }}
 {{- $workerNamespaces := compact (list $workers.current $workers.previous $docker.current $docker.previous) }}
@@ -166,9 +167,9 @@ spec:
           # PASS_LOOP_ROLES.scheduler); 30s on top for startup.
           startupProbe:
             exec:
-              command: {{ toJson $health }}
+              command: {{ $alive }}
             periodSeconds: 10
-            timeoutSeconds: 5
+            timeoutSeconds: 10
             failureThreshold: 22
           readinessProbe:
             exec:
@@ -178,9 +179,9 @@ spec:
             failureThreshold: 3
           livenessProbe:
             exec:
-              command: {{ toJson $health }}
+              command: {{ $alive }}
             periodSeconds: 10
-            timeoutSeconds: 5
+            timeoutSeconds: 10
             failureThreshold: 3
           resources:
             {{- toYaml .Values.scheduler.resources | nindent 12 }}

@@ -244,6 +244,8 @@ export const receiptOperationEn: Record<ReceiptOperation, string> = {
   defer_inactive_session: "Put off cleaning up a deleted session",
   set_slack_secret: "Set Slack secret",
   delete_slack_app: "Delete Slack app",
+  start_slack_app_approval: "Start Slack app approval",
+  approve_slack_app: "Approve Slack app",
   delete_slack_secret: "Delete Slack secret",
 };
 
@@ -489,5 +491,7 @@ export const receiptOperationJa: Record<ReceiptOperation, string> = {
   defer_inactive_session: "削除したセッションの整理の延期",
   set_slack_secret: "Slack シークレットの保存",
   delete_slack_app: "Slack アプリの削除",
+  start_slack_app_approval: "Slack アプリの承認の開始",
+  approve_slack_app: "Slack アプリの承認",
   delete_slack_secret: "Slack シークレットの削除",
 };

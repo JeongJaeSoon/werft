@@ -114,6 +114,7 @@ const answered = {
       reason: "isolation_level_unavailable" as const,
     },
   ],
+  standard_runtime_available: false,
 };
 
 function storedRelease(): AgentRelease {

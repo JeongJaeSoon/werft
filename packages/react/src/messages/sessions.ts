@@ -262,7 +262,8 @@ export const sessionsKo = {
   "session.share.people": "지정한 사람 {count}명",
   "session.share.team": "지정한 팀 {count}개",
   "session.share.workspace": "담당 팀이 보기(워크스페이스 모두)",
-  "session.share.workspaceLimited": "담당 팀이 보기(담당 팀과 에이전트 관리자)",
+  "session.share.workspaceLimited":
+    "담당 팀이 보기(담당 팀, 에이전트 관리자, 어드민)",
   "session.share.failed": "공유 범위를 확인하지 못했습니다.",
   "session.share.retry": "다시 시도",
   "session.release.title": "이 세션이 쓰는 설정",
@@ -745,7 +746,8 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.share.people": "Named people: {count}",
   "session.share.team": "Named teams: {count}",
   "session.share.workspace": "Responsible team (everyone in the workspace)",
-  "session.share.workspaceLimited": "Responsible team (the team and admins)",
+  "session.share.workspaceLimited":
+    "Responsible team (the team, agent admins and admins)",
   "session.share.failed": "Could not read who this session is shared with.",
   "session.share.retry": "Try again",
   "session.release.title": "Settings this session uses",
@@ -902,7 +904,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.event.cutTurnGaveUp":
     "The turn was cut off, and trying again did not get it going.",
   "session.event.emergencyStopped":
-    "An admin emergency-stopped the agent, so this turn stopped. Once it is on again, press Resume if the session is paused; if not, send a new message straight away.",
+    "An agent admin or an admin emergency-stopped the agent, so this turn stopped. Once it is on again, press Resume if the session is paused; if not, send a new message straight away.",
   "session.status.reopening": "Reopening",
   "session.chat.continue": "Continue",
   "session.recovery.unknown": "It is unclear how far the last work got",
@@ -1226,7 +1228,8 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.share.people": "指定した人: {count} 人",
   "session.share.team": "指定したチーム: {count}",
   "session.share.workspace": "担当チーム（ワークスペースの全員）",
-  "session.share.workspaceLimited": "担当チーム（担当チームと管理者）",
+  "session.share.workspaceLimited":
+    "担当チーム（担当チーム、エージェント管理者、管理者）",
   "session.share.failed": "共有範囲を確認できませんでした。",
   "session.share.retry": "再試行",
   "session.release.title": "このセッションが使う設定",
@@ -1377,7 +1380,7 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.event.cutTurnGaveUp":
     "作業中のターンが途切れ、再試行しましたが続けられませんでした。",
   "session.event.emergencyStopped":
-    "管理者がエージェントを緊急停止したため、このターンは止まりました。再びオンになった後、セッションが一時停止していれば [再開] で続け、そうでなければすぐに新しいメッセージを送れます。",
+    "エージェント管理者か管理者がエージェントを緊急停止したため、このターンは止まりました。再びオンになった後、セッションが一時停止していれば [再開] で続け、そうでなければすぐに新しいメッセージを送れます。",
   "session.status.reopening": "開き直し中",
   "session.chat.continue": "続きから進める",
   "session.recovery.unknown": "最後の作業がどこまで進んだか分かりません",

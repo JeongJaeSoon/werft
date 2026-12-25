@@ -11,15 +11,15 @@ import {
   createSlackInstallService,
   createSlackSigningSecrets,
   SLACK_REACTION_NAME,
-  SLACK_REACTION_SCOPE,
   type SlackInstalled,
-  slackAppGrants,
 } from "@werft-ai/chat-slack";
 import { openSlackEventsGate } from "@werft-ai/chat-slack/testing/slack";
 import {
   BOT_SCOPES,
   SLACK_AGENT_BOT_EVENTS,
+  SLACK_FEATURES,
   scopesForRole,
+  slackAppCan,
 } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
 import {
@@ -29,6 +29,7 @@ import {
   agentVersions,
   createPostgresAgentIdentityStore,
   createPostgresSecretStore,
+  createPostgresSlackAppApprovalStore,
   createPostgresSlackAppStore,
   createPostgresSlackConfigTokenStore,
   createPostgresSlackInboundEventStore,
@@ -64,7 +65,7 @@ import {
   type TempDatabase,
   testDatabaseUrl,
 } from "@werft-ai/testkit/postgres";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 
@@ -109,6 +110,7 @@ integration(
         tokens,
         api,
         consoleOrigin: CONSOLE,
+        eventsPublicUrl: async () => publicUrl ?? null,
       });
       const record = async (installed: SlackInstalled) => {
         finalized.push(installed);
@@ -121,11 +123,12 @@ integration(
           authorization,
           apps,
           states: createPostgresSlackInstallStore(db),
+          approvals: createPostgresSlackAppApprovalStore(db),
+          manifests: appService,
           secrets: createPostgresSecretStore(db, key),
           tokens,
           identities: createPostgresAgentIdentityStore(db),
           api,
-          manifests: appService,
           finalize:
             publicUrl === undefined
               ? record
@@ -133,7 +136,6 @@ integration(
                   record,
                   createSlackEventsFinalize({
                     apps: appService,
-                    agents: apps,
                     publicUrl: async () => publicUrl,
                   }),
                 ),
@@ -573,6 +575,79 @@ integration(
       expect(row?.botScopes).toEqual([...BOT_SCOPES]);
     });
 
+    test("one approval, started and finished: Slack gets the manifest first, and the app and two receipts say who", async () => {
+      const setup = await installed(PUBLIC);
+      const { caller, agentId, appId, install, slackAppId, workspaceId } =
+        setup;
+      const before = slack.calls.length;
+      const started = await install.startApproval(caller, agentId, {
+        return_to: "approvals",
+      });
+      expect(
+        slack.calls
+          .slice(before)
+          .map((call) => call.method)
+          .filter((method) => method !== "tooling.tokens.rotate"),
+      ).toEqual(["apps.manifest.export", "apps.manifest.update"]);
+      const userId = caller.actor?.userId;
+      const marks = async () => {
+        const [row] = await db
+          .select({
+            startedBy: slackApps.approvalStartedBy,
+            startedAt: slackApps.approvalStartedAt,
+            approvedBy: slackApps.approvedBy,
+            approvedAt: slackApps.approvedAt,
+          })
+          .from(slackApps)
+          .where(eq(slackApps.id, slackAppId));
+        if (!row?.startedAt || !row.approvedAt) throw new Error("no marks");
+        return { ...row, waiting: row.startedAt > row.approvedAt };
+      };
+      expect(await marks()).toMatchObject({
+        startedBy: userId,
+        // By the install this setup made.
+        approvedBy: userId,
+        waiting: true,
+      });
+
+      const done = await install.complete(caller, {
+        agent_id: agentId,
+        ...(await consent(started.authorize_url)),
+      });
+      expect(done).toMatchObject({ return_to: "approvals", finalized: true });
+      expect(await marks()).toMatchObject({
+        approvedBy: userId,
+        waiting: false,
+      });
+
+      const written = await db
+        .select({ operation: receipts.operation, result: receipts.result })
+        .from(receipts)
+        .where(
+          and(
+            eq(receipts.ownerId, workspaceId),
+            inArray(receipts.operation, [
+              "start_slack_app_approval",
+              "approve_slack_app",
+            ]),
+          ),
+        );
+      const result = {
+        slack_app_id: slackAppId,
+        app_id: appId,
+        agent_id: agentId,
+        scopes: [...BOT_SCOPES],
+      };
+      expect(
+        written.sort((a, b) => a.operation.localeCompare(b.operation)),
+      ).toEqual([
+        // The setup's first install, then this approval.
+        { operation: "approve_slack_app", result },
+        { operation: "approve_slack_app", result },
+        { operation: "start_slack_app_approval", result },
+      ]);
+    });
+
     test("an install from before reactions:write still stands: only the 👀 is off, and the app asks for a reapproval", async () => {
       const setup = await installed(PUBLIC);
       const { caller, agentId, appId } = setup;
@@ -584,7 +659,7 @@ integration(
           headers: { "content-type": "application/json" },
           body: JSON.stringify({
             app_id: appId,
-            remove: [SLACK_REACTION_SCOPE],
+            remove: SLACK_FEATURES.reactions.scopes,
           }),
         },
       );
@@ -616,15 +691,15 @@ integration(
       expect(app).toMatchObject({
         slack_app: { state: "created" },
         manifest_sync: { error: null },
-        reauthorization: { missing_scopes: [SLACK_REACTION_SCOPE] },
+        reauthorization: { missing_scopes: ["reactions:write"] },
       });
       const [row] = await db
         .select()
         .from(slackApps)
         .where(eq(slackApps.id, setup.slackAppId));
       if (!row) throw new Error("no app");
-      expect(slackAppGrants(row, SLACK_REACTION_SCOPE)).toBe(false);
-      expect(slackAppGrants(row, "chat:write")).toBe(true);
+      expect(slackAppCan(row, SLACK_FEATURES.reactions)).toBe(false);
+      expect(slackAppCan(row, SLACK_FEATURES.base)).toBe(true);
       const [install] = await db
         .select({ status: slackInstallations.status })
         .from(slackInstallations)

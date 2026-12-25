@@ -1,8 +1,12 @@
 import { randomUUID } from "node:crypto";
-import type { SessionPurgeRecord } from "@werft-ai/platform";
+import type { DeletionRecords, SessionPurgeRecord } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import { transactionWithBindingRetry } from "../control-shared.ts";
-import { claimDeletionRecord, madeBy } from "../deletion-records.ts";
+import {
+  claimDeletionRecord,
+  madeBy,
+  recordDeletion,
+} from "../deletion-records.ts";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { lockSessionForControl } from "./control-locks.ts";
@@ -32,6 +36,25 @@ export async function leaveToPurge(
       purge_after = now(), purge_claimed_at = 'epoch',
       deferred_at = NULL, deferred_reason = NULL
     WHERE session_cleanups.state NOT IN ('purging', 'purged')`);
+}
+
+/**
+ * Records a session's purge. Only once its state says `purging`, committed:
+ * the next start of the API carries out every record there is, so there is
+ * none of a session that may still be shown again. And before any of its
+ * content goes. Again writes the same record.
+ */
+export function recordSessionPurge(
+  db: Database,
+  records: DeletionRecords,
+  sessionId: string,
+): Promise<void> {
+  return db.transaction((tx) =>
+    recordDeletion(tx, records, {
+      kind: "session_purged",
+      session_id: sessionId,
+    }),
+  );
 }
 
 /**

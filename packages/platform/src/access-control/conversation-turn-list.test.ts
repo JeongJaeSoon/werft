@@ -30,6 +30,11 @@ const MINA = {
   active: true,
 };
 
+/** It leaves no author out: none of these reads may ask it. */
+const auditPostTexts: ThreadPostTexts = {
+  texts: () => Promise.reject(new Error("only an audit read asks this")),
+};
+
 function service(allow = true, exists = true, guest = false) {
   const authorized: unknown[] = [];
   const paged: Parameters<ConversationTurnListStore["page"]>[0][] = [];
@@ -74,6 +79,7 @@ function service(allow = true, exists = true, guest = false) {
       channelReads: async () => NO_CHANNEL_READS,
     },
     postTexts: { texts: async () => new Map() },
+    auditPostTexts,
   });
   return { list, authorized, paged };
 }
@@ -343,6 +349,7 @@ function world() {
     },
     store,
     postTexts,
+    auditPostTexts,
   });
   const turn = (conversationId: string): Turn => {
     const row = rows.get(conversationId);
@@ -594,6 +601,7 @@ describe("a turn's message as Slack or Werft gives it", () => {
         channelReads: async () => NO_CHANNEL_READS,
       },
       postTexts: { texts: async () => slack },
+      auditPostTexts,
     }).readConversationTurn(caller("admin"), AGENT, row.item.id);
   }
 
@@ -686,6 +694,7 @@ describe("a turn's message as Slack or Werft gives it", () => {
             return new Map();
           },
         },
+        auditPostTexts,
       }).readConversationTurn(caller("admin"), AGENT, row.item.id);
     const link = {
       slack: {

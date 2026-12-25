@@ -5,7 +5,7 @@ export const repositoryConfigKo = {
   "session.event.configDefault":
     "{repositories} 설정을 읽지 못해 기본 환경을 사용했습니다.",
   "session.event.configBlocked":
-    "어드민이 Docker를 차단해 {repositories} 요청을 적용하지 않았습니다.",
+    "에이전트 관리자나 어드민이 Docker를 차단해 {repositories} 요청을 적용하지 않았습니다.",
   "session.event.configUnavailable":
     "설치 환경에서 Docker를 제공하지 않아 {repositories} 요청을 적용하지 않았습니다.",
   "session.event.configTools":
@@ -36,7 +36,7 @@ export const repositoryConfigEn: Record<
   "session.event.configDefault":
     "Werft could not read the configuration for {repositories} and used the default environment.",
   "session.event.configBlocked":
-    "An administrator blocked Docker, so Werft skipped the request from {repositories}.",
+    "An agent admin or an admin blocked Docker, so Werft skipped the request from {repositories}.",
   "session.event.configUnavailable":
     "Docker is unavailable on this installation, so Werft skipped the request from {repositories}.",
   "session.event.configTools":
@@ -67,7 +67,7 @@ export const repositoryConfigJa: Record<
   "session.event.configDefault":
     "{repositories} の設定を読み取れなかったため、既定の環境を使いました。",
   "session.event.configBlocked":
-    "管理者が Docker をブロックしたため、{repositories} の要求を適用しませんでした。",
+    "エージェント管理者か管理者が Docker をブロックしたため、{repositories} の要求を適用しませんでした。",
   "session.event.configUnavailable":
     "この環境では Docker を利用できないため、{repositories} の要求を適用しませんでした。",
   "session.event.configTools":

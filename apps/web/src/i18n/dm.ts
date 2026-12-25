@@ -139,7 +139,7 @@ export const dmEn: Record<keyof typeof dmKo, string> = {
   "dm.composer.newTopic": "Your next message starts a new topic.",
   "dm.composer.newTopicCancel": "Cancel the new topic",
   "dm.composer.stopped":
-    "This agent is emergency-stopped and takes no new messages. You can write again once an admin turns it on.",
+    "This agent is emergency-stopped and takes no new messages. You can write again once an agent admin or an admin turns it on.",
   "dm.composer.label": "Message to the agent",
   "dm.composer.placeholder": "Write a message",
   "dm.composer.send": "Send",
@@ -199,7 +199,7 @@ export const dmEn: Record<keyof typeof dmKo, string> = {
   "dm.ended.notTaken":
     "I can't answer right now. Please call me again in a moment. If this keeps happening, tell your workspace admin.",
   "dm.ended.leaseExpired": "Stopped: the runner answering stopped responding.",
-  "dm.ended.stopped": "Not answered: an administrator stopped it.",
+  "dm.ended.stopped": "Not answered: an agent admin or an admin stopped it.",
   "dm.ended.dmTurnedOff":
     "Not answered: one-to-one conversations were turned off.",
   "dm.ended.failed": "Could not answer.",
@@ -257,7 +257,7 @@ export const dmJa: Record<keyof typeof dmKo, string> = {
   "dm.composer.newTopic": "次のメッセージは新しいトピックとして送ります。",
   "dm.composer.newTopicCancel": "新しいトピックをやめる",
   "dm.composer.stopped":
-    "このエージェントは緊急停止中のため、新しいメッセージを受け付けません。管理者がオンにすると再び書けます。",
+    "このエージェントは緊急停止中のため、新しいメッセージを受け付けません。エージェント管理者か管理者がオンにすると再び書けます。",
   "dm.composer.label": "エージェントへのメッセージ",
   "dm.composer.placeholder": "メッセージを書く",
   "dm.composer.send": "送信",
@@ -320,7 +320,8 @@ export const dmJa: Record<keyof typeof dmKo, string> = {
     "今はお答えできません。しばらくしてからもう一度呼んでください。続く場合はワークスペースの管理者に知らせてください。",
   "dm.ended.leaseExpired":
     "返答中の実行環境が応答しなくなったため、止めました。",
-  "dm.ended.stopped": "管理者が止めたため、返答しませんでした。",
+  "dm.ended.stopped":
+    "エージェント管理者か管理者が止めたため、返答しませんでした。",
   "dm.ended.dmTurnedOff":
     "1対1の会話がオフになったため、返答できませんでした。",
   "dm.ended.failed": "返答できませんでした。",

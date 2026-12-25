@@ -1,6 +1,6 @@
 {
-  "id": "243efe63-3e69-4912-8d56-3b76a1920294",
-  "prevId": "cde18bfd-3fef-41ef-938e-a1630292c8df",
+  "id": "d2c8fcc4-e0b8-42db-a8c1-5a55d1593600",
+  "prevId": "98c698ba-8384-4b55-9362-89d41c018da0",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -31559,6 +31559,30 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "approval_started_by": {
+          "name": "approval_started_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "approval_started_at": {
+          "name": "approval_started_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "approved_by": {
+          "name": "approved_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "approved_at": {
+          "name": "approved_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -32369,6 +32393,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "return_to": {
+          "name": "return_to",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -32419,7 +32449,12 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "slack_install_states_return_to_check": {
+          "name": "slack_install_states_return_to_check",
+          "value": "\"slack_install_states\".\"return_to\" IS NULL OR \"slack_install_states\".\"return_to\" IN ('approvals','agent')"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.slack_installations": {
@@ -37282,6 +37317,50 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.deletion_replay": {
+      "name": "deletion_replay",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "boolean",
+          "primaryKey": true,
+          "notNull": true,
+          "default": true
+        },
+        "served_by": {
+          "name": "served_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "written_in": {
+          "name": "written_in",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "replayed_at": {
+          "name": "replayed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "deletion_replay_single_row_check": {
+          "name": "deletion_replay_single_row_check",
+          "value": "\"deletion_replay\".\"id\""
+        }
+      },
       "isRLSEnabled": false
     }
   },

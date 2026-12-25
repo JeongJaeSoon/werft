@@ -3,7 +3,7 @@ title: "Permissions"
 description: Tool permission modes, workspace rule groups, human approval, agent administrators and responsible teams, and workspace MCP server permissions.
 ---
 
-This page explains how administrators and workspace members check and configure tool execution modes (`default` and `auto`), human approval rules, agent administrators and responsible teams, workspace MCP servers, and caller limits.
+This page explains how workspace admins, agent admins and members check and configure tool execution modes (`default` and `auto`), human approval rules, agent administrators and responsible teams, workspace MCP servers, and caller limits.
 
 Agent permissions work in three layers:
 
@@ -188,9 +188,9 @@ Changing a team role is not blocked. Deleting a responsible team returns `409 TE
 
 ### Who can use it [#who-can-use]
 
-**Who can use it**, on the agent's **Permissions** tab, sets who besides the responsible team and admins can use the agent. Only workspace admins and the agent's admins see it.
+**Who can use it**, on the agent's **Permissions** tab, sets who besides the responsible team, the agent's admins and workspace admins can use the agent. Only workspace admins and the agent's admins see it.
 
-- **Everyone in the workspace** (the default) or **Chosen teams only** (choose at least one team). The responsible team and admins can always use the agent.
+- **Everyone in the workspace** (the default) or **Chosen teams only** (choose at least one team). The responsible team, the agent's admins and workspace admins can always use the agent.
 - A workspace admin can choose any team. An agent admin who is a `member` can add only teams they are in, and can remove any team.
 - It applies once the agent is published. Before that, only the people who manage it reach it.
 - Whoever can use the agent can call it from Slack channels, DMs and the web, and sees the sessions started in public channels, past ones included. It does not let them manage the agent or see its settings ([members outside the responsible team](#outside-members)).

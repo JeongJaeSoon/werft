@@ -7520,7 +7520,7 @@ describe("세션 공유 범위", () => {
     // A server before `audience` says no more than audience_limited.
     [
       share({ audience_limited: true }),
-      "담당 팀이 보기(담당 팀과 에이전트 관리자)",
+      "담당 팀이 보기(담당 팀, 에이전트 관리자, 어드민)",
     ],
     [
       share({ audience_limited: true, audience: "agent_users" }),

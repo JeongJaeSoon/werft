@@ -85,7 +85,7 @@ export const agentEmergencyStopEn: Record<
     "Kept in the audit log and shown to people who use this agent. Up to 500 characters.",
   "agent.estop.notice": "What the session's requester sees",
   "agent.estop.noticeText":
-    "An admin emergency-stopped this agent, so the session stopped.",
+    "An agent admin or an admin emergency-stopped this agent, so the session stopped.",
   "agent.estop.reasonRequired": "Enter a reason.",
   "agent.estop.reasonTooLong": "Keep the reason to {max} characters or fewer.",
   "agent.estop.submitting": "Stopping",
@@ -102,9 +102,9 @@ export const agentEmergencyStopEn: Record<
     "Turned on again. It takes new sessions and conversations again.",
   "agent.estop.sessionWhy": "The agent is emergency-stopped",
   "agent.estop.sessionOff":
-    "The agent was emergency-stopped, so this session stopped. Once an admin turns the agent on again, press Resume to write here again. It does not go on by itself.",
+    "The agent was emergency-stopped, so this session stopped. Once an agent admin or an admin turns the agent on again, press Resume to write here again. It does not go on by itself.",
   "agent.estop.sessionOffOpen":
-    "The agent is emergency-stopped, so this session takes no new messages. It takes them again as soon as an admin turns the agent on.",
+    "The agent is emergency-stopped, so this session takes no new messages. It takes them again as soon as an agent admin or an admin turns the agent on.",
   "agent.estop.sessionOffOn":
     "The agent is on again. This session does not go on by itself: press Resume to write here again.",
   "agent.estop.onAgain": "The agent is on again.",
@@ -114,9 +114,9 @@ export const agentEmergencyStopEn: Record<
   "agent.estop.sessionLineUnknown": "Emergency stop · {at} · Reason: {reason}",
   "agent.estop.sessionLineAt": "Emergency stop · {at}",
   "agent.estop.newSessionBlocked":
-    "This agent is emergency-stopped, so no session can start. It can once an admin turns it on.",
+    "This agent is emergency-stopped, so no session can start. It can once an agent admin or an admin turns it on.",
   "agent.estop.stepNotRunnable":
-    "The agent is emergency-stopped, so new sessions do not use it. They do once an admin turns it on again.",
+    "The agent is emergency-stopped, so new sessions do not use it. They do once an agent admin or an admin turns it on again.",
 };
 
 export const agentEmergencyStopJa: Record<
@@ -148,7 +148,7 @@ export const agentEmergencyStopJa: Record<
     "監査ログに残り、このエージェントを使う人にも表示されます。500 文字まで。",
   "agent.estop.notice": "セッションの依頼者に表示される文",
   "agent.estop.noticeText":
-    "管理者がこのエージェントを緊急停止したため、セッションが止まりました。",
+    "エージェント管理者か管理者がこのエージェントを緊急停止したため、セッションが止まりました。",
   "agent.estop.reasonRequired": "理由を入力してください。",
   "agent.estop.reasonTooLong": "理由は {max} 文字以内で入力してください。",
   "agent.estop.submitting": "停止中",
@@ -164,9 +164,9 @@ export const agentEmergencyStopJa: Record<
     "再びオンにしました。新しいセッションと会話を再び受け付けます。",
   "agent.estop.sessionWhy": "エージェントが緊急停止中",
   "agent.estop.sessionOff":
-    "エージェントが緊急停止されたため、このセッションは止まりました。管理者がエージェントを再びオンにした後、[再開] を押すと続けて書けます。自動では続きません。",
+    "エージェントが緊急停止されたため、このセッションは止まりました。エージェント管理者か管理者がエージェントを再びオンにした後、[再開] を押すと続けて書けます。自動では続きません。",
   "agent.estop.sessionOffOpen":
-    "エージェントが緊急停止中のため、このセッションは新しいメッセージを受け付けません。管理者がエージェントを再びオンにすると、すぐにまた受け付けます。",
+    "エージェントが緊急停止中のため、このセッションは新しいメッセージを受け付けません。エージェント管理者か管理者がエージェントを再びオンにすると、すぐにまた受け付けます。",
   "agent.estop.sessionOffOn":
     "エージェントは再びオンになりました。このセッションは自動では続かないため、[再開] を押すと続けて書けます。",
   "agent.estop.onAgain": "エージェントは再びオンになりました。",
@@ -176,7 +176,7 @@ export const agentEmergencyStopJa: Record<
   "agent.estop.sessionLineUnknown": "緊急停止 · {at} · 理由: {reason}",
   "agent.estop.sessionLineAt": "緊急停止 · {at}",
   "agent.estop.newSessionBlocked":
-    "緊急停止中のエージェントのため、セッションを開始できません。管理者がオンにすると開始できます。",
+    "緊急停止中のエージェントのため、セッションを開始できません。エージェント管理者か管理者がオンにすると開始できます。",
   "agent.estop.stepNotRunnable":
-    "エージェントが緊急停止中のため、新しいセッションはこのエージェントを使いません。管理者が再びオンにすると使われます。",
+    "エージェントが緊急停止中のため、新しいセッションはこのエージェントを使いません。エージェント管理者か管理者が再びオンにすると使われます。",
 };
