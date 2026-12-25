@@ -91,6 +91,8 @@ export type FakeSlackWebApi = {
   channels: Map<string, FakeSlackChannel>;
   /** Every thread status agents.sessions.setStatus accepted, in order. */
   statuses: { channelId: string; threadTs: string; status: string }[];
+  /** Every code channel agents.conversations.create opened, in order. */
+  codeChannels: FakeSlackCodeChannel[];
   /** Every message chat.postMessage and chat.postEphemeral accepted. */
   messages: FakeSlackMessage[];
   /**
@@ -136,6 +138,18 @@ export type FakeSlackThreadPost = {
   botId?: string;
   subtype?: string;
   text: string;
+};
+
+/** A code channel as the app that opened it left it. */
+export type FakeSlackCodeChannel = {
+  appId: string;
+  channelId: string;
+  sessionId: string;
+  originChannelId: string;
+  originMessageTs: string;
+  /** The tabs shown, by view key, and the pull request's state. */
+  views: Record<string, string>;
+  pullRequestStatus: string | null;
 };
 
 /** A chat.postMessage or chat.postEphemeral the fake accepted. */
@@ -308,6 +322,7 @@ export function createFakeSlackWebApi(
   const users = new Map<string, FakeSlackUser>();
   const channels = new Map<string, FakeSlackChannel>();
   const statuses: FakeSlackWebApi["statuses"] = [];
+  const codeChannels: FakeSlackCodeChannel[] = [];
   const messages: FakeSlackMessage[] = [];
   const threads = new Map<string, FakeSlackThreadPost[]>();
   const missingTs = new Set<string>();
@@ -406,6 +421,28 @@ export function createFakeSlackWebApi(
       is_member: listed ? listed.members.includes(app.appId) : true,
       is_archived: listed?.isArchived ?? false,
     };
+  };
+
+  const mayManageCodeChannels = (context: Context) => {
+    const app = installedBot(context);
+    const held = tokenScopes.get(context.token ?? "");
+    if (
+      held !== undefined &&
+      !held.split(",").includes("code_channels:manage")
+    ) {
+      throw new SlackError("missing_scope");
+    }
+    return app;
+  };
+
+  const codeChannelOf = (context: Context) => {
+    const app = mayManageCodeChannels(context);
+    const channel = codeChannels.find(
+      (one) =>
+        one.appId === app.appId && one.channelId === context.params.channel_id,
+    );
+    if (!channel) throw new SlackError("channel_not_found");
+    return channel;
   };
 
   const methods: Record<string, (context: Context) => object> = {
@@ -962,6 +999,90 @@ export function createFakeSlackWebApi(
       return {};
     },
 
+    // One channel per session, private when the origin's is, with the origin
+    // message's author in it: a seeded post's, else the fake's own user.
+    "agents.conversations.create"(context) {
+      const app = mayManageCodeChannels(context);
+      const { name, session_id, origin_channel_id, origin_message_ts } =
+        context.params;
+      if (!name || !session_id || !origin_channel_id || !origin_message_ts) {
+        throw new SlackError("invalid_arguments");
+      }
+      const opened = codeChannels.find(
+        (one) => one.appId === app.appId && one.sessionId === session_id,
+      );
+      if (opened) return { channel_id: opened.channelId };
+      const author = threads
+        .get(`${origin_channel_id}/${origin_message_ts}`)
+        ?.find((posted) => posted.ts === origin_message_ts)?.user;
+      const [channel] = seedChannels([
+        {
+          name,
+          isPrivate: channels.get(origin_channel_id)?.isPrivate ?? false,
+          members: [app.appId],
+          people: [author ?? userId],
+        },
+      ]);
+      if (!channel) throw new SlackError("internal_error");
+      codeChannels.push({
+        appId: app.appId,
+        channelId: channel.id,
+        sessionId: session_id,
+        originChannelId: origin_channel_id,
+        originMessageTs: origin_message_ts,
+        views: {},
+        pullRequestStatus: null,
+      });
+      return { channel_id: channel.id };
+    },
+
+    "agents.conversations.archive"(context) {
+      const { channelId } = codeChannelOf(context);
+      const listed = conversations.find((one) => one.id === channelId);
+      if (!listed) throw new SlackError("channel_not_found");
+      if (listed.isArchived) throw new SlackError("already_archived");
+      listed.isArchived = true;
+      return {};
+    },
+
+    "agents.conversations.setView"(context) {
+      const channel = codeChannelOf(context);
+      const { type, view_key, pr_url } = context.params;
+      if (type !== "pull_request" || !view_key || !pr_url) {
+        throw new SlackError("invalid_arguments");
+      }
+      channel.views[view_key] = pr_url;
+      return {};
+    },
+
+    "agents.conversations.setProperties"(context) {
+      const channel = codeChannelOf(context);
+      const { pr_status } = JSON.parse(context.params.code_channel ?? "{}");
+      if (!["open", "merged", "closed"].includes(pr_status)) {
+        throw new SlackError("invalid_arguments");
+      }
+      channel.pullRequestStatus = pr_status;
+      return {};
+    },
+
+    "conversations.invite"(context) {
+      const app = installedBot(context);
+      const listed = conversations.find(
+        (one) => one.id === context.params.channel,
+      );
+      const user = context.params.users;
+      if (!listed) throw new SlackError("channel_not_found");
+      if (!listed.members.includes(app.appId)) {
+        throw new SlackError("not_in_channel");
+      }
+      if (!user) throw new SlackError("no_user");
+      if (listed.people.includes(user)) {
+        throw new SlackError("already_in_channel");
+      }
+      listed.people.push(user);
+      return { channel: { id: listed.id } };
+    },
+
     "tooling.tokens.rotate"(context) {
       const refresh = context.params.refresh_token ?? "";
       if (!refreshTokens.delete(refresh)) {
@@ -1197,6 +1318,7 @@ export function createFakeSlackWebApi(
     users,
     channels,
     statuses,
+    codeChannels,
     messages,
     threads,
     missingTs,
@@ -1452,6 +1574,16 @@ export function createFakeSlackWebApi(
           ...add.filter((id) => !listed.people.includes(id)),
         ];
         return Response.json({ ok: true, people: listed.people });
+      }
+      // Each with who is in it now, and whether it is archived.
+      if (url.pathname === "/fake/code-channels" && request.method === "GET") {
+        return Response.json({
+          ok: true,
+          code_channels: codeChannels.map((channel) => ({
+            ...channel,
+            ...conversations.find((one) => one.id === channel.channelId),
+          })),
+        });
       }
       if (url.pathname === "/fake/statuses" && request.method === "GET") {
         return Response.json({ ok: true, statuses });
