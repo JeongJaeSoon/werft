@@ -390,6 +390,23 @@ export const authMeResponseSchema = z
           .strict()
           .exactOptional(),
         /**
+         * The ways to sign in connected to their account or removed from it
+         * in the last 14 days, newest first, by whoever used the account. The
+         * console shows a notice from it. `method` is the sign-in service's
+         * name, null for the password.
+         */
+        login_methods_changed: z
+          .array(
+            z
+              .object({
+                at: z.iso.datetime(),
+                change: z.enum(["linked", "unlinked"]),
+                method: z.string().nullable(),
+              })
+              .strict(),
+          )
+          .exactOptional(),
+        /**
          * The login that sent this request. A notice of what was done with
          * the person's account is closed for one login alone.
          */

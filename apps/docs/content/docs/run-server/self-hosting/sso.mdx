@@ -139,6 +139,7 @@ IdP가 증명한 주소가 werft 계정 주소와 같으면 첫 공급자 로그
 - **확인되지 않음**인 수단으로 로그인한 세션에서는 그 수단만 끊을 수 있다. 다른 수단을 끊으려면 원래 쓰던 수단으로 로그인한다(`403`, `method_unconfirmed`).
 - API로 연결할 때, 비밀번호가 있으면 `POST /v1/auth/me/login-methods/{provider_id}/link/start`에 `current_password`를 보낸다. 없으면 `POST /v1/auth/me/reauth/start`에 `action.kind`를 `link_login_method`로 보낸다.
 - 연결과 끊기는 로그인 후 10분 이내에만 가능하며(초과 시 재로그인), 한 공급자 계정은 한 사용자에게만, 한 사용자는 한 공급자에 계정 하나만 연결할 수 있다.
+- 수단이 연결되거나 해제되면 그 계정의 콘솔 위에 14일 동안 알림 띠가 보인다. 이메일이 같아 자동 연결된 것도 알린다. 띠는 로그인마다 따로 닫는다. [Werft 앱](/integrations/slack#werft-app)을 설치했고 Slack 계정을 연결했으면 Slack DM도 간다.
 - 사용 가능한 로그인 수단이 하나만 남으면 끊을 수 없다(꺼진 공급자는 제외). 수단을 끊으면 해당 수단으로 만든 세션이 모두 종료된다.
 - 비밀번호를 끊으면 비밀번호가 삭제되며 본인이 다시 설정할 수 없다(어드민은 운영자가 [로그인 복구](/run-server/self-hosting/recover#2-로그인-복구-sso-장애)의 `reset-password`로 재설정 가능).
 

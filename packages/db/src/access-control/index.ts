@@ -81,6 +81,7 @@ export {
   readPermissionSources,
 } from "./permission-store.ts";
 export { callerKindOf, userKindNow } from "./person-kind.ts";
+export { namedLoginMethod } from "./primary-owner.ts";
 export { requestAuditOf } from "./request-audit.ts";
 export {
   keyReaches,

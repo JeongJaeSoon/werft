@@ -163,6 +163,7 @@ function harness(
         inviteId: randomUUID(),
       }),
       signUpWithInvite: async () => ({ ...signedIn, via: "invite" }),
+      changes: async () => [],
     } as unknown as LoginMethodStore,
     passwords: new PasswordChecks(),
     profiles,

@@ -3928,6 +3928,13 @@
       "when": 1798198180350,
       "tag": "0735_login_methods_confirmed",
       "breakpoints": true
+    },
+    {
+      "idx": 736,
+      "version": "7",
+      "when": 1798198396959,
+      "tag": "0736_login_method_notices",
+      "breakpoints": true
     }
   ]
 }

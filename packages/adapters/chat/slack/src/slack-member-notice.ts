@@ -20,6 +20,7 @@ import { slackSystemSender } from "./slack-sender-name.ts";
 import { SLACK_TOKEN_REVOKED_CODES } from "./slack-token-gone.ts";
 
 const SETTINGS_PATH = "/settings/workspace/integrations/slack";
+const LOGIN_METHODS_PATH = "/account#login-methods";
 
 type Words = { title: string; body: string; link: string; path: string };
 
@@ -33,6 +34,16 @@ const quoted = (
   before: string,
   after: string,
 ) => (facts.key_name === null ? "" : `${before}${facts.key_name}${after}`);
+
+const method = (
+  {
+    facts,
+  }: Extract<
+    MemberNotice,
+    { kind: "login_method_linked" | "login_method_unlinked" }
+  >,
+  password: string,
+) => facts.method ?? password;
 
 // Product copy. An admin who revoked a key is only "an admin", and why is
 // left to the console: the reason is free text somebody typed.
@@ -71,6 +82,20 @@ const COPY: Readonly<Record<UserLocale, Copy>> = {
                 : `서버 운영자가 ${workspace}의 프라이머리 오너를 회원님에서 ${notice.facts.to_name} 님으로 바꿨습니다. 모르는 일이라면 워크스페이스 어드민에게 물어보세요.`,
             link: "콘솔 열기",
             path: "/",
+          };
+        case "login_method_linked":
+          return {
+            title: "로그인 수단이 연결되었습니다",
+            body: `회원님 계정에 새 로그인 수단(${method(notice, "비밀번호")})이 연결되었습니다. 직접 한 일이 아니라면 바로 연결을 해제하고 워크스페이스 어드민에게 알리세요.`,
+            link: "내 로그인 수단 열기",
+            path: LOGIN_METHODS_PATH,
+          };
+        case "login_method_unlinked":
+          return {
+            title: "로그인 수단의 연결이 해제되었습니다",
+            body: `회원님 계정에서 로그인 수단(${method(notice, "비밀번호")})의 연결이 해제되었습니다. 이제 이 수단으로는 로그인할 수 없습니다. 직접 한 일이 아니라면 바로 워크스페이스 어드민에게 알리세요.`,
+            link: "내 로그인 수단 열기",
+            path: LOGIN_METHODS_PATH,
           };
         case "app_disconnected":
           return {
@@ -124,6 +149,20 @@ const COPY: Readonly<Record<UserLocale, Copy>> = {
             link: "Open the console",
             path: "/",
           };
+        case "login_method_linked":
+          return {
+            title: "A sign-in method was connected",
+            body: `A new sign-in method (${method(notice, "password")}) was connected to your account. If this wasn't you, disconnect it now and tell a workspace admin.`,
+            link: "Open my sign-in methods",
+            path: LOGIN_METHODS_PATH,
+          };
+        case "login_method_unlinked":
+          return {
+            title: "A sign-in method was disconnected",
+            body: `A sign-in method (${method(notice, "password")}) was disconnected from your account. It can no longer be used to sign in. If this wasn't you, tell a workspace admin right away.`,
+            link: "Open my sign-in methods",
+            path: LOGIN_METHODS_PATH,
+          };
         case "app_disconnected":
           return {
             title: "Slack notices are off",
@@ -175,6 +214,20 @@ const COPY: Readonly<Record<UserLocale, Copy>> = {
                 : `サーバーの運用者が、${workspace}のプライマリーオーナーをあなたから${notice.facts.to_name} さんに変更しました。心当たりがない場合は、ワークスペース管理者に確認してください。`,
             link: "コンソールを開く",
             path: "/",
+          };
+        case "login_method_linked":
+          return {
+            title: "ログイン方法が連携されました",
+            body: `あなたのアカウントに新しいログイン方法（${method(notice, "パスワード")}）が連携されました。心当たりがない場合は、すぐに連携を解除し、ワークスペース管理者に知らせてください。`,
+            link: "自分のログイン方法を開く",
+            path: LOGIN_METHODS_PATH,
+          };
+        case "login_method_unlinked":
+          return {
+            title: "ログイン方法の連携が解除されました",
+            body: `あなたのアカウントからログイン方法（${method(notice, "パスワード")}）の連携が解除されました。この方法ではログインできなくなりました。心当たりがない場合は、すぐにワークスペース管理者に知らせてください。`,
+            link: "自分のログイン方法を開く",
+            path: LOGIN_METHODS_PATH,
           };
         case "app_disconnected":
           return {

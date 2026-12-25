@@ -17198,6 +17198,13 @@ export interface components {
                     at: string;
                     by_name: string | null;
                 };
+                login_methods_changed?: {
+                    /** Format: date-time */
+                    at: string;
+                    /** @enum {string} */
+                    change: "linked" | "unlinked";
+                    method: string | null;
+                }[];
                 /** Format: uuid */
                 login_session_id?: string;
             } | null;

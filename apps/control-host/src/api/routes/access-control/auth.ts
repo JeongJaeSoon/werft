@@ -1420,8 +1420,11 @@ export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
       const restricted = [...ASSIGNABLE_ACTIONS].filter(
         (action) => permissionEffect(action, sources) === "deny",
       );
-      const { namedAt, revokedKeys, given, slackEnded } =
-        await readPersonalNotices(deps, session, primaryOwner);
+      const { given, ...notices } = await readPersonalNotices(
+        deps,
+        session,
+        primaryOwner,
+      );
       const photoVersion = await storageMapped(
         async () => (await deps.profiles?.photoVersion(session.userId)) ?? null,
       );
@@ -1444,24 +1447,12 @@ export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
           ...photoUrlOf(session.userId, photoVersion),
           locale: session.locale,
           primary_owner: primaryOwner,
-          ...(namedAt && { primary_owner_since: namedAt.toISOString() }),
-          ...(revokedKeys.length > 0 && {
-            api_keys_revoked: revokedKeys.map((key) => ({
-              name: key.name,
-              revoked_at: key.revokedAt.toISOString(),
-            })),
-          }),
+          ...notices,
           ...(given && {
             primary_owner_given: {
               at: given.at.toISOString(),
               to_name: given.toName,
               password: given.password,
-            },
-          }),
-          ...(slackEnded && {
-            slack_notices_ended: {
-              at: slackEnded.at.toISOString(),
-              by_name: slackEnded.byName,
             },
           }),
           login_session_id: session.sessionId as WebSessionId,

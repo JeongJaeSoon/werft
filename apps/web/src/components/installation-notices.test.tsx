@@ -167,7 +167,32 @@ describe("the banners each login closes for itself", () => {
     slack_notices_ended: { at: AT, by_name },
   });
 
+  const changed = (
+    ...changes: ["linked" | "unlinked", string | null][]
+  ): Partial<User> => ({
+    login_methods_changed: changes.map(([change, method]) => ({
+      at: AT,
+      change,
+      method,
+    })),
+  });
+
   test.each([
+    [
+      "a way to sign in connected",
+      changed(["linked", "Google"]),
+      `${WHEN}에 내 계정에 로그인 수단이 연결되었습니다: Google. 내가 하지 않았다면 바로 연결을 해제하고 워크스페이스 어드민에게 알리세요. 내 로그인 수단 보기`,
+    ],
+    [
+      "the password removed",
+      changed(["unlinked", null]),
+      `${WHEN}에 내 계정에서 로그인 수단의 연결이 해제되었습니다: 비밀번호. 내가 하지 않았다면 바로 워크스페이스 어드민에게 알리세요. 내 로그인 수단 보기`,
+    ],
+    [
+      "several changes, each named",
+      changed(["unlinked", null], ["linked", "Google"]),
+      "내 계정의 로그인 수단이 2번 바뀌었습니다: 비밀번호 해제 및 Google 연결. 내가 하지 않은 것이 있다면 바로 로그인 수단을 확인하고 워크스페이스 어드민에게 알리세요. 내 로그인 수단 보기",
+    ],
     [
       "a transfer, with a password",
       given(true),
@@ -198,6 +223,7 @@ describe("the banners each login closes for itself", () => {
   test.each([
     ["a transfer", given(true)],
     ["the Slack app's end", ended("김도현")],
+    ["a way to sign in connected", changed(["linked", "Google"])],
   ])("%s closed in one login still shows in another", async (_label, told) => {
     const user = await setupUser();
     const here = open(told as Partial<User>);

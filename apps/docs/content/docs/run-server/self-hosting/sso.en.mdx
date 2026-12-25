@@ -139,6 +139,7 @@ When the IdP's proven email matches a werft account's email, signing in once lin
 - A session signed in with a method that is **not confirmed** can unlink that method alone. To unlink another, sign in with your original method (`403`, `method_unconfirmed`).
 - Over the API, send `current_password` to `POST /v1/auth/me/login-methods/{provider_id}/link/start` if you have a password. If not, send `POST /v1/auth/me/reauth/start` with `action.kind` set to `link_login_method`.
 - Linking and unlinking work only within 10 minutes of signing in (sign in again if expired). Each provider account links to one user, and each user links at most one account per provider.
+- When a method is linked or unlinked, that account's console shows a notice at the top for 14 days. This includes a method linked automatically because the email matched. Each login closes the notice for itself. With the [Werft app](/integrations/slack#werft-app) installed and your Slack account linked, you also get a Slack DM.
 - You cannot unlink your last usable sign-in method (disabled providers do not count). Unlinking ends all sessions created with that method.
 - Unlinking your password deletes it and you cannot set one again yourself (an operator can restore an admin's password with `reset-password` in [Recover sign-in](/run-server/self-hosting/recover#2-로그인-복구-sso-장애)).
 

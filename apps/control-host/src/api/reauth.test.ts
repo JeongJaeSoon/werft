@@ -9,6 +9,7 @@ import {
 import { randomBytes, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
+  authMeResponseSchema,
   bootstrapResponseSchema,
   CSRF_HEADER_NAME,
   CSRF_HEADER_VALUE,
@@ -1098,6 +1099,41 @@ describe("connecting one more way to sign in", () => {
       });
     }
     expect(await connected(ola.id)).toEqual([]);
+  });
+
+  test("the person is told of each way in connected or removed, and nobody else is", async () => {
+    const told = async (session: string) =>
+      authMeResponseSchema
+        .parse(
+          await (
+            await request("GET", "/v1/auth/me", { cookies: [session] })
+          ).json(),
+        )
+        .user?.login_methods_changed?.map(({ change, method }) => [
+          change,
+          method,
+        ]);
+    const kai = await newcomer("kai");
+    const other = await newcomer("jun");
+    expect(await told(kai.session)).toBeUndefined();
+    // By its address alone, from the login page.
+    await signIn(b, kai.elsewhere);
+    expect(await told(kai.session)).toEqual([["linked", "B"]]);
+    const [joined] = await connected(kai.id);
+    const goesOn = await confirmLink(kai.session, a, fresh(kai.at), c);
+    await connect(kai.session, goesOn, c, kai.elsewhere);
+    const removed = await request(
+      "DELETE",
+      `/v1/auth/me/login-methods/${joined?.id}`,
+      { cookies: [kai.session] },
+    );
+    expect(removed.status).toBe(200);
+    expect(await told(kai.session)).toEqual([
+      ["unlinked", "B"],
+      ["linked", "C"],
+      ["linked", "B"],
+    ]);
+    expect(await told(other.session)).toBeUndefined();
   });
 
   test("one confirmation connects one way in", async () => {

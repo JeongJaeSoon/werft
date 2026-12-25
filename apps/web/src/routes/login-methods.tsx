@@ -289,8 +289,8 @@ export function LoginMethods() {
         }),
       });
       void reread();
-      if (method.photo_source)
-        void queryClient.invalidateQueries({ queryKey: queryKeys.me });
+      // Their photo may have gone with it, and the notice above tells of it.
+      void queryClient.invalidateQueries({ queryKey: queryKeys.me });
     },
     onError: (error) =>
       refuse(

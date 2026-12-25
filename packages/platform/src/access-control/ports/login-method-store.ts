@@ -148,6 +148,13 @@ export type ReauthMethod =
   /** `confirmed`: whether signing in with it proves more than a sign-in. */
   | { kind: "provider"; providerId: string; confirmed: boolean };
 
+/** `method`: the provider's name, null for the password. */
+export type LoginMethodChange = {
+  at: Date;
+  change: "linked" | "unlinked";
+  method: string | null;
+};
+
 /** How people come to have, and stop having, ways to sign in. */
 export interface LoginMethodStore {
   /**
@@ -189,4 +196,13 @@ export interface LoginMethodStore {
   link(input: LinkLoginMethodInput): Promise<LinkLoginMethodResult>;
   list(userId: string, sessionId: string): Promise<LoginMethodsRecord>;
   unlink(input: UnlinkLoginMethodInput): Promise<UnlinkLoginMethodResult>;
+  /**
+   * The ways to sign in connected to this person's account or removed from it
+   * after `since`, in this workspace, newest first.
+   */
+  changes(
+    workspaceId: string,
+    userId: string,
+    since: Date,
+  ): Promise<LoginMethodChange[]>;
 }

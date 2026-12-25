@@ -27,6 +27,7 @@ import {
   userWorkspaceReceiptExists,
   writeUserWorkspaceReceipt,
 } from "./login-settings.ts";
+import { loginMethodChanges } from "./primary-owner.ts";
 import { deletePhotoFrom } from "./profiles.ts";
 import { linkProofHolds, reauthMethod, reauthReceiptId } from "./reauth.ts";
 import { wakeRevokedWebSessions } from "./web-session-wake.ts";
@@ -410,5 +411,7 @@ export function createPostgresLoginMethodStore(db: Database): LoginMethodStore {
     link: (input) => linkLoginMethod(db, input),
     list: (userId, sessionId) => listLoginMethods(db, userId, sessionId),
     unlink: (input) => unlinkLoginMethod(db, input),
+    changes: (workspaceId, userId, since) =>
+      loginMethodChanges(db, workspaceId, userId, since),
   };
 }
