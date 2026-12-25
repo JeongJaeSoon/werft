@@ -18,7 +18,7 @@ Werft를 설치하거나 올리는 사람이 릴리스마다 꼭 읽어야 하�
 - **세션 안의 `git push`가 기본으로 열린다. 올리기 전에 지킬 브랜치를 GitHub ruleset에 넣는다.** `v0.6.18`까지는 모두 거절했다. 이제 GitHub를 켠 에이전트는 공유 세션에서 사람에게 묻지 않고 push한다. 서버는 기본 브랜치, 저장소에 정한 브랜치, 태그, 브랜치 삭제, 원격의 commit이 사라지는 push만 거절하고, `release/*` 같은 다른 브랜치는 막지 않는다. 이미 push를 막아 둔 에이전트는 그대로 막혀 있다(JeongJaeSoon/werft#4123).
 - **`v0.6.18`을 쓰면 올리기를 권한다.** 답을 올리지 않기로 했을 때 스레드에 그 말이 나가지 않던 것을 고쳤다. Slack에 나가지 못하고 남은 글은 올린 뒤에 나간다(JeongJaeSoon/werft#4144).
 - **올리는 순서: api를 web과 worker보다 먼저 올린다.** Compose는 api를 egress proxy보다도 먼저 올린다. Kubernetes는 안내의 단계대로 egress proxy를 먼저 올리고, api가 새 판이 될 때까지 세션 안의 `git push`만 전처럼 거절된다. 콘솔은 api와 같은 이미지에 있으니, 모든 api가 바뀐 뒤 열어 둔 화면을 새로 고친다. 까닭은 [업그레이드 안내](https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/upgrade-compose/)에 있다.
-- **이 판의 migration은 8개다(`0717`–`0724`).** 모두 더하기만 한다. `0718`과 `0719`는 `egress_requests`와 `model_calls`에 색인을 만들어 큰 표에서 오래 걸릴 수 있다. 걸리는 시간은 재지 않았고, 문장 하나가 300초를 넘기면 migrate가 실패한다. 올리기 전에 두 표의 행 수를 본다(JeongJaeSoon/werft#4100, JeongJaeSoon/werft#4097).
+- **이 판의 migration은 9개다(`0717`–`0725`).** 표, 칸, 색인을 더하고 조건을 넓히기만 한다. `0718`과 `0719`는 `egress_requests`와 `model_calls`에 색인을 만들고, `0725`는 넓힌 조건을 확인하려고 `conversation_judgments`를 끝까지 두 번 읽어, 큰 표에서 오래 걸릴 수 있다. 걸리는 시간은 재지 않았고, 문장 하나가 300초를 넘기면 migrate가 실패한다. 올리기 전에 세 표의 행 수를 본다(JeongJaeSoon/werft#4100, JeongJaeSoon/werft#4097, JeongJaeSoon/werft#4138).
 - **되돌리기: `v0.6.18`로 되돌릴 수 있다.** 에이전트가 다른 채널을 한 번이라도 읽은 뒤에는 `v0.6.18`보다 앞선 판으로 되돌리지 않는다(JeongJaeSoon/werft#4085).
 - 채널 대화의 기록을 콘솔에서 지우는 기능은 이 판에도 아직 없다.
 - `v0.6.17` 이하에서 올리면 `v0.6.18` 절의 안내도 함께 따른다. `v0.6.14` 이하에서 바로 올리면 `v0.6.15`를 거친다.
@@ -60,7 +60,6 @@ Werft를 설치하거나 올리는 사람이 릴리스마다 꼭 읽어야 하�
 - **에이전트가 바꾸면 안 되는 브랜치를 GitHub ruleset으로 보호한다**(JeongJaeSoon/werft#4123). 세션 안의 `git push`는 기본 브랜치와 저장소에 정한 브랜치, 태그, 브랜치 삭제, 원격의 commit이 사라지는 강제 push만 거절하고, `agent/` 밖의 다른 브랜치 이름은 막지 않는다. push를 막으려면 에이전트 **GitHub** 탭에서 저장소를 끄거나 GitHub의 저장소 규칙을 쓴다. 이미 push를 막아 둔 에이전트는 그대로 막혀 있다.
 - **egress proxy에서 `api.github.com:443`으로 나가는 길을 연다**(JeongJaeSoon/werft#4123). 방화벽으로 egress proxy의 바깥 주소를 좁힌 설치만 해당한다. 열지 않으면 공유 세션의 `gh`가 GitHub에 닿지 못하고, 다른 동작은 그대로다.
 - **올릴 때는 api를 egress proxy와 worker보다 먼저 올린다**(JeongJaeSoon/werft#4123). 순서가 바뀌면 그동안 세션 안의 `git push`가 거절된다. Kubernetes의 업그레이드 단계는 egress proxy가 먼저라, api가 바뀔 때까지 그렇다. 이전 버전으로 되돌릴 수 있다. 되돌리면 합칠 브랜치를 말해 예약한 PR 가운데 아직 열리지 않은 것은 열리지 않으니 에이전트에게 다시 요청한다.
-- **비밀번호가 없는 프라이머리 오너는 전처럼 서버 명령 `admin set-primary-owner`로 역할을 넘긴다**(JeongJaeSoon/werft#4104). 콘솔에서 넘길 때는 지금 비밀번호로 본인을 확인한다.
 - **턴 시간이 60분으로 고정되고, 세션 규칙에서 턴 시간 줄이 없어졌다**(JeongJaeSoon/werft#4104). 다른 값을 저장한 설치에서는 떠 있는 worker가 올린 뒤 한 번 교체된다(쉬는 worker는 바로, 일하는 worker는 하던 턴을 마친 뒤). 저장한 값은 지우지 않으며, 이전 릴리스로 되돌리면 다시 쓰인다. `max_turn_seconds`를 저장하는 자동화는 지운다. API는 계속 받지만 아무것도 바꾸지 않는다.
 - **api를 web보다 먼저 올린다**(JeongJaeSoon/werft#4104). 새 콘솔은 이전 릴리스의 API에서 워크스페이스 이름과 로그인의 "초대받은 사람만"을 저장하지 못한다.
 - **에이전트의 push를 막는 스위치가 콘솔에서 사라졌다**(JeongJaeSoon/werft#4098). 막혀 있던 에이전트는 그대로 막혀 있고, 에이전트의 GitHub 탭에서 풀 수 있다. 콘솔에서는 다시 막을 수 없으므로, 막으려면 GitHub의 저장소 규칙을 쓰거나 GitHub 탭에서 저장소를 끈다. API(`PUT /v1/agents/{id}/github/settings`의 `push_attached`)는 그대로다. migration이 없어 앞선 판으로 되돌릴 수 있다.

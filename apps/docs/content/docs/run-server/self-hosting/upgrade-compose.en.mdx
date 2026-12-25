@@ -147,8 +147,8 @@ Earlier releases refused every `git push` inside a session. From this release, a
 - To block pushes, turn the repository off in the agent's **GitHub** tab or use GitHub's repository rules.
 - If a firewall narrows where the egress proxy may connect, open `api.github.com:443`. Otherwise `gh` in shared sessions cannot reach GitHub.
 
-<a id="api를-먼저-올리고-migration-여덟-개를-확인하는-릴리스" />
-#### The release that puts api first and has eight migrations
+<a id="api를-먼저-올리고-migration을-확인하는-릴리스" />
+#### The release that puts api first and has migrations to check
 
 Follow the [order](#2-control-host--egress-proxy--worker-순서) above. In another order, the following does not work in the meantime.
 
@@ -175,8 +175,10 @@ The migrations only add tables, columns and indexes and widen checks. Nothing is
 | `0722_agent_pushed_branches` | A table for the branches agents pushed |
 | `0723_slack_app_approvals` | Columns for who approved a Slack app and when |
 | `0724_deletion_replay` | A table for the deletions carried out again |
+| `0725_judgment_unread_replies` | A column that counts the judgment model's answers that could not be read, and two checks on `conversation_judgments` widened to accept the record of a reply answered even so |
 
 - **`0718` and `0719` can take long on large tables.** They build an index on `egress_requests` and on `model_calls`. Writes are not blocked while they do. How long it takes has not been measured. migrate gives one statement up to 300 seconds, and past that it fails at that migration. The two tables have been filling since `v0.6.17` and `v0.6.18` respectively, so look at their row counts before you upgrade, and if there are many, upgrade when you have time to spare.
+- **`0725` reads all of `conversation_judgments` twice.** It confirms that the rows already there pass the widened checks. Writes are not blocked while it reads, and no row is rewritten. This can also take long if the table is large, and how long has not been measured. The same limit of 300 seconds applies. It waits up to 30 seconds for the lock it needs at the moment a check changes, and past that it fails.
 - If it stops partway, run migrate again. Migrations that finished are skipped, and an index left half built is built again from the start.
 
 You can roll back to `v0.6.18`, and there is nothing to delete when you do. `git push` inside a session is then refused again. A PR scheduled with a named base branch that has not been opened yet will not open, so ask the agent for it again. Once an agent has read another channel, do not roll back to an image older than `v0.6.18`.

@@ -232,7 +232,7 @@ scheduler は、worker が終了して 24 時間を過ぎた開いているセ�
 - **コンソールは api と同じイメージにあります。** すべての `api` Pod が新しい版に替わってから、開いているコンソールを再読み込みします。それまでは、ワークスペース名とログインの「招待された人のみ」を保存できなかったり、Slack アプリの承認画面が開かなかったりすることがあります。
 - **slack、scheduler、reconciler は、新しい api が起動するまで unhealthy です。** 記録された削除を新しい api が適用し直すのを待っており、終わると自動で始まります。unhealthy のままなら、まず api のログを見ます。
 - 上げた後、たまっていた Slack のメッセージが一度に送られることがあります。
-- **migration は八つ（`0717`–`0724`）で、足すだけです。** `0718` と `0719` は `egress_requests` と `model_calls` に索引を作るため、どちらかの表の行が多いと長くかかることがあります。かかる時間は測っていません。migrate は一つの文に 300 秒までしか使わず、Job 全体は `migrate.activeDeadlineSeconds`（既定 600 秒）と `helm` の `--timeout` の中で終わる必要があります。上げる前に両方の表の行数を見ます。各 migration の内容は[単一サーバーアップグレードの表](/run-server/self-hosting/upgrade-compose#api를-먼저-올리고-migration-여덟-개를-확인하는-릴리스)にあります。
+- **migration は九つ（`0717`–`0725`）で、足すか条件を広げるだけです。** `0718` と `0719` は `egress_requests` と `model_calls` に索引を作り、`0725` は `conversation_judgments` を最後まで二回読みます。三つの表のどれかの行が多いと長くかかることがあります。かかる時間は測っていません。migrate は一つの文に 300 秒までしか使わず、Job 全体は `migrate.activeDeadlineSeconds`（既定 600 秒）と `helm` の `--timeout` の中で終わる必要があります。上げる前に三つの表の行数を見ます。各 migration の内容は[単一サーバーアップグレードの表](/run-server/self-hosting/upgrade-compose#api를-먼저-올리고-migration을-확인하는-릴리스)にあります。
 - ターンの時間が 60 分に固定されます。ほかの値を保存していたインストールでは、起動中の worker が一度入れ替わります（[該当リリースの節](/run-server/self-hosting/upgrade-compose#턴-시간이-60분으로-고정되는-릴리스)）。
 - ファイアウォールで egress proxy の接続先を絞っているインストールは、`api.github.com:443` を開けます。
 - `v0.6.18` に戻すことができます。戻すと、セッション内の `git push` は再び拒否され、マージ先のブランチを指定して予約した PR のうちまだ開かれていないものは開かれないため、エージェントにもう一度頼みます。
