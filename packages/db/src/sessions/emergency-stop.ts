@@ -8,6 +8,7 @@ import {
   publicStatus,
   REQUEST_CANCELLED_BY_AGENT_DELETION,
   REQUEST_CANCELLED_BY_AGENT_STOP,
+  type REQUEST_CANCELLED_BY_TEAM_CHANGE,
   REQUEST_CANCELLED_BY_WORKSPACE_STOP,
   type RequestStopReason,
   receiptActorOf,
@@ -98,14 +99,16 @@ const refuseWithoutSurface = (participation: SessionStopParticipation) => {
 };
 
 /**
- * The workspace's sessions a stop may cover, those not closing or closed, as
- * `s`: the statement up to its condition on them, the id and parent
- * conversation it tests, and the id order a stop locks them in.
+ * The workspace's sessions a stop may cover, as `s`: those not closing or
+ * closed, and those that are while an execution is still bound to them. The
+ * statement up to its condition on them, the id and parent conversation it
+ * tests, and the id order a stop locks them in.
  */
 export const stoppableSessions = (workspaceId: string) => ({
   select: sql`SELECT s.id::text AS id FROM sessions s
       WHERE s.workspace_id = ${workspaceId}::uuid
-        AND s.admission_state NOT IN (${sqlLiterals(CLOSING_ADMISSION_STATES)})`,
+        AND (s.admission_state NOT IN (${sqlLiterals(CLOSING_ADMISSION_STATES)})
+          OR s.execution_id IS NOT NULL)`,
   id: sql`s.id`,
   parentConversation: sql`s.parent_conversation_id`,
   order: sql`ORDER BY s.id`,
@@ -174,12 +177,17 @@ export const sessionMadeUnderLinkKey = (link: "l") => {
   };
 };
 
-const REQUEST_STOPPED_BY: Record<RequestStopReason, string> = {
+/** A change of managing team stops no session: team-change-requests.ts. */
+type SessionStopReason = Exclude<
+  RequestStopReason,
+  typeof REQUEST_CANCELLED_BY_TEAM_CHANGE
+>;
+const REQUEST_STOPPED_BY: Record<SessionStopReason, string> = {
   [REQUEST_CANCELLED_BY_AGENT_STOP]: "an emergency stop of its agent",
   [REQUEST_CANCELLED_BY_WORKSPACE_STOP]: "an emergency stop of its workspace",
   [REQUEST_CANCELLED_BY_AGENT_DELETION]: "the deletion of its agent",
 };
-const cancelledByStop = (reason: RequestStopReason) => ({
+const cancelledByStop = (reason: SessionStopReason) => ({
   code: "REQUEST_STALE",
   message: `the request was cancelled by ${REQUEST_STOPPED_BY[reason]}`,
 });
@@ -201,7 +209,7 @@ export async function cancelWaitingRequests(
     sessionIds: readonly string[];
     now: Date;
     principal: Principal;
-    reason: RequestStopReason;
+    reason: SessionStopReason;
   },
 ): Promise<number> {
   if (input.sessionIds.length === 0) return 0;
@@ -373,6 +381,27 @@ async function stopSession(
     from === "stopped"
   ) {
     await cancelQueuedInput(tx, session.id, { now, by });
+    return { paused: false, cut: 0 };
+  }
+  // Ended by a person, with its worker still up: the worker is fenced out and
+  // killed. The session closes as asked, so the turn is not cut here but
+  // reads as the end leaves it once the worker is gone.
+  if (CLOSING_ADMISSION_STATES.includes(from)) {
+    if (session.executionId === null) return { paused: false, cut: 0 };
+    const { inputWait } = await stopExecution(tx, session, { now, by });
+    await tx
+      .update(sessions)
+      .set({
+        revision: sql`${sessions.revision} + 1`,
+        leaseEpoch: sql`${sessions.leaseEpoch} + 1`,
+        updatedAt: now,
+      })
+      .where(eq(sessions.id, session.id));
+    await announceInputWaitEnded(tx, {
+      sessionId: session.id,
+      ...inputWait,
+      turnRowId: null,
+    });
     return { paused: false, cut: 0 };
   }
   // Only these run or are about to; a legacy pod binding has no fence to

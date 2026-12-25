@@ -201,6 +201,11 @@ export const workspaceMcpToolSchema = z
     choice: workspaceMcpToolChoiceSchema.nullable(),
     /** Agents may call it, unless an agent manager blocks it for one. */
     allowed: z.boolean(),
+    /**
+     * The server lists it to agents' own accounts and not to the workspace's:
+     * sent to whoever manages the workspace alone.
+     */
+    agent_account_only: z.literal(true).optional(),
   })
   .strict();
 
@@ -275,6 +280,14 @@ export const workspaceMcpServerSchema = z
       .strict(),
     tool_default: workspaceMcpToolDefaultSchema,
     tools: z.array(workspaceMcpToolSchema),
+    /**
+     * Absent when a save drops none, and from a release before it, which says
+     * nothing of what its save drops.
+     */
+    tool_allows_dropped: z.array(z.string()).optional().meta({
+      description:
+        "The tools the server no longer lists whose `allow` the next save of its tool rules drops, by name; that save's receipt names them in `dropped_allows`. Absent when there is none.",
+    }),
     /** Tools the server listed that no session can call: a bad or repeated name. */
     tools_skipped: z.number().int().nonnegative(),
     tools_read_at: timestampSchema.nullable(),
@@ -520,6 +533,18 @@ export const personalMcpConnectionSchema = z
       .strict(),
     /** Last four characters of the caller's static token, if that is how. */
     bearer_last4: z.string().nullable(),
+    /**
+     * How many tools the server lists to the caller's connection; null while
+     * they have not been read since connecting. Absent from a release before it.
+     */
+    tool_count: z.number().int().nonnegative().nullable().optional(),
+    /**
+     * Why the caller's connection cannot be used now, only disconnected:
+     * `layer_off`, the server takes no person's connection any more;
+     * `no_agent`, no agent the caller may use has the server on. Absent while
+     * it can be, and from a release before it.
+     */
+    unusable: z.enum(["layer_off", "no_agent"]).optional(),
   })
   .strict();
 export type PersonalMcpConnection = z.infer<typeof personalMcpConnectionSchema>;
@@ -660,8 +685,8 @@ export const agentMcpConnectionSchema = z
     /** False when the server's `connection_layers` leave out `agent`. */
     allowed: z.boolean(),
     /**
-     * False when they leave out `workspace`: nobody can connect the account
-     * the tool list is read with. An api from before this field leaves it out.
+     * False when they leave out `workspace`: nobody can connect the
+     * workspace's. An api from before this field leaves it out.
      */
     workspace_allowed: z.boolean().optional(),
     /** The kinds of sign-in the server takes; the manager picks one. */
@@ -674,6 +699,8 @@ export const agentMcpConnectionSchema = z
     reauth_reason: workspaceMcpReauthReasonSchema.nullable(),
     connected_by: personSchema.nullable(),
     connected_at: timestampSchema.nullable(),
+    /** As a person's `tool_count`, of the agent's own connection. */
+    tool_count: z.number().int().nonnegative().nullable().optional(),
   })
   .strict();
 export type AgentMcpConnection = z.infer<typeof agentMcpConnectionSchema>;
@@ -706,6 +733,11 @@ export const agentWorkspaceMcpServerSchema = z
           workspace_allowed: z.boolean(),
           /** An agent manager blocked it for this agent. */
           agent_blocked: z.boolean(),
+          /**
+           * The server lists it to this agent's own account and not to the
+           * workspace's: sent to whoever manages the agent alone.
+           */
+          agent_account_only: z.literal(true).optional(),
         })
         .strict(),
     ),

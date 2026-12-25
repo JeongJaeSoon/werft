@@ -61,6 +61,7 @@ const item = (n: number, channelId: string): JudgmentReviewItem => ({
   decision: "quiet",
   reason: "human_conversation",
   answer: null,
+  answeredWithLater: false,
   proposal: null,
   judgedAt: NOW,
 });
@@ -177,6 +178,7 @@ describe("who sees M1's shadow records", () => {
         decision: "quiet",
         reason: "human_conversation",
         answer: null,
+        answered_with_later: false,
         proposal: null,
         judged_at: NOW.toISOString(),
       },

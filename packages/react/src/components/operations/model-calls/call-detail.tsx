@@ -599,15 +599,15 @@ function NearCall({
       <span className="whitespace-nowrap text-subtle-foreground">
         {sameDay ? clockSeconds(at) : `${shortDate(at)} ${clock(at)}`}
       </span>
-      <span className="flex min-w-0 items-center gap-1.5">
+      <span className="flex min-w-0 items-center gap-1.5 max-md:flex-col max-md:items-start max-md:gap-0">
         {helper === undefined ? (
           workOf(call.kind) === "session" ? (
             <CallWorkText call={call} />
           ) : (
-            <span className="truncate">{agentName(call, m)}</span>
+            <span className="max-w-full truncate">{agentName(call, m)}</span>
           )
         ) : (
-          <span className="truncate">{helper}</span>
+          <span className="max-w-full truncate">{helper}</span>
         )}
         <ModelName model={call.model} />
       </span>

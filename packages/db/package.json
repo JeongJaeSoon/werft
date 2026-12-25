@@ -18,6 +18,8 @@
     "./testing/empty-admin-team": "./src/testing/empty-admin-team.ts",
     "./testing/fixture-agent": "./src/testing/fixture-agent.ts",
     "./testing/fixture-team": "./src/testing/fixture-team.ts",
+    "./testing/follow-ups": "./src/testing/follow-ups.ts",
+    "./testing/gateway": "./src/testing/gateway.ts",
     "./testing/launches": "./src/testing/launches.ts",
     "./testing/linked-slack": "./src/testing/linked-slack.ts",
     "./testing/member-manage-allow": "./src/testing/member-manage-allow.ts",
@@ -35,8 +37,7 @@
     "typecheck": "tsc -p tsconfig.json",
     "a2:generate": "bun run scripts/generate-a2-statements.ts",
     "db:generate": "bun run scripts/generate-migration.ts",
-    "db:migrate": "bun run src/migrate.ts",
-    "db:restack": "bun run scripts/restack-migration.ts"
+    "db:migrate": "bun run src/migrate.ts"
   },
   "dependencies": {
     "@werft-ai/contracts": "workspace:*",

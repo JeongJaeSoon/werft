@@ -563,7 +563,7 @@ describe("구성원 화면", () => {
     const down = await askRole(user, "Gone", "member");
     expect(down.textContent).toContain("Gone님을 구성원으로 내릴까요?");
     expect(down.textContent).toContain(
-      "워크스페이스 설정과 구성원을 더는 관리할 수 없습니다. 담당 팀이나 관리자로 정해진 에이전트는 계속 관리합니다.",
+      "워크스페이스 설정과 구성원을 더는 관리할 수 없습니다. 담당 팀이나 에이전트 관리자로 정해진 에이전트는 계속 관리합니다.",
     );
   });
 

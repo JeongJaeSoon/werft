@@ -53,6 +53,8 @@ export type JudgmentReviewItem = {
   reason: JudgmentReason;
   /** Null when no unasked turn was made of it. */
   answer: JudgmentAnswer | null;
+  /** Left quiet, and the reply to a later message of its thread took it along. */
+  answeredWithLater: boolean;
   /** Null unless its turn decided `propose_task`. */
   proposal: StoredTaskProposal | null;
   judgedAt: Date;
@@ -266,6 +268,7 @@ export function createJudgmentReviewService(deps: {
           decision: item.decision,
           reason: item.reason,
           answer: item.answer,
+          answered_with_later: item.answeredWithLater,
           proposal: item.proposal && taskProposalView(item.proposal),
           judged_at: item.judgedAt.toISOString(),
         })),

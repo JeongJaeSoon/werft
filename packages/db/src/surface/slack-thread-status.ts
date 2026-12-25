@@ -10,7 +10,7 @@ import type {
   SurfaceThreadStatusReconcile,
   SurfaceThreadStatusStore,
 } from "@werft-ai/platform";
-import { IN_FLIGHT_STATUSES } from "@werft-ai/platform";
+import { publicStatus } from "@werft-ai/platform";
 import { exists, type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import {
@@ -84,17 +84,14 @@ export function createPostgresSlackThreadStatusStore(
       return new Map<string, SurfaceThreadStatusFacts>();
     const sessions = sessionsJoined();
     const SESSION_ID = sessionsRowId();
-    const turnIs = (statuses: readonly string[]) =>
-      sessionTurnIn('"sessions"."id"', statuses);
     const rows = await db
       .select({
         id: sessions.id,
         admissionState: sessions.admissionState,
+        status: sessions.status,
+        awaitingInput: exists(actionableOfSession(db)),
         executionRevoked: sessionExecutionRevoked(),
-        unknownTurn: turnIs(["outcome_unknown"]),
-        runningTurn: turnIs(IN_FLIGHT_STATUSES),
-        queuedTurn: turnIs(["queued"]),
-        answerableRequest: exists(actionableOfSession(db)),
+        unknownTurn: sessionTurnIn('"sessions"."id"', ["outcome_unknown"]),
         actionStages: sql<
           { kind: "push_intent" | "pull_request"; id: string; state: string }[]
         >`coalesce((
@@ -121,11 +118,9 @@ export function createPostgresSlackThreadStatusStore(
         row.id,
         {
           admissionState: row.admissionState as AdmissionState,
+          status: publicStatus(row.status, Boolean(row.awaitingInput)),
           executionRevoked: Boolean(row.executionRevoked),
           unknownTurn: Boolean(row.unknownTurn),
-          answerableRequest: Boolean(row.answerableRequest),
-          runningTurn: Boolean(row.runningTurn),
-          queuedTurn: Boolean(row.queuedTurn),
           actionStages: row.actionStages.map(({ kind, id, state }) => ({
             kind,
             id,

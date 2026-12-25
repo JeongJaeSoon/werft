@@ -6,6 +6,7 @@ import type {
   UserLocale,
 } from "@werft-ai/contracts";
 import type { ChannelConversationKey } from "../../conversations/ports/conversation-store.ts";
+import type { RepliedQuestion } from "../../sessions/ports/pending-requests.ts";
 import type { SurfaceInboundFence } from "./surface-inbound-event-store.ts";
 
 /**
@@ -65,20 +66,29 @@ export type BoundReplyPost = {
 };
 
 /** Work that is closed, as a mention in its thread waits on it. */
-export type ClosedWork =
-  // receiptIdSchema parsed.
-  | { admission: "closing"; closeReceiptId: string | null }
-  | { admission: "closed" };
+export type ClosedWork = {
+  /** `settling`: it may still be running, a close draining or a turn being cut. */
+  state: "settling" | "done";
+  /** The control that ends it; receiptIdSchema parsed, null when none is open. */
+  endReceiptId: string | null;
+  /** A person ended it, so its thread lets go of it whatever the settings say. */
+  endedByPerson: boolean;
+};
 
 /**
  * Work that is stopped or paused, as a post in its thread finds it: work still
  * open (a stop or a pause closes nothing) whose session takes no input until
- * it is resumed.
+ * it is resumed, or whose person stopped it (`byPerson`).
  */
 export type StoppedWork = {
   admission: "stopping" | "stopped" | "pausing" | "paused";
   /** Why the system paused it; null for a person's pause, and for a stop. */
   pauseReason: (typeof PAUSE_REASON_VALUES)[number] | null;
+  /**
+   * A person stopped the work and nothing holds its session: no resume is
+   * needed, and it goes on once someone asks the agent.
+   */
+  byPerson: boolean;
   /** What a resume of it is asked against. */
   revision: number;
   /** Which stop this is: a session stopped again after a resume is in another. */
@@ -124,10 +134,22 @@ export interface BoundReplyStore {
   work(sessionId: string): Promise<"open" | "closed">;
   /**
    * The session's work as a mention in its thread sees it: null while it is
-   * open; `closing` with the close receipt its drain waits on (null when none
-   * is found), or `closed`.
+   * open.
    */
   closedWork(sessionId: string): Promise<ClosedWork | null>;
+  /**
+   * Whether the link's thread has a progress message up, which says itself
+   * that the work was stopped.
+   */
+  progressShown(sessionLinkId: string): Promise<boolean>;
+  /**
+   * The question a reply under the answer key `key` answers: the one it did
+   * already, else the last the session asked that may still take an answer.
+   */
+  repliedQuestion(
+    sessionId: string,
+    key: string,
+  ): Promise<RepliedQuestion | null>;
   /** The session's work when it is stopped or paused; null for any other. */
   stoppedWork(sessionId: string): Promise<StoppedWork | null>;
   /** The thread's work when the cleanup hides it; null for any other. */

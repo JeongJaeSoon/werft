@@ -3,6 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import type { WorkerCapabilities } from "@werft-ai/contracts";
 import {
+  sessionAgentText,
   WORKER_LEASE_LOST_END_REASON,
   type WorkerGateway,
 } from "@werft-ai/platform";
@@ -74,6 +75,9 @@ afterEach(async () => {
 
 const digestOf = (text: string) =>
   createHash("sha256").update(text).digest("hex");
+/** What a session of the fixture agent follows when its card holds `text`. */
+const told = (text: string | null) =>
+  sessionAgentText({ name: "fixture agent", agentsMd: text });
 const cardOf = (text: string | null) =>
   text === null ? {} : { agents_md: text };
 
@@ -207,7 +211,7 @@ describe("agent instructions in the claim", () => {
     const text = `Answer as the release reviewer. ${randomUUID()}`;
     const { sessionId } = await sessionWith(text);
     const { claimed } = await claimLaunch(db, gateway, sessionId, CAPABLE);
-    expect(claimed.runtime_config.agents_md).toBe(text);
+    expect(claimed.runtime_config.agents_md).toBe(told(text));
   });
 
   test("a worker that did not announce agents_md is handed none, and its claim goes through", async () => {
@@ -225,7 +229,7 @@ describe("agent instructions in the claim", () => {
       .where(eq(sessions.id, sessionId));
     await activatedWith(release, "active");
     const { claimed } = await claimLaunch(db, gateway, sessionId, CAPABLE);
-    expect(claimed.runtime_config.agents_md).toBe("own");
+    expect(claimed.runtime_config.agents_md).toBe(told("own"));
   });
 });
 
@@ -237,7 +241,7 @@ describe("a turn's preface", () => {
     const first = await next(worker);
     expect(first.preface).toBeUndefined();
     expect((await turnRow(sessionId, first.turn_id))?.digest).toBe(
-      digestOf(text),
+      digestOf(told(text)),
     );
   });
 
@@ -249,21 +253,23 @@ describe("a turn's preface", () => {
   test("changed instructions come whole as the preface, the turn records their digest, and the person's input stays theirs", async () => {
     const after = `Be thorough. ${randomUUID()}`;
     const { sessionId, claimed, worker } = await secondTurn("Be brief.", after);
-    expect(claimed.runtime_config.agents_md).toBe(after);
+    expect(claimed.runtime_config.agents_md).toBe(told(after));
     const second = await next(worker);
-    expect(second.preface).toEqual({ agents_md: after });
+    expect(second.preface).toEqual({ agents_md: told(after) });
     expect(second.message).toBe(`${NEW_WORKER_LINE}\n\nsecond input`);
     expect(await turnRow(sessionId, second.turn_id)).toEqual({
-      digest: digestOf(after),
+      digest: digestOf(told(after)),
       message: "second input",
     });
   });
 
-  test("instructions taken out come as a preface of none", async () => {
+  test("instructions taken out come as a preface of the agent's name alone", async () => {
     const { sessionId, worker } = await secondTurn("Be brief.", null);
     const second = await next(worker);
-    expect(second.preface).toEqual({ agents_md: null });
-    expect((await turnRow(sessionId, second.turn_id))?.digest).toBeNull();
+    expect(second.preface).toEqual({ agents_md: told(null) });
+    expect((await turnRow(sessionId, second.turn_id))?.digest).toBe(
+      digestOf(told(null)),
+    );
   });
 
   test("a third turn is weighed against the second, not the first", async () => {
@@ -281,7 +287,7 @@ describe("a turn's preface", () => {
     await sendInput(db, OWNER, sessionId, "withdrawn input");
     await cancelQueuedInput(db, sessionId, {
       now: new Date(),
-      by: "terminate",
+      by: "emergency stop",
     });
     await sendInput(db, OWNER, sessionId, "third input");
     const third = await next(worker);
@@ -299,7 +305,7 @@ describe("a turn's preface", () => {
       await endedUnsent(worker, (await next(worker)).turn_id, status, reason);
       await sendInput(db, OWNER, sessionId, "third input");
       const third = await next(worker);
-      expect(third.preface).toEqual({ agents_md: after });
+      expect(third.preface).toEqual({ agents_md: told(after) });
       expect(third.message).toBe(`${NEW_WORKER_LINE}\n\nthird input`);
       await finishTurn(gateway, worker, third.turn_id, false);
       await sendInput(db, OWNER, sessionId, "fourth input");
@@ -319,7 +325,7 @@ describe("a turn's preface", () => {
       sessionId,
       CAPABLE,
     );
-    expect((await next(replacing)).preface).toEqual({ agents_md: after });
+    expect((await next(replacing)).preface).toEqual({ agents_md: told(after) });
   });
 
   test("a turn that server shutdowns cut again and again carries its preface once: not its continuations, nor the person's reply once it is held", async () => {
@@ -351,7 +357,7 @@ describe("a turn's preface", () => {
     const reply = await next(current);
     expect(reply.message).toBe(`${NEW_WORKER_LINE}\n\ngo on`);
     expect([...handed, reply.preface]).toEqual([
-      { agents_md: after },
+      { agents_md: told(after) },
       undefined,
       undefined,
       undefined,
@@ -367,7 +373,9 @@ describe("a turn's preface", () => {
     await activatedWith(release, "Be thorough.");
     await sendInput(db, OWNER, sessionId, "second input");
     const replacing = await claimLaunch(db, gateway, sessionId, CAPABLE);
-    expect(replacing.claimed.runtime_config.agents_md).toBe("Be thorough.");
+    expect(replacing.claimed.runtime_config.agents_md).toBe(
+      told("Be thorough."),
+    );
     expect((await next(replacing.worker)).preface).toBeUndefined();
   });
 
@@ -385,7 +393,7 @@ describe("a turn's preface", () => {
     );
     await fellBack(replacing, 0);
     const third = await next(replacing);
-    expect(third.preface).toEqual({ agents_md: after });
+    expect(third.preface).toEqual({ agents_md: told(after) });
     // Unsaved, so the session still stands on the earlier checkpoint.
     await finishTurn(gateway, replacing, third.turn_id, false);
     await sendInput(db, OWNER, sessionId, "fourth input");
@@ -421,7 +429,7 @@ describe("a turn's preface", () => {
     );
     await fellBack(replacing, 0);
     const third = await next(replacing);
-    expect(third.preface).toEqual({ agents_md: after });
+    expect(third.preface).toEqual({ agents_md: told(after) });
     await endedUnsent(
       replacing,
       third.turn_id,
@@ -430,7 +438,7 @@ describe("a turn's preface", () => {
       checkpointOf(sessionId, 2),
     );
     await sendInput(db, OWNER, sessionId, "fourth input");
-    expect((await next(replacing)).preface).toEqual({ agents_md: after });
+    expect((await next(replacing)).preface).toEqual({ agents_md: told(after) });
   });
 
   test("on checkpoints from before their attempt was recorded, a fallback is judged by the session's own, not by another session's taken at later turns", async () => {
@@ -464,7 +472,7 @@ describe("a turn's preface", () => {
     await sendInput(db, OWNER, sessionId, "fourth input");
     const { worker: replacing } = await claim();
     await fellBack(replacing, 1);
-    expect((await next(replacing)).preface).toEqual({ agents_md: after });
+    expect((await next(replacing)).preface).toEqual({ agents_md: told(after) });
   });
 
   for (const lost of [false, true]) {
@@ -477,7 +485,9 @@ describe("a turn's preface", () => {
         await sendInput(db, OWNER, sessionId, "third input");
         started = await claimLaunch(db, gateway, sessionId, RESTARTS);
       }
-      expect(started.claimed.runtime_config.agents_md).toBe("Be thorough.");
+      expect(started.claimed.runtime_config.agents_md).toBe(
+        told("Be thorough."),
+      );
       expect((await next(started.worker)).preface).toBeUndefined();
     });
   }
@@ -493,7 +503,9 @@ describe("a turn's preface", () => {
     );
     await activatedWith(later, "Be brief.", { model: "not-served" });
     await sendInput(db, OWNER, sessionId, "third input");
-    expect((await next(worker)).preface).toEqual({ agents_md: "Be brief." });
+    expect((await next(worker)).preface).toEqual({
+      agents_md: told("Be brief."),
+    });
   });
 
   test("the first turn after an operator's start_fresh carries none: its claim has the changed instructions", async () => {
@@ -520,7 +532,7 @@ describe("a turn's preface", () => {
       }),
     ).toMatchObject({ outcome: "accepted" });
     const fresh = await claimLaunch(db, gateway, sessionId, CAPABLE);
-    expect(fresh.claimed.runtime_config.agents_md).toBe("Be thorough.");
+    expect(fresh.claimed.runtime_config.agents_md).toBe(told("Be thorough."));
     const second = await next(fresh.worker);
     expect(second.message).toBe(`${NEW_WORKER_LINE}\n\nsecond input`);
     expect(second.preface).toBeUndefined();
@@ -545,8 +557,12 @@ describe("a turn's preface", () => {
     // A release the session cannot follow keeps its worker, and its
     // instructions are the session's all the same.
     await activatedWith(release, "Be thorough.", { model: "not-served" });
-    expect(await unsent("fourth input")).toEqual({ agents_md: "Be thorough." });
-    expect((await next(worker)).preface).toEqual({ agents_md: "Be thorough." });
+    expect(await unsent("fourth input")).toEqual({
+      agents_md: told("Be thorough."),
+    });
+    expect((await next(worker)).preface).toEqual({
+      agents_md: told("Be thorough."),
+    });
   });
 
   test("a turn handed out again carries the same preface", async () => {
@@ -555,6 +571,6 @@ describe("a turn's preface", () => {
     const handed = await next(worker);
     const again = await next(worker);
     expect(again.turn_id).toBe(handed.turn_id);
-    expect(again.preface).toEqual({ agents_md: after });
+    expect(again.preface).toEqual({ agents_md: told(after) });
   });
 });

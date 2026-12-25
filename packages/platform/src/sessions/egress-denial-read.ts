@@ -10,6 +10,7 @@ import {
   type AuthorizationPolicy,
   type Caller,
   NOT_FOUND,
+  readsPresentTeamOnly,
   requirePermitted,
   wouldAllow,
 } from "../access-control/index.ts";
@@ -26,12 +27,14 @@ export interface EgressDenialReadStore {
   /**
    * The workspace's sessions' refusals, one line per agent, host and port,
    * the latest refused first. With `agentId`, that agent's alone, and null
-   * when it is no live agent of the workspace. With `address`, that
+   * when it is no live agent of the workspace; `presentTeamOnly` leaves out
+   * those of before its managing team came to it. With `address`, that
    * host:port's line alone.
    */
   summaries(input: {
     workspaceId: string;
     agentId?: string;
+    presentTeamOnly?: boolean;
     address?: { host: string; port: number };
     cursor?: string;
     limit: number;
@@ -92,7 +95,10 @@ export function createEgressDenialReadService(deps: {
       );
     },
 
-    /** One agent's lines: the workspace's admins and the agent's admins. */
+    /**
+     * One agent's lines: the workspace's admins, and the agent's admins those
+     * of its present managing team's time.
+     */
     async listAgentEgressDenials(
       caller: Caller,
       rawAgentId: string,
@@ -108,6 +114,11 @@ export function createEgressDenialReadService(deps: {
         await store.summaries({
           workspaceId: caller.ownerId,
           agentId,
+          presentTeamOnly: await readsPresentTeamOnly(
+            authorization,
+            caller,
+            "egress_denial.read",
+          ),
           ...pageOf(query),
         }),
       );

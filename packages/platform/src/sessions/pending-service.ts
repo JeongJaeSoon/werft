@@ -1,6 +1,7 @@
 import {
   ANSWERABLE_PENDING_REQUESTS_MAX,
   answerTextRefusal,
+  type EndingNoticeItem,
   type ListAnswerablePendingRequestsResponse,
   type ListPendingRequestsResponse,
   type PostSessionAnswerRequest,
@@ -21,10 +22,12 @@ import {
 import { payloadHash } from "../payload-hash.ts";
 import { mayAnswerRequest } from "./fleet.ts";
 import {
+  type AnswerPost,
   type PendingRequestOutcome,
   type PendingRequestStore,
   REQUEST_CANCELLED_BY_AGENT_DELETION,
   REQUEST_CANCELLED_BY_AGENT_STOP,
+  REQUEST_CANCELLED_BY_TEAM_CHANGE,
   REQUEST_CANCELLED_BY_WORKSPACE_STOP,
   type RequestStopReason,
 } from "./ports/pending-requests.ts";
@@ -36,6 +39,7 @@ const STOPPED_BY: Record<RequestStopReason, string> = {
   [REQUEST_CANCELLED_BY_AGENT_STOP]: "An emergency stop of the agent",
   [REQUEST_CANCELLED_BY_WORKSPACE_STOP]: "An emergency stop of the workspace",
   [REQUEST_CANCELLED_BY_AGENT_DELETION]: "The deletion of the agent",
+  [REQUEST_CANCELLED_BY_TEAM_CHANGE]: "A change of the agent's managing team",
 };
 
 // Kept apart from the session service so the answer path owns its own
@@ -45,8 +49,10 @@ export function createPendingRequestService(deps: {
   store: PendingRequestStore;
   /** The caller's stopped waits, listed beside what they may answer. */
   stoppedWaits?: { list(caller: Caller): Promise<StoppedWaitItem[]> };
+  /** The closed sessions whose unconfirmed work the caller is told of. */
+  endingNotices?: { list(caller: Caller): Promise<EndingNoticeItem[]> };
 }) {
-  const { authorization, store, stoppedWaits } = deps;
+  const { authorization, store, stoppedWaits, endingNotices } = deps;
   const mayAnswer = (actor: Caller, sessionId: string, requestId?: string) =>
     mayAnswerRequest(authorization, actor, sessionId, requestId);
 
@@ -159,6 +165,9 @@ export function createPendingRequestService(deps: {
         ...(stoppedWaits && {
           stopped_waits: await stoppedWaits.list(actor),
         }),
+        ...(endingNotices && {
+          session_endings: await endingNotices.list(actor),
+        }),
       };
     },
 
@@ -182,6 +191,8 @@ export function createPendingRequestService(deps: {
         body: PostSessionAnswerRequest;
         /** The Slack channel it was pressed in. */
         channelId?: string;
+        /** The Slack posts it was written in. */
+        posts?: readonly AnswerPost[];
       },
     ): Promise<PostSessionAnswerResponse> {
       const judge = () =>
@@ -227,6 +238,7 @@ export function createPendingRequestService(deps: {
           decisionId: decision.decision_id,
         },
         channelId: input.channelId,
+        posts: input.posts,
         answererSubject: actor.subject,
       });
       switch (result.outcome) {

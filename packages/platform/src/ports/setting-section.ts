@@ -1,4 +1,4 @@
-import type { SettingsNeed } from "@werft-ai/contracts";
+import type { SettingsNeed, SettingsPlanLeave } from "@werft-ai/contracts";
 import { SessionServiceError } from "../access-control/index.ts";
 import type { TeamActor } from "../access-control/ports/team-store.ts";
 
@@ -39,16 +39,18 @@ export interface SettingListSection<Tx> {
   ): Promise<string[]>;
 }
 
+export type SettingRefusals = ReadonlyMap<string, SettingsPlanLeave["reason"]>;
+
 export interface SettingValueSection<Tx> {
   /** The definitions' ids. */
   values: readonly string[];
   /** The saved values as stored; a setting nothing saved is left out. */
   read(tx: Tx, workspaceId: string): Promise<ReadonlyMap<string, unknown>>;
-  /** Which of these new values the database cannot take. */
+  /** Which of these new values cannot be saved here, by id, and why. */
   refused?(
     tx: Tx,
     values: ReadonlyMap<string, unknown>,
-  ): Promise<readonly string[]>;
+  ): Promise<SettingRefusals>;
   write(
     tx: Tx,
     actor: TeamActor,

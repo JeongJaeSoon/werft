@@ -175,6 +175,7 @@ describe("the publish DMs that are owed", () => {
         agentId: world.agentId,
         agentName: "Ops",
         agentSummary: "Triages issues",
+        emoji: false,
         teamName: "Platform",
         appId: world.appRowId,
         installationId: world.installationId,

@@ -8,7 +8,9 @@ import type {
   ConversationTurnDecision,
   ConversationTurnId,
   ConversationTurnLeaseId,
+  GitHubPullRequestOutcomeState,
 } from "@werft-ai/contracts";
+import type { CONVERSATION_WAIT_TOOL } from "@werft-ai/contracts/conversation-waits";
 import type { FOLLOW_UP_TOOL } from "@werft-ai/contracts/follow-ups";
 import type {
   ConversationRepositoryReadTool,
@@ -47,6 +49,11 @@ export type ConversationToolTurn = {
   thread: SourcePlace | null;
   /** A channel introduction's turn: it may introduce or stay quiet, no more. */
   introduction?: true;
+  /**
+   * The agent's own turn that something a Werft user asked for woke: it may
+   * open a task, or hand to one, as that request going on.
+   */
+  woken?: true;
   /**
    * A look-around run's turn that reads one channel, from `since` on: it may
    * read that channel and report of it, no more.
@@ -116,10 +123,22 @@ export type ConversationOpenTask = {
   createdAt: Date;
 };
 
+/** An open task as list_open_tasks tells an internal conversation of it. */
+export type ConversationListedTask = ConversationOpenTask & {
+  /** Its open thread in the turn's channel or DM; null for none there. */
+  threadTs: string | null;
+  /** Told of other channels: a guest does not see it. */
+  closedToGuests: boolean;
+  /** How the newest pull request it opened stands; null when it opened none. */
+  pullRequest: GitHubPullRequestOutcomeState | null;
+};
+
 /** The task of a turn's own thread, as read_task_progress reads it. */
 export type ConversationThreadTask = ConversationOpenTask & {
   /** The partition its events are read in. */
   ownerId: string;
+  /** Ended, or on its way there: nothing is handed to it. */
+  ended: boolean;
   /** Told of channels other than its own: it says what its thread was told. */
   told: boolean;
   /** Its newest events are the ones after this cursor; undefined: all. */
@@ -153,8 +172,8 @@ export interface ConversationReadToolStore {
       leaseId: ConversationTurnLeaseId;
       runtimeId: ConversationRuntimeId;
       /**
-       * A read tool, a repository or channel read tool, a decision tool or
-       * the follow-up tool: each counts the same. Only a read tool's name is
+       * A read tool, a repository or channel read tool, a decision tool, the
+       * follow-up tool or the wait tool: each counts the same. Only a read tool's name is
        * kept as what the turn read.
        */
       tool:
@@ -162,7 +181,8 @@ export interface ConversationReadToolStore {
         | ConversationRepositoryReadTool
         | ChannelReadTool
         | ConversationTurnDecision
-        | typeof FOLLOW_UP_TOOL;
+        | typeof FOLLOW_UP_TOOL
+        | typeof CONVERSATION_WAIT_TOOL;
       now: Date;
     } & ConversationRuntimeTokenCaller,
   ): Promise<ConversationToolAdmission>;
@@ -225,6 +245,8 @@ export interface ConversationReadToolStore {
     keys: readonly SourceKey[],
     written: readonly WrittenPost[],
   ): Promise<boolean>;
+  /** Whether the turn's sources overflowed. */
+  readTooMuch(turnId: ConversationTurnId): Promise<boolean>;
   /**
    * Keeps that a tool read what only an internal channel's turn is given,
    * before it is handed on; false when the turn is no longer running.
@@ -249,20 +271,21 @@ export interface ConversationReadToolStore {
    * The conversation's tasks that have not ended, newest first, that `viewer`
    * sees; with no viewer, only those shared with the workspace or behind the
    * conversation's own private channel. A DM turn of the DM's own person also
-   * lists their standalone sessions of the agent; a channel turn never does.
+   * lists their standalone sessions of the agent; a channel turn never does,
+   * nor a session that left its thread, whoever the viewer is.
    */
   openTasks(input: {
     turn: ConversationToolTurn;
     viewer: SessionViewer | null;
     limit: number;
-  }): Promise<ConversationOpenTask[]>;
+  }): Promise<ConversationListedTask[]>;
   /**
    * The task of the turn's own topic thread, ended or not, that `viewer`
    * sees as openTasks judges it: the session of the thread's link of the
    * turn's install, agent and workspace, the open link first, else the
-   * newest. Null when the thread has none, that link is revoked, or the
-   * viewer does not see its session; `events` is how many newest events
-   * `eventsAfter` leaves.
+   * newest. Null when the thread has none, that link is revoked, its session
+   * left the thread, or the viewer does not see it; `events` is how many
+   * newest events `eventsAfter` leaves.
    */
   threadTask(input: {
     turn: ConversationToolTurn;

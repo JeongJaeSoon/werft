@@ -4,10 +4,12 @@ import {
 } from "@werft-ai/contracts";
 import { eq } from "drizzle-orm";
 import { notifyAfterCommit } from "../commit-notices.ts";
+import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { queueMessages, sessions, unassignedSessions } from "../schema.ts";
 import { wakeDormant } from "./dormant.ts";
 import { wakeScheduler } from "./scheduler-wake.ts";
+import { settleStatus } from "./session-events.ts";
 
 export type EnqueueInput = {
   sessionId: string;
@@ -69,6 +71,9 @@ export async function enqueueWithin(
       .values({ sessionId: input.sessionId, partition: session.partition })
       .onConflictDoNothing({ target: unassignedSessions.sessionId });
     await wakeScheduler(tx, "queued");
+  }
+  if (input.turnId !== undefined) {
+    await settleStatus(tx, { sessionId: session.id, now: await dbNow(tx) });
   }
   // Told once this has committed: a worker waiting in nextInput reads the
   // queue again then rather than at its next interval. In the stored

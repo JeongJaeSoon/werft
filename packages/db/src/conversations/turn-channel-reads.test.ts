@@ -18,6 +18,7 @@ import {
 import {
   type ConversationViewer,
   createChannelReads,
+  type HeldChannelRead,
   type TurnChannelRead,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
@@ -349,6 +350,7 @@ describe("a turn's channel reads on PostgreSQL", () => {
       turnId = conversationTurnIdSchema.parse(randomUUID());
       await insertTurn();
     });
+    const instead = { text: "said instead", reason: "kept_reason" };
     const decide = () =>
       client.query(
         `UPDATE conversation_turns SET state = 'decided', decision = 'reply',
@@ -383,8 +385,27 @@ describe("a turn's channel reads on PostgreSQL", () => {
       const kept = await store().channelsRead(turnId);
       expect(kept).toHaveLength(2);
       for (const method of ["history", "search"] as const) {
-        expect(kept).toContainEqual({ channelId: "C0HOME", method });
+        expect(kept).toContainEqual({
+          channelId: "C0HOME",
+          channelName: "home",
+          method,
+          readAt: expect.any(Date),
+          ageMs: expect.any(Number),
+        });
       }
+    });
+
+    test("how long ago a search found posts is told by the first, whatever a later one finds", async () => {
+      const search = read({ method: "search", since: null, until: null });
+      await store().record(turnId, search);
+      await client.query(
+        "UPDATE conversation_turn_channel_reads SET read_at = read_at - interval '9 minutes' WHERE turn_id = $1",
+        [turnId],
+      );
+      await store().record(turnId, search);
+      const [found] = (await store().channelsRead(turnId)) as HeldChannelRead[];
+      expect(found?.ageMs).toBeGreaterThanOrEqual(9 * 60_000);
+      expect(found?.ageMs).toBeLessThan(10 * 60_000);
     });
 
     test("a refusal that may not name the channel is kept with none, and is no channel read", async () => {
@@ -454,6 +475,18 @@ describe("a turn's channel reads on PostgreSQL", () => {
       expect(await line()).toEqual({
         history: [{ id: "C0SUPPORT", name: "C0SUPPORT", days: 7 }],
         search: [{ id: "C0NEWS", name: null }],
+        found_at: expect.any(String),
+      });
+      // What a search found is said of the turn's own channel too, and the
+      // day told is the first search's.
+      const first = (await line())?.found_at;
+      await store().record(
+        turnId,
+        read({ method: "search", since: null, until: null }),
+      );
+      expect(await line()).toMatchObject({
+        search: [{ id: "C0NEWS" }, { id: "C0HOME" }],
+        found_at: first,
       });
       // Going on to an earlier page widens the period it tells.
       await store().record(
@@ -465,7 +498,7 @@ describe("a turn's channel reads on PostgreSQL", () => {
         }),
       );
       expect((await line())?.history).toMatchObject([{ days: 21 }]);
-      await store().withhold(turnId, "said instead");
+      await store().withhold(turnId, "withheld", instead);
       expect(await line()).toBeUndefined();
     });
 
@@ -589,7 +622,7 @@ describe("a turn's channel reads on PostgreSQL", () => {
 
     test("withheld, the reads say so and the answer kept is what is said instead", async () => {
       await store().record(turnId, read());
-      await store().withhold(turnId, "said instead");
+      await store().withhold(turnId, "withheld", instead);
       const answer = async () =>
         (
           await client.query<Record<string, unknown>>(
@@ -605,11 +638,18 @@ describe("a turn's channel reads on PostgreSQL", () => {
       expect(await store().channelsRead(turnId)).toBe("withheld");
       expect((await shown()).items).toMatchObject([{ refused: "withheld" }]);
       await decide();
-      await store().withhold(turnId, "said instead");
+      await store().withhold(turnId, "withheld", instead);
       expect(await answer()).toEqual({
         answer_text: "said instead",
-        decision_reason: "channel_read_withheld",
+        decision_reason: "kept_reason",
       });
+    });
+
+    test("one whose answer came too late says that, and is still held so", async () => {
+      await store().record(turnId, read({ method: "search" }));
+      await store().withhold(turnId, "answer_late", instead);
+      expect(await store().channelsRead(turnId)).toBe("answer_late");
+      expect((await shown()).items).toMatchObject([{ refused: "answer_late" }]);
     });
 
     test("withheld, the task and the routine it proposed are closed, and no other turn's", async () => {
@@ -655,7 +695,7 @@ describe("a turn's channel reads on PostgreSQL", () => {
       await decide();
       await proposals(turnId);
 
-      await store().withhold(turnId, "said instead");
+      await store().withhold(turnId, "withheld", instead);
       expect(await statesOf(turnId)).toEqual({
         task: [{ state: "expired", ended: true }],
         routine: [{ state: "expired" }],

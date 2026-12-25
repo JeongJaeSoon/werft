@@ -321,6 +321,9 @@ export function claudeStartConfig(
     ...(config.memoryDirectory === undefined
       ? {}
       : { memoryDirectory: config.memoryDirectory }),
+    ...(config.readableDirectories === undefined
+      ? {}
+      : { readableDirectories: config.readableDirectories }),
     ...(config.maxBudgetUsd === undefined
       ? {}
       : { maxBudgetUsd: config.maxBudgetUsd }),
@@ -358,13 +361,14 @@ export class ClaudeAgentRuntime implements AgentRuntime {
       undefined,
       start.toolDecisions,
     );
-    const precheckTool = this.deps.precheckTool;
+    const { precheckTool, endsTurn } = this.deps;
     return claudeContractRun(
       (hooks) =>
-        driver.start(
-          config,
-          precheckTool === undefined ? hooks : { ...hooks, precheckTool },
-        ),
+        driver.start(config, {
+          ...hooks,
+          ...(precheckTool === undefined ? {} : { precheckTool }),
+          ...(endsTurn === undefined ? {} : { endsTurn }),
+        }),
       {
         ...(this.deps.toolCallWaitMs === undefined
           ? {}
@@ -1006,7 +1010,10 @@ function decisionOf(
       return {
         behavior: "deny",
         message: answer.message ?? CANCELLED[answer.reason],
-        ...(answer.reason === "park" ? { interrupt: true } : {}),
+        // The host ends the turn with these two.
+        ...(answer.reason === "park" || answer.reason === "expired"
+          ? { interrupt: true }
+          : {}),
       };
   }
 }

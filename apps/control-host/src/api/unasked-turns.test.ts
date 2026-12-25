@@ -243,7 +243,7 @@ describe("an unasked turn's start", () => {
       await h.turns.start({ ...h.request, priorityClass });
       return h.enqueued[0]?.[0].channel_read_tools;
     };
-    expect(await given("engaged")).toEqual(["read_channel", "search_channels"]);
+    expect(await given("engaged")).toEqual(["read_channel"]);
     expect(await given("overheard")).toBeUndefined();
   });
 

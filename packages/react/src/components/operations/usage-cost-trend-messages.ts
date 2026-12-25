@@ -38,7 +38,7 @@ export const USAGE_COST_TREND_MESSAGES: Readonly<
     total: "합계",
     rest: (count) => (count === undefined ? "나머지" : `나머지 ${count}개`),
     noName: "이름 없음",
-    deletedAgent: "지워진 에이전트",
+    deletedAgent: "삭제된 에이전트",
     partial: "보고 안 된 비용 있음",
     notReported: "보고 안 됨",
     dayCount: (days) => `${days}일`,

@@ -13,11 +13,17 @@ import type {
   TerminalTurnStatus,
   TranscriptReport,
   TurnContextReport,
+  TurnFile,
+  WorkerScope,
   WorkspaceDescriptor,
 } from "@werft-ai/contracts";
 import {
   TURN_BUDGET_EXCEEDED_REASON,
+  TURN_INPUT_WAIT_EXPIRED_REASON,
+  TURN_INPUT_WAIT_PARKED_REASON,
+  TURN_INTERRUPTED_BEFORE_INPUT_REASON,
   TURN_STORAGE_UNAVAILABLE_REASON,
+  TURN_TIMEOUT_BEFORE_INPUT_REASON,
 } from "@werft-ai/contracts";
 import {
   type AgentRun,
@@ -221,6 +227,16 @@ export type WorkerHostOptions = {
     folderNotice(): string | undefined;
     noticeSent(): void;
   };
+  /**
+   * Lays out the files attached to the session's messages before a turn's
+   * input goes, and answers the line that input says of its own.
+   */
+  turnFiles?: {
+    take(
+      scope: WorkerScope,
+      files: readonly TurnFile[] | undefined,
+    ): Promise<string | undefined>;
+  };
   /** The git settings the claim's engine runs every git under. */
   gitEnvironment?: (
     claim: BootstrapClaimResponse,
@@ -359,6 +375,8 @@ export type Turn = {
    * kept for the checkpoint, and the park control that asked, if one did.
    */
   parking?: { approvals: ParkedApproval[]; controlId?: string };
+  /** The turn is being cut because a request it waited on expired. */
+  waitExpired?: true;
   /** The turn was asked to stop before its next tool, or ran long. */
   boundaryStop?: BoundaryStopAsk | undefined;
   /** The input went to the engine: an interrupt can only reach it from here. */
@@ -506,8 +524,8 @@ export const TOOL_USE_FRAME_WAIT_MS = 10_000;
 // again a minute later, this many times; then the turn waits live.
 export const PARK_NOT_NOW_MAX = 5;
 /**
- * The most an approval-wait checkpoint may take, lease to upload. Past it
- * the request is registered without one, and a crash leaves the turn unknown
+ * The most an approval-wait checkpoint may take once its lease is held. Past
+ * it the request is registered without one, and a crash leaves the turn unknown
  * as before.
  */
 export const APPROVAL_CHECKPOINT_MS = 10_000;
@@ -624,6 +642,32 @@ export function unsavedTerminal(
     status: "failed",
     reason: TURN_STORAGE_UNAVAILABLE_REASON,
   };
+}
+
+/** What a turn whose input never went out settles as, once something ends it. */
+export function unsentTerminal(turn: Turn): Settlement | undefined {
+  if (turn.sent || turn.closed || !turn.fresh) return undefined;
+  if (!turn.timedOut && !turn.interrupting) return undefined;
+  return {
+    status: turn.timedOut ? "failed" : "interrupted",
+    reason: turn.timedOut
+      ? TURN_TIMEOUT_BEFORE_INPUT_REASON
+      : TURN_INTERRUPTED_BEFORE_INPUT_REASON,
+    result: null,
+    usage: null,
+  };
+}
+
+/** How a turn cut while it waited on a person ends; undefined unless that cut ended it. */
+export function waitEnd(
+  turn: Turn | undefined,
+  reported: Settlement,
+): Settlement | undefined {
+  if (reported.status !== "interrupted") return undefined;
+  if (turn?.parking)
+    return { ...reported, reason: TURN_INPUT_WAIT_PARKED_REASON };
+  if (turn?.waitExpired)
+    return { ...reported, reason: TURN_INPUT_WAIT_EXPIRED_REASON };
 }
 
 /** A turn cut at a limit settles with the limit's reason, unless something else ended it. */

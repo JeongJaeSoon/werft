@@ -184,7 +184,9 @@ describe("Claude SDK run", () => {
 
 describe("Claude SDK run approval-wait checkpoint", () => {
   const key = { projectKey: "p", sessionId: "s1" };
-  function mirrored() {
+  function mirrored(
+    streamed: AsyncIterable<unknown> = (async function* () {})(),
+  ) {
     const progress = new MirrorProgress();
     const store = progress.watch({
       append: async () => {},
@@ -195,7 +197,7 @@ describe("Claude SDK run approval-wait checkpoint", () => {
     const run = new ClaudeSdkRun(
       "approval",
       new InputStream(),
-      { interrupt: async () => undefined, close: () => undefined } as never,
+      streamed as never,
       new AbortController(),
       ResumedHistory.empty(),
       ledger,
@@ -233,6 +235,53 @@ describe("Claude SDK run approval-wait checkpoint", () => {
     expect(grant.preparation.status).toBe("ready");
     expect(ledger.toolStarting("toolu_next").allowed).toBe(false);
     grant.lease?.release();
+  });
+
+  test("waits past its time while the model's answer goes on, which the call is written after", async () => {
+    const ended = Promise.withResolvers<void>();
+    const part = (type: string) => ({
+      type: "stream_event",
+      parent_tool_use_id: null,
+      event: { type },
+    });
+    const { ledger, run, write } = mirrored(
+      (async function* () {
+        yield part("message_start");
+        // A subagent's answer ending is not this one's end.
+        yield { ...part("message_stop"), parent_tool_use_id: "toolu_task" };
+        await ended.promise;
+        yield part("message_stop");
+      })(),
+    );
+    const frames = run.events()[Symbol.asyncIterator]();
+    await frames.next();
+    await frames.next();
+    ledger.toolStarting("toolu_ask");
+    ledger.permissionStarting("toolu_ask");
+
+    const leasing = run.leaseCheckpoint("approval_wait");
+    await Bun.sleep(APPROVAL_BARRIER_MS + 200);
+    ended.resolve();
+    await frames.next();
+    await write({ type: "tool_use", id: "toolu_ask" });
+    const { lease } = await leasing;
+    expect(lease).not.toBeNull();
+    lease?.release();
+  });
+
+  test("two calls that wait together each get the lease, one after the other", async () => {
+    const { ledger, run, write } = mirrored();
+    for (const id of ["toolu_one", "toolu_two"]) {
+      ledger.toolStarting(id);
+      ledger.permissionStarting(id);
+      await write({ type: "tool_use", id });
+    }
+    const first = await run.leaseCheckpoint("approval_wait");
+    expect(first.lease).not.toBeNull();
+    const second = run.leaseCheckpoint("approval_wait");
+    await Bun.sleep(APPROVAL_BARRIER_MS + 200);
+    first.lease?.release();
+    expect((await second).lease).not.toBeNull();
   });
 
   test("gives up when the mirror never catches up", async () => {
@@ -617,6 +666,40 @@ describe("Claude SDK adapter options", () => {
       },
     });
     grant.lease?.release();
+    expect(ledger.prepareCheckpoint().status).toBe("ready");
+  });
+
+  test("a tool call that ends stops the engine once the host says the turn is over, and is settled first", async () => {
+    const ledger = new TurnLedger("s1");
+    let over = false;
+    const options = buildSdkOptions(
+      config,
+      {
+        onPermission: async () => ({ behavior: "allow" }),
+        endsTurn: () => over,
+      },
+      ledger,
+    );
+    const call = (event: "PostToolUse" | "PreToolUse", toolUseId: string) => {
+      const callback = options.hooks?.[event]?.[0]?.hooks[0];
+      if (callback === undefined) throw new Error(`${event} hook is required`);
+      return callback(
+        {
+          hook_event_name: event,
+          tool_name: "mcp__conversation__reply",
+          tool_input: {},
+          tool_use_id: toolUseId,
+        } as never,
+        toolUseId,
+        { signal: new AbortController().signal },
+      );
+    };
+
+    await call("PreToolUse", "toolu_1");
+    expect(await call("PostToolUse", "toolu_1")).toEqual({});
+    await call("PreToolUse", "toolu_2");
+    over = true;
+    expect(await call("PostToolUse", "toolu_2")).toEqual({ continue: false });
     expect(ledger.prepareCheckpoint().status).toBe("ready");
   });
 

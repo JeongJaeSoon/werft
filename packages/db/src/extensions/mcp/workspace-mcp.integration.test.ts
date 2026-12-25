@@ -794,7 +794,8 @@ integration("workspace MCP servers on PostgreSQL", () => {
     }));
     const save = (incomplete: "too_large" | "unfinished" | null) =>
       store.saveTools({
-        ...asUser(ws, admin),
+        check: asUser(ws, admin),
+        subject: WORKSPACE_SUBJECT,
         workspaceId: ws,
         serverId: server.id,
         generation: server.connection.generation,
@@ -825,7 +826,8 @@ integration("workspace MCP servers on PostgreSQL", () => {
     const server = await connectedOAuth(ws, admin);
     const save = (actor: string, generation: number) =>
       store.saveTools({
-        ...asUser(ws, actor),
+        check: asUser(ws, actor),
+        subject: WORKSPACE_SUBJECT,
         workspaceId: ws,
         serverId: server.id,
         generation,
@@ -866,7 +868,8 @@ integration("workspace MCP servers on PostgreSQL", () => {
     expect(
       (
         await store.saveTools({
-          ...asUser(ws, owner),
+          check: asUser(ws, owner),
+          subject: WORKSPACE_SUBJECT,
           workspaceId: ws,
           serverId: randomUUID(),
           generation: 1,
@@ -887,7 +890,8 @@ integration("workspace MCP servers on PostgreSQL", () => {
       unlistable: { tool: string; hint: string; value: string } | null,
     ) =>
       store.saveTools({
-        ...asUser(ws, admin),
+        check: asUser(ws, admin),
+        subject: WORKSPACE_SUBJECT,
         workspaceId: ws,
         serverId: server.id,
         generation: server.connection.generation,
@@ -930,7 +934,8 @@ integration("workspace MCP servers on PostgreSQL", () => {
     const server = await connectedOAuth(ws, admin);
     const note = { tool: "bad name!", hint: "readOnlyHint", value: '"true"' };
     const saved = await store.saveTools({
-      ...asUser(ws, admin),
+      check: asUser(ws, admin),
+      subject: WORKSPACE_SUBJECT,
       workspaceId: ws,
       serverId: server.id,
       generation: server.connection.generation,

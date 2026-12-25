@@ -28,6 +28,9 @@ export const WORKER_CAPABILITIES: WorkerCapabilities = {
   // once an attempt of `runtime_config.workspace_mcp_left_out`
   // (workspace-mcp-left-out.ts).
   workspace_mcp_ordered: true,
+  // worker-host.ts tells the engine once an attempt
+  // (workspace-mcp-left-out.ts).
+  workspace_mcp_sign_in_again: true,
   // The claim schema this image parses takes a repository skill's
   // `<source>:<name>`; extension names only label bundles here.
   qualified_extension_names: true,
@@ -40,6 +43,9 @@ export const WORKER_CAPABILITIES: WorkerCapabilities = {
   // worker-host.ts holds a session allow and asks `/allow-check` before
   // each call it covers; the engine is never handed the rule.
   session_allow_check: true,
+  // tool-audit.ts reports a covered call with the rules offered for it, when
+  // `runtime_config.session_allow_rules` says the server takes them.
+  session_allow_rules: true,
   // The Claude adapter puts a call auto mode refused to a person when
   // `runtime_config.classifier_approval` says so (composition.ts).
   classifier_approval: true,

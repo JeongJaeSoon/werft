@@ -123,9 +123,9 @@ export function ToolDetail({
               format.percent(tool.failed, tool.calls),
             ),
           },
-          { label: messages.median, value: format.elapsed(tool.median_ms) },
-          { label: messages.max, value: format.elapsed(tool.max_ms) },
-          { label: messages.total, value: format.elapsed(tool.total_ms) },
+          { label: messages.median, value: format.toolTime(tool.median_ms) },
+          { label: messages.max, value: format.toolTime(tool.max_ms) },
+          { label: messages.total, value: format.toolTime(tool.total_ms) },
         ].map(({ label, value }) => ({
           label,
           value: <Value loading={loading}>{value}</Value>,

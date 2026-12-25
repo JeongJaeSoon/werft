@@ -511,6 +511,24 @@ reduced, adds no entry.
 {{- end }}
 {{- end -}}
 
+{{/*
+Which isolation checks this installation runs, for the scheduler, which stores
+their results, and the api, which shows them: the check Job's name, and the
+docker sessions' namespace while docker is on.
+*/}}
+{{- define "ap.isolationResultsEnv" -}}
+{{- if .Values.scheduler.enabled }}
+{{- if .Values.isolationCheck.enabled }}
+- name: EXECUTION_K8S_ISOLATION_CHECK_JOB
+  value: {{ include "ap.fullname" . }}-isolation-check
+{{- end }}
+{{- with (include "ap.dockerNamespaces" . | fromJson).current }}
+- name: EXECUTION_K8S_DOCKER_NAMESPACE
+  value: {{ . | quote }}
+{{- end }}
+{{- end }}
+{{- end -}}
+
 {{- define "ap.secretEnv" -}}
 - name: {{ .key | quote }}
   valueFrom:
@@ -743,6 +761,7 @@ the api offer a level no worker runs under.
   "EXECUTION_K8S_DOCKER_NAMESPACE" "set worker.vm.docker"
   "EXECUTION_K8S_PREVIOUS_DOCKER_NAMESPACE" "leave it out: the chart carries it while docker sessions leave a namespace"
   "EXECUTION_K8S_DOCKER_POLICY_DIGEST" "leave it out: the chart hashes the docker rules it draws"
+  "EXECUTION_K8S_ISOLATION_CHECK_JOB" "set isolationCheck.enabled"
 -}}
 {{- range $name := sortAlpha $names -}}
 {{- if hasKey $keys $name -}}
@@ -779,6 +798,26 @@ waiting on a token that no longer opens anything.
 {{- define "ap.tmpMount" -}}
 - name: tmp
   mountPath: /tmp
+{{- end -}}
+
+{{- define "ap.auditExportKeyName" -}}{{ include "ap.fullname" . }}-audit-export-key{{- end -}}
+
+{{/*
+The audit export's key as a file, for migrate and the reconciler. Optional:
+without it the export alone waits, and says so.
+*/}}
+{{- define "ap.auditExportKeyVolume" -}}
+- name: audit-export-key
+  secret:
+    secretName: {{ include "ap.auditExportKeyName" . }}
+    defaultMode: 0440
+    optional: true
+{{- end -}}
+
+{{- define "ap.auditExportKeyMount" -}}
+- name: audit-export-key
+  mountPath: /run/werft/audit-export
+  readOnly: true
 {{- end -}}
 
 {{/*

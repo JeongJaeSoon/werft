@@ -11,6 +11,7 @@ import type {
   TaskReplyRoute,
 } from "@werft-ai/platform";
 import { and, desc, eq, type SQL, sql } from "drizzle-orm";
+import { workspaceStopHolds } from "../access-control/index.ts";
 import { UUID } from "../control-shared.ts";
 import {
   dropBufferedInputs,
@@ -26,15 +27,20 @@ import type { Database } from "../queries.ts";
 import { sessionLinks } from "../schema.ts";
 import {
   CLOSE,
+  endedByPerson,
   fromSessions,
   hiddenSession,
   lastTurnOf,
+  repliedQuestion,
   sessionAdmission,
+  sessionAlias,
   stopKeyedAfter,
   stoppedWork,
+  TERMINATE,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { emergencyStopHolds } from "./emergency-stop-hold.ts";
+import { showsProgressMessage } from "./link-posting.ts";
 import { m1GateOpenForWrite } from "./m1-judgments.ts";
 
 const secs = (ms: number) => sql`make_interval(secs => ${ms / 1000})`;
@@ -69,6 +75,7 @@ const taskJudgmentsOf = (post: Post): SQL => sql`${atPost(post, "j")}
 type Ended = {
   outcome: string | null;
   decision: string | null;
+  reason: string | null;
   in_time: boolean | null;
 };
 
@@ -142,11 +149,12 @@ const endUnjudged = (where: SQL) => sql`
   WHERE ${where} AND j.outcome IS NULL`;
 
 /**
- * Only a judgment that kept quiet within the wait keeps the reply from its
- * work: a verdict past it, or any other, is the work's.
+ * Only a judgment that kept quiet within the wait, the model's or for the
+ * other agents it names alone, keeps the reply from its work: a verdict past
+ * it, or any other, is the work's.
  */
 const keptQuiet = (ended: Ended) =>
-  ended.outcome === "judged" &&
+  (ended.outcome === "judged" || ended.reason === "addressed_to_other_agent") &&
   ended.decision === "quiet" &&
   ended.in_time === true;
 
@@ -173,6 +181,23 @@ export function createPostgresBoundReplyStore(db: Database): BoundReplyStore {
     async work(sessionId) {
       const admission = await sessionAdmission(db, sessionId);
       return sessionWorkClosed(admission) ? "closed" : "open";
+    },
+
+    async progressShown(sessionLinkId) {
+      const [shown] = await db
+        .select({ id: sessionLinks.id })
+        .from(sessionLinks)
+        .where(
+          and(
+            eq(sessionLinks.id, sessionLinkId),
+            showsProgressMessage(sql.raw('"session_links"')),
+          ),
+        );
+      return shown !== undefined;
+    },
+
+    repliedQuestion(sessionId, answerKey) {
+      return repliedQuestion(db, sessionId, answerKey);
     },
 
     async stoppedWork(sessionId) {
@@ -288,33 +313,38 @@ export function createPostgresBoundReplyStore(db: Database): BoundReplyStore {
     },
 
     async closedWork(sessionId) {
-      // The close receipt a closing's drain waits on, by the owner's index:
-      // closeAtomic writes it under the session owner's partition, whoever
-      // asked (another owner is not_found). Read only while closing, newest
-      // first, so the scan stops at it.
+      // The receipt its end waits on, by the owner's index: a control writes
+      // it under the session owner's partition, whoever asked (another owner
+      // is not_found). Read only while it settles, newest first, so the scan
+      // stops at it.
+      const settling = sql`(s.admission_state = 'closing'
+        OR s.execution_id IS NOT NULL)`;
       const [session] = rowsOf<{
         admission_state: string;
+        settling: boolean;
         receipt_id: string | null;
+        by_person: boolean;
       }>(
         await db.execute(sql`
-          SELECT s.admission_state,
-            CASE WHEN s.admission_state = 'closing' THEN (
+          SELECT s.admission_state, ${settling} AS settling,
+            ${endedByPerson(sessionAlias("s"))} AS by_person,
+            CASE WHEN ${settling} THEN (
               SELECT r.id FROM receipts r
-              WHERE r.owner_id = s.owner_id::text AND r.operation = ${CLOSE}
+              WHERE r.owner_id = s.owner_id::text
+                AND r.operation IN (${CLOSE}, ${TERMINATE})
                 AND r.status = 'accepted'
                 AND r.target_ref->>'session_id' = s.id::text
               ORDER BY r.created_at DESC LIMIT 1) END AS receipt_id
           ${fromSessions("s")} WHERE s.id = ${sessionId}::uuid`),
       );
-      if (!sessionWorkClosed(session?.admission_state)) return null;
-      if (session?.admission_state !== "closing")
-        return { admission: "closed" };
+      if (!session || !sessionWorkClosed(session.admission_state)) return null;
       return {
-        admission: "closing",
-        closeReceiptId:
+        state: session.settling ? "settling" : "done",
+        endReceiptId:
           session.receipt_id === null
             ? null
             : receiptIdSchema.parse(session.receipt_id),
+        endedByPerson: session.by_person,
       };
     },
 
@@ -388,6 +418,9 @@ export function createPostgresBoundReplyStore(db: Database): BoundReplyStore {
         if (rowsOf(await tx.execute(answeredOf(reply))).length > 0) {
           return "quiet";
         }
+        // Before the agent's row, as every holder of both: the hold below
+        // reads the workspace's stop under this share.
+        await workspaceStopHolds(tx, reply.workspaceId, "share");
         // The rollout as of now, held against a switch until this ends: one
         // lowered since the event's read takes the current path (the work).
         const [agent] = rowsOf<{ on: boolean }>(
@@ -417,7 +450,7 @@ export function createPostgresBoundReplyStore(db: Database): BoundReplyStore {
           await tx.execute(sql`
             SELECT i.id, i.buffer_expires_at IS NOT NULL AS held, i.body,
               i.body_edited_at IS NOT NULL AS edited,
-              j.id AS judgment_id, j.grade, j.outcome, j.decision,
+              j.id AS judgment_id, j.grade, j.outcome, j.decision, j.reason,
               j.created_at <= now() - ${secs(reply.waitMs)} AS lapsed,
               j.judged_at <= j.created_at + ${secs(reply.waitMs)} AS in_time,
               ${btwOf(reply.waitMs)} AS btw
@@ -451,7 +484,7 @@ export function createPostgresBoundReplyStore(db: Database): BoundReplyStore {
             // Its judge wrote it first.
             [ended] = rowsOf<Ended & { btw: Btw }>(
               await tx.execute(sql`
-                SELECT j.outcome, j.decision,
+                SELECT j.outcome, j.decision, j.reason,
                   j.judged_at <= j.created_at + ${secs(reply.waitMs)} AS in_time,
                   ${btwOf(reply.waitMs)} AS btw
                 FROM conversation_judgments j
@@ -483,7 +516,7 @@ export function createPostgresBoundReplyStore(db: Database): BoundReplyStore {
         // buffer's limit took it. Held once, it is not held again.
         const [before] = rowsOf<Ended & { id: ConversationJudgmentId }>(
           await tx.execute(sql`
-            SELECT j.id, j.outcome, j.decision,
+            SELECT j.id, j.outcome, j.decision, j.reason,
               j.judged_at <= j.created_at + ${secs(reply.waitMs)} AS in_time
             FROM conversation_judgments j
             WHERE ${taskJudgmentsOf(reply)}
@@ -501,7 +534,7 @@ export function createPostgresBoundReplyStore(db: Database): BoundReplyStore {
           if (ended.length === 0 && before.outcome === null) {
             const [now] = rowsOf<Ended>(
               await tx.execute(sql`
-                SELECT outcome, decision,
+                SELECT outcome, decision, reason,
                   judged_at <= created_at + ${secs(reply.waitMs)} AS in_time
                 FROM conversation_judgments WHERE id = ${before.id}::uuid`),
             );

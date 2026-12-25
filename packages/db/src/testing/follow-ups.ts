@@ -122,6 +122,33 @@ export async function followUpPlace(
   return { installationId, bindingId };
 }
 
+/** A post the inbox took in from the thread, `agoMs` before the database's now. */
+export async function followUpPost(
+  db: Database,
+  world: FollowUpWorld,
+  input: {
+    threadTs: string;
+    agoMs: number;
+    fromBot?: boolean;
+    author?: string;
+    /** Taken in and not looked at yet. */
+    unread?: boolean;
+  },
+): Promise<void> {
+  await db.execute(sql`
+    INSERT INTO slack_inbound_events (id, workspace_id, agent_id, team_id,
+      slack_app_id, app_id, event_id, event_type, status, payload, from_bot,
+      author_user_id, conversation_key, received_at)
+    SELECT gen_random_uuid(), sa.workspace_id, sa.agent_id, ${FOLLOW_UP_TEAM},
+      sa.id, sa.app_id, ${`Ev${randomUUID()}`}, 'message',
+      ${input.unread ? "received" : "processed"},
+      ${input.unread ? sql`'{}'::jsonb` : sql`NULL`},
+      ${input.fromBot ?? false}, ${input.author ?? FOLLOW_UP_ASKER},
+      sa.id::text || ${`:${FOLLOW_UP_CHANNEL}:${input.threadTs}`},
+      now() - ${input.agoMs} * interval '1 millisecond'
+    FROM slack_apps sa WHERE sa.agent_id = ${world.agentId}::uuid`);
+}
+
 /** Moves a follow-up's time to `agoMs` before the database's now. */
 export async function followUpDueSince(
   db: Database,
@@ -190,7 +217,7 @@ export async function followUpHeld(
   const [turn] = rowsOf<{
     workspace_id: string;
     agent_id: string;
-    channel_id: string;
+    channel_id: string | null;
   }>(
     await db.execute(sql`
       SELECT t.workspace_id, t.agent_id, c.channel_id
@@ -206,7 +233,8 @@ export async function followUpHeld(
       WHERE agent_id = ${turn.agent_id}::uuid
         AND external_surface_id = ${turn.channel_id}`),
   );
-  if (bound === undefined) {
+  // A DM's conversation names no channel to bind.
+  if (bound === undefined && turn.channel_id !== null) {
     // An app id of its own: another world's install may hold the shared one.
     await db.execute(sql`
       INSERT INTO slack_installations (id, workspace_id, app_id, team_id)
@@ -305,5 +333,6 @@ export const followUpArmInput = (
   sourceTs: "1700000000.000200",
   afterMinutes: 60,
   note: "check whether the pull request merged",
+  hold: null,
   ...overrides,
 });

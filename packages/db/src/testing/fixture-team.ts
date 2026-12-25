@@ -3,7 +3,13 @@
 import { randomUUID } from "node:crypto";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
-import { memberTeamMembers, memberTeams } from "../schema.ts";
+import {
+  agents,
+  agentTeamChanges,
+  agentTeamPeriods,
+  memberTeamMembers,
+  memberTeams,
+} from "../schema.ts";
 
 const FIXTURE_TEAM_NAME = "fixture team";
 
@@ -68,6 +74,51 @@ export async function holdFixtureTeam(
     .update(memberTeams)
     .set({ holdsUnassigned: true })
     .where(eq(memberTeams.id, await fixtureTeam(db, workspaceId)));
+}
+
+/**
+ * Gives the agent this managing team as though it had never had another, for
+ * a test whose sessions are dated before it runs.
+ */
+export async function managedAllAlong(
+  db: Database,
+  agentId: string,
+  teamId: string,
+): Promise<void> {
+  await db
+    .update(agents)
+    .set({ managingTeamId: teamId })
+    .where(eq(agents.id, agentId));
+  await db
+    .delete(agentTeamPeriods)
+    .where(eq(agentTeamPeriods.agentId, agentId));
+  await db
+    .delete(agentTeamChanges)
+    .where(eq(agentTeamChanges.agentId, agentId));
+  await db.execute(
+    sql`INSERT INTO agent_team_periods (agent_id, workspace_id, team_id, started_at)
+        SELECT id, workspace_id, managing_team_id, '-infinity' FROM agents WHERE id = ${agentId}`,
+  );
+}
+
+/**
+ * As though the agent's managing team had come to it at `at`: what is dated
+ * before is of an earlier time.
+ */
+export async function cameToItsTeam(
+  db: Database,
+  agentId: string,
+  at: Date,
+): Promise<void> {
+  await db
+    .delete(agentTeamPeriods)
+    .where(eq(agentTeamPeriods.agentId, agentId));
+  await db.execute(
+    sql`INSERT INTO agent_team_periods (agent_id, workspace_id, team_id, started_at, ended_at)
+        SELECT id, workspace_id, managing_team_id, since::timestamptz, until::timestamptz
+        FROM agents, (VALUES ('-infinity', ${at.toISOString()}), (${at.toISOString()}, 'infinity')) AS period(since, until)
+        WHERE id = ${agentId}`,
+  );
 }
 
 interface Queryable {

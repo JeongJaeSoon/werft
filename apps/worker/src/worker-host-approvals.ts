@@ -34,6 +34,7 @@ import {
   type AllowVerdict,
   APPROVAL_CHECKPOINT_MS,
   ASK,
+  cuttable,
   SESSION_ALLOW_UNDECIDED_BACKOFF_MS,
   SESSION_ALLOW_UNDECIDED_HOLD_MS,
   SESSION_ALLOWS_HELD,
@@ -88,6 +89,8 @@ export class TurnApprovals {
    * turn that carries it on.
    */
   private parksRefused = false;
+  /** The server takes the rules a session allow covered a call by. */
+  private reportsRules = false;
   // Grants taken for a call whose /allow-check has not answered: the turn's
   // end reports them unused if the answer never comes back to spend them.
   private grantsInCheck = new Set<PermissionGrant>();
@@ -109,6 +112,7 @@ export class TurnApprovals {
   }: Pick<BootstrapClaimResponse, "grants" | "runtime_config">): void {
     this.grants = [...(grants ?? [])];
     this.parksRefused = config.classifier_park === true;
+    this.reportsRules = config.session_allow_rules === true;
     // Only a server that sent `classifier_approval` parses the digest a
     // registration carries and hands it back on grants.
     this.policyDigest =
@@ -227,7 +231,15 @@ export class TurnApprovals {
           }
           return;
         }
-        now.bind(request.localId, held.requestId);
+        now.bind(
+          request.localId,
+          held.requestId,
+          held.allow === "session" &&
+            this.reportsRules &&
+            request.kind === "permission"
+            ? request.rememberOffer
+            : undefined,
+        );
         this.deps.turn?.spans.granted(request.localId);
         this.deps.turn?.phases.waitEnded(request.localId);
         if (grant === undefined) {
@@ -441,7 +453,6 @@ export class TurnApprovals {
       if (Buffer.byteLength(JSON.stringify(waiting)) > PARKED_STATE_MAX_BYTES) {
         return null;
       }
-      const startedAt = performance.now();
       const { lease, preparation } = await run.leaseCheckpoint("approval_wait");
       if (lease === null) {
         this.deps.logger.info("worker.approval_checkpoint.skipped", {
@@ -456,12 +467,9 @@ export class TurnApprovals {
       // Past it the capture is dropped and nothing carries it, so its
       // uploads stop waiting out a busy store then, not at the attempt's end.
       // A timeout signal holds no timer that a capture done early must clear.
+      const startedAt = performance.now();
       const deadline = AbortSignal.timeout(
-        Math.max(
-          0,
-          (this.deps.options.approvalCheckpointMs ?? APPROVAL_CHECKPOINT_MS) -
-            (performance.now() - startedAt),
-        ),
+        this.deps.options.approvalCheckpointMs ?? APPROVAL_CHECKPOINT_MS,
       );
       const late = new Promise<"late">((resolve) => {
         deadline.addEventListener("abort", () => resolve("late"));
@@ -584,13 +592,28 @@ export class TurnApprovals {
       refresh: async () =>
         this.deps.pending?.refresh(this.deps.options.timeouts.requestTimeoutMs),
       declined: (turn) => this.deps.pending?.declineBoundaryStop(turn.turnId),
-      interrupt: (turn) => {
-        turn.interrupting = true;
-        turn.interruptStartedAt = performance.now();
-        this.deps.armInterruptGrace(turn);
-        this.deps.sendInterrupt(run, turn);
-      },
+      interrupt: (turn) => this.interrupt(run, turn),
     });
+  }
+
+  private interrupt(run: AgentRun, turn: Turn): void {
+    turn.interrupting = true;
+    turn.interruptStartedAt = performance.now();
+    this.deps.armInterruptGrace(turn);
+    this.deps.sendInterrupt(run, turn);
+  }
+
+  /**
+   * A request held live expired: the turn ends there, on the interrupt's own
+   * terms, rather than let the model go on without the answer.
+   */
+  endExpiredWait(run: AgentRun | undefined): void {
+    const { turn, pending, logger } = this.deps;
+    if (run === undefined || turn === undefined || !cuttable(turn)) return;
+    turn.waitExpired = true;
+    logger.info("worker.turn.wait_expired", { turn_id: turn.turnId });
+    pending?.cancelAll("interrupt", "Another request expired unanswered");
+    this.interrupt(run, turn);
   }
 
   /** The turn is over: what it waited on can no longer be resumed from. */

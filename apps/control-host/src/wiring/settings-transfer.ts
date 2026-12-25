@@ -11,7 +11,11 @@ import {
   type SettingsDocumentStore,
 } from "@werft-ai/platform";
 import { egressDestinationServiceOf } from "../api/egress/egress-destination-routes.ts";
-import { SETTING_SECTIONS, TRANSFER_DEFINITIONS } from "./settings.ts";
+import {
+  SECTIONS_WITHOUT_OBJECT_STORE,
+  SETTING_SECTIONS,
+  TRANSFER_DEFINITIONS,
+} from "./settings.ts";
 
 /** The write already committed; the periodic refresh picks it up if this fails. */
 export const rereadOf =
@@ -42,7 +46,12 @@ export function wireSettingsTransfer(deps: {
   const shared = { authorization, reread, repositoryNetwork: network };
   return createSettingsTransferService({
     ...shared,
-    store: createPostgresSettingsTransferStore(db, SETTING_SECTIONS),
+    store: createPostgresSettingsTransferStore(
+      db,
+      objectStoreUrl === null
+        ? SECTIONS_WITHOUT_OBJECT_STORE
+        : SETTING_SECTIONS,
+    ),
     document: createSettingsDocumentService({ ...shared, store: deps.store }),
     definitions: TRANSFER_DEFINITIONS,
     egressAddress: egressDestinationServiceOf({

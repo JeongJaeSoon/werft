@@ -20,6 +20,7 @@ import {
   dataBlock,
   RETRYABLE_SESSION_CODES,
   type ReadBefore,
+  SESSION_READ_TOO_MUCH,
   type StoredSourceSet,
   shareScopeOf,
   type ThreadSessionRouter,
@@ -741,12 +742,15 @@ export async function runRoutinePass(
           idempotencyKey: run.id,
           body: {
             agent_release_id: place.releaseId,
-            message: lookAroundRunInput(
-              routine,
-              await deps.store.skipsBefore(run),
-              handed.channels,
-              handed.leftOut,
-            ),
+            message: [
+              lookAroundRunInput(
+                routine,
+                await deps.store.skipsBefore(run),
+                handed.channels,
+                handed.leftOut,
+              ),
+              ...(read?.overflow ? [SESSION_READ_TOO_MUCH] : []),
+            ].join("\n\n"),
             title: routine.name,
           },
           ...(shareScope === undefined ? {} : { shareScope }),

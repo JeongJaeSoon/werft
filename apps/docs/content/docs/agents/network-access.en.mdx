@@ -217,12 +217,14 @@ Agent admins can ask workspace admins to allow a refused destination for their a
 
 ### Agent admins: submit an allow request
 
-1. On the agent's **Connections** tab under **Refusal log**, click **Ask to allow** on the row. Rows with an open or already-allowed request hide the button. Workspace admins see **Allow** in place of **Ask to allow**. It opens the allow dialog described below and allows the address there. An open request of this agent is allowed by it; with none, the allowed address is added directly.
+1. On the agent's **Connections** tab under **Refusal log**, click **Ask to allow** on the row. Each row shows where its request stands (**Not requested**, **Requested**, **Allowed** or **Returned**). Rows with an open or already-allowed request hide the button. Workspace admins see **Allow** in place of **Ask to allow**. It opens the allow dialog described below and allows the address there. An open request of this agent is allowed by it; with none, the allowed address is added directly.
 2. Optionally add a one-line note for the workspace admins and submit.
 3. Opening or joining a request records a `request_egress_destination` receipt along with the agent's first/last refused times and `recorded_denied_turns` ("N recorded refused turns").
 4. Track request status (Requested, Allowed, or Returned with reason) on the agent's **Connections** tab. A returned request shown there is only one that this agent also asked for.
 
 A workspace keeps at most one open request per `host:port`. If another agent already opened a request for the same address, your agent joins that request instead of creating a duplicate.
+
+When an agent's responsible team changes, the agent's open requests are cancelled (`cancelled`) and whoever asked is told why. Once the agent is refused again, a new request can be made. An agent's refused addresses, reached addresses and request status show only what came after the present team took it; a workspace admin sees all of them ([When the responsible team changes](/agents/permissions#change-team)).
 
 ### Workspace admins: review and decide requests
 
@@ -241,7 +243,7 @@ A workspace keeps at most one open request per `host:port`. If another agent alr
 | `400 not_denied` | No recorded refusal for that `host:port` on this agent |
 | `409 already_allowed` | Already allowed for the workspace or agent (shown as "Already allowed") |
 | `409 requesters_archived` | Every requesting agent is archived so `scope: "agent"` cannot apply (request stays open) |
-| `409 request_closed` | Request was already allowed or returned |
+| `409 request_closed` | Request was already allowed, returned, or cancelled because the responsible team changed |
 | `403` / `404` | Lacks permission (including API keys) or belongs to another workspace |
 
 ## Three ways out [#outbound-ways]
@@ -317,7 +319,7 @@ In the same section a workspace admin can pick an **Allow list** or a **Block li
 
 ## HTTPS inspection (installation CA) [#https-inspection]
 
-This is the installation's certificate authority (CA) used when the egress proxy opens and inspects HTTPS traffic. Workspace owners and admins manage it in the console under **Settings > System > Website access** (`/settings/workspace/network-access`), in the **Certificate for inspecting HTTPS** section, from a signed-in web session (API keys are refused).
+This is the installation's certificate authority (CA) used when the egress proxy opens and inspects HTTPS traffic. Workspace admins manage it in the console under **Settings > System > Website access** (`/settings/workspace/network-access`), in the **Certificate for inspecting HTTPS** section, from a signed-in web session (API keys are refused).
 
 There is one CA for the whole installation, and it is created automatically when first needed. Only public certificates and SHA-256 fingerprints appear in the console and API; the private key is never shown.
 

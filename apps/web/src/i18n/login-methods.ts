@@ -23,6 +23,21 @@ export const loginMethodsKo = {
   "loginMethods.link": "연결",
   "loginMethods.linkNamed": "{name} 로그인 연결",
   "loginMethods.starting": "이동하는 중…",
+  "loginMethods.state.unconfirmed": "확인되지 않음",
+  "loginMethods.unconfirmed":
+    "이 로그인 수단은 아직 확인되지 않았습니다. 원래 수단으로 로그인해 연결을 끊고 다시 연결하면 확인됩니다. 다만 원래 로그인 서비스가 방금 로그인했는지 알려 주지 않으면 다시 연결해도 확인되지 않습니다.",
+  "loginMethods.confirm.password":
+    "본인인지 먼저 확인합니다. 비밀번호를 입력하면 {name} 로그인 화면으로 이동하고, 거기서 로그인하면 연결됩니다.",
+  "loginMethods.confirm.passwordAction": "확인하고 계속",
+  "loginMethods.confirm.signIn":
+    "본인인지 먼저 확인합니다. 지금 쓰는 로그인 서비스에서 다시 로그인하면 {name} 로그인 화면으로 이어지고, 거기서 로그인하면 연결됩니다.",
+  "loginMethods.confirm.signInAction": "다시 로그인하고 계속",
+  "loginMethods.confirm.wrong":
+    "비밀번호가 맞지 않아 연결하지 않았습니다. 다시 입력하세요.",
+  "loginMethods.confirm.stale":
+    "로그인 서비스가 방금 다시 로그인했는지 확인해 주지 않아 연결하지 않았습니다. 그 서비스에서 로그아웃한 뒤 다시 해 보세요.",
+  "loginMethods.confirm.otherAccount":
+    "지금 쓰는 계정과 다른 계정으로 다시 로그인해 연결하지 않았습니다. 같은 계정으로 다시 해 보세요.",
   "loginMethods.unlink": "연결 해제",
   "loginMethods.unlinkNamed": "{name} 로그인 연결 해제",
   "loginMethods.stale":
@@ -31,22 +46,28 @@ export const loginMethodsKo = {
     "로그인한 지 10분이 지났습니다. 다시 로그인한 뒤 바꾸세요.",
   "loginMethods.reason.last":
     "쓸 수 있는 로그인 수단이 이것뿐이라 연결을 해제할 수 없습니다.",
+  "loginMethods.reason.unconfirmed":
+    "지금 쓰는 로그인 수단은 아직 확인되지 않았습니다. 원래 수단으로 로그인해 연결을 끊고 다시 연결하면 확인됩니다. 다만 원래 로그인 서비스가 방금 로그인했는지 알려 주지 않으면 다시 연결해도 확인되지 않습니다.",
   "loginMethods.reason.emergencyAdmin":
-    "비상 관리자의 비밀번호는 해제할 수 없습니다. 먼저 다른 어드민을 비상 관리자로 지정하세요.",
+    "비상 어드민의 비밀번호는 해제할 수 없습니다. 먼저 다른 어드민을 비상 어드민으로 지정하세요.",
   "loginMethods.none.title": "켜진 회사 로그인이 없습니다",
   "loginMethods.none.detail":
-    "관리자가 회사 로그인을 켜면 이 목록에 나타나고, 여기서 연결할 수 있습니다.",
+    "프라이머리 오너가 회사 로그인을 켜면 이 목록에 나타나고, 여기서 연결할 수 있습니다.",
   "loginMethods.unlinkTitle": "이 회사 로그인을 연결 해제할까요?",
   "loginMethods.unlinkTitle.password": "비밀번호 로그인을 연결 해제할까요?",
   "loginMethods.unlinkConsequence":
     "해제하면 이 로그인으로는 이 계정에 들어올 수 없습니다. 이 로그인으로 들어온 세션은 모두 로그아웃되고, 지금 세션이 그중 하나면 함께 로그아웃됩니다. 나중에 다시 연결할 수 있습니다.",
   "loginMethods.unlinkPhoto": "Google에서 읽어 온 사진도 지워집니다.",
+  "loginMethods.unlinkRemaining":
+    "이 수단을 끊으면 남은 수단으로만 로그인할 수 있습니다. 남은 수단으로 로그인되는지 먼저 확인하세요.",
   "loginMethods.unlinkConsequence.password":
     "비밀번호가 지워지고, 다시 정할 수 없습니다. 비밀번호로 로그인한 세션은 모두 로그아웃되고, 지금 세션이 그중 하나면 함께 로그아웃됩니다.",
   "loginMethods.done.unlinked":
     "{name} 로그인을 해제했습니다. 세션 {count}개가 로그아웃됐습니다.",
   "loginMethods.done.linked":
     "{name} 로그인을 연결했습니다. 이제 이 로그인으로도 같은 계정에 들어옵니다.",
+  "loginMethods.done.linkedUnconfirmed":
+    "{name} 로그인을 연결했습니다. 이제 이 로그인으로도 같은 계정에 들어옵니다. 이 로그인 수단은 아직 확인되지 않았습니다.",
   "loginMethods.error.gone": "이미 없는 로그인 수단입니다.",
   "loginMethods.error.providerOff": "이 공급자는 지금 쓸 수 없습니다.",
   "loginMethods.callback.taken":
@@ -80,6 +101,21 @@ export const loginMethodsEn: Record<keyof typeof loginMethodsKo, string> = {
   "loginMethods.link": "Connect",
   "loginMethods.linkNamed": "Connect {name} login",
   "loginMethods.starting": "Going there…",
+  "loginMethods.state.unconfirmed": "not confirmed",
+  "loginMethods.unconfirmed":
+    "This sign-in method is not confirmed yet. Sign in with your original method, disconnect this one, then connect it again to confirm it. If your original sign-in service does not say that you just signed in, connecting again does not confirm it.",
+  "loginMethods.confirm.password":
+    "First confirm it is you. Enter your password to go to the {name} sign-in page; signing in there connects it.",
+  "loginMethods.confirm.passwordAction": "Confirm and continue",
+  "loginMethods.confirm.signIn":
+    "First confirm it is you. Sign in again with the sign-in service you are using now, and you go on to the {name} sign-in page; signing in there connects it.",
+  "loginMethods.confirm.signInAction": "Sign in again and continue",
+  "loginMethods.confirm.wrong":
+    "The password is wrong, so nothing was connected. Enter it again.",
+  "loginMethods.confirm.stale":
+    "Your sign-in service does not confirm that you just signed in again, so nothing was connected. Log out of that service, then try again.",
+  "loginMethods.confirm.otherAccount":
+    "You signed in again with another account than the one you are using, so nothing was connected. Try again with the same account.",
   "loginMethods.unlink": "Disconnect",
   "loginMethods.unlinkNamed": "Disconnect {name} login",
   "loginMethods.stale":
@@ -88,22 +124,28 @@ export const loginMethodsEn: Record<keyof typeof loginMethodsKo, string> = {
     "You signed in more than 10 minutes ago. Sign in again, then make the change.",
   "loginMethods.reason.last":
     "This is the only way you can sign in, so it cannot be disconnected.",
+  "loginMethods.reason.unconfirmed":
+    "The sign-in method you are using is not confirmed yet. Sign in with your original method, disconnect this one, then connect it again to confirm it. If your original sign-in service does not say that you just signed in, connecting again does not confirm it.",
   "loginMethods.reason.emergencyAdmin":
     "The emergency admin keeps their password. Name another admin as emergency admin first.",
   "loginMethods.none.title": "No company login is turned on",
   "loginMethods.none.detail":
-    "When an admin turns on a company login, it appears in this list and you can connect it here.",
+    "When the primary owner turns on a company login, it appears in this list and you can connect it here.",
   "loginMethods.unlinkTitle": "Disconnect this company login?",
   "loginMethods.unlinkTitle.password": "Disconnect password sign-in?",
   "loginMethods.unlinkConsequence":
     "You can no longer sign in to this account with this login. Every session signed in with it is logged out, this one included if it is one of them. You can connect it again later.",
   "loginMethods.unlinkPhoto": "The photo read from Google is deleted too.",
+  "loginMethods.unlinkRemaining":
+    "Once you disconnect this method, you can sign in only with the ones that remain. Check first that you can sign in with one of them.",
   "loginMethods.unlinkConsequence.password":
     "Your password is erased and cannot be set again. Every session signed in with the password is logged out, this one included if it is one of them.",
   "loginMethods.done.unlinked":
     "Disconnected the {name} login. {count} sessions were logged out.",
   "loginMethods.done.linked":
     "Connected the {name} login. You now reach the same account with it too.",
+  "loginMethods.done.linkedUnconfirmed":
+    "Connected the {name} login. You now reach the same account with it too. This sign-in method is not confirmed yet.",
   "loginMethods.error.gone": "That sign-in method no longer exists.",
   "loginMethods.error.providerOff": "This provider cannot be used right now.",
   "loginMethods.callback.taken":
@@ -138,6 +180,21 @@ export const loginMethodsJa: Record<keyof typeof loginMethodsKo, string> = {
   "loginMethods.link": "連携",
   "loginMethods.linkNamed": "{name} ログインを連携",
   "loginMethods.starting": "移動中…",
+  "loginMethods.state.unconfirmed": "未確認",
+  "loginMethods.unconfirmed":
+    "このログイン方法はまだ確認されていません。元の方法でログインし、連携を解除してからもう一度連携すると確認されます。ただし、ログインした直後かどうかを元のログインサービスが知らせない場合は、もう一度連携しても確認されません。",
+  "loginMethods.confirm.password":
+    "先に本人確認をします。パスワードを入力すると {name} のログイン画面に移動し、そこでログインすると連携されます。",
+  "loginMethods.confirm.passwordAction": "確認して続ける",
+  "loginMethods.confirm.signIn":
+    "先に本人確認をします。使用中のログインサービスで再ログインすると {name} のログイン画面に進み、そこでログインすると連携されます。",
+  "loginMethods.confirm.signInAction": "再ログインして続ける",
+  "loginMethods.confirm.wrong":
+    "パスワードが違うため、連携しませんでした。もう一度入力してください。",
+  "loginMethods.confirm.stale":
+    "再ログインした直後かどうかをログインサービスが知らせないため、連携しませんでした。そのサービスからログアウトして、もう一度お試しください。",
+  "loginMethods.confirm.otherAccount":
+    "使用中のアカウントとは別のアカウントで再ログインしたため、連携しませんでした。同じアカウントでやり直してください。",
   "loginMethods.unlink": "連携を解除",
   "loginMethods.unlinkNamed": "{name} ログインの連携を解除",
   "loginMethods.stale":
@@ -146,22 +203,28 @@ export const loginMethodsJa: Record<keyof typeof loginMethodsKo, string> = {
     "ログインしてから 10 分が過ぎました。もう一度ログインしてから変更してください。",
   "loginMethods.reason.last":
     "使用できるログイン方法がこれだけのため、連携を解除できません。",
+  "loginMethods.reason.unconfirmed":
+    "使用中のログイン方法はまだ確認されていません。元の方法でログインし、連携を解除してからもう一度連携すると確認されます。ただし、ログインした直後かどうかを元のログインサービスが知らせない場合は、もう一度連携しても確認されません。",
   "loginMethods.reason.emergencyAdmin":
     "緊急管理者のパスワードは解除できません。先に別の管理者を緊急管理者に指定してください。",
   "loginMethods.none.title": "有効な会社ログインがありません",
   "loginMethods.none.detail":
-    "管理者が会社ログインを有効にすると、この一覧に表示され、ここで連携できます。",
+    "プライマリーオーナーが会社ログインを有効にすると、この一覧に表示され、ここで連携できます。",
   "loginMethods.unlinkTitle": "この会社ログインの連携を解除しますか？",
   "loginMethods.unlinkTitle.password": "パスワードログインを解除しますか？",
   "loginMethods.unlinkConsequence":
     "解除すると、このログインではこのアカウントに入れなくなります。このログインで入ったセッションはすべてログアウトされ、現在のセッションもその一つなら同じくログアウトされます。あとでまた連携できます。",
   "loginMethods.unlinkPhoto": "Googleから読み込んだ写真も削除されます。",
+  "loginMethods.unlinkRemaining":
+    "この方法の連携を解除すると、残りの方法でしかログインできません。残りの方法でログインできるか、先に確認してください。",
   "loginMethods.unlinkConsequence.password":
     "パスワードは消去され、設定し直すことはできません。パスワードでログインしたセッションはすべてログアウトされ、現在のセッションがその一つであれば一緒にログアウトされます。",
   "loginMethods.done.unlinked":
     "{name} ログインの連携を解除しました。セッションを {count} 件ログアウトしました。",
   "loginMethods.done.linked":
     "{name} ログインを連携しました。このログインでも同じアカウントに入れます。",
+  "loginMethods.done.linkedUnconfirmed":
+    "{name} ログインを連携しました。このログインでも同じアカウントに入れます。このログイン方法はまだ確認されていません。",
   "loginMethods.error.gone": "このログイン方法はすでにありません。",
   "loginMethods.error.providerOff": "このプロバイダーは今は使用できません。",
   "loginMethods.callback.taken":

@@ -10,6 +10,7 @@ export const agentAdminsKo = {
   "agentAdmins.direct": "따로 추가",
   "agentAdmins.directTeam": "따로 추가 · 구성원 {count}명",
   "agentAdmins.unnamed": "이름 없는 구성원",
+  "agentAdmins.inactive": "{name} (비활성)",
   "agentAdmins.noActive":
     "{team} 팀에 활성 구성원이 없습니다. 다른 관리자를 추가하세요.",
   "agentAdmins.team": "팀",
@@ -48,13 +49,13 @@ export const agentAdminsKo = {
     "이 담당 팀에는 활성 구성원이 없어 이 에이전트를 관리할 사람이 없습니다. 팀에 구성원을 추가하세요.",
   "managingTeam.pick": "담당 팀으로 정할 팀",
   "managingTeam.pickPlaceholder": "팀 고르기",
-  "managingTeam.change": "바꾸기",
+  "managingTeam.change": "변경",
   "managingTeam.holding":
     "보관용으로 만들어진 팀이라 담당 팀으로 고를 수 없습니다. 다른 팀을 고르세요.",
   "managingTeam.saving": "저장하는 중…",
   "managingTeam.audience":
     "담당 팀과 관리자가 아니면 이 에이전트의 설정을 볼 수 없습니다. 쓸 수 있는 사람은 이 에이전트를 부르고, 공개 채널에서 시작한 세션, 지금 들어가 있는 비공개 채널의 세션, 자기 세션과 공유받은 세션을 봅니다.",
-  "managingTeam.saved": "담당 팀을 {name}(으)로 정했습니다.",
+  "managingTeam.saved": "담당 팀을 {toTowards} 정했습니다.",
   "managingTeam.notAllowed": "내가 속한 팀만 담당 팀으로 정할 수 있습니다.",
   "managingTeam.noChoices": "담당 팀으로 고를 수 있는 다른 팀이 없습니다.",
   "agent.ownerless.badge": "관리자 없음",
@@ -97,6 +98,7 @@ export const agentAdminsEn: Record<keyof typeof agentAdminsKo, string> = {
   "agentAdmins.direct": "Added directly",
   "agentAdmins.directTeam": "Added directly · members: {count}",
   "agentAdmins.unnamed": "Unnamed member",
+  "agentAdmins.inactive": "{name} (inactive)",
   "agentAdmins.noActive":
     "The team {team} has no active members. Add another admin.",
   "agentAdmins.team": "Team",
@@ -141,7 +143,7 @@ export const agentAdminsEn: Record<keyof typeof agentAdminsKo, string> = {
   "managingTeam.saving": "Saving…",
   "managingTeam.audience":
     "Only the responsible team and admins see this agent's settings. People who can use the agent can call it, and see the sessions started in public channels, those of private channels they are in now, their own and the ones shared with them.",
-  "managingTeam.saved": "The responsible team is now {name}.",
+  "managingTeam.saved": "The responsible team is now {toTowards}.",
   "managingTeam.notAllowed": "You can only pick a team you are in.",
   "managingTeam.noChoices": "There is no other team you can pick.",
   "agent.ownerless.badge": "No admin",
@@ -183,6 +185,7 @@ export const agentAdminsJa: Record<keyof typeof agentAdminsKo, string> = {
   "agentAdmins.direct": "個別に追加",
   "agentAdmins.directTeam": "個別に追加 · メンバー{count}人",
   "agentAdmins.unnamed": "名前のないメンバー",
+  "agentAdmins.inactive": "{name}（無効）",
   "agentAdmins.noActive":
     "{team}には有効なメンバーがいません。ほかの管理者を追加してください。",
   "agentAdmins.team": "チーム",
@@ -227,7 +230,7 @@ export const agentAdminsJa: Record<keyof typeof agentAdminsKo, string> = {
   "managingTeam.saving": "保存中…",
   "managingTeam.audience":
     "このエージェントの設定を見られるのは、担当チームと管理者だけです。エージェントを使える人は、このエージェントを呼び出し、公開チャンネルで始めたセッション、今参加している非公開チャンネルのセッション、自分のセッションと共有されたセッションを見られます。",
-  "managingTeam.saved": "担当チームを「{name}」にしました。",
+  "managingTeam.saved": "担当チームを「{toTowards}」にしました。",
   "managingTeam.notAllowed": "自分が所属するチームだけを担当チームにできます。",
   "managingTeam.noChoices": "担当チームに選べるほかのチームがありません。",
   "agent.ownerless.badge": "管理者なし",

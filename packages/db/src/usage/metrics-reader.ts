@@ -1,4 +1,6 @@
 import {
+  ANSWER_RESUME_VALUES,
+  type AnswerResume,
   CONVERSATION_TURN_PRIORITY_CLASS_VALUES,
   type ConversationTurnPriorityClass,
   ENDED_ADMISSION_STATES,
@@ -25,6 +27,7 @@ import {
   isNotNull,
   isNull,
   lte,
+  ne,
   sql,
 } from "drizzle-orm";
 import { readRepositoryReadTallies } from "../conversations/index.ts";
@@ -66,6 +69,7 @@ import {
   type WorkerStartupTotals,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { readSlackOutboxState } from "../surface/index.ts";
 
 // A tally only grows, and its row stays while its agent's does.
 async function readJudgmentTallies(db: Database) {
@@ -226,11 +230,14 @@ export type PlatformMetricsSnapshot = {
    * neither an unasked turn nor a session's turn took, ten minutes on.
    */
   heldRepliesUnanswered: number;
+  /** Answers decided on that nothing started, by what became of them. */
+  answersResumed: Record<AnswerResume, number>;
   /**
    * Removed Slack installs whose delete is booked and past its 14th business
    * day, not finished and not cancelled.
    */
   slackUninstallPurgesOverdue: number;
+  slackOutbox: Awaited<ReturnType<typeof readSlackOutboxState>>;
   /** `firstAt` is the earliest call of the name, whatever its outcome. */
   toolCalls: {
     name: string;
@@ -347,7 +354,9 @@ export async function readPlatformMetrics(
     outcomeUnknownTurns,
     waitingForCapacity,
     heldRepliesUnanswered,
+    answersResumed,
     slackUninstallPurgesOverdue,
+    slackOutbox,
     toolCallRows,
     providerUsageRows,
     launchQueue,
@@ -372,7 +381,9 @@ export async function readPlatformMetrics(
     readOutcomeUnknownTurns(db),
     readWaitingForCapacity(db),
     readHeldRepliesUnanswered(db),
+    readAnswersResumed(db),
     readSlackUninstallPurgesOverdue(db),
+    readSlackOutboxState(db),
     readToolCalls(db),
     readProviderUsage(db),
     options.budget === null ? null : readLaunchQueue(db, options.budget),
@@ -400,7 +411,9 @@ export async function readPlatformMetrics(
     outcomeUnknownTurns,
     waitingForCapacity,
     heldRepliesUnanswered,
+    answersResumed,
     slackUninstallPurgesOverdue,
+    slackOutbox,
     toolCalls: toolCallRows,
     providerUsage: providerUsageRows,
     launchQueue,
@@ -737,7 +750,14 @@ async function readOutcomeUnknownTurns(db: Database) {
   const [row] = await db
     .select({ count: sql<number>`count(*)`.mapWith(Number) })
     .from(turns)
-    .where(eq(turns.status, "outcome_unknown"));
+    .innerJoin(sessions, eq(sessions.id, turns.sessionId))
+    .where(
+      and(
+        eq(turns.status, "outcome_unknown"),
+        // One on a closed session waits for no one's decision.
+        ne(sessions.admissionState, "closed"),
+      ),
+    );
   return row?.count ?? 0;
 }
 
@@ -779,6 +799,19 @@ async function readHeldRepliesUnanswered(db: Database) {
           AND i.slack_ts = p.target_ts AND i.turn_id IS NOT NULL)`),
   );
   return Number(row?.count ?? 0);
+}
+
+async function readAnswersResumed(db: Database) {
+  const rows = rowsOf<{ result: AnswerResume; count: number }>(
+    await db.execute(sql`
+      SELECT answer_resume AS result, count(*)::int AS count
+      FROM conversation_judgments WHERE answer_resume IS NOT NULL
+      GROUP BY answer_resume`),
+  );
+  const counts = new Map(rows.map((row) => [row.result, row.count]));
+  return Object.fromEntries(
+    ANSWER_RESUME_VALUES.map((result) => [result, counts.get(result) ?? 0]),
+  ) as Record<AnswerResume, number>;
 }
 
 async function readSlackUninstallPurgesOverdue(db: Database) {

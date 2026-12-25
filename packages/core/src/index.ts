@@ -2,6 +2,10 @@ export {
   ENDED_ADMISSION_STATES,
   QUIET_ADMISSION_STATES,
 } from "@werft-ai/contracts/admission-sets";
+export {
+  DOCKER_NOT_YET,
+  DOCKER_ON_NOT_YET,
+} from "@werft-ai/contracts/docker-not-yet";
 export { EGRESS_PRESETS } from "@werft-ai/contracts/egress-presets";
 export {
   AGENT_GITHUB_ACTIONS_ALLOW_MAX,
@@ -59,6 +63,7 @@ export {
   sessionListsFilter,
   sessionOutcomesQuery,
   sessionQuery,
+  sessionRestartsQuery,
   sessionShareQuery,
   sessionsQuery,
   sessionTurnsQuery,

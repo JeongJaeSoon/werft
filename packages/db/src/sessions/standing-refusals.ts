@@ -9,48 +9,34 @@ import {
   isNotNull,
   isNull,
   lte,
-  notExists,
-  notInArray,
   or,
   sql,
 } from "drizzle-orm";
-import { alias } from "drizzle-orm/pg-core";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { pendingRequests, turnContinuations, turns } from "../schema.ts";
 import { personWaitsOnTurn } from "./queue-keys.ts";
 
-// The turn a start_fresh decision runs an old one's message again as, which
-// the old one names.
-const runAgain = (tx: Database) => {
-  const old = alias(turns, "run_again_old");
-  return tx
-    .select({ one: sql`1` })
-    .from(old)
-    .where(
-      and(
-        eq(old.sessionId, turns.sessionId),
-        sql`${old.resultJson} #>> '{operator_decision,rerun_turn}' = ${turns.sequence}::text`,
-      ),
-    );
-};
+/**
+ * Whether the turn (`turns`) takes up an earlier one's message with nobody
+ * asking for it in the turn itself: it carries a park on, or is the platform's
+ * own retry or the rerun an earlier release's start_fresh made, which the
+ * old turn names. It keeps the person flags of the turn it takes up.
+ */
+export const takesUpEarlierMessage = () => sql<boolean>`(
+  ${turns.prependSkipReason} IS NOT DISTINCT FROM 'retry'
+  OR EXISTS (SELECT 1 FROM ${turnContinuations} c WHERE c.turn_id = ${turns.id})
+  OR EXISTS (SELECT 1 FROM ${turns} rerun_of
+    WHERE rerun_of.session_id = ${turns.sessionId}
+      AND rerun_of.result_json #>> '{operator_decision,rerun_turn}'
+        = ${turns.sequence}::text))`;
 
-// A turn that carries another on, the platform's own retry and a rerun keep
-// that turn's person flags, but nobody wrote anything new with them.
-const startedByNewMessage = (tx: Database) =>
+const startedByNewMessage = () =>
   and(
-    notExists(runAgain(tx)),
     personWaitsOnTurn,
-    or(
-      isNull(turns.prependSkipReason),
-      notInArray(turns.prependSkipReason, ["continuation", "retry"]),
-    ),
-    notExists(
-      tx
-        .select({ one: sql`1` })
-        .from(turnContinuations)
-        .where(eq(turnContinuations.turnId, turns.id)),
-    ),
+    sql`NOT ${takesUpEarlierMessage()}`,
+    // A person's [Continue] goes on with an earlier message too.
+    sql`${turns.prependSkipReason} IS DISTINCT FROM 'continuation'`,
   );
 
 /**
@@ -76,7 +62,7 @@ export async function standingRefusals(
       and(
         eq(turns.sessionId, turn.sessionId),
         isNotNull(turns.deliveryStartedAt),
-        startedByNewMessage(tx),
+        startedByNewMessage(),
       ),
     )
     .orderBy(desc(turns.deliveryStartedAt))

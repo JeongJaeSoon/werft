@@ -46,6 +46,7 @@ import {
   wholeNumber,
 } from "@werft-ai/react/components";
 import {
+  APP_NAV_BESIDE,
   APP_NAV_ROOMY,
   Button,
   cn,
@@ -76,6 +77,8 @@ import {
 
 const STALE_MS = 60_000;
 const PAGE = 50;
+/** A call is a card there, several lines high. */
+const PHONE_PAGE = 20;
 /** The period to try next where one has no call. */
 const WIDER: Partial<Record<ModelCallPeriodName, ModelCallPeriodName>> = {
   "1h": "24h",
@@ -101,11 +104,34 @@ function useCalls(search: ModelCallsSearch, all: boolean) {
   const picks = picksOf(search);
   const { range } = picks;
   const base = { scope: all ? ("all" as const) : ("me" as const), period };
-  const filters = filtersOf(picks);
-  const pasted = pastedAs(picks.text);
+  const limit = useMediaQuery(APP_NAV_BESIDE, true) ? PAGE : PHONE_PAGE;
   const key = (...parts: readonly unknown[]) =>
     scopedKey(client, "model-calls", ...parts);
   const read = { retry: false, staleTime: STALE_MS } as const;
+  const shape = pastedAs(picks.text);
+  const findQuery = { number: picks.text, limit };
+  const find = useInfiniteQuery({
+    ...read,
+    queryKey: key("find", findQuery),
+    queryFn: ({ pageParam }) =>
+      unwrap(
+        client.GET("/v1/usage/model-calls/find", {
+          params: {
+            query: {
+              ...findQuery,
+              ...(pageParam ? { cursor: pageParam } : {}),
+            },
+          },
+        }),
+      ) as Promise<ModelCallFindResponse>,
+    initialPageParam: "",
+    getNextPageParam: (last) => last.next_cursor ?? undefined,
+    enabled: shape === "number" || shape === "short",
+  });
+  // A short one that no call has is looked for in the names instead.
+  const pasted =
+    shape !== "short" ? shape : find.data?.pages[0]?.found ? "number" : "words";
+  const filters = filtersOf(picks, pasted === "words");
   const summary = (part: CallRange | undefined) => {
     const query = { ...base, ...filters, ...rangeQuery(part) };
     return {
@@ -158,7 +184,7 @@ function useCalls(search: ModelCallsSearch, all: boolean) {
         }),
       ) as Promise<ModelCallBusyResponse>,
   });
-  const listed = { ...picked, sort, limit: PAGE };
+  const listed = { ...picked, sort, limit };
   const list = useInfiniteQuery({
     ...read,
     queryKey: key("list", listed),
@@ -174,25 +200,6 @@ function useCalls(search: ModelCallsSearch, all: boolean) {
     getNextPageParam: (last) => last.next_cursor ?? undefined,
     placeholderData: keepPreviousData,
     enabled: pasted === "words",
-  });
-  const find = useInfiniteQuery({
-    ...read,
-    queryKey: key("find", picks.text),
-    queryFn: ({ pageParam }) =>
-      unwrap(
-        client.GET("/v1/usage/model-calls/find", {
-          params: {
-            query: {
-              number: picks.text,
-              limit: PAGE,
-              ...(pageParam ? { cursor: pageParam } : {}),
-            },
-          },
-        }),
-      ) as Promise<ModelCallFindResponse>,
-    initialPageParam: "",
-    getNextPageParam: (last) => last.next_cursor ?? undefined,
-    enabled: pasted === "number",
   });
   const detail = useQuery({
     ...read,
@@ -211,6 +218,9 @@ function useCalls(search: ModelCallsSearch, all: boolean) {
     sort,
     picks,
     pasted,
+    /** What the text was looked for as a number, and is none of a call. */
+    noNumber: shape === "short" && find.data?.pages[0]?.found === null,
+    limit,
     query: picked,
     whole,
     /** The figures of what is listed. */
@@ -326,10 +336,11 @@ export function OperationsModelCallsScreen() {
     if (pasted === "trace") return empty(m.notByTrace, clearNumber);
     if (pages.error) return failure(pages.error, pages.refetch);
     if (items === undefined || items.length > 0) return undefined;
-    if (byNumber) {
+    if (byNumber || reads.noNumber) {
       return empty(m.noneWithNumber, clearNumber, m.noneWithNumberNote);
     }
-    if (answer?.period_call_count !== 0) {
+    // The period's count is of the text and the place alone where there is one.
+    if (answer?.period_call_count !== 0 || picks.text || picks.place) {
       return empty(m.unmatched, {
         words: m.clear,
         go: () => setPicks(NO_PICKS),
@@ -561,10 +572,10 @@ export function OperationsModelCallsScreen() {
               onLoadMore={() => void pages.fetchNextPage()}
               moreCount={
                 listTotal === undefined
-                  ? PAGE
+                  ? reads.limit
                   : Math.max(
                       1,
-                      Math.min(PAGE, listTotal - (items?.length ?? 0)),
+                      Math.min(reads.limit, listTotal - (items?.length ?? 0)),
                     )
               }
               now={now}

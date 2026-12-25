@@ -97,6 +97,7 @@ function store(
 ): LinkedAccountStore {
   return {
     installedSlackTeams: async () => [TEAM],
+    noticeSlackTeam: async () => null,
     link: async () => ({
       outcome: "linked",
       account: record,
@@ -657,6 +658,30 @@ describe("GET /v1/linked-accounts", () => {
     ]);
     // Slack keeps no token, so nothing expires.
     expect(body.items[0].expires_at).toBeNull();
+  });
+
+  test("names the services that can be linked, and nothing about how they are set up", async () => {
+    const listed = async (api: ReturnType<typeof app>) =>
+      await (
+        await api.request("/v1/linked-accounts", { headers: owner })
+      ).json();
+    const noTeam = store({ installedSlackTeams: async () => [] });
+    const { oauth } = githubDeps();
+
+    const both = await listed(githubApp());
+    expect(Object.keys(both).sort()).toEqual(["items", "linkable_providers"]);
+    expect(both.linkable_providers).toEqual(["slack", "github"]);
+    expect((await listed(githubApp(noTeam))).linkable_providers).toEqual([
+      "github",
+    ]);
+    expect((await listed(app())).linkable_providers).toEqual(["slack"]);
+    expect(
+      (await listed(app(store(), { slack: null }))).linkable_providers,
+    ).toEqual([]);
+    expect(
+      (await listed(app(noTeam, { github: { oauth, redirectUri: null } })))
+        .linkable_providers,
+    ).toEqual([]);
   });
 
   test("an API key is refused", async () => {

@@ -6,12 +6,14 @@ import {
   TURN_STOPPED,
 } from "./credential-constants.ts";
 import type { ProxyLogger } from "./logger.ts";
+import { MCP_SESSION_MOVED } from "./mcp-session-account.ts";
 import {
   authorizerFault,
   hasReasonCode,
   PROVIDER_REQUEST_TOO_LARGE,
   RECEIPT_ID,
   receiptOf,
+  type Unreachable,
   unanswerableOf,
 } from "./provider-line-hold.ts";
 
@@ -53,14 +55,29 @@ export type Refused = {
   budgetExceeded?: true;
   // A person stopped the turn the call is for: an answer, not a fault.
   turnStopped?: true;
+  // The MCP session was begun on another account than the call's now.
+  sessionMoved?: true;
   // The session's agent has the public package registries off.
   packagesOff?: PackagesOff;
   said?: string;
   // Larger than all its provider gives in a minute: no wait lets it go.
   tooLarge?: true;
-  unreachable?: { reasonCode: string; retryAfterSeconds?: number };
+  unreachable?: Unreachable;
   unanswerable?: string;
 };
+
+/** What a 403 of the authorizer's says by its reason_code, else its words. */
+function refusedFor(
+  status: number,
+  body: unknown,
+): Omit<Refused, "kind" | "status"> {
+  const says = (code: string) => status === 403 && hasReasonCode(body, code);
+  if (says(TURN_STOPPED)) return { turnStopped: true };
+  if (says(MCP_SESSION_MOVED)) return { sessionMoved: true };
+  if (says(PROVIDER_REQUEST_TOO_LARGE)) return { tooLarge: true };
+  if (says(PACKAGES_OFF)) return { packagesOff: packagesOffOf(body) };
+  return { said: credentialRefused(body) };
+}
 
 /** What the authorizer's answer refuses: any but a 200 and an undecided 503. */
 export function refusedOf(
@@ -78,16 +95,7 @@ export function refusedOf(
     return { kind: "refused", status, budgetExceeded: true };
   }
   if (outage) return { kind: "refused", status, unreachable: outage };
-  if (status === 403 && hasReasonCode(body, TURN_STOPPED)) {
-    return { kind: "refused", status, turnStopped: true };
-  }
-  if (status === 403 && hasReasonCode(body, PROVIDER_REQUEST_TOO_LARGE)) {
-    return { kind: "refused", status, tooLarge: true };
-  }
-  if (status === 403 && hasReasonCode(body, PACKAGES_OFF)) {
-    return { kind: "refused", status, packagesOff: packagesOffOf(body) };
-  }
-  return { kind: "refused", status, said: credentialRefused(body) };
+  return { kind: "refused", status, ...refusedFor(status, body) };
 }
 
 // The authorizer's reason_code for a budget refusal, by its refuser.

@@ -2,10 +2,12 @@ import {
   DEFAULT_USER_LOCALE,
   type TaskProposalState,
   type UserLocale,
+  type WorkspaceId,
 } from "@werft-ai/contracts";
 import type {
   SurfaceCardIntroductionItem,
   SurfaceCardProposal,
+  SurfaceCardSettleStore,
   SurfacePromptCard,
 } from "@werft-ai/platform";
 import { and, eq, type SQL, sql } from "drizzle-orm";
@@ -15,14 +17,21 @@ import {
 } from "../action/index.ts";
 import { conversationSessionSourceParticipation } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
-import { linkedAccounts } from "../schema.ts";
+import { linkedAccounts, users } from "../schema.ts";
 import {
   answerSurfaceOf,
   createPostgresPendingRequests,
   sessionIsPrivate,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
+import {
+  getWait,
+  heldByStop,
+  waitHeldByStop,
+  workWentOn,
+} from "../waits/index.ts";
 import { slackSessionThreadNotices } from "./model-cut-notices.ts";
+import { nameableIn } from "./post-foot.ts";
 
 /**
  * A posted card's request as stored, for its redraw: in the card's own
@@ -38,6 +47,8 @@ export async function promptCardOf(
     dedupeKey: string;
     body: unknown;
     sessionId: string;
+    /** The post drawn, to say a name where it may. */
+    post?: Parameters<typeof nameableIn>[1];
   },
 ): Promise<SurfacePromptCard | null> {
   const [prefix, , ...rest] = row.dedupeKey.split(":");
@@ -87,12 +98,28 @@ export async function promptCardOf(
       .limit(1);
     deciderSlackUserId = linked?.slackUserId ?? null;
   }
-  const body = row.body as { locale?: UserLocale; link_url?: string };
+  const { decidedByUserId } = display;
+  const [decider] =
+    decidedByUserId !== null &&
+    row.post !== undefined &&
+    (await nameableIn(db, row.post))
+      ? await db
+          .select({ name: users.displayName })
+          .from(users)
+          .where(eq(users.id, decidedByUserId))
+      : [];
+  const body = row.body as {
+    locale?: UserLocale;
+    link_url?: string;
+    mention_user_ids?: string[];
+  };
   return {
     locale: body.locale ?? DEFAULT_USER_LOCALE,
     linkUrl: body.link_url ?? null,
     decidedVia,
     deciderSlackUserId,
+    deciderName: decider?.name ?? null,
+    mentionUserIds: body.mention_user_ids ?? [],
     display,
   };
 }
@@ -145,8 +172,53 @@ export async function proposalCardOf(
  * The tasks a channel introduction's post offers as its redraw reads them,
  * in the order they were offered; none for any other row.
  */
-export const introductionCardOf = (db: Database, outboxId: string) =>
+const introductionCardOf = (db: Database, outboxId: string) =>
   proposalsOfCard(db, outboxId, sql`o.kind = 'channel_introduction'`);
+
+/**
+ * Whether the wait the line in outbox row `row` tells of is still open, and
+ * true of any other row: the line keeps its [Turn off] until then, and one
+ * not posted by then is not posted at all.
+ */
+export const noWaitEnded = (row: SQL): SQL => sql`(
+  ${row}.body ->> 'wait_id' IS NULL OR EXISTS (
+    SELECT 1 FROM agent_waits w
+    WHERE w.id = (${row}.body ->> 'wait_id')::uuid AND w.state <> 'ended'))`;
+
+/**
+ * Whether the line in outbox row `o` says that an emergency stop holds its
+ * wait when none does, or the other way round.
+ */
+export const stopUntold = sql`(o.body ->> 'wait_id' IS NOT NULL
+  AND EXISTS (SELECT 1 FROM agent_waits w
+    WHERE w.id = (o.body ->> 'wait_id')::uuid AND ${waitHeldByStop})
+    <> (coalesce(o.settle_rendered, 'open') = 'waitStopped'))`;
+
+/** What the redraw of a card that no prompt asks for reads. */
+export const cardReadsOf = (
+  db: Database,
+): Pick<SurfaceCardSettleStore, "proposal" | "introduction" | "wait"> => ({
+  proposal: (claim) => proposalCardOf(db, claim.id),
+  introduction: (claim) => introductionCardOf(db, claim.id),
+  async wait({ body, workspaceId }) {
+    const wait =
+      body.wait_id === undefined
+        ? null
+        : await getWait(db, workspaceId as WorkspaceId, body.wait_id);
+    if (wait === null) return null;
+    const { target, endReason, expiresAt } = wait;
+    return {
+      kind: target.kind,
+      pullRequestNumber:
+        target.kind === "slack_reply" ? null : target.pullRequestNumber,
+      expiresAt,
+      endReason,
+      stopped: heldByStop(wait),
+      atWork:
+        endReason === "cancelled_by_person" && (await workWentOn(db, wait.id)),
+    };
+  },
+});
 
 async function proposalsOfCard(
   db: Database,

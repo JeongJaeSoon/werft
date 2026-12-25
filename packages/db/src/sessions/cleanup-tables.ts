@@ -74,6 +74,8 @@ export const SESSION_TABLES_ON_PURGE = {
   session_achievements: "keep",
   session_cleanups: "keep",
   session_commit_attributions: "keep",
+  session_ending_notices: "purge",
+  session_endings: "purge",
   session_event_archives: "purge",
   // Where a session came from; its one text, the first input, is emptied
   // when the request ends.
@@ -82,12 +84,14 @@ export const SESSION_TABLES_ON_PURGE = {
   session_model_usage: "keep",
   session_outcomes: "keep",
   session_pre_metering_cost: "keep",
+  session_progress_notes: "purge",
   session_repository_attachments: "purge",
   session_repository_commands: "purge",
   session_repository_pins: "purge",
   session_share_targets: "purge",
   session_shares: "purge",
   session_stops: "purge",
+  session_unread_files: "purge",
   session_title_requests: "purge",
   slack_outbox: "purge",
   // A conversation record that goes with its conversation turn, not the session.

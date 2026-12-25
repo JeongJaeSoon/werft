@@ -1,10 +1,12 @@
 import type {
+  AnswerChannelsRead,
   ConversationId,
   ConversationTopicId,
   SurfaceChannelKind,
 } from "@werft-ai/contracts";
 import type { Caller } from "../access-control/index.ts";
 import type { SessionService } from "../sessions/index.ts";
+import type { WokenBy } from "../sessions/ports/session-unit-of-work.ts";
 import type {
   SessionLinkRecord,
   SessionLinkReservation,
@@ -53,12 +55,16 @@ export type ThreadOpening = {
   closedToGuests?: Parameters<
     SessionService["createSession"]
   >[1]["closedToGuests"];
+  /** As `AcceptSessionInput.foundBySearch`. */
+  foundBySearch?: AnswerChannelsRead;
   /** The session's parent and the channels its input already asked about. */
   parent: { conversationId: ConversationId; placeObserved?: string[] } | null;
   /** The message behind it; absent when none is, as for a routine's run. */
   origin?: SessionOrigin;
   /** What other turns read to write the message, which `origin` does not carry. */
   readBefore?: ReadBefore;
+  /** As `AcceptSessionInput.wokenBy`. */
+  wokenBy?: WokenBy;
   /** The terms of a session opened as a task. */
   task?: SessionTask;
   /** The traceparent its first turn links back to: the Slack event's. */
@@ -251,6 +257,9 @@ export function createThreadSessionRouter(deps: {
         ...(opening.closedToGuests && {
           closedToGuests: opening.closedToGuests,
         }),
+        ...(opening.foundBySearch && {
+          foundBySearch: opening.foundBySearch,
+        }),
         ...(opening.parent === null
           ? {}
           : {
@@ -261,6 +270,7 @@ export function createThreadSessionRouter(deps: {
             }),
         ...(opening.origin === undefined ? {} : { origin: opening.origin }),
         ...(opening.readBefore && { readBefore: opening.readBefore }),
+        ...(opening.wokenBy && { wokenBy: opening.wokenBy }),
         ...(opening.task === undefined ? {} : { task: opening.task }),
         ...(opening.traceContext === undefined
           ? {}

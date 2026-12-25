@@ -148,8 +148,7 @@ describe("what a look-around run proposed, in its routine's channel", () => {
       )
     ).rows;
 
-  const post = () =>
-    createPostgresLookAroundPosts(db, createPostgresSlackOutboxStore(db))(50);
+  const post = () => createPostgresLookAroundPosts(db)(50);
 
   test("a run's one proposal goes once to the top of the channel as its card, with what it offers and never the task's instructions, however often it is asked for", async () => {
     const { runId } = await run();
@@ -288,10 +287,7 @@ describe("what a look-around run proposed, in its routine's channel", () => {
       for (let n = 1; n <= 10; n += 1) {
         await proposal(stuck.runId, `goal ${n}`, false, "high");
       }
-      const pass = createPostgresLookAroundPosts(
-        db,
-        createPostgresSlackOutboxStore(db),
-      );
+      const pass = createPostgresLookAroundPosts(db);
       await pass(10);
       await client.query(
         "UPDATE slack_outbox SET status = $2 WHERE dedupe_key = $1",
@@ -1229,13 +1225,16 @@ describe("what a look-around run proposed, in its routine's channel", () => {
 
       // The pass has read what it owes; the delete comes before it writes.
       let deleted = false;
-      await createPostgresLookAroundPosts(db, {
-        enqueue: async (input) => {
-          if (!deleted) await removeAllRecords(db, id);
-          deleted = true;
-          return outbox.enqueue(input);
+      const overtaken: Database = Object.create(db, {
+        transaction: {
+          value: async (...work: Parameters<Database["transaction"]>) => {
+            if (!deleted) await removeAllRecords(db, id);
+            deleted = true;
+            return db.transaction(...work);
+          },
         },
-      })(50);
+      });
+      await createPostgresLookAroundPosts(overtaken)(50);
       expect(deleted).toBe(true);
       expect(await outbox.beginSend(card)).toBe(false);
       expect(await claim()).toEqual([]);

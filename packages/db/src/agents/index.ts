@@ -14,7 +14,11 @@ export {
 } from "./conversation-gate.ts";
 export { writeDmEnabled } from "./dm-enabled.ts";
 export { dmModeOf } from "./dm-mode.ts";
-export { agentNamesOf, agentsManagedBy } from "./managing-team-agents.ts";
+export {
+  agentNamesOf,
+  agentsManagedBy,
+  writeManagingTeam,
+} from "./managing-team-agents.ts";
 export {
   agentMemoryAccessIn,
   agentMemoryAccessOf,
@@ -30,6 +34,7 @@ export {
 export { earlierInSecond, releaseLabel } from "./release-labels.ts";
 export { releaseMcpOf } from "./release-mcp.ts";
 export { releaseSnapshotOf } from "./release-snapshot.ts";
+export { turnOffAccountIfRelinked } from "./relinked-agent.ts";
 export { deleteRepositoryConfigs } from "./repository-configs.ts";
 export { sessionAgentsMd } from "./session-agents-md.ts";
 export { unarchivedAgents } from "./unarchived-agents.ts";

@@ -105,7 +105,7 @@ export function ToolCalls({
               <span className="text-subtle-foreground tabular-nums">
                 {call.duration_ms === null
                   ? messages.none
-                  : format.elapsed(call.duration_ms)}
+                  : format.toolTime(call.duration_ms)}
               </span>
               <span className="flex justify-end">
                 <Badge variant={OUTCOME_BADGE[call.outcome]}>

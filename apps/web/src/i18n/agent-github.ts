@@ -41,8 +41,18 @@ export const agentGitHubKo = {
     "이 에이전트에는 저장한 GitHub 설정이 아직 없습니다. 그동안은 지금 설정의 GitHub 값(없으면 워크스페이스가 허용하는 저장소 전체)으로 동작하고, 아래에서 하나라도 바꾸면 이후 세션부터 아래 설정을 씁니다.",
   "agentGitHub.repositoriesHint":
     "워크스페이스의 GitHub App이 닿는 저장소 가운데 이 에이전트가 쓸 것을 켭니다. 바꾸면 바로 저장하고, 끈 저장소는 끝나지 않은 세션에서도 바로 쓸 수 없습니다.",
-  "agentGitHub.repositoriesNone":
-    "이 App이 닿는 저장소가 없습니다. 워크스페이스 GitHub 설정에서 App 설치를 확인하세요.",
+  "agentGitHub.repositoriesNone": "이 App이 닿는 저장소가 없습니다.",
+  "agentGitHub.repositoriesNoneNext":
+    "워크스페이스 GitHub 설정에서 App 설치를 확인하세요.",
+  "agentGitHub.askAdmin": "어드민에게 요청하세요.",
+  "agentGitHub.unavailable.noApp":
+    "GitHub가 아직 연결되지 않았습니다. 어드민에게 요청하세요.",
+  "agentGitHub.unavailable.noInstallation":
+    "GitHub App이 아직 어디에도 설치되지 않았습니다. 어드민에게 요청하세요.",
+  "agentGitHub.unavailable.github":
+    "GitHub에서 저장소를 받지 못했습니다. 잠시 뒤 다시 시도하고, 계속되면 어드민에게 요청하세요.",
+  "agentGitHub.unavailable.suspended":
+    "GitHub App의 설치가 GitHub에서 중지됐습니다. 어드민에게 요청하세요.",
   "agentGitHub.ceilingUnset":
     "이 워크스페이스에는 아직 저장소 범위가 정해지지 않았습니다. 저장하면 기본 허용 목록(GitHub App이 닿는 저장소)이 적용됩니다.",
   "agentGitHub.repositoryToggle": "{name} 사용",
@@ -92,7 +102,9 @@ export const agentGitHubKo = {
     "풀면 에이전트가 사람의 승인 없이 기본 브랜치가 아닌 브랜치로 push합니다. 이 화면에서는 다시 막을 수 없습니다. 막으려면 GitHub의 저장소 규칙이나 이 탭의 저장소 스위치를 쓰세요.",
   "agentGitHub.push.unblocked": "push 막음을 풀었습니다.",
   "agentGitHub.featureReason.app_permission_missing":
-    "App에 이 권한이 없습니다. GitHub App 설정에서 더한 뒤 설치를 다시 승인하세요.",
+    "App에 이 권한이 없습니다.",
+  "agentGitHub.appPermissionNext":
+    "GitHub App 설정에서 더한 뒤 설치를 다시 승인하세요.",
   "agentGitHub.featureReason.over_workspace_ceiling":
     "워크스페이스 상한 밖입니다. 어드민이 앱 연동 > GitHub에서 켭니다.",
   "agentGitHub.featureReason.no_reviewer_app":
@@ -133,8 +145,11 @@ export const agentGitHubKo = {
   "agentGitHub.activity.set_agent_github.on": "GitHub 사용 켬",
   "agentGitHub.activity.set_agent_github.off": "GitHub 사용 끔",
   "agentGitHub.activity.set_agent_github.settings": "GitHub 설정 저장",
-  "agentGitHub.activity.create_agent_release": "GitHub 설정을 바꾼 저장",
-  "agentGitHub.activity.activate_agent": "GitHub 설정을 바꾼 설정 전환",
+  "agentGitHub.activity.set_agent_github.managing_team":
+    "담당 팀이 바뀌어 저장소를 끊음",
+  "agentGitHub.activity.create_agent_release":
+    "에이전트 설정 저장(GitHub 설정이 바뀜)",
+  "agentGitHub.activity.activate_agent": "저장한 설정 적용(GitHub 설정이 바뀜)",
   "agentGitHub.activity.mint_github_token": "토큰 발급",
   "agentGitHub.activity.mint_github_token.failed": "토큰 거절",
   "agentGitHub.activity.dispatch_workflow": "워크플로 실행",
@@ -170,7 +185,7 @@ export const agentGitHubKo = {
     "에이전트가 push하거나 병합한 브랜치에서는 워크플로를 실행하지 않습니다. 실행이 필요하면 GitHub에서 직접 실행하세요.",
   "agentGitHub.refusal.run_ref_unprovable": "플랫폼이 실행하지 않은 run",
   "agentGitHub.refusal.actions_off":
-    "이 에이전트는 workflow 직접 실행이 꺼져 있습니다. 관리자가 에이전트 GitHub 설정에서 켤 수 있습니다.",
+    "이 에이전트는 workflow 직접 실행이 꺼져 있습니다. 에이전트 관리자나 어드민이 에이전트 GitHub 설정에서 켤 수 있습니다.",
   "agentGitHub.refusal.github_settings_unsupported": "이 서버가 모르는 설정",
   "agentGitHub.refusal.github_host_unsupported": "GitHub Enterprise",
   "agentGitHub.refusal.repository_none": "저장소 없음",
@@ -181,7 +196,7 @@ export const agentGitHubKo = {
   "agentGitHub.refusal.merge_off":
     "머지가 꺼져 있음 (에이전트 GitHub 설정 또는 워크스페이스 상한)",
   "agentGitHub.refusal.review_off":
-    "이 에이전트는 리뷰 승인이 꺼져 있습니다. 관리자가 에이전트 GitHub 설정에서 켤 수 있습니다.",
+    "이 에이전트는 리뷰 승인이 꺼져 있습니다. 에이전트 관리자나 어드민이 에이전트 GitHub 설정에서 켤 수 있습니다.",
   "agentGitHub.refusal.not_own_pull_request": "이 세션이 열지 않은 PR",
   "agentGitHub.refusal.agent_deleted": "삭제된 에이전트",
   "agentGitHub.refusalNext.ambiguous_app":
@@ -233,8 +248,17 @@ export const agentGitHubEn: Record<keyof typeof agentGitHubKo, string> = {
     "This agent has no saved GitHub settings yet. It runs on the current settings' GitHub values (every repository the workspace allows, if none). Changing any of the settings below makes later sessions use them.",
   "agentGitHub.repositoriesHint":
     "Turn on the ones this agent may use, among those the workspace's GitHub App reaches. A change saves at once, and one you turn off is refused in running sessions too.",
-  "agentGitHub.repositoriesNone":
-    "The App reaches no repositories. Check its installation in the workspace GitHub settings.",
+  "agentGitHub.repositoriesNone": "The App reaches no repositories.",
+  "agentGitHub.repositoriesNoneNext":
+    "Check its installation in the workspace GitHub settings.",
+  "agentGitHub.askAdmin": "Ask an admin.",
+  "agentGitHub.unavailable.noApp": "GitHub isn't connected yet. Ask an admin.",
+  "agentGitHub.unavailable.noInstallation":
+    "The GitHub App is not installed anywhere yet. Ask an admin.",
+  "agentGitHub.unavailable.github":
+    "Couldn't get the repositories from GitHub. Try again shortly, and ask an admin if it keeps happening.",
+  "agentGitHub.unavailable.suspended":
+    "The GitHub App's installation is suspended on GitHub. Ask an admin.",
   "agentGitHub.ceilingUnset":
     "This workspace has no repository scope yet. Saving applies the default allow list (the repositories the GitHub App reaches).",
   "agentGitHub.repositoryToggle": "Use {name}",
@@ -285,7 +309,9 @@ export const agentGitHubEn: Record<keyof typeof agentGitHubKo, string> = {
     "The agent then pushes to branches other than the default branch without a person's approval. This screen cannot block it again. To block pushes, use the repository's rules on GitHub or the repository switches on this tab.",
   "agentGitHub.push.unblocked": "Pushes are unblocked.",
   "agentGitHub.featureReason.app_permission_missing":
-    "The App lacks this permission. Add it in the GitHub App's settings, then approve the installation again.",
+    "The App lacks this permission.",
+  "agentGitHub.appPermissionNext":
+    "Add it in the GitHub App's settings, then approve the installation again.",
   "agentGitHub.featureReason.over_workspace_ceiling":
     "Over the workspace ceiling. Admins turn it on in App integrations > GitHub.",
   "agentGitHub.featureReason.no_reviewer_app":
@@ -326,10 +352,12 @@ export const agentGitHubEn: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.activity.set_agent_github.on": "GitHub turned on",
   "agentGitHub.activity.set_agent_github.off": "GitHub turned off",
   "agentGitHub.activity.set_agent_github.settings": "GitHub settings saved",
+  "agentGitHub.activity.set_agent_github.managing_team":
+    "Repositories cut as the responsible team changed",
   "agentGitHub.activity.create_agent_release":
-    "Save that changed GitHub settings",
+    "Agent settings saved (GitHub settings changed)",
   "agentGitHub.activity.activate_agent":
-    "Settings switch that changed GitHub settings",
+    "Saved settings applied (GitHub settings changed)",
   "agentGitHub.activity.mint_github_token": "Token issued",
   "agentGitHub.activity.mint_github_token.failed": "Token refused",
   "agentGitHub.activity.dispatch_workflow": "Workflow run",
@@ -365,7 +393,7 @@ export const agentGitHubEn: Record<keyof typeof agentGitHubKo, string> = {
     "Agents run no workflow on a branch an agent has pushed to or merged into. If you need the run, start it on GitHub.",
   "agentGitHub.refusal.run_ref_unprovable": "A run the platform did not start",
   "agentGitHub.refusal.actions_off":
-    "Direct workflow runs are off for this agent. An admin can turn them on in the agent's GitHub settings.",
+    "Direct workflow runs are off for this agent. An agent admin or an admin can turn them on in the agent's GitHub settings.",
   "agentGitHub.refusal.github_settings_unsupported":
     "Settings this server does not know",
   "agentGitHub.refusal.github_host_unsupported": "GitHub Enterprise",
@@ -377,7 +405,7 @@ export const agentGitHubEn: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.refusal.merge_off":
     "Merging is off (the agent's GitHub settings or the workspace ceiling)",
   "agentGitHub.refusal.review_off":
-    "Approving reviews is off for this agent. An admin can turn it on in the agent's GitHub settings.",
+    "Approving reviews is off for this agent. An agent admin or an admin can turn it on in the agent's GitHub settings.",
   "agentGitHub.refusal.not_own_pull_request":
     "A pull request this session did not open",
   "agentGitHub.refusal.agent_deleted": "Agent deleted",
@@ -429,8 +457,18 @@ export const agentGitHubJa: Record<keyof typeof agentGitHubKo, string> = {
     "このエージェントにはまだ保存された GitHub の設定がありません。現在の設定の GitHub の値(なければワークスペースが許可するすべてのリポジトリ)で動きます。以下のどれかを変えると、以降のセッションは以下の設定を使います。",
   "agentGitHub.repositoriesHint":
     "ワークスペースの GitHub App が届くリポジトリのうち、このエージェントが使うものをオンにします。変えるとすぐ保存され、オフにしたリポジトリは実行中のセッションでもすぐ使えなくなります。",
-  "agentGitHub.repositoriesNone":
-    "この App が届くリポジトリがありません。ワークスペースの GitHub 設定で App のインストールを確認してください。",
+  "agentGitHub.repositoriesNone": "この App が届くリポジトリがありません。",
+  "agentGitHub.repositoriesNoneNext":
+    "ワークスペースの GitHub 設定で App のインストールを確認してください。",
+  "agentGitHub.askAdmin": "管理者に依頼してください。",
+  "agentGitHub.unavailable.noApp":
+    "GitHub がまだ接続されていません。管理者に依頼してください。",
+  "agentGitHub.unavailable.noInstallation":
+    "GitHub App はまだどこにもインストールされていません。管理者に依頼してください。",
+  "agentGitHub.unavailable.github":
+    "GitHub からリポジトリを取得できませんでした。しばらくしてからもう一度試し、続く場合は管理者に依頼してください。",
+  "agentGitHub.unavailable.suspended":
+    "GitHub App のインストールが GitHub で停止されています。管理者に依頼してください。",
   "agentGitHub.ceilingUnset":
     "このワークスペースにはリポジトリの範囲がまだありません。保存すると既定の許可リスト（GitHub App が届くリポジトリ）が適用されます。",
   "agentGitHub.repositoryToggle": "{name} を使う",
@@ -480,7 +518,9 @@ export const agentGitHubJa: Record<keyof typeof agentGitHubKo, string> = {
     "解除すると、エージェントは人の承認なしで既定ブランチ以外のブランチに push します。この画面では再び止められません。止めるには、GitHub のリポジトリルールか、このタブのリポジトリのスイッチを使ってください。",
   "agentGitHub.push.unblocked": "push の停止を解除しました。",
   "agentGitHub.featureReason.app_permission_missing":
-    "App にこの権限がありません。GitHub App の設定で加えてから、インストールを承認し直してください。",
+    "App にこの権限がありません。",
+  "agentGitHub.appPermissionNext":
+    "GitHub App の設定で加えてから、インストールを承認し直してください。",
   "agentGitHub.featureReason.over_workspace_ceiling":
     "ワークスペースの上限の外です。管理者が アプリ連携 > GitHub でオンにします。",
   "agentGitHub.featureReason.no_reviewer_app":
@@ -521,8 +561,12 @@ export const agentGitHubJa: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.activity.set_agent_github.on": "GitHub をオン",
   "agentGitHub.activity.set_agent_github.off": "GitHub をオフ",
   "agentGitHub.activity.set_agent_github.settings": "GitHub 設定を保存",
-  "agentGitHub.activity.create_agent_release": "GitHub 設定を変えた保存",
-  "agentGitHub.activity.activate_agent": "GitHub 設定を変えた設定の切り替え",
+  "agentGitHub.activity.set_agent_github.managing_team":
+    "担当チームの変更でリポジトリを切断",
+  "agentGitHub.activity.create_agent_release":
+    "エージェントの設定を保存（GitHub の設定を変更）",
+  "agentGitHub.activity.activate_agent":
+    "保存した設定を適用（GitHub の設定を変更）",
   "agentGitHub.activity.mint_github_token": "トークン発行",
   "agentGitHub.activity.mint_github_token.failed": "トークン拒否",
   "agentGitHub.activity.dispatch_workflow": "ワークフロー実行",
@@ -559,7 +603,7 @@ export const agentGitHubJa: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.refusal.run_ref_unprovable":
     "プラットフォームが始めていない run",
   "agentGitHub.refusal.actions_off":
-    "このエージェントはワークフローの直接実行がオフです。管理者がエージェントの GitHub 設定でオンにできます。",
+    "このエージェントはワークフローの直接実行がオフです。エージェント管理者か管理者がエージェントの GitHub 設定でオンにできます。",
   "agentGitHub.refusal.github_settings_unsupported":
     "このサーバーが知らない設定",
   "agentGitHub.refusal.github_host_unsupported": "GitHub Enterprise",
@@ -571,7 +615,7 @@ export const agentGitHubJa: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.refusal.merge_off":
     "マージがオフ (エージェントの GitHub 設定またはワークスペースの上限)",
   "agentGitHub.refusal.review_off":
-    "このエージェントはレビュー承認がオフです。管理者がエージェントの GitHub 設定でオンにできます。",
+    "このエージェントはレビュー承認がオフです。エージェント管理者か管理者がエージェントの GitHub 設定でオンにできます。",
   "agentGitHub.refusal.not_own_pull_request": "このセッションが開いていない PR",
   "agentGitHub.refusal.agent_deleted": "削除されたエージェント",
   "agentGitHub.refusalNext.ambiguous_app":

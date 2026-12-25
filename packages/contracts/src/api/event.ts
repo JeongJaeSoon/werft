@@ -276,14 +276,18 @@ export const githubActionFailedEventDataSchema = z
   .strict();
 // `parked` when a park commits, `expired` when a parked group's last
 // requests expire, `held` when they expire while the platform's park keeps
-// the session paused on them, still taking an answer, `lost` when the worker
-// that held them went away first. It reports a stage of the wait; each
-// request's own outcome is still the question and status events'.
+// the session paused on them, still taking an answer, `ended` when they
+// expire with no save point to pause on and the turn ends there, `lost` when
+// the worker that held them went away first, `team_changed` when the agent's
+// managing team changed and cancelled them. It reports a stage of the wait;
+// each request's own outcome is still the question and status events'.
 export const INPUT_WAIT_STAGE_VALUES = [
   "parked",
   "expired",
   "held",
+  "ended",
   "lost",
+  "team_changed",
 ] as const;
 export const inputWaitEventDataSchema = z
   .object({

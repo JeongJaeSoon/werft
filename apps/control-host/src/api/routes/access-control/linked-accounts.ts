@@ -2,6 +2,7 @@ import {
   githubLinkCallbackRequestSchema,
   githubLinkCallbackResponseSchema,
   LINK_MESSAGES,
+  type LinkedAccountProvider,
   linkedAccountParamsSchema,
   listLinkedAccountsResponseSchema,
   slackLinkCallbackRequestSchema,
@@ -156,11 +157,16 @@ export function registerLinkedAccountRoutes(
   });
 
   // Null when anything the author App's user authorization needs is missing.
-  async function githubClientFor(workspaceId: string) {
+  async function findGitHubClient(workspaceId: string) {
     const redirectUri = deps.github.redirectUri;
-    const client =
-      redirectUri === null ? null : await deps.github.oauth.client(workspaceId);
-    if (redirectUri === null || client === null) {
+    if (redirectUri === null) return null;
+    const client = await deps.github.oauth.client(workspaceId);
+    return client && { client, redirectUri };
+  }
+
+  async function githubClientFor(workspaceId: string) {
+    const found = await findGitHubClient(workspaceId);
+    if (found === null) {
       throw new SessionServiceError(
         "GITHUB_LINK_NOT_CONFIGURED",
         LINK_MESSAGES.githubUnset,
@@ -168,7 +174,7 @@ export function registerLinkedAccountRoutes(
         { reason_code: "github_oauth_unset" },
       );
     }
-    return { client, redirectUri };
+    return found;
   }
 
   apiRoute(router, "startGitHubLink", async (context) => {
@@ -240,8 +246,17 @@ export function registerLinkedAccountRoutes(
   });
 
   apiRoute(router, "listLinkedAccounts", async (context) => {
-    const page = await deps.service.listLinkedAccounts(context.get("caller"));
-    return jsonWithSchema(context, listLinkedAccountsResponseSchema, page);
+    const caller = context.get("caller");
+    const { slackInstalled, ...page } =
+      await deps.service.listLinkedAccounts(caller);
+    // Names the services only: what they are set up with is for admins.
+    const linkable: LinkedAccountProvider[] = [];
+    if (deps.slack !== null && slackInstalled) linkable.push("slack");
+    if (await findGitHubClient(caller.ownerId)) linkable.push("github");
+    return jsonWithSchema(context, listLinkedAccountsResponseSchema, {
+      ...page,
+      linkable_providers: linkable,
+    });
   });
 
   apiRoute(router, "unlinkAccount", async (context) => {

@@ -1,5 +1,8 @@
 import { expect, test } from "bun:test";
-import { SLACK_NOTICE_MESSAGES } from "@werft-ai/contracts";
+import {
+  ownAccountsUnusedText,
+  SLACK_NOTICE_MESSAGES,
+} from "@werft-ai/contracts";
 import {
   type SurfaceOutboxEntry,
   type SurfaceUnansweredTurn,
@@ -146,6 +149,68 @@ test("the GitHub tools' line goes where the connected tools' does, in each langu
     { kind: "reply", text: await answer(), to: null },
     { kind: "reply", text: `${await answer()}\n\n${both}`, to: null },
   ]);
+});
+
+test("a direct message's answer says once, under it, which servers were called on another account than the person's own", async () => {
+  const ownAccountsUnused = [
+    { server: "docs", reason: "not_connected", used: "agent" },
+    { server: "mail", reason: "sign_in_again", used: "workspace" },
+    { server: "sheets", reason: "not_connected", used: "agent" },
+    { server: "tracker", reason: "sign_in_again", used: "agent" },
+  ] as const;
+  const inDm = { channelId: "D0ASKER", ownAccountsUnused };
+  expect(await textsFor([turn(1, inDm)])).toEqual([
+    {
+      kind: "reply",
+      text: [
+        `${await answer()}\n`,
+        "`docs`, `sheets`: 에이전트 계정으로 했어요",
+        "`mail`: 개인 계정에 다시 로그인해야 해서 워크스페이스 계정으로 했어요. 웹 콘솔의 내 계정에서 다시 로그인할 수 있어요",
+        "`tracker`: 개인 계정에 다시 로그인해야 해서 에이전트 계정으로 했어요. 웹 콘솔의 내 계정에서 다시 로그인할 수 있어요",
+      ].join("\n"),
+      to: null,
+    },
+  ]);
+  for (const [locale, said] of [
+    ["en", "`docs`, `sheets`: done on the agent's account"],
+    ["ja", "`docs`, `sheets`: エージェントのアカウントで行いました"],
+  ] as const) {
+    const [reply] = await textsFor([turn(1, { ...inDm, locale })]);
+    expect(reply?.text).toContain(said);
+  }
+});
+
+test("a server with no other account to call it on is asked to be signed in to again, with a link to where", async () => {
+  const signIn = (server: string) =>
+    ({ server, reason: "sign_in_again", used: "none" }) as const;
+  const page = "https://console.example/account#linked-accounts";
+  for (const [locale, said] of [
+    [
+      "ko",
+      `\`docs\`, \`mail\`에 다시 로그인해야 해요. 웹 콘솔의 [내 계정](${page})에서 로그인하면 다음 메시지부터 쓸 수 있어요`,
+    ],
+    [
+      "en",
+      `You need to sign in again to \`docs\`, \`mail\`. Do so under [My account](${page}) in the web console, and it works from your next message`,
+    ],
+    [
+      "ja",
+      `\`docs\`, \`mail\`に再ログインが必要です。Webコンソールの[「アカウント」](${page})からログインすると、次のメッセージから使えます`,
+    ],
+  ] as const) {
+    const [reply, ...rest] = await textsFor([
+      turn(1, {
+        channelId: "D0ASKER",
+        locale,
+        ownAccountsUnused: [signIn("docs"), signIn("mail")],
+      }),
+    ]);
+    expect(rest).toEqual([]);
+    expect(reply?.text).toEndWith(`\n\n${said}`);
+  }
+  expect(ownAccountsUnusedText("ko", [signIn("docs")])).toBe(
+    "`docs`에 다시 로그인해야 해요. 웹 콘솔의 내 계정에서 로그인하면 다음 메시지부터 쓸 수 있어요",
+  );
 });
 
 test.each(["again", "gave_up"] as const)(

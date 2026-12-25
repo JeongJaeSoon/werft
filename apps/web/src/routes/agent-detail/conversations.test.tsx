@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { ConversationTurnItem, MemberView } from "@werft-ai/contracts";
+import type { ConversationTurnItem, NamedPerson } from "@werft-ai/contracts";
 import { READ_ONCE_MORE_MS } from "@werft-ai/core";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import {
@@ -24,13 +24,10 @@ const TURNS = `/v1/agents/${AGENT_ID}/conversation-turns`;
 const SESSION = "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d";
 const id = (n: number) => `4c5d6e7f-0000-4000-8000-00000000000${n}`;
 
-const owner: MemberView = {
+const owner: NamedPerson = {
   user_id: USER_ID,
-  email: "owner@example.com",
   display_name: "Owner",
-  role: "admin",
-  disabled_at: null,
-  created_at: "2026-10-01T00:00:00.000Z",
+  active: true,
 };
 
 function turn(
@@ -76,7 +73,6 @@ describe("에이전트 상세의 대화 목록", () => {
       ...agentServer().routes,
       "GET /v1/auth/me": () => json(200, me(undefined, "member")),
       "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
-      "GET /v1/members": () => apiError(403, "FORBIDDEN", "forbidden"),
       [`GET ${TURNS}`]: () =>
         json(200, {
           items: [
@@ -101,6 +97,7 @@ describe("에이전트 상세의 대화 목록", () => {
             }),
           ],
           next_cursor: null,
+          people: [owner],
         }),
     });
     const list = await table();
@@ -136,76 +133,67 @@ describe("에이전트 상세의 대화 목록", () => {
   });
 
   describe("요청자 이름", () => {
-    const OTHER_ID = crypto.randomUUID();
-    const other: MemberView = {
-      ...owner,
-      user_id: OTHER_ID,
-      email: "kim@example.com",
-      display_name: "Kim",
-      role: "member",
-    };
-    const turns = () =>
-      json(200, {
-        items: [
-          turn(1, { requester: { kind: "user", user_id: USER_ID } }),
-          turn(2, { requester: { kind: "user", user_id: OTHER_ID } }),
-        ],
-        next_cursor: null,
-      });
-    const rows = (list: HTMLElement) =>
-      waitFor(() => {
-        const found = within(list).getAllByRole("row").slice(1);
-        expect(found.length).toBe(2);
-        return found as [HTMLElement, HTMLElement];
-      });
+    const KIM = crypto.randomUUID();
+    const LEFT = crypto.randomUUID();
+    const UNNAMED = crypto.randomUUID();
+    const UNKNOWN = crypto.randomUUID();
+    const asked = [USER_ID, KIM, LEFT, UNNAMED, UNKNOWN];
 
-    test("a member managing the agent sees their own name, and another person's turn by id as before", async () => {
-      const { api } = renderAt(TAB, {
-        ...agentServer().routes,
-        "GET /v1/auth/me": () => json(200, me(undefined, "member")),
-        "GET /v1/my-teams": () =>
-          json(200, {
-            items: [{ id: TEAM_ID, name: "결제팀", role: "member" }],
-            next_cursor: null,
-          }),
-        "GET /v1/members": () => apiError(403, "FORBIDDEN", "forbidden"),
-        [`GET ${TURNS}`]: turns,
-      });
-      const [mine, theirs] = await rows(await table());
-      await waitFor(() =>
-        expect(
-          api.calls.some((c) => c.method === "GET" && c.path === "/v1/members"),
-        ).toBe(true),
-      );
-      expect(mine.textContent).toContain("Owner");
-      expect(theirs.textContent).toContain(`사용자 ${OTHER_ID.slice(0, 8)}`);
-      expect(theirs.textContent).not.toContain("Owner");
-      expect(theirs.textContent).not.toContain("Kim");
-    });
-
-    test("an admin sees every requester's name from the member list", async () => {
-      renderAt(TAB, {
-        ...agentServer().routes,
-        "GET /v1/auth/me": () => json(200, me()),
-        "GET /v1/members": () =>
-          json(200, memberPage({ items: [owner, other], next_cursor: null })),
-        [`GET ${TURNS}`]: turns,
-      });
-      const list = await table();
-      await waitFor(() => expect(list.textContent).toContain("Kim"));
-      const [mine, theirs] = await rows(list);
-      expect(mine.textContent).toContain("Owner");
-      expect(theirs.textContent).toContain("Kim");
-      expect(theirs.textContent).not.toContain("사용자 ");
-    });
+    test.each([
+      ["a member", "member", false],
+      ["one of the team the agent belongs to", "member", true],
+      ["an admin", "admin", false],
+    ] as const)(
+      "%s sees each requester's name as the list gives it, and the member list is not read",
+      async (_, role, ofTeam) => {
+        const { api } = renderAt(TAB, {
+          ...agentServer().routes,
+          "GET /v1/auth/me": () => json(200, me(undefined, role)),
+          "GET /v1/my-teams": () =>
+            json(200, {
+              items: ofTeam
+                ? [{ id: TEAM_ID, name: "결제팀", role: "member" }]
+                : [],
+              next_cursor: null,
+            }),
+          [`GET ${TURNS}`]: () =>
+            json(200, {
+              items: asked.map((user_id, i) =>
+                turn(i + 1, { requester: { kind: "user", user_id } }),
+              ),
+              next_cursor: null,
+              people: [
+                owner,
+                { user_id: KIM, display_name: "Kim", active: true },
+                { user_id: LEFT, display_name: "Lee", active: false },
+                { user_id: UNNAMED, display_name: null, active: true },
+              ],
+            }),
+        });
+        const list = await table();
+        const names = await waitFor(() => {
+          const found = within(list).getAllByRole("row").slice(1);
+          expect(found.length).toBe(asked.length);
+          return found.map(
+            (row) => within(row).getAllByRole("cell")[1]?.textContent,
+          );
+        });
+        expect(names).toEqual([
+          "Owner",
+          "Kim",
+          "Lee (비활성)",
+          "이름 없는 구성원",
+          `사용자 ${UNKNOWN.slice(0, 8)}`,
+        ]);
+        expect(api.calls.some((c) => c.path === "/v1/members")).toBe(false);
+      },
+    );
   });
 
   test("a turn its budget refused says why in one line", async () => {
     renderAt(TAB, {
       ...agentServer().routes,
       "GET /v1/auth/me": () => json(200, me()),
-      "GET /v1/members": () =>
-        json(200, memberPage({ items: [owner], next_cursor: null })),
       [`GET ${TURNS}`]: () =>
         json(200, {
           items: [
@@ -265,8 +253,6 @@ describe("에이전트 상세의 대화 목록", () => {
     renderAt(TAB, {
       ...agentServer().routes,
       "GET /v1/auth/me": () => json(200, me()),
-      "GET /v1/members": () =>
-        json(200, memberPage({ items: [owner], next_cursor: null })),
       [`GET ${TURNS}`]: () =>
         json(200, {
           items: [
@@ -556,7 +542,7 @@ describe("대화 턴의 판단 까닭과 상세", () => {
         ...agentServer().routes,
         "GET /v1/auth/me": () => json(200, me()),
         "GET /v1/members": () =>
-          json(200, memberPage({ items: [owner], next_cursor: null })),
+          json(200, memberPage({ items: [], next_cursor: null })),
         [`GET ${TURNS}`]: () => json(200, { items, next_cursor: null }),
         [`GET ${TURNS}/${id(1)}`]: () => json(200, read),
         ...more,
@@ -635,6 +621,14 @@ describe("대화 턴의 판단 까닭과 상세", () => {
 
   test.each([
     ["provider_refused", "모델 연결에 문제가 있어 모델을 부르지 못함"],
+    [
+      "requester_not_allowed",
+      "다시 시도하기 전에 확인했을 때 시킨 사람이 이 에이전트를 쓸 수 없어 답하지 않음",
+    ],
+    [
+      "requester_unconfirmed",
+      "다시 시도하기 전에 시킨 사람을 확인하지 못해 답하지 않음",
+    ],
     ["api_error", "남긴 까닭이 없습니다"],
     [null, "남긴 까닭이 없습니다"],
   ] as const)(
@@ -1321,7 +1315,6 @@ describe("설정 탭의 개인 대화 설정", () => {
       ...agentServer().routes,
       "GET /v1/auth/me": () => json(200, me(undefined, "member")),
       "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
-      "GET /v1/members": () => apiError(403, "FORBIDDEN", "forbidden"),
       [`GET ${TURNS}`]: () =>
         json(200, { items: [turn(1)], next_cursor: null }),
     });

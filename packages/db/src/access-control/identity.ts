@@ -980,14 +980,13 @@ type VerifiedEmailLink =
 
 /**
  * Links an external account with no link yet to the one account that has
- * the address the provider vouches for, and signs that account in. The
- * only path that joins by email, for a sign-in and an invite's sign-up
- * alike. `vouchedEmail` must be normalized and owned by the person by the
- * provider's word (ownsAddress); without one nothing is joined.
+ * the address the provider vouches for, unconfirmed, and signs that account
+ * in. The only path that joins by email, for a sign-in and an invite's
+ * sign-up alike. `vouchedEmail` must be normalized and owned by the person by
+ * the provider's word (ownsAddress); without one nothing is joined.
  *
  * The caller holds the subject lock, the provider row FOR SHARE and the
- * address lock; this locks the user, then writes the method, receipt and
- * session.
+ * address lock; this locks the user, then writes method, receipt, session.
  *
  * Refused: a disabled account or one with no live membership (`rejected`,
  * which says nothing of the account); an account that already has another
@@ -1023,6 +1022,7 @@ async function linkByVerifiedEmail(
     subject: input.subject,
     emailAtLink: input.vouchedEmail,
     lastLoginAt: DB_NOW,
+    confirmed: false,
   });
   // The receipt a link from a session writes, marked as made by address.
   await receiptWrites.insertRequestReceipt(tx, {

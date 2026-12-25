@@ -3,6 +3,7 @@ import {
   slackNoticeText,
   type UserLocale,
 } from "@werft-ai/contracts";
+import type { FollowUpHoldReason } from "@werft-ai/contracts/follow-ups";
 import {
   asWerftNotice,
   type FollowUpLine,
@@ -10,7 +11,6 @@ import {
   type FollowUpStore,
   type FollowUpWake,
   type FollowUpWakeInput,
-  type SurfaceOutboxWriter,
 } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import { createPostgresFollowUpStore } from "../conversations/index.ts";
@@ -19,6 +19,7 @@ import { rowsOf } from "../statement-rows.ts";
 import { MENTION_RETRY_NOTICE_KEY_PREFIX } from "./mention-turn-retries.ts";
 import { noticeLocale } from "./notice-locale.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
+import { slackUserOf } from "./wait-notices.ts";
 
 /** One "server was down" line per follow-up. */
 export const followUpDownKey = (followUpId: string) =>
@@ -32,39 +33,77 @@ export const followUpCancelledKey = (followUpId: string) =>
   `${MENTION_RETRY_NOTICE_KEY_PREFIX}follow-up-cancelled:${followUpId}`;
 
 /**
- * The follow-ups as a turn's tool writes them: a cancel says so with a grey
- * line in its thread, both or neither, as the turn may end without a word.
+ * One "paused" line per arming turn, however often it sets: under the retry
+ * line's prefix as the cancelled one is.
+ */
+export const followUpHeldKey = (armedTurnId: string) =>
+  `${MENTION_RETRY_NOTICE_KEY_PREFIX}follow-up-held:${armedTurnId}`;
+
+const HELD_LINES = {
+  thread_quiet: "followUpHeldQuiet",
+  waits_for_person: "followUpHeldSame",
+} as const satisfies Record<FollowUpHoldReason, string>;
+
+type Followed = Pick<
+  FollowUpRecord,
+  "id" | "workspaceId" | "agentId" | "topicId" | "armedTurnId" | "askedBy"
+>;
+
+/**
+ * The follow-ups as their thread hears of them: each cancel by its agent's
+ * turn, each held for a person and each the server let pass leaves its grey
+ * line there with the change, both or neither, as no turn may say it.
  */
 export function createPostgresToldFollowUps(db: Database): FollowUpStore {
   return {
     ...createPostgresFollowUpStore(db),
+    armAtomic: (input) =>
+      db.transaction(async (tx) => {
+        const armed = await createPostgresFollowUpStore(tx).armAtomic(input);
+        if (armed.outcome === "armed" && input.hold !== null) {
+          const { followUp } = armed;
+          const line = await lineOfThread(tx, followUp);
+          if (line !== null) await held(tx, followUp, line, input.hold);
+        }
+        return armed;
+      }),
     cancelAtomic: (input) =>
       db.transaction(async (tx) => {
         const cancelled =
           await createPostgresFollowUpStore(tx).cancelAtomic(input);
         if (cancelled === null) return null;
         const { followUp } = cancelled;
-        // No line where the agent is no longer in the channel.
-        const [line] = rowsOf<FollowUpLine>(
-          await tx.execute(sql`
-            SELECT b.installation_id AS "installationId",
-              tp.slack_channel_id AS "channelId",
-              tp.slack_thread_ts AS "threadTs"
-            FROM conversation_topics tp
-            JOIN surface_bindings b ON b.external_surface_id = tp.slack_channel_id
-              AND b.agent_id = ${followUp.agentId}::uuid
-              AND b.surface = 'slack' AND b.revoked_at IS NULL
-            JOIN slack_installations i ON i.id = b.installation_id
-              AND i.team_id = tp.slack_team_id
-            WHERE tp.id = ${followUp.topicId}::uuid`),
-        );
-        if (line !== undefined) {
-          await createPostgresFollowUpLines(
-            tx,
-            createPostgresSlackOutboxStore(tx),
-          )(followUp, line, "followUpCancelled");
+        const line = await lineOfThread(tx, followUp);
+        if (line !== null) {
+          await tell(tx, followUp, line, {
+            message: "followUpCancelled",
+            dedupeKey: followUpCancelledKey(followUp.id),
+          });
         }
         return cancelled;
+      }),
+    wakeAtomic: (input) =>
+      db.transaction(async (tx) => {
+        const store = createPostgresFollowUpStore(tx);
+        const woke = await store.wakeAtomic(input);
+        if (
+          input.dryRun ||
+          (woke.outcome !== "dropped" && woke.outcome !== "held") ||
+          woke.line === null
+        ) {
+          return woke;
+        }
+        const followUp = await store.find(input.workspaceId, input.id);
+        if (followUp === null) throw new Error("follow-up gone in its wake");
+        if (woke.outcome === "held") {
+          await held(tx, followUp, woke.line, woke.reason);
+        } else {
+          await tell(tx, followUp, woke.line, {
+            message: "followUpServerDown",
+            dedupeKey: followUpDownKey(followUp.id),
+          });
+        }
+        return woke;
       }),
   };
 }
@@ -72,99 +111,111 @@ export function createPostgresToldFollowUps(db: Database): FollowUpStore {
 /**
  * Closes a follow-up past the grace of its time: judged as any due one is,
  * and when it would have woken, dropped as the server's down time with its
- * grey line, both or neither. `dryRun` judges alone.
+ * grey line. `dryRun` judges alone.
  */
 export function createPostgresLateFollowUps(db: Database) {
   return (
-    followUp: Pick<
-      FollowUpRecord,
-      "id" | "workspaceId" | "agentId" | "armedTurnId"
-    >,
+    followUp: Pick<FollowUpRecord, "id" | "workspaceId">,
     input: Pick<
       FollowUpWakeInput,
       "block" | "asker" | "sharing" | "dryRun" | "claimMs"
     >,
   ): Promise<FollowUpWake> =>
-    db.transaction(async (tx) => {
-      const closed = await createPostgresFollowUpStore(tx).wakeAtomic({
-        ...input,
-        id: followUp.id,
-        workspaceId: followUp.workspaceId,
-        late: true,
-        turn: null,
-      });
-      if (
-        !input.dryRun &&
-        closed.outcome === "dropped" &&
-        closed.reason === "server_down" &&
-        closed.line !== null
-      ) {
-        await createPostgresFollowUpLines(
-          tx,
-          createPostgresSlackOutboxStore(tx),
-        )(followUp, closed.line, "followUpServerDown");
-      }
-      return closed;
+    createPostgresToldFollowUps(db).wakeAtomic({
+      ...input,
+      id: followUp.id,
+      workspaceId: followUp.workspaceId,
+      late: true,
+      turn: null,
     });
 }
 
-const LINE_KEYS = {
-  followUpServerDown: followUpDownKey,
-  followUpCancelled: followUpCancelledKey,
-};
+/** Where a follow-up's line goes; null where the agent is no longer in the channel. */
+async function lineOfThread(
+  tx: Database,
+  followUp: Followed,
+): Promise<FollowUpLine | null> {
+  const [line] = rowsOf<FollowUpLine>(
+    await tx.execute(sql`
+      SELECT b.installation_id AS "installationId",
+        tp.slack_channel_id AS "channelId",
+        tp.slack_thread_ts AS "threadTs"
+      FROM conversation_topics tp
+      JOIN surface_bindings b ON b.external_surface_id = tp.slack_channel_id
+        AND b.agent_id = ${followUp.agentId}::uuid
+        AND b.surface = 'slack' AND b.revoked_at IS NULL
+      JOIN slack_installations i ON i.id = b.installation_id
+        AND i.team_id = tp.slack_team_id
+      WHERE tp.id = ${followUp.topicId}::uuid`),
+  );
+  return line ?? null;
+}
+
+/** Calls the one who asked: the chain goes on only when a person writes. */
+const held = async (
+  tx: Database,
+  followUp: Followed,
+  line: FollowUpLine,
+  reason: FollowUpHoldReason,
+) =>
+  tell(tx, followUp, line, {
+    message: HELD_LINES[reason],
+    dedupeKey: followUpHeldKey(followUp.armedTurnId),
+    calls: await slackUserOf(tx, followUp, line.installationId),
+  });
 
 /**
- * The grey line a follow-up leaves in its thread, once of each kind, in the
+ * The grey line a follow-up leaves in its thread, once for its key, in the
  * language the agent's notices take: Werft's own words, never its note and
  * never at the top of the channel. Named by its arming turn, whose
  * conversation it is of.
  */
-function createPostgresFollowUpLines(
-  db: Database,
-  outbox: Pick<SurfaceOutboxWriter, "enqueue">,
-) {
-  return async (
-    followUp: Pick<
-      FollowUpRecord,
-      "id" | "workspaceId" | "agentId" | "armedTurnId"
-    >,
-    line: FollowUpLine,
-    message: keyof typeof LINE_KEYS,
-  ): Promise<void> => {
-    const [said] = rowsOf<{
-      slack_app_id: string | null;
-      locale: UserLocale | null;
-    }>(
-      await db.execute(sql`
-        SELECT (SELECT sa.id FROM slack_installations i
-            JOIN slack_apps sa ON sa.app_id = i.app_id
-            WHERE i.id = ${line.installationId}::uuid
-              AND sa.agent_id = ${followUp.agentId}::uuid) AS slack_app_id,
-          ${noticeLocale(
-            sql`(SELECT a.active_release_id FROM agents a WHERE a.id = ${followUp.agentId}::uuid)`,
-            sql`NULL`,
-          )} AS locale`),
-    );
-    // The agent's app is gone: there is no one to say it as.
-    if (said?.slack_app_id == null) return;
-    const locale = said.locale ?? DEFAULT_USER_LOCALE;
-    await outbox.enqueue({
-      workspaceId: followUp.workspaceId,
-      agentId: followUp.agentId,
-      appId: said.slack_app_id,
-      installationId: line.installationId,
-      kind: "conversation_reply",
-      channelId: line.channelId,
-      threadTs: line.threadTs,
-      surfaceUserId: null,
-      sessionLinkId: null,
-      sessionId: null,
-      body: asWerftNotice({
-        text: slackNoticeText(locale, { message }),
-        locale,
-      }),
-      dedupeKey: LINE_KEYS[message](followUp.id),
-      conversationTurnId: followUp.armedTurnId,
-    });
-  };
+async function tell(
+  tx: Database,
+  followUp: Followed,
+  line: FollowUpLine,
+  said: {
+    message: Parameters<typeof slackNoticeText>[1]["message"];
+    dedupeKey: string;
+    /** The Slack user it calls; none when left out. */
+    calls?: string | null;
+  },
+): Promise<void> {
+  const [as] = rowsOf<{
+    slack_app_id: string | null;
+    locale: UserLocale | null;
+  }>(
+    await tx.execute(sql`
+      SELECT (SELECT sa.id FROM slack_installations i
+          JOIN slack_apps sa ON sa.app_id = i.app_id
+          WHERE i.id = ${line.installationId}::uuid
+            AND sa.agent_id = ${followUp.agentId}::uuid) AS slack_app_id,
+        ${noticeLocale(
+          sql`(SELECT a.active_release_id FROM agents a WHERE a.id = ${followUp.agentId}::uuid)`,
+          sql`NULL`,
+        )} AS locale`),
+  );
+  // The agent's app is gone: there is no one to say it as.
+  if (as?.slack_app_id == null) return;
+  const locale = as.locale ?? DEFAULT_USER_LOCALE;
+  const text = slackNoticeText(locale, { message: said.message });
+  await createPostgresSlackOutboxStore(tx).enqueue({
+    workspaceId: followUp.workspaceId,
+    agentId: followUp.agentId,
+    appId: as.slack_app_id,
+    installationId: line.installationId,
+    kind: "conversation_reply",
+    channelId: line.channelId,
+    threadTs: line.threadTs,
+    surfaceUserId: null,
+    sessionLinkId: null,
+    sessionId: null,
+    body: asWerftNotice({
+      text: said.calls ? `<@${said.calls}> ${text}` : text,
+      locale,
+      ...(said.calls ? { mention_user_ids: [said.calls] } : {}),
+    }),
+    dedupeKey: said.dedupeKey,
+    conversationTurnId: followUp.armedTurnId,
+  });
 }

@@ -4,6 +4,7 @@ import { costUsdSchema } from "../domain/cost.ts";
 import { routineScheduleSchema } from "../domain/routine-schedule.ts";
 import {
   agentIdSchema,
+  namedPeopleSchema,
   opaqueCursorSchema,
   paginationQuerySchema,
   receiptIdSchema,
@@ -11,7 +12,8 @@ import {
   timestampSchema,
   userIdSchema,
 } from "../shared/index.ts";
-import { messageInputSchema, sessionTitleSchema } from "./session.ts";
+import { messageInputSchema } from "../shared/message-text.ts";
+import { sessionTitleSchema } from "./session.ts";
 
 // Routines from the console: an agent's task on a schedule, in a Slack
 // channel of its install. Calendar dates, time zones and schedules that can
@@ -181,7 +183,9 @@ export const routineSchema = z
       description:
         "`ended`: a one-time routine whose one run is over, whether it ran, failed or was skipped. It is not counted as on and cannot be turned on again (`no_run_left`); it stays listed until deleted.",
     }),
-    paused_reason: z.enum(["person", "misses", "ignored"]).nullable(),
+    paused_reason: z
+      .enum(["person", "misses", "ignored", "managing_team_changed"])
+      .nullable(),
     held_reason: z
       .enum(["guest_instructions", "writer_unconfirmed"])
       .nullable()
@@ -353,6 +357,7 @@ export type GetRoutineQuery = z.infer<typeof getRoutineQuerySchema>;
 export const routineDetailSchema = z
   .object({
     routine: routineSchema,
+    people: namedPeopleSchema,
     runs: z.array(routineRunSchema),
     next_cursor: opaqueCursorSchema.nullable(),
     this_month: z
@@ -363,13 +368,15 @@ export const routineDetailSchema = z
         started: z.int().min(0),
         /** Null for a caller who may not read the agent's usage. */
         cost_usd: costUsdSchema.nullable(),
+        /** Absent from a server older than the field. */
+        team_since: timestampSchema.nullable().optional(),
       })
       .strict()
       .nullable()
       .optional()
       .meta({
         description:
-          "A `look_around` routine's calendar month so far, in its own time zone: the runs scheduled in it, the proposals they made and how many of those were started, and what the runs' own sessions cost. The sessions a started proposal opened are not in that cost. Null for a `task` routine. Absent from a server older than the field.",
+          "A `look_around` routine's calendar month so far, in its own time zone: the runs scheduled in it, the proposals they made and how many of those were started, and what the runs' own sessions cost. All from `team_since` on, if the agent's managing team changed within the month. The sessions a started proposal opened are not in that cost. Null for a `task` routine. Absent from a server older than the field.",
       }),
   })
   .strict();

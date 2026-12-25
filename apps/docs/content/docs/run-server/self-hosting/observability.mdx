@@ -207,7 +207,7 @@ Agent는 Docker socket과 로그 디렉터리를 read-only로 마운트하고 `D
 | 보안 이상(막힌 주소, 판정기 거절, 도구 거절) | `werft.egress.denials_top_attempt_10m`, `event:egress.authorizer.refused` → `werft.egress.authorizer_refusals`(`status`), `werft.tool.denials_10m`(`basis`) | 실행 시도 하나 `> 20`(`10`m), 401·409 각각 `> 5`(`10`m), 도구 거절 합 `> 20`(`10`m). 자동 격리 없음 | [지표 계약](/run-server/self-hosting/reference/metrics) |
 | 호스트 disk·inode | `system.disk.in_use`, `system.fs.inodes.in_use`, 수동 `xfs_quota` | `> 0.8`(`10`m) | [저장소 레퍼런스](/run-server/self-hosting/reference/storage#계약) |
 
-S3 5xx·stall([체크포인트 버킷 준비](/run-server/self-hosting/prepare-storage#보호-모드와-기동-검사)), provider 429·5xx([실행 격리](/run-server/self-hosting/explanation/isolation#provider-키와-저장소-자격-증명)), 저장소 장애 후 전체 수렴 시간, workspace별 XFS 사용량, legal hold·orphan([저장소 레퍼런스](/run-server/self-hosting/reference/storage#공통-object-store-보호)), backup 실패([백업과 복원](/run-server/self-hosting/backup-and-restore#1-백업))에는 별도 monitor 정의가 없으므로 배포 후 로그와 수동 점검으로 보완한다.
+S3 5xx·stall([저장 지점 버킷 준비](/run-server/self-hosting/prepare-storage#보호-모드와-기동-검사)), provider 429·5xx([실행 격리](/run-server/self-hosting/explanation/isolation#provider-키와-저장소-자격-증명)), 저장소 장애 후 전체 수렴 시간, workspace별 XFS 사용량, legal hold·orphan([저장소 레퍼런스](/run-server/self-hosting/reference/storage#공통-object-store-보호)), backup 실패([백업과 복원](/run-server/self-hosting/backup-and-restore#1-백업))에는 별도 monitor 정의가 없으므로 배포 후 로그와 수동 점검으로 보완한다.
 
 #### DB 점검 query 계약과 정의 적용
 

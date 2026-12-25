@@ -1,4 +1,5 @@
 import {
+  type AnswerChannelsRead,
   type ConversationId,
   type CreateSessionRequest,
   type CreateSessionResponse,
@@ -33,6 +34,7 @@ import type {
   AcceptSessionTask,
   SessionInputOrigin,
   ToldChannels,
+  WokenBy,
 } from "./ports/session-unit-of-work.ts";
 import { forkNotCopied } from "./session-forks.ts";
 import {
@@ -160,9 +162,12 @@ export function sessionStart(
         parentConversationId?: ConversationId;
         /** As `AcceptSessionInput.closedToGuests`. */
         closedToGuests?: ToldChannels;
+        /** As `AcceptSessionInput.foundBySearch`. */
+        foundBySearch?: AnswerChannelsRead;
         origin?: SessionInputOrigin;
         /** As `AcceptSessionInput.readBefore`. */
         readBefore?: unknown;
+        wokenBy?: WokenBy;
         traceContext?: string;
         task?: AcceptSessionTask;
         /** As `appendMessage`'s: channels already asked about as it came. */
@@ -408,10 +413,12 @@ export function sessionStart(
           ? {}
           : { parentConversationId: input.parentConversationId }),
         ...(input.closedToGuests && { closedToGuests: input.closedToGuests }),
+        ...(input.foundBySearch && { foundBySearch: input.foundBySearch }),
         ...(input.origin === undefined ? {} : { origin: input.origin }),
         ...(input.readBefore === undefined
           ? {}
           : { readBefore: input.readBefore }),
+        ...(input.wokenBy && { wokenBy: input.wokenBy }),
         ...(input.traceContext === undefined
           ? {}
           : { traceContext: input.traceContext }),

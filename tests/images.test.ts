@@ -235,6 +235,15 @@ describe("app Dockerfiles", () => {
     expect(dockerignore).toContain("!docs/api/scalar.js");
   });
 
+  test("the control-host image carries the picture its API sends to Slack", () => {
+    expect(basePins["control-host"].source).toContain(
+      "COPY assets/branding/werft-face-512.png ./assets/branding/",
+    );
+    expect(read("apps/control-host/src/wiring/slack-system-app.ts")).toContain(
+      '"../../../../assets/branding/werft-face-512.png"',
+    );
+  });
+
   test("the egress proxy image copies its own code and the system files it imports, which needs no install", () => {
     // The Dockerfile has no `bun install`; a dependency added to the proxy
     // must add one (and the deps stage the other apps have) with it.
@@ -1006,7 +1015,9 @@ describe("compose and workflow agree with the Dockerfiles", () => {
     // it. Neither a mount nor a DOCKER_HOST gives it the daemon.
     expect(reconcilerBlock).not.toContain("docker.sock");
     expect(reconcilerBlock).not.toContain("DOCKER_HOST");
-    expect(reconcilerBlock).not.toMatch(/^ {4}volumes:/m);
+    expect(localStack().reconciler?.volumes).toEqual([
+      "audit-export-key:/run/werft/audit-export:ro",
+    ]);
   });
 
   test("the reconciler runs by default as a supervised loop in the apps profile", () => {
@@ -4920,6 +4931,7 @@ describe("compose layers", () => {
       // The local S3 server and its encryption seed survive container
       // replacement, and so does the fake GitHub App's key.
       expect(Object.keys(model?.volumes ?? {}).sort()).toEqual([
+        "audit-export-key",
         "fake-github-key",
         "local-s3-data",
         "postgres-data",
@@ -5181,25 +5193,53 @@ describe("compose layers", () => {
       expect(services.migrate?.environment?.POSTGRES_APP_PASSWORD).toBe(
         "dev-app",
       );
-      // The role step is a file of the checkout, mounted over the image's
-      // own: the control-host image of the release before has none.
-      // The snapshot carry is checked before the schema migration.
+      // The role and export key steps are files of the checkout, mounted over
+      // the image's own: the control-host image of the release before has
+      // none. The snapshot carry is checked before the schema migration.
       expect((services.migrate?.command ?? []).join("\n")).toMatch(
         /set -e\n\s*bun run apps\/control-host\/src\/wiring\/installation-config-carry\.ts --before-migrate\n\s*bun run --cwd packages\/db db:migrate\n\s*bun run packages\/db\/src\/app-role\.ts\n/,
       );
-      expect(
-        services.migrate?.volumes?.map((volume) => ({
-          source: volume.source,
-          target: volume.target,
-          read_only: volume.read_only,
-        })),
-      ).toContainEqual({
-        source: join(root, "packages/db/src/app-role.ts"),
-        target: "/app/packages/db/src/app-role.ts",
-        read_only: true,
-      });
+      for (const file of ["app-role.ts", "sessions/audit-export-key.ts"])
+        expect(
+          services.migrate?.volumes?.map((volume) => ({
+            source: volume.source,
+            target: volume.target,
+            read_only: volume.read_only,
+          })),
+        ).toContainEqual({
+          source: join(root, "packages/db/src", file),
+          target: `/app/packages/db/src/${file}`,
+          read_only: true,
+        });
     },
     COMPOSE_RENDER_TIMEOUT_MS,
+  );
+
+  test.each([
+    ["local", LOCAL_LAYERS],
+    ["test-ops", TEST_OPS_LAYERS],
+  ] as const)(
+    "[보안] the audit export's key of the %s stack is in one volume, which migrate writes last and the reconciler alone reads",
+    (_, layers) => {
+      const services = layeredServices<{ command?: string[] }>([...layers]);
+      // Compose adds the layers' volumes up; `layeredServices` does not.
+      expect(
+        layers.flatMap((layer) =>
+          Object.entries(servicesOf(layer)).flatMap(([name, { volumes }]) =>
+            ((volumes ?? []) as unknown[])
+              .map(String)
+              .filter((volume) => volume.includes("audit-export-key:/"))
+              .map((volume) => [name, volume]),
+          ),
+        ),
+      ).toEqual([
+        ["migrate", "audit-export-key:/run/werft/audit-export"],
+        ["reconciler", "audit-export-key:/run/werft/audit-export:ro"],
+      ]);
+      expect((services.migrate?.command ?? []).join("\n").trimEnd()).toEndWith(
+        "bun run packages/db/src/sessions/audit-export-key.ts --create",
+      );
+    },
   );
 
   // The first owner comes from a setup link now; an env file left over from

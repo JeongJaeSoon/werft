@@ -43,6 +43,7 @@ import {
   EGRESS_USAGE_PATH,
 } from "../api/egress/egress-authorizer.ts";
 import { testCatalog } from "../testing/catalog.ts";
+import { wireAuthorization } from "../wiring/authorization.ts";
 import { slackMentionTurnEndings, taskProposalOpenForMs } from "./main.ts";
 
 // Built here so no literal reads as a credential.
@@ -221,7 +222,7 @@ function harness(
     rollouts: { rolloutOf: (place) => schema.rolloutOf(db, place) },
     catalog,
     runtimeKinds: ["claude_agent_sdk"],
-    retries,
+    retries: { ...retries, requesterRefusal: async () => null },
     now,
   });
   const noSlack =
@@ -244,7 +245,6 @@ function harness(
           openForMs: async () => TASK_PROPOSAL_OPEN_FOR_MS,
         }),
       ),
-      reactions: { react: noSlack("react") },
       tasks: { spawn: noSlack("spawn"), route: noSlack("route") },
       calls,
       retries,
@@ -854,6 +854,13 @@ test("the slack role's own pass, as main.ts wires it, queues a web DM try its wr
       botToken: (() => {
         throw new Error("a web turn has no Slack thread");
       }) as never,
+      authorization: wireAuthorization({
+        db,
+        apiUrl: "http://slack.invalid/api",
+        appStore: {} as never,
+        secrets: () => ({}) as never,
+        logger: createLogger({ sinks: [new MemoryLogSink()] }),
+      }).authorization,
       logger: { info: () => {}, warn: () => {}, error: () => {} } as never,
       limit: 50,
       claimMs: 60_000,

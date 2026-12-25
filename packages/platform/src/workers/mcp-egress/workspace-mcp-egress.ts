@@ -26,6 +26,8 @@ import {
   registeredUpstream,
 } from "../private-upstream.ts";
 import {
+  ownAccountUnusedResult,
+  usedConnectionMark,
   usedConnectionResult,
   usedMcpConnection,
   type WorkspaceMcpConnectionDeps,
@@ -214,12 +216,31 @@ export function createWorkspaceMcpEgress(deps: WorkspaceMcpEgressDeps) {
     used = chosen;
     if (chosen.state === "needs_reauth") return refuse("oauth_needs_reauth");
     const { method, tool } = request.rpc;
+    const account = usedConnectionMark(state.serverId, chosen);
+    // A session begun on another account is not gone on with on this one:
+    // the proxy begins a new one and asks again. Nothing was refused, so no
+    // receipt. A call already under way ends on the account it went out on,
+    // but what only listens (no method) is not left open on that one.
+    if (
+      request.sessionAccount !== undefined &&
+      request.sessionAccount !== account &&
+      !(request.regrant && method !== null)
+    ) {
+      return {
+        kind: "refused",
+        status: 403,
+        code: "FORBIDDEN",
+        message: "The MCP session was begun on another account",
+        reasonCode: "mcp_session_moved",
+      };
+    }
     const verdict = decideMcpCall({
       server: request.server,
       rpc: request.rpc,
-      rule: { methods: MCP_TOOL_METHODS, tools: state.tools },
+      rule: { methods: MCP_TOOL_METHODS, tools: chosen.tools },
     });
     if (verdict !== "allowed") {
+      const named = `mcp__${request.server}__${tool}`;
       return refuseMcpCall(
         store,
         state,
@@ -230,11 +251,10 @@ export function createWorkspaceMcpEgress(deps: WorkspaceMcpEgressDeps) {
           message:
             verdict === "method_not_routed"
               ? `JSON-RPC method ${method} is not routed`
-              : "The workspace does not allow this MCP tool",
-          blockedBy:
-            tool === null
-              ? undefined
-              : state.toolBlocks[`mcp__${request.server}__${tool}`],
+              : chosen.unlisted?.includes(named)
+                ? "The MCP server does not offer this tool to the account this call uses now"
+                : "The workspace does not allow this MCP tool",
+          blockedBy: tool === null ? undefined : chosen.toolBlocks[named],
         },
         deps,
       );
@@ -356,7 +376,12 @@ export function createWorkspaceMcpEgress(deps: WorkspaceMcpEgressDeps) {
           server_id: request.server,
           workspace_server_id: state.serverId,
           ...usedConnectionResult(chosen),
+          ...ownAccountUnusedResult(state.ownAccountUnused, chosen, tool),
           tool,
+          place: state.answersIn,
+          ...(state.recoveredBy === undefined
+            ? {}
+            : { recovered_by: state.recoveredBy }),
           ...state.routine,
         },
       });
@@ -380,6 +405,7 @@ export function createWorkspaceMcpEgress(deps: WorkspaceMcpEgressDeps) {
         // As registered: the proxy would trim a trailing slash from `url`
         // and refuses a query in it.
         target: `${at.pathname}${at.search}`,
+        account,
         // A server that takes no credential gets no Authorization at all; the
         // proxy drops the one the worker sent it.
         headers: token === null ? [] : [["authorization", `Bearer ${token}`]],

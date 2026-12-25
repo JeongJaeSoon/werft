@@ -81,6 +81,11 @@ export const workerCapabilitiesSchema = z
      */
     workspace_mcp_ordered: z.literal(true).optional(),
     /**
+     * The worker tells the engine of `workspace_mcp_sign_in_again` once an
+     * attempt. A worker without the key is not sent it.
+     */
+    workspace_mcp_sign_in_again: z.literal(true).optional(),
+    /**
      * `runtime_config.extensions[].name` may be a repository skill's
      * `<source>:<name>`. A worker without it is never handed a claim that
      * pins such a name.
@@ -106,6 +111,12 @@ export const workerCapabilitiesSchema = z
      * `remember`, in answers or grants.
      */
     session_allow_check: z.literal(true).optional(),
+    /**
+     * `runtime_config` may carry `session_allow_rules`: the server then takes
+     * `approval_rules` on the report of a call such an allow covered. An
+     * older server would drop the whole report for the field.
+     */
+    session_allow_rules: z.literal(true).optional(),
     /**
      * `runtime_config` may carry `classifier_approval`, and the worker then
      * asks a person about a call auto mode refused (a permission request

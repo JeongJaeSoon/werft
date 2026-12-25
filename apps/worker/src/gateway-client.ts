@@ -59,8 +59,11 @@ import {
   repositoryPinsResponseSchema,
   requestBodyInvalidDetailsSchema,
   restorePlanResponseSchema,
+  type SessionFileAnswer,
+  type SessionFileRequest,
   type StartupReportRequest,
   type StartupReportResponse,
+  sessionFileAnswerSchema,
   startupReportResponseSchema,
   type WorkerCapabilities,
   type WorkerReadyRequest,
@@ -93,10 +96,12 @@ const REFUSABLE_CAPABILITIES = [
   "workspace_mcp",
   "workspace_mcp_wide",
   "workspace_mcp_ordered",
+  "workspace_mcp_sign_in_again",
   "qualified_extension_names",
   "renamed_extension_plugins",
   "werft_mcp",
   "session_allow_check",
+  "session_allow_rules",
   "classifier_approval",
   "grant_policy",
   "classifier_park",
@@ -328,6 +333,10 @@ export class HttpWorkerGatewayClient implements WorkerGatewaySession {
 
   memoryFiles(request: MemoryFilesRequest): Promise<MemoryFilesResponse> {
     return this.post("/memory-files", request, memoryFilesResponseSchema);
+  }
+
+  sessionFile(request: SessionFileRequest): Promise<SessionFileAnswer> {
+    return this.post("/session-file", request, sessionFileAnswerSchema);
   }
 
   memoryHarvest(request: MemoryHarvestRequest): Promise<MemoryHarvestResponse> {

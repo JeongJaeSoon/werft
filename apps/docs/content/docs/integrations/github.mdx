@@ -3,13 +3,13 @@ title: "GitHub 연동"
 description: GitHub App을 연결하고 에이전트별 저장소·push 정책·PR·스킬 저장소를 설정하고 사용하는 방법
 ---
 
-워크스페이스 관리자가 GitHub App을 연결해 저장소와 권한 상한을 설정하고, 사용자가 세션 결과를 브랜치로 push해 PR을 여는 방법을 설명한다.
+워크스페이스 어드민이 GitHub App을 연결해 저장소와 권한 상한을 설정하고, 사용자가 세션 결과를 브랜치로 push해 PR을 여는 방법을 설명한다.
 
 Werft는 저장소 자격 증명을 worker에 넘기지 않는다. clone은 worker가 API 프록시를 거쳐 수행하고, push와 PR 작업은 API(control-host)가 직접 실행한다.
 
 ## GitHub App 연결과 워크스페이스 설정
 
-워크스페이스 admin이 **설정 > 연결·도구 > 앱 연동 > GitHub**에서 App과 조직 설치, 기능 상한을 관리한다.
+워크스페이스 어드민이 **설정 > 연결·도구 > 앱 연동 > GitHub**에서 App과 조직 설치, 기능 상한을 관리한다. 이 화면은 워크스페이스 어드민만 연다.
 
 1. **App 추가**: **GitHub App 만들기**로 새 App을 생성하거나, 이미 있는 App을 App ID와 private key(PEM)로 연결한다. 작성용 App과 리뷰 승인용 App을 여럿 등록할 수 있으며, 키 교체는 행의 ⋯ 메뉴에서 **새 키 등록**을 사용한다.
 2. **조직·계정 설치**: **조직 추가**로 대상 조직이나 개인 계정에 App을 설치한다. 이미 있는 App을 연결했다면 GitHub App 설정의 **Setup URL**을 `<CONSOLE_ORIGIN>/settings/workspace/integrations/github`로 맞춘다.
@@ -53,7 +53,7 @@ API 컨테이너에서 `api.github.com:443`과 `github.com:443`으로, egress pr
 
 ### GitHub Enterprise Server
 
-콘솔 App은 `github.com` 전용이다. GHES 저장소는 설정 문서로 가져온 뒤([설정 문서 가져오기·내보내기](/run-server/self-hosting/reference/configuration#설정-문서-가져오기내보내기)) admin이 RSA private key PEM을 등록한다. 이 등록 화면은 준비 중이며, 그때까지는 예외로 admin 로그인 세션으로 `POST /v1/installation/settings/repositories/{id}/credential`을 부른다.
+콘솔 App은 `github.com` 전용이다. GHES 저장소는 설정 문서로 가져온 뒤([설정 문서 가져오기·내보내기](/run-server/self-hosting/reference/configuration#설정-문서-가져오기내보내기)) 어드민이 RSA private key PEM을 등록한다. 이 등록 화면은 준비 중이며, 그때까지는 예외로 어드민 로그인 세션으로 `POST /v1/installation/settings/repositories/{id}/credential`을 부른다.
 
 ```json
 {
@@ -229,7 +229,7 @@ GitHub 설정이 있는 에이전트 세션은 기본으로 저장소 없이 시
 
 에이전트가 채널 글을 스스로 보고 작업을 제안하기 전에, 에이전트 **GitHub** 탭에서 허용한 저장소를 읽기 전용 토큰으로 읽는다. 저장소 목록, 기본 브랜치의 폴더와 파일, PR과 그 PR의 바뀐 파일 목록과 patch, CI 상태와 CI job의 log(따로 고르지 않으면 실패한 job)를 보고 제안할 계획을 쓴다. 따로 켜는 스위치는 없다. 저장소를 허용 목록에서 빼거나 에이전트의 GitHub를 끄면 다음 읽기부터 읽지 않는다.
 
-- 에이전트가 묶인 사내 채널에서 스스로 도는 턴만 읽는다. 사람이 부른 턴, DM, 정해진 시간 실행, 다른 조직과 공유했거나 초대 중인 채널, Slack이 공유 여부를 답하지 못한 채널에서는 읽지 않는다. 사내 채널에서는 비공개 저장소도 읽는다.
+- 에이전트가 묶인 사내 채널에서 스스로 도는 턴만 읽는다. 사람이 부른 턴, DM, 루틴(정해진 시각마다 실행), 다른 조직과 공유했거나 초대 중인 채널, Slack이 공유 여부를 답하지 못한 채널에서는 읽지 않는다. 사내 채널에서는 비공개 저장소도 읽는다.
 - 워크스페이스 설정 밖의 저장소는 읽지 않는다. CI 상태와 CI log는 워크스페이스와 에이전트 둘 다 **workflow 파일 수정과 CI 결과 보기**가 켜져 있을 때만 읽는다.
 - env 파일, 키, 인증서처럼 보이는 경로는 읽지 않고(PR에서 그런 경로의 patch나 그런 경로에서 이름을 바꾼 파일도), 읽은 글·patch·log의 비밀값 형태 줄은 가린다.
 - 서버에는 읽은 위치(저장소, 종류, 경로나 PR 번호, commit)만 남고 읽은 내용은 남지 않는다. 내용은 대화 runtime에만 있다가 그 대화 주제가 10분 조용하면 사라진다. 위치는 턴을 지우면 함께 지워진다.
@@ -238,9 +238,9 @@ GitHub 설정이 있는 에이전트 세션은 기본으로 저장소 없이 시
 
 ## 내 GitHub 계정 연결
 
-commit 작성자는 항상 GitHub App bot(`<App slug>[bot]`)이다. 개인 GitHub 계정을 연결하면 자신이 요청한 턴의 commit에 `Co-authored-by:` 트레일러가 함께 기록된다.
+commit 작성자는 항상 GitHub App bot(`<App slug>[bot]`)이다. 개인 GitHub 계정을 연결하면 자신이 요청한 턴의 commit에 `Co-authored-by:` 트레일러가 함께 기록된다. 개인 세션(나만 보기, DM)의 commit도 같다. 작성자는 App이고, 요청한 사람은 공동 작성자로 들어간다.
 
-1. 워크스페이스 admin이 **설정 > 연결·도구 > 앱 연동 > GitHub**의 **구성원 GitHub 계정 연결**에서 작성용 App을 고르고, ⋯ 메뉴의 Callback URL과 App의 client secret을 등록한다.
+1. 워크스페이스 어드민이 **설정 > 연결·도구 > 앱 연동 > GitHub**의 **구성원 GitHub 계정 연결**에서 작성용 App을 고르고, ⋯ 메뉴의 Callback URL과 App의 client secret을 등록한다.
 2. 구성원이 **내 계정 > 연동 계정**의 GitHub 행에서 **연결**을 눌러 GitHub 동의를 마친다. 플랫폼은 계정 id와 login만 저장하며 GitHub 토큰은 보관하지 않는다.
 3. 연결이 끝나면 `Co-authored-by: <login> <<id>+<login>@users.noreply.github.com>` 형식이 표시된다.
 
@@ -248,10 +248,10 @@ GitHub 계정 하나는 구성원 한 명에게만 연결된다. 모든 commit�
 
 ## 스킬 저장소
 
-워크스페이스 admin은 `github.com` 저장소의 스킬을 들여와 승인한 뒤 에이전트에 지정할 수 있다. 공개 저장소는 작성용 App의 활성 설치가 아무 계정이나 조직에 하나 있으면 읽을 수 있고, 비공개 저장소는 해당 저장소에 작성용 App을 설치해야 한다. 저장소 관리 API는 웹 로그인 세션 전용이며 API 키는 `403`(`web_session_required`)이다.
+워크스페이스 어드민은 `github.com` 저장소의 스킬을 들여와 승인한 뒤 에이전트에 지정할 수 있다. 공개 저장소는 작성용 App의 활성 설치가 아무 계정이나 조직에 하나 있으면 읽을 수 있고, 비공개 저장소는 해당 저장소에 작성용 App을 설치해야 한다. 저장소 관리 API는 웹 로그인 세션 전용이며 API 키는 `403`(`web_session_required`)이다.
 
 1. **저장소 추가**: **설정 > 연결·도구 > 스킬 라이브러리 > 저장소**에서 **저장소 추가**를 눌러 `owner/name` 또는 URL과 ref(비우면 현재 기본 브랜치)를 입력한다. 루트에 `.claude-plugin/marketplace.json`이 있으면 그 목록을, 없으면 `SKILL.md`가 있는 폴더를 나열한다. 스킬 이름은 `<출처 이름>:<SKILL.md 이름>` 형식을 따른다.
-2. **스킬 켜기와 승인**: 쓸 스킬 스위치를 켜면 자동 검사(허용 파일·숨김 Unicode·비밀값·외부 host·라이선스)를 거쳐 **승인 대기**에 오른다. admin이 **검토하고 승인**에서 변경점과 경고를 확인하고 승인하면 현재 버전이 된다.
+2. **스킬 켜기와 승인**: 쓸 스킬 스위치를 켜면 자동 검사(허용 파일·숨김 Unicode·비밀값·외부 host·라이선스)를 거쳐 **승인 대기**에 오른다. 어드민이 **검토하고 승인**에서 변경점과 경고를 확인하고 승인하면 현재 버전이 된다.
 3. **에이전트에 지정**: 에이전트 **설정 > 스킬**에서 스킬을 추가하고 스위치로 켜고 끈다. API에서 `follow: true`를 주면 최신 승인 버전을 따른다. 이미 시작한 세션도 다음 턴부터 바뀐 버전을 받는다([세션의 스킬 목록](/agents/skills#skills-in-a-session)).
 4. **업데이트**: 브랜치·태그를 따르는 저장소는 하루 한 번 자동 확인하며 **지금 확인**으로 즉시 갱신할 수 있다. GitHub 요청 한도에 걸리면 `github_waiting` 상태로 대기 후 재시도한다.
 5. **끄기와 제거**: 스위치를 끄거나 **저장소 제거**를 누르면 새 세션에서 빠지고, 이미 실행 중인 세션도 다음 턴부터 빠진다.
@@ -275,9 +275,9 @@ GitHub 계정 하나는 구성원 한 명에게만 연결된다. 모든 commit�
 
 App 설치로 읽는 스킬 저장소의 변경을 몇 초 안에 감지하려면 webhook을 설정한다.
 
-1. admin이 **설정 > 연결·도구 > 앱 연동 > GitHub**의 **GitHub 알림을 받는 주소**에 GitHub가 닿는 API `https` 주소를 저장한다. webhook URL은 `<저장한 주소>/v1/github/webhook`이며 설치 전체에 하나다.
+1. 어드민이 **설정 > 연결·도구 > 앱 연동 > GitHub**의 **GitHub 알림을 받는 주소**에 GitHub가 닿는 API `https` 주소를 저장한다. webhook URL은 `<저장한 주소>/v1/github/webhook`이며 설치 전체에 하나다.
 2. 주소를 저장하면 webhook secret이 있는 작성용 App의 GitHub webhook URL이 자동으로 갱신된다. 갱신에 실패한 App은 **다시 시도**로 재전송한다.
-3. 키로만 등록한 기존 App은 GitHub 설정(General → Webhook)에서 Active·Webhook URL·Secret과 Push 이벤트를 켠 뒤 같은 secret을 admin이 등록한다. 이 등록 화면은 준비 중이며, 그때까지는 예외로 admin 로그인 세션으로 `PUT /v1/workspaces/{id}/github-apps/{role}/webhook-secret`을 부른다.
+3. 키로만 등록한 기존 App은 GitHub 설정(General → Webhook)에서 Active·Webhook URL·Secret과 Push 이벤트를 켠 뒤 같은 secret을 어드민이 등록한다. 이 등록 화면은 준비 중이며, 그때까지는 예외로 어드민 로그인 세션으로 `PUT /v1/workspaces/{id}/github-apps/{role}/webhook-secret`을 부른다.
 
 `POST /v1/github/webhook`은 `X-Hub-Signature-256` 서명을 검증해 `202`로 받는다(서명 오류 `401`, 본문 64 KiB 초과 `413`, App 분당 한도 초과 `429`).
 

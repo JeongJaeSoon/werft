@@ -110,6 +110,15 @@ AWS_ENDPOINT_URL=http://127.0.0.1:<restored-localstack-port> S3_BUCKET=<restored
 
 API キーの取り消し、メンバーの無効化、接続の削除は記録を残しません。バックアップより後に行ったものは、復元するとバックアップ時の状態に戻り、再び使えるようになります。復元後に確認し、必要ならもう一度取り消し、無効化、削除を行ってください。
 
+<a id="감사-기록의-사본" />
+#### 監査記録のコピー
+
+[監査記録のコピー](/run-server/self-hosting/reference/storage#감사-기록의-사본)をオンにした設置で DB だけを復元すると、行の版番号がバックアップ時に戻ります。migrate の段階がこの番号を前へ進めるため、復元後、API と reconciler を起動する前に一度実行します。DB のバックアップにはコピーを作るエクスポート用のキーも入っているため、バックアップファイルは秘密の値と同じように保管します。
+
+- **Compose**: サービスを起動するたびに migrate が先に動くため、ほかにすることはありません。
+- **Kubernetes**: API と reconciler を止めたまま DB を復元し、同じバージョンで [`helm upgrade`](/run-server/self-hosting/upgrade-kubernetes#단계) を一度実行します。
+- **本番の設置の横に復元したものを別に起動するとき**: 復元したものもオンのまま始まります。設定が本番の bucket を指していると、その行が本番の bucket に混ざります。reconciler を起動する前に、復元したもの専用の bucket に変えるか、API だけを先に起動してセッションルールでオフにします。
+
 ### 3. checkpoint GC
 
 単一サーバー設置では、`maintenance` サービスが週 1 回（604800 秒ごと固定）checkpoint GC に続けて session archive を実行します。初回の自動実行前と週次点検（バックアップと重ならない時間帯）に、まず dry-run で対象を確認します。

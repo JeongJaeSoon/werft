@@ -29,6 +29,7 @@ import {
 } from "./exchanges.ts";
 import {
   EGRESS_EXCHANGE_CALL_HEADER,
+  EGRESS_MCP_SESSION_ACCOUNT_HEADER,
   EGRESS_PROVIDER_STATUS_HEADER,
   proxyKeepsTo,
   REGISTERED_REDIRECTS,
@@ -447,6 +448,9 @@ export function createEgressAuthorizer(
         "Expected {token, purpose} and, for the object store, {request}",
       );
     }
+    const sessionAccount = request.headers.get(
+      EGRESS_MCP_SESSION_ACCOUNT_HEADER,
+    );
     return answerWithin(
       () => {
         switch (body.purpose) {
@@ -460,6 +464,7 @@ export function createEgressAuthorizer(
           case "mcp":
             return deps.gateway.authorizeMcpEgress({
               ...body,
+              ...(sessionAccount === null ? {} : { sessionAccount }),
               registeredUpstream: proxyKeepsTo(request, "registered-upstream"),
               registeredPrivateUpstream: proxyKeepsTo(
                 request,

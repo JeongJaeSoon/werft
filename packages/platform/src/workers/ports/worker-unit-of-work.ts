@@ -140,6 +140,9 @@ export type WorkerBinding = {
   // The servers the snapshot left out, whole; absent when none was. Only a
   // worker that announced `workspace_mcp_ordered` is bound to such a session.
   workspaceMcpLeftOut?: WorkspaceMcpLeftOut | undefined;
+  // The servers its person has to sign in to again for the session to have
+  // them, by name. Absent or empty: none.
+  signInAgain?: readonly string[];
   githubMcp?: SessionGitHubMcp | null;
   // The built-in (non-`mcp__`) tools the session's pinned caller limit denies
   // (`sessions.caller_limit.tools_deny`). Absent or empty: nothing is removed.
@@ -157,8 +160,8 @@ export type WorkerBinding = {
   // The session row's platform prompt as stored. Null, or absent, for a
   // revision 0 session.
   platformPrompt?: PlatformPrompt | null;
-  // The agent instructions the session follows now (`sessionAgentsMd`), read
-  // at every claim. Null, or absent, when there are none.
+  // The agent's name and instructions the session follows now
+  // (`sessionAgentsMd`), read at every claim. Null, or absent, with no agent.
   agentsMd?: string | null;
   // `pluginName`: the plugin name the engine is given instead of the
   // bundle's own (`pluginNamesApart`), worked out again at every claim.

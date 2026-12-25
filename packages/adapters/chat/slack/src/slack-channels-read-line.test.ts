@@ -26,6 +26,20 @@ describe("the line of the channels an answer was made from", () => {
     );
   });
 
+  test("ends what a search found with the day it did, in the reader's language", () => {
+    const found = { ...both, found_at: "2026-12-03T04:12:00.000Z" };
+    const seconds = Date.parse(found.found_at) / 1_000;
+    for (const [locale, day] of [
+      ["ko", "12월 3일"],
+      ["en", "Dec 3"],
+      ["ja", "12月3日"],
+    ] as const) {
+      expect(slackChannelsReadLine(found, locale)).toBe(
+        `${slackChannelsReadLine(both, locale)} (<!date^${seconds}^{date_short}|${day}>)`,
+      );
+    }
+  });
+
   test("names three of each kind and counts the rest", () => {
     const search = ["C1", "C2", "C3", "C4", "C5"].map(channel);
     const line = (count: number, locale: "ko" | "en" | "ja") =>

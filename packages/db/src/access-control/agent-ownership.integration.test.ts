@@ -11,6 +11,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { createPostgresAgentStore } from "../agents/agents.ts";
+import { createPostgresManagingTeamStore } from "../index.ts";
 import * as schema from "../schema.ts";
 import {
   agentAdmins,
@@ -308,11 +309,12 @@ integration("agent ownership on PostgreSQL", () => {
   test("a move to a team with no active member is refused; to a team with no lead it stays owned", async () => {
     const { workspaceId, userId, agentId, actor } = await ownedOnce("lead");
     const move = async (teamId: string) =>
-      admins().setManagingTeam({
+      createPostgresManagingTeamStore(db).set({
         actor,
         receiptId: randomUUID(),
         agentId,
         teamId,
+        keep: {},
       });
     expect(await move(await team(workspaceId))).toEqual({
       outcome: "team_empty",
@@ -402,11 +404,12 @@ integration("agent ownership on PostgreSQL", () => {
     const led = await team(ctx.workspaceId, [
       { userId: ctx.userId, role: "lead" },
     ]);
-    const moved = await admins().setManagingTeam({
+    const moved = await createPostgresManagingTeamStore(db).set({
       actor: ctx.actor,
       receiptId: randomUUID(),
       agentId: ctx.agentId,
       teamId: led,
+      keep: {},
     });
     expect(moved.outcome).toBe("set");
     if (moved.outcome === "set") {

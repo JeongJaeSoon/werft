@@ -11,6 +11,7 @@
  * until they are removed.
  */
 const TURN = "conversation-runtime/next-turn response $.turn<0>";
+const TURNS = "packages/platform/src/conversations/conversation-turns.test.ts";
 const EVENTS = "/append-events request $.events[]";
 const NO_BRANCH =
   "no branch of the receiver's union accepts the sender; the closest one refuses:";
@@ -20,15 +21,6 @@ export const ACCEPTED: readonly {
   why: string;
   proof: string;
 }[] = [
-  ...[
-    `${TURN}: ${NO_BRANCH}`,
-    `  ${TURN}.telemetry: the receiver refuses this key (additionalProperties: false)`,
-  ].map((problem) => ({
-    problem,
-    why: "handed only to a runtime that names it in takes",
-    proof:
-      "apps/control-host/src/api/routes/workers/conversation-runtime.test.ts",
-  })),
   ...["<1>", "<2>"].flatMap((branch) =>
     [
       `${EVENTS}${branch}: ${NO_BRANCH}`,
@@ -39,4 +31,30 @@ export const ACCEPTED: readonly {
       proof: "packages/adapters/runtimes/claude/src/mapper.test.ts",
     })),
   ),
+  ...["runtime_config", "restore_runtime_configs[]"].map((config) => ({
+    problem: `/bootstrap-claim response $.${config}.session_allow_rules: the receiver refuses this key (additionalProperties: false)`,
+    why: "set on the running config alone, for a worker that announces session_allow_rules",
+    proof: "packages/platform/src/workers/worker-gateway-remember.test.ts",
+  })),
+  ...["runtime_config", "restore_runtime_configs[]"].map((config) => ({
+    problem: `/bootstrap-claim response $.${config}.workspace_mcp_sign_in_again: the receiver refuses this key (additionalProperties: false)`,
+    why: "sent only to a worker that announced the capability of that name, and in no restore config",
+    proof: "packages/platform/src/workers/worker-gateway-workspace-mcp.test.ts",
+  })),
+  {
+    problem: `${TURN}: ${NO_BRANCH}`,
+    why: "the lines under it",
+    proof: TURNS,
+  },
+  {
+    problem: `  ${TURN}.wait_tools: the receiver refuses this key (additionalProperties: false)`,
+    why: "handed only to a runtime that names it in takes",
+    proof: TURNS,
+  },
+  {
+    problem: `  ${TURN}.telemetry: the receiver refuses this key (additionalProperties: false)`,
+    why: "handed only to a runtime that names it in takes",
+    proof:
+      "apps/control-host/src/api/routes/workers/conversation-runtime.test.ts",
+  },
 ];

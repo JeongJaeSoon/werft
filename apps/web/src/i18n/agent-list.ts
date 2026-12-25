@@ -14,6 +14,7 @@ export const agentListKo = {
   "agents.now": "진행 중 {running} · 답변 대기 {waiting}",
   "agents.count": "{count}개",
   "agents.costSum": "비용 합계",
+  "agents.costOf": "30일 비용은 세션과 대화의 비용을 더한 값입니다.",
   "agents.costWithheld": "볼 수 없음",
   "agents.team.label": "팀",
   "agents.team.all": "모든 팀",
@@ -24,7 +25,7 @@ export const agentListKo = {
     "전체 에이전트 목록은 어드민만 봅니다. 새 에이전트를 만들면 아래 '내가 관리하는 에이전트'에 나옵니다.",
   "agent.notFound.title": "에이전트를 찾을 수 없습니다",
   "agent.notFound.body":
-    "지워졌거나, 주소가 틀렸거나, 볼 수 없는 에이전트입니다.",
+    "삭제되었거나, 주소가 틀렸거나, 볼 수 없는 에이전트입니다.",
   "agent.notFound.back": "에이전트 목록으로",
   "agents.empty": "아직 에이전트가 없습니다.",
   "agents.search": "이름으로 찾기",
@@ -77,6 +78,8 @@ export const agentListEn: Record<keyof typeof agentListKo, string> = {
   "agents.now": "In progress {running} · Waiting for an answer {waiting}",
   "agents.count": "{count} items",
   "agents.costSum": "Total cost",
+  "agents.costOf":
+    "The 30-day cost adds up the cost of sessions and conversations.",
   "agents.costWithheld": "Not visible to you",
   "agents.team.label": "Team",
   "agents.team.all": "All teams",
@@ -173,6 +176,7 @@ export const agentListJa: Record<keyof typeof agentListKo, string> = {
   "agents.now": "進行中 {running} · 回答待ち {waiting}",
   "agents.count": "{count}件",
   "agents.costSum": "費用合計",
+  "agents.costOf": "30日間の費用は、セッションと会話の費用の合計です。",
   "agents.costWithheld": "表示できません",
   "agents.team.label": "チーム",
   "agents.team.all": "すべてのチーム",

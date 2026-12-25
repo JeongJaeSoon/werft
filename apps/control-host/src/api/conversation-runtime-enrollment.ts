@@ -18,6 +18,7 @@ import {
   type ConversationReadTools,
   type ConversationRuntimeEnrollmentService,
   type ConversationRuntimeTurns,
+  type ConversationWaitTool,
   createConversationRuntimeEnrollment,
   type FollowUpTool,
   liveRuntimes,
@@ -170,6 +171,7 @@ export function startConversationRuntimeEnrollment(deps: {
       reads: {
         readTools: Pick<ConversationReadTools, "call" | "decide">;
         followUpTool: Pick<FollowUpTool, "call">;
+        waitTool: Pick<ConversationWaitTool, "call">;
       },
       telemetry: Pick<TelemetryPolicy, "claim">,
     ) =>
@@ -178,6 +180,7 @@ export function startConversationRuntimeEnrollment(deps: {
         telemetry,
         readTools: reads.readTools,
         followUpTool: reads.followUpTool,
+        waitTool: reads.waitTool,
         enrollment: doors,
       }),
     /** What the API closes as it stops: the enrolment socket. */

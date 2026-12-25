@@ -62,6 +62,7 @@ export const GROWING_TABLES: readonly string[] = [
   "github_workflow_dispatches",
   "idempotency_keys",
   "inbound_events",
+  "isolation_checks",
   "judgment_batches",
   "launch_plans",
   "look_around_channels",
@@ -97,12 +98,15 @@ export const GROWING_TABLES: readonly string[] = [
   "session_achievements",
   "session_cleanups",
   "session_commit_attributions",
+  "session_ending_notices",
+  "session_endings",
   "session_event_archives",
   "session_forks",
   "session_links",
   "session_model_usage",
   "session_outcomes",
   "session_pre_metering_cost",
+  "session_progress_notes",
   "session_repository_attachments",
   "session_repository_commands",
   "session_repository_pins",
@@ -110,10 +114,15 @@ export const GROWING_TABLES: readonly string[] = [
   "session_shares",
   "session_stops",
   "session_title_requests",
+  "session_unread_files",
   "sessions",
+  "slack_emoji_asks",
+  "slack_finish_tells",
   "slack_inbound_events",
+  "slack_member_notices",
   "slack_outbox",
   "slack_post_authors",
+  "slack_request_marks",
   "slack_thread_bot_turns",
   "slack_thread_status",
   "task_proposal_skips",
@@ -138,6 +147,7 @@ export const SMALL_TABLES: Readonly<Record<string, readonly string[]>> = {
   "one row, or one per fixed name": [
     "audit_export_backfills",
     "audit_export_start",
+    "audit_export_status",
     "checkpoint_output_totals",
     "conversation_repository_read_tallies",
     "conversation_runtime_reports",
@@ -200,6 +210,8 @@ export const SMALL_TABLES: Readonly<Record<string, readonly string[]>> = {
     "agent_github_settings",
     "agent_identities",
     "agent_pull_request_settings",
+    "agent_team_changes",
+    "agent_team_periods",
     "agent_usage",
     "agent_usage_targets",
     "agent_workspace_mcp_server_tools",
@@ -311,6 +323,10 @@ function statementsOf(sql: string): string[] {
 
 const name = `"?([a-z_0-9]+)"?`;
 const qualified = String.raw`(?:"?public"?\.)?${name}`;
+const INSERT_WITHOUT_COLUMNS = new RegExp(
+  String.raw`\b(?:INSERT INTO) ${qualified}(?: AS "?\w+"?)? ?(?:OVERRIDING \w+ VALUE )?\(? ?(?:SELECT|VALUES|WITH|TABLE)\b`,
+  "i",
+);
 
 /**
  * Why a statement of a no-transaction migration fails when it runs a second
@@ -458,6 +474,14 @@ export function migrationSafetyProblems(
             `${file}: ${problem} to run again after a failure part way`,
           );
         }
+      }
+      // Two branches may add a column to one table, and which comes first then
+      // depends on the order a database ran them in.
+      const byPosition = bare.match(INSERT_WITHOUT_COLUMNS);
+      if (byPosition?.[1]) {
+        problems.push(
+          `${file}: the INSERT of ${byPosition[1]} rows goes by the order of the columns, which can differ between databases; name them`,
+        );
       }
       const createTable = statement.match(
         new RegExp(`^CREATE TABLE (?:IF NOT EXISTS )?${qualified}`, "i"),

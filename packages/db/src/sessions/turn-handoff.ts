@@ -16,6 +16,7 @@ import {
 import { type AttemptRow, leaseHeld, type SessionRow } from "./fence.ts";
 import { memoryAccessNow } from "./memory-turns.ts";
 import { agentIsDeleted } from "./runnable-gates.ts";
+import { settleStatus } from "./session-events.ts";
 import type { SessionPlaceParticipation } from "./workspace-mcp-egress.ts";
 
 export type HandoffSources = InputSources &
@@ -35,7 +36,9 @@ async function wokenTurnNow(
   turn: typeof turns.$inferSelect,
 ) {
   const auth = requesterAuthSchema.safeParse(turn.requesterAuth).data;
-  if (auth?.method !== "wait") return { turn, judged: turn };
+  if (auth?.method !== "wait" && auth?.method !== "follow_up") {
+    return { turn, judged: turn };
+  }
   const now = await askerNow(tx, workspaceId, auth.root, sources);
   if (now.root === auth.root) return { turn, judged: turn };
   const requesterAuth: RequesterAuth = { ...auth, root: now.root };
@@ -144,6 +147,7 @@ export async function prepareTurnHandoff(
       ? { by: "agent deletion", now }
       : { by: "permission revocation", turnId: turn.id, now },
   );
+  await settleStatus(tx, { sessionId: session.id, now });
   await notifyAfterCommit(tx, "session_events", session.id);
   return "revoked";
 }

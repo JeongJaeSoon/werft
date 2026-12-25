@@ -6,20 +6,36 @@ import {
   ENDED_ATTEMPT_STATES,
   type FinalizeRequest,
   type RecoveryDecisionRequest,
+  webSessionIdSchema,
 } from "@werft-ai/contracts";
-import type { AdmissionEvent, AdmissionFacts } from "@werft-ai/platform";
-import { asc, eq, sql } from "drizzle-orm";
+import type {
+  AdmissionEvent,
+  AdmissionFacts,
+  Caller,
+} from "@werft-ai/platform";
+import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { conversationSessionSourceParticipation } from "../conversations/index.ts";
 import { createSessionUnitOfWorkWithoutSurface } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
-import { attempts, receipts, sessions, turns } from "../schema.ts";
+import {
+  agentReleases,
+  agentUsage,
+  attempts,
+  events,
+  receipts,
+  sessions,
+  turns,
+  unassignedSessions,
+} from "../schema.ts";
 import {
   contextCoverage,
   contextGap,
   ranAfter,
 } from "../sessions/context-gap.ts";
 import { createPostgresSessionControl } from "../sessions/control-unit-of-work.ts";
+import { revokeExecutionAtomic } from "../sessions/execution-revocation.ts";
 import { createPostgresTurnInterrupts } from "../sessions/interrupt-control.ts";
 import { reconcileExpiredLeases } from "../sessions/lease-reconcile.ts";
 import type { OutsideStop } from "../sessions/outside-stop.ts";
@@ -30,15 +46,19 @@ import {
   resumeLaunchesSpent,
 } from "../sessions/resume-control.ts";
 import { createPostgresSessionStops } from "../sessions/stop-control.ts";
+import { createPostgresWorkerUnitOfWork } from "../sessions/worker-unit-of-work.ts";
+import { slackSessionThreadNotices } from "../surface/model-cut-notices.ts";
+import { joinFixtureTeam } from "./fixture-team.ts";
 import {
   checkpointOf,
   type TestWorker,
   testWorkerGateway,
   workerOf,
 } from "./gateway.ts";
-import { confirmExecutionGone, launchSession } from "./launches.ts";
+import { launchSession } from "./launches.ts";
+import { idOf, person } from "./people.ts";
 import { queuedSession, sampleAppCatalog } from "./sessions.ts";
-import { fixtureRelease, TEST_MODEL } from "./spec-pins.ts";
+import { makeFixtureRelease, TEST_MODEL } from "./spec-pins.ts";
 
 const CATALOG = sampleAppCatalog([TEST_MODEL]);
 
@@ -62,6 +82,15 @@ export type Observed = {
   wokeForTurn: boolean;
   /** An interrupt is still open though no turn runs. */
   openInterrupt: boolean;
+  /** What the session reads as after it, beside what that is read from. */
+  standing: {
+    status: string;
+    /** The phase of the last status its stream told. */
+    said: string | null;
+    turns: { status: string; reason: string | null }[];
+    /** A worker is asked for. */
+    workerWanted: boolean;
+  };
 };
 
 /** An event of the table, or one of the ways a turn ends that the table does not tell apart. */
@@ -69,7 +98,11 @@ export type LifecycleStep =
   | AdmissionEvent
   | "turn_failed"
   | "turn_interrupted"
-  | "turn_unknown_saved";
+  | "turn_unknown_saved"
+  /** A terminate as an api of an older image leaves it. */
+  | "older_terminate"
+  /** An operator's revocation, taken back but for the state it left. */
+  | "execution_revoked";
 
 type Moved = { refused?: string; session?: LifecycleSession } | null;
 
@@ -77,10 +110,31 @@ const TURN_ENDED = "turn_ended";
 const hasCode = (error: unknown, code: string) =>
   (error as { code?: unknown }).code === code;
 
-export function sessionLifecycle(
-  client: PGlite,
-  principal: Parameters<typeof queuedSession>[1]["principal"],
-) {
+/** The sessions of a workspace admin, started on its agent from the web. */
+export async function sessionLifecycle(client: PGlite) {
+  const setup = drizzle(client, { schema }) as unknown as Database;
+  const workspaceId = crypto.randomUUID();
+  const agentReleaseId = await makeFixtureRelease(setup, { workspaceId });
+  const [release] = await setup
+    .select({ agentId: agentReleases.agentId })
+    .from(agentReleases)
+    .where(eq(agentReleases.id, agentReleaseId));
+  if (!release) throw new Error("no release");
+  await setup
+    .insert(agentUsage)
+    .values({ agentId: release.agentId, workspaceId })
+    .onConflictDoNothing();
+  const admin = await person(setup, workspaceId, "admin");
+  await joinFixtureTeam(setup, workspaceId, idOf(admin));
+  if (!admin.actor) throw new Error("the admin names no one");
+  const principal: Caller = {
+    ...admin,
+    actor: {
+      ...admin.actor,
+      webSessionId: webSessionIdSchema.parse(crypto.randomUUID()),
+    },
+  };
+
   let told: string[] = [];
   const db = drizzle(client, {
     schema,
@@ -96,6 +150,8 @@ export function sessionLifecycle(
     sessionHeld: async () => false,
     continuedSources: async () => null,
     queuedInputCancelled: async () => {},
+    contextRestarted: async () => {},
+    waitsTakenBack: async () => 0,
     stoppedOutside: async (_tx: Database, stop: OutsideStop) => {
       told.push(stop.kind);
     },
@@ -112,10 +168,38 @@ export function sessionLifecycle(
   };
   const turnsOf = (tx: Database, sessionId: string) =>
     tx
-      .select({ sequence: turns.sequence, status: turns.status })
+      .select({
+        sequence: turns.sequence,
+        status: turns.status,
+        reason: turns.terminalReason,
+      })
       .from(turns)
       .where(eq(turns.sessionId, sessionId))
       .orderBy(asc(turns.sequence));
+  const standingOf = async (
+    tx: Database,
+    sessionId: string,
+  ): Promise<Observed["standing"]> => {
+    const [told] = await tx
+      .select({ phase: sql<string>`${events.payload}->>'phase'` })
+      .from(events)
+      .where(and(eq(events.sessionId, sessionId), eq(events.type, "status")))
+      .orderBy(desc(events.id))
+      .limit(1);
+    const wanted = await tx
+      .select({ id: unassignedSessions.sessionId })
+      .from(unassignedSessions)
+      .where(eq(unassignedSessions.sessionId, sessionId));
+    return {
+      status: (await rowOf(tx, sessionId)).status,
+      said: told?.phase ?? null,
+      turns: (await turnsOf(tx, sessionId)).map(({ status, reason }) => ({
+        status,
+        reason,
+      })),
+      workerWanted: wanted.length > 0,
+    };
+  };
   const runningTurn = async (tx: Database, sessionId: string) =>
     (await turnsOf(tx, sessionId)).find((turn) => turn.status === "running");
 
@@ -215,7 +299,7 @@ export function sessionLifecycle(
     return {};
   };
 
-  const events: Record<
+  const does: Record<
     LifecycleStep,
     (tx: Database, session: LifecycleSession) => Promise<Moved>
   > = {
@@ -343,7 +427,53 @@ export function sessionLifecycle(
       if (!worker || (await rowOf(tx, sessionId)).executionId === null) {
         return null;
       }
-      await confirmExecutionGone(tx, worker.executionId);
+      await createPostgresWorkerUnitOfWork(tx, {
+        ...conversationSessionSourceParticipation,
+        companyOnly: async () => false,
+        place: async () => "unconfirmed",
+        routineOn: async () => false,
+        askerKind: async () => "unknown",
+        channelsAnsweredNow: async () => [],
+        readByMembersOnly: async () => false,
+        notices: slackSessionThreadNotices,
+        stoppedOutside: surface.stoppedOutside,
+        routineRunTokensDue: async () => () => false,
+        tellWaitEnded: async () => {},
+      }).confirmExecutionGoneAtomic({
+        executionId: worker.executionId,
+        now: new Date(),
+      });
+      return {};
+    },
+    older_terminate: async (tx, session) => {
+      const before = await rowOf(tx, session.sessionId);
+      const taken = answered(
+        await controls(tx).terminateAtomic(await request(tx, session)),
+      );
+      await tx
+        .update(sessions)
+        .set(
+          before.executionId === null
+            ? { admissionState: "stopped" }
+            : { admissionState: "stopping", status: before.status },
+        )
+        .where(eq(sessions.id, session.sessionId));
+      return taken;
+    },
+    execution_revoked: async (tx, { sessionId }) => {
+      await revokeExecutionAtomic(tx, {
+        sessionId,
+        reason: "test",
+        now: new Date(),
+      });
+      await tx
+        .update(sessions)
+        .set({
+          executionRevokedAt: null,
+          executionRevokedReason: null,
+          executionRevokedBy: null,
+        })
+        .where(eq(sessions.id, sessionId));
       return {};
     },
   };
@@ -365,6 +495,11 @@ export function sessionLifecycle(
     const open = [...(await receiptsOf(tx, sessionId)).values()];
     const coverage = await contextCoverage(tx, row);
     const unknown = all.find((turn) => turn.status === "outcome_unknown");
+    const ofContext = all.filter(
+      ({ sequence, status }) =>
+        sequence > (row.contextResetTurnSequence ?? 0) &&
+        status !== "cancelled",
+    );
     return {
       worker_bound: row.executionId !== null,
       worker_held:
@@ -390,6 +525,13 @@ export function sessionLifecycle(
         (row.contextResetCheckpointRevision === null ||
           row.checkpointRevision > row.contextResetCheckpointRevision ||
           (await ranAfter(tx, sessionId, row.contextResetTurnSequence ?? 0))),
+      unanswered:
+        (row.checkpointRevision === null ||
+          (row.contextResetCheckpointRevision ?? -1) >=
+            row.checkpointRevision) &&
+        ofContext.length > 0 &&
+        ofContext.filter(({ status }) => status !== "queued").at(-1)?.status !==
+          "completed",
       restore_failed:
         hasRestorePoint(row) &&
         row.restoreFailureCount >= RESTORE_FAILURE_LIMIT,
@@ -430,7 +572,7 @@ export function sessionLifecycle(
     told = [];
     let moved: Moved;
     try {
-      moved = await tx.transaction((inner) => events[step](inner, session));
+      moved = await tx.transaction((inner) => does[step](inner, session));
     } catch (error) {
       if (!hasCode(error, "STALE_EPOCH")) throw error;
       moved = { refused: "stale_worker" };
@@ -468,6 +610,7 @@ export function sessionLifecycle(
         openInterrupt:
           [...after.values()].includes("interrupt accepted") &&
           !turnsAfter.some(({ status }) => status === "running"),
+        standing: await standingOf(tx, sessionId),
       },
       session: moved.session ?? session,
     };
@@ -481,7 +624,7 @@ export function sessionLifecycle(
     let session: LifecycleSession = {
       sessionId: await queuedSession(tx, {
         principal,
-        agentReleaseId: await fixtureRelease(tx),
+        agentReleaseId,
       }),
     };
     for (const step of steps) {
@@ -515,5 +658,15 @@ export function sessionLifecycle(
     return result.value;
   };
 
-  return { db: db as unknown as Database, reach, fire, factsOf, rowOf, undone };
+  return {
+    db: db as unknown as Database,
+    principal,
+    agentReleaseId,
+    agentId: release.agentId,
+    reach,
+    fire,
+    factsOf,
+    rowOf,
+    undone,
+  };
 }

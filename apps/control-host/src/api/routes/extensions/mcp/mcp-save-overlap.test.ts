@@ -376,6 +376,30 @@ describe("a word for a tool the server no longer lists", () => {
     return (await serverOf(id)).tools.find(({ name }) => name === "wipe");
   };
 
+  test("the server names every allow the next save drops, and that save's receipt names the same", async () => {
+    const id = await register();
+    expect(await serverOf(id)).not.toHaveProperty("tool_allows_dropped");
+    await setServer(id, {
+      toolChoices: {
+        wipe: "allow",
+        look: "allow",
+        drop: "block",
+        add: "allow",
+      },
+    });
+    await relist(id, ["look"]);
+    const { tool_allows_dropped: told } = await serverOf(id);
+    expect(told).toEqual(["add", "wipe"]);
+    const answer = await call("ada", toolsPath(id), {
+      ...READ_ONLY,
+      expected_tool_default: "read_only",
+      expected_tool_choices: { look: "allow" },
+    });
+    expect(answer.status).toBe(200);
+    expect((await lastResult(id))?.dropped_allows).toEqual(told);
+    expect(await serverOf(id)).not.toHaveProperty("tool_allows_dropped");
+  });
+
   test("an allow goes with the next save, whose receipt names the tool", async () => {
     const id = await allowedThenGone();
     await saveDefaults(id);
@@ -397,11 +421,12 @@ describe("a word for a tool the server no longer lists", () => {
     ["the list was never read", { toolsReadAt: null }, {}],
     ["the list was cut short", { toolsIncomplete: "unfinished" }, {}],
   ])(
-    "no allow goes while %s, and it goes once the list is read",
+    "no allow goes or is said to while %s, and it goes once the list is read",
     async (_, server, connection) => {
       const id = await allowedThenGone();
       await setServer(id, server);
       await setConnection(id, connection);
+      expect(await serverOf(id)).not.toHaveProperty("tool_allows_dropped");
       await saveDefaults(id);
       expect(await receiptsOf(id)).toBe(0);
 

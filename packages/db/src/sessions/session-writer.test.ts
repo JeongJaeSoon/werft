@@ -18,7 +18,7 @@ import {
   emptyPermissionPolicy,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, isNull } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresPermissionStore } from "../access-control/permission-store.ts";
 import {
@@ -29,8 +29,13 @@ import {
   createSessionUnitOfWorkWithoutSurface,
 } from "../index.ts";
 import type { Database } from "../queries.ts";
+import {
+  modelRemovedCause,
+  quarantineLaunch,
+} from "../scheduler/launch-quarantine.ts";
 import * as schema from "../schema.ts";
 import { joinFixtureTeam } from "../testing/fixture-team.ts";
+import { launchSession } from "../testing/launches.ts";
 import { acting, idOf, person } from "../testing/people.ts";
 import { queuedSession, sendInput } from "../testing/sessions.ts";
 import {
@@ -38,6 +43,10 @@ import {
   makeFixtureRelease,
   TEST_MODEL,
 } from "../testing/spec-pins.ts";
+import {
+  type DepartedTurnsSurface,
+  stopRequesterTurns,
+} from "./departed-turns.ts";
 import { OWN_INPUT_STOPPED_REASON, stopKeyedAfter } from "./stop-control.ts";
 
 // The policy decides before these writes open. Each test takes something back
@@ -469,6 +478,7 @@ describe("a stop by who may interrupt a session but not control it", () => {
     expect(first).toEqual({
       outcome: "cancelled",
       cancelled: 1,
+      waits: 0,
       runningTurnId: null,
       othersWait: true,
       closed: false,
@@ -496,6 +506,7 @@ describe("a stop by who may interrupt a session but not control it", () => {
     expect(await stopBy(user)).toEqual({
       outcome: "cancelled",
       cancelled: 1,
+      waits: 0,
       runningTurnId: null,
       closed: false,
     });
@@ -508,6 +519,7 @@ describe("a stop by who may interrupt a session but not control it", () => {
     expect(await stopBy(user)).toEqual({
       outcome: "cancelled",
       cancelled: 1,
+      waits: 0,
       runningTurnId: "1",
       closed: false,
     });
@@ -612,6 +624,150 @@ describe("a stop by who may interrupt a session but not control it", () => {
     expect(await open()).toBe(false);
   });
 
+  test("leaves what the work waits on: another's question, another's approval and the agent's own wait, which who controls the session takes back", async () => {
+    const [turn] = await db
+      .select({ id: schema.turns.id })
+      .from(schema.turns)
+      .where(eq(schema.turns.sessionId, sessionId));
+    await setTurn(1, {
+      status: "interrupted",
+      startedAt: new Date(),
+      endedAt: new Date(),
+    });
+    const later = new Date(Date.now() + 3_600_000);
+    for (const kind of ["question", "permission"] as const) {
+      await db.insert(schema.pendingRequests).values({
+        sessionId,
+        requestId: randomUUID(),
+        turnId: turn?.id as number,
+        attemptId: randomUUID(),
+        kind,
+        payload: {},
+        inputHash: kind,
+        expiresAt: later,
+        parkedAt: new Date(),
+      });
+    }
+    await db.insert(schema.agentWaits).values({
+      id: randomUUID() as never,
+      workspaceId,
+      agentId: await agentOf(releaseId),
+      sessionId: sessionId as never,
+      armedTurnSequence: 1,
+      targetKind: "pr_checks",
+      repositoryId: "sample-app",
+      pullRequestNumber: 7,
+      state: "waiting",
+      askedByKind: "user",
+      askedById: idOf(starter),
+      expiresAt: later,
+    });
+    const stands = async () => ({
+      requests: (
+        await db
+          .select({ kind: schema.pendingRequests.kind })
+          .from(schema.pendingRequests)
+          .where(
+            and(
+              eq(schema.pendingRequests.sessionId, sessionId),
+              isNull(schema.pendingRequests.settledAt),
+            ),
+          )
+          .orderBy(asc(schema.pendingRequests.kind))
+      ).map((row) => row.kind),
+      wait: (
+        await db
+          .select({ state: schema.agentWaits.state })
+          .from(schema.agentWaits)
+          .where(eq(schema.agentWaits.sessionId, sessionId as never))
+      )[0]?.state,
+    });
+    expect(await stopBy(user)).toMatchObject({
+      outcome: "cancelled",
+      waits: 0,
+    });
+    expect(await stands()).toEqual({
+      requests: ["permission", "question"],
+      wait: "waiting",
+    });
+    expect(await stopBy(admin)).toMatchObject({ waits: 3 });
+    expect(await stands()).toEqual({ requests: [], wait: "ended" });
+  });
+
+  describe("in a session that failed for want of its model", () => {
+    const stands = async () => ({
+      status: (
+        await db
+          .select({ status: sessions.status })
+          .from(sessions)
+          .where(eq(sessions.id, sessionId))
+      )[0]?.status,
+      workerWanted:
+        (
+          await db
+            .select()
+            .from(schema.unassignedSessions)
+            .where(eq(schema.unassignedSessions.sessionId, sessionId))
+        ).length > 0,
+      waiting: (await lined()).filter(({ status }) => status === "queued")
+        .length,
+    });
+    const failed = (waiting: number) => ({
+      status: "failed" as const,
+      workerWanted: false,
+      waiting,
+    });
+
+    beforeEach(async () => {
+      await sendInput(db, user, sessionId, "mine");
+      const launch = await launchSession(db, { sessionId });
+      await db.transaction((tx) =>
+        quarantineLaunch(tx, launch, sessionId, modelRemovedCause("left")),
+      );
+      expect(await stands()).toEqual(failed(2));
+    });
+
+    test("it stays failed while others' messages wait, however often they stop their own", async () => {
+      expect(await stopBy(user, "stop:1")).toMatchObject({ cancelled: 1 });
+      expect(await stands()).toEqual(failed(1));
+      expect(await stopBy(user, "stop:2")).toMatchObject({ cancelled: 0 });
+      expect(await stands()).toEqual(failed(1));
+    });
+
+    const leaves = (who: Caller) =>
+      db.transaction((tx) =>
+        stopRequesterTurns(
+          tx,
+          { userId: idOf(who), workspaceId, principal: {}, actor: null },
+          {
+            queuedInputCancelled: async () => {},
+            stoppedOutside: async () => {},
+          } as unknown as DepartedTurnsSurface,
+        ),
+      );
+
+    test("it stays failed when a person whose message waits is no longer a member, and is idle once nothing waits", async () => {
+      await leaves(user);
+      expect(await stands()).toEqual(failed(1));
+      await leaves(starter);
+      expect(await stands()).toEqual({
+        status: "idle",
+        workerWanted: false,
+        waiting: 0,
+      });
+    });
+
+    test("a new message queues it with all that waited, and asks for a worker", async () => {
+      await stopBy(user);
+      await sendInput(db, user, sessionId, "again");
+      expect(await stands()).toEqual({
+        status: "queued",
+        workerWanted: true,
+        waiting: 2,
+      });
+    });
+  });
+
   test("whoever controls the session still stops all of it, and closes a task not started", async () => {
     const lead = await person(db, workspaceId, "member");
     await joinFixtureTeam(db, workspaceId, idOf(lead));
@@ -629,6 +785,7 @@ describe("a stop by who may interrupt a session but not control it", () => {
       expect(await stopBy(by)).toEqual({
         outcome: "cancelled",
         cancelled: 2,
+        waits: 0,
         runningTurnId: null,
         closed: true,
       });

@@ -11,7 +11,7 @@ import type {
   ModelCallStore,
 } from "@werft-ai/platform";
 import { and, eq, inArray, type SQL, sql } from "drizzle-orm";
-import { agentsHiddenFrom, insideAgent } from "../access-control/index.ts";
+import { agentSpans, agentsHiddenFrom } from "../access-control/index.ts";
 import { servedTitle } from "../conversations/index.ts";
 import { decodeModelCallCursor, encodeModelCallCursor } from "../cursors.ts";
 import type { Database } from "../queries.ts";
@@ -23,7 +23,6 @@ import {
   providerUsage,
   sessions,
 } from "../schema.ts";
-import { notDeleted } from "../soft-delete.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {
   askedIn,
@@ -288,19 +287,7 @@ export function createPostgresModelCallStore(
     agentsHiddenFrom: (workspaceId, viewer) =>
       agentsHiddenFrom(db, workspaceId, viewer),
 
-    async agentsInside(workspaceId, userId) {
-      const rows = await db
-        .select({ id: agents.id })
-        .from(agents)
-        .where(
-          and(
-            eq(agents.workspaceId, workspaceId),
-            notDeleted(agents),
-            insideAgent(db, workspaceId, userId, agents.id),
-          ),
-        );
-      return rows.map(({ id }) => id);
-    },
+    agentSpans: (workspaceId, userId) => agentSpans(db, workspaceId, userId),
 
     async agentNames(workspaceId, ids) {
       const rows = await db

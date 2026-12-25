@@ -218,6 +218,7 @@ function readOf(all: Record<string, unknown>): InstallationConfigRead {
 /**
  * Installation settings as a role applies them; it only reads. The start
  * does not wait for the database: it tries at once and again on a timer.
+ * With `readAtStart` off it reads only when asked, and starts no timer.
  *
  * Values are cached and read again once older than `refreshMs`, and at once
  * after a save through this process; another process's save lands within
@@ -231,6 +232,7 @@ export function createInstallationConfigSource(options: {
   refreshMs?: number;
   retryMs?: number;
   maxStaleMs?: number;
+  readAtStart?: boolean;
   now?: () => number;
 }) {
   const deps = { ...INSTALLATION_CONFIG_TIMING, ...options };
@@ -291,7 +293,7 @@ export function createInstallationConfigSource(options: {
     );
 
   return {
-    started: start(),
+    started: deps.readAtStart === false ? Promise.resolve() : start(),
 
     /** False until a first read has succeeded. */
     loaded: () => cache !== null,
@@ -457,7 +459,11 @@ export type InstallationConfigSource = ReturnType<
   typeof createInstallationConfigSource
 >;
 
-/** A role's source, read from its own pool. */
+/**
+ * A role's source, read from its own pool. A pass makes one and closes the
+ * pool at its end, so nothing here may read on its own: a retry would fail on
+ * the closed pool for as long as the process runs.
+ */
 export function installationConfigOf(
   db: Database,
   logger: Pick<StructuredLogger, "warn">,
@@ -465,5 +471,6 @@ export function installationConfigOf(
   return createInstallationConfigSource({
     store: createPostgresInstallationConfigStore(db),
     warn: (message, fields) => logger.warn(message, fields ?? {}),
+    readAtStart: false,
   });
 }

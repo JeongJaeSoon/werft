@@ -1,16 +1,29 @@
+import { type JournalEntry, stampOf } from "../migration-journal.ts";
+
 /**
  * The rows of a database a release left, as tests/fixtures/golden/db/
  * release-data.json holds them, and their way back into a database migrated
- * through the same release. Written by packages/db/scripts/make-release-dump.ts.
+ * by the same release. Written by packages/db/scripts/make-release-dump.ts.
  */
 export type ReleaseData = {
   /** The release tag the rows were written under. */
   release: string;
-  /** The last migration that release shipped. */
+  /** The last numbered migration that release shipped. */
   through: string;
+  /**
+   * The migrations named by their time that it shipped. By name, for one
+   * merged after the release may have an earlier time than these.
+   */
+  stamped: string[];
   /** Every row of every table that had one, by table. */
   tables: Record<string, Record<string, unknown>[]>;
 };
+
+/** Whether the release shipped a migration. */
+export const shippedIn =
+  ({ through, stamped }: Pick<ReleaseData, "through" | "stamped">) =>
+  ({ tag }: Pick<JournalEntry, "tag">): boolean =>
+    stampOf(tag) === undefined ? tag <= through : stamped.includes(tag);
 
 /** What a PGlite client and a pg pool both answer. */
 export type Queryable = {

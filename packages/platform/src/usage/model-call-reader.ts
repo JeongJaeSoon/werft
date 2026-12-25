@@ -8,6 +8,7 @@ import type {
   ModelCallReader,
   ModelCallStore,
 } from "./ports/model-call-store.ts";
+import type { AgentUsageSpan } from "./ports/usage-reader.ts";
 
 /**
  * Whose calls a person reads, asked of the policy each time: `me`, their own;
@@ -20,7 +21,7 @@ export async function modelCallReaderOf(
     store,
   }: {
     authorization: AuthorizationPolicy;
-    store: Pick<ModelCallStore, "agentsHiddenFrom" | "agentsInside">;
+    store: Pick<ModelCallStore, "agentsHiddenFrom" | "agentSpans">;
   },
   actor: Caller,
   userId: string,
@@ -40,16 +41,32 @@ export async function modelCallReaderOf(
     return { reader: { ...as, agentIds: null }, everyAgent };
   }
   const agentIds: string[] = [];
+  const spans: AgentUsageSpan[] = [];
   if (scope === "all") {
-    for (const id of await store.agentsInside(workspaceId, userId)) {
-      const allowed = await wouldAllow(
-        authorization,
-        actor,
-        "usage.agent_read",
-        { kind: "agent", id },
-      );
-      if (allowed) agentIds.push(id);
+    for (const span of await store.agentSpans(workspaceId, userId)) {
+      // The policy judges the agent as it is managed now; a time that ended
+      // is its team's, who may no longer be let into the agent.
+      const allowed =
+        span.until !== null ||
+        (await wouldAllow(authorization, actor, "usage.agent_read", {
+          kind: "agent",
+          id: span.agentId,
+        }));
+      if (!allowed) continue;
+      if (span.since === null && span.until === null) {
+        agentIds.push(span.agentId);
+      } else {
+        spans.push(span);
+      }
     }
   }
-  return { reader: { ...as, agentIds, own: true }, everyAgent };
+  return {
+    reader: {
+      ...as,
+      agentIds,
+      ...(spans.length > 0 && { spans }),
+      own: true,
+    },
+    everyAgent,
+  };
 }

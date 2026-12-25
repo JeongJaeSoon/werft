@@ -8,11 +8,9 @@ import {
   type PendingQuestion,
   type PendingRememberRule,
   type PendingRequest,
-  type PermissionClassifier,
   pendingQuestionSchema,
   permissionClassifierSchema,
   presentPendingRequest,
-  rememberRuleSchema,
   sessionMessageSchema,
 } from "@werft-ai/contracts";
 import type {
@@ -21,7 +19,6 @@ import type {
   PendingRequestDisplayReader,
   PendingRequestStore,
   RequestPlace,
-  SurfacePendingPrompt,
 } from "@werft-ai/platform";
 import {
   isRequestStopReason,
@@ -76,10 +73,7 @@ import {
 } from "./answer-refusal.ts";
 import { sessionCleanedUp } from "./cleanup-hidden.ts";
 import { contextCoverage, contextGap } from "./context-gap.ts";
-import {
-  type ControlStageMeasure,
-  earliestUnknownTurn,
-} from "./control-locks.ts";
+import { earliestUnknownTurn } from "./control-locks.ts";
 import {
   type ContinuationSources,
   closeParkedGroup,
@@ -92,7 +86,9 @@ import {
   answerable,
   answerableRequest,
   askerIsLive,
+  closedWithWait,
   heldAfterExpiry,
+  ranOutBeside,
 } from "./pending-status.ts";
 import {
   insertAcceptance,
@@ -221,7 +217,6 @@ export async function recordLostInputWait(
   input: {
     sessionId: string;
     closed: ClosedRequest[];
-    measure?: ControlStageMeasure;
     now: Date;
   },
 ) {
@@ -232,7 +227,6 @@ export async function recordLostInputWait(
     stage: "lost",
     requestIds: lost.map((request) => request.requestId),
     turnRowId: turnRowIds.size === 1 ? ([...turnRowIds][0] ?? null) : null,
-    ...(input.measure ? { measure: input.measure } : {}),
     now: input.now,
   });
 }
@@ -295,7 +289,7 @@ export async function cancelParkedRequests(
     message:
       "the parked request was cancelled before its answer resumed the turn",
   },
-) {
+): Promise<number> {
   const cancelled = await tx
     .update(pendingRequests)
     .set({
@@ -322,7 +316,7 @@ export async function cancelParkedRequests(
   const receiptIds = cancelled.flatMap((row) =>
     row.receiptId === null ? [] : [row.receiptId],
   );
-  if (receiptIds.length === 0) return;
+  if (receiptIds.length === 0) return cancelled.length;
   await tx
     .update(receipts)
     .set({
@@ -333,6 +327,7 @@ export async function cancelParkedRequests(
     .where(
       and(inArray(receipts.id, receiptIds), eq(receipts.status, "accepted")),
     );
+  return cancelled.length;
 }
 
 type InputWaitRow = {
@@ -740,89 +735,13 @@ const ownedRequest = (ownerId: string, sessionId: string, requestId: string) =>
     eq(sessions.ownerId, ownerId),
   );
 
-/**
- * A pending request as a surface prompts for it, read from its stored
- * payload: a question with at least one question that parses, or a
- * permission naming its tool, with the context its tool's summary reads.
- * Null for any other payload: no surface prompts for it.
- */
-export async function surfacePromptOf(
-  db: Database,
-  request: {
-    sessionId: string;
-    requestId: string;
-    payload: unknown;
-    expiresAt: Date;
-  },
-): Promise<SurfacePendingPrompt["prompt"] | null> {
-  const { requestId, expiresAt } = request;
-  const stored = request.payload as {
-    kind?: string;
-    tool?: string;
-    input?: unknown;
-    questions?: unknown;
-    remember_offer?: unknown;
-    classifier?: unknown;
-  };
-  if (stored.kind !== "permission" || typeof stored.tool !== "string") {
-    const questions = pendingQuestionSchema
-      .array()
-      .min(1)
-      .safeParse(stored.questions);
-    return stored.kind === "question" && questions.success
-      ? {
-          kind: "question",
-          requestId,
-          questions: questions.data,
-          expiresAt: expiresAt.toISOString(),
-        }
-      : null;
-  }
-  const input = stored.input ?? null;
-  return {
-    kind: "permission",
-    requestId,
-    tool: stored.tool,
-    input,
-    context: await toolSummaryContext(
-      db,
-      request.sessionId,
-      stored.tool,
-      input,
-    ),
-    ...rememberOfferOf(stored.remember_offer),
-    ...classifierOf(stored.classifier),
-    expiresAt: expiresAt.toISOString(),
-  };
-}
-
-// A stored offer that does not parse is no offer: the card then has no
-// session button rather than one the answer path would refuse.
-function rememberOfferOf(
-  stored: unknown,
-): { rememberOffer: { toolName: string; ruleContent?: string }[] } | object {
-  const parsed = rememberRuleSchema.array().min(1).safeParse(stored);
-  if (!parsed.success) return {};
-  return {
-    rememberOffer: parsed.data.map((rule) => ({
-      toolName: rule.tool_name,
-      ...(rule.rule_content === undefined
-        ? {}
-        : { ruleContent: rule.rule_content }),
-    })),
-  };
-}
-
-function classifierOf(
-  stored: unknown,
-): { classifier: PermissionClassifier } | object {
-  const parsed = permissionClassifierSchema.safeParse(stored);
-  return parsed.success ? { classifier: parsed.data } : {};
-}
-
 type PendingRequestSources = Pick<
   SessionSourceParticipation,
-  "servedTitle" | "directSourceDeletedAt" | "continuedSources"
+  | "servedTitle"
+  | "directSourceDeletedAt"
+  | "continuedSources"
+  | "answerPostDeleted"
+  | "nameAnswerPosts"
 > &
   Pick<ContinuationSources, "notices">;
 
@@ -839,6 +758,8 @@ export function createPostgresPendingRequests(
     "servedTitle",
     "directSourceDeletedAt",
     "continuedSources",
+    "answerPostDeleted",
+    "nameAnswerPosts",
   ]);
   return {
     async requestOutcome(ownerId, sessionId, requestId) {
@@ -846,6 +767,7 @@ export function createPostgresPendingRequests(
         .select({
           kind: pendingRequests.kind,
           answer: pendingRequests.answer,
+          waitEnded: closedWithWait(db),
           open: openNow(db, sessionId, requestId),
         })
         .from(pendingRequests)
@@ -855,7 +777,9 @@ export function createPostgresPendingRequests(
       if (!row) return null;
       const kind = row.kind === "permission" ? "permission" : "question";
       if (row.open) return { state: "open", kind };
-      if (row.answer === null) return { state: "closed", kind };
+      if (row.answer === null || row.waitEnded) {
+        return { state: "closed", kind };
+      }
       if (kind === "question") return { state: "answered", kind };
       const stored = row.answer as { decision?: unknown; remember?: unknown };
       return {
@@ -875,9 +799,11 @@ export function createPostgresPendingRequests(
           payload: pendingRequests.payload,
           answer: pendingRequests.answer,
           answeredBy: pendingRequests.answeredBy,
+          answeredAt: pendingRequests.answeredAt,
           createdAt: pendingRequests.createdAt,
           expiresAt: pendingRequests.expiresAt,
           expired: sql<boolean>`${pendingRequests.expiresAt} <= ${DB_NOW}`,
+          waitEnded: closedWithWait(db),
           settledReason: pendingRequests.settledReason,
           admissionState: sessions.admissionState,
           open: openNow(db, sessionId, requestId),
@@ -905,7 +831,7 @@ export function createPostgresPendingRequests(
       } | null;
       const state = row.open
         ? ("open" as const)
-        : answer === null
+        : answer === null || row.waitEnded
           ? ("closed" as const)
           : ("answered" as const);
       const decider = (row.answeredBy as { actor_user_id?: unknown } | null)
@@ -927,16 +853,19 @@ export function createPostgresPendingRequests(
             : null,
         decidedByUserId:
           state === "answered" && typeof decider === "string" ? decider : null,
+        decidedAt: row.answeredAt?.toISOString() ?? null,
         closedReason:
           state !== "closed"
             ? null
             : isRequestStopReason(row.settledReason)
               ? row.settledReason
-              : row.expired
-                ? ("expired" as const)
-                : SESSION_ENDED_STATES.has(row.admissionState)
-                  ? ("session_closed" as const)
-                  : ("stale" as const),
+              : row.waitEnded
+                ? ("wait_ended" as const)
+                : row.expired
+                  ? ("expired" as const)
+                  : SESSION_ENDED_STATES.has(row.admissionState)
+                    ? ("session_closed" as const)
+                    : ("stale" as const),
         createdAt: row.createdAt.toISOString(),
         expiresAt: row.expiresAt.toISOString(),
       };
@@ -1223,6 +1152,16 @@ export function createPostgresPendingRequests(
         if (lapsed && !held) {
           return { outcome: "expired" };
         }
+        // One beside it ran out first: its turn ends there, and takes no
+        // more answers from then on.
+        if (pending.parkedAt === null) {
+          const [ranOut] = await ranOutBeside(
+            tx,
+            { turnId: pending.turnId, askedAt: pending.createdAt },
+            at,
+          ).limit(1);
+          if (ranOut) return { outcome: "expired" };
+        }
         // The session row is locked, so nothing can move the epoch, the
         // lease or the turn while this reads them. A parked request is
         // answered whatever became of its asker: only expiry and
@@ -1326,6 +1265,11 @@ export function createPostgresPendingRequests(
           }
         }
 
+        const posts = input.posts ?? [];
+        if (await sources.answerPostDeleted(tx, session.workspaceId, posts)) {
+          return { outcome: "source_deleted" };
+        }
+
         const waitingBefore = await inputWaitBefore(tx, session, at);
         const receiptId = randomUUID();
         await insertAcceptance(
@@ -1381,6 +1325,18 @@ export function createPostgresPendingRequests(
                 : null,
           })
           .where(eq(pendingRequests.requestId, pending.requestId));
+        // Posts of a session with no workspace were refused above.
+        if (posts.length > 0 && session.workspaceId !== null) {
+          await sources.nameAnswerPosts(
+            tx,
+            {
+              workspaceId: session.workspaceId,
+              sessionId,
+              turnRowId: pending.turnId,
+            },
+            posts,
+          );
+        }
         await announceInputWaitEnded(tx, {
           sessionId,
           waitingBefore,

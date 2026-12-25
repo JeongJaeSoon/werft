@@ -1,5 +1,10 @@
 import { z } from "zod";
 import {
+  ENDING_ASKED_AS_VALUES,
+  ENDING_CAUSE_VALUES,
+  UNCONFIRMED_WORK_KIND_VALUES,
+} from "../domain/unconfirmed-work.ts";
+import {
   agentIdSchema,
   attemptIdSchema,
   requestIdSchema,
@@ -66,11 +71,12 @@ const pendingRequestBase = {
       "agent_emergency_stopped",
       "workspace_emergency_stopped",
       "agent_deleted",
+      "managing_team_changed",
     ])
     .optional()
     .meta({
       description:
-        "Only on an item of `cancelled`: an emergency stop of the session's agent (`agent_emergency_stopped`) or of its whole workspace (`workspace_emergency_stopped`), or the agent's deletion (`agent_deleted`), cancelled the request, and it takes no answer again, turned on again or not.",
+        "Only on an item of `cancelled`: what cancelled the request, an emergency stop of the session's agent or of its whole workspace, the agent's deletion or a change of its managing team. It takes no answer again, turned on again or not.",
     }),
 };
 export const CLASSIFIER_REASON_MAX_LENGTH = 1000;
@@ -132,7 +138,7 @@ export const listPendingRequestsResponseSchema = z.object({
   }),
   cancelled: z.array(pendingRequestSchema).optional().meta({
     description:
-      "The session's requests an emergency stop of its agent cancelled, oldest first, kept once the agent is on again: each with `closed_reason` and `answerable: false`. Not in `items` and not counted in `pending_request_count`. Absent when there is none, and from a server older than the field.",
+      "The session's requests cancelled for a `closed_reason`, oldest first, kept once the agent is on again: each with it and `answerable: false`. Not in `items` and not counted in `pending_request_count`. Absent when there is none, and from a server older than the field.",
   }),
 });
 
@@ -172,9 +178,27 @@ export const stoppedWaitItemSchema = z.object({
   pull_request_number: z.number().int().positive().nullable(),
   stopped_at: timestampSchema,
 });
+export const endingNoticeItemSchema = z.object({
+  id: z.guid(),
+  // Null for an admin who cannot see the session now.
+  session_id: sessionIdSchema.nullable(),
+  // Null when the caller cannot see the session now.
+  session: z.object({ title: z.string().nullable() }).nullable(),
+  // Null for an agent GET /v1/sessions does not name to the caller.
+  agent_name: z.string().nullable(),
+  asked_as: z.enum(ENDING_ASKED_AS_VALUES),
+  // `wait_expired`: the session is still open; a request in it expired.
+  cause: z.enum(ENDING_CAUSE_VALUES),
+  ended_at: timestampSchema,
+  // For an admin who cannot see the session; else empty.
+  work_kinds: z.array(z.enum(UNCONFIRMED_WORK_KIND_VALUES)),
+  told_at: timestampSchema,
+});
+export const endingNoticeParamsSchema = z.object({ id: z.guid() });
 export const listAnswerablePendingRequestsResponseSchema = z.object({
   items: z.array(answerablePendingRequestSchema),
   stopped_waits: z.array(stoppedWaitItemSchema).optional(),
+  session_endings: z.array(endingNoticeItemSchema).optional(),
   more: z.boolean().meta({
     description: `True when not every request is listed: with \`session_count\`, more than ${ANSWERABLE_PENDING_REQUESTS_MAX} are the caller's to answer and the oldest are listed; without it, the workspace holds more than ${ANSWERABLE_PENDING_REQUESTS_MAX} open requests and only the oldest of them were looked through.`,
   }),
@@ -189,6 +213,7 @@ export type AnswerablePendingRequest = z.infer<
   typeof answerablePendingRequestSchema
 >;
 export type StoppedWaitItem = z.infer<typeof stoppedWaitItemSchema>;
+export type EndingNoticeItem = z.infer<typeof endingNoticeItemSchema>;
 export type ListAnswerablePendingRequestsResponse = z.infer<
   typeof listAnswerablePendingRequestsResponseSchema
 >;

@@ -1,6 +1,9 @@
 import { randomUUID } from "node:crypto";
-import type { EgressAccessRoute } from "@werft-ai/contracts";
-import { type AnyColumn, eq, inArray, type SQL, sql } from "drizzle-orm";
+import {
+  ALLOWED_BY_PUBLIC_WEB_READ,
+  type EgressAccessRoute,
+} from "@werft-ai/contracts";
+import { type AnyColumn, and, eq, inArray, type SQL, sql } from "drizzle-orm";
 import { agentIdOfRelease } from "../agents/index.ts";
 import { OPEN_TURN_STATUSES } from "../control-shared.ts";
 import { DB_NOW } from "../db-clock.ts";
@@ -27,6 +30,16 @@ export type EgressAccessAddress = {
   allowedBy?: string;
 };
 
+/** What one row is of: a turn's route and address. */
+const TURN_ADDRESS = [
+  egressAccesses.attemptId,
+  egressAccesses.turnId,
+  egressAccesses.route,
+  egressAccesses.routeRef,
+  egressAccesses.host,
+  egressAccesses.port,
+];
+
 /** The turn the attempt has open now, the one the forward mark picks. */
 const openTurnOf = (attemptId: AnyColumn | SQL, sessionId: AnyColumn | SQL) =>
   sql<number | null>`(SELECT t.id FROM ${turns} t
@@ -38,7 +51,9 @@ const openTurnOf = (attemptId: AnyColumn | SQL, sessionId: AnyColumn | SQL) =>
  * The first row of what the attempt's open turn (none outside one) reached
  * by this route and address, written before the way out opens. A row there
  * already is answered from the one read, so every connection or request may
- * ask. Anything that fails throws: the caller opens nothing then.
+ * ask; one public web read opened is written again once something wider
+ * opens the address. Anything that fails throws: the caller opens nothing
+ * then.
  */
 export async function recordEgressAccess(
   db: Database,
@@ -46,6 +61,7 @@ export async function recordEgressAccess(
 ): Promise<{ turnId: number | null; recorded: boolean }> {
   const stored = storedEgressHost(input.host);
   const turnId = openTurnOf(attempts.id, attempts.sessionId);
+  const readsWeb = input.allowedBy === ALLOWED_BY_PUBLIC_WEB_READ;
   const [found] = await db
     .select({
       sessionId: attempts.sessionId,
@@ -57,7 +73,9 @@ export async function recordEgressAccess(
           AND e.turn_id IS NOT DISTINCT FROM ${turnId}
           AND e.route = ${input.route}
           AND e.route_ref IS NOT DISTINCT FROM ${input.routeRef}::text
-          AND e.host = ${stored.host} AND e.port = ${input.port})`,
+          AND e.host = ${stored.host} AND e.port = ${input.port}
+          AND (${readsWeb}::boolean
+            OR e.allowed_by IS DISTINCT FROM ${ALLOWED_BY_PUBLIC_WEB_READ}))`,
     })
     .from(attempts)
     .innerJoin(sessions, eq(sessions.id, attempts.sessionId))
@@ -82,9 +100,40 @@ export async function recordEgressAccess(
       network: input.network,
       allowedBy: input.allowedBy ?? null,
     })
-    .onConflictDoNothing()
+    .onConflictDoUpdate({
+      target: TURN_ADDRESS,
+      set: { allowedBy: sql`excluded.allowed_by` },
+      setWhere: sql`${egressAccesses.allowedBy} = ${ALLOWED_BY_PUBLIC_WEB_READ}
+        AND excluded.allowed_by IS DISTINCT FROM ${ALLOWED_BY_PUBLIC_WEB_READ}`,
+    })
     .returning({ id: egressAccesses.id });
   return { turnId: found.turnId, recorded: inserted.length > 0 };
+}
+
+/**
+ * Whether public web read, which lets no writing method out, opened every
+ * allowed address the turn reached. False when nothing says what opened one:
+ * each allow is recorded before it goes out.
+ */
+export async function onlyReadTheWeb(
+  db: Database,
+  turn: { sessionId: string; id: number },
+): Promise<boolean> {
+  const [row] = await db
+    .select({
+      only: sql<
+        boolean | null
+      >`bool_and(${egressAccesses.allowedBy} IS NOT DISTINCT FROM ${ALLOWED_BY_PUBLIC_WEB_READ})`,
+    })
+    .from(egressAccesses)
+    .where(
+      and(
+        eq(egressAccesses.sessionId, turn.sessionId),
+        eq(egressAccesses.turnId, turn.id),
+        eq(egressAccesses.route, "forward"),
+      ),
+    );
+  return row?.only === true;
 }
 
 /** One route and address the proxy counted for a token since its last batch. */
@@ -214,14 +263,7 @@ export function addEgressAccessBatch(
         .insert(egressAccesses)
         .values([...rows.values()])
         .onConflictDoUpdate({
-          target: [
-            egressAccesses.attemptId,
-            egressAccesses.turnId,
-            egressAccesses.route,
-            egressAccesses.routeRef,
-            egressAccesses.host,
-            egressAccesses.port,
-          ],
+          target: TURN_ADDRESS,
           set: {
             connections: sql`${egressAccesses.connections} + excluded.connections`,
             bytesSent: sql`${egressAccesses.bytesSent} + excluded.bytes_sent`,

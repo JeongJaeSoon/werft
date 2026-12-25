@@ -222,6 +222,7 @@ test("a published agent whose team named a channel and whose app is installed is
     agentId: w.agentId,
     agentName: expect.stringMatching(/^bot-/),
     agentSummary: "Triages issues",
+    emoji: false,
     publisherName: "Ada",
     teamId: w.teamId,
     teamName: expect.stringMatching(/^team-/),
@@ -270,6 +271,30 @@ test.each([
     expect(await dueIds()).toEqual([]);
   },
 );
+
+test("the workspace's own Slack app carries no publish notice", async () => {
+  const w = await world({ installed: false });
+  await db.insert(slackApps).values({
+    id: randomUUID(),
+    workspaceId: w.workspaceId,
+    kind: "link",
+    state: "created",
+    appId: "A0SYSTEM",
+    clientId: "1.system",
+    redirectUrl: "https://example.invalid/slack/callback",
+    botTokenRef: "slack_app:own/slack_bot_token",
+  });
+  await db.insert(slackInstallations).values({
+    id: randomUUID(),
+    workspaceId: w.workspaceId,
+    appId: "A0SYSTEM",
+    teamId: "T1",
+    status: "verified",
+    botUserId: "U0SYSTEM",
+    verifiedAt: new Date(),
+  });
+  expect(await dueIds()).toEqual([]);
+});
 
 test("an agent that already has its notice under the key is owed no other, whatever the row's state", async () => {
   const w = await world();

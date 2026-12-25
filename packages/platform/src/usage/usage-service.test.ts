@@ -59,6 +59,7 @@ import type {
 } from "../limits/ports/limits-reader.ts";
 import type {
   AdminZeroedUsageRecord,
+  AgentUsageSpan,
   SeatSessionRecord,
   SessionUsageRecord,
   UsageNarrow,
@@ -165,6 +166,8 @@ let queueFlow: ExecutionQueueFlowRecord = {
 const queueFlowAsked: number[] = [];
 /** The agents the caller is not told of. */
 let hiddenAgents: string[] = [];
+const ALL_ALONG: AgentUsageSpan = { agentId: AGENT, since: null, until: null };
+let agentSpans = [ALL_ALONG];
 let heldSeats: SeatSessionRecord[] = [];
 const seatsAsked: unknown[] = [];
 const seatTimeAsked: UsageNarrow[] = [];
@@ -236,6 +239,7 @@ function service(
       agentExists: async (ownerId, agentId) =>
         ownerId === WORKSPACE && agentId === AGENT,
       agentsHiddenFrom: async () => hiddenAgents,
+      agentSpans: async () => agentSpans,
       agentCosts: async (ownerId, agentIds, since) => {
         costsAsked.push({ ownerId, agentIds, since });
         return new Map(
@@ -1159,6 +1163,51 @@ describe("usage service", () => {
     ]);
   });
 
+  test("[보안] scope=agent sums the time the reader's team managed the agent; an admin's is all of it", async () => {
+    const changedAt = "2026-10-05T00:00:00.000Z";
+    const before = { agentId: AGENT, since: null, until: changedAt };
+    const after = { agentId: AGENT, since: changedAt, until: null };
+    const elsewhere = { ...ALL_ALONG, agentId: crypto.randomUUID() };
+    const managing = createAuthorizationPolicy({
+      agents: {
+        agentOf: async (_workspaceId, { id }) => (id === AGENT ? AGENT : null),
+        isAdmin: async (_workspaceId, _agentId, userId) => userId === USER,
+      },
+    });
+    const read = async (
+      caller: Caller,
+      spans: AgentUsageSpan[],
+      authorization?: typeof managing,
+    ) => {
+      asked.length = 0;
+      agentSpans = spans;
+      await service(record, 0, authorization).getUsageSummary(
+        caller,
+        usageSummaryQuerySchema.parse({
+          scope: "agent",
+          agent_id: AGENT,
+          since: "2026-10-01",
+        }),
+      );
+      return asked;
+    };
+    const all = { kind: "agent" as const, ownerId: WORKSPACE, agentId: AGENT };
+    try {
+      // Someone of the team that manages it now, of the one that did, and one
+      // who was in both.
+      expect(await read(user("member"), [elsewhere, after], managing)).toEqual([
+        { ...all, spans: [after] },
+      ]);
+      expect(await read(user("member"), [before, elsewhere])).toEqual([
+        { ...all, spans: [before] },
+      ]);
+      expect(await read(user("member"), [ALL_ALONG], managing)).toEqual([all]);
+      expect(await read(user("admin"), [])).toEqual([all]);
+    } finally {
+      agentSpans = [ALL_ALONG];
+    }
+  });
+
   test("scope=agent needs agent_id and no group_by; the other scopes take agent_id as a narrowing", () => {
     for (const input of [
       { scope: "agent" },
@@ -1294,6 +1343,7 @@ describe("usage service", () => {
         },
         agentExists: async () => false,
         agentsHiddenFrom: async () => [],
+        agentSpans: async () => [],
         agentCosts: async () => new Map(),
         sessionUsage: async () => null,
         sessionCostSeen: async () => true,
@@ -1654,6 +1704,7 @@ describe("usage service", () => {
         },
         agentExists: async () => false,
         agentsHiddenFrom: async () => [],
+        agentSpans: async () => [],
         agentCosts: async () => new Map(),
         sessionUsage: async () => null,
         sessionCostSeen: async () => true,
@@ -1779,6 +1830,7 @@ describe("usage service", () => {
             seatSessions: notRead,
             agentExists: async () => false,
             agentsHiddenFrom: async () => [],
+            agentSpans: async () => [],
             agentCosts: async () => new Map(),
             sessionUsage: async () => null,
             sessionCostSeen: async () => true,
@@ -1895,6 +1947,7 @@ describe("usage service", () => {
         seatSessions: notRead,
         agentExists: async () => false,
         agentsHiddenFrom: async () => [],
+        agentSpans: async () => [],
         agentCosts: async () => new Map(),
         sessionUsage: async () => null,
         sessionCostSeen: async () => true,
@@ -2314,6 +2367,7 @@ describe("usage service", () => {
         seatSessions: notRead,
         agentExists: async () => false,
         agentsHiddenFrom: async () => [],
+        agentSpans: async () => [],
         agentCosts: async () => new Map(),
         sessionUsage: async () => null,
         sessionCostSeen: async () => true,
@@ -2419,11 +2473,11 @@ describe("agent costs", () => {
     setSystemTime();
   });
 
-  test("a workspace admin reads every agent the reader found, in the order asked, from 00:00 UTC 30 days back", async () => {
+  test("a workspace admin reads every agent the reader found, in the order asked, over thirty UTC days with today the last", async () => {
     const unknown = crypto.randomUUID();
     const costs = await read(user("admin"), [THEIRS, unknown, IDLE, MINE]);
     expect(usageAgentCostsResponseSchema.parse(costs)).toEqual({
-      since: "2026-11-18T00:00:00.000Z",
+      since: "2026-11-19T00:00:00.000Z",
       items: [
         { agent_id: THEIRS, cost_micros: 1_500_000 },
         { agent_id: IDLE, cost_micros: 0 },
@@ -2434,7 +2488,7 @@ describe("agent costs", () => {
       {
         ownerId: WORKSPACE,
         agentIds: [THEIRS, unknown, IDLE, MINE],
-        since: new Date("2026-11-18T00:00:00.000Z"),
+        since: new Date("2026-11-19T00:00:00.000Z"),
       },
     ]);
   });
@@ -2449,7 +2503,7 @@ describe("agent costs", () => {
   test("a member who administers no agent reads none, the same as for ids of no agent", async () => {
     const stranger = await read(user("member"), [MINE, THEIRS, IDLE]);
     expect(stranger).toEqual({
-      since: "2026-11-18T00:00:00.000Z",
+      since: "2026-11-19T00:00:00.000Z",
       items: [],
     });
     expect(
@@ -2465,11 +2519,11 @@ describe("agent costs", () => {
   test("the window starts at 00:00 UTC, whatever the hour of the read", async () => {
     setSystemTime(new Date("2026-12-18T00:00:00.000Z"));
     expect((await read(user("admin"), [MINE])).since).toBe(
-      "2026-11-18T00:00:00.000Z",
+      "2026-11-19T00:00:00.000Z",
     );
     setSystemTime(new Date("2026-12-18T23:59:59.999Z"));
     expect((await read(user("admin"), [MINE])).since).toBe(
-      "2026-11-18T00:00:00.000Z",
+      "2026-11-19T00:00:00.000Z",
     );
   });
 });

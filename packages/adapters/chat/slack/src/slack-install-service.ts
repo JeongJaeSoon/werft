@@ -31,7 +31,6 @@ import {
 } from "@werft-ai/platform";
 import { mint } from "@werft-ai/system";
 import { type SlackAppService, slackAppView } from "./slack-app-service.ts";
-import { isCodeChannelTrial } from "./slack-code-channel-trial.ts";
 import {
   SlackApiError,
   type SlackConfigApi,
@@ -39,10 +38,10 @@ import {
 } from "./slack-config-api.ts";
 import {
   configTokenInvalid,
+  makersAppRead,
   type SlackConfigTokens,
-  slackLacksApp,
 } from "./slack-config-token.ts";
-import { askedOfSlackApp, slackAuthorizeUrl } from "./slack-manifest.ts";
+import { slackAuthorizeUrl } from "./slack-manifest.ts";
 
 const ACTION = "binding.manage" as const;
 
@@ -109,7 +108,7 @@ const FORBIDDEN_WEB_ONLY = () =>
     undefined,
     { reason_code: "web_session_required" },
   );
-const stateInvalid = (reason: StateRefusal) =>
+export const stateInvalid = (reason: StateRefusal) =>
   new SessionServiceError(
     "SLACK_INSTALL_STATE_INVALID",
     reason === "expired"
@@ -118,12 +117,12 @@ const stateInvalid = (reason: StateRefusal) =>
     undefined,
     { reason_code: reason },
   );
-const rejected = (reason: Rejection, details: object = {}) =>
+export const rejected = (reason: Rejection, details: object = {}) =>
   new SessionServiceError(
     "SLACK_INSTALL_REJECTED",
     reason === "slack_error"
       ? "Slack refused the install"
-      : "Slack's answer does not match this agent's app; nothing was stored",
+      : "Slack's answer does not match this app; nothing was stored",
     undefined,
     { reason_code: reason, ...details },
   );
@@ -178,7 +177,7 @@ const returningTo = (
 export const slackBotTokenRef = (slackAppId: string) =>
   `${secretOwnerRef({ kind: "slack_app", id: slackAppId })}/slack_bot_token`;
 
-function slackCallFailed(error: unknown): never {
+export function slackCallFailed(error: unknown): never {
   if (error instanceof SlackApiError) {
     throw error.answered
       ? rejected("slack_error", slackCallDetails(error))
@@ -278,20 +277,20 @@ export function createSlackInstallService(deps: {
     if (!teamId) throw configTokenInvalid("not_set");
     // Another Slack user's token may be told an app it cannot manage is
     // not there; GET /slack/app warns of that case instead.
-    if (
+    const read =
       app.createdByTokenUser !== null &&
-      app.createdByTokenUser === issuer?.userId &&
-      // Slack's consent screen answers "Invalid client_id" for an app it
-      // does not have; only Slack saying so stops the link.
-      (await slackLacksApp(api, tokens, workspaceId, {
-        appId,
-        maker: app.createdByTokenUser,
-      }))
-    ) {
-      throw appGone(app);
-    }
+      app.createdByTokenUser === issuer?.userId
+        ? await makersAppRead(api, tokens, workspaceId, {
+            appId,
+            maker: app.createdByTokenUser,
+          })
+        : null;
+    // Slack's consent screen answers "Invalid client_id" for an app it does
+    // not have; only Slack saying so stops the link.
+    if (read?.gone) throw appGone(app);
     return {
       app,
+      exported: read?.exported,
       agentId: agentId.toLowerCase(),
       clientId,
       teamId,
@@ -357,10 +356,6 @@ export function createSlackInstallService(deps: {
       agentId: string,
     ): Promise<StartSlackInstallResponse> {
       const target = await installable(caller, agentId);
-      // The app may be older than the trial, and Slack's consent screen grants
-      // no scope the manifest lacks.
-      if (isCodeChannelTrial(agentId))
-        await deps.manifests.sendAgentAppManifest(target.app);
       const { stateHash, state, issuedAt, response } = linkFor(target, null);
       await ready().states.issueState(stateHash, state, issuedAt);
       return response;
@@ -378,7 +373,7 @@ export function createSlackInstallService(deps: {
       request: StartSlackAppApprovalRequest,
     ): Promise<StartSlackInstallResponse> {
       const target = await installable(caller, agentId);
-      await deps.manifests.sendAgentAppManifest(target.app);
+      await deps.manifests.sendAgentAppManifest(target.app, target.exported);
       const { stateHash, state, issuedAt, response } = linkFor(
         target,
         request.return_to,
@@ -388,7 +383,7 @@ export function createSlackInstallService(deps: {
         stateHash,
         state,
         now: issuedAt,
-        scopes: askedOfSlackApp(target.app).botScopes,
+        scopes: slackAppPermissions(target.app).botScopes,
       });
       if (started !== "started") throw refused(started);
       return response;

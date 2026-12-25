@@ -110,7 +110,7 @@ const hrefs = () =>
   ).filter((href): href is string => href?.startsWith("https://") ?? false);
 
 describe("GitHub 연결 › 카드와 설치 표", () => {
-  test("설치 표의 머리와 본문은 칸 수가 같다(관리자·구성원)", async () => {
+  test("설치 표의 머리와 본문은 칸 수가 같다", async () => {
     renderAt(PATH, routes(twoAccounts()));
     const rows = within(await installationTable()).getAllByRole("row");
     expect(rows).toHaveLength(3);
@@ -122,37 +122,12 @@ describe("GitHub 연결 › 카드와 설치 표", () => {
     ).toEqual(["이름", "유형", "저장소", "App", "연결한 사람", "상태", "메뉴"]);
   });
 
-  test("구성원에게는 저장소 칸·메뉴·관리 동작이 없다", async () => {
-    const members = settingsWith(
-      twoAccounts().connections.map((connection) => ({
-        ...connection,
-        installations: connection.installations.map((installation) => ({
-          ...installation,
-          detail: null,
-        })),
-      })),
+  test("구성원이 주소로 열면 볼 권한이 없다고 하고 아무것도 읽지 않는다", async () => {
+    const { api } = renderAt(PATH, routes(twoAccounts(), {}, memberMe()));
+    await screen.findByText("이 화면을 볼 권한이 없습니다");
+    expect(api.calls.filter((call) => call.path.includes("/github-"))).toEqual(
+      [],
     );
-    renderAt(PATH, routes(members, {}, memberMe()));
-    const rows = within(await installationTable()).getAllByRole("row");
-    for (const row of rows) expect(cellsOf(row)).toHaveLength(4);
-    // Nor does the phone line under the name say who connected it.
-    expect(rows.map((row) => row.textContent).join()).not.toContain("연결:");
-    expect(
-      within(rows[0] as HTMLElement)
-        .getAllByRole("columnheader")
-        .map((cell) => cell.textContent),
-    ).toEqual(["이름", "유형", "App", "상태"]);
-    expect(screen.queryAllByRole("button", { name: /메뉴$/ })).toEqual([]);
-    expect(screen.queryByRole("button", { name: "저장소 관리" }) === null).toBe(
-      true,
-    );
-    expect(screen.queryByRole("button", { name: /조직 추가/ }) === null).toBe(
-      true,
-    );
-    expect(screen.queryByRole("button", { name: "App 추가" }) === null).toBe(
-      true,
-    );
-    expect(screen.queryByText("에이전트가 쓰는 저장소") === null).toBe(true);
   });
 
   test("좁은 폭에서 접히는 칸의 내용은 이름 칸 안에 들어 있다", async () => {
@@ -237,28 +212,6 @@ describe("GitHub 연결 › App 목록과 GitHub 링크", () => {
     ).toHaveLength(1);
     expect(hrefs()).toEqual([PERMISSIONS_URL]);
     expect(screen.getByText("권한 추가 필요")).toBeDefined();
-  });
-
-  test("구성원은 모자란 권한을 읽기만 하고 링크·안내 복사는 보지 않는다", async () => {
-    const short = settingsWith(
-      [
-        githubConnection({
-          installations: [
-            githubInstallation({ id: 2, status: "approval_pending" }),
-          ],
-        }),
-      ],
-      { ceiling: { ...githubSettings().ceiling, workflows: true } },
-    );
-    renderAt(PATH, routes(short, {}, memberMe()));
-    expect(
-      await screen.findByText(
-        /이 App에 Actions 읽기, Checks 읽기, Workflows 쓰기 권한이 필요합니다/,
-      ),
-    ).toBeDefined();
-    expect(screen.getByText(/acme의 owner가 .*승인하면/)).toBeDefined();
-    expect(hrefs()).toEqual([]);
-    expect(screen.queryByText(/안내 복사/) === null).toBe(true);
   });
 
   test("권한이 맞으면 GitHub 링크는 설치 행 메뉴의 관리뿐이고, 화면의 링크 목적지는 겹치지 않는다", async () => {
@@ -728,13 +681,5 @@ describe("GitHub 연결 › 위험 구역", () => {
     expect(
       screen.getAllByRole("menuitem").map((item) => item.textContent),
     ).toEqual(["새 키 등록"]);
-  });
-
-  test("구성원과 App이 없는 워크스페이스에는 위험 구역이 없다", async () => {
-    renderAt(PATH, routes(settingsWith([githubConnection()]), {}, memberMe()));
-    await screen.findByRole("table", {
-      name: "워크스페이스에 연결한 GitHub App",
-    });
-    expect(screen.queryByRole("region", { name: "위험 구역" })).toBeNull();
   });
 });

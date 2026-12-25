@@ -224,6 +224,14 @@ scheduler は、worker が終了して 24 時間を過ぎた開いているセ�
 
 サポート窓口・ローリング更新・checkpoint 復元契約の詳細は[単一サーバーアップグレードのアップグレード互換性](/run-server/self-hosting/upgrade-compose#업그레이드-호환성)、drain 規則は[実行隔離](/run-server/self-hosting/explanation/isolation#계약이-오를-때-claim된-worker의-drain)、空 bucket の起動拒否は[checkpoint bucket 準備](/run-server/self-hosting/prepare-storage#비워진-bucket)と[バックアップと復元](/run-server/self-hosting/backup-and-restore#kubernetes-설치)を参照してください。
 
+### 担当チームを変えるときに選ばなかったものを切るリリース [#담당-팀을-바꿀-때-고르지-않은-것을-끊는-릴리스]
+
+`v0.6.19` の次の版から、エージェントの担当チームを変えると、選ばなかった接続、個別に追加した管理者、API キーを切り、ルーティンを止めます。過去のセッションと過去の使用量は、その時点のチームのものになります。上げるとすぐに変わることと、元に戻す前に実行する SQL は、[単一サーバーアップグレードの該当リリースの節](/run-server/self-hosting/upgrade-compose#담당-팀을-바꿀-때-고르지-않은-것을-끊는-릴리스)を参照してください。
+
+### ログイン方法が確認されたかを見るリリース [#로그인-방법이-확인됐는지-보는-릴리스]
+
+`v0.6.19` の次の版から、前の版で既存のアカウントに追加で連携したログイン方法は、すべて **未確認** になります。**プライマリーオーナーは、上げる前に元の方法でログインできるか確認します。** ログインできない場合は、サーバーを管理する人が [`admin set-primary-owner`](/run-server/self-hosting/recover#프라이머리-오너가-사라졌을-때) で別の管理者を指定します。変わることと確認し直す方法は、[単一サーバーアップグレードの該当リリースの節](/run-server/self-hosting/upgrade-compose#로그인-방법이-확인됐는지-보는-릴리스)を参照してください。
+
 ### セッション内の `git push` が使えるようになるリリース [#세션-안의-git-push가-열리는-릴리스]
 
 `v0.6.18` の次の版から、GitHub をオンにしたエージェントは、共有セッション内の `git push` で GitHub に push できます。前の版はすべて拒否していました。**上げる前に、守りたいブランチを [GitHub ruleset](/integrations/github#default-branch-protection) に入れます。** サーバーが拒否するものと push を止める方法は、[単一サーバーアップグレードの該当リリースの節](/run-server/self-hosting/upgrade-compose#세션-안의-git-push가-열리는-릴리스)を参照してください。
@@ -403,6 +411,8 @@ kubectl -n werft exec deploy/werft-api -- bun run apps/control-host/src/cli/cut-
 helm -n werft history werft
 helm -n werft rollback werft <revision> --wait --timeout 10m
 ```
+
+`<revision>` には、`helm history` で `APP VERSION` が戻す先の版（例: `v0.6.18`）で、`STATUS` が `superseded` の revision のうち最後のものを入れます。すぐ前の revision は選びません。上の手順どおりにアップグレードすると、egress proxy、制御系、worker を順に入れ替え、新しい版の revision が 3 つできます。すぐ前のものは制御系がすでに新しい版なので、そこへ戻しても元に戻りません。手順 `3` の `upgrade-check.ts` も、この revision の値で実行します。
 
 ロールバックでは migrate hook が走らず DB は新 schema のまま残ります。[実行前ゲート](/run-server/self-hosting/upgrade-compose#실행-전-게이트)のロールバック下限と手順 `3` の手動 `upgrade-check.ts` 結果を確認した後にのみ戻してください。エージェントがほかのチャンネルを一度でも読んだ後(会話でも見回りでも)は、`v0.6.18` より前の版に戻さないでください。ロールフォワードを優先します。
 

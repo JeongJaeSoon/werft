@@ -227,10 +227,10 @@ export const RECORDS = {
     id: "id",
     turn: ["sequence", "conversation"],
     words: "names",
-    seenBy: "no screen",
+    seenBy: "no screen: the export",
     onSessionPurge: "keep",
     deletable: false,
-    exported: false,
+    exported: true,
   },
   slack_uninstall_purges: {
     kind: "audit",

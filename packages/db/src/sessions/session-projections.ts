@@ -3,7 +3,7 @@ import { type Column, type GetColumnData, type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { sessions, type turns } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { CLOSE } from "./drain.ts";
+import { CLOSE, RECOVERY_DECISION, RESUME, TERMINATE } from "./drain.ts";
 import {
   condition,
   type SessionAlias,
@@ -27,6 +27,7 @@ export const sessionsJoined = () => ({
   table: sql`${sessions}`,
   id: columnAsJoined(sessions.id),
   admissionState: columnAsJoined(sessions.admissionState),
+  status: columnAsJoined(sessions.status),
   ownerId: columnAsJoined(sessions.ownerId),
   createdByUserId: columnAsJoined(sessions.createdByUserId),
   parentConversationId: columnAsJoined(sessions.parentConversationId),
@@ -94,20 +95,46 @@ export const privateSession = (session: SessionAlias) =>
   condition(sql`EXISTS (SELECT 1 FROM session_shares psh
     WHERE psh.session_id = ${session}.id AND psh.scope = 'private')`);
 
-/**
- * Whether the session link `l` names is shown to fewer people than a channel
- * it was asked in: any scope but the workspace's and the channel's own.
- */
-export const linkedSessionNarrowed = condition(
-  sql`EXISTS (SELECT 1 FROM session_shares nsh
-    WHERE nsh.session_id = l.session_id
-      AND nsh.scope NOT IN ('workspace', 'private_channel'))`,
-);
+// Shown to fewer people than a channel it was asked in: any scope but the
+// workspace's and the channel's own.
+const narrowed = (sessionId: SQL) =>
+  condition(sql`EXISTS (SELECT 1 FROM session_shares nsh
+    WHERE nsh.session_id = ${sessionId}
+      AND nsh.scope NOT IN ('workspace', 'private_channel'))`);
+
+/** Whether the session link `l` names is shown to fewer people than its channel. */
+export const linkedSessionNarrowed = narrowed(sql`l.session_id`);
+
+/** Whether `session` is shown to fewer people than a channel it was asked in. */
+export const sessionNarrowed = (session: SessionAlias) =>
+  narrowed(sql`${session}.id`);
+
+/** The columns a new session keeps of the repository it works in, if any. */
+export const repositoryColumns = (
+  repository: NonNullable<AcceptSessionInput["repository"]>,
+) =>
+  repository === "none"
+    ? {
+        repositoryMode: "none" as const,
+        repositoryId: null,
+        repoUrl: null,
+        branch: null,
+      }
+    : {
+        repositoryMode: "repository" as const,
+        repositoryId: repository.id,
+        repoUrl: repository.url,
+        branch: repository.branch,
+      };
 
 /** The columns a new session keeps of the channels it is told of. */
-export const toldColumns = (told: AcceptSessionInput["closedToGuests"]) => ({
+export const toldColumns = ({
+  closedToGuests: told,
+  foundBySearch,
+}: Pick<AcceptSessionInput, "closedToGuests" | "foundBySearch">) => ({
   closedToGuests: told !== undefined,
   toldChannelIds: told?.channels?.slice() ?? null,
+  foundBySearch: foundBySearch ?? null,
 });
 
 /**
@@ -198,6 +225,28 @@ export const taskCloseReason = (session: SessionAlias) =>
               AND k.resource = ${session}.id::text
               AND r.status IN ('accepted', 'succeeded')
           ) THEN 'completed' ELSE 'abandoned' END`;
+
+/**
+ * Whether a person ended closed session `session`: terminated it, or closed it
+ * as a recovery decision. Not a terminate it was resumed after, which only
+ * stopped it on an older image.
+ */
+export const endedByPerson = (session: SessionAlias) =>
+  sql`EXISTS (
+        SELECT 1 FROM idempotency_keys k
+        JOIN receipts r ON r.id = k.receipt_id
+        WHERE k.principal = ${session}.owner_id::text
+          AND k.resource = ${session}.id::text
+          AND (k.operation = ${TERMINATE} AND r.status <> 'failed'
+            OR k.operation = ${RECOVERY_DECISION}
+              AND r.result ->> 'resulting_admission_state' = 'closed')
+          AND NOT EXISTS (
+            SELECT 1 FROM idempotency_keys k2
+            JOIN receipts r2 ON r2.id = k2.receipt_id
+            WHERE k2.principal = k.principal
+              AND k2.operation = ${RESUME}
+              AND k2.resource = k.resource
+              AND r2.created_at > r.created_at))`;
 
 /**
  * Why the task session `sessionId` names closed, as `taskCloseReason` reads

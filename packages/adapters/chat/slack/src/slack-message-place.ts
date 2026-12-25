@@ -1,9 +1,12 @@
 import { slackScopeSegmentSchema, slackTsSchema } from "@werft-ai/contracts";
 import { z } from "zod";
+import { slackReactedSchema } from "./slack-emoji-ask.ts";
+import { heldSlackText, unescapeSlackText } from "./slack-entities.ts";
+import { withoutBotMention } from "./slack-mention.ts";
+import { postWithFiles, textWithFileNames } from "./slack-post-files.ts";
+import { slackAnsweredSchema } from "./slack-question-answer.ts";
 
-// A message's place in the forms Slack gives it, which the session's origin
-// reads it in.
-export const slackMessageSchema = z.object({
+const slackMessageShape = z.object({
   type: z.enum(["app_mention", "message"]),
   channel: slackScopeSegmentSchema,
   ts: slackTsSchema,
@@ -11,12 +14,46 @@ export const slackMessageSchema = z.object({
   user: z.string().min(1),
   text: z.string().default(""),
   subtype: z.string().optional(),
-  // Only whether they are there is read.
   files: z.unknown().optional(),
+  x_files: z.unknown().optional(),
+  // Only whether they are there is read.
   attachments: z.unknown().optional(),
   bot_id: z.string().optional(),
   channel_type: z.string().optional(),
+  // Set by `createSlackReactionHandler`: the message an emoji asks about.
+  reacted: slackReactedSchema.optional(),
+  // Set by `recordQuestionAnswer`: what a reply with no mention answers.
+  answered: slackAnsweredSchema.optional(),
 });
+
+/**
+ * A message in the forms Slack gives it, which the session's origin reads it
+ * in. A person's post with files is a plain message: it goes the way its text
+ * alone would, and `text` stays the words they wrote.
+ */
+export const slackMessageSchema = slackMessageShape.transform((message) => ({
+  ...postWithFiles(message),
+  text: message.text,
+}));
+
+type SlackWords = Pick<z.infer<typeof slackMessageSchema>, "text" | "files">;
+
+/**
+ * What a turn is given of a message: Slack's entities decoded, the agent's own
+ * mention taken out, and its files named. Who it speaks to and whether it
+ * stops anything is judged on `text`.
+ */
+export const slackBodyOf = (message: SlackWords, botUserId: string): string =>
+  unescapeSlackText(
+    textWithFileNames(
+      withoutBotMention(message.text, botUserId),
+      message.files ?? [],
+    ),
+  );
+
+/** A message as it is held to be judged (`heldSlackText`), its files named. */
+export const heldSlackBody = (message: SlackWords): string =>
+  heldSlackText(textWithFileNames(message.text, message.files ?? []));
 
 /**
  * The place fields of a channel message that are in no form Slack gives;
@@ -25,7 +62,7 @@ export const slackMessageSchema = z.object({
 export function unreadablePlace(
   raw: unknown,
 ): ("channel" | "ts" | "thread_ts")[] {
-  const shape = slackMessageSchema
+  const shape = slackMessageShape
     .extend({
       channel: z.string().min(1),
       ts: z.string().min(1),

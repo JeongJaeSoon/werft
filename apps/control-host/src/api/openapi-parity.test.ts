@@ -7,6 +7,7 @@ import type {
   SlackInstallService,
   SlackInteractionService,
   SlackSecretService,
+  SlackSystemAppService,
 } from "@werft-ai/chat-slack";
 import type {
   AchievementRuleService,
@@ -40,6 +41,7 @@ import type {
   EgressCaService,
   EgressDenialReadService,
   EgressDestinationService,
+  EndingNoticeService,
   ExecutionRevocationAdminService,
   GitHubAppService,
   GitHubRepositoryService,
@@ -55,6 +57,7 @@ import type {
   JudgmentReviewService,
   LaunchRecordReadService,
   LinkedAccountService,
+  ManagingTeamService,
   MemberService,
   MemoryAccessService,
   MemoryRefusalListService,
@@ -68,6 +71,7 @@ import type {
   SessionCleanupAdminService,
   SessionOutcomeService,
   SessionOutputService,
+  SessionRestartService,
   SessionService,
   SessionShareService,
   SessionStops,
@@ -208,6 +212,7 @@ import {
 } from "./routes/surface/slack-overdue-purges.ts";
 import { registerSlackSecretRoutes } from "./routes/surface/slack-secrets.ts";
 import { registerSlackSettingsRoutes } from "./routes/surface/slack-settings.ts";
+import { registerSlackSystemAppRoutes } from "./routes/surface/slack-system-app.ts";
 import { registerTaskProposalStartRoutes } from "./routes/surface/task-proposal-start.ts";
 import { registerWatchRoutes } from "./routes/surface/watches.ts";
 import { registerModelCallRoutes } from "./routes/usage/model-calls.ts";
@@ -298,7 +303,13 @@ function apiApp() {
         router,
         {} as ConversationFollowUpService,
       );
-      registerWatchRoutes(router, {} as WatchService, {} as StoppedWaitService);
+      registerWatchRoutes(
+        router,
+        {} as WatchService,
+        {} as StoppedWaitService,
+        {} as SessionRestartService,
+        {} as EndingNoticeService,
+      );
       registerTaskProposalStartRoutes(
         router,
         {} as ConsoleTaskProposalStart,
@@ -343,6 +354,7 @@ function apiApp() {
         router,
         {} as TeamService,
         {} as AgentAdminService,
+        {} as ManagingTeamService,
         {} as SlackChannelSearchService,
       );
       registerAgentUsageRoutes(router, {} as AgentUsageService);
@@ -416,6 +428,9 @@ function apiApp() {
       });
       registerSlackInstallRoutes(router, {
         service: {} as SlackInstallService,
+      });
+      registerSlackSystemAppRoutes(router, {
+        service: {} as SlackSystemAppService,
       });
       registerSlackAppApprovalRoutes(router, {
         approvals: {} as SlackAppApprovalService,

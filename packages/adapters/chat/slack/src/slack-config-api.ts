@@ -6,13 +6,13 @@ import {
   slackChannelSharingOf,
   slackPermalinkSchema,
 } from "@werft-ai/contracts";
-import {
-  type CreatedSurfaceApp,
-  OutsideError,
-  type RotatedConfigToken,
-} from "@werft-ai/platform";
+import type { CreatedSurfaceApp, RotatedConfigToken } from "@werft-ai/platform";
 import { z } from "zod";
-import type { SlackCodeChannelApi } from "./slack-code-channel-trial.ts";
+import { rateLimitedBy, SlackApiError } from "./slack-api-error.ts";
+import { postWithFiles } from "./slack-post-files.ts";
+import type { SlackThreadApi, SlackThreadMessage } from "./slack-thread-api.ts";
+
+export type { SlackThreadApi, SlackThreadMessage };
 
 // The App Configuration API calls the platform makes with a workspace's
 // config token: rotating the token and creating, updating and deleting the
@@ -28,72 +28,11 @@ export const SLACK_APP_GONE_CODES: ReadonlySet<string> = new Set([
 ]);
 export const SLACK_HTTP_TIMEOUT_MS = 10_000;
 
-/**
- * `answered`: Slack said no (`ok:false`), so nothing changed on its side.
- * Otherwise the call may or may not have taken effect: Slack was
- * unreachable, timed out or answered something unreadable.
- */
-export class SlackApiError extends OutsideError {
-  /** Null when no answer came. */
-  readonly httpStatus: number | null;
-  readonly failure: SlackCallFailure;
-  /** Slack's `errors` lines (`pointer: message`); never the rest of the body. */
-  readonly details: readonly string[];
-
-  constructor(
-    readonly method: string,
-    readonly code: string,
-    readonly answered: boolean,
-    detail: {
-      httpStatus?: number;
-      failure?: SlackCallFailure;
-      details?: readonly string[];
-    } = {},
-  ) {
-    super("slack", `${method}: ${code}`);
-    this.name = "SlackApiError";
-    this.httpStatus = detail.httpStatus ?? null;
-    this.failure = detail.failure ?? "slack_error";
-    this.details = detail.details ?? [];
-  }
-}
-
-/**
- * How a Slack call failed: no answer, a non-JSON answer (`http_status`), an
- * answer that does not parse, or Slack's own `error`.
- */
-export type SlackCallFailure =
-  | "unreachable"
-  | "timeout"
-  | "http_status"
-  | "unexpected_answer"
-  | "slack_error";
-
-/** Used when a 429 carries no readable Retry-After. */
-const DEFAULT_RETRY_AFTER_SECONDS = 60;
-
-/** Slack answered 429: no call before `retryAfterSeconds` have passed. */
-export class SlackRateLimitedError extends SlackApiError {
-  constructor(
-    method: string,
-    readonly retryAfterSeconds: number,
-    /** False when the 429 named no readable wait and a default stands in. */
-    readonly retryAfterStated = true,
-  ) {
-    super(method, "ratelimited", true, { httpStatus: 429 });
-    this.name = "SlackRateLimitedError";
-  }
-}
-
-function rateLimitedBy(
-  method: string,
-  response: Response,
-): SlackRateLimitedError {
-  const seconds = Number(response.headers.get("retry-after"));
-  return Number.isSafeInteger(seconds) && seconds > 0
-    ? new SlackRateLimitedError(method, seconds)
-    : new SlackRateLimitedError(method, DEFAULT_RETRY_AFTER_SECONDS, false);
-}
+export {
+  SlackApiError,
+  type SlackCallFailure,
+  SlackRateLimitedError,
+} from "./slack-api-error.ts";
 
 export interface SlackConfigApi {
   rotateConfigToken(refreshToken: string): Promise<RotatedConfigToken>;
@@ -242,7 +181,7 @@ function scopeList(scopes: string): string[] {
     .filter((scope) => scope.length > 0);
 }
 
-function slackCaller(options?: SlackApiOptions) {
+export function slackCaller(options?: SlackApiOptions) {
   const apiUrl = (options?.apiUrl ?? SLACK_API_URL).replace(/\/+$/, "");
   const fetchImpl = options?.fetch ?? fetch;
   const timeoutMs = options?.timeoutMs ?? SLACK_HTTP_TIMEOUT_MS;
@@ -251,24 +190,35 @@ function slackCaller(options?: SlackApiOptions) {
     method: string,
     init: {
       token?: string;
-      body: URLSearchParams | object;
+      body: URLSearchParams | FormData | object;
       /** Reads the headers of an answer that passed. */
       onHeaders?: (headers: Headers) => void;
     },
     schema: z.ZodType<T>,
   ): Promise<T> {
-    const json = !(init.body instanceof URLSearchParams);
+    const form = init.body instanceof FormData;
+    const json = !form && !(init.body instanceof URLSearchParams);
     let response: Response;
     try {
       response = await fetchImpl(`${apiUrl}/${method}`, {
         method: "POST",
         headers: {
           ...(init.token ? { Authorization: `Bearer ${init.token}` } : {}),
-          "Content-Type": json
-            ? "application/json; charset=utf-8"
-            : "application/x-www-form-urlencoded",
+          // A form names its own type, with the boundary fetch picks.
+          ...(form
+            ? {}
+            : {
+                "Content-Type": json
+                  ? "application/json; charset=utf-8"
+                  : "application/x-www-form-urlencoded",
+              }),
         },
-        body: json ? JSON.stringify(init.body) : init.body.toString(),
+        body:
+          init.body instanceof FormData
+            ? init.body
+            : json
+              ? JSON.stringify(init.body)
+              : init.body.toString(),
         signal: AbortSignal.timeout(timeoutMs),
       });
     } catch (error) {
@@ -527,48 +477,8 @@ export interface SlackPeopleDirectoryApi {
   listPeople(token: string, cursor: string | null): Promise<SlackPeoplePage>;
 }
 
-/** One message of a thread as `conversations.replies` gives it. */
-export type SlackThreadMessage = {
-  ts: string;
-  /** The person who wrote it; absent for some bot posts. */
-  user?: string;
-  /** Set when an app or a bot posted it. */
-  botId?: string;
-  subtype?: string;
-  text: string;
-};
-
-/**
- * `conversations.replies` (`channels:history`, `groups:history`,
- * `im:history`, which an agent's app already holds): one thread from its
- * first message, one page. Slack's Tier 3.
- */
-export interface SlackThreadApi {
-  threadReplies(
-    botToken: string,
-    input: {
-      channelId: string;
-      threadTs: string;
-      limit: number;
-      /** Only the replies from this ts on, itself included; the thread's first message comes with them. */
-      oldest?: string;
-      /** Only the replies up to this ts, itself included. */
-      latest?: string;
-      /** A page's `nextCursor`: the next page of the same ask. */
-      cursor?: string;
-    },
-  ): Promise<{
-    messages: SlackThreadMessage[];
-    /** Null when the range has no more. */
-    nextCursor: string | null;
-  }>;
-}
-
 /** A message at the top of a channel, as `conversations.history` gives it. */
-export type SlackChannelMessage = SlackThreadMessage & {
-  /** Set on a thread's first message, and on a reply sent to the channel too. */
-  threadTs?: string;
-};
+export type SlackChannelMessage = SlackThreadMessage;
 
 /**
  * `conversations.history` (`channels:history`, `groups:history`, which an
@@ -625,6 +535,11 @@ export interface SlackDirectMessageApi {
  */
 export interface SlackBotUserApi {
   botUserOf(token: string, botId: string): Promise<string | null>;
+}
+
+/** `users.info`, read for the IANA time zone of a profile; null when it gives none. */
+export interface SlackTimeZoneApi {
+  timeZoneOf(token: string, userId: string): Promise<string | null>;
 }
 
 /** `conversations.info`, read for whether another organization shares it. */
@@ -788,9 +703,14 @@ export interface SlackBotSender {
     botToken: string,
     input: { channelId: string; ts: string; name: string },
   ): Promise<SlackSendResponse>;
+  /** `reactions.remove` of the bot's own; answers as `addReaction`. */
+  removeReaction?: SlackBotSender["addReaction"];
   /** `users.info`'s 48px profile image; null when Slack names none. */
   userImage(botToken: string, userId: string): Promise<string | null>;
-  /** `chat.postEphemeral`; Slack's `message_ts` comes back as `ts`. */
+  /**
+   * `chat.postEphemeral`; Slack's `message_ts` comes back as `ts`. `username`
+   * as `postMessage` takes it.
+   */
   postEphemeral(
     botToken: string,
     input: {
@@ -799,6 +719,7 @@ export interface SlackBotSender {
       /** "" for the channel itself, outside any thread. */
       threadTs: string;
       text: string;
+      username?: string;
       blocks?: unknown[];
     },
   ): Promise<SlackSendResponse>;
@@ -816,6 +737,10 @@ const userImageAnswer = z.object({
   user: z.object({
     profile: z.object({ image_48: z.url().optional() }).optional(),
   }),
+});
+
+const userTimeZoneAnswer = z.object({
+  user: z.object({ tz: z.string().min(1).max(128).nullish() }),
 });
 
 const userInfoAnswer = z.object({
@@ -987,10 +912,13 @@ const threadRepliesAnswer = z.object({
     .array(
       z.object({
         ts: z.string().regex(/^[0-9]{1,20}\.[0-9]{1,20}$/),
+        thread_ts: z.string().optional(),
         user: slackId.optional(),
         bot_id: z.string().max(64).optional(),
         subtype: z.string().max(64).optional(),
-        text: z.string().optional(),
+        text: z.string().default(""),
+        files: z.unknown().optional(),
+        x_files: z.unknown().optional(),
       }),
     )
     .max(1000),
@@ -1008,11 +936,11 @@ export function createSlackBotApi(
   SlackPeopleDirectoryApi &
   SlackChannelMemberApi &
   SlackBotUserApi &
+  SlackTimeZoneApi &
   SlackChannelSharingApi &
   SlackThreadApi &
   SlackChannelHistoryApi &
   SlackSearchApi &
-  SlackCodeChannelApi &
   SlackDirectMessageApi {
   const call = slackCaller(options);
   const send = slackSender(options);
@@ -1090,6 +1018,15 @@ export function createSlackBotApi(
       };
     },
 
+    async timeZoneOf(token, userId) {
+      const { user } = await call(
+        "users.info",
+        { token, body: new URLSearchParams({ user: userId }) },
+        userTimeZoneAnswer,
+      );
+      return user.tz ?? null;
+    },
+
     async botUserOf(token, botId) {
       try {
         const { bot } = await call(
@@ -1134,15 +1071,15 @@ export function createSlackBotApi(
         threadRepliesAnswer,
       );
       return {
-        messages: answer.messages.slice(0, input.limit).map((message) => ({
-          ts: message.ts,
-          text: message.text ?? "",
-          ...(message.user === undefined ? {} : { user: message.user }),
-          ...(message.bot_id === undefined ? {} : { botId: message.bot_id }),
-          ...(message.subtype === undefined
-            ? {}
-            : { subtype: message.subtype }),
-        })),
+        messages: answer.messages
+          .slice(0, input.limit)
+          .map(postWithFiles)
+          .map(({ bot_id, user, thread_ts, ...message }) => ({
+            ...message,
+            ...(user === undefined ? {} : { user }),
+            ...(bot_id === undefined ? {} : { botId: bot_id }),
+            ...(thread_ts === undefined ? {} : { threadTs: thread_ts }),
+          })),
         nextCursor: answer.response_metadata?.next_cursor || null,
       };
     },
@@ -1354,23 +1291,6 @@ export function createSlackBotApi(
       );
     },
 
-    async createCodeChannel(botToken, input) {
-      const answer = await call(
-        "agents.conversations.create",
-        {
-          token: botToken,
-          body: {
-            name: input.name,
-            session_id: input.sessionId,
-            origin_channel_id: input.originChannelId,
-            origin_message_ts: input.originMessageTs,
-          },
-        },
-        z.object({ channel_id: slackId }),
-      );
-      return { channelId: answer.channel_id };
-    },
-
     async permalink(botToken, input) {
       const answer = await call(
         "chat.getPermalink",
@@ -1470,6 +1390,14 @@ export function createSlackBotApi(
       });
     },
 
+    removeReaction(botToken, input) {
+      return send("reactions.remove", botToken, {
+        channel: input.channelId,
+        timestamp: input.ts,
+        name: input.name,
+      });
+    },
+
     async userImage(botToken, userId) {
       const { user } = await call(
         "users.info",
@@ -1485,6 +1413,7 @@ export function createSlackBotApi(
         user: input.userId,
         ...(input.threadTs === "" ? {} : { thread_ts: input.threadTs }),
         text: input.text,
+        ...(input.username === undefined ? {} : { username: input.username }),
         ...(input.blocks === undefined ? {} : { blocks: input.blocks }),
         link_names: false,
       });

@@ -8,7 +8,7 @@ import {
   userIdSchema,
 } from "../shared/ids.ts";
 import { waitIdSchema } from "../waits/wait-words.ts";
-import { slackUserKindSchema } from "./authorization.ts";
+import { receiptActorSchema, slackUserKindSchema } from "./authorization.ts";
 
 /**
  * `turns.requester_kind`. Text with no CHECK: a release in the support
@@ -80,6 +80,11 @@ const carried = {
   carried_from: carriedFromSchema.optional(),
   /** The agents the request passed through, first first; copied on a carry. */
   via: z.array(z.unknown()).optional(),
+  /**
+   * Who had a turn that ended unknown run again, null when that was not kept;
+   * copied on a carry.
+   */
+  recovered_by: receiptActorSchema.nullable().optional(),
 };
 export const requesterAuthSchema = z.discriminatedUnion("method", [
   z.object({
@@ -142,8 +147,25 @@ export const requesterAuthSchema = z.discriminatedUnion("method", [
     root: pushRootSchema,
     ...carried,
   }),
+  // As a wait's, of what a conversation turn that a follow-up woke started.
+  z.object({
+    method: z.literal("follow_up"),
+    follow_up_id: z.uuid(),
+    root: pushRootSchema,
+    ...carried,
+  }),
 ]);
 export type RequesterAuth = z.infer<typeof requesterAuthSchema>;
+
+/**
+ * The credentials of the agent's own work that something a person asked for
+ * woke, days later as may be: no person waits on it, and the person is judged
+ * as they are now.
+ */
+export const WOKEN_REQUESTER_METHODS = [
+  "wait",
+  "follow_up",
+] as const satisfies readonly RequesterAuth["method"][];
 
 /**
  * The credentials whose `root` names whose request the turn carries on:
@@ -152,5 +174,5 @@ export type RequesterAuth = z.infer<typeof requesterAuthSchema>;
  */
 export const ROOTED_REQUESTER_METHODS: ReadonlySet<unknown> = new Set([
   "push_decision",
-  "wait",
+  ...WOKEN_REQUESTER_METHODS,
 ]);

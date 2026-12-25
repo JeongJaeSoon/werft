@@ -411,10 +411,30 @@ export function metricFamilies(snapshot: PlatformMetricsSnapshot): Family[] {
       samples: [{ labels: {}, value: snapshot.heldRepliesUnanswered }],
     },
     {
+      name: "unasked_answers_resumed",
+      type: "gauge",
+      help: "Slack posts the agent chose to answer unasked whose answer did not start or was not confirmed, by what became of it.",
+      samples: Object.entries(snapshot.answersResumed).map(
+        ([result, value]) => ({ labels: { result }, value }),
+      ),
+    },
+    {
       name: "slack_uninstall_purges_overdue",
       type: "gauge",
       help: "Removed Slack installs whose delete of what they brought from Slack is past its 14th business day and not finished.",
       samples: [{ labels: {}, value: snapshot.slackUninstallPurgesOverdue }],
+    },
+    {
+      name: "slack_outbox_row_errors",
+      type: "gauge",
+      help: "Posts to Slack still on record that were given up because working on them failed inside Werft on every try for an hour. Slack refusing one is not counted.",
+      samples: [{ labels: {}, value: snapshot.slackOutbox.rowErrors }],
+    },
+    {
+      name: "slack_outbox_oldest_wait_seconds",
+      type: "gauge",
+      help: "How long the longest-waiting post to Slack that may go has waited; 0 when none waits.",
+      samples: [{ labels: {}, value: snapshot.slackOutbox.oldestWaitSeconds }],
     },
     {
       name: "tool_calls_total",

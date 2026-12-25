@@ -24,7 +24,11 @@ import type {
   WorkerFence,
   WorkerPendingStore,
 } from "@werft-ai/platform";
-import { ALLOW_WITHDRAWN, publicStatus } from "@werft-ai/platform";
+import {
+  ALLOW_WITHDRAWN,
+  publicStatus,
+  REQUEST_CANCELLED_BY_TEAM_CHANGE,
+} from "@werft-ai/platform";
 import {
   and,
   asc,
@@ -72,6 +76,7 @@ import {
   inputWaitBefore,
   recordEvent,
   recordStatus,
+  takeInputAgain,
 } from "./session-events.ts";
 import type { SessionThreadNotices } from "./thread-notices.ts";
 import {
@@ -174,6 +179,20 @@ export function undelivered(fence: WorkerFence) {
   );
 }
 
+/**
+ * This attempt's open requests a change of managing team cancelled, which it
+ * has not settled yet.
+ */
+function cancelledUnder(fence: WorkerFence) {
+  return and(
+    eq(pendingRequests.sessionId, fence.sessionId),
+    eq(pendingRequests.attemptId, fence.attemptId),
+    eq(pendingRequests.settledReason, REQUEST_CANCELLED_BY_TEAM_CHANGE),
+    isNull(pendingRequests.settledAt),
+    isNull(pendingRequests.parkedAt),
+  );
+}
+
 // What says whether a poll has anything due, read in one statement without
 // a lock.
 function dueColumns(db: Database, input: PendingControlInput) {
@@ -201,6 +220,10 @@ function dueColumns(db: Database, input: PendingControlInput) {
           gt(pendingRequests.answerSequence, input.answersAfter),
         ),
       )})`,
+    cancelDue: sql<boolean>`EXISTS (${db
+      .select({ one: sql`1` })
+      .from(pendingRequests)
+      .where(cancelledUnder(fence))})`,
     interruptOpen: sql<boolean>`EXISTS (${openInterruptQuery(db, fence)})`,
     stopOpen: sql<boolean>`EXISTS (${openBoundaryStopQuery(db, fence)})`,
   };
@@ -217,6 +240,7 @@ function dueOf(
     attempt: Parameters<typeof fenceRejection>[0]["attempt"];
     leaseHeld: boolean;
     answerDue: boolean;
+    cancelDue: boolean;
     interruptOpen: boolean;
     stopOpen: boolean;
   },
@@ -228,6 +252,7 @@ function dueOf(
     row.attempt.state === "allocated" ||
     drainOf(row.session.admissionState) !== undefined ||
     row.answerDue ||
+    row.cancelDue ||
     row.interruptOpen ||
     row.stopOpen
   );
@@ -751,6 +776,11 @@ export function createPostgresWorkerPendingStore(
             ),
           )
           .orderBy(asc(pendingRequests.answerSequence));
+        const cancelled = await tx
+          .select({ requestId: pendingRequests.requestId })
+          .from(pendingRequests)
+          .where(cancelledUnder(fence))
+          .orderBy(asc(pendingRequests.requestId));
         const control = await openInterruptFor(tx, {
           sessionId: fence.sessionId,
           attemptId: fence.attemptId,
@@ -816,6 +846,17 @@ export function createPostgresWorkerPendingStore(
               );
           }
         }
+        // Their cards say an answer that nothing acted on.
+        await notices.redrawParkedCards(tx, {
+          sessionId: fence.sessionId,
+          requestIds: input.settled.flatMap((settlement) =>
+            settlement.outcome === "cancelled" &&
+            settledNow.has(settlement.request_id) &&
+            byId.get(settlement.request_id)?.answeredAt
+              ? [settlement.request_id]
+              : [],
+          ),
+        });
         if (settledNow.size > 0) {
           await announceInputWaitEnded(tx, {
             sessionId: fence.sessionId,
@@ -856,6 +897,9 @@ export function createPostgresWorkerPendingStore(
         }
         return {
           outcome: "ok",
+          cancelled: cancelled.flatMap(({ requestId }) =>
+            settledNow.has(requestId) ? [] : [requestId],
+          ),
           control:
             control !== null
               ? {
@@ -993,14 +1037,10 @@ export function createPostgresWorkerPendingStore(
         }
         // The worker keeps its epoch and lease, as when a resume cancels a
         // pause still draining; pause_reason clears with the admission.
-        await tx
-          .update(sessions)
-          .set({
-            revision: sql`${sessions.revision} + 1`,
-            admissionState: "active",
-            updatedAt: now,
-          })
-          .where(eq(sessions.id, fence.sessionId));
+        const status = await takeInputAgain(tx, fence.sessionId, {
+          revision: sql`${sessions.revision} + 1`,
+          updatedAt: now,
+        });
         await tx
           .update(receipts)
           .set({
@@ -1021,7 +1061,7 @@ export function createPostgresWorkerPendingStore(
         await recordStatus(tx, {
           sessionId: fence.sessionId,
           phase: publicStatus(
-            session.status,
+            status,
             await awaitingInputAt(tx, fence.sessionId, now),
           ),
           extra: {

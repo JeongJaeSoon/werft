@@ -9,6 +9,11 @@ import {
 } from "./github-failures.ts";
 import { receiptEn, receiptJa, receiptKo } from "./receipt.ts";
 import {
+  sessionFilesEn,
+  sessionFilesJa,
+  sessionFilesKo,
+} from "./session-files.ts";
+import {
   sessionForksEn,
   sessionForksJa,
   sessionForksKo,
@@ -18,6 +23,16 @@ import {
   sessionRecordJa,
   sessionRecordKo,
 } from "./session-record.ts";
+import {
+  sessionRestartsEn,
+  sessionRestartsJa,
+  sessionRestartsKo,
+} from "./session-restarts.ts";
+import {
+  sessionStoppedEn,
+  sessionStoppedJa,
+  sessionStoppedKo,
+} from "./session-stopped.ts";
 import { sessionsEn, sessionsJa, sessionsKo } from "./sessions.ts";
 import { statusEn, statusJa, statusKo } from "./status.ts";
 
@@ -49,8 +64,11 @@ export type Locale = (typeof LOCALES)[number];
 export type ModuleMessageKey =
   | keyof typeof sessionsKo
   | keyof typeof checkpointsKo
+  | keyof typeof sessionFilesKo
   | keyof typeof sessionForksKo
   | keyof typeof sessionRecordKo
+  | keyof typeof sessionRestartsKo
+  | keyof typeof sessionStoppedKo
   | keyof typeof flowKo
   | keyof typeof formsKo
   | keyof typeof githubFailuresKo
@@ -62,8 +80,11 @@ export const defaultMessages: Readonly<Record<Locale, ModuleMessages>> = {
   ko: {
     ...sessionsKo,
     ...checkpointsKo,
+    ...sessionFilesKo,
     ...sessionForksKo,
     ...sessionRecordKo,
+    ...sessionRestartsKo,
+    ...sessionStoppedKo,
     ...flowKo,
     ...formsKo,
     ...githubFailuresKo,
@@ -73,8 +94,11 @@ export const defaultMessages: Readonly<Record<Locale, ModuleMessages>> = {
   ja: {
     ...sessionsJa,
     ...checkpointsJa,
+    ...sessionFilesJa,
     ...sessionForksJa,
     ...sessionRecordJa,
+    ...sessionRestartsJa,
+    ...sessionStoppedJa,
     ...flowJa,
     ...formsJa,
     ...githubFailuresJa,
@@ -84,8 +108,11 @@ export const defaultMessages: Readonly<Record<Locale, ModuleMessages>> = {
   en: {
     ...sessionsEn,
     ...checkpointsEn,
+    ...sessionFilesEn,
     ...sessionForksEn,
     ...sessionRecordEn,
+    ...sessionRestartsEn,
+    ...sessionStoppedEn,
     ...flowEn,
     ...formsEn,
     ...githubFailuresEn,

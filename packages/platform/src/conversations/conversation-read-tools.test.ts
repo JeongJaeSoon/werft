@@ -13,6 +13,7 @@ import {
   conversationTurnLeaseIdSchema,
   type SlackChannelSharing,
   type SseEvent,
+  slackMessageUrl,
 } from "@werft-ai/contracts";
 import type { ConversationRepositoryRead } from "@werft-ai/contracts/repository-reads";
 import type { SessionViewer } from "../sessions/ports/session-share-store.ts";
@@ -24,7 +25,7 @@ import {
   TASK_PROGRESS_EVENT_COUNT,
 } from "./conversation-read-tools.ts";
 import type {
-  ConversationOpenTask,
+  ConversationListedTask,
   ConversationReadToolStore,
   ConversationThreadRead,
   ConversationThreadTask,
@@ -36,6 +37,7 @@ import {
   placeSource,
   type SourceKey,
   type SourcePlace,
+  TURN_READ_TOO_MUCH,
 } from "./source-sets.ts";
 
 const thread: SourcePlace = { teamId: "T1", channelId: "C1", ts: "100.0" };
@@ -58,16 +60,28 @@ function turnOf(
   };
 }
 
-const openTask = (title: string): ConversationOpenTask => ({
+const openTask = (title: string): ConversationListedTask => ({
   sessionId: crypto.randomUUID(),
   title,
   titleSources: [],
   status: "running",
   createdAt: new Date(0),
+  threadTs: null,
+  closedToGuests: false,
+  pullRequest: null,
 });
 
+const WITHHELD = {
+  text: "not posted",
+  locale: "en",
+  reason: "channel_read_withheld",
+} as const;
+
 /** The service over doubles the test sets as it goes. */
-function setup(turn: ConversationToolTurn = turnOf()) {
+function setup(
+  turn: ConversationToolTurn = turnOf(),
+  consoleOrigin: string | null = null,
+) {
   const state = {
     admission: { outcome: "admitted", turn } as ConversationToolAdmission,
     thread: {
@@ -90,7 +104,8 @@ function setup(turn: ConversationToolTurn = turnOf()) {
       sources: SourceKey[];
     }[],
     records: [] as ConversationTurnRecord[],
-    tasks: [] as ConversationOpenTask[],
+    tasks: [] as ConversationListedTask[],
+    outsiders: "unknown" as "absent" | "present" | "unknown",
     threadTask: null as ConversationThreadTask | null,
     posted: [] as string[],
     deletedReplyTurns: [] as string[],
@@ -98,6 +113,7 @@ function setup(turn: ConversationToolTurn = turnOf()) {
     // Fewer than asked when a page's bytes cut it short.
     pageSize: Number.POSITIVE_INFINITY,
     running: true,
+    tooMuch: false,
     marks: true as boolean | Error,
     recorded: { outcome: "recorded", state: "decided" } as Awaited<
       ReturnType<ConversationReadToolStore["recordDecision"]>
@@ -106,10 +122,13 @@ function setup(turn: ConversationToolTurn = turnOf()) {
       outcome: "read",
       text: "repository",
     } as ConversationReadToolOutcome,
-    usable: [] as { id: string; repo: { owner: string; name: string } }[],
+    usable: null as
+      | { id: string; repo: { owner: string; name: string } }[]
+      | null,
     servers: [] as { serverId: string; name: string }[],
+    timeZone: null as string | null,
     sharing: "unbound" as SlackChannelSharing | null | "unbound",
-    withheld: null as { text: string; locale: "en" } | null,
+    withheld: null as typeof WITHHELD | null,
     channelSharing: "internal" as SlackChannelSharing | null,
   };
   const seen = {
@@ -122,11 +141,13 @@ function setup(turn: ConversationToolTurn = turnOf()) {
     marked: [] as string[],
     doors: [] as unknown[],
     viewers: [] as (SessionViewer | null)[],
+    outsiderAsks: [] as unknown[],
     decisions: [] as unknown[],
     taskAsks: [] as unknown[],
     postedAsks: [] as string[][],
     eventReads: [] as unknown[],
     repositoryReads: [] as unknown[],
+    zoneAsks: 0,
   };
   const store: ConversationReadToolStore = {
     async admit(input) {
@@ -148,6 +169,9 @@ function setup(turn: ConversationToolTurn = turnOf()) {
       seen.added.push([...keys]);
       seen.written.push(written);
       return state.running;
+    },
+    async readTooMuch() {
+      return state.tooMuch;
     },
     async markInternalRead(turnId) {
       seen.marked.push(turnId);
@@ -197,6 +221,10 @@ function setup(turn: ConversationToolTurn = turnOf()) {
     store,
     repositoriesOf: async () => state.usable,
     serversOnOf: async () => state.servers,
+    timeZoneOf: async () => {
+      seen.zoneAsks += 1;
+      return state.timeZone;
+    },
     repositories: {
       async call(held, read) {
         seen.repositoryReads.push({ turn: held, read });
@@ -246,6 +274,11 @@ function setup(turn: ConversationToolTurn = turnOf()) {
       searchCopied: async () => "look it up",
       call: async () => ({ outcome: "not_holder" }),
     },
+    async outsidersIn(channel) {
+      seen.outsiderAsks.push(channel);
+      return state.outsiders;
+    },
+    consoleOrigin,
     now: () => new Date("2026-11-25T00:00:00.000Z"),
   });
   const call = (tool: ConversationReadTool) =>
@@ -304,7 +337,7 @@ describe("a decision whose turn read channels it may no longer tell of", () => {
     ];
     for (const decision of decisions) {
       const s = setup();
-      s.state.withheld = { text: "not posted", locale: "en" };
+      s.state.withheld = WITHHELD;
       expect(await s.decide(decision)).toEqual({ outcome: "accepted" });
       expect(s.seen.decisions).toEqual([
         expect.objectContaining({
@@ -321,7 +354,7 @@ describe("a decision whose turn read channels it may no longer tell of", () => {
 
   test("one that says nothing stays silent, without its reason", async () => {
     const s = setup();
-    s.state.withheld = { text: "not posted", locale: "en" };
+    s.state.withheld = WITHHELD;
     await s.decide({ tool: "no_reply", reason: marker });
     expect(s.seen.decisions).toEqual([
       expect.objectContaining({
@@ -350,7 +383,7 @@ describe("a decision that stands in for one that kept copying a found post", () 
 
   test("is withheld as any answer is", async () => {
     const s = setup();
-    s.state.withheld = { text: "not posted", locale: "en" };
+    s.state.withheld = WITHHELD;
     await s.decide(standIn);
     expect(s.seen.decisions).toEqual([
       expect.objectContaining({
@@ -673,6 +706,9 @@ describe("createConversationReadTools", () => {
         titleSources: [placeSource(at("90.0"))],
         status: "running",
         createdAt: new Date("2026-11-24T00:00:00.000Z"),
+        threadTs: "90.000100",
+        closedToGuests: false,
+        pullRequest: "open",
       },
     ];
     expect(await s.data("list_open_tasks")).toEqual({
@@ -684,9 +720,12 @@ describe("createConversationReadTools", () => {
           name: "deploy",
           status: "running",
           created_at: "2026-11-24T00:00:00.000Z",
+          link: slackMessageUrl("C1", "90.000100"),
+          pull_request: "open",
         },
       ],
     });
+    expect(s.seen.outsiderAsks).toEqual([]);
     expect(s.seen.viewers).toEqual([
       {
         userId: s.turn.requester.id,
@@ -697,6 +736,100 @@ describe("createConversationReadTools", () => {
     ]);
     // The title's message is held by whoever read the title.
     expect(s.seen.added).toEqual([[placeSource(at("90.0"))]]);
+  });
+
+  test("an open task is linked by its thread here, else by its page in the console, and one that opened no pull request says so", async () => {
+    const elsewhere = openTask("elsewhere");
+    const here = { ...openTask("here"), threadTs: "90.000100" };
+    const origin = "https://console.example";
+    const listed = async (turn: ConversationToolTurn, at: string | null) => {
+      const s = setup(turn, at);
+      s.state.tasks = [here, elsewhere];
+      const { tasks } = await s.data("list_open_tasks");
+      return (tasks as Record<string, unknown>[]).map((task) => [
+        task.link,
+        task.pull_request,
+      ]);
+    };
+    const page = `${origin}/sessions/${elsewhere.sessionId}`;
+    expect(await listed(turnOf(), origin)).toEqual([
+      [slackMessageUrl("C1", "90.000100"), "none"],
+      [page, "none"],
+    ]);
+    expect((await listed(turnOf(), null))[1]).toEqual([null, "none"]);
+    // A DM's threads are in the channel of the turn's own.
+    const dm = turnOf({
+      place: { kind: "dm", personUserId: crypto.randomUUID() },
+      thread: { teamId: "T1", channelId: "D1", ts: "1.0" },
+    });
+    expect(await listed(dm, origin)).toEqual([
+      [slackMessageUrl("D1", "90.000100"), "none"],
+      [page, "none"],
+    ]);
+  });
+
+  test.each([
+    ["absent", true],
+    ["present", false],
+    ["unknown", false],
+  ] as const)(
+    "a task a guest does not see, with outsiders %s in the channel, is told of and handed to: %p",
+    async (outsiders, told) => {
+      const s = setup();
+      s.state.outsiders = outsiders;
+      const closed = {
+        ...openTask("closed"),
+        title: null,
+        closedToGuests: true,
+        threadTs: "90.000100",
+      };
+      const open = openTask("open");
+      s.state.tasks = [closed, open];
+      const ids = async () =>
+        ((await s.data("list_open_tasks")).tasks as { task_id: string }[]).map(
+          (task) => task.task_id,
+        );
+      expect(await ids()).toEqual(
+        told ? [closed.sessionId, open.sessionId] : [open.sessionId],
+      );
+      expect(s.seen.outsiderAsks).toEqual([
+        {
+          workspaceId: s.turn.workspaceId,
+          agentId: s.turn.agentId,
+          installationId: "install-1",
+          teamId: "T1",
+          channelId: "C1",
+        },
+      ]);
+      expect(
+        await s.decide({
+          tool: "route_to_task",
+          task_id: closed.sessionId,
+          reason: "its",
+        }),
+      ).toEqual(
+        told
+          ? { outcome: "accepted" }
+          : { outcome: "refused", reason: "unknown_task" },
+      );
+      // Everybody in its own thread knows of it.
+      closed.threadTs = thread.ts;
+      expect(await ids()).toEqual([closed.sessionId, open.sessionId]);
+    },
+  );
+
+  test("in a DM, which is its person's, such a task is told of with nothing asked; with no install, only the others are", async () => {
+    const closed = { ...openTask("closed"), closedToGuests: true };
+    for (const [turn, count] of [
+      [turnOf({ place: { kind: "dm", personUserId: "u1" } }), 1],
+      [turnOf({ installationId: null }), 0],
+    ] as const) {
+      const s = setup(turn);
+      s.state.outsiders = "absent";
+      s.state.tasks = [closed];
+      expect((await s.data("list_open_tasks")).tasks).toHaveLength(count);
+      expect(s.seen.outsiderAsks).toEqual([]);
+    }
   });
 
   test("the summary and turn records add what they came from to the turn's sources", async () => {
@@ -809,7 +942,7 @@ describe("createConversationReadTools", () => {
       const other = openTask("another thread's task");
       s.state.channelSharing = sharing;
       s.state.tasks = [own, other];
-      const route = (task: ConversationOpenTask) =>
+      const route = (task: { sessionId: string }) =>
         s.decide({
           tool: "route_to_task",
           task_id: task.sessionId,
@@ -821,16 +954,30 @@ describe("createConversationReadTools", () => {
         reason: "unknown_task",
       });
       s.state.threadTask = {
-        ...own,
+        sessionId: own.sessionId,
+        title: own.title,
+        titleSources: [],
+        status: own.status,
+        createdAt: own.createdAt,
         ownerId: "o",
+        ended: false,
         told: false,
         eventsAfter: undefined,
       };
-      expect(await s.data("list_open_tasks")).toMatchObject({
-        tasks: [{ name: "this thread's task" }],
-      });
+      // No more of it than its thread shows: neither link nor pull request.
+      expect((await s.data("list_open_tasks")).tasks).toEqual([
+        {
+          task_id: own.sessionId,
+          name: "this thread's task",
+          status: "running",
+          created_at: "1970-01-01T00:00:00.000Z",
+        },
+      ]);
       expect(await route(own)).toEqual({ outcome: "accepted" });
-      s.state.threadTask = { ...s.state.threadTask, status: "stopped" };
+      // What it reads as does not say it ended: one that failed takes work.
+      s.state.threadTask = { ...s.state.threadTask, status: "failed" };
+      expect((await s.data("list_open_tasks")).tasks).toHaveLength(1);
+      s.state.threadTask = { ...s.state.threadTask, ended: true };
       expect(await s.data("list_open_tasks")).toMatchObject({ tasks: [] });
     },
   );
@@ -847,6 +994,7 @@ describe("createConversationReadTools", () => {
       s.state.threadTask = {
         ...openTask("this thread's task"),
         ownerId: "o",
+        ended: false,
         told: false,
         eventsAfter: undefined,
       };
@@ -858,6 +1006,31 @@ describe("createConversationReadTools", () => {
       await expect(s.call(tool)).rejects.toThrow("database down");
     },
   );
+
+  test("a read that took the turn past what a source set holds says so and what the agent can tell, within the cap", async () => {
+    const s = setup();
+    s.state.thread = {
+      outcome: "read",
+      messages: Array.from({ length: 200 }, (_, i) => ({
+        ts: `${100 + i}.0`,
+        author: { kind: "person" as const, slackUserId: "U1" },
+        text: "x".repeat(100),
+      })),
+      withheld: 0,
+    };
+    const before = await s.call("read_thread");
+    s.state.tooMuch = true;
+    const after = await s.call("read_thread");
+    if (before.outcome !== "read") throw new Error("not read");
+    expect(after).toEqual({
+      outcome: "read",
+      text: `${before.text}\n${TURN_READ_TOO_MUCH}`,
+    });
+    expect(JSON.parse(before.text).omitted).toBeGreaterThan(0);
+    expect(
+      new TextEncoder().encode(`${before.text}\n${TURN_READ_TOO_MUCH}`).length,
+    ).toBeLessThanOrEqual(CONVERSATION_READ_TOOL_RESULT_MAX_BYTES);
+  });
 
   test("a result past the cap keeps the thread's first message and drops its oldest replies; only what was shown is a source", async () => {
     const s = setup();
@@ -899,6 +1072,7 @@ describe("read_task_progress", () => {
     titleSources: [placeSource(at("90.0"))],
     status: "running",
     createdAt: new Date("2026-12-08T01:00:00.000Z"),
+    ended: false,
     told: false,
     eventsAfter: "ev_9",
     ...overrides,
@@ -1305,6 +1479,22 @@ describe("a task draft's repository", () => {
     expect(s.seen.decisions).toEqual([]);
   });
 
+  test.each([
+    ["spawn_task", spawn("werft-sandbox"), undefined],
+    ["propose_task", propose("sandbox"), agentTurn],
+  ])(
+    "is refused where the agent may use none: %s",
+    async (_tool, decision, turn) => {
+      const s = setup(turn?.());
+      s.state.usable = [];
+      expect(await s.decide(decision)).toEqual({
+        outcome: "refused",
+        reason: "unknown_repository",
+      });
+      expect(s.seen.decisions).toEqual([]);
+    },
+  );
+
   test("is written as given where the agent has no list to judge it by", async () => {
     const s = setup();
     expect(await s.decide(spawn("sample-app"))).toEqual({
@@ -1322,6 +1512,70 @@ describe("a task draft's repository", () => {
     expect(s.seen.decisions).toEqual([
       expect.objectContaining({ decision: spawn() }),
     ]);
+  });
+});
+
+describe("a routine draft with what the person left out", () => {
+  const routine = (
+    over: Partial<Extract<ConversationDecision, { tool: "propose_routine" }>>,
+  ): ConversationDecision => ({
+    tool: "propose_routine",
+    body: "b",
+    name: "n",
+    instructions: "i",
+    schedule: { kind: "daily", time: "10:00" },
+    reason: "r",
+    ...over,
+  });
+  const written = (s: ReturnType<typeof setup>) =>
+    s.seen.decisions.map(
+      (each) => (each as { decision: { time_zone?: string } }).decision,
+    );
+
+  test("no time zone is the one of who asked, asked of only then", async () => {
+    const s = setup();
+    s.state.timeZone = "Asia/Tokyo";
+    expect(await s.decide(routine({}))).toEqual({ outcome: "accepted" });
+    expect(await s.decide(routine({ time_zone: "Europe/Paris" }))).toEqual({
+      outcome: "accepted",
+    });
+    expect(written(s).map((each) => each.time_zone)).toEqual([
+      "Asia/Tokyo",
+      "Europe/Paris",
+    ]);
+    expect(s.seen.zoneAsks).toBe(1);
+  });
+
+  test("one that is not known goes back to be asked for", async () => {
+    const s = setup();
+    expect(await s.decide(routine({}))).toEqual({
+      outcome: "refused",
+      reason: "bad_schedule",
+    });
+    expect(s.seen.decisions).toEqual([]);
+  });
+
+  test("a place with no repository is of the agent's only one; of several it goes back", async () => {
+    const s = setup();
+    s.state.timeZone = "Asia/Seoul";
+    s.state.sharing = "internal";
+    const app = { id: "r1", repo: { owner: "acme", name: "app" } };
+    s.state.usable = [app];
+    const watch = routine({ sources: [{ kind: "ci" }, { kind: "issues" }] });
+    expect(await s.decide(watch)).toEqual({ outcome: "accepted" });
+    expect(s.seen.decisions).toMatchObject([
+      {
+        sources: [
+          { kind: "ci", repositoryId: "r1", name: "acme/app" },
+          { kind: "issues", repositoryId: "r1", name: "acme/app" },
+        ],
+      },
+    ]);
+    s.state.usable = [app, { id: "r2", repo: { owner: "acme", name: "web" } }];
+    expect(await s.decide(watch)).toEqual({
+      outcome: "refused",
+      reason: "unknown_repository",
+    });
   });
 });
 
@@ -1345,15 +1599,7 @@ describe("what a By The Way turn may not do", () => {
   test("it may not put input into the task: route_to_task is refused", async () => {
     const s = setup(btwTurn());
     const taskId = crypto.randomUUID();
-    s.state.tasks = [
-      {
-        sessionId: taskId,
-        title: "deploy",
-        titleSources: [],
-        status: "running",
-        createdAt: new Date("2026-12-08T00:00:00.000Z"),
-      },
-    ];
+    s.state.tasks = [{ ...openTask("deploy"), sessionId: taskId }];
     expect(
       await s.decide({ tool: "route_to_task", task_id: taskId, reason: "its" }),
     ).toEqual({ outcome: "refused", reason: "tool_not_allowed" });
@@ -1464,7 +1710,7 @@ describe("[보안] a turn that reads one channel for a look-around run", () => {
 
   test("a report that may no longer be told keeps no word of it", async () => {
     const s = reader();
-    s.state.withheld = { text: "not posted", locale: "en" };
+    s.state.withheld = WITHHELD;
     await s.decide(report);
     expect(s.seen.decisions).toEqual([
       expect.objectContaining({
@@ -1487,13 +1733,7 @@ describe("the decision tools as the control host answers them", () => {
     },
     { tool: "no_reply", reason: "not for the agent" },
   ];
-  const task = (sessionId: string): ConversationOpenTask => ({
-    sessionId,
-    title: "deploy",
-    titleSources: [],
-    status: "running",
-    createdAt: new Date("2026-11-24T00:00:00.000Z"),
-  });
+  const task = (sessionId: string) => ({ ...openTask("deploy"), sessionId });
 
   test("a person's turn may make each of the four, counted as a tool call and written as the turn's record", async () => {
     for (const decision of ALL) {

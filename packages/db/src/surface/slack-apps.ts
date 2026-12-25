@@ -62,6 +62,8 @@ import {
 } from "../secrets/index.ts";
 import { insertPrincipalReceipt } from "../sessions/index.ts";
 import { notDeleted } from "../soft-delete.ts";
+import { takeLastNotice } from "./member-notices.ts";
+import { noticeLocale } from "./notice-locale.ts";
 import { closeSlackApp } from "./slack-app-close.ts";
 
 type Row = typeof slackApps.$inferSelect;
@@ -163,7 +165,7 @@ type ReceiptBy = "operator_cli" | { userId: string; requestId: string | null };
 
 const LIVE_STATES = ["creating", "created", "deleting"] as const;
 
-const secretSlot = (
+export const secretSlot = (
   row: Pick<Row, "workspaceId" | "id">,
   purpose: SlackAppSecretPurpose,
 ): SecretSlot => ({
@@ -173,7 +175,7 @@ const secretSlot = (
 });
 
 /** The name a secret goes by outside the store, e.g. an identity's `credential_ref`. */
-function slackAppSecretRef(
+export function slackAppSecretRef(
   slackAppId: string,
   purpose: SlackAppSecretPurpose,
 ): string {
@@ -347,7 +349,10 @@ async function agentForApp(
     };
   }
   const [version] = await tx
-    .select({ card: agentVersions.card })
+    .select({
+      card: agentVersions.card,
+      language: noticeLocale(sql`${agentReleases.id}`, sql`NULL`),
+    })
     .from(agentReleases)
     .innerJoin(agentVersions, eq(agentVersions.id, agentReleases.versionId))
     .where(
@@ -367,6 +372,7 @@ async function agentForApp(
       typeof role === "string" && role.trim() !== ""
         ? role
         : (agent.description ?? ""),
+    language: version?.language ?? null,
     active: true,
   };
 }
@@ -788,7 +794,7 @@ export function createPostgresSlackAppStore(
         // Starts and the operator's CLI queue here, so two never both find
         // no link app and both begin one.
         const [workspace] = await tx
-          .select({ name: workspaces.name })
+          .select({ name: workspaces.name, slug: workspaces.slug })
           .from(workspaces)
           .where(eq(workspaces.id, workspaceId))
           .for("no key update");
@@ -825,6 +831,7 @@ export function createPostgresSlackAppStore(
           outcome: "begun" as const,
           app: await recordOf(tx, row),
           workspaceName: workspace.name,
+          workspaceSlug: workspace.slug,
         };
       });
     },
@@ -978,6 +985,7 @@ export function createPostgresSlackAppStore(
               name: agent.name,
               slug: agent.slug,
               role: agent.role,
+              language: agent.language ?? null,
             };
       });
     },
@@ -1217,17 +1225,6 @@ export function createPostgresSlackAppStore(
         }
         const by = receiptBy(input.actor);
         const closedBy = by === "operator_cli" ? null : by.userId;
-        const closed = await closeSlackApp(
-          tx,
-          {
-            workspaceId,
-            slackAppId,
-            appId: row.appId,
-            agentId: row.agentId,
-            closedBy,
-          },
-          records,
-        );
         // Read before it goes: the revoke after commit needs it. One sealed
         // under another key is dropped all the same, or the app would stay
         // `deleting` with no way out; the receipt and the answer say so.
@@ -1243,6 +1240,28 @@ export function createPostgresSlackAppStore(
           if (!(error instanceof SecretDecryptError)) throw error;
           botTokenUnreadable = true;
         }
+        const receiptId = randomUUID();
+        const last =
+          row.kind === "link"
+            ? await takeLastNotice(tx, {
+                workspaceId,
+                slackAppId: row.id,
+                actorUserId: closedBy,
+                receiptId,
+                canSend: botToken !== null,
+              })
+            : null;
+        const closed = await closeSlackApp(
+          tx,
+          {
+            workspaceId,
+            slackAppId,
+            appId: row.appId,
+            agentId: row.agentId,
+            closedBy,
+          },
+          records,
+        );
         for (const purpose of SLACK_APP_SECRET_PURPOSE_VALUES) {
           await deleteSecretInTx(tx, secretSlot(row, purpose));
         }
@@ -1258,7 +1277,6 @@ export function createPostgresSlackAppStore(
           .where(eq(slackApps.id, row.id))
           .returning();
         if (!updated) throw new Error("slack_apps update returned no row");
-        const receiptId = randomUUID();
         await insertPrincipalReceipt(tx, by === "operator_cli" ? null : by, {
           id: receiptId,
           ownerId: workspaceId,
@@ -1283,6 +1301,7 @@ export function createPostgresSlackAppStore(
             closed,
             bot_token_unreadable: botTokenUnreadable,
             slack_cleanup: null,
+            ...(last?.wasInstalled && { notices_ended: true }),
           },
           ...(closedBy === null
             ? {}
@@ -1300,6 +1319,7 @@ export function createPostgresSlackAppStore(
           closed,
           botToken,
           botTokenUnreadable,
+          lastNotice: last?.notice ?? null,
           receiptId,
         };
       });

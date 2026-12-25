@@ -1,5 +1,9 @@
 import { z } from "zod";
 import { securityLevelSchema } from "../agents/isolation.ts";
+import {
+  dockerGateSchema,
+  workerIsolationCheckSchema,
+} from "../domain/isolation-check.ts";
 import { timestampSchema } from "../shared/index.ts";
 import { INSTALLATION_CONFIG } from "./settings.ts";
 
@@ -71,6 +75,41 @@ export const sessionArchiveStatusSchema = z
   })
   .strict();
 
+/**
+ * How the audit export stands. "unavailable": this API has no object store,
+ * so it cannot be turned on. "waiting": it is on, and the reconciler has not
+ * said how it went for a while (`checked_at`; null when it never did).
+ * "stopped": it is on and nothing goes out, or with "rows_failed" not all of
+ * it, for `reason`, since `stopped_since`.
+ */
+export const auditExportStatusSchema = z
+  .object({
+    state: z.enum(["off", "unavailable", "waiting", "running", "stopped"]),
+    reason: z
+      .enum([
+        "object_store_disabled",
+        "key_missing",
+        "key_differs",
+        "object_store_failed",
+        "rows_failed",
+      ])
+      .nullable(),
+    stopped_since: timestampSchema.nullable(),
+    checked_at: timestampSchema.nullable(),
+    /** Rows of the installation not copied yet; null while it is off. */
+    waiting_rows: z.number().int().min(0).nullable(),
+    oldest_waiting_at: timestampSchema.nullable(),
+    /** Some rows from before the start are still to be counted. */
+    reading_earlier_rows: z.boolean(),
+    last_uploaded_at: timestampSchema.nullable(),
+    /**
+     * Whether the bucket holds each object against deletion; null before the
+     * first pass.
+     */
+    object_lock: z.boolean().nullable(),
+  })
+  .strict();
+
 /** Every key's entry, as the settings source reads them. */
 export const installationConfigEntriesSchema = z
   .object(
@@ -93,6 +132,8 @@ export const budgetTimeZoneChangeSchema = z
 export const installationConfigSchema = installationConfigEntriesSchema
   .extend({
     session_archive: sessionArchiveStatusSchema,
+    /** Absent from an API older than this field. */
+    audit_export: auditExportStatusSchema.optional(),
     /**
      * Null when the saved budget time zone already cuts months. Absent from
      * an API older than this field.
@@ -141,6 +182,17 @@ export const installationConfigSchema = installationConfigEntriesSchema
      * read only. Absent from an API older than this field.
      */
     lowest_isolation_level: securityLevelSchema.optional(),
+    /**
+     * What the check of a worker Pod last found; read only. Absent where the
+     * installation runs no such check, and from an API older than this field.
+     */
+    worker_isolation_check: workerIsolationCheckSchema.optional(),
+    /**
+     * Whether this cluster was shown to keep a session with Docker apart;
+     * read only. Absent where Docker is off, and from an API older than this
+     * field.
+     */
+    docker_gate: dockerGateSchema.optional(),
   })
   .strict();
 
@@ -166,6 +218,7 @@ export type InstallationConfigEntries = z.infer<
   typeof installationConfigEntriesSchema
 >;
 export type SessionArchiveStatus = z.infer<typeof sessionArchiveStatusSchema>;
+export type AuditExportStatus = z.infer<typeof auditExportStatusSchema>;
 export type BudgetTimeZoneChange = z.infer<typeof budgetTimeZoneChangeSchema>;
 export type InstallationConfig = z.infer<typeof installationConfigSchema>;
 export type UpdateInstallationConfigRequest = z.infer<

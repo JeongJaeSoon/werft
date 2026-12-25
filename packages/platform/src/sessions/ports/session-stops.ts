@@ -33,6 +33,8 @@ export type StopQueuedResult =
       outcome: "cancelled";
       /** How many queued turns were cancelled. */
       cancelled: number;
+      /** How many of the session's open waits were taken back. */
+      waits: number;
       /** The turn running now, the one to interrupt; null for none. */
       runningTurnId: string | null;
       /**
@@ -49,11 +51,11 @@ export type StopQueuedResult =
 
 export interface SessionStops {
   /**
-   * Cancels the session's queued input in one transaction, and names the
-   * turn still running. A turn that carries on a
-   * parked one is the platform's, not queued input, and stays. Someone who may
-   * stop the running turn but not control the session cancels the input they
-   * alone sent, and never closes it.
+   * Cancels the session's queued input in one transaction, with the questions
+   * its parked turns wait on and what it waits for outside, and names the turn
+   * still running. A turn that carries on a parked one is the platform's, not
+   * queued input, and stays. Someone who may stop the running turn but not
+   * control the session cancels the input they alone sent, and never closes it.
    */
   cancelQueued(input: StopQueuedInput): Promise<StopQueuedResult>;
   /** Whether a stop under this key was made in any of these sessions. */

@@ -21,7 +21,7 @@ outcome: "게시 chart로 운영 서버를 설치한다"
 | S3 호환 object store | versioning·Object Lock·SSE-S3(`AES256`)가 켜진 bucket 하나 |
 | 외부 네트워크 | `ghcr.io`에서 chart와 이미지 무로그인 pull |
 
-NetworkPolicy를 강제하지 않는 CNI에서는 worker 격리가 적용되지 않는다. 기본 보호 모드 `locked`는 위 bucket 설정을 요구하며, 맞지 않으면 api가 기동을 거부한다. AWS 외 endpoint를 쓸 때는 `config.aws.endpointUrl`과 credential allowlist를 함께 맞추고 [checkpoint bucket 준비](/run-server/self-hosting/prepare-storage#2-checkpoint-bucket-준비)와 [workspace 저장소 계약](/run-server/self-hosting/reference/storage)을 확인한다. chart와 이미지 선택 기준은 [배포 패키지 계약](/run-server/self-hosting/reference/packages)에 있다.
+NetworkPolicy를 강제하지 않는 CNI에서는 worker 격리가 적용되지 않는다. 기본 보호 모드 `locked`는 위 bucket 설정을 요구하며, 맞지 않으면 api가 기동을 거부한다. AWS 외 endpoint를 쓸 때는 `config.aws.endpointUrl`을 맞추고 [checkpoint bucket 준비](/run-server/self-hosting/prepare-storage#2-checkpoint-bucket-준비)와 [workspace 저장소 계약](/run-server/self-hosting/reference/storage)을 확인한다. chart와 이미지 선택 기준은 [배포 패키지 계약](/run-server/self-hosting/reference/packages)에 있다.
 
 chart는 PostgreSQL, object store, Secret, Git 서버를 만들지 않으며, worker Pod도 미리 만들지 않고 scheduler가 세션마다 생성한다. 게시 이미지는 `linux/amd64`·`linux/arm64` 멀티아키텍처 index이며, 설정 문서의 저장소 URL은 worker가 egress proxy로 닿을 수 있어야 한다(kind 시험 Git 서버는 운영용이 아니다). 운영 데이터가 없는 시험 클러스터라면 [chart 시험용 DB와 object store](/run-server/self-hosting/try-locally#3-chart-시험용-db와-object-store)로 시험용 DB와 object store를 함께 세울 수 있다.
 
@@ -155,7 +155,7 @@ api:
     CONSOLE_ORIGIN: https://werft.example.com
 ```
 
-이 값이 없어도 설치와 로그인은 되지만, Slack 앱 생성, Slack·GitHub 계정 연결, 콘솔의 GitHub App 생성, [SSO 로그인](/run-server/self-hosting/sso) 공급자 생성, MCP OAuth 연결·재인증을 시작할 수 없다. Slack 이벤트 주소는 이 값에서 계산되므로 이벤트가 콘솔 주소로 들어오면 https origin을 넣고, 다른 공개 입구로 들어오면 admin이 **설정 > 연결·도구 > 앱 연동 > Slack**의 "이벤트 입구 주소"에 그 https 주소를 저장한다. 설치 뒤 이 값을 추가·변경하려면 같은 `VERSION`으로 4단계 명령을 다시 실행한다.
+이 값이 없어도 설치와 로그인은 되지만, Slack 앱 생성, Slack·GitHub 계정 연결, 콘솔의 GitHub App 생성, [SSO 로그인](/run-server/self-hosting/sso) 공급자 생성, MCP OAuth 연결·재인증을 시작할 수 없다. Slack 이벤트 주소는 이 값에서 계산되므로 이벤트가 콘솔 주소로 들어오면 https origin을 넣고, 다른 공개 입구로 들어오면 어드민이 **설정 > 연결·도구 > 앱 연동 > Slack**의 "이벤트 입구 주소"에 그 https 주소를 저장한다. 설치 뒤 이 값을 추가·변경하려면 같은 `VERSION`으로 4단계 명령을 다시 실행한다.
 
 #### 가용성 설정(선택)
 
@@ -434,7 +434,20 @@ chart는 다음 경우에 렌더를 거절한다.
 
 끄거나 namespace 이름을 바꾸면, 떠나는 namespace는 restricted 라벨로 내려가고 거부 규칙 아래 남는다. 그 안에 worker와 workspace가 남지 않은 뒤 한 번 더 업그레이드해도 namespace, 거부 규칙, binding은 남는다. 셋 다 `helm.sh/resource-policy: keep`이라, chart가 더 그리지 않아도 Helm이 지우지 않는다. `helm template`처럼 클러스터를 읽지 못하는 설치는 옛 이름을 모르므로, 끄거나 이름을 바꾸기 전에 그 namespace를 비우고 지운다. namespace, 거부 규칙, binding은 uninstall 뒤에도 남는다. 모두 지우려면 namespace를 먼저 지우고 규칙을 지운다.
 
-- **실측 범위**: 거부 규칙은 k3s(Kubernetes 1.37)와 Kata에서 docker 세션 Pod를 한 곳씩 바꿔 서버 dry-run으로 거부되는 것을 확인했다. 장치 자원과 DRA 줄은 아직 실측하지 않았다. VM 안 root가 worker NetworkPolicy 밖으로 나가지 못하는지는 CNI와 그 설정에 따라 다르고, 확인되기 전까지 docker 세션은 열리지 않는다.
+#### docker 세션의 격리 확인 [#docker-gate]
+
+켜 둔 설치에서는 scheduler가 이 클러스터가 docker 세션을 떼어 놓는지 스스로 확인한다. docker 세션과 같은 모양이지만 세션의 자격과 작업 공간이 없는 Pod 하나를 전용 namespace에 띄우고, 끝나면 지운다. 확인하는 것은 넷이다.
+
+- `worker.vm.runtimeClassName`의 handler가 Kata이고, docker 칸이 노드와 다른 커널에서 돈다.
+- docker 칸의 시작 스크립트가 호스트 장치를 보지 않았고 VM 안에서 돌았다.
+- 거부 규칙이 전용 namespace와 worker namespace에서 privileged Pod를 거부한다(서버 dry-run). Pod Security 같은 다른 규칙이 먼저 거부하면 이 항목은 통과하지 않는다. 그 규칙을 풀어서 맞추지 않는다.
+- Pod가 IPv6 주소를 받지 않는다. 이 확인은 Pod가 IPv4만 쓰는 클러스터만 다룬다.
+
+scheduler는 docker 설정이 바뀌면 바로, 그렇지 않으면 하루에 한 번 확인한다. 시작할 때 같은 설정으로 하루 안에 낸 결과가 있으면 다시 하지 않는다. 확인할 때마다 Kata Pod 하나와 디스크(`worker.vm.docker.diskMb`, 기본 약 8GiB)를 만들었다 지우며, 빈 Kata 노드가 없으면 노드가 새로 뜰 수 있다. 결과를 얻지 못한 항목이 하나라도 있으면 통과가 아니고, 7일이 지난 통과도 통과로 보지 않는다. 마지막 결과와 까닭은 콘솔의 **설정 > 시스템 설정 > 세션 규칙**의 격리 확인과 `GET /v1/installation-config`의 `docker_gate`에 보인다. scheduler는 이 확인을 위해 노드와 그 RuntimeClass를 읽는 ClusterRole을 받는다.
+
+VM 안 root가 네트워크에서 어디에 닿는지를 재는 시험은 이 버전에 아직 없다. 그래서 지금은 통과하는 설치가 없고, 확인과 관계없이 docker 세션은 뜨지 않는다.
+
+- **실측 범위**: 거부 규칙은 k3s(Kubernetes 1.37)와 Kata에서 docker 세션 Pod를 한 곳씩 바꿔 서버 dry-run으로 거부되는 것을 확인했다. 장치 자원과 DRA 줄은 아직 실측하지 않았다. scheduler의 격리 확인은 실제 클러스터에서 아직 재지 않았고, EKS와 IPv6 클러스터에서도 재지 않았다. VM 안 root가 worker NetworkPolicy 밖으로 나가지 못하는지는 CNI와 그 설정에 따라 다르고, 확인되기 전까지 docker 세션은 열리지 않는다.
 
 ## 확인
 
@@ -485,6 +498,10 @@ kubectl -n werft-workers logs job/werft-isolation-check
 kubectl -n werft logs job/werft-isolation-check
 ```
 
+scheduler는 끝난 Job의 결과를 읽어 데이터베이스에 남긴다. 마지막 결과와 시각, 노드 포트 경고는 콘솔의 **설정 > 시스템 설정 > 세션 규칙**의 격리 확인과 `GET /v1/installation-config`의 `worker_isolation_check`에 보인다. 이번 설치나 업그레이드가 돌리는 Job이 모두 끝나고 모두 막혔다고 해야 "통과"다. 하나라도 닿은 곳이 있으면 "통과하지 못함", 끝나지 않은 Job이 있으면 "확인하지 못함"으로 보인다. 그 전에 돈 Job이나 더는 돌리지 않는 Job의 결과는 세지 않는다. 다른 버전에서 얻은 결과는 "다시 확인 필요"로 보인다. 확인한 적이 없으면 "확인하지 않음"이다. 닿은 곳은 이름만 적고 클러스터의 주소는 적지 않는다.
+
+<a id="isolation-verdict" />
+
 | 판정 | 뜻 | 할 일 |
 | --- | --- | --- |
 | `isolated` | worker 라벨 Pod가 egress proxy에는 닿고, 시험한 api 포트와 클러스터 DNS에는 닿지 못했고 메타데이터 주소도 답하지 않았다 | 없음 |
@@ -524,7 +541,7 @@ Job이나 그 Pod가 지워져 로그를 읽을 수 없으면 4단계의 `helm u
 
 ## 다음에 읽을 곳
 
-[접속 경로](/run-server/self-hosting/access) → [첫 admin과 key](/run-server/self-hosting/users-and-keys) → [모델 연결](/run-server/self-hosting/model-connections). 버전 변경은 [Kubernetes 업그레이드](/run-server/self-hosting/upgrade-kubernetes)를 따른다.
+[접속 경로](/run-server/self-hosting/access) → [첫 어드민과 key](/run-server/self-hosting/users-and-keys) → [모델 연결](/run-server/self-hosting/model-connections). 버전 변경은 [Kubernetes 업그레이드](/run-server/self-hosting/upgrade-kubernetes)를 따른다.
 
 ## 이전 주소 안내
 
@@ -564,7 +581,7 @@ Job이나 그 Pod가 지워져 로그를 읽을 수 없으면 4단계의 `helm u
 <a id="6-最初の-owner-と-api-key" />
 <a id="6-첫-owner와-api-key" />
 
-[첫 admin과 사용자 key 발급](/run-server/self-hosting/users-and-keys#무엇을-하게-되나)
+[첫 어드민과 사용자 key 발급](/run-server/self-hosting/users-and-keys#무엇을-하게-되나)
 
 <a id="try-it-on-kind-first" />
 <a id="まず-kind-で試す" />

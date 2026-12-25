@@ -5,6 +5,7 @@ import type {
   ModelCallStreamError,
 } from "@werft-ai/contracts";
 import type { SessionViewer } from "../../sessions/ports/session-share-store.ts";
+import type { AgentUsageSpan } from "./usage-reader.ts";
 
 /** Whose calls a read may answer for, whatever else it asks. */
 export type ModelCallReader = {
@@ -13,6 +14,8 @@ export type ModelCallReader = {
   viewer: SessionViewer;
   /** The agents whose usage the viewer reads; null for every agent. */
   agentIds: readonly string[] | null;
+  /** Those they read only a part of, beside `agentIds`. */
+  spans?: readonly AgentUsageSpan[];
   /**
    * Beside those agents' calls, the viewer's own of any agent: of a session
    * they started, or a conversation's made for them.
@@ -176,6 +179,8 @@ export type ModelCallBusyCount = {
 /** A number a person holds of a call or of what it was part of. */
 export type ModelCallNumber =
   | { exchangeId: string }
+  /** The eight characters a list shows of a call's id. */
+  | { exchangeIdStart: string }
   | { attemptId: string }
   | { executionId: string }
   | { sessionId: string }
@@ -241,8 +246,8 @@ export type ModelCallStore = {
     workspaceId: string,
     viewer: SessionViewer,
   ): Promise<readonly string[]>;
-  /** The agents the person is inside of, as an agent's usage is read. */
-  agentsInside(workspaceId: string, userId: string): Promise<string[]>;
+  /** `UsageReader.agentSpans`. */
+  agentSpans(workspaceId: string, userId: string): Promise<AgentUsageSpan[]>;
   /** The names of those of `ids` the workspace has. */
   agentNames(
     workspaceId: string,

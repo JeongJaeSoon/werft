@@ -977,6 +977,9 @@ integration("turns and judgments across API processes", () => {
       let leasing: ReturnType<typeof queue.lease> | undefined;
       const judge = createM1Judge({
         gate: async () => true,
+        bots: async () => {
+          throw new Error("no post names anyone");
+        },
         release: async () => ({
           outcome: "ready",
           releaseId: "release-race",

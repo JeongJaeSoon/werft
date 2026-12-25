@@ -58,6 +58,8 @@ Calls to a model with no price count as $0, so they do not use up the budget. On
 
 Token counts are shown for information and stop nothing.
 
+Changing the responsible team leaves the monthly budget and what was spent this month as they are.
+
 Admins can read every agent's budget at once with `GET /v1/agent-budgets`, drafts included, up to 100 agents per page. Each agent comes with its managing team and `days`, the amount taken from the budget on each day of this month. The days add up to `spent`.
 
 ## Configure session rules
@@ -130,7 +132,9 @@ To add seats, see [Capacity](/run-server/self-hosting/capacity).
 
 On **Usage > Cost**, pick a date range (last 24 hours, or 7, 30 or 90 days); admins can switch **Scope** between **My usage** and **Whole installation**. The filter row ends with the time the figures were read, in UTC (for example `As of Dec 16, 14:16 · UTC`). Members who are not admins see only the usage of the sessions they started; `scope=installation` and the per-person usage (`GET /v1/usage/people`) answer `403` for them.
 
-One agent's usage (the 30-day cost on **Manage agents**, `scope=agent`) is for admins, that agent's admins and the members of its managing team as it is now. Moving the agent to another team ends the old team's view at once and starts the new team's. How much each person used is for admins alone; an agent's admins do not see it either.
+One agent's usage (the 30-day cost on **Manage agents**, `scope=agent`) is for admins, that agent's admins and the members of its responsible team as it is now. After the agent moves to another team, the old team keeps seeing the usage up to then and the new team sees what came after ([When the responsible team changes](/agents/permissions#change-team)). How much each person used is for admins alone; an agent's admins do not see it either.
+
+When a session goes on after the responsible team changed, its cost, tokens and run time are split between the teams by when they were used. The session itself counts for the team it was started under. A session's screen shows everything that session cost, so it can differ from a team's total.
 
 The **Totals for the period** card sums up the whole period in six tiles.
 
@@ -147,7 +151,7 @@ Click the value of **Tokens** or **Cache use** to open the [Model calls](#model-
 
 The **Sessions** (bars) and **Run time** (line) trend cards show the total and how it moved over the period. 7 and 30 days show one slot a day; 90 days group into weeks. Weeks are counted back from the last day, so the first one can be shorter than 7 days; its x-axis label is a range such as `11/13–11/19`, and only as many labels as fit the card are shown. Each slot's value is also in a table that screen readers read. If the trend cannot be read, only these two cards show the failure and **Try again**; the other cards stay.
 
-A chart and a table split the cost by agent, model, person or team, whichever you pick. The other cards are:
+A chart and a table split the cost by agent, model, person or team, whichever you pick. A cost in the table adds sessions and conversations. Hover over it, move to it with the keyboard or tap it to see the two apart. Split by model, the table holds session costs only. **Who started it** shows conversation costs by kind. The other cards are:
 
 | Card | What it shows |
 | --- | --- |

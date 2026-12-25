@@ -24,7 +24,6 @@ import {
   agentCallerLimits,
   agents,
   agentUsage,
-  events,
   memberships,
   pendingRequests,
   providerRefusals,
@@ -56,6 +55,7 @@ import {
   requestedPush,
   setWaitBudget,
   turnsOf,
+  WAIT_SESSION_BUDGET,
   type WaitWorld,
   waitDue,
   waitPastEnd,
@@ -116,7 +116,8 @@ async function read(id: WaitId, reading: WaitReading = checksSeen()) {
 }
 
 const errors: unknown[] = [];
-const wake = () => runWaitWakes(db, (_, error) => errors.push(error));
+const wake = () =>
+  runWaitWakes(db, WAIT_SESSION_BUDGET, (_, error) => errors.push(error));
 
 async function waitOf(id: WaitId) {
   const wait = await getWait(db, world.workspaceId, id);
@@ -704,24 +705,6 @@ describe("the four things that stop a wait", () => {
     expect(await eventsOf(id)).toEqual(["delivered"]);
   });
 
-  test("a woken turn the budget refused is not the end: the wait is held for the budget", async () => {
-    const id = await armedWait(db, world);
-    await read(id);
-    await wake();
-    await db.insert(events).values({
-      sessionId: world.sessionId,
-      turnId: (await lastTurn()).id,
-      type: "error",
-      payload: { code: "BUDGET_EXCEEDED", budget_owner: "agent" },
-    });
-    await endLastTurn("completed");
-    await setWaitBudget(db, world, null);
-    expect(await wake()).toEqual({ ...NOTHING, waiting: 1 });
-    await read(id);
-    expect(await wake()).toEqual({ ...NOTHING, held: 1 });
-    expect((await waitOf(id)).heldReason).toBe("budget");
-  });
-
   test("another agent's budget being raised judges none of this one's waits", async () => {
     const id = await armedWait(db, world);
     await setWaitBudget(db, world, null);
@@ -1196,18 +1179,18 @@ describe("who and where", () => {
     expect(await wake()).toEqual({ ...NOTHING, waiting: 1 });
   });
 
-  test("a woken turn taken back or cut off holds the wait", async () => {
-    for (const status of [
-      "cancelled",
-      "interrupted",
-      "outcome_unknown",
+  test("a woken turn a stop took back or cut off holds the wait", async () => {
+    for (const [status, reason] of [
+      ["cancelled", "stop_requested"],
+      ["interrupted", "error_during_execution"],
+      ["outcome_unknown", null],
     ] as const) {
       const sessionId: SessionId = await waitSession(db, world);
       world = { ...world, sessionId };
       const id = await armedWait(db, world);
       await read(id);
       await wake();
-      await endLastTurn(status);
+      await endLastTurn(status, reason ?? undefined);
       expect(await wake()).toEqual({ ...NOTHING, held: 1 });
       expect((await waitOf(id)).heldReason).toBe("work_stopped");
       expect(await wake()).toEqual(NOTHING);
