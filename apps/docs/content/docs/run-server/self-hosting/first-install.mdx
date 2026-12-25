@@ -11,7 +11,7 @@ outcome: "새로 설치한 서버의 에이전트가 Slack 멘션에 답한다"
 
 ## 무엇을 하게 되나
 
-최초 설치 담당자가 새 Werft 서버를 설치하고 첫 admin, 모델 연결, 에이전트, Slack 앱을 차례로 구성한 뒤 Slack 채널 멘션으로 첫 응답을 받는다. 이 페이지는 전체 순서와 단계별 준비물만 정리하며, 각 단계의 명령과 화면 절차는 연결된 페이지에서 따라간다. 릴리스 번들이나 게시 chart로 진행하므로 저장소 checkout은 필요 없다.
+최초 설치 담당자가 새 Werft 서버를 설치하고 첫 어드민, 모델 연결, 에이전트, Slack 앱을 차례로 구성한 뒤 Slack 채널 멘션으로 첫 응답을 받는다. 이 페이지는 전체 순서와 단계별 준비물만 정리하며, 각 단계의 명령과 화면 절차는 연결된 페이지에서 따라간다. 릴리스 번들이나 게시 chart로 진행하므로 저장소 checkout은 필요 없다.
 
 ## 준비물
 
@@ -22,10 +22,10 @@ outcome: "새로 설치한 서버의 에이전트가 Slack 멘션에 답한다"
 | 설치 기반(단일 서버: `prjquota` XFS 디스크·영속 AWS S3 bucket, Kubernetes: PostgreSQL 16·S3 호환 bucket) | 1 | 설치 담당자 |
 | 콘솔 주소 `CONSOLE_ORIGIN`(https origin) | 1, 2 | 설치 담당자 |
 | Slack 공개 https 입구(공개 DNS 이름·TLS 인증서) | 2 | 네트워크 운영자 |
-| 첫 admin 이메일 주소 | 3 | 설치 담당자 |
-| 모델 공급자 key(Anthropic API key 또는 LiteLLM 프록시 key) | 4 | admin |
-| Slack 앱 생성 권한 계정과 `api.slack.com/apps`의 App Configuration Token Refresh Token(`xoxe-1-`) | 5 | admin |
-| Slack 워크스페이스 앱 설치 권한(필요 시 승인할 Slack 관리자 포함) | 7 | admin 또는 에이전트 관리자 |
+| 첫 어드민 이메일 주소 | 3 | 설치 담당자 |
+| 모델 공급자 key(Anthropic API key 또는 LiteLLM 프록시 key) | 4 | 어드민 |
+| Slack 앱 생성 권한 계정과 `api.slack.com/apps`의 App Configuration Token Refresh Token(`xoxe-1-`) | 5 | 어드민 |
+| Slack 워크스페이스 앱 설치 권한(필요 시 승인할 Slack 관리자 포함) | 7 | 어드민 또는 에이전트 관리자 |
 | 에이전트가 답할 Slack 공개 채널 | 7, 9 | 에이전트 관리자 |
 | 멘션할 사람의 Werft 계정과 Slack 계정 | 8, 9 | 멘션할 사람 |
 
@@ -49,21 +49,21 @@ Slack 이벤트 주소는 `CONSOLE_ORIGIN`에서 계산하므로 https 주소를
 
 1. 콘솔은 SSH tunnel이나 VPN·IP allowlist 안의 입구로만 연다.
 2. Slack이 호출하는 두 경로만 [공개 입구: Slack 경로만 열기](/run-server/self-hosting/access#공개-입구-slack-경로만-열기)대로 공개 https 입구에 연다. api 포트를 통째로 공개하면 worker용 `/internal` 경로 노출 위험이 생기므로 분리한다.
-3. 공개 입구의 DNS 이름이 `CONSOLE_ORIGIN`과 다르면, 3단계에서 admin을 만든 뒤 5단계 전에 같은 절의 안내대로 이벤트 입구 주소를 저장한다.
+3. 공개 입구의 DNS 이름이 `CONSOLE_ORIGIN`과 다르면, 3단계에서 어드민을 만든 뒤 5단계 전에 같은 절의 안내대로 이벤트 입구 주소를 저장한다.
 
-### 3. 첫 admin
+### 3. 첫 어드민 [#3-첫-admin]
 
-[첫 admin 만들기](/run-server/self-hosting/users-and-keys#1-첫-admin-만들기)를 따라 운영자가 일회용 설정 링크를 파일로 발급하고, admin이 될 사람이 그 링크를 열어 admin 계정과 workspace를 만든다. 콘솔을 열 브라우저가 없는 호스트에서는 [브라우저 없이 만들기](/run-server/self-hosting/users-and-keys#브라우저-없이-만들기)를 따른다.
+[첫 어드민 만들기](/run-server/self-hosting/users-and-keys#1-첫-admin-만들기)를 따라 운영자가 일회용 설정 링크를 파일로 발급하고, 어드민이 될 사람이 그 링크를 열어 어드민 계정과 workspace를 만든다. 콘솔을 열 브라우저가 없는 호스트에서는 [브라우저 없이 만들기](/run-server/self-hosting/users-and-keys#브라우저-없이-만들기)를 따른다.
 
-admin 계정으로 콘솔에 로그인되면 다음 단계로 넘어간다.
+어드민 계정으로 콘솔에 로그인되면 다음 단계로 넘어간다.
 
 ### 4. 모델 연결
 
-admin이 [콘솔 연결과 모델 목록](/run-server/self-hosting/model-connections#1-콘솔-연결과-모델-목록)대로 **설정 > 시스템 설정 > AI 모델**에서 연결을 추가하고 key를 입력한 뒤, 에이전트가 쓸 모델을 하나 이상 저장한다. 모델을 저장해야 6단계에서 그 연결을 고를 수 있다.
+어드민이 [콘솔 연결과 모델 목록](/run-server/self-hosting/model-connections#1-콘솔-연결과-모델-목록)대로 **설정 > 시스템 설정 > AI 모델**에서 연결을 추가하고 key를 입력한 뒤, 에이전트가 쓸 모델을 하나 이상 저장한다. 모델을 저장해야 6단계에서 그 연결을 고를 수 있다.
 
 ### 5. Slack 앱 생성 토큰
 
-콘솔이 에이전트의 Slack 앱을 만들려면 워크스페이스에 App Configuration Token이 필요하다. admin이 **설정 > 연결·도구 > 앱 연동 > Slack**의 **Slack 앱 생성**에서 **토큰 등록**을 누르고 아래 순서로 등록한다.
+콘솔이 에이전트의 Slack 앱을 만들려면 워크스페이스에 App Configuration Token이 필요하다. 어드민이 **설정 > 연결·도구 > 앱 연동 > Slack**의 **Slack 앱 생성**에서 **토큰 등록**을 누르고 아래 순서로 등록한다.
 
 1. `api.slack.com/apps`를 열고 App Configuration Token 목록에서 이 Slack 워크스페이스의 **Generate Token**을 누른다.
 2. 생성된 두 값 중 Access Token이 아니라 `xoxe-1-`로 시작하는 Refresh Token을 붙여 넣고 **등록**을 누른다.
@@ -94,7 +94,7 @@ admin이 [콘솔 연결과 모델 목록](/run-server/self-hosting/model-connect
 에이전트는 Werft 계정에 연결된 Slack 사용자의 멘션에만 답한다. 연결되지 않은 사람이 멘션하면 답 대신 계정 연결 안내와 링크가 온다.
 
 1. 멘션할 사람이 콘솔에 로그인해 사용자 메뉴의 **연동 계정**에서 **Slack 계정 연결**을 누르고 Slack에서 동의한다.
-2. 첫 확인은 admin 본인으로 진행하고, 다른 팀원은 먼저 [구성원](/members)으로 초대한 뒤 에이전트의 담당 팀에 넣는다.
+2. 첫 확인은 어드민 본인으로 진행하고, 다른 구성원은 먼저 [구성원](/members)으로 초대한 뒤 에이전트의 담당 팀에 넣는다.
 
 **연동 계정**의 Slack 행이 **연결됨**으로 바뀌면 다음 단계로 넘어간다. 자세한 조건과 오류는 [Slack](/integrations/slack)의 "Slack 계정 연결"을 본다.
 
