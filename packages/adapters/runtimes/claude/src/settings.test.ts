@@ -295,7 +295,7 @@ describe("settings files", () => {
     expect(shell.size).toBeGreaterThan(others.length);
     for (const auto of [false, true]) {
       const read = ends(workspaceRules(base.cwd, { auto }).ask, "Read(**/");
-      expect(read.toSorted()).toEqual([...shell].toSorted());
+      expect(read.sort()).toEqual([...shell].sort());
       for (const sample of samples.flatMap((name) => [
         name,
         ...others.map((end) => `.env${end}${name.slice(".env".length)}`),
