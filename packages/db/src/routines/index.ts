@@ -11,6 +11,7 @@ export {
   expireRoutineProposalOf,
   openRoutineProposal,
 } from "./routine-proposal-starts.ts";
+export { routineRunsNow } from "./routine-runs-now.ts";
 export {
   createPostgresLookAroundStops,
   createPostgresRoutineStore,

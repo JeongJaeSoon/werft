@@ -3,6 +3,7 @@ import type { IdentityReader } from "@werft-ai/platform";
 import { and, arrayContains, eq, isNull, ne } from "drizzle-orm";
 import { UUID } from "../control-shared.ts";
 import type { Database } from "../queries.ts";
+import { routineRunsNow } from "../routines/index.ts";
 import {
   agents,
   apiKeys,
@@ -63,7 +64,7 @@ export async function agentAllowsSlackBot(
 }
 
 /**
- * The routine as it is on now, as `agentId`'s in the workspace, posting
+ * The routine whose run may act now, as `agentId`'s in the workspace, posting
  * through the install that speaks for it: the channel it posts in, or null
  * when it is not. With `lock` its row is share-locked: a stop that commits
  * later waits for the caller's transaction, and one that committed earlier is
@@ -95,7 +96,7 @@ export async function routineOnFor(
         eq(routines.workspaceId, run.workspaceId),
         eq(routines.installationId, run.installationId.toLowerCase()),
         eq(routines.agentId, run.agentId.toLowerCase()),
-        eq(routines.state, "on"),
+        routineRunsNow(db),
       ),
     )
     .limit(1);

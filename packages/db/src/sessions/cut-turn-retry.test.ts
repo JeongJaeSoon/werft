@@ -1182,6 +1182,32 @@ const ASKERS: Asker[] = [
     },
   },
   {
+    name: "a paused routine, in a run a person started",
+    async ask(sessionId) {
+      const routineId = await routineIn(sessionId);
+      await askedBy(sessionId, {
+        requesterKind: "routine",
+        requesterId: routineId,
+      });
+      await db
+        .update(routines)
+        .set({ state: "paused", pausedReason: "person" })
+        .where(eq(routines.id, routineId));
+      await db.insert(schema.routineRuns).values({
+        id: randomUUID(),
+        routineId,
+        scheduledAt: new Date(),
+        manual: true,
+        state: "open",
+      });
+      return () =>
+        db
+          .update(schema.routineRuns)
+          .set({ state: "ended", endedAt: new Date() })
+          .where(eq(schema.routineRuns.routineId, routineId));
+    },
+  },
+  {
     name: "a routine that runs only under a setting",
     async ask(sessionId) {
       await setGuests(sessionId, true);
