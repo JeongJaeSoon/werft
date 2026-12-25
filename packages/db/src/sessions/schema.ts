@@ -196,8 +196,9 @@ export const sessions = pgTable(
     }),
     // The pointer that claim retired: its workspace alone is what a worker
     // brings back where the volume is gone, at every claim until a checkpoint
-    // of the new context commits. A start_fresh decision and a lost
-    // checkpoint clear it too: neither leaves anything to bring back.
+    // of the new context commits. A lost checkpoint clears it, and so does a
+    // start_fresh decision, but for a session whose volume is behind its
+    // workspace (workspace_away_attempt_id): that one names the pointer.
     workspaceRestoreRevision: integer("workspace_restore_revision"),
     // The worker's last successful transcript mirror write, as it reported
     // it; only ever moves forward.

@@ -32,6 +32,40 @@ export function giveableWarm(): SQL {
 }
 
 /**
+ * Makes a warm launch, whose row the caller holds locked, the session's.
+ * False when it was asked to go since the caller read it: a retirement writes
+ * the execution's row, which the lock on the launch's does not read again.
+ */
+export async function assignWarm(
+  tx: Database,
+  executionId: string,
+  launch: Required<
+    Pick<
+      typeof workerLaunches.$inferInsert,
+      "generation" | "planId" | "queueOwner" | "queueSource" | "slotReservedAt"
+    >
+  > & { sessionId: string },
+): Promise<boolean> {
+  const { generation, sessionId } = launch;
+  const given = await tx
+    .update(executions)
+    .set({ generation, sessionId })
+    .where(
+      and(
+        eq(executions.id, executionId),
+        eq(executions.desiredState, "running"),
+      ),
+    )
+    .returning({ id: executions.id });
+  if (given.length === 0) return false;
+  await tx
+    .update(workerLaunches)
+    .set({ ...launch, createdAt: DB_NOW })
+    .where(eq(workerLaunches.executionId, executionId));
+  return true;
+}
+
+/**
  * The execution slots' ledger: a launch that has not given its slot back,
  * but for a warm launch no session was given, which holds a launch row and a
  * node's room, not a seat of the installation's slot limit.

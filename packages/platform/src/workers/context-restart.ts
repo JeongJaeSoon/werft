@@ -7,25 +7,28 @@ import type { WorkerBinding } from "./ports/worker-unit-of-work.ts";
 import type { RestorePlanInput } from "./restorable-runtimes.ts";
 
 /**
- * The claim's `workspace_restore` and `workspace_reuse`, where it has them. A
- * volume is reused only by a claim handed every additional repository the
- * session ever had: a restore is what leaves one out of the disk.
+ * The claim's `workspace_restore`, `workspace_stale` and `workspace_reuse`,
+ * where it has them. A volume is reused only by a claim handed every additional
+ * repository the session ever had: a restore is what leaves one out of the disk.
  */
 export function workspaceRestoreOnWire(
   binding: {
     workspaceRestore?: CheckpointRef | undefined;
+    workspaceStale?: true | undefined;
     workspaceReuse?: WorkerBinding["workspaceReuse"];
   },
   handed: ReadonlyArray<{ id: string }>,
 ): {
   workspace_restore?: CheckpointRef;
+  workspace_stale?: true;
   workspace_reuse?: BootstrapClaimResponse["workspace_reuse"];
 } {
-  const { workspaceRestore, workspaceReuse } = binding;
+  const { workspaceRestore, workspaceStale, workspaceReuse } = binding;
   return {
     ...(workspaceRestore === undefined
       ? {}
       : { workspace_restore: workspaceRestore }),
+    ...(workspaceStale === undefined ? {} : { workspace_stale: true }),
     ...(workspaceReuse === undefined ||
     !workspaceReuse.heldRepositoryIds.every((id) =>
       handed.some((repository) => repository.id === id),

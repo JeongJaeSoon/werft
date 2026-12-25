@@ -27,7 +27,7 @@ import {
   readSetting,
   WORKER_LEASE_LOST_END_REASON,
 } from "@werft-ai/platform";
-import { mint, WIRE_VALUES } from "@werft-ai/system";
+import { mint } from "@werft-ai/system";
 import {
   and,
   asc,

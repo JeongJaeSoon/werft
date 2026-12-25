@@ -983,6 +983,22 @@ describe("presentTurnEvent", () => {
     });
   });
 
+  test("a session that starts on a new workspace says its last one is gone", () => {
+    expect(
+      presentTurnEvent({
+        event: "system",
+        data: {
+          type: "system",
+          subtype: "workspace_started_over",
+          attempt_id: "att-1",
+        },
+      }),
+    ).toEqual({
+      label: { key: "session.event.kind.system" },
+      summary: [{ key: "session.event.workspaceStartedOver" }],
+    });
+  });
+
   test("a restore that went back to an earlier checkpoint says what was lost", () => {
     const fallback = {
       type: "system",

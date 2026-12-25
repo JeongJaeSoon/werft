@@ -20,6 +20,7 @@ import {
   workerLaunches,
 } from "../schema.ts";
 import {
+  assignWarm,
   giveableWarm,
   hasRestorePoint,
   holdsExecutionSlot,
@@ -27,6 +28,7 @@ import {
   launchRuntimeColumns,
   lockLaunchReservations,
   recordEvent,
+  restartsContext,
   restoreRef,
   reusableStamp,
   type WorkerSources,
@@ -52,6 +54,7 @@ export const RESERVE_FACTS = {
 
 /** What a launch for the session starts from, read under the session's lock. */
 type Launchable = Parameters<typeof restoreRef>[1] &
+  Parameters<typeof restartsContext>[0] &
   Parameters<typeof reusableStamp>[1] & {
     generation: number;
     launchedBefore: boolean;
@@ -63,7 +66,8 @@ type Launchable = Parameters<typeof restoreRef>[1] &
  * The plan of a session that may take a warm worker, which starts on an empty
  * volume of its own and not the session's: only one whose files are in a
  * checkpoint, or that never had any, and that would not go on from its own
- * volume as that is. Any condition on which session takes one goes here.
+ * volume as that is, by its stamp or by a restart, which keeps the workspace
+ * it finds. Any condition on which session takes one goes here.
  */
 async function warmPlanOf(
   tx: Database,
@@ -71,7 +75,7 @@ async function warmPlanOf(
   input: GiveWarmInput,
 ): Promise<OpenPlan | null> {
   const { plan } = session;
-  if (plan?.docker !== false) return null;
+  if (plan?.docker !== false || restartsContext(session)) return null;
   if (!session.launchedBefore) return plan;
   if (!hasRestorePoint(session)) return null;
   if (input.leaveVolume === true || session.workspaceStamp === null) {
@@ -117,6 +121,8 @@ export function reservationStore(
         checkpointCommittedAt: sessions.checkpointCommittedAt,
         checkpointPendingReason: sessions.checkpointPendingReason,
         contextResetCheckpointRevision: sessions.contextResetCheckpointRevision,
+        contextRestartRequestedAt: sessions.contextRestartRequestedAt,
+        workspaceRestoreRevision: sessions.workspaceRestoreRevision,
       })
       .from(sessions)
       .where(eq(sessions.id, input.sessionId))
@@ -329,22 +335,15 @@ export function reservationStore(
             .for("update", { of: workerLaunches, skipLocked: true });
           if (!warm) return null;
           const { executionId } = warm;
-          await tx
-            .update(executions)
-            .set({ generation, sessionId: input.sessionId })
-            .where(eq(executions.id, executionId));
-          await tx
-            .update(workerLaunches)
-            .set({
-              createdAt: DB_NOW,
-              generation,
-              planId: plan.id,
-              queueOwner: input.queue.owner,
-              queueSource: input.queue.source,
-              sessionId: input.sessionId,
-              slotReservedAt: input.now,
-            })
-            .where(eq(workerLaunches.executionId, executionId));
+          const given = await assignWarm(tx, executionId, {
+            generation,
+            planId: plan.id,
+            queueOwner: input.queue.owner,
+            queueSource: input.queue.source,
+            sessionId: input.sessionId,
+            slotReservedAt: input.now,
+          });
+          if (!given) return null;
           return {
             executionId,
             generation,

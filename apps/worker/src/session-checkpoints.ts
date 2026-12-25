@@ -343,14 +343,36 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
   /**
    * The claim's `workspace_restore` when the volume holds no workspace to
    * keep: a restarted session's checkpoint, restored without its conversation.
-   * With a workspace there, that one is kept as it is and nothing is restored.
+   * With a workspace there, that one is kept as it is and nothing is restored,
+   * unless the claim says it is stale.
    */
   async workspaceRestore(
     claim: BootstrapClaimResponse,
   ): Promise<CheckpointRef | null> {
     const kept = claim.restore === null ? claim.workspace_restore : undefined;
     if (kept === undefined) return null;
-    return (await workspaceIsGone(this.#options.workspaceRoot)) ? kept : null;
+    return claim.workspace_stale === true ||
+      (await workspaceIsGone(this.#options.workspaceRoot))
+      ? kept
+      : null;
+  }
+
+  async clearStale(
+    claim: BootstrapClaimResponse,
+    signal: AbortSignal,
+  ): Promise<boolean> {
+    if (
+      claim.workspace_stale !== true ||
+      claim.restore !== null ||
+      claim.workspace_restore !== undefined
+    ) {
+      return false;
+    }
+    await clearWorkspace(this.#options.workspaceRoot, signal);
+    this.#options.logger.warn("worker.workspace.stale_cleared", {
+      execution_generation: claim.execution_generation,
+    });
+    return true;
   }
 
   async restorePlan(

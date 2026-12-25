@@ -93,6 +93,7 @@ import {
   callerLimitedRefusal,
   carriedTurnRefusal,
 } from "./turn-caller-limit.ts";
+import { pointerWorkspace, volumeIsStale } from "./workspace-volume.ts";
 
 const RECOVERY_DECISION = "recovery_decision";
 // The terminal reason of an unknown turn a start_fresh runs again as a new turn.
@@ -876,6 +877,26 @@ async function rerunUnknownTurn(
   return next;
 }
 
+/**
+ * Whether the startups that stopped the session say its checkpoint's
+ * workspace cannot be brought back either: named again, it would stop the
+ * session the same way after each start_fresh. Not when only the conversation
+ * or the engine was refused, unless the workspace was already being brought
+ * back alone.
+ */
+function workspaceRestoreFailed(session: SessionRow): boolean {
+  const reason = session.restoreFailureReason;
+  return (
+    session.restoreFailureCount > 0 &&
+    (session.workspaceRestoreRevision !== null ||
+      !(
+        reason === INCOMPATIBLE_CHECKPOINT_REASON ||
+        reason === RUNTIME_RETIRED_REASON ||
+        (reason !== null && isUnsupportedFeaturesReason(reason))
+      ))
+  );
+}
+
 async function startFresh(
   tx: Database,
   notices: ContinuationSources["notices"],
@@ -914,6 +935,10 @@ async function startFresh(
     clearedPendingReason: session.checkpointPendingReason,
   };
   const queued = await queuedTurnCount(tx, session.id);
+  const staleRevision =
+    !workspaceRestoreFailed(session) && (await volumeIsStale(tx, session))
+      ? await pointerWorkspace(tx, session)
+      : null;
   const retired = await retireContext(tx, session, reset.turnSequence, now);
   await tx
     .update(sessions)
@@ -924,8 +949,11 @@ async function startFresh(
       status: queued > 0 ? "queued" : "idle",
       ...retired,
       // The operator's decision restores nothing, not a workspace either,
-      // and stands in for a restart still asked for.
+      // and stands in for a restart still asked for: the next worker goes on
+      // from the session's volume. One behind the workspace is written over
+      // with the pointer's.
       ...CONTEXT_RESTART_CLEARED,
+      workspaceRestoreRevision: staleRevision,
       updatedAt: now,
       workspaceReclaimedAt: null,
     })

@@ -174,6 +174,7 @@ import {
 import {
   applyContextRestart,
   holdsWorkspaceRestore,
+  restartsContext,
   restoreUnmet,
   reusableStamp,
   workspaceRestoreOf,
@@ -256,7 +257,6 @@ import { responseLanguageOf } from "./response-language.ts";
 import {
   boundedReason,
   noticeIfRefused,
-  RESTORE_FAILURES_CLEARED,
   recordRestoreLeftOut,
 } from "./restore-failures.ts";
 import { completeResume, failResume } from "./resume-control.ts";
@@ -292,6 +292,7 @@ import {
   sessionWorkspaceMcpOf,
   workspaceMcpUncarried,
 } from "./workspace-mcp-egress.ts";
+import { startSucceeded, volumeIsStale } from "./workspace-volume.ts";
 
 // finalize never reports `cancelled`: that terminal comes from an operator
 // recovery decision, not from the worker.
@@ -1354,6 +1355,7 @@ async function bindingOf(
       restore === undefined ? await restoreRef(tx, session) : restore,
     )),
     ...(await workspaceRestoreOf(tx, session)),
+    ...((await volumeIsStale(tx, session)) ? { workspaceStale: true } : {}),
     costUsd: session.costUsd,
     providerTokens: session.providerTokens,
     workspaceMcp: await sessionWorkspaceMcpOf(tx, session),
@@ -1407,6 +1409,7 @@ async function workerCannotCarry(
     | "qualifiedExtensionNames"
     | "renamedExtensionPlugins"
     | "workspaceRestore"
+    | "workspaceStale"
     | "remoteBaseRestore"
   >,
   session: SessionRow,
@@ -1862,6 +1865,15 @@ export function createPostgresWorkerUnitOfWork(
         ) {
           return { outcome: "no_session" };
         }
+        // A restart asked for since the session was given a warm worker keeps
+        // the session's own volume, which that worker does not have.
+        if (launch.warm && restartsContext(held)) {
+          await tx
+            .update(executions)
+            .set({ desiredState: "terminated" })
+            .where(eq(executions.id, launch.executionId));
+          return { outcome: "no_session" };
+        }
         // The claim is a turn boundary: the worker bound below is handed the
         // agent's settings as they are now, and is not sent away at its
         // first poll to be launched again with them. A restart asked for is
@@ -1902,6 +1914,7 @@ export function createPostgresWorkerUnitOfWork(
         const uncarried = await workerCannotCarry(tx, input, locked);
         if (uncarried !== null) return uncarried;
 
+        const stale = await volumeIsStale(tx, locked);
         // Read once: the binding hands the worker exactly the restore the
         // session holds this attempt to reporting ready from.
         const restore = await restoreRef(tx, locked);
@@ -1918,6 +1931,7 @@ export function createPostgresWorkerUnitOfWork(
             restoreAttemptId: input.attemptId,
             // Good for one claim: this worker writes to the volume from here.
             workspaceStamp: null,
+            workspaceAwayAttemptId: stale ? input.attemptId : null,
             updatedAt: input.now,
           })
           .where(and(eq(sessions.id, candidate.sessionId), launchable("bind")))
@@ -2169,10 +2183,7 @@ export function createPostgresWorkerUnitOfWork(
         // a failed startup, and the ones before it no longer count. Only an
         // answered poll says so; one refused here may be the last it sends.
         if (fenced.session.restoreAttemptId === fence.attemptId) {
-          await tx
-            .update(sessions)
-            .set(RESTORE_FAILURES_CLEARED)
-            .where(eq(sessions.id, fence.sessionId));
+          await startSucceeded(tx, fenced, now);
         }
         // Read under the session lock the fence holds, and finalize adds to
         // it under the same lock, so a turn cannot start on a stale total.
@@ -3294,10 +3305,7 @@ export function createPostgresWorkerUnitOfWork(
             input.restoredRevision !== null &&
             input.restoredRevision === restoreBaseRevision(session)
           ) {
-            await tx
-              .update(sessions)
-              .set(RESTORE_FAILURES_CLEARED)
-              .where(eq(sessions.id, session.id));
+            await startSucceeded(tx, fenced, now);
           }
           // Only a resume from `paused` waits on this report; a fresh or a
           // stopped-resume claim is already active.

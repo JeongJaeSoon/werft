@@ -161,6 +161,7 @@ export const SESSION_SKELETON = {
   workspace_reclaim_claimed_at: "keep",
   workspace_reclaimed_at: "keep",
   workspace_stamp: NULLED,
+  workspace_away_attempt_id: NULLED,
   workspace_retained_until: "keep",
   dormant_since: "keep",
   checkpoint_collection_settled_at: "keep",

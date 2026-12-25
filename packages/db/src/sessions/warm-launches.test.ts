@@ -25,6 +25,7 @@ import {
   TEST_QUEUE,
 } from "../testing/launches.ts";
 import { migrationsThrough } from "../testing/migrations-through.ts";
+import { assignWarm } from "./warm-launches.ts";
 
 let client: PGlite;
 let db: PgliteDatabase<typeof schema>;
@@ -190,6 +191,31 @@ describe("a warm launch that goes with no session given", () => {
       .from(executions)
       .where(eq(executions.desiredState, "terminated"));
     expect(asked).toEqual([{ id: warm.executionId }]);
+  });
+
+  test("asked to go after a session's reservation picked it: it is not that session's", async () => {
+    const { executionId } = await reservedWarm();
+    const sessionId = await sessionInLine();
+    const launch = {
+      generation: 1,
+      planId: null,
+      queueOwner: TEST_QUEUE.owner,
+      queueSource: TEST_QUEUE.source,
+      sessionId,
+      slotReservedAt: NOW,
+    };
+    const read = async () => ({
+      executions: await db.select().from(executions),
+      launches: await db.select().from(workerLaunches),
+    });
+    await store.retireWarm(executionId);
+    const before = await read();
+
+    expect(await assignWarm(db, executionId, launch)).toBe(false);
+    expect(await read()).toEqual(before);
+
+    const { executionId: wanted } = await reservedWarm({ warmSeats: 2 });
+    expect(await assignWarm(db, wanted, launch)).toBe(true);
   });
 
   test("leaves no row, however often one is started and retired", async () => {

@@ -21,6 +21,7 @@ import {
   stoppedForSeatHandover,
   stoppedForWorkerChange,
   unrestoredPathsOf,
+  WORKSPACE_STARTED_OVER_SUBTYPE,
 } from "../api/neutral-event.ts";
 import type { SessionStatus } from "../api/session.ts";
 import type { BudgetOwnerKind } from "../domain/budget.ts";
@@ -97,6 +98,7 @@ export type TurnEventMessageKey =
   | "session.event.workspacePathsNotRestoredUnnamed.one"
   | "session.event.workspaceStashNotRestored"
   | "session.event.workspaceBaseMissing"
+  | "session.event.workspaceStartedOver"
   | `session.event.approvalCheckpointFailed.${ApprovalCheckpointFailure}`
   | "session.event.repositoryRestoreFailed"
   | "session.event.backgroundTasksStopped"
@@ -478,6 +480,12 @@ function system(data: Record<string, unknown>): TurnEventPresentation {
     }
     if (data.subtype === "turn_drain_held") {
       return { label, summary: [message("session.event.drainHeld")] };
+    }
+    if (data.subtype === WORKSPACE_STARTED_OVER_SUBTYPE) {
+      return {
+        label,
+        summary: [message("session.event.workspaceStartedOver")],
+      };
     }
     // The release ids it carries name nothing to a reader, and are null to one
     // who is not told of the agent; the models do, and an event from before

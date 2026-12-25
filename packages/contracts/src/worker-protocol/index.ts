@@ -636,6 +636,8 @@ export const bootstrapClaimResponseSchema = workerScopeSchema.extend({
   restore: checkpointRefSchema.nullable(),
   // With `restore` null: the checkpoint of the `workspace_restore` capability.
   workspace_restore: checkpointRefSchema.optional(),
+  // Of the `workspace_stale` capability.
+  workspace_stale: z.literal(true).optional(),
   // Of the `workspace_reuse` capability, handed to one claim only.
   workspace_reuse: workspaceReuseSchema.optional(),
   // Present when the session's checkpoints up to `restore` were committed

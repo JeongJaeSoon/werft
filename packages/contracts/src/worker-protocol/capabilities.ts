@@ -160,6 +160,14 @@ export const workerCapabilitiesSchema = z
      */
     workspace_restore: z.literal(true).optional(),
     /**
+     * A claim may carry `workspace_stale`: the volume is behind the session's
+     * workspace, and the worker keeps nothing it finds there. It writes the
+     * claim's `restore` or `workspace_restore` over it, or with neither clears
+     * it and prepares a new one. A worker without the key is handed such a
+     * session only with a `restore`, which replaces the volume anyway.
+     */
+    workspace_stale: z.literal(true).optional(),
+    /**
      * A claim may carry `workspace_reuse`: the volume was sealed as what
      * `restore` brings back (`/workspace-stamp`), and the worker keeps it
      * once it has checked that itself. A worker without the key restores.

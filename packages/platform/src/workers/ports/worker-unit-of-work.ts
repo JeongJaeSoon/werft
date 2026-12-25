@@ -116,6 +116,9 @@ export type WorkerBinding = {
   // checkpoint of the new one has committed: `restore` is then null, and the
   // worker brings this one's workspace back where the volume holds none.
   workspaceRestore?: CheckpointRef;
+  // The session's volume is behind its workspace: the worker keeps nothing it
+  // finds there.
+  workspaceStale?: true;
   // The volume's seal for `restore`, handed to this claim alone.
   workspaceReuse?: {
     // Every additional repository the session ever had.
@@ -244,6 +247,10 @@ export type ClaimInput = {
   // restarted is not bound to one that did not: where the volume is gone
   // that worker would clone anew and the uncommitted files would be lost.
   workspaceRestore?: true;
+  // The worker announced `workspace_stale`. A session whose volume is behind
+  // its workspace is bound to one that did not only with a `restore` to
+  // replace it: that worker would go on from the old files.
+  workspaceStale?: true;
   // The worker announced `workspace_reuse`: it may be handed a volume's seal.
   workspaceReuse?: true;
   // The worker announced `remote_base_restore`. A session whose checkpoint
