@@ -24661,6 +24661,7 @@
               "delete_slack_secret",
               "delete_slack_app",
               "recheck_slack_app_delete",
+              "recreate_slack_app",
               "set_github_app",
               "delete_github_app",
               "mint_github_token",
@@ -35751,6 +35752,9 @@
                       "deleted"
                     ]
                   },
+                  "uncertain": {
+                    "type": "boolean"
+                  },
                   "app_id": {
                     "anyOf": [
                       {
@@ -36111,6 +36115,9 @@
                       "deleting",
                       "deleted"
                     ]
+                  },
+                  "uncertain": {
+                    "type": "boolean"
                   },
                   "app_id": {
                     "anyOf": [
@@ -36763,6 +36770,9 @@
                   "deleted"
                 ]
               },
+              "uncertain": {
+                "type": "boolean"
+              },
               "app_id": {
                 "anyOf": [
                   {
@@ -36985,6 +36995,9 @@
                   "deleted"
                 ]
               },
+              "uncertain": {
+                "type": "boolean"
+              },
               "app_id": {
                 "anyOf": [
                   {
@@ -37175,6 +37188,9 @@
                         "deleted"
                       ]
                     },
+                    "uncertain": {
+                      "type": "boolean"
+                    },
                     "app_id": {
                       "anyOf": [
                         {
@@ -37347,6 +37363,9 @@
                         "deleting",
                         "deleted"
                       ]
+                    },
+                    "uncertain": {
+                      "type": "boolean"
                     },
                     "app_id": {
                       "anyOf": [
@@ -37543,6 +37562,9 @@
                   "deleting",
                   "deleted"
                 ]
+              },
+              "uncertain": {
+                "type": "boolean"
               },
               "app_id": {
                 "anyOf": [
@@ -96454,7 +96476,7 @@
             }
           },
           "409": {
-            "description": "- `SLACK_APP_CREATING`: The Slack app (the agent's, or the workspace's link app) is still being created. `error.details.uncertain: true` means Slack's answer was lost: check api.slack.com/apps for an app made at that time, delete it, then retry with `replace_uncertain: true`.",
+            "description": "- `SLACK_APP_CREATING`: The Slack app (the agent's, or the workspace's link app) is still being created. `error.details.uncertain: true` means Slack's answer was lost: a workspace admin checks api.slack.com/apps for an app made at that time, deletes it, then retries with `replace_uncertain: true`.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -130196,7 +130218,7 @@
             }
           },
           "409": {
-            "description": "- `SLACK_NOT_INSTALLED`: The workspace has no verified Slack install for this team.\n- `SLACK_LINK_NOT_CONFIGURED`: Slack account linking cannot start: the workspace has no link app, nothing to make one with (no usable App Configuration Token) and no fallback OIDC app. `error.details.reason_code` is `config_token` or `no_console` (`store_off` does not occur: the API does not start without its master key, PLATFORM_SECRET_KEY). Ask an admin to set up Slack in App integrations.\n- `SLACK_APP_CREATING`: The Slack app (the agent's, or the workspace's link app) is still being created. `error.details.uncertain: true` means Slack's answer was lost: check api.slack.com/apps for an app made at that time, delete it, then retry with `replace_uncertain: true`.\n- `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision.",
+            "description": "- `SLACK_NOT_INSTALLED`: The workspace has no verified Slack install for this team.\n- `SLACK_LINK_NOT_CONFIGURED`: Slack account linking cannot start: the workspace has no link app, nothing to make one with (no usable App Configuration Token) and no fallback OIDC app. `error.details.reason_code` is `config_token` or `no_console` (`store_off` does not occur: the API does not start without its master key, PLATFORM_SECRET_KEY). Ask an admin to set up Slack in App integrations.\n- `SLACK_APP_CREATING`: The Slack app (the agent's, or the workspace's link app) is still being created. `error.details.uncertain: true` means Slack's answer was lost: a workspace admin checks api.slack.com/apps for an app made at that time, deletes it, then retries with `replace_uncertain: true`.\n- `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -178880,7 +178902,7 @@
           "Agents"
         ],
         "summary": "Create the agent's Slack app",
-        "description": "Creates one Slack app for the agent with the workspace's App Configuration Token (`apps.manifest.create`): the agent's name, its bot, the agent view and the bot scopes, with no event subscriptions yet. The app is recorded as `creating` before Slack is asked; its signing and client secrets are stored by the server under the app and never returned. Asking again for an agent that has its app returns the same app with `created: false`. If Slack's answer was lost the app stays `creating` and the next request answers 409 SLACK_APP_CREATING; once `uncertain`, check api.slack.com/apps, delete any app made then, and retry with `replace_uncertain: true`. `warnings` says when the config token now belongs to another Slack user than the one who made the workspace's previous app (`config_token_issuer_changed`), and, as on GET, when the active settings cannot start a session (`release_unavailable`, `repository_required`); none stops the request. The agent needs active settings. Installing it into Slack starts at `POST /v1/agents/{id}/slack/install/start`. Admins and the agent's admins from a signed-in console; API keys are refused.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
+        "description": "Creates one Slack app for the agent with the workspace's App Configuration Token (`apps.manifest.create`): the agent's name, its bot, the agent view and the bot scopes, with no event subscriptions yet. The app is recorded as `creating` before Slack is asked; its signing and client secrets are stored by the server under the app and never returned. Asking again for an agent that has its app returns the same app with `created: false`. If Slack's answer was lost the app stays `creating` and the next request answers 409 SLACK_APP_CREATING; once `uncertain` (a read says so too), a workspace admin checks api.slack.com/apps, deletes any app made then, and retries with `replace_uncertain: true`. That retry takes `workspace.manage`, and its `recreate_slack_app` receipt says how it ended. An app Slack made that could not be recorded is deleted in Slack again. `warnings` says when the config token now belongs to another Slack user than the one who made the workspace's previous app (`config_token_issuer_changed`), and, as on GET, when the active settings cannot start a session (`release_unavailable`, `repository_required`); none stops the request. The agent needs active settings. Installing it into Slack starts at `POST /v1/agents/{id}/slack/install/start`. Admins and the agent's admins from a signed-in console; API keys are refused.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
         "security": [
           {
             "cookieSession": []
@@ -179152,7 +179174,7 @@
             }
           },
           "409": {
-            "description": "- `AGENT_NOT_ACTIVE`: The agent is not published yet; publish it first.\n- `CONFIG_TOKEN_INVALID`: The workspace's Slack App Configuration Token cannot be used. `error.details.reason_code` is `not_set` (none stored), `rejected` (Slack refused it; paste another) or `needs_reentry` (Slack no longer takes the stored token, or a rotation's answer was lost; an admin pastes a new one).\n- `SLACK_APP_CREATING`: The Slack app (the agent's, or the workspace's link app) is still being created. `error.details.uncertain: true` means Slack's answer was lost: check api.slack.com/apps for an app made at that time, delete it, then retry with `replace_uncertain: true`.\n- `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. Here: the agent's app is being deleted.",
+            "description": "- `AGENT_NOT_ACTIVE`: The agent is not published yet; publish it first.\n- `CONFIG_TOKEN_INVALID`: The workspace's Slack App Configuration Token cannot be used. `error.details.reason_code` is `not_set` (none stored), `rejected` (Slack refused it; paste another) or `needs_reentry` (Slack no longer takes the stored token, or a rotation's answer was lost; an admin pastes a new one).\n- `SLACK_APP_CREATING`: The Slack app (the agent's, or the workspace's link app) is still being created. `error.details.uncertain: true` means Slack's answer was lost: a workspace admin checks api.slack.com/apps for an app made at that time, deletes it, then retries with `replace_uncertain: true`.\n- `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. Here: the agent's app is being deleted.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -179788,7 +179810,7 @@
             }
           },
           "409": {
-            "description": "- `SLACK_APP_CREATING`: The Slack app (the agent's, or the workspace's link app) is still being created. `error.details.uncertain: true` means Slack's answer was lost: check api.slack.com/apps for an app made at that time, delete it, then retry with `replace_uncertain: true`.\n- `SLACK_APP_GONE`: Slack no longer has the agent's app: asked with the App Configuration Token of the Slack user who made the app, `apps.manifest.export` answered that it does not exist (e.g. it was deleted in Slack). `error.details` names the `slack_app_id` and Slack's `app_id`. Delete the app with `DELETE /v1/workspaces/{id}/slack/apps/{app_id}` and create it again.\n- `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. Here: the agent's app is being deleted.\n- `CONFIG_TOKEN_INVALID`: The workspace's Slack App Configuration Token cannot be used. `error.details.reason_code` is `not_set` (none stored), `rejected` (Slack refused it; paste another) or `needs_reentry` (Slack no longer takes the stored token, or a rotation's answer was lost; an admin pastes a new one).",
+            "description": "- `SLACK_APP_CREATING`: The Slack app (the agent's, or the workspace's link app) is still being created. `error.details.uncertain: true` means Slack's answer was lost: a workspace admin checks api.slack.com/apps for an app made at that time, deletes it, then retries with `replace_uncertain: true`.\n- `SLACK_APP_GONE`: Slack no longer has the agent's app: asked with the App Configuration Token of the Slack user who made the app, `apps.manifest.export` answered that it does not exist (e.g. it was deleted in Slack). `error.details` names the `slack_app_id` and Slack's `app_id`. Delete the app with `DELETE /v1/workspaces/{id}/slack/apps/{app_id}` and create it again.\n- `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. Here: the agent's app is being deleted.\n- `CONFIG_TOKEN_INVALID`: The workspace's Slack App Configuration Token cannot be used. `error.details.reason_code` is `not_set` (none stored), `rejected` (Slack refused it; paste another) or `needs_reentry` (Slack no longer takes the stored token, or a rotation's answer was lost; an admin pastes a new one).",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"

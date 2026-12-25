@@ -31,6 +31,7 @@ const key = SecretKey.fromHex(randomBytes(32).toString("hex"), "TEST_KEY");
 const WORKSPACE = randomUUID();
 const AGENT = randomUUID();
 const OTHER_AGENT = randomUUID();
+const MAKING_AGENT = randomUUID();
 const TEAM = "T0CLOSE";
 
 type Seeded = {
@@ -496,6 +497,100 @@ describe("what is left to do in Slack", () => {
       ...made,
       attempt: 2,
     });
+  });
+});
+
+describe("an app made again in place of one cut short", () => {
+  const store = () => createPostgresSlackAppStore(db, key);
+  const uncertain = randomUUID();
+  const again = (newId: string) =>
+    store().beginAgentApp({
+      workspaceId: WORKSPACE,
+      agentId: MAKING_AGENT,
+      actor: null,
+      redirectUrl: "https://console.example/cb",
+      newId,
+      staleBefore: new Date(Date.now() + 60_000),
+      replaceUncertain: true,
+    });
+  const setAgent = (activeReleaseId: string | null) =>
+    rows(
+      `INSERT INTO agents (id, workspace_id, managing_team_id, name, slug, active_release_id, activation_revision)
+       VALUES ($1, $2, gen_random_uuid(), 'Translator', 'translator', $3, $4)
+       ON CONFLICT (id) DO UPDATE SET active_release_id = excluded.active_release_id,
+         activation_revision = excluded.activation_revision`,
+      [MAKING_AGENT, WORKSPACE, activeReleaseId, activeReleaseId ? 0 : -1],
+    );
+  const receipt = async () =>
+    (
+      await rows<{ result: Record<string, unknown> }>(
+        "SELECT result FROM receipts WHERE operation = 'recreate_slack_app'",
+      )
+    ).map((row) => row.result);
+
+  beforeEach(async () => {
+    await setAgent(randomUUID());
+    await rows(
+      `INSERT INTO slack_apps (id, workspace_id, kind, agent_id, state, redirect_url)
+       VALUES ($1, $2, 'agent', $3, 'creating', 'https://console.example/cb')`,
+      [uncertain, WORKSPACE, MAKING_AGENT],
+    );
+  });
+
+  const ends: [string, (id: string) => Promise<unknown>, object][] = [
+    ["Slack's answer is lost again", async () => {}, { outcome: "creating" }],
+    [
+      "Slack refuses it",
+      (id) => store().failCreate(WORKSPACE, id),
+      { outcome: "failed", app_id: null },
+    ],
+    [
+      "it is made",
+      (id) =>
+        store().finishCreate({
+          workspaceId: WORKSPACE,
+          slackAppId: id,
+          created: {
+            appId: "A0AGAIN",
+            clientId: "1.3",
+            clientSecret: randomUUID(),
+            signingSecret: randomUUID(),
+          },
+          tokenUserId: "U0MAKER",
+        }),
+      { outcome: "created", app_id: "A0AGAIN" },
+    ],
+    [
+      "it could not be recorded",
+      (id) =>
+        store().bookUnkeptApp(WORKSPACE, id, {
+          appId: "A0AGAIN",
+          maker: "U0MAKER",
+        }),
+      { outcome: "failed" },
+    ],
+  ];
+  test.each(ends)("the receipt says so when %s", async (_name, end, result) => {
+    const id = randomUUID();
+    expect((await again(id)).outcome).toBe("begun");
+    await end(id);
+    expect(await receipt()).toMatchObject([
+      {
+        slack_app_id: id,
+        replaced_slack_app_id: uncertain,
+        agent_id: MAKING_AGENT,
+        ...result,
+      },
+    ]);
+  });
+
+  test("an agent that cannot have an app keeps the uncertain one to be seen to", async () => {
+    await setAgent(null);
+    expect((await again(randomUUID())).outcome).toBe("agent_not_active");
+    expect(
+      await rows("SELECT state FROM slack_apps WHERE id = $1", [uncertain]),
+    ).toEqual([{ state: "creating" }]);
+    expect(await receipt()).toEqual([]);
   });
 });
 

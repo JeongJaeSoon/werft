@@ -145,6 +145,9 @@ export const RECEIPT_OPERATION_VALUES = [
   // An admin's try at the Slack side of a delete that stopped, and what it
   // came to.
   "recheck_slack_app_delete",
+  // An admin's making a Slack app again in place of one whose creation was
+  // cut short, and how it ended.
+  "recreate_slack_app",
   // The workspace's GitHub App registered, replaced or removed; the receipt
   // names the App id, never the key.
   "set_github_app",

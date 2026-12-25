@@ -258,6 +258,7 @@ export const RECEIPT_OPERATION_LABEL: Record<ReceiptOperation, string> = {
   set_slack_secret: "Slack 비밀값 설정",
   delete_slack_app: "Slack 앱 삭제",
   recheck_slack_app_delete: "Slack 앱 삭제 다시 확인",
+  recreate_slack_app: "Slack 앱 다시 만들기",
   delete_slack_secret: "Slack 비밀값 삭제",
 };
 

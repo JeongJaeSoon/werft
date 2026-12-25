@@ -60,7 +60,10 @@ import {
   secretSummaryKey,
   writeSecretInTx,
 } from "../secrets/index.ts";
-import { insertPrincipalReceipt } from "../sessions/index.ts";
+import {
+  insertPrincipalReceipt,
+  mergeReceiptResult,
+} from "../sessions/index.ts";
 import { notDeleted } from "../soft-delete.ts";
 import {
   bookSlackAppCleanup,
@@ -696,6 +699,10 @@ export function createPostgresSlackAppStore(
         if (refused) return { outcome: refused };
         const agent = await agentForApp(tx, workspaceId, agentId);
         if (agent === null) return { outcome: "agent_not_found" as const };
+        // Before the uncertain row is given up: nothing would take its place.
+        if (input.replaceUncertain && !agent.active) {
+          return { outcome: "agent_not_active" as const };
+        }
         const [live] = await tx
           .select()
           .from(slackApps)
@@ -724,6 +731,7 @@ export function createPostgresSlackAppStore(
           })
           .returning();
         if (!row) throw new Error("slack_apps insert returned no row");
+        if (live) await writeRecreateReceipt(tx, row, live.id, input.actor);
         return {
           outcome: "begun" as const,
           app: await recordOf(tx, row),
@@ -779,6 +787,7 @@ export function createPostgresSlackAppStore(
           })
           .returning();
         if (!row) throw new Error("slack_apps insert returned no row");
+        if (live) await writeRecreateReceipt(tx, row, live.id, input.actor);
         return {
           outcome: "begun" as const,
           app: await recordOf(tx, row),
@@ -825,6 +834,10 @@ export function createPostgresSlackAppStore(
           .where(eq(slackApps.id, row.id))
           .returning();
         if (!updated) throw new Error("slack_apps update returned no row");
+        await mergeReceiptResult(tx, row.id, {
+          outcome: "created",
+          app_id: updated.appId,
+        });
         return recordOf(tx, updated);
       });
     },
@@ -858,16 +871,22 @@ export function createPostgresSlackAppStore(
     },
 
     async failCreate(workspaceId, slackAppId) {
-      await db
-        .update(slackApps)
-        .set({ state: "failed", updatedAt: DB_NOW })
-        .where(
-          and(
-            eq(slackApps.id, slackAppId),
-            eq(slackApps.workspaceId, workspaceId.toLowerCase()),
-            eq(slackApps.state, "creating"),
-          ),
-        );
+      await db.transaction(async (tx) => {
+        const [failed] = await tx
+          .update(slackApps)
+          .set({ state: "failed", updatedAt: DB_NOW })
+          .where(
+            and(
+              eq(slackApps.id, slackAppId),
+              eq(slackApps.workspaceId, workspaceId.toLowerCase()),
+              eq(slackApps.state, "creating"),
+            ),
+          )
+          .returning({ id: slackApps.id });
+        if (failed) {
+          await mergeReceiptResult(tx, failed.id, { outcome: "failed" });
+        }
+      });
     },
 
     async find(workspaceId, slackAppId) {
@@ -1150,7 +1169,11 @@ export function createPostgresSlackAppStore(
         await writeAppReceipt(tx, row, by, {
           id: receiptId,
           operation: "delete_slack_app",
-          result: { closed, bot_token_unreadable: botTokenUnreadable },
+          result: {
+            closed,
+            bot_token_unreadable: botTokenUnreadable,
+            slack_cleanup: null,
+          },
         });
         return {
           ...tried,
@@ -1186,7 +1209,7 @@ export function createPostgresSlackAppStore(
         await writeAppReceipt(tx, row, receiptBy(input.actor), {
           id: receiptId,
           operation: "recheck_slack_app_delete",
-          result: {},
+          result: { slack_cleanup: null },
         });
         return { outcome: "begun" as const, app, tried };
       });
@@ -1207,6 +1230,7 @@ export function createPostgresSlackAppStore(
             updatedAt: DB_NOW,
           })
           .where(eq(slackApps.id, row.id));
+        await mergeReceiptResult(tx, row.id, { outcome: "failed" });
         const { tried } = await bookSlackAppCleanup(tx, key, {
           workspaceId,
           slackAppId,
@@ -1276,6 +1300,23 @@ async function madeApps(
   }));
 }
 
+/**
+ * The receipt of making an app again in place of one whose creation was cut
+ * short. Its id is the new app's, which is how the creation's end finds it:
+ * `outcome` stays `creating` when Slack's answer is lost again.
+ */
+const writeRecreateReceipt = (
+  tx: Database,
+  row: Row,
+  replacedId: string,
+  actor: SurfaceAppActor,
+) =>
+  writeAppReceipt(tx, row, receiptBy(actor), {
+    id: row.id,
+    operation: "recreate_slack_app",
+    result: { replaced_slack_app_id: replacedId, outcome: "creating" },
+  });
+
 /** The receipt of a person's act on one app; never a token or secret in it. */
 async function writeAppReceipt(
   tx: Database,
@@ -1283,7 +1324,10 @@ async function writeAppReceipt(
   by: ReceiptBy,
   receipt: {
     id: string;
-    operation: "delete_slack_app" | "recheck_slack_app_delete";
+    operation:
+      | "delete_slack_app"
+      | "recheck_slack_app_delete"
+      | "recreate_slack_app";
     result: Record<string, unknown>;
   },
 ): Promise<void> {
@@ -1306,7 +1350,6 @@ async function writeAppReceipt(
       kind: row.kind,
       agent_id: row.agentId,
       ...receipt.result,
-      slack_cleanup: null,
     },
     ...(person === null
       ? {}

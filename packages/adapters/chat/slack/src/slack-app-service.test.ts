@@ -1088,6 +1088,67 @@ describe("Slack app service", () => {
     ]);
   });
 
+  const cuts: [
+    string,
+    (it: Awaited<ReturnType<typeof setup>>) => Promise<unknown>,
+  ][] = [
+    [
+      "before Slack was asked",
+      (it) =>
+        it.apps.store.beginAgentApp({
+          workspaceId: WORKSPACE,
+          agentId: AGENT,
+          actor: null,
+          redirectUrl: `${ORIGIN}/agents/${AGENT}/slack/callback`,
+          newId: crypto.randomUUID(),
+          staleBefore: new Date(0),
+          replaceUncertain: false,
+        }),
+    ],
+    [
+      "with Slack's answer lost",
+      (it) => {
+        it.slack.state.next.create = () =>
+          Promise.reject(
+            new SlackApiError("apps.manifest.create", "timeout", false),
+          );
+        return refusal(
+          it.service.createAgentApp(user("admin"), AGENT, {
+            replace_uncertain: false,
+          }),
+        );
+      },
+    ],
+  ];
+  test.each(cuts)(
+    "a creation cut short %s reads as uncertain once it cannot still be under way, and only an admin makes it again",
+    async (_name, cut) => {
+      const it = await setup();
+      await cut(it);
+      const agentAdmin = user("member", { id: AGENT_ADMIN });
+      const read = async () => [
+        (await it.service.getAgentApp(agentAdmin, AGENT)).slack_app?.uncertain,
+        (await it.service.listMadeApps(user("admin"), WORKSPACE)).items[0]
+          ?.slack_app.uncertain,
+      ];
+      it.advance(SLACK_APP_CREATE_STALE_MS);
+      expect(await read()).toEqual([undefined, undefined]);
+      it.advance(1);
+      expect(await read()).toEqual([true, true]);
+
+      const again = (caller: Caller) =>
+        it.service.createAgentApp(caller, AGENT, { replace_uncertain: true });
+      const asked = it.creates();
+      expect((await refusal(again(agentAdmin))).code).toBe("FORBIDDEN");
+      expect(it.creates()).toBe(asked);
+      expect(await read()).toEqual([true, true]);
+      expect((await again(user("admin"))).slack_app.state).toBe("created");
+      expect(await read()).toEqual([undefined, undefined]);
+      // Not a second one from a second click.
+      expect((await again(user("admin"))).created).toBe(false);
+    },
+  );
+
   test("an app that cannot be recorded is taken out of Slack, so the next creation leaves one", async () => {
     const { service, apps, slack } = await setup();
     apps.faults.finishCreate = 3;

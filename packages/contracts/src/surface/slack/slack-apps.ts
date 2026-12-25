@@ -123,6 +123,12 @@ export const slackAppSchema = z
     kind: slackAppKindSchema,
     agent_id: agentIdSchema.nullable(),
     state: slackAppStateSchema,
+    /**
+     * True on a read of a `creating` app whose creation was cut short: Slack
+     * may or may not hold it, and a workspace admin makes it again. Left out
+     * of every other app.
+     */
+    uncertain: z.boolean().optional(),
     /** Slack's app id; null until Slack has answered the create call. */
     app_id: slackIdSchema.nullable(),
     client_id: z.string().min(1).max(64).nullable(),

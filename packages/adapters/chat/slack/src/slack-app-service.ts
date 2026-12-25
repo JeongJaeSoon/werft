@@ -96,7 +96,7 @@ const creating = (app: SurfaceAppRecord, uncertain: boolean) =>
   new SessionServiceError(
     "SLACK_APP_CREATING",
     uncertain
-      ? "An earlier creation of this agent's Slack app got no answer. Check api.slack.com/apps for it; if it is not there, ask again with replace_uncertain"
+      ? "An earlier creation of this agent's Slack app got no answer. A workspace admin deletes the app in Slack's app management page (api.slack.com/apps) if it is there, then asks again with replace_uncertain"
       : "This agent's Slack app is being created",
     undefined,
     { slack_app_id: app.id, uncertain },
@@ -253,6 +253,18 @@ export function createSlackAppService(deps: {
     const base = (await deps.eventsPublicUrl?.()) ?? null;
     return base === null ? null : slackEventsUrl(base, agentId);
   };
+
+  /** A creation begun before this died with its process, or lost its answer. */
+  const staleBefore = () =>
+    new Date(now().getTime() - SLACK_APP_CREATE_STALE_MS);
+
+  /** An app as it stands, which says a cut-short creation is one. */
+  const currentView = (record: SurfaceAppRecord): SlackApp => ({
+    ...slackAppView(record),
+    ...(record.state === "creating" && record.createdAt < staleBefore()
+      ? { uncertain: true }
+      : {}),
+  });
 
   async function agentWarnings(
     workspaceId: string,
@@ -477,7 +489,7 @@ export function createSlackAppService(deps: {
       actor,
       redirectUrl: slackAppRedirectUrl(deps.consoleOrigin, agentId),
       newId: newId(),
-      staleBefore: new Date(now().getTime() - SLACK_APP_CREATE_STALE_MS),
+      staleBefore: staleBefore(),
       replaceUncertain: request.replace_uncertain,
     });
     switch (begun.outcome) {
@@ -569,10 +581,18 @@ export function createSlackAppService(deps: {
       request: CreateSlackAppRequest,
     ): Promise<CreateSlackAppResponse> {
       await permitAgent(caller, agentId);
+      // Slack may still hold the app given up on, which only an admin can see
+      // to: making it again takes more than making it.
+      if (request.replace_uncertain) {
+        await permitWorkspace(caller, caller.ownerId);
+      }
       return create(
         caller.ownerId,
         agentId,
-        actorOf(caller, SLACK_INSTALL_ACTION),
+        actorOf(
+          caller,
+          request.replace_uncertain ? WORKSPACE_ACTION : SLACK_INSTALL_ACTION,
+        ),
         request,
       );
     },
@@ -591,7 +611,7 @@ export function createSlackAppService(deps: {
       )
         throw NOT_FOUND();
       return {
-        slack_app: record === null ? null : slackAppView(record),
+        slack_app: record === null ? null : currentView(record),
         event_url: await eventsUrlOf(agentId),
         events: record?.events ?? {
           state: "pending",
@@ -720,7 +740,7 @@ export function createSlackAppService(deps: {
       await permitWorkspace(caller, workspaceId);
       const { apps } = ready();
       const view = (made: MadeSurfaceApp[]) =>
-        made.map(({ app, agent }) => ({ slack_app: slackAppView(app), agent }));
+        made.map(({ app, agent }) => ({ slack_app: currentView(app), agent }));
       return {
         items: view(await apps.listMade(workspaceId)),
         left_in_slack: view(await apps.listLeftInSlack(workspaceId)),

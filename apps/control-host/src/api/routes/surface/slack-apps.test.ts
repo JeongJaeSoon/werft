@@ -455,6 +455,10 @@ describe("the agent Slack app API", () => {
     expect(code(outside.json).code).toBe("NOT_FOUND");
     for (const response of [
       await create(LOST_AGENT, cookieFor("member")),
+      // Making an app again is a workspace admin's, not the agent's admin's.
+      await create(AGENT, cookieFor("member", { userId: AGENT_ADMIN }), {
+        replace_uncertain: true,
+      }),
       await call("GET", appPath(AGENT), { key: true }),
       await call("POST", appPath(LOST_AGENT), { key: true, body: {} }),
       await call("POST", appPath(LOST_AGENT), {
