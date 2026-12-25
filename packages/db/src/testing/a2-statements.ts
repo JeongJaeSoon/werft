@@ -122,6 +122,17 @@ export function statementText(query: string): string {
 }
 
 /**
+ * A recorded statement as the golden holds it, a line per item and clause:
+ * two branches that change different parts of one statement then merge.
+ * Joined with a space, the lines are the statement again.
+ */
+export function statementLines(text: string): string[] {
+  return text.split(
+    /(?<=,) |(?<!\bLEFT) (?=(?:FROM|WHERE|AND|OR|LEFT|JOIN|SET|VALUES|RETURNING|ORDER BY|GROUP BY|LIMIT|SELECT|UNION|CASE|WHEN|ELSE)\b)/i,
+  );
+}
+
+/**
  * A database on `client` that writes down each statement it sends while a
  * `record` call runs. A path that throws ends its list with the error's name.
  */

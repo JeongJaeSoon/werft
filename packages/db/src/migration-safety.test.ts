@@ -1,13 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import {
-  cpSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import { getTableName, isTable } from "drizzle-orm";
 import { MIGRATIONS_FOLDER, readJournal } from "./migration-journal.ts";
 import {
@@ -18,6 +10,7 @@ import {
   SMALL_TABLES,
 } from "./migration-safety.ts";
 import * as schema from "./schema.ts";
+import { addMigration, migrationsWhere } from "./testing/migrations-through.ts";
 
 const copies: string[] = [];
 
@@ -29,28 +22,13 @@ afterEach(() => {
 
 // The packaged folder plus one migration after its newest.
 function withMigration(sql: string): string {
-  const folder = mkdtempSync(join(tmpdir(), "migrations-"));
+  const folder = migrationsWhere(() => true);
   copies.push(folder);
-  cpSync(MIGRATIONS_FOLDER, folder, { recursive: true });
-  const journalPath = join(folder, "meta/_journal.json");
-  const journal = JSON.parse(readFileSync(journalPath, "utf8")) as {
-    entries: { idx: number; when: number; tag: string }[];
-  };
-  const last = journal.entries.at(-1);
-  if (!last) throw new Error("empty journal");
-  const tag = `${String(last.idx + 1).padStart(4, "0")}_under_test`;
-  journal.entries.push({
-    ...last,
-    idx: last.idx + 1,
-    when: last.when + 1,
-    tag,
-  });
-  writeFileSync(journalPath, JSON.stringify(journal));
-  writeFileSync(join(folder, `${tag}.sql`), sql);
+  addMigration(folder, "under_test", sql);
   return folder;
 }
 
-// The file's number follows the packaged head, so it is left out.
+// The file's time is left out.
 const problemsOf = (...statements: string[]) =>
   migrationSafetyProblems(
     withMigration(statements.join("--> statement-breakpoint\n")),
@@ -63,6 +41,7 @@ const problemsOf = (...statements: string[]) =>
 const RELEASED = [
   "0203_worker_credentials_packages.sql: a new constraint on worker_credentials",
   "0240_push_intent_superseded_reason.sql: a new constraint on push_intents",
+  "0270_remove_profiles.sql: the INSERT of slack_outbox rows",
   "0270_remove_profiles.sql: a NOT NULL column without a DEFAULT fails on a non-empty agent_releases",
   "0270_remove_profiles.sql: SET NOT NULL scans agent_releases",
   "0270_remove_profiles.sql: SET NOT NULL scans agent_releases",
@@ -125,6 +104,21 @@ describe("migration safety", () => {
         `CREATE INDEX "session_event_archives_session_idx" ON "session_event_archives" ("session_id");`,
       ],
       [],
+    ],
+    [
+      "an INSERT that goes by the order of the columns is caught",
+      [
+        `INSERT INTO "teams" SELECT * FROM "teams_old";`,
+        `INSERT INTO teams VALUES ('a');`,
+        `INSERT INTO teams AS t (SELECT 1);`,
+        `DO $$ BEGIN INSERT INTO public.teams VALUES ('a'); END $$;`,
+        `INSERT INTO teams ("id") SELECT "id" FROM "teams_old";`,
+        `INSERT INTO teams ("id") VALUES ('a');`,
+        `INSERT INTO teams DEFAULT VALUES;`,
+      ],
+      Array(4).fill(
+        "under_test.sql: the INSERT of teams rows goes by the order of the columns, which can differ between databases; name them",
+      ),
     ],
     [
       "a constraint validated in the migration that adds it is caught",

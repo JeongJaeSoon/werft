@@ -93,7 +93,7 @@ domains:
       packages/db/src/surface/answer-resumes.test.ts: 318
       packages/db/src/usage/model-call-month.test.ts: 119
       packages/db/src/conversations/conversation-turn-queue.test.ts: 64
-      packages/db/scripts/restack-migration.test.ts: 62
+      packages/db/src/migration-order.integration.test.ts: 60
       packages/db/src/waits/wait-store.test.ts: 53
       packages/db/src/conversations/unasked-turns.test.ts: 47
       packages/db/src/app-role-audit.test.ts: 46
@@ -578,6 +578,7 @@ domains:
       - tests/kind-smoke.
       - tests/kind-measure.
       - tests/local-sh.
+      - tests/migration-recheck.
       - tests/pages-target.
       - tests/pages-workflow.
       - tests/prepare-xfs.

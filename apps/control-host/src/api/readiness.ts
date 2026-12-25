@@ -1,10 +1,11 @@
 import type { ReadinessCheck, ReadyDetail } from "@werft-ai/contracts";
 import {
   APPLIED_MIGRATIONS_SQL,
+  type AppliedMigration,
+  appliedMigrationsProblem,
   expectedMigrationHead,
   expectedMigrations,
   type MigrationEntry,
-  type MigrationHead,
   OPEN_LOST_CHECKPOINT_SESSIONS_SQL,
 } from "@werft-ai/db";
 import { messageOf as describe } from "@werft-ai/platform";
@@ -37,7 +38,7 @@ export interface CreateReadinessProbeOptions {
     environment: Record<string, string | undefined>,
   ) => string[];
   readonly environment?: Record<string, string | undefined>;
-  readonly expected?: { head: MigrationHead; migrations: MigrationEntry[] };
+  readonly expected?: { head: MigrationEntry; migrations: MigrationEntry[] };
   // Last-resort bound for each database step when the runner has no
   // timeouts of its own (see createProbePool in pool.ts); it abandons the
   // promise, so the runner itself must free the connection.
@@ -76,22 +77,16 @@ async function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
   }
 }
 
-// The packaged migrations must be an exact prefix of the applied ones.
+/** Every packaged migration is applied, from a history migrate would go on from. */
 function migrationDrift(
   expected: MigrationEntry[],
-  applied: { when: string; hash: string }[],
+  applied: AppliedMigration[],
 ): string | null {
-  for (let index = 0; index < expected.length; index += 1) {
-    const want = expected[index] as MigrationEntry;
-    const have = applied[index];
-    if (!have) {
-      return `database is missing migration ${want.when}`;
-    }
-    if (have.when !== String(want.when) || have.hash !== want.hash) {
-      return `migration ${index} differs (expected ${want.when}/${want.hash.slice(0, 12)}, database ${have.when}/${have.hash.slice(0, 12)})`;
-    }
-  }
-  return null;
+  const problem = appliedMigrationsProblem(expected, applied);
+  if (problem) return problem;
+  const done = new Set(applied.map(({ when }) => when));
+  const missing = expected.find(({ when }) => !done.has(when));
+  return missing ? `the database is missing migration ${missing.tag}` : null;
 }
 
 // database → schema → config, stopping at the first failure, then what a
@@ -112,14 +107,14 @@ export function createReadinessProbe(
     } catch (error) {
       return { ready: false, check: "database", reason: describe(error) };
     }
-    let applied: { when: string; hash: string }[];
+    let applied: AppliedMigration[];
     try {
       const result = await withTimeout(
         options.db.query(APPLIED_MIGRATIONS_SQL),
         timeoutMs,
       );
       applied = result.rows.map((row) => ({
-        when: String(row.when),
+        when: Number(row.when),
         hash: String(row.hash),
       }));
     } catch (error) {
@@ -129,10 +124,11 @@ export function createReadinessProbe(
     }
     // The whole chain, not only its head: a missing or rewritten earlier
     // migration leaves the head intact while the schema differs from the one
-    // this build's SQL produces. Rows after this build's last migration are
-    // fine: migrations are applied in a Job before the rollout,
-    // so the previous build must stay ready on a database that is one step
-    // ahead, and only rollback-compatible changes ship.
+    // this build's SQL produces. Rows this build does not know are fine,
+    // whatever their time among the ones made since the numbered list closed:
+    // migrations are applied in a Job before the rollout, so the previous
+    // build must stay ready on a database that is one step ahead, and only
+    // rollback-compatible changes ship.
     const drift = migrationDrift(expected.migrations, applied);
     if (drift) {
       return {
