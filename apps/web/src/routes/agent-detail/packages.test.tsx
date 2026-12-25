@@ -47,4 +47,15 @@ describe("에이전트의 패키지 레지스트리 스위치", () => {
     );
     expect(section.textContent).toContain("켜짐");
   });
+
+  test("어드민이 새 에이전트의 기본값을 켜 두었으면 켜짐이라고 보인다", async () => {
+    const signedIn = me();
+    if (signedIn.workspace)
+      signedIn.workspace.settings.new_agent_packages = true;
+    renderAt(ACCESS, {
+      ...routes(),
+      "GET /v1/auth/me": () => json(200, signedIn),
+    });
+    await screen.findByText("새 에이전트 기본: 켜짐");
+  });
 });

@@ -114,6 +114,15 @@ export const networkAccessKo = {
   "publicWebRead.confirm.packageAge":
     "패키지도 공개 웹에서 바로 받을 수 있어, 새로 나온 패키지를 거르는 나이 검사를 거치지 않을 수 있습니다.",
   "publicWebRead.confirm.submit": "켜기",
+  "newAgentPackages.description":
+    "공개 npm·RubyGems·Go·PyPI 레지스트리는 허용 주소 표와 따로, 에이전트마다 켜고 끕니다.",
+  "newAgentPackages.label": "새 에이전트가 공개 레지스트리에서 받기",
+  "newAgentPackages.note":
+    "앞으로 만드는 에이전트의 기본값입니다. 이미 있는 에이전트는 그대로이고, 에이전트의 설정에서 바꿉니다.",
+  "newAgentPackages.savedOn":
+    "앞으로 만드는 에이전트는 공개 레지스트리에서 패키지를 받습니다. 있던 에이전트는 그대로입니다.",
+  "newAgentPackages.savedOff":
+    "앞으로 만드는 에이전트는 공개 레지스트리가 꺼진 채 시작합니다. 있던 에이전트는 그대로입니다.",
   "networkAccess.createdByUnknown": "알 수 없음",
   "networkAccess.added":
     "{address}을(를) 허용했습니다. 길게는 5초 뒤 새 연결부터 열립니다.",
@@ -460,6 +469,15 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
   "publicWebRead.confirm.packageAge":
     "Packages can also be fetched straight from the public web, so they may skip the age check that holds back newly published packages.",
   "publicWebRead.confirm.submit": "Turn on",
+  "newAgentPackages.description":
+    "The public npm, RubyGems, Go and PyPI registries are turned on and off per agent, apart from the table of allowed addresses.",
+  "newAgentPackages.label": "New agents fetch from public registries",
+  "newAgentPackages.note":
+    "The default for agents made from now on. Existing agents stay as they are; change them in each agent's settings.",
+  "newAgentPackages.savedOn":
+    "Agents made from now on fetch packages from the public registries. Existing agents stay as they are.",
+  "newAgentPackages.savedOff":
+    "Agents made from now on start with the public registries off. Existing agents stay as they are.",
   "networkAccess.createdByUnknown": "Unknown",
   "networkAccess.added":
     "Allowed {address}. New connections open within 5 seconds.",
@@ -811,6 +829,15 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
   "publicWebRead.confirm.packageAge":
     "パッケージも公開 Web から直接取得できるため、公開されたばかりのパッケージを除く公開経過時間の確認を通らないことがあります。",
   "publicWebRead.confirm.submit": "オンにする",
+  "newAgentPackages.description":
+    "公開の npm・RubyGems・Go・PyPI レジストリは、許可アドレスの表とは別に、エージェントごとにオン・オフします。",
+  "newAgentPackages.label": "新しいエージェントが公開レジストリから取得",
+  "newAgentPackages.note":
+    "これから作るエージェントの既定値です。既存のエージェントは変わらず、各エージェントの設定で変更します。",
+  "newAgentPackages.savedOn":
+    "これから作るエージェントは公開レジストリからパッケージを取得します。既存のエージェントは変わりません。",
+  "newAgentPackages.savedOff":
+    "これから作るエージェントは公開レジストリがオフの状態で始まります。既存のエージェントは変わりません。",
   "networkAccess.createdByUnknown": "不明",
   "networkAccess.added":
     "{address} を許可しました。長くても5秒後の新しい接続から開きます。",

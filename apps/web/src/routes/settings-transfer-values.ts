@@ -22,6 +22,7 @@ export type PlanLine = PlanAdd | PlanKeep | PlanLeave;
 const SWITCHES = {
   web_search: "workspace.webSearch",
   public_web_read: "publicWebRead.title",
+  new_agent_packages: "newAgentPackages.label",
   web_fetch_preflight: "workspace.webFetchLabel",
   personal_mcp_review_all: "workspace.personalReviewLabel",
   channel_search: "workspace.channelSearchLabel",
