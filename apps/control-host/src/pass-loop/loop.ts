@@ -114,6 +114,20 @@ export const PASS_SKIPPED_EXIT = 75;
  */
 export const PASS_DEGRADED_EXIT = 76;
 
+/**
+ * A pass that did nothing, as the API has not yet carried out the recorded
+ * deletions on this database: one restored from a backup still has what was
+ * deleted since. Neither a success nor a failure, and no restart ends it, so
+ * the loop asks again soon and `--alive` keeps passing.
+ */
+export const PASS_WAITING_EXIT = 77;
+const WAITING_RETRY_MS = 1_000;
+const WAITING_LOG_EVERY_MS = 60_000;
+
+/** Why such a pass did nothing, as its log, its health and `--once` say it. */
+export const WAITING_REASON =
+  "waiting for the api to carry out the recorded deletions on this database; its log says how far it is";
+
 export type PassLoopEnvironment = Readonly<Record<string, string | undefined>>;
 
 export function passLoopConfigFromEnv(
@@ -147,6 +161,8 @@ export type PassStatus = {
   // A pass that completed but reported a session it could not help. It
   // keeps the loop fresh like a success; lastSuccessAt stays clean passes only.
   lastDegradedAt: string | null;
+  // Set while the passes do nothing but wait (PASS_WAITING_EXIT).
+  waiting: { since: string; lastAt: string } | null;
   lastPassDurationMs: number | null;
   consecutiveFailures: number;
   // Set while a pass runs: past it, the pass is stuck until the kill lands.
@@ -162,6 +178,7 @@ export type PassLoopLogger = {
 type PassOutcome =
   | { outcome: "succeeded"; more: boolean }
   | { outcome: "skipped" }
+  | { outcome: "waiting" }
   | { outcome: "degraded"; more: boolean }
   | { outcome: "failed"; reason: string };
 
@@ -201,6 +218,7 @@ export async function runPassLoop(input: {
     lastFailureReason: null,
     lastSkippedAt: null,
     lastDegradedAt: null,
+    waiting: null,
     lastPassDurationMs: null,
     consecutiveFailures: 0,
     passDeadlineAt: null,
@@ -210,6 +228,7 @@ export async function runPassLoop(input: {
   // Whether a wake, not the interval, started the pass: a pass that finds
   // work without one is a wake that never came.
   let woken = false;
+  let waitingLogDue = 0;
   try {
     while (!signal?.aborted) {
       status.passDeadlineAt = new Date(
@@ -239,8 +258,24 @@ export async function runPassLoop(input: {
       // A pass cut short by shutdown is neither a success nor a failure.
       if (signal?.aborted) break;
       status.passDeadlineAt = null;
-      status.passes += 1;
       status.lastPassDurationMs = durationMs;
+      if (result.outcome === "waiting") {
+        const lastAt = now().toISOString();
+        status.waiting = { since: status.waiting?.since ?? lastAt, lastAt };
+        status.consecutiveFailures = 0;
+        if (Date.parse(lastAt) >= waitingLogDue) {
+          waitingLogDue = Date.parse(lastAt) + WAITING_LOG_EVERY_MS;
+          logger.warn(`${name} is ${WAITING_REASON}`, {
+            since: status.waiting.since,
+          });
+        }
+        await writeStatus(config.statusFile, status, logger);
+        await sleep(Math.min(config.intervalMs, WAITING_RETRY_MS), signal);
+        continue;
+      }
+      status.waiting = null;
+      waitingLogDue = 0;
+      status.passes += 1;
       // Said only by a pass that left work for the next one.
       const more =
         (result.outcome === "succeeded" || result.outcome === "degraded") &&
@@ -441,6 +476,7 @@ async function runPass(
       const more = (event.message as { more?: unknown } | null)?.more === true;
       if (code === 0) return { outcome: "succeeded", more };
       if (code === PASS_SKIPPED_EXIT) return { outcome: "skipped" };
+      if (code === PASS_WAITING_EXIT) return { outcome: "waiting" };
       if (code === PASS_DEGRADED_EXIT) return { outcome: "degraded", more };
       // `servePasses` exits on any other outcome rather than answering; a
       // child that answers one anyway does not get the next pass.
@@ -468,11 +504,7 @@ async function runPass(
     }
     // A serving child answers every pass it completes; one that exits with
     // a completed pass's code instead may have ended before it ran this one.
-    if (
-      passChild.serving &&
-      event === "exited" &&
-      (code === 0 || code === PASS_SKIPPED_EXIT || code === PASS_DEGRADED_EXIT)
-    ) {
+    if (passChild.serving && event === "exited" && REUSABLE_EXITS.has(code)) {
       return {
         outcome: "failed",
         reason: `pass process exited with code ${code} without answering`,
@@ -481,6 +513,7 @@ async function runPass(
     // An exit code says nothing of work left; the interval runs the next.
     if (code === 0) return { outcome: "succeeded", more: false };
     if (code === PASS_SKIPPED_EXIT) return { outcome: "skipped" };
+    if (code === PASS_WAITING_EXIT) return { outcome: "waiting" };
     if (code === PASS_DEGRADED_EXIT)
       return { outcome: "degraded", more: false };
     return { outcome: "failed", reason: `pass exited with code ${code}` };
@@ -493,6 +526,14 @@ async function runPass(
 }
 
 const PASS_REQUEST = { pass: true } as const;
+
+/** What a child answers and stays for the next pass after; any other ends it. */
+const REUSABLE_EXITS: ReadonlySet<number> = new Set([
+  0,
+  PASS_SKIPPED_EXIT,
+  PASS_DEGRADED_EXIT,
+  PASS_WAITING_EXIT,
+]);
 
 function answerCode(message: unknown): number | undefined {
   if (typeof message !== "object" || message === null) return undefined;
@@ -563,9 +604,7 @@ export function servePasses(
     }
     current = undefined;
     const { code } = answer;
-    const reusable =
-      code === 0 || code === PASS_SKIPPED_EXIT || code === PASS_DEGRADED_EXIT;
-    if (stopping || !reusable) process.exit(code);
+    if (stopping || !REUSABLE_EXITS.has(code)) process.exit(code);
     send(answer);
   });
   // The loop is gone; nothing will ask for another pass.
