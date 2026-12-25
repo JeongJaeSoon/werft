@@ -264,12 +264,14 @@ const ended = async (job: string, inMs: number) => {
 const state = async () => (await told()).worker_isolation_check?.state;
 
 test("the Pod of an earlier check, left behind, passes no later upgrade", async () => {
-  await due("--job", JOB);
+  await due("--job", JOB, "--job", `${JOB}-vm`);
   await Bun.sleep(5);
   await ended(JOB, 0);
+  await ended(`${JOB}-vm`, 0);
   await run(async () => (await state()) === "passed");
 
-  // The same version again, its own check not made yet.
+  // The same version with one check less, not made yet: what is left of it
+  // was stored only with the other's, so the table would take it for new.
   await Bun.sleep(5);
   await due("--job", JOB);
   await look();
