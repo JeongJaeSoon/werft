@@ -127,6 +127,62 @@ describe("a row that threw", () => {
     expect(names(await claim())).toEqual(["second"]);
   });
 
+  test.each([
+    ["progress", { kind: "progress", progressKey: "progress:1" }],
+    ["reaction", { kind: "reaction" }],
+  ] as const)("holds no row of its thread when it is a %s", async (_, more) => {
+    await enqueue("first", more);
+    await threw("first");
+    await enqueue("second");
+    expect(names(await claim())).toEqual(["second"]);
+  });
+
+  test("holds no row of another agent's app in the same thread", async () => {
+    const [agentId, installationId] = [
+      crypto.randomUUID(),
+      crypto.randomUUID(),
+    ];
+    await client.query(
+      "INSERT INTO slack_installations (id, workspace_id, app_id, team_id) VALUES ($1, $2, 'A0OTHER', 'T0INSTALL')",
+      [installationId, WORKSPACE],
+    );
+    await client.query(
+      withAdminTeam(
+        "INSERT INTO agents (id, workspace_id, slug, name, managing_team_id) VALUES ($1, $2, 'refunds', 'Refunds Agent', $3)",
+      ),
+      [agentId, WORKSPACE, crypto.randomUUID()],
+    );
+    await enqueue("first");
+    await threw("first");
+    await enqueue("same app");
+    await enqueue("other app", {
+      agentId,
+      appId: crypto.randomUUID(),
+      installationId,
+    });
+    expect(names(await claim())).toEqual(["other app"]);
+  });
+
+  test("holds no earlier row of its thread", async () => {
+    await enqueue("first");
+    await enqueue("second");
+    const [first, second] = await claim();
+    if (first === undefined || second === undefined) {
+      throw new Error("not claimed");
+    }
+    await outbox().settle(first, {
+      status: "pending",
+      errorCode: "transient",
+      retryInMs: 0,
+    });
+    await outbox().settle(second, {
+      status: "pending",
+      errorCode: SURFACE_ROW_ERROR_CODE,
+      retryInMs: 30_000,
+    });
+    expect(names(await claim())).toEqual(["first"]);
+  });
+
   test("given up, holds nothing back", async () => {
     await enqueue("first");
     await threw("first");
