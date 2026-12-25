@@ -130,6 +130,7 @@ import {
   executions,
   idempotencyKeys,
   receipts,
+  routines,
   sessionEventArchives,
   sessions,
   turns,
@@ -1884,14 +1885,24 @@ export function createPostgresSessionReader(
       if (!isUuid(ownerId)) return { agentIds, releaseIds };
       const unusable = not(agentNamedInSession(db, ownerId, viewer, agents.id));
       const named = refs.agentIds.filter(isUuid).map((id) => id.toLowerCase());
-      if (named.length > 0) {
+      const ofRoutine =
+        refs.routineId !== undefined && isUuid(refs.routineId)
+          ? inArray(
+              agents.id,
+              db
+                .select({ id: routines.agentId })
+                .from(routines)
+                .where(eq(routines.id, refs.routineId)),
+            )
+          : undefined;
+      if (named.length > 0 || ofRoutine !== undefined) {
         for (const row of await db
           .select({ id: agents.id })
           .from(agents)
           .where(
             and(
               eq(agents.workspaceId, ownerId),
-              inArray(agents.id, named),
+              or(inArray(agents.id, named), ofRoutine),
               unusable,
             ),
           )) {

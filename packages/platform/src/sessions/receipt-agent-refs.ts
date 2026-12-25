@@ -46,7 +46,18 @@ export type AgentRefs = {
    * the release's) own. A reader who may not use it gets 404.
    */
   target?: "agent" | "agent_release";
+  /** `result` fields naming something of that agent's; null where the agent is hidden. */
+  names?: readonly string[];
 };
+
+/** The routine a receipt is aimed at, which is there for who is told of its agent. */
+export function targetRoutineOf({
+  target_ref: target,
+}: ReceiptRead): string | null {
+  return "resource" in target && target.resource.kind === "routine"
+    ? target.resource.id
+    : null;
+}
 
 const ON_AGENT = { target: "agent" } as const;
 // What the GitHub gate writes on a session: the agent and the release it ran.
@@ -91,10 +102,13 @@ export const RECEIPT_AGENT_REFS: Partial<Record<ReceiptOperation, AgentRefs>> =
     set_agent_pull_request_settings: { ...ON_AGENT, agents: ["agent_id"] },
     // The target is the workspace; the agent is named in the result.
     set_agent_api_connection: { agents: ["agent_id"] },
-    create_api_connection: { agents: ["agent_id"] },
+    create_api_connection: { agents: ["agent_id"], names: ["name"] },
     // Receipts of earlier releases name the agent under `subject`.
-    set_api_connection_key: { agents: ["agent_id", "subject.agent_id"] },
-    delete_api_connection: { agents: ["agent_id"] },
+    set_api_connection_key: {
+      agents: ["agent_id", "subject.agent_id"],
+      names: ["name"],
+    },
+    delete_api_connection: { agents: ["agent_id"], names: ["name"] },
     set_slack_allowed_bots: { target: "agent", agents: ["agent_id"] },
     // The conversation call's agent, null for a session's call.
     resolve_unknown_budget: { agents: ["agent_id"] },
@@ -114,8 +128,8 @@ export const RECEIPT_AGENT_REFS: Partial<Record<ReceiptOperation, AgentRefs>> =
     request_egress_destination: { agents: ["agent_id"] },
     decide_egress_request: { agents: ["agent_ids"] },
     // A key made for an agent, or revoked.
-    create_api_key: { agents: ["agent_id"] },
-    revoke_api_key: { agents: ["agent_id"] },
+    create_api_key: { agents: ["agent_id"], names: ["name"] },
+    revoke_api_key: { agents: ["agent_id"], names: ["name"] },
     // Settings of one agent or of the workspace; the target says which.
     set_agent_engine_settings: { target: "agent", agents: ["target_id"] },
     set_agent_memory_access: { target: "agent" },
@@ -324,6 +338,9 @@ function maskResult(receipt: ReceiptRead, hidden: Hidden): ReceiptRead {
         );
       } else if (hides(value)) {
         setAt(result, field, null);
+        for (const name of row.names ?? []) {
+          if (name in result) result[name] = null;
+        }
       }
     }
   }

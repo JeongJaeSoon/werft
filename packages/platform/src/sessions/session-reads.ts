@@ -66,6 +66,7 @@ import {
   agentRefsRowOf,
   maskAgentRefs,
   settingsAgentOf,
+  targetRoutineOf,
   targetsHidden,
 } from "./receipt-agent-refs.ts";
 import { renameAccess } from "./session-rename-access.ts";
@@ -389,6 +390,7 @@ export function sessionReads(
       agentIds: readonly string[];
       releaseIds: readonly string[];
       sessionId?: string | null;
+      routineId?: string;
     },
   ) {
     const { viewer } = await viewerFor(authorization, actor);
@@ -738,6 +740,14 @@ export function sessionReads(
         throw NOT_FOUND();
       };
       if (receipt !== null) {
+        // Asked apart from the ids below: the receipt's actor may be another
+        // agent, whose being hidden does not hide the routine.
+        const routineId = targetRoutineOf(receipt);
+        if (routineId !== null) {
+          const of = { agentIds: [], releaseIds: [], routineId };
+          const { agentIds } = await hiddenAgentRefs(actor, of);
+          if (agentIds.size > 0) return notThere();
+        }
         const refs = agentRefsOf(receipt);
         const sessionId =
           "session_id" in receipt.target_ref
