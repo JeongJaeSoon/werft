@@ -561,6 +561,20 @@ test("a check that could not tell, and one of another version, make no pass", as
   }
 });
 
+test("without the checks an upgrade named, nothing is stored", async () => {
+  const { checks, pod, rows, verdict } = upgrades();
+  await checks.record({
+    details: {},
+    fingerprint: "v2",
+    kind: "worker",
+    reasonCodes: ["probe_unreadable"],
+    verdict: "unproven",
+  });
+  pod("check", "isolated");
+  await verdict();
+  expect(rows).toHaveLength(1);
+});
+
 test("results read while another upgrade begins are not stored over it", async () => {
   const { checks, due, pod, rows, verdict } = upgrades();
   await due("check");

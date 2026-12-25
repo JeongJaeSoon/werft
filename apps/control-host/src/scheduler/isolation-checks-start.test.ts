@@ -141,8 +141,8 @@ const passed = (fingerprint = dockerFingerprintOf(config)) =>
 /** Moves the database's clock alone; what is stored keeps its own time. */
 const databaseClock = (ahead: string) =>
   pg.exec(`
-    CREATE SCHEMA clock;
-    CREATE FUNCTION clock.clock_timestamp() RETURNS timestamptz VOLATILE LANGUAGE sql
+    CREATE SCHEMA IF NOT EXISTS clock;
+    CREATE OR REPLACE FUNCTION clock.clock_timestamp() RETURNS timestamptz VOLATILE LANGUAGE sql
       AS $$ SELECT pg_catalog.clock_timestamp() + interval '${ahead}' $$;
     SET search_path = clock, pg_catalog, public;
   `);
@@ -180,6 +180,16 @@ test("a result is a day old, and a pass a week old, by the database's clock", as
   });
   await run(async () => (await rows()).length === 2);
   expect(cluster.dockerChecks).toBe(1);
+});
+
+test("this version checks Docker once a day, across starts", async () => {
+  await run(async () => (await rows()).length === 1);
+  await databaseClock("23 hours");
+  await look();
+  expect(cluster.dockerChecks).toBe(1);
+  await databaseClock("24 hours");
+  await run(async () => (await rows()).length === 2);
+  expect(cluster.dockerChecks).toBe(2);
 });
 
 test("a session's new Pod under a doomed one's name stays, and no node name or address leaves the database", async () => {
