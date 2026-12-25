@@ -404,6 +404,8 @@ helm -n werft history werft
 helm -n werft rollback werft <revision> --wait --timeout 10m
 ```
 
+For `<revision>`, use the last revision in `helm history` whose `APP VERSION` is the version you are going back to (for example `v0.6.18`) and whose `STATUS` is `superseded`. Do not pick the revision just before the current one. Upgrading by the steps above replaces the egress proxy, the control plane, and the workers in turn and leaves three revisions of the new version. In the one just before the current one the control plane is already the new version, so going back to it does not roll it back. Run `upgrade-check.ts` from step `3` with this revision's values too.
+
 Rollback does not run migrate hooks and leaves the database on the newer schema. Roll back only after verifying the rollback floor in [Pre-upgrade gates](/run-server/self-hosting/upgrade-compose#실행-전-게이트) and running manual `upgrade-check.ts` from step `3`. Once an agent has read another channel, in a conversation or a look-around, do not roll back to a version older than `v0.6.18`. Prefer rolling forward.
 
 ## Delete old worker images [#옛-worker-이미지-지우기]

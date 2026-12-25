@@ -34,10 +34,98 @@ Across a host reboot, containers with `restart: unless-stopped` start automatica
 
 Right after install, 1 hour later, and before end of day, check `status`, logs, disk and inode headroom (act before dropping below 20%), automated backups and [GC dry-run](/run-server/self-hosting/backup-and-restore), [key revocation contacts](/run-server/self-hosting/users-and-keys), [session rules](/run-server/self-hosting/reference/configuration#웹에서-정하는-실행-한도) (default session cost 25 USD), and [Datadog monitoring](/run-server/self-hosting/observability#3-datadog-agent-감시-구성).
 
-3. **Full removal (`reset`)**: `reset` is not a stop command—it deletes this project's containers, DB, LocalStack, workers, workspace volumes, sessions, checkpoints, and API keys. Run it only after confirming a [backup](/run-server/self-hosting/backup-and-restore) and a separate restore drill.
+3. **Remove the installation (`reset`)**: `reset` is not a stop command. It deletes this installation's containers, networks, and volumes. The sessions, conversations, and API keys in the DB, the workspaces, and the objects in LocalStack go with them, and this cannot be undone. Run it only after confirming a [backup](/run-server/self-hosting/backup-and-restore) and a separate restore drill.
+
+**`reset` does not delete the objects in an S3 bucket, the secret settings file, or the backups.** On an installation that uses S3, conversation transcripts, checkpoints, and outputs stay in the bucket. To delete them too, make the [list of what to delete](#after-reset) before you run `reset`.
 
 ```bash
 scripts/test-ops.sh reset --yes
+```
+
+#### Delete what `reset` leaves behind [#after-reset]
+
+| What remains | What it holds | How to delete it |
+| --- | --- | --- |
+| `sessions/` and `session-archive/` in the S3 bucket | Conversation transcripts, checkpoints, outputs, and archived session events | Steps 1–3 below |
+| `workspaces/` in the S3 bucket | Uploaded skills and extension bundles | Steps 1–3 below |
+| `deletions/` in the S3 bucket | Records of deletions. They hold only ids, version numbers, and times, no content | Delete them after you have deleted every backup. Without these records, restoring a backup can bring back content that was already deleted |
+| The secret settings file `/etc/werft/test-ops.env` | DB passwords, `PLATFORM_SECRET_KEY`, and the S3 key | Step 4 below. The S3 key stays valid after the file is gone, so revoke it in AWS as well |
+| The settings document `/etc/werft/settings.json` | The connection and repository settings first imported | Step 4 below |
+| The backups `/var/lib/werft/test-ops/backups/` | Copies of the whole DB and of the objects | Step 4 below. Delete copies you moved elsewhere where they are |
+| The rest of `/var/lib/werft/test-ops/` | Records of deployments, upgrades, and restore drills | Delete it if you do not need it. The `reset-<timestamp>.json` used to deploy again is also here |
+| Pulled images | The Werft programs | Check that no other installation uses them, then delete them with `docker image rm` |
+
+**The commands below cannot be undone.** The objects listed in step 2 are gone with all their earlier versions. Decide first whether to keep a backup to restore from. Steps 1–3 need the `aws` CLI, `jq`, and AWS credentials that may list this bucket's versions, release legal holds, and delete versions. Run steps 1–3 one after another in the same shell. If you changed `TEST_OPS_PROJECT`, `TEST_OPS_ENV_FILE`, or `TEST_OPS_STATE_DIR`, change the names and paths in the commands to match.
+
+1. **Before you run `reset`**, list what to delete from this installation's sessions and workspaces. Object names do not carry the installation's name, only the ids of sessions and workspaces. Once `reset` has deleted the DB, this list can no longer be made. If new sessions were started after you made the list, make it again.
+
+```bash
+REMOVE_DIR="$HOME/werft-remove"
+install -d -m 700 "$REMOVE_DIR"
+POSTGRES_CONTAINER="$(docker ps -q --filter label=com.docker.compose.project=werft-test-ops --filter label=com.docker.compose.service=postgres)"
+docker exec -i "$POSTGRES_CONTAINER" sh -c \
+  'psql -X -q -At -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
+  >"$REMOVE_DIR/prefixes" <<'SQL'
+SELECT 'sessions/' || id || '/' FROM sessions
+UNION ALL SELECT 'session-archive/' || id || '/' FROM sessions
+UNION ALL SELECT 'workspaces/' || id || '/bundles/' FROM workspaces;
+SQL
+wc -l "$REMOVE_DIR/prefixes"
+```
+
+2. After `reset` has finished, write down the object versions in those places. This step deletes nothing. In the last output, check that the places and the counts are this installation's. If you see `failed:`, the list is incomplete: fix the cause and run this step again.
+
+```bash
+export AWS_REGION='<region>' AWS_PAGER=
+BUCKET='<bucket>'
+set -o pipefail
+: >"$REMOVE_DIR/targets"
+while IFS= read -r prefix; do
+  case "$prefix" in
+    sessions/* | session-archive/* | workspaces/* | deletions/*) ;;
+    *) echo "skipped: $prefix" >&2; continue ;;
+  esac
+  aws s3api list-object-versions --bucket "$BUCKET" --prefix "$prefix" --output json |
+    jq -c '((.Versions // [])[] | {key: .Key, version: .VersionId, marker: false}),
+      ((.DeleteMarkers // [])[] | {key: .Key, version: .VersionId, marker: true})' \
+      >>"$REMOVE_DIR/targets" || { echo "failed: $prefix" >&2; break; }
+done <"$REMOVE_DIR/prefixes"
+jq -r '.key | split("/") | .[0:2] | join("/")' "$REMOVE_DIR/targets" | sort | uniq -c
+```
+
+3. Delete only the versions written down, one at a time. Checkpoints carry a legal hold, which is released first. When it is done, run step 2 again and check that nothing is listed.
+
+```bash
+while IFS= read -r target; do
+  key="$(jq -r .key <<<"$target")"
+  version="$(jq -r .version <<<"$target")"
+  if [ "$(jq -r .marker <<<"$target")" = false ]; then
+    aws s3api put-object-legal-hold --bucket "$BUCKET" --key "$key" \
+      --version-id "$version" --legal-hold Status=OFF ||
+      echo "failed: hold on $key $version" >&2
+  fi
+  aws s3api delete-object --bucket "$BUCKET" --key "$key" --version-id "$version" ||
+    echo "failed: delete $key $version" >&2
+done <"$REMOVE_DIR/targets"
+```
+
+4. Delete the secret settings file, the settings document, and the backups. First check that no other installation uses the same files or folder. Without the `PLATFORM_SECRET_KEY` in the secret settings file, the connection keys and App secrets in a backup cannot be opened, so if you keep a backup, keep this value separately too.
+
+```bash
+rm -i /etc/werft/test-ops.env /etc/werft/settings.json
+rm -rI /var/lib/werft/test-ops/backups
+```
+
+**If you already ran `reset` without a list**, what to do depends on who uses the bucket.
+
+- **Only this installation used the bucket**: Use the list below instead of step 1, then run steps 2 and 3. It deletes every object in the four places. Leave out `deletions/` if you keep a backup. Once the bucket is empty, you can delete the bucket too.
+- **Another Werft installation shares the bucket**: Do not use the list below. It would delete the other installation's conversations as well. If you have a backup, the folder names under its `objects/` are the places as of that backup. For sessions made after it, check the ids one by one before you delete.
+- **Something other than Werft shares the bucket**: Use the list below only after checking that the other side does not use places with the same names.
+
+```bash
+REMOVE_DIR="$HOME/werft-remove"
+install -d -m 700 "$REMOVE_DIR"
+printf '%s\n' sessions/ session-archive/ workspaces/ deletions/ >"$REMOVE_DIR/prefixes"
 ```
 
 ### 2. Stop and remove Kubernetes [#2-kubernetes-중지와-제거]
