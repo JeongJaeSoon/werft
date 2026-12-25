@@ -30,9 +30,14 @@ export type UnconfirmedWorkKind = (typeof UNCONFIRMED_WORK_KIND_VALUES)[number];
 
 /**
  * Whom a session's end is told: who asked for the work, or the agent's admins
- * when it was the agent's own or who asked is no longer a member.
+ * when it was the agent's own or who asked is no longer a member. An agent
+ * with no admin has the workspace's told, in the console alone.
  */
-export const ENDING_ASKED_AS_VALUES = ["requester", "agent_admin"] as const;
+export const ENDING_ASKED_AS_VALUES = [
+  "requester",
+  "agent_admin",
+  "workspace_admin",
+] as const;
 export type EndingAskedAs = (typeof ENDING_ASKED_AS_VALUES)[number];
 
 type EndingNotice = {
@@ -40,7 +45,8 @@ type EndingNotice = {
   agentName: string;
   /** Null when its reader cannot see the session now; its title may be none. */
   session: { title: string | null } | null;
-  sessionId: string;
+  /** Null for an admin who cannot see the session; no text of theirs has it. */
+  sessionId: string | null;
   /** When it was ended, as its reader is shown a time. */
   endedAt: string;
   kinds: readonly UnconfirmedWorkKind[];
@@ -56,8 +62,8 @@ export const CHECK_ON_GITHUB: Record<UserLocale, string> = {
 const COPY: Record<
   UserLocale,
   {
-    closed: Record<EndingAskedAs, string>;
-    closedUnnamed: Record<EndingAskedAs, string>;
+    closed: Record<"requester" | "admin", string>;
+    closedUnnamed: Record<"requester" | "admin", string>;
     unconfirmed: string;
     hidden: string;
     adminHidden: string;
@@ -69,11 +75,11 @@ const COPY: Record<
   ko: {
     closed: {
       requester: "맡기신 세션이 닫혔어요: {title}",
-      agent_admin: "{agent}의 세션이 닫혔어요: {title}",
+      admin: "{agent}의 세션이 닫혔어요: {title}",
     },
     closedUnnamed: {
       requester: "맡기신 세션 하나가 닫혔어요.",
-      agent_admin: "{agent}의 세션 하나가 닫혔어요.",
+      admin: "{agent}의 세션 하나가 닫혔어요.",
     },
     unconfirmed:
       "하던 일이 밖에 이미 반영됐을 수 있어요. 끝났는지는 확인하지 못했어요.",
@@ -92,11 +98,11 @@ const COPY: Record<
   en: {
     closed: {
       requester: "A session you asked for was closed: {title}",
-      agent_admin: "A session of {agent} was closed: {title}",
+      admin: "A session of {agent} was closed: {title}",
     },
     closedUnnamed: {
       requester: "A session you asked for was closed.",
-      agent_admin: "A session of {agent} was closed.",
+      admin: "A session of {agent} was closed.",
     },
     unconfirmed:
       "The work in progress may already have taken effect outside. I could not confirm whether it finished.",
@@ -115,11 +121,11 @@ const COPY: Record<
   ja: {
     closed: {
       requester: "依頼されたセッションが閉じられました: {title}",
-      agent_admin: "{agent} のセッションが閉じられました: {title}",
+      admin: "{agent} のセッションが閉じられました: {title}",
     },
     closedUnnamed: {
       requester: "依頼されたセッションが1件閉じられました。",
-      agent_admin: "{agent} のセッションが1件閉じられました。",
+      admin: "{agent} のセッションが1件閉じられました。",
     },
     unconfirmed:
       "進行中の作業がすでに外部に反映されている可能性があります。終わったかどうかは確認できませんでした。",
@@ -141,32 +147,34 @@ const COPY: Record<
  * What the person whose work a closed session was doing is told, the same in
  * Slack and in the console's inbox. Someone who cannot see the session now
  * gets neither its title nor the work, only its id to have it checked; an
- * admin of its agent gets the time and the kinds of work, and not the id.
+ * admin told in their place gets the time and the kinds of work, and not the
+ * id.
  */
 export function endingNoticeText(
   locale: UserLocale,
   { as, agentName, session, sessionId, endedAt, kinds }: EndingNotice,
 ): string {
   const copy = COPY[locale];
+  const to = as === "requester" ? "requester" : "admin";
   const said = (line: string) =>
     line
       .replace("{agent}", () => agentName)
       .replace("{title}", () => session?.title ?? "")
-      .replace("{id}", () => sessionId);
-  if (session === null && as === "agent_admin") {
+      .replace("{id}", () => sessionId ?? "");
+  if (session === null && to === "admin") {
     const named = UNCONFIRMED_WORK_KIND_VALUES.filter((kind) =>
       kinds.includes(kind),
     ).map((kind) => copy.kinds[kind]);
     return [
-      `${said(copy.closedUnnamed[as])} ${copy.unconfirmed}`,
+      `${said(copy.closedUnnamed[to])} ${copy.unconfirmed}`,
       `${copy.time}: ${endedAt}`,
       ...(named.length === 0 ? [] : [`${copy.work}: ${named.join(", ")}`]),
       copy.adminHidden,
     ].join("\n");
   }
   if (session === null) {
-    return `${said(copy.closedUnnamed[as])} ${copy.unconfirmed} ${said(copy.hidden)}`;
+    return `${said(copy.closedUnnamed[to])} ${copy.unconfirmed} ${said(copy.hidden)}`;
   }
   const closed = session.title === null ? copy.closedUnnamed : copy.closed;
-  return `${said(closed[as])}\n${copy.unconfirmed}`;
+  return `${said(closed[to])}\n${copy.unconfirmed}`;
 }

@@ -37452,7 +37452,7 @@
       "checkConstraints": {
         "session_ending_notices_check": {
           "name": "session_ending_notices_check",
-          "value": "\"session_ending_notices\".\"asked_as\" IN ('requester', 'agent_admin') AND \"session_ending_notices\".\"way\" IN ('slack', 'inbox')"
+          "value": "\"session_ending_notices\".\"asked_as\" IN ('requester', 'agent_admin', 'workspace_admin') AND \"session_ending_notices\".\"way\" IN ('slack', 'inbox')"
         }
       },
       "isRLSEnabled": false

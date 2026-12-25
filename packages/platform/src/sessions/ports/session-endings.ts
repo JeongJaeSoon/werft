@@ -44,13 +44,15 @@ export type EndingAnswer = {
 /** An ended session's notice as the inbox of the person it is for lists it. */
 export type UnseenEndingNotice = {
   id: string;
-  sessionId: SessionId;
+  /** Null for an admin who cannot see the session now. */
+  sessionId: SessionId | null;
   as: EndingAskedAs;
+  /** Null for an agent they are not told of by name. */
   agentName: string | null;
   /** Null when they cannot see the session now. */
   session: { title: string | null } | null;
   endedAt: Date;
-  /** For an admin of the agent who cannot see the session; else empty. */
+  /** For an admin who cannot see the session; else empty. */
   workKinds: UnconfirmedWorkKind[];
   toldAt: Date;
 };

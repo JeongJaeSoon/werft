@@ -233,8 +233,11 @@ test("a closed session whose work outside nobody could confirm is stopped work t
 
 test("someone who cannot see that session now reads its id and no title, and puts the line away", async () => {
   const user = await setupUser();
-  const { seen } = endingAt({ session: null });
+  const { seen } = endingAt({ session: null, agent_name: null });
   const panel = await detail();
+  expect(screen.getByRole("table").textContent).toContain(
+    "볼 수 없는 에이전트",
+  );
   expect(panel.textContent).toContain(
     `어드민에게 세션 ID ${SESSION}를 알려 주세요.`,
   );
@@ -244,24 +247,33 @@ test("someone who cannot see that session now reads its id and no title, and put
   await waitFor(() => expect(screen.queryAllByRole("table")).toHaveLength(0));
 });
 
-test("an admin of the agent who cannot see that session reads the agent, the time and the kinds of work alone", async () => {
-  const user = await setupUser();
-  const { seen } = endingAt({
-    session: null,
-    asked_as: "agent_admin",
-    work_kinds: ["push", "tool"],
-  });
-  const panel = await detail();
-  const text = panel.textContent ?? "";
-  expect(text).toContain("배포 지기의 세션 하나가 닫혔어요.");
-  expect(text).toContain(
-    `시각: ${new Date("2026-12-07T08:10:00.000Z").toLocaleString("ko")}`,
-  );
-  expect(text).toContain("하던 일: GitHub에 올리기, 바깥 도구 호출");
-  expect(document.body.textContent).not.toContain(SESSION.slice(0, 8));
-  await user.click(within(panel).getByRole("button", { name: "확인함" }));
-  await waitFor(() => expect(seen()).toBe(1));
-});
+test.each(["agent_admin", "workspace_admin"])(
+  "told as %s, one who cannot see that session reads the agent, the time and the kinds of work alone, and has no session to open",
+  async (asked_as) => {
+    const user = await setupUser();
+    const { seen, history } = endingAt({
+      session_id: null,
+      session: null,
+      asked_as,
+      work_kinds: ["push", "tool"],
+    });
+    const panel = await detail();
+    await user.click(
+      within(screen.getByRole("table")).getByRole("link", {
+        name: "닫힌 세션",
+      }),
+    );
+    expect(history.location.pathname).toBe("/inbox");
+    const text = panel.textContent ?? "";
+    expect(text).toContain("배포 지기의 세션 하나가 닫혔어요.");
+    expect(text).toContain(
+      `시각: ${new Date("2026-12-07T08:10:00.000Z").toLocaleString("ko")}`,
+    );
+    expect(text).toContain("하던 일: GitHub에 올리기, 바깥 도구 호출");
+    await user.click(within(panel).getByRole("button", { name: "확인함" }));
+    await waitFor(() => expect(seen()).toBe(1));
+  },
+);
 
 test("it stays while it is only looked at, and leaves once its session is opened from it", async () => {
   const user = await setupUser();
