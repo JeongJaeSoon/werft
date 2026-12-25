@@ -171,6 +171,18 @@ describe("a deletion carried out", () => {
     });
     await db.execute(sql`
       UPDATE sessions SET title = ${word} WHERE id = ${copy}::uuid`);
+    // Why a revision of a memory file, which stays, was held.
+    const file = `${randomUUID()}.md`;
+    await db.execute(sql`
+      INSERT INTO memory_documents (id, workspace_id, scope, agent_id, path,
+        state)
+      VALUES (gen_random_uuid(), ${world.workspaceId}::uuid, 'agent',
+        ${world.agentId}::uuid, ${file}, 'quarantined')`);
+    await db.execute(sql`
+      INSERT INTO memory_harvest_refusals (workspace_id, agent_id, path,
+        body_sha256, reason, session_id)
+      VALUES (${world.workspaceId}::uuid, ${world.agentId}::uuid, ${file},
+        repeat('0', 64), 'size', ${mine.sessionId}::uuid)`);
     const before = await rowsHolding(db, kept);
     // The scan finds a word in every column that is to hold none after.
     const words = await rowsHolding(db, word);
@@ -212,6 +224,9 @@ describe("a deletion carried out", () => {
     expect(
       await count(sql`routines WHERE agent_id = ${world.agentId}::uuid`),
     ).toBe(2);
+    expect(await count(sql`memory_harvest_refusals WHERE path = ${file}`)).toBe(
+      1,
+    );
     expect(await pass()).toEqual({ finished: 0, waiting: 0, failed: 0 });
   });
 

@@ -107,6 +107,12 @@ export async function putWords(
       body_sha256, reason, session_id)
     VALUES (${own}, ${`notes/${word}.md`}, ${randomBytes(32).toString("hex")},
       'path', ${sessionId}::uuid)`);
+  await run(sql`
+    INSERT INTO memory_harvest_answers (session_id, turn_id, request_sha256,
+      answer)
+    SELECT t.session_id, t.id, ${randomBytes(32).toString("hex")},
+      ${JSON.stringify([{ path: `notes/${word}.md`, outcome: "refused" }])}::jsonb
+    FROM turns t WHERE t.session_id = ${sessionId}::uuid LIMIT 1`);
   await achieved(db, world, sessionId, word);
 
   const webInput = randomUUID();

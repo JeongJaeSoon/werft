@@ -118,7 +118,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   memory_candidate_releases: "released_body_sha256",
   memory_documents: "session_owner_id +path",
   memory_dropped_paths: "-path handed_attempt_id",
-  memory_harvest_answers: "request_sha256 answer",
+  memory_harvest_answers: "request_sha256 -answer",
   memory_harvest_refusals: "-path body_sha256 cause",
   memory_index_lines: "line_sha256 sources",
   memory_promotions: "source_body_sha256 released_body_sha256",

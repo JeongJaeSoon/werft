@@ -2,7 +2,6 @@ import { and, eq, inArray, notExists } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import {
   memoryDocuments,
-  memoryDroppedPaths,
   memoryHarvestAnswers,
   memoryHarvestRefusals,
   memoryMounts,
@@ -18,9 +17,6 @@ export async function forgetUntakenOf(
   sessionIds: readonly string[],
 ): Promise<void> {
   const ids = [...sessionIds];
-  await tx
-    .delete(memoryDroppedPaths)
-    .where(inArray(memoryDroppedPaths.sessionId, ids));
   await tx
     .delete(memoryHarvestAnswers)
     .where(inArray(memoryHarvestAnswers.sessionId, ids));
