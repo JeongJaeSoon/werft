@@ -150,7 +150,7 @@ unset WERFT_RESET_TOKEN WERFT_NEW_PASSWORD
 
 #### プライマリーオーナー がいなくなったとき [#프라이머리-오너가-사라졌을-때]
 
-[プライマリーオーナー](/run-server/self-hosting/users-and-keys#5-멤버-내보내기와-인수) が退職した、ログインできない、または[ログインサービスが再ログインを確認しない](/run-server/self-hosting/reference/sso-providers#reauth)ためコンソールで移せない場合は、運用者が有効な別の管理者を プライマリーオーナー に指定します。前の人は管理者のままです。対象がまだ管理者でなければ、先に管理者にします。これは、有効な管理者がいないときに最初の管理者を作る `bootstrap-owner` とは別のコマンドです。
+[プライマリーオーナー](/run-server/self-hosting/users-and-keys#5-멤버-내보내기와-인수) が退職した、ログインできない、またはパスワードがなく SSO だけでログインするプライマリーオーナーが役割を移す場合は、運用者が有効な別の管理者を プライマリーオーナー に指定します。前の人は管理者のままです。対象がまだ管理者でなければ、先に管理者にします。これは、有効な管理者がいないときに最初の管理者を作る `bootstrap-owner` とは別のコマンドです。
 
 ```bash
 docker exec "$API_CONTAINER" bun run apps/control-host/src/main.ts admin set-primary-owner --email next@example.com
