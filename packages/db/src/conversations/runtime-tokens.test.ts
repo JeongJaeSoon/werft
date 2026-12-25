@@ -1,9 +1,13 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
+  CONVERSATION_TURN_LEASE_MS,
+  conversationInputIdSchema,
+  conversationRuntimeIdSchema,
+} from "@werft-ai/contracts";
+import {
   type ConversationRuntimeTokenStore,
-  createMemoryConversationRuntimeTokenStore,
   hashToken,
   SecretKey,
 } from "@werft-ai/platform";
@@ -50,148 +54,77 @@ conversationRuntimeTokenContract("database (PGlite)", async () => {
   };
 });
 
-for (const [kind, make] of [
-  ["postgres", postgresStore],
-  ["memory", async () => createMemoryConversationRuntimeTokenStore()],
-] as const) {
-  describe(`runtime tokens from the API's environment (${kind})`, () => {
-    let store: ConversationRuntimeTokenStore;
-    beforeEach(async () => {
-      store = await make();
-    });
-
-    test("a bearer the environment names is the default seat's env token", async () => {
-      const current = bearer();
-      expect(await store.adoptEnv([hashToken(current)], at(0))).toEqual({
-        adopted: 1,
-        revoked: 0,
-        restored: 0,
-        stillRevoked: 0,
-      });
-      const token = await store.byHash(hashToken(current));
-      expect(token).toEqual({
-        id: expect.any(String),
-        seat: "default",
-        origin: "env",
-        runtimeId: null,
-      });
-      expect(await store.byHash(hashToken(bearer()))).toBeNull();
-    });
-
-    test("an API started twice on the same bearers keeps one token for each", async () => {
-      const current = bearer();
-      const previous = bearer();
-      const hashes = [hashToken(current), hashToken(previous)];
-      await store.adoptEnv(hashes, at(0));
-      const first = await store.byHash(hashToken(current));
-      expect(await store.adoptEnv(hashes, at(1))).toEqual({
-        adopted: 0,
-        revoked: 0,
-        restored: 0,
-        stillRevoked: 0,
-      });
-      expect(await store.byHash(hashToken(current))).toEqual(first);
-      if (client !== undefined) {
-        const rows = await client.query<{ n: number }>(
-          "SELECT count(*)::int AS n FROM conversation_runtime_tokens",
-        );
-        expect(rows.rows[0]?.n).toBe(2);
-      }
-    });
-
-    test("a bearer the environment no longer names is refused once the API starts again", async () => {
-      const current = bearer();
-      const previous = bearer();
-      await store.adoptEnv([hashToken(current), hashToken(previous)], at(0));
-      expect(await store.adoptEnv([hashToken(current)], at(1))).toEqual({
-        adopted: 0,
-        revoked: 1,
-        restored: 0,
-        stillRevoked: 0,
-      });
-      expect(await store.byHash(hashToken(previous))).toBeNull();
-      expect(await store.byHash(hashToken(current))).not.toBeNull();
-    });
-
-    test("S1 a rotation's next bearer, dropped by an old replica's restart, is live again once every API names it", async () => {
-      const next = bearer();
-      const old = bearer();
-      await store.adoptEnv([hashToken(old)], at(0));
-      await store.adoptEnv([hashToken(next), hashToken(old)], at(1));
-      const before = await store.byHash(hashToken(next));
-      // A replica still on the old values starts in the middle of the rotation.
-      await store.adoptEnv([hashToken(old)], at(2));
-      expect(await store.byHash(hashToken(next))).toBeNull();
-      expect(
-        await store.adoptEnv([hashToken(next), hashToken(old)], at(3)),
-      ).toEqual({ adopted: 0, revoked: 0, restored: 1, stillRevoked: 0 });
-      expect(await store.byHash(hashToken(next))).toEqual(before);
-      expect(await store.byHash(hashToken(old))).not.toBeNull();
-    });
-
-    test("S2 the real bearer, dropped by one start on a mistyped value, is live again once the value is fixed", async () => {
-      const real = bearer();
-      const typo = `${real.slice(0, -1)}X`;
-      await store.adoptEnv([hashToken(real)], at(0));
-      expect(await store.adoptEnv([hashToken(typo)], at(1))).toEqual({
-        adopted: 1,
-        revoked: 1,
-        restored: 0,
-        stillRevoked: 0,
-      });
-      expect(await store.byHash(hashToken(real))).toBeNull();
-      expect(await store.adoptEnv([hashToken(real)], at(2))).toEqual({
-        adopted: 0,
-        revoked: 1,
-        restored: 1,
-        stillRevoked: 0,
-      });
-      expect(await store.byHash(hashToken(real))).not.toBeNull();
-      expect(await store.byHash(hashToken(typo))).toBeNull();
-    });
-  });
-}
-
-describe("an env token revoked for a reason", () => {
-  test("a revoked env bearer stays refused when the environment names it again, whatever the reason it was revoked for", async () => {
+describe("an env token an older API left in the table", () => {
+  test("opens nothing while live, and is taken back with no reason while an enrolled one stays", async () => {
     const store = await postgresStore();
-    const db = client as PGlite;
-    const reasons = ["operator", "misuse", "reenrolled", "left"] as const;
-    const bearers = reasons.map(() => bearer());
-    const hashes = bearers.map((value) => hashToken(value));
-    await store.adoptEnv(hashes, at(0));
-    for (const [index, reason] of reasons.entries()) {
-      await db.query(
-        "UPDATE conversation_runtime_tokens SET revoked_at = now(), revoke_reason = $1 WHERE token_hash = $2",
-        [reason, hashes[index]],
-      );
-    }
-    expect(await store.adoptEnv(hashes, at(1))).toEqual({
-      adopted: 0,
-      revoked: 0,
-      restored: 0,
-      stillRevoked: 4,
-    });
-    for (const hash of hashes) {
-      expect(await store.byHash(hash)).toBeNull();
-    }
-  });
-
-  test("one dropped from the environment, then revoked by an operator, stays refused when named again", async () => {
-    const store = await postgresStore();
-    const dropped = bearer();
-    const kept = bearer();
-    await store.adoptEnv([hashToken(dropped), hashToken(kept)], at(0));
-    await store.adoptEnv([hashToken(kept)], at(1));
+    const left = hashToken(bearer());
+    const enrolled = hashToken(bearer());
     await (client as PGlite).query(
-      "UPDATE conversation_runtime_tokens SET revoke_reason = 'operator' WHERE token_hash = $1",
-      [hashToken(dropped)],
+      "INSERT INTO conversation_runtime_tokens (id, seat, token_hash, origin) VALUES ($1, 'default', $2, 'env')",
+      [randomUUID(), left],
     );
-    expect(
-      await store.adoptEnv([hashToken(dropped), hashToken(kept)], at(2)),
-    ).toEqual({ adopted: 0, revoked: 0, restored: 0, stillRevoked: 1 });
-    expect(await store.byHash(hashToken(dropped))).toBeNull();
-    expect(await store.byHash(hashToken(kept))).not.toBeNull();
+    await store.enroll({
+      tokenHash: enrolled,
+      seat: "runtime-0",
+      runtimeId: randomUUID(),
+      via: { kind: "socket" },
+      now: at(0),
+    });
+    expect(await store.byHash(left)).toBeNull();
+
+    await store.revokeEnv(at(1));
+    expect(await store.byHash(left)).toBeNull();
+    expect(await store.byHash(enrolled)).not.toBeNull();
+    const { rows } = await (client as PGlite).query(
+      "SELECT origin, revoked_at, revoke_reason FROM conversation_runtime_tokens ORDER BY origin",
+    );
+    expect(rows).toEqual([
+      { origin: "enrolled", revoked_at: null, revoke_reason: null },
+      { origin: "env", revoked_at: at(1), revoke_reason: null },
+    ]);
+  });
+
+  test("is not forgotten while a turn leased under it runs", async () => {
+    client = await migratedPGlite();
+    const db = drizzle(client, { schema }) as unknown as Database;
+    const queue = createPostgresConversationTurnQueue(
+      db,
+      SecretKey.fromHex(randomBytes(32).toString("hex"), "TEST_KEY"),
+    );
+    const store = createPostgresConversationRuntimeTokenStore(db, {
+      endHeldByTokenIn: queue.endHeldByTokenIn,
+    });
+    const fixture = await conversationTurnQueueFixture(db);
+    const left = await fixture.token("default", "env");
+    await queue.enqueue(await fixture.turn(), {
+      inputId: conversationInputIdSchema.parse(randomUUID()),
+      attempt: 1,
+      priorityClass: "called",
+      requester: { kind: "user", id: "U0TOKEN" },
+      takeBy: at(1),
+      now: at(0),
+    });
+    const turn = await queue.lease({
+      runtimeId: conversationRuntimeIdSchema.parse(randomUUID()),
+      now: at(0),
+      leaseMs: CONVERSATION_TURN_LEASE_MS,
+      token: left,
+    });
+    expect(turn).not.toBeNull();
+    await store.revokeEnv(at(0));
+    const remove = () =>
+      store.remove({
+        id: left.id,
+        audit: {
+          userId: randomUUID(),
+          workspaceId: randomUUID(),
+          receiptId: randomUUID(),
+          requestId: randomUUID(),
+        },
+      });
+    expect(await remove()).toEqual({ outcome: "holds_turns" });
+    await queue.endHeldByToken({ tokenId: left.id, now: at(0) });
+    expect(await remove()).toMatchObject({ outcome: "removed" });
   });
 });
 
@@ -199,7 +132,13 @@ describe("the runtime token table", () => {
   test("B11 keeps a token's hash and never its text, in exactly these columns", async () => {
     const store = await postgresStore();
     const current = bearer();
-    await store.adoptEnv([hashToken(current)], at(0));
+    await store.enroll({
+      tokenHash: hashToken(current),
+      seat: "runtime-0",
+      runtimeId: randomUUID(),
+      via: { kind: "socket" },
+      now: at(0),
+    });
     const { rows } = await (client as PGlite).query<Record<string, unknown>>(
       "SELECT * FROM conversation_runtime_tokens",
     );

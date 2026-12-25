@@ -24,7 +24,13 @@ export type GitHubMcpServices = {
   >;
   githubWork: Pick<
     GitHubWorkService,
-    "dispatch" | "getRun" | "ciStatus" | "readPullRequest" | "rerun" | "review"
+    | "dispatch"
+    | "getRun"
+    | "ciStatus"
+    | "hasBranch"
+    | "readPullRequest"
+    | "rerun"
+    | "review"
   >;
   attachments: Pick<RepositoryAttachmentService, "list" | "attach">;
 };

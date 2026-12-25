@@ -121,6 +121,11 @@ export function fakeRepositoryReads(
       const id = commit();
       return { commitSha: id, treeSha: `${id}:tree:` };
     },
+    async hasBranch(branch) {
+      calls.push(`branch ${branch}`);
+      failure("branch read", options.failing?.branch);
+      return branch === defaultBranch;
+    },
     async readTree(treeSha) {
       calls.push(`tree ${treeSha}`);
       failure("tree read", options.failing?.tree);

@@ -32,7 +32,16 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
         createdAt: AT,
       },
     ],
-    teams: [{ teamId: TEAM, name: "Finance", createdBy: null, createdAt: AT }],
+    teams: [
+      {
+        teamId: TEAM,
+        name: "Finance",
+        memberNames: ["Ada", null],
+        createdBy: null,
+        createdAt: AT,
+      },
+    ],
+    managingTeam: { teamId: TEAM, name: "Platform", memberNames: ["Grace"] },
   };
   const ADMINS_VIEW = {
     users: [
@@ -48,10 +57,16 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
       {
         team_id: TEAM,
         name: "Finance",
+        member_names: ["Ada", null],
         created_by: null,
         created_at: AT.toISOString(),
       },
     ],
+    managing_team: {
+      team_id: TEAM,
+      name: "Platform",
+      member_names: ["Grace"],
+    },
   };
   const AGENT_ROW = { id: AGENT } as Agent;
 

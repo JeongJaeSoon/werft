@@ -51,7 +51,6 @@ import {
   useRef,
   useState,
 } from "react";
-import { scopedKey } from "../api/queries.ts";
 import {
   refusalText,
   useHasPermission,
@@ -66,6 +65,7 @@ import { reasonCode } from "../components/refusal.ts";
 import { AgentNames } from "../components/using-agents.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { SECTION_TARGET } from "./agent-detail/slack/shared.ts";
+import { appsKey, gitHubAppsQuery } from "./github-apps-data.ts";
 import {
   appShortfalls,
   neededFor,
@@ -120,11 +120,6 @@ export function gitHubSetupSearch(
     ...(typeof search.state === "string" ? { state: search.state } : {}),
   };
 }
-
-const appsKey = (
-  client: Parameters<typeof scopedKey>[0],
-  workspaceId: string,
-) => scopedKey(client, "workspace", workspaceId, "github-apps");
 
 /** "2026. 10. 30.": formatTimestamp without its time. */
 const dateOf = (iso: string, locale: TimestampLocale) =>
@@ -251,13 +246,7 @@ function useKeyLines(enabled: boolean) {
   const { client } = useWerft();
   const workspaceId = useMe()?.workspace?.id ?? "";
   return useQuery({
-    queryKey: appsKey(client, workspaceId),
-    queryFn: () =>
-      unwrap(
-        client.GET("/v1/workspaces/{id}/github-apps", {
-          params: { path: { id: workspaceId } },
-        }),
-      ),
+    ...gitHubAppsQuery(client, workspaceId),
     enabled: enabled && workspaceId !== "",
   });
 }

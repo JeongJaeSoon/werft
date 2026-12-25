@@ -3,6 +3,7 @@ import { unwrap } from "@werft-ai/client";
 import { useWerft } from "@werft-ai/react";
 import { useState } from "react";
 import { useMe } from "../../../auth/guard.tsx";
+import { useSlackApprovalStart } from "../../../components/slack-approvals.tsx";
 import { useI18n } from "../../../i18n/i18n.tsx";
 import { useAppServices } from "../../../services.tsx";
 import { useSlackState } from "./queries.ts";
@@ -19,8 +20,7 @@ export function useSlackApp(agentId: string) {
   const me = useMe();
   const { leave } = useAppServices();
   const { app, identities, key } = useSlackState(agentId);
-  // The last action's outcome, read out in the section of its button: the
-  // Request URL's recheck in the address section, the rest with the app.
+  // The last action's outcome, read out in the section of its button.
   const [outcome, setOutcome] = useState<{
     readonly text: string;
     readonly at: SlackActionSite;
@@ -95,7 +95,7 @@ export function useSlackApp(agentId: string) {
   const recheck = useMutation({
     onMutate: () => setNotice(""),
     // The site is where the button was, so the outcome is read out there.
-    mutationFn: (_site: RecheckSite) =>
+    mutationFn: (_site: SlackActionSite) =>
       unwrap(
         client.POST("/v1/agents/{id}/slack/app/events/recheck", {
           params: { path: { id: agentId } },
@@ -115,34 +115,13 @@ export function useSlackApp(agentId: string) {
       await refresh();
     },
   });
-  // A scope the install lacks: Slack must hold the manifest that asks for it
-  // before its consent screen can grant it.
-  const reauthorize = useMutation({
-    onMutate: () => setNotice(""),
-    mutationFn: async () => {
-      await unwrap(
-        client.POST("/v1/agents/{id}/slack/app/events/recheck", {
-          params: { path: { id: agentId } },
-        }),
-      );
-      return unwrap(
-        client.POST("/v1/agents/{id}/slack/install/start", {
-          params: { path: { id: agentId } },
-        }),
-      );
-    },
-    onSuccess: ({ authorize_url }) => {
-      leave(authorize_url);
-    },
-    // A sent manifest shows in the app's state even when the link failed.
-    onError: () => void refresh(),
-  });
+  const approval = useSlackApprovalStart("agent");
   const busy =
     connect.isPending ||
     remove.isPending ||
     revoke.isPending ||
     recheck.isPending ||
-    reauthorize.isPending;
+    approval.held;
   return {
     app,
     identities,
@@ -153,7 +132,16 @@ export function useSlackApp(agentId: string) {
     remove,
     revoke,
     recheck,
-    reauthorize,
+    /** What is off until the installed app is approved again; empty for none. */
+    missingFeatures: identity
+      ? // An older API does not say.
+        (app.data?.missing_features ?? [])
+      : [],
+    approve: () => {
+      setNotice("");
+      approval.start.mutate(agentId);
+    },
+    approveError: approval.start.error,
     busy,
     /** The outcome for the wizard's one section, wherever it came from. */
     notice: outcome?.text ?? "",
@@ -168,10 +156,5 @@ export function useSlackApp(agentId: string) {
 }
 
 export type SlackApp = ReturnType<typeof useSlackApp>;
-/** The tab section whose button an action is. */
-export type SlackActionSite = "address" | "app" | "channels";
-/**
- * Recheck sits in the address section, in the channels' notice and in the
- * app section's update-needed line.
- */
-export type RecheckSite = "address" | "app" | "channels";
+/** The tab section whose button an action is; Recheck sits in both. */
+export type SlackActionSite = "app" | "channels";

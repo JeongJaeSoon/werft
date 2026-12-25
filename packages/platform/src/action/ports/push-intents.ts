@@ -121,7 +121,7 @@ export interface PushIntentStore {
   claimNext(leaseMs: number): Promise<PushIntentJob | null>;
   /** Ends a claimed intent without a request. False when the claim is lost. */
   end(
-    job: Pick<PushIntentJob, "id" | "claimToken">,
+    job: Pick<PushIntentJob, "id" | "sessionId" | "claimToken">,
     status: "failed" | "cancelled",
     code: PushIntentRefusal,
   ): Promise<boolean>;

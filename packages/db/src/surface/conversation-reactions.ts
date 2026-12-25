@@ -1,4 +1,4 @@
-import type { ConversationTurnId } from "@werft-ai/contracts";
+import { type ConversationTurnId, SLACK_FEATURES } from "@werft-ai/contracts";
 import {
   CONVERSATION_ANSWERING_DECISIONS,
   type ConversationReactionEffect,
@@ -9,6 +9,7 @@ import {
 import { sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { slackAppCanSql } from "./slack-app-features.ts";
 
 /** One 👀 per Slack team, channel and message, whichever agent asked. */
 export const conversationReactionDedupeKey = (target: {
@@ -26,8 +27,6 @@ export const conversationReactionDedupeKey = (target: {
 export function createPostgresConversationReactions(
   db: Database,
   outbox: Pick<SurfaceOutboxWriter, "enqueue">,
-  /** The bot scope `reactions.add` needs. */
-  scope: string,
 ): ConversationReactionStore {
   return {
     async react(
@@ -50,7 +49,7 @@ export function createPostgresConversationReactions(
           SELECT t.workspace_id, t.agent_id, t.state, t.decision, t.sources,
             t.slack_installation_id AS installation_id,
             sa.id AS slack_app_id,
-            COALESCE(${scope} = ANY (sa.bot_scopes), false) AS granted,
+            ${slackAppCanSql(sql`sa.bot_scopes`, SLACK_FEATURES.reactions)} AS granted,
             e.team_id, e.channel_id, e.ts
           FROM conversation_turns t
           LEFT JOIN slack_installations i ON i.id = t.slack_installation_id

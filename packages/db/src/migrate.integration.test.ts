@@ -14,13 +14,14 @@ import {
   createLogger,
   type LogRecord,
   MemoryLogSink,
+  setLogIdentity,
 } from "@werft-ai/observability";
 import {
   createTempDatabase,
   testDatabaseUrl,
 } from "@werft-ai/testkit/postgres";
 import { Pool } from "pg";
-import { migrateDatabase, NO_TRANSACTION_MARKER } from "./migrate.ts";
+import { main, migrateDatabase, NO_TRANSACTION_MARKER } from "./migrate.ts";
 import { expectedMigrations } from "./migration-head.ts";
 import { MIGRATIONS_FOLDER } from "./migration-journal.ts";
 
@@ -34,6 +35,34 @@ function captureLogger() {
   const sink = new MemoryLogSink();
   return { logger: createLogger({ sinks: [sink] }), sink };
 }
+
+integrationTest(
+  "db:migrate notes a database it found empty, and the next run takes the note away",
+  async () => {
+    const database = await createTempDatabase({
+      migrate: false,
+      prefix: "fresh_note",
+    });
+    const pool = new Pool({ connectionString: database.url, max: 1 });
+    const noted = async () => {
+      const { rows } = await pool.query(
+        "SELECT 1 FROM installation_config WHERE key = 'fresh_database'",
+      );
+      return rows.length;
+    };
+    try {
+      await main({ DATABASE_URL: database.url });
+      expect(await noted()).toBe(1);
+      await main({ DATABASE_URL: database.url });
+      expect(await noted()).toBe(0);
+    } finally {
+      setLogIdentity(undefined);
+      await pool.end();
+      await database.drop();
+    }
+  },
+  60_000,
+);
 
 integrationTest(
   "adopts a raw M0 database and upgrades it through Drizzle",

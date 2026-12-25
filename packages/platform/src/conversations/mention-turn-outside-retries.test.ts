@@ -339,7 +339,7 @@ describe("a mention's tries that end outside the model", () => {
     }
   });
 
-  test("the model's own ends keep the old table:the second try at once, the third 10 s after, the third given up as gave_up_after_retries", async () => {
+  test("the model's own ends keep the old table: the second try at once, the third 10 s after, the third given up as gave_up_after_retries", async () => {
     const chain = await chainOf(() => undecided);
 
     expect(chain.gaps).toEqual([0, 10_000]);

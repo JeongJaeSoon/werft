@@ -352,7 +352,7 @@ integration("postgres pull request drain", () => {
       dedupeKey: `action:${id}:pr_failed`,
     });
     expect((notices[0]?.body as { text: string }).text).toContain(
-      "intent_invalid",
+      "It failed on the way and the cause was not found.",
     );
   });
 

@@ -69,7 +69,7 @@ describe("routeOf: Git LFS", () => {
     ).toBeNull();
   });
 
-  test("git's read half under `/.git`, and never its push", () => {
+  test("git's own requests under `/.git`, a push marked as one", () => {
     expect(
       routeOf(
         "GET",
@@ -88,8 +88,20 @@ describe("routeOf: Git LFS", () => {
     for (const prefix of ["/repository/docs", "/repository/docs/.git"]) {
       expect(
         routeOf("GET", `${prefix}/info/refs`, "?service=git-receive-pack"),
-      ).toBeNull();
-      expect(routeOf("POST", `${prefix}/git-receive-pack`, "")).toBeNull();
+      ).toEqual({
+        purpose: "repository",
+        repository: "docs",
+        push: true,
+        path: "/info/refs",
+        search: "?service=git-receive-pack",
+      });
+      expect(routeOf("POST", `${prefix}/git-receive-pack`, "")).toEqual({
+        purpose: "repository",
+        repository: "docs",
+        push: true,
+        path: "/git-receive-pack",
+        search: "",
+      });
     }
     // What a URL that only starts like an attached one turns into.
     expect(
@@ -551,7 +563,7 @@ describe("the LFS route", () => {
     expect(storage.seen).toHaveLength(0);
   });
 
-  test("an upload batch and a push are refused before the authorizer is asked", async () => {
+  test("an upload batch is refused before the authorizer is asked", async () => {
     const repo = github(0);
     const auth = authorizer(`http://github.test:${repo.port}/o/docs`);
     const { server } = proxy(auth.url, repo.port);
@@ -565,17 +577,6 @@ describe("the LFS route", () => {
       }),
     });
     expect(upload.status).toBe(400);
-    const advertise = await fetch(
-      `${origin}/info/refs?service=git-receive-pack`,
-      { headers: { authorization: `Bearer ${REPOSITORY_TOKEN}` } },
-    );
-    const push = await fetch(`${origin}/git-receive-pack`, {
-      method: "POST",
-      headers: { authorization: `Bearer ${REPOSITORY_TOKEN}` },
-      body: "0000",
-    });
-    expect([advertise.status, push.status]).toEqual([200, 404]);
-    expect(await advertise.text()).toContain("ERR git push does not reach");
     expect(auth.asked).toHaveLength(0);
     expect(repo.seen).toHaveLength(0);
   });

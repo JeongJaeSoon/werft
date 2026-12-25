@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { unwrap } from "@werft-ai/client";
 import type {
   EgressAllowRequest,
+  EgressDenialSummary,
   ListAgentEgressAllowRequestsResponse,
 } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
@@ -22,6 +23,7 @@ import { useScreenWrite } from "../../components/screen-write.ts";
 import type { MessageKey } from "../../i18n/i18n.tsx";
 import { useI18n } from "../../i18n/i18n.tsx";
 import { addressOf } from "../egress-allow-requests-data.ts";
+import { AllowDialog, decideAllow } from "../network-access-requests.tsx";
 import { FormDialog } from "../settings-entries.tsx";
 
 /** One sentence for each reason the server refuses an ask. */
@@ -102,6 +104,84 @@ export function RequestState({
           {t("agentEgress.state.returnedReason", { reason: request.reason })}
         </Text>
       ) : null}
+    </>
+  );
+}
+
+/** The badge of an address that is allowed again, whoever allowed it and how. */
+export function AllowedBadge() {
+  const { t } = useI18n();
+  return <Badge variant="green">{t(STATES.allowed)}</Badge>;
+}
+
+/**
+ * The workspace admins' button that allows a refused address on the spot. An
+ * open request of the agent's is answered by it; with none, the address is
+ * added as on the workspace's screen.
+ */
+export function AllowRefused({
+  agentId,
+  line,
+  request,
+  onOutcome,
+}: {
+  readonly agentId: string;
+  readonly line: EgressDenialSummary;
+  readonly request: EgressAllowRequest | undefined;
+  readonly onOutcome: (outcome: Outcome | null) => void;
+}) {
+  const { t } = useI18n();
+  const [open, setOpen] = useState(false);
+  const { host, port } = line;
+  const address = addressOf(host, port);
+  const answers = request?.state === "open";
+  return (
+    <>
+      <RowAction
+        aria-label={t("agentEgress.allow.for", { address })}
+        onClick={() => {
+          onOutcome(null);
+          setOpen(true);
+        }}
+      >
+        {t("agentEgress.allow.action")}
+      </RowAction>
+      <AllowDialog
+        // The methods picked ahead are the dialog's from its first draw.
+        key={answers ? request.id : "add"}
+        open={open}
+        onOpenChange={setOpen}
+        host={host}
+        port={port}
+        refusals={answers ? request.agents : [{ denied_methods: line.methods }]}
+        description={t(
+          answers
+            ? "networkAccess.requests.allowBody"
+            : "agentEgress.allow.body",
+        )}
+        // Another agent may have joined the request, which this screen is not
+        // told; answering it allows every one that asked.
+        agentScope={t(
+          answers ? "agentEgress.allow.askers" : "agentEgress.scope.agent",
+        )}
+        defaultScope="agent"
+        write={
+          answers
+            ? decideAllow(request.id)
+            : (client, { scope, ...rest }) =>
+                unwrap(
+                  client.POST("/v1/workspace/egress-destinations", {
+                    body: {
+                      host,
+                      port,
+                      ...(scope === "agent" ? { agent_id: agentId } : {}),
+                      ...rest,
+                    },
+                  }),
+                )
+        }
+        onOutcome={onOutcome}
+      />
     </>
   );
 }

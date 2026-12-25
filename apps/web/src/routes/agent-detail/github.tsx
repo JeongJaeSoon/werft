@@ -14,7 +14,6 @@ import {
   Alert,
   AlertActions,
   AlertDescription,
-  AlertTitle,
   Badge,
   Button,
   Code,
@@ -35,8 +34,6 @@ import {
   Input,
   IntegrationHeader,
   Link,
-  NativeSelect,
-  NativeSelectOption,
   RelativeTime,
   RowAction,
   RowList,
@@ -57,16 +54,20 @@ import { Plus } from "lucide-react";
 import {
   type FormEvent,
   Fragment,
-  type ReactNode,
-  useEffect,
   useId,
   useLayoutEffect,
   useRef,
   useState,
 } from "react";
+import { useHasPermission, useMe } from "../../auth/guard.tsx";
 import { useManagesAgent } from "../../components/agent-access.tsx";
 import { GitHubTileMark } from "../../components/brand-marks.tsx";
 import { LoadFailure } from "../../components/load-failure.tsx";
+import {
+  PHONE_LINE,
+  PHONE_ROW,
+  WRAPPED_CELL,
+} from "../../components/stacked-cells.ts";
 import { type Notify, useToast } from "../../components/toast.tsx";
 import {
   errorKey,
@@ -75,6 +76,7 @@ import {
   type Translate,
   useI18n,
 } from "../../i18n/i18n.tsx";
+import { gitHubAppsQuery } from "../github-apps-data.ts";
 import { SECTIONS } from "../workspace-settings.tsx";
 import {
   agentGitHubQuery,
@@ -83,10 +85,7 @@ import {
   useAgentGitHubActivity,
 } from "./github-activity.ts";
 import { RepositoryList } from "./github-repositories.tsx";
-import {
-  type SavedSwitch,
-  useRepositoryToggles,
-} from "./github-repository-toggles.ts";
+import { inTurn, useRepositoryToggles } from "./github-repository-toggles.ts";
 import { SectionNavLayout } from "./section-nav.tsx";
 
 type GitHubTabData = components["schemas"]["AgentGitHubResponse"];
@@ -94,17 +93,17 @@ type Settings = NonNullable<GitHubTabData["github"]>;
 type Feature = keyof Settings["features"];
 type AllowEntry = Settings["actions_allow"][number];
 type Receipt = components["schemas"]["Receipt"];
-type PushAttached = GitHubTabData["push_attached"];
-const PUSH_ATTACHED: readonly PushAttached[] = ["allow", "deny"];
 
 /**
  * An older server may still answer "ask", or its approval switch on beside
  * "allow": both now refuse a push.
  */
-function pushAttachedOfRead(read: GitHubTabData): PushAttached {
-  const retired =
-    (read.github as { push_approval?: unknown } | null)?.push_approval === true;
-  return read.push_attached === "allow" && !retired ? "allow" : "deny";
+function pushOfRead(read: GitHubTabData) {
+  const legacy =
+    (read.github as { push_approval?: unknown } | null)?.push_approval ===
+      true ||
+    (read.push_attached !== "allow" && read.push_attached !== "deny");
+  return { legacy, blocked: legacy || read.push_attached === "deny" };
 }
 
 /** An older server's settings may carry the retired approval switch. */
@@ -114,75 +113,21 @@ function withoutRetiredApproval<T extends object>(settings: T): T {
   };
   return rest as T;
 }
-type Draft = {
-  readonly settings: Settings;
-  readonly pushAttached: PushAttached;
-  // What the draft was made from. A refetch after another save cannot turn
-  // the draft into an overwrite: the revision it sends is the one it read.
-  readonly from: {
-    readonly base: Settings;
-    readonly pushAttached: PushAttached;
-    readonly revision: number | null;
-  };
-};
-
-/**
- * A repository switch saves at once and raises the settings revision. A draft
- * made just before it moves along only when that save is the very next one
- * after its own base, applying the same change as the server (add or
- * remove); a gap means another save came between, and
- * the draft stays stale. A switch that made the first row took the push policy
- * of the release active then, which a read must show before the draft follows.
- */
-function followSwitch(
-  held: Draft,
-  saved: SavedSwitch,
-  id: string,
-  rowPush: PushAttached | null,
-): Draft {
-  const before = held.from.revision;
-  if (saved.revision !== (before ?? 0) + 1) return held;
-  if (before === null && rowPush === null) return held;
-  const pushAttached = before === null ? rowPush : null;
-  const apply = (settings: Settings): Settings => ({
-    ...settings,
-    repositories: saved.enabled
-      ? settings.repositories.includes(id)
-        ? settings.repositories
-        : [...settings.repositories, id]
-      : settings.repositories.filter((other) => other !== id),
-  });
-  return {
-    ...held,
-    settings: apply(held.settings),
-    ...(pushAttached !== null && held.pushAttached === held.from.pushAttached
-      ? { pushAttached }
-      : {}),
-    from: {
-      ...held.from,
-      base: apply(held.from.base),
-      revision: saved.revision,
-      ...(pushAttached !== null ? { pushAttached } : {}),
-    },
-  };
-}
 
 // The workspace's App integrations > GitHub order (GitHub with the repositories
-// under it, features), then what only an agent has: push
-// approval, its receipts and the danger zone.
+// under it, features), then what only an agent has: its receipts and the
+// danger zone.
 const SECTION = {
   github: "github-overview",
   repositories: "github-repositories",
   features: "github-features",
-  push: "github-push",
   activity: "github-activity",
   danger: "github-danger",
 } as const;
 // Under the features section; not in the side nav.
 const ALLOWLIST_ID = "github-allowlist";
 type SectionKey = keyof typeof SECTION;
-const MANAGE_KEYS: readonly SectionKey[] = ["activity", "danger"];
-// Workflow | ref pattern | remove; narrow, the ref moves under the workflow.
+const MANAGE_KEYS: readonly SectionKey[] = ["danger"];
 const FOCUS_TARGET = "scroll-mt-4 outline-none";
 // Workflow edits first, then the three that start off: running workflows,
 // approving reviews, merging. `checks` is saved with `workflows`; issues has
@@ -193,37 +138,69 @@ const FEATURES = [
   "review",
   "merge",
 ] as const satisfies readonly Feature[];
-// What the switch lets the agent do, shown however the row reads.
-const FEATURE_HELP = {
-  workflows: "agentGitHub.feature.workflowsHelp",
-  actions: "agentGitHub.feature.actionsHelp",
-  review: "agentGitHub.feature.reviewHelp",
-  merge: "agentGitHub.feature.mergeHelp",
-} as const satisfies Record<(typeof FEATURES)[number], MessageKey>;
 
 const sameEntry = (a: AllowEntry, b: AllowEntry) =>
   a.workflow === b.workflow && (a.ref ?? null) === (b.ref ?? null);
 
-export function pendingCount(
-  base: Settings,
-  draft: Settings,
-  basePushAttached: PushAttached = "deny",
-  draftPushAttached: PushAttached = basePushAttached,
-): number {
-  return (
-    Number(basePushAttached !== draftPushAttached) +
-    // `merge` is absent on a row saved before it, which reads as off.
-    FEATURES.filter(
-      (f) => (base.features[f] ?? false) !== (draft.features[f] ?? false),
-    ).length +
-    draft.actions_allow.filter(
-      (entry) => !base.actions_allow.some((held) => sameEntry(held, entry)),
-    ).length +
-    base.actions_allow.filter(
-      (entry) => !draft.actions_allow.some((held) => sameEntry(held, entry)),
-    ).length
-  );
-}
+/** One change to the settings, made to what the server holds at its turn. */
+type Change = {
+  /** Where the reason shows when the server refuses it. */
+  readonly at: (typeof FEATURES)[number] | "allowlist" | "push";
+  readonly to: (settings: Settings) => Settings;
+};
+
+const turnFeature = (
+  feature: (typeof FEATURES)[number],
+  on: boolean,
+): Change => ({
+  at: feature,
+  to: (settings) => ({
+    ...settings,
+    features: {
+      ...settings.features,
+      [feature]: on,
+      // One switch: images before it still read checks.
+      ...(feature === "workflows" ? { checks: on } : {}),
+    },
+    // The server refuses a list with Actions off.
+    ...(feature === "actions" && !on ? { actions_allow: [] } : {}),
+  }),
+});
+
+const UNBLOCK_PUSH: Change = { at: "push", to: (settings) => settings };
+
+/** The changes asked about before they are saved. */
+const CONFIRM = {
+  review: turnFeature("review", true),
+  merge: turnFeature("merge", true),
+  actionsOff: turnFeature("actions", false),
+  push: UNBLOCK_PUSH,
+} as const;
+const CONFIRM_TEXT = {
+  review: {
+    title: "agentGitHub.confirm.review.title",
+    body: "agentGitHub.confirm.review.body",
+    label: "agentGitHub.turnOnFeature",
+  },
+  merge: {
+    title: "agentGitHub.confirm.merge.title",
+    body: "agentGitHub.confirm.merge.body",
+    label: "agentGitHub.turnOnFeature",
+  },
+  actionsOff: {
+    title: "agentGitHub.confirm.actionsOff.title",
+    body: "agentGitHub.confirm.actionsOff.body",
+    label: "agentGitHub.disableConfirm",
+  },
+  push: {
+    title: "agentGitHub.push.unblockTitle",
+    body: "agentGitHub.push.unblockBody",
+    label: "agentGitHub.push.unblock",
+  },
+} as const satisfies Record<
+  keyof typeof CONFIRM,
+  Record<"title" | "body" | "label", MessageKey>
+>;
 
 function failure(error: unknown, t: Translate): string {
   const code = (error as { code?: string } | null)?.code ?? "INTERNAL_ERROR";
@@ -255,7 +232,6 @@ function ReceiptRow({
         ? `${result.workflow} @ ${result.ref}`
         : result.workflow
       : null,
-    repository ?? null,
     result.purpose && receipt.operation === "mint_github_token"
       ? t(`agentGitHub.purpose.${result.purpose}` as MessageKey)
       : null,
@@ -273,35 +249,16 @@ function ReceiptRow({
       ? t("agentGitHub.activity.byAdmin")
       : null,
   ].filter((part): part is string => part !== null);
-  const detailLine =
-    parts.length > 0 || result.session_id ? (
-      <Text as="span" variant="sub">
-        {/* Each part wraps as a whole ("acme/werft-sandbox" never splits at
-            its hyphen); only a part wider than the line breaks inside. */}
-        {parts.map((part, index) => (
-          <Fragment key={part}>
-            {index > 0 ? " · " : null}
-            <span className="inline-block max-w-full [overflow-wrap:anywhere]">
-              {part}
-            </span>
-          </Fragment>
-        ))}
-        {result.session_id ? (
-          <>
-            {parts.length > 0 ? " · " : null}
-            <Link asChild className="inline-block">
-              <RouterLink to="/sessions/$id" params={{ id: result.session_id }}>
-                {t("agentGitHub.activity.session")}{" "}
-                <Code>{shortSessionId(result.session_id)}</Code>
-              </RouterLink>
-            </Link>
-          </>
-        ) : null}
-      </Text>
-    ) : null;
   return (
-    <TableRow>
-      <TableCell className="whitespace-normal py-2">
+    <TableRow className={PHONE_ROW}>
+      <TableCell variant="nowrap" className={PHONE_LINE}>
+        <RelativeTime
+          value={receipt.created_at}
+          locale={locale}
+          className="whitespace-nowrap text-caption text-muted-foreground"
+        />
+      </TableCell>
+      <TableCell keepOnPhone className={WRAPPED_CELL}>
         <div className="flex min-w-0 flex-col gap-1">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             <Text as="span" weight="medium">
@@ -311,15 +268,44 @@ function ReceiptRow({
               <Badge variant="red">{t("agentGitHub.refused")}</Badge>
             ) : null}
           </div>
-          {detailLine}
+          {parts.length > 0 ? (
+            <Text as="span" variant="sub">
+              {/* Each part wraps as a whole; only a part wider than the line
+                  breaks inside. */}
+              {parts.map((part, index) => (
+                <Fragment key={part}>
+                  {index > 0 ? " · " : null}
+                  <span className="inline-block max-w-full [overflow-wrap:anywhere]">
+                    {part}
+                  </span>
+                </Fragment>
+              ))}
+            </Text>
+          ) : null}
         </div>
       </TableCell>
-      <TableCell variant="nowrap">
-        <RelativeTime
-          value={receipt.created_at}
-          locale={locale}
-          className="whitespace-nowrap text-caption text-muted-foreground"
-        />
+      <TableCell
+        keepOnPhone
+        data-label={t("agentGitHub.table.repository")}
+        className={WRAPPED_CELL}
+      >
+        {repository ?? "—"}
+      </TableCell>
+      <TableCell
+        keepOnPhone
+        variant="nowrap"
+        data-label={t("agentGitHub.activity.session")}
+        className={PHONE_LINE}
+      >
+        {result.session_id ? (
+          <Link asChild variant="table">
+            <RouterLink to="/sessions/$id" params={{ id: result.session_id }}>
+              <Code>{shortSessionId(result.session_id)}</Code>
+            </RouterLink>
+          </Link>
+        ) : (
+          "—"
+        )}
       </TableCell>
     </TableRow>
   );
@@ -364,14 +350,20 @@ function Activity({
           <EmptyState framed size="sm" title={t("agentGitHub.activityEmpty")} />
         ) : (
           <TableContainer label={t("agentGitHub.section.activity")} framed>
-            <Table aria-label={t("agentGitHub.section.activity")}>
+            <Table aria-label={t("agentGitHub.section.activity")} stackOnPhone>
               <TableHeader>
                 <TableRow>
-                  <TableHead scope="col">
-                    {t("agentGitHub.table.receipt")}
-                  </TableHead>
-                  <TableHead scope="col" variant="nowrap">
+                  <TableHead scope="col" variant="nowrap" ratio={0}>
                     {t("agentGitHub.table.at")}
+                  </TableHead>
+                  <TableHead scope="col" ratio={3}>
+                    {t("agentGitHub.table.did")}
+                  </TableHead>
+                  <TableHead scope="col">
+                    {t("agentGitHub.table.repository")}
+                  </TableHead>
+                  <TableHead scope="col" variant="nowrap" ratio={0}>
+                    {t("agentGitHub.activity.session")}
                   </TableHead>
                 </TableRow>
               </TableHeader>
@@ -527,6 +519,24 @@ function AllowAddDialog({
   );
 }
 
+/**
+ * The Apps the workspace's agents work as, for its admins: the API names them
+ * to no one else, and a failed read only leaves the names out.
+ */
+function useAuthorAppNames(): readonly string[] {
+  const { client } = useWerft();
+  const workspaceId = useMe()?.workspace?.id ?? "";
+  const admin = useHasPermission("workspace.manage");
+  const apps = useQuery({
+    ...gitHubAppsQuery(client, workspaceId),
+    enabled: admin && workspaceId !== "",
+    retry: false,
+  });
+  return (admin ? (apps.data?.github_apps ?? []) : [])
+    .filter((app) => app.role !== "reviewer")
+    .map((app) => app.name);
+}
+
 function GitHubSettings({
   agentId,
   detail,
@@ -544,207 +554,77 @@ function GitHubSettings({
   const { client } = useWerft();
   const cache = useQueryClient();
   const manages = useManagesAgent();
-  const [draft, setDraft] = useState<Draft | null>(null);
-  // Every ref the tab has seen with its catalog id: a switch answers by ref,
-  // and a repository just turned off may already be gone from the next read.
-  const idsByRef = useRef(new Map<string, string>());
-  const remember = (read: GitHubTabData) => {
-    for (const held of read.selected_repositories ?? [])
-      idsByRef.current.set(held.ref, held.id);
-    for (const option of read.options.repositories)
-      if (option.ref) idsByRef.current.set(option.ref, option.id);
-  };
-  remember(data);
-  // Confirmed switches not yet applied to the draft, in revision order. One
-  // whose repository id is unknown (the re-read failed) holds the ones after
-  // it: each is only the next step of the one before.
-  const waiting = useRef<SavedSwitch[]>([]);
-  const drain = (read: GitHubTabData) => {
-    remember(read);
-    const queue = waiting.current;
-    queue.sort((a, b) => a.revision - b.revision);
-    while (queue[0]) {
-      const saved = queue[0];
-      // A switch that made the first row waits for a read of that row: the
-      // draft takes its push policy from there.
-      if (read.settings_revision === null) return;
-      const id = idsByRef.current.get(saved.ref);
-      if (id === undefined) {
-        // A read that already includes this revision and still has no id for
-        // the ref will never give one.
-        if (saved.revision <= (read.settings_revision ?? 0)) {
-          queue.shift();
-          continue;
-        }
-        return;
-      }
-      queue.shift();
-      const rowPush =
-        read.settings_revision !== null &&
-        read.settings_revision >= saved.revision
-          ? pushAttachedOfRead(read)
-          : null;
-      setDraft((held) =>
-        held ? followSwitch(held, saved, id, rowPush) : held,
-      );
-    }
-  };
-  const toggles = useRepositoryToggles(agentId, (saved) => {
-    waiting.current.push(saved);
-    // The re-read may not have rendered yet, and a repository picked from an
-    // installation only gets its id there: look in the cache too.
-    drain(
-      cache.getQueryData<GitHubTabData>(githubKey(client, agentId)) ?? data,
-    );
-  });
-  // After every render, so the first read that names a waiting ref applies it.
-  useEffect(() => {
-    if (waiting.current.length > 0) drain(data);
-  });
+  const apps = useAuthorAppNames();
+  const toggles = useRepositoryToggles(agentId);
   // The settings the server holds, or what a first save starts from.
-  const base = draft?.from.base ?? data.github ?? data.legacy_defaults;
-  // An older server may still answer "ask", or its approval switch on beside
-  // "allow": both now refuse a push.
-  const legacyPush =
-    (data.github as { push_approval?: unknown } | null)?.push_approval ===
-      true ||
-    (data.push_attached !== "allow" && data.push_attached !== "deny");
-  const basePushAttached: PushAttached = draft
-    ? draft.from.pushAttached
-    : pushAttachedOfRead(data);
-  const settings = draft?.settings ?? base;
-  const pushAttached = draft ? draft.pushAttached : basePushAttached;
-  const saveError = useRef<HTMLDivElement>(null);
-  const pendingRegion = useRef<HTMLDivElement>(null);
-  const saveBar = useRef<HTMLDivElement>(null);
+  const base = data.github ?? data.legacy_defaults;
+  const push = pushOfRead(data);
   const editable = manages && data.enabled && base !== null;
-  // No row yet: the defaults shown are themselves worth saving.
-  const firstSave = editable && data.github === null;
-  // Another save landed after the draft was made.
-  const stale =
-    draft !== null && draft.from.revision !== data.settings_revision;
-
-  const save = useMutation<unknown, ApiError>({
-    mutationFn: () => {
-      const toSave: Draft | null =
-        draft ??
-        (firstSave && base
-          ? {
-              settings: base,
-              pushAttached: basePushAttached,
-              from: {
-                base,
-                pushAttached: basePushAttached,
-                revision: data.settings_revision,
+  const save = useMutation<unknown, ApiError, Change>({
+    mutationFn: (change) =>
+      inTurn(agentId, async () => {
+        const key = githubKey(client, agentId);
+        // Read now, not at the click: a repository switch ahead of this one
+        // raised the revision.
+        const read = cache.getQueryData<GitHubTabData>(key) ?? data;
+        // The tab shows nothing to change without one of the two.
+        const held = (read.github ?? read.legacy_defaults) as Settings;
+        try {
+          return await unwrap(
+            client.PUT("/v1/agents/{id}/github/settings", {
+              params: { path: { id: agentId } },
+              body: {
+                expected_revision: read.settings_revision,
+                settings: withoutRetiredApproval(change.to(held)),
+                // Read by nothing now, but an API from before requires it.
+                start_repository_id: null,
+                // Left out when untouched: the server keeps the saved policy,
+                // or on a first save takes the active release's. A retired
+                // value is written as what it does, so that dropping the
+                // approval switch does not open pushes.
+                ...(change === UNBLOCK_PUSH
+                  ? { push_attached: "allow" as const }
+                  : pushOfRead(read).legacy
+                    ? { push_attached: "deny" as const }
+                    : {}),
               },
-            }
-          : null);
-      if (!toSave) throw new Error("unsavable");
-      return unwrap(
-        client.PUT("/v1/agents/{id}/github/settings", {
-          params: { path: { id: agentId } },
-          body: {
-            expected_revision: toSave.from.revision,
-            settings: withoutRetiredApproval(toSave.settings),
-            // Read by nothing now, but an API from before requires it.
-            start_repository_id: null,
-            // Left out when untouched: the server keeps the row's policy, or
-            // on a first save reads the release active under its lock, not
-            // what this tab loaded before a switch or activation landed.
-            ...(toSave.pushAttached === toSave.from.pushAttached && !legacyPush
-              ? {}
-              : { push_attached: toSave.pushAttached }),
-          },
-        }),
-      );
-    },
-    onSuccess: async () => {
-      setDraft(null);
-      notify(t("agentGitHub.saved"));
-      await cache.invalidateQueries({ queryKey: githubKey(client, agentId) });
-    },
-    onError: async () => {
-      saveError.current?.focus();
-      await cache.invalidateQueries({ queryKey: githubKey(client, agentId) });
-    },
+            }),
+          );
+        } finally {
+          await cache.invalidateQueries({ queryKey: key });
+        }
+      }),
+    onSuccess: (_saved, change) =>
+      notify(
+        t(
+          change === UNBLOCK_PUSH
+            ? "agentGitHub.push.unblocked"
+            : "agentGitHub.saved",
+        ),
+      ),
   });
-  const saveFailure = stale
-    ? t("agentGitHub.stale")
-    : save.error
-      ? save.error.code === "REVISION_CONFLICT"
-        ? t("agentGitHub.conflict")
-        : t("agentGitHub.saveRefused", { reason: failure(save.error, t) })
-      : null;
-
-  const readOnly = !editable || save.isPending;
-  const edit = (
-    change: (current: Settings) => Settings,
-    nextAttached: PushAttached = pushAttached,
-  ) => {
-    if (readOnly || !settings || !base) return;
-    const next = change(settings);
-    // Undone by hand: drop the draft so the tab follows the agent again.
-    if (pendingCount(base, next, basePushAttached, nextAttached) === 0) {
-      setDraft(null);
-      return;
-    }
-    setDraft({
-      settings: next,
-      pushAttached: nextAttached,
-      from: draft?.from ?? {
-        base,
-        pushAttached: basePushAttached,
-        revision: data.settings_revision,
-      },
-    });
+  const settings =
+    base && save.isPending && save.variables ? save.variables.to(base) : base;
+  const change = (next: Change) => {
+    if (!save.isPending) save.mutate(next);
   };
-  const pending =
-    base && draft
-      ? pendingCount(base, draft.settings, basePushAttached, draft.pushAttached)
-      : 0;
-  // A first save turns the github MCP on whatever else it changes, so it
-  // keeps its own title instead of a change count.
-  const pendingTitle = firstSave
-    ? t("agentGitHub.pending.firstTitle")
-    : t("agentGitHub.pending.title", { count: pending });
-  const showSaveBar =
-    manages && (pending > 0 || firstSave || Boolean(saveFailure));
-  // The bar is opaque and stuck to the screen's foot (WCAG 2.4.11): a control
-  // that focus reaches under it scrolls up past it by the bar's height, and the
-  // control in the tab that already has focus when the bar appears or grows
-  // (the switch that made the first change) is scrolled up out from under it,
-  // never past its own top. Focus in a portal (a dialog) sits above the bar.
-  useLayoutEffect(() => {
-    const bar = saveBar.current;
-    if (!showSaveBar || !bar) return;
-    const root = document.documentElement;
-    const fit = () => {
-      root.style.scrollPaddingBottom = `${bar.offsetHeight}px`;
-      const focused = document.activeElement;
-      const tab = bar.parentElement;
-      if (!(focused instanceof HTMLElement) || !tab?.contains(focused)) return;
-      if (bar.contains(focused)) return;
-      const box = focused.getBoundingClientRect();
-      const hidden = Math.min(
-        box.bottom - bar.getBoundingClientRect().top,
-        box.top,
-      );
-      if (hidden > 0) window.scrollBy(0, hidden);
-    };
-    fit();
-    const resized =
-      typeof ResizeObserver === "undefined" ? null : new ResizeObserver(fit);
-    resized?.observe(bar);
-    return () => {
-      resized?.disconnect();
-      root.style.scrollPaddingBottom = "";
-    };
-  }, [showSaveBar]);
+  const refusalAt = (at: Change["at"]) =>
+    save.error && save.variables?.at === at ? (
+      <FieldError>
+        {t("agentGitHub.saveRefused", { reason: failure(save.error, t) })}
+      </FieldError>
+    ) : null;
+  const [confirming, setConfirming] = useState(false);
+  const [asked, setAsked] = useState<keyof typeof CONFIRM>("review");
+  const ask = (next: keyof typeof CONFIRM) => {
+    if (save.isPending) return;
+    setAsked(next);
+    setConfirming(true);
+  };
   const actionsOn = settings?.features.actions ?? false;
   const keys: SectionKey[] = [
     "github",
     ...(settings ? (["repositories", "features"] as const) : []),
-    ...(settings ? (["push"] as const) : []),
     "activity",
     ...(manages && data.enabled ? (["danger"] as const) : []),
   ];
@@ -796,6 +676,9 @@ function GitHubSettings({
             </Badge>
           }
           summary={[
+            ...(apps.length > 0
+              ? [t("agentGitHub.status.app", { name: apps.join(", ") })]
+              : []),
             base === null || data.github === null
               ? t("agentGitHub.status.repositoriesLegacy")
               : t("agentGitHub.status.repositories", {
@@ -867,11 +750,36 @@ function GitHubSettings({
             title={t("github.ceiling.title")}
             description={t("agentGitHub.permissionsHint")}
           >
+            {push.blocked ? (
+              <Alert variant="amber">
+                <AlertDescription>
+                  {t("agentGitHub.push.blocked")}
+                  {refusalAt("push")}
+                </AlertDescription>
+                {editable ? (
+                  <AlertActions>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      aria-haspopup="dialog"
+                      onClick={() => ask("push")}
+                    >
+                      {t("agentGitHub.push.unblock")}
+                    </Button>
+                  </AlertActions>
+                ) : null}
+              </Alert>
+            ) : null}
             <RowList variant="joined">
               <SettingRow
                 title={t("agentGitHub.base")}
                 badge={
-                  <Badge variant="gray">{t("agentGitHub.badge.default")}</Badge>
+                  push.blocked ? (
+                    <Badge variant="amber">
+                      {t("agentGitHub.push.blockedState")}
+                    </Badge>
+                  ) : undefined
                 }
                 description={t("agentGitHub.baseHint")}
                 actions={
@@ -915,52 +823,46 @@ function GitHubSettings({
                     // A locked feature shows why in place of its hint, so
                     // every row keeps one detail line.
                     description={
-                      <>
-                        {option.reason ? (
-                          <>
-                            {t(`agentGitHub.featureReason.${option.reason}`)}{" "}
-                            {option.reason === "github_host_unsupported"
-                              ? null
-                              : settingsLink}
-                          </>
-                        ) : uninstalled.length > 0 ? (
-                          <>
-                            {t("agentGitHub.reviewerNotInstalled", {
-                              repositories: uninstalled.join(", "),
-                            })}{" "}
-                            {settingsLink}
-                          </>
-                        ) : (
-                          t(`agentGitHub.feature.${feature}Hint`)
-                        )}
-                        <Text as="span" variant="meta" className="block">
-                          {t(FEATURE_HELP[feature])}
-                        </Text>
-                      </>
+                      option.reason ? (
+                        <>
+                          {t(`agentGitHub.featureReason.${option.reason}`)}{" "}
+                          {option.reason === "github_host_unsupported"
+                            ? null
+                            : settingsLink}
+                        </>
+                      ) : uninstalled.length > 0 ? (
+                        <>
+                          {t("agentGitHub.reviewerNotInstalled", {
+                            repositories: uninstalled.join(", "),
+                          })}{" "}
+                          {settingsLink}
+                        </>
+                      ) : (
+                        t(`agentGitHub.feature.${feature}Hint`)
+                      )
                     }
+                    meta={refusalAt(feature)}
                     status={onOff(on)}
                     control={
                       <Switch
                         aria-label={t(`agentGitHub.feature.${feature}`)}
                         checked={on}
-                        disabled={readOnly || (!option.available && !on)}
-                        onCheckedChange={(checked) =>
-                          edit((current) => ({
-                            ...current,
-                            features: {
-                              ...current.features,
-                              [feature]: checked,
-                              // One switch: images before it still read checks.
-                              ...(feature === "workflows"
-                                ? { checks: checked }
-                                : {}),
-                            },
-                            // The release refuses a list with Actions off.
-                            ...(feature === "actions" && !checked
-                              ? { actions_allow: [] }
-                              : {}),
-                          }))
-                        }
+                        disabled={!editable || (!option.available && !on)}
+                        aria-disabled={save.isPending || undefined}
+                        onCheckedChange={(checked) => {
+                          if (
+                            checked &&
+                            (feature === "review" || feature === "merge")
+                          )
+                            ask(feature);
+                          else if (
+                            !checked &&
+                            feature === "actions" &&
+                            settings.actions_allow.length > 0
+                          )
+                            ask("actionsOff");
+                          else change(turnFeature(feature, checked));
+                        }}
                       />
                     }
                   />
@@ -989,7 +891,7 @@ function GitHubSettings({
                         type="button"
                         size="sm"
                         aria-haspopup="dialog"
-                        disabled={readOnly}
+                        disabled={!editable}
                         onClick={() => setAdding(true)}
                       >
                         <Plus aria-hidden="true" strokeWidth={1.5} />
@@ -1043,18 +945,9 @@ function GitHubSettings({
                               >
                                 <TableCell className="whitespace-normal py-2">
                                   <div className="flex min-w-0 flex-col gap-1">
-                                    <div className="flex min-w-0 flex-wrap items-center gap-2">
-                                      <Code className="font-medium text-control [overflow-wrap:anywhere]">
-                                        {entry.workflow}
-                                      </Code>
-                                      {base?.actions_allow.some((held) =>
-                                        sameEntry(held, entry),
-                                      ) ? null : (
-                                        <Badge variant="blue">
-                                          {t("agentGitHub.badge.unsaved")}
-                                        </Badge>
-                                      )}
-                                    </div>
+                                    <Code className="font-medium text-control [overflow-wrap:anywhere]">
+                                      {entry.workflow}
+                                    </Code>
                                     <Text
                                       as="span"
                                       variant="meta"
@@ -1076,19 +969,30 @@ function GitHubSettings({
                                 {manages ? (
                                   <TableCell variant="actions">
                                     <RowAction
-                                      disabled={readOnly}
+                                      disabled={!editable}
+                                      aria-disabled={
+                                        save.isPending || undefined
+                                      }
                                       aria-label={t("agentGitHub.removeLabel", {
                                         workflow: entry.workflow,
                                       })}
-                                      onClick={() =>
-                                        edit((current) => ({
-                                          ...current,
-                                          actions_allow:
-                                            current.actions_allow.filter(
-                                              (held) => !sameEntry(held, entry),
-                                            ),
-                                        }))
-                                      }
+                                      onClick={() => {
+                                        if (save.isPending) return;
+                                        // The row and this button go at once.
+                                        document
+                                          .getElementById(ALLOWLIST_ID)
+                                          ?.focus({ preventScroll: true });
+                                        change({
+                                          at: "allowlist",
+                                          to: (held) => ({
+                                            ...held,
+                                            actions_allow:
+                                              held.actions_allow.filter(
+                                                (one) => !sameEntry(one, entry),
+                                              ),
+                                          }),
+                                        });
+                                      }}
                                     >
                                       {t("agentGitHub.remove")}
                                     </RowAction>
@@ -1101,6 +1005,7 @@ function GitHubSettings({
                       </Table>
                     </TableContainer>
                   )}
+                  {refusalAt("allowlist")}
                   <Alert>
                     <AlertDescription>
                       {t("agentGitHub.allowlistNote")}
@@ -1112,37 +1017,21 @@ function GitHubSettings({
                   onOpenChange={setAdding}
                   entries={settings.actions_allow}
                   onAdd={(entry) =>
-                    edit((current) => ({
-                      ...current,
-                      actions_allow: [...current.actions_allow, entry],
-                    }))
+                    change({
+                      at: "allowlist",
+                      to: (held) => ({
+                        ...held,
+                        actions_allow: [
+                          ...held.actions_allow.filter(
+                            (one) => !sameEntry(one, entry),
+                          ),
+                          entry,
+                        ],
+                      }),
+                    })
                   }
                 />
               </div>
-            ) : null}
-          </SettingsSection>
-        </div>
-      ) : null}
-
-      {settings ? (
-        <div id={SECTION.push} tabIndex={-1} className={FOCUS_TARGET}>
-          <SettingsSection
-            title={t("agentGitHub.section.push")}
-            description={t("agentGitHub.pushHint")}
-          >
-            <RowList variant="joined">
-              <PushAttachedRow
-                value={pushAttached}
-                disabled={readOnly}
-                onChange={(next) => edit((current) => current, next)}
-              />
-            </RowList>
-            {pushAttached === "allow" ? (
-              <Alert variant="amber">
-                <AlertDescription>
-                  {t("agentGitHub.pushAttachedAllowNote")}
-                </AlertDescription>
-              </Alert>
             ) : null}
           </SettingsSection>
         </div>
@@ -1158,6 +1047,7 @@ function GitHubSettings({
           title={t("workspace.danger")}
         >
           <DangerZoneRow
+            stackOnPhone
             title={t("agentGitHub.disableRow")}
             description={t("agentGitHub.enabledHint")}
             actionLabel={t("agentGitHub.disableConfirm")}
@@ -1165,75 +1055,6 @@ function GitHubSettings({
             onAction={() => enabled.setConfirming(true)}
           />
         </DangerZone>
-      ) : null}
-      {showSaveBar ? (
-        // Last in the tab and sticky, so it stays at the screen's foot while
-        // there is something to save, even far down at the push section.
-        <div
-          ref={saveBar}
-          className="sticky bottom-(--werft-shell-foot) z-10 bg-background pt-2 pb-4"
-        >
-          <Alert
-            ref={pendingRegion}
-            tabIndex={-1}
-            variant={saveFailure ? "red" : "blue"}
-            role="region"
-            aria-label={pendingTitle}
-            className="outline-none"
-          >
-            <AlertTitle>{pendingTitle}</AlertTitle>
-            <AlertDescription>
-              {t("agentGitHub.pending.body")}
-              {saveFailure ? (
-                <div
-                  ref={saveError}
-                  tabIndex={-1}
-                  className="mt-2 outline-none"
-                >
-                  <FieldError>{saveFailure}</FieldError>
-                </div>
-              ) : null}
-            </AlertDescription>
-            <AlertActions>
-              <Button
-                type="button"
-                size="sm"
-                disabled={
-                  (pending === 0 && !firstSave) ||
-                  stale ||
-                  save.isPending ||
-                  toggles.pending
-                }
-                once={true}
-                onClick={() => save.mutate()}
-              >
-                {save.isPending
-                  ? t("agentGitHub.pending.saving")
-                  : t("agentGitHub.pending.save")}
-              </Button>
-              {draft !== null || saveFailure ? (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  disabled={save.isPending}
-                  onClick={() => {
-                    setDraft(null);
-                    save.reset();
-                    // The region stays for a first save but this button goes.
-                    if (firstSave) pendingRegion.current?.focus();
-                  }}
-                >
-                  {t(
-                    stale || save.error?.code === "REVISION_CONFLICT"
-                      ? "agentGitHub.pending.reload"
-                      : "agentGitHub.pending.revert",
-                  )}
-                </Button>
-              ) : null}
-            </AlertActions>
-          </Alert>
-        </div>
       ) : null}
       {enabled.update.error && !enabled.confirming && data.enabled ? (
         <FieldError>{failure(enabled.update.error, t)}</FieldError>
@@ -1253,42 +1074,24 @@ function GitHubSettings({
           <FieldError>{failure(enabled.update.error, t)}</FieldError>
         ) : null}
       </ConfirmDialog>
+      <ConfirmDialog
+        open={confirming}
+        onOpenChange={setConfirming}
+        title={t(CONFIRM_TEXT[asked].title)}
+        consequence={t(CONFIRM_TEXT[asked].body, {
+          count: base?.actions_allow.length ?? 0,
+        })}
+        confirmLabel={t(CONFIRM_TEXT[asked].label)}
+        cancelLabel={t("common.cancel")}
+        busy={save.isPending}
+        // A refusal shows where the change was made.
+        onConfirm={() =>
+          save.mutate(CONFIRM[asked], { onSettled: () => setConfirming(false) })
+        }
+        // [Unblock] goes with the block.
+        fallbackFocus={() => document.getElementById(SECTION.features)}
+      />
     </>
-  );
-}
-
-function PushAttachedRow({
-  value,
-  disabled,
-  onChange,
-}: {
-  readonly value: PushAttached;
-  readonly disabled: boolean;
-  readonly onChange: (next: PushAttached) => void;
-}): ReactNode {
-  const { t } = useI18n();
-  const hintId = useId();
-  return (
-    <SettingRow
-      title={t("agentGitHub.pushAttached")}
-      description={<span id={hintId}>{t("agentGitHub.pushAttachedHint")}</span>}
-      control={
-        <NativeSelect
-          size="sm"
-          value={value}
-          disabled={disabled}
-          aria-label={t("agentGitHub.pushAttached")}
-          aria-describedby={hintId}
-          onChange={(event) => onChange(event.target.value as PushAttached)}
-        >
-          {PUSH_ATTACHED.map((option) => (
-            <NativeSelectOption key={option} value={option}>
-              {t(`agentGitHub.pushAttached.${option}`)}
-            </NativeSelectOption>
-          ))}
-        </NativeSelect>
-      }
-    />
   );
 }
 
@@ -1296,7 +1099,6 @@ const SECTION_LABEL = {
   github: "agentGitHub.section.github",
   repositories: "github.repos.title",
   features: "github.ceiling.title",
-  push: "agentGitHub.section.push",
   activity: "agentGitHub.section.activity",
   danger: "workspace.danger",
 } as const satisfies Record<SectionKey, MessageKey>;
