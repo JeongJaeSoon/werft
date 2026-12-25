@@ -34,10 +34,98 @@ scripts/test-ops.sh start
 
 設置直後・1 時間後・業務終了前に、`status` とログ、ディスク・inode 空き（20% 未満になる前に対応）、自動バックアップと [GC dry-run](/run-server/self-hosting/backup-and-restore)、[key 失効連絡](/run-server/self-hosting/users-and-keys)、[セッションルール](/run-server/self-hosting/reference/configuration#웹에서-정하는-실행-한도)（セッション費用既定 25 USD）、[Datadog 監視](/run-server/self-hosting/observability#3-datadog-agent-감시-구성)を確認します。
 
-3. **設置の全削除（`reset`）**: `reset` は停止コマンドではなく、この project のコンテナ・DB・LocalStack・worker・workspace volume・セッション・checkpoint・API key をすべて削除します。[バックアップ](/run-server/self-hosting/backup-and-restore)と別環境での復元を確認した後にのみ実行します。
+3. **設置の削除（`reset`）**: `reset` は停止コマンドではなく、この設置のコンテナ、ネットワーク、volume を削除します。DB にあったセッション・会話・API key と作業スペース、LocalStack の object も一緒に消え、元に戻せません。[バックアップ](/run-server/self-hosting/backup-and-restore)と別環境での復元を確認した後にのみ実行します。
+
+**`reset` は S3 bucket の object、秘密の設定ファイル、バックアップを削除しません。** S3 を使う設置では、会話の原文、checkpoint、成果物が bucket にそのまま残ります。これらも削除するには、`reset` を実行する前に[削除する場所の一覧](#after-reset)を作ります。
 
 ```bash
 scripts/test-ops.sh reset --yes
+```
+
+#### `reset` の後に残るものを削除する [#after-reset]
+
+| 残るもの | 入っているもの | 削除する方法 |
+| --- | --- | --- |
+| S3 bucket の `sessions/`、`session-archive/` | 会話の原文、checkpoint、成果物、保管したセッションイベント | 下の 1–3 |
+| S3 bucket の `workspaces/` | アップロードしたスキルと拡張バンドル | 下の 1–3 |
+| S3 bucket の `deletions/` | 削除したことの記録。id、版の番号、時刻だけがあり、内容はありません | バックアップをすべて削除した後に削除します。この記録がないと、バックアップを復元したときに、すでに削除した内容が戻ることがあります |
+| 秘密の設定ファイル `/etc/werft/test-ops.env` | DB のパスワード、`PLATFORM_SECRET_KEY`、S3 key | 下の 4。S3 key はファイルを削除しても有効なので、AWS で別に失効させます |
+| 設定ドキュメント `/etc/werft/settings.json` | 最初に取り込んだ接続とリポジトリの設定 | 下の 4 |
+| バックアップ `/var/lib/werft/test-ops/backups/` | DB 全体と object のコピー | 下の 4。別の場所に移したコピーはその場所で削除します |
+| `/var/lib/werft/test-ops/` の残り | 配備・アップグレード・復元訓練の記録 | 不要なら削除します。もう一度配備するときに使う `reset-<時刻>.json` もここにあります |
+| 取得したイメージ | Werft のプログラム | 別の設置が使っていないことを確認し、`docker image rm` で削除します |
+
+**下のコマンドは元に戻せません。** 2 の一覧に入った object は、以前の version まですべて消えます。復元に使うバックアップを残すかどうかを先に決めます。1–3 には `aws` CLI と `jq`、そしてこの bucket の version の一覧、legal hold の解除、version の削除ができる AWS の資格情報が必要です。1–3 は同じシェルで続けて実行します。`TEST_OPS_PROJECT`、`TEST_OPS_ENV_FILE`、`TEST_OPS_STATE_DIR` を変えた設置では、コマンドの名前とパスもその値に変えます。
+
+1. **`reset` を実行する前に**、この設置のセッションとワークスペースから、削除する場所の一覧を作ります。object の名前には設置の名前がなく、セッションとワークスペースの id だけがあります。`reset` が DB を削除した後は、この一覧を作れません。一覧を作った後に新しいセッションを始めた場合は、作り直します。
+
+```bash
+REMOVE_DIR="$HOME/werft-remove"
+install -d -m 700 "$REMOVE_DIR"
+POSTGRES_CONTAINER="$(docker ps -q --filter label=com.docker.compose.project=werft-test-ops --filter label=com.docker.compose.service=postgres)"
+docker exec -i "$POSTGRES_CONTAINER" sh -c \
+  'psql -X -q -At -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
+  >"$REMOVE_DIR/prefixes" <<'SQL'
+SELECT 'sessions/' || id || '/' FROM sessions
+UNION ALL SELECT 'session-archive/' || id || '/' FROM sessions
+UNION ALL SELECT 'workspaces/' || id || '/bundles/' FROM workspaces;
+SQL
+wc -l "$REMOVE_DIR/prefixes"
+```
+
+2. `reset` が終わった後、その場所にある object version を書き出します。この段階では何も削除しません。最後の出力で、場所と数がこの設置のものか確認します。`failed:` が出た場合は一覧がそろっていないので、原因を直してこの段階をやり直します。
+
+```bash
+export AWS_REGION='<region>' AWS_PAGER=
+BUCKET='<bucket>'
+set -o pipefail
+: >"$REMOVE_DIR/targets"
+while IFS= read -r prefix; do
+  case "$prefix" in
+    sessions/* | session-archive/* | workspaces/* | deletions/*) ;;
+    *) echo "skipped: $prefix" >&2; continue ;;
+  esac
+  aws s3api list-object-versions --bucket "$BUCKET" --prefix "$prefix" --output json |
+    jq -c '((.Versions // [])[] | {key: .Key, version: .VersionId, marker: false}),
+      ((.DeleteMarkers // [])[] | {key: .Key, version: .VersionId, marker: true})' \
+      >>"$REMOVE_DIR/targets" || { echo "failed: $prefix" >&2; break; }
+done <"$REMOVE_DIR/prefixes"
+jq -r '.key | split("/") | .[0:2] | join("/")' "$REMOVE_DIR/targets" | sort | uniq -c
+```
+
+3. 書き出した version だけを 1 つずつ削除します。checkpoint には legal hold がかかっているため、先に解除します。終わったら 2 をもう一度実行し、何も出ないことを確認します。
+
+```bash
+while IFS= read -r target; do
+  key="$(jq -r .key <<<"$target")"
+  version="$(jq -r .version <<<"$target")"
+  if [ "$(jq -r .marker <<<"$target")" = false ]; then
+    aws s3api put-object-legal-hold --bucket "$BUCKET" --key "$key" \
+      --version-id "$version" --legal-hold Status=OFF ||
+      echo "failed: hold on $key $version" >&2
+  fi
+  aws s3api delete-object --bucket "$BUCKET" --key "$key" --version-id "$version" ||
+    echo "failed: delete $key $version" >&2
+done <"$REMOVE_DIR/targets"
+```
+
+4. 秘密の設定ファイル、設定ドキュメント、バックアップを削除します。同じファイルやフォルダーを使う別の設置がないことを先に確認します。秘密の設定ファイルの `PLATFORM_SECRET_KEY` がないと、バックアップに入っている接続の key と App の秘密値を開けないので、バックアップを残すにはこの値も別に保管します。
+
+```bash
+rm -i /etc/werft/test-ops.env /etc/werft/settings.json
+rm -rI /var/lib/werft/test-ops/backups
+```
+
+**一覧を作らずにすでに `reset` した場合は**、bucket を誰が使っているかによって変わります。
+
+- **この設置だけが使った bucket**: 1 の代わりに下の一覧を使い、2 と 3 を実行します。4 つの場所の object をすべて削除します。バックアップを残す場合は `deletions/` を外します。bucket が空になれば、bucket も削除できます。
+- **別の Werft 設置と一緒に使った bucket**: 下の一覧を使いません。別の設置の会話まで削除します。バックアップがあれば、その `objects/` の下のフォルダー名が、バックアップした時までの場所です。その後に作ったセッションは、id を 1 つずつ確認して削除します。
+- **Werft 以外と一緒に使った bucket**: 相手が同じ名前の場所を使っていないことを確認した後にのみ、下の一覧を使います。
+
+```bash
+REMOVE_DIR="$HOME/werft-remove"
+install -d -m 700 "$REMOVE_DIR"
+printf '%s\n' sessions/ session-archive/ workspaces/ deletions/ >"$REMOVE_DIR/prefixes"
 ```
 
 ### 2. Kubernetes の停止と削除 [#2-kubernetes-중지와-제거]
