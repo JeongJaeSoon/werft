@@ -7156,27 +7156,56 @@ describe("startCredentialProxy", () => {
         );
 
         test.skipIf(lan === undefined)(
-          "a model call waits there for an authorizer that cannot tell them yet, and goes, or is refused, by what it then tells",
+          "a model call waits for an authorizer that cannot tell them yet, holding no connection open, and goes, or is refused, by what it then tells",
           async () => {
-            for (const [deny, status] of [
-              [["postgres"], 200],
-              [[lan ?? ""], 403],
-            ] as const) {
-              const up = inside();
-              let asks = 0;
-              const { auth, server, told } = asking(
-                () => granted(up.port, { recheck: true }),
-                () => {
-                  asks += 1;
-                  return asks < 3
-                    ? new Response("away", { status: 503 })
-                    : Response.json({ deny });
+            // What is told after the wait, and at the next connection.
+            for (const { waited, stood, status, asked } of [
+              { waited: "postgres", stood: "postgres", status: 200, asked: 5 },
+              { waited: lan ?? "", stood: "", status: 403, asked: 4 },
+              { waited: "postgres", stood: lan ?? "", status: 403, asked: 5 },
+            ]) {
+              let open = 0;
+              let written = 0;
+              const up = Bun.listen({
+                hostname: "0.0.0.0",
+                port: 0,
+                socket: {
+                  open() {
+                    open += 1;
+                  },
+                  close() {
+                    open -= 1;
+                  },
+                  data(socket) {
+                    written += 1;
+                    socket.end(
+                      "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: 2\r\n\r\n{}",
+                    );
+                  },
                 },
-              );
-              expect((await messages(server.port)).status).toBe(status);
-              expect(up.seen).toHaveLength(status === 200 ? 1 : 0);
-              expect(auth.asked).toHaveLength(1);
-              expect(told()).toBe(3);
+              });
+              try {
+                const openAt: number[] = [];
+                const { auth, server, told } = asking(
+                  () => granted(up.port, { recheck: true }),
+                  () => {
+                    openAt.push(open);
+                    if (openAt.length < 4) {
+                      return new Response("away", { status: 503 });
+                    }
+                    return Response.json({
+                      deny: [openAt.length === 4 ? waited : stood],
+                    });
+                  },
+                );
+                expect((await messages(server.port)).status).toBe(status);
+                expect(written).toBe(status === 200 ? 1 : 0);
+                expect(auth.asked).toHaveLength(1);
+                expect(told()).toBe(asked);
+                expect(openAt.slice(1, 4)).toEqual([0, 0, 0]);
+              } finally {
+                up.stop(true);
+              }
             }
           },
         );

@@ -223,12 +223,15 @@ export type EgressGrant = Billed & {
 /**
  * What an exchange is told of the call since its grant. `line`: the time the
  * call stood in its provider's line before this exchange, for its log lines
- * (lineWaited), nothing when it did not.
+ * (lineWaited), nothing when it did not. `again`: asks for the
+ * installation's hosts once, a connection standing; `told`: waits, with none
+ * open, until they are told, false when they were not or the call may not wait.
  */
 export type ExchangeSince = {
   denied: () => readonly string[];
   unsure: () => boolean;
   again?: () => Promise<boolean>;
+  told?: () => Promise<boolean>;
   caught?: (provider: Response) => number;
   line?: () => LineWait | Record<string, never>;
   // True as the request starts to go; false again if none of it was written.
