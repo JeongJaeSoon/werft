@@ -33,6 +33,7 @@ import {
   type GitHubConnection,
   type GitHubGateReceipt,
   type SessionCatalog,
+  TASK_REACH_TEXT,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
@@ -411,7 +412,7 @@ describe("wireConversationReads", () => {
     const { started } = await told();
     expect(started).toContain('Your name is "fixture agent".');
     expect(started).toContain("Answer in Korean.");
-    expect(started).toContain("- no GitHub repository");
+    expect(started).toContain(TASK_REACH_TEXT);
 
     const [release] = await db
       .select()
@@ -448,6 +449,65 @@ describe("wireConversationReads", () => {
     expect(
       await schema.activeAgentCard(db, crypto.randomUUID(), agentId),
     ).toBeNull();
+  });
+
+  test("a turn is told what holds of every task, and never which servers or repositories its agent has, wherever its channel is", async () => {
+    const stage = await proposalPressStage(db);
+    await db.insert(schema.workspaceMcpServers).values({
+      id: crypto.randomUUID(),
+      workspaceId: stage.workspaceId,
+      name: "payroll",
+      url: "https://payroll.example.com",
+      authKind: "none",
+      toolDefault: "allow_all",
+      tools: [{ name: "post", description: null }],
+    });
+    const { rows } = await client.query<{
+      conversation_id: string;
+      topic_id: string;
+    }>(
+      "SELECT conversation_id, topic_id FROM conversation_turns WHERE id = $1",
+      [stage.turnId],
+    );
+    const told = async () => {
+      const { topicSessionChecks } = wireConversationReads({
+        db,
+        catalog: PRESS_CATALOG,
+        store: { previousTurn: () => Promise.resolve(null) },
+        sharing: { sharingOf: async () => null },
+        logger: { warn() {} },
+      } as unknown as Parameters<typeof wireConversationReads>[0]);
+      const out = await topicSessionChecks.handOut(
+        {
+          turn_id: conversationTurnIdSchema.parse(crypto.randomUUID()),
+          scope: {
+            workspace_id: stage.workspaceId,
+            agent_id: stage.agentId,
+            ...rows[0],
+          },
+          input: { text: "hi" },
+          fresh_input: { text: "hi" },
+        } as unknown as ConversationRuntimeTurn,
+        conversationRuntimeIdSchema.parse(crypto.randomUUID()),
+        true,
+      );
+      return out.fresh_input.text;
+    };
+    // Internal, shared, and never heard of.
+    for (const [externalShared, externalSharedAt] of [
+      [false, new Date()],
+      [true, new Date()],
+      [false, null],
+    ] as const) {
+      await db
+        .update(schema.surfaceBindings)
+        .set({ externalShared, externalSharedAt })
+        .where(eq(schema.surfaceBindings.agentId, stage.agentId));
+      const text = await told();
+      expect(text).toContain(TASK_REACH_TEXT);
+      expect(text).not.toContain("payroll");
+      expect(text).not.toContain("sandbox");
+    }
   });
 
   test("a turn's permit is raised by the bytes of its agent's stored instructions, for its own calls alone, and never lowered", async () => {
@@ -510,7 +570,6 @@ describe("wireConversationReads", () => {
           name: "fixture agent",
           agentsMd: '지침\n"',
           language: null,
-          reach: { repositories: 0, servers: [] },
         }),
       );
     expect(await bytesOf(stage.turnId)).toBe(raised);

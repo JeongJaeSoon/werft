@@ -66,11 +66,6 @@ export function wireConversationReads(
     channelSharingNow({ sharing: deps.sharing }),
   );
   const workspaceMcp = createPostgresAgentWorkspaceMcpStore(deps.db);
-  const repositoriesOf = agentRepositoriesOn(deps.db, deps.catalog);
-  const serversOnOf = async (workspaceId: string, agentId: string) =>
-    ((await workspaceMcp.list(workspaceId, agentId)) ?? []).filter(
-      (server) => server.on,
-    );
   const sharingOf = turnChannelSharingNow({ store, sharing: deps.sharing });
   return {
     followUpTool: createFollowUpTool({
@@ -84,20 +79,12 @@ export function wireConversationReads(
       turns: store,
       repositoryReads: repositories.readable,
       instructions: async ({ scope }) => {
-        const ids = [scope.workspace_id, scope.agent_id] as const;
-        const agent = await activeAgentCard(deps.db, ...ids);
-        if (agent === null) return "";
-        const [repositories, servers] = await Promise.all([
-          repositoriesOf(...ids),
-          serversOnOf(...ids),
-        ]);
-        return conversationAgentText({
-          ...agent,
-          reach: {
-            repositories: repositories.length,
-            servers: servers.map(({ name }) => name),
-          },
-        });
+        const agent = await activeAgentCard(
+          deps.db,
+          scope.workspace_id,
+          scope.agent_id,
+        );
+        return agent === null ? "" : conversationAgentText(agent);
       },
       allowRequestBytes: (turnId, bytes) =>
         allowTurnRequestBytes(deps.db, turnId, bytes),
@@ -111,8 +98,11 @@ export function wireConversationReads(
       contexts,
       events: deps.events,
       repositories: repositories.reads,
-      repositoriesOf,
-      serversOnOf,
+      repositoriesOf: agentRepositoriesOn(deps.db, deps.catalog),
+      serversOnOf: async (workspaceId, agentId) =>
+        ((await workspaceMcp.list(workspaceId, agentId)) ?? []).filter(
+          (server) => server.on,
+        ),
       sharingOf,
     }),
   };
