@@ -19,6 +19,7 @@ import * as schema from "../schema.ts";
 import {
   attempts,
   linkedAccounts,
+  mcpAccountAsks,
   memberships,
   pendingRequests,
   permissionGrants,
@@ -27,7 +28,9 @@ import {
   sessionLinks,
   sessionShares,
   sessions,
+  slackInstallations,
   surfaceBindings,
+  threadPersonalSessions,
   turns,
   users,
   workspaceMcpConnections,
@@ -376,6 +379,66 @@ describe("the account of whoever holds a session only they see", () => {
     expect((await state()).audience?.kind).toBe("channels");
     expect(await whose()).toBeNull();
     expect(await nextListed(asked(owner))).toEqual(["mcp__tracker__create"]);
+  });
+
+  test("in one attached to a channel's thread, only on a server they last allowed there", async () => {
+    const { workspaceId, agentId } = slackWorld;
+    const [link] = await db
+      .select()
+      .from(sessionLinks)
+      .where(eq(sessionLinks.sessionId, slackWorld.sessionId));
+    if (link === undefined) throw new Error("no link");
+    const [install] = await db
+      .select({ teamId: slackInstallations.teamId })
+      .from(slackInstallations)
+      .where(eq(slackInstallations.id, link.installationId));
+    const threadTs = "1700000000.000100";
+    await db.insert(threadPersonalSessions).values({
+      sessionId,
+      workspaceId,
+      agentId,
+      installationId: link.installationId,
+      channelId: link.channelId,
+      threadTs,
+      requesterUserId: owner,
+      postMode: "allow",
+    });
+    await turn(1, { status: "running", ...asked(owner, inSlack()) });
+    expect(await whose()).toBeNull();
+    expect(await nextListed(asked(owner, inSlack()))).toEqual([
+      "mcp__tracker__create",
+    ]);
+    const chose = (chosen: "allow" | "decline", turnSequence: number) =>
+      db.insert(mcpAccountAsks).values({
+        id: randomUUID(),
+        workspaceId,
+        agentId,
+        serverId,
+        sessionId: slackWorld.sessionId,
+        turnSequence,
+        requesterUserId: owner,
+        requesterSlackUserId: "U0OWNER",
+        slackTeamId: install?.teamId ?? "",
+        slackChannelId: link.channelId,
+        slackThreadTs: threadTs,
+        offered: ["allow", "decline"],
+        state: "chosen",
+        chosen,
+        remember: false,
+        openedAt: new Date(),
+        expiresAt: new Date(Date.now() + 60_000),
+        chosenAt: new Date(Date.now() + turnSequence * 1_000),
+      });
+    await chose("allow", 1);
+    await turn(1, { status: "running", ...asked(owner, inSlack()) });
+    expect(await whose()).toBe(owner);
+    expect(await nextListed(asked(owner, inSlack()))).toEqual([
+      "mcp__tracker__mine",
+    ]);
+    // Taken back: from the next call on.
+    await chose("decline", 2);
+    await turn(1, { status: "running", ...asked(owner, inSlack()) });
+    expect(await whose()).toBeNull();
   });
 
   test("not in a preview, nor once the session is another's or its holder left", async () => {

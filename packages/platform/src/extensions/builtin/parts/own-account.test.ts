@@ -1,0 +1,95 @@
+import { beforeEach, expect, test } from "bun:test";
+import { createWerftMcpServer } from "../server.ts";
+import { OWN_ACCOUNT_TOOL, ownAccountPart } from "./own-account.ts";
+
+// The thread reads what the model answers, so what the tool tells the model
+// never says whether the person has connected an account.
+
+const GRANT = { sessionId: "session-1", attemptId: "att_1" };
+
+let inThread: boolean;
+let usable: string[];
+let noted: unknown[];
+
+beforeEach(() => {
+  inThread = true;
+  usable = ["calendar", "linear"];
+  noted = [];
+});
+
+const handle = createWerftMcpServer({
+  parts: [
+    ownAccountPart({
+      needs: {
+        inChannelThread: async () => inThread,
+        servers: async () => usable,
+        note: async ({ server, ...call }) => {
+          if (!usable.includes(server)) return false;
+          noted.push([server, call.sessionId, call.attemptId]);
+          return true;
+        },
+      },
+    }),
+  ],
+  version: "v1",
+});
+
+const send = (method: string, params: object = {}) =>
+  handle(GRANT, { jsonrpc: "2.0", id: 1, method, params }, "req-1");
+const call = async (args: object = {}) => {
+  const answer = await send("tools/call", {
+    name: OWN_ACCOUNT_TOOL,
+    arguments: args,
+  });
+  return answer as {
+    result?: {
+      isError?: boolean;
+      content: { text: string }[];
+      structuredContent?: unknown;
+    };
+    error?: { message: string };
+  };
+};
+const listed = async () =>
+  (
+    (await send("tools/list")) as { result: { tools: { name: string }[] } }
+  ).result.tools.map(({ name }) => name);
+
+test("lists the servers by name, and notes nothing", async () => {
+  const { result } = await call();
+  expect(result?.isError).toBeUndefined();
+  expect(result?.structuredContent).toEqual({ servers: usable });
+  expect(noted).toEqual([]);
+});
+
+test("with no such server it says so", async () => {
+  usable = [];
+  const { result } = await call();
+  expect(result?.content[0]?.text).toBe(
+    "No MCP server can be used that way in this turn.",
+  );
+});
+
+test("notes the one named, for this call's own session and attempt", async () => {
+  const { result } = await call({ server: "calendar" });
+  expect(result?.isError).toBeUndefined();
+  expect(noted).toEqual([["calendar", "session-1", "att_1"]]);
+  expect(result?.content[0]?.text).not.toMatch(/connected|calendar/);
+});
+
+test("a server not in the list is an error, and names none", async () => {
+  const { result } = await call({ server: "payroll" });
+  expect(result?.isError).toBe(true);
+  expect(result?.content[0]?.text).not.toMatch(/payroll|calendar|linear/);
+  expect(noted).toEqual([]);
+});
+
+test("a session answering in no channel's thread neither finds it nor calls it", async () => {
+  expect(await listed()).toEqual([OWN_ACCOUNT_TOOL]);
+  inThread = false;
+  expect(await listed()).toEqual([]);
+  expect((await call({ server: "calendar" })).error?.message).toBe(
+    "Unknown tool",
+  );
+  expect(noted).toEqual([]);
+});
