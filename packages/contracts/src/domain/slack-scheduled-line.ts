@@ -12,7 +12,12 @@ type Stopped = { by: string; at: Date };
  */
 export type SlackScheduledLine =
   | { kind: "routine"; name: string; stopped?: Stopped }
-  | { kind: "follow_up"; note: string; dueAt: Date; stopped?: Stopped };
+  | {
+      kind: "follow_up";
+      note: string | null;
+      dueAt: Date;
+      stopped?: Stopped;
+    };
 
 type Messages = Readonly<
   Record<
@@ -70,7 +75,7 @@ export function slackScheduledLine(
         ]
       : [
           words.lookBack,
-          line.note,
+          ...(line.note === null ? [] : [line.note]),
           words.lookBackDue.replace("{due}", () => slackDateTime(line.dueAt)),
           stopped ?? words.lookBackStopAsked,
         ]

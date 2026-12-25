@@ -460,6 +460,50 @@ describe("a look back", () => {
     expect(await lines()).toEqual([]);
   }, 30_000);
 
+  test("tells no other turn or thread the note of a turn that read another channel", async () => {
+    const { pauser } = wired();
+    const note = "What the other channel said";
+    const read = async (channelId: string) => {
+      await client.query(
+        "DELETE FROM conversation_turn_channel_reads WHERE turn_id = $1",
+        [stage.turnId],
+      );
+      await client.query(
+        `INSERT INTO conversation_turn_channel_reads
+           (turn_id, team_id, channel_id, channel_name, method, posts)
+         VALUES ($1, $2, $3, 'read', 'history', 1)`,
+        [stage.turnId, TEAM, channelId],
+      );
+    };
+    await lines();
+    try {
+      const pressed = await lookBack(note);
+      const asked = await lookBack(note);
+      const listed = async () =>
+        JSON.stringify(await said(people.maker, { action: "list" }));
+      await read(CHANNEL);
+      expect(await listed()).toContain(note);
+
+      await read("C0ELSE");
+      expect(await listed()).toContain(asked);
+      expect(await listed()).not.toContain(note);
+      expect(await said(people.maker, { action: "stop", id: asked })).toEqual({
+        outcome: "stopped",
+      });
+      expect(await pauser.stopLookBack(press(people.team, pressed))).toBe(
+        "stopped",
+      );
+      const texts = (await lines()).map(({ body }) => String(body.text));
+      expect(texts).toHaveLength(2);
+      expect(texts.join()).not.toContain(note);
+    } finally {
+      await client.query(
+        "DELETE FROM conversation_turn_channel_reads WHERE turn_id = $1",
+        [stage.turnId],
+      );
+    }
+  }, 30_000);
+
   test("is neither told nor stopped in words until it wakes its agent", async () => {
     const id = await lookBack("Not told yet");
     const listed = await said(people.maker, { action: "list" }, "record");

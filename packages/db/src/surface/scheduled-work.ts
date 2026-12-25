@@ -10,6 +10,7 @@ import {
 } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import { channelKindOf } from "../access-control/index.ts";
+import { leftForLaterTurns } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { noticeLocale } from "./notice-locale.ts";
@@ -81,7 +82,10 @@ export function createPostgresScheduledWork(db: Database) {
       }));
     },
 
-    /** Its open look backs, the soonest first; `id` names one alone. */
+    /**
+     * Its open look backs, the soonest first; `id` names one alone. The note is
+     * as another turn may have it, for a thread is told it too.
+     */
     async lookBacks(
       workspaceId: string,
       agentId: string,
@@ -98,10 +102,12 @@ export function createPostgresScheduledWork(db: Database) {
         made_by: string | null;
       }>(
         await db.execute(sql`
-          SELECT f.id, f.note, f.due_at, f.asked_by_kind, f.asked_by_id,
+          SELECT f.id, ${leftForLaterTurns(sql`f.note`)} AS note, f.due_at,
+            f.asked_by_kind, f.asked_by_id,
             tp.slack_channel_id AS channel_id,
             ${channelKindOf(sql`c`)} AS channel_kind, u.display_name AS made_by
           FROM conversation_follow_ups f
+          JOIN conversation_turns ct ON ct.id = f.armed_turn_id
           JOIN conversation_topics tp ON tp.id = f.topic_id
           JOIN conversations c ON c.id = f.conversation_id
           LEFT JOIN users u
@@ -114,7 +120,7 @@ export function createPostgresScheduledWork(db: Database) {
       return rows.map((row) => ({
         kind: "follow_up",
         id: row.id,
-        note: row.note ?? "",
+        note: row.note,
         dueAt: new Date(row.due_at),
         askedBy: { kind: row.asked_by_kind, id: row.asked_by_id },
         channelId: row.channel_id,

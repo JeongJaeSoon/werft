@@ -43,6 +43,12 @@ test("with nobody who stopped it, the line says what the button under it does", 
   expect(asked).toEndWith(" · 아래 버튼을 누르면 멈춰요");
 });
 
+test("a look back whose note may not be told is named by its time alone", () => {
+  expect(
+    slackScheduledLine("ko", { kind: "follow_up", note: null, dueAt }),
+  ).toStartWith("한 번 다시 보기 · <!date^");
+});
+
 test("a name that reads as a pattern is kept as it is", () => {
   const note = "$& and {due}";
   expect(

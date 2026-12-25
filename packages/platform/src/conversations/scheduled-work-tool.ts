@@ -41,7 +41,8 @@ export type ScheduledWork = {
     }
   | {
       kind: "follow_up";
-      note: string;
+      /** Null where it may not be told: its turn read another channel. */
+      note: string | null;
       dueAt: Date;
       askedBy: FollowUpAskedBy;
     }
