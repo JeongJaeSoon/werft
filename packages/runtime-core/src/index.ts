@@ -54,6 +54,7 @@ export {
   type GitBundleVerdict,
   gitBundleOffersFrom,
   readGitBundleHeader,
+  readGitBundleHeaderFrom,
 } from "./git-bundle.ts";
 export {
   assertGitEnvironment,

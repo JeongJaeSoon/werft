@@ -29,7 +29,11 @@ import type { RuntimeResumePlan, WorkerCheckpointPort } from "./checkpoint.ts";
 import { localGit } from "./checkpoint-restore.ts";
 import type { WorkerLogger } from "./console-logger.ts";
 import type { EngineExitWatch } from "./engine-processes.ts";
-import { leftToTheRemote, repositoryAccess } from "./light-checkpoint.ts";
+import {
+  leftToTheRemote,
+  repositoryAccess,
+  storedChain,
+} from "./light-checkpoint.ts";
 import { messageOf } from "./message-of.ts";
 import { fetchCommitAlone } from "./remote-base.ts";
 import { RESTORE_SPOOL_PREFIX } from "./restore-plan-parts.ts";
@@ -144,7 +148,7 @@ export async function removePlacedInstructions(input: {
  * The volume as it is, where it is still what the sealed checkpoint was
  * captured from; undefined to restore over it. Nothing the disk says is
  * believed beyond that: the instructions commit is the seal's, fetched
- * again, and the next bundle builds on no earlier one.
+ * again, and what the next bundle may build on is read from the store.
  */
 export async function resumeSealedVolume(
   options: SessionCheckpointsOptions,
@@ -252,7 +256,7 @@ export async function resumeSealedVolume(
     plan,
     bound: {
       instructions: current?.pins ?? InstructionsPins.of(undefined),
-      remote: leftToTheRemote(from.remote, commit),
+      remote: leftToTheRemote(from.remote, commit, repository?.branch ?? ""),
       history: {
         merged: manifest.workspace.remoteBase?.merged,
         restored: head,
@@ -263,6 +267,9 @@ export async function resumeSealedVolume(
         tips: [],
         untracked: from.untracked,
         outputs: storedOutputs(manifest.outputs),
+        ...(manifest.workspace.remoteBase === undefined && {
+          stored: () => storedChain(options.objects, manifest.workspace),
+        }),
       },
     },
   };

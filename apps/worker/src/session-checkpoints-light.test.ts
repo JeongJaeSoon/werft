@@ -49,13 +49,14 @@ import {
 
 import { fetchBranchInstructions } from "./branch-instructions.ts";
 import { IMAGE_GIT_AUTHOR } from "./git-trailers.ts";
-import { captureOntoChain } from "./light-checkpoint.ts";
+import { captureOntoChain, storedChain } from "./light-checkpoint.ts";
 import { SessionCheckpoints } from "./session-checkpoints.ts";
 import { FakeWorkerGateway } from "./testing/fake-gateway.ts";
 import { releaseReason } from "./worker-host-types.ts";
 import { GitWorkspace } from "./workspace.ts";
 import {
   captureWorkspace,
+  DEFAULT_WORKSPACE_CAPTURE_LIMITS,
   type WorkspaceCaptureResult,
 } from "./workspace-capture.ts";
 
@@ -105,6 +106,10 @@ let fullAsks = 1;
 let limitedOnAsk = 0;
 /** The repository the claim names, when not the served one as it is. */
 let claimed: WorkspaceDescriptor | undefined;
+/** The most a chain of bundles may come to, when not the default. */
+let bundleLimit: number | undefined;
+/** Set while no light bundle fits, though a whole one does. */
+let lightOverLimit = false;
 
 /** git's smart HTTP without protocol v2, so no commit is fetched unadvertised. */
 const served = () =>
@@ -157,6 +162,8 @@ beforeEach(async () => {
   fullAsks = 1;
   limitedOnAsk = 0;
   claimed = undefined;
+  bundleLimit = undefined;
+  lightOverLimit = false;
   await git(
     scratch,
     "init",
@@ -200,6 +207,8 @@ class Gateway extends FakeWorkerGateway {
       workspace: claimed ?? descriptor(),
       ...(restore === undefined ? {} : { restore }),
     });
+    // The next one is numbered after it, as the server does.
+    if (restore !== undefined) this.checkpointRevision = restore.revision;
   }
 
   override async requestCheckpoint(
@@ -240,9 +249,18 @@ function worker(
     objects,
     workspaceRoot: workspace,
     instructionFiles: ["CLAUDE.md"],
-    ...(forced && {
-      captureWorkspace: (input) =>
-        captureWorkspace({ ...input, writeIndex: true, writeStash: true }),
+    captureWorkspace: async (input) =>
+      lightOverLimit && input.remoteBase !== undefined
+        ? { status: "refused", reason: "too large", overLimit: true }
+        : captureWorkspace({
+            ...input,
+            ...(forced && { writeIndex: true, writeStash: true }),
+          }),
+    ...(bundleLimit !== undefined && {
+      limits: {
+        ...DEFAULT_WORKSPACE_CAPTURE_LIMITS,
+        maxBundleBytes: bundleLimit,
+      },
     }),
     instructionsCommit: () => preparer.instructionsCommit(),
     // As the worker has it: a restore reads the branch as it is now.
@@ -295,6 +313,7 @@ async function publish(
     recheck: async () => ready,
   });
   if (ref === null) throw new Error("nothing published");
+  gateway.checkpointRevision = ref.revision;
   const bytes = await objects.get(ref.manifest_ref, ref.manifest_version);
   return {
     manifest: claude.checkpointCodec.decode(bytes as Uint8Array),
@@ -458,6 +477,21 @@ async function pushedIsBack(
   expect(plan.replacedBase?.lost).toBeUndefined();
 }
 
+/** The same out of a whole checkpoint, which holds the commits themselves. */
+async function historyIsBack() {
+  expect(await read("pushed.txt")).toBe("the session's, pushed\n");
+  expect(await read("later.txt")).toBe("not pushed\n");
+  const history = await git(workspace, "log", "--format=%s");
+  expect(history).toContain("write pushed.txt\n");
+  expect(history).toContain("write later.txt\n");
+}
+
+/** Text that does not compress much below its length. */
+const noise = (length: number) =>
+  Array.from({ length: Math.ceil(length / 36) }, () =>
+    crypto.randomUUID(),
+  ).join("");
+
 describe("a light checkpoint", () => {
   test("restores onto an empty volume with every kind of local change", async () => {
     let before: Awaited<ReturnType<typeof state>> | undefined;
@@ -548,7 +582,7 @@ describe("a light checkpoint", () => {
     },
   );
 
-  test("starts a new chain after a restore, whatever chain it restored", async () => {
+  test("starts a new light chain after the restore of a light one, and goes on with a whole one", async () => {
     for (const light of [false, true]) {
       const from = await session(everyKindOfChange, { light });
       const next = await replacement(from);
@@ -557,8 +591,10 @@ describe("a light checkpoint", () => {
 
       const published = await publish(next.port, next.gateway, from.objects, 2);
 
-      expect(published.manifest.version).toBe(3);
-      expect(published.manifest.workspace.baseBundles).toBeUndefined();
+      expect(published.manifest.version).toBe(light ? 3 : 2);
+      expect(published.manifest.workspace.baseBundles).toEqual(
+        light ? undefined : [from.manifest.workspace.bundle],
+      );
       await rm(workspace, { force: true, recursive: true });
     }
   }, 30_000);
@@ -880,10 +916,12 @@ describe("a sealed volume of a repository session", () => {
   async function reused(
     volume: Awaited<ReturnType<typeof sealed>>,
     generation: number,
+    work: () => Promise<unknown> = async () => {},
   ) {
     const taken = await reopen(volume, { generation });
     if (taken.plan.mode !== "resume") throw new Error("expected a resume plan");
     expect(taken.plan.reusedVolume).toBe(true);
+    await work();
     return savedAndSealed(taken, volume.from.objects, generation);
   }
 
@@ -914,6 +952,31 @@ describe("a sealed volume of a repository session", () => {
     );
     await rewriteRemote({ "new.txt": "rewritten\n" });
     await pushedIsBack(await (await replacement(from)).restore());
+  });
+
+  test("keeps what the session pushed when a whole one is taken, adding little to it", async () => {
+    const first = await sealed("CLAUDE.md", {
+      light: false,
+      work: async () => {
+        await commit(workspace, { "large.bin": noise(100_000) });
+        await pushedTo("main");
+      },
+    });
+
+    const second = await reused(first, 2);
+    const { from } = await reused(second, 3, () =>
+      commit(workspace, { "after.txt": "the session's own\n" }),
+    );
+
+    const { baseBundles, bundle } = from.manifest.workspace;
+    expect(baseBundles).toEqual([
+      first.from.manifest.workspace.bundle,
+      second.from.manifest.workspace.bundle,
+    ]);
+    expect(bundle.bytes).toBeLessThan(5_000);
+    await rewriteRemote({ "new.txt": "rewritten\n" });
+    await (await replacement(from)).restore();
+    await historyIsBack();
   });
 
   test("is restored over where only the stash of a light one changed", async () => {
@@ -1399,23 +1462,91 @@ describe("a light checkpoint whose base commit is gone", () => {
     expect(existsSync(join(workspace, "theirs.txt"))).toBe(false);
   });
 
-  test("leaves out what the branch has after the restore of a whole checkpoint, which names no commit", async () => {
-    const from = await session(
-      async () => {
-        await commit(workspace, { "local.txt": "the session's own\n" });
-        await mergeSomeoneElses({ "theirs.txt": "someone else's\n" });
+  // A whole checkpoint does not say which of the branch's commits the session
+  // pushed, so nothing is left to the remote after one.
+  describe("where the checkpoint before is whole", () => {
+    const pushedMuch = async () => {
+      await commit(workspace, { "large.bin": noise(100_000) });
+      await pushedTo("main");
+    };
+
+    /** Restored, worked on and saved with light checkpoints on or off. */
+    async function goneOn(
+      from: Awaited<ReturnType<typeof session>>,
+      { light = true, file = "after.txt" } = {},
+    ) {
+      const next = await replacement(from, { light });
+      await next.restore();
+      await commit(workspace, { [file]: "the session's own\n" });
+      const saved = await publish(next.port, next.gateway, from.objects, 2);
+      return { next, saved: { ...saved, objects: from.objects } };
+    }
+
+    const before = {
+      "saved before light ones were turned on": () =>
+        session(pushedMuch, { light: false }),
+      "saved while they were off for a time": async () =>
+        (await goneOn(await session(pushedMuch), { light: false, file: "off" }))
+          .saved,
+      "too large to be saved light": async () => {
+        lightOverLimit = true;
+        const from = await session(pushedMuch);
+        lightOverLimit = false;
+        return from;
       },
-      { light: false },
+    };
+
+    test.each(Object.entries(before))(
+      "keeps what the session pushed, and saves only what is new: %s",
+      async (_name, checkpoint) => {
+        const from = await checkpoint();
+        expect(from.manifest.version).toBe(2);
+
+        const { next, saved } = await goneOn(from);
+        await commit(workspace, { "more.txt": "the session's own\n" });
+        const again = await publish(next.port, next.gateway, from.objects, 2);
+
+        const whole = from.manifest.workspace.bundle;
+        for (const [at, { manifest }] of [saved, again].entries()) {
+          expect(manifest.workspace.remoteBase).toBeUndefined();
+          expect(manifest.workspace.baseBundles).toHaveLength(at + 1);
+          expect(manifest.workspace.bundle.bytes).toBeLessThan(5_000);
+        }
+        expect(whole.bytes).toBeGreaterThan(50_000);
+        await rewriteRemote(rewritten);
+        const back = await replacement({ ...again, objects: from.objects });
+        expect(await back.restore()).not.toHaveProperty("replacedBase");
+        await historyIsBack();
+        expect(await read("after.txt")).toBe("the session's own\n");
+      },
     );
-    expect(from.manifest.workspace).not.toHaveProperty("remoteBase");
-    const next = await replacement(from);
-    await next.restore();
 
-    const second = await publish(next.port, next.gateway, from.objects, 2);
+    test("names the branch it left to the remote once a whole one is over the limit, and says it is gone", async () => {
+      const from = await session(pushedMuch, { light: false });
+      bundleLimit = 50_000;
 
-    expect(second.manifest.workspace.remoteBase?.commits).toEqual([
-      (await git(other, "rev-parse", "main")).trim(),
-    ]);
+      const { saved } = await goneOn(from);
+      const { saved: again } = await goneOn(saved, { file: "more.txt" });
+
+      for (const { manifest } of [saved, again]) {
+        const { bundle, remoteBase } = manifest.workspace;
+        expect(bundle.bytes).toBeLessThan(5_000);
+        expect(remoteBase?.merged).toEqual([
+          { commit: remoteBase?.commits[0] as string, branch: "main" },
+        ]);
+      }
+      await rewriteRemote(rewritten);
+      const plan = await (await replacement(again)).restore();
+      expect(plan.replacedBase?.lost).toEqual({ branches: ["main"], count: 1 });
+      expect(plan.replacedBase?.commits).toEqual([
+        "write more.txt",
+        "write after.txt",
+        "write later.txt",
+      ]);
+      expect(await read("later.txt")).toBe("not pushed\n");
+      expect(await read("after.txt")).toBe("the session's own\n");
+      expect(existsSync(join(workspace, "pushed.txt"))).toBe(false);
+    });
   });
 
   test("knows a commit by who the session commits as, with nothing else to tell by", async () => {
@@ -1891,29 +2022,75 @@ describe("captureOntoChain", () => {
   async function asked(
     previous: typeof chain & { carried?: string[] },
     answers: WorkspaceCaptureResult[],
+    options: { unsure?: string; fits?: () => boolean } = {},
   ) {
     const inputs: unknown[] = [];
+    const { unsure, fits } = options;
     await captureOntoChain(
       async (input) => {
         inputs.push(input);
         return answers.shift() as WorkspaceCaptureResult;
       },
-      { commits: ["c"], previous, maxBundleBytes: 100 },
+      {
+        remote: { commits: ["c"], ...(unsure !== undefined && { unsure }) },
+        previous,
+        maxBundleBytes: 100,
+        ...(fits !== undefined && { fits }),
+      },
     );
     return inputs;
   }
 
   const base = { maxBytes: 90, tips: ["t"] };
+  const tooLarge: WorkspaceCaptureResult = {
+    status: "refused",
+    reason: "big",
+    overLimit: true,
+  };
+  const told = {
+    commits: ["c"],
+    history: { merged: [{ commit: "c", branch: "main" }] },
+  };
 
   test("falls back to the whole chain when a light bundle is over the limit", async () => {
-    const refused = { status: "refused", reason: "big", overLimit: true };
+    expect(await asked(chain, [tooLarge, captured(false, true)])).toEqual([
+      { remoteBase: { commits: ["c"] } },
+      { base },
+    ]);
+  });
 
+  test("goes on with the whole chain while the session may have pushed the commits", async () => {
     expect(
-      await asked(chain, [
-        refused as WorkspaceCaptureResult,
-        captured(false, true),
-      ]),
-    ).toEqual([{ remoteBase: { commits: ["c"] } }, { base }]);
+      await asked(chain, [captured(false, true)], { unsure: "main" }),
+    ).toEqual([{ base }]);
+  });
+
+  test("leaves them to the remote, named, only where a whole bundle is too large", async () => {
+    const light = [{ base }, { remoteBase: told }];
+    expect(
+      await asked(chain, [tooLarge, captured(true, false)], { unsure: "main" }),
+    ).toEqual(light);
+    expect(
+      await asked(chain, [captured(false, true), captured(true, false)], {
+        unsure: "main",
+        fits: () => false,
+      }),
+    ).toEqual(light);
+    const refused: WorkspaceCaptureResult = {
+      status: "refused",
+      reason: "a submodule",
+    };
+    expect(await asked(chain, [refused], { unsure: "main" })).toEqual([
+      { base },
+    ]);
+  });
+
+  test("does not try a whole bundle again on a light chain", async () => {
+    expect(
+      await asked({ ...chain, carried: ["x"] }, [captured(true, true)], {
+        unsure: "main",
+      }),
+    ).toEqual([{ base, remoteBase: { ...told, carried: ["x"] } }]);
   });
 
   test("keeps a light bundle built on a light chain", async () => {
@@ -1929,5 +2106,52 @@ describe("captureOntoChain", () => {
         captured(false, false),
       ]),
     ).toEqual([{ base, remoteBase: { commits: ["c"], carried: ["x"] } }, {}]);
+  });
+});
+
+describe("storedChain", () => {
+  const link = (key: string) => ({ key, bytes: 1, sha256: "a".repeat(64) });
+  const oid = "b".repeat(40);
+  const bundle = `# v2 git bundle\n${oid} refs/heads/main\n\nPACK`;
+  const chained = (read: (key: string) => string | undefined) =>
+    storedChain(
+      {
+        stream: async (key) => {
+          const text = read(key);
+          return text === undefined
+            ? undefined
+            : (async function* () {
+                yield new TextEncoder().encode(text);
+              })();
+        },
+      },
+      {
+        baseBundles: [link("first")],
+        bundle: link("last"),
+        gitCommit: oid,
+        untracked: [],
+      },
+    );
+
+  test("reads what each bundle offers, oldest first", async () => {
+    expect(await chained(() => bundle)).toEqual({
+      links: [link("first"), link("last")],
+      tips: [oid, oid],
+    });
+  });
+
+  test("is no chain to build on where one is gone, unreadable or not answered", async () => {
+    const answers = [
+      () => undefined,
+      () => "not a bundle",
+      () => {
+        throw new Error("the store does not answer");
+      },
+    ];
+    for (const answer of answers) {
+      expect(
+        await chained((key) => (key === "last" ? answer() : bundle)),
+      ).toBeUndefined();
+    }
   });
 });

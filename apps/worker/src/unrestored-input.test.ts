@@ -50,7 +50,7 @@ test("names the merged branches the remote no longer has", () => {
       ...(lost && { lost }),
     });
   expect(line({ branches: ["a", "b"], count: 2 })).toEndWith(
-    "\nRemote branches you had merged whose commits are gone from the repository, so what they brought is not here: a, b.",
+    "\nRemote branches you had merged, pushed to or built on whose commits are gone from the repository, so what they held is not here: a, b.",
   );
   expect(line({ branches: ["a", "b", "c"], count: 5 })).toEndWith(
     ": a, b, c and 2 more.",

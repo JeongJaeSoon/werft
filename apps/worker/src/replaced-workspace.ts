@@ -36,7 +36,10 @@ export type ReplacedWorkspace = {
   branches: string[];
   /** Stash entries that stay in the old checkpoint only. */
   stashes: number;
-  /** Others' branches the session merged whose commits the remote dropped. */
+  /**
+   * Branches the session merged or built on whose commits the remote dropped
+   * and the checkpoint does not hold.
+   */
   lost?: LostBranches;
   /** The same, where the remote has the commits and the clone's branch not. */
   elsewhere?: LostBranches;
@@ -279,6 +282,11 @@ export async function mergeOntoClone(input: {
       staged.head,
     ]);
     if (held.code !== 0) continue;
+    // Left to the remote with whatever the session had pushed below it.
+    if (input.needs.includes(tip)) {
+      if (!(await onRemote(tip))) lost.add(branch);
+      continue;
+    }
     theirs.push(`^${tip}`);
     const fork = await opened.git(["merge-base", base, tip]);
     // Its files are then the session's changes, which are put back.

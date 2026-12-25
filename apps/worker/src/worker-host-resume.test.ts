@@ -487,7 +487,7 @@ describe("WorkerHost ready report", () => {
     expect(first).toContain("image.bin");
     expect(first).toContain("fix the thing");
     expect(first).toContain("beside each as .staged: edited.txt.");
-    expect(first).toContain("so what they brought is not here: side.");
+    expect(first).toContain("so what they held is not here: side.");
     expect(first).toEndWith("\n\ngo on");
   });
 

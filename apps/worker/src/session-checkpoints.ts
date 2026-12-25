@@ -82,8 +82,10 @@ import { distinctUntrackedBytes } from "./file-digests.ts";
 import {
   captureOntoChain,
   type RemoteBaseOptions,
+  type RemoteCommits,
   repositoryAccess,
   restoredRemote,
+  type storedChain,
 } from "./light-checkpoint.ts";
 import { messageOf as describe } from "./message-of.ts";
 import {
@@ -132,6 +134,7 @@ import {
   captureWorkspace,
   DEFAULT_WORKSPACE_CAPTURE_LIMITS,
   type UntrackedCapture,
+  type WorkspaceCapture,
   type WorkspaceCaptureLimits,
   type WorkspaceCaptureResult,
   workspaceRefusal,
@@ -236,8 +239,7 @@ type Bound = {
   /** The last one this run published, until the next shows it committed. */
   published?: PublishedCheckpoint | undefined;
   judgedTip?: string | undefined;
-  /** Commits this worker fetched from the remote, which a bundle may leave out. */
-  remote?: readonly string[];
+  remote?: RemoteCommits;
   history?: SessionHistory;
 };
 
@@ -256,6 +258,8 @@ type PublishedCheckpoint = BundleChain & {
   outputs: readonly StoredOutput[];
   /** Set on one this run published; see `workspaceSeal`. */
   seal?: WorkerCheckpointPort["workspaceSeal"];
+  /** Set on a whole one a volume was taken for: its chain, read when asked. */
+  stored?: () => ReturnType<typeof storedChain>;
 };
 
 export { RestoreRefused };
@@ -448,7 +452,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
       instructions: InstructionsPins.of(cloned),
       runtime,
       store,
-      ...(cloned ? { remote: [cloned] } : {}),
+      ...(cloned ? { remote: { commits: [cloned] } } : {}),
     };
     return {
       mode: "new",
@@ -783,13 +787,12 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
         : undefined;
       const known =
         tree === undefined || current === undefined || repository === null
-          ? cloned
-            ? [cloned]
-            : []
+          ? { commits: cloned ? [cloned] : [] }
           : await restoredRemote({
               root: workspaceRoot,
               named: light?.commits ?? [],
               tip: current.pins.fetched,
+              branch: repository.branch,
               head: tree.staged.head,
               signal,
             });
@@ -1330,12 +1333,14 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
   async #checkpointBefore(
     bound: Bound,
     revision: number,
+    light: boolean,
   ): Promise<PublishedCheckpoint | undefined> {
     if (bound.published?.revision === revision - 1) {
       bound.committed = bound.published;
     }
     bound.published = undefined;
-    const chain = bound.committed;
+    const stored = light ? await bound.committed?.stored?.() : undefined;
+    const chain = bound.committed && { ...bound.committed, ...stored };
     if (
       chain === undefined ||
       chain.revision !== revision - 1 ||
@@ -1464,7 +1469,11 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
       });
     }
     const previous = await timer.time("chain", () =>
-      this.#checkpointBefore(bound, request.revision),
+      this.#checkpointBefore(
+        bound,
+        request.revision,
+        request.remote_base === true,
+      ),
     );
     const limits = this.#options.limits ?? DEFAULT_WORKSPACE_CAPTURE_LIMITS;
     const maxBundleBytes = limits.maxBundleBytes;
@@ -1474,6 +1483,11 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
       CHECKPOINT_WORKSPACE_LIMIT_BYTES_DEFAULT;
     const previousChainBytes =
       previous?.links.reduce((total, link) => total + link.bytes, 0) ?? 0;
+    // What finalize holds the checkpoint to.
+    const pinnedBy = ({ bundle, untracked }: WorkspaceCapture) =>
+      (bundle.incremental ? previousChainBytes : 0) +
+      bundle.bytes +
+      distinctUntrackedBytes(untracked);
     let captured: WorkspaceCaptureResult;
     let bundle: ObjectRef;
     // Whether the workspace still reads as this capture took it.
@@ -1509,10 +1523,11 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
         });
       captured = await timer.time("git", () =>
         captureOntoChain(capture, {
-          commits: request.remote_base ? bound.remote : undefined,
+          remote: request.remote_base ? bound.remote : undefined,
           history: { ...bound.history, authors: sessionAuthors(bound.claim) },
           previous,
           maxBundleBytes,
+          fits: (capture) => pinnedBy(capture) <= workspaceLimit,
         }),
       );
       if (captured.status === "refused") {
@@ -1536,11 +1551,8 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
         );
       };
       const { bytes, path, sha256: digest } = captured.capture.bundle;
-      // Before anything is uploaded: what finalize holds the checkpoint to.
-      const pinned =
-        (captured.capture.bundle.incremental ? previousChainBytes : 0) +
-        bytes +
-        distinctUntrackedBytes(captured.capture.untracked);
+      // Before anything is uploaded.
+      const pinned = pinnedBy(captured.capture);
       if (pinned > workspaceLimit) {
         throw new WorkspaceLimitReached(
           `the checkpoint would pin ${pinned} bytes of the workspace, over the ${workspaceLimit} one checkpoint may`,

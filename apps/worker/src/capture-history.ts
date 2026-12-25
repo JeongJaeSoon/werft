@@ -60,7 +60,8 @@ async function originBranchOf(
  * make it theirs, since a push of the session's moves origin's refs onto its
  * own: one the session may have made, or that builds on one, is not listed,
  * and a restore onto a replaced base then carries it. None when there are
- * too many to list.
+ * too many to list. One of `remote` that is in `merged` stays there: the
+ * session may have pushed what it holds, and a restore has to say it is gone.
  */
 export async function mergedTips(
   workspace: Git,
@@ -124,8 +125,8 @@ export async function mergedTips(
     for (const parent of parents) tips.delete(parent);
     tips.add(commit);
   }
-  if (tips.size > MAX_CHECKPOINT_MERGED) return [];
-  const found: CheckpointMergedCommit[] = [];
+  const found = merged.filter(({ commit }) => remote.includes(commit));
+  if (found.length + tips.size > MAX_CHECKPOINT_MERGED) return found;
   for (const commit of tips) {
     const branch =
       merged.find((one) => one.commit === commit)?.branch ??

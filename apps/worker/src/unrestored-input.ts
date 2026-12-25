@@ -75,7 +75,7 @@ export function replacedBaseInputLine(replaced: ReplacedWorkspace): string {
     ...(replaced.lost === undefined
       ? []
       : [
-          `Remote branches you had merged whose commits are gone from the repository, so what they brought is not here: ${namesOf(replaced.lost)}.`,
+          `Remote branches you had merged, pushed to or built on whose commits are gone from the repository, so what they held is not here: ${namesOf(replaced.lost)}.`,
         ]),
     ...(replaced.elsewhere === undefined
       ? []

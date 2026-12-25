@@ -251,6 +251,10 @@ export type CheckpointRemoteBase = {
    * them for the session's own. One the session may have made is never here,
    * pushed or not. The engine can move the refs they are read from, which
    * only changes its own session's restore; nothing is authorized by them.
+   *
+   * One that is among `commits` too is the exception: the session may have
+   * pushed it, and it was left out because a bundle that holds it is too
+   * large. A restore that finds it gone says that branch's work is not here.
    */
   readonly merged?: readonly CheckpointMergedCommit[];
 };
