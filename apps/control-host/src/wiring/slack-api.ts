@@ -10,6 +10,7 @@ import {
   createPostgresChannelMemberStore,
   createPostgresLinkedAccountStore,
   createPostgresSessionPlaceChannels,
+  createPostgresSessionStops,
   createPostgresSlackAppStore,
   createPostgresSlackEmojiStore,
   createPostgresSlackFinishTells,
@@ -18,6 +19,7 @@ import {
   createPostgresSlackOutboxStore,
   createPostgresSlackPeopleKindStore,
   createPostgresSlackSourceMarkStore,
+  createPostgresTaskCloses,
   createPostgresTaskProposalStore,
   createPostgresUnjoinedBindings,
   type Database,
@@ -36,7 +38,9 @@ import {
   type ChannelReadAudience,
   type ChannelSharingReadable,
   type ConversationThreadReader,
+  createSessionStop,
   createSurfaceBindingService,
+  createTaskClose,
   createTaskProposalListService,
   type DeletionRecords,
   messageOf,
@@ -142,8 +146,6 @@ export interface SlackBotStageDeps {
 
 export interface SlackBotStage {
   api: ReturnType<typeof createSlackBotApi>;
-  /** Answers whoever pressed on something, seen by them alone. */
-  answerPress: ReturnType<typeof createSlackPressAnswer>;
   join: ReturnType<typeof createSlackChannelJoiner>;
   welcome: ReturnType<typeof createSlackWelcome>;
   /** The channel a session or turn started in, named for who is looking. */
@@ -185,7 +187,6 @@ export function wireSlackBot(deps: SlackBotStageDeps): SlackBotStage {
   };
   return {
     api,
-    answerPress: createSlackPressAnswer(slackApiOptions(deps)),
     join,
     welcome,
     startChannels: {
@@ -705,7 +706,8 @@ export interface SlackInteractionsStageDeps {
   signingSecrets: SlackServicesStage["signingSecrets"];
   gate: Param<typeof createSlackInteractionService>["gate"];
   botApi: SlackBotStage["api"];
-  answerPress: SlackBotStage["answerPress"];
+  /** Answers whoever pressed on something, seen by them alone. */
+  answerPress: ReturnType<typeof createSlackPressAnswer>;
   authorization: Param<typeof createSlackInteractionService>["authorization"];
   agents: AgentIdentityStore;
   bindings: SurfaceBindingStore;
@@ -771,7 +773,12 @@ export function wireSlackInteractions(deps: SlackInteractionsStageDeps) {
  * Slack, and the console's route for a press there, both over the one
  * starter. The stores a press reads that only close over `db` are built here.
  */
-export function wireSlackPresses(deps: SlackInteractionsStageDeps) {
+export function wireSlackPresses(
+  deps: Omit<SlackInteractionsStageDeps, "answerPress" | "stops" | "tasks"> &
+    Parameters<typeof slackApiOptions>[0] & {
+      interrupts: Parameters<typeof createSessionStop>[0]["interrupts"];
+    },
+) {
   const proposalStart = consoleTaskProposalStart({
     ...deps,
     links: createPostgresLinkedAccountStore(deps.db),
@@ -782,7 +789,20 @@ export function wireSlackPresses(deps: SlackInteractionsStageDeps) {
     proposals: createPostgresTaskProposalStore(deps.db),
   });
   return {
-    interactions: wireSlackInteractions(deps),
+    interactions: wireSlackInteractions({
+      ...deps,
+      answerPress: createSlackPressAnswer(slackApiOptions(deps)),
+      stops: createSessionStop({
+        authorization: deps.authorization,
+        fromThread: true,
+        stops: createPostgresSessionStops(deps.db),
+        interrupts: deps.interrupts,
+      }),
+      tasks: createTaskClose({
+        authorization: deps.authorization,
+        closes: createPostgresTaskCloses(deps.db),
+      }),
+    }),
     proposalStartRoutes: (router: ApiRouter) =>
       registerTaskProposalStartRoutes(router, proposalStart, proposalList),
   };

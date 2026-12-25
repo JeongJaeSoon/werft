@@ -351,6 +351,7 @@ test("only the newest reply says whose answer is waited for, until it comes", as
     waits: { for: "question", personName: expect.any(String) },
     questionTs: card.ts,
     progressTs: null,
+    unreadFiles: 0,
   };
   expect(await store().postFoot?.(earlier.id)).toEqual(waits as never);
   expect(await cards().markDue()).toBe(0);
@@ -364,6 +365,7 @@ test("only the newest reply says whose answer is waited for, until it comes", as
     waits: null,
     questionTs: null,
     progressTs: null,
+    unreadFiles: 0,
   };
   expect(await store().postFoot?.(earlier.id)).toEqual(none as never);
   const settle = async (id: string) => {
@@ -436,8 +438,13 @@ test("the files the work could not read are counted, on the progress message and
   });
   const newest = await posted("reply", "reply:one");
   expect(await unread(newest.id)).toEqual({ line: [null], foot: 0 });
-  expect(await reply("950.1")).toBe("ok");
+  const answer = replyAt("950.1");
+  answer.posts[0]?.files.push({ id: "F2", name: "notes.txt" });
+  expect(
+    await answerAs(db, asker, sessionId, inWords(requestId), { reply: answer }),
+  ).toBe("ok");
   await files.noteUnread(sessionId, LOG.id, "too_large");
+  // The other file of the post was read.
   expect(await unread(newest.id)).toEqual({ line: ["^1"], foot: 1 });
   await files.noteUnread(sessionId, LOG.id, null);
   expect(await unread(newest.id)).toEqual({ line: [null], foot: 0 });

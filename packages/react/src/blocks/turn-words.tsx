@@ -58,13 +58,15 @@ export function UnreadFiles({
       data-slot="session-unread-files"
       className="min-w-0 text-caption text-muted-foreground [overflow-wrap:anywhere]"
     >
-      <p className="font-medium text-foreground">{t("session.files.unread")}</p>
+      <p className="font-medium text-foreground">
+        {t("session.unreadFiles.title")}
+      </p>
       <ul>
         {files.map(({ name, reason }, index) => (
           // biome-ignore lint/suspicious/noArrayIndexKey: two files may share a name and a reason, and the list is only read.
           <li key={index}>
-            {name ?? t("session.files.unnamed")} ·{" "}
-            {t(`session.files.${reason}`, {
+            {name ?? t("session.unreadFiles.unnamed")} ·{" "}
+            {t(`session.unreadFile.${reason}`, {
               max: TURN_FILE_MAX_BYTES / (1024 * 1024),
             })}
           </li>

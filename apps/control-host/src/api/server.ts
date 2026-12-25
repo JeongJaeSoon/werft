@@ -147,13 +147,11 @@ import {
   createSessionOutputService,
   createSessionService,
   createSessionShareService,
-  createSessionStop,
   createSessionTitler,
   createSettingsConsoleService,
   createSettingsDocumentService,
   createSkillRepositoryService,
   createSkillService,
-  createTaskClose,
   createTimelineService,
   createUsageService,
   createWerftMcpServer,
@@ -717,7 +715,6 @@ const agentStore = createPostgresAgentStore(db);
 const surfaceBindingStore = createPostgresSurfaceBindingStore(db);
 const {
   api: slackBotApi,
-  answerPress: answerSlackPress,
   join: slackJoin,
   welcome: slackWelcome,
   startChannels: slackStartChannels,
@@ -1842,10 +1839,7 @@ const workers = createWorkerGateway({
   repositoryPins: repositoryPinStore,
   ...workerReportStores(db, logger),
   memory: agentMemory,
-  ...wireWorkerSessionFiles(
-    slackReads,
-    extensionBundleObjects(checkpointStorage),
-  ),
+  ...wireWorkerSessionFiles(slackReads, skillObjects),
   attribution: {
     store: sessionAttribution,
     ledger: commitAttributions,
@@ -2103,22 +2097,14 @@ const auth = {
   logger,
 };
 const slackPresses = wireSlackPresses({
+  ...slackReads,
   ...proposalStarts,
-  answerPress: answerSlackPress,
   sharing: slackChannelKinds,
   signingSecrets: slackSigningSecrets,
   gate: slackEventsGateOf(installationConfig),
-  db,
   pending: pendingRequests,
   catalog,
-  stops: createSessionStop({
-    authorization,
-    fromThread: true,
-    stops: createPostgresSessionStops(db),
-    interrupts,
-  }),
-  tasks: createTaskClose({ authorization, closes: taskCloses }),
-  logger,
+  interrupts,
   agentSettings: agents,
 });
 const probePool = createProbePool(databaseUrl, logger);

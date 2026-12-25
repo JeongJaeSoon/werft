@@ -49,6 +49,7 @@ export * from "./surface/schema-session-files.ts";
 export * from "./surface/schema-slack-emoji.ts";
 export * from "./surface/schema-slack-people.ts";
 export * from "./surface/schema-slack-post-authors.ts";
+export * from "./surface/schema-slack-rate-blocks.ts";
 export * from "./surface/schema-thread-personal-sessions.ts";
 export * from "./surface/schema-uninstall-purges.ts";
 export * from "./usage/schema.ts";

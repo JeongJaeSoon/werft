@@ -13147,7 +13147,7 @@ describe.each(ENGINES)("an emoji that asks on %s", (engine) => {
     const refused = () => Promise.reject(new Error("not asked here"));
     const press = createAskMenuPress(
       {
-        ok: (result) => ({ kind: "ok", result }),
+        ok: (result) => ({ kind: "ok", body: { ok: true }, result }),
         defer: (run) => void work.push(run()),
         botToken: () => Promise.resolve(randomUUID()),
         localeOf: () => Promise.resolve("en"),

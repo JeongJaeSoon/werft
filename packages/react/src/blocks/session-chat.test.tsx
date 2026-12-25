@@ -1175,8 +1175,10 @@ describe("SessionChat's sides for an instruction, by who asked", async () => {
         </WerftProvider>
       </QueryClientProvider>,
     );
-    const items = container.querySelectorAll<HTMLElement>("ol > li, ul > li");
-    const last = items[items.length - 1];
+    // An instruction may hold a list of its own.
+    const last = [...container.querySelectorAll<HTMLElement>("li")]
+      .filter((item) => !item.parentElement?.closest("li"))
+      .at(-1);
     if (!last) throw new Error("no instruction drawn");
     return last;
   };

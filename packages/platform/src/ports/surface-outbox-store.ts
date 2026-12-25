@@ -19,11 +19,9 @@ import type {
 } from "@werft-ai/contracts";
 import type { PushRequestDisplay } from "../action/ports/push-requests.ts";
 import type { StoredSourceSet } from "../conversations/index.ts";
-import type {
-  AskedRequest,
-  PendingRequestDisplay,
-} from "../sessions/ports/pending-requests.ts";
+import type { PendingRequestDisplay } from "../sessions/ports/pending-requests.ts";
 import type { SurfaceRoutineProposalCard } from "../surface/ports/routine-proposal-card.ts";
+import type { SurfacePendingPrompt } from "../surface/ports/surface-pending-prompt.ts";
 import type {
   SurfacePostFoot,
   SurfaceProgressDue,
@@ -50,30 +48,6 @@ export type SurfacePromptCard = {
   conversationScope?: SurfaceConversationScope | null;
   /** More than its person sees the session. */
   sessionShared?: boolean;
-};
-
-/**
- * A request of a live linked session that a person can still settle, with
- * no outbox row yet: a permission or question a client can answer.
- */
-export type SurfacePendingPrompt = SurfaceLinkedTurnTarget & {
-  /** The session's parent conversation, as the outbox claim reads it. */
-  conversationScope?: SurfaceConversationScope | null;
-  /** The sources of the turn that asked. */
-  sources: StoredSourceSet | null;
-  /** That turn's public id; null with no sources. */
-  sourcesTurn: number | null;
-  /** The Slack account linked to whoever asked for the turn, if any. */
-  requesterSlackUserId: string | null;
-  /** Whom the card may call: that account first, then the colleagues it names. */
-  mentionUserIds?: string[];
-  prompt: AskedRequest;
-  /**
-   * For a question asked again after a reply about something else: the events
-   * `SurfaceUnansweredTurn` has, of the turn so far. What the agent said of
-   * that reply is in them, and no turn ends to post it.
-   */
-  events?: { type: string; payload: unknown }[];
 };
 
 /**
