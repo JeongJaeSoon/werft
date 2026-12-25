@@ -1,6 +1,6 @@
 {
-  "id": "5ae97d68-8c27-4c9c-a417-326828e7db58",
-  "prevId": "3e79a0f9-d94f-4833-831e-e61be804e038",
+  "id": "c1b313f6-d23c-4b6b-8832-ac4d682eec4b",
+  "prevId": "109d650f-13a5-414e-b2d3-5764f93d89b3",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -32829,6 +32829,12 @@
           "type": "uuid",
           "primaryKey": false,
           "notNull": false
+        },
+        "row_error_since": {
+          "name": "row_error_since",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -33037,6 +33043,22 @@
           ],
           "isUnique": false,
           "where": "\"slack_outbox\".\"slack_ts\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "slack_outbox_row_error_idx": {
+          "name": "slack_outbox_row_error_idx",
+          "columns": [
+            {
+              "expression": "status",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"slack_outbox\".\"error_code\" = 'row_error'",
           "concurrently": false,
           "method": "btree",
           "with": {}
