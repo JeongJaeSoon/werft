@@ -96,7 +96,7 @@ const HAND_WRITTEN = [
   // moves on over the rows from before. All by the owner's right, and PUBLIC
   // may not run them.
   "function audit_export_backlog(p_table_name text, p_max_rows integer) TABLE(marked integer, done boolean) language plpgsql volatility=v parallel=u security definer set search_path=pg_catalog, pg_temp body md5 1ad9f03a9db34057a542406a99f192d9",
-  // 0720: and only with a proof made with the export's key.
+  // 0723: and only with a proof made with the export's key.
   "function audit_export_confirm(p_bundle text, p_proof text) integer language plpgsql volatility=v parallel=u security definer set search_path=pg_catalog, pg_temp body md5 ea28b55dc2348e2968d886d748d9d880",
   "function audit_export_key_matches(p_text text, p_proof text) boolean language sql volatility=s parallel=u security definer set search_path=pg_catalog, pg_temp body md5 84fb559c2b912eb5b408bc3b08f27982",
   "function audit_export_mark() trigger language plpgsql volatility=v parallel=u security definer set search_path=pg_catalog, pg_temp body md5 5f40c8bad3425fdc7bc9a616e24dfb43",
