@@ -21,6 +21,7 @@ import {
   sameSource,
   sourceSetOf,
   storedSourceSet,
+  turnSources,
 } from "@werft-ai/platform";
 import { eq, type SQL, sql } from "drizzle-orm";
 import { notifyAfterCommit } from "../commit-notices.ts";
@@ -278,8 +279,11 @@ export function followUpSources(
   });
 }
 
-/** Where something armed in a thread wakes the agent, and what it rests on. */
-type WokenPlace = {
+/**
+ * Where something armed in a thread wakes the agent, and what it rests on. A
+ * DM's team and channel are its thread's.
+ */
+export type WokenPlace = {
   agent_id: string;
   conversation_id: ConversationId;
   topic_id: ConversationTopicId;
@@ -314,7 +318,8 @@ type Binding = {
 /**
  * Reads what a woken turn's place is judged by, held as the agent's own turn
  * of a judgment takes them: the agent's row, the posts' marks, then the
- * channel's bindings. `sources` is what the turn starts from; `live` is the
+ * channel's bindings, or the DM's. `sources` is what the turn starts from,
+ * the posts behind what it is told (`told`) among them; `live` is the
  * binding it would answer through, null where the agent is in the channel no
  * more; `stopped`, an emergency stop of the agent, its workspace or the
  * channel.
@@ -323,6 +328,7 @@ export async function lockWokenPlace(
   tx: Database,
   workspaceId: string,
   seen: WokenPlace,
+  told: readonly unknown[] = [],
 ) {
   const agentRow = await shareAgentRow(tx, seen.agent_id);
   const [armed] = rowsOf<{ state: string; sources: StoredSourceSet | null }>(
@@ -330,11 +336,21 @@ export async function lockWokenPlace(
       SELECT state, sources FROM conversation_turns
       WHERE id = ${seen.armed_turn_id}::uuid`),
   );
-  const sources = followUpSources(armed?.sources ?? null, {
+  const own = followUpSources(armed?.sources ?? null, {
     teamId: seen.team_id,
     channelId: seen.channel_id,
     ts: seen.source_ts,
   });
+  const { direct, ...earlier } = sourceSetOf(own);
+  const sources =
+    told.length === 0
+      ? own
+      : storedSourceSet(
+          turnSources({
+            direct,
+            earlier: [{ ...earlier, direct: [] }, ...told.map(sourceSetOf)],
+          }),
+        );
   const deleted = await lockedDeletedSource(tx, {
     workspaceId,
     sessionId: null,
@@ -359,7 +375,11 @@ export async function lockWokenPlace(
       FROM surface_bindings b
       JOIN slack_installations i ON i.id = b.installation_id
       WHERE b.agent_id = ${seen.agent_id}::uuid AND b.surface = 'slack'
-        AND b.external_surface_id = ${seen.channel_id}
+        AND ${
+          seen.kind === "dm"
+            ? sql`b.surface_kind = 'dm'`
+            : sql`b.external_surface_id = ${seen.channel_id}`
+        }
         AND i.team_id = ${seen.team_id}
         AND (b.revoked_at IS NULL OR b.emergency_stopped_at IS NOT NULL)
       ORDER BY b.id
@@ -367,7 +387,6 @@ export async function lockWokenPlace(
   );
   const live = bindings.find((binding) => binding.live);
   const reached =
-    seen.kind === "channel" &&
     seen.channel_state === "active" &&
     live?.status === "ready" &&
     live.mode === "on" &&
