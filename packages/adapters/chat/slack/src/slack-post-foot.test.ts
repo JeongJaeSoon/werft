@@ -145,6 +145,21 @@ test("a reply carries the line as it is sent, and is drawn the same with the lin
   expect(later).not.toContain("기다림");
 });
 
+test("a redrawn answer a person asked for stays open; one nobody asked for may be folded, a table's words alike", async () => {
+  const words = "said ".repeat(500).trim();
+  for (const text of [words, `${words}\n\n| a |\n| - |\n| 1 |`]) {
+    for (const [body, expand] of [
+      [{ text }, true],
+      [{ text, unasked: true as const }, undefined],
+    ] as const) {
+      const { edits } = await redrawn({ said: NONE, claim: { body } });
+      const [first] = edits[0]?.blocks as { type: string; expand?: true }[];
+      expect(first?.type).toBe("section");
+      expect(first?.expand).toBe(expand);
+    }
+  }
+});
+
 /** What one pass does to a sent reply whose line is owed a redraw. */
 async function redrawn(input: {
   said: SurfacePostFoot | null;

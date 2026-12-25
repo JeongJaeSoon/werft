@@ -183,7 +183,10 @@ export function slackReplyBlocks(
       continue;
     }
     // The text after a table opens with the break that closed the table.
-    const sections = slackTextSections(escaped(part.text).replace(/^\n+/, ""));
+    const sections = slackTextSections(
+      escaped(part.text).replace(/^\n+/, ""),
+      !body.unasked,
+    );
     if (sections === null) return null;
     blocks.push(...sections);
   }
@@ -455,17 +458,21 @@ export function slackOutboxPresentation(
           fallback: true,
         };
   }
-  const table =
-    claim.kind === "reply" || claim.kind === "conversation_reply"
-      ? slackReplyBlocks(claim.body, guard)
-      : null;
+  const reply = claim.kind === "reply" || claim.kind === "conversation_reply";
+  const table = reply ? slackReplyBlocks(claim.body, guard) : null;
   if (label === undefined && foot === undefined) {
     return table === null
       ? { kind: "text" }
       : { kind: "blocks", blocks: table, fallback: true };
   }
   // The text, then the AI line; too big for blocks, the text carries both.
-  const said = table ?? slackTextSections(slackOutboxText(claim.body, guard));
+  // An answer a person asked for is open from the start.
+  const said =
+    table ??
+    slackTextSections(
+      slackOutboxText(claim.body, guard),
+      reply && !claim.body.unasked,
+    );
   return said === null ||
     said.length >= (label?.channelsRead === undefined ? 50 : 49)
     ? { kind: "text" }

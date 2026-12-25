@@ -115,6 +115,7 @@ import {
   lastTurnSequence,
   laterTurnEnded,
   laterTurnLeft,
+  nobodyAsked,
   type PassedTurnAlias,
   parentConversationOf,
   parkedGroupWaits,
@@ -137,6 +138,7 @@ import {
   titleSources,
   turnCompleted,
   turnsJoined,
+  turnUnasked,
   type WaitingTurnAlias,
   withoutNullNotes,
   workerLaunchesJoined,
@@ -893,15 +895,17 @@ export function createPostgresSlackOutboxStore(
         }
         // A turn deleted with its conversation's records has no more to say.
         // Locked: a delete under way is waited for, a later one sees the row.
-        if (
-          input.conversationTurnId != null &&
-          rowsOf(
+        let unasked = false;
+        if (input.conversationTurnId != null) {
+          const [turn] = rowsOf<{ requester_kind: string }>(
             await tx.execute(sql`
-              SELECT 1 FROM conversation_turns
+              SELECT requester_kind FROM conversation_turns
               WHERE id = ${input.conversationTurnId}::uuid FOR KEY SHARE`),
-          ).length === 0
-        ) {
-          return "duplicate";
+          );
+          if (turn === undefined) return "duplicate";
+          unasked =
+            input.kind === "conversation_reply" &&
+            nobodyAsked(turn.requester_kind);
         }
         // A row of no session (an input's mirror) keeps its sources as given.
         const sources =
@@ -924,7 +928,13 @@ export function createPostgresSlackOutboxStore(
           const called = await calledMembers(tx, installationId, body.text);
           const mention_user_ids = [...new Set([...asker, ...called])];
           if (called.length > 0) values.body = { ...body, mention_user_ids };
+          const { sessionId, sourcesTurn: sequence } = input;
+          unasked =
+            sessionId !== null &&
+            sequence != null &&
+            (await turnUnasked(tx, { sessionId, sequence }));
         }
+        if (unasked) values.body = { ...values.body, unasked };
         const place =
           input.heldForInputId == null
             ? {}

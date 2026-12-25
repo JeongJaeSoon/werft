@@ -12,6 +12,7 @@ import type {
 import { createRowDelivery } from "./outbox-delivery.ts";
 import type { SlackSendResponse } from "./slack-config-api.ts";
 import { slackProgressBody } from "./slack-progress-message.ts";
+import { slackOneLine } from "./slack-sections.ts";
 
 // 2026-11-27 05:05:00 UTC, and the work's start 13 minutes before.
 const NOW = 1_795_755_900;
@@ -131,6 +132,8 @@ const section = (text: string) => ({
   type: "section",
   text: { type: "mrkdwn", text, verbatim: true },
 });
+/** One Slack never folds. */
+const open = (text: string) => ({ ...section(text), expand: true });
 const line = (text: string) => ({
   type: "context",
   elements: [{ type: "mrkdwn", text, verbatim: true }],
@@ -156,7 +159,7 @@ describe("a thread's progress message", () => {
   test("the first post: what the agent will do, in its words, over when the work began", async () => {
     const note = { ...EMPTY, plan: WORKING.plan };
     expect((await only(row({ note }))).blocks).toEqual([
-      section(WORKING.plan as string),
+      open(WORKING.plan as string),
       divider,
       line(`Werft · 진행 중 · ${at(STARTED, "04:52")} 시작`),
       stop,
@@ -208,7 +211,7 @@ describe("a thread's progress message", () => {
       since: NOW,
     });
     expect((await only(stopped, { ts: "150.1" })).blocks).toEqual([
-      section(`*멈춘 곳*\n${WORKING.now}`),
+      open(`*멈춘 곳*\n${WORKING.now}`),
       section(`*바꾼 것*\n${WORKING.changed}`),
       section(`*알아낸 것*\n${WORKING.learned}`),
       divider,
@@ -255,6 +258,46 @@ describe("a thread's progress message", () => {
     expect(JSON.stringify(blocks)).not.toContain("task_card");
     expect(JSON.stringify(blocks?.[0])).toContain("*지금*");
     expect(JSON.stringify(blocks?.[0])).toContain("/hanbit/payments/pull/512");
+  });
+
+  test("a long note: what it does now whole, each part behind it cut to one line, all of it in the text", async () => {
+    const now = "확인하는 중\n".repeat(80).trim();
+    const changed = `첫 줄\n- 둘째 줄\n${"바".repeat(500)}`;
+    const learned = "나".repeat(100);
+    const call = await only(row({ note: { ...EMPTY, now, changed, learned } }));
+    expect(call.blocks?.slice(0, 3)).toEqual([
+      open(`*지금*\n${now}`),
+      section(`*바꾼 것*\n첫 줄 • 둘째 줄 ${"바".repeat(89)}…`),
+      section(`*알아낸 것*\n${learned}`),
+    ]);
+    for (const said of [now, "바".repeat(500), learned]) {
+      expect(call.text).toContain(said);
+    }
+  });
+});
+
+describe("words cut to one line", () => {
+  test.each([
+    ["as they are when they fit", "a b", 3, "a b"],
+    ["at a character, an escape counting as one", "a&lt;bc", 3, "a&lt;b…"],
+    ["not inside a pair", "👍👍👍", 2, "👍👍…"],
+    [
+      "a link by its label",
+      "<https://a.example/very/long|PR> ok",
+      5,
+      "<https://a.example/very/long|PR> ok",
+    ],
+    [
+      "before a link that does not fit",
+      "ab <https://a.example/x|PR 512>",
+      5,
+      "ab…",
+    ],
+    ["before a bare URL", "ab https://a.example/x", 9, "ab…"],
+    ["code closed again", "a `bcdef` g", 5, "a `bc…`"],
+    ["a block of code as code in the line", "```\na\nb\n```", 20, "` a b `"],
+  ])("%s", (_, text, max, shown) => {
+    expect(slackOneLine(text, max)).toBe(shown);
   });
 });
 
@@ -420,7 +463,7 @@ describe("a workspace that refuses a block", () => {
       const calls = await sent(row({ note: WORKING }), { ts, refuse: hasCard });
       expect(calls).toHaveLength(2);
       expect(calls[1]?.blocks).toEqual([
-        section(`*지금*\n${WORKING.now}`),
+        open(`*지금*\n${WORKING.now}`),
         section(`*바꾼 것*\n${WORKING.changed}`),
         section(`*알아낸 것*\n${WORKING.learned}`),
         divider,

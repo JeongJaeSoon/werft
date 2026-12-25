@@ -51,6 +51,11 @@ describe("a question that waits", () => {
       "모아 두면 *나중에* 다시 보낼 수 있어요.",
       ["버리기", "모아 두기"],
     ]);
+    // To be read before it is answered: Slack folds none of it.
+    expect(blocks.slice(0, -1)).toMatchObject([
+      { expand: true },
+      { expand: true },
+    ]);
     // A notification shows this line alone.
     expect(text.split("\n")[0]).toBe(
       "<@U0KIM> 님, 세 번 모두 실패한 웹훅은 버릴까요, 모아 둘까요?",

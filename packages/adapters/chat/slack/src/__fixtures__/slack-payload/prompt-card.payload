@@ -998,6 +998,7 @@
     "eleven-questions": {
       "blocks": [
         {
+          "expand": true,
           "text": {
             "text": "<@U0ASKER> 님, Anything else I should know?",
             "type": "mrkdwn",
@@ -1034,6 +1035,7 @@
     "hundred-and-one-options": {
       "blocks": [
         {
+          "expand": true,
           "text": {
             "text": "<@U0ASKER>, Which branch should I rebase onto?",
             "type": "mrkdwn",
@@ -1071,6 +1073,7 @@
   "question-single-buttons": {
     "blocks": [
       {
+        "expand": true,
         "text": {
           "text": "<@U0ASKER>, Which branch should I rebase onto?",
           "type": "mrkdwn",
@@ -1110,6 +1113,7 @@
     "en": {
       "blocks": [
         {
+          "expand": true,
           "text": {
             "text": "<@U0ASKER>, Which branch should I rebase onto?",
             "type": "mrkdwn",
@@ -1118,6 +1122,7 @@
           "type": "section"
         },
         {
+          "expand": true,
           "text": {
             "text": "• main\n• release/2026-11",
             "type": "mrkdwn",
@@ -1126,6 +1131,7 @@
           "type": "section"
         },
         {
+          "expand": true,
           "text": {
             "text": "Anything else I should know?",
             "type": "mrkdwn",
@@ -1155,6 +1161,7 @@
     "ja": {
       "blocks": [
         {
+          "expand": true,
           "text": {
             "text": "<@U0ASKER> さん、Which branch should I rebase onto?",
             "type": "mrkdwn",
@@ -1163,6 +1170,7 @@
           "type": "section"
         },
         {
+          "expand": true,
           "text": {
             "text": "• main\n• release/2026-11",
             "type": "mrkdwn",
@@ -1171,6 +1179,7 @@
           "type": "section"
         },
         {
+          "expand": true,
           "text": {
             "text": "Anything else I should know?",
             "type": "mrkdwn",
@@ -1200,6 +1209,7 @@
     "ko": {
       "blocks": [
         {
+          "expand": true,
           "text": {
             "text": "<@U0ASKER> 님, Which branch should I rebase onto?",
             "type": "mrkdwn",
@@ -1208,6 +1218,7 @@
           "type": "section"
         },
         {
+          "expand": true,
           "text": {
             "text": "• main\n• release/2026-11",
             "type": "mrkdwn",
@@ -1216,6 +1227,7 @@
           "type": "section"
         },
         {
+          "expand": true,
           "text": {
             "text": "Anything else I should know?",
             "type": "mrkdwn",

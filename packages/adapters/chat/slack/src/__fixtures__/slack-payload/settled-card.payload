@@ -141,6 +141,7 @@
   "question-answered": {
     "blocks": [
       {
+        "expand": true,
         "text": {
           "text": "Which branch should I rebase onto?",
           "type": "mrkdwn",
@@ -155,6 +156,7 @@
   "question-answered-on-web-two": {
     "blocks": [
       {
+        "expand": true,
         "text": {
           "text": "Which branch should I rebase onto?",
           "type": "mrkdwn",
@@ -163,6 +165,7 @@
         "type": "section"
       },
       {
+        "expand": true,
         "text": {
           "text": "• main\n• release/2026-11",
           "type": "mrkdwn",
@@ -181,6 +184,7 @@
         "type": "context"
       },
       {
+        "expand": true,
         "text": {
           "text": "Anything else I should know?",
           "type": "mrkdwn",
@@ -195,6 +199,7 @@
   "question-typed-answer": {
     "blocks": [
       {
+        "expand": true,
         "text": {
           "text": "Anything else I should know?",
           "type": "mrkdwn",

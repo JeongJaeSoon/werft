@@ -11,7 +11,7 @@ import {
   type SurfaceProgressDue,
 } from "@werft-ai/platform";
 import { button, escapeMrkdwn } from "./slack-prompts.ts";
-import { slackTextSections } from "./slack-sections.ts";
+import { slackOneLine, slackTextSections } from "./slack-sections.ts";
 
 // A thread's one progress message: the agent's own note in its own words, and
 // under it the grey line that is Werft's, with [Stop] while work goes on.
@@ -326,8 +326,13 @@ const CARD_TITLE_MAX = 150;
 // Formatting, a link, a mention or a line break a plain title would show raw.
 const NOT_PLAIN = /[`*_~<>[\]\n]|https?:\/\//;
 
+/** The most of a part shown on its one line, once the work is past it. */
+const PAST_PART_MAX = 100;
+
 /**
- * The note as blocks, `said` turning an agent's words into what Slack reads.
+ * The note as blocks, `said` turning an agent's words into what Slack reads:
+ * where the work is now shown whole, the parts after it on one line each. All
+ * of them stand in the call that wrote the note, in the session on the web.
  * With `plain`, no block a workspace may refuse. Null when a part cannot be
  * shown in sections.
  */
@@ -377,10 +382,13 @@ export function slackProgressNoteBlocks(
       });
       continue;
     }
+    const lead = index === 0;
+    const words = lead
+      ? said(part.words)
+      : slackOneLine(said(part.words), PAST_PART_MAX);
     const sections = slackTextSections(
-      part.heading === null
-        ? said(part.words)
-        : `*${part.heading}*\n${said(part.words)}`,
+      part.heading === null ? words : `*${part.heading}*\n${words}`,
+      lead,
     );
     if (sections === null) return null;
     blocks.push(...sections);
