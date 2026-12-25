@@ -520,7 +520,7 @@ export const budgetLimits = pgTable(
     subjectId: uuid("subject_id"),
     costUsd: numeric("cost_usd", { precision: 14, scale: 6, mode: "number" }),
     // contract: no code reads or writes `tokens` since the release after
-    // v0.6.18, its last user. A later release drops it.
+    // v0.6.19, its last user. A later release drops it.
     tokens: bigint({ mode: "number" }),
     updatedAt: timestamp("updated_at", { withTimezone: true })
       .notNull()
@@ -542,7 +542,7 @@ export const budgetLimits = pgTable(
       "budget_limits_nonneg_check",
       sql`${budgetCostOk(table.costUsd)} AND ${budgetTokensOk(table.tokens)}`,
     ),
-    // Not the whole column: v0.6.18 still writes a team's row without one.
+    // Not the whole column: v0.6.19 still writes a team's row without one.
     check(
       "budget_limits_agent_cost_check",
       sql`${table.subject} <> 'agent' OR ${table.costUsd} IS NOT NULL`,
