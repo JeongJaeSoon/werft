@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import {
+  slackAccountDocsUrl,
+  USER_LOCALE_VALUES,
+} from "../packages/contracts/src/index.ts";
 import { decoded } from "./decoded.ts";
 
 const root = join(import.meta.dir, "..");
@@ -87,6 +91,22 @@ describe("Documentation links", () => {
     const linked = repoDocLinks().map((link) => link.path);
     const stale = Object.keys(ALLOWED).filter((path) => !linked.includes(path));
     expect(stale).toEqual([]);
+  });
+
+  test("the account card in Slack links to a section its page has in each language", () => {
+    for (const locale of USER_LOCALE_VALUES) {
+      const [page, anchor] = slackAccountDocsUrl(locale)
+        .replace(`${SITE}/${locale}/`, "")
+        .split("/#");
+      const suffix = locale === "ko" ? "" : `.${locale}`;
+      const text = readFileSync(
+        join(root, `apps/docs/content/docs/${page}${suffix}.mdx`),
+        "utf8",
+      );
+      expect(text.match(new RegExp(`^#+ .+ \\[#${anchor}\\]$`, "gm"))).toEqual([
+        expect.any(String),
+      ]);
+    }
   });
 
   test("the scanner flags a README link and passes a site link", () => {

@@ -392,7 +392,7 @@ Per-tool allow and block goes by the tool's name, whichever account calls it. A 
 
 ### Your own account [#workspace-mcp-personal-account]
 
-In your Slack DMs and in web sessions only you can see, an agent can use MCP servers with your own account. Under **My account › Linked accounts › MCP servers**, sign in or put in a token to connect it, and disconnect it there. The list has the servers used by agents you can use. A server you connected stays in the list with the reason when you cannot use it now, and then you can only disconnect it. Admins can neither see nor change the sign-in you store, and the names of tools only your account has never show on anyone else's screen. The server's default for unset tools applies to those.
+In your Slack DMs and in web sessions only you can see, an agent can use MCP servers with your own account. In a channel thread it [asks you first](#slack-account-card). Under **My account › Linked accounts › MCP servers**, sign in or put in a token to connect it, and disconnect it there. The list has the servers used by agents you can use. A server you connected stays in the list with the reason when you cannot use it now, and then you can only disconnect it. Admins can neither see nor change the sign-in you store, and the names of tools only your account has never show on anyone else's screen. The server's default for unset tools applies to those.
 
 Your account is used only for a call that meets all of these. When one of them does not hold or cannot be confirmed, the next account in the table above is used.
 
@@ -407,6 +407,31 @@ Once you press Allow for this session, that tool no longer asks in this session,
 When another account was used because you need to sign in to yours again, one line says so: under the answer in Slack, and in the session's activity on the web. When there is no other account to use, the session goes without that server's tools, and a line in the same place asks you to sign in again, with a link to your account page. That line appears once in a session, and the agent can tell you why if you ask. Once you sign in again, the tools are back from the next turn. For a server you never connected, the line appears only when a tool that writes was called with the agent's account. Once you disconnect, the next call uses the next account in the table above, and is refused when there is none. Once an admin turns the server off, calls are refused from the next one. The list of tools changes from the next turn.
 
 When the primary owner reads such a session through [Audit view](/run-server/self-hosting/users-and-keys#audit-view), what your account brought back is not shown. From the turn that used your account on, what files held and commands printed is not shown either, since it may hold what your account brought back; the results of unrelated commands are hidden along with it. What the agent copied into its answer or into the input of a later tool call is shown, and so is what it wrote somewhere outside, such as a PR body or a web page, and then read back.
+
+### Using your account in a channel thread [#slack-account-card]
+
+When something you ask for in a channel thread needs an account of yours, the agent answers in the thread first, then asks you with a card only you can see whether to use it. That happens when the work needs a server the channel has no account for, or when the server refused the channel's account with `401` or `403`. The answer in the thread carries a line saying that you were asked privately. Nobody else sees the card or can press it for you.
+
+| Button | What it does |
+| --- | --- |
+| **Allow** | Works with your account and posts the answer to the thread. An answer that looks sensitive is shown to you first |
+| **Review before posting** | Works with your account and shows you every answer before it is posted |
+| **Don't** | Stops without using your account. Ask in a new message in the channel to be asked again |
+
+- Once you choose, you are not asked about that server again in that thread. Each server is asked about separately. A card you did not press counts as no choice.
+- When you have not connected your account to the server, the card has a button to connect it. Connecting alone starts nothing: ask again in the thread afterwards.
+- The work runs in a session only you can see. Its progress, approval requests and questions are shown to you alone. Only what you let through is posted to the thread, and only that is given to the session that was answering there.
+- An answer shown to you first is posted once, exactly as you saw it, when you press **Post to thread**. With **Don't post** it stays in the session on the web. When the text does not fit in the card, you read it and decide on the web.
+- A posted answer says whose account on which server it used. Everyone in the channel can see it, and so can people who can use this agent in Werft on the web.
+- When the work ends with nothing posted, you alone are told, with a link to the web.
+
+In a channel that has guests, or where that could not be checked, and in a workspace with [Personal account MCP review](#personal-mcp-review) on, **Allow** is not offered and every answer is shown to you first. The same holds when this changes after you chose Allow. In a channel shared with another organization nothing is asked or posted. Nothing is asked either for work requested by a guest, someone from another organization, an API key, a routine or a bot.
+
+With **Allow**, the engine's auto mode judges for each answer whether it looks sensitive. It is one screen, not a guarantee, so a sensitive answer can still be posted. It does not consider whether others in the channel could already see that data either. For an account with data that must not be seen by others, choose **Review before posting**.
+
+### When an MCP server refuses a call [#mcp-refusal-notice]
+
+When an MCP server does not take a tool call, one line tells the person who asked, and nobody else, why and what to do: the connection has ended, that account cannot do it, no account is connected, the tool is blocked, or the server cannot be used. The same server and reason are told once in a turn. In a channel thread it is a message only they can see, in a DM a message in that conversation, and on the web a line in the session's activity. In a channel thread, when their own account might do the work, the card above asks instead.
 
 ### Sign-in methods [#workspace-mcp-accepted-auth-kinds]
 
@@ -424,11 +449,9 @@ Turning a level off disconnects the connections at that level and deletes their 
 
 Putting in a token or starting a sign-in at a level that is off is refused with `400` (`layer_off`). Registering through the API with `workspace` left out of `connection_layers` needs no token. A server with the workspace level off shows its tools only where the agent's or your own account is used.
 
-### Personal account MCP review switch
+### Personal account MCP review switch [#personal-mcp-review]
 
 **Personal account MCP review** (**Review every result from a personal account before posting**), under **Settings › Connections & tools › MCP servers**, is off by default. While it is on, a result that someone's own MCP connection produced in a channel is never posted to the thread before that person reviews it, and the question card no longer offers [Allow]. An [Allow] chosen before the switch was turned on is read as review. DMs and sessions only that person can see post nothing to a shared place, so they do not change. Only workspace admins can change it.
-
-This version **only stores** the value. Applying it to results comes in a later PR, and until that lands nothing about how results are posted changes.
 
 It is a console screen only and cannot be changed with API keys or scripts. Every change leaves a `set_personal_mcp_review_all` receipt naming who made it. Read the current value from `workspace.settings.personal_mcp_review_all` in `GET /v1/auth/me`.
 
