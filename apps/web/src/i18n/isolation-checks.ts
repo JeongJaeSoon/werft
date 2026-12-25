@@ -1,4 +1,4 @@
-import { DOCKER_NOT_YET } from "@werft-ai/contracts";
+import { DOCKER_NOT_YET } from "@werft-ai/core";
 
 /**
  * Settings > System > Session rules, the isolation checks: `state` names a

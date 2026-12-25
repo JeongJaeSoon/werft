@@ -1,4 +1,4 @@
-import { DOCKER_ON_NOT_YET } from "@werft-ai/contracts";
+import { DOCKER_ON_NOT_YET } from "@werft-ai/core";
 
 export const agentDockerKo = {
   "agent.docker.title": "Docker",
