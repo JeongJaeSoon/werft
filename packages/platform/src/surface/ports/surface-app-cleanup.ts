@@ -10,6 +10,8 @@ export type SurfaceAppCleanupTry = {
   maker: string | null;
   /** The bot token still to revoke; null once it is, or if there was none. */
   botToken: string | null;
+  /** The stored bot token did not open under this key, and was dropped. */
+  botTokenUnreadable: boolean;
   /** 1 for the first try. An outcome is kept only while this try is the last. */
   attempt: number;
 };

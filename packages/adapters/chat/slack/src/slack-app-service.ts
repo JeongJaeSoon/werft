@@ -794,12 +794,11 @@ export function createSlackAppService(deps: {
         slackAppId: finished.slackAppId,
         appId: finished.appId,
         maker: finished.maker,
+        botTokenUnreadable: finished.botTokenUnreadable,
         attempt: finished.attempt,
         botToken: finished.botToken,
       };
-      const slackCleanup = await cleanups().run(tried, {
-        botTokenUnreadable: finished.botTokenUnreadable,
-      });
+      const slackCleanup = await cleanups().run(tried);
       return {
         // Read again: the bot token goes once Slack no longer takes it.
         slack_app: slackAppView(

@@ -1741,6 +1741,17 @@ describe("Slack app service", () => {
     expect(
       slack.state.calls.filter((c) => c.method === "apps.manifest.delete"),
     ).toHaveLength(1);
+    // Listed until an admin has seen to it.
+    expect([...apps.cleanups.values()]).toMatchObject([{ nextAt: null }]);
+    expect(
+      (
+        await service.recheckDeletedApp(
+          user("admin"),
+          WORKSPACE,
+          made.slack_app.id,
+        )
+      ).slack_cleanup,
+    ).toMatchObject({ outcome: "done" });
   });
 
   test("a bot token Slack already revoked counts as done", async () => {

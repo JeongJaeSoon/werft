@@ -73,6 +73,7 @@ export async function recordCreatedSlackApp(
     workspaceId,
     slackAppId,
     botToken: null,
+    botTokenUnreadable: false,
     attempt: 0,
   };
   const tried = await apps
@@ -140,7 +141,7 @@ export function createSlackAppCleanups(deps: {
    */
   async function run(
     tried: SurfaceAppCleanupTry,
-    options: { asked?: boolean; botTokenUnreadable?: boolean } = {},
+    options: { asked?: boolean } = {},
   ): Promise<SlackAppCleanup> {
     const failures: [SlackAppCleanupStep, unknown][] = [];
     const notRevoked = await revokeToken(tried.botToken);
@@ -160,16 +161,18 @@ export function createSlackAppCleanups(deps: {
     }
     const waitMs = RETRY_AFTER_MS[tried.attempt - 1];
     const next: SurfaceAppCleanupOutcome["next"] =
-      failures.length === 0
-        ? "done"
-        : // A deleted app's token dies with it, so only the delete's refusal
-          // ends the tries early.
-          waitMs === undefined || isRefusal(notDeleted)
-          ? "admin"
-          : { inMs: waitMs };
+      // A deleted app's token dies with it, so of the two refusals only the
+      // delete's ends the tries early.
+      tried.botTokenUnreadable || isRefusal(notDeleted)
+        ? "admin"
+        : failures.length === 0
+          ? "done"
+          : waitMs === undefined
+            ? "admin"
+            : { inMs: waitMs };
     const steps = failures.map(([step]) => step);
     const retrying = next !== "done" && next !== "admin";
-    const cleanup: SlackAppCleanup = options.botTokenUnreadable
+    const cleanup: SlackAppCleanup = tried.botTokenUnreadable
       ? {
           outcome: "failed",
           failed_steps: ["auth.revoke", ...steps],

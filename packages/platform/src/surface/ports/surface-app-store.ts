@@ -117,8 +117,6 @@ export type DeleteAppResult =
       outcome: "deleted";
       app: SurfaceAppRecord;
       closed: SurfaceAppClosed;
-      /** The bot token did not open under this key, so none can be revoked. */
-      botTokenUnreadable: boolean;
     })
   | { outcome: "settled" | "creating"; app: SurfaceAppRecord }
   | { outcome: "not_found" | "actor_inactive" | "outranked" };

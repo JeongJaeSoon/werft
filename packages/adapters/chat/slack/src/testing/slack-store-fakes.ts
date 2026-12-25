@@ -663,8 +663,6 @@ export function createMemorySlackAppStore(input: {
       }
       drop(row, "slack_signing_secret");
       drop(row, "slack_client_secret");
-      const botTokenUnreadable =
-        faults.botTokenSealedElsewhere && drop(row, "slack_bot_token");
       touch(row, { state: "deleted" });
       deleteReceipts.set(row.id, null);
       cleanups.set(row.id, { attempts: 0, nextAt: clock() });
@@ -679,7 +677,6 @@ export function createMemorySlackAppStore(input: {
           outbox: 0,
           buffered: 0,
         },
-        botTokenUnreadable,
       };
     },
     async recheckCleanup({ workspaceId, slackAppId }) {
@@ -737,7 +734,10 @@ export function createMemorySlackAppStore(input: {
     if (!cleanup || row.appId === null) throw new Error("nothing to clean up");
     cleanup.attempts += 1;
     cleanup.nextAt = new Date(clock().getTime() + 5 * 60_000);
+    const botTokenUnreadable =
+      faults.botTokenSealedElsewhere && drop(row, "slack_bot_token");
     return {
+      botTokenUnreadable,
       workspaceId: row.workspaceId,
       slackAppId: row.id,
       appId: row.appId,

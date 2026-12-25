@@ -26,20 +26,20 @@ const botTokenSlot = (row: {
 
 /**
  * The app's bot token, for its revoke. One sealed under another key never
- * opens here, so it is dropped: `unreadable` says so.
+ * opens here, so it is dropped.
  */
 async function takeBotToken(
   tx: Database,
   key: SecretKey,
   app: { workspaceId: string; slackAppId: string },
-): Promise<{ botToken: string | null; unreadable: boolean }> {
+): Promise<{ botToken: string | null; botTokenUnreadable: boolean }> {
   try {
     const botToken = await readSecretInTx(tx, key, botTokenSlot(app));
-    return { botToken, unreadable: false };
+    return { botToken, botTokenUnreadable: false };
   } catch (error) {
     if (!(error instanceof SecretDecryptError)) throw error;
     await deleteSecretInTx(tx, botTokenSlot(app));
-    return { botToken: null, unreadable: true };
+    return { botToken: null, botTokenUnreadable: true };
   }
 }
 
@@ -50,33 +50,12 @@ async function takeBotToken(
 export async function bookSlackAppCleanup(
   tx: Database,
   key: SecretKey,
-  app: {
-    workspaceId: string;
-    slackAppId: string;
-    appId: string;
-    maker: string | null;
-    receiptId: string | null;
-  },
-): Promise<{ tried: SurfaceAppCleanupTry; botTokenUnreadable: boolean }> {
-  const { botToken, unreadable } = await takeBotToken(tx, key, app);
-  await tx.insert(slackAppCleanups).values({
-    slackAppId: app.slackAppId,
-    workspaceId: app.workspaceId,
-    receiptId: app.receiptId,
-    attempts: 1,
-    nextAt: fromDbNow(TRY_LEASE_MS),
-  });
-  return {
-    tried: {
-      workspaceId: app.workspaceId,
-      slackAppId: app.slackAppId,
-      appId: app.appId,
-      maker: app.maker,
-      botToken,
-      attempt: 1,
-    },
-    botTokenUnreadable: unreadable,
-  };
+  app: { workspaceId: string; slackAppId: string; receiptId: string | null },
+): Promise<SurfaceAppCleanupTry> {
+  await tx
+    .insert(slackAppCleanups)
+    .values({ ...app, attempts: 0, nextAt: DB_NOW });
+  return beginTry(tx, key, { slackAppId: app.slackAppId, attempts: 0 });
 }
 
 /** The next try of a cleanup row the caller has locked. */
@@ -102,11 +81,16 @@ async function beginTry(
   if (!app || app.appId === null) {
     throw new Error(`Slack app ${slackAppId} to clean up has no app id`);
   }
-  const { botToken } = await takeBotToken(tx, key, {
-    workspaceId: app.workspaceId,
+  return {
+    ...app,
+    appId: app.appId,
     slackAppId,
-  });
-  return { ...app, appId: app.appId, slackAppId, botToken, attempt };
+    attempt,
+    ...(await takeBotToken(tx, key, {
+      workspaceId: app.workspaceId,
+      slackAppId,
+    })),
+  };
 }
 
 /**

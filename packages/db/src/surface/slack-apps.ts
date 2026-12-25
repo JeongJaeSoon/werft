@@ -1143,17 +1143,11 @@ export function createPostgresSlackAppStore(
         await deleteSecretInTx(tx, secretSlot(row, "slack_signing_secret"));
         await deleteSecretInTx(tx, secretSlot(row, "slack_client_secret"));
         const receiptId = randomUUID();
-        const { tried, botTokenUnreadable } = await bookSlackAppCleanup(
-          tx,
-          key,
-          {
-            workspaceId,
-            slackAppId,
-            appId: row.appId,
-            maker: row.createdByTokenUser,
-            receiptId,
-          },
-        );
+        const tried = await bookSlackAppCleanup(tx, key, {
+          workspaceId,
+          slackAppId,
+          receiptId,
+        });
         const [updated] = await tx
           .update(slackApps)
           .set({
@@ -1171,7 +1165,7 @@ export function createPostgresSlackAppStore(
           operation: "delete_slack_app",
           result: {
             closed,
-            bot_token_unreadable: botTokenUnreadable,
+            bot_token_unreadable: tried.botTokenUnreadable,
             slack_cleanup: null,
           },
         });
@@ -1180,7 +1174,6 @@ export function createPostgresSlackAppStore(
           outcome: "deleted" as const,
           app: await recordOf(tx, updated),
           closed,
-          botTokenUnreadable,
         };
       });
       // Not waited for: the app is deleted whatever the object store does.
@@ -1231,13 +1224,11 @@ export function createPostgresSlackAppStore(
           })
           .where(eq(slackApps.id, row.id));
         await mergeReceiptResult(tx, row.id, { outcome: "failed" });
-        const { tried } = await bookSlackAppCleanup(tx, key, {
+        return bookSlackAppCleanup(tx, key, {
           workspaceId,
           slackAppId,
-          ...made,
           receiptId: null,
         });
-        return tried;
       });
     },
   };
