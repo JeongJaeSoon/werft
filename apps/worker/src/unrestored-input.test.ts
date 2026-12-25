@@ -22,6 +22,20 @@ test("names at most twenty of each kind, and cuts a long one short", () => {
   expect(line).toContain("branch-19 and 2 more.");
   expect(line).not.toContain("kept-20");
   expect(line).not.toContain("s".repeat(201));
+  expect(line).not.toContain("local branch");
+});
+
+test("names the local branch the session was on", () => {
+  const line = replacedBaseInputLine({
+    head: "feature",
+    conflicts: 0,
+    kept: [],
+    staged: [],
+    commits: [],
+    branches: [],
+    stashes: 0,
+  });
+  expect(line).toContain("You were on the local branch feature,");
 });
 
 test("with no name to show, says only how many files", () => {

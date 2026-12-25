@@ -3654,7 +3654,7 @@ describe.skipIf(!existsSync("/proc/self/fd"))(
       return { port, refusals };
     }
 
-    test("keeps the worker past the idle timeout, takes the next input on it, and goes once the file is gone", async () => {
+    test("keeps the worker past the idle timeout, takes the next input on it, and saves once more when told to go", async () => {
       await writeFile(
         join(root, "data", "blob.bin"),
         new Uint8Array(4 * LIMIT),
@@ -3676,6 +3676,7 @@ describe.skipIf(!existsSync("/proc/self/fd"))(
       gateway.enqueue("carry on with it there");
       await untilLogged(log, "worker.idle.stop_blocked", 2);
       await rm(join(root, "data", "blob.bin"));
+      gateway.askLeaveUnsaved();
       const summary = await loop;
 
       expect(summary.outcome).toBe("idle");

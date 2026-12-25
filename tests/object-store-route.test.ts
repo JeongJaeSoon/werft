@@ -410,12 +410,20 @@ describe("the object store route when the database stops during an upload", () =
       region: "ap-northeast-1",
       token: () => token,
     });
-    const key = `sessions/${session.sessionId}/workspace.bundle`;
+    const body = createHash("sha256").update("halfrest").digest();
+    const upload = {
+      Bucket: BUCKET,
+      ChecksumSHA256: body.toString("base64"),
+      ContentLength: 8,
+      IfNoneMatch: "*",
+      Key: `sessions/${session.sessionId}/workspace-${body.toString("hex")}.bundle`,
+    };
 
     const startedAt = performance.now();
     const failure = await client
       .send(
         new PutObjectCommand({
+          ...upload,
           Body: Readable.from(
             (async function* () {
               yield Buffer.from("half");
@@ -426,13 +434,6 @@ describe("the object store route when the database stops during an upload", () =
               await over.promise;
             })(),
           ),
-          Bucket: BUCKET,
-          ChecksumSHA256: createHash("sha256")
-            .update("halfrest")
-            .digest("base64"),
-          ContentLength: 8,
-          IfNoneMatch: "*",
-          Key: key,
         }),
       )
       .then(
@@ -459,14 +460,7 @@ describe("the object store route when the database stops during an upload", () =
     // connection it would be taken for the rest of that body.
     const again = performance.now();
     const next = await client
-      .send(
-        new PutObjectCommand({
-          Body: "whole",
-          Bucket: BUCKET,
-          IfNoneMatch: "*",
-          Key: key,
-        }),
-      )
+      .send(new PutObjectCommand({ ...upload, Body: "halfrest" }))
       .then(
         () => undefined,
         (error: unknown) => error,

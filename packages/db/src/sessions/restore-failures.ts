@@ -67,6 +67,10 @@ export const RESTORE_FAILURES_CLEARED = {
   restoreFailureReason: null,
 } as const;
 
+/**
+ * The same for a worker that started, counted so that a refusal after it is
+ * told anew. A first worker, which had nothing to restore, counts too.
+ */
 export const RESTORE_SUCCEEDED = {
   ...RESTORE_FAILURES_CLEARED,
   restoreSuccessCount: sql`${sessions.restoreSuccessCount} + 1`,

@@ -491,6 +491,7 @@ function seatHandover(open: () => Promise<Opened>) {
         idleForMs: expect.any(Number),
         busy: false,
         stayed: false,
+        unsaved: false,
       },
     ]);
     const idleForMs = listed.workers[0]?.idleForMs ?? 0;

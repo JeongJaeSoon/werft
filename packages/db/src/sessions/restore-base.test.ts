@@ -208,7 +208,7 @@ describe("a session its repository refused", () => {
       {
         sessionId: worker.sessionId,
         checkpointRevision: 0,
-        restoreSuccessCount: 0,
+        restoreSuccessCount: 1,
       },
     ]);
     told.mockRestore();
@@ -268,7 +268,8 @@ describe("a session its repository refused", () => {
       {
         sessionId: worker.sessionId,
         checkpointRevision: 0,
-        restoreSuccessCount: 1,
+        // The session's first worker, and the one that restored.
+        restoreSuccessCount: 2,
       },
     ]);
     told.mockRestore();
@@ -299,7 +300,7 @@ describe("a session its repository refused", () => {
       {
         sessionId: worker.sessionId,
         checkpointRevision: 0,
-        restoreSuccessCount: 0,
+        restoreSuccessCount: 1,
       },
     ]);
   });

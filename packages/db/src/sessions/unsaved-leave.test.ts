@@ -21,6 +21,7 @@ import { claimedSession, claimLaunch } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
 import { readPlatformMetrics } from "../usage/metrics-reader.ts";
 import { contextCoverage, contextGap } from "./context-gap.ts";
+import { requestContextRestart } from "./context-restart.ts";
 import {
   NEW_REQUEST_LINE,
   NEW_WORKER_LINE,
@@ -84,7 +85,7 @@ const work = () =>
   createPostgresWorkerUnitOfWork(db, {
     logger: createLogger({ sinks: [logs] }),
   });
-const gateway = () => testWorkerGateway(db, CATALOG);
+const gateway = () => testWorkerGateway(db, CATALOG, { work: work() });
 const store = () =>
   createPostgresSchedulerStore(db, {
     connectForLock: () => Promise.reject(new Error("no pass runs here")),
@@ -212,11 +213,10 @@ async function rowOf(worker: Pick<Worker, "sessionId">) {
 }
 
 const release = (worker: Worker, turnId = "2") =>
-  work().releaseAtomic({
-    fence: worker.fence,
-    now: new Date(),
+  gateway().release(worker.principal, {
+    ...worker.scope,
     reason: "idle",
-    unsaved: { turnId, reason: "publish_failed" },
+    unsaved: { turn_id: turnId, reason: "publish_failed" },
   });
 
 async function dropped(worker: Worker) {
@@ -478,10 +478,18 @@ describe("the release of a worker that went without its last save", () => {
   });
 
   /** The session's next worker, once `worker`'s execution is gone, with its first input. */
-  async function nextWorker(worker: Worker) {
+  async function nextWorker(
+    worker: Worker,
+    capabilities?: Parameters<typeof claimLaunch>[3],
+  ) {
     await append(worker);
     await confirmExecutionGone(db, worker.executionId);
-    const next = await claimLaunch(db, gateway(), worker.sessionId);
+    const next = await claimLaunch(
+      db,
+      gateway(),
+      worker.sessionId,
+      capabilities,
+    );
     const { input } = await gateway().nextInput(
       next.worker.principal,
       next.worker.scope,
@@ -518,6 +526,15 @@ describe("the release of a worker that went without its last save", () => {
       next.worker.scope,
     );
     expect(later.input?.message).toBe("go on");
+  });
+
+  test("a context a person started afresh since is told nothing of it", async () => {
+    const worker = await failing();
+    await release(worker);
+    await requestContextRestart(db, { id: worker.sessionId }, new Date());
+    const next = await nextWorker(worker, { workspace_restore: true });
+
+    expect(next.input?.message).toBe(`${NEW_WORKER_LINE}\n\ngo on`);
   });
 
   test("a session that was never saved starts over, and its engine is told so", async () => {
