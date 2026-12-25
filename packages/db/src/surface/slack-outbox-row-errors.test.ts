@@ -194,6 +194,17 @@ describe("a row that threw", () => {
       expect((await claimed()).rowErrorForMs).toBeNull();
     });
 
+    test("and anew for a reaction whose send outlived its lease", async () => {
+      await enqueue("first", { kind: "reaction" });
+      await threw("first");
+      await since(50);
+      expect(await outbox().beginSend(await claimed())).toBeTruthy();
+      await client.query("UPDATE slack_outbox SET lease_expires_at = now()");
+      await outbox().expireSending();
+      const row = await claimed();
+      expect([row.rowErrorForMs, row.attempts]).toEqual([null, 2]);
+    });
+
     test("and anew after another row's rate limit held its send", async () => {
       await enqueue("first");
       await threw("first");

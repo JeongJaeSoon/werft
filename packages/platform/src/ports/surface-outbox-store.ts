@@ -297,8 +297,8 @@ export const SURFACE_RATE_LIMITED_CODE = "ratelimited";
  */
 export const SURFACE_EDIT_RATE_LIMITED_CODE = "ratelimited_edit";
 /**
- * Working on a row threw before its send began. While the row waits to be
- * tried again, the later rows of its thread wait behind it.
+ * What is done for a row before its send begins threw. While the row waits to
+ * be tried again, the later rows of its thread wait behind it.
  */
 export const SURFACE_ROW_ERROR_CODE = "row_error";
 
