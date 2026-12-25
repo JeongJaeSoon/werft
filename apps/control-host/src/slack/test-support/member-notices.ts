@@ -2,9 +2,11 @@
 // Slack, with two linked admins to tell things to.
 import { randomBytes, randomUUID } from "node:crypto";
 import {
+  createPostgresLoginMethodStore,
   createPostgresSecretStore,
   type Database,
   linkedAccounts,
+  type loginProviders,
   memberships,
   receipts,
   registerSlackInstallation,
@@ -14,6 +16,7 @@ import {
   transferPrimaryOwner,
   users,
   verifySlackInstallation,
+  webSessions,
   workspaces,
 } from "@werft-ai/db";
 import { SecretKey } from "@werft-ai/platform";
@@ -141,6 +144,31 @@ export function memberNoticeWorld() {
           proof: { kind: "password", passwordHash: "argon2id$placeholder" },
           requestId: randomUUID(),
         }),
+      /** `to` connects an account of theirs at this sign-in service. */
+      connectLogin: async (provider: typeof loginProviders.$inferSelect) => {
+        const sessionId = randomUUID();
+        await db.insert(webSessions).values({
+          id: sessionId,
+          userId: to.id,
+          tokenHash: randomBytes(32),
+          expiresAt: new Date(Date.now() + 60_000),
+        });
+        return createPostgresLoginMethodStore(db).link({
+          provider: {
+            id: provider.id,
+            configRevision: provider.configRevision,
+          },
+          issuer: provider.issuer,
+          subject: randomUUID(),
+          vouchedEmail: null,
+          userId: to.id,
+          sessionId,
+          proof: { kind: "password_entered" },
+          workspaceId,
+          newLoginMethodId: randomUUID(),
+          requestId: randomUUID(),
+        });
+      },
       /** The receipt an admin's revoke of the new owner's key leaves. */
       revokeKey: () =>
         db.insert(receipts).values({

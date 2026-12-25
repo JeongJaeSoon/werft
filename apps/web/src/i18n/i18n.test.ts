@@ -101,6 +101,7 @@ import { agentSkillsEn, agentSkillsJa, agentSkillsKo } from "./agent-skills.ts";
 import { agentSlackEn, agentSlackJa, agentSlackKo } from "./agent-slack.ts";
 import { agentUsageEn, agentUsageJa, agentUsageKo } from "./agent-usage.ts";
 import { apiKeysEn, apiKeysJa, apiKeysKo } from "./api-keys.ts";
+import { auditExportEn, auditExportJa, auditExportKo } from "./audit-export.ts";
 import { auditLogEn, auditLogJa, auditLogKo } from "./audit-log.ts";
 import { auditViewEn, auditViewJa, auditViewKo } from "./audit-view.ts";
 import { authEn, authJa, authKo } from "./auth.ts";
@@ -480,6 +481,8 @@ describe("i18n", () => {
     "agentCard.connection",
     "agentCard.connectionNone",
     "agent.releases.field.connection",
+    "agent.releases.field.providerKind",
+    "agent.releases.field.providerEndpoint",
     "agent.ready.releaseTodo",
     "agent.newSession.blocked.connection",
     "settings.connections.empty",
@@ -864,6 +867,7 @@ describe("i18n", () => {
         rosterKo,
         executionLimitsKo,
         slackApprovalsKo,
+        auditExportKo,
         auditLogKo,
         auditViewKo,
         outputsKo,
@@ -946,6 +950,7 @@ describe("i18n", () => {
         rosterJa,
         executionLimitsJa,
         slackApprovalsJa,
+        auditExportJa,
         auditLogJa,
         auditViewJa,
         outputsJa,
@@ -1028,6 +1033,7 @@ describe("i18n", () => {
         rosterEn,
         executionLimitsEn,
         slackApprovalsEn,
+        auditExportEn,
         auditLogEn,
         auditViewEn,
         outputsEn,

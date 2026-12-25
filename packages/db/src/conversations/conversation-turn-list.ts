@@ -13,7 +13,7 @@ import {
   taskProposalView,
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
-import { conversationSeenBy } from "../access-control/index.ts";
+import { conversationSeenBy, namedPeople } from "../access-control/index.ts";
 import {
   decodeCreatedAtCursor,
   encodeCreatedAtCursor,
@@ -425,7 +425,17 @@ export function createPostgresConversationTurnListStore(
           ${olderThan(input.cursor)}`,
         input.limit,
       );
-      return { items: rows.map(storedOf), nextCursor };
+      return {
+        items: rows.map(storedOf),
+        nextCursor,
+        people: await namedPeople(
+          db,
+          input.workspaceId,
+          rows.map((row) =>
+            row.requester_kind === "user" ? row.requester_id : null,
+          ),
+        ),
+      };
     },
 
     async turn(input) {

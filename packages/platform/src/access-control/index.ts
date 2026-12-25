@@ -35,6 +35,7 @@ export {
   requireAllowed,
   requirePermitted,
   requireSessionRead,
+  unlessUnseen,
   wouldAllow,
 } from "./require-permitted.ts";
 export {

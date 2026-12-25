@@ -149,6 +149,41 @@ describe("flow cookie", () => {
     }
   });
 
+  test("a link flow says what the person proved themselves with", () => {
+    const { userId, sessionId } = owner;
+    const shown = {
+      kind: "provider",
+      sessionId,
+      issuer: "https://idp.example.com",
+      subject: "1001",
+      confirmationId: again.reauth.confirmationId,
+      timed: false,
+    };
+    const linking = (proof: unknown) => ({
+      ...flow,
+      purpose: "link",
+      link: { userId, sessionId, proof },
+    });
+    for (const proof of [{ kind: "password_entered" }, shown]) {
+      expect(sealer.open(sealRaw(linking(proof)))).toEqual(
+        linking(proof) as LoginFlow,
+      );
+    }
+    for (const proof of [
+      undefined,
+      {},
+      { ...shown, kind: "something_else" },
+      { ...shown, issuer: "" },
+      { ...shown, confirmationId: undefined },
+      { ...shown, timed: undefined },
+    ]) {
+      expect(
+        sealer.open(sealRaw(linking(proof))),
+        JSON.stringify(proof),
+      ).toBeNull();
+    }
+  });
+
   test("a test flow names who runs it and which secret it tries, and no other flow does", () => {
     const broken: unknown[] = [
       // A test with nobody behind it.

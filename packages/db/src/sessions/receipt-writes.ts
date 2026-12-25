@@ -1,5 +1,9 @@
-import { parseRequestId, type RequestId } from "@werft-ai/contracts";
-import { eq, type SQL, sql } from "drizzle-orm";
+import {
+  parseRequestId,
+  type ReceiptOperation,
+  type RequestId,
+} from "@werft-ai/contracts";
+import { and, eq, inArray, type SQL, sql } from "drizzle-orm";
 import type { PgInsertValue } from "drizzle-orm/pg-core";
 import { receiptResultShown } from "../extensions/index.ts";
 import type { Database } from "../queries.ts";
@@ -90,6 +94,34 @@ export async function receiptExists(
     .from(receipts)
     .where(eq(receipts.id, id));
   return row !== undefined;
+}
+
+/**
+ * The receipts written in the transaction that wrote another row, found by
+ * the time the two share. A subquery, for a query over that row.
+ */
+export function receiptsWrittenWith(
+  tx: Database,
+  row: {
+    /** A subquery of them. */
+    ownerIds: SQL;
+    createdAt: SQL;
+    operation: ReceiptOperation;
+    /** What the receipt's result holds, at least. */
+    result: SQL;
+  },
+) {
+  return tx
+    .select({ id: receipts.id })
+    .from(receipts)
+    .where(
+      and(
+        inArray(receipts.ownerId, row.ownerIds),
+        eq(receipts.createdAt, row.createdAt),
+        eq(receipts.operation, row.operation),
+        sql`${receipts.result} @> ${row.result}`,
+      ),
+    );
 }
 
 /**

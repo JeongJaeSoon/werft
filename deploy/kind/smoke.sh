@@ -347,6 +347,29 @@ session_resources 2>&1
 get "/v1/sessions/${sid}" | jq -c '{status, admission_state}'
 pass
 
+# With the audit log's copy on, the reconciler uploads rows under the key the
+# install's hook made and migrate put in the database.
+step audit-export
+as_owner() { curl -sS --fail-with-body "$API$1" -H @"$auth.approve" "${@:2}"; }
+audit_export() { as_owner /v1/installation-config | jq -c .audit_export; }
+# Waits for an upload after the one noted in $1; each read of the audit log
+# writes a row to upload.
+audit_uploaded_after() {
+  local status=""
+  for _ in $(seq 1 120); do
+    as_owner "/v1/audit/events?limit=1" >/dev/null
+    status="$(audit_export)"
+    jq -e --arg last "$1" '.state == "running" and (.last_uploaded_at // "") > $last' \
+      <<<"$status" >/dev/null && { echo "$status"; return; }
+    sleep 2
+  done
+  fail "no audit rows were uploaded after '$1': ${status}"
+}
+as_owner /v1/installation-config -X PATCH -H 'Content-Type: application/json' \
+  -d '{"audit_export_enabled":true}' >/dev/null
+audit_uploaded_after ""
+pass
+
 # A Pod with the worker labels reaches the egress proxy (3128, 3129) and
 # nothing else: api 3000, authorizer 3100, postgres, localstack, cloud metadata
 # and DNS are blocked; an unlabelled Pod gets the opposite answers (the proxy
@@ -480,8 +503,11 @@ echo "isolation-control took $((SECONDS - began))s"
 pass
 
 # A helm upgrade with the same values, no worker runtime set, passes
-# upgrade-check and the api stays ready.
+# upgrade-check and the api stays ready. The audit export's key is a new one
+# after it, and the reconciler already running reads it.
 step upgrade
+export_key_uid() { k get secret "${fullname}-audit-export-key" -o jsonpath='{.metadata.uid}'; }
+export_key="$(export_key_uid)"
 helm get values "$RELEASE" --namespace "$NAMESPACE" -o json >"$STATE_DIR/smoke-release-values.json"
 helm upgrade "$RELEASE" "$root/deploy/helm/werft" \
   --namespace "$NAMESPACE" -f "$STATE_DIR/smoke-release-values.json" --timeout 10m
@@ -491,6 +517,8 @@ isolation_verdict isolated
 k rollout status "deploy/${fullname}-api" --timeout=300s
 # The values did not change, so no Pod did and the forward still holds.
 curl -sS --fail-with-body "$API/readyz" | jq -c .
+[ "$(export_key_uid)" != "$export_key" ] || fail "the upgrade kept the audit export's key"
+audit_uploaded_after "$(audit_export | jq -r '.last_uploaded_at // ""')"
 pass
 
 # The KubernetesBackend contract and integration suites (K8S_BACKEND_TEST=1)

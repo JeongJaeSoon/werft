@@ -31,6 +31,10 @@ export const SETTINGS_LEFT_OUT_VALUES = [
   "bad_address",
   /** A name the platform keeps for itself, or a tool reads its settings from. */
   "bad_name",
+  /** The audit export, on an API without an object store. */
+  "object_store_disabled",
+  /** A time zone this installation's database does not know. */
+  "unknown_time_zone",
   /** No setting this version moves. */
   "unknown",
 ] as const;

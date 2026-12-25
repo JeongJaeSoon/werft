@@ -12,12 +12,11 @@
  */
 export const TOTAL_BYTES: Record<string, number> = {
   ".": 4608,
-  // 115.7 kB once the session and authorization requests moved to modules of
-  // their own. Kept where it was: the changes still to land in v0.6.20 add
-  // about 0.1 to 0.5 kB each.
-  "./schemas": 116 * 1024 + 512,
-  // 64.9 kB after the same move, and about 6 kB for those changes.
-  "./forms": 69 * 1024 + 512,
+  // 87,242 and 51,091 bytes without the schemas' descriptions, once the
+  // session and authorization requests moved to modules of their own, and
+  // about 6 kB.
+  "./schemas": 91 * 1024,
+  "./forms": 56 * 1024,
 };
 
 /** The entries above their total; an entry with no total counts from zero. */

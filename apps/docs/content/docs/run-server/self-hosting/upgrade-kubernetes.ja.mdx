@@ -224,6 +224,10 @@ scheduler は、worker が終了して 24 時間を過ぎた開いているセ�
 
 サポート窓口・ローリング更新・checkpoint 復元契約の詳細は[単一サーバーアップグレードのアップグレード互換性](/run-server/self-hosting/upgrade-compose#업그레이드-호환성)、drain 規則は[実行隔離](/run-server/self-hosting/explanation/isolation#계약이-오를-때-claim된-worker의-drain)、空 bucket の起動拒否は[checkpoint bucket 準備](/run-server/self-hosting/prepare-storage#비워진-bucket)と[バックアップと復元](/run-server/self-hosting/backup-and-restore#kubernetes-설치)を参照してください。
 
+### ログイン方法が確認されたかを見るリリース [#로그인-방법이-확인됐는지-보는-릴리스]
+
+`v0.6.19` の次の版から、前の版で既存のアカウントに追加で連携したログイン方法は、すべて **未確認** になります。**プライマリーオーナーは、上げる前に元の方法でログインできるか確認します。** ログインできない場合は、サーバーを管理する人が [`admin set-primary-owner`](/run-server/self-hosting/recover#프라이머리-오너가-사라졌을-때) で別の管理者を指定します。変わることと確認し直す方法は、[単一サーバーアップグレードの該当リリースの節](/run-server/self-hosting/upgrade-compose#로그인-방법이-확인됐는지-보는-릴리스)を参照してください。
+
 ### セッション内の `git push` が使えるようになるリリース [#세션-안의-git-push가-열리는-릴리스]
 
 `v0.6.18` の次の版から、GitHub をオンにしたエージェントは、共有セッション内の `git push` で GitHub に push できます。前の版はすべて拒否していました。**上げる前に、守りたいブランチを [GitHub ruleset](/integrations/github#default-branch-protection) に入れます。** サーバーが拒否するものと push を止める方法は、[単一サーバーアップグレードの該当リリースの節](/run-server/self-hosting/upgrade-compose#세션-안의-git-push가-열리는-릴리스)を参照してください。
