@@ -66,6 +66,8 @@ async function receive(options: {
   /** A post of the channel itself, which the agent takes unmentioned. */
   topLevel?: true;
   type?: "app_mention";
+  /** What the post answers of the agent's, a judgment having read it so. */
+  answered?: object;
 }) {
   const engagedAsked: unknown[] = [];
   const workAsked: string[] = [];
@@ -197,6 +199,9 @@ async function receive(options: {
         ...(options.topLevel === true ? {} : { thread_ts: "1.0" }),
         user: "U1",
         text: options.text ?? "sounds good",
+        ...(options.answered === undefined
+          ? {}
+          : { answered: options.answered }),
         ...(options.channelType === null
           ? {}
           : { channel_type: options.channelType ?? "channel" }),
@@ -626,6 +631,33 @@ describe("once the rollout is on, a bound thread's unmentioned reply is routed b
       }),
     ).rejects.toThrow(WENT_ON);
     expect(lastTaskReplies).toEqual([]);
+  });
+
+  test.each([
+    ["a mention is judged", undefined, 1],
+    [
+      "an answer to what the agent asked back, judged already, is not again",
+      {
+        posts: [
+          { ts: "1.0", own: false, text: "every morning at 10" },
+          { ts: "1.5", own: true, text: "Which repository?" },
+        ],
+      },
+      0,
+    ],
+  ])("work begun in its thread since: %s", async (_name, answered, judged) => {
+    await expect(
+      receive({
+        rollout: "on",
+        linked: true,
+        taken: false,
+        type: "app_mention",
+        work: "open",
+        text: `<@${BOT}> acme/web`,
+        ...(answered === undefined ? {} : { answered }),
+      }),
+    ).rejects.toThrow(WENT_ON);
+    expect(lastTaskReplies).toHaveLength(judged);
   });
 });
 
