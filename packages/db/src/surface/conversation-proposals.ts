@@ -59,6 +59,18 @@ export function createPostgresConversationProposals(
     propose: async (turnId) => {
       const openForMs = await options.openForMs();
       return db.transaction(async (tx) => {
+        // The channel's bindings before the turn, as an emergency stop of the
+        // channel takes the two.
+        await tx.execute(sql`
+          SELECT 1 FROM surface_bindings b
+          JOIN conversation_turns t ON t.id = ${turnId}::uuid
+            AND t.agent_id = b.agent_id
+            AND t.slack_installation_id = b.installation_id
+          JOIN conversation_topics tp ON tp.id = t.topic_id
+            AND tp.slack_channel_id = b.external_surface_id
+          WHERE b.surface = 'slack' AND b.revoked_at IS NULL
+          ORDER BY b.id
+          FOR SHARE OF b`);
         const [turn] = rowsOf<{
           workspace_id: string;
           agent_id: string;

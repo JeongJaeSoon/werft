@@ -7,6 +7,7 @@ import {
   type SurfaceInboundFence,
 } from "@werft-ai/platform";
 import { and, eq, gt, inArray, sql } from "drizzle-orm";
+import { workspaceStopHolds } from "../access-control/index.ts";
 import {
   dropBufferedInputs,
   holdBufferedInput,
@@ -324,6 +325,11 @@ export function createPostgresSlackInboundEventStore(
           );
           if (told === "enqueued") await wakeSlack(tx, "outbox");
           return true;
+        }
+        // Before the agent's row, as every holder of both: the hold below
+        // reads the workspace's stop under this share.
+        if ("buffered" in input) {
+          await workspaceStopHolds(tx, row.workspaceId, "share");
         }
         // First, under the agent's lock: a judgment asked for while the gate
         // is closed writes nothing, and a reply held for it is not held.

@@ -126,6 +126,7 @@ export {
   setJudgeIfUnset,
 } from "./workspace-settings.ts";
 export {
+  agentWorkspaceStopHolds,
   recordEgressStopRefusal,
   recordWorkspaceStopRefusal,
   setWorkspaceStopped,

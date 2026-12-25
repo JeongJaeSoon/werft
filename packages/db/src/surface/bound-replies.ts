@@ -11,6 +11,7 @@ import type {
   TaskReplyRoute,
 } from "@werft-ai/platform";
 import { and, desc, eq, type SQL, sql } from "drizzle-orm";
+import { workspaceStopHolds } from "../access-control/index.ts";
 import { UUID } from "../control-shared.ts";
 import {
   dropBufferedInputs,
@@ -388,6 +389,9 @@ export function createPostgresBoundReplyStore(db: Database): BoundReplyStore {
         if (rowsOf(await tx.execute(answeredOf(reply))).length > 0) {
           return "quiet";
         }
+        // Before the agent's row, as every holder of both: the hold below
+        // reads the workspace's stop under this share.
+        await workspaceStopHolds(tx, reply.workspaceId, "share");
         // The rollout as of now, held against a switch until this ends: one
         // lowered since the event's read takes the current path (the work).
         const [agent] = rowsOf<{ on: boolean }>(

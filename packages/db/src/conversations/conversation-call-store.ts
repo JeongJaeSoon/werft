@@ -31,7 +31,7 @@ import {
 } from "@werft-ai/platform";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import {
-  workspaceStopHolds,
+  agentWorkspaceStopHolds,
   workspaceStoppedOf,
 } from "../access-control/index.ts";
 import { releaseSnapshotOf } from "../agents/index.ts";
@@ -220,24 +220,18 @@ function issueIn(
  * emergency stop of the agent holds, read under that share: the stop writes
  * the row, so it waits for a turn written first and ends it, and a turn
  * after it reads the stop here. One of the agent's whole workspace is read
- * the same way, under a share of the workspace's row, taken after the
+ * the same way, under a share of the workspace's row, taken before the
  * agent's.
  */
 export async function shareAgentRow(tx: Database, agentId: string) {
+  const workspaceStopped = await agentWorkspaceStopHolds(tx, agentId);
   const [agent] = await tx
-    .select({
-      stoppedAt: agents.emergencyStoppedAt,
-      workspaceId: agents.workspaceId,
-    })
+    .select({ stoppedAt: agents.emergencyStoppedAt })
     .from(agents)
     .where(eq(agents.id, agentId))
     .for("share");
   if (agent == null) return { stopped: false };
-  return {
-    stopped:
-      agent.stoppedAt !== null ||
-      (await workspaceStopHolds(tx, agent.workspaceId, "share")),
-  };
+  return { stopped: agent.stoppedAt !== null || workspaceStopped };
 }
 
 /** Takes back a mention's turn whose message another turn engaged first. */
