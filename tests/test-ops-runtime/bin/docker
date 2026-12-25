@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# The docker that scripts/test-ops.sh finds in run.sh: the real one, with
+# SCENE_OVERLAY laid over the installation's own compose files.
+# test-ops.sh takes no overlay of a caller's, and is run here as it is.
+set -euo pipefail
+here="$(cd "$(dirname "$0")" && pwd)"
+PATH="${PATH//"${here}:"/}"
+args=()
+for arg in "$@"; do
+  args+=("$arg")
+  case "$arg" in
+    */infra/compose.test-ops.localstack.yml) args+=(-f "$SCENE_OVERLAY") ;;
+  esac
+done
+exec docker "${args[@]}"
