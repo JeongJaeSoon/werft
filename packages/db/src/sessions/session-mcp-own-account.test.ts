@@ -17,6 +17,7 @@ import {
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
+  agentWorkspaceMcpServerTools,
   attempts,
   linkedAccounts,
   memberships,
@@ -325,6 +326,52 @@ describe("the account of whoever holds a session only they see", () => {
     expect(await nextListed(asked(owner))).toEqual(["mcp__tracker__mine"]);
   });
 
+  test("goes by the admin's rules for the server and the agent's blocks", async () => {
+    const listOf = (readOnly: boolean) =>
+      setConnection(`user:${owner}`, {
+        toolList: {
+          tools: [
+            { name: TOOLS.owner, description: null, readOnly },
+            { name: "look", description: null, readOnly: true },
+          ],
+          skipped: 0,
+          unlistable: null,
+          incomplete: null,
+          generation: 3,
+          readAt: new Date().toISOString(),
+        },
+      });
+    const rule = (set: Partial<typeof workspaceMcpServers.$inferInsert>) =>
+      db
+        .update(workspaceMcpServers)
+        .set(set)
+        .where(eq(workspaceMcpServers.id, serverId));
+    const listed = async (tools: string[]) => {
+      const names = tools.map((tool) => `mcp__tracker__${tool}`);
+      expect(await nextListed(asked(owner))).toEqual(names);
+      await turn(1, { status: "running", ...asked(owner) });
+      const callable = (await state()).personConnection?.tools ?? [];
+      // What this session started with holds no `look`.
+      expect(callable).toEqual(names.filter((name) => !name.endsWith("look")));
+    };
+    await listOf(false);
+    await listed([TOOLS.owner, "look"]);
+    await rule({ toolDefault: "read_only" });
+    await listed(["look"]);
+    await listOf(true);
+    await listed([TOOLS.owner, "look"]);
+    await rule({ toolChoices: { [TOOLS.owner]: "block" } });
+    await listed(["look"]);
+    await rule({ toolChoices: {} });
+    await db.insert(agentWorkspaceMcpServerTools).values({
+      agentId: slackWorld.agentId,
+      workspaceId: slackWorld.workspaceId,
+      serverId,
+      blocked: [TOOLS.owner],
+    });
+    await listed(["look"]);
+  });
+
   test("in a direct message, in Slack or on the web, too", async () => {
     await turn(1, { status: "running", ...asked(owner, inSlack()) });
     const { workspaceId, agentId } = slackWorld;
@@ -416,9 +463,40 @@ describe("the account of whoever holds a session only they see", () => {
     }
   });
 
+  test("not whoever took the session over, though only they asked since", async () => {
+    const taker = await member();
+    await connect(`user:${taker}`, TOOLS.other);
+    await turn(1, asked(owner));
+    await db
+      .update(sessions)
+      .set({ createdByUserId: taker })
+      .where(eq(sessions.id, sessionId));
+    attempt = await newAttempt();
+    await turn(2, { status: "running", ...asked(taker) });
+    expect(await whose()).toBeNull();
+    // Asked by the same person in a session they started, it is used.
+    await turn(1, asked(taker));
+    expect(await whose()).toBe(taker);
+  });
+
   test("not without the engine's classifier or the person to ask", async () => {
     const spec = (pin: Partial<typeof sessions.$inferInsert>) =>
       db.update(sessions).set(pin).where(eq(sessions.id, sessionId));
+    const pinned = sessionPinColumns();
+    for (const [mode, theirs] of [
+      ["auto", true],
+      ["default", true],
+      ["plan", false],
+      ["bypassPermissions", false],
+      ["acceptEdits", false],
+      ["dontAsk", false],
+    ] as const) {
+      await spec({
+        ...pinned,
+        specSource: { ...pinned.specSource, permission_mode: mode as "auto" },
+      });
+      expect([mode, await whose()]).toEqual([mode, theirs ? owner : null]);
+    }
     // Another model's session asks the person before each call.
     await spec(
       sessionPinColumns("gpt-5", {

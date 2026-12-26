@@ -191,6 +191,14 @@ describe("whose connection a workspace MCP call goes out on", () => {
     expect(await at.goesOutOn()).toBe("agent");
   });
 
+  test("a switch turned off refuses the very next call where only the agent is connected", async () => {
+    const at = world({ connection: { state: "none", generation: 0 } });
+    expect(await at.goesOutOn()).toBe("agent");
+    at.now.audience = inChannels(channel({ agentAccount: "off" }));
+    expect(await at.goesOutOn()).toBe("CREDENTIAL_UNBOUND");
+    expect(at.calls).toHaveLength(1);
+  });
+
   test("a session answering in several channels uses the agent's own only when each is on", async () => {
     const both = (agentAccount: "on" | "off") =>
       inChannels(channel(), channel({ channelId: "C0TWO", agentAccount }));
