@@ -291,6 +291,34 @@ describe("why data did not go", () => {
     expect(await after(400)).toEqual([false, null]);
     expect(await after(202)).toBeNull();
   });
+
+  test("[데이터] it is said to have taken none only where that is sure, and is asked again where it could not be told", async () => {
+    const net = world();
+    const said = async () => {
+      const delivery = await net.deliverFrom()(to, "metrics", BODY);
+      return delivery.ok
+        ? null
+        : [delivery.failure.reason, delivery.again, delivery.untaken];
+    };
+    const thrown = (code: string) => () => {
+      throw Object.assign(new Error("gone"), { code });
+    };
+    net.answer = thrown("ECONNREFUSED");
+    expect(await said()).toEqual(["unreachable", true, true]);
+    net.answer = thrown("ECONNRESET");
+    expect(await said()).toEqual(["unreachable", true, false]);
+
+    net.answer = () => new Response(null, { status: 200 });
+    net.received.length = 0;
+    net.own = null;
+    expect(await said()).toEqual(["addresses_pending", true, true]);
+    net.own = [new URL((to.target as { endpoint: string }).endpoint).hostname];
+    expect(await said()).toEqual(["address_not_allowed", false, true]);
+    net.own = [];
+    net.names.clear();
+    expect(await said()).toEqual(["unreachable", true, true]);
+    expect(net.received).toEqual([]);
+  });
 });
 
 describe("the collector the environment names", () => {
@@ -405,6 +433,14 @@ describe("the collector the environment names", () => {
     const deliver = net.deliverFrom(environment);
     await deliver(carried, "traces", BODY, "w1");
     await deliver(carried, "traces", BODY);
+    // The headers stored with it are sent, not the environment's, unless
+    // they do not open.
+    await deliver(
+      { ...carried, credential: { headers: { "X-Key": "stored" } } },
+      "traces",
+      BODY,
+    );
+    await deliver({ ...carried, credential: "unreadable" }, "traces", BODY);
     await deliver(
       {
         ...carried,
@@ -422,6 +458,8 @@ describe("the collector the environment names", () => {
       ]),
     ).toEqual([
       ["tenant-w1", "k1"],
+      ["tenant-install", "k1"],
+      ["tenant-install", "stored"],
       ["tenant-install", "k1"],
       [undefined, undefined],
     ]);
