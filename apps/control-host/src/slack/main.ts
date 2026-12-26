@@ -1489,12 +1489,7 @@ async function slackPass({
     await cardTokenPurgeStep(db, logger);
     // Last: no answer waits for an app being taken out of Slack.
     await slackAppCleanupStep(
-      {
-        db,
-        secretKey,
-        ...calling,
-        logger,
-      },
+      { db, secretKey, ...calling, logger },
       { limit: settings.batchSize, deadline },
     );
     return drain;
