@@ -2084,6 +2084,27 @@ describe("the declared rules choose a pull request's integration domains when th
     });
   });
 
+  test("a change to the worker protocol baseline alone runs the test that reads it", () => {
+    const repo = join(import.meta.dir, "..");
+    const domains = assign(suiteFiles(repo), readJobs(declaration));
+    const fixture = "tests/fixtures/worker-protocol-baseline.json";
+    const reader = "tests/worker-protocol-compat.test.ts";
+    expect(existsSync(join(repo, fixture))).toBe(true);
+    const { files } = newList({
+      domains,
+      changed: [fixture],
+      exists: () => true,
+      reachOf: () => [],
+      preload: [],
+      treeReaders: [],
+      declaration,
+      alwaysWith: alwaysWith(declaration),
+    });
+    expect(files).toContain(reader);
+    const owner = [...domains].find(([, owned]) => owned.includes(reader))![0];
+    expect(selectDomains(declaration, [fixture]).domains).toContain(owner);
+  });
+
   describe("the policy domain", () => {
     const repo = join(import.meta.dir, "..");
     const suite = suiteFiles(repo);

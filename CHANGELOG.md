@@ -101,7 +101,8 @@ Werft를 설치하거나 올리는 사람이 릴리스마다 꼭 읽어야 하�
 - **기다리던 push 요청과 PR 예약은 올라가지 않고 끝난다**(JeongJaeSoon/werft#4171). 올리기 전에 기다리는 push 요청을 끝내 두면 다시 올릴 일이 없다. 남아 있던 것은 콘솔과 Slack 카드에 그렇게 보이고, 이어서 말하면 에이전트가 다시 올린다. 이미 GitHub로 나가던 것은 GitHub를 읽어 올라갔는지 확인한다.
 - **push 요청의 도구와 API가 없어진다**(JeongJaeSoon/werft#4171). 에이전트는 세션 안의 `git push`로 올리고 `gh api`로 읽는다.
   - 없어진 도구는 `request_push`, `get_push_request`, `get_pull_request`, `get_ci_status`, `get_workflow_run`, `close_pull_request`, `reopen_pull_request`다. 저장한 안내나 스킬에 이 이름이 있으면 고친다. PR을 닫고 다시 여는 것은 `update_pull_request`의 `state`로 한다. 닫기와 머지는 그 세션이 연 PR만 하고, 다른 PR은 사람이 GitHub에서 한다.
-  - `/v1/sessions/{id}/push-requests` 아래 경로가 없어진다. push 기록은 `GET /v1/sessions/{id}/pushes`로 읽고, PR은 `/v1/sessions/{id}/pull-requests` 아래에서 열고 고친다.- **api가 push를 담아 둘 디스크를 쓴다**(JeongJaeSoon/werft#4171). push의 크기에 정해 둔 한도가 없어지고, 받은 push는 메모리가 아니라 새 볼륨 `push-scratch`에 둔다. Compose는 이름 있는 볼륨, chart는 `emptyDir`이고 모두 합쳐 8GiB까지 쓴다. 호스트나 노드에 그만큼 자리가 있는지 본다.
+  - `/v1/sessions/{id}/push-requests` 아래 경로가 없어진다. push 기록은 `GET /v1/sessions/{id}/pushes`로 읽고, PR은 `/v1/sessions/{id}/pull-requests` 아래에서 열고 고친다.
+- **api가 push를 담아 둘 디스크를 쓴다**(JeongJaeSoon/werft#4171). push의 크기에 정해 둔 한도가 없어지고, 받은 push는 메모리가 아니라 새 볼륨 `push-scratch`에 둔다. Compose는 이름 있는 볼륨, chart는 `emptyDir`이고 모두 합쳐 8GiB까지 쓴다. 호스트나 노드에 그만큼 자리가 있는지 본다.
 - **migration `20261225231808_session_pushes`는 표와 칸을 더하고 조건을 넓히기만 한다**(JeongJaeSoon/werft#4171). `v0.6.19`로 되돌릴 수 있다. 되돌리면 위의 push가 다시 거절되고, 이 판에서 턴을 마친 세션은 앞의 대화를 이어받지 못할 수 있다. 올리는 순서와 되돌릴 때 달라지는 것은 [업그레이드 안내](https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/upgrade-compose/)에 있다.
 - **다른 채널을 읽고 쓴 답을 올리지 않기로 했을 때도, 작업에 넘겼다거나 다시 시도한다는 Werft의 안내는 그대로 올라간다**(JeongJaeSoon/werft#4127). 올리면 바뀌고 따로 할 일은 없다.
   - migration `session_found_by_search`가 `sessions`에 빈 칸 하나를 더하고, `conversation_turn_channel_reads`의 값 검사를 넓힌다. 채우는 값은 없다. 잠금을 30초까지만 기다리고, 넘으면 migrate를 다시 돌리면 된다.

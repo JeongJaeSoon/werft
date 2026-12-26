@@ -103,7 +103,25 @@ export function matrix(files: string[], only?: ReadonlySet<Part>) {
 }
 
 // A documentation-only change runs the repository policy and documentation
-// tests: all of tests/ and the unit tests that read the docs pages, in one job.
+// tests: all of tests/ and the unit tests that read the docs pages, one job per
+// slice. As one job they took 20 minutes, the job's limit.
+export const DOCS_SLICES = ["rest", "module-load", "slow"] as const;
+export type DocsSlice = (typeof DOCS_SLICES)[number];
+
+// The slowest files outside module-load: about 7 of those 20 minutes.
+const DOCS_SLOW_TESTS = [
+  "tests/architecture.test.ts",
+  "tests/backup-restore.test.ts",
+  "tests/ci-services.test.ts",
+  "tests/select-observe.test.ts",
+  "tests/test-ops.test.ts",
+];
+
+export function docsSliceOf(path: string): DocsSlice {
+  if (path.startsWith("tests/module-load.")) return "module-load";
+  return DOCS_SLOW_TESTS.includes(path) ? "slow" : "rest";
+}
+
 const DOCS_PAGE_TESTS = [
   "apps/control-host/src/api/werft-docs.test.ts",
   "apps/control-host/src/api/werft-test-questions.test.ts",
@@ -116,9 +134,11 @@ const DOCS_ONLY_TESTS = ["packages/db/src/migration-safety.test.ts"];
 // `pagesOnly`: a pull request that changes docs pages next to code already runs
 // the policy tests in its domains, so only the page tests are added.
 export function docsFiles(suite: string[], pagesOnly = false): string[] {
-  const missing = [...DOCS_PAGE_TESTS, ...DOCS_ONLY_TESTS].filter(
-    (path) => !suite.includes(path),
-  );
+  const missing = [
+    ...DOCS_PAGE_TESTS,
+    ...DOCS_ONLY_TESTS,
+    ...DOCS_SLOW_TESTS,
+  ].filter((path) => !suite.includes(path));
   if (missing.length > 0) {
     throw new Error(`docs tests missing from the suite: ${missing.join(", ")}`);
   }
@@ -131,17 +151,29 @@ export function docsFiles(suite: string[], pagesOnly = false): string[] {
 }
 
 function docsMain(options: string[]): void {
-  const pagesOnly = options[0] === "--pages";
-  if (options.length !== (pagesOnly ? 1 : 0)) {
-    console.error("usage: unit-part.ts docs [--pages]");
+  const pagesOnly = options.length === 1 && options[0] === "--pages";
+  const slice =
+    options.length === 2 && options[0] === "--slice"
+      ? DOCS_SLICES.find((name) => name === options[1])
+      : undefined;
+  if (options.length > 0 && !pagesOnly && slice === undefined) {
+    console.error(
+      `usage: unit-part.ts docs [--pages | --slice <${DOCS_SLICES.join("|")}>]`,
+    );
     process.exit(2);
   }
   const all = docsFiles(
     suiteFiles(join(import.meta.dir, "..", "..")),
     pagesOnly,
   );
-  console.error(`docs: ${all.length} files`);
-  for (const path of all) console.log(`./${path}`);
+  const mine =
+    slice === undefined
+      ? all
+      : all.filter((path) => docsSliceOf(path) === slice);
+  // `bun test` with no path runs the whole suite.
+  if (mine.length === 0) throw new Error(`docs slice ${slice} has no files`);
+  console.error(`docs: ${mine.length} of ${all.length} files`);
+  for (const path of mine) console.log(`./${path}`);
 }
 
 function main(argv: string[]): void {
