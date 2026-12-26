@@ -28,4 +28,29 @@ describe("the GitHub page", () => {
       expect(sectionOf(pageOf(locale), "secret-check")).toContain(words);
     },
   );
+
+  // Its own tool, its own approval, and what the card shows of it.
+  test.each([
+    ["ko", "이 세션이 열지 않은 PR 닫기", "이 세션 동안 허용"],
+    ["en", "Close a pull request the session did not open", "Allow for this"],
+    [
+      "ja",
+      "このセッションが開いていない PR のクローズ",
+      "このセッション中は許可",
+    ],
+  ] as const)(
+    "says how a pull request the session did not open is closed (%s)",
+    (locale, row, lasting) => {
+      const page = pageOf(locale);
+      expect(page).toContain(`| ${row} | \`close_other_pull_request\` |`);
+      const card = page
+        .split("\n\n")
+        .filter(
+          (paragraph) =>
+            paragraph.includes(lasting) &&
+            paragraph.includes("(/approvals/request#receipts)"),
+        );
+      expect(card).toHaveLength(1);
+    },
+  );
 });

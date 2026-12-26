@@ -117,29 +117,34 @@ Titles, bodies, and comments redact secret-looking lines and neutralize `@mentio
 
 ### Tools the agent uses [#agent-tools]
 
-Inside a session, the agent uses GitHub with two commands and the nine tools of the built-in `github` MCP server.
+Inside a session, the agent uses GitHub with two commands and the ten tools of the built-in `github` MCP server.
 
 | Task | What it uses |
 | --- | --- |
 | Push | `git push` |
 | Read issues, pull requests, reviews and CI | `gh api` |
 | Open, change (close and reopen included), comment on and merge a pull request | `open_pull_request`, `update_pull_request`, `comment_pull_request`, `merge_pull_request` |
+| Close a pull request the session did not open | `close_other_pull_request` |
 | Review | `submit_review` |
 | Run or rerun a workflow | `dispatch_workflow`, `rerun_workflow` |
 | List and attach repositories | `list_repositories`, `attach_repository` |
 
 - `git push` and `gh api` run in the shell (Bash). An agent that cannot use Bash cannot push, so it cannot open a pull request, and it cannot read CI results.
 - A pull request opens only from a branch the session has pushed, and only while the branch still ends at the commit the session pushed. If someone else, or another session, has pushed to it since, the call is refused with `head_moved`. The same holds for taking over a pull request that is already open.
-- A branch or pull request that another person or another session made is changed only when a person named it in that conversation and asked for the change. Without that, the agent pushes to a new branch. It merges and closes only pull requests the session opened. The server refuses any other with `not_own_pull_request`, even one the session took over or was asked to end, and a person does it on GitHub. Protect a branch that nobody may change with [GitHub's rules](#default-branch-protection).
+- A branch or pull request that another person or another session made is changed only when a person named it in that conversation and asked for the change. Without that, the agent pushes to a new branch. It merges only pull requests the session opened. The server refuses any other with `not_own_pull_request`, even one the session took over or was asked to merge, and a person does it on GitHub.
+- A pull request the session did not open is closed only when a person asked for that in the conversation, and with an [approval](#approved-tool-calls). The same goes for one the session took over or pushed commits to. When several pull requests fit what was asked, the agent asks which one first. One in a repository the agent may not use is not closed, even when asked. Closing one the session opened asks nobody again.
+- Protect a branch that nobody may change with [GitHub's rules](#default-branch-protection).
 - A merge takes the pull request's number and the commit that was checked. It does not happen if more commits came in since, if the target branch changed, or if the pull request is stacked on another. GitHub decides whether the pull request can be merged, and its reason is passed on when it cannot.
 
 <a id="approved-tool-calls" />
 ### Tool calls a person approved
 
-Who decides on a merge, a review approval or a workflow run depends on the session's [permission mode](/agents/permissions).
+Who decides on a merge, on closing a pull request the session did not open, on a review approval or a workflow run depends on the session's [permission mode](/agents/permissions).
 
-- **`auto`** (Claude models): the engine's classifier decides. A merge the user asked for in the conversation can run without a person being asked again, and the server does not look for an approval record. It checks only the feature switch, that this session opened the pull request, and GitHub's own checks and rulesets. For a repository where a person must look first, turn **Merge own pull requests** off or require a review with a GitHub ruleset.
+- **`auto`** (Claude models): the engine's classifier decides. A merge or a close the user asked for in the conversation can run without a person being asked again, and the server does not look for an approval record. For a merge it checks only the feature switch, that this session opened the pull request, and GitHub's own checks and rulesets. For a repository where a person must look first, turn **Merge own pull requests** off or require a review with a GitHub ruleset.
 - **`default`** (other models): a person has to approve, and the server checks the approval record as described below.
+
+The approval card for closing a pull request the session did not open shows the repository, the pull request's number and title, and who opened it. The approval is for that one call, and **Allow for this session** is not offered. In both modes the server closes nothing when the title or the author is not what GitHub has. The [receipts](/approvals/request#receipts) keep who asked and who approved.
 
 For these tools in `default` mode, the server checks the approval record again just before it runs the call, even when a worker skips the engine's approval step and calls the server directly. The person who approved must still be able to approve in that session at that moment. Someone removed as an agent manager, gone from the workspace or out of the private channel can no longer approve. The Slack channel they clicked in does not stand in for this check. On a refusal the agent gets `forbidden` and a reason code as the tool result.
 
