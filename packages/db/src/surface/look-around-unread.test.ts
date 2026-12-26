@@ -675,6 +675,32 @@ describe("which places a look-around run read, and what its channel is told", ()
     expect(JSON.stringify(told)).not.toMatch(/name-[01]|C0SECRET|C0LATE/);
   });
 
+  test("runs started one after another by hand are each judged, however many, and what the first could not read is told; so is one that began over a day ago", async () => {
+    const { id } = await lookAround();
+    await asked("/repos/acme/app/issues", 403, "10 minutes");
+    const ids: string[] = [];
+    for (let ago = 6; ago > 0; ago -= 1) {
+      ids.push(await run(id, { endedAgo: `${ago} minutes` }));
+    }
+    await judge();
+    await post();
+    expect(await Promise.all(ids.map(readsOf))).toEqual(
+      ids.map(() => ["refused"]),
+    );
+    expect((await said()).map(({ dedupe_key }) => dedupe_key)).toEqual([
+      `look_around_unread:${ids[0]}`,
+    ]);
+
+    const slow = await lookAround();
+    const long = await run(slow.id);
+    await client.query(
+      "UPDATE routine_runs SET scheduled_at = now() - interval '2 days' WHERE id = $1",
+      [long],
+    );
+    await judge();
+    expect(await readsOf(long)).toEqual(["refused"]);
+  });
+
   test("a run just over, long over, failed or of a deleted routine is not judged, nor does a request after its end count", async () => {
     const { id } = await lookAround();
     const ids = [

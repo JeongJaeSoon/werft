@@ -20,12 +20,16 @@ const TOOL_RECORDS_WAIT_SEC = 100;
 const JUDGED_WITHIN = "1 hour";
 
 /**
- * The latest runs of the routine `r`, which alone may still be judged or
- * told of: its scheduled times are an hour apart or more.
+ * The runs of the routine `r` that may still be judged or told of: those of
+ * the last day, however many were started by hand, and its latest three
+ * though they began before it.
  */
 export const latestRuns = sql`(
   SELECT * FROM routine_runs latest WHERE latest.routine_id = r.id
-  ORDER BY latest.scheduled_at DESC LIMIT 3)`;
+    AND latest.scheduled_at >= least(now() - interval '1 day', coalesce((
+      SELECT third.scheduled_at FROM routine_runs third
+      WHERE third.routine_id = r.id
+      ORDER BY third.scheduled_at DESC OFFSET 2 LIMIT 1), '-infinity')))`;
 
 /**
  * Whether the next run may take a place that did not change since the ended
