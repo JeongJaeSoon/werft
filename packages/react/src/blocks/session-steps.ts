@@ -8,6 +8,7 @@ import {
   TURN_STORAGE_UNAVAILABLE_REASON,
   TURN_WORKER_DRAINED_REASON,
   TURN_WORKER_GONE_REASON,
+  type TurnEventMessageKey,
   type TurnSummary,
 } from "@werft-ai/contracts";
 import type { SessionEventFrame } from "../sessions.ts";
@@ -25,6 +26,18 @@ export function cutOffReasonWords(reason: string | null | undefined) {
   }
   return undefined;
 }
+
+/** Why the model gave a failed turn no answer, by the turn's error code. */
+const MODEL_FAILURES: Partial<Record<string, TurnEventMessageKey>> = {
+  PROVIDER_BUSY: "session.event.modelFailed.busy",
+  PROVIDER_FAILED: "session.event.modelFailed.error",
+  PROVIDER_INTERRUPTED: "session.event.modelFailed.interrupted",
+  PROVIDER_REFUSED: "session.event.modelFailed.refused",
+  PROVIDER_UNREACHED: "session.event.modelFailed.unreached",
+};
+
+export const modelFailureKey = ({ status, error_code }: TurnSummary) =>
+  status === "failed" ? MODEL_FAILURES[error_code ?? ""] : undefined;
 
 /**
  * Where one turn of the session stands. A turn is a step: the API has no plan,

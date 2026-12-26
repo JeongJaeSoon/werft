@@ -501,6 +501,7 @@ async function probeFinalize(
         turnId: input.turnId,
         status: workerTerminalSchema.parse(turn.status),
         checkpointRevision: checkpoint?.revision ?? null,
+        errorCode: turn.errorCode,
       },
     },
   };
@@ -2652,6 +2653,11 @@ export function createPostgresWorkerUnitOfWork(
         }
 
         const ended = await turnEnded(tx, input, fenced.session, turn.id);
+        const errorCode = await failedTurnCode(tx, {
+          sessionId: fence.sessionId,
+          turnSequence: turn.sequence,
+          terminal: ended,
+        });
         const unknownOutcome = input.terminal.status === "outcome_unknown";
         const [terminal] = await tx
           .update(turns)
@@ -2659,11 +2665,7 @@ export function createPostgresWorkerUnitOfWork(
             status: input.terminal.status,
             endedAt: now,
             terminalReason: ended.reason,
-            errorCode: await failedTurnCode(tx, {
-              sessionId: fence.sessionId,
-              turnSequence: turn.sequence,
-              terminal: ended,
-            }),
+            errorCode,
             outcomeUnknown: unknownOutcome,
             resultJson: {
               finalize_key: input.finalizeKey,
@@ -2871,6 +2873,7 @@ export function createPostgresWorkerUnitOfWork(
             turnId: input.turnId,
             status: input.terminal.status,
             checkpointRevision,
+            errorCode,
           },
         };
       }) as Promise<FinalizeResult>;

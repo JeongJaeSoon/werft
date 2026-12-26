@@ -2,6 +2,7 @@ import {
   BUDGET_ACCOUNT_REFUSED_EVENT_CODE,
   backgroundTasksStoppedKey,
   EGRESS_TURN_STOPPED_REASON,
+  ENGINE_REQUEST_FAILED,
   eventToolCall,
   eventToolResult,
   githubActionFailureOf,
@@ -67,7 +68,7 @@ import type {
   EventStreamState,
   SessionEventFrame,
 } from "../sessions.ts";
-import { cutOffReasonWords } from "./session-steps.ts";
+import { cutOffReasonWords, modelFailureKey } from "./session-steps.ts";
 import { UnconfirmedWorkLine } from "./session-stopped.tsx";
 import type { SessionReminder, SessionWatching } from "./session-watching.ts";
 import { SlackSource } from "./slack-message-link.tsx";
@@ -155,6 +156,8 @@ export type ChatItem =
       readonly error: boolean;
       /** The error is that the agent's monthly budget is 0. */
       readonly budgetZero?: true;
+      /** `text` says all of why the model gave the turn no answer. */
+      readonly modelFailed?: true;
       /** The turn's instruction was deleted in Slack: its replies are held back. */
       readonly withheld?: true;
       /** The run stopped the turn for outgrowing its workspace; no event says so. */
@@ -322,6 +325,11 @@ export function chatItems(
         : [],
     ),
   );
+  const modelFailed = new Set(
+    (turns ?? []).flatMap((turn) =>
+      modelFailureKey(turn) === undefined ? [] : [turn.turn_id],
+    ),
+  );
   // The turns whose stop had reached the worker by the frame being read.
   const stopping = new Set<string | null>();
   const tools = new Map<string, number>();
@@ -402,6 +410,15 @@ export function chatItems(
         payload.data.code === "authentication_failed" &&
         frame.turnId !== null &&
         budgetRefusedTurns.has(frame.turnId)
+      ) {
+        continue;
+      }
+      // The engine's word that a request of its failed: the turn's own line,
+      // below, says why.
+      if (
+        payload.data.message === ENGINE_REQUEST_FAILED &&
+        frame.turnId !== null &&
+        modelFailed.has(frame.turnId)
       ) {
         continue;
       }
@@ -668,6 +685,17 @@ export function chatItems(
       continue;
     }
     if (turn.status !== "failed") continue;
+    const failure = modelFailureKey(turn);
+    if (failure !== undefined) {
+      items.push({
+        kind: "reply",
+        id: `model:${turn.turn_id}`,
+        at: turn.ended_at ?? turn.created_at,
+        text: formatMessage({ key: failure }),
+        error: true,
+        modelFailed: true,
+      });
+    }
     if (turn.terminal_reason === TURN_WORKSPACE_QUOTA_EXCEEDED_REASON) {
       items.push({
         kind: "reply",
@@ -1375,8 +1403,12 @@ export function SessionChat({
                     className="me-1.5 inline-block align-middle"
                   />
                   <span className="whitespace-pre-wrap">
-                    {t("session.chat.turnFailed")}
-                    {item.budgetZero && budgetZeroSaid ? "" : ` · ${item.text}`}{" "}
+                    {item.modelFailed
+                      ? item.text
+                      : t("session.chat.turnFailed")}
+                    {item.modelFailed || (item.budgetZero && budgetZeroSaid)
+                      ? ""
+                      : ` · ${item.text}`}{" "}
                     ({when(item.at)})
                   </span>
                 </Text>

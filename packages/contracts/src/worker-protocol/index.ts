@@ -1560,6 +1560,8 @@ export const finalizeResponseSchema = z.object({
   turn_id: turnIdSchema,
   status: terminalTurnStatusSchema,
   checkpoint_revision: revisionSchema.nullable(),
+  // The code the failed turn was stored with, for the worker's log and trace.
+  error_code: z.string().min(1).optional(),
 });
 
 // `pause_control_id` makes the release the drained attempt's answer to that

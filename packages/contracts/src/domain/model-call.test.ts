@@ -28,10 +28,13 @@ test("each stored end has one provider code, or none when the provider did not e
 
 test("the error a provider named comes before how the call ended", () => {
   const named = (end: ModelCallEnd) =>
-    MODEL_CALL_STREAM_ERROR_VALUES.map((streamError) => [
-      streamError,
-      providerErrorCodeOf({ end, httpStatus: 200, streamError }),
-    ]);
+    MODEL_CALL_STREAM_ERROR_VALUES.map(
+      (streamError) =>
+        [
+          streamError,
+          providerErrorCodeOf({ end, httpStatus: 200, streamError }),
+        ] as [string, string | null],
+    );
   const codes = [
     ["overloaded_error", "PROVIDER_BUSY"],
     ["rate_limit_error", "PROVIDER_BUSY"],
@@ -43,7 +46,7 @@ test("the error a provider named comes before how the call ended", () => {
     ["invalid_request_error", "PROVIDER_FAILED"],
     ["not_found_error", "PROVIDER_FAILED"],
     ["request_too_large", "PROVIDER_FAILED"],
-  ];
+  ] satisfies ReturnType<typeof named>;
   expect(named("broken")).toEqual([
     ...codes,
     ["other", "PROVIDER_INTERRUPTED"],

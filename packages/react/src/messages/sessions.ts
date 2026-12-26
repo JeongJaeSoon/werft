@@ -500,7 +500,15 @@ export const sessionsKo = {
   "session.event.toolResult.ok": "성공",
   "session.event.toolResult.error": "오류",
   "session.event.toolResult.lines": "{count}줄",
+  "session.event.modelFailed.busy": "모델이 붐벼 답하지 못했습니다",
+  "session.event.modelFailed.error": "모델에서 오류가 나 답하지 못했습니다",
+  "session.event.modelFailed.interrupted": "모델의 답이 도중에 끊겼습니다",
+  "session.event.modelFailed.refused":
+    "모델이 요청을 받아 주지 않아 답하지 못했습니다. 관리자가 모델 연결의 key, 권한, 결제를 확인해야 합니다",
+  "session.event.modelFailed.unreached":
+    "모델에 연결하지 못해 답하지 못했습니다",
   "session.event.result.success": "턴 완료",
+  "session.event.result.failed": "턴 실패",
   "session.event.result.other": "턴 끝남({subtype})",
   "session.event.result.tokens": "토큰 {count}",
 } as const;
@@ -983,7 +991,17 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.event.toolResult.ok": "Succeeded",
   "session.event.toolResult.error": "Failed",
   "session.event.toolResult.lines": "{count} lines",
+  "session.event.modelFailed.busy": "The model was too busy to answer",
+  "session.event.modelFailed.error":
+    "The model ran into an error and could not answer",
+  "session.event.modelFailed.interrupted":
+    "The model's answer was cut off partway",
+  "session.event.modelFailed.refused":
+    "The model did not accept the request, so there is no answer. An admin has to check the model connection's key, permissions and billing",
+  "session.event.modelFailed.unreached":
+    "The model could not be reached, so there is no answer",
   "session.event.result.success": "Turn complete",
+  "session.event.result.failed": "Turn failed",
   "session.event.result.other": "Turn ended ({subtype})",
   "session.event.result.tokens": "{count} tokens",
 };
@@ -1453,7 +1471,17 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.event.toolResult.ok": "成功",
   "session.event.toolResult.error": "エラー",
   "session.event.toolResult.lines": "{count}行",
+  "session.event.modelFailed.busy":
+    "モデルが混み合っていて回答できませんでした",
+  "session.event.modelFailed.error":
+    "モデルでエラーが起き、回答できませんでした",
+  "session.event.modelFailed.interrupted": "モデルの回答が途中で切れました",
+  "session.event.modelFailed.refused":
+    "モデルがリクエストを受け付けず、回答できませんでした。管理者がモデル接続の key、権限、支払いを確認する必要があります",
+  "session.event.modelFailed.unreached":
+    "モデルに接続できず、回答できませんでした",
   "session.event.result.success": "ターン完了",
+  "session.event.result.failed": "ターン失敗",
   "session.event.result.other": "ターン終了（{subtype}）",
   "session.event.result.tokens": "{count}トークン",
   "session.events.more": "もっと見る",

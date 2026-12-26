@@ -1,4 +1,5 @@
 import {
+  ENGINE_REQUEST_FAILED,
   type PendingQuestion,
   type QuestionAnswer,
   type SessionEvent,
@@ -70,7 +71,7 @@ export function projectPublicEvents(
       return [
         event(cursor, "error", {
           code: message.error,
-          message: "Agent SDK assistant request failed",
+          message: ENGINE_REQUEST_FAILED,
         }),
       ];
     }

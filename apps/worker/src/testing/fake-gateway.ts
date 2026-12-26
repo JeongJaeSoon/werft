@@ -209,6 +209,8 @@ export class FakeWorkerGateway implements WorkerGatewaySession {
   appendFailure: WorkerGatewayRequestError | undefined;
   /** Thrown by every first-time finalize while set. */
   finalizeFailure: WorkerGatewayRequestError | undefined;
+  /** The error code every finalize answers that the turn ended with. */
+  failedTurnCode: string | undefined;
   /** Handed out by every pendingControl poll while set. */
   control: ControlIntent | null = null;
   /** Attachments handed out by every poll until a report names them. */
@@ -845,6 +847,7 @@ export class FakeWorkerGateway implements WorkerGatewaySession {
       turn_id: request.turn_id,
       status: request.terminal.status,
       checkpoint_revision: request.checkpoint?.revision ?? null,
+      ...(this.failedTurnCode && { error_code: this.failedTurnCode }),
     };
   }
 

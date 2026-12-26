@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
-import type { TerminalTurnStatus } from "@werft-ai/contracts";
-import type { WorkerGateway } from "@werft-ai/platform";
+import type { FinalizeInput, WorkerGateway } from "@werft-ai/platform";
 import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq, sql } from "drizzle-orm";
@@ -40,7 +39,7 @@ async function ended({
   result = null,
 }: {
   calls?: Call[];
-  status?: TerminalTurnStatus;
+  status?: FinalizeInput["terminal"]["status"];
   reason?: string | null;
   result?: unknown;
 }) {
@@ -63,14 +62,19 @@ async function ended({
       ...call,
     });
   }
-  await gateway.finalize(principal, {
-    ...scope,
-    turn_id: input.turn_id,
-    finalize_key: `${scope.attempt_id}:${input.turn_id}`,
-    final_source_sequence: 0,
-    terminal: { status, reason, result, usage: null },
-    checkpoint: null,
-  });
+  const finalize = () =>
+    gateway.finalize(principal, {
+      ...scope,
+      turn_id: input.turn_id,
+      finalize_key: `${scope.attempt_id}:${input.turn_id}`,
+      final_source_sequence: 0,
+      terminal: { status, reason, result, usage: null },
+      checkpoint: null,
+    });
+  // Asked again, the way a worker that lost the first answer asks.
+  const answered = [await finalize(), await finalize()].map(
+    ({ error_code }) => error_code ?? null,
+  );
   const [turn] = await db
     .select({ code: turns.errorCode, reason: turns.terminalReason })
     .from(turns)
@@ -79,6 +83,7 @@ async function ended({
     .select({ error: receipts.error })
     .from(receipts)
     .where(sql`${receipts.targetRef}->>'session_id' = ${sessionId}`);
+  expect(answered).toEqual([turn?.code ?? null, turn?.code ?? null]);
   return {
     turn,
     receipt: (receipt?.error as { code: string } | null)?.code ?? null,

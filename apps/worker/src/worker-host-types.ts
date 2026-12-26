@@ -413,6 +413,8 @@ export type Turn = {
   timers: ReturnType<typeof setTimeout>[];
   turnId: string;
   uuid: string;
+  /** What the control host stored the failed turn with. */
+  errorCode?: string | undefined;
   spans: TurnSpans;
   phases: TurnPhases;
 };

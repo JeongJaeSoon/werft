@@ -217,6 +217,25 @@ describe("presentTurnEvent", () => {
     ]);
   });
 
+  test("a turn that ended in an error is not called complete", () => {
+    const said = (is_error: boolean) =>
+      presentTurnEvent({
+        event: "result",
+        data: {
+          type: "result",
+          subtype: "success",
+          turn: {
+            outcome: "success",
+            is_error,
+            terminal_reason: is_error ? "api_error" : "completed",
+            tokens: null,
+          },
+        },
+      }).summary;
+    expect(said(true)).toEqual([{ key: "session.event.result.failed" }]);
+    expect(said(false)).toEqual([{ key: "session.event.result.success" }]);
+  });
+
   test("an event it cannot read gets the generic label and does not throw", () => {
     const generic: TurnEventPresentation = {
       label: { key: "sessions.status.running" },

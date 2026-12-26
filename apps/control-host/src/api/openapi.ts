@@ -2585,6 +2585,7 @@ const EXAMPLE_TURN_SUMMARY = {
   slack_permalink: null,
   slack_channel: null,
   terminal_reason: null,
+  error_code: null,
   checkpoint_revision: 2,
   created_at: "2026-10-11T08:00:00Z",
   started_at: "2026-10-11T08:00:05Z",

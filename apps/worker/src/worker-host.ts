@@ -20,8 +20,10 @@ import {
   TURN_TIMEOUT_BEFORE_INPUT_REASON,
   TURN_WORKSPACE_QUOTA_EXCEEDED_REASON,
 } from "@werft-ai/contracts";
+import { isErrorCode } from "@werft-ai/contracts/errors";
 import {
   type AgentRun,
+  CodedError,
   type EventCodec,
   isOwnershipLost,
   isRetryable,
@@ -1482,6 +1484,7 @@ export class WorkerHost {
       turn.spans.end({
         status: settledAs?.status ?? "outcome_unknown",
         reason: settledAs?.reason ?? null,
+        errorCode: turn.errorCode,
         usage: settledAs?.usage,
       });
       this.tracing?.flush();
@@ -2089,12 +2092,23 @@ export class WorkerHost {
         status: terminal.status,
         reason: terminal.reason,
       });
-      this.logger.info("worker.turn.finalized", {
-        turn_id: turnId,
-        status: terminal.status,
-        // The control plane's verification of the checkpoint, retries included.
-        finalize_ms: Math.round(performance.now() - finalizeStarted),
-      });
+      const { error_code: errorCode } = finalized;
+      if (this.turn?.turnId === turnId) this.turn.errorCode = errorCode;
+      this.logger[terminal.status === "failed" ? "warn" : "info"](
+        "worker.turn.finalized",
+        {
+          turn_id: turnId,
+          status: terminal.status,
+          // The control plane's verification of the checkpoint, retries included.
+          finalize_ms: Math.round(performance.now() - finalizeStarted),
+          ...(isErrorCode(errorCode) && {
+            error: new CodedError(
+              errorCode,
+              `The turn failed: ${terminal.reason ?? "no reason given"}`,
+            ),
+          }),
+        },
+      );
       this.turn = undefined;
       this.scope.turn_id = null;
     } finally {

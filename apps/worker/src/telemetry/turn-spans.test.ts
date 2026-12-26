@@ -322,6 +322,29 @@ describe("a turn's span tree", () => {
     expect((finished[0] as Finished).status).toBe(2);
   });
 
+  test("a failed turn's root carries the code it was stored with, and one this build does not know is left out", async () => {
+    const { emitter, finished, tracer } = harness();
+    for (const [turnId, errorCode] of [
+      ["1", "PROVIDER_BUSY"],
+      ["2", "NEWER_CODE"],
+    ] as const)
+      emitter.beginTurn({ turnId, message: "m" }, FULL).end({
+        status: "failed",
+        reason: "api_error",
+        errorCode,
+        usage: undefined,
+      });
+    await tracer.forceFlush();
+    const [known, newer] = named(finished, "werft.turn");
+    expect(known?.attributes).toMatchObject({
+      "error.type": "PROVIDER_BUSY",
+      "werft.error.code": "PROVIDER_BUSY",
+      "werft.error.category": "outside",
+      "werft.error.retryable": true,
+    });
+    expect(Object.keys(newer?.attributes ?? {}).join()).not.toContain("error");
+  });
+
   test("the first turn reports the engine start once", async () => {
     const { emitter, finished, tracer } = harness();
     emitter.noteEngineStart(Date.now() - 2000, Date.now() - 1000);

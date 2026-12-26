@@ -1,7 +1,7 @@
 import { describe, expect, mock, test } from "bun:test";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ApiClient } from "@werft-ai/client";
-import type { TurnSummary } from "@werft-ai/contracts";
+import { ENGINE_REQUEST_FAILED, type TurnSummary } from "@werft-ai/contracts";
 import type { SessionRestartItem } from "@werft-ai/contracts/watches-api";
 import { setupDom, setupUser } from "@werft-ai/ui/test-support/dom";
 import type { SessionEventFrame } from "../sessions.ts";
@@ -34,6 +34,7 @@ const turn = (
   slack_channel: null,
   source_deleted_at,
   terminal_reason: null,
+  error_code: null,
   prepended_turn_id: null,
   checkpoint_revision: null,
   context: null,
@@ -1384,6 +1385,85 @@ describe("chatItems for a turn a budget refused", () => {
       ["reply", "session.event.error.budgetAccountTeam", false],
       ["reply", "Agent SDK assistant request failed", false],
     ]);
+  });
+});
+
+describe("chatItems for a turn the model gave no answer", () => {
+  const format = ({ key }: { key: string }) => key;
+  const engineFailure = frame("1", "1", "1", {
+    event: "error",
+    data: { code: "overloaded", message: ENGINE_REQUEST_FAILED },
+  });
+  const failed = (error_code: string | null): TurnSummary => ({
+    ...turn("1", "Ask", null),
+    status: "failed",
+    terminal_reason: "api_error",
+    error_code,
+    ended_at: "2026-11-23T01:01:30.000Z",
+  });
+
+  test.each([
+    ["PROVIDER_BUSY", "session.event.modelFailed.busy"],
+    ["PROVIDER_FAILED", "session.event.modelFailed.error"],
+    ["PROVIDER_INTERRUPTED", "session.event.modelFailed.interrupted"],
+    ["PROVIDER_REFUSED", "session.event.modelFailed.refused"],
+    ["PROVIDER_UNREACHED", "session.event.modelFailed.unreached"],
+  ])("%s is said once, in its own words", (code, words) => {
+    const items = chatItems([engineFailure], [failed(code)], format);
+    expect(shape(items)).toEqual([
+      ["user", "Ask", null],
+      ["reply", words, false],
+    ]);
+    expect(items[1]).toMatchObject({ error: true, modelFailed: true });
+  });
+
+  test("a turn with no code, or another's, keeps the engine's word", () => {
+    for (const code of [null, "WORKER_OWNERSHIP_LOST"])
+      expect(shape(chatItems([engineFailure], [failed(code)], format))).toEqual(
+        [
+          ["user", "Ask", null],
+          ["reply", ENGINE_REQUEST_FAILED, false],
+        ],
+      );
+  });
+
+  test("what the platform says of the same turn stays beside it", () => {
+    const budget = frame("2", "1", "1", {
+      event: "error",
+      data: { code: "MODEL_NOT_ALLOWED", message: "The model was cut" },
+    });
+    expect(
+      shape(
+        chatItems([engineFailure, budget], [failed("PROVIDER_BUSY")], format),
+      ),
+    ).toHaveLength(3);
+  });
+
+  test.each([
+    ["ko", "모델이 붐벼 답하지 못했습니다"],
+    ["en", "The model was too busy to answer"],
+    ["ja", "モデルが混み合っていて回答できませんでした"],
+  ] as const)("the screen says only that sentence in %s", (locale, words) => {
+    const { container, unmount } = render(
+      <QueryClientProvider client={new QueryClient()}>
+        <WerftProvider
+          client={{} as never}
+          locale={locale}
+          renderLink={({ children }) => <a href="/">{children}</a>}
+        >
+          <SessionChat
+            events={[engineFailure]}
+            state="open"
+            turns={[failed("PROVIDER_BUSY")]}
+          />
+        </WerftProvider>
+      </QueryClientProvider>,
+    );
+    const said = container.textContent ?? "";
+    expect(said.split(words)).toHaveLength(2);
+    expect(said).not.toContain(`· ${words}`);
+    expect(said).not.toContain(ENGINE_REQUEST_FAILED);
+    unmount();
   });
 });
 

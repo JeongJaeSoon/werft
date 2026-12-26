@@ -2,7 +2,7 @@ import {
   providerErrorCodeOf,
   TURN_STORAGE_UNAVAILABLE_REASON,
 } from "@werft-ai/contracts";
-import type { ErrorCode } from "@werft-ai/contracts/errors";
+import { type ErrorCode, isErrorCode } from "@werft-ai/contracts/errors";
 import type { FinalizeInput } from "@werft-ai/platform";
 import { and, desc, eq } from "drizzle-orm";
 import type { Database } from "../queries.ts";
@@ -33,7 +33,7 @@ export async function failedTurnCode(
     return "BACKEND_UNAVAILABLE";
   if (terminal.reason !== "api_error") {
     const { code } = inputReceiptError(terminal);
-    return code === "INTERNAL_ERROR" ? null : code;
+    return isErrorCode(code) && code !== "INTERNAL_ERROR" ? code : null;
   }
   const [last] = await tx
     .select({

@@ -37,6 +37,7 @@ function turn(
     slack_channel: null,
     source_deleted_at: null,
     terminal_reason: null,
+    error_code: null,
     prepended_turn_id: null,
     checkpoint_revision: null,
     context: null,

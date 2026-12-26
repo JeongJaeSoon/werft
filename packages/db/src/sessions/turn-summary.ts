@@ -108,6 +108,7 @@ export function summarizeTurn(
     routine: null,
     // A reason an engine wrote may quote what the turn read.
     terminal_reason: sourceDeletedAt === null ? row.terminalReason : null,
+    error_code: sourceDeletedAt === null ? row.errorCode : null,
     prepended_turn_id:
       row.prependedTurn !== null && row.prependSkipReason === null
         ? String(row.prependedTurn)
