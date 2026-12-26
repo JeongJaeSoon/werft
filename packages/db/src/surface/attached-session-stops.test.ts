@@ -23,6 +23,7 @@ import { idOf, person } from "../testing/people.ts";
 import { partitionedSession } from "../testing/sessions.ts";
 import { emergencyStopHolds } from "./emergency-stop-hold.ts";
 import { unpostedAttachedTurns } from "./silent-attached-turns.ts";
+import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 import { createPostgresThreadPersonalSessionStore } from "./thread-personal-sessions.ts";
 
 // A person's own session attached to a channel's thread is the channel's work
@@ -183,6 +184,26 @@ test.each([...STOP_REACHES])(
       status: "failed",
       errorCode: "emergency_stopped",
     });
+    expect(await untold()).toEqual([]);
+
+    // One on its way as the stop came, whose retry ends once it is over.
+    const outbox = createPostgresSlackOutboxStore(db);
+    const sending = await threadPost({ claimed: true });
+    await db
+      .update(schema.slackOutbox)
+      .set({ status: "sending" })
+      .where(eq(schema.slackOutbox.id, sending.id));
+    await under(reach, async () => {});
+    await outbox.settle(sending, {
+      status: "pending",
+      errorCode: "ratelimited",
+      retryInMs: 0,
+    });
+    const [settled] = await db
+      .select()
+      .from(schema.slackOutbox)
+      .where(eq(schema.slackOutbox.id, sending.id));
+    expect(settled?.status).toBe("failed");
     expect(await untold()).toEqual([]);
 
     // One lost since is told of.
