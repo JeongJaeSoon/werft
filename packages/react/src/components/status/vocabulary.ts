@@ -240,14 +240,18 @@ export function sessionStateName(
 
 /**
  * Whether the session's state has said its admission already. A session waiting
- * for an answer is soon paused for it, which is no news. A stopped session may
- * still owe a recovery decision, or be paused by a person.
+ * for an answer is soon paused for it, which is no news. One at rest in
+ * `recovery_required` goes on from its last save with the next message: it
+ * owes nobody a decision. A stopped session may still owe a recovery
+ * decision, or be paused by a person.
  */
 export function stateSaysAdmission(session: SessionStateFields): boolean {
   if (sessionStateName(session) !== "stopped")
     return (
-      session.status === "needs_input" &&
-      session.pause_reason === "awaiting_input"
+      (session.status === "needs_input" &&
+        session.pause_reason === "awaiting_input") ||
+      (session.status === "idle" &&
+        session.admission_state === "recovery_required")
     );
   return (
     session.admission_state === "stopped" ||

@@ -23,7 +23,10 @@ import { stoppedBeforeAnswer } from "./stopped-before-answer.ts";
 type SessionRow = typeof sessions.$inferSelect;
 type Read = Pick<
   Required<SessionDetail>,
-  "start_fresh_available" | "available_actions" | "stopped_before_answer"
+  | "start_fresh_available"
+  | "available_actions"
+  | "stopped_before_answer"
+  | "continues_from_save"
 >;
 
 /** What an emergency stop of the session's agent or channel refuses. */
@@ -52,14 +55,17 @@ export function actionsWhileHeld<T extends Partial<Read>>(session: T): T {
 /**
  * What the session would take now, by the checks its commands make: one
  * listed here is not refused for the session's state. `pendingCount` is of
- * the requests a person can still answer.
+ * the requests a person can still answer; `goesOn`, the last save the session
+ * goes on from (continuesFromSave).
  */
 export async function availableActions(
   tx: Database,
   session: SessionRow,
   pendingCount: number,
+  goesOn: Read["continues_from_save"],
 ): Promise<Read> {
   const { admissionState } = session;
+  const fromSave = goesOn?.waits === true;
   const plan =
     session.podId !== null && session.executionId === null
       ? null
@@ -87,6 +93,7 @@ export async function availableActions(
     message: () =>
       startable &&
       (startsOver ||
+        fromSave ||
         (!refusesInput(session) &&
           !storedPendingReasonHoldsWork(session.checkpointPendingReason) &&
           !(session.status === "failed" && pinRefusesLive(session)))),
@@ -112,14 +119,19 @@ export async function availableActions(
     // to one, there is nothing a person would restart.
     restart: () =>
       !barred &&
-      (admissionState === "active" || admissionState === "paused" || resumable),
+      (admissionState === "active" ||
+        admissionState === "paused" ||
+        fromSave ||
+        resumable),
     terminate: () =>
       admissionState !== "closed" &&
       !(session.podId !== null && session.executionId === null),
-    // A session stopped before its first answer has one way on.
+    // A session stopped before its first answer, or one that goes on from its
+    // last save, has one way on: the next message.
     abandon: () =>
       admissionState === "recovery_required" &&
       stopped === null &&
+      !fromSave &&
       unknown !== null &&
       session.executionId === null,
     retry_restore: async () =>
@@ -133,6 +145,7 @@ export async function availableActions(
   return {
     start_fresh_available: fresh !== null,
     available_actions: listed,
+    continues_from_save: goesOn,
     stopped_before_answer:
       stopped === null
         ? null

@@ -405,6 +405,8 @@ export function RecoveryDecisions({
     session.revision !== decidedOn &&
     // Stopped before its first answer, it goes on from its own notice.
     session.stopped_before_answer == null &&
+    // Cut off after its last save, it goes on with the next message.
+    session.continues_from_save == null &&
     (taken !== undefined || session.admission_state === "recovery_required");
   const restoreGivenUp =
     taken?.includes("retry_restore") ??

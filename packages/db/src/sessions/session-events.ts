@@ -23,6 +23,7 @@ import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
 import type { ControlStageMeasure } from "./control-locks.ts";
 import { actionableOfSession, awaitingInputAt } from "./pending-status.ts";
+import { wakeScheduler } from "./scheduler-wake.ts";
 
 /**
  * The `occurred_at` readers see on the session's last event, or on the last
@@ -259,6 +260,39 @@ export async function takeInputAgain(
     .returning({ status: sessions.status });
   if (!session) throw new Error(`Session ${sessionId} is gone`);
   return session.status;
+}
+
+/**
+ * Puts a session that admits work again back in line for a worker when it
+ * has input waiting, in its partition; the row may still be
+ * there from before, in which case it is re-dated. With nothing queued a
+ * leftover signal would launch a worker with no input, so it goes; the next
+ * message re-signals.
+ */
+export async function signalQueuedInput(
+  tx: Database,
+  session: Pick<typeof sessions.$inferSelect, "id" | "partition">,
+  queued: number,
+  now: Date,
+) {
+  if (queued === 0) {
+    await tx
+      .delete(unassignedSessions)
+      .where(eq(unassignedSessions.sessionId, session.id));
+    return;
+  }
+  await tx
+    .insert(unassignedSessions)
+    .values({
+      sessionId: session.id,
+      signaledAt: now,
+      partition: session.partition,
+    })
+    .onConflictDoUpdate({
+      target: unassignedSessions.sessionId,
+      set: { signaledAt: now, partition: session.partition },
+    });
+  await wakeScheduler(tx, "queued");
 }
 
 /**

@@ -171,7 +171,8 @@ type StopBy =
   | "source deletion"
   | "emergency stop"
   | "agent deletion"
-  | "hiding of its conversation";
+  | "hiding of its conversation"
+  | "the end of the work another agent handed on";
 
 /** The reason a queued turn is cancelled with, where it is not `terminated`. */
 const CANCELLED_REASONS: Partial<

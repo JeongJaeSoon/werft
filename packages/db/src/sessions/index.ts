@@ -38,13 +38,17 @@ export {
   reusableStamp,
 } from "./context-restart.ts";
 export { controlClock, lockSessionForControl } from "./control-locks.ts";
-export { expireOverdueTerminations } from "./control-unit-of-work.ts";
+export {
+  cancelQueuedInput,
+  expireOverdueTerminations,
+} from "./control-unit-of-work.ts";
 export {
   type CutTurnRequesterParticipation,
   requesterStands,
   type SubmittedTurn,
   submitterStands,
 } from "./cut-turn-retry.ts";
+export { turnGoesOnColumns, withHowItGoesOn } from "./cut-turn-wait.ts";
 export {
   type DepartedTurnsSurface,
   stopRequesterTurns,
@@ -73,7 +77,11 @@ export {
   stoppableSessions,
   stopSessionsWork,
 } from "./emergency-stop.ts";
-export type { EndingMessages, EndingNoticeOf } from "./ending-rows.ts";
+export {
+  cutOffWork,
+  type EndingMessages,
+  type EndingNoticeOf,
+} from "./ending-rows.ts";
 export { enqueueWithin } from "./enqueue.ts";
 export { eventWithNeutralFields } from "./event-payload.ts";
 export { executionQueueFlow, seatSessions } from "./execution-queue.ts";
@@ -236,6 +244,12 @@ export {
   waitedSinceCapacityWait,
 } from "./room-wait.ts";
 export {
+  cutTurnAtSave,
+  mayGoOnFromCut,
+  waitsAtSave,
+  waitsOnPerson,
+} from "./saved-point.ts";
+export {
   readSchedulerPassTotals,
   recordSchedulerPass,
   type SchedulerPassTotals,
@@ -246,7 +260,11 @@ export {
   sessionCallTargetOf,
   sessionConnectionId,
 } from "./session-connection.ts";
-export type { EndingNotice, SessionEndingParts } from "./session-endings.ts";
+export type {
+  AtSaveNotice,
+  EndingNotice,
+  SessionEndingParts,
+} from "./session-endings.ts";
 export type {
   ArchiveChunkRow,
   ArchivedEventCache,
@@ -346,6 +364,7 @@ export type {
 } from "./source-participation.ts";
 export { takesUpEarlierMessage } from "./standing-refusals.ts";
 export {
+  leftUnknown,
   SETTLED_TURN_STATUSES,
   UNSETTLED_TURN_STATUSES,
 } from "./status-sets.ts";
@@ -355,7 +374,6 @@ export {
   sessionClosedUnstarted,
   stopKeyedAfter,
 } from "./stop-control.ts";
-export { startedOverOfTurn } from "./stopped-before-answer.ts";
 export {
   lastTurnOf,
   type StoppedWork,
@@ -431,7 +449,7 @@ export {
   sessionLimitOfTurn,
   sessionOpen,
   sessionPaused,
-  sessionTurnIn,
+  sessionTurnUnknown,
   sourcedTurnsOf,
   sourcesThroughTurn,
   type TurnPlace,

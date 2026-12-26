@@ -42,7 +42,7 @@ import {
   ANSWERED,
   endedWork,
   endUnanswered,
-  type SessionGoesOn,
+  type HandoffEndParts,
   settleHandoff,
   unanswered,
 } from "./handoff-ends.ts";
@@ -72,9 +72,7 @@ import { emptyHandoffWords } from "./handoff-words.ts";
 
 const NOT_OPEN: HandoffWritten = { outcome: "not_open" };
 
-export type HandoffStoreParts = {
-  /** Whether something the session waits for will wake it. */
-  goesOn: SessionGoesOn;
+export type HandoffStoreParts = HandoffEndParts & {
   /** Who reads the places a session answers in. */
   placeOf: HandingPlace;
   /**
@@ -379,7 +377,16 @@ export function createPostgresHandoffStore(
       }),
 
     async answersToTake({ limit, lateAfterMs }) {
-      const due = await takeUp(db, { which: ANSWERED }, limit);
+      const due = await takeUp(
+        db,
+        {
+          joins: sql`JOIN sessions s ON s.id = u.receiver_session_id`,
+          // One cut off takes it once it goes on, or its work ends there.
+          which: sql`${ANSWERED}
+            AND s.admission_state <> 'recovery_required'`,
+        },
+        limit,
+      );
       if (due.length === 0) return [];
       const rows = await db
         .select({
@@ -421,7 +428,7 @@ export function createPostgresHandoffStore(
 
     settleEnded: async (limit) =>
       eachOf(await endedWork(db, parts.goesOn, limit), (tx, id) =>
-        settleHandoff(tx, parts.goesOn, id),
+        settleHandoff(tx, parts, id),
       ),
 
     endUnanswered: async ({ limit, afterMs }) =>

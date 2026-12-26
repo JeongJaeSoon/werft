@@ -761,8 +761,11 @@ describe("the next turn of the thread's own session", () => {
     );
     return slackTs(at);
   }
-  const told = (sessionId: string, sequence = 2) =>
-    threadPostsLine(db, { sessionId, sequence });
+  const told = (
+    sessionId: string,
+    sequence = 2,
+    held = { attemptId: "att-next", through: sequence - 1 },
+  ) => threadPostsLine(db, { sessionId, sequence }, held);
 
   test("is handed what was posted since the last one, oldest first, each as a block of material", async () => {
     const thread = await threads();
@@ -806,6 +809,28 @@ describe("the next turn of the thread's own session", () => {
     const next = await told(thread, 3);
     expect(next).toContain("| A later one.");
     expect(next).not.toContain("The summary.");
+  });
+
+  test("is handed again what the turns after its save were told, when it goes on from that save, and once more only then", async () => {
+    const thread = await threads();
+    await sent("Before the save.", ago(90));
+    await sent("The summary.");
+    await client.query(
+      "UPDATE turns SET delivery_started_at = $2 WHERE session_id = $1 AND sequence = 2",
+      [thread, ago(5)],
+    );
+    await sent("A later one.", ago(2));
+    const held = { attemptId: "att-next", through: 1 };
+    const line = await told(thread, 3, held);
+    expect(line).toContain("| The summary.");
+    expect(line).toContain("| A later one.");
+    expect(line).not.toContain("Before the save.");
+    // The turn it went on with is in the context, saved yet or not.
+    await client.query(
+      "INSERT INTO turns (session_id, sequence, message, status, attempt_id, delivery_started_at) VALUES ($1, 3, 'go on', 'completed', $2, $3)",
+      [thread, held.attemptId, ago(1)],
+    );
+    expect(await told(thread, 4, held)).toBeNull();
   });
 
   test.each(["pending", "sending", "uncertain", "failed"])(

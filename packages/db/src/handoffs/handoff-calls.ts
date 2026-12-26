@@ -36,7 +36,11 @@ import {
   threadAttachedOf,
   turnInterruptPending,
 } from "../sessions/index.ts";
-import { lastWordOfEach, receiverName } from "./handoff-returns.ts";
+import {
+  cutOffOfEach,
+  lastWordOfEach,
+  receiverName,
+} from "./handoff-returns.ts";
 
 // What the tools of a session read of the turn that calls them.
 
@@ -215,6 +219,8 @@ export const createHandoffCallStore = (
         state: agentHandoffs.state,
         endReason: agentHandoffs.endReason,
         endToldAt: agentHandoffs.endToldAt,
+        endedAt: agentHandoffs.endedAt,
+        receiverSessionId: agentHandoffs.receiverSessionId,
       })
       .from(agentHandoffs)
       .where(
@@ -230,12 +236,14 @@ export const createHandoffCallStore = (
       db,
       rows.map((row) => row.id),
     );
-    return rows.map(({ endToldAt, ...row }) => {
+    const cutOffOf = await cutOffOfEach(db, rows);
+    return rows.map(({ endToldAt, endedAt: _, receiverSessionId, ...row }) => {
       const word = words.get(row.id);
       // What a stop left untold wakes no turn: it is there to be read.
       const settled = endToldAt !== null || row.endReason === "giver_stopped";
       return {
         ...row,
+        cutOff: cutOffOf({ receiverSessionId }),
         word:
           word === undefined
             ? null

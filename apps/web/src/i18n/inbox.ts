@@ -54,6 +54,7 @@ export const inboxKo = {
   "inbox.ending.seen": "확인함",
   "inbox.ending.unseen": "닫힌 세션",
   "inbox.ending.unseenCut": "일이 끊긴 세션",
+  "inbox.ending.unseenUnsaved": "저장하지 못하고 있는 세션",
   "inbox.setup.title": "에이전트 ‘{agent}’의 Slack 설정이 필요합니다",
   "inbox.setup.inviteTitle":
     "에이전트 ‘{agent}’의 Slack 앱을 채널에 초대해 주세요",
@@ -149,6 +150,7 @@ export const inboxEn: Record<keyof typeof inboxKo, string> = {
   "inbox.ending.seen": "Got it",
   "inbox.ending.unseen": "Closed session",
   "inbox.ending.unseenCut": "Session cut off",
+  "inbox.ending.unseenUnsaved": "Session that can't be saved",
   "inbox.setup.title": "Agent '{agent}' needs Slack setup",
   "inbox.setup.inviteTitle": "Invite agent '{agent}' Slack app to its channel",
   "inbox.setup.role": "My role: agent admin",
@@ -244,6 +246,7 @@ export const inboxJa: Record<keyof typeof inboxKo, string> = {
   "inbox.ending.seen": "確認しました",
   "inbox.ending.unseen": "閉じられたセッション",
   "inbox.ending.unseenCut": "作業が途中で止まったセッション",
+  "inbox.ending.unseenUnsaved": "保存できていないセッション",
   "inbox.setup.title": "エージェント「{agent}」のSlack設定が必要です",
   "inbox.setup.inviteTitle":
     "エージェント「{agent}」のSlackアプリをチャンネルに招待してください",

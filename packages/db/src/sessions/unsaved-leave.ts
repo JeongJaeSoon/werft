@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import {
   checkpointBlockReasonSchema,
   UNSAVED_WORK_DROPPED_SUBTYPE,
@@ -11,18 +12,27 @@ import {
 } from "@werft-ai/platform";
 import { and, eq, inArray, type SQL, sql } from "drizzle-orm";
 import { OPEN_TURN_STATUSES } from "../control-shared.ts";
-import { DB_NOW } from "../db-clock.ts";
+import { DB_NOW, fromDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
-import { checkpoints, sessions, turns, workerLaunches } from "../schema.ts";
+import {
+  sessionEndingNotices,
+  sessionEndings,
+  sessions,
+  turns,
+  workerLaunches,
+} from "../schema.ts";
 import { contextCoverage, contextGap } from "./context-gap.ts";
+import { savesStillFail } from "./ending-rows.ts";
 import type { Fenced, SessionRow } from "./fence.ts";
-import { hasRestorePoint, restoreBaseRevision } from "./pause-policy.ts";
+import { savedAtOf, UNSAVED_TOLD_CLEARED } from "./saved-point.ts";
+import { askersOf } from "./session-endings.ts";
 import { recordEvent } from "./session-events.ts";
 import {
   idleForSec,
   mayLeaveUnsaved,
   stayedSinceLastTurn,
 } from "./slot-room.ts";
+import { leftUnknown } from "./status-sets.ts";
 import type { SessionThreadNotices } from "./thread-notices.ts";
 
 /** What stands in the way of these does not end by itself. */
@@ -31,13 +41,6 @@ const TOLD_SOON: readonly (string | null)[] = [
   checkpointBlockReasonSchema.enum.publish_failed,
   checkpointBlockReasonSchema.enum.workspace_too_large,
 ];
-
-/**
- * `unsavedToldAt` is when the thread was told that work which cannot be
- * saved is given up. Cleared once a checkpoint commits and at each claim, and set again
- * only once a poll of a later stretch tells the thread anew.
- */
-export const UNSAVED_TOLD_CLEARED = { unsavedToldAt: null } as const;
 
 /**
  * Whether the saves of an active session fail in a way its next worker can
@@ -114,7 +117,8 @@ export async function unsavedAtPoll(
       });
       return null;
     }
-    const toldAt = await notices.tellSavesFailing(tx, stretch);
+    const told = await notices.tellSavesFailing(tx, stretch);
+    const toldAt = told === "undelivered" ? await inInbox(tx, session) : told;
     if (toldAt !== null) {
       await tx
         .update(sessions)
@@ -129,6 +133,63 @@ export async function unsavedAtPoll(
     (asked || past(facts.idleForSec, UNSAVED_RULES.unwaitedMs))
     ? { leaveUnsaved: true }
     : null;
+}
+
+/**
+ * The telling Slack never took, in the console's inbox of whoever the last
+ * turn's work was for, once a stretch. When it counts as told: once one of
+ * them has seen it, or from when it was put there after
+ * `UNSAVED_RULES.unseenMs`; null until then.
+ */
+async function inInbox(tx: Database, session: SessionRow) {
+  const [told] = await tx
+    .select({
+      id: sessionEndings.receiptId,
+      at: sql<Date | null>`COALESCE(
+        (SELECT min(n.seen_at) FROM session_ending_notices n
+          WHERE n.receipt_id = ${sessionEndings.receiptId}),
+        CASE WHEN ${sessionEndings.createdAt} <= ${fromDbNow(-UNSAVED_RULES.unseenMs)}
+          THEN ${sessionEndings.createdAt} END)`.mapWith(
+        sessionEndings.createdAt,
+      ),
+    })
+    .from(sessionEndings)
+    .innerJoin(sessions, eq(sessions.id, sessionEndings.sessionId))
+    .where(and(eq(sessions.id, session.id), savesStillFail()))
+    .limit(1);
+  if (told !== undefined) return told.at;
+  const { lastRanTurn } = await contextCoverage(tx, session);
+  if (lastRanTurn === null) return null;
+  const [turn] = await tx
+    .select({ id: turns.id })
+    .from(turns)
+    .where(
+      and(eq(turns.sessionId, session.id), eq(turns.sequence, lastRanTurn)),
+    );
+  if (turn === undefined) return null;
+  const receiptId = randomUUID();
+  await tx.insert(sessionEndings).values({
+    receiptId,
+    sessionId: session.id,
+    turnId: turn.id,
+    openPushIds: [],
+    work: [],
+    toldAt: DB_NOW,
+    nextLookAt: null,
+    createdAt: DB_NOW,
+  });
+  const people = await askersOf(tx, turn.id);
+  if (people.length > 0) {
+    await tx.insert(sessionEndingNotices).values(
+      people.map(({ as, userId }) => ({
+        receiptId,
+        userId,
+        askedAs: as,
+        way: "inbox" as const,
+      })),
+    );
+  }
+  return null;
 }
 
 /**
@@ -161,6 +222,7 @@ export async function leaveUnsaved(
       and(
         eq(turns.sessionId, session.id),
         inArray(turns.status, [...OPEN_TURN_STATUSES, "outcome_unknown"]),
+        sql`NOT (${turns.status} = 'outcome_unknown' AND ${leftUnknown('"turns"')})`,
       ),
     )
     .limit(1);
@@ -209,26 +271,4 @@ export function logLeftUnsaved(
     metric: "unsaved_releases_total",
     value: 1,
   });
-}
-
-/** When the checkpoint the session goes on from was saved; null for none. */
-async function savedAtOf(
-  tx: Database,
-  session: SessionRow,
-): Promise<Date | null> {
-  if (!hasRestorePoint(session)) return null;
-  const [base] = await tx
-    .select({ committedAt: checkpoints.committedAt })
-    .from(checkpoints)
-    .where(
-      and(
-        eq(checkpoints.sessionId, session.id),
-        eq(
-          checkpoints.revision,
-          restoreBaseRevision(session) ?? session.checkpointRevision,
-        ),
-      ),
-    )
-    .limit(1);
-  return base?.committedAt ?? null;
 }

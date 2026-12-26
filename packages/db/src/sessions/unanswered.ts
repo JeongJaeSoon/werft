@@ -1,10 +1,10 @@
 import { and, sql } from "drizzle-orm";
-import { turnRan } from "./context-gap.ts";
 import {
   type Expression,
   expression,
   type SessionAlias,
 } from "./session-fragments.ts";
+import { turnRan } from "./status-sets.ts";
 
 /** The columns of a session its context is judged by. */
 export type SessionContext = Readonly<

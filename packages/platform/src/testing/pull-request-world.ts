@@ -361,6 +361,9 @@ export function pullRequestWorld(options: PullRequestWorldOptions = {}) {
       );
       return open === undefined ? null : answered(open);
     },
+    pullRequestsOpenedFrom: async () => {
+      throw new Error("not used");
+    },
     createPullRequest: async (input) => {
       world.calls.push(`create ${input.head}`);
       fail("create");

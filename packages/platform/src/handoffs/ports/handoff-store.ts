@@ -6,6 +6,7 @@ import type {
   SessionId,
 } from "@werft-ai/contracts";
 import type { TextAuthor } from "../../sessions/index.ts";
+import type { EndingWork } from "../../sessions/ports/session-endings.ts";
 import type { ToldChannels } from "../../sessions/ports/session-unit-of-work.ts";
 import type { HandingTurn } from "../handoff-rules.ts";
 
@@ -115,6 +116,11 @@ export type HandoffBack = HandoffReturnRef & {
   receiverAgentId: string;
   receiverAgentName: string | null;
   endReason: HandoffEndReason | null;
+  /**
+   * What nobody could confirm of its work outside, where it failed as it was
+   * cut off midway; null for any other end.
+   */
+  cutOff: readonly EndingWork[] | null;
   /** Null without a message, and for an emptied one. */
   text: string | null;
   sources: unknown;

@@ -83,11 +83,15 @@ describe("a session that waits on a person before its first answer", () => {
   });
 });
 
+const ANSWERS = [...RUNS, "turn_ended", "input", "input_taken"] as const;
+// Cut off with a push nobody could confirm: it waits at its save.
+const WAITS = [...ANSWERS, "push_sent", "worker_gone"] as const;
+const AFRESH = [...WAITS, "start_fresh", "input", ...RUNS] as const;
+
 test("a session with a saved answer that waits on a decision reads recovery, a person's stop or not", async () => {
-  const answered = [...RUNS, "turn_ended", "input", "input_taken"] as const;
   for (const steps of [
-    [...answered, ...FAILS],
-    [...answered, "stop", ...FAILS],
+    WAITS,
+    [...ANSWERS, "push_sent", "stop", "worker_gone"],
   ] as const) {
     expect(await readAfter(steps)).toMatchObject({
       admission: "recovery_required",
@@ -97,17 +101,27 @@ test("a session with a saved answer that waits on a decision reads recovery, a p
   }
 });
 
-const ANSWERS = [...RUNS, "turn_ended", "input", "input_taken"] as const;
-const AFRESH = [...ANSWERS, ...FAILS, "start_fresh", "input", ...RUNS] as const;
+test("a session that goes on from its saved answer is held by nothing", async () => {
+  for (const steps of [
+    [...ANSWERS, ...FAILS],
+    [...ANSWERS, "turn_unknown", "worker_gone"],
+  ] as const) {
+    expect(await readAfter(steps)).toMatchObject({
+      admission: "active",
+      hold: null,
+      work: null,
+    });
+  }
+});
 
 // [steps, whether the store then loses the checkpoints, whether it waits]
 test.each<[string, readonly LifecycleStep[], boolean, boolean]>([
   ["failed", [...RUNS, ...FAILS], false, false],
   ["unknown", [...RUNS, "turn_unknown", "worker_gone"], false, false],
-  ["answered, failed", [...ANSWERS, ...FAILS], false, true],
+  ["answered, cut off with a push", WAITS, false, true],
   [
-    "answered, unknown",
-    [...ANSWERS, "turn_unknown", "worker_gone"],
+    "answered, unknown with a push",
+    [...ANSWERS, "push_sent", "turn_unknown", "worker_gone"],
     false,
     true,
   ],

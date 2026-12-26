@@ -693,6 +693,11 @@ export type SurfaceUnansweredTurn = SurfaceLinkedTurnTarget & {
   /** Of the first answer after a session started over; else null or absent. */
   startedOver?: { outsideUnknown: boolean } | null;
   /**
+   * When the save the session went on from was made, of the first answer
+   * after it whose people were not told as it was cut off; else absent.
+   */
+  wentOnFrom?: Date;
+  /**
    * Of a turn whose worker went away: `again`, its input runs again by
    * itself, so its notice says that in place of [Continue]; `gave_up`, the
    * turn was the last such run, so its notice says the runs did not get it

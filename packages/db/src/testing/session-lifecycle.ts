@@ -5,6 +5,7 @@ import {
   type AdmissionState,
   ENDED_ATTEMPT_STATES,
   type FinalizeRequest,
+  isCutOffTurnReason,
   type RecoveryDecisionRequest,
   webSessionIdSchema,
 } from "@werft-ai/contracts";
@@ -25,6 +26,8 @@ import {
   attempts,
   events,
   receipts,
+  sessionEndings,
+  sessionPushes,
   sessions,
   turns,
   unassignedSessions,
@@ -45,6 +48,8 @@ import {
   RESUME_LAUNCH_LIMIT,
   resumeLaunchesSpent,
 } from "../sessions/resume-control.ts";
+import { waitsAtSave } from "../sessions/saved-point.ts";
+import { sessionAlias } from "../sessions/session-fragments.ts";
 import { createPostgresSessionStops } from "../sessions/stop-control.ts";
 import { createPostgresWorkerUnitOfWork } from "../sessions/worker-unit-of-work.ts";
 import { slackSessionThreadNotices } from "../surface/model-cut-notices.ts";
@@ -90,6 +95,8 @@ export type Observed = {
     turns: { status: string; reason: string | null }[];
     /** A worker is asked for. */
     workerWanted: boolean;
+    /** Only a person's message, or what is confirmed, takes it on from its save. */
+    waitsAtSave: boolean;
   };
 };
 
@@ -100,8 +107,12 @@ export type LifecycleStep =
   | "turn_failed"
   | "turn_interrupted"
   | "turn_unknown_saved"
+  /** The running turn sends a push whose end nobody has learned. */
+  | "push_sent"
   /** A terminate as an api of an older image leaves it. */
   | "older_terminate"
+  /** A session that went on from its save, as an older image leaves it: stopped. */
+  | "older_gap"
   /** An operator's revocation, taken back but for the state it left. */
   | "execution_revoked";
 
@@ -192,7 +203,12 @@ export async function sessionLifecycle(client: PGlite) {
       .select({ id: unassignedSessions.sessionId })
       .from(unassignedSessions)
       .where(eq(unassignedSessions.sessionId, sessionId));
+    const [at] = await tx
+      .select({ save: sql<boolean>`${waitsAtSave(sessionAlias("sessions"))}` })
+      .from(sessions)
+      .where(eq(sessions.id, sessionId));
     return {
+      waitsAtSave: at?.save === true,
       status: (await rowOf(tx, sessionId)).status,
       said: told?.phase ?? null,
       turns: (await turnsOf(tx, sessionId)).map(({ status, reason }) => ({
@@ -466,6 +482,22 @@ export async function sessionLifecycle(client: PGlite) {
       });
       return {};
     },
+    push_sent: async (tx, { sessionId }) => {
+      const turn = await runningTurn(tx, sessionId);
+      if (!turn) return null;
+      await tx.insert(sessionPushes).values({
+        id: crypto.randomUUID(),
+        ownerId: workspaceId,
+        sessionId,
+        turnSequence: turn.sequence,
+        requestId: crypto.randomUUID(),
+        actor: {},
+        repositoryId: "acme/api",
+        ref: "refs/heads/agent/fix",
+        commit: "a".repeat(40),
+      });
+      return {};
+    },
     older_terminate: async (tx, session) => {
       const before = await rowOf(tx, session.sessionId);
       const taken = answered(
@@ -480,6 +512,20 @@ export async function sessionLifecycle(client: PGlite) {
         )
         .where(eq(sessions.id, session.sessionId));
       return taken;
+    },
+    older_gap: async (tx, { sessionId }) => {
+      await tx
+        .delete(sessionEndings)
+        .where(eq(sessionEndings.sessionId, sessionId));
+      await tx
+        .update(sessions)
+        .set({
+          admissionState: "recovery_required",
+          status: "failed",
+          unsavedTurnSequence: null,
+        })
+        .where(eq(sessions.id, sessionId));
+      return {};
     },
     execution_revoked: async (tx, { sessionId }) => {
       await revokeExecutionAtomic(tx, {
@@ -515,7 +561,28 @@ export async function sessionLifecycle(client: PGlite) {
       : [];
     const open = [...(await receiptsOf(tx, sessionId)).values()];
     const coverage = await contextCoverage(tx, row);
-    const unknown = all.find((turn) => turn.status === "outcome_unknown");
+    const unknown = all.find(
+      ({ sequence, status }) =>
+        status === "outcome_unknown" &&
+        sequence > (row.unsavedTurnSequence ?? 0),
+    );
+    const openTurn = all
+      .filter(
+        ({ sequence, status, reason }) =>
+          sequence > (row.unsavedTurnSequence ?? 0) &&
+          (["running", "outcome_unknown"].includes(status) ||
+            (status === "failed" && isCutOffTurnReason(reason))),
+      )
+      .at(-1);
+    const pushes = await tx
+      .select({ id: sessionPushes.id })
+      .from(sessionPushes)
+      .where(
+        and(
+          eq(sessionPushes.sessionId, sessionId),
+          eq(sessionPushes.turnSequence, openTurn?.sequence ?? 0),
+        ),
+      );
     const ofContext = all.filter(
       ({ sequence, status }) =>
         sequence > (row.contextResetTurnSequence ?? 0) &&
@@ -536,6 +603,12 @@ export async function sessionLifecycle(client: PGlite) {
         unknown !== undefined &&
         (coverage.checkpointedTurn ?? 0) >= unknown.sequence,
       restore_point: hasRestorePoint(row),
+      saved_point:
+        hasRestorePoint(row) &&
+        row.status !== "stopped" &&
+        row.restoreFailureCount < RESTORE_FAILURE_LIMIT &&
+        row.contextRestartRequestedAt === null,
+      outside_work: pushes.length > 0,
       uncovered:
         coverage.lastRanTurn !== null &&
         coverage.lastRanTurn >

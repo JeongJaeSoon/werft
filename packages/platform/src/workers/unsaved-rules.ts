@@ -16,6 +16,11 @@ export const UNSAVED_RULES = {
   tellWaitingAfterMs: 3 * HOUR_MS,
   /** From that telling until the worker may go, whoever waits. */
   toldMs: 10 * MINUTE_MS,
+  /**
+   * From when the inbox has the telling Slack never took until it counts as
+   * told, for one who does not open it.
+   */
+  unseenMs: 24 * HOUR_MS,
   /** From the last turn's end while a person waits for the seat. */
   waitedMs: 10 * MINUTE_MS,
   /** From the last turn's end while nobody does. */
@@ -23,12 +28,13 @@ export const UNSAVED_RULES = {
 } as const;
 
 /**
- * Whether a worker is told to go without what it cannot save. Off until the
- * release before this one also reads `sessions.unsaved_turn_sequence`: one
- * that does not, still running beside this one or gone back to, holds such a
- * session for a decision, and none of those goes on from its last checkpoint.
+ * Whether a worker is told to go without what it cannot save. On since the
+ * release after v0.6.20, the first to read `sessions.unsaved_turn_sequence`:
+ * one that does not, still running beside this one or gone back to, holds
+ * such a session for a decision, and none of those goes on from its last
+ * checkpoint.
  */
-export const LEAVES_UNSAVED: boolean = false;
+export const LEAVES_UNSAVED: boolean = true;
 
 /** A stretch of failing saves, which its thread is told of once. */
 export type FailingSaves = {

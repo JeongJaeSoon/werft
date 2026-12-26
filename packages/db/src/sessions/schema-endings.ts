@@ -30,6 +30,15 @@ import { sessions } from "./schema.ts";
  * Also a turn's end on a request that expired, once it cut off such work and
  * its own line did not reach whoever it was for (tellWaitEnded): written told,
  * under an id of its own, with no execution to see gone (`gone_at` null).
+ *
+ * Also saves of an open session that keep failing, once Slack never took the
+ * line that said so (unsaved-leave.ts): the same, with `work` empty and
+ * `turn_id` the last turn that ran.
+ *
+ * Also each time a session goes on from its last save (saved-point.ts), under
+ * an id of its own: `saved_at` is that save, `turn_id` the last turn it does
+ * not hold. Until `continued_at` the session waits: first for what `work` says
+ * to be confirmed, and once told for a person's next message.
  */
 export const sessionEndings = pgTable(
   "session_endings",
@@ -50,6 +59,10 @@ export const sessionEndings = pgTable(
     nextLookAt: timestamp("next_look_at", { withTimezone: true }).defaultNow(),
     /** When an api replica may ask GitHub next; null for nothing to ask. */
     readDueAt: timestamp("read_due_at", { withTimezone: true }),
+    /** The save the session goes on from; null for one that ended. */
+    savedAt: timestamp("saved_at", { withTimezone: true }),
+    /** When it went on from there. */
+    continuedAt: timestamp("continued_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),

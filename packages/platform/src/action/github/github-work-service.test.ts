@@ -105,6 +105,9 @@ function harness(
     findPullRequestForBranch: async () => {
       throw new Error("not used");
     },
+    pullRequestsOpenedFrom: async () => {
+      throw new Error("not used");
+    },
     hasActiveWorkflow: async () => {
       throw new Error("not used");
     },

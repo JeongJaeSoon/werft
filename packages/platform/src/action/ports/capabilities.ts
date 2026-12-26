@@ -16,6 +16,7 @@ export type PullRequestReadable = Pick<
   | "listPullRequestFileStatuses"
   | "listPullRequestFiles"
   | "findPullRequestForBranch"
+  | "pullRequestsOpenedFrom"
   | "isAncestor"
 >;
 

@@ -465,7 +465,7 @@ export async function tellNotSaved(
 export async function tellSavesFailing(
   tx: Database,
   input: FailingSaves & { sessionId: string },
-): Promise<Date | null> {
+): Promise<Date | null | "undelivered"> {
   const { sessionId } = input;
   const link = await sessionNoticeThread(tx, sessionId, "through_mute");
   if (!link) return dbNow(tx);
@@ -485,6 +485,7 @@ export async function tellSavesFailing(
     return written === 0 ? dbNow(tx) : null;
   }
   if (told.status === "pending" || told.status === "sending") return null;
+  if (told.status !== "sent") return "undelivered";
   // A post's ts is the time Slack took it, in seconds.
   const sentAt = Number(told.slackTs ?? Number.NaN) * 1_000;
   return Number.isFinite(sentAt) ? new Date(sentAt) : dbNow(tx);
@@ -591,7 +592,7 @@ export function enqueueDrainHeldNotice(
   });
 }
 
-async function enqueueThreadNotice(
+export async function enqueueThreadNotice(
   tx: Database,
   sessionId: string,
   notice: {

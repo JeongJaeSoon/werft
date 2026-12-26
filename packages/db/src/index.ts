@@ -177,6 +177,7 @@ import {
   createPostgresWaitArmStore as createWaitArmStoreWith,
   createPostgresWaitAuthorStore as createWaitAuthorStoreWith,
   createPostgresWaitReadStore as createWaitReadStoreWith,
+  endWaitsOfHandedWork,
   endWaitsOfRestart,
   forgetWaitNotes,
   recheckBudgetHeldWaits,
@@ -940,6 +941,7 @@ export const createPostgresHandoffStore = (
 ) =>
   createHandoffStoreWith(db, {
     goesOn: sessionHasOpenWait,
+    endWaits: endWaitsOfHandedWork,
     placeOf: slackSessionPlaceParticipation.place,
     conversationTurnRuns,
     onError,

@@ -22,7 +22,7 @@ import {
 } from "../extensions/index.ts";
 import { quotedAgent } from "../sessions/index.ts";
 import { maskSecrets } from "../text-checks.ts";
-import { askerCaller, HANDOFF_END_WORDS } from "./handoff-pass.ts";
+import { askerCaller, handoffEndWords } from "./handoff-pass.ts";
 import { handOffRefusal } from "./handoff-rules.ts";
 import {
   ANSWER_HANDOFF_TOOL,
@@ -190,10 +190,10 @@ const WITHHELD =
 
 /** Of one handoff, whether or not there is a word of the other agent's to show. */
 function givenWords(one: ShownHandoff): string {
-  const { state, endReason } = one;
+  const { state } = one;
   const is =
     state === "ended"
-      ? HANDOFF_END_WORDS[endReason ?? "failed"]
+      ? handoffEndWords(one, one.withheld !== true)
       : STATE_WORDS[state];
   const title = one.withheld
     ? `its title is left out: ${WITHHELD}`

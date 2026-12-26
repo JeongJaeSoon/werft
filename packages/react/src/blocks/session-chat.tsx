@@ -69,6 +69,7 @@ import type {
   SessionEventFrame,
 } from "../sessions.ts";
 import { groupTools, withRestarts } from "./session-chat-lines.ts";
+import { savesGoneOnFrom, WentOnLine } from "./session-from-save.tsx";
 import {
   isByAgent,
   type SessionHandoffs,
@@ -777,6 +778,8 @@ export interface SessionChatProps {
   readonly lostTurnAction?: (turnId: string) => ReactNode;
   /** Drawn after the notice of a request no one may answer: where to fix it. */
   readonly noApproverAction?: () => ReactNode;
+  /** The cut-off turn the host says itself was cut off (`FromSaveNote`). */
+  readonly cutTold?: string | undefined;
   /** When a closed session ended: its last line says so. */
   readonly finishedAt?: string | undefined;
   /** Under that line: what it was doing outside, its result not known. */
@@ -1140,6 +1143,7 @@ export function SessionChat({
   ended = false,
   onTurnOff,
   budgetZeroSaid = false,
+  cutTold,
 }: SessionChatProps): JSX.Element {
   const { t, formatMessage, locale } = useBlockText();
   const root = useRef<HTMLDivElement>(null);
@@ -1185,10 +1189,19 @@ export function SessionChat({
     item.kind === "reminded" &&
     Date.parse(item.at) > Date.parse(finishedAt);
   const later = items.filter(isLater);
-  const lines = later.length === 0 ? items : items.filter((i) => !isLater(i));
+  const saves = useMemo(() => savesGoneOnFrom(events), [events]);
+  // That a turn was cut off is said once: by the line where the session went
+  // on without it, or the note over the composer.
+  const leftBehind = (item: ChatItem) =>
+    item.kind === "reply" &&
+    item.ownershipLost !== undefined &&
+    (item.ownershipLost === cutTold ||
+      saves.some(({ after }) => String(after) === item.ownershipLost));
+  const lines = items.filter((item) => !isLater(item) && !leftBehind(item));
   const drawn = withRestarts(
     groupTools(withHandoffs(lines, handoffs)),
     restarts,
+    saves,
   );
   // The chat draws no status lines; a screen reader still hears the latest.
   const lastStatus = [...events]
@@ -1264,6 +1277,10 @@ export function SessionChat({
         {drawn.map((item) =>
           item.kind === "restart" ? (
             <li key={item.id}>{restartLine?.(item.restart)}</li>
+          ) : item.kind === "wentOn" ? (
+            <li key={item.id}>
+              <WentOnLine savedAt={item.savedAt} />
+            </li>
           ) : item.kind === "handed" ? (
             <li key={item.id}>
               <HandedOn handoffs={item.handoffs} />

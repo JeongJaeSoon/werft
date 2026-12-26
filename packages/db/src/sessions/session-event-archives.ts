@@ -21,7 +21,7 @@ import {
 } from "../schema.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { UNSETTLED_TURN_STATUSES } from "./status-sets.ts";
+import { leftUnknown, UNSETTLED_TURN_STATUSES } from "./status-sets.ts";
 
 /**
  * Old sessions' events moved to the checkpoint bucket, one gzip
@@ -285,9 +285,10 @@ function settled(sessionId: SQL, cap: number): SQL {
   );
   return sql`NOT EXISTS (SELECT 1 FROM ${turns} t
       WHERE t.session_id = ${sessionId} AND t.status IN (${sqlLiterals(UNSETTLED_TURN_STATUSES)})
-        -- No one decides an unknown outcome on a closed session.
-        AND NOT (t.status = 'outcome_unknown' AND EXISTS (SELECT 1 FROM ${sessions} c
-          WHERE c.id = t.session_id AND c.admission_state = 'closed')))
+        -- No one decides an unknown outcome on a closed session, nor one the
+        -- session went on without.
+        AND NOT (t.status = 'outcome_unknown' AND (${leftUnknown("t")} OR EXISTS (SELECT 1 FROM ${sessions} c
+          WHERE c.id = t.session_id AND c.admission_state = 'closed'))))
     AND NOT EXISTS (SELECT 1 FROM ${pendingRequests} r
       WHERE r.session_id = ${sessionId} AND r.resolved_at IS NULL)
     AND NOT EXISTS (SELECT 1 FROM ${pushRequests} p
