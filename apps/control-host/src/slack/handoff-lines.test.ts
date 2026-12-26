@@ -679,6 +679,19 @@ describe("the line of handed-on work", () => {
     expect(line.edits).toBe(post.edits);
     expect(line.title).toContain("stopped");
   });
+
+  test("goes up soon after a restore, where the hide took it back before it was sent", async () => {
+    const { thread, post } = await over();
+    await sql(
+      `UPDATE slack_outbox SET status = 'pending', slack_ts = NULL
+       WHERE seq = (SELECT max(seq) FROM slack_outbox WHERE kind = 'handoff_line')`,
+    );
+    const { hide, restore } = hidingBy(w.db, w.world.workspaceId, w.admin);
+    await restore(await hide(thread.topicId));
+    const line = only(await soon());
+    expect(line.edits).toBe(post.edits);
+    expect(line.title).toBe(post.title);
+  });
 });
 
 describe("[보안] what the line shows of the work", () => {

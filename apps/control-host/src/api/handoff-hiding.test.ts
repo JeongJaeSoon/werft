@@ -141,6 +141,11 @@ describe("[보안] an admin hides a conversation that handed work on", () => {
   test("the work of a copy goes, or stays, with the copy", async () => {
     const copy = await copyOfGiver();
     const { id, sessionId } = await working(copy);
+    // Only the copy is there to choose.
+    expect(await hiding.shown(world.giverSessionId)).toEqual([
+      world.giverSessionId,
+      copy,
+    ]);
     const hiddenId = await hiding.hide(world.giverSessionId, [copy]);
     expect(await hiddenNow(db, copy)).toBe(false);
     expect(await hiddenNow(db, sessionId)).toBe(false);

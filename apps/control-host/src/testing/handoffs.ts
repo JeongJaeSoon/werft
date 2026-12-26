@@ -154,6 +154,12 @@ export function hidingBy(db: Database, workspaceId: string, admin: Caller) {
     receiptId: randomUUID(),
   });
   return {
+    /** The sessions an admin is shown before they hide it. */
+    async shown(id: string): Promise<string[]> {
+      const found = await store.preview({ ...act(), ref: { by: "id", id } });
+      if (found.outcome !== "found") throw new Error(found.outcome);
+      return (found.conversation?.sessions ?? []).map((session) => session.id);
+    },
     async hide(id: string, keep: string[] = []): Promise<string> {
       const hidden = await store.hide({
         ...act(),
