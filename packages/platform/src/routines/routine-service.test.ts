@@ -22,6 +22,7 @@ import type { AgentWorkspaceMcpServerRow } from "../extensions/ports/agent-works
 import type { AnswerMembership } from "../surface/ports/channel-member-checkable.ts";
 import type { SurfaceBindingRecord } from "../surface/ports/surface-binding-store.ts";
 import { lookAroundRoutineMark } from "./look-around-rules.ts";
+import type { LookAroundPlaceRead } from "./ports/look-around-read-store.ts";
 import type {
   RoutineRecord,
   RoutineRunRead,
@@ -88,6 +89,11 @@ function policy(allowed: readonly string[]) {
             effective_scopes: [],
           }) as unknown as AuthorizationDecision;
     },
+    conversationViewerOf: async (subject, _ownerScope, agentIds) => ({
+      userId: subject.principal?.id ?? null,
+      agentIds: [...agentIds],
+      presentIn: [],
+    }),
   };
   return { authorization, asked };
 }
@@ -2082,7 +2088,7 @@ describe("editing a routine and running it now", () => {
       { sourceId: "s-code", kind: "code", mark: "abc" },
     ] as typeof judged.watched;
     expect(await outcome(service.runNow(person(MANAGER), made.id))).toBe("ok");
-    judged.watched = "unreadable";
+    judged.watched = { unreadable: ["s-code"] };
     expect(await outcome(service.runNow(person(MANAGER), made.id))).toBe(
       "AGENT_NOT_RUNNABLE source_unreadable",
     );
@@ -2391,6 +2397,7 @@ describe("a routine's runs", () => {
       unread: 0,
     },
     channels: [],
+    placeReads: null,
     endedAt: NOW,
     ...over,
   });
@@ -2466,6 +2473,109 @@ describe("a routine's runs", () => {
       guest: { dms: true, publicIn: ["C1", "C2", "C3"] },
     });
     expect(await said()).toEqual([undefined, undefined]);
+  });
+
+  test("[보안] why a run did not read a place is for members; a guest, or someone not confirmed, hears only of a place they may name", async () => {
+    const watching = routine({ kind: "look_around", sources: [] });
+    const { service, runs, authorization } = world(
+      [readAgent(READER)],
+      [watching],
+    );
+    const place = (kind: LookAroundPlaceRead["kind"]): LookAroundPlaceRead => ({
+      sourceId: crypto.randomUUID(),
+      kind,
+      name: "",
+      unread: "refused",
+      unreadRuns: 1,
+      notReadRuns: 0,
+      told: null,
+    });
+    const issues = place("issues");
+    const others = [place("connector"), place("channel")];
+    runs.push(run({ placeReads: [issues, ...others] }));
+    const said = async (caller = person(READER)) =>
+      (await service.get(caller, watching.id, { limit: 20 })).runs[0]
+        ?.unread_places;
+    const viewer = { agentIds: [AGENT], presentIn: [] };
+    authorization.conversationViewerOf = async () => ({
+      ...viewer,
+      userId: READER,
+    });
+    expect(await said()).toEqual(
+      [issues, ...others].map(({ sourceId }) => ({
+        source_id: sourceId,
+        reason: "refused",
+      })),
+    );
+    authorization.conversationViewerOf = async () => ({
+      ...viewer,
+      userId: READER,
+      guest: { dms: true, publicIn: ["C1"] },
+    });
+    expect(await said()).toEqual([{ source_id: issues.sourceId }]);
+    authorization.conversationViewerOf = async () => ({
+      ...viewer,
+      userId: null,
+    });
+    expect(await said()).toEqual([{ source_id: issues.sourceId }]);
+    // A key is told what its maker is.
+    const key = callerFor(
+      {
+        kind: "api_key",
+        id: READER,
+        owner_id: WORKSPACE,
+        workspace_id: WORKSPACE,
+        scopes: [...scopesForRole("member")],
+      },
+      { kind: "api" },
+      crypto.randomUUID(),
+    );
+    expect(await said(key)).toHaveLength(3);
+    authorization.privateChannelsOf = async () => ({
+      conversationIds: [],
+      pending: false,
+      guest: { dms: true, publicIn: ["C1"] },
+    });
+    expect(await said(key)).toEqual([{ source_id: issues.sourceId }]);
+  });
+
+  test("[보안] someone not confirmed is given no channel by any part of the answer, as a guest is", async () => {
+    const watching = routine({
+      kind: "look_around",
+      sources: [
+        { id: crypto.randomUUID(), kind: "channel", channelId: "C0OTHER" },
+      ],
+    });
+    const { service, runs, authorization } = world(
+      [readAgent(READER)],
+      [watching],
+    );
+    runs.push(
+      run({
+        channels: [
+          {
+            channelId: "C0OTHER",
+            name: "other-team",
+            posts: 0,
+            state: "read",
+            reason: null,
+          },
+        ],
+      }),
+    );
+    const shown = async () =>
+      JSON.stringify(
+        await service.get(person(READER), watching.id, { limit: 20 }),
+      );
+    expect(await shown()).toContain("C0OTHER");
+    const viewer = { agentIds: [AGENT], presentIn: [] };
+    for (const seen of [
+      { userId: null },
+      { userId: READER, guest: { dms: true, publicIn: ["C1"] } },
+    ]) {
+      authorization.conversationViewerOf = async () => ({ ...viewer, ...seen });
+      expect(await shown()).not.toMatch(/C0OTHER|other-team/);
+    }
   });
 
   test("[보안] a run's channels are named as the reader may see them now, each asked once; what was kept stays as it was", async () => {

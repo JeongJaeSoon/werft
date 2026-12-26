@@ -152,7 +152,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   look_around_channels: "channel_id channel_name state reason findings",
   // How far a repository had come: a commit, a digest, or a number and a time.
   look_around_marks: "repository_id mark",
-  routine_runs: "state reason notice_ts marks unread_targets",
+  routine_runs: "state reason notice_ts marks unread_targets place_reads",
   routines:
     "+name +instructions schedule time_zone channel_id thread_ts state paused_reason kind sources instructions_by_kind found_by_search",
 

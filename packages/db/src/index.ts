@@ -80,6 +80,7 @@ import {
   remindParkedGroups as remindParkedGroupsWith,
   tellParkExpired,
 } from "./sessions/approval-reminders.ts";
+import { attemptMayCallProvider } from "./sessions/attempt-may-call.ts";
 import { actionsWhileHeld } from "./sessions/available-actions.ts";
 import { createPostgresSessionCleanupAdmin as createSessionCleanupAdminWith } from "./sessions/cleanup-admin.ts";
 import { createPostgresSessionPurge as createSessionPurgeWith } from "./sessions/cleanup-purge.ts";
@@ -157,7 +158,11 @@ import { slackSessionPurgeParticipation } from "./surface/session-purge-particip
 import { slackSessionPlaceParticipation } from "./surface/session-slack-place.ts";
 import { createPostgresChannelMemberStore as createChannelMemberStoreWith } from "./surface/slack-channel-members.ts";
 import { authorsToAsk } from "./surface/slack-post-authors.ts";
-import { slackWaitNotices, tellNoWaitInDm } from "./surface/wait-notices.ts";
+import {
+  slackIdOfWaitAsker,
+  slackWaitNotices,
+  tellNoWaitInDm,
+} from "./surface/wait-notices.ts";
 import {
   cancelSessionWaits,
   createPostgresConversationWaitStore as createConversationWaitStoreWith,
@@ -274,6 +279,7 @@ export { takeMentionCarried } from "./conversations/slack-turn-inputs.ts";
 export { syncHandOffClosing } from "./conversations/standalone-tasks.ts";
 export { createPostgresTaskProposalStore } from "./conversations/task-proposals.ts";
 export { slackAskerOf } from "./conversations/turn-asker.ts";
+export { slackIdOfWaitAsker };
 export { createPostgresChannelReadStore } from "./conversations/turn-channel-reads.ts";
 export { recordTurnRepositoryRead } from "./conversations/turn-repository-reads.ts";
 export * from "./conversations/turn-telemetry.ts";
@@ -358,6 +364,7 @@ export {
 } from "./routines/index.ts";
 export { createPostgresLookAroundChannels } from "./routines/look-around-channels.ts";
 export { createPostgresLookAroundMarks } from "./routines/look-around-marks.ts";
+export { createPostgresLookAroundReads } from "./routines/look-around-reads.ts";
 export * from "./scheduler/isolation-checks.ts";
 export * from "./scheduler/pass-lock.ts";
 export * from "./scheduler/scheduler-store.ts";
@@ -576,11 +583,12 @@ export const createProviderExchangeLedger = (
   db: Database,
   options: Omit<
     Parameters<typeof createProviderExchangeLedgerWith>[1],
-    "settleEstimated"
+    "settleEstimated" | "mayCall"
   >,
 ) =>
   createProviderExchangeLedgerWith(db, {
     ...options,
+    mayCall: attemptMayCallProvider,
     settleEstimated: settleEstimatedIn,
   });
 
@@ -919,12 +927,14 @@ export const createPostgresWaitReadStore = (
 export const createPostgresHandoffStore = (
   db: Database,
   onError: Parameters<typeof createHandoffStoreWith>[1]["onError"],
+  onUnread: Parameters<typeof createHandoffStoreWith>[1]["onUnread"],
 ) =>
   createHandoffStoreWith(db, {
     goesOn: sessionHasOpenWait,
     placeOf: slackSessionPlaceParticipation.place,
     conversationTurnRuns,
     onError,
+    onUnread,
   });
 
 /** What came back to threads, for the person who asked as Slack knows them now. */

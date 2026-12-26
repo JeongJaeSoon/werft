@@ -638,6 +638,45 @@ describe("a request to hide", () => {
     expect(await store.requests(world.workspaceId)).toEqual([]);
   });
 
+  test("taken back by its thread, it leaves the admins' list; settled before, it says how, and another's is none", async () => {
+    const asked = async () => {
+      const ts = thread();
+      const mine = await hidingThread(db, world, ts);
+      const request = await ask(mine.sessionId, world.member);
+      const takeBack = (who: Caller) =>
+        store.withdrawAt({
+          workspaceId: world.workspaceId,
+          userId: idOf(who),
+          ref: { by: "slack", channelId: HIDING_CHANNEL, ts, threadTs: ts },
+        });
+      return { requestId: request?.id ?? "", takeBack };
+    };
+    const waiting = async () =>
+      (await store.requests(world.workspaceId)).map(({ id }) => id);
+
+    const taken = await asked();
+    expect(await taken.takeBack(world.admin)).toBeNull();
+    expect(await waiting()).toContain(taken.requestId);
+    expect(await taken.takeBack(world.member)).toBe("withdrawn");
+    expect(await waiting()).not.toContain(taken.requestId);
+    expect(await taken.takeBack(world.member)).toBe("cancelled");
+
+    const refused = await asked();
+    await store.refuse({
+      ...actIn(world, world.admin),
+      requestId: refused.requestId,
+    });
+    expect(await refused.takeBack(world.member)).toBe("refused");
+    expect(await refused.takeBack(world.admin)).toBeNull();
+
+    const hidden = await asked();
+    await store.hide({
+      ...actIn(world, world.admin),
+      requestId: hidden.requestId,
+    });
+    expect(await hidden.takeBack(world.member)).toBe("hidden");
+  });
+
   /** The thread's first message, by a Slack account or by the agent. */
   const firstPost = async (ts: string, writer: Caller | "agent") => {
     const account =
@@ -737,25 +776,6 @@ describe("a request to hide", () => {
       false,
       false,
     ]);
-  });
-
-  test("it says whether the console has a page of the conversation: a DM, or a session of it they may see", async () => {
-    const onConsole = async (id: string) =>
-      (await toldOf(world.member, id)).onConsole;
-    expect(await onConsole((await hidingDm(db, world)).topicId)).toBe(true);
-    const at = await hidingThread(db, world, thread());
-    expect(await onConsole(at.topicId)).toBe(true);
-    // Another's DM work: its page is not theirs to open.
-    const theirs = await hidingDm(db, world, world.admin);
-    await db.execute(sql`
-      UPDATE sessions SET parent_conversation_id = ${theirs.conversationId}::uuid,
-        created_by_user_id = ${idOf(world.admin)}::uuid
-      WHERE id = ${at.sessionId}::uuid`);
-    expect(await onConsole(at.topicId)).toBe(false);
-    await db.execute(sql`
-      DELETE FROM conversation_turn_sessions
-      WHERE turn_id = ${at.turnId}::uuid`);
-    expect(await onConsole(at.topicId)).toBe(false);
   });
 
   test("a turn nobody asked for speaks of hiding in the language of who wrote the post it answers", async () => {
@@ -891,7 +911,6 @@ describe("a request to hide", () => {
     expect(await told(world.member)).toEqual({
       mayAsk: false,
       request: null,
-      onConsole: false,
       inCodeChannel: false,
       hidden: {
         hiddenAt: hidden.hiddenAt,

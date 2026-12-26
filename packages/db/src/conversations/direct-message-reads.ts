@@ -184,6 +184,9 @@ function turnOf(
     decision: row.decision,
     end_reason: endReason,
     ...(reserveCost === null ? {} : { budget_short: true }),
+    ...(reserveCost !== null && row.budget_held === true
+      ? { budget_held: true }
+      : {}),
     refusal_reserve_cost_usd: reserveCost,
     budget_left_usd: reserveCost === null ? null : row.budget_left_usd,
     answer:
@@ -278,6 +281,7 @@ type TopicTurnRow = TurnRow & {
   // Set only when the call's reserve alone took the budget over its line.
   refusal_reserve_cost_usd: string | null;
   budget_left_usd: string | null;
+  budget_held: boolean | null;
   topic_id: ConversationTopicId;
   us: string;
   engaged_channel_id: string | null;
@@ -384,6 +388,9 @@ async function placedMessages(
         (SELECT p.refused_budget_left_usd::text
           FROM conversation_turn_permits p
           WHERE p.turn_id = ct.id) AS budget_left_usd,
+        (SELECT p.refused_budget_held
+          FROM conversation_turn_permits p
+          WHERE p.turn_id = ct.id) AS budget_held,
         ${microsOf(sql`ct.created_at`)}::text AS us,
         engaged.channel_id AS engaged_channel_id, engaged.ts AS engaged_ts
       FROM ${TURN_FROM}

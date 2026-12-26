@@ -283,6 +283,7 @@ describe("HttpConversationTurnSource", () => {
           turn_id: turn.turn_id,
           lease_id: turn.lease_id,
           args: WAIT,
+          local_until: true,
         },
       },
     ]);

@@ -8,6 +8,9 @@ import type { SlackBotApi } from "./slack-config-api.ts";
  */
 const GUESTS_WAIT_MS = 5_000;
 
+/** How long a card waits to be told which channels are public. */
+const PUBLIC_WAIT_MS = 3_000;
+
 /** `ChannelReadAudience` over Slack and what the stores keep of it. */
 export function createChannelReadAudience(deps: {
   guests: Pick<SlackChannelGuests, "guestsWithin">;
@@ -30,3 +33,24 @@ export function createChannelReadAudience(deps: {
     },
   };
 }
+
+/**
+ * The channels a card tells of, with an empty one for each that Slack does not
+ * say, now and in time, is public: that one is told of with no name.
+ */
+export const publicChannelsOf = (
+  slack: Pick<SlackBotApi, "channelPlace">,
+  token: string | null,
+  channelIds: readonly string[],
+  waitMs = PUBLIC_WAIT_MS,
+): Promise<string[]> =>
+  Promise.all(
+    channelIds.map(async (id) => {
+      if (token === null) return "";
+      const place = await Promise.race([
+        slack.channelPlace?.(token, id).catch(() => null),
+        Bun.sleep(waitMs).then(() => null),
+      ]);
+      return place?.kind === "public_channel" ? id : "";
+    }),
+  );

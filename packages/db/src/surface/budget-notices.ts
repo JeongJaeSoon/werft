@@ -21,8 +21,9 @@ import { channelInside } from "./slack-channel-left.ts";
 const tellable = () => sql`(
   SELECT al.workspace_id, a.id AS agent_id, sa.id AS slack_app_id,
     b.installation_id, b.external_surface_id AS channel_id, al.account_id,
-    al.line, al.created_at, a.active_release_id,
-    'budget-alert:' || al.account_id || ':' || al.line AS key
+    al.line, al.short, al.created_at, a.active_release_id,
+    'budget-alert:' || al.account_id || ':' || al.line
+      || CASE WHEN al.short THEN ':short' ELSE '' END AS key
   FROM ${standingAgentBudgetAlerts()} al
   JOIN agents a ON a.id = al.agent_id AND a.workspace_id = al.workspace_id
     AND a.status = 'active' AND a.deleted_at IS NULL
@@ -52,7 +53,7 @@ export async function untoldBudgetAlerts(
         tell.slack_app_id AS "slackAppId",
         tell.installation_id AS "installationId",
         tell.channel_id AS "channelId", tell.account_id AS "accountId",
-        tell.line,
+        tell.line, tell.short,
         ${noticeLocale(sql`tell.active_release_id`, sql`NULL`)} AS locale
       FROM ${tellable()} tell
       WHERE NOT EXISTS (

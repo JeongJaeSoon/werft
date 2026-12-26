@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import {
   CONVERSATION_DELETE_AFTER_DAYS,
   type ConversationDeleteReason,
+  type ConversationHideRequestState,
   type HiddenConversationReason,
   type HiddenConversationState,
   type HiddenSessionRelation,
@@ -25,7 +26,6 @@ import {
   type HidingRef,
   REQUEST_CANCELLED_BY_HIDING,
   receiptActorOf,
-  type SessionViewer,
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import {
@@ -856,12 +856,21 @@ export function createPostgresConversationHiding(
 
 /** The store's part a conversation's own person uses; it writes no record. */
 export function createPostgresHideAsks(db: Database): ConversationHideAsks {
+  const withdraw: ConversationHideAsks["withdraw"] = async (asked) => {
+    const gone = await settleHideRequests(
+      db,
+      sql`${requestOf(asked.workspaceId, asked.requestId)}
+        AND r.requested_by_user_id = ${asked.userId}::uuid`,
+      "cancelled",
+      { userId: asked.userId, at: await dbNow(db) },
+    );
+    return gone.length > 0;
+  };
   return {
     async toldOf({ workspaceId, userId, viewer, ref }) {
       const none = {
         mayAsk: false,
         request: null,
-        onConsole: false,
         inCodeChannel: await inCodeChannel(db, workspaceId, ref),
         hidden: null,
       };
@@ -874,7 +883,6 @@ export function createPostgresHideAsks(db: Database): ConversationHideAsks {
           ...none,
           mayAsk: true,
           request: await askedAt(db, place, userId),
-          onConsole: await onConsole(db, place, viewer),
         };
       }
       const found = await readHidden(
@@ -933,15 +941,29 @@ export function createPostgresHideAsks(db: Database): ConversationHideAsks {
       });
     },
 
-    async withdraw({ workspaceId, userId, requestId }) {
-      const gone = await settleHideRequests(
-        db,
-        sql`${requestOf(workspaceId, requestId)}
-          AND r.requested_by_user_id = ${userId}::uuid`,
-        "cancelled",
-        { userId, at: await dbNow(db) },
+    withdraw,
+
+    async withdrawAt({ workspaceId, userId, ref }) {
+      const place = await placeOfRef(db, workspaceId, ref);
+      if (place === null) return null;
+      const waiting = await askedAt(db, place, userId);
+      if (
+        waiting !== null &&
+        (await withdraw({ workspaceId, userId, requestId: waiting.id }))
+      ) {
+        return "withdrawn";
+      }
+      const [last] = rowsOf<{
+        state: Exclude<ConversationHideRequestState, "waiting">;
+      }>(
+        await db.execute(sql`
+          SELECT r.state FROM conversation_hide_requests r
+          WHERE ${requestsAt(place, place.sessionId === null ? [] : [place.sessionId])}
+            AND r.requested_by_user_id = ${userId}::uuid
+            AND r.state <> 'waiting'
+          ORDER BY r.requested_at DESC LIMIT 1`),
       );
-      return gone.length > 0;
+      return last?.state ?? null;
     },
   };
 }
@@ -1001,26 +1023,6 @@ async function startedBy(
             AND s.id IN (${sessionsWhereItBegan(place)}))) AS mine`),
   );
   return row?.mine === true;
-}
-
-/**
- * Whether the console has a page of the conversation for who started it: their
- * DM, or a session opened from it that they may see.
- */
-async function onConsole(
-  db: Database,
-  place: HidingPlace,
-  viewer: SessionViewer,
-): Promise<boolean> {
-  const dm = rowsOf(
-    await db.execute(sql`
-      SELECT 1 FROM conversation_topics tp
-      WHERE tp.id IN (${topicsAt(place)}) AND tp.conversation_kind = 'dm'
-      LIMIT 1`),
-  );
-  if (dm.length > 0) return true;
-  const held = await sessionsOfPlace(db, place, viewer);
-  return held.some(({ relation, visible }) => relation === "own" && visible);
 }
 
 /**

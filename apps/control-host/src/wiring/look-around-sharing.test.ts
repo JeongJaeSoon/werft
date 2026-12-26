@@ -137,6 +137,7 @@ const draft: Way = async (heard, sharing) => {
       sharing,
       now,
     }),
+    serversOnOf: async () => [{ serverId: crypto.randomUUID(), name: "notes" }],
   } as unknown as Parameters<typeof createConversationReadTools>[0]);
   const decided = await tools.decide({
     decision: {
@@ -147,7 +148,7 @@ const draft: Way = async (heard, sharing) => {
       schedule: DAILY,
       time_zone: "UTC",
       reason: "asked",
-      sources: [{ kind: "past_tasks" }],
+      sources: [{ kind: "connector", server: "notes" }],
     },
   } as unknown as Parameters<typeof tools.decide>[0]);
   return decided.outcome === "refused" ? decided.reason : decided.outcome;

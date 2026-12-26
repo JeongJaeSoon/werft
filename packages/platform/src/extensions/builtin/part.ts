@@ -34,6 +34,14 @@ export type WerftMcpTool<Call = WerftMcpCall> = {
    * session sees a tool without it.
    */
   availableTo?(call: Call): Promise<boolean>;
+  /**
+   * Whether a person approves every call of it in this session, asked as
+   * the tool is listed to the attempt's engine: the entry is marked so the
+   * engine asks whatever its permission mode. An engine reads the entry
+   * when it starts and keeps it, so the tool holds its calls to what it
+   * answered here. Absent, the entry carries no mark.
+   */
+  asksPerson?(call: Call): Promise<boolean>;
   call(args: unknown, call: Call): Promise<WerftMcpToolResult>;
 };
 

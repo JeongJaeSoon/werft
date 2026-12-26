@@ -77,6 +77,7 @@ import {
   writeSucceededReceipt,
 } from "../succeeded-receipt.ts";
 import { emptyFindings } from "./look-around-channels.ts";
+import { leftNoPlaceToLookAt } from "./look-around-reads.ts";
 import {
   lockedTeamStands,
   routineTeamOf,
@@ -571,7 +572,7 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
               SELECT 1 FROM task_proposals p
               WHERE p.routine_run_id = u.id
                 AND p.withdrawn_reason IN (${UNPOSTED_REASONS_SQL}))
-              AND u.unread_targets = '[]'
+              AND u.unread_targets = '[]' AND ${leftNoPlaceToLookAt}
             THEN u.marks END AS marks
           FROM routine_runs u
           WHERE u.routine_id = ${routineId}::uuid AND u.state = 'ended'
@@ -774,6 +775,7 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
           paused_for_input: boolean;
           proposals: RoutineRunRead["proposals"];
           channels: RoutineRunRead["channels"];
+          place_reads: RoutineRunRead["placeReads"];
           cursor_at: string;
         }
       >(
@@ -868,6 +870,7 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
             pausedForInput: row.paused_for_input,
             proposals: row.proposals,
             channels: row.channels,
+            placeReads: row.place_reads,
           }),
         ),
         nextCursor:

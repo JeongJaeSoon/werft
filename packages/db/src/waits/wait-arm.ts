@@ -231,7 +231,11 @@ export function createPostgresWaitArmStore(
         }
         await dropOpenEvent(tx, workspaceId, armed.id, "superseded", now);
         await parts.tell(tx, armed, { is: "armed" }, now);
-        return { outcome: "armed", expiresAt: armed.expiresAt };
+        return {
+          outcome: "armed",
+          expiresAt: armed.expiresAt,
+          asker: { workspaceId, agentId, askedBy },
+        };
       }),
 
     takeBack: (call, target) =>

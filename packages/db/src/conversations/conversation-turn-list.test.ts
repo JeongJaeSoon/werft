@@ -1386,6 +1386,16 @@ describe("an agent's conversation turns, for its admins", () => {
       expect(item.budget_left_usd).toBe(
         item.refusal_reserve_cost_usd === null ? null : "0.010000",
       );
+      expect(item).not.toHaveProperty("budget_held");
+    }
+    // That other calls held the budget goes beside that cost alone too.
+    await client.query(
+      "UPDATE conversation_turn_permits SET refused_budget_held = true",
+    );
+    for (const item of (await read(null)).items) {
+      expect(item.budget_held).toBe(
+        item.refusal_reserve_cost_usd === null ? undefined : true,
+      );
     }
   });
 

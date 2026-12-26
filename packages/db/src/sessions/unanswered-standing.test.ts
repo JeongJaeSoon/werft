@@ -12,8 +12,11 @@ import { holdForLostCheckpoints } from "./lost-checkpoints.ts";
 import { messageStartsOver } from "./recovery-control.ts";
 import { expression, sessionAlias } from "./session-fragments.ts";
 import { stoppedWork } from "./stopped-work.ts";
-import { closedReasonMark } from "./turn-projections.ts";
-import { personStopMark, sessionHoldMark } from "./work-standing.ts";
+import {
+  closedReasonMark,
+  personStopMark,
+  sessionHoldMark,
+} from "./work-standing.ts";
 
 /** What a session that gave no answer yet reads as where its work is told. */
 
@@ -54,7 +57,7 @@ async function standing(tx: Database, sessionId: string) {
       SELECT s.admission_state AS admission,
         ${sessionHoldMark(session, id)} AS hold,
         ${personStopMark(id)} AS stop,
-        ${closedReasonMark(session)} AS closed
+        ${closedReasonMark(session, id)} AS closed
       FROM sessions s WHERE s.id = ${sessionId}::uuid`),
   );
   return { ...marks, work: await stoppedWork(tx, sessionId) };
@@ -223,3 +226,25 @@ test.each([
     });
   },
 );
+
+test.each([
+  ["before its first answer", [...RUNS], ":cancelled"],
+  [
+    "with a message still queued",
+    [...RUNS, "turn_ended", "input"],
+    ":cancelled",
+  ],
+  ["once its work was done", [...RUNS, "turn_ended"], ""],
+  ["at work again after it was done", [...ANSWERS], ":cancelled"],
+  ["once the work asked for again was done", [...ANSWERS, "turn_ended"], ""],
+] as const)("a task cancelled %s is closed%s", async (_, steps, closed) => {
+  const read = await lifecycle.undone(lifecycle.db, async (tx) => {
+    const { sessionId } = await lifecycle.reach(tx, steps);
+    await tx
+      .update(sessions)
+      .set({ admissionState: "closed", taskClosedReason: "cancelled" })
+      .where(eq(sessions.id, sessionId));
+    return (await standing(tx, sessionId)).closed;
+  });
+  expect(read).toBe(closed);
+});

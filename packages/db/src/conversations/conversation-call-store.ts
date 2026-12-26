@@ -70,6 +70,7 @@ import {
   takeJudgmentForTurn,
 } from "../surface/index.ts";
 import { TxSignal } from "../tx-abort.ts";
+import { budgetWaitHasSeatIn } from "./budget-waits.ts";
 import { tellPlaceFreed } from "./conversation-turn-queue.ts";
 import { lockedDeletedSource } from "./deleted-sources.ts";
 import { topicHiddenNow } from "./hidden-conversations.ts";
@@ -1008,6 +1009,7 @@ export function createPostgresConversationCalls(
               maxRequestBytes: p.maxRequestBytes,
               callKey: p.callKey,
               calls: p.calls,
+              waiting: p.budgetWaiting,
               expiresAt: p.expiresAt,
               workspaceId: t.workspaceId,
               agentId: t.agentId,
@@ -1065,7 +1067,12 @@ export function createPostgresConversationCalls(
           ) {
             await tx
               .update(p)
-              .set({ refusal: "turn_limit", waitedOnProvider: false })
+              .set({
+                refusal: "turn_limit",
+                refusedBudgetHeld: null,
+                budgetWaiting: null,
+                waitedOnProvider: false,
+              })
               .where(eq(p.turnId, permit.turnId));
             return { outcome: "turn_limited", turnId: permit.turnId };
           }
@@ -1083,6 +1090,8 @@ export function createPostgresConversationCalls(
             unknownPriceToo: boolean | null = null,
             refusedReserveCostUsd: number | null = null,
             refusedBudgetLeftUsd: number | null = null,
+            refusedBudgetHeld: true | null = null,
+            budgetWaiting: true | null = null,
           ) =>
             tx
               .update(p)
@@ -1092,6 +1101,8 @@ export function createPostgresConversationCalls(
                 unknownPriceToo,
                 refusedReserveCostUsd,
                 refusedBudgetLeftUsd,
+                refusedBudgetHeld,
+                budgetWaiting,
               })
               .where(eq(p.turnId, permit.turnId));
           const limited = await holdConversationCallLimitsIn(
@@ -1142,22 +1153,45 @@ export function createPostgresConversationCalls(
             // what an older image reads and its CHECK holds. What refused
             // it goes beside, for the thread's notice and the turn list.
             const short =
-              reserved.limitBy?.reason === "reserve" ? reserved.limitBy : null;
-            await refuse(
-              "budget",
-              reserved.limitBy?.reason === "zero"
-                ? "budget_zero"
-                : (reserved.by ?? "budget"),
-              reserved.alsoBy === "unknown_price_tokens",
-              short?.reserveCostUsd,
-              short?.leftUsd,
-            );
+              reserved.limitBy?.reason === "reserve" ||
+              reserved.limitBy?.reason === "held"
+                ? reserved.limitBy
+                : null;
+            const heldByOthers = short?.reason === "held";
+            const waits =
+              input.waitsForBudget === true &&
+              heldByOthers &&
+              reserved.alsoBy === undefined &&
+              // One that waits already keeps its seat.
+              (permit.waiting === true ||
+                (await budgetWaitHasSeatIn(tx, permit, now)));
+            // Kept from the first wait on, so that a turn whose time runs
+            // out while its call waits ends on it too; a wait's later asks
+            // write nothing more.
+            if (!waits || permit.waiting !== true) {
+              await refuse(
+                "budget",
+                reserved.limitBy?.reason === "zero"
+                  ? "budget_zero"
+                  : (reserved.by ?? "budget"),
+                reserved.alsoBy === "unknown_price_tokens",
+                short?.reserveCostUsd,
+                short?.leftUsd,
+                heldByOthers ? true : null,
+                waits ? true : null,
+              );
+            }
+            if (waits) return { outcome: "budget_held", turnId: permit.turnId };
             return {
               outcome: "refused",
               turnId: permit.turnId,
               rootKind: choice.rootKind,
               accountId: reserved.accountId,
               by: reserved.by ?? "budget",
+              ...(heldByOthers ? { held: true as const } : {}),
+              ...(reserved.amounts === undefined
+                ? {}
+                : { amounts: reserved.amounts }),
             };
           }
           if (reserved.outcome !== "reserved") {
@@ -1200,7 +1234,22 @@ export function createPostgresConversationCalls(
           // The call goes to its provider: the turn waits on it no longer.
           await tx
             .update(p)
-            .set({ calls: permit.calls + 1, waitedOnProvider: false })
+            .set({
+              calls: permit.calls + 1,
+              waitedOnProvider: false,
+              // Its wait for the budget is over: the turn did not end on it.
+              ...(permit.waiting === true
+                ? {
+                    budgetWaiting: null,
+                    refusal: null,
+                    refusedBy: null,
+                    unknownPriceToo: null,
+                    refusedReserveCostUsd: null,
+                    refusedBudgetLeftUsd: null,
+                    refusedBudgetHeld: null,
+                  }
+                : {}),
+            })
             .where(eq(p.turnId, permit.turnId));
           return { outcome: "ok", turnId: permit.turnId, ...row };
         },

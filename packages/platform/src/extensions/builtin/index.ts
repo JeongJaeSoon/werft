@@ -51,6 +51,7 @@ export {
 export { WERFT_WAIT_TOOL, waitPart } from "./parts/wait.ts";
 export {
   createWerftMcpServer,
+  USER_INTERACTION_MARK,
   WERFT_MCP_METHODS,
   type WerftMcpResponse,
   werftMcpToolNames,
