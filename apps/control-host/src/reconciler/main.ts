@@ -67,6 +67,7 @@ import { queueDatabaseUrl } from "../database-url.ts";
 import { withRoleDatabase } from "../job-database.ts";
 import { judgmentBufferDiskBytesFromEnv } from "../judgment-buffer-disk.ts";
 import { roleLogger } from "../role-logger.ts";
+import { cardTokenPurgeStep } from "../slack/card-token-purge.ts";
 import { installationConfigOf } from "../wiring/installation-config.ts";
 import { createAuditExportStep } from "./audit-export.ts";
 import {
@@ -281,6 +282,7 @@ export async function reconcilerPass(
     store: createPostgresConversationRuntimeTokenStore(db),
   });
   if (!dryRun) {
+    await cardTokenPurgeStep(db, logger);
     await withDeletionRecords(logger, environment, async (records) => {
       await runPendingDeletionRecords({ db, logger, records });
       await noteDatabaseInUse(db);

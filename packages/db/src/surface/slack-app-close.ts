@@ -10,6 +10,7 @@ import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { slackInstallations, slackOutbox, surfaceBindings } from "../schema.ts";
 import { endThreadWaitsOfAgent } from "../waits/index.ts";
+import { dropSlackCardToken } from "./slack-card-token.ts";
 import { forgetInstallationMembers } from "./slack-channel-members.ts";
 import { closeHeldOfFailedMirror } from "./slack-input-holds.ts";
 import { forgetInstallationPeople } from "./slack-people-kinds.ts";
@@ -57,6 +58,7 @@ export async function closeSlackApp(
     outbox: 0,
     buffered: 0,
   };
+  await dropSlackCardToken(tx, app);
   // Locked as revokeInstallation locks it, and in id order, so a reinstall
   // or an uninstall event of the same app waits rather than deadlocks.
   const installs =

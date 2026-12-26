@@ -1106,6 +1106,10 @@ export * from "./surface/shadow-day-results.ts";
 export * from "./surface/slack-app-approvals.ts";
 export * from "./surface/slack-app-close.ts";
 export * from "./surface/slack-apps.ts";
+export {
+  purgeSlackCardTokens,
+  slackCardToken,
+} from "./surface/slack-card-token.ts";
 export * from "./surface/slack-channel-members.ts";
 export * from "./surface/slack-channel-notices.ts";
 export * from "./surface/slack-config-tokens.ts";

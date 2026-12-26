@@ -9,6 +9,7 @@ import type {
 } from "@werft-ai/platform";
 import { settleSlackCards } from "./slack-card-settle.ts";
 import {
+  slackEndedRoutineProposalMessage,
   slackExpiredRoutineProposalMessage,
   slackRoutineDraftOf,
   slackStartedRoutineProposalMessage,
@@ -164,6 +165,27 @@ describe("a routine draft's card in the card settle pass", () => {
     ]);
     expect(JSON.stringify(started.blocks)).toContain("<@U0STARTER>");
     expect(hasStart(started.blocks)).toBe(false);
+  });
+
+  test("once its agent is deleted it says the routine ended, and names no one", async () => {
+    const calls = await settleWith({
+      state: "started",
+      sessionId: null,
+      starterSlackUserId: "U0STARTER",
+      agentDeleted: true,
+    });
+    const ended = slackEndedRoutineProposalMessage(drawn);
+    expect(calls).toEqual([
+      [
+        "updateMessage",
+        expect.objectContaining({ blocks: [...ended.blocks, ASKED_LINE] }),
+      ],
+      ["finish", "ended"],
+    ]);
+    const words = JSON.stringify(ended.blocks);
+    expect(words).toContain("에이전트가 삭제되어 끝났어요");
+    expect(words).not.toContain("U0STARTER");
+    expect(hasStart(ended.blocks)).toBe(false);
   });
 
   test.each([

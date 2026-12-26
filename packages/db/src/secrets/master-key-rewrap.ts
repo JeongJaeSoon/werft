@@ -10,6 +10,7 @@ import {
 import { asc, eq } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { secretValues } from "../schema.ts";
+import { sealedPurpose } from "./secret-values.ts";
 
 // Seals again under a new master key what the old one sealed in the
 // database, while nothing else that holds a key runs. The key version stays
@@ -117,7 +118,7 @@ export const secretValueRewrapSource: MasterKeyRewrapSource = {
       id: row.id,
       workspaceId: row.workspaceId,
       ownerRef: row.ownerRef,
-      purpose: row.purpose,
+      purpose: sealedPurpose(row.purpose),
       secretVersion: row.secretVersion,
       keyVersion: row.keyVersion,
     };

@@ -1136,10 +1136,8 @@ export function createPostgresAgentStore(
             updatedAt: DB_NOW,
           })
           .where(eq(agents.id, agent.id));
-        const routineIds = await later.end(tx, {
-          workspaceId: input.workspaceId,
-          agentId: agent.id,
-        });
+        const ended = { workspaceId: input.workspaceId, agentId: agent.id };
+        const routineIds = await later.end(tx, ended);
         // Before the identities, which would revoke their installs' bindings
         // without naming them for the receipt.
         const bindings = await tx
@@ -1163,7 +1161,7 @@ export function createPostgresAgentStore(
           agent.id,
           input.deletedBy,
         );
-        await destroyAgentSlackAppSecrets(tx, input.workspaceId, agent.id);
+        await destroyAgentSlackAppSecrets(tx, ended, routineIds);
         await dropWorkspaceMcpConnectionsOf(tx, input.workspaceId, {
           kind: "agent",
           agentId: agent.id as AgentId,

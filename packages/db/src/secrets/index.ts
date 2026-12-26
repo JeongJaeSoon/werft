@@ -8,11 +8,13 @@ export {
 export {
   createPostgresSecretStore,
   deleteSecretInTx,
+  deleteSecretsOf,
   describeSecret,
   describeSecrets,
   openSecretStamped,
   openSecretsOf,
   readSecretInTx,
+  renameSecretInTx,
   secretAuditRefusal,
   secretChangedAt,
   secretReceiptRow,

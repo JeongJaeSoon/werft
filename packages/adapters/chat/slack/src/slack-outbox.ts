@@ -195,6 +195,8 @@ export async function drainSlackOutbox(deps: {
   botToken:
     | ((workspaceId: string, slackAppId: string) => Promise<string | null>)
     | null;
+  /** For cards alone; see `settleSlackCards`. */
+  cardToken?: Parameters<typeof settleSlackCards>[0]["cardToken"];
   /** How a claimed row reaches the channel; see `createRowDelivery`. */
   delivery: RowDelivery;
   /** The line under a sent reply, to draw it again; see `RowDeliveryDeps`. */
@@ -850,6 +852,7 @@ export async function drainSlackOutbox(deps: {
         store: cards,
         slack: { updateMessage },
         botToken: botTokenOf,
+        ...(deps.cardToken === undefined ? {} : { cardToken: deps.cardToken }),
         logger: deps.logger,
         mayTell,
         ...(deps.foot === undefined ? {} : { foot: deps.foot }),

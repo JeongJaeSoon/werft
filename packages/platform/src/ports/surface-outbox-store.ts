@@ -956,6 +956,8 @@ export type SurfaceCardRendered =
   | "notPushed"
   | "done"
   | "started"
+  // A routine draft's card whose routine ended with its deleted agent.
+  | "ended"
   // A channel introduction's card: each task's state in its order, so the
   // card drawn when the second task started is not the one the first drew.
   | `items:${string}`
@@ -971,6 +973,8 @@ export type SurfaceCardProposal = {
   starterSlackUserId: string | null;
   /** The post its task works under, when that is not the card's thread. */
   startPostTs?: string | undefined;
+  /** The routine it turned on ended, its agent deleted. */
+  agentDeleted?: true;
 };
 
 /** One task a channel introduction's card offers, as its redraw reads it. */
