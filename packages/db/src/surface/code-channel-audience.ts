@@ -91,14 +91,15 @@ const giverOfLine = (row: SQL) => sql`(SELECT hl.giver_session_id
 // the code channel of a private origin. So is what a person's own session posts
 // in such a code channel, though it has no link: one attached to the origin
 // thread was told nothing of the code channel. A line of Werft's own names no
-// session and is held by none.
+// session and is held by none. Work that went back to its thread is no longer
+// held there; what is still said in the code channel is, whatever its state.
 const ruleOf = (row: SQL) => sql`FROM code_channels cc
-  WHERE cc.link_id IS NOT NULL AND cc.state <> 'returned'
+  WHERE cc.link_id IS NOT NULL
     AND ((cc.link_id = ${row}.session_link_id AND ${row}.session_id IS NOT NULL)
       OR cc.session_id = ${giverOfLine(row)}
       OR (${row}.kind = 'thread_post' AND cc.channel_id = ${row}.channel_id
         AND cc.installation_id = ${row}.installation_id))
-    AND (${row}.channel_id = cc.origin_channel_id
+    AND ((${row}.channel_id = cc.origin_channel_id AND cc.state <> 'returned')
       OR (${row}.channel_id = cc.channel_id AND ${originPrivateNow(cc)}))`;
 
 // Whether `row` edits a line of handed-on work that stands in Slack. Such an

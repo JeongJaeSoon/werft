@@ -1043,6 +1043,46 @@ describe("who may read it", () => {
     expect(await sent()).toEqual([`thread_post:${CODE}`]);
   });
 
+  test.each(["ended", "archived", "returned"])(
+    "and to one that is %s by the same rule",
+    async (state) => {
+      await kinds(PEOPLE);
+      await members(CODE, ["U1", "U2"]);
+      await members(ORIGIN, ["U1"]);
+      await moved({ originPrivate: true });
+      await run(
+        "UPDATE code_channels SET state = $1, ended_at = now(), archived_at = now()",
+        [state],
+      );
+      const id = await postTo(CODE, SLACK_CHANNEL_THREAD_TS);
+      expect(await store().audienceOfRow(id)).toMatchObject({
+        toOrigin: false,
+      });
+      expect(await sent()).toEqual([]);
+      await letGo();
+      await members(ORIGIN, ["U1", "U2"]);
+      expect(await sent()).toEqual([`thread_post:${CODE}`]);
+    },
+  );
+
+  test("work that went back to its thread is answered there whoever is in the code channel", async () => {
+    await kinds(PEOPLE);
+    await members(CODE, ["U1"]);
+    await members(ORIGIN, ["U1", "U2"]);
+    await moved({ originPrivate: true });
+    const link = String((await openLink())[0]?.id);
+    await run("UPDATE code_channels SET state = 'returned'", []);
+    const id = await queue({
+      kind: "reply",
+      key: `reply:${link}:1`,
+      link,
+      channel: ORIGIN,
+      thread: THREAD,
+    });
+    expect(await store().audienceOfRow(id)).toBeNull();
+    expect(await sent()).toEqual([`reply:${link}:1`]);
+  });
+
   test("and to that of a public one whoever is there", async () => {
     await moved();
     const id = await postTo(CODE, SLACK_CHANNEL_THREAD_TS);
