@@ -11,8 +11,10 @@ const POSTS_TOLD = 10;
  * What people's own sessions posted, as this agent, in the threads the
  * session answers in, since the turn before this one was handed out: only
  * what Slack took and nobody deleted there, never what waits for its
- * person's review or was held back. Null when none. The session did not
- * write them, so nothing else tells it. A redelivery reads the same.
+ * person's review or was held back, and not what went to the thread the work
+ * left for a code channel: people are there who may not be in the channel.
+ * Null when none. The session did not write them, so nothing else tells it. A
+ * redelivery reads the same.
  */
 export async function threadPostsLine(
   tx: Database,
@@ -41,7 +43,10 @@ export async function threadPostsLine(
               AND l.installation_id = o.installation_id
               AND l.channel_id = o.channel_id
               AND l.thread_id = o.thread_ts
-              AND NOT ${linkDetached()})
+              AND NOT ${linkDetached()}
+              AND NOT EXISTS (SELECT 1 FROM code_channels cc
+                WHERE cc.origin_link_id = l.id AND cc.opened_at
+                  < to_timestamp(o.slack_ts::double precision)))
           AND NOT EXISTS (SELECT 1 FROM deleted_sources d
             WHERE (d.workspace_id, d.team_id, d.channel_id, d.ts) =
               (o.workspace_id, i.team_id, o.channel_id, o.slack_ts))

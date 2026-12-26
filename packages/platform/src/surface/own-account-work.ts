@@ -75,7 +75,8 @@ export function createOwnAccountWork(deps: OwnAccountWorkDeps) {
         {
           place: {
             teamId: ask.teamId,
-            channelId: ask.channelId,
+            // Not the question's: work may move to a code channel in between.
+            channelId: ask.message.channel_id,
             ts: ask.message.ts,
           },
           writer: { kind: "slack_user", id: ask.requesterSlackUserId },

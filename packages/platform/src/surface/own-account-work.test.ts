@@ -121,6 +121,13 @@ describe("doing what a person chose of their own account", () => {
     ]);
   });
 
+  test("their post is of the channel it is in, wherever the question was asked", async () => {
+    const { opens } = await carry({ channelId: "C0CODE" });
+    const origin = JSON.stringify(opens[0]?.origin);
+    expect(origin).toContain("C0ROOM");
+    expect(origin).not.toContain("C0CODE");
+  });
+
   test("done once, a second call does nothing", async () => {
     const { did, work, ask } = await carry();
     await work(ask.id);

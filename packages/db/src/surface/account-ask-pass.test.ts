@@ -7,7 +7,10 @@ import {
   test,
 } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
-import type { McpAskChoice } from "@werft-ai/contracts";
+import {
+  type McpAskChoice,
+  SLACK_CHANNEL_THREAD_TS,
+} from "@werft-ai/contracts";
 import type { AccountAskDue, McpRefusedResult } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
@@ -374,6 +377,127 @@ describe("what a turn says it needs", () => {
     expect(await needs().inChannelThread(of.sessionId)).toBe(false);
     await run("DELETE FROM session_links");
     expect(await needs().inChannelThread(of.sessionId)).toBe(false);
+  });
+});
+
+// Work that moved to a code channel is asked about where its turn is answered.
+describe("work moved to a code channel", () => {
+  const CODE = "C0CODE";
+  beforeEach(async () => {
+    await run("DELETE FROM code_channels");
+  });
+
+  /** Moves the session's work there, `minutes` ago. */
+  async function move(of: Session, minutes: number) {
+    const linkId = crypto.randomUUID();
+    await run(
+      "UPDATE session_links SET closed_at = now() - make_interval(mins => $2), closed_reason = 'abandoned' WHERE id = $1",
+      [of.linkId, minutes],
+    );
+    await run(
+      `INSERT INTO session_links (id, workspace_id, owner_id, session_id, installation_id, surface_binding_id, surface_ref, channel_id, thread_id, opened_by_ts, agent_id, release_id)
+       SELECT $2::uuid, workspace_id, owner_id, session_id, installation_id, surface_binding_id, $2::uuid::text, $3, $4, opened_by_ts, agent_id, release_id
+       FROM session_links WHERE id = $1`,
+      [of.linkId, linkId, CODE, SLACK_CHANNEL_THREAD_TS],
+    );
+    await run(
+      `INSERT INTO code_channels (id, workspace_id, agent_id, session_id, installation_id, origin_link_id, origin_channel_id, origin_thread_ts, origin_private, requested_slack_user_id, locale, state, channel_id, conversation_id, link_id, opened_at)
+       VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, 'C0ROOM', $6, false, 'U0MINJI', 'ko', 'open', $7, gen_random_uuid(), $8, now() - make_interval(mins => $9))`,
+      [
+        WORKSPACE,
+        AGENT,
+        of.sessionId,
+        INSTALL,
+        of.linkId,
+        THREAD,
+        CODE,
+        linkId,
+        minutes,
+      ],
+    );
+    return linkId;
+  }
+  const askedIn = (of: Session, channel: string) =>
+    run(
+      "UPDATE turns SET slack_message = jsonb_set(slack_message, '{channel_id}', to_jsonb($2::text)) WHERE session_id = $1",
+      [of.sessionId, channel],
+    );
+  const IN_THREAD = { channelId: "C0ROOM", threadTs: THREAD };
+  const IN_CODE = { channelId: CODE, threadTs: SLACK_CHANNEL_THREAD_TS };
+
+  test.each([
+    ["in the thread it left, since", "C0ROOM", 10, IN_THREAD],
+    ["in the thread, before it moved", "C0ROOM", -10, IN_CODE],
+    ["in the code channel", CODE, 10, IN_CODE],
+  ] as const)(
+    "a turn asked %s, is asked about where it is answered",
+    async (_name, channel, minutes, place) => {
+      const of = await threadSession();
+      await askedIn(of, channel);
+      const linkId = await move(of, minutes);
+      expect(await needs().servers(of)).toEqual(["calendar", "linear"]);
+      expect(await needs().note({ ...of, server: "linear" })).toBe(true);
+      await answered({ ...of, linkId });
+      const due = await dueOne();
+      expect(due).toMatchObject({ ...place, sessionLinkId: linkId });
+      expect((await store().standing(due)).askable).toBe(true);
+    },
+  );
+
+  test("the line of a refused call goes to the same place", async () => {
+    const of = await threadSession();
+    await move(of, 10);
+    await tellMcpRefusal(db, {
+      sessionId: of.sessionId,
+      turn: 1,
+      result: {
+        server_id: "linear",
+        workspace_server_id: LINEAR,
+        tool: "create_issue",
+        reason: "tool_not_allowed",
+        blocked_by: "agent",
+      } as unknown as McpRefusedResult,
+    });
+    expect(
+      (await run("SELECT kind, channel_id, thread_ts FROM slack_outbox")).rows,
+    ).toEqual([{ kind: "notice", channel_id: "C0ROOM", thread_ts: THREAD }]);
+  });
+
+  test("one brought back to its thread is asked about once, by the link that is open", async () => {
+    const of = await threadSession();
+    await need(of);
+    const linkId = await move(of, 10);
+    const back = crypto.randomUUID();
+    await run(
+      "UPDATE session_links SET closed_at = now(), closed_reason = 'abandoned' WHERE id = $1",
+      [linkId],
+    );
+    await run(
+      `INSERT INTO session_links (id, workspace_id, owner_id, session_id, installation_id, surface_binding_id, surface_ref, channel_id, thread_id, opened_by_ts, agent_id, release_id)
+       SELECT $2::uuid, workspace_id, owner_id, session_id, installation_id, surface_binding_id, $2::uuid::text, channel_id, thread_id, opened_by_ts, agent_id, release_id
+       FROM session_links WHERE id = $1`,
+      [of.linkId, back],
+    );
+    await run("UPDATE code_channels SET state = 'returned'");
+    await answered({ ...of, linkId: back });
+    // Asked by now whether a reply of the link's is there or not.
+    await run("UPDATE turns SET ended_at = now() - interval '2 minutes'");
+    expect(await dueOne()).toMatchObject({
+      ...IN_THREAD,
+      sessionLinkId: back,
+    });
+  });
+
+  test("nobody is asked in a code channel that is over", async () => {
+    const of = await threadSession();
+    await askedIn(of, CODE);
+    const linkId = await move(of, 10);
+    await need(of);
+    await answered({ ...of, linkId });
+    const due = await dueOne();
+    expect((await store().standing(due)).askable).toBe(true);
+    await run("UPDATE code_channels SET state = 'ended', ended_at = now()");
+    expect((await store().standing(due)).askable).toBe(false);
   });
 });
 

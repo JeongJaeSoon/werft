@@ -1,4 +1,5 @@
 import {
+  isChannelThread,
   SLACK_NOTICE_MESSAGES,
   type SlackEphemeralBlockActionsPayload,
   slackOwnAccountText,
@@ -79,10 +80,14 @@ export function createMcpAskPress(
         press = { result: "unavailable" };
       }
       if (press.result === "chosen") {
+        const taken =
+          press.choice === "decline" && isChannelThread(input.threadTs)
+            ? "declinedInChannel"
+            : MCP_ASK_TAKEN[press.choice];
         await deps.closeCard(
           pressed,
           payload.response_url,
-          slackOwnAccountText(locale, MCP_ASK_TAKEN[press.choice], {
+          slackOwnAccountText(locale, taken, {
             name: mention(input.userId),
             server: escapeMrkdwn(press.serverName),
           }),

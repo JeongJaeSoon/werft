@@ -15,6 +15,7 @@ import {
   turnAskedByOutsider,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { originThreadAskedIn, takesFrom } from "./code-channel-links.ts";
 import { linkDetached } from "./detached-threads.ts";
 import {
   sessionSlackPlace,
@@ -28,16 +29,18 @@ const inChannelNow =
 
 /**
  * Who asked the turn with a post of their own in its session's channel
- * thread, and that thread; null when nobody can be asked about it there: a
- * turn a wait woke, a routine's, a key's, a guest's and one asked on the web.
+ * thread, or the one its work left for a code channel, and where the turn is
+ * answered; null when nobody can be asked about it there: a turn a wait woke,
+ * a routine's, a key's, a guest's and one asked on the web.
  */
 async function askedInThread(
   db: Database,
   turn: { sessionId: string; turn: number },
 ): Promise<AccountNeedOf | null> {
-  const [asked] = rowsOf<AccountNeedOf>(
+  const [found] = rowsOf<AccountNeedOf & { linkId: string }>(
     await db.execute(sql`
-      SELECT l.workspace_id AS "workspaceId", l.agent_id AS "agentId",
+      SELECT l.id AS "linkId", l.workspace_id AS "workspaceId",
+        l.agent_id AS "agentId",
         la.user_id AS "requesterUserId",
         la.external_user_id AS "requesterSlackUserId",
         i.team_id AS "teamId", l.channel_id AS "channelId",
@@ -45,7 +48,7 @@ async function askedInThread(
       FROM turns
       JOIN sessions ON sessions.id = turns.session_id
       JOIN session_links l ON l.session_id = turns.session_id
-        AND l.channel_id = turns.slack_message->>'channel_id'
+        AND ${takesFrom(sql`l.id`, sql`l.channel_id`, sql`turns.slack_message->>'channel_id'`)}
       JOIN slack_installations i ON i.id = l.installation_id
         AND i.team_id = turns.slack_message->>'team_id'
         AND i.status <> 'revoked'
@@ -62,7 +65,13 @@ async function askedInThread(
         AND ${inChannelNow()}
       LIMIT 1`),
   );
-  return asked ?? null;
+  if (found === undefined) return null;
+  const { linkId, ...asked } = found;
+  const origin = await originThreadAskedIn(db, linkId, {
+    sessionId: turn.sessionId,
+    sequence: turn.turn,
+  });
+  return { ...asked, ...origin };
 }
 
 /**

@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { SLACK_CHANNEL_THREAD_TS } from "@werft-ai/contracts";
 import type {
   AccountAskDue,
   AccountAskStanding,
@@ -164,6 +165,14 @@ describe("asking a turn's requester about their own account", () => {
     expect(JSON.stringify(cards[0]?.body.blocks)).toContain(
       "<@U0ASKED> 님의 Linear 계정을 쓰지 않기로 했어요",
     );
+  });
+
+  test("in a code channel they are told another channel is where to ask again", async () => {
+    const { cards } = await pass({
+      due: [need({ threadTs: SLACK_CHANNEL_THREAD_TS })],
+      now: { chosen: "decline" },
+    });
+    expect(cards[0]?.body.text).toContain("다른 채널에 새 글로 부탁하면");
   });
 
   test("one whose own session posted nothing is told so alone, with the way to the web", async () => {

@@ -1,4 +1,8 @@
-import { DEFAULT_USER_LOCALE, slackOwnAccountText } from "@werft-ai/contracts";
+import {
+  DEFAULT_USER_LOCALE,
+  isChannelThread,
+  slackOwnAccountText,
+} from "@werft-ai/contracts";
 import type {
   AccountAskDue,
   AccountAskPassStore,
@@ -132,7 +136,8 @@ export function createSlackAccountAskPass(deps: {
     }
     const locale = due.locale ?? DEFAULT_USER_LOCALE;
     if (now.chosen === "decline") {
-      const text = slackOwnAccountText(locale, "still", {
+      const still = isChannelThread(due.threadTs) ? "stillInChannel" : "still";
+      const text = slackOwnAccountText(locale, still, {
         name: mention(due.requesterSlackUserId),
         server: escapeMrkdwn(due.serverName),
       });

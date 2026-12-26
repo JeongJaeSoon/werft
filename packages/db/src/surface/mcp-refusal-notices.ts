@@ -18,6 +18,7 @@ import { turnAskedByOutsider } from "../sessions/index.ts";
 import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { noteAccountNeed } from "./account-needs.ts";
+import { originThreadAskedIn, takesFrom } from "./code-channel-links.ts";
 import { linkDetached } from "./detached-threads.ts";
 
 type RefusedCall = {
@@ -28,7 +29,8 @@ type RefusedCall = {
 
 /**
  * Where the person who asked the turn in Slack reads what is for them alone:
- * the thread they asked in, the session's own or the one it is attached to.
+ * the thread they are answered in, the session's own, the one its work left for
+ * a code channel, or the one it is attached to.
  * None for a turn nobody asked with a post of theirs, and a guest's.
  */
 async function askerPlace(db: Database, of: RefusedCall) {
@@ -74,13 +76,18 @@ async function askerPlace(db: Database, of: RefusedCall) {
       JOIN users u ON u.id = la.user_id
       WHERE turns.session_id = ${of.sessionId}::uuid
         AND turns.sequence = ${of.turn}
-        AND at.channel_id = turns.slack_message->>'channel_id'
+        AND ${takesFrom(sql`at.link_id`, sql`at.channel_id`, sql`turns.slack_message->>'channel_id'`)}
         AND turns.requester_kind = 'user'
         AND NOT coalesce(${turnAskedByOutsider}, false)
         AND NOT sessions.preview
       LIMIT 1`),
   );
-  return place ?? null;
+  if (place === undefined || place.linkId === null) return place ?? null;
+  const origin = await originThreadAskedIn(db, place.linkId, {
+    sessionId: of.sessionId,
+    sequence: of.turn,
+  });
+  return { ...place, ...origin };
 }
 
 /**

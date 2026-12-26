@@ -1,4 +1,8 @@
-import { DEFAULT_USER_LOCALE, slackNoticeText } from "@werft-ai/contracts";
+import {
+  DEFAULT_USER_LOCALE,
+  isChannelThread,
+  slackNoticeText,
+} from "@werft-ai/contracts";
 import {
   agentNameOf,
   createPostgresAccountAskPassStore,
@@ -56,10 +60,13 @@ export function wireOwnAccountWork(deps: {
     async readPost(ask) {
       const botToken = await token(ask);
       if (botToken === null) return null;
+      const { channel_id, thread_ts, ts } = ask.message;
       return readOwnReply(botApi, botToken, {
-        channelId: ask.channelId,
-        threadTs: ask.threadTs,
-        ts: ask.message.ts,
+        // Where the post is, which work that moved to a code channel left. In
+        // one, its own ts finds it, in a thread of the channel or not.
+        channelId: channel_id,
+        threadTs: !thread_ts || isChannelThread(thread_ts) ? ts : thread_ts,
+        ts,
         slackUserId: ask.requesterSlackUserId,
       });
     },

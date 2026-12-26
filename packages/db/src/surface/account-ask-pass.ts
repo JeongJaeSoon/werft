@@ -47,14 +47,24 @@ const place = sql`a.id, a.workspace_id AS "workspaceId",
   sa.id AS "slackAppId", i.id AS "installationId", i.team_id AS "teamId",
   a.slack_channel_id AS "channelId", a.slack_thread_ts AS "threadTs"`;
 
-// Question `a` with its turn, its session's link to the thread it is asked
-// in, that thread's install and its server.
+// Question `a` with its turn, the link its session answers in the thread it is
+// asked in by, that thread's install and its server. Work that moved to a code
+// channel answers in the thread it left by the channel's link, and one brought
+// back has two links to its thread: the open one is it.
 const fromAsks = sql`
   FROM mcp_account_asks a
   JOIN workspace_mcp_servers s ON s.id = a.server_id
   JOIN turns t ON t.session_id = a.session_id AND t.sequence = a.turn_sequence
-  JOIN session_links l ON l.session_id = a.session_id AND l.role = 'primary'
-    AND l.channel_id = a.slack_channel_id AND l.thread_id = a.slack_thread_ts
+  JOIN LATERAL (
+    SELECT sl.* FROM session_links sl
+    WHERE sl.session_id = a.session_id AND sl.role = 'primary'
+      AND ((sl.channel_id = a.slack_channel_id
+          AND sl.thread_id = a.slack_thread_ts)
+        OR EXISTS (SELECT 1 FROM code_channels cc
+          WHERE cc.link_id = sl.id AND cc.state = 'open'
+            AND cc.origin_channel_id = a.slack_channel_id
+            AND cc.origin_thread_ts = a.slack_thread_ts))
+    ORDER BY sl.closed_at IS NULL DESC, sl.closed_at DESC LIMIT 1) l ON true
   JOIN slack_installations i ON i.id = l.installation_id
     AND i.team_id = a.slack_team_id
   JOIN slack_apps sa ON sa.app_id = i.app_id`;
@@ -132,7 +142,11 @@ export function createPostgresAccountAskPassStore(
         await db.execute(sql`
           SELECT t.status NOT IN ('interrupted', 'cancelled')
             AND i.status <> 'revoked' AND NOT ${linkDetached()}
-            AND NOT ${askHidden} AS asks
+            AND NOT ${askHidden}
+            -- A code channel whose work ended or left is to be archived.
+            AND NOT EXISTS (SELECT 1 FROM code_channels cc
+              WHERE cc.installation_id = i.id AND cc.state <> 'open'
+                AND cc.channel_id = a.slack_channel_id) AS asks
           ${fromAsks} WHERE a.id = ${due.id}::uuid`),
       );
       const [server] = await db

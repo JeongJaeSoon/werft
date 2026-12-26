@@ -94,6 +94,7 @@ const TOOL_WAYS: Record<string, string> = {
   propose_task: "a look-around run alone has it",
   wait_for: "a wait of the session, seen by who sees the session",
   needs_own_account: "a turn answering in a channel alone has it",
+  move_to_code_channel: "a session answering in a channel alone has it",
   // Only what the call answers the session itself.
   search_docs: "reads",
   get_status: "reads",

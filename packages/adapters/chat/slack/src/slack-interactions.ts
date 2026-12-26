@@ -49,6 +49,7 @@ import {
 } from "@werft-ai/platform";
 import { createMcpAskPress, type McpAsks } from "./slack-account-ask-press.ts";
 import { slackAiLabelSuffix, withSlackAiLabel } from "./slack-ai-label.ts";
+import { createAlonePress } from "./slack-alone-press.ts";
 import { createAskMenuPress } from "./slack-ask-menu.ts";
 import {
   SLACK_CARD_SETTLE_TIMING,
@@ -67,11 +68,7 @@ import {
   slackCallerOf,
 } from "./slack-decision.ts";
 import { createDockerPress, type DockerBlocker } from "./slack-docker-block.ts";
-import {
-  createEmojiPickPress,
-  isEmojiPick,
-  type SlackEmojiPicker,
-} from "./slack-emoji-pick.ts";
+import type { SlackEmojiPicker } from "./slack-emoji-pick.ts";
 import {
   admitSecretLookup,
   type SlackEventsGate,
@@ -83,11 +80,7 @@ import {
   createHandoffPress,
   type HandoffViewer,
 } from "./slack-handoff-line.ts";
-import {
-  createHidePress,
-  createHideWithdrawPress,
-  type HideAskDeps,
-} from "./slack-hide-ask.ts";
+import type { HideAskDeps } from "./slack-hide-ask.ts";
 import { homeAtOf, type SlackHome } from "./slack-home.ts";
 import { createHomePress, type PressedCard } from "./slack-home-press.ts";
 import { SLACK_HOME_UNLINK_CALLBACK } from "./slack-home-view.ts";
@@ -98,11 +91,7 @@ import {
   sessionUrl,
   slackWerftNoticeEphemeral,
 } from "./slack-outbox-render.ts";
-import {
-  type Allowed,
-  createOwnerCardPresses,
-  isOwnerCardAction,
-} from "./slack-owner-card.ts";
+import { type Allowed, createOwnerCardPresses } from "./slack-owner-card.ts";
 import { cardGuard, type Pressed, type PressHost } from "./slack-press-host.ts";
 import {
   SLACK_PROMPT_MESSAGES,
@@ -330,9 +319,6 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
       createDockerPress({ ...pressHost, blocker: deps.docker }),
     ],
   ]);
-  const pressHide = createHidePress(pressHost, deps);
-  const pressHideWithdraw = createHideWithdrawPress(pressHost, deps);
-  const pressEmojiPick = createEmojiPickPress(pressHost, deps);
   const pressAskMenu = createAskMenuPress(pressHost, { ...deps, now });
   const { pressHome, submitUnlink } = createHomePress(
     {
@@ -738,7 +724,6 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     answerPress: deps.answerPress,
     channelLeft: (pressed) => channelLeftFor(pressed.agentId, pressed, pressed),
   });
-  const pressMcpAsk = createMcpAskPress(pressHost, { ...deps, closeCard });
   const owner = createOwnerCardPresses({
     ...pressHost,
     ...deps,
@@ -753,6 +738,11 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     buttonValue,
     // The session has no conversation in Slack: its text is outside it.
     cardGuard: (pressed) => cardGuard(pressed, null),
+  });
+  const pressAlone = createAlonePress(pressHost, {
+    ...deps,
+    ownerCard: owner.press,
+    accountAsk: createMcpAskPress(pressHost, { ...deps, closeCard }),
   });
 
   /**
@@ -1456,18 +1446,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
       );
       if (alone.success) {
         if (alone.data.api_app_id !== app.appId) return ok("app_mismatch");
-        const pressed = alone.data.actions[0]?.action_id ?? "";
-        const press =
-          pressed === SLACK_INTERACTION_ACTIONS.hideRequest
-            ? pressHide
-            : pressed === SLACK_INTERACTION_ACTIONS.hideWithdraw
-              ? pressHideWithdraw
-              : isEmojiPick(pressed)
-                ? pressEmojiPick
-                : isOwnerCardAction(pressed)
-                  ? owner.press
-                  : pressMcpAsk;
-        return press(agentId, target, alone.data);
+        return pressAlone(agentId, target, alone.data);
       }
       const home = slackHomeActionsPayloadSchema.safeParse(parsed.data);
       if (home.success) {

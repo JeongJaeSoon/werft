@@ -777,6 +777,21 @@ describe("the next turn of the thread's own session", () => {
     );
   });
 
+  test("is not handed what was posted to the thread its work left for a code channel", async () => {
+    const thread = await threads();
+    await sent("Before it moved.", ago(20));
+    await sent("Since it moved.", ago(5));
+    await client.query(
+      `INSERT INTO code_channels (id, workspace_id, agent_id, session_id, installation_id, origin_link_id, origin_channel_id, origin_thread_ts, origin_private, requested_slack_user_id, locale, state, channel_id, conversation_id, link_id, opened_at)
+       SELECT gen_random_uuid(), workspace_id, agent_id, session_id, installation_id, id, channel_id, thread_id, false, 'U0MINJI', 'ko', 'open', 'C0CODE', gen_random_uuid(), gen_random_uuid(), $2
+       FROM session_links WHERE session_id = $1`,
+      [thread, ago(10)],
+    );
+    const line = await told(thread);
+    expect(line).toContain("| Before it moved.");
+    expect(line).not.toContain("Since it moved.");
+  });
+
   test("is handed it once: the turn after reads nothing, and the same turn delivered again reads the same", async () => {
     const thread = await threads();
     await sent("The summary.");

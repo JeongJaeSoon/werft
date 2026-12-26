@@ -36,6 +36,11 @@ const KO = {
     "이 스레드에서는 {name} 님의 {server} 계정을 쓰지 않을게요. 마음이 바뀌면 채널에 새 글로 부탁해 주세요.",
   still:
     "이 스레드에서는 {name} 님의 {server} 계정을 쓰지 않기로 했어요. 채널에 새 글로 부탁하면 다시 물을게요.",
+  // The same two in a code channel, where a new message is the same work.
+  declinedInChannel:
+    "이 채널에서는 {name} 님의 {server} 계정을 쓰지 않을게요. 마음이 바뀌면 다른 채널에 새 글로 부탁해 주세요.",
+  stillInChannel:
+    "이 채널에서는 {name} 님의 {server} 계정을 쓰지 않기로 했어요. 다른 채널에 새 글로 부탁하면 다시 물을게요.",
   // An answer shown to its person before the thread sees it.
   holdQ: "이 답을 스레드에 올릴까요?",
   holdWhy: "민감해 보여서 먼저 보여 드려요.",
@@ -87,6 +92,10 @@ export const SLACK_OWN_ACCOUNT_MESSAGES: Readonly<
       "I won't use your {server} account in this thread. If you change your mind, ask in a new message in the channel.",
     still:
       "You chose not to use your {server} account in this thread. Ask in a new message in the channel and I'll ask you again.",
+    declinedInChannel:
+      "I won't use your {server} account in this channel. If you change your mind, ask in a new message in another channel.",
+    stillInChannel:
+      "You chose not to use your {server} account in this channel. Ask in a new message in another channel and I'll ask you again.",
     holdQ: "Post this answer to the thread?",
     holdWhy: "It looks sensitive, so you see it first.",
     holdGuest: "This channel has guests, so you see it first.",
@@ -133,6 +142,10 @@ export const SLACK_OWN_ACCOUNT_MESSAGES: Readonly<
       "このスレッドでは{name}さんの{server}アカウントを使いません。気が変わったら、チャンネルに新しいメッセージで依頼してください。",
     still:
       "このスレッドでは{name}さんの{server}アカウントを使わないことになっています。チャンネルに新しいメッセージで依頼していただければ、もう一度お尋ねします。",
+    declinedInChannel:
+      "このチャンネルでは{name}さんの{server}アカウントを使いません。気が変わったら、別のチャンネルに新しいメッセージで依頼してください。",
+    stillInChannel:
+      "このチャンネルでは{name}さんの{server}アカウントを使わないことになっています。別のチャンネルに新しいメッセージで依頼していただければ、もう一度お尋ねします。",
     holdQ: "この回答をスレッドに投稿しますか？",
     holdWhy: "機密に見えるため、先にお見せします。",
     holdGuest: "ゲストがいるチャンネルなので、先にお見せします。",
