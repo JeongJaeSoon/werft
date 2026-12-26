@@ -330,6 +330,7 @@ export const routineRuns = pgTable(
     index("routine_runs_session_idx")
       .on(table.sessionId)
       .where(sql`${table.sessionId} IS NOT NULL`),
+    index("routine_runs_ended_idx").on(table.endedAt),
     check(
       "routine_runs_state_check",
       sql`${table.state} IN (${sql.raw(sqlList(ROUTINE_RUN_STATE_VALUES))}) AND (${table.state} = 'open') = (${table.endedAt} IS NULL)`,

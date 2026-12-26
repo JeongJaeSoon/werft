@@ -26,7 +26,7 @@ import {
   withdrawUnpostedLookArounds,
 } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
-import { latestRuns } from "../routines/index.ts";
+import { UNREAD_TOLD_WITHIN } from "../routines/index.ts";
 import { sessionCleanedUp } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { startsOf } from "./conversation-proposals.ts";
@@ -40,9 +40,6 @@ const lookAroundUnreadKey = (runId: string) => `look_around_unread:${runId}`;
 
 /** How long a run's proposals wait to be told which places it read. */
 const JUDGED_WITHIN_SEC = 120;
-/** Past this, what a run could not read is no news any more. */
-const UNREAD_TOLD_WITHIN = "1 day";
-
 /** What a judged run has to tell its channel of its places; null for nothing. */
 function unreadNotice(
   locale: UserLocale,
@@ -207,13 +204,18 @@ export function createPostgresLookAroundPosts(
   const postUnread = async (limit: number) => {
     const untold = rowsOf<Untold>(
       await db.execute(sql`
+        -- Materialized: few runs have news, which the planner does not know.
+        WITH rr AS MATERIALIZED (
+          SELECT * FROM routine_runs
+          WHERE ended_at > now() - ${UNREAD_TOLD_WITHIN}::interval
+            AND place_reads @? '$[*].news')
         SELECT rr.id AS run_id, rr.place_reads, r.workspace_id, r.agent_id,
           r.installation_id, r.name AS routine_name, place.channel_id,
           place.members_only, sa.id AS app_id,
           ${noticeLocale(sql`a.active_release_id`, sql`NULL`)} AS fixed_locale,
           (SELECT u.locale FROM users u WHERE u.id = r.created_by_user_id)
             AS maker_locale
-        FROM routines r JOIN LATERAL ${latestRuns} rr ON true
+        FROM rr JOIN routines r ON r.id = rr.routine_id
         JOIN agents a ON a.id = r.agent_id
         JOIN slack_installations i ON i.id = r.installation_id
         JOIN slack_apps sa ON sa.app_id = i.app_id AND sa.agent_id = r.agent_id
@@ -223,8 +225,6 @@ export function createPostgresLookAroundPosts(
           FROM (SELECT ${watchedOtherChannels} AS others) watched) place
           ON place.channel_id IS NOT NULL
         WHERE r.kind = 'look_around' AND r.state <> 'deleted'
-          AND rr.place_reads @? '$[*].news'
-          AND rr.ended_at > now() - ${UNREAD_TOLD_WITHIN}::interval
           AND NOT EXISTS (SELECT 1 FROM slack_outbox o
             WHERE o.dedupe_key = 'look_around_unread:' || rr.id::text
               OR o.dedupe_key = 'look_around_post:' || rr.id::text

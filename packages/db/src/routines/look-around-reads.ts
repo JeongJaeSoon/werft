@@ -5,7 +5,7 @@ import type {
   LookAroundReadStore,
   RoutineDraftSource,
 } from "@werft-ai/platform";
-import { sql } from "drizzle-orm";
+import { type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
 
@@ -19,32 +19,35 @@ const TOOL_RECORDS_WAIT_SEC = 100;
 /** Past this, what a run could not read is no news any more. */
 const JUDGED_WITHIN = "1 hour";
 
-/**
- * The runs of the routine `r` that may still be judged or told of: those of
- * the last day, however many were started by hand, and its latest three
- * though they began before it.
- */
-export const latestRuns = sql`(
-  SELECT * FROM routine_runs latest WHERE latest.routine_id = r.id
-    AND latest.scheduled_at >= least(now() - interval '1 day', coalesce((
-      SELECT third.scheduled_at FROM routine_runs third
-      WHERE third.routine_id = r.id
-      ORDER BY third.scheduled_at DESC OFFSET 2 LIMIT 1), '-infinity')))`;
+/** Past this after a run ended, no post tells what it could not read. */
+export const UNREAD_TOLD_WITHIN = "1 day";
+
+/** The posts that say what the run of the id `run`, a text, could not read. */
+const unreadPostsOf = (run: SQL) => sql`(
+  SELECT o.status, o.error_code FROM slack_outbox o
+  WHERE o.dedupe_key = ANY(ARRAY['look_around_unread:' || ${run},
+      'look_around_post:' || ${run}] || ARRAY(
+        SELECT 'look_around_proposal:' || p.id::text FROM task_proposals p
+        WHERE p.routine_run_id = (${run})::uuid))
+    AND (starts_with(o.dedupe_key, 'look_around_unread:') OR o.body ? 'foot'))`;
 
 /**
  * Whether the next run may take a place that did not change since the ended
  * run `u` as looked at: `u` read every place, but for those it asked nothing
- * of and the channel was told so. One refused, failed or not known to be read
- * is looked at again until it is read. Not while `u` is still to be judged,
- * nor when it never was; one that ended before the routine's runs were judged
- * at all counts as it did then.
+ * of and a post that is up in the channel says so. One refused, failed or not
+ * known to be read is looked at again until it is read. Not while `u` is still
+ * to be judged, nor when it never was; one that ended before the routine's
+ * runs were judged at all counts as it did then.
  */
 export const leftNoPlaceToLookAt = sql`(CASE
   WHEN u.place_reads IS NOT NULL THEN NOT EXISTS (
     SELECT 1 FROM jsonb_array_elements(u.place_reads) AS place(kept)
     WHERE place.kept -> 'unread' IS DISTINCT FROM 'null'::jsonb
-      AND (place.kept ->> 'unread', place.kept ->> 'told')
-        IS DISTINCT FROM ('not_read', 'not_read'))
+      AND ((place.kept ->> 'unread', place.kept ->> 'told')
+          IS DISTINCT FROM ('not_read', 'not_read')
+        OR place.kept ? 'toldIn' AND NOT EXISTS (
+          SELECT 1 FROM ${unreadPostsOf(sql`(place.kept ->> 'toldIn')`)} post
+          WHERE post.status = 'sent')))
   ELSE u.ended_at <= now() - ${JUDGED_WITHIN}::interval AND NOT EXISTS (
     SELECT 1 FROM routine_runs judged
     WHERE judged.routine_id = u.routine_id AND judged.place_reads IS NOT NULL
@@ -66,7 +69,7 @@ export function createPostgresLookAroundReads(
         await db.execute(sql`
           SELECT rr.id AS run_id, rr.state = 'skipped' AS skipped, r.id,
             r.workspace_id, r.agent_id, r.sources
-          FROM routines r JOIN LATERAL ${latestRuns} rr ON true
+          FROM routine_runs rr JOIN routines r ON r.id = rr.routine_id
           WHERE r.kind = 'look_around' AND r.state <> 'deleted'
             AND rr.place_reads IS NULL
             AND (rr.state = 'ended' OR rr.reason = 'source_unreadable')
@@ -196,7 +199,39 @@ export function createPostgresLookAroundReads(
           WHERE rr.id = ${runId}::uuid
           ORDER BY earlier.scheduled_at DESC LIMIT 1`),
       );
-      return row?.place_reads ?? null;
+      if (row === undefined) return null;
+      const posted = [
+        ...new Set(
+          row.place_reads.flatMap(({ toldIn }) => (toldIn ? [toldIn] : [])),
+        ),
+      ];
+      if (posted.length === 0) return row.place_reads;
+      // Slack may have taken one it did not name (`missing_ts`), or that is
+      // `uncertain`: it is not said again, and no ground to skip a run.
+      const how = new Map(
+        rowsOf<{ id: string; told: "up" | "open" | null }>(
+          await db.execute(sql`
+            SELECT told.id::text AS id, CASE
+              WHEN bool_or(post.status = 'sent') THEN 'up'
+              WHEN bool_or(post.status IN ('pending', 'sending', 'uncertain')
+                  OR post.error_code = 'missing_ts')
+                OR count(post.status) = 0 AND told.ended_at
+                  > now() - ${UNREAD_TOLD_WITHIN}::interval THEN 'open'
+              END AS told
+            FROM routine_runs told
+            LEFT JOIN LATERAL ${unreadPostsOf(sql`told.id::text`)} post ON true
+            WHERE told.id = ANY(${`{${posted.join(",")}}`}::uuid[])
+            GROUP BY told.id`),
+        ).map(({ id, told }) => [id, told]),
+      );
+      return row.place_reads.map(({ toldIn, ...place }) => {
+        if (toldIn === undefined) return place;
+        const told = how.get(toldIn);
+        if (told === "up") return place;
+        return told === "open"
+          ? { ...place, toldIn }
+          : { ...place, told: null };
+      });
     },
 
     async toldOnCard(routine) {

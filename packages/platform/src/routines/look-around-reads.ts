@@ -161,13 +161,21 @@ const READABLE_TOLD_AFTER = 3;
  * can be read again is told only after more than two runs without it.
  */
 export function nextPlaceRead(
+  runId: string,
   place: Pick<LookAroundPlaceRead, "sourceId" | "kind" | "name">,
   unread: Judged,
-  before: Pick<LookAroundPlaceRead, "unreadRuns" | "notReadRuns" | "told">,
+  before: Pick<
+    LookAroundPlaceRead,
+    "unreadRuns" | "notReadRuns" | "told" | "toldIn"
+  >,
 ): LookAroundPlaceRead {
   const { unreadRuns, notReadRuns, told } = before;
+  const asBefore = {
+    told,
+    ...(before.toldIn !== undefined && { toldIn: before.toldIn }),
+  };
   if (unread === undefined) {
-    return { ...place, unreadRuns, notReadRuns, told };
+    return { ...place, unreadRuns, notReadRuns, ...asBefore };
   }
   if (unread === null) {
     return {
@@ -191,7 +199,8 @@ export function nextPlaceRead(
     ...(unread !== "untraced" && { unread }),
     unreadRuns: unreadRuns + 1,
     notReadRuns: silent,
-    told: tells ? reason : told,
-    ...(tells && { news: "unread" as const }),
+    ...(tells
+      ? { told: reason, toldIn: runId, news: "unread" as const }
+      : asBefore),
   };
 }

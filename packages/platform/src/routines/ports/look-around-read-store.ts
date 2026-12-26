@@ -23,6 +23,11 @@ export type LookAroundPlaceRead = {
   notReadRuns: number;
   /** The reason the channel, or the card it was started from, was last told. */
   told: LookAroundUnread | null;
+  /**
+   * The run whose post says so, while that post is not known to be up; it may
+   * still go up, or be up.
+   */
+  toldIn?: string;
   /** What this run has to tell the channel of it, `told` its reason. */
   news?: "unread" | "readable";
 };
@@ -67,7 +72,10 @@ export interface LookAroundReadStore {
    */
   unjudged(limit: number): Promise<UnjudgedLookAroundRun[]>;
   evidence(runId: string): Promise<LookAroundReadEvidence>;
-  /** The places as the routine's last judged run before this one left them. */
+  /**
+   * The places as the routine's last judged run before this one left them;
+   * what a post that did not go up was to say is not told.
+   */
   before(runId: string): Promise<LookAroundPlaceRead[] | null>;
   /** What the card a routine was started from said of its places. */
   toldOnCard(

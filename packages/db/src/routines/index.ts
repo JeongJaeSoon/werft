@@ -7,7 +7,7 @@ import { routines } from "./schema.ts";
 
 export { recordChannelFindings } from "./look-around-channels.ts";
 export { noteUnreadTarget } from "./look-around-marks.ts";
-export { latestRuns } from "./look-around-reads.ts";
+export { UNREAD_TOLD_WITHIN } from "./look-around-reads.ts";
 export {
   createPostgresRoutineProposalStarts,
   expireRoutineProposalOf,

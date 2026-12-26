@@ -233,13 +233,13 @@ describe("nextPlaceRead", () => {
   const PLACE = { sourceId: "s1", kind: "issues", name: "acme/app" } as const;
   /** What each run in turn tells the channel; `card`: what the draft said. */
   const told = (
-    runs: Parameters<typeof nextPlaceRead>[1][],
+    runs: Parameters<typeof nextPlaceRead>[2][],
     card: LookAroundUnread | null = null,
   ) => {
     let last: Pick<LookAroundPlaceRead, "unreadRuns" | "notReadRuns" | "told"> =
       { unreadRuns: 0, notReadRuns: 0, told: card };
     return runs.map((unread) => {
-      const next = nextPlaceRead(PLACE, unread, last);
+      const next = nextPlaceRead("run", PLACE, unread, last);
       last = next;
       return next.news ?? "-";
     });
@@ -297,7 +297,7 @@ describe("nextPlaceRead", () => {
       ["refused", undefined, "refused", "refused", undefined, null],
       "unread - - - - readable",
     ],
-  ] as [string, Parameters<typeof nextPlaceRead>[1][], string][])(
+  ] as [string, Parameters<typeof nextPlaceRead>[2][], string][])(
     "%s",
     (_, runs, expected) => {
       expect(told(runs).join(" ")).toBe(expected);
@@ -306,13 +306,28 @@ describe("nextPlaceRead", () => {
 
   test("a place that requests may have been for is on record with no reason", () => {
     const before = { unreadRuns: 0, notReadRuns: 1, told: null };
-    expect(nextPlaceRead(PLACE, "untraced", before)).toEqual({
+    expect(nextPlaceRead("run", PLACE, "untraced", before)).toEqual({
       ...PLACE,
       unreadRuns: 1,
       notReadRuns: 2,
       told: "not_read",
+      toldIn: "run",
       news: "unread",
     });
+  });
+
+  test("the run whose post says it stays named until the place is read, or another run tells of it", () => {
+    const before = {
+      unreadRuns: 2,
+      notReadRuns: 2,
+      told: "not_read",
+      toldIn: "earlier",
+    } as const;
+    expect(
+      (["not_read", undefined, null, "refused"] as const).map(
+        (unread) => nextPlaceRead("run", PLACE, unread, before).toldIn,
+      ),
+    ).toEqual(["earlier", "earlier", undefined, "run"]);
   });
 
   test("what the card said is not said again, and another reason is", () => {

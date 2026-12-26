@@ -8,6 +8,7 @@ import {
   type SurfaceOutboxBody,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import { createPostgresLookAroundReads } from "../routines/look-around-reads.ts";
@@ -20,6 +21,7 @@ import {
   routineInput,
   routineWorld,
 } from "../testing/routines.ts";
+import { cancelPostsOf } from "./channel-stop.ts";
 import {
   createPostgresLookAroundPosts,
   lookAroundPostKey,
@@ -332,6 +334,139 @@ describe("which places a look-around run read, and what its channel is told", ()
       ]);
       return runId;
     };
+    /** How the posts not sent yet went. */
+    const ended = (status: string, code: string | null = null) =>
+      client.query(
+        `UPDATE slack_outbox SET status = $1, error_code = $2,
+           slack_ts = CASE $1 WHEN 'sent' THEN '100.000' || (100 + seq) END
+         WHERE status = 'pending'`,
+        [status, code],
+      );
+    const next = async (routineId: string) => {
+      const runId = await marked(routineId);
+      await judge();
+      await post();
+      return runId;
+    };
+
+    describe.each([
+      ["a post of its own", 0],
+      ["the last line of a card", 1],
+      ["the last line of the post over several", 2],
+    ])("told in %s", (_, proposals) => {
+      /** Two runs that asked nothing of the place, the second telling it. */
+      const told = async () => {
+        const { id } = await lookAround();
+        await next(id);
+        const second = await marked(id);
+        for (let n = 0; n < proposals; n += 1) await proposal(second);
+        await judge();
+        await post();
+        expect(await said()).toHaveLength(1);
+        expect(await opens(id)).toBe(true);
+        return id;
+      };
+
+      test.each([
+        ["failed", () => ended("failed", "slack_unavailable")],
+        ["voided", () => ended("voided_by_delete")],
+        [
+          "cancelled by a stop",
+          () =>
+            cancelPostsOf(db, sql`workspace_id = ${world.workspaceId}::uuid`),
+        ],
+      ])(
+        "one that %s opens the next run and is told again, until one is up",
+        async (_, ends) => {
+          const id = await told();
+          for (const posts of [2, 3]) {
+            await ends();
+            await post();
+            expect(await said()).toHaveLength(posts - 1);
+            expect(await opens(id)).toBe(true);
+            const again = await next(id);
+            const lines = await said();
+            expect(lines).toHaveLength(posts);
+            expect(lines.at(-1)?.dedupe_key).toBe(
+              `look_around_unread:${again}`,
+            );
+            expect(await opens(id)).toBe(true);
+          }
+          await ended("sent");
+          expect(await opens(id)).toBe(false);
+          await next(id);
+          expect(await said()).toHaveLength(3);
+          expect(await opens(id)).toBe(false);
+        },
+      );
+
+      test.each([
+        ["not sent yet", "pending", null],
+        ["that may be up", "uncertain", null],
+        ["Slack took without naming it", "failed", "missing_ts"],
+      ])(
+        "one %s opens the next run, and is told no more",
+        async (_, status, code) => {
+          const id = await told();
+          await ended(status, code);
+          for (let n = 0; n < 2; n += 1) {
+            await next(id);
+            expect(await said()).toHaveLength(1);
+            expect(await opens(id)).toBe(true);
+          }
+          // As it is known in the end.
+          await client.query(
+            `UPDATE slack_outbox SET status = 'sent', error_code = NULL,
+                 slack_ts = '100.000200'`,
+          );
+          expect(await opens(id)).toBe(false);
+        },
+      );
+
+      test("one that failed only after the next run was judged is told again by the one after", async () => {
+        const id = await told();
+        await next(id);
+        await ended("failed", "slack_unavailable");
+        await next(id);
+        expect(await said()).toHaveLength(2);
+      });
+    });
+
+    test("a card that is up without the line does not stand for the post that did not go up", async () => {
+      const { id } = await lookAround();
+      await next(id);
+      await proposal(await marked(id));
+      // Posted once its wait for the run to be judged was over.
+      const wait = "UPDATE routine_runs SET ended_at = now() - $1::interval";
+      await client.query(wait, ["3 minutes"]);
+      await post();
+      await ended("sent");
+      await judge();
+      await post();
+      expect(await said()).toHaveLength(2);
+      await ended("failed", "slack_unavailable");
+      expect(await opens(id)).toBe(true);
+      await next(id);
+      expect(await said()).toHaveLength(3);
+    });
+
+    test("one with nowhere to go up is told again once it is too old to, and then in one post", async () => {
+      const { id } = await lookAround();
+      const late: string[] = [];
+      for (let n = 0; n < 4; n += 1) {
+        late.push(await marked(id));
+        await judge();
+        expect(await opens(id)).toBe(true);
+      }
+      await client.query(
+        "UPDATE routine_runs SET ended_at = now() - interval '25 hours' WHERE id = ANY($1::uuid[])",
+        [late],
+      );
+      const last = await next(id);
+      expect((await said()).map(({ dedupe_key }) => dedupe_key)).toEqual([
+        `look_around_unread:${last}`,
+      ]);
+    });
 
     test("after a run that asked nothing of a place it does until the channel is told so, once, on the second; after one that read it, it does not", async () => {
       const { id } = await lookAround();
@@ -342,6 +477,7 @@ describe("which places a look-around run read, and what its channel is told", ()
         expect(await opens(id)).toBe(true);
         await judge();
         await post();
+        await ended("sent");
         expect(await readsOf(runId)).toEqual(["not_read"]);
         seen.push([await opens(id), (await said()).length]);
       }
@@ -389,6 +525,8 @@ describe("which places a look-around run read, and what its channel is told", ()
         await marked(alone.id);
         await judge();
       }
+      await post();
+      await ended("sent");
       expect(await opens(alone.id)).toBe(false);
       expect(await opens(mixed.id)).toBe(true);
 

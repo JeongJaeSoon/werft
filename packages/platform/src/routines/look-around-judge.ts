@@ -74,6 +74,7 @@ export function lookAroundJudge(deps: {
       runId,
       judged.map(({ source, repo, server, unread }) =>
         nextPlaceRead(
+          runId,
           {
             sourceId: source.id,
             kind: source.kind,
