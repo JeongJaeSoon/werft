@@ -28,7 +28,10 @@ type PauserDeps = Parameters<typeof slackRoutinePauser>[0];
  * through the button's own rule, as if they had pressed it where they wrote.
  */
 export function wireScheduledWorkTool(
-  deps: Pick<ToolDeps, "store" | "door" | "sharingOf" | "outsidersIn"> &
+  deps: Pick<
+    ToolDeps,
+    "store" | "door" | "sharingOf" | "outsidersIn" | "timeZoneOf"
+  > &
     PauserDeps & {
       appStore: Pick<SurfaceAppLookup, "findForAgent">;
     },
@@ -131,6 +134,16 @@ export function wireScheduledWorkTool(
     door: deps.door,
     sharingOf: deps.sharingOf,
     outsidersIn: deps.outsidersIn,
+    timeZoneOf: deps.timeZoneOf,
+    channelName: async ({ workspaceId, agentId, requester }, channelId) => {
+      const channel = await deps.startChannels.named({
+        workspaceId,
+        agentId,
+        channelId,
+        viewerUserId: requester.kind === "user" ? requester.id : null,
+      });
+      return channel?.name ?? null;
+    },
     askerOf,
     workOf: async ({ workspaceId, agentId }) => [
       ...(await stored.routines(workspaceId, agentId)),

@@ -31,7 +31,7 @@ const DM: ConversationToolTurn["place"] = { kind: "dm", personUserId: ASKER };
 const routine = (
   name: string,
   channelId: string,
-  more: { public?: boolean; paused?: boolean } = {},
+  more: { public?: boolean; paused?: boolean; timeZone?: string } = {},
 ): ScheduledWork => ({
   kind: "routine",
   id: id(),
@@ -40,7 +40,7 @@ const routine = (
   public: more.public ?? false,
   madeBy: "Dana",
   schedule: { kind: "daily", time: "09:00" },
-  timeZone: "UTC",
+  timeZone: more.timeZone ?? "UTC",
   nextRunAt: more.paused ? null : new Date("2026-12-27T09:00:00.000Z"),
   paused: more.paused ?? false,
 });
@@ -68,6 +68,7 @@ function rig(
     outsiders?: "absent" | "present" | "unknown";
     inChannel?: boolean;
     marked?: boolean;
+    zone?: string | null;
   } = {},
 ) {
   const seen = { stopped: [] as string[], said: [] as [string, string][] };
@@ -95,6 +96,11 @@ function rig(
       options.sharing === undefined ? "internal" : options.sharing,
     outsidersIn: async () => (options.outsiders ?? "absent") as never,
     workOf: async () => work,
+    channelName: async (_turn, channelId) =>
+      channelId === HERE ? "deploys" : null,
+    timeZoneOf: async () =>
+      options.zone === undefined ? "Asia/Seoul" : options.zone,
+    now: () => new Date("2026-12-26T00:00:00.000Z"),
     askerOf: async () => ({
       standing: options.standing ?? "confirmed",
       shown: async () => new Set(options.shown ?? []),
@@ -121,6 +127,7 @@ function rig(
     if (answer.outcome !== "listed") throw new Error(answer.outcome);
     return JSON.parse(answer.text) as {
       covers: string;
+      time_zone: string;
       work: Record<string, unknown>[];
     };
   };
@@ -137,29 +144,74 @@ const names = ({ work }: { work: Record<string, unknown>[] }) =>
 describe("what is told", () => {
   test("a routine and a look back are told with their name, time, channel and maker", async () => {
     const back = lookBack("See how the release went");
-    const { covers, work } = await rig([here, back]).list();
+    const { covers, time_zone, work } = await rig([here, back]).list();
     expect(covers).toBe("public_channels");
+    expect(time_zone).toBe("Asia/Seoul");
     expect(work).toEqual([
       {
         id: here.id,
-        channel: `<#${HERE}>`,
+        channel: "#deploys",
         asked_by: "Dana",
         kind: "routine",
         name: "Here",
         schedule: { kind: "daily", time: "09:00" },
         time_zone: "UTC",
-        next_run_at: "2026-12-27T09:00:00.000Z",
+        next_run_at: "2026-12-27 09:00",
         stopped: false,
       },
       {
         id: back.id,
-        channel: `<#${HERE}>`,
+        channel: "#deploys",
         asked_by: "Dana",
         kind: "look_back_once",
         name: "See how the release went",
-        due_at: "2026-12-27T10:00:00.000Z",
+        due_at: "2026-12-27 19:00",
         asked_by_this_person: true,
       },
+    ]);
+  });
+
+  test("a channel is told by its name, and one with no name to tell by none, never by its id", async () => {
+    const answer = await rig([here, open]).call({ action: "list" });
+    if (answer.outcome !== "listed") throw new Error(answer.outcome);
+    expect(answer.text).not.toContain(HERE);
+    expect(answer.text).not.toContain("C0OPEN");
+    expect(
+      JSON.parse(answer.text).work.map(
+        (one: { channel: unknown }) => one.channel,
+      ),
+    ).toEqual(["#deploys", null]);
+  });
+
+  test.each([
+    // The asker's, whose clock Tokyo's reads the same as all year round.
+    ["Asia/Seoul", "Asia/Seoul", [undefined, undefined, "Europe/London"]],
+    // London's clock is UTC's in winter alone.
+    ["UTC", "UTC", ["Asia/Seoul", "Asia/Tokyo", "Europe/London"]],
+    // Not known: the first routine's.
+    [null, "Asia/Seoul", [undefined, undefined, "Europe/London"]],
+    ["Not/A_Zone", "Asia/Seoul", [undefined, undefined, "Europe/London"]],
+  ])(
+    "with the asker in %s, a list names %s, and an item its own only where its clock differs",
+    async (zone, listed, own) => {
+      const told = await rig(
+        ["Asia/Seoul", "Asia/Tokyo", "Europe/London"].map((timeZone) =>
+          routine(timeZone, HERE, { timeZone }),
+        ),
+        { zone },
+      ).list();
+      expect(told.time_zone).toBe(listed);
+      expect(told.work.map(({ time_zone }) => time_zone as never)).toEqual(
+        own as never,
+      );
+    },
+  );
+
+  test("with no zone known and no routine, times are told in UTC", async () => {
+    const told = await rig([lookBack("Later")], { zone: null }).list();
+    expect([told.time_zone, told.work[0]?.due_at]).toEqual([
+      "UTC",
+      "2026-12-27 10:00",
     ]);
   });
 

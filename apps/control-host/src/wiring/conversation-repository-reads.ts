@@ -85,7 +85,7 @@ export function slackTimeZoneOf(deps: {
         ? null
         : await deps.slack.timeZoneOf(token, slackUserId);
     } catch (error) {
-      deps.logger.warn("Slack time zone not read for a routine", {
+      deps.logger.warn("Slack time zone not read", {
         turn_id: turnId,
         error: error instanceof Error ? error.name : "error",
       });
@@ -153,6 +153,7 @@ export function wireConversationReads(
   const workspaceMcp = createPostgresAgentWorkspaceMcpStore(deps.db);
   const sharingOf = turnChannelSharingNow({ store, sharing: deps.sharing });
   const budgets = createPostgresAgentBudgetStore(deps.db);
+  const timeZoneOf = slackTimeZoneOf(deps);
   return {
     followUpTool: createFollowUpTool({
       store,
@@ -175,6 +176,7 @@ export function wireConversationReads(
       agents: deps.identities,
       links: createPostgresLinkedAccountStore(deps.db),
       sharingOf,
+      timeZoneOf,
       outsidersIn: deps.channels?.outsidersIn,
     }),
     topicSessionChecks: createTopicSessionChecks({
@@ -205,7 +207,7 @@ export function wireConversationReads(
       repositories: repositories.reads,
       repositoriesOf: agentRepositoriesOn(deps.db, deps.catalog),
       serversOnOf: agentServersOn(workspaceMcp),
-      timeZoneOf: slackTimeZoneOf(deps),
+      timeZoneOf,
       sharingOf,
     }),
     handoffTools: wireConversationHandoffs({
