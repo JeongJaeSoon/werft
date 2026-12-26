@@ -120,7 +120,7 @@ export const secretsKo = {
   "secrets.delete.closesSome":
     "이 값으로 열린 {address}도 닫힙니다. 다른 설정으로도 열려 있어 닫히지 않는 에이전트: {agents}",
   "secrets.delete.closesNew":
-    "이 값으로 열린 {address}도 닫힙니다. 지금 있는 에이전트에게는 모두 다른 설정으로도 열려 있어 닫히지 않습니다.",
+    "이 값으로 열린 {address} 주소는 나중에 만드는 에이전트에게만 닫힙니다. 지금 있는 에이전트에게는 다른 설정으로도 열려 있어 그대로입니다.",
   "secrets.delete.same": "{address} 주소가 열려 있는지는 달라지지 않습니다.",
   "secrets.delete.done": "{name} 비밀 값을 삭제했습니다.",
   "secrets.attached": "붙는 비밀 값: {names}",
@@ -285,7 +285,7 @@ export const secretsEn: Record<keyof typeof secretsKo, string> = {
   "secrets.delete.closesSome":
     "{address}, opened by this value, closes too. It stays open for agents that other settings also open it for: {agents}",
   "secrets.delete.closesNew":
-    "{address}, opened by this value, closes too. It stays open for every agent there is now, since other settings also open it for them.",
+    "{address}, opened by this value, closes only for agents made later. It stays open for every agent there is now, since other settings also open it for them.",
   "secrets.delete.same": "Whether {address} is open does not change.",
   "secrets.delete.done": "Deleted {name}.",
   "secrets.attached": "Secret attached: {names}",
@@ -452,7 +452,7 @@ export const secretsJa: Record<keyof typeof secretsKo, string> = {
   "secrets.delete.closesSome":
     "この値で開いた {address} も閉じます。別の設定でも開いているため、閉じないエージェント: {agents}",
   "secrets.delete.closesNew":
-    "この値で開いた {address} も閉じます。今あるエージェントには、すべて別の設定でも開いているため閉じません。",
+    "この値で開いた {address} は、後で作るエージェントにだけ閉じます。今あるエージェントには別の設定でも開いているため、そのままです。",
   "secrets.delete.same": "{address} が開いているかどうかは変わりません。",
   "secrets.delete.done": "{name} を削除しました。",
   "secrets.attached": "付くシークレット: {names}",

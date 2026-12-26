@@ -331,7 +331,7 @@ describe("[보안] the workspace's secrets", () => {
     expect(await said("NEW_KEY")).toEqual([
       every,
       none,
-      "이 값으로 열린 api.example.com도 닫힙니다. 지금 있는 에이전트에게는 모두 다른 설정으로도 열려 있어 닫히지 않습니다.",
+      "이 값으로 열린 api.example.com 주소는 나중에 만드는 에이전트에게만 닫힙니다. 지금 있는 에이전트에게는 다른 설정으로도 열려 있어 그대로입니다.",
     ]);
     expect(await said("SAME_KEY")).toEqual([
       every,
