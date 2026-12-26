@@ -682,9 +682,15 @@ integration("who may sign in with a password", () => {
         ),
       ),
     ).toBe(0);
+  });
 
-    // The emergency admin still signs in with a password, so another
-    // admin's link for them is issued and taken while passwords are closed.
+  test("while passwords are closed an admin issues no reset link and none issued before is taken, whoever it is for", async () => {
+    const owner = await person("admin");
+    const targets = [
+      first,
+      (await person("admin")).id,
+      (await person("member")).id,
+    ];
     // Nobody resets the primary owner, so the issuer holds that name here.
     const namePrimaryOwner = (userId: string) =>
       db
@@ -692,42 +698,96 @@ integration("who may sign in with a password", () => {
         .set({ primaryOwnerUserId: userId })
         .where(eq(workspaces.id, workspaceId));
     await namePrimaryOwner(owner.id);
-    const forAdmin = newHash();
-    const issuing = randomUUID();
-    expect(
-      (
-        await issuePasswordReset(db, {
-          id: randomUUID(),
-          workspaceId,
-          userId: first,
-          issuedBy: owner.id,
-          issuerPasswordHash: HASH,
-          tokenHash: forAdmin,
-          ttlMs: 60_000,
-          receiptId: randomUUID(),
-          requestId: issuing,
-        })
-      ).outcome,
-    ).toBe("issued");
-    expect(await requestOf("issue_password_reset")).toBe(issuing);
-    const resetting = randomUUID();
-    expect(
-      await consumePasswordReset(db, {
-        tokenHash: forAdmin,
+    const issue = (userId: string, tokenHash: Uint8Array, requestId: string) =>
+      issuePasswordReset(db, {
+        id: randomUUID(),
+        workspaceId,
+        userId,
+        issuedBy: owner.id,
+        issuerPasswordHash: HASH,
+        tokenHash,
+        ttlMs: 60_000,
+        receiptId: randomUUID(),
+        requestId,
+      });
+    const use = (tokenHash: Uint8Array, requestId: string) =>
+      consumePasswordReset(db, {
+        tokenHash,
         passwordHash: "argon2id$changed",
         receiptId: randomUUID(),
-        requestId: resetting,
-      }),
-    ).not.toBeNull();
-    // The link is spent before sign-in, yet by a request, which it names.
-    expect(await requestOf("reset_password")).toBe(resetting);
-    expect(
-      await db.$count(
+        requestId,
+      });
+    const changed = (userId: string) =>
+      db.$count(
         users,
-        and(eq(users.id, first), eq(users.passwordHash, "argon2id$changed")),
-      ),
-    ).toBe(1);
+        and(eq(users.id, userId), eq(users.passwordHash, "argon2id$changed")),
+      );
+    const early: { userId: string; tokenHash: Uint8Array }[] = [];
+    for (const userId of targets) {
+      const tokenHash = newHash();
+      const issuing = randomUUID();
+      expect((await issue(userId, tokenHash, issuing)).outcome).toBe("issued");
+      expect(await requestOf("issue_password_reset")).toBe(issuing);
+      early.push({ userId, tokenHash });
+    }
+
+    await closed(first);
+    for (const { userId, tokenHash } of early) {
+      expect(await issue(userId, newHash(), randomUUID())).toEqual({
+        outcome: "password_closed",
+      });
+      expect(await use(tokenHash, randomUUID())).toBeNull();
+      expect(await changed(userId)).toBe(0);
+    }
+
+    // Open again, both work as before.
+    await db.update(loginSettings).set({ passwordLogin: "on" });
+    for (const { userId, tokenHash } of early) {
+      const resetting = randomUUID();
+      expect(await use(tokenHash, resetting)).not.toBeNull();
+      // The link is spent before sign-in, yet by a request, which it names.
+      expect(await requestOf("reset_password")).toBe(resetting);
+      expect(await changed(userId)).toBe(1);
+    }
     await namePrimaryOwner(first);
+  });
+
+  test("a link being issued or taken as passwords close is refused", async () => {
+    const owner = await person("admin");
+    const admin = await person("admin");
+    const issue = (tokenHash: Uint8Array) =>
+      issuePasswordReset(db, {
+        id: randomUUID(),
+        workspaceId,
+        userId: admin.id,
+        issuedBy: owner.id,
+        issuerPasswordHash: HASH,
+        tokenHash,
+        ttlMs: 60_000,
+        receiptId: randomUUID(),
+        requestId: randomUUID(),
+      });
+    const early = newHash();
+    expect((await issue(early)).outcome).toBe("issued");
+    const close =
+      "UPDATE login_settings SET password_login = 'emergency_only', emergency_admin_user_id = $1";
+    expect(
+      await afterSettingsChange(() => issue(newHash()), close, [admin.id]),
+    ).toEqual({ outcome: "password_closed" });
+    await db.update(loginSettings).set({ passwordLogin: "on" });
+    expect(
+      await afterSettingsChange(
+        () =>
+          consumePasswordReset(db, {
+            tokenHash: early,
+            passwordHash: "argon2id$changed",
+            receiptId: randomUUID(),
+            requestId: randomUUID(),
+          }),
+        close,
+        [admin.id],
+      ),
+    ).toBeNull();
   });
 
   test("the emergency admin is not turned off, demoted, or left without a password until another is named", async () => {

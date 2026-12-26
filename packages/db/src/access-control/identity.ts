@@ -440,16 +440,18 @@ export async function issuePasswordReset(
     ) {
       return { outcome: "not_found" };
     }
+    if (verdict === "primary_owner") {
+      await recordPrimaryOwnerReset(tx, input);
+    }
+    // Whoever it is for: the operator's command alone resets a password then.
+    if (settings.passwordLogin !== "on") {
+      return { outcome: "password_closed" };
+    }
     if (verdict === "target") {
       return { outcome: "admin_elsewhere" };
     }
     if (verdict === "primary_owner") {
-      await recordPrimaryOwnerReset(tx, input);
       return { outcome: "primary_owner" };
-    }
-    // A password nobody may sign in with is not handed out.
-    if (!passwordOpenTo(settings, input.userId)) {
-      return { outcome: "password_closed" };
     }
     await tx
       .update(passwordResets)
@@ -608,7 +610,7 @@ export async function consumePasswordReset(
       tx,
       byOperator ? "update" : "share",
     );
-    if (!byOperator && !passwordOpenTo(settings, candidate.userId)) {
+    if (!byOperator && settings.passwordLogin !== "on") {
       return null;
     }
     // Disabled after the link was issued: the link dies with the account.

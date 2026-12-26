@@ -132,7 +132,7 @@ docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/login-recovery.ts
 docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/login-recovery.ts enable-password
 ```
 
-3. 비밀번호를 아는 어드민이 없으면 활성 어드민에게 60분짜리 1회 재설정 token을 발급한다(가장 오래된 활성 멤버십이 어드민인 계정 대상, token은 로그·티켓에 남기지 않음).
+3. 비밀번호를 아는 어드민이 없으면 활성 어드민에게 60분짜리 1회 재설정 token을 발급한다(가장 오래된 활성 멤버십이 어드민인 계정 대상, token은 로그·티켓에 남기지 않음). 비밀번호를 잊은 비상 어드민도 이 명령으로 되살린다. 비밀번호 로그인을 닫은 동안에는 이 명령으로만 비밀번호를 재설정한다.
 
 ```bash
 docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/login-recovery.ts reset-password --email owner@example.com

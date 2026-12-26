@@ -176,7 +176,7 @@ If the primary owner closing it is not yet linked to an enabled provider, connec
 | Non-emergency user password sign-in | `401` even with the right password |
 | Sign-in screen | Provider buttons first; password form opens via **Emergency admin sign-in** |
 | Accepting an invite | Provider buttons only; password accept returns `403` (`password_login_closed`) |
-| Password reset link API for non-emergency users | Issuing returns `409` (`password_login_closed`); using an existing link returns `401` |
+| Password reset link API | Issuing returns `409` (`password_login_closed`) whoever it is for; using a link an admin issued before returns `401`. Reset only with the [server command](/run-server/self-hosting/recover#2-로그인-복구-sso-장애) |
 | Disabling the last enabled provider | `409` (`last_provider`; reopen password sign-in first) |
 
 ## Verify [#확인]

@@ -132,7 +132,7 @@ docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/login-recovery.ts
 docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/login-recovery.ts enable-password
 ```
 
-3. If no admin has a password, issue a 60-minute single-use reset token to an active admin (whose oldest active membership is admin; never paste the token into logs or tickets).
+3. If no admin has a password, issue a 60-minute single-use reset token to an active admin (whose oldest active membership is admin; never paste the token into logs or tickets). This command also brings back an emergency admin who forgot their password. While password sign-in is closed, passwords are reset only with this command.
 
 ```bash
 docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/login-recovery.ts reset-password --email owner@example.com

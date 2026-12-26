@@ -1349,7 +1349,7 @@ export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
       case "password_closed":
         throw new SessionServiceError(
           "REVISION_CONFLICT",
-          "Password sign-in is closed to this member",
+          "While password sign-in is closed, only the operator's reset-password command resets a password",
           undefined,
           { reason_code: "password_login_closed" },
         );

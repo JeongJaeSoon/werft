@@ -107,7 +107,7 @@ export type IssuePasswordResetResult =
   | { outcome: "admin_elsewhere" }
   /** Only the primary owner or the operator replaces their password. */
   | { outcome: "primary_owner" }
-  /** Passwords are closed to the target; only the operator CLI issues one. */
+  /** Password sign-in is closed; only the operator CLI issues one. */
   | { outcome: "password_closed" };
 
 export type TransferPrimaryOwnerInput = {
