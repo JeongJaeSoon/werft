@@ -91,6 +91,8 @@ export const PURGED_BY = {
   session_stops: "session_id",
   session_progress_notes: "session_id",
   session_unread_files: "session_id",
+  session_opened_files: "session_id",
+  session_sent_files: "session_id",
   unassigned_sessions: "session_id",
   no_approver_notices: "session_id",
   mcp_account_asks: "session_id",

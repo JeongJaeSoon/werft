@@ -307,6 +307,29 @@ async function fill(s: Seeded, options = { thread: true }): Promise<void> {
   await db.execute(sql`
     INSERT INTO session_unread_files (session_id, file_id, reason)
     VALUES (${id}, 'F0KEPT', 'too_large')`);
+  await db.execute(sql`
+    INSERT INTO slack_post_authors (workspace_id, team_id, channel_id, ts,
+      author_kind)
+    SELECT a.workspace_id, 'T0KEPT', 'C0KEPT', '1792800000.000100', 'unknown'
+    FROM sessions s
+    JOIN agent_releases r ON r.id = s.agent_release_id
+    JOIN agents a ON a.id = r.agent_id
+    WHERE s.id = ${id}
+    ON CONFLICT DO NOTHING`);
+  await db.execute(sql`
+    INSERT INTO session_opened_files (session_id, file_id, turn_sequence,
+      workspace_id, team_id, channel_id, ts, name)
+    SELECT s.id, 'F0OPENED', 1, a.workspace_id, 'T0KEPT', 'C0KEPT',
+      '1792800000.000100', ${words}
+    FROM sessions s
+    JOIN agent_releases r ON r.id = s.agent_release_id
+    JOIN agents a ON a.id = r.agent_id
+    WHERE s.id = ${id}`);
+  await db.execute(sql`
+    INSERT INTO session_sent_files (id, session_id, turn_sequence, attempt_id,
+      link_id, position, path)
+    VALUES (gen_random_uuid(), ${id}, 1, ${attemptId}, gen_random_uuid(), 1,
+      ${words})`);
 
   await db.execute(sql`
     INSERT INTO control_intents (id, session_id, kind, target_turn_id,

@@ -234,4 +234,5 @@ export const CODE_CHANNEL_OUTBOX_PLACES = {
   look_around_proposal: "elsewhere",
   budget_notice: "elsewhere",
   finish_dm: "elsewhere",
+  file_post: "held",
 } as const satisfies Record<SurfaceOutboxKind, "held" | "elsewhere">;

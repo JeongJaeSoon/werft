@@ -50,6 +50,7 @@
 | `look_around_proposal` | 가지 않음 | 둘러보기의 제안 하나 |
 | `budget_notice` | 가지 않음 | 예산 안내 |
 | `finish_dm` | 가지 않음 | 끝났다는 줄과 링크. 내용은 없고, 일이 그 스레드를 떠났으면 보내지 않는다 |
+| `file_post` | 판정함 | 답 아래에 올리는 파일. 내용을 Slack에 보내기 전에 한 번, 스레드에 올리기 직전에 다시 판정한다 |
 <!-- outbox:end -->
 
 ## outbox를 거치지 않고 Slack에 쓰는 코드

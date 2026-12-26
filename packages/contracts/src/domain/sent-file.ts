@@ -1,0 +1,47 @@
+// A file the agent picked to go under its answer in Slack.
+
+/** The files one turn may pick, which is also what one post of them holds. */
+export const SENT_FILES_MAX = 10;
+
+/**
+ * `picked`: named by the agent, its worker has not looked at it. `clear`: the
+ * worker found nothing that holds it back. `uploaded`: Slack holds its bytes
+ * and nobody sees them. `posting`: named in the post that shows it. `posted`
+ * and `kept` are the ends; `kept` stays in the session alone and has a reason.
+ */
+export const SENT_FILE_STATE_VALUES = [
+  "picked",
+  "clear",
+  "uploaded",
+  "posting",
+  "posted",
+  "kept",
+] as const;
+export type SentFileState = (typeof SENT_FILE_STATE_VALUES)[number];
+
+/** What a worker finds of a file it holds back; the server takes no other. */
+export const SENT_FILE_CHECK_VALUES = [
+  // Its name or contents have a value the session was given as a secret.
+  "secret",
+  // Locked, broken, of a form that cannot be opened, or the check did not end.
+  "unchecked",
+  "too_large",
+  // Not in the turn's `out/` when it ended.
+  "missing",
+] as const;
+
+/** Why a file the agent picked was not put in Slack. */
+export const SENT_FILE_KEPT_VALUES = [
+  ...SENT_FILE_CHECK_VALUES,
+  // Its thread's channel is shared with another organization, or may be.
+  "shared",
+  // The answer it goes under did not go out, or may no longer stand there.
+  "no_answer",
+  // The app may not post files.
+  "no_permission",
+  // Slack did not take it.
+  "refused",
+  // Slack may have it: the call that posts it had no answer.
+  "unsure",
+] as const;
+export type SentFileKept = (typeof SENT_FILE_KEPT_VALUES)[number];

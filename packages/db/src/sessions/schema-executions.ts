@@ -363,6 +363,8 @@ export const attempts = pgTable(
     reportsRepositoryCommands: boolean("reports_repository_commands")
       .notNull()
       .default(false),
+    /** Its worker checks the files the agent picks to send (`file_check`). */
+    checksFiles: boolean("checks_files").notNull().default(false),
     executionGeneration: integer("execution_generation").notNull(),
     authRevision: integer("auth_revision").notNull(),
     state: text().notNull(),

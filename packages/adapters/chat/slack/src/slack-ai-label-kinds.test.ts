@@ -62,8 +62,9 @@ const LINE: Partial<Record<SurfaceOutboxKind, boolean>> = {
   // A person's own words under their name.
   instruction: false,
   input_mirror: false,
-  // No post.
+  // No words of its own.
   reaction: false,
+  file_post: false,
 };
 
 const CARD_BLOCKS = [
