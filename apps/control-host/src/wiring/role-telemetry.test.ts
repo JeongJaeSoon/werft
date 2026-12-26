@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import { createLogger } from "@werft-ai/observability";
+import { startFakeEgressAuthorizer } from "@werft-ai/testkit/fakes/egress-authorizer";
 import { INSTANCE_HEADER } from "../ingest/own-process-lane.ts";
 import { recordingLogger } from "../testing/listener-refusal.ts";
 import {
@@ -20,25 +21,21 @@ type Asked = {
   body: string;
 };
 
-/** The api's ingest, over a real socket. */
+/** The api's ingest, over a real socket: another listener of the api's, so the same fake serves. */
 function api(answer: (asked: Asked) => Response | Promise<Response>) {
   const asked: Asked[] = [];
-  const server = Bun.serve({
-    hostname: "127.0.0.1",
-    port: 0,
-    async fetch(request) {
-      const one = {
-        path: new URL(request.url).pathname,
-        authorization: request.headers.get("authorization"),
-        instance: request.headers.get(INSTANCE_HEADER),
-        body: await request.text(),
-      };
-      asked.push(one);
-      return answer(one);
-    },
+  const server = startFakeEgressAuthorizer(({ path, headers, body }) => {
+    const one = {
+      path,
+      authorization: headers.get("authorization"),
+      instance: headers.get(INSTANCE_HEADER),
+      body,
+    };
+    asked.push(one);
+    return answer(one);
   });
-  stops.push(() => server.stop(true));
-  return { asked, url: `http://127.0.0.1:${server.port}` };
+  stops.push(server.stop);
+  return { asked, url: server.url };
 }
 
 function role(url: string): {

@@ -1886,7 +1886,7 @@ const workers = createWorkerGateway({
 // Shared by every listener below, so the count is the process's.
 const ambiguousPaths = ambiguousPathGuard(logger);
 const counters = apiCounters(logger);
-const monitoring = await connectMonitoring({
+const monitoring = connectMonitoring({
   db,
   databaseUrl,
   monitoring: monitoringPipeline,

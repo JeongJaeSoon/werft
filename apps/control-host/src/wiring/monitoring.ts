@@ -80,8 +80,12 @@ export function startMonitoring(
   return { pipeline, local, environment, tracer };
 }
 
-/** The connection the console makes, read by the pipeline and changed by its service. */
-export async function connectMonitoring(deps: {
+/**
+ * The connection the console makes, read by the pipeline and changed by its
+ * service. The api starts without waiting for that read: until it is done,
+ * the pipeline holds what it is handed.
+ */
+export function connectMonitoring(deps: {
   db: Database;
   databaseUrl: string;
   monitoring: ReturnType<typeof startMonitoring>;
@@ -110,7 +114,7 @@ export async function connectMonitoring(deps: {
     { readOnly: true, max: 1 },
   );
   const figures = drizzle(figuresPool, { schema });
-  await pipeline.start({
+  void pipeline.start({
     store,
     deliver: createDeliver({
       request: createProviderRequest({ lookup: freshLookup }),

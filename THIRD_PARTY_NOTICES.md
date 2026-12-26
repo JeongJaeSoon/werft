@@ -136,8 +136,6 @@ Apache-2.0 패키지가 NOTICE 파일을 싣고 있으면 그 전문을 아래 "
 | @opentelemetry/api | 1.9.0 | Apache-2.0 | control-host, worker |
 | @opentelemetry/api-logs | 0.223.0 | Apache-2.0 | control-host, worker |
 | @opentelemetry/core | 2.12.0 | Apache-2.0 | control-host, worker |
-| @opentelemetry/exporter-trace-otlp-proto | 0.223.0 | Apache-2.0 | control-host, worker |
-| @opentelemetry/otlp-exporter-base | 0.223.0 | Apache-2.0 | control-host, worker |
 | @opentelemetry/otlp-transformer | 0.223.0 | Apache-2.0 | control-host, worker |
 | @opentelemetry/resources | 2.12.0 | Apache-2.0 | control-host, worker |
 | @opentelemetry/sdk-logs | 0.223.0 | Apache-2.0 | control-host, worker |

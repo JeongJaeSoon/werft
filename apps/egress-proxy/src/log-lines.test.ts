@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
+import { startFakeEgressAuthorizer } from "@werft-ai/testkit/fakes/egress-authorizer";
 import { startLogLines } from "./log-lines.ts";
 import { createProxyLogger, proxyIdentity } from "./logger.ts";
 
@@ -7,22 +8,14 @@ test("the proxy's lines reach the authorizer's listener under its token, as they
   const token = randomBytes(16).toString("hex");
   const asked: { path: string; authorization: string | null; body: string }[] =
     [];
-  const server = Bun.serve({
-    hostname: "127.0.0.1",
-    port: 0,
-    async fetch(request) {
-      asked.push({
-        path: new URL(request.url).pathname,
-        authorization: request.headers.get("authorization"),
-        body: await request.text(),
-      });
-      return new Response(null, { status: 204 });
-    },
+  const authorizer = startFakeEgressAuthorizer(({ path, headers, body }) => {
+    asked.push({ path, authorization: headers.get("authorization"), body });
+    return new Response(null, { status: 204 });
   });
   try {
     const written: string[] = [];
     const lines = startLogLines({
-      authorizerUrl: `http://127.0.0.1:${server.port}/authorize`,
+      authorizerUrl: `${authorizer.url}/authorize`,
       token,
       local: createProxyLogger("info", () => {}),
     });
@@ -45,6 +38,6 @@ test("the proxy's lines reach the authorizer's listener under its token, as they
     ]);
     expect(asked[0]?.body).not.toContain(token);
   } finally {
-    await server.stop(true);
+    authorizer.stop();
   }
 });

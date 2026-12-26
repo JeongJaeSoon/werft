@@ -11,13 +11,22 @@ test("the metrics reference lists every OTLP name with its unit, in each languag
     ([name, { name: otlp, unit }]) =>
       `| \`werft_${name}\` | \`${otlp}\` | \`${unit}\` |`,
   );
-  for (const language of ["", ".en", ".ja"]) {
-    const page = await Bun.file(
-      new URL(
-        `../../../docs/content/docs/run-server/self-hosting/reference/metrics${language}.mdx`,
-        import.meta.url,
-      ),
-    ).text();
+  // Each path written whole, so a change to a page selects this test.
+  for (const url of [
+    new URL(
+      "../../../docs/content/docs/run-server/self-hosting/reference/metrics.mdx",
+      import.meta.url,
+    ),
+    new URL(
+      "../../../docs/content/docs/run-server/self-hosting/reference/metrics.en.mdx",
+      import.meta.url,
+    ),
+    new URL(
+      "../../../docs/content/docs/run-server/self-hosting/reference/metrics.ja.mdx",
+      import.meta.url,
+    ),
+  ]) {
+    const page = await Bun.file(url).text();
     expect(rows.filter((row) => !page.includes(row))).toEqual([]);
   }
 });

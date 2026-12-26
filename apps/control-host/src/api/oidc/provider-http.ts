@@ -540,7 +540,7 @@ export function createProviderRequest(
       throw new OidcUnavailableError(
         "unreachable",
         `Provider unreachable: ${failure instanceof Error ? failure.name : "error"}`,
-        { timedOut: deadline.aborted, refused },
+        { timedOut: deadline.aborted, ...(refused && { refused }) },
       );
     }
     // Read once the server has answered, and never retried on another
