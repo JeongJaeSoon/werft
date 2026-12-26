@@ -140,13 +140,19 @@ export async function dropAccountNeed(db: Database, id: string): Promise<void> {
     .where(and(eq(asks.id, id), eq(asks.state, "needed")));
 }
 
-/** The same of every need `which` says of `a`. */
+/**
+ * The same of every need `which` says of `a`, and of every answer that allowed
+ * one and is not carried out yet: it opens no work any more. An answer carried
+ * out stays, and so does a question still open.
+ */
 export async function dropAccountNeedsOf(
   tx: Database,
   which: SQL,
 ): Promise<void> {
-  await tx.execute(sql`UPDATE mcp_account_asks a SET state = 'dropped'
-    WHERE a.state = 'needed' AND ${which}`);
+  await tx.execute(sql`UPDATE mcp_account_asks a SET state = 'dropped',
+      chosen = NULL, chosen_at = NULL, remember = NULL
+    WHERE (a.state = 'needed' OR (a.state = 'chosen'
+      AND a.chosen <> 'decline' AND a.carried_out_at IS NULL)) AND ${which}`);
 }
 
 /** Drops the needs that waited a day for their turn to end or Slack to say. */

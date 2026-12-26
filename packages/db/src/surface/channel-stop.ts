@@ -43,6 +43,7 @@ import { holdWaitsGivenUp, holdWaitsOfStop } from "../waits/index.ts";
 import { lockChannelKind } from "./channel-scope.ts";
 import { markCodeChannelsTold } from "./code-channel-stops.ts";
 import {
+  attachedWorksIn,
   endsUnder,
   endsUnderChannel,
   isIn,
@@ -82,6 +83,14 @@ const installsOf = (ids: readonly string[]) =>
     ids.map((id) => sql`${id}::uuid`),
     sql`, `,
   );
+
+const stoppedPlaceOf = (
+  of: Pick<ChannelWorkPlace, "agentId" | "installationIds" | "channelId">,
+): StoppedPlace => ({
+  agentId: sql`${of.agentId}::uuid`,
+  channelId: sql`${of.channelId}::text`,
+  installed: (id) => sql`${id} IN (${installsOf(of.installationIds)})`,
+});
 
 /** One live binding a stop of its channel covers. */
 export type StopScopeBinding = {
@@ -160,9 +169,9 @@ export async function lockStopScope(
  * holds the channel's binding). The one place a stop of a channel's work is
  * made, so a single stop function can take its place.
  *
- * - Each open task session of the channel (linked from one of its threads or
- *   attached to one for its requester alone, or whose parent conversation is
- *   the channel's) is stopped: its running
+ * - Each open task session of the channel (linked from one of its threads,
+ *   attached to the thread of such work for its requester alone, or whose
+ *   parent conversation is the channel's) is stopped: its running
  *   turn fails as cut off, its queued input is cancelled and its worker is
  *   fenced out, so nothing it does after this is taken. One with a restore
  *   point is paused for `emergency_stopped`, one already paused is marked
@@ -215,9 +224,7 @@ export async function stopChannelWork(
               AND ${made.made})
           OR ${open.id} IN (
             SELECT p.session_id FROM thread_personal_sessions p
-            WHERE p.installation_id IN (${installsOf(place.installationIds)})
-              AND p.channel_id = ${place.channelId}
-              AND p.agent_id = ${place.agentId}::uuid)
+            WHERE ${attachedWorksIn(sql.raw("p"), stoppedPlaceOf(place))})
           OR ${open.parentConversation} IN (${inChannel})
         )
       ${open.order}`),
@@ -494,11 +501,7 @@ async function cancelStoppedPosts(
     await markUntoldTold(tx, theirs, theirs("w"));
     return cancelled;
   }
-  const place: StoppedPlace = {
-    agentId: sql`${of.agentId}::uuid`,
-    channelId: sql`${of.channelId}::text`,
-    installed: (id) => sql`${id} IN (${installsOf(of.installationIds)})`,
-  };
+  const place = stoppedPlaceOf(of);
   const cancelled = await cancelPostsOf(
     tx,
     endsUnderChannel(row, place, only),

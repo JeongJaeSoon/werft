@@ -44,19 +44,23 @@ export async function stoppableThread(db: Database) {
   const { bindingId, ...place } = at;
   const admin = await person(db, workspaceId, "admin");
   const by = { principal: admin, workspaceId, reason: "a drill" };
-  const ofChannel = { ...by, agentId: at.agentId, bindingId };
+  const ofBinding = (id: string) => ({
+    ...by,
+    agentId: at.agentId,
+    bindingId: id,
+  });
   const ofAgent = { ...by, agentId: at.agentId };
   const ofWorkspace = { ...by, actorUserId: idOf(admin) };
   const channels = createPostgresSurfaceBindingStore(db);
   const agentStops = createPostgresAgentEmergencyStopStore(db);
   const workspaceStops = createPostgresWorkspaceEmergencyStopStore(db);
   const stops = {
-    channel: () => channels.emergencyStop(ofChannel),
+    channel: (id = bindingId) => channels.emergencyStop(ofBinding(id)),
     agent: () => agentStops.stop(ofAgent),
     workspace: () => workspaceStops.stop(ofWorkspace),
   };
   const ends = {
-    channel: () => channels.endEmergencyStop(ofChannel),
+    channel: (id = bindingId) => channels.endEmergencyStop(ofBinding(id)),
     agent: () => agentStops.reenable(ofAgent),
     workspace: () => workspaceStops.reenable(ofWorkspace),
   };
@@ -65,12 +69,13 @@ export async function stoppableThread(db: Database) {
     bindingId,
     sessionId,
     linkId,
-    async stop(reach: StopReachName) {
-      const { outcome } = await stops[reach]();
+    /** `channel` names the binding of another channel than the thread's. */
+    async stop(reach: StopReachName, channel?: string) {
+      const { outcome } = await stops[reach](channel);
       if (outcome !== "stopped") throw new Error(outcome);
     },
-    async turnOn(reach: StopReachName) {
-      const { outcome } = await ends[reach]();
+    async turnOn(reach: StopReachName, channel?: string) {
+      const { outcome } = await ends[reach](channel);
       if (outcome !== "ended" && outcome !== "reenabled") {
         throw new Error(outcome);
       }

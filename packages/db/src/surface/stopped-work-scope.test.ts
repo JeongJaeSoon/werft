@@ -1,0 +1,465 @@
+// Which work an emergency stop reaches: a channel's threads with the code
+// channels their work moved to, for the shared session of a thread and a
+// person's own one attached to it alike; and what it leaves as it was.
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
+import type { PGlite } from "@electric-sql/pglite";
+import {
+  parseAgentId,
+  parseSessionId,
+  parseUserId,
+  parseWorkspaceId,
+  SLACK_CHANNEL_THREAD_TS,
+} from "@werft-ai/contracts";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/pglite";
+import {
+  accountAskCarriedOut,
+  createPostgresMcpAccountAskStore,
+  insertAccountNeed,
+  openAccountAsk,
+} from "../extensions/mcp/account-asks.ts";
+import type { Database } from "../queries.ts";
+import * as schema from "../schema.ts";
+import {
+  STOP_REACHES,
+  type StoppableThread,
+  stoppableThread,
+} from "../testing/emergency-stops.ts";
+import { idOf, person } from "../testing/people.ts";
+import { partitionedSession, settleSession } from "../testing/sessions.ts";
+import { attachAskedSession } from "./account-ask-pass.ts";
+import { createPostgresCodeChannelStore } from "./code-channels.ts";
+import { emergencyStopHolds, stopAtSend } from "./emergency-stop-hold.ts";
+import { createPostgresSlackFinishTells } from "./slack-finish-tells.ts";
+import { createPostgresThreadPersonalSessionStore } from "./thread-personal-sessions.ts";
+
+const CODE = "C0CODE";
+const THREAD = "100.1";
+
+let client: PGlite;
+let db: Database;
+let place: StoppableThread;
+let requester: string;
+
+beforeEach(async () => {
+  client = await migratedPGlite();
+  db = drizzle(client, { schema }) as unknown as Database;
+  place = await stoppableThread(db);
+  requester = idOf(await person(db, place.workspaceId, "member"));
+}, 60_000);
+afterEach(() => client.close());
+
+/** A session of the thread's agent at work, in no thread. */
+async function session(): Promise<string> {
+  const [of] = await db
+    .select({ release: schema.sessions.agentReleaseId })
+    .from(schema.sessions)
+    .where(eq(schema.sessions.id, place.sessionId));
+  if (!of?.release) throw new Error("no release");
+  const id = await partitionedSession(db, `scope-${randomUUID()}`, {
+    principal: { ownerId: place.workspaceId },
+    agentReleaseId: of.release,
+  });
+  await db
+    .update(schema.sessions)
+    .set({ workspaceId: place.workspaceId })
+    .where(eq(schema.sessions.id, id));
+  await atWork(id);
+  return id;
+}
+const atWork = (id: string) =>
+  db
+    .update(schema.turns)
+    .set({ status: "running" })
+    .where(eq(schema.turns.sessionId, id));
+
+/** The shared session of another thread of the channel. */
+async function sharedIn(threadTs: string): Promise<string> {
+  const id = await session();
+  const [link] = await db
+    .select()
+    .from(schema.sessionLinks)
+    .where(eq(schema.sessionLinks.id, place.linkId));
+  if (!link) throw new Error("no link");
+  await db.insert(schema.sessionLinks).values({
+    ...link,
+    id: randomUUID(),
+    sessionId: id,
+    surfaceRef: `slack:T1:C1:${threadTs}`,
+    threadId: threadTs,
+    openedByTs: threadTs,
+  });
+  return id;
+}
+
+/** The person's own session attached to a thread. */
+async function ownIn(channelId: string, threadTs: string): Promise<string> {
+  const id = await session();
+  await createPostgresThreadPersonalSessionStore(db).attach({
+    sessionId: parseSessionId(id),
+    workspaceId: parseWorkspaceId(place.workspaceId),
+    agentId: parseAgentId(place.agentId),
+    installationId: place.installationId,
+    channelId,
+    threadTs,
+    requesterUserId: parseUserId(requester),
+    postMode: "allow",
+  });
+  return id;
+}
+
+/** Moves the thread's work to the code channel; its binding there. */
+async function moved(): Promise<string> {
+  await client.query(
+    "UPDATE slack_apps SET bot_scopes = ARRAY['code_channels:manage']",
+  );
+  await db
+    .update(schema.surfaceBindings)
+    .set({ externalShared: false, externalSharedAt: new Date() });
+  const store = createPostgresCodeChannelStore(db);
+  const asked = await store.ask({
+    sessionId: place.sessionId,
+    requestedBy: requester,
+    slackUserId: "U0MINJI",
+    locale: "en",
+  });
+  if (asked.outcome !== "asked") throw new Error(JSON.stringify(asked));
+  await store.opened(asked.id, CODE);
+  expect(
+    await store.move(asked.id, { originPrivate: false, isPrivate: false }),
+  ).toBe("moved");
+  const [binding] = await db
+    .select({ id: schema.surfaceBindings.id })
+    .from(schema.surfaceBindings)
+    .where(eq(schema.surfaceBindings.externalSurfaceId, CODE));
+  if (!binding) throw new Error("no code channel");
+  return binding.id;
+}
+
+describe("work that moved to a code channel", () => {
+  type Stops = "channel" | "code channel";
+  const CASES: [
+    string,
+    Stops[],
+    Stops[],
+    { work: boolean; beside: boolean },
+  ][] = [
+    ["the channel stopped", ["channel"], [], { work: true, beside: true }],
+    [
+      "the code channel stopped",
+      ["code channel"],
+      [],
+      { work: true, beside: false },
+    ],
+    [
+      "both stopped and the channel turned on",
+      ["channel", "code channel"],
+      ["channel"],
+      { work: true, beside: false },
+    ],
+    [
+      "both stopped and the code channel turned on",
+      ["channel", "code channel"],
+      ["code channel"],
+      { work: true, beside: true },
+    ],
+    [
+      "both stopped and turned on",
+      ["channel", "code channel"],
+      ["code channel", "channel"],
+      { work: false, beside: false },
+    ],
+  ];
+
+  test.each(CASES)(
+    "with %s, the shared session and a person's own one are held alike",
+    async (_name, stop, turnOn, held) => {
+      await atWork(place.sessionId);
+      const code = await moved();
+      const works = {
+        shared: place.sessionId,
+        ownInThread: await ownIn(place.channelId, THREAD),
+        ownInCodeChannel: await ownIn(CODE, SLACK_CHANNEL_THREAD_TS),
+      };
+      // Another thread of the channel, its work moved nowhere.
+      const beside = {
+        shared: await sharedIn("200.1"),
+        own: await ownIn(place.channelId, "200.1"),
+      };
+      const unrelated = { own: await ownIn("C0OTHER", THREAD) };
+      const bindingOf = { channel: place.bindingId, "code channel": code };
+
+      for (const what of stop) await place.stop("channel", bindingOf[what]);
+      for (const what of turnOn) await place.turnOn("channel", bindingOf[what]);
+
+      const standing = async (of: Record<string, string>) => {
+        const found: Record<string, unknown> = {};
+        for (const [name, id] of Object.entries(of)) {
+          const [turn] = await db
+            .select({ status: schema.turns.status })
+            .from(schema.turns)
+            .where(eq(schema.turns.sessionId, id));
+          found[name] = {
+            held: await emergencyStopHolds(db, id),
+            cut: turn?.status !== "running",
+          };
+        }
+        return found;
+      };
+      const all = (of: object, as: { held: boolean; cut: boolean }) =>
+        Object.fromEntries(Object.keys(of).map((name) => [name, as]));
+      expect(await standing(works)).toEqual(
+        all(works, { held: held.work, cut: true }),
+      );
+      expect(await standing(beside)).toEqual(
+        all(beside, { held: held.beside, cut: stop.includes("channel") }),
+      );
+      expect(await standing(unrelated)).toEqual(
+        all(unrelated, { held: false, cut: false }),
+      );
+    },
+  );
+
+  test("a post of a person's own session to the thread ends under a stop of either, and one beside it by the channel's alone", async () => {
+    const code = await moved();
+    const own = await ownIn(place.channelId, THREAD);
+    const beside = await ownIn(place.channelId, "200.1");
+    const post = (sessionId: string, threadTs: string) =>
+      place.post("thread_post", { sessionId, threadTs, sourcesTurn: 1 });
+    const its = await post(own, THREAD);
+    const other = await post(beside, "200.1");
+    const codes = async () => {
+      const rows = await db.select().from(schema.slackOutbox);
+      return [its, other].map(
+        (one) => rows.find(({ id }) => id === one.id)?.errorCode,
+      );
+    };
+    await place.stop("channel", code);
+    expect(await codes()).toEqual(["emergency_stopped", null]);
+    await place.stop("channel");
+    expect(await codes()).toEqual(["emergency_stopped", "emergency_stopped"]);
+  });
+});
+
+test("a message that work is done ends under a stop of any channel its session works in", async () => {
+  const dm = () =>
+    place.post("finish_dm", {
+      body: {
+        text: "done",
+        finished: { channel_id: "C0ASKED", session_id: place.sessionId },
+      },
+    });
+  const before = await dm();
+  await place.stop("channel");
+  const [row] = await db
+    .select()
+    .from(schema.slackOutbox)
+    .where(eq(schema.slackOutbox.id, before.id));
+  expect(row).toMatchObject({
+    status: "failed",
+    errorCode: "emergency_stopped",
+  });
+  expect((await stopAtSend(db, (await dm()).id)).ends).toBe(true);
+});
+
+/** Another agent of the workspace, with an install of its own. */
+async function otherAgent() {
+  const [agentId, installationId, app] = [
+    randomUUID(),
+    randomUUID(),
+    `A${randomUUID().slice(0, 8).toUpperCase()}`,
+  ];
+  // The team that manages it is not under test.
+  await client.exec("SET session_replication_role = replica");
+  await client.query(
+    `INSERT INTO agents (id, workspace_id, slug, name, managing_team_id)
+     VALUES ($1, $2, 'other', 'Other', gen_random_uuid())`,
+    [agentId, place.workspaceId],
+  );
+  await client.query(
+    `INSERT INTO slack_apps (id, workspace_id, kind, agent_id, state, app_id,
+       client_id, redirect_url)
+     VALUES (gen_random_uuid(), $1, 'agent', $2, 'created', $3, 'x.c',
+       'https://example.invalid/slack/callback')`,
+    [place.workspaceId, agentId, app],
+  );
+  await client.query(
+    `INSERT INTO slack_installations (id, workspace_id, app_id, team_id,
+       status, bot_user_id, verified_at)
+     VALUES ($1, $2, $3, 'T1', 'verified', 'UBOT2', now())`,
+    [installationId, place.workspaceId, app],
+  );
+  await client.exec("SET session_replication_role = origin");
+  return { agentId, installationId };
+}
+
+/** Work that is done, whose person is to be told so by a bell on its message. */
+async function doneWithBell(at: {
+  agentId: string;
+  installationId: string;
+  channelId: string;
+  ts: string;
+}) {
+  const id = await session();
+  await client.query(
+    `UPDATE turns SET status = 'completed', slack_message = NULL,
+       ended_at = now() - interval '1 hour' WHERE session_id = $1`,
+    [id],
+  );
+  await settleSession(db, id);
+  await client.query(
+    `INSERT INTO conversation_engagements (workspace_id, agent_id, team_id,
+       channel_id, ts, kind, session_id)
+     VALUES ($1, $2, 'T1', $3, $4, 'mention', $5)`,
+    [place.workspaceId, at.agentId, at.channelId, at.ts, id],
+  );
+  await client.query(
+    `INSERT INTO slack_request_marks (workspace_id, agent_id, installation_id,
+       team_id, channel_id, ts, ask_ts, shown, placed)
+     VALUES ($1, $2, $3, 'T1', $4, $5, $5, 'eyes', '{eyes}')`,
+    [place.workspaceId, at.agentId, at.installationId, at.channelId, at.ts],
+  );
+  await createPostgresSlackFinishTells(db).tellWhenDone({
+    workspaceId: place.workspaceId,
+    teamId: "T1",
+    channelId: at.channelId,
+    agentId: at.agentId,
+    ts: at.ts,
+    slackUserId: "U0MINJI",
+  });
+}
+
+test.each([...STOP_REACHES])(
+  "after a stop of the %s, whoever asked in a channel or of an agent it does not reach is still told",
+  async (reach) => {
+    const own = place;
+    const other = await otherAgent();
+    const there = "C0OTHER";
+    await doneWithBell({ ...own, ts: "1.1" });
+    await doneWithBell({ ...own, channelId: there, ts: "2.2" });
+    await doneWithBell({ ...other, channelId: own.channelId, ts: "3.3" });
+    const told = async () =>
+      (await createPostgresSlackFinishTells(db).due(20))
+        .map(({ ts }) => ts)
+        .sort();
+    expect(await told()).toEqual(["1.1", "2.2", "3.3"]);
+    await place.stop(reach);
+    await place.turnOn(reach);
+    expect(await told()).toEqual(
+      { channel: ["2.2", "3.3"], agent: ["3.3"], workspace: [] }[reach],
+    );
+  },
+);
+
+describe("what a person was asked of their own account", () => {
+  /** A question of the session's turn about a server of its own. */
+  async function need(sessionId = place.sessionId): Promise<string> {
+    const serverId = randomUUID();
+    await client.query(
+      `INSERT INTO workspace_mcp_servers (id, workspace_id, name, url,
+         auth_kind, network, connection_layers)
+       VALUES ($1, $2, $3, 'https://mcp.example.com', 'bearer', 'public', '{user}')`,
+      [serverId, place.workspaceId, `server-${serverId.slice(0, 8)}`],
+    );
+    await insertAccountNeed(
+      db,
+      { sessionId, turn: 1, serverId },
+      {
+        workspaceId: place.workspaceId,
+        agentId: place.agentId,
+        requesterUserId: requester,
+        requesterSlackUserId: "U0MINJI",
+        teamId: "T1",
+        channelId: place.channelId,
+        threadTs: THREAD,
+      },
+    );
+    const [row] = await db
+      .select({ id: schema.mcpAccountAsks.id })
+      .from(schema.mcpAccountAsks)
+      .where(eq(schema.mcpAccountAsks.serverId, serverId));
+    if (!row) throw new Error("no need");
+    return row.id;
+  }
+  async function opened(sessionId?: string): Promise<string> {
+    const id = await need(sessionId);
+    await openAccountAsk(db, id, ["allow", "review", "decline"]);
+    return id;
+  }
+  const press = async (id: string, choice: "allow" | "review" | "decline") =>
+    expect(
+      await createPostgresMcpAccountAskStore(db).choose({ id, choice }),
+    ).toBe(true);
+  async function chose(choice: "allow" | "review" | "decline", of?: string) {
+    const id = await opened(of);
+    await press(id, choice);
+    return id;
+  }
+  const row = async (id: string) =>
+    (
+      await db
+        .select()
+        .from(schema.mcpAccountAsks)
+        .where(eq(schema.mcpAccountAsks.id, id))
+    )[0];
+
+  test.each([...STOP_REACHES])(
+    "a stop of the %s takes back what was allowed and not done yet, and leaves what was done, declined or not answered",
+    async (reach) => {
+      const elsewhere = await ownIn("C0OTHER", THREAD);
+      const waiting = {
+        asked: await need(),
+        allowed: await chose("allow"),
+        reviewed: await chose("review"),
+      };
+      const stays = {
+        open: await opened(),
+        declined: await chose("decline"),
+        done: await chose("allow"),
+        ...(reach === "channel"
+          ? { ofAnotherChannel: await chose("allow", elsewhere) }
+          : {}),
+      };
+      await accountAskCarriedOut(db, stays.done);
+      const before = new Map<string, unknown>();
+      for (const [name, id] of Object.entries(stays)) {
+        before.set(name, await row(id));
+      }
+
+      await place.stop(reach);
+      const meanwhile = await chose("allow");
+      for (const [name, id] of Object.entries(waiting)) {
+        expect([name, await row(id)]).toMatchObject([
+          name,
+          { state: "dropped", chosen: null },
+        ]);
+      }
+      await place.turnOn(reach);
+      expect((await row(meanwhile))?.state).toBe("dropped");
+      for (const [name, id] of Object.entries(stays)) {
+        expect([name, await row(id)]).toEqual([name, before.get(name)]);
+      }
+    },
+  );
+
+  test("one allowed while the code channel its work moved to is stopped opens no session, then or later", async () => {
+    const code = await moved();
+    const open = () =>
+      session().then((sessionId) =>
+        db.transaction((tx) =>
+          attachAskedSession(tx, { askId, sessionId, userId: requester }),
+        ),
+      );
+    const askId = await opened();
+    await place.stop("channel", code);
+    await press(askId, "allow");
+    await expect(open()).rejects.toThrow("is stopped");
+    await place.turnOn("channel", code);
+    await expect(open()).rejects.toThrow("opens no session");
+    expect(await db.select().from(schema.threadPersonalSessions)).toHaveLength(
+      0,
+    );
+  });
+});

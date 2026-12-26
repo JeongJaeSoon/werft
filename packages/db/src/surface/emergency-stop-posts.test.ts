@@ -555,6 +555,43 @@ describe("[보안] what a message that asked for work shows and leads to", () =>
     }
   });
 
+  test("whoever asked is still told of work that waits, or that was asked for again before its own turn was done", async () => {
+    const wishes = async () =>
+      (await db.select().from(schema.slackFinishTells)).length;
+    await asked("eyes");
+    await turnIs("completed");
+    await settleSession(db, place.sessionId);
+    await bell();
+    await client.query(
+      `INSERT INTO agent_waits (id, workspace_id, agent_id, session_id,
+         armed_turn_sequence, target_kind, repository_id, pull_request_number,
+         state, asked_by_kind, asked_by_id, expires_at)
+       VALUES (gen_random_uuid(), $1, $2, $3, 1, 'pr_merged', 'acme/app', 7,
+         'waiting', 'slack_user', 'U0ASKER', now() + interval '1 day')`,
+      [place.workspaceId, place.agentId, place.sessionId],
+    );
+    await under("channel", async () => {});
+    expect(await wishes()).toBe(1);
+    await client.query("DELETE FROM agent_waits");
+    await under("channel", async () => {});
+    expect(await wishes()).toBe(0);
+
+    await bell();
+    await turnIs("failed");
+    await client.query(
+      `INSERT INTO turns (session_id, sequence, message, status, ended_at,
+         slack_message)
+       VALUES ($1, 2, 'again', 'completed', now(), '{"ts":"100.9"}')`,
+      [place.sessionId],
+    );
+    try {
+      await under("channel", async () => {});
+      expect(await wishes()).toBe(1);
+    } finally {
+      await client.query("DELETE FROM turns WHERE sequence = 2");
+    }
+  });
+
   test("a stop of the channel takes off the emoji of work going on, puts none on, and leaves any other", async () => {
     const wanted = async () =>
       (await slackRequestMarksDue(db, 10)).map((mark) => mark.wanted);
@@ -564,6 +601,9 @@ describe("[보안] what a message that asked for work shows and leads to", () =>
     expect(await wanted()).toEqual(["white_check_mark"]);
     await under("channel", async () => {
       expect(await wanted()).toEqual(["none"]);
+      // Looked at again once the stop is over.
+      const [mark] = await slackRequestMarksDue(db, 10);
+      expect(mark?.final).toBe(false);
       for (const placed of ["{}", "{raising_hand}"]) {
         await client.query("UPDATE slack_request_marks SET placed = $1", [
           placed,

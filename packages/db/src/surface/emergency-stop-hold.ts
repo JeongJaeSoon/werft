@@ -52,16 +52,33 @@ export const isIn = (row: SQL, at: StoppedPlace) => sql`(
   AND ${at.installed(sql`${row}.installation_id`)})`;
 
 /**
+ * Whether the person's own session of attachment `row` works in the channel:
+ * its thread is there, or the thread's work is or was, having moved to a code
+ * channel or come from one. The session is so held wherever that work is.
+ */
+export const attachedWorksIn = (row: SQL, at: StoppedPlace) => sql`(
+  ${isIn(row, at)} OR EXISTS (
+    SELECT 1 FROM code_channels mc
+    JOIN session_links ml ON ml.session_id = mc.session_id
+    WHERE mc.agent_id = ${row}.agent_id
+      AND mc.installation_id = ${row}.installation_id
+      AND (mc.channel_id = ${row}.channel_id
+        OR (mc.origin_channel_id = ${row}.channel_id
+          AND mc.origin_thread_ts = ${row}.thread_ts))
+      AND ${isIn(sql.raw("ml"), at)}))`;
+
+/**
  * Whether the session `session` works in the channel: a thread of it is or was
- * the session's, or has it attached for its requester alone, or it is its
- * parent conversation's. A stop of the channel holds just these sessions.
+ * the session's, or it is attached to the thread of such work for its
+ * requester alone, or it is its parent conversation's. A stop of the channel
+ * holds just these sessions.
  */
 export const sessionWorksIn = (session: SQL, at: StoppedPlace) => sql`(EXISTS (
     SELECT 1 FROM session_links wl
     WHERE wl.session_id = ${session} AND ${isIn(sql.raw("wl"), at)})
   OR EXISTS (
     SELECT 1 FROM thread_personal_sessions wp
-    WHERE wp.session_id = ${session} AND ${isIn(sql.raw("wp"), at)})
+    WHERE wp.session_id = ${session} AND ${attachedWorksIn(sql.raw("wp"), at)})
   OR EXISTS (
     SELECT 1 ${fromSessions("s")}
     JOIN conversations wc ON wc.id = s.parent_conversation_id
@@ -451,6 +468,27 @@ export async function channelEmergencyStopped(
   );
   return rows.some((row) => row.stopped);
 }
+/**
+ * Takes the bindings of every channel the work of account question `askId` is
+ * in, before the question's row is taken, as a stop of one does: work begun
+ * from the question then waits for a stop under way and sees it, or is found
+ * by the stop.
+ */
+export async function lockWorkBindings(
+  tx: Database,
+  askId: string,
+): Promise<void> {
+  await tx.execute(sql`
+    SELECT 1 FROM mcp_account_asks a
+    JOIN surface_bindings b ON b.agent_id = a.agent_id
+    JOIN slack_installations bi ON bi.id = b.installation_id
+    WHERE a.id = ${askId}::uuid
+      AND (b.revoked_at IS NULL OR b.emergency_stopped_at IS NOT NULL)
+      AND ${sessionWorksIn(sql`a.session_id`, BOUND)}
+    ORDER BY b.id
+    FOR SHARE OF b`);
+}
+
 /**
  * Takes the bindings of the session's agent in `channelId`, before the
  * session's row is taken. The M1 gate reads those bindings with the session
