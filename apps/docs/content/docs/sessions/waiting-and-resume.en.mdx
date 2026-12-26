@@ -258,6 +258,7 @@ A turn that read [posts in other channels](/integrations/slack-use#other-channel
 |---|---|
 | The session that handed the work over is stopped, started over or closed, or someone who can stop the work writes "stop" or `!restart` in the Slack thread | The handed work ends too |
 | Only the session with the handed work is stopped or closed | The agent that handed it over is told and carries on |
+| The session with the handed work is cut off midway | The handed work ends, and the agent that handed it over is told that it failed and carries on. While the result of a push, or of a tool that changes something outside, is being checked, this waits (15 minutes at most) |
 | The session with the handed work waits for an approval or an answer | The handed work waits too. If the approval is denied, what the agent answers after that is the result. If nobody answers before the request [expires](#parking-and-expiry-rules), the handed work ends, and the agent that handed it over is told why and carries on. An answer after that carries on only the session that had the handed work |
 | The person who first asked does not answer what the other agent asked back | Once the question is as old as an approval request may get before it expires, the handed work ends, and the agent that handed it over is told why and carries on |
 | The agent, the channel or the workspace is under an emergency stop | The handed work ends. Lifting the stop does not carry it on. Ask again in the same place, and the agent reads the answers that had come back and goes on |

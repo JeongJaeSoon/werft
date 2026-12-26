@@ -444,6 +444,7 @@ describe("what the receiver's turn came to", () => {
     ["one of its people was told that nobody could", sql`told_at = now()`],
     ["it goes on from its save", sql`continued_at = now()`],
     ["there is nothing more to look at", sql`next_look_at = NULL`],
+    ["the session waits at no save", sql`saved_at = NULL`],
   ])(
     "a turn cut off holds its end back while what it left outside is being confirmed, until %s",
     async (_, settled) => {
