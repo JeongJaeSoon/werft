@@ -1664,11 +1664,13 @@ const githubMcpGrantKey =
 // parts', and a claim trusts exactly the tools they name.
 const werftVersion = werftVersionOf(process.env);
 const sentFiles = wireSentFiles(db, checkpoints.outputs, skillObjects);
+const sessionFiles = wireWorkerSessionFiles(slackReads, skillObjects);
 const werftMcpServerParts = werftMcpParts(
   { version: werftVersion },
   {
     ...werftMcpStores(db, installationConfig, github, logger),
     ...sentFiles.tool,
+    ...sessionFiles.tool,
     authorization,
   },
 );
@@ -1838,7 +1840,7 @@ const workers = createWorkerGateway({
   repositoryPins: repositoryPinStore,
   ...workerReportStores(db, logger),
   memory: agentMemory,
-  ...wireWorkerSessionFiles(slackReads, skillObjects),
+  ...sessionFiles.gateway,
   ...sentFiles.gateway,
   attribution: {
     store: sessionAttribution,

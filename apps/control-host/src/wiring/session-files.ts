@@ -5,18 +5,25 @@ import {
   TURN_FILE_KIND_VALUES,
   TURN_FILES_OBJECT_DIRECTORY,
 } from "@werft-ai/contracts";
-import { createPostgresSessionFiles, type Database } from "@werft-ai/db";
+import {
+  createPostgresSessionFiles,
+  createPostgresSurfaceBindingStore,
+  createPostgresThreadFiles,
+  type Database,
+} from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
   createGate,
+  openThreadFile,
   type SecretStore,
   type SurfaceAppStore,
   sessionObjectPrefix,
+  type threadFilesPart,
   type WorkerSessionFiles,
 } from "@werft-ai/platform";
 import type { createCheckpointObjectStore } from "@werft-ai/storage";
 import { createSlackFileReader, slackBotToken } from "./chat-slack.ts";
-import { slackApiOptions } from "./slack-api.ts";
+import { slackApiOptions, wireSlackThreadFiles } from "./slack-api.ts";
 
 /** Where a session's files are in the object store, one object a file. */
 export const sessionFilesPrefix = (sessionId: string) =>
@@ -34,28 +41,50 @@ const storedAt = (key: string): SessionFileAnswer => ({
 
 type SessionFilesDeps = Parameters<typeof wireSessionFiles>[0];
 
-/** The worker gateway's files; none where the install keeps no objects. */
-export const wireWorkerSessionFiles = (
-  deps: Pick<SessionFilesDeps, "secrets" | "logger"> & {
+/**
+ * A session's files: what the agent's tools see its thread's with, and what
+ * the worker gateway hands over. None where the install keeps no objects.
+ */
+export function wireWorkerSessionFiles(
+  deps: Omit<Parameters<typeof wireSlackThreadFiles>[0], "bindings"> & {
     db: Database;
-    appStore: SessionFilesDeps["apps"];
-    apiUrl: string;
-    fetch?: typeof fetch;
   },
   objects: SessionFilesDeps["objects"] | undefined,
-): { sessionFiles?: WorkerSessionFiles } =>
-  objects === undefined
-    ? {}
-    : {
-        sessionFiles: wireSessionFiles({
-          files: createPostgresSessionFiles(deps.db),
-          objects,
-          apps: deps.appStore,
-          secrets: deps.secrets,
-          slack: slackApiOptions(deps),
-          logger: deps.logger,
-        }),
-      };
+): {
+  tool: { threadFiles?: Parameters<typeof threadFilesPart>[0] };
+  gateway: { sessionFiles?: WorkerSessionFiles };
+} {
+  if (objects === undefined) return { tool: {}, gateway: {} };
+  const { db } = deps;
+  const files = createPostgresSessionFiles(db);
+  const thread = {
+    store: createPostgresThreadFiles(db),
+    reader: wireSlackThreadFiles({
+      ...deps,
+      bindings: createPostgresSurfaceBindingStore(db),
+    }),
+  };
+  return {
+    tool: {
+      threadFiles: {
+        ...thread,
+        has: async (sessionId, fileId) =>
+          (await files.reader(sessionId, fileId))?.held === null,
+      },
+    },
+    gateway: {
+      sessionFiles: wireSessionFiles({
+        files,
+        thread,
+        objects,
+        apps: deps.appStore,
+        secrets: deps.secrets,
+        slack: slackApiOptions(deps),
+        logger: deps.logger,
+      }),
+    },
+  };
+}
 
 /**
  * The files of the Slack messages a session's turns take, read from Slack with
@@ -63,6 +92,7 @@ export const wireWorkerSessionFiles = (
  */
 export function wireSessionFiles(deps: {
   files: ReturnType<typeof createPostgresSessionFiles>;
+  thread: Parameters<typeof openThreadFile>[0];
   objects: Pick<
     ReturnType<typeof createCheckpointObjectStore>,
     "list" | "putImmutable"
@@ -116,31 +146,58 @@ export function wireSessionFiles(deps: {
     reading.set(key, one);
     return one;
   };
+  const failed = (sessionId: string, message: string, error: unknown) =>
+    deps.logger.warn(message, {
+      session_id: sessionId,
+      error_name: error instanceof Error ? error.name : "UnknownError",
+    });
+  const store: WorkerSessionFiles["store"] = async (sessionId, fileId) => {
+    const answer = await readOnce(sessionId, fileId).catch(
+      (error): SessionFileAnswer => {
+        failed(
+          sessionId,
+          "A file attached to a session's message was not read",
+          error,
+        );
+        return { outcome: "unread", reason: "failed" };
+      },
+    );
+    // What people are shown of it never holds the file back from the work.
+    await files
+      .noteUnread(
+        sessionId,
+        fileId,
+        answer.outcome === "unread" ? (answer.held ?? answer.reason) : null,
+      )
+      .catch((error) =>
+        failed(
+          sessionId,
+          "Whether a session's file was read was not kept",
+          error,
+        ),
+      );
+    return answer;
+  };
   return {
     upToTurn: (sessionId, turn) => files.upToTurn(sessionId, turn),
-    async store(sessionId, fileId) {
-      const failed = (message: string, error: unknown) =>
-        deps.logger.warn(message, {
-          session_id: sessionId,
-          error_name: error instanceof Error ? error.name : "UnknownError",
-        });
-      const answer = await readOnce(sessionId, fileId).catch(
-        (error): SessionFileAnswer => {
-          failed("A file attached to a session's message was not read", error);
-          return { outcome: "unread", reason: "failed" };
+    store,
+    async open(call, fileId) {
+      const file = await openThreadFile(deps.thread, call, fileId).catch(
+        (error) => {
+          failed(
+            call.sessionId,
+            "A file of a session's thread was not opened",
+            error,
+          );
+          return null;
         },
       );
-      // What people are shown of it never holds the file back from the work.
-      await files
-        .noteUnread(
-          sessionId,
-          fileId,
-          answer.outcome === "unread" ? (answer.held ?? answer.reason) : null,
-        )
-        .catch((error) =>
-          failed("Whether a session's file was read was not kept", error),
-        );
-      return answer;
+      if (file === null) return { outcome: "unread", reason: "failed" };
+      if (file === "none") return { outcome: "unread", reason: "deleted" };
+      const answer = await store(call.sessionId, fileId);
+      return answer.outcome === "stored"
+        ? { ...answer, name: file.name }
+        : answer;
     },
   };
 }

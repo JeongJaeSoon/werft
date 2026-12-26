@@ -59,6 +59,7 @@
 | 파일 | 무엇을 쓰는가 | 무엇이 판정하는가 |
 | --- | --- | --- |
 | `packages/adapters/chat/slack/src/outbox-delivery.ts` | outbox의 행을 보내는 곳 | 보내기 직전에 위의 판정 |
+| `packages/adapters/chat/slack/src/slack-sent-files.ts` | 답에 붙일 파일의 내용. 스레드에는 `file_post` 행이 올리며, 그 전에는 아무에게도 보이지 않는다 | 내용을 보내기 직전에 위의 판정 |
 | `packages/adapters/chat/slack/src/slack-card-settle.ts` | 결정이 난 카드를 다시 그림 | 그리기 직전에 위의 판정. 아니면 다음 차례에 다시 묻는다 |
 | `packages/adapters/chat/slack/src/slack-interactions.ts` | 누른 카드와 창 | 코드 채널에 관한 카드는 여기서 다시 그리지 않고 `slack-card-settle.ts`에 맡긴다. 창은 누른 사람에게만 보인다 |
 | `packages/adapters/chat/slack/src/slack-session-status.ts` | 스레드의 상태 값 | 값만 나가고 내용이 없다 |

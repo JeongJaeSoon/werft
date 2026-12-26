@@ -15,6 +15,7 @@ import {
   sendFilesPart,
   statusPart,
   type ThreadPeopleReader,
+  threadFilesPart,
   threadPeoplePart,
   WAITS,
   type WaitArmStore,
@@ -35,6 +36,7 @@ export type WerftMcpPartDeps = {
   repositoryCommands: RepositoryCommandStore;
   /** Absent where the install keeps no copies of a session's files. */
   fileSender?: FileSender;
+  threadFiles?: Parameters<typeof threadFilesPart>[0];
   /** The response language the session's agent fixes, if it fixes one. */
   responseLanguageOf: NonNullable<Parameters<typeof docsPart>[2]>;
   authorization: AuthorizationPolicy;
@@ -76,6 +78,10 @@ export function werftMcpParts(
     threadPeoplePart(deps.threadPeople),
     // Where a person had the work moved to.
     codeChannelPart(deps.codeChannels),
+    // The files of the session's Slack thread, in and out.
+    ...(deps.threadFiles === undefined
+      ? []
+      : [threadFilesPart(deps.threadFiles)]),
     ...(deps.fileSender === undefined ? [] : [sendFilesPart(deps.fileSender)]),
 
     // A look-around run's proposals: seen and called in such a run alone.

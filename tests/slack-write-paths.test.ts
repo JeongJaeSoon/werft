@@ -101,7 +101,10 @@ test("each call that writes in Slack is one of these", () => {
     [`${host}/wiring/slack-proposal-start.ts`]: 2,
     [`${host}/wiring/slack-routine-pause.ts`]: 1,
     // The outbox's own sender, past `beginSend`.
-    [`${slack}/outbox-delivery.ts`]: 6,
+    [`${slack}/outbox-delivery.ts`]: 7,
+    // A file's bytes, judged as its answer is and seen by nobody until its
+    // row goes.
+    [`${slack}/slack-sent-files.ts`]: 1,
     // Posts already up: a card once its request ended, a pressed button's.
     [`${slack}/slack-card-settle.ts`]: 1,
     [`${slack}/slack-interactions.ts`]: 7,

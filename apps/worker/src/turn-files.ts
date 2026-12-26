@@ -6,6 +6,7 @@ import {
   TURN_FILE_MAX_BYTES,
   type TurnFile,
   type TurnFileUnread,
+  turnFileIdSchema,
   type WorkerScope,
 } from "@werft-ai/contracts";
 import type {
@@ -26,6 +27,11 @@ const AT_ONCE = 2;
 const TRIES = 4;
 /** What a name may take on disk, in bytes; a longer one keeps its extension. */
 const NAME_MAX_BYTES = 200;
+
+/** The platform's tool for a file of the thread, as the engine names it. */
+const OPEN_THREAD_FILE_TOOL = "mcp__werft__open_thread_file";
+/** Under the minute the engine gives a hook. */
+const OPEN_WAIT_MS = 50_000;
 
 /**
  * The name a file is saved under: its own, less what would make it another
@@ -76,6 +82,7 @@ export function sessionTurnFiles(options: {
   gateway: Pick<WorkerGatewayClient, "sessionFile">;
   objects: Pick<CheckpointObjectStore, "get">;
   warn: (message: string, fields: Record<string, unknown>) => void;
+  openWaitMs?: number;
 }) {
   const directory = turnFilesDirectory(options.home);
   const unread = new Map<string, TurnFileUnread>();
@@ -85,27 +92,39 @@ export function sessionTurnFiles(options: {
   const pathOf = (file: TurnFile) =>
     join(directory, file.id, savedFileName(file));
 
-  /** Why the file is not there, or nothing once it is. */
+  // The scope of the last `take`, for a file the agent opens in that turn.
+  let running: WorkerScope | undefined;
+  const opening = new Map<string, Promise<TurnFileUnread | undefined>>();
+
+  /**
+   * Why the file is not there, or nothing once it is. `open` asks for one of
+   * the thread's earlier messages, whose name comes with the answer.
+   */
   const fetchOne = async (
     scope: WorkerScope,
-    file: TurnFile,
+    asked: TurnFile,
+    open = false,
   ): Promise<TurnFileUnread | undefined> => {
-    const { id } = file;
+    const { id } = asked;
     const known = unread.get(id);
     if (known !== undefined) return known;
-    if (existsSync(pathOf(file))) return undefined;
+    if (existsSync(open ? join(directory, id) : pathOf(asked))) {
+      return undefined;
+    }
     if (options.gateway.sessionFile === undefined) return "failed";
     for (let left = TRIES - 1; ; left -= 1) {
       try {
         const answer = await options.gateway.sessionFile({
           ...scope,
           file_id: id,
+          ...(open && { open }),
         });
         if (answer.outcome === "unread") {
           const reason = answer.held ?? answer.reason;
-          if (!MAY_PASS.has(reason)) unread.set(id, reason);
+          if (!open && !MAY_PASS.has(reason)) unread.set(id, reason);
           return reason;
         }
+        const file = { id, name: answer.name ?? asked.name };
         const bytes = await options.objects.get(answer.key);
         if (bytes === undefined) return "failed";
         // Whole or not there: a turn cut here reads no half of a file.
@@ -140,6 +159,7 @@ export function sessionTurnFiles(options: {
       scope: WorkerScope,
       files: readonly TurnFile[] = [],
     ): Promise<string | undefined> {
+      running = scope;
       // The engine's tools run beside this process: one may have taken it.
       makeTurnFilesDirectory(options.home);
       const named = new Set(files.map(({ id }) => id));
@@ -173,6 +193,38 @@ export function sessionTurnFiles(options: {
           reason: missing.get(file.id),
         })),
       );
+    },
+
+    /**
+     * Before the engine's call to open a file of the thread: lays it out, or
+     * says why the call is refused. Null lets the call through, to a server
+     * that answers it by whether the session has the file.
+     */
+    async beforeTool(
+      tool: string,
+      input: Record<string, unknown>,
+    ): Promise<string | null> {
+      if (tool !== OPEN_THREAD_FILE_TOOL || running === undefined) return null;
+      // It names a folder: nothing but an id goes further.
+      const id = turnFileIdSchema.safeParse(input.id).data;
+      if (id === undefined) return null;
+      makeTurnFilesDirectory(options.home);
+      const one =
+        opening.get(id) ??
+        fetchOne(running, { id, name: null }, true).finally(() =>
+          opening.delete(id),
+        );
+      opening.set(id, one);
+      const reason = await Promise.race([
+        one,
+        Bun.sleep(options.openWaitMs ?? OPEN_WAIT_MS).then(
+          () => "slow" as const,
+        ),
+      ]);
+      if (reason === undefined || reason === "deleted") return null;
+      return reason === "slow"
+        ? "The file is still being read. Call this tool again in a moment."
+        : `The file was not opened: ${UNREAD[reason]}.`;
     },
   };
 }

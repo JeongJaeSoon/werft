@@ -16,6 +16,7 @@ import {
   type RuntimeModule,
   type RuntimeProfileInput,
   type RuntimeStart,
+  type ToolPrecheck,
 } from "@werft-ai/runtime-core";
 import { installedRuntimes } from "@werft-ai/runtime-registry";
 import { REPAIR_TOOL_PATH } from "./attribution-repair.ts";
@@ -159,6 +160,12 @@ export function createWorkerHost(
     );
   const eventCodecFor = (kind: string) =>
     kind === runtime.descriptor.kind ? runtime.eventCodec : undefined;
+  const turnFiles = sessionTurnFiles({
+    home: config.runtime.home,
+    gateway,
+    objects,
+    warn: (message, fields) => logger.warn(message, fields),
+  });
   host = new WorkerHost({
     checkpoints:
       overrides.checkpoints ??
@@ -242,12 +249,7 @@ export function createWorkerHost(
         signal,
       }),
     memory: sessionMemoryFolder(config.runtime.home, gateway),
-    turnFiles: sessionTurnFiles({
-      home: config.runtime.home,
-      gateway,
-      objects,
-      warn: (message, fields) => logger.warn(message, fields),
-    }),
+    turnFiles,
     sentFiles: sentFileCheck({ gateway, objects, warn }),
     placeInstructions: (claim, signal) =>
       placeInstructionFiles({
@@ -286,7 +288,9 @@ export function createWorkerHost(
       : {}),
     logger,
     objectStoreAccess: objectToken,
-    runtimes: overrides.runtimes ?? workerRuntimeRegistry(config, engines),
+    runtimes:
+      overrides.runtimes ??
+      workerRuntimeRegistry(config, engines, turnFiles.beforeTool),
     eventCodecFor,
     telemetry:
       overrides.telemetry ??
@@ -329,8 +333,10 @@ export function workerRuntimeRegistry(
     timeouts?: Pick<WorkerTimeouts, "toolUseFrameWaitMs">;
   },
   engines: EngineProcesses,
+  openFile: ToolPrecheck = async () => null,
 ): RuntimeRegistry {
   const installed = new InstalledRuntimes([imageRuntime()]);
+  const precheckPush = createPushPrecheck(config.runtime.cwd);
   return {
     launcherFor(session, claim): RuntimeLauncher {
       const module = installed.require(session.kind);
@@ -339,7 +345,8 @@ export function workerRuntimeRegistry(
         processObserver: engines,
         stateDir: config.runtime.claudeConfigDir,
         providerMaxRetries: config.runtime.providerMaxRetries,
-        precheckTool: createPushPrecheck(config.runtime.cwd),
+        precheckTool: async (tool, input) =>
+          (await precheckPush(tool, input)) ?? openFile(tool, input),
         ...(config.timeouts?.toolUseFrameWaitMs === undefined
           ? {}
           : { toolCallWaitMs: config.timeouts.toolUseFrameWaitMs }),

@@ -73,10 +73,13 @@ export function workerFolderCalls<Principal>(
         return { outcome: "unread", reason: "failed" };
       }
       await owned(fence);
-      return deps.sessionFiles.store(
-        fence.sessionId as SessionId,
-        request.file_id,
-      );
+      const sessionId = fence.sessionId as SessionId;
+      return request.open === true
+        ? deps.sessionFiles.open(
+            { sessionId, attemptId: fence.attemptId },
+            request.file_id,
+          )
+        : deps.sessionFiles.store(sessionId, request.file_id);
     },
 
     // The files a completed turn picked to send, and what its worker made of

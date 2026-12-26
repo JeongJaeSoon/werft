@@ -61,6 +61,7 @@ import {
   type SurfaceBindingStore,
   type SurfaceGuestPauseStore,
   type SurfaceInstallStore,
+  type ThreadFileReader,
 } from "@werft-ai/platform";
 import type { ApiRouter } from "../api/app.ts";
 import {
@@ -99,6 +100,7 @@ import {
   createSlackSessionPlaceObserver,
   createSlackSigningSecrets,
   createSlackStartChannels,
+  createSlackThreadFiles,
   createSlackThreadReader,
   createSlackTokenRevoked,
   createSlackWelcome,
@@ -347,6 +349,11 @@ type ThreadReaderDeps = {
 export const wireSlackThreadReader = (
   deps: ThreadReaderDeps,
 ): ConversationThreadReader => createSlackThreadReader(threadReads(deps));
+
+/** The files of a session's thread, heard of whom its posts are. */
+export const wireSlackThreadFiles = (
+  deps: ThreadReaderDeps,
+): ThreadFileReader => createSlackThreadFiles(threadReads(deps));
 
 /** An audit read's thread reads, which share nothing with a turn's. */
 export const wireSlackAuditThreadReader = (

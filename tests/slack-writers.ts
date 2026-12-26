@@ -37,6 +37,9 @@ export function uses(pattern: RegExp): Record<string, number> {
   );
 }
 
-/** A call that writes in Slack itself, not by a row of the outbox. */
+/**
+ * A call that writes in Slack itself, not by a row of the outbox; `upload`
+ * hands it a file's bytes, before a row posts them.
+ */
 export const DIRECT_SLACK_WRITE =
-  /(?:(?:slack|[aA]pi)\s*\.(?:postMessage|editMessage|deleteMessage|updateMessage|postEphemeral|setStatus|openView|updateView|publishView|addReaction)\??\.?|\bpostAgentEphemeral)\(/g;
+  /(?:(?:slack|[aA]pi|deps(?=\.upload\())\s*\.(?:postMessage|postFiles|upload|editMessage|deleteMessage|updateMessage|postEphemeral|setStatus|openView|updateView|publishView|addReaction)\??\.?|\bpostAgentEphemeral)\(/g;

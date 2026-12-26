@@ -13,4 +13,12 @@ export interface WorkerSessionFiles {
    * why there are none to read. Asked again, it answers from what is stored.
    */
   store(sessionId: SessionId, fileId: string): Promise<SessionFileAnswer>;
+  /**
+   * The same of a file of the session's thread, which the running turn makes
+   * the session's; `deleted` for one the thread does not have to open.
+   */
+  open(
+    call: { sessionId: SessionId; attemptId: string },
+    fileId: string,
+  ): Promise<SessionFileAnswer>;
 }

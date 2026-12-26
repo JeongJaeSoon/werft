@@ -70,6 +70,7 @@ export {
   createSlackStartChannels,
   createSlackSystemAppApi,
   createSlackSystemAppService,
+  createSlackThreadFiles,
   createSlackThreadReader,
   createSlackTokenRevoked,
   createSlackWelcome,

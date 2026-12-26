@@ -17,10 +17,14 @@ afterEach(() => {
 
 const SCOPE = { session_id: randomUUID() } as unknown as WorkerScope;
 
-/** `cutOff`: the calls that get no answer before the first that does. */
+/**
+ * `cutOff`: the calls that get no answer before the first that does.
+ * `openWaitMs`: how long a call to open a file waits, for a store slower yet.
+ */
 function stage(
   answers: Record<string, SessionFileAnswer | "throws">,
   cutOff = 0,
+  openWaitMs?: number,
 ) {
   const home = mkdtempSync(join(tmpdir(), "turn-files-"));
   homes.push(home);
@@ -42,8 +46,14 @@ function stage(
         return answer;
       },
     },
-    objects: { get: async (key) => new TextEncoder().encode(`of ${key}`) },
+    objects: {
+      get: async (key) => {
+        if (openWaitMs !== undefined) await Bun.sleep(openWaitMs + 30);
+        return new TextEncoder().encode(`of ${key}`);
+      },
+    },
     warn: (message) => warned.push(message),
+    ...(openWaitMs !== undefined && { openWaitMs }),
   });
   return { files, asked, warned, directory: turnFilesDirectory(home) };
 }
@@ -193,6 +203,59 @@ test("a call cut off is made again at once, and said only when it goes on", asyn
   const on = stage({ F1: "throws" });
   await on.files.take(SCOPE, [{ id: "F1", name: "a" }]);
   expect(on.warned).toHaveLength(1);
+});
+
+describe("a file of the thread the agent opens", () => {
+  const OPEN = "mcp__werft__open_thread_file";
+
+  test("is laid out by its own name before the call goes on, once", async () => {
+    const { files, asked, directory } = stage({
+      F9: { ...stored("nine"), name: "실적/3분기.xlsx" },
+    });
+    await files.take(SCOPE);
+    const both = [1, 2].map(() => files.beforeTool(OPEN, { id: "F9" }));
+    expect(await Promise.all(both)).toEqual([null, null]);
+    expect(readFileSync(join(directory, "F9", "실적_3분기.xlsx"), "utf8")).toBe(
+      "of nine",
+    );
+    expect(await files.beforeTool(OPEN, { id: "F9" })).toBeNull();
+    expect(asked).toEqual(["F9"]);
+  });
+
+  test("that is not to be read refuses the call with why", async () => {
+    const { files, directory } = stage({
+      F9: { outcome: "unread", reason: "too_large" },
+      F8: { outcome: "unread", reason: "deleted" },
+    });
+    await files.take(SCOPE);
+    expect(await files.beforeTool(OPEN, { id: "F9" })).toBe(
+      "The file was not opened: larger than 64 MB.",
+    );
+    // The server refuses this one: the session has no such file.
+    expect(await files.beforeTool(OPEN, { id: "F8" })).toBeNull();
+    expect(readdirSync(directory)).toEqual([]);
+  });
+
+  test("[보안] is asked for by an id alone, and by no other tool", async () => {
+    const { files, asked, directory } = stage({ F9: stored("nine") });
+    await files.take(SCOPE, [{ id: "F9", name: "a" }]);
+    for (const id of ["../F9", "..", "", 9, undefined]) {
+      expect(await files.beforeTool(OPEN, { id })).toBeNull();
+    }
+    expect(await files.beforeTool("Bash", { id: "F8" })).toBeNull();
+    expect(asked).toEqual(["F9"]);
+    expect(readdirSync(directory)).toEqual(["F9"]);
+  });
+
+  test("that takes longer than a call may wait is to be asked for again", async () => {
+    const { files } = stage({ F9: stored("nine") }, 0, 1);
+    await files.take(SCOPE);
+    expect(await files.beforeTool(OPEN, { id: "F9" })).toContain(
+      "still being read",
+    );
+    await Bun.sleep(60);
+    expect(await files.beforeTool(OPEN, { id: "F9" })).toBeNull();
+  });
 });
 
 test("a file no message has any more is taken out", async () => {

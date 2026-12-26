@@ -1223,9 +1223,13 @@ export const memoryFolderFileSchema = z.object({
 // announced `agent_memory`, on a claim that carried it.
 export const memoryFilesRequestSchema = workerScopeSchema.strict();
 
-/** One file a turn's input named, to be read from the session's objects. */
+/**
+ * One file a turn's input named, to be read from the session's objects; with
+ * `open`, one of the session's thread its agent opens, the session's from the
+ * running turn on.
+ */
 export const sessionFileRequestSchema = workerScopeSchema
-  .extend({ file_id: turnFileIdSchema })
+  .extend({ file_id: turnFileIdSchema, open: z.literal(true).optional() })
   .strict();
 export type SessionFileRequest = z.infer<typeof sessionFileRequestSchema>;
 

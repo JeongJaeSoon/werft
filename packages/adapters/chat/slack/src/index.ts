@@ -99,6 +99,7 @@ export {
 } from "./slack-stopped-work.ts";
 export * from "./slack-system-app-api.ts";
 export * from "./slack-system-app-service.ts";
+export * from "./slack-thread-files.ts";
 export * from "./slack-thread-reader.ts";
 export * from "./slack-thread-shadow.ts";
 export * from "./slack-token-gone.ts";

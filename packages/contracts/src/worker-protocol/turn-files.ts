@@ -45,6 +45,8 @@ export const sessionFileAnswerSchema = z.discriminatedUnion("outcome", [
     key: z.string().min(1),
     /** `txt` for a file of any other form too: an older worker reads no more. */
     kind: z.enum(TURN_FILE_KIND_VALUES),
+    /** Of a file asked for with `open`, as `TurnFile` has it. */
+    name: turnFileSchema.shape.name.optional(),
   }),
   z.object({
     outcome: z.literal("unread"),

@@ -5,6 +5,7 @@ import {
   TURN_FILE_HELD_VALUES,
   type TurnFileHeld,
 } from "@werft-ai/contracts";
+import type { SessionThread } from "@werft-ai/platform";
 import { sessionFilesPrefix, wireSessionFiles } from "./session-files.ts";
 
 const sessionId = () => brandedSessionIdSchema.parse(randomUUID());
@@ -21,14 +22,50 @@ function stage(
     held?: TurnFileHeld;
     /** The store that keeps what could not be read does not answer. */
     noteFails?: boolean;
+    /** The session's thread, in place of its messages: null when not read. */
+    thread?: {
+      files: string[] | null;
+      turn: number | null;
+      postGone?: true;
+    };
   } = {},
 ) {
   const stored = new Map<string, Uint8Array>();
   const calls: string[] = [];
   const warned: unknown[] = [];
   const noted: (string | null)[] = [];
-  const has = options.has ?? (() => true);
+  const { thread } = options;
+  let has = options.has ?? (() => thread === undefined);
+  const opened: unknown[] = [];
   const files = wireSessionFiles({
+    thread: {
+      store: {
+        threadOf: async ({ attemptId }) =>
+          thread === undefined || attemptId !== "att-1"
+            ? null
+            : ({ turn: thread.turn } as SessionThread),
+        open: async (session, at, file) => {
+          if (thread?.postGone) return false;
+          opened.push([session, at.turn, file.id]);
+          has = () => true;
+          return true;
+        },
+      },
+      reader: {
+        read: async () =>
+          thread?.files === null
+            ? null
+            : {
+                files: (thread?.files ?? []).map((id) => ({
+                  id,
+                  name: `${id}.xlsx`,
+                  post: { ts: "1.1", slackUserId: "U1" },
+                })),
+                closed: 0,
+                more: false,
+              },
+      },
+    },
     files: {
       upToTurn: async () => [],
       reader: async (session, fileId) =>
@@ -75,7 +112,7 @@ function stage(
     },
     logger: { warn: (...said: unknown[]) => warned.push(said) } as never,
   });
-  return { files, stored, calls, warned, noted };
+  return { files, stored, calls, warned, noted, opened };
 }
 
 describe("a file attached to a session's message", () => {
@@ -177,4 +214,41 @@ describe("a file attached to a session's message", () => {
     expect(both[0]).toEqual(both[1]);
     expect(calls).toHaveLength(2);
   });
+});
+
+describe("a file of the session's thread its agent opens", () => {
+  const call = { sessionId: SESSION, attemptId: "att-1" };
+
+  test("is the session's from the running turn on, and comes with its name", async () => {
+    const { files, opened } = stage({ thread: { files: ["F1"], turn: 3 } });
+    expect(await files.store(SESSION, "F1")).toMatchObject({
+      outcome: "unread",
+    });
+    expect(await files.open(call, "F1")).toEqual({
+      outcome: "stored",
+      key: `${sessionFilesPrefix(SESSION)}F1.txt`,
+      kind: "txt",
+      name: "F1.xlsx",
+    });
+    expect(opened).toEqual([[SESSION, 3, "F1"]]);
+  });
+
+  for (const [why, thread, reason, attemptId] of [
+    ["the thread does not list", { files: ["F2"], turn: 1 }, "deleted"],
+    ["no turn runs to open", { files: ["F1"], turn: null }, "deleted"],
+    ["was deleted", { files: ["F1"], turn: 1, postGone: true }, "deleted"],
+    ["Slack does not tell of", { files: null, turn: 1 }, "failed"],
+    ["another attempt asks for", { files: ["F1"], turn: 1 }, "deleted", "att"],
+  ] as const) {
+    test(`[보안] is asked of nobody when it is one ${why}`, async () => {
+      const { files, calls, opened } = stage({
+        thread: { ...thread, files: thread.files && [...thread.files] },
+      });
+      expect(
+        await files.open({ ...call, ...(attemptId && { attemptId }) }, "F1"),
+      ).toEqual({ outcome: "unread", reason });
+      expect(calls).toEqual([]);
+      expect(opened).toEqual([]);
+    });
+  }
 });

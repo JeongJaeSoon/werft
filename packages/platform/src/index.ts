@@ -320,6 +320,7 @@ export * from "./surface/ports/surface-outbox-codes.ts";
 export * from "./surface/ports/surface-pending-prompt.ts";
 export * from "./surface/ports/surface-thread-line.ts";
 export * from "./surface/ports/routine-proposal-card.ts";
+export * from "./surface/ports/thread-files.ts";
 export * from "./surface/ports/told-place.ts";
 export * from "./surface/ports/surface-binding-store.ts";
 export * from "./surface/ports/conversation-rollout-store.ts";
