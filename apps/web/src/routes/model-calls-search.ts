@@ -1,4 +1,5 @@
 import type {
+  ModelCall,
   ModelCallPeriodName,
   ModelCallResult,
   UsageSummaryScope,
@@ -13,6 +14,7 @@ import {
   MODEL_CALL_PERIODS,
   MODEL_CALL_RESULT_VALUES,
   MODEL_CALL_SORT_VALUES,
+  NO_PICKS,
   pastedAs,
 } from "@werft-ai/react/components";
 import { operationsSearch } from "./operations-search.ts";
@@ -41,6 +43,8 @@ export interface ModelCallsSearch {
   readonly conversation?: string | undefined;
   /** The call that is open. */
   readonly call?: string | undefined;
+  /** Its day (UTC), which its number may not tell once it was moved. */
+  readonly on?: string | undefined;
 }
 
 export const PERIOD_NAMES = Object.keys(
@@ -76,6 +80,24 @@ function someOf<Value>(
     ? undefined
     : [...new Set(known)].slice(0, VALUES_MAX);
 }
+
+const DAY_MS = 86_400_000;
+
+/** A day as an address and a date field have it: YYYY-MM-DD, in UTC. */
+export const dayText = (at: number) => new Date(at).toISOString().slice(0, 10);
+
+/** All of that day; undefined for a text that is none. */
+export function dayRange(day: unknown): CallRange | undefined {
+  if (typeof day !== "string" || !/^\d{4}-\d\d-\d\d$/.test(day)) return;
+  const from = Date.parse(day);
+  return Number.isNaN(from) ? undefined : { from, to: from + DAY_MS };
+}
+
+/** The one day a part is all of. */
+export const dayOfRange = (range: CallRange | undefined) =>
+  range && range.from % DAY_MS === 0 && range.to - range.from === DAY_MS
+    ? dayText(range.from)
+    : undefined;
 
 /** Both times, or neither: a part no longer than the period. */
 function rangeOf(
@@ -117,6 +139,7 @@ export function modelCallsSearch(
     session: uuid(search.session),
     conversation: uuid(search.conversation),
     call: text(search.call),
+    on: dayRange(search.on) && String(search.on),
   };
   return Object.fromEntries(
     Object.entries(kept).filter(([, value]) => value !== undefined),
@@ -160,6 +183,36 @@ export function picksOf(search: ModelCallsSearch): CallPicks {
 
 const some = <Value>(values: readonly Value[]) =>
   values.length === 0 ? undefined : values;
+
+/** No call this new was moved to file storage. */
+const isOld = ({ ended_at }: ModelCall, now: number) =>
+  Date.parse(ended_at) < now - 30 * DAY_MS;
+
+const dayOfCall = ({ ended_at }: ModelCall) => ended_at.slice(0, 10);
+
+/** The address that opens a call, today and once it was moved. */
+export const searchOfCall = (call: ModelCall) => ({
+  call: call.id,
+  on: dayOfCall(call),
+});
+
+/** The calls of its session or its conversation alone: of its day, when old. */
+export function searchOfPlace(call: ModelCall, now: number) {
+  const { session_id: session, conversation_id: conversation } = call;
+  return {
+    ...searchOfPicks({
+      ...NO_PICKS,
+      range: isOld(call, now) ? dayRange(dayOfCall(call)) : undefined,
+      place:
+        session !== null
+          ? { kind: "session", id: session }
+          : conversation !== null
+            ? { kind: "conversation", id: conversation }
+            : undefined,
+    }),
+    ...(isOld(call, now) && { period: "30d" as const }),
+  };
+}
 
 /** The part of the address `picks` are; what is not picked is left out of it. */
 export function searchOfPicks(picks: CallPicks) {

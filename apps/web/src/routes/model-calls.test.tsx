@@ -642,6 +642,188 @@ describe("모델 호출 탭", () => {
       expect(asked(shown, "").at(-1)?.has("slow")).toBe(false),
     );
   });
+
+  const OLD = "2026-11-05";
+  const OLD_RANGE = {
+    from: `${OLD}T00:00:00.000Z`,
+    to: "2026-11-06T00:00:00.000Z",
+  };
+  const oldCall = (figures: Partial<ModelCall> = {}) =>
+    call("14:12:00", { ended_at: `${OLD}T09:12:00.000Z`, ...figures });
+  /** The last 30 days have the calls above; the old day has one. */
+  const oldRoutes = (items: readonly ModelCall[]): Routes => {
+    const since = Date.parse(OLD_RANGE.from);
+    const ofDay = summary({
+      period: { since: OLD_RANGE.from, until: OLD_RANGE.to },
+      buckets: summary().buckets.map((bucket, index) => ({
+        ...bucket,
+        since: new Date(since + index * HOUR).toISOString(),
+      })),
+      period_call_count: items.length,
+    });
+    return {
+      [`${BASE}/summary`]: ({ url }) =>
+        json(
+          200,
+          new URL(url).searchParams.has("from")
+            ? ofDay
+            : summary({
+                period: {
+                  since: "2026-11-17T00:00:00.000Z",
+                  until: "2026-12-17T00:00:00.000Z",
+                },
+              }),
+        ),
+      [BASE]: () => json(200, page(items)),
+    };
+  };
+  const dayField = () =>
+    screen.findByLabelText<HTMLInputElement>("하루 고르기 (UTC)");
+
+  test("30일보다 오래된 날을 고르면 그날의 그래프와 목록이 나오고, 기간을 고르면 돌아온다", async () => {
+    const shown = at("", oldRoutes([oldCall()]));
+    await list();
+    // Half a year typed is no day with records.
+    fireEvent.change(await dayField(), { target: { value: "0002-11-05" } });
+    expect(shown.history.location.search).not.toContain("from=");
+    fireEvent.change(await dayField(), { target: { value: OLD } });
+    await waitFor(() =>
+      expect(asked(shown, "").at(-1)?.get("from")).toBe(OLD_RANGE.from),
+    );
+    expect(asked(shown, "").at(-1)?.get("to")).toBe(OLD_RANGE.to);
+    expect(asked(shown, "/connections").at(-1)?.get("from")).toBe(
+      OLD_RANGE.from,
+    );
+    expect((await dayField()).value).toBe(OLD);
+    const periods = screen.getByRole("group", { name: "기간" });
+    await waitFor(() =>
+      expect(
+        within(periods).queryAllByRole("button", { pressed: true }),
+      ).toEqual([]),
+    );
+    const drawn = (await graph()).closest("section")?.textContent ?? "";
+    expect(drawn).toContain("11월 5일");
+
+    const user = await setupUser();
+    await user.click(within(periods).getByRole("button", { name: "24시간" }));
+    await waitFor(() =>
+      expect(shown.history.location.search).not.toContain("from="),
+    );
+    expect((await dayField()).value).toBe("");
+  });
+
+  test("옮긴 호출이 있는 기간을 하루 넘게 물은 주소는 까닭을 한 번만 알리고, 목록은 보인다", async () => {
+    const over = () =>
+      json(400, {
+        error: {
+          code: "BAD_REQUEST",
+          message: "x",
+          details: { reason_code: "moved_calls_over_a_day" },
+        },
+      });
+    at("?period=30d&from=2026-11-05T00:00:00Z&to=2026-11-07T00:00:00Z", {
+      ...oldRoutes([oldCall()]),
+      [`${BASE}/summary`]: ({ url }) =>
+        new URL(url).searchParams.has("from") ? over() : json(200, summary()),
+      [`${BASE}/connections`]: over,
+    });
+    expect(await list()).toBeTruthy();
+    expect(
+      await screen.findAllByText(
+        "오래된 호출은 하루씩 볼 수 있습니다. 날짜를 하나만 골라 주세요.",
+      ),
+    ).toHaveLength(1);
+    expect(screen.queryAllByRole("button", { name: "다시 시도" })).toEqual([]);
+  });
+
+  test("비용이 없는 옮긴 호출의 번호는 날짜도 골라야 한다고 알리고, 고르면 그날에서 찾는다", async () => {
+    const failed = oldCall({ result: "busy", tokens: null });
+    const shown = at(`?q=${failed.id}`, {
+      ...oldRoutes([failed]),
+      [`${BASE}/find`]: ({ url }) =>
+        json(
+          200,
+          new URL(url).searchParams.has("from")
+            ? { found: "call", ...page([failed]) }
+            : { found: null, ...page([]), moved_through: "2026-11-15" },
+        ),
+    });
+    expect(
+      await screen.findByText(/11월 15일까지의 호출이면 위에서 날짜도/),
+    ).toBeTruthy();
+    fireEvent.change(await dayField(), { target: { value: OLD } });
+    expect(await screen.findByText(/^11월 5일의 호출에서 찾았/)).toBeTruthy();
+    const last = asked(shown, "/find").at(-1);
+    expect([last?.get("number"), last?.get("from"), last?.get("to")]).toEqual([
+      failed.id,
+      OLD_RANGE.from,
+      OLD_RANGE.to,
+    ]);
+  });
+
+  test("연 호출은 날짜와 함께 주소에 남고, 옮긴 날의 대화는 그날만 세어 그날로 좁힌다", async () => {
+    const one = oldCall({
+      kind: "m2",
+      session_id: null,
+      conversation_id: crypto.randomUUID(),
+      conversation_kind: "channel",
+      turn_sequence: null,
+      turn_call: null,
+    });
+    const shown = at(`?period=30d&from=${OLD_RANGE.from}&to=${OLD_RANGE.to}`, {
+      ...oldRoutes([one]),
+      [`${BASE}/${one.id}`]: () => json(200, detail(one)),
+    });
+    const user = await setupUser();
+    const [row] = within(await list()).getAllByRole("button", {
+      name: /호출 열기$/,
+    });
+    if (row === undefined) throw new Error("no row");
+    await user.click(row);
+    const dialog = await screen.findByRole("dialog", { name: "호출 상세" });
+    expect(
+      await within(dialog).findByText("11월 5일 1개 가운데 1번째"),
+    ).toBeTruthy();
+    expect(new URLSearchParams(shown.history.location.search).get("on")).toBe(
+      OLD,
+    );
+    const read = asked(shown, `/${one.id}`).at(-1);
+    expect([read?.get("from"), read?.get("to")]).toEqual([
+      OLD_RANGE.from,
+      OLD_RANGE.to,
+    ]);
+    await user.click(
+      within(dialog).getByRole("button", { name: "이 대화의 호출만 보기" }),
+    );
+    await waitFor(() =>
+      expect(asked(shown, "").at(-1)?.get("conversation_id")).toBe(
+        one.conversation_id,
+      ),
+    );
+    expect(asked(shown, "").at(-1)?.get("from")).toBe(OLD_RANGE.from);
+    const address = new URLSearchParams(shown.history.location.search);
+    expect([address.has("call"), address.has("on")]).toEqual([false, false]);
+  });
+
+  test("비어 있는 쪽 뒤에 더 있으면 이어서 읽고, 그동안 없다고 하지 않는다", async () => {
+    const [only] = CALLS;
+    if (only === undefined) throw new Error("no call");
+    const shown = at("", {
+      [BASE]: ({ url }) =>
+        json(
+          200,
+          new URL(url).searchParams.has("cursor")
+            ? page([only])
+            : { items: [], next_cursor: "next" },
+        ),
+    });
+    const rows = await list();
+    await within(rows).findAllByRole("button", { name: /호출 열기$/ });
+    expect(asked(shown, "").map((query) => query.get("cursor"))).toEqual([
+      null,
+      "next",
+    ]);
+  });
 });
 
 describe("모델 호출 탭의 주소", () => {

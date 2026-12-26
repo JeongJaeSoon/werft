@@ -60,7 +60,7 @@ export interface CallDetailProps {
   /** The calls above and below it in the list. */
   readonly above?: (() => void) | undefined;
   readonly below?: (() => void) | undefined;
-  readonly onOpen: (id: string) => void;
+  readonly onOpen: (call: ModelCall) => void;
   /** Lists the calls of its session or its conversation alone. */
   readonly onOnly: (call: ModelCall) => void;
   /** The address that opens this call again. */
@@ -278,6 +278,10 @@ function Detail({
   const inSession = call.session_id !== null;
   const helper = m.helpers[call.kind];
   const numbers = numbersOf(detail, m);
+  const ofThem = [
+    wholeNumber(near.call_count),
+    wholeNumber(near.position),
+  ] as const;
   return (
     <>
       <p className="m-0 mb-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-control">
@@ -335,7 +339,11 @@ function Detail({
       <Tools tools={detail.tools ?? []} toolLink={toolLink} />
       <Part
         title={inSession ? m.nearInSession : m.nearInConversation}
-        side={m.nth(wholeNumber(near.call_count), wholeNumber(near.position))}
+        side={
+          inSession
+            ? m.nth(...ofThem)
+            : m.nthOn(dateWords(at, locale), ...ofThem)
+        }
       >
         <ol className="m-0 list-none p-0">
           {near.items.map((item) => (
@@ -344,12 +352,13 @@ function Detail({
                 call={item}
                 day={at}
                 current={item.id === call.id}
-                onOpen={() => onOpen(item.id)}
+                onOpen={() => onOpen(item)}
               />
             </li>
           ))}
         </ol>
-        {near.call_count > 1 ? (
+        {/* A conversation's other days are not counted here. */}
+        {near.call_count > 1 || !inSession ? (
           <Button
             type="button"
             variant="outline"
