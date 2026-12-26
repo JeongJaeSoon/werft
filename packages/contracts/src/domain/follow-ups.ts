@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { TASK_INTERPRETATION_TEXT_MAX } from "../domain/task.ts";
 import { SLACK_UNHEARD_REASON_VALUES } from "../surface/slack/slack-audience.ts";
+import { TASK_INTERPRETATION_TEXT_MAX } from "./task.ts";
 
 // A follow-up: a line an agent sets in a turn to look at its thread again
 // later. When its time comes it wakes a turn of the agent's own in that
@@ -13,7 +13,7 @@ export {
   type FollowUpEndReason,
   type FollowUpHoldReason,
   type FollowUpState,
-} from "./follow-up-states.ts";
+} from "../conversations/follow-up-states.ts";
 
 /** Why a turn may not set a follow-up where it is. */
 export const FOLLOW_UP_SET_REFUSAL_VALUES = [
