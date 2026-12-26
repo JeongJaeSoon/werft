@@ -1483,3 +1483,37 @@ test("a request asked in a DM is answered on its card only while its session is 
     waiting.find((row) => row.sessionId === id)?.onCard;
   expect([onCard(shared.id), onCard(kept.id)]).toEqual([false, true]);
 }, 30_000);
+
+// Last: every test here is of this one agent.
+test("nothing of a deleted agent's is on the tab, and its [Turn back on] turns nothing on for its maker or an admin", async () => {
+  const on = await routine(me, "On at the deletion");
+  const paused = await routine(me, "Paused at the deletion", "paused");
+  const reminder = await lookBack(me, "Open at the deletion");
+  expect(
+    await schema.createPostgresAgentStore(db).archive({
+      principal: consoleCallerOf(confirmed(admin), stage.workspaceId),
+      workspaceId: stage.workspaceId as never,
+      agentId: stage.agentId as never,
+      deletedBy: admin.userId,
+    }),
+  ).toMatchObject({ outcome: "archived" });
+  const home = homeWith("on");
+  for (const person of [me, admin]) {
+    expect((await workOf(person, home)).scheduled).toEqual([]);
+    for (const id of [on, paused]) {
+      expect(
+        await home.move(confirmed(person), at(person), {
+          act: "routine_resume",
+          id,
+        }),
+      ).toBe("refused");
+      expect(await stateOf("routines", id)).toBe("ended");
+    }
+    expect(
+      await home.move(confirmed(person), at(person), {
+        act: "follow_up_stop",
+        id: reminder,
+      }),
+    ).toBe("refused");
+  }
+}, 30_000);

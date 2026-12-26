@@ -20,9 +20,11 @@ import {
 import { and, eq, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
-import { createPostgresAgentStore } from "./agents/agents.ts";
 import { createPostgresExtensionBundleStore } from "./extensions/bundles/extension-bundles.ts";
-import { createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork } from "./index.ts";
+import {
+  createPostgresAgentStore,
+  createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
+} from "./index.ts";
 import * as schema from "./schema.ts";
 import {
   extensionBundles,

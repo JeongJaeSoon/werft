@@ -104,6 +104,7 @@ const COPY: Readonly<
         lookAroundPlace: string;
       };
       started: string;
+      ended: string;
       once: string;
       daily: string;
       weekdays: string;
@@ -150,6 +151,7 @@ const COPY: Readonly<
         "이 스레드가 아니라 이 채널에 새 글로, 할 만한 일을 찾았을 때만",
     },
     started: "켜짐",
+    ended: "에이전트가 삭제되어 이 루틴은 더 실행되지 않아요",
     once: "{date} {time} 한 번",
     daily: "매일 {time}",
     weekdays: "평일 {time}",
@@ -205,6 +207,7 @@ const COPY: Readonly<
         "このスレッドではなくこのチャンネルに新しい投稿で、やる価値のある作業を見つけたときだけ",
     },
     started: "開始済み",
+    ended: "エージェントが削除されたため、このルーティンはもう実行されません",
     once: "{date} {time} に1回",
     daily: "毎日 {time}",
     weekdays: "平日 {time}",
@@ -261,6 +264,7 @@ const COPY: Readonly<
         "A new post in this channel, not this thread, only when it finds work worth doing",
     },
     started: "Started",
+    ended: "The agent was deleted, so this routine no longer runs",
     once: "Once on {date} at {time}",
     daily: "Every day at {time}",
     weekdays: "Weekdays at {time}",
@@ -514,23 +518,27 @@ export function slackRoutineProposalMessage(input: {
   };
 }
 
+type OverCard = { locale: UserLocale; text: string; draft: SlackRoutineDraft };
+
+/** The draft, and a last line of how it ended in the place of [Start]. */
+const overMessage = (
+  input: OverCard,
+  how: string,
+): { text: string; blocks: unknown[] } => ({
+  text: fallbackOf(input.locale, input.draft),
+  blocks: [
+    ...draftBlocks(input.locale, input.text, input.draft),
+    { type: "context", elements: [plain(how)] },
+  ],
+});
+
 /** The same card once its time to start passed: the draft, and no [Start]. */
-export function slackExpiredRoutineProposalMessage(input: {
-  locale: UserLocale;
-  text: string;
-  draft: SlackRoutineDraft;
-}): { text: string; blocks: unknown[] } {
-  return {
-    text: fallbackOf(input.locale, input.draft),
-    blocks: [
-      ...draftBlocks(input.locale, input.text, input.draft),
-      {
-        type: "context",
-        elements: [plain(SLACK_NOTICE_MESSAGES[input.locale].proposalExpired)],
-      },
-    ],
-  };
-}
+export const slackExpiredRoutineProposalMessage = (input: OverCard) =>
+  overMessage(input, SLACK_NOTICE_MESSAGES[input.locale].proposalExpired);
+
+/** The same card once the routine ended with its deleted agent. */
+export const slackEndedRoutineProposalMessage = (input: OverCard) =>
+  overMessage(input, COPY[input.locale].ended);
 
 /**
  * The same card once someone turned the routine on: the draft, and one line
