@@ -67,6 +67,7 @@ import {
   claimPrincipalSchema,
   sessionEnvironmentSchema,
 } from "./claim-session.ts";
+import { hideAskSchema } from "./hide-ask.ts";
 import { imagePackagesClaimSchema } from "./image-packages.ts";
 import {
   imageRuntimeClaimSchema,
@@ -105,6 +106,7 @@ export * from "./capabilities.ts";
 export * from "./checkpoint-block-reason.ts";
 export * from "./claim-git-identity.ts";
 export * from "./claim-session.ts";
+export * from "./hide-ask.ts";
 export * from "./image-packages.ts";
 export * from "./image-runtime.ts";
 export * from "./pending-control.ts";
@@ -621,6 +623,8 @@ export const bootstrapClaimResponseSchema = workerScopeSchema.extend({
   // absent while the agent's memory is off or from an older API: the engine's
   // own memory then stays off. Top-level so an older worker drops it.
   agent_memory: z.literal(true).optional(),
+  // Absent from an older API; top-level so an older worker drops it.
+  hide_ask: hideAskSchema.optional(),
   session_credential: z.string().min(1),
   lease_expires_at: timestampSchema,
   lease_remaining_ms: leaseRemainingMsSchema,

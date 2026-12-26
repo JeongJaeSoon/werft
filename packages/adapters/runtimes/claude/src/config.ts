@@ -1,3 +1,4 @@
+import type { HideAsk } from "@werft-ai/contracts";
 import type { GitEnvironment, TranscriptMirror } from "@werft-ai/runtime-core";
 
 import type { DriverConfig } from "./driver.ts";
@@ -88,6 +89,8 @@ export type ClaudeRuntimeConfig = DriverConfig & {
    * recorded, so a change reaches it as a turn's preface.
    */
   agentInstructions?: string;
+  /** See `hidingIsAskedFor`. Not part of the checkpoint fingerprint. */
+  hideAsk?: HideAsk;
   /**
    * Sets the engine's `skipWebFetchPreflight`: WebFetch no longer asks
    * api.anthropic.com about a host first. Not part of the checkpoint

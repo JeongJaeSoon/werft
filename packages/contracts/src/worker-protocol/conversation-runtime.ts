@@ -28,6 +28,7 @@ import {
   CONVERSATION_TURN_TEXT_MAX,
   conversationTurnIdSchema,
 } from "./conversation-turn.ts";
+import { hideAskSchema } from "./hide-ask.ts";
 import { runtimeProviderSchema } from "./index.ts";
 
 export {
@@ -538,6 +539,11 @@ export const conversationRuntimeTurnSchema = z
       .min(1)
       .max(CONVERSATION_INSTRUCTIONS_MAX_BYTES)
       .optional(),
+    /**
+     * For a new session of the topic, which keeps it. Only in a turn handed to
+     * a runtime that said it takes the field (`takes`).
+     */
+    hide_ask: hideAskSchema.optional(),
   })
   .strict();
 export type ConversationRuntimeTurn = z.infer<
@@ -558,6 +564,7 @@ export const CONVERSATION_TURN_TAKES = [
   "channel_read_tools",
   "instructions_notice",
   "instructions_bytes",
+  "hide_ask",
   "beats_at_once",
 ] as const;
 export type ConversationTurnTake = (typeof CONVERSATION_TURN_TAKES)[number];

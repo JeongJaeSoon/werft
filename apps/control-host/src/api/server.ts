@@ -31,6 +31,7 @@ import {
   createPostgresGitHubSettingsStore,
   createPostgresGitHubWebhookDeliveryStore,
   createPostgresGitHubWebhookSettingsStore,
+  createPostgresHideAskReader,
   createPostgresInstallationSettingsStore,
   createPostgresInviteStore,
   createPostgresJudgmentEgress,
@@ -1772,11 +1773,13 @@ const agentMemory = createMemoryService(
   createPostgresMemoryStore(db, deletionRecords),
   sessionPlace,
 );
+const hideAsks = createPostgresHideAskReader(db);
 const conversationTurns = createConversationRuntimeTurns({
   queue: conversationTurnQueue,
   beats: turnQueueOn(heartbeatDb),
   memory: agentMemory.conversationFolder,
   earlierReads: conversationReadToolStore.earlierReads,
+  hideAsk: hideAsks.ofTurn,
   wakeup: conversationTurnNotifier,
   leased: (turn) =>
     conversationCallStore.boundTurnPermitAtomic({
@@ -1820,6 +1823,7 @@ const workers = createWorkerGateway({
   repositoryPins: repositoryPinStore,
   ...workerReportStores(db, logger),
   memory: agentMemory,
+  hideAsk: hideAsks.ofSession,
   ...wireWorkerSessionFiles(slackReads, skillObjects),
   attribution: {
     store: sessionAttribution,

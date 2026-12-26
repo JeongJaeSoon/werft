@@ -233,6 +233,19 @@ const runnerOf = (module: RuntimeModule, limitMs?: number) => {
 };
 const live = () => new AbortController().signal;
 
+test("a new session's engine is told how the turn's person asks for a hide", async () => {
+  const hide_ask = { locale: "ja", page: false } as const;
+  const carried = scripted([said("ok"), ended(), ended()]);
+  await runnerOf(carried.module).run(
+    conversationRuntimeTurnSchema.parse({ ...turn, hide_ask }),
+    live(),
+  );
+  expect(carried.seen.start?.config.hideAsk).toEqual(hide_ask);
+  const without = scripted([said("ok"), ended(), ended()]);
+  await runnerOf(without.module).run(turn, live());
+  expect(without.seen.start?.config).not.toHaveProperty("hideAsk");
+});
+
 describe("a conversation turn that carries the agent's memory folder", () => {
   test("its new session starts with the folder laid out under the topic's home, closed to writes; a turn that carries none names none", async () => {
     const carried = conversationRuntimeTurnSchema.parse({

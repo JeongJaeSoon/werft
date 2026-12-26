@@ -436,6 +436,41 @@ describe("conversation turns over the memory queue", () => {
     expect(unread.out).not.toHaveProperty("reads_first");
   });
 
+  test("a turn says how its person asks for a hide only to a runtime that takes it, and is handed out without it when that cannot be read", async () => {
+    const hide = { locale: "ko", page: false } as const;
+    const taken = async (
+      takes: readonly string[],
+      hideAsk: Parameters<typeof createConversationRuntimeTurns>[0]["hideAsk"],
+    ) => {
+      const turns = createConversationRuntimeTurns({
+        queue: createMemoryConversationTurnQueue(),
+        ...(hideAsk === undefined ? {} : { hideAsk }),
+        now: () => START,
+      });
+      await turns.queue.enqueue(queued(), entryAt(START));
+      const out = await turns.nextTurn({
+        runtimeId: runtimeA,
+        waitMs: 0,
+        takes,
+      });
+      if (out === null) throw new Error("not taken");
+      return out;
+    };
+    expect((await taken(["hide_ask"], async () => hide)).hide_ask).toEqual(
+      hide,
+    );
+    for (const out of [
+      await taken(["reads_first"], async () => hide),
+      await taken(["hide_ask"], async () => null),
+      await taken(["hide_ask"], async () => {
+        throw new Error("the database is away");
+      }),
+      await taken(["hide_ask"], undefined),
+    ]) {
+      expect(out).not.toHaveProperty("hide_ask");
+    }
+  });
+
   test("a turn queued with repository read tools carries them only to a runtime that said it takes them; the topic session check sees them either way", async () => {
     const checked: unknown[] = [];
     const taken = async (

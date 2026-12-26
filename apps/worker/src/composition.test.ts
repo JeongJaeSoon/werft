@@ -697,6 +697,16 @@ describe("the claim's runtime config", () => {
     ).toBe(false);
   });
 
+  test("runtimeStart passes on how the session's person asks for a hide", () => {
+    const hideAsk = { locale: "ko", page: true } as const;
+    expect(
+      runtimeStart(config, claude, { ...launch(), hideAsk }).config.hideAsk,
+    ).toEqual(hideAsk);
+    expect("hideAsk" in runtimeStart(config, claude, launch()).config).toBe(
+      false,
+    );
+  });
+
   test("runtimeStart passes the workspace's WebFetch host check off, and the fingerprint does not move", () => {
     const off = {
       ...launch(),
