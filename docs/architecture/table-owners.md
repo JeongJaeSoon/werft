@@ -122,7 +122,7 @@
 | `github_webhook_settings` | `github` | 걸침 |
 | `github_workflow_dispatches` | `github` | 걸침 |
 | `github_workspace_settings` | `github` | 걸침 |
-| `agent_budget_alerts` | `limits` | Kiel. 에이전트 계정의 달마다 80%·100% 선에 처음 닿을 때 한 줄씩, 그 예약의 트랜잭션이 쓴다 |
+| `agent_budget_alerts` | `limits` | Kiel. 에이전트 계정의 달마다 80%·100% 선에 처음 닿거나 그 앞에서 한 번 부르기에 모자라 처음 막힐 때(`short`) 한 줄씩, 그 예약의 트랜잭션이 쓴다 |
 | `budget_accounts` | `limits` | Kiel |
 | `budget_adjustments` | `limits` | Kiel |
 | `budget_limits` | `limits` | Kiel |

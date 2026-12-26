@@ -365,6 +365,7 @@ describe("budgetRefusalReason", () => {
     reserved: { costUsd: reserved, tokens: 0 },
   });
   const reserve = { costUsd: 2.87, tokens: 102_400 };
+  const unknownHeld = { costUsd: 0, tokens: 0 };
   test("spent and held a micro-dollar under the line: the reserve took it over", () => {
     const limit = { costUsd: 1 };
     const under = held(0.5, 0.499999);
@@ -375,7 +376,14 @@ describe("budgetRefusalReason", () => {
       rootKind: "user" | "none",
       account: ReturnType<typeof held>,
       cost = reserve,
-    ) => budgetRefusalReason({ rootKind, limit, held: account, reserve: cost });
+    ) =>
+      budgetRefusalReason({
+        rootKind,
+        limit,
+        held: account,
+        unknownHeld,
+        reserve: cost,
+      });
     expect(why("user", under)).toBe("reserve");
     // Larger than the whole budget: no other call ending makes it fit.
     expect(why("user", held(0.5, 0.5))).toBe("reserve");
@@ -388,6 +396,7 @@ describe("budgetRefusalReason", () => {
         rootKind,
         limit,
         held: held(spent, reserved),
+        unknownHeld,
         reserve,
       });
     // What the demo of 12-25 saw: most of the budget unspent, all of it held.
@@ -403,7 +412,13 @@ describe("budgetRefusalReason", () => {
   test("the agent's own work is judged at its own line", () => {
     const limit = { costUsd: 1 };
     const why = (rootKind: "user" | "none", spent: number) =>
-      budgetRefusalReason({ rootKind, limit, held: held(spent, 0), reserve });
+      budgetRefusalReason({
+        rootKind,
+        limit,
+        held: held(spent, 0),
+        unknownHeld,
+        reserve,
+      });
     // What the 12-14 thread saw: $0.033 spent of $1, a $2.87 reserve.
     expect(why("none", 0.033)).toBe("reserve");
     expect(why("none", 0.799999)).toBe("reserve");
@@ -417,9 +432,25 @@ describe("budgetRefusalReason", () => {
         rootKind: "none",
         limit: null,
         held: null,
+        unknownHeld,
         reserve,
       }),
     ).toBe("spent");
+  });
+  test("what reservations of unknown end hold stands with what was spent", () => {
+    const why = (spent: number, reserved: number, unknown: number) =>
+      budgetRefusalReason({
+        rootKind: "user",
+        limit: { costUsd: 10 },
+        held: held(spent, reserved),
+        unknownHeld: { costUsd: unknown, tokens: 0 },
+        reserve,
+      });
+    expect(why(0, 8, 8)).toBe("reserve");
+    // To the micro-dollar, beside running calls: 7.13 + 2.87 reaches it.
+    expect(why(1, 7, 6.129999)).toBe("held");
+    expect(why(1, 7, 6.13)).toBe("reserve");
+    expect(why(4, 6, 6)).toBe("spent");
   });
 });
 

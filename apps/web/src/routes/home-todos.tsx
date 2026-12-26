@@ -229,7 +229,6 @@ export function useHomeTodos(now: number, live = true) {
       (await unwrap(client.GET("/v1/agent-budget-alerts"))).items,
     retry: false,
   });
-  const refused = (alerts.data ?? []).filter((alert) => alert.percent === 100);
   // A budget is read by workspace admins and the agent's admins alone.
   const costAgents = costs.isError
     ? []
@@ -412,25 +411,39 @@ export function useHomeTodos(now: number, live = true) {
     if (!data) return;
     const limit = data.limit.cost_usd;
     const used = data.usage.cost_usd;
-    const stopped =
-      used.stopped || refused.some((alert) => alert.agent_id === agent.id);
+    const alert = alerts.data?.find((alert) => alert.agent_id === agent.id);
+    const stopped = used.stopped || alert?.percent === 100;
+    // Refused for a call's size: the use, read since, may have reached the line.
+    const short =
+      alert?.short === true &&
+      !(alert.percent === 100 ? used.stopped : used.agent_stopped);
     // An agent with a budget of 0 waits for one; it has not used one up.
-    if (limit === 0 || !(stopped || used.agent_stopped)) return;
+    if (limit === 0 || !(stopped || short || used.agent_stopped)) return;
     const spent = used.spent + used.reserved;
     const since = Date.parse(data.usage.period_start);
     // The month's pace so far, carried to what is left of the limit.
     const out = new Date(now + ((limit - spent) / spent) * (now - since));
     todos.push({
       id: `budget:${agent.id}`,
-      title: t(stopped ? "home.todo.budgetOut" : "home.todo.budgetStopped", {
-        agent:
-          locale === "ko"
-            ? `${agent.name}${subjectParticle(agent.name)}`
-            : agent.name,
-        percent: Math.floor((spent / limit) * 100),
-      }),
-      note:
-        stopped || spent <= 0
+      title: t(
+        short
+          ? stopped
+            ? "home.todo.budgetShort"
+            : "home.todo.budgetStoppedShort"
+          : stopped
+            ? "home.todo.budgetOut"
+            : "home.todo.budgetStopped",
+        {
+          agent:
+            locale === "ko"
+              ? `${agent.name}${subjectParticle(agent.name)}`
+              : agent.name,
+          percent: Math.floor((spent / limit) * 100),
+        },
+      ),
+      note: short
+        ? t("home.todo.budgetShortNote")
+        : stopped || spent <= 0
           ? t("home.todo.budgetOutNote")
           : t("home.todo.budgetPace", {
               date: new Intl.DateTimeFormat(locale, {

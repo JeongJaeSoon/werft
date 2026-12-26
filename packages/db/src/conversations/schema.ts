@@ -612,6 +612,9 @@ export const conversationTurnPermits = pgTable(
     // it needed. Set while its call waits for them too, and cleared when it
     // goes. Null: no, or an older image wrote it.
     refusedBudgetHeld: boolean("refused_budget_held"),
+    // Its call waits for that budget now, holding one of the runtime's seats
+    // (budget-waits.ts). Null: no, or an older image wrote it.
+    budgetWaiting: boolean("budget_waiting"),
     // Left waiting in its provider's line or on a 429: ended so, it was no try.
     waitedOnProvider: boolean("waited_on_provider").notNull().default(false),
     // A call of it was larger than all its provider gives: it ends on that.

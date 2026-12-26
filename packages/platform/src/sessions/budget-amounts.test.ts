@@ -68,6 +68,20 @@ test("an error event that keeps either amount loses it and its words, and keeps 
   }
 });
 
+test("the words name the day and the zone the event keeps", () => {
+  expect(
+    withoutBudgetAmounts(
+      event("error", {
+        reserve_cost_usd: "2.870000",
+        budget_time_zone: "Asia/Seoul",
+        budget_lifts_on: "2027-02-01",
+      }),
+    ).data.data,
+  ).toMatchObject({
+    message: expect.stringContaining("It lifts on 2027-02-01 (Asia/Seoul)"),
+  });
+});
+
 test("one held by other work keeps that it was, and the words that say so", () => {
   expect(
     withoutBudgetAmounts(

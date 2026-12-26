@@ -130,6 +130,38 @@ describe("providerExchangesOf open, refused by a budget account", () => {
       expect(kept).toEqual([]);
     });
 
+    test.each([
+      ["a budget spent", { by: "account", owner: "agent" }],
+      ["a budget of 0", { by: "account", owner: "agent", budgetZero: true }],
+      ["the session's own limit", { by: "session", limit: "spend" }],
+    ] as const)(
+      "one that waits is refused at once, and kept, for %s",
+      async (_, refused) => {
+        const kept: unknown[] = [];
+        const keep = async (refusal: unknown) => {
+          kept.push(refusal);
+          return "recorded";
+        };
+        const exchanges = providerExchangesOf({
+          ledger: {
+            open: async () => ({
+              outcome: "budget_exceeded",
+              accountId: null,
+              owner: null,
+              ...refused,
+            }),
+          } as unknown as ProviderExchangeLedger,
+          logger,
+          recordAccountRefusal: keep,
+          recordSessionRefusal: keep,
+        });
+        await expect(
+          exchanges.open(callOf(), false, true),
+        ).rejects.toMatchObject({ status: 403, code: "BUDGET_EXCEEDED" });
+        expect(kept).toHaveLength(1);
+      },
+    );
+
     test("one that waits no longer is refused: the log names what it needed, what was spent and what others held, and the session keeps why", async () => {
       const { exchanges, logged, kept } = heldByOthers();
       await expect(exchanges.open(callOf(), false)).rejects.toMatchObject({

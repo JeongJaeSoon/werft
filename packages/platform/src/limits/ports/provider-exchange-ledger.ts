@@ -98,7 +98,7 @@ export type ProviderExchangeOpenResult =
       // By the account: the sums it was judged on, for the log.
       amounts?: BudgetRefusedAmounts;
     }
-  // No such attempt of that session.
+  // No attempt of that session that may make a call now.
   | { outcome: "unknown_attempt" }
   // The id is another owner's, or the same id came with another reserve or
   // another account.

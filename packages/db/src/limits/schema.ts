@@ -740,8 +740,9 @@ export const budgetAdjustments = pgTable(
 
 // An agent's account's month reaching a line of its budget, in percent:
 // written once by the reserve that reached it, under the account row's
-// lock, and kept. The agent's admins read it; the Slack role tells the
-// agent's home channel of it.
+// lock, and kept. `short`: a call was refused before the line, for costing
+// more than is left; the reserve that reaches the line then ends that. The
+// agent's admins read it; the Slack role tells the agent's home channel of it.
 export const agentBudgetAlerts = pgTable(
   "agent_budget_alerts",
   {
@@ -750,6 +751,7 @@ export const agentBudgetAlerts = pgTable(
       .notNull()
       .references(() => budgetAccounts.id),
     line: integer().$type<AgentBudgetAlertLine>().notNull(),
+    short: boolean().notNull().default(false),
     workspaceId: uuid("workspace_id")
       .notNull()
       .references(() => workspaces.id),

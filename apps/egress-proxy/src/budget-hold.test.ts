@@ -31,8 +31,8 @@ function budgetOf(...given: Parameters<typeof startBudgetAuthorizer>) {
   return budget;
 }
 
-function provider() {
-  const up = startMessagesProvider();
+function provider(...given: Parameters<typeof startMessagesProvider>) {
+  const up = startMessagesProvider(...given);
   servers.push(up.server);
   return up;
 }
@@ -205,6 +205,101 @@ test("a session closed while its call waits ends the wait: the call is not sent 
   await Bun.sleep(120);
   expect(up.bodies).toEqual([]);
   expect([...budget.held]).toEqual([]);
+});
+
+describe("a call that waited goes only on a grant asked for just before it is sent", () => {
+  const TITLE = {
+    request_limits: {
+      path: "/v1/messages",
+      model: "m-call",
+      max_tokens: 64,
+      max_request_bytes: 100_000,
+    },
+  };
+  const LINE = { provider_line: "second" };
+  // The next regrant is 30 s away, the default: only the wait's end asks.
+  test.each([
+    ["a session's call", {}, 401],
+    ["a session's title call", { grant: TITLE }, 401],
+    ["a call asked for again after a busy answer", { grant: LINE }, 401],
+    ["a conversation turn's call", { turn: true }, 401],
+  ] as const)(
+    "%s: refused then, it is not sent and gives back what it held",
+    async (_, options, status) => {
+      const busy = "grant" in options && options.grant === LINE;
+      const up = provider(30, (nth) => {
+        if (!busy || nth > 1) return null;
+        budget.held.add("other");
+        return new Response("{}", {
+          status: 429,
+          headers: { "retry-after": "0" },
+        });
+      });
+      const budget = budgetOf(10, up.port, options);
+      if (!busy) budget.held.add("other");
+      const { send } = proxy(budget.url, up.port);
+      const call = send("one");
+      await until(() => budget.of("held").length >= 2);
+
+      budget.seen.revoked = true;
+      budget.held.delete("other");
+
+      expect((await call).status).toBe(status);
+      await until(() => budget.held.size === 0);
+      expect(up.bodies).toHaveLength(busy ? 1 : 0);
+    },
+  );
+
+  test("not decided then, it is not sent either, and is told to try again", async () => {
+    const up = provider();
+    const budget = budgetOf(10, up.port);
+    budget.held.add("other");
+    const { send } = proxy(budget.url, up.port);
+    const call = send("one");
+    await until(() => budget.of("held").length >= 2);
+
+    budget.seen.undecided = true;
+    budget.held.delete("other");
+
+    expect((await call).status).toBe(503);
+    await until(() => budget.held.size === 0);
+    expect(up.bodies).toEqual([]);
+  });
+
+  test("granted then, it carries that grant's credential, opened once", async () => {
+    const up = provider();
+    const budget = budgetOf(10, up.port);
+    budget.held.add("other");
+    const { send } = proxy(budget.url, up.port);
+    const call = send("one");
+    await until(() => budget.of("held").length >= 2);
+
+    budget.seen.key = "provider-key-since";
+    budget.held.delete("other");
+
+    expect((await call).status).toBe(200);
+    expect(up.keys).toEqual(["provider-key-since"]);
+    expect(budget.of("open")).toHaveLength(1);
+  });
+
+  test("granted then to an address that is no longer open, it is not sent and gives back what it held", async () => {
+    const up = provider();
+    const budget = budgetOf(10, up.port);
+    budget.held.add("other");
+    let closed = false;
+    const { send } = proxy(budget.url, up.port, {
+      resolve: async () => (closed ? [] : ["127.0.0.1"]),
+    });
+    const call = send("one");
+    await until(() => budget.of("held").length >= 2);
+
+    closed = true;
+    budget.held.delete("other");
+
+    expect((await call).status).toBe(502);
+    await until(() => budget.held.size === 0);
+    expect(up.bodies).toEqual([]);
+  });
 });
 
 test("a turn's call told to wait in its provider's line after its budget, and for its budget after the line, goes on waiting until it is let go", async () => {

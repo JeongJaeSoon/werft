@@ -290,6 +290,35 @@ async function replayOf(
     : { outcome: "conflict" };
 }
 
+/** What an account's reservations of unknown end hold (budget_reservations_unknown_idx). */
+async function unknownHeldIn(
+  tx: Database,
+  accountId: BudgetAccountId | null,
+): Promise<BudgetAmount> {
+  const [held] =
+    accountId === null
+      ? []
+      : await tx
+          .select({
+            costUsd:
+              sql`coalesce(sum(${budgetReservations.costUsd}), 0)`.mapWith(
+                Number,
+              ),
+            tokens: sql`coalesce(sum(${budgetReservations.tokens}), 0)`.mapWith(
+              Number,
+            ),
+          })
+          .from(budgetReservations)
+          .where(
+            and(
+              eq(budgetReservations.accountId, accountId),
+              eq(budgetReservations.state, "reserved"),
+              isNotNull(budgetReservations.unknownAt),
+            ),
+          );
+  return held ?? { costUsd: 0, tokens: 0 };
+}
+
 /**
  * The reserve in a transaction the caller holds. Takes the call's lock, then
  * the account row: a caller may hold advisory locks of its own before it,
@@ -338,23 +367,27 @@ export async function reserveBudgetIn(
   const accountId = account?.id ?? null;
   const unknownPriceAdmits =
     admitsUnknownPrice === undefined || (await admitsUnknownPrice(accountId));
-  // The lines of an agent's budget this reserve reached, kept once a month.
-  const alert = async (reserved: BudgetAmount, refusedByBudget: boolean) => {
+  // The lines of an agent's budget this reserve reached or, refused for its
+  // own size, stopped short of, kept once a month.
+  const alert = async (reserved: BudgetAmount, refusedShort: boolean) => {
     if (owner?.kind !== "agent" || account === null) return;
     await recordAgentBudgetAlertsIn(tx, {
       workspaceId: input.workspaceId,
       accountId: account.id,
       limitUsd: limit?.costUsd ?? 0,
-      lines: budgetAlertLines({ ...judged, reserved, refusedByBudget }),
+      lines: budgetAlertLines({ ...judged, reserved, refusedShort }),
     });
   };
   if (!admitted) {
     const reason = budgetRefusalReason({
       ...judged,
+      unknownHeld: await unknownHeldIn(tx, accountId),
       reserve: { costUsd, tokens },
     });
-    // What other calls hold comes back: the budget did not run out.
-    await alert({ costUsd: 0, tokens: 0 }, reason !== "held");
+    // What running calls hold comes back: the budget did not run out.
+    if (reason !== "held") {
+      await alert({ costUsd: 0, tokens: 0 }, reason === "reserve");
+    }
     const amounts = {
       reserveUsd: costUsd,
       spentUsd: account?.spentCostUsd ?? 0,

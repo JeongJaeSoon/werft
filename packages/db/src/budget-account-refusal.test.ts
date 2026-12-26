@@ -161,6 +161,9 @@ async function threaded(
     branch: "main",
     repositoryId: "app",
     checkpointRevision: 1,
+    leaseEpoch: 1,
+    executionGeneration: 1,
+    authRevision: 1,
     workspaceId: WORKSPACE,
     agentReleaseId: `rel-${agentId}`,
   });
@@ -510,8 +513,7 @@ describe("a budget account's refusal on its session", () => {
         turnId: first,
         payload: {
           code: "BUDGET_EXCEEDED",
-          message:
-            "This agent has some of this month's budget left, but too little for one call, so the model was not called. Ask a workspace admin to raise its monthly budget",
+          message: `This agent has a little of this month's budget left, but too little for one call, so the model was not called. It lifts on ${NEXT_UTC_FIRST} (UTC), or sooner when a workspace admin raises the monthly budget`,
           budget_owner: "agent",
           budget_short: "true",
           reserve_cost_usd: "0.998040",
@@ -581,7 +583,7 @@ describe("a budget account's refusal on its session", () => {
     const [recorded] = await refusalEvents(who.sessionId);
     expect(recorded?.payload).toMatchObject({
       message:
-        "Other work is holding this agent's budget for this month, so the model could not be called. Try again once that work ends",
+        "Other work this agent is doing is holding what is left of its budget for this month, so the model could not be called. Try again once that work ends",
       budget_held: "true",
       budget_short: "true",
     });

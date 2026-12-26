@@ -570,7 +570,9 @@ test("a mention refused with too little of the budget left is told so in its thr
   await hear(false);
   expect(await tell()).toEqual(
     line(
-      "This agent has some of this month's budget left, but too little for one call, so the model was not called. Ask a workspace admin to raise its monthly budget",
+      expect.stringMatching(
+        /^This agent has a little of this month's budget left, but too little for one call, so the model was not called\. It lifts on \d{4}-\d{2}-01 \(UTC\), or sooner when a workspace admin raises the monthly budget$/,
+      ),
     ),
   );
   expect(await tell("guest")).toEqual(noReason);
@@ -595,7 +597,7 @@ test("a mention refused for what other work holds is told so, and no reason to a
   expect(await tell()).toBe(untold);
   await hear(false);
   expect(await tell()).toBe(
-    "Other work is holding this agent's budget for this month, so the model could not be called. Try again once that work ends",
+    "Other work this agent is doing is holding what is left of its budget for this month, so the model could not be called. Try again once that work ends",
   );
   expect(await tell("guest")).toBe(untold);
   await hear(true);

@@ -685,6 +685,9 @@ describe("the operator's resolve of reservations of unknown end", () => {
         branch: "main",
         repositoryId: "app",
         checkpointRevision: 1,
+        leaseEpoch: 1,
+        executionGeneration: 1,
+        authRevision: 1,
         workspaceId,
       });
       await tx.insert(schema.attempts).values({

@@ -145,6 +145,9 @@ async function sessionOf(
     branch: "main",
     repositoryId: "app",
     checkpointRevision: 1,
+    leaseEpoch: 1,
+    executionGeneration: 1,
+    authRevision: 1,
     workspaceId:
       options.workspaceId === undefined ? WORKSPACE : options.workspaceId,
     agentReleaseId: options.noAgent ? null : releaseId,

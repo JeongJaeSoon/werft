@@ -316,10 +316,10 @@ describe("에이전트 상세의 대화 목록", () => {
       "이번 호출의 최대 예상 비용($2.87)이 남은 예산($0.99)보다 커서 모델을 부르지 않음",
     );
     expect(costOnly.textContent).toContain(
-      "이번 달 예산이 남아 있지만 한 번 부르기에는 모자라 모델을 부르지 않음",
+      "이번 달 예산이 조금 남아 있지만 한 번 부르기에는 모자라 모델을 부르지 않음",
     );
     expect(held.textContent).toContain(
-      "다른 작업이 이번 달 예산을 잡고 있어 모델을 부르지 못함",
+      "에이전트의 다른 일이 이번 달 남은 예산을 잡아 두어 모델을 부르지 못함",
     );
     expect(held.textContent).not.toContain("최대 예상 비용");
     expect(reserve.textContent).not.toContain("예산 한도에 닿아");

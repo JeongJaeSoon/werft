@@ -557,6 +557,30 @@ describe("presentTurnEvent", () => {
         error: true,
       });
     }
+    // The month's zone and the day it lifts on, where they were kept.
+    for (const [kept, summary] of [
+      [
+        { budget_time_zone: "Asia/Seoul" },
+        {
+          key: "session.event.error.budgetShortZoned",
+          params: { zone: "Asia/Seoul" },
+        },
+      ],
+      [
+        { budget_time_zone: "UTC", budget_lifts_on: "2027-02-01" },
+        {
+          key: "session.event.error.budgetShortDated",
+          params: { date: "2027-02-01", zone: "UTC" },
+        },
+      ],
+    ] as const) {
+      expect(
+        presentTurnEvent({
+          event: "error",
+          data: refused({ budget_short: "true", ...kept }),
+        }).summary,
+      ).toEqual([summary]);
+    }
     // No cost kept, or one that reads as no amount: the limit's line.
     for (const data of [
       refused(),

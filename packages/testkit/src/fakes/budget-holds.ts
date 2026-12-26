@@ -42,11 +42,23 @@ export function startBudgetAuthorizer(
     older?: boolean;
     /** Answers a turn's nth grant question in the budget's place. */
     line?: (asked: number) => Response | null;
+    /** What a session's grant also says. */
+    grant?: object;
   } = {},
 ) {
   const held = new Set<string>();
   const opens: BudgetOpen[] = [];
-  const seen = { spent: 0, peak: 0, grants: 0, revoked: false };
+  const seen = {
+    spent: 0,
+    peak: 0,
+    grants: 0,
+    /** Every grant asked for from now on is refused. */
+    revoked: false,
+    /** Or cannot be decided. */
+    undecided: false,
+    /** The credential a grant from now on names. */
+    key: "provider-key",
+  };
   const judge = (exchangeId: string, waits: boolean) => {
     const used = seen.spent + held.size * HELD_USD;
     const fits = used + HELD_USD < limit;
@@ -94,15 +106,17 @@ export function startBudgetAuthorizer(
           { status: 401 },
         );
       }
+      if (seen.undecided) return toldToWait("database_unreachable");
       const grant = {
         upstream: {
           url: `http://upstream.test:${upstreamPort}/base`,
-          headers: [["x-api-key", "provider-key"]],
+          headers: [["x-api-key", seen.key]],
         },
       };
       if (!options.turn) {
         return Response.json({
           ...grant,
+          ...options.grant,
           session_id: "sess-1",
           attempt_id: "att-1",
         });
@@ -137,15 +151,25 @@ export function startBudgetAuthorizer(
   };
 }
 
-/** A provider that answers each Messages call after a moment. */
-export function startMessagesProvider(answerMs = 30) {
+/**
+ * A provider that answers each Messages call after a moment, with what
+ * `instead` gives for the nth in its place.
+ */
+export function startMessagesProvider(
+  answerMs = 30,
+  instead?: (nth: number) => Response | null,
+) {
   const bodies: string[] = [];
+  const keys: (string | null)[] = [];
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
     async fetch(request) {
       bodies.push(await request.text());
+      keys.push(request.headers.get("x-api-key"));
       await Bun.sleep(answerMs);
+      const other = instead?.(bodies.length);
+      if (other) return other;
       return Response.json({
         id: "msg_1",
         model: "m-call",
@@ -153,5 +177,5 @@ export function startMessagesProvider(answerMs = 30) {
       });
     },
   });
-  return { server, port: server.port ?? 0, bodies };
+  return { server, port: server.port ?? 0, bodies, keys };
 }

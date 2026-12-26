@@ -104,6 +104,9 @@ integration("the provider exchange ledger under concurrent writers", () => {
         branch: "main",
         repositoryId: "app",
         checkpointRevision: 1,
+        leaseEpoch: 1,
+        executionGeneration: 1,
+        authRevision: 1,
       });
       await tx.insert(attempts).values({
         id: attemptId,
@@ -456,6 +459,9 @@ integration("a budgeted open under concurrent writers", () => {
         branch: "main",
         repositoryId: "app",
         checkpointRevision: 1,
+        leaseEpoch: 1,
+        executionGeneration: 1,
+        authRevision: 1,
         workspaceId,
       });
       await tx.insert(attempts).values({

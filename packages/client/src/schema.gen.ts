@@ -6433,7 +6433,7 @@ export interface paths {
          * Agents stopped by their monthly budget
          * @description Lists agents whose monthly budget has stopped some or all of their work, one alert per agent, oldest first. Workspace admins see every agent, and an agent's admins see their own. Anyone else gets an empty list.
          *
-         *     `percent` is 80 when the agent's own work has stopped (routines, watched items, stepping into conversations) and 100 when work that people, API keys and Slack bots ask for has stopped too.
+         *     `percent` is 80 when the agent's own work has stopped (routines, watched items, stepping into conversations) and 100 when work that people, API keys and Slack bots ask for has stopped too. With `short`, that share is not reached: some of the budget is left, but too little for one call.
          *
          *     An alert goes away when the month ends, or when the budget is raised enough for the work to go on. An agent with a budget of 0 has none.
          *
@@ -25828,15 +25828,20 @@ export interface components {
                 agent_id: string;
                 agent_name: string;
                 /**
-                 * @description How much of the monthly budget the agent reached. At 80 its own work stops, at 100 every call does.
+                 * @description Whose work has stopped. At 80 the agent's own, at 100 every call.
                  * @enum {number}
                  */
                 percent: 80 | 100;
+                /**
+                 * @description The agent has not reached that share: some of the budget is left, but too little for one call. Absent when it reached it.
+                 * @constant
+                 */
+                short?: true;
                 /** Format: date */
                 period_start: string;
                 /**
                  * Format: date-time
-                 * @description When it first reached that share this month.
+                 * @description When that first happened this month.
                  */
                 reached_at: string;
             }[];

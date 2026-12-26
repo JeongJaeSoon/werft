@@ -9,7 +9,6 @@ import { interfaceAddresses } from "./address-report.ts";
 import { createAdmission, type WaitRoom } from "./admission.ts";
 import { metered, tracked } from "./answer-body.ts";
 import {
-  budgetRefusalLog,
   credentialRefused,
   type Refused,
   refusalKindOf,
@@ -64,12 +63,12 @@ import {
   EGRESS_FEATURES,
   type EgressGrant,
   type ExchangeSince,
-  grantedFor,
   isModelCall,
   type LedgerCall,
   ledgered,
   MAX_AUTHORIZER_ADDRESSES,
   parseGrant,
+  type Regranted,
   registeredPrivate,
   registeredPublicDeny,
   upstreamPolicy,
@@ -104,6 +103,7 @@ import { createExchangeLedger } from "./exchange-ledger.ts";
 import { createExchangeLine } from "./exchange-line.ts";
 import { waitTurn } from "./exchange-wait.ts";
 import { hostKey } from "./host-key.ts";
+import { heldToGrant, ledgerCall } from "./ledger-call.ts";
 import { createProxyLogger, type ProxyLogger } from "./logger.ts";
 import {
   bindSession,
@@ -181,9 +181,8 @@ import {
   readWhole,
   throwIfStalled,
 } from "./request-bodies.ts";
-import { requestEstimate, unbilledUsage, usageMeter } from "./usage.ts";
+import { unbilledUsage, usageMeter } from "./usage.ts";
 import { usageSender } from "./usage-report.ts";
-import { grantedCall } from "./web-search.ts";
 
 /**
  * The proxy's credential routes: the one place a worker's request picks up a
@@ -471,6 +470,7 @@ export function startCredentialProxy(
     ...options.bodyRooms,
   };
   const reserveBody = createHeldBodies(bodyRooms);
+  const replies = createCredentialReplies({ logger });
   const {
     reply,
     retryLater,
@@ -485,7 +485,12 @@ export function startCredentialProxy(
     turnStoppedReply,
     packagesOffReply,
     logCut,
-  } = createCredentialReplies({ logger });
+  } = replies;
+  const heldToTheGrant = heldToGrant({
+    logger,
+    reply,
+    reportDenial: options.reportDenial,
+  });
 
   async function authorize(
     token: string,
@@ -707,7 +712,11 @@ export function startCredentialProxy(
       await untilEnded(Bun.sleep(backoff), signal);
       first = await dialUpstream();
     }
-    if (first instanceof Response) return first;
+    if (first instanceof Response) {
+      // Opened already only by a call that waited, going on its new grant.
+      ledger?.release();
+      return first;
+    }
     const upstream = grant.upstream;
     const fields = { ...who, host: first.host, port: first.port };
     const days = grant.minReleaseAgeDays;
@@ -771,15 +780,23 @@ export function startCredentialProxy(
       if (body instanceof Uint8Array) sent = body;
       const refused = await ledger?.open(sent, signal);
       if (refused instanceof Response) return refused;
-      if (refused === "waited") {
-        // Minutes may have passed since the upstream was judged.
-        const again = await dialUpstream();
-        if (again instanceof Response) {
-          ledger?.release();
-          return again;
-        }
-        first = again;
-        dialled = again;
+      if (refused && ledger !== undefined) {
+        // Minutes may have passed: upstream, credential and body are the new
+        // grant's, all judged afresh.
+        return await exchange(
+          request,
+          route,
+          refused.grant,
+          client,
+          signal,
+          refused.body === null ? whole : Promise.resolve(refused.body),
+          streamed,
+          exchangeId,
+          { ...ledger, open: async () => null },
+          since,
+          onHeld,
+          onMcpRefused,
+        );
       }
       const headers = upstreamRequestHeaders(request.headers, grant);
       if (grant.account !== undefined) unbindSession(headers);
@@ -1668,100 +1685,71 @@ export function startCredentialProxy(
           release();
           return unauthorized(authorized);
         }
-        // A judgment's grant charges no session, and a session's no
-        // judgment: either on the other's route is an authorizer fault.
-        // A reserved call's is for the provider route alone.
-        if (!grantedFor(authorized.grant, route.purpose)) {
+        // The body as it came: each grant of the call is held to it.
+        const came = whole;
+        const encoding = request.headers.get("content-encoding");
+        const heldTo = (grant: EgressGrant) =>
+          heldToTheGrant(grant, exchangeId, route, came, token, encoding);
+        const held = await heldTo(authorized.grant);
+        if (held instanceof Response) {
           release();
-          logger.error("Egress authorizer granted for another route", {
-            purpose: route.purpose,
-            exchange_id: exchangeId,
-          });
-          return reply(503, "egress token refused", route.purpose);
+          return held;
         }
+        if (held !== null) whole = Promise.resolve(held);
         turnLine.learned(
           place,
           authorized.grant.providerLine,
           authorized.grant.reservedCall,
         );
-        const held = await grantedCall(
-          authorized.grant,
-          route,
-          whole,
-          token,
-          request.headers.get("content-encoding"),
-        );
-        if (held !== null && !(held instanceof Uint8Array)) {
-          release();
-          logger.warn(held.because, {
-            ...held.fields,
-            exchange_id: exchangeId,
-          });
-          if (held.denial) options.reportDenial?.(held.denial);
-          return reply(403, held.reply, route.purpose);
-        }
-        if (held !== null) whole = Promise.resolve(held);
+        // The call's grant as last asked for.
+        let grant = authorized.grant;
+        // A call that waited for its budget goes on a grant asked for now, or
+        // not at all: its first one may have ended meanwhile.
+        const regranted = async (): Promise<Response | Regranted> => {
+          const again = await authorize(
+            token,
+            route.purpose,
+            question,
+            exchangeId,
+            undefined,
+            session,
+          );
+          if (again.kind !== "granted") {
+            logCut(again, { ...grant.logFields, ...logged() });
+            return unauthorized(again);
+          }
+          const body = await heldTo(again.grant);
+          if (body instanceof Response) return body;
+          grant = again.grant;
+          grantedAt = performance.now();
+          unsure = false;
+          for (const host of grant.deny ?? []) deniedSince.add(host);
+          return { grant, body };
+        };
         // Authorized: from here the exchange deadline bounds it, not the
         // idle clock, which a silent non-streaming call would trip.
         server.timeout(request, 0);
         watchGrant(authorized.grant);
-        // The open's body, once sent: a release repeats it.
-        let entry: Record<string, unknown> | null = null;
         // A session's billed provider call (the engine's or its title) and a
         // judgment's call are opened in the ledger; count_tokens is not.
-        const ledger: LedgerCall | undefined = ledgered(authorized.grant, route)
-          ? {
-              async open(sent, signal) {
-                const asked = {
-                  exchange_id: exchangeId,
-                  ...authorized.grant.charged,
-                  reserve: requestEstimate(sent),
-                };
-                entry = asked;
-                // A session's grant for one request is its title call's.
-                const title = authorized.grant.requestLimits !== undefined;
-                const { answer, waited: budgetWaited } = await heldForBudget({
-                  ...budgetHold,
-                  ask: (waits) => calls.open(asked, signal, { title, waits }),
-                  held: (said) => said === "held",
-                  until: turnLine.waitEndsAt(place),
-                  fields: { ...authorized.grant.logFields, ...logged() },
-                });
-                if (answer === "open") {
-                  opened = true;
-                  return budgetWaited ? "waited" : null;
-                }
-                if (answer === "held") {
-                  // Its caller hung up while it waited: nothing was opened.
-                  entry = null;
-                  return retryLater(route.purpose, "the call ended");
-                }
-                if (typeof answer === "object") {
-                  logger.warn(
-                    ...budgetRefusalLog(
-                      answer,
-                      authorized.grant.logFields.session_id ?? null,
-                      exchangeId,
-                    ),
-                  );
-                  return budgetExceededReply();
-                }
-                // The API may have opened it and lost only its answer.
-                toLedger({ op: "release", ...asked });
-                return reply(
-                  503,
-                  "the usage ledger could not open the call; retry in a few seconds",
-                  route.purpose,
-                );
+        const ledger = ledgered(authorized.grant, route)
+          ? ledgerCall({
+              exchangeId: () => exchangeId,
+              grant: authorized.grant,
+              purpose: route.purpose,
+              open: calls.open,
+              tell: toLedger,
+              replies,
+              hold: budgetHold,
+              waitEndsAt: () => turnLine.waitEndsAt(place),
+              fields: () => ({ ...authorized.grant.logFields, ...logged() }),
+              opened: () => {
+                opened = true;
               },
-              release(answer, kept) {
-                if (entry) toLedger({ op: "release", ...entry }, answer, kept);
-              },
-              cut: async () => entry && toLedger({ op: "cut", ...entry }),
-            }
+              regranted,
+            })
           : undefined;
-        // The call's grant as last asked for; its busy answers kept back.
-        let grant = authorized.grant;
+        // The call's busy answers kept back.
         const rounds = caughtRounds(
           place.arrivedAt,
           clock.ended,
@@ -1831,7 +1819,6 @@ export function startCredentialProxy(
           mayHaveGone = false;
           exchangeId = crypto.randomUUID();
           opened = false;
-          entry = null;
           const again = await heldWhileTold(lineWait(grade, waitMs));
           if (again.kind !== "granted") return unauthorized(again);
           grant = again.grant;

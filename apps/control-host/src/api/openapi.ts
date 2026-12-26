@@ -11669,7 +11669,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Agents stopped by their monthly budget",
     description:
-      "Lists agents whose monthly budget has stopped some or all of their work, one alert per agent, oldest first. Workspace admins see every agent, and an agent's admins see their own. Anyone else gets an empty list.\n\n`percent` is 80 when the agent's own work has stopped (routines, watched items, stepping into conversations) and 100 when work that people, API keys and Slack bots ask for has stopped too.\n\nAn alert goes away when the month ends, or when the budget is raised enough for the work to go on. An agent with a budget of 0 has none.",
+      "Lists agents whose monthly budget has stopped some or all of their work, one alert per agent, oldest first. Workspace admins see every agent, and an agent's admins see their own. Anyone else gets an empty list.\n\n`percent` is 80 when the agent's own work has stopped (routines, watched items, stepping into conversations) and 100 when work that people, API keys and Slack bots ask for has stopped too. With `short`, that share is not reached: some of the budget is left, but too little for one call.\n\nAn alert goes away when the month ends, or when the budget is raised enough for the work to go on. An agent with a budget of 0 has none.",
     auth: "session",
     success: {
       status: 200,

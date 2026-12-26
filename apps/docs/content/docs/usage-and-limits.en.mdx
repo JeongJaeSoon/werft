@@ -35,9 +35,9 @@ All of the agent's model calls count against its budget. Months follow the **Bud
 
 Before a call goes out, its highest expected cost is held from the budget. When the call ends, only what it cost is taken. The amount held by running calls is shown apart from the amount spent.
 
-When only the amount held by other work is in the way, a call does not fail at once. It waits for that amount to be given back and goes on by itself. A call of work a person is waiting on waits up to 4 minutes, and a call of any other work or of an answer in a conversation up to 2 minutes. Stopping the work ends the wait at once. If the amount is not given back in time, the answer is "Other work is holding this agent's budget for this month, so the model could not be called. Try again once that work ends."
+When only the amount held by other work is in the way, a call does not fail at once. It waits for that amount to be given back and goes on by itself. A call of work a person is waiting on waits up to 4 minutes, and a call of any other work or of an answer in a conversation up to 2 minutes. Stopping the work ends the wait at once. In conversations, one answer of an agent waits at a time, and the waiting answers of all agents take up to a quarter of the places that handle conversations, so that other agents' answers are not held up. If there is no such place, or the amount is not given back in time, the answer is "Other work this agent is doing is holding what is left of its budget for this month, so the model could not be called. Try again once that work ends."
 
-A call is also refused before 100% when some of the budget is left, but less than the call's highest expected cost. Members and the agent's admins are then told, "Ask a workspace admin to raise its monthly budget." In the console, only admins and the agent's own admins see the expected cost and what is left. Admins also get a **Change the budget** link, and the agent's admins a **View the budget** link. Slack threads never name the amounts.
+A call is also refused before 100% when some of the budget is left, but less than the call's highest expected cost. The answer then says that a little of the budget is left but too little for one call, and that it lifts when a workspace admin raises the monthly budget. In the console, only admins and the agent's own admins see the expected cost and what is left. Admins also get a **Change the budget** link, and the agent's admins a **View the budget** link. Slack threads never name the amounts.
 
 When the agent cannot answer because its budget is short, used up or held by other work, Slack gives the reason only to a member asking in a DM or in a channel your organization alone uses. A guest, a person of another organization, and anyone in a channel that is shared with another organization or whose sharing is not confirmed, sees only "I can't answer right now. Please tell whoever manages this agent." A line only a workspace admin reads (one shown to them alone, or a DM) links to the page that sets the budget. An installation with no address of its own sends it without the link.
 
@@ -246,10 +246,10 @@ On private-network connections, models without a known price are counted at 0 co
 
 ## Agent budget alerts (80% and 100%)
 
-When an agent reaches 80% of its monthly budget, its own work (routines, watched items, stepping into conversations) stops. At 100%, work that people, API keys, and Slack bots ask for stops too. You are alerted both times.
+When an agent reaches 80% of its monthly budget, its own work (routines, watched items, stepping into conversations) stops. At 100%, work that people, API keys, and Slack bots ask for stops too. You are alerted both times. You are also alerted when work stops earlier because what is left is too little for one call. That alert says the budget is short, not that it was reached. A call that other work's held amount kept from going out raises no alert.
 
 - **To do on Home**: shows one line per agent for as long as its work is stopped. Workspace admins see every agent, and agent admins see their own. The line goes away when the month ends or when you raise the budget enough for the work to start again. The API is `GET /v1/agent-budget-alerts`.
-- **Slack**: posts one line at the top of the agent's home channel. The 80% and 100% lines are posted once a month each, even if you raise the budget and lower it again.
+- **Slack**: posts one line at the top of the agent's home channel. The 80% and 100% lines are posted once a month each, even if you raise the budget and lower it again. If the channel was told first that the budget is short, it is told once more when a call is refused after the line is really reached.
 
 The alert shows only on Home and is not posted to Slack in these cases:
 

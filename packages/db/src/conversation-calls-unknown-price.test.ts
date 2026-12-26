@@ -1192,6 +1192,115 @@ describe("a conversation turn's calls and a model of unknown price", () => {
       expect(answer).not.toHaveProperty("held");
       expect(await permitRow(turn.turnId)).toMatchObject({ held: null });
     });
+
+    test("one the month's calls of unknown price refuse too is refused at once though it waits: no other call's end would let it through", async () => {
+      const { agentId, conversationId } = await agentOf();
+      const owner = { kind: "agent", agentId } as const;
+      await saveBudgetLimit(db, WORKSPACE, owner, { costUsd: 0.1 });
+      const before = await (
+        await permitOf(agentId, conversationId, PRICED)
+      ).call();
+      const answer = usageOf(UNPRICED, 900);
+      await store().settleAtomic({
+        ...before.ids,
+        usage: answer,
+        priceFor: (row) =>
+          priceSettledUsage(answer, row.requestModel, row.network),
+      });
+      await reserveBudgetIn(db, {
+        callId: randomUUID(),
+        workspaceId: WORKSPACE,
+        choice: { rootKind: "key", owner },
+        reserve: { costUsd: 0.09, tokens: 0 },
+        unmetered: false,
+      });
+      const turn = await permitOf(agentId, conversationId, PRICED);
+      expect(await turn.call(true)).toMatchObject({
+        outcome: "refused",
+        held: true,
+      });
+    });
+
+    describe("in a seat of the conversation runtimes", () => {
+      /** A runtime that is there and runs `turnsAtOnce`. */
+      const runtimeOf = (turnsAtOnce: number) =>
+        client.query(
+          `INSERT INTO conversation_runtime_tokens (id, seat, token_hash, origin,
+             enrolled_via, runtime_id, turns_at_once, reported_at)
+           VALUES (gen_random_uuid(), $1, decode(md5($1), 'hex'), 'enrolled',
+             'socket', gen_random_uuid(), $2, now())`,
+          [`runtime-${randomUUID()}`, turnsAtOnce],
+        );
+      /** The turn is leased by a runtime: it holds a seat until its end. */
+      const seat = async <T extends { turnId: string }>(turn: T) => {
+        await client.query(
+          `INSERT INTO conversation_turn_queue (turn_id, input_id, attempt,
+             topic_id, state, take_by, take_ms, lease_id, runtime_id,
+             lease_expires_at)
+           VALUES ($1, gen_random_uuid(), 1, gen_random_uuid(), 'leased', now(),
+             0, gen_random_uuid(), gen_random_uuid(), now() + interval '3 minutes')`,
+          [turn.turnId],
+        );
+        return turn;
+      };
+      const waits = { outcome: "budget_held" };
+      const refusedAtOnce = { outcome: "refused", by: "budget", held: true };
+
+      test("one turn of an agent waits at a time: the next is refused at once as held, and waits once the first has its call", async () => {
+        await runtimeOf(80);
+        const { turn, turnOf, settleOther } = await heldByAnother();
+        await seat(turn);
+        const next = await seat(await turnOf());
+        expect(await turn.call(true)).toMatchObject(waits);
+        for (let asked = 0; asked < 2; asked++) {
+          expect(await next.call(true)).toMatchObject(refusedAtOnce);
+          // The one that waits keeps its seat however often it asks.
+          expect(await turn.call(true)).toMatchObject(waits);
+        }
+        expect(await permitRow(next.turnId)).toMatchObject({
+          refusal: "budget",
+          held: true,
+        });
+        await settleOther();
+        expect((await turn.call(true)).outcome).toBe("ok");
+        expect(await next.call(true)).toMatchObject(waits);
+      });
+
+      test("one that waits no longer gives its place in the wait to the agent's next turn", async () => {
+        await runtimeOf(80);
+        const { turn, turnOf } = await heldByAnother();
+        await seat(turn);
+        const next = await seat(await turnOf());
+        expect(await turn.call(true)).toMatchObject(waits);
+        expect(await turn.call(false)).toMatchObject(refusedAtOnce);
+        expect(await next.call(true)).toMatchObject(waits);
+      });
+
+      test.each([
+        ["8 turns at once: two agents' turns wait", [8], 2],
+        ["two runtimes of 8: four", [8, 8], 4],
+        ["3 turns at once: one", [3], 1],
+        ["no runtime that says how many: one", [], 1],
+      ] as const)(
+        "a quarter of all the seats, and at least one, %s, and one more is refused at once until a waiting turn's lease ends",
+        async (_, runtimes, room) => {
+          for (const turnsAtOnce of runtimes) await runtimeOf(turnsAtOnce);
+          const waiting: string[] = [];
+          for (let i = 0; i < room; i++) {
+            const turn = await seat((await heldByAnother()).turn);
+            expect(await turn.call(true)).toMatchObject(waits);
+            waiting.push(turn.turnId);
+          }
+          const more = await seat((await heldByAnother()).turn);
+          expect(await more.call(true)).toMatchObject(refusedAtOnce);
+          await client.query(
+            "UPDATE conversation_turn_queue SET lease_expires_at = now() - interval '1 second' WHERE turn_id = $1",
+            [waiting[0]],
+          );
+          expect(await more.call(true)).toMatchObject(waits);
+        },
+      );
+    });
   });
 
   test("a turn's call refused where the account had already reached its line keeps no reserve cost", async () => {

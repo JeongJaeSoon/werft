@@ -1164,10 +1164,23 @@ describe("an unasked turn the budget refused, told in its thread", () => {
     expect(await retries().tell(turnId, "budget")).toBe("enqueued");
     expect(await lines()).toEqual([
       {
-        text: "This agent has some of this month's budget left, but too little for one call, so I did not answer. Mention me and it is handled as a person's request. If that doesn't work either, ask a workspace admin to raise its monthly budget",
+        text: "This agent has a little of this month's budget left, but too little for one call, so I did not answer. Mention me and it is handled as a person's request. If that doesn't work either, ask a workspace admin to raise its monthly budget",
         thread_ts: "100.000001",
       },
     ]);
+  });
+
+  test("a reply the agent's other work held the budget from is told so, and that a mention makes it a person's", async () => {
+    const turnId = await refused("m1_engaged");
+    await keptAs(turnId, { reserve: 2.8672 });
+    await client.query(
+      "UPDATE conversation_turn_permits SET refused_budget_held = true WHERE turn_id = $1",
+      [turnId],
+    );
+    expect(await retries().tell(turnId, "budget")).toBe("enqueued");
+    expect((await lines())[0]?.text).toBe(
+      SLACK_NOTICE_MESSAGES.en.budgetHeldUnasked,
+    );
   });
 
   test.each([

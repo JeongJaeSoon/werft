@@ -814,8 +814,9 @@ export type SurfaceChannelNoticeTarget = {
 
 /**
  * The line of its monthly budget an agent stands at, which its home channel
- * has not been told of (`slackBudgetNoticeDedupeKey`). `locale`: the language
- * of the agent's active release, null for none.
+ * has not been told of (`slackBudgetNoticeDedupeKey`). `short`: its work
+ * stopped before the line. `locale`: the language of the agent's active
+ * release, null for none.
  */
 export type SurfaceBudgetNoticeTarget = {
   workspaceId: string;
@@ -825,6 +826,7 @@ export type SurfaceBudgetNoticeTarget = {
   channelId: string;
   accountId: string;
   line: AgentBudgetAlertLine;
+  short: boolean;
   locale: UserLocale | null;
 };
 

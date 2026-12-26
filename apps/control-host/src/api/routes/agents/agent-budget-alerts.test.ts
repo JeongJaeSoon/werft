@@ -178,6 +178,16 @@ describe("/v1/agent-budget-alerts over the real policy and stores", () => {
     ]);
   });
 
+  test("an agent stopped short of a line says so, and one that reached it does not", async () => {
+    await pool.query(
+      "UPDATE agent_budget_alerts SET short = true WHERE line = 100",
+    );
+    const { items } = await service.listAgentBudgetAlerts(people.admin);
+    expect(
+      Object.fromEntries(items.map((item) => [item.agent_name, item.short])),
+    ).toEqual({ mine: true, other: undefined });
+  });
+
   test("an agent's admin sees that agent and not another", async () => {
     expect(
       (await read(people.agentAdmin)).map((item) => item.agent_id),

@@ -258,8 +258,8 @@ export function slackTurnDedupeKey(
 /**
  * A budget account's refusal of a session's call: what is left being too
  * little for it when its reserve alone took the account over its line, or
- * other calls holding it, with no amount; else whose limit it is. A refusal an older image kept has no
- * cost and reads as the limit reached.
+ * other calls holding it, with no amount; else whose limit it is. A refusal
+ * an older image kept has no cost and reads as the limit reached.
  */
 function budgetRefusalText(
   locale: UserLocale,
@@ -273,15 +273,14 @@ function budgetRefusalText(
     return slackNoticeText(locale, budgetZeroNotice(zeroReader));
   }
   if (!tellable) return SLACK_NOTICE_MESSAGES[locale].budgetUntold;
-  return costUsdSchema.safeParse(refusal.reserveCost).success
-    ? SLACK_NOTICE_MESSAGES[locale][
-        budgetReserveNotice(tellable, false, refusal.held)
-      ]
-    : inBudgetTimeZone(
-        SLACK_NOTICE_MESSAGES[locale][BUDGET_ACCOUNT_NOTICE[refusal.owner]],
-        refusal.timeZone,
-        refusal.liftsOn,
-      );
+  const message = costUsdSchema.safeParse(refusal.reserveCost).success
+    ? budgetReserveNotice(tellable, false, refusal.held)
+    : BUDGET_ACCOUNT_NOTICE[refusal.owner];
+  return inBudgetTimeZone(
+    SLACK_NOTICE_MESSAGES[locale][message],
+    refusal.timeZone,
+    refusal.liftsOn,
+  );
 }
 
 export function slackPromptDedupeKey(

@@ -2662,8 +2662,8 @@ describe("session detail", () => {
   });
 
   test("a refusal only the call's reserve made tells the amounts it was given, with a link to the agent's budget; with none it tells a member whom to ask", async () => {
-    const MEMBER_WORDS =
-      "이 에이전트의 이번 달 예산이 남아 있지만 한 번 부르기에는 모자라 모델을 부르지 않았습니다. 워크스페이스 어드민에게 월 예산을 올려 달라고 하세요.";
+    const memberWords = (when = "다음 달 1일(UTC)") =>
+      `이 에이전트의 이번 달 예산이 조금 남아 있지만 한 번 부르기에는 모자라 모델을 부르지 않았습니다. ${when}에 풀리고, 그 전에는 워크스페이스 어드민이 월 예산을 올리면 풀립니다.`;
     const AMOUNTS = {
       budget_short: true,
       budget_reserve_cost_usd: "2.867200",
@@ -2683,19 +2683,35 @@ describe("session detail", () => {
         "이번 호출의 최대 예상 비용($2.87)이 남은 예산($0.99)보다 커서 모델을 부르지 않았습니다. 워크스페이스 어드민에게 월 예산을 올려 달라고 하세요.",
         "예산 보기",
       ],
-      [memberMe(), { budget_short: true }, MEMBER_WORDS, null],
+      [memberMe(), { budget_short: true }, memberWords(), null],
+      [
+        memberMe(),
+        { budget_short: true, budget_time_zone: "Asia/Seoul" },
+        memberWords("다음 달 1일(Asia/Seoul)"),
+        null,
+      ],
+      [
+        memberMe(),
+        {
+          budget_short: true,
+          budget_time_zone: "UTC",
+          budget_lifts_on: "2027-02-01",
+        },
+        memberWords("2027-02-01(UTC)"),
+        null,
+      ],
       // An older refusal, or an older API: the cost alone.
       [
         memberMe(),
         { budget_reserve_cost_usd: "2.867200" },
-        MEMBER_WORDS,
+        memberWords(),
         "예산 보기",
       ],
       // Held by other work: the budget needs no change, so no link to it.
       [
         me(),
         { ...AMOUNTS, budget_held: true },
-        "다른 작업이 이 에이전트의 이번 달 예산을 잡고 있어 모델을 부르지 못했습니다. 그 작업이 끝나면 다시 해 보세요.",
+        "이 에이전트가 하고 있는 다른 일이 이번 달 남은 예산을 잡아 두고 있어 모델을 부르지 못했습니다. 그 일이 끝난 뒤 다시 시도하세요.",
         null,
       ],
     ] as const) {

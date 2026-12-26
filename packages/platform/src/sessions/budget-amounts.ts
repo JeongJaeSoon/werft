@@ -1,6 +1,7 @@
 import {
   BUDGET_HELD_EVENT_MESSAGE,
   BUDGET_SHORT_EVENT_MESSAGE,
+  inBudgetTimeZone,
   type ReceiptOperation,
   type ReceiptRead,
   type SseEvent,
@@ -67,6 +68,9 @@ function payloadWithAmounts(event: SseEvent): Record<string, unknown> | null {
 export const keepsBudgetAmounts = (event: SseEvent): boolean =>
   payloadWithAmounts(event) !== null;
 
+const stringOrNull = (value: unknown): string | null =>
+  typeof value === "string" ? value : null;
+
 /**
  * The event without the amounts of a call its budget refused. An older image
  * wrote the cost into `message` too, so the words are replaced whole.
@@ -81,10 +85,13 @@ export function withoutBudgetAmounts(event: SseEvent): SseEvent {
       ...event.data,
       data: {
         ...rest,
-        message:
+        message: inBudgetTimeZone(
           payload.budget_held === "true"
             ? BUDGET_HELD_EVENT_MESSAGE
             : BUDGET_SHORT_EVENT_MESSAGE,
+          stringOrNull(payload.budget_time_zone),
+          stringOrNull(payload.budget_lifts_on),
+        ),
         budget_short: "true",
       },
     },

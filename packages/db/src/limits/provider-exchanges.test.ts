@@ -86,6 +86,9 @@ async function owner(): Promise<Owner> {
     branch: "main",
     repositoryId: "app",
     checkpointRevision: 1,
+    leaseEpoch: 1,
+    executionGeneration: 1,
+    authRevision: 1,
   });
   await db.insert(attempts).values({
     id: attemptId,

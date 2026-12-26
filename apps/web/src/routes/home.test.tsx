@@ -846,13 +846,14 @@ describe("현황", () => {
         },
         unpriced_model: null,
       });
-  const budgetAlerts = (percent: 80 | 100) => () =>
+  const budgetAlerts = (percent: 80 | 100, short?: true) => () =>
     json(200, {
       items: [
         {
           agent_id: budgetAgent,
           agent_name: "배포 지기",
           percent,
+          ...(short ? { short } : {}),
           period_start: "2026-12-01",
           reached_at: "2026-12-10T00:00:00.000Z",
         },
@@ -1167,6 +1168,46 @@ describe("현황", () => {
         ),
       ).toHaveLength(1);
       expect(within(todo).getByText(/^다음 달 1일까지/)).toBeTruthy();
+    },
+  );
+
+  test.each([
+    [
+      "for anyone",
+      100,
+      budget(90, false),
+      "배포 지기가 이번 달 남은 예산이 한 번 부르기에는 모자라 멈췄습니다",
+      "다음 달 1일에 풀리고, 그 전에는 월 예산을 올리면 풀립니다.",
+    ],
+    [
+      "for its own work",
+      80,
+      budget(60, false),
+      "배포 지기가 이번 달 남은 예산이 한 번 부르기에는 모자라 스스로 하는 일을 멈췄습니다",
+      "다음 달 1일에 풀리고, 그 전에는 월 예산을 올리면 풀립니다.",
+    ],
+    [
+      "for anyone, and is used up since",
+      100,
+      budget(100, true),
+      "배포 지기가 이번 달 예산을 다 썼습니다",
+      "다음 달 1일까지 새 호출을 시작하지 않습니다.",
+    ],
+  ] as const)(
+    "an agent whose budget was too short for one call %s says so, and is told as used up only when it is",
+    async (_what, percent, answer, title, note) => {
+      renderAt("/", {
+        ...routes(),
+        "GET /v1/usage/breakdown": () => json(200, breakdown([])),
+        "GET /v1/agent-budget-alerts": budgetAlerts(percent, true),
+        [`GET /v1/agents/${budgetAgent}/budget-limit`]: answer,
+      });
+      const todo = await region("할 일");
+      expect(await within(todo).findByText(title)).toBeTruthy();
+      expect(within(todo).getByText(note)).toBeTruthy();
+      expect(
+        within(todo).getAllByRole("link", { name: "예산 보기" }),
+      ).toHaveLength(1);
     },
   );
 

@@ -197,11 +197,12 @@ export function admitsBudgetReserve(input: {
 
 /**
  * Why admitsBudgetReserve refused a reserve: the budget is 0 (`zero`), only
- * what other calls hold is in its way (`held`), what the account spent
+ * what running calls hold is in its way (`held`), what the account spent
  * already reaches its line (`spent`), or money is left but less than this
  * call's reserve (`reserve`). The same sums; it judges nothing
  * admitsBudgetReserve does not. `held` alone passes with no one's help: the
- * calls that hold it end.
+ * calls that hold it end. A reservation of unknown end (`unknownHeld`) has no
+ * call left to give it back, so it stands with what was spent.
  */
 export type BudgetRefusalReason = "zero" | "held" | "spent" | "reserve";
 
@@ -209,16 +210,20 @@ export function budgetRefusalReason(input: {
   rootKind: BudgetRootKind;
   limit: BudgetLimit | null;
   held: BudgetHeld | null;
+  /** The part of `held.reserved` whose calls' ends are unknown. */
+  unknownHeld: BudgetAmount;
   reserve: BudgetAmount;
 }): BudgetRefusalReason {
   if (input.limit?.costUsd === 0) return "zero";
-  const nothing = { costUsd: 0, tokens: 0 };
-  const unheld = {
+  const onceTheyEnd = {
     ...input,
-    held: input.held && { ...input.held, reserved: nothing },
+    held: input.held && { ...input.held, reserved: input.unknownHeld },
   };
-  if (admitsBudgetReserve(unheld)) return "held";
-  return admitsBudgetReserve({ ...unheld, reserve: nothing })
+  if (admitsBudgetReserve(onceTheyEnd)) return "held";
+  return admitsBudgetReserve({
+    ...onceTheyEnd,
+    reserve: { costUsd: 0, tokens: 0 },
+  })
     ? "reserve"
     : "spent";
 }

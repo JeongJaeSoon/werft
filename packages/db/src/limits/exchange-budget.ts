@@ -247,16 +247,15 @@ export async function recordBudgetAccountRefusal(
   // The month the refusal lifts at is the one under way, cut in this zone.
   const { timeZone, liftsOn } = await budgetTimeZoneNow(db);
   return recordRefusalEvent(db, input, budgetAccountRefusalEvent(), {
-    message:
+    message: inBudgetTimeZone(
       reserve === undefined
-        ? inBudgetTimeZone(
-            SLACK_NOTICE_MESSAGES.en[BUDGET_ACCOUNT_NOTICE[owner]],
-            timeZone,
-            liftsOn,
-          )
+        ? SLACK_NOTICE_MESSAGES.en[BUDGET_ACCOUNT_NOTICE[owner]]
         : input.budgetHeld
           ? BUDGET_HELD_EVENT_MESSAGE
           : BUDGET_SHORT_EVENT_MESSAGE,
+      timeZone,
+      liftsOn,
+    ),
     budget_owner: owner,
     budget_time_zone: timeZone,
     budget_lifts_on: liftsOn,

@@ -82161,7 +82161,12 @@
                     80,
                     100
                   ],
-                  "description": "How much of the monthly budget the agent reached. At 80 its own work stops, at 100 every call does."
+                  "description": "Whose work has stopped. At 80 the agent's own, at 100 every call."
+                },
+                "short": {
+                  "description": "The agent has not reached that share: some of the budget is left, but too little for one call. Absent when it reached it.",
+                  "type": "boolean",
+                  "const": true
                 },
                 "period_start": {
                   "type": "string",
@@ -82172,7 +82177,7 @@
                   "type": "string",
                   "format": "date-time",
                   "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
-                  "description": "When it first reached that share this month."
+                  "description": "When that first happened this month."
                 }
               },
               "required": [
@@ -180324,7 +180329,7 @@
           "Agents"
         ],
         "summary": "Agents stopped by their monthly budget",
-        "description": "Lists agents whose monthly budget has stopped some or all of their work, one alert per agent, oldest first. Workspace admins see every agent, and an agent's admins see their own. Anyone else gets an empty list.\n\n`percent` is 80 when the agent's own work has stopped (routines, watched items, stepping into conversations) and 100 when work that people, API keys and Slack bots ask for has stopped too.\n\nAn alert goes away when the month ends, or when the budget is raised enough for the work to go on. An agent with a budget of 0 has none.\n\n**Auth:** console only (cookie session); not for external callers; no scope.",
+        "description": "Lists agents whose monthly budget has stopped some or all of their work, one alert per agent, oldest first. Workspace admins see every agent, and an agent's admins see their own. Anyone else gets an empty list.\n\n`percent` is 80 when the agent's own work has stopped (routines, watched items, stepping into conversations) and 100 when work that people, API keys and Slack bots ask for has stopped too. With `short`, that share is not reached: some of the budget is left, but too little for one call.\n\nAn alert goes away when the month ends, or when the budget is raised enough for the work to go on. An agent with a budget of 0 has none.\n\n**Auth:** console only (cookie session); not for external callers; no scope.",
         "security": [
           {
             "cookieSession": []

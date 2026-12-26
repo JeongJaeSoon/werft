@@ -153,17 +153,20 @@ export const ledgered = (
   route: { purpose: string; path: string },
 ): boolean => grant.ledger && isModelCall(route);
 
+/** What a call that waited goes on; `body` null: as it came. */
+export type Regranted = { grant: EgressGrant; body: Uint8Array | null };
+
 /** A billed provider call's entry in the exchange ledger. */
 export type LedgerCall = {
   /**
-   * Null lets the call go upstream, and so does `waited`, after a wait for
-   * its budget that outlived how the upstream was judged; a response answers
-   * it instead.
+   * Null lets the call go upstream; a response answers it instead. A call
+   * that waited for its budget goes only on what is returned for it: a grant
+   * asked for after the wait, and its body as that grant holds it.
    */
   open(
     body: Uint8Array | null,
     signal: AbortSignal,
-  ): Promise<Response | "waited" | null>;
+  ): Promise<Response | Regranted | null>;
   /** Says the provider never billed an opened call; `provider`: its error answer. */
   release(provider?: Response, kept?: number): void;
   /** Says an opened call was sent and no answer came: the API settles it now. */

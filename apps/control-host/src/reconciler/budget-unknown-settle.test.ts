@@ -161,6 +161,9 @@ describe("reservations of unknown end of an ended turn", () => {
         branch: "main",
         repositoryId: "app",
         checkpointRevision: 1,
+        leaseEpoch: 1,
+        executionGeneration: 1,
+        authRevision: 1,
         workspaceId,
       });
       await tx.insert(schema.attempts).values({
@@ -170,9 +173,33 @@ describe("reservations of unknown end of an ended turn", () => {
         leaseEpoch: 1,
         executionGeneration: 1,
         authRevision: 1,
-        state: "lost",
-        leaseExpiresAt: new Date("2020-01-01T00:00:00Z"),
+        state: "running",
+        leaseExpiresAt: new Date("2030-01-01T00:00:00Z"),
       });
+    });
+    const userId = crypto.randomUUID();
+    const owner = input.owner ?? { kind: "user", userId };
+    const exchangeId = crypto.randomUUID();
+    const opened = await createProviderExchangeLedger(db, {
+      admits: async () => () => true,
+    }).open({
+      exchangeId,
+      sessionId,
+      attemptId,
+      reserve: usage(1_000, 100),
+      budget: { rootKind: input.rootKind ?? "user", owner },
+    });
+    expect(opened.outcome).toBe("created");
+    // Opened while the attempt ran; its turns and its end are set after.
+    await db.transaction(async (tx) => {
+      await tx.execute(sql`SET LOCAL session_replication_role = replica`);
+      await tx
+        .update(schema.attempts)
+        .set({
+          state: "lost",
+          leaseExpiresAt: new Date("2020-01-01T00:00:00Z"),
+        })
+        .where(eq(schema.attempts.id, attemptId));
       const turns = input.turns ?? [
         { status: input.turnStatus, startedAgo: "3 hours" },
       ];
@@ -190,19 +217,6 @@ describe("reservations of unknown end of an ended turn", () => {
         });
       }
     });
-    const userId = crypto.randomUUID();
-    const owner = input.owner ?? { kind: "user", userId };
-    const exchangeId = crypto.randomUUID();
-    const opened = await createProviderExchangeLedger(db, {
-      admits: async () => () => true,
-    }).open({
-      exchangeId,
-      sessionId,
-      attemptId,
-      reserve: usage(1_000, 100),
-      budget: { rootKind: input.rootKind ?? "user", owner },
-    });
-    expect(opened.outcome).toBe("created");
     await pool.query(
       `UPDATE provider_exchanges SET lease_expires_at = now() - interval '1 minute', opened_at = now() - $2::interval WHERE exchange_id = $1`,
       [exchangeId, input.recent ? "10 minutes" : PAST_MAX],
@@ -402,7 +416,25 @@ describe("reservations of unknown end of an ended turn", () => {
         (account) => account.accountId === accountId,
       )?.count ?? 0) - 1,
     );
-    // The session's next open no longer sees the call as held.
+    // The session's next open, its next attempt's, no longer sees the call as held.
+    const nextAttemptId = `att-${crypto.randomUUID()}`;
+    await db.transaction(async (tx) => {
+      await tx.execute(sql`SET LOCAL session_replication_role = replica`);
+      await tx
+        .update(schema.sessions)
+        .set({ leaseEpoch: 2 })
+        .where(eq(schema.sessions.id, call.sessionId));
+      await tx.insert(schema.attempts).values({
+        id: nextAttemptId,
+        sessionId: call.sessionId,
+        executionId: `exec-${nextAttemptId}`,
+        leaseEpoch: 2,
+        executionGeneration: 1,
+        authRevision: 1,
+        state: "running",
+        leaseExpiresAt: new Date("2030-01-01T00:00:00Z"),
+      });
+    });
     let seen: HeldSpend | undefined;
     const next = await createProviderExchangeLedger(db, {
       admits: async () => (held) => {
@@ -412,7 +444,7 @@ describe("reservations of unknown end of an ended turn", () => {
     }).open({
       exchangeId: crypto.randomUUID(),
       sessionId: call.sessionId,
-      attemptId: call.attemptId,
+      attemptId: nextAttemptId,
       reserve: usage(10, 10),
     });
     expect(next.outcome).toBe("created");

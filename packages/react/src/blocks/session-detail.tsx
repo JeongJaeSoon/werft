@@ -7,6 +7,7 @@ import type {
 } from "@werft-ai/contracts";
 import {
   BUDGET_ACCOUNT_EVENT_MESSAGES,
+  BUDGET_SHORT_EVENT_MESSAGES,
   CLOSING_ADMISSION_STATES,
   ENDED_ADMISSION_STATES,
   isCutOffTurnReason,
@@ -1232,6 +1233,11 @@ function BudgetExceeded({
   const zone =
     refused?.budget_time_zone === "UTC" ? undefined : refused?.budget_time_zone;
   const date = refused?.budget_lifts_on;
+  const words = short
+    ? BUDGET_SHORT_EVENT_MESSAGES
+    : owner !== undefined && Object.hasOwn(BUDGET_ACCOUNT_EVENT_MESSAGES, owner)
+      ? BUDGET_ACCOUNT_EVENT_MESSAGES[owner]
+      : undefined;
   const text = usage?.budget_exceeded
     ? t("session.usage.budgetExceeded")
     : refused?.budget_zero
@@ -1240,25 +1246,19 @@ function BudgetExceeded({
         : t("session.event.error.agentBudgetZero")
       : held
         ? t("session.event.error.budgetHeld")
-        : short
-          ? reserve !== undefined && left !== undefined
-            ? t(
-                setsBudget
-                  ? "session.event.error.budgetReserve"
-                  : "session.usage.budgetReserveAsk",
-                { cost: usd(reserve), left: usd(left) },
-              )
-            : t("session.event.error.budgetShort")
-          : owner !== undefined &&
-              Object.hasOwn(BUDGET_ACCOUNT_EVENT_MESSAGES, owner)
+        : short && reserve !== undefined && left !== undefined
+          ? t(
+              setsBudget
+                ? "session.event.error.budgetReserve"
+                : "session.usage.budgetReserveAsk",
+              { cost: usd(reserve), left: usd(left) },
+            )
+          : words !== undefined
             ? date !== undefined
-              ? t(BUDGET_ACCOUNT_EVENT_MESSAGES[owner].dated, {
-                  date,
-                  zone: zone ?? "UTC",
-                })
+              ? t(words.dated, { date, zone: zone ?? "UTC" })
               : zone === undefined
-                ? t(BUDGET_ACCOUNT_EVENT_MESSAGES[owner].plain)
-                : t(BUDGET_ACCOUNT_EVENT_MESSAGES[owner].zoned, { zone })
+                ? t(words.plain)
+                : t(words.zoned, { zone })
             : refused?.session_limit === "spend"
               ? t("session.event.error.sessionSpend")
               : refused?.session_limit === "unknown_price_tokens"

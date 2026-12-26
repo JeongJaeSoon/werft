@@ -115,7 +115,9 @@ export type BudgetLimitSubject = (typeof BUDGET_LIMIT_SUBJECT_VALUES)[number];
 
 /**
  * The lines of an agent's monthly budget, in percent, that are told once a
- * month each: at 80 the agent's own work stops, at 100 every call does.
+ * month each: at 80 the agent's own work stops, at 100 every call does. Work
+ * stops before its line when what is left is too little for one call
+ * (`short`), which is told once too.
  */
 export const AGENT_BUDGET_ALERT_LINE_VALUES = [80, 100] as const;
 export type AgentBudgetAlertLine =
