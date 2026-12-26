@@ -1311,6 +1311,28 @@ describe("tools/call", () => {
     expect(h.forge.reviews).toEqual([]);
   });
 
+  test("a workflow input that holds a secret is refused by its name, and neither the answer nor a record has the value", async () => {
+    const h = harness({ github: github({ actions: true }) });
+    const receipts: unknown[] = [];
+    h.workStore.recordReceipt = async (receipt) => {
+      receipts.push(receipt);
+      return "receipt-1";
+    };
+    const answer = await h.call("dispatch_workflow", {
+      workflow: "ci.yml",
+      ref: "main",
+      inputs: { env: "staging", token: SECRET },
+    });
+    expect(payload(answer).body.refusal).toMatchObject({
+      code: "secret_found",
+      by: "platform",
+      details: { places: ["inputs.token line 1 (test-secret)"] },
+    });
+    expect([h.works, h.dispatches]).toEqual([[], []]);
+    expect(receipts).toHaveLength(1);
+    expect(JSON.stringify([answer, receipts])).not.toContain(SECRET);
+  });
+
   test("a service code no table names is the platform's and final", async () => {
     const h = harness({ github: github({ actions: true }) });
     h.gate.grant = async () => {

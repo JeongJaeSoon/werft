@@ -1,7 +1,11 @@
 import { describe, expect, test } from "bun:test";
+import { randomBytes } from "node:crypto";
 import type { Principal } from "@werft-ai/contracts";
 import { testCaller } from "@werft-ai/testkit";
-import { SessionServiceError } from "../../access-control/index.ts";
+import {
+  type AuthorizationPolicy,
+  SessionServiceError,
+} from "../../access-control/index.ts";
 import { createAuthorizationPolicy } from "../../access-control/policy.ts";
 import {
   GitHubCallError,
@@ -54,6 +58,7 @@ function harness(
     /** What the check of a review's text takes for a secret, and answers. */
     secret?: string;
     scanAnswer?: () => PushScanResult;
+    authorization?: AuthorizationPolicy;
   } = {},
 ) {
   const works: GitHubWork[] = [];
@@ -263,7 +268,7 @@ function harness(
     },
   };
   const service = createGitHubWorkService({
-    authorization: createAuthorizationPolicy(),
+    authorization: options.authorization ?? createAuthorizationPolicy(),
     gate,
     store,
     redact: (line) => (line.includes("ghp_") ? "[REDACTED]" : line),
@@ -336,6 +341,93 @@ describe("dispatching a workflow", () => {
     });
     expect(JSON.stringify(dispatches)).not.toContain(SECRET_INPUT);
     expect(JSON.stringify(dispatches)).not.toContain("staging");
+  });
+
+  test("an input that holds a secret, or whose check did not end, starts no run and is told by its name, and its value is nowhere", async () => {
+    const secret = randomBytes(20).toString("hex");
+    const failing = () => ({ kind: "failed", reason: "tool_failed" }) as const;
+    for (const [options, inputs, code, refusedAs, places] of [
+      [
+        { secret },
+        { env: "staging", token: `one\n${secret}`, note: `x ${secret}` },
+        "BAD_REQUEST",
+        "secret_found",
+        [
+          "inputs.token line 2 (test-secret)",
+          "inputs.note line 1 (test-secret)",
+        ],
+      ],
+      // A name is the caller's text too: it is told by its place.
+      [
+        { secret },
+        { env: "staging", [secret]: secret },
+        "BAD_REQUEST",
+        "secret_found",
+        ["inputs name 2 line 1 (test-secret)"],
+      ],
+      [
+        { scanAnswer: failing },
+        { token: secret },
+        "BACKEND_UNAVAILABLE",
+        "secret_check_unfinished",
+        undefined,
+      ],
+    ] as const) {
+      const { service, works, calls, receipts, dispatches } = harness(options);
+      const answered = await refusal(
+        service.dispatch(actor, SESSION, {
+          workflow: "ci.yml",
+          ref: "main",
+          inputs,
+        }),
+      );
+      expect(answered).toEqual({
+        code,
+        details: {
+          refusal: refusedAs,
+          receipt_id: "receipt-1",
+          ...(places === undefined ? {} : { places: [...places] }),
+        },
+      });
+      expect([works, calls, dispatches]).toEqual([[], [], []]);
+      expect(receipts).toMatchObject([
+        {
+          ownerId: WORKSPACE,
+          sessionId: SESSION,
+          operation: "dispatch_workflow",
+          status: "failed",
+          result: { workflow: "ci.yml", ref: "main", reason_code: refusedAs },
+        },
+      ]);
+      expect(JSON.stringify([answered, receipts])).not.toContain(secret);
+    }
+  });
+
+  test("one who may not write to the session has nothing checked", async () => {
+    let scans = 0;
+    const { service, receipts } = harness({
+      scanAnswer: () => {
+        scans += 1;
+        return { kind: "scanned", findings: [] };
+      },
+      authorization: {
+        authorize: async () => ({
+          outcome: "deny",
+          reason_code: "role",
+          effective_scopes: [],
+          policy_version: "test",
+          decision_id: crypto.randomUUID(),
+        }),
+      },
+    });
+    await expect(
+      service.dispatch(actor, SESSION, {
+        workflow: "ci.yml",
+        ref: "main",
+        inputs: { env: "staging" },
+      }),
+    ).rejects.toBeInstanceOf(SessionServiceError);
+    expect([scans, receipts]).toEqual([0, []]);
   });
 
   test("an agent's tool call names its request id to the gate and on the receipt; the session API names none", async () => {

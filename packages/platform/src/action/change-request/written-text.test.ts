@@ -46,6 +46,27 @@ describe("a text for GitHub", () => {
     });
   });
 
+  test("each of a workflow's inputs is checked, one split over two of them too", async () => {
+    const { ask } = check({ secrets: [secret, "first half\nsecond half"] });
+    expect(
+      await ask({ inputs: { a: "ok", b: `x\n${secret}`, c: secret } }),
+    ).toEqual({
+      refusal: "secret_found",
+      places: [
+        "inputs.b line 2 (test-secret)",
+        "inputs.c line 1 (test-secret)",
+      ],
+    });
+    expect(
+      await ask({ inputs: { a: "a first half", b: "second half b" } }),
+    ).toEqual({
+      refusal: "secret_found",
+      places: ["inputs.a line 1 (test-secret)"],
+    });
+    expect(await ask({ inputs: { a: "ok" } })).toBeNull();
+    expect(await ask({ inputs: {} })).toBeNull();
+  });
+
   test("goes when it holds none, and one with no text is not scanned", async () => {
     const scanned: string[] = [];
     const { ask } = check({ scanned });

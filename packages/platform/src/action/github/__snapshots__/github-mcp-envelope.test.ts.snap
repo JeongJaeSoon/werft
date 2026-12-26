@@ -974,7 +974,7 @@ exports[`tools/list every tool has a description of its fields and an outputSche
     "_meta": {
       "class": "workflow",
     },
-    "description": "Dispatch an allow-listed workflow on a branch no agent has pushed to or merged into. \`inputs\` go to GitHub only.",
+    "description": "Dispatch an allow-listed workflow on a branch no agent has pushed to or merged into. \`inputs\` go to GitHub only, and are the text checked here: a refusal starts no run. The text is checked for secrets before it goes to GitHub. Text that holds one is refused with \`secret_found\`, and \`details.places\` names the field, the line and the kind, never the value; a check that did not end is \`secret_check_unfinished\`. Either way nothing was written on GitHub, and the same call with the value taken out goes through.",
     "inputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false,

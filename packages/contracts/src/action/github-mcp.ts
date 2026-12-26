@@ -452,8 +452,8 @@ export const GITHUB_MCP_TOOLS = {
     actionClass: "workflow",
     writesAtOnce: true,
     description:
-      "Dispatch an allow-listed workflow on a branch no agent has pushed to or merged into. `inputs` go to GitHub only.",
-    refusals: GITHUB_WORK_REFUSALS,
+      "Dispatch an allow-listed workflow on a branch no agent has pushed to or merged into. `inputs` go to GitHub only, and are the text checked here: a refusal starts no run.",
+    refusals: [...GITHUB_WORK_REFUSALS, ...TEXT_REFUSALS],
   },
   rerun_workflow: {
     arguments: rerunWorkflowRequestSchema.extend({ run_id: runIdSchema }),
