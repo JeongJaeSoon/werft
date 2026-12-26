@@ -127,6 +127,24 @@ describe("ConfirmDialog", () => {
     expect(dialog?.getAttribute("aria-describedby")).toBeTruthy();
   });
 
+  test("cancelLabel이 null이면 확인 버튼 하나만 둔다", () => {
+    const { baseElement } = render(
+      <ConfirmDialog
+        open
+        onOpenChange={() => {}}
+        title="결과"
+        consequence="모두 닫혔습니다."
+        cancelLabel={null}
+        onConfirm={() => {}}
+      />,
+    );
+    expect(
+      [...dialogOf(baseElement).querySelectorAll("button")].map(
+        (button) => button.textContent,
+      ),
+    ).toEqual(["확인"]);
+  });
+
   test("Escape로 닫힌다", async () => {
     const user = await setupUser();
     const { baseElement } = render(<ConfirmHarness />);

@@ -89,8 +89,7 @@ export const membersKo = {
   "members.frozen.stopped":
     "긴급 정지 중이라 여기서는 PR을 닫을 수 없습니다. GitHub에서 직접 닫을 수 있습니다.",
   "members.frozen.newTab": "(새 탭에서 열림)",
-  "members.frozen.retry": "실패한 것 다시 시도",
-  "members.frozen.done": "닫기",
+  "members.frozen.done": "확인",
   "members.disabled": "{name} 계정을 비활성화했습니다.",
   "members.leftWithoutAdmin":
     "{name} 계정을 비활성화했습니다. 관리자가 없어진 에이전트가 {count}개 있습니다: {agents}.",
@@ -270,8 +269,7 @@ export const membersEn: Record<keyof typeof membersKo, string> = {
   "members.frozen.stopped":
     "Pull requests can't be closed here during an emergency stop. You can close them on GitHub.",
   "members.frozen.newTab": "(opens in a new tab)",
-  "members.frozen.retry": "Retry the failed ones",
-  "members.frozen.done": "Done",
+  "members.frozen.done": "OK",
   "members.disabled": "{name} is disabled.",
   "members.leftWithoutAdmin":
     "{name} is disabled. Agents that now have no admin ({count}): {agents}.",
@@ -451,8 +449,7 @@ export const membersJa: Record<keyof typeof membersKo, string> = {
   "members.frozen.stopped":
     "緊急停止中のため、ここでは PR をクローズできません。GitHub で直接クローズできます。",
   "members.frozen.newTab": "(新しいタブで開きます)",
-  "members.frozen.retry": "失敗したものを再試行",
-  "members.frozen.done": "閉じる",
+  "members.frozen.done": "OK",
   "members.disabled": "{name}のアカウントを無効化しました。",
   "members.leftWithoutAdmin":
     "{name}のアカウントを無効化しました。管理者がいなくなったエージェントが{count}件あります: {agents}。",

@@ -296,15 +296,9 @@ function ActDialog({
   });
   const busy = stop.isPending || close.isPending;
   const results = close.data?.pull_requests;
-  // Sending again only tries the ones still open;
-  // while an emergency stop holds, that would not close them either.
-  const stopped = results?.some((pull) => pull.emergency_stopped) === true;
-  const left =
-    !stopped && results?.some((pull) => pull.state === "open") === true;
-  const done = results !== undefined && !left;
   const confirm = () => {
     if (busy) return;
-    if (done) {
+    if (results) {
       onClose();
       return;
     }
@@ -344,88 +338,104 @@ function ActDialog({
       }}
       title={title}
       consequence={
-        <>
-          <span className="block">{t("members.frozen.noRead")}</span>
-          <span className="block">
-            {t(
-              kind === "end"
-                ? "members.frozen.endStops"
-                : "members.frozen.closeOnly",
-            )}
-          </span>
-        </>
+        // Mounted before the results are, so that they are read out.
+        <span aria-live="polite">
+          {results ? (
+            <CloseResults results={results} />
+          ) : (
+            <>
+              <span className="block">{t("members.frozen.noRead")}</span>
+              <span className="block">
+                {t(
+                  kind === "end"
+                    ? "members.frozen.endStops"
+                    : "members.frozen.closeOnly",
+                )}
+              </span>
+            </>
+          )}
+        </span>
       }
       confirmLabel={t(
-        done
+        results
           ? "members.frozen.done"
-          : left
-            ? "members.frozen.retry"
-            : kind === "end"
-              ? "members.frozen.end"
-              : "members.frozen.close",
+          : kind === "end"
+            ? "members.frozen.end"
+            : "members.frozen.close",
       )}
-      cancelLabel={t("common.cancel")}
-      tone="danger"
+      cancelLabel={results ? null : t("common.cancel")}
+      tone={results ? "default" : "danger"}
       role="alertdialog"
       busy={busy}
       onConfirm={confirm}
       fallbackFocus={fallbackFocus}
     >
-      <Field>
-        <FieldLabel htmlFor={fieldId}>{t("members.frozen.reason")}</FieldLabel>
-        <Textarea
-          id={fieldId}
-          rows={3}
-          value={reason}
-          readOnly={busy || done}
-          required={true}
-          aria-describedby={hintId}
-          aria-invalid={blank || tooLong ? true : undefined}
-          onChange={(event) => {
-            setReason(event.target.value);
-            setBlank(false);
-          }}
-        />
-        <FieldDescription id={hintId}>
-          {t("members.frozen.reasonHint", { max })}
-        </FieldDescription>
-        <FieldError>
-          {blank
-            ? t("members.frozen.reasonRequired")
-            : tooLong
-              ? t("members.frozen.reasonTooLong", { max })
-              : null}
-        </FieldError>
-      </Field>
-      {results?.length === 0 ? (
-        <Text variant="meta">{t("members.frozen.result.none")}</Text>
-      ) : null}
-      {results === undefined ? null : (
-        <div aria-live="polite">
-          {stopped ? <Text>{t("members.frozen.stopped")}</Text> : null}
-          <ul>
-            {results.map((pull) => (
-              <li key={pull.url ?? pull.number}>
-                #{pull.number} {t(RESULT[pull.state])}
-                {pull.emergency_stopped && pull.url ? (
-                  <>
-                    {" "}
-                    <TextLink
-                      underline="always"
-                      href={pull.url}
-                      target="_blank"
-                      newTabLabel={t("members.frozen.newTab")}
-                    >
-                      {t("session.changes.openOnGitHub")}
-                    </TextLink>
-                  </>
-                ) : null}
-              </li>
-            ))}
-          </ul>
-        </div>
+      {results ? null : (
+        <Field>
+          <FieldLabel htmlFor={fieldId}>
+            {t("members.frozen.reason")}
+          </FieldLabel>
+          <Textarea
+            id={fieldId}
+            rows={3}
+            value={reason}
+            readOnly={busy}
+            required={true}
+            aria-describedby={hintId}
+            aria-invalid={blank || tooLong ? true : undefined}
+            onChange={(event) => {
+              setReason(event.target.value);
+              setBlank(false);
+            }}
+          />
+          <FieldDescription id={hintId}>
+            {t("members.frozen.reasonHint", { max })}
+          </FieldDescription>
+          <FieldError>
+            {blank
+              ? t("members.frozen.reasonRequired")
+              : tooLong
+                ? t("members.frozen.reasonTooLong", { max })
+                : null}
+          </FieldError>
+        </Field>
       )}
       {failure ? <FormError>{t(errorKey(failure.code))}</FormError> : null}
     </ConfirmDialog>
+  );
+}
+
+/** What became of each pull request; spans, as the dialog's description is a paragraph. */
+function CloseResults({
+  results,
+}: {
+  readonly results: AdminClosePullRequestsResponse["pull_requests"];
+}) {
+  const { t } = useI18n();
+  return (
+    <span className="block text-foreground">
+      {results.length === 0 ? t("members.frozen.result.none") : null}
+      {results.some((pull) => pull.emergency_stopped) ? (
+        <span className="block">{t("members.frozen.stopped")}</span>
+      ) : null}
+      {results.map((pull) => (
+        <span key={pull.url ?? pull.number} className="block">
+          #{pull.number} {t(RESULT[pull.state])}
+          {pull.emergency_stopped && pull.url ? (
+            <>
+              {" "}
+              <TextLink
+                underline="always"
+                href={pull.url}
+                target="_blank"
+                newTabLabel={t("members.frozen.newTab")}
+              >
+                {t("session.changes.openOnGitHub")}
+              </TextLink>
+            </>
+          ) : null}
+        </span>
+      ))}
+    </span>
   );
 }

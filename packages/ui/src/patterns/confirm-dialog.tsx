@@ -29,7 +29,8 @@ export interface ConfirmDialogProps {
   readonly target?: ReactNode | undefined;
   readonly onConfirm: () => void;
   readonly confirmLabel?: string | undefined;
-  readonly cancelLabel?: string | undefined;
+  /** Null once nothing is left to decide: the confirm button stands alone. */
+  readonly cancelLabel?: string | null | undefined;
   /**
    * The request is in flight. The owner keeps the dialog open until the server
    * answers: 승인·활성화·취소에 optimistic 성공을 쓰지 않는다.
@@ -162,11 +163,13 @@ export function ConfirmDialog({
         </DialogDescription>
         {children}
         <DialogFooter>
-          <DialogClose asChild>
-            <Button type="button" variant="ghost">
-              {cancelLabel}
-            </Button>
-          </DialogClose>
+          {cancelLabel === null ? null : (
+            <DialogClose asChild>
+              <Button type="button" variant="ghost">
+                {cancelLabel}
+              </Button>
+            </DialogClose>
+          )}
           <Button
             type="button"
             variant={tone === "danger" ? "destructive" : "default"}
