@@ -1866,12 +1866,57 @@ export async function uncodedErrorClasses(repo: string): Promise<string[]> {
   return found.map(({ name, path }) => `${path} ${name ?? ""}`.trim()).sort();
 }
 
+/** What each error class says its failure is, wherever it is thrown. */
+const CLASS_ERROR_CODES = {
+  BackendApiError: "EXECUTION_BACKEND_FAILED",
+  BackendTimeoutError: "EXECUTION_BACKEND_TIMEOUT",
+  DockerPodError: "EXECUTION_UNSUPPORTED",
+  ExecutionConflictError: "EXECUTION_CONFLICT",
+  ExtensionBundleError: "EXTENSION_INVALID",
+  GatewayModeUnsupportedError: "EXECUTION_UNSUPPORTED",
+  HighestRuntimeUnavailableError: "RUNTIME_UNAVAILABLE",
+  ImageReferenceError: "EXECUTION_UNSUPPORTED",
+  ImageVolumeError: "EXECUTION_UNSUPPORTED",
+  IsolationContractError: "ISOLATION_FAILED",
+  NetworkIsolationError: "ISOLATION_FAILED",
+  PluginTreeError: "EXTENSION_INVALID",
+  QuotaProbeNameTakenError: "WORKSPACE_STORAGE_FAILED",
+  ReleaseIdentityError: "RELEASE_UNIDENTIFIED",
+  RoutineTransitionRefusedError: "ROUTINE_TRANSITION_REFUSED",
+  RuntimeMismatch: "RUNTIME_UNAVAILABLE",
+  SkillSetMismatchError: "EXTENSION_INVALID",
+  UnidentifiedComponentError: "EXTENSION_INVALID",
+  UnsupportedRuntime: "RUNTIME_UNAVAILABLE",
+  WorkspaceClaimError: "WORKSPACE_STORAGE_FAILED",
+  WorkspaceMigrationError: "WORKSPACE_STORAGE_FAILED",
+  WorkspaceQuotaError: "WORKSPACE_STORAGE_FAILED",
+  WorkspaceQuotaUnsupportedError: "EXECUTION_UNSUPPORTED",
+};
+
+/** The code each class under CodedError gives `super`; one that is handed its code is left out. */
+export async function classErrorCodes(
+  repo: string,
+): Promise<Record<string, string>> {
+  const codes: Record<string, string> = {};
+  for (const { name, node } of await classesExtending(repo, ["CodedError"]))
+    walk(node, (inner) => {
+      if (
+        ts.isCallExpression(inner) &&
+        inner.expression.kind === ts.SyntaxKind.SuperKeyword
+      ) {
+        const [code] = inner.arguments;
+        if (code && ts.isStringLiteral(code)) codes[name ?? ""] = code.text;
+      }
+    });
+  return codes;
+}
+
 /** Every product class that extends one of `parents` by name, AppError's own file aside. */
 async function classesExtending(
   repo: string,
   parents: readonly string[],
-): Promise<{ name: string | undefined; path: string }[]> {
-  const found: { name: string | undefined; path: string }[] = [];
+): Promise<{ name: string | undefined; node: ts.Node; path: string }[]> {
+  const found: { name: string | undefined; node: ts.Node; path: string }[] = [];
   for (const directory of await workspacePackages(repo)) {
     if (basename(directory) === "testkit") continue;
     for (const file of await productSourcesIn(join(directory, "src"))) {
@@ -1889,7 +1934,7 @@ async function classesExtending(
               ),
           )
         )
-          found.push({ name: node.name?.text, path });
+          found.push({ name: node.name?.text, node, path });
       });
     }
   }
@@ -5086,6 +5131,10 @@ describe("architecture", () => {
 
   test("E2: an error class with a kind has a code too, but for the ones listed", async () => {
     expect(await uncodedErrorClasses(root)).toEqual(UNCODED_ERROR_CLASSES);
+  }, 60_000);
+
+  test("E2: each error class has the code listed for it", async () => {
+    expect(await classErrorCodes(root)).toEqual(CLASS_ERROR_CODES);
   }, 60_000);
 
   test("E2 names a class that extends AppError or OutsideError, and not one with a code", async () => {

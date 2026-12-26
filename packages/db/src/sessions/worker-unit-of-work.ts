@@ -142,6 +142,7 @@ import { claimedColumns } from "./attempt-claim-columns.ts";
 import {
   attemptStream,
   contiguousThrough,
+  turnEndedLastBy,
   turnWroteEvents,
 } from "./attempt-stream.ts";
 import { carriedOnUnsaved, endTurnAtBoundary } from "./boundary-stop.ts";
@@ -302,32 +303,6 @@ function expectFenced(rows: unknown[], what: string) {
 // millisecond instead.
 // The system event a restore that fell back to an earlier revision leaves.
 export const CHECKPOINT_RESTORE_FALLBACK = "checkpoint_restore_fallback";
-
-/**
- * The turn an event for no turn belongs to: the last this attempt ended,
- * while it has none open. Never another attempt's turn: an attempt that has
- * ended none of its own leaves its events on no turn, as before.
- */
-async function turnEndedLastBy(
-  tx: Database,
-  fence: WorkerFence,
-): Promise<number | null> {
-  const [last] = await tx
-    .select({ id: turns.id, status: turns.status })
-    .from(turns)
-    .where(
-      and(
-        eq(turns.sessionId, fence.sessionId),
-        eq(turns.attemptId, fence.attemptId),
-      ),
-    )
-    .orderBy(desc(turns.sequence))
-    .limit(1);
-  if (last === undefined || OPEN_TURN_STATUSES.includes(last.status)) {
-    return null;
-  }
-  return last.id;
-}
 
 /** The stored row of exactly this commit, when it has already landed. */
 async function committedOutsideTurn(
