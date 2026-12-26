@@ -230,6 +230,7 @@ export function slackHome(
           channelId: routine.channel_id,
           // As the store read it: the wire's type alone forgets that.
           schedule: routine.schedule as RoutineSchedule,
+          timeZone: routine.time_zone,
           paused: routine.state === "paused",
           may: {
             pause: routine.allowed?.pause ?? false,

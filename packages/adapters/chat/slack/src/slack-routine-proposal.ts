@@ -270,34 +270,36 @@ function weekdayNames(days: readonly number[], locale: UserLocale): string {
     .join(COPY[locale].daySeparator);
 }
 
-/** A schedule in a person's words, its times as the routine's zone reads them. */
+/**
+ * A schedule in a person's words, its times as the routine's zone reads them,
+ * `HH:MM` or as `clock` writes that.
+ */
 export function routineScheduleWords(
   schedule: RoutineSchedule,
   locale: UserLocale,
+  clock: (time: string) => string = (time) => time,
 ): string {
   const copy = COPY[locale];
+  const time = clock(schedule.time);
   switch (schedule.kind) {
     case "once":
-      return fill(copy.once, { date: schedule.date, time: schedule.time });
+      return fill(copy.once, { date: schedule.date, time });
     case "daily":
-      return fill(copy.daily, { time: schedule.time });
+      return fill(copy.daily, { time });
     case "weekdays":
-      return fill(copy.weekdays, { time: schedule.time });
+      return fill(copy.weekdays, { time });
     case "weekly":
       return fill(copy.weekly, {
         days: weekdayNames(schedule.days, locale),
-        time: schedule.time,
+        time,
       });
     case "monthly":
-      return fill(copy.monthly, {
-        day: String(schedule.day),
-        time: schedule.time,
-      });
+      return fill(copy.monthly, { day: String(schedule.day), time });
     case "every_hours":
       return fill(copy.everyHours, {
         hours: String(schedule.hours),
         date: schedule.date,
-        time: schedule.time,
+        time,
       });
   }
 }

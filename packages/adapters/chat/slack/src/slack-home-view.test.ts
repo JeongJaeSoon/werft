@@ -69,8 +69,10 @@ type Block = {
 };
 const blocksOf = (drawn: Record<string, unknown>) => drawn.blocks as Block[];
 const words = (drawn: Record<string, unknown>) =>
-  blocksOf(drawn).map(
-    (block) => block.text?.text ?? block.elements?.[0]?.text ?? "",
+  blocksOf(drawn).flatMap((block) =>
+    block.type === "divider"
+      ? []
+      : [block.text?.text ?? block.elements?.[0]?.text ?? ""],
   );
 
 const mrkdwn = (text: string, accessory?: Block["accessory"]) => ({
@@ -130,6 +132,7 @@ describe("the Home tab of a confirmed person", () => {
                 days: [5],
                 time: "17:00" as RoutineLocalTime,
               },
+              timeZone: "Asia/Seoul",
               paused: false,
               may: { pause: true, resume: true },
             },
@@ -139,6 +142,7 @@ describe("the Home tab of a confirmed person", () => {
               name: "아침 배포 확인",
               channelId: "C0DEPLOY",
               schedule: {} as never,
+              timeZone: "Asia/Seoul",
               paused: true,
               may: { pause: true, resume: true },
             },
@@ -166,14 +170,16 @@ describe("the Home tab of a confirmed person", () => {
             JSON.stringify({ s: S1, r: "toolu_1" }),
           ),
         ),
+        { type: "divider" },
         mrkdwn("*지금 하는 일*"),
         mrkdwn(
           "<https://hanbit.slack.example/archives/C0CS/p1|영수증 글꼴 바꾸기>\n<#C0CS> · 12분째",
           pressed("멈추기", "home.stop_work", JSON.stringify({ s: S1, r: L1 })),
         ),
+        { type: "divider" },
         mrkdwn("*정해진 시간에 하는 일*"),
         mrkdwn(
-          "장애 요약\n매주 금 17:00 · <#C0PAY>",
+          "장애 요약\n매주 금 오후 5:00 · <#C0PAY>",
           pressed("멈추기", "home.routine_pause", JSON.stringify({ t: T1 })),
         ),
         mrkdwn(
@@ -188,6 +194,7 @@ describe("the Home tab of a confirmed person", () => {
           `결제 PR 다시 보기\n${slackDateTime(ASKED)}, 한 번 · <#C0PAY>`,
           pressed("멈추기", "home.follow_up_stop", JSON.stringify({ t: T1 })),
         ),
+        { type: "divider" },
         mrkdwn("*내 계정 연결*", pressed("관리", "home.accounts", "open")),
         mrkdwn("Slack · 연결됨 · 정서윤"),
         mrkdwn("GitHub · 연결 안 됨", opens("연결", CONNECT)),
@@ -202,6 +209,108 @@ describe("the Home tab of a confirmed person", () => {
         },
       ],
     });
+  });
+
+  // 09:00 of December 26 in Seoul.
+  const at = "2026-12-27";
+  test.each([
+    [
+      { kind: "daily", time: "18:00" },
+      "매일 오후 6:00",
+      "Every day at 6:00 PM",
+      "毎日 午後6:00",
+    ],
+    [
+      { kind: "weekdays", time: "00:30" },
+      "평일 오전 12:30",
+      "Weekdays at 12:30 AM",
+      "平日 午前0:30",
+    ],
+    [
+      { kind: "once", date: at, time: "09:00" },
+      "12월 27일 오전 9:00, 한 번",
+      "Dec 27 9:00 AM, once",
+      "12月27日 午前9:00、一度だけ",
+    ],
+    [
+      { kind: "every_hours", hours: 2, date: at, time: "09:00" },
+      "12월 27일 오전 9:00부터 2시간마다",
+      "Every 2 hours from Dec 27 at 9:00 AM",
+      "12月27日 午前9:00から2時間ごと",
+    ],
+    // Started at this very minute there, and not yet in UTC.
+    [
+      { kind: "every_hours", hours: 2, date: "2026-12-26", time: "09:00" },
+      "2시간마다",
+      "Every 2 hours",
+      "2時間ごと",
+    ],
+    [
+      { kind: "every_hours", hours: 1, date: "2026-12-01", time: "09:00" },
+      "1시간마다",
+      "Every hour",
+      "1時間ごと",
+    ],
+  ])(
+    "a routine %j is written with one kind of time",
+    (schedule, ko, en, ja) => {
+      for (const [locale, said] of [
+        ["ko", ko],
+        ["en", en],
+        ["ja", ja],
+      ] as const) {
+        const drawn = slackHomeListView({
+          locale,
+          list: "scheduled",
+          work: {
+            ...NO_WORK,
+            scheduled: [
+              {
+                kind: "routine",
+                id: T1,
+                name: "a",
+                channelId: "C0PAY",
+                schedule: schedule as never,
+                timeZone: "Asia/Seoul",
+                paused: false,
+                may: { pause: true, resume: true },
+              },
+            ],
+          },
+          webUrl: null,
+          now: NOW,
+        });
+        expect(words(drawn)).toEqual([`a\n${said} · <#C0PAY>`]);
+      }
+    },
+  );
+
+  test("a line parts each group from the one above it, and none is over the first", () => {
+    const dividers = (viewer: HomeViewer) =>
+      blocksOf(view(viewer)).flatMap(({ type }, index, all) =>
+        type === "divider" ? [all[index + 1]?.text?.text.split("\n")[0]] : [],
+      );
+    const accounts = accountsOf(null);
+    const m = SLACK_HOME_MESSAGES.ko;
+    expect(dividers({ kind: "confirmed", work: NO_WORK, accounts })).toEqual(
+      [],
+    );
+    expect(
+      dividers({
+        kind: "confirmed",
+        work: { ...NO_WORK, unread: true },
+        accounts,
+      }),
+    ).toEqual([]);
+    expect(
+      dividers({
+        kind: "confirmed",
+        work: { ...NO_WORK, running: [running] },
+        accounts,
+      }),
+    ).toEqual([`*${m.accounts}*`]);
+    expect(dividers({ kind: "unlinked" })).toEqual([`*${m.call}*`]);
+    expect(dividers({ kind: "unconfirmed" })).toEqual([]);
   });
 
   test("work that could not be read is said to be missing, on the tab and in a window, never that nothing is left", () => {
@@ -312,6 +421,7 @@ describe("the Home tab of a confirmed person", () => {
             name: "a",
             channelId: "C0PAY",
             schedule: {} as never,
+            timeZone: "Asia/Seoul",
             paused: true,
             may: { pause: false, resume: false },
           },
@@ -320,7 +430,7 @@ describe("the Home tab of a confirmed person", () => {
       },
       accounts: accountsOf(null),
     });
-    const rows = blocksOf(drawn);
+    const rows = blocksOf(drawn).filter(({ type }) => type !== "divider");
     expect(rows[1]?.accessory).toMatchObject({
       action_id: "home.link",
       url: question.webUrl as string,
@@ -394,6 +504,7 @@ describe("the Home tab of anyone else", () => {
         "*Slack 계정*\n아직 Werft와 연결되지 않았어요. 연결하면 일을 맡기고, 맡긴 일을 여기서 볼 수 있어요.",
         opens("연결", CONNECT),
       ),
+      { type: "divider" },
       ...how,
     ]);
     expect(words(view({ kind: "stale" }))[1]).toContain("다시 연결해 주세요");
@@ -428,6 +539,7 @@ describe("the Home tab of anyone else", () => {
       ).blocks,
     ).toEqual([
       mrkdwn(expect.stringContaining("*Slack 계정*") as never),
+      { type: "divider" },
       how[0],
       how[1],
       {
