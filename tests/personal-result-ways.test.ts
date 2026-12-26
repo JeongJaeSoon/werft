@@ -88,9 +88,9 @@ const TOOL_WAYS: Record<string, string> = {
 };
 
 /**
- * To whoever reads the repository, as from any session of the agent: by the
- * agent's GitHub settings and the engine's auto mode. `git push` goes the
- * same way.
+ * To whoever reads the repository, by the agent's GitHub settings and once
+ * the engine's auto mode lets the call through: an attached session's claim
+ * trusts none of these tools. `git push` goes the same way.
  */
 const REPOSITORY = "who reads the repository";
 

@@ -429,6 +429,8 @@ In a channel that has guests, or where that could not be checked, and in a works
 
 With **Allow**, the engine's auto mode judges for each answer whether it looks sensitive. It is a filter, not a guarantee, so a sensitive answer can still be posted. It does not consider whether others in the channel could already see that data either. For an account with data that must not be seen by others, choose **Review before posting**.
 
+**Review before posting** shows you the answers that go to the thread. Writing to GitHub, such as a push, a pull request or a comment, is judged by auto mode whichever button you choose, and you are asked only when it holds one. Anyone who can see the repository can read what was written.
+
 ### When an MCP server refuses a call [#mcp-refusal-notice]
 
 When an MCP server does not take a tool call, one line tells the person who asked, and nobody else, why and what to do: the connection has ended, that account cannot do it, no account is connected, the tool is blocked, or the server cannot be used. The same server and reason are told once in a turn. In a channel thread it is a message only they can see, in a DM a message in that conversation, and on the web a line in the session's activity. In a channel thread, when their own account might do the work, the card above asks instead.
