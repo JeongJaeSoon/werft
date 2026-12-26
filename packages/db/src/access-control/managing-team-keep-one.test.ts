@@ -30,12 +30,10 @@ import { rowsOf } from "../statement-rows.ts";
 import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { allowFor } from "../testing/member-manage-allow.ts";
 import { acting, idOf, joinTeam, newTeam, person } from "../testing/people.ts";
-import { administers, hasOwner } from "./administers.ts";
-import {
-  createPostgresAgentAdminStore,
-  lockedAdministers,
-} from "./agent-admins.ts";
+import { createPostgresAgentAdminStore } from "./agent-admins.ts";
+import { lockedHoldsAgent } from "./locked-relations.ts";
 import { createPostgresTeamStore } from "./member-teams.ts";
+import { hasAgentRelation, someoneHolds } from "./relations.ts";
 import { approverCandidatePages } from "./session-shares.ts";
 
 const REFUSED = /would be left with no admin/;
@@ -135,7 +133,7 @@ describe("an agent's managing team keeps an active member, who administers it", 
 
   async function isAdmin(ws: string, who: Caller, agentId: string) {
     const result = await db.execute(
-      sql`select ${administers(db, ws, idOf(who), agentId)} as ok`,
+      sql`select ${hasAgentRelation(db, ws, idOf(who), agentId, "manager")} as ok`,
     );
     return rowsOf<{ ok: boolean }>(result)[0]?.ok === true;
   }
@@ -166,7 +164,11 @@ describe("an agent's managing team keeps an active member, who administers it", 
     expect(await isAdmin(w.ws, outsider, agentId)).toBe(false);
     expect(
       await db.transaction((tx) =>
-        lockedAdministers(tx, w.ws, agentId, idOf(member)),
+        lockedHoldsAgent(
+          tx,
+          { workspaceId: w.ws, agentId, userId: idOf(member) },
+          "manager",
+        ),
       ),
     ).toBe(true);
 
@@ -178,7 +180,11 @@ describe("an agent's managing team keeps an active member, who administers it", 
     expect(await isAdmin(w.ws, member, heldAgent)).toBe(false);
     expect(
       await db.transaction((tx) =>
-        lockedAdministers(tx, w.ws, heldAgent, idOf(member)),
+        lockedHoldsAgent(
+          tx,
+          { workspaceId: w.ws, agentId: heldAgent, userId: idOf(member) },
+          "manager",
+        ),
       ),
     ).toBe(false);
   });
@@ -365,7 +371,7 @@ describe("an agent's managing team keeps an active member, who administers it", 
     // No one live administers it now but the owner's row; without that row
     // it would read as ownerless.
     const owned = await db.execute(
-      sql`select ${hasOwner(db, w.ws, agentId)} as ok`,
+      sql`select ${someoneHolds(db, w.ws, agentId, "manager")} as ok`,
     );
     expect(rowsOf<{ ok: boolean }>(owned)[0]?.ok).toBe(true);
     expect(await isAdmin(w.ws, w.owner, agentId)).toBe(true);

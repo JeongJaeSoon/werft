@@ -10,9 +10,9 @@ import {
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import { agentsAdministeredBy } from "../access-control/administers.ts";
 import { createDatabaseAgentAuthority } from "../access-control/agent-authority.ts";
 import { createDatabaseIdentityReader } from "../access-control/identity-reader.ts";
+import { agentsHeldBy } from "../access-control/relations.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
@@ -229,10 +229,13 @@ test("the agents counted for a person are the agents binding.approve lets them a
   });
   const rows: [string, string, boolean, boolean][] = [];
   for (const [name, { userId, caller }] of Object.entries(people)) {
-    const administered = await agentsAdministeredBy(db, workspaceId, userId, [
-      a,
-      b,
-    ]);
+    const administered = await agentsHeldBy(
+      db,
+      workspaceId,
+      userId,
+      [a, b],
+      "manager",
+    );
     for (const [label, id] of [
       ["A", a],
       ["B", b],

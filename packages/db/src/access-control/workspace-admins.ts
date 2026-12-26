@@ -2,7 +2,7 @@ import type { BudgetZeroReader, NamedAdmins } from "@werft-ai/contracts";
 import { type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { memberships, users } from "../schema.ts";
-import { administers } from "./administers.ts";
+import { hasAgentRelation } from "./relations.ts";
 
 /** How many workspace admins a notice names; the rest are counted. */
 const NAMED_ADMINS = sql.raw("2");
@@ -33,7 +33,7 @@ export const budgetZeroReader = (
 ) => sql<BudgetZeroReader | null>`(
   SELECT ${namedWorkspaceAdmins(workspaceId)} || jsonb_build_object('role',
     CASE WHEN rm.role = 'admin' THEN 'admin'
-      WHEN ${administers(db, workspaceId, userId, agentId)} THEN 'agent_admin'
+      WHEN ${hasAgentRelation(db, workspaceId, userId, agentId, "manager")} THEN 'agent_admin'
       ELSE 'member' END)
   FROM ${memberships} rm JOIN ${users} ru ON ru.id = rm.user_id
   WHERE rm.workspace_id = ${workspaceId} AND rm.user_id = ${userId}

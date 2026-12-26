@@ -5,6 +5,7 @@ import {
   GITHUB_MCP_SERVER,
   parseUserId,
   receiptActorSchema,
+  relationHolds,
   slackDateTime,
   TURN_WORKER_GONE_REASON,
   type UserId,
@@ -782,7 +783,7 @@ async function askersOf(tx: Database, turnId: number): Promise<Told[]> {
       const userId = parseUserId(candidate.userId.toLowerCase());
       if (userId === requester) return [{ as: "requester", userId }];
       // The pages name no one else but the workspace's admins.
-      if (candidate.agentRelation !== null)
+      if (relationHolds("agent", candidate.agentRelation, "team_member"))
         admins.push({ as: "agent_admin", userId });
       else workspaceAdmins.push({ as: "workspace_admin", userId });
     }

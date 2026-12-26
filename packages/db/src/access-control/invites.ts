@@ -27,6 +27,7 @@ import {
   asc,
   desc,
   eq,
+  exists,
   gt,
   inArray,
   isNull,
@@ -41,7 +42,6 @@ import { DB_NOW, dbNow, fromDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
   agentAdmins,
-  agentAdminTeams,
   agents,
   invites,
   loginMethods,
@@ -56,13 +56,13 @@ import {
 import { insertPrincipalReceipt } from "../sessions/index.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 import { TxSignal } from "../tx-abort.ts";
-import { liveAdminTeam, liveAdminTeamMember } from "./administers.ts";
 import { decidedTransaction } from "./authz-decisions.ts";
 import { createWebSession } from "./identity.ts";
 import { keepsAdminSignIn, lockLoginSettings } from "./login-settings.ts";
 import { newAdminResult } from "./new-admins.ts";
 import { isPrimaryOwner, leftWithoutAdmin } from "./people-locks.ts";
 import { notifyPermissionChange } from "./permission-store.ts";
+import { hasAgentRelation } from "./relations.ts";
 import { lockManager } from "./workspace-settings.ts";
 
 // Invites and roles. Lock order, everywhere here: invite, then
@@ -568,81 +568,57 @@ async function changeMemberRole(
 
 type AdministeredAgent = MemberRowRecord["administeredAgents"][number];
 
-// Mirrors `administers`: a direct admin row, or a live membership of a live
-// team that is admin. Direct wins when both hold.
+// The agents each person manages (`hasAgentRelation`), by name; `user` for one
+// they are named on, whatever team they are in.
 async function administeredAgents(
   db: Database,
   workspaceId: string,
   userIds: string[],
 ): Promise<Map<string, AdministeredAgent[]>> {
-  if (userIds.length === 0) return new Map();
-  const live = and(
-    eq(agents.workspaceId, workspaceId),
-    ne(agents.status, "archived"),
-  );
-  const [direct, viaTeam] = await Promise.all([
-    db
-      .select({ userId: agentAdmins.userId, id: agents.id, name: agents.name })
-      .from(agentAdmins)
-      .innerJoin(
-        agents,
-        and(
-          eq(agents.workspaceId, agentAdmins.workspaceId),
-          eq(agents.id, agentAdmins.agentId),
-        ),
-      )
-      .where(
-        and(
-          eq(agentAdmins.workspaceId, workspaceId),
-          inArray(agentAdmins.userId, userIds),
-          live,
-        ),
-      ),
-    db
-      .selectDistinct({
-        userId: memberTeamMembers.userId,
-        id: agents.id,
-        name: agents.name,
-      })
-      .from(agentAdminTeams)
-      .innerJoin(memberTeams, liveAdminTeam())
-      .innerJoin(memberTeamMembers, liveAdminTeamMember())
-      .innerJoin(
-        agents,
-        and(
-          eq(agents.workspaceId, agentAdminTeams.workspaceId),
-          eq(agents.id, agentAdminTeams.agentId),
-        ),
-      )
-      .where(
-        and(
-          eq(agentAdminTeams.workspaceId, workspaceId),
-          inArray(memberTeamMembers.userId, userIds),
-          live,
+  if (userIds.length === 0) return new Map<string, AdministeredAgent[]>();
+  const rows = await db
+    .select({
+      userId: memberships.userId,
+      id: agents.id,
+      name: agents.name,
+      named: sql<boolean>`${exists(
+        db
+          .select({ one: sql`1` })
+          .from(agentAdmins)
+          .where(
+            and(
+              eq(agentAdmins.workspaceId, workspaceId),
+              eq(agentAdmins.agentId, agents.id),
+              eq(agentAdmins.userId, memberships.userId),
+            ),
+          ),
+      )}`,
+    })
+    .from(memberships)
+    .innerJoin(agents, eq(agents.workspaceId, memberships.workspaceId))
+    .where(
+      and(
+        eq(memberships.workspaceId, workspaceId),
+        inArray(memberships.userId, userIds),
+        ne(agents.status, "archived"),
+        hasAgentRelation(
+          db,
+          workspaceId,
+          memberships.userId,
+          agents.id,
+          "manager",
         ),
       ),
-  ]);
-  const byUser = new Map<string, Map<string, AdministeredAgent>>();
-  for (const [via, rows] of [
-    ["user", direct],
-    ["team", viaTeam],
-  ] as const) {
-    for (const row of rows) {
-      const held = byUser.get(row.userId) ?? new Map();
-      byUser.set(row.userId, held);
-      if (!held.has(row.id)) {
-        held.set(row.id, { id: row.id, name: row.name, via });
-      }
-    }
+    )
+    .orderBy(asc(agents.name), asc(agents.id));
+  const byUser = new Map<string, AdministeredAgent[]>();
+  for (const { userId, named, ...agent } of rows) {
+    byUser.set(userId, [
+      ...(byUser.get(userId) ?? []),
+      { ...agent, via: named ? "user" : "team" },
+    ]);
   }
-  return new Map(
-    [...byUser].map(([userId, held]) => [
-      userId,
-      [...held.values()].sort((a, b) =>
-        a.name === b.name ? (a.id < b.id ? -1 : 1) : a.name < b.name ? -1 : 1,
-      ),
-    ]),
-  );
+  return byUser;
 }
 
 async function teamsOf(

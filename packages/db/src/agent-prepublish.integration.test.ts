@@ -1,10 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import {
-  relationHolds,
-  scopesForRole,
-  type WorkspaceRole,
-} from "@werft-ai/contracts";
+import { scopesForRole, type WorkspaceRole } from "@werft-ai/contracts";
 import { type Caller, callerFor, type TeamActor } from "@werft-ai/platform";
 import {
   createTempDatabase,
@@ -14,10 +10,9 @@ import {
 import { and, eq } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
-import { agentUsable } from "./access-control/administers.ts";
 import { createPostgresAgentAdminStore } from "./access-control/agent-admins.ts";
-import { createDatabaseAgentAuthority } from "./access-control/agent-authority.ts";
 import { createPostgresTeamStore } from "./access-control/member-teams.ts";
+import { agentUsable, insideAgent } from "./access-control/relations.ts";
 import {
   lockPreviewManager,
   lockRequester,
@@ -270,12 +265,18 @@ integration("unpublished agents and preview sessions on PostgreSQL", () => {
             ),
           )
       ).length === 1;
-    const relation = await createDatabaseAgentAuthority(db).relationTo(
-      w.ws,
-      w.agentId,
-      userId,
-    );
-    const inside = relationHolds("agent", relation, "team_viewer");
+    const inside =
+      (
+        await db
+          .select({ id: agents.id })
+          .from(agents)
+          .where(
+            and(
+              eq(agents.id, w.agentId),
+              insideAgent(db, w.ws, userId, agents.id),
+            ),
+          )
+      ).length === 1;
     const listed = (
       await createPostgresAgentStore(db).list(w.ws, { limit: 50 }, { userId })
     ).items.some((item) => item.id === w.agentId);

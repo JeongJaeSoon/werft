@@ -493,12 +493,11 @@ describe("/v1/agents/{id}/budget-limit over the real policy and stores", () => {
 
   // The store, called past the policy, as after a decision made before a
   // change of the person's right committed.
-  const storeSet = (principal: Principal, agentAdmins = false) =>
+  const storeSet = (principal: Principal) =>
     createPostgresAgentBudgetStore(db).set({
       workspaceId: ws.a,
       agentId: agentOf.a,
       principal,
-      agentAdmins,
       receiptId: crypto.randomUUID(),
       limit: { costUsd: 5 },
     });
@@ -534,15 +533,11 @@ describe("/v1/agents/{id}/budget-limit over the real policy and stores", () => {
     await noLimitRow();
   });
 
-  test("the store reads the right again: the agent's admin writes only when agentAdmins says so", async () => {
-    expect(await storeSet(people.agentAdmin, false)).toEqual({
+  test("the store reads the right again: the agent's own admin is outranked", async () => {
+    expect(await storeSet(people.agentAdmin)).toEqual({
       outcome: "outranked",
     });
     await noLimitRow();
-    expect(await storeSet(people.agentAdmin, true)).toMatchObject({
-      outcome: "set",
-      limit: { costUsd: 5 },
-    });
   });
 
   test("a month cut in Asia/Seoul: usage names the zone and that zone's 1st", async () => {

@@ -125,10 +125,10 @@ describe("where a request is asked", () => {
     const rule = approverRule("scheduled");
     expect(rule).toMatchObject({
       requester: false,
-      agentAdmins: true,
-      managers: false,
+      agent: "team_member",
       notify: "agent_admins",
     });
+    expect(rule.workspace).toBeUndefined();
   });
 
   test("the agent's own turn before the routine's turn is asked where it runs", async () => {

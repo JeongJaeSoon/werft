@@ -77,7 +77,6 @@ integration("agent budget limit writes racing on PostgreSQL", () => {
         workspaceId,
         agentId,
         principal: by,
-        agentAdmins: false,
         receiptId: randomUUID(),
         limit: { costUsd },
         ...(expectedRevision === undefined ? {} : { expectedRevision }),

@@ -1,5 +1,5 @@
 import type { AgentAuthority, AgentUsageReader } from "@werft-ai/platform";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { UUID } from "../control-shared.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -11,11 +11,7 @@ import {
 } from "../schema.ts";
 import { notDeleted } from "../soft-delete.ts";
 import { usageOf as usageDecisionOf } from "../usage/index.ts";
-import {
-  administersAsLiveMember,
-  agentUsable,
-  insideAgent,
-} from "./administers.ts";
+import { agentRelationOf, agentUsable } from "./relations.ts";
 
 export function createDatabaseAgentAuthority(
   db: Database,
@@ -115,8 +111,12 @@ export function createDatabaseAgentAuthority(
       }
       const [row] = await db
         .select({
-          administers: sql<boolean>`${administersAsLiveMember(db, workspaceId, userId.toLowerCase(), agents.id)}`,
-          inside: sql<boolean>`${insideAgent(db, workspaceId, userId.toLowerCase(), agents.id)}`,
+          relation: agentRelationOf(
+            db,
+            workspaceId,
+            userId.toLowerCase(),
+            agents.id,
+          ),
         })
         .from(agents)
         .where(
@@ -126,8 +126,7 @@ export function createDatabaseAgentAuthority(
           ),
         )
         .limit(1);
-      if (row?.administers) return "manager";
-      return row?.inside ? "team_viewer" : null;
+      return row?.relation ?? null;
     },
 
     async usageOf(workspaceId, agentId, who) {

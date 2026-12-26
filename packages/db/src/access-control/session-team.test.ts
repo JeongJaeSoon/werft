@@ -24,8 +24,8 @@ import {
 import { holdFixtureTeam } from "../testing/fixture-team.ts";
 import { acting, idOf, joinTeam, newTeam, person } from "../testing/people.ts";
 import { makeFixtureRelease, sessionPinColumns } from "../testing/spec-pins.ts";
-import { agentsNamedInSessions } from "./administers.ts";
 import { createPostgresTeamStore } from "./member-teams.ts";
+import { agentsNamedInSessions } from "./relations.ts";
 import { lockSessionReach, NO_REQUESTER } from "./requester-locks.ts";
 import {
   createPostgresSessionShareStore,

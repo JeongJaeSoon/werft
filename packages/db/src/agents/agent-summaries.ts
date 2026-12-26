@@ -18,7 +18,7 @@ import {
   sql,
 } from "drizzle-orm";
 import {
-  agentsAdministeredBy,
+  agentsHeldBy,
   insideAgent,
   sessionVisibleTo,
   turnPlacesWithoutChannels,
@@ -367,7 +367,20 @@ export async function agentSummaries(
   // Apart from the steps above, which would hide it, and only for those who
   // may approve the channels: anyone else would be sent to a tab with no
   // approve button.
-  const approves = await agentsAdministeredBy(db, workspaceId, userId, found);
+  const approves = await agentsHeldBy(
+    db,
+    workspaceId,
+    userId,
+    found,
+    "manager",
+  );
+  const answers = await agentsHeldBy(
+    db,
+    workspaceId,
+    userId,
+    found,
+    "team_member",
+  );
   // The sessions parked waiting on an approval the viewer may give,
   // whatever their stored status (a parked session may read as idle).
   // Judged as a reminder's recipients are (approversOf), for an agent the
@@ -380,7 +393,7 @@ export async function agentSummaries(
   const viewerAsAdmin = {
     userId,
     role: "member" as const,
-    agentRelation: "manager" as const,
+    agentRelation: "team_member" as const,
   };
   for (const at of await turnPlacesWithoutChannels(
     db,
@@ -389,7 +402,7 @@ export async function agentSummaries(
         eq(sessions.ownerId, workspaceId),
         inArray(
           agentReleases.agentId,
-          found.filter((id) => approves.has(id)),
+          found.filter((id) => answers.has(id)),
         ),
         sessionVisibleTo(db, viewer),
         sql`NOT ${sessionCleanedUp(sql`"sessions"."id"`)}`,

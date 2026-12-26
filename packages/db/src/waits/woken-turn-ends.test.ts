@@ -335,7 +335,6 @@ describe("a woken turn a budget or limit refused, though the read said it would 
       agentId: world.agentId,
       limit: { costUsd },
       receiptId: randomUUID(),
-      agentAdmins: false,
     });
     expect(set.outcome).toBe("set");
   };

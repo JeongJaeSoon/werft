@@ -1,20 +1,5 @@
 export {
-  adminByManagingRole,
-  administers,
-  administersAsLiveMember,
-  agentNamedInSession,
-  agentsAdministeredBy,
-  agentsHiddenFrom,
-  agentsNamedInSessions,
-  agentUsable,
-  insideAgent,
-  liveMember,
-  ownerlessNow,
-  reachesBeforePublishNow,
-} from "./administers.ts";
-export {
   actorMayManage,
-  lockedAdministers,
   managingTeamAllowed,
 } from "./agent-admins.ts";
 export {
@@ -76,6 +61,11 @@ export {
   storedRequester,
 } from "./linked-slack-accounts.ts";
 export {
+  liveTeamsOf,
+  readAgentStanding,
+  relationColumns,
+} from "./locked-relations.ts";
+export {
   lockTeamsForRule,
   teamKeepsAdmin,
 } from "./managing-team-keep-one.ts";
@@ -98,6 +88,18 @@ export {
 export { callerKindOf, userKindNow } from "./person-kind.ts";
 export { namedLoginMethod } from "./primary-owner.ts";
 export { onceProven } from "./reauth.ts";
+export {
+  type AgentTeamNeed,
+  agentNamedInSession,
+  agentsHeldBy,
+  agentsHiddenFrom,
+  agentsNamedInSessions,
+  agentUsable,
+  hasAgentRelation,
+  insideAgent,
+  liveMember,
+  withoutManager,
+} from "./relations.ts";
 export { requestAuditOf } from "./request-audit.ts";
 export {
   keyReaches,

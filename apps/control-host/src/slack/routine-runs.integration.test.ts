@@ -401,7 +401,6 @@ async function setAgentBudget(
     workspaceId: of.workspaceId,
     agentId: of.agentId,
     principal: of.owner,
-    agentAdmins: false,
     receiptId: randomUUID(),
     limit: { costUsd },
   });

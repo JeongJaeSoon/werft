@@ -10,8 +10,8 @@ import {
   sessionShares,
 } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { insideAgent, liveMember, workspaceManager } from "./administers.ts";
 import { uuidOrNull } from "./conversation-visibility.ts";
+import { insideAgent, liveMember, workspaceAdmin } from "./relations.ts";
 
 // The team a session belongs to: the one that managed its agent at a moment of
 // the session's, by its id. A later change of the agent's managing team opens
@@ -97,7 +97,7 @@ const insidePeriod = (
   workspaceId: SQL,
   userId: string | SQLWrapper,
 ): SQL =>
-  sql`(CASE WHEN tp.ended_at = 'infinity' THEN ${insideAgent(db, workspaceId, userId, sql`tp.agent_id`)} ELSE ${liveMember(db, workspaceId, userId)} AND (${workspaceManager(db, workspaceId, userId)} OR EXISTS (SELECT 1 FROM ${memberTeamMembers} tm WHERE tm.team_id = tp.team_id AND tm.user_id = ${userId} AND tm.removed_at IS NULL)) END)`;
+  sql`(CASE WHEN tp.ended_at = 'infinity' THEN ${insideAgent(db, workspaceId, userId, sql`tp.agent_id`)} ELSE ${liveMember(db, workspaceId, userId)} AND (${workspaceAdmin(db, workspaceId, userId)} OR EXISTS (SELECT 1 FROM ${memberTeamMembers} tm WHERE tm.team_id = tp.team_id AND tm.user_id = ${userId} AND tm.removed_at IS NULL)) END)`;
 
 /** `UsageReader.agentSpans`. */
 export async function agentSpans(

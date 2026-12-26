@@ -3,13 +3,13 @@ import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { agents } from "../schema.ts";
 import { notDeleted } from "../soft-delete.ts";
-import { ownerlessNow } from "./administers.ts";
+import { withoutManager } from "./relations.ts";
 
 export type OwnershipReconciled = { flagged: string[]; cleared: string[] };
 
 /**
  * The one place `ownerless_since` is written, from the judgement every read
- * makes (`ownerlessNow`): stamped on up to `limit` agents found ownerless
+ * makes (`withoutManager`): stamped on up to `limit` agents found ownerless
  * that carry none, cleared on up to `limit` that carry one and are not
  * (someone administers them again, or they are archived). Whichever way an
  * agent lost or regained its admins, the mark follows at a later pass, both
@@ -22,7 +22,7 @@ export async function reconcileAgentOwnership(
   input: { limit: number; dryRun: boolean },
 ): Promise<OwnershipReconciled> {
   const pick = (flag: boolean) => {
-    const ownerless = ownerlessNow(db);
+    const ownerless = withoutManager(db);
     return db
       .select({ id: agents.id })
       .from(agents)

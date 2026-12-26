@@ -175,7 +175,6 @@ async function raiseBudget({ asker, workspaceId, agentId }: WaitWorld) {
     agentId,
     limit: { costUsd: 10 },
     receiptId: randomUUID(),
-    agentAdmins: false,
   });
   expect(set.outcome).toBe("set");
 }

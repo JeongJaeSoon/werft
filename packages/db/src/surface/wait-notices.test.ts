@@ -564,7 +564,6 @@ describe("a wait that goes no further", () => {
       agentId: world.agentId,
       limit: { costUsd: 10 },
       receiptId: randomUUID(),
-      agentAdmins: false,
     });
     expect(set.outcome).toBe("set");
     await wake();

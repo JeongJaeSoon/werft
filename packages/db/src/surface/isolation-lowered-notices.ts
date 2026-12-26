@@ -5,7 +5,7 @@ import {
   isolationLoweredDmText,
 } from "@werft-ai/platform";
 import { and, desc, eq, isNotNull, isNull } from "drizzle-orm";
-import { administers } from "../access-control/index.ts";
+import { hasAgentRelation } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import {
   agents,
@@ -93,7 +93,13 @@ export async function enqueueIsolationLoweredDms(
         eq(slackApps.agentId, input.agentId),
         eq(slackApps.kind, "agent"),
         eq(slackApps.state, "created"),
-        administers(tx, agent.workspaceId, memberships.userId, input.agentId),
+        hasAgentRelation(
+          tx,
+          agent.workspaceId,
+          memberships.userId,
+          input.agentId,
+          "manager",
+        ),
       ),
     )
     .orderBy(memberships.userId, slackInstallations.id);

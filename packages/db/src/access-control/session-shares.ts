@@ -78,7 +78,6 @@ import {
   sessionHidingOf,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { administers, agentUsable, workspaceManager } from "./administers.ts";
 import { codeChannelOpenTo, codeChannelPlaces } from "./code-channel-door.ts";
 import {
   channelKindOf,
@@ -90,6 +89,12 @@ import { guestsAlone } from "./guest-work.ts";
 import { outsideKindOfUser } from "./linked-slack-accounts.ts";
 import { lockPeople } from "./people-locks.ts";
 import { notifyPermissionChange } from "./permission-store.ts";
+import {
+  agentRelationOf,
+  agentUsable,
+  hasAgentRelation,
+  workspaceAdmin,
+} from "./relations.ts";
 import {
   insideTeamAt,
   openedToTeamAt,
@@ -207,7 +212,7 @@ export function sessionCostSeenBy(
     // Of a session with no agent to be inside of, too.
     ...(userId === null
       ? []
-      : [workspaceManager(db, sql`${sessions}.workspace_id`, userId)]),
+      : [workspaceAdmin(db, sql`${sessions}.workspace_id`, userId)]),
     ...insideTeamAt(db, viewer, at),
     ...startedBy(viewer),
   ]);
@@ -506,7 +511,7 @@ export function sessionRelationIs(
       const userId = uuidOrNull(viewer.userId);
       if (userId === null) return sql`false`;
       // Qualified by hand: agent_releases has an id of its own.
-      return sql`EXISTS (SELECT 1 FROM ${agentReleases} ar WHERE ar.id = ${sessions}.agent_release_id AND ${administers(db, sql`${sessions}.workspace_id`, userId, sql`ar.agent_id`)})`;
+      return sql`EXISTS (SELECT 1 FROM ${agentReleases} ar WHERE ar.id = ${sessions}.agent_release_id AND ${hasAgentRelation(db, sql`${sessions}.workspace_id`, userId, sql`ar.agent_id`, "team_member")})`;
     }
   }
 }
@@ -1442,10 +1447,6 @@ export async function* approverCandidatePages(
     requesterUserId !== null && UUID.test(requesterUserId)
       ? requesterUserId.toLowerCase()
       : null;
-  const admin =
-    agent === null
-      ? sql<boolean>`false`
-      : administers(db, workspaceId, memberships.userId, agent);
   // The requester first, then by user id: past the requester a page goes on
   // after the last id the one before ended at.
   const order = [
@@ -1460,7 +1461,10 @@ export async function* approverCandidatePages(
       .select({
         userId: memberships.userId,
         role: memberships.role,
-        administers: sql<boolean>`(${admin})`,
+        agentRelation:
+          agent === null
+            ? sql<null>`null`
+            : agentRelationOf(db, workspaceId, memberships.userId, agent),
       })
       .from(memberships)
       .innerJoin(
@@ -1474,7 +1478,15 @@ export async function* approverCandidatePages(
           or(
             inArray(memberships.role, [...WORKSPACE_MANAGER_ROLES]),
             requester === null ? undefined : eq(memberships.userId, requester),
-            agent === null ? undefined : admin,
+            agent === null
+              ? undefined
+              : hasAgentRelation(
+                  db,
+                  workspaceId,
+                  memberships.userId,
+                  agent,
+                  "team_member",
+                ),
           ),
           requester === null || after === null
             ? undefined
@@ -1490,7 +1502,7 @@ export async function* approverCandidatePages(
       yield rows.map((row) => ({
         userId: row.userId,
         role: row.role as WorkspaceRole,
-        agentRelation: row.administers === true ? "manager" : null,
+        agentRelation: row.agentRelation,
       }));
     }
     const last = rows.at(-1);

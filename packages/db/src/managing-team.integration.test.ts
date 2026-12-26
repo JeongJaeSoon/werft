@@ -22,12 +22,12 @@ import {
 import { eq, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool, type PoolClient } from "pg";
-import { insideAgent } from "./access-control/administers.ts";
 import { createPostgresAgentAdminStore } from "./access-control/agent-admins.ts";
 import { createDatabaseAgentAuthority } from "./access-control/agent-authority.ts";
 import { createPostgresAgentIdentityStore } from "./access-control/agent-identities.ts";
 import { createDatabaseIdentityReader } from "./access-control/identity-reader.ts";
 import { createPostgresTeamStore } from "./access-control/member-teams.ts";
+import { insideAgent } from "./access-control/relations.ts";
 import { lockApprover } from "./access-control/requester-locks.ts";
 import { createPostgresAgentStore } from "./agents/agents.ts";
 import { createPostgresAgentGitHubStore } from "./github/agent-github.ts";

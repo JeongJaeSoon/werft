@@ -1,31 +1,30 @@
-import type { AgentUsageScope } from "@werft-ai/contracts";
+import { type AgentUsageScope, relationHolds } from "@werft-ai/contracts";
 import {
   type AgentUsageState,
   type AgentUsageStore,
   decideUsage,
+  needsOf,
   type PutAgentUsageResult,
   roleHolds,
   standingOf,
-  type TeamStanding,
   type UsageFacts,
   type UsageReading,
 } from "@werft-ai/platform";
-import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import {
-  adminByManagingRole,
+  liveTeamsOf,
   lockPeople,
   notifyPermissionChange,
+  readAgentStanding,
+  relationColumns,
 } from "../access-control/index.ts";
 import { UUID } from "../control-shared.ts";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
-  agentAdmins,
-  agentAdminTeams,
   agents,
   agentUsage,
   agentUsageTargets,
-  memberTeamMembers,
   memberTeams,
 } from "../schema.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
@@ -37,6 +36,9 @@ import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 // the other.
 
 type Reader = Pick<Database, "select">;
+
+const EDIT = "agent.usage.manage";
+const EDIT_NEEDS = needsOf(EDIT)?.agent ?? "manager";
 
 type Lockable<R> = PromiseLike<R> & {
   for(strength: "share"): PromiseLike<R>;
@@ -70,17 +72,13 @@ export async function usageOf(
     lock ? query.for("share") : query;
   const [agent] = await run(
     tx
-      .select({
-        managingTeamId: agents.managingTeamId,
-        activeReleaseId: agents.activeReleaseId,
-      })
+      .select(relationColumns)
       .from(agents)
       .where(and(eq(agents.workspaceId, workspaceId), eq(agents.id, agentId))),
   );
   if (!agent) return { allowed: false, relation: null };
-  // An unpublished agent is reached only as `reachesBeforePublish` has it
-  // (administers.ts): its admins and the workspace's managers. So neither
-  // the workspace scope, a usage team nor managing-team membership counts.
+  // Before it is published an agent is its own people's and the workspace's
+  // admins' alone: neither the workspace scope nor a usage team counts.
   const published = agent.activeReleaseId !== null;
   // An agent made by hand without its row reads as the default it would get.
   const [usage] = await run(
@@ -111,110 +109,26 @@ export async function usageOf(
   if (agentKey || who.userId === null) return reading();
   const userId = who.userId.toLowerCase();
 
-  // The usage row is held, so its targets and the admin rows cannot move
-  // under the reads below; the agent row is held too (admin and managing-team
-  // changes take it first).
-  const [direct] = await run(
-    tx
-      .select({ userId: agentAdmins.userId })
-      .from(agentAdmins)
-      .where(
-        and(
-          eq(agentAdmins.workspaceId, workspaceId),
-          eq(agentAdmins.agentId, agentId),
-          eq(agentAdmins.userId, userId),
-        ),
-      ),
-  );
-  facts.named = direct !== undefined;
+  // The usage row is held, so its targets cannot move under the read below;
+  // the agent row is held too, which its managers' and teams' changes take.
   const targets = (
     await tx
       .select({ teamId: agentUsageTargets.teamId })
       .from(agentUsageTargets)
       .where(eq(agentUsageTargets.agentId, agentId))
   ).flatMap((row) => (row.teamId === null ? [] : [row.teamId]));
-  const lent = (
-    await tx
-      .select({ teamId: agentAdminTeams.teamId })
-      .from(agentAdminTeams)
-      .where(
-        and(
-          eq(agentAdminTeams.workspaceId, workspaceId),
-          eq(agentAdminTeams.agentId, agentId),
-        ),
-      )
-  ).map((row) => row.teamId);
-  const teamIds = [
-    ...new Set([...targets, ...lent, agent.managingTeamId]),
-  ].sort();
-  const liveRows = await run(
-    tx
-      .select({ id: memberTeams.id, holds: memberTeams.holdsUnassigned })
-      .from(memberTeams)
-      .where(
-        and(
-          eq(memberTeams.workspaceId, workspaceId),
-          inArray(memberTeams.id, teamIds),
-          isNull(memberTeams.archivedAt),
-        ),
-      )
-      .orderBy(asc(memberTeams.id)),
-  );
-  const live = new Set(liveRows.map((row) => row.id));
-  const holding = liveRows.some(
-    (row) => row.id === agent.managingTeamId && row.holds,
-  );
-  if (lock && lent.some((id) => live.has(id))) {
-    await tx
-      .select({ teamId: agentAdminTeams.teamId })
-      .from(agentAdminTeams)
-      .where(
-        and(
-          eq(agentAdminTeams.agentId, agentId),
-          inArray(
-            agentAdminTeams.teamId,
-            lent.filter((id) => live.has(id)),
-          ),
-        ),
-      )
-      .orderBy(asc(agentAdminTeams.teamId))
-      .for("share");
-  }
-  const roleIn = new Map<string, string>();
-  if (live.size > 0) {
-    const mine = await run(
-      tx
-        .select({
-          teamId: memberTeamMembers.teamId,
-          role: memberTeamMembers.role,
-        })
-        .from(memberTeamMembers)
-        .where(
-          and(
-            inArray(memberTeamMembers.teamId, [...live]),
-            eq(memberTeamMembers.userId, userId),
-            isNull(memberTeamMembers.removedAt),
-          ),
-        )
-        .orderBy(asc(memberTeamMembers.teamId), asc(memberTeamMembers.id)),
-    );
-    for (const row of mine) roleIn.set(row.teamId, row.role);
-  }
-  const inLive = (ids: readonly string[]) =>
-    ids.filter((id) => live.has(id) && roleIn.has(id));
-  facts.usageTeams = published ? inLive(targets) : [];
-  const teams: TeamStanding[] = inLive(lent)
-    .sort()
-    .map((teamId) => ({ teamId, relation: "manager" }));
-  const managing = agent.managingTeamId;
-  if (live.has(managing) && roleIn.has(managing)) {
-    if (adminByManagingRole(roleIn.get(managing) ?? "", holding)) {
-      teams.push({ teamId: managing, relation: "manager" });
-    } else if (published) {
-      teams.push({ teamId: managing, relation: "team_viewer" });
-    }
-  }
-  facts.teams = teams;
+  const standing = await readAgentStanding(tx, {
+    workspaceId,
+    agent,
+    userId,
+    alsoTeams: targets,
+    lock,
+  });
+  facts.named = standing.named;
+  facts.teams = standing.teams;
+  facts.usageTeams = published
+    ? targets.filter((id) => standing.roleIn.has(id))
+    : [];
   return reading();
 }
 
@@ -253,11 +167,11 @@ async function readState(
 
 /**
  * The tail of an edit's lock order, shared by every edit that needs the
- * agent's `agent.usage.manage` right (usage, caller limits): admin rows, then
- * every team the decision reads in one id-ordered statement, then the relation
- * rows, then the actor's member rows. The caller holds the agent and
- * agent_usage rows already. A manager's right needs no team; only the teams
- * being `added` are read. Null when the actor no longer manages the agent.
+ * agent's `agent.usage.manage` right (usage, caller limits): the rows that
+ * make the actor its manager and the teams being `added`, as
+ * `readAgentStanding` takes them. The caller holds the agent and agent_usage
+ * rows already. Someone whose role holds the right needs no team, so only the
+ * added ones are read. Null when the actor no longer manages the agent.
  */
 export async function lockEditRight(
   tx: Database,
@@ -269,113 +183,33 @@ export async function lockEditRight(
     added: readonly string[];
   },
 ): Promise<{
-  liveTeams: Set<string>;
-  roleIn: Map<string, string>;
+  liveTeams: ReadonlySet<string>;
+  roleIn: ReadonlyMap<string, string>;
 } | null> {
-  const { workspaceId, agentId, manager, added } = input;
-  let directAdmin = false;
-  let adminTeams: string[] = [];
-  let managingTeam: string | null = null;
-  if (!manager) {
-    const [direct] = await tx
-      .select({ userId: agentAdmins.userId })
-      .from(agentAdmins)
-      .where(
-        and(
-          eq(agentAdmins.workspaceId, workspaceId),
-          eq(agentAdmins.agentId, agentId),
-          eq(agentAdmins.userId, input.actorUserId),
-        ),
-      )
-      .for("share");
-    directAdmin = direct !== undefined;
-    // The agent row is held, so no admin team is added or dropped meanwhile.
-    adminTeams = (
-      await tx
-        .select({ teamId: agentAdminTeams.teamId })
-        .from(agentAdminTeams)
-        .where(
-          and(
-            eq(agentAdminTeams.workspaceId, workspaceId),
-            eq(agentAdminTeams.agentId, agentId),
-          ),
-        )
-    ).map((row) => row.teamId);
-    const [row] = await tx
-      .select({ teamId: agents.managingTeamId })
-      .from(agents)
-      .where(eq(agents.id, agentId));
-    managingTeam = row?.teamId ?? null;
+  const { workspaceId, added } = input;
+  if (input.manager) {
+    const { liveTeams } = await liveTeamsOf(tx, {
+      workspaceId,
+      teamIds: added,
+      lock: true,
+    });
+    return { liveTeams, roleIn: new Map<string, string>() };
   }
-  let managingHolds = false;
-  const readTeams = [
-    ...new Set([
-      ...added,
-      ...adminTeams,
-      ...(managingTeam ? [managingTeam] : []),
-    ]),
-  ].sort();
-  const liveTeams = new Set<string>();
-  const roleIn = new Map<string, string>();
-  if (readTeams.length > 0) {
-    const teams = await tx
-      .select({
-        id: memberTeams.id,
-        archivedAt: memberTeams.archivedAt,
-        holds: memberTeams.holdsUnassigned,
-      })
-      .from(memberTeams)
-      .where(
-        and(
-          eq(memberTeams.workspaceId, workspaceId),
-          inArray(memberTeams.id, readTeams),
-        ),
-      )
-      .orderBy(asc(memberTeams.id))
-      .for("share");
-    for (const team of teams) {
-      if (team.archivedAt === null) liveTeams.add(team.id);
-      if (team.id === managingTeam) managingHolds = team.holds;
-    }
-    if (!manager) {
-      if (adminTeams.length > 0) {
-        await tx
-          .select({ teamId: agentAdminTeams.teamId })
-          .from(agentAdminTeams)
-          .where(eq(agentAdminTeams.agentId, agentId))
-          .orderBy(asc(agentAdminTeams.teamId))
-          .for("share");
-      }
-      const mine = await tx
-        .select({
-          teamId: memberTeamMembers.teamId,
-          role: memberTeamMembers.role,
-        })
-        .from(memberTeamMembers)
-        .where(
-          and(
-            inArray(memberTeamMembers.teamId, readTeams),
-            eq(memberTeamMembers.userId, input.actorUserId),
-            isNull(memberTeamMembers.removedAt),
-          ),
-        )
-        .orderBy(asc(memberTeamMembers.teamId))
-        .for("share");
-      for (const row of mine) roleIn.set(row.teamId, row.role);
-    }
-  }
-
-  if (!manager) {
-    const administers =
-      directAdmin ||
-      adminTeams.some((id) => liveTeams.has(id) && roleIn.has(id)) ||
-      (managingTeam !== null &&
-        liveTeams.has(managingTeam) &&
-        roleIn.has(managingTeam) &&
-        adminByManagingRole(roleIn.get(managingTeam) ?? "", managingHolds));
-    if (!administers) return null;
-  }
-  return { liveTeams, roleIn };
+  const [agent] = await tx
+    .select(relationColumns)
+    .from(agents)
+    .where(eq(agents.id, input.agentId));
+  if (!agent) return null;
+  const standing = await readAgentStanding(tx, {
+    workspaceId,
+    agent,
+    userId: input.actorUserId,
+    alsoTeams: added,
+    lock: true,
+  });
+  return relationHolds("agent", standing.relation, EDIT_NEEDS)
+    ? standing
+    : null;
 }
 
 /**
@@ -398,7 +232,7 @@ export async function lockAgentUsageForWrite(
   const people = await lockPeople(tx, workspaceId, [input.actorUserId]);
   const me = people.find((p) => p.userId === input.actorUserId);
   if (!me?.live) return { outcome: "actor_inactive" };
-  const manager = roleHolds(me.role, "agent.usage.manage");
+  const manager = roleHolds(me.role, EDIT);
 
   const [agent] = await tx
     .select({ id: agents.id })

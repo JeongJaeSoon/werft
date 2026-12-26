@@ -1,4 +1,8 @@
-import type { SessionScope, WorkspaceRole } from "@werft-ai/contracts";
+import {
+  relationHolds,
+  type SessionScope,
+  type WorkspaceRole,
+} from "@werft-ai/contracts";
 import {
   approverRule,
   type Principal,
@@ -8,29 +12,16 @@ import {
   type SessionReachAct,
   type UsageReading,
 } from "@werft-ai/platform";
-import {
-  and,
-  arrayContains,
-  asc,
-  eq,
-  inArray,
-  isNull,
-  ne,
-  sql,
-} from "drizzle-orm";
+import { and, arrayContains, asc, eq, isNull, ne, sql } from "drizzle-orm";
 import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
-  agentAdmins,
-  agentAdminTeams,
   agentReleases,
   agents,
   apiKeys,
   conversations,
   linkedAccounts,
   memberships,
-  memberTeamMembers,
-  memberTeams,
   routines,
   sessionShares,
   sessionShareTargets,
@@ -39,8 +30,15 @@ import {
   users,
 } from "../schema.ts";
 import { usageOf } from "../usage/index.ts";
-import { adminByManagingRole, reachesBeforePublishNow } from "./administers.ts";
 import { routineOnFor } from "./identity-reader.ts";
+import {
+  liveTeamsOf,
+  lockedHoldsAgent,
+  type RelationAgent,
+  readAgentStanding,
+  relationColumns,
+  rolesInTeams,
+} from "./locked-relations.ts";
 import { lockActorAccount } from "./people-locks.ts";
 import {
   behindPrivateChannel,
@@ -323,143 +321,9 @@ export async function lockAgentUsage(
 }
 
 /**
- * The requester's own admin row of the agent, share-locked, and unless it is
- * there, the teams the agent lists as admins, read without a lock.
- */
-async function lockDirectAdmin(
-  tx: Database,
-  workspaceId: string,
-  agentId: string,
-  userId: string,
-): Promise<{ direct: boolean; adminTeams: string[] }> {
-  const direct = await tx
-    .select({ userId: agentAdmins.userId })
-    .from(agentAdmins)
-    .where(
-      and(
-        eq(agentAdmins.workspaceId, workspaceId),
-        eq(agentAdmins.agentId, agentId),
-        eq(agentAdmins.userId, userId),
-      ),
-    )
-    .limit(1)
-    .for("share");
-  if (direct.length > 0) return { direct: true, adminTeams: [] };
-  const adminTeams = (
-    await tx
-      .select({ teamId: agentAdminTeams.teamId })
-      .from(agentAdminTeams)
-      .where(
-        and(
-          eq(agentAdminTeams.workspaceId, workspaceId),
-          eq(agentAdminTeams.agentId, agentId),
-        ),
-      )
-  ).map((row) => row.teamId);
-  return { direct: false, adminTeams };
-}
-
-/** Those of `teamIds` not archived, share-locked in id order. */
-async function lockLiveTeams(
-  tx: Database,
-  workspaceId: string,
-  teamIds: string[],
-): Promise<Set<string>> {
-  return new Set(
-    (
-      await tx
-        .select({ id: memberTeams.id })
-        .from(memberTeams)
-        .where(
-          and(
-            eq(memberTeams.workspaceId, workspaceId),
-            inArray(memberTeams.id, teamIds),
-            isNull(memberTeams.archivedAt),
-          ),
-        )
-        .orderBy(asc(memberTeams.id))
-        .for("share")
-    ).map((row) => row.id),
-  );
-}
-
-/**
- * Those of `teamIds` the agent still lists as admins, share-locked: a team
- * removed from the agent since lockDirectAdmin read it is not lent any more.
- */
-async function lockLending(
-  tx: Database,
-  workspaceId: string,
-  agentId: string,
-  teamIds: string[],
-): Promise<string[]> {
-  return (
-    await tx
-      .select({ teamId: agentAdminTeams.teamId })
-      .from(agentAdminTeams)
-      .where(
-        and(
-          eq(agentAdminTeams.workspaceId, workspaceId),
-          eq(agentAdminTeams.agentId, agentId),
-          inArray(agentAdminTeams.teamId, teamIds),
-        ),
-      )
-      .orderBy(asc(agentAdminTeams.teamId))
-      .for("share")
-  ).map((row) => row.teamId);
-}
-
-/** The requester's live rows in `teamIds` with their roles, share-locked. */
-function lockMemberRoles(tx: Database, teamIds: string[], userId: string) {
-  return tx
-    .select({ teamId: memberTeamMembers.teamId, role: memberTeamMembers.role })
-    .from(memberTeamMembers)
-    .where(
-      and(
-        inArray(memberTeamMembers.teamId, teamIds),
-        eq(memberTeamMembers.userId, userId),
-        isNull(memberTeamMembers.removedAt),
-      ),
-    )
-    .orderBy(asc(memberTeamMembers.id))
-    .for("share");
-}
-
-/**
- * The admin rows of an agent whose row the caller holds, in the documented
- * order: the requester's own admin row, the admin teams and the managing team
- * that are live (id order), then the admin teams still lent. With `direct`
- * nothing after it is read.
- */
-async function lockAdminReach(
-  tx: Database,
-  workspaceId: string,
-  agentId: string,
-  managingTeamId: string,
-  userId: string,
-): Promise<{ direct: boolean; liveTeams: Set<string>; lending: string[] }> {
-  const { direct, adminTeams } = await lockDirectAdmin(
-    tx,
-    workspaceId,
-    agentId,
-    userId,
-  );
-  if (direct) return { direct, liveTeams: new Set(), lending: [] };
-  const teamIds = [...new Set([...adminTeams, managingTeamId])].sort();
-  const liveTeams = await lockLiveTeams(tx, workspaceId, teamIds);
-  if (liveTeams.size === 0) return { direct, liveTeams, lending: [] };
-  const liveAdminTeams = adminTeams.filter((id) => liveTeams.has(id));
-  const lending =
-    liveAdminTeams.length === 0
-      ? []
-      : await lockLending(tx, workspaceId, agentId, liveAdminTeams);
-  return { direct, liveTeams, lending };
-}
-
-/**
  * Whether the requester may feed a preview session of `agentId` now: a
  * person signed in themselves (no key, no Slack link) who manages the agent,
- * as a workspace admin or one of its admins (`administers`). The
+ * as a workspace admin or one of its managers. The
  * admin rows are share-locked here in the documented order, so a demotion
  * that commits after this either waits for the write or is seen by it.
  */
@@ -479,42 +343,11 @@ export async function lockPreviewManager(
     return false;
   }
   if (roleHolds(requester.role, "agent.manage")) return true;
-  return lockAdministers(tx, workspaceId, agentId, userId);
-}
-
-// `administers` over the admin rows, share-locked in the documented order.
-async function lockAdministers(
-  tx: Database,
-  workspaceId: string,
-  agentId: string,
-  userId: string,
-): Promise<boolean> {
-  const [agent] = await tx
-    .select({
-      managingTeamId: agents.managingTeamId,
-      holds: memberTeams.holdsUnassigned,
-    })
-    .from(agents)
-    .innerJoin(memberTeams, eq(memberTeams.id, agents.managingTeamId))
-    .where(and(eq(agents.id, agentId), eq(agents.workspaceId, workspaceId)))
-    .limit(1)
-    .for("share", { of: agents });
-  if (!agent) return false;
-  const { direct, liveTeams, lending } = await lockAdminReach(
+  return lockedHoldsAgent(
     tx,
-    workspaceId,
-    agentId,
-    agent.managingTeamId,
-    userId,
-  );
-  if (direct) return true;
-  if (liveTeams.size === 0) return false;
-  const member = await lockMemberRoles(tx, [...liveTeams], userId);
-  return member.some(
-    (row) =>
-      lending.includes(row.teamId) ||
-      (row.teamId === agent.managingTeamId &&
-        adminByManagingRole(row.role, agent.holds)),
+    { workspaceId, agentId, userId },
+    "manager",
+    "share",
   );
 }
 
@@ -590,17 +423,46 @@ export async function lockApprover(
   }
   const rule = approverRule(at.place);
   if (rule.requester && same(requesterAt(at), userId)) return "ok";
-  if (rule.workspace !== undefined && roleHolds(requester.role, "agent.manage"))
+  if (
+    rule.workspace !== undefined &&
+    relationHolds("workspace", requester.role, rule.workspace)
+  )
     return "ok";
   if (
     rule.agent !== undefined &&
     at.workspaceId !== null &&
     at.agentId !== null &&
-    (await lockAdministers(tx, at.workspaceId, at.agentId, userId))
+    (await lockedHoldsAgent(
+      tx,
+      { workspaceId: at.workspaceId, agentId: at.agentId, userId },
+      rule.agent,
+      "share",
+    ))
   ) {
     return "ok";
   }
   return "role";
+}
+
+/** `readAgentStanding` where only the teams themselves are asked about. */
+async function teamsOnly(
+  tx: Database,
+  input: {
+    workspaceId: string;
+    userId: string | null;
+    teamIds: readonly string[];
+  },
+) {
+  const { liveTeams } = await liveTeamsOf(tx, { ...input, lock: true });
+  const roleIn =
+    input.userId === null
+      ? new Map<string, string>()
+      : await rolesInTeams(tx, {
+          userId: input.userId,
+          teamIds: liveTeams,
+          lock: true,
+        });
+  return { relation: null, liveTeams, roleIn };
 }
 
 /**
@@ -681,17 +543,14 @@ export async function lockSessionReach(
     ) &&
     session.agentReleaseId !== null;
 
-  let agentId: string | null = null;
+  let agent: RelationAgent | null = null;
   let openedTo: string | null = null;
   // Whether that team still manages the agent.
   let present = false;
-  let published = true;
-  let directAdmin = false;
-  let adminTeams: string[] = [];
   if (gated && session.agentReleaseId !== null) {
     // The share lock queues this behind a change of the managing team.
-    const [agent] = await tx
-      .select({ id: agents.id, activeReleaseId: agents.activeReleaseId })
+    const [row] = await tx
+      .select(relationColumns)
       .from(agents)
       .innerJoin(agentReleases, eq(agentReleases.agentId, agents.id))
       .where(
@@ -702,33 +561,29 @@ export async function lockSessionReach(
       )
       .limit(1)
       .for("share", { of: agents });
-    agentId = agent?.id ?? null;
-    published = agent?.activeReleaseId != null;
+    agent = row ?? null;
     // Read once the agent is held: the change writes the periods under it.
     const team =
-      agentId === null ? null : await openedToTeam(tx, session.id, agentId);
+      agent === null ? null : await openedToTeam(tx, session.id, agent.id);
     openedTo = team?.id ?? null;
     present = team?.present === true;
     // No agent row is left for the release, so no team to gate on.
-    if (agentId === null || team?.holdsUnassigned) gated = false;
+    if (agent === null || team?.holdsUnassigned) gated = false;
   }
-  if (gated && agentId !== null && userId !== null && present && !manager) {
-    ({ direct: directAdmin, adminTeams } = await lockDirectAdmin(
-      tx,
-      workspaceId,
-      agentId,
-      userId,
-    ));
-  }
-
-  const leadTeams = gated && openedTo !== null ? [openedTo] : [];
-  const teamIds = [
-    ...new Set([...shareTeams, ...adminTeams, ...leadTeams]),
-  ].sort();
-  const liveTeams =
-    teamIds.length === 0
-      ? new Set<string>()
-      : await lockLiveTeams(tx, workspaceId, teamIds);
+  const alsoTeams = [
+    ...shareTeams,
+    ...(gated && openedTo !== null ? [openedTo] : []),
+  ];
+  const { relation, liveTeams, roleIn } =
+    gated && agent !== null && userId !== null && present && !manager
+      ? await readAgentStanding(tx, {
+          workspaceId,
+          agent,
+          userId,
+          alsoTeams,
+          lock: true,
+        })
+      : await teamsOnly(tx, { workspaceId, userId, teamIds: alsoTeams });
   await tx
     .select({ sessionId: sessionShares.sessionId })
     .from(sessionShares)
@@ -740,47 +595,19 @@ export async function lockSessionReach(
     .where(eq(sessionShareTargets.sessionId, session.id))
     .orderBy(asc(sessionShareTargets.id))
     .for("share");
-  const lending =
-    agentId === null || adminTeams.length === 0
-      ? new Set<string>()
-      : new Set(
-          await lockLending(
-            tx,
-            workspaceId,
-            agentId,
-            adminTeams.filter((id) => liveTeams.has(id)),
-          ),
-        );
-  // Team id to the requester's role in it.
-  const memberOf =
-    userId === null || liveTeams.size === 0
-      ? new Map<string, string>()
-      : new Map(
-          (await lockMemberRoles(tx, [...liveTeams], userId)).map((row) => [
-            row.teamId,
-            row.role,
-          ]),
-        );
-
   const inside =
     // A deleted team has no one inside, a workspace admin neither.
     openedTo !== null &&
     liveTeams.has(openedTo) &&
-    ((present && same(agentId, requester.keyAgentId)) ||
-      manager ||
-      directAdmin ||
-      [...lending].some((id) => memberOf.has(id)) ||
-      memberOf.has(openedTo)) &&
-    // Over the rows held above: an unpublished agent lets in only its admins.
-    (published ||
-      !present ||
-      agentId === null ||
-      userId === null ||
-      (await reachesBeforePublishNow(tx, workspaceId, userId, agentId)));
+    (manager ||
+      (present
+        ? same(agent?.id ?? null, requester.keyAgentId) ||
+          relationHolds("agent", relation, "team_viewer")
+        : roleIn.has(openedTo)));
   const byScope =
     owns ||
     named ||
-    shareTeams.some((id) => memberOf.has(id)) ||
+    shareTeams.some((id) => roleIn.has(id)) ||
     (scope === "workspace" && (!gated || inside));
   // Slack cannot be asked under the lock: a private channel's door is the
   // policy's call, made just before for this person; never a key's or a

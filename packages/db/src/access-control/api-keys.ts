@@ -2,7 +2,6 @@ import {
   apiKeyExpiry,
   type SessionScope,
   scopesForRole,
-  type WorkspaceRole,
 } from "@werft-ai/contracts";
 import type {
   IssueKeyResult,
@@ -15,6 +14,7 @@ import type {
 import {
   keyIssueRefusal,
   keyRevokeRefusal,
+  needsOf,
   receiptActorOf,
   roleHolds,
   rolesHolding,
@@ -45,12 +45,12 @@ import type { Database } from "../queries.ts";
 import { agents, apiKeys, memberships, receipts, users } from "../schema.ts";
 import { insertPrincipalReceipt } from "../sessions/index.ts";
 import { notDeleted } from "../soft-delete.ts";
-import { administers } from "./administers.ts";
-import { lockedAdministers } from "./agent-admins.ts";
 import { apiKeyLifetime } from "./api-key-records.ts";
 import { decidedTransaction } from "./authz-decisions.ts";
+import { lockedHoldsAgent } from "./locked-relations.ts";
 import { liveMembership, lockedRole } from "./people-locks.ts";
 import { notifyPermissionChange } from "./permission-store.ts";
+import { hasAgentRelation } from "./relations.ts";
 
 // Keys issued from the web or the API. Lock order: the actor's
 // membership, then the agent, then the key, as the agent store takes them.
@@ -145,21 +145,25 @@ export async function keysOfNoOther(
 const manageAction = (kind: WorkspaceKey["kind"]) =>
   kind === "agent" ? "api_key.manage" : "api_key.manage_own";
 
-// A role that holds the right, or, for a key bound to an agent, an
-// admin of that agent; the admin row is share-locked like the membership.
+// By the role held, or by what the person is to the agent, where the action
+// says that is enough; what makes them it is share-locked like the membership.
 export async function holdsRight(
   tx: Database,
   workspaceId: string,
   userId: string,
   need: {
-    role: WorkspaceRole;
+    role: string;
     action: RoleAction;
     agentId: string | null;
   },
 ): Promise<boolean> {
   if (roleHolds(need.role, need.action)) return true;
-  if (need.agentId === null) return false;
-  return lockedAdministers(tx, workspaceId, need.agentId, userId);
+  const needed = needsOf(need.action)?.agent;
+  return (
+    need.agentId !== null &&
+    needed !== undefined &&
+    lockedHoldsAgent(tx, { workspaceId, agentId: need.agentId, userId }, needed)
+  );
 }
 
 async function writeReceipt(
@@ -420,13 +424,19 @@ export function createPostgresWorkspaceKeyStore(
             ),
           ),
       );
-      const administered = and(
+      const managed = and(
         isNotNull(apiKeys.agentId),
-        administers(db, workspaceId, filter.personalOf, apiKeys.agentId),
+        hasAgentRelation(
+          db,
+          workspaceId,
+          filter.personalOf,
+          apiKeys.agentId,
+          "manager",
+        ),
       );
       const agentKey = and(
         eq(apiKeys.kind, "agent"),
-        or(seesEveryAgentKey, administered),
+        or(seesEveryAgentKey, managed),
       );
       return keyPage(
         and(eq(apiKeys.workspaceId, workspaceId), or(own, agentKey)),

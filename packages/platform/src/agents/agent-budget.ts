@@ -10,7 +10,6 @@ import {
   type AuthorizationPolicy,
   type Caller,
   NOT_FOUND,
-  needsOf,
   OUTRANKED,
   requirePermitted,
   SessionServiceError,
@@ -133,7 +132,6 @@ export function createAgentBudgetService(deps: {
         workspaceId: caller.ownerId,
         agentId,
         principal: caller,
-        agentAdmins: needsOf(MANAGE)?.agent !== undefined,
         receiptId,
         limit: { costUsd: request.cost_usd },
         ...(request.expected_revision === undefined

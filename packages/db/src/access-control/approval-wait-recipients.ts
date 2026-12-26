@@ -6,7 +6,7 @@ import {
 import { eq, inArray, type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { users } from "../schema.ts";
-import { administers, hasOwner } from "./administers.ts";
+import { hasAgentRelation, someoneHolds } from "./relations.ts";
 
 /** A missing Slack link alone must never widen the audience. */
 export function repositoryNoticeFallback(
@@ -15,7 +15,7 @@ export function repositoryNoticeFallback(
   agentId: string | SQLWrapper,
   role: SQLWrapper,
 ) {
-  return sql`(${inArray(role, WORKSPACE_MANAGER_ROLES)} AND NOT ${hasOwner(db, workspaceId, agentId)})`;
+  return sql`(${inArray(role, WORKSPACE_MANAGER_ROLES)} AND NOT ${someoneHolds(db, workspaceId, agentId, "manager")})`;
 }
 
 /**
@@ -26,7 +26,7 @@ export function repositoryNoticeFallback(
 const standsAs = (db: Database, as: SQL, agentId: SQL): SQL => sql`CASE ${as}
   WHEN 'requester' THEN true
   WHEN 'workspace_admin' THEN ${inArray(sql`m.role`, WORKSPACE_MANAGER_ROLES)}
-  ELSE ${administers(db, sql`m.workspace_id`, sql`m.user_id`, agentId)} END`;
+  ELSE ${hasAgentRelation(db, sql`m.workspace_id`, sql`m.user_id`, agentId, "team_member")} END`;
 
 /**
  * SQL: a person told of something in the console's inbox may be told of it
@@ -138,7 +138,7 @@ export const agentAdminDmHolds = (db: Database, row: SQL): SQL =>
     standing: sql`(${row}.dedupe_key LIKE 'address-requests-cancelled:%'
       OR (${row}.dedupe_key LIKE 'repository-docker:%'
       AND ${repositoryNoticeFallback(db, sql`m.workspace_id`, sql`${row}.agent_id`, sql`m.role`)})
-      OR ${administers(db, sql`m.workspace_id`, sql`m.user_id`, sql`${row}.agent_id`)})`,
+      OR ${hasAgentRelation(db, sql`m.workspace_id`, sql`m.user_id`, sql`${row}.agent_id`, "manager")})`,
   });
 
 /** The language a person reads in, or null when they chose none. */

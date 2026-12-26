@@ -43,7 +43,6 @@ import {
 } from "../schema.ts";
 import { notDeleted } from "../soft-delete.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
-import { liveMember } from "./administers.ts";
 import {
   actorMayManage,
   agentRow,
@@ -57,6 +56,7 @@ import {
 } from "./managing-team-keep-one.ts";
 import { lockPeople } from "./people-locks.ts";
 import { notifyPermissionChange } from "./permission-store.ts";
+import { liveMember } from "./relations.ts";
 import { userDisplayName } from "./user-names.ts";
 
 // Handing an agent to another managing team. Its settings go over as they

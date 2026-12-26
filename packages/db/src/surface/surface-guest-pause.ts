@@ -11,7 +11,7 @@ import {
   type SurfaceGuestPauseStore,
 } from "@werft-ai/platform";
 import { and, eq, isNotNull, isNull, sql } from "drizzle-orm";
-import { administers } from "../access-control/index.ts";
+import { hasAgentRelation } from "../access-control/index.ts";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -198,11 +198,12 @@ async function enqueueAdminDms(
     .where(
       and(
         eq(slackInstallations.id, binding.installationId),
-        administers(
+        hasAgentRelation(
           tx,
           binding.workspaceId,
           memberships.userId,
           binding.agentId,
+          "manager",
         ),
       ),
     );

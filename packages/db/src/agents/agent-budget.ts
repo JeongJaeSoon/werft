@@ -57,7 +57,7 @@ async function set(
     const holds = await holdsRight(tx, workspaceId, userId, {
       role,
       action: "agent.budget.manage",
-      agentId: input.agentAdmins ? agentId : null,
+      agentId,
     });
     if (!holds) return { outcome: "outranked" };
     // The agent row's lock serializes the limit's read with other writes.

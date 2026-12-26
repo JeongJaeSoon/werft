@@ -6,7 +6,7 @@ import {
 } from "@werft-ai/platform";
 import { and, eq, inArray, isNotNull, isNull, ne, or } from "drizzle-orm";
 import {
-  administers,
+  hasAgentRelation,
   repositoryNoticeFallback,
 } from "../access-control/index.ts";
 import { dbNow } from "../db-clock.ts";
@@ -33,7 +33,13 @@ function recipient(db: Database) {
     isNull(memberships.disabledAt),
     isNull(users.disabledAt),
     or(
-      administers(db, agents.workspaceId, memberships.userId, agents.id),
+      hasAgentRelation(
+        db,
+        agents.workspaceId,
+        memberships.userId,
+        agents.id,
+        "manager",
+      ),
       repositoryNoticeFallback(
         db,
         agents.workspaceId,

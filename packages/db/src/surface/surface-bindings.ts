@@ -26,7 +26,7 @@ import {
 } from "drizzle-orm";
 import {
   callerHoldsRight,
-  lockedAdministers,
+  holdsRight,
   lockedRole,
 } from "../access-control/index.ts";
 import { writeDmEnabled } from "../agents/index.ts";
@@ -1433,7 +1433,13 @@ async function resolve(
       .limit(1)
       .for("key share");
     if (!agent || agent.status === "archived") return { outcome: "not_found" };
-    if (!(await lockedAdministers(tx, workspaceId, agentId, userId))) {
+    if (
+      !(await holdsRight(tx, workspaceId, userId, {
+        role,
+        action: "binding.approve",
+        agentId,
+      }))
+    ) {
       return { outcome: "outranked" };
     }
     const [found] = await tx

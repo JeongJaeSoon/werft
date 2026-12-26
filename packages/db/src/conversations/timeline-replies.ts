@@ -1,8 +1,9 @@
 import type { TimelineEvent, TimelineStore } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import {
-  administersAsLiveMember,
   conversationSeenBy,
+  hasAgentRelation,
+  liveMember,
 } from "../access-control/index.ts";
 import { agentNamesOf } from "../agents/index.ts";
 import {
@@ -48,7 +49,7 @@ export async function timelineReplies(
         AND ${timelineBound({ ...window, cursor }, "conversation_replied", at, sql`ct.id::text`)}
         AND ${conversationSeenBy({ ...window.viewer, userId: null, presentIn: [] }, sql`c`)}
         ${window.agentId === null ? sql`` : sql`AND ct.agent_id = ${window.agentId}::uuid`}
-        ${window.everyAgent ? sql`` : sql`AND ${administersAsLiveMember(db, window.workspaceId, window.userId, sql`ct.agent_id`)}`}
+        ${window.everyAgent ? sql`` : sql`AND ${liveMember(db, window.workspaceId, window.userId)} AND ${hasAgentRelation(db, window.workspaceId, window.userId, sql`ct.agent_id`, "team_member")}`}
       ORDER BY ct.ended_at DESC, ct.id::text COLLATE "C" DESC
       LIMIT ${window.limit}`)
       .catch(rethrowCursorCastError),

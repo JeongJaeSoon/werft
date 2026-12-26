@@ -1,3 +1,9 @@
+import {
+  type RelationTo,
+  relationHolds,
+  TEAM_MEMBER_ROLE_VALUES,
+  type TeamMemberRole,
+} from "@werft-ai/contracts";
 import { rolesHolding } from "@werft-ai/platform";
 import {
   and,
@@ -28,93 +34,76 @@ import {
   memberTeams,
   users,
 } from "../schema.ts";
-import { rowsOf } from "../statement-rows.ts";
 
 // Aliased: callers pass an outer `agents.id` as `agentId`.
 const managed = alias(agents, "managed_agent");
+const publishedAgent = alias(agents, "published_agent");
+
+/** What is asked of a person's place at an agent; use of it is `agentUsable`. */
+export type AgentTeamNeed = Exclude<RelationTo<"agent">, "member">;
 
 /**
- * Whether a live row of `role` in an agent's managing team makes one of its
- * admins: any role, save in the holding team of migration 0243, whose members
- * hold its agents' old sessions only and where just a lead administers.
+ * What a role in a team makes its holder to the agents the team is on, as
+ * their managing team or as one added. The holding team of migration 0243 has
+ * its own row: whoever is in it keeps seeing the agents no team was named
+ * for, and does nothing on them.
  */
-export function adminByManagingRole(
+const THROUGH_TEAM = {
+  staffing: { lead: "manager", member: "manager" },
+  holding: { lead: "manager", member: "team_viewer" },
+} as const satisfies Record<string, Record<TeamMemberRole, AgentTeamNeed>>;
+export type TeamKind = keyof typeof THROUGH_TEAM;
+
+/**
+ * The one judgement of a live member row. A role this does not know makes
+ * nobody anything, and before an agent is published those who only see it
+ * do not.
+ */
+export function agentRelationThrough(
   role: string,
-  holdsUnassigned: boolean,
-): boolean {
-  return role === "lead" || !holdsUnassigned;
+  team: TeamKind,
+  published: boolean,
+): AgentTeamNeed | null {
+  const known = TEAM_MEMBER_ROLE_VALUES.find((value) => value === role);
+  if (known === undefined) return null;
+  const relation = THROUGH_TEAM[team][known];
+  return relation === "team_viewer" && !published ? null : relation;
 }
 
-// The agent's managing team, live, and the person's live row in it; with
-// `admin`, only a row that makes them its admin (adminByManagingRole).
-function inManagingTeam(
+/**
+ * True where `userId` holds `needed`, or more, to `agentId` in `workspaceId`:
+ * named on the agent, or by their role in a live team the agent is on
+ * (`agentRelationThrough`). Teams are read here, at the decision, never
+ * cached. Whether the person is still a live member of the workspace, and
+ * what they are to it, is the caller's to join.
+ */
+export function hasAgentRelation(
   db: Database,
   workspaceId: string | SQLWrapper,
   userId: string | SQLWrapper,
   agentId: string | SQLWrapper,
-  admin: boolean,
+  needed: AgentTeamNeed,
 ): SQL {
-  return exists(
-    db
-      .select({ one: sql`1` })
-      .from(managed)
-      .innerJoin(
-        memberTeams,
-        and(
-          eq(memberTeams.id, managed.managingTeamId),
-          isNull(memberTeams.archivedAt),
-        ),
-      )
-      .innerJoin(
-        memberTeamMembers,
-        and(
-          eq(memberTeamMembers.teamId, managed.managingTeamId),
-          isNull(memberTeamMembers.removedAt),
-          admin
-            ? or(
-                eq(memberTeamMembers.role, "lead"),
-                eq(memberTeams.holdsUnassigned, false),
-              )
-            : undefined,
-        ),
-      )
-      .where(
-        and(
-          eq(managed.workspaceId, workspaceId),
-          eq(managed.id, agentId),
-          eq(memberTeamMembers.userId, userId),
+  const madeBy = (team: TeamKind, published: boolean) =>
+    inArray(
+      memberTeamMembers.role,
+      TEAM_MEMBER_ROLE_VALUES.filter((role) =>
+        relationHolds(
+          "agent",
+          agentRelationThrough(role, team, published),
+          needed,
         ),
       ),
-  );
-}
-
-// Admin through a team, as two joins from agent_admin_teams: the team, live,
-// and a live member row in it.
-export const liveAdminTeam = () =>
-  and(
-    eq(memberTeams.id, agentAdminTeams.teamId),
-    isNull(memberTeams.archivedAt),
-  );
-export const liveAdminTeamMember = () =>
-  and(
-    eq(memberTeamMembers.teamId, agentAdminTeams.teamId),
-    isNull(memberTeamMembers.removedAt),
-  );
-
-/**
- * True where `userId` administers `agentId` in `workspaceId`: an admin row of
- * their own, a live admin team they are a live member of, or a live member of
- * the agent's live managing team (`adminByManagingRole`). Team membership is read here, at the decision,
- * never cached. Whether the person is still a live member of the workspace is
- * the caller's to join.
- */
-export function administers(
-  db: Database,
-  workspaceId: string | SQLWrapper,
-  userId: string | SQLWrapper,
-  agentId: string | SQLWrapper,
-): SQL {
-  const direct = db
+    );
+  const liveTeam = (teamId: SQLWrapper) =>
+    and(eq(memberTeams.id, teamId), isNull(memberTeams.archivedAt));
+  const memberOf = (teamId: SQLWrapper) =>
+    and(
+      eq(memberTeamMembers.teamId, teamId),
+      eq(memberTeamMembers.userId, userId),
+      isNull(memberTeamMembers.removedAt),
+    );
+  const named = db
     .select({ one: sql`1` })
     .from(agentAdmins)
     .where(
@@ -124,39 +113,74 @@ export function administers(
         eq(agentAdmins.userId, userId),
       ),
     );
-  const viaTeam = db
+  const viaAdded = db
     .select({ one: sql`1` })
     .from(agentAdminTeams)
-    .innerJoin(memberTeams, liveAdminTeam())
-    .innerJoin(memberTeamMembers, liveAdminTeamMember())
+    .innerJoin(memberTeams, liveTeam(agentAdminTeams.teamId))
+    .innerJoin(memberTeamMembers, memberOf(agentAdminTeams.teamId))
     .where(
       and(
         eq(agentAdminTeams.workspaceId, workspaceId),
         eq(agentAdminTeams.agentId, agentId),
-        eq(memberTeamMembers.userId, userId),
+        madeBy("staffing", true),
       ),
     );
-  return or(
-    exists(direct),
-    exists(viaTeam),
-    inManagingTeam(db, workspaceId, userId, agentId, true),
-  ) as SQL;
+  const viaManaging = db
+    .select({ one: sql`1` })
+    .from(managed)
+    .innerJoin(memberTeams, liveTeam(managed.managingTeamId))
+    .innerJoin(memberTeamMembers, memberOf(managed.managingTeamId))
+    .where(
+      and(
+        eq(managed.workspaceId, workspaceId),
+        eq(managed.id, agentId),
+        or(
+          and(eq(memberTeams.holdsUnassigned, false), madeBy("staffing", true)),
+          and(
+            eq(memberTeams.holdsUnassigned, true),
+            or(
+              madeBy("holding", false),
+              and(isNotNull(managed.activeReleaseId), madeBy("holding", true)),
+            ),
+          ),
+        ),
+      ),
+    );
+  return or(exists(named), exists(viaAdded), exists(viaManaging)) as SQL;
 }
 
 /**
- * The agents of `agentIds` whose admin `userId` is as a live member: the
- * agent admin actions the policy grants beyond a role, `binding.approve`
- * among them, read through here one agent at a time. A list that offers what
- * only an agent's admin may do reads the same set, so it never offers what
- * the action then refuses.
+ * The strongest relation `userId` has to `agentId` as a live member of the
+ * workspace (`hasAgentRelation`); null for none.
  */
-export async function agentsAdministeredBy(
+export function agentRelationOf(
+  db: Database,
+  workspaceId: string | SQLWrapper,
+  userId: string | SQLWrapper,
+  agentId: string | SQLWrapper,
+) {
+  const holds = (needed: AgentTeamNeed) =>
+    hasAgentRelation(db, workspaceId, userId, agentId, needed);
+  return sql<AgentTeamNeed | null>`(CASE
+    WHEN NOT ${liveMember(db, workspaceId, userId)} THEN NULL
+    WHEN ${holds("manager")} THEN 'manager'
+    WHEN ${holds("team_member")} THEN 'team_member'
+    WHEN ${holds("team_viewer")} THEN 'team_viewer' END)`;
+}
+
+/**
+ * Those of `agentIds` that `userId`, a live member, holds `needed` or more
+ * to. A list that offers what only such a person may do reads the same set
+ * the action is judged by, so it never offers what the action then refuses.
+ */
+export async function agentsHeldBy(
   db: Database,
   workspaceId: string,
   userId: string,
   agentIds: readonly string[],
+  needed: AgentTeamNeed,
 ): Promise<Set<string>> {
-  if (agentIds.length === 0) return new Set();
+  if (agentIds.length === 0) return new Set<string>();
   const rows = await db
     .select({ id: agents.id })
     .from(agents)
@@ -164,70 +188,57 @@ export async function agentsAdministeredBy(
       and(
         eq(agents.workspaceId, workspaceId),
         inArray(agents.id, [...agentIds]),
-        administersAsLiveMember(db, workspaceId, userId, agents.id),
+        liveMember(db, workspaceId, userId),
+        hasAgentRelation(db, workspaceId, userId, agents.id, needed),
       ),
     );
   return new Set(rows.map((row) => row.id));
 }
 
-/** agentsAdministeredBy's test, for an agent id the enclosing query reads. */
-export function administersAsLiveMember(
-  db: Database,
-  workspaceId: string,
-  userId: string,
-  agentId: SQLWrapper,
-): SQL {
-  return and(
-    liveMember(db, workspaceId, userId),
-    administers(db, workspaceId, userId, agentId),
-  ) as SQL;
-}
-
-const ownerRow = alias(memberships, "owner_membership");
-const ownerUser = alias(users, "owner_user");
+const staffRow = alias(memberships, "staff_membership");
+const staffUser = alias(users, "staff_user");
 
 /**
- * True where someone live administers `agentId`: an enabled user, an enabled
- * member of `workspaceId`, for whom `administers` holds. Workspace owners and
- * admins do not count unless it holds for them too. Negated, it is what makes
- * an agent ownerless.
+ * True where someone live holds `needed`, or more, to `agentId`: an enabled
+ * user, an enabled member of `workspaceId`. The workspace's admins do not
+ * count unless it holds for them too.
  */
-export function hasOwner(
+export function someoneHolds(
   db: Database,
   workspaceId: string | SQLWrapper,
   agentId: string | SQLWrapper,
+  needed: AgentTeamNeed,
 ): SQL {
   return exists(
     db
       .select({ one: sql`1` })
-      .from(ownerRow)
+      .from(staffRow)
       .innerJoin(
-        ownerUser,
-        and(eq(ownerUser.id, ownerRow.userId), isNull(ownerUser.disabledAt)),
+        staffUser,
+        and(eq(staffUser.id, staffRow.userId), isNull(staffUser.disabledAt)),
       )
       .where(
         and(
-          eq(ownerRow.workspaceId, workspaceId),
-          isNull(ownerRow.disabledAt),
-          administers(db, workspaceId, ownerRow.userId, agentId),
+          eq(staffRow.workspaceId, workspaceId),
+          isNull(staffRow.disabledAt),
+          hasAgentRelation(db, workspaceId, staffRow.userId, agentId, needed),
         ),
       ),
   );
 }
 
 /**
- * Whether no one live administers the selected agent now (`hasOwner`). An
- * archived agent runs nothing, so it is never ownerless.
+ * Whether the selected agent has no live manager now. An archived agent runs
+ * nothing, so it never lacks one.
  */
-export function ownerlessNow(db: Database) {
-  return sql<boolean>`(${agents.status} <> 'archived' and not ${hasOwner(db, agents.workspaceId, agents.id)})`;
+export function withoutManager(db: Database) {
+  return sql<boolean>`(${agents.status} <> 'archived' and not ${someoneHolds(db, agents.workspaceId, agents.id, "manager")})`;
 }
 
-const managerRow = alias(memberships, "manager_membership");
-const publishedAgent = alias(agents, "published_agent");
+const adminRow = alias(memberships, "admin_membership");
 
 /** `userId` is an admin of `workspaceId`. */
-export function workspaceManager(
+export function workspaceAdmin(
   db: Database,
   workspaceId: string | SQLWrapper,
   userId: string | SQLWrapper,
@@ -235,22 +246,19 @@ export function workspaceManager(
   return exists(
     db
       .select({ one: sql`1` })
-      .from(managerRow)
+      .from(adminRow)
       .where(
         and(
-          eq(managerRow.workspaceId, workspaceId),
-          eq(managerRow.userId, userId),
-          inArray(managerRow.role, rolesHolding("agent.manage")),
+          eq(adminRow.workspaceId, workspaceId),
+          eq(adminRow.userId, userId),
+          inArray(adminRow.role, rolesHolding("agent.manage")),
         ),
       ),
   );
 }
 
 /** True where `agentId` has an active release: it is published. */
-export function agentPublished(
-  db: Database,
-  agentId: string | SQLWrapper,
-): SQL {
+function agentPublished(db: Database, agentId: string | SQLWrapper): SQL {
   return exists(
     db
       .select({ one: sql`1` })
@@ -265,43 +273,9 @@ export function agentPublished(
 }
 
 /**
- * The one answer to "may `userId` reach this agent at all, published or
- * not": it is published, or they administer it, or they are a workspace
- * admin. `insideAgent`, `agentUsable`, the locked re-judgements
- * (requester-locks.ts) and the usage facts (agent-usage.ts) all hold to it,
- * so an unpublished agent is hidden from its usage teams and from the holding
- * team's members who are not its lead on every path alike.
- */
-export function reachesBeforePublish(
-  db: Database,
-  workspaceId: string | SQLWrapper,
-  userId: string | SQLWrapper,
-  agentId: string | SQLWrapper,
-): SQL {
-  return or(
-    agentPublished(db, agentId),
-    administers(db, workspaceId, userId, agentId),
-    workspaceManager(db, workspaceId, userId),
-  ) as SQL;
-}
-
-/** `reachesBeforePublish` read now, over the rows the caller already holds. */
-export async function reachesBeforePublishNow(
-  tx: Database,
-  workspaceId: string,
-  userId: string,
-  agentId: string,
-): Promise<boolean> {
-  const result = await tx.execute(
-    sql`select ${reachesBeforePublish(tx, workspaceId, userId, agentId)} as ok`,
-  );
-  return rowsOf<{ ok: boolean }>(result)[0]?.ok === true;
-}
-
-/**
  * True where `userId`, a live member of `workspaceId`, is inside `agentId`:
- * an admin, one of its admins (`administers`), or a live member of
- * its live managing team once the agent is published (`reachesBeforePublish`).
+ * an admin of the workspace, or someone it is seen by through a team or its
+ * own list (`hasAgentRelation`).
  */
 export function insideAgent(
   db: Database,
@@ -312,11 +286,9 @@ export function insideAgent(
   return and(
     liveMember(db, workspaceId, userId),
     or(
-      workspaceManager(db, workspaceId, userId),
-      administers(db, workspaceId, userId, agentId),
-      inManagingTeam(db, workspaceId, userId, agentId, false),
+      workspaceAdmin(db, workspaceId, userId),
+      hasAgentRelation(db, workspaceId, userId, agentId, "team_viewer"),
     ),
-    reachesBeforePublish(db, workspaceId, userId, agentId),
   ) as SQL;
 }
 
@@ -521,7 +493,7 @@ export async function agentsHiddenFrom(
   return rows.map((row) => row.id);
 }
 
-/** True while `userId` is an enabled member of `workspaceId`: a disabled member administers nothing. */
+/** True while `userId` is an enabled member of `workspaceId`: a disabled member is no one to an agent. */
 export function liveMember(
   db: Database,
   workspaceId: string | SQLWrapper,

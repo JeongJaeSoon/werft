@@ -369,7 +369,6 @@ describe("a wait armed in a thread", () => {
         limit: { costUsd },
         principal: w.admin,
         receiptId: randomUUID(),
-        agentAdmins: false,
       });
     await setBudget(0);
     await reads();

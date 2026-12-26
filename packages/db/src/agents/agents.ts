@@ -44,9 +44,9 @@ import {
 import { alias } from "drizzle-orm/pg-core";
 import {
   actorStillMember,
-  administers,
   agentUsable,
   callerHoldsRight,
+  hasAgentRelation,
   holdsRight,
   insideAgent,
   liveMember,
@@ -57,9 +57,9 @@ import {
   managingTeamAllowed,
   namedPeople,
   newAgentPackages,
-  ownerlessNow,
   revokeAgentIdentities,
   teamKeepsAdmin,
+  withoutManager,
 } from "../access-control/index.ts";
 import {
   containsPattern,
@@ -285,7 +285,7 @@ async function detailOf(
       audienceLimited,
       stopperName: emergencyStopperName,
       awaitingBudget: awaitingBudget(),
-      ownerless: ownerlessNow(db),
+      ownerless: withoutManager(db),
     })
     .from(agents)
     .where(
@@ -504,7 +504,7 @@ export function createPostgresAgentStore(
           audienceLimited,
           stopperName: emergencyStopperName,
           awaitingBudget: awaitingBudget(),
-          ownerless: ownerlessNow(db),
+          ownerless: withoutManager(db),
           cursorAt: sql<string>`${agents.createdAt}::text`,
         })
         .from(agents)
@@ -528,7 +528,7 @@ export function createPostgresAgentStore(
             // The release's connection is a setting: filtering on it keeps
             // only the agents whose settings the reader reads, so the rows
             // never tell anyone else which connection an agent runs on.
-            query.ownerless === undefined ? undefined : ownerlessNow(db),
+            query.ownerless === undefined ? undefined : withoutManager(db),
             query.awaiting_budget === undefined ? undefined : agentBudgetZero,
             query.managing_team_id === undefined
               ? undefined
@@ -590,7 +590,7 @@ export function createPostgresAgentStore(
           audienceLimited,
           stopperName: emergencyStopperName,
           awaitingBudget: awaitingBudget(),
-          ownerless: ownerlessNow(db),
+          ownerless: withoutManager(db),
           cursorAt: sql<string>`${agents.createdAt}::text`,
         })
         .from(agents)
@@ -633,13 +633,13 @@ export function createPostgresAgentStore(
         .select({
           all: sql<number>`count(*)::int`,
           administered: sql<number>`(count(*) filter (where ${and(
-            administers(db, workspaceId, person, agents.id),
+            hasAgentRelation(db, workspaceId, person, agents.id, "team_member"),
             liveMember(db, workspaceId, person),
           )}))::int`,
           active: sql<number>`(count(*) filter (where ${agents.status} = 'active' and ${agents.activeReleaseId} is not null))::int`,
           draft: sql<number>`(count(*) filter (where ${agents.status} <> 'archived' and ${agents.activeReleaseId} is null))::int`,
           inactive: sql<number>`(count(*) filter (where ${agents.status} = 'archived' or (${agents.status} <> 'active' and ${agents.activeReleaseId} is not null)))::int`,
-          ownerless: sql<number>`(count(*) filter (where ${ownerlessNow(db)}))::int`,
+          ownerless: sql<number>`(count(*) filter (where ${withoutManager(db)}))::int`,
           awaitingBudget: sql<number>`(count(*) filter (where ${agentBudgetZero}))::int`,
           slackInstalled: sql<number>`(count(*) filter (where ${agents.status} <> 'archived' and ${slackInstalledNow(db, workspaceId, agents.id)}))::int`,
         })

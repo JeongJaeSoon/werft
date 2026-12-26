@@ -13,7 +13,7 @@ import { rowsOf } from "../statement-rows.ts";
 import { idOf, person } from "../testing/people.ts";
 import { makeFixtureRelease } from "../testing/spec-pins.ts";
 import { usageOf } from "../usage/index.ts";
-import { workspaceManager } from "./administers.ts";
+import { workspaceAdmin } from "./relations.ts";
 import {
   lockApprover,
   lockPreviewManager,
@@ -107,7 +107,7 @@ test("[보안] the managers a query finds are those the shared judgment names, a
   const manages = async (who: Caller) =>
     rowsOf<{ ok: boolean }>(
       await db.execute(
-        sql`SELECT ${workspaceManager(db, workspaceId, idOf(who))} AS ok`,
+        sql`SELECT ${workspaceAdmin(db, workspaceId, idOf(who))} AS ok`,
       ),
     )[0]?.ok;
   for (const role of WORKSPACE_ROLE_VALUES) {

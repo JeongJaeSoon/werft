@@ -1,7 +1,4 @@
-import {
-  TEAM_MEMBER_ROLE_VALUES,
-  type TeamMemberRole,
-} from "@werft-ai/contracts";
+import { relationHolds } from "@werft-ai/contracts";
 import type {
   AgentAdminChangeResult,
   AgentAdminStore,
@@ -32,151 +29,21 @@ import {
 import { notDeleted } from "../soft-delete.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 import { TxSignal } from "../tx-abort.ts";
-import {
-  adminByManagingRole,
-  administers,
-  liveAdminTeam,
-  liveAdminTeamMember,
-  liveMember,
-  ownerlessNow,
-} from "./administers.ts";
+import { holdsRight } from "./api-keys.ts";
+import { liveTeamsOf, rolesInTeams } from "./locked-relations.ts";
 import { lockPeople } from "./people-locks.ts";
 import { notifyPermissionChange } from "./permission-store.ts";
-
-/**
- * `administers`, inside a write: the rows that make it true are share-locked
- * so removing them waits for this transaction, or is seen by it.
- *
- * The agent row first, FOR NO KEY UPDATE, as admin and managing-team changes
- * take it before their rows: those changes queue behind this write instead
- * of crossing it, and a caller that then updates the agent already holds it.
- * Callers lock the acting person (lockedRole, lockPeople) before calling.
- */
-export async function lockedAdministers(
-  tx: Database,
-  workspaceId: string,
-  agentId: string,
-  userId: string,
-): Promise<boolean> {
-  return (await lockedAdminBasis(tx, workspaceId, agentId, userId)) !== null;
-}
-
-/**
- * `lockedAdministers`, saying on what: `teamId` null for an admin row of
- * their own, else the lent team or the managing team they hold it through.
- */
-async function lockedAdminBasis(
-  tx: Database,
-  workspaceId: string,
-  agentId: string,
-  userId: string,
-): Promise<{ teamId: string | null } | null> {
-  const [agent] = await tx
-    .select({ managingTeamId: agents.managingTeamId })
-    .from(agents)
-    .where(and(eq(agents.workspaceId, workspaceId), eq(agents.id, agentId)))
-    .for("no key update");
-  if (!agent) return null;
-  const direct = await tx
-    .select({ agentId: agentAdmins.agentId })
-    .from(agentAdmins)
-    .where(
-      and(
-        eq(agentAdmins.workspaceId, workspaceId),
-        eq(agentAdmins.agentId, agentId),
-        eq(agentAdmins.userId, userId),
-      ),
-    )
-    .limit(1)
-    .for("share");
-  if (direct.length > 0) return { teamId: null };
-  const viaTeam = () =>
-    tx
-      .select({ teamId: agentAdminTeams.teamId })
-      .from(agentAdminTeams)
-      .innerJoin(memberTeams, liveAdminTeam())
-      .innerJoin(memberTeamMembers, liveAdminTeamMember())
-      .where(
-        and(
-          eq(agentAdminTeams.workspaceId, workspaceId),
-          eq(agentAdminTeams.agentId, agentId),
-          eq(memberTeamMembers.userId, userId),
-        ),
-      );
-  // Team rows first, in a statement of their own: a team's writers lock it
-  // before its other rows, and one statement locks its rows in no set order
-  // whatever FOR SHARE OF lists.
-  const teams = await viaTeam().for("share", { of: memberTeams });
-  if (teams.length > 0) {
-    const held = await viaTeam()
-      .limit(1)
-      .for("share", { of: [memberTeams, agentAdminTeams, memberTeamMembers] });
-    const via = held[0];
-    if (via) return { teamId: via.teamId };
-  }
-  return (await lockedTeamRow(
-    tx,
-    workspaceId,
-    agent.managingTeamId,
-    userId,
-    "admin",
-  ))
-    ? { teamId: agent.managingTeamId }
-    : null;
-}
-
-/**
- * Whether `userId` is in the live team `teamId` with one of `roles`, both
- * rows share-locked: an archive, a removal or a role change waits for this
- * write or is seen by it. Team before member row, as team writers lock them.
- * `"admin"` asks for a row that makes an admin of an agent the team manages
- * (`adminByManagingRole`).
- */
-async function lockedTeamRow(
-  tx: Database,
-  workspaceId: string,
-  teamId: string,
-  userId: string,
-  wanted: readonly TeamMemberRole[] | "admin",
-): Promise<boolean> {
-  const [team] = await tx
-    .select({ id: memberTeams.id, holds: memberTeams.holdsUnassigned })
-    .from(memberTeams)
-    .where(
-      and(
-        eq(memberTeams.workspaceId, workspaceId),
-        eq(memberTeams.id, teamId),
-        isNull(memberTeams.archivedAt),
-      ),
-    )
-    .for("share");
-  if (!team) return false;
-  const roles =
-    wanted === "admin"
-      ? TEAM_MEMBER_ROLE_VALUES.filter((role) =>
-          adminByManagingRole(role, team.holds),
-        )
-      : wanted;
-  const row = await tx
-    .select({ id: memberTeamMembers.id })
-    .from(memberTeamMembers)
-    .where(
-      and(
-        eq(memberTeamMembers.teamId, team.id),
-        eq(memberTeamMembers.userId, userId),
-        isNull(memberTeamMembers.removedAt),
-        inArray(memberTeamMembers.role, [...roles]),
-      ),
-    )
-    .limit(1)
-    .for("share");
-  return row.length > 0;
-}
+import {
+  agentRelationThrough,
+  hasAgentRelation,
+  liveMember,
+  withoutManager,
+} from "./relations.ts";
 
 /**
  * Whether `teamId` may become an agent's managing team for this actor: any live
  * team of the workspace for an admin, else only one the actor is in.
- * Locks what it read, as `lockedTeamRow`. The holding team of migration 0243 is
+ * Share-locks the team, then the actor's member row. The holding team of migration 0243 is
  * never a destination, for anyone: its agents keep their old session
  * visibility, which another agent must not get by being moved there. `keep` is
  * the agent's current team, which may stay.
@@ -190,36 +57,26 @@ export async function managingTeamAllowed(
 ): Promise<"ok" | "team_not_found" | "team_not_allowed" | "team_holding"> {
   if (!UUID.test(teamId)) return "team_not_found";
   const id = teamId.toLowerCase();
-  let eligible: "ok" | "team_not_found" | "team_not_allowed";
+  const { liveTeams, holding } = await liveTeamsOf(tx, {
+    workspaceId,
+    teamIds: [id],
+    lock: true,
+  });
+  // Someone who is not in the team is not told whether there is one.
   if (!actor.manager) {
-    eligible = (await lockedTeamRow(tx, workspaceId, id, actor.userId, [
-      "lead",
-      "member",
-    ]))
-      ? "ok"
-      : "team_not_allowed";
-  } else {
-    const [team] = await tx
-      .select({ id: memberTeams.id })
-      .from(memberTeams)
-      .where(
-        and(
-          eq(memberTeams.workspaceId, workspaceId),
-          eq(memberTeams.id, id),
-          isNull(memberTeams.archivedAt),
-        ),
-      )
-      .for("share");
-    eligible = team ? "ok" : "team_not_found";
+    const roleIn = await rolesInTeams(tx, {
+      userId: actor.userId,
+      teamIds: liveTeams,
+      lock: true,
+    });
+    if (!relationHolds("team", roleIn.get(id), "member")) {
+      return "team_not_allowed";
+    }
   }
+  if (!liveTeams.has(id)) return "team_not_found";
   // Said only to one who could name the team anyway, so the answer does not
   // tell anyone else which team is the holding one.
-  if (eligible !== "ok" || id === keep) return eligible;
-  const [held] = await tx
-    .select({ holds: memberTeams.holdsUnassigned })
-    .from(memberTeams)
-    .where(eq(memberTeams.id, id));
-  return held?.holds ? "team_holding" : "ok";
+  return id !== keep && holding.has(id) ? "team_holding" : "ok";
 }
 
 /** The agent as the API shows it, to a caller that holds its row. */
@@ -231,7 +88,7 @@ export async function agentRow(tx: Database, agentId: string) {
       audienceLimited,
       stopperName: emergencyStopperName,
       awaitingBudget: awaitingBudget(),
-      ownerless: ownerlessNow(tx),
+      ownerless: withoutManager(tx),
     })
     .from(agents)
     .where(eq(agents.id, agentId));
@@ -326,7 +183,15 @@ async function listAdmins(
       name: managing.name,
       memberNames: inTeam(managing.teamId)
         .filter((member) =>
-          adminByManagingRole(member.role, managing.holdsUnassigned),
+          relationHolds(
+            "agent",
+            agentRelationThrough(
+              member.role,
+              managing.holdsUnassigned ? "holding" : "staffing",
+              true,
+            ),
+            "manager",
+          ),
         )
         .map((member) => member.name),
     },
@@ -357,10 +222,14 @@ export async function actorMayManage(
       ),
     )
     .for("no key update");
-  const holds = roleHolds(me.role, "agent.admin.manage");
-  if (!agent) return holds ? "no_agent" : "no";
-  if (holds) return "yes";
-  return (await lockedAdministers(tx, actor.workspaceId, agentId, actor.userId))
+  if (!agent) {
+    return roleHolds(me.role, "agent.admin.manage") ? "no_agent" : "no";
+  }
+  return (await holdsRight(tx, actor.workspaceId, actor.userId, {
+    role: me.role,
+    action: "agent.admin.manage",
+    agentId,
+  }))
     ? "yes"
     : "no";
 }
@@ -529,10 +398,10 @@ async function change(
   });
 }
 
-/** The agent is not archived and no one live administers it now (`ownerlessNow`). */
+/** The agent is not archived and no one live administers it now (`withoutManager`). */
 async function ownerlessAgent(tx: Database, agentId: string) {
   const [row] = await tx
-    .select({ ownerless: ownerlessNow(tx) })
+    .select({ ownerless: withoutManager(tx) })
     .from(agents)
     .where(eq(agents.id, agentId));
   return row?.ownerless === true;
@@ -773,7 +642,7 @@ async function listOwnerless(
   const where = and(
     eq(agents.workspaceId, workspaceId),
     notDeleted(agents),
-    ownerlessNow(db),
+    withoutManager(db),
   );
   const hasRows = sql<boolean>`(${exists(
     db
@@ -854,14 +723,20 @@ export function createPostgresAgentAdminStore(db: Database): AgentAdminStore {
           audienceLimited,
           stopperName: emergencyStopperName,
           awaitingBudget: awaitingBudget(),
-          ownerless: ownerlessNow(db),
+          ownerless: withoutManager(db),
         })
         .from(agents)
         .where(
           and(
             eq(agents.workspaceId, workspaceId),
             notDeleted(agents),
-            administers(db, workspaceId, userId.toLowerCase(), agents.id),
+            hasAgentRelation(
+              db,
+              workspaceId,
+              userId.toLowerCase(),
+              agents.id,
+              "team_member",
+            ),
             liveMember(db, workspaceId, userId.toLowerCase()),
           ),
         )
