@@ -73,7 +73,7 @@ import {
 import { rowsOf } from "../statement-rows.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 import { emptyFindings } from "./look-around-channels.ts";
-import { readEveryPlace } from "./look-around-reads.ts";
+import { leftNoPlaceToLookAt } from "./look-around-reads.ts";
 import {
   lockedTeamStands,
   routineTeamOf,
@@ -533,7 +533,7 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
               SELECT 1 FROM task_proposals p
               WHERE p.routine_run_id = u.id
                 AND p.withdrawn_reason IN (${UNPOSTED_REASONS_SQL}))
-              AND u.unread_targets = '[]' AND ${readEveryPlace}
+              AND u.unread_targets = '[]' AND ${leftNoPlaceToLookAt}
             THEN u.marks END AS marks
           FROM routine_runs u
           WHERE u.routine_id = ${routineId}::uuid AND u.state = 'ended'

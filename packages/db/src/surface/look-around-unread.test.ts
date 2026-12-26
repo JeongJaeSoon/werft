@@ -333,9 +333,9 @@ describe("which places a look-around run read, and what its channel is told", ()
       return runId;
     };
 
-    test("after a run that read nothing on record it does, its channel is told once on the second, and after one that did read it does not", async () => {
+    test("after a run that asked nothing of a place it does until the channel is told so, once, on the second; after one that read it, it does not", async () => {
       const { id } = await lookAround();
-      const told: number[] = [];
+      const seen: [boolean, number][] = [];
       for (let n = 0; n < 3; n += 1) {
         const runId = await marked(id);
         // Not judged yet.
@@ -343,14 +343,67 @@ describe("which places a look-around run read, and what its channel is told", ()
         await judge();
         await post();
         expect(await readsOf(runId)).toEqual(["not_read"]);
-        expect(await opens(id)).toBe(true);
-        told.push((await said()).length);
+        seen.push([await opens(id), (await said()).length]);
       }
-      expect(told).toEqual([0, 1, 1]);
+      expect(seen).toEqual([
+        [true, 0],
+        [false, 1],
+        [false, 1],
+      ]);
       await asked("/repos/acme/app/issues", 200);
       await marked(id);
       await judge();
       expect(await createPostgresRoutineStore(db).lastMarks(id)).toEqual(marks);
+    });
+
+    test.each([
+      ["refused", "/repos/acme/app/issues", 403],
+      ["failed", "/repos/acme/app/issues", 502],
+      ["not found, whatever is asked there", "/repos/acme/app/issues/7", 404],
+      ["known by a search alone", "/search/issues?q=*", 200],
+    ])(
+      "it does after every run whose place is %s, told or not",
+      async (_, path, status) => {
+        const { id } = await lookAround();
+        await asked(path, status);
+        for (let n = 0; n < 3; n += 1) {
+          await marked(id);
+          await judge();
+          await post();
+          expect(await opens(id)).toBe(true);
+        }
+      },
+    );
+
+    test("a place told of as not read does not keep it closed when another was refused, or when it was itself told of as refused", async () => {
+      const code: LookAroundSource = {
+        id: randomUUID(),
+        kind: "code",
+        repositoryId: "r1",
+      };
+      const mixed = await lookAround([ISSUES, code]);
+      const alone = await lookAround();
+      await asked("/repos/acme/app/contents/README.md", 403);
+      for (let n = 0; n < 2; n += 1) {
+        await marked(mixed.id);
+        await marked(alone.id);
+        await judge();
+      }
+      expect(await opens(alone.id)).toBe(false);
+      expect(await opens(mixed.id)).toBe(true);
+
+      await client.query("DELETE FROM egress_requests");
+      const refused = await lookAround();
+      await asked("/repos/acme/app/issues", 403);
+      await marked(refused.id);
+      await judge();
+      await client.query("DELETE FROM egress_requests");
+      for (let n = 0; n < 2; n += 1) {
+        const runId = await marked(refused.id);
+        await judge();
+        expect(await readsOf(runId)).toEqual(["not_read"]);
+        expect(await opens(refused.id)).toBe(true);
+      }
     });
 
     test("one place of two not read, or not known to be read, opens it", async () => {

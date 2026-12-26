@@ -28,15 +28,19 @@ export const latestRuns = sql`(
   ORDER BY latest.scheduled_at DESC LIMIT 3)`;
 
 /**
- * Whether the ended run `u` is on record to have read every one of its places,
- * so that the next may take a place that did not change as looked at. Not
- * while the run is still to be judged, nor when it never was; one that ended
- * before the routine's runs were judged at all counts as it did then.
+ * Whether the next run may take a place that did not change since the ended
+ * run `u` as looked at: `u` read every place, but for those it asked nothing
+ * of and the channel was told so. One refused, failed or not known to be read
+ * is looked at again until it is read. Not while `u` is still to be judged,
+ * nor when it never was; one that ended before the routine's runs were judged
+ * at all counts as it did then.
  */
-export const readEveryPlace = sql`(CASE
+export const leftNoPlaceToLookAt = sql`(CASE
   WHEN u.place_reads IS NOT NULL THEN NOT EXISTS (
     SELECT 1 FROM jsonb_array_elements(u.place_reads) AS place(kept)
-    WHERE place.kept -> 'unread' IS DISTINCT FROM 'null'::jsonb)
+    WHERE place.kept -> 'unread' IS DISTINCT FROM 'null'::jsonb
+      AND (place.kept ->> 'unread', place.kept ->> 'told')
+        IS DISTINCT FROM ('not_read', 'not_read'))
   ELSE u.ended_at <= now() - ${JUDGED_WITHIN}::interval AND NOT EXISTS (
     SELECT 1 FROM routine_runs judged
     WHERE judged.routine_id = u.routine_id AND judged.place_reads IS NOT NULL
