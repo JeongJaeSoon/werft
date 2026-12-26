@@ -19,6 +19,12 @@ export const ACCEPTED: readonly {
   proof: string;
 }[] = [
   ...["runtime_config", "restore_runtime_configs[]"].map((config) => ({
+    problem: `/bootstrap-claim response $.${config}.follow_user_language: the receiver refuses this key (additionalProperties: false)`,
+    why: "sent only to a worker that announces follow_user_language",
+    proof:
+      "packages/platform/src/workers/worker-gateway-response-language.test.ts",
+  })),
+  ...["runtime_config", "restore_runtime_configs[]"].map((config) => ({
     problem: `/bootstrap-claim response $.${config}.session_allow_rules: the receiver refuses this key (additionalProperties: false)`,
     why: "set on the running config alone, for a worker that announces session_allow_rules",
     proof: "packages/platform/src/workers/worker-gateway-remember.test.ts",

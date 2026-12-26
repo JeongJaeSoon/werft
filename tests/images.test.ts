@@ -1110,15 +1110,20 @@ describe("compose and workflow agree with the Dockerfiles", () => {
     );
   });
 
-  test("migrate carries the Slack waits and the package age; the roles keep their lines for a rollback", () => {
+  test("the Slack waits, the package age and the trace sizes reach migrate alone, to be carried in or named as ignored", () => {
     const services = layeredServices<ComposeService>(LOCAL_LAYERS);
-    for (const [role, key, old] of [
-      ["slack", "SLACK_ROLE_INPUT_HOLD_SEC", "3600"],
-      ["slack", "SLACK_ROLE_TASK_REPLY_WAIT_SEC", "30"],
-      ["api", "PACKAGES_MIN_RELEASE_AGE_DAYS", "7"],
+    for (const [role, key] of [
+      ["slack", "SLACK_ROLE_INPUT_HOLD_SEC"],
+      ["slack", "SLACK_ROLE_TASK_REPLY_WAIT_SEC"],
+      ["api", "PACKAGES_MIN_RELEASE_AGE_DAYS"],
+      ["api", "TRACE_CONTENT_MODE"],
+      ["api", "TRACE_CONTENT_MAX_BYTES"],
+      ["api", "TRACE_INGEST_MAX_REQUEST_BYTES"],
+      ["api", "TRACE_INGEST_MAX_BYTES_PER_MIN"],
+      ["api", "TRACE_MAX_BYTES_PER_TRACE"],
     ] as const) {
       expect(services.migrate?.environment?.[key]).toBe(`\${${key}:-}`);
-      expect(services[role]?.environment?.[key]).toBe(`\${${key}:-${old}}`);
+      expect(services[role]?.environment).not.toHaveProperty(key);
     }
   });
 
@@ -1181,8 +1186,9 @@ describe("compose and workflow agree with the Dockerfiles", () => {
       ComposeService & {
         logging?: { driver?: string; options?: Record<string, string> };
       }
-    >([CORE]);
-    expect(Object.keys(services).length).toBeGreaterThan(8);
+    >([CORE, DATADOG_OVERLAY]);
+    expect(services["datadog-agent"]).toBeDefined();
+    expect(Object.keys(services).length).toBeGreaterThan(9);
     for (const [name, service] of Object.entries(services)) {
       expect({ name, logging: service.logging }).toEqual({
         name,

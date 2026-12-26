@@ -46,7 +46,7 @@ function wired(
         agentId !== AGENT
           ? null
           : ({
-              active_release:
+              active_settings:
                 options.pin === undefined
                   ? null
                   : { policy_pins: { github: options.pin } },

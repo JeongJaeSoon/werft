@@ -422,8 +422,6 @@ import {
   putSlackConfigTokenResponseSchema,
   putSlackSecretRequestSchema,
   putSlackSecretResponseSchema,
-  putTeamBudgetLimitRequestSchema,
-  putTeamBudgetLimitResponseSchema,
   putWorkspaceMcpAcceptedAuthKindsRequestSchema,
   putWorkspaceMcpAcceptedAuthKindsResponseSchema,
   putWorkspaceMcpBearerTokenRequestSchema,
@@ -584,7 +582,6 @@ import {
   submitPullRequestReviewRequestSchema,
   submitPullRequestReviewResponseSchema,
   taskProposalParamsSchema,
-  teamBudgetLimitResponseSchema,
   teamChangeResponseSchema,
   teamDetailSchema,
   teamIdParamsSchema,
@@ -857,7 +854,7 @@ const requestComponents = {
   SlackInteractionForm: slackInteractionFormSchema,
   CreateAgentRequest: createAgentRequestSchema,
   UpdateAgentRequest: updateAgentRequestSchema,
-  CreateAgentReleaseRequest: createAgentReleaseRequestSchema,
+  SaveAgentSettingsRequest: createAgentReleaseRequestSchema,
   ActivateAgentRequest: activateAgentRequestSchema,
   CreateApiKeyRequest: createApiKeyRequestSchema,
   CreateTeamRequest: createTeamRequestSchema,
@@ -874,7 +871,6 @@ const requestComponents = {
   SetTeamManagingChannelRequest: setTeamManagingChannelRequestSchema,
   AddTeamMemberRequest: addTeamMemberRequestSchema,
   SetTeamMemberRoleRequest: setTeamMemberRoleRequestSchema,
-  PutTeamBudgetLimitRequest: putTeamBudgetLimitRequestSchema,
   AddAgentAdminRequest: addAgentAdminRequestSchema,
   SetAgentManagingTeamRequest: setAgentManagingTeamRequestSchema,
   ReviewManagingTeamChangeRequest: reviewManagingTeamChangeRequestSchema,
@@ -1143,7 +1139,7 @@ const responseComponents = {
   AgentDetail: agentDetailSchema,
   SaveAgentResponse: saveAgentResponseSchema,
   DeleteAgentResponse: deleteAgentResponseSchema,
-  CreateAgentReleaseResponse: createAgentReleaseResponseSchema,
+  SaveAgentSettingsResponse: createAgentReleaseResponseSchema,
   ActivateAgentResponse: activateAgentResponseSchema,
   RequestBodyInvalidDetails: requestBodyInvalidDetailsSchema,
   CreateApiKeyResponse: createApiKeyResponseSchema,
@@ -1158,8 +1154,6 @@ const responseComponents = {
   GetTeamResponse: getTeamResponseSchema,
   TeamChangeResponse: teamChangeResponseSchema,
   DeleteTeamResponse: deleteTeamResponseSchema,
-  TeamBudgetLimitResponse: teamBudgetLimitResponseSchema,
-  PutTeamBudgetLimitResponse: putTeamBudgetLimitResponseSchema,
   AgentUsage: agentUsageSchema,
   PutAgentUsageResponse: putAgentUsageResponseSchema,
   AgentCallerLimits: agentCallerLimitsSchema,
@@ -2493,7 +2487,7 @@ const EXAMPLE_AGENT = {
   managing_team_id: EXAMPLE_TEAM_ID,
   managing_team_name: "Finance",
   status: "active",
-  active_release_id: null,
+  active_settings_id: null,
   activation_revision: -1,
   auto_model_migration: false,
   packages_enabled: false,
@@ -2514,10 +2508,10 @@ const EXAMPLE_SESSION_SUMMARY = {
   agent: {
     id: "8f6c1d2e-4b3a-4c5d-9e8f-7a6b5c4d3e2f",
     name: "Checkout fixer",
-    release_version_no: 3,
-    release_label: "2026-10-11_17:00:00",
-    release_is_active: true,
-    release_unapplied_reason: null,
+    settings_version_no: 3,
+    settings_label: "2026-10-11_17:00:00",
+    settings_is_active: true,
+    settings_unapplied_reason: null,
     archived: false,
   },
   preview: false,
@@ -5834,7 +5828,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Sessions",
     summary: "Durably accept a session and its first input",
     description:
-      "Creates a session of an agent (`agent_id`) and queues `message` as turn `1`; the session starts on the agent's settings as they are now, the last saved. `agent_release_id`, the agent named by the id of any of its settings, is still accepted but will go away, and a session created with it answers with a `Deprecation: true` header; send one of the two, not both (400). A preview needs `agent_release_id`. A private agent (`GET /v1/agents/{id}/usage`) is used only by the members of its teams, the workspace's admins, its admins and the members of its managing team; for anyone else its settings answer 404, the very answer of settings that do not exist, before the integrity and state refusals below and whatever else the caller lacks (a key without the scope, or bound to another agent, or a Slack channel past its ceiling, included). Whoever may use the agent starts it, inside it or not, and a personal key as its creator. The session runs the spec of the agent's active settings (their connection, runtime and the card's model), whichever of its settings ids is sent as `agent_release_id` (a preview alone runs the settings named). The session's detail shows those settings in `agent` (`release_label`, `release_version_no`, `release_is_active`), and `GET /v1/admin/sessions` in `agent_release_id`. `repository_id` is optional; a repository named here is checked against the agent's GitHub settings list where those apply and against the workspace ceiling, else 403 GITHUB_REFUSED. A session created without one starts in an empty workspace, has no default push target (`POST /v1/sessions/{id}/push-requests` must name an attached repository, else it answers 409 PUSH_SOURCE_MISSING) and its detail's `repository_id` is null. The 201 means the input is stored, not that it ran: follow the turn with `GET /v1/sessions/{id}/turns/{turn_id}` or the event stream. `model` picks one of the models the settings' connection offers; omitted, the model of the settings' card runs. The session's detail reports it as `model`. A session waits in `queued` while no execution slot is free; it is never refused for that. A key bound to the agent may create it (it reads the agent's `id` from `GET /v1/usable-agents`). Omitted, an agent with GitHub settings starts without a repository and attaches what it needs, and an agent with none uses the settings' `repository_id`. Settings whose connection is disabled or gone, or whose model left the connection's list, answer 409 RELEASE_SPEC_UNAVAILABLE; so do stored settings this build cannot read (ones a newer build stored) when they are the settings the session would run, with `details.reason_code` `release_unreadable` and its `release_id`. An agent that is paused or archived answers 409 AGENT_NOT_RUNNABLE with `details.reason_code` `agent_inactive`, and an agent with no active settings, sent settings no activation ever approved, answers it with `release_unapproved`; sent as `agent_id`, such an agent answers 404. An active agent no one administers (`ownerless`) is not refused for that. Older settings of the agent start the session on the active settings, and a retry of a session made earlier gets its first answer. The caller limits of the agent (`GET /v1/agents/{id}/caller-limits`) that reach the caller are merged (the workspace's, those of the teams the caller is in, and the Slack channel's) and fixed on the session as `caller_limit`; the first turn runs under the creator's limit, so a start is checked the way an input is: a repository outside the merged `repositories`, an MCP server outside `mcp_servers`, or a tool the settings load that `tools_deny` names answers 403 `FORBIDDEN` with `details` `{reason_code: caller_limited, dimension: repository | mcp_server | tool}` and no session. The write merges the limits again under lock, and its result wins over a rule changed since. The receipt settles with turn `1`: `succeeded` when it completes, parks to wait for a person's answers (`interrupted` with reason `input_wait_parked`; the turn that carries on is a turn of its own), gives its slot up (`interrupted` with reason `slot_yielded`; the turn that carries on is a turn of its own) goes on in a new turn after a long run (`interrupted` with reason `ran_long`; the turn that carries on is a turn of its own) or goes on in another worker because its own was told to stop (`interrupted` with reason `worker_drained`; the turn that carries on is a turn of its own. When the third turn in a row carried on this way is stopped again with no tool finished, no turn carries it on: the session waits for a person, its stream says `turn_drain_held`, and the receipt stays `succeeded`), `failed` when it fails, is otherwise interrupted, or is cancelled, `unknown` when its outcome is unknown. `succeeded` says the input was taken, not that the work is done: read the end from the session's state or its events (a stop that waits for a person is the `turn_drain_held` event).",
+      "Creates a session of an agent (`agent_id`) and queues `message` as turn `1`; the session starts on the agent's settings as they are now, the last saved. `agent_release_id` is no longer taken (400, naming `agent_id`). A preview sends `settings_id`, the saved settings it tries, instead of `agent_id`. A private agent (`GET /v1/agents/{id}/usage`) is used only by the members of its teams, the workspace's admins, its admins and the members of its managing team; for anyone else its settings answer 404, the very answer of settings that do not exist, before the integrity and state refusals below and whatever else the caller lacks (a key without the scope, or bound to another agent, or a Slack channel past its ceiling, included). Whoever may use the agent starts it, inside it or not, and a personal key as its creator. The session runs the spec of the agent's active settings (their connection, runtime and the card's model); a preview alone runs the settings it names. The session's detail shows those settings in `agent` (`settings_label`, `settings_version_no`, `settings_is_active`), and `GET /v1/admin/sessions` in `agent_settings_id`. `repository_id` is optional; a repository named here is checked against the agent's GitHub settings list where those apply and against the workspace ceiling, else 403 GITHUB_REFUSED. A session created without one starts in an empty workspace, has no default push target (`POST /v1/sessions/{id}/push-requests` must name an attached repository, else it answers 409 PUSH_SOURCE_MISSING) and its detail's `repository_id` is null. The 201 means the input is stored, not that it ran: follow the turn with `GET /v1/sessions/{id}/turns/{turn_id}` or the event stream. `model` picks one of the models the settings' connection offers; omitted, the model of the settings' card runs. The session's detail reports it as `model`. A session waits in `queued` while no execution slot is free; it is never refused for that. A key bound to the agent may create it (it reads the agent's `id` from `GET /v1/usable-agents`). Omitted, an agent with GitHub settings starts without a repository and attaches what it needs, and an agent with none uses the settings' `repository_id`. Settings whose connection is disabled or gone, or whose model left the connection's list, answer 409 RELEASE_SPEC_UNAVAILABLE; so do stored settings this build cannot read (ones a newer build stored) when they are the settings the session would run, with `details.reason_code` `release_unreadable` and its `release_id`. An agent that is paused or archived answers 409 AGENT_NOT_RUNNABLE with `details.reason_code` `agent_inactive`, and an agent with no active settings answers 404. An active agent no one administers (`ownerless`) is not refused for that. A retry of a session made earlier gets its first answer. The caller limits of the agent (`GET /v1/agents/{id}/caller-limits`) that reach the caller are merged (the workspace's, those of the teams the caller is in, and the Slack channel's) and fixed on the session as `caller_limit`; the first turn runs under the creator's limit, so a start is checked the way an input is: a repository outside the merged `repositories`, an MCP server outside `mcp_servers`, or a tool the settings load that `tools_deny` names answers 403 `FORBIDDEN` with `details` `{reason_code: caller_limited, dimension: repository | mcp_server | tool}` and no session. The write merges the limits again under lock, and its result wins over a rule changed since. The receipt settles with turn `1`: `succeeded` when it completes, parks to wait for a person's answers (`interrupted` with reason `input_wait_parked`; the turn that carries on is a turn of its own), gives its slot up (`interrupted` with reason `slot_yielded`; the turn that carries on is a turn of its own) goes on in a new turn after a long run (`interrupted` with reason `ran_long`; the turn that carries on is a turn of its own) or goes on in another worker because its own was told to stop (`interrupted` with reason `worker_drained`; the turn that carries on is a turn of its own. When the third turn in a row carried on this way is stopped again with no tool finished, no turn carries it on: the session waits for a person, its stream says `turn_drain_held`, and the receipt stays `succeeded`), `failed` when it fails, is otherwise interrupted, or is cancelled, `unknown` when its outcome is unknown. `succeeded` says the input was taken, not that the work is done: read the end from the session's state or its events (a stop that waits for a person is the `turn_drain_held` event).",
     scope: "write",
     body: "CreateSessionRequest",
     requestExample: {
@@ -5868,7 +5862,7 @@ export const API_ROUTE_DECLARATIONS = [
     },
     errorNotes: {
       BAD_REQUEST:
-        "A body its schema refuses, `agent_release_id` missing included, names each field at fault in `details.issues` (`RequestBodyInvalidDetails`).",
+        "A body its schema refuses, `agent_id` missing included, names each field at fault in `details.issues` (`RequestBodyInvalidDetails`).",
       GITHUB_REFUSED:
         "`repository_not_allowed`: the agent's GitHub settings cannot be read, they do not list `repository_id`, the workspace ceiling does not allow the session's repository (one named, or the agent settings' one when the agent has no GitHub settings), or one of `attached_repository_ids` is the session's own repository, not listed there, or outside the workspace ceiling, or the list was sent for an agent with no GitHub settings. No receipt is written: `details.receipt_id` is null.",
       UNSUPPORTED_CAPABILITY:
@@ -7149,7 +7143,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Push requests",
     summary: "List the session's push requests",
     description:
-      "Every push request of the session, newest first, with its state and who requested and resolved it. An `agent_id` or `agent_release_id` of an agent the caller is not told of is null.",
+      "Every push request of the session, newest first, with its state and who requested and resolved it. An `agent_id` or `agent_settings_id` of an agent the caller is not told of is null.",
     scope: "read",
     success: {
       status: 200,
@@ -7580,7 +7574,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Sessions",
     summary: "What the workspace's achievement rules counted in the session",
     description:
-      "The session's achievements in force, oldest first, and its latest judgment. Only the platform's judge writes achievements: when the session's evidence appears or changes (a pull request opened, merged or closed, a review submitted, a checkpoint whose `out/` files differ from its parent's) a judgment is queued in the same transaction, one queued per session, while the installation has a decision model (an enabled `openai_decisions` connection); without one nothing is queued, and a judgment already queued ends `skipped` with `judge_unavailable` and counts nothing, `always` rules included. The judge takes a queued judgment once two minutes have passed since the last such change. It pairs each rule in use with the session's evidence of its type's `evidence_kind`. An `always` rule counts every pair at no cost; one rule family counts a piece of evidence of a session once (`evidence_id`: the outcome id, the `out/` path, or null for the conversation). `title` and `link` are the pull request or review as `owner/repo#number` and its URL, the file's path and the session's console path, or the session's title and console path. `payload` is set only for the built-in types (`pull_request`, `code_review`, `document`). `review_state` is `auto` for pull request and review evidence, counted at once, and `needs_review` for `out/` files and the conversation, counted once a person confirms them; `confirmed` and `rejected` are a person's decision (`POST /v1/achievements/{id}/review`), which a later judgment never changes. `agent_id` and `agent_release_id` are null for an agent the caller is not told of. `rule_title`, `rule_version` and `type_key` name the rule version that counted it and its type. `threshold` is the workspace threshold its judgment held a `luna` rule's `probability` against, kept with that judgment; null when that judgment asked the judge nothing. `rejudged_after_merge` is true for pull request evidence counted by a judgment made after the pull request merged, in a session with a judgment made before the merge.\n\n`judgment_count` is the session's finished judgments and `judge_cost_usd` what their judge calls cost, apart from the session's own cost; it is absent, with `judge_estimated_call_count`, for a reader who is not told the session's `cost_usd`. `judge_estimated_call_count` counts those calls whose usage never came back, counted from an estimate (the request's bytes over four as input tokens, no output tokens); it is absent from a server older than the field.\n\n`judgment` is null before the session's first. Its `trigger` is `evidence`, `turns` (every `every_n_turns` turns, with a rule of `conversation` evidence in use), `idle` (the session's run ended idle, paused or closed, with `on_idle` on) or `manual`; `evidence_change` is `pr_merged` for an `evidence` judgment when one of the session's pull requests merged after the judgment before it was made and by the time this one was, and null otherwise. Its `status` is `queued`, `running`, `succeeded` (with `error_code: judge_refused` when the judge refused a pair, which then is no achievement and is not asked again), `failed`, `deferred` (the workspace's judgment calls spent `daily_budget_usd` for the UTC day; taken again after the next UTC midnight, or two minutes after a new trigger, when `always` rules count the new evidence and `luna` pairs wait again) or `skipped` (`error_code: judge_unavailable`: a `luna` rule had evidence and the workspace's connection does not reach a judge; `session_limit`: the session's other judgments that called the judge reached `max_per_session`). A try that fails is queued again 1, 5 and 30 minutes later, then ends `failed`, with the `error_code` of its last failure: `judge_timeout` (no answer within 10 seconds), `judge_http_error` (an error status, or the judge was not reached), `judge_bad_response` (an answer of another shape); `error_code: outputs_unavailable` says the checkpoint's `out/` list could not be read, and the achievements that need no `out/` list are written all the same. Reading changes nothing.",
+      "The session's achievements in force, oldest first, and its latest judgment. Only the platform's judge writes achievements: when the session's evidence appears or changes (a pull request opened, merged or closed, a review submitted, a checkpoint whose `out/` files differ from its parent's) a judgment is queued in the same transaction, one queued per session, while the installation has a decision model (an enabled `openai_decisions` connection); without one nothing is queued, and a judgment already queued ends `skipped` with `judge_unavailable` and counts nothing, `always` rules included. The judge takes a queued judgment once two minutes have passed since the last such change. It pairs each rule in use with the session's evidence of its type's `evidence_kind`. An `always` rule counts every pair at no cost; one rule family counts a piece of evidence of a session once (`evidence_id`: the outcome id, the `out/` path, or null for the conversation). `title` and `link` are the pull request or review as `owner/repo#number` and its URL, the file's path and the session's console path, or the session's title and console path. `payload` is set only for the built-in types (`pull_request`, `code_review`, `document`). `review_state` is `auto` for pull request and review evidence, counted at once, and `needs_review` for `out/` files and the conversation, counted once a person confirms them; `confirmed` and `rejected` are a person's decision (`POST /v1/achievements/{id}/review`), which a later judgment never changes. `agent_id` and `agent_settings_id` are null for an agent the caller is not told of. `rule_title`, `rule_version` and `type_key` name the rule version that counted it and its type. `threshold` is the workspace threshold its judgment held a `luna` rule's `probability` against, kept with that judgment; null when that judgment asked the judge nothing. `rejudged_after_merge` is true for pull request evidence counted by a judgment made after the pull request merged, in a session with a judgment made before the merge.\n\n`judgment_count` is the session's finished judgments and `judge_cost_usd` what their judge calls cost, apart from the session's own cost; it is absent, with `judge_estimated_call_count`, for a reader who is not told the session's `cost_usd`. `judge_estimated_call_count` counts those calls whose usage never came back, counted from an estimate (the request's bytes over four as input tokens, no output tokens); it is absent from a server older than the field.\n\n`judgment` is null before the session's first. Its `trigger` is `evidence`, `turns` (every `every_n_turns` turns, with a rule of `conversation` evidence in use), `idle` (the session's run ended idle, paused or closed, with `on_idle` on) or `manual`; `evidence_change` is `pr_merged` for an `evidence` judgment when one of the session's pull requests merged after the judgment before it was made and by the time this one was, and null otherwise. Its `status` is `queued`, `running`, `succeeded` (with `error_code: judge_refused` when the judge refused a pair, which then is no achievement and is not asked again), `failed`, `deferred` (the workspace's judgment calls spent `daily_budget_usd` for the UTC day; taken again after the next UTC midnight, or two minutes after a new trigger, when `always` rules count the new evidence and `luna` pairs wait again) or `skipped` (`error_code: judge_unavailable`: a `luna` rule had evidence and the workspace's connection does not reach a judge; `session_limit`: the session's other judgments that called the judge reached `max_per_session`). A try that fails is queued again 1, 5 and 30 minutes later, then ends `failed`, with the `error_code` of its last failure: `judge_timeout` (no answer within 10 seconds), `judge_http_error` (an error status, or the judge was not reached), `judge_bad_response` (an answer of another shape); `error_code: outputs_unavailable` says the checkpoint's `out/` list could not be read, and the achievements that need no `out/` list are written all the same. Reading changes nothing.",
     scope: "read",
     auth: "session",
     success: {
@@ -7593,7 +7587,7 @@ export const API_ROUTE_DECLARATIONS = [
             id: "0b1c2d3e-4f5a-4b6c-8d7e-9f0a1b2c3d4e",
             session_id: EXAMPLE_SESSION_ID,
             agent_id: null,
-            agent_release_id: null,
+            agent_settings_id: null,
             rule_id: "7d3a4e5f-6b7c-4d8e-8f9a-1b2c3d4e5f60",
             rule_family_id: "8e4b5f6a-7c8d-4e9f-9a0b-2c3d4e5f6a71",
             type_id: "9f5c6a7b-8d9e-4f0a-8b1c-3d4e5f6a7b82",
@@ -7682,7 +7676,7 @@ export const API_ROUTE_DECLARATIONS = [
           id: "0b1c2d3e-4f5a-4b6c-8d7e-9f0a1b2c3d4e",
           session_id: EXAMPLE_SESSION_ID,
           agent_id: null,
-          agent_release_id: null,
+          agent_settings_id: null,
           rule_id: "7d3a4e5f-6b7c-4d8e-8f9a-1b2c3d4e5f60",
           rule_family_id: "8e4b5f6a-7c8d-4e9f-9a0b-2c3d4e5f6a71",
           type_id: "9f5c6a7b-8d9e-4f0a-8b1c-3d4e5f6a7b82",
@@ -8602,7 +8596,7 @@ export const API_ROUTE_DECLARATIONS = [
     summary:
       "How many agents the workspace has, by state, and how many the caller administers",
     description:
-      "`all` is how many agents GET /v1/agents lists read to the last page; `administered` is how many of them the caller administers now, directly or through a team they are a live member of; `active` is how many are `active` with an `active_release_id`, and `draft` how many are not `archived` and have none yet; `ownerless` how many no one live administers now, the rows `ownerless=true` lists; `awaiting_budget` how many have a monthly budget of 0, the rows `awaiting_budget=true` lists; `slack_installed` how many, archived ones aside, have their Slack app installed now, a hand-made app included. Answered for the same callers as the list, over the same agents: every member counts what the list shows them, so a private agent the caller may not use is in no count. API keys are refused. It changes nothing.",
+      "`all` is how many agents GET /v1/agents lists read to the last page; `administered` is how many of them the caller administers now, directly or through a team they are a live member of; `active` is how many are `active` with an `active_settings_id`, and `draft` how many are not `archived` and have none yet; `ownerless` how many no one live administers now, the rows `ownerless=true` lists; `awaiting_budget` how many have a monthly budget of 0, the rows `awaiting_budget=true` lists; `slack_installed` how many, archived ones aside, have their Slack app installed now, a hand-made app included. Answered for the same callers as the list, over the same agents: every member counts what the list shows them, so a private agent the caller may not use is in no count. API keys are refused. It changes nothing.",
     auth: "session",
     success: {
       status: 200,
@@ -8630,7 +8624,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Create an agent and its first card version",
     description:
-      "Without `connection_id` no settings are made or activated. With it the save makes the first settings on that connection and activates them, as `PATCH /v1/agents/{id}` does; the card's `model` must be one the connection offers (`GET /v1/connections`). The agent and its card are kept when the settings are refused: `release.status` is then `failed` with the reason, and the agent's `draft` holds the request until a new save. The creator administers the agent. `monthly_budget_usd` sets its monthly budget with it: only a workspace admin may send it, and from anyone else the request is 403 and no agent is made. Left out, the budget is 0 and the agent runs for no one until an admin sets one (`PUT /v1/agents/{id}/budget-limit`). `managing_team_id` is required (400 BAD_REQUEST with a `details.issues` entry at `managing_team_id` when absent): an admin names any live team (404 when there is none by that id), anyone else only a team they are in (403 FORBIDDEN, `details.reason_code` `team_not_allowed`). A slug already used in the workspace answers 409 ALREADY_EXISTS. A team with no active member answers 409 LAST_AGENT_ADMIN (`details.agent_ids` empty): its members would be the agent's admins, and there would be none. API keys are refused. The body is at most 320 KiB for a console session of a workspace admin, so `card.agents_md` can reach its 256 KiB, and the usual 64 KiB for a member's console session (413 beyond it). An API key gets 403 `web_session_required` whatever the size.",
+      "Without `connection_id` no settings are made or activated. With it the save makes the first settings on that connection and activates them, as `PATCH /v1/agents/{id}` does; the card's `model` must be one the connection offers (`GET /v1/connections`). The agent and its card are kept when the settings are refused: `settings_save.status` is then `failed` with the reason, and the agent's `draft` holds the request until a new save. The creator administers the agent. `monthly_budget_usd` sets its monthly budget with it: only a workspace admin may send it, and from anyone else the request is 403 and no agent is made. Left out, the budget is 0 and the agent runs for no one until an admin sets one (`PUT /v1/agents/{id}/budget-limit`). `managing_team_id` is required (400 BAD_REQUEST with a `details.issues` entry at `managing_team_id` when absent): an admin names any live team (404 when there is none by that id), anyone else only a team they are in (403 FORBIDDEN, `details.reason_code` `team_not_allowed`). A slug already used in the workspace answers 409 ALREADY_EXISTS. A team with no active member answers 409 LAST_AGENT_ADMIN (`details.agent_ids` empty): its members would be the agent's admins, and there would be none. API keys are refused. The body is at most 320 KiB for a console session of a workspace admin, so `card.agents_md` can reach its 256 KiB, and the usual 64 KiB for a member's console session (413 beyond it). An API key gets 403 `web_session_required` whatever the size.",
     auth: "session",
     body: "CreateAgentRequest",
     success: { status: 201, schema: "SaveAgentResponse" },
@@ -8645,7 +8639,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "An agent with its versions, settings history and active settings",
     description:
-      "The agent's settings: its card versions, settings history and active settings. Read by the workspace's admins and by those inside the agent: its admins and the live members of its managing team. A member outside it gets 404, the answer of an id of no agent in the workspace: the agent is hidden from them. A private agent the caller may not use is 404 too, with the body of an id of no agent, whatever the caller's other rights outside it. Stored settings this build cannot read (ones a newer build stored, which the insert-only table keeps) are left out of `releases` and named in `unreadable_releases` by their id and `reason_code` alone (`policy_pins_unreadable` or `row_unreadable`), never their values; while they are the active settings, `active_release` is null and `agent.active_release_id` still names it. `standard_runtime_available` is false where the installation prepared no gVisor runtime: a worker at the `standard` isolation level then runs in the default runtime, as one at `reduced` does. `people` names those who made `releases`. It changes nothing.",
+      "The agent's settings: its card versions, settings history and active settings. Read by the workspace's admins and by those inside the agent: its admins and the live members of its managing team. A member outside it gets 404, the answer of an id of no agent in the workspace: the agent is hidden from them. A private agent the caller may not use is 404 too, with the body of an id of no agent, whatever the caller's other rights outside it. Stored settings this build cannot read (ones a newer build stored, which the insert-only table keeps) are left out of `settings_history` and named in `unreadable_settings` by their id and `reason_code` alone (`policy_pins_unreadable` or `row_unreadable`), never their values; while they are the active settings, `active_settings` is null and `agent.active_settings_id` still names it. `standard_runtime_available` is false where the installation prepared no gVisor runtime: a worker at the `standard` isolation level then runs in the default runtime, as one at `reduced` does. `people` names those who made `settings_history`. It changes nothing.",
     auth: "session",
     success: { status: 200, schema: "AgentDetail" },
     errors: [401, 403, 404, 503],
@@ -8657,7 +8651,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Rename or describe an agent, or save its card and connection",
     description:
-      "`name` and `description` change the agent itself: no version is made, and `description: null` clears it. Neither reaches a run. A `card` becomes a new version; existing versions never change, and a card equal to one the agent already has reuses it. A card or `connection_id` changes what the agent does: unless it equals what the agent runs (`release.status: unchanged`, no new settings), the save makes new settings of it and activates them (`applied`). `connection_id` alone saves the card the agent runs now on that connection; without a card or connection the agent's current ones are used. Refused settings (`failed`, with their `reason`) keeps the card version and leaves the request as the agent's `draft`; a save a newer one replaced answers `superseded` and changes nothing. `security_level` (`reduced`, `standard` or `highest`) sets how strong a fence the agent's workers run inside: it changes the row only, makes no new settings version, leaves the settings id and `activation_revision` as they are, and applies from the next worker that starts, not to one already running. `reduced` and `standard` are accepted unless below the installation's lowest worker level, which is refused first with 400 and `details.reason_code` `isolation_level_below_lowest`; where the installation has prepared no standard runtime, workers start at `reduced` instead once launches read the level. `highest`, where the installation has prepared no runtime for it, is refused with 400 and `details.reason_code` `isolation_level_unavailable`; asking for the level the agent already has is never refused. A change writes an `update_agent` receipt with `security_level` and `security_level_before` in its result; saving the value already stored writes none. The body is at most 320 KiB for a console session of a workspace admin, so `card.agents_md` can reach its 256 KiB, and the usual 64 KiB for a member's console session (413 beyond it). An API key gets 403 `web_session_required` whatever the size. `docker_policy` (`repository` or `blocked`) says whether the agent's workers may be given Docker: `repository`, the default, leaves it to the attached repository's file, and `blocked` is the admin's refusal, which always wins; no value turns Docker on by itself. Nothing reads the value yet when a worker starts, so for now it changes no behavior. It changes the row only, makes no new settings version, and a change writes an `update_agent` receipt with `docker_policy` and `docker_policy_before` in its result; saving the value already stored writes none. Admins and the agent's admins; API keys are refused.",
+      "`name` and `description` change the agent itself: no version is made, and `description: null` clears it. Neither reaches a run. A `card` becomes a new version; existing versions never change, and a card equal to one the agent already has reuses it. A card or `connection_id` changes what the agent does: unless it equals what the agent runs (`settings_save.status: unchanged`, no new settings), the save makes new settings of it and activates them (`applied`). `connection_id` alone saves the card the agent runs now on that connection; without a card or connection the agent's current ones are used. Refused settings (`failed`, with their `reason`) keeps the card version and leaves the request as the agent's `draft`; a save a newer one replaced answers `superseded` and changes nothing. `security_level` (`reduced`, `standard` or `highest`) sets how strong a fence the agent's workers run inside: it changes the row only, makes no new settings version, leaves the settings id and `activation_revision` as they are, and applies from the next worker that starts, not to one already running. `reduced` and `standard` are accepted unless below the installation's lowest worker level, which is refused first with 400 and `details.reason_code` `isolation_level_below_lowest`; where the installation has prepared no standard runtime, workers start at `reduced` instead once launches read the level. `highest`, where the installation has prepared no runtime for it, is refused with 400 and `details.reason_code` `isolation_level_unavailable`; asking for the level the agent already has is never refused. A change writes an `update_agent` receipt with `security_level` and `security_level_before` in its result; saving the value already stored writes none. The body is at most 320 KiB for a console session of a workspace admin, so `card.agents_md` can reach its 256 KiB, and the usual 64 KiB for a member's console session (413 beyond it). An API key gets 403 `web_session_required` whatever the size. `docker_policy` (`repository` or `blocked`) says whether the agent's workers may be given Docker: `repository`, the default, leaves it to the attached repository's file, and `blocked` is the admin's refusal, which always wins; no value turns Docker on by itself. Nothing reads the value yet when a worker starts, so for now it changes no behavior. It changes the row only, makes no new settings version, and a change writes an `update_agent` receipt with `docker_policy` and `docker_policy_before` in its result; saving the value already stored writes none. Admins and the agent's admins; API keys are refused.",
     auth: "session",
     body: "UpdateAgentRequest",
     success: { status: 200, schema: "SaveAgentResponse" },
@@ -8685,15 +8679,15 @@ export const API_ROUTE_DECLARATIONS = [
   },
   {
     method: "post",
-    path: "/v1/agents/{id}/releases",
-    operationId: "createAgentRelease",
+    path: "/v1/agents/{id}/settings",
+    operationId: "saveAgentSettings",
     tag: "Agents",
     summary: "Save a version's settings on a provider connection",
     description:
       "The settings id is a hash of the card, the connection and the resolved runtime settings; saving the same content again returns the stored settings with `created: false`. A model the connection does not offer, or a connection that is not enabled, answers 422. `repository_id` names the catalog repository the settings pin, optional: 422 when the catalog has no such repository. Slack sessions and API sessions that send no `repository_id` start on it only while the agent has no GitHub settings; an agent with settings starts them without a repository. A request carrying `github` for an agent that already has GitHub settings answers 409 ALREADY_EXISTS with `reason_code: github_settings_exist`: those are saved with `PUT /v1/agents/{id}/github/settings`. A request without `github` for an agent without GitHub settings carries the active settings' pin; while the active settings are ones this build cannot read, it answers 409 RELEASE_SPEC_UNAVAILABLE with `details.reason_code` `release_unreadable` and the active `release_id`. This call approves and activates nothing.",
     auth: "session",
-    body: "CreateAgentReleaseRequest",
-    success: { status: 200, schema: "CreateAgentReleaseResponse" },
+    body: "SaveAgentSettingsRequest",
+    success: { status: 200, schema: "SaveAgentSettingsResponse" },
     errors: [400, 401, 403, 404, 409, 413, 422, 503],
     errorCodes: { 409: ["ALREADY_EXISTS", "RELEASE_SPEC_UNAVAILABLE"] },
     idempotent: false,
@@ -11450,7 +11444,7 @@ export const API_ROUTE_DECLARATIONS = [
     summary:
       "Turn search of public Slack channels off or on for one agent (admin)",
     description:
-      "Saves on the agent whether it is kept from searching public Slack channels while its workspace lets it; it makes no release and applies from the next search. While off, the agent reads only the channels it is in. Turned back on, the agent follows its workspace again; while the workspace has it off, turning one agent on is 400 `workspace_channel_search_off`. A change writes a `set_agent_channel_search` receipt with `channel_search_off_before` and `channel_search_off_after`; saving the value already stored writes none. Admins of the workspace, signed in; the agent's admins, members and API keys are 403, refused before the body is read.",
+      "Saves on the agent whether it is kept from searching public Slack channels while its workspace lets it; it saves no new settings and applies from the next search. While off, the agent reads only the channels it is in. Turned back on, the agent follows its workspace again; while the workspace has it off, turning one agent on is 400 `workspace_channel_search_off`. A change writes a `set_agent_channel_search` receipt with `channel_search_off_before` and `channel_search_off_after`; saving the value already stored writes none. Admins of the workspace, signed in; the agent's admins, members and API keys are 403, refused before the body is read.",
     auth: "session",
     body: "AgentChannelSearchRequest",
     requestExample: { channel_search_off: true },
@@ -12431,7 +12425,7 @@ export const API_ROUTE_DECLARATIONS = [
       description: "The switch, the pinned settings and the options.",
       example: {
         enabled: true,
-        active_release_id: "rel_example",
+        active_settings_id: "rel_example",
         settings_revision: 3,
         start_repository_id: null,
         push_attached: "allow",
@@ -12852,7 +12846,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "The agent's Slack app, if the platform made one",
     description:
-      "The agent's live Slack app (`creating`, `created` or `deleting`), or null when it has none. Secrets appear only as whether each is stored; `secrets.slack_bot_token.configured` says whether Slack handed over a bot token; an install refused after the code exchange keeps it, so the agent's `slack_bot` identity is what says the app is installed. The install link comes from `POST /v1/agents/{id}/slack/install/start`. `warnings` says why every Slack mention and DM would be refused with a notice in the thread: `no_active_release` before an activation, `release_unavailable` (with the `release_id`) while the active settings' connection is disabled or gone, or its model left the connection's list, and `repository_required` (with the `release_id`) while a session cannot start: the settings name a repository the catalog or the workspace's repository ceiling does not allow, or the agent's GitHub settings cannot be read. Connecting is not blocked. `config_token_issuer_changed` (with the app's maker as `previous_user_id` and the token's issuer as `user_id`) says the App Configuration Token now belongs to another Slack user than the one who made this app, who may not be able to manage it or install it. `config_token` is the workspace's App Configuration Token state (`unset`, `active`, `needs_reentry`), readable here by the agent's admins too: only `active` can create the app, and only an admin can set it. `events.last_received_at` is when a request signed by the app last reached the events route (kept to within a minute), absent before any; `events.state` stays `verified` when Slack stops sending, so an old `last_received_at` on an app that should be busy says events are being lost before they arrive. `manifest_sync` is the last check of the app's manifest against this server's build, null before any: each start of the API reads every agent app's manifest from Slack (`apps.manifest.export`) and, when only its bot events differ, sends the whole manifest again, which Slack takes without a new install; an app whose bot scopes differ is left for an admin. A recheck and an install's Finalize record their send too. `manifest_sync.error` null: nothing is left for the server to send on its own (the manifest was current or was sent, or it waits for an install: no event subscription yet, or bot scopes that changed). Otherwise the app needs an update: `config_token_inactive` (no active App Configuration Token, nothing was read or sent), `events_url_unset`, `slack_refused` or `no_answer`; the next start or a recheck tries again. `reauthorization` lists the bot scopes this build asks for that the installed app's bot token was not granted (`missing_scopes`), null when it holds them all or before the grant is known (the install records it, each start of the API reads it again from Slack with `auth.test`): Slack needs the manifest and a new install (OAuth) before they apply, which `POST /v1/agents/{id}/slack/app/approval/start` does in one step. `missing_features` names the features those scopes belong to, which stay off until then. Admins, the agent's admins and the live members of its managing team; API keys are refused.",
+      "The agent's live Slack app (`creating`, `created` or `deleting`), or null when it has none. Secrets appear only as whether each is stored; `secrets.slack_bot_token.configured` says whether Slack handed over a bot token; an install refused after the code exchange keeps it, so the agent's `slack_bot` identity is what says the app is installed. The install link comes from `POST /v1/agents/{id}/slack/install/start`. `warnings` says why every Slack mention and DM would be refused with a notice in the thread: `no_active_release` before an activation, `release_unavailable` (with the `settings_id`) while the active settings' connection is disabled or gone, or its model left the connection's list, and `repository_required` (with the `settings_id`) while a session cannot start: the settings name a repository the catalog or the workspace's repository ceiling does not allow, or the agent's GitHub settings cannot be read. Connecting is not blocked. `config_token_issuer_changed` (with the app's maker as `previous_user_id` and the token's issuer as `user_id`) says the App Configuration Token now belongs to another Slack user than the one who made this app, who may not be able to manage it or install it. `config_token` is the workspace's App Configuration Token state (`unset`, `active`, `needs_reentry`), readable here by the agent's admins too: only `active` can create the app, and only an admin can set it. `events.last_received_at` is when a request signed by the app last reached the events route (kept to within a minute), absent before any; `events.state` stays `verified` when Slack stops sending, so an old `last_received_at` on an app that should be busy says events are being lost before they arrive. `manifest_sync` is the last check of the app's manifest against this server's build, null before any: each start of the API reads every agent app's manifest from Slack (`apps.manifest.export`) and, when only its bot events differ, sends the whole manifest again, which Slack takes without a new install; an app whose bot scopes differ is left for an admin. A recheck and an install's Finalize record their send too. `manifest_sync.error` null: nothing is left for the server to send on its own (the manifest was current or was sent, or it waits for an install: no event subscription yet, or bot scopes that changed). Otherwise the app needs an update: `config_token_inactive` (no active App Configuration Token, nothing was read or sent), `events_url_unset`, `slack_refused` or `no_answer`; the next start or a recheck tries again. `reauthorization` lists the bot scopes this build asks for that the installed app's bot token was not granted (`missing_scopes`), null when it holds them all or before the grant is known (the install records it, each start of the API reads it again from Slack with `auth.test`): Slack needs the manifest and a new install (OAuth) before they apply, which `POST /v1/agents/{id}/slack/app/approval/start` does in one step. `missing_features` names the features those scopes belong to, which stay off until then. Admins, the agent's admins and the live members of its managing team; API keys are refused.",
     auth: "session",
     success: {
       status: 200,
@@ -13683,63 +13677,6 @@ export const API_ROUTE_DECLARATIONS = [
   },
   {
     method: "get",
-    path: "/v1/teams/{team_id}/budget-limit",
-    operationId: "getTeamBudgetLimit",
-    tag: "Teams",
-    summary: "A team's monthly budget limit",
-    description:
-      "Admins. The team's monthly budget limit and its account this month, months cut in the installation's budget time zone (`usage.time_zone`). The limit does not open or stop the work agents do on their own (no person and no key behind it): that work follows each agent's monthly budget. A team's own members do not read it. Both parts `null` is no limit. `revision` is opaque: compare it, never read it as a number or a time. It changes on every write of the limit and is `null` while the team has no limit. `usage` is the team's account this month as the budget ledger keeps it: `spent` counts calls settled from an estimate and `reserved` what running calls hold. `agent_stopped` and `agent_stop_percent` are values of an earlier judgment and gate nothing now.",
-    auth: "session",
-    success: {
-      status: 200,
-      schema: "TeamBudgetLimitResponse",
-      description: "The team's limit and its account this month.",
-      example: {
-        team_id: EXAMPLE_TEAM_ID,
-        limit: { cost_usd: 50, tokens: null },
-        revision: "1764892800123456",
-        usage: {
-          period_start: "2026-12-01",
-          agent_stop_percent: 80,
-          estimated_call_count: 1,
-          cost_usd: { spent: 41.6, reserved: 0.5, agent_stopped: true },
-          tokens: { spent: 1250000, reserved: 8000, agent_stopped: null },
-        },
-      },
-    },
-    errors: [401, 403, 404, 503],
-  },
-  {
-    method: "put",
-    path: "/v1/teams/{team_id}/budget-limit",
-    operationId: "putTeamBudgetLimit",
-    tag: "Teams",
-    summary: "Set a team's monthly budget limit",
-    description:
-      "Admins. Replaces both parts: `cost_usd` (USD, kept to six decimals) and `tokens`, each `null` for no limit on it; both `null` takes the limit off. The limit opens or stops no agent's work: each agent is held to its own monthly budget. Writes a `set_team_budget_limit` receipt with the limit before and after unless nothing changed (`receipt_id` null). Send the `revision` you read as `expected_revision` (`null` when it was `null`): a limit changed since (another tab, another admin) is 409 REVISION_CONFLICT and nothing is written. Left out, the limit is replaced whatever it is now.",
-    auth: "session",
-    body: "PutTeamBudgetLimitRequest",
-    requestExample: {
-      cost_usd: 50,
-      tokens: null,
-      expected_revision: "1764892800123456",
-    },
-    success: {
-      status: 200,
-      schema: "PutTeamBudgetLimitResponse",
-      description: "The limit now held.",
-      example: {
-        team_id: EXAMPLE_TEAM_ID,
-        limit: { cost_usd: 50, tokens: null },
-        revision: "1764892800234567",
-        receipt_id: EXAMPLE_RECEIPT_ID,
-      },
-    },
-    errors: [400, 401, 403, 404, 409, 413, 503],
-    errorCodes: { 409: ["REVISION_CONFLICT"] },
-  },
-  {
-    method: "get",
     path: "/v1/agents/{id}/admins",
     operationId: "listAgentAdmins",
     tag: "Agents",
@@ -14136,7 +14073,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "The agents the caller could start a session with now",
     description:
-      "Every agent `POST /v1/sessions` would accept a start on for this caller at this request, oldest `created_at` first (ties by `id`), 200 per page. `next_cursor` is present only when more follow: pass it back as `cursor` for the next page; on the last page it is left out, so a reader that does not know it still gets the first page as before. The page is cut after every check below, so an agent left out never pushes a usable one off the page. A cursor that does not decode to a position in that order answers 400. The agent is `active` with an `active_release_id`, the caller may use it (open to the workspace; or a private agent whose teams the caller is in, or that the caller administers or manages, or a workspace admin), and the settings' connection is still in the catalog and their spec verified. A key bound to an agent lists that agent alone when it could start there, and a service key bound to none lists the agents open to the workspace. A private agent the caller may not use is not in the list, and nothing in the answer tells that it exists. Caller limits (`GET /v1/agents/{id}/caller-limits`) remove no agent from the list. Needs `sessions:write`. `active_release_id` is what to send as `agent_release_id`.",
+      "Every agent `POST /v1/sessions` would accept a start on for this caller at this request, oldest `created_at` first (ties by `id`), 200 per page. `next_cursor` is present only when more follow: pass it back as `cursor` for the next page; on the last page it is left out, so a reader that does not know it still gets the first page as before. The page is cut after every check below, so an agent left out never pushes a usable one off the page. A cursor that does not decode to a position in that order answers 400. The agent is `active` with an `active_settings_id`, the caller may use it (open to the workspace; or a private agent whose teams the caller is in, or that the caller administers or manages, or a workspace admin), and the settings' connection is still in the catalog and their spec verified. A key bound to an agent lists that agent alone when it could start there, and a service key bound to none lists the agents open to the workspace. A private agent the caller may not use is not in the list, and nothing in the answer tells that it exists. Caller limits (`GET /v1/agents/{id}/caller-limits`) remove no agent from the list. Needs `sessions:write`. `id` is what to send as `agent_id`.",
     scope: "write",
     query: "ListUsableAgentsQuery",
     success: {
@@ -14151,7 +14088,7 @@ export const API_ROUTE_DECLARATIONS = [
             name: "Finance analyst",
             description: "Reads the quarterly reports and flags outliers.",
             managing_team_name: "Finance",
-            active_release_id: "rel_example",
+            active_settings_id: "rel_example",
           },
         ],
       },

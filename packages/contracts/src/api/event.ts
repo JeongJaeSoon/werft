@@ -121,6 +121,11 @@ export const PLATFORM_SYSTEM_SUBTYPE_VALUES = [
   "workspace_stash_not_restored",
   // A checkpoint merged onto a branch that moved on (replacedBaseOf).
   "workspace_base_missing",
+  // The last workspace went with its worker and no checkpoint of it could be
+  // brought back: the session started on a new one.
+  "workspace_started_over",
+  // An idle worker went without what it could not save (unsavedWorkOf).
+  "unsaved_work_dropped",
   // A task its time rules set aside, open, by the rule that came due.
   "task_dormant",
   // A turn stopped before a tool to give its slot to another owner's
@@ -264,7 +269,8 @@ export const GITHUB_ACTION_FAILURE_VALUES = [
 export type GitHubActionFailure = (typeof GITHUB_ACTION_FAILURE_VALUES)[number];
 // Written once per push or pull request that did not happen, in the
 // transaction that ends it. `reason` is a public code (githubFailureWhy says
-// it in words); nothing an agent, a person or GitHub wrote goes in.
+// it in words); nothing an agent, a person or GitHub wrote goes in, but for
+// `files`: the paths whose names kept the push back.
 export const githubActionFailedEventDataSchema = z
   .object({
     type: z.literal("system"),
@@ -274,6 +280,7 @@ export const githubActionFailedEventDataSchema = z
     repository: z.string().min(1),
     branch: z.string().min(1),
     reason: z.string().min(1).nullable(),
+    files: z.array(z.string().min(1)).optional(),
   })
   .strict();
 // `parked` when a park commits, `expired` when a parked group's last

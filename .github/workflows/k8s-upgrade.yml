@@ -27,6 +27,10 @@ on:
         description: 'vX.Y.Z to upgrade from; previous: the newest release this commit comes after; none: this checkout on both sides (the rollback and list steps)'
         required: false
         default: previous
+      runtimes:
+        description: 'conversation runtimes the upgrade from a release ends on; 1 leaves a gap while the one is replaced'
+        required: false
+        default: '2'
 
 permissions:
   contents: read
@@ -125,12 +129,13 @@ jobs:
           BUN_IMAGE: ghcr.io/jeongjaesoon/werft-ci/bun@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18
           BUILDKIT_SYNTAX: ghcr.io/jeongjaesoon/werft-ci/dockerfile@sha256:a57df69d0ea827fb7266491f2813635de6f17269be881f696fbfdf2d83dda33e
           FROM_RELEASE: ${{ matrix.from != 'none' && matrix.from || '' }}
+          UPGRADE_RUNTIME_REPLICAS: ${{ inputs.runtimes || '2' }}
           UPGRADE_EVIDENCE_DIR: ${{ runner.temp }}/upgrade-evidence
         # The stand-ins come from the same mirror as the bun base.
         run: KIND_IMAGE_MIRROR="${BUN_IMAGE%/*}" deploy/kind/upgrade.sh
       # Public: the logger masks secrets, every credential in this cluster is
       # made for the run and gone with it, and its messages are the script's own.
-      - if: failure() || steps.upgrade.outputs.unanswered == 'true'
+      - if: failure() || steps.upgrade.outputs.failed_turns == 'true'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: upgrade-evidence-from-${{ matrix.from }}-${{ github.run_attempt }}

@@ -214,7 +214,7 @@ export function createMentionConversationTurns(deps: {
     }
     const agent = await deps.agents.get(request.workspaceId, request.agentId);
     if (agent === null) return { outcome: "unknown_agent" };
-    const release = agent.active_release;
+    const release = agent.active_settings;
     if (release === null) return { outcome: "no_active_release" };
     const connection = connectionOf(deps.catalog, release.connection_id);
     const model = release.runtime_config_snapshot.model;
@@ -429,7 +429,7 @@ export function createWebInputConversationTurns(deps: {
     const agent = await deps.agents.get(request.workspaceId, request.agentId);
     const rollout =
       agent === null ? null : await deps.rollouts.rolloutOf(request);
-    const release = agent?.active_release ?? null;
+    const release = agent?.active_settings ?? null;
     const connection =
       release === null
         ? undefined
@@ -613,7 +613,7 @@ export function createUnsolicitedConversationTurns(deps: {
     }
     const agent = await deps.agents.get(request.workspaceId, request.agentId);
     if (agent === null) return { outcome: "unknown_agent" };
-    const release = agent.active_release;
+    const release = agent.active_settings;
     if (release === null) return { outcome: "no_active_release" };
     const connection = connectionOf(deps.catalog, release.connection_id);
     const model = release.runtime_config_snapshot.model;

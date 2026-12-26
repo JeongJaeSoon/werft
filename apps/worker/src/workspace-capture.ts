@@ -10,11 +10,10 @@ import {
   CHECKPOINT_INSTRUCTIONS_REF,
   CHECKPOINT_SOURCE_PREFIX,
   CHECKPOINT_STASH_PREFIX,
-  CHECKPOINT_UPSTREAM_PREFIX,
   CHECKPOINT_WORKTREE_REF,
+  type CheckpointMergedCommit,
   DEFAULT_MAX_WORKSPACE_BUNDLE_BYTES,
   gitBundleOffersFrom,
-  MAX_CHECKPOINT_SOURCES,
   OutsideError,
   openWorkspaceFile,
   UNTRACKED_PART_BYTES,
@@ -29,7 +28,13 @@ import {
   required,
   unrepresentable,
 } from "./capture-checks.ts";
-import { CHECKPOINT_STASH_WRITE, readStashes } from "./checkpoint-stash.ts";
+import {
+  localSources,
+  mergedTips,
+  originUpstream,
+  type SessionHistory,
+} from "./capture-history.ts";
+import { readStashes } from "./checkpoint-stash.ts";
 import { digestFile, hashParts } from "./file-digests.ts";
 import type { GitExtras } from "./git-environment.ts";
 import { bundleHeader, lightObjects } from "./light-bundle.ts";
@@ -84,7 +89,12 @@ export type WorkspaceCapture = {
    * Set when the bundle leaves out the remote's history: what the manifest's
    * `remoteBase` names, and `carried` for the next capture's `remoteBase`.
    */
-  remoteBase?: { carried: string[]; commits: string[]; needs: string[] };
+  remoteBase?: {
+    carried: string[];
+    commits: string[];
+    needs: string[];
+    merged?: CheckpointMergedCommit[];
+  };
   /** Stash entries left behind: some held ignored files, some did not fit. */
   stashLeftOut?: { ignored: number; overLimit: number };
   /** Local branches kept so a push can name them, newest commit first. */
@@ -175,13 +185,6 @@ export const DEFAULT_WORKSPACE_CAPTURE_LIMITS: WorkspaceCaptureLimits = {
  * what a checkpoint may hold.
  */
 export const LARGE_NEW_FILE_BYTES = 8 * 1024 * 1024;
-
-/**
- * Whether a capture carries the index (`CHECKPOINT_INDEX_REF`) by default.
- * Off until the release after the one whose API and restore accept that
- * ref: an older API's finalize refuses it, and so every checkpoint.
- */
-export const CHECKPOINT_INDEX_WRITE = false;
 
 /**
  * The bundles a capture may build on: the chain of the checkpoint
@@ -373,9 +376,9 @@ type WorkspaceCaptureInput = {
    * API is rolled out before the workers that set this.
    */
   keepBranches?: boolean;
-  /** Carry the index; `CHECKPOINT_INDEX_WRITE` when not given. */
+  /** Carry the index (`CHECKPOINT_INDEX_REF`). */
   writeIndex?: boolean;
-  /** Carry the stash entries; `CHECKPOINT_STASH_WRITE` when not given. */
+  /** Carry the stash entries (`CHECKPOINT_STASH_PREFIX`). */
   writeStash?: boolean;
   /**
    * Leave out what a remote already has: `commits` are those the worker
@@ -384,7 +387,11 @@ type WorkspaceCaptureInput = {
    * opened (`light-bundle.ts`). Commits this workspace no longer holds are
    * dropped; with none left the bundle is a whole one.
    */
-  remoteBase?: { carried?: readonly string[]; commits: readonly string[] };
+  remoteBase?: {
+    carried?: readonly string[];
+    commits: readonly string[];
+    history?: SessionHistory;
+  };
   /** For tests that need procfs to be missing. */
   fdDirectory?: string;
   /**
@@ -402,7 +409,7 @@ export async function workspaceFingerprint(
   // The capture a checkpoint is taken with, where that is another.
   capture: typeof captureWorkspace = captureWorkspace,
 ): Promise<
-  | { status: "captured"; fingerprint: string }
+  | { status: "captured"; fingerprint: string; headCommit: string }
   | { status: "refused"; reason: string }
 > {
   // Never written: nothing is bundled.
@@ -411,9 +418,9 @@ export async function workspaceFingerprint(
     bundlePath: join(input.root, ".git", "werft-unwritten.bundle"),
     fingerprintOnly: true,
   });
-  return result.status === "captured"
-    ? { status: "captured", fingerprint: result.capture.fingerprint }
-    : result;
+  if (result.status !== "captured") return result;
+  const { fingerprint, headCommit } = result.capture;
+  return { status: "captured", fingerprint, headCommit };
 }
 
 export async function captureWorkspace(
@@ -608,10 +615,9 @@ async function captureWorkspaceOnce(
       run(args, { ...staging, ...env });
     // Before anything is staged into the copy, it is still the engine's index.
     // write-tree leaves intent-to-add entries out, as a restore expects.
-    const indexTree =
-      (input.writeIndex ?? CHECKPOINT_INDEX_WRITE)
-        ? (await required(stage(["write-tree"]), "write-tree")).trim()
-        : undefined;
+    const indexTree = input.writeIndex
+      ? (await required(stage(["write-tree"]), "write-tree")).trim()
+      : undefined;
     // No `.` pathspec: on an empty index (a local git whose engine wrote
     // nothing) it matches nothing, and git calls that an error.
     let added = await stage(["add", "--update"]);
@@ -726,12 +732,11 @@ async function captureWorkspaceOnce(
       }
       refs.push([CHECKPOINT_INSTRUCTIONS_REF, pin.commit]);
     }
-    const stashes =
-      (input.writeStash ?? CHECKPOINT_STASH_WRITE)
-        ? await readStashes((args, stdin) =>
-            run(args, { GIT_DIR: gitDirectory, GIT_WORK_TREE: root }, stdin),
-          )
-        : { commits: [], ignored: 0 };
+    const stashes = input.writeStash
+      ? await readStashes((args, stdin) =>
+          run(args, { GIT_DIR: gitDirectory, GIT_WORK_TREE: root }, stdin),
+        )
+      : { commits: [], ignored: 0 };
     for (const [at, commit] of stashes.commits.entries()) {
       refs.push([`${CHECKPOINT_STASH_PREFIX}${at}`, commit]);
     }
@@ -1027,6 +1032,15 @@ async function captureWorkspaceOnce(
       }
     }
     const { light, ...bundle } = built;
+    const merged =
+      light === undefined
+        ? []
+        : await mergedTips(
+            workspace,
+            headCommit,
+            remote,
+            input.remoteBase?.history ?? {},
+          );
     const fingerprint = createHash("sha256")
       .update(
         JSON.stringify([
@@ -1050,7 +1064,13 @@ async function captureWorkspaceOnce(
         ignored,
         ...(light === undefined
           ? {}
-          : { remoteBase: { ...light, commits: remote } }),
+          : {
+              remoteBase: {
+                ...light,
+                commits: remote,
+                ...(merged.length === 0 ? {} : { merged }),
+              },
+            }),
         ...(stashes.ignored + overLimit === 0
           ? {}
           : { stashLeftOut: { ignored: stashes.ignored, overLimit } }),
@@ -1349,79 +1369,6 @@ async function workspaceMarker(
   } finally {
     await rm(scratch, { force: true, recursive: true });
   }
-}
-
-async function localSources(
-  workspace: Git,
-): Promise<Array<{ commit: string; name: string }>> {
-  const listed = await workspace([
-    "for-each-ref",
-    "--sort=-committerdate",
-    "--format=%(refname)%00%(objectname)%00%(objecttype)",
-    "refs/heads/",
-  ]);
-  if (listed.code !== 0) return [];
-  const sources: Array<{ commit: string; name: string }> = [];
-  for (const line of listed.stdout.split("\n")) {
-    const [ref = "", commit = "", type = ""] = line.split("\0");
-    const name = ref.slice("refs/heads/".length);
-    if (
-      type !== "commit" ||
-      !/^[0-9a-f]{40}$/.test(commit) ||
-      name === "" ||
-      name.length > MAX_SOURCE_NAME_LENGTH
-    ) {
-      continue;
-    }
-    sources.push({ commit, name });
-    if (sources.length === MAX_CHECKPOINT_SOURCES) break;
-  }
-  return sources;
-}
-
-const MAX_SOURCE_NAME_LENGTH = 200;
-
-/**
- * The `CHECKPOINT_UPSTREAM_PREFIX` ref for what `branch` tracks, when that
- * is a branch on origin the checkout has a commit for. Only origin's: it is
- * the one remote a restore adds back. Anything else is left out rather than
- * refused, the checkout restoring without an upstream as before.
- */
-async function originUpstream(
-  workspace: Git,
-  branch: string,
-): Promise<[string, string] | undefined> {
-  // One read, so the remote, origin's branch and the ref origin's fetch
-  // refspec maps it to (not always `refs/remotes/origin/<name>`) come from
-  // the same `branch.<name>.merge` entry when the config lists several.
-  const upstream = await workspace([
-    "for-each-ref",
-    "--format=%(upstream:remotename)%00%(upstream:remoteref)%00%(upstream)",
-    `refs/heads/${branch}`,
-  ]);
-  const [remote, tracked = "", ref = ""] = upstream.stdout
-    .replace(/\n$/, "")
-    .split("\0");
-  if (
-    upstream.code !== 0 ||
-    remote !== "origin" ||
-    ref === "" ||
-    !tracked.startsWith("refs/heads/") ||
-    (await workspace(["check-ref-format", tracked])).code !== 0
-  ) {
-    return undefined;
-  }
-  const commit = await workspace([
-    "rev-parse",
-    "--verify",
-    "--quiet",
-    `${ref}^{commit}`,
-  ]);
-  if (commit.code !== 0) return undefined;
-  return [
-    `${CHECKPOINT_UPSTREAM_PREFIX}${tracked.slice("refs/".length)}`,
-    commit.stdout.trim(),
-  ];
 }
 
 /**

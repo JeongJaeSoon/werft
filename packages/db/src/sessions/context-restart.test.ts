@@ -712,7 +712,7 @@ describe("the checkpoint kept for its workspace", () => {
     const launch = await launched(session.id);
 
     await expect(launch.claim()).rejects.toThrow(
-      "does not bring a workspace back without its conversation yet",
+      "does not bring its workspace back, or start it over, without one yet",
     );
     const passed = await sessionRow(session.id);
     expect(passed).toMatchObject({

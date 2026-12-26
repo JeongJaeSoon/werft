@@ -295,7 +295,7 @@ settle_receipt() {
 step sessions
 new_session() {
   local spec="$1"
-  post /v1/sessions "$(jq -nc --arg m "GATE-SPEC ${spec}" --arg r "$KIND_RELEASE_ID" '{agent_release_id: $r, repository_id: "sample-app", message: $m}')" |
+  post /v1/sessions "$(jq -nc --arg m "GATE-SPEC ${spec}" --arg r "$KIND_AGENT_ID" '{agent_id: $r, repository_id: "sample-app", message: $m}')" |
     jq -r .session_id
 }
 s1="$(new_session '{"id":"upgrade-wait","final":"approved turn done","steps":[{"tool":"Write","input":{"file_path":".kube/up.txt","content":"upgrade\n"}}]}')"
@@ -405,23 +405,10 @@ if [ -n "$FROM_RELEASE" ]; then
     echo "$verdict" | jq -e '.verdict == "proceed" and .affected == []' >/dev/null ||
       fail "upgrade-check did not say proceed with nothing to approve"
   }
-  # console <method> <path> [body]: as the signed-in first owner.
-  console() {
-    local answered
-    answered="$(curl -sS --fail-with-body --max-time 10 -X "$1" "http://127.0.0.1:${console_port:-$API_PORT}$2" -H @"${auth}.approve" \
-      -H "Idempotency-Key: $(openssl rand -hex 16)" ${3:+-H 'Content-Type: application/json' -d "$3"})" ||
-      { echo "$1 $2: ${answered}" >&2; return 1; }
-    printf '%s\n' "$answered"
-  }
+  console() { kind_console "${console_port:-$API_PORT}" "$@"; }
   # A forward to a Pod replaced since it was opened answers nothing.
   open_api
-  agent="$(console GET /v1/agents | jq -r --arg r "$KIND_RELEASE_ID" '.. | objects | select(.active_release_id? == $r) | .id')"
-  [[ "$agent" =~ ^[0-9a-f-]{36}$ ]] || fail "the checks' agent was not found: '${agent}'"
-  console PUT "/v1/agents/${agent}/dm/settings" '{"dm_enabled":true}' >/dev/null
-  # On is reached from shadow only.
-  for mode in shadow on; do
-    console POST "/v1/agents/${agent}/slack/notice/rollout" "{\"rollout\":\"${mode}\"}" >/dev/null
-  done
+  kind_dm_agent "$API_PORT"
   runtime_pods() {
     k get pods -l app.kubernetes.io/component=conversation-runtime -o json |
       jq -r '.items[] | select(.metadata.deletionTimestamp == null) | "\(.metadata.name) \(.spec.containers[0].image)"' | sort
@@ -585,7 +572,7 @@ if [ -n "$FROM_RELEASE" ]; then
     local message
     while read -r message; do
       console GET "/v1/agents/${agent}/dm/topics/$(jq -r .topic_id <<<"$message")" |
-        jq -c --argjson m "$message" '$m + {turns: [.messages[] | select(.id == $m.id) | .turns[] | {attempt, state, decision, end_reason, started_at, ended_at}]}'
+        jq -c --argjson m "$message" '$m + {turns: [.messages[] | select(.id == $m.id) | .turns[] | {id, attempt, state, decision, end_reason, started_at, ended_at, answered: (.answer != null)}]}'
     done <"$work/dm-sent.jsonl"
   }
   for _ in $(seq 1 30); do
@@ -606,23 +593,51 @@ if [ -n "$FROM_RELEASE" ]; then
     echo "DM turns sent in the ${phase} phase: $(tally_of "$phase")"
   done
   echo "DM turns in all: $(tally_of "")"
-  # Every message that took anything but one turn, and each turn a runtime failed.
+  # Every message that took anything but one turn.
   jq -c 'select((.turns | length) != 1 or .turns[0].decision != "reply")' "$work/dm-turns.jsonl"
-  grep -h 'conversation_turn\.ended.*"failed"\|conversation_turn\.report_failed\|serve_failed\|runner_failed\|Proxy stopping cut' "$work"/pod-*.log || true
+  grep -h 'conversation_turn\.report_failed\|serve_failed\|runner_failed\|Proxy stopping cut' "$work"/pod-*.log || true
+  turn_sql() { k exec deploy/postgres -- psql -U postgres -d sessions -Atc "$1" </dev/null; }
+  # calls_of <condition>: the model calls of those turns.
+  calls_of() {
+    turn_sql "SELECT 'its model call: ' || c.state || ', started ' || coalesce(c.started_at::text, '-') || ', ended ' || coalesce(c.ended_at::text, '-') || ', call ' || c.id
+      FROM conversation_calls c JOIN conversation_turns t ON t.id = c.conversation_turn_id
+      WHERE $1 ORDER BY c.created_at"
+  }
+  # Each turn a runtime failed, beside what the server kept of it. The server
+  # keeps a decision as the reply tool is called, so a turn whose last model
+  # call failed after that was answered, and the tallies count it as decided.
+  grep -h 'conversation_turn\.ended.*"failed"' "$work"/pod-*.log |
+    jq -r '"\(.turn_id) \(.timestamp) \(.version) \(.fields.reason) \(.fields.detail // "-") \(.fields.duration_ms)"' >"$work/dm-failed-turns" || true
+  : >"$work/dm-answered-first"
+  tried_again=0
+  while read -r turn at version reason detail took; do
+    decision="$(turn_sql "SELECT coalesce(decision, 'none') FROM conversation_turns WHERE id = '${turn}'")" || decision=unknown
+    if [ "$decision" = none ]; then tried_again=$((tried_again + 1)); else echo "$turn" >>"$work/dm-answered-first"; fi
+    echo "failed turn ${turn}: ${at}, runtime ${version}, ${reason}/${detail} after ${took} ms, decision ${decision}"
+    calls_of "t.id = '${turn}'" | tee "$work/dm-calls" || true
+    while read -r call; do
+      grep -F "$call" "$work"/pod-*.log | sed -n 's|.*/pod-||; 1,20p' || true
+    done < <(sed -n 's/.*, call //p' "$work/dm-calls")
+  done <"$work/dm-failed-turns"
+  # answers: how many the person was given to the message of each such turn.
+  answers="$(jq -sc --rawfile failed "$work/dm-answered-first" '($failed | split("\n")) as $failed
+    | [.[] | select(any(.turns[]; .id | IN($failed[]))) | [.turns[] | select(.answered)] | length]' "$work/dm-turns.jsonl")"
+  echo "turns a runtime failed: $(jq length <<<"$answers") after their answer was recorded, ${tried_again} before it"
+  echo "answers the person got to each message whose turn failed after its answer: ${answers}"
+  jq -e --argjson turns "$(grep -c . "$work/dm-answered-first" || true)" 'length == $turns and all(. == 1)' <<<"$answers" >/dev/null ||
+    fail "a turn that failed after its answer was recorded lost the answer or gave it twice"
   # A message no turn answered: whether a model call of it was left open, which
-  # is not tried again, and what the api and the proxies warned of. The run may
-  # still pass, so the workflow is told to keep the logs all the same.
+  # is not tried again.
   jq -r 'select(all(.turns[]; .decision != "reply")) | "\(.id) \(.topic_id) \(.phase)"' "$work/dm-turns.jsonl" >"$work/dm-unanswered"
-  if [ -s "$work/dm-unanswered" ]; then
-    while read -r message topic phase; do
-      echo "::warning::DM ${message}, sent in the ${phase} phase, was not answered"
-      k exec deploy/postgres -- psql -U postgres -d sessions -Atc \
-        "SELECT 'its model call: ' || c.state || ', started ' || coalesce(c.started_at::text, '-') || ', ended ' || coalesce(c.ended_at::text, '-')
-         FROM conversation_calls c JOIN conversation_turns t ON t.id = c.conversation_turn_id
-         WHERE t.topic_id = '${topic}' ORDER BY c.started_at" </dev/null || true
-    done <"$work/dm-unanswered"
+  while read -r message topic phase; do
+    echo "::warning::DM ${message}, sent in the ${phase} phase, was not answered"
+    calls_of "t.topic_id = '${topic}'" || true
+  done <"$work/dm-unanswered"
+  # What the api and the proxies warned of. The run may still pass, so the
+  # workflow is told to keep the logs all the same.
+  if [ -s "$work/dm-unanswered" ] || [ -s "$work/dm-failed-turns" ]; then
     grep -H '"level":"\(warn\|error\)"' "$work"/pod-*-api-*.log "$work"/pod-*-egress-proxy-*.log | sed 's|.*/pod-||' | tail -n 150 || true
-    [ -z "${GITHUB_OUTPUT:-}" ] || echo "unanswered=true" >>"$GITHUB_OUTPUT"
+    [ -z "${GITHUB_OUTPUT:-}" ] || echo "failed_turns=true" >>"$GITHUB_OUTPUT"
   fi
   # The worker phase replaces the runtimes and nothing else. The release's egress
   # proxy may cut the model calls under way, so the counts of the first two

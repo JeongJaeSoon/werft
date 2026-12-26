@@ -991,13 +991,13 @@ describe("a session that cannot run its agent's active release", () => {
       )?.agent;
 
     expect(await read()).toMatchObject({
-      release_is_active: false,
-      release_unapplied_reason: "model_removed",
+      settings_is_active: false,
+      settings_unapplied_reason: "model_removed",
     });
     await activate(relA);
     expect(await read()).toMatchObject({
-      release_is_active: true,
-      release_unapplied_reason: null,
+      settings_is_active: true,
+      settings_unapplied_reason: null,
     });
   });
 

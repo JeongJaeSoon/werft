@@ -267,6 +267,7 @@ export const SMALL_TABLES: Readonly<Record<string, readonly string[]>> = {
     "github_workspace_settings",
     "grants",
     "login_providers",
+    "look_around_marks",
     "memory_workspace_settings",
     "provider_connections",
     "provider_refusals",

@@ -10,6 +10,7 @@ import {
 import type { AgentWorkspaceMcpStore } from "../extensions/ports/agent-workspace-mcp-store.ts";
 import type { GitHubAgentContextReader } from "../github/ports/github-gate.ts";
 import type { LookAroundSourceMark } from "./look-around-rules.ts";
+import type { LookAroundMarkStore } from "./ports/look-around-mark-store.ts";
 import type { RoutineRecord } from "./ports/routine-store.ts";
 
 /**
@@ -17,11 +18,11 @@ import type { RoutineRecord } from "./ports/routine-store.ts";
  * judged from the stored settings as a conversation read judges them:
  * "unreadable" when one is not (GitHub turned off, a repository taken off
  * the agent's list or out of the workspace's, CI reads turned off, a
- * connector turned off). Every mark is null, so every run that may read
- * opens: the role that runs routines holds no GitHub credential to read a
- * commit or a CI result with.
+ * connector turned off). A repository's marks are the ones the api role
+ * read lately; every other mark is null, and the run opens.
  */
 export function lookAroundWatch(deps: {
+  marks: Pick<LookAroundMarkStore, "fresh">;
   agents: GitHubAgentContextReader;
   catalog: Pick<SessionCatalogView, "repositories">;
   workspaceMcp: Pick<AgentWorkspaceMcpStore, "list">;
@@ -78,10 +79,21 @@ export function lookAroundWatch(deps: {
       return github.repositories.has(source.repositoryId);
     };
     if (!sources.every(readable)) return "unreadable";
+    const watched = sources.flatMap((source) =>
+      "repositoryId" in source ? [source.repositoryId] : [],
+    );
+    const marks =
+      watched.length === 0 ? [] : await deps.marks.fresh(workspaceId, watched);
     return sources.map((source) => ({
       sourceId: source.id,
       kind: source.kind,
-      mark: null,
+      mark:
+        marks.find(
+          (mark) =>
+            "repositoryId" in source &&
+            mark.repositoryId === source.repositoryId &&
+            mark.kind === source.kind,
+        )?.mark ?? null,
     }));
   };
 }

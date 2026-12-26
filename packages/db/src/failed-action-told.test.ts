@@ -236,9 +236,29 @@ test("a push held back for a secret tells the next turn where, and the steps to 
   expect(input?.message).toContain(
     `(secret_found): files: src/a.ts:3 (github-pat, commit aaaaaaaaaaaa); ${PUSH_REFUSAL_ERRORS.secret_found.message}\n\n`,
   );
-  // The person is told without the file's name.
+  // The person is told without the place of what looks like a value.
   expect(await told(sessionId)).toEqual([
     failure(sessionId, "push_failed", "secret_found"),
+  ]);
+});
+
+test("a push held back for a file's name tells the person each such file once", async () => {
+  const sessionId = await plainSession();
+  await finishedTwice(await requested(sessionId), {
+    state: "failed",
+    refusal: "secret_found",
+    files: [
+      "apps/server.pem (secret file name, commit aaaaaaaaaaaa)",
+      "apps/server.pem (secret file name, commit bbbbbbbbbbbb)",
+      "id_rsa (secret file name, commit aaaaaaaaaaaa)",
+      "src/a.ts:3 (github-pat, commit aaaaaaaaaaaa)",
+    ],
+  });
+  expect(await told(sessionId)).toEqual([
+    {
+      ...failure(sessionId, "push_failed", "secret_found"),
+      files: ["apps/server.pem", "id_rsa"],
+    },
   ]);
 });
 

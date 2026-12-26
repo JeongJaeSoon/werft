@@ -586,7 +586,7 @@ describe("what a change of managing team takes along", () => {
         db,
         w.workspaceId,
         owner,
-        limit ?? { costUsd: null, tokens: null },
+        limit ?? { costUsd: 0 },
         () => sql`false`,
       );
       return {

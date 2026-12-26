@@ -190,6 +190,7 @@ import {
   wireGitHubSkillReader,
 } from "../wiring/github-api.ts";
 import { createInstallationConfigSource } from "../wiring/installation-config.ts";
+import { startLookAroundMarks } from "../wiring/look-around-watch.ts";
 import { wireM1JudgmentRunner } from "../wiring/m1-judgments.ts";
 import { wireOutbound } from "../wiring/outbound.ts";
 import { wirePushes } from "../wiring/pushes.ts";
@@ -351,7 +352,7 @@ import {
 } from "./packages-config.ts";
 import { PasswordChecks } from "./password-checks.ts";
 import { registerWorkspaceRoutesOn } from "./personal-mcp-review-wiring.ts";
-import { API_POOL_TIMEOUTS, createApiPool, createProbePool } from "./pool.ts";
+import { createApiPool, createProbePool, sizeApiPool } from "./pool.ts";
 import { createProviderAdmin } from "./provider-admin.ts";
 import { createProviderLogin } from "./provider-login.ts";
 import { githubWebhookGateOf, slackEventsGateOf } from "./rate-limit.ts";
@@ -557,12 +558,12 @@ const objectStoreUrl =
     : (checkpointStorage.endpoint ??
       `https://${checkpointObjectStoreHost(checkpointStorage)}`);
 
-const pool = createApiPool(databaseUrl, logger, API_POOL_TIMEOUTS, tracer);
+const pool = createApiPool(databaseUrl, logger, undefined, tracer);
 // Before anything below reads it: the passes that run once per start leave
 // what they could not read to the next start.
 await startupWait(
   "database",
-  () => pool.query("SELECT 1"),
+  () => sizeApiPool(pool, logger, process.env.API_MAX_REPLICAS),
   isStorageUnavailable,
 );
 const databases = apiDatabases(databaseUrl, logger, pool);
@@ -867,7 +868,6 @@ const { store: slackSettingsStore } = carryOverSlackSettings({
   warn: (message, fields) => logger.warn(message, fields ?? {}),
   retryMs: CATALOG_READ_RETRY_MS,
 });
-const slackEventsBase = slackEventsBaseOf(slackSettingsStore, consoleOrigin);
 const installationConfigAdmin = createInstallationConfigAdmin({
   authorization,
   source: installationConfig,
@@ -916,7 +916,7 @@ const {
   installStates: slackStores.installs,
   approvals: createPostgresSlackAppApprovalStore(db),
   consoleOrigin,
-  eventsPublicUrl: slackEventsBase,
+  eventsPublicUrl: slackEventsBaseOf(slackSettingsStore, consoleOrigin),
   appKind: (ws, appId) => slackAppKind(db, ws, appId),
   activeReleaseWarning: slackActiveReleaseWarning(db, agentStore, catalog),
 });
@@ -1378,7 +1378,6 @@ const { store: githubWebhookSettingsStore } = carryOverGitHubWebhookSettings({
   info: (message, fields) => logger.info(message, fields ?? {}),
   retryMs: CATALOG_READ_RETRY_MS,
 });
-const githubWebhookUrl = githubWebhookUrlFrom(githubWebhookSettingsStore);
 const githubWebhookDeliveries = createPostgresGitHubWebhookDeliveryStore(db);
 const githubWebhookSettingsAdmin = createGitHubWebhookSettingsAdmin({
   authorization,
@@ -1393,7 +1392,7 @@ const githubApps = createGitHubAppService({
   store: githubAppStore,
   directory: githubAppDirectory,
   apiBase: githubAppApiBaseFrom(process.env),
-  webhookUrl: githubWebhookUrl,
+  webhookUrl: githubWebhookUrlFrom(githubWebhookSettingsStore),
   repositories: () =>
     Object.entries(catalog.repositories)
       .filter(
@@ -1441,6 +1440,7 @@ const { github, githubGateStore, githubConnections, githubResolver } =
 const installed = installedAgentDeps(process.env).installedIsolation();
 const repositoryConfigDeps = { db, catalog, gate: github, logger, installed };
 startConfigReads(repositoryConfigDeps);
+startLookAroundMarks({ db, github, logger });
 const githubWorkFor = (authorization: AuthorizationPolicy) =>
   createGitHubWorkService({
     authorization,
@@ -1919,9 +1919,7 @@ const workers = createWorkerGateway({
       }),
   options: {
     sessionBudget: installationConfig.sessionBudget,
-    workspaceEnforce: () => installationConfig.get("workspace_enforce"),
-    checkpointWorkspaceLimitBytes: () =>
-      installationConfig.get("checkpoint_workspace_limit_bytes"),
+    ...installationConfig.checkpointSettings(),
     ...installationConfig.turnSettings(executionSeats),
     // The worker waits this long for an answer to a registered request.
     pendingTtlMs: async () =>

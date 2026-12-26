@@ -134,16 +134,15 @@ export function createWorkerHost(
   const runtime = imageRuntime();
   const instructionFiles = runtime.descriptor.instructionFiles;
   const credentialRelay = new CredentialRelay(config.egressCredentialUrl);
-  const workspace =
-    overrides.workspace ??
-    new GitWorkspace(
-      config.runtime.cwd,
-      instructionFiles,
-      credentialRelay.originFor,
-      config.attachLimits,
-      egressBind.bound,
-    );
-  const objectToken = new ObjectStoreToken();
+  const checkout = new GitWorkspace(
+    config.runtime.cwd,
+    instructionFiles,
+    credentialRelay.originFor,
+    config.attachLimits,
+    egressBind.bound,
+  );
+  const workspace = overrides.workspace ?? checkout;
+  const objectToken = new ObjectStoreToken(config.objectStore.scope);
   // Built before the host that learns the claim's secrets, so it asks the
   // host for them at each line.
   let host: WorkerHost | undefined;
@@ -155,6 +154,7 @@ export function createWorkerHost(
       () => objectToken.current(),
       () => host?.ownershipUnconfirmed,
       (message, fields) => checkpointLogger.warn(message, fields),
+      () => objectToken.prefix(),
     );
   const eventCodecFor = (kind: string) =>
     kind === runtime.descriptor.kind ? runtime.eventCodec : undefined;
@@ -173,18 +173,18 @@ export function createWorkerHost(
                   ...input,
                   instructionFiles,
                   repositoryTransport: credentialRelay.originFor,
-                  egressReportToken: egressBind.bound(),
+                  egressTraceId: egressBind.bound(),
                 }),
               remoteBase: {
                 repositoryTransport: credentialRelay.originFor,
-                egressReportToken: () => egressBind.bound(),
+                egressTraceId: () => egressBind.bound(),
                 clone: (descriptor, signal) =>
-                  workspace.prepare({ descriptor, restore: null, signal }),
+                  checkout.replace({ descriptor, signal }),
               },
             }
           : {}),
         logger: checkpointLogger,
-        objectPrefix: config.objectStore.scope,
+        objectPrefix: () => objectToken.prefix(),
         objects,
         transcriptWrites: {
           answerWithinMs: TRANSCRIPT_ANSWER_WITHIN_MS,
@@ -389,6 +389,9 @@ export function runtimeStart(
       ...(launch.runtimeConfig.response_language === undefined
         ? {}
         : { responseLanguage: launch.runtimeConfig.response_language }),
+      ...(launch.runtimeConfig.follow_user_language === true
+        ? { followUserLanguage: true }
+        : {}),
       ...(launch.runtimeConfig.agents_md === undefined
         ? {}
         : { agentInstructions: launch.runtimeConfig.agents_md }),
@@ -417,9 +420,9 @@ export function runtimeStart(
       ...(launch.egressTrust === undefined
         ? {}
         : { egressTrust: launch.egressTrust }),
-      ...(launch.egressReportToken === undefined
+      ...(launch.egressTraceId === undefined
         ? {}
-        : { egressReportToken: launch.egressReportToken }),
+        : { egressTraceId: launch.egressTraceId }),
     },
     bindings: {
       ...profile.bindings,
@@ -431,6 +434,9 @@ export function runtimeStart(
     ...(launch.toolDecisions === undefined
       ? {}
       : { toolDecisions: launch.toolDecisions }),
+    ...(launch.repositoryEnvironments === undefined
+      ? {}
+      : { repositoryEnvironments: launch.repositoryEnvironments }),
   };
 }
 

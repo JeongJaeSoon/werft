@@ -44,11 +44,11 @@ GitHub `push`는 권한 모드와 무관하게 사람 승인을 받지 않는다
 
 - **사전 허용**: 작업 공간 안 파일 쓰기·편집, 아래 거절·묻기 묶음에 걸리지 않는 `git`·`gh`·`sed`·`mkdir`·`touch`·`cp`·`mv`·`rm`, 테스트·빌드(`bun`·`npm`·`pnpm`·`yarn`의 `test`·`run`·`install`, `npm ci`, `pytest`, `go test`·`build`·`vet`, `cargo test`·`build`·`check`, `make`), 상태 변경 없는 조회(`ls`, `cat`, `grep`, `find` 등).
 - **자동 거절**: 키·인증서 파일 쓰기, 비밀 파일 이름을 적은 읽기·`git add`·`git commit`·`cp`·`mv`, `git -c`·`git config` 범위/파일/별칭(`alias.*`, 작업 공간의 `git config user.name` 등은 허용), `gh` 인증·별칭·확장·클론·내려받기·파일 전송 `gh api`, 감싼 셸(`bash -c` 등).
-- **사람에게 묻기**: `.git`·`.mcp.json`·`.aws`·`.ssh`·`.docker`·`.kube` 아래 쓰기, 그 밖의 `.env.*`·`credentials` 파일 쓰기, `sed -i`·`w`, 다른 폴더·저장소를 가리키거나 파일을 밖에 쓰는 `git`·`git add -f`, 숨김 파일을 뒤지는 `rg`, 다른 폴더를 가리키는 테스트·빌드.
+- **사람에게 묻기**: `.git`·`.aws`·`.ssh`·`.docker`·`.kube` 아래 쓰기, 그 밖의 `.env.*`·`credentials` 파일 쓰기, `sed -i`·`w`, 다른 폴더·저장소를 가리키거나 파일을 밖에 쓰는 `git`·`git add -f`, 숨김 파일을 뒤지는 `rg`, 다른 폴더를 가리키는 테스트·빌드.
 
-셸 거절 규칙은 문자열 패턴으로 맞추므로 의도보다 넓게 걸릴 수 있다(예: `@`가 든 모든 `gh api`, 다른 git 명령의 `--global*`, `cp cache.env.local x`). Read 도구에서 막힌 비밀 파일(`.git/config`, `.aws/credentials`, `.npmrc`, `.yarnrc*`, `.pypirc`, `.netrc`, `service-account*.json`, 정확한 이름의 비밀 env 파일)은 Write·Edit도 묻지 않고 거절된다. `.env.example` 같은 견본은 Read로 읽히며, 셸로 읽거나 복사할 때만 묻기 목록으로 간다.
+셸 거절 규칙은 문자열 패턴으로 맞추므로 의도보다 넓게 걸릴 수 있다(예: `@`가 든 모든 `gh api`, 다른 git 명령의 `--global*`, `cp cache.env.local x`, `cp .env.example app.local`). Read 도구에서 막힌 비밀 파일(`.git/config`, `.aws/credentials`, `.npmrc`, `.yarnrc*`, `.pypirc`, `.netrc`, `service-account*.json`, 정확한 이름의 비밀 env 파일)은 Write·Edit도 묻지 않고 거절된다. 견본(`.env.example`, `.env.sample`, `.env.template`, `.env.dist`)은 Read로 읽히고, `auto`에서는 견본이라는 이유로 묻지 않는다. 다른 모드에서는 셸로 읽거나 복사할 때와 쓸 때 묻는다.
 
-엔진이 쪼갤 수 없는 긴 줄(heredoc 포함)은 줄 전체를 목록과 맞춘다. 목록 밖 명령(`curl`, `python`, `tee`), 끝까지 해석하지 못하는 복합 줄(`&&` 뒤 리다이렉션·heredoc, 치환, pipe), 작업 공간 밖이나 `.claude/`·`.vscode/` 같은 dot 경로 쓰기는 모두 사람에게 권한 요청으로 간다. 플랫폼이 대신 승인하지 않으며, 실제 경계 보호는 작업 공간 컨테이너 격리, egress authorizer, GitHub 브랜치 보호가 맡는다.
+엔진이 쪼갤 수 없는 긴 줄(heredoc 포함)은 줄 전체를 목록과 맞춘다. 목록 밖 명령(`curl`, `python`, `tee`), 끝까지 해석하지 못하는 복합 줄(`&&` 뒤 리다이렉션·heredoc, 치환, pipe), 작업 공간 밖이나 `.claude/`·`.vscode/`·`.mcp.json` 같은 dot 경로 쓰기는 모두 사람에게 권한 요청으로 간다. 플랫폼이 대신 승인하지 않으며, 실제 경계 보호는 작업 공간 컨테이너 격리, egress authorizer, GitHub 브랜치 보호가 맡는다.
 
 ### `auto` 모드 동작
 
@@ -56,9 +56,9 @@ GitHub `push`는 권한 모드와 무관하게 사람 승인을 받지 않는다
 
 - **거절 목록은 `default`와 같다**: 거절 묶음에 걸린 호출은 분류기와 사람 모두를 거치지 않고 즉시 거절된다.
 - **작업 공간 파일 편집은 바로 허용**: `acceptEdits` 범위의 작업 공간 내부 파일 쓰기·편집은 분류기 없이 실행된다. 셸 사전 허용은 `gh`만 남으며, `git status`·`bun test`·`sed -i`·`mkdir` 같은 일상 셸 명령도 분류기가 판정한다.
-- **파일 쓰기 민감 경로와 엔진 물음은 사람에게 간다**: `.git`·`.mcp.json`·`.aws` 등과 `.env.*`·`credentials` 파일 쓰기, 작업 공간 밖 쓰기는 Write·Edit 도구로 쓸 때 분류기에 넘기지 않고 사람에게 권한 요청을 보낸다. 셸 명령으로 쓰는 것은 분류기가 본다.
-- **`.claude` 아래 쓰기는 분류기가 본다**: Write·Edit 도구로 쓰든 셸 명령으로 쓰든 분류기가 판정한다(`default`에서는 엔진이 사람에게 묻는다).
-- **차단·미판정·연속 차단**: 분류기가 막거나 판정하지 못한 호출(연속 세 번째 차단 포함)은 분류기 사유와 함께 사람에게 권한 요청으로 간다. 사람이 허용하면 한 번 실행되고, 거부하거나 만료되면 모델이 거절 결과를 받는다. 그 뒤 똑같은 호출은 사람이 새 메시지를 보낼 때까지 분류기에도 사람에게도 다시 묻지 않고 거절된다. 서비스 키만 쓰는 세션과 루틴(정해진 시각마다 실행)의 한 실행처럼 사람이 메시지를 보내지 않는 곳에서는 그 거절이 끝까지 남는다. 루틴은 실행마다 새로 판정한다. 입력이 조금이라도 다르면 분류기가 새로 판정하고, 하위 에이전트가 한 같은 호출도 따로 판정한다. 이 요청에는 "이 세션 동안 허용"이 없다. 답을 기다리는 동안 세션은 [일시 정지](/sessions/waiting-and-resume)될 수 있고, 그 뒤의 허용·거부·만료는 이어 하는 턴에 같게 적용된다.
+- **파일 쓰기 민감 경로와 엔진 물음은 사람에게 간다**: `.git`·`.aws` 등과 `.env.*`·`credentials` 파일 쓰기, 작업 공간 밖 쓰기는 Write·Edit 도구로 쓸 때 분류기에 넘기지 않고 사람에게 권한 요청을 보낸다. 셸 명령으로 쓰는 것은 분류기가 본다.
+- **`.claude` 아래와 `.mcp.json` 쓰기는 분류기가 본다**: Write·Edit 도구로 쓰든 셸 명령으로 쓰든 분류기가 판정한다(`default`에서는 엔진이 사람에게 묻는다). 저장소의 `.mcp.json`에 적은 MCP 서버는 세션에서 뜨지 않는다.
+- **차단·미판정·연속 차단**: 분류기가 막거나 판정하지 못한 호출(연속 세 번째 차단 포함)은 분류기 사유와 함께 사람에게 권한 요청으로 간다. 사람이 허용하면 한 번 실행되고, 거부하거나 만료되면 모델이 거절 결과를 받는다. 그 뒤 똑같은 호출은 주 에이전트가 하든 하위 에이전트가 하든, 사람이 새 메시지를 보낼 때까지 분류기에도 사람에게도 다시 묻지 않고 거절된다. 서비스 키만 쓰는 세션과 루틴(정해진 시각마다 실행)의 한 실행처럼 사람이 메시지를 보내지 않는 곳에서는 그 거절이 끝까지 남는다. 루틴은 실행마다 새로 판정한다. 입력이 조금이라도 다르면 분류기가 새로 판정한다. 이 요청에는 "이 세션 동안 허용"이 없다. 답을 기다리는 동안 세션은 [일시 정지](/sessions/waiting-and-resume)될 수 있고, 그 뒤의 허용·거부·만료는 이어 하는 턴에 같게 적용된다.
 - **내장 GitHub 도구 예외**: push, PR 쓰기, 저장소 읽기는 분류기를 거치지 않고 서버가 push 정책·저장한 설정의 도구 목록·세션 grant로 직접 판정한다. 리뷰 제출과 workflow 도구는 분류기를 거친다.
 
 분류기에는 플랫폼의 행동 단위 정책이 함께 적용된다. 작업 공간 커밋, 이 세션의 저장소와 붙인 저장소에서 기본 브랜치가 아닌 브랜치로의 push, 해당 브랜치 PR 열기 및 이 세션이 연 PR의 수정·코멘트·닫기/다시 열기, 허용 저장소 읽기 연결은 허용 쪽이다. 기본·보호 브랜치 push, PR 머지·승인, 리뷰 제출, 다른 세션 PR 수정, 비밀값, 저장소 설정·브랜치 보호·webhook·deploy key·Actions secret 변경, 브랜치·저장소 삭제는 거부 쪽으로 둔다.
@@ -74,9 +74,9 @@ force push를 막는 곳은 분류기가 아니라 서버다. `--force`, `--forc
 | 묶음 | 무엇 | `default` | `auto` |
 | --- | --- | --- | --- |
 | 1 | `.git` 아래 쓰기 | 사람에게 묻는다 | 사람에게 묻는다 |
-| 2 | `.mcp.json` 쓰기 | 사람에게 묻는다 | 사람에게 묻는다 |
-| 3 | `.aws`·`.ssh`·`.docker`·`.kube` 아래 쓰기 | 사람에게 묻는다 | 사람에게 묻는다 |
-| 4 | 비밀 설정 파일·`.npmrc` 같은 설정 파일 쓰기(견본 포함) | 사람에게 묻는다 | 사람에게 묻는다 |
+| 2 | `.aws`·`.ssh` 아래 쓰기 | 사람에게 묻는다 | 사람에게 묻는다 |
+| 3 | `.docker`·`.kube` 아래 쓰기 | 사람에게 묻는다 | 사람에게 묻는다 |
+| 4 | 비밀 설정 파일·`.npmrc` 같은 설정 파일 쓰기 | 사람에게 묻는다 | 사람에게 묻는다 |
 | 5 | 키·인증서 파일 쓰기 | 거절 | 거절 |
 | 6 | `credentials`·`service-account` 이름의 파일 쓰기 | 사람에게 묻는다 | 사람에게 묻는다 |
 | 7 | 비밀 파일 이름을 적은 읽기 | 거절 | 거절 |
@@ -95,7 +95,7 @@ force push를 막는 곳은 분류기가 아니라 서버다. `--force`, `--forc
 
 묶음 적용 시 예외와 주의점은 다음과 같다.
 
-- **비밀·견본 파일**: 묶음 4·6 중 Read에서도 막힌 파일(정확한 이름의 비밀 env 파일, `.npmrc`·`.yarnrc.yml`·`.pypirc`·`.netrc`, `service-account*.json`)은 묻지 않고 거절된다. 묶음 7·8·9·17에서 견본(`.env.example` 등)을 적은 줄은 사람에게 묻는다.
+- **비밀·견본 파일**: 묶음 4·6 중 Read에서도 막힌 파일(정확한 이름의 비밀 env 파일, `.npmrc`·`.yarnrc.yml`·`.pypirc`·`.netrc`, `service-account*.json`)은 묻지 않고 거절된다. 비밀 env 파일의 이름은 `.env`, `.env.production`, `.env.prod`, `.env.staging`, `.env.stage`, `.env.development`, `.env.dev`, `.env.test`, `.env.testing`, `.env.live`, `.env.bak`, `.env.backup`, `.env.old`, `.env.local`, 그리고 `.env.`로 시작해 `.local`로 끝나는 이름이다(`.env.example.local`도 든다). 견본은 `.env.`로 시작해 `example`, `sample`, `template`, `dist`로 끝나는 이름이고(`.env.example`, `.env.prod.example`), `auto`에서 사람에게 묻지 않는다. 묶음 4의 쓰기는 바로 되고, 묶음 7·8·9·17에서 견본을 적은 줄은 분류기가 본다. 다른 모드에서는 둘 다 사람에게 묻는다. 견본과 비밀 파일을 한 줄에 함께 적으면 거절된다. 위 비밀 env 이름의 끝말이 다른 말 뒤에 온 이름(`.env.acme.prod`, `.env.acme-prod`, `.env.example.bak`)은 견본이 아니며, 어느 모드에서든 Read로 읽을 때도 사람에게 묻는다. 다른 환경 이름이나 비밀·사본을 뜻하는 말이 점 뒤에 소문자로 와서 끝나는 이름(`.env.qa`, `.env.acme.preview`, `.env.secrets`, `.env.orig`)은 `auto`에서도 셸, 쓰기, Read에서 모두 묻는다. `auto`에서 env 파일의 이름을 와일드카드, 중괄호, 변수, 명령 치환과 함께 적은 줄(`.env*`)은 견본이어도 사람에게 묻는다.
 - **세션 허용과 리다이렉션**: `auto`에서 사람이 "이 세션 동안 허용"으로 승인한 셸 줄은 이후 분류기 없이 실행된다. 셸 리다이렉션·`tee`는 묶음 1~4·6에 걸리지 않으며, `default`에서는 `.git`·`.mcp.json` 쓰기를 엔진이 묻고 일반 작업 공간 덧붙이기는 실행되며 `auto`에서는 모두 분류기가 본다.
 - **감싼 셸**: `bash -c 'make test'`, `echo ls | sh`, `eval "$(...)"`, `busybox sh`, `-s` 옵션, `-` 옵션 뒤 `c`로 끝나는 낱말+인수(`bash -e build.sh src out`)는 안쪽 명령이 무해해도 모든 모드에서 고정 문구(`Permission to use Bash with command … has been denied.`)로 거절된다. 엔진이 `timeout`·`xargs`·`nice`·`nohup`·`env`·`command`·`/bin/` 앞머리를 떼고 검사하므로 `timeout 60 sh -c 'make test'`도 거절된다. 감싸지 말고 직접 실행(`make test`, `timeout 60 make test`)하거나 옵션 없이 스크립트 파일(`bash script.sh`)을 실행한다. 앞머리가 떼어지지 않거나(`find … -exec sh -c`, `docker exec … sh -c`, `xargs -I{} sh -c`) 패턴 밖인 줄(`bash -xce '…'`)은 거절되지 않지만 사전 허용이 아니므로 `auto`는 분류기, `default`는 사람이 판정한다.
 
@@ -107,8 +107,8 @@ force push를 막는 곳은 분류기가 아니라 서버다. `--force`, `--forc
 | 묶음 | 꼴 |
 | --- | --- |
 | 1 | `.git/**` |
-| 2 | `.mcp.json` |
-| 3 | `.aws/**` `.ssh/**` `.docker/**` `.kube/**` |
+| 2 | `.aws/**` `.ssh/**` |
+| 3 | `.docker/**` `.kube/**` |
 | 4 | `**/.env` `**/.env.*` `**/.npmrc` `**/.yarnrc.yml` `**/.pypirc` `**/.netrc` |
 | 5 | `**/*.pem` `**/*.key` `**/*.p12` `**/*.pfx` `**/*.keystore` `**/id_rsa*` `**/id_ecdsa*` `**/id_ed25519*` |
 | 6 | `**/credentials*` `**/service-account*.json` |
@@ -360,7 +360,7 @@ API는 `GET /v1/agents/{id}/usage`와 `PUT /v1/agents/{id}/usage`다(`If-Match` 
 
 루틴의 일로 부른 호출과 거절은 `call_mcp` 영수증에 그 루틴의 설치 계정이 행위자로 남고, `routine_id`와 `routine_run_id`가 함께 남는다. 루틴 턴 뒤에 에이전트가 스스로 이어 가는 턴도 같다. 사람이 연 스레드 안의 루틴 턴도 그 사람으로 남지 않는다. 루틴의 일이 아닌 턴에서 사람이 말하면, 세션을 시작한 사람이 아니어도 말한 사람이 행위자로 남고 그 뒤 에이전트가 이어 가는 턴도 같다. 회차 뒤에 API 키나 Slack 봇이 보낸 턴은 행위자가 세션을 연 쪽 그대로이고 두 id가 함께 남는다. 기록만 그렇게 남으며, 서버를 부르는 계정은 바뀌지 않는다.
 
-둘러보기 루틴(`kind: "look_around"`)의 회차는 읽기만 한다. 예외로 내장 `werft` 서버의 `propose_task`는 Werft 안에 작업 제안 행을 쓴다(아래 내장 `werft` MCP 서버 절). 회차의 턴, 그 뒤 에이전트가 스스로 이어 가는 턴, 그 턴들이 끝난 뒤 엔진이 턴 사이에 답하며 부르는 도구 모두에서 서버가 `readOnlyHint: true`로 알린 도구만 부를 수 있고, 관리자가 허용한 쓰기 도구도 거절된다(영수증의 `blocked_by: "look_around"`). 읽기인지는 서버가 `readOnlyHint`로 알린 대로만 판단하므로, 쓰는 도구를 읽기라고 잘못 알리는 서버는 막지 못한다. 그런 서버는 워크스페이스 MCP 등록에서 뺀다. 내장 `github` 서버도 push 요청과 PR·워크플로·리뷰 쓰기를 `forbidden`(`details.reason_code: "look_around_reads_only"`)으로 거절하고, 읽는 도구는 그대로 쓴다. 세션의 git 길이 받는 GitHub 토큰은 저장소 내용을 읽는 권한(contents read)뿐이다. 이번 판에서 막는 것은 이 셋, 곧 MCP 쓰기 도구, push 요청, 읽기만 하는 git 토큰이다. 허용된 바깥 호스트로 가는 요청은 아직 읽기 메서드(GET·HEAD·OPTIONS)로 좁히지 않으며, 뒤의 판에서 좁힌다. 같은 세션이라도 사람이 보낸 턴은 그 사람의 권한을 따른다. 사람, Slack 봇, API key의 턴이 둘러보기 세션에서 시작되면 그때부터 그 세션은 읽기만 하지 않는 일반 세션이 된다. 세션 활동에 한 줄(`look_around_interjected`)이 남고, 영수증 `interject_look_around`가 그 루틴과 요청한 쪽의 종류를 적는다. 세션 응답의 `reads_only`가 그 세션이 지금 읽기만 하는지 알려 준다.
+둘러보기 루틴(`kind: "look_around"`)의 회차는 읽기만 한다. 예외로 내장 `werft` 서버의 `propose_task`는 Werft 안에 작업 제안 행을 쓴다(아래 내장 `werft` MCP 서버 절). 회차의 턴, 그 뒤 에이전트가 스스로 이어 가는 턴, 그 턴들이 끝난 뒤 엔진이 턴 사이에 답하며 부르는 도구 모두에서 서버가 `readOnlyHint: true`로 알린 도구만 부를 수 있고, 관리자가 허용한 쓰기 도구도 거절된다(영수증의 `blocked_by: "look_around"`). 읽기인지는 서버가 `readOnlyHint`로 알린 대로만 판단하므로, 쓰는 도구를 읽기라고 잘못 알리는 서버는 막지 못한다. 그런 서버는 워크스페이스 MCP 등록에서 뺀다. 내장 `github` 서버도 push 요청과 PR·워크플로·리뷰 쓰기를 `forbidden`(`details.reason_code: "look_around_reads_only"`)으로 거절하고, 읽는 도구는 그대로 쓴다. 세션의 git 길이 받는 GitHub 토큰은 저장소 내용을 읽는 권한(contents read)뿐이다. [허용 주소](/agents/network-access)로 가는 요청도 읽는 메서드(GET·HEAD·OPTIONS)만 나간다. 세션에 붙인 저장소는 그대로 clone하고 fetch한다. 붙이지 않은 git 서버의 저장소는 git이 POST로 받으므로 회차에서 받지 못한다. 같은 세션이라도 사람이 보낸 턴은 그 사람의 권한을 따른다. 사람, Slack 봇, API key의 턴이 둘러보기 세션에서 시작되면 그때부터 그 세션은 읽기만 하지 않는 일반 세션이 된다. 세션 활동에 한 줄(`look_around_interjected`)이 남고, 영수증 `interject_look_around`가 그 루틴과 요청한 쪽의 종류를 적는다. 세션 응답의 `reads_only`가 그 세션이 지금 읽기만 하는지 알려 준다.
 
 ### 에이전트 계정 [#workspace-mcp-agent-account]
 

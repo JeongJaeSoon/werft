@@ -8,7 +8,11 @@ import { agentReleases, turns } from "../schema.ts";
 import { agentsMdAtHandOut } from "./agents-md-turns.ts";
 import { type AskerKindParticipation, askerNow } from "./asker-now.ts";
 import { cancelQueuedInput } from "./control-unit-of-work.ts";
-import { deliveredTurnInput, type InputSources } from "./cut-off-input.ts";
+import {
+  deliveredTurnInput,
+  type InputSources,
+  workLeftUnsaved,
+} from "./cut-off-input.ts";
 import {
   type CutTurnRequesterParticipation,
   requesterStands,
@@ -106,6 +110,7 @@ export async function prepareTurnHandoff(
       attemptId: attempt.id,
       workspaceId: session.workspaceId,
       redelivery,
+      unsaved: await workLeftUnsaved(tx, session),
     },
     sources,
   );

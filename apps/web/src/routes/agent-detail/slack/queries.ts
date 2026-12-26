@@ -121,22 +121,22 @@ export function useSlackJudgments(
 }
 
 /**
- * GitHub's head of the active release's repository branch, read when the
+ * GitHub's head of the active settings' repository branch, read when the
  * tab opens: never on a timer, a focus, a reconnect or a Slack refresh. Keyed
- * by the release, so a new release never shows the last one's comparison.
+ * by the settings, so new ones never show the last ones' comparison.
  */
 export function useSlackInstructionsHead(
   agentId: string,
-  releaseId: string | null,
+  settingsId: string | null,
   enabled: boolean,
 ) {
   const { client } = useWerft();
   return useQuery({
-    enabled: enabled && releaseId !== null,
+    enabled: enabled && settingsId !== null,
     queryKey: [
       ...queryKeysOf(client).agent(agentId),
       "instructions-head",
-      releaseId,
+      settingsId,
     ],
     queryFn: () =>
       unwrap(
