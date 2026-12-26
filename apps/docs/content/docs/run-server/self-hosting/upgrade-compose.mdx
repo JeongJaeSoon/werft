@@ -210,14 +210,15 @@ COMMIT;
 - **이 판에서 에이전트를 삭제했으면, 이 판의 서버를 켜 둔 채 10분이 지난 뒤에 되돌린다.** 서버를 끄고 기다리면 token이 지워지지 않는다.
 - 이미 되돌렸는데 [마스터 키 바꾸기](/run-server/self-hosting/recover#3-마스터-키-바꾸기)가 `secret_values`의 행에서 멈췄으면, 출력에 나온 행 id로 그 행을 확인한다.
 
-  ```sql
-  SELECT purpose FROM secret_values WHERE id = '<행 id>';
-  ```
+```sql
+SELECT purpose FROM secret_values WHERE id = '<row id>';
+```
 
-  `slack_card_token`이면 이 순서로 푼다.
-  1. 마스터 키 바꾸기 절의 순서대로 모든 행을 옛 키로 되돌리고, api와 slack을 옛 키로 띄운다.
-  2. 이 판으로 다시 올리고, 서버를 켜 둔 채 10분을 기다린다.
-  3. `v0.6.20`으로 되돌리고 키 바꾸기를 처음부터 다시 한다.
+`slack_card_token`이면 이 순서로 푼다.
+
+1. 마스터 키 바꾸기 절의 순서대로 모든 행을 옛 키로 되돌리고, api와 slack을 옛 키로 띄운다.
+2. 이 판으로 다시 올리고, 서버를 켜 둔 채 10분을 기다린다.
+3. `v0.6.20`으로 되돌리고 키 바꾸기를 처음부터 다시 한다.
 
 #### worker 이미지에 개발 도구가 들어가는 릴리스
 

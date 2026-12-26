@@ -216,14 +216,15 @@ From this release, when you delete an agent that has routines turned on in Slack
 - **If you deleted an agent on this release, keep this release's servers running for 10 minutes before you roll back.** If you stop the servers and then wait, the token is not deleted.
 - If you already rolled back and [changing the master key](/run-server/self-hosting/recover#3-마스터-키-바꾸기) stopped at a row of `secret_values`, look up the row by the id in the output.
 
-  ```sql
-  SELECT purpose FROM secret_values WHERE id = '<row id>';
-  ```
+```sql
+SELECT purpose FROM secret_values WHERE id = '<row id>';
+```
 
-  If it is `slack_card_token`, do the following in order.
-  1. Put every row back under the old key as the master key section says, and start api and slack with the old key.
-  2. Upgrade to this release again and keep the servers running for 10 minutes.
-  3. Roll back to `v0.6.20` and change the key again from the start.
+If it is `slack_card_token`, do the following in order.
+
+1. Put every row back under the old key as the master key section says, and start api and slack with the old key.
+2. Upgrade to this release again and keep the servers running for 10 minutes.
+3. Roll back to `v0.6.20` and change the key again from the start.
 
 <a id="worker-이미지에-개발-도구가-들어가는-릴리스" />
 #### The release that puts development tools in the worker image

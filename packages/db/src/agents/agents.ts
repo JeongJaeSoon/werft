@@ -96,7 +96,7 @@ import {
 import { insertPrincipalReceipt } from "../sessions/index.ts";
 import { notDeleted } from "../soft-delete.ts";
 import { destroyAgentSlackAppSecrets } from "../surface/index.ts";
-import { stopForDeletion } from "./agent-deletion.ts";
+import { type AgentLaterWork, stopForDeletion } from "./agent-deletion.ts";
 import {
   agentOf,
   audienceLimited,
@@ -488,20 +488,6 @@ function visibleTo(db: Database, workspaceId: string, userId: string) {
     agentUsable(db, workspaceId, { userId, keyAgentId: null }, agents.id),
   );
 }
-
-/** What an agent would do later on its own, which other domains hold. */
-export type AgentLaterWork = {
-  /** Before the agent's sessions and its row. */
-  lock(
-    tx: Database,
-    agent: { workspaceId: string; agentId: string },
-  ): Promise<void>;
-  /** Under the agent's row; answers the routines it ended. */
-  end(
-    tx: Database,
-    agent: { workspaceId: string; agentId: string },
-  ): Promise<string[]>;
-};
 
 /** `later` is left out only where no agent is deleted. */
 export function createPostgresAgentStore(
