@@ -134,7 +134,7 @@ export type PendingConversationTask = {
 export interface ConversationTaskStore {
   /** The turn's spawn_task decision with no effect yet; null for none. */
   pending(turnId: ConversationTurnId): Promise<PendingConversationTask | null>;
-  /** A message the turn read is marked deleted. */
+  /** A message the turn read is marked deleted, or an admin hid its thread. */
   sourceDeleted(task: PendingConversationTask): Promise<boolean>;
   /**
    * The request the turn's runtime was given, in the person's words, and what

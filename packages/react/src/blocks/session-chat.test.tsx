@@ -336,6 +336,7 @@ describe("chatItems for a turn its worker's lost lease cut off", () => {
 
   test.each([
     ["agent_deleted", "failed", "session.event.agentDeleted"],
+    ["conversation_hidden", "failed", "session.event.conversationHidden"],
     ["permission_revoked", "interrupted", "session.event.permissionRevoked"],
     ["source_deleted", "interrupted", "session.event.sourceDeleted"],
   ] as const)(

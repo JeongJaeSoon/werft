@@ -519,6 +519,15 @@ describe("armed again", () => {
     expect(await rearm(id)).toEqual({ outcome: "not_found" });
   });
 
+  test("one of a hidden session is not found", async () => {
+    const id = await armedWait(db, world);
+    await restart();
+    await db.execute(sql`
+      INSERT INTO hidden_sessions (session_id, hidden_id, relation)
+      VALUES (${world.sessionId}::uuid, ${randomUUID()}::uuid, 'own')`);
+    expect(await rearm(id)).toEqual({ outcome: "not_found" });
+  });
+
   test("one that ended any other way is not found", async () => {
     const id = await armedWait(db, world);
     await moveWait(db, world.workspaceId, id, {

@@ -201,6 +201,7 @@ function harness(
         visibleTo: async () => true,
         originOf: async () => null,
         cleanedUp: async () => null,
+        hiddenByAdmin: async () => false,
       },
     }),
     store: {

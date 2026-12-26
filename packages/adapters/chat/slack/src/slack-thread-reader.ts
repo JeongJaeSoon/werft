@@ -279,7 +279,7 @@ export async function heardPosts(
 ): Promise<{ messages: ConversationThreadMessage[]; withheld: number }> {
   const messages: ConversationThreadMessage[] = [];
   let withheld = 0;
-  for await (const { ts, text, author } of writtenPosts(posts, ask.botUserOf)) {
+  for await (const { author, ...post } of writtenPosts(posts, ask.botUserOf)) {
     if (
       author === null ||
       (author.kind === "person" &&
@@ -288,7 +288,7 @@ export async function heardPosts(
       withheld += 1;
       continue;
     }
-    messages.push({ ts, author, text });
+    messages.push({ ...post, author });
   }
   return { messages, withheld };
 }
@@ -302,26 +302,29 @@ async function* writtenPosts(
   botUserOf: ReturnType<typeof botUsersOnce>,
 ): AsyncGenerator<{
   ts: string;
+  threadTs?: string;
   text: string;
   author: ConversationThreadMessage["author"] | null;
 }> {
   for (const post of posts) {
     if (post.subtype !== undefined && NOT_WRITTEN.has(post.subtype)) continue;
-    const { ts, user, botId } = post;
-    const text = unescapeSlackText(post.text);
+    const { ts, threadTs, user, botId } = post;
+    const written = {
+      ts,
+      ...(threadTs === undefined ? {} : { threadTs }),
+      text: unescapeSlackText(post.text),
+    };
     const byApp = botId !== undefined || post.subtype === "bot_message";
     const botUser =
       botId === undefined || user === undefined ? null : await botUserOf(botId);
     if (byApp && (user === undefined || user === botUser)) {
       yield {
-        ts,
-        text,
+        ...written,
         author: { kind: "bot", botId: botId ?? null, slackUserId: user },
       };
     } else {
       yield {
-        ts,
-        text,
+        ...written,
         author:
           user === undefined || botUser === undefined
             ? null

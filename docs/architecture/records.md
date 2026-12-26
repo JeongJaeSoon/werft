@@ -81,6 +81,10 @@
 
 채널에 글을 올리는 새 기록을 더할 때는 여기의 지우는 쪽이나 남기는 쪽에 함께 적습니다.
 
+## 숨긴 대화를 삭제할 때
+
+프라이머리 오너가 예약한 삭제는 스레드나 DM 주제 하나를 지웁니다([`conversation-deletion.ts`](../../packages/db/src/surface/conversation-deletion.ts)). 앞의 표에서 "남김"인 `conversation_turns`도 이때는 행째 지우고, 세션은 정리와 같은 길로 비웁니다. 감사, 비용, 모델 호출의 행은 남고 `receipts`의 글만 비웁니다. 열마다 무엇이 남는지는 [`words-at-deletion.ts`](../../packages/db/src/testing/words-at-deletion.ts)가 정하고 시험이 지킵니다. 글을 담는 새 열은 거기에도 적습니다. 둘러보기 제안과 그 발송 줄은 채널 기록을 지울 때와 같은 함수(`deleteLookAroundProposals`)가 지웁니다.
+
 ## 새 기록을 더하는 법
 
 1. 이미 있는 표에 열 하나로 되는지 먼저 봅니다. 같은 일을 두 표에 적지 않습니다.

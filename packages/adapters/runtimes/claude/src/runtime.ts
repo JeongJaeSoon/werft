@@ -576,7 +576,6 @@ export function buildSdkOptions(
       },
     };
   };
-  const append = systemPromptAppend(config) ?? "";
   return {
     abortController,
     canUseTool: async (tool, toolInput, options) => {
@@ -876,7 +875,7 @@ export function buildSdkOptions(
     systemPrompt: {
       type: "preset",
       preset: "claude_code",
-      ...(append === "" ? {} : { append }),
+      append: systemPromptAppend(config),
       snapshot: true,
     },
     // The built-in set only; an MCP server's tools come with the server and

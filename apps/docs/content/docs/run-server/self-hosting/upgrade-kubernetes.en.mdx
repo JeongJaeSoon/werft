@@ -224,6 +224,10 @@ The scheduler removes the workspace PVC of an open session whose worker ended mo
 
 For shared support-window and restore principles see [Upgrade compatibility in Single-server upgrade](/run-server/self-hosting/upgrade-compose#업그레이드-호환성); for drain rules see [Execution isolation](/run-server/self-hosting/explanation/isolation#계약이-오를-때-claim된-worker의-drain); for empty-bucket startup checks see [Prepare checkpoint bucket](/run-server/self-hosting/prepare-storage#비워진-bucket) and [Backup and restore](/run-server/self-hosting/backup-and-restore#kubernetes-설치).
 
+### Release that hides and deletes conversations [#대화를-숨기고-삭제하는-릴리스]
+
+From the release after `v0.6.19`, conversations are hidden and deleted in the console. **Do not roll back to an earlier release while any conversation is hidden or being deleted.** An earlier release shows hidden conversations again. For where to see hidden conversations and scheduled deletions, and what happens when you roll back and upgrade again, see [the matching section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#대화를-숨기고-삭제하는-릴리스).
+
 ### Release that cuts what is not picked when the responsible team changes [#담당-팀을-바꿀-때-고르지-않은-것을-끊는-릴리스]
 
 From the release after `v0.6.19`, changing an agent's responsible team cuts the connections, separately added administrators and API keys that were not picked, and pauses its routines. Past sessions and past usage belong to the team of that time. For what the upgrade changes at once and the SQL to run before rolling back, see [the matching section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#담당-팀을-바꿀-때-고르지-않은-것을-끊는-릴리스).

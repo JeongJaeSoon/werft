@@ -49,6 +49,7 @@ import {
 import { UNPOSTED_REASONS_SQL } from "../schema-shared.ts";
 import { closedTaskReasonOf, latestTurnSources } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { postInHidden, proposalOfHidden } from "./hidden-conversations.ts";
 import { lockSlackSourceMark } from "./source-mark-lock.ts";
 
 // The places an item of each kind is found in.
@@ -317,14 +318,21 @@ export function createPostgresLookAroundProposals(
           // A deletion of the post marks it under this lock, then withdraws
           // what rests on it: it is seen here, or it sees this row.
           await tx.execute(lockSlackSourceMark(post));
-          const deleted = rowsOf(
+          const gone = rowsOf(
             await tx.execute(sql`
               SELECT 1 FROM deleted_sources
               WHERE (workspace_id, team_id, channel_id, ts) =
                 (${post.workspaceId}::uuid, ${post.teamId}, ${post.channelId},
-                 ${post.ts})`),
+                 ${post.ts})
+              UNION ALL SELECT 1 WHERE ${postInHidden({
+                workspaceId: sql`${post.workspaceId}::uuid`,
+                teamId: sql`${post.teamId}`,
+                channelId: sql`${post.channelId}`,
+                ts: sql`${post.ts}`,
+                agentId: sql`${run.agentId}::uuid`,
+              })}`),
           );
-          if (deleted.length > 0) {
+          if (gone.length > 0) {
             return { outcome: "refused", reason: "item_gone" };
           }
         }
@@ -690,7 +698,8 @@ export async function lookAroundStartable(
           AND sb.external_surface_id = l.channel_id
         ORDER BY sb.created_at DESC LIMIT 1) b ON true
       WHERE p.id = ${input.proposalId}::uuid
-        AND p.agent_id = ${input.agentId}::uuid AND l.card_ts IS NOT NULL`),
+        AND p.agent_id = ${input.agentId}::uuid AND l.card_ts IS NOT NULL
+        AND NOT ${proposalOfHidden()}`),
   );
   if (row === undefined) return null;
   const sources = await lookAroundSources(db, row.routine_run_id, [row.id]);

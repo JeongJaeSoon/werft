@@ -15,8 +15,16 @@ import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresSessionShareStore } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
+import { createPostgresConversationHiding } from "../surface/conversation-hiding.ts";
 import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
+import {
+  actIn,
+  hidingDm,
+  hidingThread,
+  hidingWorld,
+} from "../testing/hiding.ts";
+import { idOf } from "../testing/people.ts";
 import { seedSessionCleanup } from "../testing/session-cleanups.ts";
 import { partitionedSession } from "../testing/sessions.ts";
 
@@ -195,6 +203,55 @@ async function workspace() {
 
 const ids = (items: AuditTarget[]) => items.map((item) => item.id);
 
+test("a conversation has a row for each thread or topic the person asked in, which says when an admin hid that one", async () => {
+  const world = await hidingWorld(db, "private_channel");
+  const threads = [
+    await hidingThread(db, world, "1710000001.0"),
+    await hidingThread(db, world, "1710000002.0"),
+  ] as const;
+  // Another person's thread of the channel is not a row of theirs.
+  await hidingThread(db, world, "1710000003.0", world.admin);
+  const topics = [
+    await hidingDm(db, world),
+    await hidingDm(db, world),
+  ] as const;
+  const act = actIn(world, world.primaryOwner);
+  const hiding = createPostgresConversationHiding(db, "disabled");
+  for (const { sessionId } of [threads[0], topics[0]]) {
+    await hiding.hide({
+      ...act,
+      receiptId: randomUUID(),
+      ref: { by: "id", id: sessionId },
+      reason: "sensitive",
+      keep: [],
+    });
+  }
+  const { items } = await createPostgresSessionShareStore(db).auditTargets({
+    ownerId: world.workspaceId,
+    workspaceId: world.workspaceId,
+    userId: idOf(world.member),
+    viewer: act.viewer,
+    limit: 50,
+  });
+  const rows = items.map((item) => [
+    item.kind === "session" ? item.id : item.topic_id,
+    item.hidden_at !== null,
+  ]);
+  expect(rows.sort()).toEqual(
+    [
+      [threads[0].topicId, true],
+      [threads[0].sessionId, true],
+      [threads[1].topicId, false],
+      [topics[0].topicId, true],
+      [topics[0].sessionId, true],
+      [topics[1].topicId, false],
+      // Their own sharing does not reach a private channel's or a DM's.
+      [threads[1].sessionId, false],
+      [topics[1].sessionId, false],
+    ].sort(),
+  );
+}, 60_000);
+
 test("audit targets of a person list their conversations and sessions", async () => {
   const ws = await workspace();
   const dm = await ws.conversation({ kind: "dm", personUserId: ws.person });
@@ -253,9 +310,11 @@ test("audit targets of a person list their conversations and sessions", async ()
   expect(page.items[3]).toEqual({
     kind: "conversation",
     id: dm,
+    topic_id: null,
     conversation_kind: "dm",
     agent_id: ws.agentId,
     last_activity_at: "2026-11-01T00:00:02.000000Z",
+    hidden_at: null,
     turn_count: 2,
   });
 

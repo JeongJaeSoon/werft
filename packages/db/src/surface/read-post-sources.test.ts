@@ -19,6 +19,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresConversationReadToolStore } from "../conversations/conversation-read-tools.ts";
 import {
   createPostgresPendingRequests,
+  createPostgresSessionControl,
   createPostgresSessionUnitOfWork,
   createPostgresWorkerPendingStore,
 } from "../index.ts";
@@ -26,7 +27,12 @@ import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { removeAllRecords } from "../testing/conversation-records.ts";
 import { checkpointOf, testWorkerGateway } from "../testing/gateway.ts";
-import { claimLaunch, sampleAppCatalog } from "../testing/sessions.ts";
+import { confirmExecutionGone } from "../testing/launches.ts";
+import {
+  claimLaunch,
+  sampleAppCatalog,
+  sessionRow,
+} from "../testing/sessions.ts";
 import {
   FIRST_TS,
   SLACK_CHANNEL,
@@ -304,6 +310,20 @@ async function running(s: SlackAcceptanceStage, input: AcceptSessionInput) {
         },
         checkpoint: checkpointOf(sessionId, 0),
       }),
+    /** The worker leaves as the pause or close it drains for asks. */
+    drain: async () => {
+      const { control } = await gateway.pendingControl(worker.principal, {
+        ...worker.scope,
+        answers_after: 0,
+      });
+      if (control?.kind !== "pause") throw new Error("no drain asked");
+      await gateway.release(worker.principal, {
+        ...worker.scope,
+        reason: "pause",
+        pause_control_id: control.control_id,
+      });
+      await confirmExecutionGone(db, worker.executionId);
+    },
   };
 }
 
@@ -461,6 +481,38 @@ test("[보안] a turn that runs stops with the message that asked for it, and go
         sql`${schema.receipts.operation} = 'create_session' AND ${schema.receipts.targetRef}->>'session_id' = ${turn.sessionId}`,
       ),
   ).toMatchObject([{ error: { code: "SOURCE_DELETED" } }]);
+});
+
+test("[보안] the turn of a session being closed stops with the message, and the session closes as asked", async () => {
+  const s = await slackAcceptanceStage(db);
+  const turn = await running(s, slackStart(s));
+  const admission = async () => {
+    const { admissionState, revision, ownerId } = await sessionRow(
+      db,
+      turn.sessionId,
+    );
+    return { admissionState, revision, ownerId };
+  };
+  const { ownerId, revision } = await admission();
+  const closed = await createPostgresSessionControl(db).closeAtomic({
+    principal: { ownerId },
+    sessionId: turn.sessionId,
+    idempotencyKey: randomUUID(),
+    payloadHash: "close",
+    expectedRevision: revision,
+    reason: null,
+    now: new Date(),
+  });
+  expect(closed.outcome).toBe("accepted");
+  await turn.callModel();
+  await createPostgresSlackSourceMarkStore(db).markDeleted(mentionMark(s));
+  expect((await admission()).admissionState).toBe("closing");
+  await expect(turn.callModel()).rejects.toThrow();
+  expect((await turn.poll()).control).toMatchObject({ kind: "interrupt" });
+  await turn.end();
+  await turn.drain();
+  expect((await admission()).admissionState).toBe("closed");
+  expect(await toldIn(turn.sessionId)).not.toContain(DELETED);
 });
 
 test.each([

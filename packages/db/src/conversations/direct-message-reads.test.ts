@@ -1001,6 +1001,7 @@ describe("a DM's messages across its topics", () => {
       places: new Map(),
       messages: [],
       nextCursor: null,
+      hiddenTopics: [],
       open: false,
     });
   });

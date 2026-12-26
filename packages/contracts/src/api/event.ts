@@ -87,6 +87,8 @@ export const PLATFORM_SYSTEM_SUBTYPE_VALUES = [
   "emergency_stopped",
   // Its agent was deleted: what ran or waited in the session ended.
   "agent_deleted",
+  // An admin hid its conversation: the same, and a later message goes on.
+  "conversation_hidden",
   "recovery_decision",
   "transcript_limit_reached",
   "workspace_limit_mode",

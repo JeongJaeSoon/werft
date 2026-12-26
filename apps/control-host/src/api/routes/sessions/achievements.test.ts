@@ -895,6 +895,7 @@ describe("a session's achievements", () => {
                 creatorApiKeyId: null,
               }),
               cleanedUp: async () => null,
+              hiddenByAdmin: async () => false,
             },
           }),
           store: {
@@ -969,6 +970,7 @@ describe("a session's achievements", () => {
                   creatorApiKeyId: null,
                 }),
                 cleanedUp: async () => null,
+                hiddenByAdmin: async () => false,
               },
             }),
             store: {
@@ -1203,6 +1205,7 @@ describe("POST /v1/achievements/{id}/review", () => {
                 creatorApiKeyId: null,
               }),
               cleanedUp: async () => null,
+              hiddenByAdmin: async () => false,
             },
             agents: {
               async agentOf(_workspace, resource) {

@@ -117,6 +117,7 @@ export async function reason(
       visibleTo: async () => true,
       originOf: async () => ({ creatorUserId: null, creatorApiKeyId: id() }),
       cleanedUp: async () => null,
+      hiddenByAdmin: async () => false,
       ...world.sessions,
     },
     conversations: {
