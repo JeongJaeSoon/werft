@@ -1,11 +1,12 @@
 import { describe, expect, test } from "bun:test";
+import type { TurnFileHeld } from "@werft-ai/contracts";
 import {
   heldSlackBody,
   slackBodyOf,
   slackMessageSchema,
 } from "./slack-message-place.ts";
 import {
-  filesOfOurs,
+  filesFrom,
   SLACK_FILES_MARK,
   withoutFileNames,
 } from "./slack-post-files.ts";
@@ -100,12 +101,28 @@ test("a bot's post gives no files and keeps its subtype", () => {
   expect(post.files).toBeUndefined();
 });
 
-test("files are taken of the workspace's people and guests only", () => {
+test("[보안] files are read of the workspace's people and guests only, and the rest are named with why", () => {
   const files = [{ id: "F1", name: null }];
-  expect(filesOfOurs(files, "member")).toEqual({ files });
-  expect(filesOfOurs(files, "guest")).toEqual({ files });
-  expect(filesOfOurs(undefined, "member")).toEqual({});
-  for (const writer of ["external", "unknown", undefined] as const) {
-    expect(filesOfOurs(files, writer)).toEqual({});
-  }
+  expect(filesFrom(files, "member")).toEqual({ files });
+  expect(filesFrom(files, "guest")).toEqual({ files });
+  expect(filesFrom(undefined, "member")).toEqual({});
+  const held = (reason: TurnFileHeld) => ({
+    files: [{ id: "F1", name: null, held: reason }],
+  });
+  expect(filesFrom(files, "external")).toEqual(held("outsider"));
+  expect(filesFrom(files, "unknown")).toEqual(held("unknown_poster"));
+  expect(filesFrom(files, undefined)).toEqual(held("unknown_poster"));
+});
+
+test("a message brings its first 20 files, and names the rest", () => {
+  const files = Array.from({ length: 22 }, (_, at) => ({
+    id: `F${at + 1}`,
+    name: null,
+  }));
+  const taken = filesFrom(files, "member").files ?? [];
+  expect(taken.map(({ held }) => held)).toEqual([
+    ...Array.from({ length: 20 }, () => undefined),
+    "too_many",
+    "too_many",
+  ]);
 });

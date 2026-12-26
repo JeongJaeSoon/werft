@@ -1,25 +1,28 @@
 import type {
   TurnFile,
+  TurnFileHeld,
   TurnFileUnread,
   TurnUnreadFile,
 } from "@werft-ai/contracts";
 import type { TurnRecord } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
-import { collectObjectsAgain } from "../sessions/index.ts";
+import {
+  collectObjectsAgain,
+  collectObjectsOfSessionsAgain,
+} from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 
 // The files attached to the Slack posts a session's turns took as their own
-// input (`slack_post_authors.files`). A post reaches a turn by the rules its
-// text did, and its files go with it; a deleted post keeps no row, so its
-// files are no session's from then on.
-
-/** A file as its post's row keeps it: what Slack calls it, never its bytes. */
-export type SlackPostFile = { id: string; name: string | null };
+// input (`slack_post_authors.files`, and `slack_held_files` for those no
+// session may read), and those of its thread's earlier posts a turn opened
+// (`session_opened_files`). A post reaches a turn by the rules its text did,
+// and its files go with it; a deleted post keeps no row, so its files are no
+// session's from then on.
 
 const filesOf = (sessionId: SQL) => sql`
   SELECT t.sequence, s.workspace_id, s.agent_release_id, p.ts, file.position,
-    file.value->>'id' AS id, file.value->>'name' AS name
+    file.id, file.name, file.held
   FROM turns t
   JOIN sessions s ON s.id = t.session_id
   CROSS JOIN LATERAL jsonb_array_elements(t.sources->'direct') source
@@ -27,11 +30,24 @@ const filesOf = (sessionId: SQL) => sql`
     AND p.team_id = source.value->>'team_id'
     AND p.channel_id = source.value->>'channel_id'
     AND p.ts = source.value->>'ts'
-  CROSS JOIN LATERAL jsonb_array_elements(p.files)
-    WITH ORDINALITY AS file (value, position)
+  CROSS JOIN LATERAL (
+    SELECT one.value->>'id' AS id, one.value->>'name' AS name,
+      NULL::text AS held, one.position
+    FROM jsonb_array_elements(p.files)
+      WITH ORDINALITY AS one (value, position)
+    UNION ALL
+    SELECT h.file_id, h.name, h.held, h.position FROM slack_held_files h
+    WHERE (h.workspace_id, h.team_id, h.channel_id, h.ts)
+      = (p.workspace_id, p.team_id, p.channel_id, p.ts)
+  ) file
   WHERE t.session_id = ${sessionId}
     AND jsonb_typeof(t.sources->'direct') = 'array'
-    AND p.files IS NOT NULL`;
+  UNION ALL
+  SELECT o.turn_sequence, o.workspace_id, s.agent_release_id, o.ts, 1,
+    o.file_id, o.name, NULL
+  FROM session_opened_files o
+  JOIN sessions s ON s.id = o.session_id
+  WHERE o.session_id = ${sessionId}`;
 
 const idOf = (sessionId: string) => sql`${sessionId}::uuid`;
 
@@ -74,21 +90,36 @@ export function createPostgresSessionFiles(db: Database) {
         ...(own ? { this_turn: true as const } : {}),
       }));
     },
-    /** Whose app reads the file; null for one no message of the session has. */
+    /**
+     * Whose app reads the file, or why nobody's does, when every message of
+     * the session that has it holds it; null for one no message has.
+     */
     async reader(
       sessionId: string,
       fileId: string,
-    ): Promise<{ workspaceId: string; agentId: string } | null> {
-      const [row] = rowsOf<{ workspace_id: string; agent_id: string }>(
+    ): Promise<{
+      workspaceId: string;
+      agentId: string;
+      held: TurnFileHeld | null;
+    } | null> {
+      const [row] = rowsOf<{
+        workspace_id: string;
+        agent_id: string;
+        held: TurnFileHeld | null;
+      }>(
         await db.execute(sql`
-          SELECT f.workspace_id, r.agent_id
+          SELECT f.workspace_id, r.agent_id, f.held
           FROM (${filesOf(idOf(sessionId))}) f
           JOIN agent_releases r ON r.id = f.agent_release_id
-          WHERE f.id = ${fileId} LIMIT 1`),
+          WHERE f.id = ${fileId} ORDER BY f.held NULLS FIRST LIMIT 1`),
       );
       return row === undefined
         ? null
-        : { workspaceId: row.workspace_id, agentId: row.agent_id };
+        : {
+            workspaceId: row.workspace_id,
+            agentId: row.agent_id,
+            held: row.held,
+          };
     },
     /** Keeps why the file could not be read, or that it was (null). */
     async noteUnread(
@@ -153,6 +184,17 @@ export async function dropSlackFile(
   file: { teamId: string; workspaceId: string; fileId: string },
 ): Promise<void> {
   await db.transaction(async (tx) => {
+    const it = sql`workspace_id = ${file.workspaceId}::uuid
+      AND team_id = ${file.teamId} AND file_id = ${file.fileId}`;
+    await tx.execute(sql`DELETE FROM slack_held_files WHERE ${it}`);
+    const opened = rowsOf<{ session_id: string }>(
+      await tx.execute(sql`DELETE FROM session_opened_files WHERE ${it}
+        RETURNING session_id`),
+    );
+    await collectObjectsOfSessionsAgain(
+      tx,
+      opened.map((row) => row.session_id),
+    );
     const posts = rowsOf<{ channel_id: string; ts: string }>(
       await tx.execute(sql`
         UPDATE slack_post_authors SET files = NULLIF(

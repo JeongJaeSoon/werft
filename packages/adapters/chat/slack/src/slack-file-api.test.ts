@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
+import { TURN_FILE_MAX_BYTES } from "@werft-ai/contracts";
 import { createFakeSlackWebApi } from "@werft-ai/testkit/fakes/slack";
 import { createSlackFileReader } from "./slack-file-api.ts";
 
@@ -47,6 +48,13 @@ describe("a file of a Slack message", () => {
     ["pdf", bytesOf("%PDF-1.7\n\0")],
     ["txt", bytesOf("2026-12-25 12:00 ERROR timed out\n")],
     ["txt", bytesOf("")],
+    ["txt", bytesOf("name,sum\nkim,3\n")],
+    // Excel, Word, PowerPoint and zip start alike.
+    ["bin", bytesOf("PK\x03\x04\x14\0\x06\0")],
+    ["bin", bytesOf("\x1f\x8b\x08\0")],
+    ["bin", bytesOf("\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1\0")],
+    // Starts as UTF-16 does and is none.
+    ["bin", bytesOf("\xff\xfe\x00\xd8\x41\x00")],
   ] as const) {
     test(`is read as ${kind} by its ${body.length} bytes, whatever Slack calls it`, async () => {
       const { read } = slack(
@@ -73,12 +81,22 @@ describe("a file of a Slack message", () => {
     ).toContain("가나");
   });
 
-  test("of another kind is not read, though it is named as text", async () => {
+  test("of 64 MB is read", async () => {
+    expect(TURN_FILE_MAX_BYTES).toBe(64 * 1024 * 1024);
     const { read } = slack(
-      uploaded({ mimetype: "text/plain", name: "a.txt" }),
-      () => new Response(bytesOf("PK\x03\x04\0\0")),
+      uploaded(),
+      () => new Response(new Uint8Array(TURN_FILE_MAX_BYTES)),
     );
-    expect(await read()).toEqual({ outcome: "unread", reason: "unsupported" });
+    const answer = await read();
+    expect(answer.outcome).toBe("read");
+    const over = slack(
+      uploaded(),
+      () => new Response(new Uint8Array(TURN_FILE_MAX_BYTES + 1)),
+    );
+    expect(await over.read()).toEqual({
+      outcome: "unread",
+      reason: "too_large",
+    });
   });
 
   test("at the size limit is read, and one byte over is not", async () => {

@@ -1,4 +1,8 @@
-import { TURN_FILE_MAX_BYTES, type TurnSummary } from "@werft-ai/contracts";
+import {
+  MESSAGE_FILES_MAX,
+  TURN_FILE_MAX_BYTES,
+  type TurnSummary,
+} from "@werft-ai/contracts";
 import { KeyValueList } from "@werft-ai/ui";
 import { ChevronRight } from "lucide-react";
 import { useBlockText } from "./text.ts";
@@ -68,6 +72,7 @@ export function UnreadFiles({
             {name ?? t("session.unreadFiles.unnamed")} ·{" "}
             {t(`session.unreadFile.${reason}`, {
               max: TURN_FILE_MAX_BYTES / (1024 * 1024),
+              count: MESSAGE_FILES_MAX,
             })}
           </li>
         ))}

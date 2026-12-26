@@ -1,4 +1,5 @@
 import {
+  type SessionFileAnswer,
   SLACK_FEATURES,
   slackAppCan,
   TURN_FILE_KIND_VALUES,
@@ -7,6 +8,7 @@ import {
 import { createPostgresSessionFiles, type Database } from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
+  createGate,
   type SecretStore,
   type SurfaceAppStore,
   sessionObjectPrefix,
@@ -19,6 +21,16 @@ import { slackApiOptions } from "./slack-api.ts";
 /** Where a session's files are in the object store, one object a file. */
 export const sessionFilesPrefix = (sessionId: string) =>
   `${sessionObjectPrefix(sessionId)}${TURN_FILES_OBJECT_DIRECTORY}/`;
+
+/** Files read at once by this process: each is whole in its memory. */
+const READS_AT_ONCE = 3;
+
+/** A stored file, by a key that ends in what the reader found it to be. */
+const storedAt = (key: string): SessionFileAnswer => ({
+  outcome: "stored",
+  key,
+  kind: TURN_FILE_KIND_VALUES.find((kind) => key.endsWith(`.${kind}`)) ?? "txt",
+});
 
 type SessionFilesDeps = Parameters<typeof wireSessionFiles>[0];
 
@@ -62,17 +74,18 @@ export function wireSessionFiles(deps: {
 }): WorkerSessionFiles {
   const { files } = deps;
   const reader = createSlackFileReader(deps.slack);
+  const gate = createGate(READS_AT_ONCE);
+  // A worker whose call ran out asks again for a read still under way.
+  const reading = new Map<string, Promise<SessionFileAnswer>>();
   const read: WorkerSessionFiles["store"] = async (sessionId, fileId) => {
     const owner = await files.reader(sessionId, fileId);
     if (owner === null) return { outcome: "unread", reason: "deleted" };
+    if (owner.held !== null) {
+      return { outcome: "unread", reason: "failed", held: owner.held };
+    }
     const prefix = `${sessionFilesPrefix(sessionId)}${fileId}.`;
     const [stored] = await deps.objects.list(prefix);
-    const kind = TURN_FILE_KIND_VALUES.find(
-      (one) => stored === `${prefix}${one}`,
-    );
-    if (stored !== undefined && kind !== undefined) {
-      return { outcome: "stored", key: stored, kind };
-    }
+    if (stored !== undefined) return storedAt(stored);
     const app = await deps.apps.findForAgent(owner.workspaceId, owner.agentId);
     const botToken =
       app !== null && slackAppCan(app, SLACK_FEATURES.files)
@@ -81,15 +94,27 @@ export function wireSessionFiles(deps: {
     if (botToken === null) {
       return { outcome: "unread", reason: "no_permission" };
     }
-    const got = await reader.read(botToken, fileId);
+    const got = await gate(async () => {
+      const file = await reader.read(botToken, fileId);
+      if (file.outcome === "unread") return file;
+      const key = `${prefix}${file.kind}`;
+      await deps.objects.putImmutable(key, file.bytes);
+      return storedAt(key);
+    });
     if (got.outcome === "unread") return got;
-    const key = `${prefix}${got.kind}`;
-    await deps.objects.putImmutable(key, got.bytes);
     // Deleted while it was read: the copy is left to the collection.
     if ((await files.reader(sessionId, fileId)) === null) {
       return { outcome: "unread", reason: "deleted" };
     }
-    return { outcome: "stored", key, kind: got.kind };
+    return got;
+  };
+  const readOnce: WorkerSessionFiles["store"] = (sessionId, fileId) => {
+    const key = `${sessionId}/${fileId}`;
+    const one =
+      reading.get(key) ??
+      read(sessionId, fileId).finally(() => reading.delete(key));
+    reading.set(key, one);
+    return one;
   };
   return {
     upToTurn: (sessionId, turn) => files.upToTurn(sessionId, turn),
@@ -99,16 +124,18 @@ export function wireSessionFiles(deps: {
           session_id: sessionId,
           error_name: error instanceof Error ? error.name : "UnknownError",
         });
-      const answer = await read(sessionId, fileId).catch((error) => {
-        failed("A file attached to a session's message was not read", error);
-        return { outcome: "unread", reason: "failed" } as const;
-      });
+      const answer = await readOnce(sessionId, fileId).catch(
+        (error): SessionFileAnswer => {
+          failed("A file attached to a session's message was not read", error);
+          return { outcome: "unread", reason: "failed" };
+        },
+      );
       // What people are shown of it never holds the file back from the work.
       await files
         .noteUnread(
           sessionId,
           fileId,
-          answer.outcome === "unread" ? answer.reason : null,
+          answer.outcome === "unread" ? (answer.held ?? answer.reason) : null,
         )
         .catch((error) =>
           failed("Whether a session's file was read was not kept", error),

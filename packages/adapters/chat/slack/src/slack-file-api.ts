@@ -1,7 +1,7 @@
 import {
   TURN_FILE_MAX_BYTES,
   type TurnFileKind,
-  type TurnFileUnread,
+  type TurnFileNotRead,
 } from "@werft-ai/contracts";
 import { z } from "zod";
 import {
@@ -13,7 +13,7 @@ import {
 
 /** Where Slack keeps the files uploaded to it. */
 const SLACK_FILES_ORIGIN = "https://files.slack.com";
-const DOWNLOAD_TIMEOUT_MS = 60_000;
+const DOWNLOAD_TIMEOUT_MS = 90_000;
 
 const fileInfoAnswer = z.object({
   file: z.object({
@@ -27,11 +27,14 @@ const fileInfoAnswer = z.object({
 
 const GONE = new Set(["file_not_found", "file_deleted", "not_visible"]);
 
-export type SlackFileRead =
-  | { outcome: "read"; bytes: Uint8Array; kind: TurnFileKind }
-  | { outcome: "unread"; reason: TurnFileUnread };
+/** `bin`: neither a picture, a PDF nor text; what it is, its opener finds out. */
+export type SlackFileKind = TurnFileKind | "bin";
 
-const unread = (reason: TurnFileUnread): SlackFileRead => ({
+export type SlackFileRead =
+  | { outcome: "read"; bytes: Uint8Array; kind: SlackFileKind }
+  | { outcome: "unread"; reason: TurnFileNotRead };
+
+const unread = (reason: TurnFileNotRead): SlackFileRead => ({
   outcome: "unread",
   reason,
 });
@@ -99,7 +102,7 @@ export function createSlackFileReader(
       }
       const bytes = await bodyWithin(response, maxBytes);
       if (bytes === null) return unread("too_large");
-      return readable(bytes) ?? unread("unsupported");
+      return told(bytes);
     },
   };
 }
@@ -126,10 +129,10 @@ const startsWith = (bytes: Uint8Array, text: string, at = 0) =>
 /**
  * What the bytes are, whatever name or type the file was given: a picture or
  * PDF by how it starts, and text by having no NUL. UTF-16, the text that has
- * them, is made UTF-8. Null for the rest.
+ * them, is made UTF-8. The rest is kept as it came.
  */
-function readable(bytes: Uint8Array): SlackFileRead | null {
-  const as = (kind: TurnFileKind, body = bytes): SlackFileRead => ({
+function told(bytes: Uint8Array): SlackFileRead {
+  const as = (kind: SlackFileKind, body = bytes): SlackFileRead => ({
     outcome: "read",
     bytes: body,
     kind,
@@ -146,9 +149,14 @@ function readable(bytes: Uint8Array): SlackFileRead | null {
     ["\xfe\xff", "utf-16be"],
   ] as const) {
     if (startsWith(bytes, mark)) {
-      const text = new TextDecoder(encoding).decode(bytes);
-      return as("txt", new TextEncoder().encode(text));
+      try {
+        const text = new TextDecoder(encoding, { fatal: true }).decode(bytes);
+        return as("txt", new TextEncoder().encode(text));
+      } catch {
+        // Not text after all: rewritten, it would be broken.
+        return as("bin");
+      }
     }
   }
-  return bytes.includes(0) ? null : as("txt");
+  return as(bytes.includes(0) ? "bin" : "txt");
 }

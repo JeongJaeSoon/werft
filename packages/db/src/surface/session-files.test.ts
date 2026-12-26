@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
+import type { TurnFileHeld } from "@werft-ai/contracts";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -53,7 +54,10 @@ async function twoTurns() {
   const stage = await slackAcceptanceStage(db);
   const sessionId = await opened(stage);
   await uow().appendInputAtomic(slackReply(stage, sessionId));
-  const attach = (ts: string, files: { id: string; name: string }[]) =>
+  const attach = (
+    ts: string,
+    files: { id: string; name: string; held?: TurnFileHeld }[],
+  ) =>
     recordSlackPostAuthors(db, stage.workspaceId, [
       {
         place: placeOf(ts),
@@ -101,12 +105,58 @@ test("a file is read for the sessions whose message has it only", async () => {
   expect(await files().reader(one.sessionId, "F1")).toEqual({
     workspaceId: one.workspaceId,
     agentId: one.agentId,
+    held: null,
   });
   expect(await files().reader(sessionId, "F1")).toBeNull();
   expect(await files().reader(one.sessionId, "F9")).toBeNull();
 });
 
-test("[보안] a file of another channel, posted at the same instant or not, is no session's here", async () => {
+test("[보안] a held file is named to its turn and read by nobody, where an image before it finds none", async () => {
+  const { sessionId, workspaceId, attach } = await twoTurns();
+  await attach(SECOND_TS, [
+    { id: "F3", name: "c.pdf" },
+    { id: "F4", name: "theirs.xlsx", held: "outsider" },
+  ]);
+  expect(await files().upToTurn(sessionId, 2)).toContainEqual({
+    id: "F4",
+    name: "theirs.xlsx",
+    this_turn: true,
+  });
+  expect(await files().reader(sessionId, "F4")).toMatchObject({
+    held: "outsider",
+  });
+  // The column an image before the table reads every file of.
+  const kept = await client.query<{ files: unknown }>(
+    `SELECT files FROM slack_post_authors WHERE workspace_id = $1 AND ts = $2`,
+    [workspaceId, SECOND_TS],
+  );
+  expect(kept.rows[0]?.files).toEqual([{ id: "F3", name: "c.pdf" }]);
+  // One a member posted too is read from their post.
+  await attach(FIRST_TS, [{ id: "F4", name: "theirs.xlsx" }]);
+  expect(await files().reader(sessionId, "F4")).toMatchObject({ held: null });
+  const mark = createPostgresSlackSourceMarkStore(db);
+  await mark.dropFile({ workspaceId, teamId: SLACK_TEAM, fileId: "F4" });
+  expect(await files().reader(sessionId, "F4")).toBeNull();
+});
+
+test("a deleted message takes its held files along", async () => {
+  const { sessionId, workspaceId, attach } = await twoTurns();
+  await attach(SECOND_TS, [
+    { id: "F4", name: "theirs.xlsx", held: "unknown_poster" },
+  ]);
+  await createPostgresSlackSourceMarkStore(db).markDeleted({
+    workspaceId,
+    ...placeOf(SECOND_TS),
+    at: new Date(),
+  });
+  expect(await files().kept(sessionId)).toEqual(new Set(["F1", "F2"]));
+  expect(
+    (await client.query("SELECT 1 FROM slack_held_files WHERE file_id = 'F4'"))
+      .rows.length,
+  ).toBe(0);
+});
+
+test("[보안] a file of another channel,posted at the same instant or not, is no session's here", async () => {
   const { sessionId, workspaceId } = await twoTurns();
   for (const ts of [FIRST_TS, "1792800000.000900"]) {
     await recordSlackPostAuthors(db, workspaceId, [

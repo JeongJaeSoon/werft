@@ -12,6 +12,11 @@ export const sessionFilesKo = {
   "session.unreadFile.external": "Slack 밖에 있는 파일입니다",
   "session.unreadFile.deleted": "Slack에서 삭제된 파일입니다",
   "session.unreadFile.failed": "이번에는 읽지 못했습니다",
+  "session.unreadFile.too_many":
+    "메시지 하나에서 앞의 {count}개까지만 읽습니다",
+  "session.unreadFile.outsider": "다른 회사 사람이 올린 파일은 열지 않습니다",
+  "session.unreadFile.unknown_poster":
+    "누가 올렸는지 Slack에서 확인하지 못했습니다",
 } as const;
 
 export const sessionFilesEn: Record<keyof typeof sessionFilesKo, string> = {
@@ -24,6 +29,12 @@ export const sessionFilesEn: Record<keyof typeof sessionFilesKo, string> = {
   "session.unreadFile.external": "kept outside Slack",
   "session.unreadFile.deleted": "deleted in Slack",
   "session.unreadFile.failed": "could not be read this time",
+  "session.unreadFile.too_many":
+    "only the first {count} files of a message are read",
+  "session.unreadFile.outsider":
+    "files from people of another organization are not opened",
+  "session.unreadFile.unknown_poster":
+    "Slack could not confirm who posted the file",
 };
 
 export const sessionFilesJa: Record<keyof typeof sessionFilesKo, string> = {
@@ -36,4 +47,9 @@ export const sessionFilesJa: Record<keyof typeof sessionFilesKo, string> = {
   "session.unreadFile.external": "Slack の外にあるファイルです",
   "session.unreadFile.deleted": "Slack で削除されたファイルです",
   "session.unreadFile.failed": "今回は読めませんでした",
+  "session.unreadFile.too_many":
+    "1 件のメッセージで読むのは最初の {count} 個までです",
+  "session.unreadFile.outsider": "ほかの会社の人が投稿したファイルは開きません",
+  "session.unreadFile.unknown_poster":
+    "誰が投稿したかを Slack で確認できませんでした",
 };

@@ -128,7 +128,7 @@ export const turnUnreadFileSchema = z.object({
   }),
   reason: z.enum(TURN_FILE_UNREAD_VALUES).meta({
     description:
-      "`no_permission`: the agent's Slack app may read no files. `unsupported`: neither a picture, a PDF nor text. `external`: kept outside Slack. `failed`: it did not arrive, and is asked for again.",
+      "`no_permission`: the agent's Slack app may read no files. `too_large`: over 64 MB. `too_many`: past the first 20 files of its message. `outsider`: posted by a person of another organization. `unknown_poster`: Slack did not say who posted it. `unsupported`: of a kind read before v0.6.21 refused. `external`: kept outside Slack. `failed`: it did not arrive, and is asked for again.",
   }),
 });
 export type TurnUnreadFile = z.infer<typeof turnUnreadFileSchema>;

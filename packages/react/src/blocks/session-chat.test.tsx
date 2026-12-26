@@ -1575,8 +1575,9 @@ describe("SessionChat's sides for an instruction, by who asked", async () => {
       requester: asked("user", {}),
       created_by: person,
       unread_files: [
-        { name: "trace.zip", reason: "unsupported" as const },
+        { name: "trace.zip", reason: "outsider" as const },
         { name: null, reason: "too_large" as const },
+        { name: "21.csv", reason: "too_many" as const },
       ],
     };
     const unread = (item: Element) =>
@@ -1584,8 +1585,9 @@ describe("SessionChat's sides for an instruction, by who asked", async () => {
         (line) => line.textContent,
       );
     const said = [
-      "trace.zip · 그림, PDF, 텍스트 파일이 아닙니다",
-      "이름 없는 파일 · 20MB를 넘습니다",
+      "trace.zip · 다른 회사 사람이 올린 파일은 열지 않습니다",
+      "이름 없는 파일 · 64MB를 넘습니다",
+      "21.csv · 메시지 하나에서 앞의 20개까지만 읽습니다",
     ];
     expect(unread(show(over))).toEqual(said);
     const folded = show({ ...over, person_message: null, brief });

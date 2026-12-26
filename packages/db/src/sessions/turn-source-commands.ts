@@ -143,3 +143,15 @@ export async function collectObjectsAgain(
       AND id IN (SELECT t.session_id FROM turns t
         WHERE t.sources @> ${JSON.stringify({ direct: [source] })}::jsonb)`);
 }
+
+/** The same for sessions known by id. */
+export async function collectObjectsOfSessionsAgain(
+  tx: Database,
+  sessionIds: readonly string[],
+): Promise<void> {
+  if (sessionIds.length === 0) return;
+  await tx.execute(sql`
+    UPDATE sessions SET checkpoint_collection_settled_at = NULL
+    WHERE id = ANY(${sql.param(sessionIds)}::uuid[])
+      AND checkpoint_collection_settled_at IS NOT NULL`);
+}

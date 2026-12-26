@@ -416,6 +416,7 @@ export {
 } from "./turn-projections.ts";
 export {
   collectObjectsAgain,
+  collectObjectsOfSessionsAgain,
   inputTurnOfSession,
   latestTurnSources,
   lockSessionForSourceInput,

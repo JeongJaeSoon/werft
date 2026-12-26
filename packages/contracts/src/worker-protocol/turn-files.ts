@@ -1,12 +1,15 @@
 import { z } from "zod";
-import { TURN_FILE_UNREAD_VALUES } from "../domain/turn-file-unread.ts";
+import {
+  TURN_FILE_HELD_VALUES,
+  TURN_FILE_NOT_READ_VALUES,
+} from "../domain/turn-file-unread.ts";
 
 // Files a person attached to a message a turn takes. The turn names them; the
 // worker asks for each one it does not have, and reads the bytes from the
 // session's own object prefix.
 
 /** The largest file handed to a session, by the bytes that arrived. */
-export const TURN_FILE_MAX_BYTES = 20 * 1024 * 1024;
+export const TURN_FILE_MAX_BYTES = 64 * 1024 * 1024;
 
 /** Where a session's files are, under its object prefix. */
 export const TURN_FILES_OBJECT_DIRECTORY = "attachments";
@@ -23,7 +26,7 @@ export const turnFileSchema = z.object({
 });
 export type TurnFile = z.infer<typeof turnFileSchema>;
 
-/** What a file's bytes are, which is also its extension on disk. */
+/** The forms a file is told apart by; an older worker names it on disk so. */
 export const TURN_FILE_KIND_VALUES = [
   "png",
   "jpg",
@@ -38,11 +41,14 @@ export const sessionFileAnswerSchema = z.discriminatedUnion("outcome", [
   z.object({
     outcome: z.literal("stored"),
     key: z.string().min(1),
+    /** `txt` for a file of any other form too: an older worker reads no more. */
     kind: z.enum(TURN_FILE_KIND_VALUES),
   }),
   z.object({
     outcome: z.literal("unread"),
-    reason: z.enum(TURN_FILE_UNREAD_VALUES),
+    reason: z.enum(TURN_FILE_NOT_READ_VALUES),
+    /** Why the file is asked of nobody; `reason` is then `failed`. */
+    held: z.enum(TURN_FILE_HELD_VALUES).optional(),
   }),
 ]);
 export type SessionFileAnswer = z.infer<typeof sessionFileAnswerSchema>;

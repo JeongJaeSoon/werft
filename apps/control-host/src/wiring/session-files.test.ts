@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { brandedSessionIdSchema } from "@werft-ai/contracts";
+import {
+  brandedSessionIdSchema,
+  TURN_FILE_HELD_VALUES,
+  type TurnFileHeld,
+} from "@werft-ai/contracts";
 import { sessionFilesPrefix, wireSessionFiles } from "./session-files.ts";
 
 const sessionId = () => brandedSessionIdSchema.parse(randomUUID());
@@ -14,6 +18,7 @@ function stage(
     body?: BodyInit;
     /** Whether the session's messages still have F1, read by read. */
     has?: () => boolean;
+    held?: TurnFileHeld;
     /** The store that keeps what could not be read does not answer. */
     noteFails?: boolean;
   } = {},
@@ -27,7 +32,9 @@ function stage(
     files: {
       upToTurn: async () => [],
       reader: async (session, fileId) =>
-        session === SESSION && fileId === "F1" && has() ? OWNER : null,
+        session === SESSION && fileId === "F1" && has()
+          ? { ...OWNER, held: options.held ?? null }
+          : null,
       kept: async () => new Set(["F1"]),
       noteUnread: async (_session, _file, reason) => {
         if (options.noteFails) throw new Error("storage");
@@ -133,12 +140,41 @@ describe("a file attached to a session's message", () => {
     });
   });
 
-  test("that is no picture, PDF or text is stored nowhere", async () => {
-    const { files, stored } = stage({ body: new Uint8Array([80, 75, 3, 0]) });
-    expect(await files.store(SESSION, "F1")).toEqual({
-      outcome: "unread",
-      reason: "unsupported",
+  test("that is no picture, PDF or text is kept as it came, and an older worker can take it", async () => {
+    const { files, stored, calls } = stage({
+      body: new Uint8Array([80, 75, 3, 0]),
     });
-    expect(stored.size).toBe(0);
+    const key = `${sessionFilesPrefix(SESSION)}F1.bin`;
+    const answer = { outcome: "stored", key, kind: "txt" } as const;
+    expect(await files.store(SESSION, "F1")).toEqual(answer);
+    expect(Buffer.from(stored.get(key) ?? [])).toEqual(
+      Buffer.from([80, 75, 3, 0]),
+    );
+    expect(await files.store(SESSION, "F1")).toEqual(answer);
+    expect(calls).toHaveLength(2);
+  });
+
+  for (const held of TURN_FILE_HELD_VALUES) {
+    test(`[보안] held as ${held} is asked of nobody, and why is kept`, async () => {
+      const { files, stored, calls, noted } = stage({ held });
+      expect(await files.store(SESSION, "F1")).toEqual({
+        outcome: "unread",
+        reason: "failed",
+        held,
+      });
+      expect(calls).toEqual([]);
+      expect(stored.size).toBe(0);
+      expect(noted).toEqual([held]);
+    });
+  }
+
+  test("asked for again while it is being read is read once", async () => {
+    const { files, calls } = stage();
+    const both = await Promise.all([
+      files.store(SESSION, "F1"),
+      files.store(SESSION, "F1"),
+    ]);
+    expect(both[0]).toEqual(both[1]);
+    expect(calls).toHaveLength(2);
   });
 });
