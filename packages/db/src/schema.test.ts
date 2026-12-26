@@ -6,7 +6,6 @@ import {
   actionAppliesTo,
   CREDENTIAL_REF_PATTERN as CONTRACT_CREDENTIAL_REF_PATTERN,
   RESOURCE_KIND_VALUES as CONTRACT_RESOURCE_KIND_VALUES,
-  CREDENTIAL_BINDING_TARGET_VALUES,
   RECEIPT_STATUS_VALUES,
   SESSION_STATUS_VALUES,
 } from "@werft-ai/contracts";
@@ -15,7 +14,6 @@ import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "./migrate.ts";
 import {
   admissionState,
-  CREDENTIAL_BINDING_TARGETS,
   CREDENTIAL_REF_PATTERN,
   checkpoints,
   events,
@@ -46,9 +44,6 @@ afterEach(async () => {
 describe("database schema", () => {
   test("uses the contract session status values", () => {
     expect(sessionStatus.enumValues).toEqual([...SESSION_STATUS_VALUES]);
-    expect(CREDENTIAL_BINDING_TARGETS).toEqual(
-      CREDENTIAL_BINDING_TARGET_VALUES,
-    );
     expect(CREDENTIAL_REF_PATTERN).toBe(CONTRACT_CREDENTIAL_REF_PATTERN);
   });
 

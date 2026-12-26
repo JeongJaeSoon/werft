@@ -302,8 +302,16 @@ const HAND_WRITTEN = [
   "trigger CREATE TRIGGER workspaces_put_off_deletions AFTER UPDATE OF primary_owner_user_id ON public.workspaces FOR EACH ROW WHEN ((old.primary_owner_user_id IS DISTINCT FROM new.primary_owner_user_id)) EXECUTE FUNCTION workspaces_put_off_deletions() enabled=O",
 ];
 
+// To be dropped soon. schema.ts declares none of it, so no statement names it;
+// it stays until every release that may run beside a migration has stopped
+// naming it too. v0.6.20 still reads and writes the caller limits' whole row.
+// The migration that drops it deletes this list.
+const TO_BE_DROPPED = [
+  "column agent_caller_limits.credentials_deny text[] not null default '{}'::text[]",
+];
+
 // Sorted as readCatalog returns its lines.
-const MIGRATIONS_ONLY = [...HAND_WRITTEN].sort();
+const MIGRATIONS_ONLY = [...HAND_WRITTEN, ...TO_BE_DROPPED].sort();
 
 // The same 0549 CHECK as schema.ts declares it, without the NOT VALID the
 // migration leaves it with.
