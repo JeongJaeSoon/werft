@@ -3,6 +3,7 @@ import { type Principal, scopesForRole } from "@werft-ai/contracts";
 import {
   callerFor,
   createAuthorizationPolicy,
+  type KeyServiceTrouble,
   SessionServiceError,
 } from "@werft-ai/platform";
 import {
@@ -92,6 +93,36 @@ test("the installation's own addresses are read afresh on every read, as the wat
   expect((await watching.read(person("admin"))).installation_hosts).toEqual({
     state: "known",
   });
+});
+
+test("what keeps the key service from being used is told while it does, to an admin alone", async () => {
+  let trouble: KeyServiceTrouble | null = {
+    reason: "key_disabled",
+    since: new Date("2026-12-27T00:00:00.000Z"),
+  };
+  let asked = 0;
+  const watching = createInstallationStatusReader({
+    authorization: createAuthorizationPolicy({
+      agents: { agentOf: async () => null, isAdmin: async () => false },
+      decisions: { record: async () => {} },
+    }),
+    status: { profile: "production", no_disk_quota: false },
+    keyServiceTrouble: async () => {
+      asked += 1;
+      return trouble;
+    },
+  });
+  expect((await watching.read(person("admin"))).key_service_trouble).toEqual({
+    reason: "key_disabled",
+    since: "2026-12-27T00:00:00.000Z",
+  });
+  trouble = null;
+  expect(await watching.read(person("admin"))).toEqual({
+    profile: "production",
+    no_disk_quota: false,
+  });
+  expect(await outcome(watching.read(person("member")))).toBe("FORBIDDEN");
+  expect(asked).toBe(2);
 });
 
 test("only the exact off the scheduler accepts means no disk quota", () => {

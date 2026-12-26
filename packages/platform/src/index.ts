@@ -411,6 +411,7 @@ export * from "./scheduler/worker-images.ts";
 export * from "./scheduler/yield.ts";
 export * from "./secrets/search-pass.ts";
 export * from "./secrets/secret-cipher.ts";
+export * from "./secrets/wrapped-key-box.ts";
 export * from "./catalog/bindings.ts";
 export * from "./catalog/catalog.ts";
 export * from "./catalog/credentials.ts";

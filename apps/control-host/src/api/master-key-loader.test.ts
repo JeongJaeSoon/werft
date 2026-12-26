@@ -7,7 +7,7 @@ import ts from "typescript";
 // one loader, so a command run beside the API takes the key the same way.
 
 const SRC = join(import.meta.dir, "..");
-const LOADER = "api/catalog-config.ts";
+const LOADER = "wiring/secret-box.ts";
 const SETTING_NAMES = new Set([
   "PLATFORM_SECRET_KEY",
   "PLATFORM_SECRET_KEY_FILE",
@@ -94,7 +94,7 @@ function callsLoader(source: string): boolean {
     (statement) =>
       ts.isImportDeclaration(statement) &&
       ts.isStringLiteral(statement.moduleSpecifier) &&
-      /(^|\/)catalog-config\.ts$/.test(statement.moduleSpecifier.text) &&
+      /(^|\/)secret-box\.ts$/.test(statement.moduleSpecifier.text) &&
       statement.importClause?.namedBindings !== undefined &&
       ts.isNamedImports(statement.importClause.namedBindings) &&
       statement.importClause.namedBindings.elements.some(
@@ -140,7 +140,7 @@ describe("one master key loader", () => {
           "const c = env[SECRET_KEY_SETTING];",
           "const { PLATFORM_SECRET_KEY: d } = env;",
           'const e = "PLATFORM_SECRET_KEY";',
-          'import { SECRET_KEY_SETTING as S } from "./catalog-config.ts";',
+          'import { SECRET_KEY_SETTING as S } from "./secret-box.ts";',
           "const { [SECRET_KEY_FILE_SETTING]: g } = process.env;",
           "const h = env[cfg.SECRET_KEY_SETTING];",
           "const i = `PLATFORM_SECRET_KEY_FILE`;",
@@ -151,7 +151,7 @@ describe("one master key loader", () => {
     ).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
     expect(
       callsLoader(
-        'import { loadSecretKey } from "./catalog-config.ts";\nloadSecretKey(env);',
+        'import { loadSecretKey } from "./secret-box.ts";\nloadSecretKey(env);',
       ),
     ).toBe(true);
     expect(callsLoader("loadSecretKey(env);")).toBe(false);

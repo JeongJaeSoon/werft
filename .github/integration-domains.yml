@@ -317,6 +317,7 @@ domains:
       - tests/drain-park-flow.
       - tests/feature-gate-flow.
       - tests/interrupt-flow.
+      - tests/key-custody.
       - tests/lease-clock.
       - tests/park-resume-flow.
       - tests/tool-call-audit.
@@ -816,6 +817,7 @@ domains:
       - tests/receipt-writes.
       - tests/routine-instruction-writes.
       - tests/schema-descriptions.
+      - tests/secret-places.
       - tests/server-auth-wiring.
       - tests/server-file-read.
       - tests/server-heartbeat-wiring.

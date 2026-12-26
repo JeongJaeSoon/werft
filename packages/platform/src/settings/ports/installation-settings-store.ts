@@ -37,6 +37,8 @@ export interface InstallationSettings {
    * read was asked to open them, and only a row's own.
    */
   stored: ReadonlyMap<string, string>;
+  /** References whose value the key service did not open; absent reads as none. */
+  notOpened?: ReadonlySet<string>;
   /** Rows left out because they no longer parse, as `<kind>:<id>`. */
   invalid: readonly string[];
 }

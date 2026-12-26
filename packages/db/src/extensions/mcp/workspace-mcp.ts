@@ -26,6 +26,7 @@ import {
 } from "../../schema.ts";
 import {
   deleteSecretInTx,
+  needSecretsInTx,
   readSecretInTx,
   secretTransaction,
   writeSecretInTx,
@@ -1000,6 +1001,19 @@ export function createPostgresWorkspaceMcpStore(
         }
         const record = await readRecord(tx, ws, server.id, ref);
         if (record === null) return null;
+        const tokens = [
+          slotOf(ws, server.id, "mcp_refresh_token", ref),
+          slotOf(ws, server.id, "mcp_access_token", ref),
+        ];
+        // Before `decide`, which may use up the refresh token: the new tokens
+        // can be kept by then.
+        await needSecretsInTx(tx, keys, {
+          open: [
+            ...tokens,
+            slotOf(ws, server.id, "mcp_client_secret", SUBJECT),
+          ],
+          seal: tokens,
+        });
         // The client is the server's: its secret is under the workspace.
         const read = (purpose: SecretPurpose, owner = ref) =>
           readSecretInTx(tx, keys, slotOf(ws, server.id, purpose, owner));
@@ -1355,6 +1369,14 @@ export function createPostgresWorkspaceMcpStore(
         const secret = (purpose: SecretPurpose, subject: string) =>
           readSecretInTx(tx, keys, slotOf(ws, server.id, purpose, subject));
         const revocations: WorkspaceMcpRevocation[] = [];
+        // All at once: the loop then runs through whatever it holds.
+        await needSecretsInTx(tx, keys, {
+          open: cut.flatMap((row) => [
+            slotOf(ws, server.id, "mcp_refresh_token", row.subject),
+            slotOf(ws, server.id, "mcp_access_token", row.subject),
+          ]),
+          seal: [],
+        });
         for (const row of cut) {
           const refresh = await secret("mcp_refresh_token", row.subject);
           const token =

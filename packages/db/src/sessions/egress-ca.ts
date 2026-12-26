@@ -23,7 +23,14 @@ import { and, asc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { lockManager } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import { attempts, egressCas } from "../schema.ts";
-import { secretTransaction, transactionWithKeys } from "../secrets/index.ts";
+import {
+  type MasterKeyRewrapSource,
+  sealedOf,
+  sealedRewrapRow,
+  secretTransaction,
+  transactionWithKeys,
+  wrappedColumns,
+} from "../secrets/index.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 import { secretOwnerWorkspace } from "./installation-settings.ts";
@@ -88,18 +95,14 @@ const recordsOf = (rows: readonly Row[]): EgressCaRecord[] =>
 const bindingOf = (row: Brief): SealBinding => ({
   use: EGRESS_CA_KEY_USE,
   aad: Buffer.from(`${row.id}|${row.fingerprint}`),
+  context: { use: EGRESS_CA_KEY_USE },
 });
 
-const openSealedKey = (
-  keys: KeysAtHand,
-  row: Brief,
-  nonce: Uint8Array,
-  ciphertext: Uint8Array,
-) =>
-  keys.open(bindingOf(row), {
-    nonce: Buffer.from(nonce),
-    ciphertext: Buffer.from(ciphertext),
-  });
+/** The row's private key as sealed; null for a row that holds none. */
+const sealedKeyOf = (row: Row): SealedSecret | null =>
+  row.keyNonce === null || row.keyCiphertext === null
+    ? null
+    : sealedOf({ ...row, nonce: row.keyNonce, ciphertext: row.keyCiphertext });
 
 function newAuthority(keys: KeysAtHand, state: "current" | "next", at: Date) {
   const id = randomUUID();
@@ -126,18 +129,16 @@ function newAuthority(keys: KeysAtHand, state: "current" | "next", at: Date) {
     keyVersion: keys.version,
     keyNonce: sealed.nonce,
     keyCiphertext: sealed.ciphertext,
+    ...wrappedColumns(sealed),
   };
 }
 
 function openKey(keys: KeysAtHand, row: Row): string {
-  if (
-    row.keyNonce === null ||
-    row.keyCiphertext === null ||
-    row.keyVersion !== keys.version
-  ) {
+  const sealed = sealedKeyOf(row);
+  if (sealed === null || row.keyVersion !== keys.version) {
     throw new SecretDecryptError();
   }
-  return openSealedKey(keys, row, row.keyNonce, row.keyCiphertext);
+  return keys.open(bindingOf(row), sealed);
 }
 
 /**
@@ -172,6 +173,8 @@ async function retire(tx: Database, row: Row, at: Date): Promise<void> {
       keyVersion: null,
       keyNonce: null,
       keyCiphertext: null,
+      wrappedKey: null,
+      keyRef: null,
     })
     .where(eq(egressCas.id, row.id));
 }
@@ -210,8 +213,10 @@ async function sweep(tx: Database, rows: Row[], at: Date): Promise<Row[]> {
  * else that holds a key runs. Only sealed bytes go out: the key is opened
  * and sealed here.
  */
-export const egressCaKeyRewrap = {
-  ids: async (db: Database): Promise<string[]> =>
+export const egressCaKeyRewrap: MasterKeyRewrapSource = {
+  table: "egress_cas",
+  skipsUnopenable: false,
+  ids: async (db) =>
     (
       await db
         .select({ id: egressCas.id })
@@ -219,8 +224,7 @@ export const egressCaKeyRewrap = {
         .where(isNotNull(egressCas.keyCiphertext))
         .orderBy(asc(egressCas.id))
     ).map((row) => row.id),
-  /** The row, held for this transaction when `lock`; null once it holds no key. */
-  async read(tx: Database, id: string, lock: boolean) {
+  async read(tx, id, lock) {
     // The authorities' one-writer lock, as every change to them takes.
     if (lock) {
       await tx.execute(
@@ -229,28 +233,18 @@ export const egressCaKeyRewrap = {
     }
     const query = tx.select().from(egressCas).where(eq(egressCas.id, id));
     const [row] = lock ? await query.for("update") : await query;
-    if (row?.keyNonce == null || row.keyCiphertext == null) return null;
-    const { keyNonce, keyCiphertext } = row;
-    const open = (keys: KeysAtHand): string | null => {
-      try {
-        return openSealedKey(keys, row, keyNonce, keyCiphertext);
-      } catch (error) {
-        if (error instanceof SecretDecryptError) return null;
-        throw error;
-      }
-    };
-    return {
-      opens: (keys: KeysAtHand) => open(keys) !== null,
-      reseal(from: KeysAtHand, to: KeysAtHand): SealedSecret | null {
-        const pkcs8 = open(from);
-        return pkcs8 === null ? null : to.seal(bindingOf(row), pkcs8);
-      },
-    };
+    const sealed = row === undefined ? null : sealedKeyOf(row);
+    if (row === undefined || sealed === null) return null;
+    return sealedRewrapRow(bindingOf(row), sealed);
   },
-  async write(tx: Database, id: string, sealed: SealedSecret): Promise<void> {
+  async write(tx, id, sealed) {
     await tx
       .update(egressCas)
-      .set({ keyNonce: sealed.nonce, keyCiphertext: sealed.ciphertext })
+      .set({
+        keyNonce: sealed.nonce,
+        keyCiphertext: sealed.ciphertext,
+        ...wrappedColumns(sealed),
+      })
       .where(eq(egressCas.id, id));
   },
 };

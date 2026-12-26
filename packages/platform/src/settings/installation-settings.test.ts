@@ -39,6 +39,23 @@ describe("settingsSnapshot", () => {
     ]);
   });
 
+  test("a connection whose value the key service did not open is unavailable for that reason, not for having none", () => {
+    const snapshot = settingsSnapshot({
+      ...settings,
+      notOpened: new Set(["connection:unreadable"]),
+    });
+    expect([...snapshot.unavailable_connections]).toContain("unreadable");
+    expect(
+      snapshot.left_out.find(({ entry }) => entry === "connection:unreadable")
+        ?.reason,
+    ).toContain("the key service did not open its stored credential");
+    expect(
+      settingsSnapshot(settings).left_out.find(
+        ({ entry }) => entry === "connection:unreadable",
+      )?.reason,
+    ).not.toContain("key service");
+  });
+
   test("an openai_decisions connection is the judge's, never one an agent runs on", () => {
     const withLuna: InstallationSettings = {
       ...settings,

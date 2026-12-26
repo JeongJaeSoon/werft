@@ -42,6 +42,7 @@ import {
   type IdentityStore,
   InstallationConfigUnavailableError,
   InvalidCursorError,
+  KeyServiceError,
   type ResolvedWebSession,
   roleHolds,
   SessionServiceError,
@@ -713,6 +714,20 @@ function useErrorHandlers(
         "BACKEND_UNAVAILABLE",
         error.message,
         true,
+      );
+    }
+    if (error instanceof KeyServiceError) {
+      logger.warn("The key service was not usable during an API request", {
+        error,
+        method: context.req.method,
+        path: context.req.path,
+      });
+      return errorResponse(
+        context,
+        503,
+        "BACKEND_UNAVAILABLE",
+        `A stored credential could not be opened or kept: ${error.message}`,
+        !error.refused,
       );
     }
     // The key lookup in the auth middleware runs before any route, so a

@@ -3,6 +3,22 @@
  * from ko.ts and en.ts like sessions.ts; both catalogs spread these in.
  */
 export const modelsKo = {
+  "settings.keyService.noAnswer":
+    "저장한 비밀 값을 여는 키 서비스(AWS KMS)가 {when}부터 답하지 않습니다.",
+  "settings.keyService.noCredentials":
+    "{when}부터 서버가 키 서비스(AWS KMS)에 로그인하지 못해 저장한 비밀 값을 열 수 없습니다.",
+  "settings.keyService.keyDisabled":
+    "저장한 비밀 값을 여는 AWS KMS 키가 꺼져 있거나 삭제될 예정입니다({when}부터).",
+  "settings.keyService.keyMissing":
+    "저장한 비밀 값을 여는 AWS KMS 키를 찾을 수 없습니다({when}부터).",
+  "settings.keyService.noPermission":
+    "저장한 비밀 값을 여는 AWS KMS 키를 쓸 권한이 서버에 없습니다({when}부터).",
+  "settings.keyService.refused":
+    "키 서비스(AWS KMS)가 {when}부터 비밀 값을 여는 요청을 거절합니다.",
+  "settings.keyService.kept":
+    "이미 연 값은 연 때부터 한 시간까지 쓸 수 있고, 그 뒤에는 모델, Slack, GitHub, MCP 서버 연결과 새 세션이 멈춥니다. 다시 연결되면 저절로 이어집니다.",
+  "settings.keyService.stopped":
+    "모델, Slack, GitHub, MCP 서버 연결과 새 세션이 멈춥니다. 서버 운영자가 키를 다시 쓸 수 있게 하면 저절로 이어집니다.",
   "settings.connections.sections": "AI 모델 설정의 구역",
   "settings.connections.section": "연결",
   "settings.connections.provider": "제공 회사",
@@ -65,6 +81,22 @@ export const modelsKo = {
 };
 
 export const modelsEn: Record<keyof typeof modelsKo, string> = {
+  "settings.keyService.noAnswer":
+    "The key service (AWS KMS) that opens stored credentials has not answered since {when}.",
+  "settings.keyService.noCredentials":
+    "Since {when} the server cannot sign in to the key service (AWS KMS), so stored credentials do not open.",
+  "settings.keyService.keyDisabled":
+    "The AWS KMS key that opens stored credentials is disabled or scheduled for deletion (since {when}).",
+  "settings.keyService.keyMissing":
+    "The AWS KMS key that opens stored credentials cannot be found (since {when}).",
+  "settings.keyService.noPermission":
+    "The server has no permission to use the AWS KMS key that opens stored credentials (since {when}).",
+  "settings.keyService.refused":
+    "The key service (AWS KMS) has refused to open stored credentials since {when}.",
+  "settings.keyService.kept":
+    "Values already opened work for up to an hour from when they were opened. After that, model, Slack, GitHub and MCP server connections and new sessions stop. They resume on their own once the server reaches it again.",
+  "settings.keyService.stopped":
+    "Model, Slack, GitHub and MCP server connections and new sessions stop. They resume on their own once the server operator makes the key usable again.",
   "settings.connections.sections": "Sections of AI models",
   "settings.connections.section": "Connections",
   "settings.connections.provider": "Provider",
@@ -127,6 +159,22 @@ export const modelsEn: Record<keyof typeof modelsKo, string> = {
 };
 
 export const modelsJa: Record<keyof typeof modelsKo, string> = {
+  "settings.keyService.noAnswer":
+    "保存した認証情報を開くキーサービス (AWS KMS) が {when} から応答していません。",
+  "settings.keyService.noCredentials":
+    "{when} からサーバーがキーサービス (AWS KMS) にログインできず、保存した認証情報を開けません。",
+  "settings.keyService.keyDisabled":
+    "保存した認証情報を開く AWS KMS のキーが無効か、削除予定です ({when} から)。",
+  "settings.keyService.keyMissing":
+    "保存した認証情報を開く AWS KMS のキーが見つかりません ({when} から)。",
+  "settings.keyService.noPermission":
+    "保存した認証情報を開く AWS KMS のキーを使う権限がサーバーにありません ({when} から)。",
+  "settings.keyService.refused":
+    "キーサービス (AWS KMS) が {when} から保存した認証情報を開く要求を拒否しています。",
+  "settings.keyService.kept":
+    "すでに開いた値は、開いてから 1 時間まで使えます。その後はモデル、Slack、GitHub、MCP サーバーの接続と新しいセッションが止まります。つながると自動で再開します。",
+  "settings.keyService.stopped":
+    "モデル、Slack、GitHub、MCP サーバーの接続と新しいセッションが止まります。サーバー運用者がキーを使えるように戻すと、自動で再開します。",
   "settings.connections.sections": "AI モデル設定のセクション",
   "settings.connections.section": "接続",
   "settings.connections.provider": "提供元",

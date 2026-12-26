@@ -277,6 +277,7 @@ export function createPostgresInstallationSettingsStore(
           // `mcp_servers` is not read: the installation catalog MCP is
           // retired (0304), and its values are never opened.
           let stored = new Map<string, string>();
+          const notOpened = new Set<string>();
           if (keys !== null && refs.length > 0) {
             const workspaceId = await secretOwnerWorkspace(tx);
             if (workspaceId !== null) {
@@ -286,6 +287,7 @@ export function createPostgresInstallationSettingsStore(
                 workspaceId,
                 PURPOSE,
                 refs as SecretOwnerRef[],
+                notOpened,
               );
             }
           }
@@ -294,6 +296,7 @@ export function createPostgresInstallationSettingsStore(
             connections,
             repositories,
             stored,
+            notOpened,
             invalid,
           };
         },

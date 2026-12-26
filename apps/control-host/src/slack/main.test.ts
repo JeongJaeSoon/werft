@@ -27,7 +27,6 @@ import {
   slackOutboundDeps,
   slackOutboxPass,
   slackOutboxPassSettings,
-  slackRepositoryViews,
   slackRoleSettings,
   slackRoleStartup,
   slackRoutineStep,
@@ -37,6 +36,7 @@ import {
   slackWaitMs,
   tellSlackRequester,
 } from "./main.ts";
+import { slackRepositoryViews } from "./repository-views.ts";
 
 const KEY = randomBytes(32).toString("hex");
 const base = {
@@ -55,17 +55,16 @@ function failure(start: () => unknown): string {
 
 describe("slack role startup", () => {
   test("takes the master key and reads no provider key", () => {
-    const { secretKey } = slackRoleStartup(base);
-    expect(secretKey).toBeInstanceOf(SecretKey);
+    expect(slackRoleStartup(base).kind).toBe("key");
   });
 
   test("reads no file catalog setting: a leftover one no longer stops it", () => {
-    const { secretKey } = slackRoleStartup({
+    const key = slackRoleStartup({
       ...base,
       PLATFORM_CONFIG_DIR: "/c",
       SESSION_CATALOG_JSON: "{}",
     });
-    expect(secretKey).toBeInstanceOf(SecretKey);
+    expect(key.kind).toBe("key");
   });
 
   test("a bad master key or setting stops it before any pass", () => {
@@ -83,7 +82,7 @@ describe("slack role startup", () => {
   // One pass child serves pass after pass, each building a handler: a timer
   // a handler starts outlives its pass and keeps reading a closed pool.
   test("a pass's handler leaves no timer running in the pass child", () => {
-    const { secretKey } = slackRoleStartup(base);
+    const secretKey = SecretKey.fromHex(KEY, "test");
     const original = globalThis.setInterval;
     const started: ReturnType<typeof setInterval>[] = [];
     globalThis.setInterval = ((...args: Parameters<typeof setInterval>) => {
@@ -132,9 +131,7 @@ describe("slack role startup", () => {
       { SLACK_ROLE_TASK_REPLY_WAIT_SEC: "-1" },
       { SLACK_ROLE_INPUT_HOLD_SEC: "soon", SLACK_ROLE_CLOSE_LINKS: "on" },
     ]) {
-      expect(slackRoleStartup({ ...base, ...env }).secretKey).toBeInstanceOf(
-        SecretKey,
-      );
+      expect(slackRoleStartup({ ...base, ...env }).kind).toBe("key");
     }
   });
 });

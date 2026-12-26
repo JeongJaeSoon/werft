@@ -1,8 +1,10 @@
 export {
   derivedRewrapRow,
+  firstRowNotOpened,
   type MasterKeyRewrap,
   type MasterKeyRewrapSource,
   rewrapMasterKey,
+  sealedRewrapRow,
   secretValueRewrapSource,
 } from "./master-key-rewrap.ts";
 export {
@@ -11,15 +13,18 @@ export {
   deleteSecretsOf,
   describeSecret,
   describeSecrets,
+  needSecretsInTx,
   openSecretStamped,
   openSecretsOf,
   readSecretInTx,
   renameSecretInTx,
+  sealedOf,
   secretAuditRefusal,
   secretChangedAt,
   secretReceiptRow,
   secretSummaryKey,
   secretTransaction,
   transactionWithKeys,
+  wrappedColumns,
   writeSecretInTx,
 } from "./secret-values.ts";

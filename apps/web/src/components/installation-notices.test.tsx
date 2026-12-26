@@ -542,6 +542,78 @@ const CONFIG = {
   session_archive: { available: true, reason: null },
 };
 
+describe("the note for a key service that does not open stored credentials", () => {
+  const PAGE = "/settings/workspace/model-connections";
+  const SINCE = "2026-12-27T00:00:00.000Z";
+  const open = (
+    trouble: { reason: string; since: string } | null,
+    options: {
+      locale?: "en" | "ja";
+      signedInAs?: ReturnType<typeof me>;
+    } = {},
+  ) =>
+    renderAt(
+      PAGE,
+      {
+        [ME]: () => json(200, options.signedInAs ?? me()),
+        [NOTICES]: () => json(200, { notices: [] }),
+        [STATUS]: () =>
+          json(200, {
+            profile: "production",
+            no_disk_quota: false,
+            ...(trouble === null ? {} : { key_service_trouble: trouble }),
+          }),
+        "GET /v1/installation/settings/connections": () =>
+          json(200, {
+            items: [],
+            credential_hosts: null,
+            endpoint_defaults: {},
+          }),
+      },
+      options.locale,
+    );
+  const note = () =>
+    document.querySelector<HTMLElement>("[data-slot=key-service-trouble]");
+
+  test.each([
+    ["no_answer", "부터 답하지 않습니다.", "다시 연결되면"],
+    ["no_credentials", "로그인하지 못해", "다시 연결되면"],
+    ["key_disabled", "키가 꺼져 있거나 삭제될 예정", "키를 다시 쓸 수 있게"],
+    ["key_missing", "키를 찾을 수 없습니다", "키를 다시 쓸 수 있게"],
+    ["no_permission", "쓸 권한이 서버에 없습니다", "키를 다시 쓸 수 있게"],
+    ["refused", "요청을 거절합니다", "키를 다시 쓸 수 있게"],
+  ])(
+    "%s is told on the model connections with what follows from it",
+    async (reason, cause, after) => {
+      open({ reason, since: SINCE });
+      await waitFor(() => expect(note() === null).toBe(false));
+      const text = note()?.textContent ?? "";
+      expect(text).toContain(cause);
+      expect(text).toContain(after);
+      expect(text).toContain("12월 27일");
+    },
+  );
+
+  test.each([
+    ["en", "has not answered since December 27"],
+    ["ja", "12月27日"],
+  ] as const)("it is told in %s", async (locale, text) => {
+    open({ reason: "no_answer", since: SINCE }, { locale });
+    await waitFor(() => expect(note()?.textContent ?? "").toContain(text));
+  });
+
+  test("nothing shows while the server names no trouble", async () => {
+    const { api, services } = open(null);
+    await waitFor(() =>
+      expect(
+        api.calls.some((call) => call.path === "/v1/installation-status"),
+      ).toBe(true),
+    );
+    await waitFor(() => expect(services.queryClient.isFetching()).toBe(0));
+    expect(note() === null).toBe(true);
+  });
+});
+
 describe("the note for an installation without a disk quota", () => {
   const SETTINGS = "/settings/workspace/limits";
   const answers = (profile: "test" | "production", signedInAs = me()) => ({

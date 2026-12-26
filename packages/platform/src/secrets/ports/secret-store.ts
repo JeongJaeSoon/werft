@@ -48,8 +48,11 @@ export type SecretOwnerRef =
 export function isSettingsSecretOwner(
   owner: SecretOwner,
 ): owner is { kind: InstallationOwnerKind; id: string } {
-  return (INSTALLATION_OWNER_KINDS as readonly string[]).includes(owner.kind);
+  return isSettingsOwnerKind(owner.kind);
 }
+
+export const isSettingsOwnerKind = (kind: string): boolean =>
+  (INSTALLATION_OWNER_KINDS as readonly string[]).includes(kind);
 
 export function secretOwnerRef(owner: SecretOwner): SecretOwnerRef {
   if (owner.kind === "workspace") return "workspace";

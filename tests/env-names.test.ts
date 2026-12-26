@@ -528,13 +528,13 @@ const ADDED: Readonly<Record<string, string>> = {
  */
 const INDEXES_BY_NAME: Readonly<Record<string, number>> = {
   "apps/control-host/src/api/api-settings.ts": 1,
-  "apps/control-host/src/api/catalog-config.ts": 2,
   "apps/control-host/src/api/installation/installation-hosts.ts": 2,
   "apps/control-host/src/api/readiness.ts": 1,
   "apps/control-host/src/api/slack-config.ts": 2,
   "apps/control-host/src/scheduler/config.ts": 1,
   "apps/control-host/src/scheduler/main.ts": 1,
   "apps/control-host/src/wiring/installation-config.ts": 1,
+  "apps/control-host/src/wiring/secret-box.ts": 2,
   "apps/egress-proxy/src/config.ts": 2,
   "apps/worker/src/conversation/config.ts": 1,
   "apps/worker/src/git-environment.ts": 5,

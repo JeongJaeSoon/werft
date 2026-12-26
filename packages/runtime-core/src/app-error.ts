@@ -21,6 +21,7 @@ export type OutsideSource =
   | "git"
   | "github"
   | "http"
+  | "key_service"
   | "mcp_server"
   | "model_provider"
   | "object_store"

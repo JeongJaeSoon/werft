@@ -2,6 +2,7 @@ import type { InstallationStatus } from "@werft-ai/contracts";
 import {
   type AuthorizationPolicy,
   type Caller,
+  type KeyServiceTrouble,
   requirePermitted,
   SessionServiceError,
 } from "@werft-ai/platform";
@@ -31,7 +32,12 @@ export function noDiskQuotaWarning(profile: InstallationProfile): string {
  */
 export function createInstallationStatusReader(deps: {
   authorization: AuthorizationPolicy;
-  status: Omit<InstallationStatus, "installation_hosts">;
+  status: Omit<
+    InstallationStatus,
+    "installation_hosts" | "key_service_trouble"
+  >;
+  /** Asks the key service, where the installation has one. */
+  keyServiceTrouble?: () => Promise<KeyServiceTrouble | null>;
   /** Whether the installation's own addresses can be told, read each time. */
   installationHosts?: () => NonNullable<
     InstallationStatus["installation_hosts"]
@@ -51,9 +57,21 @@ export function createInstallationStatusReader(deps: {
           { reason_code: "role" },
         );
       }
-      return deps.installationHosts === undefined
-        ? deps.status
-        : { ...deps.status, installation_hosts: deps.installationHosts() };
+      const trouble = await deps.keyServiceTrouble?.();
+      return {
+        ...deps.status,
+        ...(deps.installationHosts === undefined
+          ? {}
+          : { installation_hosts: deps.installationHosts() }),
+        ...(trouble == null
+          ? {}
+          : {
+              key_service_trouble: {
+                reason: trouble.reason,
+                since: trouble.since.toISOString(),
+              },
+            }),
+      };
     },
   };
 }

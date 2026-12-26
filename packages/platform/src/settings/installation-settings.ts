@@ -55,7 +55,12 @@ function invalidIds(
 export function settingsSnapshot(
   settings: InstallationSettings,
 ): SettingsSnapshot {
-  const lookup = (ref: CredentialRef) => settings.stored.get(ref.stored);
+  const lookup = (ref: CredentialRef) => {
+    if (settings.notOpened?.has(ref.stored)) {
+      throw new Error("the key service did not open its stored credential");
+    }
+    return settings.stored.get(ref.stored);
+  };
   const left_out = settings.invalid.map((entry) => ({
     entry,
     reason: "does not parse",

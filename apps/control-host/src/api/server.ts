@@ -142,6 +142,7 @@ import {
   createWerftMcpServer,
   createWorkerGateway,
   createWorkspaceMcpService,
+  isKeyServiceAway,
   publicUpstreamJudge,
   registryCatalog,
   SKILL_DAILY_CHECK_PASS_MS,
@@ -189,6 +190,7 @@ import {
   wireBranchHeads,
   wireReleaseInstructions,
 } from "../wiring/release-instructions.ts";
+import { loadSecretKey, openSecretBox } from "../wiring/secret-box.ts";
 import { wireWorkerSessionFiles } from "../wiring/session-files.ts";
 import { rereadOf, wireSettingsTransfer } from "../wiring/settings-transfer.ts";
 import { renderedHostExtractor } from "../wiring/skill-hosts.ts";
@@ -240,7 +242,6 @@ import {
   installedAgentDeps,
   installedGatewayRuntimes,
   launchableKindsFromEnv,
-  loadSecretKey,
   restorableRuntimesFromEnv,
   runtimeVersionsFromEnv,
 } from "./catalog-config.ts";
@@ -493,7 +494,7 @@ const settings = (() => {
     throw error;
   }
 })();
-const secretKey = loadSecretKey(process.env);
+const configuredKey = loadSecretKey(process.env);
 
 // Checked before the pool exists: a bucket that is missing is a startup
 // error, not a warning, unless the operator said there is none.
@@ -562,6 +563,11 @@ await startupWait(
 );
 const databases = apiDatabases(databaseUrl, logger, pool);
 const { db, heartbeatDb, beats, storagePressure, rollouts } = databases;
+const { box: secretKey, trouble: keyServiceTrouble } = await startupWait(
+  "key service",
+  () => openSecretBox(db, configuredKey),
+  (error) => isKeyServiceAway(error) || isStorageUnavailable(error),
+);
 const installationConfigStore = installationConfigStoreOf(db);
 const installationConfig = createInstallationConfigSource({
   store: installationConfigStore,
@@ -877,6 +883,7 @@ const installationStatusReader = createInstallationStatusReader({
   status: { profile: installationProfile, no_disk_quota: noDiskQuota },
   // Declared with the hosts below; read only once a request comes.
   installationHosts: () => hostsHealth.state(),
+  keyServiceTrouble,
 });
 const {
   secrets: slackSecrets,

@@ -807,6 +807,8 @@ describe("deleteApp", () => {
             open() {
               throw failure;
             },
+            need() {},
+            done() {},
           }),
       };
       await expect(

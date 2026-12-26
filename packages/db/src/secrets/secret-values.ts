@@ -1,12 +1,14 @@
 import { randomUUID } from "node:crypto";
 import {
   isSettingsSecretOwner,
+  KeyServiceError,
   type KeysAtHand,
   lastFour,
   openSecret,
   type PutSecretResult,
   receiptActorOf,
   roleHolds,
+  type SealedSecret,
   type SecretAadFields,
   type SecretAudit,
   type SecretBox,
@@ -17,6 +19,8 @@ import {
   type SecretStore,
   type SecretSummary,
   sealSecret,
+  secretBinding,
+  secretContext,
   secretOwnerRef,
 } from "@werft-ai/platform";
 import { and, desc, eq, inArray, type SQL, sql } from "drizzle-orm";
@@ -66,6 +70,37 @@ function aadOf(row: {
     secretVersion: row.secretVersion,
     keyVersion: row.keyVersion,
   };
+}
+
+const contextOf = (slot: SecretSlot) =>
+  secretContext({
+    workspaceId: slot.workspaceId,
+    ownerRef: secretOwnerRef(slot.owner),
+    purpose: sealedPurpose(slot.purpose),
+  });
+
+/**
+ * Has at hand what the slots' values are opened and sealed with again, or
+ * makes the work run once more with it. For work that does what cannot be
+ * undone between its lock and its writes.
+ */
+export async function needSecretsInTx(
+  tx: Database,
+  keys: KeysAtHand,
+  slots: { open: readonly SecretSlot[]; seal: readonly SecretSlot[] },
+): Promise<void> {
+  const rows = await Promise.all(
+    slots.open.map((slot) =>
+      tx
+        .select()
+        .from(secretValues)
+        .where(bySlot(canonical(slot))),
+    ),
+  );
+  keys.need({
+    open: rows.flat().map(toOpen),
+    seal: slots.seal.map((slot) => contextOf(canonical(slot))),
+  });
 }
 
 async function lockSlot(tx: Database, slot: SecretSlot): Promise<void> {
@@ -171,7 +206,11 @@ export function secretTransaction<T>(
   config?: Parameters<Database["transaction"]>[1],
 ): Promise<T> {
   return box.withKeysAtHand((keys) =>
-    db.transaction((tx) => work(tx, keys), config),
+    db.transaction(async (tx) => {
+      const result = await work(tx, keys);
+      keys.done();
+      return result;
+    }, config),
   );
 }
 
@@ -186,12 +225,34 @@ export const transactionWithKeys = <T>(
     ? db.transaction((tx) => work(tx, null), config)
     : secretTransaction(db, box, work, config);
 
-function openRow(keys: KeysAtHand, row: Row): string {
-  return openSecret(keys, aadOf(row), {
-    nonce: Buffer.from(row.nonce),
-    ciphertext: Buffer.from(row.ciphertext),
-  });
-}
+/** A row's sealed bytes and its own key, as they were sealed. */
+export const sealedOf = (row: {
+  nonce: Uint8Array;
+  ciphertext: Uint8Array;
+  wrappedKey: string | null;
+  keyRef: string | null;
+}): SealedSecret => ({
+  nonce: Buffer.from(row.nonce),
+  ciphertext: Buffer.from(row.ciphertext),
+  wrapped:
+    row.wrappedKey === null || row.keyRef === null
+      ? null
+      : { key: row.keyRef, text: row.wrappedKey },
+});
+
+/** The two columns that keep a value's own key. */
+export const wrappedColumns = ({ wrapped }: SealedSecret) => ({
+  wrappedKey: wrapped?.text ?? null,
+  keyRef: wrapped?.key ?? null,
+});
+
+const openRow = (keys: KeysAtHand, row: Row): string =>
+  openSecret(keys, aadOf(row), sealedOf(row));
+
+const toOpen = (row: Row) => ({
+  binding: secretBinding(aadOf(row)),
+  sealed: sealedOf(row),
+});
 
 /** Null for a value sealed under another key; any other failure is thrown. */
 function tryOpenRow(keys: KeysAtHand, row: Row): string | null {
@@ -209,6 +270,11 @@ export async function openSecretsOf(
   workspaceId: string,
   purpose: SecretSlot["purpose"],
   ownerRefs: readonly SecretOwnerRef[],
+  /**
+   * Takes the owners whose value the key service did not open, for a reader
+   * that goes on without them. Left out: its error is thrown.
+   */
+  notOpened?: Set<string>,
 ): Promise<Map<string, string>> {
   if (ownerRefs.length === 0) return new Map();
   const rows = await db
@@ -223,10 +289,18 @@ export async function openSecretsOf(
     );
   // A value that does not open (sealed under another key) is left out alone:
   // its owner reads as unset, and the rest still open.
+  keys.need({ open: rows.map(toOpen) });
   const opened = new Map<string, string>();
   for (const row of rows) {
-    const value = tryOpenRow(keys, row);
-    if (value !== null) opened.set(row.ownerRef, value);
+    try {
+      const value = tryOpenRow(keys, row);
+      if (value !== null) opened.set(row.ownerRef, value);
+    } catch (error) {
+      if (notOpened === undefined || !(error instanceof KeyServiceError)) {
+        throw error;
+      }
+      notOpened.add(row.ownerRef);
+    }
   }
   return opened;
 }
@@ -247,6 +321,10 @@ export async function writeSecretInTx(
 ): Promise<boolean> {
   const slot = canonical(named);
   const current = await lockedRow(tx, slot);
+  keys.need({
+    open: current === undefined ? [] : [toOpen(current)],
+    seal: [contextOf(slot)],
+  });
   const changed = current === undefined || tryOpenRow(keys, current) !== value;
   await write(
     tx,
@@ -418,6 +496,7 @@ async function write(
     keyVersion: fields.keyVersion,
     nonce: sealed.nonce,
     ciphertext: sealed.ciphertext,
+    ...wrappedColumns(sealed),
     last4: lastFour(value),
     updatedBy,
     updatedAt: DB_NOW,

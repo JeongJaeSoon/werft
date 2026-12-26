@@ -13,6 +13,7 @@ import { slackConfigTokens, workspaces } from "../schema.ts";
 import {
   deleteSecretInTx,
   describeSecret,
+  needSecretsInTx,
   readSecretInTx,
   secretAuditRefusal,
   secretReceiptRow,
@@ -137,6 +138,12 @@ export function createPostgresSlackConfigTokenStore(
           await markNeedsReentry(tx, workspaceId);
           return { outcome: "needs_reentry" as const };
         }
+        // Slack takes the refresh token once: not claimed while the pair it
+        // gives back could not be sealed.
+        await needSecretsInTx(tx, keys, {
+          open: [],
+          seal: [slotOf(workspaceId)],
+        });
         const leaseId = randomUUID();
         await tx
           .update(slackConfigTokens)

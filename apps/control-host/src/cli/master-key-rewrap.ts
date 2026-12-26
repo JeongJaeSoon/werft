@@ -1,9 +1,14 @@
 import { readFileSync } from "node:fs";
+import type { MasterKeyRewrap } from "@werft-ai/db";
+import { KeyServiceError, UsageError } from "@werft-ai/platform";
 import {
-  type MasterKeyRewrap,
-  rewrapInstallationMasterKey,
-} from "@werft-ai/db";
-import { SecretKey, UsageError } from "@werft-ai/platform";
+  type ConfiguredKey,
+  configuredKey,
+  type KeyWrapperOf,
+  MasterKeyError,
+  moveToKey,
+  sameKey,
+} from "../wiring/secret-box.ts";
 import { readArgs, UNREADABLE_ARGS, withUsage } from "./cli-args.ts";
 import {
   type DatabaseCommandIo,
@@ -27,7 +32,10 @@ Exit codes: 0 every row opens under the new key; 1 stopped at a row, or unexpect
 
 export const EXIT = { usage: 2, unexpected: 1, stopped: 1 };
 
-export type MasterKeyRewrapCommand = { oldKey: SecretKey; newKey: SecretKey };
+export type MasterKeyRewrapCommand = {
+  oldKey: ConfiguredKey;
+  newKey: ConfiguredKey;
+};
 
 /**
  * The key in the file `option` names. Neither the file's text nor any part
@@ -37,7 +45,7 @@ function keyFromFile(
   path: string,
   option: string,
   readFile: (path: string) => string,
-): SecretKey {
+): ConfiguredKey {
   let text: string;
   try {
     text = readFile(path).replace(/\r?\n$/, "");
@@ -47,7 +55,7 @@ function keyFromFile(
     );
   }
   try {
-    return SecretKey.fromHex(text, `the file ${option} names`);
+    return configuredKey(text, `the file ${option} names`);
   } catch (error) {
     throw new UsageError(
       withUsage(
@@ -80,7 +88,7 @@ export function parseMasterKeyRewrap(
   }
   const oldKey = keyFromFile(oldPath, "--old-key-file", readFile);
   const newKey = keyFromFile(newPath, "--new-key-file", readFile);
-  if (oldKey.bytes().equals(newKey.bytes())) {
+  if (sameKey(oldKey, newKey)) {
     throw new UsageError(
       withUsage(
         USAGE,
@@ -117,14 +125,35 @@ export function masterKeyRewrapMain(
   io: DatabaseCommandIo & {
     readFile?: (path: string) => string;
     now?: () => Date;
+    keyWrapperOf?: KeyWrapperOf;
   },
 ): Promise<number> {
+  const at = () => (io.now ?? (() => new Date()))();
   return runDatabaseCommand(argv, io, {
     name: NAME,
     exit: EXIT,
     parse: (args) => parseMasterKeyRewrap(args, io.readFile),
     async run({ oldKey, newKey }, db) {
-      const result = await rewrapInstallationMasterKey(db, oldKey, newKey);
+      let result: MasterKeyRewrap;
+      try {
+        result = await moveToKey(db, oldKey, newKey, io.keyWrapperOf);
+      } catch (error) {
+        if (error instanceof MasterKeyError) {
+          throw new UsageError(withUsage(USAGE, error.message));
+        }
+        if (!(error instanceof KeyServiceError)) throw error;
+        io.err(
+          `${NAME}: stopped: ${error.message}. Values moved so far stay moved; keep the api and slack roles stopped, and run again once it is fixed`,
+        );
+        return {
+          exit: EXIT.stopped,
+          line: {
+            at: at().toISOString(),
+            done: false,
+            key_service: error.reason,
+          },
+        };
+      }
       const { stopped } = result;
       if (stopped !== null) {
         io.err(
@@ -135,7 +164,7 @@ export function masterKeyRewrapMain(
       }
       return {
         exit: stopped === null ? 0 : EXIT.stopped,
-        line: rewrapLine(result, (io.now ?? (() => new Date()))()),
+        line: rewrapLine(result, at()),
       };
     },
   });

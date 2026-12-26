@@ -1,10 +1,11 @@
 import type { ConversationTurnId } from "@werft-ai/contracts";
-import type { SecretKey } from "@werft-ai/platform";
+import type { SecretBox } from "@werft-ai/platform";
 import { asc, eq, isNotNull } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { conversationTurnQueue } from "../schema.ts";
 import {
   derivedRewrapRow,
+  firstRowNotOpened,
   type MasterKeyRewrap,
   type MasterKeyRewrapSource,
   rewrapMasterKey,
@@ -57,19 +58,33 @@ const queueRewrapSource: MasterKeyRewrapSource = {
 };
 
 /**
- * Every table the master key seals in, in this order: an authority's key or
+ * Every table with something sealed, in this order: an authority's key or
  * a stored secret that does not open stops the run before any queued turn
  * is touched. `egressCas` is the authorities' table, from their store.
  */
-export function rewrapInstallationMasterKeyWith(
+const sources = (egressCas: MasterKeyRewrapSource) => [
+  egressCas,
+  secretValueRewrapSource,
+  queueRewrapSource,
+];
+
+export const rewrapInstallationMasterKeyWith = (
   db: Database,
-  oldKey: SecretKey,
-  newKey: SecretKey,
+  from: SecretBox,
+  to: SecretBox,
   egressCas: MasterKeyRewrapSource,
-): Promise<MasterKeyRewrap> {
-  return rewrapMasterKey(db, oldKey, newKey, [
-    egressCas,
-    secretValueRewrapSource,
-    queueRewrapSource,
-  ]);
-}
+): Promise<MasterKeyRewrap> =>
+  rewrapMasterKey(db, from, to, sources(egressCas));
+
+/** The first row a move from `box` would stop at; null with none. */
+export const firstInstallationRowNotOpenedWith = (
+  db: Database,
+  box: SecretBox,
+  egressCas: MasterKeyRewrapSource,
+) =>
+  firstRowNotOpened(
+    db,
+    box,
+    sources(egressCas),
+    (source) => source.skipsUnopenable,
+  );

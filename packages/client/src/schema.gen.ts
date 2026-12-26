@@ -17134,6 +17134,11 @@ export interface components {
                 cause: ("database_function_refused" | "database_addresses_unreadable" | "component_unresolved" | "too_many_hosts" | "egress_proxy_silent" | "address_unreported") | null;
                 since: string;
             };
+            key_service_trouble?: {
+                /** @enum {string} */
+                reason: "no_answer" | "no_credentials" | "key_disabled" | "key_missing" | "no_permission" | "refused";
+                since: string;
+            };
         };
         GetGitHubAppResponse: {
             github_app: {

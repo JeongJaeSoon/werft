@@ -92,7 +92,6 @@ import {
   type PendingConversationTask,
   type RoutinePassResult,
   registryCatalog,
-  repositoryView,
   routeConversationTurn,
   runRoutinePass,
   type SecretBox,
@@ -100,13 +99,11 @@ import {
   type SurfaceOutboxWriter,
   settingsView,
   spawnConversationTask,
-  withConsoleRepositories,
 } from "@werft-ai/platform";
 import { drizzle } from "drizzle-orm/node-postgres";
 import type { Pool } from "pg";
 import {
   installedRuntimeKinds,
-  loadSecretKey,
   runtimeVersionsFromEnv,
 } from "../api/catalog-config.ts";
 import {
@@ -161,6 +158,11 @@ import { wireLookAroundRuns } from "../wiring/look-around-watch.ts";
 import { releaseStartRefusalIn } from "../wiring/release-startable.ts";
 import { wireRoutineRunPlaces } from "../wiring/routine-run-places.ts";
 import {
+  type ConfiguredKey,
+  loadSecretKey,
+  openSecretBox,
+} from "../wiring/secret-box.ts";
+import {
   slackApiOptions,
   wireSlackChannelMembers,
   wireSlackRoutineThreadFinder,
@@ -205,6 +207,7 @@ import {
   slackPublishNoticeStep,
   slackPublishNotices,
 } from "./publish-notices.ts";
+import { slackRepositoryViews } from "./repository-views.ts";
 import {
   slackFinishTellsStep,
   slackRequestMarksStep,
@@ -396,11 +399,13 @@ export function slackInbox(
   return createPostgresSlackInboundEventStore(db, { logger });
 }
 
-export function slackRoleStartup(environment: Environment): {
+type OpenedBox = {
   secretKey: SecretBox;
-} {
+};
+
+export function slackRoleStartup(environment: Environment): ConfiguredKey {
   queueDatabaseUrl(environment);
-  return { secretKey: loadSecretKey(environment) };
+  return loadSecretKey(environment);
 }
 
 const slackCatalogRegistry = (db: Database) =>
@@ -433,17 +438,6 @@ export function slackCatalog(
     // The api's catalog, so a release the console's repositories allow runs
     // here too.
     (rows, settings) => slackRepositoryViews(rows, settings?.repositories),
-  );
-}
-
-export function slackRepositoryViews(
-  ...args: Parameters<typeof withConsoleRepositories>
-) {
-  return Object.fromEntries(
-    Object.entries(withConsoleRepositories(...args)).map(([id, repository]) => [
-      id,
-      repositoryView(repository),
-    ]),
   );
 }
 
@@ -1097,8 +1091,13 @@ function openSlackRole(environment: Environment) {
   );
   const db = sendNoticesAfterCommit(drizzle(pool, { schema }), notices);
   const registry = slackCatalogRegistry(db);
+  let opened: ReturnType<typeof openSecretBox> | undefined;
   return {
     environment,
+    async openedBox(): Promise<OpenedBox> {
+      opened ??= openSecretBox(db, slackRoleStartup(environment));
+      return { secretKey: (await opened).box };
+    },
     logger,
     pool,
     db,
@@ -1146,6 +1145,7 @@ export async function servedPass(
 
 async function slackPass({
   environment,
+  openedBox,
   logger,
   pool,
   db,
@@ -1165,7 +1165,7 @@ async function slackPass({
     // so a steady stream of mentions cannot starve the answers.
     const started = Date.now();
     const deadline = started + settings.passBudgetMs;
-    const { secretKey } = slackRoleStartup(environment);
+    const { secretKey } = await openedBox();
     // The pass's one read of the console's settings: the inbox's wait now,
     // the outbox's hold and switch from the same.
     const config = installationConfigOf(db, logger);

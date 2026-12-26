@@ -19,6 +19,7 @@
     "./fakes/cutting-proxy": "./src/fakes/cutting-proxy.ts",
     "./fakes/drain": "./src/fakes/drain.ts",
     "./fakes/egress-authorizer": "./src/fakes/egress-authorizer.ts",
+    "./fakes/kms": "./src/fakes/kms.ts",
     "./fakes/model-calls": "./src/fakes/model-calls.ts",
     "./fakes/package-registry": "./src/fakes/package-registry.ts",
     "./fakes/reading-upstream": "./src/fakes/reading-upstream.ts",

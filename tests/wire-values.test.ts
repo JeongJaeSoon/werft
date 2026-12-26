@@ -167,6 +167,9 @@ describe("the one definition", () => {
       "the end of a suggested app name",
     ],
     "packages/platform/src/secrets/secret-cipher.ts": ["a cipher's nonce"],
+    "packages/platform/src/secrets/wrapped-key-box.ts": [
+      "the key one stored value is sealed under",
+    ],
     "packages/platform/src/workers/egress-ca-x509.ts": [
       "a certificate's serial number",
     ],

@@ -29,6 +29,7 @@
     "@werft-ai/runtime-codecs": "workspace:*",
     "@werft-ai/storage": "workspace:*",
     "@werft-ai/system": "workspace:*",
+    "@aws-sdk/client-kms": "3.1131.0",
     "@hono/zod-openapi": "1.6.3",
     "drizzle-orm": "0.45.2",
     "hono": "4.13.26",

@@ -8,7 +8,10 @@ import {
 } from "@werft-ai/db";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
-import { loadSecretKey } from "./apps/control-host/src/api/catalog-config.ts";
+import {
+  loadSecretKey,
+  openSecretBox,
+} from "./apps/control-host/src/wiring/secret-box.ts";
 
 // `bun -e` with this source (web-user.mjs) puts the first argument at
 // argv[1]; `bun <file>` (a copy run where inline code is refused) puts the
@@ -160,7 +163,10 @@ const ts = posted
 const pool = new Pool({ connectionString: process.env.DATABASE_URL });
 try {
   const db = drizzle(pool, { schema });
-  const secretKey = loadSecretKey(process.env);
+  const { box: secretKey } = await openSecretBox(
+    db,
+    loadSecretKey(process.env),
+  );
   const app = await createSlackSigningSecrets({
     apps: createPostgresSlackAppStore(db, secretKey),
     secrets: createPostgresSecretStore(db, secretKey),

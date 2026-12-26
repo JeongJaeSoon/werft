@@ -36330,6 +36330,30 @@
                 "additionalProperties": false
               }
             ]
+          },
+          "key_service_trouble": {
+            "type": "object",
+            "properties": {
+              "reason": {
+                "type": "string",
+                "enum": [
+                  "no_answer",
+                  "no_credentials",
+                  "key_disabled",
+                  "key_missing",
+                  "no_permission",
+                  "refused"
+                ]
+              },
+              "since": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "reason",
+              "since"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
