@@ -68,104 +68,28 @@ export const MONITORING_DESTINATIONS = {
   }
 >;
 export type MonitoringDestination = keyof typeof MONITORING_DESTINATIONS;
-export const MONITORING_DESTINATION_VALUES = Object.keys(
-  MONITORING_DESTINATIONS,
-) as [MonitoringDestination, ...MonitoringDestination[]];
 
-/** An OTLP base address: the signal's own path is put after it. */
-const endpointSchema = z
-  .string()
-  .trim()
-  .min(1)
-  .max(2048)
-  .refine((value) => {
-    const url = URL.canParse(value) ? new URL(value) : null;
-    return (
-      url !== null &&
-      (url.protocol === "https:" || url.protocol === "http:") &&
-      url.username === "" &&
-      url.password === "" &&
-      !/[?#]/.test(value)
-    );
-  }, "must be an http or https address without credentials, query or fragment")
-  .overwrite((value) => value.replace(/\/+$/, ""));
-
-/** An id that goes into a header beside the credential. */
-const idSchema = z
-  .string()
-  .trim()
-  .min(1)
-  .max(256)
-  .regex(/^[\x21-\x39\x3b-\x7e]+$/, "must be printable ASCII without a colon");
-
-export const monitoringTargetSchema = z.discriminatedUnion("destination", [
-  z
-    .object({
+/** `endpoint` and `id` check what is typed; an answer only repeats it. */
+export const monitoringTargetOf = (endpoint: z.ZodString, id: z.ZodString) =>
+  z.discriminatedUnion("destination", [
+    z.strictObject({
       destination: z.literal("grafana_cloud"),
-      endpoint: endpointSchema,
-      instance_id: idSchema,
-    })
-    .strict(),
-  z
-    .object({
+      endpoint,
+      instance_id: id,
+    }),
+    z.strictObject({
       destination: z.literal("datadog"),
       site: z.enum(DATADOG_SITE_VALUES),
-    })
-    .strict(),
-  z
-    .object({
+    }),
+    z.strictObject({
       destination: z.literal("langfuse"),
       region: z.enum(LANGFUSE_REGION_VALUES),
-      project_id: idSchema,
-    })
-    .strict(),
-  z
-    .object({ destination: z.literal("custom"), endpoint: endpointSchema })
-    .strict(),
-]);
+      project_id: id,
+    }),
+    z.strictObject({ destination: z.literal("custom"), endpoint }),
+  ]);
+const monitoringTargetSchema = monitoringTargetOf(z.string(), z.string());
 export type MonitoringTarget = z.infer<typeof monitoringTargetSchema>;
-
-export const MONITORING_CREDENTIAL_MAX_LENGTH = 4096;
-
-export const connectMonitoringRequestSchema = z
-  .object({
-    target: monitoringTargetSchema,
-    signals: z
-      .array(monitoringSignalSchema)
-      .min(1)
-      .max(MONITORING_SIGNAL_VALUES.length)
-      .refine((all) => new Set(all).size === all.length, "must not repeat"),
-    /**
-     * The API token, API key, secret key or authorization header. Left out,
-     * the stored one is kept while the target it was stored for is; with
-     * another target it is asked for again, except that a `custom` one on
-     * the internal network then has none. null takes the stored one off.
-     */
-    credential: z
-      .string()
-      .trim()
-      .min(1)
-      .max(MONITORING_CREDENTIAL_MAX_LENGTH)
-      .regex(/^[\x20-\x7e]+$/, "must be printable ASCII")
-      .nullable()
-      .optional(),
-  })
-  .strict()
-  .superRefine(({ target, signals }, context) => {
-    const taken: readonly string[] =
-      MONITORING_DESTINATIONS[target.destination].signals;
-    for (const signal of signals) {
-      if (taken.includes(signal)) continue;
-      context.addIssue({
-        code: "custom",
-        path: ["signals"],
-        message: `${target.destination} does not take ${signal}`,
-      });
-    }
-  });
-export type ConnectMonitoringRequest = z.infer<
-  typeof connectMonitoringRequestSchema
->;
 
 /**
  * Why data did not go, in Werft's words alone: what the receiver wrote may
@@ -207,52 +131,44 @@ export type MonitoringFailureReason = z.infer<
   typeof monitoringFailureReasonSchema
 >;
 
-const failureSchema = z
-  .object({
-    reason: monitoringFailureReasonSchema,
-    /** The HTTP status, where there was an answer. */
-    status: z.number().int().nullable(),
-  })
-  .strict();
+const failureSchema = z.strictObject({
+  reason: monitoringFailureReasonSchema,
+  /** The HTTP status, where there was an answer. */
+  status: z.number().int().nullable(),
+});
 export type MonitoringFailure = z.infer<typeof failureSchema>;
 
-export const monitoringSignalStateSchema = z
-  .object({
-    signal: monitoringSignalSchema,
-    /** Null while none was sent. Having nothing to send is no failure. */
-    last_sent_at: timestampSchema.nullable(),
-    /** The latest try's failure; null once one goes through. */
-    failure: failureSchema.extend({ at: timestampSchema }).strict().nullable(),
-  })
-  .strict();
+export const monitoringSignalStateSchema = z.strictObject({
+  signal: monitoringSignalSchema,
+  /** Null while none was sent. Having nothing to send is no failure. */
+  last_sent_at: timestampSchema.nullable(),
+  /** The latest try's failure; null once one goes through. */
+  failure: failureSchema.extend({ at: timestampSchema }).nullable(),
+});
 
-export const monitoringConnectionSchema = z
-  .object({
-    target: monitoringTargetSchema,
-    /** Whether a credential is stored; never which. */
-    has_credential: z.boolean(),
-    state: z.enum(["connected", "partly_failing", "failing"]),
-    /** The latest of the signals'. */
-    last_sent_at: timestampSchema.nullable(),
-    signals: z.array(monitoringSignalStateSchema).min(1),
-    /** Carried over from the server's environment and not changed since. */
-    from_environment: z.boolean(),
-    updated_at: timestampSchema,
-  })
-  .strict();
+export const monitoringConnectionSchema = z.strictObject({
+  target: monitoringTargetSchema,
+  /** Whether a credential is stored; never which. */
+  has_credential: z.boolean(),
+  state: z.enum(["connected", "partly_failing", "failing"]),
+  /** The latest of the signals'. */
+  last_sent_at: timestampSchema.nullable(),
+  signals: z.array(monitoringSignalStateSchema).min(1),
+  /** Carried over from the server's environment and not changed since. */
+  from_environment: z.boolean(),
+  updated_at: timestampSchema,
+});
 export type MonitoringConnection = z.infer<typeof monitoringConnectionSchema>;
 
-export const monitoringResponseSchema = z
-  .object({ connection: monitoringConnectionSchema.nullable() })
-  .strict();
+export const monitoringResponseSchema = z.strictObject({
+  connection: monitoringConnectionSchema.nullable(),
+});
 export type MonitoringResponse = z.infer<typeof monitoringResponseSchema>;
 
-const testResultSchema = z
-  .object({
-    signal: monitoringSignalSchema,
-    failure: failureSchema.nullable(),
-  })
-  .strict();
+const testResultSchema = z.strictObject({
+  signal: monitoringSignalSchema,
+  failure: failureSchema.nullable(),
+});
 export type MonitoringTestResult = z.infer<typeof testResultSchema>;
 
 /**
@@ -260,37 +176,29 @@ export type MonitoringTestResult = z.infer<typeof testResultSchema>;
  * `refused`: nothing was sent, as the field cannot be used as it is.
  */
 export const connectMonitoringResponseSchema = z.discriminatedUnion("outcome", [
-  z
-    .object({
-      outcome: z.literal("connected"),
-      connection: monitoringConnectionSchema,
-    })
-    .strict(),
-  z
-    .object({
-      outcome: z.literal("failed"),
-      results: z.array(testResultSchema).min(1),
-    })
-    .strict(),
-  z
-    .object({
-      outcome: z.literal("refused"),
-      field: z.enum(["endpoint", "credential"]),
-      reason: monitoringFailureReasonSchema,
-    })
-    .strict(),
+  z.strictObject({
+    outcome: z.literal("connected"),
+    connection: monitoringConnectionSchema,
+  }),
+  z.strictObject({
+    outcome: z.literal("failed"),
+    results: z.array(testResultSchema).min(1),
+  }),
+  z.strictObject({
+    outcome: z.literal("refused"),
+    field: z.enum(["endpoint", "credential"]),
+    reason: monitoringFailureReasonSchema,
+  }),
 ]);
 export type ConnectMonitoringResponse = z.infer<
   typeof connectMonitoringResponseSchema
 >;
 
 /** A test of the connection as it is stored; it changes nothing but its state. */
-export const testMonitoringResponseSchema = z
-  .object({
-    results: z.array(testResultSchema).min(1),
-    connection: monitoringConnectionSchema,
-  })
-  .strict();
+export const testMonitoringResponseSchema = z.strictObject({
+  results: z.array(testResultSchema).min(1),
+  connection: monitoringConnectionSchema,
+});
 export type TestMonitoringResponse = z.infer<
   typeof testMonitoringResponseSchema
 >;

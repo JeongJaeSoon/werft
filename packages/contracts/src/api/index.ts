@@ -32,6 +32,7 @@ export * from "./memory-refusals.ts";
 export * from "./model-call-queries.ts";
 export * from "./model-calls.ts";
 export * from "./monitoring.ts";
+export * from "./monitoring-request.ts";
 export * from "./neutral-event.ts";
 export * from "./output.ts";
 export * from "./pending.ts";

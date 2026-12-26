@@ -32327,15 +32327,10 @@
                             "const": "grafana_cloud"
                           },
                           "endpoint": {
-                            "type": "string",
-                            "minLength": 1,
-                            "maxLength": 2048
+                            "type": "string"
                           },
                           "instance_id": {
-                            "type": "string",
-                            "minLength": 1,
-                            "maxLength": 256,
-                            "pattern": "^[\\x21-\\x39\\x3b-\\x7e]+$"
+                            "type": "string"
                           }
                         },
                         "required": [
@@ -32386,10 +32381,7 @@
                             ]
                           },
                           "project_id": {
-                            "type": "string",
-                            "minLength": 1,
-                            "maxLength": 256,
-                            "pattern": "^[\\x21-\\x39\\x3b-\\x7e]+$"
+                            "type": "string"
                           }
                         },
                         "required": [
@@ -32407,9 +32399,7 @@
                             "const": "custom"
                           },
                           "endpoint": {
-                            "type": "string",
-                            "minLength": 1,
-                            "maxLength": 2048
+                            "type": "string"
                           }
                         },
                         "required": [
@@ -32586,15 +32576,10 @@
                             "const": "grafana_cloud"
                           },
                           "endpoint": {
-                            "type": "string",
-                            "minLength": 1,
-                            "maxLength": 2048
+                            "type": "string"
                           },
                           "instance_id": {
-                            "type": "string",
-                            "minLength": 1,
-                            "maxLength": 256,
-                            "pattern": "^[\\x21-\\x39\\x3b-\\x7e]+$"
+                            "type": "string"
                           }
                         },
                         "required": [
@@ -32645,10 +32630,7 @@
                             ]
                           },
                           "project_id": {
-                            "type": "string",
-                            "minLength": 1,
-                            "maxLength": 256,
-                            "pattern": "^[\\x21-\\x39\\x3b-\\x7e]+$"
+                            "type": "string"
                           }
                         },
                         "required": [
@@ -32666,9 +32648,7 @@
                             "const": "custom"
                           },
                           "endpoint": {
-                            "type": "string",
-                            "minLength": 1,
-                            "maxLength": 2048
+                            "type": "string"
                           }
                         },
                         "required": [
@@ -33035,15 +33015,10 @@
                         "const": "grafana_cloud"
                       },
                       "endpoint": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 2048
+                        "type": "string"
                       },
                       "instance_id": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 256,
-                        "pattern": "^[\\x21-\\x39\\x3b-\\x7e]+$"
+                        "type": "string"
                       }
                     },
                     "required": [
@@ -33094,10 +33069,7 @@
                         ]
                       },
                       "project_id": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 256,
-                        "pattern": "^[\\x21-\\x39\\x3b-\\x7e]+$"
+                        "type": "string"
                       }
                     },
                     "required": [
@@ -33115,9 +33087,7 @@
                         "const": "custom"
                       },
                       "endpoint": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 2048
+                        "type": "string"
                       }
                     },
                     "required": [
