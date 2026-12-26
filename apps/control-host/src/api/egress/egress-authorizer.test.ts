@@ -603,11 +603,9 @@ describe("the provider exchange ledger route", () => {
     expect(cutLine).toMatchObject({
       session_id: claim.session_id,
       attempt_id: claim.attempt_id,
-    });
-    expect(cutLine?.fields).toEqual({
       exchange_id: call.exchange_id,
-      cost_usd: usage?.costUsd,
     });
+    expect(cutLine?.fields).toEqual({ cost_usd: usage?.costUsd });
     // Again, as a retried cut: settled once.
     const again = await send(cut);
     expect(await again.json()).toEqual({ state: "settled" });
@@ -779,7 +777,7 @@ describe("the provider exchange ledger route", () => {
         level: "warn",
         session_id: reporter.session_id,
         attempt_id: reporter.attempt_id,
-        fields: { exchange_id: exchangeId },
+        exchange_id: exchangeId,
       }),
     ]);
   });
@@ -1521,11 +1519,12 @@ describe("the judgment exchange route", () => {
         record.message ===
         "Judgment exchange cut before its answer settled as estimated",
     );
-    expect(logged.map((record) => record.fields)).toEqual([
+    expect(
+      logged.map(({ exchange_id, fields }) => ({ exchange_id, fields })),
+    ).toEqual([
       {
         exchange_id: call.exchange_id,
-        judgment_id: judgmentId,
-        cost_usd: 0.001,
+        fields: { judgment_id: judgmentId, cost_usd: 0.001 },
       },
     ]);
     const again = await send({ op: "cut", ...call });
@@ -2278,13 +2277,7 @@ describe("egress authorizer: remote MCP", () => {
     authorize = withMcp(async (request) => {
       const { rpc } = request as { rpc: { tool: string | null } };
       throw rpc.tool === "whoami"
-        ? new WorkerGatewayError(
-            403,
-            "CREDENTIAL_UNBOUND",
-            "unbound",
-            false,
-            RECEIPT,
-          )
+        ? new WorkerGatewayError(403, "CREDENTIAL_UNBOUND", "unbound", RECEIPT)
         : new WorkerGatewayError(403, "FORBIDDEN", "not pinned");
     });
     const refused = await ask(body);
@@ -2316,7 +2309,6 @@ describe("egress authorizer: remote MCP", () => {
             409,
             "GITHUB_REFUSED",
             "unsupported",
-            false,
             undefined,
             "github_settings_unsupported",
           );
@@ -2359,7 +2351,6 @@ describe("egress authorizer: remote MCP", () => {
             403,
             "FORBIDDEN",
             "The public package registries are off for this session's agent",
-            false,
             undefined,
             "packages_off",
             undefined,
@@ -2968,7 +2959,6 @@ describe("a decision the store could not give", () => {
         503,
         "BACKEND_UNAVAILABLE",
         "The installation's own addresses could not be told",
-        true,
         undefined,
         "private_deny_unavailable",
       );
@@ -2992,7 +2982,6 @@ describe("a decision the store could not give", () => {
         403,
         "FORBIDDEN",
         "The egress proxy is older than this connection needs",
-        false,
         undefined,
         "egress_proxy_outdated",
       );
@@ -3048,8 +3037,8 @@ describe("a decision the store could not give", () => {
     ] as const;
     for (const { method, message, body } of routes) {
       const answers: unknown[] = [];
-      // true is what the gateway said before these two became false.
-      for (const retryable of [true, false]) {
+      // The first is worth a retry by the table, the second is not.
+      for (const retryCase of [undefined, "egress_decided"] as const) {
         const answer = createEgressAuthorizer({
           gateway: {
             ...gateway,
@@ -3058,7 +3047,11 @@ describe("a decision the store could not give", () => {
                 503,
                 "BACKEND_UNAVAILABLE",
                 message,
-                retryable,
+                undefined,
+                undefined,
+                undefined,
+                undefined,
+                retryCase,
               );
             },
           },
@@ -3095,7 +3088,6 @@ describe("a decision the store could not give", () => {
             503,
             "BACKEND_UNAVAILABLE",
             "No judge is reachable for this workspace",
-            false,
             undefined,
             "judge_unavailable",
           );

@@ -47,6 +47,7 @@ export const ENV = {
   idleTimeout: "WORKER_IDLE_TIMEOUT_SEC",
   maxTurnSeconds: "WORKER_MAX_TURN_SEC",
   providerMaxRetries: "WORKER_PROVIDER_MAX_RETRIES",
+  logFormat: "LOG_FORMAT",
   logLevel: "LOG_LEVEL",
 } as const;
 

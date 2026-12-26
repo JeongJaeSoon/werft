@@ -194,9 +194,9 @@ describe("the log lines of a model call", () => {
       expect(written.map(({ message }) => message)).toContain(
         "Credential route",
       );
-      for (const { fields } of written) {
-        expect(fields.exchange_id).toBe(opened?.body.exchange_id);
-        expect(fields.exchange_id).toEqual(expect.any(String));
+      for (const { exchange_id } of written) {
+        expect(exchange_id).toBe(opened?.body.exchange_id);
+        expect(exchange_id).toEqual(expect.any(String));
       }
     },
   );

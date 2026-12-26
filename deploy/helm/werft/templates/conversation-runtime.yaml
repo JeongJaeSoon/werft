@@ -68,6 +68,8 @@ spec:
             # Bun's node:http follows the proxy variables only when told to.
             - name: NODE_USE_ENV_PROXY
               value: "1"
+            - name: LOG_FORMAT
+              value: {{ .Values.config.logFormat | quote }}
             - name: LOG_LEVEL
               value: {{ .Values.config.logLevel | quote }}
           # Healthy while its loop keeps reaching the api.

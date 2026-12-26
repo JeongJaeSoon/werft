@@ -125,6 +125,8 @@ serviceAccounts:
     annotations: {}
 
 config:
+  # json: one object per line. text: the same lines for a person to read.
+  logFormat: json
   logLevel: info
   authMode: api-key
   # production | test. A setting that gives up a production guarantee for an

@@ -192,11 +192,17 @@ export function createGitHubWorkService(deps: {
     if (error.unsent) {
       const message =
         "Nothing was started: other writes to GitHub were ahead of this one for too long. Ask for the run again";
-      throw new SessionServiceError("BACKEND_UNAVAILABLE", message, undefined, {
-        receipt_id: receiptId,
-        // A tool's answer has the details alone.
-        hint: message,
-      });
+      throw new SessionServiceError(
+        "BACKEND_UNAVAILABLE",
+        message,
+        undefined,
+        {
+          receipt_id: receiptId,
+          // A tool's answer has the details alone.
+          hint: message,
+        },
+        "github_write_not_taken",
+      );
     }
     throw unavailable(receiptId);
   }
@@ -372,11 +378,13 @@ export function createGitHubWorkService(deps: {
           error: null,
         });
         const { code, message } = PULL_REQUEST_REFUSAL_ERRORS[refusal];
-        throw new SessionServiceError(code, message, undefined, {
-          ...details,
-          refusal,
-          receipt_id: receiptId,
-        });
+        throw new SessionServiceError(
+          code,
+          message,
+          undefined,
+          { ...details, refusal, receipt_id: receiptId },
+          "github_write_not_taken",
+        );
       }
       let review: { id: number; html_url: string };
       try {
@@ -448,6 +456,7 @@ function unavailable(receiptId: string | null): SessionServiceError {
     "GitHub did not take the call",
     undefined,
     receiptId === null ? null : { receipt_id: receiptId },
+    "github_write_not_taken",
   );
 }
 

@@ -383,6 +383,9 @@ export function registerConversationRuntimeRoutes(
         throw new SessionServiceError(
           "NOT_READY",
           "Enrolment cannot be checked now",
+          undefined,
+          null,
+          "signing_keys_unavailable",
         );
       }
       if (!verdict.ok) {

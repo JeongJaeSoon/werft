@@ -16,10 +16,7 @@ import {
   requirePermitted,
   SessionServiceError,
 } from "../access-control/index.ts";
-import {
-  installationHostsRetry,
-  installationHostsUnknown,
-} from "../extensions/index.ts";
+import { installationHostsRefusal } from "../extensions/index.ts";
 import { egressEntryRulesOf } from "./egress-entry-rules.ts";
 
 export { egressHostsOpening } from "@werft-ai/system";
@@ -352,6 +349,7 @@ export function createEgressDestinationService(
           "The address's name did not resolve; nothing was saved",
           undefined,
           { reason_code: "unreachable" },
+          "address_unresolved",
         );
       }
       if (verdict.problem === "address_not_allowed") {
@@ -360,16 +358,10 @@ export function createEgressDestinationService(
           "No allowed address may resolve to a metadata, loopback, link-local or unspecified address, or to one of this installation's own; nothing was saved",
         );
       }
-      const unknown = installationHostsUnknown(
-        verdict.cause,
-        verdict.problem === "installation_hosts_pending",
-      );
-      const retry = installationHostsRetry(verdict.cause);
-      throw new SessionServiceError(
-        "BACKEND_UNAVAILABLE",
-        `${unknown.charAt(0).toUpperCase()}${unknown.slice(1)}; nothing was saved${retry === undefined ? "" : ", try again"}`,
-        retry,
-        { reason_code: verdict.problem },
+      throw installationHostsRefusal(
+        { ...verdict, problem: verdict.problem },
+        (unknown) =>
+          `${unknown.charAt(0).toUpperCase()}${unknown.slice(1)}; nothing was saved`,
       );
     }
     if (verdict.network === "private" && !acknowledged) {

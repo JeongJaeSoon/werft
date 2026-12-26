@@ -5,8 +5,8 @@ import type {
   HeartbeatResponse,
   WorkerScope,
 } from "@werft-ai/contracts";
-import { API_ERROR_DEFINITIONS } from "@werft-ai/contracts/errors";
-import { AppError } from "@werft-ai/runtime-core";
+import type { RetryCase } from "@werft-ai/contracts/errors";
+import { CodedError } from "@werft-ai/runtime-core";
 import type { McpEgressDecision } from "./mcp-egress/mcp-egress.ts";
 import type {
   FenceRejection,
@@ -28,20 +28,20 @@ export const HEARTBEAT_STATES = new Set<AttemptState>([
   "draining",
 ]);
 
-export class WorkerGatewayError extends AppError {
+export class WorkerGatewayError extends CodedError<ApiErrorCode> {
   constructor(
     readonly status: WorkerGatewayStatus,
-    readonly code: ApiErrorCode,
+    code: ApiErrorCode,
     message: string,
-    readonly retryable = false,
     readonly receiptId?: string,
     readonly reasonCode?: string,
     // Sent as Retry-After.
     readonly retryAfterSeconds?: number,
     // More of the refusal for the proxy, beside the reason code.
     readonly details?: Readonly<Record<string, string | null>>,
+    readonly retryCase?: RetryCase,
   ) {
-    super(API_ERROR_DEFINITIONS[code].category, message);
+    super(code, message, { reason: retryCase ?? reasonCode });
   }
 }
 
@@ -72,20 +72,18 @@ export function rejected(rejection: FenceRejection): never {
 
 /**
  * A 503 with its reason named so the egress proxy answers it as that, not as
- * its authorizer being down. Asking again does not mend it, unless `retryable`
- * says the proxy may ask once more.
+ * its authorizer being down. The proxy may ask once more, unless the error
+ * table says asking again does not mend the reason.
  */
 export function unanswerable(
   message: string,
   reasonCode: string | undefined,
-  retryable = false,
   retryAfterSeconds?: number,
 ): WorkerGatewayError {
   return new WorkerGatewayError(
     503,
     "BACKEND_UNAVAILABLE",
     message,
-    retryable,
     undefined,
     reasonCode,
     retryAfterSeconds,
@@ -100,7 +98,6 @@ export function mcpRefused(
     decision.status,
     decision.code,
     decision.message,
-    false,
     decision.receiptId,
     decision.reasonCode,
   );

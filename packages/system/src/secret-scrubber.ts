@@ -58,18 +58,7 @@ export class SecretScrubber {
   private walk(value: unknown): unknown {
     if (typeof value === "string") return this.text(value);
     if (Array.isArray(value)) return value.map((item) => this.walk(item));
-    // An Error has no enumerable keys; walked as an object it would come out
-    // as `{}` and the logger would lose what failed.
-    if (value instanceof Error) {
-      const scrubbed = new Error(this.text(value.message));
-      scrubbed.name = this.text(value.name);
-      if (value.stack !== undefined) scrubbed.stack = this.text(value.stack);
-      const code = (value as { code?: unknown }).code;
-      if (typeof code === "string") {
-        Object.assign(scrubbed, { code: this.text(code) });
-      }
-      return scrubbed;
-    }
+    if (value instanceof Error) return this.error(value, new Set());
     if (value !== null && typeof value === "object") {
       return Object.fromEntries(
         Object.entries(value).map(([key, item]) => [
@@ -80,7 +69,44 @@ export class SecretScrubber {
     }
     return value;
   }
+
+  /**
+   * An Error has no enumerable keys; walked as an object it would come out as
+   * `{}` and the logger would lose what failed. Kept is what a log line shows
+   * of one (log-record.ts), the errors under it included.
+   */
+  private error(value: Error, seen: Set<Error>): Error {
+    seen.add(value);
+    const under = (held: unknown) =>
+      held instanceof Error && !seen.has(held)
+        ? this.error(held, seen)
+        : undefined;
+    const message = this.text(value.message);
+    const scrubbed =
+      value instanceof AggregateError
+        ? new AggregateError(value.errors.map(under), message)
+        : new Error(message);
+    scrubbed.name = this.text(value.name);
+    if (value.stack !== undefined) scrubbed.stack = this.text(value.stack);
+    const cause = under(value.cause);
+    if (cause !== undefined) scrubbed.cause = cause;
+    for (const [name, held] of Object.entries(value)) {
+      if (ERROR_NAMES.has(name) && /^(string|boolean)$/.test(typeof held)) {
+        Object.assign(scrubbed, { [name]: this.walk(held) });
+      }
+    }
+    return scrubbed;
+  }
 }
+
+/** What an error says of itself besides its text, as the log reads it. */
+const ERROR_NAMES: ReadonlySet<string> = new Set([
+  "category",
+  "code",
+  "retryable",
+  "source",
+  "sourceCode",
+]);
 
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");

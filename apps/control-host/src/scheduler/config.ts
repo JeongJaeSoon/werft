@@ -11,7 +11,12 @@ import {
   type LocalDockerBackendEnvironment,
   localDockerConfigFromEnv,
 } from "@werft-ai/execution-local-docker";
-import { type LogLevel, logLevelFromEnv } from "@werft-ai/observability";
+import {
+  type LogFormat,
+  type LogLevel,
+  logFormatFromEnv,
+  logLevelFromEnv,
+} from "@werft-ai/observability";
 import {
   DRAIN_FINALIZE_GRACE_MS,
   type ExecutionResources,
@@ -35,6 +40,7 @@ export type SchedulerEnvironment = LocalDockerBackendEnvironment &
     DATABASE_URL?: string | undefined;
     EXECUTION_BACKEND?: string | undefined;
     INSTALLATION_PROFILE?: string | undefined;
+    LOG_FORMAT?: string | undefined;
     LOG_LEVEL?: string | undefined;
     QUEUE_DATABASE_URL?: string | undefined;
     WORKER_CPUS?: string | undefined;
@@ -92,6 +98,7 @@ export function schedulerConfigFromEnv(
   // under different limits from one env file.
   const limits = installationLimitsFromEnv(environment);
   const logLevel = logLevelFromEnv(environment.LOG_LEVEL);
+  const logFormat = logFormatFromEnv(environment.LOG_FORMAT);
   return {
     databaseUrl,
     // For a claimed worker whose own turn time is unknown — reserved before
@@ -104,7 +111,8 @@ export function schedulerConfigFromEnv(
     // ones, else the console's at the pass that builds it.
     execution: executionFromEnv(
       { ...environment, WORKER_IMAGE: images.image },
-      { logLevel },
+      // Unset is the worker's own default: this process may be on a terminal.
+      { logFormat: environment.LOG_FORMAT ? logFormat : undefined, logLevel },
     ),
     ...images,
     limits,
@@ -200,7 +208,7 @@ function configuredImages(
 
 function executionFromEnv(
   environment: SchedulerEnvironment,
-  worker: { logLevel: LogLevel },
+  worker: { logFormat: LogFormat | undefined; logLevel: LogLevel },
 ): SchedulerExecution {
   const backend = environment.EXECUTION_BACKEND || "local_docker";
   switch (backend) {

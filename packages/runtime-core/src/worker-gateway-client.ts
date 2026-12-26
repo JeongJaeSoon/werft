@@ -47,6 +47,8 @@ import type {
   WorkspaceStampRequest,
   WorkspaceStampResponse,
 } from "@werft-ai/contracts";
+import { ERROR_DEFINITIONS } from "@werft-ai/contracts/errors";
+import { AppError } from "./app-error.ts";
 
 // The worker's only door to the control plane. The port stays transport-free
 // so gRPC can replace it without touching the loop.
@@ -203,17 +205,20 @@ export type WorkerGatewayErrorCode = ApiErrorCode;
  * null when the answer was not an API error body at all — a proxy page, an
  * unrouted path, or a socket that never produced one.
  */
-export class WorkerGatewayRequestError extends Error {
+export class WorkerGatewayRequestError extends AppError {
   constructor(
     readonly status: number,
     readonly code: WorkerGatewayErrorCode | null,
     message: string,
+    /** As the gateway answered, which read it from the error table. */
     readonly retryable: boolean,
     /** The error body's `details`, as the gateway sent it. */
     readonly details?: unknown,
   ) {
-    super(message);
-    this.name = "WorkerGatewayRequestError";
+    super(
+      code === null ? "outside" : ERROR_DEFINITIONS[code].category,
+      message,
+    );
   }
 }
 

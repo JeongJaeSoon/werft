@@ -38,7 +38,6 @@ export function exchangeBudgetRefusal(
         refused.limit === "unknown_price_tokens"
           ? "The call's model has no known price, or an earlier call of this session had a cost that could not be counted: a session on a connection that bills calls no model then"
           : "The session's spend with this call's reserve reaches its cost or token limit",
-        false,
         undefined,
         EXCHANGE_REFUSED_BY.session,
       ),
@@ -60,7 +59,6 @@ export function exchangeBudgetRefusal(
       refused.budgetZero
         ? "The agent has no monthly budget; a workspace admin has to set one"
         : "The budget account this call is charged to cannot hold its reserve",
-      false,
       undefined,
       EXCHANGE_REFUSED_BY.account,
       undefined,
@@ -87,7 +85,6 @@ export function meteredCallRefusal(refused: MeteredCallRefused): {
         403,
         "FORBIDDEN",
         "The conversation turn has made as many provider calls as a turn may",
-        false,
         undefined,
         "conversation_turn_call_limit",
       ),
@@ -127,7 +124,6 @@ export function meteredCallRefusal(refused: MeteredCallRefused): {
       403,
       "FORBIDDEN",
       "Too many conversation calls are in progress",
-      false,
       undefined,
       `conversation_call_limit_${refused.limit}`,
     ),

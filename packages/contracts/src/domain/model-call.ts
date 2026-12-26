@@ -1,3 +1,5 @@
+import type { ProviderErrorCode } from "../shared/error-definitions.ts";
+
 /** What a model call was made for. */
 export const MODEL_CALL_KIND_VALUES = [
   "session",
@@ -77,6 +79,59 @@ export type ModelCallResult = (typeof MODEL_CALL_RESULT_VALUES)[number];
 
 /** What an `error` answers when it is the connection's key or its permissions. */
 export const MODEL_CALL_REFUSED_STATUSES: readonly number[] = [401, 403];
+
+/** What the error a provider named says of the call; `other` says nothing. */
+const STREAM_ERROR_CODES: Readonly<
+  Record<Exclude<ModelCallStreamError, "other">, ProviderErrorCode>
+> = {
+  overloaded_error: "PROVIDER_BUSY",
+  rate_limit_error: "PROVIDER_BUSY",
+  authentication_error: "PROVIDER_REFUSED",
+  permission_error: "PROVIDER_REFUSED",
+  billing_error: "PROVIDER_REFUSED",
+  timeout_error: "PROVIDER_INTERRUPTED",
+  api_error: "PROVIDER_FAILED",
+  invalid_request_error: "PROVIDER_FAILED",
+  not_found_error: "PROVIDER_FAILED",
+  request_too_large: "PROVIDER_FAILED",
+};
+
+/**
+ * The code of a call that ended without its answer: the error the provider
+ * named comes before how the call ended. Null when the provider is not what
+ * ended it, nothing said how it ended, or a newer build stored an end this
+ * one does not know.
+ */
+export function providerErrorCodeOf(call: {
+  end: ModelCallEnd;
+  httpStatus: number | null;
+  streamError: ModelCallStreamError | null;
+}): ProviderErrorCode | null {
+  const named =
+    call.streamError === null || call.streamError === "other"
+      ? undefined
+      : STREAM_ERROR_CODES[call.streamError];
+  switch (call.end) {
+    case "busy":
+      return named ?? "PROVIDER_BUSY";
+    case "error":
+      return (
+        named ??
+        // Payment wanted is the connection's to settle, as its key is.
+        (call.httpStatus === 402 ||
+        (call.httpStatus !== null &&
+          MODEL_CALL_REFUSED_STATUSES.includes(call.httpStatus))
+          ? "PROVIDER_REFUSED"
+          : "PROVIDER_FAILED")
+      );
+    case "unreached":
+      return named ?? "PROVIDER_UNREACHED";
+    case "broken":
+      return named ?? "PROVIDER_INTERRUPTED";
+    default:
+      return null;
+  }
+}
 
 /**
  * The result a person is shown for a stored call, and why when the model or

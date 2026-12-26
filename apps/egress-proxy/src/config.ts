@@ -1,5 +1,11 @@
+import {
+  type LogFormat,
+  type LogLevel,
+  logFormatFromEnv,
+  logLevelFromEnv,
+} from "@werft-ai/system/log-record";
+
 import { DEFAULT_CREDENTIAL_PORT } from "./credential.ts";
-import { type ProxyLogLevel, resolveProxyLogLevel } from "./logger.ts";
 import { type EgressDestination, normalizeHost } from "./policy.ts";
 import { DEFAULT_PROXY_PORT } from "./proxy.ts";
 import type { BodyRoom } from "./request-bodies.ts";
@@ -37,6 +43,7 @@ export type EgressProxyEnvironment = {
    * workspace row can open it.
    */
   TRACE_INGEST_URL?: string | undefined;
+  LOG_FORMAT?: string | undefined;
   LOG_LEVEL?: string | undefined;
   [key: string]: string | undefined;
 };
@@ -54,7 +61,8 @@ export type EgressProxyConfig = {
   /** The control API workers call through the forward proxy, or null. */
   gateway: EgressDestination | null;
   hostname: string;
-  logLevel: ProxyLogLevel;
+  logFormat: LogFormat;
+  logLevel: LogLevel;
   port: number;
   /** Variables still set that this proxy reads no more, by name. */
   removed: string[];
@@ -91,7 +99,8 @@ export function egressProxyConfigFromEnv(
     credential: credentialConfig(environment),
     gateway: gatewayAt.protocol === "https:" ? null : (allowPrivate[0] ?? null),
     hostname: environment.EGRESS_PROXY_HOST ?? "0.0.0.0",
-    logLevel: resolveProxyLogLevel(environment.LOG_LEVEL),
+    logFormat: logFormatFromEnv(environment.LOG_FORMAT),
+    logLevel: logLevelFromEnv(environment.LOG_LEVEL),
     port: port(
       environment.EGRESS_PROXY_PORT,
       DEFAULT_PROXY_PORT,

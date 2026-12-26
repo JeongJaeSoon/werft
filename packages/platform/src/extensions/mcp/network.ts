@@ -1,8 +1,5 @@
 import { SessionServiceError } from "../../access-control/index.ts";
-import {
-  installationHostsRetry,
-  installationHostsUnknown,
-} from "../ports/installation-hosts.ts";
+import { installationHostsRefusal } from "../ports/installation-hosts.ts";
 import type {
   WorkspaceMcpNetwork,
   WorkspaceMcpRecordNetwork,
@@ -61,16 +58,10 @@ export function createWorkspaceMcpNetwork(
         judged.problem === "installation_hosts_unavailable" ||
         judged.problem === "installation_hosts_pending"
       ) {
-        const unknown = installationHostsUnknown(
-          judged.cause,
-          judged.problem === "installation_hosts_pending",
-        );
-        const retry = installationHostsRetry(judged.cause);
-        throw new SessionServiceError(
-          "BACKEND_UNAVAILABLE",
-          `${unknown.charAt(0).toUpperCase()}${unknown.slice(1)}; nothing was sent or saved${retry === undefined ? "" : ", try again"}`,
-          retry,
-          { reason_code: judged.problem },
+        throw installationHostsRefusal(
+          { ...judged, problem: judged.problem },
+          (unknown) =>
+            `${unknown.charAt(0).toUpperCase()}${unknown.slice(1)}; nothing was sent or saved`,
         );
       }
       throw refused(

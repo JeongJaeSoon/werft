@@ -183,7 +183,9 @@ describe("API request span", () => {
             503,
             "BACKEND_UNAVAILABLE",
             "Authorization unavailable",
-            false,
+            undefined,
+            null,
+            "egress_decided",
           );
         });
         router.get("/crash", () => {

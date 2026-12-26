@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { createHash, randomBytes } from "node:crypto";
 import {
+  ExecutionConflictError,
   type ExecutionResources,
   ExecutionRoomError,
   HighestRuntimeUnavailableError,
   hashWorkerToken,
+  IsolationContractError,
   isolationNetworkOf,
   type LaunchIntent,
   LaunchOutcomeUnknownError,
@@ -15,9 +17,7 @@ import {
 import {
   containerNameFor,
   ENV,
-  ExecutionConflictError,
   GatewayModeUnsupportedError,
-  IsolationContractError,
   isolationStampFor,
   LABELS,
   LocalDockerBackend,
@@ -1100,14 +1100,15 @@ test("hands the worker no OTEL_* key even when the scheduler's own environment h
   }
 });
 
-test("hands the worker the scheduler's LOG_LEVEL without changing the isolation stamp", () => {
+test("hands the worker the scheduler's LOG_LEVEL and LOG_FORMAT without changing the isolation stamp", () => {
   const intent = intentFor();
   const base = configFor("unix:///fake.sock");
   const without = workerEnvironmentFor(base, intent, "nonce-abc");
-  expect(without.some((entry) => entry.startsWith("LOG_LEVEL="))).toBe(false);
-  const quiet = { ...base, logLevel: "warn" };
+  expect(without.some((entry) => entry.startsWith("LOG_"))).toBe(false);
+  const quiet = { ...base, logFormat: "text", logLevel: "warn" };
   expect(workerEnvironmentFor(quiet, intent, "nonce-abc")).toEqual([
     ...without,
+    "LOG_FORMAT=text",
     "LOG_LEVEL=warn",
   ]);
   expect(isolationStampFor(quiet)).toBe(isolationStampFor(base));

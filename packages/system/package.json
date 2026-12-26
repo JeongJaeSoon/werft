@@ -9,7 +9,9 @@
     ".": "./src/index.ts",
     "./entry-rules": "./src/entry-rules.ts",
     "./ip-address": "./src/ip-address.ts",
+    "./log-record": "./src/log-record.ts",
     "./redaction": "./src/redaction.ts",
+    "./trace-id": "./src/trace-id.ts",
     "./upstream-http": "./src/upstream-http.ts",
     "./wire-values": "./src/wire-values.ts"
   },

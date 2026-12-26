@@ -60,6 +60,7 @@ describe("conversationRuntimeConfigFromEnv", () => {
     const read = Object.keys({
       CONVERSATION_STATUS_FILE: 0,
       CONVERSATION_TOPICS_DIR: 0,
+      LOG_FORMAT: 0,
       LOG_LEVEL: 0,
       WORKER_EGRESS_CREDENTIAL_URL: 0,
       WORKER_GATEWAY_URL: 0,

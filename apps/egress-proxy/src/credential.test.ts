@@ -2265,6 +2265,7 @@ describe("startCredentialProxy", () => {
             .map(
               (line) =>
                 JSON.parse(line) as {
+                  exchange_id?: string;
                   message: string;
                   session_id?: string;
                   fields: Record<string, unknown>;
@@ -2272,10 +2273,11 @@ describe("startCredentialProxy", () => {
             )
             .filter((record) => record.message.startsWith("Provider call"));
           expect(records.map((record) => record.message)).toEqual([message]);
+          expect(records[0]?.exchange_id).toEqual(expect.any(String));
           expect([shape, records[0]?.session_id, records[0]?.fields]).toEqual([
             shape,
             "sess-1",
-            { ...fields, exchange_id: expect.any(String) },
+            fields,
           ]);
         }
       }

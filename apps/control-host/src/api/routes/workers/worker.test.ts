@@ -1728,7 +1728,9 @@ describe("/internal/worker over storage that fails a query", () => {
         error: {
           kind: "DrizzleQueryError",
           message: `Failed query: select $1::text, $2::int4\nparams: ${PARAMS_WITHHELD}`,
-          code: "22003",
+          source_code: "22003",
+          // The database's own text may quote a value, so only its name is here.
+          causes: [{ kind: expect.any(String), source_code: "22003" }],
         },
       })),
     );

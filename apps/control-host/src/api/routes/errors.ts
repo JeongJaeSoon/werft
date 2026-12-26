@@ -114,7 +114,6 @@ export function rateLimited(retryAfterMs: number, what: string): ApiHttpError {
     429,
     "RATE_LIMITED",
     `${what}, try again later`,
-    true,
     Math.ceil(retryAfterMs / 1000),
   );
 }

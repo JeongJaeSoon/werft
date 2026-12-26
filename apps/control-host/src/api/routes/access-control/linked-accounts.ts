@@ -67,6 +67,9 @@ function slackConfigured(deps: LinkedAccountRouteDeps) {
     throw new SessionServiceError(
       "BACKEND_UNAVAILABLE",
       "Sign in with Slack is not configured on this installation",
+      undefined,
+      null,
+      "slack_sign_in_unset",
     );
   }
   return deps.slack;
@@ -138,7 +141,6 @@ export function registerLinkedAccountRoutes(
           503,
           "BACKEND_UNAVAILABLE",
           "Slack could not be reached, try again later",
-          true,
         );
       }
       throw error;
@@ -227,7 +229,6 @@ export function registerLinkedAccountRoutes(
           503,
           "BACKEND_UNAVAILABLE",
           "GitHub could not be reached, try again later",
-          true,
         );
       }
       throw error;

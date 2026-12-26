@@ -58,6 +58,9 @@ const NO_CONSOLE_ORIGIN = () =>
   new SessionServiceError(
     "BACKEND_UNAVAILABLE",
     "CONSOLE_ORIGIN is not set, so no redirect URI can be built",
+    undefined,
+    null,
+    "console_origin_unset",
   );
 
 function stateOf(record: LoginProviderRecord): LoginProviderState {
@@ -361,6 +364,9 @@ export function createProviderAdmin(deps: {
         throw new SessionServiceError(
           "BACKEND_UNAVAILABLE",
           "No workspace exists to keep the secret under",
+          undefined,
+          null,
+          "workspace_missing",
         );
       }
       return viewOf(stored.provider);

@@ -1,12 +1,13 @@
 import {
-  LOG_LEVELS,
+  type LogFormat,
   type LogLevel,
-  logError,
+  renderLogRecord,
+  resolveLogFormat,
   resolveLogLevel,
-  sanitizeFields,
-  sanitizeText,
+  spanLogFields,
 } from "@werft-ai/observability";
-import { LOG_IDS, type LogIdName } from "@werft-ai/system/wire-values";
+import { logRecord, logsAt } from "@werft-ai/system/log-record";
+import type { LogIdName } from "@werft-ai/system/wire-values";
 
 export type WorkerLogger = {
   info(event: string, fields?: Record<string, unknown>): void;
@@ -26,14 +27,14 @@ export const WORKER_SERVICE = "werft-worker";
 export const CONVERSATION_RUNTIME_SERVICE = "werft-conversation-runtime";
 
 /**
- * One JSON object per line, in the platform logger's shape: `timestamp`,
- * `level`, `service`, `version`, `event`, `message`, the identity keys, the
- * `error` of an Error given as the `error` field, then everything else under
- * `fields`, masked by the platform's log rules. Keys that name a message body
- * are kept: the worker logs no bodies, and the rule would drop `input_id`.
+ * The platform's log line, called by the event's name: a string given as the
+ * `message` field is the line's message, which is otherwise the event again.
+ * Keys that name a message body are kept: the worker logs no bodies, and the
+ * rule would drop `input_id`.
  */
 export function createConsoleLogger(
   options: {
+    format?: LogFormat;
     level?: string | undefined;
     service?: string | undefined;
     version?: string | undefined;
@@ -42,52 +43,37 @@ export function createConsoleLogger(
   } = {},
 ): WorkerLogger & { debug: WorkerLogger["info"] } {
   const configured = resolveLogLevel(options.level);
-  const threshold = LOG_LEVELS.indexOf(configured);
+  const format = options.format ?? resolveLogFormat();
   const now = options.now ?? (() => new Date());
   const write = options.write ?? ((line: string) => console.log(line));
-  let identity: Parameters<NonNullable<WorkerLogger["identify"]>>[0] = {};
+  let ids: Parameters<NonNullable<WorkerLogger["identify"]>>[0] = {};
   const emit =
     (level: LogLevel) =>
-    (event: string, fields?: Record<string, unknown>): void => {
-      if (LOG_LEVELS.indexOf(level) < threshold) return;
-      const { error: raised, ...others } = fields ?? {};
-      const lifted = raised instanceof Error ? raised : undefined;
-      const { event: _event, ...rest }: Record<string, unknown> =
-        sanitizeFields(lifted === undefined ? (fields ?? {}) : others, true);
-      const message = rest.message;
-      if (typeof message === "string") delete rest.message;
-      const top: Record<string, unknown> = {};
-      for (const key of LOG_IDS) {
-        const value = rest[key] ?? identity[key];
-        delete rest[key];
-        if (value === undefined || value === null) continue;
-        top[key] = key === "turn_id" ? String(value) : value;
-      }
-      const name = sanitizeText(event);
-      write(
-        JSON.stringify({
-          timestamp: now().toISOString(),
-          level,
-          service: options.service,
-          version: options.version,
-          event: name,
-          message: typeof message === "string" ? message : name,
-          ...top,
-          error:
-            lifted === undefined
-              ? undefined
-              : logError(lifted, configured === "debug"),
-          fields: Object.keys(rest).length > 0 ? rest : undefined,
-        }),
-      );
+    (event: string, fields: Record<string, unknown> = {}): void => {
+      if (!logsAt(configured, level)) return;
+      const { message, ...others } = fields;
+      const said = typeof message === "string";
+      const record = logRecord({
+        at: now(),
+        level,
+        service: options.service,
+        version: options.version,
+        message: said ? message : event,
+        ids,
+        trace: spanLogFields(),
+        fields: { ...(said ? others : fields), event },
+        withStack: configured === "debug",
+        includeMessageBodies: true,
+      });
+      write(renderLogRecord(record, format));
     };
   return {
     debug: emit("debug"),
     info: emit("info"),
     warn: emit("warn"),
     error: emit("error"),
-    identify(ids) {
-      identity = ids;
+    identify(given) {
+      ids = given;
     },
   };
 }

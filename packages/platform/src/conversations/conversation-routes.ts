@@ -8,6 +8,7 @@ import type {
 } from "@werft-ai/contracts";
 import {
   type AuthorizationPolicy,
+  reasonCodeOf,
   SessionServiceError,
 } from "../access-control/index.ts";
 import type { SessionService } from "../sessions/index.ts";
@@ -17,7 +18,6 @@ import {
   type ConversationTurnSurfaceSubject,
   callerOf,
   RETRYABLE_SESSION_CODES,
-  reasonCodeOf,
 } from "./conversation-tasks.ts";
 import { dataBlock } from "./data-block.ts";
 import { messageOrigin } from "./message-origin.ts";

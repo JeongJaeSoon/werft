@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 
 declare const traceIdBrand: unique symbol;
 /**
- * A trace id this package derived. The ingest listener's allow-sets hold
+ * A trace id this module derived. The ingest listener's allow-sets hold
  * these alone, so an id that skipped the derivation (a turn id, say) does
  * not compile there.
  */
@@ -16,9 +16,10 @@ function derived(input: string): TraceId {
 }
 
 /**
- * The trace id of one turn, derived so the API, the worker and the ingest
- * listener agree on it without passing it around. `turnId` is the per-session
- * public sequence number, so the session id is part of the input.
+ * The trace id of one turn, derived so the API, the worker, the ingest
+ * listener and every log line agree on it without passing it around.
+ * `turnId` is the per-session public sequence number, so the session id is
+ * part of the input.
  */
 export function turnTraceId(sessionId: string, turnId: number): TraceId {
   return derived(`werft.turn:${sessionId}:${turnId}`);

@@ -1,7 +1,11 @@
 import { existsSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { integerSetting, settingProblems } from "@werft-ai/contracts/settings";
-import { type LogLevel, logLevelFromEnv } from "@werft-ai/observability";
+import {
+  type LogLevel,
+  logFormatFromEnv,
+  logLevelFromEnv,
+} from "@werft-ai/observability";
 import { uninstalledImageEngines } from "@werft-ai/platform";
 import { installedDescriptors } from "@werft-ai/runtime-codecs";
 import {
@@ -48,6 +52,8 @@ export function apiSettingsFromEnv(
 ): ApiSettings {
   const { problems, read } = settingProblems();
   const logLevel = read(() => logLevelFromEnv(environment.LOG_LEVEL));
+  // Read again by each logger's sink; here a wrong one stops the API.
+  read(() => logFormatFromEnv(environment.LOG_FORMAT));
   const rule = (
     prefix: string,
     fallback: { limit: number; windowMs: number },

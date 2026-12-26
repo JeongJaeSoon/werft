@@ -62,11 +62,11 @@ async function mapped<T>(work: () => Promise<T>): Promise<T> {
         error.status,
         error.code,
         error.message,
-        error.retryable,
         error.retryAfterSeconds,
         error.reasonCode === undefined
           ? null
           : { reason_code: error.reasonCode },
+        error.retryCase,
       );
       // Left out of the answer; the app's error hook logs it.
       answer.cause = error.cause;

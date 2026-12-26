@@ -167,10 +167,7 @@ const returningTo = (
   error: unknown,
 ) =>
   error instanceof SessionServiceError && returnTo !== null
-    ? new SessionServiceError(error.code, error.message, error.retry, {
-        ...(error.details as object | undefined),
-        return_to: returnTo,
-      })
+    ? error.withDetails({ return_to: returnTo })
     : error;
 
 /** The bot token's name: the identity's `credential_ref` and `bot_token_ref`. */

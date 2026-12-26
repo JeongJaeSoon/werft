@@ -94,6 +94,8 @@ export const LOG_IDS = [
   "turn_id",
   "conversation_turn_id",
   "attempt_id",
+  // One model call, by its number in `model_calls`.
+  "exchange_id",
   "workspace_id",
   // A conversation runtime token's id, never the token.
   "runtime_token_id",

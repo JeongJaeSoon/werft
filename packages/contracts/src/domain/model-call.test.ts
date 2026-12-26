@@ -1,5 +1,81 @@
 import { expect, test } from "bun:test";
-import { MODEL_CALL_END_VALUES, modelCallResultOf } from "./model-call.ts";
+import {
+  MODEL_CALL_END_VALUES,
+  MODEL_CALL_STREAM_ERROR_VALUES,
+  type ModelCallEnd,
+  modelCallResultOf,
+  providerErrorCodeOf,
+} from "./model-call.ts";
+
+test("each stored end has one provider code, or none when the provider did not end it", () => {
+  const codes = Object.fromEntries(
+    MODEL_CALL_END_VALUES.map((end) => [
+      end,
+      providerErrorCodeOf({ end, httpStatus: null, streamError: null }),
+    ]),
+  );
+  expect(codes).toEqual({
+    succeeded: null,
+    busy: "PROVIDER_BUSY",
+    error: "PROVIDER_FAILED",
+    unreached: "PROVIDER_UNREACHED",
+    broken: "PROVIDER_INTERRUPTED",
+    stopped: null,
+    cut: null,
+    unreported: null,
+  });
+});
+
+test("the error a provider named comes before how the call ended", () => {
+  const named = (end: ModelCallEnd) =>
+    MODEL_CALL_STREAM_ERROR_VALUES.map((streamError) => [
+      streamError,
+      providerErrorCodeOf({ end, httpStatus: 200, streamError }),
+    ]);
+  const codes = [
+    ["overloaded_error", "PROVIDER_BUSY"],
+    ["rate_limit_error", "PROVIDER_BUSY"],
+    ["api_error", "PROVIDER_FAILED"],
+    ["timeout_error", "PROVIDER_INTERRUPTED"],
+    ["authentication_error", "PROVIDER_REFUSED"],
+    ["permission_error", "PROVIDER_REFUSED"],
+    ["billing_error", "PROVIDER_REFUSED"],
+    ["invalid_request_error", "PROVIDER_FAILED"],
+    ["not_found_error", "PROVIDER_FAILED"],
+    ["request_too_large", "PROVIDER_FAILED"],
+  ];
+  expect(named("broken")).toEqual([
+    ...codes,
+    ["other", "PROVIDER_INTERRUPTED"],
+  ]);
+  expect(named("unreached")).toEqual([
+    ...codes,
+    ["other", "PROVIDER_UNREACHED"],
+  ]);
+  expect(named("cut").filter(([, code]) => code !== null)).toEqual([]);
+});
+
+test.each([
+  [401, "PROVIDER_REFUSED"],
+  [402, "PROVIDER_REFUSED"],
+  [403, "PROVIDER_REFUSED"],
+  [400, "PROVIDER_FAILED"],
+  [500, "PROVIDER_FAILED"],
+] as const)("an error answer of status %d is %s", (httpStatus, code) => {
+  expect(
+    providerErrorCodeOf({ end: "error", httpStatus, streamError: null }),
+  ).toBe(code);
+});
+
+test("an end a newer build stored has no code", () => {
+  expect(
+    providerErrorCodeOf({
+      end: "evicted" as ModelCallEnd,
+      httpStatus: 529,
+      streamError: "overloaded_error",
+    }),
+  ).toBeNull();
+});
 
 test("every stored end is shown as one of five results, and a failure with one of four reasons", () => {
   const shown = Object.fromEntries(

@@ -4,10 +4,15 @@ import { createHash, randomUUID } from "node:crypto";
 import { PGlite } from "@electric-sql/pglite";
 import { DrizzleQueryError, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import { createLogger, MemoryLogSink, PARAMS_WITHHELD } from "../index.ts";
+import {
+  conversationTurnTraceId,
+  createLogger,
+  MemoryLogSink,
+  PARAMS_WITHHELD,
+  turnTraceId,
+} from "../index.ts";
 import { parseTracingSettings } from "./config.ts";
 import { createOtelTracer, type OtelTracer } from "./otel-tracer.ts";
-import { conversationTurnTraceId, turnTraceId } from "./trace-id.ts";
 import {
   currentSpanContext,
   formatTraceparent,

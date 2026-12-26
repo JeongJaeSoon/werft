@@ -112,6 +112,7 @@ const slackRefused = (error: SlackApiError) =>
       ? { afterSeconds: error.retryAfterSeconds }
       : undefined,
     { reason_code: "slack_refused", slack_error: error.code },
+    error instanceof SlackRateLimitedError ? "slack_rate_limited" : undefined,
   );
 const answerLost = (method: string) =>
   new SessionServiceError(

@@ -305,6 +305,7 @@ describe("structured logging", () => {
       "turn_id",
       "attempt_id",
       "workspace_id",
+      "trace_id",
       "fields",
     ]);
   });
@@ -358,7 +359,7 @@ describe("structured logging", () => {
     expect(info?.error).toEqual({
       kind: "TypeError",
       message: `push refused with Bearer ${REDACTED}`,
-      code: `E_PUSH Bearer ${REDACTED}`,
+      source_code: `E_PUSH Bearer ${REDACTED}`,
     });
     expect(info?.fields).toEqual({ remote: "origin" });
     expect(Object.keys(info ?? {}).slice(-2)).toEqual(["error", "fields"]);

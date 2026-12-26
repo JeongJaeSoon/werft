@@ -172,7 +172,6 @@ async function lineAsked(
       403,
       "FORBIDDEN",
       "The request is larger than all its provider gives this connection and model in a minute",
-      false,
       undefined,
       PROVIDER_REQUEST_TOO_LARGE,
     );

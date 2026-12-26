@@ -1,3 +1,5 @@
+import { SessionServiceError } from "../../access-control/index.ts";
+
 /**
  * Why the installation's own hosts are not known, where the cause is one a
  * person can act on: the database would not run the function that reads
@@ -8,29 +10,41 @@ export type InstallationHostsCause =
   | "database_addresses_unreadable";
 
 /**
- * The clause a refusal opens with when the installation's hosts are not
- * known; `pending` for a public endpoint that waits for them as well.
+ * The 503 while the installation's hosts are not known: `told` puts the
+ * clause that says so in the message, with what was not done. A public
+ * endpoint that waits for them as well is `installation_hosts_pending`. Asking again is worth it a second on where
+ * nothing names a cause, as a component that is starting or restarting says
+ * its addresses within about that; a cause a person must act on is a case of
+ * the error table's.
  */
-export function installationHostsUnknown(
-  cause: InstallationHostsCause | undefined,
-  pending = false,
-): string {
-  const told = unknownClause(cause);
-  return pending
-    ? `${told}, and until they can a public address waits too, as it may be one of them`
-    : told;
-}
-
-/**
- * When asking again is worth it while the installation's hosts are not
- * known: a second on where nothing names a cause, as a component that is
- * starting or restarting says its addresses within about that. With a
- * cause a person must act on, asking again changes nothing: undefined.
- */
-export function installationHostsRetry(
-  cause: InstallationHostsCause | undefined,
-): { afterSeconds: number } | undefined {
-  return cause === undefined ? { afterSeconds: 1 } : undefined;
+export function installationHostsRefusal(
+  judged: {
+    problem: "installation_hosts_unavailable" | "installation_hosts_pending";
+    cause?: InstallationHostsCause;
+  },
+  told: (unknown: string) => string,
+): SessionServiceError {
+  const unknown = unknownClause(judged.cause);
+  const message = told(
+    judged.problem === "installation_hosts_pending"
+      ? `${unknown}, and until they can a public address waits too, as it may be one of them`
+      : unknown,
+  );
+  const details = { reason_code: judged.problem };
+  return judged.cause === undefined
+    ? new SessionServiceError(
+        "BACKEND_UNAVAILABLE",
+        `${message}, try again`,
+        { afterSeconds: 1 },
+        details,
+      )
+    : new SessionServiceError(
+        "BACKEND_UNAVAILABLE",
+        message,
+        undefined,
+        details,
+        "installation_hosts_need_person",
+      );
 }
 
 function unknownClause(cause: InstallationHostsCause | undefined): string {

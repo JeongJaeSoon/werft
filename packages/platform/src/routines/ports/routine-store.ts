@@ -10,7 +10,7 @@ import type {
   TaskProposalState,
   TurnStatus,
 } from "@werft-ai/contracts";
-import { AppError } from "@werft-ai/runtime-core";
+import { CodedError } from "@werft-ai/runtime-core";
 import type { Principal } from "../../access-control/index.ts";
 import type { SessionViewer } from "../../sessions/ports/session-share-store.ts";
 import type { RoutineTick } from "../routine-tick.ts";
@@ -311,13 +311,16 @@ export type OpenRoutineRun = {
 export type RoutineSkipCount = { reason: RoutineSkipReason; count: number };
 
 /** A move the state table does not allow, such as anything out of `deleted`. */
-export class RoutineTransitionRefusedError extends AppError {
+export class RoutineTransitionRefusedError extends CodedError {
   constructor(
     readonly subject: "routine" | "run",
     readonly id: string,
     readonly to: string,
   ) {
-    super("conflict", `routine store: ${subject} ${id} cannot move to ${to}`);
+    super(
+      "ROUTINE_TRANSITION_REFUSED",
+      `routine store: ${subject} ${id} cannot move to ${to}`,
+    );
   }
 }
 

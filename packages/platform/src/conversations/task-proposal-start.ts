@@ -16,6 +16,7 @@ import {
 import type { RepositoryReadLocation } from "@werft-ai/contracts/repository-reads";
 import {
   type AuthorizationPolicy,
+  reasonCodeOf,
   SessionServiceError,
 } from "../access-control/index.ts";
 import { LANGUAGE_NAMES } from "../agents/index.ts";
@@ -43,7 +44,6 @@ import {
   fitsSessionMessage,
   openThreadTask,
   RETRYABLE_SESSION_CODES,
-  reasonCodeOf,
   taskRefusalNotice,
   taskTerms,
   type UnopenedThreadTask,

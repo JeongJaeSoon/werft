@@ -188,12 +188,13 @@ async function supervise(role: PassLoopRoleName): Promise<number> {
     passLoopConfigFromEnv,
     runPassLoop,
   } = await import("./pass-loop/loop.ts");
-  const { createLogger, logLevelFromEnv } = await import(
+  const { createLogger, logFormatFromEnv, logLevelFromEnv } = await import(
     "@werft-ai/observability"
   );
   const config = passLoopConfigFromEnv(process.env, PASS_LOOP_ROLES[role]);
   // Every pass child logs at this level; a typo stops the loop here, once.
   const level = logLevelFromEnv(process.env.LOG_LEVEL);
+  logFormatFromEnv(process.env.LOG_FORMAT);
   let passEnv: Record<string, string> | undefined;
   let everyImageRetracted = false;
   let checkNodes: ((logger: PassLoopLogger) => Promise<void>) | undefined;

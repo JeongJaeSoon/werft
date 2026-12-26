@@ -13,7 +13,7 @@ import {
   type RuntimeKind,
   type ToolPolicy,
 } from "@werft-ai/contracts";
-import { sha256Hex } from "@werft-ai/runtime-core";
+import { CodedError, sha256Hex } from "@werft-ai/runtime-core";
 import {
   type CatalogConnectionView,
   connectionModels,
@@ -71,9 +71,12 @@ export function deriveReleaseId(identity: ReleaseIdentity): string {
   )}`;
 }
 
-export class ReleaseIdentityError extends Error {
+export class ReleaseIdentityError extends CodedError {
   constructor(readonly releaseId: string) {
-    super(`agent release ${releaseId} does not hash to its id`);
+    super(
+      "RELEASE_UNIDENTIFIED",
+      `agent release ${releaseId} does not hash to its id`,
+    );
   }
 }
 

@@ -42,6 +42,8 @@ spec:
             {{- include "ap.appDatabaseEnv" . | nindent 12 }}
             - name: METRICS_PORT
               value: {{ .Values.metrics.port | quote }}
+            - name: LOG_FORMAT
+              value: {{ .Values.config.logFormat | quote }}
             - name: LOG_LEVEL
               value: {{ .Values.config.logLevel | quote }}
             {{- include "ap.limitsEnv" . | nindent 12 }}

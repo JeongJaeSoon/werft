@@ -2,8 +2,8 @@ import { posix } from "node:path";
 import { type WorkerRuntime, workerRuntimeSchema } from "@werft-ai/contracts";
 import { ENV, NO_PROXY_VALUE } from "@werft-ai/contracts/execution";
 import {
-  AppError,
   assertRuntimeInstalled,
+  CodedError,
   type ExecutionRef,
   hashWorkerToken,
   isolationNetworkOf,
@@ -107,9 +107,9 @@ export const DOCKER_DISK_COMMAND = [
 export const DOCKER_DISK_SLACK_BYTES = 256 * 1024 * 1024;
 
 /** Refused before any Pod is made: the admission rules would refuse it too. */
-export class DockerPodError extends AppError {
+export class DockerPodError extends CodedError {
   constructor(reason: string) {
-    super("invalid_request", `No docker session Pod: ${reason}`);
+    super("EXECUTION_UNSUPPORTED", `No docker session Pod: ${reason}`);
   }
 }
 

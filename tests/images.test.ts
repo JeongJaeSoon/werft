@@ -4072,6 +4072,7 @@ describe("the conversation runtime in compose", () => {
         "CONVERSATION_TOPICS_DIR",
         "HTTPS_PROXY",
         "HTTP_PROXY",
+        "LOG_FORMAT",
         "LOG_LEVEL",
         "NODE_USE_ENV_PROXY",
         "NO_PROXY",

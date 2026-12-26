@@ -1,8 +1,8 @@
 import { readdir } from "node:fs/promises";
 import type { CheckpointRef, RestorePlanWire } from "@werft-ai/contracts";
 import {
-  AppError,
   type CheckpointTranscripts,
+  CodedError,
   type ObjectRef,
   type RestoreRefusal,
   type RestoreRefusalCode,
@@ -20,12 +20,9 @@ import { messageOf } from "./message-of.ts";
  * session that has a checkpoint is what the pointer exists to stop. `code` is
  * the restore plan's, when the gateway gave one.
  */
-export class RestoreRefused extends AppError {
-  constructor(
-    readonly code: RestoreRefusalCode,
-    reason: string,
-  ) {
-    super("conflict", restoreRefusedReason(code, reason));
+export class RestoreRefused extends CodedError<RestoreRefusalCode> {
+  constructor(code: RestoreRefusalCode, reason: string) {
+    super(code, restoreRefusedReason(code, reason));
   }
 }
 

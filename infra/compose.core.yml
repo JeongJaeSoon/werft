@@ -255,6 +255,7 @@ services:
       EGRESS_CREDENTIAL_PORT: *egress-credential-port
       EGRESS_AUTHORIZER_URL: *proxy-authorizer-url
       EGRESS_AUTHORIZER_TOKEN: *egress-authorizer-token
+      LOG_FORMAT: ${LOG_FORMAT:-json}
       LOG_LEVEL: ${LOG_LEVEL:-info}
     extra_hosts:
       # The worker gateway runs on the host; only the proxy may reach it.
@@ -458,6 +459,7 @@ services:
       INSTALLATION_INSPECTED_SERVICES: *inspected-services
       # The judgment buffer's disk, as the reconciler below reads it too.
       JUDGMENT_BUFFER_DISK_MB: ${JUDGMENT_BUFFER_DISK_MB:-1024}
+      LOG_FORMAT: ${LOG_FORMAT:-json}
       LOG_LEVEL: ${LOG_LEVEL:-info}
       PORT: "3000"
       # This one container, which sizes its database pool to its share of
@@ -573,6 +575,7 @@ services:
       NO_PROXY: localhost,127.0.0.1,::1,egress-proxy
       # Bun's node:http follows the proxy variables only when told to.
       NODE_USE_ENV_PROXY: "1"
+      LOG_FORMAT: ${LOG_FORMAT:-json}
       LOG_LEVEL: ${LOG_LEVEL:-info}
     networks: [conversation-runtime]
     # Healthy while its loop keeps reaching the API.
@@ -695,6 +698,7 @@ services:
       # object store route, signed by the API.
       AWS_REGION: ${AWS_REGION:-ap-northeast-1}
       S3_BUCKET: ${S3_BUCKET:-claude-sessions}
+      LOG_FORMAT: ${LOG_FORMAT:-json}
       LOG_LEVEL: ${LOG_LEVEL:-info}
       BUN_OPTIONS: *pass-loop-bun-options
     volumes:
@@ -767,6 +771,7 @@ services:
       AWS_REGION: ${AWS_REGION:-ap-northeast-1}
       S3_BUCKET: ${S3_BUCKET:-claude-sessions}
       CHECKPOINT_OBJECT_PROTECTION: ${CHECKPOINT_OBJECT_PROTECTION:-locked}
+      LOG_FORMAT: ${LOG_FORMAT:-json}
       LOG_LEVEL: ${LOG_LEVEL:-info}
       BUN_OPTIONS: *pass-loop-bun-options
     volumes:
@@ -812,6 +817,7 @@ services:
       AWS_REGION: ${AWS_REGION:-ap-northeast-1}
       S3_BUCKET: ${S3_BUCKET:-claude-sessions}
       CHECKPOINT_OBJECT_PROTECTION: ${CHECKPOINT_OBJECT_PROTECTION:-locked}
+      LOG_FORMAT: ${LOG_FORMAT:-json}
       LOG_LEVEL: ${LOG_LEVEL:-info}
     depends_on:
       migrate:
@@ -840,6 +846,7 @@ services:
       WORKER_IMAGES: *worker-images
       <<: *installation-limits
       CONSOLE_ORIGIN: ${CONSOLE_ORIGIN:-}
+      LOG_FORMAT: ${LOG_FORMAT:-json}
       LOG_LEVEL: ${LOG_LEVEL:-info}
       BUN_OPTIONS: *pass-loop-bun-options
       # Slack's outbound calls decrypt bot tokens here.

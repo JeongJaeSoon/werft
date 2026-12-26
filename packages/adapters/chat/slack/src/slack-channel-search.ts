@@ -365,6 +365,9 @@ export function createSlackChannelSearchService(deps: {
         throw new SessionServiceError(
           "BACKEND_UNAVAILABLE",
           "Slack channel lookup is unavailable",
+          undefined,
+          null,
+          "slack_lookup_unset",
         );
       const app = await deps.apps.findForAgent(caller.ownerId, agentId);
       if (app === null || app.state !== "created") {

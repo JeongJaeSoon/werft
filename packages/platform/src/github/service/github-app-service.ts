@@ -627,6 +627,7 @@ export function createGitHubAppService(deps: {
           "GitHub could not be reached to finish the App",
           undefined,
           { reason_code: "github_unreachable" },
+          "github_code_spent",
         );
       }
       const audit = auditOf(caller);
@@ -672,11 +673,7 @@ export function createGitHubAppService(deps: {
       } catch (error) {
         // Whatever refused the save, the App already exists on GitHub.
         if (!(error instanceof SessionServiceError)) throw error;
-        throw new SessionServiceError(error.code, error.message, error.retry, {
-          ...(error.details as object | null),
-          app_id: app.appId,
-          html_url: app.htmlUrl,
-        });
+        throw error.withDetails({ app_id: app.appId, html_url: app.htmlUrl });
       }
       // The manifest carried the address saved when it was made. One saved
       // while the owner was on GitHub could not list this App yet.

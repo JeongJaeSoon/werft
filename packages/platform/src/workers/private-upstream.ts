@@ -259,7 +259,6 @@ export function createUpstreamMarking(deps: UpstreamMarkingDeps) {
       outdated ? 403 : 503,
       outdated ? "FORBIDDEN" : "BACKEND_UNAVAILABLE",
       PRIVATE_UPSTREAM_REFUSALS[out],
-      !outdated,
       undefined,
       out,
     );
@@ -284,7 +283,6 @@ export function createUpstreamMarking(deps: UpstreamMarkingDeps) {
         403,
         "FORBIDDEN",
         "The connection's endpoint resolves to an address it may not reach, such as one of the installation's own",
-        false,
         undefined,
         judged,
       );
@@ -300,7 +298,6 @@ export function createUpstreamMarking(deps: UpstreamMarkingDeps) {
       503,
       "BACKEND_UNAVAILABLE",
       PUBLIC_UPSTREAM_UNDECIDED[judged],
-      true,
       undefined,
       judged,
     );

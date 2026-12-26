@@ -6,6 +6,7 @@ import {
   imageVersion,
   MemoryLogSink,
   setLogIdentity,
+  turnTraceId,
 } from "@werft-ai/observability";
 import { LOG_IDS, type LogIdName } from "@werft-ai/system/wire-values";
 import { Glob } from "bun";
@@ -201,7 +202,7 @@ describe("one log record shape for every process", () => {
       proxy = JSON.parse(line);
     }).error("worker.failed", { error: failure(), n: 1 });
 
-    const expected = { kind: "Error", message: "boom", code: "E_BOOM" };
+    const expected = { kind: "Error", message: "boom", source_code: "E_BOOM" };
     expect(worker.error).toEqual(expected);
     expect(proxy.error).toEqual(expected);
     expect(Object.keys(worker)).toEqual([
@@ -267,12 +268,15 @@ describe("one log record shape for every process", () => {
       "turn_id",
       "attempt_id",
       "workspace_id",
+      "trace_id",
       "error",
       "fields",
     ]);
     expect(platform).toMatchObject({
       turn_id: "3",
-      error: { kind: "TypeError", message: "boom", code: "E_BOOM" },
+      // No span is active, so it is the turn's own trace.
+      trace_id: turnTraceId("ses_1", 3),
+      error: { kind: "TypeError", message: "boom", source_code: "E_BOOM" },
       fields: { stage: "finalize" },
     });
     expect(without(worker)).toEqual(without(platform));
@@ -283,7 +287,7 @@ describe("one log record shape for every process", () => {
 
   test("every logger lifts the ids LOG_IDS names, in its order, and leaves any other under fields", () => {
     const ids = Object.fromEntries(LOG_IDS.map((name, at) => [name, `n${at}`]));
-    const others = { exchange_id: "ex_1", conversation_id: "c_1", turnId: 3 };
+    const others = { input_id: "in_1", conversation_id: "c_1", turnId: 3 };
     const sink = new MemoryLogSink();
     createLogger({ sinks: [sink] }).info("probe", { ...others, ...ids });
     const lines: Record<string, unknown>[] = [
@@ -359,6 +363,7 @@ describe("the Datadog definitions read the record the loggers write", () => {
     "turn_id",
     "conversation_turn_id",
     "attempt_id",
+    "exchange_id",
     "request_id",
   ] as const satisfies readonly LogIdName[];
 
@@ -498,6 +503,7 @@ describe("the worker's line", () => {
       "session_id",
       "turn_id",
       "attempt_id",
+      "trace_id",
       "fields",
     ]);
   });

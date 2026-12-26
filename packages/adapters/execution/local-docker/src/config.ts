@@ -121,10 +121,11 @@ export type LocalDockerBackendConfig = {
    */
   workerLimits?: { maxTurnSeconds: number; providerMaxRetries: number };
   /**
-   * The scheduler's own `LOG_LEVEL`, handed to the worker as is.
-   * Not part of the isolation stamp: an adopted container keeps the level it
-   * was launched with rather than being replaced for it.
+   * The scheduler's own `LOG_LEVEL` and `LOG_FORMAT`, handed to the worker as
+   * they are. Not part of the isolation stamp: an adopted container keeps
+   * what it was launched with rather than being replaced for it.
    */
+  logFormat?: string | undefined;
   logLevel?: string;
   /**
    * How many worker networks may exist on the Docker daemon at once, counted

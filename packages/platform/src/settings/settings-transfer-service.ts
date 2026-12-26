@@ -56,12 +56,7 @@ const invalidDocument = (error: SettingsDocumentError) =>
 
 /** The same refusal, also saying which part of the file it is about. */
 const namingField = (error: unknown, field: string) =>
-  error instanceof SessionServiceError
-    ? new SessionServiceError(error.code, error.message, error.retry, {
-        ...(error.details as object | undefined),
-        field,
-      })
-    : error;
+  error instanceof SessionServiceError ? error.withDetails({ field }) : error;
 
 /** What an address of the installation itself being unknown yet answers. */
 const UNKNOWN_HOSTS = [

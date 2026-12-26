@@ -2,21 +2,41 @@ import type {
   AdminSubjectInactiveReason,
   ApiErrorCode,
 } from "@werft-ai/contracts";
-import { API_ERROR_DEFINITIONS } from "@werft-ai/contracts/errors";
-import { AppError } from "@werft-ai/runtime-core";
+import type { RetryCase } from "@werft-ai/contracts/errors";
+import { AppError, CodedError } from "@werft-ai/runtime-core";
 
-// Adapters and the API reach the base class through the platform.
-export { AppError };
+// Adapters and the API reach the base classes through the platform.
+export { AppError, CodedError };
+
+/** The `reason_code` of an answer's details, when they carry one. */
+export function reasonCodeOf(details: unknown): string | undefined {
+  const reason = (details as { reason_code?: unknown } | null | undefined)
+    ?.reason_code;
+  return typeof reason === "string" ? reason : undefined;
+}
 
 // The service error every platform domain throws, not only sessions: the name is public surface of @werft-ai/platform.
-export class SessionServiceError extends AppError {
+export class SessionServiceError extends CodedError<ApiErrorCode> {
   constructor(
-    readonly code: ApiErrorCode,
+    code: ApiErrorCode,
     message: string,
+    /** Sent as Retry-After; whether to retry at all is the error table's. */
     readonly retry?: { afterSeconds: number },
     readonly details: unknown = null,
+    readonly retryCase?: RetryCase,
   ) {
-    super(API_ERROR_DEFINITIONS[code].category, message);
+    super(code, message, { reason: retryCase ?? reasonCodeOf(details) });
+  }
+
+  /** The same refusal, saying more in its details. */
+  withDetails(more: object): SessionServiceError {
+    return new SessionServiceError(
+      this.code,
+      this.message,
+      this.retry,
+      { ...(this.details as object | null), ...more },
+      this.retryCase,
+    );
   }
 }
 
@@ -30,7 +50,6 @@ export class AuthorizationUndecidedError extends SessionServiceError {
     super("BACKEND_UNAVAILABLE", "Storage is unavailable, retry later", {
       afterSeconds: 1,
     });
-    this.name = "AuthorizationUndecidedError";
     this.cause = cause;
   }
 }

@@ -7,10 +7,7 @@ import {
 } from "../access-control/index.ts";
 import type { TeamActor } from "../access-control/ports/team-store.ts";
 import type { ConnectionNetwork } from "../catalog/index.ts";
-import {
-  installationHostsRetry,
-  installationHostsUnknown,
-} from "../extensions/ports/installation-hosts.ts";
+import { installationHostsRefusal } from "../extensions/ports/installation-hosts.ts";
 import type { SettingsDocumentStore } from "./ports/settings-document-store.ts";
 import type { EndpointNetwork } from "./settings-console-service.ts";
 import {
@@ -39,12 +36,9 @@ export function repositoryNetworkOf(
     judged.problem === "installation_hosts_unavailable" ||
     judged.problem === "installation_hosts_pending"
   ) {
-    const retry = installationHostsRetry(judged.cause);
-    throw new SessionServiceError(
-      "BACKEND_UNAVAILABLE",
-      `${field}: ${installationHostsUnknown(judged.cause, judged.problem === "installation_hosts_pending")}; nothing was saved${retry === undefined ? "" : ", try again"}`,
-      retry,
-      { reason_code: judged.problem },
+    throw installationHostsRefusal(
+      { ...judged, problem: judged.problem },
+      (unknown) => `${field}: ${unknown}; nothing was saved`,
     );
   }
   if (judged.problem === "unreachable") {

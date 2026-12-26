@@ -33,7 +33,6 @@ export async function judgeHeldAllow(...judged: Parameters<typeof judgeGiver>) {
       throw unanswerable(
         "The allow could not be checked: storage is unavailable",
         undefined,
-        true,
         error.retry?.afterSeconds,
       );
     }

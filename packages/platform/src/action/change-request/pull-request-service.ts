@@ -212,15 +212,21 @@ export function createPullRequestService(
         fields.reason_code === "agent_deleted"
           ? AGENT_DELETED_REFUSAL
           : message;
-      throw new SessionServiceError(code, said, undefined, {
-        ...details,
-        refusal,
-        receipt_id: receiptId,
-        ...(code === "GITHUB_REFUSED"
-          ? { reason_code: fields.reason_code ?? refusal }
-          : {}),
-        ...(fields.off_in == null ? {} : { off_in: fields.off_in }),
-      });
+      throw new SessionServiceError(
+        code,
+        said,
+        undefined,
+        {
+          ...details,
+          refusal,
+          receipt_id: receiptId,
+          ...(code === "GITHUB_REFUSED"
+            ? { reason_code: fields.reason_code ?? refusal }
+            : {}),
+          ...(fields.off_in == null ? {} : { off_in: fields.off_in }),
+        },
+        "github_write_not_taken",
+      );
     };
     const requireSubmit = () =>
       requireGitHubWrite(authorization, actor, sessionId);

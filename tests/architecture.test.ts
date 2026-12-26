@@ -1812,14 +1812,66 @@ const TX_ABORT_FILE = "packages/db/src/tx-abort.ts";
 
 /**
  * E2: error classes that extend Error itself, per product file from the
- * repository root. A new one extends AppError (or a family under it), so it
- * carries its kind and is logged by its own name; AppError's own file is the
+ * repository root. A new one extends CodedError (or a family under it), so it
+ * carries its code and is logged by its own name; AppError's own file is the
  * one place that extends Error, and TxAbort the one class besides: it is a
  * transaction control signal, not an error, so it has no category (the same
  * reason as AppError's file).
  */
 export async function plainErrorClasses(repo: string): Promise<Counts> {
-  const found: string[] = [];
+  const found = await classesExtending(repo, ["Error"]);
+  return tally(
+    found
+      .filter(
+        ({ name, path }) => !(path === TX_ABORT_FILE && name === "TxAbort"),
+      )
+      .map(({ path }) => path),
+  );
+}
+
+/**
+ * The error classes with a kind and no code: caught close to where they are
+ * thrown, or raised to a code on their way out. A new class extends CodedError
+ * instead, so this list only gets shorter.
+ */
+const UNCODED_ERROR_CLASSES = [
+  "apps/control-host/src/api/github-link.ts GitHubOAuthRejectedError",
+  "apps/control-host/src/api/github-link.ts GitHubOAuthUnavailableError",
+  "apps/control-host/src/api/google-photo.ts PhotoRefusedError",
+  "apps/control-host/src/job-database.ts DeletionsNotReplayedError",
+  "apps/worker/src/remote-base.ts RemoteBaseRefused",
+  "apps/worker/src/remote-base.ts RemoteBaseUnreachable",
+  "apps/worker/src/workspace.ts GitOutputLimitError",
+  "apps/worker/src/workspace.ts GitResourceLimitError",
+  "packages/adapters/chat/slack/src/slack-api-error.ts SlackApiError",
+  "packages/adapters/chat/slack/src/slack-oidc.ts SlackOidcRejectedError",
+  "packages/adapters/chat/slack/src/slack-oidc.ts SlackOidcUnavailableError",
+  "packages/db/src/pool.ts ConnectionLineStalledError",
+  "packages/platform/src/achievements/decisions-client.ts DecisionsCallError",
+  "packages/platform/src/action/ports/forge.ts ForgeCredentialError",
+  "packages/platform/src/catalog/model-discovery.ts ModelDiscoveryError",
+  "packages/platform/src/extensions/mcp/remote.ts WorkspaceMcpRemoteError",
+  "packages/platform/src/github/ports/github-app-store.ts GitHubAppCheckError",
+  "packages/platform/src/github/ports/github-gate.ts GitHubCallError",
+  "packages/platform/src/github/ports/github-gate.ts GitHubPermissionError",
+  "packages/platform/src/ports/outbound-http.ts OutboundRefusedError",
+  "packages/runtime-core/src/worker-gateway-client.ts WorkerGatewayRequestError",
+  "packages/storage/src/s3.ts BodyLimitError",
+  "packages/storage/src/s3.ts BodyStallError",
+  "packages/storage/src/s3.ts BodyTruncatedError",
+];
+
+export async function uncodedErrorClasses(repo: string): Promise<string[]> {
+  const found = await classesExtending(repo, ["AppError", "OutsideError"]);
+  return found.map(({ name, path }) => `${path} ${name ?? ""}`.trim()).sort();
+}
+
+/** Every product class that extends one of `parents` by name, AppError's own file aside. */
+async function classesExtending(
+  repo: string,
+  parents: readonly string[],
+): Promise<{ name: string | undefined; path: string }[]> {
+  const found: { name: string | undefined; path: string }[] = [];
   for (const directory of await workspacePackages(repo)) {
     if (basename(directory) === "testkit") continue;
     for (const file of await productSourcesIn(join(directory, "src"))) {
@@ -1829,20 +1881,19 @@ export async function plainErrorClasses(repo: string): Promise<Counts> {
       walk(source, (node) => {
         if (
           (ts.isClassDeclaration(node) || ts.isClassExpression(node)) &&
-          !(path === TX_ABORT_FILE && node.name?.text === "TxAbort") &&
           node.heritageClauses?.some(
             (clause) =>
               clause.token === ts.SyntaxKind.ExtendsKeyword &&
-              clause.types.some(
-                (type) => type.expression.getText(source) === "Error",
+              clause.types.some((type) =>
+                parents.includes(type.expression.getText(source)),
               ),
           )
         )
-          found.push(path);
+          found.push({ name: node.name?.text, path });
       });
     }
   }
-  return tally(found);
+  return found;
 }
 
 const STATUS_CARRIERS = new Set(["ApiHttpError", "WorkerGatewayError"]);
@@ -5033,6 +5084,27 @@ describe("architecture", () => {
     ).toEqual({ "packages/a/src/bad.ts": 2 });
   });
 
+  test("E2: an error class with a kind has a code too, but for the ones listed", async () => {
+    expect(await uncodedErrorClasses(root)).toEqual(UNCODED_ERROR_CLASSES);
+  }, 60_000);
+
+  test("E2 names a class that extends AppError or OutsideError, and not one with a code", async () => {
+    expect(
+      await inFixture(
+        {
+          "package.json": JSON.stringify({ workspaces: ["packages/*"] }),
+          "packages/a/package.json": manifestOf("a"),
+          "packages/a/src/bad.ts": [
+            "export class Kinded extends AppError {}",
+            "export class Away extends OutsideError {}",
+            "export class Coded extends CodedError {}",
+          ].join("\n"),
+        },
+        uncodedErrorClasses,
+      ),
+    ).toEqual(["packages/a/src/bad.ts Away", "packages/a/src/bad.ts Kinded"]);
+  });
+
   test("E3: no HTTP answer writes its status as a number beyond the baseline", async () => {
     expect(
       baselineRatchet(
@@ -5231,10 +5303,19 @@ describe("architecture", () => {
     const system = "@werft-ai/system";
     expect(
       await namesImported(
-        join(root, "packages/observability/src/index.ts"),
-        system,
+        join(root, "packages/system/src/log-record.ts"),
+        "./redaction.ts",
       ),
     ).toEqual(expect.arrayContaining(["sanitizeFields", "sanitizeText"]));
+    for (const logger of [
+      "packages/observability/src/index.ts",
+      "apps/worker/src/console-logger.ts",
+      "apps/egress-proxy/src/logger.ts",
+    ])
+      expect(
+        await namesImported(join(root, logger), `${system}/log-record`),
+        logger,
+      ).toContain("logRecord");
     expect(
       await namesImported(join(root, claudeAdapter, "src/mapper.ts"), system),
     ).toEqual(["redactValue"]);

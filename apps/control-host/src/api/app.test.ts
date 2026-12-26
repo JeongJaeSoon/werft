@@ -1149,7 +1149,7 @@ describe("a failed query in the log", () => {
       const failed = sink.records.find((record) => record.level === "error");
       expect(failed?.error).toMatchObject({
         kind: "DrizzleQueryError",
-        code: "22003",
+        source_code: "22003",
       });
       expect(failed?.error?.message).toStartWith(
         "Failed query: select $1::text, $2::int4",
@@ -1158,7 +1158,7 @@ describe("a failed query in the log", () => {
       const warned = sink.records.find((record) => record.level === "warn");
       expect(warned?.fields).toMatchObject({
         error_message: failed?.error?.message,
-        failure: { kind: "DrizzleQueryError", code: "22003" },
+        failure: { kind: "DrizzleQueryError", source_code: "22003" },
       });
     } finally {
       await client.close();

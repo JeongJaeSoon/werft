@@ -334,7 +334,11 @@ describe("Claude profile fingerprint", () => {
     const error = thrown as UnidentifiedComponentError;
     expect(error.reason).toBe("unidentified_component");
     expect(error.component).toBe("mcp_server");
-    expect(error.name).toBe("review");
+    expect(error.componentName).toBe("review");
+    expect([error.name, error.code]).toEqual([
+      "UnidentifiedComponentError",
+      "EXTENSION_INVALID",
+    ]);
     expect(error.detail).toMatch(/MCP server "review" is not plain data/);
   });
 
