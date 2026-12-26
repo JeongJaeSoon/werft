@@ -151,7 +151,13 @@ describe("moving a day of model calls", () => {
       expect(await everywhere()).toEqual(before);
     };
 
-    for (const step of ["put", "duplicate", "hold", "get"] as const) {
+    for (const step of [
+      "put",
+      "duplicate",
+      "unversioned",
+      "hold",
+      "get",
+    ] as const) {
       bucket.fail = step;
       await stopped();
     }
@@ -166,7 +172,10 @@ describe("moving a day of model calls", () => {
     await stopped();
     await db.execute(sql`ALTER TABLE ${modelCallArchives}
       DROP CONSTRAINT refuse`);
-    expect(errors).toHaveLength(6);
+    expect(errors).toHaveLength(7);
+    // Nothing is held or read back that has no version of its own.
+    const refused = expect.stringContaining("was not created as a new version");
+    expect(errors.slice(1, 3)).toEqual([refused, refused]);
 
     expect(await move()).toMatchObject({ calls: 4, parts: 1, failed: 0 });
     expect(await left()).toBe(0);

@@ -12,7 +12,13 @@ export function memoryBucket() {
   const objects = new Map<string, StoredObject[]>();
   const bucket = {
     objects,
-    fail: undefined as undefined | "put" | "duplicate" | "hold" | "get",
+    fail: undefined as
+      | undefined
+      | "put"
+      | "duplicate"
+      | "unversioned"
+      | "hold"
+      | "get",
     tamper: false,
     async putImmutable(key: string, body: Uint8Array) {
       if (bucket.fail === "put") throw new Error("put refused");
@@ -20,6 +26,7 @@ export function memoryBucket() {
       if (objects.has(key)) return { outcome: "conflict" as const };
       const version = crypto.randomUUID();
       objects.set(key, [{ body: body.slice(), version, held: false }]);
+      if (bucket.fail === "unversioned") return { outcome: "created" as const };
       return { outcome: "created" as const, version };
     },
     async hold(key: string, version: string) {
