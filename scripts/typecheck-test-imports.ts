@@ -85,7 +85,14 @@ async function main(update: boolean) {
   const root = join(import.meta.dir, "..");
   const tsc = Bun.spawnSync(
     ["node_modules/.bin/tsc", "-p", "tests/tsconfig.json", "--pretty", "false"],
-    { cwd: root, stdout: "pipe", stderr: "pipe" },
+    {
+      cwd: root,
+      // It needs 3.9 GB, and Node stops at 4 unless told otherwise. No more
+      // than this: three others as large may run beside it on a 16 GB runner.
+      env: { ...process.env, NODE_OPTIONS: "--max-old-space-size=5120" },
+      stdout: "pipe",
+      stderr: "pipe",
+    },
   );
   const output = tsc.stdout.toString() + tsc.stderr.toString();
   if (tsc.exitCode !== 0 && !output.includes("error TS")) {
