@@ -52,7 +52,9 @@ function services(authorization: AuthorizationPolicy) {
       authorization,
       store: past,
       gate: past,
-      checkText: past,
+      checkText: async () => {
+        throw new Reached();
+      },
       redact: (line) => line,
     }),
     pushes: {
