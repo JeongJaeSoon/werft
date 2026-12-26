@@ -117,6 +117,7 @@ Werft는 제품 전체의 이름이고, 바깥에 내놓는 유일한 이름입�
 | `memory` | Logbuch | platform · db · route | 에이전트 기억 폴더의 검사·상태 기계·store와, 에이전트 관리자가 받지 않은 기록을 읽는 콘솔 route(`GET /v1/agents/{id}/memory/refusals`). worker가 폴더를 받는 `/memory-files`와 turn이 바꾼 파일을 넘기는 `/memory-harvest`는 `workers`의 worker protocol에 있음 |
 | `achievements` | 걸침 | platform | 성과 규칙은 workspace 설정, 판정은 세션 결과. db·route 몫은 아직 `sessions`에 있음 |
 | `github` | 걸침 | contracts · platform · db · route | 토큰 발급·작업 실행은 Kiel, App·workspace·에이전트 설정은 관리 권한 |
+| `monitoring` | 걸침 | db | 서버의 로그·메트릭·트레이스를 보낼 연결, 항목별 전송 결과, 메트릭을 보낼 차례, 다른 역할이 api로 보낼 때 쓰는 토큰. 보내는 코드는 `apps/control-host/src/monitoring`, route는 `limits`에 있음 |
 | `usage` | 걸침 | platform · db · route | 집계는 Kiel, 사람별 열람 권한과 보고서는 Musterrolle·Kollegium |
 | `domain` | 공용 | contracts | 소속을 정하지 않은 계약 |
 | `ports` | 공용 | platform |  |

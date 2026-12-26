@@ -125,7 +125,7 @@ WebFetch 사전 확인을 켠 채 `api.anthropic.com`을 허용하지 않으면 
 | 나감 | api, slack | `slack.com` | `443` | Slack 앱을 설치했을 때 |
 | 나감 | api | 모델 연결의 모델 목록(`GET /v1/models`) | 연결 주소의 포트 | 콘솔에서 목록을 조회할 때 |
 | 나감 | api | 워크스페이스 MCP 서버(연결 확인과 로그인) | 서버 URL의 포트 | MCP 서버를 등록했을 때 |
-| 나감 | 서버 | `OTEL_EXPORTER_OTLP_ENDPOINT` | 주소의 포트 | trace 내보내기를 설정했을 때 |
+| 나감 | api | [모니터링 연동](/run-server/self-hosting/observability#모니터링-연동)에서 연결한 전송 대상(로그, 메트릭, 트레이스) | 주소의 포트 | 모니터링 도구를 연결했을 때 |
 | 나감 | egress proxy | 위 네 갈래의 대상과 DNS | 대상의 포트 | 에이전트가 쓰는 만큼 |
 | 들어옴 | GitHub | api의 webhook 주소 | 입구의 포트 | GitHub App을 등록했을 때 |
 | 들어옴 | Slack | api의 events·interactions 주소(Socket Mode를 쓰지 않습니다) | 입구의 포트 | Slack 앱을 설치했을 때 |

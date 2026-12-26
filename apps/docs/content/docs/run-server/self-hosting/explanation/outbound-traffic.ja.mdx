@@ -125,7 +125,7 @@ WebFetch の事前確認をオンにしたまま `api.anthropic.com` を許可�
 | 外向き | api、slack | `slack.com` | `443` | Slack アプリをインストールしたとき |
 | 外向き | api | モデル接続のモデル一覧（`GET /v1/models`） | 接続先アドレスのポート | コンソールで一覧を取得するとき |
 | 外向き | api | ワークスペースの MCP サーバー（接続確認とログイン） | サーバー URL のポート | MCP サーバーを登録したとき |
-| 外向き | サーバー | `OTEL_EXPORTER_OTLP_ENDPOINT` | アドレスのポート | trace の書き出しを設定したとき |
+| 外向き | api | [モニタリング連携](/run-server/self-hosting/observability#모니터링-연동)で接続した送信先（ログ、メトリクス、トレース） | アドレスのポート | モニタリングツールを接続したとき |
 | 外向き | egress proxy | 上の四つの区分の接続先と DNS | 接続先のポート | エージェントが使う分 |
 | 内向き | GitHub | api の webhook アドレス | 入口のポート | GitHub App を登録したとき |
 | 内向き | Slack | api の events と interactions のアドレス（Socket Mode は使いません） | 入口のポート | Slack アプリをインストールしたとき |

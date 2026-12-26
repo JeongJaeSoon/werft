@@ -125,7 +125,7 @@ When you narrow a firewall or security group, fill in the addresses your install
 | Out | api, slack | `slack.com` | `443` | When the Slack app is installed |
 | Out | api | Model list of a model connection (`GET /v1/models`) | Port of the connection address | When the list is read in the console |
 | Out | api | Workspace MCP server (connection check and sign-in) | Port of the server URL | When an MCP server is registered |
-| Out | server | `OTEL_EXPORTER_OTLP_ENDPOINT` | Port of the address | When trace export is set up |
+| Out | api | The destination connected under [Monitoring](/run-server/self-hosting/observability#모니터링-연동) (logs, metrics, traces) | Port of the address | When a monitoring tool is connected |
 | Out | egress proxy | The targets of the four categories above, and DNS | Ports of the targets | As much as agents use |
 | In | GitHub | The api webhook address | Port of the entry point | When a GitHub App is registered |
 | In | Slack | The api events and interactions addresses (Socket Mode is not used) | Port of the entry point | When the Slack app is installed |

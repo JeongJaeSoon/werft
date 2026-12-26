@@ -88,11 +88,8 @@ Admins configure these under **Settings > System > Session rules**. Values apply
 | Reuse the disk left from before (`workspace_reuse`, no env) | `true` | `true`·`false` | Uses the workspace left behind as it is where it matches the last checkpoint. Off, marked ones are not used either and are restored |
 | Never clear a workspace younger than (`EXECUTION_WORKSPACE_GC_MIN_AGE_SEC`) | `3600` (`1`h) | `0`–`315360000`s | Skips reclaiming workspaces younger than threshold |
 | Catch-up batch size on reconnect (`SSE_REPLAY_MAX_BYTES`) | `1048576` (`1` MiB) | `1`–`16777216` bytes | Chunk size for SSE catch-up replay |
-| Traces: what a trace carries (`TRACE_CONTENT_MODE`) | `full` | `full`, `metadata` | `metadata` omits prompts, replies, and tool I/O |
-| Traces: largest single piece of content (`TRACE_CONTENT_MAX_BYTES`) | `32768` | `1`–`1048576` bytes | Max bytes per content span attribute |
 | Traces: largest single upload (`TRACE_INGEST_MAX_REQUEST_BYTES`) | `4194304` (`4` MiB) | `1`–`67108864` bytes | Returns `413` when exceeded |
 | Traces: most accepted per minute (per worker, `TRACE_INGEST_MAX_BYTES_PER_MIN`) | `33554432` (`32` MiB) | `1`–`1073741824` bytes | Returns `429` + `Retry-After` until window resets |
-| Traces: largest whole trace (`TRACE_MAX_BYTES_PER_TRACE`) | `20971520` (`20` MiB) | `1`–`1073741824` bytes | Drops content from subsequent spans in that trace |
 | Wait for a web message to appear in Slack (`SLACK_ROLE_INPUT_HOLD_SEC`) | `3600` (`1`h) | `1`–`86400`s | Closes held rows as `failed(input_unplaced)` |
 | Time to route a reply during work (`SLACK_ROLE_TASK_REPLY_WAIT_SEC`) | `30` | `0`–`3600`s | Forwards reply straight to active task session |
 | Wait before using a new package version (`PACKAGES_MIN_RELEASE_AGE_DAYS`) | `7` | `0`–`3650` days | Hides newer versions and denies downloads with `403` ([Execution isolation](/run-server/self-hosting/explanation/isolation)) |
@@ -112,7 +109,7 @@ Admins configure these under **Settings > System > Session rules**. Values apply
 - **Queues, parking, and Slack event counts**: the number of queued messages is not counted (`QUEUED_INPUT_LIMIT_PER_SESSION` is unused); only `STORAGE_LIMIT_BYTES` bounds the space they take. `pending_request_park_after_sec`, `parked_request_ttl_sec`, and the three Slack rate keys are set only in the console's session rules (Slack counters are per API replica; unknown-agent secret lookups are fixed at `1000`/min).
 - **Unknown-price blocking and per-call reservations**: billed connections (everything except `billing: none`) refuse unknown-price models with `BUDGET_EXCEEDED` (`unknown_price_tokens`). Before forwarding `/v1/messages`, egress proxy reserves conservative cost from request bytes and `max_tokens` (returning `503` if API does not answer within `5`s).
 - **Slack channel kind check**: in case the news that a channel was made private or public never arrived, the slack role asks Slack again at the set time whether each channel with sessions is public or private, and matches the sessions to the channel. The times are counted from the check time on 1970-01-01, one interval apart. Channels are asked one at a time, at least `1.2` seconds apart. A channel Slack does not answer for is left as it is (never widened) and counted in `unconfirmed_channels` of the `slack.channel_kind_check` log line. But when Slack answers that it cannot find the channel (a private channel the app was removed from, or a deleted one), it is treated as private and narrowed. Moving the check time does not start a check within `50` minutes of the one before. A run lasts at most `50` minutes, and the channels it does not reach are counted in `channels_left`. The time each channel was last checked is kept in the database, so the next run, on any replica and after a restart, goes on with the channel checked longest ago (one never checked first). With many channels, every channel is reached over a few days. A channel Slack did not answer for counts as checked too. Because this runs on its own, there is less need to run the `private-channel-sessions` operator command by hand.
-- **When settings cannot be read (fail-closed)**: if a key is blocked by an out-of-range carried value or a DB outage exceeding `60`s, Werft never falls back to defaults—affected actions fail closed (`503 BACKEND_UNAVAILABLE`, trace content downgrades to `metadata`, loop passes fail and restart after `3` consecutive failures) until a valid value is saved in the console.
+- **When settings cannot be read (fail-closed)**: if a key is blocked by an out-of-range carried value or a DB outage exceeding `60`s, Werft never falls back to defaults—affected actions fail closed (`503 BACKEND_UNAVAILABLE`, loop passes fail and restart after `3` consecutive failures) until a valid value is saved in the console.
 
 ## Scheduler, worker container, and egress settings [#schedulerworker-컨테이너egress-설정]
 
@@ -313,7 +310,18 @@ The metrics role reads the cost and token budgets from `config.limits` to comput
 
 ## Trace export [#트레이스-내보내기]
 
-Read by API and slack (fixed service name `werft-slack`). Export is off by default; when enabled, `trace_id` and `span_id` populate log lines inside active spans. For local example collectors see [Observability, logs, traces, and Datadog](/run-server/self-hosting/observability).
+Where logs, metrics and traces are sent is set under [Monitoring](/run-server/self-hosting/observability#모니터링-연동) in the console. What stays in environment variables is the sampling, the API's service name, and the internal ingest address.
+
+| Key | Default | Description |
+| --- | --- | --- |
+| `OTEL_SERVICE_NAME` | `werft-api` | Service name of the API's traces |
+| `OTEL_TRACES_SAMPLER` / `OTEL_TRACES_SAMPLER_ARG` | `always_on` / `1.0` | `always_on`, `always_off`, `traceidratio` (`0`–`1`). Give the API and slack the same value |
+| `TRACE_INGEST_URL` | Compose `http://api:4319`; the API's internal Service on the chart | The API address the other roles and the workers hand logs and traces to. Give `api`, `slack`, `scheduler`, `reconciler` and `egress-proxy` the same value |
+| `TRACE_INGEST_PORT` | `4319` | The port of that ingest (use `config.tracing.ingestPort` on Helm). Do not publish it on the host |
+
+#### Collector settings of earlier releases [#앞선-판의-수집기-설정]
+
+If the keys below are set and the console never had a connection, the API carries them once, at its first start, into a **Custom** connection with only traces on. After you change or disconnect the connection in the console they are not carried again. Do not use them on a new installation. While the carried address is unchanged and these keys stay as they are, traces go on as before even to an address a new connection would refuse (`http://` at a public address, a public address with no authorization header, the host of Werft's own database, loopback). Nothing is sent to metadata or link-local addresses. See [the upgrade guide](/run-server/self-hosting/upgrade-compose#모니터링-연동을-콘솔로-옮기는-릴리스).
 
 | Key | Default | Description |
 | --- | --- | --- |
@@ -321,13 +329,11 @@ Read by API and slack (fixed service name `werft-slack`). Export is off by defau
 | `OTEL_EXPORTER_OTLP_ENDPOINT` / `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | None | Collector URL (one required when `otlp`; first appends `/v1/traces`) |
 | `OTEL_EXPORTER_OTLP_PROTOCOL` | `http/protobuf` | Only `http/protobuf` accepted |
 | `OTEL_EXPORTER_OTLP_HEADERS` / `OTEL_EXPORTER_OTLP_TRACES_HEADERS` | None | Secret `k=v,k=v` headers (env file only; second overrides) |
-| `OTEL_SERVICE_NAME` | `werft-api` | Trace service name |
-| `OTEL_TRACES_SAMPLER` / `OTEL_TRACES_SAMPLER_ARG` | `always_on` / `1.0` | `always_on`, `always_off`, `traceidratio` (`0`–`1`) |
 | `TRACE_TENANT_HEADER` | None | `<header>: <template>` replacing `{workspace_id}` |
 | `TRACE_INSTALL_TENANT` | None | Tenant value for workspace-less spans |
 | `TRACE_TENANT_HEADERS_FILE` | None | Per-workspace headers JSON file (mode `600` required; highest precedence) |
-| `TRACE_INGEST_URL` | None | Worker → API ingest URL (required when `otlp`) |
-| `TRACE_INGEST_PORT` | `4319` | Ingest listener port (use `config.tracing.ingestPort` on Helm) |
+
+The headers of `TRACE_TENANT_*` are added only while the connection's address is the one in `OTEL_EXPORTER_OTLP_*`. To keep them after you change the address in the console, set the environment variable to the new address too.
 
 `TRACE_TENANT_HEADERS_FILE` format (keep secret out of git):
 
@@ -335,17 +341,8 @@ Read by API and slack (fixed service name `werft-slack`). Export is off by defau
 { "<workspace_id>": { "<header name>": "<secret value>" } }
 ```
 
-Minimal trace export setup:
-
-```bash
-OTEL_TRACES_EXPORTER=otlp
-OTEL_EXPORTER_OTLP_ENDPOINT=https://otel-collector.example.com:4318
-TRACE_INGEST_URL=http://api:4319
-```
-
-- **Network path**: workers send spans to API ingest (`TRACE_INGEST_PORT`), never straight to the collector (adding the collector host to allowed addresses fails with `400 trace_collector_host`). The egress proxy opens the host and port of `TRACE_INGEST_URL` without asking the API; Compose and the chart (`api.extraEnv`) pass it the same value. The slack container connects directly to the collector; open its port if NetworkPolicy restricts egress to `443`.
-- **Spans and sizing**: `/v1/**` requests emit `{METHOD} {route_template}` root spans, session turns emit `werft.turn` (with `werft.turn.queue_wait_ms`), conversation turns emit `werft.turn` with `werft.conversation_turn_id`, and slack emits `werft.slack_event` and `werft.slack_delivery`. A conversation turn's spans carry no prompts, answers, or tool input and output, even when `TRACE_CONTENT_MODE` is `full`. The span of a model call (`werft.llm_request`) has the message number the provider gave its answer (`gen_ai.response.id`), and, when the api finds the record of the call, `werft.exchange_id`, the same as `exchange_id` in `model_calls`. Configure the collector's max trace size above `TRACE_MAX_BYTES_PER_TRACE`.
-- **Database query spans**: each query inside an API request emits a CLIENT span such as `SELECT` or `INSERT` (`BEGIN` and `COMMIT` only when they fail). `db.query.text` carries the SQL with `$1` placeholders, never values, cut at 256 characters. Constants written in the SQL text are masked as `?` only when quoted; numeric constants are not masked. Query-heavy routes (`GET /v1/sessions/{id}`, `GET /v1/sessions/{id}/pending-requests`, `POST /v1/sessions`, worker `append-events` and `finalize`) put `werft.db.query_count` and `werft.db.duration_ms` (query count and total ms) on the request span instead, and only a failed query emits its own span with `error.type`.
+- **Network path**: only the API goes out to the collector. slack, scheduler and reconciler hand theirs to the API's ingest port (`TRACE_INGEST_PORT`) with a short-lived token, and workers with the token of their execution. The egress proxy opens the host and port of `TRACE_INGEST_URL` without asking the API. The chart's NetworkPolicy opens that one port to these roles. Adding the connected collector's host to allowed addresses fails with `400 trace_collector_host`.
+- **Spans and sizing**: `/v1/**` requests emit `{METHOD} {route_template}` root spans, session turns emit `werft.turn` (with `werft.turn.queue_wait_ms`), conversation turns emit `werft.turn` with `werft.conversation_turn_id`, and slack emits `werft.slack_event` and `werft.slack_delivery`. No span carries prompts, answers, or tool input and output. The span of a model call (`werft.llm_request`) has the message number the provider gave its answer (`gen_ai.response.id`), and, when the api finds the record of the call, `werft.exchange_id`, the same as `exchange_id` in `model_calls`.- **Database query spans**: each query inside an API request emits a CLIENT span such as `SELECT` or `INSERT` (`BEGIN` and `COMMIT` only when they fail). `db.query.text` carries the SQL with `$1` placeholders, never values, cut at 256 characters. Constants written in the SQL text are masked as `?` only when quoted; numeric constants are not masked. Query-heavy routes (`GET /v1/sessions/{id}`, `GET /v1/sessions/{id}/pending-requests`, `POST /v1/sessions`, worker `append-events` and `finalize`) put `werft.db.query_count` and `werft.db.duration_ms` (query count and total ms) on the request span instead, and only a failed query emits its own span with `error.type`.
 
 ## Session title generation [#세션-제목-생성]
 

@@ -135,6 +135,23 @@ For releases up through `v0.6.13`, follow the corresponding version sections in 
 <a id="비공개-채널의-옛-세션을-옮기는-릴리스" />
 <a id="the-release-that-moves-old-private-channel-sessions" />
 
+<a id="v0621-다음-판으로-올릴-때" />
+### Upgrading past `v0.6.21`
+
+<a id="모니터링-연동을-콘솔로-옮기는-릴리스" />
+#### The release that moves monitoring to the console
+
+From this release, where logs, metrics and traces are sent is set under [Monitoring](/run-server/self-hosting/observability#모니터링-연동) in the console, and the API does all the sending. Upgrade the api before web.
+
+- **An installation that sent traces by environment variables keeps sending them to the same place.** At its first start the API carries the address and headers of `OTEL_EXPORTER_OTLP_*` once into a "Custom" connection. Only traces are on. Turn on logs and metrics in the console.
+  - Traces go on to the carried address even where a new connection would be refused (`http://` at a public address, a public address with no authorization header, the host of Werft's own database, loopback). Changing the connection, which includes turning on logs or metrics, applies the new rules. If the test fails, nothing is saved and the carried connection keeps sending.
+  - If you remove or change the environment variables, the new rules apply to the saved address. If it breaks them, sending stops and the console shows "Delivery failed" with the reason. The changed address in the environment is not carried in again.
+  - Nothing is sent to metadata or link-local addresses, even over a carried connection. Responses that redirect elsewhere are not followed.
+- **The `TRACE_TENANT_*` headers are added only while the connection's address is the one in the environment variables.** To keep them after you change the address in the console, set the environment variable to match.
+- **Text of conversations and code no longer goes out.** Earlier releases put prompts, answers and tool input and output on traces by default. Fix any dashboard or alert built on that text. "What a trace carries", "Largest single piece of content" and "Largest whole trace" are gone from Session rules too.
+- **If you use a Compose file of your own**, give `TRACE_INGEST_URL` (`http://api:4319` in the default Compose) to `api`, `slack`, `scheduler`, `reconciler` and `egress-proxy`. Without it, that role's logs and traces are not sent.
+- **If you roll back to `v0.6.21`**, the earlier release sends to the address in the environment variables again, and includes the text when the stored `trace_content_mode` is `full` (the default). To keep the text from being sent, set `OTEL_TRACES_EXPORTER` to `none` before you roll back.
+
 <a id="v0619-다음-판으로-올릴-때" />
 ### Upgrading past `v0.6.19`
 

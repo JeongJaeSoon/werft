@@ -9,9 +9,9 @@ outcome: "세션 데이터 흐름과 로그·트레이스·Datadog 감시를 구
 
 ## 무엇을 하게 되나
 
-감시 운영자가 Werft의 세션 데이터 흐름과 구조화 로그를 이해하고, 로컬 OTLP 예제 수집기(Grafana LGTM·Langfuse)로 트레이스 수신을 시험한 뒤, Compose 설치에 Datadog Agent 감시 기준을 구성하고 검증한다.
+감시 운영자가 Werft의 세션 데이터 흐름과 구조화 로그를 이해하고, 콘솔에서 로그·메트릭·트레이스를 모니터링 도구로 보낸다. 로컬 OTLP 예제 수집기(Grafana LGTM·Langfuse)로 수신을 시험하고, Compose 설치에 Datadog Agent 감시 기준을 구성하고 검증한다.
 
-Werft는 기본으로 OpenTelemetry trace를 내보내지 않는다. 실제 트레이스 내보내기 설정 키는 [설정 레퍼런스의 트레이스 내보내기](/run-server/self-hosting/reference/configuration#트레이스-내보내기)에서, Kubernetes Prometheus 지표 수집은 [지표 수집](/run-server/self-hosting/collect-metrics)에서 다룬다.
+Werft는 [콘솔에서 연결](#모니터링-연동)하기 전에는 로그·메트릭·트레이스를 바깥으로 보내지 않는다. 환경 변수로 남은 설정은 [설정 레퍼런스의 트레이스 내보내기](/run-server/self-hosting/reference/configuration#트레이스-내보내기)에서, Prometheus 지표 수집은 [지표 수집](/run-server/self-hosting/collect-metrics)에서 다룬다.
 
 ## 준비물
 
@@ -104,7 +104,55 @@ stdout 로그는 줄마다 JSON 한 개를 출력하며 최상위에 `timestamp`
 
 `service` 값은 `werft-api`, `werft-metrics`, `werft-scheduler`, `werft-reconciler`, `werft-slack`, `werft-worker`, `werft-conversation-runtime`, `werft-egress-proxy`, `werft-cli`(운영자 명령·일회성 job), `werft-migrate`(마이그레이션)다. `OTEL_SERVICE_NAME`을 바꿔도 로그의 `service`는 바뀌지 않으며, 로컬 빌드의 `version`은 `0.0.0-unknown`이다. 트레이스 내보내기를 켜면 활성 span 안에서 `trace_id`와 `span_id`가 함께 기록된다.
 
-### 2. OTLP 예제 수집기 띄우기 (Grafana LGTM · Langfuse) [#2-otlp-예제-수집기-띄우기]
+### 2. 콘솔에서 모니터링 도구 연결하기 [#모니터링-연동]
+
+**설정 > 시스템 설정 > 모니터링 연동**에서 어드민이 전송 대상과 전송 항목을 고르고 **테스트 후 연결**을 누른다. 다시 띄우지 않아도 바로 적용되고, 이 서버의 모든 워크스페이스에 적용된다. 고른 항목을 하나씩 보내 보고, 모두 성공해야 저장한다.
+
+| 전송 대상 | 넣는 값 | 보내는 항목 |
+| --- | --- | --- |
+| Grafana Cloud | OTLP 엔드포인트, 인스턴스 ID, API 토큰 | 로그, 메트릭, 트레이스 |
+| Datadog | 사이트, API 키 | 로그, 메트릭, 트레이스 |
+| Langfuse | 리전, 프로젝트 ID, 비밀 키 | 트레이스 |
+| 직접 입력 | OTLP 엔드포인트, 인증 헤더 | 로그, 메트릭, 트레이스 |
+
+- **직접 입력**은 OTLP/HTTP(protobuf)를 받는 어느 수집기나 된다. 엔드포인트에는 `/v1/logs` 같은 끝을 빼고 적는다. 인증 헤더는 `Authorization` 헤더의 값 전체(예: `Bearer <토큰>`)다.
+- **회사 안 수집기**: 직접 입력에서 엔드포인트가 사설망 주소면 `http://`와 빈 인증 헤더를 받는다. 공개 주소는 `https://`와 인증 헤더가 모두 있어야 한다. 보낼 때마다 이름이 풀리는 주소로 다시 판정한다. 메타데이터 주소, link-local, loopback, Werft 서버 자신의 주소로는 보내지 않고, redirect도 따라가지 않는다.
+- **엔드포인트나 전송 대상을 바꾸면** 저장한 키를 새 주소로 보내지 않는다. 키를 다시 넣는다. 사설망 주소에서 인증 헤더 칸을 비우면 헤더 없이 보낸다.
+- 저장한 키는 마스터 키로 암호화하고 다시 보여 주지 않는다. 연결을 해제하면 지운다.
+
+#### 무엇이 나가나
+
+대화, 코드, 프롬프트, 도구의 입출력은 어떤 설정에서도 나가지 않는다.
+
+| 항목 | 내용 |
+| --- | --- |
+| 로그 | API, Slack, scheduler, reconciler, egress proxy는 표준 출력에 쓴 [구조화 로그](#구조화-로그-형식)와 같은 줄을 보낸다. worker와 응답 서버의 줄은 레벨, 이벤트 이름, 번호, 오류 코드와 종류만 보낸다 |
+| 메트릭 | [`/metrics`의 지표](/run-server/self-hosting/reference/metrics#otlp-이름)를 60초마다 보낸다. 세션이나 사람의 번호는 싣지 않는다 |
+| 트레이스 | 턴, 모델 호출, 도구, API 요청, Slack 처리의 이름, 시각, 길이, 상태, 번호, 토큰 수 |
+
+네 프로세스와 worker의 자료는 API가 모아서 보낸다. 바깥으로 여는 길은 API에서 전송 대상으로 가는 것 하나다.
+
+- **이미 컨테이너 로그나 `/metrics`를 수집하면 같은 도구에 두 번 쌓인다.** 한쪽을 끈다.
+- **Werft 서버가 완전히 멈춘 것은 이 연동으로 알 수 없다.** 컨테이너의 로그나 `/metrics`로 지켜본다.
+- 보내지 못한 자료는 정해진 크기의 메모리에만 두고, 차거나 세 번 실패하면 오래된 것부터 버린다. 서버를 다시 띄우면 남은 것은 없어진다. 받는 쪽이 느리거나 멈춰도 세션과 답은 기다리지 않는다. 버린 수는 표준 출력의 `monitoring.dropped` 줄에 남는다.
+- 카운터는 Datadog에는 마지막으로 보낸 뒤 늘어난 값(delta)으로, 다른 곳에는 누적 값(cumulative)으로 보낸다. Datadog은 누적 카운터에 성공으로 답하고 버린다.
+
+#### 연결이 실패할 때
+
+상태는 **연결됨**, **일부 전송 실패**, **전송 실패**, **연결 안 됨**이다. 실패하면 까닭과 마지막 전송 시각이 보인다. 보낼 것이 없어 조용한 것은 실패가 아니다. 받는 쪽이 보낸 글은 화면과 로그에 옮기지 않는다.
+
+| 보이는 까닭 | 할 일 |
+| --- | --- |
+| 인증 실패(401, 403) | 토큰, 키, 인스턴스 ID나 사이트가 맞는지 본다. Datadog은 다른 사이트의 키에 `403`으로 답한다 |
+| 주소를 찾을 수 없음(404, 405) | 엔드포인트에 `/v1/…`까지 적었거나 OTLP를 받지 않는 주소다 |
+| 요청이 너무 많음(429), 받는 쪽 오류(5xx) | 잠시 뒤 다시 보낸다. 이어지면 받는 쪽의 상태와 요금제를 본다 |
+| 일부를 받지 않음 | 받는 쪽이 요청의 일부 기록을 거절했다. 받는 쪽의 수집 규칙을 본다 |
+| 연결할 수 없음, 응답 시간 초과 | 서버에서 그 주소로 나가는 길(방화벽, DNS)을 본다 |
+| 쓸 수 없는 주소 | 메타데이터, link-local, loopback, Werft 서버 자신의 주소다. 다른 주소를 넣는다 |
+| 공개 주소인데 `http://`이거나 인증 헤더가 없음 | `https://`와 인증 헤더를 넣거나, 사설망 주소를 쓴다 |
+| 저장한 키를 읽을 수 없음 | 서버의 마스터 키가 바뀌었다. 키를 다시 넣는다 |
+
+### 3. OTLP 예제 수집기 띄우기 (Grafana LGTM · Langfuse) [#2-otlp-예제-수집기-띄우기]
 
 저장소의 `infra/observability/`는 단일 머신에서 OTLP/HTTP 수신을 시험하는 두 Compose 예제를 제공한다. 두 예제 모두 Werft 스택과 별도로 뜨고 loopback 포트만 열며 운영 권장 구성이 아니다.
 
@@ -158,7 +206,7 @@ LANGFUSE_PUBLIC_KEY='<public key>' LANGFUSE_SECRET_KEY='<secret key>' \
 | `gen_ai.operation.name=execute_tool`, `gen_ai.tool.name` | Tool(도구 이름) |
 | `werft.*` 및 resource 속성 | Metadata |
 
-### 3. Datadog Agent 감시 구성
+### 4. Datadog Agent 감시 구성 [#3-datadog-agent-감시-구성]
 
 Werft 앱은 Datadog SDK를 포함하지 않는다. 선택형 [`infra/compose.datadog.yml`](https://github.com/JeongJaeSoon/werft/blob/main/infra/compose.datadog.yml) overlay만 추가하면 고정 이미지 `gcr.io/datadoghq/agent:7.83.3`이 Docker JSON stdout 로그, `/readyz`, 읽기 전용 PostgreSQL custom query, 호스트 지표를 수집한다. 정의 파일은 [`infra/datadog/definitions`](https://github.com/JeongJaeSoon/werft/tree/main/infra/datadog/definitions)에서 관리하며 CI나 CLI가 Datadog API를 호출하지 않는다.
 
@@ -259,7 +307,8 @@ werft.llm_request werft.tool werft.turn
 
 ## 자주 막히는 곳
 
-- **트레이스가 수집기에 안 들어온다**: Werft는 기본으로 OTel 내보내기가 꺼져 있다. [설정 레퍼런스](/run-server/self-hosting/reference/configuration#트레이스-내보내기)에서 `OTEL_TRACES_EXPORTER=otlp`와 `TRACE_INGEST_URL`을 켜야 실제 세션 trace가 나간다.
+- **트레이스가 수집기에 안 들어온다**: 콘솔의 [모니터링 연동](#모니터링-연동)에서 상태와 까닭을 보고 **테스트 전송**을 누른다. 연결됐는데 일부만 오면 `OTEL_TRACES_SAMPLER`를 본다.
+- **연결됐는데 Slack이나 worker의 자료만 없다**: 그 프로세스가 API의 수신 주소에 닿지 못한다. 직접 만든 compose 파일이면 `api`, `slack`, `scheduler`, `reconciler`, `egress-proxy`에 같은 `TRACE_INGEST_URL`을 넣는다.
 - **도구 결과가 이벤트에서 통째로 `[REDACTED]`로 보인다**: `password: â¦`처럼 콜론으로 이어지는 문자열이 들어 있으면 mapper가 해당 텍스트 전체를 가린다.
 - **Langfuse 비밀번호 변경이 적용되지 않는다**: 계정과 비밀번호는 볼륨을 처음 만들 때 고정되므로 `down -v`로 볼륨을 지운 뒤 다시 띄운다.
 - **Datadog compose 렌더가 실패한다**: `/etc/werft/datadog.env`에 `DD_ENV`나 `DD_VERSION`이 빠지면 `docker compose config`가 렌더를 거부한다.
@@ -280,6 +329,6 @@ Datadog Agent를 제거하려면 Compose 명령에서 `-f infra/compose.datadog.
 
 - [지표 수집](/run-server/self-hosting/collect-metrics): Kubernetes `/metrics` 스크랩과 알람
 - [플랫폼 지표 계약](/run-server/self-hosting/reference/metrics): 노출 지표 이름과 라벨
-- [트레이스 내보내기 설정](/run-server/self-hosting/reference/configuration#트레이스-내보내기): OTLP·테넌트·ingest 설정
+- [트레이스 내보내기 설정](/run-server/self-hosting/reference/configuration#트레이스-내보내기): 표본 비율, 서비스 이름, 수신 주소
 - [저장소와 상한](/run-server/self-hosting/reference/storage#데이터별-보존): 데이터별 보존 기간과 삭제 조건
 - [스트리밍 받기](/messages/streaming)

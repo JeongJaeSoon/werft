@@ -88,11 +88,8 @@ docker run --rm -i --network none --entrypoint bun <worker-image> \
 | 남은 작업 디스크 그대로 쓰기 (`workspace_reuse`, env 없음) | `true` | `true`·`false` | 마지막 checkpoint와 같은 남은 workspace를 그대로 씀. 끄면 표시해 둔 것도 쓰지 않고 복원 |
 | 새 작업 공간은 삭제하지 않는 시간 (`EXECUTION_WORKSPACE_GC_MIN_AGE_SEC`) | `3600` (`1`시간) | `0`–`315360000`초 | 미만 연령 workspace는 회수 후보 제외 |
 | 화면이 다시 붙을 때 한 번에 보내는 크기 (`SSE_REPLAY_MAX_BYTES`) | `1048576` (`1` MiB) | `1`–`16777216` bytes | 스트림이 따라잡을 때 이 크기씩 나눠 보낸다 |
-| 트레이스: 기록에 싣는 것 (`TRACE_CONTENT_MODE`) | `full` | `full`·`metadata` | `metadata`면 프롬프트·답변·도구 입출력 제외 |
-| 트레이스: 내용 하나의 최대 크기 (`TRACE_CONTENT_MAX_BYTES`) | `32768` | `1`–`1048576` bytes | span 속성 하나 최대 바이트 |
 | 트레이스: 요청 하나의 최대 크기 (`TRACE_INGEST_MAX_REQUEST_BYTES`) | `4194304` (`4` MiB) | `1`–`67108864` bytes | 초과 시 `413` |
 | 트레이스: 1분 동안 받는 최대 크기 (작업자마다, `TRACE_INGEST_MAX_BYTES_PER_MIN`) | `33554432` (`32` MiB) | `1`–`1073741824` bytes | 창 종료까지 `429` + `Retry-After` |
-| 트레이스: 기록 한 건의 최대 크기 (`TRACE_MAX_BYTES_PER_TRACE`) | `20971520` (`20` MiB) | `1`–`1073741824` bytes | 초과 후 span은 내용 제외하고 수신 |
 | 웹에서 쓴 글이 Slack에 오르길 기다리는 시간 (`SLACK_ROLE_INPUT_HOLD_SEC`) | `3600` (`1`시간) | `1`–`86400`초 | 경과 시 보류 줄 `failed(input_unplaced)` |
 | 작업 중 답글을 어디로 보낼지 정하는 시간 (`SLACK_ROLE_TASK_REPLY_WAIT_SEC`) | `30` | `0`–`3600`초 | 경과 시 작업 세션으로 바로 전달 |
 | 새로 나온 패키지 버전을 기다리는 기간 (`PACKAGES_MIN_RELEASE_AGE_DAYS`) | `7` | `0`–`3650`일 | 미만 버전은 목록 제외 및 `403` 거절([실행 격리](/run-server/self-hosting/explanation/isolation)) |
@@ -112,7 +109,7 @@ docker run --rm -i --network none --entrypoint bun <worker-image> \
 - **대기열·park·Slack 이벤트 수**: 세션 입력 대기열은 개수를 막지 않으며(`QUEUED_INPUT_LIMIT_PER_SESSION` 미사용) `STORAGE_LIMIT_BYTES`로만 막는다. `pending_request_park_after_sec`·`parked_request_ttl_sec`과 Slack 이벤트 세 키는 콘솔의 세션 규칙으로만 설정한다(Slack 이벤트 수는 API replica별 집계, 미등록 에이전트 서명 조회는 분당 `1000`회 고정).
 - **단가 미상 모델 차단과 호출별 예산 예약**: 과금 연결(`billing: none` 제외)에서는 단가 미상 모델 호출을 `BUDGET_EXCEEDED`(`unknown_price_tokens`)로 거절한다. egress proxy는 각 `/v1/messages` 호출 전에 요청 바이트와 `max_tokens`로 보수적 예약을 열어 예산을 넘는지 검사한다(API가 `5`초 안에 답하지 않으면 `503`).
 - **Slack 채널 종류 맞춤**: Slack에서 공개·비공개를 바꾼 채널의 소식을 놓쳤을 때를 위해, slack role이 정한 시각마다 세션이 있는 채널이 공개인지 비공개인지 Slack에 다시 묻고 세션을 채널에 맞춘다. 시각은 1970-01-01의 확인 시각부터 주기만큼 더해 간다. 채널은 하나씩, `1.2`초 이상 간격으로 묻는다. Slack이 답하지 않은 채널은 그대로 두고(넓히지 않는다) 로그 `slack.channel_kind_check`의 `unconfirmed_channels`에 센다. 다만 Slack이 그 채널을 찾을 수 없다고 답하면(앱이 빠진 비공개 채널이나 지워진 채널) 비공개로 보고 좁힌다. 시각을 바꿔도 앞 확인에서 `50`분이 지나기 전에는 다시 시작하지 않는다. 한 차례는 `50`분을 넘기지 않고, 못 닿은 채널은 `channels_left`로 센다. 채널마다 마지막으로 확인한 시각을 DB에 남겨 두므로 다음 차례는 어느 replica에서든, 재시작한 뒤에도 가장 오래 확인하지 않은 채널(한 번도 확인하지 않은 채널이 먼저)부터 이어서 돈다. 채널이 많으면 며칠에 걸쳐 모든 채널에 닿는다. Slack이 답하지 않은 채널도 확인한 것으로 남는다. 이 확인은 저절로 도므로 운영자 명령 `private-channel-sessions`를 손으로 돌릴 일은 줄었다.
-- **설정을 읽지 못할 때(fail-closed)**: 범위 밖 이전 값이나 `60`초 초과 DB 장애로 키가 막히면 기본값으로 돌아가지 않고 해당 기능만 거부한다(`503 BACKEND_UNAVAILABLE`, 트레이스 내용은 `metadata`로 강등, 루프 역할은 pass 실패 후 `3`회 연속 시 재시작). 콘솔에서 유효 값을 저장하면 해제된다.
+- **설정을 읽지 못할 때(fail-closed)**: 범위 밖 이전 값이나 `60`초 초과 DB 장애로 키가 막히면 기본값으로 돌아가지 않고 해당 기능만 거부한다(`503 BACKEND_UNAVAILABLE`, 루프 역할은 pass 실패 후 `3`회 연속 시 재시작). 콘솔에서 유효 값을 저장하면 해제된다.
 
 ## scheduler·worker 컨테이너·egress 설정
 
@@ -313,7 +310,18 @@ Helm chart([Kubernetes 설치](/run-server/self-hosting/kubernetes))가 values�
 
 ## 트레이스 내보내기
 
-API와 slack 역할(서비스 이름 `werft-slack` 고정)이 아래 키를 읽는다. 기본은 꺼짐이며, 켜면 활성 span 안에서 로그의 `trace_id`·`span_id`가 채워진다. 로컬 예제 수집기는 [관측·로그·트레이스·Datadog](/run-server/self-hosting/observability)에 있다.
+로그·메트릭·트레이스를 보낼 곳은 콘솔의 [모니터링 연동](/run-server/self-hosting/observability#모니터링-연동)에서 정한다. 환경 변수로 남은 것은 표본 비율, API의 서비스 이름, 내부 수신 주소다.
+
+| 키 | 기본값 | 설명 |
+| --- | --- | --- |
+| `OTEL_SERVICE_NAME` | `werft-api` | API 트레이스의 서비스 이름 |
+| `OTEL_TRACES_SAMPLER` / `OTEL_TRACES_SAMPLER_ARG` | `always_on` / `1.0` | `always_on`, `always_off`, `traceidratio`(`0`–`1`). API와 slack에 같은 값을 준다 |
+| `TRACE_INGEST_URL` | Compose `http://api:4319`, chart는 API의 내부 Service | 다른 역할과 worker가 로그와 트레이스를 넘기는 API의 주소. `api`, `slack`, `scheduler`, `reconciler`, `egress-proxy`에 같은 값을 준다 |
+| `TRACE_INGEST_PORT` | `4319` | 그 수신 포트(Helm은 `config.tracing.ingestPort` 사용). 호스트에 열지 않는다 |
+
+#### 앞선 판의 수집기 설정
+
+콘솔에 연결이 없던 때의 아래 키가 있으면, API가 처음 시작할 때 한 번 **직접 입력** 연결로 옮기고 트레이스만 켠다. 콘솔에서 연결을 바꾸거나 해제한 뒤에는 다시 옮기지 않는다. 새로 설치할 때는 쓰지 않는다. 옮긴 주소를 바꾸지 않고 이 키들도 그대로 두는 동안은 새 연결에는 받지 않는 주소(공개 주소의 `http://`, 인증 헤더 없는 공개 주소, Werft의 DB와 같은 호스트, loopback)로도 전처럼 보낸다. 메타데이터와 link-local 주소로는 보내지 않는다. 자세한 것은 [업그레이드 안내](/run-server/self-hosting/upgrade-compose#모니터링-연동을-콘솔로-옮기는-릴리스)에 있다.
 
 | 키 | 기본값 | 설명 |
 | --- | --- | --- |
@@ -321,13 +329,11 @@ API와 slack 역할(서비스 이름 `werft-slack` 고정)이 아래 키를 읽�
 | `OTEL_EXPORTER_OTLP_ENDPOINT` / `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | 없음 | 수집기 주소(`otlp`일 때 둘 중 하나 필수; 앞 키는 `/v1/traces` 자동 추가) |
 | `OTEL_EXPORTER_OTLP_PROTOCOL` | `http/protobuf` | `http/protobuf`만 허용 |
 | `OTEL_EXPORTER_OTLP_HEADERS` / `OTEL_EXPORTER_OTLP_TRACES_HEADERS` | 없음 | `키=값,키=값` 비밀 헤더(env 파일로만 전달, 뒤 키 우선) |
-| `OTEL_SERVICE_NAME` | `werft-api` | trace 서비스 이름 |
-| `OTEL_TRACES_SAMPLER` / `OTEL_TRACES_SAMPLER_ARG` | `always_on` / `1.0` | `always_on`, `always_off`, `traceidratio`(`0`–`1`) |
 | `TRACE_TENANT_HEADER` | 없음 | `<헤더 이름>: <값 틀>`(`{workspace_id}` 치환) |
 | `TRACE_INSTALL_TENANT` | 없음 | 워크스페이스 없는 span의 테넌트 값 |
 | `TRACE_TENANT_HEADERS_FILE` | 없음 | 워크스페이스별 헤더 JSON 파일(mode `600` 필수, 최우선) |
-| `TRACE_INGEST_URL` | 없음 | worker → API ingest 주소(`otlp`일 때 필수) |
-| `TRACE_INGEST_PORT` | `4319` | ingest listener 포트(Helm은 `config.tracing.ingestPort` 사용) |
+
+`TRACE_TENANT_*`의 헤더는 연결의 주소가 `OTEL_EXPORTER_OTLP_*`의 주소와 같을 때만 붙는다. 콘솔에서 주소를 바꾼 뒤에도 쓰려면 환경 변수의 주소도 새 주소로 맞춘다.
 
 `TRACE_TENANT_HEADERS_FILE` 형식(비밀이므로 저장소에 두지 않는다):
 
@@ -335,16 +341,8 @@ API와 slack 역할(서비스 이름 `werft-slack` 고정)이 아래 키를 읽�
 { "<workspace_id>": { "<header name>": "<secret value>" } }
 ```
 
-트레이스 내보내기 최소 설정:
-
-```bash
-OTEL_TRACES_EXPORTER=otlp
-OTEL_EXPORTER_OTLP_ENDPOINT=https://otel-collector.example.com:4318
-TRACE_INGEST_URL=http://api:4319
-```
-
-- **네트워크 경로**: worker는 수집기로 직접 나가지 않고 API ingest(`TRACE_INGEST_PORT`)를 거친다(수집기 host를 허용 주소에 넣으면 `400 trace_collector_host`). egress proxy는 `TRACE_INGEST_URL`의 host와 포트를 API에 묻지 않고 연다. Compose와 chart(`api.extraEnv`)가 proxy에 같은 값을 넘긴다. slack 컨테이너는 수집기로 직접 나가므로 NetworkPolicy가 `443` 외 포트를 막으면 별도 허용한다.
-- **span 구조와 크기**: `/v1/**` 요청마다 `{METHOD} {route_template}` root span이, 세션 turn마다 `werft.turn`(`werft.turn.queue_wait_ms` 포함)이, 대화 턴마다 `werft.conversation_turn_id`가 붙은 `werft.turn`이, Slack 처리마다 `werft.slack_event`·`werft.slack_delivery`가 생성된다. 대화 턴의 span에는 `TRACE_CONTENT_MODE`가 `full`이어도 프롬프트·답변·도구 입출력을 싣지 않는다. 모델 호출의 span(`werft.llm_request`)에는 모델 회사가 답에 붙인 메시지 번호(`gen_ai.response.id`)가 있고, api가 그 호출의 기록을 찾으면 `model_calls`의 `exchange_id`와 같은 `werft.exchange_id`도 붙인다. 수집기의 trace 최대 크기는 세션 규칙의 `TRACE_MAX_BYTES_PER_TRACE`보다 크게 둔다.
+- **네트워크 경로**: 수집기로 나가는 것은 API뿐이다. slack, scheduler, reconciler는 짧게 사는 토큰으로, worker는 자기 실행의 토큰으로 API의 수신 포트(`TRACE_INGEST_PORT`)에 넘긴다. egress proxy는 `TRACE_INGEST_URL`의 host와 포트를 API에 묻지 않고 연다. chart의 NetworkPolicy는 이 역할들에 그 포트 하나만 연다. 연결한 수집기의 host를 허용 주소에 넣으면 `400 trace_collector_host`로 거절한다.
+- **span 구조와 크기**: `/v1/**` 요청마다 `{METHOD} {route_template}` root span이, 세션 turn마다 `werft.turn`(`werft.turn.queue_wait_ms` 포함)이, 대화 턴마다 `werft.conversation_turn_id`가 붙은 `werft.turn`이, Slack 처리마다 `werft.slack_event`·`werft.slack_delivery`가 생성된다. 어느 span에도 프롬프트·답변·도구 입출력을 싣지 않는다. 모델 호출의 span(`werft.llm_request`)에는 모델 회사가 답에 붙인 메시지 번호(`gen_ai.response.id`)가 있고, api가 그 호출의 기록을 찾으면 `model_calls`의 `exchange_id`와 같은 `werft.exchange_id`도 붙인다.
 - **DB 쿼리 span**: API 요청 안의 쿼리마다 `SELECT`·`INSERT` 같은 CLIENT span이 생긴다(`BEGIN`·`COMMIT`은 실패할 때만). `db.query.text`는 `$1` 자리표 꼴 SQL만 싣고 값은 싣지 않으며, 256자에서 자른다. SQL 글에 적힌 상수는 따옴표로 묶인 것만 `?`로 가리고 숫자 상수는 가리지 않는다. 쿼리가 많은 route(`GET /v1/sessions/{id}`, `GET /v1/sessions/{id}/pending-requests`, `POST /v1/sessions`, worker `append-events`·`finalize`)는 쿼리 span 대신 요청 span에 `werft.db.query_count`·`werft.db.duration_ms`(쿼리 수·합계 ms)를 싣고, 실패한 쿼리만 `error.type`이 든 제 span을 낸다.
 
 ## 세션 제목 생성

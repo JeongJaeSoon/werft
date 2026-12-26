@@ -88,11 +88,8 @@ docker run --rm -i --network none --entrypoint bun <worker-image> \
 | 残っている作業ディスクをそのまま使う（`workspace_reuse`、env なし） | `true` | `true`·`false` | 最後の checkpoint と同じ残った workspace をそのまま使う。オフなら印を付けたものも使わず復元 |
 | 新しい作業領域を消さない時間（`EXECUTION_WORKSPACE_GC_MIN_AGE_SEC`） | `3600`（`1` 時間） | `0`–`315360000` 秒 | 未満経過の workspace は回収候補から除外 |
 | 再接続時に一度に送る量（`SSE_REPLAY_MAX_BYTES`） | `1048576`（`1` MiB） | `1`–`16777216` bytes | 追いつき再送でこの大きさずつ分けて送る |
-| トレースに含めるもの（`TRACE_CONTENT_MODE`） | `full` | `full`・`metadata` | `metadata` はプロンプト・応答・ツール入出力を除外 |
-| トレース: 内容1件の最大サイズ（`TRACE_CONTENT_MAX_BYTES`） | `32768` | `1`–`1048576` bytes | span 属性一つの最大バイト数 |
 | トレース: 1回の送信の最大サイズ（`TRACE_INGEST_MAX_REQUEST_BYTES`） | `4194304`（`4` MiB） | `1`–`67108864` bytes | 超過時は `413` |
 | トレース: 1分間の最大受信量（worker ごと、`TRACE_INGEST_MAX_BYTES_PER_MIN`） | `33554432`（`32` MiB） | `1`–`1073741824` bytes | ウィンドウ終了まで `429` + `Retry-After` |
-| トレース1件の最大サイズ（`TRACE_MAX_BYTES_PER_TRACE`） | `20971520`（`20` MiB） | `1`–`1073741824` bytes | 超過後の span は内容を省いて受信 |
 | Web の投稿が Slack に届くのを待つ時間（`SLACK_ROLE_INPUT_HOLD_SEC`） | `3600`（`1` 時間） | `1`–`86400` 秒 | 超過時に保留行を `failed(input_unplaced)` で終了 |
 | 作業中の返信の行き先を決める時間（`SLACK_ROLE_TASK_REPLY_WAIT_SEC`） | `30` | `0`–`3600` 秒 | 超過時に作業セッションへ直接転送 |
 | 新しいパッケージ版を待つ期間（`PACKAGES_MIN_RELEASE_AGE_DAYS`） | `7` | `0`–`3650` 日 | 未満の版を一覧除外し `403` 拒否（[実行隔離](/run-server/self-hosting/explanation/isolation)） |
@@ -112,7 +109,7 @@ docker run --rm -i --network none --entrypoint bun <worker-image> \
 - **キュー・park・Slack イベント数**: 待機メッセージの件数は数えず（`QUEUED_INPUT_LIMIT_PER_SESSION` は未使用）、`STORAGE_LIMIT_BYTES` だけが量を決めます。`pending_request_park_after_sec`・`parked_request_ttl_sec` と Slack イベント三キーはコンソールのセッションルールでのみ設定します（Slack 件数は API replica 別集計、未登録エージェント署名照会は `1000` 回/分固定）。
 - **単価不明モデル遮断と呼び出し予約**: 課金接続（`billing: none` 以外）では単価不明モデルを `BUDGET_EXCEEDED`（`unknown_price_tokens`）で拒否します。egress proxy は各 `/v1/messages` 送信前にリクエストバイト数と `max_tokens` で保守予約を開いて予算を超えないか確認します（API が `5` 秒以内に返答しないと `503`）。
 - **Slack チャンネル種別の確認**: Slack で公開・非公開を切り替えた通知を取りこぼした場合に備え、slack role は指定の時刻ごとに、セッションのあるチャンネルが公開か非公開かを Slack にもう一度問い合わせ、セッションをチャンネルに合わせます。時刻は 1970-01-01 の確認時刻から間隔ごとに数えます。チャンネルは一つずつ、`1.2` 秒以上空けて問い合わせます。Slack が答えないチャンネルはそのままにし（公開範囲は広げません）、ログ `slack.channel_kind_check` の `unconfirmed_channels` に数えます。ただし Slack がそのチャンネルを見つけられないと答えた場合（アプリが外された非公開チャンネルや削除されたチャンネル）は、非公開とみなして公開範囲を狭めます。時刻を変えても、前回の確認から `50` 分が経つまでは次の確認を始めません。一回の確認は `50` 分を超えず、届かなかったチャンネルは `channels_left` に数えます。チャンネルごとに最後に確認した時刻を DB に残すため、次回は、どの replica でも再起動の後でも、最も長く確認していないチャンネル（一度も確認していないものが先）から続けます。チャンネルが多いと、数日かけてすべてのチャンネルに届きます。Slack が答えなかったチャンネルも確認済みとして残ります。この確認は自動で動くため、運用者コマンド `private-channel-sessions` を手で実行する場面は減りました。
-- **設定が読めないとき（fail-closed）**: 範囲外の移行値や `60` 秒超の DB 障害でキーがブロックされると既定値に戻らず対象機能のみ拒否されます（`503 BACKEND_UNAVAILABLE`、トレース内容は `metadata` へ縮退、ループ役割は `3` 回連続失敗で再起動）。コンソールで有効値を保存すると解除されます。
+- **設定が読めないとき（fail-closed）**: 範囲外の移行値や `60` 秒超の DB 障害でキーがブロックされると既定値に戻らず対象機能のみ拒否されます（`503 BACKEND_UNAVAILABLE`、ループ役割は `3` 回連続失敗で再起動）。コンソールで有効値を保存すると解除されます。
 
 ## scheduler・worker コンテナ・egress 設定 [#schedulerworker-컨테이너egress-설정]
 
@@ -313,7 +310,18 @@ Helm chart（[Kubernetes 設置](/run-server/self-hosting/kubernetes)）が valu
 
 ## トレース出力 [#트레이스-내보내기]
 
-API と slack ロール（サービス名 `werft-slack` 固定）が下のキーを読みます。既定はオフで、有効にするとアクティブ span 内のログに `trace_id`・`span_id` が入ります。ローカルのサンプルコレクターは[観測・ログ・トレース・Datadog](/run-server/self-hosting/observability)を参照してください。
+ログ・メトリクス・トレースの送信先は、コンソールの[モニタリング連携](/run-server/self-hosting/observability#모니터링-연동)で決めます。環境変数に残るのは、サンプリング、API のサービス名、内部の受信アドレスです。
+
+| キー | 既定値 | 説明 |
+| --- | --- | --- |
+| `OTEL_SERVICE_NAME` | `werft-api` | API のトレースのサービス名 |
+| `OTEL_TRACES_SAMPLER` / `OTEL_TRACES_SAMPLER_ARG` | `always_on` / `1.0` | `always_on`, `always_off`, `traceidratio`（`0`–`1`）。API と slack に同じ値を渡します |
+| `TRACE_INGEST_URL` | Compose は `http://api:4319`、chart は API の内部 Service | ほかの役割と worker がログとトレースを渡す API のアドレス。`api`、`slack`、`scheduler`、`reconciler`、`egress-proxy` に同じ値を渡します |
+| `TRACE_INGEST_PORT` | `4319` | その受信ポート（Helm は `config.tracing.ingestPort` を使用）。ホストには公開しません |
+
+#### 以前の版のコレクター設定 [#앞선-판의-수집기-설정]
+
+コンソールで一度も接続していない状態で下のキーがあると、API が最初に起動したときに一度だけ**直接入力**の接続へ移し、トレースだけをオンにします。コンソールで接続を変更または解除した後は、もう移しません。新しいインストールでは使いません。移したアドレスを変えず、これらのキーもそのままにしている間は、新しい接続では受け付けないアドレス（公開アドレスの `http://`、認証ヘッダーのない公開アドレス、Werft の DB と同じホスト、loopback）へも以前のとおり送ります。メタデータと link-local のアドレスへは送りません。詳しくは[アップグレード案内](/run-server/self-hosting/upgrade-compose#모니터링-연동을-콘솔로-옮기는-릴리스)にあります。
 
 | キー | 既定値 | 説明 |
 | --- | --- | --- |
@@ -321,13 +329,11 @@ API と slack ロール（サービス名 `werft-slack` 固定）が下のキー
 | `OTEL_EXPORTER_OTLP_ENDPOINT` / `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | なし | コレクター URL（`otlp` 時はいずれか必須；前者は `/v1/traces` 自動付与） |
 | `OTEL_EXPORTER_OTLP_PROTOCOL` | `http/protobuf` | `http/protobuf` のみ許可 |
 | `OTEL_EXPORTER_OTLP_HEADERS` / `OTEL_EXPORTER_OTLP_TRACES_HEADERS` | なし | 秘密の `k=v,k=v` ヘッダー（env ファイル専用、後者優先） |
-| `OTEL_SERVICE_NAME` | `werft-api` | トレースのサービス名 |
-| `OTEL_TRACES_SAMPLER` / `OTEL_TRACES_SAMPLER_ARG` | `always_on` / `1.0` | `always_on`, `always_off`, `traceidratio`（`0`–`1`） |
 | `TRACE_TENANT_HEADER` | なし | `<ヘッダー名>: <値テンプレート>`（`{workspace_id}` 置換） |
 | `TRACE_INSTALL_TENANT` | なし | ワークスペースなし span のテナント値 |
 | `TRACE_TENANT_HEADERS_FILE` | なし | ワークスペース別ヘッダー JSON ファイル（mode `600` 必須、最優先） |
-| `TRACE_INGEST_URL` | なし | worker → API ingest URL（`otlp` 時必須） |
-| `TRACE_INGEST_PORT` | `4319` | ingest listener ポート（Helm は `config.tracing.ingestPort` 使用） |
+
+`TRACE_TENANT_*` のヘッダーは、接続のアドレスが `OTEL_EXPORTER_OTLP_*` のアドレスと同じときだけ付きます。コンソールでアドレスを変えた後も使うには、環境変数のアドレスも新しいアドレスに合わせます。
 
 `TRACE_TENANT_HEADERS_FILE` の形式（秘密値のためリポジトリに置かない）：
 
@@ -335,17 +341,8 @@ API と slack ロール（サービス名 `werft-slack` 固定）が下のキー
 { "<workspace_id>": { "<header name>": "<secret value>" } }
 ```
 
-トレース出力の最小設定：
-
-```bash
-OTEL_TRACES_EXPORTER=otlp
-OTEL_EXPORTER_OTLP_ENDPOINT=https://otel-collector.example.com:4318
-TRACE_INGEST_URL=http://api:4319
-```
-
-- **ネットワーク経路**: worker はコレクターへ直接送らず API ingest（`TRACE_INGEST_PORT`）を経由します（コレクター host を許可アドレスに入れると `400 trace_collector_host`）。egress proxy は `TRACE_INGEST_URL` のホストとポートを API に問い合わせずに開きます。Compose と chart（`api.extraEnv`）が proxy に同じ値を渡します。slack コンテナはコレクターへ直接接続するため、`443` 以外のポートは NetworkPolicy で別途許可します。
-- **span 構造とサイズ**: `/v1/**` 要求ごとに `{METHOD} {route_template}` root span、セッション turn ごとに `werft.turn`（`werft.turn.queue_wait_ms` 付き）、会話ターンごとに `werft.conversation_turn_id` の付いた `werft.turn`、Slack 処理ごとに `werft.slack_event`・`werft.slack_delivery` が生成されます。会話ターンの span には、`TRACE_CONTENT_MODE` が `full` でもプロンプト・回答・ツールの入出力を載せません。モデル呼び出しの span（`werft.llm_request`）にはモデル会社が回答に付けたメッセージ番号（`gen_ai.response.id`）があり、api がその呼び出しの記録を見つけると、`model_calls` の `exchange_id` と同じ `werft.exchange_id` も付けます。コレクター側の最大トレースサイズは `TRACE_MAX_BYTES_PER_TRACE` より大きく設定します。
-- **DB クエリ span**: API 要求内のクエリごとに `SELECT`・`INSERT` などの CLIENT span が生成されます（`BEGIN`・`COMMIT` は失敗時のみ）。`db.query.text` は `$1` プレースホルダー形の SQL だけを載せて値は載せず、256 文字で切ります。SQL 文に書かれた定数は引用符で囲まれたものだけ `?` に置き換え、数値定数は置き換えません。クエリの多い route（`GET /v1/sessions/{id}`、`GET /v1/sessions/{id}/pending-requests`、`POST /v1/sessions`、worker の `append-events`・`finalize`）はクエリ span の代わりに要求 span へ `werft.db.query_count`・`werft.db.duration_ms`（クエリ数・合計 ms）を載せ、失敗したクエリだけが `error.type` 付きの span を出します。
+- **ネットワーク経路**: コレクターへ出るのは API だけです。slack、scheduler、reconciler は短命のトークンで、worker は自分の実行のトークンで、API の受信ポート（`TRACE_INGEST_PORT`）へ渡します。egress proxy は `TRACE_INGEST_URL` のホストとポートを API に問い合わせずに開きます。chart の NetworkPolicy は、これらの役割にそのポート一つだけを開きます。接続したコレクターの host を許可アドレスに入れると `400 trace_collector_host` で拒否します。
+- **span 構造とサイズ**: `/v1/**` 要求ごとに `{METHOD} {route_template}` root span、セッション turn ごとに `werft.turn`（`werft.turn.queue_wait_ms` 付き）、会話ターンごとに `werft.conversation_turn_id` の付いた `werft.turn`、Slack 処理ごとに `werft.slack_event`・`werft.slack_delivery` が生成されます。どの span にもプロンプト・回答・ツールの入出力を載せません。モデル呼び出しの span（`werft.llm_request`）にはモデル会社が回答に付けたメッセージ番号（`gen_ai.response.id`）があり、api がその呼び出しの記録を見つけると、`model_calls` の `exchange_id` と同じ `werft.exchange_id` も付けます。- **DB クエリ span**: API 要求内のクエリごとに `SELECT`・`INSERT` などの CLIENT span が生成されます（`BEGIN`・`COMMIT` は失敗時のみ）。`db.query.text` は `$1` プレースホルダー形の SQL だけを載せて値は載せず、256 文字で切ります。SQL 文に書かれた定数は引用符で囲まれたものだけ `?` に置き換え、数値定数は置き換えません。クエリの多い route（`GET /v1/sessions/{id}`、`GET /v1/sessions/{id}/pending-requests`、`POST /v1/sessions`、worker の `append-events`・`finalize`）はクエリ span の代わりに要求 span へ `werft.db.query_count`・`werft.db.duration_ms`（クエリ数・合計 ms）を載せ、失敗したクエリだけが `error.type` 付きの span を出します。
 
 ## セッションタイトル生成 [#세션-제목-생성]
 

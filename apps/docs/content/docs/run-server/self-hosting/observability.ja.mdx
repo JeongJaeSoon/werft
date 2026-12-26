@@ -9,9 +9,9 @@ outcome: "セッションデータフローとログ・トレース・Datadog �
 
 ## 作業内容 [#무엇을-하게-되나]
 
-監視運用者が Werft のセッションデータフローと構造化ログを理解し、ローカルの OTLP サンプルコレクター（Grafana LGTM・Langfuse）でトレース受信を確認したうえで、Compose 環境に Datadog Agent 監視基準を構成・検証します。
+監視運用者が Werft のセッションデータフローと構造化ログを理解し、コンソールからログ・メトリクス・トレースを監視ツールへ送ります。ローカルの OTLP サンプルコレクター（Grafana LGTM・Langfuse）で受信を確認し、Compose 環境に Datadog Agent 監視基準を構成・検証します。
 
-Werft は既定で OpenTelemetry トレースを出力しません。実際のトレース出力設定キーは[設定リファレンスのトレース出力](/run-server/self-hosting/reference/configuration#트레이스-내보내기)、Kubernetes の Prometheus メトリクス収集は[指標収集](/run-server/self-hosting/collect-metrics)を参照してください。
+Werft は[コンソールで接続](#모니터링-연동)するまで、ログ・メトリクス・トレースを外へ送りません。環境変数に残る設定は[設定リファレンスのトレース出力](/run-server/self-hosting/reference/configuration#트레이스-내보내기)、Prometheus のメトリクス収集は[指標収集](/run-server/self-hosting/collect-metrics)を参照してください。
 
 ## 準備 [#준비물]
 
@@ -104,7 +104,55 @@ stdout ログは行ごとに JSON 一件を出力し、トップレベルに `ti
 
 `service` 値は `werft-api`、`werft-metrics`、`werft-scheduler`、`werft-reconciler`、`werft-slack`、`werft-worker`、`werft-conversation-runtime`、`werft-egress-proxy`、`werft-cli`（運用者コマンド・単発 job）、`werft-migrate`（マイグレーション）です。`OTEL_SERVICE_NAME` を変えてもログの `service` は変わらず、ローカルビルドの `version` は `0.0.0-unknown` です。トレース出力を有効にすると、アクティブな span 内で `trace_id` と `span_id` が記録されます。
 
-### 2. OTLP サンプルコレクターを起動する（Grafana LGTM・Langfuse） [#2-otlp-예제-수집기-띄우기]
+### 2. コンソールで監視ツールを接続する [#모니터링-연동]
+
+**設定 > システム設定 > モニタリング連携**で、管理者が送信先と送信する項目を選び、**テストして接続**を押します。再起動しなくてもすぐに適用され、このサーバーのすべてのワークスペースに適用されます。選んだ項目を一つずつ送ってみて、すべて成功したときだけ保存します。
+
+| 送信先 | 入力する値 | 送る項目 |
+| --- | --- | --- |
+| Grafana Cloud | OTLP エンドポイント、インスタンス ID、API トークン | ログ、メトリクス、トレース |
+| Datadog | サイト、API キー | ログ、メトリクス、トレース |
+| Langfuse | リージョン、プロジェクト ID、シークレットキー | トレース |
+| 直接入力 | OTLP エンドポイント、認証ヘッダー | ログ、メトリクス、トレース |
+
+- **直接入力**は、OTLP/HTTP（protobuf）を受けるどのコレクターでも使えます。エンドポイントには `/v1/logs` のような末尾を付けずに入力します。認証ヘッダーは `Authorization` ヘッダーの値全体（例: `Bearer <トークン>`）です。
+- **社内のコレクター**: 直接入力でエンドポイントがプライベートネットワークのアドレスなら、`http://` と空の認証ヘッダーを受け付けます。公開アドレスには `https://` と認証ヘッダーの両方が必要です。送るたびに、名前が解決されるアドレスで判定し直します。メタデータアドレス、link-local、loopback、Werft サーバー自身のアドレスには送らず、リダイレクトにも従いません。
+- **エンドポイントや送信先を変えると**、保存したキーを新しいアドレスへ送りません。キーを入れ直します。プライベートネットワークのアドレスで認証ヘッダーの欄を空にすると、ヘッダーなしで送ります。
+- 保存したキーはマスターキーで暗号化し、再び表示しません。接続を解除すると削除します。
+
+#### 何が送られるか [#무엇이-나가나]
+
+会話、コード、プロンプト、ツールの入出力は、どの設定でも送られません。
+
+| 項目 | 内容 |
+| --- | --- |
+| ログ | API、Slack、scheduler、reconciler、egress proxy は、標準出力に書く[構造化ログ](#구조화-로그-형식)と同じ行を送ります。worker と応答サーバーの行は、レベル、イベント名、番号、エラーのコードと種類だけを送ります |
+| メトリクス | [`/metrics` の指標](/run-server/self-hosting/reference/metrics#otlp-이름)を 60 秒ごとに送ります。セッションや人の番号は載せません |
+| トレース | ターン、モデル呼び出し、ツール、API リクエスト、Slack 処理の名前、時刻、長さ、状態、番号、トークン数 |
+
+ほかのプロセスと worker のデータは API が集めて送ります。外へ開く経路は、API から送信先への一つだけです。
+
+- **すでにコンテナのログや `/metrics` を収集していると、同じツールに二重にたまります。** どちらかを止めます。
+- **Werft サーバーが完全に止まったことは、この連携ではわかりません。** コンテナのログや `/metrics` で見守ります。
+- 送れなかったデータは決まった大きさのメモリにだけ置き、いっぱいになるか 3 回失敗すると古いものから捨てます。サーバーを再起動すると残りはなくなります。受け側が遅くても止まっても、セッションと返答は待ちません。捨てた数は標準出力の `monitoring.dropped` の行に残ります。
+- カウンターは、Datadog には前回送ってから増えた値（delta）で、ほかには累積値（cumulative）で送ります。Datadog は累積カウンターに成功と答えて捨てます。
+
+#### 接続に失敗したとき [#연결이-실패할-때]
+
+状態は**接続済み**、**一部送信失敗**、**送信失敗**、**未接続**です。失敗すると理由と最後に送った時刻が表示されます。送るものがなくて静かなのは失敗ではありません。受け側が書いた文は画面にもログにも写しません。
+
+| 表示される理由 | すること |
+| --- | --- |
+| 認証失敗（401、403） | トークンやキー、インスタンス ID やサイトが正しいか確認します。Datadog は別のサイトのキーに `403` と答えます |
+| アドレスが見つからない（404、405） | エンドポイントに `/v1/…` まで書いたか、OTLP を受けないアドレスです |
+| リクエストが多すぎる（429）、受け側のエラー（5xx） | 少し後に送り直します。続く場合は受け側の状態と料金プランを確認します |
+| 一部を受け付けない | 受け側がリクエストの一部の記録を拒否しました。受け側の取り込みルールを確認します |
+| 接続できない、応答時間切れ | サーバーからそのアドレスへ出る経路（ファイアウォール、DNS）を確認します |
+| 使えないアドレス | メタデータ、link-local、loopback、Werft サーバー自身のアドレスです。別のアドレスを入れます |
+| 公開アドレスなのに `http://` か、認証ヘッダーがない | `https://` と認証ヘッダーを入れるか、プライベートネットワークのアドレスを使います |
+| 保存したキーを読めない | サーバーのマスターキーが変わりました。キーを入れ直します |
+
+### 3. OTLP サンプルコレクターを起動する（Grafana LGTM・Langfuse） [#2-otlp-예제-수집기-띄우기]
 
 リポジトリの `infra/observability/` には、単一マシンで OTLP/HTTP 受信を確認する Compose サンプルが二つあります。いずれも Werft スタックとは別に起動し、loopback ポートのみを開く確認用構成です。
 
@@ -158,7 +206,7 @@ LANGFUSE_PUBLIC_KEY='<public key>' LANGFUSE_SECRET_KEY='<secret key>' \
 | `gen_ai.operation.name=execute_tool`, `gen_ai.tool.name` | Tool（ツール名） |
 | `werft.*` および resource 属性 | Metadata |
 
-### 3. Datadog Agent 監視の構成 [#3-datadog-agent-감시-구성]
+### 4. Datadog Agent 監視の構成 [#3-datadog-agent-감시-구성]
 
 Werft アプリは Datadog SDK を内蔵しません。選択式の [`infra/compose.datadog.yml`](https://github.com/JeongJaeSoon/werft/blob/main/infra/compose.datadog.yml) overlay を追加すると、固定イメージ `gcr.io/datadoghq/agent:7.83.3` が Docker の JSON stdout ログ、`/readyz`、読み取り専用 PostgreSQL custom query、ホストメトリクスを収集します。定義は [`infra/datadog/definitions`](https://github.com/JeongJaeSoon/werft/tree/main/infra/datadog/definitions) で管理し、リポジトリのツールや CI は Datadog API を呼び出しません。
 
@@ -259,7 +307,8 @@ werft.llm_request werft.tool werft.turn
 
 ## よくある問題 [#자주-막히는-곳]
 
-- **トレースがコレクターに届かない**: Werft は既定で OTel 出力がオフです。[トレース出力設定](/run-server/self-hosting/reference/configuration#트레이스-내보내기)で `OTEL_TRACES_EXPORTER=otlp` と `TRACE_INGEST_URL` を有効にしてください。
+- **トレースがコレクターに届かない**: コンソールの[モニタリング連携](#모니터링-연동)で状態と理由を確認し、**テスト送信**を押します。接続済みなのに一部しか届かない場合は `OTEL_TRACES_SAMPLER` を確認します。
+- **接続済みなのに Slack や worker のデータだけない**: そのプロセスが API の受信アドレスに届いていません。自作の compose ファイルでは、`api`、`slack`、`scheduler`、`reconciler`、`egress-proxy` に同じ `TRACE_INGEST_URL` を入れます。
 - **ツール結果全体がイベントで `[REDACTED]` になる**: `password: â¦` のようなコロン区切り文字列が含まれると、mapper がテキスト全体をマスクします。
 - **Langfuse のパスワード変更が反映されない**: 初期アカウントとパスワードはボリューム作成時に固定されるため、`down -v` でボリュームを消してから再起動してください。
 - **Datadog の compose レンダーが失敗する**: `/etc/werft/datadog.env` に `DD_ENV` または `DD_VERSION` がないと `docker compose config` が拒否します。
@@ -280,6 +329,6 @@ Datadog Agent を外すには、Compose コマンドから `-f infra/compose.dat
 
 - [指標収集](/run-server/self-hosting/collect-metrics): Kubernetes の `/metrics` スクレイプとアラート
 - [プラットフォーム指標契約](/run-server/self-hosting/reference/metrics): 公開メトリクス名とラベル
-- [トレース出力設定](/run-server/self-hosting/reference/configuration#트레이스-내보내기): OTLP・テナント・ingest 設定
+- [トレース出力設定](/run-server/self-hosting/reference/configuration#트레이스-내보내기): サンプリング、サービス名、受信アドレス
 - [ストレージと上限](/run-server/self-hosting/reference/storage#데이터별-보존): データ別保存期間と削除条件
 - [ストリーミング受信](/messages/streaming)

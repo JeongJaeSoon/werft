@@ -3,7 +3,24 @@ import type { OtlpMetric } from "@werft-ai/observability";
 import { encodeMetrics } from "@werft-ai/observability/otel";
 import { decodeMetrics } from "@werft-ai/observability/testing";
 import type { Family } from "./families.ts";
+import { OTEL_METRICS } from "./otel-names.ts";
 import { otlpMetrics, totalsOf } from "./otlp-metrics.ts";
+
+test("the metrics reference lists every OTLP name with its unit, in each language", async () => {
+  const rows = Object.entries(OTEL_METRICS).map(
+    ([name, { name: otlp, unit }]) =>
+      `| \`werft_${name}\` | \`${otlp}\` | \`${unit}\` |`,
+  );
+  for (const language of ["", ".en", ".ja"]) {
+    const page = await Bun.file(
+      new URL(
+        `../../../docs/content/docs/run-server/self-hosting/reference/metrics${language}.mdx`,
+        import.meta.url,
+      ),
+    ).text();
+    expect(rows.filter((row) => !page.includes(row))).toEqual([]);
+  }
+});
 
 const SINCE = 1_000_000;
 const FIRST = 2_000_000;

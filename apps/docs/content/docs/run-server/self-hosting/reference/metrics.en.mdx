@@ -165,6 +165,72 @@ The chart ships no alerting rules. Example Prometheus rules are in [Collect metr
 | `werft_model_call_records_dropped_total` | counter | None | Records of how a model call ended that the egress proxies dropped. While the api cannot take them, each proxy holds up to 10,000 records in memory and drops new ones past that. The count arrives with the next record. The calls and their cost are not affected |
 | `werft_model_call_days_unlike_total` | counter | None | 30-day reads of the model calls in which the totals added up per day did not match the calls. Such a read counts the calls themselves, so what the screen shows is right. A call written late can raise it a few times just after its day is added up, until the reconciler adds that day up again. If it keeps rising, the totals cannot be trusted |
 
+<a id="otlp-이름" />
+## OTLP names
+
+[Monitoring](/run-server/self-hosting/observability#모니터링-연동) in the console sends the metrics of the same definitions under the names below. Labels are attributes of the same name. Units are UCUM. The API works them out every 60 seconds, and with several APIs the installation's figures are still sent once. Metrics each process counts for itself are told apart by `service.instance.id`.
+
+| `/metrics` | OTLP | Unit |
+|---|---|---|
+| `werft_sessions` | `werft.sessions` | `{session}` |
+| `werft_sessions_open` | `werft.sessions.open` | `{session}` |
+| `werft_sessions_by_worker_image` | `werft.sessions.by_worker_image` | `{session}` |
+| `werft_turns_total` | `werft.turns` | `{turn}` |
+| `werft_turns_failed_total` | `werft.turns.failed` | `{turn}` |
+| `werft_turn_duration_seconds` | `werft.turn.duration` | `s` |
+| `werft_turns_outcome_unknown` | `werft.turns.outcome_unknown` | `{turn}` |
+| `werft_sessions_waiting_for_capacity` | `werft.sessions.waiting_for_capacity` | `{session}` |
+| `werft_warm_seats` | `werft.warm_seats` | `{worker}` |
+| `werft_sessions_unsaved` | `werft.sessions.unsaved` | `{session}` |
+| `werft_held_replies_unanswered` | `werft.held_replies.unanswered` | `{reply}` |
+| `werft_unasked_answers_resumed` | `werft.unasked_answers.resumed` | `{answer}` |
+| `werft_slack_uninstall_purges_overdue` | `werft.slack.uninstall_purges.overdue` | `{install}` |
+| `werft_slack_outbox_row_errors` | `werft.slack.outbox.row_errors` | `{post}` |
+| `werft_slack_outbox_oldest_wait_seconds` | `werft.slack.outbox.oldest_wait` | `s` |
+| `werft_tool_calls_total` | `werft.tool.calls` | `{call}` |
+| `werft_tool_calls` | `werft.tool.calls.by_outcome` | `{call}` |
+| `werft_provider_tokens_total` | `werft.provider.tokens` | `{token}` |
+| `werft_provider_cost_usd_total` | `werft.provider.cost` | `{USD}` |
+| `werft_provider_throttled` | `werft.provider.throttled` | `1` |
+| `werft_provider_throttles_total` | `werft.provider.throttles` | `{answer}` |
+| `werft_provider_line_waiting` | `werft.provider.line.waiting` | `{call}` |
+| `werft_provider_line_oldest_wait_seconds` | `werft.provider.line.oldest_wait` | `s` |
+| `werft_provider_line_agent_waiting` | `werft.provider.line.agent.waiting` | `{call}` |
+| `werft_provider_line_agent_oldest_wait_seconds` | `werft.provider.line.agent.oldest_wait` | `s` |
+| `werft_provider_line_agent_sent_last_minute` | `werft.provider.line.agent.sent_last_minute` | `{call}` |
+| `werft_launch_queue_sessions` | `werft.launch_queue.sessions` | `{session}` |
+| `werft_launch_queue_oldest_wait_seconds` | `werft.launch_queue.oldest_wait` | `s` |
+| `werft_seat_handover_requested_total` | `werft.seat_handover.requested` | `{worker}` |
+| `werft_seat_handover_duration_seconds` | `werft.seat_handover.duration` | `s` |
+| `werft_seat_handover_late_total` | `werft.seat_handover.late` | `{worker}` |
+| `werft_scheduler_pass_duration_seconds` | `werft.scheduler.pass.duration` | `s` |
+| `werft_scheduler_passes_total` | `werft.scheduler.passes` | `{pass}` |
+| `werft_scheduler_pass_launches_total` | `werft.scheduler.pass.launches` | `{worker}` |
+| `werft_scheduler_pass_reconciled_total` | `werft.scheduler.pass.reconciled` | `{execution}` |
+| `werft_scheduler_pass_idle_stops_total` | `werft.scheduler.pass.idle_stops` | `{worker}` |
+| `werft_scheduler_pass_workspaces_scanned_total` | `werft.scheduler.pass.workspaces_scanned` | `{volume}` |
+| `werft_scheduler_pass_phase_seconds_total` | `werft.scheduler.pass.phase.time` | `s` |
+| `werft_scheduler_last_pass_end_timestamp_seconds` | `werft.scheduler.last_pass_end` | `s` |
+| `werft_worker_startups_total` | `werft.worker.startups` | `{startup}` |
+| `werft_worker_startup_duration_seconds` | `werft.worker.startup.duration` | `s` |
+| `werft_conversation_turns_waiting` | `werft.conversation.turns.waiting` | `{turn}` |
+| `werft_conversation_turns_oldest_wait_seconds` | `werft.conversation.turns.oldest_wait` | `s` |
+| `werft_conversation_turns_running` | `werft.conversation.turns.running` | `{turn}` |
+| `werft_conversation_overheard_unlistened_dropped_total` | `werft.conversation.overheard.unlistened_dropped` | `{post}` |
+| `werft_conversation_malformed_answers_total` | `werft.conversation.malformed_answers` | `{answer}` |
+| `werft_conversation_repository_reads_total` | `werft.conversation.repository_reads` | `{read}` |
+| `werft_egress_denials_last_10m` | `werft.egress.denials.last_10m` | `{destination}` |
+| `werft_egress_denials_top_session_last_10m` | `werft.egress.denials.top_session_last_10m` | `{destination}` |
+| `werft_tool_denials_last_10m` | `werft.tool.denials.last_10m` | `{call}` |
+| `werft_input_queue_oldest_age_seconds` | `werft.input_queue.oldest_age` | `s` |
+| `werft_input_storage_used_bytes` | `werft.input_storage.used` | `By` |
+| `werft_input_storage_limit_bytes` | `werft.input_storage.limit` | `By` |
+| `werft_input_storage_limit_reached` | `werft.input_storage.limit_reached` | `1` |
+| `werft_slack_event_responses_total` | `werft.slack.event_responses` | `{response}` |
+| `werft_egress_authorizer_refusals_total` | `werft.egress.authorizer.refusals` | `{response}` |
+| `werft_model_call_records_dropped_total` | `werft.model_call.records_dropped` | `{record}` |
+| `werft_model_call_days_unlike_total` | `werft.model_call.days_unlike` | `{read}` |
+
 <a id="라벨-규칙" />
 ## Label rules
 
