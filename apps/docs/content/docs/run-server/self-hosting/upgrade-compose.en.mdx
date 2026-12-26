@@ -143,11 +143,11 @@ For releases up through `v0.6.13`, follow the corresponding version sections in 
 <a id="v0619-다음-판의-migration" />
 #### The migrations of this release
 
-There are 36: 9 numbered `0726`–`0734`, and 27 named by the time they were made, `20261225140257`–`20261225231808`. From this release a new migration file is named `<time made>_<name>.sql`, and migrate applies every one the DB does not have.
+There are 40: 9 numbered `0726`–`0734`, and 31 named by the time they were made, `20261225140257`–`20261226050127`. From this release a new migration file is named `<time made>_<name>.sql`, and migrate applies every one the DB does not have.
 
 - **They can take long on large tables.** Indexes are built on `slack_outbox`, `receipts`, `inbound_events`, `slack_post_authors`, `conversation_judgments`, `agent_waits`, `conversation_follow_ups`, `worker_launches`. Writes are not blocked while an index is built. To check widened constraints, `conversation_judgments`, `slack_outbox`, `agent_waits`, `conversation_follow_ups`, `conversation_turn_channel_reads`, `executions`, `worker_launches` are read to the end. The time they take has not been measured. Look at the row counts before you upgrade, and if they are large, upgrade when you have room.
 - migrate fails when one statement runs longer than `300` seconds or a lock is not granted within `30` seconds. Run it again.
-- **What is deleted** is [the user variable tables and column](#사용자-변수의-표와-열을-지우는-릴리스). **Existing rows are changed or filled** in two places: agent budgets with no cost get 0, and the tables of team periods are made from the records of responsible team changes. The rest add tables, columns, indexes and functions, or change constraints.
+- **What is deleted** is [the user variable tables and column](#사용자-변수의-표와-열을-지우는-릴리스). **Existing rows are changed or filled** in these places: agent budgets with no cost get 0, and the tables of team periods are made from the records of responsible team changes. The first-day mark left on agents that already answer when called is cleared. The rest add tables, columns, indexes and functions, or change constraints.
 
 <a id="사용자-변수의-표와-열을-지우는-릴리스" />
 #### The release that drops the user variable tables and column
@@ -284,6 +284,16 @@ Every sign-in method that an earlier release connected to an existing account be
 - If they cannot, the person who runs the server names another admin the primary owner with [`admin set-primary-owner`](/run-server/self-hosting/recover#프라이머리-오너가-사라졌을-때).
 - After the upgrade, sign in with the original method, disconnect the other one, then connect it again to confirm it ([linking and unlinking accounts](/run-server/self-hosting/sso#8-계정-연결과-끊기)).
 - When a sign-in method is connected or disconnected, the band in the console shows those of the last 14 days. With the Werft app installed and a Slack account linked, a Slack DM is sent too, and right after the upgrade the person may get one for those of the last 7 days.
+
+<a id="모든-에이전트가-부르면-답하는-릴리스" />
+#### The release in which every agent answers when called
+
+On an installation with a response server, every agent answers when called after the upgrade, and the only choice is the "Suggest first" switch. An agent that was "Off" or "Listen quietly" is moved with suggesting first off, and the move is kept in the audit log. An installation with no response server is not moved.
+
+- For an agent that should not answer, turn off the switch on its channel row or turn the agent off.
+- To remove the response server, remove it first, then about 3 minutes 20 seconds later lower the agents through the API ([an install that removed its response server](/integrations/slack-use#no-response-server)).
+- After a rollback, the moved agents still answer when called. A new agent that was in its first day can suggest first at once, so if you do not want that, turn off its "Suggest first" before you roll back.
+- The server commands `budget-unknown` and `slack-app` are gone. Remove scripts that call them. A model call of unknown cost is settled at the held amount after a day, and a workspace admin makes an interrupted Slack app again in the console.
 
 <a id="거절하는-비밀-설정-파일-이름이-늘어나는-릴리스" />
 #### The release that refuses more secret env file names

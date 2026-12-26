@@ -227,7 +227,7 @@ For shared support-window and restore principles see [Upgrade compatibility in S
 
 ### The migrations of this release [#이-판의-migration]
 
-The migrate Job of the release after `v0.6.19` runs 36 migrations. They can take long on large tables, so before you upgrade, see the tables and what is deleted in [the section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#v0619-다음-판의-migration).
+The migrate Job of the release after `v0.6.19` runs 40 migrations. They can take long on large tables, so before you upgrade, see the tables and what is deleted in [the section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#v0619-다음-판의-migration).
 
 ### Release that drops the user variable tables and column [#사용자-변수의-표와-열을-지우는-릴리스]
 
@@ -262,6 +262,10 @@ From the release after `v0.6.19`, changing an agent's responsible team cuts the 
 ### Release that looks at whether a sign-in method is confirmed [#로그인-방법이-확인됐는지-보는-릴리스]
 
 From the release after `v0.6.19`, every sign-in method that an earlier release connected to an existing account becomes **not confirmed**. **Before you upgrade, the primary owner checks that they can sign in with their original method.** If they cannot, the person who runs the server names another admin with [`admin set-primary-owner`](/run-server/self-hosting/recover#프라이머리-오너가-사라졌을-때). For what changes and how to confirm a method again, see [the matching section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#로그인-방법이-확인됐는지-보는-릴리스).
+
+### Release in which every agent answers when called [#모든-에이전트가-부르면-답하는-릴리스]
+
+From the release after `v0.6.19`, every agent on an installation with a response server answers when called. For what is moved, rolling back and the server commands that are gone, see [the section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#모든-에이전트가-부르면-답하는-릴리스).
 
 ### Release that opens `git push` inside sessions [#세션-안의-git-push가-열리는-릴리스]
 
