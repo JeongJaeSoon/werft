@@ -487,7 +487,25 @@ function visibleTo(db: Database, workspaceId: string, userId: string) {
   );
 }
 
-export function createPostgresAgentStore(db: Database): AgentStore {
+/** What an agent would do later on its own, which other domains hold. */
+export type AgentLaterWork = {
+  /** Before the agent's sessions and its row. */
+  lock(
+    tx: Database,
+    agent: { workspaceId: string; agentId: string },
+  ): Promise<void>;
+  /** Under the agent's row; answers the routines it ended. */
+  end(
+    tx: Database,
+    agent: { workspaceId: string; agentId: string },
+  ): Promise<string[]>;
+};
+
+/** `later` is left out only where no agent is deleted. */
+export function createPostgresAgentStore(
+  db: Database,
+  later?: AgentLaterWork,
+): AgentStore {
   return {
     async list(workspaceId, query, reader) {
       const cursor = query.cursor ? decodeCreatedAtCursor(query.cursor) : null;
@@ -1058,6 +1076,9 @@ export function createPostgresAgentStore(db: Database): AgentStore {
     },
 
     archive(input) {
+      if (later === undefined) {
+        throw new Error("agent store: a deletion needs the later work it ends");
+      }
       return transactionWithBindingRetry(db, async (tx, attempt) => {
         // Membership, then the agent's keys, its sessions, then the agent: the
         // order a session start takes them in (requester-locks.ts). The issue
@@ -1099,6 +1120,7 @@ export function createPostgresAgentStore(db: Database): AgentStore {
           "agent.manage",
         );
         if ("outcome" in right) return right;
+        await later.lock(tx, input);
         const { agent, stopped, cancelledRequests } = await stopForDeletion(
           tx,
           input,
@@ -1114,6 +1136,10 @@ export function createPostgresAgentStore(db: Database): AgentStore {
             updatedAt: DB_NOW,
           })
           .where(eq(agents.id, agent.id));
+        const routineIds = await later.end(tx, {
+          workspaceId: input.workspaceId,
+          agentId: agent.id,
+        });
         // Before the identities, which would revoke their installs' bindings
         // without naming them for the receipt.
         const bindings = await tx
@@ -1169,6 +1195,7 @@ export function createPostgresAgentStore(db: Database): AgentStore {
             api_key_ids: keys.map((row) => row.id),
             stopped,
             cancelled_requests: cancelledRequests,
+            ...(routineIds.length === 0 ? {} : { routine_ids: routineIds }),
             ...(attachments.length === 0
               ? {}
               : { extension_attachment_ids: attachments.map((row) => row.id) }),

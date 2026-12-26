@@ -273,19 +273,21 @@ export async function dropFollowUpsOfSource(
 }
 
 /**
- * Drops an agent's open follow-ups, pending or held, once its Slack app is
- * closed: no channel is left to wake in, and their notes go now, not at
- * their time. Before the close takes any outbox or buffer row: the queue's
- * lock comes before those, as a channel's emergency stop takes them.
+ * Drops an agent's open follow-ups, pending or held, once it is deleted
+ * (`agent_stopped`) or its Slack app is closed, with no channel left to wake
+ * in (`channel_unreachable`): their notes go now, not at their time. Before
+ * the caller takes any outbox or buffer row: the queue's lock comes before
+ * those, as a channel's emergency stop takes them.
  */
 export async function dropFollowUpsOfAgent(
   tx: Database,
   agent: { workspaceId: string; agentId: string },
+  reason: Extract<FollowUpDropReason, "agent_stopped" | "channel_unreachable">,
 ): Promise<number> {
   const theirs = sql`f.workspace_id = ${agent.workspaceId}::uuid
       AND f.agent_id = ${agent.agentId}::uuid`;
   await forgetKeptNotes(tx, theirs);
-  return endOpen(tx, theirs, dropped("channel_unreachable"));
+  return endOpen(tx, theirs, dropped(reason));
 }
 
 /** What a follow-up rests on: all its arming turn read, and the post at `ts` it answered. */

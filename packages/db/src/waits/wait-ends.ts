@@ -105,8 +105,7 @@ export async function endWaitsOfSource(
       SELECT 1 FROM conversation_turns ct
       WHERE ct.id = w.armed_turn_id AND ct.sources IS NOT NULL
         AND ${conversationTurnHoldsPlace(mark)}))`;
-  await forgetKeptNotes(tx, resting);
-  await endOpenWaits(tx, resting, "place_gone", await dbNow(tx));
+  await endThoseGone(tx, resting);
 }
 
 /**
@@ -117,8 +116,20 @@ export async function endThreadWaitsOfAgent(
   tx: Database,
   agent: { workspaceId: string; agentId: string },
 ): Promise<void> {
-  const theirs = sql`w.workspace_id = ${agent.workspaceId}::uuid
-    AND w.agent_id = ${agent.agentId}::uuid AND w.topic_id IS NOT NULL`;
-  await forgetKeptNotes(tx, theirs);
-  await endOpenWaits(tx, theirs, "place_gone", await dbNow(tx));
+  await endThoseGone(tx, sql`${waitOfAgent(agent)} AND w.topic_id IS NOT NULL`);
+}
+
+/** Ends every wait of an agent being deleted, in its sessions and in threads. */
+export const endWaitsOfAgent = (
+  tx: Database,
+  agent: { workspaceId: string; agentId: string },
+): Promise<void> => endThoseGone(tx, waitOfAgent(agent));
+
+const waitOfAgent = (agent: { workspaceId: string; agentId: string }) =>
+  sql`w.workspace_id = ${agent.workspaceId}::uuid
+    AND w.agent_id = ${agent.agentId}::uuid`;
+
+async function endThoseGone(tx: Database, which: SQL): Promise<void> {
+  await forgetKeptNotes(tx, which);
+  await endOpenWaits(tx, which, "place_gone", await dbNow(tx));
 }

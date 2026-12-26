@@ -5,6 +5,10 @@ import { isUuid } from "../control-shared.ts";
 import type { Database } from "../queries.ts";
 import { routines } from "./schema.ts";
 
+export {
+  endRoutinesOfAgent,
+  lockRoutinesOfAgent,
+} from "./deleted-agent-routines.ts";
 export { recordChannelFindings } from "./look-around-channels.ts";
 export { noteUnreadTarget } from "./look-around-marks.ts";
 export {

@@ -275,7 +275,11 @@ function world(
       return { outcome: "created", routine: made, receiptId: audit.receiptId };
     },
     teamOf: async (id) =>
-      teams.get(id) ?? { changedAt: null, madeForEarlier: false },
+      teams.get(id) ?? {
+        changedAt: null,
+        madeForEarlier: false,
+        agentDeleted: false,
+      },
     moveAudited: async (_workspaceId, id, move, audit) => {
       if (move.to === "on" && move.teamChangedAt !== (stored.get(id) ?? null)) {
         return "team_changed";
@@ -1468,7 +1472,11 @@ describe("stopping, turning on again and deleting", () => {
       [made],
     );
     const changedAt = "2026-12-14 00:00:00.000001+00";
-    teams.set(made.id, { changedAt, madeForEarlier: true });
+    teams.set(made.id, {
+      changedAt,
+      madeForEarlier: true,
+      agentDeleted: false,
+    });
     stored.set(made.id, changedAt);
     const [shown] = (await service.list(person(MAKER), AGENT)).items;
     expect(shown?.allowed).toMatchObject({

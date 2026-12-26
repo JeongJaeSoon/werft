@@ -303,11 +303,13 @@ async function recordResult(
       RETURNING *`),
   );
   if (counted === undefined) throw new Error("routine store: held row lost");
-  // One with a time was edited to it since the run opened.
+  // One with a time was edited to it since the run opened; one already ended
+  // was, with its agent, while the run was open.
   if (
     counted.schedule.kind === "once" &&
     counted.next_run_at === null &&
-    counted.state !== "deleted"
+    counted.state !== "deleted" &&
+    counted.state !== "ended"
   ) {
     return {
       routine: await moveRoutine(

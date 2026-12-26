@@ -233,6 +233,8 @@ export type RoutineTeam = {
   changedAt: string | null;
   /** It was made before that change: whoever made it may stop it, not start. */
   madeForEarlier: boolean;
+  /** Its agent was deleted, so it runs no more. */
+  agentDeleted: boolean;
 };
 
 export type ClaimedRoutine = {

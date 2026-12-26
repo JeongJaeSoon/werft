@@ -24,6 +24,7 @@ import type {
 import {
   normalizeSessionTitle,
   storedAgentGitHubSettingsSchema,
+  TURN_AGENT_DELETED_REASON,
 } from "@werft-ai/contracts";
 import {
   type AuthorizationPolicy,
@@ -581,6 +582,30 @@ export function createRoutineService(deps: {
     return routine;
   };
 
+  /**
+   * Tells whoever could turn the routine on that its agent is deleted; the
+   * judgement after this one finds no agent for anyone else.
+   */
+  const refuseOfDeletedAgent = async (
+    caller: Caller,
+    routine: RoutineRecord,
+  ) => {
+    if (
+      (await store.teamOf(routine.id)).agentDeleted &&
+      (await wouldAllow(authorization, caller, "routine.resume", {
+        kind: "agent",
+        id: routine.agentId,
+      }))
+    ) {
+      throw new SessionServiceError(
+        "FORBIDDEN",
+        "The agent of this routine was deleted; the routine runs no more",
+        undefined,
+        { reason_code: TURN_AGENT_DELETED_REASON },
+      );
+    }
+  };
+
   const madeBy = (caller: Caller, routine: RoutineRecord) => {
     const person = personOf(caller);
     return person !== null && person === routine.createdByUserId;
@@ -678,6 +703,7 @@ export function createRoutineService(deps: {
   /** The routine, for whoever may edit it and run it now. */
   const editable = async (caller: Caller, routineId: string) => {
     const routine = await liveRoutine(caller, routineId);
+    await refuseOfDeletedAgent(caller, routine);
     await requirePermitted(authorization, caller, "agent.read", {
       kind: "agent",
       id: routine.agentId,
@@ -983,6 +1009,7 @@ export function createRoutineService(deps: {
       routineId: string,
     ): Promise<RoutineReceiptResponse> {
       const routine = await liveRoutine(caller, routineId);
+      await refuseOfDeletedAgent(caller, routine);
       const judged = await requireToResume(caller, routine);
       const next = nextRunAt(routine.schedule, routine.timeZone, now());
       if (next === null) {
@@ -1003,6 +1030,7 @@ export function createRoutineService(deps: {
       { channel_ids: asked }: SetRoutineChannelsRequest,
     ): Promise<SetRoutineChannelsResponse> {
       const routine = await liveRoutine(caller, routineId);
+      await refuseOfDeletedAgent(caller, routine);
       await unlessUnseen(authorization, caller, routine.agentId, async () => {
         await requirePermitted(authorization, caller, "routine.manage", {
           kind: "agent",

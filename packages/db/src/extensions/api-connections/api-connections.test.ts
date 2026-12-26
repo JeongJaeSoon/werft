@@ -21,7 +21,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import { createDatabaseAgentAuthority } from "../../access-control/agent-authority.ts";
 import { createDatabaseIdentityReader } from "../../access-control/identity-reader.ts";
 import { createPostgresTeamStore } from "../../access-control/member-teams.ts";
-import { createPostgresAgentStore } from "../../agents/agents.ts";
+import { createPostgresAgentStore } from "../../index.ts";
 import type { Database } from "../../queries.ts";
 import * as schema from "../../schema.ts";
 import {

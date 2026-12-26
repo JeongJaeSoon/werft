@@ -1172,12 +1172,9 @@ describe("waking a due follow-up", () => {
       ),
     );
     if (neighbours.outcome !== "armed") throw new Error(neighbours.outcome);
-    expect(
-      await dropFollowUpsOfAgent(db, {
-        workspaceId: world.workspaceId,
-        agentId: world.agentId,
-      }),
-    ).toBe(1);
+    expect(await dropFollowUpsOfAgent(db, world, "channel_unreachable")).toBe(
+      1,
+    );
     expect(await rowOf(mine.id)).toEqual(droppedRow("channel_unreachable"));
     expect((await rowOf(theirs.followUp.id))?.state).toBe("pending");
     expect((await rowOf(neighbours.followUp.id))?.state).toBe("pending");

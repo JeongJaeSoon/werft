@@ -1,5 +1,6 @@
 import {
   type Database,
+  endLaterWorkOfDeletedAgents,
   fillCacheHourWrites,
   moveSummaryLinks,
 } from "@werft-ai/db";
@@ -15,9 +16,11 @@ export function runStartPasses(
   passes: {
     moveSummaryLinks: (db: Database) => Promise<number>;
     fillCacheHourWrites: (db: Database) => Promise<number>;
-  } = { moveSummaryLinks, fillCacheHourWrites },
+    endLaterWorkOfDeletedAgents: (db: Database) => Promise<number>;
+  } = { moveSummaryLinks, fillCacheHourWrites, endLaterWorkOfDeletedAgents },
 ): void {
-  const { moveSummaryLinks, fillCacheHourWrites } = passes;
+  const { moveSummaryLinks, fillCacheHourWrites, endLaterWorkOfDeletedAgents } =
+    passes;
   // Links from before the posting columns: each start moves the `summary` ones
   // left, so a failed start tries again on the next.
   moveSummaryLinks(db).then(
@@ -43,6 +46,22 @@ export function runStartPasses(
     (error: unknown) => {
       logger.warn(
         "1-hour cache writes could not be filled; the next start tries again",
+        { error_name: error instanceof Error ? error.name : typeof error },
+      );
+    },
+  );
+  // Agents a release deleted without ending what they would do later.
+  endLaterWorkOfDeletedAgents(db).then(
+    (agents) => {
+      if (agents > 0) {
+        logger.info("Routines and reminders of deleted agents ended", {
+          agents,
+        });
+      }
+    },
+    (error: unknown) => {
+      logger.warn(
+        "Routines and reminders of deleted agents could not be ended; the next start tries again",
         { error_name: error instanceof Error ? error.name : typeof error },
       );
     },

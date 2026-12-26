@@ -17,6 +17,7 @@ import {
   readAgentBudget,
 } from "./agents/agent-budget.ts";
 import { sessionAgentStopOf } from "./agents/agent-emergency-stop.ts";
+import { createPostgresAgentStore as createAgentStoreWith } from "./agents/agents.ts";
 import { conversationTurnEnded } from "./conversations/conversation-turns.ts";
 import {
   dropFollowUpsOfRestart,
@@ -118,6 +119,7 @@ import {
   sessionPlaceChannelsOf,
 } from "./sessions/workspace-mcp-egress.ts";
 import { enqueueAddressRequestsCancelledDms } from "./surface/address-requests-cancelled-notices.ts";
+import { agentLaterWork } from "./surface/agent-later-work.ts";
 import {
   enqueueApprovalWaitDm,
   enqueueApprovalWaitLine,
@@ -734,6 +736,10 @@ const workerSources = {
     ),
 };
 
+/** The agents, a deletion ending what each would do later on its own. */
+export const createPostgresAgentStore = (db: Database) =>
+  createAgentStoreWith(db, agentLaterWork);
+
 /**
  * The change of an agent's managing team, with what each domain cuts and
  * stops for it.
@@ -1057,6 +1063,7 @@ export {
 export { sealWorkspaceStamp } from "./sessions/workspace-stamp.ts";
 export { createPostgresSettingsTransferStore } from "./settings/settings-transfer-store.ts";
 export { notDeleted } from "./soft-delete.ts";
+export { endLaterWorkOfDeletedAgents } from "./surface/agent-later-work.ts";
 export * from "./surface/agent-proactive.ts";
 export * from "./surface/asked-turns.ts";
 export * from "./surface/bot-talk-facts.ts";

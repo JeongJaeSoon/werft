@@ -127,7 +127,7 @@ export async function closeSlackApp(
   // before any outbox or buffer row below.
   if (app.agentId !== null) {
     const agent = { workspaceId: app.workspaceId, agentId: app.agentId };
-    await dropFollowUpsOfAgent(tx, agent);
+    await dropFollowUpsOfAgent(tx, agent, "channel_unreachable");
     await endThreadWaitsOfAgent(tx, agent);
   }
   // A row already sending is left: Slack may hold it. A claimed row is
