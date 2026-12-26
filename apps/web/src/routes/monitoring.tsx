@@ -305,9 +305,7 @@ function ConnectionCard({
           <Text variant="sub">{t("monitoring.carried")}</Text>
         ) : null}
         {same && failing[0] ? (
-          <Text className="text-destructive">
-            {failureText(failing[0].failure)}
-          </Text>
+          <FieldError>{failureText(failing[0].failure)}</FieldError>
         ) : failing.length > 0 ? (
           <ul className="m-0 grid list-none gap-x-3 gap-y-1.5 p-0 sm:grid-cols-[auto_minmax(0,1fr)]">
             {failing.map(({ signal, failure, last_sent_at }) => (
@@ -317,12 +315,12 @@ function ConnectionCard({
               >
                 <Text weight="medium">{t(`monitoring.signal.${signal}`)}</Text>
                 <div>
-                  <Text className="text-destructive">
+                  <FieldError>
                     {failureText(
                       failure,
                       state === "partly_failing" ? signal : undefined,
                     )}
-                  </Text>
+                  </FieldError>
                   {last_sent_at ? (
                     <Text variant="sub">{at(last_sent_at)}</Text>
                   ) : null}
@@ -662,16 +660,13 @@ function ConnectionForm({
                     </StatusText>
                   ) : null}
                   {result?.failure ? (
-                    <Text
-                      variant="sub"
+                    <FieldError
                       className={
-                        signals.length > 1
-                          ? "basis-full text-destructive sm:pl-6"
-                          : "basis-full text-destructive"
+                        signals.length > 1 ? "basis-full sm:pl-6" : "basis-full"
                       }
                     >
                       {failureText(result.failure, partly ? signal : undefined)}
-                    </Text>
+                    </FieldError>
                   ) : null}
                 </RowListItem>
               );
@@ -700,12 +695,12 @@ function ConnectionForm({
             )}
           </Text>
         ) : null}
-        {connect.error ? (
-          <Text className="text-destructive">
-            {refusalText(t, connect.error, PERMISSION, role)}
-          </Text>
-        ) : null}
       </div>
+      {connect.error ? (
+        <FieldError>
+          {refusalText(t, connect.error, PERMISSION, role)}
+        </FieldError>
+      ) : null}
       <FormActions>
         <Button
           type="button"

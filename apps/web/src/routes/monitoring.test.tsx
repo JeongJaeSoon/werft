@@ -446,9 +446,11 @@ describe("the form", () => {
     expect(await screen.findByText("실패")).toBeDefined();
     expect(screen.getAllByText("성공")).toHaveLength(2);
     expect(screen.getByText(/트레이스 권한을 확인하세요$/)).toBeDefined();
-    expect(screen.getByRole("alert").textContent).toBe(
-      "연결되지 않았습니다. 실패한 항목을 고치거나 체크를 빼고 다시 시도하세요.",
-    );
+    expect(
+      screen.getByText(
+        "연결되지 않았습니다. 실패한 항목을 고치거나 체크를 빼고 다시 시도하세요.",
+      ),
+    ).toBeDefined();
     expect((screen.getByLabelText(KEY) as HTMLInputElement).value).toBe(key);
 
     await user.click(screen.getByRole("checkbox", { name: "트레이스" }));
@@ -474,11 +476,11 @@ describe("the form", () => {
     );
     expect(screen.getByText(ko["monitoring.keepsSending"])).toBeDefined();
     await press("테스트 후 저장");
-    await waitFor(() =>
-      expect(screen.getByRole("alert").textContent).toContain(
-        "저장되지 않았습니다. 지금 설정으로 계속 전송됩니다.",
+    expect(
+      await screen.findByText(
+        /^저장되지 않았습니다\. 지금 설정으로 계속 전송됩니다\./,
       ),
-    );
+    ).toBeDefined();
   });
 
   test("a server that cannot answer leaves the form as it is", async () => {
@@ -486,9 +488,7 @@ describe("the form", () => {
       [`PUT ${API}`]: () => apiError(503, "BACKEND_UNAVAILABLE", "down", true),
     });
     await press("테스트 후 저장");
-    await waitFor(() =>
-      expect(screen.getByRole("alert").textContent).not.toBe(""),
-    );
+    expect(await screen.findByText(/서버가 응답하지 않습니다/)).toBeDefined();
     expect(button("테스트 후 저장")).toBeDefined();
   });
 
