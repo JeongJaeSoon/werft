@@ -53,7 +53,7 @@ Werft를 올린 뒤 새 기능에 Slack 권한이 더 필요하면, 에이전트
 
 구성원이 자신의 Slack 계정을 Werft 웹 계정에 연결해야 작업 요청·승인·DM을 사용할 수 있다. Sign in with Slack(OpenID Connect)을 쓰며 `CONSOLE_ORIGIN`, 워크스페이스 App Configuration Token, 확인된 Slack 설치가 필요하다.
 
-1. 구성원이 **내 계정 > 연동 계정**에서 Slack **연결**을 누른다(`POST /v1/linked-accounts/slack/start`, 웹 로그인 쿠키 전용).
+1. 구성원이 **내 계정 > 내 계정 연결**에서 Slack **연결**을 누른다(`POST /v1/linked-accounts/slack/start`, 웹 로그인 쿠키 전용).
 2. 10분 안에 같은 브라우저에서 Slack 동의를 마친다.
 3. 연결이 끝나면 `GET /v1/linked-accounts`에 Slack 표시 이름(`external_user_name`)과 워크스페이스 이름(`external_tenant_name`)이 기록된다. Werft는 Slack 토큰을 보관하지 않는다.
 

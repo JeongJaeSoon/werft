@@ -281,6 +281,8 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   retired_catalog_mcp: "name url credential_ref",
   secret_values: "owner_ref purpose nonce ciphertext last4",
   setup_links: "token_hash email",
+  // Asked of the agent's introduction alone, which a person typed.
+  slack_app_questions: "tried_of made_of questions sent",
   slack_apps:
     "app_id client_id redirect_url created_by_token_user signing_secret_ref client_secret_ref bot_token_ref events_error events_url manifest_sync_error bot_scopes notice_hold notice_hold_channel_id notice_outbox_key",
   slack_channel_kind_checks: "channel_id",
