@@ -1,9 +1,12 @@
 import { afterAll, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import {
   CONVERSATION_RUNTIME_ENROLL_SOCKET,
   type ConversationRuntimeTokens,
+  connectMonitoringResponseSchema,
+  monitoringResponseSchema,
+  testMonitoringResponseSchema,
 } from "@werft-ai/contracts";
 import { conversationTurnTraceId, turnTraceId } from "@werft-ai/observability";
 import { docker, serviceContainer } from "../conformance/docker.ts";
@@ -16,14 +19,17 @@ import {
   e2eStack,
   poll,
   scripted,
+  write,
 } from "../e2e/client.ts";
 
 /**
- * Trace ingest on the stack tests/e2e/run.sh --otel-ingest started, read at
- * the collector the api exports to ($OTEL_INGEST_OUT/spans.jsonl): a session
- * worker's spans arrive through the ingest listener, and the conversation
- * runtime's lane takes a span only under the turn's own lease and a live
- * runtime token. A refused request leaves no span at the collector.
+ * What the api sends a monitoring tool, on the stack tests/e2e/run.sh
+ * --otel-ingest started, read at the collector it names in the environment
+ * ($OTEL_INGEST_OUT/*.jsonl): a session worker's spans arrive through the
+ * ingest listener, and the conversation runtime's lane takes a span only
+ * under the turn's own lease and a live runtime token. A refused request
+ * leaves no span at the collector. That collector is the connection the
+ * console starts with; no session waits for it, or has its words sent to it.
  */
 const env = await e2eStack();
 const api = new Api(env);
@@ -259,6 +265,27 @@ async function web(method: string, path: string, body?: unknown) {
   return text === "" ? null : JSON.parse(text);
 }
 
+const SIGNALS = ["logs", "metrics", "traces"] as const;
+const COLLECTOR = {
+  destination: "custom",
+  endpoint: "http://otel-collector:4318",
+};
+const EVERYTHING = { target: COLLECTOR, signals: [...SIGNALS] };
+
+/** All the collector has written of one signal, as text. */
+function received(signal: (typeof SIGNALS)[number]): string {
+  const file = signal === "traces" ? "spans" : signal;
+  try {
+    return readFileSync(join(dirname(spansFile), `${file}.jsonl`), "utf8");
+  } catch {
+    return "";
+  }
+}
+
+const monitoring = async (method: "GET" | "DELETE") =>
+  monitoringResponseSchema.parse(await web(method, "/v1/monitoring"))
+    .connection;
+
 let lease: Lease | undefined;
 let runtime: Runtime | undefined;
 
@@ -285,6 +312,85 @@ test(
         ) ?? null,
     );
     expect(span.resource["werft.execution_id"]).toBeTruthy();
+  },
+  TIMEOUT,
+);
+
+test(
+  "[보안] the environment's collector is sent traces alone until the console adds the rest, and no word of a session is in any of it",
+  async () => {
+    const carried = await monitoring("GET");
+    expect(carried).toMatchObject({
+      target: COLLECTOR,
+      from_environment: true,
+      state: "connected",
+    });
+    expect(carried?.signals.map((one) => one.signal)).toEqual(["traces"]);
+    expect([received("logs"), received("metrics")]).toEqual(["", ""]);
+
+    const answer = connectMonitoringResponseSchema.parse(
+      await web("PUT", "/v1/monitoring", EVERYTHING),
+    );
+    expect(answer).toMatchObject({
+      outcome: "connected",
+      connection: { from_environment: false, state: "connected" },
+    });
+
+    // One mark for each place a person's or the model's words are in.
+    const marks = Object.fromEntries(
+      ["prompt", "command", "output", "path", "file", "answer"].map((place) => [
+        place,
+        `mark${place}${hex(6)}`,
+      ]),
+    ) as Record<string, string>;
+    const reversed = [...(marks.output ?? "")].reverse().join("");
+    const created = await api.createSession(
+      `${scripted(
+        `otel-ingest-${marks.prompt}`,
+        [
+          bash(`echo ${marks.command}; echo ${reversed} | rev`),
+          bash(`cat /nowhere/${marks.path}`),
+          write(`/workspace/${marks.path}.txt`, `${marks.file}\n`),
+        ],
+        `done ${marks.answer}`,
+      )}`,
+    );
+    expect(created.status).toBe(201);
+    const sessionId = created.body.session_id;
+    expect((await api.settleAllowing(sessionId, "1")).status).toBe("completed");
+
+    await poll("logs of the session at the collector", 60_000, async () =>
+      received("logs").includes(sessionId) ? true : null,
+    );
+    for (const service of ["werft-api", "werft-worker", "werft-scheduler"]) {
+      await poll(`a line of ${service} at the collector`, 60_000, async () =>
+        received("logs").includes(`"${service}"`) ? true : null,
+      );
+    }
+    await poll("the worker's spans at the collector", 60_000, async () =>
+      exported().some(
+        (one) =>
+          one.traceId === turnTraceId(sessionId, 1) &&
+          one.resource["werft.execution_id"] !== undefined,
+      )
+        ? true
+        : null,
+    );
+    // Two turns of the metrics after the session ended.
+    const before = received("metrics").split("\n").length;
+    await poll("metrics at the collector", 200_000, async () => {
+      const text = received("metrics");
+      return text.includes('"werft.turns"') &&
+        text.split("\n").length >= before + 2
+        ? true
+        : null;
+    });
+    const all = SIGNALS.map(received).join("\n");
+    expect(
+      Object.entries(marks)
+        .filter(([, mark]) => all.includes(mark))
+        .map(([place]) => place),
+    ).toEqual([]);
   },
   TIMEOUT,
 );
@@ -419,6 +525,68 @@ test(
     // out within a second, so 15 s is ample.
     await Bun.sleep(15_000);
     expect(exported().filter((one) => one.spanId === revoked)).toEqual([]);
+  },
+  TIMEOUT,
+);
+
+test(
+  "a collector that is gone holds up no session, is said to fail and is sent to again once back; disconnected, it is sent nothing",
+  async () => {
+    const turn = async (id: string) => {
+      const created = await api.createSession(
+        scripted(`otel-ingest-${id}`, [bash("echo on")], "on"),
+      );
+      expect(created.status).toBe(201);
+      const sessionId = created.body.session_id;
+      expect((await api.settleAllowing(sessionId, "1")).status).toBe(
+        "completed",
+      );
+      return sessionId;
+    };
+    const collector = await serviceContainer("otel-collector");
+    await docker(["stop", collector]);
+    await turn("away");
+    const failing = await poll(
+      "the card to say it fails",
+      120_000,
+      async () => {
+        const connection = await monitoring("GET");
+        return connection?.state === "failing" ? connection : null;
+      },
+    );
+    for (const one of failing.signals) {
+      expect(["unreachable", "timed_out"]).toContain(one.failure?.reason ?? "");
+      expect(one.last_sent_at).not.toBeNull();
+    }
+    // A change that does not go through leaves the connection as it is.
+    expect(
+      connectMonitoringResponseSchema.parse(
+        await web("PUT", "/v1/monitoring", {
+          ...EVERYTHING,
+          signals: ["traces"],
+        }),
+      ).outcome,
+    ).toBe("failed");
+    expect((await monitoring("GET"))?.signals).toHaveLength(3);
+
+    await docker(["start", collector]);
+    await poll("a test to go through", 60_000, async () => {
+      const { results } = testMonitoringResponseSchema.parse(
+        await web("POST", "/v1/monitoring/test"),
+      );
+      return results.every((one) => one.failure === null) ? true : null;
+    });
+    const back = await turn("back");
+    await poll("the logs to go on", 120_000, async () =>
+      received("logs").includes(back) ? true : null,
+    );
+    expect((await monitoring("GET"))?.state).toBe("connected");
+
+    expect(await monitoring("DELETE")).toBeNull();
+    const after = await turn("disconnected");
+    // The lines of the session before were out within seconds.
+    await Bun.sleep(15_000);
+    expect(SIGNALS.map(received).join("\n")).not.toContain(after);
   },
   TIMEOUT,
 );

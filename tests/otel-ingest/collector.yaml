@@ -1,4 +1,5 @@
-# What the api exports, written as OTLP/JSON lines for the scene to read.
+# What the api sends, written as OTLP/JSON lines for the scene to read. Each
+# file is added to: the scene stops the collector and starts it again.
 receivers:
   otlp:
     protocols:
@@ -10,8 +11,17 @@ processors:
     timeout: 200ms
 
 exporters:
-  file:
+  file/traces:
     path: /otel/spans.jsonl
+    append: true
+    flush_interval: 200ms
+  file/logs:
+    path: /otel/logs.jsonl
+    append: true
+    flush_interval: 200ms
+  file/metrics:
+    path: /otel/metrics.jsonl
+    append: true
     flush_interval: 200ms
 
 service:
@@ -19,4 +29,12 @@ service:
     traces:
       receivers: [otlp]
       processors: [batch]
-      exporters: [file]
+      exporters: [file/traces]
+    logs:
+      receivers: [otlp]
+      processors: [batch]
+      exporters: [file/logs]
+    metrics:
+      receivers: [otlp]
+      processors: [batch]
+      exporters: [file/metrics]
