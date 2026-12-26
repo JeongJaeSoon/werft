@@ -92,7 +92,11 @@ export async function hastenLinesOfSession(
   );
 }
 
-/** Who reads the channel, or with none each of them, may have changed. */
+/**
+ * Who reads the channel, or with none each of them, may have changed. What
+ * stands in a code channel or in the channel its work came from is judged by
+ * who is in the other one too.
+ */
 export async function hastenLinesIn(
   db: Database,
   installationId: string,
@@ -106,7 +110,14 @@ export async function hastenLinesIn(
         eq(handoffLines.installationId, installationId),
         channelId === undefined
           ? undefined
-          : eq(handoffLines.channelId, channelId),
+          : or(
+              eq(handoffLines.channelId, channelId),
+              sql`EXISTS (SELECT 1 FROM code_channels cc
+                WHERE cc.session_id = ${handoffLines.giverSessionId}
+                  AND cc.link_id IS NOT NULL
+                  AND cc.installation_id = ${handoffLines.installationId}
+                  AND ${channelId} IN (cc.channel_id, cc.origin_channel_id))`,
+            ),
         sql`cardinality(${handoffLines.shown}) > 0`,
       ),
     );

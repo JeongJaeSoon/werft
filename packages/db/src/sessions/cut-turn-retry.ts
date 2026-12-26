@@ -172,6 +172,7 @@ export async function retryCutTurn(
       textAuthors: textAuthorsAgain(cut),
       prependedTurn: cut.sequence,
       prependSkipReason: "retry",
+      askedSequence: cut.askedSequence ?? cut.sequence,
       sentByPerson: cut.sentByPerson,
       fromPersonMessage: cut.fromPersonMessage,
       ...(await carriedTurnQueue(tx, session.id, cut)),

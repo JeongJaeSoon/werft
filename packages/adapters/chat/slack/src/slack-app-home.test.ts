@@ -6,7 +6,6 @@ import type {
   SurfaceBindingRecord,
   SurfaceInboundClaim,
 } from "@werft-ai/platform";
-import { askForHeldSlackFeatures } from "@werft-ai/testkit/slack-features";
 import { createSlackAppHomeHandler } from "./slack-app-home.ts";
 import {
   type HomeAccounts,
@@ -14,8 +13,6 @@ import {
   type HomeWork,
   slackAppHomeView,
 } from "./slack-home-view.ts";
-
-askForHeldSlackFeatures("quick_asks");
 
 const WORKSPACE = randomUUID();
 const AGENT = randomUUID();
@@ -139,6 +136,7 @@ function harness(
         binding({ channelId: null, channelKind: "dm" }),
         binding({ channelId: "C0ELSE", installationId: OTHER_INSTALLATION }),
         binding({ channelId: "C0OPEN" }),
+        binding({ channelId: "C0CODE" }),
       ],
     },
     links: { resolveLinkedSubject: async () => options.link ?? linked },
@@ -170,6 +168,12 @@ function harness(
         read.push([person, at]);
         return ACCOUNTS;
       },
+      codeChannels: async (workspaceId, channelIds) =>
+        new Set(
+          workspaceId === WORKSPACE
+            ? channelIds.filter((id) => id === "C0CODE")
+            : [],
+        ),
     },
     settingsUrl: () => SETTINGS,
     connectUrl: CONNECT,
@@ -216,7 +220,7 @@ describe("opening the Home tab", () => {
     ["unconfirmed", { user: { is_restricted: true } }],
     ["unconfirmed", { link: { ...linked, status: "disabled" } }],
   ] as ["unlinked" | "stale" | "unconfirmed", Parameters<typeof harness>[0]][])(
-    "draws what one %s may see, in their language, naming only the ready public channels of this install",
+    "draws what one %s may see, in their language, naming only the ready public channels of this install and no code channel",
     async (kind, options) => {
       const h = harness(options);
       await h.handle(claimOf(OPENED));

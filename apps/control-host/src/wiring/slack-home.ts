@@ -1,7 +1,9 @@
 import {
+  isChannelThread,
   type ListSessionsResponse,
   listSessionsQuerySchema,
   type RoutineSchedule,
+  slackMessageUrl,
 } from "@werft-ai/contracts";
 import {
   createPostgresGitHubOAuthStore,
@@ -176,7 +178,11 @@ export function slackHome(
             session.status === "queued"
               ? null
               : (open.get(session.id)?.since ?? new Date(session.created_at)),
-          permalink: session.slack_permalink,
+          // Moved to a code channel, it goes on there, not where it began.
+          permalink:
+            link !== undefined && isChannelThread(link.threadId)
+              ? slackMessageUrl(link.channelId, link.threadId)
+              : session.slack_permalink,
           webUrl: webUrl(session.id),
           stopLinkId: await stopLinkOf(session.id, link),
         };
@@ -300,6 +306,8 @@ export function slackHome(
         githubLinkable: github !== null,
       };
     },
+
+    codeChannels: places.codeChannelsOf,
 
     async cardOf(agentId, { s: sessionId, r: requestId }) {
       const [card] = await places.cardsOf(agentId, [{ sessionId, requestId }]);

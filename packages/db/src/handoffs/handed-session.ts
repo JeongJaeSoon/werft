@@ -82,6 +82,7 @@ export const handedSessions: HandedSessionParticipation = {
       requesterAuth: askerOf(handoff).auth,
       viaAgentIds: [handoff.giverAgentId],
       textAuthors: textAuthorsOf(answer.textAuthors),
+      toldFor: null,
       async taken() {
         await moveHandoff(tx, handoff, { state: "working" });
         await markTaken(tx, answer);
@@ -101,6 +102,8 @@ export const handedSessions: HandedSessionParticipation = {
     return (
       words && {
         ...words,
+        // One message tells of what one turn handed on.
+        toldFor: back[0]?.handoff.giverTurnSequence ?? null,
         async taken() {
           for (const one of back) await markTold(tx, one);
         },

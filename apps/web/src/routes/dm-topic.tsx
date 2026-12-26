@@ -41,6 +41,7 @@ import { scopedKey } from "../api/queries.ts";
 import { useHasPermission, useMe } from "../auth/guard.tsx";
 import { AgentBudgetLink } from "../components/budget-zero.tsx";
 import { channelText } from "../components/channel-text.ts";
+import { useFoundChannels } from "../components/found-channels.ts";
 import { LoadFailure } from "../components/load-failure.tsx";
 import {
   HiddenTopicText,
@@ -491,25 +492,14 @@ function Messages({
   );
 }
 
-// As many as the line Slack shows names; a test keeps it the contract's value.
-export const CHANNELS_NAMED = 3;
-
 /**
  * The other channels the answer was made from, as the server kept them:
  * Slack shows the same line under the same answer.
  */
 function ChannelsReadLine({ read }: { readonly read: AnswerChannelsRead }) {
-  const { t, locale } = useI18n();
-  const comma = locale === "ja" ? "、" : ", ";
-  const list = (shown: readonly string[]) => {
-    const channels = shown.slice(0, CHANNELS_NAMED).join(comma);
-    const count = shown.length - CHANNELS_NAMED;
-    return count > 0
-      ? t("dm.answer.channelsMore", { channels, count })
-      : channels;
-  };
-  const name = (channel: AnswerChannelsRead["search"][number]) =>
-    channelText(t, channel);
+  const { t } = useI18n();
+  const { list, found: foundIn } = useFoundChannels();
+  const found = foundIn(read);
   return (
     <Text variant="meta" className="px-1 wrap-anywhere">
       {[
@@ -521,18 +511,16 @@ function ChannelsReadLine({ read }: { readonly read: AnswerChannelsRead }) {
                   channel.days === 1
                     ? "dm.answer.readDays.one"
                     : "dm.answer.readDays",
-                  { channel: name(channel), days: channel.days },
+                  { channel: channelText(t, channel), days: channel.days },
                 ),
               ),
             ),
           }),
-        read.found_at !== undefined &&
-          t("dm.answer.found", {
-            channels: list(read.search.map(name)),
-            day: formatTableDateTime(read.found_at, locale, {
-              dateAlone: true,
-            }),
-          }),
+        found &&
+          t(
+            read.in_conversation ? "dm.answer.foundEarlier" : "dm.answer.found",
+            found,
+          ),
       ]
         .filter(Boolean)
         .join(" · ")}
