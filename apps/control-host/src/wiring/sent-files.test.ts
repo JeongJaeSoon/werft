@@ -27,6 +27,7 @@ import {
   createPostgresSessionCleanup,
   createPostgresSlackAppStore,
   createPostgresSlackOutboxStore,
+  createPostgresSurfaceBindingStore,
   createPostgresWorkspaceEmergencyStopStore,
   withUnsentFiles,
 } from "@werft-ai/db";
@@ -260,7 +261,9 @@ beforeEach(async () => {
       emergency_stopped_by = NULL, emergency_stop_reason = NULL;
     UPDATE workspaces SET settings = settings - 'kill_switch';
     UPDATE surface_bindings
-      SET external_shared = false, external_shared_at = now()`);
+      SET external_shared = false, external_shared_at = now(), mode = 'on',
+        emergency_stopped_at = NULL, emergency_stopped_by = NULL,
+        emergency_stop_reason = NULL, emergency_stop_prior_mode = NULL`);
 });
 
 type Work = {
@@ -1001,6 +1004,23 @@ describe("[보안] a stopped or hidden session's files stay out", () => {
       stop: () => workspaceStop().stop(workspace),
       reenable: () => workspaceStop().reenable(workspace),
     },
+    channel: {
+      stop: async () =>
+        createPostgresSurfaceBindingStore(db).emergencyStop(await channel()),
+      reenable: async () => {
+        const { outcome } = await createPostgresSurfaceBindingStore(
+          db,
+        ).endEmergencyStop(await channel());
+        return { outcome: outcome === "ended" ? "reenabled" : outcome };
+      },
+    },
+  };
+  const channel = async () => {
+    const { rows } = await client.query<{ id: string }>(
+      "SELECT id FROM surface_bindings WHERE external_surface_id = $1",
+      [HERE],
+    );
+    return { ...agent, bindingId: rows[0]?.id ?? "" };
   };
   const FOUND: Found = { "out/a.csv": "clear", "out/plan.csv": "secret" };
 
@@ -1072,6 +1092,8 @@ describe("[보안] a stopped or hidden session's files stay out", () => {
         await nothingOfFiles(at, "stopped");
       });
 
+      // A channel's is its binding's, which every post is judged by.
+      if (whose === "channel") continue;
       test(`an emergency stop of the ${whose} ${when}, by its state alone`, async () => {
         const at = await work();
         await answered(at, FOUND);

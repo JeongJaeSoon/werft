@@ -357,7 +357,7 @@ export async function cancelAgentPosts(
   await giveUpAnswers(tx, sql`j.agent_id = ${agentId}::uuid`);
   await giveUpTurns(tx, sql`t.agent_id = ${agentId}::uuid`, "agent");
   await withdrawStoppedLookArounds(tx, sql`p.agent_id = ${agentId}::uuid`);
-  return cancelPostsOf(tx, sql`agent_id = ${agentId}::uuid`);
+  return stopPostsOf(tx, sql`agent_id = ${agentId}::uuid`);
 }
 
 /** The same for every post of the workspace, whatever its agent. */
@@ -376,18 +376,25 @@ export async function cancelWorkspacePosts(
     tx,
     sql`p.workspace_id = ${workspaceId}::uuid`,
   );
-  return cancelPostsOf(tx, sql`workspace_id = ${workspaceId}::uuid`);
+  return stopPostsOf(tx, sql`workspace_id = ${workspaceId}::uuid`);
+}
+
+/**
+ * Cancels the posts of `covered`, columns a session's link has too. The files
+ * that go under an answer later have no post yet, and are stopped before.
+ */
+async function stopPostsOf(tx: Database, covered: SQL): Promise<number> {
+  await stopSentFiles(tx, covered);
+  return cancelPostsOf(tx, covered);
 }
 
 /**
  * Cancels every post of `covered` not sent yet, and marks each send under
  * way. A line that says a stop stopped something is neither: an earlier
  * stop's still goes out when another follows it. In one statement: a row that
- * goes from one to the other meanwhile is found as either. The files that go
- * under an answer later have no post yet, and are stopped before the posts.
+ * goes from one to the other meanwhile is found as either.
  */
 async function cancelPostsOf(tx: Database, covered: SQL): Promise<number> {
-  await stopSentFiles(tx, covered);
   const cancelled = rowsOf<{ input_id: string | null; status: string }>(
     await tx.execute(sql`
       UPDATE slack_outbox
@@ -470,7 +477,7 @@ export async function cancelChannelPosts(
   // The agent's through any of its installs in the channel's Slack team
   // (one whose binding is gone too, as a refused channel's notice is), and
   // never another agent's an install went on to.
-  return cancelPostsOf(
+  return stopPostsOf(
     tx,
     sql`agent_id = ${place.agentId}::uuid
         AND installation_id IN (${installsOf(place.installationIds)})
