@@ -152,6 +152,13 @@ describe("npm-audit", () => {
     const before = applyExceptions(list, exceptions, "2026-10-01");
     expect(blocking(before).map((f) => f.package)).toEqual(["right", "right"]);
     expect(before[0]?.excepted).toBe("not reachable");
+    // One for a copy inside an image says nothing of a lockfile's.
+    const inImage = exceptions.map((entry) => ({ ...entry, path: "/x" }));
+    expect(
+      blocking(applyExceptions(list, inImage, "2026-10-01")).map(
+        (f) => f.package,
+      ),
+    ).toEqual(["left", "right", "right"]);
     const after = applyExceptions(list, exceptions, "2026-10-02");
     expect(blocking(after).map((f) => f.package)).toEqual([
       "left",
@@ -308,6 +315,35 @@ describe("supply-chain-verdict.sh", () => {
     const valid =
       '[{"id":"CVE-1","package":"openssl","reason":"r","expires":"2099-01-01"}]';
     expect((await verdict(all("clean"), "fail", valid)).code).toBe(0);
+  });
+
+  test("[보안] an exception's path is one in the image, and no other key passes for it", async () => {
+    const judged = async (more: Record<string, unknown>) =>
+      (
+        await verdict(
+          all("clean"),
+          "fail",
+          JSON.stringify([
+            {
+              id: "GHSA-aaaa-aaaa-aaaa",
+              package: "tar",
+              reason: "r",
+              expires: "2099-01-01",
+              ...more,
+            },
+          ]),
+        )
+      ).code;
+    expect(await judged({ path: "/app/x/package.json" })).toBe(0);
+    for (const more of [
+      { path: "" },
+      { path: "app/x" },
+      { path: null },
+      { paths: ["/app/x"] },
+      { Path: "/app/x" },
+    ]) {
+      expect(await judged(more)).toBe(1);
+    }
   });
 
   test("refuses an unknown mode", async () => {

@@ -30,14 +30,17 @@ esac
 
 # An exception without its reason or expiry must not quietly clear a
 # finding, whatever the mode: image-scan.sh applies the file without
-# checking it, and npm-audit.ts's refusal alone would only be an `error`.
+# checking it, and npm-audit.ts's refusal alone would only be an `error`. Nor
+# may a misspelled `path` widen one to every copy of the package.
 exceptions="$(dirname "$0")/../vulnerability-exceptions.json"
 if ! jq -e 'type == "array" and all(.[];
     type == "object"
+    and (keys - ["expires", "id", "package", "path", "reason"] == [])
     and all(.id, .package, .reason; type == "string" and length > 0)
+    and ((has("path") | not) or (.path | type == "string" and startswith("/")))
     and (.expires | type == "string" and test("^[0-9]{4}-[0-9]{2}-[0-9]{2}$")))' \
   "$exceptions" >/dev/null; then
-  echo "::error::${exceptions#*/.github/}: every entry needs id, package, reason and expires (YYYY-MM-DD)"
+  echo "::error::${exceptions#*/.github/}: every entry needs id, package, reason and expires (YYYY-MM-DD), and may have a path in the image (/...)"
   exit 1
 fi
 

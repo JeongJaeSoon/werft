@@ -8,7 +8,9 @@
 # unfiltered table. High and critical findings go to the step summary and to
 # <result dir>/<app>-<arch>.json, split by whether a fix is available; only the
 # fixable ones that .github/vulnerability-exceptions.json does not cover
-# count, and <result dir>/<app>-<arch>.txt says `clean` or `found <n>`.
+# count, and <result dir>/<app>-<arch>.txt says `clean` or `found <n>`. An
+# exception with a `path` covers the copy of the package found there and no
+# other in the image.
 #
 # Findings never fail this script: whether they fail anything is the
 # caller's policy (the `supply-chain` job and `publish` in images.yml). A
@@ -70,17 +72,19 @@ jq --slurpfile exceptions "$exceptions" --arg today "$(date -u +%F)" '
     | select(.vulnerability.severity == "High" or .vulnerability.severity == "Critical")
     | {package: .artifact.name, version: .artifact.version,
        id: .vulnerability.id, severity: (.vulnerability.severity | ascii_downcase),
+       paths: ([.artifact.locations[]?.path] | unique),
        fix: (if .vulnerability.fix.state == "fixed"
              then (.vulnerability.fix.versions | join(",")) else null end)}
     | . as $f
     | ($exceptions[0] | map(select(.id == $f.id and .package == $f.package
+        and ((has("path") | not) or $f.paths == [.path])
         and .expires >= $today)) | first) as $e
     | if $e then . + {excepted: $e.reason} else . end]
   | unique' "${work}/scan.json" >"${results}/${app}.json"
 
 count="$(jq '[.[] | select(.fix != null and .excepted == null)] | length' "${results}/${app}.json")"
 unfixed="$(jq '[.[] | select(.fix == null)] | length' "${results}/${app}.json")"
-line='"\(.severity) \(.package) \(.version) → \(.fix // "no fix") \(.id)\(if .excepted then " (excepted: \(.excepted))" else "" end)"'
+line='"\(.severity) \(.package) \(.version) → \(.fix // "no fix") \(.id) \(.paths | join(" "))\(if .excepted then " (excepted: \(.excepted))" else "" end)"'
 {
   echo "### ${app}: vulnerabilities"
   echo
