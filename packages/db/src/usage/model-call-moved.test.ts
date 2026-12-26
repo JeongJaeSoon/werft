@@ -467,6 +467,11 @@ describe("the days that are read one at a time", () => {
     // As much of the time with nothing moved in it.
     const later = { since: at(DAY), until: at(4 * DAY) };
     expect((await store.summary(ann, later, {}, 1)).counts.all).toBe(0);
+    // Nor is another workspace told that this one has moved calls.
+    const { ann: outsider } = (await world()).readers;
+    bucket.fail = "get";
+    expect((await store.summary(outsider, long, {}, 1)).counts.all).toBe(0);
+    expect(await listed(outsider, long)).toEqual([]);
   });
 
   test("the first day of the longest period is never a moved one", async () => {
