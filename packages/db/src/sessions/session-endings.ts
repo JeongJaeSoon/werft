@@ -738,15 +738,18 @@ async function unfinishedCalls(
   if (!(await calledOut(tx, session, turn))) return other;
   // A call came back when its tool has a result from after the last receipt
   // and no use without one; a GitHub call also when the service wrote its
-  // own receipt of it.
+  // own receipt of it. A git push has one too, its end told by its own row.
   const unfinished = rowsOf<Call>(
     await tx.execute(sql`
       WITH called AS (
-        SELECT c.*, (c.request_id IS NOT NULL AND EXISTS (
+        SELECT c.*, (c.request_id IS NOT NULL AND (EXISTS (
             SELECT 1 FROM receipts s
             WHERE s.request_id = c.request_id
               AND s.operation <> 'call_mcp'
-              AND s.target_ref->>'session_id' = ${session.id})) AS recorded
+              AND s.target_ref->>'session_id' = ${session.id})
+          OR EXISTS (SELECT 1 FROM session_pushes p
+            WHERE p.request_id = c.request_id
+              AND p.session_id = ${session.id}::uuid))) AS recorded
         FROM (${callsOf(session, turn)}) c
       ),
       streamed AS (${streamed}),

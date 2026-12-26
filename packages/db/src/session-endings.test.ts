@@ -656,15 +656,20 @@ beforeEach(async () => {
   await projected(Number.MAX_SAFE_INTEGER);
 });
 
-/** A push of the session's the platform is at when it is ended. */
+/**
+ * A push of the session's the platform is at when it is ended, with the
+ * receipt the platform writes of the call before it sends anything.
+ */
 async function pushOf(s: Working, ref = "refs/heads/agent/fix") {
   const id = randomUUID();
+  const requestId = randomUUID();
+  await called(s, GITHUB, "git_push", requestId);
   await db.insert(sessionPushes).values({
     id,
     ownerId: s.workspaceId,
     sessionId: s.sessionId,
     turnSequence: Number(s.sequence),
-    requestId: randomUUID(),
+    requestId,
     actor: {},
     repositoryId: "acme/api",
     ref,
