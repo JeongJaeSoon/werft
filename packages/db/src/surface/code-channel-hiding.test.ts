@@ -319,6 +319,41 @@ describe("hidden from either place", () => {
     const after = await outboxRow(work.channel, "x");
     expect(await endHiddenPost(db, after)).toBe(true);
   });
+
+  test.each([
+    ["the code channel", "the thread it came from"],
+    ["the thread it came from", "the code channel"],
+  ] as const)(
+    "a request to hide it asked in %s is taken back in %s, once",
+    async (askedIn, takenBackIn) => {
+      const work = await moved();
+      const by = {
+        workspaceId: world.workspaceId,
+        userId: idOf(world.member),
+      };
+      const refIn = (place: typeof askedIn | typeof takenBackIn): HidingRef => {
+        const [channelId, threadTs] =
+          place === "the code channel"
+            ? [work.channel, SLACK_CHANNEL_THREAD_TS]
+            : [HIDING_CHANNEL, work.threadTs];
+        return { by: "slack", channelId, ts: threadTs, threadTs };
+      };
+      const asked = await hiding().ask({
+        ...by,
+        ref: refIn(askedIn),
+        reason: null,
+        requestId: randomUUID(),
+      });
+      const waiting = async () =>
+        (await hiding().requests(world.workspaceId)).map(({ id }) => id);
+      expect(await waiting()).toEqual([asked?.id ?? ""]);
+      const takeBack = () =>
+        hiding().withdrawAt({ ...by, ref: refIn(takenBackIn) });
+      expect(await takeBack()).toBe("withdrawn");
+      expect(await waiting()).toEqual([]);
+      expect(await takeBack()).toBe("cancelled");
+    },
+  );
 });
 
 /** The conversation at `ref` as the primary owner is shown it before a hide. */

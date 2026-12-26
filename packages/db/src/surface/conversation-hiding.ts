@@ -88,6 +88,7 @@ import {
   placeOfRef,
   readPlace,
   type SeenPlace,
+  sessionsMovedFrom,
   sessionsOfPlace,
   sessionsWhereItBegan,
   topicsAt,
@@ -365,10 +366,14 @@ export const withdrawalOf = async (
   deleted_before: await deletedAt(tx, hidden.place),
 });
 
-/** The requests, of `r`, for the place or a session hidden with it. */
+/**
+ * The requests, of `r`, for the place or a session hidden with it. One asked in
+ * a code channel names the session moved there, and no topic.
+ */
 const requestsAt = (place: HidingPlace, sessionIds: readonly string[]): SQL =>
   sql`r.workspace_id = ${place.workspaceId}::uuid
     AND (r.topic_id IN (${topicsWithCodeChannelsAt(place)})
+      OR r.session_id IN (${sessionsMovedFrom(place)})
       OR r.session_id = ANY(${`{${sessionIds.join(",")}}`}::uuid[]))`;
 
 /** One of the workspace's requests, of `r`. */

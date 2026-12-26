@@ -282,6 +282,10 @@ const codeChannelsAt = ({ workspaceId, thread, sessionId }: HidingPlace) =>
           AND c.origin_channel_id = ${thread?.channelId ?? null}
           AND c.origin_thread_ts = ${thread?.threadTs ?? null}))) cc`;
 
+/** The ids of the sessions moved to `codeChannelsAt`, as a query. */
+export const sessionsMovedFrom = (place: HidingPlace): SQL =>
+  sql`SELECT cc.session_id FROM ${codeChannelsAt(place)}`;
+
 /** Each of `codeChannelsAt`. */
 export const codeChannelsOf = async (db: Database, place: HidingPlace) =>
   rowsOf<{ team_id: string; channel_id: string }>(
@@ -349,7 +353,7 @@ export function sessionsWhereItBegan(place: HidingPlace): SQL {
       AND team_id = ${thread.teamId}) i`;
   return sql`${opened}
     UNION ${sessionsInSlack(installs, sql`${thread.channelId}`, thread.threadTs)}
-    UNION SELECT cc.session_id FROM ${codeChannelsAt(place)}`;
+    UNION ${sessionsMovedFrom(place)}`;
 }
 
 /** The ids of the sessions opened from the conversation, as a query. */
