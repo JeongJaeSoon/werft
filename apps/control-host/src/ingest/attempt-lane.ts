@@ -25,6 +25,8 @@ export function attemptIdentity(attempt: IngestAttempt): SpanIdentity {
         : { "werft.workspace_id": attempt.workspaceId }),
     },
     resource: {
+      "service.name": "werft-worker",
+      "service.instance.id": attempt.executionId,
       "werft.execution_id": attempt.executionId,
       "werft.execution_generation": attempt.executionGeneration,
     },
@@ -67,7 +69,7 @@ export function attemptLane(deps: {
       traceIds: () => deps.turns.traceIdsOf(attempt),
       identity: attemptIdentity(attempt),
       fenced,
-      metadataOnly: false,
+      ownProcess: false,
     };
   };
 }

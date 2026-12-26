@@ -1282,8 +1282,6 @@ describe("/internal/worker bundles", () => {
     const tracer = createOtelTracer({
       serviceName: "werft-api-test",
       sampler: { kind: "always_on", ratio: 1 },
-      headers: {},
-      tenantHeaders: () => ({}),
       exporter: {
         export(batch, done) {
           for (const span of batch) exported.push(span.spanContext().traceId);
@@ -1329,8 +1327,6 @@ describe("/internal/worker bundles", () => {
     const own = createOtelTracer({
       serviceName: "werft-api-test",
       sampler: { kind: "always_on", ratio: 1 },
-      headers: {},
-      tenantHeaders: () => ({}),
       exporter: {
         export(batch, done) {
           for (const span of batch) exported.push(span.spanContext().traceId);
@@ -1350,8 +1346,6 @@ describe("/internal/worker bundles", () => {
     const tracer = createOtelTracer({
       serviceName: "werft-api-test",
       sampler: { kind: "always_on", ratio: 1 },
-      headers: {},
-      tenantHeaders: () => ({}),
       exporter: {
         export(batch, done) {
           for (const span of batch) exported.push(span.spanContext().traceId);
@@ -1562,8 +1556,6 @@ describe("/internal/worker bundles", () => {
     const tracer = createOtelTracer({
       serviceName: "werft-api-test",
       sampler: { kind: "always_on", ratio: 1 },
-      headers: {},
-      tenantHeaders: () => ({}),
       exporter: {
         export(batch, done) {
           for (const span of batch) exported.push(span.spanContext().traceId);
@@ -1605,8 +1597,6 @@ describe("/internal/worker bundles", () => {
     const tracer = createOtelTracer({
       serviceName: "werft-api-test",
       sampler: { kind: "always_on", ratio: 1 },
-      headers: {},
-      tenantHeaders: () => ({}),
       exporter: {
         export(batch, done) {
           for (const span of batch) exported.push(span.spanContext().traceId);

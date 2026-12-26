@@ -424,7 +424,7 @@ describe("pass loop: a serving child", () => {
    * returns the exit code, or the whole answer. Every child appends its pid
    * to `spawns`.
    */
-  const serving = (body: string, stopsAtSafePoint = false) =>
+  const serving = (body: string, stopsAtSafePoint = false, atExit = "") =>
     bun(`
       import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
       import { servePasses } from ${JSON.stringify(join(import.meta.dir, "loop.ts"))};
@@ -438,7 +438,10 @@ describe("pass loop: a serving child", () => {
           ${body}
         })();
         return typeof answered === "number" ? { code: answered } : answered;
-      }, { stopsAtSafePoint: ${stopsAtSafePoint} });
+      }, {
+        stopsAtSafePoint: ${stopsAtSafePoint},
+        beforeExit: async () => { ${atExit} },
+      });
     `);
   const spawns = async () =>
     (await Bun.file(join(dir, "spawns")).text()).trim().split("\n").map(Number);
@@ -575,6 +578,48 @@ describe("pass loop: a serving child", () => {
     const pids = await spawns();
     expect(pids).toHaveLength(1);
     expect(pids.some(alive)).toBe(false);
+  }, 30_000);
+
+  test("a child is let finish what it holds before it exits: after a failed pass, in one that was stopped, and idle", async () => {
+    // Longer than a turn of the event loop, so it has to be waited for.
+    const atExit =
+      'await Bun.sleep(50); writeFileSync(dir + "/let-go", "done");';
+    const letGo = async () => {
+      const file = Bun.file(join(dir, "let-go"));
+      const there = await file.exists();
+      await rm(join(dir, "let-go"), { force: true });
+      return there;
+    };
+    expect(
+      await runPassLoop({
+        name: "Test",
+        command: serving("return 3;", true, atExit),
+        config: config({ maxConsecutiveFailures: 1 }),
+        logger,
+      }),
+    ).toBe(1);
+    expect(await letGo()).toBe(true);
+
+    for (const body of [
+      `writeFileSync(dir + "/waiting", "");
+       await new Promise((resolve) => stop.addEventListener("abort", resolve));
+       return 0;`,
+      'setTimeout(() => writeFileSync(dir + "/waiting", ""), 20); return 0;',
+    ]) {
+      await rm(join(dir, "waiting"), { force: true });
+      const controller = new AbortController();
+      const loop = runPassLoop({
+        name: "Test",
+        command: serving(body, true, atExit),
+        config: config({ intervalMs: 60_000 }),
+        logger,
+        signal: controller.signal,
+      });
+      await until(() => Bun.file(join(dir, "waiting")).exists());
+      controller.abort();
+      expect(await loop).toBe(0);
+      expect(await letGo()).toBe(true);
+    }
   }, 30_000);
 
   test("shutdown between passes ends the idle child", async () => {

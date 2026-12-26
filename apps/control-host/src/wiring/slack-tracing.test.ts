@@ -29,8 +29,6 @@ function recordingTracer(ratio = 1) {
   const tracer = createOtelTracer({
     serviceName: SLACK_SERVICE_NAME,
     sampler: { kind: ratio === 1 ? "always_on" : "always_off", ratio },
-    headers: {},
-    tenantHeaders: () => ({}),
     exporter: {
       export(batch, done) {
         spans.push(...batch);
@@ -55,67 +53,54 @@ function claim(traceContext: string | null): SurfaceInboundClaim {
   } as unknown as SurfaceInboundClaim;
 }
 
-const collected: { headers: Headers; body: Uint8Array }[] = [];
-const collector = Bun.serve({
-  hostname: "127.0.0.1",
-  port: 0,
-  async fetch(request) {
-    collected.push({
-      headers: request.headers,
-      body: new Uint8Array(await request.arrayBuffer()),
-    });
-    return new Response(null, { status: 200 });
-  },
-});
 const slack = Bun.serve({
   hostname: "127.0.0.1",
   port: 0,
   fetch: () => Response.json({ ok: true }),
 });
 afterAll(() => {
-  collector.stop(true);
   slack.stop(true);
 });
 
 describe("slackTracer", () => {
-  test("is off while OTEL_TRACES_EXPORTER is unset or none", async () => {
-    expect(await slackTracer({})).toBeUndefined();
-    expect(await slackTracer({ OTEL_TRACES_EXPORTER: "none" })).toBeUndefined();
+  function toApi(wanted: boolean) {
+    const sent: string[] = [];
+    return {
+      sent,
+      sendSpans: async (body: Uint8Array) =>
+        void sent.push(new TextDecoder().decode(body)),
+      spansWanted: () => wanted,
+    };
+  }
+
+  test("is off where the role has no way to the api", async () => {
+    expect(await slackTracer({}, null)).toBeUndefined();
   });
 
-  test("stops on a collector value the API would stop on", async () => {
+  test("stops on a sampler the API would stop on", async () => {
     await expect(
-      slackTracer({
-        OTEL_TRACES_EXPORTER: "otlp",
-        OTEL_EXPORTER_OTLP_ENDPOINT: "http://127.0.0.1:4318",
-        OTEL_TRACES_SAMPLER: "sometimes",
-      }),
+      slackTracer({ OTEL_TRACES_SAMPLER: "sometimes" }, toApi(true)),
     ).rejects.toThrow("OTEL_TRACES_SAMPLER");
   });
 
-  test("sends a workspace's span as werft-slack under that workspace's tenant header, with none of the API's own keys set", async () => {
-    collected.length = 0;
-    const tracer = await slackTracer({
-      OTEL_TRACES_EXPORTER: "otlp",
-      OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: `http://127.0.0.1:${collector.port}/v1/traces`,
-      TRACE_TENANT_HEADER: "x-scope-orgid: tenant-{workspace_id}",
-      TRACE_INSTALL_TENANT: "install",
-      // The API's alone: the listener's address is absent and this one is
-      // unreadable, and neither stops the slack role.
-      TRACE_CONTENT_MODE: "unreadable",
-    });
-    if (tracer === undefined) throw new Error("tracing is on");
-    const event = claim(null);
-    await tracedSlackInbound(tracer, async () => {})(event);
-    await tracer.forceFlush();
-    await tracer.shutdown();
-
-    expect(collected.map((r) => r.headers.get("x-scope-orgid"))).toEqual([
-      `tenant-${event.workspaceId}`,
-    ]);
-    const body = new TextDecoder().decode(collected[0]?.body);
-    expect(body).toContain(SLACK_SERVICE_NAME);
-    expect(body).toContain("werft.slack_event");
+  test("hands an event's span to the api as werft-slack's, and draws none while the api sends none on", async () => {
+    for (const wanted of [true, false]) {
+      const api = toApi(wanted);
+      const tracer = await slackTracer({}, api);
+      if (tracer === undefined) throw new Error("tracing is on");
+      const event = claim(null);
+      await tracedSlackInbound(tracer, async () => {})(event);
+      await tracer.forceFlush();
+      await tracer.shutdown();
+      expect(api.sent).toHaveLength(wanted ? 1 : 0);
+      if (!wanted) continue;
+      for (const part of [
+        SLACK_SERVICE_NAME,
+        "werft.slack_event",
+        event.workspaceId,
+      ])
+        expect(api.sent[0]).toContain(part);
+    }
   });
 });
 

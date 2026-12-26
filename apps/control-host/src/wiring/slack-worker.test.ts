@@ -29,8 +29,6 @@ function recordingTracer() {
   const tracer = createOtelTracer({
     serviceName: "werft-slack",
     sampler: { kind: "always_on", ratio: 1 },
-    headers: {},
-    tenantHeaders: () => ({}),
     exporter: {
       export(batch, done) {
         spans.push(...batch);

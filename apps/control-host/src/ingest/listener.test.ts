@@ -1,11 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import { createHash, randomUUID } from "node:crypto";
 import {
-  type ContentMode,
   type IngestSizes,
+  type LogRecord,
+  type OtlpResource,
   turnTraceId,
 } from "@werft-ai/observability";
 import { InstallationConfigUnavailableError } from "@werft-ai/platform";
+import { LOG_LINES_BYTES } from "@werft-ai/system/log-forward";
 import { errorOf } from "../testing/api-error.ts";
 import {
   attemptOf,
@@ -16,6 +18,7 @@ import {
   leaseHeaders,
   newLease,
   post,
+  postLines,
   RecordingSink,
   RUNTIME_BEARER,
   RUNTIME_OTHER_BEARER,
@@ -28,9 +31,9 @@ import {
   turnsOf,
 } from "../testing/ingest.ts";
 import { expectRefusal, recordingLogger } from "../testing/listener-refusal.ts";
-import { valueMasker } from "./adapters.ts";
 import { ForwardQueue } from "./forward-queue.ts";
 import { createIngestHandler, type IngestLimits } from "./listener.ts";
+import { INSTANCE_HEADER } from "./own-process-lane.ts";
 import type {
   AttemptAuthenticator,
   ConversationRuntimeLane,
@@ -47,16 +50,16 @@ const LIMITS: IngestLimits = {
 const SIZES: IngestSizes = {
   maxRequestBytes: 4 * 1024 * 1024,
   maxBytesPerMinute: 32 * 1024 * 1024,
-  maxBytesPerTrace: 20 * 1024 * 1024,
 };
-
-const full = async (): Promise<ContentMode> => "full";
 
 function setup(
   options: {
     limits?: Partial<IngestLimits>;
     sizes?: Partial<IngestSizes> | (() => Promise<IngestSizes>);
-    contentMode?: () => Promise<ContentMode>;
+    /** The signals that go nowhere. */
+    unwanted?: readonly ("logs" | "traces")[];
+    /** The service each sender token was given to. */
+    services?: Record<string, string>;
     attempts?: Parameters<typeof authenticatorOf>[0];
     now?: () => number;
     turns?: TurnTraceDirectory;
@@ -67,20 +70,25 @@ function setup(
   const sink = new RecordingSink();
   const drops = new CountingDrops();
   const { logger, records } = recordingLogger();
-  const { sizes } = options;
+  const { sizes, unwanted = [], services = {} } = options;
+  const lines: [LogRecord, OtlpResource][] = [];
   const handler = createIngestHandler({
     authenticator:
       options.authenticator ??
       authenticatorOf(options.attempts ?? { tok: attemptOf() }),
     turns: options.turns ?? turnsOf([TURN_TRACE]),
     queue: new ForwardQueue(sink, drops),
-    masker: valueMasker,
+    lines: {
+      wanted: () => !unwanted.includes("logs"),
+      write: (record, resource) => void lines.push([record, resource]),
+    },
+    spansWanted: () => !unwanted.includes("traces"),
+    ownProcesses: { serviceOf: async (token) => services[token] ?? null },
     drops,
     sizes:
       typeof sizes === "function"
         ? sizes
         : async () => ({ ...SIZES, ...sizes }),
-    contentMode: options.contentMode ?? full,
     limits: { ...LIMITS, ...options.limits },
     logger,
     ...(options.now === undefined ? {} : { clock: { now: options.now } }),
@@ -89,8 +97,15 @@ function setup(
       : { conversationRuntime: options.conversationRuntime }),
   });
   const flush = () => new Promise((resolve) => setTimeout(resolve, 10));
-  return { handler, sink, drops, flush, records };
+  return { handler, sink, drops, flush, records, lines };
 }
+
+/** The parts of a handler that take nothing, for one built by hand. */
+const NOWHERE = {
+  lines: { wanted: () => false, write: () => {} },
+  spansWanted: () => true,
+  ownProcesses: { serviceOf: async () => null },
+};
 
 describe("refusals", () => {
   const now = 10_000_000;
@@ -121,7 +136,23 @@ describe("refusals", () => {
       status: 404,
       code: "NOT_FOUND",
       send: (h) =>
-        h(new Request("http://ingest.test/v1/logs", { method: "POST" })),
+        h(new Request("http://ingest.test/v1/metrics", { method: "POST" })),
+    },
+    {
+      status: 415,
+      code: "BAD_REQUEST",
+      send: (h) =>
+        h(postLines("{}", "tok", { "content-type": "application/json" })),
+    },
+    {
+      status: 401,
+      code: "UNAUTHORIZED",
+      send: (h) => h(postLines("{}", "other-session-token")),
+    },
+    {
+      status: 413,
+      code: "PAYLOAD_TOO_LARGE",
+      send: (h) => h(postLines("x".repeat(LOG_LINES_BYTES + 1))),
     },
     {
       status: 405,
@@ -378,7 +409,9 @@ describe("limits", () => {
   test("while the settings cannot be read a request is answered 503 with Retry-After 30 and nothing is sent", async () => {
     const { handler, sink, flush } = setup({
       sizes: async () => {
-        throw new InstallationConfigUnavailableError("trace_bytes_per_trace");
+        throw new InstallationConfigUnavailableError(
+          "trace_ingest_bytes_per_minute",
+        );
       },
     });
     const refused = await handler(post(batch({})));
@@ -388,25 +421,14 @@ describe("limits", () => {
     expect(sink.sent).toHaveLength(0);
   });
 
-  test("content goes on under full, and not under metadata or while the mode cannot be read", async () => {
-    const content: [string, string][] = [
-      ["gen_ai.tool.call.result", "secret answer"],
-    ];
-    const kept = async (contentMode: () => Promise<ContentMode>) => {
-      const { handler, sink, flush } = setup({ contentMode });
-      expect((await handler(post(batch({ attributes: content })))).status).toBe(
-        200,
-      );
-      await flush();
-      return "gen_ai.tool.call.result" in (sink.sent[0]?.attributes ?? {});
-    };
-    expect(await kept(full)).toBe(true);
-    expect(await kept(async () => "metadata")).toBe(false);
-    expect(
-      await kept(async () => {
-        throw new InstallationConfigUnavailableError("trace_content_mode");
-      }),
-    ).toBe(false);
+  test("while traces go nowhere a batch is answered 204 with when to ask again, and none is sent", async () => {
+    const { handler, sink, flush, drops } = setup({ unwanted: ["traces"] });
+    const answer = await handler(post(batch({})));
+    await flush();
+    expect(answer.status).toBe(204);
+    expect(answer.headers.get("retry-after")).toBe("30");
+    expect(sink.sent).toHaveLength(0);
+    expect(drops.counts).toEqual({});
   });
 
   test("a batch of nearly 4 MiB is accepted", async () => {
@@ -453,22 +475,6 @@ describe("limits", () => {
     expect((await handler(post(body))).status).toBe(200);
   });
 
-  test("past the per-trace cap later spans lose content and say so", async () => {
-    const { handler, sink, flush } = setup({
-      sizes: { maxBytesPerTrace: 2000 },
-    });
-    const content: [string, string][] = [
-      ["gen_ai.tool.call.result", "y".repeat(3000)],
-    ];
-    await handler(post(batch({ attributes: content })));
-    await handler(post(batch({ attributes: content })));
-    await flush();
-    const [first, second] = sink.sent;
-    expect(first?.attributes["gen_ai.tool.call.result"]).toBeDefined();
-    expect("gen_ai.tool.call.result" in (second?.attributes ?? {})).toBe(false);
-    expect(second?.attributes["werft.content_dropped"]).toBe(true);
-  });
-
   test("a full queue drops spans and counts them", async () => {
     const drops = new CountingDrops();
     const stuck = { send: () => new Promise<void>(() => {}) };
@@ -481,10 +487,9 @@ describe("limits", () => {
       authenticator: authenticatorOf({ tok: attemptOf() }),
       turns: turnsOf([TURN_TRACE]),
       queue,
-      masker: valueMasker,
+      ...NOWHERE,
       drops,
       sizes: async () => SIZES,
-      contentMode: full,
       limits: LIMITS,
       logger: recordingLogger().logger,
     });
@@ -506,10 +511,9 @@ describe("review findings", () => {
       authenticator: { authenticate: async () => answers.shift() ?? null },
       turns: turnsOf([TURN_TRACE]),
       queue: new ForwardQueue(sink, drops),
-      masker: valueMasker,
+      ...NOWHERE,
       drops,
       sizes: async () => SIZES,
-      contentMode: full,
       limits: LIMITS,
       clock: { now: () => now },
       logger: recordingLogger().logger,
@@ -538,19 +542,6 @@ describe("review findings", () => {
     );
     expect(response.status).toBe(408);
     expect(sink.sent).toHaveLength(0);
-  });
-
-  test("the trace budget counts UTF-8 bytes, not UTF-16 units", async () => {
-    const { handler, sink, flush } = setup({
-      sizes: { maxBytesPerTrace: 4000 },
-    });
-    const korean: [string, string][] = [
-      ["gen_ai.tool.call.result", "한".repeat(1200)],
-    ];
-    await handler(post(batch({ attributes: korean })));
-    await handler(post(batch({ attributes: korean })));
-    await flush();
-    expect(sink.sent[1]?.attributes["werft.content_dropped"]).toBe(true);
   });
 
   test("a large shared resource is refused instead of multiplied by every span", async () => {
@@ -689,6 +680,8 @@ describe("conversation runtime lane", () => {
     expect(sink.sent[0]?.attributes).toEqual(stamped);
     expect(sink.sent[0]?.resource).toEqual({
       ...stamped,
+      "service.name": "werft-conversation-runtime",
+      "service.instance.id": lease.runtimeId,
       "werft.conversation_runtime_id": lease.runtimeId,
     });
   });
@@ -839,13 +832,15 @@ describe("conversation runtime lane", () => {
     expect(span?.attributes).toEqual(stamped);
     expect(span?.resource).toEqual({
       ...stamped,
+      "service.name": "werft-conversation-runtime",
+      "service.instance.id": lease.runtimeId,
       "werft.conversation_runtime_id": lease.runtimeId,
     });
-    expect(span?.events[0]?.attributes).toEqual({});
+    expect(span?.events).toEqual([]);
     expect(span?.links[0]?.attributes).toEqual({});
   });
 
-  test("A14 the runtime's spans carry no content though the installation takes it, a session's do", async () => {
+  test("A14 [보안] neither the runtime's spans nor a session's carry content, whatever the sender put in them", async () => {
     const { send, sink, flush, trace } = lane();
     const content: [string, string][] = [
       ["gen_ai.input.messages", "what the user wrote"],
@@ -859,13 +854,12 @@ describe("conversation runtime lane", () => {
       "tok",
     );
     await flush();
-    const [runtime, session] = sink.sent;
-    expect("gen_ai.input.messages" in (runtime?.attributes ?? {})).toBe(false);
-    expect(runtime?.status).toEqual({ code: 2 });
-    expect(session?.attributes["gen_ai.input.messages"]).toBe(
-      "what the user wrote",
-    );
-    expect(session?.status).toEqual({ code: 2, message: "failed" });
+    expect(sink.sent).toHaveLength(2);
+    expect(JSON.stringify(sink.sent)).not.toContain("what the user wrote");
+    expect(sink.sent.map(({ status }) => status)).toEqual([
+      { code: 2 },
+      { code: 2 },
+    ]);
   });
 
   test("A15 with no runtime lane its bearer is an unknown credential", async () => {
@@ -1243,5 +1237,153 @@ describe("conversation runtime lane", () => {
     expect(
       "werft.conversation_turn.lease_expired" in (unmarked?.attributes ?? {}),
     ).toBe(false);
+  });
+});
+
+describe("log lines", () => {
+  const SAID = "what the user wrote and what the engine answered";
+  // As a process writes it to its own stdout, with a word of a conversation
+  // in every part that can hold one.
+  const line = (over: Record<string, unknown> = {}) =>
+    JSON.stringify({
+      timestamp: "2026-12-01T00:00:00.000Z",
+      level: "warn",
+      service: "somebody-else",
+      version: "1.2.3",
+      event: "turn.failed",
+      message: SAID,
+      workspace_id: "forged-workspace",
+      session_id: "forged-session",
+      attempt_id: "forged-attempt",
+      error: {
+        kind: "TypeError",
+        code: "MODEL_REFUSED",
+        message: SAID,
+        stack: SAID,
+        source: SAID,
+        causes: [{ kind: "Error", message: SAID }],
+      },
+      fields: { prompt: SAID },
+      ...over,
+    });
+
+  test("[보안] a worker's line goes on as the credential's own, with no word of what it said", async () => {
+    const attempt = attemptOf();
+    const { handler, lines } = setup();
+    expect((await handler(postLines(`${line()}\n`))).status).toBe(204);
+    expect(lines).toEqual([
+      [
+        {
+          timestamp: "2026-12-01T00:00:00.000Z",
+          level: "warn",
+          version: "1.2.3",
+          event: "turn.failed",
+          message: "turn.failed",
+          workspace_id: attempt.workspaceId,
+          session_id: attempt.sessionId,
+          attempt_id: attempt.attemptId,
+          error: {
+            kind: "TypeError",
+            code: "MODEL_REFUSED",
+            message: "turn.failed",
+          },
+        },
+        {
+          "service.name": "werft-worker",
+          "service.namespace": "werft",
+          "service.version": "1.2.3",
+          "service.instance.id": attempt.executionId,
+        },
+      ] as (typeof lines)[number],
+    ]);
+  });
+
+  test("[보안] a conversation runtime's line needs no turn, names no session and says nothing", async () => {
+    const table = new TurnTable();
+    const { handler, lines } = setup({
+      conversationRuntime: runtimeLaneOf(table),
+    });
+    const answer = await handler(postLines(line(), RUNTIME_BEARER));
+    expect([answer.status, table.reads, lines.length]).toEqual([204, 0, 1]);
+    const [record, resource] = lines[0] ?? [];
+    expect(resource).toMatchObject({
+      "service.name": "werft-conversation-runtime",
+      "service.instance.id": RUNTIME_TOKEN.id,
+    });
+    for (const forged of [SAID, "forged-"])
+      expect(JSON.stringify(record)).not.toContain(forged);
+  });
+
+  test("another process of the server keeps its line, under the name its token was given to", async () => {
+    const { handler, lines } = setup({ services: { own: "werft-scheduler" } });
+    const instance = randomUUID();
+    const answer = await handler(
+      postLines(line(), "own", { [INSTANCE_HEADER]: instance }),
+    );
+    expect(answer.status).toBe(204);
+    const [record, resource] = lines[0] ?? [];
+    expect(record).toMatchObject({
+      message: SAID,
+      fields: { prompt: SAID },
+      session_id: "forged-session",
+    });
+    expect(resource).toMatchObject({
+      "service.name": "werft-scheduler",
+      "service.instance.id": instance,
+    });
+  });
+
+  test("such a process may draw a span in any trace, still under its own name", async () => {
+    const { handler, sink, flush } = setup({
+      services: { own: "werft-slack" },
+    });
+    const traceId = createHash("md5").update(randomUUID()).digest("hex");
+    const answer = await handler(
+      post(
+        batch({ traceId, resource: [["service.name", "somebody-else"]] }),
+        "own",
+      ),
+    );
+    await flush();
+    expect(await answer.json()).toEqual({});
+    expect(sink.sent.map((span) => span.traceId)).toEqual([traceId as never]);
+    expect(sink.sent[0]?.resource["service.name"]).toBe("werft-slack");
+  });
+
+  test("while logs go nowhere the answer is 204 with when to ask again, and nothing is kept", async () => {
+    const { handler, lines } = setup({ unwanted: ["logs"] });
+    const answer = await handler(postLines(line()));
+    expect(answer.status).toBe(204);
+    expect(answer.headers.get("retry-after")).toBe("30");
+    expect(lines).toEqual([]);
+  });
+
+  test("a line that is no record is counted, and those around it are taken", async () => {
+    const { handler, lines, drops } = setup();
+    const body = [
+      line(),
+      "not json",
+      "[]",
+      line({ level: "loud" }),
+      line({ timestamp: "yesterday" }),
+      line(),
+    ].join("\n");
+    expect((await handler(postLines(body))).status).toBe(204);
+    expect(lines).toHaveLength(2);
+    expect(drops.counts).toEqual({ unread_line: 4 });
+  });
+
+  test("lines have per-minute bytes of their own, apart from spans", async () => {
+    const body = line();
+    const { handler } = setup({
+      now: () => 7_000_000,
+      sizes: { maxBytesPerMinute: Buffer.byteLength(body) },
+    });
+    const statuses = [
+      (await handler(postLines(body))).status,
+      (await handler(postLines(body))).status,
+      (await handler(post(batch({})))).status,
+    ];
+    expect(statuses).toEqual([204, 429, 200]);
   });
 });

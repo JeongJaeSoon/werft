@@ -1,132 +1,62 @@
-// The rewrite every accepted span goes through. What a worker or the
-// conversation runtime says about tenant, session, turn or backend is never
-// trusted: those keys are removed at every level (resource, span, event,
-// link) and then stamped from the credential's own row.
+// The rewrite every accepted span goes through. What a sender says about
+// tenant, session, turn or service is never trusted: it is stamped from the
+// credential's own row. Of a worker's or the conversation runtime's span only
+// what is known to describe the work goes on, so no word of a conversation or
+// of code does, whatever the sender put in it.
 
 import {
-  type ContentMode,
   type IngestAttributes,
   type IngestSpan,
-  isContentAttribute,
-  SPAN_ATTRIBUTES,
+  SPAN_NAMES,
+  WORKER_SPAN_ATTRIBUTES,
 } from "@werft-ai/observability";
-import type { SpanIdentity, ValueMasker } from "./ports.ts";
+import type { IngestGrant } from "./ports.ts";
 
-const OWNED_KEYS: ReadonlySet<string> = new Set([
-  "werft.workspace_id",
-  "werft.session_id",
-  "werft.attempt_id",
-  "werft.execution_id",
-  "werft.execution_generation",
-  "werft.agent_id",
-  "werft.conversation_turn_id",
-  "werft.conversation_runtime_id",
-  "werft.conversation_turn.lease_expired",
-  "werft.fenced",
-  "werft.content_dropped",
-  SPAN_ATTRIBUTES.exchangeId,
-  "session.id",
-  "gen_ai.conversation.id",
-]);
+const NAMES: ReadonlySet<string> = new Set(Object.values(SPAN_NAMES));
 
-// Collector-specific keys; the listener never adds them, and a worker's are removed.
-const FOREIGN_PREFIXES = ["langfuse."] as const;
+// No space in it, so no sentence, and too short for a line of code.
+const WORD = /^[\w.:@/+-]{1,128}$/;
 
-function owned(key: string): boolean {
-  return OWNED_KEYS.has(key) || FOREIGN_PREFIXES.some((p) => key.startsWith(p));
-}
-
-export interface SanitizeContext {
-  readonly identity: SpanIdentity;
-  readonly contentMode: ContentMode;
-  /** The trace is over its byte budget: the rest of it carries no content. */
-  readonly contentDropped: boolean;
-  readonly fenced: boolean;
-  readonly masker: ValueMasker;
-}
-
-// Without content, only keys known to describe the work (not its payload) pass:
-// a list of what to remove can never be complete, since a worker may name its
-// content anything (`output.value`). Values are short for the same reason. This
-// narrows the channel; it cannot close it for a worker that hides text in a
-// `werft.*` value, which the same-session limit already accepts.
-const METADATA_PREFIXES = [
-  "werft.",
-  "gen_ai.",
-  "service.",
-  "telemetry.",
-  "error.",
-  "http.",
-] as const;
-const METADATA_VALUE_CHARS = 256;
-
-function metadataValue(value: string | number | boolean) {
-  return typeof value === "string" && value.length > METADATA_VALUE_CHARS
-    ? value.slice(0, METADATA_VALUE_CHARS)
-    : value;
-}
-
-function clean(
-  attributes: IngestAttributes,
-  keepContent: boolean,
-  masker: ValueMasker,
-): Record<string, string | number | boolean> {
-  const out: Record<string, string | number | boolean> = {};
-  for (const [key, value] of Object.entries(attributes)) {
-    if (owned(key)) continue;
-    if (!keepContent) {
-      if (
-        !isContentAttribute(key) &&
-        METADATA_PREFIXES.some((prefix) => key.startsWith(prefix))
-      ) {
-        out[key] = metadataValue(value);
-      }
-      continue;
-    }
-    out[key] =
-      isContentAttribute(key) && typeof value === "string"
-        ? masker.mask(value)
-        : value;
-  }
-  return out;
+function clean(attributes: IngestAttributes): IngestAttributes {
+  return Object.fromEntries(
+    Object.entries(attributes).filter(
+      ([key, value]) =>
+        WORKER_SPAN_ATTRIBUTES.has(key) &&
+        (typeof value !== "string" || WORD.test(value)),
+    ),
+  );
 }
 
 export function sanitizeSpan(
   span: IngestSpan,
-  ctx: SanitizeContext,
+  grant: Pick<IngestGrant, "identity" | "fenced" | "ownProcess">,
 ): IngestSpan {
-  const keepContent = ctx.contentMode === "full" && !ctx.contentDropped;
-  const { identity } = ctx;
+  const { identity } = grant;
+  const stamped = {
+    ...identity.span,
+    ...(grant.fenced ? { "werft.fenced": true } : {}),
+  };
+  // Another process of the server: what it draws is as safe as the api's own.
+  if (grant.ownProcess) {
+    return {
+      ...span,
+      attributes: { ...span.attributes, ...stamped },
+      resource: { ...span.resource, ...identity.resource },
+    };
+  }
   return {
     ...span,
-    name: keepContent ? span.name : span.name.slice(0, METADATA_VALUE_CHARS),
-    // Always the credential's session: a worker cannot place a span elsewhere.
-    attributes: {
-      ...clean(span.attributes, keepContent, ctx.masker),
-      ...identity.span,
-      ...(ctx.fenced ? { "werft.fenced": true } : {}),
-      ...(ctx.contentDropped ? { "werft.content_dropped": true } : {}),
-    },
-    events: span.events.map((event) => ({
-      ...event,
-      name: keepContent
-        ? event.name
-        : event.name.slice(0, METADATA_VALUE_CHARS),
-      attributes: clean(event.attributes, keepContent, ctx.masker),
-    })),
-    links: span.links.map((link) => ({
-      ...link,
-      attributes: clean(link.attributes, keepContent, ctx.masker),
-    })),
-    // A failure message is free text: it stays only where content does.
-    status:
-      span.status.message === undefined || !keepContent
-        ? { code: span.status.code }
-        : { ...span.status, message: ctx.masker.mask(span.status.message) },
+    name: NAMES.has(span.name) ? span.name : "werft.span",
+    attributes: { ...clean(span.attributes), ...stamped },
+    events: [],
+    links: span.links.map((link) => ({ ...link, attributes: {} })),
+    // A failure's message is free text.
+    status: { code: span.status.code },
     resource: {
-      ...clean(span.resource, false, ctx.masker),
+      ...clean(span.resource),
       ...identity.span,
       ...identity.resource,
     },
+    scope: { name: "@werft-ai/observability" },
   };
 }

@@ -13,6 +13,11 @@ import {
   registeredNetwork,
 } from "./registered-network.ts";
 
+/** A connection nobody took, as `fetch` and a socket name it. */
+const REFUSED_CODES: ReadonlySet<unknown> = new Set([
+  "ConnectionRefused",
+  "ECONNREFUSED",
+]);
 const TIMEOUT_MS = 10_000;
 const MAX_BODY_BYTES = 1024 * 1024;
 
@@ -104,7 +109,7 @@ export type Lookup = (host: string) => Promise<readonly ResolvedAddress[]>;
 export type ProviderRequestInit = {
   method?: "GET" | "POST";
   headers?: Record<string, string>;
-  body?: string;
+  body?: string | Uint8Array<ArrayBuffer>;
   /** Ten seconds when absent. */
   timeoutMs?: number;
   /** 1 MiB when absent. A longer body is not read to its end. */
@@ -443,6 +448,7 @@ export function createProviderRequest(
     }
     let response: Response | undefined;
     let failure: unknown;
+    let refused = true;
     let tried = false;
     // A name with several addresses (IPv6 and IPv4, say) may have one this
     // host cannot reach. Each was judged above, so the next one is as safe.
@@ -526,6 +532,7 @@ export function createProviderRequest(
         if (error instanceof OidcUnavailableError) throw error;
         response = undefined;
         failure = error;
+        refused &&= REFUSED_CODES.has((error as { code?: unknown }).code);
         if (deadline.aborted) break;
       }
     }
@@ -533,7 +540,7 @@ export function createProviderRequest(
       throw new OidcUnavailableError(
         "unreachable",
         `Provider unreachable: ${failure instanceof Error ? failure.name : "error"}`,
-        { timedOut: deadline.aborted },
+        { timedOut: deadline.aborted, refused },
       );
     }
     // Read once the server has answered, and never retried on another

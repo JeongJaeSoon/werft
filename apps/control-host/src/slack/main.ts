@@ -157,6 +157,7 @@ import {
 } from "../wiring/installation-config.ts";
 import { wireLookAroundWatch } from "../wiring/look-around-watch.ts";
 import { releaseStartRefusalIn } from "../wiring/release-startable.ts";
+import type { RoleTelemetry } from "../wiring/role-telemetry.ts";
 import { wireRoutineRunPlaces } from "../wiring/routine-run-places.ts";
 import {
   slackApiOptions,
@@ -1036,7 +1037,7 @@ function nextStatusesFirst(): boolean {
   statusesFirst = !statusesFirst;
   return statusesFirst;
 }
-// Built once per pass child; each pass sends what it drew before it ends.
+// Built once per pass child, and sends in the background: no pass waits for it.
 let tracerOnce: Promise<OtelTracer | undefined> | undefined;
 
 /** What the pass's Slack calls send through: a CLIENT span each while tracing is on. */
@@ -1054,7 +1055,10 @@ export function slackOutboundDeps(
 }
 
 /** What a pass child opens at its first pass and keeps for the next ones. */
-function openSlackRole(environment: Environment) {
+function openSlackRole(
+  environment: Environment,
+  telemetry: RoleTelemetry | null,
+) {
   const logger = roleLogger(environment);
   const pool = createEnforcedPool(
     queueDatabaseUrl(environment),
@@ -1080,10 +1084,12 @@ function openSlackRole(environment: Environment) {
     db,
     registry,
     catalog: slackCatalog(db, environment, registry),
-    /** Sends the last of what its passes told. */
+    telemetry,
+    /** Sends the last of what its passes told and drew. */
     async close() {
       await pool.end();
       await notices.close();
+      await flushSlackSpans(await tracerOnce?.catch(() => undefined));
     },
   };
 }
@@ -1092,8 +1098,9 @@ type SlackRole = ReturnType<typeof openSlackRole>;
 /** One pass alone: what it opened ends with it. */
 export async function main(
   environment: Environment = process.env,
+  telemetry: RoleTelemetry | null = null,
 ): Promise<SlackInboxDrain> {
-  const role = openSlackRole(environment);
+  const role = openSlackRole(environment, telemetry);
   try {
     return await slackPass(role);
   } finally {
@@ -1109,8 +1116,9 @@ let kept: SlackRole | undefined;
  */
 export async function servedPass(
   environment: Environment = process.env,
+  telemetry: RoleTelemetry | null = null,
 ): Promise<void> {
-  kept ??= openSlackRole(environment);
+  kept ??= openSlackRole(environment, telemetry);
   try {
     await slackPass(kept);
   } catch (error) {
@@ -1127,9 +1135,10 @@ async function slackPass({
   db,
   registry,
   catalog,
+  telemetry,
 }: SlackRole): Promise<SlackInboxDrain> {
   const settings = slackRoleSettings();
-  tracerOnce ??= slackTracer(environment);
+  tracerOnce ??= slackTracer(environment, telemetry);
   const otel = await tracerOnce;
   const tracer = otel ?? noopTracer;
   const send = slackSend(otel);
@@ -1482,6 +1491,5 @@ async function slackPass({
     return drain;
   } finally {
     passOver.abort();
-    await flushSlackSpans(otel);
   }
 }

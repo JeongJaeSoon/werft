@@ -3,40 +3,52 @@ import {
   createPostgresConversationTurnTelemetryStore,
   createPostgresTelemetryIngestStore,
   type Database,
+  telemetrySenderOf,
 } from "@werft-ai/db";
-import type {
-  ContentSettings,
-  IngestSizes,
-  StructuredLogger,
-  TracingSettings,
+import {
+  type IngestSizes,
+  otlpLogOf,
+  type StructuredLogger,
+  type TracingSettings,
 } from "@werft-ai/observability";
+import { readableSpanOf } from "@werft-ai/observability/otel";
 import type { ConversationRuntimeEnrollmentService } from "@werft-ai/platform";
 import {
   LoggedDropCounter,
   postgresAttemptAuthenticator,
   postgresTurnTraceDirectory,
-  valueMasker,
 } from "../ingest/adapters.ts";
 import { withCallNumbers } from "../ingest/call-numbers.ts";
+import type { LineSink } from "../ingest/ports.ts";
 import { type IngestListener, startIngestListener } from "../ingest/start.ts";
+import type { MonitoringPipeline } from "../monitoring/pipeline.ts";
 import type { AmbiguousPathGuard } from "./ambiguous-path.ts";
 import { conversationRuntimeTokenOf } from "./conversation-runtime.ts";
 
+/** Where the lines other processes hand in go. */
+export const linesTo = (
+  pipeline: Pick<MonitoringPipeline, "log" | "wants">,
+): LineSink => ({
+  wanted: () => pipeline.wants("logs"),
+  write: (record, resource) => pipeline.log(otlpLogOf(record, resource)),
+});
+
 /**
- * Opens the telemetry ingest listener and the collector sink behind it, and
- * says so; off with tracing (`settings` undefined), so a default installation
- * opens no extra port. The SDK adapter is loaded here so an installation with
- * tracing off never imports it. With the conversation runtime on, its bearer
- * opens the listener's conversation lane.
+ * Opens the telemetry ingest listener in front of the pipeline, and says so.
+ * It is open whether or not anything is connected: a connection made in the
+ * console holds at once. With the conversation runtime on, its bearer opens
+ * the listener's conversation lane.
  */
-export async function startTelemetryIngest(
-  settings: TracingSettings | undefined,
-  installation: {
-    ingestSizes: () => Promise<IngestSizes>;
-    traceContent: () => Promise<ContentSettings>;
-  },
+export function startTelemetryIngest(
+  settings: Pick<TracingSettings, "ingest">,
+  installation: { ingestSizes: () => Promise<IngestSizes> },
   deps: {
     readonly db: Database;
+    readonly pipeline: Pick<
+      MonitoringPipeline,
+      "log" | "spanExporter" | "wants"
+    >;
+    /** Writes to stdout alone, so nothing said of a request here is sent on. */
     readonly logger: Pick<StructuredLogger, "info" | "warn" | "withContext">;
     readonly guard: AmbiguousPathGuard;
     /** Whether the conversation runtime is on. */
@@ -50,20 +62,25 @@ export async function startTelemetryIngest(
     /** 0 asks the OS for a free port; the settings' port otherwise. */
     readonly port?: number;
   },
-): Promise<IngestListener | undefined> {
-  if (settings === undefined) return undefined;
-  const { db, logger, conversationRuntime } = deps;
-  const { createOtelSpanSink } = await import("@werft-ai/observability/otel");
-  const sink = createOtelSpanSink(settings);
+): IngestListener {
+  const { db, logger, conversationRuntime, pipeline } = deps;
   const store = createPostgresTelemetryIngestStore(db);
   const listener = startIngestListener({
     settings,
     sizes: installation.ingestSizes,
-    content: installation.traceContent,
     authenticator: postgresAttemptAuthenticator(store),
     turns: postgresTurnTraceDirectory(store),
-    sink: withCallNumbers(sink, store),
-    masker: valueMasker,
+    ownProcesses: { serviceOf: (token) => telemetrySenderOf(db, token) },
+    sink: withCallNumbers(
+      {
+        async send(spans) {
+          pipeline.spanExporter.export(spans.map(readableSpanOf), () => {});
+        },
+      },
+      store,
+    ),
+    lines: linesTo(pipeline),
+    spansWanted: () => pipeline.wants("traces"),
     drops: new LoggedDropCounter(logger),
     guard: deps.guard,
     logger,
@@ -83,17 +100,5 @@ export async function startTelemetryIngest(
       : {}),
   });
   logger.info("Telemetry ingest listening", { port: listener.port });
-  return {
-    get port() {
-      return listener.port;
-    },
-    stop: (closeActiveConnections) => listener.stop(closeActiveConnections),
-    get pendingRequests() {
-      return listener.pendingRequests;
-    },
-    async close() {
-      await listener.close();
-      await sink.shutdown();
-    },
-  };
+  return listener;
 }

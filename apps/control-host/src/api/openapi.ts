@@ -92,6 +92,8 @@ import {
   completeSlackSystemAppInstallRequestSchema,
   completeSlackSystemAppInstallResponseSchema,
   completeWorkspaceMcpOAuthRequestSchema,
+  connectMonitoringRequestSchema,
+  connectMonitoringResponseSchema,
   connectWorkspaceMcpServerRequestSchema,
   consoleEventSchema,
   conversationAuditReadRequestSchema,
@@ -340,6 +342,7 @@ import {
   memoryHeldRevisionResponseSchema,
   memoryIndexResponseSchema,
   modelCallIdParamsSchema,
+  monitoringResponseSchema,
   myLoginMethodParamsSchema,
   openPullRequestRequestSchema,
   openPullRequestResponseSchema,
@@ -589,6 +592,7 @@ import {
   teamPublicDetailSchema,
   terminateSessionRequestSchema,
   terminateSessionResponseSchema,
+  testMonitoringResponseSchema,
   testSlackSystemAppResponseSchema,
   timelineQuerySchema,
   timelineResponseSchema,
@@ -808,6 +812,7 @@ const requestComponents = {
   UpdateGitHubWebhookSettingsRequest: updateGitHubWebhookSettingsRequestSchema,
   RetryGitHubWebhookUpdatesRequest: retryGitHubWebhookUpdatesRequestSchema,
   UpdateInstallationConfigRequest: updateInstallationConfigRequestSchema,
+  ConnectMonitoringRequest: connectMonitoringRequestSchema,
   CloseLostCheckpointNoticesRequest: closeLostCheckpointNoticesRequestSchema,
   SetLoginProviderSecretRequest: setLoginProviderSecretRequestSchema,
   AuditRetentionRequest: auditRetentionRequestSchema,
@@ -1038,6 +1043,9 @@ const responseComponents = {
   UpdateGitHubWebhookSettingsResponse:
     updateGitHubWebhookSettingsResponseSchema,
   RetryGitHubWebhookUpdatesResponse: retryGitHubWebhookUpdatesResponseSchema,
+  Monitoring: monitoringResponseSchema,
+  ConnectMonitoringResponse: connectMonitoringResponseSchema,
+  TestMonitoringResponse: testMonitoringResponseSchema,
   InstallationConfig: installationConfigSchema,
   UpdateInstallationConfigResponse: updateInstallationConfigResponseSchema,
   LostCheckpointNotices: lostCheckpointNoticesSchema,
@@ -2353,6 +2361,31 @@ const LOST_CHECKPOINT_NOTICES_EXAMPLE = {
 
 const SETTINGS_MANAGERS =
   "A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes.";
+
+const EXAMPLE_MONITORING_CONNECTION = {
+  target: { destination: "datadog", site: "us5.datadoghq.com" },
+  has_credential: true,
+  state: "partly_failing",
+  last_sent_at: "2026-01-01T00:01:00.000Z",
+  signals: [
+    {
+      signal: "logs",
+      last_sent_at: "2026-01-01T00:01:00.000Z",
+      failure: null,
+    },
+    {
+      signal: "traces",
+      last_sent_at: "2026-01-01T00:00:00.000Z",
+      failure: {
+        reason: "too_many_requests",
+        status: 429,
+        at: "2026-01-01T00:01:00.000Z",
+      },
+    },
+  ],
+  from_environment: false,
+  updated_at: "2026-01-01T00:00:00.000Z",
+};
 
 const EXAMPLE_CONVERSATION_RUNTIME_TOKEN = {
   id: "0d3f6b1a-52c7-4e0a-9b8e-7a1f4c2d9e60",
@@ -5307,6 +5340,108 @@ export const API_ROUTE_DECLARATIONS = [
     errorNotes: {
       REVISION_CONFLICT:
         "No address is saved (`details.reason_code: webhook_url_unset`): save one first.",
+    },
+    idempotent: false,
+  },
+  {
+    method: "get",
+    path: "/v1/monitoring",
+    operationId: "getMonitoring",
+    tag: "Installation settings",
+    summary: "Where the server's logs, metrics and traces are sent",
+    description: `${SETTINGS_MANAGERS} \`connection\` is null while nothing is sent. \`has_credential\` says whether a credential is stored; no answer, receipt or log holds it or any part of it. \`state\` is \`connected\`, \`partly_failing\` (the latest try of some signals failed) or \`failing\` (of all). Each signal gives when it last went through and why the latest try did not: \`reason\` is Werft's own word and \`status\` the HTTP status, where the receiver answered. What the receiver wrote is not kept. A signal with nothing to send is not failing. \`from_environment\` is true while the connection is the one carried over from the server's \`OTEL_*\` environment and nobody has saved another. The connection is the whole installation's.`,
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "Monitoring",
+      description: "The connection, and how the latest tries went.",
+      example: { connection: EXAMPLE_MONITORING_CONNECTION },
+    },
+    errors: [401, 403, 503],
+  },
+  {
+    method: "put",
+    path: "/v1/monitoring",
+    operationId: "connectMonitoring",
+    tag: "Installation settings",
+    summary:
+      "Test where monitoring data goes, and store it when every test went",
+    description: `${SETTINGS_MANAGERS} Sends one test record of each of \`signals\` to \`target\` over OTLP/HTTP. When all went through the connection is stored in place of the one before, with a \`connect_monitoring\` receipt, and answers \`connected\`. When one did not, nothing is stored, the connection there was goes on, and \`failed\` gives each signal's result. \`refused\` sent nothing: \`field\` is the field to change and \`reason\` why. \`credential\` is the destination's own: an API token (\`grafana_cloud\`), an API key (\`datadog\`), a secret key (\`langfuse\`) or the authorization header (\`custom\`: \`Name: value\`, or the value of \`Authorization\`). Left out, the stored one is kept while the destination and its address stay the same; for another address it is never sent and has to be given again. Null takes it off. The address must be \`https://\` and public, and a credential is required. \`custom\` alone may also be on the internal network, and there alone be \`http://\` or have no credential: the rules are a model connection's, so loopback, link-local and cloud metadata addresses and the installation's own are refused. The address is judged again each time something is sent, and no redirect is followed. \`langfuse\` takes \`traces\` alone.`,
+    auth: "session",
+    body: "ConnectMonitoringRequest",
+    requestExample: {
+      target: { destination: "datadog", site: "us5.datadoghq.com" },
+      signals: ["logs", "traces"],
+      credential: "<API key>",
+    },
+    success: {
+      status: 200,
+      schema: "ConnectMonitoringResponse",
+      description: "Stored, or why not.",
+      example: {
+        outcome: "failed",
+        results: [
+          { signal: "logs", failure: null },
+          {
+            signal: "traces",
+            failure: { reason: "credential_refused", status: 403 },
+          },
+        ],
+      },
+    },
+    errors: [400, 401, 403, 409, 503],
+    errorCodes: { 409: ["REVISION_CONFLICT"] },
+    errorNotes: {
+      REVISION_CONFLICT:
+        "The connection was changed or removed while this one was tested (`details.reason_code: monitoring_connection_changed`); nothing was stored.",
+    },
+    idempotent: false,
+  },
+  {
+    method: "delete",
+    path: "/v1/monitoring",
+    operationId: "disconnectMonitoring",
+    tag: "Installation settings",
+    summary: "Stop sending monitoring data and delete the stored credential",
+    description: `${SETTINGS_MANAGERS} Writes a \`disconnect_monitoring\` receipt; with no connection it changes nothing. What was sent stays with the receiver. A collector still named in the server's environment is not connected again.`,
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "Monitoring",
+      description: "No connection.",
+      example: { connection: null },
+    },
+    errors: [401, 403, 503],
+    idempotent: false,
+  },
+  {
+    method: "post",
+    path: "/v1/monitoring/test",
+    operationId: "testMonitoring",
+    tag: "Installation settings",
+    summary: "Send a test record through the connection as it is stored",
+    description: `${SETTINGS_MANAGERS} Sends one test record of each signal the connection has, and notes how each went as any other try's. Changes nothing else and writes no receipt.`,
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "TestMonitoringResponse",
+      description: "How each signal went, and the connection after it.",
+      example: {
+        results: [
+          { signal: "logs", failure: null },
+          {
+            signal: "traces",
+            failure: { reason: "too_many_requests", status: 429 },
+          },
+        ],
+        connection: EXAMPLE_MONITORING_CONNECTION,
+      },
+    },
+    errors: [401, 403, 409, 503],
+    errorCodes: { 409: ["REVISION_CONFLICT"] },
+    errorNotes: {
+      REVISION_CONFLICT:
+        "There is no connection (`details.reason_code: monitoring_connection_changed`).",
     },
     idempotent: false,
   },

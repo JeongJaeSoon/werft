@@ -544,7 +544,6 @@ const INDEXES_BY_NAME: Readonly<Record<string, number>> = {
   "packages/adapters/runtimes/claude/src/profile.ts": 2,
   "packages/contracts/src/shared/settings.ts": 2,
   "packages/observability/src/tracing/config.ts": 1,
-  "packages/observability/src/tracing/otel-tracer.ts": 3,
   "packages/platform/src/extensions/builtin/version.ts": 1,
   "packages/platform/src/scheduler/worker-images.ts": 3,
 };
@@ -569,6 +568,7 @@ const NOT_NAMES_PASSED: Readonly<
     componentHosts: 1,
     counters: 1,
     reportingHosts: 1,
+    tracingSettings: 1,
   },
   "apps/control-host/src/api/slack-config.ts": { set: 1 },
   "apps/control-host/src/cli/demo-data.ts": { await: 1 },
@@ -576,6 +576,7 @@ const NOT_NAMES_PASSED: Readonly<
     PASS_LOOP_ROLES: 2,
     execution: 2,
     stop: 1,
+    telemetry: 1,
   },
   "apps/control-host/src/pass-loop/health.ts": { role: 1 },
   "apps/control-host/src/pass-loop/loop.ts": { role: 1 },
@@ -583,6 +584,7 @@ const NOT_NAMES_PASSED: Readonly<
     docker: 1,
     installedDescriptors: 1,
   },
+  "apps/control-host/src/slack/main.ts": { telemetry: 3 },
   "apps/control-host/src/wiring/installation-config-carry.ts": {
     createPostgresInstallationConfigStore: 1,
   },

@@ -13,11 +13,7 @@ import {
   INSTALLATION_CONFIG_LEGACY_KEYS,
   type InstallationConfigStore,
 } from "@werft-ai/db";
-import type {
-  ContentSettings,
-  IngestSizes,
-  StructuredLogger,
-} from "@werft-ai/observability";
+import type { IngestSizes, StructuredLogger } from "@werft-ai/observability";
 import {
   CATALOG_REFRESH_MS,
   type ExecutionSeats,
@@ -365,22 +361,12 @@ export function createInstallationConfigSource(options: {
       };
     },
 
-    /** What a worker's spans may carry, both from one read. */
-    async traceContent(): Promise<ContentSettings> {
-      const read = readOf(await saved());
-      return {
-        mode: read.get("trace_content_mode"),
-        maxBytes: read.get("trace_content_bytes"),
-      };
-    },
-
     /** The sizes the trace ingest takes, all from one read. */
     async ingestSizes(): Promise<IngestSizes> {
       const read = readOf(await saved());
       return {
         maxRequestBytes: read.get("trace_ingest_request_bytes"),
         maxBytesPerMinute: read.get("trace_ingest_bytes_per_minute"),
-        maxBytesPerTrace: read.get("trace_bytes_per_trace"),
       };
     },
 

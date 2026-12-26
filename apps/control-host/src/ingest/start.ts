@@ -3,23 +3,11 @@
 // the same thing from the same ports.
 
 import { TRACE_INGEST_REQUEST_BYTES_MAX } from "@werft-ai/contracts";
-import type {
-  ContentSettings,
-  IngestSizes,
-  TracingSettings,
-} from "@werft-ai/observability";
+import type { TracingSettings } from "@werft-ai/observability";
 import type { AmbiguousPathGuard } from "../api/ambiguous-path.ts";
-import type { ListenerLogger } from "../api/listener-problem.ts";
 import { ForwardQueue } from "./forward-queue.ts";
-import { createIngestHandler } from "./listener.ts";
-import type {
-  AttemptAuthenticator,
-  ConversationRuntimeLane,
-  DropCounter,
-  SpanSink,
-  TurnTraceDirectory,
-  ValueMasker,
-} from "./ports.ts";
+import { createIngestHandler, type IngestDeps } from "./listener.ts";
+import type { SpanSink } from "./ports.ts";
 
 // Requests read or checked at once. Each holds at most one request body, so
 // this bounds the listener's memory at maxConcurrent times the request size
@@ -35,50 +23,33 @@ export interface IngestListener {
   close(): Promise<void>;
 }
 
-export interface StartIngestDeps {
+export interface StartIngestDeps
+  extends Omit<IngestDeps, "queue" | "limits" | "clock"> {
   readonly settings: Pick<TracingSettings, "ingest">;
-  /** The installation settings, read at each request. */
-  readonly sizes: () => Promise<IngestSizes>;
-  readonly content: () => Promise<ContentSettings>;
-  readonly authenticator: AttemptAuthenticator;
-  readonly turns: TurnTraceDirectory;
   readonly sink: SpanSink;
-  readonly masker: ValueMasker;
-  readonly drops: DropCounter;
   /** 0 asks the OS for a free port. */
   readonly port?: number;
   readonly guard: AmbiguousPathGuard;
-  readonly logger: ListenerLogger;
-  /** Absent while the conversation runtime is off. */
-  readonly conversationRuntime?: ConversationRuntimeLane;
 }
 
-export function startIngestListener(deps: StartIngestDeps): IngestListener {
-  const { ingest } = deps.settings;
-  const queue = new ForwardQueue(deps.sink, deps.drops);
+export function startIngestListener(options: StartIngestDeps): IngestListener {
+  const { settings, sink, port, guard, ...deps } = options;
+  const { ingest } = settings;
+  const queue = new ForwardQueue(sink, deps.drops);
   const handler = createIngestHandler({
-    authenticator: deps.authenticator,
-    turns: deps.turns,
+    ...deps,
     queue,
-    masker: deps.masker,
-    drops: deps.drops,
-    sizes: deps.sizes,
-    contentMode: () => deps.content().then(({ mode }) => mode),
-    logger: deps.logger,
-    ...(deps.conversationRuntime === undefined
-      ? {}
-      : { conversationRuntime: deps.conversationRuntime }),
     limits: {
       fencedGraceSec: ingest.fencedGraceSec,
       maxConcurrent: MAX_CONCURRENT,
     },
   });
   const server = Bun.serve({
-    port: deps.port ?? ingest.port,
+    port: port ?? ingest.port,
     // Bun cuts a body past the most any setting takes before the handler
     // runs; the handler holds each request to the setting as it stands.
     maxRequestBodySize: TRACE_INGEST_REQUEST_BYTES_MAX,
-    fetch: deps.guard.front("telemetry-ingest", handler),
+    fetch: guard.front("telemetry-ingest", handler),
   });
   return {
     get port() {

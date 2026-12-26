@@ -88,8 +88,6 @@ integration("turn trace context end to end", () => {
     tracer = createOtelTracer({
       serviceName: "werft-api-test",
       sampler: { kind: "always_on", ratio: 1 },
-      headers: {},
-      tenantHeaders: () => ({}),
       exporter: {
         export(batch, done) {
           for (const span of batch) spanIds.push(span.spanContext().spanId);

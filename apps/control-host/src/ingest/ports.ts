@@ -9,7 +9,12 @@ import type {
   ConversationTurnId,
   ConversationTurnLeaseId,
 } from "@werft-ai/contracts";
-import type { IngestSpan, TraceId } from "@werft-ai/observability";
+import type {
+  IngestSpan,
+  LogRecord,
+  OtlpResource,
+  TraceId,
+} from "@werft-ai/observability";
 import type { ConversationRuntimeToken } from "@werft-ai/platform";
 
 /** Who a session credential belongs to, and whether the attempt still holds the session. */
@@ -97,17 +102,27 @@ export interface SpanIdentity {
 }
 
 /**
- * What one request's credential lets it write, alike for both lanes: whose
- * byte rate it is charged to, which traces it may write to, what is stamped
- * on its spans, and whether its lane carries no content whatever the
- * installation allows.
+ * What one request's credential lets it write, alike for every lane: whose
+ * byte rate it is charged to, which traces it may write to, and what is
+ * stamped on its spans and lines.
  */
 export interface IngestGrant {
   readonly rateKey: string;
-  traceIds(): Promise<ReadonlySet<TraceId>>;
+  /** Null for one of the server's own processes, which starts traces of its own. */
+  traceIds(): Promise<ReadonlySet<TraceId> | null>;
   readonly identity: SpanIdentity;
   readonly fenced: boolean;
-  readonly metadataOnly: boolean;
+  /**
+   * One of the server's own processes, whose words stdout shows as they are.
+   * Any other sender's spans and lines go on without a word of theirs.
+   */
+  readonly ownProcess: boolean;
+}
+
+/** A credential of one of the server's own processes, for this listener alone. */
+export interface OwnProcessLane {
+  /** The service a bearer was given to, null for any other bearer. */
+  serviceOf(token: string): Promise<string | null>;
 }
 
 /** A lane's refusal, which the listener answers and logs as it stands. */
@@ -117,17 +132,20 @@ export interface IngestRefusal {
   readonly message: string;
 }
 
-/** A second masking pass over a content value, by the value itself. */
-export interface ValueMasker {
-  mask(value: string): string;
-}
-
 export interface SpanSink {
   send(spans: readonly IngestSpan[]): Promise<void>;
 }
 
+/** Where lines of other processes go on to; `wanted` is false while nowhere. */
+export interface LineSink {
+  wanted(): boolean;
+  /** Never waits. */
+  write(record: LogRecord, resource: OtlpResource): void;
+}
+
 export type DropReason =
   | "foreign_trace"
+  | "unread_line"
   | "rate_limited"
   | "queue_full"
   | "send_failed";

@@ -571,11 +571,17 @@ async function retire(
  * that went wrong leaves no state behind for the next one. `stopsAtSafePoint`
  * roles get the pass a signal that SIGTERM or SIGINT aborts, and a second
  * signal ends the process; the others keep the default, ending at once.
+ * `beforeExit` is waited for wherever this ends the process: it must end
+ * soon and never throw.
  */
 export function servePasses(
   pass: (stop: AbortSignal | undefined) => Promise<PassAnswer>,
-  options: { stopsAtSafePoint: boolean },
+  options: { stopsAtSafePoint: boolean; beforeExit?: () => Promise<void> },
 ): void {
+  const leave = async (code: number): Promise<never> => {
+    await options.beforeExit?.();
+    process.exit(code);
+  };
   const send = process.send?.bind(process);
   if (send === undefined) {
     throw new Error("--serve runs under the pass loop only: no IPC channel");
@@ -585,14 +591,17 @@ export function servePasses(
   if (options.stopsAtSafePoint) {
     onStopSignals(
       (name) => {
-        if (current === undefined) process.exit(0);
         stopping = true;
-        current.abort(new Error(`${name} received; the pass stopped early`));
+        if (current === undefined) void leave(0);
+        else
+          current.abort(new Error(`${name} received; the pass stopped early`));
       },
       { once: true },
     );
   }
   process.on("message", async () => {
+    // On its way out: the loop reads the exit, not an answer.
+    if (stopping) return;
     current = options.stopsAtSafePoint ? new AbortController() : undefined;
     let answer: PassAnswer;
     try {
@@ -603,11 +612,11 @@ export function servePasses(
     }
     current = undefined;
     const { code } = answer;
-    if (stopping || !REUSABLE_EXITS.has(code)) process.exit(code);
+    if (stopping || !REUSABLE_EXITS.has(code)) await leave(code);
     send(answer);
   });
   // The loop is gone; nothing will ask for another pass.
-  process.on("disconnect", () => process.exit(0));
+  process.on("disconnect", () => void leave(0));
 }
 
 // Written aside and renamed, so the healthcheck never reads half a file.

@@ -14,6 +14,7 @@ import {
   SCHEDULER_PASS_DURATION_BUCKETS,
   SCHEDULER_PASS_PHASES,
 } from "@werft-ai/platform";
+import type { FamilyName } from "./otel-names.ts";
 
 /** The one place the metric prefix is set. */
 export const METRIC_PREFIX = "werft";
@@ -116,8 +117,9 @@ export function firstSeen(
 
 type Labels = Record<string, string>;
 type Sample = { suffix?: string; labels: Labels; value: number | string };
-type Family = {
-  name: string;
+export type Family = {
+  /** Its name over OTLP stands beside this one in otel-names.ts. */
+  name: FamilyName;
   type: "gauge" | "counter" | "histogram";
   help: string;
   samples: Sample[];
@@ -770,8 +772,12 @@ function escapeLabel(value: string): string {
 }
 
 export function renderMetrics(snapshot: PlatformMetricsSnapshot): string {
+  return renderFamilies(metricFamilies(snapshot));
+}
+
+export function renderFamilies(families: readonly Family[]): string {
   const lines: string[] = [];
-  for (const family of metricFamilies(snapshot)) {
+  for (const family of families) {
     const name = `${METRIC_PREFIX}_${family.name}`;
     lines.push(
       `# HELP ${name} ${family.help}`,

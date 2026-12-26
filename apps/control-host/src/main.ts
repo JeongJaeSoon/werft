@@ -81,6 +81,9 @@ if (typeof parsed === "string") {
 const { role, mode, dryRun } = parsed;
 // Before any role module loads: a logger made at its top names the role too.
 startProcess({ service: LOG_SERVICES[role] });
+const telemetry = await roleTelemetry();
+/** How long an exit waits for the last lines to reach the api. */
+const TELEMETRY_CLOSE_MS = 1_000;
 
 if (role === "api") {
   const { removedTimerSettingsWarning } = await import(
@@ -130,13 +133,30 @@ if (role === "api") {
   if (code === PASS_WAITING_EXIT) {
     printError(`nothing was done: ${WAITING_REASON}`);
   }
+  await telemetry?.close(TELEMETRY_CLOSE_MS);
 } else if (mode === "--serve") {
   const { servePasses } = await import("./pass-loop/loop.ts");
   servePasses((stop) => passOrWait(() => runOnce(role, stop)), {
     stopsAtSafePoint: role === "scheduler",
+    beforeExit: async () => telemetry?.close(TELEMETRY_CLOSE_MS),
   });
 } else {
   process.exitCode = await supervise(role);
+  await telemetry?.close(TELEMETRY_CLOSE_MS);
+}
+
+/** Null for the api, which sends its own, and for a run that writes nothing. */
+async function roleTelemetry() {
+  if (
+    role === "api" ||
+    role === "metrics" ||
+    mode === "--health" ||
+    mode === "--alive" ||
+    dryRun
+  )
+    return null;
+  const { startRoleTelemetry } = await import("./wiring/role-telemetry.ts");
+  return startRoleTelemetry(LOG_SERVICES[role], process.env);
 }
 
 /** A pass that did nothing for want of the API's deletions is no failure. */
@@ -175,7 +195,7 @@ async function runOnce(
     );
     // Every pass, the loop's or one run by hand, passes the startup gate.
     await slackRoleStartup(process.env);
-    await (mode === "--serve" ? servedPass() : main());
+    await (mode === "--serve" ? servedPass : main)(process.env, telemetry);
     return { code: 0 };
   }
   const { answerFor, main } = await import("./scheduler/main.ts");

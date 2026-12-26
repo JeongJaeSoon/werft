@@ -2,11 +2,7 @@
 // masking and logging.
 
 import type { TelemetryIngestStore } from "@werft-ai/db";
-import {
-  type StructuredLogger,
-  sanitizeText,
-  turnTraceId,
-} from "@werft-ai/observability";
+import { type StructuredLogger, turnTraceId } from "@werft-ai/observability";
 import { hashWorkerToken } from "@werft-ai/platform";
 import type {
   AttemptAuthenticator,
@@ -14,7 +10,6 @@ import type {
   DropCounter,
   DropReason,
   TurnTraceDirectory,
-  ValueMasker,
 } from "./ports.ts";
 
 export function postgresAttemptAuthenticator(
@@ -52,9 +47,6 @@ export function postgresTurnTraceDirectory(
   };
 }
 
-/** The existing value-based masker. A pattern-based one replaces it behind the same port. */
-export const valueMasker: ValueMasker = { mask: sanitizeText };
-
 /** Counts in memory and logs a running total at most once a minute per reason. */
 export class LoggedDropCounter implements DropCounter {
   private readonly totals = new Map<DropReason, number>();
@@ -71,7 +63,7 @@ export class LoggedDropCounter implements DropCounter {
     const now = this.clock.now();
     if (now - (this.lastLogged.get(reason) ?? 0) < 60_000) return;
     this.lastLogged.set(reason, now);
-    this.logger.warn("Telemetry spans dropped", {
+    this.logger.warn("Telemetry dropped", {
       event: "telemetry.ingest.dropped",
       reason,
       total,
@@ -81,6 +73,7 @@ export class LoggedDropCounter implements DropCounter {
   snapshot(): Readonly<Record<DropReason, number>> {
     return {
       foreign_trace: this.totals.get("foreign_trace") ?? 0,
+      unread_line: this.totals.get("unread_line") ?? 0,
       rate_limited: this.totals.get("rate_limited") ?? 0,
       queue_full: this.totals.get("queue_full") ?? 0,
       send_failed: this.totals.get("send_failed") ?? 0,

@@ -1,25 +1,23 @@
 import { describe, expect, test } from "bun:test";
 import { attemptOf, batch } from "../testing/ingest.ts";
-import { valueMasker } from "./adapters.ts";
 import { attemptIdentity } from "./attempt-lane.ts";
 import { decodeTraceRequest } from "./otlp-json.ts";
+import { ownProcessGrant } from "./own-process-lane.ts";
 import { sanitizeSpan } from "./sanitize.ts";
 
 const FORGED = "99999999-9999-4999-8999-999999999999";
 
 function run(
   options: Parameters<typeof batch>[0],
-  ctx: Partial<Parameters<typeof sanitizeSpan>[1]> = {},
+  grant: Partial<Parameters<typeof sanitizeSpan>[1]> = {},
 ) {
   const [span] = decodeTraceRequest(batch(options));
   if (span === undefined) throw new Error("no span");
   return sanitizeSpan(span, {
     identity: attemptIdentity(attemptOf()),
-    contentMode: "full",
-    contentDropped: false,
     fenced: false,
-    masker: valueMasker,
-    ...ctx,
+    ownProcess: false,
+    ...grant,
   });
 }
 
@@ -41,18 +39,9 @@ describe("tenant attributes", () => {
       linkAttributes: forged,
       resource: forged,
     });
-    const levels = [
-      out.attributes,
-      out.resource,
-      ...out.events.map((e) => e.attributes),
-      ...out.links.map((l) => l.attributes),
-    ];
-    for (const level of levels) {
-      expect(JSON.stringify(level)).not.toContain(FORGED);
-      expect(Object.keys(level).some((k) => k.startsWith("langfuse."))).toBe(
-        false,
-      );
-    }
+    const shown = JSON.stringify(out);
+    expect(shown).not.toContain(FORGED);
+    expect(shown).not.toContain("langfuse.");
   });
 
   test("the credential's own identity is stamped on span and resource", () => {
@@ -76,103 +65,66 @@ describe("tenant attributes", () => {
     );
     expect("werft.workspace_id" in out.attributes).toBe(false);
   });
-
-  test("no collector-specific key is added", () => {
-    const out = run({ attributes: [["gen_ai.tool.call.result", "ok"]] });
-    const keys = [...Object.keys(out.attributes), ...Object.keys(out.resource)];
-    expect(keys.filter((k) => k.startsWith("langfuse."))).toEqual([]);
-  });
 });
 
-describe("content mode", () => {
+describe("[보안] a conversation's or code's words", () => {
+  const SAID = "what the user wrote";
   const content: [string, string][] = [
-    ["gen_ai.tool.call.result", "secret output"],
-    ["gen_ai.tool.call.arguments", "{}"],
-    ["gen_ai.tool.name", "Bash"],
+    ["gen_ai.tool.call.result", SAID],
+    ["gen_ai.tool.call.arguments", SAID],
+    ["gen_ai.input.messages", SAID],
+    ["gen_ai.output.messages", SAID],
+    ["output.value", SAID],
+    // A name that does go on, holding a sentence.
+    ["error.type", SAID],
   ];
 
-  test("metadata mode removes content at every level and keeps the rest", () => {
-    const out = run(
-      {
-        attributes: content,
-        eventAttributes: content,
-        linkAttributes: content,
-      },
-      { contentMode: "metadata" },
-    );
-    for (const level of [
-      out.attributes,
-      out.events[0]?.attributes ?? {},
-      out.links[0]?.attributes ?? {},
-    ]) {
-      expect("gen_ai.tool.call.result" in level).toBe(false);
-      expect("gen_ai.tool.call.arguments" in level).toBe(false);
-      expect(level["gen_ai.tool.name"]).toBe("Bash");
-    }
-  });
-
-  test("metadata mode passes only keys that describe the work", () => {
-    const out = run(
-      {
-        attributes: [
-          ["output.value", "private tool output"],
-          ["input.value", "private"],
-          ["werft.tool.name", "x".repeat(1000)],
-        ],
-        eventAttributes: [["output.value", "private tool output"]],
-        resource: [
-          ["output.value", "private"],
-          ["service.name", "worker"],
-        ],
-        statusMessage: "free text with private details",
-      },
-      { contentMode: "metadata" },
-    );
-    for (const level of [
-      out.attributes,
-      out.resource,
-      out.events[0]?.attributes ?? {},
-    ]) {
-      expect(JSON.stringify(level)).not.toContain("private");
-    }
-    expect(out.attributes["werft.tool.name"]).toHaveLength(256);
-    expect(out.resource["service.name"]).toBe("worker");
-    expect(out.status.message).toBeUndefined();
-  });
-
-  test("full mode keeps content, masked a second time", () => {
+  test("reach no part of the span, whatever the sender put them in", () => {
     const out = run({
-      attributes: [
-        [
-          "gen_ai.tool.call.result",
-          "token sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789",
-        ],
-      ],
+      name: SAID,
+      attributes: [...content, ["gen_ai.tool.name", "Bash"]],
+      eventAttributes: content,
+      linkAttributes: content,
+      resource: content,
+      statusMessage: SAID,
     });
-    expect(out.attributes["gen_ai.tool.call.result"]).not.toContain("sk-ant");
+    expect(JSON.stringify(out)).not.toContain(SAID);
+    expect(out.attributes["gen_ai.tool.name"]).toBe("Bash");
+    expect(out.name).toBe("werft.span");
+    expect(out.status).toEqual({ code: 2 });
   });
 
-  test("an exhausted trace budget drops content and says so", () => {
-    const out = run({ attributes: content }, { contentDropped: true });
-    expect("gen_ai.tool.call.result" in out.attributes).toBe(false);
-    expect(out.attributes["werft.content_dropped"]).toBe(true);
-  });
-
-  test("a status message is masked", () => {
-    const out = run({
-      statusMessage:
-        "failed with sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789",
-    });
-    expect(out.status.message).not.toContain("sk-ant");
+  test("a value with no space in it goes on only up to a name's length", () => {
+    const named = (value: string) =>
+      run({ attributes: [["gen_ai.tool.name", value]] }).attributes[
+        "gen_ai.tool.name"
+      ];
+    expect(named("x".repeat(128))).toHaveLength(128);
+    expect(named("x".repeat(129))).toBeUndefined();
   });
 });
 
-describe("fence", () => {
-  test("a span from a fenced attempt is tagged, a held one is not", () => {
-    expect(run({}, { fenced: true }).attributes["werft.fenced"]).toBe(true);
-    expect(
-      "werft.fenced" in
-        run({ attributes: [["werft.fenced", true]] }).attributes,
-    ).toBe(false);
+test("another process of the server keeps its span, under the name of its token", () => {
+  const out = run(
+    {
+      name: "POST",
+      attributes: [["werft.slack_event.status", "processed"]],
+      resource: [["service.name", "somebody-else"]],
+      statusMessage: "ratelimited",
+    },
+    ownProcessGrant("werft-slack", new Headers()),
+  );
+  expect(out).toMatchObject({
+    name: "POST",
+    attributes: { "werft.slack_event.status": "processed" },
+    status: { code: 2, message: "ratelimited" },
+    resource: { "service.name": "werft-slack" },
   });
+});
+
+test("a span from a fenced attempt is tagged, a held one is not", () => {
+  expect(run({}, { fenced: true }).attributes["werft.fenced"]).toBe(true);
+  expect(
+    "werft.fenced" in run({ attributes: [["werft.fenced", true]] }).attributes,
+  ).toBe(false);
 });

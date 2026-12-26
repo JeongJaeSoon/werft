@@ -2,16 +2,15 @@
 // at scrape time. It keeps no state, so one replica is one scrape target and
 // a restart loses nothing.
 import * as schema from "@werft-ai/db";
-import { readPlatformMetrics } from "@werft-ai/db";
 import { createEnforcedPool, JOB_POOL_TIMEOUTS } from "@werft-ai/db/pool";
 import type { StructuredLogger } from "@werft-ai/observability";
-import { InstallationConfigUnavailableError } from "@werft-ai/platform";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { requiredDatabaseUrl } from "../database-url.ts";
 import { roleLogger } from "../role-logger.ts";
 import { onStopSignals } from "../role-start.ts";
 import { installationConfigOf } from "../wiring/installation-config.ts";
-import { renderMetrics, TURN_DURATION_BUCKETS } from "./families.ts";
+import { renderFamilies } from "./families.ts";
+import { readPlatformFamilies } from "./platform-families.ts";
 
 const DEFAULT_METRICS_PORT = 9464;
 const CONTENT_TYPE = "text/plain; version=0.0.4; charset=utf-8";
@@ -79,29 +78,7 @@ export function serveMetrics(environment: NodeJS.ProcessEnv = process.env) {
   const installationConfig = installationConfigOf(db, logger);
   const handler = metricsHandler(
     async () =>
-      renderMetrics(
-        await readPlatformMetrics(db, {
-          // The scheduler's budget, so the launch queue counts what it
-          // would launch.
-          budget: await installationConfig
-            .sessionBudget()
-            .catch((error: unknown) => {
-              if (error instanceof InstallationConfigUnavailableError) {
-                return null;
-              }
-              throw error;
-            }),
-          buckets: TURN_DURATION_BUCKETS,
-          storageLimitBytes: await installationConfig
-            .get("storage_limit_bytes")
-            .catch((error: unknown) => {
-              if (error instanceof InstallationConfigUnavailableError) {
-                return null;
-              }
-              throw error;
-            }),
-        }),
-      ),
+      renderFamilies(await readPlatformFamilies(db, installationConfig)),
     logger,
   );
   const server = Bun.serve({ port, fetch: handler });

@@ -17,6 +17,7 @@ import {
   createPostgresDecisionLog,
   createPostgresEgressDestinationStore,
   memberships,
+  monitoringConnections,
   providerConnections,
   users,
   workspaces,
@@ -1025,7 +1026,7 @@ describe("what is never an allowed address", () => {
   test("the trace collector's host, on any port", async () => {
     const traced = createEgressDestinationService({
       ...deps,
-      collectorHost: "docs.example.com",
+      collectorHost: async () => "docs.example.com",
     });
     for (const port of [443, 4318]) {
       expect(
@@ -1039,32 +1040,23 @@ describe("what is never an allowed address", () => {
     expect(await rowCount()).toBe(1);
   });
 
-  test("the trace collector's host, read from this process's settings when the server passes none", async () => {
-    // The server builds these routes with no tracing: they read OTEL_* here.
-    const TRACING = {
-      OTEL_TRACES_EXPORTER: "otlp",
-      OTEL_EXPORTER_OTLP_ENDPOINT: "http://collector.example.com:4318",
-      TRACE_INGEST_URL: "http://api:4319",
-    };
-    const saved = Object.keys(TRACING).map(
-      (name) => [name, process.env[name]] as const,
-    );
-    Object.assign(process.env, TRACING);
-    let routes: ReturnType<typeof egressDestinationRoutes>;
-    try {
-      routes = egressDestinationRoutes({
-        db,
-        authorization: deps.authorization,
-        network: deps.network,
-        objectStoreUrl: null,
-        redirectHosts: deps.redirectHosts,
-      });
-    } finally {
-      for (const [name, value] of saved) {
-        if (value === undefined) delete process.env[name];
-        else process.env[name] = value;
-      }
-    }
+  test("the host monitoring data goes to, as it is connected now", async () => {
+    await db.insert(monitoringConnections).values({
+      source: "werft",
+      target: {
+        destination: "custom",
+        endpoint: "http://collector.example.com:4318",
+      },
+      signals: ["traces"],
+      hasCredential: false,
+    });
+    const routes = egressDestinationRoutes({
+      db,
+      authorization: deps.authorization,
+      network: deps.network,
+      objectStoreUrl: null,
+      redirectHosts: deps.redirectHosts,
+    });
     const web = fakeWebSessions(ws.a);
     const response = await createApiApp({
       identity: web.identity,
@@ -1439,7 +1431,7 @@ describe("saved allowed addresses the console would refuse now", () => {
         asked.push(host);
         return deps.resolve(host);
       },
-      collectorHost: null,
+      collectorHost: async () => null,
     });
     return { found, asked };
   }
