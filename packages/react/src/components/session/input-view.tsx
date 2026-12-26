@@ -46,9 +46,11 @@ export function InputView({
             label: names.tool,
             value:
               rawLabel === undefined ? (
-                <span className="font-mono text-caption">{request.tool}</span>
+                <span className="font-mono text-caption [overflow-wrap:anywhere]">
+                  {request.tool}
+                </span>
               ) : (
-                request.tool
+                <span className="[overflow-wrap:anywhere]">{request.tool}</span>
               ),
           },
           ...details.map(({ name, value }) => ({
