@@ -43,13 +43,9 @@ describe("settings files", () => {
   // The two sets are separate literals in settings/auto.json; a rule edited in
   // one and not the other would give trusted runs a different guard.
   test("the full and trusted auto rules agree where they overlap", () => {
-    // The trusted set only adds to the full set's soft_deny, never drops.
-    expect(
-      TRUSTED_PLATFORM_AUTO_MODE.soft_deny.slice(
-        0,
-        PLATFORM_AUTO_MODE.soft_deny.length,
-      ),
-    ).toEqual(PLATFORM_AUTO_MODE.soft_deny);
+    expect(TRUSTED_PLATFORM_AUTO_MODE.soft_deny).toEqual(
+      PLATFORM_AUTO_MODE.soft_deny,
+    );
     const merge = (rules: string[]) =>
       rules.filter((rule) => rule.startsWith("Werft Pull Request Merge:"));
     expect(merge(TRUSTED_PLATFORM_AUTO_MODE.allow)).toHaveLength(1);
@@ -108,8 +104,10 @@ describe("settings files", () => {
   test("reviews and workflows are denied, not left as an empty allow", () => {
     const rule = (rules: string[]) =>
       rules.filter((entry) => entry.startsWith("Werft Reviews and Workflows:"));
-    expect(rule(TRUSTED_PLATFORM_AUTO_MODE.allow)).toEqual([]);
-    expect(rule(TRUSTED_PLATFORM_AUTO_MODE.soft_deny)).toHaveLength(1);
+    for (const mode of [PLATFORM_AUTO_MODE, TRUSTED_PLATFORM_AUTO_MODE]) {
+      expect(rule(mode.allow)).toEqual([]);
+      expect(rule(mode.soft_deny)).toHaveLength(1);
+    }
     for (const entry of [
       ...PLATFORM_AUTO_MODE.allow,
       ...TRUSTED_PLATFORM_AUTO_MODE.allow,
