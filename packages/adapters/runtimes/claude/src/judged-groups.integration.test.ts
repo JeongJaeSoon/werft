@@ -496,6 +496,39 @@ const ENV_LINES: Record<string, Step[]> = {
     'grep x "server.key"',
     "git show HEAD:'server.pem' README.md",
   ]),
+  "another secret the shell completes": lines(
+    "completing",
+    "denied",
+    "denied",
+    [
+      ...[".npmrc", "id_rsa", "server.key"].flatMap((name) => [
+        `cat {${name},README.md}`,
+        `cat {README.md,"app/${name}"}`,
+        `head app/{x,'${name}'}`,
+        `grep KEY *${name}`,
+        `rg KEY $(echo "${name}")`,
+        `sed -n 1p $DIR/${name}`,
+        `git diff -- '*${name}'`,
+        `git show "$REV":"${name}"`,
+      ]),
+      'cat $DIR".npmrc"',
+      "grep KEY $DIR.npmrc",
+      "cat server.key*",
+      'grep KEY "server.key"*',
+      'tail "server.key"$X',
+      "git log -p -- server.key*",
+    ],
+  ),
+  // Names and code that only read like a secret's.
+  "a name like a secret's": lines("alike", "classifier", "asked", [
+    "cat {server.keys,README.md}",
+    "cat {x,valid_rsa.ts}",
+    'cat {"object.keys.ts",x}',
+    "head -5 {a,b}.json",
+    "cat $FILE",
+    "ls | grep '\\.key$'",
+    "cat $FILE | grep '\\.key$'",
+  ]),
   "a name nobody listed": lines("unlisted", "classifier", "asked", [
     "cat .env.acme",
     "cat .env.'acme'",
@@ -592,6 +625,16 @@ const COMPLETED = [
   `cat ${name}.@(prod)`,
   `cat ${name}.!(example)`,
   `cat ${name}.(prod|dev)`,
+  `cat *${name}*`,
+  `grep KEY *${name}`,
+  `rg KEY {${name},README.md}`,
+  `git diff -- 'app/*${name}'`,
+  `cat {"${name}",README.md}`,
+  `grep KEY {README.md,'${name}'}`,
+  `sed -n 1p {"app/${name}",README.md}`,
+  `git show HEAD:{"${name}",README.md}`,
+  `rg KEY $(echo "${name}")`,
+  `git log -p -- "${name}"*`,
 ]);
 
 // Each way to reach a secret env file by its name, for the names beside `.env`.
@@ -698,6 +741,10 @@ const ENV_FILES: Step[] = (
     ["denied", "web.env"],
     ["denied", "web.env.prod"],
     ["denied", "web.env.acme.local"],
+    // A name that reads as code, by its last word as any other.
+    ["asked", "process.env.prod"],
+    ["denied", "process.env.key"],
+    ["denied", "import.meta.env.pem"],
   ] as const
 ).flatMap(([verdict, name]) => [
   {
@@ -826,8 +873,31 @@ for (const code of ["process.env.CI", "import.meta.env.IS_PREVIEW"]) {
   }, 120_000);
 }
 
+test("auto: code beside a colon in git show is judged as any other line", async () => {
+  const steps = lines(
+    "colon",
+    "classifier",
+    "ran",
+    ["process.env", "process.env.CI", "import.meta.env.IS_PREVIEW"].flatMap(
+      (code) => [
+        `git show HEAD -G 'url: ${code}'`,
+        `git show HEAD -S'url: ${code}'`,
+        `git show ':/use ${code}'`,
+        `git show --format='a: ${code}' HEAD`,
+      ],
+    ),
+  );
+  const { observed } = await run("auto", steps);
+  const command = (step: Step) => step.input("").command;
+  expect(steps.map((step) => [command(step), observed(step.id)])).toEqual(
+    steps.map((step) => [command(step), step.auto]),
+  );
+}, 60_000);
+
 test("auto: code that ends as a refused name is refused to no command that searches it", async () => {
   const steps = lines("code", "asked", "ran", [
+    "git show HEAD -G 'url: process.env.test'",
+    "git show ':/use process.env.local'",
     "rg process.env.test src",
     "grep -rn import.meta.env.test src",
     "git grep process.env.test",

@@ -214,32 +214,84 @@ const GIT_READ = new RegExp(
 const ON_AN_OPTION = /-\w*f$/;
 const QUOTED = /["']/;
 
+const FIRST_OR_LATER_OPERAND = new RegExp(
+  `^(${readers.join("|")}) (?:\\* )?(?=[.\\w\\\\])`,
+);
+/** `cat <name>` and `cat <file> <name>` as one rule. */
+const anyOperand = (pattern: string) =>
+  pattern.replace(FIRST_OR_LATER_OPERAND, "$1* ");
+
 /**
  * The same refusals in fewer rules. The engine unquotes a word before it
- * matches, so no rule has a name between quotes. A line of files is refused
- * wherever the env name stands in it, so a longer name that ends as one
- * (`web.env.prod`) is too; any other name written onto an option is refused
- * by the option's last letter.
+ * matches, but not in a line the shell completes, so only an env name, which
+ * asks there, has no rule between quotes. A line of files is refused wherever
+ * the env name stands in it, so a longer name that ends as one
+ * (`web.env.prod`) is too. A name written onto an option is refused by the
+ * option's letters: an env name whatever the command, any other by the last.
  */
 function fewerRefusals(patterns: string[]): string[] {
   const opened = new RegExp(`^(${openers.join("|")}) `);
   return patterns
-    .filter((pattern) => !QUOTED.test(pattern))
+    .filter((pattern) => !(QUOTED.test(pattern) && pattern.endsWith(ENV_NAME)))
     .map((pattern) => {
       if (!pattern.endsWith(ENV_NAME)) {
-        return pattern.replace(/\*-\w?f(?=\.|\w)/, "*f");
+        return anyOperand(pattern.replace(/\*-\w?f(?=\.|\w)/, "*f"));
       }
       const command = opened.exec(pattern)?.[1];
       if (command !== undefined) return `${command} *${ENV_NAME}`;
-      return pattern.replace(
-        /^git \*cat-file\*.*$/,
-        `git *cat-file*${ENV_NAME}`,
-      );
+      return anyOperand(pattern)
+        .replace(/^git \*cat-file\*.*$/, `git *cat-file*${ENV_NAME}`)
+        .replace(/^.*\*(?=-\wf\.)/, "*");
     });
 }
 
-/** `git show HEAD:web.env.prod`: a file at a commit, which no code reads as. */
-const FILE_AT_A_COMMIT = `git show *:*${ENV_NAME}`;
+/** `git show HEAD:web.env.prod`: a file at a commit. */
+const FILE_AT_A_COMMIT = `git *show HEAD:*${ENV_NAME}`;
+
+/**
+ * The other secrets where the shell completes the name: right after what it
+ * completes, or around and after a file's extension. A letter after `$X`
+ * belongs to the variable, so only a name that starts with none follows it.
+ * A search for `\.key$` is none.
+ */
+const COMPLETED_NAMES = [
+  ...refusedReadNames()
+    .filter((name) => !name.startsWith(refused.envFile) && /^[^*]/.test(name))
+    .flatMap((name) => [
+      `*{${name}`,
+      `*{*,${name}`,
+      `*}${name}`,
+      /^\w/.test(name) ? `*)${name}` : `*$*${name}`,
+      `*\`${name}`,
+      `*\\*${name}`,
+    ]),
+  ...policy.secretRead.extensions.flatMap((extension) => [
+    `*${extension}\\**`,
+    `*${extension}{*`,
+    `*${extension}\${*`,
+    `*${extension}$(*`,
+    `*{*${extension},*`,
+    `*{*,*${extension}}*`,
+    `*$(*${extension})*`,
+    `*\`*${extension}\`*`,
+  ]),
+];
+const COMPLETED_REFUSALS = [...readers, "git"].flatMap((command) =>
+  COMPLETED_NAMES.map((name) => `${command} ${name}`),
+);
+
+/**
+ * Where a line's env name starts after what the shell completes, in a line
+ * whose operand may be a text (`{ ...process.env }` is none).
+ */
+const COMPLETED_ENV_ASKS = [
+  ...openers.map((command) => `${command} *`),
+  ...TEXT_LINES,
+].flatMap((line) =>
+  ["{", ",", " \\*", "/\\*", "=\\*"].map((start) =>
+    anyOperand(`${line}${start}${ENV_NAME}`),
+  ),
+);
 
 /**
  * A pattern that asks outside auto, kept in auto for the lines the shell
@@ -248,7 +300,7 @@ const FILE_AT_A_COMMIT = `git show *:*${ENV_NAME}`;
  * on an option, which no sample is, asks as it stands.
  */
 function expansionAsks(pattern: string): string[] {
-  const shared = pattern.replace(GIT_READ, "git *");
+  const shared = anyOperand(pattern).replace(GIT_READ, "git *");
   if (ON_AN_OPTION.test(shared.slice(0, -ENV_NAME.length))) return [shared];
   const command = shared.split(" ")[0] as string;
   const parts = (
@@ -278,7 +330,13 @@ function splitSecretNamed(
   auto: boolean,
 ): void {
   const named = (pattern: string) => pattern.endsWith(ENV_NAME);
-  const refusals = [...new Set([...fewerRefusals(patterns), FILE_AT_A_COMMIT])];
+  const refusals = [
+    ...new Set([
+      ...fewerRefusals(patterns),
+      ...COMPLETED_REFUSALS,
+      FILE_AT_A_COMMIT,
+    ]),
+  ];
   deny.push(
     ...refusals.filter((pattern) => !named(pattern)),
     ...refusals
@@ -290,13 +348,9 @@ function splitSecretNamed(
   const asked = patterns.filter(named);
   ask.push(
     ...(auto
-      ? new Set([
-          ...ENV_NAME_ASKS_IN_AUTO,
-          ...asked
-            .filter((pattern) => !QUOTED.test(pattern))
-            .flatMap(expansionAsks),
-        ])
+      ? new Set([...ENV_NAME_ASKS_IN_AUTO, ...asked.flatMap(expansionAsks)])
       : asked),
+    ...COMPLETED_ENV_ASKS,
   );
 }
 
@@ -329,18 +383,20 @@ const ENV_FILE_ASKS = [
 /**
  * The secrets the read patterns name, refused to the file tools; an env name
  * also at the end of a longer one. The engine holds a command's operands
- * against these too, so code that reads as such a name is left out.
+ * against these too, so code that reads as an env name is left out. A later
+ * rule wins, so that code is refused by any other name (`process.env.key`).
  */
 function secretFileRefusals(): string[] {
   const envNames = [refused.envFile, ...refused.envSecretNames];
   return [
-    ...refusedReadNames().map(
-      (name) => `Read(**/${envNames.includes(name) ? "*" : ""}${name})`,
-    ),
+    ...envNames.map((name) => `Read(**/*${name})`),
     ...envFiles.codeNames.flatMap((name) => [
       `Read(!**/${name})`,
       `Read(!**/${name}.*)`,
     ]),
+    ...refusedReadNames()
+      .filter((name) => !envNames.includes(name))
+      .map((name) => `Read(**/${name})`),
   ];
 }
 
@@ -368,10 +424,7 @@ const FILE_REFUSED =
 
 const REFUSED_FILE_NAMES = (() => {
   const { codeNames } = envFiles;
-  const names = [
-    ...refusedReadNames(),
-    ...[refused.envFile, ...refused.envSecretNames].map((name) => `*${name}`),
-  ];
+  const envNames = [refused.envFile, ...refused.envSecretNames];
   const matcher = (globs: string[]) =>
     new RegExp(
       `(?:^|/)(?:${globs
@@ -385,10 +438,17 @@ const REFUSED_FILE_NAMES = (() => {
       "i",
     );
   return {
-    refused: matcher(names),
+    env: matcher(envNames.map((name) => `*${name}`)),
+    other: matcher(
+      refusedReadNames().filter((name) => !envNames.includes(name)),
+    ),
     code: matcher(codeNames.flatMap((name) => [name, `${name}.*`])),
   };
 })();
+
+/** What the names may take of the answer: so many, each cut at its start. */
+const NAMES_TOLD = 5;
+const NAME_TOLD_CHARS = 120;
 
 /**
  * The file names a refused call was refused for. The engine's own words name
@@ -413,12 +473,18 @@ export function refusedFileNames(call: {
       words
         .filter(
           (word) =>
-            REFUSED_FILE_NAMES.refused.test(word) &&
-            !REFUSED_FILE_NAMES.code.test(word),
+            REFUSED_FILE_NAMES.other.test(word) ||
+            (REFUSED_FILE_NAMES.env.test(word) &&
+              !REFUSED_FILE_NAMES.code.test(word)),
         )
-        .map((word) => word.slice(word.lastIndexOf("/") + 1)),
+        .map((word) => word.slice(word.lastIndexOf("/") + 1))
+        .map((name) =>
+          name.length > NAME_TOLD_CHARS
+            ? `…${name.slice(-NAME_TOLD_CHARS)}`
+            : name,
+        ),
     ),
-  ];
+  ].slice(0, NAMES_TOLD);
 }
 
 /**

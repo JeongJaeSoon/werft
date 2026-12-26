@@ -122,9 +122,8 @@ describe("settings files", () => {
         const rule = `Bash(${pattern})`;
         if (auto && pattern.includes(".env*")) continue;
         if (kept.has(rule)) continue;
-        // No rule of its own: judged, held by a wider rule, or a name between
-        // quotes, which the engine takes off before it matches.
-        if ((auto && judged.has(rule)) || /["']/.test(pattern)) continue;
+        // No rule of its own: judged, or held by a wider rule.
+        if (auto && judged.has(rule)) continue;
         expect([rule, deny.some((other) => covers(other, rule))]).toEqual([
           rule,
           true,
@@ -166,7 +165,13 @@ describe("settings files", () => {
         ["Read(!**/process.env.*)", "deny"], // 7, code and no file
         ["Read(**/*.key)", "deny"], // 7
         ["Bash(cat *.env.prod)", "deny"], // 7, wherever the name stands
-        ["Bash(git show *:*.env.prod)", "deny"], // 8, the same at a commit
+        ["Bash(git *show HEAD:*.env.prod)", "deny"], // 8, the same at a commit
+        ["Bash(cat* .npmrc*)", "deny"], // 7, the first operand or a later one
+        ['Bash(cat *.key"*)', "deny"], // 7, between quotes
+        ["Bash(cat *{.npmrc*)", "deny"], // 7, a name the shell completes
+        ["Bash(cat *.key\\**)", "deny"], // 7, likewise
+        ["Bash(grep *{.env*)", "ask"], // 7, likewise
+        ["Bash(*-nf.env.prod *)", "deny"], // 7, on an option
         ["Bash(git *show*:.npmrc*)", "deny"], // 8
         ["Bash(git add *credentials*)", "deny"], // 9
         ["Bash(sed -i*)", "judged"], // 10
@@ -305,7 +310,7 @@ describe("settings files", () => {
     const outside = workspaceRules(base.cwd, { auto: false });
     const shell = (rules: string[], program: string) => {
       const own = rules
-        .filter((rule) => rule.startsWith(`Bash(${program} `))
+        .filter((rule) => new RegExp(`^Bash\\(${program}[ *]`).test(rule))
         .map((rule) => asPattern(rule.slice("Bash(".length, -1)));
       return (line: string) => own.some((rule) => rule.test(line));
     };
@@ -442,6 +447,74 @@ describe("settings files", () => {
         tool_response: file,
       }),
     ).toEqual([".ENV.PROD"]);
+    // Code by its name, a key file by its end.
+    expect(bash("cat process.env.key process.env.prod")).toEqual([
+      "process.env.key",
+    ]);
+    // A few names, none of them long.
+    const many = Array.from({ length: 40 }, (_, i) => `${i}.key`);
+    expect(bash(`cat ${many.join(" ")}`)).toEqual(many.slice(0, 5));
+    const [long = ""] = bash(`cat ${"a".repeat(10_000)}.key`);
+    expect(long).toMatch(/^…a+\.key$/);
+    expect(long.length).toBeLessThan(200);
+  });
+
+  test("a secret's name beside what the shell completes is refused to each reader, and a name or a code like it is not", () => {
+    const readers = [
+      ...["cat", "head -5", "tail README.md", "grep K", "rg K", "sed -n 1p"],
+      ...["git show HEAD:", "git diff --", "git log -p --", "git grep K --"],
+      "git cat-file -p HEAD:",
+    ];
+    const lines = (shapes: string[], names: string[]) =>
+      readers.flatMap((reader) =>
+        names.flatMap((name) =>
+          shapes.map(
+            (shape) =>
+              `${reader}${reader.endsWith(":") ? "" : " "}${shape.replace("@", () => name)}`,
+          ),
+        ),
+      );
+    const starts = [
+      ...[".npmrc", ".yarnrc.yml", ".pypirc", ".netrc", "id_rsa", "id_ecdsa"],
+      ...["id_ed25519", "service-account-x.json", ".git/config"],
+      ".aws/credentials",
+    ];
+    const ends = ["a.pem", "a.key", "a.p12", "a.pfx", "a.keystore"];
+    const around = [
+      ...["{@,x}", "{x,@}", "app/{x,@}", "{x,app/@}", "$" + "{X}/@"],
+      ...["$(echo @)", "`echo @`", "*@", "app/*@", "*/@"],
+      ...['{"@",x}', "{x,'@'}", "{x,'app/@'}", '$(echo "@")'],
+    ];
+    const refusedLines = [
+      ...lines([...around, "$" + "{X}@", "$(echo app/)@"], starts),
+      ...lines(["$X@"], [".npmrc", ".git/config"]),
+      ...lines([...around, "@*", "@{,.old}", "@$" + "{X}", '"@"*'], ends),
+      ...lines(['"@"$X', "'@'?"], ends),
+    ];
+    const other = [
+      ...["server.keys", "object.keys.ts", "x.keymap.ts", "docs/npmrc.md"],
+      ...["service_account.ts", "x.pemx", "keys/index.ts", ".gitignore"],
+    ];
+    const freeLines = [
+      ...lines(["{@,x}", "{x,@}", "$X/@", "*/@", "@*", '"@"*'], other),
+      ...lines(["{x,@}", "@*", "*@"], ["valid_rsa.ts"]),
+      ...lines(["@"], ["*", "*.ts", "src/*", "{a,b}.json", "*.{json,md}"]),
+      ...lines(["@"], ["$FILE", '"$FILE"', "$(git ls-files)", "src/**/*.ts"]),
+      ...["'\\.key$'", "'event.key)' src", "'event.key, x' src"].flatMap(
+        (code) => [`grep -rn ${code}`, `rg ${code}`, `git log -S ${code}`],
+      ),
+      ...["git show HEAD -G 'url: process.env'", "cat a.ts | grep '\\.key$'"],
+      ...["git show HEAD -S'url: process.env.test'"],
+      ...["git show ':/use process.env.local'", "ls | grep '\\.key$'"],
+    ];
+    for (const auto of [true, false]) {
+      const denied = workspaceRules(base.cwd, { auto })
+        .deny.filter((rule) => rule.startsWith("Bash("))
+        .map((rule) => asPattern(rule.slice("Bash(".length, -1)));
+      const refuses = (line: string) => denied.some((rule) => rule.test(line));
+      expect(refusedLines.filter((line) => !refuses(line))).toEqual([]);
+      expect(freeLines.filter(refuses)).toEqual([]);
+    }
   });
 
   // A write under .claude/ or to .mcp.json is left to the engine: it asks a
