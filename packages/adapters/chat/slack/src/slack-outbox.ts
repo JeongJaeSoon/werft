@@ -32,6 +32,7 @@ import {
   surfaceOutboxLook,
   surfaceToldKey,
 } from "@werft-ai/platform";
+import { publicChannelsOf } from "./channel-read-audience.ts";
 import {
   type RowDelivery,
   type RowDeliveryInput,
@@ -141,14 +142,27 @@ export type SlackOutboxDrain = {
 /** How long a row waits for its web input's Slack post before it closes. */
 export const SLACK_INPUT_HOLD_MS = 60 * 60_000;
 
+/** What tells who reads the channel a body goes to. */
+type RowForReaders = Pick<
+  SurfaceOutboxClaim,
+  "workspaceId" | "agentId" | "installationId" | "channelId" | "body"
+>;
+
 const saysToMembers = (body: SurfaceOutboxBody) =>
-  body.for_members !== undefined || body.foot?.for_members !== undefined;
+  body.for_members !== undefined ||
+  body.foot?.for_members !== undefined ||
+  body.routine_proposal?.sources?.some(
+    (source) => "unread" in source && source.unread !== undefined,
+  ) === true;
 
 /** The body with what it says to members alone in place of what it says to all. */
 function bodyForMembers(body: SurfaceOutboxBody): SurfaceOutboxBody {
   const { for_members, foot, ...rest } = body;
   const said = {
     ...rest,
+    ...(rest.routine_proposal && {
+      routine_proposal: { ...rest.routine_proposal, says_why: true as const },
+    }),
     ...(foot && {
       foot: {
         text: foot.for_members ?? foot.text,
@@ -191,7 +205,7 @@ export async function drainSlackOutbox(deps: {
     SurfaceOutboxDue &
     SurfaceOutboxWriter &
     Pick<SurfaceOutboxCards, "cards">;
-  slack: Pick<SlackBotApi, "setStatus" | "updateMessage"> &
+  slack: Pick<SlackBotApi, "setStatus" | "updateMessage" | "channelPlace"> &
     SlackBotSender &
     SlackDirectMessageApi;
   /** Null without a master key: rows wait, unsent. */
@@ -602,7 +616,7 @@ export async function drainSlackOutbox(deps: {
     );
   // Whether members alone read each such channel of a batch, all asked at once.
   // A stored answer still in force is not asked of Slack.
-  const askReaders = (batch: readonly SurfaceOutboxClaim[]) => {
+  const askReaders = (batch: readonly RowForReaders[]) => {
     const asked = new Map<string, Promise<boolean>>();
     for (const row of batch) {
       const key = channelKey(row);
@@ -615,10 +629,10 @@ export async function drainSlackOutbox(deps: {
   };
   // The row as it goes out: with its line for members where, as of now, they
   // alone read the channel.
-  const forReaders = async (
-    row: SurfaceOutboxClaim,
+  const forReaders = async <Row extends RowForReaders>(
+    row: Row,
     asked: Map<string, Promise<boolean>>,
-  ): Promise<SurfaceOutboxClaim> => {
+  ): Promise<Row> => {
     const key = channelKey(row);
     const answer = asked.get(key);
     if (!saysToMembers(row.body) || answer === undefined) return row;
@@ -641,6 +655,22 @@ export async function drainSlackOutbox(deps: {
     // Someone may have joined since the answer: the stored list says so.
     if (!(await deps.readByMembersOnly?.(row))) return row;
     return { ...row, body: bodyForMembers(row.body) };
+  };
+  // A look-around's card names the channels that are public as it is sent.
+  const namingPublic = async (
+    input: RowDeliveryInput,
+  ): Promise<RowDeliveryInput> => {
+    const { row } = input;
+    if (row.body.looked_at === undefined) return input;
+    const token = await deps
+      .botToken?.(row.workspaceId, row.appId)
+      .catch(() => null);
+    const looked_at = await publicChannelsOf(
+      deps.slack,
+      token ?? null,
+      row.body.looked_at,
+    );
+    return { ...input, row: { ...row, body: { ...row.body, looked_at } } };
   };
   const handoffLines =
     deps.handoffLines &&
@@ -694,7 +724,7 @@ export async function drainSlackOutbox(deps: {
           return (
             (await notInternal(input)) ??
             (await outsidersHeld(input)) ??
-            deps.delivery.direct(input)
+            deps.delivery.direct(await namingPublic(input))
           );
         }
         return (
@@ -878,16 +908,21 @@ export async function drainSlackOutbox(deps: {
       }
     }
     const cards = deps.outbox.cards;
-    const updateMessage = deps.slack.updateMessage;
+    const { updateMessage, channelPlace } = deps.slack;
     if (cards === undefined || updateMessage === undefined) return;
     try {
       const settled = await settleSlackCards({
         store: cards,
-        slack: { updateMessage },
+        slack: { updateMessage, ...(channelPlace && { channelPlace }) },
         botToken: botTokenOf,
         ...(deps.cardToken === undefined ? {} : { cardToken: deps.cardToken }),
         logger: deps.logger,
         mayTell,
+        forReaders: async (claim) => {
+          if (claim.install === undefined) return claim;
+          const row = { ...claim, ...claim.install };
+          return forReaders(row, askReaders([row]));
+        },
         ...(deps.foot === undefined ? {} : { foot: deps.foot }),
         consoleOrigin: deps.consoleOrigin,
         batchSize: SLACK_CARD_SETTLE_TIMING.batchSize,

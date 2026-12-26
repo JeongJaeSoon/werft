@@ -188,6 +188,25 @@ export const agentRoutinesKo = {
   "agent.routines.proposals.lookedAt": "본 곳: {channels} (지난 하루)",
   "agent.routines.run.proposals.noneUp": "제안 {count}건 · 올리지 못함",
   "agent.routines.run.channelSkipped": "{channel} 건너뜀:",
+  "agent.routines.run.channel.private_channel":
+    "비공개 채널이거나 에이전트에게 보이지 않음",
+  "agent.routines.run.channel.external_shared": "다른 회사와 공유된 채널",
+  "agent.routines.run.channel.sharing_unconfirmed":
+    "다른 회사와 공유됐는지 확인하지 못함",
+  "agent.routines.run.channel.channel_off": "이 채널에서 에이전트가 꺼져 있음",
+  "agent.routines.run.channel.not_in_channel":
+    "에이전트가 채널에 들어가 있지 않음",
+  "agent.routines.run.channel.outsiders_here":
+    "제안을 올릴 채널에 회사 밖 사람이 있음",
+  "agent.routines.run.channel.unavailable": "제때 읽지 못함",
+  "agent.routines.run.unreadPlace": "보지 못함 · {place}:",
+  "agent.routines.run.unreadPlace.only": "보지 못함 · {place}",
+  "agent.routines.run.unreadPlace.refused": "GitHub이 읽기를 거절함",
+  "agent.routines.run.unreadPlace.failed": "읽다가 실패함",
+  "agent.routines.run.unreadPlace.not_read": "이 회차에는 읽지 않음",
+  "agent.routines.run.unreadPlace.turned_off":
+    "에이전트 설정에서 꺼졌거나 빠짐",
+  "agent.routines.run.unreadPlace.not_yet": "아직 볼 수 없음",
   "agent.routines.source.channels": "Slack 채널 {channels}",
   "agent.routines.place.home": "홈 채널 {channel}",
   "agent.routines.place.homeWhy":
@@ -470,6 +489,24 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.proposals.lookedAt": "Looked at: {channels} (last day)",
   "agent.routines.run.proposals.noneUp": "Proposals: {count} · not posted",
   "agent.routines.run.channelSkipped": "Skipped {channel}:",
+  "agent.routines.run.channel.private_channel":
+    "it is private, or the agent cannot see it",
+  "agent.routines.run.channel.external_shared": "another company shares it",
+  "agent.routines.run.channel.sharing_unconfirmed":
+    "whether another company shares it could not be checked",
+  "agent.routines.run.channel.channel_off": "the agent is turned off there",
+  "agent.routines.run.channel.not_in_channel": "the agent is not in it",
+  "agent.routines.run.channel.outsiders_here":
+    "someone from outside the company is in the channel proposals go to",
+  "agent.routines.run.channel.unavailable": "it could not be read in time",
+  "agent.routines.run.unreadPlace": "Not looked at · {place}:",
+  "agent.routines.run.unreadPlace.only": "Not looked at · {place}",
+  "agent.routines.run.unreadPlace.refused": "GitHub refused the read",
+  "agent.routines.run.unreadPlace.failed": "reading it failed",
+  "agent.routines.run.unreadPlace.not_read": "not read in this run",
+  "agent.routines.run.unreadPlace.turned_off":
+    "turned off or removed in the agent's settings",
+  "agent.routines.run.unreadPlace.not_yet": "it cannot be read yet",
   "agent.routines.source.channels": "Slack channels {channels}",
   "agent.routines.place.home": "Home channel {channel}",
   "agent.routines.place.homeWhy":
@@ -752,6 +789,25 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.proposals.lookedAt": "確認した場所: {channels} (過去1日)",
   "agent.routines.run.proposals.noneUp": "提案{count}件・投稿できず",
   "agent.routines.run.channelSkipped": "{channel} をスキップ:",
+  "agent.routines.run.channel.private_channel":
+    "非公開か、エージェントから見えない",
+  "agent.routines.run.channel.external_shared": "ほかの会社と共有されている",
+  "agent.routines.run.channel.sharing_unconfirmed":
+    "ほかの会社と共有されているか確認できず",
+  "agent.routines.run.channel.channel_off":
+    "このチャンネルではエージェントがオフ",
+  "agent.routines.run.channel.not_in_channel": "エージェントが参加していない",
+  "agent.routines.run.channel.outsiders_here":
+    "提案を投稿するチャンネルに社外の人がいる",
+  "agent.routines.run.channel.unavailable": "時間内に読めず",
+  "agent.routines.run.unreadPlace": "確認できなかった場所 · {place}:",
+  "agent.routines.run.unreadPlace.only": "確認できなかった場所 · {place}",
+  "agent.routines.run.unreadPlace.refused": "GitHub が読み取りを拒否",
+  "agent.routines.run.unreadPlace.failed": "読み取りに失敗",
+  "agent.routines.run.unreadPlace.not_read": "この実行では読んでいない",
+  "agent.routines.run.unreadPlace.turned_off":
+    "エージェントの設定でオフか、外されている",
+  "agent.routines.run.unreadPlace.not_yet": "まだ確認できない",
   "agent.routines.source.channels": "Slack チャンネル {channels}",
   "agent.routines.place.home": "ホームチャンネル {channel}",
   "agent.routines.place.homeWhy":

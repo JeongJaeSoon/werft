@@ -320,24 +320,31 @@ domains:
       - packages/adapters/runtimes/codecs/
       - packages/storage/
     # Sized by .github/scripts/shard-weights.ts --target 480 from median file
-    # times of twelve PR runs, so each shard's tests take about eight
-    # minutes at most: ~1160s of tests over three shards, the slowest ~395s.
-    # That shard is session-handler.integration.test.ts almost alone: more
-    # shards cannot shorten it, only splitting the file can.
+    # times of nine runs, so each shard's tests take about eight minutes at
+    # most: ~1680s of tests over four shards, the slowest ~445s. A fifth
+    # shard would hold session-handler.integration.test.ts (~375s) alone:
+    # past that only splitting the file shortens it.
     # Files of 15s or more are named; every other file counts as 1s. A stale
     # weight only unbalances the shards.
-    shards: 3
+    shards: 4
     weights:
-      apps/control-host/src/slack/session-handler.integration.test.ts: 374
-      apps/control-host/src/slack/outbox.integration.test.ts: 179
-      apps/control-host/src/slack/routine-runs.integration.test.ts: 54
-      apps/web/src/routes/sessions.test.tsx: 35
-      apps/web/src/routes/agent-detail/slack.test.tsx: 30
-      apps/web/src/routes/agents.test.tsx: 27
-      apps/web/src/routes/agent-detail/github.test.tsx: 23
-      apps/web/src/routes/execution-limits.test.tsx: 21
-      apps/web/src/routes/settings-skill-repositories.test.tsx: 21
-      apps/web/src/routes/teams.test.tsx: 20
+      apps/control-host/src/slack/session-handler.integration.test.ts: 376
+      apps/control-host/src/slack/outbox.integration.test.ts: 297
+      apps/control-host/src/slack/thread-wait-wakes.test.ts: 74
+      apps/control-host/src/slack/handoff-lines.test.ts: 73
+      apps/control-host/src/slack/routine-runs.integration.test.ts: 71
+      apps/control-host/src/slack/handoff-wakes.test.ts: 48
+      apps/web/src/routes/sessions.test.tsx: 38
+      apps/web/src/routes/agent-detail/slack.test.tsx: 38
+      apps/control-host/src/slack/woken-turn-tasks.test.ts: 26
+      apps/web/src/routes/agents.test.tsx: 25
+      apps/web/src/routes/settings-skill-repositories.test.tsx: 23
+      apps/web/src/routes/teams.test.tsx: 21
+      apps/web/src/routes/agent-detail/github.test.tsx: 20
+      apps/control-host/src/slack/question-answer-changes.test.ts: 19
+      apps/control-host/src/slack/web-turn-endings.test.ts: 18
+      apps/web/src/routes/agent-detail/new-session.test.tsx: 17
+      apps/web/src/components/menu-search.test.tsx: 15
     reads_tree:
       - apps/web/src/routes/workspace-shell-split.test.tsx
       - packages/client/src/boundary.test.ts

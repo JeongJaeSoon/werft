@@ -1,3 +1,4 @@
+import { writesToAgent } from "@werft-ai/contracts";
 import {
   Badge,
   cn,
@@ -17,6 +18,7 @@ import { Busy } from "./busy.tsx";
 import { ClassifierNote } from "./classifier-note.tsx";
 import { useExpired, useExpiryFocus } from "./expiry.ts";
 import { InputView } from "./input-view.tsx";
+import { ToAgentNote } from "./to-agent-note.tsx";
 import { ToolSummary } from "./tool-summary.tsx";
 
 export interface ApprovalRowMessages extends ApprovalCardMessages {
@@ -63,7 +65,8 @@ export function ApprovalRow({
 }: ApprovalRowProps): JSX.Element {
   const titleId = useId();
   const inputId = useId();
-  const [inputOpen, setInputOpen] = useState(false);
+  // What an allow sends another agent lies open from the start.
+  const [inputOpen, setInputOpen] = useState(writesToAgent(request.tool));
   const [denying, setDenying] = useState(false);
   const expired = useExpired(request, now);
   const { noticeRef, within } = useExpiryFocus(expired);
@@ -79,6 +82,7 @@ export function ApprovalRow({
   const inputToggle = (
     <details
       className="min-w-0"
+      open={inputOpen}
       onToggle={(event) => setInputOpen(event.currentTarget.open)}
     >
       <summary
@@ -152,6 +156,7 @@ export function ApprovalRow({
               </span>
             </div>
             <ToolSummary summary={request.summary} verb={messages.summary} />
+            <ToAgentNote tool={request.tool} note={messages.toAgent} />
             {/* The input opens below the whole line, so the summary stays put. */}
             {inputToggle}
           </div>
@@ -182,6 +187,7 @@ export function ApprovalRow({
               {notice}
             </div>
             <ToolSummary summary={request.summary} verb={messages.summary} />
+            <ToAgentNote tool={request.tool} note={messages.toAgent} />
             {/* Its own line: after a dot it wrapped alone on a narrow line. */}
             {inputToggle}
           </div>

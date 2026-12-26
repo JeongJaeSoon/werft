@@ -204,6 +204,8 @@ export const sessionsKo = {
   "action.tool.closePullRequest": "PR 닫기",
   "action.tool.reopenPullRequest": "PR 다시 열기",
   "action.tool.attachRepository": "저장소 붙이기",
+  "action.tool.handOffWork": "다른 에이전트에게 맡기기",
+  "action.tool.answerAgent": "에이전트의 질문에 답하기",
   "action.tool.useTool": "{tool} 도구 사용",
   "action.tool.useMcpTool": "{server}의 {tool} 도구 사용",
   "session.pending.question": "질문",
@@ -249,6 +251,8 @@ export const sessionsKo = {
     "자동 모드의 분류기를 쓸 수 없어 판정하지 못했습니다.",
   "session.pending.classifierOnce":
     "허용하면 에이전트가 같은 호출을 한 번 다시 실행할 수 있습니다.",
+  "session.pending.toAgent":
+    "내 계정으로 본 내용이 들어 있을 수 있습니다. 허용하면 이 세션에서는 이 에이전트에게 보낼 때 다시 묻지 않습니다.",
   "session.chat.tools": "도구 호출 {count}",
   "session.chat.agent": "에이전트",
   "session.chat.egressDenied": "막은 주소: {destination} (허용 목록에 없음)",
@@ -674,6 +678,8 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "action.tool.closePullRequest": "Close a PR",
   "action.tool.reopenPullRequest": "Reopen a PR",
   "action.tool.attachRepository": "Attach a repository",
+  "action.tool.handOffWork": "Hand work to another agent",
+  "action.tool.answerAgent": "Answer an agent's question",
   "action.tool.useTool": "Use the {tool} tool",
   "action.tool.useMcpTool": "Use the {tool} tool of {server}",
   "session.pending.question": "Question",
@@ -725,6 +731,8 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "Auto mode's classifier was unavailable, so it gave no verdict.",
   "session.pending.classifierOnce":
     "If allowed, the agent may run the same call once more.",
+  "session.pending.toAgent":
+    "This may include what the agent read with your account. If you allow it, you won't be asked again about this agent in this session.",
   "session.chat.tools": "Tool calls {count}",
   "session.chat.agent": "Agent",
   "session.chat.egressDenied":
@@ -1153,6 +1161,8 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "action.tool.closePullRequest": "PRをクローズ",
   "action.tool.reopenPullRequest": "PRを再オープン",
   "action.tool.attachRepository": "リポジトリ追加",
+  "action.tool.handOffWork": "別のエージェントへの依頼",
+  "action.tool.answerAgent": "エージェントの質問への回答",
   "action.tool.useTool": "{tool}ツールの使用",
   "action.tool.useMcpTool": "{server}の{tool}ツールの使用",
   "session.pending.question": "質問",
@@ -1201,6 +1211,8 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
     "自動モードの分類器が使えず、判定できませんでした。",
   "session.pending.classifierOnce":
     "許可すると、エージェントは同じ呼び出しをもう一度だけ実行できます。",
+  "session.pending.toAgent":
+    "自分のアカウントで見た内容が含まれている可能性があります。許可すると、このセッションではこのエージェントについて再び確認しません。",
   "session.chat.tools": "ツール呼び出し {count}",
   "session.chat.agent": "エージェント",
   "session.chat.egressDenied":

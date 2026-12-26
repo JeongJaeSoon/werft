@@ -473,6 +473,8 @@ describe("answering from the Home tab", () => {
     });
     expect(h.last()).toContain(A.permissionAllow);
     expect(h.last()).toContain(A.permissionDeny);
+    expect(h.last()).toContain("command: bun run release");
+    expect(h.last()).toContain(`/sessions/${SESSION}|웹에서 열기`);
   });
 
   test("one who may not answer it reads nothing of it", async () => {

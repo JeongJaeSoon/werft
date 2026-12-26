@@ -227,16 +227,32 @@ scheduler는 worker가 내려간 지 24시간이 넘은 열린 세션의 작업 
 
 ### 남은 Codex 기록을 먼저 지우는 릴리스
 
-`v0.6.20` 다음 판의 migrate Job은 없어진 Codex 엔진의 release와 활성화 기록이 남아 있으면 남은 수를 적으며 실패한다. 그때 이 판이 지우는 표와 행은 그대로 있고, 앞선 migration은 적용된 채 남을 수 있다. **올리기 전에** [단일 서버 업그레이드의 해당 릴리스 절](/run-server/self-hosting/upgrade-compose#남은-codex-기록을-먼저-지우는-릴리스)의 SQL로 남은 수를 확인하고, 있으면 그 절대로 지운다. 이 판이 지우는 표와 행은 [그다음 절](/run-server/self-hosting/upgrade-compose#쓰지-않는-표와-행을-지우는-릴리스)에서 본다.
-
-`v0.6.20`으로 되돌릴 수 있다.
-
-- **`v0.6.21`에서 에이전트를 삭제했다면 10분이 지난 뒤에 되돌린다.** 그 10분은 `v0.6.21`의 서버가 켜진 채로 지나야 한다. 서버를 먼저 끄고 기다리면 남긴 bot token이 지워지지 않는다.
-- 이미 되돌렸고 [마스터 키 바꾸기](/run-server/self-hosting/recover#3-마스터-키-바꾸기)가 `purpose`가 `slack_card_token`인 `secret_values` 행에서 멈췄다면, 그 절의 순서로 모든 행을 옛 키로 되돌리고 `v0.6.21`로 다시 올린 뒤, 서버를 켠 채 10분이 지나면 되돌리고 키를 바꾼다.
+`v0.6.20` 다음 판의 migrate Job은 없어진 Codex 엔진의 release와 활성화 기록이 남아 있으면 남은 수를 적으며 실패한다. 이때 이 판이 지울 표와 행은 아직 그대로 있다. 먼저 실행된 이 판의 다른 migration은 적용된 채 남을 수 있고, 되돌리지 않아도 된다. **올리기 전에** [단일 서버 업그레이드의 해당 릴리스 절](/run-server/self-hosting/upgrade-compose#남은-codex-기록을-먼저-지우는-릴리스)의 SQL로 남은 수를 확인하고, 있으면 그 절대로 지운다. 이 판이 지우는 표와 행은 [그다음 절](/run-server/self-hosting/upgrade-compose#쓰지-않는-표와-행을-지우는-릴리스)에서 본다.
 
 ### 에이전트가 다른 에이전트에게 일을 맡기는 릴리스
 
 `v0.6.20` 다음 판부터 에이전트가 다른 에이전트에게 일을 맡긴다. 앞선 판으로 되돌리면, 맡긴 일에서 돌아온 답은 맡긴 세션을 볼 수 있는 사람 모두에게 보인다. 되돌리기 전에 할 일은 [단일 서버 업그레이드의 해당 릴리스 절](/run-server/self-hosting/upgrade-compose#에이전트가-다른-에이전트에게-일을-맡기는-릴리스)을 본다.
+
+### 삭제한 에이전트의 bot token을 잠시 남기는 릴리스
+
+**`v0.6.20` 다음 판에서 에이전트를 삭제했으면, 그 판의 서버를 켜 둔 채 10분이 지난 뒤에 `v0.6.20`으로 되돌린다.** 까닭과, 이미 되돌린 뒤 마스터 키 바꾸기가 멈췄을 때 할 일은 [단일 서버 업그레이드의 해당 릴리스 절](/run-server/self-hosting/upgrade-compose#삭제한-에이전트의-bot-token을-잠시-남기는-릴리스)을 본다.
+
+### worker 이미지에 개발 도구가 들어가는 릴리스
+
+`v0.6.20` 다음 판부터 worker 이미지에 npm(`npx` 포함), pip, make, gcc, g++, curl, jq, Go가 들어간다. 이 변경에는 DB migration이 없다.
+
+- **올리기 전에 노드의 디스크를 확인한다.** 받는 크기는 약 490 MB에서 약 750 MB로, 푼 크기는 약 1.1 GB에서 약 1.9 GB로 는다. 앞선 판의 이미지는 노드가 지울 때까지 함께 남는다.
+- **이미지가 없는 노드의 첫 세션은 더 늦게 뜬다.** GitHub의 표준 러너에서 재니 이미지를 받는 시간이 11~13초 늘었다. 노드의 네트워크와 디스크에 따라 다르다. 이미지가 있는 노드에서는 뜨는 시간이 앞선 판과 같다.
+- 첫 세션을 기다리게 하지 않으려면 `worker.prePull.enabled: true`로 이미지를 [미리 받아 둔다](/run-server/self-hosting/kubernetes#4-설치와-rollout). 기본은 전처럼 꺼짐이다.
+- **PostgreSQL이 worker나 `conversation-runtime`과 같은 노드에 있으면, 올리기 전에 도는 세션이 적은 때를 골라 그 노드에서 새 worker 이미지를 [직접 받아 둔다](/run-server/self-hosting/kubernetes#4-설치와-rollout).** 이미지를 받고 푸는 동안 PostgreSQL의 응답이 늦어질 수 있다. 약 18초 넘게 응답이 없으면 도는 세션이 끊겼다가 마지막 checkpoint부터 이어 간다. `worker.prePull`은 올리기가 시작된 뒤에 이미지를 받으므로 이 일을 대신하지 못한다. PostgreSQL이 다른 노드나 클러스터 밖에 있으면 하지 않아도 된다.
+- **공개 패키지 받기는 올려도 켜지지 않는다.** 있던 에이전트는 값이 그대로이고, 새로 만드는 에이전트도 워크스페이스 어드민이 [기본값을 켜기](/agents/network-access#package-registries) 전에는 꺼진 채다.
+- 앞선 판으로 되돌릴 수 있다. 되돌리기 전에 [일을 맡기는 릴리스](#에이전트가-다른-에이전트에게-일을-맡기는-릴리스)를 먼저 본다. 되돌리면 이 도구들이 세션에서 없어지고, 새 에이전트는 다시 꺼진 채로 만들어진다.
+- **되돌린 뒤 시작하지 못하는 세션이 있으면 PVC에 남은 패키지 폴더의 권한을 푼다.** 강제로 종료됐거나 폴더가 너무 많아 끝나기 전에 다 풀지 못한 worker는 쓰기가 막힌 폴더를 남길 수 있고, 앞선 판의 worker는 그 폴더를 지우지 못해 시작에 실패한다. 그 밖에 정상으로 끝난 worker는 스스로 풀어 두므로 할 일이 없다. [세션의 PVC를 붙인 `ws-copy` Pod](/run-server/self-hosting/reference/storage#닫힌-세션의-workspace에서-파일-꺼내기)를 worker Pod가 있는 namespace에 `readOnly` 두 곳을 `false`로 바꿔 띄우고, 아래를 한 번 돌린 뒤 그 Pod를 지운다. 멈춘 세션은 [복구](/run-server/self-hosting/recover)에서 `start_fresh`로 잇는다. 세션의 작업 파일은 바뀌지 않지만, 에이전트는 앞의 대화 맥락 없이 이어 간다.
+
+```sh
+kubectl -n <worker namespace> exec ws-copy -- \
+  sh -c 'chmod -R u+w /workspace/.git/werft-packages-*'
+```
 
 ### 이 판의 migration
 

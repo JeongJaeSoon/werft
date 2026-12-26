@@ -141,7 +141,7 @@ For releases up through `v0.6.13`, follow the corresponding version sections in 
 <a id="남은-codex-기록을-먼저-지우는-릴리스" />
 #### Release to delete leftover Codex records before
 
-From this release on, an agent's releases and activation events can never be deleted. Earlier releases made one exception, for the records of the Codex engine that is gone, and this release's migration removes it. **If such records are left, migrate fails with `Codex rows are left` and how many there are.** The table and rows this release deletes are then still there, and earlier migrations may stay applied. Delete the records and upgrade again, and it goes on from where it stopped. Check before you upgrade with the SQL below. On an installation that never used Codex, every number is 0.
+From this release on, an agent's releases and activation events can never be deleted. Earlier releases made one exception, for the records of the Codex engine that is gone, and this release's migration removes it. **If such records are left, migrate fails with `Codex rows are left` and how many there are.** The table and rows this release deletes are still there at that point. Other migrations of this release that ran first may stay applied, and you do not need to undo them. Delete the records and upgrade again, and the upgrade continues from where it stopped. Check before you upgrade with the SQL below. On an installation that never used Codex, every number is 0.
 
 ```sql
 WITH codex AS (
@@ -196,9 +196,6 @@ The agents counted in `active_agents` were on a Codex release, so they already d
 
 You can roll back to `v0.6.20`. That release neither reads nor writes the dropped table or the deleted rows.
 
-- **If you deleted an agent on `v0.6.21`, roll back once 10 minutes have passed.** The servers of `v0.6.21` must be running for those 10 minutes. If you stop them first and then wait, the bot token that was kept is not deleted.
-- If you already rolled back and [changing the master key](/run-server/self-hosting/recover#3-마스터-키-바꾸기) stopped at a `secret_values` row whose `purpose` is `slack_card_token`, put every row back under the old key as that section says, upgrade to `v0.6.21` again, keep the servers running for 10 minutes, then roll back and change the key.
-
 <a id="에이전트가-다른-에이전트에게-일을-맡기는-릴리스" />
 #### Release where an agent hands work to another agent
 
@@ -210,6 +207,40 @@ You can roll back to an earlier release. Check the following first. It applies t
   - For a session on the web or in a public channel, the person who started it can change its visibility to "Only me" before you roll back. A session changed to "Only me" cannot be widened again.
   - A private channel's session, and one no person started, such as one an agent key or a routine started, cannot be changed. If the answers handed work brought back to such a session must stay hidden, do not roll back.
 - **Work that must not go on.** While you are rolled back, handed work does not go on, and the session that took it is visible only to the person who first asked. It goes on when you upgrade again. To keep it from going on, stop the session that handed it over before you roll back.
+
+<a id="삭제한-에이전트의-bot-token을-잠시-남기는-릴리스" />
+#### Release that keeps a deleted agent's bot token for a short time
+
+From this release, when you delete an agent that has routines turned on in Slack, its bot token is kept for up to 10 minutes and then deleted. It is used only to mark the cards of those routines as ended ([Data handling and storage](/integrations/slack-data)). `v0.6.20` does not delete a token that is left.
+
+- **If you deleted an agent on this release, keep this release's servers running for 10 minutes before you roll back.** If you stop the servers and then wait, the token is not deleted.
+- If you already rolled back and [changing the master key](/run-server/self-hosting/recover#3-마스터-키-바꾸기) stopped at a row of `secret_values`, look up the row by the id in the output.
+
+  ```sql
+  SELECT purpose FROM secret_values WHERE id = '<row id>';
+  ```
+
+  If it is `slack_card_token`, do the following in order.
+  1. Put every row back under the old key as the master key section says, and start api and slack with the old key.
+  2. Upgrade to this release again and keep the servers running for 10 minutes.
+  3. Roll back to `v0.6.20` and change the key again from the start.
+
+<a id="worker-이미지에-개발-도구가-들어가는-릴리스" />
+#### The release that puts development tools in the worker image
+
+The worker image now has npm (with `npx`), pip, make, gcc, g++, curl, jq and Go. This change has no database migration.
+
+- **Check the disk before you upgrade.** The download grows from about 490 MB to about 750 MB, and the unpacked image from about 1.1 GB to about 1.9 GB. The earlier release's image stays alongside until you delete it. `conversation-runtime` uses the same image, so `upgrade` downloads it.
+- Once the image is downloaded, a session starts as fast as in the earlier release.
+- **The upgrade does not turn public package downloads on.** Existing agents keep their value, and new agents stay off until a workspace admin [turns the default on](/agents/network-access#package-registries). Only a new installation of Werft starts with it on.
+- In a Docker session, a program placed in `/tmp` still does not run. A package built from source can fail because of this ([Where fetched packages go, and `noexec` on `/tmp`](/run-server/self-hosting/build-images#package-directories)).
+- You can roll back to the earlier release. Before you do, read what to check in [the release where an agent hands work to another](#에이전트가-다른-에이전트에게-일을-맡기는-릴리스). Sessions then lose these tools, and new agents are made with package downloads off again.
+- **If a session cannot start after a rollback, make the package folders left on its volume writable.** A worker that was killed, or that had too many folders to get through before it ended, can leave folders that nothing can be deleted from, and the earlier release's worker fails to start because it cannot remove them. Any other worker that ends normally makes them writable itself, so there is nothing to do. [Find the session's volume name](/run-server/self-hosting/reference/storage#닫힌-세션의-workspace에서-파일-꺼내기), run this once, and continue the stopped session with `start_fresh` in [recovery](/run-server/self-hosting/recover). The session's work files do not change, but the agent continues without the context of the earlier conversation.
+
+```sh
+docker run --rm --network none -v <volume>:/workspace alpine \
+  sh -c 'chmod -R u+w /workspace/.git/werft-packages-*'
+```
 
 <a id="v0619-다음-판으로-올릴-때" />
 ### Upgrading past `v0.6.19`
