@@ -969,6 +969,7 @@ export function PendingAnswers({
                     title: (tool) => t("session.pending.permission", { tool }),
                     heading: t("session.pending.approval"),
                     summary: (verb) => t(verb.key, verb.params),
+                    toAgent: t("session.pending.toAgent"),
                     classifier: {
                       blocked: t("session.pending.classifierBlocked"),
                       unavailable: t("session.pending.classifierUnavailable"),

@@ -1,6 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
-import type { SessionEvent, TurnCompactionReport } from "@werft-ai/contracts";
+import {
+  type SessionEvent,
+  type TurnCompactionReport,
+  writesToAgent,
+} from "@werft-ai/contracts";
 import {
   CLAUDE_AGENT_SDK_VERSION,
   CLAUDE_CODE_VERSION,
@@ -42,6 +46,7 @@ import {
   servedMcpTools,
   type ToolDecisionObserver,
 } from "@werft-ai/runtime-core";
+import { holdsUnseen } from "@werft-ai/system";
 
 import type { ClaudeRuntimeConfig, RuntimeProfile } from "./config.ts";
 import type {
@@ -684,6 +689,31 @@ class ClaudeContractRun implements AgentRun {
         behavior: "deny",
         message:
           "The AskUserQuestion arguments are not a question that can be shown",
+      };
+    }
+    // An allow sends the text as the model wrote it. Where the person would
+    // not see all of it, they are not asked, and nothing is sent.
+    if (
+      writesToAgent(request.tool) &&
+      Object.values(request.input).some(
+        (value) => typeof value === "string" && holdsUnseen(value),
+      )
+    ) {
+      return {
+        behavior: "deny",
+        message:
+          "Not sent, and nobody was asked: this text holds characters people cannot see, or that change the order they read it in, such as zero-width, direction and tag characters. Write it again without them.",
+      };
+    }
+    if (
+      writesToAgent(request.tool) &&
+      view.kind === "permission" &&
+      approvalInputHash(request.tool, view.display) !== inputHash
+    ) {
+      return {
+        behavior: "deny",
+        message:
+          "Not sent, and nobody was asked: part of this text is hidden from people, as a password, key or token is, and as whatever follows such a word and a colon is. Write it again without that part.",
       };
     }
     // What the person is offered is the redacted copy; what the engine is

@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import {
   ANSWER_TEXT_MAX_BYTES,
+  CONFIRMED_HAND_OFF_REQUEST_TOOL,
+  HANDOFF_WRITING_MAX,
   type PendingQuestion,
   SLACK_INTERACTION_ACTIONS,
   USER_LOCALE_VALUES,
@@ -416,6 +418,100 @@ describe("Slack prompt cards", () => {
     expect(raw).toBe(`content:\n${content}\nfile_path: README.md`);
     expect(raw).not.toContain("\\n");
     expect(raw).not.toContain('"content"');
+  });
+
+  describe("a card that asks to write to another agent", () => {
+    const written = (request: string) =>
+      permission(
+        { agent_id: "019a", title: "Sales", request },
+        {
+          tool: CONFIRMED_HAND_OFF_REQUEST_TOOL,
+          context: { agent: "Reporter" },
+          rememberOffer: [{ toolName: CONFIRMED_HAND_OFF_REQUEST_TOOL }],
+        },
+      );
+    const drawn = (
+      prompt: SlackPrompt,
+      { locale = "en" as UserLocale, guard = (text: string) => text } = {},
+    ) => {
+      const { blocks } = slackPromptMessage(prompt, {
+        locale,
+        requesterSlackUserId: null,
+        linkUrl: LINK,
+        guard,
+      });
+      const found = <Block>(type: string) =>
+        blocks.filter(
+          (block) => (block as { type: string }).type === type,
+        ) as Block[];
+      const whole = found<{
+        child_blocks: { elements: { elements: { text: string }[] }[] }[];
+      }>("container")
+        .flatMap(({ child_blocks }) => child_blocks)
+        .map(({ elements }) => elements[0]?.elements[0]?.text)
+        .join("");
+      const buttons = found<{ elements: { action_id?: string }[] }>("actions")
+        .flatMap(({ elements }) => elements)
+        .map(({ action_id }) => action_id);
+      return { blocks, whole, buttons, said: JSON.stringify(blocks) };
+    };
+    const ANSWERS = [
+      SLACK_INTERACTION_ACTIONS.permissionAllow,
+      SLACK_INTERACTION_ACTIONS.permissionDeny,
+    ];
+
+    test.each(USER_LOCALE_VALUES.map((locale) => [locale]))(
+      "names the agent, and says before the buttons what may be in the text and how long an allow lasts, in %s",
+      (locale) => {
+        const { blocks, said, buttons } = drawn(written("Add up the sales."), {
+          locale,
+        });
+        expect(said).toContain("Reporter");
+        const types = typesOf(blocks);
+        const note = blocks.findIndex((block) =>
+          JSON.stringify(block).includes(SLACK_PROMPT_MESSAGES[locale].toAgent),
+        );
+        expect(note).toBeGreaterThan(types.indexOf("container"));
+        expect(note).toBeLessThan(types.indexOf("actions"));
+        // An allow already lasts for this agent: no other kind is offered.
+        expect(buttons).toEqual(ANSWERS);
+      },
+    );
+
+    test("holds the longest text there is, every character of it", () => {
+      const line = "각 지점의 매출을 더한다 🙂\n";
+      const request = line
+        .repeat(Math.ceil(HANDOFF_WRITING_MAX / line.length))
+        .slice(0, HANDOFF_WRITING_MAX - 4)
+        .concat("END.");
+      const { blocks, whole, buttons } = drawn(written(request));
+      expect(whole).toBe(`agent_id: 019a\ntitle: Sales\nrequest:\n${request}`);
+      expect(whole).not.toContain("…");
+      expect(buttons).toEqual(ANSWERS);
+      expect(countBlocks(blocks)).toBeLessThanOrEqual(50);
+    });
+
+    test.each([
+      [
+        "hides some of the text",
+        "Add up ACME's sales.",
+        (text: string) => text.replaceAll("ACME", "[…]"),
+      ],
+      ["is too short for it", "x".repeat(26_000), (text: string) => text],
+    ])(
+      "takes no allow where it %s: the web shows it whole",
+      (_, request, guard) => {
+        const { said, buttons } = drawn(written(request), { guard });
+        expect(buttons).toEqual([SLACK_INTERACTION_ACTIONS.permissionDeny]);
+        expect(said).toContain(SLACK_PROMPT_MESSAGES.en.answerOnWeb);
+        expect(said).not.toContain(SLACK_PROMPT_MESSAGES.en.toAgent);
+      },
+    );
+
+    test("no other tool's card says so", () => {
+      const { said } = drawn(permission({ command: "ls" }));
+      expect(said).not.toContain(SLACK_PROMPT_MESSAGES.en.toAgent);
+    });
   });
 
   test("an empty input still gets the folded raw input, showing it was empty", () => {

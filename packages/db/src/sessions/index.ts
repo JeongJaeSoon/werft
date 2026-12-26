@@ -133,6 +133,7 @@ export type {
   OutsideStop,
   OutsideStopParticipation,
 } from "./outside-stop.ts";
+export { ownAccountOf, ownAccountsUsedIn } from "./own-account-use.ts";
 export { parkedGroupWaits, parkStanding } from "./parked-group-waits.ts";
 export { hasRestorePoint } from "./pause-policy.ts";
 export { createPostgresPendingRequests } from "./pending-requests.ts";
