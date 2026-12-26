@@ -41,9 +41,9 @@ spec:
             # forward proxy's control line, ahead of all other work.
             - name: WORKER_GATEWAY_URL
               value: {{ include "ap.schedulerGatewayUrl" . | quote }}
-            # The trace ingest the api hands workers opens without asking too:
-            # as the installation's own address no workspace row opens it.
-            {{- include "ap.extraEnv" (pick (.Values.api.extraEnv | default dict) "TRACE_INGEST_URL") | nindent 12 }}
+            # The telemetry ingest the api hands workers opens without asking
+            # too: as the installation's own address no workspace row opens it.
+            {{- include "ap.telemetryIngestEnv" . | nindent 12 }}
             - name: EGRESS_PROXY_PORT
               value: "3128"
             - name: EGRESS_CREDENTIAL_PORT

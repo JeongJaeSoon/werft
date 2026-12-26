@@ -1135,31 +1135,32 @@ describe("compose and workflow agree with the Dockerfiles", () => {
     expect(services.migrate?.environment?.[key]).toBe(`\${${key}:-}`);
   });
 
-  test("slack exports to the api's collector under the api's tenant rule, and reads none of the api's own trace settings", () => {
-    const { api, slack } = layeredServices<ComposeService>(LOCAL_LAYERS);
-    for (const key of [
-      "OTEL_TRACES_EXPORTER",
-      "OTEL_EXPORTER_OTLP_ENDPOINT",
-      "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
-      "OTEL_EXPORTER_OTLP_PROTOCOL",
-      "OTEL_EXPORTER_OTLP_HEADERS",
-      "OTEL_EXPORTER_OTLP_TRACES_HEADERS",
-      "OTEL_TRACES_SAMPLER",
-      "OTEL_TRACES_SAMPLER_ARG",
-      "TRACE_TENANT_HEADER",
-      "TRACE_TENANT_HEADERS_FILE",
-      "TRACE_INSTALL_TENANT",
-    ]) {
+  test("every role that sends telemetry is told the api's ingest, and the api alone where it is sent on to and with which headers", () => {
+    const services = layeredServices<ComposeService>(LOCAL_LAYERS);
+    const { api, slack } = services;
+    for (const role of ["slack", "scheduler", "reconciler", "egress-proxy"]) {
+      expect(services[role]?.environment?.TRACE_INGEST_URL).toBeDefined();
+      expect(services[role]?.environment?.TRACE_INGEST_URL).toBe(
+        api?.environment?.TRACE_INGEST_URL,
+      );
+    }
+    for (const key of ["OTEL_TRACES_SAMPLER", "OTEL_TRACES_SAMPLER_ARG"]) {
       expect(slack?.environment?.[key]).toBeDefined();
       expect(slack?.environment?.[key]).toBe(api?.environment?.[key]);
     }
-    for (const key of [
-      "OTEL_SERVICE_NAME",
-      "TRACE_INGEST_URL",
-      "TRACE_CONTENT_MODE",
-    ]) {
-      expect(slack?.environment).not.toHaveProperty(key);
-    }
+    const elsewhere = Object.entries(services)
+      .filter(([name]) => name !== "api")
+      .flatMap(([name, service]) =>
+        Object.keys(service.environment ?? {})
+          .filter(
+            (key) =>
+              key.startsWith("OTEL_EXPORTER_") ||
+              key.startsWith("TRACE_TENANT_") ||
+              ["OTEL_TRACES_EXPORTER", "TRACE_INSTALL_TENANT"].includes(key),
+          )
+          .map((key) => `${name} ${key}`),
+      );
+    expect(elsewhere).toEqual([]);
   });
 
   // After a host restart only services with a restart policy come back.
@@ -5054,7 +5055,7 @@ describe("compose layers", () => {
 
   // Workers send spans there through the proxy, which opens it without
   // asking: as the installation's own address no workspace row opens it.
-  test("the egress proxy is told the trace ingest the api hands workers, and none when it is unset", () => {
+  test("the egress proxy is told the telemetry ingest the api hands workers, set or not", () => {
     const ingestOf = (environment?: Record<string, string>) => {
       const services = render(LOCAL_LAYERS, environment).model?.services;
       return [
@@ -5062,11 +5063,11 @@ describe("compose layers", () => {
         services?.api?.environment?.TRACE_INGEST_URL,
       ];
     };
-    expect(ingestOf()).toEqual(["", ""]);
-    expect(ingestOf({ TRACE_INGEST_URL: "http://api:4319" })).toEqual([
-      "http://api:4319",
-      "http://api:4319",
-    ]);
+    const same = (url: string) => [url, url];
+    expect(ingestOf()).toEqual(same("http://api:4319"));
+    expect(ingestOf({ TRACE_INGEST_URL: "http://ingest:4319" })).toEqual(
+      same("http://ingest:4319"),
+    );
   });
 
   test.each([

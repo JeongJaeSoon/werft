@@ -139,12 +139,13 @@ config:
   # half, every channel is caught up into its summary; past all of it, the
   # oldest unjudged posts are removed.
   judgmentBufferDiskMb: 1024
-  # Trace export is configured with the OTEL_* and TRACE_* keys in
-  # api.extraEnv; the slack Deployment gets the collector's and the tenant
-  # ones from there too. The content mode and the sizes the listener takes
-  # are in the console's execution settings now. Only the port is here,
-  # because the Service and the NetworkPolicy need it too: set
-  # TRACE_INGEST_PORT nowhere else.
+  # Where logs, metrics and traces are sent is set in the console (Settings >
+  # Monitoring). The other roles and the workers hand theirs to the api on
+  # this port, which the Service and the NetworkPolicy need too: set
+  # TRACE_INGEST_PORT nowhere else. api.extraEnv still takes
+  # OTEL_TRACES_SAMPLER, OTEL_TRACES_SAMPLER_ARG and OTEL_SERVICE_NAME. The
+  # OTEL_EXPORTER_OTLP_* keys an earlier release read are carried into the
+  # console once, as the api first starts.
   tracing:
     ingestPort: 4319
   # Read by the api and the scheduler with one parser. The session limits

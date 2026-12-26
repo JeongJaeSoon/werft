@@ -105,6 +105,15 @@ spec:
       ports:
         - {protocol: TCP, port: 3100}
         - {protocol: TCP, port: {{ .Values.config.tracing.ingestPort }}}
+    # The other roles' logs and spans, and no other port of the api.
+    - from:
+        {{- range $role := list "scheduler" "reconciler" "slack" }}
+        - podSelector:
+            matchLabels:
+              {{- include "ap.selectorLabels" (dict "root" $ "component" $role) | nindent 14 }}
+        {{- end }}
+      ports:
+        - {protocol: TCP, port: {{ .Values.config.tracing.ingestPort }}}
     {{- if .Values.api.metrics.enabled }}
     # /metrics, for the collector.
     - ports:
@@ -179,5 +188,12 @@ spec:
         - {protocol: TCP, port: 443}
     - ports:
         - {protocol: TCP, port: {{ .Values.networkPolicy.slack.databasePort }}}
+    # Its logs and spans, to the api alone.
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- include "ap.selectorLabels" (dict "root" . "component" "api") | nindent 14 }}
+      ports:
+        - {protocol: TCP, port: {{ .Values.config.tracing.ingestPort }}}
 {{- end }}
 {{- end }}

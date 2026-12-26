@@ -56,7 +56,7 @@ spec:
               containerPort: 3100
             - name: internal
               containerPort: 3200
-            # Opens only when OTEL_TRACES_EXPORTER=otlp (api.extraEnv).
+            # Logs and spans of every other role and of the workers.
             - name: trace-ingest
               containerPort: {{ .Values.config.tracing.ingestPort }}
             {{- if .Values.api.metrics.enabled }}
@@ -66,6 +66,7 @@ spec:
           env:
             - name: TRACE_INGEST_PORT
               value: {{ .Values.config.tracing.ingestPort | quote }}
+            {{- include "ap.telemetryIngestEnv" . | nindent 12 }}
             {{- if .Values.api.metrics.enabled }}
             # Unset, the api opens no /metrics listener.
             - name: METRICS_PORT
@@ -135,7 +136,8 @@ spec:
             {{- include "ap.checkpointEnvReserved" . }}
             {{- include "ap.isolationEnvReserved" . }}
             {{- include "ap.checkpointEnv" . | nindent 12 }}
-            {{- include "ap.extraEnv" .Values.api.extraEnv | nindent 12 }}
+            {{- /* Without the ingest's address, which is above: a name listed twice is refused by a server-side apply. */}}
+            {{- include "ap.extraEnv" (omit (.Values.api.extraEnv | default dict) "TRACE_INGEST_URL") | nindent 12 }}
           # /healthz answers while the process serves HTTP; /readyz also
           # needs the database, so only readiness reads it.
           readinessProbe:
@@ -221,11 +223,13 @@ spec:
     - name: http
       port: 3000
       targetPort: http
-    # Workers' span ingest, through the egress proxy; nothing listens until
-    # trace export is on.
+    {{- if get (.Values.api.extraEnv | default dict) "TRACE_INGEST_URL" }}
+    # The ingest stands on the internal Service below. Here too while an
+    # address of the operator's own is set, which may name this Service.
     - name: trace-ingest
       port: {{ .Values.config.tracing.ingestPort }}
       targetPort: trace-ingest
+    {{- end }}
 ---
 # The egress proxy's authorizer, apart from the public Service so no Ingress
 # can name it. ClusterIP only, and the NetworkPolicy admits the proxy alone.
@@ -245,8 +249,9 @@ spec:
       targetPort: authorizer
 ---
 # /internal, what workers and the conversation runtime call through the egress
-# proxy. ClusterIP only and apart from the public Service, so no Ingress or
-# load balancer can name it; the NetworkPolicy admits the proxy alone.
+# proxy, and the telemetry ingest, where the other roles send too. ClusterIP
+# only and apart from the public Service, so no Ingress or load balancer can
+# name it; the NetworkPolicy says who reaches each port.
 apiVersion: v1
 kind: Service
 metadata:
@@ -261,6 +266,9 @@ spec:
     - name: internal
       port: 3200
       targetPort: internal
+    - name: trace-ingest
+      port: {{ .Values.config.tracing.ingestPort }}
+      targetPort: trace-ingest
 ---
 # Every api Pod's address under one name, for the API itself: it holds a model
 # endpoint registered as on the internal network off each replica

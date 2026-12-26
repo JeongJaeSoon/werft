@@ -65,6 +65,7 @@ spec:
           args: ["bun", "run", "apps/control-host/src/main.ts", "scheduler"]
           env:
             {{- include "ap.appDatabaseEnv" . | nindent 12 }}
+            {{- include "ap.telemetryIngestEnv" . | nindent 12 }}
             - name: EXECUTION_BACKEND
               value: kubernetes
             # Read back by the next upgrade (ap.workerNamespaces).

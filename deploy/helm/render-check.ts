@@ -471,10 +471,10 @@ function check(
   if (
     internalServices.length !== 1 ||
     internalService.spec.type !== "ClusterIP" ||
-    internalService.spec.ports.length !== 1
+    internalService.spec.ports.map((p: Port) => p.port).join() !== "3200,4319"
   ) {
     errors.push(
-      `${label}: exactly one ClusterIP Service carries 3200, and nothing else`,
+      `${label}: exactly one ClusterIP Service carries 3200, with the telemetry ingest and nothing else`,
     );
   } else {
     const gateway = `http://${internalService.metadata.name}:3200`;
@@ -822,7 +822,7 @@ function checkAuditExportKey(label: string, args: string[]): string[] {
   return errors;
 }
 
-const SLACK_EGRESS = ["UDP/53", "TCP/53", "TCP/443", "TCP/5432"];
+const SLACK_EGRESS = ["UDP/53", "TCP/53", "TCP/443", "TCP/5432", "TCP/4319"];
 const SLACK_SECRETS = ["APP_DATABASE_URL", SECRET_KEY];
 
 function checkSlack(
@@ -2976,9 +2976,9 @@ for (const declaration of [undefined, false, true]) {
     }
   }
 }
-// Workers send spans to the api's trace ingest through the forward proxy,
-// which opens it without asking: the proxy gets the api's TRACE_INGEST_URL,
-// and nothing when the api has none, nor any other trace setting.
+// Every role that sends telemetry, and the proxy that carries the workers',
+// is told one address, the api's ingest: on its internal Service, or where
+// api.extraEnv says. Only the api is told where it is sent on to.
 for (const ingest of ["http://api:4319", undefined]) {
   const manifests = render([
     "-f",
@@ -2990,31 +2990,80 @@ for (const ingest of ["http://api:4319", undefined]) {
       ...(ingest === undefined ? {} : { TRACE_INGEST_URL: ingest }),
     })}`,
   ]);
-  const proxy = manifests.find(
-    (x) => componentOf(x) === "egress-proxy" && podSpecOf(x) !== undefined,
-  );
-  if (proxy === undefined) {
-    errors.push("trace ingest: no egress proxy rendered");
-    continue;
+  const value = ingest ?? "http://ap-werft-api-internal:4319";
+  for (const role of [
+    "api",
+    "slack",
+    "scheduler",
+    "reconciler",
+    "egress-proxy",
+  ]) {
+    const workload = manifests.find(
+      (x) => componentOf(x) === role && podSpecOf(x) !== undefined,
+    );
+    const env: { name: string; value?: string }[] =
+      workload === undefined ? [] : podSpecOf(workload).containers[0].env;
+    const named = env.filter(
+      (e) =>
+        e.name === "TRACE_INGEST_URL" ||
+        (role !== "api" && e.name.startsWith("OTEL_")),
+    );
+    const expected = [{ name: "TRACE_INGEST_URL", value }];
+    if (JSON.stringify(named) !== JSON.stringify(expected)) {
+      errors.push(
+        `telemetry ingest: ${role} gets ${JSON.stringify(named)}, not ${JSON.stringify(expected)}`,
+      );
+    }
   }
-  const env: { name: string; value?: string }[] =
-    podSpecOf(proxy).containers[0].env;
-  const named = env.filter(
-    (e) => e.name === "TRACE_INGEST_URL" || e.name.startsWith("OTEL_"),
-  );
-  const expected =
-    ingest === undefined ? [] : [{ name: "TRACE_INGEST_URL", value: ingest }];
-  if (JSON.stringify(named) !== JSON.stringify(expected)) {
+  // The public Service may be a load balancer: the port stands on it only
+  // for an operator whose own address may name it.
+  const withIngest = manifests
+    .filter(
+      (x) =>
+        x.kind === "Service" &&
+        x.spec.ports?.some((p: { port: number }) => p.port === 4319),
+    )
+    .map((x) => x.metadata.name)
+    .sort();
+  const expectedServices = [
+    ...(ingest === undefined ? [] : ["ap-werft-api"]),
+    "ap-werft-api-internal",
+  ];
+  if (JSON.stringify(withIngest) !== JSON.stringify(expectedServices)) {
     errors.push(
-      `trace ingest: the egress proxy gets ${JSON.stringify(named)}, not ${JSON.stringify(expected)}`,
+      `telemetry ingest: on the Services ${withIngest.join(", ")}, not ${expectedServices.join(", ")}`,
     );
   }
+  // The other roles reach that one port of the api.
+  const apiPolicy = manifests.find(
+    (x) => x.kind === "NetworkPolicy" && x.metadata.name === "ap-werft-api",
+  );
+  type Rule = {
+    from?: { podSelector?: { matchLabels?: Record<string, string> } }[];
+    ports: { port: number }[];
+  };
+  const rules: Rule[] = apiPolicy?.spec.ingress ?? [];
+  for (const role of ["slack", "scheduler", "reconciler"]) {
+    const ports = rules
+      .filter((rule) =>
+        rule.from?.some(
+          (peer) =>
+            peer.podSelector?.matchLabels?.["app.kubernetes.io/component"] ===
+            role,
+        ),
+      )
+      .flatMap((rule) => rule.ports.map((p) => p.port));
+    if (JSON.stringify(ports) !== "[4319]") {
+      errors.push(
+        `telemetry ingest: ${role} reaches the api's ports ${ports.join(", ") || "none"}, not 4319 alone`,
+      );
+    }
+  }
 }
-// The slack role exports to the api's collector under the api's tenant rule:
-// it gets those keys from the api's extraEnv, and none the api keeps to
-// itself (its listener, its content ceiling, its service name).
+// The slack role begins turns' traces, so it samples as the api does; where
+// they are sent, and with which headers, only the api is told.
 {
-  const exported = {
+  const kept = {
     OTEL_TRACES_EXPORTER: "otlp",
     OTEL_EXPORTER_OTLP_ENDPOINT: "http://collector.example.com:4318",
     OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:
@@ -3022,16 +3071,15 @@ for (const ingest of ["http://api:4319", undefined]) {
     OTEL_EXPORTER_OTLP_PROTOCOL: "http/protobuf",
     OTEL_EXPORTER_OTLP_HEADERS: "x-team=werft",
     OTEL_EXPORTER_OTLP_TRACES_HEADERS: "x-signal=traces",
-    OTEL_TRACES_SAMPLER: "traceidratio",
-    OTEL_TRACES_SAMPLER_ARG: "0.5",
     TRACE_TENANT_HEADER: "X-Scope-OrgID: {workspace_id}",
     TRACE_TENANT_HEADERS_FILE: "/etc/werft/trace-tenants.json",
     TRACE_INSTALL_TENANT: "install",
-  };
-  const kept = {
     OTEL_SERVICE_NAME: "werft-api-eu",
-    TRACE_INGEST_URL: "http://api:4319",
     TRACE_CONTENT_MODE: "metadata",
+  };
+  const exported = {
+    OTEL_TRACES_SAMPLER: "traceidratio",
+    OTEL_TRACES_SAMPLER_ARG: "0.5",
   };
   const manifests = render([
     "-f",

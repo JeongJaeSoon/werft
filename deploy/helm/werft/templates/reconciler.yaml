@@ -36,6 +36,7 @@ spec:
               value: {{ .Values.config.logFormat | quote }}
             - name: LOG_LEVEL
               value: {{ .Values.config.logLevel | quote }}
+            {{- include "ap.telemetryIngestEnv" . | nindent 12 }}
             {{- /* The api's object store: a pass copies a forked session's checkpoint inside it and holds the copies, and writes the audit export's objects under audit-log/ while an admin has it on. It never deletes or lifts a hold. */}}
             {{- include "ap.checkpointEnv" . | nindent 12 }}
             {{- include "ap.extraEnv" .Values.reconciler.extraEnv | nindent 12 }}

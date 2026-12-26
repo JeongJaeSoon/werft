@@ -41,8 +41,9 @@ spec:
               value: {{ .Values.config.logFormat | quote }}
             - name: LOG_LEVEL
               value: {{ .Values.config.logLevel | quote }}
-            {{- /* Trace export to the api's collector under the api's tenant rule; the service name is the role's own. */}}
-            {{- include "ap.extraEnv" (pick (.Values.api.extraEnv | default dict) "OTEL_TRACES_EXPORTER" "OTEL_EXPORTER_OTLP_ENDPOINT" "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT" "OTEL_EXPORTER_OTLP_PROTOCOL" "OTEL_EXPORTER_OTLP_HEADERS" "OTEL_EXPORTER_OTLP_TRACES_HEADERS" "OTEL_TRACES_SAMPLER" "OTEL_TRACES_SAMPLER_ARG" "TRACE_TENANT_HEADER" "TRACE_TENANT_HEADERS_FILE" "TRACE_INSTALL_TENANT") | nindent 12 }}
+            {{- /* Logs and spans go to the api, which alone knows where they are sent. It begins turns' traces, so it samples as the api does. */}}
+            {{- include "ap.telemetryIngestEnv" . | nindent 12 }}
+            {{- include "ap.extraEnv" (pick (.Values.api.extraEnv | default dict) "OTEL_TRACES_SAMPLER" "OTEL_TRACES_SAMPLER_ARG") | nindent 12 }}
             {{- include "ap.extraEnv" .Values.slack.extraEnv | nindent 12 }}
           # A whole pass timeout after the first interval (10s + 60s,
           # PASS_LOOP_ROLES.slack); 30s on top for startup.

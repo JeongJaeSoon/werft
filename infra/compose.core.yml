@@ -41,6 +41,9 @@ x-egress-ports:
   # call. Never published: the API's public port has no /internal route.
   internal-api: &internal-api-port "3200"
   worker-gateway-url: &worker-gateway-url ${WORKER_GATEWAY_URL:-http://api:3200}
+  # The API's telemetry ingest: the other roles and the workers hand their
+  # logs and spans to it. Never published.
+  telemetry-ingest-url: &telemetry-ingest-url ${TRACE_INGEST_URL:-http://api:4319}
   worker-proxy-url: &worker-proxy-url ${EXECUTION_EGRESS_PROXY_URL:-http://egress-proxy:3128}
   proxy-authorizer-url: &proxy-authorizer-url ${EGRESS_AUTHORIZER_URL:-http://api:3100}
 
@@ -240,12 +243,12 @@ services:
       # WORKER_GATEWAY_URL=http://host.docker.internal:3200. What a worker
       # sends there (heartbeat, polls, the end of a turn) stands in a line
       # of its own, ahead of every tunnel and download the proxy carries.
-      # Past it only the API's trace ingest opens without asking, the same
-      # value the api hands workers: as the installation's own address no
+      # Past it only the API's telemetry ingest opens without asking, the
+      # same value the api hands workers: as the installation's own address no
       # workspace row opens it. Every other address is a workspace's allowed
       # address, asked of the API.
       WORKER_GATEWAY_URL: *worker-gateway-url
-      TRACE_INGEST_URL: ${TRACE_INGEST_URL:-}
+      TRACE_INGEST_URL: *telemetry-ingest-url
       EGRESS_PROXY_PORT: *egress-forward-port
       # The credential routes: workers send their provider and git
       # calls here with an attempt-scoped token, and the proxy puts the
@@ -500,9 +503,11 @@ services:
       CHECKPOINT_GIT_MEMORY_MB: ${CHECKPOINT_GIT_MEMORY_MB:-1536}
       # The volume above. Not a value to set.
       PUSH_SCRATCH_DIR: /var/tmp
-      # Trace export. Off unless OTEL_TRACES_EXPORTER=otlp; empty means unset
-      # to the API. Workers receive their settings in the claim; the slack
-      # service gets the collector's and the tenant keys below as well.
+      # Where logs, metrics and traces are sent is set in the console. The
+      # exporter, the endpoints and the headers here are carried into it once,
+      # as the API first starts, and traces go on to that address while it is
+      # the one saved, with the TRACE_TENANT_* headers. The service name and
+      # the sampler are read here alone. Empty means unset.
       OTEL_TRACES_EXPORTER: ${OTEL_TRACES_EXPORTER:-none}
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
       OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: ${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:-}
@@ -515,7 +520,7 @@ services:
       TRACE_TENANT_HEADER: ${TRACE_TENANT_HEADER:-}
       TRACE_TENANT_HEADERS_FILE: ${TRACE_TENANT_HEADERS_FILE:-}
       TRACE_INSTALL_TENANT: ${TRACE_INSTALL_TENANT:-}
-      TRACE_INGEST_URL: ${TRACE_INGEST_URL:-}
+      TRACE_INGEST_URL: *telemetry-ingest-url
       TRACE_INGEST_PORT: ${TRACE_INGEST_PORT:-}
     healthcheck:
       test: ["CMD", "bun", "-e", "const r = await fetch('http://127.0.0.1:3000/readyz'); if (!r.ok) process.exit(1)"]
@@ -701,6 +706,7 @@ services:
       LOG_FORMAT: ${LOG_FORMAT:-json}
       LOG_LEVEL: ${LOG_LEVEL:-info}
       BUN_OPTIONS: *pass-loop-bun-options
+      TRACE_INGEST_URL: *telemetry-ingest-url
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
     depends_on:
@@ -774,6 +780,7 @@ services:
       LOG_FORMAT: ${LOG_FORMAT:-json}
       LOG_LEVEL: ${LOG_LEVEL:-info}
       BUN_OPTIONS: *pass-loop-bun-options
+      TRACE_INGEST_URL: *telemetry-ingest-url
     volumes:
       # The audit export's key, read at each pass. No other app is given it.
       - audit-export-key:/run/werft/audit-export:ro
@@ -852,20 +859,11 @@ services:
       # Slack's outbound calls decrypt bot tokens here.
       PLATFORM_SECRET_KEY:
       AWS_REGION: ${AWS_REGION:-ap-northeast-1}
-      # Trace export, to the api's collector under the api's tenant rule.
-      # The service name is the role's own, so OTEL_SERVICE_NAME stays the
-      # api's; a TRACE_TENANT_HEADERS_FILE path must be mounted here too.
-      OTEL_TRACES_EXPORTER: ${OTEL_TRACES_EXPORTER:-none}
-      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
-      OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: ${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:-}
-      OTEL_EXPORTER_OTLP_PROTOCOL: ${OTEL_EXPORTER_OTLP_PROTOCOL:-}
-      OTEL_EXPORTER_OTLP_HEADERS: ${OTEL_EXPORTER_OTLP_HEADERS:-}
-      OTEL_EXPORTER_OTLP_TRACES_HEADERS: ${OTEL_EXPORTER_OTLP_TRACES_HEADERS:-}
+      # Logs and spans go to the api, which alone knows where they are sent.
+      # This role begins turns' traces, so it samples as the api does.
+      TRACE_INGEST_URL: *telemetry-ingest-url
       OTEL_TRACES_SAMPLER: ${OTEL_TRACES_SAMPLER:-}
       OTEL_TRACES_SAMPLER_ARG: ${OTEL_TRACES_SAMPLER_ARG:-}
-      TRACE_TENANT_HEADER: ${TRACE_TENANT_HEADER:-}
-      TRACE_TENANT_HEADERS_FILE: ${TRACE_TENANT_HEADERS_FILE:-}
-      TRACE_INSTALL_TENANT: ${TRACE_INSTALL_TENANT:-}
     depends_on:
       migrate:
         condition: service_completed_successfully
