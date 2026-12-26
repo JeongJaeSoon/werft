@@ -49,9 +49,21 @@ export function routineResultsIn(
   return askedAtTop && draft.schedule.kind !== "once" ? "channel" : "thread";
 }
 
+/**
+ * The GitHub App lacks these permissions, by GitHub's own names, or the
+ * agent's settings do not let it read CI.
+ */
+export type RoutineDraftUnread = "turned_off" | { lacks: string[] };
+
 /** A place a look-around draft watches, with the name its card shows. */
 export type RoutineDraftSource =
-  | { kind: "code" | "issues" | "ci"; repositoryId: string; name: string }
+  | {
+      kind: "code" | "issues" | "ci";
+      repositoryId: string;
+      name: string;
+      /** Why the agent cannot read it as the draft is made; absent if it can. */
+      unread?: RoutineDraftUnread | undefined;
+    }
   | { kind: "connector"; serverId: string; name: string }
   | { kind: "past_tasks" };
 
@@ -64,6 +76,8 @@ type NamedPlaces = NonNullable<
  * MCP servers; a place named twice is watched once. A name that is none of
  * them, or more than one, refuses the draft. A place with no repository named
  * is of the agent's only one, and refuses it when there is none or several.
+ * Past tasks cannot be read by a run yet, so they are left out: only a worker
+ * from before that was said names them, and a draft of nothing else is refused.
  */
 export function routineDraftSources(
   named: NamedPlaces,
@@ -74,9 +88,8 @@ export function routineDraftSources(
 ): RoutineDraftSource[] | "unknown_repository" | "unknown_server" {
   const places = new Map<string, RoutineDraftSource>();
   for (const place of named) {
-    if (place.kind === "past_tasks") {
-      places.set(place.kind, place);
-    } else if (place.kind === "connector") {
+    if (place.kind === "past_tasks") continue;
+    if (place.kind === "connector") {
       const server = serverOf(place.server, usable.servers);
       if (server === undefined) return "unknown_server";
       const { serverId, name } = server;
@@ -103,7 +116,7 @@ export function routineDraftSources(
       });
     }
   }
-  return [...places.values()];
+  return places.size === 0 ? "unknown_server" : [...places.values()];
 }
 
 // Two servers' names may differ by case alone, so the name as written wins.

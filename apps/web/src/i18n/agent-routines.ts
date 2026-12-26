@@ -173,6 +173,13 @@ export const agentRoutinesKo = {
   "agent.routines.proposals.lookedAt": "본 곳: {channels} (지난 하루)",
   "agent.routines.run.proposals.noneUp": "제안 {count}건 · 올리지 못함",
   "agent.routines.run.channelSkipped": "{channel} 건너뜀:",
+  "agent.routines.run.unreadPlace": "보지 못함 · {place}:",
+  "agent.routines.run.unreadPlace.refused": "GitHub이 읽기를 거절함",
+  "agent.routines.run.unreadPlace.failed": "읽다가 실패함",
+  "agent.routines.run.unreadPlace.not_read": "이 회차에는 읽지 않음",
+  "agent.routines.run.unreadPlace.turned_off":
+    "에이전트 설정에서 꺼졌거나 빠짐",
+  "agent.routines.run.unreadPlace.not_yet": "아직 볼 수 없음",
   "agent.routines.source.channels": "Slack 채널 {channels}",
   "agent.routines.place.home": "홈 채널 {channel}",
   "agent.routines.place.homeWhy":
@@ -437,6 +444,13 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.proposals.lookedAt": "Looked at: {channels} (last day)",
   "agent.routines.run.proposals.noneUp": "Proposals: {count} · not posted",
   "agent.routines.run.channelSkipped": "Skipped {channel}:",
+  "agent.routines.run.unreadPlace": "Not looked at · {place}:",
+  "agent.routines.run.unreadPlace.refused": "GitHub refused the read",
+  "agent.routines.run.unreadPlace.failed": "reading it failed",
+  "agent.routines.run.unreadPlace.not_read": "not read in this run",
+  "agent.routines.run.unreadPlace.turned_off":
+    "turned off or taken out in the agent's settings",
+  "agent.routines.run.unreadPlace.not_yet": "it cannot be read yet",
   "agent.routines.source.channels": "Slack channels {channels}",
   "agent.routines.place.home": "Home channel {channel}",
   "agent.routines.place.homeWhy":
@@ -701,6 +715,13 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.proposals.lookedAt": "確認した場所: {channels} (過去1日)",
   "agent.routines.run.proposals.noneUp": "提案{count}件・投稿できず",
   "agent.routines.run.channelSkipped": "{channel} をスキップ:",
+  "agent.routines.run.unreadPlace": "見られなかった場所 · {place}:",
+  "agent.routines.run.unreadPlace.refused": "GitHub が読み取りを拒否",
+  "agent.routines.run.unreadPlace.failed": "読み取りに失敗",
+  "agent.routines.run.unreadPlace.not_read": "この回では読んでいない",
+  "agent.routines.run.unreadPlace.turned_off":
+    "エージェントの設定でオフか、外されている",
+  "agent.routines.run.unreadPlace.not_yet": "まだ見られない",
   "agent.routines.source.channels": "Slack チャンネル {channels}",
   "agent.routines.place.home": "ホームチャンネル {channel}",
   "agent.routines.place.homeWhy":

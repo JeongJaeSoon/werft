@@ -15,7 +15,12 @@ import {
   isApiError,
   unwrap,
 } from "@werft-ai/client";
-import type { Agent, LookAroundUnpostedReason } from "@werft-ai/contracts";
+import type {
+  Agent,
+  LookAroundChannelSkip,
+  LookAroundUnpostedReason,
+  LookAroundUnread,
+} from "@werft-ai/contracts";
 import { agentQuery, readOnceMore } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import { OPERATIONS_MESSAGES } from "@werft-ai/react/components";
@@ -215,17 +220,21 @@ const SOURCE_LINE = {
   ci: "agent.routines.source.ci",
 } as const satisfies Record<"code" | "issues" | "ci", MessageKey>;
 
+/** Why a run did not read a place; a channel's reason is with its channel. */
+const UNREAD_REASON = {
+  refused: "agent.routines.run.unreadPlace.refused",
+  failed: "agent.routines.run.unreadPlace.failed",
+  not_read: "agent.routines.run.unreadPlace.not_read",
+  turned_off: "agent.routines.run.unreadPlace.turned_off",
+  not_yet: "agent.routines.run.unreadPlace.not_yet",
+} as const satisfies Record<
+  Exclude<LookAroundUnread, LookAroundChannelSkip>,
+  MessageKey
+>;
+
 // A workspace MCP server is named from the agent's list, which only its
 // managers and managing team read; anyone else sees the server's id.
-function SourceList({
-  agentId,
-  sources,
-  channelOf,
-}: {
-  readonly agentId: string;
-  readonly sources: readonly Source[];
-  readonly channelOf: (id: string) => string;
-}) {
+function useSourceLine(agentId: string, sources: readonly Source[]) {
   const { t } = useI18n();
   const { client } = useWerft();
   const servers = useQuery({
@@ -234,8 +243,7 @@ function SourceList({
   });
   const serverName = (id: string) =>
     servers.data?.items.find((server) => server.server_id === id)?.name ?? id;
-  const channels = sources.filter((source) => source.kind === "channel");
-  const line = (source: Exclude<Source, { kind: "channel" }>) => {
+  return (source: Exclude<Source, { kind: "channel" }>) => {
     switch (source.kind) {
       case "code":
       case "issues":
@@ -251,6 +259,20 @@ function SourceList({
         return t("agent.routines.source.past_tasks");
     }
   };
+}
+
+function SourceList({
+  agentId,
+  sources,
+  channelOf,
+}: {
+  readonly agentId: string;
+  readonly sources: readonly Source[];
+  readonly channelOf: (id: string) => string;
+}) {
+  const { t } = useI18n();
+  const line = useSourceLine(agentId, sources);
+  const channels = sources.filter((source) => source.kind === "channel");
   return (
     <ul className="m-0 flex min-w-0 flex-col gap-1 p-0">
       {sources.map((source) =>
@@ -613,7 +635,11 @@ function RoutineView({
               title={t("agent.routines.detail.empty")}
             />
           ) : (
-            <RunTable runs={runs} />
+            <RunTable
+              runs={runs}
+              agentId={agent.id}
+              sources={routine.sources ?? []}
+            />
           )}
           {runsState.hasNextPage ? (
             <Button
@@ -1035,8 +1061,17 @@ const unpostedText = (
     ["agent.routines.run.unread", made.unread ?? 0],
   ]);
 
-function RunTable({ runs }: { readonly runs: readonly RoutineRun[] }) {
+function RunTable({
+  runs,
+  agentId,
+  sources,
+}: {
+  readonly runs: readonly RoutineRun[];
+  readonly agentId: string;
+  readonly sources: readonly Source[];
+}) {
   const { t, locale } = useI18n();
+  const line = useSourceLine(agentId, sources);
   const column = {
     scheduled: t("agent.routines.run.column.scheduled"),
     result: t("agent.routines.run.column.result"),
@@ -1125,6 +1160,22 @@ function RunTable({ runs }: { readonly runs: readonly RoutineRun[] }) {
                         >
                           {t("agent.routines.run.channelSkipped", {
                             channel: watchedName(channel),
+                          })}{" "}
+                          {t(why)}
+                        </Text>
+                      ) : null;
+                    })}
+                    {run.unread_places?.map(({ source_id, reason }) => {
+                      const why = labelOf(UNREAD_REASON, reason);
+                      const place = sources.find(({ id }) => id === source_id);
+                      return why && place && place.kind !== "channel" ? (
+                        <Text
+                          key={source_id}
+                          variant="meta"
+                          className="whitespace-normal wrap-anywhere"
+                        >
+                          {t("agent.routines.run.unreadPlace", {
+                            place: line(place),
                           })}{" "}
                           {t(why)}
                         </Text>

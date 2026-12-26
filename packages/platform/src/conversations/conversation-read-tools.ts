@@ -24,6 +24,7 @@ import type {
   ConversationRepositoryReadRefusal,
 } from "@werft-ai/contracts/repository-reads";
 import { repositoryIdOf } from "../catalog/index.ts";
+import type { GitHubConversationReadGate } from "../github/ports/github-gate.ts";
 import type { ConversationRuntimeTokenCaller } from "../ports/conversation-turn-queue.ts";
 import { nextRunAt, readRoutineSchedule } from "../routines/index.ts";
 import { sessionUrlOf, withoutBudgetAmounts } from "../sessions/index.ts";
@@ -54,6 +55,7 @@ import type {
   ConversationThreadReader,
   ConversationToolTurn,
 } from "./ports/conversation-read-tool-store.ts";
+import { withDraftUnread } from "./routine-draft-reads.ts";
 import {
   type RoutineDraftSource,
   routineDraftSources,
@@ -260,6 +262,8 @@ export function createConversationReadTools(deps: {
     workspaceId: string,
     agentId: string,
   ) => Promise<readonly { serverId: string; name: string }[]>;
+  /** Whether GitHub lets the agent read a place a routine's draft names. */
+  gate?: Pick<GitHubConversationReadGate, "conversationRead">;
   /**
    * The time zone of the turn's requester, as their own profile says it, for
    * a routine whose thread names none; null when it is not known.
@@ -825,7 +829,10 @@ export function createConversationReadTools(deps: {
           if (typeof found === "string") {
             return { outcome: "refused", reason: found };
           }
-          sources = found;
+          sources =
+            deps.gate === undefined
+              ? found
+              : await withDraftUnread(deps.gate, turn, found);
         } else if (decision.results_in === "unsaid") {
           // The words above the card name the place the card will show.
           const place = routineResultsIn(

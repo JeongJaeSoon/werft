@@ -83136,7 +83136,8 @@
                       "required": [
                         "kind"
                       ],
-                      "additionalProperties": false
+                      "additionalProperties": false,
+                      "description": "The record of the agent's past tasks. No run can read it yet: it is taken and kept, and each run records it as not read."
                     }
                   ]
                 }
@@ -85498,6 +85499,28 @@
                       "state",
                       "reason",
                       "posts"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "unread_places": {
+                  "description": "The places the run did not read, as the server judged from what the run asked for once it was over: `refused` (GitHub refused the reads), `failed`, `not_read` (it asked for nothing there), `turned_off` (the agent's settings no longer let it), `not_yet` (`past_tasks`, which no run can read yet) or a channel's own reason. Channels are left out for a guest. Absent until the run was judged, on a `task` routine's run, on one that failed for another reason, and from an older server. A later release may add a reason.",
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "source_id": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      },
+                      "reason": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "source_id",
+                      "reason"
                     ],
                     "additionalProperties": false
                   }

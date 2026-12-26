@@ -1813,6 +1813,7 @@ describe("a routine's runs", () => {
       unread: 0,
     },
     channels: [],
+    placeReads: null,
     endedAt: NOW,
     ...over,
   });

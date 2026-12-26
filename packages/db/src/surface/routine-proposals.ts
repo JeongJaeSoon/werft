@@ -192,7 +192,11 @@ export function createPostgresConversationRoutineProposals(
               sources: sources?.map((source) =>
                 source.kind === "past_tasks"
                   ? source
-                  : { kind: source.kind, name: source.name },
+                  : {
+                      kind: source.kind,
+                      name: source.name,
+                      ...("unread" in source && { unread: source.unread }),
+                    },
               ),
             },
             ...(locale === null ? {} : { locale }),

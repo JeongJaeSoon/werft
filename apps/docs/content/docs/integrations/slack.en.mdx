@@ -261,7 +261,8 @@ When you mention the agent in a channel and ask for something to repeat at set t
 
 Ask it to look and propose, such as "every weekday morning look around this repository's issues and CI and propose what is worth doing", and the draft is a **look-around draft**.
 
-- The card also shows the places it looks at: a repository's code, its issues and pull requests, its CI results, a workspace MCP server or the agent's past tasks, each one the agent can use now. If you did not say where to look, or named a place the agent cannot use, it asks again instead of posting a card.
+- The card also shows the places it looks at: a repository's code, its issues and pull requests, its CI results or a workspace MCP server, each one the agent can use now. If you did not say where to look, or named a place the agent cannot use, it asks again instead of posting a card. The record of past tasks cannot be looked at yet: named with other places, the draft is made with those alone.
+- When a place cannot be read now, because the GitHub App lacks a permission or reading CI results is off in the agent's GitHub settings, the card says which place, why, and the name of the missing permission or setting. When none of the places can be read, it says so. You can still start it. If GitHub does not answer in time, the card says nothing of it.
 - Once turned on, its runs only read. Work it finds is posted in the channel as a proposal, and starts only when a person presses **Start** on that proposal. Even if you asked in a thread, proposals go to the channel.
 - No draft is made in a channel another organization shares or is invited to. If that happened after the draft was made, pressing **Start** turns nothing on.
 - Its runs and places follow the same rules as a [look-around routine](/integrations/slack-use) made in the console or through the API.

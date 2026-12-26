@@ -337,7 +337,12 @@ describe("a person's propose_routine decision, as its effect runs", () => {
     const draft: ConversationRoutineDraft = {
       ...DRAFT,
       sources: [
-        { kind: "issues", repositoryId: "r1", name: "acme/app" },
+        {
+          kind: "issues",
+          repositoryId: "r1",
+          name: "acme/app",
+          unread: { lacks: ["Issues"] },
+        },
         {
           kind: "connector",
           serverId: crypto.randomUUID(),
@@ -359,7 +364,7 @@ describe("a person's propose_routine decision, as its effect runs", () => {
     const shown = card?.body.routine_proposal as SurfaceRoutineProposalCard;
     expect(shown.thread_ts).toBeNull();
     expect(shown.sources).toEqual([
-      { kind: "issues", name: "acme/app" },
+      { kind: "issues", name: "acme/app", unread: { lacks: ["Issues"] } },
       { kind: "connector", name: "tracker" },
       { kind: "past_tasks" },
     ]);

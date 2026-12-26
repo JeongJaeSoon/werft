@@ -1,0 +1,400 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
+import type { PGlite } from "@electric-sql/pglite";
+import type { LookAroundSource } from "@werft-ai/contracts";
+import {
+  type LookAroundPlaceRead,
+  lookAroundJudge,
+  type SurfaceOutboxBody,
+} from "@werft-ai/platform";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { drizzle } from "drizzle-orm/pglite";
+import type { Database } from "../queries.ts";
+import { createPostgresLookAroundReads } from "../routines/look-around-reads.ts";
+import { createPostgresRoutineStore } from "../routines/routine-store.ts";
+import * as schema from "../schema.ts";
+import {
+  type RoutineWorld,
+  RUN_READER,
+  routineInput,
+  routineWorld,
+} from "../testing/routines.ts";
+import {
+  createPostgresLookAroundPosts,
+  lookAroundPostKey,
+  lookAroundProposalKey,
+} from "./look-around-posts.ts";
+
+const HOUR = 3_600_000;
+const ISSUES: LookAroundSource = {
+  id: randomUUID(),
+  kind: "issues",
+  repositoryId: "r1",
+};
+const TRACKER: LookAroundSource = {
+  id: randomUUID(),
+  kind: "connector",
+  serverId: randomUUID(),
+};
+const PAST: LookAroundSource = { id: randomUUID(), kind: "past_tasks" };
+
+describe("which places a look-around run read, and what its channel is told", () => {
+  let client: PGlite;
+  let db: Database;
+  let world: RoutineWorld;
+  /** The places no longer the agent's to read. */
+  let off: string[];
+  let made = 0;
+
+  beforeEach(async () => {
+    client = await migratedPGlite();
+    db = drizzle(client, { schema }) as unknown as Database;
+    world = await routineWorld(db);
+    off = [];
+  }, 60_000);
+  afterEach(async () => {
+    await client.close();
+  });
+
+  const lookAround = (sources: LookAroundSource[] = [ISSUES]) =>
+    createPostgresRoutineStore(db).create(
+      routineInput(world, {
+        name: "morning rounds",
+        kind: "look_around",
+        sources,
+        nextRunAt: Date.now() - 20 * HOUR,
+      }),
+    );
+
+  /** The routine's next run, over a minute ago unless told, in `session`. */
+  async function run(
+    routineId: string,
+    over: {
+      state?: "ended" | "failed" | "skipped";
+      reason?: string;
+      endedAgo?: string;
+    } = {},
+  ) {
+    made += 1;
+    const id = randomUUID();
+    const { state = "ended", reason = null, endedAgo = "1 minute" } = over;
+    await client.query(
+      `INSERT INTO routine_runs (id, routine_id, scheduled_at, state, reason,
+         session_id, turn_sequence, ended_at)
+       VALUES ($1, $2, now() - interval '1 day' + $3 * interval '1 minute',
+         $4, $5, $6, 1, now() - $7::interval)`,
+      [
+        id,
+        routineId,
+        made,
+        state,
+        reason,
+        state === "skipped" ? null : world.sessionId,
+        endedAgo,
+      ],
+    );
+    return id;
+  }
+
+  // The rows' own keys lead to a worker's attempt and an event, not needed here.
+  const recorded = async (statement: string, values: unknown[]) => {
+    await client.query("SET session_replication_role = replica");
+    await client.query(statement, values);
+    await client.query("SET session_replication_role = origin");
+  };
+  const asked = (path: string, status: number, ago = "2 minutes") =>
+    recorded(
+      `INSERT INTO egress_requests (id, workspace_id, agent_id, session_id,
+         attempt_id, method, host, port, path, status, end_reason, allowed_at,
+         ended_at)
+       VALUES (gen_random_uuid(), $1, $2, $3, 'att', 'GET', 'api.github.com',
+         443, $4, $5, 'done', now() - $6::interval, now())`,
+      [world.workspaceId, world.agentId, world.sessionId, path, status, ago],
+    );
+  const called = (name: string, outcome: string) =>
+    recorded(
+      `INSERT INTO tool_calls (use_event_id, ord, session_id, attempt_key,
+         name, at, created_at, outcome)
+       VALUES (1, 1, $1, 'att', $2, now() - interval '2 minutes',
+         now() - interval '2 minutes', $3)`,
+      [world.sessionId, name, outcome],
+    );
+
+  const judge = () =>
+    lookAroundJudge({
+      store: createPostgresLookAroundReads(db),
+      watched: async () => (off.length > 0 ? { unreadable: off } : []),
+      catalog: {
+        repositories: { r1: { url: "https://github.com/acme/app.git" } },
+      } as never,
+      workspaceMcp: {
+        list: async () =>
+          [{ serverId: TRACKER.serverId, name: "tracker" }] as never,
+      },
+      logger: {
+        warn: (message, fields) => {
+          throw new Error(`${message}: ${JSON.stringify(fields)}`);
+        },
+      },
+    })(50);
+  const post = () => createPostgresLookAroundPosts(db)(50);
+  const readsOf = async (runId: string) =>
+    (
+      await client.query<{ place_reads: LookAroundPlaceRead[] | null }>(
+        "SELECT place_reads FROM routine_runs WHERE id = $1",
+        [runId],
+      )
+    ).rows[0]?.place_reads?.map(({ unread }) => unread);
+  const said = async () =>
+    (
+      await client.query<{ dedupe_key: string; body: SurfaceOutboxBody }>(
+        "SELECT dedupe_key, body FROM slack_outbox WHERE kind LIKE 'look_around_%' ORDER BY seq",
+      )
+    ).rows;
+
+  async function proposal(runId: string) {
+    const id = randomUUID();
+    await client.query(
+      `INSERT INTO task_proposals (id, workspace_id, agent_id, source_kind,
+         routine_run_id, target_key, draft, state, opened_at, expires_at)
+       VALUES ($1, $2, $3, 'look_around', $4, $5, $6, 'open', now(),
+         now() + interval '1 day')`,
+      [
+        id,
+        world.workspaceId,
+        world.agentId,
+        runId,
+        `issue:${id}`,
+        { goal: "fix it", doneWhen: "done", repository: null, offer: "fix it" },
+      ],
+    );
+    return id;
+  }
+
+  test("a refused read is told once in a post of its own: why to members, and only where to anyone else", async () => {
+    const { id } = await lookAround();
+    await asked("/repos/acme/app/issues?state=*", 403);
+    const first = await run(id);
+    await judge();
+    await post();
+    await post();
+    expect(await readsOf(first)).toEqual(["refused"]);
+    const [told, ...more] = await said();
+    expect(more).toEqual([]);
+    expect(told).toEqual({
+      dedupe_key: `look_around_unread:${first}`,
+      body: {
+        text: "The 'morning rounds' look-around could not look at: issues and pull requests of acme/app",
+        for_members:
+          "The 'morning rounds' look-around could not look at: issues and pull requests of acme/app (GitHub refused the read)",
+        locale: "en",
+        look: "notice",
+      },
+    });
+    const second = await run(id);
+    await judge();
+    await post();
+    expect(await readsOf(second)).toEqual(["refused"]);
+    expect(await said()).toHaveLength(1);
+  });
+
+  test("what the card the routine was started from said is not said again", async () => {
+    const { id } = await lookAround();
+    await recorded(
+      `INSERT INTO routine_proposals (id, workspace_id, agent_id,
+         conversation_id, topic_id, turn_id, installation_id, channel_id, draft,
+         state, expires_at, started_by_user_id, started_at, routine_id)
+       VALUES (gen_random_uuid(), $1, $2, gen_random_uuid(), gen_random_uuid(),
+         gen_random_uuid(), $3, 'C1', $4, 'started', now() + interval '1 day',
+         gen_random_uuid(), now(), $5)`,
+      [
+        world.workspaceId,
+        world.agentId,
+        world.installationId,
+        {
+          sources: [
+            {
+              kind: "issues",
+              repositoryId: "r1",
+              name: "acme/app",
+              unread: { lacks: ["Issues"] },
+            },
+          ],
+        },
+        id,
+      ],
+    );
+    await asked("/repos/acme/app/issues", 403);
+    const first = await run(id);
+    await judge();
+    await post();
+    expect(await readsOf(first)).toEqual(["refused"]);
+    expect(await said()).toEqual([]);
+  });
+
+  test("a run's proposal waits to be judged, and says it in its own line", async () => {
+    const { id } = await lookAround([ISSUES, TRACKER]);
+    await asked("/repos/acme/app/issues", 200);
+    await called("mcp__tracker__list", "failed");
+    const runId = await run(id);
+    const proposed = await proposal(runId);
+    await post();
+    expect(await said()).toEqual([]);
+    await judge();
+    await post();
+    await post();
+    expect(await readsOf(runId)).toEqual([null, "failed"]);
+    const rows = await said();
+    expect(rows.map(({ dedupe_key }) => dedupe_key)).toEqual([
+      lookAroundProposalKey(proposed),
+    ]);
+    expect(rows[0]?.body.foot).toEqual({
+      text: "Not looked at this time: workspace MCP server tracker",
+      for_members:
+        "Not looked at this time: workspace MCP server tracker (reading it failed)",
+    });
+  });
+
+  test("of several proposals only the post over them says it, and one posted before it was judged leaves it to a post of its own", async () => {
+    const { id } = await lookAround();
+    await asked("/repos/acme/app/issues", 403);
+    const runId = await run(id);
+    await proposal(runId);
+    await proposal(runId);
+    await judge();
+    await post();
+    await client.query(
+      "UPDATE slack_outbox SET status = 'sent', slack_ts = '100.000200'",
+    );
+    await post();
+    const rows = await said();
+    expect(rows.map(({ body }) => body.foot !== undefined)).toEqual([
+      true,
+      false,
+      false,
+    ]);
+    expect(rows[0]?.dedupe_key).toBe(lookAroundPostKey(runId));
+
+    const other = await lookAround();
+    const late = await run(other.id, { endedAgo: "3 minutes" });
+    await proposal(late);
+    await post();
+    await asked("/repos/acme/app/issues", 403, "4 minutes");
+    await judge();
+    await post();
+    expect((await said()).slice(3).map(({ body }) => body.foot)).toEqual([
+      undefined,
+      undefined,
+    ]);
+    expect((await said()).at(-1)?.dedupe_key).toBe(
+      `look_around_unread:${late}`,
+    );
+  });
+
+  test("a place that nothing was asked for is on each run's record, and told once on the second run in a row", async () => {
+    const { id } = await lookAround();
+    const first = await run(id);
+    await judge();
+    await post();
+    expect(await said()).toEqual([]);
+    const second = await run(id);
+    await judge();
+    await post();
+    await run(id);
+    await judge();
+    await post();
+    expect(await readsOf(first)).toEqual(["not_read"]);
+    expect((await said()).map(({ dedupe_key }) => dedupe_key)).toEqual([
+      `look_around_unread:${second}`,
+    ]);
+    const page = await createPostgresRoutineStore(db).runPage(id, {
+      viewer: RUN_READER,
+      size: 10,
+    });
+    expect(
+      page.runs.map(({ placeReads }) => placeReads?.map((one) => one.unread)),
+    ).toEqual([["not_read"], ["not_read"], ["not_read"]]);
+  });
+
+  test("a repository the session worked in or attached is code read, and a GitHub read Werft refused is told at once", async () => {
+    const code: LookAroundSource = {
+      id: randomUUID(),
+      kind: "code",
+      repositoryId: "r1",
+    };
+    const { id } = await lookAround([code, ISSUES]);
+    await recorded(
+      `INSERT INTO session_repository_attachments (session_id, repository_id,
+         attempt_id, branch, status, git_commit, receipt_id, settled_at)
+       VALUES ($1, 'r1', 'att', 'main', 'attached', 'abc', gen_random_uuid(),
+         now())`,
+      [world.sessionId],
+    );
+    await recorded(
+      `INSERT INTO egress_denials (id, session_id, attempt_id, host, port,
+         created_at, connection_reason, method)
+       VALUES (gen_random_uuid(), $1, 'att', 'api.github.com', 443,
+         now() - interval '2 minutes', 'github_unavailable', 'GET')`,
+      [world.sessionId],
+    );
+    const runId = await run(id);
+    await judge();
+    await post();
+    expect(await readsOf(runId)).toEqual([null, "failed"]);
+    expect(await said()).toHaveLength(1);
+  });
+
+  test("a run that did not open names the place taken from the agent alone, and past tasks are told of once", async () => {
+    const { id } = await lookAround([ISSUES, PAST]);
+    off = [ISSUES.id];
+    const skipped = await run(id, {
+      state: "skipped",
+      reason: "source_unreadable",
+    });
+    await judge();
+    await post();
+    expect(await readsOf(skipped)).toEqual(["turned_off", undefined]);
+    expect((await said())[0]?.body.for_members).toContain(
+      "(turned off or taken out in the agent's settings)",
+    );
+    off = [];
+    await asked("/repos/acme/app/issues", 200);
+    await run(id);
+    await judge();
+    await post();
+    expect((await said())[1]?.body.text).toBe(
+      "The 'morning rounds' look-around could not look at: the record of past tasks",
+    );
+    await run(id);
+    await judge();
+    await post();
+    expect(await said()).toHaveLength(2);
+  });
+
+  test("a run just over, long over, failed or of a deleted routine is not judged, nor does a request after its end count", async () => {
+    const { id } = await lookAround();
+    const ids = [
+      await run(id, { endedAgo: "2 hours" }),
+      await run(id, { state: "failed", reason: "failed" }),
+      await run(id, { endedAgo: "5 seconds" }),
+    ];
+    await judge();
+    expect(await Promise.all(ids.map(readsOf))).toEqual([
+      undefined,
+      undefined,
+      undefined,
+    ]);
+    await asked("/repos/acme/app/issues", 200, "10 seconds");
+    const over = await run(id);
+    await judge();
+    expect(await readsOf(over)).toEqual(["not_read"]);
+
+    const gone = await lookAround();
+    const last = await run(gone.id);
+    await createPostgresRoutineStore(db).remove(gone.id);
+    await judge();
+    await post();
+    expect(await readsOf(last)).toBeUndefined();
+    expect(await said()).toEqual([]);
+  });
+});

@@ -1,0 +1,180 @@
+import type { LookAroundSource, LookAroundUnread } from "@werft-ai/contracts";
+import type {
+  LookAroundPlaceRead,
+  LookAroundReadEvidence,
+  LookAroundReadStore,
+  RoutineDraftSource,
+} from "@werft-ai/platform";
+import { sql } from "drizzle-orm";
+import type { Database } from "../queries.ts";
+import { rowsOf } from "../statement-rows.ts";
+
+/** How long after a run its last requests and tool calls may still come in. */
+const RECORDS_SETTLE_SEC = 30;
+/** Past this, what a run could not read is no news any more. */
+const JUDGED_WITHIN = "1 hour";
+
+/**
+ * The latest runs of the routine `r`, which alone may still be judged or
+ * told of: its scheduled times are an hour apart or more.
+ */
+export const latestRuns = sql`(
+  SELECT * FROM routine_runs latest WHERE latest.routine_id = r.id
+  ORDER BY latest.scheduled_at DESC LIMIT 3)`;
+
+export function createPostgresLookAroundReads(
+  db: Database,
+): LookAroundReadStore {
+  return {
+    async unjudged(limit) {
+      return rowsOf<{
+        run_id: string;
+        skipped: boolean;
+        id: string;
+        workspace_id: string;
+        agent_id: string;
+        sources: LookAroundSource[];
+      }>(
+        await db.execute(sql`
+          SELECT rr.id AS run_id, rr.state = 'skipped' AS skipped, r.id,
+            r.workspace_id, r.agent_id, r.sources
+          FROM routines r JOIN LATERAL ${latestRuns} rr ON true
+          WHERE r.kind = 'look_around' AND r.state <> 'deleted'
+            AND rr.place_reads IS NULL
+            AND (rr.state = 'ended' OR rr.reason = 'source_unreadable')
+            AND rr.ended_at <= now() - ${RECORDS_SETTLE_SEC} * interval '1 second'
+            AND rr.ended_at > now() - ${JUDGED_WITHIN}::interval
+          ORDER BY rr.ended_at, rr.id LIMIT ${limit}`),
+      ).map((row) => ({
+        runId: row.run_id,
+        skipped: row.skipped,
+        routine: {
+          id: row.id,
+          workspaceId: row.workspace_id,
+          agentId: row.agent_id,
+          sources: row.sources,
+        },
+      }));
+    },
+
+    async evidence(runId) {
+      const requests = rowsOf<{
+        path: string;
+        status: number | null;
+        end_reason: string | null;
+      }>(
+        await db.execute(sql`
+          SELECT DISTINCT e.path, e.status, e.end_reason
+          FROM routine_runs rr
+          JOIN egress_requests e ON e.session_id = rr.session_id
+            AND e.allowed_at <= rr.ended_at
+          WHERE rr.id = ${runId}::uuid AND e.method = 'GET'
+            AND (e.host = 'api.github.com' OR e.identity = 'github_app')`),
+      );
+      const denied = rowsOf(
+        await db.execute(sql`
+          SELECT 1 FROM routine_runs rr
+          JOIN egress_denials d ON d.session_id = rr.session_id
+            AND d.created_at <= rr.ended_at
+          WHERE rr.id = ${runId}::uuid AND d.method = 'GET'
+            AND (d.host = 'api.github.com'
+              OR d.connection_reason = 'github_unavailable')
+          LIMIT 1`),
+      );
+      const tools = rowsOf<{ name: string; outcome: string }>(
+        await db.execute(sql`
+          SELECT DISTINCT c.name, c.outcome
+          FROM routine_runs rr
+          JOIN tool_calls c ON c.session_id = rr.session_id
+            AND c.created_at <= rr.ended_at
+          WHERE rr.id = ${runId}::uuid AND starts_with(c.name, 'mcp__')`),
+      );
+      const repositories = rowsOf<{ id: string }>(
+        await db.execute(sql`
+          SELECT s.repository_id AS id
+          FROM routine_runs rr JOIN sessions s ON s.id = rr.session_id
+          WHERE rr.id = ${runId}::uuid AND s.repository_id IS NOT NULL
+          UNION
+          SELECT a.repository_id FROM routine_runs rr
+          JOIN session_repository_attachments a
+            ON a.session_id = rr.session_id AND a.status = 'attached'
+          WHERE rr.id = ${runId}::uuid`),
+      );
+      const channels = rowsOf<{
+        source_id: string;
+        channel_name: string | null;
+        state: string;
+        reason: LookAroundUnread | null;
+      }>(
+        await db.execute(sql`
+          SELECT source_id, channel_name, state, reason
+          FROM look_around_channels WHERE run_id = ${runId}::uuid`),
+      );
+      return {
+        repositories: repositories.map(({ id }) => id),
+        readRefusedHere: denied.length > 0,
+        requests: requests.map(({ path, status, end_reason }) => ({
+          path,
+          status,
+          endReason: end_reason,
+        })),
+        tools,
+        channels: channels.map((channel) => ({
+          sourceId: channel.source_id,
+          name: channel.channel_name,
+          ...(channel.state === "read"
+            ? { unread: null }
+            : channel.state === "skipped"
+              ? { unread: channel.reason ?? "unavailable" }
+              : {}),
+        })),
+      } satisfies LookAroundReadEvidence;
+    },
+
+    async before(runId) {
+      const [row] = rowsOf<{ place_reads: LookAroundPlaceRead[] }>(
+        await db.execute(sql`
+          SELECT earlier.place_reads FROM routine_runs rr
+          JOIN routine_runs earlier ON earlier.routine_id = rr.routine_id
+            AND earlier.scheduled_at < rr.scheduled_at
+            AND earlier.place_reads IS NOT NULL
+          WHERE rr.id = ${runId}::uuid
+          ORDER BY earlier.scheduled_at DESC LIMIT 1`),
+      );
+      return row?.place_reads ?? null;
+    },
+
+    async toldOnCard(routine) {
+      const [row] = rowsOf<{ sources: RoutineDraftSource[] | null }>(
+        await db.execute(sql`
+          SELECT draft -> 'sources' AS sources FROM routine_proposals
+          WHERE routine_id = ${routine.id}::uuid LIMIT 1`),
+      );
+      return new Map(
+        (row?.sources ?? []).flatMap((said) => {
+          if (!("unread" in said) || said.unread === undefined) return [];
+          const place = routine.sources.find(
+            (source) =>
+              source.kind === said.kind &&
+              "repositoryId" in source &&
+              source.repositoryId === said.repositoryId,
+          );
+          return place === undefined
+            ? []
+            : [
+                [
+                  place.id,
+                  said.unread === "turned_off" ? "turned_off" : "refused",
+                ] as const,
+              ];
+        }),
+      );
+    },
+
+    async keep(runId, reads) {
+      await db.execute(sql`
+        UPDATE routine_runs SET place_reads = ${JSON.stringify(reads)}::jsonb
+        WHERE id = ${runId}::uuid AND place_reads IS NULL`);
+    },
+  };
+}

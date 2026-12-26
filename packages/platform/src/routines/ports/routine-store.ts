@@ -15,6 +15,7 @@ import type { Principal } from "../../access-control/index.ts";
 import type { SessionViewer } from "../../sessions/ports/session-share-store.ts";
 import type { RoutineTick } from "../routine-tick.ts";
 import type { LookAroundChannel } from "./look-around-channel-store.ts";
+import type { LookAroundPlaceRead } from "./look-around-read-store.ts";
 
 // Times are epoch ms, read on the database's clock.
 
@@ -158,6 +159,8 @@ export type RoutineRunRead = Omit<RoutineRunRecord, "reason"> & {
     LookAroundChannel,
     "channelId" | "name" | "state" | "reason" | "posts"
   >[];
+  /** Which places it read; null when it was not judged. */
+  placeReads: LookAroundPlaceRead[] | null;
 };
 
 /**

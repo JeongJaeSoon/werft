@@ -8,6 +8,7 @@ export * from "./hidden-conversations.ts";
 export * from "./hidden-sessions.ts";
 export * from "./input-origin.ts";
 export * from "./isolation-check.ts";
+export * from "./look-around-unread-notices.ts";
 export * from "./memory.ts";
 export * from "./model-call.ts";
 export * from "./progress-note.ts";

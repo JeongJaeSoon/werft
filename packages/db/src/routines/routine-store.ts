@@ -735,6 +735,7 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
           paused_for_input: boolean;
           proposals: RoutineRunRead["proposals"];
           channels: RoutineRunRead["channels"];
+          place_reads: RoutineRunRead["placeReads"];
           cursor_at: string;
         }
       >(
@@ -829,6 +830,7 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
             pausedForInput: row.paused_for_input,
             proposals: row.proposals,
             channels: row.channels,
+            placeReads: row.place_reads,
           }),
         ),
         nextCursor:

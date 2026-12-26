@@ -26549,6 +26549,12 @@ export interface components {
                     reason: string | null;
                     posts: number;
                 }[];
+                /** @description The places the run did not read, as the server judged from what the run asked for once it was over: `refused` (GitHub refused the reads), `failed`, `not_read` (it asked for nothing there), `turned_off` (the agent's settings no longer let it), `not_yet` (`past_tasks`, which no run can read yet) or a channel's own reason. Channels are left out for a guest. Absent until the run was judged, on a `task` routine's run, on one that failed for another reason, and from an older server. A later release may add a reason. */
+                unread_places?: {
+                    /** Format: uuid */
+                    source_id: string;
+                    reason: string;
+                }[];
                 /**
                  * @deprecated
                  * @description Always null. A routine's GitHub writes follow its agent's GitHub settings like any session's, so none is refused for being a routine's. Kept so a client written for the earlier field still reads the run.

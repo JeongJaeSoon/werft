@@ -108,6 +108,10 @@ const COPY: Readonly<
         readsOnly: string;
         // A channel is picked on the routine once it is made.
         source: Record<Exclude<LookAroundSourceKind, "channel">, string>;
+        // Under the place the agent could not read as the draft was made.
+        lacksPermission: string;
+        turnedOff: string;
+        noneReadable: string;
       };
     }
   >
@@ -154,6 +158,12 @@ const COPY: Readonly<
         connector: "워크스페이스 MCP 서버 {name}",
         past_tasks: "이 에이전트의 지난 작업",
       },
+      lacksPermission:
+        "지금은 볼 수 없어요. GitHub App에 읽기 권한이 없어요: {permissions}",
+      turnedOff:
+        "지금은 볼 수 없어요. 에이전트의 GitHub 설정이나 워크스페이스 한도에서 ‘workflow 파일 고치고 CI 결과 보기’가 꺼져 있어요",
+      noneReadable:
+        "지금은 볼 수 있는 곳이 하나도 없어요. 켜도 위의 설정을 바꿀 때까지는 찾는 일이 없어요",
     },
   },
   ja: {
@@ -201,6 +211,12 @@ const COPY: Readonly<
         connector: "ワークスペースの MCP サーバー {name}",
         past_tasks: "このエージェントの過去の作業",
       },
+      lacksPermission:
+        "いまは見られません。GitHub App に読み取り権限がありません: {permissions}",
+      turnedOff:
+        "いまは見られません。エージェントの GitHub 設定かワークスペースの上限で「ワークフローファイルの編集と CI 結果の確認」がオフです",
+      noneReadable:
+        "いま見られる場所が一つもありません。開始しても、上の設定を変えるまで何も見つかりません",
     },
   },
   en: {
@@ -249,6 +265,12 @@ const COPY: Readonly<
         connector: "Workspace MCP server {name}",
         past_tasks: "This agent's past tasks",
       },
+      lacksPermission:
+        "It cannot be read now. The GitHub App lacks read permission: {permissions}",
+      turnedOff:
+        "It cannot be read now. \"Edit workflow files and read CI results\" is off in the agent's GitHub settings or over the workspace's ceiling",
+      noneReadable:
+        "None of these places can be read now. Even once started, it finds nothing until the settings above are changed",
     },
   },
 };
@@ -325,6 +347,13 @@ const FIELD_MAX = 2000;
 const field = (label: string, value: string) =>
   plain(`${label}\n${value}`, FIELD_MAX);
 
+type DraftSource = NonNullable<SlackRoutineDraft["sources"]>[number];
+const unreadNow = (
+  source: DraftSource,
+): source is DraftSource & {
+  unread: NonNullable<Extract<DraftSource, { name: string }>["unread"]>;
+} => "unread" in source && source.unread !== undefined;
+
 /**
  * What every form of the card says: the agent's words, then the draft. All
  * of it plain text, so nothing the model wrote mentions anyone or links.
@@ -380,9 +409,25 @@ function draftBlocks(
             text: plain(
               [
                 lookAround.sources,
-                ...draft.sources.map((source) =>
-                  fill(lookAround.source[source.kind], { ...source }),
-                ),
+                ...draft.sources.flatMap((source) => {
+                  const named = fill(lookAround.source[source.kind], {
+                    name: "name" in source ? source.name : "",
+                  });
+                  if (!unreadNow(source)) return [named];
+                  return [
+                    named,
+                    `  ↳ ${
+                      source.unread === "turned_off"
+                        ? lookAround.turnedOff
+                        : fill(lookAround.lacksPermission, {
+                            permissions: source.unread.lacks.join(", "),
+                          })
+                    }`,
+                  ];
+                }),
+                ...(draft.sources.every(unreadNow)
+                  ? [lookAround.noneReadable]
+                  : []),
               ].join("\n"),
             ),
           },

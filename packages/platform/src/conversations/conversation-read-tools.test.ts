@@ -16,6 +16,10 @@ import {
   slackMessageUrl,
 } from "@werft-ai/contracts";
 import type { ConversationRepositoryRead } from "@werft-ai/contracts/repository-reads";
+import {
+  type GitHubConversationReadGate,
+  GitHubGateError,
+} from "../github/ports/github-gate.ts";
 import type { SessionViewer } from "../sessions/ports/session-share-store.ts";
 import type { ChannelMembership } from "../surface/ports/channel-member-checkable.ts";
 import {
@@ -126,6 +130,8 @@ function setup(
       | { id: string; repo: { owner: string; name: string } }[]
       | null,
     servers: [] as { serverId: string; name: string }[],
+    /** What GitHub's gate answers a read asked for a draft. */
+    gate: (async () => null) as GitHubConversationReadGate["conversationRead"],
     timeZone: null as string | null,
     askedAtTop: true,
     sharing: "unbound" as SlackChannelSharing | null | "unbound",
@@ -225,6 +231,7 @@ function setup(
     store,
     repositoriesOf: async () => state.usable,
     serversOnOf: async () => state.servers,
+    gate: { conversationRead: (read) => state.gate(read) },
     timeZoneOf: async () => {
       seen.zoneAsks += 1;
       return state.timeZone;
@@ -2087,7 +2094,29 @@ describe("a routine drafted from a person's turn", () => {
         sources: [
           { kind: "issues", repositoryId: "repo-1", name: "acme/app" },
           { kind: "connector", serverId: "server-1", name: "sentry" },
-          { kind: "past_tasks" },
+        ],
+      },
+    ]);
+  });
+
+  test("a look-around's draft keeps which of its places GitHub does not let the agent read", async () => {
+    const s = lookAround();
+    s.state.gate = async ({ kind }) => {
+      if (kind === "issue") {
+        throw new GitHubGateError("app_permission_missing", null);
+      }
+      return null;
+    };
+    expect(await s.decide(LOOK_AROUND)).toEqual({ outcome: "accepted" });
+    expect(s.seen.decisions).toMatchObject([
+      {
+        sources: [
+          {
+            kind: "issues",
+            repositoryId: "repo-1",
+            unread: { lacks: ["Issues"] },
+          },
+          { kind: "connector" },
         ],
       },
     ]);

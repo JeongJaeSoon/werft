@@ -78,7 +78,7 @@ type DrawnCard = {
   text: string;
   blocks: unknown[];
   /** What Werft's line says of it, as escaped mrkdwn. */
-  foot?: string;
+  foot?: string | undefined;
   /** The text and blocks have their line already. */
   whole?: true;
 };
@@ -116,13 +116,19 @@ async function drawChoice(
       locale: claim.body.locale ?? DEFAULT_USER_LOCALE,
       text: claim.body.text,
       lookedAt: claim.body.looked_at,
+      foot: slackOutboxFoot(claim.body, guard),
     };
     if (proposal?.state === "expired") {
-      return { rendered: "expired", ...slackExpiredTaskProposalMessage(card) };
+      return {
+        rendered: "expired",
+        foot: card.foot,
+        ...slackExpiredTaskProposalMessage(card),
+      };
     }
     if (proposal?.state === "started" && proposal.sessionId !== null) {
       return {
         rendered: "started",
+        foot: card.foot,
         ...slackStartedTaskProposalMessage({
           ...card,
           starterSlackUserId: proposal.starterSlackUserId,

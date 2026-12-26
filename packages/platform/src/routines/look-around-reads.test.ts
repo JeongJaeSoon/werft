@@ -1,0 +1,228 @@
+import { describe, expect, test } from "bun:test";
+import type { LookAroundUnread } from "@werft-ai/contracts";
+import { lookAroundPlaceUnread, nextPlaceRead } from "./look-around-reads.ts";
+import type {
+  LookAroundPlaceRead,
+  LookAroundReadEvidence,
+} from "./ports/look-around-read-store.ts";
+
+const repo = { owner: "acme", name: "app" };
+const NOTHING: LookAroundReadEvidence = {
+  repositories: [],
+  requests: [],
+  readRefusedHere: false,
+  tools: [],
+  channels: [],
+};
+const place = (kind: "code" | "issues" | "ci") => ({
+  id: "s1",
+  kind,
+  repositoryId: "r1",
+});
+const read = (
+  kind: "code" | "issues" | "ci",
+  ...asked: [path: string, status: number | null, end?: string][]
+) =>
+  lookAroundPlaceUnread(
+    place(kind),
+    { repo, server: null },
+    {
+      ...NOTHING,
+      requests: asked.map(([path, status, end]) => ({
+        path,
+        status,
+        endReason: end ?? (status === null ? null : "done"),
+      })),
+    },
+  );
+
+describe("lookAroundPlaceUnread", () => {
+  test.each([
+    ["listed", [["/repos/acme/app/issues?state=*", 200]], null],
+    ["unchanged since", [["/repos/Acme/App/issues", 304]], null],
+    ["a page further on", [["/repos/acme/app/issues/7/comments", 200]], null],
+    ["nothing asked for", [], "not_read"],
+    ["another repository's", [["/repos/acme/web/issues", 200]], "not_read"],
+    ["the repository alone", [["/repos/acme/app", 200]], "not_read"],
+    ["refused", [["/repos/acme/app/issues", 403]], "refused"],
+    ["hidden from the App", [["/repos/acme/app/issues?x=*", 404]], "refused"],
+    ["one issue that is gone", [["/repos/acme/app/issues/7", 404]], undefined],
+    ["GitHub down", [["/repos/acme/app/issues", 502]], "failed"],
+    ["told to wait", [["/repos/acme/app/issues", 429]], "failed"],
+    [
+      "never answered",
+      [["/repos/acme/app/issues", null, "upstream_failed"]],
+      "failed",
+    ],
+    ["its end not on record", [["/repos/acme/app/issues", null]], undefined],
+    [
+      "refused once, then read",
+      [
+        ["/repos/acme/app/issues", 403],
+        ["/repos/acme/app/issues", 200],
+      ],
+      null,
+    ],
+    [
+      "refused, its pull requests read",
+      [
+        ["/repos/acme/app/issues", 403],
+        ["/repos/acme/app/pulls", 200],
+      ],
+      "refused",
+    ],
+    ["searched", [["/search/issues?q=*", 200]], undefined],
+  ] as [string, Parameters<typeof read>[1][], LookAroundUnread | null][])(
+    "issues: %s",
+    (_, asked, expected) => {
+      expect(read("issues", ...asked)).toBe(expected);
+    },
+  );
+
+  test("CI is its runs and checks, and a check read is no read of the code", () => {
+    expect(read("ci", ["/repos/acme/app/actions/runs?per_page=*", 200])).toBe(
+      null,
+    );
+    expect(read("ci", ["/repos/acme/app/actions/runs", 404])).toBe("refused");
+    const checks = "/repos/acme/app/commits/main/check-runs";
+    expect(read("ci", [checks, 200])).toBe(null);
+    expect(read("code", [checks, 200])).toBe("not_read");
+    expect(read("ci", ["/repos/acme/app/commits/main", 200])).toBe("not_read");
+  });
+
+  test("code is read from the session's own files, or from GitHub", () => {
+    expect(
+      lookAroundPlaceUnread(
+        place("code"),
+        { repo, server: null },
+        { ...NOTHING, repositories: ["r1"] },
+      ),
+    ).toBe(null);
+    expect(read("code", ["/repos/acme/app/contents/README.md", 200])).toBe(
+      null,
+    );
+    expect(read("code", ["/repos/acme/app/contents/gone.md", 404])).toBe(
+      undefined,
+    );
+    expect(read("code")).toBe("not_read");
+  });
+
+  test("a read of GitHub that Werft itself refused is no place left alone", () => {
+    const refusedHere = { ...NOTHING, readRefusedHere: true };
+    const named = { repo, server: null };
+    expect(lookAroundPlaceUnread(place("issues"), named, refusedHere)).toBe(
+      "failed",
+    );
+    expect(
+      lookAroundPlaceUnread(place("issues"), named, {
+        ...refusedHere,
+        requests: [
+          { path: "/repos/acme/app/issues", status: 200, endReason: "done" },
+        ],
+      }),
+    ).toBe(null);
+  });
+
+  test("a workspace server is read when a tool of its own answered", () => {
+    const source = { id: "s1", kind: "connector", serverId: "m1" } as const;
+    const called = (...tools: [string, string][]) =>
+      lookAroundPlaceUnread(
+        source,
+        { repo: null, server: "tracker" },
+        {
+          ...NOTHING,
+          tools: tools.map(([name, outcome]) => ({ name, outcome })),
+        },
+      );
+    expect(called(["mcp__tracker__list", "ok"])).toBe(null);
+    expect(called(["mcp__tracker__list", "failed"])).toBe("failed");
+    expect(called(["mcp__tracker__list", "unknown"])).toBe(undefined);
+    expect(called(["mcp__tracker2__list", "ok"])).toBe("not_read");
+  });
+
+  test("past tasks cannot be read yet, and a channel is as it was read", () => {
+    const named = { repo: null, server: null };
+    expect(
+      lookAroundPlaceUnread({ id: "s1", kind: "past_tasks" }, named, NOTHING),
+    ).toBe("not_yet");
+    const channel = { id: "s1", kind: "channel", channelId: "C1" } as const;
+    const channels = [
+      { sourceId: "s1", name: "dev", unread: "channel_off" as const },
+    ];
+    expect(
+      lookAroundPlaceUnread(channel, named, { ...NOTHING, channels }),
+    ).toBe("channel_off");
+    expect(lookAroundPlaceUnread(channel, named, NOTHING)).toBe(undefined);
+  });
+});
+
+describe("nextPlaceRead", () => {
+  const PLACE = { sourceId: "s1", kind: "issues", name: "acme/app" } as const;
+  /** What each run in turn tells the channel; `card`: what the draft said. */
+  const told = (
+    runs: (LookAroundUnread | null | undefined)[],
+    card: LookAroundUnread | null = null,
+  ) => {
+    let last: Pick<LookAroundPlaceRead, "unreadRuns" | "notReadRuns" | "told"> =
+      { unreadRuns: 0, notReadRuns: 0, told: card };
+    return runs.map((unread) => {
+      const next = nextPlaceRead(PLACE, unread, last);
+      last = next;
+      return next.news ?? "-";
+    });
+  };
+
+  test.each([
+    [
+      "one reason is told once",
+      ["refused", "refused", "refused"],
+      "unread - -",
+    ],
+    ["a reason that changed is told", ["failed", "refused"], "unread unread"],
+    [
+      "one or two runs without it come back unsaid",
+      ["failed", null, "failed", "failed", null],
+      "unread - unread - -",
+    ],
+    [
+      "three runs without it are said to be over, once",
+      ["refused", "refused", "refused", null, null],
+      "unread - - readable -",
+    ],
+    [
+      "nothing asked for is told on its second run in a row, once",
+      ["not_read", "not_read", "not_read"],
+      "- unread -",
+    ],
+    [
+      "nothing asked for, with a read between, is never told",
+      ["not_read", null, "not_read"],
+      "- - -",
+    ],
+    [
+      "nothing asked for of a place already told of is not",
+      ["refused", "not_read", "not_read", "refused"],
+      "unread - - -",
+    ],
+    [
+      "a run nothing tells of changes nothing",
+      ["refused", undefined, "refused", "refused", undefined, null],
+      "unread - - - - readable",
+    ],
+  ] as [string, (LookAroundUnread | null)[], string][])(
+    "%s",
+    (_, runs, expected) => {
+      expect(told(runs).join(" ")).toBe(expected);
+    },
+  );
+
+  test("what the card said is not said again, and another reason is", () => {
+    expect(told(["refused", "not_read", "not_read"], "refused")).toEqual([
+      "-",
+      "-",
+      "-",
+    ]);
+    expect(told(["refused", "failed"], "refused")).toEqual(["-", "unread"]);
+    expect(told([null, "refused"], "refused")).toEqual(["-", "unread"]);
+  });
+});

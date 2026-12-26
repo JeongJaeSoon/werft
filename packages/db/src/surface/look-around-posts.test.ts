@@ -86,7 +86,7 @@ describe("what a look-around run proposed, in its routine's channel", () => {
     if (claim?.run == null) throw new Error("no run");
     if (state === "ended") {
       await client.query(
-        "UPDATE routine_runs SET state = 'ended', ended_at = now() WHERE id = $1",
+        "UPDATE routine_runs SET state = 'ended', ended_at = now(), place_reads = '[]' WHERE id = $1",
         [claim.run.id],
       );
     }

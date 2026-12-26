@@ -13,6 +13,7 @@ import {
   createPostgresAgentBudgetStore,
   createPostgresAgentIdentityStore,
   createPostgresAgentStore,
+  createPostgresAgentWorkspaceMcpStore,
   createPostgresBotTalkFacts,
   createPostgresBoundReplyStore,
   createPostgresCatalogRepositoryStore,
@@ -33,6 +34,7 @@ import {
   createPostgresLinkedAccountStore,
   createPostgresLinkedSlackAccountStore,
   createPostgresLookAroundPosts,
+  createPostgresLookAroundReads,
   createPostgresMentionTurnRetries,
   createPostgresMentionTurnStatuses,
   createPostgresRoutinePausedLines,
@@ -87,6 +89,7 @@ import {
   createThreadSessionRouter,
   endMentionTurns,
   InstallationConfigUnavailableError,
+  lookAroundJudge,
   type MentionTurnStatusStore,
   type PendingConversationTask,
   type RoutinePassResult,
@@ -808,6 +811,7 @@ export function slackRoutineRuns(deps: {
   );
   const apps = createPostgresSlackAppStore(db, deps.secretKey);
   const bindings = createPostgresSurfaceBindingStore(db);
+  const watched = wireLookAroundWatch({ db, catalog: deps.catalog });
   const pass: Parameters<typeof runRoutinePass>[0] = {
     store,
     threadFinder: wireSlackRoutineThreadFinder({
@@ -841,6 +845,13 @@ export function slackRoutineRuns(deps: {
     serverDown: createPostgresRoutineRunDownLines(db, deps.outbox),
     members: channelMembers,
     pausedMissed: createPostgresRoutinePausedLines(db, deps.outbox),
+    judgeLookAroundRuns: lookAroundJudge({
+      store: createPostgresLookAroundReads(db),
+      watched,
+      catalog: deps.catalog,
+      workspaceMcp: createPostgresAgentWorkspaceMcpStore(db),
+      logger,
+    }),
     postLookAroundProposals: createPostgresLookAroundPosts(db),
     closeNotice: slackRoutineRunCloser({
       db,
@@ -850,7 +861,7 @@ export function slackRoutineRuns(deps: {
     turns: createPostgresRoutineRunTurns(db, deps.secretKey),
     threads,
     dropUnopenedLink: (link) => dropUnopenedSessionLink(db, link),
-    watched: wireLookAroundWatch({ db, catalog: deps.catalog }),
+    watched,
     channels: slackLookAroundChannels({
       db,
       secretKey: deps.secretKey,

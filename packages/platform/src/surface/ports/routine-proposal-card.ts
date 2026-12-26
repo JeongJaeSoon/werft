@@ -1,4 +1,5 @@
 import type { RoutineSchedule } from "@werft-ai/contracts";
+import type { RoutineDraftUnread } from "../../conversations/routine-proposal-rules.ts";
 
 /**
  * A routine draft's card as its row keeps it. `thread_ts`: the thread its
@@ -20,7 +21,12 @@ export type SurfaceRoutineProposalCard = {
   run_token_max: number | null;
   sources?:
     | (
-        | { kind: "code" | "issues" | "ci" | "connector"; name: string }
+        | {
+            kind: "code" | "issues" | "ci" | "connector";
+            name: string;
+            /** Why the agent could not read it as the draft was made. */
+            unread?: RoutineDraftUnread | undefined;
+          }
         | { kind: "past_tasks" }
       )[]
     | undefined;

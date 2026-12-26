@@ -1314,6 +1314,44 @@ describe("둘러보기가 보는 채널", () => {
       "C0GONE 건너뜀: 에이전트가 채널에 들어가지 못함",
     ]);
   });
+
+  test("a run says which other places it did not read and why, and nothing for a reason or a place it does not know", async () => {
+    const issues = crypto.randomUUID();
+    const past = crypto.randomUUID();
+    const look = routine({
+      kind: "look_around",
+      sources: [
+        { id: issues, kind: "issues", repository_id: "werft" },
+        { id: past, kind: "past_tasks" },
+      ],
+    });
+    renderAt(
+      detailAt(look.id),
+      page(look, [
+        run({
+          proposals: made({}),
+          unread_places: [
+            { source_id: issues, reason: "refused" },
+            { source_id: past, reason: "not_yet" },
+            { source_id: issues, reason: "from_a_later_release" },
+            { source_id: crypto.randomUUID(), reason: "failed" },
+          ],
+        }),
+      ]),
+    );
+    const [row] = await bodyRows(
+      await screen.findByRole("table", { name: "회차 기록" }),
+      1,
+    );
+    expect(
+      [...(row?.querySelector("[data-slot=row-lines]")?.children ?? [])]
+        .slice(1)
+        .map((said) => said.textContent),
+    ).toEqual([
+      "보지 못함 · werft의 이슈와 PR: GitHub이 읽기를 거절함",
+      "보지 못함 · 이 에이전트의 지난 작업: 아직 볼 수 없음",
+    ]);
+  });
 });
 
 describe("둘러보기의 열린 제안", () => {

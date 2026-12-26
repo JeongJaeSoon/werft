@@ -148,6 +148,7 @@ export function wireConversationReads(
       repositories: repositories.reads,
       repositoriesOf: agentRepositoriesOn(deps.db, deps.catalog),
       serversOnOf: agentServersOn(workspaceMcp),
+      gate: deps.gate,
       timeZoneOf: slackTimeZoneOf(deps),
       sharingOf,
     }),

@@ -11,6 +11,7 @@ import type {
 } from "@werft-ai/contracts";
 import type {
   ConversationRoutineDraft,
+  LookAroundPlaceRead,
   RoutinePausedReason,
   RoutineRunState,
   RoutineState,
@@ -308,6 +309,9 @@ export const routineRuns = pgTable(
       .$type<LookAroundTargetKey[]>()
       .notNull()
       .default(sql`'[]'::jsonb`),
+    // A look-around run only: which places it read, as judged once it was
+    // over; null until then, and on one an older release ended.
+    placeReads: jsonb("place_reads").$type<LookAroundPlaceRead[]>(),
   },
   (table) => [
     unique("routine_runs_scheduled_uniq").on(

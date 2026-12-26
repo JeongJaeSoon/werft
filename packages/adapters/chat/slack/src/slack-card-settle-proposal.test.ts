@@ -271,6 +271,24 @@ describe("a task proposal's post in the card settle pass", () => {
     }
   });
 
+  test("an edited look-around card still says which places its run did not read, and never why", async () => {
+    for (const state of ["started", "expired"] as const) {
+      const { calls } = await settle(started({ state }), {
+        claim: {
+          dedupeKey: "look_around_proposal:proposal-1",
+          body: {
+            text: WORDS,
+            locale: "ko",
+            foot: { text: "acme/app의 이슈와 PR", for_members: "까닭" },
+          },
+        },
+      });
+      const said = JSON.stringify(calls[0]);
+      expect(said).toContain("acme/app의 이슈와 PR");
+      expect(said).not.toContain("까닭");
+    }
+  });
+
   test("an open proposal's card is not edited either", async () => {
     const { calls } = await settle(started({ state: "open" }));
     expect(calls).toEqual([["skip"]]);

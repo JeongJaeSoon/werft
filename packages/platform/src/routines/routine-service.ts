@@ -807,6 +807,15 @@ export function createRoutineService(deps: {
           ended_at: run.endedAt === null ? null : iso(run.endedAt),
           proposals: lookAround ? run.proposals : null,
           ...(view.guest ? {} : { channels: runChannels(run) }),
+          ...(run.placeReads === null
+            ? {}
+            : {
+                unread_places: run.placeReads.flatMap((place) =>
+                  place.unread && !(view.guest && place.kind === "channel")
+                    ? [{ source_id: place.sourceId, reason: place.unread }]
+                    : [],
+                ),
+              }),
           github_write_blocked_at: null,
         })),
         next_cursor: page.nextCursor,
