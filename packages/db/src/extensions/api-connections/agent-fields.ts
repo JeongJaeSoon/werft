@@ -26,9 +26,10 @@ import {
  *
  * `opensAddress` says the address needs no allow of its own: a workspace
  * admin registered it, on this connection or on a workspace one this
- * connection overrides.
+ * connection overrides. `openedBy` is then what each such connection opens,
+ * this one's own included; empty when that is this one's own alone.
  */
-export function agentApiConnectionFields(
+export async function agentApiConnectionFields(
   db: Database,
   of: {
     workspaceId: string;
@@ -36,10 +37,11 @@ export function agentApiConnectionFields(
     address?: { host: string; port: number };
   },
 ) {
-  return fieldsOf(db, {
+  const rows = await fieldsOf(db, {
     ...of,
     agentSubject: `agent:${of.agentId.toLowerCase()}`,
   });
+  return rows.map(withOpeners);
 }
 
 export type FieldQuestion = {
@@ -77,7 +79,11 @@ export async function agentApiConnectionFieldsOfEach(
     .select({
       at: sql<number>`asked.at`,
       connectionId: found.connectionId,
-      opensAddress: found.opensAddress,
+      opensHosts: found.opensHosts,
+      openedBy: found.openedBy,
+      methods: found.methods,
+      pathPatterns: found.pathPatterns,
+      followsAllowed: found.followsAllowed,
       placement: found.placement,
       paramName: found.paramName,
     })
@@ -85,9 +91,27 @@ export async function agentApiConnectionFieldsOfEach(
       sql`jsonb_to_recordset(${asked}::jsonb) AS asked(at int, agent_id uuid, host text, port int, without uuid)`,
     )
     .crossJoinLateral(found);
-  const answers = questions.map((): typeof rows => []);
-  for (const row of rows) answers[row.at]?.push(row);
+  const fields = rows.map(withOpeners);
+  const answers = questions.map((): typeof fields => []);
+  for (const field of fields) answers[field.at]?.push(field);
   return answers;
+}
+
+type Requests = { methods: string[] | null; pathPatterns: string[] };
+
+/** Tells what opens the address from the connection's own row and those it overrides. */
+function withOpeners<
+  Row extends Requests & { opensHosts: boolean; openedBy: Requests[] | null },
+>({ opensHosts, openedBy, ...field }: Row) {
+  const { methods, pathPatterns } = field;
+  return {
+    ...field,
+    opensAddress: opensHosts || openedBy !== null,
+    openedBy:
+      openedBy === null
+        ? []
+        : [...(opensHosts ? [{ methods, pathPatterns }] : []), ...openedBy],
+  };
 }
 
 function fieldsOf(
@@ -155,43 +179,45 @@ function fieldsOf(
         ),
       ),
   );
-  // This connection overrides a workspace one that opens the same address.
-  const overridesAnOpenOne =
+  // The workspace connections this one overrides that open the same address,
+  // with the requests each opens; null when there is none.
+  const opener = alias(apiConnections, "opener");
+  const openedBy =
     of.address === undefined
-      ? undefined
-      : exists(
-          db
-            .select(one)
-            .from(mine)
-            .innerJoin(
-              theirs,
-              and(
-                eq(theirs.workspaceId, mine.workspaceId),
-                eq(theirs.envName, mine.envName),
-                isNull(theirs.agentId),
-              ),
-            )
-            .where(
-              and(
-                eq(mine.connectionId, apiConnections.id),
-                kept(sql`${theirs.connectionId}`),
-                goesTo(sql`${theirs.connectionId}`),
-                holdsKey(sql`${theirs.connectionId}`, "workspace"),
-              ),
+      ? sql<Requests[] | null>`NULL`
+      : sql<Requests[] | null>`(${db
+          .select({
+            rules: sql`json_agg(DISTINCT jsonb_build_object('methods', ${opener.methods}, 'pathPatterns', ${opener.pathPatterns}))`,
+          })
+          .from(mine)
+          .innerJoin(
+            theirs,
+            and(
+              eq(theirs.workspaceId, mine.workspaceId),
+              eq(theirs.envName, mine.envName),
+              isNull(theirs.agentId),
             ),
-        );
+          )
+          .innerJoin(opener, eq(opener.id, theirs.connectionId))
+          .where(
+            and(
+              eq(mine.connectionId, apiConnections.id),
+              kept(sql`${theirs.connectionId}`),
+              goesTo(sql`${theirs.connectionId}`),
+              holdsKey(sql`${theirs.connectionId}`, "workspace"),
+            ),
+          )})`;
   const id = sql`${apiConnections.id}`;
   return db
     .select({
       connectionId: apiConnectionFields.connectionId,
       connectionName: apiConnections.name,
       agentId: apiConnections.agentId,
-      opensAddress:
-        sql<boolean>`${or(eq(apiConnections.opensHosts, true), overridesAnOpenOne)}`.as(
-          "opens_address",
-        ),
+      opensHosts: apiConnections.opensHosts,
+      openedBy: openedBy.as("opened_by"),
       methods: apiConnections.methods,
       pathPatterns: apiConnections.pathPatterns,
+      followsAllowed: apiConnections.followsAllowed,
       fieldNo: apiConnectionFields.fieldNo,
       envName: apiConnectionFields.envName,
       placement: apiConnectionFields.placement,

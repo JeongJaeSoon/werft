@@ -19,6 +19,7 @@ import { envNameUnusable } from "./api-connections.ts";
 import {
   type CredentialRoutes,
   judgeAddresses,
+  losesRequests,
   NO_CREDENTIAL_ROUTES,
 } from "./requests.ts";
 
@@ -117,6 +118,9 @@ async function summaries(
             param_name: paramName,
           })),
         opens_hosts: row.opensHosts,
+        methods: row.methods,
+        path_patterns: row.pathPatterns,
+        follows_allowed: row.followsAllowed,
         has_key: hasKey,
         updated_at: at.toISOString(),
         updated_by: by,
@@ -205,17 +209,17 @@ export async function listApiConnections(
     };
   }
 
-  /** The agent's own connections' addresses that this one's delete shuts. */
+  /** The agent's own connections' addresses where this one alone opens requests. */
   async function shutWithout(id: string, agentId: string, own: Set<string>) {
     const theirs = theirHosts.filter((host) => own.has(host.connectionId));
     const shut = await Promise.all(
       theirs.map(async ({ connectionId, host, port }) => {
         const place = { agentId, address: { host, port } };
         const [now, after] = await Promise.all([
-          judge.reaches(place, connectionId),
-          judge.reaches(place, connectionId, id),
+          judge.carries(place, connectionId),
+          judge.carries(place, connectionId, id),
         ]);
-        return now && !after;
+        return losesRequests(now, after);
       }),
     );
     return theirs
@@ -302,13 +306,13 @@ export async function listAgentApiConnections(
       hosts: await Promise.all(
         summary.hosts.map(async (address) => {
           const place = { agentId: agent.id, address };
-          const [open, closes_on_delete] = await Promise.all([
-            judge.reaches(place, summary.id),
+          const [carried, closes_on_delete] = await Promise.all([
+            judge.carries(place, summary.id),
             judge.closesWithout(place, summary.id),
           ]);
           return {
             ...address,
-            open,
+            open: carried.size > 0,
             closes_on_delete,
             ...(judge.neverAttached(place) && { unused: true }),
           };

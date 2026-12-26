@@ -9,7 +9,7 @@ import {
   apiConnectionHeaderOf,
   type SecretKey,
 } from "@werft-ai/platform";
-import { egressHostsOpening } from "@werft-ai/system";
+import { ENTRY_METHODS, egressHostsOpening } from "@werft-ai/system";
 import { and, asc, eq, inArray, isNotNull, isNull, ne, sql } from "drizzle-orm";
 import {
   attemptReadsOnly,
@@ -119,10 +119,10 @@ export function createPostgresApiConnectionRequestStore(
         apiConnections: false,
       });
       // Public web read names no destination, so it sends no key.
-      return (
-        found.outcome === "listed" &&
+      return found.outcome === "listed" &&
         found.allowedBy !== ALLOWED_BY_PUBLIC_WEB_READ
-      );
+        ? (found.rules ?? [{ kind: "allow", methods: null, pathPatterns: [] }])
+        : null;
     },
 
     async blocked({ workspaceId, agentId, host, port }) {
@@ -206,6 +206,8 @@ type Place = {
   address: Address;
 };
 type NamedAgent = { agent_id: string; name: string };
+/** The path patterns a method's requests are held to; one of none is every path. */
+type Carried = Map<string, (readonly string[])[]>;
 
 /** Stands for every agent that has no row and no connection of its own. */
 const ANY_AGENT = "00000000-0000-0000-0000-000000000000";
@@ -404,27 +406,59 @@ export async function judgeAddresses(
     },
 
     /**
-     * Whether the connection's key would be let out to the address for this
-     * agent, by the reads the egress proxy's question makes: never without a
-     * key, nor for public web read, nor where Werft's own credentials go.
-     * `without` takes that other connection for deleted.
+     * The requests that would take the connection's key out to the address for
+     * this agent, as `createApiConnectionRequestService` judges each: those
+     * the key is to go with that the connection, one it replaces or an allowed
+     * address opens. None without a key, nor for public web read, nor where
+     * Werft's own credentials go. `without` takes that other connection for
+     * deleted.
      */
-    async reaches(
+    async carries(
       place: Place & { agentId: string },
       connectionId: string,
       without?: string,
-    ): Promise<boolean> {
-      if (neverAttached(place)) return false;
+    ): Promise<Carried> {
+      const carried: Carried = new Map();
+      if (neverAttached(place)) return carried;
       const fields = await fieldsAt({ ...place, without });
       const field = fields.find(
         (one) =>
           one.connectionId === connectionId &&
           apiConnectionHeaderOf(one) !== null,
       );
-      return (
-        field !== undefined &&
-        opensWith(place, field.opensAddress ? fields : null, false)
-      );
+      if (field === undefined) return carried;
+      const { host, port } = place.address;
+      const openers = [
+        ...(field.opensAddress && opensWith(place, fields, false)
+          ? field.openedBy.length > 0
+            ? field.openedBy
+            : [field]
+          : []),
+        ...(opensWith(place, null, false)
+          ? entriesFor(place).filter(
+              // A model's endpoint is held to the entries that name it.
+              (entry) =>
+                entry.kind === "allow" &&
+                (entry.host === host || !routes.routed(host, port)),
+            )
+          : []),
+      ];
+      const own = field.followsAllowed
+        ? { methods: null, pathPatterns: [] }
+        : field;
+      for (const method of ENTRY_METHODS) {
+        const takes = ({ methods }: { methods: readonly string[] | null }) =>
+          methods === null || methods.includes(method);
+        const opened = openers.filter(takes);
+        if (!takes(own) || opened.length === 0) continue;
+        carried.set(
+          method,
+          opened.map(({ pathPatterns }) =>
+            pathPatterns.length === 0 ? own.pathPatterns : pathPatterns,
+          ),
+        );
+      }
+      return carried;
     },
 
     /**
@@ -473,6 +507,22 @@ export async function judgeAddresses(
         : kept.map(named);
     },
   };
+}
+
+/** Whether requests of `now` are not among those of `after`. */
+export function losesRequests(now: Carried, after: Carried): boolean {
+  return [...now].some(([method, paths]) => {
+    const left = after.get(method) ?? [];
+    return paths.some(
+      (patterns) =>
+        !left.some(
+          (kept) =>
+            kept.length === 0 ||
+            (patterns.length > 0 &&
+              patterns.every((pattern) => kept.includes(pattern))),
+        ),
+    );
+  });
 }
 
 /**

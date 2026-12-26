@@ -15,6 +15,7 @@ import {
   createAuthorizationPolicy,
   SecretKey,
 } from "@werft-ai/platform";
+import { ENTRY_METHODS } from "@werft-ai/system/entry-rules";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, inArray, like, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -170,6 +171,89 @@ describe("API connections as stored", () => {
         fake_length: 19,
       },
     ],
+  });
+
+  test("[보안] a change of the requests a key goes with is an admin's, keeps the key, and is recorded with both sides", async () => {
+    const { ws, admin } = await world();
+    const api = management();
+    const agentId = await agent(ws, admin);
+    const { id } = await api.create(admin, null, registration());
+    const own = await api.create(admin, agentId, registration());
+    const value = fakeKey();
+    await api.putKey(admin, null, id, { fields: [{ field_no: 1, value }] });
+    const rulesNow = async () => {
+      const { connections } = await api.list(admin);
+      const { methods, path_patterns, follows_allowed, has_key } =
+        connections.find((one) => one.id === id) ?? {};
+      return { methods, path_patterns, follows_allowed, kept: has_key };
+    };
+    const reads = ["GET" as const, "HEAD" as const, "OPTIONS" as const];
+    const asSaved = {
+      methods: reads,
+      path_patterns: [],
+      follows_allowed: true,
+      kept: true,
+    };
+    expect(await rulesNow()).toEqual(asSaved);
+
+    const member = await person(db, ws, "member");
+    for (const [by, target] of [
+      [member, id],
+      [admin, own.id],
+      [admin, randomUUID()],
+    ] as const) {
+      await expect(
+        api.update(by, target, { methods: ["POST"] }),
+      ).rejects.toMatchObject({
+        code: by === member ? "FORBIDDEN" : "NOT_FOUND",
+      });
+    }
+    // The same as saved writes nothing.
+    await api.update(admin, id, { methods: null });
+    await api.update(admin, id, { methods: ["POST"], path_patterns: ["^/v"] });
+    expect(await rulesNow()).toEqual({
+      methods: ["POST"],
+      path_patterns: ["^/v"],
+      follows_allowed: false,
+      kept: true,
+    });
+    // Paths left out are removed.
+    await api.update(admin, id, { methods: [...ENTRY_METHODS] });
+    expect(await rulesNow()).toEqual({
+      methods: null,
+      path_patterns: [],
+      follows_allowed: false,
+      kept: true,
+    });
+    await api.update(admin, id, { methods: null });
+    expect(await rulesNow()).toEqual(asSaved);
+
+    const audit = await db
+      .select({ result: receipts.result, actor: receipts.actor })
+      .from(receipts)
+      .where(
+        and(
+          eq(receipts.ownerId, ws),
+          eq(receipts.operation, "update_api_connection"),
+        ),
+      )
+      .orderBy(receipts.createdAt);
+    expect(audit).toHaveLength(3);
+    expect(JSON.stringify(audit[0]?.actor)).toContain(idOf(admin));
+    expect(audit[0]).toMatchObject({
+      result: {
+        connection_id: id,
+        name: "Test API",
+        hosts: [{ host: "api.example.invalid", port: 443 }],
+        methods: ["POST"],
+        methods_before: reads,
+        path_patterns: ["^/v"],
+        path_patterns_before: [],
+        follows_allowed: false,
+        follows_allowed_before: true,
+      },
+    });
+    expect(JSON.stringify(audit).includes(value)).toBe(false);
   });
 
   test("[보안] a change is recorded with its level, name and addresses and no character of the value", async () => {
@@ -524,6 +608,7 @@ describe("API connections as stored", () => {
       await store.create(adminOfAgent, agentId, registration(), {
         methods: null,
         pathPatterns: [],
+        followsAllowed: false,
       }),
     ).toEqual({ refused: "outranked" });
   });
@@ -651,12 +736,13 @@ describe("API connections as stored", () => {
     await person(db, ws, "admin");
     const actor = idOf(admin);
     const store = createPostgresApiConnectionStore(db, key);
-    const rules = { methods: null, pathPatterns: [] };
+    const rules = { methods: null, pathPatterns: [], followsAllowed: false };
     const made = await store.create(admin, null, registration(), rules);
     if (!("saved" in made)) throw new Error(made.refused);
     const { id } = made.saved;
     const writes = () => [
       store.create(admin, null, registration(), rules),
+      store.setRules(admin, id, { ...rules, followsAllowed: true }),
       store.putKey(admin, null, id, {
         fields: [{ field_no: 1, value: fakeKey() }],
       }),
@@ -697,6 +783,7 @@ describe("API connections as stored", () => {
       opensHosts: true,
       methods: null,
       pathPatterns: [],
+      followsAllowed: false,
       createdByUserId: null,
       hosts: [{ host: "api.datadoghq.com", port: 443 }],
       ...input,
@@ -1061,6 +1148,7 @@ describe("API connections as stored", () => {
           opensHosts: true,
           methods: null,
           pathPatterns: [],
+          followsAllowed: false,
           createdByUserId: null,
           hosts: [{ host: "api.example.com", port: 443 }],
           fields: names.map((name, at) => field(at + 1, name)),

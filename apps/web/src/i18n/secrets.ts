@@ -14,6 +14,14 @@ export const secretsKo = {
   "secrets.workspaceValues.go": "워크스페이스 비밀 값",
   "secrets.column.name": "이름",
   "secrets.column.address": "주소",
+  "secrets.requestsFor": "붙는 요청",
+  "secrets.requestsFor.readOnlyHint":
+    '가져오는 요청(GET, HEAD, OPTIONS)에만 붙습니다. "외부 사이트 접속"에서 이 주소를 더 넓게 허용했다면 그 요청에도 붙습니다.',
+  "secrets.requestsFor.allHint": "보내거나 바꾸는 요청(POST 등)에도 붙습니다.",
+  "secrets.requestsFor.paths": "지금은 이 경로에만 붙습니다: {paths}",
+  "secrets.requestsFor.methods": "지금은 이 메서드에만 붙습니다: {methods}",
+  "secrets.requestsFor.keeps":
+    '고르지 않고 저장하면 그대로 둡니다. "읽기만"이나 "모든 요청"을 고르면 이 제한은 없어집니다.',
   "secrets.column.last": "마지막 사용",
   "secrets.column.changed": "바꾼 때",
   "secrets.never": "없음",
@@ -99,6 +107,9 @@ export const secretsKo = {
   "secrets.replace.fixed":
     "이름, 주소, 붙이는 자리를 바꾸려면 삭제하고 다시 추가하세요.",
   "secrets.replace.submit": "새 값 저장",
+  "secrets.replace.workspace":
+    "바꾼 것은 다음 요청부터 적용됩니다. 지금 값은 볼 수 없습니다.",
+  "secrets.replace.keepHint": "비워 두면 지금 값을 그대로 씁니다.",
   "secrets.delete": "삭제",
   "secrets.delete.title": "{name} 비밀 값을 삭제할까요?",
   "secrets.delete.noValue":
@@ -110,7 +121,7 @@ export const secretsKo = {
   "secrets.delete.keeps":
     "같은 이름의 비밀 값을 따로 둔 에이전트는 그대로입니다: {agents}",
   "secrets.delete.shuts":
-    "이 값으로 열린 주소에 자기 값을 보내던 에이전트는 더 이상 보내지 못합니다: {agents}",
+    "이 값으로만 열린 요청에 자기 값을 붙여 보내던 에이전트는 그 요청을 더 이상 보내지 못합니다: {agents}",
   "secrets.delete.agent":
     "{agent}만 이 값을 씁니다. 다른 에이전트는 그대로입니다.",
   "secrets.delete.back":
@@ -182,6 +193,16 @@ export const secretsEn: Record<keyof typeof secretsKo, string> = {
   "secrets.workspaceValues.go": "Workspace secrets",
   "secrets.column.name": "Name",
   "secrets.column.address": "Address",
+  "secrets.requestsFor": "Attached to",
+  "secrets.requestsFor.readOnlyHint":
+    "Attached only to requests that read (GET, HEAD, OPTIONS). If Website access allows more for this address, it is attached to those requests too.",
+  "secrets.requestsFor.allHint":
+    "Also attached to requests that send or change something (POST and the like).",
+  "secrets.requestsFor.paths": "Now attached only on these paths: {paths}",
+  "secrets.requestsFor.methods":
+    "Now attached only to these methods: {methods}",
+  "secrets.requestsFor.keeps":
+    'Save without choosing to keep this limit. Choosing "Read only" or "All requests" removes it.',
   "secrets.column.last": "Last used",
   "secrets.column.changed": "Changed",
   "secrets.never": "Never",
@@ -266,6 +287,9 @@ export const secretsEn: Record<keyof typeof secretsKo, string> = {
   "secrets.replace.fixed":
     "To change the name, address or how it is attached, delete it and add it again.",
   "secrets.replace.submit": "Save the new value",
+  "secrets.replace.workspace":
+    "Changes apply from the next request. The current value cannot be shown.",
+  "secrets.replace.keepHint": "Leave empty to keep the current value.",
   "secrets.delete": "Delete",
   "secrets.delete.title": "Delete {name}?",
   "secrets.delete.noValue": "It has no value yet, so no request carries it.",
@@ -276,7 +300,7 @@ export const secretsEn: Record<keyof typeof secretsKo, string> = {
   "secrets.delete.keeps":
     "Agents with their own secret of this name are not affected: {agents}",
   "secrets.delete.shuts":
-    "Agents that send their own value to an address this one opened can no longer send it there: {agents}",
+    "Agents that attach their own value to requests only this one opens can no longer send those requests: {agents}",
   "secrets.delete.agent":
     "Only {agent} uses this value. Other agents are not affected.",
   "secrets.delete.back":
@@ -349,6 +373,15 @@ export const secretsJa: Record<keyof typeof secretsKo, string> = {
   "secrets.workspaceValues.go": "ワークスペースのシークレット",
   "secrets.column.name": "名前",
   "secrets.column.address": "接続先",
+  "secrets.requestsFor": "付けるリクエスト",
+  "secrets.requestsFor.readOnlyHint":
+    "読み取りのリクエスト（GET、HEAD、OPTIONS）だけに付きます。「外部サイトへのアクセス」でこの接続先をより広く許可している場合は、そのリクエストにも付きます。",
+  "secrets.requestsFor.allHint":
+    "送信や変更のリクエスト（POST など）にも付きます。",
+  "secrets.requestsFor.paths": "現在はこのパスだけに付きます: {paths}",
+  "secrets.requestsFor.methods": "現在はこのメソッドだけに付きます: {methods}",
+  "secrets.requestsFor.keeps":
+    "選ばずに保存すると、この制限はそのままです。「読み取りのみ」か「すべてのリクエスト」を選ぶと、制限はなくなります。",
   "secrets.column.last": "最終使用",
   "secrets.column.changed": "変更",
   "secrets.never": "なし",
@@ -433,6 +466,9 @@ export const secretsJa: Record<keyof typeof secretsKo, string> = {
   "secrets.replace.fixed":
     "名前・接続先・付ける場所を変えるには、削除して追加し直してください。",
   "secrets.replace.submit": "新しい値を保存",
+  "secrets.replace.workspace":
+    "変更は次のリクエストから適用されます。今の値は表示できません。",
+  "secrets.replace.keepHint": "空のままにすると、今の値をそのまま使います。",
   "secrets.delete": "削除",
   "secrets.delete.title": "{name} を削除しますか？",
   "secrets.delete.noValue":
@@ -444,7 +480,7 @@ export const secretsJa: Record<keyof typeof secretsKo, string> = {
   "secrets.delete.keeps":
     "同じ名前のシークレットを別に持つエージェントには影響しません: {agents}",
   "secrets.delete.shuts":
-    "この値で開いた接続先へ自分の値を送っていたエージェントは、その値を送れなくなります: {agents}",
+    "この値だけが開いているリクエストに自分の値を付けて送っていたエージェントは、そのリクエストを送れなくなります: {agents}",
   "secrets.delete.agent":
     "この値を使うのは {agent} だけです。ほかのエージェントには影響しません。",
   "secrets.delete.back":

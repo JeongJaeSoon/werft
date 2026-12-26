@@ -53,11 +53,31 @@ export const createApiConnectionRequestSchema = z.strictObject({
     )
     .min(1),
   fields: z.array(fieldSchema).min(1),
+  /**
+   * The requests the key goes with. Left out or null: those that read (GET,
+   * HEAD, OPTIONS) and, unless `path_patterns` are given, every request opened
+   * at the same `host:port` by an allowed address or, for an agent's
+   * connection, by the workspace's it replaces. Named: these and no others;
+   * all seven are kept as null.
+   */
   methods: egressEntryMethodsSchema.optional(),
+  /**
+   * Regular expressions a request's path must match one of; none: every
+   * path. Given, the key goes with no other path, whatever is allowed.
+   */
   path_patterns: z.array(z.string().min(1)).optional(),
 });
 export type CreateApiConnectionRequest = z.infer<
   typeof createApiConnectionRequestSchema
+>;
+
+/** Both as for a new connection, in place of what is saved. */
+export const updateApiConnectionRequestSchema = z.strictObject({
+  methods: egressEntryMethodsSchema,
+  path_patterns: createApiConnectionRequestSchema.shape.path_patterns,
+});
+export type UpdateApiConnectionRequest = z.infer<
+  typeof updateApiConnectionRequestSchema
 >;
 
 export const apiConnectionParamsSchema = z.strictObject({ id: z.uuid() });
@@ -69,6 +89,9 @@ export const agentApiConnectionParamsSchema = z.strictObject({
 export const createApiConnectionResponseSchema = z.strictObject({
   id: z.uuid(),
 });
+
+export const updateApiConnectionResponseSchema =
+  createApiConnectionResponseSchema;
 
 export const deleteApiConnectionResponseSchema =
   createApiConnectionResponseSchema;
@@ -128,6 +151,18 @@ const connectionSummaryShape = {
   ),
   /** False: the addresses must be allowed apart before the key goes there. */
   opens_hosts: z.boolean(),
+  /**
+   * The methods the key goes with, null for every one. An older API leaves
+   * out this and the next two.
+   */
+  methods: egressEntryMethodsSchema.optional(),
+  /** Regular expressions a request's path must match one of; none: every path. */
+  path_patterns: z.array(z.string()).optional(),
+  /**
+   * True: no methods were named, so the key also goes with the other requests
+   * opened at its `host:port`.
+   */
+  follows_allowed: z.boolean().optional(),
   /** False: no key is saved yet, so nothing is sent with it. */
   has_key: z.boolean(),
   /** When the key was last saved, or else when it was registered, and who. */
@@ -173,8 +208,8 @@ export const listApiConnectionsResponseSchema = z.strictObject({
         z.strictObject({
           ...namedAgentShape,
           /**
-           * Where the agent's own key goes now and will not once this
-           * connection, which opens the address for it, is deleted.
+           * Where this connection alone opens requests, some or all, that
+           * the agent's own key goes with now.
            */
           closes_on_delete: z.array(z.strictObject(addressShape)),
         }),

@@ -9,6 +9,8 @@ import {
   listApiConnectionsResponseSchema,
   putApiConnectionKeyRequestSchema,
   putApiConnectionKeyResponseSchema,
+  updateApiConnectionRequestSchema,
+  updateApiConnectionResponseSchema,
 } from "@werft-ai/contracts";
 import {
   type ApiConnectionService,
@@ -69,6 +71,13 @@ export function registerApiConnectionRoutes(
     const body = await parseKeyed(context, putApiConnectionKeyRequestSchema);
     const saved = await service.putKey(context.get("caller"), null, id, body);
     return jsonWithSchema(context, putApiConnectionKeyResponseSchema, saved);
+  });
+
+  apiRoute(router, "updateApiConnection", async (context) => {
+    const { id } = requireParams(context, apiConnectionParamsSchema);
+    const body = await parseJsonBody(context, updateApiConnectionRequestSchema);
+    const updated = await service.update(context.get("caller"), id, body);
+    return jsonWithSchema(context, updateApiConnectionResponseSchema, updated);
   });
 
   apiRoute(router, "deleteApiConnection", async (context) => {

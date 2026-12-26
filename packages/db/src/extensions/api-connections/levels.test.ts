@@ -13,6 +13,7 @@ import {
   SecretKey,
   type SessionCatalog,
 } from "@werft-ai/platform";
+import { ENTRY_METHODS, type EntryMethod } from "@werft-ai/system";
 import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, sql } from "drizzle-orm";
@@ -158,6 +159,9 @@ describe("a workspace's and an agent's API connections", () => {
       port?: number;
       opensHosts?: boolean;
       keyed?: boolean;
+      methods?: EntryMethod[] | null;
+      pathPatterns?: string[];
+      followsAllowed?: boolean;
     },
   ) {
     const id = randomUUID();
@@ -169,8 +173,9 @@ describe("a workspace's and an agent's API connections", () => {
         agentId,
         opensHosts: given.opensHosts ?? true,
         name: `${given.env} ${id.slice(0, 8)}`,
-        methods: null,
-        pathPatterns: [],
+        methods: given.methods ?? null,
+        pathPatterns: given.pathPatterns ?? [],
+        followsAllowed: given.followsAllowed ?? false,
         createdByUserId: admin,
         hosts: [{ host: given.host, port: given.port ?? 443 }],
         fields: [
@@ -243,6 +248,7 @@ describe("a workspace's and an agent's API connections", () => {
     host: string,
     kind: "allow" | "block",
     port = 443,
+    rules: { methods?: EntryMethod[]; pathPatterns?: string[] } = {},
   ) =>
     insertEgressBundleEntries(db as never, [
       {
@@ -251,6 +257,7 @@ describe("a workspace's and an agent's API connections", () => {
         workspaceId: world.workspaceId,
         host,
         port,
+        ...rules,
         ...(kind === "block" ? { kind } : { network: "public" as const }),
       },
     ]);
@@ -384,7 +391,7 @@ describe("a workspace's and an agent's API connections", () => {
         host: AGENT_HOST,
         port: 443,
       });
-    expect(await apart()).toBe(false);
+    expect(await apart()).toBeNull();
     // A row that names the address does send it.
     await insertEgressBundleEntries(db as never, [
       {
@@ -396,7 +403,9 @@ describe("a workspace's and an agent's API connections", () => {
         network: "public",
       },
     ]);
-    expect(await apart()).toBe(true);
+    expect(await apart()).toEqual([
+      { kind: "allow", methods: null, pathPatterns: [] },
+    ]);
   });
 
   test("[보안] a connection that opens nothing is listed only while the address is allowed apart", async () => {
@@ -869,6 +878,170 @@ describe("a workspace's and an agent's API connections", () => {
     },
   );
 
+  /** The requests the agent's own key goes out with, asked one by one. */
+  async function sentWith(id: string) {
+    const { workspaceId, agentId, sessionId, reportHash } = world;
+    const store = createPostgresApiConnectionRequestStore(db, {
+      secretKey: () => secret,
+      participation: { place: async () => "internal" },
+    });
+    const answer = createApiConnectionRequestService({
+      store: {
+        ...store,
+        // Who asked is not under test.
+        caller: async (tokenHash) => {
+          const caller = await store.caller(tokenHash);
+          return caller && { ...caller, attemptRequesters: "inside" };
+        },
+        record: async () => "",
+        refused: async () => {},
+      },
+      observePlace: { observe: async () => [] } as never,
+      secretKey: () => secret,
+      holds: async () => "token",
+      refusalNotKept: (error) => {
+        throw error;
+      },
+    });
+    const of = { workspaceId, agentId, host: HOST, port: 443 };
+    const field = (await store.fields(of)).find((f) => f.connectionId === id);
+    if (field === undefined) return [];
+    const standIn = apiConnectionStandIn(
+      secret,
+      { sessionId, ...field },
+      field,
+    );
+    const sent: string[] = [];
+    for (const method of ENTRY_METHODS) {
+      for (const path of ["/v1/items", "/other"]) {
+        const { decision } = await answer({
+          tokenHash: reportHash,
+          client: null as never,
+          host: HOST,
+          port: 443,
+          methods: [method],
+          path,
+          rawPath: path,
+          recordedPath: path,
+          headers: { authorization: `Bearer ${standIn}` },
+        });
+        if (decision === "allow") sent.push(`${method} ${path}`);
+      }
+    }
+    return sent;
+  }
+
+  const READS: EntryMethod[] = ["GET", "HEAD", "OPTIONS"];
+  const V1 = { pathPatterns: ["^/v1/"] };
+  /** An agent's as the console adds it: with no methods named. */
+  const FOLLOWS = { methods: READS, followsAllowed: true, opensHosts: false };
+  const allowed = (rules: Parameters<typeof place>[4]) =>
+    place(world.agentId, HOST, "allow", 443, rules);
+  test.each<
+    [
+      string,
+      { open: boolean; loses: boolean; openAfter: boolean },
+      object,
+      object,
+      (() => Promise<unknown>)?,
+    ]
+  >([
+    [
+      "a read-only allowed address keeps the reads and not the writes",
+      { open: true, loses: true, openAfter: true },
+      {},
+      FOLLOWS,
+      () => allowed({ methods: READS }),
+    ],
+    [
+      "an address allowed for every request keeps them all",
+      { open: true, loses: false, openAfter: true },
+      {},
+      FOLLOWS,
+      () => allowed({}),
+    ],
+    [
+      "one allowed for reads keeps all of a workspace's that only reads",
+      { open: true, loses: false, openAfter: true },
+      { methods: READS },
+      FOLLOWS,
+      () => allowed({ methods: READS }),
+    ],
+    [
+      "one allowed on some paths keeps no other path",
+      { open: true, loses: true, openAfter: true },
+      {},
+      FOLLOWS,
+      () => allowed(V1),
+    ],
+    [
+      "one allowed on the paths the key is held to keeps them all",
+      { open: true, loses: false, openAfter: true },
+      {},
+      { opensHosts: false, ...V1 },
+      () => allowed(V1),
+    ],
+    [
+      "the key is to go with no request the workspace's opens",
+      { open: false, loses: false, openAfter: false },
+      { methods: READS },
+      { opensHosts: false, methods: ["POST"] },
+    ],
+    [
+      "the key is to go with writes, and only reads stay allowed",
+      { open: true, loses: true, openAfter: false },
+      {},
+      { opensHosts: false, methods: ["POST"] },
+      () => allowed({ methods: READS }),
+    ],
+    [
+      "it opens for itself what the workspace's does too",
+      { open: true, loses: false, openAfter: true },
+      { methods: READS },
+      {},
+    ],
+    [
+      "the workspace's opens writes to one that opens reads itself",
+      { open: true, loses: false, openAfter: true },
+      {},
+      { methods: READS },
+    ],
+    [
+      "the same, and it goes with every request that is open",
+      { open: true, loses: true, openAfter: true },
+      {},
+      { ...FOLLOWS, opensHosts: true },
+    ],
+  ])(
+    "[보안] the lists count the requests an agent's own key goes with, as each is answered before and after the workspace's is deleted: %s",
+    async (_, { open, loses, openAfter }, shared, own, given) => {
+      const id = await theirs(shared);
+      const kept = await mine(own);
+      await given?.();
+      const listedOpen = async () =>
+        (await listedFor()).get(kept)?.hosts[0]?.open;
+      const { connections } = await listApiConnections(db, world.workspaceId);
+      const said = {
+        open: await listedOpen(),
+        loses: connections[0]?.replaced_by[0]?.closes_on_delete.length === 1,
+      };
+      const before = await sentWith(kept);
+      await remove(id);
+      const after = await sentWith(kept);
+      const really = {
+        open: before.length > 0,
+        loses: before.some((request) => !after.includes(request)),
+        openAfter: after.length > 0,
+      };
+      expect({ ...said, openAfter: await listedOpen() }).toEqual({
+        open,
+        loses,
+        openAfter,
+      });
+      expect(really).toEqual({ open, loses, openAfter });
+    },
+  );
+
   /** What the workspace's list says of a connection's address, agents by id. */
   const sharedAt = async (
     id: string,
@@ -1142,7 +1315,7 @@ describe("a workspace's and an agent's API connections", () => {
             },
           ],
         },
-        { methods: null, pathPatterns: [] },
+        { methods: null, pathPatterns: [], followsAllowed: false },
       );
       return "refused" in made ? made.refused : "saved";
     };

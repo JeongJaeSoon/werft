@@ -1,3 +1,4 @@
+import { judgeEntryRequest } from "@werft-ai/system/entry-rules";
 import type { Socket, TCPSocketListener } from "bun";
 import { interfaceAddresses, ownAddress } from "./address-report.ts";
 import { createAdmission, createWaitRoom } from "./admission.ts";
@@ -769,6 +770,8 @@ export async function startEgressProxy(
           client: state.remote,
           request,
           head,
+          beyondRules:
+            inspect !== null && !judgeEntryRequest(inspect.rules, request).pass,
         },
         slots,
       );

@@ -25,6 +25,9 @@ const routes = (connections: List, destinations: readonly unknown[] = []) => ({
   "GET /v1/workspace/egress-destinations": () =>
     json(200, { items: destinations }),
 });
+const SEVEN = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"];
+/** As the list tells of one that goes with every request. */
+const EVERY = { methods: null, follows_allowed: false };
 const allowed = (host: string) => ({
   id: crypto.randomUUID(),
   agent_id: null,
@@ -84,6 +87,7 @@ describe("[보안] the workspace's secrets", () => {
               closes_on_delete: true,
             },
           ],
+          ...EVERY,
           last_used_on: "2026-12-09",
           updated_by: null,
           updated_by_name: null,
@@ -94,15 +98,17 @@ describe("[보안] the workspace's secrets", () => {
     const cells = (row: HTMLElement | undefined) =>
       within(row as HTMLElement)
         .getAllByRole("cell")
-        .slice(1, 4)
+        .slice(1, 5)
         .map((cell) => cell.textContent);
     expect(cells(report)).toEqual([
       "report.example.com",
+      "읽기만",
       "없음",
       "12월 2일 · 정서윤",
     ]);
     expect(cells(sentry)).toEqual([
       "sentry.example.com:8443",
+      "모든 요청",
       "12월 9일",
       "12월 2일 · 알 수 없음",
     ]);
@@ -153,6 +159,7 @@ describe("[보안] the workspace's secrets", () => {
                 ...sent,
               },
             ],
+            methods: null,
           },
         },
       ]);
@@ -256,6 +263,128 @@ describe("[보안] the workspace's secrets", () => {
     expect(document.activeElement?.getAttribute("aria-label")).toBe(
       "SENTRY_TOKEN 변경",
     );
+  });
+
+  test("a new one is attached to reads, each choice with what it does, or to every request once picked", async () => {
+    const { api } = renderAt(PAGE, {
+      ...routes([]),
+      [`POST ${WORKSPACE_LIST}`]: () => json(201, { id: ID }),
+    });
+    const { user, dialog, field, save } = await openAdd();
+    const group = within(dialog).getByRole("radiogroup", { name: "붙는 요청" });
+    const radio = (name: string) => within(group).getByRole("radio", { name });
+    expect(radio("읽기만").getAttribute("aria-checked")).toBe("true");
+    expect(group.textContent).toContain(
+      '가져오는 요청(GET, HEAD, OPTIONS)에만 붙습니다. "외부 사이트 접속"에서 이 주소를 더 넓게 허용했다면 그 요청에도 붙습니다.',
+    );
+    expect(group.textContent).toContain(
+      "보내거나 바꾸는 요청(POST 등)에도 붙습니다.",
+    );
+    await user.type(field("이름"), "BILLING_API_KEY");
+    await user.type(field("값"), typed);
+    await user.type(field("주소"), "billing.example.com");
+    await user.click(radio("모든 요청"));
+    await save();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(
+      api.calls.find(({ method }) => method === "POST")?.body,
+    ).toMatchObject({ methods: SEVEN });
+  });
+
+  for (const [now, over, picked, methods] of [
+    ["읽기만", {}, "모든 요청", SEVEN],
+    ["모든 요청", EVERY, "읽기만", null],
+  ] as const)
+    test(`one attached to ${now} is changed to ${picked} with no value typed`, async () => {
+      const { api } = renderAt(PAGE, {
+        ...routes([
+          shared("SENTRY_TOKEN", "sentry.example.com", { id: ID, ...over }),
+        ]),
+        [`PATCH ${WORKSPACE_LIST}/${ID}`]: () => json(200, { id: ID }),
+      });
+      const { user, dialog } = await openChange("SENTRY_TOKEN");
+      expect(dialog.textContent).toContain(
+        "바꾼 것은 다음 요청부터 적용됩니다. 지금 값은 볼 수 없습니다.",
+      );
+      expect(dialog.textContent).toContain(
+        "비워 두면 지금 값을 그대로 씁니다.",
+      );
+      const radio = (name: string) =>
+        within(dialog).getByRole("radio", { name });
+      expect(radio(now).getAttribute("aria-checked")).toBe("true");
+      await user.click(radio(picked));
+      await user.click(within(dialog).getByRole("button", { name: "저장" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      expect(
+        api.calls
+          .filter(({ method }) => method !== "GET")
+          .map(({ method, body }) => [method, body]),
+      ).toEqual([["PATCH", { methods }]]);
+    });
+
+  test("[보안] limits set through the API are shown, kept while no choice is made even as a new value is saved, and gone once one is", async () => {
+    const { api } = renderAt(PAGE, {
+      ...routes([
+        shared("SENTRY_TOKEN", "sentry.example.com", {
+          id: ID,
+          methods: ["GET", "POST"],
+          path_patterns: ["^/api/"],
+          follows_allowed: false,
+        }),
+      ]),
+      [`PUT ${WORKSPACE_LIST}/${ID}/key`]: () => json(200, { version: 2 }),
+      [`PATCH ${WORKSPACE_LIST}/${ID}`]: () => json(200, { id: ID }),
+    });
+    const [row] = await rows();
+    expect(row?.textContent).toContain("GET, POST · ^/api/");
+    const writes = () =>
+      api.calls
+        .filter(({ method }) => method !== "GET")
+        .map(({ method, body }) => [method, body]);
+
+    const first = await openChange("SENTRY_TOKEN");
+    for (const says of [
+      "지금은 이 메서드에만 붙습니다: GET, POST",
+      "지금은 이 경로에만 붙습니다: ^/api/",
+      '고르지 않고 저장하면 그대로 둡니다. "읽기만"이나 "모든 요청"을 고르면 이 제한은 없어집니다.',
+    ])
+      expect(first.dialog.textContent).toContain(says);
+    for (const radio of within(first.dialog).getAllByRole("radio"))
+      expect(radio.getAttribute("aria-checked")).toBe("false");
+    await first.user.type(
+      within(first.dialog).getByLabelText("새 값"),
+      `${typed}{Enter}`,
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    const valueSaved = ["PUT", { fields: [{ field_no: 1, value: typed }] }];
+    expect(writes()).toEqual([valueSaved]);
+
+    const { user, dialog } = await openChange("SENTRY_TOKEN");
+    await user.click(within(dialog).getByRole("radio", { name: "읽기만" }));
+    await user.click(within(dialog).getByRole("button", { name: "저장" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(writes()).toEqual([valueSaved, ["PATCH", { methods: null }]]);
+  });
+
+  test("an API that tells no methods shows no column and no choice, and asks for a value", async () => {
+    renderAt(
+      PAGE,
+      routes([
+        shared("SENTRY_TOKEN", "sentry.example.com", {
+          methods: undefined,
+          path_patterns: undefined,
+          follows_allowed: undefined,
+        }),
+      ]),
+    );
+    await rows();
+    expect(screen.queryByText("붙는 요청")).toBeNull();
+    const { user, dialog } = await openChange("SENTRY_TOKEN");
+    expect(within(dialog).queryByRole("radio")).toBeNull();
+    await user.click(
+      within(dialog).getByRole("button", { name: "새 값 저장" }),
+    );
+    expect(dialog.textContent).toContain("8자에서 4096자까지");
   });
 
   test("one with no value says so in the list, where a value is entered, and before it is deleted", async () => {
@@ -462,7 +591,7 @@ describe("[보안] the workspace's secrets", () => {
       "모든 에이전트가 다음 요청부터 이 값을 쓰지 못합니다.",
       "최근 7일에 쓴 에이전트: 문서 지기, 리뷰 도우미",
       "같은 이름의 비밀 값을 따로 둔 에이전트는 그대로입니다: 결제 담당",
-      "이 값으로 열린 주소에 자기 값을 보내던 에이전트는 더 이상 보내지 못합니다: 배포 지기 (sentry.example.com)",
+      "이 값으로만 열린 요청에 자기 값을 붙여 보내던 에이전트는 그 요청을 더 이상 보내지 못합니다: 배포 지기 (sentry.example.com)",
       "이 값으로 열린 sentry.example.com도 닫힙니다. 따로 허용한 주소는 그대로입니다.",
     ]);
     expect(api.calls.some(({ method }) => method === "DELETE")).toBe(false);
