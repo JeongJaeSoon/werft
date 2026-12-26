@@ -132,6 +132,7 @@ function fakeConnection(options: { githubCom?: boolean; appId?: number } = {}) {
       return { credential: made, fresh: true };
     },
     api: () => fakeApi(),
+    writeApi: () => fakeApi(),
   };
   return {
     connection,

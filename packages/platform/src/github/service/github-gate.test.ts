@@ -7,8 +7,10 @@ import {
   GITHUB_CEILING_NONE,
   GITHUB_FEATURES_NONE,
   GITHUB_POLICY_CLOSED,
+  GITHUB_PURPOSE_VALUES,
   type GitHubAppRole,
   type GitHubCeiling,
+  type GitHubPurpose,
   type GitHubRefusal,
   newSessionGitHubPolicy,
   type RepositoryCeiling,
@@ -41,6 +43,7 @@ import {
   GitHubUnavailableError,
   type GitHubWork,
   type RegisteredGitHubConnection,
+  SESSION_STOPPED_REFUSAL,
 } from "../ports/github-gate.ts";
 import {
   createGitHubConnectionResolver,
@@ -229,6 +232,13 @@ function fakeConnection(
       };
     },
     api: () => fakeApi(),
+    writeApi: (beforeWrite, repo, issued) => ({
+      ...connection.api(repo, issued),
+      async submitReview() {
+        await beforeWrite();
+        return { id: 1, html_url: "https://github.com/acme/app/pull/7" };
+      },
+    }),
     grantedPermissions: async () => options.granted ?? null,
   };
   return {
@@ -256,6 +266,7 @@ function harness(
     pushStopped?: boolean;
     agentDeleted?: boolean;
     sourceDeleted?: boolean;
+    writesStopped?: boolean;
     ceiling?: GitHubCeiling;
     author?: ReturnType<typeof fakeConnection> | null;
     reviewer?: ReturnType<typeof fakeConnection> | null;
@@ -290,6 +301,7 @@ function harness(
     attached: options.attached ?? null,
     github: options.github === undefined ? settings() : options.github,
     policy: options.policy,
+    writesStopped: options.writesStopped === true,
     githubEnabled: options.githubEnabled ?? true,
     ceiling: options.ceiling ?? GITHUB_CEILING_NONE,
     // The workspace ceiling judges every session; by default it holds every
@@ -328,6 +340,7 @@ function harness(
             sessionId,
             pushStopped: options.pushStopped === true,
             sourceDeleted: options.sourceDeleted === true,
+            writesStopped: state.writesStopped,
             repositoryId: state.repositoryId,
             attachedRepositoryIds: state.attached,
             repository,
@@ -1125,7 +1138,11 @@ describe("refusals", () => {
     expect(rerun.receipts[0]?.result).toMatchObject({ run_id: 5 });
   });
 
-  const review = { number: 1, commitId: "a".repeat(40), event: "COMMENT" };
+  const review = {
+    number: 1,
+    commitId: "a".repeat(40),
+    event: "COMMENT" as const,
+  };
   test.each([
     [{ purpose: "push" }, true],
     [{ purpose: "pull_request" }, true],
@@ -1168,6 +1185,76 @@ describe("refusals", () => {
       expect([author?.issued, reviewer?.issued]).toEqual([[], []]);
     },
   );
+
+  // Every purpose there is, sorted: one added without a line here fails.
+  test("[보안] while the session is stopped every purpose that writes is refused, and one that reads is judged as before", async () => {
+    const works = {
+      push: {},
+      pull_request: {},
+      merge: { pullRequestUrl: PR_URL },
+      review: { review },
+      dispatch: { workflow: { file: "ci.yml", ref: "main" } },
+      rerun: { runId: 5 },
+      clone: "reads",
+      actions_read: "reads",
+      pull_request_read: "reads",
+      outcome_refresh: "reads",
+      session: "reads",
+    } as const satisfies Record<
+      GitHubPurpose,
+      "reads" | Omit<GitHubWork, "sessionId" | "purpose">
+    >;
+    for (const purpose of GITHUB_PURPOSE_VALUES) {
+      const work = works[purpose];
+      const { grant, receipts, author, reviewer } = harness({
+        writesStopped: true,
+        github: settings({
+          features: features({ workflows: true, actions: true, review: true }),
+          actions_allow: [{ workflow: "ci.yml" }],
+        }),
+        ceiling: ALL_ON,
+      });
+      if (work === "reads") {
+        expect([purpose, await grant({ purpose })]).toMatchObject([
+          purpose,
+          { role: "author" },
+        ]);
+        continue;
+      }
+      await expect(grant({ purpose, ...work })).rejects.toMatchObject({
+        reasonCode: "session_stopped",
+        message: SESSION_STOPPED_REFUSAL,
+      });
+      expect(receipts).toMatchObject([
+        {
+          status: "failed",
+          result: { reason_code: "session_stopped", purpose },
+        },
+      ]);
+      expect([author?.issued, reviewer?.issued]).toEqual([[], []]);
+    }
+  });
+
+  test("[보안] a write granted before the stop is judged again as it is sent, with a receipt of its refusal", async () => {
+    const { grant, receipts, state } = harness({
+      github: settings({ features: features({ review: true }) }),
+      ceiling: ALL_ON,
+    });
+    const granted = await grant({ purpose: "review", review });
+    if (granted === null) throw new Error("no grant");
+    const submit = () =>
+      granted.api.submitReview({ number: 7, commitId: "a", event: "COMMENT" });
+    expect(await submit()).toMatchObject({ id: 1 });
+    state.writesStopped = true;
+    await expect(submit()).rejects.toMatchObject({
+      reasonCode: "session_stopped",
+    });
+    expect(receipts.at(-1)).toMatchObject({
+      operation: "review_pull_request",
+      status: "failed",
+      result: { reason_code: "session_stopped" },
+    });
+  });
 
   test.each(["push", "pull_request", "merge"] as const)(
     "%s is refused once a source of the session was deleted",

@@ -3,7 +3,6 @@ import type { Octokit } from "@octokit/core";
 import {
   GITHUB_PAGE_ITEMS,
   type GitHubApi,
-  type GitHubCallError,
   type GitHubWorkflowRun,
 } from "@werft-ai/platform";
 import { statusOf } from "./once-failure.ts";
@@ -54,7 +53,7 @@ export function ciReadsOf(deps: {
   once: Octokit;
   quiet: <T>(what: string, send: () => Promise<T>) => Promise<T>;
   /** A one-request call's failure, from an octokit error or its look-alike. */
-  failed: (what: string, error: unknown) => GitHubCallError;
+  failed: (what: string, error: unknown) => Error;
   send: typeof fetch;
   apiBase: string;
   target: { owner: string; repo: string };

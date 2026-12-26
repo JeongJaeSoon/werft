@@ -4,13 +4,16 @@ import type {
   Principal,
   UpdatePullRequestRequest,
 } from "@werft-ai/contracts";
-import { testCaller } from "@werft-ai/testkit";
+import { testCaller, userPrincipal } from "@werft-ai/testkit";
 import {
   type AuthorizationPolicy,
   callerFor,
   createAuthorizationPolicy,
 } from "../../access-control/policy.ts";
-import { AGENT_DELETED_REFUSAL } from "../../github/ports/github-gate.ts";
+import {
+  AGENT_DELETED_REFUSAL,
+  SESSION_STOPPED_REFUSAL,
+} from "../../github/ports/github-gate.ts";
 import {
   actor,
   HEAD,
@@ -820,6 +823,82 @@ describe("the gate", () => {
     }
   });
 
+  test.each([
+    ["an API key", actor],
+    [
+      "an agent",
+      {
+        ...actor,
+        caller: callerFor(human, { kind: "api" }, "request-1", {
+          creatorId: null,
+          agentId: "019a0000-0000-7000-8000-0000000000c1",
+        }),
+      },
+    ],
+    [
+      "a person in the console",
+      {
+        ownerId: WORKSPACE,
+        principal: userPrincipal("user-1", WORKSPACE, "admin"),
+        caller: callerFor(
+          userPrincipal("user-1", WORKSPACE, "admin"),
+          { kind: "web" },
+          "request-1",
+        ),
+      },
+    ],
+  ] as Array<[string, PushActor]>)(
+    "[보안] while the session is stopped, every write %s asks for answers as a push does, that it was not done, also when the stop comes before it is sent",
+    async (_, by) => {
+      const authorization = decides(() => true);
+      for (const [name, write] of Object.entries(WRITES)) {
+        const before = opened({
+          gateRefusal: "session_stopped",
+          authorization,
+        });
+        const between = opened({ authorization });
+        between.stoppedAtSend = true;
+        if (name === "open") between.pulls.clear();
+        for (const world of [before, between]) {
+          const error = await write(world, by).catch(
+            (caught: unknown) => caught,
+          );
+          expect([name, error]).toMatchObject([
+            name,
+            {
+              code: "SESSION_STOPPED",
+              message: SESSION_STOPPED_REFUSAL,
+              details: {
+                refusal: "github_refused",
+                reason_code: "session_stopped",
+                reason: SESSION_STOPPED_REFUSAL,
+                receipt_id: receiptId(1),
+              },
+            },
+          ]);
+          expect(world.receipts).toMatchObject([
+            { result: { verdict: "refuse", reason_code: "session_stopped" } },
+          ]);
+        }
+        expect(before.calls).toEqual([]);
+        if (name === "merge") {
+          // Nothing was merged, so the branch may start a run again.
+          expect(between.merges.at(-1)).toMatch(/^end .* false$/);
+        }
+      }
+    },
+  );
+
+  test("[보안] an open pull request found as the session is stopped is not recorded as opened", async () => {
+    const world = opened();
+    world.saved.length = 0;
+    world.stoppedAtSend = true;
+    expect(await refusalOf(open(world))).toMatchObject({
+      code: "SESSION_STOPPED",
+    });
+    expect(world.saved).toEqual([]);
+  });
+
   test("a failure of GitHub's is a 503 with a receipt", async () => {
     const world = pullRequestWorld();
     world.failing = true;
@@ -1193,6 +1272,27 @@ describe("an admin's close of a frozen session", () => {
         refusal,
       ]);
     }
+  });
+
+  test("[보안] closes nothing while the session is stopped, and closes it once asked again after", async () => {
+    const world = opened({ frozen: true, authorization });
+    const left = { pull_requests: [{ number: 7, state: "open" }] };
+    world.gateRefusal = "session_stopped";
+    expect(await close(world)).toMatchObject(left);
+    world.gateRefusal = null;
+    world.stoppedAtSend = true;
+    expect(await close(world)).toMatchObject(left);
+    expect(world.pulls.get(7)?.state).toBe("open");
+    expect(world.receipts.map(({ result }) => result)).toMatchObject(
+      Array(2).fill({
+        refusal: "github_refused",
+        reason_code: "session_stopped",
+      }),
+    );
+    world.stoppedAtSend = false;
+    expect(await close(world)).toMatchObject({
+      pull_requests: [{ number: 7, state: "closed" }],
+    });
   });
 
   test("closes nothing of a session that is not frozen, or is no longer by the time of the write", async () => {

@@ -4787,6 +4787,7 @@ describe("egress and claim through the real GitHub gate", () => {
         fresh: true,
       }),
       api: () => ({}) as GitHubGrant["api"],
+      writeApi: () => ({}) as GitHubGrant["api"],
     };
     const gate = createGitHubGate({
       catalog,

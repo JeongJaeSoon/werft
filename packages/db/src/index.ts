@@ -547,7 +547,7 @@ export const createPostgresPushTargets = (db: Database) =>
   createPushTargetsWith(db, sessionHeld);
 
 export const createPostgresGitHubGateStore = (db: Database) =>
-  createGitHubGateStoreWith(db, sessionHeld);
+  createGitHubGateStoreWith(db, sessionHeld, emergencyStopHolds);
 
 /** The exchange ledger, settling a call cut before its answer as the reconciler does. */
 export const createProviderExchangeLedger = (

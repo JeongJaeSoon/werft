@@ -25,6 +25,7 @@ import {
   type GitHubWork,
   type GitHubWorkContext,
   type GrantWith,
+  githubRefusalCode,
 } from "../../github/ports/github-gate.ts";
 import { cleanBody } from "../change-request/pull-request-text.ts";
 import {
@@ -128,21 +129,7 @@ export function createGitHubWorkService(deps: {
         ...receiptBy(actor),
       });
     } catch (error) {
-      if (error instanceof GitHubGateError) {
-        throw new SessionServiceError(
-          "GITHUB_REFUSED",
-          error.message,
-          undefined,
-          {
-            reason_code: error.reasonCode,
-            receipt_id: error.receiptId,
-            // A tool's answer has the details alone.
-            ...(error.reasonCode === "pushed_ref_refused"
-              ? { hint: error.message }
-              : {}),
-          },
-        );
-      }
+      if (error instanceof GitHubGateError) throw refusedByGate(error);
       if (error instanceof GitHubUnavailableError) {
         throw unavailable(error.receiptId);
       }
@@ -227,6 +214,7 @@ export function createGitHubWorkService(deps: {
           sendBefore: grant.sendBefore ?? 0,
         });
       } catch (error) {
+        if (error instanceof GitHubGateError) throw refusedByGate(error);
         if (error instanceof GitHubCallError) {
           return await failed(grant, actor, "dispatch_workflow", result, error);
         }
@@ -312,6 +300,7 @@ export function createGitHubWorkService(deps: {
       try {
         await grant.api.rerunWorkflow(runId, failedOnly, grant.sendBefore ?? 0);
       } catch (error) {
+        if (error instanceof GitHubGateError) throw refusedByGate(error);
         if (error instanceof GitHubCallError) {
           return await failed(grant, actor, "rerun_workflow", result, error);
         }
@@ -414,6 +403,7 @@ export function createGitHubWorkService(deps: {
             : { body: cleanBody(body.body, grant.api.maxBodyLength, redact) }),
         });
       } catch (error) {
+        if (error instanceof GitHubGateError) throw refusedByGate(error);
         if (error instanceof GitHubCallError) {
           return await failed(
             grant,
@@ -440,6 +430,25 @@ export function createGitHubWorkService(deps: {
       return { receipt_id: receiptId, review };
     },
   };
+}
+
+/** The gate's refusal, as it issues the token or as a write is to be sent. */
+function refusedByGate(error: GitHubGateError): SessionServiceError {
+  const { reasonCode, receiptId, message } = error;
+  return new SessionServiceError(
+    githubRefusalCode(reasonCode),
+    message,
+    undefined,
+    {
+      reason_code: reasonCode,
+      receipt_id: receiptId,
+      // A tool's answer has the details alone.
+      ...(reasonCode === "pushed_ref_refused" ||
+      reasonCode === "session_stopped"
+        ? { hint: message }
+        : {}),
+    },
+  );
 }
 
 function unavailable(receiptId: string | null): SessionServiceError {

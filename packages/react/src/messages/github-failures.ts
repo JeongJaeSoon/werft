@@ -82,6 +82,8 @@ export const githubFailuresKo: Messages = {
     request_open:
       "같은 브랜치로 보내는 앞선 요청이 아직 끝나지 않았습니다. 끝난 뒤 다시 요청하세요.",
     agent_deleted: "에이전트가 삭제됐습니다.",
+    session_stopped:
+      "정지되어 있어 하지 않았습니다. 정지를 푼 뒤에도 필요하면 다시 요청하세요.",
     head_moved:
       "브랜치가 push한 commit을 가리키지 않아 PR을 기록하지 않았습니다. GitHub에서 브랜치를 확인하세요.",
     closed_unrecorded:

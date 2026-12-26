@@ -8,7 +8,10 @@ import {
   NOT_FOUND,
   requirePermitted,
 } from "../../access-control/index.ts";
-import { GitHubCallError } from "../../github/ports/github-gate.ts";
+import {
+  GitHubCallError,
+  GitHubGateError,
+} from "../../github/ports/github-gate.ts";
 import type {
   PullRequestReadable,
   PullRequestWritable,
@@ -126,11 +129,16 @@ export function createAdminClose({
         });
         closed.push({ number, state: outcome ?? "open" });
       } catch (error) {
+        const gated = error instanceof GitHubGateError;
         if (
+          gated ||
           error instanceof GitHubCallError ||
           error instanceof ForgeCredentialError
         ) {
-          await failed("forge_failed").catch((left: unknown) => {
+          await (gated
+            ? failed("github_refused", { reason_code: error.reasonCode })
+            : failed("forge_failed")
+          ).catch((left: unknown) => {
             if (left !== LEFT_OPEN) throw left;
           });
         } else if (error !== LEFT_OPEN) throw error;

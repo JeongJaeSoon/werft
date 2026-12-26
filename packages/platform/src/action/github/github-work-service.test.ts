@@ -10,6 +10,7 @@ import {
   type GitHubGateReceipt,
   type GitHubGrant,
   type GitHubWork,
+  SESSION_STOPPED_REFUSAL,
 } from "../../github/ports/github-gate.ts";
 import { inProcessPushScanner } from "../../testing/push-scan.ts";
 import { createWrittenTextCheck } from "../change-request/written-text.ts";
@@ -44,7 +45,7 @@ const SEND_BEFORE = 1_700_000_000_000;
 function harness(
   options: {
     refuse?: GitHubGateError | ForgeCredentialError;
-    fail?: GitHubCallError;
+    fail?: GitHubCallError | GitHubGateError;
     run?: { id: number; html_url: string } | null;
     /** Fails the pull request read only; `fail` fails the writes. */
     failRead?: GitHubCallError;
@@ -445,6 +446,36 @@ describe("dispatching a workflow", () => {
         details: { reason_code: reason, receipt_id: "receipt-gate" },
       });
       expect(calls).toEqual([]);
+    }
+  });
+
+  test("[보안] while the session is stopped, a dispatch, a rerun and a review answer as a push does, that it was not done, also when the stop comes before it is sent", async () => {
+    const stopped = new GitHubGateError("session_stopped", "receipt-gate");
+    for (const at of [{ refuse: stopped }, { fail: stopped }]) {
+      const { service, receipts, dispatches, reviews } = harness(at);
+      for (const write of [
+        () =>
+          service.dispatch(actor, SESSION, { workflow: "ci.yml", ref: "main" }),
+        () => service.rerun(actor, SESSION, 42, {}),
+        () =>
+          service.review(actor, SESSION, 12, {
+            commit_id: HEAD,
+            event: "COMMENT",
+            body: "read",
+          }),
+      ]) {
+        await expect(write()).rejects.toMatchObject({
+          code: "SESSION_STOPPED",
+          message: SESSION_STOPPED_REFUSAL,
+          details: {
+            reason_code: "session_stopped",
+            receipt_id: "receipt-gate",
+            hint: SESSION_STOPPED_REFUSAL,
+          },
+        });
+      }
+      // The gate wrote the refusal's receipt; nothing says it was done.
+      expect([receipts, dispatches, reviews]).toEqual([[], [], []]);
     }
   });
 

@@ -23,12 +23,13 @@ import {
 } from "../../access-control/index.ts";
 import type { AgentPushedBranches } from "../../github/ports/agent-pushed-branches.ts";
 import {
-  AGENT_DELETED_REFUSAL,
   GitHubCallError,
   type GitHubGate,
   GitHubGateError,
   type GitHubGrant,
   GitHubUnavailableError,
+  githubRefusalCode,
+  githubRefusalMessage,
 } from "../../github/ports/github-gate.ts";
 import type {
   Commentable,
@@ -152,6 +153,21 @@ export function commentMarker(sessionId: string, marker: string): string {
   return `<!-- werft:${sessionId}:${marker} -->`;
 }
 
+/** The gate's refusal, as it issues the token or as a write is to be sent. */
+const refusedByGate = (error: GitHubGateError, refuse: Refuse) =>
+  refuse(
+    "github_refused",
+    {
+      reason_code: error.reasonCode,
+      ...(error.offIn === undefined ? {} : { off_in: error.offIn }),
+    },
+    // An agent is given the details alone, and tells the person this.
+    error.reasonCode === "not_own_pull_request" ||
+      error.reasonCode === "session_stopped"
+      ? { reason: error.message }
+      : undefined,
+  );
+
 const fieldsOf = (recorded: PullRequest): Fields => ({
   repository_id: recorded.repository_id,
   number: recorded.number,
@@ -208,17 +224,18 @@ export function createPullRequestService(
         result: { ...EMPTY_RESULT, ...fields, verdict: "refuse", refusal },
       });
       const { code, message } = PULL_REQUEST_REFUSAL_ERRORS[refusal];
+      const gated = code === "GITHUB_REFUSED";
+      const { reason_code: reason } = fields;
       const said =
-        fields.reason_code === "agent_deleted"
-          ? AGENT_DELETED_REFUSAL
+        reason === "agent_deleted" || reason === "session_stopped"
+          ? githubRefusalMessage(reason)
           : message;
-      throw new SessionServiceError(code, said, undefined, {
+      const answered = gated ? githubRefusalCode(reason) : code;
+      throw new SessionServiceError(answered, said, undefined, {
         ...details,
         refusal,
         receipt_id: receiptId,
-        ...(code === "GITHUB_REFUSED"
-          ? { reason_code: fields.reason_code ?? refusal }
-          : {}),
+        ...(gated ? { reason_code: fields.reason_code ?? refusal } : {}),
         ...(fields.off_in == null ? {} : { off_in: fields.off_in }),
       });
     };
@@ -330,17 +347,7 @@ export function createPullRequestService(
       });
     } catch (error) {
       if (error instanceof GitHubGateError) {
-        return await refuse(
-          "github_refused",
-          {
-            reason_code: error.reasonCode,
-            ...(error.offIn === undefined ? {} : { off_in: error.offIn }),
-          },
-          // An agent is given the details alone, and tells the person this.
-          error.reasonCode === "not_own_pull_request"
-            ? { reason: error.message }
-            : undefined,
-        );
+        return await refusedByGate(error, refuse);
       }
       if (error instanceof GitHubUnavailableError) {
         return await refuse("no_forge");
@@ -563,6 +570,7 @@ export function createPullRequestService(
               withPullRequestTail(current, tail),
             )
             .catch((error: unknown) => {
+              if (error instanceof GitHubGateError) throw error;
               logger.warn("Pull request tail not updated", {
                 session_id: sessionId,
                 number: opened.number,
@@ -589,6 +597,9 @@ export function createPullRequestService(
           receipt_id: saved.receiptId,
         };
       } catch (error) {
+        if (error instanceof GitHubGateError) {
+          return await refusedByGate(error, refuse);
+        }
         if (isForgeFailure(error))
           return await refuse("forge_failed", { base });
         throw error;
@@ -653,6 +664,9 @@ export function createPullRequestService(
           content === undefined ? undefined : () => content,
         );
       } catch (error) {
+        if (error instanceof GitHubGateError) {
+          return await refusedByGate(error, refuse);
+        }
         // A reopen GitHub refuses (its branch is gone, or the branch has
         // another open pull request) lands here too.
         if (isForgeFailure(error)) return await refuse("forge_failed");
@@ -814,7 +828,9 @@ export function createPullRequestService(
         const merged = await forge
           .mergePullRequest({ number, sha, method })
           .catch(async (error: unknown) => {
-            await ended(!mergeRefused(error));
+            await ended(
+              !mergeRefused(error) && !(error instanceof GitHubGateError),
+            );
             throw error;
           });
         // One found merged counts too: whose merge it was is not known.
@@ -834,6 +850,9 @@ export function createPullRequestService(
             )
           : await blocked(null, after);
       } catch (error) {
+        if (error instanceof GitHubGateError) {
+          return await refusedByGate(error, refuse);
+        }
         if (mergeRefused(error) && error.retryAt === null) {
           if (error.status === 409) return await refuse("head_moved");
           if (error.status !== 404) {
@@ -900,6 +919,9 @@ export function createPullRequestService(
           ),
         );
       } catch (error) {
+        if (error instanceof GitHubGateError) {
+          return await refusedByGate(error, call.refuse);
+        }
         if (error instanceof ForgeCredentialError) {
           return await call.refuse("forge_failed", { marker });
         }

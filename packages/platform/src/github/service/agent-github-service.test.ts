@@ -186,6 +186,9 @@ function serviceWith(input: {
           api: () => {
             throw new Error("not used");
           },
+          writeApi: () => {
+            throw new Error("not used");
+          },
           installed: async () => {
             if (input.asks) input.asks.single += 1;
             if (answer instanceof Error) throw answer;

@@ -27,6 +27,7 @@ import {
   GitHubCallError,
   type GitHubConnection,
   type GitHubConnections,
+  GitHubGateError,
   type GitHubInstallationRepository,
   GitHubPermissionError,
   type GitHubPermissions,
@@ -42,6 +43,7 @@ import {
 } from "@werft-ai/platform";
 import { branchReadsOf } from "./branch-reads.ts";
 import { ciReadsOf } from "./ci-reads.ts";
+import { guardedWrites } from "./guarded-writes.ts";
 import { createInstallationCredentials } from "./installation-credentials.ts";
 import { itemReadsOf } from "./item-reads.ts";
 import { mergeAsyncOf, mergedOf } from "./merge-async.ts";
@@ -253,9 +255,19 @@ export function createGitHubConnection(
     return app != null && Number(app.id) === credentials.appId;
   }
 
-  function api(repo: RepoRef, issued: GitCredential): GitHubApi {
+  function apiOf(
+    beforeWrite: () => Promise<void>,
+    repo: RepoRef,
+    issued: GitCredential,
+  ): GitHubApi {
     const headers = { authorization: `token ${issued.password}` };
     const target = { owner: repo.owner, repo: repo.name };
+    // Every request here that changes something on GitHub goes through this.
+    const write = guardedWrites(
+      client.request,
+      beforeWrite,
+      sendTimed(options.fetch),
+    );
     async function call<T>(what: string, send: () => Promise<T>): Promise<T> {
       try {
         return await send();
@@ -290,10 +302,12 @@ export function createGitHubConnection(
       return found === undefined ? null : pullRequestOf(found);
     }
     // Routes octokit's types do not know yet (return_run_details).
-    const request = client.request as unknown as (
+    type Untyped = (
       route: string,
       parameters: Record<string, unknown>,
     ) => Promise<{ status: number; data: unknown }>;
+    const request = client.request as unknown as Untyped;
+    const writeUntyped = write as unknown as Untyped;
     /**
      * A write waits its turn in the client's queue before `fetch` is called,
      * so the time is read there, with the request next.
@@ -311,7 +325,7 @@ export function createGitHubConnection(
         return await sendTimed(options.fetch)(url, init);
       };
       try {
-        return await request(route, {
+        return await writeUntyped(route, {
           ...target,
           ...parameters,
           headers,
@@ -397,17 +411,14 @@ export function createGitHubConnection(
       },
       async createPullRequest(input) {
         try {
-          const { data } = await client.request(
-            "POST /repos/{owner}/{repo}/pulls",
-            {
-              ...target,
-              head: input.head,
-              base: input.base,
-              title: input.title,
-              body: input.body,
-              headers,
-            },
-          );
+          const { data } = await write("POST /repos/{owner}/{repo}/pulls", {
+            ...target,
+            head: input.head,
+            base: input.base,
+            title: input.title,
+            body: input.body,
+            headers,
+          });
           return { ...pullRequestOf(data), created: true };
         } catch (error) {
           // 422: an open pull request for this head already exists, as when
@@ -478,7 +489,7 @@ export function createGitHubConnection(
             ...(state === undefined || state === data.state ? {} : { state }),
           };
           if (Object.keys(change).length === 0) return pullRequestOf(data);
-          const { data: after } = await client.request(
+          const { data: after } = await write(
             "PATCH /repos/{owner}/{repo}/pulls/{pull_number}",
             { ...at, ...change },
           );
@@ -489,7 +500,7 @@ export function createGitHubConnection(
         // Not PUT .../merge: that one lets an actor on a ruleset's bypass list
         // through, and has no way to refuse it. This one bypasses only when
         // asked, so the answer to bypass_rules is ours, not the App's setup.
-        const sent = await request(
+        const sent = await writeUntyped(
           "PUT /repos/{owner}/{repo}/pulls/{pull_number}/merge-async",
           {
             ...target,
@@ -562,7 +573,7 @@ export function createGitHubConnection(
       },
       async upsertComment(number, marker, body): Promise<ForgeComment> {
         const post = async (text: string) => {
-          const { data: posted } = await client.request(
+          const { data: posted } = await write(
             "POST /repos/{owner}/{repo}/issues/{issue_number}/comments",
             {
               ...target,
@@ -613,7 +624,7 @@ export function createGitHubConnection(
                   }
                 }
                 if (marked !== undefined) {
-                  const { data: edited } = await client.request(
+                  const { data: edited } = await write(
                     "PATCH /repos/{owner}/{repo}/issues/comments/{comment_id}",
                     {
                       ...target,
@@ -694,19 +705,16 @@ export function createGitHubConnection(
       },
       async submitReview(input) {
         const { data } = await quiet("pull request review", () =>
-          client.request(
-            "POST /repos/{owner}/{repo}/pulls/{pull_number}/reviews",
-            {
-              ...target,
-              pull_number: input.number,
-              commit_id: input.commitId,
-              event: input.event,
-              ...(input.body === undefined ? {} : { body: input.body }),
-              headers,
-              // A review GitHub stored and answered 5xx would post twice.
-              request: { retries: 0 },
-            },
-          ),
+          write("POST /repos/{owner}/{repo}/pulls/{pull_number}/reviews", {
+            ...target,
+            pull_number: input.number,
+            commit_id: input.commitId,
+            event: input.event,
+            ...(input.body === undefined ? {} : { body: input.body }),
+            headers,
+            // A review GitHub stored and answered 5xx would post twice.
+            request: { retries: 0 },
+          }),
         );
         return { id: Number(data.id), html_url: data.html_url };
       },
@@ -730,7 +738,8 @@ export function createGitHubConnection(
     installed: async (repo) => (await installationOf(repo)) !== null,
     installedOn: installedOnCheck(client, credentials),
     grantedPermissions: granted,
-    api,
+    api: (repo, issued) => apiOf(async () => {}, repo, issued),
+    writeApi: apiOf,
   };
 }
 
@@ -1775,8 +1784,13 @@ function failure(
   logger: Logger | undefined,
   what: string,
   cause: unknown,
-): ForgeCredentialError {
-  if (cause instanceof ForgeCredentialError) return cause;
+): ForgeCredentialError | GitHubGateError {
+  if (
+    cause instanceof ForgeCredentialError ||
+    cause instanceof GitHubGateError
+  ) {
+    return cause;
+  }
   const status = statusOf(cause);
   const error = cause instanceof Error ? cause.name : "response";
   logger?.warn("GitHub request failed", {

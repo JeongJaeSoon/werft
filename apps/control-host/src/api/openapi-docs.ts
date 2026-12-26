@@ -178,7 +178,8 @@ export const ERROR_CODE_WHEN: Partial<Record<ApiErrorCode, When>> = {
     "`expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision.",
   SESSION_PAUSED: "The session is pausing or paused; resume it first.",
   SESSION_RESUMING: "The session is resuming; wait for the resume receipt.",
-  SESSION_STOPPED: "The session is stopping or stopped; resume it first.",
+  SESSION_STOPPED:
+    "The session is stopping or stopped; resume it first. For a write to GitHub: an emergency stop or a revoked execution holds, so it was not done.",
   SESSION_CLOSED: "The session is closed and accepts no further commands.",
   SESSION_CLOSING:
     "The session is closing; wait for the close receipt. A close that cannot finish returns the session to `active`.",

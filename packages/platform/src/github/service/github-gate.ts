@@ -94,6 +94,14 @@ const NEEDS_SESSION_REPOSITORY_PURPOSES: ReadonlySet<GitHubPurpose> = new Set([
   "review",
 ]);
 
+/** Why nothing of the session is written to GitHub now, whoever asks. */
+const writeStopOf = (context: GitHubSessionContext): GitHubRefusal | null =>
+  context.agent?.deleted
+    ? "agent_deleted"
+    : context.sourceDeleted || context.writesStopped
+      ? "session_stopped"
+      : null;
+
 /**
  * The one place a GitHub credential is issued: a session's work, a new
  * release's instructions, repository config and an agent's conversation read.
@@ -326,13 +334,12 @@ export function createGitHubGate(deps: {
 
       // First, and by what the purpose asks GitHub for: every write of a
       // session passes here, one approved before the deletion too.
-      if (
-        Object.values(
-          githubPermissionsFor(work.purpose, GITHUB_FEATURES_NONE).permissions,
-        ).includes("write")
-      ) {
-        if (context.agent?.deleted) return await refuse("agent_deleted");
-        if (context.sourceDeleted) return await refuse("session_stopped");
+      const writes = Object.values(
+        githubPermissionsFor(work.purpose, GITHUB_FEATURES_NONE).permissions,
+      ).includes("write");
+      if (writes) {
+        const stopped = writeStopOf(context);
+        if (stopped !== null) return await refuse(stopped);
       }
       if (named === null) return await refuse("repository_not_allowed");
       if (repositoryId === null) {
@@ -677,7 +684,18 @@ export function createGitHubGate(deps: {
           "mint_github_token",
         );
       }
-      const api = connection.api(repo, gitCredential);
+      const api = writes
+        ? connection.writeApi(
+            async () => {
+              const now = await store.context(work.sessionId);
+              const stopped =
+                now === null ? "session_stopped" : writeStopOf(now);
+              if (stopped !== null) await refuse(stopped);
+            },
+            repo,
+            gitCredential,
+          )
+        : connection.api(repo, gitCredential);
       let sendBefore: number | undefined;
       // Last, with nothing but the request that starts the run after it: a
       // push after an approval, and one side by side with this, count too.

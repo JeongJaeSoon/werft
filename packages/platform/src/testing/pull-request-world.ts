@@ -216,8 +216,13 @@ export function pullRequestWorld(options: PullRequestWorldOptions = {}) {
         })
       | null,
     gateRefusal: options.gateRefusal ?? null,
+    /** The gate, asked again as a write is to be sent, stops it. */
+    stoppedAtSend: false,
   };
   const fail = (call: string) => {
+    if (world.stoppedAtSend && call !== "find") {
+      throw new GitHubGateError("session_stopped", "gate-receipt");
+    }
     if (world.failing === true || world.failing === call) {
       throw new ForgeCredentialError("GitHub call failed (502)");
     }
@@ -440,6 +445,7 @@ export function pullRequestWorld(options: PullRequestWorldOptions = {}) {
     mergePullRequest: async ({ number, sha, method }) => {
       world.calls.push(`merge ${number} ${method}`);
       world.merges.push(`sent ${sha.slice(0, 1)}`);
+      if (world.stoppedAtSend) fail("merge");
       const done = world.onMerge?.();
       if (done !== undefined) return done;
       change(number, { state: "closed", mergedAt: "2026-11-08T00:00:00Z" });

@@ -95,6 +95,7 @@ function wired() {
       fresh: true,
     }),
     api: () => ({}) as GitHubGrant["api"],
+    writeApi: () => ({}) as GitHubGrant["api"],
   };
   const context = async (
     sessionId: string,

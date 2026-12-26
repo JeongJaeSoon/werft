@@ -143,9 +143,13 @@ export type GitHubWorkContext = {
 export const AGENT_DELETED_REFUSAL =
   "The agent was deleted, so its sessions can no longer write to GitHub";
 
+export const SESSION_STOPPED_REFUSAL =
+  "The session is stopped, so this was not done on GitHub. Once the stop is lifted, ask for it again if it is still needed";
+
 /** The refusals whose message says what happened and who can do it instead. */
 const REFUSAL_MESSAGES: Partial<Record<GitHubRefusal, string>> = {
   agent_deleted: AGENT_DELETED_REFUSAL,
+  session_stopped: SESSION_STOPPED_REFUSAL,
   pushed_ref_refused:
     "An agent has pushed a branch or a tag of this name or merged into it, so an agent starts no workflow on it; if the run is needed, ask a person to start it on GitHub",
   not_own_pull_request:
@@ -154,6 +158,12 @@ const REFUSAL_MESSAGES: Partial<Record<GitHubRefusal, string>> = {
 
 export const githubRefusalMessage = (reason: GitHubRefusal): string =>
   REFUSAL_MESSAGES[reason] ?? `GitHub work refused: ${reason}`;
+
+/** A stopped session's write answers as its push does. */
+export const githubRefusalCode = (
+  reason: string | null | undefined,
+): "SESSION_STOPPED" | "GITHUB_REFUSED" =>
+  reason === "session_stopped" ? "SESSION_STOPPED" : "GITHUB_REFUSED";
 
 /** A refusal before any GitHub call; its receipt is already written. */
 export class GitHubGateError extends Error {
@@ -229,6 +239,12 @@ export type GitHubSessionContext = {
   pushStopped?: boolean;
   /** A post the session was working from is gone; refused as `deleted` is. */
   sourceDeleted?: boolean;
+  /**
+   * An emergency stop (its agent's, a channel's or the workspace's) holds the
+   * session, or its execution was revoked: nothing of it is written, whoever
+   * asks. Reads are judged as before.
+   */
+  writesStopped?: boolean;
   ownerId: string;
   sessionId: string;
   repositoryId: string | null;
@@ -499,6 +515,17 @@ export interface GitHubConnection {
    * the user `GET /user` names. Throws when that cannot be told now.
    */
   quotaKey(repo: RepoRef): Promise<string>;
+  /**
+   * `api` for work that writes. `beforeWrite` is asked as the last thing
+   * before each request that changes something on GitHub, after its turn among
+   * the writes came. What it throws is thrown in place of the request, which
+   * is not sent.
+   */
+  writeApi(
+    beforeWrite: () => Promise<void>,
+    repo: RepoRef,
+    issued: GitCredential,
+  ): GitHubApi;
   api(repo: RepoRef, credential: GitCredential): GitHubApi;
 }
 

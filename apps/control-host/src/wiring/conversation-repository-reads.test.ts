@@ -136,6 +136,7 @@ function wired() {
       };
     },
     api: () => api,
+    writeApi: () => api,
   };
   const gate = createGitHubGate({
     store: {

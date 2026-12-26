@@ -75,6 +75,7 @@ function attached(
                     };
                   },
                   api: () => github,
+                  writeApi: () => github,
                 },
               }
             : null,

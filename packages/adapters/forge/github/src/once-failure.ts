@@ -1,5 +1,5 @@
 import type { StructuredLogger } from "@werft-ai/observability";
-import { GitHubCallError } from "@werft-ai/platform";
+import { GitHubCallError, GitHubGateError } from "@werft-ai/platform";
 import { githubRetryAt, rateLimitOf } from "./retry-at.ts";
 
 export const statusOf = (error: unknown): number | undefined =>
@@ -20,7 +20,9 @@ export function onceFailure(
   error: unknown,
   /** GitHub's words, for a request that carries no caller value. */
   said: string | null = null,
-): GitHubCallError {
+): GitHubCallError | GitHubGateError {
+  // Refused before it was sent: not GitHub's answer.
+  if (error instanceof GitHubGateError) return error;
   const status = statusOf(error) ?? null;
   const requestId = requestIdOf(error);
   logger?.warn("GitHub request failed", {
