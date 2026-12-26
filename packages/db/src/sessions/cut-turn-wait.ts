@@ -175,12 +175,16 @@ export async function messageGoesOnFromSave(
     : null;
 }
 
-/** How the outer statement's `turns` row goes on from what stopped before it. */
-export const turnGoesOnColumns = {
+/**
+ * How the outer statement's `turns` row goes on from what stopped before it.
+ * A function: these modules import each other, so none may read another's
+ * value as it loads.
+ */
+export const turnGoesOnColumns = () => ({
   startedOver: startedOverOfTurn,
   wentOnMs: wentOnOfTurn,
   cutTurnRetry: cutTurnRetryOf,
-};
+});
 
 /** A row of `turnGoesOnColumns` with what it says, and nothing for the rest. */
 export function withHowItGoesOn<Rest>({

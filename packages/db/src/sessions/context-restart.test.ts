@@ -163,6 +163,14 @@ async function send(sessionId: string, ownerId: string, message: string) {
   expect(appended.outcome).toBe("accepted");
 }
 
+/** Its saves can no longer be trusted, so an operator decides once it goes. */
+async function mirrorFailed(worker: Worker) {
+  await db
+    .update(sessions)
+    .set({ checkpointPendingReason: "mirror_error" })
+    .where(eq(sessions.id, worker.sessionId));
+}
+
 async function gone(worker: Worker) {
   await createPostgresWorkerUnitOfWork(db).confirmExecutionGoneAtomic({
     executionId: worker.executionId,
@@ -492,18 +500,22 @@ describe("the claim's part of a restart", () => {
     expect(await applied(session.id)).toEqual(row);
   });
 
-  test("a worker gone with a turn uncovered leaves a restarted session taking work, and one nobody restarted to an operator", async () => {
+  test("a worker gone with a turn uncovered leaves a restarted session taking work, and one nobody restarted going on from its save", async () => {
     const { session } = await restartedWithInput();
-    expect((await sessionRow(session.id)).admissionState).toBe("active");
+    expect(await sessionRow(session.id)).toMatchObject({
+      admissionState: "active",
+      unsavedTurnSequence: null,
+    });
 
     const plain = await claimedSession(db, gateway, {
       ownerId: crypto.randomUUID(),
     });
     await ranFirstTurn(plain);
     await gone(plain);
-    expect((await sessionRow(plain.sessionId)).admissionState).toBe(
-      "recovery_required",
-    );
+    expect(await sessionRow(plain.sessionId)).toMatchObject({
+      admissionState: "active",
+      unsavedTurnSequence: 1,
+    });
   });
 
   test("leaves a session nobody restarted as it is", async () => {
@@ -898,6 +910,7 @@ describe("what collection keeps of a context given up", () => {
     await ranFirstTurn(worker);
     expect((await commit(worker, 1)).outcome).toBe("committed");
     expect((await commit(worker, 2)).outcome).toBe("committed");
+    await mirrorFailed(worker);
     await gone(worker);
     // Revision 2 no longer verified, and the last restore fell back to 1.
     await db
@@ -943,6 +956,7 @@ describe("what collection keeps of a context given up", () => {
       .set({ contextResetCheckpointRevision: 0 })
       .where(eq(sessions.id, worker.sessionId));
     expect(await retired(worker.sessionId)).toEqual([0]);
+    await mirrorFailed(worker);
     await gone(worker);
     const held = await sessionRow(worker.sessionId);
     expect(held.admissionState).toBe("recovery_required");
