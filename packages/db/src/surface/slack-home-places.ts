@@ -1,8 +1,17 @@
-import type { AskedRequest, SurfaceProgressLink } from "@werft-ai/platform";
-import { and, eq, sql } from "drizzle-orm";
+import {
+  type AskedRequest,
+  IN_FLIGHT_STATUSES,
+  type SurfaceProgressLink,
+} from "@werft-ai/platform";
+import { and, eq, inArray, or, sql } from "drizzle-orm";
+import {
+  behindPrivateChannel,
+  channelKindOf,
+  sessionRelationIs,
+} from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
-import { pendingRequests } from "../schema.ts";
-import { surfacePromptOf } from "../sessions/index.ts";
+import { conversations, pendingRequests, sessions } from "../schema.ts";
+import { sessionNeedsInput, surfacePromptOf } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 
 /** Where a request's card stands in Slack, for a press made elsewhere. */
@@ -54,6 +63,62 @@ export function createPostgresSlackHomePlaces(db: Database) {
         teamId: row.team_id,
         slackUserId: row.slack_user_id,
       }));
+    },
+
+    /**
+     * The private channels where the agent has work the person started that has
+     * not ended, and with `lookBacks` where it is to look back for them.
+     */
+    async privateChannelsOf(asked: {
+      workspaceId: string;
+      agentId: string;
+      userId: string;
+      lookBacks: boolean;
+    }): Promise<string[]> {
+      const started = await db
+        .selectDistinct({ channelId: conversations.channelId })
+        .from(sessions)
+        .innerJoin(
+          conversations,
+          eq(conversations.id, sessions.parentConversationId),
+        )
+        .where(
+          and(
+            eq(sessions.ownerId, asked.workspaceId),
+            sessionRelationIs(
+              db,
+              { userId: asked.userId, apiKeyId: null, keyAgentId: null },
+              "started",
+            ),
+            or(
+              inArray(sessions.status, ["queued", ...IN_FLIGHT_STATUSES]),
+              sessionNeedsInput(db),
+            ),
+            eq(conversations.agentId, asked.agentId),
+            eq(conversations.kind, "channel"),
+            behindPrivateChannel,
+          ),
+        );
+      const lookedBack = asked.lookBacks
+        ? rowsOf<{ channel_id: string | null }>(
+            await db.execute(sql`
+              SELECT DISTINCT c.channel_id
+              FROM conversation_follow_ups f
+              JOIN conversations c ON c.id = f.conversation_id
+              WHERE f.workspace_id = ${asked.workspaceId}::uuid
+                AND f.agent_id = ${asked.agentId}::uuid
+                AND f.asked_by_kind = 'user'
+                AND f.asked_by_id = ${asked.userId}
+                AND f.state = 'pending' AND c.kind = 'channel'
+                AND ${channelKindOf(sql`c`)} IS DISTINCT FROM 'public_channel'`),
+          )
+        : [];
+      return [
+        ...new Set([
+          ...started.map((row) => row.channelId),
+          ...lookedBack.map((row) => row.channel_id),
+        ]),
+      ].filter((id) => id !== null);
     },
 
     /** The card each request was posted on, in its session's open thread. */

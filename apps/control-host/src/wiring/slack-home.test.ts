@@ -1,13 +1,22 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { randomUUID } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import { parseSessionId } from "@werft-ai/contracts";
+import { openSlackEventsGate } from "@werft-ai/chat-slack/testing/slack";
+import {
+  DEFAULT_SURFACE_CEILING,
+  parseSessionId,
+  SLACK_INTERACTION_ACTIONS,
+} from "@werft-ai/contracts";
 import type { Database } from "@werft-ai/db";
 import * as schema from "@werft-ai/db";
 import { settleSession } from "@werft-ai/db/testing/sessions";
 import { sessionPinColumns } from "@werft-ai/db/testing/spec-pins";
-import { StructuredLogger } from "@werft-ai/observability";
-import { SecretKey } from "@werft-ai/platform";
+import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
+import {
+  createInterruptService,
+  createSessionStop,
+  SecretKey,
+} from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -16,7 +25,13 @@ import {
   type ProposalPressStage,
   proposalPressStage,
 } from "../testing/proposal-press.ts";
+import { consoleCallerOf } from "./chat-slack.ts";
+import {
+  type SlackInteractionsStageDeps,
+  wireSlackInteractions,
+} from "./slack-api.ts";
 import { slackHome } from "./slack-home.ts";
+import { wireInbox } from "./waits.ts";
 
 /**
  * The Home tab's reads and moves over a real store and the policy both roles
@@ -35,23 +50,30 @@ let other: Person;
 let gone: Person;
 let admin: Person;
 
-const homeWith = (followUps?: "record" | "on", github = false) => {
-  const services = slackSessionServices({
+const secretKey = SecretKey.fromHex(
+  Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("hex"),
+  "TEST_KEY",
+);
+type Services = ReturnType<typeof slackSessionServices>;
+const servicesOver = (
+  slack: () => Promise<Response> = () =>
+    Promise.reject(new Error("Slack does not answer")),
+) =>
+  slackSessionServices({
     db,
     pool: { connect: () => Promise.reject(new Error("no pool")) },
     environment: {},
     logger,
-    secretKey: SecretKey.fromHex(
-      Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("hex"),
-      "TEST_KEY",
-    ),
-    fetch: Object.assign(
-      () => Promise.reject(new Error("Slack is not asked")),
-      { preconnect: () => {} },
-    ),
+    secretKey,
+    fetch: Object.assign(slack, { preconnect: () => {} }),
     catalog: { repositories: {}, connections: {} } as never,
   });
-  return slackHome({
+const homeWith = (
+  followUps?: "record" | "on",
+  github = false,
+  services: Services = servicesOver(),
+) =>
+  slackHome({
     db,
     authorization: services.authorization,
     sessions: services.sessions,
@@ -61,7 +83,6 @@ const homeWith = (followUps?: "record" | "on", github = false) => {
     logger,
     ...(followUps === undefined ? {} : { followUps }),
   });
-};
 
 const at = (person: Person) => ({
   workspaceId: stage.workspaceId,
@@ -89,6 +110,7 @@ async function work(
   asker: Person,
   title: string,
   asks?: Record<string, unknown>,
+  channelId = CHANNEL,
 ) {
   clock += 60_000;
   const id = parseSessionId(randomUUID());
@@ -118,6 +140,7 @@ async function work(
       : {
           admissionState: "paused" as const,
           pauseReason: "awaiting_input" as const,
+          status: "idle" as const,
         }),
   });
   await db.insert(schema.attempts).values({
@@ -151,8 +174,8 @@ async function work(
     sessionId: id,
     installationId: stage.installationId,
     surfaceBindingId: binding?.id as string,
-    surfaceRef: `slack:T0PRESS:${CHANNEL}:${threadTs}`,
-    channelId: CHANNEL,
+    surfaceRef: `slack:T0PRESS:${channelId}:${threadTs}`,
+    channelId,
     threadId: threadTs,
     openedByTs: threadTs,
     agentId: stage.agentId,
@@ -181,7 +204,7 @@ async function work(
         session_id, session_link_id, status, slack_ts)
       VALUES (${randomUUID()}::uuid, ${stage.workspaceId}::uuid,
         ${stage.agentId}::uuid, ${stage.slackAppId}::uuid,
-        ${stage.installationId}::uuid, 'input_notice', ${CHANNEL}, ${threadTs},
+        ${stage.installationId}::uuid, 'input_notice', ${channelId}, ${threadTs},
         '{}'::jsonb, ${`prompt:${linkId}:${requestId}`}, ${id}::uuid,
         ${linkId}::uuid, 'sent', ${`${clock / 1000}.000200`})`);
   }
@@ -577,3 +600,436 @@ test("a redraw is the tab opened again, in the line of what Slack sends", async 
     { type: "app_home_opened", user: me.slackUserId, tab: "home" },
   ]);
 });
+
+/** The api role's presses over `services`, each signed as Slack signs it. */
+function pressesOver(services: Services) {
+  const { authorization } = services;
+  const signingSecret = randomUUID();
+  const sink = new MemoryLogSink();
+  const shown: string[] = [];
+  const show = async (_token: string, { view }: { view: unknown }) => {
+    shown.push(JSON.stringify(view));
+    return { viewId: "V0SHOWN" };
+  };
+  const stops = createSessionStop({
+    authorization,
+    fromThread: true,
+    stops: schema.createPostgresSessionStops(db),
+    interrupts: createInterruptService({
+      authorization,
+      store: schema.createPostgresTurnInterrupts(db, { logger }),
+    }),
+  });
+  const inbox = wireInbox(db, authorization).pendingRequests;
+  const service = wireSlackInteractions({
+    db,
+    secrets: () => ({ get: async () => "for tests" }),
+    signingSecrets: {
+      known: () => true,
+      forAgent: async () => ({
+        workspaceId: stage.workspaceId,
+        slackAppId: stage.slackAppId,
+        appId: stage.appId,
+        signingSecret,
+      }),
+    },
+    gate: openSlackEventsGate,
+    botApi: {
+      userInfo: async (_token: string, id: string) => ({
+        id,
+        team_id: "T0PRESS",
+      }),
+      postEphemeral: async () => ({ httpStatus: 200, body: { ok: true } }),
+      openView: show,
+      pushView: show,
+      updateView: show,
+      updateMessage: async () => {},
+    },
+    answerPress: async () => {},
+    authorization,
+    agents: {
+      resolveSlackEvent: async () => ({
+        status: "resolved",
+        workspaceId: stage.workspaceId,
+        agentId: stage.agentId,
+        identity: { id: randomUUID(), revision: 1 },
+        installationId: stage.installationId,
+        botUserId: "U0BOT",
+        credentialRef: "slack-bot",
+        allowedBotUserIds: [],
+        werftBotUserIds: ["U0BOT"],
+      }),
+    },
+    bindings: schema.createPostgresSurfaceBindingStore(db),
+    channelMembers: services.channelMembers,
+    githubOAuth: { client: async () => null },
+    sharing: { sharingOf: async () => "internal" },
+    pending: inbox,
+    sessions: services.sessions,
+    catalog: { repositories: {} },
+    stops,
+    tasks: {},
+    outbox: schema.createPostgresSlackOutboxStore(db),
+    consoleOrigin: CONSOLE,
+    lookAroundTargets: async () => "unchecked",
+    channelReads: {},
+    logger: new StructuredLogger({ sinks: [sink] }),
+    agentSettings: {},
+  } as unknown as SlackInteractionsStageDeps);
+  const results = () =>
+    sink.records
+      .filter(({ message }) => message === "Slack interaction handled")
+      .map(({ fields }) => String(fields?.result))
+      .filter((result) => result !== "accepted");
+  /** What the press came to, once its work after the answer is done. */
+  async function press(
+    person: Person,
+    actionId: string,
+    value: unknown,
+    from: Record<string, unknown> = {
+      container: { type: "view" },
+      view: { id: "V0HOME", type: "home" },
+    },
+  ): Promise<string | undefined> {
+    const before = results().length;
+    const body = `payload=${encodeURIComponent(
+      JSON.stringify({
+        type: "block_actions",
+        api_app_id: stage.appId,
+        team: { id: "T0PRESS" },
+        user: { id: person.slackUserId },
+        trigger_id: `trigger.${randomUUID()}`,
+        actions: [
+          {
+            type: "button",
+            action_id: actionId,
+            value: typeof value === "string" ? value : JSON.stringify(value),
+          },
+        ],
+        ...from,
+      }),
+    )}`;
+    const timestamp = String(Math.floor(Date.now() / 1000));
+    await service.receive({
+      agentId: stage.agentId,
+      rawBody: new TextEncoder().encode(body),
+      timestamp,
+      signature: `v0=${createHmac("sha256", signingSecret)
+        .update(`v0:${timestamp}:${body}`)
+        .digest("hex")}`,
+    });
+    const deadline = Date.now() + 15_000;
+    while (results().length === before && Date.now() < deadline) {
+      await Bun.sleep(5);
+    }
+    return results().at(-1);
+  }
+  return { press, shown, stops, inbox };
+}
+
+const stopping = async (sessionId: string) =>
+  (
+    await client.query("SELECT 1 FROM control_intents WHERE session_id = $1", [
+      sessionId,
+    ])
+  ).rows.length;
+const consoleOf = (person: Person) =>
+  consoleCallerOf(confirmed(person), stage.workspaceId);
+const A = SLACK_INTERACTION_ACTIONS;
+const { actions: ACTIONS } = DEFAULT_SURFACE_CEILING;
+const setBinding = (
+  kind: "public_channel" | "private_channel",
+  mode: "on" | "off" = "on",
+  actions: readonly string[] = ACTIONS,
+) =>
+  client.query(
+    `UPDATE surface_bindings SET surface_kind = $2, mode = $3,
+       ceiling_actions = $4 WHERE agent_id = $1`,
+    [stage.agentId, kind, mode, actions],
+  );
+const rowOf = async (person: Person, id: string, home = homeWith()) =>
+  (await workOf(person, home)).running.find((row) => row.sessionId === id);
+
+describe("the Home tab and the channels its work stands in", () => {
+  beforeAll(async () => {
+    await client.query(
+      `UPDATE slack_installations SET status = 'verified',
+         verified_at = now() - interval '1 hour', bot_user_id = 'U0BOT'
+       WHERE id = $1`,
+      [stage.installationId],
+    );
+    await db.insert(schema.agentIdentities).values({
+      id: randomUUID(),
+      workspaceId: stage.workspaceId,
+      agentId: stage.agentId,
+      provider: "slack_bot",
+      installationId: stage.installationId,
+      externalPrincipalId: "U0BOT",
+      credentialRef: "slack-bot",
+    });
+    await schema.createPostgresSlackPeopleKindStore(db).rememberRead(
+      stage.installationId,
+      [me, other, admin].map(({ slackUserId }) => ({
+        slackUserId,
+        kind: "member" as const,
+      })),
+      new Date(),
+    );
+  });
+  afterAll(() => setBinding("public_channel"));
+
+  test.each([
+    ["takes requests", "on", ACTIONS],
+    ["is turned off", "off", ACTIONS],
+    ["is only read", "on", ["session.read"]],
+  ] as const)(
+    "[Stop] is there and stops the work while its channel %s",
+    async (_how, mode, actions) => {
+      await setBinding("public_channel", mode, actions);
+      const mine = await work(me, "Mine, to stop");
+      expect((await rowOf(me, mine.id))?.stopLinkId).toBe(mine.linkId);
+      const { press, shown } = pressesOver(servicesOver());
+      const value = { s: mine.id, r: mine.linkId };
+      expect(await press(me, A.homeStopWork, value)).toBe("home:work_stopped");
+      expect(await stopping(mine.id)).toBe(1);
+      expect(shown).toEqual([]);
+      expect(await rowOf(me, mine.id)).toBeUndefined();
+    },
+    30_000,
+  );
+
+  test("[Stop] is not there for one who may not stop the work, and stops nothing", async () => {
+    await setBinding("public_channel");
+    const mine = await work(me, "Mine, not mine to stop");
+    const services = servicesOver();
+    const { authorization } = services;
+    const held: Services = {
+      ...services,
+      authorization: {
+        ...authorization,
+        authorize: async (request, options) => {
+          const decided = await authorization.authorize(request, options);
+          return request.action === "session.control"
+            ? { ...decided, outcome: "deny", reason_code: "role" }
+            : decided;
+        },
+      },
+    };
+    const row = await rowOf(me, mine.id, homeWith("record", false, held));
+    expect(row?.title).toBe("Mine, not mine to stop");
+    expect(row?.stopLinkId).toBeNull();
+    const { press, shown } = pressesOver(held);
+    const value = { s: mine.id, r: mine.linkId };
+    expect(await press(me, A.homeStopWork, value)).toBe(
+      "home:refused:not_permitted",
+    );
+    expect(await stopping(mine.id)).toBe(0);
+    expect(shown.at(-1)).toContain("you don't have permission");
+  }, 30_000);
+
+  test.each([
+    ["was closed", "closed_at = now(), closed_reason = 'completed'"],
+    ["was cut off", "revoked_at = now()"],
+  ])(
+    "[Stop] is not there once the work's thread %s",
+    async (_how, over) => {
+      await setBinding("public_channel");
+      const mine = await work(me, "Mine, its thread over");
+      await client.exec("SET session_replication_role = replica");
+      await client.query(`UPDATE session_links SET ${over} WHERE id = $1`, [
+        mine.linkId,
+      ]);
+      await client.exec("SET session_replication_role = DEFAULT");
+      const row = await rowOf(me, mine.id);
+      expect(row?.title).toBe("Mine, its thread over");
+      expect(row?.stopLinkId).toBeNull();
+    },
+    30_000,
+  );
+
+  const present = (people: Person[]) =>
+    schema.createPostgresChannelMemberStore(db).remember(
+      stage.installationId,
+      CHANNEL,
+      people.map(({ slackUserId }) => slackUserId),
+      new Date(),
+    );
+
+  test("[Stop] is the console's own stop in a private channel, whoever presses it", async () => {
+    await setBinding("private_channel");
+    await present([other]);
+    for (const [starter, presser, stops] of [
+      [other, other, true],
+      [me, me, false],
+      [other, admin, false],
+    ] as const) {
+      const one = await work(starter, "Private work");
+      const { press, shown, stops: consoleStops } = pressesOver(servicesOver());
+      const value = { s: one.id, r: one.linkId };
+      expect(await press(presser, A.homeStopWork, value)).toBe(
+        stops ? "home:work_stopped" : "home:refused:not_permitted",
+      );
+      expect(await stopping(one.id)).toBe(stops ? 1 : 0);
+      if (stops) continue;
+      expect(shown.at(-1)).toContain("you don't have permission");
+      expect(
+        await consoleStops.stop(consoleOf(presser), one.id, {
+          idempotencyKey: randomUUID(),
+        }),
+      ).toEqual({ outcome: "not_permitted" });
+    }
+    // Nor while Slack does not say who is in the channel.
+    await client.query("DELETE FROM slack_channel_member_cache");
+    const one = await work(other, "Private work, nobody known");
+    const { press } = pressesOver(servicesOver());
+    const value = { s: one.id, r: one.linkId };
+    expect(await press(other, A.homeStopWork, value)).toBe(
+      "home:refused:not_permitted",
+    );
+    expect(await stopping(one.id)).toBe(0);
+  }, 60_000);
+
+  test("work in a private channel is shown at once when its list has to be read, and said to be missing when it cannot be", async () => {
+    await setBinding("private_channel");
+    await schema.createPostgresSecretStore(db, secretKey).put(
+      {
+        workspaceId: stage.workspaceId,
+        owner: { kind: "slack_app", id: stage.slackAppId },
+        purpose: "slack_bot_token",
+      } as never,
+      randomUUID() as never,
+    );
+    const mine = await work(other, "Mine, in private");
+    const asked = await work(other, "Mine, asking in private", permission);
+    const answering = () =>
+      servicesOver(async () =>
+        Response.json({ ok: true, members: [other.slackUserId] }),
+      );
+    const list = (services: Services) => homeWith("record", false, services);
+    const ids = ({ running, waiting }: Awaited<ReturnType<typeof workOf>>) =>
+      [...running, ...waiting].map(({ sessionId }) => String(sessionId));
+    const stale = () =>
+      client.query(
+        "UPDATE slack_channel_member_cache SET fetched_at = now() - interval '6 minutes'",
+      );
+
+    await client.query("DELETE FROM slack_channel_member_cache");
+    const cold = await workOf(other, list(answering()));
+    expect(ids(cold)).toEqual(expect.arrayContaining([mine.id, asked.id]));
+    expect(cold.unread).toBe(false);
+
+    // The window of them all, and the one drawn again after a press in it.
+    await stale();
+    const { press, shown } = pressesOver(answering());
+    await press(other, A.homeShowAll, "running");
+    expect(shown.at(-1)).toContain("Mine, in private");
+    await stale();
+    await press(
+      other,
+      A.homeStopWork,
+      { s: mine.id, r: mine.linkId },
+      {
+        container: { type: "view" },
+        view: {
+          id: "V0LIST",
+          type: "modal",
+          callback_id: "home.list",
+          private_metadata: "running",
+        },
+      },
+    );
+    expect(shown.at(-1)).toContain("Private work, nobody known");
+    expect(shown.at(-1)).not.toContain("Mine, in private");
+
+    await stale();
+    const failed = await workOf(other);
+    expect(ids(failed)).not.toContain(asked.id);
+    expect(failed.unread).toBe(true);
+    const unanswered = pressesOver(servicesOver());
+    await unanswered.press(other, A.homeShowAll, "running");
+    expect(unanswered.shown.at(-1)).toContain("isn't shown because");
+
+    // Work that only waits for an answer counts too.
+    const asker = await stage.member();
+    await work(asker, "Asks and does no more", permission);
+    expect((await workOf(asker)).unread).toBe(true);
+
+    // One with nothing there is told nothing of it: a look back counts once it
+    // wakes its agent.
+    await lookBack(admin, "Look in private");
+    expect((await workOf(admin)).unread).toBe(false);
+    expect((await workOf(admin, homeWith("on"))).unread).toBe(true);
+  }, 60_000);
+
+  test("a request whose asker is out of its private channel is answered in its thread and in the console's inbox by another who may", async () => {
+    await setBinding("private_channel");
+    await present([other, admin]);
+    // Asked by a worker that still waits for the answer.
+    const asks = async (title: string) => {
+      const asked = await work(me, title, permission);
+      await client.exec("SET session_replication_role = replica");
+      for (const query of [
+        "UPDATE pending_requests SET parked_at = NULL, park_at = now() + interval '1 hour' WHERE session_id = $1",
+        "UPDATE sessions SET status = 'running', admission_state = 'active', pause_reason = NULL WHERE id = $1",
+        "UPDATE attempts SET state = 'running' WHERE session_id = $1",
+        "UPDATE turns SET status = 'running' WHERE session_id = $1",
+      ]) {
+        await client.query(query, [asked.id]);
+      }
+      await settleSession(db, asked.id);
+      await client.exec("SET session_replication_role = DEFAULT");
+      return asked;
+    };
+    const inThread = await asks("Asks in the thread");
+    const onWeb = await asks("Asks on the web");
+    const { press, inbox } = pressesOver(servicesOver());
+    const theirs = async () =>
+      (await inbox.listAnswerable(consoleOf(admin))).items.map(
+        ({ request }) => request.request_id,
+      );
+    const { requestId } = onWeb;
+    expect(await theirs()).toEqual(
+      expect.arrayContaining([inThread.requestId, requestId]),
+    );
+    // It is not theirs to wait for: the Home tab does not name it.
+    const { waiting } = await workOf(admin);
+    expect(waiting.map((row) => row.requestId)).not.toContain(requestId);
+
+    const ts = `${inThread.startedAt.getTime() / 1000}.000200`;
+    expect(
+      await press(
+        admin,
+        A.permissionAllow,
+        { s: inThread.id, r: inThread.requestId },
+        {
+          channel: { id: CHANNEL },
+          container: { type: "message", message_ts: ts, channel_id: CHANNEL },
+          message: { ts, thread_ts: inThread.threadTs },
+        },
+      ),
+    ).toBe("answered");
+    await inbox.answer(consoleOf(admin), onWeb.id, {
+      idempotencyKey: randomUUID(),
+      body: { request_id: requestId, kind: "permission", decision: "allow" },
+    });
+    const left = await theirs();
+    expect(left).not.toContain(inThread.requestId);
+    expect(left).not.toContain(requestId);
+  }, 60_000);
+});
+
+test("a request asked in a DM is answered on its card only while its session is not shared", async () => {
+  const DM = "D0PRESS";
+  const shared = await work(me, "Shared from a DM", permission, DM);
+  const kept = await work(me, "Kept in a DM", permission, DM);
+  await db.insert(schema.sessionShares).values({
+    sessionId: kept.id,
+    ownerId: stage.workspaceId,
+    workspaceId: stage.workspaceId,
+    scope: "private",
+  });
+  const { waiting } = await workOf(me);
+  const onCard = (id: string) =>
+    waiting.find((row) => row.sessionId === id)?.onCard;
+  expect([onCard(shared.id), onCard(kept.id)]).toEqual([false, true]);
+}, 30_000);

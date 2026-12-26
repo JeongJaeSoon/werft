@@ -47,7 +47,7 @@ export type HomeRunning = {
   /** The Slack post it started from; null when it has none. */
   permalink: string | null;
   webUrl: string | null;
-  /** The thread's link, which a stop is judged at; null where it has none, or for one who may not stop it. */
+  /** The thread's link; null where it has none, or for one who may not stop it. */
   stopLinkId: string | null;
 };
 
@@ -70,10 +70,18 @@ export type HomeScheduled =
       dueAt: Date;
     };
 
-export type HomeWork = {
+type HomeLists = {
   waiting: readonly HomeWaiting[];
   running: readonly HomeRunning[];
   scheduled: readonly HomeScheduled[];
+};
+
+export type HomeWork = HomeLists & {
+  /**
+   * The person has work in a private channel Slack did not say they are in,
+   * or not, just now: what is there is left out, and said to be.
+   */
+  unread: boolean;
 };
 
 export type HomeProvider = "slack" | "github";
@@ -101,7 +109,7 @@ export type HomeViewer =
   | { kind: "confirmed"; work: HomeWork; accounts: HomeAccounts }
   | { kind: "unlinked" | "stale" | "unconfirmed" };
 
-export type HomeList = keyof HomeWork;
+export type HomeList = keyof HomeLists;
 
 type HomeMessages = Readonly<{
   lists: Readonly<Record<HomeList, string>>;
@@ -125,6 +133,8 @@ type HomeMessages = Readonly<{
   moreOnWeb: (count: number) => string;
   /** A window whose last row was just done with. */
   empty: string;
+  /** Under the lists while some of the work could not be read. */
+  unread: string;
   accounts: string;
   manage: string;
   linked: string;
@@ -197,6 +207,8 @@ export const SLACK_HOME_MESSAGES: Readonly<Record<UserLocale, HomeMessages>> = {
     },
     moreOnWeb: (count) => `${count}개가 더 있어요. 웹에서 모두 볼 수 있어요.`,
     empty: "이제 남은 것이 없어요.",
+    unread:
+      "비공개 채널에서 맡긴 일 가운데 지금 확인하지 못해 보여 주지 못한 것이 있어요. 잠시 뒤 홈 탭을 다시 열어 주세요.",
     accounts: "내 계정 연결",
     manage: "관리",
     linked: "연결됨",
@@ -279,6 +291,8 @@ export const SLACK_HOME_MESSAGES: Readonly<Record<UserLocale, HomeMessages>> = {
     },
     moreOnWeb: (count) => `ほかに${count}件あります。Webですべて表示できます。`,
     empty: "残っているものはありません。",
+    unread:
+      "非公開チャンネルで依頼した作業の中に、いま確認できず表示していないものがあります。しばらくしてからホームタブを開き直してください。",
     accounts: "連携アカウント",
     manage: "管理",
     linked: "連携済み",
@@ -366,6 +380,8 @@ export const SLACK_HOME_MESSAGES: Readonly<Record<UserLocale, HomeMessages>> = {
     },
     moreOnWeb: (count) => `${count} more. See them all on the web.`,
     empty: "Nothing left here.",
+    unread:
+      "Some of your work in private channels isn't shown because we couldn't check it just now. Open the Home tab again in a moment.",
     accounts: "Linked accounts",
     manage: "Manage",
     linked: "Linked",
@@ -578,10 +594,10 @@ export const HOME_LISTS: readonly HomeList[] = [
   "scheduled",
 ];
 
-/** The lists of the person's work, each left out when it is empty. */
+/** The lists of the person's work, each left out when it is empty, and what they leave out. */
 function workBlocks(work: HomeWork, locale: UserLocale, now: Date): unknown[] {
   const m = SLACK_HOME_MESSAGES[locale];
-  return HOME_LISTS.flatMap((list) => {
+  const lists = HOME_LISTS.flatMap((list) => {
     const rows = rowsOf(work, list, locale, now);
     if (rows.length === 0) return [];
     return [
@@ -594,6 +610,7 @@ function workBlocks(work: HomeWork, locale: UserLocale, now: Date): unknown[] {
       ...rows.slice(0, SHOWN_ROWS),
     ];
   });
+  return work.unread ? [...lists, context(m.unread)] : lists;
 }
 
 /** A window that only says something, with a page to go to when it has one. */
@@ -656,7 +673,11 @@ export function slackHomeListView(input: {
         ? [section(m.moreOnWeb(left), linkTo(m.openWeb, input.webUrl))]
         : []),
       // Slack takes no window without a block.
-      ...(rows.length === 0 ? [context(m.empty)] : []),
+      ...(input.work.unread
+        ? [context(m.unread)]
+        : rows.length === 0
+          ? [context(m.empty)]
+          : []),
     ],
   };
 }

@@ -10,6 +10,7 @@ import {
   type HomeViewer,
   type HomeWaiting,
   type HomeWork,
+  SLACK_HOME_MESSAGES,
   slackAppHomeView,
   slackHomeAccountsView,
   slackHomeListView,
@@ -26,7 +27,12 @@ const T2 = "019a0000-0000-7000-8000-0000000000b2";
 const L1 = "019a0000-0000-7000-8000-0000000000c1";
 const LOCALES: UserLocale[] = ["ko", "ja", "en"];
 
-const NO_WORK: HomeWork = { waiting: [], running: [], scheduled: [] };
+const NO_WORK: HomeWork = {
+  waiting: [],
+  running: [],
+  scheduled: [],
+  unread: false,
+};
 
 const accountsOf = (
   slack: string | null,
@@ -144,6 +150,7 @@ describe("the Home tab of a confirmed person", () => {
               dueAt: ASKED,
             },
           ],
+          unread: false,
         },
         accounts: accountsOf("정서윤"),
       }),
@@ -195,6 +202,34 @@ describe("the Home tab of a confirmed person", () => {
         },
       ],
     });
+  });
+
+  test("work that could not be read is said to be missing, on the tab and in a window, never that nothing is left", () => {
+    for (const locale of LOCALES) {
+      const { unread, empty } = SLACK_HOME_MESSAGES[locale];
+      const work = { ...NO_WORK, unread: true };
+      const accounts = accountsOf(null);
+      const tab = (one: HomeWork) =>
+        JSON.stringify(
+          view({ kind: "confirmed", work: one, accounts }, { locale }),
+        );
+      expect(tab(work)).toContain(unread);
+      expect(tab(NO_WORK)).not.toContain(unread);
+      const window = (one: HomeWork) =>
+        JSON.stringify(
+          slackHomeListView({
+            locale,
+            list: "running",
+            work: one,
+            webUrl: null,
+            now: NOW,
+          }),
+        );
+      expect(window(work)).toContain(unread);
+      expect(window(work)).not.toContain(empty);
+      expect(window({ ...work, running: [running] })).toContain(unread);
+      expect(window(NO_WORK)).toContain(empty);
+    }
   });
 
   test("with nothing to show, no list is drawn", () => {
@@ -281,6 +316,7 @@ describe("the Home tab of a confirmed person", () => {
             may: { pause: false, resume: false },
           },
         ],
+        unread: false,
       },
       accounts: accountsOf(null),
     });
@@ -301,6 +337,7 @@ describe("the Home tab of a confirmed person", () => {
         waiting: [],
         running: [{ ...running, since: null }],
         scheduled: [],
+        unread: false,
       },
       accounts: accountsOf(null),
     });
@@ -314,6 +351,7 @@ describe("the Home tab of a confirmed person", () => {
         waiting: [{ ...question, text: "<!channel> a\nb & <@U0ELSE>" }],
         running: [{ ...running, title: "x|y>\n<!here>" }],
         scheduled: [],
+        unread: false,
       },
       accounts: accountsOf("<!here>"),
     });

@@ -40,6 +40,7 @@ const WORK: HomeWork = {
     },
   ],
   scheduled: [],
+  unread: false,
 };
 const ACCOUNTS: HomeAccounts = {
   slack: { id: randomUUID(), name: "jin", tenant: null },

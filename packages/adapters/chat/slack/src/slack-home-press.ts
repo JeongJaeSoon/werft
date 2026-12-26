@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import {
   SLACK_INTERACTION_ACTIONS,
   SLACK_NOTICE_MESSAGES,
@@ -6,6 +7,7 @@ import {
   type SlackQuestionViewMetadata,
   type SlackViewSubmissionPayload,
   slackInteractionValueSchema,
+  slackNoticeText,
   slackQuestionViewMetadataSchema,
   slackRoutineValueSchema,
 } from "@werft-ai/contracts";
@@ -18,6 +20,7 @@ import { z } from "zod";
 import type { SlackBotApi } from "./slack-config-api.ts";
 import {
   confirmSlackPerson,
+  consoleCallerOf,
   type SlackPerson,
   type SlackPersonDeps,
 } from "./slack-confirmed-person.ts";
@@ -42,6 +45,7 @@ import type { SlackInteractionOutcome } from "./slack-interactions.ts";
 import { sessionUrl, slackOutboxGuard } from "./slack-outbox-render.ts";
 import type { PressApp, Pressed, PressHost } from "./slack-press-host.ts";
 import { SLACK_PROMPT_MESSAGES } from "./slack-prompts.ts";
+import { type WorkPressDeps, workStopNotice } from "./slack-work-stop.ts";
 
 /** Who pressed on the Home tab, or in a window over it. */
 type HomePressed = Omit<Pressed, "channelId" | "threadTs" | "say"> & {
@@ -125,13 +129,14 @@ function parsed<T>(
  * A button of the Home tab: answered at once, then the presser confirmed as
  * they were for the drawing, whatever the tab showed them. One who is not is
  * told so in a small window, and nothing is read or done for them. Work is
- * moved as the console moves it for them; a request is answered and a session
- * stopped as from its own thread, found here, not taken off the button.
+ * stopped and moved as the console does it for them; a request is answered as
+ * on its own card, found here, not taken off the button.
  */
 export function createHomePress(
   host: HomePressHost,
   deps: SlackPersonDeps & {
     home?: SlackHome;
+    stops?: WorkPressDeps["stops"];
     slack: Required<Pick<SlackBotApi, "openView" | "pushView" | "updateView">>;
     outbox: {
       progressLink(sessionId: string): Promise<SurfaceProgressLink | null>;
@@ -254,33 +259,41 @@ export function createHomePress(
     return { there, told };
   }
 
+  /**
+   * The console's own stop, as the tab drew the button by. The press came from
+   * no channel, so it is judged as one from none, wherever the work stands.
+   */
   async function stopWork(
     pressed: HomePressed,
+    person: ConfirmedPerson,
     value: SlackInteractionValue,
   ): Promise<string> {
     const { refused } = SLACK_HOME_MESSAGES[pressed.locale];
     const link = await deps.outbox.progressLink(value.s);
-    if (link === null || link.agentId !== pressed.agentId) {
+    if (
+      deps.stops === undefined ||
+      link?.agentId !== pressed.agentId ||
+      link.id !== value.r
+    ) {
       await say(pressed, refused.move);
       return "refused:no_thread";
     }
-    const { there, told } = inThread(pressed, {
-      channelId: link.channelId,
-      threadTs: link.threadId,
-    });
-    const outcome = await host.actOn(
-      there,
-      { message: { ts: link.threadId } },
-      A.workStop,
-      value,
+    const stopped = await deps.stops.stop(
+      consoleCallerOf(person, pressed.workspaceId),
+      value.s,
+      { idempotencyKey: `slack-stop:press:${randomUUID()}` },
     );
-    const result = outcome.kind === "ok" ? outcome.result : outcome.kind;
-    if (told.text !== undefined) {
-      await say(pressed, told.text, told.linkUrl);
-    } else if (result.startsWith("refused")) {
+    if (stopped.outcome === "not_permitted") {
       await say(pressed, refused.move);
+      return "refused:not_permitted";
     }
-    return result;
+    const notice = workStopNotice(stopped);
+    if (notice !== null) {
+      await say(pressed, slackNoticeText(pressed.locale, notice));
+    }
+    return stopped.outcome === "restricted"
+      ? "refused:restricted"
+      : `work_${stopped.outcome}`;
   }
 
   /** The form of a question, or a permission request with its buttons. */
@@ -445,7 +458,7 @@ export function createHomePress(
       return result;
     }
     if (action.action_id === A.homeStopWork) {
-      const result = await stopWork(pressed, value);
+      const result = await stopWork(pressed, person, value);
       await drawAgain(home, pressed, person);
       return result;
     }

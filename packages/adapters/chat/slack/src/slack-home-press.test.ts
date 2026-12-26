@@ -2,11 +2,17 @@ import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import {
   SLACK_INTERACTION_ACTIONS,
+  SLACK_NOTICE_MESSAGES,
   slackHomeActionsPayloadSchema,
   slackQuestionViewMetadataSchema,
   slackViewSubmissionPayloadSchema,
 } from "@werft-ai/contracts";
-import type { AskedRequest, LinkedSubject } from "@werft-ai/platform";
+import type {
+  AskedRequest,
+  LinkedSubject,
+  SessionStop,
+  SurfaceProgressLink,
+} from "@werft-ai/platform";
 import type { SlackHome } from "./slack-home.ts";
 import { createHomePress, type HomePressHost } from "./slack-home-press.ts";
 import type { HomeWork } from "./slack-home-view.ts";
@@ -74,7 +80,12 @@ const pressed = (actionId: string, value = VALUE, view = {}) =>
     actions: [{ action_id: actionId, value }],
   });
 
-const EMPTY: HomeWork = { waiting: [], running: [], scheduled: [] };
+const EMPTY: HomeWork = {
+  waiting: [],
+  running: [],
+  scheduled: [],
+  unread: false,
+};
 
 type Shown = {
   how: "open" | "push" | "update";
@@ -90,7 +101,8 @@ function harness(
     moved?: "moved" | "refused";
     unlinked?: "unlinked" | "refused";
     followUps?: "record" | "on";
-    thread?: { channelId: string; threadId: string; agentId?: string } | null;
+    thread?: Partial<SurfaceProgressLink> | null;
+    stopped?: Awaited<ReturnType<SessionStop["stop"]>>;
     act?: HomePressHost["actOn"];
     fill?: HomePressHost["fillView"];
     admitted?: object;
@@ -170,6 +182,21 @@ function harness(
     },
     {
       ...(options.homeless ? {} : { home }),
+      stops: {
+        stop: async (caller, sessionId) => {
+          const { surface } = caller.subject;
+          acted.push(["stop", surface, caller.actor?.userId, sessionId]);
+          return (
+            options.stopped ?? {
+              outcome: "stopped",
+              interrupted: true,
+              cancelled: 0,
+              waits: 0,
+              closed: false,
+            }
+          );
+        },
+      },
       slack: {
         userInfo: async (_credential, id) => ({
           id,
@@ -357,39 +384,36 @@ describe("showing all of a list", () => {
 });
 
 describe("stopping work from the Home tab", () => {
-  test("is the stop button of the work's own thread, found here", async () => {
-    const h = harness({ act: async () => ok("work_stopped") });
+  test("is the console's stop for the person, and draws the tab again", async () => {
+    const h = harness();
     await h.press(A.homeStopWork, STOP);
     expect(h.acted).toEqual([
-      [
-        "act",
-        CARD.channelId,
-        CARD.threadTs,
-        { message: { ts: CARD.threadTs } },
-        A.workStop,
-        { s: SESSION, r: LINK },
-      ],
+      ["stop", { kind: "web" }, linked.userId, SESSION],
       ["redraw", AT],
     ]);
     expect(h.shown).toEqual([]);
+    expect(h.results).toEqual(["home:work_stopped"]);
   });
 
-  test("what the thread would tell the presser is told in a window", async () => {
-    const h = harness({
-      act: async (at) => {
-        await at.say?.("멈출 수 있는 사람이 아니에요", CONNECT);
-        return ok("refused:not_permitted");
-      },
-    });
-    await h.press(A.homeStopWork, STOP);
-    expect(h.last()).toContain("멈출 수 있는 사람이 아니에요");
-    expect(h.last()).toContain(CONNECT);
-  });
+  test.each([
+    ["not_permitted", "권한이 없거나 이미 끝난 일"],
+    ["restricted", SLACK_NOTICE_MESSAGES.ko.restrictedByAdmin],
+  ] as const)(
+    "one that is %s is told of in a window",
+    async (outcome, text) => {
+      const h = harness({ stopped: { outcome } });
+      await h.press(A.homeStopWork, STOP);
+      expect(h.last()).toContain(text);
+      expect(h.acted.at(-1)).toEqual(["redraw", AT]);
+      expect(h.results).toEqual([`home:refused:${outcome}`]);
+    },
+  );
 
-  test("work with no thread, or another agent's, is refused without a word of it", async () => {
+  test("work with no thread, another agent's, or in another thread now is refused without a word of it", async () => {
     for (const thread of [
       null,
       { channelId: "C0ELSE", threadId: "1.2", agentId: randomUUID() },
+      { channelId: "C0ELSE", threadId: "1.2", id: randomUUID() },
     ]) {
       const h = harness({ thread });
       await h.press(A.homeStopWork, STOP);

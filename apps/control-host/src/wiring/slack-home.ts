@@ -187,6 +187,32 @@ export function slackHome(
     );
   }
 
+  /**
+   * Reads who is in the private channels the person's work stands in, for the
+   * lists take only what is known by then and leave the rest out. False when
+   * Slack did not say of one.
+   */
+  async function channelsRead(at: HomeAt, userId: string): Promise<boolean> {
+    const { workspaceId, agentId } = at;
+    const channelIds = await places.privateChannelsOf({
+      workspaceId,
+      agentId,
+      userId,
+      lookBacks: scheduledWork.lookBacksOn,
+    });
+    const answers = await Promise.all(
+      channelIds.map((channelId) =>
+        deps.channelMembers.answerMembership({
+          workspaceId,
+          agentId,
+          channelId,
+          userId,
+        }),
+      ),
+    );
+    return answers.every((one) => one === "member" || one === "not_member");
+  }
+
   /** What the person made or asked for of what the console lists for them. */
   async function scheduled(
     caller: Caller,
@@ -231,6 +257,7 @@ export function slackHome(
   return {
     async work(person, at) {
       const caller = consoleCallerOf(person, at.workspaceId);
+      const read = await channelsRead(at, person.userId);
       const [asks, runs, times] = await Promise.all([
         waiting(caller, at),
         running(caller, at),
@@ -241,6 +268,7 @@ export function slackHome(
         waiting: asks,
         running: runs.filter(({ sessionId }) => !held.has(sessionId)),
         scheduled: times,
+        unread: !read,
       };
     },
 

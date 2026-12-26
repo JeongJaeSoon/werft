@@ -490,7 +490,12 @@ function deps(): SlackInteractionDeps {
       },
     },
     home: {
-      work: async () => ({ waiting: [], running: [], scheduled: [] }),
+      work: async () => ({
+        waiting: [],
+        running: [],
+        scheduled: [],
+        unread: false,
+      }),
       accounts: async () => ({
         slack: null,
         github: null,
