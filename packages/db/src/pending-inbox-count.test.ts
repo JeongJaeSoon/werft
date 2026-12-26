@@ -993,6 +993,57 @@ describe("the counts judge each request as its own decision does", () => {
     expect(counted).toEqual({ requester: 1, admin: 1 });
   });
 
+  test("work moved to a code channel waits on those in both channels, counted, listed and answered alike", async () => {
+    const w = await world();
+    const moved = async (place: "private_channel" | "scheduled") => {
+      const [session] = await ask(w, w.people.requester, place);
+      await client.exec("SET session_replication_role = replica");
+      await client.query(
+        `INSERT INTO code_channels (id, workspace_id, agent_id, session_id,
+           installation_id, origin_link_id, origin_channel_id, origin_thread_ts,
+           origin_private, requested_slack_user_id, locale, state, channel_id,
+           conversation_id, link_id, opened_at)
+         VALUES (gen_random_uuid(), $1, $2, $3, gen_random_uuid(),
+           gen_random_uuid(), 'C0PRIV', '900.1', true, 'U1', 'en', 'open', $4,
+           gen_random_uuid(), gen_random_uuid(), now())`,
+        [w.workspaceId, w.agentId, session, `C0CODE_${place}`],
+      );
+      await client.exec("SET session_replication_role = DEFAULT");
+    };
+    await moved("private_channel");
+    await moved("scheduled");
+    const { requester, admin, agentAdmin } = w.people;
+    const { service, store, authorization } = wire(
+      db,
+      channelsOf({
+        C0PRIV: [requester, admin, agentAdmin],
+        C0CODE_private_channel: [requester],
+        C0CODE_scheduled: [requester, agentAdmin],
+      }),
+    );
+    const seen: Record<string, unknown> = {};
+    for (const person of ["requester", "admin", "agentAdmin"] as const) {
+      const caller = callerOf(w, person);
+      const { items, session_count } = await service.listAnswerable(caller);
+      expect(await judgedOneByOne(authorization, store, caller)).toBe(
+        session_count as number,
+      );
+      const { together, alone } = await bothWays(
+        authorization,
+        store,
+        w.workspaceId,
+        caller,
+      );
+      expect(together).toEqual(alone);
+      seen[person] = [items.length, session_count];
+    }
+    expect(seen).toEqual({
+      requester: [1, 1],
+      admin: [0, 0],
+      agentAdmin: [1, 1],
+    });
+  });
+
   test("two agents, a person administering one: only that agent's request", async () => {
     const w = await world();
     const second = { ...w, ...(await addAgent(db, w.workspaceId)) };
@@ -1105,9 +1156,9 @@ describe("what the count reads", () => {
       rows: 2_000,
       answerable: 2_000,
     });
-    // The two halves of the open requests, their places, the caller read
-    // again, whether they are the primary owner, and whether they administer
-    // the one agent the requests are of.
-    expect(one.statements).toBe(6);
+    // The two halves of the open requests, their places, the code channels,
+    // the caller read again, whether they are the primary owner, and whether
+    // they administer the one agent the requests are of.
+    expect(one.statements).toBe(7);
   }, 120_000);
 });

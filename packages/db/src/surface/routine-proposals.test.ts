@@ -702,6 +702,57 @@ describe("a routine draft's proposal, as its [Start] and its time move it", () =
     ]);
   });
 
+  test("one asked for in a later turn of a conversation that searched says so, and one of another conversation nothing", async () => {
+    const asked = ts();
+    const topic = await topicOf(asked);
+    const searched = async (id: string, name: string, at: string) => {
+      const turn = await turnOf({ topic, askedTs: null, decision: "reply" });
+      await client.query(
+        `INSERT INTO conversation_turn_channel_reads (turn_id, team_id,
+           channel_id, channel_name, method, posts, read_at)
+         VALUES ($1, $2, $3, $4, 'search', 3, $5)`,
+        [turn, TEAM, id, name, at],
+      );
+      return turn;
+    };
+    const cardOf = async (turn: ConversationTurnId) => {
+      expect(await routines().propose(turn)).toBe("proposed");
+      return (await cardsOf(turn))[0]?.body.routine_proposal;
+    };
+    const before = await turnOf({ topic, askedTs: asked });
+    await searched("C0PRODUCT", "product", "2026-12-03T04:12:00Z");
+    await searched("C0NEWS", "news", "2026-12-04T04:12:00Z");
+    const after = await turnOf({ topic, askedTs: ts() });
+    // Turns made within the same millisecond have no order of their own.
+    for (const [turn, minutes] of [
+      [before, -1],
+      [after, 1],
+    ] as const) {
+      await client.query(
+        "UPDATE conversation_turns SET created_at = created_at + $2::int * interval '1 minute' WHERE id = $1",
+        [turn, minutes],
+      );
+    }
+    expect(await cardOf(after)).toMatchObject({
+      found_by_search: {
+        history: [],
+        search: expect.arrayContaining([
+          { id: "C0PRODUCT", name: "product" },
+          { id: "C0NEWS", name: "news" },
+        ]),
+        found_at: "2026-12-03T04:12:00.000Z",
+        in_conversation: true,
+      },
+    });
+    expect(await cardOf(before)).not.toHaveProperty("found_by_search");
+    const other = ts();
+    expect(
+      await cardOf(
+        await turnOf({ topic: await topicOf(other), askedTs: other }),
+      ),
+    ).not.toHaveProperty("found_by_search");
+  });
+
   test("a draft's name with a line break is one line in its routine, as a name made through the API is", async () => {
     const { id } = await proposed({
       draft: { ...DRAFT, name: "  Nightly\n report\t " },

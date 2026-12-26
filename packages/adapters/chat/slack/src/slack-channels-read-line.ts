@@ -75,14 +75,20 @@ const MADE_FROM: Readonly<Record<UserLocale, string>> = {
   en: "Made from posts found by search: ",
   ja: "検索で見つけた投稿から作成: ",
 };
+/** Of what was made in a later turn of a conversation that had searched. */
+const MADE_IN: Readonly<Record<UserLocale, string>> = {
+  ko: "검색한 대화에서 만듦: ",
+  en: "Made in a conversation that used search: ",
+  ja: "検索した会話で作成: ",
+};
 
 /** Where a search found the posts a routine was written from, as mrkdwn. */
 export function slackMadeFromSearchLine(
-  { search, found_at }: AnswerChannelsRead,
+  { search, found_at, in_conversation }: AnswerChannelsRead,
   locale: UserLocale,
 ): string {
   const line = listed(
-    MADE_FROM[locale],
+    (in_conversation ? MADE_IN : MADE_FROM)[locale],
     search.map(({ id }) => `<#${id}>`),
     WORDS[locale],
   );
@@ -105,7 +111,7 @@ function dayOf(at: string, locale: UserLocale): string {
  * server's own record: what the answer says of where it read is only its text.
  */
 export function slackChannelsReadLine(
-  { history, search, found_at }: AnswerChannelsRead,
+  { history, search, found_at, in_conversation }: AnswerChannelsRead,
   locale: UserLocale = DEFAULT_USER_LOCALE,
 ): string {
   const words = WORDS[locale];
@@ -114,7 +120,10 @@ export function slackChannelsReadLine(
       words.read,
       history.map(({ id, days }) => `<#${id}>${words.period(days)}`),
     ],
-    [words.found, search.map(({ id }) => `<#${id}>`)],
+    [
+      in_conversation ? MADE_IN[locale] : words.found,
+      search.map(({ id }) => `<#${id}>`),
+    ],
   ];
   const line = parts
     .filter(([, shown]) => shown.length > 0)

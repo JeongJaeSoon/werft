@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import {
+  type AuthorizationRequest,
   codeChannelId,
   SLACK_CHANNEL_THREAD_TS,
   type SlackBlockActionsPayload,
@@ -194,6 +195,7 @@ describe("ahead of the other handlers", () => {
   let back: boolean;
   let allowed: Set<string>;
   let asking = "";
+  let surfaces: AuthorizationRequest["subject"]["surface"][];
   let stops: { by: string; session: string }[];
   let archives: Record<string, unknown>[];
   let unread: boolean;
@@ -205,6 +207,7 @@ describe("ahead of the other handlers", () => {
     back = true;
     allowed = new Set(["U0ADA", "U0ASKER"]);
     stops = [];
+    surfaces = [];
     archives = [];
     unread = false;
     heard = [];
@@ -225,7 +228,6 @@ describe("ahead of the other handlers", () => {
           ? {
               id: codeChannelId(randomUUID()),
               sessionId: "session-1",
-              originChannelId: "C0ORIGIN",
             }
           : null;
       },
@@ -256,10 +258,12 @@ describe("ahead of the other handlers", () => {
       findLiveSlackChannel: async () => null,
     },
     authorization: {
-      authorize: async () =>
-        (allowed.has(asking)
+      authorize: async ({ subject }: AuthorizationRequest) => {
+        surfaces.push(subject.surface);
+        return allowed.has(asking)
           ? { outcome: "allow", reason_code: "allowed" }
-          : { outcome: "deny", reason_code: "surface_ceiling" }) as never,
+          : { outcome: "deny", reason_code: "surface_ceiling" };
+      },
     } as never,
     stops: {
       stop: async (caller, session) => {
@@ -341,6 +345,33 @@ describe("ahead of the other handlers", () => {
     expect(passed).toEqual([event]);
   });
 
+  test("once the work is over, so is whoever asks for more by an emoji there", async () => {
+    const emoji = (reaction: string, user = "U0ADA") => ({
+      type: "reaction_added",
+      user,
+      reaction,
+      item: { type: "message", channel: "C0CODE", ts: "960.1" },
+    });
+    const ask = emoji("robot_face");
+    await handle(claimOf(ask));
+    expect(passed).toEqual([ask]);
+    at = { openedAt: OPENED_AT, open: false };
+    // One that asks for no work goes on as before.
+    await handle(claimOf(emoji("bell")));
+    expect(passed).toHaveLength(2);
+    await handle(claimOf(ask));
+    await handle(claimOf(emoji("mag", "U0BOT")));
+    expect(passed).toHaveLength(2);
+    expect(told).toHaveLength(1);
+    expect(told).toMatchObject([
+      {
+        slackUserId: "U0ADA",
+        channelId: "C0CODE",
+        notice: { message: "codeChannelOver" },
+      },
+    ]);
+  });
+
   test("once the work is over, a writer is told so and nothing is started", async () => {
     at = { openedAt: OPENED_AT, open: false };
     await handle(claimOf(said({ text: "<@U0BOT> one more" })));
@@ -363,6 +394,8 @@ describe("ahead of the other handlers", () => {
     expect(stops).toEqual([{ by: "U0ADA", session: "session-1" }]);
     expect(archives).toEqual([]);
     expect(passed).toHaveLength(1);
+    // Judged as an event of the channel Slack named.
+    expect(surfaces).toMatchObject([{ kind: "slack", channel_id: "C0CODE" }]);
   });
 
   const archive = (user?: string) => ({

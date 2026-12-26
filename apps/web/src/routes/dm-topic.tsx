@@ -459,7 +459,11 @@ function ChannelsReadLine({ read }: { readonly read: AnswerChannelsRead }) {
               ),
             ),
           }),
-        found && t("dm.answer.found", found),
+        found &&
+          t(
+            read.in_conversation ? "dm.answer.foundEarlier" : "dm.answer.found",
+            found,
+          ),
       ]
         .filter(Boolean)
         .join(" · ")}

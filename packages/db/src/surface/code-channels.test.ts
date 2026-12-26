@@ -8,6 +8,7 @@ import {
   CODE_CHANNEL_REFUSALS,
   type CodeChannelId,
   SLACK_CHANNEL_THREAD_TS,
+  SLACK_PEOPLE_KINDS_MAX_AGE_MS,
 } from "@werft-ai/contracts";
 import {
   CODE_CHANNEL_OUTBOX_PLACES,
@@ -88,6 +89,11 @@ const originIs = (kind: "public_channel" | "private_channel") =>
     kind,
     BINDING,
   ]);
+const codeIs = (kind: "public_channel" | "private_channel") =>
+  run(
+    "UPDATE surface_bindings SET surface_kind = $1 WHERE external_surface_id = $2",
+    [kind, CODE],
+  );
 
 beforeEach(async () => {
   client = await migratedPGlite();
@@ -236,6 +242,12 @@ async function sent() {
   }
   return going.sort();
 }
+
+/** Ends the holds of a pass that sent nothing, as time does. */
+const letGo = () =>
+  run(
+    "UPDATE slack_outbox SET claim_token = NULL, lease_expires_at = NULL WHERE status = 'pending'",
+  );
 
 const endWork = (link: string, reason = "completed") =>
   run(
@@ -528,7 +540,6 @@ describe("a person archives the channel", () => {
     expect(await store().returnToThread(SLACK_APP, CODE)).toMatchObject({
       id,
       sessionId: work.session,
-      originChannelId: ORIGIN,
     });
     expect(await openLink()).toMatchObject([
       { channel_id: ORIGIN, thread_id: THREAD },
@@ -667,6 +678,69 @@ describe("the end", () => {
     expect(await stateOf(id)).toBe("ended");
   });
 
+  describe("whatever becomes of its line, the end is reached", () => {
+    const lineIs = (key: string, status: string) =>
+      run("UPDATE slack_outbox SET status = $2 WHERE dedupe_key = $1", [
+        key,
+        status,
+      ]);
+
+    test("a line of Werft's own that Slack may hold is not asked after again", async () => {
+      const { id, link } = await ended("cancelled");
+      const at = { link, channel: ORIGIN, thread: THREAD, session: null };
+      for (const key of [
+        codeChannelKeys.end(id, 1),
+        codeChannelKeys.held(id, codeChannelKeys.end(id, 0)),
+      ]) {
+        await queue({ ...at, kind: "failure_notice", key });
+        expect(await store().endTold(id)).toBe("waiting");
+        await lineIs(key, "uncertain");
+        expect(await store().endTold(id)).toBe("told");
+        await lineIs(key, "failed");
+        expect(await store().endTold(id)).toBe("none");
+      }
+    });
+
+    test("a result Slack may hold waits for the notice that says so, and for no notice of that", async () => {
+      const { id, link } = await ended();
+      await store().queueResult(id);
+      await lineIs(codeChannelKeys.end(id, 0), "uncertain");
+      const [owed] = await outbox().untoldUncertain(10);
+      expect(owed?.dedupeKey).toBe(codeChannelKeys.end(id, 0));
+      expect(await store().endTold(id)).toBe("waiting");
+      const key = `uncertain:${owed?.id}`;
+      await queue({
+        kind: "failure_notice",
+        key,
+        link,
+        channel: ORIGIN,
+        thread: THREAD,
+      });
+      expect(await store().endTold(id)).toBe("waiting");
+      for (const status of ["uncertain", "failed", "sent"]) {
+        await lineIs(key, status);
+        expect(await store().endTold(id)).toBe("told");
+      }
+    });
+
+    test("one that does not get there is tried for a day", async () => {
+      const { id } = await ended();
+      await store().queueResult(id);
+      const endedAgo = (hours: number) =>
+        run(
+          "UPDATE code_channels SET ended_at = now() - make_interval(hours => $1)",
+          [hours],
+        );
+      for (const status of ["pending", "failed"]) {
+        await lineIs(codeChannelKeys.end(id, 0), status);
+        await endedAgo(23);
+        expect(await store().endTold(id)).not.toBe("told");
+        await endedAgo(25);
+        expect(await store().endTold(id)).toBe("told");
+      }
+    });
+  });
+
   test("a last answer the thread was given already is not given again", async () => {
     const { id, link } = await ended();
     await queue({
@@ -759,9 +833,82 @@ describe("who may read it", () => {
     await members(ORIGIN, there);
     const id = await moved();
     expect(await store().allInOrigin(id)).toBe(ofPublic);
-    // Made private since: judged as it is now.
+    // Made private since, both of them: judged as they are now.
     await originIs("private_channel");
+    await codeIs("private_channel");
     expect(await store().allInOrigin(id)).toBe(ofPrivate);
+  });
+
+  test("a private origin's work is told in a private code channel alone, by what each is now", async () => {
+    await kinds(PEOPLE);
+    await members(CODE, ["U1"]);
+    await members(ORIGIN, ["U1"]);
+    const id = await moved();
+    const link = String((await openLink())[0]?.id);
+    const rows = async (n: number) => {
+      const at = { link, kind: "reply" };
+      await queue({
+        ...at,
+        key: `reply:${link}:${n}`,
+        channel: CODE,
+        thread: SLACK_CHANNEL_THREAD_TS,
+      });
+      await queue({
+        ...at,
+        key: `reply:${link}:${n + 1}`,
+        channel: ORIGIN,
+        thread: THREAD,
+      });
+      return sent();
+    };
+    expect(await rows(1)).toHaveLength(2);
+    await originIs("private_channel");
+    expect(await store().allInOrigin(id)).toBe(false);
+    expect(await rows(3)).toEqual([]);
+    // One no binding tells the kind of is as good as public.
+    await codeIs("private_channel");
+    const boundTo = (from: string, to: string) =>
+      run(
+        "UPDATE surface_bindings SET external_surface_id = $2 WHERE external_surface_id = $1",
+        [from, to],
+      );
+    await boundTo(CODE, "C0OTHER");
+    expect(await store().allInOrigin(id)).toBe(false);
+    await boundTo("C0OTHER", CODE);
+    expect(await store().allInOrigin(id)).toBe(true);
+    await letGo();
+    expect(await sent()).toHaveLength(2);
+  });
+
+  test("the last result is judged as any answer before it, and Slack's word on a person for as long as it is new", async () => {
+    await kinds(PEOPLE);
+    await members(CODE, ["U1", "U2"]);
+    await members(ORIGIN, ["U1"]);
+    const id = await moved();
+    const link = String((await openLink())[0]?.id);
+    await queue({
+      kind: "reply",
+      key: `reply:${link}:1`,
+      link,
+      channel: CODE,
+      thread: SLACK_CHANNEL_THREAD_TS,
+    });
+    expect(await sent()).toHaveLength(1);
+    await endWork(link);
+    await store().markEnded();
+    expect(await store().queueResult(id)).toBe(true);
+    const readAgo = (ms: number) =>
+      run(
+        "UPDATE slack_people_reads SET read_at = now() - make_interval(secs => $1)",
+        [ms / 1000],
+      );
+    await readAgo(SLACK_PEOPLE_KINDS_MAX_AGE_MS + 60_000);
+    expect(await store().allInOrigin(id)).toBe(false);
+    expect(await sent()).toEqual([]);
+    await readAgo(SLACK_PEOPLE_KINDS_MAX_AGE_MS - 60_000);
+    expect(await store().allInOrigin(id)).toBe(true);
+    await letGo();
+    expect(await sent()).toEqual([codeChannelKeys.end(id, 0)]);
   });
 
   test.each([
@@ -911,5 +1058,21 @@ describe("what an event's channel is", () => {
     await endWork(String((await openLink())[0]?.id));
     await store().markEnded();
     expect(await at()).toMatchObject({ open: false });
+  });
+
+  test("a channel opened and then given up stays Werft's, heard up to then as part of the opening", async () => {
+    const id = await asked();
+    await store().opened(id, CODE);
+    const before = Date.now() - 1_000;
+    await store().refuse(id, "ended");
+    const at = await store().channelOf(SLACK_APP, CODE);
+    expect(at).toMatchObject({ open: false });
+    expect(
+      typeof at === "object" && at !== null && at.openedAt.getTime(),
+    ).toBeGreaterThan(before);
+    // One refused with no channel names none.
+    const other = await openWork("902.1");
+    await store().refuse(await asked(other.session), "open_failed");
+    expect(await store().channelOf(SLACK_APP, "C0OTHER")).toBeNull();
   });
 });

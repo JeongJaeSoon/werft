@@ -10,6 +10,7 @@ import {
   type WorkspaceRole,
 } from "@werft-ai/contracts";
 import type {
+  ApprovalPlace,
   ApproverCandidate,
   PrivateChannelPlace,
   RequestPlace,
@@ -1210,12 +1211,25 @@ async function placeOf(
   const at = placeRead(row);
   return {
     ...at,
-    channels:
-      at.place === "private_channel"
-        ? await channels(row.ownerId, row.sessionId)
-        : [],
+    channels: channelsToAnswer(
+      at.place,
+      await channels(row.ownerId, row.sessionId),
+    ),
   };
 }
+
+/**
+ * Of a session's private `channels`, those the approver table asks about at
+ * `place`: a private channel's, and wherever its work went to a code channel.
+ */
+export const channelsToAnswer = <T extends PrivateChannelPlace>(
+  place: ApprovalPlace,
+  channels: readonly T[],
+): readonly T[] =>
+  place === "private_channel" ||
+  channels.some((channel) => channel.openedFromChannelId !== undefined)
+    ? channels
+    : [];
 
 /** SessionShareStore.requestPlace. */
 export async function requestPlace(

@@ -4,7 +4,10 @@ import {
 } from "@werft-ai/contracts";
 import type { CodeChannelAudience } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
-import { originPrivateNow } from "../access-control/index.ts";
+import {
+  codeChannelPrivateNow,
+  originPrivateNow,
+} from "../access-control/index.ts";
 
 const freshList = (alias: SQL, cc: SQL, channelId: SQL) => sql`
   ${alias}.installation_id = ${cc}.installation_id
@@ -17,9 +20,11 @@ const freshList = (alias: SQL, cc: SQL, channelId: SQL) => sql`
  * Whether everyone in the code channel of `cc` is in the channel its work came
  * from, by lists Slack gave lately enough to go by. Of a public one, every
  * member of the company counts as in it; a guest or a person of another
- * organization only when they are. What is not known is not that.
+ * organization only when they are. The code channel of a private one has to be
+ * private too. What is not known is not that.
  */
-export const allInOriginNow = (cc: SQL) => sql<boolean>`EXISTS (
+export const allInOriginNow = (cc: SQL) => sql<boolean>`((
+  NOT ${originPrivateNow(cc)} OR ${codeChannelPrivateNow(cc)}) AND EXISTS (
   SELECT 1 FROM slack_channel_member_cache cm
   WHERE ${freshList(sql.raw("cm"), cc, sql`${cc}.channel_id`)}
     AND NOT EXISTS (
@@ -34,7 +39,7 @@ export const allInOriginNow = (cc: SQL) => sql<boolean>`EXISTS (
           WHERE k.installation_id = ${cc}.installation_id
             AND k.slack_user_id = m.id AND k.kind = 'member'
             AND pr.read_at > statement_timestamp()
-              - make_interval(secs => ${SLACK_PEOPLE_KINDS_MAX_AGE_MS / 1000})))))`;
+              - make_interval(secs => ${SLACK_PEOPLE_KINDS_MAX_AGE_MS / 1000}))))))`;
 
 /** The parts of a `CodeChannelAudience`, of `cc` and a row sent to `channelId`. */
 const audience = (cc: SQL, toOrigin: SQL) => sql`json_build_object(

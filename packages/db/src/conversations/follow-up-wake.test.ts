@@ -326,6 +326,39 @@ describe("waking a due follow-up", () => {
     expect(await foundOf(again.turnId)).toEqual(found);
   });
 
+  test("a turn woken by one that only followed a search says the conversation had searched", async () => {
+    const followUp = await due();
+    const {
+      rows: [earlier],
+    } = await client.query<{ id: string }>(
+      `INSERT INTO conversation_turns (id, workspace_id, agent_id,
+         conversation_id, topic_id, origin, state, requester_kind, requester_id,
+         decision, decision_reason, answer_text, ended_at, created_at)
+       SELECT gen_random_uuid(), t.workspace_id, t.agent_id, t.conversation_id,
+         t.topic_id, 'm2', 'decided', 'user', t.requester_id, 'reply', 'asked',
+         'found it', now(), t.created_at - interval '1 minute'
+       FROM conversation_turns t JOIN conversation_follow_ups f
+         ON f.armed_turn_id = t.id WHERE f.id = $1 RETURNING id`,
+      [followUp.id],
+    );
+    await client.query(
+      `INSERT INTO conversation_turn_channel_reads (turn_id, team_id,
+         channel_id, channel_name, method, posts, read_at)
+       VALUES ($1, $2, 'C0PRODUCT', 'product', 'search', 3, '2026-12-03T04:12:00Z')`,
+      [earlier?.id, FOLLOW_UP_TEAM],
+    );
+    const turn = turnWrite();
+    expect(await wake(followUp, { turn })).toMatchObject({ outcome: "issued" });
+    expect(
+      (await answerChannelsRead(db, [turn.turnId])).get(turn.turnId),
+    ).toEqual({
+      history: [],
+      search: [{ id: "C0PRODUCT", name: "product" }],
+      found_at: "2026-12-03T04:12:00.000Z",
+      in_conversation: true,
+    });
+  });
+
   test("not due yet, or no longer pending, wakes nothing", async () => {
     const early = await due({ agoMs: -MINUTE });
     expect(await wake(early)).toEqual({ outcome: "gone" });

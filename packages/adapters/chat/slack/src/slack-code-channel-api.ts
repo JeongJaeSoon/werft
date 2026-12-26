@@ -5,22 +5,27 @@ import { type SlackApiOptions, slackCaller } from "./slack-config-api.ts";
 /** What Slack shows of a pull request in a code channel's header. */
 export type SlackPullRequestStatus = "open" | "merged" | "closed";
 
-/** `agents.conversations.*` (`code_channels:manage`), and the invite beside it. */
+/** `agents.conversations.*` (`code_channels:manage`), and the calls beside it. */
 export interface SlackCodeChannelApi {
   /**
    * Opens the code channel of `sessionId`, or answers the one it already has.
-   * Slack invites the author of the origin message and, `is_private` being
-   * left out, makes the channel private when the origin's is.
+   * Slack invites the author of the origin message and, unless asked for a
+   * private one, makes the channel private when the origin's is.
    */
   createCodeChannel(
     token: string,
     input: {
       name: string;
+      isPrivate: boolean;
       sessionId: string;
       originChannelId: string;
       originMessageTs: string;
     },
   ): Promise<{ channelId: string }>;
+  renameCodeChannel(
+    token: string,
+    input: { channelId: string; name: string },
+  ): Promise<void>;
   archiveCodeChannel(token: string, channelId: string): Promise<void>;
   /** Brings a person of the workspace into a channel the app is in. */
   invite(
@@ -60,11 +65,20 @@ export function createSlackCodeChannelApi(
             session_id: input.sessionId,
             origin_channel_id: input.originChannelId,
             origin_message_ts: input.originMessageTs,
+            ...(input.isPrivate && { is_private: true }),
           },
         },
         opened,
       );
       return { channelId: answer.channel_id };
+    },
+    // Without a thread it renames the channel's one session, and so the channel.
+    async renameCodeChannel(token, { channelId, name }) {
+      await call(
+        "agents.sessions.rename",
+        { token, body: { channel_id: channelId, title: name } },
+        done,
+      );
     },
     async archiveCodeChannel(token, channelId) {
       await call(

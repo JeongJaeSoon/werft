@@ -173,7 +173,7 @@ export const routineSchema = z
     instructions: z.string().nullable(),
     found_by_search: answerChannelsReadSchema.nullable().optional().meta({
       description:
-        "The Slack channels a search found the posts in that the instructions were written from (`search`; `history` is empty), and when the first was found. Null for a routine made without a search, once a person changes its instructions, for a caller `instructions` is null for and for a guest; absent from a server older than the field.",
+        "The Slack channels a search found the posts in that the instructions were written from (`search`; `history` is empty), and when the first was found. `in_conversation` when the search was an earlier turn's of the conversation the routine was made in. Null for a routine made without a search, once a person changes its instructions, for a caller `instructions` is null for and for a guest; absent from a server older than the field.",
     }),
     schedule: routineScheduleSchema,
     time_zone: z.string(),

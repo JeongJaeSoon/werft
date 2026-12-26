@@ -25,6 +25,8 @@ const SLACK_NOTICE_MESSAGES_KO = {
   noApproveRight: "이 요청을 승인할 권한이 없어요",
   memberApprovalOnly:
     "이 승인은 구성원만 할 수 있어요. 구성원에게 부탁해 주세요.",
+  codeChannelOnly:
+    "이 작업의 코드 채널에도 들어가 있어야 승인하거나 답할 수 있어요. 코드 채널에 들어간 뒤 다시 눌러 주세요.",
   restrictedByAdmin:
     "워크스페이스 어드민이 이 일을 할 권한을 제한했어요. 필요하면 어드민에게 문의하세요",
   guestDisabled: "이 워크스페이스는 게스트의 에이전트 사용을 허용하지 않아요",
@@ -540,6 +542,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     noApproveRight: "このリクエストを承認する権限がありません",
     memberApprovalOnly:
       "この承認はメンバーだけができます。メンバーに依頼してください。",
+    codeChannelOnly:
+      "承認や回答をするには、この作業のコードチャンネルにも参加している必要があります。参加してからもう一度押してください。",
     restrictedByAdmin:
       "ワークスペースの管理者がこの操作の権限を制限しています。必要な場合は管理者にお問い合わせください",
     guestDisabled:
@@ -915,6 +919,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     noApproveRight: "You don't have permission to approve this request",
     memberApprovalOnly:
       "Only a member can give this approval. Ask a member to approve it.",
+    codeChannelOnly:
+      "To approve or answer, you also need to be in this work's code channel. Join it, then try again.",
     restrictedByAdmin:
       "A workspace admin restricted your permission to do this. Contact an admin if you need it",
     guestDisabled: "This workspace doesn't allow guests to use agents",
@@ -1303,6 +1309,7 @@ const NOTICE_FOR: Record<
   slack_account_unconfirmed: "noRight",
   slack_account_unreadable: "noRight",
   member_approval_only: "memberApprovalOnly",
+  code_channel_only: "codeChannelOnly",
   external_user: "membersOnly",
   not_found: "outOfShare",
   // Slack has no field for a reason, so a reason-gated action is out of reach.

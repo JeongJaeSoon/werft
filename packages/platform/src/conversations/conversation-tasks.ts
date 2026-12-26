@@ -613,10 +613,11 @@ function withAskedBack(message: string, askedBack: string | undefined) {
 }
 
 /** The server's word to a session on what of its reading a search found. */
-function foundNote({ search, found_at }: AnswerChannelsRead): string {
+function foundNote(found: AnswerChannelsRead): string {
+  const { search, found_at, in_conversation: earlier } = found;
   const channels = search.map(({ id, name }) => `#${name ?? id}`).join(", ");
   const at = found_at?.slice(0, 16).replace("T", " ");
-  return `Part of the reading above was found by Slack search in ${channels} at ${at} UTC. The original posts may have been changed or deleted since.`;
+  return `${earlier ? "The conversation behind the reading above holds what" : "Part of the reading above"} was found by Slack search in ${channels} at ${at} UTC. The original posts may have been changed or deleted since.`;
 }
 
 /** When a task given its request alone is done. */

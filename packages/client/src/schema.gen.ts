@@ -24414,6 +24414,8 @@ export interface components {
                         }[];
                         /** Format: date-time */
                         found_at?: string;
+                        /** @constant */
+                        in_conversation?: true;
                     } | null;
                 }[];
                 /** Format: uuid */
@@ -24521,6 +24523,8 @@ export interface components {
                         }[];
                         /** Format: date-time */
                         found_at?: string;
+                        /** @constant */
+                        in_conversation?: true;
                     } | null;
                 }[];
             }[];
@@ -24796,7 +24800,7 @@ export interface components {
                 agent_id: string;
                 name: string;
                 instructions: string | null;
-                /** @description The Slack channels a search found the posts in that the instructions were written from (`search`; `history` is empty), and when the first was found. Null for a routine made without a search, once a person changes its instructions, for a caller `instructions` is null for and for a guest; absent from a server older than the field. */
+                /** @description The Slack channels a search found the posts in that the instructions were written from (`search`; `history` is empty), and when the first was found. `in_conversation` when the search was an earlier turn's of the conversation the routine was made in. Null for a routine made without a search, once a person changes its instructions, for a caller `instructions` is null for and for a guest; absent from a server older than the field. */
                 found_by_search?: {
                     history: {
                         id: string;
@@ -24809,6 +24813,8 @@ export interface components {
                     }[];
                     /** Format: date-time */
                     found_at?: string;
+                    /** @constant */
+                    in_conversation?: true;
                 } | null;
                 schedule: {
                     /** @constant */
@@ -25037,7 +25043,7 @@ export interface components {
                 agent_id: string;
                 name: string;
                 instructions: string | null;
-                /** @description The Slack channels a search found the posts in that the instructions were written from (`search`; `history` is empty), and when the first was found. Null for a routine made without a search, once a person changes its instructions, for a caller `instructions` is null for and for a guest; absent from a server older than the field. */
+                /** @description The Slack channels a search found the posts in that the instructions were written from (`search`; `history` is empty), and when the first was found. `in_conversation` when the search was an earlier turn's of the conversation the routine was made in. Null for a routine made without a search, once a person changes its instructions, for a caller `instructions` is null for and for a guest; absent from a server older than the field. */
                 found_by_search?: {
                     history: {
                         id: string;
@@ -25050,6 +25056,8 @@ export interface components {
                     }[];
                     /** Format: date-time */
                     found_at?: string;
+                    /** @constant */
+                    in_conversation?: true;
                 } | null;
                 schedule: {
                     /** @constant */
@@ -25159,7 +25167,7 @@ export interface components {
                 agent_id: string | null;
                 name: string;
                 instructions: string | null;
-                /** @description The Slack channels a search found the posts in that the instructions were written from (`search`; `history` is empty), and when the first was found. Null for a routine made without a search, once a person changes its instructions, for a caller `instructions` is null for and for a guest; absent from a server older than the field. */
+                /** @description The Slack channels a search found the posts in that the instructions were written from (`search`; `history` is empty), and when the first was found. `in_conversation` when the search was an earlier turn's of the conversation the routine was made in. Null for a routine made without a search, once a person changes its instructions, for a caller `instructions` is null for and for a guest; absent from a server older than the field. */
                 found_by_search?: {
                     history: {
                         id: string;
@@ -25172,6 +25180,8 @@ export interface components {
                     }[];
                     /** Format: date-time */
                     found_at?: string;
+                    /** @constant */
+                    in_conversation?: true;
                 } | null;
                 schedule: {
                     /** @constant */
@@ -25285,7 +25295,7 @@ export interface components {
                 agent_id: string;
                 name: string;
                 instructions: string | null;
-                /** @description The Slack channels a search found the posts in that the instructions were written from (`search`; `history` is empty), and when the first was found. Null for a routine made without a search, once a person changes its instructions, for a caller `instructions` is null for and for a guest; absent from a server older than the field. */
+                /** @description The Slack channels a search found the posts in that the instructions were written from (`search`; `history` is empty), and when the first was found. `in_conversation` when the search was an earlier turn's of the conversation the routine was made in. Null for a routine made without a search, once a person changes its instructions, for a caller `instructions` is null for and for a guest; absent from a server older than the field. */
                 found_by_search?: {
                     history: {
                         id: string;
@@ -25298,6 +25308,8 @@ export interface components {
                     }[];
                     /** Format: date-time */
                     found_at?: string;
+                    /** @constant */
+                    in_conversation?: true;
                 } | null;
                 schedule: {
                     /** @constant */
@@ -25421,7 +25433,7 @@ export interface components {
                 agent_id: string;
                 name: string;
                 instructions: string | null;
-                /** @description The Slack channels a search found the posts in that the instructions were written from (`search`; `history` is empty), and when the first was found. Null for a routine made without a search, once a person changes its instructions, for a caller `instructions` is null for and for a guest; absent from a server older than the field. */
+                /** @description The Slack channels a search found the posts in that the instructions were written from (`search`; `history` is empty), and when the first was found. `in_conversation` when the search was an earlier turn's of the conversation the routine was made in. Null for a routine made without a search, once a person changes its instructions, for a caller `instructions` is null for and for a guest; absent from a server older than the field. */
                 found_by_search?: {
                     history: {
                         id: string;
@@ -25434,6 +25446,8 @@ export interface components {
                     }[];
                     /** Format: date-time */
                     found_at?: string;
+                    /** @constant */
+                    in_conversation?: true;
                 } | null;
                 schedule: {
                     /** @constant */
@@ -45559,7 +45573,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `FORBIDDEN`: CSRF: the request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`). Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. */
+            /** @description - `FORBIDDEN`: CSRF: the request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`). Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. With `reason_code: code_channel_only` where the work went from a private channel to a Slack code channel: it is answered by those who are in both now, and the caller is not known to be in the code channel. */
             403: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];

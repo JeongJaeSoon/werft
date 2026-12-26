@@ -270,6 +270,7 @@ describe("a private_channel session", () => {
       channelId: "C0CODE",
       openedFromChannelId: CHANNEL,
     };
+    let places = [PLACE, codeChannel];
     const policyOf = (who: Person) => ({
       // The person the signed Slack payload names, or who is signed in.
       identity: {
@@ -286,10 +287,10 @@ describe("a private_channel session", () => {
           _sessionId: string,
           viewer: SessionViewer,
         ) =>
-          [PLACE, codeChannel].every(({ conversationId }) =>
+          places.every(({ conversationId }) =>
             viewer.privateChannels?.includes(conversationId),
           ),
-        privateChannels: async () => [PLACE, codeChannel],
+        privateChannels: async () => places,
       },
       // Slack knows them of the origin alone, as of one who left the other.
       channelMembers: {
@@ -337,6 +338,11 @@ describe("a private_channel session", () => {
     expect(await submits("nonmember", "C0CODE")).toBe("not_found");
     // On the web, only those in both.
     expect(await submits("member", null)).toBe("not_found");
+    // Back in its thread, an event of the code channel is one of another
+    // channel: Slack is asked who is in the thread's.
+    places = [PLACE];
+    expect(await submits("member", "C0CODE")).toBe("ok");
+    expect(await submits("nonmember", "C0CODE")).toBe("not_found");
   });
 
   test("hides from a member too when the member check cannot be confirmed", async () => {

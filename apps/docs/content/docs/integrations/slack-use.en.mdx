@@ -32,7 +32,7 @@ In a short chat you can ask an agent about messages in other channels. For examp
 
 An answer that read other channels has one line under it saying where. For example: `Read: #support (last 7 days)`
 
-A routine made from an answer that searched shows where on its start card and its page, such as `Made from posts found by search: #product (Dec 3)`, and its answers say where the posts were found. So do the answers of reminders and waits set in such an answer. Once a person edits and saves the routine's instructions, the line is gone.
+A routine made from an answer that searched shows where on its start card and its page, such as `Made from posts found by search: #product (Dec 3)`, and its answers say where the posts were found. So do the answers of reminders and waits set in such an answer. What is made later in the same conversation says `Made in a conversation that used search: #product (Dec 3)` instead. Once a person edits and saves the routine's instructions, the line is gone.
 
 Right before posting, the channels read are checked again. If it cannot be confirmed that they may be shown there, a line asking you to ask again is posted instead of the answer.
 
@@ -118,9 +118,9 @@ In every mode, when the agent's background work finishes after its turn ended, i
 
 A task that grows long can go on in a Slack code channel instead of its thread. Press **Move to a code channel** on the progress message, or call the agent and ask it to move. The agent never moves a task by itself and never asks whether to. A task you do not move finishes in its thread.
 
-- **When it moves**: Slack creates a new channel named after the task, and one line in the original thread says when it moved and where. It is still one task: calling the agent in the original thread reaches the same task, and the answer is posted in the thread you called from.
-- **In the code channel**: The agent answers without being mentioned. Stopping and approving work as they do in a thread. Approvals and questions are also in the console's inbox, and answering in one place closes both.
-- **When it is done**: The last result is posted once in the original thread, and then the code channel is archived. A task that was cancelled or did not finish leaves one line saying so.
+- **When it moves**: Slack creates a new channel named after the task (for a task from a private channel, once the channel is open), and one line in the original thread says when it moved and where. It is still one task: calling the agent in the original thread reaches the same task, and the answer is posted in the thread you called from.
+- **In the code channel**: The agent answers without being mentioned. You stop, approve, and answer questions with the same buttons as in a thread. Approvals and questions are also in the console's inbox, and answering in one place closes both.
+- **When it is done**: The last result is posted once in the original thread, and then the code channel is archived. A task that was cancelled or did not finish leaves one line saying so. If nothing can be posted in the original thread for a day, the channel is archived without it, and the result stays in the session in the console.
 - **When a person archives the channel**: Whoever archived it, the task stops and goes back to its original thread. Call the agent again there to go on. Renaming the channel changes nothing about the task.
 - **Who is brought in**: Slack invites whoever wrote the original message. If someone else moved a task from a private channel, that person is invited too.
 
@@ -128,6 +128,7 @@ A task that grows long can go on in a Slack code channel instead of its thread. 
 
 - When the original channel is public, every member of the company counts as being in it. Guests and people from other organizations count only when they really are.
 - When the original channel is private, the code channel is private too, and the same rule covers the answers and approval cards posted in the code channel. On the web, only people in both channels see the session, and messages and buttons from people outside the original channel do not reach the task.
+- When the original channel is private, only people who are in both channels as they press can approve or answer a question, in the console's inbox too. If it cannot be confirmed that they are in the code channel, the card stays as it was and only the person who pressed is told why. Anyone in the original channel can stop the task from the original thread.
 - Messages already posted stay visible to people who join the code channel later. Check before you invite more people.
 
 **Tasks that do not move**: Tasks in a one-to-one conversation, in a channel shared with another organization, or in a session you narrowed on the web stay where they are. So do tasks whose app does not have the code channel permission (`code_channels:manage`) [approved](/integrations/slack#approve-app-permissions-again), tasks Slack refuses to move, and tasks whose original channel cannot be confirmed as private or public. The person who asked is told why, alone, and the task goes on where it was. Whether code channels are available depends on your company's Slack plan and settings.

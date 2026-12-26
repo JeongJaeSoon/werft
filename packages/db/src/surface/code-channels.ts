@@ -69,6 +69,9 @@ const installationOf = (app: CodeChannelApp) => sql`(
 const secondsOf = (ms: number) =>
   sql`make_interval(secs => ${Math.max(0, ms) / 1000})`;
 
+/** How long the origin thread is told of an end that does not get there. */
+const END_TELL_MS = 24 * 60 * 60_000;
+
 /** Holds `limit` due rows in `state` from other passes for `leaseMs`. */
 const claimed = async (
   db: Database,
@@ -363,7 +366,8 @@ export function createPostgresCodeChannelStore(db: Database): CodeChannelStore {
     async refuse(id, reason) {
       await setState(
         id,
-        sql`state = 'refused', refusal = ${reason}`,
+        sql`state = 'refused', refusal = ${reason},
+          archived_at = CASE WHEN channel_id IS NOT NULL THEN now() END`,
         sql`state = 'asked'`,
       );
     },
@@ -431,7 +435,6 @@ export function createPostgresCodeChannelStore(db: Database): CodeChannelStore {
         const answer = {
           id: codeChannelId(row.id),
           sessionId: row.sessionId,
-          originChannelId: row.originChannelId,
         };
         if (row.state === "returned") return answer;
         const [origin] = rowsOf<{ bindingId: string }>(
@@ -485,25 +488,33 @@ export function createPostgresCodeChannelStore(db: Database): CodeChannelStore {
     },
 
     async endTold(id) {
-      const [row] = rowsOf<{ detached: boolean; status: string | null }>(
+      const key = codeChannelKeys.end(id, 0).slice(0, -1);
+      const [row] = rowsOf<{
+        over: boolean;
+        status: "told" | "waiting" | null;
+      }>(
         await db.execute(sql`
-          SELECT ${linkDetached()} AS detached, (
+          SELECT ${linkDetached()}
+              OR cc.ended_at < now() - ${secondsOf(END_TELL_MS)} AS over, (
             SELECT CASE
-              WHEN bool_or(o.status = 'sent') THEN 'sent'
+              WHEN bool_or(o.status = 'sent') THEN 'told'
               WHEN bool_or(o.status IN ('pending', 'sending')) THEN 'waiting'
-              -- Slack may hold it: the thread is told that instead.
-              WHEN bool_or(o.status = 'uncertain') THEN 'uncertain' END
+              -- Slack may hold it. Of a reply the thread is told that instead;
+              -- of any other line, and of that notice, nothing more is said.
+              WHEN bool_or(o.status = 'uncertain' AND o.kind = 'reply'
+                AND o.session_id IS NOT NULL
+                AND NOT EXISTS (SELECT 1 FROM slack_outbox n
+                  WHERE n.dedupe_key = 'uncertain:' || o.id)) THEN 'waiting'
+              WHEN bool_or(o.status = 'uncertain') THEN 'told' END
             FROM slack_outbox o
-            WHERE starts_with(o.dedupe_key, ${codeChannelKeys.end(id, 0).slice(0, -1)})
+            WHERE starts_with(o.dedupe_key, ${key})
               OR o.dedupe_key IN (SELECT 'uncertain:' || u.id FROM slack_outbox u
-                WHERE starts_with(u.dedupe_key, ${codeChannelKeys.end(id, 0).slice(0, -1)}))
+                WHERE starts_with(u.dedupe_key, ${key}))
           ) AS status
           FROM code_channels cc JOIN session_links l ON l.id = cc.link_id
           WHERE cc.id = ${id}::uuid`),
       );
-      if (row === undefined || row.detached) return "told";
-      if (row.status === "sent") return "told";
-      return row.status === null ? "none" : "waiting";
+      return row === undefined || row.over ? "told" : (row.status ?? "none");
     },
 
     async queueResult(id) {
@@ -550,7 +561,7 @@ export function createPostgresCodeChannelStore(db: Database): CodeChannelStore {
         asked: boolean;
       }>(
         await db.execute(sql`
-          SELECT cc.opened_at AS "openedAt",
+          SELECT coalesce(cc.opened_at, cc.archived_at) AS "openedAt",
             coalesce(cc.state = 'open', false) AS open,
             (EXISTS (SELECT 1 FROM code_channels a
               WHERE a.installation_id = i.id AND a.state = 'asked'
@@ -562,7 +573,8 @@ export function createPostgresCodeChannelStore(db: Database): CodeChannelStore {
                 AND b.revoked_at IS NULL)) AS asked
           FROM ${installationOf(app)} LEFT JOIN code_channels cc
             ON cc.installation_id = i.id AND cc.channel_id = ${channelId}
-            AND cc.opened_at IS NOT NULL AND cc.state <> 'returned'`),
+            -- One made and then given up is Werft's too.
+            AND cc.state NOT IN ('asked', 'returned')`),
       );
       if (row?.openedAt) {
         return { openedAt: new Date(row.openedAt), open: row.open };

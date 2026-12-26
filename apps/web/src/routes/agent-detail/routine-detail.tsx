@@ -510,7 +510,12 @@ function RoutineView({
                     </span>
                     {madeFrom ? (
                       <Text variant="meta" className="wrap-anywhere">
-                        {t("agent.routines.detail.madeFromSearch", madeFrom)}
+                        {t(
+                          routine.found_by_search?.in_conversation
+                            ? "dm.answer.foundEarlier"
+                            : "agent.routines.detail.madeFromSearch",
+                          madeFrom,
+                        )}
                       </Text>
                     ) : null}
                   </div>

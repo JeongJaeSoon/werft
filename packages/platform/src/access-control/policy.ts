@@ -44,7 +44,7 @@ import {
 } from "./action-rules.ts";
 import { type AgentRelation, decideReach } from "./agent-reach.ts";
 import type { UsageDecision } from "./agent-usage-decision.ts";
-import { approves, approvesEach } from "./approvers.ts";
+import { approval, approvesEach } from "./approvers.ts";
 import type { Caller } from "./caller.ts";
 import {
   channelCeilingAdmits,
@@ -463,7 +463,10 @@ export function createAuthorizationPolicy(
     requestId: string,
     lasting: boolean,
   ): Promise<
-    "ok" | "role" | "self_approval" | "not_found" | "member_approval_only"
+    | Awaited<ReturnType<typeof approval>>
+    | "self_approval"
+    | "not_found"
+    | "member_approval_only"
   > {
     const { principal } = reading;
     if (principal.kind !== "user") {
@@ -507,7 +510,7 @@ export function createAuthorizationPolicy(
         return "role";
       }
     }
-    const allowed = await approves(
+    return approval(
       at,
       {
         userId: principal.id,
@@ -519,7 +522,6 @@ export function createAuthorizationPolicy(
       },
       deps.channelMembers,
     );
-    return allowed ? "ok" : "role";
   }
   // A person starts as themselves, a personal key as its creator; an agent
   // key is inside its own agent, the only one its ceiling lets it reach.
@@ -1031,7 +1033,7 @@ export function createAuthorizationPolicy(
       // Someone the table does not name learns nothing of a session they
       // cannot see.
       if (answer !== "ok") {
-        const told = answer === "role" || answer === "member_approval_only";
+        const told = answer !== "self_approval" && answer !== "not_found";
         return [told && unseen !== null ? unseen : answer, scopes];
       }
     } else if (

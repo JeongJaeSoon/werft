@@ -69,8 +69,8 @@ export type CodeChannelToEnd = CodeChannelPlace & {
 
 /**
  * How far the origin thread is told of the end. `told`: Slack has the line, or
- * the thread is no longer the session's to be told. `waiting`: it is on its
- * way. `none`: nothing was queued, or what was did not go out.
+ * the thread is no longer the session's to be told, or a day went by without
+ * its getting there. `waiting`: it is on its way. `none`: nothing was queued, or what was did not go out.
  */
 export type CodeChannelEndTold = "told" | "waiting" | "none";
 
@@ -135,11 +135,7 @@ export interface CodeChannelStore {
     app: CodeChannelApp,
     channelId: string,
     heardAt?: Date,
-  ): Promise<{
-    id: CodeChannelId;
-    sessionId: string;
-    originChannelId: string;
-  } | null>;
+  ): Promise<{ id: CodeChannelId; sessionId: string } | null>;
   /** Marks the channels whose work closed; how many. */
   markEnded(): Promise<number>;
   toEnd(limit: number, leaseMs: number): Promise<CodeChannelToEnd[]>;
@@ -151,8 +147,8 @@ export interface CodeChannelStore {
   queueResult(id: CodeChannelId): Promise<boolean>;
   archived(id: CodeChannelId): Promise<void>;
   /**
-   * What a channel is to an event from it: a code channel, when it opened, and
-   * whether its work goes on; `opening` while an ask of the app's waits for
+   * What a channel is to an event from it: a code channel, when it opened, or
+   * was given up without, and whether its work goes on; `opening` while an ask of the app's waits for
    * Slack, whose channel may be this one; else null.
    */
   channelOf(

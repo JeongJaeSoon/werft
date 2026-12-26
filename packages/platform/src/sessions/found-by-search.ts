@@ -2,7 +2,8 @@ import type { AnswerChannelsRead } from "@werft-ai/contracts";
 
 /**
  * `read` with what a search had found `before` it, the first day of the two:
- * work carried on from a search's posts says so as the answer to it did.
+ * work carried on from a search's posts says so as the answer to it did. It is
+ * of the conversation alone only when nothing of it was found directly.
  */
 export function withFoundBefore(
   read: AnswerChannelsRead | null,
@@ -18,5 +19,11 @@ export function withFoundBefore(
     history: read.history,
     search: [...read.search, ...before.search.filter(({ id }) => !own.has(id))],
     ...(first !== undefined && { found_at: first }),
+    ...([read, before].every(
+      ({ search, in_conversation }) => search.length === 0 || in_conversation,
+    ) &&
+      (read.in_conversation || before.in_conversation) && {
+        in_conversation: true as const,
+      }),
   };
 }

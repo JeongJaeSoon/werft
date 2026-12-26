@@ -1,7 +1,9 @@
 import {
   isChannelThread,
   SLACK_CHANNEL_THREAD_TS,
+  SLACK_EMOJI_ASK_VALUES,
   type SlackBlockActionsPayload,
+  slackEmojiMeaning,
 } from "@werft-ai/contracts";
 import type {
   CodeChannelStore,
@@ -28,6 +30,7 @@ const OPENING_RECHECK_MS = 1_000;
 
 type SlackEvent = { type: string } & Record<string, unknown>;
 
+const EMOJI_ASKS: ReadonlySet<string> = new Set(SLACK_EMOJI_ASK_VALUES);
 const SAID = new Set(["message", "app_mention"]);
 // What names a thread, and in a code channel names the channel instead.
 const PLACED = new Set([...SAID, "agent_session_stopped"]);
@@ -151,6 +154,16 @@ export function createSlackCodeChannelInput(deps: {
   };
 }
 
+/** An emoji that asks for work, on a post. */
+const reactedSchema = z.object({
+  type: z.literal("reaction_added"),
+  user: z.string(),
+  reaction: z
+    .string()
+    .refine((name) => EMOJI_ASKS.has(slackEmojiMeaning(name) ?? "")),
+  item: z.object({ channel: z.string() }),
+});
+
 const joinedSchema = z.object({
   type: z.literal("member_joined_channel"),
   channel: z.string(),
@@ -189,6 +202,7 @@ export function createSlackCodeChannelEvents(
   // one, for the archive. It is stopped either way: nobody reads its channel.
   async function stopReturned(
     claim: SurfaceInboundClaim,
+    channel: string,
     by: unknown,
     back: NonNullable<Awaited<ReturnType<CodeChannelStore["returnToThread"]>>>,
   ): Promise<void> {
@@ -196,7 +210,10 @@ export function createSlackCodeChannelEvents(
     const caller =
       slackUserId === null
         ? null
-        : await mayStop(claim, slackUserId, back).catch((error: unknown) => {
+        : await mayStop(claim, slackUserId, {
+            channel,
+            sessionId: back.sessionId,
+          }).catch((error: unknown) => {
             deps.logger.warn("Who archived a code channel is not known", {
               session_id: back.sessionId,
               error: error instanceof Error ? error.message : String(error),
@@ -228,11 +245,14 @@ export function createSlackCodeChannelEvents(
     });
   }
 
-  /** The person as one who stops the work; null for one who may not. */
+  /**
+   * The person as one who stops the work, asked of `channel`, the archived one
+   * the event names; null for one who may not.
+   */
   async function mayStop(
     claim: SurfaceInboundClaim,
     slackUserId: string,
-    back: { sessionId: string; originChannelId: string },
+    { channel, sessionId }: { channel: string; sessionId: string },
   ): Promise<ReturnType<typeof slackCallerOf> | null> {
     const botToken = await deps.botToken(claim.workspaceId, claim.slackAppId);
     if (botToken === null) return null;
@@ -245,10 +265,10 @@ export function createSlackCodeChannelEvents(
       },
       user: await deps.slack.userInfo(botToken, slackUserId),
       action: "session.submit",
-      channel: { id: back.originChannelId, dm: false },
+      channel: { id: channel, dm: false },
       resource: {
         kind: "session",
-        id: back.sessionId,
+        id: sessionId,
         sessionAct: "control",
       },
       requestId,
@@ -260,8 +280,39 @@ export function createSlackCodeChannelEvents(
       : slackCallerOf(decision, requestId);
   }
 
+  /** The work of `channel` is over: whoever asks for more there is told so. */
+  async function tellOver(
+    claim: SurfaceInboundClaim,
+    channel: string,
+    slackUserId: string,
+  ): Promise<void> {
+    const agent = await agentForSlackEvent(deps.agents, claim);
+    if (agent.status === "dropped" || slackUserId === agent.botUserId) return;
+    await deps.notices.record({
+      workspaceId: agent.workspaceId,
+      agentId: agent.agentId,
+      installationId: agent.installationId,
+      slackAppId: claim.slackAppId,
+      teamId: claim.teamId,
+      channelId: channel,
+      threadTs: SLACK_CHANNEL_THREAD_TS,
+      slackUserId,
+      reason: "code_channel_over",
+      notice: { message: "codeChannelOver" },
+      onceKey: `${agent.installationId}:code_channel_over:${channel}:${slackUserId}`,
+    });
+  }
+
   return async (claim) => {
     const event = eventOf(claim);
+    const reacted = reactedSchema.safeParse(event);
+    if (reacted.success) {
+      const { user, item } = reacted.data;
+      const at = await deps.codeChannels.channelOf(claim, item.channel);
+      return at === null || at === "opening" || at.open
+        ? deps.next(claim)
+        : tellOver(claim, item.channel, user);
+    }
     const channel = event?.channel;
     if (
       event === null ||
@@ -276,7 +327,9 @@ export function createSlackCodeChannelEvents(
         channel,
         claim.receivedAt,
       );
-      if (back !== null) await stopReturned(claim, event.user, back);
+      if (back !== null) {
+        await stopReturned(claim, channel, event.user, back);
+      }
       return deps.next(claim);
     }
     const joined = joinedSchema.safeParse(event);
@@ -297,22 +350,6 @@ export function createSlackCodeChannelEvents(
     // The work is over: a channel being archived, or opened again since,
     // starts none.
     if (said.data.bot_id !== undefined) return;
-    const agent = await agentForSlackEvent(deps.agents, claim);
-    if (agent.status === "dropped" || said.data.user === agent.botUserId) {
-      return;
-    }
-    await deps.notices.record({
-      workspaceId: agent.workspaceId,
-      agentId: agent.agentId,
-      installationId: agent.installationId,
-      slackAppId: claim.slackAppId,
-      teamId: claim.teamId,
-      channelId: channel,
-      threadTs: SLACK_CHANNEL_THREAD_TS,
-      slackUserId: said.data.user,
-      reason: "code_channel_over",
-      notice: { message: "codeChannelOver" },
-      onceKey: `${agent.installationId}:code_channel_over:${channel}:${said.data.user}`,
-    });
+    await tellOver(claim, channel, said.data.user);
   };
 }

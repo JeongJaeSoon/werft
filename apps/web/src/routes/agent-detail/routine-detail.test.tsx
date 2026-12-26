@@ -111,6 +111,27 @@ describe("루틴 한 줄의 쪽", () => {
     },
   );
 
+  test.each([
+    ["ko", "검색한 대화에서 만듦: #product ("],
+    ["en", "Made in a conversation that used search: #product ("],
+    ["ja", "検索した会話で作成: #product ("],
+  ] as const)(
+    "a task made later in a conversation that searched says so (%s)",
+    async (locale, words) => {
+      const line = routine({
+        found_by_search: {
+          history: [],
+          search: [{ id: "C0PRODUCT", name: "product" }],
+          found_at: "2026-12-03T04:12:00.000Z",
+          in_conversation: true,
+        },
+      });
+      renderAt(detailAt(line.id), page(line), locale);
+      const task = await screen.findByText(line.instructions ?? "");
+      expect(task.closest("dd")?.textContent).toContain(words);
+    },
+  );
+
   test("a task written from none says nothing of a search", async () => {
     const line = routine({ found_by_search: null });
     renderAt(detailAt(line.id), page(line));

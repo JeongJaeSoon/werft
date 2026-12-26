@@ -130,6 +130,7 @@ const run = () =>
       },
       archiveCodeChannel: async (_token, channelId) =>
         step("archive", undefined)(channelId),
+      renameCodeChannel: (_token, input) => step("rename", undefined)(input),
       invite: async (_token, input) => step("invite", undefined)(input),
       showPullRequest: async (_token, input) => step("tab", undefined)(input),
     },
@@ -171,6 +172,7 @@ describe("opening what was asked for", () => {
         "create",
         {
           name: "Retry the webhook",
+          isPrivate: false,
           sessionId: ID,
           originChannelId: "C0ORIGIN",
           originMessageTs: "900.000100",
@@ -195,6 +197,40 @@ describe("opening what was asked for", () => {
       ["invite", { channelId: "C0CODE", userId: "U0ASKER" }],
       ["move", ID, { originPrivate: true, isPrivate: true }],
     ]);
+  });
+
+  test("the channel of a private one's work is named after it once it is known to be private", async () => {
+    const said = (name: string) =>
+      did.filter(([step]) => step === name).map(([, input]) => input);
+    places = { C0ORIGIN: PRIVATE, C0CODE: PRIVATE };
+    toOpen = [opening()];
+    await run();
+    expect(said("create")).toMatchObject([{ name: "Work", isPrivate: true }]);
+    expect(said("rename")).toEqual([
+      { channelId: "C0CODE", name: "Retry the webhook" },
+    ]);
+    // Not renamed, the work moves all the same.
+    did = [];
+    fails.rename = refused("agents.sessions.rename", "missing_scope");
+    await run();
+    expect(steps()).toContain("move");
+    // Work with no title has none to be named after.
+    did = [];
+    toOpen = [opening({ title: " " })];
+    await run();
+    expect(steps()).toEqual(["create", "opened", "invite", "move"]);
+    // Not known to be private: shut as it was opened, with no title said.
+    for (const code of [
+      PUBLIC,
+      refused("conversations.info", "internal_error"),
+    ]) {
+      did = [];
+      places.C0CODE = code;
+      toOpen = [opening({ attempts: 6 })];
+      await run();
+      expect(steps()).toEqual(["create", "opened", "archive", "refuse"]);
+      expect(JSON.stringify(did)).not.toContain("Retry the webhook");
+    }
   });
 
   test("an asker who is in it already is no failure", async () => {

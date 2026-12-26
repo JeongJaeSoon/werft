@@ -999,12 +999,27 @@ export function createFakeSlackWebApi(
       return {};
     },
 
-    // One channel per session, private when the origin's is, with the origin
-    // message's author in it: a seeded post's, else the fake's own user.
+    // A code channel's one session alone, whose title is the channel's name.
+    "agents.sessions.rename"(context) {
+      const { channelId } = codeChannelOf(context);
+      const listed = conversations.find((one) => one.id === channelId);
+      if (!listed) throw new SlackError("channel_not_found");
+      if (!context.params.title) throw new SlackError("invalid_arguments");
+      listed.name = context.params.title;
+      return {};
+    },
+
+    // One channel per session, private when asked or when the origin's is, with
+    // the origin message's author in it: a seeded post's, else the fake's user.
     "agents.conversations.create"(context) {
       const app = mayManageCodeChannels(context);
-      const { name, session_id, origin_channel_id, origin_message_ts } =
-        context.params;
+      const {
+        name,
+        session_id,
+        origin_channel_id,
+        origin_message_ts,
+        is_private,
+      } = context.params;
       if (!name || !session_id || !origin_channel_id || !origin_message_ts) {
         throw new SlackError("invalid_arguments");
       }
@@ -1018,7 +1033,9 @@ export function createFakeSlackWebApi(
       const [channel] = seedChannels([
         {
           name,
-          isPrivate: channels.get(origin_channel_id)?.isPrivate ?? false,
+          isPrivate:
+            is_private === "true" ||
+            (channels.get(origin_channel_id)?.isPrivate ?? false),
           members: [app.appId],
           people: [author ?? userId],
         },

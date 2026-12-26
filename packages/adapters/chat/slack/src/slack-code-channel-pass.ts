@@ -176,7 +176,8 @@ export function createSlackCodeChannelPass(deps: {
       if (channelId === null) {
         step = "create";
         const made = await slack.createCodeChannel(token, {
-          name: nameOf(row),
+          name: originPrivate ? UNTITLED[row.locale] : nameOf(row),
+          isPrivate: originPrivate,
           sessionId: row.id,
           originChannelId: row.originChannelId,
           originMessageTs: row.originThreadTs,
@@ -190,6 +191,17 @@ export function createSlackCodeChannelPass(deps: {
       if (originPrivate && !isPrivate) {
         await shut(channelId);
         return store.refuse(row.id, "kind_unknown");
+      }
+      // Named after the work once it is known to be private.
+      if (originPrivate && nameOf(row) !== UNTITLED[row.locale]) {
+        await slack
+          .renameCodeChannel(token, { channelId, name: nameOf(row) })
+          .catch((error: unknown) => {
+            deps.logger.warn(
+              "Slack code channel left untitled",
+              logged(row, error),
+            );
+          });
       }
       // Slack brings in who wrote the thread's first message. Of a private
       // channel no one else can find the way in; of a public one, by its link.

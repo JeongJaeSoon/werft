@@ -15,6 +15,13 @@ export const originPrivateNow = (cc: SQL) => sql<boolean>`(${cc}.origin_private
       AND ob.external_surface_id = ${cc}.origin_channel_id
       AND ob.revoked_at IS NULL AND ob.surface_kind = 'public_channel'))`;
 
+/** Whether the code channel of `cc` is known to be a private one now. */
+export const codeChannelPrivateNow = (cc: SQL) => sql<boolean>`EXISTS (
+  SELECT 1 FROM surface_bindings cb
+  WHERE cb.installation_id = ${cc}.installation_id
+    AND cb.external_surface_id = ${cc}.channel_id
+    AND cb.revoked_at IS NULL AND cb.surface_kind = 'private_channel')`;
+
 // A session's code channel, past the ask and not left again by a person who
 // archived it, whose work came from a private channel. An archived one still
 // holds what was said in it.
@@ -40,6 +47,7 @@ export const codeChannelPlaces = async (
   sessionId: string | null,
 ) =>
   rowsOf<{
+    sessionId: string;
     conversationId: string;
     agentId: string;
     channelId: string;
@@ -47,7 +55,8 @@ export const codeChannelPlaces = async (
     openedFromChannelId: string;
   }>(
     await db.execute(sql`
-      SELECT cc.conversation_id AS "conversationId", cc.agent_id AS "agentId",
+      SELECT cc.session_id AS "sessionId",
+        cc.conversation_id AS "conversationId", cc.agent_id AS "agentId",
         cc.channel_id AS "channelId",
         cc.origin_channel_id AS "openedFromChannelId"
       FROM code_channels cc

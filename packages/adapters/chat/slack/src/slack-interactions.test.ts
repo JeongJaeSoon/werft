@@ -1070,6 +1070,7 @@ describe("Slack interactions", () => {
   test("a press refused for whose approval it is says so to the presser alone, and leaves the card", async () => {
     for (const [reason, words] of [
       ["member_approval_only", SLACK_NOTICE_MESSAGES.en.memberApprovalOnly],
+      ["code_channel_only", SLACK_NOTICE_MESSAGES.en.codeChannelOnly],
       ["role", SLACK_NOTICE_MESSAGES.en.noApproveRight],
     ] as const) {
       calls.length = 0;
