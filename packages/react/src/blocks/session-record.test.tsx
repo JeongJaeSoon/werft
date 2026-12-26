@@ -182,6 +182,17 @@ describe("the activity tab's record", () => {
     expect(rows[0]?.under).not.toContain("Slack");
   });
 
+  test("a post an emergency stop kept from the thread has its own row", () => {
+    const { rows } = record({
+      turns: [
+        turn("1", "2026-12-19T01:00:00.000Z", { thread_posts_stopped: true }),
+      ],
+    });
+    expect(rows.map((row) => row.what)).toContain(
+      "긴급 정지로 스레드에 올라가지 않은 글이 있습니다. 다시 켜도 저절로 올라가지 않습니다.",
+    );
+  });
+
   test("an error reads as a failed turn, a reply as answered", () => {
     const { rows } = record({
       events: [

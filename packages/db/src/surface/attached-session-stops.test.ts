@@ -11,6 +11,7 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { insertAccountNeed } from "../extensions/index.ts";
+import { createPostgresSessionReader } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
@@ -25,6 +26,7 @@ import { emergencyStopHolds } from "./emergency-stop-hold.ts";
 import { unpostedAttachedTurns } from "./silent-attached-turns.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 import { createPostgresThreadPersonalSessionStore } from "./thread-personal-sessions.ts";
+import { threadPostsParticipation } from "./thread-post-words.ts";
 
 // A person's own session attached to a channel's thread is the channel's work
 // under an emergency stop: it is stopped with it, and what its person was
@@ -61,15 +63,59 @@ beforeEach(async () => {
   sessionId = await attachedTo(place.channelId);
 });
 
-/** A session of the person's own, its first turn running, attached there. */
-async function attachedTo(channelId: string): Promise<string> {
-  const id = await partitionedSession(db, `attached-${randomUUID()}`, {
-    principal: { ownerId: randomUUID() },
+/** A session of the person's own with the thread's agent, as the web opens it. */
+async function onWeb(): Promise<string> {
+  const [of] = await db
+    .select({ release: schema.sessions.agentReleaseId })
+    .from(schema.sessions)
+    .where(eq(schema.sessions.id, place.sessionId));
+  const id = await partitionedSession(db, `own-${randomUUID()}`, {
+    principal: { ownerId: place.workspaceId },
+    agentReleaseId: of?.release as string,
   });
   await db
     .update(schema.sessions)
     .set({ workspaceId: place.workspaceId })
     .where(eq(schema.sessions.id, id));
+  await turnIs(id, "running");
+  return id;
+}
+
+/** One the person opened in a direct message with the agent. */
+async function inDm(): Promise<string> {
+  const id = await onWeb();
+  const [link] = await db
+    .select()
+    .from(schema.sessionLinks)
+    .where(eq(schema.sessionLinks.id, place.linkId));
+  if (!link) throw new Error("no link");
+  const surfaceBindingId = randomUUID();
+  await db.insert(schema.surfaceBindings).values({
+    id: surfaceBindingId,
+    workspaceId: place.workspaceId,
+    agentId: place.agentId,
+    surface: "slack",
+    installationId: place.installationId,
+    externalSurfaceId: null,
+    surfaceKind: "dm",
+    mode: "on",
+    ceilingActions: [],
+    ceilingDisclosure: "summary",
+  });
+  await db.insert(schema.sessionLinks).values({
+    ...link,
+    id: randomUUID(),
+    sessionId: id,
+    surfaceBindingId,
+    surfaceRef: `slack:T1:D0MINJI:${id}`,
+    channelId: "D0MINJI",
+  });
+  return id;
+}
+
+/** One attached to a thread of the channel. */
+async function attachedTo(channelId: string): Promise<string> {
+  const id = await onWeb();
   await createPostgresThreadPersonalSessionStore(db).attach({
     sessionId: parseSessionId(id),
     workspaceId: parseWorkspaceId(place.workspaceId),
@@ -80,7 +126,6 @@ async function attachedTo(channelId: string): Promise<string> {
     requesterUserId: parseUserId(requester),
     postMode: "allow",
   });
-  await turnIs(id, "running");
   return id;
 }
 
@@ -113,6 +158,9 @@ async function untold() {
   );
 }
 
+/** What the console reads. */
+const reader = () => createPostgresSessionReader(db);
+
 const statusOf = async (id: string) =>
   (await db.select().from(schema.turns).where(eq(schema.turns.sessionId, id)))
     .map(({ status }) => status)
@@ -127,15 +175,122 @@ const threadPost = (ended: { status: "failed"; errorCode: string } | object) =>
     ...ended,
   });
 
-test("a stop of the channel stops it, and one attached elsewhere goes on", async () => {
-  const elsewhere = await attachedTo("C0OTHER");
+test("a stop of the channel stops it, and the person's own sessions of another channel, a direct message and the web go on", async () => {
+  const others = {
+    channel: await attachedTo("C0OTHER"),
+    dm: await inDm(),
+    web: await onWeb(),
+  };
   await under("channel", async () => {
     expect(await statusOf(sessionId)).not.toBe("running");
     expect(await emergencyStopHolds(db, sessionId)).toBe(true);
-    expect(await statusOf(elsewhere)).toBe("running");
-    expect(await emergencyStopHolds(db, elsewhere)).toBe(false);
+    for (const [from, id] of Object.entries(others)) {
+      expect([
+        from,
+        await statusOf(id),
+        await emergencyStopHolds(db, id),
+      ]).toEqual([from, "running", false]);
+    }
   });
   expect(await emergencyStopHolds(db, sessionId)).toBe(false);
+});
+
+test("its detail names the channel whose stop holds it, while it does", async () => {
+  const web = await onWeb();
+  const placeOf = async (id: string) => {
+    const detail = await reader().getSession(
+      place.workspaceId as never,
+      parseSessionId(id),
+    );
+    return [detail?.emergency_stop_binding_id, detail?.stoppedPlace];
+  };
+  await under("channel", async () => {
+    expect(await placeOf(sessionId)).toEqual([
+      place.bindingId,
+      { agentId: place.agentId, channelId: place.channelId },
+    ]);
+    expect(await placeOf(web)).toEqual([null, null]);
+  });
+  expect(await placeOf(sessionId)).toEqual([null, null]);
+  await under("agent", async () => {
+    expect(await placeOf(sessionId)).toEqual([null, null]);
+  });
+});
+
+test.each([...STOP_REACHES])(
+  "a post a stop of the %s kept from the thread is marked on its turn and told to the agent with each later turn, and never goes by itself",
+  async (reach) => {
+    const read = async () =>
+      (
+        await reader().listTurns(
+          place.workspaceId as never,
+          parseSessionId(sessionId),
+          { limit: 10 },
+        )
+      )?.items.map((turn) => turn.thread_posts_stopped);
+    const told = (sequence: number) =>
+      threadPostsParticipation.threadPosts(db, { sessionId, sequence });
+
+    const { id } = await threadPost({ body: { text: "The summary." } });
+    expect(await read()).toEqual([undefined]);
+    expect(await told(2)).toBeNull();
+    await under(reach, async () => {
+      expect(await read()).toEqual([true]);
+    });
+
+    expect(await read()).toEqual([true]);
+    for (const later of [2, 3]) {
+      const line = await told(later);
+      expect(line).toContain("emergency stop");
+      expect(line).toContain("Do not post them again unless");
+      expect(line).toContain("| The summary.");
+    }
+    // Not to the turn that made it, nor to another of the person's sessions.
+    expect(await told(1)).toBeNull();
+    expect(
+      await threadPostsParticipation.threadPosts(db, {
+        sessionId: await attachedTo("C0OTHER"),
+        sequence: 2,
+      }),
+    ).toBeNull();
+
+    const outbox = createPostgresSlackOutboxStore(db);
+    await outbox.closeUnaddressed();
+    const going = await outbox.claim({ limit: 50, leaseMs: 30_000 });
+    expect(going.map((row) => row.id)).not.toContain(id);
+    // Its person is sent no message of it either.
+    expect(await untold()).toEqual([]);
+  },
+);
+
+test("a post lost another way is not marked as a stop's, and one of a deleted message is told of nowhere", async () => {
+  const told = () =>
+    threadPostsParticipation.threadPosts(db, { sessionId, sequence: 2 });
+  await threadPost({ status: "failed", errorCode: "channel_not_found" });
+  expect(await told()).toBeNull();
+
+  const ts = "100.2";
+  await threadPost({
+    status: "failed",
+    errorCode: "emergency_stopped",
+    sources: {
+      direct: [{ team_id: "T1", channel_id: "C1", ts }],
+      inherited: [],
+    },
+  });
+  expect(await told()).not.toBeNull();
+  await db.insert(schema.deletedSources).values({
+    workspaceId: place.workspaceId,
+    teamId: "T1",
+    channelId: "C1",
+    ts,
+    deletedAt: new Date(),
+  });
+  try {
+    expect(await told()).toBeNull();
+  } finally {
+    await db.delete(schema.deletedSources);
+  }
 });
 
 test("a direct message of its work ends under a stop of the channel, and one of another channel's goes", async () => {

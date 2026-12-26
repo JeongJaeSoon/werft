@@ -47,6 +47,15 @@ export const agentEmergencyStopKo = {
   "agent.estop.onAgain": "에이전트가 다시 켜졌습니다.",
   "agent.estop.sessionOffTold":
     "이 세션은 멈춰 있습니다. 다시 시작할 수 있는 사람이 [다시 시작]을 누르면 이어서 쓸 수 있습니다.",
+  "agent.estop.channel":
+    "#{channel} 채널에서 에이전트가 긴급 정지되어 이 세션이 멈췄습니다.",
+  "agent.estop.channelPrivate":
+    "비공개 채널에서 에이전트가 긴급 정지되어 이 세션이 멈췄습니다.",
+  "agent.estop.channelOff":
+    "채널의 긴급 정지를 푼 뒤 [다시 시작]을 누르면 이어서 쓸 수 있습니다. 저절로 이어지지는 않습니다.",
+  "agent.estop.channelOffOpen":
+    "채널의 긴급 정지를 풀면 바로 새 글을 다시 받습니다.",
+  "agent.estop.channelWhy": "채널에서 에이전트가 긴급 정지됨",
   "agent.estop.sessionLine": "긴급 정지 · {who} · {at} · 이유: {reason}",
   "agent.estop.sessionLineUnknown": "긴급 정지 · {at} · 이유: {reason}",
   "agent.estop.sessionLineAt": "긴급 정지 · {at}",
@@ -110,6 +119,15 @@ export const agentEmergencyStopEn: Record<
   "agent.estop.onAgain": "The agent is on again.",
   "agent.estop.sessionOffTold":
     "This session is on hold. You can write here again once someone who can resume it presses Resume.",
+  "agent.estop.channel":
+    "The agent was emergency-stopped in #{channel}, so this session stopped.",
+  "agent.estop.channelPrivate":
+    "The agent was emergency-stopped in a private channel, so this session stopped.",
+  "agent.estop.channelOff":
+    "Once the channel's emergency stop is lifted, press Resume to write here again. It does not go on by itself.",
+  "agent.estop.channelOffOpen":
+    "It takes new messages again as soon as the channel's emergency stop is lifted.",
+  "agent.estop.channelWhy": "The agent is emergency-stopped in the channel",
   "agent.estop.sessionLine": "Emergency stop · {who} · {at} · Reason: {reason}",
   "agent.estop.sessionLineUnknown": "Emergency stop · {at} · Reason: {reason}",
   "agent.estop.sessionLineAt": "Emergency stop · {at}",
@@ -172,6 +190,15 @@ export const agentEmergencyStopJa: Record<
   "agent.estop.onAgain": "エージェントは再びオンになりました。",
   "agent.estop.sessionOffTold":
     "このセッションは止まっています。再開できる人が [再開] を押すと続けて書けます。",
+  "agent.estop.channel":
+    "#{channel} チャンネルでエージェントが緊急停止されたため、このセッションは止まりました。",
+  "agent.estop.channelPrivate":
+    "非公開チャンネルでエージェントが緊急停止されたため、このセッションは止まりました。",
+  "agent.estop.channelOff":
+    "チャンネルの緊急停止を解除した後、[再開] を押すと続けて書けます。自動では続きません。",
+  "agent.estop.channelOffOpen":
+    "チャンネルの緊急停止を解除すると、すぐに新しいメッセージを受け付けます。",
+  "agent.estop.channelWhy": "チャンネルでエージェントが緊急停止中",
   "agent.estop.sessionLine": "緊急停止 · {who} · {at} · 理由: {reason}",
   "agent.estop.sessionLineUnknown": "緊急停止 · {at} · 理由: {reason}",
   "agent.estop.sessionLineAt": "緊急停止 · {at}",

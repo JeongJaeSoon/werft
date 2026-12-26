@@ -13044,6 +13044,39 @@
               }
             ]
           },
+          "emergency_stop_channel": {
+            "description": "The Slack channel whose emergency stop holds the session, the one `emergency_stop_binding_id` is of. `name` is told as `slack_channel`'s is: a private channel's only to a caller who is a member of it now, otherwise null with `is_private` true. Null when no channel's stop holds the session. Absent from a server older than the field.",
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 255
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "is_private": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "name",
+                  "is_private"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "emergency_stopped": {
             "description": "True while an emergency stop holds the session, of its agent or of its agent in a Slack channel it works in, whatever its `admission_state`: it then takes no message, resume, `start_fresh` or `retry_restore` (403), and `start_fresh_available` is false. Absent from a server older than the field.",
             "type": "boolean"
@@ -14488,6 +14521,11 @@
               "minLength": 1
             }
           },
+          "thread_posts_stopped": {
+            "description": "Present when a post this turn made to the Slack thread its session is attached to did not go up, as an emergency stop met it. It is not posted later by itself; the mark goes once the session posts the same text anew. Absent otherwise, for a deleted source, and from a server before the field.",
+            "type": "boolean",
+            "const": true
+          },
           "terminal_reason": {
             "anyOf": [
               {
@@ -15210,6 +15248,11 @@
               "type": "string",
               "minLength": 1
             }
+          },
+          "thread_posts_stopped": {
+            "description": "Present when a post this turn made to the Slack thread its session is attached to did not go up, as an emergency stop met it. It is not posted later by itself; the mark goes once the session posts the same text anew. Absent otherwise, for a deleted source, and from a server before the field.",
+            "type": "boolean",
+            "const": true
           },
           "terminal_reason": {
             "anyOf": [
@@ -18766,6 +18809,11 @@
                         "type": "string",
                         "minLength": 1
                       }
+                    },
+                    "thread_posts_stopped": {
+                      "description": "Present when a post this turn made to the Slack thread its session is attached to did not go up, as an emergency stop met it. It is not posted later by itself; the mark goes once the session posts the same text anew. Absent otherwise, for a deleted source, and from a server before the field.",
+                      "type": "boolean",
+                      "const": true
                     },
                     "terminal_reason": {
                       "anyOf": [

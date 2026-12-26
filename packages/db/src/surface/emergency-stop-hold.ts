@@ -9,6 +9,7 @@ import {
   type UserLocale,
 } from "@werft-ai/contracts";
 import {
+  type StartPlace,
   SURFACE_OUTBOX_KIND_TABLE,
   SURFACE_OUTBOX_KIND_VALUES,
   SURFACE_OUTBOX_UNDER_STOP,
@@ -402,20 +403,27 @@ export async function sessionHeld(
 
 /**
  * The binding whose stop holds a channel the session works in, a live one
- * first: whom to ask to turn it on. Null when no stop holds it.
+ * first: whom to ask to turn it on, and in which channel. Null when no stop
+ * holds it.
  */
 export async function emergencyStopBindingOf(
   db: Database,
   sessionId: string,
-): Promise<string | null> {
-  const [row] = rowsOf<{ id: string }>(
+): Promise<{ id: string; place: StartPlace } | null> {
+  const [row] = rowsOf<{ id: string; agent_id: string; channel_id: string }>(
     await db.execute(sql`
-      SELECT b.id::text AS id ${fromSessions("s")}
+      SELECT b.id::text AS id, b.agent_id::text AS agent_id,
+        b.external_surface_id AS channel_id ${fromSessions("s")}
         ${stoppedChannelOf(sessionId)}
       ORDER BY b.revoked_at IS NOT NULL, b.id
       LIMIT 1`),
   );
-  return row?.id ?? null;
+  return row === undefined
+    ? null
+    : {
+        id: row.id,
+        place: { agentId: row.agent_id, channelId: row.channel_id },
+      };
 }
 
 /**

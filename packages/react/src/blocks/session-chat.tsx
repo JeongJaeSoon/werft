@@ -229,7 +229,8 @@ export type ChatItem =
        * A line written into the session: background work the worker stopped,
        * a turn that parked or whose requests lapsed unanswered, a request
        * refused because no one may answer it, a destination the egress
-       * proxy refused, or a pause for heavy token use.
+       * proxy refused, a pause for heavy token use, or a post to the thread
+       * that an emergency stop kept from it.
        */
       readonly kind: "notice";
       readonly id: string;
@@ -666,6 +667,14 @@ export function chatItems(
     }
   }
   for (const turn of turns ?? []) {
+    if (turn.thread_posts_stopped && !withheldTurns.has(turn.turn_id)) {
+      items.push({
+        kind: "notice",
+        id: `posts-stopped:${turn.turn_id}`,
+        at: turn.ended_at ?? turn.created_at,
+        text: formatMessage({ key: "session.event.threadPostsStopped" }),
+      });
+    }
     const stopped = stoppedTurnKey(turn);
     if (stopped) {
       items.push({

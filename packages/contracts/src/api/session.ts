@@ -917,6 +917,10 @@ export const sessionDetailSchema = sessionSummarySchema.extend({
     description:
       "The Slack binding whose emergency stop holds the session's channel, for POST /v1/agents/{id}/slack-bindings/{binding_id}/reenable. Null when none does.",
   }),
+  emergency_stop_channel: slackStartChannelSchema.nullable().optional().meta({
+    description:
+      "The Slack channel whose emergency stop holds the session, the one `emergency_stop_binding_id` is of. `name` is told as `slack_channel`'s is: a private channel's only to a caller who is a member of it now, otherwise null with `is_private` true. Null when no channel's stop holds the session. Absent from a server older than the field.",
+  }),
   emergency_stopped: z.boolean().optional().meta({
     description:
       "True while an emergency stop holds the session, of its agent or of its agent in a Slack channel it works in, whatever its `admission_state`: it then takes no message, resume, `start_fresh` or `retry_restore` (403), and `start_fresh_available` is false. Absent from a server older than the field.",

@@ -23,7 +23,10 @@ import { reopenClosedByOlderImage } from "./attached-outbox-rows.ts";
 import { unpostedAttachedTurns } from "./silent-attached-turns.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 import { createPostgresThreadPersonalSessionStore } from "./thread-personal-sessions.ts";
-import { threadPostsLine } from "./thread-post-words.ts";
+import {
+  threadPostsLine,
+  threadPostsParticipation,
+} from "./thread-post-words.ts";
 import { createPostgresThreadPostStore } from "./thread-posts.ts";
 
 // [Security] A personal session attached to a thread posts its results to
@@ -362,6 +365,17 @@ describe("a post of a session attached to a thread", () => {
       expect(more).toEqual([]);
       await outbox().settle(row, { status: "failed", errorCode: code });
     };
+    /** The session's next turn runs, the one before it over. */
+    const laterTurn = async (of: { sessionId: string; attemptId: string }) => {
+      await client.query(
+        "UPDATE turns SET status = 'completed', ended_at = now() WHERE session_id = $1",
+        [of.sessionId],
+      );
+      await client.query(
+        "INSERT INTO turns (session_id, sequence, message, status, attempt_id) VALUES ($1, 2, 'post it again', 'running', $2)",
+        [of.sessionId, of.attemptId],
+      );
+    };
     const ends = async () =>
       (
         await client.query<{ status: string; error_code: string | null }>(
@@ -426,6 +440,44 @@ describe("a post of a session attached to a thread", () => {
         ["failed", "posted_again"],
         ["pending", null],
       ]);
+    });
+
+    test("as an emergency stop ended it, goes anew from a later turn, once, and not from its own", async () => {
+      const of = await session();
+      await unsent("emergency_stopped", of);
+      expect(await post(of, "The summary.")).toBe("undelivered");
+      expect(await claimed()).toEqual([]);
+
+      await laterTurn(of);
+      const told = () =>
+        threadPostsParticipation.threadPosts(db, { ...of, sequence: 3 });
+      expect(await told()).toContain("| The summary.");
+      expect(await post(of, "The summary.")).toBe("posted");
+      expect(await post(of, "The summary.")).toBe("duplicate");
+      expect(await ends()).toEqual([
+        ["failed", "posted_again"],
+        ["pending", null],
+      ]);
+      // It is on its way: the agent is told of it no more.
+      expect(await told()).toBeNull();
+    });
+
+    test("as an emergency stop ended it, goes from a later turn only on an approval where posts are reviewed", async () => {
+      const of = await session();
+      await unsent("emergency_stopped", of);
+      await laterTurn(of);
+      await reviewAll(true);
+      expect(await post(of, "The summary.")).toBe("undelivered");
+      expect(await ends()).toEqual([["failed", "emergency_stopped"]]);
+      await approve(of, "The summary.");
+      expect(await post(of, "The summary.")).toBe("posted");
+    });
+
+    test("for another reason, does not go from a later turn by itself", async () => {
+      const of = await session();
+      await unsent("ratelimited", of);
+      await laterTurn(of);
+      expect(await post(of, "The summary.")).toBe("undelivered");
     });
 
     test("goes once with an older image closing rows beside this one", async () => {

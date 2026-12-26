@@ -1975,7 +1975,9 @@ describe("two installs of one Slack team in the channel", () => {
     expect(await receiptCount()).toBe(receiptsBefore + 1);
     // The other install's stop still holds the channel, until its own id.
     expect(await emergencyStopHolds(db, s.worker.sessionId)).toBe(true);
-    expect(await emergencyStopBindingOf(db, s.worker.sessionId)).toBe(other);
+    expect((await emergencyStopBindingOf(db, s.worker.sessionId))?.id).toBe(
+      other,
+    );
   });
 
   test("turned on through the other install, the first's binding keeps no mode an older version's stop of it could turn it on by", async () => {
@@ -2341,7 +2343,7 @@ describe("a member of the channel turns it on (reenable)", () => {
     const s = await stage();
     expect(await emergencyStopBindingOf(db, s.worker.sessionId)).toBeNull();
     await stop(s, s.admin);
-    expect(await emergencyStopBindingOf(db, s.worker.sessionId)).toBe(
+    expect((await emergencyStopBindingOf(db, s.worker.sessionId))?.id).toBe(
       s.bindingId,
     );
     expect((await memberTurnOn(s, s.member)).outcome).toBe("ended");

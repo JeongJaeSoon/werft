@@ -265,6 +265,7 @@ export function sessionDetails(
       budget_account_refused,
       session_limit_refused,
       slackPlace,
+      stoppedPlace,
       running_runtime,
       ...detail
     } = record;
@@ -315,6 +316,7 @@ export function sessionDetails(
           },
         }),
       slack_channel: await startChannelOf(actor, slackPlace),
+      emergency_stop_channel: await startChannelOf(actor, stoppedPlace),
       ...(await egressDenialsAccess(authorization, actor, detail)),
       ...(await egressAccessesAccess(authorization, actor, detail)),
       ...(await launchRecordsAccess(authorization, actor, detail)),

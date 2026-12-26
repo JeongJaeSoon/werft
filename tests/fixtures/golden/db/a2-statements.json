@@ -24857,7 +24857,9 @@
       "LIMIT 1"
     ],
     [
-      "SELECT b.id::text AS id",
+      "SELECT b.id::text AS id,",
+      "b.agent_id::text AS agent_id,",
+      "b.external_surface_id AS channel_id",
       "FROM sessions s",
       "JOIN surface_bindings b ON b.emergency_stopped_at IS NOT NULL",
       "JOIN slack_installations bi ON bi.id = b.installation_id",
@@ -25544,6 +25546,15 @@
       "'uncertain'))",
       "ORDER BY 1,",
       "2"
+    ],
+    [
+      "SELECT DISTINCT o.sources_turn AS turn",
+      "FROM slack_outbox o",
+      "WHERE o.session_id = $1::uuid",
+      "AND o.sources_turn IS NOT NULL",
+      "AND ( o.kind = 'thread_post'",
+      "AND o.status = 'failed'",
+      "AND o.error_code = $2)"
     ],
     [
       "SELECT f.sequence,",

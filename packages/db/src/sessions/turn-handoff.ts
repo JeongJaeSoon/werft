@@ -28,7 +28,10 @@ export type HandoffSources = InputSources &
   Pick<SessionPlaceParticipation, "place" | "companyOnly"> &
   CutTurnRequesterParticipation &
   AskerKindParticipation & {
-    /** What others' own sessions posted in the session's threads since its last turn. */
+    /**
+     * What others' own sessions posted in the session's threads since its last
+     * turn, or the posts of its own that an emergency stop kept from its thread.
+     */
     threadPosts: (
       tx: Database,
       turn: { sessionId: string; sequence: number },

@@ -48,6 +48,7 @@ import {
 } from "./attached-outbox-rows.ts";
 import { sessionNoticeLocale } from "./notice-locale.ts";
 import { channelGuestsNow, sessionSlackPlace } from "./session-slack-place.ts";
+import { stoppedInEarlierTurn } from "./stopped-thread-posts.ts";
 
 const sha256 = (text: string) =>
   createHash("sha256").update(text).digest("hex");
@@ -411,9 +412,16 @@ export function createPostgresThreadPostStore(db: Database): ThreadPostStore {
         if (before !== null && before !== "not_sent") return before;
         const reviewed = await requesterApproved(tx, to, input);
         // One that never got to Slack goes again only on a new approval, as
-        // a row of its own.
+        // a row of its own; one an emergency stop ended, where posts need no
+        // approval, also from a later turn, whose person can have asked.
         if (before === "not_sent") {
-          if (!reviewed) return "undelivered";
+          if (
+            !reviewed &&
+            (mode === "review" ||
+              !(await stoppedInEarlierTurn(tx, dedupeKey, turnId)))
+          ) {
+            return "undelivered";
+          }
           await retireUnsent(tx, dedupeKey);
         }
         if (mode === "review" && !reviewed) {

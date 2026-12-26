@@ -235,6 +235,10 @@ export const turnSummarySchema = z.object({
     description:
       "The answers the agent gave on its own after the turn ended (`after_turn`) that were not posted to the Slack thread, as a day had passed since each was given: the ids of their `result` events in the session's event stream. Absent when there are none, and from a server before the field.",
   }),
+  thread_posts_stopped: z.literal(true).optional().meta({
+    description:
+      "Present when a post this turn made to the Slack thread its session is attached to did not go up, as an emergency stop met it. It is not posted later by itself; the mark goes once the session posts the same text anew. Absent otherwise, for a deleted source, and from a server before the field.",
+  }),
   terminal_reason: z.string().min(1).nullable(),
   prepended_turn_id: turnIdSchema.nullable().default(null).meta({
     description:

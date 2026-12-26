@@ -161,6 +161,7 @@ import { slackSessionPurgeParticipation } from "./surface/session-purge-particip
 import { slackSessionPlaceParticipation } from "./surface/session-slack-place.ts";
 import { createPostgresChannelMemberStore as createChannelMemberStoreWith } from "./surface/slack-channel-members.ts";
 import { authorsToAsk } from "./surface/slack-post-authors.ts";
+import { withStoppedThreadPosts } from "./surface/stopped-thread-posts.ts";
 import { threadPostsParticipation } from "./surface/thread-post-words.ts";
 import {
   slackIdOfWaitAsker,
@@ -641,10 +642,14 @@ export const createPostgresSessionReader = (
       await withUnreadFiles(
         db,
         sessionId,
-        await withLateAnswers(
+        await withStoppedThreadPosts(
           db,
           sessionId,
-          await withTurnWords(db, sessionId, turns),
+          await withLateAnswers(
+            db,
+            sessionId,
+            await withTurnWords(db, sessionId, turns),
+          ),
         ),
       ),
       readBy,
@@ -689,9 +694,11 @@ export const createPostgresSessionReader = (
       // A stop refuses start_fresh whatever the session's state says.
       const held = await emergencyStopHolds(db, session.id);
       const stop = await sessionAgentStopOf(db, session.id);
+      const binding = await emergencyStopBindingOf(db, session.id);
       return {
         ...(held ? actionsWhileHeld(session) : session),
-        emergency_stop_binding_id: await emergencyStopBindingOf(db, session.id),
+        emergency_stop_binding_id: binding?.id ?? null,
+        stoppedPlace: binding?.place ?? null,
         emergency_stopped: held,
         agent_emergency_stop: stop,
         audience_count: await sessionAudienceCount(db, session.id),

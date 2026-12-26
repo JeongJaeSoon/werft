@@ -114,8 +114,8 @@ function ResumeAction({ session }: { readonly session: SessionDetail }) {
 }
 
 /**
- * The session's band and its withheld actions while its agent's emergency
- * stop holds. The agent is the read the session's head makes for its link,
+ * The session's band and its withheld actions while an emergency stop of its
+ * agent, or of its agent in a Slack channel, holds. The agent is the read the session's head makes for its link,
  * never asked for again here. One the viewer may not read (404, or none on the session) leaves the session's
  * own word on the stop: when, in a band with no way on.
  */
@@ -241,6 +241,37 @@ export function useAgentStopOnSession(id: string): {
         </Alert>
       ),
       unavailable: {},
+    };
+  }
+  const channel = session?.emergency_stop_channel;
+  if (
+    state !== "held" &&
+    channel &&
+    !ENDED_ADMISSION_STATES.includes(session.admission_state)
+  ) {
+    const inChannel = t("agent.estop.channelWhy");
+    return {
+      notice: (
+        <SessionStopBand
+          data-status="channel-emergency-stopped"
+          title={
+            channel.name === null
+              ? t("agent.estop.channelPrivate")
+              : isolatedLine(t("agent.estop.channel"), {
+                  channel: channel.name,
+                })
+          }
+          meta={t(
+            paused ? "agent.estop.channelOff" : "agent.estop.channelOffOpen",
+          )}
+        />
+      ),
+      unavailable: {
+        send: inChannel,
+        pause: inChannel,
+        restart: inChannel,
+        resume: inChannel,
+      },
     };
   }
   if (told && (agentId === undefined || agentRead.isError)) {
