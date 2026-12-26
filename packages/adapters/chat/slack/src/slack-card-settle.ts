@@ -40,6 +40,7 @@ import {
   slackSettledCard,
 } from "./slack-prompts.ts";
 import {
+  slackEndedRoutineProposalMessage,
   slackExpiredRoutineProposalMessage,
   slackRoutineDraftOf,
   slackStartedRoutineProposalMessage,
@@ -196,6 +197,9 @@ async function drawChoice(
         ...slackExpiredRoutineProposalMessage(card),
       };
     }
+    if (proposal?.agentDeleted) {
+      return { rendered: "ended", ...slackEndedRoutineProposalMessage(card) };
+    }
     if (proposal?.state === "started") {
       return {
         rendered: "started",
@@ -316,6 +320,14 @@ export async function settleSlackCards(deps: {
   slack: Required<Pick<SlackBotApi, "updateMessage">> &
     Pick<SlackBotApi, "channelPlace">;
   botToken: (workspaceId: string, slackAppId: string) => Promise<string | null>;
+  /**
+   * The token kept of a deleted agent's app, which edits its routine drafts'
+   * cards and does nothing else.
+   */
+  cardToken?: (
+    workspaceId: string,
+    slackAppId: string,
+  ) => Promise<string | null>;
   logger: SlackInboxLogger;
   /**
    * Whether a session told of other channels may speak in the card's place
@@ -364,6 +376,15 @@ export async function settleSlackCards(deps: {
     });
     pass.due = await store.markDue();
   }
+  const tokenFor = async ({
+    workspaceId,
+    appId,
+    dedupeKey,
+  }: SurfaceCardClaim) =>
+    (await deps.botToken(workspaceId, appId)) ??
+    (dedupeKey.startsWith("routine_proposal:")
+      ? ((await deps.cardToken?.(workspaceId, appId)) ?? null)
+      : null);
   const failed = async (claim: SurfaceCardClaim, error: string) => {
     const attempts = claim.attempts + 1;
     if (attempts >= timing.maxAttempts) {
@@ -442,9 +463,7 @@ export async function settleSlackCards(deps: {
           channelId: claim.channelId,
           locale: claim.body.locale,
         };
-        const botToken = await deps
-          .botToken(claim.workspaceId, claim.appId)
-          .catch(() => null);
+        const botToken = await tokenFor(claim).catch(() => null);
         if (botToken === null) {
           await failed(claim, "no_bot_token");
           continue;

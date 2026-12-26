@@ -17,7 +17,7 @@ import {
   sealSecret,
   secretOwnerRef,
 } from "@werft-ai/platform";
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, type SQL, sql } from "drizzle-orm";
 import { lockedRole } from "../access-control/index.ts";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
@@ -40,6 +40,14 @@ const bySlot = (slot: SecretSlot) =>
     eq(secretValues.purpose, slot.purpose),
   );
 
+/**
+ * The purpose a value was sealed under, which its AAD names. A bot token kept
+ * for a deleted agent's cards is renamed where no key is at hand to seal it
+ * again, so it stays sealed as the bot token it was.
+ */
+export const sealedPurpose = (purpose: string): string =>
+  purpose === "slack_card_token" ? "slack_bot_token" : purpose;
+
 function aadOf(row: {
   id: string;
   workspaceId: string;
@@ -52,7 +60,7 @@ function aadOf(row: {
     id: row.id,
     workspaceId: row.workspaceId,
     ownerRef: row.ownerRef,
-    purpose: row.purpose,
+    purpose: sealedPurpose(row.purpose),
     secretVersion: row.secretVersion,
     keyVersion: row.keyVersion,
   };
@@ -238,11 +246,13 @@ export async function openSecretStamped(
   db: Database,
   key: SecretKey,
   named: SecretSlot,
+  /** Left out: whatever the slot holds. */
+  only?: SQL,
 ): Promise<{ id: string; secretVersion: number; value: string | null } | null> {
   const [row] = await db
     .select()
     .from(secretValues)
-    .where(bySlot(canonical(named)));
+    .where(and(bySlot(canonical(named)), only));
   if (!row) return null;
   let value: string | null = null;
   try {
@@ -280,6 +290,36 @@ export async function deleteSecretInTx(
     .where(bySlot(slot))
     .returning({ last4: secretValues.last4 });
   return deleted?.last4 ?? null;
+}
+
+/** Drops every owner's value of the purpose that `which` holds for; how many. */
+export async function deleteSecretsOf(
+  db: Database,
+  purpose: SecretSlot["purpose"],
+  which: SQL | undefined,
+): Promise<number> {
+  const deleted = await db
+    .delete(secretValues)
+    .where(and(eq(secretValues.purpose, purpose), which))
+    .returning({ id: secretValues.id });
+  return deleted.length;
+}
+
+/**
+ * Moves the slot's value to another purpose of its owner, its change dated
+ * now. `sealedPurpose` must know the new purpose.
+ */
+export async function renameSecretInTx(
+  tx: Database,
+  named: SecretSlot,
+  purpose: "slack_card_token",
+): Promise<void> {
+  const slot = canonical(named);
+  await lockSlot(tx, slot);
+  await tx
+    .update(secretValues)
+    .set({ purpose, updatedAt: DB_NOW })
+    .where(bySlot(slot));
 }
 
 export function describeSecret(

@@ -3,7 +3,7 @@ import {
   isGitHubApi,
   type SessionGitHubApi,
 } from "@werft-ai/platform";
-import { and, eq, isNull, ne, sql } from "drizzle-orm";
+import { and, eq, isNull, ne, type SQL, sql } from "drizzle-orm";
 import { agentBudgetSpent } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -27,20 +27,52 @@ import { githubPolicyColumns, githubPolicyOfRow } from "./github-settings.ts";
  */
 export async function githubApiAt(
   db: Database,
-  at: { host: string; port: number },
+  at: Address,
 ): Promise<SessionGitHubApi | null> {
-  if (isGitHubApi(at)) return { network: "public", enterpriseRoot: null };
-  const base = sql<string>`${catalogRepositories.auth} ->> 'api_base'`;
-  const rows = await db
-    .selectDistinct({ base, network: catalogRepositories.network })
+  if (isGitHubApi(at)) return GITHUB_API;
+  return serverAt(
+    await servers(
+      db,
+      sql`starts_with(lower(${apiBase}), ${`https://${at.host}`})`,
+    ),
+    at,
+  );
+}
+
+/** `githubApiAt` for any number of addresses, with one read. */
+export async function githubApis(
+  db: Database,
+): Promise<(at: Address) => SessionGitHubApi | null> {
+  const rows = await servers(db);
+  return (at) => (isGitHubApi(at) ? GITHUB_API : serverAt(rows, at));
+}
+
+type Address = { host: string; port: number };
+
+const GITHUB_API: SessionGitHubApi = {
+  network: "public",
+  enterpriseRoot: null,
+};
+
+const apiBase = sql<string>`${catalogRepositories.auth} ->> 'api_base'`;
+
+/** The Enterprise Servers' APIs the repositories name. */
+const servers = (db: Database, which?: SQL) =>
+  db
+    .selectDistinct({ base: apiBase, network: catalogRepositories.network })
     .from(catalogRepositories)
     .where(
       and(
         isNull(catalogRepositories.removedAt),
         eq(catalogRepositories.authKind, "github_app_explicit"),
-        sql`starts_with(lower(${base}), ${`https://${at.host}`})`,
+        which,
       ),
     );
+
+function serverAt(
+  rows: Awaited<ReturnType<typeof servers>>,
+  at: Address,
+): SessionGitHubApi | null {
   const there = rows.flatMap(({ base, network }) => {
     const address = githubApiAddress(base);
     return address?.host === at.host && address.port === at.port
@@ -65,30 +97,6 @@ export async function sessionGitHubApi(
 ): Promise<SessionGitHubApi | null> {
   const api = await githubApiAt(db, at);
   return api !== null && (await sessionLendsGitHub(db, sessionId)) ? api : null;
-}
-
-/**
- * `sessionGitHubApi` where no session asks: for one the agent starts now. A
- * session that started with GitHub off keeps it off.
- */
-export async function agentGitHubApi(
-  db: Database,
-  agentId: string,
-  at: { host: string; port: number },
-): Promise<SessionGitHubApi | null> {
-  const api = await githubApiAt(db, at);
-  if (api === null) return null;
-  const [agent] = await db
-    .select({ id: agents.id })
-    .from(agents)
-    .where(
-      and(
-        eq(agents.id, agentId),
-        eq(agents.githubEnabled, true),
-        ne(agents.status, "archived"),
-      ),
-    );
-  return agent === undefined ? null : api;
 }
 
 /**

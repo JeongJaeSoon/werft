@@ -21661,7 +21661,6 @@
       "\"agent_caller_limits\".\"tools_deny\",",
       "\"agent_caller_limits\".\"repositories\",",
       "\"agent_caller_limits\".\"mcp_servers\",",
-      "\"agent_caller_limits\".\"credentials_deny\",",
       "\"agent_caller_limits\".\"created_by\",",
       "\"agent_caller_limits\".\"created_at\"",
       "from \"agent_usage\"",

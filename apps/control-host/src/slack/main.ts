@@ -64,6 +64,7 @@ import {
   readSettingsGeneration,
   rolloutOf,
   sendNoticesAfterCommit,
+  slackCardToken,
   takeMentionCarried,
 } from "@werft-ai/db";
 import {
@@ -184,6 +185,7 @@ import {
 import { wireInbox } from "../wiring/waits.ts";
 import { slackAccountAskStep } from "./account-asks.ts";
 import { slackAppCleanupStep } from "./app-cleanups.ts";
+import { cardTokenPurgeStep } from "./card-token-purge.ts";
 import {
   slackChannelIntroductionStep,
   slackChannelIntroductions,
@@ -1289,6 +1291,8 @@ async function slackPass(role: SlackRole): Promise<SlackInboxDrain> {
         outbox,
         slack: slackApi,
         botToken,
+        cardToken: (workspaceId, slackAppId) =>
+          slackCardToken(db, secretKey, { workspaceId, slackAppId }),
         delivery: tracedSlackDelivery(tracer, delivery),
         foot,
         bindings: createPostgresSurfaceBindingStore(db),
@@ -1481,14 +1485,10 @@ async function slackPass(role: SlackRole): Promise<SlackInboxDrain> {
           statusesFirst: nextStatusesFirst(),
         }),
     );
+    await cardTokenPurgeStep(db, logger);
     // Last: no answer waits for an app being taken out of Slack.
     await slackAppCleanupStep(
-      {
-        db,
-        secretKey,
-        ...calling,
-        logger,
-      },
+      { db, secretKey, ...calling, logger },
       { limit: settings.batchSize, deadline },
     );
     return drain;

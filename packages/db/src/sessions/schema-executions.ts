@@ -998,49 +998,6 @@ export const egressAccessReporters = pgTable("egress_access_reporters", {
     .defaultNow(),
 });
 
-// An allowed address for the whole workspace (no agent) or one of its agents;
-// a removed row is deleted, and its receipts keep what it was.
-export const workspaceEgressDestinations = pgTable(
-  "workspace_egress_destinations",
-  {
-    id: uuid().primaryKey(),
-    workspaceId: uuid("workspace_id")
-      .notNull()
-      .references(() => workspaces.id, { onDelete: "cascade" }),
-    agentId: uuid("agent_id"),
-    host: text().notNull(),
-    port: integer().notNull(),
-    network: text().$type<"public" | "private">().notNull(),
-    /** env_import: an earlier release carried it from the installation's old allow lists. */
-    source: text()
-      .$type<"console" | "env_import">()
-      .notNull()
-      .default("console"),
-    createdByUserId: uuid("created_by_user_id"),
-    createdAt: timestamp("created_at", { withTimezone: true })
-      .notNull()
-      .defaultNow(),
-  },
-  (table) => [
-    check(
-      "workspace_egress_destinations_source_check",
-      sql`${table.source} IN ('console', 'env_import')`,
-    ),
-    unique("workspace_egress_destinations_scope_host_key")
-      .on(table.workspaceId, table.agentId, table.host, table.port)
-      .nullsNotDistinct(),
-    foreignKey({
-      name: "workspace_egress_destinations_agent_fk",
-      columns: [table.workspaceId, table.agentId],
-      foreignColumns: [agents.workspaceId, agents.id],
-    }).onDelete("cascade"),
-    check(
-      "workspace_egress_destinations_value_check",
-      sql`${table.port} BETWEEN 1 AND 65535 AND ${table.network} IN ('public', 'private') AND ${table.host} <> '' AND ${table.host} = lower(${table.host}) AND ${table.host} !~ '[*/ ]'`,
-    ),
-  ],
-);
-
 /** The methods an entry may name; null names them all. */
 export const EGRESS_ENTRY_METHODS = [
   "GET",

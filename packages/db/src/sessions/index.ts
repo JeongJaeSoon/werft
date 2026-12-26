@@ -62,7 +62,6 @@ export { keepEgressDenial } from "./egress-denials.ts";
 export {
   createPostgresEgressForwardRead,
   gateOpens,
-  publicWebReadFor,
 } from "./egress-forward.ts";
 export { egressTurnStopped, lastHandedTurn } from "./egress-turn.ts";
 export {
