@@ -25,6 +25,7 @@ import {
   hiddenSessions,
   memberTeamMembers,
   memberTeams,
+  sessionEndings,
   threadPersonalSessions,
   turns,
 } from "@werft-ai/db";
@@ -492,4 +493,27 @@ export async function endLastTurn(
       sourceSequence: at + 1,
     })),
   );
+  return last.id;
+}
+
+/** Its worker went midway, in a call of `tool` that nobody could confirm. */
+export async function cutOffIn(
+  db: Database,
+  sessionId: SessionId,
+  tool: string,
+): Promise<void> {
+  const turnId = await endLastTurn(db, sessionId, "failed", {
+    reason: "worker_gone",
+  });
+  const now = new Date();
+  await db.insert(sessionEndings).values({
+    receiptId: randomUUID(),
+    sessionId,
+    turnId,
+    openPushIds: [],
+    work: [{ kind: "tool", server: "tracker", tool, outcome: "unknown" }],
+    goneAt: now,
+    savedAt: now,
+    continuedAt: now,
+  });
 }

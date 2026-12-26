@@ -185,6 +185,20 @@ export type ShownHandoff = GivenHandoff & {
   wordWithheld?: true;
 };
 
+/**
+ * Whether what is shown of these has more of another agent's work than that
+ * there is some and how it stands: its words, of the one asked for by `id`, or
+ * the names of what it left unconfirmed.
+ */
+export const showsOthersWork = (
+  given: readonly GivenHandoff[],
+  id: HandoffId | undefined,
+) =>
+  given.some(
+    ({ word, cutOff }) =>
+      (id !== undefined && word !== null) || (cutOff ?? []).length > 0,
+  );
+
 const WITHHELD =
   "it was made from another channel's messages, which are not told on here";
 
@@ -193,7 +207,7 @@ function givenWords(one: ShownHandoff): string {
   const { state } = one;
   const is =
     state === "ended"
-      ? handoffEndWords(one, one.withheld !== true)
+      ? handoffEndWords(one, !one.withheld && !one.wordWithheld)
       : STATE_WORDS[state];
   const title = one.withheld
     ? `its title is left out: ${WITHHELD}`

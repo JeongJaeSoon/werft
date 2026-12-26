@@ -5,6 +5,7 @@ export {
   type GivingToolName,
   givingTools,
   type ShownHandoff,
+  showsOthersWork,
 } from "./giving-tools.ts";
 export type { HandoffLine } from "./handoff-line.ts";
 export { type HandingTurn, toldCovers } from "./handoff-rules.ts";

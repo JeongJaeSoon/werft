@@ -11,6 +11,7 @@ import {
   givingTools,
   type HandingTurn,
   type ShownHandoff,
+  showsOthersWork,
   toldCovers,
 } from "../handoffs/index.ts";
 import type {
@@ -129,11 +130,8 @@ export function createConversationHandoffTools(deps: {
           id,
         );
         const { open, told } = await toldOf(turn.turnId);
-        // A list has no words of the other agents, so nobody is asked for it.
         const wordWithheld =
-          id !== undefined &&
-          given.some(({ word }) => word !== null) &&
-          (await readersOf(turn)) !== "company";
+          showsOthersWork(given, id) && (await readersOf(turn)) !== "company";
         // This turn keeps no read of a channel an earlier one read there.
         const shown = given.map(
           (one): ShownHandoff => ({

@@ -2,6 +2,7 @@
 // line and what came back go, and who may read them there.
 import { afterEach, describe, expect, test } from "bun:test";
 import {
+  type HandoffId,
   type SessionId,
   SLACK_CHANNEL_THREAD_TS,
   SLACK_HANDOFF_MESSAGES,
@@ -21,7 +22,7 @@ import {
   ORIGIN,
   type Posted,
 } from "../testing/code-channel-handoffs.ts";
-import { hidingBy, receiverSessionOf } from "../testing/handoffs.ts";
+import { cutOffIn, hidingBy, receiverSessionOf } from "../testing/handoffs.ts";
 
 const REQUEST = "Add up the third quarter's sales.";
 const RESULT = "It came to 412.";
@@ -511,6 +512,44 @@ describe("[보안] what comes back to a thread's session goes by who reads its c
     const text = await c.reads(sessionId, id);
     expect(text).toContain("another organization may read the channel");
     expect(text).not.toContain(RESULT);
+  });
+
+  describe("work that was cut off midway", () => {
+    const TOOL = "create_issue";
+    async function cutOff(id: HandoffId) {
+      await cutOffIn(c.w.db, await receiverSessionOf(c.w.db, id), TOOL);
+      await c.apiPass();
+    }
+
+    test("the company alone: the session is told, and by what tool", async () => {
+      const { sessionId, id } = await handed();
+      await cutOff(id);
+      const last = (await giverTurns(sessionId)).at(-1);
+      expect(last?.message).toContain("cut off midway");
+      expect(last?.message).toContain(TOOL);
+      expect(await c.reads(sessionId)).toContain(TOOL);
+    });
+
+    test.each([
+      ["shared or invited", true, true],
+      ["not known", false, false],
+    ])(
+      "%s: the session is not told, and reads of it without the tool",
+      async (_name, shared, heard) => {
+        const { sessionId, id } = await handed();
+        await bound(shared, heard);
+        await cutOff(id);
+        expect(await giverTurns(sessionId)).toHaveLength(1);
+        await c.writes(sessionId, ORIGIN);
+        for (const text of [
+          await c.reads(sessionId),
+          await c.reads(sessionId, id),
+        ]) {
+          expect(text).toContain("cut off midway");
+          expect(text).not.toContain(TOOL);
+        }
+      },
+    );
   });
 });
 

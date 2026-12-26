@@ -22,6 +22,7 @@ import {
   noTurn,
   refused,
   said,
+  showsOthersWork,
   writingOf,
 } from "./giving-tools.ts";
 import { type AskedCall, handoffConfirmation } from "./handoff-confirmation.ts";
@@ -71,10 +72,7 @@ export function handoffPart(deps: {
     },
     async givenBy({ sessionId }, id) {
       const given = await store.givenBy({ sessionId }, id);
-      // A list has no words of the other agents, so nobody is asked for it.
-      if (id === undefined || given.every(({ word }) => word === null)) {
-        return given;
-      }
+      if (!showsOthersWork(given, id)) return given;
       await deps.place.observe({ sessionId }, { asked: [], staleOnly: false });
       return (await store.readersOf(sessionId as SessionId)) === "company"
         ? given
