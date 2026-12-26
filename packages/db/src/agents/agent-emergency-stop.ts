@@ -17,6 +17,7 @@ import { rowsOf } from "../statement-rows.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 import {
   cancelAgentPosts,
+  endAgentStopPosts,
   stopAgentSessions,
   stopAgentTurns,
 } from "../surface/index.ts";
@@ -159,7 +160,8 @@ async function stop(
 
 /**
  * Ends the stop: the agent is `active` again. What the stop paused stays
- * paused, its waits held, and what it cancelled stays cancelled.
+ * paused, its waits held, and what it cancelled stays cancelled. No post
+ * written while it held goes out late.
  */
 async function reenable(
   db: Database,
@@ -188,6 +190,7 @@ async function reenable(
         emergency_stopped_at = NULL, emergency_stopped_by = NULL,
         emergency_stop_reason = NULL, updated_at = clock_timestamp()
       WHERE id = ${agentId}::uuid`);
+    await endAgentStopPosts(tx, agentId);
     const receiptId = await writeSucceededReceipt(tx, input.principal, {
       operation: "reenable_agent",
       resource: { kind: "agent", id: agentId },

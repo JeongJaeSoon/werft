@@ -36,6 +36,7 @@ import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { holdWaitsGivenUp, holdWaitsOfStop } from "../waits/index.ts";
 import { lockChannelKind } from "./channel-scope.ts";
+import { endsUnder, type StopReach } from "./emergency-stop-hold.ts";
 import { giveUpAnswers } from "./m1-judgments.ts";
 import { slackSessionThreadNotices } from "./model-cut-notices.ts";
 import { noticeLocale } from "./notice-locale.ts";
@@ -262,9 +263,10 @@ const giveUpTurns = async (
 ) => holdWaitsGivenUp(tx, await giveUpDecisions(tx, ...rest));
 
 /**
- * The agent's part in stopping a session of its own: nothing is marked told,
- * so each turn it cut is answered in its threads as any turn a stop of one
- * session ends, on the same way and in the same words.
+ * The agent's part in stopping a session of its own: nothing is marked told
+ * here. Each turn a deletion or a hiding cut is answered in its threads as any
+ * turn a stop of one session ends; an emergency stop marks its own at its end
+ * (`markEndedTurnsTold`).
  */
 export const agentSessionStopParts: SessionStopParticipation = {
   turnsCut: async () => {},
@@ -389,7 +391,12 @@ export async function cancelAgentPosts(
   await giveUpAnswers(tx, sql`j.agent_id = ${agentId}::uuid`);
   await giveUpTurns(tx, sql`t.agent_id = ${agentId}::uuid`, "agent");
   await withdrawStoppedLookArounds(tx, sql`p.agent_id = ${agentId}::uuid`);
-  return cancelPostsOf(tx, sql`agent_id = ${agentId}::uuid`);
+  return cancelStoppedPosts(
+    tx,
+    { column: "agent_id", id: agentId },
+    "agent_or_workspace",
+    "begins",
+  );
 }
 
 /** The same for every post of the workspace, whatever its agent. */
@@ -408,20 +415,94 @@ export async function cancelWorkspacePosts(
     tx,
     sql`p.workspace_id = ${workspaceId}::uuid`,
   );
-  return cancelPostsOf(tx, sql`workspace_id = ${workspaceId}::uuid`);
+  return cancelStoppedPosts(
+    tx,
+    { column: "workspace_id", id: workspaceId },
+    "agent_or_workspace",
+    "begins",
+  );
+}
+
+/**
+ * What the re-enable of an agent makes of the posts its stop held back: none
+ * goes out late, and a line that says the agent is stopped ends with the stop.
+ * Its messages in Slack still take the edit that waits. Run with the agent's
+ * row held as the stop held it.
+ */
+export async function endAgentStopPosts(
+  tx: Database,
+  agentId: string,
+): Promise<void> {
+  await cancelStoppedPosts(
+    tx,
+    { column: "agent_id", id: agentId },
+    "agent_or_workspace",
+    "over",
+  );
+}
+
+/** The same for the workspace, whatever the agent. */
+export async function endWorkspaceStopPosts(
+  tx: Database,
+  workspaceId: string,
+): Promise<void> {
+  await cancelStoppedPosts(
+    tx,
+    { column: "workspace_id", id: workspaceId },
+    "agent_or_workspace",
+    "over",
+  );
+}
+
+/** Whose posts: the outbox's and a link's column name them alike. */
+type PostsOf =
+  | { column: "agent_id" | "workspace_id"; id: string }
+  | Pick<ChannelWorkPlace, "agentId" | "installationIds" | "channelId">;
+
+const postsOf = (of: PostsOf, row: "slack_outbox" | "l") => {
+  const at = sql.raw(row);
+  return "column" in of
+    ? sql`${at}.${sql.raw(of.column)} = ${of.id}::uuid`
+    : sql`(${at}.agent_id = ${of.agentId}::uuid
+        AND ${at}.installation_id IN (${installsOf(of.installationIds)})
+        AND ${at}.channel_id = ${of.channelId})`;
+};
+
+/**
+ * Cancels every post `of` names that a stop of that reach ends (`endsUnder`),
+ * and marks each such send under way. An answer or a failure no pass has
+ * written yet is told already, so it is not written once the stop is over.
+ */
+async function cancelStoppedPosts(
+  tx: Database,
+  of: PostsOf,
+  reach: StopReach,
+  stop: "begins" | "over",
+): Promise<number> {
+  const row = sql.raw("slack_outbox");
+  const ends = endsUnder(reach, row);
+  const cancelled = await cancelPostsOf(
+    tx,
+    sql`${postsOf(of, "slack_outbox")} AND ${
+      stop === "begins"
+        ? ends
+        : sql`(${ends} OR ${row}.body ->> 'under_stop' = 'only')`
+    }`,
+    EMERGENCY_STOPPED,
+  );
+  await markEndedTurnsTold(tx, postsOf(of, "l"));
+  return cancelled;
 }
 
 /**
  * Cancels every post of `covered` not sent yet, and marks each send under
- * way, for `why`. A line that says a stop stopped something is neither for
- * another stop: an earlier stop's still goes out when another follows it. In
- * one statement: a row that goes from one to the other meanwhile is found as
- * either.
+ * way, for `why`. In one statement: a row that goes from one to the other
+ * meanwhile is found as either.
  */
 export async function cancelPostsOf(
   tx: Database,
   covered: SQL,
-  why: string = EMERGENCY_STOPPED,
+  why: string,
 ): Promise<number> {
   const cancelled = rowsOf<{ input_id: string | null; status: string }>(
     await tx.execute(sql`
@@ -432,7 +513,6 @@ export async function cancelPostsOf(
         lease_expires_at =
           CASE status WHEN 'pending' THEN NULL ELSE lease_expires_at END
       WHERE ${covered} AND status IN ('pending', 'sending')
-        ${why === EMERGENCY_STOPPED ? sql`AND kind <> 'emergency_stop_notice'` : sql``}
       RETURNING input_id::text AS input_id, status`),
   ).filter((row) => row.status === "failed");
   // A mirror cancelled here never reached Slack: what it held closes too,
@@ -489,11 +569,39 @@ export const slackSessionStopParticipation: SessionStopParticipation = {
 };
 
 /**
+ * Every turn that ended with no row in the outbox yet, in a thread `links`
+ * names (over the link `l`), is told already: its answer or its failure is
+ * never posted there. The keys are those its row would take.
+ */
+async function markEndedTurnsTold(tx: Database, links: SQL): Promise<void> {
+  const turn = cutTurnsOf("l.session_id");
+  await tx.execute(sql`
+    INSERT INTO slack_outbox (id, workspace_id, agent_id, slack_app_id,
+      installation_id, kind, channel_id, thread_ts, session_id,
+      session_link_id, body, dedupe_key, status, error_code, sources_turn)
+    SELECT gen_random_uuid(), l.workspace_id, l.agent_id, a.id,
+      l.installation_id,
+      CASE WHEN ${turn.completed} THEN 'reply' ELSE 'failure_notice' END,
+      l.channel_id, l.thread_id, l.session_id, l.id, '{"text":""}'::jsonb,
+      CASE WHEN ${turn.completed} THEN 'reply' ELSE 'failure' END
+        || ':' || l.id || ':' || ${turn.sequence},
+      'failed', ${EMERGENCY_STOPPED}, ${turn.sequence}
+    FROM session_links l
+    ${turn.join}
+    JOIN slack_installations i ON i.id = l.installation_id
+    JOIN slack_apps a ON a.app_id = i.app_id
+    WHERE ${links} AND l.revoked_at IS NULL AND l.closed_at IS NULL
+      AND ${turn.sequence} > l.answered_through AND ${turn.ended}
+      AND ${turn.createdAt} >= l.created_at
+    ON CONFLICT (dedupe_key) DO NOTHING`);
+}
+
+/**
  * Every post to the channel from the agent's installs that has not gone yet,
- * a progress message's next edit and a held row included, is cancelled; the
- * stop's own line is not. A send already under way is Slack's by now, and a
- * retry of it while the stop holds ends failed (settle). Run again as the
- * channel is turned on, so nothing held back by the stop goes out late.
+ * a held row included, is cancelled; the stop's own line is not, nor the next
+ * edit of a message Slack holds. A send already under way is Slack's by now,
+ * and a retry of it while the stop holds ends failed (settle). Run again as
+ * the channel is turned on, so nothing held back by the stop goes out late.
  */
 export async function cancelChannelPosts(
   tx: Database,
@@ -505,12 +613,7 @@ export async function cancelChannelPosts(
   // The agent's through any of its installs in the channel's Slack team
   // (one whose binding is gone too, as a refused channel's notice is), and
   // never another agent's an install went on to.
-  return cancelPostsOf(
-    tx,
-    sql`agent_id = ${place.agentId}::uuid
-        AND installation_id IN (${installsOf(place.installationIds)})
-        AND channel_id = ${place.channelId}`,
-  );
+  return cancelStoppedPosts(tx, place, "channel", "begins");
 }
 
 /**

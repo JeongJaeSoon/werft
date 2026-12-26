@@ -7,11 +7,18 @@ import {
   type SlackNoticeMessage,
   type UserLocale,
 } from "@werft-ai/contracts";
+import {
+  SURFACE_OUTBOX_KIND_TABLE,
+  SURFACE_OUTBOX_KIND_VALUES,
+  SURFACE_OUTBOX_UNDER_STOP,
+  type SurfaceOutboxKind,
+} from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import { workspaceStoppedOf } from "../access-control/index.ts";
 import type { StoppedScope } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import { fromSessions, sessionHiddenByAdmin } from "../sessions/index.ts";
+import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
 
 // Binding `b` (its install `bi`) is one an emergency stop of outbox row
@@ -25,6 +32,66 @@ export const stopCovers = (row: SQL) => sql`(
   AND coalesce(bi.team_id, bi.id::text) = (
     SELECT coalesce(ri.team_id, ri.id::text) FROM slack_installations ri
     WHERE ri.id = ${row}.installation_id))`;
+
+/** Which stops: one of the row's channel, or one of its agent or workspace. */
+export type StopReach = "channel" | "agent_or_workspace";
+
+const kindsWhere = (test: (kind: SurfaceOutboxKind) => boolean) =>
+  sqlLiterals(SURFACE_OUTBOX_KIND_VALUES.filter(test));
+
+const STANDS = kindsWhere(
+  (kind) => SURFACE_OUTBOX_UNDER_STOP[kind] === "edits",
+);
+const GOES = kindsWhere((kind) => SURFACE_OUTBOX_UNDER_STOP[kind] === "goes");
+const WERFT_LINES = kindsWhere(
+  (kind) => SURFACE_OUTBOX_KIND_TABLE[kind].look === "notice",
+);
+
+// Row `row` updates a message Slack holds, or is being given: its own updates
+// share its key, and an edit of a single line has that line's own.
+const editsStanding = (row: SQL) => sql`(EXISTS (
+    SELECT 1 FROM slack_outbox up
+    WHERE up.installation_id = ${row}.installation_id
+      AND up.progress_key = ${row}.progress_key AND up.id <> ${row}.id
+      AND (up.status = 'sending' OR (up.status = 'sent' AND up.slack_ts IS NOT NULL))
+  ) OR EXISTS (
+    SELECT 1 FROM slack_outbox up
+    WHERE up.dedupe_key = ${row}.progress_key
+      AND (up.status = 'sending' OR (up.status = 'sent' AND up.slack_ts IS NOT NULL))))`;
+
+// The mark counts on a line of Werft's own alone (surfaceOutboxLook).
+const letThrough = (row: SQL) => sql`(
+  ${row}.body ->> 'under_stop' IS NOT NULL
+  AND (${row}.kind IN (${WERFT_LINES}) OR ${row}.body ->> 'look' IS NOT DISTINCT FROM 'notice'))`;
+
+/**
+ * Whether outbox row `row` ends under a stop that reaches it so, whether or
+ * not one holds now: the one reading of SURFACE_OUTBOX_UNDER_STOP every
+ * statement of a stop, a send and a turn-on shares.
+ */
+export const endsUnder = (reach: StopReach, row: SQL) => sql`(
+  ${row}.kind NOT IN (${GOES})
+  AND NOT (${row}.kind IN (${STANDS}) AND ${editsStanding(row)})
+  ${reach === "channel" ? sql`` : sql`AND NOT ${letThrough(row)}`})`;
+
+const channelStopOver = (row: SQL) => sql`EXISTS (
+  SELECT 1 FROM surface_bindings b
+  JOIN slack_installations bi ON bi.id = b.installation_id
+  WHERE ${stopCovers(row)} AND b.emergency_stopped_at IS NOT NULL)`;
+
+const agentOrWorkspaceStopOver = (row: SQL) => sql`(
+  ${workspaceStoppedOf(sql`${row}.workspace_id`)} OR EXISTS (
+    SELECT 1 FROM agents sa
+    WHERE sa.id = ${row}.agent_id AND sa.emergency_stopped_at IS NOT NULL))`;
+
+/** Whether any emergency stop holds over `row`'s channel, agent or workspace. */
+export const stopOver = (row: SQL) =>
+  sql`(${channelStopOver(row)} OR ${agentOrWorkspaceStopOver(row)})`;
+
+/** Whether a stop that holds now ends outbox row `row`. */
+export const endedByStop = (row: SQL) => sql`(
+  (${channelStopOver(row)} AND ${endsUnder("channel", row)})
+  OR (${agentOrWorkspaceStopOver(row)} AND ${endsUnder("agent_or_workspace", row)}))`;
 
 // Outbox row `row` is what a conversation turn no longer says: its answer, or
 // a line about it, of a since deleted agent (the delete leaves the install as
@@ -99,14 +166,16 @@ const ofChannelStop = (row: string) =>
   sql`${sql.raw(row)}.dedupe_key LIKE 'emergency-stop:%'`;
 
 /**
- * What the emergency stops make of outbox row `id` as its send begins. Any
- * other post ends under a stop of its channel, whose bindings are held in id
- * order as the stop takes them, so one under way is waited for. A line that
- * says a stop stopped something goes as it was written while any stop still
- * covers it. Once all of them have ended, a channel's own line is not sent,
- * and a cancelled request's thread is told it can ask again: `text`.
+ * What the emergency stops make of the line outbox row `id` is, one that says
+ * a stop stopped something, as its send begins: it goes as it was written
+ * while any stop still covers it. Once all of them have ended, a channel's own
+ * line is not sent, and a cancelled request's thread is told it can ask again:
+ * `text`. For any other row, before it is locked, the bindings of its channel
+ * are held in id order as a stop of the channel takes them, so one under way
+ * is waited for; what a stop makes of the row is read with it locked
+ * (`stopAtSend`).
  */
-export async function emergencyStopAtSend(
+export async function stopLineAtSend(
   tx: Database,
   id: string,
 ): Promise<{ ends: boolean; text?: string }> {
@@ -117,14 +186,7 @@ export async function emergencyStopAtSend(
   }>(
     await tx.execute(sql`
       SELECT ${ofChannelStop("o")} AS of_channel, o.body ->> 'locale' AS locale,
-        ${workspaceStoppedOf(sql`o.workspace_id`)} OR EXISTS (
-          SELECT 1 FROM agents a
-          WHERE a.id = o.agent_id AND a.emergency_stopped_at IS NOT NULL
-        ) OR EXISTS (
-          SELECT 1 FROM surface_bindings b
-          JOIN slack_installations bi ON bi.id = b.installation_id
-          WHERE ${stopCovers(sql.raw("o"))} AND b.emergency_stopped_at IS NOT NULL
-        ) AS held
+        ${stopOver(sql.raw("o"))} AS held
       FROM slack_outbox o
       WHERE o.id = ${id}::uuid AND o.kind = 'emergency_stop_notice'`),
   );
@@ -135,17 +197,37 @@ export async function emergencyStopAtSend(
       SLACK_NOTICE_MESSAGES[notice.locale ?? DEFAULT_USER_LOCALE];
     return { ends: false, text: messages.taskStopOver };
   }
-  const bindings = rowsOf<{ stopped: boolean }>(
+  await tx.execute(sql`
+    SELECT 1
+    FROM slack_outbox o
+    CROSS JOIN surface_bindings b
+    JOIN slack_installations bi ON bi.id = b.installation_id
+    WHERE o.id = ${id}::uuid AND ${stopCovers(sql.raw("o"))}
+    ORDER BY b.id
+    FOR SHARE OF b`);
+  return { ends: false };
+}
+
+/**
+ * The stops over outbox row `id`, which the caller holds locked: whether one
+ * holds, and whether it ends the row. Read by a statement of its own after the
+ * lock and with neither the agent's row nor the workspace's held: every stop
+ * writes those before it takes its rows here, so a stop that got to this row
+ * first has committed and is read, and one that has not waits for this send
+ * and marks it. A send so never waits on an agent's row, which a stop takes
+ * after sessions and a turn's start holds.
+ */
+export async function stopAtSend(
+  tx: Database,
+  id: string,
+): Promise<{ held: boolean; ends: boolean }> {
+  const [row] = rowsOf<{ held: boolean; ends: boolean }>(
     await tx.execute(sql`
-      SELECT b.emergency_stopped_at IS NOT NULL AS stopped
-      FROM slack_outbox o
-      CROSS JOIN surface_bindings b
-      JOIN slack_installations bi ON bi.id = b.installation_id
-      WHERE o.id = ${id}::uuid AND ${stopCovers(sql.raw("o"))}
-      ORDER BY b.id
-      FOR SHARE OF b`),
+      SELECT ${stopOver(sql.raw("o"))} AS held,
+        ${endedByStop(sql.raw("o"))} AS ends
+      FROM slack_outbox o WHERE o.id = ${id}::uuid`),
   );
-  return { ends: bindings.some((binding) => binding.stopped) };
+  return row ?? { held: false, ends: false };
 }
 
 // The session's Slack channels (one of its threads', or its parent

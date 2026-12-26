@@ -1,0 +1,105 @@
+// Test fixture only: an agent with a session in a Slack thread, and the three
+// emergency stops that reach it.
+import { randomUUID } from "node:crypto";
+import {
+  SURFACE_OUTBOX_UNDER_STOP,
+  type SurfaceOutboxKind,
+} from "@werft-ai/platform";
+import { eq } from "drizzle-orm";
+import { createPostgresAgentEmergencyStopStore } from "../agents/agent-emergency-stop.ts";
+import { createPostgresWorkspaceEmergencyStopStore } from "../agents/workspace-emergency-stop.ts";
+import type { Database } from "../queries.ts";
+import { sessionLinks, sessions, slackApps, slackOutbox } from "../schema.ts";
+import { createPostgresSurfaceBindingStore } from "../surface/surface-bindings.ts";
+import { idOf, person } from "./people.ts";
+import { fixtureSessionThread } from "./session-thread.ts";
+import { newPartitionedSession } from "./sessions.ts";
+
+export const STOP_REACHES = ["channel", "agent", "workspace"] as const;
+export type StopReachName = (typeof STOP_REACHES)[number];
+
+export async function stoppableThread(db: Database) {
+  const { sessionId } = await newPartitionedSession(db, "stop-posts");
+  const { linkId, workspaceId } = await fixtureSessionThread(db, sessionId);
+  await db
+    .update(sessions)
+    .set({ workspaceId })
+    .where(eq(sessions.id, sessionId));
+  const [at] = await db
+    .select({
+      workspaceId: sessionLinks.workspaceId,
+      agentId: sessionLinks.agentId,
+      installationId: sessionLinks.installationId,
+      channelId: sessionLinks.channelId,
+      slackAppId: slackApps.id,
+      bindingId: sessionLinks.surfaceBindingId,
+    })
+    .from(sessionLinks)
+    .innerJoin(slackApps, eq(slackApps.agentId, sessionLinks.agentId))
+    .where(eq(sessionLinks.id, linkId));
+  if (!at) throw new Error("no thread");
+  const { bindingId, ...place } = at;
+  const admin = await person(db, workspaceId, "admin");
+  const by = { principal: admin, workspaceId, reason: "a drill" };
+  const ofChannel = { ...by, agentId: at.agentId, bindingId };
+  const ofAgent = { ...by, agentId: at.agentId };
+  const ofWorkspace = { ...by, actorUserId: idOf(admin) };
+  const channels = createPostgresSurfaceBindingStore(db);
+  const agentStops = createPostgresAgentEmergencyStopStore(db);
+  const workspaceStops = createPostgresWorkspaceEmergencyStopStore(db);
+  const stops = {
+    channel: () => channels.emergencyStop(ofChannel),
+    agent: () => agentStops.stop(ofAgent),
+    workspace: () => workspaceStops.stop(ofWorkspace),
+  };
+  const ends = {
+    channel: () => channels.endEmergencyStop(ofChannel),
+    agent: () => agentStops.reenable(ofAgent),
+    workspace: () => workspaceStops.reenable(ofWorkspace),
+  };
+  return {
+    ...place,
+    bindingId,
+    sessionId,
+    linkId,
+    async stop(reach: StopReachName) {
+      const { outcome } = await stops[reach]();
+      if (outcome !== "stopped") throw new Error(outcome);
+    },
+    async turnOn(reach: StopReachName) {
+      const { outcome } = await ends[reach]();
+      if (outcome !== "ended" && outcome !== "reenabled") {
+        throw new Error(outcome);
+      }
+    },
+    /** A post of the agent there, `claimed` as one about to be sent. */
+    async post(
+      kind: SurfaceOutboxKind,
+      {
+        claimed,
+        ...set
+      }: Partial<typeof slackOutbox.$inferInsert> & { claimed?: true } = {},
+    ): Promise<{ id: string; claimToken: string }> {
+      const [id, claimToken] = [randomUUID(), randomUUID()];
+      await db.insert(slackOutbox).values({
+        id,
+        ...place,
+        kind,
+        threadTs: `${800 + Math.random()}`,
+        body: { text: kind },
+        slackUserId: kind === "notice" ? "U0ASKER" : null,
+        dedupeKey: `test:${id}`,
+        ...(SURFACE_OUTBOX_UNDER_STOP[kind] === "edits"
+          ? { progressKey: `test:${id}` }
+          : {}),
+        ...(claimed
+          ? { claimToken, leaseExpiresAt: new Date(Date.now() + 60_000) }
+          : {}),
+        ...set,
+      });
+      return { id, claimToken };
+    },
+  };
+}
+
+export type StoppableThread = Awaited<ReturnType<typeof stoppableThread>>;
