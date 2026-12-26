@@ -6,6 +6,7 @@ export {
   additionalRepositoryAllowed,
   ownRepositoryRevoked,
 } from "./additional-repositories.ts";
+export { agentMark, quotedAgent } from "./agent-marks.ts";
 export { seesBudgetAmounts, withoutBudgetAmounts } from "./budget-amounts.ts";
 export { type NeutralizeEvent, neutralFieldsOf } from "./event-codecs.ts";
 export { withFleet } from "./fleet.ts";

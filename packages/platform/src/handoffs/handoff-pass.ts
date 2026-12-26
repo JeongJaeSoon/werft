@@ -13,8 +13,7 @@ import {
 import { type Caller, SessionServiceError } from "../access-control/index.ts";
 import { dataBlock } from "../data-block.ts";
 import { type Polling, startPolling } from "../polling.ts";
-import type { SessionService } from "../sessions/index.ts";
-import { agentMark } from "./agent-marks.ts";
+import { agentMark, type SessionService } from "../sessions/index.ts";
 import {
   ANSWER_HANDOFF_TOOL,
   ASK_GIVER_TOOL,

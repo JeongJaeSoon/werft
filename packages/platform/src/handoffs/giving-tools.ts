@@ -20,8 +20,8 @@ import {
   type WerftMcpToolResult,
   werftTool,
 } from "../extensions/index.ts";
+import { quotedAgent } from "../sessions/index.ts";
 import { maskSecrets } from "../text-checks.ts";
-import { quotedAgent } from "./agent-marks.ts";
 import { askerCaller, HANDOFF_END_WORDS } from "./handoff-pass.ts";
 import { handOffRefusal } from "./handoff-rules.ts";
 import {

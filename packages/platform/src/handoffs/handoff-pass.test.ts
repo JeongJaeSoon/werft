@@ -16,7 +16,7 @@ import {
   quotedAgent,
   UNTOLD_AGENT,
   withAgentsTold,
-} from "./agent-marks.ts";
+} from "../sessions/agent-marks.ts";
 import {
   askerCaller,
   handoffAnswerInput,
