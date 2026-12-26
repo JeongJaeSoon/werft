@@ -55,11 +55,10 @@ const agents: AgentAuthority = {
       ? AGENT
       : null;
   },
-  async isAdmin(workspaceId, agentId, userId) {
-    return (
-      workspaceId === WORKSPACE && agentId === AGENT && userId === AGENT_ADMIN
-    );
-  },
+  relationTo: async (workspaceId, agentId, userId) =>
+    workspaceId === WORKSPACE && agentId === AGENT && userId === AGENT_ADMIN
+      ? "manager"
+      : null,
 };
 
 function serviceWith(

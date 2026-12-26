@@ -13,7 +13,7 @@ import type {
   WebSearchSettingStore,
   WorkspaceNameStore,
 } from "@werft-ai/platform";
-import { guestUse, PRIMARY_OWNER_ACTIONS, roleHolds } from "@werft-ai/platform";
+import { guestUse, needsOf, roleHolds } from "@werft-ai/platform";
 import { eq, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { workspaces } from "../schema.ts";
@@ -32,7 +32,7 @@ export async function lockManager(
 ): Promise<boolean> {
   const role = await lockedRole(tx, workspaceId, actorUserId);
   const primaryOwner =
-    PRIMARY_OWNER_ACTIONS.has(action) &&
+    needsOf(action)?.workspace === "primary_owner" &&
     (await lockPrimaryOwner(tx, workspaceId, actorUserId));
   return roleHolds(role, action, primaryOwner);
 }

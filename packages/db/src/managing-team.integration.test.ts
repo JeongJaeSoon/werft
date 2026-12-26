@@ -401,8 +401,8 @@ integration("the managing team on PostgreSQL", () => {
     };
   }
 
-  const isAdmin = (workspaceId: string, agentId: string, who: Caller) =>
-    authority().isAdmin(workspaceId, agentId, idOf(who));
+  const relationTo = (workspaceId: string, agentId: string, who: Caller) =>
+    authority().relationTo(workspaceId, agentId, idOf(who));
 
   // A new team with one plain member, so an agent may be managed by it.
   async function keptTeam(owner: Caller) {
@@ -453,9 +453,9 @@ integration("the managing team on PostgreSQL", () => {
     } = await cast({ published: true });
     expect(created.agent.managing_team_id).toBe(teamId);
 
-    expect(await isAdmin(workspaceId, agentId, lead)).toBe(true);
-    expect(await isAdmin(workspaceId, agentId, member)).toBe(true);
-    expect(await isAdmin(workspaceId, agentId, outsider)).toBe(false);
+    expect(await relationTo(workspaceId, agentId, lead)).toBe("manager");
+    expect(await relationTo(workspaceId, agentId, member)).toBe("manager");
+    expect(await relationTo(workspaceId, agentId, outsider)).toBeNull();
     expect(await inside(workspaceId, agentId, owner)).toBe(true);
     expect(await inside(workspaceId, agentId, lead)).toBe(true);
     expect(await inside(workspaceId, agentId, member)).toBe(true);
@@ -487,7 +487,7 @@ integration("the managing team on PostgreSQL", () => {
     expect(await setRole(owner, teamId, lead, "member")).toMatchObject({
       outcome: "unchanged",
     });
-    expect(await isAdmin(workspaceId, agentId, lead)).toBe(true);
+    expect(await relationTo(workspaceId, agentId, lead)).toBe("manager");
     expect(await inside(workspaceId, agentId, lead)).toBe(true);
     expect(await setRole(owner, teamId, lead, "lead")).toMatchObject({
       outcome: "changed",
@@ -498,7 +498,7 @@ integration("the managing team on PostgreSQL", () => {
       teamId,
       userId: idOf(lead),
     });
-    expect(await isAdmin(workspaceId, agentId, lead)).toBe(false);
+    expect(await relationTo(workspaceId, agentId, lead)).toBeNull();
     expect(await inside(workspaceId, agentId, lead)).toBe(false);
     // The last active member stays: the agent would have no admin.
     expect(
@@ -509,7 +509,7 @@ integration("the managing team on PostgreSQL", () => {
         userId: idOf(member),
       }),
     ).toEqual({ outcome: "managing_team_emptied", agentIds: [agentId] });
-    expect(await isAdmin(workspaceId, agentId, member)).toBe(true);
+    expect(await relationTo(workspaceId, agentId, member)).toBe("manager");
     // Only a team manager sets roles, and only of a member.
     expect(await setRole(member, teamId, member, "lead")).toEqual({
       outcome: "actor_inactive",
@@ -846,7 +846,7 @@ integration("the managing team on PostgreSQL", () => {
       agent: { managing_team_id: outsiderTeam },
     });
     // The old lead lost the agent with the move.
-    expect(await isAdmin(workspaceId, agentId, lead)).toBe(false);
+    expect(await relationTo(workspaceId, agentId, lead)).toBeNull();
     expect(await inside(workspaceId, agentId, outsider)).toBe(true);
     expect(
       (

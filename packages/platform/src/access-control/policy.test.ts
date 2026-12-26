@@ -26,10 +26,10 @@ import {
   deciderKeyOf,
   type IdentityReader,
   type IdentityReading,
-  MANAGEMENT_ROLES,
   mustRecord,
   noAgentAuthority,
   RECORDED_ALLOW_ACTIONS,
+  RELATION_ACTIONS,
   receiptActorOf,
 } from "./policy.ts";
 import type { DecisionLog } from "./ports/decision-log.ts";
@@ -356,7 +356,7 @@ describe("authorize", () => {
       outcome: "allow",
       reason_code: "ok",
       effective_scopes: without("sessions:recover"),
-      policy_version: "m17",
+      policy_version: "m18",
     });
   });
 
@@ -782,7 +782,10 @@ describe("naming a release", () => {
 
   test("a start on a channel binding takes only a release of that agent", async () => {
     const agentId = "019a0000-0000-7000-8000-00000000b0c1";
-    const onTeam = { ...noAgentAuthority, isInside: async () => true };
+    const onTeam = {
+      ...noAgentAuthority,
+      relationTo: async () => "team_viewer" as const,
+    };
     const answer = async (owner: string | null | undefined) =>
       (
         await decide(
@@ -980,7 +983,7 @@ describe("decision log", () => {
       outcome: "allow",
       reason_code: "ok",
       effective_scopes: [],
-      policy_version: "m17",
+      policy_version: "m18",
       decision_id: crypto.randomUUID(),
     };
     // Of the actions the policy can allow at all: one with no rule yet
@@ -1022,7 +1025,7 @@ describe("decision log", () => {
       outcome: "allow",
       reason_code: "ok",
       effective_scopes: [],
-      policy_version: "m17",
+      policy_version: "m18",
       decision_id: crypto.randomUUID(),
     };
     expect(
@@ -1035,10 +1038,8 @@ describe("decision log", () => {
   });
 
   test("every management action is kept when allowed", () => {
-    for (const action of Object.keys(MANAGEMENT_ROLES)) {
-      expect(RECORDED_ALLOW_ACTIONS.has(action as AuthorizationAction)).toBe(
-        true,
-      );
+    for (const action of RELATION_ACTIONS) {
+      expect(RECORDED_ALLOW_ACTIONS.has(action)).toBe(true);
     }
   });
 
@@ -1490,7 +1491,7 @@ describe("authorize, for any caller, action and store failure", () => {
   const STORES = [
     "identity",
     "agentOf",
-    "isAdmin",
+    "relationTo",
     "usageOf",
     "visibleTo",
     "originOf",
@@ -1531,7 +1532,8 @@ describe("authorize, for any caller, action and store failure", () => {
       },
       agents: {
         agentOf: () => read("agentOf", AGENT),
-        isAdmin: () => read("isAdmin", a.agentAdmin),
+        relationTo: () =>
+          read("relationTo", a.agentAdmin ? ("manager" as const) : null),
         usageOf: () =>
           read("usageOf", {
             allowed: true,
@@ -1731,7 +1733,7 @@ describe("authorize, for any caller, action and store failure", () => {
           [
             asker({ agentAdmin: true }),
             "binding.approve",
-            "isAdmin",
+            "relationTo",
             true,
             "undecided",
           ],
@@ -1747,7 +1749,7 @@ describe("callers that turned a failed check into less, when the store cannot be
     outcome: "allow",
     reason_code: "ok",
     effective_scopes: [...SESSION_SCOPE_VALUES],
-    policy_version: "m17",
+    policy_version: "m18",
     decision_id: "0b3f1c2d-3e4f-4a5b-8c6d-7e8f9a0b1c2e",
   };
 
@@ -1772,7 +1774,7 @@ describe("callers that turned a failed check into less, when the store cannot be
     const error = await services({
       usageOfRelease: async () => ({
         agentId: "019a0000-0000-7000-8000-0000000000aa",
-        relation: "outside" as const,
+        relation: null,
       }),
       authorize: async () => {
         throw undecided();

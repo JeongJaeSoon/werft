@@ -63,7 +63,8 @@ const agentAuthority: AgentAuthority = {
     resource.kind === "agent" && resource.id !== UNKNOWN_AGENT
       ? resource.id
       : null,
-  isAdmin: async (_workspace, _agent, userId) => userId === AGENT_ADMIN,
+  relationTo: async (_workspace, _agent, userId) =>
+    userId === AGENT_ADMIN ? "manager" : null,
 };
 
 const code = (json: unknown) => apiErrorResponseSchema.parse(json).error;

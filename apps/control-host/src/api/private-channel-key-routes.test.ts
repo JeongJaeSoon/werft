@@ -148,7 +148,7 @@ function app(reached: Record<string, unknown> = {}) {
     identity,
     agents: {
       agentOf: async () => AGENT,
-      isAdmin: async () => false,
+      relationTo: async () => null,
       usageOf: async () => ({ allowed: true, basis: "public", teamId: null }),
     },
     sessions,

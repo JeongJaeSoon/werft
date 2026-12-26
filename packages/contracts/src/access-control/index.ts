@@ -13,6 +13,7 @@ export * from "./managing-team-change.ts";
 export * from "./managing-team-requests.ts";
 export * from "./my-login-methods.ts";
 export * from "./permission-policy.ts";
+export * from "./relations.ts";
 export * from "./session-cleanups.ts";
 export * from "./session-share-requests.ts";
 export * from "./session-shares.ts";

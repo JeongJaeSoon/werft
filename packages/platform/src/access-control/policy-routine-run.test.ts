@@ -63,7 +63,7 @@ const agents: AgentAuthority = {
       : resource.id === OTHER_SESSION
         ? OTHER_AGENT
         : null,
-  isAdmin: async () => false,
+  relationTo: async () => null,
 };
 
 /** A policy whose reader answers `reading`, and every subject it was asked. */

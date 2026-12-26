@@ -1211,9 +1211,8 @@ describe("POST /v1/achievements/{id}/review", () => {
               async agentOf(_workspace, resource) {
                 return resource.kind === "agent" ? resource.id : null;
               },
-              async isAdmin(_workspace, agentId) {
-                return agentAdmin && agentId === AGENT;
-              },
+              relationTo: async (_workspace, agentId) =>
+                agentAdmin && agentId === AGENT ? "manager" : null,
             },
           }),
           store: {

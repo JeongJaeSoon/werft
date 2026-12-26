@@ -15,9 +15,9 @@ import type {
 import {
   keyIssueRefusal,
   keyRevokeRefusal,
-  MANAGEMENT_ROLES,
   receiptActorOf,
   roleHolds,
+  rolesHolding,
 } from "@werft-ai/platform";
 import {
   and,
@@ -416,9 +416,7 @@ export function createPostgresWorkspaceKeyStore(
           .where(
             and(
               liveMembership(workspaceId, filter.personalOf),
-              inArray(memberships.role, [
-                ...(MANAGEMENT_ROLES["api_key.manage"] ?? []),
-              ]),
+              inArray(memberships.role, rolesHolding("api_key.manage")),
             ),
           ),
       );

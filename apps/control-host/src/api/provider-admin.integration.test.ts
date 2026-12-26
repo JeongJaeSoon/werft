@@ -191,7 +191,7 @@ integration("sign-in provider settings on PostgreSQL", () => {
     });
     const authorization = createAuthorizationPolicy({
       identity: createDatabaseIdentityReader(db),
-      agents: { agentOf: async () => null, isAdmin: async () => false },
+      agents: { agentOf: async () => null, relationTo: async () => null },
       decisions: { record: async () => {} },
     });
     const auth = {

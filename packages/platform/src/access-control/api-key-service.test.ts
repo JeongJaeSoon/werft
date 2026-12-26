@@ -31,8 +31,8 @@ const AGENT_B = "019a0000-0000-7000-8000-00000000b0b1";
 
 const agents: AgentAuthority = {
   agentOf: async (_ws, resource) => resource.id,
-  isAdmin: async (_ws, agentId, userId) =>
-    agentId === AGENT_A && userId === AGENT_ADMIN,
+  relationTo: async (_ws, agentId, userId) =>
+    agentId === AGENT_A && userId === AGENT_ADMIN ? "manager" : null,
 };
 
 function user(id: string, role: WorkspaceRole): Caller {

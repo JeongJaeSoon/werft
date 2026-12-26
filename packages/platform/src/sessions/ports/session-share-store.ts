@@ -3,6 +3,7 @@ import type {
   APPROVAL_PLACE_VALUES,
   ListAuditTargetsResponse,
   PendingRequestKind,
+  RelationTo,
   SessionShareScope,
   SessionShareView,
   SessionStatus,
@@ -96,7 +97,8 @@ export type RequestPlace = {
 export type ApproverCandidate = {
   userId: string;
   role: WorkspaceRole;
-  agentAdmin: boolean;
+  /** Who they are to the session's agent; null for none. */
+  agentRelation: RelationTo<"agent"> | null;
 };
 
 /** Who made a session. A null user is a key's session. */

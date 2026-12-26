@@ -16,7 +16,6 @@ export { watchReaderOf } from "./conversation-follow-ups.ts";
 export { sentIfMatchOf } from "./if-match.ts";
 export type { RoleAction } from "./permission-policy.ts";
 export {
-  AGENT_ADMIN_ACTIONS,
   type AgentAuthority,
   type AgentUsageReader,
   type AuthorizationPolicy,
@@ -24,8 +23,7 @@ export {
   callerFor,
   conversationViewerFor,
   deciderKeyOf,
-  MANAGEMENT_ROLES,
-  PRIMARY_OWNER_ACTIONS,
+  needsOf,
   type Principal,
   receiptActorOf,
 } from "./policy.ts";

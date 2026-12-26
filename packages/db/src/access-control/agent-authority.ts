@@ -12,7 +12,7 @@ import {
 import { notDeleted } from "../soft-delete.ts";
 import { usageOf as usageDecisionOf } from "../usage/index.ts";
 import {
-  agentsAdministeredBy,
+  administersAsLiveMember,
   agentUsable,
   insideAgent,
 } from "./administers.ts";
@@ -109,22 +109,30 @@ export function createDatabaseAgentAuthority(
       return row?.agentId ?? null;
     },
 
-    async isAdmin(workspaceId, agentId, userId) {
+    async relationTo(workspaceId, agentId, userId) {
       if (![workspaceId, agentId, userId].every((v) => UUID.test(v))) {
-        return false;
+        return null;
       }
-      const admin = await agentsAdministeredBy(
-        db,
-        workspaceId,
-        userId.toLowerCase(),
-        [agentId.toLowerCase()],
-      );
-      return admin.size > 0;
+      const [row] = await db
+        .select({
+          administers: sql<boolean>`${administersAsLiveMember(db, workspaceId, userId.toLowerCase(), agents.id)}`,
+          inside: sql<boolean>`${insideAgent(db, workspaceId, userId.toLowerCase(), agents.id)}`,
+        })
+        .from(agents)
+        .where(
+          and(
+            eq(agents.workspaceId, workspaceId),
+            eq(agents.id, agentId.toLowerCase()),
+          ),
+        )
+        .limit(1);
+      if (row?.administers) return "manager";
+      return row?.inside ? "team_viewer" : null;
     },
 
     async usageOf(workspaceId, agentId, who) {
       if (![workspaceId, agentId].every((v) => UUID.test(v))) {
-        return { allowed: false, relation: "outside" };
+        return { allowed: false, relation: null };
       }
       return usageDecisionOf(db, {
         workspaceId,
@@ -146,24 +154,6 @@ export function createDatabaseAgentAuthority(
           ),
         );
       return rows.map((row) => row.id);
-    },
-
-    async isInside(workspaceId, agentId, userId) {
-      if (![workspaceId, agentId, userId].every((v) => UUID.test(v))) {
-        return false;
-      }
-      const [row] = await db
-        .select({ one: sql`1` })
-        .from(agents)
-        .where(
-          and(
-            eq(agents.workspaceId, workspaceId),
-            eq(agents.id, agentId.toLowerCase()),
-            insideAgent(db, workspaceId, userId.toLowerCase(), agents.id),
-          ),
-        )
-        .limit(1);
-      return row !== undefined;
     },
   };
 }

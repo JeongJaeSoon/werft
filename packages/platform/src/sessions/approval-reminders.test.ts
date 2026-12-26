@@ -140,7 +140,11 @@ const person = (
   userId: string,
   agentAdmin: boolean,
   role: ApproverCandidate["role"] = "member",
-): ApproverCandidate => ({ userId, role, agentAdmin });
+): ApproverCandidate => ({
+  userId,
+  role,
+  agentRelation: agentAdmin ? "manager" : null,
+});
 
 describe("reminderRecipients, every place and stage", () => {
   const approvers = [

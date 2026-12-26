@@ -309,10 +309,12 @@ function world() {
     },
     agents: {
       agentOf: async () => AGENT,
-      isAdmin: async (_workspaceId, _agentId, userId) =>
-        userId === USERS.agentAdmin || userId === USERS.channelMember,
-      isInside: async (_workspaceId, _agentId, userId) =>
-        userId !== USERS.other,
+      relationTo: async (_workspaceId, _agentId, userId) =>
+        userId === USERS.agentAdmin || userId === USERS.channelMember
+          ? "manager"
+          : userId !== USERS.other
+            ? "team_viewer"
+            : null,
       usageOf: async () => ({ allowed: true, basis: "public", teamId: null }),
     },
     channelMembers: {

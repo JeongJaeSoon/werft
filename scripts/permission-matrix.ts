@@ -69,7 +69,10 @@ export async function across(
  * and the far one is not, so an act on frozen sessions alone reads as "if".
  */
 const near = (person: Person): World => ({
-  agents: { isAdmin: async (_w, _a, userId) => userId !== PEOPLE.outside },
+  agents: {
+    relationTo: async (_w, _a, userId) =>
+      userId !== PEOPLE.outside ? "manager" : null,
+  },
   sessions: {
     frozen: async () => true,
     originOf: async () => ({
@@ -84,7 +87,7 @@ const far: World = {
     usageOf: async (_w, _a, who) =>
       who.userId === PEOPLE.outside
         ? { allowed: false }
-        : { allowed: true, basis: "agent_admin", teamId: null },
+        : { allowed: true, basis: "manager", teamId: null },
   },
   sessions: {
     visibleTo: async () => false,

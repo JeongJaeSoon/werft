@@ -250,7 +250,7 @@ function person(
     },
     agents: {
       agentOf: async () => AGENT,
-      isAdmin: async () => false,
+      relationTo: async () => null,
     },
     slackGuests: { enabled: async () => true },
     linkedSlack: { kindOf: async () => who },

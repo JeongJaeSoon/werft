@@ -46,9 +46,8 @@ function service() {
         (resource.kind === "session" && resource.id === SESSION)
           ? AGENT
           : null,
-      isAdmin: async () => false,
-      // Only the managing team's member is inside the agent.
-      isInside: async (_workspace, _agent, userId) => userId === PEOPLE.team[1],
+      relationTo: async (_workspace, _agent, userId) =>
+        userId === PEOPLE.team[1] ? "team_viewer" : null,
     },
     // Every one of them reads the session: the shared member by a share.
     sessions: workspaceWideSessions,

@@ -782,7 +782,8 @@ async function askersOf(tx: Database, turnId: number): Promise<Told[]> {
       const userId = parseUserId(candidate.userId.toLowerCase());
       if (userId === requester) return [{ as: "requester", userId }];
       // The pages name no one else but the workspace's admins.
-      if (candidate.agentAdmin) admins.push({ as: "agent_admin", userId });
+      if (candidate.agentRelation !== null)
+        admins.push({ as: "agent_admin", userId });
       else workspaceAdmins.push({ as: "workspace_admin", userId });
     }
   }

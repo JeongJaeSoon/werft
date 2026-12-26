@@ -107,9 +107,12 @@ export async function reason(
     permissions: { sources: async () => world.sources ?? [] },
     agents: {
       agentOf: async () => AGENT,
-      isAdmin: async (_w, _a, userId) => userId === PEOPLE.agent_admin,
-      isInside: async (_w, _a, userId) =>
-        userId === PEOPLE.agent_admin || userId === PEOPLE.team,
+      relationTo: async (_w, _a, userId) =>
+        userId === PEOPLE.agent_admin
+          ? "manager"
+          : userId === PEOPLE.agent_admin || userId === PEOPLE.team
+            ? "team_viewer"
+            : null,
       ...world.agents,
     },
     // An agent key's session, which every person of the workspace sees.

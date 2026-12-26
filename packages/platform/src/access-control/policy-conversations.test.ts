@@ -154,12 +154,8 @@ const agents: AgentAuthority = {
   async agentOf() {
     return null;
   },
-  async isAdmin() {
-    return false;
-  },
-  async isInside(_workspaceId, agentId, userId) {
-    return agentId === AGENT && userId !== USERS.user_only;
-  },
+  relationTo: async (_workspaceId, agentId, userId) =>
+    agentId === AGENT && userId !== USERS.user_only ? "team_viewer" : null,
   async usageOf(_workspaceId, agentId, who) {
     const allowed = agentId !== PRIVATE_AGENT || who.role === "admin";
     return allowed

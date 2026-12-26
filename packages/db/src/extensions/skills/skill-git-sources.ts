@@ -12,7 +12,7 @@ import type {
   SkillSyncCheck,
   SkillSyncTrigger,
 } from "@werft-ai/platform";
-import { MANAGEMENT_ROLES, roleHolds } from "@werft-ai/platform";
+import { roleHolds, rolesHolding } from "@werft-ai/platform";
 import { and, asc, eq, inArray, or, sql } from "drizzle-orm";
 import { lockActorAccount } from "../../access-control/index.ts";
 import { DB_NOW } from "../../db-clock.ts";
@@ -205,9 +205,7 @@ export async function lockedManagers(
         eq(memberships.workspaceId, workspaceId),
         or(
           eq(memberships.userId, userId),
-          inArray(memberships.role, [
-            ...(MANAGEMENT_ROLES["workspace.manage"] ?? []),
-          ]),
+          inArray(memberships.role, rolesHolding("workspace.manage")),
         ),
       ),
     )

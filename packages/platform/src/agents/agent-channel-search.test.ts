@@ -44,8 +44,10 @@ const agents: AgentAuthority = {
     resource.id === AGENT
       ? AGENT
       : null,
-  isAdmin: async (workspaceId, agentId, userId) =>
-    workspaceId === WORKSPACE && agentId === AGENT && userId === AGENT_ADMIN,
+  relationTo: async (workspaceId, agentId, userId) =>
+    workspaceId === WORKSPACE && agentId === AGENT && userId === AGENT_ADMIN
+      ? "manager"
+      : null,
 };
 
 function setup(outcome: SetAgentChannelSearchResult["outcome"] = "saved") {

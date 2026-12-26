@@ -1,5 +1,6 @@
 import {
-  WORKSPACE_MANAGER_ROLES,
+  type RelationTo,
+  relationHolds,
   type WorkspaceRole,
 } from "@werft-ai/contracts";
 import type {
@@ -25,9 +26,9 @@ export type ApproverRule = {
    * In a private_session the one whose session it is (`requesterAt`).
    */
   requester: boolean;
-  agentAdmins: boolean;
-  /** The workspace's admins. */
-  managers: boolean;
+  /** Whoever holds these, to the session's agent and to the workspace. */
+  agent?: RelationTo<"agent">;
+  workspace?: RelationTo<"workspace">;
   /** Each of the above only while a member of every channel the session is in. */
   inChannel: boolean;
   /**
@@ -37,56 +38,49 @@ export type ApproverRule = {
   notify: "requester" | "agent_admins" | null;
 };
 
+const WHOEVER_STAFFS = { agent: "team_member", workspace: "admin" } as const;
+
 const APPROVERS: Readonly<Record<ApprovalPlace, ApproverRule>> = {
   // A request tells of the session, which nobody but its starter sees.
   private_session: {
     requester: true,
-    agentAdmins: false,
-    managers: false,
     inChannel: false,
     notify: "requester",
   },
   // The channel's other people see the card and do not answer it.
   public_channel: {
     requester: true,
-    agentAdmins: true,
-    managers: true,
+    ...WHOEVER_STAFFS,
     inChannel: false,
     notify: null,
   },
   private_channel: {
     requester: true,
-    agentAdmins: true,
-    managers: true,
+    ...WHOEVER_STAFFS,
     inChannel: true,
     notify: null,
   },
   dm: {
     requester: true,
-    agentAdmins: false,
-    managers: false,
     inChannel: false,
     notify: null,
   },
   console: {
     requester: true,
-    agentAdmins: true,
-    managers: true,
+    ...WHOEVER_STAFFS,
     inChannel: false,
     notify: "requester",
   },
   // A key never answers; the person who made it does, signed in.
   api: {
     requester: true,
-    agentAdmins: true,
-    managers: true,
+    ...WHOEVER_STAFFS,
     inChannel: false,
     notify: null,
   },
   scheduled: {
     requester: false,
-    agentAdmins: true,
-    managers: false,
+    agent: "team_member",
     inChannel: false,
     notify: "agent_admins",
   },
@@ -104,8 +98,6 @@ export const requesterAt = (
     ? (at.holderUserId ?? null)
     : at.requesterUserId;
 
-const MANAGERS: readonly WorkspaceRole[] = WORKSPACE_MANAGER_ROLES;
-
 const same = (a: string | null, b: string) =>
   a !== null && a.toLowerCase() === b.toLowerCase();
 
@@ -114,8 +106,10 @@ function named(at: RequestPlace, person: ApproverCandidate): boolean {
   const rule = APPROVERS[at.place];
   return (
     (rule.requester && same(requesterAt(at), person.userId)) ||
-    (rule.managers && MANAGERS.includes(person.role)) ||
-    (rule.agentAdmins && person.agentAdmin)
+    (rule.workspace !== undefined &&
+      relationHolds("workspace", person.role, rule.workspace)) ||
+    (rule.agent !== undefined &&
+      relationHolds("agent", person.agentRelation, rule.agent))
   );
 }
 
@@ -184,7 +178,7 @@ async function mayAnswer(
 type Answerer = {
   userId: string;
   role: WorkspaceRole;
-  isAgentAdmin: () => Promise<boolean>;
+  relationToAgent: () => Promise<RelationTo<"agent"> | null>;
 };
 
 /**
@@ -198,11 +192,11 @@ export async function approval(
   person: Answerer,
   channelMembers: AnswerMembershipCheck | undefined,
 ): Promise<"ok" | "role" | "code_channel_only"> {
-  const agentAdmin =
-    APPROVERS[at.place].agentAdmins &&
-    at.agentId !== null &&
-    (await person.isAgentAdmin());
-  const who = { userId: person.userId, role: person.role, agentAdmin };
+  const agentRelation =
+    APPROVERS[at.place].agent !== undefined && at.agentId !== null
+      ? await person.relationToAgent()
+      : null;
+  const who = { userId: person.userId, role: person.role, agentRelation };
   if ((await mayAnswer(at, who, channelMembers)) === "yes") return "ok";
   return named(at, who) &&
     inCodeChannel(at) &&
@@ -215,8 +209,8 @@ export const approves = async (...asked: Parameters<typeof approval>) =>
   (await approval(...asked)) === "ok";
 
 /**
- * `approves` for each of `places`, for one person: each agent's admins and
- * each channel's members are asked once, however many requests wait there.
+ * `approves` for each of `places`, for one person: who they are to each
+ * agent and each channel's members are asked once, however many requests wait there.
  * A judgement that fails is `refused`'s to answer, or to throw.
  */
 export async function approvesEach(
@@ -224,7 +218,7 @@ export async function approvesEach(
   person: {
     userId: string;
     role: WorkspaceRole;
-    isAgentAdmin: (agentId: string) => Promise<boolean>;
+    relationToAgent: (agentId: string) => Promise<RelationTo<"agent"> | null>;
   },
   channelMembers: AnswerMembershipCheck | undefined,
   refused: (error: unknown) => boolean,
@@ -241,7 +235,7 @@ export async function approvesEach(
     }
     return answer;
   };
-  const admins = new Map<string, Promise<boolean>>();
+  const relations = new Map<string, Promise<RelationTo<"agent"> | null>>();
   const members = new Map<string, Promise<AnswerMembership>>();
   const memberCheck: AnswerMembershipCheck | undefined =
     channelMembers === undefined
@@ -261,12 +255,12 @@ export async function approvesEach(
         {
           userId: person.userId,
           role: person.role,
-          isAgentAdmin: () => {
+          relationToAgent: () => {
             const agentId = at.agentId;
             return agentId === null
-              ? Promise.resolve(false)
-              : once(admins, agentId.toLowerCase(), () =>
-                  person.isAgentAdmin(agentId),
+              ? Promise.resolve(null)
+              : once(relations, agentId.toLowerCase(), () =>
+                  person.relationToAgent(agentId),
                 );
           },
         },

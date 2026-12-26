@@ -1,4 +1,8 @@
-import type { AgentUsageScope } from "@werft-ai/contracts";
+import {
+  type AgentUsageScope,
+  type RelationTo,
+  relationHolds,
+} from "@werft-ai/contracts";
 
 // Who may start or feed a session of an agent. Both the policy's
 // read and the store's re-decision under lock gather these facts and ask
@@ -10,20 +14,25 @@ import type { AgentUsageScope } from "@werft-ai/contracts";
  * - `public`: the agent is open to the workspace.
  * - `team`: a live member of a team the private agent lists.
  * - `workspace`: a workspace admin.
- * - `agent_admin`: the agent's admin, directly, through a lent team, or as a
- *   member of its managing team (only its lead in the holding team).
- * - `manager`: a live member of its managing team who is not its admin.
+ * - `manager`: a manager of the agent, by a row of their own or through a team.
+ * - `team_member`: someone else on the agent's team, or on the holding team.
  * - `agent_key`: a key bound to this very agent.
  */
 export const USAGE_BASIS_VALUES = [
   "public",
   "team",
   "workspace",
-  "agent_admin",
   "manager",
+  "team_member",
   "agent_key",
 ] as const;
 export type UsageBasis = (typeof USAGE_BASIS_VALUES)[number];
+
+/** What a live team the requester is in makes them to the agent. */
+export type TeamStanding = {
+  teamId: string;
+  relation: Exclude<RelationTo<"agent">, "member">;
+};
 
 export type UsageDecision =
   | { allowed: true; basis: UsageBasis; teamId: string | null }
@@ -36,16 +45,16 @@ export type UsageFacts = {
   agentKey: boolean;
   /** No person behind the caller (a service key not bound to an agent). */
   personless: boolean;
-  workspaceManager: boolean;
-  directAdmin: boolean;
+  workspaceAdmin: boolean;
+  /** Named on the agent itself as one of its managers. */
+  named: boolean;
   /** Live teams the requester is in that the agent lists as users. */
   usageTeams: readonly string[];
-  /** Live teams lent to the agent as admins that the requester is in. */
-  adminTeams: readonly string[];
-  /** The live managing team, when the requester is in it as its admin. */
-  managingAdmin: string | null;
-  /** The live managing team, when the requester is in it. */
-  managingMember: string | null;
+  /**
+   * By the live teams the agent is on that the requester is in: the added
+   * ones by id, then the managing team.
+   */
+  teams: readonly TeamStanding[];
 };
 
 const first = (ids: readonly string[]): string | null =>
@@ -63,24 +72,20 @@ export function decideUsage(facts: UsageFacts): UsageDecision {
   if (facts.usageTeams.length > 0) {
     return { allowed: true, basis: "team", teamId: first(facts.usageTeams) };
   }
-  if (facts.workspaceManager) {
+  if (facts.workspaceAdmin) {
     return { allowed: true, basis: "workspace", teamId: null };
   }
-  if (facts.directAdmin) {
-    return { allowed: true, basis: "agent_admin", teamId: null };
+  if (facts.named) {
+    return { allowed: true, basis: "manager", teamId: null };
   }
-  if (facts.adminTeams.length > 0) {
-    return {
-      allowed: true,
-      basis: "agent_admin",
-      teamId: first(facts.adminTeams),
-    };
+  const managing = facts.teams.find(({ relation }) =>
+    relationHolds("agent", relation, "manager"),
+  );
+  if (managing) {
+    return { allowed: true, basis: "manager", teamId: managing.teamId };
   }
-  if (facts.managingAdmin !== null) {
-    return { allowed: true, basis: "agent_admin", teamId: facts.managingAdmin };
-  }
-  if (facts.managingMember !== null) {
-    return { allowed: true, basis: "manager", teamId: facts.managingMember };
-  }
-  return { allowed: false };
+  const [team] = facts.teams;
+  return team
+    ? { allowed: true, basis: "team_member", teamId: team.teamId }
+    : { allowed: false };
 }

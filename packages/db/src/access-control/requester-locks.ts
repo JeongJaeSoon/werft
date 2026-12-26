@@ -294,7 +294,7 @@ export async function lockAgentUsage(
     .from(agentReleases)
     .where(eq(agentReleases.id, releaseId))
     .limit(1);
-  if (!release) return { allowed: false, relation: "outside" };
+  if (!release) return { allowed: false, relation: null };
   const usage = await usageOf(tx, {
     workspaceId,
     agentId: release.agentId,
@@ -317,7 +317,7 @@ export async function lockAgentUsage(
       requester.slackBotUserId,
     ))
   ) {
-    return { allowed: false, relation: "outside" };
+    return { allowed: false, relation: null };
   }
   return usage;
 }
@@ -590,9 +590,10 @@ export async function lockApprover(
   }
   const rule = approverRule(at.place);
   if (rule.requester && same(requesterAt(at), userId)) return "ok";
-  if (rule.managers && roleHolds(requester.role, "agent.manage")) return "ok";
+  if (rule.workspace !== undefined && roleHolds(requester.role, "agent.manage"))
+    return "ok";
   if (
-    rule.agentAdmins &&
+    rule.agent !== undefined &&
     at.workspaceId !== null &&
     at.agentId !== null &&
     (await lockAdministers(tx, at.workspaceId, at.agentId, userId))

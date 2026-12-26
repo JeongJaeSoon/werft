@@ -5,13 +5,13 @@ import {
 } from "@werft-ai/contracts";
 import {
   ACTION_SCOPES,
-  AGENT_ADMIN_ACTIONS,
   AGENT_READ_ACTIONS,
   CONVERSATION_ACTIONS,
   judgedAction,
-  MANAGEMENT_ROLES,
+  needsOf,
   OUT_OF_SHARE_ACTIONS,
   RECORDED_ALLOW_ACTIONS,
+  RELATION_ACTIONS,
   readOnlyAction,
   scopeOf,
 } from "./action-rules.ts";
@@ -37,56 +37,58 @@ describe("the tables read off the action rules", () => {
     expect(scopeOf("workspace.manage")).toBeUndefined();
   });
 
-  test("MANAGEMENT_ROLES keeps its roles and its order", () => {
-    expect(Object.entries(MANAGEMENT_ROLES)).toEqual([
-      ["workspace.manage", ["admin"]],
-      ["workspace.emergency_stop", ["admin"]],
-      ["audit_retention.manage", ["admin"]],
-      ["audit_log.read", ["admin"]],
-      ["member.manage", ["admin"]],
-      ["team.manage", ["admin"]],
-      ["api_key.manage", ["admin"]],
-      ["api_key.manage_own", ["admin", "member"]],
-      ["account.link", ["admin", "member"]],
-      ["agent.create", ["admin", "member"]],
-      ["agent.manage", ["admin"]],
-      ["agent.emergency_stop", ["admin"]],
-      ["agent.admin.manage", ["admin"]],
-      ["agent.ownerless.manage", ["admin"]],
-      ["agent.usage.manage", ["admin"]],
-      ["agent.budget_read", ["admin"]],
-      ["agent.budget.manage", ["admin"]],
-      ["api_connection.manage", ["admin"]],
-      ["binding.manage", ["admin"]],
-      ["binding.approve", []],
-      ["routine.manage", ["admin"]],
-      ["routine.resume", ["admin"]],
-      ["session.audit_read", ["admin"]],
-      ["session.admin_list", ["admin"]],
-      ["audit_target.list", ["admin"]],
-      ["audit_slack_text.manage", ["admin"]],
-      ["session.cleanup_restore", ["admin"]],
-      ["conversation.hide", ["admin"]],
-      ["conversation.hide_request", ["admin", "member"]],
-      ["conversation.delete", ["admin"]],
-      ["session.execution_revoke", ["admin"]],
-      ["session.admin_close_pull_requests", ["admin"]],
-      ["usage.installation_read", ["admin"]],
-      ["usage.agent_read", ["admin"]],
-      ["usage.people_read", ["admin"]],
-      ["judgment.read", ["admin"]],
-      ["conversation_turn.read", ["admin"]],
-      ["egress_denial.read", ["admin"]],
-      ["egress_access.read", ["admin"]],
-      ["launch_record.read", ["admin"]],
-      ["egress_destination.read", ["admin"]],
-      ["egress_request.create", ["admin"]],
-      ["installation.settings.manage", ["admin"]],
-      ["login_method.manage", ["admin"]],
-      ["session_cleanup.manage", ["admin"]],
-      ["primary_owner.transfer", ["admin"]],
-      ["achievement_rule.manage", ["admin"]],
-      ["achievement.review", ["admin"]],
+  test("needsOf: who may do each action, in the console's order", () => {
+    expect(
+      [...RELATION_ACTIONS].map((action) => [action, needsOf(action)]),
+    ).toEqual([
+      ["workspace.manage", { workspace: "admin" }],
+      ["workspace.emergency_stop", { workspace: "admin" }],
+      ["audit_retention.manage", { workspace: "primary_owner" }],
+      ["audit_log.read", { workspace: "admin" }],
+      ["member.manage", { workspace: "admin" }],
+      ["team.manage", { workspace: "admin" }],
+      ["api_key.manage", { workspace: "admin", agent: "manager" }],
+      ["api_key.manage_own", { workspace: "member" }],
+      ["account.link", { workspace: "member" }],
+      ["agent.create", { workspace: "member" }],
+      ["agent.manage", { workspace: "admin", agent: "manager" }],
+      ["agent.emergency_stop", { workspace: "admin", agent: "team_member" }],
+      ["agent.admin.manage", { workspace: "admin", agent: "manager" }],
+      ["agent.ownerless.manage", { workspace: "admin" }],
+      ["agent.usage.manage", { workspace: "admin", agent: "manager" }],
+      ["agent.budget_read", { workspace: "admin", agent: "team_member" }],
+      ["agent.budget.manage", { workspace: "admin" }],
+      ["api_connection.manage", { workspace: "admin" }],
+      ["binding.manage", { workspace: "admin", agent: "manager" }],
+      ["binding.approve", { agent: "manager" }],
+      ["routine.manage", { workspace: "admin", agent: "manager" }],
+      ["routine.resume", { workspace: "admin", agent: "manager" }],
+      ["session.audit_read", { workspace: "primary_owner" }],
+      ["session.admin_list", { workspace: "admin" }],
+      ["audit_target.list", { workspace: "primary_owner" }],
+      ["audit_slack_text.manage", { workspace: "primary_owner" }],
+      ["session.cleanup_restore", { workspace: "admin" }],
+      ["conversation.hide", { workspace: "admin" }],
+      ["conversation.hide_request", { workspace: "member" }],
+      ["conversation.delete", { workspace: "primary_owner" }],
+      ["session.execution_revoke", { workspace: "admin" }],
+      ["session.admin_close_pull_requests", { workspace: "admin" }],
+      ["usage.installation_read", { workspace: "admin" }],
+      ["usage.agent_read", { workspace: "admin", agent: "team_viewer" }],
+      ["usage.people_read", { workspace: "admin" }],
+      ["judgment.read", { workspace: "admin", agent: "team_member" }],
+      ["conversation_turn.read", { workspace: "admin", agent: "team_viewer" }],
+      ["egress_denial.read", { workspace: "admin", agent: "team_member" }],
+      ["egress_access.read", { workspace: "admin", agent: "team_member" }],
+      ["launch_record.read", { workspace: "admin", agent: "team_member" }],
+      ["egress_destination.read", { workspace: "admin", agent: "team_member" }],
+      ["egress_request.create", { workspace: "admin", agent: "manager" }],
+      ["installation.settings.manage", { workspace: "admin" }],
+      ["login_method.manage", { workspace: "primary_owner" }],
+      ["session_cleanup.manage", { workspace: "primary_owner" }],
+      ["primary_owner.transfer", { workspace: "primary_owner" }],
+      ["achievement_rule.manage", { workspace: "admin" }],
+      ["achievement.review", { workspace: "admin", agent: "team_member" }],
     ]);
   });
 
@@ -96,28 +98,6 @@ describe("the tables read off the action rules", () => {
       "session.audit_read",
       "session.control",
       "session.recover",
-    ]);
-  });
-
-  test("AGENT_ADMIN_ACTIONS", () => {
-    expect(sorted(AGENT_ADMIN_ACTIONS)).toEqual([
-      "achievement.review",
-      "agent.admin.manage",
-      "agent.budget_read",
-      "agent.emergency_stop",
-      "agent.manage",
-      "agent.usage.manage",
-      "api_key.manage",
-      "binding.approve",
-      "binding.manage",
-      "egress_access.read",
-      "egress_denial.read",
-      "egress_destination.read",
-      "egress_request.create",
-      "judgment.read",
-      "launch_record.read",
-      "routine.manage",
-      "routine.resume",
     ]);
   });
 
@@ -136,7 +116,7 @@ describe("the tables read off the action rules", () => {
     ]);
   });
 
-  test("RECORDED_ALLOW_ACTIONS: every role action, the conversation ones and four more", () => {
+  test("RECORDED_ALLOW_ACTIONS: every relation action, the conversation ones and four more", () => {
     expect(sorted(RECORDED_ALLOW_ACTIONS)).toEqual([
       "account.link",
       "achievement.review",

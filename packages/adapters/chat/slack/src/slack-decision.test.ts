@@ -137,12 +137,12 @@ const deps = () => ({
         if (releaseId === "rel-other") return OTHER_AGENT;
         return releaseId === "rel-1" ? AGENT : null;
       },
-      async isAdmin(_workspaceId, _agentId, who) {
-        return who === userId(AGENT_ADMIN);
-      },
-      async isInside(_workspaceId, _agentId, who) {
-        return who !== userId(OUTSIDER);
-      },
+      relationTo: async (_workspaceId, _agentId, who) =>
+        who === userId(AGENT_ADMIN)
+          ? "manager"
+          : who !== userId(OUTSIDER)
+            ? "team_viewer"
+            : null,
     },
     decisions: {
       async record(entry) {

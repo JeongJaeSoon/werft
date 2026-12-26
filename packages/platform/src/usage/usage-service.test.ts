@@ -1171,7 +1171,8 @@ describe("usage service", () => {
     const managing = createAuthorizationPolicy({
       agents: {
         agentOf: async (_workspaceId, { id }) => (id === AGENT ? AGENT : null),
-        isAdmin: async (_workspaceId, _agentId, userId) => userId === USER,
+        relationTo: async (_workspaceId, _agentId, userId) =>
+          userId === USER ? "manager" : null,
       },
     });
     const read = async (
@@ -2447,8 +2448,10 @@ describe("agent costs", () => {
     agents: {
       agentOf: async (_workspace, resource) =>
         resource.kind === "agent" ? resource.id : null,
-      isAdmin: async (workspace, agentId, userId) =>
-        workspace === WORKSPACE && agentId === MINE && userId === USER,
+      relationTo: async (workspace, agentId, userId) =>
+        workspace === WORKSPACE && agentId === MINE && userId === USER
+          ? "manager"
+          : null,
     },
   });
   const read = (

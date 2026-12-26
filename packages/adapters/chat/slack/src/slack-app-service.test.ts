@@ -994,7 +994,8 @@ function user(
 const agentAuthority: AgentAuthority = {
   agentOf: async (_workspace, resource) =>
     resource.kind === "agent" ? resource.id : null,
-  isAdmin: async (_workspace, _agent, userId) => userId === AGENT_ADMIN,
+  relationTo: async (_workspace, _agent, userId) =>
+    userId === AGENT_ADMIN ? "manager" : null,
 };
 
 async function setup(

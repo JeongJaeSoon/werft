@@ -1,4 +1,9 @@
-import type { SessionShareScope } from "@werft-ai/contracts";
+import {
+  RELATION_VALUES,
+  type RelationTo,
+  relationHolds,
+  type SessionShareScope,
+} from "@werft-ai/contracts";
 import {
   decideUsage,
   type UsageDecision,
@@ -8,7 +13,8 @@ import {
 // Who a person is to an agent, and what that lets them do in each place. Pure:
 // the callers read the facts, this answers from them.
 
-export type AgentRelation = "inside" | "usage" | "outside";
+/** What a person is to an agent, use of it included; null for no one to it. */
+export type AgentStanding = RelationTo<"agent"> | null;
 export type ReachPlace = "public_channel" | "private_channel" | "dm" | "web";
 export type ReachAct =
   | "list_manage"
@@ -22,25 +28,33 @@ export type SessionReachAct = "view_session" | "interrupt" | "control";
 export type ReachReason = "agent_private" | "role" | "not_found" | "dm_off";
 
 /** A usage decision with who the facts behind it make the person. */
-export type UsageReading = UsageDecision & { relation: AgentRelation };
+export type UsageReading = UsageDecision & { relation: AgentStanding };
 
-/** An agent key or anyone who manages or staffs the agent is inside it. */
-export function relationOf(facts: UsageFacts): AgentRelation {
-  if (
-    facts.agentKey ||
-    facts.workspaceManager ||
-    facts.directAdmin ||
-    facts.adminTeams.length > 0 ||
-    facts.managingAdmin !== null ||
-    facts.managingMember !== null
-  ) {
-    return "inside";
-  }
-  return decideUsage(facts).allowed ? "usage" : "outside";
+/** An agent's own key, and a workspace admin, stand where its team does. */
+export function standingOf(facts: UsageFacts): AgentStanding {
+  const relations = [
+    ...(facts.agentKey || facts.workspaceAdmin ? ["team_viewer" as const] : []),
+    ...(facts.named ? ["manager" as const] : []),
+    ...facts.teams.map(({ relation }) => relation),
+    ...(decideUsage(facts).allowed ? ["member" as const] : []),
+  ];
+  return (
+    RELATION_VALUES.agent.find((relation) => relations.includes(relation)) ??
+    null
+  );
 }
 
 type Answer = "ok" | Exclude<ReachReason, "dm_off">;
-type Row = Readonly<Record<AgentRelation, Answer>>;
+/** The three answers a standing can get: the agent's team, its users, no one. */
+type Column = "inside" | "usage" | "outside";
+type Row = Readonly<Record<Column, Answer>>;
+
+const columnOf = (standing: AgentStanding): Column =>
+  relationHolds("agent", standing, "team_viewer")
+    ? "inside"
+    : relationHolds("agent", standing, "member")
+      ? "usage"
+      : "outside";
 
 const row = (inside: Answer, usage: Answer, outside: Answer): Row => ({
   inside,
@@ -79,7 +93,7 @@ const REACH: Record<ReachAct, Record<ReachPlace, Row>> = {
 };
 
 export type ReachQuestion = {
-  relation: AgentRelation;
+  relation: AgentStanding;
   place: ReachPlace;
   act: ReachAct;
   /** `private_channel` only: false when not confirmed. */
@@ -102,7 +116,7 @@ export type Reach<R extends ReachReason = ReachReason> =
   | { allowed: false; reason: R };
 
 function sight(
-  relation: AgentRelation,
+  relation: Column,
   place: ReachPlace,
   session: ReachQuestion["session"],
   act: SessionReachAct = "view_session",
@@ -125,7 +139,8 @@ export function decideReach(
 ): Reach<Exclude<ReachReason, "dm_off">>;
 export function decideReach(question: ReachQuestion): Reach;
 export function decideReach(question: ReachQuestion): Reach {
-  const { relation, place, act, dm, session } = question;
+  const { place, act, dm, session } = question;
+  const relation = columnOf(question.relation);
   const refused = (reason: ReachReason): Reach => ({ allowed: false, reason });
   if (dm?.own === false) return refused("not_found");
   if (place === "private_channel" && question.channelMember !== true) {

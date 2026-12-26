@@ -118,9 +118,8 @@ const agents: AgentAuthority = {
   async agentOf(_workspaceId, resource) {
     return resource.kind === "agent" || ORIGIN[resource.id] ? AGENT_A : null;
   },
-  async isAdmin(_workspaceId, agentId, userId) {
-    return agentId === AGENT_A && userId === USERS.agent_admin;
-  },
+  relationTo: async (_workspaceId, agentId, userId) =>
+    agentId === AGENT_A && userId === USERS.agent_admin ? "manager" : null,
 };
 
 type Who =

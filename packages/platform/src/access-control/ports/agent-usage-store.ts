@@ -1,6 +1,7 @@
 import type {
   AgentUsageScope,
   AuthorizationResource,
+  RelationTo,
   WorkspaceRole,
 } from "@werft-ai/contracts";
 import type { UsageReading } from "../agent-reach.ts";
@@ -8,7 +9,7 @@ import type { UsageDecision } from "../agent-usage-decision.ts";
 import type { TeamActor } from "./team-store.ts";
 
 /**
- * Which agent a resource belongs to and who administers it, read for every
+ * Which agent a resource belongs to and who a person is to it, read for every
  * decision that needs it.
  */
 export interface AgentAuthority {
@@ -17,22 +18,16 @@ export interface AgentAuthority {
     workspaceId: string,
     resource: { kind: AuthorizationResource["kind"]; id: string },
   ): Promise<string | null>;
-  /** An admin row of their own, or a live team they are a live member of. */
-  isAdmin(
-    workspaceId: string,
-    agentId: string,
-    userId: string,
-  ): Promise<boolean>;
   /**
-   * A live member who is a workspace manager, administers the agent, or is a
-   * live member of its live managing team ("inside"). Without it nobody is
-   * inside but managers and the agent's admins.
+   * The strongest relation a live member has to the agent, by a row of their
+   * own or through a live team they are in; null for none. What they are to
+   * the workspace, and use of the agent, are not in it.
    */
-  isInside?(
+  relationTo(
     workspaceId: string,
     agentId: string,
     userId: string,
-  ): Promise<boolean>;
+  ): Promise<RelationTo<"agent"> | null>;
   /**
    * The agent a release was made for; null for none. Without it a start on
    * a binding or a link that names a release is refused.

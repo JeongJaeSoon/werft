@@ -212,8 +212,7 @@ describe("the permission matrix", () => {
   test("an agent's admin or team holds nothing on what no agent owns", async () => {
     const agents = {
       agentOf: async () => null,
-      isAdmin: async () => true,
-      isInside: async () => true,
+      relationTo: async () => "manager" as const,
     };
     for (const action of ["agent.manage", "usage.agent_read"] as const) {
       expect(await reason("team", action, onAgent, { agents })).toBe("role");

@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import {
   type AgentUsageScope,
+  relationHolds,
   scopesForRole,
   type WorkspaceRole,
 } from "@werft-ai/contracts";
@@ -254,8 +255,8 @@ integration("agent_usable on PostgreSQL", () => {
     // The relation read is those two predicates as one answer.
     expect({
       who,
-      inside: decided.relation === "inside",
-      usable: decided.relation !== "outside",
+      inside: relationHolds("agent", decided.relation, "team_viewer"),
+      usable: decided.relation !== null,
     }).toEqual({
       who,
       inside: who.keyAgentId === agentId || insideRows.length === 1,

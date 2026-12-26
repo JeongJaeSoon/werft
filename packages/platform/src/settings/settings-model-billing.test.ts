@@ -88,7 +88,7 @@ function service(rows: SettingsRow[], result?: SettingsConsoleResult) {
   };
   const settings = createSettingsConsoleService({
     authorization: createAuthorizationPolicy({
-      agents: { agentOf: async () => null, isAdmin: async () => false },
+      agents: { agentOf: async () => null, relationTo: async () => null },
       decisions: { record: async () => {} },
     }),
     store,

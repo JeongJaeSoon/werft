@@ -284,12 +284,12 @@ function world(
           ? resource.id
           : null;
       },
-      async isAdmin(_workspaceId, _agentId, userId) {
-        return userId === USERS.agent_admin;
-      },
-      async isInside(_workspaceId, _agentId, userId) {
-        return options.inside?.includes(userId) ?? false;
-      },
+      relationTo: async (_workspaceId, _agentId, userId) =>
+        userId === USERS.agent_admin
+          ? "manager"
+          : (options.inside?.includes(userId) ?? false)
+            ? "team_viewer"
+            : null,
       async usageOf(_workspaceId, agentId, who) {
         const allowed = agentId !== PRIVATE_AGENT || who.role === "admin";
         return allowed

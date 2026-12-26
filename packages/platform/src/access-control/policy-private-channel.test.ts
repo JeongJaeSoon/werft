@@ -97,9 +97,7 @@ const agents: AgentAuthority = {
   async agentOf() {
     return AGENT;
   },
-  async isAdmin() {
-    return false;
-  },
+  relationTo: async () => null,
   async usageOf(_workspaceId, _agentId, person) {
     return person.userId === USERS.outsider
       ? { allowed: false, basis: "managing_team", teamId: null }

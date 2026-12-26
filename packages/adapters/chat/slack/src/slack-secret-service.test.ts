@@ -33,7 +33,7 @@ const UNREAD = async (): Promise<string> => {
 
 const agents: AgentAuthority = {
   agentOf: async () => null,
-  isAdmin: async () => false,
+  relationTo: async () => null,
 };
 
 function user(

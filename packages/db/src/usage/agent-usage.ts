@@ -4,8 +4,9 @@ import {
   type AgentUsageStore,
   decideUsage,
   type PutAgentUsageResult,
-  relationOf,
   roleHolds,
+  standingOf,
+  type TeamStanding,
   type UsageFacts,
   type UsageReading,
 } from "@werft-ai/platform";
@@ -76,7 +77,7 @@ export async function usageOf(
       .from(agents)
       .where(and(eq(agents.workspaceId, workspaceId), eq(agents.id, agentId))),
   );
-  if (!agent) return { allowed: false, relation: "outside" };
+  if (!agent) return { allowed: false, relation: null };
   // An unpublished agent is reached only as `reachesBeforePublish` has it
   // (administers.ts): its admins and the workspace's managers. So neither
   // the workspace scope, a usage team nor managing-team membership counts.
@@ -97,16 +98,14 @@ export async function usageOf(
     scope,
     agentKey,
     personless: who.userId === null,
-    workspaceManager: roleHolds(who.role, "agent.manage"),
-    directAdmin: false,
+    workspaceAdmin: roleHolds(who.role, "agent.manage"),
+    named: false,
     usageTeams: [],
-    adminTeams: [],
-    managingAdmin: null,
-    managingMember: null,
+    teams: [],
   };
   const reading = (): UsageReading => ({
     ...decideUsage(facts),
-    relation: relationOf(facts),
+    relation: standingOf(facts),
   });
   // A public agent is read on too: who is inside it does not follow from use.
   if (agentKey || who.userId === null) return reading();
@@ -127,7 +126,7 @@ export async function usageOf(
         ),
       ),
   );
-  facts.directAdmin = direct !== undefined;
+  facts.named = direct !== undefined;
   const targets = (
     await tx
       .select({ teamId: agentUsageTargets.teamId })
@@ -204,14 +203,18 @@ export async function usageOf(
   const inLive = (ids: readonly string[]) =>
     ids.filter((id) => live.has(id) && roleIn.has(id));
   facts.usageTeams = published ? inLive(targets) : [];
-  facts.adminTeams = inLive(lent);
+  const teams: TeamStanding[] = inLive(lent)
+    .sort()
+    .map((teamId) => ({ teamId, relation: "manager" }));
   const managing = agent.managingTeamId;
   if (live.has(managing) && roleIn.has(managing)) {
-    if (published) facts.managingMember = managing;
     if (adminByManagingRole(roleIn.get(managing) ?? "", holding)) {
-      facts.managingAdmin = managing;
+      teams.push({ teamId: managing, relation: "manager" });
+    } else if (published) {
+      teams.push({ teamId: managing, relation: "team_viewer" });
     }
   }
+  facts.teams = teams;
   return reading();
 }
 

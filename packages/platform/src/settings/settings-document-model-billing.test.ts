@@ -81,7 +81,7 @@ describe("a settings document's model_billing", () => {
     const asked: unknown[] = [];
     const settings = createSettingsDocumentService({
       authorization: createAuthorizationPolicy({
-        agents: { agentOf: async () => null, isAdmin: async () => false },
+        agents: { agentOf: async () => null, relationTo: async () => null },
         decisions: { record: async () => {} },
       }),
       store: {
@@ -293,7 +293,7 @@ describe("what an import makes cost nothing that the price data price", () => {
       };
       const settings = createSettingsDocumentService({
         authorization: createAuthorizationPolicy({
-          agents: { agentOf: async () => null, isAdmin: async () => false },
+          agents: { agentOf: async () => null, relationTo: async () => null },
           decisions: { record: async () => {} },
         }),
         store,

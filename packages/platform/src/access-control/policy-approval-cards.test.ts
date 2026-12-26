@@ -81,9 +81,8 @@ function policy(options: {
     async agentOf() {
       return AGENT;
     },
-    async isAdmin(_ws, _agent, userId) {
-      return userId === PEOPLE.agentAdmin;
-    },
+    relationTo: async (_ws, _agent, userId) =>
+      userId === PEOPLE.agentAdmin ? "manager" : null,
     async usageOf() {
       return { allowed: true, basis: "public", teamId: null };
     },

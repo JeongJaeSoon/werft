@@ -13,9 +13,10 @@ import {
   conversationIdSchema,
   ownerScopeOf,
   RESTRICTED_BY_ADMIN_REASON,
+  type RelationTo,
+  relationHolds,
   type SessionScope,
   scopesForRole,
-  WORKSPACE_MANAGER_ROLES,
   type WorkspaceRole,
 } from "@werft-ai/contracts";
 import type {
@@ -31,18 +32,17 @@ import { personInPlace } from "../surface/ports/person-in-place.ts";
 import type { SurfaceBindingLookup } from "../surface/ports/surface-binding-store.ts";
 import {
   ACTION_SCOPES,
-  AGENT_ADMIN_ACTIONS,
-  AGENT_INSIDE_ACTIONS,
   AGENT_READ_ACTIONS,
   CONVERSATION_ACTIONS,
   judgedAction,
-  MANAGEMENT_ROLES,
+  needsOf,
   OUT_OF_SHARE_ACTIONS,
-  PRIMARY_OWNER_ACTIONS,
   RECORDED_ALLOW_ACTIONS,
+  RELATION_ACTIONS,
   scopeOf,
+  workspaceRelation,
 } from "./action-rules.ts";
-import { type AgentRelation, decideReach } from "./agent-reach.ts";
+import { type AgentStanding, decideReach } from "./agent-reach.ts";
 import type { UsageDecision } from "./agent-usage-decision.ts";
 import { approval, approvesEach } from "./approvers.ts";
 import type { Caller } from "./caller.ts";
@@ -111,7 +111,7 @@ export const slackGuestsDisabled: SlackGuestSetting = {
   },
 };
 
-export const POLICY_VERSION = "m17";
+export const POLICY_VERSION = "m18";
 
 const SEES_NO_CONVERSATION: ConversationViewer = {
   userId: null,
@@ -145,7 +145,7 @@ export interface AuthorizationPolicy {
     subject: AuthorizationSubject,
     ownerScope: string,
     releaseId: string,
-  ): Promise<{ agentId: string; relation: AgentRelation } | null>;
+  ): Promise<{ agentId: string; relation: AgentStanding } | null>;
   /**
    * `record: false` decides without keeping the decision: for what a screen
    * offers, never for an act. `record: "deny"` keeps every outcome but an
@@ -222,17 +222,16 @@ export interface AuthorizationPolicy {
 
 export {
   ACTION_SCOPES,
-  AGENT_ADMIN_ACTIONS,
   AGENT_READ_ACTIONS,
   CONVERSATION_ACTIONS,
-  MANAGEMENT_ROLES,
+  needsOf,
   OUT_OF_SHARE_ACTIONS,
-  PRIMARY_OWNER_ACTIONS,
   RECORDED_ALLOW_ACTIONS,
+  RELATION_ACTIONS,
   scopeOf,
 };
 
-const WORKSPACE_MANAGERS: readonly WorkspaceRole[] = WORKSPACE_MANAGER_ROLES;
+const isAdmin = (role: string) => relationHolds("workspace", role, "admin");
 
 function within(
   scopes: readonly SessionScope[],
@@ -366,9 +365,36 @@ export function createAuthorizationPolicy(
     });
     return agentId?.toLowerCase() ?? null;
   }
+  /** Whether the person holds `needed`, or more, to the agent. */
+  async function holdsAgent(
+    workspaceId: string,
+    agentId: string,
+    userId: string,
+    needed: RelationTo<"agent">,
+  ): Promise<boolean> {
+    return relationHolds(
+      "agent",
+      await agents.relationTo(workspaceId, agentId, userId),
+      needed,
+    );
+  }
+  async function staffsSessionAgent(
+    workspaceId: string,
+    sessionId: string,
+    userId: string,
+  ): Promise<boolean> {
+    const agentId = await agents.agentOf(workspaceId, {
+      kind: "session",
+      id: sessionId,
+    });
+    return (
+      agentId !== null &&
+      holdsAgent(workspaceId, agentId.toLowerCase(), userId, "team_member")
+    );
+  }
   // A person's session is theirs alone to share, and one they do not see is
   // behind a door they no longer pass; a key's session is the workspace's
-  // managers' and its agent's admins'.
+  // admins' and its agent's team's.
   async function mayShare(
     principal: AuthenticatedPrincipal,
     workspaceId: string,
@@ -384,19 +410,12 @@ export function createAuthorizationPolicy(
         origin.creatorUserId.toLowerCase() === principal.id.toLowerCase()
       );
     }
-    if (WORKSPACE_MANAGERS.includes(principal.role)) return true;
-    const agentId = await agents.agentOf(workspaceId, {
-      kind: "session",
-      id: sessionId,
-    });
-    return (
-      agentId !== null &&
-      (await agents.isAdmin(workspaceId, agentId.toLowerCase(), principal.id))
-    );
+    if (isAdmin(principal.role)) return true;
+    return staffsSessionAgent(workspaceId, sessionId, principal.id);
   }
   // Seeing a session through its share is not answering for it,
-  // nor renaming it. Its creator answers, as do its agent's admins, the
-  // workspace's managers and its agent's keys, which the agent ceiling holds
+  // nor renaming it. Its creator answers, as do its agent's team, the
+  // workspace's admins and its agent's keys, which the agent ceiling holds
   // to that agent.
   async function mayAnswer(
     reading: Extract<IdentityReading, { status: "ok" }>,
@@ -418,19 +437,14 @@ export function createAuthorizationPolicy(
       reading.principal.kind === "user"
         ? reading.principal.role
         : reading.keyCreator?.role;
-    if (role !== undefined && WORKSPACE_MANAGERS.includes(role)) return "ok";
+    if (role !== undefined && isAdmin(role)) return "ok";
     if (origin === undefined) {
       origin = await sessions.originOf(workspaceId, sessionId);
     }
     if (origin === null) return "role";
     if (same(origin.creatorUserId, viewer.userId)) return "ok";
     if (viewer.userId === null) return "role";
-    const agentId = await agents.agentOf(workspaceId, {
-      kind: "session",
-      id: sessionId,
-    });
-    return agentId !== null &&
-      (await agents.isAdmin(workspaceId, agentId.toLowerCase(), viewer.userId))
+    return (await staffsSessionAgent(workspaceId, sessionId, viewer.userId))
       ? "ok"
       : "role";
   }
@@ -521,10 +535,10 @@ export function createAuthorizationPolicy(
       {
         userId: principal.id,
         role: principal.role,
-        isAgentAdmin: () =>
+        relationToAgent: () =>
           at.agentId === null
-            ? Promise.resolve(false)
-            : agents.isAdmin(workspaceId, at.agentId, principal.id),
+            ? Promise.resolve(null)
+            : agents.relationTo(workspaceId, at.agentId, principal.id),
       },
       deps.channelMembers,
     );
@@ -543,16 +557,14 @@ export function createAuthorizationPolicy(
         ? { userId: principal.id, role: principal.role }
         : reading.keyCreator;
     if (starter === undefined) return false;
-    if (WORKSPACE_MANAGERS.includes(starter.role)) return true;
-    return personInside(workspaceId, agentId, starter.userId);
+    if (isAdmin(starter.role)) return true;
+    return holdsAgent(workspaceId, agentId, starter.userId, "team_viewer");
   }
-  const personInside: AgentAuthority["isAdmin"] = (...who) =>
-    agents.isInside ? agents.isInside(...who) : agents.isAdmin(...who);
 
   // For a reach question where use of the agent is already judged, or is not
   // judged at all: whoever is not inside it asks as one of its users.
-  const userRelation = (inside: boolean): AgentRelation =>
-    inside ? "inside" : "usage";
+  const userRelation = (inside: boolean): AgentStanding =>
+    inside ? "team_viewer" : "member";
 
   // A personal key uses an agent as its creator; an agent's key as that
   // agent; any other key has no person.
@@ -605,7 +617,7 @@ export function createAuthorizationPolicy(
     if (!id.success || deps.conversations === undefined) return "error";
     const conversations = deps.conversations;
     if (action === "session.audit_read") {
-      if (!WORKSPACE_MANAGERS.includes(principal.role)) return "role";
+      if (!isAdmin(principal.role)) return "role";
       if (!justified) return "justification_required";
       return (await conversations.placeOf(workspaceId, id.data)) === null
         ? "not_found"
@@ -712,7 +724,7 @@ export function createAuthorizationPolicy(
     if (!parsed.success) return ["error", []];
     const { subject, action, resource } = parsed.data;
     const scope = scopeOf(action);
-    const roles = MANAGEMENT_ROLES[action];
+    const needs = needsOf(action);
     if (!judgedAction(action) || !actionAppliesTo(action, resource.kind)) {
       return ["error", []];
     }
@@ -779,8 +791,7 @@ export function createAuthorizationPolicy(
     }
 
     const { principal } = reading;
-    const manager =
-      principal.kind === "user" && WORKSPACE_MANAGERS.includes(principal.role);
+    const manager = principal.kind === "user" && isAdmin(principal.role);
     // An audit read also names the kind of reason and the record behind it.
     const justified =
       says(subject.justification) &&
@@ -793,7 +804,7 @@ export function createAuthorizationPolicy(
     // A manager who is not the primary owner is refused before the share is
     // read; a member and a key meet the role table further down as before.
     if (
-      PRIMARY_OWNER_ACTIONS.has(action) &&
+      needs?.workspace === "primary_owner" &&
       manager &&
       reading.primaryOwner !== true
     ) {
@@ -972,8 +983,13 @@ export function createAuthorizationPolicy(
         const agentId = await agentOfResource(resource);
         if (agentId === null) return ["not_found", scopes];
         const inside =
-          WORKSPACE_MANAGERS.includes(principal.role) ||
-          (await personInside(resource.owner_scope, agentId, principal.id));
+          isAdmin(principal.role) ||
+          (await holdsAgent(
+            resource.owner_scope,
+            agentId,
+            principal.id,
+            "team_viewer",
+          ));
         const reach = decideReach({
           relation: userRelation(inside),
           place: "web",
@@ -982,19 +998,30 @@ export function createAuthorizationPolicy(
         // An agent is its managing team's: outside it, it does not exist.
         if (!reach.allowed) return [reach.reason, scopes];
       }
-    } else if (roles !== undefined) {
+    } else if (needs !== undefined) {
       if (principal.kind !== "user") return ["role", scopes];
-      if (effect !== "allow" && !roles.includes(principal.role)) {
-        const holds = AGENT_ADMIN_ACTIONS.has(action)
-          ? agents.isAdmin
-          : AGENT_INSIDE_ACTIONS.has(action)
-            ? personInside
-            : null;
-        const agentId = holds && (await agentOfResource(resource));
+      const held = workspaceRelation(
+        principal.role,
+        reading.primaryOwner === true,
+      );
+      if (
+        effect !== "allow" &&
+        !(
+          needs.workspace !== undefined &&
+          relationHolds("workspace", held, needs.workspace)
+        )
+      ) {
+        const agentId =
+          needs.agent === undefined ? null : await agentOfResource(resource);
         if (
-          !holds ||
+          needs.agent === undefined ||
           agentId === null ||
-          !(await holds(principal.workspace_id, agentId, principal.id))
+          !(await holdsAgent(
+            principal.workspace_id,
+            agentId,
+            principal.id,
+            needs.agent,
+          ))
         ) {
           return ["role", scopes];
         }
@@ -1105,7 +1132,7 @@ export function createAuthorizationPolicy(
         );
         const reach = decideReach({
           relation: !allowed
-            ? "outside"
+            ? null
             : userRelation(
                 asksInside &&
                   (await readInside(reading, resource.owner_scope, agentId)),
@@ -1273,8 +1300,8 @@ export function createAuthorizationPolicy(
           {
             userId: principal.id,
             role: principal.role,
-            isAgentAdmin: (agentId) =>
-              agents.isAdmin(ownerScope, agentId, principal.id),
+            relationToAgent: (agentId) =>
+              agents.relationTo(ownerScope, agentId, principal.id),
           },
           deps.channelMembers,
           (error) => {
@@ -1342,7 +1369,7 @@ export function createAuthorizationPolicy(
       );
       return {
         agentId,
-        relation: usage.allowed ? userRelation(inside) : "outside",
+        relation: usage.allowed ? userRelation(inside) : null,
       };
     },
     async authorize(request, options) {

@@ -42,7 +42,7 @@ function setup(open: OpenLostCheckpointNotice[]) {
   const closed: { ids: readonly string[]; closedBy: string }[] = [];
   const admin = createLostCheckpointNoticesAdmin({
     authorization: createAuthorizationPolicy({
-      agents: { agentOf: async () => null, isAdmin: async () => false },
+      agents: { agentOf: async () => null, relationTo: async () => null },
       decisions: { record: async () => {} },
     }),
     store: {

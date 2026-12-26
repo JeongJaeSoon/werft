@@ -299,8 +299,7 @@ function deps(): SlackInteractionDeps {
     agents: {
       agentOf: async () => AGENT,
       agentOfRelease: async () => null,
-      isAdmin: async () => false,
-      isInside: async () => true,
+      relationTo: async () => "team_viewer",
     },
     decisions: {
       record: async (entry) => {

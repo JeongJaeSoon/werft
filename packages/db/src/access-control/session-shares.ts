@@ -413,7 +413,7 @@ export async function submittedSessionsInShare(
  * a workspace session of a public channel (`inPublicChannel`).
  */
 export const usageReachesPublicly = (act: SessionReachAct): boolean =>
-  decideReach({ relation: "usage", place: "public_channel", act }).allowed;
+  decideReach({ relation: "member", place: "public_channel", act }).allowed;
 
 // Past `door`, the share's own rule; a channel's share has no other. The door
 // of a public channel has asked whether the viewer may use the agent. A guest
@@ -1460,7 +1460,7 @@ export async function* approverCandidatePages(
       .select({
         userId: memberships.userId,
         role: memberships.role,
-        agentAdmin: sql<boolean>`(${admin})`,
+        administers: sql<boolean>`(${admin})`,
       })
       .from(memberships)
       .innerJoin(
@@ -1490,7 +1490,7 @@ export async function* approverCandidatePages(
       yield rows.map((row) => ({
         userId: row.userId,
         role: row.role as WorkspaceRole,
-        agentAdmin: row.agentAdmin === true,
+        agentRelation: row.administers === true ? "manager" : null,
       }));
     }
     const last = rows.at(-1);

@@ -1,14 +1,21 @@
 import {
   type AuthorizationAction,
+  type RelationKind,
+  type RelationTo,
+  relationHolds,
   type SessionScope,
-  WORKSPACE_MANAGER_ROLES,
-  WORKSPACE_ROLE_VALUES,
-  type WorkspaceRole,
 } from "@werft-ai/contracts";
 
 /**
+ * The relations an action asks for, by the kind of resource they are to: any
+ * one of them, or one that holds it, is enough. An action on an agent names
+ * who the person is to its workspace and to the agent itself.
+ */
+export type Needs = { readonly [K in RelationKind]?: RelationTo<K> };
+
+/**
  * How the policy judges one action. An action judged by none of `scope`,
- * `sharedScope`, `roles` or `judged` is refused.
+ * `sharedScope`, `needs` or `judged` is refused.
  */
 type ActionRule = {
   /**
@@ -18,29 +25,20 @@ type ActionRule = {
   scope?: SessionScope;
   /** A scope it needs without being the action that scope names. */
   sharedScope?: SessionScope;
-  /** The roles that may do it. An API key never holds one, whatever its scopes. */
-  roles?: readonly WorkspaceRole[];
-  /** Judged by its own lines of the policy, not by a scope or a role. */
+  /** Who may do it. An API key has no relation, whatever its scopes. */
+  needs?: Needs;
+  /** Judged by its own lines of the policy, not by a scope or a relation. */
   judged?:
     | "share"
     | "workspace_read"
     | "reenable"
     | "agent_read"
     | "conversation";
-  /** What a manager may do on a session outside its share, given a reason. */
+  /** What an admin may do on a session outside its share, given a reason. */
   outOfShare?: true;
-  /** What an agent's admin may also do on that agent, whatever their role. */
-  agentAdmin?: true;
-  /**
-   * What everyone inside the agent may do on it: its admins and its managing
-   * team's members as they are now.
-   */
-  agentInside?: true;
-  /** Of those `roles` names, only the workspace's primary owner. */
-  primaryOwner?: true;
-  /** Of the sessions, only a frozen one, so a role alone does not settle it. */
+  /** Of the sessions, only a frozen one, so a relation alone does not settle it. */
   frozenOnly?: true;
-  /** Recorded when allowed, besides every action with roles or a conversation's. */
+  /** Recorded when allowed, besides every action with needs or a conversation's. */
   recordAllowed?: true;
   /**
    * An ordinary allow of it changes nothing, so the same one again within
@@ -49,44 +47,48 @@ type ActionRule = {
   readOnly?: true;
 };
 
-const MANAGERS: readonly WorkspaceRole[] = WORKSPACE_MANAGER_ROLES;
-const EVERY_ROLE: readonly WorkspaceRole[] = WORKSPACE_ROLE_VALUES;
-
 // One row per action, so adding an action is adding its row.
 const ACTION_RULES: Record<AuthorizationAction, ActionRule> = {
   "workspace.read": { judged: "workspace_read", readOnly: true },
-  "workspace.manage": { roles: MANAGERS },
-  "workspace.emergency_stop": { roles: MANAGERS },
-  "audit_retention.manage": { roles: MANAGERS, primaryOwner: true },
-  "audit_log.read": { roles: MANAGERS },
-  "member.manage": { roles: MANAGERS },
-  "team.manage": { roles: MANAGERS },
-  "api_key.manage": { roles: MANAGERS, agentAdmin: true },
-  "api_key.manage_own": { roles: EVERY_ROLE },
-  "account.link": { roles: EVERY_ROLE },
-  "agent.create": { roles: EVERY_ROLE },
+  "workspace.manage": { needs: { workspace: "admin" } },
+  "workspace.emergency_stop": { needs: { workspace: "admin" } },
+  "audit_retention.manage": { needs: { workspace: "primary_owner" } },
+  "audit_log.read": { needs: { workspace: "admin" } },
+  "member.manage": { needs: { workspace: "admin" } },
+  "team.manage": { needs: { workspace: "admin" } },
+  "api_key.manage": { needs: { workspace: "admin", agent: "manager" } },
+  "api_key.manage_own": { needs: { workspace: "member" } },
+  "account.link": { needs: { workspace: "member" } },
+  "agent.create": { needs: { workspace: "member" } },
   // Judged by who is inside the agent rather than by role, and an ordinary
   // allow when allowed: they change nothing.
   "agent.read": { judged: "agent_read", readOnly: true },
   "agent.settings_read": { judged: "agent_read", readOnly: true },
-  "agent.manage": { roles: MANAGERS, agentAdmin: true },
-  "agent.emergency_stop": { roles: MANAGERS, agentAdmin: true },
-  "agent.admin.manage": { roles: MANAGERS, agentAdmin: true },
-  "agent.ownerless.manage": { roles: MANAGERS },
-  "agent.usage.manage": { roles: MANAGERS, agentAdmin: true },
-  "agent.budget_read": { roles: MANAGERS, agentAdmin: true },
-  "agent.budget.manage": { roles: MANAGERS },
-  "api_connection.manage": { roles: MANAGERS },
-  "binding.manage": { roles: MANAGERS, agentAdmin: true },
-  // No role approves: only the agent's own admins do, workspace admins
-  // included only when they administer the agent.
-  "binding.approve": { roles: [], agentAdmin: true },
+  "agent.manage": { needs: { workspace: "admin", agent: "manager" } },
+  "agent.emergency_stop": {
+    needs: { workspace: "admin", agent: "team_member" },
+  },
+  "agent.admin.manage": { needs: { workspace: "admin", agent: "manager" } },
+  "agent.ownerless.manage": { needs: { workspace: "admin" } },
+  "agent.usage.manage": { needs: { workspace: "admin", agent: "manager" } },
+  "agent.budget_read": { needs: { workspace: "admin", agent: "team_member" } },
+  "agent.budget.manage": { needs: { workspace: "admin" } },
+  "api_connection.manage": { needs: { workspace: "admin" } },
+  "binding.manage": { needs: { workspace: "admin", agent: "manager" } },
+  // The workspace's admins approve only where they manage the agent.
+  "binding.approve": { needs: { agent: "manager" } },
   "binding.reenable": { judged: "reenable", recordAllowed: true },
   // Making a routine and stopping it are judged as a start in its channel;
   // this turns one on again or deletes it, beside the one who made it.
-  "routine.manage": { roles: MANAGERS, agentAdmin: true, recordAllowed: true },
+  "routine.manage": {
+    needs: { workspace: "admin", agent: "manager" },
+    recordAllowed: true,
+  },
   // The same people turn one on again; this alone is let through on Slack.
-  "routine.resume": { roles: MANAGERS, agentAdmin: true, recordAllowed: true },
+  "routine.resume": {
+    needs: { workspace: "admin", agent: "manager" },
+    recordAllowed: true,
+  },
   "session.read": { scope: "sessions:read", readOnly: true },
   "session.submit": { scope: "sessions:write" },
   "session.approve": { scope: "sessions:approve", recordAllowed: true },
@@ -95,20 +97,19 @@ const ACTION_RULES: Record<AuthorizationAction, ActionRule> = {
   "session.share": { judged: "share", recordAllowed: true },
   "session.rename": { sharedScope: "sessions:write" },
   "session.audit_read": {
-    roles: MANAGERS,
-    primaryOwner: true,
+    needs: { workspace: "primary_owner" },
     outOfShare: true,
   },
-  "session.admin_list": { roles: MANAGERS },
-  "audit_target.list": { roles: MANAGERS, primaryOwner: true },
-  "audit_slack_text.manage": { roles: MANAGERS, primaryOwner: true },
-  "session.cleanup_restore": { roles: MANAGERS },
-  "conversation.hide": { roles: MANAGERS },
-  "conversation.hide_request": { roles: EVERY_ROLE },
-  "conversation.delete": { roles: MANAGERS, primaryOwner: true },
-  "session.execution_revoke": { roles: MANAGERS },
+  "session.admin_list": { needs: { workspace: "admin" } },
+  "audit_target.list": { needs: { workspace: "primary_owner" } },
+  "audit_slack_text.manage": { needs: { workspace: "primary_owner" } },
+  "session.cleanup_restore": { needs: { workspace: "admin" } },
+  "conversation.hide": { needs: { workspace: "admin" } },
+  "conversation.hide_request": { needs: { workspace: "member" } },
+  "conversation.delete": { needs: { workspace: "primary_owner" } },
+  "session.execution_revoke": { needs: { workspace: "admin" } },
   "session.admin_close_pull_requests": {
-    roles: MANAGERS,
+    needs: { workspace: "admin" },
     outOfShare: true,
     frozenOnly: true,
   },
@@ -118,23 +119,27 @@ const ACTION_RULES: Record<AuthorizationAction, ActionRule> = {
   "conversation.view": { judged: "conversation" },
   "conversation.post": { judged: "conversation" },
   "task.spawn": { judged: "conversation" },
-  "usage.installation_read": { roles: MANAGERS },
-  "usage.agent_read": { roles: MANAGERS, agentInside: true },
-  "usage.people_read": { roles: MANAGERS },
-  "judgment.read": { roles: MANAGERS, agentAdmin: true },
+  "usage.installation_read": { needs: { workspace: "admin" } },
+  "usage.agent_read": { needs: { workspace: "admin", agent: "team_viewer" } },
+  "usage.people_read": { needs: { workspace: "admin" } },
+  "judgment.read": { needs: { workspace: "admin", agent: "team_member" } },
   // Opens the list; which turns are in it is conversation.view's.
-  "conversation_turn.read": { roles: MANAGERS, agentInside: true },
-  "egress_denial.read": { roles: MANAGERS, agentAdmin: true },
-  "egress_access.read": { roles: MANAGERS, agentAdmin: true },
-  "launch_record.read": { roles: MANAGERS, agentAdmin: true },
-  "egress_destination.read": { roles: MANAGERS, agentAdmin: true },
-  "egress_request.create": { roles: MANAGERS, agentAdmin: true },
-  "installation.settings.manage": { roles: MANAGERS },
-  "login_method.manage": { roles: MANAGERS, primaryOwner: true },
-  "session_cleanup.manage": { roles: MANAGERS, primaryOwner: true },
-  "primary_owner.transfer": { roles: MANAGERS, primaryOwner: true },
-  "achievement_rule.manage": { roles: MANAGERS },
-  "achievement.review": { roles: MANAGERS, agentAdmin: true },
+  "conversation_turn.read": {
+    needs: { workspace: "admin", agent: "team_viewer" },
+  },
+  "egress_denial.read": { needs: { workspace: "admin", agent: "team_member" } },
+  "egress_access.read": { needs: { workspace: "admin", agent: "team_member" } },
+  "launch_record.read": { needs: { workspace: "admin", agent: "team_member" } },
+  "egress_destination.read": {
+    needs: { workspace: "admin", agent: "team_member" },
+  },
+  "egress_request.create": { needs: { workspace: "admin", agent: "manager" } },
+  "installation.settings.manage": { needs: { workspace: "admin" } },
+  "login_method.manage": { needs: { workspace: "primary_owner" } },
+  "session_cleanup.manage": { needs: { workspace: "primary_owner" } },
+  "primary_owner.transfer": { needs: { workspace: "primary_owner" } },
+  "achievement_rule.manage": { needs: { workspace: "admin" } },
+  "achievement.review": { needs: { workspace: "admin", agent: "team_member" } },
   "memory.read": {},
   "memory.write": {},
   "artifact.read": {},
@@ -164,25 +169,25 @@ export function scopeOf(action: AuthorizationAction): SessionScope | undefined {
   return rule.scope ?? rule.sharedScope;
 }
 
-export const MANAGEMENT_ROLES: Partial<
-  Record<AuthorizationAction, readonly WorkspaceRole[]>
-> = Object.fromEntries(
-  RULES.flatMap(([action, rule]) =>
-    rule.roles === undefined ? [] : [[action, rule.roles]],
-  ),
-);
+/** Who may do the action; undefined where its scope or its own lines say. */
+export const needsOf = (action: AuthorizationAction): Needs | undefined =>
+  ACTION_RULES[action].needs;
 
+/**
+ * Who a member of a role is to the workspace. The primary owner is an admin
+ * named on the workspace itself, never someone the role alone makes.
+ */
+export const workspaceRelation = (role: string, primaryOwner: boolean) =>
+  primaryOwner && relationHolds("workspace", role, "admin")
+    ? "primary_owner"
+    : role;
+
+/** The actions settled by who the person is, not by a scope or a place. */
+export const RELATION_ACTIONS = actionsWhere(
+  (rule) => rule.needs !== undefined,
+);
 export const OUT_OF_SHARE_ACTIONS = actionsWhere(
   (rule) => rule.outOfShare === true,
-);
-export const AGENT_ADMIN_ACTIONS = actionsWhere(
-  (rule) => rule.agentAdmin === true,
-);
-export const AGENT_INSIDE_ACTIONS = actionsWhere(
-  (rule) => rule.agentInside === true,
-);
-export const PRIMARY_OWNER_ACTIONS = actionsWhere(
-  (rule) => rule.primaryOwner === true,
 );
 export const FROZEN_ONLY_ACTIONS = actionsWhere(
   (rule) => rule.frozenOnly === true,
@@ -195,7 +200,7 @@ export const CONVERSATION_ACTIONS = actionsWhere(
 );
 export const RECORDED_ALLOW_ACTIONS = actionsWhere(
   (rule) =>
-    rule.roles !== undefined ||
+    rule.needs !== undefined ||
     rule.judged === "conversation" ||
     rule.recordAllowed === true,
 );
@@ -217,7 +222,7 @@ export function judgedAction(action: AuthorizationAction): boolean {
   const rule = ACTION_RULES[action];
   return (
     scopeOf(action) !== undefined ||
-    rule.roles !== undefined ||
+    rule.needs !== undefined ||
     rule.judged !== undefined
   );
 }

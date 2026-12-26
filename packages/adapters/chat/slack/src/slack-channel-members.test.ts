@@ -616,7 +616,7 @@ describe("Slack channel member check for an answer", () => {
     const admin = (userId: string) => ({
       userId,
       role: "admin" as const,
-      agentAdmin: false,
+      agentRelation: null,
     });
     const unlinked = setup();
     expect(

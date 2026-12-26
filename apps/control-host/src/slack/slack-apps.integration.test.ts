@@ -824,7 +824,7 @@ integration("Slack apps and the config token on PostgreSQL", () => {
       const authority: AgentAuthority = {
         agentOf: async (_workspace, resource) =>
           resource.kind === "agent" ? resource.id : null,
-        isAdmin: async () => false,
+        relationTo: async () => null,
       };
       return {
         slack,

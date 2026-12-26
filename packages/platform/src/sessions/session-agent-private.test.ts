@@ -79,10 +79,10 @@ function setup(options: {
           usageOfRelease: async () => ({
             agentId: AGENT,
             relation: !options.usage?.allowed
-              ? "outside"
+              ? null
               : (options.inside ?? true)
-                ? "inside"
-                : "usage",
+                ? "team_viewer"
+                : "member",
           }),
         }),
   };

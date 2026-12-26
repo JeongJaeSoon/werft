@@ -1,7 +1,7 @@
 import {
   type AuthorizationReason,
   type AuthorizationSurface,
-  WORKSPACE_MANAGER_ROLES,
+  relationHolds,
   type WorkspaceRole,
 } from "@werft-ai/contracts";
 import type {
@@ -35,8 +35,6 @@ const REASONS = {
   unreadable: "slack_account_unreadable",
 } as const satisfies Record<HeldKind, GuestStanding["reason"]>;
 
-const MANAGERS: readonly WorkspaceRole[] = WORKSPACE_MANAGER_ROLES;
-
 /**
  * Whether someone their linked accounts say is `kind` is held to the guest
  * setting: a guest whatever their role, and one of another organization or
@@ -49,7 +47,7 @@ export const heldKindOf = (
   role: WorkspaceRole | null,
 ): HeldKind | null =>
   kind === "member" ||
-  (kind !== "guest" && role !== null && MANAGERS.includes(role))
+  (kind !== "guest" && relationHolds("workspace", role, "admin"))
     ? null
     : kind;
 

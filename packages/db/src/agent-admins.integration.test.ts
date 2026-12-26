@@ -193,12 +193,12 @@ integration("agent admins, the admin role and agent keys on PostgreSQL", () => {
       .set({ disabledAt: new Date() })
       .where(eq(memberships.userId, member.actor?.userId ?? ""));
     expect(
-      await createDatabaseAgentAuthority(db).isAdmin(
+      await createDatabaseAgentAuthority(db).relationTo(
         workspaceId,
         mine.agent.id,
         member.actor?.userId ?? "",
       ),
-    ).toBe(false);
+    ).toBeNull();
   });
 
   test("an agent of the holding team keeps its last admin row: the service says LAST_AGENT_ADMIN and the database refuses at commit", async () => {

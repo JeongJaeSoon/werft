@@ -52,9 +52,8 @@ const agents: AgentAuthority = {
   async agentOf(_workspaceId, resource) {
     return resource.kind === "agent" ? resource.id : null;
   },
-  async isAdmin(_workspaceId, agentId, userId) {
-    return agentId === AGENT && userId === PERSON;
-  },
+  relationTo: async (_workspaceId, agentId, userId) =>
+    agentId === AGENT && userId === PERSON ? "manager" : null,
 };
 
 function serviceWith(overrides: Partial<AgentIdentityStore> = {}) {

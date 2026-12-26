@@ -377,7 +377,11 @@ export async function agentSummaries(
   const parked = new Map<string, Set<string>>();
   // The role adds nothing: an agent admin may answer wherever a workspace
   // manager may.
-  const viewerAsAdmin = { userId, role: "member" as const, agentAdmin: true };
+  const viewerAsAdmin = {
+    userId,
+    role: "member" as const,
+    agentRelation: "manager" as const,
+  };
   for (const at of await turnPlacesWithoutChannels(
     db,
     (turnRowId) =>

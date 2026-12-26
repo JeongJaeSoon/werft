@@ -41,7 +41,7 @@ const apiKey = callerFor(
 
 const reader = createInstallationStatusReader({
   authorization: createAuthorizationPolicy({
-    agents: { agentOf: async () => null, isAdmin: async () => false },
+    agents: { agentOf: async () => null, relationTo: async () => null },
     decisions: { record: async () => {} },
   }),
   status: { profile: "test", no_disk_quota: true },
@@ -68,7 +68,7 @@ test("the installation's own addresses are read afresh on every read, as the wat
   let hosts: "known" | "pending" = "pending";
   const watching = createInstallationStatusReader({
     authorization: createAuthorizationPolicy({
-      agents: { agentOf: async () => null, isAdmin: async () => false },
+      agents: { agentOf: async () => null, relationTo: async () => null },
       decisions: { record: async () => {} },
     }),
     status: { profile: "production", no_disk_quota: false },

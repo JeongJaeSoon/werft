@@ -220,7 +220,7 @@ function world(
     usage: {
       usageOf: async (workspace, agentId, who) =>
         who.userId !== null && deny.includes(who.userId)
-          ? { allowed: false, relation: "outside" }
+          ? { allowed: false, relation: null }
           : usageOf(workspace, agentId, who),
     },
     conversations: schema.createPostgresConversationStore(db),

@@ -71,12 +71,11 @@ const agents: AgentAuthority = {
   async agentOf(_workspaceId, resource) {
     return resource.kind === "agent" ? resource.id : null;
   },
-  async isAdmin(_workspaceId, agentId, userId) {
-    return (
-      agentId === AGENT &&
-      (userId === USERS.agent_admin || userId === USERS.team_member)
-    );
-  },
+  relationTo: async (_workspaceId, agentId, userId) =>
+    agentId === AGENT &&
+    (userId === USERS.agent_admin || userId === USERS.team_member)
+      ? "manager"
+      : null,
 };
 
 function caller(who: Who): Caller {

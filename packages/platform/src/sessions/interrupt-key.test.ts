@@ -66,9 +66,7 @@ function policy(identity: IdentityReader) {
     async agentOf() {
       return AGENT;
     },
-    async isAdmin() {
-      return false;
-    },
+    relationTo: async () => null,
     async usageOf() {
       return { allowed: true, basis: "public", teamId: null };
     },

@@ -103,10 +103,10 @@ integration("teams as agent admins on PostgreSQL", () => {
     const agentId = await agent(workspaceId, idOf(owner));
     const team = await newTeam(owner);
     await member(owner, team.id, managed);
-    const isAdmin = (who: Caller) =>
-      authority().isAdmin(workspaceId, agentId, idOf(who));
+    const relationTo = (who: Caller) =>
+      authority().relationTo(workspaceId, agentId, idOf(who));
 
-    expect(await isAdmin(managed)).toBe(false);
+    expect(await relationTo(managed)).toBeNull();
     const assigned = await admins().add({
       actor: acting(owner),
       receiptId: randomUUID(),
@@ -117,8 +117,8 @@ integration("teams as agent admins on PostgreSQL", () => {
       outcome: "added",
       admins: { teams: [{ teamId: team.id, name: team.name }] },
     });
-    expect(await isAdmin(managed)).toBe(true);
-    expect(await isAdmin(outside)).toBe(false);
+    expect(await relationTo(managed)).toBe("manager");
+    expect(await relationTo(outside)).toBeNull();
     expect(
       (await admins().listAdministered(workspaceId, idOf(managed), 50)).map(
         (a) => a.id,
@@ -127,24 +127,24 @@ integration("teams as agent admins on PostgreSQL", () => {
 
     // Out of the team: out of the agent, from the next read on.
     await member(owner, team.id, managed, false);
-    expect(await isAdmin(managed)).toBe(false);
+    expect(await relationTo(managed)).toBeNull();
     expect(
       await admins().listAdministered(workspaceId, idOf(managed), 50),
     ).toEqual([]);
 
     // Back in, then a disabled membership holds nothing through the team.
     await member(owner, team.id, managed);
-    expect(await isAdmin(managed)).toBe(true);
+    expect(await relationTo(managed)).toBe("manager");
     await db
       .update(memberships)
       .set({ disabledAt: new Date() })
       .where(eq(memberships.userId, idOf(managed)));
-    expect(await isAdmin(managed)).toBe(false);
+    expect(await relationTo(managed)).toBeNull();
     await db
       .update(memberships)
       .set({ disabledAt: null })
       .where(eq(memberships.userId, idOf(managed)));
-    expect(await isAdmin(managed)).toBe(true);
+    expect(await relationTo(managed)).toBe("manager");
 
     // Deleting the team ends what it lent.
     await teams().delete({
@@ -152,7 +152,7 @@ integration("teams as agent admins on PostgreSQL", () => {
       receiptId: randomUUID(),
       teamId: team.id,
     });
-    expect(await isAdmin(managed)).toBe(false);
+    expect(await relationTo(managed)).toBeNull();
     expect(
       await db
         .select()
@@ -225,9 +225,9 @@ integration("teams as agent admins on PostgreSQL", () => {
     expect(
       await change(owner, { kind: "user", id: idOf(plain) }, false),
     ).toMatchObject({ outcome: "removed" });
-    expect(await authority().isAdmin(workspaceId, agentId, idOf(plain))).toBe(
-      false,
-    );
+    expect(
+      await authority().relationTo(workspaceId, agentId, idOf(plain)),
+    ).toBeNull();
     const listed = await admins().list(workspaceId, agentId);
     expect(listed?.users.map((u) => u.userId).sort()).toEqual(
       [idOf(owner), idOf(creator)].sort(),

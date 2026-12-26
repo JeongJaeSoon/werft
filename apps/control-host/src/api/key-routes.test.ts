@@ -499,7 +499,7 @@ describe("a key's answer never reaches the self-approval judgment", () => {
         identity: identityOf(kind, record),
         agents: {
           agentOf: async () => record.agentId ?? null,
-          isAdmin: async () => false,
+          relationTo: async () => null,
           usageOf: async () => ({
             allowed: true,
             basis: "public",

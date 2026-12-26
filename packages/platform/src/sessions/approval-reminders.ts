@@ -1,4 +1,4 @@
-import type { UserId } from "@werft-ai/contracts";
+import { relationHolds, type UserId } from "@werft-ai/contracts";
 import { approverRule } from "../access-control/index.ts";
 import type {
   ApprovalPlace,
@@ -106,7 +106,7 @@ export function reminderRecipients(
     as:
       person.userId.toLowerCase() === requester
         ? ("requester" as const)
-        : person.agentAdmin
+        : relationHolds("agent", person.agentRelation, "team_member")
           ? ("agent_admin" as const)
           : null,
   }));
@@ -118,7 +118,7 @@ export function reminderRecipients(
         ? requesters
         : admins
       : stage === "first"
-        ? rule.agentAdmins
+        ? rule.agent
           ? admins
           : requesters
         : [...requesters, ...admins];

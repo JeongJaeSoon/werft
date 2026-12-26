@@ -774,9 +774,8 @@ integration("linked_accounts on PostgreSQL", () => {
         identity: createDatabaseIdentityReader(db),
         agents: {
           agentOf: async () => null,
-          isAdmin: async () => false,
-          isInside: async (_ws, agent, person) =>
-            agent === agentId && person === user,
+          relationTo: async (_ws, agent, person) =>
+            agent === agentId && person === user ? "team_viewer" : null,
         },
       });
       const subject = installationSubject(ws, user, {

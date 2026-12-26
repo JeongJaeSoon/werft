@@ -36,7 +36,10 @@ import {
   makeFixtureRelease,
   sessionPinColumns,
 } from "../packages/db/src/testing/spec-pins.ts";
-import { PRIMARY_OWNER_ACTIONS } from "../packages/platform/src/access-control/action-rules.ts";
+import {
+  needsOf,
+  RELATION_ACTIONS,
+} from "../packages/platform/src/access-control/action-rules.ts";
 import { decideUsage } from "../packages/platform/src/access-control/agent-usage-decision.ts";
 import { approves } from "../packages/platform/src/access-control/approvers.ts";
 import { permissionSources } from "../packages/platform/src/access-control/permission-policy.ts";
@@ -189,7 +192,9 @@ test("the primary owner's own acts, and the denial that does not reach them", as
       person === "primary",
     );
   };
-  const actions = [...PRIMARY_OWNER_ACTIONS];
+  const actions = [...RELATION_ACTIONS].filter(
+    (action) => needsOf(action)?.workspace === "primary_owner",
+  );
   const expected = await Promise.all(
     actions.map((action) =>
       cellsOf(both, [{}], (person, world) =>
@@ -232,13 +237,11 @@ test("what each relation to an agent lets a person do", async () => {
           scope: "private",
           agentKey: false,
           personless: false,
-          workspaceManager: who.role === "admin",
-          directAdmin: who.userId === PEOPLE.agent_admin,
+          workspaceAdmin: who.role === "admin",
+          named: who.userId === PEOPLE.agent_admin,
           usageTeams:
             listed && who.userId === PEOPLE.outside ? [randomUUID()] : [],
-          adminTeams: [],
-          managingAdmin: null,
-          managingMember: null,
+          teams: [],
         }),
     },
   });
@@ -344,7 +347,8 @@ test("who answers a request, by where it was asked", async () => {
           {
             userId,
             role: userId === PEOPLE.admin ? "admin" : "member",
-            isAgentAdmin: async () => userId === PEOPLE.agent_admin,
+            relationToAgent: async () =>
+              userId === PEOPLE.agent_admin ? "manager" : null,
           },
           { answerMembership: async () => membership },
         ),

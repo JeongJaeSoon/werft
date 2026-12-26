@@ -99,7 +99,7 @@ function admin(
         return [UPDATED];
       },
       authorization: createAuthorizationPolicy({
-        agents: { agentOf: async () => null, isAdmin: async () => false },
+        agents: { agentOf: async () => null, relationTo: async () => null },
         decisions: { record: async () => {} },
       }),
       store: memory.store,

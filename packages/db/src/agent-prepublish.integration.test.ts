@@ -1,6 +1,10 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { scopesForRole, type WorkspaceRole } from "@werft-ai/contracts";
+import {
+  relationHolds,
+  scopesForRole,
+  type WorkspaceRole,
+} from "@werft-ai/contracts";
 import { type Caller, callerFor, type TeamActor } from "@werft-ai/platform";
 import {
   createTempDatabase,
@@ -266,11 +270,12 @@ integration("unpublished agents and preview sessions on PostgreSQL", () => {
             ),
           )
       ).length === 1;
-    const inside = await createDatabaseAgentAuthority(db).isInside?.(
+    const relation = await createDatabaseAgentAuthority(db).relationTo(
       w.ws,
       w.agentId,
       userId,
     );
+    const inside = relationHolds("agent", relation, "team_viewer");
     const listed = (
       await createPostgresAgentStore(db).list(w.ws, { limit: 50 }, { userId })
     ).items.some((item) => item.id === w.agentId);
@@ -288,7 +293,7 @@ integration("unpublished agents and preview sessions on PostgreSQL", () => {
     return {
       usage: decision.allowed,
       predicate,
-      inside: inside === true,
+      inside,
       listed,
       locked,
     };
@@ -353,7 +358,7 @@ integration("unpublished agents and preview sessions on PostgreSQL", () => {
       allowed: true,
       basis: "agent_key",
       teamId: null,
-      relation: "inside",
+      relation: "team_viewer",
     });
     const unbound = await usageOf(db, {
       workspaceId: w.ws,

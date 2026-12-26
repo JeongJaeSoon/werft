@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import {
-  type AgentRelation,
+  type AgentStanding,
   decideReach,
   type ReachQuestion,
-  relationOf,
+  standingOf,
 } from "./agent-reach.ts";
 import type { UsageFacts } from "./agent-usage-decision.ts";
 
@@ -16,7 +16,7 @@ const LETTERS = {
   not_found: "n",
   dm_off: "d",
 } as const;
-const RELATIONS: readonly AgentRelation[] = ["inside", "usage", "outside"];
+const RELATIONS: readonly AgentStanding[] = ["team_viewer", "member", null];
 
 type Row = Omit<ReachQuestion, "relation">;
 
@@ -225,32 +225,36 @@ describe("decideReach", () => {
   });
 });
 
-// The facts `usageOf` reads of an unpublished agent: scope private, no usage
-// team, no managing member, a managing admin only where the role makes one.
-describe("relationOf", () => {
+describe("standingOf", () => {
   const none: UsageFacts = {
     scope: "private",
     agentKey: false,
     personless: false,
-    workspaceManager: false,
-    directAdmin: false,
+    workspaceAdmin: false,
+    named: false,
     usageTeams: [],
-    adminTeams: [],
-    managingAdmin: null,
-    managingMember: null,
+    teams: [],
   };
+  const inTeam = (relation: "manager" | "team_member" | "team_viewer") => ({
+    teams: [{ teamId: "t", relation }],
+  });
 
-  test.each<[string, Partial<UsageFacts>, AgentRelation]>([
-    ["the agent's key", { agentKey: true }, "inside"],
-    ["a workspace manager", { workspaceManager: true }, "inside"],
-    ["a direct admin", { directAdmin: true }, "inside"],
-    ["a member of a lent admin team", { adminTeams: ["t"] }, "inside"],
-    ["an admin in the managing team", { managingAdmin: "t" }, "inside"],
-    ["a member of the managing team", { managingMember: "t" }, "inside"],
-    ["a member of a usage team", { usageTeams: ["t"] }, "usage"],
-    ["anyone, the agent open", { scope: "workspace" }, "usage"],
-    ["no one the agent lists", {}, "outside"],
+  test.each<[string, Partial<UsageFacts>, AgentStanding]>([
+    ["the agent's key", { agentKey: true }, "team_viewer"],
+    ["a workspace admin", { workspaceAdmin: true }, "team_viewer"],
+    ["one named on it", { named: true }, "manager"],
+    ["one a team makes its manager", inTeam("manager"), "manager"],
+    ["one of a team it is on", inTeam("team_member"), "team_member"],
+    ["one of the holding team", inTeam("team_viewer"), "team_viewer"],
+    [
+      "one in two teams, by the stronger",
+      { teams: [...inTeam("team_member").teams, ...inTeam("manager").teams] },
+      "manager",
+    ],
+    ["a member of a usage team", { usageTeams: ["t"] }, "member"],
+    ["anyone, the agent open", { scope: "workspace" }, "member"],
+    ["no one the agent lists", {}, null],
   ])("%s", (_name, facts, expected) => {
-    expect(relationOf({ ...none, ...facts })).toBe(expected);
+    expect(standingOf({ ...none, ...facts })).toBe(expected);
   });
 });

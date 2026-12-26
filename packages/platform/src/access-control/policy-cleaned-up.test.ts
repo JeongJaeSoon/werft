@@ -48,7 +48,7 @@ function policy(cleanedUp: Date | null) {
           : {}),
       }),
     },
-    agents: { agentOf: async () => AGENT, isAdmin: async () => false },
+    agents: { agentOf: async () => AGENT, relationTo: async () => null },
     sessions: {
       // A private session of its creator: the admin reads it only with a reason.
       visibleTo: async (_owner, _id, viewer) =>

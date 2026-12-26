@@ -1,6 +1,7 @@
 import type {
   StartingRoutine,
   TurnRecord,
+  UsageBasis,
   UsageDecision,
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
@@ -38,6 +39,16 @@ export function turnAwaitsInput(sessionId: SQL): SQL {
     WHERE t."session_id" = ${sessionId} AND t."status" = 'needs_input')`;
 }
 
+// A stored basis keeps the word it was first written with.
+const STORED_BASIS = {
+  public: "public",
+  team: "team",
+  workspace: "workspace",
+  manager: "agent_admin",
+  team_member: "manager",
+  agent_key: "agent_key",
+} as const satisfies Record<UsageBasis, string>;
+
 // What a turn, and the session's first one, keep of who asked and why they
 // could. A key with no person is the requester itself, and so is a Slack
 // bot the agent answers (its Slack user id) and a routine whose run it is.
@@ -53,7 +64,7 @@ export function usageRecord(usage: UsageDecision | null, requester: Requester) {
             ? ("slack_bot" as const)
             : null;
   return {
-    usageBasis: usage?.allowed ? usage.basis : null,
+    usageBasis: usage?.allowed ? STORED_BASIS[usage.basis] : null,
     usageTeamId: usage?.allowed ? usage.teamId : null,
     requesterKind: kind,
     requesterId:

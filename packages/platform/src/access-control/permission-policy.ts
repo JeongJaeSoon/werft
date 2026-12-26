@@ -7,6 +7,7 @@ import {
   type PermissionPreview,
   type PermissionSource,
   permissionPolicySchema,
+  relationHolds,
   scopesForRole,
   WORKSPACE_ROLE_VALUES,
   type WorkspacePermissionRule,
@@ -14,13 +15,11 @@ import {
 } from "@werft-ai/contracts";
 import { parseDocument, stringify } from "yaml";
 import {
-  AGENT_ADMIN_ACTIONS,
-  AGENT_INSIDE_ACTIONS,
   judgedAction,
-  MANAGEMENT_ROLES,
+  needsOf,
   OUT_OF_SHARE_ACTIONS,
-  PRIMARY_OWNER_ACTIONS,
   scopeOf,
+  workspaceRelation,
 } from "./action-rules.ts";
 import { SessionServiceError } from "./service-errors.ts";
 
@@ -43,10 +42,22 @@ export type RoleAction = Exclude<
   (typeof ASSIGNABLE)[number]
 >;
 
+function workspaceHolds(
+  role: string,
+  action: AuthorizationAction,
+  primaryOwner: boolean,
+): boolean {
+  const needed = needsOf(action)?.workspace;
+  return (
+    needed !== undefined &&
+    relationHolds("workspace", workspaceRelation(role, primaryOwner), needed)
+  );
+}
+
 /** Workspace defaults. A scope is necessary but does not prove resource access. */
 export const permissionMatrix = AUTHORIZATION_ACTION_VALUES.map((action) => {
   const scope = scopeOf(action);
-  const roles = MANAGEMENT_ROLES[action];
+  const needs = needsOf(action);
   return {
     action,
     roles: scope
@@ -55,18 +66,20 @@ export const permissionMatrix = AUTHORIZATION_ACTION_VALUES.map((action) => {
         )
       : action === "workspace.read"
         ? [...WORKSPACE_ROLE_VALUES]
-        : [...(roles ?? [])],
+        : WORKSPACE_ROLE_VALUES.filter((role) =>
+            workspaceHolds(role, action, true),
+          ),
     scope: scope ?? null,
-    agent_admin: AGENT_ADMIN_ACTIONS.has(action),
-    agent_inside: AGENT_INSIDE_ACTIONS.has(action),
-    primary_owner: PRIMARY_OWNER_ACTIONS.has(action),
+    agent_admin: needs?.agent === "manager" || needs?.agent === "team_member",
+    agent_inside: needs?.agent === "team_viewer",
+    primary_owner: needs?.workspace === "primary_owner",
     outside_share: OUT_OF_SHARE_ACTIONS.has(action),
     assignable: ASSIGNABLE_ACTIONS.has(action),
     check: !judgedAction(action)
       ? "unavailable"
       : scope
         ? "scope"
-        : roles
+        : needs
           ? "role"
           : "resource",
   } as const;
@@ -299,11 +312,12 @@ export function holdsWorkspacePermission(
   sources: readonly PermissionSource[],
   primaryOwner = false,
 ): boolean {
-  if (PRIMARY_OWNER_ACTIONS.has(action) && !primaryOwner) return false;
-  const roles = MANAGEMENT_ROLES[action];
-  if (!roles) return false;
+  // A scope's permission is no workspace right, however it was assigned.
+  if (needsOf(action) === undefined) return false;
   const effect = permissionEffect(action, sources);
-  return effect === null ? roles.includes(role) : effect === "allow";
+  return effect === null
+    ? workspaceHolds(role, action, primaryOwner)
+    : effect === "allow";
 }
 
 /**

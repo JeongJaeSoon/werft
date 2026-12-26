@@ -95,7 +95,7 @@ async function dmReach(
     keyAgentId: null,
   });
   const record =
-    relation === "outside" ? null : await deps.agents.get(workspaceId, agentId);
+    relation === null ? null : await deps.agents.get(workspaceId, agentId);
   const reach = decideReach({
     relation,
     place: "dm",

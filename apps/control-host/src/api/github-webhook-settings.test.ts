@@ -112,7 +112,7 @@ function admin(
     warned,
     admin: createGitHubWebhookSettingsAdmin({
       authorization: createAuthorizationPolicy({
-        agents: { agentOf: async () => null, isAdmin: async () => false },
+        agents: { agentOf: async () => null, relationTo: async () => null },
         decisions: { record: async () => {} },
       }),
       store: memory.store,
@@ -234,7 +234,7 @@ describe("the GitHub webhook settings service", () => {
     });
     const service = createGitHubWebhookSettingsAdmin({
       authorization: createAuthorizationPolicy({
-        agents: { agentOf: async () => null, isAdmin: async () => false },
+        agents: { agentOf: async () => null, relationTo: async () => null },
         decisions: { record: async () => {} },
       }),
       store: memory.store,
@@ -281,7 +281,7 @@ describe("the GitHub webhook settings service", () => {
     ];
     const service = createGitHubWebhookSettingsAdmin({
       authorization: createAuthorizationPolicy({
-        agents: { agentOf: async () => null, isAdmin: async () => false },
+        agents: { agentOf: async () => null, relationTo: async () => null },
         decisions: { record: async () => {} },
       }),
       store: memory.store,
@@ -349,7 +349,7 @@ describe("the GitHub webhook settings service", () => {
       const sent: string[] = [];
       const service = createGitHubWebhookSettingsAdmin({
         authorization: createAuthorizationPolicy({
-          agents: { agentOf: async () => null, isAdmin: async () => false },
+          agents: { agentOf: async () => null, relationTo: async () => null },
           decisions: { record: async () => {} },
         }),
         store: memory.store,

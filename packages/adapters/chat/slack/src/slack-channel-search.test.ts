@@ -63,8 +63,8 @@ const agentAuthority: AgentAuthority = {
     resource.kind === "agent" && [AGENT, BARE_AGENT].includes(resource.id)
       ? resource.id
       : null,
-  isAdmin: async (_workspace, _agent, userId) =>
-    userId === agentAdmin.subject.principal?.id,
+  relationTo: async (_workspace, _agent, userId) =>
+    userId === agentAdmin.subject.principal?.id ? "manager" : null,
 };
 
 const admin = user("admin");

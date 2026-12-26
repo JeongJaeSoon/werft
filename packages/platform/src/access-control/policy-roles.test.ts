@@ -51,13 +51,12 @@ const agents: AgentAuthority = {
     if (resource.kind === "agent") return resource.id;
     return AGENT_OF[resource.id] ?? null;
   },
-  async isAdmin(workspaceId, agentId, userId) {
-    return (
-      workspaceId === WORKSPACE &&
-      agentId === AGENT_A &&
-      userId === USERS.agent_admin
-    );
-  },
+  relationTo: async (workspaceId, agentId, userId) =>
+    workspaceId === WORKSPACE &&
+    agentId === AGENT_A &&
+    userId === USERS.agent_admin
+      ? "manager"
+      : null,
 };
 
 function user(role: WorkspaceRole, id: string): Principal {
@@ -555,8 +554,8 @@ describe("role table", () => {
         },
         agents: {
           ...agents,
-          isAdmin: async (_workspaceId, agentId, userId) =>
-            agentId === AGENT_A && userId === USERS[role],
+          relationTo: async (_workspaceId, agentId, userId) =>
+            agentId === AGENT_A && userId === USERS[role] ? "manager" : null,
         },
       });
       const caller = callerFor(user(role, USERS[role]), { kind: "web" }, "r");
@@ -747,7 +746,7 @@ describe("the resource's agent", () => {
         agentOf: async () => {
           throw new Error("connection terminated");
         },
-        isAdmin: async () => {
+        relationTo: async () => {
           throw new Error("connection terminated");
         },
       },
@@ -779,13 +778,10 @@ describe("reading an agent: who is inside it (agent-rbac (b))", () => {
         ? resource.id
         : null;
     },
-    isAdmin: agents.isAdmin,
-    async isInside(workspaceId, agentId, userId) {
-      return (
-        (await agents.isAdmin(workspaceId, agentId, userId)) ||
-        (agentId === AGENT_A && userId === TEAM_MEMBER)
-      );
-    },
+    relationTo: async (workspaceId, agentId, userId) =>
+      agentId === AGENT_A && userId === TEAM_MEMBER
+        ? "team_viewer"
+        : agents.relationTo(workspaceId, agentId, userId),
   };
   const WHO = {
     W: user("admin", USERS.admin),
@@ -921,12 +917,10 @@ describe("starting a session: whoever may use the agent", () => {
   const RELEASE = "019a0000-0000-7000-8000-00000000d0a1";
   const inside: AgentAuthority = {
     ...agents,
-    async isInside(workspaceId, agentId, userId) {
-      return (
-        (await agents.isAdmin(workspaceId, agentId, userId)) ||
-        (agentId === AGENT_A && userId === TEAM_MEMBER)
-      );
-    },
+    relationTo: async (workspaceId, agentId, userId) =>
+      agentId === AGENT_A && userId === TEAM_MEMBER
+        ? "team_viewer"
+        : agents.relationTo(workspaceId, agentId, userId),
     async agentOfRelease() {
       return AGENT_A;
     },

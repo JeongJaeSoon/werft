@@ -47,9 +47,7 @@ function authority(
   const agents: AgentAuthority = {
     agentOf: async (_workspace, resource) =>
       resource.kind === "session" ? AGENT : resource.id,
-    isAdmin: async () => false,
-    // On the agent's managing team: only the usage answer decides.
-    isInside: async () => true,
+    relationTo: async () => "team_viewer",
     agentOfRelease: async () => AGENT,
     usageOf: async (_workspace, agentId, who) => {
       asked.push({ agentId, who });
@@ -119,8 +117,8 @@ describe("a private agent's usage", () => {
       "public",
       "team",
       "workspace",
-      "agent_admin",
       "manager",
+      "team_member",
     ] as const) {
       const { agents } = authority({ allowed: true, basis, teamId: null });
       const policy = policyOf(agents);
@@ -152,7 +150,7 @@ describe("a private agent's usage", () => {
       basis: "public",
       teamId: null,
     };
-    const outside = authority(basis, { isInside: async () => false });
+    const outside = authority(basis, { relationTo: async () => null });
     expect(await policyOf(outside.agents).authorize(start)).toMatchObject({
       outcome: "allow",
     });
@@ -340,7 +338,7 @@ describe("a private agent's usage", () => {
     });
     expect(
       await policy.usageOfRelease?.(key.subject, WORKSPACE, RELEASE),
-    ).toEqual({ agentId: AGENT, relation: "outside" });
+    ).toEqual({ agentId: AGENT, relation: null });
   });
 
   test("an approval does not read usage", async () => {
@@ -393,7 +391,7 @@ describe("reading a private agent", () => {
     const { agents } = authority(CLOSED, {
       agentOf: async (_workspace, resource) =>
         resource.id === AGENT ? AGENT : null,
-      isInside: async () => false,
+      relationTo: async () => null,
     });
     const policy = policyOf(agents);
     for (const action of ["agent.read", "agent.settings_read"] as const) {
@@ -412,7 +410,7 @@ describe("reading a private agent", () => {
   });
 
   test("outside the agent even a usage grant reads it as missing", async () => {
-    const { agents } = authority(OPEN, { isInside: async () => false });
+    const { agents } = authority(OPEN, { relationTo: async () => null });
     for (const action of ["agent.read", "agent.settings_read"] as const) {
       expect(
         await policyOf(agents).authorize(reading(action, AGENT)),
@@ -427,19 +425,19 @@ describe("usageOfRelease", () => {
       policyOf(agents).usageOfRelease?.(web.subject, WORKSPACE, RELEASE);
     expect(await seen(authority(OPEN).agents)).toEqual({
       agentId: AGENT,
-      relation: "inside",
+      relation: "team_viewer",
     });
     expect(await seen(authority(CLOSED).agents)).toEqual({
       agentId: AGENT,
-      relation: "outside",
+      relation: null,
     });
   });
 
   test("says when the person is outside the agent's managing team", async () => {
-    const { agents } = authority(OPEN, { isInside: async () => false });
+    const { agents } = authority(OPEN, { relationTo: async () => null });
     expect(
       await policyOf(agents).usageOfRelease?.(web.subject, WORKSPACE, RELEASE),
-    ).toEqual({ agentId: AGENT, relation: "usage" });
+    ).toEqual({ agentId: AGENT, relation: "member" });
   });
 
   test("is null for a release the workspace does not have", async () => {

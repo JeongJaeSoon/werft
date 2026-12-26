@@ -34,7 +34,7 @@ function service(stored: Receipt | null = receipt, identity = bound) {
     agents: {
       agentOf: async (_owner, resource) =>
         resource.id === "own-session" ? "own-agent" : "other-agent",
-      isAdmin: async () => false,
+      relationTo: async () => null,
     },
   });
   const unreachable = new Proxy(

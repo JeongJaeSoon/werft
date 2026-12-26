@@ -55,7 +55,7 @@ describe("a private channel's member check met by a store that cannot be read", 
       },
       agents: {
         agentOf: async () => AGENT,
-        isAdmin: async () => false,
+        relationTo: async () => null,
         usageOf: allowedUse,
       },
       channelMembers,
@@ -96,7 +96,7 @@ describe("a decision retried after its store could not be read", () => {
       },
       agents: {
         agentOf: async () => AGENT,
-        isAdmin: async () => false,
+        relationTo: async () => null,
         usageOf: allowedUse,
       },
       sessions: {

@@ -421,7 +421,7 @@ describe("an agent's managing team keeps an active member, who administers it", 
     expect(await candidates()).toContainEqual({
       userId: idOf(member),
       role: "member",
-      agentAdmin: true,
+      agentRelation: "manager",
     });
     expect((await candidates()).map((c) => c.userId)).not.toContain(
       idOf(outsider),
@@ -434,7 +434,9 @@ describe("an agent's managing team keeps an active member, who administers it", 
       outcome: "changed",
       effects: { agentsLeftWithoutAdmin: [{ id: agentId }] },
     });
-    expect((await candidates()).some((c) => c.agentAdmin)).toBe(false);
+    expect((await candidates()).some((c) => c.agentRelation !== null)).toBe(
+      false,
+    );
     expect(await anyApprover(scheduled, await candidates(), undefined)).toBe(
       false,
     );

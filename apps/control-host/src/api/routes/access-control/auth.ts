@@ -52,7 +52,6 @@ import {
   type LinkProof,
   type LoginMethodStore,
   type LoginSettingsStore,
-  MANAGEMENT_ROLES,
   messageOf,
   NOT_FOUND,
   type PermissionReader,
@@ -62,6 +61,7 @@ import {
   passwordResetIssueDenial,
   permissionEffect,
   photoUrlOf,
+  RELATION_ACTIONS,
   type ResolvedWebSession,
   requirePermitted,
   SessionServiceError,
@@ -225,8 +225,8 @@ export function permissionsOf(
   primaryOwner: boolean,
   sources: readonly PermissionSource[] = [],
 ): AuthorizationAction[] {
-  return (Object.keys(MANAGEMENT_ROLES) as AuthorizationAction[]).filter(
-    (action) => holdsWorkspacePermission(role, action, sources, primaryOwner),
+  return [...RELATION_ACTIONS].filter((action) =>
+    holdsWorkspacePermission(role, action, sources, primaryOwner),
   );
 }
 

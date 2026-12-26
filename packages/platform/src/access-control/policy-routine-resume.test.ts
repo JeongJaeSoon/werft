@@ -47,8 +47,8 @@ function policyFor(role: WorkspaceRole, agentAdmin: boolean) {
     agents: {
       agentOf: async (_workspaceId, resource) =>
         resource.kind === "agent" ? resource.id : null,
-      isAdmin: async (_workspaceId, agentId, userId) =>
-        agentAdmin && agentId === AGENT && userId === PERSON,
+      relationTo: async (_workspaceId, agentId, userId) =>
+        agentAdmin && agentId === AGENT && userId === PERSON ? "manager" : null,
     },
   });
 }

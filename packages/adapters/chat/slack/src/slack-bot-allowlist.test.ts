@@ -47,7 +47,7 @@ function admin(role: WorkspaceRole = "admin"): Caller {
 const agentAuthority: AgentAuthority = {
   agentOf: async (_workspace, resource) =>
     resource.kind === "agent" ? resource.id : null,
-  isAdmin: async () => false,
+  relationTo: async () => null,
 };
 
 const bot = (

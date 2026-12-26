@@ -165,7 +165,7 @@ function service(
       identity: {
         reread: (caller) => (handedOver ? after : before).reread(caller),
       },
-      agents: { agentOf: async () => null, isAdmin: async () => false },
+      agents: { agentOf: async () => null, relationTo: async () => null },
       decisions: {
         record: async ({ request, decision }) => {
           if (decision.outcome === "deny") denied.push(request.action);

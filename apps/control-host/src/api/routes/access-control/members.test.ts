@@ -301,7 +301,8 @@ describe("GET /v1/agents/{id}/departed-requester-sessions", () => {
       authorization: createAuthorizationPolicy({
         agents: {
           agentOf: async (_workspace, resource) => resource.id,
-          isAdmin: async (_workspace, agentId) => agentId === administers,
+          relationTo: async (_workspace, agentId) =>
+            agentId === administers ? "manager" : null,
         },
       }),
       store: store(),

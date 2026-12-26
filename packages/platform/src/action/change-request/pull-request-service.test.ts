@@ -953,7 +953,7 @@ describe("who may write a pull request", () => {
           keyAgentId: agentId,
         }),
       },
-      agents: { agentOf: async () => AGENT, isAdmin: async () => false },
+      agents: { agentOf: async () => AGENT, relationTo: async () => null },
       sessions: UNTRACED_SESSIONS,
     });
 
@@ -1109,7 +1109,10 @@ describe("who may write a pull request", () => {
                   : { keyCreator: { userId: creatorId, role: "member" } }),
               }),
             },
-            agents: { agentOf: async () => AGENT, isAdmin: async () => false },
+            agents: {
+              agentOf: async () => AGENT,
+              relationTo: async () => null,
+            },
             slackGuests: { enabled: async () => enabled },
             linkedSlack: {
               kindOf: async () => ({

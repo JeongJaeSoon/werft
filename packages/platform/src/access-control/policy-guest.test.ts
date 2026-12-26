@@ -133,8 +133,8 @@ function world(options: World = {}) {
     agents: {
       agentOf: async () => AGENT,
       agentOfRelease: async () => AGENT,
-      isAdmin: async () => false,
-      isInside: async () => options.usageOnly !== true,
+      relationTo: async () =>
+        options.usageOnly !== true ? "team_viewer" : null,
       usageOf: async () => ({ allowed: true, basis: "public", teamId: null }),
       usableAgents: async () => [AGENT],
     },

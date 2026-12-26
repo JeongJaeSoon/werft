@@ -127,7 +127,7 @@ function service(answers: Partial<Record<StoreMethod, unknown>> = {}) {
   const admin = createLoginSettingsAdmin({
     authorization: createAuthorizationPolicy({
       identity: primaryOwnerIs(USERS.admin),
-      agents: { agentOf: async () => null, isAdmin: async () => false },
+      agents: { agentOf: async () => null, relationTo: async () => null },
       decisions: { record: async () => {} },
     }),
     store,
@@ -183,7 +183,7 @@ describe("sign-in settings service", () => {
           identity: {
             reread: (who) => primaryOwnerIs(owner).reread(who),
           },
-          agents: { agentOf: async () => null, isAdmin: async () => false },
+          agents: { agentOf: async () => null, relationTo: async () => null },
           decisions: {
             record: async ({ request, decision }) => {
               if (decision.outcome === "deny") denied.push(request.action);

@@ -5,12 +5,10 @@ const none: UsageFacts = {
   scope: "private",
   agentKey: false,
   personless: false,
-  workspaceManager: false,
-  directAdmin: false,
+  workspaceAdmin: false,
+  named: false,
   usageTeams: [],
-  adminTeams: [],
-  managingAdmin: null,
-  managingMember: null,
+  teams: [],
 };
 
 describe("decideUsage", () => {
@@ -26,7 +24,7 @@ describe("decideUsage", () => {
 
   test("a service key with no agent refuses a private agent, whatever else is true", () => {
     expect(
-      decideUsage({ ...none, personless: true, workspaceManager: true }),
+      decideUsage({ ...none, personless: true, workspaceAdmin: true }),
     ).toEqual({ allowed: false });
   });
 
@@ -40,31 +38,33 @@ describe("decideUsage", () => {
       decideUsage({
         ...none,
         usageTeams: ["b", "a"],
-        workspaceManager: true,
-        directAdmin: true,
-        managingMember: "m",
+        workspaceAdmin: true,
+        named: true,
+        teams: [{ teamId: "m", relation: "manager" }],
       }),
     ).toEqual({ allowed: true, basis: "team", teamId: "a" });
-    expect(
-      decideUsage({ ...none, workspaceManager: true, directAdmin: true }),
-    ).toEqual({ allowed: true, basis: "workspace", teamId: null });
-    expect(decideUsage({ ...none, directAdmin: true })).toEqual({
+    expect(decideUsage({ ...none, workspaceAdmin: true, named: true })).toEqual(
+      { allowed: true, basis: "workspace", teamId: null },
+    );
+    expect(decideUsage({ ...none, named: true })).toEqual({
       allowed: true,
-      basis: "agent_admin",
+      basis: "manager",
       teamId: null,
     });
-    expect(decideUsage({ ...none, adminTeams: ["t2", "t1"] })).toEqual({
-      allowed: true,
-      basis: "agent_admin",
-      teamId: "t1",
-    });
-    expect(
-      decideUsage({ ...none, managingAdmin: "m", managingMember: "m" }),
-    ).toEqual({ allowed: true, basis: "agent_admin", teamId: "m" });
-    expect(decideUsage({ ...none, managingMember: "m" })).toEqual({
+    // The team that makes them its manager, before one that does not.
+    const teams = [
+      { teamId: "a", relation: "team_member" },
+      { teamId: "m", relation: "manager" },
+    ] as const;
+    expect(decideUsage({ ...none, teams })).toEqual({
       allowed: true,
       basis: "manager",
       teamId: "m",
     });
+    for (const relation of ["team_member", "team_viewer"] as const) {
+      expect(
+        decideUsage({ ...none, teams: [{ teamId: "a", relation }] }),
+      ).toEqual({ allowed: true, basis: "team_member", teamId: "a" });
+    }
   });
 });

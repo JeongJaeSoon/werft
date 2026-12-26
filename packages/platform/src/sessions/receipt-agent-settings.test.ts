@@ -93,9 +93,12 @@ function service(
           : resource.kind === "session" && resource.id === SESSION
             ? AGENT
             : null,
-      isAdmin: async (_ws, _agent, userId) => userId === PEOPLE.L[1],
-      isInside: async (_ws, _agent, userId) =>
-        userId === PEOPLE.L[1] || userId === PEOPLE.T[1],
+      relationTo: async (_ws, _agent, userId) =>
+        userId === PEOPLE.L[1]
+          ? "manager"
+          : userId === PEOPLE.L[1] || userId === PEOPLE.T[1]
+            ? "team_viewer"
+            : null,
     },
     sessions: {
       visibleTo: async () => sessionVisible,

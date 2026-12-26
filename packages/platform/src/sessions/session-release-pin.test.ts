@@ -163,8 +163,8 @@ function setup(
             ? AGENT
             : noAgentAuthority.agentOf(workspaceId, resource),
       }),
-      isInside: async () => true,
-      isAdmin: async () => options.agentAdmin ?? false,
+      relationTo: async () =>
+        (options.agentAdmin ?? false) ? "manager" : "team_viewer",
     },
     ...(options.origin !== undefined && {
       sessions: {
