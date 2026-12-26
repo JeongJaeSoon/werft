@@ -202,19 +202,19 @@ describe("a listed destination asked for without a token", () => {
 
   test("an address more than one attempt is bound to is refused: 403, its line saying why", async () => {
     for (const sent of [request, unnamed]) {
-      const warned: Array<[string, unknown]> = [];
+      const logged: Array<[string, unknown]> = [];
       const { markListed } = marking(
         async () => "shared_address",
         async () => "shared_address",
         {
           ...silent,
-          warn: (message, fields) => warned.push([message, fields]),
+          info: (message, fields) => logged.push([message, fields]),
         },
       );
       const refused = await markListed(sent, LISTED, "10.0.3.2", () => 1_000);
       expect(refused.kind === "reply" ? refused.status : null).toBe(403);
       // Exactly these fields: no peer address, session, attempt or token.
-      expect(warned).toEqual([
+      expect(logged).toEqual([
         [
           "Egress denied",
           {

@@ -186,7 +186,7 @@ export function reauthRefused(
   who: { userId: string; workspaceId: string },
   refusal: ReauthRefusal,
 ): SessionServiceError {
-  logger?.warn("Reauthentication refused", {
+  logger?.info("Reauthentication refused", {
     workspace_id: who.workspaceId,
     user_id: who.userId,
     reason: refusal,

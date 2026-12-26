@@ -25,6 +25,7 @@
 | [표 주인](architecture/table-owners.md) | DB 표마다 어느 폴더가 쓰기를 맡는지 |
 | [기록](architecture/records.md) | 일어난 일을 남기는 표의 목록, 무엇을 찾을 때 어디를 보는지, 새 기록을 더하는 법 |
 | [내부 ID와 token](architecture/wire-values.md) | 부분끼리 주고받는 값의 이름, 모양, 로그에 남겨도 되는지, 새 값을 더하는 규칙 |
+| [로그와 오류](architecture/logging.md) | 레벨 넷의 뜻, 로그 줄의 두 가지 모양, 오류 코드 표, 새 오류를 더하는 법 |
 | [UI 패키지](../packages/ui/README.md) | 화면 구성 원칙, 토큰, 부품 |
 | [코드 규칙](architecture/code-rules.md) | ID 타입(brand ID), 상태 기계를 바꿀 때의 전이 표와 시험 |
 

@@ -2,13 +2,13 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { connect } from "node:net";
 import { ambiguousPathGuard } from "./ambiguous-path.ts";
 
-type Warned = { message: string; fields: Record<string, unknown> | undefined };
+type Logged = { message: string; fields: Record<string, unknown> | undefined };
 
 function guarded() {
-  const warned: Warned[] = [];
+  const logged: Logged[] = [];
   const reached: string[] = [];
   const guard = ambiguousPathGuard({
-    warn: (message, fields) => void warned.push({ message, fields }),
+    info: (message, fields) => void logged.push({ message, fields }),
   });
   const server = Bun.serve({
     port: 0,
@@ -19,7 +19,7 @@ function guarded() {
     }),
   });
   servers.push(server);
-  return { guard, server, warned, reached };
+  return { guard, server, logged, reached };
 }
 
 const servers: { stop(close?: boolean): unknown }[] = [];
@@ -83,13 +83,13 @@ describe("ambiguousPathGuard on a real listener", () => {
     },
   );
 
-  test("each refusal logs a warning with the path cut to 200 characters and the running total", async () => {
-    const { guard, server, warned } = guarded();
+  test("each refusal logs an info line with the path cut to 200 characters and the running total", async () => {
+    const { guard, server, logged } = guarded();
     const long = `/internal%5C${"a".repeat(300)}`;
     await sendRaw(server.port ?? 0, long);
     await sendRaw(server.port ?? 0, "/internal%5cx");
     expect(guard.total()).toBe(2);
-    expect(warned.map((entry) => entry.fields)).toEqual([
+    expect(logged.map((entry) => entry.fields)).toEqual([
       {
         event: "api.request.rejected_ambiguous_path",
         listener: "api",
@@ -116,7 +116,7 @@ describe("ambiguousPathGuard on a real listener", () => {
     await sendRaw(first.server.port ?? 0, "/a%5Cb");
     await sendRaw(second.port ?? 0, "/a%5Cb");
     expect(first.guard.total()).toBe(2);
-    expect(first.warned.map((entry) => entry.fields?.listener)).toEqual([
+    expect(first.logged.map((entry) => entry.fields?.listener)).toEqual([
       "api",
       "egress-authorizer",
     ]);

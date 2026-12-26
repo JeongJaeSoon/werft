@@ -71,6 +71,14 @@ describe("busyAdmit", () => {
     expect(admit(call("busy-bare-2"))?.status).toBe(503);
   });
 
+  test("a busy-end spec's first engine call is told to come back in two hours", () => {
+    const turned = busyAdmit(() => {})(call("busy-end-1"));
+    expect([turned?.status, turned?.headers.get("retry-after")]).toEqual([
+      529,
+      "7200",
+    ]);
+  });
+
   test("a side call with no tools, a spec of no busy run and a call with no spec always go", () => {
     const admit = busyAdmit(() => {});
     expect(admit(call("busy-mix-1", []))).toBeUndefined();

@@ -38,7 +38,7 @@ export function createPushSender(deps: {
   gate: GitHubGate;
   pusher: Pushable;
   branches: Pick<AgentPushedBranches, "markPushed">;
-  logger: Pick<PushLogger, "warn">;
+  logger: Pick<PushLogger, "info">;
 }) {
   /** The credential a push to the repository goes with, or why there is none. */
   async function access(
@@ -135,7 +135,7 @@ export function createPushSender(deps: {
     });
     if (since.refused !== undefined) {
       const { refusal, reasonCode } = since.refused;
-      deps.logger.warn("Push refused", {
+      deps.logger.info("Push refused", {
         ...fields,
         refusal,
         ...(reasonCode === undefined ? {} : { reason_code: reasonCode }),
@@ -160,7 +160,7 @@ export function createPushSender(deps: {
             : grant.workflowsOff === "both"
               ? "workflows_both_off"
               : "workflows_off";
-    deps.logger.warn("Push refused", {
+    deps.logger.info("Push refused", {
       ...fields,
       refusal: pushed.refusal,
       detail: pushed.detail,

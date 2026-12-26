@@ -31,6 +31,7 @@ scrape마다 DB를 읽어 값을 집계한다. scrape 간격을 짧게 잡을수
 | `werft_sessions_open` | gauge | `agent`, `holding` | 닫히지 않은 세션(`admission`이 `stopping`·`stopped`·`closing`·`closed`가 아닌 것) 수를 에이전트 slug와 쥔 것별로. 세션 하나는 아래 차례에서 처음 맞는 값 하나에만 든다. `seat`(launch가 worker 자리를 쥠), `paused`(`admission`이 `pausing`·`paused`), `checkpoint`(작업의 시간 규칙이 내려 둠. 저장본이 덮으면 volume을 거둘 수 있다), `volume`(그 밖: worker 없이 작업 공간 volume을 쥠). 네 값의 합이 열린 세션 수다. 열린 세션이 있는 에이전트만 나온다. `agent="_none"`은 에이전트가 없는 세션, `agent="_unknown"`은 에이전트를 되읽지 못한 세션이다. 팀 라벨은 없다. scrape마다 열린 세션을 모두 한 번 읽는다 |
 | `werft_sessions_by_worker_image` | gauge | `image` | `ended`가 아닌 세션 수를 마지막 launch가 고른 worker 이미지별로. launch한 적이 없는 세션은 세지 않는다. series가 없는 이미지는 그 이미지로 마지막 launch를 한 세션이 남지 않았다는 뜻이다 |
 | `werft_turns_total` | counter | `status` | `completed`·`failed`·`interrupted`·`cancelled`로 끝난 turn 수 |
+| `werft_turns_failed_total` | counter | `code` | `failed`로 끝난 turn 수를 오류 코드별로. 합은 `werft_turns_total{status="failed"}`와 같다. 코드는 로그의 `error.code`, API의 턴 `error_code`와 같다. 모델 쪽 실패는 `PROVIDER_BUSY`(붐빔), `PROVIDER_FAILED`(모델의 오류), `PROVIDER_INTERRUPTED`(답이 도중에 끊김), `PROVIDER_REFUSED`(key·권한·결제 등으로 거절됨), `PROVIDER_UNREACHED`(닿지 못함)이다. `code="none"`은 코드가 없는 실패다. `v0.6.22`보다 앞선 판이 끝낸 turn은 모두 여기에 센다 |
 | `werft_turn_duration_seconds` | histogram | `status`, `le` | 위 turn 중 시작한 것의 시작부터 끝까지 걸린 시간. bucket 1, 5, 15, 30, 60, 120, 300, 600, 1800, 3600초 |
 | `werft_turns_outcome_unknown` | gauge | 없음 | 실행이 사라져 결과를 모르는 turn 수. 운영자의 복구 결정을 기다린다 |
 | `werft_tool_calls_total` | counter | `tool` | 엔진이 부른 도구 호출 수 |

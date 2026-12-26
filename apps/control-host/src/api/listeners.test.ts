@@ -24,7 +24,7 @@ afterAll(() => rm(dist, { recursive: true, force: true }));
 // The two apps server.ts builds, each on its own listener.
 function listeners() {
   const reached: string[] = [];
-  const guard = ambiguousPathGuard({ warn: () => undefined });
+  const guard = ambiguousPathGuard({ info: () => undefined });
   const shutdown = createShutdown({
     logger: { info() {}, warn() {}, error() {} },
   });

@@ -41,7 +41,7 @@ async function run(
 describe.skipIf(npm === null && process.env.CI === undefined)(
   "npm's GitHub git dependency behind the egress proxy",
   () => {
-    const warnings: string[] = [];
+    const lines: string[] = [];
     let dir: string;
     let sha: string;
     let proxy: EgressProxyServer;
@@ -76,7 +76,7 @@ describe.skipIf(npm === null && process.env.CI === undefined)(
       );
       proxy = await startEgressProxy({
         selfAddresses: noSelf,
-        logger: createProxyLogger("warn", (line) => warnings.push(line)),
+        logger: createProxyLogger("info", (line) => lines.push(line)),
         policy: { allow: [], allowPrivate: [] },
         port: 0,
         resolve: async (host) => {
@@ -112,7 +112,7 @@ describe.skipIf(npm === null && process.env.CI === undefined)(
         `[url "file://${join(dir, "dep.git")}"]\n\tinsteadOf = https://github.com/acme/dep.git\n`,
       );
       const via = `http://127.0.0.1:${proxy.port}`;
-      warnings.length = 0;
+      lines.length = 0;
       const result = await run(
         [
           npm ?? "npm",
@@ -147,7 +147,7 @@ describe.skipIf(npm === null && process.env.CI === undefined)(
     // Exact host: a substring match would let codeload.github.com stand in
     // for github.com.
     const denied = (host: string) =>
-      warnings.some((line) => {
+      lines.some((line) => {
         const record = JSON.parse(line) as {
           message?: string;
           fields?: { host?: unknown };

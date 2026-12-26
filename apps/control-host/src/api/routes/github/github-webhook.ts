@@ -44,7 +44,7 @@ export function registerGitHubWebhookRoutes(
         );
       }
       if (outcome === "unauthorized") {
-        logger?.warn("GitHub delivery refused", { app_id: appId });
+        logger?.info("GitHub delivery refused", { app_id: appId });
         throw new SessionServiceError(
           "UNAUTHORIZED",
           "Request signature is not valid",

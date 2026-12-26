@@ -74,7 +74,23 @@ Idle sessions have their `events` rows archived to object storage and served tra
 
 #### Structured log format [#구조화-로그-형식]
 
-Every stdout log line is a single JSON object containing top-level `timestamp`, `level`, `service`, `version`, `event`, `message`, identity fields (`request_id`, `session_id`, `turn_id`, `conversation_turn_id`, `attempt_id`, `workspace_id`, `runtime_token_id`), `trace_id`, `span_id`, and `error` (`kind`, `message`, `code`, plus `stack` when `LOG_LEVEL=debug`), with all other data under `fields`. Because every component shares this schema, filtering by `@session_id` gathers every line that names the session. A line that does not know whose connection it is, such as `Egress denied`, has no session ID.
+Every stdout log line is a single JSON object containing top-level `timestamp`, `level`, `service`, `version`, `event`, `message`, identity fields (`request_id`, `session_id`, `turn_id`, `conversation_turn_id`, `attempt_id`, `workspace_id`, `runtime_token_id`), `trace_id`, `span_id`, and `error`, with all other data under `fields`. Because every component shares this schema, filtering by `@session_id` gathers every line that names the session. A line that does not know whose connection it is, such as `Egress denied`, has no session ID. An error a program did not catch and a command that failed are written to stderr as one line of the same form. `LOG_FORMAT=text` writes the same content for a person to read.
+
+| Level | Meaning |
+| --- | --- |
+| `error` | Work was lost, or a person has to step in. Example: a session could not be started after all |
+| `warn` | Work went on, but the operator should know. Example: it succeeded on the third try |
+| `info` | Work that started and ended normally, and requests refused because of the requester (a failed sign-in, a missing permission, `Egress denied`) |
+| `debug` | Only for fixing a problem. Where in the code an error arose (`error.stack`) is recorded only here |
+
+`error` has the fields below. A field with no value is left out.
+
+| Field | What it holds |
+| --- | --- |
+| `code`, `category`, `retryable` | Werft's error code, its category, and whether the same request may succeed later. The same code appears in the API's turn `error_code`, `error.type` in traces, and the metric `werft_turns_failed_total` |
+| `kind`, `message` | The kind of error and its original text |
+| `source`, `source_code` | The outside service that failed and the name it gave the error. Example: `ECONNREFUSED`, `not_in_channel` |
+| `causes` | The causes behind it, nearest first, up to five |
 
 | ID | What it identifies | Example query |
 | --- | --- | --- |
@@ -82,7 +98,7 @@ Every stdout log line is a single JSON object containing top-level `timestamp`, 
 | `session_id`, `attempt_id`, `workspace_id` | The session, its execution attempt, and the workspace. On every line of a worker that has taken a session | `@session_id:<value> service:werft-worker` |
 | `turn_id` | A turn within the session | `@session_id:<value> @turn_id:<value>` |
 | `conversation_turn_id` | A turn of a conversation answered without a session | `@conversation_turn_id:<value>` |
-| `fields.exchange_id` | One model call. On its lines whether it succeeded or ended in `429` or `5xx`, and the same as `exchange_id` in `model_calls` and `provider_usage` and `werft.exchange_id` in traces | `@fields.exchange_id:<value> service:werft-egress-proxy` |
+| `exchange_id` | One model call. On its lines whether it succeeded or ended in `429` or `5xx`, and the same as `exchange_id` in `model_calls` and `provider_usage` and `werft.exchange_id` in traces | `@exchange_id:<value> service:werft-egress-proxy` |
 | `fields.approval_request_id` | An approval request put to a person | `@fields.approval_request_id:<value>` |
 | `fields.mcp_call_id` | A call to the Werft MCP or a GitHub tool | `@fields.mcp_call_id:<value>` |
 

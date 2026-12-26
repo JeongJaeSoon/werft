@@ -128,7 +128,7 @@ export function registerLinkedAccountRoutes(
       );
     } catch (error) {
       if (error instanceof SlackOidcRejectedError) {
-        deps.logger?.warn("Slack link refused by the IdP", {
+        deps.logger?.info("Slack link refused by the IdP", {
           reason: error.message,
         });
         throw new SessionServiceError("BAD_REQUEST", LINK_MESSAGES.expired);
@@ -216,7 +216,7 @@ export function registerLinkedAccountRoutes(
       verified = await exchangeGitHubCode(client, body.code, redirectUri);
     } catch (error) {
       if (error instanceof GitHubOAuthRejectedError) {
-        deps.logger?.warn("GitHub link refused by GitHub", {
+        deps.logger?.info("GitHub link refused by GitHub", {
           reason: error.message,
         });
         throw new SessionServiceError("BAD_REQUEST", LINK_MESSAGES.expired);

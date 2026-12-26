@@ -8,6 +8,7 @@ import {
   setLogIdentity,
   turnTraceId,
 } from "@werft-ai/observability";
+import { LOG_LEVELS, logError } from "@werft-ai/system/log-record";
 import { LOG_IDS, type LogIdName } from "@werft-ai/system/wire-values";
 import { Glob } from "bun";
 
@@ -444,7 +445,13 @@ describe("the Datadog definitions read the record the loggers write", () => {
 
   test("the error kind is a facet, and the pipeline's sample is a record in the loggers' order", () => {
     const facets: { path: string }[] = definition("log-facets.json").facets;
-    expect(facets.map(({ path }) => path)).toContain("@error.kind");
+    expect(facets.map(({ path }) => path)).toEqual(
+      expect.arrayContaining([
+        "@error.code",
+        "@error.kind",
+        "@error.source_code",
+      ]),
+    );
 
     const [sample] =
       definition("log-pipeline.json").requests[0].processors[0].samples;
@@ -465,6 +472,48 @@ describe("the Datadog definitions read the record the loggers write", () => {
     expect(keys).toEqual(order.filter((key) => keys.includes(key)));
     expect(keys.every((key) => order.includes(key))).toBe(true);
   });
+});
+
+describe("the operator's pages say what the loggers write", () => {
+  const page = (name: string, language: string) =>
+    readFileSync(
+      join(
+        import.meta.dir,
+        "../apps/docs/content/docs/run-server/self-hosting",
+        `${name}${language}.mdx`,
+      ),
+      "utf8",
+    );
+
+  test.each(["", ".en", ".ja"])(
+    "each level, each key of an error and each id on top is on the page%s",
+    (language) => {
+      const observability = page("observability", language);
+      for (const level of LOG_LEVELS) {
+        expect(observability).toContain(`| \`${level}\` |`);
+      }
+      const { stack, ...shown } = logError(
+        Object.assign(new Error("x", { cause: new Error("y") }), {
+          code: "PROVIDER_BUSY",
+          category: "outside",
+          retryable: true,
+          source: "model",
+          sourceCode: "overloaded_error",
+        }),
+        true,
+      );
+      expect(stack).toBeString();
+      expect(Object.keys(shown)).toHaveLength(8);
+      for (const key of [...Object.keys(shown), "error.stack"]) {
+        expect(observability).toContain(`\`${key}\``);
+      }
+      for (const id of LOG_IDS) {
+        expect(observability).toContain(`\`${id}\``);
+        for (const text of [observability, page("incident-response", language)])
+          expect(text).not.toContain(`fields.${id}`);
+      }
+    },
+  );
 });
 
 describe("the worker's line", () => {

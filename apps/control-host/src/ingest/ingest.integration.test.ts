@@ -95,7 +95,7 @@ function listenerFor(
     sink,
     masker: valueMasker,
     drops: new CountingDrops(),
-    guard: ambiguousPathGuard({ warn: () => {} }),
+    guard: ambiguousPathGuard({ info: () => {} }),
     logger: createLogger({ sinks: [] }),
   });
   stops.push(() => listener.stop(true));

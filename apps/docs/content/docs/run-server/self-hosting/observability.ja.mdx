@@ -74,7 +74,23 @@ worker は gateway の応答を受け取るまで送信キューからイベン�
 
 #### 構造化ログ形式 [#구조화-로그-형식]
 
-stdout ログは行ごとに JSON 一件を出力し、トップレベルに `timestamp`、`level`、`service`、`version`、`event`、`message`、識別子（`request_id`・`session_id`・`turn_id`・`conversation_turn_id`・`attempt_id`・`workspace_id`・`runtime_token_id`）、`trace_id`・`span_id`、`error`（`kind`・`message`・`code`、`LOG_LEVEL=debug` のとき `stack`）を置き、残りの値は `fields` 配下に置きます。全コンポーネントが共通形式のため、`@session_id` でそのセッションが記録された行をすべて集められます。`Egress denied` のように誰の接続か分からない行には、セッション番号がありません。
+stdout ログは行ごとに JSON 一件を出力し、トップレベルに `timestamp`、`level`、`service`、`version`、`event`、`message`、識別子（`request_id`・`session_id`・`turn_id`・`conversation_turn_id`・`attempt_id`・`workspace_id`・`runtime_token_id`）、`trace_id`・`span_id`、`error` を置き、残りの値は `fields` 配下に置きます。全コンポーネントが共通形式のため、`@session_id` でそのセッションが記録された行をすべて集められます。`Egress denied` のように誰の接続か分からない行には、セッション番号がありません。プログラムが捕まえられなかったエラーと失敗したコマンドは、同じ形式の 1 行として stderr に残ります。`LOG_FORMAT=text` にすると、同じ内容を人が読む形で出力します。
+
+| レベル | 意味 |
+| --- | --- |
+| `error` | 作業が失われたか、人の対応が必要です。例: セッションを最後まで開始できなかった |
+| `warn` | 作業は続きましたが、運用者が知っておく必要があります。例: 3 回目の試行で成功した |
+| `info` | 正常に始まり終わった作業と、リクエストした側の理由で拒否したもの（ログイン失敗、権限なし、`Egress denied`） |
+| `debug` | 問題を直すときだけ見ます。エラーが起きたコードの位置（`error.stack`）はここでだけ残ります |
+
+`error` の項目は次のとおりです。値のない項目は出ません。
+
+| 項目 | 内容 |
+| --- | --- |
+| `code`、`category`、`retryable` | Werft が決めたエラーコード、その分類、同じリクエストが後で成功しうるか。同じコードが API のターンの `error_code`、トレースの `error.type`、メトリクス `werft_turns_failed_total` に出ます |
+| `kind`、`message` | エラーの種類と元の文 |
+| `source`、`source_code` | 失敗した外部サービスと、そのサービスが付けた名前。例: `ECONNREFUSED`、`not_in_channel` |
+| `causes` | その前の原因。近いものから 5 件まで |
 
 | 番号 | 何の番号か | 検索例 |
 | --- | --- | --- |
@@ -82,7 +98,7 @@ stdout ログは行ごとに JSON 一件を出力し、トップレベルに `ti
 | `session_id`、`attempt_id`、`workspace_id` | セッション、その実行試行、ワークスペース。セッションを担当する worker のすべての行にあります | `@session_id:<値> service:werft-worker` |
 | `turn_id` | セッション内のターン | `@session_id:<値> @turn_id:<値>` |
 | `conversation_turn_id` | セッションなしで答える会話のターン | `@conversation_turn_id:<値>` |
-| `fields.exchange_id` | モデル呼び出し 1 件。成功、`429`、`5xx` のどの行にもあり、`model_calls` と `provider_usage` の `exchange_id`、トレースの `werft.exchange_id` と同じです | `@fields.exchange_id:<値> service:werft-egress-proxy` |
+| `exchange_id` | モデル呼び出し 1 件。成功、`429`、`5xx` のどの行にもあり、`model_calls` と `provider_usage` の `exchange_id`、トレースの `werft.exchange_id` と同じです | `@exchange_id:<値> service:werft-egress-proxy` |
 | `fields.approval_request_id` | 人に尋ねた承認リクエスト | `@fields.approval_request_id:<値>` |
 | `fields.mcp_call_id` | Werft MCP と GitHub ツールの呼び出し | `@fields.mcp_call_id:<値>` |
 

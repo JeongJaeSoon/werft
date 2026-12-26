@@ -48,7 +48,7 @@ describe("startTelemetryIngest", () => {
       {
         db,
         logger: createLogger({ sinks: [sink] }),
-        guard: ambiguousPathGuard({ warn: () => {} }),
+        guard: ambiguousPathGuard({ info: () => {} }),
         conversationRuntime: options.conversationRuntime ?? false,
         port: 0,
       },

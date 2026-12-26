@@ -205,7 +205,9 @@ function policyFor(
     check?: ChannelMemberCheckable;
     viewers?: SessionViewer[];
     decisions?: DecisionLog;
-    logger?: { warn(message: string, fields?: Record<string, unknown>): void };
+    logger?: NonNullable<
+      Parameters<typeof createAuthorizationPolicy>[0]
+    >["logger"];
   } = {},
 ) {
   return createAuthorizationPolicy({
@@ -511,12 +513,15 @@ describe("the private channels a read across sessions takes", () => {
   });
 
   test("log why a channel is hidden when the agent may not be used", async () => {
-    const warned: { message: string; fields?: unknown }[] = [];
+    const logged: { message: string; fields?: unknown }[] = [];
     const check = members();
     const caller = person("outsider");
     const seen = await policyFor(plain, {
       check: check.check,
-      logger: { warn: (message, fields) => warned.push({ message, fields }) },
+      logger: {
+        info: (message, fields) => logged.push({ message, fields }),
+        warn() {},
+      },
     }).privateChannelsOf?.(caller.subject, WORKSPACE);
     expect(seen).toEqual({
       conversationIds: [],
@@ -526,7 +531,7 @@ describe("the private channels a read across sessions takes", () => {
     });
     expect(check.asked).toEqual([]);
     expect(check.cachedAsked).toEqual([]);
-    expect(warned).toEqual([
+    expect(logged).toEqual([
       {
         message: "Private channel hidden; agent usage denied",
         fields: {
@@ -693,6 +698,7 @@ describe("a session from a channel of unknown kind", () => {
       },
       channelMembers: members().check,
       logger: {
+        info() {},
         warn(message, fields) {
           warned.push({ message, fields });
         },

@@ -25,7 +25,8 @@ API と scheduler は同一のパーサーで下の値を検証し、欠落や�
 
 | 変数 | 既定値 | 範囲・単位 | 説明 |
 | --- | --- | --- | --- |
-| `LOG_LEVEL` | `info` | `debug`・`info`・`warn`・`error` | API・scheduler・reconciler・egress-proxy・worker のログレベル |
+| `LOG_LEVEL` | `info` | `debug`・`info`・`warn`・`error` | API・scheduler・reconciler・egress-proxy・worker のログレベル（[レベルの意味](/run-server/self-hosting/observability#구조화-로그-형식)） |
+| `LOG_FORMAT` | `json`（Compose・chart `config.logFormat`。ターミナルで直接実行すると `text`） | `json`・`text` | すべてのロールと worker のログの形。`json` は行ごとに JSON 1 件、`text` は同じ内容を人が読む形で出力します。コレクターに送る場合は `json` のままにします |
 | `WEB_DIST_DIR` | なし（イメージは `/app/apps/web/dist`） | `index.html` のある絶対パス | 同一 origin Webコンソール静的配信ディレクトリ |
 | `AUTH_MODE` | `api-key` | `api-key` | `/v1` 認証方式（それ以外は `/readyz` `503`） |
 | `INSTALLATION_PROFILE` | `production` | `production`・`test` | 本番設置では試験専用変数（`MOCK_SLACK_API_URL`・`MOCK_SLACK_OIDC_ISSUER`）を拒否 |

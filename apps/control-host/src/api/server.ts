@@ -1402,7 +1402,7 @@ const githubApps = createGitHubAppService({
     callbackUrl: githubCallbackUrl(consoleOrigin),
     webBase: "https://github.com",
     refused: (check) =>
-      logger.warn("GitHub App manifest state refused", { check }),
+      logger.info("GitHub App manifest state refused", { check }),
     // The App and its key are stored by then: a failed follow must not turn
     // the completion into an error the spent state cannot retry.
     followHook: (app) =>
@@ -1417,7 +1417,7 @@ const githubApps = createGitHubAppService({
   installations: {
     store: githubInstallations,
     refused: (check) =>
-      logger.warn("GitHub installation state refused", { check }),
+      logger.info("GitHub installation state refused", { check }),
   },
 });
 const { github, githubGateStore, githubConnections, githubResolver } =

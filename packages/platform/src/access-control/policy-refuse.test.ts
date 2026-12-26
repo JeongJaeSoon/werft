@@ -58,7 +58,7 @@ describe("a refusal the caller decided", () => {
       decisions: {
         record: () => Promise.reject(new Error("down")),
       },
-      logger: { warn: (message) => warned.push(message) },
+      logger: { info() {}, warn: (message) => warned.push(message) },
     });
     expect((await policy.refuse(request, "surface_mismatch")).outcome).toBe(
       "deny",

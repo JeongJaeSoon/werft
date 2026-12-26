@@ -119,12 +119,14 @@ export function createUnlisted(options: {
     token: string | undefined,
   ): UnlistedReply {
     const unresolved = refused.failure === "unresolved";
-    logger.warn(unresolved ? "Egress lookup failed" : "Egress denied", {
+    const fields = {
       ...loggedHost(request.host, { reason: refused.reason }),
       method: request.kind,
       port: request.port,
       ...(asked === "unasked" ? {} : { asked }),
-    });
+    };
+    if (unresolved) logger.warn("Egress lookup failed", fields);
+    else logger.info("Egress denied", fields);
     if (unresolved) {
       return { kind: "reply", status: 502, message: refused.reason };
     }
@@ -157,7 +159,7 @@ export function createUnlisted(options: {
     request: UnlistedRequest,
     reason: string,
   ): UnlistedReply {
-    logger.warn("Egress denied", {
+    logger[reason === UNREAD ? "warn" : "info"]("Egress denied", {
       host: request.host,
       method: request.kind,
       port: request.port,
@@ -193,7 +195,7 @@ export function createUnlisted(options: {
       rawPath === undefined
     ) {
       if (options.inspects === true) return null;
-      logger.warn("Egress denied", {
+      logger.info("Egress denied", {
         host: request.host,
         port: request.port,
         method: request.kind,
@@ -273,12 +275,14 @@ export function createUnlisted(options: {
     }
     if (!decision.allowed) {
       const unresolved = decision.failure === "unresolved";
-      logger.warn(unresolved ? "Egress lookup failed" : "Egress denied", {
+      const fields = {
         ...loggedHost(request.host, { reason: decision.reason }),
         method: request.kind,
         port: request.port,
         list: "workspace",
-      });
+      };
+      if (unresolved) logger.warn("Egress lookup failed", fields);
+      else logger.info("Egress denied", fields);
       return unresolved
         ? { kind: "reply", status: 502, message: decision.reason }
         : {

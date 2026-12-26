@@ -878,7 +878,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): ApiRouter {
     // database work, which requestDeadline already set the clock for.
     const authenticated = await authenticator.authenticate(context);
     if (!authenticated) {
-      logger.warn("API authentication failed", {
+      logger.info("API authentication failed", {
         method: context.req.method,
         path: context.req.path,
       });
@@ -908,7 +908,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): ApiRouter {
         context.req.path,
       )
     ) {
-      logger.warn("API request refused: route not open to API keys", {
+      logger.info("API request refused: route not open to API keys", {
         method: context.req.method,
         path: context.req.path,
         key_kind: authenticated.storedKey.kind,
@@ -936,7 +936,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): ApiRouter {
     }
     const violation = csrfViolation(context, authenticated.principal);
     if (violation) {
-      logger.warn("API request refused by CSRF check", {
+      logger.info("API request refused by CSRF check", {
         method: context.req.method,
         path: context.req.path,
         reason: violation,
@@ -949,7 +949,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): ApiRouter {
       authenticated.principal,
     );
     if (missing) {
-      logger.warn("API request refused for a missing scope", {
+      logger.info("API request refused for a missing scope", {
         method: context.req.method,
         path: context.req.path,
         scope: missing,

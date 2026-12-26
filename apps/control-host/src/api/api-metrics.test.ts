@@ -186,7 +186,7 @@ describe("the egress authorizer listener's refusals", () => {
   test("the guarded listener counts what the handler behind the guard answers, and /metrics serves every counter", async () => {
     const counters = apiCounters(logger);
     const listener = countingFront(
-      ambiguousPathGuard({ warn: () => undefined }),
+      ambiguousPathGuard({ info: () => undefined }),
       counters.authorizerRefusals,
     )("egress-authorizer", async () => new Response(null, { status: 409 }));
     const answer = await listener(new Request("http://authorizer.internal/x"));
@@ -248,7 +248,7 @@ describe("the api's /metrics listener", () => {
   });
 
   test("the public listener answers /metrics with the API's 404", async () => {
-    const guard = ambiguousPathGuard({ warn: () => undefined });
+    const guard = ambiguousPathGuard({ info: () => undefined });
     const publicServer = serveApiApp(
       createApiApp({
         webDistDir: dist,

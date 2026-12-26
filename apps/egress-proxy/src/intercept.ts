@@ -180,7 +180,7 @@ export function refuseRead(
     message: string,
     method = methods[0],
   ): UnlistedReply => {
-    deps.logger.warn("Egress denied", {
+    deps.logger.info("Egress denied", {
       host: target.host,
       port: target.port,
       method: methods[0],

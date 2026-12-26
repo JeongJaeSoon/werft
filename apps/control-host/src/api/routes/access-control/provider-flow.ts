@@ -57,11 +57,15 @@ export async function providerStep<T>(
     return await storageMapped(work);
   } catch (error) {
     if (!(error instanceof ProviderLoginError)) throw error;
-    logger?.warn("Provider sign-in refused", {
-      provider_id: providerId,
-      kind: error.kind,
-      reason: error.reason,
-    });
+    // An IdP that did not answer is the installation's to look at.
+    logger?.[error.kind === "unavailable" ? "warn" : "info"](
+      "Provider sign-in refused",
+      {
+        provider_id: providerId,
+        kind: error.kind,
+        reason: error.reason,
+      },
+    );
     if (error.kind === "not_found") throw providerOff();
     if (error.kind === "forbidden") {
       throw new SessionServiceError(

@@ -80,7 +80,7 @@ export function createListedMark(options: {
     }
     // Any other value is no answer that can be acted on.
     const refused = marked === "stale" || marked === "shared_address";
-    logger.warn("Egress denied", {
+    logger[refused ? "info" : "warn"]("Egress denied", {
       ...loggedHost(request.host, {
         reason: refused ? marked : "the turn could not be marked",
       }),

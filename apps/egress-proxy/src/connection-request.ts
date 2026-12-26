@@ -168,7 +168,7 @@ export function createConnectionRequests(options: {
       return readableByGitHubClients(request, unread);
     }
     if (body.decision === "deny" && typeof body.reason === "string") {
-      options.logger.warn("Egress denied", {
+      options.logger.info("Egress denied", {
         ...where,
         method: methods[0],
         reason: `connection_${body.reason}`,

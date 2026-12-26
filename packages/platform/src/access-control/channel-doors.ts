@@ -44,6 +44,7 @@ export function createChannelDoors(deps: {
   storageUnavailable?: ((error: unknown) => boolean) | undefined;
   logger?:
     | {
+        info(message: string, fields?: Readonly<Record<string, unknown>>): void;
         warn(message: string, fields?: Readonly<Record<string, unknown>>): void;
       }
     | undefined;
@@ -152,7 +153,7 @@ export function createChannelDoors(deps: {
         if ((await deps.usageFor(reading, workspaceId, agentId)).allowed) {
           return true;
         }
-        logger?.warn("Private channel hidden; agent usage denied", {
+        logger?.info("Private channel hidden; agent usage denied", {
           event: "session.private_channel.usage_denied",
           reason: "usage_denied",
           workspace_id: workspaceId,

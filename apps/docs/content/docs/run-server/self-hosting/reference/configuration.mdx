@@ -25,7 +25,8 @@ API와 scheduler는 같은 parser로 아래 값을 검사하며, 누락되거나
 
 | 변수 | 기본값 | 범위·단위 | 설명 |
 | --- | --- | --- | --- |
-| `LOG_LEVEL` | `info` | `debug`·`info`·`warn`·`error` | API·scheduler·reconciler·egress-proxy·worker 로그 수준 |
+| `LOG_LEVEL` | `info` | `debug`·`info`·`warn`·`error` | API·scheduler·reconciler·egress-proxy·worker 로그 수준([레벨의 뜻](/run-server/self-hosting/observability#구조화-로그-형식)) |
+| `LOG_FORMAT` | `json`(Compose·chart `config.logFormat`. 터미널에서 직접 실행하면 `text`) | `json`·`text` | 모든 역할과 worker의 로그 모양. `json`은 줄마다 JSON 하나, `text`는 같은 내용을 사람이 읽는 모양. 수집기로 보내는 설치는 `json`으로 둔다 |
 | `WEB_DIST_DIR` | 없음(이미지는 `/app/apps/web/dist`) | `index.html`이 있는 절대 경로 | 같은 origin 웹 콘솔 정적 파일 경로 |
 | `AUTH_MODE` | `api-key` | `api-key` | `/v1` 인증 방식(그 밖의 값은 `/readyz` `503`) |
 | `INSTALLATION_PROFILE` | `production` | `production`·`test` | 운영 설치에서는 시험 전용 변수(`MOCK_SLACK_API_URL`·`MOCK_SLACK_OIDC_ISSUER`) 거절 |

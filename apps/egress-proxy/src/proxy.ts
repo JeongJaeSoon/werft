@@ -628,7 +628,7 @@ export async function startEgressProxy(
       return;
     }
     if (request.kind === "invalid") {
-      logger.warn("Rejecting a malformed proxy request", {
+      logger.info("Rejecting a malformed proxy request", {
         reason: request.reason,
       });
       reply(socket, request.status, request.reason);
@@ -718,7 +718,7 @@ export async function startEgressProxy(
     // own listeners would arrive there as the proxy's, not as the client's.
     const refuseOwn = (address: string | null): void => {
       state.exchange?.end("upstream_failed");
-      logger.warn("Egress denied", {
+      logger[address === null ? "warn" : "info"]("Egress denied", {
         host: request.host,
         method: request.kind,
         port: request.port,

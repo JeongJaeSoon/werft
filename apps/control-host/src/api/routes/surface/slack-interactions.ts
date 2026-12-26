@@ -34,7 +34,7 @@ export function registerSlackInteractionRoutes(
     });
     switch (outcome.kind) {
       case "unauthorized":
-        logger?.warn("Slack interaction refused", { agent_id: agentId });
+        logger?.info("Slack interaction refused", { agent_id: agentId });
         throw new SessionServiceError("UNAUTHORIZED", REFUSED);
       case "rate_limited":
         throw new SessionServiceError(
