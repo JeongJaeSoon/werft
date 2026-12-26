@@ -130,7 +130,7 @@ type AddBody = {
 const networkAccessKey = (client: ApiClient) =>
   scopedKey(client, "egress-destinations");
 
-function networkAccessQuery(client: ApiClient) {
+export function networkAccessQuery(client: ApiClient) {
   return queryOptions({
     queryKey: networkAccessKey(client),
     queryFn: () => unwrap(client.GET(LIST)),
