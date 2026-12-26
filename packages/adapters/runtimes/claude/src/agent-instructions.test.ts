@@ -44,6 +44,27 @@ const appended = (agentInstructions?: string) =>
     { onPermission: async () => ({ behavior: "allow" }) },
   ).systemPrompt;
 
+test("the words on hiding are as the start says its person asks, and outside the fingerprint", () => {
+  const hideAsk = { locale: "ja", page: false } as const;
+  const plain = start();
+  const asked: RuntimeStart = {
+    ...plain,
+    config: { ...plain.config, hideAsk },
+  };
+  expect(
+    buildSdkOptions(claudeStartConfig(asked, { stateDir: "/tenant" }), {
+      onPermission: async () => ({ behavior: "allow" }),
+    }).systemPrompt,
+  ).toMatchObject({
+    append: `Platform paragraph.\n\n${hidingIsAskedFor(hideAsk)}\n\n${REPO_HEADING}\n\nrepo rules`,
+  });
+  for (const scheme of [1, 2]) {
+    expect(claudeRuntimeModule.fingerprint(asked, scheme)).toEqual(
+      claudeRuntimeModule.fingerprint(plain, scheme),
+    );
+  }
+});
+
 describe("the agent's instructions", () => {
   test("sit in the system prompt between the platform's words and the repository's", () => {
     expect(appended("Review like a release manager.")).toMatchObject({
