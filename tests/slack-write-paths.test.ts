@@ -149,9 +149,10 @@ test("each call that writes in Slack is one of these", () => {
     [`${slack}/slack-sender-name.ts`]: 2,
     // The workspace's own app, to one member of their own account.
     [`${slack}/slack-member-notice.ts`]: 1,
-    // Proposals and routines, before any session of theirs.
+    // Proposals and routines, before any session of theirs; and the line that
+    // said a routine was paused, once it is back on.
     [`${host}/wiring/slack-proposal-start.ts`]: 2,
-    [`${host}/wiring/slack-routine-pause.ts`]: 1,
+    [`${host}/wiring/slack-routine-pause.ts`]: 2,
     // The outbox's own sender, past `beginSend`.
     [`${slack}/outbox-delivery.ts`]: 6,
     // Posts already up: a card once its request ended, a pressed button's.

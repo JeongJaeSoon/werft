@@ -38,6 +38,8 @@ export type ScheduledWorkDeps = {
   /** Tells a public channel from one only its members turn a routine on in. */
   startChannels: SessionStartChannels;
   bindings?: SurfaceBindingStore;
+  /** Told of each routine turned back on: `slackRoutineResumedLines`. */
+  resumed?: ((routineId: string) => Promise<void>) | undefined;
   /** Whether a look back wakes its agent now; tests alone name another. */
   followUps?: typeof FOLLOW_UP_WAKING;
 };
@@ -70,6 +72,7 @@ export function consoleScheduledWork(deps: ScheduledWorkDeps) {
     workspaceMcp: createPostgresAgentWorkspaceMcpStore(db),
     members: deps.channelMembers,
     channelNames: channelNameGate(deps.startChannels),
+    resumed: deps.resumed,
     // Only making a routine and running one now ask these, and neither is
     // done here.
     threads: { find: async () => "unavailable" },

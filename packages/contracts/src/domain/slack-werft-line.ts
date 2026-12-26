@@ -31,6 +31,7 @@ export type SlackWerftWord =
   | "halted"
   | "stopped"
   | "stoppedBy"
+  | "resumed"
   | "sourceDeleted"
   | "done"
   | "cancelled"
@@ -72,6 +73,7 @@ const ko = {
   halted: "멈춤",
   stopped: "{at}에 멈췄어요",
   stoppedBy: "{name} 님이 {at}에 멈췄어요",
+  resumed: "{at}에 다시 켜졌어요",
   sourceDeleted: "원래 글이 지워져 멈춤",
   done: "마침",
   cancelled: "취소함",
@@ -118,6 +120,7 @@ export const SLACK_WERFT_LINE: Readonly<
     halted: "停止",
     stopped: "{at} に停止しました",
     stoppedBy: "{name} さんが {at} に停止しました",
+    resumed: "{at} に再開しました",
     sourceDeleted: "元のメッセージが削除されたため停止",
     done: "完了",
     cancelled: "キャンセル",
@@ -158,6 +161,7 @@ export const SLACK_WERFT_LINE: Readonly<
     halted: "Stopped",
     stopped: "Stopped at {at}",
     stoppedBy: "Stopped by {name} at {at}",
+    resumed: "Turned back on at {at}",
     sourceDeleted: "Stopped because the original message was deleted",
     done: "Done",
     cancelled: "Cancelled",

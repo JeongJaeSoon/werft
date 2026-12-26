@@ -1,8 +1,10 @@
 import {
+  closeResumedLine,
   createPostgresRoutineStore,
   createPostgresScheduledWork,
   type Database,
   lookBackStoppedKey,
+  resumedRoutineLines,
   routineRunLine,
   routineRunOverAt,
 } from "@werft-ai/db";
@@ -25,6 +27,7 @@ import {
   type SlackPerson,
   slackBotToken,
   slackCallerOf,
+  slackRoutineResumed,
   slackRoutineRunOver,
 } from "./chat-slack.ts";
 import {
@@ -60,6 +63,48 @@ export function slackRoutineRunCloser(deps: {
         outcome,
       }),
     });
+  };
+}
+
+/**
+ * Edits the lines that say a routine is paused, once it is back on, to say so
+ * in place of [Turn back on], wherever it was turned on from. A line Slack did
+ * not take the edit of keeps its button, and a press of it edits it again.
+ */
+export function slackRoutineResumedLines(deps: {
+  db: Database;
+  secrets: () => SecretStore;
+  botApi: Pick<ReturnType<typeof createSlackBotApi>, "updateMessage">;
+  logger: Pick<StructuredLogger, "warn">;
+  now?: () => Date;
+}): (routineId: string) => Promise<void> {
+  return async (routineId) => {
+    try {
+      const at = deps.now?.() ?? new Date();
+      for (const line of await resumedRoutineLines(deps.db, routineId)) {
+        const botToken = await slackBotToken(
+          deps.secrets(),
+          line.workspaceId,
+          line.slackAppId,
+        );
+        if (botToken === null) return;
+        await deps.botApi.updateMessage(botToken, {
+          channelId: line.channelId,
+          ts: line.ts,
+          ...slackRoutineResumed({
+            channelId: line.channelId,
+            body: line.body,
+            at,
+          }),
+        });
+        await closeResumedLine(deps.db, line.id);
+      }
+    } catch (error) {
+      deps.logger.warn("Paused routine's line not closed", {
+        routine_id: routineId,
+        error: error instanceof Error ? error.message : "error",
+      });
+    }
   };
 }
 
@@ -186,7 +231,10 @@ export function slackRoutinePauser(
         presser?.person.kind === "confirmed" ? presser.person : null;
       if (!here && confirmed === null) return "unavailable";
       if (routine.state === "deleted") return "deleted";
-      if (routine.state === "on") return "already_on";
+      if (routine.state === "on") {
+        void deps.resumed?.(routine.id);
+        return "already_on";
+      }
       // An ended one has no run left to turn back on to.
       if (routine.state !== "paused") return "refused";
       let userId = confirmed?.userId;
