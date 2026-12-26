@@ -18,6 +18,7 @@ import {
 import { sessionAllowCovers } from "./request-places.ts";
 import { allowRunsOwnCall, sessionAllowLasts } from "./session-allow-scope.ts";
 import { turnCallerRefusal } from "./turn-caller-limit.ts";
+import { rememberedOffer } from "./unspent-grants.ts";
 
 /**
  * What lets a built-in server run a call a person must approve, read from the
@@ -182,6 +183,8 @@ export async function spendCallApproval(
     .select({
       requestId: pendingRequests.requestId,
       subject: pendingRequests.sessionAllowSubject,
+      payload: pendingRequests.payload,
+      answer: pendingRequests.answer,
     })
     .from(pendingRequests)
     .leftJoin(
@@ -193,16 +196,18 @@ export async function spendCallApproval(
         allowed,
         // Set only on an allow kept for the session.
         sql`${pendingRequests.sessionAllowSubject} IS NOT NULL`,
-        // The card named this tool, and offered to keep allowing it.
-        sql`${pendingRequests.payload} @> ${JSON.stringify({
-          tool: input.tool,
-          remember_offer: [{ tool_name: input.tool }],
-        })}::jsonb`,
+        sql`${pendingRequests.payload} ->> 'tool' = ${input.tool}`,
         sessionAllowLasts(db, input),
       ),
     );
   const allows: { requestId: string; subject: unknown }[] = [];
   for (const row of kept) {
+    // Its card offered to keep allowing the whole tool, not a part of it.
+    const wholeTool = rememberedOffer(row.payload, row.answer)?.some(
+      (rule) =>
+        rule.tool_name === input.tool && rule.rule_content === undefined,
+    );
+    if (!wholeTool) continue;
     const granted = await requestPlace(
       db,
       async () => [],

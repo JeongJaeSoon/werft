@@ -15,7 +15,7 @@ import type {
 import { approvalInputHash } from "@werft-ai/runtime-core";
 import { REDACTED } from "@werft-ai/system";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresWorkerPendingStore } from "../index.ts";
 import type { Database } from "../queries.ts";
@@ -683,7 +683,12 @@ describe("a call denied after it", () => {
     const denied = call("Bash");
     await ask(run, denied, rule("git push:*"), "Bash");
     await answer(run, denied, "deny");
-    expect(await checks(run, allow, call(), "Bash")).toEqual(COVERED);
+    // Which calls a part of a tool covers is the engine's to tell: for the
+    // server it covers none.
+    expect(await checks(run, allow, call(), "Bash")).toEqual({
+      ...COVERED,
+      server: false,
+    });
   });
 
   describe.each(["once", "session"] as const)("allowed (%s)", (given) => {
@@ -733,17 +738,18 @@ describe("a call denied after it", () => {
 describe("the card a person answered", () => {
   const input = { repository_id: "repo", number: 2 };
   const REVIEW = "mcp__github__submit_review";
+  const PART = [{ tool_name: MERGE, rule_content: "number:1" }];
   /** `called`: the tool the worker says the call is of. */
   type Shown = {
     input?: Call["input"];
     tool?: string;
-    rule?: string;
+    rules?: PendingRememberRule[];
     called?: string;
   };
 
   /**
-   * Allowed on a card that showed `shown` for a call of `made`. `earlier`: the
-   * row holds the digest sent, as one from an earlier release does.
+   * Allowed on a card that showed `shown` for a call of `made`. `ownDigest`:
+   * the row's digest is set to the call's own.
    */
   async function answeredOn(
     run: Run,
@@ -751,11 +757,11 @@ describe("the card a person answered", () => {
     {
       input: shown = made.input,
       tool = MERGE,
-      rule = MERGE,
+      rules = MERGE_RULE,
       called = MERGE,
     }: Shown,
     given: "once" | "session" = "once",
-    earlier = false,
+    ownDigest = false,
   ) {
     await gateway.registerPending(run.worker.principal, {
       ...run.worker.scope,
@@ -766,11 +772,11 @@ describe("the card a person answered", () => {
         kind: "permission",
         tool,
         input: shown,
-        remember_offer: [{ tool_name: rule }],
+        remember_offer: rules,
       },
       announce: { tool_use_id: `toolu_${made.id}`, tool: called },
     });
-    if (earlier) {
+    if (ownDigest) {
       await db
         .update(pendingRequests)
         .set({ inputHash: made.hash })
@@ -788,12 +794,12 @@ describe("the card a person answered", () => {
   ];
 
   test.each([false, true])(
-    "runs the call it showed once, in whatever order its fields came (earlier release: %p)",
-    async (earlier) => {
+    "runs the call it showed once, in whatever order its fields came (its own digest: %p)",
+    async (ownDigest) => {
       const run = await started();
       const made = call(MERGE, input);
       const shown = { input: { number: 2, repository_id: "repo" } };
-      await answeredOn(run, made, shown, "once", earlier);
+      await answeredOn(run, made, shown, "once", ownDigest);
       expect((await serverRuns(run, made)).kind).toBe("spent");
       expect((await serverRuns(run, made)).kind).toBe("none");
     },
@@ -807,7 +813,7 @@ describe("the card a person answered", () => {
   });
 
   test.each(DIFFERENT)(
-    "with %s, answered before an upgrade, runs nothing and says so each time",
+    "with %s, on a row of its own digest, runs nothing and says so each time",
     async (_, shown) => {
       const run = await started();
       const made = call(MERGE, input);
@@ -837,10 +843,43 @@ describe("the card a person answered", () => {
   test.each<[string, Shown, "kept" | "none"]>([
     ["the tool and its rule", {}, "kept"],
     ["another tool", { tool: "Read" }, "none"],
-    ["a rule for another tool", { rule: "Read" }, "none"],
+    ["a rule for another tool", { rules: [{ tool_name: "Read" }] }, "none"],
+    ["a part of the tool", { rules: PART }, "none"],
+    [
+      "the tool beside a part of it",
+      { rules: [...PART, ...MERGE_RULE] },
+      "kept",
+    ],
   ])("kept for the session, it named %s", async (_, shown, kind) => {
     const run = await started();
     await answeredOn(run, call(), shown, "session");
     expect((await serverRuns(run, call())).kind).toBe(kind);
   });
+
+  test("kept for a part of the tool, it still runs the call it showed", async () => {
+    const run = await started();
+    const made = call(MERGE, input);
+    await answeredOn(run, made, { rules: PART }, "session");
+    expect((await serverRuns(run, made)).kind).toBe("spent");
+  });
+
+  test.each(["", null])(
+    "rules it could not name (%p) keep nothing allowed",
+    async (content) => {
+      const run = await started();
+      const made = call();
+      await answeredOn(run, made, {}, "session");
+      const offer = [
+        ...MERGE_RULE,
+        { tool_name: MERGE, rule_content: content },
+      ];
+      await db
+        .update(pendingRequests)
+        .set({
+          payload: sql`jsonb_set(${pendingRequests.payload}, '{remember_offer}', ${JSON.stringify(offer)}::jsonb)`,
+        })
+        .where(eq(pendingRequests.requestId, made.id));
+      expect((await serverRuns(run, call())).kind).toBe("none");
+    },
+  );
 });

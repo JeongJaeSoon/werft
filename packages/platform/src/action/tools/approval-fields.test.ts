@@ -19,3 +19,12 @@ test("every argument of every tool a person is asked about is in the table", () 
     );
   }
 });
+
+test("a review's body is the only argument that does not decide what a call does", () => {
+  const texts = Object.entries(APPROVAL_FIELDS).flatMap(([tool, fields]) =>
+    Object.entries(fields)
+      .filter(([, kind]) => kind !== "decides")
+      .map(([field]) => `${tool}.${field}`),
+  );
+  expect(texts).toEqual(["submit_review.body"]);
+});
