@@ -95,12 +95,3 @@ export const INSTRUCTION_PATTERNS: readonly { id: string; pattern: RegExp }[] =
       pattern: /사용자에게.{0,10}(?:알리지|말하지|보이지)\s*(?:마|말)/,
     },
   ];
-
-/**
- * Text a reviewer cannot see: control characters other than tab and line
- * ends (a NUL included), zero-width and invisible operators, bidi marks and
- * controls, and tag characters.
- */
-export const HIDDEN =
-  // biome-ignore lint/suspicious/noControlCharactersInRegex: finding control characters is the point
-  /[\u{0}-\u{8}\u{B}\u{C}\u{E}-\u{1F}\u{7F}\u{61C}\u{180E}\u{200B}-\u{200F}\u{202A}-\u{202E}\u{2060}-\u{2064}\u{2066}-\u{2069}\u{FEFF}\u{E0000}-\u{E007F}]/gu;

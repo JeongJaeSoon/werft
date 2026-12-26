@@ -7,6 +7,7 @@ import type {
 import {
   type HandoffAnswer,
   type HandoffCallStore,
+  type HandoffConfirmationStore,
   type HandoffStore,
   type HandoffToOpen,
   type HandoffWriting,
@@ -35,6 +36,7 @@ import {
   type HandingPlace,
   turnStopped,
 } from "./handoff-calls.ts";
+import { createHandoffConfirmationStore } from "./handoff-confirmations.ts";
 import {
   ANSWERED,
   endedWork,
@@ -84,6 +86,8 @@ export type HandoffStoreParts = {
   ): Promise<boolean>;
   /** One handoff that could not be settled: the others are. */
   onError(id: HandoffId, error: unknown): void;
+  /** `createHandoffConfirmationStore`'s. */
+  onUnread(sessionId: string, error: unknown): void;
 };
 
 /**
@@ -145,7 +149,7 @@ async function holdGiver(
 export function createPostgresHandoffStore(
   db: Database,
   parts: HandoffStoreParts,
-): HandoffStore & HandoffCallStore {
+): HandoffStore & HandoffCallStore & HandoffConfirmationStore {
   /** What the receiver writes to the giver, from the turn it runs. */
   async function writeBack(
     tx: Database,
@@ -190,6 +194,7 @@ export function createPostgresHandoffStore(
 
   return {
     ...createHandoffCallStore(db, parts.placeOf),
+    ...createHandoffConfirmationStore(db, parts.onUnread),
 
     hand: (input) =>
       db.transaction(async (tx) => {
