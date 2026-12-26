@@ -159,7 +159,9 @@ describe("lookAroundWatch", () => {
   ];
   for (const [why, context, sources] of unreadable) {
     test(`unreadable: ${why}`, async () => {
-      expect(await watch(context).of(sources as never)).toBe("unreadable");
+      expect(await watch(context).of(sources as never)).toEqual({
+        unreadable: (sources as { id: string }[]).map(({ id }) => id),
+      });
     });
   }
 
@@ -171,18 +173,26 @@ describe("lookAroundWatch", () => {
   });
 
   test("a connector the agent has off, or no agent for the servers, is unreadable; its name is matched whatever its case", async () => {
+    const off = { unreadable: ["s-linear"] };
     expect(
       await watch(agent(), [{ serverId: "linear", on: false }]).of([LINEAR]),
-    ).toBe("unreadable");
-    expect(await watch(agent(), []).of([LINEAR])).toBe("unreadable");
-    expect(await watch(agent(), null).of([LINEAR])).toBe("unreadable");
+    ).toEqual(off);
+    expect(await watch(agent(), []).of([LINEAR])).toEqual(off);
+    expect(await watch(agent(), null).of([LINEAR])).toEqual(off);
     expect(
       await watch(agent(), [{ serverId: "LINEAR", on: true }]).of([LINEAR]),
-    ).not.toBe("unreadable");
+    ).toEqual([{ sourceId: "s-linear", kind: "connector", mark: null }]);
   });
 
   test("a connector imported and not yet connected is unreadable", async () => {
     const rows = [{ serverId: "linear", on: true, unchecked: true }];
-    expect(await watch(agent(), rows).of([LINEAR])).toBe("unreadable");
+    expect(await watch(agent(), rows).of([LINEAR])).toEqual({
+      unreadable: ["s-linear"],
+    });
+  });
+
+  test("only the places that cannot be read are named", async () => {
+    const { of } = watch(agent({ ceiling: GITHUB_CEILING_NONE }));
+    expect(await of([CODE, CI, PAST])).toEqual({ unreadable: ["s-ci"] });
   });
 });

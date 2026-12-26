@@ -40,10 +40,16 @@ const WORDS: Readonly<
   },
 };
 
-const LOOKED_AT: Readonly<Record<UserLocale, { at: string; day: string }>> = {
-  ko: { at: "본 곳: ", day: "(지난 하루)" },
-  en: { at: "Looked at: ", day: " (last day)" },
-  ja: { at: "確認した場所: ", day: "(過去1日)" },
+const LOOKED_AT: Readonly<
+  Record<UserLocale, { at: string; day: string; unnamed: string }>
+> = {
+  ko: { at: "본 곳: ", day: "(지난 하루)", unnamed: "Slack 채널 하나" },
+  en: { at: "Looked at: ", day: " (last day)", unnamed: "a Slack channel" },
+  ja: {
+    at: "確認した場所: ",
+    day: "(過去1日)",
+    unnamed: "Slack チャンネル1件",
+  },
 };
 
 const listed = (
@@ -57,15 +63,18 @@ const listed = (
     ? more(shown.length - ANSWER_CHANNELS_NAMED)
     : "");
 
-/** The channels a look-around's proposal rests on, as Slack's mrkdwn. */
+/**
+ * The channels a look-around's proposal rests on, as Slack's mrkdwn; an empty
+ * one is told of with no name.
+ */
 export function slackLookedAtLine(
   channelIds: readonly string[],
   locale: UserLocale,
 ): string {
-  const { at, day } = LOOKED_AT[locale];
+  const { at, day, unnamed } = LOOKED_AT[locale];
   return listed(
     at,
-    channelIds.map((id) => `<#${id}>${day}`),
+    channelIds.map((id) => `${id === "" ? unnamed : `<#${id}>`}${day}`),
     WORDS[locale],
   );
 }
