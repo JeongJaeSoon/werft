@@ -1,4 +1,5 @@
 import { MCP_TOOL_PREFIX } from "../agents/agents.ts";
+import { WERFT_MCP_SERVER } from "../agents/builtin-mcp.ts";
 
 /*
  * Says in words what a request waiting for a person is, for every surface
@@ -25,6 +26,8 @@ export const TOOL_VERB_VALUES = [
   "reopenPullRequest",
   "mergePullRequest",
   "attachRepository",
+  "handOffWork",
+  "answerAgent",
   "useTool",
   "useMcpTool",
 ] as const;
@@ -42,7 +45,31 @@ export interface ToolVerbMessage {
 export interface ToolRequestContext {
   /** `owner/name` of the repository a GitHub tool acts on. */
   readonly repository?: string | undefined;
+  /** The name of the agent a tool writes to. */
+  readonly agent?: string | undefined;
 }
+
+/**
+ * The tools that write to another agent once the person whose own account the
+ * session used allows it, by their names on the built-in `werft` server.
+ */
+export const CONFIRMED_HAND_OFF_TOOL = "hand_off_work_confirmed";
+export const CONFIRMED_ANSWER_TOOL = "answer_handoff_confirmed";
+/** The same as a request about them names them. */
+export const CONFIRMED_HAND_OFF_REQUEST_TOOL = `${MCP_TOOL_PREFIX}${WERFT_MCP_SERVER}__${CONFIRMED_HAND_OFF_TOOL}`;
+export const CONFIRMED_ANSWER_REQUEST_TOOL = `${MCP_TOOL_PREFIX}${WERFT_MCP_SERVER}__${CONFIRMED_ANSWER_TOOL}`;
+
+/**
+ * Whether the request is to write to another agent: a surface says under the
+ * text what may be in it and what an allow lasts for, and takes no allow
+ * where it cannot show all of the text.
+ */
+export const writesToAgent = (tool: string): boolean =>
+  WRITES_TO_AGENT.includes(tool);
+export const WRITES_TO_AGENT: readonly string[] = [
+  CONFIRMED_HAND_OFF_REQUEST_TOOL,
+  CONFIRMED_ANSWER_REQUEST_TOOL,
+];
 
 export const TOOL_DETAIL_NAMES = ["change", "reason"] as const;
 export type ToolDetailName = (typeof TOOL_DETAIL_NAMES)[number];
@@ -58,7 +85,8 @@ export interface ToolRequestDetail {
 
 /**
  * `target`: what the tool acts on. `excerpt`: the first lines of what a file
- * tool writes, so a person sees the content without opening the raw input.
+ * tool writes or another agent is sent, so a person sees the content without
+ * opening the raw input.
  * `details`: named values in the order a surface lists them; a value the
  * request does not carry has no entry, and with none the field is left out.
  */
@@ -285,6 +313,14 @@ function lineOf(
       return of("readWebPage", webTarget(field(input, "url")));
     case "WebSearch":
       return of("searchWeb", field(input, "query"));
+    case CONFIRMED_HAND_OFF_REQUEST_TOOL:
+      return of(
+        "handOffWork",
+        context.agent ?? field(input, "agent_id"),
+        content(input, "request"),
+      );
+    case CONFIRMED_ANSWER_REQUEST_TOOL:
+      return of("answerAgent", context.agent ?? null, content(input, "answer"));
   }
   const github = githubPresentation(tool, input, context);
   if (github !== null) {

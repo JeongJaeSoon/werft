@@ -1,6 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { listPendingRequestsResponseSchema } from "../api/pending.ts";
-import { presentPendingRequest, TOOL_VERB_VALUES } from "./present-action.ts";
+import {
+  CONFIRMED_ANSWER_REQUEST_TOOL,
+  CONFIRMED_HAND_OFF_REQUEST_TOOL,
+  presentPendingRequest,
+  TOOL_VERB_VALUES,
+  writesToAgent,
+} from "./present-action.ts";
 
 describe("presentPendingRequest", () => {
   test("names what a command does and to what", () => {
@@ -27,6 +33,41 @@ describe("presentPendingRequest", () => {
     expect(presented.verb.key).toBe("action.tool.writeFile");
     expect(presented.target).toBe("a.ts");
     expect(presented.excerpt).toBe("1\n2\n3\n…");
+  });
+
+  test("names the agent a tool writes to, and shows the first lines it is sent", () => {
+    const words = "1\n2\n3\n4\n5";
+    const context = { agent: "Reporter" };
+    expect(
+      presentPendingRequest(
+        CONFIRMED_HAND_OFF_REQUEST_TOOL,
+        { agent_id: "019a", title: "Sales", request: words },
+        context,
+      ),
+    ).toEqual({
+      verb: { key: "action.tool.handOffWork" },
+      target: "Reporter",
+      excerpt: "1\n2\n3\n…",
+    });
+    expect(
+      presentPendingRequest(
+        CONFIRMED_ANSWER_REQUEST_TOOL,
+        { handoff_id: "019b", answer: words },
+        context,
+      ),
+    ).toEqual({
+      verb: { key: "action.tool.answerAgent" },
+      target: "Reporter",
+      excerpt: "1\n2\n3\n…",
+    });
+    expect(
+      [
+        CONFIRMED_HAND_OFF_REQUEST_TOOL,
+        CONFIRMED_ANSWER_REQUEST_TOOL,
+        "mcp__werft__hand_off_work",
+        "Bash",
+      ].map(writesToAgent),
+    ).toEqual([true, true, false, false]);
   });
 
   test("an excerpt keeps real line breaks, whatever the file tool", () => {

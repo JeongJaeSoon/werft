@@ -1,12 +1,14 @@
 import {
   GITHUB_MCP_TOOL_ARGUMENTS,
   type GitHubMcpTool,
+  isRecord,
+  writesToAgent,
 } from "@werft-ai/contracts";
 import type { ToolSummaryContext } from "@werft-ai/platform";
-import { eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { UUID } from "../control-shared.ts";
 import type { Database } from "../queries.ts";
-import { catalogRepositories, sessions } from "../schema.ts";
+import { agents, catalogRepositories, sessions } from "../schema.ts";
 
 const GITHUB_TOOL = "mcp__github__";
 
@@ -34,9 +36,38 @@ export async function repositoryName(
   return row ? `${row.owner}/${row.name}` : repositoryId;
 }
 
+/** The name of the agent the session's request would write to. */
+async function agentWrittenTo(
+  db: Database,
+  sessionId: string,
+  input: unknown,
+): Promise<string | null> {
+  const { agent_id, handoff_id } = isRecord(input) ? input : {};
+  const id = String(agent_id ?? handoff_id);
+  if (!UUID.test(id) || !UUID.test(sessionId)) return null;
+  const [agent] = await db
+    .select({ name: agents.name })
+    .from(agents)
+    .where(
+      and(
+        eq(
+          agents.id,
+          agent_id === undefined
+            ? sql`(SELECT h.receiver_agent_id FROM agent_handoffs h
+                WHERE h.id = ${id}::uuid AND h.giver_session_id = ${sessionId}::uuid)`
+            : id,
+        ),
+        sql`${agents.workspaceId} = (SELECT s.workspace_id FROM ${sessions} s
+          WHERE s.id = ${sessionId}::uuid)`,
+      ),
+    );
+  return agent?.name ?? null;
+}
+
 /**
- * The repository a GitHub tool's input points at, by name. Empty for any
- * other tool or an input that does not parse.
+ * The agent the tool's input writes to, or the repository a GitHub tool's
+ * points at, by name. Empty for any other tool or an input that does not
+ * parse.
  */
 export async function toolSummaryContext(
   db: Database,
@@ -44,6 +75,10 @@ export async function toolSummaryContext(
   tool: string,
   input: unknown,
 ): Promise<ToolSummaryContext> {
+  if (writesToAgent(tool)) {
+    const agent = await agentWrittenTo(db, sessionId, input);
+    return agent === null ? {} : { agent };
+  }
   const name = tool.startsWith(GITHUB_TOOL)
     ? tool.slice(GITHUB_TOOL.length)
     : "";
