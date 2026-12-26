@@ -69,9 +69,9 @@ describe("enqueueSlackBudgetNotices", () => {
 
   test("work stopped short of a line is told as too little left, never as the line reached, under a key of its own", async () => {
     const words = {
-      ko: /조금 남아 있지만 한 번 부르기에는 모자라/,
-      en: /a little of this month's budget left.*too little for one call/,
-      ja: /少し残っていますが、1回の呼び出しには足りない/,
+      ko: /조금 남아 있지만 모델을 한 번 부르기에는 모자라/,
+      en: /a little of this month's budget left.*too little for one model call/,
+      ja: /少し残っていますが、モデルを1回呼び出すには足りない/,
     };
     for (const line of [80, 100] as const) {
       for (const locale of USER_LOCALE_VALUES) {

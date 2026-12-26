@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
+import { networkInterfaces } from "node:os";
 import {
   HELD_USD,
   startBudgetAuthorizer,
@@ -9,6 +10,7 @@ import {
 import { heldForBudget } from "./budget-hold.ts";
 import { startCredentialProxy } from "./credential.ts";
 import { createProxyLogger } from "./logger.ts";
+import { classifyAddress } from "./policy.ts";
 
 // Model calls while other calls hold what they need of one budget: held in
 // the proxy, let go by themselves once it is given back, refused once when it
@@ -56,7 +58,7 @@ function proxy(
     ...options,
   });
   servers.push(server);
-  const send = (text: string, signal?: AbortSignal) =>
+  const send = (text: string, signal?: AbortSignal, more: object = {}) =>
     fetch(`http://127.0.0.1:${server.port}/provider/v1/messages`, {
       method: "POST",
       ...(signal === undefined ? {} : { signal }),
@@ -65,6 +67,7 @@ function proxy(
         model: "m-call",
         max_tokens: 64,
         messages: [{ role: "user", content: text }],
+        ...more,
       }),
     });
   return { send };
@@ -220,7 +223,6 @@ describe("a call that waited goes only on a grant asked for just before it is se
   // The next regrant is 30 s away, the default: only the wait's end asks.
   test.each([
     ["a session's call", {}, 401],
-    ["a session's title call", { grant: TITLE }, 401],
     ["a call asked for again after a busy answer", { grant: LINE }, 401],
     ["a conversation turn's call", { turn: true }, 401],
   ] as const)(
@@ -299,6 +301,251 @@ describe("a call that waited goes only on a grant asked for just before it is se
     expect((await call).status).toBe(502);
     await until(() => budget.held.size === 0);
     expect(up.bodies).toEqual([]);
+  });
+
+  test("a session's title call does not wait: its grant is given once", async () => {
+    const up = provider();
+    const budget = budgetOf(10, up.port, { grant: TITLE });
+    budget.held.add("other");
+    const { send } = proxy(budget.url, up.port);
+    expect((await send("one")).status).toBe(403);
+    expect(budget.opens).toMatchObject([{ waits: false, answer: "refused" }]);
+    expect(up.bodies).toEqual([]);
+  });
+
+  const SEARCH = [{ type: "web_search_20250305", name: "web_search" }];
+  test.each([
+    ["turned off", { off: true }, 403],
+    ["held to a domain list", { blocked_domains: ["blocked.test"] }, 200],
+  ])(
+    "web search %s while it waits: its body is held to that",
+    async (_, hold, status) => {
+      const up = provider();
+      const options: { grant?: object } = {};
+      const budget = budgetOf(10, up.port, options);
+      budget.held.add("other");
+      const { send } = proxy(budget.url, up.port);
+      const call = send("one", undefined, { tools: SEARCH });
+      await until(() => budget.of("held").length >= 2);
+
+      options.grant = { web_search: hold };
+      budget.held.delete("other");
+
+      expect((await call).status).toBe(status);
+      await until(() => budget.held.size === 0);
+      if (status === 403) expect(up.bodies).toEqual([]);
+      else {
+        expect(up.bodies).toHaveLength(1);
+        expect(up.bodies[0]).toContain("blocked.test");
+      }
+    },
+  );
+});
+
+// What the ledger is told of a call it opened decides what the call costs:
+// `release` nothing, `cut` an estimate.
+describe("a call that waited and of which nothing was sent is released, once, however it ends", () => {
+  type End = "its caller hangs up" | "its grant ends" | "its time runs out";
+  type Where = "its grant is asked for" | "its upstream is looked up";
+  type Window = Where | "its connection is made";
+  const cases = (
+    [
+      ["its caller hangs up", "its grant is asked for"],
+      ["its caller hangs up", "its upstream is looked up"],
+      ["its caller hangs up", "its connection is made"],
+      ["its grant ends", "its upstream is looked up"],
+      ["its grant ends", "its connection is made"],
+      ["its time runs out", "its grant is asked for"],
+      ["its time runs out", "its upstream is looked up"],
+      ["its time runs out", "its connection is made"],
+    ] as [End, Window][]
+  ).flatMap(([end, where]) => [
+    [end, where, "at its first try", false] as const,
+    [end, where, "asked for again after a busy answer", true] as const,
+  ]);
+
+  test.each(cases)("%s while %s, %s", async (end, where, _, busy) => {
+    const reached = Promise.withResolvers<void>();
+    const goOn = Promise.withResolvers<void>();
+    let armed = false;
+    const windowAt = async (here: Window) => {
+      if (!armed || here !== where) return;
+      armed = false;
+      reached.resolve();
+      await goOn.promise;
+    };
+    const up = provider(5, (nth) => {
+      if (!busy || nth > 1) return null;
+      budget.held.add("other");
+      return new Response("{}", {
+        status: 429,
+        headers: { "retry-after": "0" },
+      });
+    });
+    // Takes the connection and says nothing: TLS never stands on it.
+    const silentUpstream = Bun.listen({
+      hostname: "127.0.0.1",
+      port: 0,
+      socket: { open: () => reached.resolve(), data() {} },
+    });
+    servers.push(silentUpstream);
+    const options: NonNullable<Parameters<typeof startBudgetAuthorizer>[2]> = {
+      grant: { provider_line: "second" },
+      beforeGrant: () => windowAt("its grant is asked for"),
+    };
+    const budget = budgetOf(10, up.port, options);
+    if (!busy) budget.held.add("other");
+    const time = new AbortController();
+    const { send } = proxy(budget.url, up.port, {
+      policy: {
+        allow: [],
+        allowPrivate: [up.port, silentUpstream.port].map((port) => ({
+          host: "upstream.test",
+          port,
+        })),
+      },
+      resolve: async () => {
+        await windowAt("its upstream is looked up");
+        return ["127.0.0.1"];
+      },
+      exchangeDeadline: () => time.signal,
+      ...(end === "its grant ends" ? { regrantIntervalMs: 40 } : {}),
+    });
+    const caller = new AbortController();
+    const call = send("one", caller.signal).then(
+      (answer) => answer.status,
+      () => "gone" as const,
+    );
+    await until(() => budget.of("held").length >= 2);
+
+    if (where === "its connection is made") {
+      options.grant = {
+        upstream: {
+          url: `https://upstream.test:${silentUpstream.port}/base`,
+          headers: [["x-api-key", budget.seen.key]],
+        },
+      };
+    }
+    armed = true;
+    budget.held.delete("other");
+    await reached.promise;
+    if (end === "its caller hangs up") caller.abort();
+    else if (end === "its grant ends") budget.seen.revoked = true;
+    else time.abort(new DOMException("time", "TimeoutError"));
+    // Past the next regrant, for the grant that ends.
+    await Bun.sleep(120);
+    goOn.resolve();
+
+    expect(await call).not.toBe(200);
+    await until(() => budget.held.size === 0);
+    await Bun.sleep(50);
+    expect(up.bodies).toHaveLength(busy ? 1 : 0);
+    const opened = budget.of("open").map(({ exchangeId }) => exchangeId);
+    expect(opened).toHaveLength(busy ? 2 : 1);
+    expect(budget.ends).toEqual(
+      opened.map((exchangeId) => ({ exchangeId, op: "release" })),
+    );
+    expect(budget.seen.spent).toBe(0);
+  });
+
+  // A registered private upstream may not be a loopback address.
+  const lan = Object.values(networkInterfaces())
+    .flat()
+    .find(
+      (entry) =>
+        entry?.family === "IPv4" &&
+        classifyAddress(entry.address) === "private",
+    )?.address;
+  test.skipIf(lan === undefined)(
+    "its caller hangs up while its upstream is looked up again, its connection closed for want of the installation's hosts",
+    async () => {
+      let written = 0;
+      const inside = Bun.listen({
+        hostname: "0.0.0.0",
+        port: 0,
+        socket: {
+          data() {
+            written += 1;
+          },
+        },
+      });
+      servers.push(inside);
+      const lookedUpAgain = Promise.withResolvers<void>();
+      const goOn = Promise.withResolvers<void>();
+      let untold = 0;
+      const budget = budgetOf(10, inside.port, {
+        grant: {
+          upstream: {
+            url: `http://upstream.test:${inside.port}/base`,
+            headers: [],
+            allow: "private",
+            deny: [],
+            recheck: true,
+          },
+        },
+        hosts: () =>
+          untold++ === 0
+            ? new Response("away", { status: 503 })
+            : Response.json({ deny: ["postgres"] }),
+      });
+      budget.held.add("other");
+      const { send } = proxy(budget.url, inside.port, {
+        selfAddresses: () => [],
+        undecidedHold: { ms: 2_000, backoffMs: [10] },
+        resolve: async () => {
+          if (untold > 0) {
+            lookedUpAgain.resolve();
+            await goOn.promise;
+          }
+          return [lan ?? ""];
+        },
+      });
+      const caller = new AbortController();
+      const call = send("one", caller.signal).catch(() => "gone");
+      await until(() => budget.of("held").length >= 2);
+      budget.held.delete("other");
+      await lookedUpAgain.promise;
+      caller.abort();
+      await Bun.sleep(50);
+      goOn.resolve();
+
+      expect(await call).toBe("gone");
+      await until(() => budget.ends.length > 0);
+      await Bun.sleep(50);
+      expect(budget.ends.map(({ op }) => op)).toEqual(["release"]);
+      expect(written).toBe(0);
+      expect(budget.held.size).toBe(0);
+    },
+  );
+
+  test("one whose answer came is not: its use is told, and nothing else", async () => {
+    const up = provider();
+    const budget = budgetOf(10, up.port);
+    budget.held.add("other");
+    const { send } = proxy(budget.url, up.port);
+    const call = send("one");
+    await until(() => budget.of("held").length >= 2);
+    budget.held.delete("other");
+    expect(await (await call).json()).toMatchObject({ id: "msg_1" });
+    await until(() => budget.held.size === 0);
+    expect(budget.ends).toEqual([]);
+    expect(budget.seen.spent).toBe(1);
+  });
+
+  test("one sent whose caller hangs up before the answer is not: it is settled as cut", async () => {
+    const up = provider(5_000);
+    const budget = budgetOf(10, up.port);
+    budget.held.add("other");
+    const { send } = proxy(budget.url, up.port);
+    const caller = new AbortController();
+    const call = send("one", caller.signal).catch(() => "gone");
+    await until(() => budget.of("held").length >= 2);
+    budget.held.delete("other");
+    await until(() => up.bodies.length === 1);
+    caller.abort();
+    expect(await call).toBe("gone");
+    await until(() => budget.ends.length > 0);
+    expect(budget.ends.map(({ op }) => op)).toEqual(["cut"]);
   });
 });
 

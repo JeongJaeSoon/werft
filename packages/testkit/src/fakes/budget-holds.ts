@@ -44,10 +44,16 @@ export function startBudgetAuthorizer(
     line?: (asked: number) => Response | null;
     /** What a session's grant also says. */
     grant?: object;
+    /** Waited for before each grant question is answered. */
+    beforeGrant?: () => Promise<void>;
+    /** Tells the installation's own hosts, asked for once a connection stands. */
+    hosts?: () => Response;
   } = {},
 ) {
   const held = new Set<string>();
   const opens: BudgetOpen[] = [];
+  /** What the ledger was told of a call after its open, renewals left out. */
+  const ends: { exchangeId: string; op: string }[] = [];
   const seen = {
     spent: 0,
     peak: 0,
@@ -90,6 +96,9 @@ export function startBudgetAuthorizer(
       }
       if (path === "/exchanges") {
         if (body.op !== "open") {
+          if (body.op !== undefined && body.op !== "renew") {
+            ends.push({ exchangeId: body.exchange_id, op: body.op });
+          }
           if (body.op === "release") held.delete(body.exchange_id);
           return Response.json({ state: "open" });
         }
@@ -100,6 +109,8 @@ export function startBudgetAuthorizer(
           { status: answer === "open" ? 201 : 200 },
         );
       }
+      if (path === "/private-deny" && options.hosts) return options.hosts();
+      await options.beforeGrant?.();
       if (seen.revoked) {
         return Response.json(
           { code: "UNAUTHORIZED", message: "ended", retryable: false },
@@ -146,6 +157,7 @@ export function startBudgetAuthorizer(
     url: `http://127.0.0.1:${server.port}`,
     held,
     opens,
+    ends,
     seen,
     of: (answer: string) => opens.filter((open) => open.answer === answer),
   };

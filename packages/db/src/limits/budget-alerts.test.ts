@@ -4,16 +4,19 @@ import type { PGlite } from "@electric-sql/pglite";
 import type { BudgetRootKind } from "@werft-ai/contracts";
 import type { BudgetOwner } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { SLACK_WAKE_CHANNEL } from "../slack-wake.ts";
+import { rowsOf } from "../statement-rows.ts";
 import {
   markBudgetUnknownIn,
   reserveBudgetIn,
   saveBudgetLimit,
   settleBudgetIn,
 } from "./budget-accounts.ts";
+import { standingAgentBudgetAlerts } from "./budget-alerts.ts";
 
 let client: PGlite;
 let db: Database;
@@ -144,6 +147,34 @@ describe("the lines a reserve of an agent's account keeps", () => {
     await reserve(1);
     expect(await said()).toEqual(["80"]);
   });
+
+  test.each([
+    ["a line work stopped short of stands no more", "none", true, []],
+    ["a line reached still does at that share", "user", false, [80]],
+  ] as const)(
+    "once the budget is raised, %s",
+    async (_, rootKind, short, after) => {
+      const standing = async () =>
+        rowsOf<{ line: number; short: boolean }>(
+          await db.execute(
+            sql`SELECT line, short FROM ${standingAgentBudgetAlerts()} al`,
+          ),
+        );
+      await budgetOf(10);
+      const callId = randomUUID();
+      await reserve(7, "user", agent(), callId);
+      await reserve(1, rootKind);
+      if (short) {
+        await settleBudgetIn(db, { callId, actual: { costUsd: 7, tokens: 0 } });
+        await reserve(1, rootKind);
+      }
+      expect(await standing()).toEqual([{ line: 80, short }]);
+      // What the account spent since is 80% of the higher budget too.
+      await client.query("UPDATE budget_accounts SET spent_cost_usd = 9");
+      await budgetOf(11);
+      expect((await standing()).map(({ line }) => line)).toEqual([...after]);
+    },
+  );
 
   test("a call larger than what is left keeps 100 short once; the refusal after the budget is really spent makes it 100, with the budget it was reached at, once", async () => {
     await budgetOf(10);

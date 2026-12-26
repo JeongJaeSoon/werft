@@ -95,7 +95,8 @@ export function ledgerCall(call: {
         ...hold,
         ask: (waits) => call.open(asked, signal, { title, waits }),
         held: (said) => said === "held",
-        until: call.waitEndsAt(),
+        // A title's grant is given once: after a wait there is none to go on.
+        until: title ? 0 : call.waitEndsAt(),
         fields: call.fields(),
       });
       if (answer === "open") {

@@ -693,7 +693,11 @@ export function startCredentialProxy(
           ? () => [...(grant.deny ?? []), ...(since?.denied() ?? [])]
           : null,
       );
-    let first = await dialUpstream();
+    // Opened already only by a call that waited, going on its new grant.
+    let first = await dialUpstream().catch((error: unknown) => {
+      ledger?.release();
+      throw error;
+    });
     // The built-in server's name stops resolving while its container is
     // replaced; that is the same restart window as a refused connection.
     for (
@@ -713,7 +717,6 @@ export function startCredentialProxy(
       first = await dialUpstream();
     }
     if (first instanceof Response) {
-      // Opened already only by a call that waited, going on its new grant.
       ledger?.release();
       return first;
     }
@@ -768,6 +771,8 @@ export function startCredentialProxy(
     let sentAt = performance.now();
     const modelCall = isModelCall(route);
     let record: ReturnType<typeof modelCallRecord> | undefined;
+    // Whether a byte of the request may have reached the upstream.
+    let written = false;
     try {
       const body =
         typeof route.lfs === "object"
@@ -782,8 +787,9 @@ export function startCredentialProxy(
       if (refused instanceof Response) return refused;
       if (refused && ledger !== undefined) {
         // Minutes may have passed: upstream, credential and body are the new
-        // grant's, all judged afresh.
-        return await exchange(
+        // grant's, all judged afresh. Not awaited: how it ends is its own to
+        // tell the ledger, never the catch's below.
+        return exchange(
           request,
           route,
           refused.grant,
@@ -861,6 +867,7 @@ export function startCredentialProxy(
         }
         try {
           since?.sending?.(true);
+          written = true;
           response = await send(
             upstream,
             at,
@@ -876,6 +883,7 @@ export function startCredentialProxy(
           dialled = at;
           break;
         } catch (error) {
+          written = !wroteNothing(error);
           if (error instanceof UnrenewedAtConnection) {
             // Waited for with no connection open, which an upstream closes
             // when it stays silent, and judged afresh on the next one.
@@ -918,10 +926,10 @@ export function startCredentialProxy(
         held:
           error instanceof RefusedAtConnection ||
           error instanceof UnrenewedAtConnection,
-        sent: !wroteNothing(error),
+        sent: written,
       });
-      if (wroteNothing(error)) since?.sending?.(false);
-      await (wroteNothing(error) ? ledger?.release() : ledger?.cut());
+      if (!written) since?.sending?.(false);
+      await (written ? ledger?.cut() : ledger?.release());
       const refused = bodyRefused(error, route);
       if (refused !== null) return refused;
       if (error instanceof RefusedAtConnection) {

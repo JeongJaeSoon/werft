@@ -62,9 +62,9 @@ export const homeKo = {
   "home.todo.budgetOut": "{agent} 이번 달 예산을 다 썼습니다",
   "home.todo.budgetOutNote": "다음 달 1일까지 새 호출을 시작하지 않습니다.",
   "home.todo.budgetShort":
-    "{agent} 이번 달 남은 예산이 한 번 부르기에는 모자라 멈췄습니다",
+    "{agent} 이번 달 남은 예산이 모델을 한 번 부르기에는 모자라 멈췄습니다",
   "home.todo.budgetStoppedShort":
-    "{agent} 이번 달 남은 예산이 한 번 부르기에는 모자라 스스로 하는 일을 멈췄습니다",
+    "{agent} 이번 달 남은 예산이 모델을 한 번 부르기에는 모자라 스스로 하는 일을 멈췄습니다",
   "home.todo.budgetShortNote":
     "다음 달 1일에 풀리고, 그 전에는 월 예산을 올리면 풀립니다.",
   "home.todo.budgetPace": "이 속도면 {date}에 다 씁니다.",
@@ -198,9 +198,9 @@ export const homeEn: Record<keyof typeof homeKo, string> = {
   "home.todo.budgetOut": "{agent} has used up this month's budget",
   "home.todo.budgetOutNote": "No new calls start until the 1st of next month.",
   "home.todo.budgetShort":
-    "{agent} has stopped: what is left of this month's budget is too little for one call",
+    "{agent} has stopped: what is left of this month's budget is too little for one model call",
   "home.todo.budgetStoppedShort":
-    "{agent} has stopped its own work: what is left of this month's budget for it is too little for one call",
+    "{agent} has stopped its own work: what is left of this month's budget for it is too little for one model call",
   "home.todo.budgetShortNote":
     "It lifts on the 1st of next month, or sooner when the monthly budget is raised.",
   "home.todo.budgetPace": "At this pace it runs out on {date}.",
@@ -341,9 +341,9 @@ export const homeJa: Record<keyof typeof homeKo, string> = {
   "home.todo.budgetOut": "{agent} が今月の予算を使い切りました",
   "home.todo.budgetOutNote": "翌月1日まで新しい呼び出しは始まりません。",
   "home.todo.budgetShort":
-    "{agent} は今月の残りの予算が1回の呼び出しに足りないため、止まりました",
+    "{agent} は今月の残りの予算がモデルを1回呼び出すには足りないため、止まりました",
   "home.todo.budgetStoppedShort":
-    "{agent} は今月の残りの予算が1回の呼び出しに足りないため、自発的な作業を止めました",
+    "{agent} は今月の残りの予算がモデルを1回呼び出すには足りないため、自発的な作業を止めました",
   "home.todo.budgetShortNote":
     "翌月1日に解除されます。それより前でも月間予算を上げると解除されます。",
   "home.todo.budgetPace": "このペースでは{date}に使い切ります。",

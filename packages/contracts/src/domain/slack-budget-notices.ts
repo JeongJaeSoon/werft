@@ -45,9 +45,9 @@ export const AGENT_BUDGET_NOTICE_MESSAGES = {
     budgetAlert100:
       "이 에이전트가 이번 달 예산에 닿아 사람이 시킨 일도 멈췄어요. 다음 달 1일에 다시 시작하고, 그 전에는 워크스페이스 어드민이 예산을 올리면 풀려요.",
     budgetAlert80Short:
-      "이 에이전트가 스스로 하는 일(루틴, 지켜보는 일, 끼어드는 대화)에 쓸 이번 달 예산이 조금 남아 있지만 한 번 부르기에는 모자라 그 일을 멈췄어요. 사람이 시킨 일은 예산이 되는 동안 해요. 다음 달 1일에 다시 시작하고, 그 전에는 워크스페이스 어드민이 예산을 올리면 풀려요.",
+      "이 에이전트가 스스로 하는 일(루틴, 지켜보는 일, 끼어드는 대화)에 쓸 이번 달 예산이 조금 남아 있지만 모델을 한 번 부르기에는 모자라 그 일을 멈췄어요. 사람이 시킨 일은 예산이 되는 동안 해요. 다음 달 1일에 다시 시작하고, 그 전에는 워크스페이스 어드민이 예산을 올리면 풀려요.",
     budgetAlert100Short:
-      "이 에이전트의 이번 달 예산이 조금 남아 있지만 한 번 부르기에는 모자라 사람이 시킨 일도 멈췄어요. 다음 달 1일에 다시 시작하고, 그 전에는 워크스페이스 어드민이 예산을 올리면 풀려요.",
+      "이 에이전트의 이번 달 예산이 조금 남아 있지만 모델을 한 번 부르기에는 모자라 사람이 시킨 일도 멈췄어요. 다음 달 1일에 다시 시작하고, 그 전에는 워크스페이스 어드민이 예산을 올리면 풀려요.",
   },
   ja: {
     budgetReserve:
@@ -72,9 +72,9 @@ export const AGENT_BUDGET_NOTICE_MESSAGES = {
     budgetAlert100:
       "このエージェントは今月の予算に達したため、人が依頼した作業も停止しました。翌月1日に再開し、それより前でもワークスペース管理者が予算を上げると再開します。",
     budgetAlert80Short:
-      "このエージェントの自発的な作業（ルーティン、見守り、会話への参加）に使える今月の予算は少し残っていますが、1回の呼び出しには足りないため、その作業を停止しました。人が依頼した作業は予算が足りる間は続けます。翌月1日に再開し、それより前でもワークスペース管理者が予算を上げると再開します。",
+      "このエージェントの自発的な作業（ルーティン、見守り、会話への参加）に使える今月の予算は少し残っていますが、モデルを1回呼び出すには足りないため、その作業を停止しました。人が依頼した作業は予算が足りる間は続けます。翌月1日に再開し、それより前でもワークスペース管理者が予算を上げると再開します。",
     budgetAlert100Short:
-      "このエージェントの今月の予算は少し残っていますが、1回の呼び出しには足りないため、人が依頼した作業も停止しました。翌月1日に再開し、それより前でもワークスペース管理者が予算を上げると再開します。",
+      "このエージェントの今月の予算は少し残っていますが、モデルを1回呼び出すには足りないため、人が依頼した作業も停止しました。翌月1日に再開し、それより前でもワークスペース管理者が予算を上げると再開します。",
   },
   en: {
     budgetReserve:
@@ -99,9 +99,9 @@ export const AGENT_BUDGET_NOTICE_MESSAGES = {
     budgetAlert100:
       "This agent reached this month's budget, so work people ask for has stopped too. It starts again on the 1st of next month, or sooner if a workspace admin raises the budget.",
     budgetAlert80Short:
-      "This agent has a little of this month's budget left for its own work (routines, watched items, stepping into conversations), but too little for one call, so that work has stopped. Work people ask for goes on while the budget allows it. Its own work starts again on the 1st of next month, or sooner if a workspace admin raises the budget.",
+      "This agent has a little of this month's budget left for its own work (routines, watched items, stepping into conversations), but too little for one model call, so that work has stopped. Work people ask for goes on while the budget allows it. Its own work starts again on the 1st of next month, or sooner if a workspace admin raises the budget.",
     budgetAlert100Short:
-      "This agent has a little of this month's budget left, but too little for one call, so work people ask for has stopped too. It starts again on the 1st of next month, or sooner if a workspace admin raises the budget.",
+      "This agent has a little of this month's budget left, but too little for one model call, so work people ask for has stopped too. It starts again on the 1st of next month, or sooner if a workspace admin raises the budget.",
   },
 } as const;
 

@@ -9,6 +9,7 @@ import {
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
+  CONVERSATION_TURN_MODEL_CALL_LIMIT,
   type ConversationId,
   conversationCallIdSchema,
   conversationCallKeySchema,
@@ -1273,6 +1274,20 @@ describe("a conversation turn's calls and a model of unknown price", () => {
         const next = await seat(await turnOf());
         expect(await turn.call(true)).toMatchObject(waits);
         expect(await turn.call(false)).toMatchObject(refusedAtOnce);
+        expect(await next.call(true)).toMatchObject(waits);
+      });
+
+      test("so does one refused for its turn's own number of calls", async () => {
+        await runtimeOf(80);
+        const { turn, turnOf } = await heldByAnother();
+        await seat(turn);
+        const next = await seat(await turnOf());
+        expect(await turn.call(true)).toMatchObject(waits);
+        await client.query(
+          "UPDATE conversation_turn_permits SET calls = $1 WHERE turn_id = $2",
+          [CONVERSATION_TURN_MODEL_CALL_LIMIT, turn.turnId],
+        );
+        expect((await turn.call(true)).outcome).toBe("turn_limited");
         expect(await next.call(true)).toMatchObject(waits);
       });
 
