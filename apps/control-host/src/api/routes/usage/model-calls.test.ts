@@ -18,6 +18,7 @@ import * as schema from "@werft-ai/db";
 import {
   addUpModelCallDays,
   agentAdmins,
+  archiveModelCalls,
   attempts,
   conversations,
   createDatabaseAgentAuthority,
@@ -30,10 +31,12 @@ import {
   executions,
   memberships,
   modelCallAddedDays,
+  modelCallArchives,
   modelCallDayHours,
   modelCallDayPlaces,
   modelCallDaySums,
   modelCalls,
+  providerUsage,
   sessionShares,
   sessions,
   toolCalls,
@@ -41,6 +44,7 @@ import {
   users,
   workspaces,
 } from "@werft-ai/db";
+import { memoryBucket } from "@werft-ai/db/testing/archive-bucket";
 import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
 import { fixtureTeam } from "@werft-ai/db/testing/fixture-team";
 import {
@@ -50,7 +54,7 @@ import {
   type IdentityStore,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { eq } from "drizzle-orm";
+import { eq, lt } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { generateWebSessionToken, hashWebSessionToken } from "../../auth.ts";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
@@ -87,6 +91,7 @@ const roleOf = (who: Person): WorkspaceRole =>
 let client: PGlite;
 let db: schema.Database;
 let app: ReturnType<typeof createApiApp>;
+const bucket = memoryBucket();
 
 beforeAll(async () => {
   client = await migratedPGlite();
@@ -148,7 +153,7 @@ beforeAll(async () => {
         createUsageService({
           authorization,
           reader: createPostgresUsageReader(db),
-          modelCalls: createPostgresModelCallStore(db),
+          modelCalls: createPostgresModelCallStore(db, { archive: bucket }),
           limits: {
             executionSeats: { seats: 1, basis: "configured" },
             storageLimitBytes: 1,
@@ -163,7 +168,7 @@ beforeAll(async () => {
         router,
         createModelCallService({
           authorization,
-          store: createPostgresModelCallStore(db),
+          store: createPostgresModelCallStore(db, { archive: bucket }),
           connectionIds: () => ["conn-a", "conn-b", "conn-idle"],
           traceIds: {
             turn: (sessionId, turn) => `trace-${sessionId}-${turn}`,
@@ -182,6 +187,8 @@ afterAll(async () => {
 
 beforeEach(async () => {
   signedOut.clear();
+  bucket.objects.clear();
+  bucket.fail = undefined;
   for (const table of [
     modelCalls,
     toolCalls,
@@ -194,6 +201,7 @@ beforeEach(async () => {
     attempts,
     executions,
     modelCallAddedDays,
+    modelCallArchives,
     modelCallDayHours,
     modelCallDayPlaces,
     modelCallDaySums,
@@ -307,6 +315,10 @@ async function calls() {
 }
 
 const EVERY = "scope=all&period=24h";
+/** The start of a day old enough to be moved. */
+const OLD = Math.floor(NOW.getTime() / DAY) * DAY - 40 * DAY;
+const between = (from: number, to: number) =>
+  `from=${new Date(from).toISOString()}&to=${new Date(to).toISOString()}`;
 const idsOf = ({ items }: { items: { id: string }[] }) =>
   items.map(({ id }) => id).sort();
 
@@ -1020,6 +1032,9 @@ test("a query it cannot read answers 400", async () => {
     "/find",
     "/find?number=%20",
     `/find?number=${randomUUID()}&limit=0`,
+    ...[`/${randomUUID()}?`, `/find?number=${randomUUID()}&`].flatMap(
+      (read) => [`${read}from=${at}`, `${read}${between(OLD, OLD + DAY + 1)}`],
+    ),
     // No text PostgreSQL holds has a NUL.
     "/find?number=a%00b",
     ...["", "/summary", "/duration", "/busy", "/file"].flatMap((read) =>
@@ -1090,4 +1105,223 @@ test("no key reads the model calls, and nobody who is not signed in", async () =
     expect(byKey.status, path).toBe(403);
     expect((await app.request(url)).status, path).toBe(401);
   }
+});
+
+const THAT_DAY = between(OLD, OLD + DAY);
+const oldDay = new Date(OLD).toISOString().slice(0, 10);
+
+/** The calls of one old day: a member's, another's and a failed one. */
+async function oldCalls() {
+  const ownA = await session("member", "Fix the login");
+  const openA = await session("other", "Sweep the logs");
+  const endedAt = new Date(OLD + 5 * HOUR);
+  const paid = await call({
+    sessionId: ownA,
+    attemptId: "att-1",
+    turnSequence: 1,
+    providerMessageId: "msg_1",
+    endedAt,
+  });
+  await db.insert(providerUsage).values({
+    exchangeId: paid,
+    sessionId: ownA,
+    attemptId: "att-1",
+    model: "model-a",
+    inputTokens: 1,
+    outputTokens: 1,
+    cacheCreationInputTokens: 0,
+    cacheCreation1hInputTokens: 0,
+    cacheReadInputTokens: 0,
+    estimated: false,
+    costUsd: 0.25,
+    pricedBy: "table",
+    recordedAt: endedAt,
+  });
+  const failed = await call({
+    sessionId: ownA,
+    attemptId: "att-1",
+    endedAs: "busy",
+    httpStatus: 529,
+    firstHeaderMs: null,
+    endedAt: new Date(OLD + 6 * HOUR),
+  });
+  const others = await call({
+    sessionId: openA,
+    endedAt: new Date(OLD + 7 * HOUR),
+  });
+  return { ownA, openA, paid, failed, others };
+}
+async function moveOldCalls() {
+  for (const _ of ["added up", "checked"]) {
+    await addUpModelCallDays(db, { budgetMs: 60_000 });
+  }
+  const told = await archiveModelCalls(db, bucket, {
+    afterDays: 30,
+    dryRun: false,
+  });
+  expect(told.failed).toBe(0);
+  expect(
+    await db
+      .select({ id: modelCalls.exchangeId })
+      .from(modelCalls)
+      .where(lt(modelCalls.endedAt, new Date(OLD + DAY))),
+  ).toEqual([]);
+}
+
+test("[보안] a day moved to file storage is answered word for word as before, and each person is still told of their own calls alone", async () => {
+  const it = await oldCalls();
+  const asked = [
+    `/summary?${EVERY}&${THAT_DAY}`,
+    `/duration?${EVERY}&${THAT_DAY}`,
+    `/connections?period=24h&${THAT_DAY}`,
+    `?${EVERY}&${THAT_DAY}`,
+    `?${EVERY}&${THAT_DAY}&result=busy`,
+    `?${EVERY}&${THAT_DAY}&sort=longest`,
+    `/file?${EVERY}&${THAT_DAY}&language=en`,
+    `/${it.paid}`,
+    ...[it.paid, it.failed, it.others].map((id) => `/${id}?${THAT_DAY}`),
+    `/find?number=${it.ownA}&${THAT_DAY}`,
+  ];
+  const people = ["member", "other", "lead", "admin"] as const;
+  const told = async () => {
+    const answers: Record<string, unknown> = {};
+    for (const who of people) {
+      for (const path of asked) {
+        const response = await get(who, path);
+        const { status } = response;
+        // A refusal has its request's own number.
+        answers[`${who} ${path}`] =
+          status === 200 ? await response.text() : status;
+      }
+    }
+    return answers;
+  };
+  const before = await told();
+  await moveOldCalls();
+  expect(await told()).toEqual(before);
+
+  const listOf = async (who: Person) =>
+    idsOf(
+      await read(who, `?${EVERY}&${THAT_DAY}`, modelCallListResponseSchema),
+    );
+  expect(await listOf("member")).toEqual([it.paid, it.failed].sort());
+  expect(await listOf("other")).toEqual([it.others]);
+  expect(await listOf("admin")).toEqual([it.paid, it.failed, it.others].sort());
+  expect((await get("other", `/${it.paid}?${THAT_DAY}`)).status).toBe(404);
+  // Narrowed after the move: gone for all but its starter.
+  await narrow(it.ownA);
+  expect(await listOf("admin")).toEqual([it.others]);
+  expect(await listOf("member")).toEqual([it.paid, it.failed].sort());
+});
+
+test("a moved call is found by its number while its cost tells the day, and a failed one once its day is given", async () => {
+  const it = await oldCalls();
+  const find = (id: string, more = "") =>
+    read("member", `/find?number=${id}${more}`, modelCallFindResponseSchema);
+  expect(await find(it.failed)).not.toHaveProperty("moved_through");
+  await moveOldCalls();
+  expect(idsOf(await find(it.paid))).toEqual([it.paid]);
+  expect(await find(it.failed)).toEqual({
+    found: null,
+    items: [],
+    next_cursor: null,
+    moved_through: oldDay,
+  });
+  const byDay = await find(it.failed, `&${THAT_DAY}`);
+  expect([byDay.found, idsOf(byDay)]).toEqual(["call", [it.failed]]);
+  // A call that may not be seen answers like a number there is none of.
+  expect(await find(it.others)).toEqual(await find(randomUUID()));
+  expect(await find(it.others, `&${THAT_DAY}`)).toEqual(
+    await find(randomUUID(), `&${THAT_DAY}`),
+  );
+  expect((await get("member", `/${it.failed}`)).status).toBe(404);
+  expect((await get("member", `/${it.failed}?${THAT_DAY}`)).status).toBe(200);
+});
+
+test("over 24 hours with moved calls in them are listed and written to a file, and counted for nobody", async () => {
+  const it = await oldCalls();
+  const month = `scope=all&period=30d&${between(OLD, OLD + 2 * DAY)}`;
+  expect((await get("member", `/summary?${month}`)).status).toBe(200);
+  await moveOldCalls();
+  expect(
+    idsOf(await read("member", `?${month}`, modelCallListResponseSchema)),
+  ).toEqual([it.paid, it.failed].sort());
+  expect((await get("member", `/file?${month}`)).status).toBe(200);
+  // One with no call there is refused alike.
+  for (const who of ["member", "lead"] as const) {
+    for (const path of [
+      `/summary?${month}`,
+      `/duration?${month}`,
+      `?${month}&sort=longest`,
+    ]) {
+      const response = await get(who, path);
+      expect(response.status, path).toBe(400);
+      expect(
+        apiErrorResponseSchema.parse(await response.json()).error.details,
+      ).toEqual({ reason_code: "moved_calls_over_a_day" });
+    }
+  }
+});
+
+test("a day that cannot be read from file storage answers 503, and never as one with no calls", async () => {
+  const it = await oldCalls();
+  await moveOldCalls();
+  bucket.fail = "get";
+  for (const path of [
+    `/summary?${EVERY}&${THAT_DAY}`,
+    `/duration?${EVERY}&${THAT_DAY}`,
+    `?${EVERY}&${THAT_DAY}`,
+    `/${it.paid}`,
+    `/find?number=${it.paid}`,
+  ]) {
+    const response = await get("member", path);
+    expect(response.status, path).toBe(503);
+    expect(
+      apiErrorResponseSchema.parse(await response.json()).error.details,
+    ).toEqual({ reason_code: "archived_calls_unreadable" });
+  }
+});
+
+test("a tool leads to its call after the call was moved", async () => {
+  const it = await oldCalls();
+  const at = new Date(OLD + 5 * HOUR);
+  const [event] = await db
+    .insert(events)
+    .values({
+      sessionId: it.ownA,
+      type: "tool_use",
+      attemptId: "att-1",
+      createdAt: at,
+      payload: {},
+      neutral: { provider_message_id: "msg_1" },
+    })
+    .returning({ id: events.id });
+  if (event === undefined) throw new Error("no event");
+  await db.insert(toolCalls).values({
+    useEventId: event.id,
+    ord: 1,
+    sessionId: it.ownA,
+    attemptKey: "att-1",
+    toolUseId: `use-${event.id}`,
+    name: "Bash",
+    at,
+    createdAt: at,
+    outcome: "ok",
+    ms: 40,
+  });
+  await moveOldCalls();
+  const response = await app.request(
+    `/v1/usage/tools/Bash/calls?scope=me&since=${new Date(OLD).toISOString()}`,
+    { headers: { Cookie: `${WEB_SESSION_COOKIE_NAME}=${COOKIES.member}` } },
+  );
+  const { calls: uses } = usageToolCallsResponseSchema.parse(
+    await response.json(),
+  );
+  expect(uses.map(({ model_call_id }) => model_call_id)).toEqual([it.paid]);
+  const { tools } = await read(
+    "member",
+    `/${it.paid}`,
+    modelCallDetailResponseSchema,
+  );
+  expect(tools?.map(({ name }) => name)).toEqual(["Bash"]);
 });

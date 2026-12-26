@@ -9218,9 +9218,11 @@ export interface paths {
          * How a period's model calls went, and what each filter keeps
          * @description Counts the model calls of a period by how they ended, with their tokens and the wait for the first response, in `buckets` in order; a part picked with `from` and `to` is one bucket. `scope=me` is the calls of the sessions the caller started and the conversation calls made for them; `scope=all` adds those of every agent whose usage the caller may read, which for the workspace's admins is every agent. Either way, a call of a session or conversation the caller may not see is in no figure, filter value or list, and nothing says it was left out: these figures can be lower than those of `GET /v1/usage/summary`.
          *
-         *     `period` ends with the bucket that is under way: `1h` has 12 of five minutes, `6h` 24 of fifteen minutes, `24h` 24 of an hour, `7d` 28 of six hours and `30d` 30 of a day, all cut on UTC. `from` and `to` go together and pick a part of it, no longer than the period. A call belongs to the time it ended at. Each filter may be repeated, and keeps the calls with any of its values; `q` is looked for in the names of the model, connection, agent, session and channel, whatever the case. An agent whose name `GET /v1/sessions` does not give the caller is here without its name and id, with `agent_hidden`: its calls count, and a filter, a text or a number of it finds what one that does not exist would.
+         *     `period` ends with the bucket that is under way: `1h` has 12 of five minutes, `6h` 24 of fifteen minutes, `24h` 24 of an hour, `7d` 28 of six hours and `30d` 30 of a day, all cut on UTC. `from` and `to` go together and pick a part of it, no longer than the period, or as long a part of the time before it. A call belongs to the time it ended at. Each filter may be repeated, and keeps the calls with any of its values; `q` is looked for in the names of the model, connection, agent, session and channel, whatever the case. An agent whose name `GET /v1/sessions` does not give the caller is here without its name and id, with `agent_hidden`: its calls count, and a filter, a text or a number of it finds what one that does not exist would.
          *
-         *     `results` counts by the result a person is shown: `succeeded`, four kinds of failure (`busy`, `refused`, `model_error`, `interrupted`), `stopped` by a person, and `unknown` for a call nothing said the end of. The last two are of no success or failure rate. `first_response` is the median and the 95th percentile of the time until the provider's answer began, to ten milliseconds, or to a tenth of a second for `30d`. `filters` counts, for each filter, what each of its values would keep under the other filters; a value the others leave nothing of has empty `results`. `period_call_count` is the period's, whatever the filters but `q`, `session_id` and `conversation_id`. `recorded_since` is the hour of the workspace's first recorded call, the same for every caller and filter, and null while there is none. It changes nothing.
+         *     `results` counts by the result a person is shown: `succeeded`, four kinds of failure (`busy`, `refused`, `model_error`, `interrupted`), `stopped` by a person, and `unknown` for a call nothing said the end of. The last two are of no success or failure rate. `first_response` is the median and the 95th percentile of the time until the provider's answer began, to ten milliseconds, or to a tenth of a second for `30d`. `filters` counts, for each filter, what each of its values would keep under the other filters; a value the others leave nothing of has empty `results`. `period_call_count` is the period's, whatever the filters but `q`, `session_id` and `conversation_id`. `recorded_since` is the hour of the workspace's first recorded call, the same for every caller and filter, and null while there is none.
+         *
+         *     Calls older than 30 days may have been moved to file storage. They answer as before, one day at a time: with any of them between `from` and `to`, a part longer than 24 hours is 400. When the file storage cannot be read the answer is 503, never a figure without them. It changes nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; scope `sessions:read`.
          */
@@ -9242,7 +9244,9 @@ export interface paths {
         };
         /**
          * The median time a period's model calls took
-         * @description The median time from sending a call to its end, to a tenth of a second, of the calls `GET /v1/usage/model-calls/summary` counts for the same query; null with none. It is a read of its own because it takes the longest. It changes nothing.
+         * @description The median time from sending a call to its end, to a tenth of a second, of the calls `GET /v1/usage/model-calls/summary` counts for the same query; null with none. It is a read of its own because it takes the longest.
+         *
+         *     Calls older than 30 days may have been moved to file storage. They answer as before, one day at a time: with any of them between `from` and `to`, a part longer than 24 hours is 400. When the file storage cannot be read the answer is 503, never a figure without them. It changes nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; scope `sessions:read`.
          */
@@ -9264,9 +9268,11 @@ export interface paths {
         };
         /**
          * How each model connection does
-         * @description How each connection did in a period, by every call the caller may see: neither a scope nor a filter narrows it. The workspace's admins are told every connection registered, one with no call too; anyone else only those with a call they may see. `period` ends with the bucket that is under way: `1h` has 12 of five minutes, `6h` 24 of fifteen minutes, `24h` 24 of an hour, `7d` 28 of six hours and `30d` 30 of a day, all cut on UTC. `from` and `to` go together and pick a part of it, no longer than the period. A call belongs to the time it ended at.
+         * @description How each connection did in a period, by every call the caller may see: neither a scope nor a filter narrows it. The workspace's admins are told every connection registered, one with no call too; anyone else only those with a call they may see. `period` ends with the bucket that is under way: `1h` has 12 of five minutes, `6h` 24 of fifteen minutes, `24h` 24 of an hour, `7d` 28 of six hours and `30d` 30 of a day, all cut on UTC. `from` and `to` go together and pick a part of it, no longer than the period, or as long a part of the time before it. A call belongs to the time it ended at.
          *
-         *     `state` is the first of these that holds: `idle` with no call; `busy` when in one hour the provider turned a model away twice or more, and over one call in five; `recovered` when that model has succeeded five times since; `failing` when two or more calls, and over 10%, failed for another reason; `slow` when the median first response is three seconds or more; else `ok`. `call_count` and `failed_count` leave out the calls stopped by a person and those of an unknown end. `last_failed_at` and `succeeded_since`, how often the same model succeeded after it, are of the whole period. It changes nothing.
+         *     `state` is the first of these that holds: `idle` with no call; `busy` when in one hour the provider turned a model away twice or more, and over one call in five; `recovered` when that model has succeeded five times since; `failing` when two or more calls, and over 10%, failed for another reason; `slow` when the median first response is three seconds or more; else `ok`. `call_count` and `failed_count` leave out the calls stopped by a person and those of an unknown end. `last_failed_at` and `succeeded_since`, how often the same model succeeded after it, are of the whole period.
+         *
+         *     Calls older than 30 days may have been moved to file storage. They answer as before, one day at a time: with any of them between `from` and `to`, a part longer than 24 hours is 400. When the file storage cannot be read the answer is 503, never a figure without them. It changes nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; scope `sessions:read`.
          */
@@ -9312,7 +9318,9 @@ export interface paths {
         };
         /**
          * Find model calls by a number
-         * @description The calls a number names, newest first, whatever their period: the id of a call or its first eight characters, or the id of a session, a conversation turn, an attempt or an agent, or the provider's own request id. An execution's id is looked for only for the workspace's admins. `found` says what the number is of. A number whose calls the caller may not see answers exactly as one that names none: `found` is null and `items` empty. A monitoring trace id finds nothing. It changes nothing.
+         * @description The calls a number names, newest first, whatever their period: the id of a call or its first eight characters, or the id of a session, a conversation turn, an attempt or an agent, or the provider's own request id. An execution's id is looked for only for the workspace's admins. `found` says what the number is of. A number whose calls the caller may not see answers exactly as one that names none: `found` is null and `items` empty. A monitoring trace id finds nothing.
+         *
+         *     A call moved to file storage is found by its own number through the time it was charged. One with no cost, such as a call that failed, and any moved call by the provider's request id, are found only with `from` and `to`. So an answer that finds nothing and was given neither has `moved_through` when the workspace has moved calls: the last day (UTC) with any. A page may hold fewer calls than `limit` and still have a `next_cursor`. It changes nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; scope `sessions:read`.
          */
@@ -9358,7 +9366,9 @@ export interface paths {
          * List a period's model calls
          * @description The calls `GET /v1/usage/model-calls/summary` counts for the same query, one page at a time. `scope=me` is the calls of the sessions the caller started and the conversation calls made for them; `scope=all` adds those of every agent whose usage the caller may read, which for the workspace's admins is every agent. Either way, a call of a session or conversation the caller may not see is in no figure, filter value or list, and nothing says it was left out: these figures can be lower than those of `GET /v1/usage/summary`.
          *
-         *     `sort=recent` (the default) lists the latest to end first; `longest`, `slowest_first_response` and `most_tokens` leave out the calls without the figure they sort by. Read the next page with `next_cursor`, which is null on the last one; a cursor from another sort is 400. `turn_call` is which call of its turn it is, from 1. `tokens` is null unless a successful answer began. It changes nothing.
+         *     `sort=recent` (the default) lists the latest to end first; `longest`, `slowest_first_response` and `most_tokens` leave out the calls without the figure they sort by. Read the next page with `next_cursor`, which is null on the last one; a cursor from another sort is 400. A page may hold fewer calls than `limit` and still have a next one. `turn_call` is which call of its turn it is, from 1. `tokens` is null unless a successful answer began.
+         *
+         *     Calls older than 30 days may have been moved to file storage. They answer as before, one day at a time: with any of them between `from` and `to`, a part longer than 24 hours is 400. When the file storage cannot be read the answer is 503, never a figure without them. `sort=recent` takes any part of the time. It changes nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; scope `sessions:read`.
          */
@@ -9380,7 +9390,7 @@ export interface paths {
         };
         /**
          * Get one model call
-         * @description One call, what it cost, and how it compares. `usual` is the medians of the calls that succeeded on the same connection and model in the last seven days, of those the caller may see: `answer_ms` is the time from the first response to the end. `near` is the calls just before and after it in its session or conversation. `cost_usd` is null while the call is not settled or when nothing prices its model, and `cost_estimated` says that no report of its use came. `execution_id` and `trace_id`, the trace a monitoring tool would show, are for the workspace's admins and null for anyone else. `tools` is what the call asked for, in order, as `GET /v1/usage/tools/{name}/calls` lists them: found by the number the provider gave the answer, never by the time, so it is empty when the provider gave none or the session's events are archived. A call the caller may not see answers 404, as one that does not exist does. It changes nothing.
+         * @description One call, what it cost, and how it compares. `usual` is the medians of the calls that succeeded on the same connection and model in the last seven days, of those the caller may see: `answer_ms` is the time from the first response to the end. `near` is the calls just before and after it in its session, or in its conversation on the same day (UTC).`cost_usd` is null while the call is not settled or when nothing prices its model, and `cost_estimated` says that no report of its use came. `execution_id` and `trace_id`, the trace a monitoring tool would show, are for the workspace's admins and null for anyone else. `tools` is what the call asked for, in order, as `GET /v1/usage/tools/{name}/calls` lists them: found by the number the provider gave the answer, never by the time, so it is empty when the provider gave none or the session's events are archived. A call the caller may not see answers 404, as one that does not exist does, and so does a call with no cost that was moved to file storage unless `from` and `to` name its day. It changes nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; scope `sessions:read`.
          */
@@ -10031,7 +10041,7 @@ export interface components {
             period: "1h" | "6h" | "24h" | "7d" | "30d";
             /**
              * Format: date-time
-             * @description Picks a part of the period, from this time, with `to`.
+             * @description Picks a part of the period, from this time, with `to`. Either may be older than the period. When calls between the two were moved to file storage, they are at most 24 hours apart, except in the list by `recent` and in the CSV file.
              */
             from?: string;
             /**
@@ -10072,7 +10082,7 @@ export interface components {
             period: "1h" | "6h" | "24h" | "7d" | "30d";
             /**
              * Format: date-time
-             * @description Picks a part of the period, from this time, with `to`.
+             * @description Picks a part of the period, from this time, with `to`. Either may be older than the period. When calls between the two were moved to file storage, they are at most 24 hours apart, except in the list by `recent` and in the CSV file.
              */
             from?: string;
             /**
@@ -10130,7 +10140,7 @@ export interface components {
             period: "1h" | "6h" | "24h" | "7d" | "30d";
             /**
              * Format: date-time
-             * @description Picks a part of the period, from this time, with `to`.
+             * @description Picks a part of the period, from this time, with `to`. Either may be older than the period. When calls between the two were moved to file storage, they are at most 24 hours apart, except in the list by `recent` and in the CSV file.
              */
             from?: string;
             /**
@@ -10178,6 +10188,28 @@ export interface components {
             /** @default 50 */
             limit: number;
             cursor?: string;
+            /**
+             * Format: date-time
+             * @description Looks only from this time, with `to`, at most 24 hours later. A call moved to file storage that has no cost is found only with the two.
+             */
+            from?: string;
+            /**
+             * Format: date-time
+             * @description Up to and not at this time.
+             */
+            to?: string;
+        };
+        ModelCallDetailQuery: {
+            /**
+             * Format: date-time
+             * @description Looks only from this time, with `to`, at most 24 hours later. A call moved to file storage that has no cost is found only with the two.
+             */
+            from?: string;
+            /**
+             * Format: date-time
+             * @description Up to and not at this time.
+             */
+            to?: string;
         };
         ModelCallFileQuery: {
             /**
@@ -10192,7 +10224,7 @@ export interface components {
             period: "1h" | "6h" | "24h" | "7d" | "30d";
             /**
              * Format: date-time
-             * @description Picks a part of the period, from this time, with `to`.
+             * @description Picks a part of the period, from this time, with `to`. Either may be older than the period. When calls between the two were moved to file storage, they are at most 24 hours apart, except in the list by `recent` and in the CSV file.
              */
             from?: string;
             /**
@@ -19026,6 +19058,8 @@ export interface components {
                 duration_ms: number | null;
             }[];
             next_cursor: string | null;
+            /** Format: date */
+            moved_through?: string;
         };
         ModelCallDetailResponse: {
             call: {
@@ -92517,6 +92551,8 @@ export interface operations {
                 limit?: number;
                 /** @description The `next_cursor` of the page before; omit it for the first page. */
                 cursor?: string;
+                from?: string;
+                to?: string;
             };
             header?: never;
             path?: never;
@@ -92865,7 +92901,10 @@ export interface operations {
     };
     getModelCall: {
         parameters: {
-            query?: never;
+            query?: {
+                from?: string;
+                to?: string;
+            };
             header?: never;
             path: {
                 id: string;
@@ -92962,6 +93001,21 @@ export interface operations {
                      *     }
                      */
                     "application/json": components["schemas"]["ModelCallDetailResponse"];
+                };
+            };
+            /** @description - `BAD_REQUEST`: The request is malformed: a query parameter or the page cursor is invalid. Fix the request before retrying. */
+            400: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BAD_REQUEST";
+                        };
+                    };
                 };
             };
             /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */

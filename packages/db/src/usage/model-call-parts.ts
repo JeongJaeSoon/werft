@@ -314,6 +314,8 @@ function refuseOverADay({ since, until }: ModelCallPeriod): void {
   throw new SessionServiceError(
     "BAD_REQUEST",
     "This period includes calls moved to file storage, which are read at most 24 hours at a time. Shorten the period, or list with sort=recent or export the CSV.",
+    undefined,
+    { reason_code: "moved_calls_over_a_day" },
   );
 }
 
