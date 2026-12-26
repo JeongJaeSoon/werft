@@ -193,6 +193,13 @@ describe("clockOfConversationTurn", () => {
     );
     // Not one that came after it.
     expect(await clockOf(alone)).toBeNull();
+    const last = await followUpTurn(db, world, topicId);
+    await db.execute(sql`UPDATE conversation_turns
+      SET slack_subject = '{"slackUserId":"U0LAST"}'
+      WHERE id = ${last}::uuid`);
+    expect(await clockOf(await uncalled())).toEqual(
+      asked("slack_user", "U0LAST"),
+    );
     threads += 1;
     topicId = await followUpThread(db, world, `1700000000.00000${threads}`);
     expect(await clockOf(await uncalled())).toBeNull();

@@ -80,7 +80,7 @@ export async function clockOfConversationTurn(
       LEFT JOIN LATERAL (
         SELECT asked.kind, asked.id
         FROM conversation_turns earlier, LATERAL (${askerOf(sql`earlier`)}) asked
-        WHERE earlier.topic_id = t.topic_id AND earlier.id <> t.id
+        WHERE earlier.topic_id = t.topic_id
           AND earlier.created_at <= t.created_at
         ORDER BY earlier.created_at DESC LIMIT 1
       ) before ON true

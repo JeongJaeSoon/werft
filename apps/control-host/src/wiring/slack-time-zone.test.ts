@@ -1,6 +1,15 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
-import { conversationRuntimeIdSchema } from "@werft-ai/contracts";
+import {
+  conversationRuntimeIdSchema,
+  type RoutineLocalTime,
+  type RoutineTimeZone,
+} from "@werft-ai/contracts";
+import * as schema from "@werft-ai/db";
+import {
+  FOLLOW_UP_CHANNEL,
+  followUpSession,
+} from "@werft-ai/db/testing/follow-ups";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import {
   followUpComesDue,
@@ -10,6 +19,7 @@ import {
 import { type WokenTurnWorld, wokenTurnWorld } from "../testing/woken-turns.ts";
 import { wireConversationReads } from "./conversation-repository-reads.ts";
 import { type SlackTimeZoneDeps, turnClockNotes } from "./slack-time-zone.ts";
+import { wireWorkerTurns } from "./worker-turns.ts";
 
 let client: Awaited<ReturnType<typeof migratedPGlite>>;
 let w: WokenTurnWorld;
@@ -94,6 +104,51 @@ describe("turnClockNotes", () => {
     expect(await notesOf(deps).ofSession("not-a-session", "1")).toStartWith(
       UTC,
     );
+  });
+
+  test("the worker gateway tells a routine's run the time in the routine's zone, and asks Slack nothing", async () => {
+    const { threadTs } = await w.newThread();
+    const sessionId = await followUpSession(w.db, w.world, threadTs);
+    const { id } = await schema.createPostgresRoutineStore(w.db).create({
+      id: crypto.randomUUID(),
+      workspaceId: w.world.workspaceId,
+      agentId: w.world.agentId,
+      createdByUserId: null,
+      name: "morning report",
+      instructions: "report on the day",
+      schedule: { kind: "daily", time: "09:00" as RoutineLocalTime },
+      timeZone: "America/Los_Angeles" as RoutineTimeZone,
+      installationId: w.place.installationId,
+      channelId: FOLLOW_UP_CHANNEL,
+      threadTs: null,
+      runTokenMax: null,
+      kind: "task",
+      sources: null,
+      nextRunAt: Date.now(),
+    });
+    const [turn] = await w.db
+      .insert(schema.turns)
+      .values({
+        sessionId,
+        sequence: 1,
+        message: "what day is it",
+        status: "queued",
+        requesterKind: "routine",
+        requesterId: id,
+      })
+      .returning({ id: schema.turns.id });
+    const { deps, asked } = slack(async () => "Asia/Tokyo");
+    const { clockNote } = wireWorkerTurns(
+      { ...deps, apiUrl: "http://slack.invalid/api" } as Parameters<
+        typeof wireWorkerTurns
+      >[0],
+      deps.slack,
+      undefined,
+    );
+    expect(await clockNote(sessionId, String(turn?.id))).toMatch(
+      /^It is now .+ \(America\/Los_Angeles\)\. /,
+    );
+    expect(asked).toEqual([]);
   });
 
   test("a turn is handed to its runtime with the note, in both of the texts it may start from", async () => {
