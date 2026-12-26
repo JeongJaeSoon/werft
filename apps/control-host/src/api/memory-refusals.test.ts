@@ -262,6 +262,15 @@ describe("an agent's memory refusals over the real policy and store", () => {
       `INSERT INTO sessions (id, owner_id, workspace_id, agent_release_id, repository_mode, ${SESSION_PIN_SQL_COLUMNS}) VALUES ($1, $2::text, $2::uuid, $3, 'none', ${sessionPinSqlValues()})`,
       [ids2.session, workspaceId, releaseId],
     );
+    await pool.query(
+      "INSERT INTO turns (session_id, sequence, message, status) VALUES ($1, 1, 'hi', 'completed')",
+      [ids2.session],
+    );
+    // All of them that session's, which everyone here sees.
+    await pool.query(
+      "UPDATE memory_harvest_refusals SET session_id = $1, turn_id = 1",
+      [ids2.session],
+    );
   }, 120_000);
 
   afterAll(async () => {
