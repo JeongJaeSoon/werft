@@ -274,7 +274,7 @@ import { grantMissedBy, unspentGrants } from "./unspent-grants.ts";
 import { recordProviderUsageIn } from "./usage-report.ts";
 import { deleteUnassignedWarm, sentAwayByRestart } from "./warm-launches.ts";
 import { builtinToolsOf } from "./web-search.ts";
-import { leavesAtBoundary } from "./worker-change.ts";
+import { leavesAtBoundary, leavesForAskerGone } from "./worker-change.ts";
 import type { WorkerSources } from "./worker-sources.ts";
 import {
   sessionSignInAgainOf,
@@ -2140,7 +2140,11 @@ export function createPostgresWorkerUnitOfWork(
                 leaves: options.leavesUnsaved,
               });
         if (handover !== null || !head) {
-          return { ...none, ...handover, ...unsaved };
+          const leaves =
+            draining || modelGone || overBudget || handover || unsaved
+              ? null
+              : await leavesForAskerGone(tx, fenced.session, fenced.attempt);
+          return { ...none, ...handover, ...unsaved, ...leaves };
         }
         const { message, turn } = head;
 

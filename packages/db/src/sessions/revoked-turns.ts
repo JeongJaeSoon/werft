@@ -87,6 +87,46 @@ export async function attemptAskerStands(
 }
 
 /**
+ * Whether every person and key that asked this attempt for a turn could still
+ * ask: what any of those turns left running is on the attempt's worker.
+ */
+export async function attemptAskersStand(
+  tx: Database,
+  attempt: {
+    sessionId: string;
+    attemptId: string;
+    workspaceId: string;
+    agentId: string | null;
+  },
+): Promise<boolean> {
+  const asked = await tx
+    .selectDistinct({
+      actorId: turns.actorId,
+      requesterKind: turns.requesterKind,
+      requesterId: turns.requesterId,
+      requesterAuth: turns.requesterAuth,
+    })
+    .from(turns)
+    .where(
+      and(
+        eq(turns.sessionId, attempt.sessionId),
+        eq(turns.attemptId, attempt.attemptId),
+        askedBySubmitter,
+      ),
+    );
+  const session = { id: attempt.sessionId, workspaceId: attempt.workspaceId };
+  const askers = new Map(
+    asked.map((turn) => [submitterKey(attempt.workspaceId, turn), turn]),
+  );
+  for (const turn of askers.values()) {
+    if (!(await submitterStands(tx, session, attempt.agentId, turn))) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
  * Interrupts the running turns whose person or key could not ask for them
  * now, by what keeps a queued turn from being handed out. A turn an agent,
  * a routine or a bot asked for is not judged here, but one that carries a

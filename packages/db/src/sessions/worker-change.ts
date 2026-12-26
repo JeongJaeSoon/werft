@@ -1,16 +1,11 @@
-import { eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import {
   attemptReadsOnly,
   causeIsLookAround,
   causeOfTurn,
 } from "../github/index.ts";
 import type { Database } from "../queries.ts";
-import {
-  agentReleases,
-  attempts,
-  type sessions,
-  type turns,
-} from "../schema.ts";
+import { agentReleases, attempts, type sessions, turns } from "../schema.ts";
 import {
   attemptRequestersOf,
   turnAskedFromOutside,
@@ -21,6 +16,41 @@ import {
   type FollowSources,
   leavesForRelease,
 } from "./release-follow.ts";
+import { attemptAskersStand } from "./revoked-turns.ts";
+
+type SessionAgent = Pick<typeof sessions.$inferSelect, "agentReleaseId">;
+
+async function agentOf(
+  tx: Database,
+  { agentReleaseId }: SessionAgent,
+): Promise<string | null> {
+  if (agentReleaseId === null) return null;
+  const [release] = await tx
+    .select({ agentId: agentReleases.agentId })
+    .from(agentReleases)
+    .where(eq(agentReleases.id, agentReleaseId))
+    .limit(1);
+  return release?.agentId ?? null;
+}
+
+/**
+ * Whether someone who asked this attempt for a turn could not ask now. What
+ * their turn left running goes with the worker.
+ */
+async function askerGone(
+  tx: Database,
+  session: SessionAgent &
+    Pick<typeof sessions.$inferSelect, "id" | "workspaceId">,
+  attemptId: string,
+): Promise<boolean> {
+  if (session.workspaceId === null) return false;
+  return !(await attemptAskersStand(tx, {
+    sessionId: session.id,
+    attemptId,
+    workspaceId: session.workspaceId,
+    agentId: await agentOf(tx, session),
+  }));
+}
 
 /**
  * Whether the attempt keeps a limit that the turn does not have. A limit
@@ -42,14 +72,8 @@ async function limitsOutlastedBy(
   ) {
     return true;
   }
-  if (session.agentReleaseId === null) return false;
-  const [release] = await tx
-    .select({ agentId: agentReleases.agentId })
-    .from(agentReleases)
-    .where(eq(agentReleases.id, session.agentReleaseId))
-    .limit(1);
-  if (release === undefined) return false;
-  const { agentId } = release;
+  const agentId = await agentOf(tx, session);
+  if (agentId === null) return false;
   if (!(await attemptReadsOnly(tx, { ...at, agentId }))) return false;
   const cause = await causeOfTurn(tx, {
     sessionId: session.id,
@@ -60,25 +84,64 @@ async function limitsOutlastedBy(
 
 /**
  * Whether the worker about to be handed this turn is asked to go instead, so
- * that a new one, with none of the attempt's limits, takes it. Asked once per
- * turn and kept on the attempt: a worker that polls again could not save its
- * workspace, or stops its background work for no one, and is handed the turn
- * with the limits still on. The turn after it is asked for anew.
+ * that a new one takes it, with none of the attempt's limits and nothing left
+ * running by someone who may not ask any more. Asked once per turn and kept
+ * on the attempt: a worker that polls again could not save its workspace, or
+ * stops its background work for no one, and is handed the turn as it is. The
+ * turn after it is asked for anew.
  */
 async function asksWorkerChange(
   tx: Database,
-  session: Pick<typeof sessions.$inferSelect, "id" | "agentReleaseId">,
+  session: typeof sessions.$inferSelect,
   attempt: Pick<AttemptRow, "id" | "stopAskedTurnId">,
   turn: Pick<typeof turns.$inferSelect, "id" | "sessionId">,
 ): Promise<boolean> {
   if (attempt.stopAskedTurnId === turn.id) return false;
-  if (!(await limitsOutlastedBy(tx, session, attempt.id, turn))) return false;
-  await tx
-    .update(attempts)
-    .set({ stopAskedTurnId: turn.id })
-    .where(eq(attempts.id, attempt.id));
+  if (
+    !(await limitsOutlastedBy(tx, session, attempt.id, turn)) &&
+    !(await askerGone(tx, session, attempt.id))
+  ) {
+    return false;
+  }
+  await askedToStop(tx, attempt, turn.id);
   return true;
 }
+
+const askedToStop = (
+  tx: Database,
+  attempt: Pick<AttemptRow, "id">,
+  turnRowId: number,
+) =>
+  tx
+    .update(attempts)
+    .set({ stopAskedTurnId: turnRowId })
+    .where(eq(attempts.id, attempt.id));
+
+/**
+ * The same for a worker with no turn in line, once per last turn: null, or
+ * the stop its poll is answered with because someone who asked it for a turn
+ * could not ask now.
+ */
+export async function leavesForAskerGone(
+  tx: Database,
+  session: typeof sessions.$inferSelect,
+  attempt: Pick<AttemptRow, "id" | "stopAskedTurnId">,
+): Promise<typeof WORKER_CHANGE | null> {
+  const [last] = await tx
+    .select({ id: turns.id })
+    .from(turns)
+    .where(
+      and(eq(turns.sessionId, session.id), eq(turns.attemptId, attempt.id)),
+    )
+    .orderBy(desc(turns.sequence))
+    .limit(1);
+  if (last === undefined || attempt.stopAskedTurnId === last.id) return null;
+  if (!(await askerGone(tx, session, attempt.id))) return null;
+  await askedToStop(tx, attempt, last.id);
+  return WORKER_CHANGE;
+}
+
+const WORKER_CHANGE = { stopBackground: true, workerChange: true } as const;
 
 /**
  * How a worker goes at a turn boundary instead of being handed the turn, or
@@ -97,9 +160,7 @@ export async function leavesAtBoundary(
     host: Partial<FollowHost>;
     now: Date;
   },
-): Promise<
-  { draining: true } | { stopBackground: true; workerChange: true } | null
-> {
+): Promise<{ draining: true } | typeof WORKER_CHANGE | null> {
   const { session, attempt, turn, host, now } = input;
   if (
     session.contextRestartRequestedAt !== null ||
@@ -108,6 +169,6 @@ export async function leavesAtBoundary(
     return { draining: true };
   }
   return (await asksWorkerChange(tx, session, attempt, turn))
-    ? { stopBackground: true, workerChange: true }
+    ? WORKER_CHANGE
     : null;
 }

@@ -21,6 +21,7 @@ import {
   stoppedBackgroundCommands,
   stoppedForSeatHandover,
   stoppedForWorkerChange,
+  stoppedWithTurn,
   unrestoredPathsOf,
   unsavedWorkOf,
   WORKSPACE_STARTED_OVER_SUBTYPE,
@@ -112,6 +113,7 @@ export type TurnEventMessageKey =
   | "session.event.repositoryRestoreFailed"
   | "session.event.backgroundTasksStopped"
   | "session.event.backgroundTasksStopped.seatHandover"
+  | "session.event.backgroundTasksStopped.turnInterrupt"
   | "session.event.backgroundTasksStopped.workerChange"
   | "session.event.catalogMcpSkipped"
   | "session.event.lookAroundInterjected"
@@ -279,7 +281,11 @@ export function backgroundTasksStoppedKey(
 ):
   | "session.event.backgroundTasksStopped"
   | "session.event.backgroundTasksStopped.seatHandover"
+  | "session.event.backgroundTasksStopped.turnInterrupt"
   | "session.event.backgroundTasksStopped.workerChange" {
+  if (stoppedWithTurn(data)) {
+    return "session.event.backgroundTasksStopped.turnInterrupt";
+  }
   if (stoppedForWorkerChange(data)) {
     return "session.event.backgroundTasksStopped.workerChange";
   }

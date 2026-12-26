@@ -89,7 +89,7 @@ Unfinished states are `queued`, `running`, and `needs_input`; terminal states ar
 
 ## Interrupting a running turn (`interrupt`)
 
-`interrupt` (scope `sessions:control`) stops one active turn while keeping the worker alive. Once accepted, the server refuses remaining model and external calls (package installs, git fetch, MCP, web requests to allowed addresses) for that turn; the next message runs normally. The example below uses the dev server's fake model delay (`finalDelayMs`) to keep the turn `running`.
+`interrupt` (scope `sessions:control`) stops one active turn while keeping the worker alive. Background commands running in the session end with it, and the working files are saved. Once accepted, the server refuses remaining model and external calls (package installs, git fetch, MCP, web requests to allowed addresses) for that turn; the next message runs normally. The example below uses the dev server's fake model delay (`finalDelayMs`) to keep the turn `running`.
 
 ```bash
 turn=$(curl -sS "$API/v1/sessions/$SID/messages" \

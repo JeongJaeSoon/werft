@@ -3,12 +3,17 @@ import {
   afterEach,
   beforeAll,
   beforeEach,
+  describe,
   expect,
   test,
 } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import type { AgentUsageScope, SessionShareScope } from "@werft-ai/contracts";
+import type {
+  AgentUsageScope,
+  NextInputResponse,
+  SessionShareScope,
+} from "@werft-ai/contracts";
 import { type Caller, callerFor, guestUse } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, sql } from "drizzle-orm";
@@ -22,6 +27,7 @@ import { createPostgresSlackGuestSetting } from "../access-control/workspace-set
 import {
   createPostgresManagingTeamStore,
   createPostgresTurnInterrupts,
+  createSessionUnitOfWorkWithoutSurface,
   interruptRevokedTurns,
 } from "../index.ts";
 import type { Database } from "../queries.ts";
@@ -126,15 +132,23 @@ async function running(by: Caller) {
       turn_id: "1",
       finalize_key: randomUUID(),
       final_source_sequence: 0,
-      terminal: { status: "interrupted", reason, result: null, usage: null },
+      terminal: {
+        status: reason === null ? "completed" : "interrupted",
+        reason,
+        result: null,
+        usage: null,
+      },
       checkpoint: checkpointOf(sessionId, 0),
     }),
   );
+  polls.set(sessionId, () => gateway.nextInput(worker.principal, worker.scope));
   return sessionId;
 }
 
-/** How the worker of a running session ends its turn, interrupted. */
-const ends = new Map<string, (reason: string) => Promise<unknown>>();
+/** How the worker of a running session ends its turn: null, on its own. */
+const ends = new Map<string, (reason: string | null) => Promise<unknown>>();
+/** And asks for the next one. */
+const polls = new Map<string, () => Promise<NextInputResponse>>();
 
 /** Puts someone else in the place of whoever started the session. */
 async function madeByAnother(sessionId: string) {
@@ -183,38 +197,35 @@ async function expectRunning(sessionId: string) {
 
 const told = () => notices.splice(0).includes(`permissions:${workspaceId}`);
 
-test("the turn an agent's key asked for stops once the key is revoked, and another key's does not", async () => {
-  const byKey = async (keyId: string) => {
-    await db.insert(schema.apiKeys).values({
-      id: keyId,
-      keyHash: Buffer.from(randomUUID()),
-      ownerId: workspaceId,
-      workspaceId,
-      kind: "agent",
-      scopes: ["sessions:write"],
-      agentId,
-    });
-    return running(
-      callerFor(
-        {
-          kind: "api_key",
-          id: keyId,
-          owner_id: workspaceId,
-          workspace_id: workspaceId,
-          scopes: ["sessions:write"],
-        },
-        { kind: "api" },
-        randomUUID(),
-        { creatorId: null },
-      ),
-    );
-  };
-  const keyId = randomUUID();
-  const kept = await byKey(randomUUID());
-  const sessionId = await byKey(keyId);
-  await expectRunning(sessionId);
-  told();
-  const revoked = await createPostgresWorkspaceKeyStore(db).revoke({
+/** A running session an agent's key started. */
+async function byKey(keyId: string) {
+  await db.insert(schema.apiKeys).values({
+    id: keyId,
+    keyHash: Buffer.from(randomUUID()),
+    ownerId: workspaceId,
+    workspaceId,
+    kind: "agent",
+    scopes: ["sessions:write"],
+    agentId,
+  });
+  return running(
+    callerFor(
+      {
+        kind: "api_key",
+        id: keyId,
+        owner_id: workspaceId,
+        workspace_id: workspaceId,
+        scopes: ["sessions:write"],
+      },
+      { kind: "api" },
+      randomUUID(),
+      { creatorId: null },
+    ),
+  );
+}
+
+const revoke = (keyId: string) =>
+  createPostgresWorkspaceKeyStore(db).revoke({
     decision: allowOf({
       workspaceId,
       actorUserId: idOf(admin),
@@ -225,7 +236,103 @@ test("the turn an agent's key asked for stops once the key is revoked, and anoth
     keyId,
     receiptId: randomUUID(),
   });
-  expect(revoked.outcome).toBe("revoked");
+
+// What a turn left running is on its worker, which goes with whoever asked.
+describe("a worker whose asker may not ask any more", () => {
+  const STOP = {
+    input: null,
+    stop_background: true,
+    stop_background_for: "worker_change",
+  };
+  const poll = async (sessionId: string) => {
+    const answer = await polls.get(sessionId)?.();
+    if (answer === undefined) throw new Error("no worker");
+    return answer;
+  };
+  const losses: [string, () => Promise<[string, () => Promise<unknown>]>][] = [
+    [
+      "their key",
+      async () => {
+        const keyId = randomUUID();
+        return [await byKey(keyId), () => revoke(keyId)];
+      },
+    ],
+    [
+      "their share",
+      async () => {
+        const sessionId = await running(member);
+        await madeByAnother(sessionId);
+        await share(sessionId, "people", [idOf(member)]);
+        return [sessionId, () => share(sessionId, "workspace")];
+      },
+    ],
+    [
+      "their use of the agent",
+      async () => [await running(member), () => use("private")],
+    ],
+  ];
+
+  test.each(losses)(
+    "is told once to end what is left running and go when they lose %s",
+    async (_what, start) => {
+      const [sessionId, lose] = await start();
+      await ends.get(sessionId)?.(null);
+      expect((await poll(sessionId)).stop_background).toBeUndefined();
+
+      await lose();
+
+      expect(await poll(sessionId)).toMatchObject(STOP);
+      // One that could not save its workspace stays, and is not asked again.
+      expect((await poll(sessionId)).stop_background).toBeUndefined();
+    },
+  );
+
+  test("goes before the next person's turn, which waits for a new worker", async () => {
+    const sessionId = await running(member);
+    await ends.get(sessionId)?.(null);
+    await use("private");
+    await followUp(sessionId, admin);
+
+    expect(await poll(sessionId)).toMatchObject(STOP);
+    const [next] = await db
+      .select({ status: turns.status, attemptId: turns.attemptId })
+      .from(turns)
+      .where(and(eq(turns.sessionId, sessionId), eq(turns.sequence, 2)));
+    expect(next).toEqual({ status: "queued", attemptId: null });
+  });
+
+  test("keeps going for as long as everyone who asked it may", async () => {
+    const sessionId = await running(member);
+    await ends.get(sessionId)?.(null);
+    await followUp(sessionId, admin);
+    const answer = await poll(sessionId);
+    expect(answer.stop_background).toBeUndefined();
+    expect(answer.input?.turn_id).toBe("2");
+  });
+});
+
+/** Queues the session's next turn, asked for by `by`. */
+async function followUp(sessionId: string, by: Caller) {
+  const sent = await createSessionUnitOfWorkWithoutSurface(
+    db,
+  ).appendInputAtomic({
+    principal: by,
+    sessionId,
+    idempotencyKey: randomUUID(),
+    payloadHash: randomUUID(),
+    message: "go on",
+    limits: { storageLimitBytes: 1e15 },
+  });
+  expect(sent.outcome).toBe("accepted");
+}
+
+test("the turn an agent's key asked for stops once the key is revoked, and another key's does not", async () => {
+  const keyId = randomUUID();
+  const kept = await byKey(randomUUID());
+  const sessionId = await byKey(keyId);
+  await expectRunning(sessionId);
+  told();
+  expect((await revoke(keyId)).outcome).toBe("revoked");
   expect(told()).toBe(true);
   await expectStopped(sessionId);
   expect(await stoppedIn(kept)).toEqual([]);

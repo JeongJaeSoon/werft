@@ -26,8 +26,15 @@ import {
   workspaces,
 } from "../schema.ts";
 import { createPostgresSlackSourceMarkStore } from "../surface/slack-source-marks.ts";
+import { checkpointOf, testWorkerGateway } from "../testing/gateway.ts";
+import { confirmExecutionGone } from "../testing/launches.ts";
 import { idOf, person } from "../testing/people.ts";
-import { fixtureRelease, TEST_MODEL } from "../testing/spec-pins.ts";
+import { claimLaunch } from "../testing/sessions.ts";
+import {
+  fixtureRelease,
+  TEST_MODEL,
+  testSessionCatalog,
+} from "../testing/spec-pins.ts";
 import { sourceDeletedTransition } from "./source-deletion.ts";
 
 const OWNER = testCaller("00000000-0000-4000-8000-00000000000a");
@@ -322,6 +329,76 @@ describe("a deleted source stops the session", () => {
     expect(closed.outcome).toBe("accepted");
     expect((await row(sessionId)).admissionState).toBe("closed");
   });
+
+  test.each([
+    ["a worker between turns", "active"],
+    ["one a pause waits for", "pausing"],
+  ] as const)(
+    "%s goes with all it left running, and its slot comes back",
+    async (_which, admissionState) => {
+      const sessionId = await create(slackMessage(A));
+      const workspaceId = await workspaceOf(sessionId);
+      const gateway = testWorkerGateway(
+        db,
+        testSessionCatalog({
+          models: [TEST_MODEL],
+          repositories: {
+            app: {
+              url: "https://example.invalid/app.git",
+              branch: "main",
+              auth: { kind: "github_app", registered: true },
+            },
+          },
+        }),
+      );
+      const { worker } = await claimLaunch(db, gateway, sessionId);
+      const { input } = await gateway.nextInput(worker.principal, worker.scope);
+      expect(input?.turn_id).toBe("1");
+      await gateway.finalize(worker.principal, {
+        ...worker.scope,
+        turn_id: "1",
+        finalize_key: crypto.randomUUID(),
+        final_source_sequence: 0,
+        terminal: {
+          status: "completed",
+          reason: null,
+          result: null,
+          usage: null,
+        },
+        checkpoint: checkpointOf(sessionId, 0),
+      });
+      if (admissionState === "pausing") {
+        const paused = await createPostgresSessionControl(db).pauseAtomic({
+          ...control(),
+          sessionId,
+          expectedRevision: (await row(sessionId)).revision,
+          reason: null,
+        });
+        expect(paused.outcome).toBe("accepted");
+      }
+
+      await createPostgresSlackSourceMarkStore(db).markDeleted(
+        mark(workspaceId, A),
+      );
+
+      expect((await row(sessionId)).admissionState).toBe("pausing");
+      const [execution] = await db
+        .select({ desired: schema.executions.desiredState })
+        .from(schema.executions)
+        .where(eq(schema.executions.id, worker.executionId));
+      expect(execution).toEqual({ desired: "terminated" });
+      await expect(
+        gateway.nextInput(worker.principal, worker.scope),
+      ).rejects.toThrow();
+      await confirmExecutionGone(db, worker.executionId);
+      expect((await row(sessionId)).admissionState).toBe("paused");
+      const launches = await db
+        .select({ released: schema.workerLaunches.slotReleasedAt })
+        .from(schema.workerLaunches)
+        .where(eq(schema.workerLaunches.executionId, worker.executionId));
+      expect(launches.map(({ released }) => released !== null)).toEqual([true]);
+    },
+  );
 
   test("an inherited source stops it too", async () => {
     const sessionId = await create(slackMessage(A));

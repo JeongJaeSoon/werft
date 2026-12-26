@@ -7,6 +7,7 @@ import {
   BACKGROUND_TASKS_STOPPED_SUBTYPE,
   SEAT_HANDOVER_REASON,
   STOPPED_SUBAGENT,
+  TURN_INTERRUPT_REASON,
   WORKER_CHANGE_REASON,
 } from "@werft-ai/contracts";
 import {
@@ -153,6 +154,20 @@ export class OwedCapture {
   async captureCut(run: AgentRun): Promise<Captured> {
     const first = await this.capture(run).catch(() => undefined);
     return first?.ref ? first : this.capture(run);
+  }
+
+  /**
+   * The capture of an interrupted turn. What it left running goes with it:
+   * nobody is left to wait for that work, and while it runs there is no
+   * checkpoint for the session to go on from.
+   */
+  async captureInterrupted(run: AgentRun): Promise<Captured> {
+    const first = await this.capture(run);
+    if (first.refusal?.reason !== "background_writer") return first;
+    const below = await this.descendantsNow();
+    if (below === undefined) return first;
+    await this.stopBackground(run, below, TURN_INTERRUPT_REASON);
+    return this.capture(run);
   }
 
   /**
@@ -860,7 +875,7 @@ export class OwedCapture {
   private async stopBackground(
     run: AgentRun,
     below: number[],
-    reason?: StopAskedFor,
+    reason?: StopAskedFor | typeof TURN_INTERRUPT_REASON,
   ): Promise<void> {
     const engines = this.deps.options.engines;
     const config = this.outsideTurn;
@@ -879,13 +894,13 @@ export class OwedCapture {
     const commands =
       (naming === undefined ? [] : await this.deps.untilAbandoned(naming)) ??
       [];
-    // For a stop the gateway asked for the thread is told the work was
-    // stopped, so the engine must not then answer it as finished. A subagent
-    // is no process a signal reaches, and none may outlive a worker change.
+    // For a stop someone asked for the thread is told the work was stopped,
+    // so the engine must not then answer it as finished. A subagent is no
+    // process a signal reaches; only a seat handover leaves one be.
     let subagents = 0;
     if (reason !== undefined) {
       const told = [run.stopShellTasks?.()];
-      if (reason === WORKER_CHANGE_REASON) {
+      if (reason !== SEAT_HANDOVER_REASON) {
         told.push(
           run.stopSubagents?.().then((count) => {
             subagents = count;
@@ -945,14 +960,19 @@ export class OwedCapture {
       ];
       return;
     }
-    if (below.length + subagents > 0 && !this.backgroundStopAnnounced) {
-      this.backgroundStopAnnounced = true;
+    // A worker goes once, but may run on after any number of interrupts.
+    const interrupted = reason === TURN_INTERRUPT_REASON;
+    if (
+      below.length + subagents > 0 &&
+      (interrupted || !this.backgroundStopAnnounced)
+    ) {
+      if (!interrupted) this.backgroundStopAnnounced = true;
       const named = [...new Set([...this.cutShortCommands, ...commands])];
       this.cutShortCommands = [];
       this.deps.publisher?.publish(
         [
           {
-            id: `background-stopped:${this.deps.scope.attempt_id}`,
+            id: `background-stopped:${this.deps.scope.attempt_id}${interrupted ? `:${this.deps.scope.turn_id}` : ""}`,
             event: "system",
             data: {
               type: "system",

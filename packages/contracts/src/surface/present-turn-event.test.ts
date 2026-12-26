@@ -1182,6 +1182,12 @@ describe("presentTurnEvent", () => {
         params: { commands: "npm, tsc" },
       },
     ]);
+    expect(stopped("turn_interrupted")?.summary).toEqual([
+      {
+        key: "session.event.backgroundTasksStopped.turnInterrupt",
+        params: { commands: "npm, tsc" },
+      },
+    ]);
     // A reason it does not know is read as the idle grace's stop.
     expect(stopped("something_new")?.summary).toEqual([
       {

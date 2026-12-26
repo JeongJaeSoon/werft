@@ -25,7 +25,7 @@ import {
   stopExecution,
   stoppedAdmission,
 } from "./control-unit-of-work.ts";
-import { PAUSE } from "./drain.ts";
+import { drainOf, PAUSE } from "./drain.ts";
 import { interruptTurn } from "./interrupt-control.ts";
 import type { OutsideStopParticipation } from "./outside-stop.ts";
 import type { ContinuationSources } from "./parked-group.ts";
@@ -273,10 +273,13 @@ export function stopOnDeletedSource(
     }
     // Nothing is left to run in a session that only waited to.
     const status = session.status === "queued" ? "idle" : session.status;
+    // With no turn to end, a drain would only wait for what the last one left
+    // running. The session never runs again: the execution goes, and that
+    // with it.
     const stopIntent =
-      session.admissionState === "active" &&
-      into === "pausing" &&
-      drainer === undefined;
+      drainOf(into) !== undefined &&
+      ((session.admissionState === "active" && drainer === undefined) ||
+        unfinished.every(({ attemptId }) => attemptId === null));
     if (stopIntent && session.executionId !== null) {
       // As pauseAtomic writes it for a binding nothing drains; the launch
       // row is locked (lockSessionForControl).

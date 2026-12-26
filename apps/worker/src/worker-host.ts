@@ -1841,10 +1841,12 @@ export class WorkerHost {
         const rawCapturing = (
           ask?.reason === DRAIN_STOP_REASON && stopped
             ? this.owedCapture.captureCut(run)
-            : this.owedCapture.capture(
-                run,
-                parked ? { pendingApprovals: parking.approvals } : undefined,
-              )
+            : interrupted && !parked && !stopped
+              ? this.owedCapture.captureInterrupted(run)
+              : this.owedCapture.capture(
+                  run,
+                  parked ? { pendingApprovals: parking.approvals } : undefined,
+                )
         ).catch((error: unknown) => {
           span.fail(describe(error));
           throw error;
