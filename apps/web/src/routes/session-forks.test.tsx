@@ -383,7 +383,7 @@ describe("세션 화면: 이름 바꾸기", () => {
     // A bordered button with its word alone, right beside the title.
     expect(button.textContent).toBe("이름 바꾸기");
     expect(button.querySelector("svg")).toBeNull();
-    expect(button.classList.contains("border-border")).toBe(true);
+    expect(button.dataset.variant).toBe("outline");
     expect(button.closest("dd")?.textContent?.endsWith("이름 바꾸기")).toBe(
       true,
     );

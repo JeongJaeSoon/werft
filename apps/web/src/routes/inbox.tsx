@@ -72,6 +72,7 @@ import {
 } from "../components/stopped-wait.tsx";
 import { ToastProvider, useNotify } from "../components/toast.tsx";
 import { isLate, LATE, useWaitText } from "../components/wait-time.ts";
+import { useOpened } from "../components/window-steps.tsx";
 import {
   useInboxDockerNotices,
   useInboxSetups,
@@ -317,8 +318,9 @@ function Inbox() {
   const tab = asked !== undefined && present.has(asked) ? asked : "all";
   const listed = items.filter((item) => tab === "all" || item.kind === tab);
 
-  const [pickedId, setPickedId] = useState<string | undefined>();
-  const [sheet, setSheet] = useState(false);
+  const opened = useOpened("request");
+  const [ownPick, setPickedId] = useState(opened.id);
+  const pickedId = opened.open ? opened.id : ownPick;
   // The request an answer is on its way for: gone from the lists, still here.
   const [going, setGoing] = useState<{
     readonly id: string;
@@ -421,7 +423,7 @@ function Inbox() {
   const leave = (next: string | undefined) => {
     setGoing(null);
     setPickedId(next);
-    setSheet(false);
+    opened.setOpen(false);
     setFocusId(next ?? null);
   };
   const waited = (item: Row) =>
@@ -443,7 +445,7 @@ function Inbox() {
 
   const pick = (id: string) => {
     setPickedId(id);
-    setSheet(true);
+    opened.show(id);
   };
 
   let body: JSX.Element;
@@ -641,7 +643,10 @@ function Inbox() {
 
   return (
     <Page title={t("nav.inbox")} description={t("inbox.desc")}>
-      <DetailPanelRoot open={sheet} onOpenChange={setSheet}>
+      <DetailPanelRoot
+        open={opened.open && picked?.id === opened.id}
+        onOpenChange={opened.setOpen}
+      >
         <DetailLayout>
           <div className="flex min-w-0 flex-col gap-[var(--werft-space-block)]">
             {body}

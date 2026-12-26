@@ -48,6 +48,7 @@ import {
   PHONE_ROW,
   WRAPPED_CELL,
 } from "../../components/stacked-cells.ts";
+import { useOpened } from "../../components/window-steps.tsx";
 import { type MessageKey, type Translate, useI18n } from "../../i18n/i18n.tsx";
 import {
   TurnDetailDialog,
@@ -270,12 +271,12 @@ function TurnTable({
   readonly people: readonly NamedPerson[];
 }) {
   const { t, locale } = useI18n();
-  const [opened, setOpened] = useState<string | null>(null);
+  const opened = useOpened("turn");
   // The row's own button, which focus goes back to when the detail closes.
   const opener = useRef<HTMLElement | null>(null);
   const open = (turnId: string, from: HTMLElement | null) => {
     opener.current = from;
-    setOpened(turnId);
+    opened.show(turnId);
   };
   const nameOf = usePeopleNames(people);
   const format = OPERATIONS_MESSAGES[locale].format;
@@ -435,12 +436,12 @@ function TurnTable({
           </TableBody>
         </Table>
       </TableContainer>
-      {opened === null ? null : (
+      {!opened.open || opened.id === undefined ? null : (
         // Mounted only while open: each opening reads the turn as it is now.
         <TurnDetailDialog
           agentId={agentId}
-          turnId={opened}
-          onClose={() => setOpened(null)}
+          turnId={opened.id}
+          onClose={() => opened.setOpen(false)}
           onCloseAutoFocus={(event) => {
             const element = opener.current;
             if (!element) return;

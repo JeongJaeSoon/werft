@@ -132,6 +132,12 @@ export interface SessionDetailProps extends SessionActionProps {
   /** The host's words for a read that failed, with the way to ask again. */
   readonly renderError: (error: unknown, retry: () => void) => ReactNode;
   /**
+   * Whether the panel is asked for where it has no column. On a phone it
+   * covers the screen, so a host with addresses keeps this in the address.
+   */
+  readonly panelOpen?: boolean | undefined;
+  readonly onPanelOpenChange?: ((open: boolean) => void) | undefined;
+  /**
    * The host's sections of the outputs tab, such as the session's pull
    * requests and `out/` files. The tab's label counts what `report` was
    * last given; the tab stays mounted while another is picked, so it keeps
@@ -258,6 +264,8 @@ export function SessionDetail({
   loading,
   renderError,
   panel: panelSections,
+  panelOpen,
+  onPanelOpenChange,
   tab,
   onTabChange,
   phoneHeaderSlot,
@@ -292,7 +300,9 @@ export function SessionDetail({
     readonly tab: SessionDetailTab;
   } | null>(null);
   // Below the wide layout the panel is a sheet, opened by the head's button.
-  const [sheetOpen, setSheetOpen] = useState(false);
+  const [ownOpen, setOwnOpen] = useState(false);
+  const sheetOpen = panelOpen ?? ownOpen;
+  const setSheetOpen = onPanelOpenChange ?? setOwnOpen;
   // Kept with the session it came from, so another session's never shows.
   const [reported, setReported] = useState<{
     readonly id: string;
@@ -710,7 +720,7 @@ export function SessionDetail({
       {/* Held at the screen's end while the page scrolls under it, its box
           16px above that end. */}
       {stopped && !filled ? null : (
-        <div className="sticky bottom-0 bg-surface pb-4">
+        <div className="sticky bottom-0 bg-background pb-4">
           {/* Words not sent yet stay in the field, to be copied. */}
           {handedOver ? (
             <HandedComposer received={received} />

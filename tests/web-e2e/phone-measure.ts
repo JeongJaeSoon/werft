@@ -1,0 +1,153 @@
+import type { Page } from "playwright-core";
+
+/**
+ * What a phone's reader meets on the screen drawn now, as a list of what is
+ * wrong with it: words too small, wrapped lines too close, something to press
+ * that is less than a thumb tall or taken by its neighbour, a page or a window
+ * wider than the phone, a button's words cut. Measured from the laid-out page,
+ * so it does not matter which class or token made it so.
+ */
+
+export type PhoneFault = {
+  readonly rule: "size" | "leading" | "target" | "sideways" | "cut";
+  readonly what: string;
+};
+
+/** Words, and lines of them, on a phone. */
+const MIN_FONT = 13;
+const MIN_LEADING = 1.5;
+/** 44px, less the pixel a fractional edge can lose. */
+const MIN_TARGET = 43;
+
+/** The only words under 13px: a tab's count, and the letters of a face. */
+const SMALL_ON_PURPOSE =
+  "[data-slot=phone-tab-bar] [data-slot=item-count], [data-slot=avatar], [data-slot=avatar-fallback]";
+
+export async function phoneFaults(
+  page: Page,
+  /** Measures only what is in here: an open window. */
+  within = "body",
+): Promise<PhoneFault[]> {
+  return page.evaluate(
+    ({ within, MIN_FONT, MIN_LEADING, MIN_TARGET, SMALL_ON_PURPOSE }) => {
+      const found = new Map<
+        string,
+        {
+          rule: "size" | "leading" | "target" | "sideways" | "cut";
+          what: string;
+        }
+      >();
+      const add = (
+        rule: "size" | "leading" | "target" | "sideways" | "cut",
+        element: Element,
+        detail: string,
+      ) => {
+        const slot = element.closest("[data-slot]")?.getAttribute("data-slot");
+        const words = (
+          element.getAttribute("aria-label") ??
+          element.textContent ??
+          ""
+        )
+          .trim()
+          .replace(/\s+/g, " ")
+          .slice(0, 40);
+        const what = `${element.tagName.toLowerCase()}[${slot ?? ""}] "${words}" ${detail}`;
+        found.set(`${rule} ${what}`, { rule, what });
+      };
+      const root = document.querySelector(within);
+      if (!root) throw new Error(`nothing at ${within}`);
+      const seen = (element: Element) =>
+        element.checkVisibility({
+          opacityProperty: true,
+          visibilityProperty: true,
+        }) && !element.closest("[inert], [data-covered]");
+      /** Kept for a screen reader alone: a pixel, clipped. */
+      const unseen = (rect: DOMRect) => rect.width <= 1 || rect.height <= 1;
+
+      const width = document.documentElement.clientWidth;
+      if (document.documentElement.scrollWidth > width)
+        add(
+          "sideways",
+          document.documentElement,
+          `${document.documentElement.scrollWidth} in ${width}`,
+        );
+      if (root !== document.body && root.scrollWidth > root.clientWidth + 1)
+        add("sideways", root, `${root.scrollWidth} in ${root.clientWidth}`);
+
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const parent = node.parentElement;
+        if (!node.textContent?.trim() || !parent || !seen(parent)) continue;
+        if (parent.closest("svg, script, style, select, noscript")) continue;
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        const rects = [...range.getClientRects()].filter((r) => r.width > 1);
+        if (rects.length === 0) continue;
+        let box: Element | null = parent;
+        while (box && getComputedStyle(box).display === "inline")
+          box = box.parentElement;
+        if (box && unseen(box.getBoundingClientRect())) continue;
+        const style = getComputedStyle(parent);
+        const size = Number.parseFloat(style.fontSize);
+        if (size < MIN_FONT && !parent.closest(SMALL_ON_PURPOSE))
+          add("size", parent, `${size}px`);
+        const lines = new Set(rects.map((r) => Math.round(r.top))).size;
+        const leading = Number.parseFloat(style.lineHeight) / size;
+        if (lines > 1 && leading < MIN_LEADING - 0.01)
+          add("leading", parent, `${style.lineHeight} for ${size}px`);
+      }
+
+      const targets = root.querySelectorAll<HTMLElement>(
+        "button, a[href], input, select, textarea, summary, [role=button], [role=tab], [role=menuitem], [role=menuitemradio], [role=menuitemcheckbox], [role=option], [role=switch], [role=checkbox], [role=radio]",
+      );
+      for (const target of targets) {
+        if (!seen(target) || target.matches(":disabled, [aria-hidden=true]"))
+          continue;
+        if (target.tabIndex < 0 && target.matches("input, select")) continue;
+        // A link among words is read, not aimed at.
+        if (
+          target.matches("a") &&
+          getComputedStyle(target).display === "inline"
+        )
+          continue;
+        const label = target.closest("label");
+        // A checkbox is pressed over the whole of its label.
+        const pressed = target.matches("input, [role=checkbox], [role=radio]")
+          ? (label ?? target)
+          : target;
+        pressed.scrollIntoView({ block: "center", inline: "center" });
+        const rect = pressed.getBoundingClientRect();
+        if (unseen(rect)) continue;
+        const x = Math.min(
+          Math.max(rect.left + rect.width / 2, 1),
+          document.documentElement.clientWidth - 1,
+        );
+        const own = (y: number) => {
+          const at = document.elementFromPoint(x, y);
+          return (
+            at !== null &&
+            (pressed.contains(at) ||
+              target.contains(at) ||
+              at.closest("label")?.control === target)
+          );
+        };
+        const middle = rect.top + rect.height / 2;
+        if (!own(middle)) continue;
+        let top = middle;
+        while (top > middle - 23 && own(top - 0.5)) top -= 0.5;
+        let bottom = middle;
+        while (bottom < middle + 23 && own(bottom + 0.5)) bottom += 0.5;
+        if (bottom - top < MIN_TARGET)
+          add("target", target, `${bottom - top}px`);
+        if (
+          target.matches("button, a, [role=tab], [role=menuitem]") &&
+          target.scrollWidth > target.clientWidth + 1 &&
+          getComputedStyle(target).overflowX !== "visible"
+        )
+          add("cut", target, `${target.scrollWidth} in ${target.clientWidth}`);
+      }
+      return [...found.values()];
+    },
+    { within, MIN_FONT, MIN_LEADING, MIN_TARGET, SMALL_ON_PURPOSE },
+  );
+}

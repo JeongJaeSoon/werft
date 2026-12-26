@@ -24,6 +24,7 @@ import {
   Heading,
   KeyValueList,
   Page,
+  PHONE_QUERY,
   RelativeTime,
   StatusText,
   Table,
@@ -40,6 +41,7 @@ import {
   TabsList,
   TabsTrigger,
   Text,
+  useMediaQuery,
 } from "@werft-ai/ui";
 import { type RefObject, useEffect, useRef, useState } from "react";
 import { SessionAgentTile } from "../components/agent-avatar.tsx";
@@ -56,6 +58,7 @@ import { StatusScreen } from "../components/status-screen.tsx";
 import { StoppedWait } from "../components/stopped-wait.tsx";
 import { stoppedWhy, type Watch } from "../components/watched-wait.tsx";
 import { allWatchesQuery } from "../components/watches.tsx";
+import { useOpened } from "../components/window-steps.tsx";
 import { errorKey, useI18n } from "../i18n/i18n.tsx";
 import { MyWatches } from "./my-watches.tsx";
 import {
@@ -144,8 +147,8 @@ export function MySessionsScreen() {
     stale,
     goTo,
   });
-  const [pickedId, setPickedId] = useState<string | null>(null);
-  const [open, setOpen] = useState(false);
+  const opened = useOpened("session");
+  const phone = useMediaQuery(PHONE_QUERY, false);
   const [picks, setPicks] = useState(0);
   const heading = useRef<HTMLHeadingElement>(null);
   // A picked row's details take the keyboard; a sheet takes it by itself.
@@ -155,11 +158,14 @@ export function MySessionsScreen() {
 
   const read = sessions.data?.pages.some((one) => one.items.length > 0);
   const rows = listed.items;
-  const picked = rows.find((session) => session.id === pickedId) ?? rows[0];
+  const picked = rows.find((session) => session.id === opened.id) ?? rows[0];
   const busy = stale || listed.busy;
   return (
     <Page title={t("shell.mySessions")} description={t("mySessions.intro")}>
-      <DetailPanelRoot open={open} onOpenChange={setOpen}>
+      <DetailPanelRoot
+        open={opened.open && picked?.id === opened.id}
+        onOpenChange={opened.setOpen}
+      >
         <DetailLayout>
           <div
             className={cn(
@@ -230,9 +236,8 @@ export function MySessionsScreen() {
                   paged={isPaged(listed)}
                   picked={picked?.id}
                   onPick={(id) => {
-                    setPickedId(id);
-                    setOpen(true);
-                    setPicks((n) => n + 1);
+                    opened.show(id);
+                    if (!phone) setPicks((n) => n + 1);
                   }}
                 />
                 <CursorListFailure list={sessions} />

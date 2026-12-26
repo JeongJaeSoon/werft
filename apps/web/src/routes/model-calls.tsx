@@ -53,6 +53,7 @@ import {
   EmptyState,
   Link as FileLink,
   linkVariants,
+  PHONE_QUERY,
   SegmentedControl,
   SegmentedControlItem,
   Sheet,
@@ -63,6 +64,7 @@ import { Download, Lock } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useHasPermission } from "../auth/guard.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
+import { useOpened } from "../components/window-steps.tsx";
 import { INSTALLATION_READ } from "./execution-now.tsx";
 import {
   DEFAULT_PERIOD,
@@ -265,8 +267,11 @@ export function OperationsModelCallsScreen() {
   const setPicks = (next: CallPicks) => go(searchOfPicks(next));
   const setPeriod = (next: ModelCallPeriodName) =>
     go({ period: next, from: undefined, to: undefined });
-  const open = (call: string) => go({ call }, search.call !== undefined);
-  const close = () => go({ call: undefined });
+  const phone = useMediaQuery(PHONE_QUERY, false);
+  const opened = useOpened("call");
+  const open = (call: string) =>
+    phone ? opened.show(call) : go({ call }, search.call !== undefined);
+  const close = () => (phone ? opened.setOpen(false) : go({ call: undefined }));
 
   const answer = whole.data;
   const now = answer ? Date.parse(answer.refreshed_at) : Date.now();

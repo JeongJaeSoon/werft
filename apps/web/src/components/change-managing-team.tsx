@@ -137,7 +137,7 @@ export function ChangeManagingTeam({
         <SheetContent
           title={t("teamChange.title")}
           closeLabel={t("common.close")}
-          className="max-h-[90dvh] [--werft-control-height:--spacing(11)]"
+          closeButton={false}
         >
           {body}
         </SheetContent>

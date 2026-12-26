@@ -217,7 +217,6 @@ export const githubKo = {
   "github.sheet.outsideHint":
     "에이전트가 골랐지만 지금 어느 설치도 닿지 않는 저장소입니다. 설치가 사라져도 여기 남습니다.",
   "github.sheet.outsideBadge": "설치 밖",
-  "github.repo.pickTitle": "App이 설치된 저장소",
   "github.repo.pickHint":
     "GitHub가 App 설치에 허용한 저장소입니다. 목록에 없으면 GitHub에서 App 설치에 저장소를 더하세요.",
   "github.repo.pickEmpty": "이 설치에 허용된 저장소가 없습니다.",
@@ -555,7 +554,6 @@ export const githubEn: Record<keyof typeof githubKo, string> = {
   "github.sheet.outsideHint":
     "Repositories agents picked that no installation reaches now. They stay here when an installation goes away.",
   "github.sheet.outsideBadge": "Outside",
-  "github.repo.pickTitle": "Repositories the App is installed on",
   "github.repo.pickHint":
     "The repositories GitHub lets the App's installation reach. If one is missing, add it to the App's installation on GitHub.",
   "github.repo.pickEmpty": "This installation reaches no repository.",
@@ -894,7 +892,6 @@ export const githubJa: Record<keyof typeof githubKo, string> = {
   "github.sheet.outsideHint":
     "エージェントが選んだものの、いまどのインストールも届かないリポジトリです。インストールがなくなってもここに残ります。",
   "github.sheet.outsideBadge": "インストール外",
-  "github.repo.pickTitle": "App がインストールされたリポジトリ",
   "github.repo.pickHint":
     "GitHub が App のインストールに許可したリポジトリです。一覧にない場合は GitHub で App のインストールにリポジトリを加えてください。",
   "github.repo.pickEmpty":

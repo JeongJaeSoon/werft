@@ -293,6 +293,8 @@ export function TurnDetailDialog({
       }}
     >
       <DialogContent
+        phone="page"
+        backLabel={t("agent.conversations.detail.close")}
         className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-[40rem]"
         onCloseAutoFocus={onCloseAutoFocus}
       >
@@ -325,7 +327,7 @@ export function TurnDetailDialog({
         ) : (
           <TurnBody read={turn.data} agentId={agentId} />
         )}
-        <DialogFooter>
+        <DialogFooter closeOnly>
           <DialogClose asChild>
             <Button variant="outline">
               {t("agent.conversations.detail.close")}

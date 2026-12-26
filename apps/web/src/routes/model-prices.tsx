@@ -36,6 +36,7 @@ import {
 } from "../components/list-pages.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { PHONE_LINE, PHONE_ROW } from "../components/stacked-cells.ts";
+import { useOpened } from "../components/window-steps.tsx";
 import { type MessageKey, type Translate, useI18n } from "../i18n/i18n.tsx";
 import { sectionTarget } from "./integration-sections.tsx";
 import { providerOf, seriesOf } from "./model-price-names.ts";
@@ -58,6 +59,9 @@ const COUNT = new Intl.NumberFormat("en-US");
 
 const perMtok = (usd: number | null) =>
   usd === null ? "—" : `$${USD.format(usd)}/M`;
+
+const keyOf = ({ operator_connection: connection, model }: ModelPrice) =>
+  `${connection ?? ""}:${model}`;
 
 /** Under the connections' key, so saving an operator's rates reads it again. */
 function modelPricesQuery(client: ApiClient) {
@@ -88,7 +92,11 @@ export function ModelPrices() {
   const toFirstPage = () => {
     if (from > 1) goTo(1, { replace: true });
   };
-  const [picked, setPicked] = useState<ModelPrice | null>(null);
+  const opened = useOpened("price");
+  const setPicked = (price: ModelPrice) => opened.show(keyOf(price));
+  const picked = opened.open
+    ? prices.data?.items.find((price) => keyOf(price) === opened.id)
+    : undefined;
 
   const rows = useMemo(
     () =>
@@ -205,7 +213,7 @@ export function ModelPrices() {
                   <TableBody>
                     {page.items.map(({ price, provider }) => (
                       <TableRow
-                        key={`${price.operator_connection ?? ""}:${price.model}`}
+                        key={keyOf(price)}
                         className={`${PHONE_ROW} cursor-pointer`}
                         onClick={(event) => {
                           if ((event.target as HTMLElement).closest("button"))
@@ -257,15 +265,11 @@ export function ModelPrices() {
           )}
         </>
       )}
-      <Sheet
-        open={picked !== null}
-        onOpenChange={(open) => {
-          if (!open) setPicked(null);
-        }}
-      >
-        {picked === null ? null : (
+      <Sheet open={picked !== undefined} onOpenChange={opened.setOpen}>
+        {picked === undefined ? null : (
           <SheetContent
             side="right"
+            phone="page"
             title={picked.model}
             closeLabel={t("settings.prices.close")}
           >

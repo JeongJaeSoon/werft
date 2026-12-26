@@ -73,6 +73,7 @@ import { SelectFilter } from "../components/select-filter.tsx";
 import { useBackAfterLong } from "../components/session-seen.ts";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { ToastProvider } from "../components/toast.tsx";
+import { useOpened } from "../components/window-steps.tsx";
 import { errorKey, useI18n } from "../i18n/i18n.tsx";
 import { scheduleText } from "./agent-detail/routines.tsx";
 import { AdminStopNotice } from "./session-admin-stop.tsx";
@@ -759,6 +760,7 @@ export function SessionDetailScreen() {
   const principal = useMe()?.principal;
   const phoneHeaderSlot = usePhoneHeaderSlot();
   const longAway = useBackAfterLong(id);
+  const info = useOpened("panel");
   return (
     // The screen fills the shell's main area, so the chat reaches the bottom.
     <div className="flex flex-1 flex-col">
@@ -783,6 +785,8 @@ export function SessionDetailScreen() {
           }
           loading={<StatusScreen kind="loading" />}
           renderError={loadError}
+          panelOpen={info.open}
+          onPanelOpenChange={info.setOpen}
           panel={(session, report) => (
             <SessionOutputsPanel session={session} onSummary={report} />
           )}

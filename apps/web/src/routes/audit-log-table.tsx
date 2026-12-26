@@ -20,7 +20,8 @@ import {
   Text,
   useDetailPanelColumn,
 } from "@werft-ai/ui";
-import { type ReactNode, useState } from "react";
+import type { ReactNode } from "react";
+import { useOpened } from "../components/window-steps.tsx";
 import {
   isMessageKey,
   knownCodeLabel,
@@ -170,27 +171,24 @@ export function AuditTable({
   readonly agents: Names;
 }) {
   const { t } = useI18n();
-  const [open, setOpen] = useState(false);
-  const [picked, setPicked] = useState<string | null>(null);
+  const opened = useOpened("event");
   // Unpicked, or on another page than the pick, the panel shows the first row.
-  const at = Math.max(
-    0,
-    rows.findIndex((row) => keyOf(row) === picked),
-  );
+  const found = rows.findIndex((row) => keyOf(row) === opened.id);
+  const at = Math.max(0, found);
   const row = rows[at];
   if (row === undefined) return null;
   return (
-    <DetailPanelRoot open={open} onOpenChange={setOpen}>
+    <DetailPanelRoot
+      open={opened.open && found >= 0}
+      onOpenChange={opened.setOpen}
+    >
       <DetailLayout>
         <Rows
           rows={rows}
           people={people}
           agents={agents}
           picked={row}
-          onPick={(next) => {
-            setPicked(keyOf(next));
-            setOpen(true);
-          }}
+          onPick={(next) => opened.show(keyOf(next))}
         />
         <DetailPanel
           label={t("auditLog.detail")}

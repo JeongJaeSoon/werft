@@ -692,6 +692,10 @@
       :is([data-slot="dialog-footer"], [data-window-foot]) {
       border-top: 1px solid var(--werft-color-border);
     }
+    /* Its arrow at the top closes it already. */
+    [data-phone-window="page"] [data-slot="dialog-footer"][data-close-only] {
+      display: none;
+    }
     [data-phone-window]
       :is([data-slot="dialog-footer"], [data-window-foot])
       > [data-werft-button] {

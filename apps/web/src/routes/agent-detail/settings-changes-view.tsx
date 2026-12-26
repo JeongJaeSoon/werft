@@ -23,6 +23,7 @@ import {
   languageLabel,
 } from "../../components/agent-card-form.tsx";
 import { RevisionDiff } from "../../components/revision-diff.tsx";
+import { dialogOf, useOpened } from "../../components/window-steps.tsx";
 import { withNodes } from "../../components/with-nodes.tsx";
 import { type MessageKey, type Translate, useI18n } from "../../i18n/i18n.tsx";
 import {
@@ -149,6 +150,7 @@ export function SettingsChangesSummary({
   readonly by: string;
 }) {
   const { t, locale } = useI18n();
+  const dialog = dialogOf(useOpened("changes"), settings.id);
   if (previous === undefined)
     return (
       <Text as="span" variant="meta">
@@ -171,7 +173,7 @@ export function SettingsChangesSummary({
   const before = formatSettingLabel(previous.label, locale, pair);
   const after = formatSettingLabel(settings.label, locale, pair);
   return (
-    <Dialog>
+    <Dialog {...dialog}>
       <DialogTrigger asChild>
         <Button
           type="button"
@@ -182,7 +184,11 @@ export function SettingsChangesSummary({
           {t("agent.settingsHistory.changesSummary", { areas })}
         </Button>
       </DialogTrigger>
-      <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-[var(--werft-layout-reading-width)]">
+      <DialogContent
+        phone="page"
+        backLabel={t("agent.settingsHistory.changesClose")}
+        className="max-h-[85vh] overflow-y-auto sm:max-w-[var(--werft-layout-reading-width)]"
+      >
         <DialogHeader>
           <DialogTitle>
             {t("agent.settingsHistory.changesTitle", { settings: after })}
@@ -205,7 +211,7 @@ export function SettingsChangesSummary({
           beforeLabel={before}
           afterLabel={after}
         />
-        <DialogFooter>
+        <DialogFooter closeOnly>
           <DialogClose asChild>
             <Button type="button" variant="outline">
               {t("agent.settingsHistory.changesClose")}

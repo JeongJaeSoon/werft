@@ -61,6 +61,7 @@ import {
   Card,
   EmptyState,
   linkVariants,
+  PHONE_QUERY,
   Sheet,
   SheetContent,
   useMediaQuery,
@@ -68,6 +69,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { useHasPermission } from "../auth/guard.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
+import { useOpened } from "../components/window-steps.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { INSTALLATION_READ } from "./execution-now.tsx";
 import { searchOfCost } from "./model-calls-search.ts";
@@ -857,13 +859,18 @@ export function OperationsToolsScreen() {
     from: "/authed/operations/tools",
   });
   const navigate = useNavigate();
-  const setPicked = (next: string | undefined) =>
+  const phone = useMediaQuery(PHONE_QUERY, false);
+  const opened = useOpened("tool");
+  const setPicked = (next: string | undefined) => {
+    if (phone && next !== undefined) return opened.show(next);
+    if (phone) return opened.setOpen(false);
     void navigate({
       to: ".",
       search: (prev: OperationsToolsSearch) => ({ ...prev, tool: next }),
       replace: true,
       resetScroll: false,
     });
+  };
   const { since, until } = usagePeriod(filters.days);
   const tools = useQuery({
     ...usageToolsQuery(client, filters.scope, since, until, agentId),
@@ -1011,6 +1018,7 @@ export function OperationsToolsScreen() {
         {tool === undefined ? null : (
           <SheetContent
             side={beside ? "right" : "bottom"}
+            phone="page"
             title={tool.name}
             closeLabel={t("common.close")}
             className={beside ? "w-110" : undefined}

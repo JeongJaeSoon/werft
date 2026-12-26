@@ -97,7 +97,7 @@ describe("the team page's head", () => {
     renderAt("/teams", { "GET /v1/auth/me": () => json(200, me()) });
     const link = await screen.findByRole("link", { name: "관리에서 바꾸기" });
     expect(link.getAttribute("href")).toBe("/members/teams");
-    expect(link.className).toContain("border-border");
+    expect(link.dataset.variant).toBe("outline");
     const place = screen.getByRole("link", { name: "관리 > 구성원 > 팀" });
     expect(place.getAttribute("href")).toBe("/members/teams");
     expect(place.parentElement?.textContent).toBe(

@@ -293,7 +293,7 @@ describe("에이전트 명단 (/dm)", () => {
     expect(picks()).toEqual(["true", undefined]);
     const grounds = () =>
       rows().map((row) =>
-        row.className.split(/\s+/).includes("@min-[70rem]:[&>td]:bg-active"),
+        row.className.split(/\s+/).includes("@min-[70rem]:[&>td]:bg-picked"),
       );
     expect(grounds()).toEqual([true, false]);
     (rowLink("리뷰 도우미").closest("tr") as HTMLElement).click();

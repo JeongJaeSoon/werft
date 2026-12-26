@@ -265,7 +265,7 @@ export function DmConversation({
           />
         )}
       </section>
-      <div className="sticky bottom-0 bg-surface pb-4">
+      <div className="sticky bottom-0 bg-background pb-4">
         <DmComposer
           agentId={agentId}
           place={topicId ?? (fresh ? "new" : "stream")}

@@ -63,6 +63,7 @@ import { PhoneHeaderSlotProvider } from "../components/phone-header-slot.tsx";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { useTabTitle } from "../components/tab-title.ts";
 import { applyTheme, storedTheme } from "../components/theme.ts";
+import { WindowSteps } from "../components/window-steps.tsx";
 import {
   isAccountPath,
   isWorkPath,
@@ -102,7 +103,9 @@ export function RootLayout() {
       {authed ? null : (
         <div className="hidden grow basis-0 group-has-[>.auth-page]/root:block" />
       )}
-      <Outlet />
+      <WindowSteps>
+        <Outlet />
+      </WindowSteps>
       {authed ? null : (
         <footer className="mt-auto flex justify-end group-has-[>.auth-page]/root:grow group-has-[>.auth-page]/root:basis-0 group-has-[>.auth-page]/root:items-end">
           <div className="p-4">
@@ -668,7 +671,7 @@ function ShellMain({
   return (
     <Main
       className={cn(
-        "web-shell__main flex w-full min-w-0 flex-col bg-surface md:col-start-2 md:row-start-1",
+        "web-shell__main flex w-full min-w-0 flex-col bg-background md:col-start-2 md:row-start-1",
         // Below md the header's back button is the way up, so the line above
         // the title goes; when the header says the title, the h1 stays for
         // screen readers and the focus a page change gives it.

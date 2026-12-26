@@ -190,7 +190,10 @@ export function Definitions({
             ],
           };
         })}
-        picked={{ id: current?.id, open: picked.open }}
+        picked={{
+          id: current?.id,
+          open: picked.open && current?.id === picked.id,
+        }}
         onPick={(next) => onPick({ section, ...next })}
         empty={
           <EmptyState

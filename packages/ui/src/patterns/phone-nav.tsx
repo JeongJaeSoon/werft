@@ -9,6 +9,7 @@ import {
 } from "react";
 
 import { cn } from "../foundations/cn.ts";
+import { TOUCH_CLASS } from "../foundations/touch.ts";
 import { ItemCount, type ItemCountTone } from "../primitives/item-count.tsx";
 
 /*
@@ -83,6 +84,7 @@ export function PhoneHeaderButton({
     "data-slot": "phone-header-button",
     className: cn(
       "inline-grid size-9 flex-none place-items-center rounded-control text-muted-foreground no-underline hover:bg-hover hover:text-foreground [&>svg]:size-5 [&>svg]:stroke-[1.5]",
+      TOUCH_CLASS,
       FOCUS,
       className,
       child?.props.className,

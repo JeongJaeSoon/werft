@@ -36,7 +36,7 @@ import {
   TableTime,
   Text,
 } from "@werft-ai/ui";
-import { type ReactNode, useState } from "react";
+import type { ReactNode } from "react";
 import {
   administeredAgentsQuery,
   agentsQuery,
@@ -58,6 +58,7 @@ import { BudgetZeroBanner } from "../components/budget-zero.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { isPlainClick } from "../components/row-link.ts";
 import { SessionStateText } from "../components/session-state.tsx";
+import { useOpened } from "../components/window-steps.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { emergencyStopLine } from "./agent-detail/emergency-stop.tsx";
 import { dmOn } from "./dm-state.ts";
@@ -136,8 +137,7 @@ export function RosterScreen() {
     ...administeredAgentsQuery(client),
     enabled: member,
   });
-  const [pickedId, setPickedId] = useState<string | null>(null);
-  const [open, setOpen] = useState(false);
+  const opened = useOpened("agent");
 
   const listed = rosterAgents(agents.data?.items ?? []);
   const managed = new Set(
@@ -152,7 +152,7 @@ export function RosterScreen() {
   const count = (which: RosterTab | "all") =>
     listed.filter((agent) => inTab(agent, which)).length;
   const rows = listed.filter((agent) => inTab(agent, tab));
-  const picked = rows.find((agent) => agent.id === pickedId) ?? rows[0];
+  const picked = rows.find((agent) => agent.id === opened.id) ?? rows[0];
   const tabs: readonly RosterTab[] = member ? [...STATES, "managed"] : STATES;
 
   return (
@@ -166,7 +166,10 @@ export function RosterScreen() {
           onRetry={() => void agents.refetch()}
         />
       ) : (
-        <DetailPanelRoot open={open} onOpenChange={setOpen}>
+        <DetailPanelRoot
+          open={opened.open && picked?.id === opened.id}
+          onOpenChange={opened.setOpen}
+        >
           <DetailLayout>
             <div className="flex min-w-0 flex-col gap-4 md:gap-6">
               <LinkTabs aria-label={t("roster.tabs")} className={TABS_CLASS}>
@@ -201,10 +204,7 @@ export function RosterScreen() {
                   picked={picked?.id}
                   managed={managed}
                   member={member}
-                  onPick={(id) => {
-                    setPickedId(id);
-                    setOpen(true);
-                  }}
+                  onPick={opened.show}
                 />
               )}
             </div>

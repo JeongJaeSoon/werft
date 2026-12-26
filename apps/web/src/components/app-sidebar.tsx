@@ -754,7 +754,7 @@ const THEME_ICONS: Record<Theme, LucideIcon> = {
 
 const ICON = "size-4 shrink-0";
 const MENU_CARD =
-  "absolute z-20 flex flex-col rounded-card border bg-popover p-1 text-popover-foreground shadow-pop";
+  "absolute z-20 flex flex-col rounded-card bg-popover p-1 text-popover-foreground shadow-pop";
 const MENU_ICON = cn(ICON, "text-muted-foreground");
 const MENU_RULE = "-mx-1 my-1 border-0 border-t";
 

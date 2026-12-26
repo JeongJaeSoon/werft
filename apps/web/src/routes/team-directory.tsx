@@ -1,9 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import {
-  Link as RouterLink,
-  useNavigate,
-  useSearch,
-} from "@tanstack/react-router";
+import { Link as RouterLink } from "@tanstack/react-router";
 import type {
   AgentListItem,
   GetTeamResponse,
@@ -33,7 +29,6 @@ import {
   useDetailPanelColumn,
 } from "@werft-ai/ui";
 import { ChevronRight } from "lucide-react";
-import { useState } from "react";
 import {
   agentsQuery,
   myTeamsQuery,
@@ -44,6 +39,8 @@ import { useHasPermission, useMe } from "../auth/guard.tsx";
 import { MemberPhoto } from "../components/agent-avatar.tsx";
 import { AgentStateText } from "../components/agent-state.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
+import { isPlainClick } from "../components/row-link.ts";
+import { useOpened } from "../components/window-steps.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 
 type MyTeam = ListMyTeamsResponse["items"][number];
@@ -80,16 +77,15 @@ export function teamDirectorySearch(
 export function TeamDirectoryScreen() {
   const { t } = useI18n();
   const { teams, mine, agents, managesTeams, rows } = useTeamDirectory();
-  const search = useSearch({ from: "/authed/teams" });
   // A team named in the address (from the account menu) opens where there is
   // no column for it; the panel root drops the ask where there is.
-  const [open, setOpen] = useState(search.team !== undefined);
+  const opened = useOpened("team", true);
   const failed = teams.isError ? teams : mine.isError ? mine : null;
   const [noteBefore, noteAfter] = t("teams.directory.adminNoteManages").split(
     "{place}",
   );
   // Unpicked, the panel shows the first row: my first team when I have one.
-  const picked = rows.find((row) => row.id === search.team) ?? rows[0];
+  const picked = rows.find((row) => row.id === opened.id) ?? rows[0];
   return (
     <Page
       title={t("teams.directory.title")}
@@ -108,13 +104,12 @@ export function TeamDirectoryScreen() {
       {failed ? (
         <LoadFailure error={failed.error} onRetry={() => failed.refetch()} />
       ) : (
-        <DetailPanelRoot open={open} onOpenChange={setOpen}>
+        <DetailPanelRoot
+          open={opened.open && picked?.id === opened.id}
+          onOpenChange={opened.setOpen}
+        >
           <DetailLayout>
-            <TeamTable
-              rows={rows}
-              pickedId={picked?.id}
-              onPick={() => setOpen(true)}
-            />
+            <TeamTable rows={rows} pickedId={picked?.id} onPick={opened.show} />
             <DetailPanel
               label={t("teams.directory.detailLabel")}
               closeLabel={t("teams.directory.close")}
@@ -172,10 +167,9 @@ function TeamTable({
 }: {
   readonly rows: readonly Row[];
   readonly pickedId: string | undefined;
-  readonly onPick: () => void;
+  readonly onPick: (id: string) => void;
 }) {
   const { t } = useI18n();
-  const navigate = useNavigate();
   // The pick is marked only where the column shows what it holds.
   const column = useDetailPanelColumn();
   const leadNames = (row: Row) =>
@@ -213,8 +207,7 @@ function TeamTable({
                 selected={row.id === pickedId}
                 className="cursor-pointer"
                 onClick={(event) => {
-                  onPick();
-                  void navigate({ to: "/teams", search: { team: row.id } });
+                  onPick(row.id);
                   // The sheet hands the keyboard back to what held it.
                   event.currentTarget.querySelector("a")?.focus();
                 }}
@@ -233,11 +226,12 @@ function TeamTable({
                     <RouterLink
                       to="/teams"
                       search={{ team: row.id }}
-                      // The link goes there itself, and a new-tab press
-                      // must not move this page too.
+                      // A new-tab press must not move this page too.
                       onClick={(event) => {
                         event.stopPropagation();
-                        onPick();
+                        if (!isPlainClick(event)) return;
+                        event.preventDefault();
+                        onPick(row.id);
                       }}
                       className="truncate font-medium text-foreground"
                     >

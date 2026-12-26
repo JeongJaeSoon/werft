@@ -154,7 +154,9 @@ export function DialogContent({
           if (onPhone.holds()) event.preventDefault();
         }}
       >
-        {backLabel === undefined ? null : <WindowBack label={backLabel} />}
+        {onPhone.phone && backLabel !== undefined ? (
+          <WindowBack label={backLabel} />
+        ) : null}
         {children}
       </DialogPrimitive.Content>
     </DialogPortal>
@@ -176,11 +178,16 @@ export function DialogHeader({
 
 export function DialogFooter({
   className,
+  closeOnly,
   ...props
-}: ComponentProps<"div">): JSX.Element {
+}: ComponentProps<"div"> & {
+  /** Holds a close button alone, which a phone's page has at its top. */
+  readonly closeOnly?: boolean | undefined;
+}): JSX.Element {
   return (
     <div
       data-slot="dialog-footer"
+      data-close-only={closeOnly || undefined}
       className={cn(
         "flex flex-col-reverse gap-2 sm:flex-row sm:justify-end",
         className,

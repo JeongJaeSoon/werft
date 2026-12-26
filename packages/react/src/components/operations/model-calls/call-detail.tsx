@@ -114,9 +114,12 @@ export function CallDetail({
           event.preventDefault();
           step.go();
         }}
-        className="block max-h-[80vh] overflow-y-auto rounded-(--werft-radius-sheet) px-6 pt-0 pb-6 tabular-nums sm:max-w-2xl max-md:top-auto max-md:bottom-0 max-md:left-0 max-md:max-w-none max-md:translate-x-0 max-md:translate-y-0 max-md:rounded-b-none max-md:px-4"
+        phone="page"
+        backLabel={m.close}
+        className="block max-h-[80vh] overflow-y-auto rounded-(--werft-radius-sheet) px-6 pt-0 pb-6 tabular-nums sm:max-w-2xl max-md:px-4"
       >
-        <div className="sticky top-0 z-2 -mx-6 flex h-14 items-center justify-between gap-2 bg-background px-6 max-md:-mx-4 max-md:px-4">
+        {/* On a phone it shares the line of the way back. */}
+        <div className="sticky top-0 z-3 -mx-6 flex h-14 items-center justify-between gap-2 bg-popover px-6 max-md:-mt-14 max-md:ml-8 max-md:-mr-4 max-md:pr-4 max-md:pl-1">
           <DialogTitle ref={title} tabIndex={-1} className="outline-none">
             {m.detail}
           </DialogTitle>
@@ -146,6 +149,7 @@ export function CallDetail({
                 type="button"
                 variant="ghost"
                 size="icon-sm"
+                className="max-md:hidden"
                 aria-label={m.close}
                 title={`${m.close} (Esc)`}
               >

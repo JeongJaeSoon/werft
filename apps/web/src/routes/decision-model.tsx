@@ -13,10 +13,12 @@ import {
   DialogDescription,
   DialogHeader,
   DialogTitle,
+  PHONE_QUERY,
   RowAction,
   RowList,
   SettingRow,
   Skeleton,
+  useMediaQuery,
 } from "@werft-ai/ui";
 import { Plus } from "lucide-react";
 import { type ReactNode, useState } from "react";
@@ -29,6 +31,7 @@ import {
 } from "../auth/guard.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
+import { useOpened } from "../components/window-steps.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { AddConnection, DECISION_KIND } from "./model-connections.tsx";
 import {
@@ -84,7 +87,9 @@ export function useDecisionModelSetup(
   const items = connections.data?.items.filter(
     (item) => item.kind === DECISION_KIND,
   );
-  const [mode, setMode] = useState<"add" | "manage" | null>(null);
+  const [adding, setAdding] = useState(false);
+  const managing = useOpened("judge");
+  const phone = useMediaQuery(PHONE_QUERY, false);
   const [opener, setOpener] = useState<HTMLElement | null>(null);
   // Shown in the dialog too, which covers the screen's own line.
   const [last, setLast] = useState<Outcome | null>(null);
@@ -98,19 +103,16 @@ export function useDecisionModelSetup(
     <>
       <AddConnection
         decision
-        open={mode === "add"}
+        open={adding}
         opener={opener}
-        onOpenChange={(next) => setMode(next ? "add" : null)}
+        onOpenChange={setAdding}
         defaults={connections.data?.endpoint_defaults ?? {}}
         onOutcome={report}
       />
-      <Dialog
-        open={mode === "manage"}
-        onOpenChange={(next) => {
-          if (!next) setMode(null);
-        }}
-      >
+      <Dialog open={managing.open && owns} onOpenChange={managing.setOpen}>
         <DialogContent
+          phone="page"
+          backLabel={t("common.close")}
           onCloseAutoFocus={(event) => {
             event.preventDefault();
             opener?.focus();
@@ -150,7 +152,9 @@ export function useDecisionModelSetup(
               variant="outline"
               onClick={() => {
                 report(null);
-                setMode("add");
+                setAdding(true);
+                // On a phone it waits under the new window, which goes back to it.
+                if (!phone) managing.setOpen(false);
               }}
             >
               <Plus aria-hidden="true" />
@@ -169,7 +173,8 @@ export function useDecisionModelSetup(
       if (reason !== undefined) return;
       setOpener(from);
       report(null);
-      setMode(items?.length === 0 ? "add" : "manage");
+      if (items?.length === 0) setAdding(true);
+      else managing.setOpen(true);
     },
     dialogs,
   };

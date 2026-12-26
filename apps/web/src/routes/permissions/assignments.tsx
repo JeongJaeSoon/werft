@@ -61,9 +61,17 @@ function exceptionsText(
 const matches = (facts: TargetFacts, words: string) =>
   `${facts.name} ${facts.email ?? ""}`.toLowerCase().includes(words);
 
-export function Assignments({ data, policy, update }: EditProps) {
+export function Assignments({
+  data,
+  policy,
+  update,
+  picked,
+  onPick,
+}: EditProps & {
+  readonly picked: Pick;
+  readonly onPick: (next: Pick) => void;
+}) {
   const { t } = useI18n();
-  const [picked, setPicked] = useState<Pick>({ open: false });
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("");
   const [adding, setAdding] = useState(false);
@@ -94,7 +102,7 @@ export function Assignments({ data, policy, update }: EditProps) {
     });
   const unassign = () => {
     setConfirming(false);
-    setPicked({ open: false });
+    onPick({ open: false });
     update({
       ...policy,
       assignments: policy.assignments.filter(
@@ -197,8 +205,11 @@ export function Assignments({ data, policy, update }: EditProps) {
             active={shown.some((row) => row.key === key && row.facts.active)}
           />
         )}
-        picked={{ id: current?.key, open: picked.open }}
-        onPick={setPicked}
+        picked={{
+          id: current?.key,
+          open: picked.open && current?.key === picked.id,
+        }}
+        onPick={onPick}
         empty={
           rows.length === 0 ? (
             <EmptyState framed title={t("permissions.noAssignments")} />
@@ -321,7 +332,7 @@ export function Assignments({ data, policy, update }: EditProps) {
           });
           setQuery("");
           setFilter("");
-          setPicked({ id: targetKey(target), open: true });
+          onPick({ id: targetKey(target), open: true });
         }}
       />
     </div>

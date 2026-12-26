@@ -62,6 +62,7 @@ import {
   PHONE_ROW,
   WRAPPED_CELL,
 } from "../../components/stacked-cells.ts";
+import { dialogOf, useOpened } from "../../components/window-steps.tsx";
 import { type MessageKey, type Translate, useI18n } from "../../i18n/i18n.tsx";
 import { MemorySettings } from "./memory-settings.tsx";
 
@@ -613,7 +614,10 @@ function HeldBody({
 }) {
   const { t } = useI18n();
   const { client } = useWerft();
-  const [open, setOpen] = useState(false);
+  const { open, onOpenChange } = dialogOf(
+    useOpened("held"),
+    `${row.document_id}:${row.revision}`,
+  );
   const read = useQuery({
     queryKey: scopedKey(
       client,
@@ -639,7 +643,7 @@ function HeldBody({
   });
   const path = shownPath(row.path);
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogTrigger asChild>
         <Button
           type="button"
@@ -650,7 +654,11 @@ function HeldBody({
           {t("agent.memory.held.view")}
         </Button>
       </DialogTrigger>
-      <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-[48rem]">
+      <DialogContent
+        phone="page"
+        backLabel={t("agent.memory.held.close")}
+        className="max-h-[85vh] overflow-y-auto sm:max-w-[48rem]"
+      >
         <DialogHeader>
           <DialogTitle>
             <span dir="ltr" translate="no" className="wrap-anywhere font-mono">
@@ -679,7 +687,7 @@ function HeldBody({
             </RouterLink>
           </Link>
         ) : null}
-        <DialogFooter>
+        <DialogFooter closeOnly>
           <DialogClose asChild>
             <Button type="button" variant="outline">
               {t("agent.memory.held.close")}

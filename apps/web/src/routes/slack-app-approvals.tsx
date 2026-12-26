@@ -73,6 +73,7 @@ import {
   useSlackApprovals,
 } from "../components/slack-approvals.tsx";
 import { StatusScreen } from "../components/status-screen.tsx";
+import { dialogOf, useOpened } from "../components/window-steps.tsx";
 import { knownCodeLabel, useI18n } from "../i18n/i18n.tsx";
 import { slackFailure } from "./agent-detail/slack/shared.ts";
 import { AgentTabs } from "./agents.tsx";
@@ -165,7 +166,6 @@ function Approvals({ all }: { readonly all: ListSlackAppApprovalsResponse }) {
     ...agentQuery(client, justApproved ?? ""),
     enabled: justApproved !== undefined,
   }).data?.agent.name;
-  const [detail, setDetail] = useState<SlackAppApproval | null>(null);
 
   const left = slackApprovalsLeft(all);
   if (left === 0 && justApproved === undefined)
@@ -204,7 +204,6 @@ function Approvals({ all }: { readonly all: ListSlackAppApprovalsResponse }) {
     held: held || blocked,
     primary: bar || blocked ? undefined : all.next?.agent.id,
     onApprove: (agentId: string) => start.mutate(agentId),
-    onDetail: setDetail,
   };
   const apps = (
     <Section
@@ -295,29 +294,6 @@ function Approvals({ all }: { readonly all: ListSlackAppApprovalsResponse }) {
           <Text variant="sub">{t("slackApprovals.adminOnlyHint")}</Text>
         </div>
       ) : null}
-      <Dialog
-        open={detail !== null}
-        // Opened by a row alone, so the only change asked for is to close.
-        onOpenChange={() => setDetail(null)}
-      >
-        <DialogContent aria-describedby={undefined} className="sm:max-w-160">
-          <DialogHeader>
-            <DialogTitle>
-              {t("slackApprovals.offTitle", {
-                agent: detail?.agent.name ?? "",
-              })}
-            </DialogTitle>
-          </DialogHeader>
-          <FeatureRows features={detail?.missing_features ?? []} />
-          <DialogFooter>
-            <DialogClose asChild>
-              <Button type="button" variant="outline">
-                {t("common.close")}
-              </Button>
-            </DialogClose>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </>
   );
 }
@@ -390,7 +366,6 @@ interface RowProps {
   /** The agent whose button is the screen's main one. */
   readonly primary: string | undefined;
   readonly onApprove: (agentId: string) => void;
-  readonly onDetail: (app: SlackAppApproval) => void;
 }
 
 /** More apps than one page: found by name, state or feature, a page at a time. */
@@ -567,9 +542,10 @@ function AppTable({
   held,
   primary,
   onApprove,
-  onDetail,
 }: RowProps & { readonly items: readonly SlackAppApproval[] }) {
   const { t, locale } = useI18n();
+  const opened = useOpened("off");
+  const detail = items.find((app) => app.slack_app_id === opened.id);
   const now = Date.now();
   const last = (app: SlackAppApproval) => {
     const started = app.state === "unfinished";
@@ -597,7 +573,7 @@ function AppTable({
             agent: app.agent.name,
             features,
           })}
-          onClick={() => onDetail(app)}
+          onClick={() => opened.show(app.slack_app_id)}
         >
           {short && others.length > 0
             ? t("slackApprovals.andMore", {
@@ -700,6 +676,30 @@ function AppTable({
           })}
         </TableBody>
       </Table>
+      {detail ? (
+        <Dialog {...dialogOf(opened, detail.slack_app_id)}>
+          <DialogContent
+            phone="page"
+            backLabel={t("common.close")}
+            aria-describedby={undefined}
+            className="sm:max-w-160"
+          >
+            <DialogHeader>
+              <DialogTitle>
+                {t("slackApprovals.offTitle", { agent: detail.agent.name })}
+              </DialogTitle>
+            </DialogHeader>
+            <FeatureRows features={detail.missing_features} />
+            <DialogFooter closeOnly>
+              <DialogClose asChild>
+                <Button type="button" variant="outline">
+                  {t("common.close")}
+                </Button>
+              </DialogClose>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      ) : null}
     </TableContainer>
   );
 }

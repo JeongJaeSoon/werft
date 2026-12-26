@@ -19,9 +19,11 @@ import {
   DetailPanelRoot,
   DetailPanelTrigger,
   PageFrame,
+  PHONE_QUERY,
   PhoneHeaderButton,
   Skeleton,
   Text,
+  useMediaQuery,
   usePageBreadcrumb,
 } from "@werft-ai/ui";
 import { PanelRight } from "lucide-react";
@@ -34,6 +36,7 @@ import { BudgetZeroBanner } from "../components/budget-zero.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { usePhoneHeaderSlot } from "../components/phone-header-slot.tsx";
 import { ToastProvider } from "../components/toast.tsx";
+import { useOpened } from "../components/window-steps.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { emergencyStopLine } from "./agent-detail/emergency-stop.tsx";
 import { DmPanel, type DmPanelTab } from "./dm-panel.tsx";
@@ -107,7 +110,8 @@ function AgentConversation({
   const { t, locale } = useI18n();
   const breadcrumb = usePageBreadcrumb();
   const phoneHeaderSlot = usePhoneHeaderSlot();
-  const [sheetOpen, setSheetOpen] = useState(false);
+  const panel = useOpened("panel");
+  const phone = useMediaQuery(PHONE_QUERY, false);
   // Kept here: the panel is mounted again between column and sheet.
   const [tab, setTab] = useState<DmPanelTab>("sessions");
   const stop = agent.emergency_stop;
@@ -115,7 +119,7 @@ function AgentConversation({
   const open = t("dm.panel.open");
   return (
     <PageFrame className={CHAT_FRAME}>
-      <DetailPanelRoot open={sheetOpen} onOpenChange={setSheetOpen}>
+      <DetailPanelRoot open={panel.open} onOpenChange={panel.setOpen}>
         <header
           data-slot="page-header"
           className="flex min-w-0 items-start justify-between gap-4"
@@ -202,7 +206,10 @@ function AgentConversation({
               topicId={topicId}
               tab={tab}
               onTabChange={setTab}
-              onPick={() => setSheetOpen(false)}
+              // On a phone the topic's own address has no panel in it.
+              onPick={() => {
+                if (!phone) panel.setOpen(false);
+              }}
             />
           </DetailPanel>
         </DetailLayout>
