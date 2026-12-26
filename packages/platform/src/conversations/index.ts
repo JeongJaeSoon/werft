@@ -5,8 +5,10 @@ export { dataBlock } from "../data-block.ts";
 export {
   type ConversationTaskDraft,
   type ConversationTurnSurfaceSubject,
+  callerOf,
   RETRYABLE_SESSION_CODES,
 } from "./conversation-tasks.ts";
+export { messageOrigin } from "./message-origin.ts";
 export {
   mergeSources,
   placeSource,

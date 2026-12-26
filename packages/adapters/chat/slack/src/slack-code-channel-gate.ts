@@ -111,7 +111,8 @@ export const codeChannelHeldBody = (
 
 /**
  * Tells the row's place, once a row, that its words stay on the web, and why.
- * A progress message is left as it is: its answers say it.
+ * A progress message is left as it is: its answers say it. What a person's own
+ * session posts is told to them alone.
  */
 export async function tellCodeChannelHeld(
   outbox: Pick<SurfaceOutboxWriter, "enqueue">,
@@ -119,7 +120,13 @@ export async function tellCodeChannelHeld(
   audience: CodeChannelAudience,
   linkUrl: string | undefined,
 ): Promise<void> {
-  if (row.kind === "progress" || row.kind === "reaction") return;
+  if (
+    row.kind === "progress" ||
+    row.kind === "reaction" ||
+    row.kind === "thread_post"
+  ) {
+    return;
+  }
   await outbox.enqueue({
     workspaceId: row.workspaceId,
     agentId: row.agentId,

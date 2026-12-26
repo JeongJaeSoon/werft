@@ -74,6 +74,7 @@ const homeWith = (
   services: Services = servicesOver(),
   /** What Slack says a channel is called; null for one it does not tell of. */
   channelName: string | null = null,
+  consoleOrigin: string | null = CONSOLE,
 ) =>
   slackHome({
     db,
@@ -85,7 +86,7 @@ const homeWith = (
       botName: async () => null,
     },
     githubOAuth: { client: async () => (github ? ({} as never) : null) },
-    consoleOrigin: CONSOLE,
+    consoleOrigin,
     logger,
     ...(followUps === undefined ? {} : { followUps }),
   });
@@ -1101,6 +1102,183 @@ describe("the Home tab and the channels its work stands in", () => {
     expect((await workOf(await stage.member(), home)).unread).toBe(false);
     const elsewhere = { ...at(asker), agentId: randomUUID() };
     expect((await home.work(confirmed(asker), elsewhere)).unread).toBe(false);
+  }, 60_000);
+
+  /** Makes it the asker's own session, attached to its thread for them alone. */
+  const attachedTo = async (
+    asker: Person,
+    { id, threadTs }: Awaited<ReturnType<typeof work>>,
+  ) => {
+    await client.exec("SET session_replication_role = replica");
+    for (const query of [
+      "DELETE FROM slack_outbox WHERE session_id = $1",
+      "DELETE FROM session_links WHERE session_id = $1",
+      "UPDATE sessions SET parent_conversation_id = NULL WHERE id = $1",
+      `INSERT INTO session_shares (session_id, owner_id, workspace_id, scope)
+       SELECT id, owner_id, workspace_id, 'private' FROM sessions WHERE id = $1`,
+    ]) {
+      await client.query(query, [id]);
+    }
+    await client.exec("SET session_replication_role = DEFAULT");
+    await db.insert(schema.threadPersonalSessions).values({
+      sessionId: id,
+      workspaceId: stage.workspaceId,
+      agentId: stage.agentId,
+      installationId: stage.installationId,
+      channelId: CHANNEL,
+      threadTs,
+      requesterUserId: asker.userId,
+      postMode: "review",
+    });
+  };
+
+  test("work a person asked for in a thread with their own account is on their tab alone, answered and stopped on the web", async () => {
+    await setBinding("public_channel");
+    const doing = await work(me, "With my account, running");
+    const asking = await work(me, "With my account, asking", permission);
+    for (const one of [doing, asking]) await attachedTo(me, one);
+    const mine = await workOf(me);
+    const from = { kind: "channel", channelId: CHANNEL };
+    expect(
+      mine.running.find(({ sessionId }) => sessionId === doing.id),
+    ).toMatchObject({
+      place: from,
+      stopLinkId: null,
+      webUrl: `${CONSOLE}/sessions/${doing.id}`,
+    });
+    expect(
+      mine.waiting.find(({ sessionId }) => sessionId === asking.id),
+    ).toMatchObject({
+      place: from,
+      onCard: false,
+      webUrl: `${CONSOLE}/sessions/${asking.id}`,
+    });
+    for (const one of [other, admin]) {
+      const { running, waiting } = await workOf(one);
+      const shown = [...running, ...waiting].map(({ sessionId }) => sessionId);
+      expect(shown).not.toContain(doing.id);
+      expect(shown).not.toContain(asking.id);
+    }
+
+    // Buttons made up for it do nothing, whoever presses them.
+    const { press, shown, inbox } = pressesOver(servicesOver());
+    const value = { s: asking.id, r: asking.requestId };
+    const window = {
+      container: { type: "view" },
+      view: {
+        id: "V0ANSWER",
+        type: "modal",
+        callback_id: "home.answer",
+        private_metadata: JSON.stringify({
+          ...value,
+          c: CHANNEL,
+          m: `${asking.startedAt.getTime() / 1000}.000200`,
+          t: asking.threadTs,
+          h: true,
+        }),
+      },
+    };
+    for (const one of [me, other, admin]) {
+      expect(await press(one, A.homeAnswer, value)).toBe(
+        "home:refused:no_card",
+      );
+      expect(shown.at(-1)).not.toContain("With my account");
+      expect(await press(one, A.permissionAllow, value, window)).toStartWith(
+        "home:refused:",
+      );
+      expect(
+        await press(one, A.homeStopWork, { s: doing.id, r: doing.linkId }),
+      ).toBe("home:refused:no_thread");
+    }
+    expect(await stopping(doing.id)).toBe(0);
+    const open = async (person: Person) =>
+      (await inbox.listAnswerable(consoleOf(person))).items.map(
+        ({ request }) => request.request_id,
+      );
+    expect(await open(me)).toContain(asking.requestId);
+    expect(await open(admin)).not.toContain(asking.requestId);
+  }, 60_000);
+
+  test("the title of work done with their own account opens its session on the web, or the post they asked with where there is no web address", async () => {
+    await setBinding("public_channel");
+    const attached = await work(me, "With my account, from a post");
+    const plain = await work(me, "Answered in the thread");
+    await attachedTo(me, attached);
+    const permalink = "https://acme.slack.com/archives/C0PRESS/p1700000000";
+    for (const { id, threadTs } of [attached, plain]) {
+      await db
+        .update(schema.turns)
+        .set({
+          slackMessage: {
+            team_id: "T0PRESS",
+            channel_id: CHANNEL,
+            ts: threadTs,
+            thread_ts: null,
+            permalink,
+          },
+        })
+        .where(eq(schema.turns.sessionId, id));
+    }
+    expect(await rowOf(me, attached.id)).toMatchObject({
+      permalink: null,
+      webUrl: `${CONSOLE}/sessions/${attached.id}`,
+    });
+    expect(await rowOf(me, plain.id)).toMatchObject({ permalink });
+    const noWeb = homeWith("record", false, servicesOver(), null, null);
+    expect(await rowOf(me, attached.id, noWeb)).toMatchObject({
+      permalink,
+      webUrl: null,
+    });
+  }, 60_000);
+
+  test("unlinking Slack on the tab stops what its person asked for with their own account, and nobody else's", async () => {
+    const [leaving, staying] = [await stage.member(), await stage.member()];
+    const ofThem = async (asker: Person) => {
+      const doing = await work(asker, "Runs with their account");
+      const asking = await work(asker, "Asks with their account", permission);
+      const [link] = await db
+        .select()
+        .from(schema.linkedAccounts)
+        .where(eq(schema.linkedAccounts.userId, asker.userId));
+      if (link === undefined) throw new Error("no link");
+      for (const one of [doing, asking]) {
+        await attachedTo(asker, one);
+        await db
+          .update(schema.turns)
+          .set({
+            requesterAuth: {
+              method: "slack_link",
+              installation_id: stage.installationId,
+              linked_account_id: link.id,
+              linked_account_revision: link.revision,
+              slack_user_kind: "member",
+            },
+          })
+          .where(eq(schema.turns.sessionId, one.id));
+      }
+      return { link: link.id, doing: doing.id, asking: asking.id };
+    };
+    const [theirs, others] = [await ofThem(leaving), await ofThem(staying)];
+    const waits = async (id: string) =>
+      (
+        await db
+          .select({ resolvedAt: schema.pendingRequests.resolvedAt })
+          .from(schema.pendingRequests)
+          .where(eq(schema.pendingRequests.sessionId, id))
+      ).some(({ resolvedAt }) => resolvedAt === null);
+    const stop = () => schema.interruptRevokedTurns(db, stage.workspaceId);
+    await stop();
+    expect(await stopping(theirs.doing)).toBe(0);
+    expect(await waits(theirs.asking)).toBe(true);
+
+    expect(
+      await homeWith().unlink(confirmed(leaving), at(leaving), theirs.link),
+    ).toBe("unlinked");
+    await stop();
+    expect(await stopping(theirs.doing)).toBe(1);
+    expect(await waits(theirs.asking)).toBe(false);
+    expect(await stopping(others.doing)).toBe(0);
+    expect(await waits(others.asking)).toBe(true);
   }, 60_000);
 
   test("nothing of a conversation an admin hid is on the tab", async () => {

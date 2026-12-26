@@ -18,6 +18,7 @@ export {
   createCodeChannelGate,
   createOutboxSlackNoticeSink,
   createRowDelivery,
+  createSlackAccountAskPass,
   createSlackAppApprovalService,
   createSlackAppCleanups,
   createSlackAppHomeHandler,

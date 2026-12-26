@@ -90,7 +90,7 @@ export function slackHome(
       calls: (text) => text.includes(`<@${at.slackUserId}>`),
     });
     const sessionIds = [...new Set(open.map(({ sessionId }) => sessionId))];
-    const [cards, threads] = await Promise.all([
+    const [cards, threads, attached] = await Promise.all([
       places.cardsOf(
         at.agentId,
         open.map(({ sessionId, request }) => ({
@@ -99,6 +99,7 @@ export function slackHome(
         })),
       ),
       places.threadsOf(at.agentId, sessionIds),
+      places.attachedChannelsOf(at.agentId, sessionIds),
     ]);
     const cardOf = new Map(cards.map((card) => [card.requestId, card]));
     return Promise.all(
@@ -119,7 +120,11 @@ export function slackHome(
             request.kind === "question"
               ? (request.questions[0]?.prompt ?? null)
               : sessionTitle,
-          place: placeOf(card?.channelId ?? threads.get(sessionId)?.channelId),
+          place: placeOf(
+            card?.channelId ??
+              threads.get(sessionId)?.channelId ??
+              attached.get(sessionId),
+          ),
           askedAt: new Date(request.created_at),
           onCard,
           webUrl: webUrl(sessionId),
@@ -152,8 +157,9 @@ export function slackHome(
   async function running(caller: Caller, at: HomeAt): Promise<HomeRunning[]> {
     const sessions = await started(caller, at);
     const ids = sessions.map(({ id }) => id);
-    const [threads, open] = await Promise.all([
+    const [threads, attached, open] = await Promise.all([
       places.threadsOf(at.agentId, ids),
+      places.attachedChannelsOf(at.agentId, ids),
       openTurnsSince(db, ids),
     ]);
     const stopLinkOf = async (id: string, link?: SurfaceProgressLink) =>
@@ -170,20 +176,24 @@ export function slackHome(
     return Promise.all(
       going.map(async (session) => {
         const link = threads.get(session.id);
+        const web = webUrl(session.id);
         return {
           sessionId: session.id,
           title: session.title,
-          place: placeOf(link?.channelId),
+          place: placeOf(link?.channelId ?? attached.get(session.id)),
           since:
             session.status === "queued"
               ? null
               : (open.get(session.id)?.since ?? new Date(session.created_at)),
-          // Moved to a code channel, it goes on there, not where it began.
+          // An attached session goes on, and is stopped, on the web alone; one
+          // moved to a code channel goes on there, not where it began.
           permalink:
-            link !== undefined && isChannelThread(link.threadId)
-              ? slackMessageUrl(link.channelId, link.threadId)
-              : session.slack_permalink,
-          webUrl: webUrl(session.id),
+            attached.has(session.id) && web !== null
+              ? null
+              : link !== undefined && isChannelThread(link.threadId)
+                ? slackMessageUrl(link.channelId, link.threadId)
+                : session.slack_permalink,
+          webUrl: web,
           stopLinkId: await stopLinkOf(session.id, link),
         };
       }),

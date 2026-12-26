@@ -16,6 +16,7 @@ import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { withAdminTeam } from "../testing/fixture-agent.ts";
 import { fixtureTeamSql } from "../testing/fixture-team.ts";
+import { reopenClosedByOlderImage } from "./attached-outbox-rows.ts";
 import { createPostgresSurfaceBindingStore } from "./surface-bindings.ts";
 
 const CHANNEL = "C0OLD";
@@ -176,6 +177,87 @@ beforeEach(async () => {
   });
   if (set.outcome !== "set") throw new Error(set.outcome);
   bindingId = set.binding.id;
+});
+
+describe("what waits for a channel an admin gives up", () => {
+  /** A post of a session attached to a thread of the channel, waiting. */
+  async function attachedPost() {
+    const sessionId = randomUUID();
+    await client.query("SET session_replication_role = replica");
+    try {
+      await client.query(
+        "INSERT INTO thread_personal_sessions (session_id, workspace_id, agent_id, installation_id, channel_id, thread_ts, requester_user_id, post_mode) VALUES ($1, $2, $3, $4, $5, '1700000000.000100', $6, 'allow')",
+        [sessionId, workspaceId, agentId, installationId, CHANNEL, admin],
+      );
+      await client.query(
+        `INSERT INTO slack_outbox (id, workspace_id, agent_id, slack_app_id,
+           installation_id, kind, channel_id, thread_ts, session_id, body, dedupe_key)
+         VALUES ($1, $2, $3, $4, $5, 'thread_post', $6, '1700000000.000100', $7, '{"text":"hi"}', $8)`,
+        [
+          randomUUID(),
+          workspaceId,
+          agentId,
+          slackAppId,
+          installationId,
+          CHANNEL,
+          sessionId,
+          `attached:${agentId}`,
+        ],
+      );
+    } finally {
+      await client.query("SET session_replication_role = DEFAULT");
+    }
+  }
+
+  test.each([
+    [
+      "taken off the list",
+      async () => {
+        await deleteChannel();
+        return remove;
+      },
+    ],
+    [
+      "refused",
+      async () => {
+        await db
+          .insert(schema.agentAdmins)
+          .values({ workspaceId, agentId, userId: admin });
+        await client.query(
+          "UPDATE surface_bindings SET status = 'pending_approval', surface_kind = 'private_channel', approved_at = NULL, revision = 1 WHERE id = $1",
+          [bindingId],
+        );
+        return () =>
+          store().reject({
+            principal: as(admin, "admin"),
+            workspaceId,
+            agentId,
+            bindingId,
+            revision: 1,
+          });
+      },
+    ],
+  ])("is closed for good when it is %s", async (_name, ready) => {
+    const giveUp = await ready();
+    await post("waits", "pending");
+    await attachedPost();
+    expect(["removed", "resolved"]).toContain((await giveUp()).outcome);
+    const closed = async () =>
+      (
+        await client.query(
+          "SELECT split_part(dedupe_key, ':', 1) AS key, status, error_code FROM slack_outbox WHERE agent_id = $1 ORDER BY key",
+          [agentId],
+        )
+      ).rows;
+    const ends = [
+      { key: "attached", status: "failed", error_code: "attachment_closed" },
+      { key: "waits", status: "failed", error_code: "not_addressed" },
+    ];
+    expect(await closed()).toEqual(ends);
+    // Not what an older image closed, which waits to be sent again.
+    expect(await reopenClosedByOlderImage(db)).toBe(0);
+    expect(await closed()).toEqual(ends);
+  });
 });
 
 describe("taking a deleted channel off the agent's list", () => {

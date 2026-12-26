@@ -1,4 +1,3 @@
-import { writesToAgent } from "@werft-ai/contracts";
 import {
   Badge,
   cn,
@@ -17,6 +16,7 @@ import type {
 import { Busy } from "./busy.tsx";
 import { ClassifierNote } from "./classifier-note.tsx";
 import { useExpired, useExpiryFocus } from "./expiry.ts";
+import { readWhole } from "./input-text.ts";
 import { InputView } from "./input-view.tsx";
 import { ToAgentNote } from "./to-agent-note.tsx";
 import { ToolSummary } from "./tool-summary.tsx";
@@ -65,8 +65,7 @@ export function ApprovalRow({
 }: ApprovalRowProps): JSX.Element {
   const titleId = useId();
   const inputId = useId();
-  // What an allow sends another agent lies open from the start.
-  const [inputOpen, setInputOpen] = useState(writesToAgent(request.tool));
+  const [inputOpen, setInputOpen] = useState(readWhole(request.tool));
   const [denying, setDenying] = useState(false);
   const expired = useExpired(request, now);
   const { noticeRef, within } = useExpiryFocus(expired);

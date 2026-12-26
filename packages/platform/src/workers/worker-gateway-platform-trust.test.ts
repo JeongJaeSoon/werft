@@ -7,7 +7,10 @@ import { trustedGitHubTools } from "../catalog/bindings.ts";
 import type { WorkerPendingStore } from "../sessions/ports/pending-requests.ts";
 import { testBinding, testCatalog } from "../testing/catalog-fakes.ts";
 import { acceptAllCheckpoints } from "../testing/checkpoints.ts";
-import type { WorkerUnitOfWork } from "./ports/worker-unit-of-work.ts";
+import type {
+  WorkerBinding,
+  WorkerUnitOfWork,
+} from "./ports/worker-unit-of-work.ts";
 import { createWorkerGateway } from "./worker-gateway.ts";
 
 const SESSION = "0b3f1c2d-3e4f-4a5b-8c6d-7e8f9a0b1c2d";
@@ -16,6 +19,7 @@ const catalog = testCatalog();
 const RELEASE_TOOLS = [
   "mcp__github__open_pull_request",
   "mcp__github__update_pull_request",
+  "mcp__github__comment_pull_request",
   "mcp__github__list_repositories",
   "mcp__github__attach_repository",
   "mcp__github__submit_review",
@@ -29,8 +33,12 @@ const oldServer = runtimeMcpServerSchema.omit({
   trusted: true,
 });
 
-function claimWith(capabilities?: { platform_tool_trust: true }) {
+function claimWith(
+  capabilities?: { platform_tool_trust: true; werft_mcp?: true },
+  extra: Partial<WorkerBinding> = {},
+) {
   const binding = testBinding({
+    ...extra,
     sessionId: SESSION,
     attemptId: "att_1",
     costUsd: 0,
@@ -87,6 +95,7 @@ describe("pull request and repository tools, across worker versions", () => {
     expect(trustedGitHubTools(RELEASE_TOOLS)).toEqual([
       "mcp__github__open_pull_request",
       "mcp__github__update_pull_request",
+      "mcp__github__comment_pull_request",
       "mcp__github__list_repositories",
       "mcp__github__attach_repository",
     ]);
@@ -113,6 +122,39 @@ describe("pull request and repository tools, across worker versions", () => {
     // What a requester's change runs through with no card.
     expect(server?.trusted).toContain("mcp__github__open_pull_request");
     expect(bootstrapClaimResponseSchema.safeParse(claim).success).toBe(true);
+  });
+
+  test("[보안] a session attached to a thread has every GitHub tool judged by the engine, and any other session has them as before", async () => {
+    const writes = [
+      "mcp__github__open_pull_request",
+      "mcp__github__update_pull_request",
+      "mcp__github__comment_pull_request",
+    ];
+    const announced = { platform_tool_trust: true, werft_mcp: true } as const;
+    const configOf = async (extra: Partial<WorkerBinding>) =>
+      (await claimWith(announced, extra)).runtime_config;
+    const githubOf = (config: Awaited<ReturnType<typeof configOf>>) =>
+      config.mcp_servers?.find(({ name }) => name === "github");
+    const attached = await configOf({ threadAttached: true });
+    const ordinary = await configOf({});
+    expect(githubOf(ordinary)?.trusted).toEqual(expect.arrayContaining(writes));
+    expect(githubOf(attached)).toBeDefined();
+    expect(githubOf(attached)).not.toHaveProperty("trusted");
+    expect(attached.tools).toEqual(expect.arrayContaining(writes));
+
+    // Only the marks differ, which no checkpoint fingerprint reads.
+    const unmarked = (config: typeof attached) => ({
+      ...githubOf(config),
+      platform: undefined,
+      trusted: undefined,
+      access: undefined,
+    });
+    expect(unmarked(attached)).toEqual(unmarked(ordinary));
+
+    // The built-in `werft` server's own tools stay trusted.
+    const werftOf = (config: typeof attached) =>
+      config.mcp_servers?.find(({ name }) => name === "werft")?.platform;
+    expect([werftOf(attached), werftOf(ordinary)]).toEqual([true, true]);
   });
 
   test("a worker without the capability gets a claim with neither key, and its old strict schema parses it", async () => {

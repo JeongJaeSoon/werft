@@ -33,6 +33,7 @@ import {
   givenUpContext,
   requesterRootOf,
   type SessionPlaceParticipation,
+  threadAttachedOf,
   turnInterruptPending,
 } from "../sessions/index.ts";
 import { lastWordOfEach, receiverName } from "./handoff-returns.ts";
@@ -119,6 +120,8 @@ export const createHandoffCallStore = (
       .where(eq(sessions.id, sessionId));
     return (session?.by ?? null) !== null;
   },
+
+  isThreadAttached: (sessionId) => threadAttachedOf(db, sessionId),
 
   async callingTurn({ sessionId, attemptId }) {
     const [row] = await db

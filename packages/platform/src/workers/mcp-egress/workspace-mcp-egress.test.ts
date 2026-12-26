@@ -470,6 +470,7 @@ describe("createWorkspaceMcpEgress", () => {
               connection_auth_kind: "bearer" as const,
             }
           : {}),
+        tool: "search",
         reason: reason as WorkspaceMcpRefusalRecord["result"]["reason"],
       });
       expect(decision?.kind === "refused" && decision.receiptId).toBe(

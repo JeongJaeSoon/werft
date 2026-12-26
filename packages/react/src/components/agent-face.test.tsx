@@ -27,7 +27,11 @@ function faceOf(agent: FacedAgent, listed?: readonly FacedAgent[]) {
     } as never);
   const { container } = render(
     <QueryClientProvider client={queries}>
-      <WerftProvider client={client} locale="ko">
+      <WerftProvider
+        client={client}
+        locale="ko"
+        renderLink={({ children }) => <span>{children}</span>}
+      >
         <AgentFace agent={agent} />
       </WerftProvider>
     </QueryClientProvider>,

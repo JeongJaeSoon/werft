@@ -491,6 +491,40 @@ describe("claudeContractRun", () => {
     });
   });
 
+  test("asks nobody about a post to the thread part of which they would not be shown, and asks about any other", async () => {
+    const script = scriptedDriver();
+    const run = claudeContractRun((hooks) => script.start(hooks));
+    const events = run.events()[Symbol.asyncIterator]();
+    const ask = (id: string, tool: string, input: Record<string, unknown>) =>
+      script.ask(id, new AbortController().signal, tool, input);
+    const masked = "Wi-Fi password: ask the desk\nTwo people join in April";
+    const refused = await ask("toolu_1", "mcp__werft__post_to_thread", {
+      text: masked,
+    });
+    expect(refused).toMatchObject({ behavior: "deny" });
+    expect(JSON.stringify(refused)).toContain("Write it again without");
+    expect(JSON.stringify(refused)).not.toContain("desk");
+    const unseen = `Two people${String.fromCodePoint(0xe0067)} join`;
+    expect(
+      await ask("toolu_4", "mcp__werft__post_to_thread", { text: unseen }),
+    ).toMatchObject({
+      behavior: "deny",
+      message: expect.stringContaining("characters people cannot see"),
+    });
+    const joined = String.fromCodePoint(0x1f469, 0x200d, 0x1f4bb);
+    for (const [id, tool, input] of [
+      ["toolu_2", "mcp__werft__post_to_thread", { text: `Done ${joined}` }],
+      ["toolu_3", "Bash", { command: masked }],
+      ["toolu_5", "Bash", { command: unseen }],
+    ] as const) {
+      script.push(toolUseFrame(id));
+      void ask(id, tool, input);
+      const [, , asked] = await collect(events, 3);
+      expect(requestOf(asked).tool.name).toBe(tool);
+    }
+    script.end();
+  });
+
   test("tells the host which ask stands in for a refusal of auto mode's, and says nothing of it on any other", async () => {
     const script = scriptedDriver();
     let onPermission: RuntimeHooks["onPermission"] | undefined;

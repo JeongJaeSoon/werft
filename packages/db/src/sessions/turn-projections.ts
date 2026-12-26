@@ -2,6 +2,7 @@ import {
   AFTER_TURN_FIELD,
   BUDGET_ACCOUNT_REFUSED_EVENT_CODE,
   BUDGET_OWNER_KIND_VALUES,
+  type McpRefusal,
   type RuntimeKind,
   SESSION_REFUSED_LIMIT_VALUES,
   type SessionRefusedLimit,
@@ -330,6 +331,25 @@ export const ownAccountsUnusedOfTurn = sql<NonNullable<
     FROM jsonb_array_elements(${turns.signInAgain}) AS si(told)
     WHERE ${privateSession(sessionAlias("sessions"))}
   ) u
+)`;
+
+/**
+ * What the person who asked for the turn was told of the MCP servers that did
+ * not take a call of it (`tellMcpRefusal`), each once. Null when nothing was.
+ */
+export const mcpRefusalsOfTurn = sql<McpRefusal[] | null>`(
+  SELECT jsonb_agg(m.told ORDER BY m.told->>'server' COLLATE "C", m.told->>'reason')
+  FROM (
+    SELECT DISTINCT mr.result->'told' AS told
+    FROM receipts mr
+    WHERE mr.owner_id = ${sessions.ownerId}
+      AND mr.created_at >= ${turns.createdAt}
+      AND mr.created_at <= coalesce(${turns.endedAt}, now()) + interval '1 minute'
+      AND mr.operation = 'call_mcp'
+      AND mr.target_ref->>'session_id' = ${turns.sessionId}::text
+      AND mr.target_ref->>'turn_id' = ${turns.sequence}::text
+      AND mr.result ? 'told'
+  ) m
 )`;
 
 /** What the lines under a turn's answer are read from. */

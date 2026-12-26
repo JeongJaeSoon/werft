@@ -1,6 +1,9 @@
 import { describe, expect, mock, test } from "bun:test";
 
-import { CONFIRMED_ANSWER_REQUEST_TOOL } from "@werft-ai/contracts";
+import {
+  CONFIRMED_ANSWER_REQUEST_TOOL,
+  THREAD_POST_REQUEST_TOOL,
+} from "@werft-ai/contracts";
 import { setupDom, setupUser } from "@werft-ai/ui/test-support/dom";
 import { MESSAGES, REQUEST } from "../../test-support/approval-fixtures.ts";
 
@@ -74,6 +77,31 @@ describe("ApprovalRow", () => {
       expect(asked.querySelector("details")?.open).toBe(true);
       expect(asked.querySelectorAll("pre")).toHaveLength(1);
       expect(other.querySelectorAll("pre")).toHaveLength(0);
+    },
+  );
+
+  test.each([undefined, "Needs you"])(
+    "스레드에 올릴 글은 처음부터 줄 바꿈째 펼쳐 보이고, 다른 에이전트에게 보낸다는 안내는 없다 (heading %s)",
+    (heading) => {
+      const { container } = render(
+        <ApprovalRow
+          request={{
+            ...REQUEST,
+            tool: THREAD_POST_REQUEST_TOOL,
+            input: { text: "First.\n\nLast." },
+          }}
+          messages={{ ...MESSAGES, toAgent: "Not asked again" }}
+          heading={heading}
+          onAllow={() => {}}
+          onDeny={() => {}}
+          now={NOW}
+        />,
+      );
+      expect(container.querySelector("details")?.open).toBe(true);
+      expect(container.querySelector("pre")?.textContent).toBe(
+        "text:\nFirst.\n\nLast.",
+      );
+      expect(container.querySelector('[data-slot="to-agent-note"]')).toBeNull();
     },
   );
 

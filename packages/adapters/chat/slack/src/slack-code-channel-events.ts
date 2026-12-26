@@ -3,6 +3,7 @@ import {
   SLACK_CHANNEL_THREAD_TS,
   SLACK_EMOJI_ASK_VALUES,
   type SlackBlockActionsPayload,
+  type SlackEphemeralBlockActionsPayload,
   slackEmojiMeaning,
 } from "@werft-ai/contracts";
 import type {
@@ -75,6 +76,22 @@ export async function pressInCodeChannel(
     ? {
         ...payload,
         message: { ...payload.message, thread_ts: SLACK_CHANNEL_THREAD_TS },
+      }
+    : payload;
+}
+
+/** The same for a press on what one person alone sees there. */
+export async function alonePressInCodeChannel(
+  deps: { codeChannels?: Pick<CodeChannelStore, "isOpen"> },
+  app: { appId: string },
+  payload: SlackEphemeralBlockActionsPayload,
+): Promise<SlackEphemeralBlockActionsPayload> {
+  const at = { appId: app.appId, teamId: payload.team.id };
+  return !payload.channel.id.startsWith("D") &&
+    (await deps.codeChannels?.isOpen(at, payload.channel.id)) === true
+    ? {
+        ...payload,
+        container: { ...payload.container, thread_ts: SLACK_CHANNEL_THREAD_TS },
       }
     : payload;
 }

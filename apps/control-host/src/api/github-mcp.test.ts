@@ -212,6 +212,10 @@ beforeEach(async () => {
       },
       waitEndTextOf: async (_asker, at) => at.toISOString(),
       logger: { warn() {} },
+      channels: {
+        sharing: { sharingOf: async () => null },
+        guests: { guestsIn: async () => "unknown" },
+      },
     },
   );
   const store = createPostgresGitHubMcpStore(db);
@@ -1360,7 +1364,9 @@ describe("the built-in werft MCP server on stored rows", () => {
         (name) =>
           name !== WERFT_PROPOSE_TASK_TOOL &&
           name !== "report_repository_commands" &&
-          // This session has no Slack thread to move from.
+          // This session answers in no channel's thread, and has none to move
+          // from.
+          name !== "needs_own_account" &&
           name !== WERFT_CODE_CHANNEL_TOOL,
       ),
     );

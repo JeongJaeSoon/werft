@@ -158,6 +158,15 @@ export type SessionInputParticipation<Part = unknown> = {
     tx: Database,
     input: { linkId: string; sessionId: string },
   ): Promise<void>;
+  /**
+   * A new session a person's answer opens (`AcceptSessionInput.accountAskId`):
+   * attaches it to that question's thread for them alone, after everything
+   * else the acceptance writes. Throws when it cannot, which commits nothing.
+   */
+  attachAsked(
+    tx: Database,
+    input: { askId: string; sessionId: string; userId: string | null },
+  ): Promise<void>;
 };
 
 /**
@@ -243,6 +252,9 @@ export const withoutSurface: SessionInputParticipation = {
   },
   async takeInput() {},
   async attachLink() {
+    throw new Error(NEEDS_SURFACE);
+  },
+  async attachAsked() {
     throw new Error(NEEDS_SURFACE);
   },
   async taskInput() {
