@@ -141,7 +141,7 @@ For releases up through `v0.6.13`, follow the corresponding version sections in 
 <a id="남은-codex-기록을-먼저-지우는-릴리스" />
 #### Release to delete leftover Codex records before
 
-From this release on, an agent's releases and activation events can never be deleted. Earlier releases made one exception, for the records of the Codex engine that is gone, and this release's migration removes it. **If such records are left, migrate changes nothing and fails with `Codex rows are left` and how many there are.** Check before you upgrade with the SQL below. On an installation that never used Codex, every number is 0.
+From this release on, an agent's releases and activation events can never be deleted. Earlier releases made one exception, for the records of the Codex engine that is gone, and this release's migration removes it. **If such records are left, migrate fails with `Codex rows are left` and how many there are.** The table and rows this release deletes are then still there, and earlier migrations may stay applied. Delete the records and upgrade again, and it goes on from where it stopped. Check before you upgrade with the SQL below. On an installation that never used Codex, every number is 0.
 
 ```sql
 WITH codex AS (
@@ -195,6 +195,9 @@ The agents counted in `active_agents` were on a Codex release, so they already d
 - "Reuse the disk left from before" is gone from Session rules. Also on an installation that had it off, a session that comes back after a rest keeps using its work volume when it matches the last checkpoint.
 
 You can roll back to `v0.6.20`. That release neither reads nor writes the dropped table or the deleted rows.
+
+- **If you deleted an agent on `v0.6.21`, roll back once 10 minutes have passed.** The servers of `v0.6.21` must be running for those 10 minutes. If you stop them first and then wait, the bot token that was kept is not deleted.
+- If you already rolled back and [changing the master key](/run-server/self-hosting/recover#3-마스터-키-바꾸기) stopped at a `secret_values` row whose `purpose` is `slack_card_token`, put every row back under the old key as that section says, upgrade to `v0.6.21` again, keep the servers running for 10 minutes, then roll back and change the key.
 
 <a id="에이전트가-다른-에이전트에게-일을-맡기는-릴리스" />
 #### Release where an agent hands work to another agent

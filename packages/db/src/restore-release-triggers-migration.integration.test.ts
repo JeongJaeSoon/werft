@@ -26,13 +26,11 @@ import {
 /**
  * The migration that takes back the exception for deleting Codex rows, and
  * the SQL the upgrade guide gives for the rows it stops on, run as written
- * there. PostgreSQL where the tests have one, else PGlite.
+ * there on a database of v0.6.20. PostgreSQL where the tests have one, else
+ * PGlite.
  */
 
-const TAG =
-  readJournal(MIGRATIONS_FOLDER).find((entry) =>
-    entry.tag.endsWith("_restore_release_triggers"),
-  )?.tag ?? "restore_release_triggers";
+const V0620 = "20261226050127_routine_edits_and_manual_runs";
 
 /** The guide's two statements: what counts the rows, and what deletes them. */
 function guideSql(path: string) {
@@ -125,7 +123,32 @@ async function agentWith(codex: { earlier: boolean; active: boolean }) {
     );
     events.push(id);
   }
-  return { agentId, earlier, active, events };
+  return { agentId, workspaceId, userId, earlier, active, events };
+}
+
+const applied = async () =>
+  Number(
+    (
+      await rowsOf('SELECT count(*) AS n FROM drizzle."__drizzle_migrations"')
+    )[0]?.n,
+  );
+
+/** Every row in the tables and columns `past` has, whatever was added since. */
+async function rowsAsIn(past: Awaited<ReturnType<typeof dumpRows>>) {
+  const now = await dumpRows(client);
+  return Object.fromEntries(
+    Object.entries(now).map(([table, rows]) => {
+      const columns = Object.keys(past[table]?.[0] ?? {});
+      return [
+        table,
+        rows.map((row) =>
+          past[table] === undefined
+            ? row
+            : Object.fromEntries(columns.map((name) => [name, row[name]])),
+        ),
+      ];
+    }),
+  );
 }
 
 beforeEach(async () => {
@@ -153,7 +176,7 @@ beforeEach(async () => {
     migrateTo = (migrationsFolder) => migrate(over, { migrationsFolder });
     close = () => lite.close();
   }
-  before = migrationsThrough(TAG, { exclusive: true });
+  before = migrationsThrough(V0620);
   await migrateTo(before);
 }, 120_000);
 
@@ -174,16 +197,33 @@ test("rows left stop the upgrade with their counts; the guide's SQL deletes them
     other_rows: 0,
   };
   expect(await counts()).toEqual(left);
+  // One of each that this release deletes.
+  await rowsOf(
+    `INSERT INTO workspace_egress_destinations
+       (id, workspace_id, host, port, network)
+     VALUES ($1, $2, 'api.example.invalid', 443, 'public')`,
+    [randomUUID(), claude.workspaceId],
+  );
+  await rowsOf(
+    `INSERT INTO credential_bindings
+       (id, workspace_id, credential_ref, target, target_id, bound_by)
+     VALUES ($1, $2, 'a-name', 'agent', $3, $4)`,
+    [randomUUID(), claude.workspaceId, claude.agentId, claude.userId],
+  );
 
   const rows = await dumpRows(client);
+  expect(rows.workspace_egress_destinations).toHaveLength(1);
+  expect(rows.credential_bindings).toHaveLength(1);
+  const appliedBefore = await applied();
   await expect(migrateTo(MIGRATIONS_FOLDER)).rejects.toThrow(
-    "Codex rows are left: 2 in agent_releases, 3 in agent_activation_events. Nothing was changed.",
+    "Codex rows are left: 2 in agent_releases, 3 in agent_activation_events. The table and rows this release deletes are still there; migrations before that may stay applied.",
   );
-  expect(await dumpRows(client)).toEqual(rows);
+  expect(await applied()).toBeGreaterThan(appliedBefore);
+  expect(await rowsAsIn(rows)).toEqual(rows);
 
   await runScript(guide.remove);
   expect(await counts()).toEqual(NONE);
-  const after = await dumpRows(client);
+  const after = await rowsAsIn(rows);
   const without = (table: string, ids: string[]) =>
     rows[table]?.filter(({ id }) => !ids.includes(String(id)));
   expect(after).toEqual({
@@ -202,6 +242,8 @@ test("rows left stop the upgrade with their counts; the guide's SQL deletes them
   expect(after.agent_releases).toHaveLength(4);
 
   await migrateTo(MIGRATIONS_FOLDER);
+  expect(await applied()).toBe(readJournal(MIGRATIONS_FOLDER).length);
+  expect(await rowsOf("SELECT id FROM credential_bindings")).toEqual([]);
   // Refused now even with the setting on, for a release and for an event.
   for (const [table, id] of [
     ["agent_releases", claude.earlier],
