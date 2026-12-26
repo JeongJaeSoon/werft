@@ -76,11 +76,11 @@ const sessionOf = (row: SQL) => sql`coalesce(${row}.session_id,
   CASE WHEN starts_with(${row}.dedupe_key, ${SESSION_ENDING_KEY_PREFIX})
     THEN ${sessionOfEnding(sql`split_part(${row}.dedupe_key, ':', 2)::uuid`)} END)`;
 
-// Outbox row `row` tells of the channel's work wherever it goes itself: to a
-// person, whose Slack id is then its `channel_id`, or to another channel the
-// same session works in.
+// Outbox row `row`, one of the channel's agent, tells of the channel's work
+// wherever it goes itself: to a person, whose Slack id is then its
+// `channel_id`, or to another channel the same session works in.
 const isOfWorkIn = (row: SQL, at: StoppedPlace) => sql`(
-  (${row}.kind = 'finish_dm' AND ${row}.agent_id = ${at.agentId}
+  (${row}.kind = 'finish_dm'
     AND ${row}.body #>> '{finished,channel_id}' = ${at.channelId}
     AND ${at.installed(sql`${row}.installation_id`)})
   OR ${sessionWorksIn(sessionOf(row), at)})`;
