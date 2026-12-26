@@ -58,7 +58,11 @@ export { CLOSE, openDrainReceipt, TERMINATE } from "./drain.ts";
 export type { CancelledAddressRequest } from "./egress-allow-requests.ts";
 export { placedFor } from "./egress-bundle-match.ts";
 export { keepEgressDenial } from "./egress-denials.ts";
-export { createPostgresEgressForwardRead } from "./egress-forward.ts";
+export {
+  createPostgresEgressForwardRead,
+  gateOpens,
+  publicWebReadFor,
+} from "./egress-forward.ts";
 export { egressTurnStopped, lastHandedTurn } from "./egress-turn.ts";
 export {
   cancelWaitingRequests,

@@ -164,6 +164,7 @@ import {
   egressDestinationListSchema,
   egressDestinationParamsSchema,
   egressDestinationSchema,
+  egressRequestFileQuerySchema,
   emergencyStopSlackBindingRequestSchema,
   emergencyStopSlackBindingResponseSchema,
   endingNoticeParamsSchema,
@@ -718,6 +719,7 @@ const requestComponents = {
   RearmSessionWaitRequest: rearmSessionWaitRequestSchema,
   ListTaskProposalsQuery: listTaskProposalsQuerySchema,
   ListEgressAccessesQuery: listEgressAccessesQuerySchema,
+  EgressRequestFileQuery: egressRequestFileQuerySchema,
   ListEgressRequestsQuery: listEgressRequestsQuerySchema,
   ListLaunchRecordsQuery: listLaunchRecordsQuerySchema,
   ListLaunchRecordsResponse: listLaunchRecordsResponseSchema,
@@ -1798,8 +1800,6 @@ const EXAMPLE_EGRESS_ACCESS_LINE = {
   host: "registry.npmjs.org",
   port: 443,
   network: "public",
-  first_allowed_at: "2026-12-08T09:12:44.000Z",
-  last_at: "2026-12-11T02:40:05.000Z",
   connections: 412,
   bytes_sent: 183_204,
   bytes_received: 25_839_117,
@@ -1807,15 +1807,21 @@ const EXAMPLE_EGRESS_ACCESS_LINE = {
 const EXAMPLE_EGRESS_ACCESS_SUMMARY = {
   ...EXAMPLE_EGRESS_ACCESS_LINE,
   agent_id: EXAMPLE_AGENT_ID,
+  first_on: "2026-12-08",
+  last_on: "2026-12-11",
   turns: 3,
 };
+const EGRESS_REQUEST_FILE =
+  "It is UTF-8 CSV with a byte order mark and its headings in `language`. Times are UTC. A path is cut at its `?`. The requests of sessions the caller may not view are not in it, not even as a total. A text that begins as a spreadsheet's formula does (`=`, `+`, `-` or `@`, wide ones too and after any spaces, a tab or a line break) has `'` put before it. It is written as it is read, and what the caller may see is asked again all along: a file that breaks off, the caller having signed out or a read having failed, ends in an error and not as a whole one.";
 const EXAMPLE_EGRESS_REQUEST = {
   id: "0b8a2f4e-6c1d-4f9a-9d3b-5e7a1c2b4d6f",
   agent_id: EXAMPLE_AGENT_ID,
+  agent_name: "Release helper",
   session_id: "6f1d9c3a-2b7e-4a85-8c40-1e9d5f7a3b21",
   turn_id: "3",
   requester_kind: "user",
   requester_id: "9a4c7e21-5b3d-4f68-a1c9-2d8e6f0b7a53",
+  requester_name: "Kim Minji",
   connection_id: "c2e5a8b1-7d4f-4c36-9a20-8f1b3d6e9c47",
   connection_name: "Metrics",
   identity: null,
@@ -2457,14 +2463,14 @@ const SETTINGS_CONNECTION_EXAMPLE = {
   endpoint: "https://api.anthropic.com",
   billing: "per_token",
   auth_kind: "api_key",
-  models: ["claude-sonnet-5", "claude-haiku-5-5"],
+  models: ["claude-sonnet-5-6", "claude-haiku-5-5"],
   model_families: null,
   credential: { source: "stored", last4: "x9Qa" },
   created_at: "2026-11-04T03:00:00.000Z",
   disabled_at: null,
   model_billing: [
     {
-      model: "claude-sonnet-5",
+      model: "claude-sonnet-5-6",
       billing: "per_token",
       basis: "table",
       changed_by: null,
@@ -2532,10 +2538,10 @@ const EXAMPLE_SESSION_SUMMARY = {
     kind: "claude_agent_sdk",
     version: "0.2.1",
     connection_id: "anthropic-main",
-    model: "claude-sonnet-5",
+    model: "claude-sonnet-5-6",
     permission_mode: "auto",
   },
-  model: "claude-sonnet-5",
+  model: "claude-sonnet-5-6",
   repository_id: "sample-app",
   repository: {
     id: "sample-app",
@@ -6660,7 +6666,7 @@ export const API_ROUTE_DECLARATIONS = [
             turn_id: "4",
             attempt_id: "att_01",
             committed_at: "2026-10-11T08:20:00Z",
-            model: "claude-sonnet-5-5",
+            model: "claude-sonnet-5-6",
             current: true,
             retired: false,
             collected: false,
@@ -7448,7 +7454,14 @@ export const API_ROUTE_DECLARATIONS = [
       schema: "ListSessionEgressAccessesResponse",
       description: "A page of the addresses the session reached.",
       example: {
-        items: [{ ...EXAMPLE_EGRESS_ACCESS_LINE, turn_id: "2" }],
+        items: [
+          {
+            ...EXAMPLE_EGRESS_ACCESS_LINE,
+            first_allowed_at: "2026-12-08T09:12:44.000Z",
+            turn_id: "2",
+            last_at: "2026-12-11T02:40:05.000Z",
+          },
+        ],
         next_cursor: null,
       },
     },
@@ -8841,9 +8854,8 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Workspace settings",
     summary: "Register an API connection",
     description:
-      "Workspace administrators can register exact HTTPS hosts and a port for each host. The port defaults to 443. Register each field as a Bearer credential or a named request header. Any specified stand-in length must leave at least 14 characters after its prefix. Every agent uses the connection once it has a key, and its hosts are open to requests that carry that key. This writes a create_api_connection receipt.",
+      "Workspace administrators can register exact HTTPS hosts and a port for each host. The port defaults to 443. Register each field as a Bearer credential or a named request header. Any specified stand-in length must leave at least 14 characters after its prefix. Every agent uses the connection once it has a key, and its hosts are open to requests that carry that key. With a `value` for every field the key is saved along with it, or nothing is. A host Werft attaches its own credentials to (a model connection not allowed apart, a repository's Git host, a GitHub Enterprise Server's API, the object store, an MCP server or a package registry) is refused with `credential_route_host`. This writes a create_api_connection receipt, and a set_api_connection_key one with a key.",
     auth: "session",
-    screenPending: true,
     body: "CreateApiConnectionRequest",
     requestExample: {
       name: "Metrics API",
@@ -8891,7 +8903,6 @@ export const API_ROUTE_DECLARATIONS = [
     description:
       "Workspace administrators can delete a workspace connection with its key. No agent's session gets it from its next request, and its hosts close unless they are allowed apart. This writes a delete_api_connection receipt.",
     auth: "session",
-    screenPending: true,
     success: {
       status: 200,
       schema: "DeleteApiConnectionResponse",
@@ -8908,7 +8919,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Workspace settings",
     summary: "List API connections",
     description:
-      "Workspace administrators can list the workspace's connections: their hosts, their fields, who last changed them and when a key last went out. No key or part of a key is returned.",
+      "Workspace administrators can list the workspace's connections: their hosts, their fields, whether a key is saved (`has_key`), who last changed them, the UTC date a key last went out, the agents it went out for in the last 7 days (`used_by`) and the agents that use their own connection in its place (`replaced_by`). `closes_on_delete` says which addresses a delete would close: on a host, for every agent, and `stays_open_to` names those it stays open to when it closes for the others only; on an agent of `replaced_by`, where its own key goes only because this connection opens the address. An address marked `unused` takes no key of a connection, since Werft attaches its own credentials there. No key or part of a key is returned.",
     auth: "session",
     success: {
       status: 200,
@@ -8919,7 +8930,13 @@ export const API_ROUTE_DECLARATIONS = [
           {
             id: "019a0000-0000-7000-8000-0000000000c1",
             name: "METRICS_TOKEN",
-            hosts: [{ host: "metrics.example.com", port: 443 }],
+            hosts: [
+              {
+                host: "metrics.example.com",
+                port: 443,
+                closes_on_delete: true,
+              },
+            ],
             fields: [
               {
                 field_no: 1,
@@ -8930,9 +8947,13 @@ export const API_ROUTE_DECLARATIONS = [
               },
             ],
             opens_hosts: true,
+            has_key: true,
             updated_at: "2026-01-01T00:00:00.000Z",
             updated_by: "019a0000-0000-7000-8000-0000000000a1",
-            last_used_at: null,
+            updated_by_name: "Kim Minji",
+            last_used_on: "2026-12-20",
+            used_by: [{ agent_id: EXAMPLE_AGENT_ID, name: "Release helper" }],
+            replaced_by: [],
           },
         ],
       },
@@ -8947,9 +8968,8 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "List an agent's API connections",
     description:
-      "Agent administrators can list the agent's own connections and the workspace's. A workspace connection that shares a variable name with one of the agent's is marked overridden: the agent's sessions do not use it. No key or part of a key is returned.",
+      "Agent administrators can list the agent's own connections and the workspace's. A workspace connection that shares a variable name with one of the agent's is marked overridden: the agent's sessions do not use it. Each address says in `open` whether the agent's requests can carry the connection's key to it as the settings stand, never without a saved key (`has_key`), and in `closes_on_delete` whether deleting the connection would close it to the agent. `last_used_on` is the UTC date the key last went out for this agent. An address marked `unused` takes no key of a connection, since Werft attaches its own credentials there. No key or part of a key is returned.",
     auth: "session",
-    screenPending: true,
     success: {
       status: 200,
       schema: "ListAgentApiConnectionsResponse",
@@ -8959,7 +8979,14 @@ export const API_ROUTE_DECLARATIONS = [
           {
             id: "019a0000-0000-7000-8000-0000000000c2",
             name: "METRICS_TOKEN",
-            hosts: [{ host: "metrics.example.com", port: 443 }],
+            hosts: [
+              {
+                host: "metrics.example.com",
+                port: 443,
+                closes_on_delete: false,
+                open: false,
+              },
+            ],
             fields: [
               {
                 field_no: 1,
@@ -8970,8 +8997,11 @@ export const API_ROUTE_DECLARATIONS = [
               },
             ],
             opens_hosts: false,
+            has_key: true,
             updated_at: "2026-01-01T00:00:00.000Z",
             updated_by: "019a0000-0000-7000-8000-0000000000a1",
+            updated_by_name: "Kim Minji",
+            last_used_on: null,
             level: "agent",
             overridden: false,
           },
@@ -8988,9 +9018,8 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Register an API connection for an agent",
     description:
-      "Agent administrators can register a connection only this agent uses. It replaces a workspace connection of the same variable name, with its own key, hosts and placement. When an agent administrator registers it, it opens no address: the key goes only where the address is already allowed. This writes a create_api_connection receipt.",
+      "Agent administrators can register a connection only this agent uses. It replaces a workspace connection of the same variable name, with its own key, hosts and placement. When an agent administrator registers it, it opens no address: the key goes only where the address is already allowed. With a `value` for every field the key is saved along with it, or nothing is. A host Werft attaches its own credentials to (a model connection not allowed apart, a repository's Git host, a GitHub Enterprise Server's API, the object store, an MCP server or a package registry) is refused with `credential_route_host`. This writes a create_api_connection receipt, and a set_api_connection_key one with a key.",
     auth: "session",
-    screenPending: true,
     body: "CreateApiConnectionRequest",
     requestExample: {
       name: "METRICS_TOKEN",
@@ -9016,7 +9045,6 @@ export const API_ROUTE_DECLARATIONS = [
     description:
       "Agent administrators can set the key of the agent's own connection. The connection's hosts stay as they were registered. This writes a set_api_connection_key receipt.",
     auth: "session",
-    screenPending: true,
     body: "PutApiConnectionKeyRequest",
     requestExample: {
       fields: [{ field_no: 1, value: "example-value-0000" }],
@@ -9039,7 +9067,6 @@ export const API_ROUTE_DECLARATIONS = [
     description:
       "Agent administrators can delete the agent's own connection with its key. A workspace connection of the same variable name applies again from the next request. This writes a delete_api_connection receipt.",
     auth: "session",
-    screenPending: true,
     success: {
       status: 200,
       schema: "DeleteApiConnectionResponse",
@@ -9089,7 +9116,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "listWorkspaceEgressAccesses",
     tag: "Workspace settings",
     summary: "Network access: the addresses the workspace's sessions reached",
-    description: `The addresses the workspace's sessions' engines were allowed to reach, one line per agent, route, route reference, host, port and network: \`agent_id\` (null for sessions without an agent), \`first_allowed_at\`, \`last_at\`, \`turns\` (the turns that reached it; a way out outside a turn counts none) and the \`connections\` and byte totals. The latest reached first. ${EGRESS_ACCESS_ROUTES_NOTE} Owners and admins (\`egress_access.read\` on the workspace); anyone else is 403. API keys are refused. Reading changes nothing.`,
+    description: `The addresses the workspace's sessions' engines were allowed to reach, one line per agent, route, route reference, host, port and network: \`agent_id\` (null for sessions without an agent), \`first_on\` and \`last_on\` (the UTC dates it was first and last reached), \`turns\` (the turns that reached it; a way out outside a turn counts none) and the \`connections\` and byte totals. The latest date first, then by host and port. ${EGRESS_ACCESS_ROUTES_NOTE} Owners and admins (\`egress_access.read\` on the workspace); anyone else is 403. API keys are refused. Reading changes nothing.`,
     auth: "session",
     query: "ListEgressAccessesQuery",
     success: {
@@ -9123,7 +9150,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "listWorkspaceEgressRequests",
     tag: "Workspace settings",
     summary: "Network access: the requests sent to API connections' addresses",
-    description: `One line per request the egress proxy sent to an API connection's address, the latest first: who asked for the turn, whose key went out (\`key_level\`), the method, host and path (every query value masked), and, once the proxy tells it, the status, byte counts and \`end_reason\`. A session's own requests to GitHub's API are listed too, with no connection and, where the GitHub App's token went out, \`identity\` \`github_app\`. No line holds a key, a header or a body. A line is listed only to someone who may view its session; the requests of the other sessions are told on the first page as \`unseen\`, one total per connection and address (\`requests\`, \`failed\`, and \`last_used_on\`, a UTC date). Filter by \`connection_id\`, \`key_level\` or \`requester_id\`; with \`requester_id\` there is no \`unseen\`. Owners and admins (\`egress_access.read\` on the workspace); anyone else is 403. API keys are refused. Reading changes nothing.`,
+    description: `One line per request the egress proxy sent to an API connection's address, the latest first: who asked for the turn, whose key went out (\`key_level\`), the method, host and path (every query value masked), and, once the proxy tells it, the status, byte counts and \`end_reason\`. A session's own requests to GitHub's API are listed too, with no connection and, where the GitHub App's token went out, \`identity\` \`github_app\`. No line holds a key, a header or a body. A line is listed only to someone who may view its session; the requests of the other sessions are told on the first page as \`unseen\`, one total per connection and address (\`requests\`, \`failed\`, and \`last_used_on\`, a UTC date). Filter by \`connection_id\`, \`key_level\` or \`requester_id\`; with \`requester_id\` there is no \`unseen\`. The first page also names in \`requesters\` the people behind the lines the caller may view. Owners and admins (\`egress_access.read\` on the workspace); anyone else is 403. API keys are refused. Reading changes nothing.`,
     auth: "session",
     query: "ListEgressRequestsQuery",
     success: {
@@ -9150,6 +9177,31 @@ export const API_ROUTE_DECLARATIONS = [
       description: "A page of the agent's requests.",
       example: { items: [EXAMPLE_EGRESS_REQUEST], next_cursor: null },
     },
+    errors: [400, 401, 403, 404, 503],
+  },
+  {
+    method: "get",
+    path: "/v1/workspace/egress-requests/file",
+    operationId: "downloadWorkspaceEgressRequests",
+    tag: "Workspace settings",
+    summary: "Network access: download the requests to API connections as CSV",
+    description: `Every line \`GET /v1/workspace/egress-requests\` lists for the same filters, the latest first. ${EGRESS_REQUEST_FILE} Owners and admins (\`egress_access.read\` on the workspace); anyone else is 403. API keys are refused. It changes nothing.`,
+    auth: "session",
+    query: "EgressRequestFileQuery",
+    success: { status: 200, download: "text/csv", description: "The file." },
+    errors: [400, 401, 403, 503],
+  },
+  {
+    method: "get",
+    path: "/v1/agents/{id}/egress-requests/file",
+    operationId: "downloadAgentEgressRequests",
+    tag: "Agents",
+    summary:
+      "Network access: download the agent's requests to API connections as CSV",
+    description: `Every line \`GET /v1/agents/{id}/egress-requests\` lists for the same filters, the latest first. ${EGRESS_REQUEST_FILE} Owners, admins and the agent's admins (\`egress_access.read\` on the agent); anyone else is 403. API keys are refused. An id that is no agent of this workspace, or a deleted one, is 404. It changes nothing.`,
+    auth: "session",
+    query: "EgressRequestFileQuery",
+    success: { status: 200, download: "text/csv", description: "The file." },
     errors: [400, 401, 403, 404, 503],
   },
   {
@@ -14199,7 +14251,7 @@ export const API_ROUTE_DECLARATIONS = [
             id: "anthropic-main",
             kind: "anthropic",
             billing: "metered",
-            models: ["claude-sonnet-5", "claude-haiku-5-5"],
+            models: ["claude-sonnet-5-6", "claude-haiku-5-5"],
             model_successors: {},
           },
         ],
@@ -14698,7 +14750,7 @@ export const API_ROUTE_DECLARATIONS = [
       example: {
         items: [
           {
-            model: "claude-sonnet-5-5",
+            model: "claude-sonnet-5-6",
             input: 2,
             output: 10,
             cache_read: 0.1,
@@ -14706,7 +14758,7 @@ export const API_ROUTE_DECLARATIONS = [
             cache_write_long: 4,
             operator_connection: null,
             long_context: [],
-            speeds: { fast: 6 },
+            speeds: {},
             us_multiplier: 1.1,
             max_prompt_tokens: null,
           },
@@ -14767,7 +14819,7 @@ export const API_ROUTE_DECLARATIONS = [
     auth: "session",
     body: "SetConnectionModelsRequest",
     requestExample: {
-      models: ["claude-sonnet-5", "claude-haiku-5-5"],
+      models: ["claude-sonnet-5-6", "claude-haiku-5-5"],
     },
     success: {
       status: 200,
@@ -14788,7 +14840,7 @@ export const API_ROUTE_DECLARATIONS = [
     description: `${SETTINGS_MANAGERS} Sets one of the connection's \`models\` to \`per_token\` or \`none\`, beside its definition as the models are: the list answers it in \`model_billing\` with \`basis: admin\`, who and when. A value the definition already says (its \`billing\`, else \`per_token\`) drops the model's own setting, and the price data decide again. \`none\` is 400 \`invalid_entry\` on a connection that is not on the internal network; \`per_token\` is 400 \`invalid_entry\` for a model the price tables and the LiteLLM snapshot do not price, whose calls could not be charged, unless \`rates\` come with it; a model the connection does not list is 400 \`invalid_entry\`. \`rates\` are the operator's own, in USD per million tokens as decimal strings from \`0\` to \`10000\` with at most 6 decimal places (another value is 400 naming the range): \`input\` and \`output\`, and the cache parts, each left out charged from \`input\`. They come only for a model the price tables do not price (else 400 \`invalid_entry\`), and the list answers them in the model's \`rates\`. With \`none\` nobody is billed: calls take what they would cost at these rates from the agent's monthly budget, and without rates they take nothing (\`priced: false\` in the list); a write without \`rates\` drops the model's rates. A call that asked for the model is priced by them from its next open, recorded \`priced_by: admin\` with \`price_version\` \`admin@<when they were set>\`, even when the answer names a model nothing prices; an answer naming a model the price tables price is charged the dearer of the two. Making a model the price data price cost nothing answers \`warning: paid_model_zeroed\` with \`zeroed_models\`. A call reads the setting from its next open; a session keeps what it shows as unbilled, and its pause after many tokens, from when it was accepted. A disabled connection is 409 \`disabled\`, a stored one of a kind this release no longer runs 409 \`kind_unsupported\`. Writes a \`set_connection_model_billing\` receipt with the model, \`billing\` and the \`previous\` charge, also when the setting is dropped.`,
     auth: "session",
     body: "SetConnectionModelBillingRequest",
-    requestExample: { model: "claude-sonnet-5", billing: "none" },
+    requestExample: { model: "claude-sonnet-5-6", billing: "none" },
     success: {
       status: 200,
       schema: "SettingsChangeResponse",
@@ -14797,7 +14849,7 @@ export const API_ROUTE_DECLARATIONS = [
       example: {
         ...SETTINGS_CHANGE_EXAMPLE("lite-internal"),
         warning: "paid_model_zeroed",
-        zeroed_models: ["claude-sonnet-5"],
+        zeroed_models: ["claude-sonnet-5-6"],
       },
     },
     errors: [400, 401, 403, 404, 409, 503],
@@ -14819,8 +14871,8 @@ export const API_ROUTE_DECLARATIONS = [
       example: {
         models: [
           {
-            id: "claude-sonnet-5",
-            display_name: "Claude Sonnet 5",
+            id: "claude-sonnet-5-6",
+            display_name: "Claude Sonnet 5.6",
             selected: true,
           },
           {
@@ -14829,7 +14881,7 @@ export const API_ROUTE_DECLARATIONS = [
             selected: false,
           },
         ],
-        missing: ["claude-sonnet-5-6"],
+        missing: ["claude-sonnet-5-5"],
         skipped: 0,
         truncated: false,
       },
@@ -15296,8 +15348,8 @@ export const API_ROUTE_DECLARATIONS = [
       example: {
         rows: [
           {
-            key: "claude-opus-5-5",
-            label: "claude-opus-5-5",
+            key: "claude-opus-5-6",
+            label: "claude-opus-5-6",
             session_count: 9,
             input_tokens: 182000,
             output_tokens: 64000,

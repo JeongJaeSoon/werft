@@ -57,6 +57,7 @@ import { personalMcpKo } from "./personal-mcp.ts";
 import { preferencesKo } from "./preferences.ts";
 import { rosterKo } from "./roster.ts";
 import { runtimePackagesKo } from "./runtime-packages.ts";
+import { secretsKo } from "./secrets.ts";
 import { sessionCleanupsKo } from "./session-cleanups.ts";
 import { sessionListKo } from "./session-list.ts";
 import { sessionTaskKo } from "./session-task.ts";
@@ -504,6 +505,7 @@ export const ko = {
   ...agentUsageKo,
   ...modelsKo,
   ...settingsKo,
+  ...secretsKo,
   ...sessionsKo,
   ...sessionListKo,
   ...flowKo,

@@ -4,7 +4,11 @@ import type {
   EgressForwardFinding,
   EgressForwardRead,
 } from "@werft-ai/platform";
-import { apiConnectionHeaderOf, egressHostsOpening } from "@werft-ai/platform";
+import {
+  apiConnectionHeaderOf,
+  egressHostsOpening,
+  openedByOwnRow,
+} from "@werft-ai/platform";
 import { READ_ONLY_METHODS } from "@werft-ai/system/entry-rules";
 import {
   and,
@@ -28,7 +32,11 @@ import {
 import { agentIdOfRelease } from "../agents/index.ts";
 import { DB_NOW } from "../db-clock.ts";
 import { agentApiConnectionFields } from "../extensions/index.ts";
-import { attemptReadsOnly, sessionGitHubApi } from "../github/index.ts";
+import {
+  agentGitHubApi,
+  attemptReadsOnly,
+  sessionGitHubApi,
+} from "../github/index.ts";
 import type { Database } from "../queries.ts";
 import {
   agents,
@@ -53,6 +61,18 @@ const narrowed = (entry: {
 const publicWebReadOf = (workspaceId: Column, agentId: SQL) =>
   sql<boolean>`(EXISTS (SELECT 1 FROM ${workspaces} WHERE ${workspaces.id} = ${workspaceId} AND ${workspaces.settings} -> 'public_web_read' = 'true'::jsonb) OR EXISTS (SELECT 1 FROM ${agents} WHERE ${agents.id} = ${agentId} AND ${agents.publicWebRead}))`;
 
+/** `publicWebReadOf` where no session asks; the workspace's alone for no agent. */
+export async function publicWebReadFor(
+  db: Database,
+  { workspaceId, agentId }: { workspaceId: string; agentId: string | null },
+): Promise<boolean> {
+  const [found] = await db
+    .select({ on: publicWebReadOf(workspaces.id, sql`${agentId}::uuid`) })
+    .from(workspaces)
+    .where(eq(workspaces.id, workspaceId));
+  return found?.on === true;
+}
+
 /**
  * The address judged for a proxy that holds an entry's methods and paths:
  * a block of the whole address shuts it; with an allow it is listed, and when
@@ -70,12 +90,15 @@ async function findForEntryRules(
   db: Database,
   where: {
     workspaceId: string;
-    sessionId: string;
+    /** Null where no session asks: a session the agent starts now is judged. */
+    sessionId: string | null;
     agentId: string | null;
     host: string;
     port: number;
     apiConnections: boolean;
     publicWebRead: boolean;
+    /** A connection taken for deleted. */
+    without?: string | undefined;
   },
 ): Promise<EgressForwardFinding> {
   const found = await db
@@ -119,9 +142,12 @@ async function findForEntryRules(
     methods: entry.methods,
     pathPatterns: entry.pathPatterns,
   });
-  const github = where.apiConnections
-    ? await sessionGitHubApi(db, where.sessionId, where)
-    : null;
+  const github =
+    !where.apiConnections || where.agentId === null
+      ? null
+      : where.sessionId === null
+        ? await agentGitHubApi(db, where.agentId, where)
+        : await sessionGitHubApi(db, where.sessionId, where);
   // No allow opens the host its repositories' git credentials go to, so the
   // API stands there by itself; what an entry blocks stays shut.
   if (github !== null && github.enterpriseRoot !== null) {
@@ -150,6 +176,7 @@ async function findForEntryRules(
             workspaceId: where.workspaceId,
             agentId: where.agentId,
             address: where,
+            without: where.without,
           })
         ).filter((field) => apiConnectionHeaderOf(field) !== null)
       : [];
@@ -213,6 +240,32 @@ async function findForEntryRules(
     ...(entries.some(narrowed) ? { rules } : {}),
     ...(exact === undefined ? {} : { exact }),
   };
+}
+
+/**
+ * Whether the gate opens the address, `findForEntryRules` and the credential
+ * routes judged together as `createEgressForwardService` does.
+ */
+export async function gateOpens(
+  db: Database,
+  /** As the credential routes answer for the workspace. */
+  {
+    routed,
+    modelEndpoint,
+  }: Record<
+    "routed" | "modelEndpoint",
+    (host: string, port: number) => boolean
+  >,
+  where: Parameters<typeof findForEntryRules>[1],
+): Promise<boolean> {
+  const { host, port } = where;
+  const found = await findForEntryRules(db, where);
+  return (
+    found.outcome === "listed" &&
+    (found.enterpriseApi === true ||
+      !routed(host, port) ||
+      (openedByOwnRow(found) !== undefined && modelEndpoint(host, port)))
+  );
 }
 
 /**

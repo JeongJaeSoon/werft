@@ -35,6 +35,12 @@ import {
   RulesLine,
 } from "../network-access-rules.tsx";
 import {
+  covers,
+  sameAddress,
+  secretName,
+  useAgentSecrets,
+} from "../secrets-data.ts";
+import {
   AllowedBadge,
   AllowRefused,
   AskToAllow,
@@ -56,7 +62,7 @@ export function AgentAddresses({ agentId }: { readonly agentId: string }) {
   );
 }
 
-function useAgentDestinations(agentId: string) {
+export function useAgentDestinations(agentId: string) {
   const { client } = useWerft();
   return useQuery({
     queryKey: scopedKey(client, "agent-egress-destinations", agentId),
@@ -74,6 +80,7 @@ function AllowedAddresses({ agentId }: { readonly agentId: string }) {
   const { t } = useI18n();
   const managesWorkspace = useHasPermission("workspace.manage");
   const listed = useAgentDestinations(agentId);
+  const secrets = useAgentSecrets(agentId);
   const cuts = useTeamCut(agentId);
   const title = t("agentEgress.allowed.title");
   if (listed.isPending)
@@ -92,6 +99,28 @@ function AllowedAddresses({ agentId }: { readonly agentId: string }) {
       </SettingsSection>
     );
   const { items } = listed.data;
+  const used = (secrets.data?.connections ?? []).filter(
+    ({ overridden }) => !overridden,
+  );
+  // Open only to requests that carry a secret: no row of the list is for it.
+  const withSecret = used
+    .flatMap(({ hosts }) => hosts)
+    .filter(
+      (host, at, all) =>
+        host.open &&
+        !items.some((row) => covers(row, host)) &&
+        all.findIndex((other) => sameAddress(other, host)) === at,
+    );
+  const attached = (at: (host: { host: string; port: number }) => boolean) => {
+    const names = used
+      .filter(({ hosts }) => hosts.some((host) => host.open && at(host)))
+      .map(secretName);
+    return names.length === 0 ? null : (
+      <Text as="span" variant="meta" className="wrap-anywhere">
+        {t("secrets.attached", { names: names.join(", ") })}
+      </Text>
+    );
+  };
   const cut = (cuts?.addresses ?? []).filter(
     (row) =>
       !items.some(
@@ -116,7 +145,7 @@ function AllowedAddresses({ agentId }: { readonly agentId: string }) {
         ) : null
       }
     >
-      {items.length + cut.length === 0 ? (
+      {items.length + withSecret.length + cut.length === 0 ? (
         <EmptyState framed size="sm" title={t("agentEgress.allowed.empty")} />
       ) : (
         <RowList variant="joined" aria-label={title}>
@@ -151,6 +180,22 @@ function AllowedAddresses({ agentId }: { readonly agentId: string }) {
                   row={row}
                   unnarrowed={narrowsNothing(row, items, true)}
                 />
+                {attached((host) => covers(row, host))}
+              </RowLines>
+            </RowListItem>
+          ))}
+          {withSecret.map((host) => (
+            <RowListItem key={addressOf(host.host, host.port)}>
+              <RowLines>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Text as="span" weight="medium" className="wrap-anywhere">
+                    <Code size="inherit">
+                      {addressOf(host.host, host.port)}
+                    </Code>
+                  </Text>
+                  <Badge>{t("secrets.openedWith")}</Badge>
+                </div>
+                {attached((other) => sameAddress(other, host))}
               </RowLines>
             </RowListItem>
           ))}

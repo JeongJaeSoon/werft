@@ -12,55 +12,20 @@
  */
 const TURN = "conversation-runtime/next-turn response $.turn<0>";
 const TURNS = "packages/platform/src/conversations/conversation-turns.test.ts";
-const EVENTS = "/append-events request $.events[]";
-const NO_BRANCH =
-  "no branch of the receiver's union accepts the sender; the closest one refuses:";
 
 export const ACCEPTED: readonly {
   problem: string;
   why: string;
   proof: string;
 }[] = [
-  ...["<1>", "<2>"].flatMap((branch) =>
-    [
-      `${EVENTS}${branch}: ${NO_BRANCH}`,
-      `  ${EVENTS}${branch}.data.provider_message_id: the sender may send any value; the receiver does not accept every value`,
-    ].map((problem) => ({
-      problem,
-      why: "a worker writes an answer's event with its own three keys; the control-host adds this one",
-      proof: "packages/adapters/runtimes/claude/src/mapper.test.ts",
-    })),
-  ),
-  ...["runtime_config", "restore_runtime_configs[]"].map((config) => ({
-    problem: `/bootstrap-claim response $.${config}.follow_user_language: the receiver refuses this key (additionalProperties: false)`,
-    why: "sent only to a worker that announces follow_user_language",
-    proof:
-      "packages/platform/src/workers/worker-gateway-response-language.test.ts",
-  })),
-  ...["runtime_config", "restore_runtime_configs[]"].map((config) => ({
-    problem: `/bootstrap-claim response $.${config}.session_allow_rules: the receiver refuses this key (additionalProperties: false)`,
-    why: "set on the running config alone, for a worker that announces session_allow_rules",
-    proof: "packages/platform/src/workers/worker-gateway-remember.test.ts",
-  })),
-  ...["runtime_config", "restore_runtime_configs[]"].map((config) => ({
-    problem: `/bootstrap-claim response $.${config}.workspace_mcp_sign_in_again: the receiver refuses this key (additionalProperties: false)`,
-    why: "sent only to a worker that announced the capability of that name, and in no restore config",
-    proof: "packages/platform/src/workers/worker-gateway-workspace-mcp.test.ts",
-  })),
   {
-    problem: `${TURN}: ${NO_BRANCH}`,
-    why: "the lines under it",
+    problem: `${TURN}: no branch of the receiver's union accepts the sender; the closest one refuses:`,
+    why: "the line under it",
     proof: TURNS,
   },
-  ...["wait_tools", "hide_ask", "tasks_read_files"].map((field) => ({
-    problem: `  ${TURN}.${field}: the receiver refuses this key (additionalProperties: false)`,
+  {
+    problem: `  ${TURN}.tasks_read_files: the receiver refuses this key (additionalProperties: false)`,
     why: "handed only to a runtime that names it in takes",
     proof: TURNS,
-  })),
-  {
-    problem: `  ${TURN}.telemetry: the receiver refuses this key (additionalProperties: false)`,
-    why: "handed only to a runtime that names it in takes",
-    proof:
-      "apps/control-host/src/api/routes/workers/conversation-runtime.test.ts",
   },
 ];

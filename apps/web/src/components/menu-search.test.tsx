@@ -781,7 +781,7 @@ describe("menu search", () => {
     const user = await openByRow();
     for (const [word, rows] of [
       ["조직 설정", ["일반", "로그인", "역할과 권한", "조직 API 키"]],
-      ["연결·도구", ["앱 연동", "MCP 서버", "스킬 라이브러리"]],
+      ["연결·도구", ["앱 연동", "MCP 서버", "비밀 값", "스킬 라이브러리"]],
       [
         "시스템 설정",
         [
@@ -891,6 +891,7 @@ describe("menu search", () => {
     expect(found().map(([label]) => label)).toEqual([
       "앱 연동",
       "MCP 서버",
+      "비밀 값",
       "스킬 라이브러리",
     ]);
     await user.clear(input() as HTMLInputElement);
