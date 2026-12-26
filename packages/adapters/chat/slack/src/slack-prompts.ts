@@ -815,6 +815,8 @@ export type SlackPromptMessageOptions = {
   linkUrl?: string;
   /** The outbox guard over the card's text, in its conversation's scope. */
   guard?: SlackTextGuard;
+  /** Drawn in a window, which takes no folded block: the raw input lies open. */
+  inWindow?: true;
 };
 
 export function slackPromptMessage(
@@ -873,7 +875,16 @@ export function slackPromptMessage(
     );
     line = summaryLine(summary);
     blocks.push(...summaryRows(summary, line, plain));
-    if (summary.excerpt !== null) blocks.push(preformatted(summary.excerpt));
+    const preview = inputPreview(
+      options.guard === undefined
+        ? prompt.input
+        : guardedStrings(prompt.input, keptBy(options.guard), true),
+    );
+    const open = options.inWindow === true && preview !== null;
+    // What lies open below needs no first lines of it here.
+    if (summary.excerpt !== null && !open) {
+      blocks.push(preformatted(summary.excerpt));
+    }
     const refused = prompt.classifier;
     if (refused !== undefined) {
       blocks.push({
@@ -889,13 +900,16 @@ export function slackPromptMessage(
         elements: [plain(copy.classifierOnce, CONTEXT_TEXT_MAX)],
       });
     }
-    const preview = inputPreview(
-      options.guard === undefined
-        ? prompt.input
-        : guardedStrings(prompt.input, keptBy(options.guard), true),
-    );
     if (preview !== null) {
-      blocks.push(folded(copy.rawInput, whole ?? [preview]));
+      const texts = whole ?? [preview];
+      blocks.push(
+        ...(open
+          ? [
+              { type: "context", elements: [plain(copy.rawInput)] },
+              ...texts.map(preformatted),
+            ]
+          : [folded(copy.rawInput, texts)]),
+      );
     }
     if (toAgent) {
       blocks.push({
