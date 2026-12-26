@@ -432,6 +432,7 @@ export {
   turnCompleted,
   turnIsRetry,
   turnNoteColumns,
+  turnPlace,
   turnRequester,
   turnsJoined,
   turnsNamingSource,

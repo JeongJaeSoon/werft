@@ -21,6 +21,7 @@ import type {
 } from "@werft-ai/platform";
 import {
   CHANNEL_READ_WITHHELD_REASON,
+  CODE_CHANNEL_AUDIENCE_CODE,
   LOOK_AROUND_CHANNEL_SHARED_CODE,
   LOOK_AROUND_SHARING_UNCONFIRMED_CODE,
   messageOf,
@@ -45,7 +46,6 @@ import {
 import type { SlackChannelMembers } from "./slack-channel-members.ts";
 import { enqueueSlackChannelNotices } from "./slack-channel-notice.ts";
 import {
-  CODE_CHANNEL_AUDIENCE_CODE,
   type CodeChannelGate,
   tellCodeChannelHeld,
 } from "./slack-code-channel-gate.ts";
@@ -676,6 +676,7 @@ export async function drainSlackOutbox(deps: {
         readersUntold.set(key, now() + SLACK_MEMBERS_UNTOLD_HOLD_MS);
         return false;
       },
+      codeChannels: deps.codeChannels,
       consoleOrigin: deps.consoleOrigin,
       storeDown: deps.storeDown,
       logger: deps.logger,
@@ -683,8 +684,20 @@ export async function drainSlackOutbox(deps: {
   const sendHandoffLine = async (
     input: RowDeliveryInput,
   ): Promise<DeliveryOutcome> => {
-    const drawn = await handoffLines?.draw(input.row);
-    if (drawn == null) return { kind: "failed", code: "handoff_line_gone" };
+    const judged = await deps.codeChannels?.ofRow(input.row.id);
+    const held = judged && judged.may !== "yes" ? judged : null;
+    if (held?.may === "unknown") {
+      const asked = untold(input, CODE_CHANNEL_AUDIENCE_CODE);
+      if (asked.kind === "retry") return asked;
+    }
+    const drawn = held
+      ? await handoffLines?.drawHeld(input.row, held.audience)
+      : await handoffLines?.draw(input.row);
+    if (drawn == null) {
+      // A line that was never up is not told of: its turn's answer is.
+      const code = held ? CODE_CHANNEL_AUDIENCE_CODE : "handoff_line_gone";
+      return { kind: "failed", code };
+    }
     const outcome = await deps.delivery.direct({ ...input, row: drawn.row });
     if (outcome.kind === "sent") {
       await handoffLines?.sent(input.row, drawn.line);

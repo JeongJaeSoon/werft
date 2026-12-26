@@ -549,6 +549,7 @@ async function continueParkedTurn(
   const [parkedTurn] = await tx
     .select({
       sequence: turns.sequence,
+      askedSequence: turns.askedSequence,
       actorId: turns.actorId,
       requesterKind: turns.requesterKind,
       requesterId: turns.requesterId,
@@ -607,6 +608,7 @@ async function continueParkedTurn(
               turn: String(parkedTurn.sequence),
               reason: "continuation",
             }),
+      askedSequence: parkedTurn?.askedSequence ?? parkedTurn?.sequence ?? null,
       sources: await sources.continuedSources(tx, session.id),
       textAuthors: [],
       // Back from a person's answer, someone waits on it as on a message of

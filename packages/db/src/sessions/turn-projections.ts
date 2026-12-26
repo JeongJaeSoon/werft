@@ -73,11 +73,23 @@ export const waitingTurnColumns = (turn: WaitingTurnAlias) => {
  */
 export type TurnPlace = (askedIn: SQL, askedAt: SQL) => SQL;
 
-const samePlace = (place: TurnPlace, later: SQL, turn: SQL) => {
-  const of = (row: SQL) =>
-    place(sql`${row}.slack_message->>'channel_id'`, sql`${row}.created_at`);
-  return sql`${of(later)} = ${of(turn)}`;
+/**
+ * `place` of the turns row `turn`. One that goes on with an earlier turn's
+ * work, as it was cut off or what it handed on came back, was asked where
+ * and when that one was.
+ */
+export const turnPlace = (turn: SQL, place: TurnPlace) => {
+  const asked = (what: SQL) => sql`(SELECT ${what} FROM turns aq
+    WHERE aq.session_id = ${turn}.session_id
+      AND aq.sequence = coalesce(${turn}.asked_sequence, ${turn}.sequence))`;
+  return place(
+    asked(sql`aq.slack_message->>'channel_id'`),
+    asked(sql`aq.created_at`),
+  );
 };
+
+const samePlace = (place: TurnPlace, later: SQL, turn: SQL) =>
+  sql`${turnPlace(later, place)} = ${turnPlace(turn, place)}`;
 
 /**
  * Whether a later turn of `turn`'s session answered in the same place, not

@@ -16,6 +16,7 @@ import {
   type CodeChannelToShut,
   type CodeChannelToTell,
   codeChannelKeys,
+  type HandoffLineStore,
   messageOf,
   type SurfaceOutboxWriter,
 } from "@werft-ai/platform";
@@ -84,6 +85,7 @@ type Row =
  */
 export function createSlackCodeChannelPass(deps: {
   store: CodeChannelStore;
+  lines: Pick<HandoffLineStore, "finish">;
   slack: SlackCodeChannelApi & Pick<SlackBotApi, "channelPlace">;
   gate: Pick<CodeChannelGate, "ofLink">;
   outbox: Pick<SurfaceOutboxWriter, "enqueue">;
@@ -329,6 +331,18 @@ export function createSlackCodeChannelPass(deps: {
         row.attempts <= 1
           ? END_LOOK_MS
           : Math.min(END_AGAIN_MS * 2 ** (row.attempts - 2), END_AGAIN_MAX_MS),
+      );
+    }
+    // What stays readable in the archive says how handed-on work ended, and no
+    // more than who is in it may read. The archive waits for no failed edit.
+    try {
+      if ((await deps.lines.finish(row.id)) === "waiting") {
+        return store.retry(row.id, END_LOOK_MS);
+      }
+    } catch (error) {
+      deps.logger.warn(
+        "Lines of a code channel not looked at",
+        logged(row, error),
       );
     }
     const token = await deps.botToken(row.workspaceId, row.slackAppId);

@@ -1,6 +1,7 @@
 import {
   DEFAULT_USER_LOCALE,
   SLACK_NOTICE_MESSAGES,
+  type UserLocale,
 } from "@werft-ai/contracts";
 import {
   type ChannelMemberStore,
@@ -13,9 +14,6 @@ import {
 } from "@werft-ai/platform";
 import type { SlackChannelRef } from "./slack-channel-members.ts";
 import type { SlackInboxLogger } from "./slack-inbox.ts";
-
-/** Why a session's words did not go where someone could not read them. */
-export const CODE_CHANNEL_AUDIENCE_CODE = "code_channel_audience";
 
 // A member list this new is what Slack says now; an older one is read again
 // before a word goes, as the event of a join may be late.
@@ -98,6 +96,19 @@ export function createCodeChannelGate(deps: {
 
 export type CodeChannelGate = ReturnType<typeof createCodeChannelGate>;
 
+/** The fixed words that stand where a session's own did not go, or do not stay. */
+export const codeChannelHeldBody = (
+  locale: UserLocale,
+  { toOrigin }: Pick<CodeChannelAudience, "toOrigin">,
+  linkUrl: string | undefined,
+): SurfaceOutboxClaim["body"] => ({
+  text: SLACK_NOTICE_MESSAGES[locale][
+    toOrigin ? "codeChannelHeldInThread" : "codeChannelHeld"
+  ],
+  locale,
+  ...(linkUrl !== undefined && { link_url: linkUrl }),
+});
+
 /**
  * Tells the row's place, once a row, that its words stay on the web, and why.
  * A progress message is left as it is: its answers say it.
@@ -109,7 +120,6 @@ export async function tellCodeChannelHeld(
   linkUrl: string | undefined,
 ): Promise<void> {
   if (row.kind === "progress" || row.kind === "reaction") return;
-  const locale = row.body.locale ?? DEFAULT_USER_LOCALE;
   await outbox.enqueue({
     workspaceId: row.workspaceId,
     agentId: row.agentId,
@@ -122,13 +132,11 @@ export async function tellCodeChannelHeld(
     // Not the session's words, so the rule that held them does not hold it.
     sessionId: null,
     sessionLinkId: row.sessionLinkId,
-    body: {
-      text: SLACK_NOTICE_MESSAGES[locale][
-        audience.toOrigin ? "codeChannelHeldInThread" : "codeChannelHeld"
-      ],
-      locale,
-      ...(linkUrl !== undefined && { link_url: linkUrl }),
-    },
+    body: codeChannelHeldBody(
+      row.body.locale ?? DEFAULT_USER_LOCALE,
+      audience,
+      linkUrl,
+    ),
     dedupeKey: codeChannelKeys.held(audience.id, row.dedupeKey),
   });
 }

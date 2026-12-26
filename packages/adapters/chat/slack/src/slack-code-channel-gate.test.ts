@@ -6,6 +6,7 @@ import {
   SLACK_NOTICE_MESSAGES,
 } from "@werft-ai/contracts";
 import {
+  CODE_CHANNEL_AUDIENCE_CODE,
   type CodeChannelAudience,
   codeChannelKeys,
   type SurfaceOutboxClaim,
@@ -15,7 +16,6 @@ import {
 } from "@werft-ai/platform";
 import type { RowDelivery } from "./outbox-delivery.ts";
 import {
-  CODE_CHANNEL_AUDIENCE_CODE,
   type CodeChannelJudged,
   createCodeChannelGate,
 } from "./slack-code-channel-gate.ts";

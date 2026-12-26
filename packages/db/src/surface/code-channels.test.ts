@@ -203,6 +203,7 @@ async function queue(input: {
   body?: object;
 }): Promise<string> {
   const id = randomUUID();
+  if (input.kind === "handoff_line") return queueLine(input);
   await run(
     `INSERT INTO slack_outbox (id, workspace_id, agent_id, slack_app_id,
        installation_id, kind, channel_id, thread_ts, body, dedupe_key,
@@ -223,6 +224,29 @@ async function queue(input: {
       input.link,
       input.kind === "progress" ? input.key : null,
     ],
+  );
+  return id;
+}
+
+/** The line of what the session handed on: it names no session of its own. */
+async function queueLine(at: {
+  channel: string;
+  thread: string;
+}): Promise<string> {
+  const [id, line] = [randomUUID(), randomUUID()];
+  await run(
+    `INSERT INTO handoff_lines (id, workspace_id, giver_session_id,
+       giver_turn_sequence)
+     SELECT $1, $2, $3, count(*) + 1 FROM handoff_lines`,
+    [line, WORKSPACE, work.session],
+  );
+  await run(
+    `INSERT INTO slack_outbox (id, workspace_id, agent_id, slack_app_id,
+       installation_id, kind, channel_id, thread_ts, body, dedupe_key,
+       progress_key)
+     VALUES ($1, $2, $3, $4, $5, 'handoff_line', $6, $7, '{"text":"line"}',
+       'handoff_line:' || $8 || ':1', 'handoff:' || $8)`,
+    [id, WORKSPACE, AGENT, APP, INSTALLATION, at.channel, at.thread, line],
   );
   return id;
 }

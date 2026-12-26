@@ -43,7 +43,8 @@ export const codeChannelOpenTo = (
 
 /**
  * The code channels `codeChannelOpenTo` asks about, of one session or all;
- * with `any`, those of a public channel's work too.
+ * with `any`, those of a public channel's work too. Work a session handed on
+ * is seen by who sees that session, so its places are that one's.
  */
 export const codeChannelPlaces = async (
   db: Database,
@@ -60,13 +61,27 @@ export const codeChannelPlaces = async (
     openedFromChannelId: string;
   }>(
     await db.execute(sql`
-      SELECT cc.session_id AS "sessionId",
+      SELECT s.id AS "sessionId",
         cc.conversation_id AS "conversationId", cc.agent_id AS "agentId",
         cc.channel_id AS "channelId",
         cc.origin_channel_id AS "openedFromChannelId"
       FROM code_channels cc
+      CROSS JOIN LATERAL (${
+        sessionId === null
+          ? sql`SELECT cc.session_id AS id
+            UNION ALL SELECT h.receiver_session_id FROM agent_handoffs h
+            WHERE h.giver_session_id = cc.session_id
+              AND h.receiver_session_id IS NOT NULL`
+          : sql`SELECT ${sessionId}::uuid AS id`
+      }) s
       WHERE cc.workspace_id::text = ${workspaceId}
-        AND ${sessionId === null ? sql`true` : sql`cc.session_id = ${sessionId}::uuid`}
+        AND ${
+          sessionId === null
+            ? sql`true`
+            : sql`cc.session_id IN (${sessionId}::uuid,
+                (SELECT hs.handed_from_session_id FROM sessions hs
+                  WHERE hs.id = ${sessionId}::uuid))`
+        }
         AND ${origin === "any" ? movedTo() : ofPrivateOrigin()}
-      ORDER BY cc.id`),
+      ORDER BY cc.id, s.id`),
   );

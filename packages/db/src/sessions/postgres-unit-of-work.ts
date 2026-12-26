@@ -993,6 +993,7 @@ export function createPostgresSessionUnitOfWork(
           ...(input.continueTurn === undefined
             ? {}
             : { continues: input.continueTurn }),
+          toldFor: answer?.toldFor ?? null,
           ...askedBy,
           channel: input.channel ?? null,
           place: from.origin?.place ?? null,

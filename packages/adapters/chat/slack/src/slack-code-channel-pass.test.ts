@@ -61,6 +61,8 @@ let places: Record<string, SlackChannelPlace | Error>;
 let fails: Record<string, Error>;
 let told: CodeChannelEndTold;
 let result: boolean;
+/** What the last look at the channel's lines of handed-on work comes to. */
+let lastEdits: "waiting" | "done" | Error;
 let mayShow: "yes" | "no" | "unknown";
 let moves: "moved" | "gone" | "hidden";
 let toShut: CodeChannelToShut[];
@@ -80,6 +82,7 @@ beforeEach(() => {
   fails = {};
   told = "none";
   result = true;
+  lastEdits = "done";
   mayShow = "yes";
   moves = "moved";
   toShut = [];
@@ -125,6 +128,12 @@ const run = () =>
       shut: step("shut", undefined),
       pullRequestShown: step("shown", undefined),
     } as unknown as Parameters<typeof createSlackCodeChannelPass>[0]["store"],
+    lines: {
+      finish: async () => {
+        if (lastEdits instanceof Error) throw lastEdits;
+        return lastEdits;
+      },
+    },
     slack: {
       channelPlace: async (_token, channelId) => {
         const place = places[channelId];
@@ -521,6 +530,19 @@ describe("the end", () => {
       words.codeChannelFailed,
     ]);
     for (const row of queued) expect(row.channelId).toBe("C0ORIGIN");
+  });
+
+  test("a channel waits for the last edit of its lines, and not for one that cannot be made", async () => {
+    told = "told";
+    toEnd = [ending()];
+    lastEdits = "waiting";
+    await run();
+    expect(steps()).toEqual(["retry"]);
+    did = [];
+    lastEdits = new Error("not read");
+    await run();
+    expect(steps()).toEqual(["archive", "archived"]);
+    expect(warned).toHaveLength(1);
   });
 
   test("a channel already archived is done with; one Slack will not archive is tried again", async () => {
