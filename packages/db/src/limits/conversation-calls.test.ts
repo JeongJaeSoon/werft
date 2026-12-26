@@ -429,14 +429,18 @@ describe("a conversation call's reservation", () => {
     expect((await callOf(result.callId))?.costUsd).toBe(0);
   });
 
+  /** A team's row an earlier release saved. */
+  const oldTeamBudget = (teamId: string) =>
+    db.insert(budgetLimits).values({
+      workspaceId: WORKSPACE,
+      subject: "team",
+      subjectId: teamId,
+      costUsd: 10,
+    });
+
   test("an agent with no budget is refused its own call and a person's alike, and a team's budget is not it", async () => {
     const { agentId, teamId } = await agentOf();
-    await saveBudgetLimit(
-      db,
-      WORKSPACE,
-      { kind: "team", teamId },
-      { costUsd: 10, tokens: null },
-    );
+    await oldTeamBudget(teamId);
     // Its budget row gone is what an agent no admin set one for has.
     await db.delete(budgetLimits).where(eq(budgetLimits.subjectId, agentId));
     for (const root of [
@@ -455,7 +459,7 @@ describe("a conversation call's reservation", () => {
       db,
       WORKSPACE,
       { kind: "agent", agentId },
-      { costUsd: 10, tokens: null },
+      { costUsd: 10 },
     );
     // The first call after a budget is set goes, with nothing to wait for.
     await issued(agentId, person(crypto.randomUUID()));
@@ -474,14 +478,9 @@ describe("a conversation call's reservation", () => {
 
   test("an agent's budget cleared: its M1 call is refused, though its team has a budget", async () => {
     const { agentId, teamId } = await agentOf();
-    await saveBudgetLimit(
-      db,
-      WORKSPACE,
-      { kind: "team", teamId },
-      { costUsd: 10, tokens: null },
-    );
+    await oldTeamBudget(teamId);
     const agent = { kind: "agent", agentId } as const;
-    await saveBudgetLimit(db, WORKSPACE, agent, { costUsd: 5, tokens: null });
+    await saveBudgetLimit(db, WORKSPACE, agent, { costUsd: 5 });
     await saveBudgetLimit(db, WORKSPACE, agent, { costUsd: 0 });
     expect(
       await issue(agentId, { kind: "none" }, CONNECTION, { callClass: "m1" }),

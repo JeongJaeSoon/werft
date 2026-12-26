@@ -79,7 +79,6 @@ import {
   type SlackSigningSecrets,
   verifySlackRequest,
 } from "./slack-events-service.ts";
-import { tryPlanWindow } from "./slack-fold-trial.ts";
 import {
   createHidePress,
   createHideWithdrawPress,
@@ -642,9 +641,9 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
   }
 
   /**
-   * A press on a push card posted before push approval was retired: nothing
-   * is decided. The card is redrawn from its request, which the push executor
-   * closes unpushed, and the person is told why.
+   * A press on the card of a push request, which nothing makes any more:
+   * nothing is decided. The card is redrawn from its request, which the
+   * update ends unsent, and the person is told so.
    */
   async function retiredPush(
     { pressed }: Allowed,
@@ -653,9 +652,9 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     await card();
     await tell(
       pressed,
-      SLACK_PROMPT_MESSAGES[pressed.locale].pushApprovalRemoved,
+      SLACK_PROMPT_MESSAGES[pressed.locale].settled.notPushed,
     );
-    return "push_approval_removed";
+    return "push_not_sent";
   }
 
   function handled(agentId: string, outcome: SlackInteractionOutcome) {
@@ -711,8 +710,6 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     payload: SlackBlockActionsPayload,
   ): Promise<SlackInteractionOutcome> {
     const [action] = payload.actions;
-    const tried = await tryPlanWindow(deps, agentId, app, payload);
-    if (tried) return ok("view_opened");
     if (action?.action_id === SLACK_INTERACTION_ACTIONS.proposalStart) {
       return pressProposalStart(
         agentId,

@@ -39,6 +39,7 @@ import {
   SHUTDOWN_FAREWELL_MS,
 } from "../apps/control-host/src/api/shutdown.ts";
 import { PASS_LOOP_ROLES } from "../apps/control-host/src/pass-loop/loop.ts";
+import { PUSH_SPACE_BYTES } from "../apps/control-host/src/wiring/push-space.ts";
 import { DEFAULT_MAX_BODY_BYTES_IN_FLIGHT } from "../apps/egress-proxy/src/credential.ts";
 import {
   bodyRoomsFor,
@@ -1110,15 +1111,20 @@ describe("compose and workflow agree with the Dockerfiles", () => {
     );
   });
 
-  test("migrate carries the Slack waits and the package age; the roles keep their lines for a rollback", () => {
+  test("the Slack waits, the package age and the trace sizes reach migrate alone, to be carried in or named as ignored", () => {
     const services = layeredServices<ComposeService>(LOCAL_LAYERS);
-    for (const [role, key, old] of [
-      ["slack", "SLACK_ROLE_INPUT_HOLD_SEC", "3600"],
-      ["slack", "SLACK_ROLE_TASK_REPLY_WAIT_SEC", "30"],
-      ["api", "PACKAGES_MIN_RELEASE_AGE_DAYS", "7"],
+    for (const [role, key] of [
+      ["slack", "SLACK_ROLE_INPUT_HOLD_SEC"],
+      ["slack", "SLACK_ROLE_TASK_REPLY_WAIT_SEC"],
+      ["api", "PACKAGES_MIN_RELEASE_AGE_DAYS"],
+      ["api", "TRACE_CONTENT_MODE"],
+      ["api", "TRACE_CONTENT_MAX_BYTES"],
+      ["api", "TRACE_INGEST_MAX_REQUEST_BYTES"],
+      ["api", "TRACE_INGEST_MAX_BYTES_PER_MIN"],
+      ["api", "TRACE_MAX_BYTES_PER_TRACE"],
     ] as const) {
       expect(services.migrate?.environment?.[key]).toBe(`\${${key}:-}`);
-      expect(services[role]?.environment?.[key]).toBe(`\${${key}:-${old}}`);
+      expect(services[role]?.environment).not.toHaveProperty(key);
     }
   });
 
@@ -1181,8 +1187,9 @@ describe("compose and workflow agree with the Dockerfiles", () => {
       ComposeService & {
         logging?: { driver?: string; options?: Record<string, string> };
       }
-    >([CORE]);
-    expect(Object.keys(services).length).toBeGreaterThan(8);
+    >([CORE, DATADOG_OVERLAY]);
+    expect(services["datadog-agent"]).toBeDefined();
+    expect(Object.keys(services).length).toBeGreaterThan(9);
     for (const [name, service] of Object.entries(services)) {
       expect({ name, logging: service.logging }).toEqual({
         name,
@@ -4280,6 +4287,20 @@ describe("compose publishes nothing beyond loopback and runs pinned images", () 
     }
   });
 
+  // /tmp is memory in Compose and 1 GiB in the chart, and a push is any size.
+  test("the api holds what sessions push on the disk, in both installations", () => {
+    expect(services.api?.volumes).toEqual(["push-scratch:/var/tmp"]);
+    expect(services.api?.environment?.PUSH_SCRATCH_DIR).toBe("/var/tmp");
+    const chart = read("deploy/helm/werft/templates/api.yaml");
+    expect(chart).toMatch(/name: PUSH_SCRATCH_DIR\n +value: \/var\/tmp\n/);
+    expect(chart).toMatch(/name: push-scratch\n +mountPath: \/var\/tmp\n/);
+    // A Pod past the limit is evicted, so the api stops well short of it.
+    const limit = /name: push-scratch\n +emptyDir:\n +sizeLimit: (\d+)Gi\n/;
+    expect(Number(limit.exec(chart)?.[1]) * 1024 ** 3).toBe(
+      2 * PUSH_SPACE_BYTES,
+    );
+  });
+
   test("the egress proxy is held to what a worker is, and its memory is bounded", () => {
     const proxy = services["egress-proxy"];
     expect(proxy?.read_only).toBe(true);
@@ -4937,6 +4958,7 @@ describe("compose layers", () => {
         "fake-github-key",
         "local-s3-data",
         "postgres-data",
+        "push-scratch",
       ]);
       expect(services.localstack?.volumes).toEqual(
         expect.arrayContaining([
@@ -5163,7 +5185,9 @@ describe("compose layers", () => {
       ).toContain(
         `${TEST_OPS_SETTINGS.PLATFORM_SETTINGS_DOCUMENT}:/settings/installation.json`,
       );
-      expect(services.api?.volumes ?? []).toEqual([]);
+      expect(services.api?.volumes?.map(({ source }) => source)).toEqual([
+        "push-scratch",
+      ]);
       expect(services.api?.environment?.AWS_ENDPOINT_URL).toBeUndefined();
     },
     COMPOSE_RENDER_TIMEOUT_MS,
@@ -5560,7 +5584,9 @@ describe("compose layers", () => {
             set: service.environment?.[variable] !== undefined,
           }).toEqual({ name, variable, set: holdsKey(name, variable) });
       }
-      expect(services.api?.volumes ?? []).toEqual([]);
+      expect(services.api?.volumes?.map(({ source }) => source)).toEqual([
+        "push-scratch",
+      ]);
     },
     COMPOSE_RENDER_TIMEOUT_MS,
   );

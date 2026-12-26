@@ -828,6 +828,15 @@ describe("WakeupNotices", () => {
     expect(notices.idledOut(fakeRun([NOW + 60_000]), 0, IDLE, next)).toBe(true);
   });
 
+  test("a worker told to go without what it cannot save goes, whatever holds it", () => {
+    const { notices } = noticesAt(NOW);
+    const next = {
+      leave_unsaved: true,
+      hold_until: iso(NOW + 60_000),
+    } as const;
+    expect(notices.idledOut(fakeRun([NOW + 60_000]), 0, IDLE, next)).toBe(true);
+  });
+
   test.each<[string, unknown, number[], unknown[]]>([
     ["committed", "committed", [NOW + 60_000], []],
     [

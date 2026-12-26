@@ -130,11 +130,11 @@ function rig(
       }),
     },
     reader: {
-      readToArm: async (asked) => {
+      readToArmAsAgent: async (asked) => {
         seen.reads.push(asked);
         const { answer = NOT_YET } = options;
         if (answer instanceof Error) throw answer;
-        return { repositoryId: "", answer };
+        return answer;
       },
     },
     timeZoneOf: async (asker) => {
@@ -266,7 +266,7 @@ describe("waiting on a pull request from a thread", () => {
         agentId: turn.agentId,
         kind: "pr_checks",
         pullRequestNumber: 412,
-        repository: { repositoryId: "id of acme/api" },
+        repositoryId: "id of acme/api",
       },
     ]);
   });

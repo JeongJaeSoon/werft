@@ -83,9 +83,9 @@ API `/readyz` alone does not guarantee a safe upgrade. Database schema, worker p
 
 ## Pre-upgrade gates [#실행-전-게이트]
 
-- **Rollback and upgrade floors**: the current rollback floor is `v0.2.0` (or any later release marked irreversible in the changelog). Direct upgrades from `v0.3.0` or earlier are unsupported. The upgrade floor for `v0.6.16` and later is `v0.6.15` ([The release that removes the LiteLLM price snapshot](#litellm-단가-스냅샷을-지우는-릴리스)). Crossing below a floor requires restoring the pre-upgrade database backup.
+- **Rollback and upgrade floors**: for releases after `v0.6.19`, both the upgrade floor and the rollback floor are `v0.6.19`. From `v0.6.18` or earlier, upgrade to `v0.6.19` first, and roll back only to `v0.6.19` ([Upgrading past `v0.6.19`](#v0619-다음-판으로-올릴-때)). When you upgrade to one of `v0.6.16` through `v0.6.19`, the upgrade floor is `v0.6.15` ([The release that removes the LiteLLM price snapshot](#litellm-단가-스냅샷을-지우는-릴리스)). The rollback floor of those releases is `v0.2.0`, or any later release marked irreversible in the changelog. Direct upgrades from `v0.3.0` or earlier are unsupported. Crossing below a floor requires restoring the pre-upgrade database backup.
 - **Staging verification**: on a test installation with new control-host + previous worker, confirm turn `1` completes → remove worker → turn `2` completes from checkpoint with no `400 BAD_REQUEST` on worker API requests.
-- **Unknown settings and release rows**: current builds ignore unknown workspace setting keys and GitHub permission switches while isolating unreadable `agent_releases` rows into `unreadable_releases`. After storing new keys or switches, do not roll back to releases that reject them.
+- **Unknown workspace and agent settings**: current builds ignore unknown workspace setting keys and GitHub permission switches while isolating unreadable agent settings into `unreadable_settings`. After storing new keys or switches, do not roll back to releases that reject them.
 
 ### Compose checkpoint checks [#compose-전용-checkpoint-검사]
 
@@ -138,6 +138,92 @@ For releases up through `v0.6.13`, follow the corresponding version sections in 
 <a id="v0619-다음-판으로-올릴-때" />
 ### Upgrading past `v0.6.19`
 
+**From `v0.6.18` or earlier, upgrade to `v0.6.19` first, and roll back from this release only to `v0.6.19`.** There are two reasons. Servers of `v0.6.17` or earlier cannot read sessions once this release's migration is done ([The release that drops the user variable tables and column](#사용자-변수의-표와-열을-지우는-릴리스)). Servers of `v0.6.18` or earlier do not hide the `werft_` API keys this release issues when they write a log. From `v0.6.14` or earlier, upgrade to `v0.6.15` and then to `v0.6.19`.
+
+<a id="사용자-변수의-표와-열을-지우는-릴리스" />
+#### The release that drops the user variable tables and column
+
+The migration `drop_user_variable_structure` drops the two empty tables of the retired user variables and the column that kept variable names and version numbers on sessions. It also deletes the daily tool call totals that were added up per API key. No screen or API has read those rows since `v0.6.16`, and the overall and per-person totals stay. This cannot be undone. Audit records and conversations are not deleted.
+
+- **If you upgrade from `v0.6.17` or earlier without going through `v0.6.19`, the old servers cannot read sessions until they are replaced.** Those releases read the dropped column with every session. migrate neither warns about this nor stops. No data is lost.
+- **With every old server taken down, you can upgrade directly from `v0.6.15` through `v0.6.18`.** Skip the intermediate releases of [step 2](#2-control-host--egress-proxy--worker-순서) and run `upgrade` once with the final release. An `upgrade` that changes the worker image stops the old `api`, `slack`, `scheduler`, `reconciler` and session workers before it runs migrate. The old egress proxy and response servers are replaced after that, so issue new API keys only once `upgrade` is done.
+- **If you already upgraded directly**, take down the old servers that are left and finish the move to the new release. If `upgrade` stopped partway, run it again with the same release file.
+- To return to a release before `v0.6.19`, restore the database from the backup taken before the upgrade.
+- migrate locks `sessions`, `agents` and `workspaces`. While it waits for a lock (30 seconds at most each time), new reads and writes of these tables can wait behind it. If it does not get a lock within 30 seconds, migrate fails. Run it again and it drops what is left.
+
+<a id="세션-규칙으로-옮긴-일곱-env를-버리는-릴리스" />
+#### Release that drops the seven envs moved to Session rules
+
+From this release migrate no longer carries in `SSE_REPLAY_MAX_BYTES`, `TRACE_CONTENT_MAX_BYTES`, `TRACE_INGEST_MAX_REQUEST_BYTES`, `TRACE_INGEST_MAX_BYTES_PER_MIN`, `TRACE_MAX_BYTES_PER_TRACE`, `SLACK_ROLE_INPUT_HOLD_SEC` and `SLACK_ROLE_TASK_REPLY_WAIT_SEC`. The console's Session rules have set the seven values since `v0.6.15`.
+
+- **From `v0.6.14` or earlier, upgrade to `v0.6.15` and then to `v0.6.19`.** The migrate of `v0.6.15` carries the old values in. If you upgrade straight to this release and the installation has a model connection, migrate stops with `Upgrade to v0.6.15 first`. Without a model connection it does not stop, and the seven run on their defaults.
+- `TRACE_CONTENT_MODE` and `PACKAGES_MIN_RELEASE_AGE_DAYS` are carried in up to this release: once, when the console has no saved value. From the next release they are not.
+- A value an earlier migrate could not carry in because it was out of range is still blocked in this release. Save a value in the console to clear it.
+- If a value is still set, the migrate log has `Ignored removed settings: <name>`. Remove it from the Compose env and from Helm `config.limits`, `api.extraEnv`, `slack.extraEnv` and `slack.inputHoldSec`. Do not put it back to roll back to `v0.6.19`: that release uses the saved value.
+
+<a id="에이전트-설정의-api-이름과-api의-db-연결-수가-바뀌는-릴리스" />
+#### Release that renames agent settings in the API and sizes the api's DB connections
+
+- **Reload open console tabs after you upgrade or roll back.** An earlier api answers `400` when the new console publishes, reverts or previews an agent. If you serve the console separately from the api, upgrade the api first, and roll the console back first.
+- **Change programs that call the API.** A program that creates sessions sends `agent_id`. Responses carry the earlier names beside the new ones in this release only. The changed names are in the [CHANGELOG](https://github.com/JeongJaeSoon/werft/blob/main/CHANGELOG.md).
+- `GET` and `PUT /v1/teams/{team_id}/budget-limit` are gone. Budgets are set per agent ([Agent monthly budget](/usage-and-limits)).
+- With `max_connections` above 100, the api may open more DB connections than before under load. If another app uses the same DB server, check the [formula for the api pool](/run-server/self-hosting/reference/database) first.
+- The migration `budget_limits_agent_cost` writes 0 into agent budgets that had no cost and keeps them from being empty again. Earlier releases read an empty budget as 0, so no running agent changes.
+- You can roll back to `v0.6.19`. Before you do, put programs that read only the new names back on the earlier ones.
+
+<a id="외부-접속-추적-번호의-모양이-바뀌는-릴리스" />
+#### The release that changes the shape of the egress trace ID
+
+Upgrading from `v0.6.17` or later needs nothing. Upgrading straight from `v0.6.16` or earlier, an attempt that starts while the api is on the new release and the egress proxy is still on the old one does not get the addresses the workspace allows. They open again from the session's next attempt. To avoid this, upgrade to `v0.6.19` first.
+
+<a id="새-api-키가-werft_로-시작하는-릴리스" />
+#### The release whose new API keys start with `werft_`
+
+A new API key starts with `werft_` instead of `csp_`. Keys issued earlier keep working, so do not issue them again. Upgrading from `v0.6.19` needs nothing, and new keys keep working after a rollback to `v0.6.19`.
+
+- `v0.6.18` and earlier do not recognize a key of the new shape when they write a log, and do not hide it. From one of those, upgrade to `v0.6.19` first. If you upgraded straight, issue keys only after every container of the old release has been replaced.
+- If a log filter or a secret scanner looks for `csp_`, add `werft_`.
+
+<a id="브랜치를-지키는-일을-github의-규칙에-맡기는-릴리스" />
+#### The release that leaves protecting branches to GitHub's rules
+
+The server of `v0.6.19` refused the default branch, the branch set for the repository, tags, branch deletions and forced pushes. From this release it no longer does, and GitHub's rules decide. **In a repository with no protection rule, the upgrade opens pushes to the default branch, tags, branch deletions and forced pushes. To protect a branch, turn on [GitHub's rules](/integrations/github#default-branch-protection) before you upgrade.** Tags and deployment environments are protected by GitHub's rules too. The server still checks [four things](/integrations/github#git-push).
+
+- **`git push` and `gh` work in the GitHub App's name in direct messages and "Only me" sessions too.** Earlier releases allowed it in shared sessions only. Who asked and what was pushed is shown only to people who can see that session.
+- In a session whose permission mode is `default`, the usual forms of a forced push and of a push that deletes a branch or tag ask a person first. Not every form is caught, so protect branches with GitHub's rules. In a session whose mode is `auto`, Claude Code's own rules decide.
+- An uploaded skill goes through the same checker as a push.
+- The set limits on the size of a push and on its number of branches are gone. A push is held in the api container's new volume, `push-scratch`, where all pushes together take up to `8` GiB. Check that the host's disk has that much room. It is not held in memory.
+
+<a id="push-요청이-없어지는-릴리스" />
+#### The release that removes push requests
+
+An agent now pushes with `git push` inside the session and opens the PR with a built-in tool. Push requests, which the server pushed after a turn ended, and PRs scheduled to open after such a push are gone.
+
+- **Waiting push requests and scheduled PRs end without being pushed.** Finish the waiting push requests before you upgrade and nothing has to be pushed again. What was left shows in the console and on its Slack card as not pushed because of the update, and the agent pushes it again when someone carries the conversation on. An approval given earlier does not carry over. For one that was on its way to GitHub during the upgrade, the server reads GitHub to see whether it arrived, and records it as unknown when it cannot tell.
+- **Seven built-in tools are gone.** Change saved instructions and skills that name them. When a session started on an earlier release calls one, the answer says what to use instead.
+
+| Removed tool | Use instead |
+| --- | --- |
+| `request_push`, `get_push_request` | `git push` |
+| `get_pull_request`, `get_ci_status`, `get_workflow_run` | `gh api` (read only) |
+| `close_pull_request`, `reopen_pull_request` | `state` of `update_pull_request` |
+
+- **The API paths under `/v1/sessions/{id}/push-requests` are gone.** Read the push records with `GET /v1/sessions/{id}/pushes`, and open and change PRs under `/v1/sessions/{id}/pull-requests`. Change scripts that call the old paths before you upgrade ([API guide](/reference/api-guide)).
+
+<a id="올리는-순서와-되돌리기" />
+#### Order and rollback
+
+Follow the [order](#2-control-host--egress-proxy--worker-순서) above: the api before the egress proxy and the worker. Until the api runs the new version, an egress proxy and a worker behave as in the earlier release. Reload open console tabs once every api runs the new version. A tab that was not reloaded cannot read a session's list of pushes. Even while an old and a new api run side by side, the same push request is not pushed twice.
+
+The migration of this change is `20261225231808_session_pushes`. It creates the table of push records, adds one column each to `agent_pushed_branches` and `agent_waits`, and widens the checks on `agent_waits`. Nothing is deleted, and the earlier release's push request tables stay.
+
+This change can be rolled back to `v0.6.19`, and there is nothing to delete when you do. If any conversation is hidden, read [the section below](#대화를-숨기고-삭제하는-릴리스) first. The following changes.
+
+- The default branch, tags, deletions and forced pushes are refused again, and so is `git push` in a private session.
+- A push request that ended in this release does not come back. Ask the agent again if you still need it.
+- A session that finished a turn in this release may go on as a new conversation, without the earlier one. The files of its workspace stay.
+- A session waiting for the CI of a commit with no PR may never be woken. Carry the conversation on to have the agent check again.
+
 <a id="대화를-숨기고-삭제하는-릴리스" />
 #### The release that hides and deletes conversations
 
@@ -186,6 +272,15 @@ Every sign-in method that an earlier release connected to an existing account be
 - **Before you upgrade, the primary owner checks that they can sign in with their original method.** That is the password, or the sign-in service the account was first made with.
 - If they cannot, the person who runs the server names another admin the primary owner with [`admin set-primary-owner`](/run-server/self-hosting/recover#프라이머리-오너가-사라졌을-때).
 - After the upgrade, sign in with the original method, disconnect the other one, then connect it again to confirm it ([linking and unlinking accounts](/run-server/self-hosting/sso#8-계정-연결과-끊기)).
+
+<a id="거절하는-비밀-설정-파일-이름이-늘어나는-릴리스" />
+#### The release that refuses more secret env file names
+
+The names of secret env files an agent may not read or write now include `.env.prod`, `.env.stage`, `.env.dev`, `.env.testing`, `.env.live`, `.env.bak`, `.env.backup`, `.env.old`, and names that start with `.env.` and end with `.local`. The same holds in subdirectories ([secrets and samples](/agents/permissions#workspace-rule-groups)).
+
+- A push is refused when a new commit adds or changes a file of such a name, also when it only moves one that was there or changes its permissions. A file that was in the repository before and is left alone does not stop a push. When such a file has to go in, a person pushes it ([secret check](/integrations/github#secret-check)).
+- In a repository where an agent needs to see such a file, keep a sample without the values (`.env.example`). Samples are not refused.
+- After a rollback only the earlier release's names are refused. A rollback needs no other step.
 
 <a id="v0618-다음-판으로-올릴-때" />
 ### Upgrading past `v0.6.18`
@@ -395,6 +490,17 @@ Upgrade in this order.
 3. In **Access by member**, check the results for a few admins and members.
 4. If only the permission document is wrong, follow [Undo a change](/roles-and-permissions#undo). Once you have saved assignments, do not roll back to `v0.6.15` or earlier. Those releases do not know about assignments and would not apply your denials.
 
+<a id="단일-서버-설치에서-응답-서버가-기본으로-켜지는-릴리스" />
+#### Release that turns the response server on by default on a single server
+
+From `v0.6.17`, an installation run with `scripts/test-ops.sh` has the response server (`conversation-runtime`) on by default. An installation that never turned it on gets it at the next `upgrade` or `start`, and each container uses `2560m` more memory. There is nothing to add to the env file.
+
+- To upgrade without it, add `--no-conversation-runtime` to `upgrade`. If you have already upgraded, turn it off with `start --no-conversation-runtime`. Later `upgrade` and `start` runs keep the choice.
+- Before you turn it off, set agents that are `on` or `shadow` to **Off** ([how to find them](/run-server/self-hosting/upgrade-kubernetes#대화-런타임이-기본으로-켜지는-릴리스)). Without a response server, mentions and direct messages get no answer, and the person who called is told so after about 2 minutes.
+- To turn it back on, use `start --conversation-runtime`.
+
+Compose files you run yourself do not change. They have a response server only when you add `infra/compose.conversation-runtime.yml`.
+
 <a id="v0615-다음-판으로-올릴-때" />
 ### Upgrading past `v0.6.15`
 
@@ -408,7 +514,7 @@ From this release nothing reads `EGRESS_ALLOWLIST` or `EGRESS_PRIVATE_ALLOWLIST`
 
 This release's migration deletes the rows of the registered user variables and their grants. It cannot be undone, and the values cannot be read after the upgrade. Copy any value you have not saved elsewhere before you upgrade. Copies inside a database backup are not deleted by this release, so let them age out with your backup retention if you do not want them. The APIs under `/v1/workspace/variables` and `/v1/agents/{id}/variables` are gone too and return 404.
 
-The variable values copied into older sessions are deleted by the migration of the release after `v0.6.17`, from open and closed sessions alike, also when you skip the releases before it. Variable names and version numbers stay. It cannot be undone, and from that release the upgrade check (`upgrade-check`) no longer says how many variables are left.
+The variable values copied into older sessions are deleted by the migration of the release after `v0.6.17`, from open and closed sessions alike, also when you skip the releases before it. Variable names and version numbers stay until [the release after `v0.6.19`](#사용자-변수의-표와-열을-지우는-릴리스) deletes them. It cannot be undone, and from that release the upgrade check (`upgrade-check`) no longer says how many variables are left.
 
 <a id="litellm-단가-스냅샷을-지우는-릴리스" />
 #### The release that removes the LiteLLM price snapshot
@@ -561,7 +667,7 @@ From this release the installation has a maximum lifetime, in days, for a sign-i
 
 From this release a session already started also settles its skill list again from the current skill attachments when a turn starts. When you change an attachment, approve a new version, or turn a skill off, it takes the changed list from its next turn ([Skills in a session](/agents/skills#skills-in-a-session)). There is no migration.
 
-- **Upgrade the web before the api, or together with it.** When no new list can be settled and a session keeps running on its previous list, the api sends the new value `skills_unresolved` in `agent.release_unapplied_reason` of the session response. An earlier web does not know the value and shows no reason on the session screen.
+- **Upgrade the web before the api, or together with it.** When no new list can be settled and a session keeps running on its previous list, the api sends the new value `skills_unresolved` in the session response as the reason the settings were not applied. An earlier web does not know the value and shows no reason on the session screen.
 - Nothing to remove on rollback. After a rollback a session keeps the skill list it has to the end.
 
 <a id="감사-기록을-보존-기간-뒤에도-지우지-않는-릴리스" />

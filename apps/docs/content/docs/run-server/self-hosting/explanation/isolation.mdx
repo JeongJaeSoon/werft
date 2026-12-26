@@ -65,7 +65,7 @@ worker 컨테이너(`WORKER_IMAGE`)에는 Docker socket과 host `HOME`을 마운
 
 - **bootstrap·제어**: `WORKER_EXECUTION_ID`, `WORKER_EXECUTION_GENERATION`, `WORKER_BOOTSTRAP_NONCE`, `WORKER_GATEWAY_URL`
 - **프록시·credential route**: `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY`(대소문자 양쪽, proxy 자신 이름 포함), `NODE_USE_ENV_PROXY=1`, `WORKER_EGRESS_CREDENTIAL_URL`
-- **object store 범위**: `S3_BUCKET`, `AWS_REGION`, `WORKER_OBJECT_PREFIX`(`sessions/<sessionId>/`). object store 자격 증명과 endpoint는 넘기지 않으며(scheduler는 bucket·region 미설정 시 기동 거부), worker는 proxy의 object store route로만 접근한다. worker 안의 `scopedCheckpointObjectStore`는 prefix 밖 key를 빠르게 거절하는 보조 검사이며, `@werft-ai/storage`를 import하는 파일은 하나로 고정된다. backend는 create 오류 메시지에서 nonce를 제거한다.
+- **object store 범위**: `S3_BUCKET`, `AWS_REGION`, `WORKER_OBJECT_PREFIX`(`sessions/<sessionId>/`). 데운 worker는 세션 없이 뜨므로 `WORKER_OBJECT_PREFIX`를 받지 않고, 세션을 받을 때 claim 응답에서 자기 범위를 받는다. 그전에는 object store를 쓸 수 없다. object store 자격 증명과 endpoint는 넘기지 않으며(scheduler는 bucket·region 미설정 시 기동 거부), worker는 proxy의 object store route로만 접근한다. worker 안의 `scopedCheckpointObjectStore`는 prefix 밖 key를 빠르게 거절하는 보조 검사이며, `@werft-ai/storage`를 import하는 파일은 하나로 고정된다. backend는 create 오류 메시지에서 nonce를 제거한다.
 
 worker는 claim 응답을 받은 뒤 가장 먼저 heartbeat를 보내 API가 수락한 뒤에만 파일을 쓰고 engine을 띄운다. 그 이후 `WORKER_BOOTSTRAP_NONCE`로 claim을 다시 보내도 `401`로 거절되므로 컨테이너 init 환경에 남은 nonce를 도구 명령이 읽어도 재사용할 수 없다. 첫 heartbeat가 `401`이나 `409 STALE_EPOCH`로 거절되면 claim을 한 번 재시도하고, 다시 거절되면 engine을 띄우지 않고 종료한다.
 
@@ -75,8 +75,7 @@ Linux worker는 Claude 엔진에 시작용 라이브러리를 붙여 엔진을 n
 
 ### 에이전트의 실행 격리 수준
 
-에이전트마다 worker가 도는 울타리의 세기를 `reduced`, `standard`, `highest` 중에서 정한다. 새 에이전트도 이미 있던 에이전트도 기본은 `standard`다. `PATCH /v1/agents/{id}`의 `security_level`로 바꾸고(에이전트 관리자와 워크스페이스 어드민만, 에이전트 키는 거절), 변경 이력에 들어가는 설정이 아니므로 `active_release_id`와 `activation_revision`은 그대로다. 에이전트를 읽으면 늘 이 값이 실리고, 에이전트 키가 자기 에이전트를 읽을 때도 보인다. 바꾼 값은 `update_agent` receipt에 `security_level`과 `security_level_before`로 남고, 같은 값을 다시 보내면 receipt를 남기지 않는다. scheduler는 세션의 worker를 띄우기 전에 이 값을 읽어 정하므로, 바꾼 값은 그 세션의 다음 worker부터 닿는다. 이미 도는 worker는 끝날 때까지 그대로다.
-
+에이전트마다 worker가 도는 울타리의 세기를 `reduced`, `standard`, `highest` 중에서 정한다. 새 에이전트도 이미 있던 에이전트도 기본은 `standard`다. `PATCH /v1/agents/{id}`의 `security_level`로 바꾸고(에이전트 관리자와 워크스페이스 어드민만, 에이전트 키는 거절), 변경 이력에 들어가는 설정이 아니므로 `active_settings_id`와 `activation_revision`은 그대로다. 에이전트를 읽으면 늘 이 값이 실리고, 에이전트 키가 자기 에이전트를 읽을 때도 보인다. 바꾼 값은 `update_agent` receipt에 `security_level`과 `security_level_before`로 남고, 같은 값을 다시 보내면 receipt를 남기지 않는다. scheduler는 세션의 worker를 띄우기 전에 이 값을 읽어 정하므로, 바꾼 값은 그 세션의 다음 worker부터 닿는다. 이미 도는 worker는 끝날 때까지 그대로다.
 거절하는 요청은 둘뿐이다. 설치에 런타임이 준비되지 않은 `highest`로 바꾸는 요청은 `400`과 `details.reason_code` `isolation_level_unavailable`로, 설치가 정한 가장 낮은 수준보다 낮은 수준으로 바꾸는 요청은 아래에 적은 대로 `isolation_level_below_lowest`로 거절한다. 가장 낮은 수준을 정하지 않은 설치에서는 `reduced`와 `standard`를 늘 고를 수 있다. Kubernetes 설치에서 `highest`는 `worker.vm.runtimeClassName`을 채운 설치에만 있고(api가 `EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS`로 읽는다), `standard`의 런타임은 `worker.runtimeClassName`이다(api가 `EXECUTION_K8S_WORKER_RUNTIME_CLASS`로 읽는다). 표준 런타임이 준비되지 않은 설치, 곧 Kubernetes에서 `worker.runtimeClassName`이 빈 설치와 Docker Compose 설치에서도 `standard`를 골라 둘 수 있고, worker는 노드나 Docker 데몬의 기본 런타임으로 뜬다. Docker Compose 설치에는 RuntimeClass가 없으므로 둘 다 준비되지 않은 것으로 본다. Kubernetes(Helm chart) 설치에서는 이 값을 직접 넣을 수 없다. `api.extraEnv`, `scheduler.extraEnv`, `config.limits` 어디에든 `EXECUTION_BACKEND`, `EXECUTION_K8S_WORKER_RUNTIME_CLASS`, `EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS`를 적으면 chart가 렌더를 거절한다. 수준은 `worker.runtimeClassName`과 `worker.vm.runtimeClassName`으로 정한다. 에이전트가 이미 가진 수준을 다시 보내는 요청은 `highest`여도 거절하지 않으므로, 설치에서 `highest`가 빠진 뒤에도 그 수준의 에이전트는 다른 칸을 그대로 저장한다. 설치가 worker의 가장 낮은 수준(아래 "실행 격리 수준과 worker runtime")을 정했으면 그보다 낮은 수준으로 바꾸는 요청을 `400`과 `details.reason_code` `isolation_level_below_lowest`로 먼저 거절한다. 이 거절도 이미 가진 수준을 다시 보내는 요청에는 적용하지 않는다.
 
 웹에서는 에이전트의 **설정 → 실행 격리 수준**에서 고른다. 이 설치에서 고를 수 없는 수준은 까닭과 함께 회색으로 보인다. gVisor가 준비되지 않은 설치에서는 표준에 가벼움과 같게 실행된다고 적힌다(API의 `standard_runtime_available`이 `false`다). 더 낮은 수준은 이 설치에서 무엇이 달라지는지 확인한 뒤에 저장된다. API는 고를 수 없는 수준과 까닭을 `GET /v1/agents/{id}`의 `unavailable_security_levels`로 알려 주며, 까닭은 거절할 때의 `reason_code`와 같다.
@@ -89,8 +88,7 @@ worker가 세션을 맡을 때마다 그 worker가 어떻게 떴는지 한 줄�
 
 ### 에이전트의 Docker 정책
 
-에이전트마다 `docker_policy`가 있고 값은 `repository`와 `blocked` 둘이다. 기본은 `repository`이며 이미 있던 에이전트도 모두 `repository`다. `repository`는 에이전트에 붙은 저장소의 파일이 Docker를 켜면 켜진다는 뜻이고, `blocked`는 에이전트 관리자나 워크스페이스 어드민이 일부러 막았다는 뜻으로 저장소의 파일보다 늘 앞선다. 이 값으로 Docker를 켤 수는 없다. `PATCH /v1/agents/{id}`의 `docker_policy`로 바꾸고(에이전트 관리자와 워크스페이스 어드민만, API 키는 거절), 변경 이력에 들어가는 설정이 아니므로 `active_release_id`와 `activation_revision`은 그대로다. 바꾼 값은 `update_agent` receipt에 `docker_policy`와 `docker_policy_before`로 남고, 같은 값을 다시 보내면 receipt를 남기지 않는다. `repository`와 `blocked` 밖의 값은 `400`이다. 이 값을 worker를 띄울 때 읽는 일은 아직 없으므로 지금은 어떤 값이어도 동작이 바뀌지 않는다.
-
+에이전트마다 `docker_policy`가 있고 값은 `repository`와 `blocked` 둘이다. 기본은 `repository`이며 이미 있던 에이전트도 모두 `repository`다. `repository`는 에이전트에 붙은 저장소의 파일이 Docker를 켜면 켜진다는 뜻이고, `blocked`는 에이전트 관리자나 워크스페이스 어드민이 일부러 막았다는 뜻으로 저장소의 파일보다 늘 앞선다. 이 값으로 Docker를 켤 수는 없다. `PATCH /v1/agents/{id}`의 `docker_policy`로 바꾸고(에이전트 관리자와 워크스페이스 어드민만, API 키는 거절), 변경 이력에 들어가는 설정이 아니므로 `active_settings_id`와 `activation_revision`은 그대로다. 바꾼 값은 `update_agent` receipt에 `docker_policy`와 `docker_policy_before`로 남고, 같은 값을 다시 보내면 receipt를 남기지 않는다. `repository`와 `blocked` 밖의 값은 `400`이다. 이 값을 worker를 띄울 때 읽는 일은 아직 없으므로 지금은 어떤 값이어도 동작이 바뀌지 않는다.
 ### 단일 서버 설치의 한계
 
 Compose의 Werft 서버 컨테이너(`api`, `scheduler`, `reconciler`, `slack`과 일회용 `migrate`, `maintenance`)는 Kubernetes chart의 Pod와 같은 제한으로 돈다. 루트 파일 시스템은 읽기 전용이고, capability를 모두 버리며, 권한을 새로 얻을 수 없다. 쓸 수 있는 곳은 크기가 정해진 메모리 `/tmp`뿐이다.
@@ -149,7 +147,7 @@ CONNECT 터널은 TLS만 허용한다. proxy는 `200 Connection Established` 뒤
 - **Go**: `/@v/list`는 높은 버전부터 최대 `20`개의 `.info` `Time`을 조회해 대기 버전을 제외하며, `.info`·`@latest`·`.mod`·`.zip`은 `Last-Modified` 또는 `.info` 시각으로 검사해 `403`을 반환한다. 가장 높은 버전이나 go 명령이 latest로 고르는 버전(가장 높은 release, `+incompatible`이 아닌 것 먼저)이 대기 중이면, proxy가 그 버전의 `go.mod`에 적힌 `retract`를 대신 읽어 철회된 버전도 `/@v/list`에서 뺀다(`go list -m -versions`에 보이지 않는다). 가장 높은 버전이 대기 중인 prerelease이면 go보다 더 뺄 수 있지만 목록에서만이고, 그 버전의 대기가 끝나면 풀린다. 철회된 버전도 `go get <module>@<version>`처럼 버전을 적으면 받는다. 남은 버전이 모두 빠져 목록이 비면 go는 `@latest`를 묻고, 그 답이 대기 중인 버전이면 대기가 끝날 때까지 `403`이다. 그 본문에는 받을 수 있게 되는 시각과, 기다림을 마친 버전은 적으면 받는다는 안내가 있다. `go.mod`를 읽지 못하면(오류·`5`초 초과·`16` MiB 초과·해석 실패) 그 파일의 `retract` 없이 목록을 주고 proxy 로그에 `Credential route Go retractions unread` 경고를 남긴다.
 - **PyPI**: 게시 시각(PEP 700 `upload-time`)은 JSON index(`Accept: application/vnd.pypi.simple.v1+json`, pip 22.2 이상의 기본값)에만 있으므로, 대기 중에는 HTML index와 JSON API(`/pypi/<이름>/json`)를 `403`으로 거절한다. JSON index에서는 버전마다 가장 늦게 올라간 파일의 시각을 그 버전의 시각으로 보고, 대기 중인 버전과 시각 없는 파일이 있는 버전의 파일을 모두 뺀 뒤 `ETag`를 다시 만든다. `pypi-files`의 파일은 파일 이름의 버전으로 `Last-Modified` 또는 먼저 읽은 index의 시각을 확인해 대기 중이면 `403`을 반환하며, 시각을 모르거나(index를 읽기 전, 시각 없는 파일) 이름에서 버전을 읽지 못하는 파일도 `403`이다.
 
-작업 세션의 `request_push`는 추가된 줄에 내부 패키지 route 주소(`/packages/<npm|github-npm|rubygems|github-rubygems|go|gosum|pypi|pypi-files>/`)가 포함되면 `internal_registry_address`로 거절하고 `get_push_request`의 `push_error`에 이유와 파일 경로를 반환한다(원격 기존 줄·삭제 줄과 별도 원격 MCP 서버 쓰기는 제외). proxy 로그는 `Credential route`(`purpose: packages`, `registry`, `session_id`, `attempt_id`), `Credential route redirect followed`(`to_host`, `to_port`), `Credential route redirect refused`, `Credential route denied`를 남긴다.
+세션의 `git push`는 추가된 줄에 내부 패키지 route 주소(`/packages/<npm|github-npm|rubygems|github-rubygems|go|gosum|pypi|pypi-files>/`)가 포함되면 `internal_registry_address`로 거절하고 `git push`의 출력에 이유와 파일 경로를 보여 준다(원격 기존 줄·삭제 줄과 별도 원격 MCP 서버 쓰기는 제외). proxy 로그는 `Credential route`(`purpose: packages`, `registry`, `session_id`, `attempt_id`), `Credential route redirect followed`(`to_host`, `to_port`), `Credential route redirect refused`, `Credential route denied`를 남긴다.
 
 ### provider 키와 저장소 자격 증명
 
@@ -255,7 +253,7 @@ scheduler pass는 PostgreSQL advisory lock(`pg_try_advisory_lock`) 하나로 직
 
 worker Pod(`app.kubernetes.io/part-of=werft`, `app.kubernetes.io/component=worker`, `werft.installation=<installationId>`)는 모든 ingress를 차단하고, egress는 `egress-proxy`의 포트 `3128`·`3129`로만 허용한다. DB, `api`, 다른 worker, cloud metadata에 직접 닿지 않으며 `api` gateway 요청도 proxy를 거친다. 자기 노드의 주소는 네트워크 플러그인에 따라 닿을 수 있다. [Pod가 도는 노드와 그 Pod 사이의 통신은 늘 허용된다](https://kubernetes.io/docs/concepts/services-networking/network-policies/). 설치·업그레이드 뒤의 격리 확인이 노드의 `10250`·`22` 포트를 시험해 연결되면 `WARNING` 줄을 남긴다([노드 포트 줄 읽기](/run-server/self-hosting/kubernetes#node-ports)). EKS에서는 아직 재지 않았다. `egress-proxy`는 worker에게서만, `api` authorizer(`3100`)는 `egress-proxy`에게서만 연결을 받는다. 클러스터 CNI가 NetworkPolicy를 강제해야 효과가 있다(kind의 kindnet은 기본 강제, EKS는 VPC CNI network policy agent 활성화 필요).
 
-worker와 `egress-proxy`는 서비스 메시(Istio) 밖에 둔다. 경계는 NetworkPolicy 하나여야 하기 때문이다. sidecar를 붙이면 worker는 istiod와 DNS가 막혀 설정을 받지 못하고, `egress-proxy`가 보는 출발 주소가 모든 worker에서 같은 한 주소가 되어 worker의 egress report 토큰을 출발 주소에 묶는 보호가 약해진다. 그래서 chart와 scheduler는 이 Pod들에 mesh 제외 label을 단다. 설치 쪽 안내는 [서비스 메시(Istio)가 있는 클러스터](/run-server/self-hosting/kubernetes#service-mesh)에 있다.
+worker와 `egress-proxy`는 서비스 메시(Istio) 밖에 둔다. 경계는 NetworkPolicy 하나여야 하기 때문이다. sidecar를 붙이면 worker는 istiod와 DNS가 막혀 설정을 받지 못하고, `egress-proxy`가 보는 출발 주소가 모든 worker에서 같은 한 주소가 되어 worker의 외부 접속 추적 번호를 출발 주소에 묶는 보호가 약해진다. 그래서 chart와 scheduler는 이 Pod들에 mesh 제외 label을 단다. 설치 쪽 안내는 [서비스 메시(Istio)가 있는 클러스터](/run-server/self-hosting/kubernetes#service-mesh)에 있다.
 
 ### worker namespace [#worker-namespace]
 
@@ -264,7 +262,7 @@ worker와 `egress-proxy`는 서비스 메시(Istio) 밖에 둔다. 경계는 Net
 - 이름은 `worker.namespace.name`으로 정한다. 이미 만든 namespace를 쓰려면 `worker.namespace.create=false`로 둔다. chart가 만든 namespace에는 `helm.sh/resource-policy: keep`이 붙어 `helm uninstall` 뒤에도 남는다.
 - 나누지 않고 예전처럼 release namespace 하나에 두려면 새 설치에서도 `worker.namespace.name`에 release namespace 이름을 그대로 준다(예: `--namespace werft`면 `worker.namespace.name=werft`). 그러면 chart는 namespace를 만들지 않고(`create`는 쓰이지 않는다), worker 자원·scheduler Role·worker NetworkPolicy·ServiceAccount가 모두 release namespace에 생기며, pull Secret을 따로 둘 필요도 PSA 라벨을 옮길 일도 없다. 대신 나누기가 막으려던 것이 다시 열린다.
   - scheduler가 Secret을 만들고 읽고 지우는 Role이 release namespace에 있으므로, scheduler 권한으로 그 namespace의 DB·OIDC·credential Secret과 master key에 닿는다.
-  - 같은 Role로 scheduler가 release namespace의 Secret과 Pod 로그(`pods/log`)를 읽고, Pod와 PersistentVolumeClaim(PVC)을 만들고 지울 수 있다. 그래서 그 namespace의 다른 ServiceAccount로 Pod를 띄울 수 있고(`serviceAccounts.api`에 IRSA를 단 설치(`values-aws.example.yaml`)라면 api의 cloud IAM 역할까지 닿는다), 본체 Pod(api, egress-proxy 등)를 지우거나 본체 라벨을 단 Pod로 본체 Service로 가는 연결을 받을 수 있다. 운영자가 그 namespace에 둔 PVC를 지우거나, 그 PVC를 붙인 Pod를 띄워 데이터를 읽을 수 있다. worker 네트워크 길도 release namespace의 Pod에 열린다(아래 항목).
+  - 같은 Role로 scheduler가 release namespace의 Secret과 Pod 로그(`pods/log`)를 읽고, Pod와 PersistentVolumeClaim(PVC)을 만들고 지울 수 있다. 그래서 그 namespace의 다른 ServiceAccount로 Pod를 띄울 수 있고(`serviceAccounts.api`에 IRSA를 단 설치(`values-aws.example.yaml`)라면 api의 cloud IAM 역할까지 닿는다), 본체 Pod(api, egress-proxy 등)를 지우거나 본체 라벨을 단 Pod로 본체 Service로 가는 연결을 받을 수 있다. Pod를 고치는 권한(`patch`, 데운 자리가 세션을 받을 때 쓴다)도 있어서 본체 Pod의 이미지를 바꿀 수 있다. 운영자가 그 namespace에 둔 PVC를 지우거나, 그 PVC를 붙인 Pod를 띄워 데이터를 읽을 수 있다. worker 네트워크 길도 release namespace의 Pod에 열린다(아래 항목).
   - worker NetworkPolicy가 worker namespace와 release namespace를 가르지 못한다. release namespace에서 worker label을 붙인 Pod도 그 정책이 허용하는 길(`egress-proxy`·`api`)을 얻는다.
 - `imagePullSecrets`의 Secret은 worker namespace에도 같은 이름으로 있어야 한다. chart는 Secret을 복사하지 않으며, 클러스터에 닿는 설치에서는 없을 때 이유와 만드는 명령을 보이고 멈춘다.
 - chart가 만드는 worker namespace에는 release namespace의 Pod Security Admission 라벨(`pod-security.kubernetes.io/*`)을 설치·업그레이드 때 읽어 옮겨 단다. worker는 release namespace에서 받던 수준을 그대로 받으며, worker Pod가 그 수준을 만족하지 못하면 worker가 뜨지 않는다. `worker.namespace.podSecurity`(예: `{enforce: restricted}`)로 정한 값은 옮긴 같은 이름의 값보다 먼저다. render가 클러스터를 읽지 못하는 설치(`helm template`, GitOps)와 `worker.namespace.create=false`로 미리 만든 namespace에는 옮기지 못하므로, NOTES의 안내대로 worker namespace에 PSA 라벨을 직접 단다.
@@ -306,7 +304,7 @@ system 설정은 우선순위가 가장 낮으므로 세션 안에서 `git confi
 
 worker 이미지에는 GitHub CLI(`gh`, `/usr/local/bin/gh`, 이미지 크기 약 `38`MB 증가)가 포함되어 있다. 이미지에는 로그인이나 token이 없다.
 
-GitHub를 켠 에이전트의 공유 세션은 `GH_TOKEN`과 `GITHUB_TOKEN`에 세션마다 다른 자리표시 값을 받고, `api.github.com:443`은 허용 주소에 없어도 열린다. egress proxy가 HTTPS를 풀어 요청마다 API에 묻는다.
+GitHub를 켠 에이전트의 세션은 공유 세션이든 개인 세션(DM, 나만 보기)이든 `GH_TOKEN`과 `GITHUB_TOKEN`에 세션마다 다른 자리표시 값을 받고, `api.github.com:443`은 허용 주소에 없어도 열린다. egress proxy가 HTTPS를 풀어 요청마다 API에 묻는다.
 
 - `Authorization`이 자리표시 값이면 GitHub App의 읽기 전용 token으로 바꾼다. token은 그 세션이 쓸 수 있는 저장소로 자른다. `GET`·`HEAD`와 `POST /graphql` 밖의 요청은 `403`(`github_read_only`)과 쓸 수 있는 길의 안내로 거절한다.
 - 자리표시 값이 아닌 인증 값은 떼고, 인증 없는 요청으로 보낸다. 대화에 붙여 넣은 token은 `api.github.com`으로 나가지 않는다.
@@ -315,6 +313,6 @@ GitHub를 켠 에이전트의 공유 세션은 `GH_TOKEN`과 `GITHUB_TOKEN`에 �
 
 동작마다 보이는 이름과 기록은 [GitHub 연동](/integrations/github#session-github)에 있다.
 
-개인 세션(DM, 나만 보기)과 GitHub를 끈 에이전트의 세션에는 자리표시 값이 없고 `api.github.com`은 허용 주소 규칙만 따른다. 허용 주소에 없으면 `gh --version`·`gh help`처럼 오프라인 명령만 동작하고, 세션이 `GH_TOKEN`을 넣어도 proxy가 `api.github.com:443` CONNECT를 `destination is not allowlisted`(`Forbidden`)로 차단한다. 워크스페이스 어드민이 [허용 주소](/agents/network-access)에 `api.github.com:443`을 추가하면 이런 세션은 자체 token으로 GitHub API를 직접 호출할 수 있으며, 이 호출에는 플랫폼의 push 정책과 브랜치 제한이 적용되지 않는다. 이런 세션의 GitHub 쓰기를 내장 `github` MCP 서버로만 제한하려면 `api.github.com:443`을 허용 주소에 넣지 않는다. `gh`는 worker Dockerfile이 소스에서 빌드하며, 버전은 `GH_VERSION`과 소스 sha256으로 고정되어 수동으로 갱신한다.
+GitHub를 끈 에이전트의 세션에는 자리표시 값이 없고 `api.github.com`은 허용 주소 규칙만 따른다. 허용 주소에 없으면 `gh --version`·`gh help`처럼 오프라인 명령만 동작하고, 세션이 `GH_TOKEN`을 넣어도 proxy가 `api.github.com:443` CONNECT를 `destination is not allowlisted`(`Forbidden`)로 차단한다. 워크스페이스 어드민이 [허용 주소](/agents/network-access)에 `api.github.com:443`을 추가하면 이런 세션은 자체 token으로 GitHub API를 직접 호출할 수 있으며, 이 호출은 플랫폼의 push 정책과 검사, 기록을 거치지 않는다. 이런 세션이 GitHub에 쓰지 못하게 하려면 `api.github.com:443`을 허용 주소에 넣지 않는다. `gh`는 worker Dockerfile이 소스에서 빌드하며, 버전은 `GH_VERSION`과 소스 sha256으로 고정되어 수동으로 갱신한다.
 
 도구가 사용할 패키지 runtime 추가는 [사용자 이미지 빌드](/run-server/self-hosting/build-images)를 따른다.

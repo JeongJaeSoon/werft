@@ -124,7 +124,7 @@ function renderInbox({
     title,
     status: "needs_input",
     ...(agent
-      ? { agent: { id: "agt_1", name: agent, release_version_no: 1 } }
+      ? { agent: { id: "agt_1", name: agent, settings_version_no: 1 } }
       : {}),
     agent_hidden: agentHidden,
     ...(startedBy

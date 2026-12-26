@@ -90,8 +90,6 @@ export const baseline: Baseline = {
     "apps/worker/src/conversation/conversation-tools.ts -> packages/contracts/src/conversations/repository-reads.ts",
     // What the code held when L1 came in, after the db root move: each pair
     // is a Wache file a Kiel file loads, or one that declares a name it uses.
-    "packages/db/src/action/push-follow-ups.ts -> packages/db/src/conversations/index.ts",
-    "packages/db/src/action/push-follow-ups.ts -> packages/db/src/conversations/turn-sources.ts",
     // A foreign key declaration, kept on purpose: the database guards it.
     "packages/db/src/limits/schema.ts -> packages/db/src/conversations/schema.ts",
     // A foreign key declaration, kept on purpose: the database guards it.
@@ -168,12 +166,8 @@ export const baseline: Baseline = {
     "packages/db/src/access-control/login-settings.ts -> packages/db/src/sessions/index.ts",
     "packages/db/src/access-control/login-settings.ts -> packages/db/src/sessions/installation-settings.ts",
     "packages/db/src/access-control/login-settings.ts -> packages/db/src/sessions/receipt-writes.ts",
-    "packages/db/src/access-control/member-teams.ts -> packages/db/src/limits/budget-accounts.ts",
-    "packages/db/src/access-control/member-teams.ts -> packages/db/src/limits/index.ts",
     "packages/db/src/access-control/member-teams.ts -> packages/db/src/sessions/index.ts",
-    "packages/db/src/access-control/member-teams.ts -> packages/db/src/sessions/provider-usage.ts",
     "packages/db/src/access-control/member-teams.ts -> packages/db/src/sessions/receipt-writes.ts",
-    "packages/db/src/access-control/member-teams.ts -> packages/platform/src/limits/budget-accounts.ts",
     "packages/db/src/access-control/members.ts -> packages/contracts/src/api/admission-sets.ts",
     "packages/db/src/access-control/members.ts -> packages/contracts/src/api/session.ts",
     "packages/db/src/access-control/members.ts -> packages/db/src/sessions/departed-turns.ts",
@@ -436,7 +430,6 @@ export const baseline: Baseline = {
     "packages/platform/src/extensions/builtin/parts/wait.ts -> packages/platform/src/waits/index.ts",
     "packages/platform/src/extensions/builtin/parts/wait.ts -> packages/platform/src/waits/ports/wait-arm-store.ts",
     "packages/platform/src/extensions/builtin/parts/wait.ts -> packages/platform/src/waits/wait-github-read.ts",
-    "packages/platform/src/extensions/builtin/parts/wait.ts -> packages/platform/src/waits/wait-rules.ts",
     "packages/platform/src/extensions/bundles/resolve.ts -> packages/contracts/src/api/skills.ts",
     "packages/platform/src/extensions/bundles/session-attachments.ts -> packages/contracts/src/api/session.ts",
     "packages/platform/src/extensions/bundles/session-extensions.ts -> packages/contracts/src/api/session.ts",
@@ -715,6 +708,7 @@ export const pathFixed: readonly string[] = [
   "packages/platform/src/testing/notifiable-contract.ts",
   "packages/platform/src/testing/pull-request-mergeable-contract.ts",
   "packages/platform/src/testing/pull-request-readable-contract.ts",
+  "packages/platform/src/testing/pull-request-world.ts",
   "packages/platform/src/testing/pull-request-writable-contract.ts",
   "packages/platform/src/testing/push-scan.ts",
   "packages/platform/src/testing/pushable-contract.ts",

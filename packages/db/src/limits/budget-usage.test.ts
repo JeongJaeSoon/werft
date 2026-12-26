@@ -142,10 +142,7 @@ describe("a team's budget usage this month, read from its ledger account", () =>
     await sessionCall(estimated.callId, { costUsd: 3.2, estimated: true });
 
     expect(
-      await budgetUsageOf(db, workspaceId, owner, {
-        costUsd: 100,
-        tokens: null,
-      }),
+      await budgetUsageOf(db, workspaceId, owner, { costUsd: 100 }),
     ).toEqual({
       periodStart: thisMonth(),
       timeZone: "UTC",
@@ -154,7 +151,7 @@ describe("a team's budget usage this month, read from its ledger account", () =>
       costUsd: { spent: 83.2, reserved: 0, agentStopped: true, stopped: false },
       convertedCostUsd: 0,
       convertedInWorkspace: false,
-      tokens: { spent: 1050, reserved: 0, agentStopped: null, stopped: null },
+      tokens: { spent: 1050, reserved: 0 },
     });
   });
 
@@ -166,7 +163,6 @@ describe("a team's budget usage this month, read from its ledger account", () =>
 
     const usage = await budgetUsageOf(db, workspaceId, owner, {
       costUsd: 100,
-      tokens: null,
     });
 
     expect(usage.timeZone).toBe("Asia/Seoul");
@@ -180,7 +176,7 @@ describe("a team's budget usage this month, read from its ledger account", () =>
           db,
           workspaceId,
           owner,
-          { costUsd: 100, tokens: null },
+          { costUsd: 100 },
         );
         return { periodStart, timeZone };
       });
@@ -225,13 +221,10 @@ describe("a team's budget usage this month, read from its ledger account", () =>
     await charge(choice, { costUsd: 15, tokens: 10 }, false);
 
     expect(
-      await budgetUsageOf(db, workspaceId, owner, {
-        costUsd: 100,
-        tokens: 1_000_000,
-      }),
+      await budgetUsageOf(db, workspaceId, owner, { costUsd: 100 }),
     ).toMatchObject({
       costUsd: { spent: 70, reserved: 15, agentStopped: true },
-      tokens: { spent: 10, reserved: 10, agentStopped: false },
+      tokens: { spent: 10, reserved: 10 },
     });
   });
 
@@ -240,28 +233,8 @@ describe("a team's budget usage this month, read from its ledger account", () =>
     await charge(choice, { costUsd: 70, tokens: 10 });
 
     expect(
-      (
-        await budgetUsageOf(db, workspaceId, owner, {
-          costUsd: 100,
-          tokens: null,
-        })
-      ).costUsd,
+      (await budgetUsageOf(db, workspaceId, owner, { costUsd: 100 })).costUsd,
     ).toEqual({ spent: 70, reserved: 0, agentStopped: false, stopped: false });
-  });
-
-  test("a part with no limit has spent alone: no stop is judged on it", async () => {
-    const { owner, choice } = newTeam();
-    await charge(choice, { costUsd: 12.5, tokens: 300 });
-
-    expect(
-      await budgetUsageOf(db, workspaceId, owner, {
-        costUsd: null,
-        tokens: null,
-      }),
-    ).toMatchObject({
-      costUsd: { spent: 12.5, reserved: 0, agentStopped: null },
-      tokens: { spent: 300, reserved: 0, agentStopped: null },
-    });
   });
 
   test("a preview session's call charged to the team is in the total", async () => {
@@ -276,10 +249,7 @@ describe("a team's budget usage this month, read from its ledger account", () =>
     await sessionCall(run.callId, { costUsd: 7.5, estimated: false });
 
     expect(
-      await budgetUsageOf(db, workspaceId, owner, {
-        costUsd: 100,
-        tokens: null,
-      }),
+      await budgetUsageOf(db, workspaceId, owner, { costUsd: 100 }),
     ).toMatchObject({
       costUsd: { spent: 20, reserved: 0, agentStopped: false },
       tokens: { spent: 200 },
@@ -300,10 +270,7 @@ describe("a team's budget usage this month, read from its ledger account", () =>
     });
 
     expect(
-      await budgetUsageOf(db, workspaceId, owner, {
-        costUsd: 100,
-        tokens: 100,
-      }),
+      await budgetUsageOf(db, workspaceId, owner, { costUsd: 100 }),
     ).toEqual({
       periodStart: thisMonth(),
       timeZone: "UTC",
@@ -312,7 +279,7 @@ describe("a team's budget usage this month, read from its ledger account", () =>
       costUsd: { spent: 0, reserved: 0, agentStopped: false, stopped: false },
       convertedCostUsd: 0,
       convertedInWorkspace: false,
-      tokens: { spent: 0, reserved: 0, agentStopped: false, stopped: false },
+      tokens: { spent: 0, reserved: 0 },
     });
   });
 
@@ -404,12 +371,8 @@ describe("a team's budget usage this month, read from its ledger account", () =>
     await conversationCall(talkReported, false);
 
     expect(
-      (
-        await budgetUsageOf(db, workspaceId, owner, {
-          costUsd: null,
-          tokens: null,
-        })
-      ).estimatedCallCount,
+      (await budgetUsageOf(db, workspaceId, owner, { costUsd: 100 }))
+        .estimatedCallCount,
     ).toBe(2);
   });
 });

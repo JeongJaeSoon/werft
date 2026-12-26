@@ -219,8 +219,8 @@ function displayFor(requestId: string): SurfacePromptCard["display"] {
       targetBranch: "agent/x",
       gitCommit: "a".repeat(40),
       state: "rejected",
+      endedUnsent: true,
       decidedByUserId: null,
-      createdAt: NOW.toISOString(),
     };
   }
   if (requestId.startsWith("q")) {
@@ -1460,12 +1460,12 @@ describe("Slack interactions", () => {
     ]) {
       calls = [];
       expect(await send(press(action, { s: SESSION, r: PUSH }))).toMatchObject({
-        result: "push_approval_removed",
+        result: "push_not_sent",
       });
       expect(called("update")).toHaveLength(1);
       const [told] = called("ephemeral");
       expect((told?.args[1] as { text: string }).text).toBe(
-        SLACK_PROMPT_MESSAGES.en.pushApprovalRemoved,
+        SLACK_PROMPT_MESSAGES.en.settled.notPushed,
       );
     }
   });
@@ -2638,14 +2638,14 @@ describe("a card's value against the message pressed", () => {
       SLACK_INTERACTION_ACTIONS.pushApprove,
       PUSH,
       "session.approve",
-      "push_approval_removed",
+      "push_not_sent",
     ],
     [
       "push.reject",
       SLACK_INTERACTION_ACTIONS.pushReject,
       PUSH,
       "session.approve",
-      "push_approval_removed",
+      "push_not_sent",
     ],
     [
       "turn.continue",
@@ -3209,7 +3209,12 @@ describe("a press on the MCP account question, as Slack sends it", () => {
   test("a press of [Cancel request] takes back the request to hide, and one of [Ask to hide] sends it", async () => {
     const took: string[] = [];
     const hides = {
-      toldOf: async () => ({ mayAsk: true, request: null, hidden: null }),
+      toldOf: async () => ({
+        mayAsk: true,
+        onConsole: true,
+        request: null,
+        hidden: null,
+      }),
       ask: async () => {
         took.push("ask");
         return { id: "r", requestedAt: new Date(0) };

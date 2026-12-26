@@ -51,8 +51,6 @@ import type {
   WorkerScope,
 } from "@werft-ai/contracts";
 import {
-  CHECKPOINT_WORKSPACE_LIMIT_BYTES_DEFAULT,
-  DEFAULT_WORKSPACE_ENFORCE,
   EGRESS_PACKAGES_OFF_REASON,
   EGRESS_TURN_STOPPED_REASON,
   ENGINE_COAUTHOR_EMAILS,
@@ -62,6 +60,7 @@ import {
   MAX_RESTORE_CONFIGS,
   type RuntimeKind,
   sanitizeToolDecision,
+  WAITS_FOR_SESSION_REASON,
   WORKSPACE_STOPPED_MESSAGE,
   WORKSPACE_STOPPED_REASON,
 } from "@werft-ai/contracts";
@@ -97,7 +96,6 @@ import {
   runtimeConfigWithMcp,
   type SessionCatalog,
   storedRuntimeRuns,
-  trustedGitHubTools,
 } from "../catalog/index.ts";
 import {
   type CheckpointRequestDecision,
@@ -143,7 +141,6 @@ import {
   type SessionBudget,
   type Setting,
 } from "../limits/index.ts";
-import type { WorkerMemory } from "../memory/index.ts";
 import {
   appBotAuthor,
   claimGitOf,
@@ -168,28 +165,33 @@ import {
 } from "../titles/index.ts";
 import type { SessionTitleStore } from "../titles/ports/session-title-store.ts";
 import { hashToken } from "../token-hash.ts";
+import { answerLanguageOf } from "./answer-language.ts";
 import {
   judgeHeldAllow,
   standingAnswers,
   withdrawAllow,
 } from "./answer-recheck.ts";
 import { forgeUnavailable, moved } from "./catalog-refusals.ts";
+import {
+  type CheckpointSettingOptions,
+  checkpointSettingsOf,
+} from "./checkpoint-settings.ts";
 import { claimCapabilitiesOf, UNCARRIED_CLAIMS } from "./claim-carry.ts";
 import { approvalConfigOf, claimGrantsOf } from "./claim-grants.ts";
+import {
+  type ClaimSessionDeps,
+  claimSessionFields,
+} from "./claim-session-fields.ts";
 import {
   workspaceOnlyPlan,
   workspaceRestoreOnWire,
 } from "./context-restart.ts";
-import {
-  generateEgressToken,
-  issueEgressReportToken,
-} from "./egress-tokens.ts";
+import { generateEgressToken, issueEgressTraceId } from "./egress-tokens.ts";
 import {
   type EgressTrustSource,
   egressTrustForClaim,
 } from "./egress-trust-wire.ts";
 import { finalizeAnswer } from "./finalize-answer.ts";
-import { earlierGitHubServers } from "./github-tool-additions.ts";
 import {
   type ImagePackagesDeps,
   imagePackagesCalls,
@@ -200,6 +202,7 @@ import {
   claimedExtensionsOf,
   servedLegacyConfigs,
   withExtensions,
+  withGitHubTools,
   withRestoreExtensions,
 } from "./legacy-runtime-configs.ts";
 import {
@@ -274,6 +277,8 @@ import {
   egressAccessRecorder,
   type JudgmentEgressGrant,
   type MeteredCallEgressGrant,
+  type PackagesSwitch,
+  packagesOffCause,
   pushUpstream,
   webToolsConfigOf,
   withWebSearch,
@@ -294,31 +299,13 @@ import { workerReportCalls } from "./worker-report-calls.ts";
 // its repository route reaches only attached ones, each through the gate.
 const ATTACHED_ONLY_BINDING = "attached-only";
 
+export type { PackagesSwitch } from "./worker-gateway-egress-record.ts";
 export {
   HEARTBEAT_STATES,
   unanswerable,
   WorkerGatewayError,
   type WorkerGatewayStatus,
 } from "./worker-gateway-heartbeat.ts";
-
-/** The public registries switch of a session's agent, as it stands. */
-export type PackagesSwitch = {
-  enabled: boolean;
-  /** Null for a session with no agent. */
-  agentId: string | null;
-  agentStatus: string | null;
-};
-
-/**
- * Why a session has the public registries off, which the proxy words for
- * the worker: an admin can turn the switch on only for an active agent.
- */
-function packagesOffCause(packages: PackagesSwitch): string {
-  if (packages.agentId === null) return "no_agent";
-  if (packages.agentStatus === "archived") return "agent_deleted";
-  if (packages.agentStatus === "paused") return "agent_paused";
-  return "switched_off";
-}
 
 // The caller as the route layer established it from the bearer token.
 export type WorkerPrincipal = Exclude<ResolvedCredential, null>;
@@ -362,11 +349,8 @@ export interface ClaimTelemetrySource {
 }
 
 export type WorkerGatewayOptions = TurnSettingOptions &
+  CheckpointSettingOptions &
   LeaseOptions & {
-    /** Read at each claim; a claim that cannot read it is a retryable 503. */
-    workspaceEnforce?: Setting<"warn" | "fail" | "off">;
-    /** What one checkpoint may pin of the workspace; read as `workspaceEnforce`. */
-    checkpointWorkspaceLimitBytes?: Setting<number>;
     /**
      * Past it a session is dispatched nothing new. Read at each claim,
      * exchange, input and finalize, so a saved change applies to the next
@@ -458,7 +442,7 @@ function unreadable(what: string, cause: unknown): WorkerGatewayError {
 const FIRST_TURN_ID = "1";
 
 export function createWorkerGateway(
-  deps: {
+  deps: ClaimSessionDeps & {
     work: WorkerUnitOfWork;
     catalog: SessionCatalog;
     // The engines this build installs: a worker of another (an older image) is
@@ -543,9 +527,6 @@ export function createWorkerGateway(
     repositoryPins?: RepositoryPinStore;
     // Absent, no claim asks for its image's package list.
     imagePackages?: ImagePackagesDeps;
-    // Absent, no claim names a memory folder and `/memory-files` hands none:
-    // every engine's own memory stays off.
-    memory?: WorkerMemory;
     // Absent, a turn names no file attached to its message.
     sessionFiles?: WorkerSessionFiles;
     // Days a public registry's release is held back, asked at each grant (a
@@ -679,7 +660,7 @@ export function createWorkerGateway(
   // table missing before migration 0232, answers a non-retryable
   // INTERNAL_ERROR, the worker leaves, and the session returns to the queue
   // through the startup-failure backoff. Swallowing the error would leave a
-  // session with no bundle, and a session with none is not checked at push.
+  // session with no bundle, whose commits then get no lines.
   async function recordIssuedAttribution(
     sessionId: string,
     git: ClaimGit | undefined,
@@ -710,9 +691,8 @@ export function createWorkerGateway(
     }
   }
 
-  // The bundles the push check will accept, as the ledger holds them: a worker
-  // that restarted has lost the earlier turns' and its own check would refuse
-  // a commit the push check accepts.
+  // The bundles as the ledger holds them: a worker that restarted has lost the
+  // earlier turns' and would take their commits for ones that lack their lines.
   async function issuedBundlesOf(sessionId: string) {
     const ledger = deps.attribution?.ledger;
     if (ledger === undefined) return [];
@@ -919,6 +899,9 @@ export function createWorkerGateway(
         ? {}
         : { transcriptBytes: verdict.transcriptBytes }),
       ...(verdict.runtime === undefined ? {} : { runtime: verdict.runtime }),
+      ...(verdict.remoteBaseCommit === undefined
+        ? {}
+        : { remoteBaseCommit: verdict.remoteBaseCommit }),
       answersThrough: answers_through,
     };
   }
@@ -945,25 +928,7 @@ export function createWorkerGateway(
       throw unreadable("The session's cost and token limits", error);
     }
   };
-  const workspaceEnforceNow = async (): Promise<"warn" | "fail" | "off"> => {
-    try {
-      return await readSetting(
-        deps.options.workspaceEnforce ?? DEFAULT_WORKSPACE_ENFORCE,
-      );
-    } catch (error) {
-      throw unreadable("What a worker does past its workspace quota", error);
-    }
-  };
-  const checkpointWorkspaceLimitNow = async (): Promise<number> => {
-    try {
-      return await readSetting(
-        deps.options.checkpointWorkspaceLimitBytes ??
-          CHECKPOINT_WORKSPACE_LIMIT_BYTES_DEFAULT,
-      );
-    } catch (error) {
-      throw unreadable("What one checkpoint may hold of the workspace", error);
-    }
-  };
+  const saving = checkpointSettingsOf(deps.options, unreadable);
   const turnSettings = turnSettingsOf(deps.options, unreadable);
   const pendingTtl = deps.options.pendingTtlMs ?? DEFAULT_PENDING_TTL_MS;
   const pendingTtlMs = async (): Promise<number> => {
@@ -1090,29 +1055,9 @@ export function createWorkerGateway(
       const legacy = mcp.filter((server) => server.name !== GITHUB_MCP_SERVER);
       const attached = legacy.length !== mcp.length;
       const github = mcp.find((server) => server.name === GITHUB_MCP_SERVER);
-      // Checkpoints made while an old pin's `actions` still ran workflows name
-      // the tools that pin exposed then.
-      const pinTools = binding.githubMcp?.pinTools;
-      const pinned =
-        github === undefined || pinTools === undefined
-          ? undefined
-          : {
-              ...github,
-              tools: pinTools,
-              ...(github.trusted === undefined
-                ? {}
-                : { trusted: trustedGitHubTools(pinTools) }),
-            };
-      const beforeAdded = [github, pinned].flatMap((server) =>
-        server === undefined
-          ? []
-          : [
-              ...(server === pinned ? [server] : []),
-              ...earlierGitHubServers(server),
-            ].map((earlier) =>
-              mcp.map((entry) => (entry === github ? earlier : entry)),
-            ),
-      );
+      // Checkpoints made by an earlier version name the tools it served.
+      const earlierTools =
+        github === undefined ? [] : (binding.githubMcp?.earlierTools ?? []);
       // Checkpoints made by a control-host that did not claim workspace
       // servers (mid-deploy) name the others only.
       const workspaceNames = new Set(
@@ -1131,28 +1076,41 @@ export function createWorkerGateway(
         // none, or is from a row that kept no servers: nothing tells which.
         ...(stored.includes(config) ? [config] : []),
       ];
-      const beforeAddition = (config: RuntimeConfig) =>
-        beforeAdded.map((servers) => withMcp(config, servers, mcpToken));
+      // A config kept since the update names the tools of this version, though
+      // its checkpoint may be from before: its list is replaced, not added to.
+      const asEarlier = (config: RuntimeConfig, tools: string[]) =>
+        config.mcp_servers === undefined
+          ? withMcp(
+              config,
+              mcp.map((entry) =>
+                entry === github ? { ...entry, tools } : entry,
+              ),
+              mcpToken,
+            )
+          : withGitHubTools(config, tools);
       const beforeLimit =
         unlimited.tools.length === current.tools.length
           ? []
           : offerings(unlimited, false);
-      // The lists from before a tool was added only fill what the cap leaves,
-      // so no config offered before is pushed out; the running one's first.
-      return appendNew(
+      const own = beforeLimit.length === 0 ? [current] : [unlimited, current];
+      const underEarlier = (
+        lists: readonly string[][],
+        configs: readonly RuntimeConfig[],
+      ) =>
+        lists.flatMap((tools) =>
+          configs.map((config) => asEarlier(config, tools)),
+        );
+      // Ahead of the cap, the list the version before served: the newest
+      // checkpoint of a session that has not run since the update names it,
+      // made under what the session runs now or the config it kept last. The
+      // rest only fill what the cap leaves.
+      return [
+        underEarlier(earlierTools.slice(0, 1), [...own, ...stored.slice(0, 1)]),
         beforeLimit,
-        appendNew(
-          offerings(current, running),
-          appendNew(
-            kept.flatMap((config) => offerings(config, false)),
-            [
-              ...beforeAddition(current),
-              ...(beforeLimit.length === 0 ? [] : beforeAddition(unlimited)),
-              ...kept.flatMap(beforeAddition),
-            ],
-          ),
-        ),
-      );
+        offerings(current, running),
+        kept.flatMap((config) => offerings(config, false)),
+        underEarlier(earlierTools, [...own, ...kept]),
+      ].reduce(appendNew, []);
     };
     // What a claim offered with the workspace server named `werft` comes
     // first: those are the configs the session's checkpoints carry.
@@ -1689,13 +1647,13 @@ export function createWorkerGateway(
       const repositoryToken = generateEgressToken("repository");
       const objectStoreToken = generateEgressToken("object_store");
       const mcpToken = generateEgressToken("mcp");
-      const reportToken = issueEgressReportToken(request.capabilities);
+      const egressTraceId = issueEgressTraceId(request.capabilities);
       const packagesToken = generateEgressToken("packages");
       // Read before the claim, so one that cannot read them spends no nonce;
       // the same read is what the engine is told it may spend.
       const budget = await budgetNow();
-      const workspaceEnforce = await workspaceEnforceNow();
-      const checkpointWorkspaceLimit = await checkpointWorkspaceLimitNow();
+      const workspaceEnforce = await saving.workspaceEnforce();
+      const checkpointWorkspaceLimit = await saving.workspaceLimitBytes();
       const claimable = claimCatalog();
       const egressTrust = await egressTrustForClaim(deps.egressTrust, request);
       const result = await work.claimAtomic({
@@ -1727,7 +1685,7 @@ export function createWorkerGateway(
           repositoryHash: hashWorkerToken(repositoryToken),
           objectStoreHash: hashWorkerToken(objectStoreToken),
           mcpHash: hashWorkerToken(mcpToken),
-          ...(reportToken && { reportHash: hashWorkerToken(reportToken) }),
+          ...(egressTraceId && { reportHash: hashWorkerToken(egressTraceId) }),
           packagesHash: hashWorkerToken(packagesToken),
           bindingsOf: (session) =>
             egressBindingsOf(session, request.capabilities?.werft_mcp === true),
@@ -1744,11 +1702,17 @@ export function createWorkerGateway(
             "Launch nonce is unknown, expired or bound to another execution",
           );
         case "no_session":
+        case "waits_for_session":
           throw new WorkerGatewayError(
             404,
             "NOT_FOUND",
             "No session is waiting in this partition",
             true,
+            undefined,
+            // A worker started ahead is told to ask on.
+            result.outcome === "waits_for_session"
+              ? WAITS_FOR_SESSION_REASON
+              : undefined,
           );
         case "connection_unavailable":
           throw new WorkerGatewayError(
@@ -1834,13 +1798,7 @@ export function createWorkerGateway(
                   extensions,
                 ),
                 ...absentMcpServers(binding, request.capabilities),
-                // Only for a worker that announced `response_language`: an
-                // older one refuses the field, so it runs without the language
-                // rather than not at all. Outside every fingerprint.
-                ...(binding.releaseLanguage != null &&
-                request.capabilities?.response_language === true
-                  ? { response_language: binding.releaseLanguage }
-                  : {}),
+                ...answerLanguageOf(binding, request.capabilities),
                 // An older worker refuses the field; it runs without them.
                 ...(binding.agentsMd != null &&
                 request.capabilities?.agents_md === true
@@ -1853,13 +1811,11 @@ export function createWorkerGateway(
             ),
           };
           const githubOwners = await githubOwnersOf(binding.ownerScope);
-          // Only for a worker that lays the folder out and keeps a turn that
-          // may not write it from doing so; any other runs with memory off.
-          const agentMemory =
-            request.capabilities?.agent_memory === true &&
-            (await deps.memory?.sessionMounts(
-              binding.sessionId as SessionId,
-            )) === true;
+          const sessionFields = await claimSessionFields(
+            deps,
+            binding.sessionId,
+            request.capabilities,
+          );
           const attribution = deps.attribution;
           const record =
             attribution === undefined
@@ -1929,13 +1885,14 @@ export function createWorkerGateway(
             object_store: {
               access: { kind: "egress_token", token: objectStoreToken },
             },
+            object_prefix: sessionObjectPrefix(binding.sessionId),
             repository_access: {
               kind: "egress_token",
               token: repositoryToken,
             },
             principal: { owner_scope: binding.ownerScope },
-            ...(reportToken !== undefined && {
-              egress_report: { kind: "egress_token", token: reportToken },
+            ...(egressTraceId !== undefined && {
+              egress_report: { kind: "egress_token", token: egressTraceId },
             }),
             ...egressTrust.response,
             ...(await imagePackages.wanted(request)),
@@ -1957,7 +1914,7 @@ export function createWorkerGateway(
               : { git, git_strip: [...ENGINE_COAUTHOR_EMAILS] }),
             ...(gitAuthor === undefined ? {} : { git_author: gitAuthor }),
             ...(issued.length === 0 ? {} : { git_issued: issued }),
-            ...(agentMemory ? { agent_memory: true as const } : {}),
+            ...sessionFields,
             ...binding.repositoryOnWire,
             ...(deps.telemetry === undefined
               ? {}
@@ -2602,10 +2559,12 @@ export function createWorkerGateway(
             if (result.outcome !== "ok") rejected(result);
             unread = result.handoverUnread === true;
             // No new input comes to a draining attempt or a session over
-            // budget, and a seat handover is told at once: the poll ends now.
+            // budget, and a worker that is to go is told at once: it ends now.
             if (
               result.input ||
-              (result.draining ?? result.stopBackground) === true ||
+              (result.draining ??
+                result.stopBackground ??
+                result.leaveUnsaved) === true ||
               result.blocked !== undefined ||
               due()
             ) {
@@ -3162,7 +3121,9 @@ export function createWorkerGateway(
         preparation,
         ...(durable === null ? {} : { pendingReason: durable }),
         ...(durable === "workspace_too_large"
-          ? { workspaceLimitBytes: await checkpointWorkspaceLimitNow() }
+          ? {
+              workspaceLimitBytes: await saving.workspaceLimitBytes(),
+            }
           : {}),
       });
       if (state.outcome !== "ok") rejected(state);
@@ -3192,7 +3153,10 @@ export function createWorkerGateway(
         status: "ready",
         revision: decision.request.revision,
         manifest_ref: decision.request.manifestRef,
-        checkpoint_workspace_limit_bytes: await checkpointWorkspaceLimitNow(),
+        checkpoint_workspace_limit_bytes: await saving.workspaceLimitBytes(),
+        ...((await saving.lightWrite()) && {
+          light_checkpoint: true as const,
+        }),
       };
     },
 
@@ -3405,6 +3369,14 @@ export function createWorkerGateway(
           ? {}
           : { pauseControlId: request.pause_control_id }),
         ...(request.stop_kind === "drain" ? { drained: true } : {}),
+        ...(request.unsaved === undefined
+          ? {}
+          : {
+              unsaved: {
+                turnId: request.unsaved.turn_id,
+                reason: request.unsaved.reason,
+              },
+            }),
       });
       if ("refused" in result) {
         switch (result.refused) {

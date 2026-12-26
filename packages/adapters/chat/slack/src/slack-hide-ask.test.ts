@@ -23,12 +23,17 @@ const PERSON = "U0PERSON";
 const THREAD = "100.000100";
 const CONNECT = "https://werft.example/account";
 
-const MAY_ASK: HidingTold = { mayAsk: true, request: null, hidden: null };
+const MAY_ASK: HidingTold = {
+  mayAsk: true,
+  request: null,
+  onConsole: true,
+  hidden: null,
+};
 const ASKED: HidingTold = {
   ...MAY_ASK,
   request: { id: "r", requestedAt: new Date(0) },
 };
-const NOT_THEIRS: HidingTold = { ...MAY_ASK, mayAsk: false };
+const NOT_THEIRS: HidingTold = { ...MAY_ASK, mayAsk: false, onConsole: false };
 const HIDDEN: HidingTold = {
   ...NOT_THEIRS,
   hidden: {

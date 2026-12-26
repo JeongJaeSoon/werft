@@ -18,9 +18,9 @@ import { agentNewJa } from "./agent-new.ts";
 import { agentOverviewJa } from "./agent-overview.ts";
 import { agentPackagesJa } from "./agent-packages.ts";
 import { agentProposalsJa } from "./agent-proposals.ts";
-import { agentReleasesJa } from "./agent-releases.ts";
 import { agentRoutinesJa } from "./agent-routines.ts";
 import { agentSettingsJa } from "./agent-settings.ts";
+import { agentSettingsHistoryJa } from "./agent-settings-history.ts";
 import { agentSkillsJa } from "./agent-skills.ts";
 import { agentSlackJa } from "./agent-slack.ts";
 import { agentUsageJa } from "./agent-usage.ts";
@@ -162,15 +162,15 @@ export const slackJa = {
     "Slack がこのアプリの設定の更新に応答しませんでした。新しく加わったイベントを受け取れないことがあります。「再確認」を押してください。押さない場合は、サーバーの次の起動時にもう一度試します。",
   "slack.repositoryRequired.title": "Slack からはセッションを開始できません",
   "slack.repositoryRequired.body":
-    "現在の設定（{release}）では Slack のセッションを開始できません。その設定のリポジトリがカタログから外れているかワークスペースの上限が許可していない、またはエージェントの GitHub 設定を読み取れないためです。Slack のメンションと DM は拒否され、スレッドに案内だけが残ります。接続はできます。GitHub 設定を確認し、「詳細設定」で保存し直すと、新しい設定が作成されます。",
+    "現在の設定（{settings}）では Slack のセッションを開始できません。その設定のリポジトリがカタログから外れているかワークスペースの上限が許可していない、またはエージェントの GitHub 設定を読み取れないためです。Slack のメンションと DM は拒否され、スレッドに案内だけが残ります。接続はできます。GitHub 設定を確認し、「詳細設定」で保存し直すと、新しい設定が作成されます。",
   "slack.issuerChanged.title": "別の Slack ユーザーが作成したアプリです",
   "slack.issuerChanged.body":
     "アプリを作成した Slack ユーザー（{previous}）と、現在の App Configuration Token のユーザー（{user}）が異なります。このトークンではアプリのインストールや変更ができない場合があります。インストールに失敗したら、{previous} のトークンを登録し直すか、{user} をアプリのコラボレーターに追加してください。Slack でアプリを削除済みの場合は、危険な操作でアプリを削除して、もう一度インストールしてください。",
-  "slack.releaseUnavailable.title": "Slack からはセッションを開始できません",
-  "slack.releaseUnavailable.body":
-    "現在の設定（{release}）のモデル接続が無効になったか、そのモデルが接続のモデル一覧から外れました。Slack のメンションと DM は拒否され、スレッドに案内だけが残ります。「詳細設定」で使える接続とモデルを選んで保存すると、新しい設定が作成されます。",
-  "slack.noActiveRelease.title": "現在の設定がありません",
-  "slack.noActiveRelease.body":
+  "slack.settingsUnavailable.title": "Slack からはセッションを開始できません",
+  "slack.settingsUnavailable.body":
+    "現在の設定（{settings}）のモデル接続が無効になったか、そのモデルが接続のモデル一覧から外れました。Slack のメンションと DM は拒否され、スレッドに案内だけが残ります。「詳細設定」で使える接続とモデルを選んで保存すると、新しい設定が作成されます。",
+  "slack.noActiveSettings.title": "現在の設定がありません",
+  "slack.noActiveSettings.body":
     "最初の設定を使い始めるまで、Slack のメンションと DM は拒否され、スレッドに案内だけが残ります。「詳細設定」で接続とモデルを選んで保存すると、最初の設定が作成されます。",
   "slack.state.error": "エラー",
   "slack.createInstall": "Slack アプリを作成してインストール",
@@ -347,15 +347,15 @@ export const slackJa = {
   "slack.judgments.quiet": "黙る",
   "slack.judgments.open": "Slackで表示",
   "slack.judgments.openOf": "{channel}のメッセージをSlackで表示",
-  "slack.judgments.noRelease":
+  "slack.judgments.noSettings":
     "現在の設定がないため、判断に使うエージェント指示はありません。",
   "slack.judgments.noSnapshot":
     "現在の設定は指示を残す前に作られたため、判断は固定の基準だけを使います。設定を変更して保存するとリポジトリの指示が反映されます。",
   "slack.judgments.noRepository":
     "判断の指示はリポジトリのAGENTS.mdで決めます。リポジトリを接続すると使えます。",
-  "slack.judgments.instructions": "M1の指示: 設定 {release}、commit {commit}",
+  "slack.judgments.instructions": "M1の指示: 設定 {settings}、commit {commit}",
   "slack.judgments.instructionsAbsent":
-    "M1の指示: 設定 {release}、commit {commit}には指示ファイルがないため、固定の基準だけを使います。",
+    "M1の指示: 設定 {settings}、commit {commit}には指示ファイルがないため、固定の基準だけを使います。",
   "slack.judgments.instructionsNewer":
     "リポジトリにより新しい指示があります。設定を変更して保存すると反映されます。",
   "slack.judgments.headRefused":
@@ -505,7 +505,7 @@ export const ja: Record<MessageKey, string> = {
   ...agentListJa,
   ...agentNewJa,
   ...agentSettingsJa,
-  ...agentReleasesJa,
+  ...agentSettingsHistoryJa,
   ...agentDockerJa,
   ...agentIsolationJa,
   ...agentPackagesJa,

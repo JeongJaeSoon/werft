@@ -107,7 +107,7 @@ export function createConversationWaitTool(deps: {
   ): Promise<SlackChannelSharing | null | "unbound">;
   budgets: Pick<AgentBudgetStore, "get">;
   repositories: Pick<GitHubConversationReadGate, "conversationRepositories">;
-  reader: Pick<WaitGitHubReader, "readToArm">;
+  reader: Pick<WaitGitHubReader, "readToArmAsAgent">;
   timeZoneOf: WaitAskerTimeZone;
   now?: () => Date;
 }) {
@@ -235,12 +235,10 @@ export function createConversationWaitTool(deps: {
           );
         }
         if (target.kind !== "slack_reply") {
-          const { answer } = await deps.reader.readToArm({
+          const answer = await deps.reader.readToArmAsAgent({
             workspaceId,
             agentId,
-            kind: target.kind,
-            pullRequestNumber: target.pullRequestNumber,
-            repository: { repositoryId: target.repositoryId },
+            ...target,
           });
           if (answer.kind === "happened") {
             const { failure_shape: _shape, ...facts } = answer.facts;

@@ -32,6 +32,13 @@ export const repositoryBranchSchema = z
     /^(?![-/.])(?!.*\.\.)(?!.*@\{)(?!.*\/\/)(?!.*\/\.)(?!.*\/$)(?!.*\.lock$)[^\s\x00-\x1f\x7f~^:?*[\\]+$/,
   );
 
+/** GitHub numbers a repository's pull requests within a 32-bit integer. */
+export const pullRequestNumberSchema = z
+  .number()
+  .int()
+  .positive()
+  .max(2_147_483_647);
+
 export const githubRepositoryParamsSchema = workspaceParamsSchema
   .extend({ repositoryId: z.string().min(1).max(200) })
   .strict();

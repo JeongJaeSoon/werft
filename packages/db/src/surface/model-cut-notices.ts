@@ -25,9 +25,12 @@ import {
   checkpointUnrestoredNoticeText,
   drainHeldDedupeKey,
   drainHeldNoticeText,
+  type FailingSaves,
   modelCutDedupeKey,
   modelCutEventMessage,
   modelCutNoticeText,
+  notSavedDedupeKey,
+  notSavedNoticeText,
   releaseUnappliedDedupeKey,
   releaseUnappliedNoticeText,
   remoteBaseRefusedDedupeKey,
@@ -35,10 +38,14 @@ import {
   repositoryStopText,
   runtimeRetiredDedupeKey,
   runtimeRetiredNoticeText,
+  savesFailingDedupeKey,
+  savesFailingNoticeText,
   seatStopDedupeKey,
   seatStopNoticeText,
   unsavedDrainDedupeKey,
   unsavedDrainNoticeText,
+  unsavedWorkDedupeKey,
+  unsavedWorkNoticeText,
   workerImageReplacedDedupeKey,
   workerImageReplacedNoticeText,
   workspaceReplacedDedupeKey,
@@ -49,7 +56,7 @@ import {
   readCheckpointSizeRefusal,
   TRANSCRIPT_LIMITS,
 } from "@werft-ai/runtime-core";
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { agents, slackOutbox } from "../schema.ts";
@@ -60,9 +67,7 @@ import {
 } from "../sessions/index.ts";
 import { wakeSlack } from "../slack-wake.ts";
 import {
-  enqueueActionNotice,
   enqueueCallerLimitedNotice,
-  enqueueEndedIntentNotices,
   enqueueNoApproverNotice,
   sessionNoticeThread,
 } from "./action-notices.ts";
@@ -389,7 +394,11 @@ export function enqueueWorkspaceReplacedNotices(
  */
 export function enqueueRemoteBaseRefusedNotices(
   tx: Database,
-  input: { sessionId: string; checkpointRevision: number },
+  input: {
+    sessionId: string;
+    checkpointRevision: number;
+    restoreSuccessCount?: number;
+  },
 ): Promise<number> {
   return enqueueThreadNotice(tx, input.sessionId, {
     throughMute: true,
@@ -399,6 +408,101 @@ export function enqueueRemoteBaseRefusedNotices(
         workspaceId,
         input.sessionId,
         input.checkpointRevision,
+        linkId,
+        input.restoreSuccessCount,
+      ),
+  });
+}
+
+/**
+ * The thread hears that its work is not being saved while its worker stays,
+ * once a stretch. A workspace over its limit has said so by its own line
+ * when it was first refused, unless that was before an earlier worker went
+ * without its work.
+ */
+export async function tellNotSaved(
+  tx: Database,
+  input: FailingSaves & {
+    sessionId: string;
+    tooLarge: boolean;
+    repository: boolean;
+  },
+): Promise<void> {
+  const { sessionId } = input;
+  const link = await sessionNoticeThread(tx, sessionId, "through_mute");
+  if (!link) return;
+  const dedupeKey = (workspaceId: string, linkId: string) =>
+    notSavedDedupeKey(workspaceId, sessionId, input, linkId);
+  const keys = [dedupeKey(link.workspaceId, link.id)];
+  if (input.tooLarge && input.unsavedTurn === null) {
+    keys.push(
+      checkpointStorageLimitDedupeKey(
+        link.workspaceId,
+        sessionId,
+        input.pointerRevision ?? -1,
+        link.id,
+      ),
+    );
+  }
+  const [told] = await tx
+    .select({ id: slackOutbox.id })
+    .from(slackOutbox)
+    .where(inArray(slackOutbox.dedupeKey, keys))
+    .limit(1);
+  if (told !== undefined) return;
+  await enqueueThreadNotice(tx, sessionId, {
+    throughMute: true,
+    text: (locale) => notSavedNoticeText(locale, input.repository),
+    dedupeKey,
+  });
+}
+
+/**
+ * The thread hears that work which still cannot be saved is given up, once a
+ * stretch. Only this line counts as told: the others about a save that
+ * failed do not say that anything is lost.
+ */
+export async function tellSavesFailing(
+  tx: Database,
+  input: FailingSaves & { sessionId: string },
+): Promise<Date | null> {
+  const { sessionId } = input;
+  const link = await sessionNoticeThread(tx, sessionId, "through_mute");
+  if (!link) return dbNow(tx);
+  const dedupeKey = (workspaceId: string, linkId: string) =>
+    savesFailingDedupeKey(workspaceId, sessionId, input, linkId);
+  const [told] = await tx
+    .select({ status: slackOutbox.status, slackTs: slackOutbox.slackTs })
+    .from(slackOutbox)
+    .where(eq(slackOutbox.dedupeKey, dedupeKey(link.workspaceId, link.id)))
+    .limit(1);
+  if (told === undefined) {
+    const written = await enqueueThreadNotice(tx, sessionId, {
+      throughMute: true,
+      text: savesFailingNoticeText,
+      dedupeKey,
+    });
+    return written === 0 ? dbNow(tx) : null;
+  }
+  if (told.status === "pending" || told.status === "sending") return null;
+  // A post's ts is the time Slack took it, in seconds.
+  const sentAt = Number(told.slackTs ?? Number.NaN) * 1_000;
+  return Number.isFinite(sentAt) ? new Date(sentAt) : dbNow(tx);
+}
+
+/** The thread hears that a worker went without what it could not save. */
+export function enqueueUnsavedWorkNotice(
+  tx: Database,
+  input: { sessionId: string; turnSequence: number; savedAt: Date | null },
+): Promise<number> {
+  return enqueueThreadNotice(tx, input.sessionId, {
+    throughMute: true,
+    text: (locale) => unsavedWorkNoticeText(locale, input.savedAt),
+    dedupeKey: (workspaceId, linkId) =>
+      unsavedWorkDedupeKey(
+        workspaceId,
+        input.sessionId,
+        input.turnSequence,
         linkId,
       ),
   });
@@ -444,8 +548,6 @@ export const slackSessionThreadNotices: SessionThreadNotices = {
       dedupeKey: () => `repository-stop:${sessionId}:${repository}`,
     });
   },
-  enqueueActionNotice,
-  enqueueEndedIntentNotices,
   enqueueNoApproverNotice,
   enqueueRequestsCancelledNotice,
   enqueueCallerLimitedNotice,
@@ -463,6 +565,9 @@ export const slackSessionThreadNotices: SessionThreadNotices = {
   enqueueCheckpointStashNotices,
   enqueueWorkspaceReplacedNotices,
   enqueueRemoteBaseRefusedNotices,
+  tellNotSaved,
+  tellSavesFailing,
+  enqueueUnsavedWorkNotice,
   enqueueMutedUnsavedDrainNotice,
   enqueueDrainHeldNotice,
   redrawParkedCards,

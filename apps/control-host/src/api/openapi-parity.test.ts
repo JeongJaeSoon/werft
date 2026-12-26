@@ -65,13 +65,13 @@ import type {
   ModelCallService,
   PendingRequestService,
   PullRequestService,
-  PushRequestService,
   RoutineService,
   SessionAchievementService,
   SessionAttributionService,
   SessionCleanupAdminService,
   SessionOutcomeService,
   SessionOutputService,
+  SessionPushList,
   SessionRestartService,
   SessionService,
   SessionShareService,
@@ -130,7 +130,6 @@ import {
 } from "./routes/access-control/workspaces.ts";
 import { registerAgentPullRequestRoutes } from "./routes/action/agent-pull-request.ts";
 import { registerPullRequestRoutes } from "./routes/action/pull-requests.ts";
-import { registerPushRequestRoutes } from "./routes/action/push-requests.ts";
 import { registerAgentBudgetRoutes } from "./routes/agents/agent-budget.ts";
 import { registerAgentBudgetAlertRoutes } from "./routes/agents/agent-budget-alerts.ts";
 import { registerAgentEmergencyStopRoutes } from "./routes/agents/agent-emergency-stop.ts";
@@ -235,6 +234,9 @@ const NON_API_ROUTES = new Set([
   "GET /docs",
   "GET /docs/style-nonce.js",
   "GET /docs/scalar.js",
+  // The former path of POST /v1/agents/{id}/settings, kept for one release for
+  // a console tab opened before the rename. agents.test.ts covers it.
+  "POST /v1/agents/{id}/releases",
 ]);
 
 function apiApp() {
@@ -276,8 +278,11 @@ function apiApp() {
       );
       registerReceiptRoutes(router, {} as SessionService);
       registerPendingRoutes(router, {} as PendingRequestService);
-      registerPushRequestRoutes(router, {} as PushRequestService);
-      registerPullRequestRoutes(router, {} as PullRequestService);
+      registerPullRequestRoutes(
+        router,
+        {} as PullRequestService,
+        (() => {}) as unknown as SessionPushList,
+      );
       registerInterruptRoutes(router, {} as InterruptService);
       registerRestartRoutes(
         router,
@@ -493,7 +498,7 @@ test("every Hono handler is declared in the OpenAPI route table", () => {
   }
 });
 
-test("only the documentation UI routes are excluded from OpenAPI", () => {
+test("only the documentation UI routes and a former path are excluded from OpenAPI", () => {
   const served = registeredHonoRoutes();
   for (const route of NON_API_ROUTES) {
     expect(served).toContain(route);

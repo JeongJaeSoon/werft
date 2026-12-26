@@ -50,6 +50,7 @@
 | `push_follow_ups` | `action` | Kiel |
 | `push_intents` | `action` | Kiel |
 | `push_requests` | `action` | Kiel |
+| `session_pushes` | `action` | Kiel. 세션의 push가 보낸 브랜치와 태그 하나에 한 줄. 보내기 전에 적고, 결과를 모르면 `sent`로 남는다 |
 | `agent_activation_events` | `agents` | Kollegium |
 | `agent_releases` | `agents` | Kollegium |
 | `agent_versions` | `agents` | Kollegium |
@@ -107,7 +108,7 @@
 | `workspace_mcp_connections` | `extensions` | Takelage |
 | `workspace_mcp_servers` | `extensions` | Takelage |
 | `agent_github_settings` | `github` | 걸침 |
-| `agent_pushed_branches` | `github` | 걸침. 에이전트가 push하거나 병합한 브랜치 하나에 한 줄(기본 브랜치에 병합한 것은 적지 않는다). 에이전트는 이 브랜치로 workflow를 실행하지 않는다. GitHub의 저장소 번호와 브랜치 이름만 적고 세션은 적지 않으며, 지우지 않는다 |
+| `agent_pushed_branches` | `github` | 걸침. 에이전트가 push하거나 병합한 브랜치나 태그의 이름 하나에 한 줄이고, 태그로 올린 때는 따로 적는다. 에이전트는 이 이름으로 workflow를 실행하지 않는다. 지금의 기본 브랜치만 예외다. GitHub의 저장소 번호와 이름만 적고 세션은 적지 않으며, 지우지 않는다 |
 | `catalog_repositories` | `github` | 걸침. 저장소 목록은 github의 일이다. `sessions/`의 설정 문서 두 파일도 쓴다 |
 | `catalog_repository_github_apps` | `github` | 걸침 |
 | `github_app_manifest_states` | `github` | 걸침 |
@@ -154,6 +155,7 @@
 | `memory_tombstones` | `memory` | Logbuch. `packages/db/src`의 제품 코드에는 쓰는 곳이 없다 |
 | `memory_workspace_settings` | `memory` | Logbuch. 워크스페이스의 기억 상한. 턴을 내줄 때와 거둘 때 읽는다(`memory/ceiling.ts`, `memory/memory-store.ts`) |
 | `look_around_channels` | `routines` | Wache. 둘러보기 회차가 볼 채널마다 한 줄: 읽었는지, 못 읽은 까닭, 글의 개수. 읽은 글은 없다. 에이전트가 자기 말로 정리한 몇 줄은 회차의 세션에 넘기거나 회차가 끝날 때 비운다. 회차가 지워지면 같이 지워진다 |
+| `look_around_marks` | `routines` | Wache. 둘러보기가 보는 저장소의 바뀜 표지(기본 브랜치의 최신 커밋, 이슈와 PR의 마지막 바뀜, 끝난 CI 실행)를 저장소와 종류마다 한 줄. api가 GitHub에서 읽어 쓰고, slack이 회차를 열지 정할 때 읽는다. 읽지 못하면 비운다 |
 | `routine_proposals` | `routines` | Wache. 사람이 Slack 채널에서 청한 routine의 초안 카드. 모델이 읽은 초안만 두고 스레드 글은 없다. 누가 [시작]을 누르면 routine을 만들고 `started`, 기한이 지나면 `expired`. 제안한 turn이 지워지면 같이 지워진다 |
 | `routine_runs` | `routines` | Wache. routine의 정해진 시각마다 한 줄(돈 회차, 또는 건너뜀과 그 까닭). 한 routine에 열린 회차는 하나다. 스레드 모드의 회차들은 같은 세션을 가리킬 수 있다 |
 | `routines` | `routines` | Wache. 루틴(정해진 시각마다 실행). 지워도 행은 남고(`state = 'deleted'`) 회차 기록이 그 아래 남는다 |

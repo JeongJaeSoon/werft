@@ -298,69 +298,8 @@ const HAND_WRITTEN = [
   "trigger CREATE TRIGGER workspaces_put_off_deletions AFTER UPDATE OF primary_owner_user_id ON public.workspaces FOR EACH ROW WHEN ((old.primary_owner_user_id IS DISTINCT FROM new.primary_owner_user_id)) EXECUTE FUNCTION workspaces_put_off_deletions() enabled=O",
 ];
 
-// To be dropped soon: what user variables leave in the database. schema.ts
-// declares none of it, so no statement names it; it stays until every release
-// that may run beside a migration has stopped naming it too. The migration
-// that drops it deletes this list.
-const TO_BE_DROPPED = [
-  "column env_variable_grants.agent_id uuid not null",
-  "column env_variable_grants.allow_automation boolean not null default false",
-  "column env_variable_grants.granted_at timestamp with time zone not null default now()",
-  "column env_variable_grants.granted_by uuid",
-  "column env_variable_grants.variable_id uuid not null",
-  "column env_variable_grants.workspace_id uuid not null",
-  "column env_variables.agent_id uuid",
-  "column env_variables.allow_automation boolean not null default false",
-  "column env_variables.deleted_at timestamp with time zone",
-  "column env_variables.deleted_by uuid",
-  "column env_variables.engine_delivery boolean not null default false",
-  "column env_variables.grant_all boolean not null default false",
-  "column env_variables.grant_version bigint not null default nextval('env_variable_versions_seq'::regclass)",
-  "column env_variables.id uuid not null",
-  "column env_variables.kind text not null",
-  "column env_variables.name text not null",
-  "column env_variables.updated_at timestamp with time zone not null default now()",
-  "column env_variables.updated_by uuid",
-  "column env_variables.value text",
-  "column env_variables.version bigint not null default nextval('env_variable_versions_seq'::regclass)",
-  "column env_variables.workspace_id uuid not null",
-  "column sessions.env_start jsonb",
-  "constraint env_variable_grants.env_variable_grants_agent_fk FOREIGN KEY (workspace_id, agent_id) REFERENCES agents(workspace_id, id)",
-  "constraint env_variable_grants.env_variable_grants_variable_fk FOREIGN KEY (workspace_id, variable_id) REFERENCES env_variables(workspace_id, id) ON DELETE CASCADE",
-  "constraint env_variable_grants.env_variable_grants_variable_id_agent_id_pk PRIMARY KEY (variable_id, agent_id)",
-  "constraint env_variables.env_variables_agent_fk FOREIGN KEY (workspace_id, agent_id) REFERENCES agents(workspace_id, id)",
-  "constraint env_variables.env_variables_allow_automation_check CHECK (((NOT allow_automation) OR ((kind = 'secret'::text) AND (agent_id IS NOT NULL))))",
-  "constraint env_variables.env_variables_deleted_check CHECK (((deleted_at IS NULL) = (deleted_by IS NULL)))",
-  "constraint env_variables.env_variables_engine_delivery_check CHECK (((NOT engine_delivery) OR (kind = 'secret'::text)))",
-  "constraint env_variables.env_variables_grant_all_check CHECK (((NOT grant_all) OR ((kind = 'plain'::text) AND (agent_id IS NULL))))",
-  "constraint env_variables.env_variables_kind_check CHECK ((kind = ANY (ARRAY['plain'::text, 'secret'::text])))",
-  "constraint env_variables.env_variables_name_check CHECK ((name ~ '^[A-Z][A-Z0-9_]{0,63}$'::text))",
-  "constraint env_variables.env_variables_pkey PRIMARY KEY (id)",
-  "constraint env_variables.env_variables_value_check CHECK ((((deleted_at IS NOT NULL) OR ((kind = 'plain'::text) = (value IS NOT NULL))) AND ((value IS NULL) OR (octet_length(value) <= 49152))))",
-  "constraint env_variables.env_variables_workspace_id_uniq UNIQUE (workspace_id, id)",
-  "constraint env_variables.env_variables_workspace_id_workspaces_id_fk FOREIGN KEY (workspace_id) REFERENCES workspaces(id)",
-  "function env_start_without_values(snapshot jsonb) jsonb language sql volatility=i parallel=u body md5 961af7aed215f5220cdabdca4a5a3e41",
-  "function sessions_clear_env_values() trigger language plpgsql volatility=v parallel=u body md5 dc88ade530dc71df6e1156e1525f8a04",
-  "index CREATE INDEX sessions_env_start_values_idx ON public.sessions USING btree (id) WHERE ((env_start IS NOT NULL) AND (env_start IS DISTINCT FROM env_start_without_values(env_start)))",
-  "index CREATE UNIQUE INDEX env_variable_grants_variable_id_agent_id_pk ON public.env_variable_grants USING btree (variable_id, agent_id)",
-  "index CREATE UNIQUE INDEX env_variables_agent_name_uniq ON public.env_variables USING btree (workspace_id, agent_id, name) WHERE ((agent_id IS NOT NULL) AND (deleted_at IS NULL))",
-  "index CREATE UNIQUE INDEX env_variables_pkey ON public.env_variables USING btree (id)",
-  "index CREATE UNIQUE INDEX env_variables_workspace_id_uniq ON public.env_variables USING btree (workspace_id, id)",
-  "index CREATE UNIQUE INDEX env_variables_workspace_name_uniq ON public.env_variables USING btree (workspace_id, name) WHERE ((agent_id IS NULL) AND (deleted_at IS NULL))",
-  "relation env_variable_grants kind=r",
-  "relation env_variable_grants_variable_id_agent_id_pk kind=i",
-  "relation env_variable_versions_seq kind=S",
-  "relation env_variables kind=r",
-  "relation env_variables_agent_name_uniq kind=i",
-  "relation env_variables_pkey kind=i",
-  "relation env_variables_workspace_id_uniq kind=i",
-  "relation env_variables_workspace_name_uniq kind=i",
-  "relation sessions_env_start_values_idx kind=i",
-  "trigger CREATE TRIGGER sessions_clear_env_values_trg BEFORE UPDATE OF admission_state ON public.sessions FOR EACH ROW WHEN (((new.admission_state = 'closed'::admission_state) AND (old.admission_state IS DISTINCT FROM 'closed'::admission_state) AND (new.env_start IS NOT NULL))) EXECUTE FUNCTION sessions_clear_env_values() enabled=O",
-];
-
 // Sorted as readCatalog returns its lines.
-const MIGRATIONS_ONLY = [...HAND_WRITTEN, ...TO_BE_DROPPED].sort();
+const MIGRATIONS_ONLY = [...HAND_WRITTEN].sort();
 
 // The same 0549 CHECK as schema.ts declares it, without the NOT VALID the
 // migration leaves it with.

@@ -160,10 +160,9 @@ export type PendingRequestOutcome =
 
 /**
  * What a tool's input points at, read from the platform's own rows: the
- * repository's catalog name and the branch. A GitHub tool's input carries
- * only ids, so a card has nothing readable to show without it.
+ * repository's catalog name. A GitHub tool's input carries its id at most.
  */
-export type ToolSummaryContext = { repository?: string; branch?: string };
+export type ToolSummaryContext = { repository?: string };
 
 /** A request a person can still settle, as a card asks it. */
 export type AskedRequest =
@@ -356,6 +355,7 @@ export type ApprovalCheckpointCommit = {
   versionsHeld: boolean;
   transcriptBytes?: number;
   runtime?: RuntimeFingerprint;
+  remoteBaseCommit?: string;
   answersThrough: number;
 };
 

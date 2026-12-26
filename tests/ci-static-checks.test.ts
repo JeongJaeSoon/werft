@@ -2420,9 +2420,9 @@ test.each(["k8s-replicas", "k8s-upgrade"])(
         "always() && (needs.plan.result != 'success' || (needs.plan.outputs.from != '' && needs.upgrade.result != 'success'))",
       );
     } else {
-      expect(report?.needs).toBe(checked[0]);
+      expect(report?.needs).toEqual(checked);
       expect(report?.if).toBe(
-        `always() && needs.${checked[0]}.result != 'success'`,
+        `always() && (${checked.map((job) => `needs.${job}.result != 'success'`).join(" || ")})`,
       );
     }
     expect(nightly.permissions).toEqual({ contents: "read" });

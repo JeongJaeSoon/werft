@@ -1,4 +1,4 @@
-import { type GitHubMcpTool, githubMcpToolNames } from "@werft-ai/contracts";
+import { GITHUB_MCP_SERVER, MCP_TOOL_PREFIX } from "@werft-ai/contracts";
 import { REPEAT_RUN_STOP_TIMES, repeatRunTimes } from "../../repeat-run.ts";
 
 // The next two values are thresholds for telling that bot talk repeats or has
@@ -24,8 +24,9 @@ export const BOT_TALK_QUIET_MS = 30 * 60_000;
 export const BOT_TALK_TURNS_READ = 12;
 
 // Tools a session calls again and again while it waits on something outside
-// (a CI run, a push, a fetch): neither progress nor a repeat.
-const WAIT_TOOLS: readonly GitHubMcpTool[] = [
+// (a CI run, a push, a fetch): neither progress nor a repeat. The first three
+// are gone; turns of an earlier version still name them.
+const WAIT_TOOLS = [
   "get_ci_status",
   "get_workflow_run",
   "get_push_request",
@@ -33,10 +34,9 @@ const WAIT_TOOLS: readonly GitHubMcpTool[] = [
 ];
 
 /** The wait tools by their own names and by the engine's. */
-export const BOT_TALK_WAIT_TOOLS: readonly string[] = [
-  ...WAIT_TOOLS,
-  ...githubMcpToolNames(WAIT_TOOLS),
-];
+export const BOT_TALK_WAIT_TOOLS: readonly string[] = WAIT_TOOLS.flatMap(
+  (tool) => [tool, `${MCP_TOOL_PREFIX}${GITHUB_MCP_SERVER}__${tool}`],
+);
 
 /** One tool call of a turn and its result; a call with none has nulls. */
 export type BotTalkToolUse = {

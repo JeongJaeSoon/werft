@@ -22,6 +22,8 @@ import {
   conversationChannelReadSchema,
   conversationDecisionSchema,
   copiesMessage,
+  PROPOSAL_BODY_MAX,
+  proposalSaysTooMuch,
   ROUTINE_RESULTS_IN_VALUES,
   SEARCH_COPIED_REASON,
   SESSION_TITLE_MAX_GRAPHEMES,
@@ -122,8 +124,6 @@ const CHANNEL_READ_REFUSALS: Partial<Record<string, string>> = {
 
 const ENDS_TURN =
   "It is this turn's one decision: call one decision tool once, then end the turn.";
-/** The most a proposal's card says: what is suggested and why. */
-export const PROPOSAL_BODY_MAX = 300;
 const WITHIN_REACH =
   "The goal and the end must be ones a task can reach, as your instructions say of a task.";
 /** What each decision tool tells the model it is for. */
@@ -168,18 +168,6 @@ const REFUSAL_FIXES: Partial<
  */
 export const PROPOSAL_FOLDED_FIELDS = ["grounds", "plan"] as const;
 
-const PROPOSAL_SENTENCES_MAX = 2;
-// Where a sentence ends: never the dot inside a name or a number or after a
-// short form, nor an ellipsis, nor the end of words quoted within a sentence.
-const SENTENCE_END =
-  /(?:(?<!\.|\b(?:e\.g|i\.e|vs|cf|No|Inc|Ltd|Corp|Co|Mr|Ms|Dr))\.(?!\.)|[!?])["'”’)\]]*(?=\s|$)|[。！？]+(?![」』])/g;
-
-/** Whether a card's words go past what it may say, by length or by shape. */
-const tooMuchToSay = (body: string) =>
-  body.length > PROPOSAL_BODY_MAX ||
-  body.includes("\n") ||
-  (body.match(SENTENCE_END)?.length ?? 0) > PROPOSAL_SENTENCES_MAX;
-
 /**
  * A proposal as it is sent: its body alone on the card, its grounds and plan
  * after its goal, where only the task gets them; those two only when the turn
@@ -203,7 +191,7 @@ function foldProposal(
     }
   }
   const { body, goal } = decision;
-  if (typeof body === "string" && tooMuchToSay(body.trim())) {
+  if (typeof body === "string" && proposalSaysTooMuch(body.trim())) {
     return {
       notSent: `Not sent: \`body\` is all the thread is shown, and it must say what you suggest and why in one or two sentences on one line, of at most ${PROPOSAL_BODY_MAX} characters. Move the rest to \`grounds\`, \`plan\` or \`goal\` and call propose_task again.`,
     };

@@ -118,7 +118,7 @@ describe("ensureAgent", () => {
           case "GET /v1/agents":
             return Response.json({
               items: existing
-                ? [{ id: agentId, slug: agent?.slug, active_release_id: "r" }]
+                ? [{ id: agentId, slug: agent?.slug, active_settings_id: "s" }]
                 : [],
               next_cursor: null,
             });
@@ -129,8 +129,8 @@ describe("ensureAgent", () => {
             );
           case `GET /v1/agents/${agentId}/budget-limit`:
             return Response.json({ limit: { cost_usd: 0 }, revision });
-          case `POST /v1/agents/${agentId}/releases`:
-            return Response.json({ release: { id: "r" } });
+          case `POST /v1/agents/${agentId}/settings`:
+            return Response.json({ settings: { id: "s" } });
           default:
             return Response.json({});
         }

@@ -270,26 +270,6 @@ describe("slackOutboxText", () => {
     );
   });
 
-  test.each([
-    [undefined, "View PR on GitHub"],
-    ["en", "View PR on GitHub"],
-    ["ko", "GitHub에서 PR 보기"],
-    ["ja", "GitHub で PR を見る"],
-  ] as const)(
-    "a pull request's link names GitHub, in %s: %s",
-    (locale, label) => {
-      const link_url = "https://github.com/acme/app/pull/7";
-      expect(
-        slackOutboxText({
-          text: "#7",
-          link_url,
-          link_to: "pull_request",
-          ...(locale && { locale }),
-        }),
-      ).toBe(`#7\n\n<${link_url}|${label}>`);
-    },
-  );
-
   test("every language has every word the outbox adds", () => {
     const keys = Object.keys(SLACK_OUTBOX_MESSAGES.ko).sort();
     for (const messages of Object.values(SLACK_OUTBOX_MESSAGES)) {

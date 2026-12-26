@@ -1299,13 +1299,13 @@ describe("Slack app service", () => {
       activeReleaseWarning: async (workspaceId, agentId) => {
         asked.push(`${workspaceId}/${agentId}`);
         return agentId === AGENT
-          ? { code: "repository_required", release_id: "rel-1" }
+          ? { code: "repository_required", settings_id: "rel-1" }
           : null;
       },
     });
     const warning = {
       code: "repository_required",
-      release_id: "rel-1",
+      settings_id: "rel-1",
     } as const;
     expect((await service.getAgentApp(user("admin"), AGENT)).warnings).toEqual([
       warning,

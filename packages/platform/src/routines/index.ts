@@ -1,6 +1,7 @@
 // The entrance other platform domains import (A2 in tests/architecture.test.ts):
 // only the names other domains use, not a barrel over the directory.
 export {
+  type LookAroundChangeReader,
   type LookAroundTargetReader,
   type LookAroundTargetReading,
   type LookAroundTargetScope,
@@ -8,7 +9,9 @@ export {
   lookAroundTargetVerdict,
 } from "./look-around-target-check.ts";
 export {
+  LOOK_AROUND_CHANGE_UNREAD,
   type LookAroundProposalSkip,
+  type LookAroundTargetChange,
   lookAroundTargetKey,
 } from "./look-around-targets.ts";
 export {

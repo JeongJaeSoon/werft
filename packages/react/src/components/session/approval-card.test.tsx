@@ -30,7 +30,6 @@ const MESSAGES: ApprovalCardMessages = {
   inputNames: {
     tool: "Tool",
     change: "Change",
-    branch: "Branch",
     reason: "Why",
   },
   expires: (at) => `expires ${at}`,
@@ -292,7 +291,7 @@ describe("ApprovalCard", () => {
             target: "git push",
             excerpt: null,
             details: [
-              { name: "branch", value: "fix/webhook-retry" },
+              { name: "change", value: "fix/webhook-retry" },
               { name: "reason", value: "Push the fix" },
             ],
           },
@@ -307,7 +306,7 @@ describe("ApprovalCard", () => {
     expect(Array.from(list.children).map((cell) => cell.textContent)).toEqual([
       "Tool",
       "Bash",
-      "Branch",
+      "Change",
       "fix/webhook-retry",
       "Why",
       "Push the fix",

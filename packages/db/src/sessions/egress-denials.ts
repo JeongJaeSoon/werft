@@ -53,7 +53,7 @@ export function storedEgressHost(host: string): {
 
 export type EgressDenialReport = {
   /**
-   * sha256 of the `egress_report` token the proxy read off the request; of
+   * sha256 of the egress trace ID the proxy read off the request; of
    * the attempt's `provider` token for a `web_search_off` refusal.
    */
   tokenHash: Uint8Array;

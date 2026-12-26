@@ -2,16 +2,13 @@ import {
   GITHUB_FAILURE_WORDS,
   type GitHubActionFailure,
   type GitHubFailureWhy,
-  githubFailureWhy,
 } from "@werft-ai/contracts";
 
 type WhyKey = `session.githubFailure.${GitHubFailureWhy}`;
-
-/** The message that says why a push or a pull request ended with `code`. */
-export const githubFailureKey = (code: string | null): WhyKey =>
-  `session.githubFailure.${githubFailureWhy(code)}`;
 type Messages = Record<
-  WhyKey | `session.event.githubFailed.${GitHubActionFailure}`,
+  | WhyKey
+  | "session.githubFailure.files"
+  | `session.event.githubFailed.${GitHubActionFailure}`,
   string
 >;
 
@@ -23,7 +20,10 @@ const keyed = (words: Record<GitHubFailureWhy, string>) =>
     ]),
   ) as Record<WhyKey, string>;
 
-/** Why a push or a pull request the platform makes after a turn failed. */
+/**
+ * Why a push or a pull request an earlier version made after a turn failed,
+ * as the `github_action_failed` events it left say.
+ */
 export const githubFailuresKo: Messages = {
   "session.event.githubFailed.push_failed":
     "push하지 못했습니다: {repository} {branch}",
@@ -35,6 +35,7 @@ export const githubFailuresKo: Messages = {
     "PR이 이미 닫혔습니다: {repository} {branch}",
   "session.event.githubFailed.pr_uncertain":
     "PR이 열렸는지 확인하지 못했습니다: {repository} {branch}",
+  "session.githubFailure.files": "막은 파일: {files}",
   ...keyed({
     workflows_off:
       'workflow 파일을 push하려면 Werft에서 "workflow 파일 수정과 CI 결과 보기"를 켜야 합니다. 워크스페이스 어드민에게 에이전트 GitHub 설정에서 켜 달라고 요청하세요.',
@@ -59,7 +60,7 @@ export const githubFailuresKo: Messages = {
     internal_registry_address:
       "lock 파일에 이 설치 안에서만 쓰는 패키지 주소가 들어 있습니다. 에이전트에게 공개 주소로 되돌린 뒤 다시 push해 달라고 요청하세요.",
     secret_found:
-      "commit에 비밀 값으로 보이는 것이나 에이전트가 읽을 수 없는 파일이 들어 있어 push하지 않았습니다. 에이전트에게 commit에서 빼고 다시 push해 달라고 요청하세요.",
+      "commit에 비밀 값으로 보이는 것이나 에이전트가 읽을 수 없는 파일이 들어 있어 push하지 않았습니다. 에이전트에게 commit에서 빼고 다시 push해 달라고 요청하세요. 이름 때문에 막은 파일은 저장소에 이미 있던 것을 옮기거나 권한만 바꿨어도 막습니다. 필요하면 사람이 직접 push할 수 있습니다.",
     secret_check_unfinished:
       "commit에 비밀 값이 있는지 확인을 끝내지 못해 push하지 않았습니다. 에이전트에게 다시 push해 달라고 요청하세요.",
     unrelated_history:
@@ -115,6 +116,7 @@ export const githubFailuresEn: Messages = {
     "The PR was already closed: {repository} {branch}",
   "session.event.githubFailed.pr_uncertain":
     "Could not confirm whether a PR was opened: {repository} {branch}",
+  "session.githubFailure.files": "Files: {files}",
   ...keyed(GITHUB_FAILURE_WORDS.en),
 };
 
@@ -129,5 +131,6 @@ export const githubFailuresJa: Messages = {
     "PRはすでにクローズされています: {repository} {branch}",
   "session.event.githubFailed.pr_uncertain":
     "PRが作成されたか確認できませんでした: {repository} {branch}",
+  "session.githubFailure.files": "止めたファイル: {files}",
   ...keyed(GITHUB_FAILURE_WORDS.ja),
 };

@@ -96,6 +96,9 @@ export function createPostgresApiConnectionRequestStore(
       const found = await read.find({
         ...of,
         entryRules: true,
+        // Whether the address is listed is one answer for every attempt; the
+        // proxy holds one that only reads to that.
+        readsOnly: true,
         apiConnections: false,
       });
       // Public web read names no destination, so it sends no key.
