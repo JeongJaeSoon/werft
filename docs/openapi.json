@@ -16737,6 +16737,8 @@
                                 "action.tool.reopenPullRequest",
                                 "action.tool.mergePullRequest",
                                 "action.tool.attachRepository",
+                                "action.tool.handOffWork",
+                                "action.tool.answerAgent",
                                 "action.tool.useTool",
                                 "action.tool.useMcpTool"
                               ]
@@ -17109,6 +17111,8 @@
                                 "action.tool.reopenPullRequest",
                                 "action.tool.mergePullRequest",
                                 "action.tool.attachRepository",
+                                "action.tool.handOffWork",
+                                "action.tool.answerAgent",
                                 "action.tool.useTool",
                                 "action.tool.useMcpTool"
                               ]
@@ -17513,6 +17517,8 @@
                                     "action.tool.reopenPullRequest",
                                     "action.tool.mergePullRequest",
                                     "action.tool.attachRepository",
+                                    "action.tool.handOffWork",
+                                    "action.tool.answerAgent",
                                     "action.tool.useTool",
                                     "action.tool.useMcpTool"
                                   ]

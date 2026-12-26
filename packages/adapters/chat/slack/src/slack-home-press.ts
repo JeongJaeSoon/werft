@@ -331,6 +331,7 @@ export function createHomePress(
           t: card.threadTs,
           h: true,
         };
+        const linkUrl = sessionUrl(origin(), value.s);
         await show(
           pressed,
           slackHomePermissionView(
@@ -339,6 +340,7 @@ export function createHomePress(
             {
               locale: pressed.locale,
               requesterSlackUserId: null,
+              ...(linkUrl === undefined ? {} : { linkUrl }),
               guard: slackOutboxGuard({
                 kind: "input_notice",
                 channelId: card.channelId,
