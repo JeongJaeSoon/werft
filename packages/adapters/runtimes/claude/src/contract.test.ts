@@ -1,5 +1,10 @@
 import { describe, expect, spyOn, test } from "bun:test";
-import type { SessionEvent, TurnCompactionReport } from "@werft-ai/contracts";
+import { randomUUID } from "node:crypto";
+import {
+  CONFIRMED_HAND_OFF_REQUEST_TOOL,
+  type SessionEvent,
+  type TurnCompactionReport,
+} from "@werft-ai/contracts";
 import {
   CLAUDE_AGENT_SDK_VERSION,
   CLAUDE_CODE_VERSION,
@@ -647,6 +652,42 @@ describe("claudeContractRun", () => {
     expect(observed.map((d) => [d.toolUseId, d.decision, d.basis])).toEqual([
       ["toolu_a", "allow", "approval"],
     ]);
+    script.end();
+  });
+
+  test("asks about a text to another agent only when the person is shown it as it is sent", async () => {
+    const script = scriptedDriver();
+    let onPermission: RuntimeHooks["onPermission"] | undefined;
+    const run = claudeContractRun((hooks) => {
+      onPermission = hooks.onPermission;
+      return script.start(hooks);
+    });
+    const events = run.events()[Symbol.asyncIterator]();
+    script.push(toolUseFrame("toolu_a"));
+    await collect(events, 2);
+    const asked = (request: string) =>
+      onPermission?.({
+        held: true,
+        input: { agent_id: "agent", title: "Sales", request },
+        requestId: "toolu_a",
+        signal: new AbortController().signal,
+        tool: CONFIRMED_HAND_OFF_REQUEST_TOOL,
+        toolUseId: "toolu_a",
+      });
+    expect(await asked(`password: ${randomUUID()}`)).toMatchObject({
+      behavior: "deny",
+      message: expect.stringContaining("nobody was asked"),
+    });
+
+    const decision = asked("Add up the sales.");
+    const request = requestOf((await collect(events, 1))[0]);
+    await run.answer({
+      localId: request.localId,
+      inputHash: request.inputHash,
+      kind: "selected",
+      optionKind: "allow_once",
+    });
+    expect(await decision).toHaveProperty("behavior", "allow");
     script.end();
   });
 
