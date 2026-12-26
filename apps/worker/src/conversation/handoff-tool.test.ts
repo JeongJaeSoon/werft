@@ -39,6 +39,7 @@ function handing(
     }),
     decisionTool: async () => ({ outcome: "accepted" }),
     waitTool: async () => ({ outcome: "none_set" }),
+    scheduledWorkTool: async () => ({ outcome: "turn_not_held" }),
     async handoffTool(of, call) {
       calls.push({ of, ...call });
       return answer();
@@ -49,7 +50,7 @@ function handing(
     ["reply"],
     [],
     CHANNEL_READ_TOOL_VALUES,
-    false,
+    [],
     [HAND],
   );
   const call = (name: string, input: Record<string, unknown>) => {

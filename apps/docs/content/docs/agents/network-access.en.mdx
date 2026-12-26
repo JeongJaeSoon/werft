@@ -24,12 +24,12 @@ Allowed addresses are managed only on the console screens. They are not for API 
 Workspace admins manage entries in the console under **Settings > System > Website access** (`/settings/workspace/network-access`).
 
 1. Under **Add address**, enter the host, port (defaults to `443`, blank is `443`), and scope (whole workspace or one agent).
-2. To pick methods or paths, open **Advanced**. The default is **Read-only** (GET, HEAD, OPTIONS), so adding without opening Advanced saves a read-only entry. **All methods** does not check the method, and **Custom** opens only the methods you pick (picking none does not save). Under **Path patterns**, write one regular expression per line. Their meaning and limits are in [Narrow by method and path](#methods-and-paths).
+2. To pick methods or paths, open **Advanced**. The default is **Read only** (GET, HEAD, OPTIONS), so adding without opening Advanced saves a read-only entry. **All requests** does not check the method, and **Custom** opens only the methods you pick (picking none does not save). Under **Path patterns**, write one regular expression per line. Their meaning and limits are in [Narrow by method and path](#methods-and-paths).
 3. Entering a plaintext port such as 80 displays an unencrypted-connection warning, which does not block saving.
 4. If the server identifies the address as private (internal network), a second confirmation dialog opens. Only **Allow private address** re-sends the request with `acknowledge_private`; cancelling sends nothing.
 5. To delete an entry, click **Remove** on its row and confirm. A row with methods or paths shows them along with the note "Werft reads the content sent to this address".
 
-There is no cap on the number of addresses. Adding an address leaves an `allow_egress_destination` receipt and removing one leaves `remove_egress_destination`. Leaving the port empty uses `443`, and picking no agent applies the entry to the whole workspace. Picking methods (one or more of GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS) and path patterns makes an entry that opens only those requests. When `methods` is left out, the API and the console both save the entry as read-only (`GET`, `HEAD`, `OPTIONS`). To open every method, name all seven; the console's **All methods** sends them so. An entry saved without methods before this default keeps every method. Write a private address as its IP address and press **Allow private address** in the confirmation to add it as `private`. That confirmation applies to IP addresses only. A name that resolves to a private address is refused with `resolves_to_private` whether or not it is confirmed, because the address a name points to can change after it is saved. Agent code reaches internal addresses with no credentials and no request inspection, so verify the target before allowing it.
+There is no cap on the number of addresses. Adding an address leaves an `allow_egress_destination` receipt and removing one leaves `remove_egress_destination`. Leaving the port empty uses `443`, and picking no agent applies the entry to the whole workspace. Picking methods (one or more of GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS) and path patterns makes an entry that opens only those requests. When `methods` is left out, the API and the console both save the entry as read-only (`GET`, `HEAD`, `OPTIONS`). To open every method, name all seven. The console's **All requests** sends them so. An entry saved without methods before this default keeps every method. Write a private address as its IP address and press **Allow private address** in the confirmation to add it as `private`. That confirmation applies to IP addresses only. A name that resolves to a private address is refused with `resolves_to_private` whether or not it is confirmed, because the address a name points to can change after it is saved. Agent code reaches internal addresses with no credentials and no request inspection, so verify the target before allowing it.
 
 ### Block an address [#block]
 
@@ -123,19 +123,19 @@ The [wait before using a new package version](/run-server/self-hosting/reference
 For an address with at least one entry that picks methods or sets path patterns (a narrowed entry), the egress proxy opens HTTPS and judges each request ([HTTPS inspection](#https-inspection)). An address with no narrowed entry is not opened and is judged only when the connection starts, as before.
 
 - One `host:port` can have several entries, and a request passes if any one of them allows it. If an entry that is not narrowed sits beside narrowed ones, the address is opened but every request passes for all the agents that entry applies to. The console says under such a narrowed entry that its narrowing does not apply.
-- **Read-only** refuses requests that change things (POST and the like). It does not stop data from leaving in a GET's URL and headers. Method-override headers such as `X-HTTP-Method-Override` are judged as the method too.
+- **Read only** refuses requests that send or change something (POST and the like). It does not stop data from leaving in a GET's URL and headers. Method-override headers such as `X-HTTP-Method-Override` are judged as the method too.
 - A `_method` value in the query or body is not judged. Frameworks such as Rails and Laravel treat a POST with `_method=DELETE` as a DELETE, so such a request passes an entry that allows POST and leaves out DELETE. For such an upstream, leave out POST too or narrow by path pattern.
 - A path pattern is matched against the part of the request path before `?`, as received (percent-encoding is not decoded). It matches anywhere in the path, so start it with `^`. Lookaround, backreferences, lazy repeats, and named groups are not accepted; one pattern may be 512 characters, a repeat count up to 100, and up to 1,000 compiled states. An entry's patterns together may be up to 2,000 bytes (3 bytes per Korean character, 4 more per pattern).
 - At an address with path patterns, a path containing `.` or `..` segments, empty segments (`//`), backslashes, or encoded dots and separators (`%2e`, `%2f`, `%5c`) is refused. This keeps an upstream that reads the path differently from slipping past the pattern.
 - At an address Werft opens, a connection upgrade such as websocket is refused with `403`. Do not narrow an address that uses websocket.
-- An address written as an IP address cannot be opened, so narrowing it refuses its HTTPS. To read HTTPS, Werft must make a certificate for the address's name, and none can be made for an IP address. Keep an IP address as **All methods** with no paths. The console's add and allow windows say so under the form when an IP address is on **Read-only** (the default) or **Custom**, or has a path pattern.
+- An address written as an IP address cannot be opened, so narrowing it refuses its HTTPS. To read HTTPS, Werft must make a certificate for the address's name, and none can be made for an IP address. Keep an IP address as **All requests** with no paths. The console's add and allow windows say so under the form when an IP address is on **Read only** (the default) or **Custom**, or has a path pattern.
 - Java and JVM tools (Maven, Gradle) and tools that pin certificates fail at an address Werft opens. Do not narrow an address such tools use. Per-tool behavior is in the table under [HTTPS inspection](#https-inspection).
 - When refused, the tool gets `403` and one line (such as `egress denied: method POST is not allowed (example.com:443)`). Open connections are checked again every 30 seconds and closed if the address's entries now point to different methods or paths than when the connection opened.
 - Of what an address's entries open, a [look-around run](/agents/permissions) sends only requests that read. During a run, even an address you did not narrow is opened to check this, so the limits above on websocket, IP addresses, and JVM tools apply to it.
 
 ### Open git fetch only [#git-fetch-only]
 
-git clone and fetch over HTTP send `GET …/info/refs?service=git-upload-pack` and then `POST …/git-upload-pack`. Read-only refuses POST, so fetching from a git repository address is refused, and [Refused addresses](#check-refused-addresses) shows "A git fetch was refused". Switch to **All methods**, or to open fetching only, pick GET and POST under **Custom** and add the path pattern below.
+git clone and fetch over HTTP send `GET …/info/refs?service=git-upload-pack` and then `POST …/git-upload-pack`. **Read only** refuses POST, so fetching from a git repository address is refused, and [Refused addresses](#check-refused-addresses) shows "A git fetch was refused". Switch to **All requests**, or to open fetching only, pick GET and POST under **Custom** and add the path pattern below.
 
 ```json
 {
@@ -171,17 +171,21 @@ Each row's `reasons`, `methods`, and `hints` carry each value from the refusals 
 | `not_connected` | An API connection's address with no connection on |
 | `foreign_key` | A key slot of an API connection held a value Werft did not give this session |
 | `keyless` | The address opens only to requests carrying the key Werft gave |
+| `key_rules` | The secret is not attached to this method or path. Allowing the address does not help |
 | `look_around` | A look-around run only sends requests that read, and uses no API connection key |
 | `two_connections` | One request carried the keys of two connections |
 | `place` | No key is used where guests or other organizations may take part |
 | `no_key` | No key is stored for the connection |
 | `key_unusable` | The stored key cannot be used |
 | `github_read_only` | A request that writes carried the session's GitHub token, which only reads |
+| `github_api_only` | A request to a GitHub Enterprise Server was not an API request with the session's GitHub token. Allowing the address does not help |
 | `github_unavailable` | No GitHub App token could be issued for the session's repositories |
 | `access_lost` | Whoever asked for the work can no longer use the session |
 | `budget_spent` | The agent's monthly budget is 0 or spent |
 
-A `git_fetch` in `hints` means a POST whose path ends in `/git-upload-pack`, that is a git clone or fetch, was refused. Only this kind of hint is kept, not the path. The console shows "A git fetch was refused. Switch to all methods, or use the fetch-only example in the docs." with a link to [Open git fetch only](#git-fetch-only).
+`last_reason` is why the latest of the row's refusals happened. The console uses it to tell whether allowing the address would help. If it would, the row has a button to allow it or to ask for it. If not, the row says what to do instead.
+
+A `git_fetch` in `hints` means a POST whose path ends in `/git-upload-pack`, that is a git clone or fetch, was refused. Only this kind of hint is kept, not the path. The console shows "A git fetch was refused. Switch to "All requests", or use the fetch-only example in the docs." with a link to [Open git fetch only](#git-fetch-only).
 
 Repeated refusals of the same address within one turn count once. If the same attempt hits the same address again within 5 seconds of a refusal, the egress proxy answers from its refusal cache and does not report it again, so the turn count and last refused time may be lower or earlier than actual attempts.
 
@@ -234,7 +238,7 @@ When an agent's responsible team changes, the agent's open requests are cancelle
 ### Workspace admins: review and decide requests
 
 1. Open the **Requests** tab on **Website access** to see open requests (the default) or closed ones. `open_count` also appears beside the Settings and Website access menu items.
-2. To allow, pick the whole workspace or the requesting agents as the scope in the allow dialog. With the agents scope, one entry is added per active requesting agent (archived agents are skipped). Picked methods make entries that open only those methods; leaving methods out makes them read-only (GET, HEAD, OPTIONS). Path patterns are not accepted here. The console's allow dialog picks methods under **Advanced**: if the requesting agents have refused methods, it starts with those methods picked, and otherwise opens as read-only. The picked methods show on the **Advanced** line before saving and can be changed. The proxy judges a method both as written and in upper case, so a request refused with a lower-case method such as `get` is still refused when GET is picked in the allow dialog; only an entry open to all methods lets it through.
+2. To allow, pick the whole workspace or the requesting agents as the scope in the allow dialog. With the agents scope, one entry is added per active requesting agent (archived agents are skipped). Picked methods make entries that open only those methods; leaving methods out makes them read-only (GET, HEAD, OPTIONS). Path patterns are not accepted here. The console's allow dialog picks methods under **Advanced**: if the requesting agents have refused methods, it starts with those methods picked, and otherwise with **Read only**. The picked methods show on the **Advanced** line before saving and can be changed. The proxy judges a method both as written and in upper case, so a request refused with a lower-case method such as `get` is still refused when GET is picked in the allow dialog. Only an entry with **All requests** lets it through.
 3. Allowing re-runs the same checks as [adding an address](#add-and-remove-allowed-addresses). Private addresses still require `"acknowledge_private": true`, and any validation failure leaves the request open. On success, adding entries, closing the request, and writing receipts (`decide_egress_request` plus `allow_egress_destination` per row) commit in a single transaction.
 4. To return a request, enter a reason and press **Return**. The reason is shown to the requesting agent admins, who can open a new request if the agent is refused again. A button on the same screen returns all open workspace requests with one reason.
 
@@ -265,7 +269,7 @@ If an admin puts an LLM service address (`api.anthropic.com`, `api.openai.com` a
 
 - An address WebFetch reads must be in the allowed addresses. An agent with [public web reading](#public-web-read) reads public addresses without listing them.
 - A name with `www` is a different name. Add `example.com` and `www.example.com` separately.
-- A read-only row is enough.
+- A **Read only** entry is enough.
 - WebFetch and `curl` inside a session use the same allowed address table. There is no way to open an address for only one of them.
 - The **WebFetch pre-check** makes WebFetch send the host name to `api.anthropic.com` before it reads an address. It is off by default and is turned on under **Settings > Organization > General**, "Check the domain with Anthropic before WebFetch". [Outbound traffic](/run-server/self-hosting/explanation/outbound-traffic#model) says when it fails once it is on.
 
@@ -376,6 +380,7 @@ A connection belongs to the workspace or to one agent.
 | | Workspace connection | Agent connection |
 | --- | --- | --- |
 | Register, store a key, delete | Workspace admins and the primary owner | That agent's admins, workspace admins, and the primary owner |
+| Change what it is attached to | Workspace admins and the primary owner | Not possible. Delete it and register it again |
 | Which agents use it | Every agent | That agent only |
 | Screen | **Workspace settings > Connections & tools > Secrets** | **Secrets** in the agent's **Connections** tab |
 | API path | `/v1/workspace/api-connections` | `/v1/agents/{id}/api-connections` |
@@ -384,8 +389,8 @@ There is no switch. A connection is in use as soon as it has a key. Members and 
 
 ### Add, change, and delete on the screen [#secrets-screen]
 
-1. Select **Add a secret** and enter the name, the value, the address, and how to attach it. The name becomes the environment variable name in sessions. The address must be `https`. Add the port if it is not 443. The value goes after `Authorization: Bearer` by default, or in a request header you name.
-2. To replace a value, select **Change** in its row and enter the new one. It is attached from the next request. To change the name, the address, or how it is attached, delete the secret and add it again.
+1. Select **Add a secret** and enter the name, the value, the address, and how to attach it. The name becomes the environment variable name in sessions. The address must be `https`. Add the port if it is not 443. The value goes after `Authorization: Bearer` by default, or in a request header you name. On the workspace screen you also choose [which requests it is attached to](#secret-methods).
+2. To replace a value, select **Change** in its row and enter the new one. It is attached from the next request. For a workspace value you can also change only which requests it is attached to, without entering a new value. To change the name, the address, or how it is attached, delete the secret and add it again.
 3. To delete it, select **Change**, then **Delete**. The confirmation says which agents can no longer use it, and which of the addresses it opened become blocked.
 
 A stored value is never shown again to anyone, not even its last characters. The list shows the name, the address, the date of the last use, and when and by whom it was changed. The date of the last use is a UTC date. In an agent's list it counts that agent's use only.
@@ -396,24 +401,42 @@ When an agent admin's value goes to an address that is still blocked, its row sa
 
 A row whose name and address are registered with no value saved yet says **No value**. Until a value is saved, nothing is attached to requests and its address is not opened.
 
+### Requests a value is attached to [#secret-methods]
+
+Admins choose which requests a workspace value is attached to. The list shows the choice under **Attached to**.
+
+- **Read only** (default): It is attached to requests that read (GET, HEAD, OPTIONS). If an [allowed address](#methods-and-paths) opens more at the same address and port, it is attached to those requests too.
+- **All requests**: It is also attached to requests that send or change something (POST and the like). No allowed address is needed.
+
+An agent's value has no such choice. A value an agent admin adds goes out only within the requests an admin has opened. An admin can open them in two ways.
+
+- **An allowed address**: The value is attached to the methods and paths that entry opens. If the entry opens POST, the value is attached to POST too. Narrowing or removing the entry takes effect from the next request.
+- **A workspace value with the same name and the same address**: The agent's value is attached in its place, to the requests that value is attached to. A value with another name or another address has no effect.
+
+A request blocked because no value is attached to it shows under [Refused addresses](#check-refused-addresses), with the reason and what to do. If an agent's value was blocked on a POST, open that request with an allowed address.
+
+A value whose methods or paths were set through the API is attached exactly as set, even if an allowed address opens more. A value an agent admin adds still goes out only within the requests an admin has opened, however widely its methods are set. **Change** shows its present limits. Save without choosing to keep them. Choosing **Read only** or **All requests** removes them.
+
 ### Register through the API [#api-connections-api]
 
 1. Register a connection with a `POST` to a path in the table. Give a name, the addresses (`host` and an optional `port`, default `443`), where the value goes (a Bearer header or a named request header), and the environment variable name. If you set the stand-in length (`fake_length`), at least 14 characters must remain after its prefix (`fake_prefix`). Send a `value` with every field to store the key together with the connection. If the key cannot be stored, the connection is not kept either.
 2. Store a key with `PUT .../{connection_id}/key` under the same path. Send a value for each registered field. A value must be at least 8 bytes. There are no personal keys. Saving again creates a new version.
-3. Delete it with `DELETE .../{connection_id}`. No operation changes an address. Delete the connection and register it again.
+3. Set which requests the key is attached to with `methods` and `path_patterns` when you register. Leaving both out is the same as **Read only**. With `methods`, the key is attached to those methods only, and naming all seven is the same as **All requests**. With `path_patterns`, it is attached only to paths that match one of those regular expressions. If you then leave out `methods`, only GET, HEAD and OPTIONS count. For a workspace connection, `PATCH /v1/workspace/api-connections/{id}` changes both without saving the key again. What you send replaces both saved values, so leaving out `path_patterns` removes a saved path limit.
+4. Delete it with `DELETE .../{connection_id}`. No operation changes an address. Delete the connection and register it again.
 
 An address Werft attaches its own credentials to (a repository's Git host, a GitHub Enterprise Server's API, an MCP server, a package registry or the object store) takes no connection's key, so registering one there is refused with `credential_route_host`. A model connection's address can be registered once it is an allowed address. If the address of a connection registered earlier becomes such a one, that address in the list has `unused: true` and the screen shows **Not used**. `api.github.com` can be registered, for an agent with GitHub on too.
 
 Write an environment variable name with uppercase letters, digits and `_`. Names the platform sets, and names a tool reads its own settings from (`EDITOR`, names that start with `NPM_CONFIG_`, engine settings), are refused as `reserved`. The list is the one a repository's `.werft` file is held to. If a connection registered earlier uses a name that is blocked now, the session does not get it and that field in the `GET` list has `env_name_usable: false`. Delete the connection and register it under another name.
 
-`GET` returns the name, the addresses, the environment variable names, when and by whom the connection last changed, and the date it was last used. An agent's list also shows the workspace connections, and marks the ones its own replace as `overridden`. For each address, an agent's list also says in `open` whether this agent's requests can carry the connection's key there under the current settings. A connection with no key saved yet has `has_key: false`, and its `open` is `false` too. `closes_on_delete` of an address says whether it is open now and becomes blocked once this connection is deleted. In the workspace's list it is `true` only when the address becomes blocked for every agent. When it does for some only, `stays_open_to` names the agents it stays open to, such as those with GitHub on or with an allowed address of their own. In the workspace's list, `closes_on_delete` of each agent in `replaced_by` holds the addresses that agent can no longer send its own key to. No part of a stored value can be read back.
+`GET` returns the name, the addresses, the environment variable names, when and by whom the connection last changed, and the date it was last used. The requests the key is attached to are in `methods` (`null` means every method) and `path_patterns`. `follows_allowed: true` means no methods were named, so the key is also attached to the requests other settings open at the same address. An agent's list also shows the workspace connections, and marks the ones its own replace as `overridden`. For each address, an agent's list also says in `open` whether this agent's requests can carry the connection's key there under the current settings. A connection with no key saved yet has `has_key: false`, and its `open` is `false` too. `closes_on_delete` of an address says whether it is open now and becomes blocked once this connection is deleted. In the workspace's list it is `true` only when the address becomes blocked for every agent. When it does for some only, `stays_open_to` names the agents it stays open to, such as those with GitHub on or with an allowed address of their own. In the workspace's list, `closes_on_delete` of each agent in `replaced_by` holds the addresses that agent can no longer send its own key to. No part of a stored value can be read back.
 
-Each change leaves one receipt, which names the connection, its addresses, and the agent when it is an agent connection.
+Each change leaves one receipt, which names the connection, its addresses, and the agent when it is an agent connection. A receipt for changing what the key is attached to also names the methods and paths before and after.
 
 | Action | Receipt name |
 | --- | --- |
 | Register a connection | `create_api_connection` |
 | Store a key | `set_api_connection_key` |
+| Change what the key is attached to | `update_api_connection` |
 | Delete a connection | `delete_api_connection` |
 
 ### Same environment variable name
@@ -426,7 +449,7 @@ If `env` in a repository's `.werft` file has the same name as a connection, the 
 
 - **Registered by an admin**: When a workspace admin or the primary owner registers a connection, its address opens for that connection without an allowed address entry.
 - **Registered by an agent admin**: It opens no new address. The key is added only where the address is already allowed, within the allowed methods and paths. A blocked request shows up under [refused addresses](#check-refused-addresses) and leads to an [allow request](#submit-and-handle-allow-requests).
-- **The address of a replaced workspace connection**: If the agent connection has the same host and port and the workspace connection has a key, the address stays open and gets the agent's key. Deleting the workspace connection closes it from the next request.
+- **The address of a replaced workspace connection**: If the agent connection has the same host and port and the workspace connection has a key, the address stays open, and the agent's key is attached to the requests the workspace connection opens. Deleting the workspace connection closes it from the next request.
 
 An entry that blocks or narrows that host and port always applies. Only workspace admins change outbound network settings.
 

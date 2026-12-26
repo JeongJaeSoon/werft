@@ -154,6 +154,10 @@ export const RECEIPT_AGENT_REFS: Partial<Record<ReceiptOperation, AgentRefs>> =
     // The target is the workspace; the agent is named in the result.
     set_agent_api_connection: { agents: ["agent_id"] },
     create_api_connection: { agents: ["agent_id"], names: ["name", "hosts"] },
+    // Of the workspace's connections alone.
+    update_api_connection: {
+      names: ["name", "hosts", "path_patterns", "path_patterns_before"],
+    },
     // Receipts of earlier releases name the agent under `subject`.
     set_api_connection_key: {
       agents: ["agent_id", "subject.agent_id"],

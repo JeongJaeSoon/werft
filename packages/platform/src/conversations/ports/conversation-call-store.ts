@@ -249,19 +249,38 @@ export interface ConversationCallStore {
   }): Promise<{ workspaceId: string; agentId: string; unknown: number }[]>;
 }
 
-export type ConversationCallIssueInput = {
-  callId: ConversationCallId;
-  tokenHash: Uint8Array;
-  workspaceId: string;
-  agentId: string;
+type ConversationCallPlace = {
   conversationId: ConversationId;
   /** One of the conversation's topics. */
   topicId: ConversationTopicId | null;
   callClass: ConversationCallClass;
   /** The agent's active release (an agent_releases id). */
   releaseId: string | null;
+  /** Unique in the agent with `attempt`; a retry takes the next attempt. */
   callKey: ConversationCallKey;
   attempt: number;
+};
+
+/** A call of the agent's own that no conversation has a part in. */
+export const NO_CONVERSATION = {
+  conversationId: null,
+  topicId: null,
+  callClass: null,
+  releaseId: null,
+  callKey: null,
+  attempt: null,
+} as const satisfies Record<keyof ConversationCallPlace, null>;
+
+/** What a call is for: a conversation, or none of them. */
+export type ConversationCallFor =
+  | ConversationCallPlace
+  | typeof NO_CONVERSATION;
+
+export type ConversationCallIssueInput = ConversationCallFor & {
+  callId: ConversationCallId;
+  tokenHash: Uint8Array;
+  workspaceId: string;
+  agentId: string;
   root: BudgetRoot;
   connectionId: string;
   path: string;

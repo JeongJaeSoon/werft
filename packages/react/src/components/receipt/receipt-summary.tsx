@@ -217,6 +217,7 @@ export const RECEIPT_OPERATION_LABEL: Record<ReceiptOperation, string> = {
   delete_workspace_mcp_server: "워크스페이스 MCP 서버 삭제",
   set_workspace_mcp_credential: "워크스페이스 MCP 서버 인증 정보 변경",
   create_api_connection: "API 연결 만들기",
+  update_api_connection: "비밀 값이 붙는 요청 변경",
   set_api_connection_key: "API 연결 키 저장",
   delete_api_connection: "API 연결 삭제",
   set_agent_api_connection: "에이전트 API 연결 켜기·끄기",

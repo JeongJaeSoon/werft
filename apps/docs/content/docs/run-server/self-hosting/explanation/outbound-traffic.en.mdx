@@ -42,7 +42,7 @@ Requests a worker sends to Werft itself (the worker gateway and, when set, the t
 | On or off by default | Off. Without a registered address nothing goes out. |
 | How an administrator turns it off | Remove the row under **Settings > System > Website access**. |
 
-When you add an address in the console, the default is read-only (`GET`, `HEAD`, `OPTIONS`). If an administrator opens writes (all methods, `POST` and the like), the agent can send repository contents to that address. Read-only does not stop values from leaving in the address or headers of a request. Approving an allow request through the API without choosing methods opens all methods. The console's allow dialog starts read-only. How methods and paths are judged is described in [narrowing by method and path](/agents/network-access#methods-and-paths).
+When you add an address in the console, the default is **Read only** (`GET`, `HEAD`, `OPTIONS`). If an administrator opens writes (**All requests**, or `POST` and the like), the agent can send repository contents to that address. **Read only** does not stop values from leaving in the address or headers of a request. Approving an allow request without choosing methods opens reads only too. How methods and paths are judged is described in [narrowing by method and path](/agents/network-access#methods-and-paths).
 
 When a workspace admin turns on [public web reading](/agents/network-access#public-web-read), a public address that is not in the table also opens read only (`GET`, `HEAD`, `OPTIONS`) if it is reached by name. A request can still carry values out in its URL and headers, and that path opens to every public address. It is off by default.
 

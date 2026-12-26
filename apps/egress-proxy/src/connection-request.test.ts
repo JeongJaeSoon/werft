@@ -60,7 +60,7 @@ describe("a refusal by an API connection", () => {
     const other = await told("api.example.com");
     expect(other.type).toBe("text/plain; charset=utf-8");
     expect(other.body).toBe(
-      "egress denied: the connection does not allow this method\n",
+      "egress denied: this method is not allowed for this address\n",
     );
   });
 
