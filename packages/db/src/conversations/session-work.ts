@@ -3,6 +3,8 @@ import {
   closedUnstarted,
   joinSession,
   type SessionAlias,
+  sessionAlias,
+  sessionCleanedUp,
   sessionNarrowed,
 } from "../sessions/index.ts";
 
@@ -44,6 +46,22 @@ const detached = detachedOf(sql.raw("s"));
  */
 export const leftItsThread = (session: SessionAlias) =>
   sql`(${sessionNarrowed(session)} OR ${detachedOf(session)})`;
+
+/**
+ * Whether the session that is the thread's work is hidden now, or left the
+ * thread after `since`. One that had left before is not what was talked of
+ * there since.
+ */
+export const threadWorkGone = (agentId: SQL, topicId: SQL, since: SQL): SQL => {
+  const s = sessionAlias("s");
+  return threadWork(sql`(${sessionCleanedUp(sql`${s}.id`)}
+    OR (${leftItsThread(s)} AND NOT EXISTS (
+      SELECT 1 FROM session_links ended
+      WHERE ended.session_id = ${s}.id AND ended.revoked_at <= ${since})))`)(
+    agentId,
+    topicId,
+  );
+};
 
 /**
  * The admission of session row `s` as its Slack thread reads it: work whose

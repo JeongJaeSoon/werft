@@ -7,7 +7,6 @@ import {
   type ConversationTopicId,
   type ConversationTurnId,
   conversationRuntimeIdSchema,
-  type SessionId,
   type UserId,
 } from "@werft-ai/contracts";
 import {
@@ -21,7 +20,6 @@ import {
   storedSourceSet,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
@@ -40,11 +38,11 @@ import {
   followUpHeld,
   followUpPlace,
   followUpQueuedTry,
+  followUpSession,
   followUpThread,
   followUpTurn,
   followUpWorld,
 } from "../testing/follow-ups.ts";
-import { makeFixtureRelease } from "../testing/spec-pins.ts";
 import { createPostgresConversationStore } from "./conversation-store.ts";
 import { createPostgresConversationTurnQueue } from "./conversation-turn-queue.ts";
 import {
@@ -589,32 +587,12 @@ describe("follow-ups", () => {
     });
 
     test("a session's are those of the thread it is the newest session of", async () => {
-      const { installationId, bindingId } = await followUpPlace(db, world);
+      await followUpPlace(db, world);
       const { followUp } = await armed(await followUpTurn(db, world, topicId));
       const other = await followUpThread(db, world, "1700000000.000300");
       await armed(await followUpTurn(db, world, other));
-      const { workspaceId, agentId } = world;
-      const releaseId = await makeFixtureRelease(db, { workspaceId, agentId });
-      const link = async (ageMinutes: number) => {
-        const sessionId = randomUUID() as SessionId;
-        await db.execute(sql`
-          INSERT INTO sessions (id, workspace_id, owner_id, repository_mode)
-          VALUES (${sessionId}::uuid, ${world.workspaceId}::uuid, 'owner',
-            'none')`);
-        const ts = "1700000000.000100";
-        await db.execute(sql`
-          INSERT INTO session_links (id, workspace_id, owner_id, session_id,
-            installation_id, surface_binding_id, surface_ref, channel_id,
-            thread_id, opened_by_ts, agent_id, release_id, created_at,
-            closed_at, closed_reason)
-          SELECT gen_random_uuid(), ${world.workspaceId}::uuid,
-            ${world.workspaceId}, ${sessionId}::uuid, ${installationId}::uuid,
-            ${bindingId}::uuid, ${`${FOLLOW_UP_CHANNEL}:${ts}`},
-            ${FOLLOW_UP_CHANNEL}, ${ts}, ${ts}, ${agentId}::uuid,
-            ${releaseId}, now() - ${ageMinutes} * interval '1 minute', now(),
-            'completed'`);
-        return sessionId;
-      };
+      const link = (ageMinutes: number) =>
+        followUpSession(db, world, "1700000000.000100", ageMinutes * 60_000);
       const earlier = await link(10);
       const newest = await link(5);
       const listed = await page({ sessionId: newest });

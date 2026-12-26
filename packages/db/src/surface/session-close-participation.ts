@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  sessionLookedBackAt,
   threadTopicInputs,
   threadTopicKeepsUnansweredInput,
 } from "../conversations/index.ts";
@@ -54,6 +55,7 @@ export const slackSessionCloseParticipation: SessionCloseParticipation = {
       WHERE l.session_id = s.id AND ${kept})`;
   },
   hasOpenWait: sessionHasOpenWait,
+  isLookedBackAt: sessionLookedBackAt,
   notHandedOff(_s) {
     return sql`NOT EXISTS (SELECT 1 FROM session_links fl
     WHERE fl.session_id = s.id AND fl.role = 'primary')`;

@@ -512,7 +512,7 @@ describe("waking a due follow-up", () => {
       topic: await followUpThread(db, world, "1700000000.000900"),
     });
     expect(await wake(left, { asker: "not_member" })).toEqual(
-      dropped("channel_unreachable"),
+      dropped("asker_gone"),
     );
     const unanswered = await due({
       topic: await followUpThread(db, world, "1700000000.000901"),
@@ -574,8 +574,8 @@ describe("waking a due follow-up", () => {
       "first asker, not linked",
     ] as const) {
       const guests = await askedBy("guest", by);
-      expect(await wake(guests), by).toEqual(dropped("channel_unreachable"));
-      expect(await rowOf(guests.id)).toEqual(droppedRow("channel_unreachable"));
+      expect(await wake(guests), by).toEqual(dropped("asker_gone"));
+      expect(await rowOf(guests.id)).toEqual(droppedRow("asker_gone"));
       expect((await wake(await askedBy("member", by))).outcome).toBe("issued");
       const letIn = await askedBy("guest", by);
       expect((await withGuestUseOpen(() => wake(letIn))).outcome).toBe(
