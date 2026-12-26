@@ -678,8 +678,14 @@ describe("claudeContractRun", () => {
       behavior: "deny",
       message: expect.stringContaining("nobody was asked"),
     });
+    const tag = String.fromCodePoint(0xe0067);
+    expect(await asked(`Add up${tag} the sales.`)).toMatchObject({
+      behavior: "deny",
+      message: expect.stringContaining("characters people cannot see"),
+    });
 
-    const decision = asked("Add up the sales.");
+    const joined = String.fromCodePoint(0x1f468, 0x200d, 0x1f467);
+    const decision = asked(`Add up the ${joined} sales.`);
     const request = requestOf((await collect(events, 1))[0]);
     await run.answer({
       localId: request.localId,

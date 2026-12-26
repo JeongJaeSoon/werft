@@ -1,8 +1,8 @@
 import {
   authorizationSubjectSchema,
-  isRecord,
   type SessionId,
   WRITES_TO_AGENT,
+  writingToAgent,
 } from "@werft-ai/contracts";
 import type { HandoffConfirmationStore, WrittenTo } from "@werft-ai/platform";
 import { and, eq, inArray, sql } from "drizzle-orm";
@@ -52,9 +52,12 @@ async function allowedBy(
   sessionId: string,
   agentId: string,
 ): Promise<Set<string | null>> {
-  const input = sql`${pendingRequests.payload} -> 'input'`;
   const rows = await db
-    .select({ subject: pendingRequests.allowSubject })
+    .select({
+      tool: pendingRequests.tool,
+      input: sql<unknown>`${pendingRequests.payload} -> 'input'`,
+      subject: pendingRequests.allowSubject,
+    })
     .from(approvalSpends)
     .innerJoin(
       pendingRequests,
@@ -65,13 +68,28 @@ async function allowedBy(
         eq(approvalSpends.sessionId, sessionId),
         eq(pendingRequests.sessionId, sessionId),
         inArray(pendingRequests.tool, [...WRITES_TO_AGENT]),
-        sql`(${input} ->> 'agent_id' = ${agentId} OR ${input} ->> 'handoff_id' IN (
-          SELECT h.id::text FROM ${agentHandoffs} h
-          WHERE h.giver_session_id = ${sessionId}::uuid
-            AND h.receiver_agent_id = ${agentId}::uuid))`,
       ),
     );
-  return new Set(rows.map(({ subject }) => giverOf(subject)));
+  if (rows.length === 0) return new Set();
+  const handoffs = await db
+    .select({ id: agentHandoffs.id })
+    .from(agentHandoffs)
+    .where(
+      and(
+        eq(agentHandoffs.giverSessionId, sessionId as SessionId),
+        eq(agentHandoffs.receiverAgentId, agentId),
+      ),
+    );
+  const taken = new Set<string>(handoffs.map(({ id }) => id));
+  // The agent an allow is for is the one its card named.
+  const named = ({ tool, input }: (typeof rows)[number]) => {
+    const shown = writingToAgent(tool ?? "", input);
+    if (shown === null) return false;
+    return "agent_id" in shown
+      ? shown.agent_id.toLowerCase() === agentId
+      : taken.has(shown.handoff_id.toLowerCase());
+  };
+  return new Set(rows.filter(named).map(({ subject }) => giverOf(subject)));
 }
 
 export function createHandoffConfirmationStore(
@@ -123,9 +141,11 @@ export function createHandoffConfirmationStore(
         .select({ payload: pendingRequests.payload })
         .from(pendingRequests)
         .where(eq(pendingRequests.requestId, approval.allow.requestId));
-      const shown = (request?.payload as { input?: unknown } | undefined)
-        ?.input;
-      return userId === null || !isRecord(shown) ? null : { userId, shown };
+      const shown = writingToAgent(
+        asked.tool,
+        (request?.payload as { input?: unknown } | undefined)?.input,
+      );
+      return userId === null || shown === null ? null : { userId, shown };
     },
   };
 }

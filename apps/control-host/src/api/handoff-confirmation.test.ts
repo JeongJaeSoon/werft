@@ -20,6 +20,7 @@ import * as schema from "@werft-ai/db";
 import {
   agentHandoffs,
   agents,
+  approvalSpends,
   createPostgresPendingRequests,
   createPostgresWorkerPendingStore,
   type Database,
@@ -258,6 +259,26 @@ const handedOn = (sessionId = world.giverSessionId) =>
     .from(agentHandoffs)
     .where(eq(agentHandoffs.giverSessionId, sessionId));
 
+const nameOf = async (agentId: string) =>
+  (
+    await db
+      .select({ name: agents.name })
+      .from(agents)
+      .where(eq(agents.id, agentId))
+  )[0]?.name;
+
+/** The agent the session's open card names, if it names one. */
+async function agentOnCard(): Promise<string | undefined> {
+  const open = await createPostgresPendingRequests(db).listOpen(
+    world.workspaceId,
+    world.giverSessionId,
+  );
+  const card = open?.[0];
+  return card?.kind === "permission"
+    ? (card.summary?.target ?? undefined)
+    : undefined;
+}
+
 /** Work the giver handed on before it used the account, and what is asked back. */
 async function askedBack(): Promise<HandoffId> {
   expect((await call(HAND_OFF_TOOL, work())).isError).toBe(false);
@@ -355,20 +376,43 @@ describe("whether the person is asked", () => {
     expect(await handedOn(other)).toEqual([]);
   });
 
-  test("a use after the copy was made is not the copy's", async () => {
-    await connected();
+  const copyOf = async (sessionId: string): Promise<SessionId> => {
     const { session_id } = await world.sessions.createSession(world.asker, {
       idempotencyKey: randomUUID(),
       body: { agent_id: world.giver.agentId, message: "Go on from there." },
     });
     await db
       .update(sessions)
-      .set({ forkedFromSessionId: world.giverSessionId })
+      .set({ forkedFromSessionId: sessionId })
       .where(eq(sessions.id, session_id));
+    return session_id as SessionId;
+  };
+
+  test("a copy of a copy counts what the first session used", async () => {
+    await ownAccountUsed();
+    const copy = await copyOf(await copyOf(world.giverSessionId));
+    expect((await call(HAND_OFF_TOOL, work(), copy)).isError).toBe(true);
+    expect(await handedOn(copy)).toEqual([]);
+  });
+
+  test("a use after the copy was made is not the copy's", async () => {
+    await connected();
+    const copy = await copyOf(world.giverSessionId);
     await called();
-    expect(
-      (await call(HAND_OFF_TOOL, work(), session_id as SessionId)).isError,
-    ).toBe(false);
+    expect((await call(HAND_OFF_TOOL, work(), copy)).isError).toBe(false);
+  });
+
+  test("where two people's accounts were used, neither allows it alone", async () => {
+    await ownAccountUsed();
+    const second = await person(db, world.workspaceId, "member");
+    await called({
+      connection_owner: "user",
+      connection_user_id: idOf(second),
+    });
+    const { isError, text } = await allowed(CONFIRMED_HAND_OFF_TOOL, work());
+    expect(isError).toBe(true);
+    expect(text).toContain("this turn is not theirs");
+    expect(await handedOn()).toEqual([]);
   });
 });
 
@@ -424,6 +468,70 @@ describe("what an allow is for", () => {
     expect((await talkOf(db, id)).map(({ body }) => body)).toContain("Net.");
     const more = work({ title: "The fourth", request: "Now the fourth." });
     expect((await call(HAND_OFF_TOOL, more)).isError).toBe(false);
+  });
+
+  test("no agent, when it was given for another tool's call", async () => {
+    const { worker, turnId } = await running(world.giverSessionId);
+    const tool = "mcp__tracker__create_issue";
+    const input = work();
+    const requestId = `req_${randomUUID()}`;
+    await gateway.registerPending(worker.principal, {
+      ...worker.scope,
+      turn_id: turnId,
+      request_id: requestId,
+      input_hash: approvalInputHash(tool, input),
+      request: { kind: "permission", tool, input },
+      announce: { tool_use_id: `toolu_${requestId}`, tool },
+    });
+    expect(await answers(requestId, "allow")).toBe("ok");
+    await db
+      .insert(approvalSpends)
+      .values({ requestId, sessionId: world.giverSessionId });
+    expect((await call(HAND_OFF_TOOL, work())).isError).toBe(true);
+  });
+
+  test("the agent its card named: an answer goes to no other", async () => {
+    await db.delete(receipts).where(eq(receipts.operation, "call_mcp"));
+    const id = await askedBack();
+    await called();
+    const other = await anotherAgent(db, world.workspaceId);
+    const answer = { handoff_id: id, answer: "Net." };
+    const requestId = await asks(CONFIRMED_ANSWER_TOOL, answer, {
+      shown: { ...answer, agent_id: other.agentId },
+    });
+    const receiver = await nameOf(world.receiver.agentId);
+    expect(await agentOnCard()).toBe(receiver);
+    await answers(requestId, "allow");
+    expect((await call(CONFIRMED_ANSWER_TOOL, answer)).isError).toBe(true);
+    expect((await talkOf(db, id)).map(({ body }) => body)).not.toContain(
+      "Net.",
+    );
+    // Neither agent of that card is one the person allowed.
+    expect((await call(ANSWER_HANDOFF_TOOL, answer)).isError).toBe(true);
+    const theirs = work({ agent_id: other.agentId });
+    expect((await call(HAND_OFF_TOOL, theirs)).isError).toBe(true);
+
+    const mine = await asks(CONFIRMED_ANSWER_TOOL, answer);
+    expect(await agentOnCard()).toBe(receiver);
+    await answers(mine, "allow");
+    expect((await call(CONFIRMED_ANSWER_TOOL, answer)).isError).toBe(false);
+  });
+
+  test("the agent its card named: work handed on allows no answer to another", async () => {
+    await db.delete(receipts).where(eq(receipts.operation, "call_mcp"));
+    const id = await askedBack();
+    await called();
+    const other = await anotherAgent(db, world.workspaceId);
+    const theirs = work({ agent_id: other.agentId });
+    const requestId = await asks(CONFIRMED_HAND_OFF_TOOL, theirs, {
+      shown: { ...theirs, handoff_id: id },
+    });
+    expect(await agentOnCard()).toBe(await nameOf(other.agentId));
+    await answers(requestId, "allow");
+    expect((await call(CONFIRMED_HAND_OFF_TOOL, theirs)).isError).toBe(true);
+    const answer = { handoff_id: id, answer: "Net." };
+    expect((await call(ANSWER_HANDOFF_TOOL, answer)).isError).toBe(true);
+    expect((await call(HAND_OFF_TOOL, theirs)).isError).toBe(true);
   });
 
   test("an allow to hand work on covers the answer that follows", async () => {
@@ -540,6 +648,36 @@ describe("what the server takes for an allow", () => {
     expect((await call(HAND_OFF_TOOL, theirs)).isError).toBe(true);
     expect((await call(CONFIRMED_HAND_OFF_TOOL, theirs)).isError).toBe(true);
     expect(await handedOn()).toHaveLength(1);
+  });
+
+  const letters = (...points: number[]) => String.fromCodePoint(...points);
+
+  test.each([
+    ["tags in the text", { request: `Add up${letters(0xe0067, 0xe006f)}.` }],
+    ["a zero-width space in the title", { title: `Q${letters(0x200b)}3` }],
+    [
+      "a turned reading order",
+      { request: `Add ${letters(0x202e)}pu${letters(0x202c)}` },
+    ],
+  ])(
+    "nothing with characters a person does not see goes: %s",
+    async (_, args) => {
+      const written = work(args);
+      const { isError, text } = await call(HAND_OFF_TOOL, written);
+      expect(isError).toBe(true);
+      expect(text).toContain("characters people cannot see");
+      const kept = await allowed(CONFIRMED_HAND_OFF_TOOL, written);
+      expect(kept.isError).toBe(true);
+      expect(await handedOn()).toEqual([]);
+    },
+  );
+
+  test("a text with emoji goes as any other", async () => {
+    const family = letters(0x1f468, 0x200d, 0x1f469, 0x200d, 0x1f467);
+    const written = work({ request: `Count the ${family} tickets.` });
+    expect((await allowed(CONFIRMED_HAND_OFF_TOOL, written)).isError).toBe(
+      false,
+    );
   });
 
   test("nobody is asked about words they would not be shown", async () => {

@@ -1,4 +1,5 @@
 import {
+  CONFIRMED_HAND_OFF_REQUEST_TOOL,
   GITHUB_MCP_TOOL_ARGUMENTS,
   type GitHubMcpTool,
   isRecord,
@@ -36,14 +37,19 @@ export async function repositoryName(
   return row ? `${row.owner}/${row.name}` : repositoryId;
 }
 
-/** The name of the agent the session's request would write to. */
+/**
+ * The name of the agent the session's request would write to, by the field
+ * its tool goes by: another one may name somebody else.
+ */
 async function agentWrittenTo(
   db: Database,
   sessionId: string,
+  tool: string,
   input: unknown,
 ): Promise<string | null> {
+  const handedTo = tool === CONFIRMED_HAND_OFF_REQUEST_TOOL;
   const { agent_id, handoff_id } = isRecord(input) ? input : {};
-  const id = String(agent_id ?? handoff_id);
+  const id = String(handedTo ? agent_id : handoff_id);
   if (!UUID.test(id) || !UUID.test(sessionId)) return null;
   const [agent] = await db
     .select({ name: agents.name })
@@ -52,10 +58,10 @@ async function agentWrittenTo(
       and(
         eq(
           agents.id,
-          agent_id === undefined
-            ? sql`(SELECT h.receiver_agent_id FROM agent_handoffs h
-                WHERE h.id = ${id}::uuid AND h.giver_session_id = ${sessionId}::uuid)`
-            : id,
+          handedTo
+            ? id
+            : sql`(SELECT h.receiver_agent_id FROM agent_handoffs h
+                WHERE h.id = ${id}::uuid AND h.giver_session_id = ${sessionId}::uuid)`,
         ),
         sql`${agents.workspaceId} = (SELECT s.workspace_id FROM ${sessions} s
           WHERE s.id = ${sessionId}::uuid)`,
@@ -76,7 +82,7 @@ export async function toolSummaryContext(
   input: unknown,
 ): Promise<ToolSummaryContext> {
   if (writesToAgent(tool)) {
-    const agent = await agentWrittenTo(db, sessionId, input);
+    const agent = await agentWrittenTo(db, sessionId, tool, input);
     return agent === null ? {} : { agent };
   }
   const name = tool.startsWith(GITHUB_TOOL)

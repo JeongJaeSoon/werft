@@ -5,7 +5,7 @@ import {
   CONFIRMED_HAND_OFF_TOOL,
 } from "@werft-ai/contracts";
 import { approvalInputHash } from "@werft-ai/runtime-core";
-import { redactValue } from "@werft-ai/system";
+import { holdsUnseen, redactValue } from "@werft-ai/system";
 import type { WerftMcpCall } from "../extensions/index.ts";
 import { type GivingPlace, refused } from "./giving-tools.ts";
 import type { HandoffConfirmationStore } from "./ports/handoff-confirmations.ts";
@@ -30,6 +30,8 @@ const NOT_THEIRS =
   "Not sent: this session used a person's own account, so only that person can allow the first thing written to this agent, and this turn is not theirs. Do what you can yourself, and say in your reply what is left.";
 const HIDDEN =
   "Not sent, and nobody was asked: part of this text is hidden from people, as a password, key or token is, and as whatever follows such a word and a colon is. Write it again without that part.";
+const UNSEEN =
+  "Not sent, and nobody was asked: this text holds characters people cannot see, or that change the order they read it in, such as zero-width, direction and tag characters. Write it again without them.";
 const NOT_ALLOWED =
   "Not sent: the person whose own account this session used has not allowed this very text for this agent. Do what you can yourself, and say in your reply what is left.";
 const askFirst = (tool: string) =>
@@ -55,6 +57,7 @@ export function handoffConfirmation(store: HandoffConfirmationStore): {
     if (awaiting.length === 0) return null;
     const asker = turn.asker?.userId;
     if (awaiting.some((userId) => userId !== asker)) return refused(NOT_THEIRS);
+    if (Object.values(written).some(holdsUnseen)) return refused(UNSEEN);
     const shown = JSON.stringify(redactValue(written));
     return shown === JSON.stringify(written) ? "ask" : refused(HIDDEN);
   };
@@ -76,10 +79,10 @@ export function handoffConfirmation(store: HandoffConfirmationStore): {
       );
       // The worker says what the person is shown, and it is not trusted to:
       // what goes is what was on their card.
-      const asShown = Object.entries(writing.written).every(([name, value]) => {
-        const seen = allow?.shown[name];
-        return typeof seen === "string" && seen.trim() === value;
-      });
+      const shown = new Map(Object.entries(allow?.shown ?? {}));
+      const asShown = Object.entries(writing.written).every(
+        ([name, value]) => shown.get(name)?.trim() === value,
+      );
       return asShown && allow?.userId === writing.turn.asker?.userId
         ? null
         : refused(NOT_ALLOWED);

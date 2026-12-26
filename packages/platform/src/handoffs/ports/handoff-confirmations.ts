@@ -1,4 +1,4 @@
-import type { HandoffId } from "@werft-ai/contracts";
+import type { HandoffId, WritingToAgent } from "@werft-ai/contracts";
 import type { HandoffCall } from "./handoff-calls.ts";
 
 /** The agent a writing is for: by its id, or as who took a handoff. */
@@ -20,11 +20,11 @@ export interface HandoffConfirmationStore {
   awaiting(sessionId: string, to: WrittenTo): Promise<string[]>;
   /**
    * Uses up the allow a person gave this very call, which is an allow for
-   * its agent from then on: who gave it and the arguments they were shown.
-   * Null for a call nobody allowed.
+   * the agent on its card from then on: who gave it and what they were shown.
+   * Null for a call nobody allowed, or whose card was no such writing.
    */
   spend(
     call: HandoffCall,
     asked: { tool: string; inputHash: string },
-  ): Promise<{ userId: string; shown: Record<string, unknown> } | null>;
+  ): Promise<{ userId: string; shown: WritingToAgent } | null>;
 }

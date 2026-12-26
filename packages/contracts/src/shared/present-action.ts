@@ -1,5 +1,6 @@
 import { MCP_TOOL_PREFIX } from "../agents/agents.ts";
 import { WERFT_MCP_SERVER } from "../agents/builtin-mcp.ts";
+import { isRecord } from "./record.ts";
 
 /*
  * Says in words what a request waiting for a person is, for every surface
@@ -70,6 +71,34 @@ export const WRITES_TO_AGENT: readonly string[] = [
   CONFIRMED_HAND_OFF_REQUEST_TOOL,
   CONFIRMED_ANSWER_REQUEST_TOOL,
 ];
+
+/** What such a request sends, and to whom: an agent, or who took a handoff. */
+export type WritingToAgent =
+  | { agent_id: string; title: string; request: string }
+  | { handoff_id: string; answer: string };
+
+/**
+ * The input of a request to write to another agent. Null when it is not
+ * exactly the tool's own fields: one more could name another agent than the
+ * text goes to.
+ */
+export function writingToAgent(
+  tool: string,
+  input: unknown,
+): WritingToAgent | null {
+  const names =
+    tool === CONFIRMED_HAND_OFF_REQUEST_TOOL
+      ? ["agent_id", "title", "request"]
+      : tool === CONFIRMED_ANSWER_REQUEST_TOOL
+        ? ["handoff_id", "answer"]
+        : null;
+  return names !== null &&
+    isRecord(input) &&
+    Object.keys(input).length === names.length &&
+    names.every((name) => typeof input[name] === "string")
+    ? (input as WritingToAgent)
+    : null;
+}
 
 export const TOOL_DETAIL_NAMES = ["change", "reason"] as const;
 export type ToolDetailName = (typeof TOOL_DETAIL_NAMES)[number];

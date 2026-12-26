@@ -6,6 +6,7 @@ import {
   presentPendingRequest,
   TOOL_VERB_VALUES,
   writesToAgent,
+  writingToAgent,
 } from "./present-action.ts";
 
 describe("presentPendingRequest", () => {
@@ -68,6 +69,25 @@ describe("presentPendingRequest", () => {
         "Bash",
       ].map(writesToAgent),
     ).toEqual([true, true, false, false]);
+  });
+
+  test("a request to write to another agent holds its tool's own fields and no more", () => {
+    const work = { agent_id: "019a", title: "Sales", request: "Add up." };
+    const answer = { handoff_id: "019b", answer: "Net." };
+    const read = (tool: string, input: unknown) =>
+      writingToAgent(tool, input) !== null;
+    const HAND = CONFIRMED_HAND_OFF_REQUEST_TOOL;
+    const ANSWER = CONFIRMED_ANSWER_REQUEST_TOOL;
+    expect(writingToAgent(HAND, work)).toEqual(work);
+    expect(writingToAgent(ANSWER, answer)).toEqual(answer);
+    expect(read(HAND, answer)).toBe(false);
+    expect(read(ANSWER, work)).toBe(false);
+    expect(read(HAND, { ...work, handoff_id: "019b" })).toBe(false);
+    expect(read(ANSWER, { ...answer, agent_id: "019a" })).toBe(false);
+    expect(read(HAND, { ...work, title: undefined })).toBe(false);
+    expect(read(HAND, { agent_id: "019a", request: "Add up." })).toBe(false);
+    expect(read(HAND, null)).toBe(false);
+    expect(read("Bash", work)).toBe(false);
   });
 
   test("an excerpt keeps real line breaks, whatever the file tool", () => {
