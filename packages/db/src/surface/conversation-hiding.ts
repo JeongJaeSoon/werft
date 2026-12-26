@@ -26,7 +26,6 @@ import {
   type HidingRef,
   REQUEST_CANCELLED_BY_HIDING,
   receiptActorOf,
-  type SessionViewer,
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import {
@@ -851,7 +850,6 @@ export function createPostgresHideAsks(db: Database): ConversationHideAsks {
       const none = {
         mayAsk: false,
         request: null,
-        onConsole: false,
         hidden: null,
       };
       const place = await placeOfRef(db, workspaceId, ref);
@@ -863,7 +861,6 @@ export function createPostgresHideAsks(db: Database): ConversationHideAsks {
           ...none,
           mayAsk: true,
           request: await askedAt(db, place, userId),
-          onConsole: await onConsole(db, place, viewer),
         };
       }
       const found = await readHidden(
@@ -1003,26 +1000,6 @@ async function startedBy(
           WHERE s.id = ${place.sessionId}::uuid)) AS mine`),
   );
   return row?.mine === true;
-}
-
-/**
- * Whether the console has a page of the conversation for who started it: their
- * DM, or a session opened from it that they may see.
- */
-async function onConsole(
-  db: Database,
-  place: HidingPlace,
-  viewer: SessionViewer,
-): Promise<boolean> {
-  const dm = rowsOf(
-    await db.execute(sql`
-      SELECT 1 FROM conversation_topics tp
-      WHERE tp.id IN (${topicsAt(place)}) AND tp.conversation_kind = 'dm'
-      LIMIT 1`),
-  );
-  if (dm.length > 0) return true;
-  const held = await sessionsOfPlace(db, place, viewer);
-  return held.some(({ relation, visible }) => relation === "own" && visible);
 }
 
 /**

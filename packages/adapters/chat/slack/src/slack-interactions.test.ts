@@ -3211,7 +3211,6 @@ describe("a press on the MCP account question, as Slack sends it", () => {
     const hides = {
       toldOf: async () => ({
         mayAsk: true,
-        onConsole: true,
         request: null,
         hidden: null,
       }),

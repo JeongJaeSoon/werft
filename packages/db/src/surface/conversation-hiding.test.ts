@@ -778,25 +778,6 @@ describe("a request to hide", () => {
     ]);
   });
 
-  test("it says whether the console has a page of the conversation: a DM, or a session of it they may see", async () => {
-    const onConsole = async (id: string) =>
-      (await toldOf(world.member, id)).onConsole;
-    expect(await onConsole((await hidingDm(db, world)).topicId)).toBe(true);
-    const at = await hidingThread(db, world, thread());
-    expect(await onConsole(at.topicId)).toBe(true);
-    // Another's DM work: its page is not theirs to open.
-    const theirs = await hidingDm(db, world, world.admin);
-    await db.execute(sql`
-      UPDATE sessions SET parent_conversation_id = ${theirs.conversationId}::uuid,
-        created_by_user_id = ${idOf(world.admin)}::uuid
-      WHERE id = ${at.sessionId}::uuid`);
-    expect(await onConsole(at.topicId)).toBe(false);
-    await db.execute(sql`
-      DELETE FROM conversation_turn_sessions
-      WHERE turn_id = ${at.turnId}::uuid`);
-    expect(await onConsole(at.topicId)).toBe(false);
-  });
-
   test("the engine is told how its person asks: in their language, else the one its agent is fixed to, and of no page in a channel's thread", async () => {
     const [dm, at] = [
       await hidingDm(db, world),
@@ -898,7 +879,6 @@ describe("a request to hide", () => {
     expect(await told(world.member)).toEqual({
       mayAsk: false,
       request: null,
-      onConsole: false,
       hidden: {
         hiddenAt: hidden.hiddenAt,
         requestedAt: asked?.requestedAt ?? null,
