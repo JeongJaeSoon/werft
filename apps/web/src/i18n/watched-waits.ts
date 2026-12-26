@@ -1,5 +1,5 @@
 export const watchedWaitsKo = {
-  "waits.title": "PR #{number} · {what}",
+  "waits.title": "{pr} · {what}",
   "waits.title.opening": "PR을 여는 중 · {what}",
   "waits.title.notOpened": "열리지 않은 PR · {what}",
   "waits.on.pr_checks": "CI가 끝나면",
@@ -51,6 +51,7 @@ export const watchedWaitsKo = {
   "waits.next.refused.mixed":
     "이어 가지 못해 멈췄습니다. 예산이나 한도에 닿은 때도 있고, 다른 까닭으로 실패한 때도 있습니다. 예산이나 한도를 확인한 뒤 스레드에서 에이전트를 다시 부르면 이어서 합니다.",
   "waits.detail.pullRequest": "기다리는 PR",
+  "waits.detail.commit": "기다리는 commit",
   "waits.detail.note": "이어서 할 일",
   "waits.detail.setAt": "건 때",
   "waits.detail.until": "끝나는 날",
@@ -124,13 +125,12 @@ export const watchedWaitsKo = {
   "waits.off": "끄기",
   "waits.off.title": "이 일을 더 지켜보지 않을까요?",
   "waits.off.body":
-    "에이전트가 이 PR을 더 기다리지 않습니다. 스레드에서 다시 부탁하면 새로 걸 수 있습니다.",
+    "에이전트가 이 일을 더 기다리지 않습니다. 스레드에서 다시 부탁하면 새로 걸 수 있습니다.",
   "waits.off.bodyReply":
     "에이전트가 이 스레드의 답글을 더 기다리지 않습니다. 스레드에서 다시 부탁하면 새로 걸 수 있습니다.",
   "waits.off.done": "기다리기를 껐습니다.",
   "waits.off.doneAtWork": "기다리기를 껐습니다. 지금 하던 일은 끝까지 합니다.",
   "waits.off.alreadyEnded": "이미 끝난 기다리기입니다.",
-  "waits.wentOn.pr": "PR #{number}",
   "waits.wentOn.newPr": "새 PR",
   "waits.wentOn.checks": "{pr}의 CI가 끝나 이어서 함",
   "waits.wentOn.review": "{pr}에 리뷰가 달려 이어서 함",
@@ -141,7 +141,7 @@ export const watchedWaitsKo = {
 } as const;
 
 export const watchedWaitsEn: Record<keyof typeof watchedWaitsKo, string> = {
-  "waits.title": "PR #{number} · {what}",
+  "waits.title": "{pr} · {what}",
   "waits.title.opening": "Opening a PR · {what}",
   "waits.title.notOpened": "PR never opened · {what}",
   "waits.on.pr_checks": "when CI finishes",
@@ -193,6 +193,7 @@ export const watchedWaitsEn: Record<keyof typeof watchedWaitsKo, string> = {
   "waits.next.refused.mixed":
     "It could not go on and stopped. At times a budget or limit was reached, and at times it failed for another reason. Check the budget or limit, then call the agent again in the thread.",
   "waits.detail.pullRequest": "Pull request",
+  "waits.detail.commit": "Commit",
   "waits.detail.note": "What it does next",
   "waits.detail.setAt": "Set",
   "waits.detail.until": "Ends",
@@ -268,14 +269,13 @@ export const watchedWaitsEn: Record<keyof typeof watchedWaitsKo, string> = {
   "waits.off": "Turn off",
   "waits.off.title": "Stop watching this?",
   "waits.off.body":
-    "The agent stops waiting on this pull request. Ask again in the thread to set a new one.",
+    "The agent stops waiting for this. Ask again in the thread to set a new one.",
   "waits.off.bodyReply":
     "The agent stops waiting for a reply in this thread. Ask again in the thread to set a new one.",
   "waits.off.done": "Turned off the wait.",
   "waits.off.doneAtWork":
     "Turned off the wait. The agent finishes the work it is on.",
   "waits.off.alreadyEnded": "That wait had already ended.",
-  "waits.wentOn.pr": "PR #{number}",
   "waits.wentOn.newPr": "New PR",
   "waits.wentOn.checks": "Went on after CI finished on {pr}",
   "waits.wentOn.review": "Went on after a review on {pr}",
@@ -286,7 +286,7 @@ export const watchedWaitsEn: Record<keyof typeof watchedWaitsKo, string> = {
 };
 
 export const watchedWaitsJa: Record<keyof typeof watchedWaitsKo, string> = {
-  "waits.title": "PR #{number} · {what}",
+  "waits.title": "{pr} · {what}",
   "waits.title.opening": "PRを作成中 · {what}",
   "waits.title.notOpened": "作成されなかったPR · {what}",
   "waits.on.pr_checks": "CIが終わったら",
@@ -338,6 +338,7 @@ export const watchedWaitsJa: Record<keyof typeof watchedWaitsKo, string> = {
   "waits.next.refused.mixed":
     "続けられなかったため止まりました。予算または上限に達した回と、別の理由で失敗した回があります。予算または上限を確認したあと、スレッドでエージェントをもう一度呼び出すと続けます。",
   "waits.detail.pullRequest": "待っているPR",
+  "waits.detail.commit": "待っているcommit",
   "waits.detail.note": "続けて行うこと",
   "waits.detail.setAt": "設定日時",
   "waits.detail.until": "終了日",
@@ -413,14 +414,13 @@ export const watchedWaitsJa: Record<keyof typeof watchedWaitsKo, string> = {
   "waits.off": "オフにする",
   "waits.off.title": "この見守りをやめますか？",
   "waits.off.body":
-    "エージェントはこのPRを待たなくなります。スレッドでもう一度頼むと、新しく設定できます。",
+    "エージェントはこの作業を待たなくなります。スレッドでもう一度頼むと、新しく設定できます。",
   "waits.off.bodyReply":
     "エージェントはこのスレッドの返信を待たなくなります。スレッドでもう一度頼むと、新しく設定できます。",
   "waits.off.done": "待機をオフにしました。",
   "waits.off.doneAtWork":
     "待機をオフにしました。進行中の作業は最後まで行います。",
   "waits.off.alreadyEnded": "その待機はすでに終わっていました。",
-  "waits.wentOn.pr": "PR #{number}",
   "waits.wentOn.newPr": "新しいPR",
   "waits.wentOn.checks": "{pr}のCIが終わったため続けて作業",
   "waits.wentOn.review": "{pr}にレビューが付いたため続けて作業",

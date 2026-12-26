@@ -13,7 +13,8 @@ import {
  * and the repository's private host, which the stack's
  * EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST names (infra/compose.core.yml), answers.
  */
-const api = new Api(await e2eStack());
+const stack = await e2eStack();
+const api = new Api(stack);
 afterAll(deleteMadeAgents);
 const TIMEOUT = 600_000;
 
@@ -84,6 +85,17 @@ const packages = String.raw`bun -e '
 test(
   "the packages token stays with the worker, and a package manager's read still meets the proxy's own check",
   async () => {
+    // An agent made in a new installation has the registries on.
+    const off = await fetch(`${stack.apiUrl}/v1/agents/${stack.agentId}`, {
+      method: "PATCH",
+      headers: {
+        cookie: stack.approveCookie ?? "",
+        "content-type": "application/json",
+        "x-requested-with": "werft-web",
+      },
+      body: JSON.stringify({ packages_enabled: false }),
+    });
+    expect(off.status).toBe(200);
     const created = await api.createSession(
       scripted("cs-packages-1", [bash(packages)], "probed"),
     );
@@ -109,8 +121,8 @@ test(
     // Four configuration files at least, and some process beside the probe.
     expect(Number(read)).toBeGreaterThanOrEqual(4);
     expect(Number(environments)).toBeGreaterThan(1);
-    // The suite's agent has the registries off, which the authorizer says
-    // only to a token it knows.
+    // The agent has the registries off, which the authorizer says only to a
+    // token it knows.
     expect({ held, host, status, refusal }).toEqual({
       held: "0",
       host: "127.0.0.1",

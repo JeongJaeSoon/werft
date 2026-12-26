@@ -27,8 +27,8 @@ import type {
 import type { SessionOutcomeStore } from "./ports/session-outcomes.ts";
 
 // An ended session's work outside goes through two passes, as a wait does.
-// This one, beside the API, asks GitHub what became of the pushes and pull
-// requests no one could confirm, and only reads. The reconciler's settles the
+// This one, beside the API, asks GitHub what became of the pushes no one could
+// confirm, and only reads. The reconciler's settles the
 // ending with what it said and tells the person whose work it was.
 
 const READ_PASS_EVERY_MS = 15_000;
@@ -37,8 +37,6 @@ const READ_LEASE_MS = 2 * 60_000;
 const READS_AT_ONCE = 10;
 /** How long after GitHub gave no answer, or the hourly share was spent. */
 const READ_AGAIN_MS = 60_000;
-/** A full page may hide the one looked for on the next. */
-const PULL_REQUESTS_LISTED_MAX = 30;
 
 type Logger = {
   warn(message: string, fields?: Readonly<Record<string, unknown>>): void;
@@ -52,13 +50,17 @@ export function createSessionEndingReads(deps: {
 }) {
   const { store, gate, quota, logger } = deps;
 
-  /** Whether the commit is on the branch, by the branch as it is now. */
+  /**
+   * Whether the push took effect, by the branch as it is now: the commit is
+   * on it, or for one that deleted the branch, it is gone.
+   */
   async function pushed(
     { api }: GitHubGrant,
     { branch, commit }: EndingLook,
   ): Promise<boolean> {
     try {
       const head = await api.getBranchHead(branch);
+      if (commit === null) return false;
       return (
         head.commitSha === commit ||
         (await api.isAncestor(commit, head.commitSha))
@@ -70,22 +72,8 @@ export function createSessionEndingReads(deps: {
       // GitHub also answers so for a repository it does not show: one it
       // shows has no such branch, or no such commit.
       await api.getRepository();
-      return false;
+      return commit === null;
     }
-  }
-
-  async function opened(
-    { api }: GitHubGrant,
-    { branch, commit }: EndingLook,
-  ): Promise<EndingAnswer["outcome"]> {
-    const listed = await api.findPullRequestsForBranch(branch, {
-      limit: PULL_REQUESTS_LISTED_MAX,
-    });
-    // An open one is of the branch as it is now, with the commit on it.
-    if (listed.some((it) => it.state === "open" || it.headSha === commit)) {
-      return "done";
-    }
-    return listed.length < PULL_REQUESTS_LISTED_MAX ? "not_done" : "unknown";
   }
 
   /** Null when GitHub could not be asked now, which is no answer. */
@@ -98,15 +86,14 @@ export function createSessionEndingReads(deps: {
       // Judged as the session's own work on the repository is.
       const grant = await gate.grant({
         sessionId,
-        purpose: look.kind === "push" ? "clone" : "pull_request_read",
+        purpose: "clone",
         repositoryId: look.repositoryId,
         actor: null,
       });
       if (grant === null) return "unknown";
       unit = await grant.unit();
       // A branch head, whether the commit is on it, and the repository.
-      if (!(await quota.spend(unit, look.kind === "push" ? 3 : 1))) return null;
-      if (look.kind === "pull_request") return await opened(grant, look);
+      if (!(await quota.spend(unit, 3))) return null;
       return (await pushed(grant, look)) ? "done" : "not_done";
     } catch (error) {
       // The session may not see the repository now: nothing to ask again.
@@ -152,7 +139,7 @@ export function createSessionEndingReads(deps: {
               },
             );
             if (outcome !== null) {
-              answers.push({ pushRequestId: look.pushRequestId, outcome });
+              answers.push({ pushId: look.pushId, outcome });
             }
           }
           await store.record(endingId, answers, READ_AGAIN_MS);

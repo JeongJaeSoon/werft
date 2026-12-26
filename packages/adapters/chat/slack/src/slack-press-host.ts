@@ -13,7 +13,13 @@ export type PressPlace = {
   threadTs: string;
 };
 export type Pressed = PressPlace &
-  PressApp & { agentId: string; botToken: string; locale: UserLocale };
+  PressApp & {
+    agentId: string;
+    botToken: string;
+    locale: UserLocale;
+    /** For a press made elsewhere than in the thread: where it is told. */
+    say?: (text: string, linkUrl?: string) => Promise<void>;
+  };
 
 /** What a button handled outside the interaction service borrows from it. */
 export type PressHost = {
@@ -23,9 +29,15 @@ export type PressHost = {
   localeOf(
     agentId: string,
     app: PressApp,
-    input: PressPlace,
+    input: Pick<PressPlace, "teamId" | "userId">,
   ): Promise<UserLocale>;
-  tell(pressed: Pressed, text: string, linkUrl?: string): Promise<void>;
+  /** `blocks`: what is shown in place of the text and its link. */
+  tell(
+    pressed: Pressed,
+    text: string,
+    linkUrl?: string,
+    blocks?: unknown[],
+  ): Promise<void>;
   edit(
     botToken: string,
     message: { channelId: string; ts: string; text: string; blocks: unknown[] },

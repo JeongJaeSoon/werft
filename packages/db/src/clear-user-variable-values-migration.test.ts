@@ -14,6 +14,8 @@ const TAG =
 
 let client: PGlite;
 let before: string;
+// No later one: the tables are dropped since.
+let through: string;
 
 const countOf = async (table: string) =>
   (await client.query<{ n: number }>(`SELECT count(*)::int AS n FROM ${table}`))
@@ -46,12 +48,14 @@ beforeAll(async () => {
   await client.exec("SET session_replication_role = origin");
   expect(await countOf("env_variables")).toBe(3);
   expect(await countOf("env_variable_grants")).toBe(1);
-  await migrate(drizzle(client), { migrationsFolder: MIGRATIONS_FOLDER });
+  through = migrationsThrough(TAG);
+  await migrate(drizzle(client), { migrationsFolder: through });
 });
 
 afterAll(async () => {
   await client.close();
   rmSync(before, { recursive: true, force: true });
+  rmSync(through, { recursive: true, force: true });
 });
 
 test("every registered variable and grant leaves, and the receipts stay", async () => {

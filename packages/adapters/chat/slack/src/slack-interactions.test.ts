@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { createHmac } from "node:crypto";
 import {
+  type LookBackStopResult,
   type PendingQuestion,
   parseAgentId,
   parseUserId,
@@ -19,6 +20,7 @@ import {
   type WorkspaceRole,
 } from "@werft-ai/contracts";
 import {
+  type AskedRequest,
   createAuthorizationPolicy,
   createTaskClose,
   type DecisionEntry,
@@ -103,6 +105,7 @@ let routineProposalStart: RoutineProposalStartResult | Error;
 let routinePause: RoutinePauseResult | Error;
 let dockerBlock: Awaited<ReturnType<DockerBlocker["block"]>> | Error;
 let routineResume: RoutineResumeResult | Error;
+let lookBackStop: LookBackStopResult | Error;
 let waitTurnOff: WaitTurnOffResult | Error;
 let presserLocale: "ko" | "ja" | "en";
 let progressLinks: Record<string, SurfaceProgressLink>;
@@ -126,6 +129,8 @@ let channelLeft: boolean;
 let posted: SurfacePromptCard["display"] | null | undefined;
 let postedScope: SurfacePromptCard["conversationScope"];
 let postedShared: boolean | undefined;
+// The request the Home tab's card reader finds in the thread.
+let homeAsks: AskedRequest | null;
 
 beforeEach(() => {
   calls = [];
@@ -143,12 +148,14 @@ beforeEach(() => {
   posted = null;
   postedScope = undefined;
   postedShared = false;
+  homeAsks = null;
   realTaskClose = false;
   proposalStart = "started";
   routineProposalStart = "started";
   routinePause = "paused";
   dockerBlock = { result: "blocked", name: "Mina" };
   routineResume = "resumed";
+  lookBackStop = "stopped";
   waitTurnOff = "turned_off";
   presserLocale = "en";
   recorded = [];
@@ -219,8 +226,8 @@ function displayFor(requestId: string): SurfacePromptCard["display"] {
       targetBranch: "agent/x",
       gitCommit: "a".repeat(40),
       state: "rejected",
+      endedUnsent: true,
       decidedByUserId: null,
-      createdAt: NOW.toISOString(),
     };
   }
   if (requestId.startsWith("q")) {
@@ -470,6 +477,11 @@ function deps(): SlackInteractionDeps {
         if (routineResume instanceof Error) throw routineResume;
         return routineResume;
       },
+      stopLookBack: async (input) => {
+        calls.push({ method: "look_back_stop", args: [input] });
+        if (lookBackStop instanceof Error) throw lookBackStop;
+        return lookBackStop;
+      },
     },
     waits: {
       turnOff: async (input) => {
@@ -477,6 +489,38 @@ function deps(): SlackInteractionDeps {
         if (waitTurnOff instanceof Error) throw waitTurnOff;
         return waitTurnOff;
       },
+    },
+    home: {
+      work: async () => ({
+        waiting: [],
+        running: [],
+        scheduled: [],
+        unread: false,
+      }),
+      accounts: async () => ({
+        slack: null,
+        github: null,
+        githubLinkable: false,
+      }),
+      codeChannels: async () => new Set(),
+      unlink: async (...args) => {
+        calls.push({ method: "home_unlink", args });
+        return "unlinked";
+      },
+      cardOf: async (...args) => {
+        calls.push({ method: "home_card", args });
+        return homeAsks === null
+          ? null
+          : {
+              channelId: CHANNEL,
+              threadTs: THREAD_TS,
+              messageTs: CARD_TS,
+              asked: homeAsks,
+              conversationScope: null,
+            };
+      },
+      move: async () => "refused",
+      redraw: record("home_redraw") as never,
     },
     docker: {
       block: async (input) => {
@@ -493,6 +537,7 @@ function deps(): SlackInteractionDeps {
       },
       updateMessage: record("update") as never,
       openView: record("view", { viewId: "V1" }) as never,
+      pushView: record("viewPush", { viewId: "V2" }) as never,
       updateView: async (...args: unknown[]) => {
         calls.push({ method: "viewUpdate", args });
         if (viewUpdateError !== null) throw viewUpdateError;
@@ -734,6 +779,64 @@ describe("Slack interactions", () => {
     expect(outcome).toMatchObject({ result: "answered" });
     expect(called("card")).toHaveLength(1);
     expect(called("update")).toEqual([]);
+  });
+
+  test("[보안] a card in a code channel is left to the next pass, which asks who is there before it draws the answer", async () => {
+    const leftToNextPass = async (inCodeChannel: boolean) => {
+      const claim = {
+        id: crypto.randomUUID(),
+        claimToken: crypto.randomUUID(),
+        workspaceId: WORKSPACE,
+        appId: SLACK_APP,
+        sessionId: SESSION,
+        channelId: CHANNEL,
+        messageTs: CARD_TS,
+        dedupeKey: `prompt:${LINK}:toolu_1`,
+        body: { text: "ls", blocks: [], locale: "en" as const },
+        attempts: 0,
+      };
+      const due = [claim];
+      const left: unknown[] = [];
+      const given = deps();
+      const body = press(SLACK_INTERACTION_ACTIONS.permissionAllow, {
+        s: SESSION,
+        r: "toolu_1",
+      });
+      await createSlackInteractionService({
+        ...given,
+        outbox: {
+          ...given.outbox,
+          cards: {
+            markDueAt: async () => true,
+            markDue: async () => 0,
+            expireInflight: async () => 0,
+            claim: async () => due.splice(0),
+            turnWaits: async () => false,
+            beginSend: async () => new Date(),
+            finish: async () => true,
+            defer: async (_claim: unknown, as: { failed: boolean }) => {
+              left.push(as.failed);
+              return true;
+            },
+          } as never,
+        },
+        codeChannels: {
+          ask: async () => ({ outcome: "opening" }),
+          isOpen: async () => inCodeChannel,
+          audienceOfRow: async (id) =>
+            inCodeChannel && id === claim.id ? ({} as never) : null,
+        },
+      }).receive({
+        agentId: AGENT,
+        rawBody: new TextEncoder().encode(body),
+        ...signed(body),
+      });
+      await drain();
+      return left;
+    };
+    expect(await leftToNextPass(true)).toEqual([false]);
+    expect(called("update")).toEqual([]);
+    expect(await leftToNextPass(false)).toEqual([]);
   });
 
   test("a request still open after the press keeps its buttons", async () => {
@@ -1013,6 +1116,7 @@ describe("Slack interactions", () => {
   test("a press refused for whose approval it is says so to the presser alone, and leaves the card", async () => {
     for (const [reason, words] of [
       ["member_approval_only", SLACK_NOTICE_MESSAGES.en.memberApprovalOnly],
+      ["code_channel_only", SLACK_NOTICE_MESSAGES.en.codeChannelOnly],
       ["role", SLACK_NOTICE_MESSAGES.en.noApproveRight],
     ] as const) {
       calls.length = 0;
@@ -1201,6 +1305,27 @@ describe("Slack interactions", () => {
         state: { values },
       },
     });
+
+  test("the window that asks before an account is unlinked closes at once, and unlinks it", async () => {
+    const account = crypto.randomUUID();
+    const result = await send(
+      form({
+        type: "view_submission",
+        api_app_id: APP,
+        team: { id: TEAM },
+        user: { id: LINKED },
+        trigger_id: "trigger-1",
+        view: {
+          callback_id: "home.unlink",
+          private_metadata: JSON.stringify({ p: "slack", a: account }),
+          state: { values: {} },
+        },
+      }),
+    );
+    expect(result).toMatchObject({ body: { response_action: "clear" } });
+    await drain();
+    expect(called("home_unlink")[0]?.args.at(-1)).toBe(account);
+  });
 
   test("a submitted modal answers the question, closes and settles its card", async () => {
     listed = [{ request_id: "q_1", kind: "question", questions: [question] }];
@@ -1460,12 +1585,12 @@ describe("Slack interactions", () => {
     ]) {
       calls = [];
       expect(await send(press(action, { s: SESSION, r: PUSH }))).toMatchObject({
-        result: "push_approval_removed",
+        result: "push_not_sent",
       });
       expect(called("update")).toHaveLength(1);
       const [told] = called("ephemeral");
       expect((told?.args[1] as { text: string }).text).toBe(
-        SLACK_PROMPT_MESSAGES.en.pushApprovalRemoved,
+        SLACK_PROMPT_MESSAGES.en.settled.notPushed,
       );
     }
   });
@@ -2021,8 +2146,9 @@ describe("the [Pause] button on a routine run's first line", () => {
   const pauseButton = (routineId: string) => {
     const blocks = slackRoutineRunBlocks({
       locale: "en",
-      routineId,
+      id: routineId,
       said: [],
+      action: "pause",
     });
     const actions = blocks.find(
       (block) => (block as { type: string }).type === "actions",
@@ -2048,6 +2174,7 @@ describe("the [Pause] button on a routine run's first line", () => {
         teamId: TEAM,
         slackUserId: LINKED,
         channelId: CHANNEL,
+        threadTs: THREAD_TS,
         messageTs: CARD_TS,
         routineId,
       },
@@ -2157,7 +2284,7 @@ describe("the [Turn back on] button on a paused look-around's line", () => {
     const routineId = crypto.randomUUID();
     const blocks = slackRoutineRunBlocks({
       locale: "en",
-      routineId,
+      id: routineId,
       said: [],
       action: "resume",
     });
@@ -2182,6 +2309,7 @@ describe("the [Turn back on] button on a paused look-around's line", () => {
         teamId: TEAM,
         slackUserId: LINKED,
         channelId: CHANNEL,
+        threadTs: THREAD_TS,
         messageTs: CARD_TS,
         routineId,
       },
@@ -2249,6 +2377,53 @@ describe("the [Turn back on] button on a paused look-around's line", () => {
       SLACK_NOTICE_MESSAGES.en.routineResumeUnavailable,
     );
   });
+});
+
+describe("the [Stop] button on a look back's line", () => {
+  const messages = SLACK_NOTICE_MESSAGES.en;
+
+  test("a press of it stops that look back for the presser and moves no routine", async () => {
+    const id = crypto.randomUUID();
+    const outcome = await send(press("follow_up.stop", { t: id }));
+    expect((outcome as { result: string }).result).toBe("routine:stopped");
+    expect(called("look_back_stop").map((c) => c.args[0])).toEqual([
+      {
+        agentId: AGENT,
+        workspaceId: WORKSPACE,
+        slackAppId: SLACK_APP,
+        appId: APP,
+        teamId: TEAM,
+        slackUserId: LINKED,
+        channelId: CHANNEL,
+        threadTs: THREAD_TS,
+        messageTs: CARD_TS,
+        routineId: id,
+      },
+    ]);
+    expect(called("routine_pause")).toEqual([]);
+    expect(called("routine_resume")).toEqual([]);
+  });
+
+  test.each([
+    ["stopped", messages.followUpStopped, false],
+    ["refused", messages.followUpStopRefused, false],
+    ["unlinked", messages.followUpStopUnlinked, true],
+    ["unavailable", messages.followUpStopUnavailable, false],
+  ] as const)(
+    "a press answered %s tells the presser alone, with no routine's page",
+    async (result, text, connects) => {
+      lookBackStop = result;
+      const id = crypto.randomUUID();
+      await send(press("follow_up.stop", { t: id }));
+      const told = called("ephemeral");
+      expect(told).toHaveLength(1);
+      const said = JSON.stringify(told[0]?.args);
+      expect(said).toContain(text);
+      expect(said).toContain(LINKED);
+      expect(said).not.toContain(id);
+      expect(said.includes("settings/linked-accounts")).toBe(connects);
+    },
+  );
 });
 
 describe("the [Start] button on a routine draft the agent proposed", () => {
@@ -2638,14 +2813,14 @@ describe("a card's value against the message pressed", () => {
       SLACK_INTERACTION_ACTIONS.pushApprove,
       PUSH,
       "session.approve",
-      "push_approval_removed",
+      "push_not_sent",
     ],
     [
       "push.reject",
       SLACK_INTERACTION_ACTIONS.pushReject,
       PUSH,
       "session.approve",
-      "push_approval_removed",
+      "push_not_sent",
     ],
     [
       "turn.continue",
@@ -3206,6 +3381,41 @@ describe("a press on the MCP account question, as Slack sends it", () => {
     expect(called("ephemeral")).toEqual([]);
   });
 
+  test("a press of [Cancel request] takes back the request to hide, and one of [Ask to hide] sends it", async () => {
+    const took: string[] = [];
+    const hides = {
+      toldOf: async () => ({
+        mayAsk: true,
+        request: null,
+        inCodeChannel: false,
+        hidden: null,
+      }),
+      ask: async () => {
+        took.push("ask");
+        return { id: "r", requestedAt: new Date(0) };
+      },
+      withdrawAt: async () => {
+        took.push("withdraw");
+        return "withdrawn" as const;
+      },
+    };
+    for (const [action, message] of [
+      [SLACK_INTERACTION_ACTIONS.hideRequest, "hideAsked"],
+      [SLACK_INTERACTION_ACTIONS.hideWithdraw, "hideWithdrawn"],
+    ] as const) {
+      const outcome = await sendAlone(alone(action, { t: THREAD_TS }), {
+        hides,
+      });
+      expect((outcome as { result: string }).result).toBe(`hide:${message}`);
+    }
+    expect(took).toEqual(["ask", "withdraw"]);
+    const [asked, withdrawn] = called("ephemeral").map((call) =>
+      JSON.stringify(call),
+    );
+    expect(asked).toContain(SLACK_INTERACTION_ACTIONS.hideWithdraw);
+    expect(withdrawn).not.toContain(SLACK_INTERACTION_ACTIONS.hideWithdraw);
+  });
+
   test.each([
     [SLACK_INTERACTION_ACTIONS.mcpAskAllow, "allow"],
     [SLACK_INTERACTION_ACTIONS.mcpAskReview, "review"],
@@ -3389,5 +3599,127 @@ describe("a press on the MCP account question, as Slack sends it", () => {
       ),
     ).toEqual({ kind: "bad_request" });
     expect(chosen).toEqual([]);
+  });
+});
+
+// What a press on the Home tab borrows of a thread's own cards, judged there.
+describe("from the Home tab", () => {
+  const homePress = (
+    actionId: string,
+    value: unknown,
+    view: Record<string, unknown> = { id: "V0HOME", type: "home" },
+    user = LINKED,
+  ) =>
+    form({
+      type: "block_actions",
+      api_app_id: APP,
+      team: { id: TEAM },
+      user: { id: user },
+      container: { type: "view", view_id: view.id },
+      view,
+      trigger_id: "trigger-1",
+      actions: [{ action_id: actionId, value: JSON.stringify(value) }],
+    });
+  const request = { s: SESSION, r: "q_1" };
+  const shown = () => JSON.stringify(called("viewUpdate").at(-1)?.args[1]);
+
+  beforeEach(() => {
+    homeAsks = {
+      kind: "question",
+      requestId: "q_1",
+      questions: [question],
+      expiresAt: "2026-11-04T00:00:00.000Z",
+    };
+  });
+
+  test("a question's form is filled, and once answered the tab is drawn again", async () => {
+    listed = [{ request_id: "q_1", kind: "question", questions: [question] }];
+    await send(homePress(SLACK_INTERACTION_ACTIONS.homeAnswer, request));
+    expect(results).toEqual(["home:view_filled"]);
+    const { view } = called("viewUpdate").at(-1)?.args[1] as {
+      view: { callback_id: string; private_metadata: string };
+    };
+    expect(view.callback_id).toBe(SLACK_QUESTION_VIEW_CALLBACK);
+    expect(JSON.parse(view.private_metadata)).toEqual({
+      ...request,
+      c: CHANNEL,
+      m: CARD_TS,
+      t: THREAD_TS,
+      h: true,
+    });
+    expect(called("home_redraw")).toEqual([]);
+    await send(
+      form({
+        type: "view_submission",
+        api_app_id: APP,
+        team: { id: TEAM },
+        user: { id: LINKED },
+        view: {
+          ...view,
+          state: { values: { "q0.text": { v: { value: "MySQL" } } } },
+        },
+      }),
+    );
+    expect(called("answer")).toHaveLength(1);
+    expect(called("home_redraw")).toHaveLength(1);
+    expect(called("home_redraw")[0]?.args[0]).toEqual({
+      workspaceId: WORKSPACE,
+      agentId: AGENT,
+      slackAppId: SLACK_APP,
+      appId: APP,
+      teamId: TEAM,
+      slackUserId: LINKED,
+    });
+  });
+
+  test("a permission is answered from its window, and nothing is told in the thread", async () => {
+    homeAsks = {
+      kind: "permission",
+      requestId: "p_1",
+      tool: "Bash",
+      input: { command: "bun run release" },
+      context: {},
+      expiresAt: "2026-11-04T00:00:00.000Z",
+    };
+    const value = { s: SESSION, r: "p_1" };
+    await send(homePress(SLACK_INTERACTION_ACTIONS.homeAnswer, value));
+    expect(shown()).toContain("bun run release");
+    const { view } = called("viewUpdate").at(-1)?.args[1] as {
+      view: Record<string, unknown>;
+    };
+    await send(
+      homePress(SLACK_INTERACTION_ACTIONS.permissionAllow, value, {
+        ...view,
+        id: "V1",
+      }),
+    );
+    expect(called("answer")[0]?.args[2]).toMatchObject({
+      body: { request_id: "p_1", kind: "permission", decision: "allow" },
+      channelId: CHANNEL,
+    });
+    expect(shown()).toContain(SLACK_PROMPT_MESSAGES.en.settled.allowed);
+    expect(called("ephemeral")).toEqual([]);
+    expect(called("home_redraw")).toHaveLength(1);
+  });
+
+  test("a request whose card was posted for another shows nothing of it", async () => {
+    postedCards = [];
+    await send(homePress(SLACK_INTERACTION_ACTIONS.homeAnswer, request));
+    expect(called("viewUpdate").length).toBeGreaterThan(0);
+    expect(JSON.stringify(called("viewUpdate"))).not.toContain(question.prompt);
+    expect(called("ephemeral")).toEqual([]);
+  });
+
+  test("one with no linked account opens no request", async () => {
+    await send(
+      homePress(
+        SLACK_INTERACTION_ACTIONS.homeAnswer,
+        request,
+        undefined,
+        STRANGER,
+      ),
+    );
+    expect(called("home_card")).toEqual([]);
+    expect(JSON.stringify(calls)).not.toContain(question.prompt);
   });
 });

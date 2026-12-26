@@ -220,7 +220,7 @@ describe("허용 요청 탭", () => {
 
   test("허용 창은 IP 주소 요청이 읽기 전용이거나 막힌 메서드로 미리 골라진 사용자 지정이면 HTTPS 거절 경고를 보이고, 이름이거나 전체 메서드면 보이지 않는다", async () => {
     const warning =
-      "IP 주소는 메서드나 경로를 가려 볼 수 없어 이 주소의 HTTPS가 거절됩니다. Werft가 HTTPS를 읽으려면 주소 이름으로 인증서를 만들어야 하는데, IP 주소에는 만들 수 없습니다. 전체 메서드에 경로 없이 열어야 통과합니다.";
+      'IP 주소는 메서드나 경로를 가려 볼 수 없어 이 주소의 HTTPS가 거절됩니다. Werft가 HTTPS를 읽으려면 주소 이름으로 인증서를 만들어야 하는데, IP 주소에는 만들 수 없습니다. "모든 요청"에 경로 없이 열어야 통과합니다.';
     renderAt(
       PAGE,
       routes([
@@ -241,8 +241,8 @@ describe("허용 요청 탭", () => {
       name: "10.0.0.5:443을(를) 허용할까요?",
     });
     expect(within(dialog).getByText(warning)).toBeDefined();
-    await user.click(within(dialog).getByText("고급: 읽기 전용"));
-    await user.click(within(dialog).getByLabelText("전체 메서드"));
+    await user.click(within(dialog).getByText("고급: 읽기만"));
+    await user.click(within(dialog).getByLabelText("모든 요청"));
     expect(within(dialog).queryByText(warning)).toBe(null);
     await user.click(within(dialog).getByRole("button", { name: "취소" }));
     await user.click(
@@ -271,10 +271,10 @@ describe("허용 요청 탭", () => {
     const dialog = await screen.findByRole("dialog", {
       name: "api.example.com:443을(를) 허용할까요?",
     });
-    await user.click(within(dialog).getByText("고급: 읽기 전용"));
+    await user.click(within(dialog).getByText("고급: 읽기만"));
     expect(
       within(dialog)
-        .getByRole("radio", { name: "읽기 전용" })
+        .getByRole("radio", { name: "읽기만" })
         .getAttribute("aria-checked"),
     ).toBe("true");
   });
@@ -291,9 +291,9 @@ describe("허용 요청 탭", () => {
     const dialog = await screen.findByRole("dialog", {
       name: "api.example.com:443을(를) 허용할까요?",
     });
-    await user.click(within(dialog).getByText("고급: 읽기 전용"));
+    await user.click(within(dialog).getByText("고급: 읽기만"));
     expect(within(dialog).queryByLabelText("경로 패턴(선택)")).toBe(null);
-    await user.click(within(dialog).getByLabelText("전체 메서드"));
+    await user.click(within(dialog).getByLabelText("모든 요청"));
     await user.click(within(dialog).getByRole("button", { name: "허용" }));
     await waitFor(() =>
       expect(postsTo(api.calls, DECISION).map((call) => call.body)).toEqual([

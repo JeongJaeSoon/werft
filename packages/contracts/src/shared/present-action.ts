@@ -1,4 +1,6 @@
 import { MCP_TOOL_PREFIX } from "../agents/agents.ts";
+import { WERFT_MCP_SERVER } from "../agents/builtin-mcp.ts";
+import { isRecord } from "./record.ts";
 
 /*
  * Says in words what a request waiting for a person is, for every surface
@@ -18,13 +20,15 @@ export const TOOL_VERB_VALUES = [
   "searchContents",
   "readWebPage",
   "searchWeb",
-  "requestPush",
   "openPullRequest",
   "updatePullRequest",
   "commentPullRequest",
   "closePullRequest",
   "reopenPullRequest",
+  "mergePullRequest",
   "attachRepository",
+  "handOffWork",
+  "answerAgent",
   "useTool",
   "useMcpTool",
 ] as const;
@@ -40,16 +44,68 @@ export interface ToolVerbMessage {
 
 /** What a tool's input points at, read from the platform's own rows. */
 export interface ToolRequestContext {
+  /** `owner/name` of the repository a GitHub tool acts on. */
   readonly repository?: string | undefined;
-  readonly branch?: string | undefined;
+  /** The name of the agent a tool writes to. */
+  readonly agent?: string | undefined;
 }
 
-export const TOOL_DETAIL_NAMES = ["change", "branch", "reason"] as const;
+/**
+ * The tools that write to another agent once the person whose own account the
+ * session used allows it, by their names on the built-in `werft` server.
+ */
+export const CONFIRMED_HAND_OFF_TOOL = "hand_off_work_confirmed";
+export const CONFIRMED_ANSWER_TOOL = "answer_handoff_confirmed";
+/** The same as a request about them names them. */
+export const CONFIRMED_HAND_OFF_REQUEST_TOOL = `${MCP_TOOL_PREFIX}${WERFT_MCP_SERVER}__${CONFIRMED_HAND_OFF_TOOL}`;
+export const CONFIRMED_ANSWER_REQUEST_TOOL = `${MCP_TOOL_PREFIX}${WERFT_MCP_SERVER}__${CONFIRMED_ANSWER_TOOL}`;
+
+/**
+ * Whether the request is to write to another agent: a surface says under the
+ * text what may be in it and what an allow lasts for, and takes no allow
+ * where it cannot show all of the text.
+ */
+export const writesToAgent = (tool: string): boolean =>
+  WRITES_TO_AGENT.includes(tool);
+export const WRITES_TO_AGENT: readonly string[] = [
+  CONFIRMED_HAND_OFF_REQUEST_TOOL,
+  CONFIRMED_ANSWER_REQUEST_TOOL,
+];
+
+/** What such a request sends, and to whom: an agent, or who took a handoff. */
+export type WritingToAgent =
+  | { agent_id: string; title: string; request: string }
+  | { handoff_id: string; answer: string };
+
+/**
+ * The input of a request to write to another agent. Null when it is not
+ * exactly the tool's own fields: one more could name another agent than the
+ * text goes to.
+ */
+export function writingToAgent(
+  tool: string,
+  input: unknown,
+): WritingToAgent | null {
+  const names =
+    tool === CONFIRMED_HAND_OFF_REQUEST_TOOL
+      ? ["agent_id", "title", "request"]
+      : tool === CONFIRMED_ANSWER_REQUEST_TOOL
+        ? ["handoff_id", "answer"]
+        : null;
+  return names !== null &&
+    isRecord(input) &&
+    Object.keys(input).length === names.length &&
+    names.every((name) => typeof input[name] === "string")
+    ? (input as WritingToAgent)
+    : null;
+}
+
+export const TOOL_DETAIL_NAMES = ["change", "reason"] as const;
 export type ToolDetailName = (typeof TOOL_DETAIL_NAMES)[number];
 
 /**
- * `change`: the file a tool writes. `branch`: the branch a push goes to.
- * `reason`: what the agent wrote about why it runs a command.
+ * `change`: the file a tool writes. `reason`: what the agent wrote about why
+ * it runs a command.
  */
 export interface ToolRequestDetail {
   readonly name: ToolDetailName;
@@ -58,7 +114,8 @@ export interface ToolRequestDetail {
 
 /**
  * `target`: what the tool acts on. `excerpt`: the first lines of what a file
- * tool writes, so a person sees the content without opening the raw input.
+ * tool writes or another agent is sent, so a person sees the content without
+ * opening the raw input.
  * `details`: named values in the order a surface lists them; a value the
  * request does not carry has no entry, and with none the field is left out.
  */
@@ -132,12 +189,24 @@ function webTarget(url: string | null): string | null {
   }
 }
 
-/** `repository ← branch`, either side left out when unknown. */
-function headOf(context: ToolRequestContext): string | null {
-  const parts = [context.repository, context.branch].filter(
-    (part): part is string => part !== undefined && part !== "",
+/** `owner/name ← branch`, either side left out when unknown. */
+function headOf(input: unknown, context: ToolRequestContext): string | null {
+  const parts = [context.repository, field(input, "head")].filter(
+    (part) => part !== undefined && part !== null && part !== "",
   );
   return parts.length === 0 ? null : parts.join(" ← ");
+}
+
+/** `owner/name #12`; null without a number. */
+function numberedOf(
+  input: unknown,
+  context: ToolRequestContext,
+): string | null {
+  const number = (input as { number?: unknown } | null | undefined)?.number;
+  if (typeof number !== "number") return null;
+  return context.repository === undefined
+    ? `#${number}`
+    : `${context.repository} #${number}`;
 }
 
 const verb = (name: ToolVerb, params?: Record<string, string>) =>
@@ -153,26 +222,32 @@ function githubPresentation(
   context: ToolRequestContext,
 ): { verb: ToolVerbMessage; target: string } | null {
   if (!tool.startsWith(GITHUB)) return null;
-  const head = headOf(context);
-  const onHead = (name: ToolVerb) =>
-    head === null ? null : { verb: verb(name), target: head };
+  const numbered = numberedOf(input, context);
+  const onNumber = (name: ToolVerb) =>
+    numbered === null ? null : { verb: verb(name), target: numbered };
   switch (tool.slice(GITHUB.length)) {
-    case "request_push":
-      return onHead("requestPush");
     case "open_pull_request": {
+      const head = headOf(input, context);
       const title = field(input, "title");
       const target =
         title === null ? head : head === null ? title : `${title} (${head})`;
       return target === null ? null : { verb: verb("openPullRequest"), target };
     }
-    case "update_pull_request":
-      return onHead("updatePullRequest");
+    case "update_pull_request": {
+      // A call that also changes the title or the body still closes or reopens.
+      const state = field(input, "state");
+      return onNumber(
+        state === "closed"
+          ? "closePullRequest"
+          : state === "open"
+            ? "reopenPullRequest"
+            : "updatePullRequest",
+      );
+    }
     case "comment_pull_request":
-      return onHead("commentPullRequest");
-    case "close_pull_request":
-      return onHead("closePullRequest");
-    case "reopen_pull_request":
-      return onHead("reopenPullRequest");
+      return onNumber("commentPullRequest");
+    case "merge_pull_request":
+      return onNumber("mergePullRequest");
     case "attach_repository":
       return context.repository === undefined
         ? null
@@ -186,12 +261,8 @@ function githubPresentation(
 }
 
 // One line each: a value must not be able to draw a row of its own.
-function detailsOf(
-  tool: string,
-  input: unknown,
-  context: ToolRequestContext,
-): ToolRequestDetail[] {
-  const found: [ToolDetailName, string | null | undefined][] = [];
+function detailsOf(tool: string, input: unknown): ToolRequestDetail[] {
+  const found: [ToolDetailName, string | null][] = [];
   switch (tool) {
     case "Bash":
       found.push(["reason", firstLine(field(input, "description"))]);
@@ -203,9 +274,6 @@ function detailsOf(
       break;
     case "NotebookEdit":
       found.push(["change", field(input, "notebook_path")]);
-      break;
-    case `${GITHUB}request_push`:
-      found.push(["branch", context.branch]);
   }
   return found.flatMap(([name, value]) =>
     value
@@ -225,7 +293,7 @@ export function presentPendingRequest(
   context: ToolRequestContext = {},
 ): ToolRequestPresentation {
   const presented = lineOf(tool, input, context);
-  const details = detailsOf(tool, input, context);
+  const details = detailsOf(tool, input);
   return details.length === 0 ? presented : { ...presented, details };
 }
 
@@ -274,6 +342,14 @@ function lineOf(
       return of("readWebPage", webTarget(field(input, "url")));
     case "WebSearch":
       return of("searchWeb", field(input, "query"));
+    case CONFIRMED_HAND_OFF_REQUEST_TOOL:
+      return of(
+        "handOffWork",
+        context.agent ?? field(input, "agent_id"),
+        content(input, "request"),
+      );
+    case CONFIRMED_ANSWER_REQUEST_TOOL:
+      return of("answerAgent", context.agent ?? null, content(input, "answer"));
   }
   const github = githubPresentation(tool, input, context);
   if (github !== null) {

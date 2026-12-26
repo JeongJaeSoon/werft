@@ -276,7 +276,7 @@ export function createAgentGitHubService(deps: {
         deps.githubSettings.appPermissions(workspaceId),
       ]);
       if (detail === null || enabled === null) throw NOT_FOUND();
-      const release = detail.active_release;
+      const release = detail.active_settings;
       const [agentRow, repositoryCeiling] = await Promise.all([
         store.settings(agentId),
         store.repositoryCeiling(workspaceId),
@@ -391,9 +391,10 @@ export function createAgentGitHubService(deps: {
                       )),
                 );
         // Merging is the default work's token (contents), which the gate
-        // issues on any host: only the ceiling and the App limit it.
+        // issues on any host, as it does the one that reads CI: only the
+        // ceiling and the App limit them.
         const reason: AgentGitHubFeatureUnavailable | null =
-          enterprise && feature !== "merge"
+          enterprise && feature !== "merge" && feature !== "workflows"
             ? "github_host_unsupported"
             : !settings.ceiling[feature] ||
                 // Turning workflows on saves checks with it.
@@ -426,7 +427,7 @@ export function createAgentGitHubService(deps: {
 
       return {
         enabled,
-        active_release_id: release?.id ?? null,
+        active_settings_id: release?.id ?? null,
         github,
         settings_revision: agentRow?.revision ?? null,
         selected_repositories: selected,

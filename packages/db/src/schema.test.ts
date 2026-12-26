@@ -6,17 +6,14 @@ import {
   actionAppliesTo,
   CREDENTIAL_REF_PATTERN as CONTRACT_CREDENTIAL_REF_PATTERN,
   RESOURCE_KIND_VALUES as CONTRACT_RESOURCE_KIND_VALUES,
-  CREDENTIAL_BINDING_TARGET_VALUES,
   RECEIPT_STATUS_VALUES,
   SESSION_STATUS_VALUES,
 } from "@werft-ai/contracts";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { QueryBuilder } from "drizzle-orm/pg-core";
 import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "./migrate.ts";
 import {
   admissionState,
-  CREDENTIAL_BINDING_TARGETS,
   CREDENTIAL_REF_PATTERN,
   checkpoints,
   events,
@@ -47,23 +44,12 @@ afterEach(async () => {
 describe("database schema", () => {
   test("uses the contract session status values", () => {
     expect(sessionStatus.enumValues).toEqual([...SESSION_STATUS_VALUES]);
-    expect(CREDENTIAL_BINDING_TARGETS).toEqual(
-      CREDENTIAL_BINDING_TARGET_VALUES,
-    );
     expect(CREDENTIAL_REF_PATTERN).toBe(CONTRACT_CREDENTIAL_REF_PATTERN);
   });
 
   test("uses the contract admission and receipt status values", () => {
     expect(admissionState.enumValues).toEqual([...ADMISSION_STATE_VALUES]);
     expect(receiptStatus.enumValues).toEqual([...RECEIPT_STATUS_VALUES]);
-  });
-
-  // The column is dropped by a later release, whose migration runs beside this
-  // one: a statement that still names it would fail there.
-  test("a whole-row read of a session does not name env_start, which is to be dropped", () => {
-    const read = new QueryBuilder().select().from(sessions).toSQL().sql;
-    expect(read).toContain('"workspace_mcp_start"');
-    expect(read).not.toContain("env_start");
   });
 
   test("grants hold only actions the contract defines", () => {
@@ -112,6 +98,7 @@ describe("database schema", () => {
       "agent_budget_alerts",
       "agent_caller_limits",
       "agent_github_settings",
+      "agent_handoffs",
       "agent_identities",
       "agent_pull_request_settings",
       "agent_pushed_branches",
@@ -164,6 +151,7 @@ describe("database schema", () => {
       "checkpoint_outputs",
       "checkpoint_restore_check",
       "checkpoints",
+      "code_channels",
       "control_intents",
       "conversation_calls",
       "conversation_engagements",
@@ -196,9 +184,6 @@ describe("database schema", () => {
       "egress_cas",
       "egress_denials",
       "egress_requests",
-      // To be dropped soon (schema-drift.integration.test.ts); not in schema.ts.
-      "env_variable_grants",
-      "env_variables",
       "events",
       "execution_queue_samples",
       "execution_seats",
@@ -217,6 +202,9 @@ describe("database schema", () => {
       "github_workflow_dispatches",
       "github_workspace_settings",
       "grants",
+      "handoff_lines",
+      "handoff_messages",
+      "handoff_wakes",
       "hidden_conversations",
       "hidden_sessions",
       "idempotency_keys",
@@ -234,6 +222,7 @@ describe("database schema", () => {
       "login_providers",
       "login_settings",
       "look_around_channels",
+      "look_around_marks",
       "lost_checkpoint_notices",
       "mcp_account_asks",
       "member_team_members",
@@ -301,6 +290,7 @@ describe("database schema", () => {
       "session_outcomes",
       "session_pre_metering_cost",
       "session_progress_notes",
+      "session_pushes",
       "session_repository_attachments",
       "session_repository_commands",
       "session_repository_pins",
@@ -316,6 +306,8 @@ describe("database schema", () => {
       "skill_git_sources",
       "skill_repositories",
       "skill_repository_skills",
+      "slack_app_cleanups",
+      "slack_app_questions",
       "slack_apps",
       "slack_channel_kind_checks",
       "slack_channel_lifecycle",
@@ -364,7 +356,6 @@ describe("database schema", () => {
       "worker_launches",
       "worker_startup_totals",
       "workers",
-      "workspace_egress_destinations",
       "workspace_mcp_connections",
       "workspace_mcp_servers",
       "workspace_permission_policies",

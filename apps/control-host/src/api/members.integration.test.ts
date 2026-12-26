@@ -45,8 +45,8 @@ import {
 import { testCatalog } from "../testing/catalog.ts";
 import { issuePersonalKey } from "../testing/personal-key.ts";
 import {
+  agentIn,
   allowRepositories,
-  releaseIn,
   sessionReleases,
 } from "../testing/releases.ts";
 import { liveSetupToken } from "../testing/setup-link.ts";
@@ -150,9 +150,9 @@ integration("members and actors over HTTP on PostgreSQL", () => {
     app.request(path, { headers });
   const cookieOf = (response: Response) =>
     (response.headers.get("Set-Cookie") ?? "").split(";")[0] ?? "";
-  // Its release is made with the workspace (setup below).
+  // Its agent is made with the workspace (setup below).
   const sessionBody = {
-    agent_release_id: "",
+    agent_id: "",
     repository_id: "sample-app",
     message: "Inspect the failing unit test and propose a fix.",
   };
@@ -245,7 +245,7 @@ integration("members and actors over HTTP on PostgreSQL", () => {
     memberId = await addMember("member@example.com");
     // Inside the agent, so the member's own starts are taken.
     await joinFixtureTeam(db, workspaceId, memberId);
-    sessionBody.agent_release_id = await releaseIn(db, workspaceId);
+    sessionBody.agent_id = await agentIn(db, workspaceId);
     await allowRepositories(db, workspaceId, ["sample-app"]);
   });
 
@@ -359,11 +359,6 @@ integration("members and actors over HTTP on PostgreSQL", () => {
       scopes: ALL,
       userId: ownerId,
     });
-    const [release] = await db
-      .select({ agentId: schema.agentReleases.agentId })
-      .from(schema.agentReleases)
-      .where(eq(schema.agentReleases.id, sessionBody.agent_release_id));
-    if (!release) throw new Error("no release");
     const agentSecret = generateApiKey();
     await db.insert(schema.apiKeys).values({
       id: crypto.randomUUID(),
@@ -372,7 +367,7 @@ integration("members and actors over HTTP on PostgreSQL", () => {
       workspaceId,
       scopes: ["sessions:read", "sessions:write"],
       kind: "agent",
-      agentId: release.agentId,
+      agentId: sessionBody.agent_id,
       createdByUserId: ownerId,
     });
     const keyHeaders = {

@@ -61,3 +61,15 @@ test.each(ROLES)("%s can write /tmp and nothing of the app", async (role) => {
     "NoNewPrivs:\t1",
   ]);
 });
+
+test("the api can write where it holds a push, and that is no memory", async () => {
+  const out = await docker([
+    "exec",
+    await serviceContainer("api"),
+    "sh",
+    "-c",
+    '(: >"$PUSH_SCRATCH_DIR/.probe") && rm "$PUSH_SCRATCH_DIR/.probe" && stat -f -c %T "$PUSH_SCRATCH_DIR"',
+  ]);
+  expect(out.trim()).not.toBe("");
+  expect(out.trim()).not.toBe("tmpfs");
+});

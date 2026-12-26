@@ -1,3 +1,4 @@
+export * from "./disk-room.ts";
 export * from "./entry-rules.ts";
 export * from "./fresh-lookup.ts";
 export * from "./git-process.ts";
@@ -6,5 +7,6 @@ export * from "./ip-address.ts";
 export * from "./redaction.ts";
 export * from "./secret-lines.ts";
 export * from "./secret-scrubber.ts";
+export * from "./unseen-text.ts";
 export * from "./upstream-http.ts";
 export * from "./wire-values.ts";

@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import {
   CONVERSATION_DELETE_AFTER_DAYS,
   type ConversationDeleteReason,
+  type ConversationHideRequestState,
   type HiddenConversationReason,
   type HiddenConversationState,
   type HiddenSessionRelation,
@@ -57,6 +58,7 @@ import {
   holdDeletionRecord,
   storePendingRecord,
 } from "../deletion-records.ts";
+import { giveUpWakesOfTurns, stopHiddenHandoffs } from "../handoffs/index.ts";
 import type { Database } from "../queries.ts";
 import { sessions } from "../schema.ts";
 import {
@@ -81,12 +83,16 @@ import {
 import {
   type HidingPlace,
   holdsAnything,
+  inCodeChannel,
   leftUnsettled,
   placeOfRef,
   readPlace,
   type SeenPlace,
+  sessionsMovedFrom,
   sessionsOfPlace,
+  sessionsWhereItBegan,
   topicsAt,
+  topicsWithCodeChannelsAt,
 } from "./hiding-places.ts";
 import { giveUpAnswers } from "./m1-judgments.ts";
 
@@ -252,7 +258,7 @@ async function withdraw(
     readonly { id: string; relation: HiddenSessionRelation }[]
   >,
 ): Promise<{ id: string; relation: HiddenSessionRelation }[]> {
-  const topics = topicsAt(place);
+  const topics = topicsWithCodeChannelsAt(place);
   await cancelFollowUpsOfTopics(tx, topics);
   // The queue before the topics, as a lease takes them. A turn written before
   // its topic is had here is stopped with the others; one after it finds the
@@ -266,6 +272,12 @@ async function withdraw(
       WHERE id IN (${topics}) ORDER BY id FOR UPDATE`),
   ).map((topic) => topic.id);
   await stopTopicConversationTurns(tx, place.workspaceId, topics);
+  // One that answered has told what came back, and is settled as any other.
+  await giveUpWakesOfTurns(
+    tx,
+    sql`SELECT ct.id FROM conversation_turns ct
+      WHERE ct.topic_id IN (${topics}) AND ct.state <> 'decided'`,
+  );
   await giveUpAnswers(
     tx,
     sql`(j.input_id IN (SELECT i.id FROM conversation_inputs i
@@ -283,7 +295,7 @@ async function withdraw(
   const hidden = new Map<string, HiddenSessionRelation>();
   for (;;) {
     const found = (await sessionsNow()).filter(({ id }) => !hidden.has(id));
-    if (found.length === 0) break;
+    const sessionIds = found.map((session) => session.id);
     await hideSessions(
       tx,
       id,
@@ -294,11 +306,14 @@ async function withdraw(
     );
     await stopSessionsWork(
       tx,
-      found.map((session) => session.id),
+      sessionIds,
       { now, attempt, cause: TURN_CONVERSATION_HIDDEN_REASON },
       agentSessionStopParts,
     );
     for (const session of found) hidden.set(session.id, session.relation);
+    // After the sessions, as an answer to handed work takes them.
+    const ended = await stopHiddenHandoffs(tx, { topics, sessionIds });
+    if (found.length === 0 && !ended) break;
   }
   const ids = [...hidden.keys()];
   await failForksOf(tx, ids);
@@ -351,10 +366,14 @@ export const withdrawalOf = async (
   deleted_before: await deletedAt(tx, hidden.place),
 });
 
-/** The requests, of `r`, for the place or a session hidden with it. */
+/**
+ * The requests, of `r`, for the place or a session hidden with it. One asked in
+ * a code channel names the session moved there, and no topic.
+ */
 const requestsAt = (place: HidingPlace, sessionIds: readonly string[]): SQL =>
   sql`r.workspace_id = ${place.workspaceId}::uuid
-    AND (r.topic_id IN (${topicsAt(place)})
+    AND (r.topic_id IN (${topicsWithCodeChannelsAt(place)})
+      OR r.session_id IN (${sessionsMovedFrom(place)})
       OR r.session_id = ANY(${`{${sessionIds.join(",")}}`}::uuid[]))`;
 
 /** One of the workspace's requests, of `r`. */
@@ -464,15 +483,23 @@ export function createPostgresConversationHiding(
         sessionId,
         topicId,
       },
-      async () =>
+      async () => {
+        const all = await sessionsOfPlace(tx, place, act.viewer);
         // A copy left out that the admin may not see goes with the rest, and
         // nothing says so.
-        (await sessionsOfPlace(tx, place, act.viewer)).filter(
-          (session) =>
-            session.relation === "own" ||
-            !session.visible ||
-            !why.keep.has(session.id),
-        ),
+        const goes = new Set(
+          all
+            .filter(
+              (session) =>
+                session.relation === "own" ||
+                !session.visible ||
+                !why.keep.has(session.id),
+            )
+            .map((session) => session.id),
+        );
+        // Handed work goes, or stays, with the session that handed it on.
+        return all.filter(({ id, giverId }) => goes.has(giverId ?? id));
+      },
     );
     const sessionIds = held.map((session) => session.id);
     await cancelWaitingRequests(tx, {
@@ -834,16 +861,34 @@ export function createPostgresConversationHiding(
 
 /** The store's part a conversation's own person uses; it writes no record. */
 export function createPostgresHideAsks(db: Database): ConversationHideAsks {
+  const withdraw: ConversationHideAsks["withdraw"] = async (asked) => {
+    const gone = await settleHideRequests(
+      db,
+      sql`${requestOf(asked.workspaceId, asked.requestId)}
+        AND r.requested_by_user_id = ${asked.userId}::uuid`,
+      "cancelled",
+      { userId: asked.userId, at: await dbNow(db) },
+    );
+    return gone.length > 0;
+  };
   return {
     async toldOf({ workspaceId, userId, viewer, ref }) {
-      const none = { mayAsk: false, request: null, hidden: null };
+      const none = {
+        mayAsk: false,
+        request: null,
+        inCodeChannel: await inCodeChannel(db, workspaceId, ref),
+        hidden: null,
+      };
       const place = await placeOfRef(db, workspaceId, ref);
       if (place === null) return none;
       const row = await hidingAt(db, place);
       if (row === null) {
-        return (await startedBy(db, place, userId))
-          ? { ...none, mayAsk: true, request: await askedAt(db, place, userId) }
-          : none;
+        if (!(await startedBy(db, place, userId))) return none;
+        return {
+          ...none,
+          mayAsk: true,
+          request: await askedAt(db, place, userId),
+        };
       }
       const found = await readHidden(
         db,
@@ -901,15 +946,29 @@ export function createPostgresHideAsks(db: Database): ConversationHideAsks {
       });
     },
 
-    async withdraw({ workspaceId, userId, requestId }) {
-      const gone = await settleHideRequests(
-        db,
-        sql`${requestOf(workspaceId, requestId)}
-          AND r.requested_by_user_id = ${userId}::uuid`,
-        "cancelled",
-        { userId, at: await dbNow(db) },
+    withdraw,
+
+    async withdrawAt({ workspaceId, userId, ref }) {
+      const place = await placeOfRef(db, workspaceId, ref);
+      if (place === null) return null;
+      const waiting = await askedAt(db, place, userId);
+      if (
+        waiting !== null &&
+        (await withdraw({ workspaceId, userId, requestId: waiting.id }))
+      ) {
+        return "withdrawn";
+      }
+      const [last] = rowsOf<{
+        state: Exclude<ConversationHideRequestState, "waiting">;
+      }>(
+        await db.execute(sql`
+          SELECT r.state FROM conversation_hide_requests r
+          WHERE ${requestsAt(place, place.sessionId === null ? [] : [place.sessionId])}
+            AND r.requested_by_user_id = ${userId}::uuid
+            AND r.state <> 'waiting'
+          ORDER BY r.requested_at DESC LIMIT 1`),
       );
-      return gone.length > 0;
+      return last?.state ?? null;
     },
   };
 }
@@ -935,8 +994,9 @@ async function unhide(tx: Database, hiddenId: string): Promise<void> {
 }
 
 /**
- * Whether the person started the conversation: the first to write in its
- * thread, or whose DM or session it is.
+ * Whether the person started the conversation: who wrote its thread's first
+ * message, agent called or not, or asked the first turn there, or whose DM or
+ * session it is.
  */
 async function startedBy(
   db: Database,
@@ -945,7 +1005,18 @@ async function startedBy(
 ): Promise<boolean> {
   const [row] = rowsOf<{ mine: boolean }>(
     await db.execute(sql`
-      SELECT coalesce(
+      SELECT EXISTS (SELECT 1 FROM slack_post_authors post
+          JOIN linked_accounts la ON la.provider = 'slack'
+            AND la.workspace_id = post.workspace_id
+            AND la.external_tenant = post.team_id
+            AND la.external_user_id = post.author_id
+          WHERE post.workspace_id = ${place.workspaceId}::uuid
+            AND post.team_id = ${place.thread?.teamId ?? null}
+            AND post.channel_id = ${place.thread?.channelId ?? null}
+            AND post.ts = ${place.thread?.threadTs ?? null}
+            AND post.author_kind = 'slack_user' AND la.status <> 'revoked'
+            AND la.user_id = ${userId}::uuid)
+        OR coalesce(
         (SELECT CASE WHEN c.kind = 'dm' THEN c.person_user_id = ${userId}::uuid
             ELSE ct.requester_kind = 'user' AND ct.requester_id = ${userId} END
           FROM conversation_turns ct
@@ -953,7 +1024,8 @@ async function startedBy(
           WHERE ct.topic_id IN (${topicsAt(place)})
           ORDER BY ct.created_at, ct.id LIMIT 1),
         (SELECT s.created_by_user_id = ${userId}::uuid FROM sessions s
-          WHERE s.id = ${place.sessionId}::uuid)) AS mine`),
+          WHERE s.id = ${place.sessionId}::uuid
+            AND s.id IN (${sessionsWhereItBegan(place)}))) AS mine`),
   );
   return row?.mine === true;
 }

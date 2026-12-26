@@ -1,4 +1,4 @@
-import type { PendingRequest } from "@werft-ai/contracts";
+import { type PendingRequest, writesToAgent } from "@werft-ai/contracts";
 import {
   Button,
   CodeBlock,
@@ -18,6 +18,7 @@ import { useExpired } from "../components/session/expiry.ts";
 import { InputView } from "../components/session/input-view.tsx";
 import { markdownPlainText } from "../components/session/markdown-text.ts";
 import { QuestionCard } from "../components/session/question-card.tsx";
+import { ToAgentNote } from "../components/session/to-agent-note.tsx";
 import { useWerft } from "../provider.tsx";
 import { useAnswer, useSessionEvents, useSessionTurns } from "../sessions.ts";
 import { type SessionActionProps, useRefusal } from "./session-actions.tsx";
@@ -151,10 +152,12 @@ export function InboxRequest({
               names={{
                 tool: t("session.input.tool"),
                 change: t("session.input.change"),
-                branch: t("session.input.branch"),
                 reason: t("session.input.reason"),
               }}
-              rawLabel={t("session.input.raw")}
+              // What an allow sends another agent is read whole, not folded.
+              {...(writesToAgent(request.tool)
+                ? {}
+                : { rawLabel: t("session.input.raw") })}
             />
           </div>
         </section>
@@ -221,6 +224,7 @@ function PermissionBody({
           )}
         </div>
       )}
+      <ToAgentNote tool={request.tool} note={t("session.pending.toAgent")} />
       <ClassifierNote
         classifier={request.classifier}
         messages={{

@@ -13,6 +13,7 @@ import {
 } from "../domain/conversation.ts";
 import {
   agentReleaseIdSchema,
+  formerly,
   opaqueCursorSchema,
   PAGE_LIMIT_MAX,
   pageSchema,
@@ -21,6 +22,7 @@ import {
   sessionIdSchema,
   timestampSchema,
   userIdSchema,
+  withFormerNames,
 } from "../shared/index.ts";
 import { apiKeyIdSchema } from "./api-keys.ts";
 import { auditAuthorKindSchema } from "./authorization.ts";
@@ -170,14 +172,19 @@ export const adminSessionSchema = z
     session_id: sessionIdSchema,
     created_by_user_id: userIdSchema.nullable(),
     created_by_api_key_id: apiKeyIdSchema.nullable(),
-    agent_release_id: agentReleaseIdSchema.nullable(),
+    agent_settings_id: agentReleaseIdSchema.nullable(),
+    agent_release_id: formerly(
+      agentReleaseIdSchema.nullable(),
+      "agent_settings_id",
+    ),
     status: sessionStatusSchema,
     admission_state: admissionStateSchema,
     share_scope: sessionShareScopeSchema,
     created_at: timestampSchema,
     takeover_required_at: timestampSchema.nullable(),
   })
-  .strict();
+  .strict()
+  .overwrite(withFormerNames({ agent_settings_id: "agent_release_id" }));
 
 export const listAdminSessionsResponseSchema = z
   .object({ items: z.array(adminSessionSchema).max(ADMIN_SESSION_LIST_LIMIT) })

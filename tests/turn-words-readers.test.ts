@@ -35,6 +35,8 @@ type GoesTo =
   | "work";
 
 const READERS: Record<string, GoesTo> = {
+  // A push request's reason, not a turn's, and only compared.
+  "packages/db/src/action/push-request-reads.ts#pushCardOf": "nobody",
   "packages/db/src/conversations/context-fragments.ts#read": "another turn",
   "packages/db/src/conversations/conversation-read-tools.ts#endedTurns":
     "another turn",
@@ -87,6 +89,8 @@ const READERS: Record<string, GoesTo> = {
   // Reads the turn's whole row for who asked it, and none of its words.
   "packages/db/src/memory/memory-store.ts#conversationAccess": "nobody",
   // A routine's card shows the whole draft it starts from.
+  // Which places the card said it could not read, and none of its words.
+  "packages/db/src/routines/look-around-reads.ts#toldOnCard": "nobody",
   "packages/db/src/routines/routine-proposal-starts.ts#openRoutineProposal":
     "nobody",
   "packages/db/src/routines/routine-proposal-starts.ts#start": "work",
@@ -105,6 +109,8 @@ const READERS: Record<string, GoesTo> = {
   "packages/db/src/surface/look-around-posts.ts#createPostgresLookAroundPosts":
     "its own post",
   "packages/db/src/surface/routine-proposals.ts#propose": "its own post",
+  // And the line in the thread where one is stopped, by the same rule.
+  "packages/db/src/surface/scheduled-work.ts#lookBacks": "another turn",
 };
 
 /** The columns a turn's words are in, by table; `*` reads them all. */

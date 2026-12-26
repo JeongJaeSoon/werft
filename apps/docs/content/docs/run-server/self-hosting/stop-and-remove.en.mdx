@@ -57,7 +57,7 @@ scripts/test-ops.sh reset --yes
 
 **The commands below cannot be undone.** The objects listed in step 2 are gone with all their earlier versions. Decide first whether to keep a backup to restore from. Steps 1–3 need the `aws` CLI, `jq`, and AWS credentials that may list this bucket's versions, release legal holds, and delete versions. Run steps 1–3 one after another in the same shell. If you changed `TEST_OPS_PROJECT`, `TEST_OPS_ENV_FILE`, or `TEST_OPS_STATE_DIR`, change the names and paths in the commands to match.
 
-1. **Before you run `reset`**, list what to delete from this installation's sessions and workspaces. Object names do not carry the installation's name, only the ids of sessions and workspaces. Once `reset` has deleted the DB, this list can no longer be made. If new sessions were started after you made the list, make it again.
+1. **Before you run `reset`**, list what to delete from this installation's sessions and workspaces. Object names do not carry the installation's name, only the ids of sessions and workspaces. Once `reset` has deleted the DB, this list can no longer be made. If new sessions were started after you made the list, make it again. **Do not use the commands in steps 1–3 if this DB was moved to another server and that installation still uses the same bucket.** It keeps the same session and workspace ids, so this list is exactly the places it is using now.
 
 ```bash
 REMOVE_DIR="$HOME/werft-remove"

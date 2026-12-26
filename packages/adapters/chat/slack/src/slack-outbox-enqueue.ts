@@ -9,6 +9,7 @@ import {
   egressDeniedText,
   eventText,
   eventToolCall,
+  finalReplyText,
   inBudgetTimeZone,
   isLostWorkerTurnReason,
   ownAccountsUnusedText,
@@ -46,7 +47,7 @@ import {
   type SlackEnqueueEach,
   type SlackEnqueueErrors,
 } from "./slack-enqueue-each.ts";
-import { slackHideAskBlocks } from "./slack-hide-ask.ts";
+import { slackHideBlocks } from "./slack-hide-ask.ts";
 import type { SlackInboxLogger } from "./slack-inbox.ts";
 import type {
   SlackNoticeSink,
@@ -257,9 +258,9 @@ export function slackTurnDedupeKey(
 
 /**
  * A budget account's refusal of a session's call: what is left being too
- * little for it when its reserve alone took the account over its line, with
- * no amount; else whose limit it is. A refusal an older image kept has no
- * cost and reads as the limit reached.
+ * little for it when its reserve alone took the account over its line, or
+ * other calls holding it, with no amount; else whose limit it is. A refusal
+ * an older image kept has no cost and reads as the limit reached.
  */
 function budgetRefusalText(
   locale: UserLocale,
@@ -273,13 +274,14 @@ function budgetRefusalText(
     return slackNoticeText(locale, budgetZeroNotice(zeroReader));
   }
   if (!tellable) return SLACK_NOTICE_MESSAGES[locale].budgetUntold;
-  return costUsdSchema.safeParse(refusal.reserveCost).success
-    ? SLACK_NOTICE_MESSAGES[locale][budgetReserveNotice(tellable)]
-    : inBudgetTimeZone(
-        SLACK_NOTICE_MESSAGES[locale][BUDGET_ACCOUNT_NOTICE[refusal.owner]],
-        refusal.timeZone,
-        refusal.liftsOn,
-      );
+  const message = costUsdSchema.safeParse(refusal.reserveCost).success
+    ? budgetReserveNotice(tellable, false, refusal.held)
+    : BUDGET_ACCOUNT_NOTICE[refusal.owner];
+  return inBudgetTimeZone(
+    SLACK_NOTICE_MESSAGES[locale][message],
+    refusal.timeZone,
+    refusal.liftsOn,
+  );
 }
 
 export function slackPromptDedupeKey(
@@ -287,24 +289,6 @@ export function slackPromptDedupeKey(
   requestId: string,
 ): string {
   return `prompt:${sessionLinkId}:${requestId}`;
-}
-
-/**
- * The text the model wrote after its last tool call: what it said once the
- * work was done. Read whole, unlike presentTurnEvent's clipped summary.
- */
-export function finalReplyText(
-  events: SurfaceUnansweredTurn["events"],
-): string {
-  let parts: string[] = [];
-  for (const event of events) {
-    if (eventToolCall(event.payload) !== null) parts = [];
-    else {
-      const text = eventText(event.payload);
-      if (text !== null) parts.push(text);
-    }
-  }
-  return parts.join("\n\n").trim();
 }
 
 /**
@@ -394,6 +378,11 @@ export function createOutboxSlackNoticeSink(
         time: _time,
         ...link
       } = notice.notice;
+      const hideBlocks = slackHideBlocks(
+        locale,
+        notice.notice,
+        notice.threadTs,
+      );
       await outbox.enqueue({
         workspaceId: notice.workspaceId,
         agentId: notice.agentId,
@@ -409,9 +398,7 @@ export function createOutboxSlackNoticeSink(
           text: noticeLines(locale, notice),
           locale,
           ...link,
-          ...(notice.notice.message === "hideAsk"
-            ? { blocks: slackHideAskBlocks(locale, notice.threadTs) }
-            : {}),
+          ...(hideBlocks === undefined ? {} : { blocks: hideBlocks }),
           ...(notice.threadIfRefused ? { thread_if_refused: true } : {}),
           ...(notice.aloneInChannel ? { alone_in_channel: true } : {}),
         },

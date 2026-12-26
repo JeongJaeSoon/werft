@@ -10,18 +10,18 @@ import {
   type ConversationRolloutChange,
   type ConversationRolloutStore,
   liveRuntimes,
+  proactiveStateOf,
   roleHolds,
   shadowDayOf,
   shadowDayOver,
 } from "@werft-ai/platform";
-import { and, asc, eq, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import {
   agentWorkspaceStopHolds,
   lockManager,
 } from "../access-control/index.ts";
-import { rolloutOf } from "../agents/index.ts";
+import { type DayColumns, rolloutOf, writeRollout } from "../agents/index.ts";
 import {
-  conversationRuntimeReport,
   createPostgresConversationRuntimeTokenStore,
   dropUnlistenedBuffer,
   endUnstartedAgentTurns,
@@ -136,10 +136,7 @@ export async function setConversationRollout(
     const before = await rolloutOf(tx, input, "no key update");
     if (before === null) return { outcome: "not_found" };
     if (before === input.rollout) {
-      await tx
-        .update(agents)
-        .set(NO_SHADOW_DAY)
-        .where(eq(agents.id, input.agentId));
+      await writeRollout(tx, input.agentId, NO_SHADOW_DAY);
       return {
         outcome: "unchanged",
         before,
@@ -191,65 +188,187 @@ export async function lockForShadowDay(
 /**
  * A new agent's first invite that passed its guest check, in the
  * transaction that writes the introduction's turn, after `lockForShadowDay`:
- * an agent still waiting at `off` for it goes to `shadow`, its day counted
- * from `listenFrom`, when the channel could be heard (a private channel's
- * approval, not its invite). Of two channels' passes one starts the day and
- * the other finds it started. True when this one started it. On an install no
- * conversation runtime has ever asked a turn on, nothing changes and the
- * agent keeps waiting, since `shadow` then leads to an `on` whose mentions
- * nobody answers: its next invite, after a runtime reports, starts the day.
+ * an agent still waiting for it listens for a day from `listenFrom`, when the
+ * channel could be heard (a private channel's approval, not its invite), and
+ * answers when called meanwhile. Of two channels' passes one starts the day
+ * and the other finds it started. True when this one started it. An agent
+ * that still opens a session when called keeps waiting while no conversation
+ * runtime is there, since its mentions would go unanswered: its next invite,
+ * once one is back, starts the day.
  */
 export async function beginShadowDay(
   tx: Database,
   place: Place,
   listenFrom: Date,
 ): Promise<boolean> {
+  const agent = await lockedDay(tx, place.agentId);
+  if (agent === undefined || shadowDayOf(agent) !== "awaits_invite") {
+    return false;
+  }
+  if (agent.rollout !== "on" && !(await runtimeThere(tx, new Date()))) {
+    return false;
+  }
+  await moveDay(tx, place, agent, {
+    conversationShadowAwaitsInvite: false,
+    conversationShadowSince: listenFrom,
+  });
+  return true;
+}
+
+/** The live agent's day and switches, its row locked for a change of them. */
+async function lockedDay(tx: Database, agentId: string) {
   const [agent] = await tx
     .select({
+      proactiveEnabled: agents.proactiveEnabled,
       rollout: agents.conversationRollout,
       awaitsInvite: agents.conversationShadowAwaitsInvite,
       since: agents.conversationShadowSince,
     })
     .from(agents)
-    .where(and(eq(agents.id, place.agentId), notDeleted(agents)))
+    .where(and(eq(agents.id, agentId), notDeleted(agents)))
     .for("no key update");
-  if (agent === undefined || shadowDayOf(agent) !== "awaits_invite") {
-    return false;
-  }
-  if ((await conversationRuntimeReport(tx)) === null) return false;
-  await changeRollout(
-    tx,
-    { ...place, rollout: "shadow", by: SHADOW_DAY },
-    "off",
-    {
-      conversationShadowAwaitsInvite: false,
-      conversationShadowSince: listenFrom,
-    },
-  );
-  return true;
+  return agent;
 }
 
 /**
- * Turns on each agent whose shadow day is over at `now`, one transaction
- * each, as a person raising it would: report modes kept, one receipt (`by`
- * `shadow_day`). Each is read again under its lock, so a person's choice
- * made meanwhile stands. None is turned on while no conversation runtime is
- * there, since an `on` mention then goes unanswered. Each keeps when its day
- * began and when
- * this pass ended it (`shadowDayStartedAt`, `shadowDayEndedAt`). How many were
- * turned on.
+ * Moves the agent's first day on, raising an agent that does not answer when
+ * called yet to do so. A change a person can see of its speaking first writes
+ * one `set_agent_proactive` receipt of no person.
+ */
+async function moveDay(
+  tx: Database,
+  place: Place,
+  agent: NonNullable<Awaited<ReturnType<typeof lockedDay>>>,
+  day: DayColumns & { conversationShadowSince: Date | null },
+): Promise<void> {
+  if (agent.rollout === "on") {
+    await writeRollout(tx, place.agentId, day);
+  } else {
+    await changeRollout(
+      tx,
+      { ...place, rollout: "on", by: SHADOW_DAY },
+      agent.rollout,
+      day,
+    );
+  }
+  const stateAt = (at: Parameters<typeof shadowDayOf>[0]) =>
+    proactiveStateOf({
+      ...at,
+      proactiveEnabled: agent.proactiveEnabled,
+      shadowDay: shadowDayOf(at),
+    }).state;
+  const before = stateAt(agent);
+  const after = stateAt({
+    rollout: "on",
+    awaitsInvite: day.conversationShadowAwaitsInvite,
+    since: day.conversationShadowSince,
+  });
+  if (before === after) return;
+  await insertPrincipalReceipt(
+    tx,
+    {},
+    {
+      id: randomUUID(),
+      ownerId: place.workspaceId,
+      operation: "set_agent_proactive",
+      targetRef: {
+        resource: { kind: "agent", id: place.agentId },
+        workspace_id: place.workspaceId,
+      },
+      status: "succeeded",
+      result: {
+        agent_id: place.agentId,
+        before,
+        after,
+        by: SHADOW_DAY,
+        buffered_dropped: 0,
+      },
+    },
+  );
+}
+
+/**
+ * Whether a conversation runtime is there at `now`: with none, a mention
+ * answered as a conversation would go unanswered.
+ */
+async function runtimeThere(db: Database, now: Date): Promise<boolean> {
+  const there = await liveRuntimes({
+    rows: createPostgresConversationRuntimeTokenStore(db),
+    queue: { heldByToken: (liveAt) => turnsHeldByToken(db, liveAt) },
+    now,
+  });
+  return there.runtimes > 0;
+}
+
+/**
+ * Raises up to `limit` agents that open a session when called to answer as a
+ * conversation, one transaction each, while a conversation runtime is there;
+ * on an install with none they stay as they are. A switch a person set to
+ * `off` or `shadow` in an older version becomes speaking first turned off, as
+ * the console showed it; a new agent keeps waiting for its first invite, and
+ * one an older version left listening is raised when its day ends. An agent
+ * raised hears no message it did not hear before, so the channel notices it
+ * owes go out as a person turns its speaking first on. How many were raised.
+ */
+export async function raiseToAnswering(
+  db: Database,
+  now: Date,
+  limit: number,
+): Promise<number> {
+  if (!(await runtimeThere(db, now))) return 0;
+  const held = await db
+    .select({ workspaceId: agents.workspaceId, agentId: agents.id })
+    .from(agents)
+    .where(
+      and(
+        or(
+          eq(agents.conversationRollout, "off"),
+          and(
+            eq(agents.conversationRollout, "shadow"),
+            isNull(agents.conversationShadowSince),
+          ),
+        ),
+        notDeleted(agents),
+      ),
+    )
+    .orderBy(asc(agents.createdAt), asc(agents.id))
+    .limit(limit);
+  let raised = 0;
+  for (const place of held) {
+    const done = await db.transaction(async (tx) => {
+      const agent = await lockedDay(tx, place.agentId);
+      if (agent === undefined || agent.rollout === "on") return false;
+      const day = shadowDayOf(agent);
+      if (day === "listening") return false;
+      await changeRollout(
+        tx,
+        { ...place, rollout: "on", by: ANSWERS_WHEN_CALLED },
+        agent.rollout,
+        day === null
+          ? { ...NO_SHADOW_DAY, proactiveEnabled: false }
+          : { conversationShadowAwaitsInvite: true },
+      );
+      return true;
+    });
+    if (done) raised += 1;
+  }
+  return raised;
+}
+
+/**
+ * Ends the day of each agent that listened for one at `now`, one transaction
+ * each: it speaks first from then on, where that is not turned off. Each is
+ * read again under its lock, so a change made meanwhile stands. None ends
+ * while no conversation runtime is there. Each keeps when its day began and
+ * when this pass ended it (`shadowDayStartedAt`, `shadowDayEndedAt`). How
+ * many ended.
  */
 export async function endShadowDays(
   db: Database,
   now: Date,
   limit: number,
 ): Promise<number> {
-  const there = await liveRuntimes({
-    rows: createPostgresConversationRuntimeTokenStore(db),
-    queue: { heldByToken: (liveAt) => turnsHeldByToken(db, liveAt) },
-    now,
-  });
-  if (there.runtimes === 0) return 0;
+  if (!(await runtimeThere(db, now))) return 0;
   const listening = await db
     .select({
       workspaceId: agents.workspaceId,
@@ -259,26 +378,18 @@ export async function endShadowDays(
     .from(agents)
     .where(
       and(
-        eq(agents.conversationRollout, "shadow"),
+        ne(agents.conversationRollout, "off"),
         isNotNull(agents.conversationShadowSince),
         notDeleted(agents),
       ),
     )
     .orderBy(asc(agents.conversationShadowSince))
     .limit(limit);
-  let turnedOn = 0;
+  let ended = 0;
   for (const { since, ...place } of listening) {
     if (since === null || !shadowDayOver(since, now)) continue;
-    const on = await db.transaction(async (tx) => {
-      const [agent] = await tx
-        .select({
-          rollout: agents.conversationRollout,
-          awaitsInvite: agents.conversationShadowAwaitsInvite,
-          since: agents.conversationShadowSince,
-        })
-        .from(agents)
-        .where(and(eq(agents.id, place.agentId), notDeleted(agents)))
-        .for("no key update");
+    const over = await db.transaction(async (tx) => {
+      const agent = await lockedDay(tx, place.agentId);
       if (
         agent?.since == null ||
         shadowDayOf(agent) !== "listening" ||
@@ -286,45 +397,37 @@ export async function endShadowDays(
       ) {
         return false;
       }
-      await changeRollout(
-        tx,
-        { ...place, rollout: "on", by: SHADOW_DAY },
-        "shadow",
-        {
-          ...NO_SHADOW_DAY,
-          shadowDayStartedAt: agent.since,
-          shadowDayEndedAt: now,
-        },
-      );
+      await moveDay(tx, place, agent, {
+        ...NO_SHADOW_DAY,
+        shadowDayStartedAt: agent.since,
+        shadowDayEndedAt: now,
+      });
       return true;
     });
-    if (on) turnedOn += 1;
+    if (over) ended += 1;
   }
-  return turnedOn;
+  return ended;
 }
 
-/** Who changed the switch on a new agent's day: no person. */
+// Who changed a switch when no person did: a new agent's first day, and the
+// pass that has every agent answer when called.
 const SHADOW_DAY = "shadow_day";
+const ANSWERS_WHEN_CALLED = "answers_when_called";
 
 export async function changeRollout(
   tx: Database,
   input: Place & {
     rollout: ConversationRollout;
-    by: typeof SHADOW_DAY | { userId: string };
+    by: typeof SHADOW_DAY | typeof ANSWERS_WHEN_CALLED | { userId: string };
     requestId?: string;
   },
   before: ConversationRollout,
-  shadowDay: {
-    conversationShadowAwaitsInvite: boolean;
-    conversationShadowSince: Date | null;
-    shadowDayStartedAt?: Date;
-    shadowDayEndedAt?: Date;
-  },
+  shadowDay: DayColumns,
 ): Promise<ConversationRolloutChange> {
-  await tx
-    .update(agents)
-    .set({ conversationRollout: input.rollout, ...shadowDay })
-    .where(eq(agents.id, input.agentId));
+  await writeRollout(tx, input.agentId, {
+    conversationRollout: input.rollout,
+    ...shadowDay,
+  });
   const reportModesKept = await keepReportModes(
     tx,
     input.agentId,

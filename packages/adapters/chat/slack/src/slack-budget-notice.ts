@@ -16,12 +16,16 @@ import {
   type SlackEnqueueEach,
 } from "./slack-enqueue-each.ts";
 
-/** Once per agent account month and line; the store spells it in SQL too. */
+/**
+ * Once per agent account month and line, and once more for work that stopped
+ * short of the line; the store spells it in SQL too.
+ */
 export function slackBudgetNoticeDedupeKey(target: {
   accountId: string;
   line: AgentBudgetAlertLine;
+  short: boolean;
 }): string {
-  return `budget-alert:${target.accountId.toLowerCase()}:${target.line}`;
+  return `budget-alert:${target.accountId.toLowerCase()}:${target.line}${target.short ? ":short" : ""}`;
 }
 
 /**
@@ -49,7 +53,9 @@ export async function enqueueSlackBudgetNotices(deps: {
       sessionLinkId: null,
       body: asWerftNotice({
         text: SLACK_NOTICE_MESSAGES[locale][
-          AGENT_BUDGET_ALERT_NOTICE[target.line]
+          AGENT_BUDGET_ALERT_NOTICE[target.line][
+            target.short ? "short" : "reached"
+          ]
         ],
         locale,
       }),

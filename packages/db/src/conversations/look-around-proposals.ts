@@ -31,12 +31,14 @@ import {
   withDirectSources,
 } from "@werft-ai/platform";
 import { and, eq, type SQL, sql } from "drizzle-orm";
+import { madeBy } from "../deletion-records.ts";
 import {
   causeIsLookAround,
   causeOfTurn,
   routineOfTurn,
 } from "../github/index.ts";
 import type { Database } from "../queries.ts";
+import { noteUnreadTarget } from "../routines/index.ts";
 import {
   agentReleases,
   agents,
@@ -340,12 +342,13 @@ export function createPostgresLookAroundProposals(
           state: TaskProposalState;
           expires_at: Date | string;
           started_at: Date | string | null;
+          undated_changes: string | null;
           open_work: boolean;
           now: Date | string;
         }>(
           // A press whose task never opened started nothing.
           await tx.execute(sql`
-            SELECT p.target_key, p.state, p.expires_at,
+            SELECT p.target_key, p.state, p.expires_at, p.undated_changes,
               CASE WHEN p.started_session_id IS NOT NULL
                 THEN p.started_at END AS started_at,
               p.started_session_id IS NOT NULL
@@ -361,8 +364,8 @@ export function createPostgresLookAroundProposals(
         const now = new Date(rows[0]?.now ?? Date.now()).getTime();
         const reason = lookAroundProposalSkip({
           target,
-          // The model's reading: one later than now is taken as now.
-          changedAt: Math.min(input.changedAt, now),
+          // One read as later than now is taken as now.
+          change: { ...input.change, at: Math.min(input.change.at, now) },
           now,
           proposals: rows.flatMap((row) =>
             row.target_key === null
@@ -376,6 +379,7 @@ export function createPostgresLookAroundProposals(
                       row.started_at === null
                         ? null
                         : new Date(row.started_at).getTime(),
+                    undated: row.undated_changes,
                   },
                 ],
           ),
@@ -383,17 +387,21 @@ export function createPostgresLookAroundProposals(
             .filter((row) => row.open_work)
             .map((row) => ({ target: row.target_key })),
         });
+        if (reason === "change_unread") {
+          await noteUnreadTarget(tx, run.runId, target);
+        }
         if (reason !== null) return { outcome: "skipped", reason };
         const [opened] = rowsOf<{ expires_at: Date | string }>(
           await tx.execute(sql`
             INSERT INTO task_proposals (
               id, workspace_id, agent_id, source_kind, routine_run_id,
-              target_key, target_state, importance, draft, state, opened_at,
-              expires_at
+              target_key, target_state, undated_changes, importance, draft,
+              state, opened_at, expires_at
             ) VALUES (
               ${input.proposalId}::uuid, ${run.workspaceId}::uuid,
               ${run.agentId}::uuid, 'look_around', ${run.runId}::uuid,
-              ${target}, ${input.targetState}, ${input.importance},
+              ${target}, ${input.targetState}, ${input.change.undated},
+              ${input.importance},
               ${JSON.stringify(input.draft)}::jsonb, 'open',
               now(), now() + ${openForMs} * interval '1 millisecond'
             )
@@ -482,6 +490,39 @@ export async function withdrawUnpostedLookArounds(db: Database): Promise<void> {
         WHERE o.dedupe_key IN ('look_around_proposal:' || p.id::text,
           'look_around_post:' || p.routine_run_id::text))`);
 }
+
+/**
+ * The ids, as a subquery, of the look-around proposals opened by `upTo` that
+ * went up in the channel or are to: a proposal is of its card's channel, else
+ * of its run's post's, else of the one it would go to.
+ */
+export const lookAroundProposalsIn = (
+  place: { agentId: string; teamId: string; channelId: string },
+  upTo: string,
+) => sql`(
+  SELECT p.id FROM task_proposals p
+  JOIN routine_runs rr ON rr.id = p.routine_run_id
+  JOIN routines r ON r.id = rr.routine_id
+  JOIN slack_installations i ON i.id = r.installation_id
+  WHERE p.source_kind = 'look_around' AND p.agent_id = ${place.agentId}::uuid
+    AND i.team_id = ${place.teamId}
+    AND ${place.channelId}::text = coalesce(
+      (SELECT o.channel_id FROM slack_outbox o
+        WHERE o.dedupe_key = 'look_around_proposal:' || p.id::text),
+      (SELECT o.channel_id FROM slack_outbox o
+        WHERE o.dedupe_key = 'look_around_post:' || rr.id::text),
+      CASE WHEN ${watchedOtherChannels} THEN ${homeOf()} END,
+      r.channel_id)
+    ${madeBy("p.opened_at", upTo)})`;
+
+/** Deletes the look-around proposals among `ids`, a subquery, alone. */
+export const deleteProposalRows = async (tx: Database, ids: SQL) =>
+  rowsOf<{ id: string; run_id: string }>(
+    await tx.execute(sql`
+      DELETE FROM task_proposals p
+      WHERE p.source_kind = 'look_around' AND p.id IN ${ids}
+      RETURNING p.id, p.routine_run_id AS run_id`),
+  );
 
 /**
  * Withdraws, in an emergency stop's transaction, the open proposals of the

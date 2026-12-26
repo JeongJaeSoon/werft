@@ -55,22 +55,28 @@ export function listPrefixWithin(scope: string, prefix: string): boolean {
  * route: the worker holds no object store credential, and the
  * route signs only requests under its session's prefix. This guard is the
  * fast failure in front of it, so a stray key is refused in the process
- * that made it rather than after a round trip.
+ * that made it rather than after a round trip. A scope not known yet is given
+ * as a function, asked at every call and checked as one given at once is.
  */
 export function scopedCheckpointObjectStore(
   store: CheckpointObjectStore,
-  scope: string,
+  scope: string | (() => string),
 ): CheckpointObjectStore {
-  if (!scope.endsWith("/")) {
-    throw new Error(`Object scope ${scope} must end with "/"`);
-  }
-  if (!plainSegments(scope.slice(0, -1))) {
-    throw new Error(`Object scope ${scope} is not a plain key prefix`);
-  }
-  function within(key: string): string {
-    if (!objectKeyWithin(scope, key)) {
-      throw new ObjectScopeError(scope, key);
+  const scopeNow = typeof scope === "string" ? () => scope : scope;
+  function checkedScope(): string {
+    const now = scopeNow();
+    if (!now.endsWith("/")) {
+      throw new Error(`Object scope ${now} must end with "/"`);
     }
+    if (!plainSegments(now.slice(0, -1))) {
+      throw new Error(`Object scope ${now} is not a plain key prefix`);
+    }
+    return now;
+  }
+  if (typeof scope === "string") checkedScope();
+  function within(key: string): string {
+    const now = checkedScope();
+    if (!objectKeyWithin(now, key)) throw new ObjectScopeError(now, key);
     return key;
   }
   // `async` so a refusal is a rejection like any other store failure, not a
@@ -86,8 +92,9 @@ export function scopedCheckpointObjectStore(
       return store.stream(within(key), version);
     },
     async list(prefix) {
-      if (!listPrefixWithin(scope, prefix)) {
-        throw new ObjectScopeError(scope, prefix);
+      const now = checkedScope();
+      if (!listPrefixWithin(now, prefix)) {
+        throw new ObjectScopeError(now, prefix);
       }
       return store.list(prefix);
     },

@@ -5,11 +5,10 @@ import {
   createPostgresAgentBudgetStore,
   createPostgresAgentWorkspaceMcpStore,
   createPostgresConversationWaitStore,
+  createPostgresLinkedAccountStore,
   createPostgresToldFollowUps,
   createPostgresTopicTurnContexts,
-  type Database,
   followUpChain,
-  slackAskerOf,
 } from "@werft-ai/db";
 import {
   type AgentWorkspaceMcpStore,
@@ -21,17 +20,25 @@ import {
   createConversationWaitTool,
   createFollowUpTool,
   createTopicSessionChecks,
+  type FOLLOW_UP_WAKING,
   turnChannelSharingNow,
 } from "@werft-ai/platform";
-import { agentSlackBotToken, type SlackTimeZoneApi } from "./chat-slack.ts";
 import { agentRepositoriesOn } from "./github-agent-context.ts";
-import type { SecretStoreSource } from "./slack-api.ts";
+import { wireConversationHandoffs } from "./handoffs.ts";
+import { wireScheduledWorkTool } from "./scheduled-work-tool.ts";
+import {
+  type SlackTimeZoneDeps,
+  slackTimeZoneOf,
+  waitAskerTimeZoneOf,
+} from "./slack-time-zone.ts";
 import { waitReaderOf } from "./waits.ts";
 
 type RepositoryReadDeps = Parameters<
   typeof createConversationRepositoryReads
 >[0];
 type ReadToolDeps = Parameters<typeof createConversationReadTools>[0];
+type HandoffDeps = Parameters<typeof wireConversationHandoffs>[0];
+type ScheduledWorkDeps = Parameters<typeof wireScheduledWorkTool>[0];
 
 /**
  * An agent's repository reads for its own conversation turns: answered by
@@ -56,43 +63,10 @@ export const agentServersOn =
     );
 
 /**
- * The time zone in the Slack profile of whoever a turn answers; null for a
- * turn no Slack message asked for, and when Slack does not say.
- */
-export function slackTimeZoneOf(deps: {
-  db: Database;
-  appStore: Parameters<typeof agentSlackBotToken>[0]["apps"];
-  secrets: SecretStoreSource;
-  slack: SlackTimeZoneApi;
-  logger: { warn(message: string, fields: Record<string, unknown>): void };
-}): NonNullable<ReadToolDeps["timeZoneOf"]> {
-  return async ({ turnId, workspaceId, agentId }) => {
-    const slackUserId = await slackAskerOf(deps.db, turnId);
-    if (slackUserId === null) return null;
-    try {
-      const token = await agentSlackBotToken(
-        { apps: deps.appStore, secrets: deps.secrets() },
-        workspaceId,
-        agentId,
-      );
-      return token === null
-        ? null
-        : await deps.slack.timeZoneOf(token, slackUserId);
-    } catch (error) {
-      deps.logger.warn("Slack time zone not read for a routine", {
-        turn_id: turnId,
-        error: error instanceof Error ? error.name : "error",
-      });
-      return null;
-    }
-  };
-}
-
-/**
  * A turn's read tools, answered here: the runtime holds no Slack token. The
  * agent's own turns read its repositories through the GitHub gate. Beside
  * them, what a topic's live session read, in this process's memory, and the
- * agent's instructions it was given.
+ * agent's instructions it was given; and the tools it hands work on with.
  */
 export function wireConversationReads(
   deps: Omit<RepositoryReadDeps, "store"> &
@@ -108,10 +82,23 @@ export function wireConversationReads(
       | "channels"
       | "timeZoneOf"
     > &
-    Omit<Parameters<typeof slackTimeZoneOf>[0], "logger"> & {
+    Omit<SlackTimeZoneDeps, "logger"> &
+    Pick<HandoffDeps, "agents"> &
+    HandoffDeps["slack"] &
+    // Who may stop what the agent does at set times.
+    Pick<
+      ScheduledWorkDeps,
+      | "authorization"
+      | "bindings"
+      | "botApi"
+      | "channelMembers"
+      | "startChannels"
+    > & {
+      identities: ScheduledWorkDeps["agents"];
       /** The channel reads, and who is in the turn's channel. */
       channels: NonNullable<ReadToolDeps["channels"]> &
-        Pick<ChannelReadAudience, "outsidersIn">;
+        Pick<ChannelReadAudience, "outsidersIn"> &
+        HandoffDeps["channelReads"];
       /** Named by every caller: without it a task may have no link. */
       consoleOrigin: string | null;
       db: Parameters<typeof agentRepositoriesOn>[0];
@@ -119,7 +106,10 @@ export function wireConversationReads(
       logger: NonNullable<
         Parameters<typeof createTopicSessionChecks>[0]["logger"]
       > &
-        Parameters<typeof slackTimeZoneOf>[0]["logger"];
+        SlackTimeZoneDeps["logger"] &
+        ScheduledWorkDeps["logger"];
+      /** `FOLLOW_UP_WAKING`; a test sets its own. */
+      waking?: typeof FOLLOW_UP_WAKING;
     },
 ) {
   const { store } = deps;
@@ -138,6 +128,7 @@ export function wireConversationReads(
       sharingOf,
       budgets,
       chains: { chainOf: (turn) => followUpChain(deps.db, turn) },
+      ...(deps.waking === undefined ? {} : { waking: deps.waking }),
     }),
     waitTool: createConversationWaitTool({
       store,
@@ -146,6 +137,14 @@ export function wireConversationReads(
       budgets,
       repositories: deps.gate,
       reader: waitReaderOf(deps.db, deps.gate),
+      timeZoneOf: waitAskerTimeZoneOf(deps),
+    }),
+    scheduledWorkTool: wireScheduledWorkTool({
+      ...deps,
+      agents: deps.identities,
+      links: createPostgresLinkedAccountStore(deps.db),
+      sharingOf,
+      outsidersIn: deps.channels?.outsidersIn,
     }),
     topicSessionChecks: createTopicSessionChecks({
       contexts,
@@ -175,8 +174,16 @@ export function wireConversationReads(
       repositories: repositories.reads,
       repositoriesOf: agentRepositoriesOn(deps.db, deps.catalog),
       serversOnOf: agentServersOn(workspaceMcp),
+      gate: deps.gate,
       timeZoneOf: slackTimeZoneOf(deps),
       sharingOf,
+    }),
+    handoffTools: wireConversationHandoffs({
+      turns: store,
+      agents: deps.agents,
+      channelReads: deps.channels,
+      sharing: deps.sharing,
+      slack: deps,
     }),
   };
 }

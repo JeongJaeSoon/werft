@@ -14,6 +14,7 @@ import {
   releaseResponseSchema,
   restorePlanResponseSchema,
   type SessionExtension,
+  WAITS_FOR_SESSION_REASON,
   WORKER_PROTOCOL_ROUTES,
 } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
@@ -25,6 +26,7 @@ import {
   pendingRequests,
   sessions,
   turns,
+  workerLaunches,
 } from "@werft-ai/db";
 import {
   ConnectionLineStalledError,
@@ -45,6 +47,7 @@ import {
 import { createOtelTracer } from "@werft-ai/observability/otel";
 import {
   createWorkerGateway,
+  WARM_BOOT_GENERATION,
   type WorkerGateway,
   WorkerGatewayError,
 } from "@werft-ai/platform";
@@ -474,6 +477,11 @@ describe("/internal/worker", () => {
         }),
       ),
     ).toEqual({ status: 403, code: "FORBIDDEN" });
+    expect(
+      await errorOf(
+        await post("attached-environment", binding.session_credential, forged),
+      ),
+    ).toEqual({ status: 403, code: "FORBIDDEN" });
     expect(seeded.session_id).toBe(binding.session_id);
   });
 
@@ -511,6 +519,27 @@ describe("/internal/worker", () => {
       code: "NOT_FOUND",
     });
     expect(response.headers.get("x-request-id")).toBeTruthy();
+  });
+
+  test("a worker started ahead of its session is told over HTTP that it waits for one", async () => {
+    const launch = await insertUnreservedLaunch(db, { partition: "default" });
+    await db
+      .update(workerLaunches)
+      .set({ generation: WARM_BOOT_GENERATION, warm: true })
+      .where(eq(workerLaunches.executionId, launch.executionId));
+    const response = await post("bootstrap-claim", launch.nonce, {
+      execution_id: launch.executionId,
+      execution_generation: WARM_BOOT_GENERATION,
+      credential: { kind: "launch_nonce", nonce: launch.nonce },
+    });
+    expect(response.status).toBe(404);
+    // Without the reason the worker leaves at its claim timeout.
+    expect(apiErrorResponseSchema.parse(await response.json())).toMatchObject({
+      error: {
+        retryable: true,
+        details: { reason_code: WAITS_FOR_SESSION_REASON },
+      },
+    });
   });
 
   test("runs one attempt end to end over HTTP", async () => {

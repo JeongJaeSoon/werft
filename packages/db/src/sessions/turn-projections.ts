@@ -26,10 +26,14 @@ import {
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { actionableOfTurn } from "./pending-status.ts";
-import type { Expression, SessionAlias } from "./session-fragments.ts";
+import {
+  type Expression,
+  type SessionAlias,
+  sessionAlias,
+} from "./session-fragments.ts";
 import {
   columnAsJoined,
-  endedByPerson,
+  privateSession,
   type SessionRowName,
 } from "./session-projections.ts";
 
@@ -63,29 +67,56 @@ export const waitingTurnColumns = (turn: WaitingTurnAlias) => {
 };
 
 /**
- * Whether a later turn of `turn`'s session, not stopped, is still to end or
- * ended. A later outcome_unknown does not count: recovery may yet cancel it.
+ * What tells apart the places a session's turns are answered in, of the Slack
+ * channel a turn was asked in and when.
  */
-export const laterTurnLeft = (turn: WaitingTurnAlias) => {
+export type TurnPlace = (askedIn: SQL, askedAt: SQL) => SQL;
+
+/**
+ * `place` of the turns row `turn`. One that goes on with an earlier turn's
+ * work, as it was cut off or what it handed on came back, was asked where
+ * and when that one was.
+ */
+export const turnPlace = (turn: SQL, place: TurnPlace) => {
+  const asked = (what: SQL) => sql`(SELECT ${what} FROM turns aq
+    WHERE aq.session_id = ${turn}.session_id
+      AND aq.sequence = coalesce(${turn}.asked_sequence, ${turn}.sequence))`;
+  return place(
+    asked(sql`aq.slack_message->>'channel_id'`),
+    asked(sql`aq.created_at`),
+  );
+};
+
+const samePlace = (place: TurnPlace, later: SQL, turn: SQL) =>
+  sql`${turnPlace(later, place)} = ${turnPlace(turn, place)}`;
+
+/**
+ * Whether a later turn of `turn`'s session answered in the same place, not
+ * stopped, is still to end or ended. A later outcome_unknown does not count:
+ * recovery may yet cancel it.
+ */
+export const laterTurnLeft = (turn: WaitingTurnAlias, place: TurnPlace) => {
   const at = sql.raw(turn);
   return sql`EXISTS (
     SELECT 1 FROM turns wt
     WHERE wt.session_id = ${at}.session_id
       AND wt.sequence > ${at}.sequence
-      AND wt.status NOT IN (${STOPPED_TURNS}, 'outcome_unknown'))`;
+      AND wt.status NOT IN (${STOPPED_TURNS}, 'outcome_unknown')
+      AND ${samePlace(place, sql`wt`, at)})`;
 };
 
 /**
- * Whether the work went on past `turn` for good: a later turn completed or
- * failed. Those stay ended, so this holds once true.
+ * Whether the work went on past `turn` for good: a later turn answered in the
+ * same place completed or failed. Those stay ended, so this holds once true.
  */
-export const laterTurnEnded = (turn: PassedTurnAlias) => {
+export const laterTurnEnded = (turn: PassedTurnAlias, place: TurnPlace) => {
   const at = sql.raw(turn);
   return sql`EXISTS (
     SELECT 1 FROM turns pt
     WHERE pt.session_id = ${at}.session_id
       AND pt.sequence > ${at}.sequence
-      AND pt.status IN ('completed', 'failed'))`;
+      AND pt.status IN ('completed', 'failed')
+      AND ${samePlace(place, sql`pt`, at)})`;
 };
 
 /** Whether the outer statement's `sessions` row is paused. */
@@ -109,6 +140,7 @@ export const budgetRefusalOfTurn = sql<NonNullable<
       'timeZone', r.payload->>'budget_time_zone',
       'liftsOn', r.payload->>'budget_lifts_on',
       'zero', CASE WHEN r.payload->>'budget_zero' = 'true' THEN true END,
+      'held', CASE WHEN r.payload->>'budget_held' = 'true' THEN true END,
       'first', NOT EXISTS (
         SELECT 1 FROM events p
         WHERE p.session_id = r.session_id
@@ -296,10 +328,7 @@ export const ownAccountsUnusedOfTurn = sql<NonNullable<
     UNION ALL
     SELECT si.told->>'name', 'sign_in_again', 'none'
     FROM jsonb_array_elements(${turns.signInAgain}) AS si(told)
-    WHERE EXISTS (
-      SELECT 1 FROM session_shares sis
-      WHERE sis.session_id = ${turns.sessionId} AND sis.scope = 'private'
-    )
+    WHERE ${privateSession(sessionAlias("sessions"))}
   ) u
 )`;
 
@@ -707,19 +736,6 @@ export const sessionAwaitsRecovery = (session: SessionAlias) =>
 /** Whether `session` is a task: one with closing rules. */
 export const sessionIsTask = (session: SessionAlias) =>
   sql`${session}.task_closing IS NOT NULL`;
-
-/**
- * How a closed `session` ended, as a mark: :cancelled, also for one a person
- * ended before its last turn was done, :abandoned for one the system closed
- * for want of a recovery decision, or none.
- */
-export const closedReasonMark = (session: SessionAlias) =>
-  sql`CASE WHEN ${session}.task_closed_reason = 'cancelled'
-      OR (${session}.task_closed_reason IS NULL AND ${endedByPerson(session)}
-        AND (SELECT lt.status FROM turns lt WHERE lt.session_id = ${session}.id
-          ORDER BY lt.sequence DESC LIMIT 1) IS DISTINCT FROM 'completed')
-      THEN ':cancelled'
-    WHEN ${session}.task_closed_reason = 'abandoned' THEN ':abandoned' ELSE '' END`;
 
 /**
  * What the completed turns `turnRowIds` said, in order: their assistant

@@ -86,7 +86,8 @@ export const apiConnectionFileSchema = z.strictObject({
     .min(1)
     .refine((fields) => eachOnce(fields.map((it) => it.field_no)))
     .refine((fields) => eachOnce(fields.map((it) => it.env_name))),
-  methods: z.array(egressEntryMethodSchema).min(1).refine(eachOnce),
+  /** Left out: none were named, so the key also goes as the address is allowed. */
+  methods: z.array(egressEntryMethodSchema).min(1).refine(eachOnce).optional(),
   path_patterns: z.array(z.string().min(1)).default([]),
 });
 export type ApiConnectionFile = z.infer<typeof apiConnectionFileSchema>;

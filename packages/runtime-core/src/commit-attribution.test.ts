@@ -9,10 +9,8 @@ import {
   attributionProblems,
   COMMIT_FACTS_FORMAT,
   type CommitFacts,
-  namesWorkingTreeSnapshot,
   parseCommitFacts,
   rangeAttribution,
-  workingTreeSnapshotMismatch,
 } from "./commit-attribution.ts";
 
 const bot = {
@@ -355,21 +353,6 @@ describe("rangeAttribution", () => {
 
 describe("working-tree snapshot marker", () => {
   const sha = "a".repeat(40);
-
-  test("names the pinned commit only when its entry carries no problems", () => {
-    expect(
-      namesWorkingTreeSnapshot([workingTreeSnapshotMismatch(sha)], sha),
-    ).toBe(true);
-    expect(
-      namesWorkingTreeSnapshot([{ commit: sha, problems: ["author"] }], sha),
-    ).toBe(false);
-    expect(
-      namesWorkingTreeSnapshot(
-        [workingTreeSnapshotMismatch("b".repeat(40))],
-        sha,
-      ),
-    ).toBe(false);
-  });
 
   test("judging never yields an empty problem list, so the marker is not a real finding", () => {
     const facts: CommitFacts = {

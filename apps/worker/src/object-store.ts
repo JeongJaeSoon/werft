@@ -30,7 +30,10 @@ import { notFoundBackoff } from "./heartbeat.ts";
 export type WorkerObjectStoreEnvironment = {
   AWS_REGION?: string | undefined;
   S3_BUCKET?: string | undefined;
-  /** `sessions/<sessionId>/`; the worker never derives it from a session id. */
+  /**
+   * `sessions/<sessionId>/`; the worker never derives it from a session id.
+   * Absent for a worker started ahead of its session: the claim names it.
+   */
   WORKER_OBJECT_PREFIX?: string | undefined;
 };
 
@@ -39,24 +42,25 @@ export type WorkerObjectStoreConfig = {
   /** The egress proxy's object store route. */
   endpoint: string;
   region: string;
-  /** Every key this worker may read or write starts with this. */
-  scope: string;
+  /**
+   * Every key this worker may read or write starts with this. Null until the
+   * claim names it, for a worker started ahead of its session.
+   */
+  scope: string | null;
 };
 
 export function objectStoreConfigFromEnv(
   environment: WorkerObjectStoreEnvironment,
   egressCredentialUrl: string,
 ): WorkerObjectStoreConfig {
-  const scope = required(
-    environment.WORKER_OBJECT_PREFIX,
-    "WORKER_OBJECT_PREFIX",
-  );
+  const scope = environment.WORKER_OBJECT_PREFIX ?? null;
   if (
-    !scope.endsWith("/") ||
-    !scope
-      .slice(0, -1)
-      .split("/")
-      .every((part) => part !== "" && part !== "." && part !== "..")
+    scope !== null &&
+    (!scope.endsWith("/") ||
+      !scope
+        .slice(0, -1)
+        .split("/")
+        .every((part) => part !== "" && part !== "." && part !== ".."))
   ) {
     throw new Error(
       `WORKER_OBJECT_PREFIX ${scope} must be a key prefix ending in "/"`,
@@ -102,6 +106,7 @@ export function createWorkerObjectStore(
   unconfirmed: () => Promise<void> | undefined = () => undefined,
   /** One line for each request that ran out its bound. */
   warn?: S3TimeoutWarn,
+  scope: string | (() => string) = config.scope ?? "",
 ): CheckpointObjectStore {
   const client = createObjectRouteClient(
     { endpoint: config.endpoint, region: config.region, token },
@@ -113,19 +118,27 @@ export function createWorkerObjectStore(
       bucket: config.bucket,
       client: holdingS3Client(client, unconfirmed),
     }),
-    config.scope,
+    scope,
   );
 }
 
 /**
- * The claim's object store token, handed over once the claim is in. Asked
- * for earlier, it refuses: nothing reaches the route without one.
+ * The claim's object store token and the prefix it reaches, handed over once
+ * the claim is in. Asked for earlier, the token refuses: nothing reaches the
+ * route without one. The launcher's prefix stands where the claim names none,
+ * as an older gateway's does not.
  */
 export class ObjectStoreToken {
   #value: string | null = null;
+  #prefix: string | null;
 
-  useToken(token: string): void {
+  constructor(prefix: string | null = null) {
+    this.#prefix = prefix;
+  }
+
+  useToken(token: string, prefix?: string): void {
     this.#value = token;
+    this.#prefix = prefix ?? this.#prefix;
   }
 
   current(): string {
@@ -133,6 +146,13 @@ export class ObjectStoreToken {
       throw new Error("The object store was used before the claim");
     }
     return this.#value;
+  }
+
+  prefix(): string {
+    if (this.#prefix === null) {
+      throw new Error("No claim has named this worker's object prefix");
+    }
+    return this.#prefix;
   }
 }
 
@@ -191,6 +211,21 @@ export async function resentUntilLeaseEnds(
       if (left() <= 0) throw error;
     }
   }
+}
+
+export const LONGEST_RETRY_WAIT_MS = 30_000;
+
+/**
+ * A 503's retry-after in whole seconds and up to a second more that `draw`
+ * picks, never past the longest wait, since the store's own value may be a
+ * day. The Node handler lowercases header names. A 0 takes the backoff instead.
+ */
+export function retryAfterMs(error: unknown, draw: () => number) {
+  const value = (error as { $response?: { headers?: Record<string, string> } })
+    .$response?.headers?.["retry-after"];
+  if (!/^[1-9]\d*$/.test(value ?? "")) return undefined;
+  const spread = Math.floor(draw() * 1000);
+  return Math.min(Number(value) * 1000 + spread, LONGEST_RETRY_WAIT_MS);
 }
 
 function required(value: string | undefined, name: string): string {

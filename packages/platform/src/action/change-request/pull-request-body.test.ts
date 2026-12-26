@@ -104,12 +104,12 @@ describe("the default template", () => {
     expect(render({}).body).toBe(TAIL);
   });
 
-  test("text is cleaned like a legacy body: secrets, mentions, closing keywords, comments", () => {
+  test("text is cleaned like a body given whole: secrets, mentions and comments go, closing an issue here stays", () => {
     const { body } = render({
       summary: "Closes #3 for @octocat\nghp_secret\n<!-- hide -->",
       changes: ["multi\nline @team"],
     });
-    expect(body).toContain(`C${ZWSP}loses #3 for @${ZWSP}octocat`);
+    expect(body).toContain(`Closes #3 for @${ZWSP}octocat`);
     expect(body).toContain("[REDACTED]");
     expect(body).toContain(`<!${ZWSP}-- hide -->`);
     expect(body).toContain(`- ${ZWSP}multi line @${ZWSP}team`);

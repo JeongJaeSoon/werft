@@ -91,7 +91,7 @@ describe("the fleet reads the sessions the list shows", () => {
       id: `exec-${sessionId}`,
       sessionId,
       backend: "local_docker",
-      generation: 0,
+      generation: 1,
       desiredState: "stopped",
       observedState: "stopped",
     });

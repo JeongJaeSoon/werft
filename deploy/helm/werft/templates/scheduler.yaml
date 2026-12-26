@@ -216,9 +216,11 @@ metadata:
   labels:
     {{- include "ap.labels" (dict "root" . "component" "scheduler") | nindent 4 }}
 rules:
+  # patch, where warm workers start: such a Pod gets its session's label and
+  # the annotations that keep its node once a session is given to it.
   - apiGroups: [""]
     resources: [pods]
-    verbs: [get, list, create, delete]
+    verbs: [get, list, create, delete{{ if eq $namespace $workers.current }}, patch{{ end }}]
   # A failed worker's log tail, read before the Pod goes. It would reach
   # every Pod's log; the backend reads only worker-labelled ones.
   - apiGroups: [""]

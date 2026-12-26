@@ -1,48 +1,38 @@
 ---
-title: "push リクエストとレシート追跡"
-description: "セッションのコミットを GitHub ブランチへ push 要求し、レシート（receipt）で非同期コマンドの結果を追跡します。"
+title: "push の記録とレシート追跡"
+description: "セッションが GitHub へ push した記録を読み、レシート（receipt）で非同期コマンドの結果を追跡します。"
 ---
 
-このページでは、HTTP API 開発者がセッションの checkpoint コミットを `agent/<session-id>` ブランチへ push 要求し、レシート（`receipt`）で push や制御コマンドの結果を最後まで追跡する方法を説明します。
+このページでは、HTTP API 開発者がセッションがどのブランチに何を push したかを読み、レシート（`receipt`）で push や制御コマンドの結果を最後まで追跡する方法を説明します。
 
-セッションはリポジトリへ直接 push しません。作業結果は checkpoint にコミットとして保存され、push リクエスト（`sessions:write` スコープ）でプラットフォームに push を依頼します。push に人の承認手順はなく、エージェントの [push ポリシー](/integrations/github)が許可していれば作成と同時に `approved` となってプラットフォームが push します。不許可の場合はリクエストが作成されず `403 FORBIDDEN`（`repository_not_allowed`）で拒否され、拒否記録がレシートに残ります。
+push は、エージェントがセッションの中で `git push` して行います。API に push を実行させる経路はなく、必要なときは[メッセージ](/messages/send)でエージェントに頼みます。サーバーが何を検査し、いつ拒否するかは [GitHub 連携](/integrations/github#git-push)にあります。
 
-| push 状態 | 意味 |
-| --- | --- |
-| `approved` → `pushing` | ポリシー承認済み、プラットフォームが push 実行中 |
-| `pushed` | リモートブランチを作成・更新済み |
-| `rejected` | push せずに終了（理由はレシート参照） |
-| `failed` | push 失敗（理由はレシート参照） |
+## 1. push の記録を読む
 
-## 1. push リクエストを作る
-
-プラットフォームが作成時点の最新 checkpoint コミットと `agent/<session-id>` ブランチを自動で固定します。既定の対象はセッション開始時のリポジトリです。リポジトリなしで始めたセッションで attach したリポジトリを push するには、HTTP API 本文に `repository_id` を指定します。1 リクエストにつき 1 リポジトリを扱います。
-
-以下の例は、コミット済み checkpoint を持つセッション（`SID`）と[API で最初のセッションまで](/getting-started/quickstart)のシェル変数 `API`・`KEY` を前提とします。
+以下の例は、エージェントが push したことのあるセッション（`SID`）と[API で最初のセッションまで](/getting-started/quickstart)のシェル変数 `API`・`KEY` を前提とします。
 
 ```bash
-push=$(curl -sS "$API/v1/sessions/$SID/push-requests" \
-  -H "Authorization: Bearer $KEY" \
-  -H 'Content-Type: application/json' \
-  -H "Idempotency-Key: $(uuidgen)" \
-  -d '{}')
-echo "$push" | jq '{id, state, repository_id, checkpoint_revision, git_commit, target_branch}'
-PUSH_ID=$(echo "$push" | jq -r .id)
+curl -sS "$API/v1/sessions/$SID/pushes" -H "Authorization: Bearer $KEY" \
+  | jq -c '.items[] | {repository_id, ref, previous_commit, commit, state, reason, sent_at}'
 ```
 
-リファレンス: [`POST /v1/sessions/{id}/push-requests`](/reference/http-api/push-requests/createPushRequest)
+リファレンス: [`GET /v1/sessions/{id}/pushes`](/reference/http-api/pushes-and-pull-requests/listSessionPushes)
 
-応答は `201` です。一覧は `GET /v1/sessions/{id}/push-requests`、単体取得は `GET /v1/sessions/{id}/push-requests/{push_request_id}` で読みます。
+ブランチかタグ 1 つが 1 行で、新しいものから並びます。サーバーは GitHub へ送る前にこの行を書きます。その前の検査で拒否された push はここにはなく、レシートにだけ残ります。
 
-| エラー応答 | 意味 |
+| `state` | 意味 |
 | --- | --- |
-| `403 FORBIDDEN` | エージェントの push ポリシーが不許可（`details.refusal`: `repository_not_allowed`） |
-| `409 PUSH_SOURCE_MISSING` | セッションにリポジトリまたは checkpoint がまだない |
-| `409 PUSH_REQUEST_OPEN` | 同じリポジトリ・対象ブランチに未完了リクエストがある |
+| `sent` | GitHub へ送った。結果はまだ分からないか、確認できていない |
+| `pushed` | GitHub が受け付けた |
+| `refused` | GitHub が受け付けなかった。理由は `reason` にある |
+
+- `commit` が `null` ならブランチかタグの削除で、`previous_commit` が `null` なら新規作成です。
+- セッションの PR の一覧は `GET /v1/sessions/{id}/pull-requests` で読みます。
+- どちらの一覧も、そのセッションを見られる人と key だけが読めます。
 
 ## 2. レシート（receipt）で結果を追跡する [#receipts]
 
-メッセージ、セッション制御（`interrupt`・`pause`・`resume`・`close`・`terminate`・復旧判断）、push リクエストと判定、アカウント・キー管理などのコマンドはすべてレシート（`receipt`）を残します。レシートには実行者（`actor`）、操作（`operation`・`target_ref`）、結果（`status`・`result`・`error`）が入り、`sessions:read` スコープで参照します。
+メッセージ、セッション制御（`interrupt`・`pause`・`resume`・`close`・`terminate`・復旧判断）、push と PR、アカウント・キー管理などのコマンドはすべてレシート（`receipt`）を残します。レシートには実行者（`actor`）、操作（`operation`・`target_ref`）、結果（`status`・`result`・`error`）が入り、`sessions:read` スコープで参照します。
 
 | `status` | 意味 |
 | --- | --- |
@@ -51,15 +41,9 @@ PUSH_ID=$(echo "$push" | jq -r .id)
 | `failed` | 拒否または失敗（理由は `error`・`result.refusal`） |
 | `unknown` | 結果が不明 |
 
-メッセージ（`create_session`・`append_message`）のレシートはターンが人の応答待ちで止まっても `succeeded` になるため、作業完了はターン状態で確認します。ポリシー承認された push は `resolve_push` レシート（`actor: null`）を残し、拒否されたリクエストもエラー本文の `error.details.receipt_id` で確認できます。レシートにシークレットは入らず、権限範囲外のレシートは `404` になります。
+メッセージ（`create_session`・`append_message`）のレシートはターンが人の応答待ちで止まっても `succeeded` になるため、作業完了はターン状態で確認します。拒否されたリクエストもエラー本文の `error.details.receipt_id` で確認できます。レシートにシークレットは入らず、権限範囲外のレシートは `404` になります。
 
 ```bash
-pr=$(curl -sS "$API/v1/sessions/$SID/push-requests/$PUSH_ID" -H "Authorization: Bearer $KEY")
-for id in $(echo "$pr" | jq -r '.request_receipt_id, .resolution_receipt_id // empty'); do
-  curl -sS "$API/v1/receipts/$id" -H "Authorization: Bearer $KEY" \
-    | jq -c '{operation, status, actor: .actor.principal.kind, action: .result.action}'
-done
-
 # Poll an asynchronous control receipt ($RID) until settled:
 until curl -sS "$API/v1/receipts/$RID" -H "Authorization: Bearer $KEY" \
   | jq -e '.status | IN("succeeded", "failed", "unknown")' >/dev/null; do

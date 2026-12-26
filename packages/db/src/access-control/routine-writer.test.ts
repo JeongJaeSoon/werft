@@ -167,10 +167,17 @@ const saved = (
   principal: Principal,
   instructions = "list last week's pull requests",
 ) =>
-  store.saveInstructionsAudited(world.workspaceId, routineId, instructions, {
-    principal,
-    receiptId: randomUUID(),
-  });
+  store.saveAudited(
+    world.workspaceId,
+    routineId,
+    { instructions },
+    {
+      principal,
+      receiptId: randomUUID(),
+      operation: "save_routine_instructions",
+      teamChangedAt: null,
+    },
+  );
 
 /** A routine from before who wrote it was kept. */
 const older = async (createdByUserId: string | null) => {
@@ -234,8 +241,9 @@ describe("what a routine keeps of who wrote its instructions", () => {
     await saved(id, by(SAVER), "something else");
     expect(await kept(id)).toEqual({ by: SAVER, kind: "guest" });
     expect(await store.holdOf(id)).toBe("guest_instructions");
-    const again = await saved(id, by(MAKER), "something else");
-    expect(again?.routine.instructions).toBe("something else");
+    expect(await saved(id, by(MAKER), "something else")).toMatchObject({
+      routine: { instructions: "something else" },
+    });
     expect(await kept(id)).toEqual({ by: MAKER, kind: "member" });
     expect(await store.holdOf(id)).toBeNull();
     const receipts = await db
@@ -245,6 +253,23 @@ describe("what a routine keeps of who wrote its instructions", () => {
     expect(
       receipts.map((r) => (r.result as { changed: boolean }).changed).sort(),
     ).toEqual([false, true]);
+  });
+
+  test("where a search found what they were written from goes once a person changes them, not when saved as they were", async () => {
+    const foundBySearch = {
+      history: [],
+      search: [{ id: "C0PRODUCT", name: "product" }],
+      found_at: "2026-12-03T04:12:00.000Z",
+    };
+    const { id, instructions } = await store.create(
+      routineInput(world, { foundBySearch }),
+    );
+    expect(await saved(id, by(SAVER), instructions)).toMatchObject({
+      routine: { foundBySearch },
+    });
+    expect(await saved(id, by(SAVER), "something else")).toMatchObject({
+      routine: { foundBySearch: null },
+    });
   });
 
   test("with a key that names no one: a person's own key says nothing of them", async () => {
@@ -280,13 +305,36 @@ describe("what a routine keeps of who wrote its instructions", () => {
   test("another workspace's routine is not saved, nor one deleted", async () => {
     const id = await made(by(MAKER));
     expect(
-      await store.saveInstructionsAudited(randomUUID(), id, "x", {
-        principal: by(SAVER),
-        receiptId: randomUUID(),
-      }),
+      await store.saveAudited(
+        randomUUID(),
+        id,
+        { instructions: "x" },
+        {
+          principal: by(SAVER),
+          receiptId: randomUUID(),
+          operation: "save_routine_instructions",
+          teamChangedAt: null,
+        },
+      ),
     ).toBeNull();
     await store.remove(id);
     expect(await saved(id, by(SAVER))).toBeNull();
+  });
+
+  test("an edit keeps its writer too", async () => {
+    const id = await made(by(MAKER, "member"));
+    await store.saveAudited(
+      world.workspaceId,
+      id,
+      { instructions: "list last week's pull requests", name: "renamed" },
+      {
+        principal: by(SAVER, "guest"),
+        receiptId: randomUUID(),
+        operation: "edit_routine",
+        teamChangedAt: null,
+      },
+    );
+    expect(await kept(id)).toEqual({ by: SAVER, kind: "guest" });
   });
 });
 

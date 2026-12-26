@@ -8,6 +8,7 @@ import {
   type IngestAttributes,
   type IngestSpan,
   isContentAttribute,
+  SPAN_ATTRIBUTES,
 } from "@werft-ai/observability";
 import type { SpanIdentity, ValueMasker } from "./ports.ts";
 
@@ -23,6 +24,7 @@ const OWNED_KEYS: ReadonlySet<string> = new Set([
   "werft.conversation_turn.lease_expired",
   "werft.fenced",
   "werft.content_dropped",
+  SPAN_ATTRIBUTES.exchangeId,
   "session.id",
   "gen_ai.conversation.id",
 ]);

@@ -113,7 +113,8 @@ export class WakeupNotices {
    * time, and no pending wakeup holds it on. A wakeup would go with the
    * engine, so it holds until its time, and one poll past it for the engine
    * to begin the answer. A person waiting for the slot does not wait for it
-   * (`stop_background`), nor does a run of woken answers that keep coming
+   * (`stop_background`), nor does a worker told to go without what it cannot
+   * save (`leave_unsaved`), nor does a run of woken answers that keep coming
    * back the same: that ends as idle, not refused. A wait of the session's
    * holds it too, until `hold_until` and no longer than idle background work
    * would, whatever date the gateway sends.
@@ -122,9 +123,14 @@ export class WakeupNotices {
     run: AgentRun,
     idleFor: number,
     timeouts: Pick<WorkerTimeouts, "idleTimeoutMs" | "nextInputWaitMs">,
-    next: Pick<NextInputResponse, "stop_background" | "hold_until"> = {},
+    next: Pick<
+      NextInputResponse,
+      "hold_until" | "leave_unsaved" | "stop_background"
+    > = {},
   ): boolean {
-    if (next.stop_background === true) return true;
+    if (next.stop_background === true || next.leave_unsaved === true) {
+      return true;
+    }
     if (idleFor < timeouts.idleTimeoutMs) return false;
     if (this.repeating()) return true;
     const now = this.clock().getTime();

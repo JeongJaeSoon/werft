@@ -39,9 +39,9 @@ import {
   withTestPeople,
 } from "../apps/control-host/src/api/test-support/bearer.ts";
 import {
+  agentIn,
   allowingPolicy,
   allowRepositories,
-  releaseIn,
   sessionReleases,
   startingInWorkspace,
 } from "../apps/control-host/src/testing/releases.ts";
@@ -61,7 +61,7 @@ export interface FlowHarness {
   readonly db: NodePgDatabase<typeof schema>;
   readonly gateway: WorkerGateway;
   readonly owner: string;
-  readonly releaseId: string;
+  readonly agentId: string;
   base(): string;
   call(path: string, init?: RequestInit): Promise<Response>;
   post(path: string, body: unknown): Promise<Response>;
@@ -81,13 +81,13 @@ export function flowHarness(options: FlowHarnessOptions): FlowHarness {
   let gateway: WorkerGateway;
   let server: ReturnType<typeof Bun.serve>;
   const owner = crypto.randomUUID();
-  let releaseId = "";
+  let agentId = "";
 
   beforeAll(async () => {
     database = await createTempDatabase({ prefix: options.prefix });
     pool = new Pool({ connectionString: database.url, max: 16 });
     db = drizzle(pool, { schema });
-    releaseId = await releaseIn(db, owner);
+    agentId = await agentIn(db, owner);
     // The person `asPerson` signs in as: an admin of the owner's workspace.
     await db.insert(schema.users).values({
       id: owner,
@@ -216,10 +216,10 @@ export function flowHarness(options: FlowHarnessOptions): FlowHarness {
     return call(path, {
       method: "POST",
       headers: { "Idempotency-Key": crypto.randomUUID() },
-      // A session runs a release of the owner's workspace.
+      // A session runs an agent of the owner's workspace.
       body: JSON.stringify(
         path === "/v1/sessions"
-          ? { agent_release_id: releaseId, ...(body as object) }
+          ? { agent_id: agentId, ...(body as object) }
           : body,
       ),
     });
@@ -233,8 +233,8 @@ export function flowHarness(options: FlowHarnessOptions): FlowHarness {
       return gateway;
     },
     owner,
-    get releaseId() {
-      return releaseId;
+    get agentId() {
+      return agentId;
     },
     base,
     call,

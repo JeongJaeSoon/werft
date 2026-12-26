@@ -18,8 +18,11 @@ export function inProcessPushScanner(
     scanned?: string[];
   } = {},
 ): PushScanner {
-  const found = async ({ from }: PushScanFile, at: number) => {
-    const text = await readFile(from, "utf8");
+  const found = async (file: PushScanFile, at: number) => {
+    const text =
+      "from" in file
+        ? await readFile(file.from, "utf8")
+        : Buffer.from(file.bytes).toString("utf8");
     return (state.secrets ?? []).flatMap((secret) =>
       text
         .split(secret)

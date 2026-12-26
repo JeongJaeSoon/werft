@@ -75,6 +75,18 @@ export function localDateTimeAt(timeZone: string, ms: number): LocalDateTime {
   };
 }
 
+const twoDigits = (value: number) => String(value).padStart(2, "0");
+
+/** `at` in the zone, `2027-01-02 08:00 (Asia/Seoul)`; in UTC without one. */
+export function zonedTimeText(at: Date, timeZone: string | null): string {
+  const zone = resolvedTimeZone(timeZone ?? "") ?? "UTC";
+  const { year, month, day, hour, minute } = localDateTimeAt(
+    zone,
+    at.getTime(),
+  );
+  return `${year}-${twoDigits(month)}-${twoDigits(day)} ${twoDigits(hour)}:${twoDigits(minute)} (${zone})`;
+}
+
 /**
  * The instant the zone's clock reads `local`. A wall time the zone skipped
  * (a spring-forward gap) lands as far past it as the gap is long; one it read

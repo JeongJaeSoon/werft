@@ -162,6 +162,7 @@ export interface ModelCallsMessages {
   readonly cacheUse: string;
   readonly usualNote: (count: string) => string;
   readonly noUsual: string;
+  readonly tools: string;
   readonly nearInSession: string;
   readonly nearInConversation: string;
   readonly nth: (all: string, nth: string) => string;
@@ -395,6 +396,7 @@ export const MODEL_CALLS_MESSAGES: Readonly<
       `평소는 같은 연결과 모델이 지난 7일 동안 성공한 호출 ${count}개의 중앙값입니다.`,
     noUsual:
       "지난 7일 동안 같은 연결과 모델이 성공한 호출이 없어 비교하지 않습니다.",
+    tools: "이 호출이 부른 도구",
     nearInSession: "같은 세션의 앞뒤 호출",
     nearInConversation: "같은 대화의 앞뒤 호출",
     nth: (all, nth) => `${all}개 가운데 ${nth}번째`,
@@ -630,6 +632,7 @@ export const MODEL_CALLS_MESSAGES: Readonly<
       `The usual is the median of the ${plural(count, "call", "calls")} that succeeded on this connection and model in the last 7 days.`,
     noUsual:
       "No call succeeded on this connection and model in the last 7 days, so there is nothing to compare with.",
+    tools: "Tools this call used",
     nearInSession: "Calls before and after in this session",
     nearInConversation: "Calls before and after in this conversation",
     nth: (all, nth) => `${nth} of ${all}`,
@@ -866,6 +869,7 @@ export const MODEL_CALLS_MESSAGES: Readonly<
       `普段の値は、同じ接続とモデルで過去7日間に成功した${count}件の中央値です。`,
     noUsual:
       "過去7日間に同じ接続とモデルで成功した呼び出しがないため、比較しません。",
+    tools: "この呼び出しが使ったツール",
     nearInSession: "同じセッションの前後の呼び出し",
     nearInConversation: "同じ会話の前後の呼び出し",
     nth: (all, nth) => `${all}件中${nth}番目`,

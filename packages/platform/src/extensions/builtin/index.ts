@@ -12,7 +12,12 @@ export type {
   WerftMcpTool,
   WerftMcpToolResult,
 } from "./part.ts";
-export { werftTool } from "./part.ts";
+export { toolInputSchema, werftTool } from "./part.ts";
+export {
+  type CodeChannelAsker,
+  codeChannelPart,
+  WERFT_CODE_CHANNEL_TOOL,
+} from "./parts/code-channel.ts";
 export { docsPart } from "./parts/docs.ts";
 export { guidePart } from "./parts/guide.ts";
 export {
@@ -46,6 +51,7 @@ export {
 export { WERFT_WAIT_TOOL, waitPart } from "./parts/wait.ts";
 export {
   createWerftMcpServer,
+  USER_INTERACTION_MARK,
   WERFT_MCP_METHODS,
   type WerftMcpResponse,
   werftMcpToolNames,

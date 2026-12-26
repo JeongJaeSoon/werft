@@ -244,6 +244,8 @@ export const unreadableReleaseSchema = z
 
 export type EffectiveTools = z.infer<typeof effectiveToolsSchema>;
 export type AgentRelease = z.infer<typeof agentReleaseSchema>;
+/** What the API and the console call a release row. */
+export type SavedSettings = AgentRelease;
 export type PolicyPins = z.infer<typeof policyPinsSchema>;
 export type UnreadableRelease = z.infer<typeof unreadableReleaseSchema>;
 export type UnreadableReleaseReason = z.infer<

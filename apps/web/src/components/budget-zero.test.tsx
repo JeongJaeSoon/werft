@@ -37,9 +37,9 @@ const session = (over: Partial<SessionDetail> = {}) =>
     agent: {
       id: AGENT_ID,
       name: "결제 담당",
-      release_version_no: 1,
-      release_label: null,
-      release_is_active: true,
+      settings_version_no: 1,
+      settings_label: null,
+      settings_is_active: true,
     },
     durability: {
       last_transcript_persisted_at: AT,

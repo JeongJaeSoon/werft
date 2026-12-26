@@ -34,6 +34,8 @@ export const SLACK_INTERACTION_ACTIONS = {
   turnStartFresh: "turn.start_fresh",
   /** Stops the work of a progress message; `r` is its session link. */
   workStop: "work.stop",
+  /** Moves the work of a progress message to a code channel; `r` as above. */
+  codeChannelOpen: "code_channel.open",
   /**
    * Retired: closed the task of a progress message. A press on one posted
    * before still does; `r` is its session link.
@@ -61,6 +63,11 @@ export const SLACK_INTERACTION_ACTIONS = {
    * asks to resume it. Its value is a {@link slackRoutineValueSchema}.
    */
   routineResume: "routine.resume",
+  /**
+   * [Stop] on the line of a look back someone else asked for: the presser asks
+   * to cancel it. Its value is a {@link slackRoutineValueSchema} naming it.
+   */
+  followUpStop: "follow_up.stop",
   /**
    * [Turn off] on the line telling a thread what its agent waits for. Its
    * value is a {@link slackWaitValueSchema}.
@@ -101,6 +108,12 @@ export const SLACK_INTERACTION_ACTIONS = {
    */
   routineProposalStart: "routine_proposal.start",
   /**
+   * [View the exchange] on the line of work handed to other agents: opens
+   * what was said for the presser alone, if they may read it. Its value is a
+   * {@link slackHandoffValueSchema}.
+   */
+  handoffView: "handoff.view",
+  /**
    * [Ask to hide] on the card its asker alone sees. Its value is a
    * {@link slackHideRequestValueSchema}; the reason is read off its press,
    * the select's own presses are ignored.
@@ -108,10 +121,29 @@ export const SLACK_INTERACTION_ACTIONS = {
   hideRequest: "hide.request",
   hideReason: "hide.reason",
   /**
+   * [Cancel request] under the answer that a request to hide waits. Its value
+   * is a {@link slackHideRequestValueSchema}.
+   */
+  hideWithdraw: "hide.withdraw",
+  /**
    * An agent's name on the question whoever put an emoji on a message alone
    * sees, one button each. Its value is a `slackEmojiPickValueSchema`.
    */
   emojiPick: "emoji.pick",
+  /**
+   * The buttons of the Home tab and the windows it opens. A press there
+   * carries no channel and no message, so none of these is a card's; each is
+   * judged for the presser when it is pressed.
+   */
+  homeLink: "home.link",
+  homeShowAll: "home.show_all",
+  homeAnswer: "home.answer",
+  homeStopWork: "home.stop_work",
+  homeRoutinePause: "home.routine_pause",
+  homeRoutineResume: "home.routine_resume",
+  homeFollowUpStop: "home.follow_up_stop",
+  homeAccounts: "home.accounts",
+  homeUnlink: "home.unlink",
 } as const;
 export const SLACK_QUESTION_VIEW_CALLBACK = "question.answer";
 /** Retired with its button: a modal still open submits nothing. */
@@ -143,6 +175,9 @@ export const slackProposalValueSchema = z.object({ p: z.uuid() }).strict();
 /** A routine's [Pause] value: the routine, whose runs share no one session. */
 export const slackRoutineValueSchema = z.object({ t: z.uuid() }).strict();
 
+/** [View the exchange]'s value: the line it stands on. */
+export const slackHandoffValueSchema = z.object({ h: z.uuid() }).strict();
+
 /** A wait's [Turn off] value. */
 export const slackWaitValueSchema = z.object({ w: z.uuid() }).strict();
 
@@ -164,7 +199,7 @@ export const slackDockerValueSchema = z.object({ a: z.uuid() }).strict();
 /** [Undo]'s value: the binding it changes back, the line's own row says more. */
 export const slackListenUndoValueSchema = z.object({ b: z.uuid() }).strict();
 
-/** [Ask to hide]'s value: the thread, in the channel it was pressed in. */
+/** [Ask to hide]'s value, and [Cancel request]'s: the thread, in the channel it was pressed in. */
 export const slackHideRequestValueSchema = z.object({ t: slackTs }).strict();
 
 /**
@@ -196,6 +231,8 @@ export const slackQuestionViewMetadataSchema = z
     c: slackId,
     m: slackTs,
     t: slackTs,
+    /** Opened from the Home tab, which is drawn again once it is answered. */
+    h: z.literal(true).optional(),
   })
   .strict();
 
@@ -244,11 +281,29 @@ export const slackEphemeralBlockActionsPayloadSchema = z.looseObject({
     .optional(),
 });
 
+/** A press on the Home tab, or in a window opened from it. */
+export const slackHomeActionsPayloadSchema = z.looseObject({
+  type: z.literal("block_actions"),
+  api_app_id: slackId,
+  team: z.looseObject({ id: slackId }),
+  user: z.looseObject({ id: slackId }),
+  container: z.looseObject({ type: z.literal("view") }),
+  view: z.looseObject({
+    id: z.string().min(1).max(64),
+    type: z.enum(["home", "modal"]),
+    callback_id: z.string().max(255).default(""),
+    private_metadata: z.string().max(3000).default(""),
+  }),
+  trigger_id: z.string().min(1).max(256),
+  actions: slackBlockActionsPayloadSchema.shape.actions,
+});
+
 export const slackViewSubmissionPayloadSchema = z.looseObject({
   type: z.literal("view_submission"),
   api_app_id: slackId,
   team: z.looseObject({ id: slackId }),
   user: z.looseObject({ id: slackId }),
+  trigger_id: z.string().max(256).default(""),
   view: z.looseObject({
     callback_id: z.string().max(255),
     private_metadata: z.string().max(3000),
@@ -293,6 +348,7 @@ export const slackInteractionResponseSchema = z.union([
 export type SlackInteractionValue = z.infer<typeof slackInteractionValueSchema>;
 export type SlackProposalValue = z.infer<typeof slackProposalValueSchema>;
 export type SlackRoutineValue = z.infer<typeof slackRoutineValueSchema>;
+export type SlackHandoffValue = z.infer<typeof slackHandoffValueSchema>;
 export type SlackWaitValue = z.infer<typeof slackWaitValueSchema>;
 export type SlackRearmValue = z.infer<typeof slackRearmValueSchema>;
 export type SlackDockerValue = z.infer<typeof slackDockerValueSchema>;
@@ -306,6 +362,9 @@ export type SlackQuestionViewMetadata = z.infer<
 >;
 export type SlackBlockActionsPayload = z.infer<
   typeof slackBlockActionsPayloadSchema
+>;
+export type SlackHomeActionsPayload = z.infer<
+  typeof slackHomeActionsPayloadSchema
 >;
 export type SlackViewSubmissionPayload = z.infer<
   typeof slackViewSubmissionPayloadSchema

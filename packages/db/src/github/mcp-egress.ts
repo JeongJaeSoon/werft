@@ -13,6 +13,8 @@ import {
 } from "@werft-ai/contracts";
 import {
   attemptRequesterRefusal,
+  distinctToolLists,
+  earlierGitHubTools,
   type GitHubMcpStore,
   type GitHubToolCallOutcome,
   type SessionGitHubMcp,
@@ -27,7 +29,6 @@ import {
   routineRuns,
   routines,
   sessions,
-  turns,
 } from "../schema.ts";
 import {
   attemptRequestersOf,
@@ -64,6 +65,7 @@ export async function sessionGitHubMcpOf(
     return {
       releaseId: session.agentReleaseId,
       tools: githubMcpToolNames(GITHUB_MCP_FIXED_TOOLS),
+      earlierTools: earlierGitHubTools(null),
     };
   }
   const [release] = await executor
@@ -79,15 +81,16 @@ export async function sessionGitHubMcpOf(
   });
   // A pin this image cannot read exposes nothing rather than guessing.
   if (settings === null || settings === "invalid") return null;
-  const tools = githubMcpToolNames(githubMcpTools(settings));
+  // A pin's own `actions` ran workflows once, which `settings` no longer
+  // says: checkpoints made then name the tools the pin exposed.
   const pinned = storedAgentGitHubSchema.safeParse(release.pin);
-  const pinTools = pinned.success
-    ? githubMcpToolNames(githubMcpTools(pinned.data))
-    : tools;
   return {
     releaseId: session.agentReleaseId,
-    tools,
-    ...(pinTools.join() === tools.join() ? {} : { pinTools }),
+    tools: githubMcpToolNames(githubMcpTools(settings)),
+    earlierTools: distinctToolLists([
+      ...earlierGitHubTools(settings.features),
+      ...(pinned.success ? earlierGitHubTools(pinned.data.features) : []),
+    ]),
   };
 }
 
@@ -269,21 +272,6 @@ export function createPostgresGitHubMcpStore(db: Database): GitHubMcpStore {
 
     spendApproval(input) {
       return spendCallApproval(db, input);
-    },
-
-    async runningTurn(input) {
-      const [turn] = await db
-        .select({ id: turns.id })
-        .from(turns)
-        .where(
-          and(
-            eq(turns.sessionId, input.sessionId),
-            eq(turns.attemptId, input.attemptId),
-            eq(turns.status, "running"),
-          ),
-        )
-        .limit(1);
-      return turn?.id ?? null;
     },
 
     recordToolCall(input): Promise<GitHubToolCallOutcome> {

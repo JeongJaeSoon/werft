@@ -115,6 +115,29 @@
     ],
     "text": "*push 승인됨* · <@U0DECIDER>\nacme/web ← abcdef1 · agent/fix-login\n<https://console.example/sessions/019a0000|웹에서 열기>"
   },
+  "push-ended-by-update": {
+    "blocks": [
+      {
+        "elements": [
+          {
+            "text": ":white_circle: *업데이트하면서 이 요청은 올라가지 않았어요. 이어서 말하면 다시 올려요*",
+            "type": "mrkdwn"
+          },
+          {
+            "emoji": false,
+            "text": "acme/web ← abcdef1 · agent/fix-login",
+            "type": "plain_text"
+          },
+          {
+            "text": "<https://console.example/sessions/019a0000|웹에서 열기>",
+            "type": "mrkdwn"
+          }
+        ],
+        "type": "context"
+      }
+    ],
+    "text": "*업데이트하면서 이 요청은 올라가지 않았어요. 이어서 말하면 다시 올려요*\nacme/web ← abcdef1 · agent/fix-login\n<https://console.example/sessions/019a0000|웹에서 열기>"
+  },
   "push-rejected": {
     "blocks": [
       {

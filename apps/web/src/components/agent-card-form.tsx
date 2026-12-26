@@ -152,7 +152,7 @@ export function AgentCardFields({
 }: {
   readonly draft: CardDraft;
   readonly catalog: UseQueryResult<ListConnectionOptionsResponse>;
-  /** The connection the release runs on: the model list is its. */
+  /** The connection the settings run on: the model list is its. */
   readonly connectionId: string;
   readonly onConnectionChange: (connectionId: string) => void;
   readonly onChange: (draft: CardDraft) => void;

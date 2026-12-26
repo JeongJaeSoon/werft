@@ -14,7 +14,7 @@ import { listenerProblem } from "../listener-problem.ts";
 
 /**
  * Where the egress proxy reports a destination its forward port refused,
- * with the `egress_report` token it read off the refused request. On the
+ * with the egress trace ID it read off the refused request. On the
  * authorizer's listener, behind the same bearer: only the proxy says what it
  * refused, and nobody's API key reaches this port.
  */
@@ -39,9 +39,15 @@ const reportSchema = z
     // read and refused all the same; left out, the destination is off the
     // lists. Its path is never sent: `hint` is all that is said of it.
     // A connection's reasons are kept where its request is judged, never
-    // taken from a report.
+    // taken from a report, but for the one the proxy judges itself: a
+    // look-around run's request that writes.
     reason: egressDenialReasonSchema
-      .exclude(["not_listed", ...EGRESS_CONNECTION_DENIAL_REASONS])
+      .exclude([
+        "not_listed",
+        ...EGRESS_CONNECTION_DENIAL_REASONS.filter(
+          (reason) => reason !== "look_around",
+        ),
+      ])
       .optional(),
     method: egressDenialMethodSchema.optional(),
     hint: egressDenialHintSchema.optional(),

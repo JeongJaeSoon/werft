@@ -6,6 +6,7 @@ import {
   type AgentCharacterKind,
 } from "@werft-ai/contracts";
 import { and, eq } from "drizzle-orm";
+import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { agents } from "../schema.ts";
 import { notDeleted } from "../soft-delete.ts";
@@ -82,19 +83,49 @@ export function characterOf(row: {
       };
 }
 
-/** The character of a new agent, beside the ones the workspace has in use. */
-export async function givenCharacter(
+/** The columns of a new agent: the one asked for, or one given beside the workspace's. */
+export async function newCharacter(
   tx: Database,
-  workspaceId: string,
+  input: { workspaceId: string; character?: AgentCharacter | undefined },
   agentId: string,
-): Promise<AgentCharacter> {
-  const others = await tx
-    .select({
-      id: agents.id,
-      characterKind: agents.characterKind,
-      characterColor: agents.characterColor,
+) {
+  const others = input.character
+    ? []
+    : await tx
+        .select({
+          id: agents.id,
+          characterKind: agents.characterKind,
+          characterColor: agents.characterColor,
+        })
+        .from(agents)
+        .where(
+          and(eq(agents.workspaceId, input.workspaceId), notDeleted(agents)),
+        );
+  const { kind, color } =
+    input.character ?? characterFor(agentId, others.map(characterOf));
+  return { characterKind: kind, characterColor: color };
+}
+
+/** Stores another character of one agent; null when it is the one it has. */
+export async function redrawCharacter(
+  tx: Database,
+  agent: Parameters<typeof characterOf>[0],
+  character: AgentCharacter | undefined,
+) {
+  const before = characterOf(agent);
+  if (
+    !character ||
+    (character.kind === before.kind && character.color === before.color)
+  ) {
+    return null;
+  }
+  await tx
+    .update(agents)
+    .set({
+      characterKind: character.kind,
+      characterColor: character.color,
+      updatedAt: DB_NOW,
     })
-    .from(agents)
-    .where(and(eq(agents.workspaceId, workspaceId), notDeleted(agents)));
-  return characterFor(agentId, others.map(characterOf));
+    .where(eq(agents.id, agent.id));
+  return { character, character_before: before };
 }

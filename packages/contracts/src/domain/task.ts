@@ -21,6 +21,24 @@ export type TaskClosedReason = z.infer<typeof taskClosedReasonSchema>;
 const REQUEST_TEXT_MAX = 40_000;
 /** The longest goal or end the agent writes for a task. */
 export const TASK_INTERPRETATION_TEXT_MAX = 4_000;
+/** The most a proposal's card says: what is suggested and why. */
+export const PROPOSAL_BODY_MAX = 300;
+
+const PROPOSAL_SENTENCES_MAX = 2;
+// Where a sentence ends: never the dot inside a name or a number or after a
+// short form, nor an ellipsis, nor the end of words quoted within a sentence.
+const SENTENCE_END =
+  /(?:(?<!\.|\b(?:e\.g|i\.e|vs|cf|No|Inc|Ltd|Corp|Co|Mr|Ms|Dr))\.(?!\.)|[!?])["'”’)\]]*(?=\s|$)|[。！？]+(?![」』])/g;
+
+/**
+ * Whether a card's words, trimmed, go past what it may say, by length or by
+ * shape. A conversation's proposal and a look-around's are held to it alike:
+ * refused and not cut, so the model says it shorter.
+ */
+export const proposalSaysTooMuch = (body: string): boolean =>
+  body.length > PROPOSAL_BODY_MAX ||
+  body.includes("\n") ||
+  (body.match(SENTENCE_END)?.length ?? 0) > PROPOSAL_SENTENCES_MAX;
 
 /**
  * The requester's message the task was opened from, as they wrote it, and the

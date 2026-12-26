@@ -1,6 +1,7 @@
 import {
   createPostgresChannelMemberStore,
   createPostgresChannelReadStore,
+  createPostgresCodeChannelStore,
   createPostgresConversationReadToolStore,
   createPostgresSurfaceBindingStore,
   readByMembersOnly,
@@ -17,6 +18,7 @@ import { wireAuthorization } from "./authorization.ts";
 import {
   agentSlackBotToken,
   createChannelReadAudience,
+  createCodeChannelGate,
   createSlackAudience,
   createSlackAudienceCache,
   createSlackBotApi,
@@ -130,9 +132,23 @@ export function wireOutboxReadChecks(
     }),
     channelReads: wireChannelReadGate(wired),
     outsidersIn: wireOutboxOutsiders(wired),
+    codeChannels: wireCodeChannelGate(wired),
     readByMembersOnly: (row: Parameters<typeof readByMembersOnly>[1]) =>
       readByMembersOnly(deps.db, row),
   };
+}
+
+/** Whether words may pass between a code channel and where its work came from. */
+export function wireCodeChannelGate(
+  deps: Parameters<typeof wireChannelReadAudience>[0],
+) {
+  return createCodeChannelGate({
+    store: createPostgresCodeChannelStore(deps.db),
+    lists: createPostgresChannelMemberStore(deps.db),
+    fill: (ref) => deps.access.channelMembers.fill(ref),
+    readKinds: wireOutboxOutsiders(deps),
+    logger: deps.logger,
+  });
 }
 
 /** The same of an outbox row's channel, in its install's own team. */

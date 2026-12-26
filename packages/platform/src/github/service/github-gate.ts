@@ -18,6 +18,8 @@ import {
   repoRefOf,
 } from "../../action/ports/forge.ts";
 import {
+  GITHUB_API_BASE,
+  githubApiAddress,
   repositoryInCeiling,
   type SessionCatalog,
   usableRepositories,
@@ -44,6 +46,7 @@ import {
   type GitHubGateStore,
   type GitHubGrant,
   GitHubPermissionError,
+  type GitHubPermissions,
   type GitHubReleaseRead,
   type GitHubReleaseReadGate,
   type GitHubSessionContext,
@@ -63,6 +66,11 @@ import {
  * the request itself may take 15 seconds of that.
  */
 const RUN_SENT_WITHIN_MS = 30_000;
+
+const GITHUB_COM_API = { host: new URL(GITHUB_API_BASE).host, port: 443 };
+
+/** How soon an App given the issues permission meanwhile is noticed. */
+const ISSUES_ASKED_AGAIN_MS = 10 * 60_000;
 
 const ANOTHER_REPOSITORY_PURPOSES: ReadonlySet<GitHubPurpose> = new Set([
   "clone",
@@ -108,6 +116,8 @@ export function createGitHubGate(deps: {
   const resolver =
     deps.resolver ??
     createGitHubConnectionResolver({ connections, pins: null });
+  /** Installations that may not read issues, each until it is asked again. */
+  const withoutIssues = new Map<string, number>();
 
   const refuse = (reason: GitHubRefusal): never => {
     throw new GitHubGateError(reason, null);
@@ -249,9 +259,9 @@ export function createGitHubGate(deps: {
           ? {}
           : { workflow: work.workflow.file, ref: work.workflow.ref }),
         ...(work.runId === undefined ? {} : { run_id: work.runId }),
-        ...(work.pushRequestId === undefined
+        ...(work.pullRequestUrl === undefined
           ? {}
-          : { push_request_id: work.pushRequestId }),
+          : { pull_request_url: work.pullRequestUrl }),
         ...(work.repositoryName === undefined
           ? {}
           : { repository: work.repositoryName }),
@@ -340,9 +350,8 @@ export function createGitHubGate(deps: {
         : undefined;
       // Another repository is fetched, pushed to, given pull requests and has
       // its CI read; running its workflows and reviews stay with the
-      // session's own. A pull request the session opened there is merged with
-      // both switches on, judged switches first, then the repository lists,
-      // then the record of who opened it.
+      // session's own. A merge there needs both switches on, judged switches
+      // first, then the repository lists, then the record of who opened it.
       const attachedMerge = !own && work.purpose === "merge";
       if (attachedMerge) {
         // Before the switches, as for the session's own repository and the
@@ -470,17 +479,22 @@ export function createGitHubGate(deps: {
         if (!features[needs.feature]) {
           return await refuse("over_workspace_ceiling");
         }
-        if (author !== null && !author.githubCom) {
+        // Reading CI is the same on an Enterprise Server.
+        if (
+          author !== null &&
+          !author.githubCom &&
+          needs.feature !== "workflows"
+        ) {
           return await refuse("github_host_unsupported");
         }
       }
-      if (attachedMerge) {
+      // A merge or a close, in whichever repository.
+      if (work.purpose === "merge" || work.pullRequestUrl !== undefined) {
         const recorded =
-          work.pushRequestId === undefined || work.pullRequestUrl === undefined
+          work.pullRequestUrl === undefined
             ? null
             : await store.ownPullRequest(
                 context.sessionId,
-                work.pushRequestId,
                 work.pullRequestUrl,
               );
         if (
@@ -668,7 +682,9 @@ export function createGitHubGate(deps: {
       // Last, with nothing but the request that starts the run after it: a
       // push after an approval, and one side by side with this, count too.
       if (branchToRun !== null) {
-        const { id } = await api.getRepository().catch(async (error) => {
+        // The default branch as GitHub has it now: it may be run on after an
+        // agent changed it, and a branch that no longer is one may not.
+        const found = await api.getRepository().catch(async (error) => {
           if (!(error instanceof GitHubCallError)) throw error;
           throw new GitHubUnavailableError(
             "GitHub did not say which repository it is",
@@ -682,7 +698,12 @@ export function createGitHubGate(deps: {
         });
         // Counted from before the hold is asked for, so it never outlasts it.
         sendBefore = Date.now() + RUN_SENT_WITHIN_MS;
-        if (!(await store.holdForRun(id, branchToRun))) {
+        const run = {
+          name: branchToRun,
+          kind:
+            branchToRun === found.defaultBranch ? "default_branch" : "branch",
+        } as const;
+        if (!(await store.holdForRun(found.id, run))) {
           return await refuse("pushed_ref_refused");
         }
       }
@@ -832,6 +853,7 @@ export function createGitHubGate(deps: {
     async sessionGrant(
       sessionId: string,
       wanted: RepoRef | null,
+      at: { host: string; port: number } = GITHUB_COM_API,
     ): Promise<GitHubSessionGrant | null> {
       const context = await store.context(sessionId);
       if (context === null) {
@@ -843,7 +865,7 @@ export function createGitHubGate(deps: {
       if (context.policy.settings === "invalid") {
         throw new GitHubGateError("github_settings_unsupported", null);
       }
-      const { permissions } = githubPermissionsFor(
+      const needs = githubPermissionsFor(
         "session",
         githubEffectiveFeatures(
           context.policy.settings?.features ?? GITHUB_FEATURES_NONE,
@@ -895,9 +917,20 @@ export function createGitHubGate(deps: {
       ) {
         ids.unshift(own);
       }
+      const atGitHubCom = at.host === GITHUB_COM_API.host;
+      // One server's token is never for another's API.
+      const answersThere = (id: string) => {
+        const auth = catalog.repositories[id]?.auth;
+        const api = githubApiAddress(
+          auth !== undefined && "api_base" in auth
+            ? auth.api_base
+            : GITHUB_API_BASE,
+        );
+        return api?.host === at.host && api.port === at.port;
+      };
       const chosen = (
         await Promise.all(
-          ids.flatMap((id) => {
+          ids.filter(answersThere).flatMap((id) => {
             const repo = repoRefOf(catalog.repositories[id]?.url ?? "");
             return repo === null
               ? []
@@ -911,8 +944,8 @@ export function createGitHubGate(deps: {
       ).filter(
         ({ choice }) =>
           choice.kind !== "none" &&
-          // An Enterprise Server's token is never for api.github.com.
-          (choice.kind !== "connection" || choice.connection.githubCom),
+          (choice.kind !== "connection" ||
+            choice.connection.githubCom === atGitHubCom),
       );
       const target =
         (wanted === null
@@ -977,18 +1010,37 @@ export function createGitHubGate(deps: {
         connection_id: connectionId,
         app_id: connection.appId,
         repository_ids: covered.map(({ id }) => id),
-        permissions,
       };
-      const issued = await connection
-        .sessionCredential(
-          covered.map(({ repo }) => repo) as [RepoRef, ...RepoRef[]],
-          permissions,
-        )
+      const repos = covered.map(({ repo }) => repo) as [RepoRef, ...RepoRef[]];
+      const issue = connection.sessionCredential.bind(connection);
+      const { issues: _, ...least } = needs.permissions;
+      let permissions: GitHubPermissions =
+        unit !== null && (withoutIssues.get(unit) ?? 0) > Date.now()
+          ? least
+          : needs.permissions;
+      const issued = await issue(repos, permissions)
+        .catch((error: unknown) => {
+          if (
+            !(error instanceof GitHubPermissionError) ||
+            permissions === least
+          ) {
+            throw error;
+          }
+          if (unit !== null) {
+            withoutIssues.set(unit, Date.now() + ISSUES_ASKED_AGAIN_MS);
+          }
+          permissions = least;
+          return issue(repos, least);
+        })
         .catch(async (error: unknown) => {
           if (error instanceof GitHubPermissionError) {
             const receiptId = await record(
               "failed",
-              { ...named, reason_code: "app_permission_missing" },
+              {
+                ...named,
+                permissions,
+                reason_code: "app_permission_missing",
+              },
               "app_permission_missing",
             );
             throw new GitHubGateError("app_permission_missing", receiptId);
@@ -999,6 +1051,7 @@ export function createGitHubGate(deps: {
               "failed",
               {
                 ...named,
+                permissions,
                 ...(connectionId === null
                   ? {}
                   : { pin_state: "pinned_unreachable" }),
@@ -1014,6 +1067,7 @@ export function createGitHubGate(deps: {
           "succeeded",
           {
             ...named,
+            permissions,
             expires_at: issued.credential.expiresAt?.toISOString() ?? null,
           },
           null,

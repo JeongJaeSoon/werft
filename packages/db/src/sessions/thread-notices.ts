@@ -10,9 +10,9 @@ import {
   type WerftConfigFailureReason,
 } from "@werft-ai/contracts";
 import type {
-  ActionNotice,
   CallerLimitDimension,
   CheckpointStateInput,
+  FailingSaves,
 } from "@werft-ai/platform";
 import type { CheckpointSizeRefusal } from "@werft-ai/runtime-core";
 import type { Database } from "../queries.ts";
@@ -43,19 +43,6 @@ export type SessionThreadNotices = {
       reason: WerftConfigFailureReason;
     },
   ): Promise<number>;
-  /**
-   * A push or pull request result; `action:<push request id>:<result>`
-   * makes a repeat a no-op.
-   */
-  enqueueActionNotice(
-    tx: Database,
-    input: { sessionId: string; pushRequestId: string; notice: ActionNotice },
-  ): Promise<"enqueued" | "duplicate" | "no_thread">;
-  /** Each of these push intents that ended (`failed` or `cancelled`), once. */
-  enqueueEndedIntentNotices(
-    tx: Database,
-    intentIds: readonly string[],
-  ): Promise<void>;
   /** A request refused because no one may answer it where it was asked. */
   enqueueNoApproverNotice(
     tx: Database,
@@ -187,7 +174,38 @@ export type SessionThreadNotices = {
   ): Promise<number>;
   enqueueRemoteBaseRefusedNotices(
     tx: Database,
-    input: { sessionId: string; checkpointRevision: number },
+    input: {
+      sessionId: string;
+      checkpointRevision: number;
+      restoreSuccessCount?: number;
+    },
+  ): Promise<number>;
+  /**
+   * Has the thread told, once a stretch, that its work is not being saved and
+   * its worker keeps trying (`tooLarge`: over what a checkpoint holds, which
+   * its own line may have said already).
+   */
+  tellNotSaved(
+    tx: Database,
+    input: FailingSaves & {
+      sessionId: string;
+      tooLarge: boolean;
+      repository: boolean;
+    },
+  ): Promise<void>;
+  /**
+   * Has the thread told, once a stretch, that work which still cannot be
+   * saved is given up. When that went out, or now where no one can be told
+   * there; null while it is still on its way.
+   */
+  tellSavesFailing(
+    tx: Database,
+    input: FailingSaves & { sessionId: string },
+  ): Promise<Date | null>;
+  /** A worker went without what it could not save after that turn. */
+  enqueueUnsavedWorkNotice(
+    tx: Database,
+    input: { sessionId: string; turnSequence: number; savedAt: Date | null },
   ): Promise<number>;
   /** Only a muted thread: the others hear the cut turn's own line. */
   enqueueMutedUnsavedDrainNotice(

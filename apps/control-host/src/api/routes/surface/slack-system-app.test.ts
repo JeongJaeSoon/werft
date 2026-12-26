@@ -963,7 +963,7 @@ describe("the test notice", () => {
     ).toEqual([
       [
         w.admin.slackUserId,
-        expect.objectContaining({ username: "Werft · 한빛랩" }),
+        expect.not.objectContaining({ username: expect.anything() }),
       ],
     ]);
     expect(w.slack.messages[0]?.channelId).not.toBe(other.slackUserId);

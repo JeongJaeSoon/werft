@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import type { SessionId } from "@werft-ai/contracts";
 import {
   createTempDatabase,
   type TempDatabase,
@@ -7,10 +8,9 @@ import {
 import { and, eq, isNotNull, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
-import { createPostgresPushRequests } from "../index.ts";
 import * as schema from "../schema.ts";
-import { attempts, checkpoints, pushRequests, sessions } from "../schema.ts";
-import { testPolicyApproval } from "../testing/push-approval.ts";
+import { attempts, checkpoints, sessions } from "../schema.ts";
+import { requestedPush } from "../testing/waits.ts";
 import { createPostgresCheckpointStore } from "./checkpoint-store.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
@@ -94,100 +94,6 @@ integration("checkpoint collection store on PostgreSQL", () => {
     // A lapsed lease is the reconciler's to judge; until then it may renew.
     expect(fences?.fencedAttemptIds.has(expired)).toBe(false);
     expect(await store.readCollectionFences(crypto.randomUUID())).toBeNull();
-  });
-
-  test("listPinnedCommits names the commits push requests pinned, newest first, rejected ones left out", async () => {
-    const sessionId = await session({
-      checkpointRevision: 2,
-      repositoryId: "sample-app",
-    });
-    const push = createPostgresPushRequests(db);
-    const actor = {
-      principal: { kind: "api_key" as const, id: "key-gc" },
-      actor_user_id: null,
-      agent_id: null,
-    };
-    const pin = (key: string, revision: number, commit: string) =>
-      push.create({
-        ownerId: "owner-gc",
-        sessionId,
-        actor,
-        requestId: null,
-        idempotencyKey: key,
-        payloadHash: "h",
-        repositoryId: "sample-app",
-        repositoryBinding: "sha256:binding",
-        checkpointRevision: revision,
-        gitCommit: commit,
-        policyApproval: testPolicyApproval,
-        policyFields: {},
-      });
-    // Closed unpushed, as the executor closes one its policy no longer gives.
-    const reject = (id: string) =>
-      db
-        .update(pushRequests)
-        .set({ state: "rejected" })
-        .where(eq(pushRequests.id, id));
-    const one = await pin("p-1", 2, "1".repeat(40));
-    const two = "2".repeat(40);
-    if (one.outcome !== "written") throw new Error("not written");
-    await reject(one.request.id);
-    await db
-      .update(sessions)
-      .set({ checkpointRevision: 3 })
-      .where(eq(sessions.id, sessionId));
-    const second = await pin("p-2", 3, two);
-    expect(second.outcome).toBe("written");
-    const store = createPostgresCheckpointStore(db);
-
-    expect(await store.listPinnedCommits(sessionId, 10)).toEqual([two]);
-    expect(await store.listPinnedCommits(sessionId, 0)).toEqual([]);
-    expect(await store.listPinnedCommits(crypto.randomUUID(), 10)).toEqual([]);
-  });
-
-  test("readPushPinnedRevisions names the revisions open push requests pinned", async () => {
-    const sessionId = await session({
-      checkpointRevision: 2,
-      repositoryId: "sample-app",
-    });
-    const push = createPostgresPushRequests(db);
-    const actor = {
-      principal: { kind: "api_key" as const, id: "key-gc" },
-      actor_user_id: null,
-      agent_id: null,
-    };
-    const pin = (key: string, revision: number) =>
-      push.create({
-        ownerId: "owner-gc",
-        sessionId,
-        actor,
-        requestId: null,
-        idempotencyKey: key,
-        payloadHash: "h",
-        repositoryId: "sample-app",
-        repositoryBinding: "sha256:binding",
-        checkpointRevision: revision,
-        gitCommit: "a".repeat(40),
-        policyApproval: testPolicyApproval,
-        policyFields: {},
-      });
-    const first = await pin("k-1", 2);
-    if (first.outcome !== "written") throw new Error("not written");
-    await db
-      .update(pushRequests)
-      .set({ state: "rejected" })
-      .where(eq(pushRequests.id, first.request.id));
-    await db
-      .update(sessions)
-      .set({ checkpointRevision: 3 })
-      .where(eq(sessions.id, sessionId));
-    expect((await pin("k-3", 3)).outcome).toBe("written");
-    const store = createPostgresCheckpointStore(db);
-
-    expect(await store.readPushPinnedRevisions(sessionId)).toEqual([3]);
-    expect(await store.readPushPinnedRevisions(crypto.randomUUID())).toEqual(
-      [],
-    );
   });
 
   test("markCollected retires the rows up to the pointer that are not kept, once", async () => {
@@ -304,25 +210,15 @@ integration("checkpoint collection store on PostgreSQL", () => {
       checkpointRevision: 2,
       repositoryId: "sample-app",
     });
-    const created = await createPostgresPushRequests(db).create({
-      ownerId: "owner-gc",
-      sessionId: pushed,
-      actor: {
-        principal: { kind: "api_key", id: "key-gc" },
-        actor_user_id: null,
-        agent_id: null,
+    await requestedPush(
+      db,
+      {
+        sessionId: pushed as SessionId,
+        intentId: crypto.randomUUID(),
+        branch: `agent/${pushed}`,
       },
-      requestId: null,
-      idempotencyKey: "settle-push",
-      payloadHash: "h",
-      repositoryId: "sample-app",
-      repositoryBinding: "sha256:binding",
-      checkpointRevision: 2,
-      gitCommit: "a".repeat(40),
-      policyApproval: testPolicyApproval,
-      policyFields: {},
-    });
-    expect(created.outcome).toBe("written");
+      { state: "approved", checkpointRevision: 2 },
+    );
     await db.execute(
       sql`UPDATE sessions SET admission_state = 'closed', updated_at = now() - interval '2 days' WHERE id = ${pushed}`,
     );

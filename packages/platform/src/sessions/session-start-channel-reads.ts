@@ -1,10 +1,22 @@
 import type { SlackStartChannel } from "@werft-ai/contracts";
-import type { Caller } from "../access-control/index.ts";
+import type { Caller, ChannelNameGate } from "../access-control/index.ts";
 import type {
   SessionStartChannels,
   StartPlace,
 } from "./ports/session-start-channels.ts";
 import type { TurnRecord } from "./ports/session-unit-of-work.ts";
+
+/** Whose channel names a caller is told, judged as a session's channel is. */
+export function channelNameGate(namer: SessionStartChannels): ChannelNameGate {
+  const { startChannelsOf } = startChannelReads(namer);
+  return async (caller, agentId, channelIds) => {
+    const channels = await startChannelsOf(
+      caller,
+      channelIds.map((channelId) => ({ agentId, channelId })),
+    );
+    return new Set(channelIds.filter((_, index) => channels[index]?.name));
+  };
+}
 
 /** Names the Slack channels a read started in, for the caller. */
 export function startChannelReads(namer: SessionStartChannels | undefined) {

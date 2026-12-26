@@ -39,6 +39,7 @@ import {
   SHUTDOWN_FAREWELL_MS,
 } from "../apps/control-host/src/api/shutdown.ts";
 import { PASS_LOOP_ROLES } from "../apps/control-host/src/pass-loop/loop.ts";
+import { PUSH_SPACE_BYTES } from "../apps/control-host/src/wiring/push-space.ts";
 import { DEFAULT_MAX_BODY_BYTES_IN_FLIGHT } from "../apps/egress-proxy/src/credential.ts";
 import {
   bodyRoomsFor,
@@ -62,7 +63,9 @@ import {
   GITLEAKS_VERSION,
   GITLEAKS_X_TEXT,
   GITLEAKS_XZ,
+  NODE_VERSION,
   REMOVED_AFTER_INSTALL,
+  WORKER_GO,
 } from "../scripts/third-party-notices.ts";
 import {
   COMPOSE_RENDER_TIMEOUT_MS,
@@ -118,11 +121,11 @@ describe("app Dockerfiles", () => {
     // Every FROM goes through the ARG; a literal tag would silently float.
     const froms = source.match(/^FROM .*$/gm) ?? [];
     expect(froms.length).toBeGreaterThan(0);
-    // The stages derived from one of ours (pruned, local, release, gh)
+    // The stages derived from one of ours (pruned, local, release, gh, go)
     // inherit its base.
     for (const line of froms)
       expect(line).toMatch(
-        /^FROM ((--platform=\$BUILDPLATFORM )?\$\{BUN_IMAGE\}|(deps|runtime) AS (pruned|local|release)$|git-lfs AS gh$)/,
+        /^FROM ((--platform=\$BUILDPLATFORM )?\$\{BUN_IMAGE\}|(deps|runtime) AS (pruned|local|release)$|git-lfs AS (gh|go)$)/,
       );
   });
 
@@ -401,9 +404,9 @@ describe("app Dockerfiles", () => {
   });
 
   // Every Python package is a wheel pinned by sha256, installed in a stage of
-  // its own: pip never reaches the runtime stage, and Debian's builds of the
-  // packages stay out of it.
-  test("the worker takes every Python package as a wheel pinned by hash, with no pip in the runtime", async () => {
+  // its own: the runtime stage's pip is the session's, no build step runs it,
+  // and Debian's builds of the packages stay out.
+  test("the worker takes every Python package as a wheel pinned by hash, and none by the runtime's pip", async () => {
     const source = basePins.worker.source;
     const stage =
       /^FROM \$\{BUN_IMAGE\} AS python-packages\n([\s\S]*?)\nFROM /m.exec(
@@ -415,7 +418,9 @@ describe("app Dockerfiles", () => {
     expect(stage).toContain("PYTHONPATH=/opt/python python3 -m pip check");
     expect(stage).toContain("rm _*.pfb _*.afm co*_*.pfb co*_*.afm");
     const shipped = shippedStage(source);
-    expect(shipped).not.toMatch(/^[^#\n]*(\bpython3-|\bpip install\b)/m);
+    expect(shipped).not.toMatch(
+      /^[^#\n]*(\bpython3-(?!pip |venv |dev )|\bpip3? install\b)/m,
+    );
     expect(shipped).toContain("COPY --from=python-packages /opt/python ");
     const pins = (await Bun.file("apps/worker/python-requirements.txt").text())
       .split("\n")
@@ -434,7 +439,7 @@ describe("app Dockerfiles", () => {
 
   // A session's LFS objects come through the repository route. Built from
   // upstream's pinned source with a patched x/net; the notices name the same
-  // versions, and no Go reaches the runtime stage.
+  // versions.
   test("the worker carries git-lfs", () => {
     const source = basePins.worker.source;
     expect(source).toContain(`ARG GIT_LFS_VERSION=${GIT_LFS_VERSION}\n`);
@@ -522,6 +527,41 @@ describe("app Dockerfiles", () => {
     ]);
     expect(read(".github/scripts/image-smoke.sh")).toContain(
       `[ "\${gh_version%%$'\\n'*}" = "gh version ${GH_VERSION}" ]`,
+    );
+  });
+
+  // What a session builds and tests with: each version is pinned by checksum
+  // for both architectures and is the one the notices name. The image tools
+  // smoke runs them all (.github/scripts/image-tools.sh).
+  test("the worker carries Node.js, its npm as released, and Go, as the notices name them", () => {
+    const source = basePins.worker.source;
+    expect(source).toContain(`ARG NODE_VERSION=${NODE_VERSION}\n`);
+    expect(WORKER_GO).toBe(GIT_LFS_GO);
+    for (const [arch, name] of [
+      ["amd64", "x64"],
+      ["arm64", "arm64"],
+    ]) {
+      expect(source).toMatch(
+        new RegExp(
+          `^ADD --checksum=sha256:[0-9a-f]{64} \\\\\\n {2}https://nodejs\\.org/dist/v\\$\\{NODE_VERSION\\}/node-v\\$\\{NODE_VERSION\\}-linux-${name}\\.tar\\.gz \\\\\\n {2}/tmp/node-${arch}\\.tar\\.gz$`,
+          "m",
+        ),
+      );
+    }
+    // Unpacked and copied, and nothing else done to it.
+    const stage = source.slice(source.indexOf(" AS node\n"));
+    expect(
+      stage
+        .slice(0, stage.indexOf("\nFROM "))
+        .match(/^(RUN|COPY)[\s\S]*/m)?.[0],
+    ).toBe(
+      'RUN mkdir /tmp/node \\\n  && tar -xzf "/tmp/node-${TARGETARCH}.tar.gz" --no-same-owner --strip-components=1 -C /tmp/node\n',
+    );
+    expect(source.match(/^.*\/lib\/node_modules.*$/gm)).toEqual([
+      "COPY --from=node /tmp/node/lib/node_modules /usr/local/lib/node_modules",
+    ]);
+    expect(read(".github/scripts/image-smoke.sh")).toContain(
+      '/image-tools.sh" "$image"',
     );
   });
 
@@ -1110,15 +1150,20 @@ describe("compose and workflow agree with the Dockerfiles", () => {
     );
   });
 
-  test("migrate carries the Slack waits and the package age; the roles keep their lines for a rollback", () => {
+  test("the Slack waits, the package age and the trace sizes reach migrate alone, to be carried in or named as ignored", () => {
     const services = layeredServices<ComposeService>(LOCAL_LAYERS);
-    for (const [role, key, old] of [
-      ["slack", "SLACK_ROLE_INPUT_HOLD_SEC", "3600"],
-      ["slack", "SLACK_ROLE_TASK_REPLY_WAIT_SEC", "30"],
-      ["api", "PACKAGES_MIN_RELEASE_AGE_DAYS", "7"],
+    for (const [role, key] of [
+      ["slack", "SLACK_ROLE_INPUT_HOLD_SEC"],
+      ["slack", "SLACK_ROLE_TASK_REPLY_WAIT_SEC"],
+      ["api", "PACKAGES_MIN_RELEASE_AGE_DAYS"],
+      ["api", "TRACE_CONTENT_MODE"],
+      ["api", "TRACE_CONTENT_MAX_BYTES"],
+      ["api", "TRACE_INGEST_MAX_REQUEST_BYTES"],
+      ["api", "TRACE_INGEST_MAX_BYTES_PER_MIN"],
+      ["api", "TRACE_MAX_BYTES_PER_TRACE"],
     ] as const) {
       expect(services.migrate?.environment?.[key]).toBe(`\${${key}:-}`);
-      expect(services[role]?.environment?.[key]).toBe(`\${${key}:-${old}}`);
+      expect(services[role]?.environment).not.toHaveProperty(key);
     }
   });
 
@@ -1181,8 +1226,9 @@ describe("compose and workflow agree with the Dockerfiles", () => {
       ComposeService & {
         logging?: { driver?: string; options?: Record<string, string> };
       }
-    >([CORE]);
-    expect(Object.keys(services).length).toBeGreaterThan(8);
+    >([CORE, DATADOG_OVERLAY]);
+    expect(services["datadog-agent"]).toBeDefined();
+    expect(Object.keys(services).length).toBeGreaterThan(9);
     for (const [name, service] of Object.entries(services)) {
       expect({ name, logging: service.logging }).toEqual({
         name,
@@ -2791,6 +2837,125 @@ esac
       }
     });
 
+    // The whole script, over a scanner that answers with `found`.
+    const scan = (
+      found: { id: string; paths: string[] }[],
+      exceptions: Record<string, string>[],
+      today: string,
+    ) => {
+      const directory = mkdtempSync(join(tmpdir(), "image-scan-"));
+      try {
+        for (const path of ["bin", "fixture", ".github/scripts"])
+          mkdirSync(join(directory, path), { recursive: true });
+        const executable = (path: string, body: string) =>
+          writeFileSync(
+            join(directory, path),
+            `#!/usr/bin/env bash\n${body}\n`,
+            { mode: 0o755 },
+          );
+        executable("bin/uname", "echo x86_64");
+        executable("bin/date", `echo ${today}`);
+        executable(
+          "bin/curl",
+          'while [ "$1" != -o ]; do shift; done; cp "$FAKE/archive.tgz" "$2"',
+        );
+        if (!Bun.which("sha256sum"))
+          executable("bin/sha256sum", 'exec shasum -a 256 "$@"');
+        executable(
+          "fixture/grype",
+          'for arg in "$@"; do case "$arg" in json=*) cp "$FAKE/scan.json" "${arg#json=}" ;; esac; done',
+        );
+        writeFileSync(
+          join(directory, "scan.json"),
+          JSON.stringify({
+            matches: found.map(({ id, paths }) => ({
+              artifact: {
+                name: "tar",
+                version: "7.5.22",
+                locations: paths.map((path) => ({ path })),
+              },
+              vulnerability: {
+                id,
+                severity: "High",
+                fix: { state: "fixed", versions: ["8.0.0"] },
+              },
+            })),
+          }),
+        );
+        const archive = join(directory, "archive.tgz");
+        Bun.spawnSync([
+          "tar",
+          "-czf",
+          archive,
+          "-C",
+          join(directory, "fixture"),
+          "grype",
+        ]);
+        const pin = createHash("sha256")
+          .update(readFileSync(archive))
+          .digest("hex");
+        const copy = join(directory, ".github/scripts/image-scan.sh");
+        writeFileSync(
+          copy,
+          readFileSync(script, "utf8").replace(
+            /GRYPE_SHA256=[0-9a-f]{64}/g,
+            `GRYPE_SHA256=${pin}`,
+          ),
+        );
+        writeFileSync(
+          join(directory, ".github/vulnerability-exceptions.json"),
+          JSON.stringify(exceptions),
+        );
+        const run = Bun.spawnSync(
+          ["bash", copy, "worker-amd64", "image:ref", join(directory, "out")],
+          {
+            env: {
+              PATH: `${join(directory, "bin")}:${process.env.PATH ?? ""}`,
+              FAKE: directory,
+              GITHUB_STEP_SUMMARY: join(directory, "summary"),
+            },
+          },
+        );
+        expect(run.exitCode).toBe(0);
+        return readFileSync(
+          join(directory, "out/worker-amd64.txt"),
+          "utf8",
+        ).trim();
+      } finally {
+        rmSync(directory, { recursive: true, force: true });
+      }
+    };
+
+    test("[보안] an exception with a path covers its advisory in that one copy, to its last day", () => {
+      const npms =
+        "/usr/local/lib/node_modules/npm/node_modules/tar/package.json";
+      const apps = "/app/node_modules/tar/package.json";
+      const entry = {
+        id: "GHSA-aaaa-aaaa-aaaa",
+        package: "tar",
+        reason: "r",
+        expires: "2027-01-31",
+      };
+      const known = { id: entry.id, paths: [npms] };
+      const judged = (
+        found: { id: string; paths: string[] }[],
+        today = "2027-01-31",
+        exception: Record<string, string> = { ...entry, path: npms },
+      ) => scan(found, [exception], today);
+
+      expect(judged([known])).toBe("clean");
+      expect(judged([known], "2027-02-01")).toBe("found 1");
+      const later = { id: "GHSA-bbbb-bbbb-bbbb", paths: [npms] };
+      expect(judged([known, later])).toBe("found 1");
+      expect(judged([known, { id: entry.id, paths: [apps] }])).toBe("found 1");
+      expect(judged([{ id: entry.id, paths: [npms, apps] }])).toBe("found 1");
+      expect(judged([{ id: entry.id, paths: [] }])).toBe("found 1");
+      // Without a path it is the package's, wherever it is.
+      const anywhere = [known, { id: entry.id, paths: [apps] }];
+      expect(judged(anywhere, undefined, entry)).toBe("clean");
+      expect(judged(anywhere, "2027-02-01", entry)).toBe("found 2");
+    });
+
     test.each(["http-error", "wrong-primary", "wrong-fallback"])(
       "the scanner pins both download routes for %s",
       (mode) => {
@@ -4280,6 +4445,20 @@ describe("compose publishes nothing beyond loopback and runs pinned images", () 
     }
   });
 
+  // /tmp is memory in Compose and 1 GiB in the chart, and a push is any size.
+  test("the api holds what sessions push on the disk, in both installations", () => {
+    expect(services.api?.volumes).toEqual(["push-scratch:/var/tmp"]);
+    expect(services.api?.environment?.PUSH_SCRATCH_DIR).toBe("/var/tmp");
+    const chart = read("deploy/helm/werft/templates/api.yaml");
+    expect(chart).toMatch(/name: PUSH_SCRATCH_DIR\n +value: \/var\/tmp\n/);
+    expect(chart).toMatch(/name: push-scratch\n +mountPath: \/var\/tmp\n/);
+    // A Pod past the limit is evicted, so the api stops well short of it.
+    const limit = /name: push-scratch\n +emptyDir:\n +sizeLimit: (\d+)Gi\n/;
+    expect(Number(limit.exec(chart)?.[1]) * 1024 ** 3).toBe(
+      2 * PUSH_SPACE_BYTES,
+    );
+  });
+
   test("the egress proxy is held to what a worker is, and its memory is bounded", () => {
     const proxy = services["egress-proxy"];
     expect(proxy?.read_only).toBe(true);
@@ -4937,6 +5116,7 @@ describe("compose layers", () => {
         "fake-github-key",
         "local-s3-data",
         "postgres-data",
+        "push-scratch",
       ]);
       expect(services.localstack?.volumes).toEqual(
         expect.arrayContaining([
@@ -5163,7 +5343,9 @@ describe("compose layers", () => {
       ).toContain(
         `${TEST_OPS_SETTINGS.PLATFORM_SETTINGS_DOCUMENT}:/settings/installation.json`,
       );
-      expect(services.api?.volumes ?? []).toEqual([]);
+      expect(services.api?.volumes?.map(({ source }) => source)).toEqual([
+        "push-scratch",
+      ]);
       expect(services.api?.environment?.AWS_ENDPOINT_URL).toBeUndefined();
     },
     COMPOSE_RENDER_TIMEOUT_MS,
@@ -5560,7 +5742,9 @@ describe("compose layers", () => {
             set: service.environment?.[variable] !== undefined,
           }).toEqual({ name, variable, set: holdsKey(name, variable) });
       }
-      expect(services.api?.volumes ?? []).toEqual([]);
+      expect(services.api?.volumes?.map(({ source }) => source)).toEqual([
+        "push-scratch",
+      ]);
     },
     COMPOSE_RENDER_TIMEOUT_MS,
   );

@@ -108,22 +108,11 @@ const changeRow = async () =>
       .where(eq(installationConfig.key, "budget_time_zone_change"))
   )[0]?.value ?? null;
 
-function newTeam() {
-  const teamId = crypto.randomUUID();
-  const owner = { kind: "team" as const, teamId };
+/** An agent with a $10 budget that spent $9 of it at `iso`: $1 more reaches it. */
+async function spentAgent(iso: string) {
+  const owner = { kind: "agent" as const, agentId: crypto.randomUUID() };
   const choice: BudgetChoice = { rootKind: "key", owner };
-  return { teamId, choice };
-}
-
-/** A team with a $10 limit that spent $9 of it at `iso`: $1 more reaches it. */
-async function spentTeam(iso: string) {
-  const { teamId, choice } = newTeam();
-  await saveBudgetLimit(
-    db,
-    WORKSPACE,
-    { kind: "team", teamId },
-    { costUsd: 10, tokens: null },
-  );
+  await saveBudgetLimit(db, WORKSPACE, owner, { costUsd: 10 });
   const ledger = createBudgetLedger(db);
   const callId = crypto.randomUUID();
   const reserved = await at(iso, () =>
@@ -142,7 +131,7 @@ async function spentTeam(iso: string) {
   return { choice, accountId: reserved.accountId };
 }
 
-/** A $1 key reserve of the team at `iso`: its outcome and its row's month. */
+/** A $1 key reserve of the agent at `iso`: its outcome and its row's month. */
 async function reserveAt(choice: BudgetChoice, iso: string) {
   const result = await at(iso, () =>
     createBudgetLedger(db).reserve({
@@ -194,8 +183,8 @@ describe("the budget month with no zone saved (UTC)", () => {
     );
   });
 
-  test("a team that spent its limit in December stays refused until 00:00 UTC on January 1st", async () => {
-    const { choice } = await spentTeam("2026-12-31T14:00:00.000Z");
+  test("an agent that spent its limit in December stays refused until 00:00 UTC on January 1st", async () => {
+    const { choice } = await spentAgent("2026-12-31T14:00:00.000Z");
     expect(await reserveAt(choice, "2026-12-31T15:00:00.000Z")).toEqual({
       outcome: "refused",
       month: null,
@@ -221,9 +210,9 @@ describe("Asia/Seoul in force", () => {
     );
   });
 
-  test("a team that spent its limit in December is let through at 00:00 on January 1st in Seoul", async () => {
+  test("an agent that spent its limit in December is let through at 00:00 on January 1st in Seoul", async () => {
     await zoneInForce("Asia/Seoul");
-    const { choice } = await spentTeam("2026-12-31T14:00:00.000Z");
+    const { choice } = await spentAgent("2026-12-31T14:00:00.000Z");
     expect(await reserveAt(choice, "2026-12-31T14:59:59.999Z")).toEqual({
       outcome: "refused",
       month: null,
@@ -276,7 +265,7 @@ describe("a zone saved in the middle of a month", () => {
   });
 
   test("a reserve after 00:00 in Seoul on December 31st still lands on December's row", async () => {
-    const { choice, accountId } = await spentTeam("2026-12-10T00:00:00.000Z");
+    const { choice, accountId } = await spentAgent("2026-12-10T00:00:00.000Z");
     await at("2026-12-17T03:00:00.000Z", () => saveZone("Asia/Seoul"));
     expect(await reserveAt(choice, "2026-12-31T16:00:00.000Z")).toEqual({
       outcome: "refused",

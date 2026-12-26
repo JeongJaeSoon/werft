@@ -21,6 +21,16 @@ export function launchRuntimeOf(launch: Launch): ImageRuntime | undefined {
   };
 }
 
+/** `launchRuntimeOf` the other way: what a launch assuming `runtime` stores. */
+export function launchRuntimeColumns(runtime: ImageRuntime | undefined) {
+  return {
+    runtimeEngine: runtime?.engine ?? null,
+    runtimeSdkVersion: runtime?.sdkVersion ?? null,
+    runtimeCliVersion: runtime?.cliVersion ?? null,
+    runtimeProfileScheme: runtime?.profileDigestScheme ?? null,
+  };
+}
+
 export function withLaunchRuntime(
   binding: WorkerBinding,
   launch: Launch,

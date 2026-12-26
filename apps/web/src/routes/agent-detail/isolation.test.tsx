@@ -58,10 +58,10 @@ function routes({
         level = body.security_level;
         return json(200, {
           ...detail(),
-          release: {
+          settings_save: {
             status: "unchanged",
             reason: null,
-            release_id: null,
+            settings_id: null,
             version_id: null,
           },
         });

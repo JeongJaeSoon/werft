@@ -41,6 +41,8 @@ afterAll(async () => {
   }
 });
 
+const HIDE_ASK = { locale: "ja", page: true, mention: true } as const;
+
 /** A claim that hands `pem` as the one authority sessions trust. */
 class TrustingGateway extends FakeWorkerGateway {
   readonly claims: BootstrapClaimRequest[] = [];
@@ -53,7 +55,10 @@ class TrustingGateway extends FakeWorkerGateway {
     request: BootstrapClaimRequest,
   ): Promise<BootstrapClaimResponse> {
     this.claims.push(request);
-    const claim = await super.bootstrapClaim(request);
+    const claim = {
+      ...(await super.bootstrapClaim(request)),
+      hide_ask: HIDE_ASK,
+    };
     if (this.pem === undefined) return claim;
     const fingerprint = createHash("sha256").update(this.pem).digest("hex");
     return {
@@ -140,4 +145,9 @@ describe("the claim's inspected-HTTPS authorities, through the worker host", () 
     expect(starts).toHaveLength(1);
     expect("egressTrust" in (starts[0]?.config ?? {})).toBe(false);
   });
+});
+
+test("the engine is started with how the claim says its person asks for a hide", async () => {
+  const { starts } = await attempt(undefined);
+  expect(starts.map(({ config }) => config.hideAsk)).toEqual([HIDE_ASK]);
 });

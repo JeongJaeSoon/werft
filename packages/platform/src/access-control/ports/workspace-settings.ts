@@ -101,6 +101,21 @@ export interface PublicWebReadSettingStore {
   }): Promise<string | null>;
 }
 
+export interface NewAgentPackagesSettingStore {
+  /**
+   * Saves whether the workspace's new agents start with the public package
+   * registries on, with its `set_new_agent_packages` receipt, and returns the
+   * receipt's id. Null when the workspace does not exist or `actorUserId` is
+   * no longer an active admin of it when the write commits.
+   */
+  setNewAgentPackages(input: {
+    workspaceId: string;
+    actorUserId: string;
+    principal: Principal;
+    enabled: boolean;
+  }): Promise<string | null>;
+}
+
 export interface ChannelReadingSettingStore {
   /**
    * Saves how the workspace's agents read Slack channels with its

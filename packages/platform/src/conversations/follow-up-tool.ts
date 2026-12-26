@@ -16,6 +16,7 @@ import {
 import type { AgentBudgetStore } from "../agents/ports/agent-budget-store.ts";
 import { budgetTakesAgentWork } from "../limits/index.ts";
 import type { ConversationRuntimeTokenCaller } from "../ports/conversation-turn-queue.ts";
+import { FOLLOW_UP_WAKING } from "./follow-up-pass.ts";
 import {
   type FollowUpThreadEvent,
   type FollowUpTurnKind,
@@ -65,7 +66,9 @@ function turnKindOf(
  * set a follow-up where it is is judged by the server's values alone, never
  * by what the runtime was handed. A set replaces the thread's open one; one
  * refused because its chain waits for a person is kept, held with its note;
- * a cancel ends the open one, as the agent.
+ * a cancel ends the open one, as the agent. While the pass wakes none
+ * (`FOLLOW_UP_WAKING`) a set is refused and nothing is kept, since it would
+ * be a promise nobody keeps; one set before is still cancelled.
  */
 export function createFollowUpTool(deps: {
   store: Pick<ConversationReadToolStore, "admit">;
@@ -76,9 +79,12 @@ export function createFollowUpTool(deps: {
   ): Promise<SlackChannelSharing | null | "unbound">;
   budgets: Pick<AgentBudgetStore, "get">;
   chains: FollowUpChainReads;
+  /** `FOLLOW_UP_WAKING`; a test sets its own. */
+  waking?: typeof FOLLOW_UP_WAKING;
   now?: () => Date;
 }) {
   const now = deps.now ?? (() => new Date());
+  const waking = deps.waking ?? FOLLOW_UP_WAKING;
 
   return {
     async call(
@@ -127,6 +133,7 @@ export function createFollowUpTool(deps: {
         });
         return { outcome: cancelled === null ? "none_set" : "cancelled" };
       }
+      if (waking !== "on") return refused("tool_not_allowed");
       const sharing =
         turn.place.kind === "channel" ? await deps.sharingOf(turn) : null;
       // A woken turn's author is the person who asked first, whose call was

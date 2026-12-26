@@ -19,7 +19,7 @@ import {
   encodeCreatedAtCursor,
   rethrowCursorCastError,
 } from "../cursors.ts";
-import { lateReportJoin } from "../limits/index.ts";
+import { closedCallCost } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
 import { auditSlackTextHidden, sessionCleanupHid } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -91,6 +91,7 @@ type PageRow = {
   refusal: ConversationTurnItem["refusal"];
   refusal_reserve_cost_usd: string | null;
   budget_left_usd: string | null;
+  budget_held: boolean | null;
   end_reason: ConversationTurnItem["end_reason"];
   end_detail: string | null;
   requester_kind: string;
@@ -119,9 +120,9 @@ function requesterOf(row: PageRow): ConversationTurnRequester {
     : { kind: row.requester_kind };
 }
 
-// A call an operator resolved costs what its late report said, as the usage
-// reads count it; that report's tokens are not split, so none are added.
-const lateReport = lateReportJoin(sql`cc.id`);
+// A call whose unknown end was closed costs what the usage reads count for it;
+// its tokens are not split into input and output, so none are added.
+const closedCall = closedCallCost({ id: sql`cc.id`, state: sql`cc.state` });
 
 const turnRows = (where: SQL, tail: SQL) => sql`
   SELECT ct.id, ct.created_at::text AS cursor_at, ct.created_at,
@@ -153,6 +154,9 @@ const turnRows = (where: SQL, tail: SQL) => sql`
     (SELECT p.refused_budget_left_usd::text
       FROM conversation_turn_permits p
       WHERE p.turn_id = ct.id) AS budget_left_usd,
+    (SELECT p.refused_budget_held
+      FROM conversation_turn_permits p
+      WHERE p.turn_id = ct.id) AS budget_held,
     ct.end_reason, ct.end_detail,
     ct.requester_kind, ct.requester_id, ct.decision, ct.decision_reason,
     (SELECT p.read_tools FROM conversation_turn_permits p
@@ -180,14 +184,14 @@ const turnRows = (where: SQL, tail: SQL) => sql`
         FILTER (WHERE cc.state = 'settled'), 0) AS input_tokens,
       COALESCE(sum((cc.usage->>'outputTokens')::bigint)
         FILTER (WHERE cc.state = 'settled'), 0) AS output_tokens,
-      COALESCE(sum(COALESCE(cc.cost_usd, ${lateReport.costUsd}))
-        FILTER (WHERE cc.state = 'settled' OR ${lateReport.reported}),
+      COALESCE(sum(COALESCE(cc.cost_usd, ${closedCall.costUsd}))
+        FILTER (WHERE cc.state = 'settled' OR ${closedCall.known}),
         0)::text AS cost_usd,
       count(*) FILTER (
         WHERE cc.state IN ('reserved', 'in_flight', 'resolved')
-          AND NOT ${lateReport.reported}
+          AND NOT ${closedCall.known}
       ) AS unpriced_calls
-    FROM conversation_calls cc ${lateReport.join}
+    FROM conversation_calls cc ${closedCall.join}
     WHERE cc.conversation_turn_id = ct.id
   ) calls
   LEFT JOIN LATERAL (
@@ -220,6 +224,9 @@ function storedOf(row: PageRow): StoredConversationTurn {
       refusal_reserve_cost_usd: row.refusal_reserve_cost_usd,
       budget_left_usd:
         row.refusal_reserve_cost_usd === null ? null : row.budget_left_usd,
+      ...(row.refusal_reserve_cost_usd !== null && row.budget_held === true
+        ? { budget_held: true }
+        : {}),
       end_reason: row.end_reason,
       end_detail: row.end_detail,
       requester: requesterOf(row),

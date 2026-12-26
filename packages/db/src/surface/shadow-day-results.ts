@@ -24,6 +24,10 @@ const judgedIn = (span: ShadowDaySeen) => sql`
   AND j.judged_at >= ${span.startedAt.toISOString()}::timestamptz
   AND j.judged_at < ${span.endedAt.toISOString()}::timestamptz`;
 
+// What it kept to itself that day: a reply in a thread it took part in was
+// answered.
+const keptToItself = sql`j.decision = 'speak' AND j.turn_id IS NULL`;
+
 /** An agent's first day as its admins read it afterwards. */
 export function createPostgresShadowDayResultStore(
   db: Database,
@@ -67,7 +71,7 @@ export function createPostgresShadowDayResultStore(
       }>(
         await db.execute(sql`
           SELECT coalesce(sum(cardinality(j.refs)), 0) AS judged,
-            count(*) FILTER (WHERE j.decision = 'speak') AS would_speak
+            count(*) FILTER (WHERE ${keptToItself}) AS would_speak
           FROM conversation_judgments j
           WHERE ${judgedIn(span)}`),
       );
@@ -88,7 +92,7 @@ export function createPostgresShadowDayResultStore(
             coalesce(j.target_ts, j.refs[cardinality(j.refs)]) AS ts,
             j.judged_at
           FROM conversation_judgments j
-          WHERE ${judgedIn(input)} AND j.decision = 'speak'
+          WHERE ${judgedIn(input)} AND ${keptToItself}
           ORDER BY j.judged_at DESC, j.id DESC
           LIMIT ${input.limit}`),
       );

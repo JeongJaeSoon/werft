@@ -1,7 +1,10 @@
 import { describe, expect, setSystemTime, spyOn, test } from "bun:test";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { type ApiClientOptions, createApiClient } from "@werft-ai/client";
-import type { PendingRequest } from "@werft-ai/contracts";
+import {
+  CONFIRMED_HAND_OFF_REQUEST_TOOL,
+  type PendingRequest,
+} from "@werft-ai/contracts";
 import { queryKeysOf, withQueryScope } from "@werft-ai/core";
 import { setupDom, setupUser } from "@werft-ai/ui/test-support/dom";
 import type { ReactNode } from "react";
@@ -124,7 +127,7 @@ function renderInbox({
     title,
     status: "needs_input",
     ...(agent
-      ? { agent: { id: "agt_1", name: agent, release_version_no: 1 } }
+      ? { agent: { id: "agt_1", name: agent, settings_version_no: 1 } }
       : {}),
     agent_hidden: agentHidden,
     ...(startedBy
@@ -417,6 +420,36 @@ describe("ApprovalInbox", () => {
       view.queryByRole("textbox", { name: "Why deny? (optional)" }),
     ).toBeNull();
     expect(document.activeElement === toggle).toBe(true);
+  });
+
+  test("받은 요청이 다른 에이전트에게 보낼 글이면 그 글을 접지 않고 줄 바꿈째 보이고, 다른 도구의 입력은 접는다", () => {
+    const drawn = (request: PendingRequest) =>
+      renderInbox({
+        open: [],
+        body: (
+          <InboxRequest
+            sessionId={SESSION_ID}
+            request={request}
+            labels={{ allow: "Allow", deny: "Deny", showInput: "Show input" }}
+          />
+        ),
+      }).container;
+    const text = `First.\n${"Next.\n".repeat(300)}Last.`;
+    const written = drawn({
+      ...permission("req_1", CONFIRMED_HAND_OFF_REQUEST_TOOL),
+      input: { agent_id: "019a", title: "Sales", request: text },
+    } as PendingRequest);
+    expect(written.querySelector("details")).toBeNull();
+    expect(
+      written.querySelector('[data-slot="inbox-input"] pre')?.textContent,
+    ).toBe(`agent_id: 019a\ntitle: Sales\nrequest:\n${text}`);
+    expect(
+      written.querySelectorAll('[data-slot="to-agent-note"]'),
+    ).toHaveLength(1);
+
+    const other = drawn(permission("req_2", "Bash"));
+    expect(other.querySelector("details")).not.toBeNull();
+    expect(other.querySelector('[data-slot="to-agent-note"]')).toBeNull();
   });
 
   const TEXT_REFUSALS = [

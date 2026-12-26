@@ -38,8 +38,8 @@ import {
 } from "./slack/queries.ts";
 import { slackReason } from "./slack/shared.ts";
 
-/** Why a channel is not one to watch, or a run did not read it. */
-export const CHANNEL_REASON = {
+/** Why a channel is not one to watch. */
+const CHANNEL_REASON = {
   private_channel: "agent.routines.channel.private_channel",
   external_shared: "agent.routines.channel.external_shared",
   sharing_unconfirmed: "agent.routines.channel.sharing_unconfirmed",
@@ -89,8 +89,11 @@ export function PickChannels({
   // Kept across searches, so one picked and searched away is still named.
   const [names, setNames] = useState<Readonly<Record<string, string>>>({});
   const listed = channels.data?.pages.flatMap((page) => page.items) ?? [];
+  // Private channels cannot be picked, so the search's are not offered; one
+  // watched already is said as `channelOf` is told it, and can be dropped.
+  const offered = listed.filter((channel) => !channel.is_private);
   const nameOf = (id: string) =>
-    listed.find((channel) => channel.id === id)?.name ?? names[id];
+    offered.find((channel) => channel.id === id)?.name ?? names[id];
   const shownName = (id: string) => {
     const name = nameOf(id);
     return name === undefined ? channelOf(id) : `#${name}`;
@@ -132,7 +135,7 @@ export function PickChannels({
   const rows = [
     ...new Set([
       ...(query === "" ? [...watched, ...picked] : []),
-      ...listed.map((channel) => channel.id),
+      ...offered.map((channel) => channel.id),
     ]),
   ];
   return (
@@ -208,7 +211,7 @@ export function PickChannels({
               </Field>
             );
           })}
-          {channels.isSuccess && rows.length === 0 ? (
+          {channels.isSuccess && !channels.hasNextPage && rows.length === 0 ? (
             <p className="m-0">{t("slack.noChannels")}</p>
           ) : null}
           {channels.data?.pages.some((page) => page.stale || page.truncated) ? (

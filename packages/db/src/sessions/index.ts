@@ -19,7 +19,7 @@ export {
 } from "./attempt-requesters.ts";
 export { auditSlackTextHidden } from "./audit-reads.ts";
 export { parentRevisionOf } from "./checkpoint-changes.ts";
-export { readCheckpointPointer } from "./checkpoint-pointer.ts";
+export { readCheckpointPointer, restoreRef } from "./checkpoint-pointer.ts";
 export {
   sessionCleanedUp,
   sessionCleanedUpAt,
@@ -31,7 +31,11 @@ export type { SessionPurgeParticipation } from "./cleanup-purge.ts";
 export type { SessionCleanupNotices } from "./cleanup-sweep.ts";
 export type { SessionCloseParticipation } from "./close-participation.ts";
 export { contextCoverage, contextGap } from "./context-gap.ts";
-export { givenUpContext } from "./context-restart.ts";
+export {
+  givenUpContext,
+  restartsContext,
+  reusableStamp,
+} from "./context-restart.ts";
 export { controlClock, lockSessionForControl } from "./control-locks.ts";
 export { expireOverdueTerminations } from "./control-unit-of-work.ts";
 export {
@@ -54,7 +58,10 @@ export { CLOSE, openDrainReceipt, TERMINATE } from "./drain.ts";
 export type { CancelledAddressRequest } from "./egress-allow-requests.ts";
 export { placedFor } from "./egress-bundle-match.ts";
 export { keepEgressDenial } from "./egress-denials.ts";
-export { createPostgresEgressForwardRead } from "./egress-forward.ts";
+export {
+  createPostgresEgressForwardRead,
+  gateOpens,
+} from "./egress-forward.ts";
 export { egressTurnStopped, lastHandedTurn } from "./egress-turn.ts";
 export {
   cancelWaitingRequests,
@@ -75,6 +82,11 @@ export {
   holdAttemptFence,
 } from "./fence.ts";
 export { sessionFrozen } from "./frozen.ts";
+export type {
+  HandedInput,
+  HandedSessionParticipation,
+  HandingSessionParticipation,
+} from "./handed-participation.ts";
 export {
   type HiddenSession,
   hiddenSession,
@@ -92,6 +104,7 @@ export {
   secretOwnerWorkspace,
 } from "./installation-settings.ts";
 export { createJudgmentExchangeLedger } from "./judgment-exchanges.ts";
+export { launchRuntimeColumns } from "./launch-binding.ts";
 export { launchable, launchRefusal, withinBudget } from "./launch-gate.ts";
 export { earlierConfigs } from "./legacy-configs.ts";
 export { awaitingLaunch, readLineFacts } from "./line-facts.ts";
@@ -118,7 +131,8 @@ export type {
   OutsideStop,
   OutsideStopParticipation,
 } from "./outside-stop.ts";
-export { parkedGroupWaits } from "./parked-group-waits.ts";
+export { ownAccountOf, ownAccountsUsedIn } from "./own-account-use.ts";
+export { parkedGroupWaits, parkStanding } from "./parked-group-waits.ts";
 export { hasRestorePoint } from "./pause-policy.ts";
 export { createPostgresPendingRequests } from "./pending-requests.ts";
 export {
@@ -178,6 +192,7 @@ export {
   insertSystemReceipt,
   insertSystemReceiptsFrom,
   insertUnlinkedReceipt,
+  mergeReceiptResult,
   principalReceipt,
   receiptExists,
   receiptsWrittenWith,
@@ -285,6 +300,7 @@ export {
   endedByPerson,
   fromSessions,
   fromToldSession,
+  joinLatestPullRequest,
   joinSession,
   leftJoinSession,
   linkedSessionNarrowed,
@@ -298,7 +314,6 @@ export {
   sessionNarrowed,
   sessionRuntimeKind,
   sessionsJoined,
-  sessionsRowId,
   shareScopeOf,
   taskCloseReason,
   titleSources,
@@ -366,6 +381,7 @@ export {
 } from "./tool-calls.ts";
 export { carriedTurnRefusal, turnCallerRefusal } from "./turn-caller-limit.ts";
 export { slotOnItsWayBack } from "./turn-end-return.ts";
+export { turnInterruptPending } from "./turn-interrupts.ts";
 export {
   type AfterTurnResultAlias,
   actorOfTurn,
@@ -380,7 +396,6 @@ export {
   budgetRefusalOfTurn,
   budgetRefusedOnTurn,
   capacityWaitMark,
-  closedReasonMark,
   cutTurnRetryOf,
   executionsJoined,
   firstAnswerableTurn,
@@ -411,10 +426,12 @@ export {
   sessionTurnIn,
   sourcedTurnsOf,
   sourcesThroughTurn,
+  type TurnPlace,
   turnAskedByOutsider,
   turnCompleted,
   turnIsRetry,
   turnNoteColumns,
+  turnPlace,
   turnRequester,
   turnsJoined,
   turnsNamingSource,
@@ -447,6 +464,18 @@ export {
   turnAwaitsInput,
 } from "./usage-record.ts";
 export {
+  assignWarm,
+  countSeats,
+  giveableWarm,
+  holdsExecutionSlot,
+  lockLaunchReservations,
+  readWarmSeats,
+  type WarmSeatState,
+  warmLaunchStore,
+} from "./warm-launches.ts";
+export { withheldEventPayload } from "./withheld-events.ts";
+export {
+  closedReasonMark,
   endedTurnMark,
   personStop,
   personStopMark,

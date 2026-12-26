@@ -12,30 +12,49 @@
  */
 const TURN = "conversation-runtime/next-turn response $.turn<0>";
 const TURNS = "packages/platform/src/conversations/conversation-turns.test.ts";
+const DECIDED = "conversation-runtime/decision-tool response $<1>";
+const DECISIONS =
+  "packages/platform/src/conversations/conversation-read-tools.test.ts";
+const WAITING = "conversation-runtime/wait-tool response $<0>";
+const WAITS = "packages/platform/src/waits/conversation-wait-tool.test.ts";
+const NO_BRANCH =
+  "no branch of the receiver's union accepts the sender; the closest one refuses:";
 
 export const ACCEPTED: readonly {
   problem: string;
   why: string;
   proof: string;
 }[] = [
-  ...["runtime_config", "restore_runtime_configs[]"].map((config) => ({
-    problem: `/bootstrap-claim response $.${config}.session_allow_rules: the receiver refuses this key (additionalProperties: false)`,
-    why: "set on the running config alone, for a worker that announces session_allow_rules",
-    proof: "packages/platform/src/workers/worker-gateway-remember.test.ts",
-  })),
-  ...["runtime_config", "restore_runtime_configs[]"].map((config) => ({
-    problem: `/bootstrap-claim response $.${config}.workspace_mcp_sign_in_again: the receiver refuses this key (additionalProperties: false)`,
-    why: "sent only to a worker that announced the capability of that name, and in no restore config",
-    proof: "packages/platform/src/workers/worker-gateway-workspace-mcp.test.ts",
-  })),
   {
-    problem: `${TURN}: no branch of the receiver's union accepts the sender; the closest one refuses:`,
-    why: "the line under it",
+    problem: `${TURN}: ${NO_BRANCH}`,
+    why: "the lines under it",
     proof: TURNS,
   },
+  ...["handoff_tools", "scheduled_work_tools", "tasks_read_files"].map(
+    (field) => ({
+      problem: `  ${TURN}.${field}: the receiver refuses this key (additionalProperties: false)`,
+      why: "handed only to a runtime that names it in takes",
+      proof: TURNS,
+    }),
+  ),
   {
-    problem: `  ${TURN}.wait_tools: the receiver refuses this key (additionalProperties: false)`,
-    why: "handed only to a runtime that names it in takes",
-    proof: TURNS,
+    problem: `${DECIDED}: ${NO_BRANCH}`,
+    why: "the two lines under it",
+    proof: DECISIONS,
+  },
+  ...["results_in_thread", "results_in_channel"].map((reason) => ({
+    problem: `  ${DECIDED}.reason: the receiver refuses "${reason}"`,
+    why: "answered only to a propose_routine that says results_in, which that worker never sends",
+    proof: DECISIONS,
+  })),
+  {
+    problem: `${WAITING}: ${NO_BRANCH}`,
+    why: "the line under it",
+    proof: WAITS,
+  },
+  {
+    problem: `  ${WAITING}.until_local: the receiver refuses this key (additionalProperties: false)`,
+    why: "answered only to a runtime that says it takes it (`local_until`)",
+    proof: WAITS,
   },
 ];

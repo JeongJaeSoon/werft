@@ -24,17 +24,20 @@ import {
   timestampSchema,
   workspaceIdSchema,
 } from "../shared/ids.ts";
+import { hideAskSchema } from "./claim-session.ts";
 import {
   CONVERSATION_TURN_TEXT_MAX,
   conversationTurnIdSchema,
 } from "./conversation-turn.ts";
 import { runtimeProviderSchema } from "./index.ts";
+import { claimTelemetrySchema } from "./telemetry.ts";
 
 export {
   CONVERSATION_TURN_TEXT_MAX,
   type ConversationTurnId,
   conversationTurnIdSchema,
 } from "./conversation-turn.ts";
+export { FOLLOW_UP_WAKING } from "./follow-up-waking.ts";
 
 /**
  * The conversation runtime's protocol: one shared process that runs the
@@ -261,6 +264,15 @@ const taskDraftShape = {
   done_when: z.string().trim().min(1).max(TASK_INTERPRETATION_TEXT_MAX),
   repository: z.string().min(1).max(128).optional(),
 };
+/**
+ * Where a routine's results go, as its asker said it: the thread the draft is
+ * in, or a new one in the channel each run; `unsaid` when they named neither.
+ */
+export const ROUTINE_RESULTS_IN_VALUES = [
+  "thread",
+  "channel",
+  "unsaid",
+] as const;
 const watchedRepository = <K extends "code" | "issues" | "ci">(kind: K) =>
   z
     .object({
@@ -350,6 +362,9 @@ export const conversationDecisionSchema = z.discriminatedUnion("tool", [
       time_zone: z.string().min(1).max(128).optional(),
       // Only when the person named a most each run may use.
       run_token_max: z.int().positive().optional(),
+      // `unsaid` is refused with where they go, so the words posted name that
+      // place; left out by a runtime from before it. A look-around's is unread.
+      results_in: z.enum(ROUTINE_RESULTS_IN_VALUES).optional(),
       // Only for a look-around routine: the places each run reads.
       sources: z.array(watchedPlaceSchema).min(1).optional(),
       reason: decisionReasonSchema,
@@ -406,6 +421,19 @@ export type ConversationDecision = z.infer<typeof conversationDecisionSchema>;
 
 const FRESH_TEXT_WITH_INSTRUCTIONS_MAX =
   CONVERSATION_TURN_FRESH_TEXT_MAX + CONVERSATION_INSTRUCTIONS_MAX_BYTES;
+
+const handoffToolNameSchema = z.string().regex(/^[a-z_]{1,64}$/);
+/** One tool as the model is given it, `input_schema` a JSON Schema. */
+const conversationHandoffToolSchema = z
+  .object({
+    name: handoffToolNameSchema,
+    description: z.string().min(1).max(8_000),
+    input_schema: z.record(z.string(), z.unknown()),
+  })
+  .strict();
+export type ConversationHandoffTool = z.infer<
+  typeof conversationHandoffToolSchema
+>;
 
 export const conversationRuntimeTurnSchema = z
   .object({
@@ -504,6 +532,27 @@ export const conversationRuntimeTurnSchema = z
      */
     wait_tools: z.array(z.string().min(1).max(64)).min(1).max(32).optional(),
     /**
+     * The tools over what the agent does at set times the engine is given, by
+     * name: those of a person's call. Only in a turn handed to a runtime that
+     * said it takes the field (`takes`).
+     */
+    scheduled_work_tools: z
+      .array(z.string().min(1).max(64))
+      .min(1)
+      .max(32)
+      .optional(),
+    /**
+     * The tools the engine hands work to other agents with, whole: a runtime
+     * gives them to it as they are and sends each call on as it came. Of a
+     * person's call, and of a turn such an agent's answer woke. Only in a turn
+     * handed to a runtime that said it takes the field (`takes`).
+     */
+    handoff_tools: z
+      .array(conversationHandoffToolSchema)
+      .min(1)
+      .max(32)
+      .optional(),
+    /**
      * The tools that read the chat's other channels the engine is given, by
      * name: those of a person's turn, and of the agent's reply in a thread it
      * is in. A runtime ends the topic's session after a turn that read with
@@ -515,6 +564,12 @@ export const conversationRuntimeTurnSchema = z
       .min(1)
       .max(32)
       .optional(),
+    /**
+     * A task reads the files attached to the messages it is given: the agent's
+     * Slack app holds the permission. Absent, nothing can open them. Only in a
+     * turn handed to a runtime that said it takes the field (`takes`).
+     */
+    tasks_read_files: z.literal(true).optional(),
     /**
      * What to tell a session that goes on when its agent's instructions are
      * not the ones it was given: put ahead of `input`, and left out of a new
@@ -538,6 +593,17 @@ export const conversationRuntimeTurnSchema = z
       .min(1)
       .max(CONVERSATION_INSTRUCTIONS_MAX_BYTES)
       .optional(),
+    /**
+     * Where and how the turn's spans go, as a session claim says it; absent
+     * while tracing is off. Never stored with the turn. Only in a turn handed
+     * to a runtime that said it takes the field (`takes`).
+     */
+    telemetry: claimTelemetrySchema.optional(),
+    /**
+     * For a new session of the topic, which keeps it. Only in a turn handed to
+     * a runtime that said it takes the field (`takes`).
+     */
+    hide_ask: hideAskSchema.optional(),
   })
   .strict();
 export type ConversationRuntimeTurn = z.infer<
@@ -555,12 +621,24 @@ export const CONVERSATION_TURN_TAKES = [
   "repository_read_tools",
   "follow_up_tools",
   "wait_tools",
+  "scheduled_work_tools",
+  "handoff_tools",
   "channel_read_tools",
+  "tasks_read_files",
   "instructions_notice",
   "instructions_bytes",
+  "hide_ask",
   "beats_at_once",
+  "telemetry",
 ] as const;
 export type ConversationTurnTake = (typeof CONVERSATION_TURN_TAKES)[number];
+
+/** The headers that name one turn's lease on the ingest listener, beside the runtime's bearer. */
+export const CONVERSATION_LEASE_HEADERS = {
+  turnId: "x-werft-conversation-turn-id",
+  runtimeId: "x-werft-conversation-runtime-id",
+  leaseId: "x-werft-conversation-lease-id",
+} as const;
 
 export const CONVERSATION_TURN_FAILURE_VALUES = [
   // The engine ended the turn without a clean answer.
@@ -699,6 +777,7 @@ export type ConversationHeartbeatResponse = z.infer<
  * that calls them.
  */
 export const CONVERSATION_TOOL_SERVER = "conversation";
+
 /**
  * The read tools of a conversation turn, a fixed list. None takes an
  * argument: what each reads is the turn's own conversation and topic, as the
@@ -886,6 +965,10 @@ export const CONVERSATION_DECISION_TOOL_REFUSAL_VALUES = [
   "look_around_not_here",
   // A look-around asked for in a channel Slack would not say who shares.
   "sharing_unconfirmed",
+  // propose_routine said `results_in` is `unsaid`: where the results go then,
+  // for the model to say so. Only to a runtime that sends that field.
+  "results_in_thread",
+  "results_in_channel",
 ] as const;
 export type ConversationDecisionToolRefusal =
   (typeof CONVERSATION_DECISION_TOOL_REFUSAL_VALUES)[number];
@@ -1034,19 +1117,31 @@ export type ConversationFollowUpToolResponse = z.infer<
   typeof conversationFollowUpToolResponseSchema
 >;
 
-/** A wait tool call, its arguments the waits contract's, as a follow-up's. */
+/**
+ * A wait tool call, its arguments the waits contract's, as a follow-up's.
+ * `local_until`: the runtime takes `until_local` in the answer; one older
+ * than this field sends none.
+ */
 export const conversationWaitToolRequestSchema =
-  conversationFollowUpToolRequestSchema;
+  conversationFollowUpToolRequestSchema.extend({
+    local_until: z.literal(true).optional(),
+  });
 /**
  * `waiting`: the agent goes on in the thread once it happens, by `until` at
- * the latest. `already_happened`: nothing waits, and `facts` is what was read
+ * the latest; `until_local` is that time in the zone of the person who asked,
+ * whose Slack shows the wait's line in it, when it is known.
+ * `already_happened`: nothing waits, and `facts` is what was read
  * of it, names and numbers alone. `reason` is read as a follow-up tool's is.
  */
 export const conversationWaitToolResponseSchema = z.discriminatedUnion(
   "outcome",
   [
     z
-      .object({ outcome: z.literal("waiting"), until: timestampSchema })
+      .object({
+        outcome: z.literal("waiting"),
+        until: timestampSchema,
+        until_local: z.string().min(1).max(128).optional(),
+      })
       .strict(),
     z
       .object({
@@ -1066,6 +1161,113 @@ export const conversationWaitToolResponseSchema = z.discriminatedUnion(
 );
 export type ConversationWaitToolResponse = z.infer<
   typeof conversationWaitToolResponseSchema
+>;
+
+/** Tells, stops and offers to turn back on what the agent does at set times. */
+export const SCHEDULED_WORK_TOOL = "scheduled_work";
+export const scheduledWorkToolArgsSchema = z.discriminatedUnion("action", [
+  z.strictObject({ action: z.literal("list") }),
+  z.strictObject({ action: z.literal("stop"), id: z.uuid() }),
+  z.strictObject({ action: z.literal("resume"), id: z.uuid() }),
+]);
+export type ScheduledWorkToolArgs = z.infer<typeof scheduledWorkToolArgsSchema>;
+
+/** Why the tool does nothing. */
+export const SCHEDULED_WORK_REFUSAL_VALUES = [
+  // Not a person's message in Slack.
+  "tool_not_allowed",
+  // They are not in the private channel the turn is in now.
+  "not_channel_member",
+  // Whether they are a member of the workspace could not be told, or they
+  // are not.
+  "person_unconfirmed",
+  // Nothing with that id is told of where the turn is.
+  "not_found",
+  "account_not_linked",
+  "no_right",
+  // It is stopped, or on, already.
+  "already_stopped",
+  "already_on",
+  "unavailable",
+  "tool_call_limit",
+] as const;
+export type ScheduledWorkRefusal =
+  (typeof SCHEDULED_WORK_REFUSAL_VALUES)[number];
+
+/** A scheduled work tool call, as a follow-up tool's. */
+export const conversationScheduledWorkToolRequestSchema = z
+  .object({ ...leaseShape, args: scheduledWorkToolArgsSchema })
+  .strict();
+/**
+ * `listed`: what may be told where the turn is, as data for the model.
+ * `stopped`: it runs no more, and Werft said so in the thread. `asked`: Werft
+ * put a button for it in the thread, and nothing changes until a person
+ * presses it. `reason` is read as a follow-up tool's is.
+ */
+export const conversationScheduledWorkToolResponseSchema = z.discriminatedUnion(
+  "outcome",
+  [
+    z
+      .object({
+        outcome: z.literal("listed"),
+        text: z
+          .string()
+          .refine(
+            (text) =>
+              utf8.encode(text).length <=
+              CONVERSATION_READ_TOOL_RESULT_MAX_BYTES,
+          ),
+      })
+      .strict(),
+    z.object({ outcome: z.literal("stopped") }).strict(),
+    z.object({ outcome: z.literal("asked") }).strict(),
+    z
+      .object({
+        outcome: z.literal("refused"),
+        reason: z.string().regex(/^[a-z_]{1,64}$/),
+      })
+      .strict(),
+  ],
+);
+export type ConversationScheduledWorkToolResponse = z.infer<
+  typeof conversationScheduledWorkToolResponseSchema
+>;
+
+/**
+ * A call of one of a turn's `handoff_tools`. Its arguments are the tool's
+ * own, read by the control host, which answers what the model is told.
+ */
+export const conversationHandoffToolRequestSchema = z
+  .object({
+    ...leaseShape,
+    tool: handoffToolNameSchema,
+    args: z.record(z.string(), z.unknown()),
+  })
+  .strict();
+export type ConversationHandoffToolRequest = z.infer<
+  typeof conversationHandoffToolRequestSchema
+>;
+/** `text` is the model's to read, as it is; `reason` as a wait tool's is. */
+export const conversationHandoffToolResponseSchema = z.discriminatedUnion(
+  "outcome",
+  [
+    z
+      .object({
+        outcome: z.literal("answered"),
+        text: z.string().min(1),
+        is_error: z.boolean(),
+      })
+      .strict(),
+    z
+      .object({
+        outcome: z.literal("refused"),
+        reason: z.string().regex(/^[a-z_]{1,64}$/),
+      })
+      .strict(),
+  ],
+);
+export type ConversationHandoffToolResponse = z.infer<
+  typeof conversationHandoffToolResponseSchema
 >;
 
 export const CONVERSATION_RUNTIME_ROUTE_PREFIX = "/conversation-runtime";
@@ -1107,6 +1309,14 @@ export const CONVERSATION_RUNTIME_ROUTES = {
   "/wait-tool": {
     request: conversationWaitToolRequestSchema,
     response: conversationWaitToolResponseSchema,
+  },
+  "/scheduled-work-tool": {
+    request: conversationScheduledWorkToolRequestSchema,
+    response: conversationScheduledWorkToolResponseSchema,
+  },
+  "/handoff-tool": {
+    request: conversationHandoffToolRequestSchema,
+    response: conversationHandoffToolResponseSchema,
   },
   // Gives the bearer up, once the runtime has reported every turn it ran.
   "/leave": {

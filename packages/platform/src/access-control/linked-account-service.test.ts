@@ -28,7 +28,10 @@ const record: LinkedAccountRecord = {
   revision: 1,
 };
 
-function serviceWith(overrides: Partial<LinkedAccountStore> = {}) {
+function serviceWith(
+  overrides: Partial<LinkedAccountStore> = {},
+  changed?: (workspaceId: string, userId: string) => Promise<void>,
+) {
   const calls: unknown[] = [];
   const store: LinkedAccountStore = {
     installedSlackTeams: async () => ["T0TEAM"],
@@ -53,6 +56,7 @@ function serviceWith(overrides: Partial<LinkedAccountStore> = {}) {
     service: createLinkedAccountService({
       authorization: createAuthorizationPolicy(),
       store,
+      ...(changed === undefined ? {} : { changed }),
     }),
     calls,
   };
@@ -183,6 +187,31 @@ describe("listing and unlinking", () => {
     expect(calls).toEqual([
       { workspaceId: WORKSPACE, userId: PERSON, limit: 50 },
     ]);
+  });
+
+  test("whose accounts changed is told once they have, and not when nothing did", async () => {
+    const told: string[][] = [];
+    const changed = async (...at: [string, string]) => {
+      told.push(at);
+    };
+    const { service } = serviceWith({}, changed);
+    await service.linkSlackAccount(asPerson(), {
+      teamId: "T0TEAM",
+      userId: "U0USER",
+      teamName: null,
+      userName: null,
+    });
+    await service.linkGitHubAccount(asPerson(), { id: "1", login: "octo" });
+    await service.unlinkAccount(asPerson(), LINK);
+    expect(told).toEqual(Array(3).fill([WORKSPACE, PERSON]));
+    const refusing = serviceWith(
+      { unlink: async () => ({ outcome: "not_found" }) },
+      changed,
+    );
+    await expect(
+      refusing.service.unlinkAccount(asPerson(), LINK),
+    ).rejects.toThrow();
+    expect(told).toHaveLength(3);
   });
 
   test("unlinks the caller's link, and a link that is not theirs does not exist", async () => {

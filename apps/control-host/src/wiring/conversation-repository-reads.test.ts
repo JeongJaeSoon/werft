@@ -154,7 +154,7 @@ function wired() {
       agents: {
         get: async (workspaceId, agentId) =>
           workspaceId === WORKSPACE && agentId === AGENT
-            ? ({ active_release: null } as unknown as AgentRecord)
+            ? ({ active_settings: null } as unknown as AgentRecord)
             : null,
       },
       store: {
@@ -679,6 +679,7 @@ describe("wireConversationReads", () => {
           return "external";
         },
       },
+      waking: "on",
     } as unknown as Parameters<typeof wireConversationReads>[0]);
     expect(
       await followUpTool.call({

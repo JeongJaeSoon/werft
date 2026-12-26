@@ -7,6 +7,12 @@ services:
   datadog-agent:
     image: gcr.io/datadoghq/agent:7.83.3
     restart: unless-stopped
+    # compose.core.yml's x-logging; an anchor does not cross files.
+    logging:
+      driver: json-file
+      options:
+        max-size: 50m
+        max-file: "5"
     pid: host
     cgroup: host
     env_file:

@@ -182,6 +182,7 @@ describe("egress denial reports", () => {
       "rule_error",
       "websocket",
       "tls_handshake_failed",
+      "look_around",
     ]) {
       const one = await handler(
         post({ token: told, host: "git.example.com", port: 443, reason }),

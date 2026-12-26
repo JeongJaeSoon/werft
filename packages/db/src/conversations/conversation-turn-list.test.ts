@@ -26,7 +26,6 @@ import {
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import { saveBudgetLimit } from "../limits/budget-accounts.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { memberTeams } from "../schema.ts";
@@ -229,12 +228,6 @@ describe("an agent's conversation turns, for its admins", () => {
       name: "agent",
     });
     const reserve = conversationCallReserve(LIMITS);
-    await saveBudgetLimit(
-      db,
-      WORKSPACE,
-      { kind: "team", teamId },
-      { costUsd: null, tokens: reserve.tokens * 100 },
-    );
     const conversationId = await conversation(AGENT, PUBLIC);
     const place = await topic(AGENT, conversationId, PUBLIC);
     const calls = createPostgresConversationCalls(db);
@@ -1392,6 +1385,16 @@ describe("an agent's conversation turns, for its admins", () => {
     for (const item of page.items) {
       expect(item.budget_left_usd).toBe(
         item.refusal_reserve_cost_usd === null ? null : "0.010000",
+      );
+      expect(item).not.toHaveProperty("budget_held");
+    }
+    // That other calls held the budget goes beside that cost alone too.
+    await client.query(
+      "UPDATE conversation_turn_permits SET refused_budget_held = true",
+    );
+    for (const item of (await read(null)).items) {
+      expect(item.budget_held).toBe(
+        item.refusal_reserve_cost_usd === null ? undefined : true,
       );
     }
   });

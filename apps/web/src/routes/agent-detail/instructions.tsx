@@ -38,13 +38,14 @@ import {
 import { useManagesAgent } from "../../components/agent-access.tsx";
 import { toApiCard } from "../../components/agent-card-form.tsx";
 import { agentRefusal } from "../../components/agent-refusal.ts";
+import { published } from "../../components/agent-state.tsx";
 import { type Outcome, OutcomeLine } from "../../components/outcome.tsx";
 import { RevisionDiff } from "../../components/revision-diff.tsx";
 import { SECTION_BODY } from "../../components/section-body.ts";
 import { useI18n } from "../../i18n/i18n.tsx";
 import { savedOutcome } from "./held-settings.tsx";
 import { TakesFocus } from "./placement.tsx";
-import { releasedConnection } from "./releases.tsx";
+import { settingsConnection } from "./settings-history.tsx";
 import { draftVersion, shownVersion } from "./versions.tsx";
 
 const utf8 = new TextEncoder();
@@ -57,14 +58,14 @@ function requestBody(
   activate: boolean,
 ) {
   const { agents_md: _replaced, ...rest } = card;
-  const connection = detail.draft?.connection_id ?? releasedConnection(detail);
+  const connection = detail.draft?.connection_id ?? settingsConnection(detail);
   return {
     card: toApiCard({
       ...rest,
       ...(agentsMd === "" ? {} : { agents_md: agentsMd }),
     }),
     ...(connection ? { connection_id: connection } : {}),
-    ...(activate ? {} : { activate: false }),
+    activate,
   };
 }
 
@@ -97,10 +98,10 @@ interface Result {
  */
 export function AgentInstructions({
   detail,
-  releaseSection,
+  historySection,
 }: {
   readonly detail: AgentDetail;
-  readonly releaseSection: RefObject<HTMLDivElement | null>;
+  readonly historySection: RefObject<HTMLDivElement | null>;
 }) {
   const { t, locale } = useI18n();
   const { client } = useWerft();
@@ -114,7 +115,7 @@ export function AgentInstructions({
   // editor's does, so it never drops that save's other changes.
   const draft = draftVersion(detail);
   const base = (draft ?? shownVersion(detail))?.card;
-  const unpublished = detail.agent.active_release_id === null;
+  const unpublished = !published(detail.agent);
   // Null while not editing.
   const [text, setText] = useState<string | null>(null);
   const [result, setResult] = useState<Result | null>(null);
@@ -139,7 +140,7 @@ export function AgentInstructions({
     onMutate: () => setResult(null),
     onSuccess: async (updated) => {
       const {
-        release,
+        settings_save: settingsSave,
         warnings = [],
         agents_md_secret_lines: secretLines,
         ...stored
@@ -150,7 +151,7 @@ export function AgentInstructions({
       );
       setText(null);
       setResult({
-        outcome: savedOutcome(t, release),
+        outcome: savedOutcome(t, settingsSave),
         warnings: [
           ...(warnings.includes("agents_md_long")
             ? [
@@ -339,7 +340,7 @@ export function AgentInstructions({
           variant="link"
           size="sm"
           className="self-start px-0"
-          onClick={() => releaseSection.current?.focus()}
+          onClick={() => historySection.current?.focus()}
         >
           {t("agent.instructions.history")}
         </Button>

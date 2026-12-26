@@ -203,7 +203,6 @@ async function link(
     const id = randomUUID();
     // The bot token's name is this identity's alone.
     const bound = await bindCredentialRef(tx, {
-      principal: input.principal,
       workspaceId,
       credentialRef: input.credentialRef,
       identityId: id,

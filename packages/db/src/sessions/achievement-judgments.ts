@@ -26,6 +26,7 @@ import {
   type OutcomeEvidence,
   receiptActorOf,
   roleHolds,
+  withAgentsTold,
 } from "@werft-ai/platform";
 import {
   and,
@@ -281,7 +282,7 @@ function achievementOf({
     id: row.id,
     session_id: row.sessionId,
     agent_id: row.agentId,
-    agent_release_id: row.agentReleaseId,
+    agent_settings_id: row.agentReleaseId,
     rule_id: row.ruleId,
     rule_family_id: row.ruleFamilyId,
     type_id: row.typeId,
@@ -688,7 +689,7 @@ export function createPostgresAchievementJudgments(
         .limit(limit);
       return rows.reverse().map((row) => ({
         sequence: row.sequence,
-        message: row.message,
+        message: withAgentsTold(row.message),
         result: resultTextOf(row.resultJson),
       }));
     },

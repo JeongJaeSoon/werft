@@ -146,7 +146,6 @@ describe("agent waits", () => {
           kind: "pr_checks",
           repositoryId: "acme/api",
           pullRequestNumber: 412,
-          push: null,
         },
         baseline: { last_review: 7 },
         note: "fix what the checks say",
@@ -229,6 +228,29 @@ describe("agent waits", () => {
         wakeCount: 1,
       });
       expect(await countRows()).toBe(1);
+    });
+
+    test("a wait on a push, as an earlier version left it, is one row by the push's branch", async () => {
+      const onPush = (branch: string, intentId: string = randomUUID()) => ({
+        target: {
+          kind: "pr_checks" as const,
+          repositoryId: "acme/api",
+          pullRequestNumber: null,
+          push: { intentId, branch },
+        },
+      });
+      const first = await armed({ ...onPush("agent/one"), note: "first" });
+      const second = onPush("agent/one");
+      const again = await armed({ ...second, note: "second" });
+      expect(again).toMatchObject({
+        id: first.id,
+        note: "second",
+        target: second.target,
+      });
+      expect(await countRows()).toBe(1);
+      const other = await armed(onPush("agent/two"));
+      expect(other.id).not.toBe(first.id);
+      expect(await countRows()).toBe(2);
     });
 
     test("a turn a person started takes a new end date and asker; a woken turn keeps both", async () => {
@@ -729,6 +751,21 @@ describe("agent waits", () => {
           armedTurnSequence: null,
           armedTurnId: world.armedTurnId,
         }),
+      ],
+      [
+        "agent_waits_commit_check",
+        "a commit that is not a whole id",
+        () => ({ commitSha: "a".repeat(39) }),
+      ],
+      [
+        "agent_waits_commit_check",
+        "a commit on a wait for something else than checks",
+        () => ({ targetKind: "pr_merged", commitSha: "a".repeat(40) }),
+      ],
+      [
+        "agent_waits_target_check",
+        "no pull request yet, and no commit",
+        () => ({ pullRequestNumber: 0 }),
       ],
       [
         "agent_waits_target_check",

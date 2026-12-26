@@ -740,7 +740,7 @@ export function createConversationRepositoryReads(deps: {
     ): Promise<ConversationReadToolOutcome> {
       const startedAt = now().getTime();
       const fields = {
-        turn_id: turn.turnId,
+        conversation_turn_id: turn.turnId,
         agent_id: turn.agentId,
         tool: read.tool,
         repository_id: "repository" in read.args ? read.args.repository : null,

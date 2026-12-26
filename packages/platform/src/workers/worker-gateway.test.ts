@@ -5,6 +5,7 @@ import {
   GITHUB_FEATURES_NONE,
   githubPermissionsFor,
   runtimeConfigSchema,
+  WAITS_FOR_SESSION_REASON,
   WORKER_HEARTBEAT_INTERVAL_MS,
   WORKER_LEASE_SAFETY_MARGIN_MS,
 } from "@werft-ai/contracts";
@@ -37,6 +38,7 @@ import {
 } from "../testing/catalog-fakes.ts";
 import { acceptAllCheckpoints } from "../testing/checkpoints.ts";
 import { releasePolicy } from "../testing/github-fakes.ts";
+import { LIGHT_CHECKPOINTS_OPEN } from "./checkpoint-settings.ts";
 import type {
   ClaimInput,
   EgressAuthorization,
@@ -2238,7 +2240,10 @@ describe("WorkerGateway", () => {
         manifest_sha256: "0".repeat(64),
       },
       workspaceMcp: [docs],
-      githubMcp: { releaseId: "rel-1", tools: ["mcp__github__request_push"] },
+      githubMcp: {
+        releaseId: "rel-1",
+        tools: ["mcp__github__open_pull_request"],
+      },
     });
     const claimWith = async (neutral: boolean) => {
       const response = await createWorkerGateway({
@@ -2343,6 +2348,7 @@ describe("WorkerGateway", () => {
     expect(claimed.workspace).toEqual({ repository: null });
     expect(claimed.runtime_config).not.toHaveProperty("project_settings");
     expect(claimed.repository_access?.token).toStartWith("wer_");
+    expect(claimed.object_prefix).toBe(`sessions/${claimed.session_id}/`);
     expect(bootstrapClaimResponseSchema.safeParse(claimed).success).toBe(true);
     const [egress] = issued;
     if (!egress) throw new Error("claim was not asked to issue egress tokens");
@@ -2418,6 +2424,31 @@ describe("WorkerGateway", () => {
       status: 409,
       code: "CATALOG_MISMATCH",
       retryable: false,
+    });
+  });
+
+  test("only a worker started ahead of a session is told to wait for one", async () => {
+    const answered = async (outcome: "no_session" | "waits_for_session") =>
+      gateway({ claimAtomic: async () => ({ outcome }) })
+        .instance.bootstrapClaim(
+          { kind: "bootstrap" },
+          {
+            execution_id: "exec-1",
+            execution_generation: 0,
+            credential: { kind: "launch_nonce", nonce: "nonce" },
+          },
+        )
+        .then(
+          () => null,
+          (error: WorkerGatewayError) => error,
+        );
+    const nothing = { status: 404, code: "NOT_FOUND", retryable: true };
+    const unlaunched = await answered("no_session");
+    expect(unlaunched).toMatchObject(nothing);
+    expect(unlaunched?.reasonCode).toBeUndefined();
+    expect(await answered("waits_for_session")).toMatchObject({
+      ...nothing,
+      reasonCode: WAITS_FOR_SESSION_REASON,
     });
   });
 
@@ -2567,8 +2598,10 @@ describe("WorkerGateway", () => {
     expect(protocolCalls).toHaveLength(1);
   });
 
-  test("each ready checkpoint answer carries the workspace limit as saved now, not as the claim read it", async () => {
-    let workspaceLimit = 10 * 1024 ** 3;
+  const readyToSave = (options: {
+    checkpointWorkspaceLimitBytes?: () => Promise<number>;
+    checkpointLightWrite?: () => Promise<boolean>;
+  }) => {
     const instance = createWorkerGateway({
       work: work({
         async checkpointStateAtomic() {
@@ -2600,22 +2633,45 @@ describe("WorkerGateway", () => {
       },
       options: {
         sessionBudget: { costUsd: 1_000, tokens: null },
-        checkpointWorkspaceLimitBytes: async () => workspaceLimit,
+        ...options,
         leaseTtlMs: 30_000,
       },
     });
-    const ask = () =>
+    return () =>
       instance.requestCheckpoint(principal, {
         ...scope,
         preparation: { status: "ready" },
       });
+  };
+
+  test("no ready checkpoint answer asks for a light one while they are closed", async () => {
+    expect(LIGHT_CHECKPOINTS_OPEN).toBe(false);
+    const answer = await readyToSave({})();
+    expect(answer).toMatchObject({ status: "ready" });
+    expect(answer).not.toHaveProperty("light_checkpoint");
+  });
+
+  test("each ready checkpoint answer carries the workspace limit as saved now, not as the claim read it", async () => {
+    let workspaceLimit = 10 * 1024 ** 3;
+    let lightWrite = false;
+    const ask = readyToSave({
+      checkpointWorkspaceLimitBytes: async () => workspaceLimit,
+      checkpointLightWrite: async () => lightWrite,
+    });
     expect(await ask()).toMatchObject({
       checkpoint_workspace_limit_bytes: 10 * 1024 ** 3,
     });
+    expect(await ask()).not.toHaveProperty("light_checkpoint");
     workspaceLimit = 20 * 1024 ** 3;
-    expect(await ask()).toMatchObject({
+    lightWrite = true;
+    const light = await ask();
+    expect(light).toMatchObject({
       checkpoint_workspace_limit_bytes: 20 * 1024 ** 3,
+      light_checkpoint: true,
     });
+    // What a worker of the releases before listens for. It would leave out
+    // what the session pushed, so it is told nothing and saves whole.
+    expect(light).not.toHaveProperty("remote_base");
   });
 
   describe("protectedCommits", () => {

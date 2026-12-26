@@ -541,6 +541,10 @@ describe("Claude checkpoint codec", () => {
     const remoteBase = {
       commits: ["1".repeat(40)],
       needs: ["2".repeat(40), "1".repeat(40)],
+      merged: [
+        { commit: "3".repeat(40), branch: "side" },
+        { commit: "4".repeat(40) },
+      ],
     };
     const light = manifest({
       version: 3,
@@ -579,6 +583,9 @@ describe("Claude checkpoint codec", () => {
       { ...remoteBase, commits: [] },
       { ...remoteBase, needs: ["1".repeat(40), "1".repeat(40)] },
       { ...remoteBase, commits: ["abc1234"] },
+      { ...remoteBase, merged: [] },
+      { ...remoteBase, merged: [{ commit: "3".repeat(40), branch: "" }] },
+      { ...remoteBase, merged: [{ commit: "3".repeat(40), by: "someone" }] },
       { ...remoteBase, origin: "https://example.invalid/repo.git" },
     ]) {
       expect(

@@ -37,7 +37,6 @@ describe("the folded pull request tail", () => {
       sessionId: SESSION,
       sessionUrl: `https://console.example.com/sessions/${SESSION}`,
       commit: COMMIT,
-      pushRequestId: "p-1",
       record: { ...LINKED, agentId: "agent-1", agentReleaseId: "sha256:f5" },
       ...overrides,
     });
@@ -47,14 +46,12 @@ describe("the folded pull request tail", () => {
       [
         "---",
         PULL_REQUEST_TAIL_MARKER,
-        "<!-- agent-platform:push-request p-1 -->",
         `Opened in a Werft session · [session](<https://console.example.com/sessions/${SESSION}>) · commit \`cacbb01\``,
         "",
         "<details><summary>Details</summary>",
         "",
         `- Session: \`${SESSION}\``,
         "- Agent: `agent-1`, release `sha256:f5`",
-        "- Push request: `p-1`",
         "- Trigger: web",
         "- Started by: GitHub account linked (octocat)",
         "</details>",
@@ -69,7 +66,7 @@ describe("the folded pull request tail", () => {
   test("names the session by id alone without a console", () => {
     const tail = render({ sessionUrl: null });
     expect(tail).toContain(
-      `${PULL_REQUEST_TAIL_MARKER}\n<!-- agent-platform:push-request p-1 -->\nOpened in a Werft session · commit \`cacbb01\`\n`,
+      `${PULL_REQUEST_TAIL_MARKER}\nOpened in a Werft session · commit \`cacbb01\`\n`,
     );
     expect(tail).toContain(`- Session: \`${SESSION}\``);
     expect(tail).not.toContain("console.example.com");

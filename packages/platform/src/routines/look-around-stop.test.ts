@@ -21,6 +21,7 @@ function routineOf(): RoutineRecord {
     createdByUserId: crypto.randomUUID(),
     name: "Look around",
     instructions: "Look around the repository.",
+    foundBySearch: null,
     schedule: { kind: "daily", time },
     timeZone,
     installationId: crypto.randomUUID(),
@@ -34,6 +35,7 @@ function routineOf(): RoutineRecord {
     nextRunAt: AT,
     consecutiveMisses: 0,
     makerChecked: true,
+    revision: 0,
     createdAt: AT,
     deletedAt: null,
   };
@@ -43,6 +45,7 @@ const runOf = (routineId: string, i: number): RoutineRunRecord => ({
   id: crypto.randomUUID(),
   routineId,
   scheduledAt: AT + i,
+  manual: false,
   state: "ended",
   reason: null,
   missedCount: 0,

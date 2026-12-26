@@ -22,6 +22,8 @@ export type RestartedItem = {
         /** Null for a reply. */
         repository: string | null;
         pullRequestNumber: number | null;
+        /** The commit whose checks it waited for. */
+        commitSha: string | null;
         branch: string | null;
       };
     }

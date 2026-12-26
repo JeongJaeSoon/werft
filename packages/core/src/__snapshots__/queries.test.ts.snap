@@ -256,17 +256,26 @@ exports[`query keys 1`] = `
     "id-1",
     "egress-denials",
   ],
-  "sessionGithubWork": [
+  "sessionHandoffs": [
     {
       "actor": "user:u-1",
       "workspace": "w-1",
     },
     "sessions",
     "id-1",
-    "github-work",
+    "handoffs",
   ],
   "sessionLaunchRecords": [Function],
   "sessionOutcomes": [Function],
+  "sessionPushes": [
+    {
+      "actor": "user:u-1",
+      "workspace": "w-1",
+    },
+    "sessions",
+    "id-1",
+    "pushes",
+  ],
   "sessionRestarts": [Function],
   "sessionShare": [
     {
@@ -1028,10 +1037,10 @@ exports[`query options and the request each query makes 1`] = `
       "retry": false,
     },
   },
-  "sessionGithubWorkQuery": {
+  "sessionHandoffsQuery": {
     "calls": [
       [
-        "/v1/sessions/{id}/push-requests",
+        "/v1/sessions/{id}/handoffs",
         {
           "params": {
             "path": {
@@ -1049,7 +1058,7 @@ exports[`query options and the request each query makes 1`] = `
         },
         "sessions",
         "id-1",
-        "github-work",
+        "handoffs",
       ],
       "refetchInterval": [Function],
       "retry": false,
@@ -1108,6 +1117,33 @@ exports[`query options and the request each query makes 1`] = `
         "outcomes",
       ],
       "refetchInterval": 60000,
+      "retry": false,
+    },
+  },
+  "sessionPushesQuery": {
+    "calls": [
+      [
+        "/v1/sessions/{id}/pushes",
+        {
+          "params": {
+            "path": {
+              "id": "id-1",
+            },
+          },
+        },
+      ],
+    ],
+    "options": {
+      "queryKey": [
+        {
+          "actor": "user:u-1",
+          "workspace": "w-1",
+        },
+        "sessions",
+        "id-1",
+        "pushes",
+      ],
+      "refetchInterval": 15000,
       "retry": false,
     },
   },

@@ -16,8 +16,6 @@
 #                                        made through the key route with the owner's web login
 #   scripts/local.sh demo-agent <agent slug>
 #                                        print the id of a demo agent (e.g. release-notes), the agent_id a session names
-#   scripts/local.sh demo-release <agent slug>
-#                                        print the active release id of a demo agent (e.g. release-notes)
 #   scripts/local.sh forget-lost-checkpoints
 #                                        after a Docker restart: give up the lost checkpoints, keep the rest
 #   scripts/local.sh demo-accounts       add whichever demo account, agent or session is missing to a running stack
@@ -616,19 +614,8 @@ demo_agent() {
   agent=$(demo_read "SELECT a.id FROM agents a
     JOIN workspaces w ON w.id = a.workspace_id
     WHERE w.slug = 'demo' AND a.slug = '$1' AND a.active_release_id IS NOT NULL")
-  [ -n "$agent" ] || die "demo agent $1 has no active release; start the stack with scripts/local.sh up --fake-model"
+  [ -n "$agent" ] || die "demo agent $1 is not published; start the stack with scripts/local.sh up --fake-model"
   printf '%s\n' "$agent"
-}
-
-demo_release() {
-  [ "$#" -eq 1 ] || die "usage: scripts/local.sh demo-release <agent slug>"
-  [[ "$1" =~ ^[a-z0-9-]+$ ]] || die "an agent slug is lowercase letters, digits and hyphens"
-  local release
-  release=$(demo_read "SELECT a.active_release_id FROM agents a
-    JOIN workspaces w ON w.id = a.workspace_id
-    WHERE w.slug = 'demo' AND a.slug = '$1' AND a.active_release_id IS NOT NULL")
-  [ -n "$release" ] || die "demo agent $1 has no active release; start the stack with scripts/local.sh up --fake-model"
-  printf '%s\n' "$release"
 }
 
 # The API refuses to start in exactly the state this fixes, so a one-off
@@ -661,7 +648,6 @@ case "${1:-}" in
   logs) shift; logs "$@" ;;
   demo-key) shift; demo_key "$@" ;;
   demo-agent) shift; demo_agent "$@" ;;
-  demo-release) shift; demo_release "$@" ;;
   forget-lost-checkpoints) forget_lost_checkpoints ;;
   demo-accounts) demo_accounts ;;
   store-keys) store_keys ;;

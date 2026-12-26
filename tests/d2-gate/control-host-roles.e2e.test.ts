@@ -76,7 +76,7 @@ async function reconnect(): Promise<void> {
   api = new PublicApi(
     apiUrl.toString().replace(/\/$/, ""),
     env.apiKey,
-    env.releaseId,
+    env.agentId,
     env.approveCookie,
   );
   const databaseUrl = new URL(env.databaseUrl);
@@ -148,12 +148,7 @@ async function executions(sessionId: string) {
 describe.skipIf(env === null)("control host roles", () => {
   beforeAll(async () => {
     if (!env) return;
-    api = new PublicApi(
-      env.apiUrl,
-      env.apiKey,
-      env.releaseId,
-      env.approveCookie,
-    );
+    api = new PublicApi(env.apiUrl, env.apiKey, env.agentId, env.approveCookie);
     db = database(env.databaseUrl);
     messages = new Messages(env.messagesUrl);
     workers = new Workers(env.installation, env.out);

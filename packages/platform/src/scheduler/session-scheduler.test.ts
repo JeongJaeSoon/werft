@@ -76,6 +76,7 @@ import type {
   WorkspaceReclaimClaim,
   WorkspaceTtls,
 } from "./ports/scheduler-store.ts";
+import type { GiveWarmInput } from "./ports/warm-launch-store.ts";
 import {
   DEFAULT_DETACHED_WORKSPACE_TTL_MS,
   DEFAULT_LAUNCH_FAILURE_LIMIT,
@@ -438,6 +439,31 @@ class MemoryStore implements SchedulerStore {
       throw new Error("seeded intent is complete");
     }
     return { ...seeded, operationId: seeded.operationId };
+  }
+
+  /** One of `warm`, to any session that could launch; no slot is asked for. */
+  async giveWarm(input: GiveWarmInput): Promise<StoredLaunchIntent | null> {
+    if (!this.warm) return null;
+    const given = await this.reserveLaunch({
+      ...input,
+      slotLimit: Number.POSITIVE_INFINITY,
+    });
+    if (given !== null) this.warm -= 1;
+    return given;
+  }
+
+  // Starting and retiring them is tested on the real store (`warm-pass.test.ts`
+  // of the db package); here none stand.
+  async reserveWarm() {
+    return null;
+  }
+
+  async standingWarm() {
+    return [];
+  }
+
+  async retireWarm() {
+    return false;
   }
 
   async requestReplacement(
@@ -876,6 +902,7 @@ class MemoryStore implements SchedulerStore {
             this.storageNow() - (this.backgroundSince.get(row.sessionId) ?? 0),
           busy: this.busySessions.has(row.sessionId),
           stayed: this.stayedSessions.has(row.sessionId),
+          unsaved: false,
         })),
       asked: rows.flatMap((row) => {
         const asked = this.handovers.get(row.executionId);
@@ -7318,6 +7345,28 @@ describe("starts out at the provider at once", () => {
     expect(h.store.locked).toBe(false);
   });
 
+  test("a pass whose start failed gives the warm seat left to no session passed over", async () => {
+    const h = harness(1);
+    const [starting, passed] = h.store.addUnassigned(2) as [string, string];
+    const starts = holdStarts(h.backend);
+    h.store.recordObservation = async () => {
+      throw new Error("observation write refused");
+    };
+    h.store.warm = 1;
+    const asked: boolean[] = [];
+    h.store.giveWarm = async (input) => {
+      if (input.sessionId === passed) {
+        asked.push(input.leaveVolume ?? false);
+        starts.release(starting);
+        await settle();
+      }
+      return null;
+    };
+
+    await expect(h.run()).rejects.toThrow("observation write refused");
+    expect(asked).toEqual([false]);
+  });
+
   describe("step 1's rebuilds", () => {
     /** Launches `count`, then loses their containers: the next pass rebuilds each. */
     async function missing(
@@ -10154,6 +10203,10 @@ describe("turns that hold a slot while they wait on a person", () => {
     };
 
     expect((await h.run()).parksHastened).toEqual([]);
+    // Nor with a warm seat up that it does not take.
+    h.store.warm = 1;
+    h.store.giveWarm = async () => null;
+    expect((await h.run()).parksHastened).toEqual([]);
     // Once that time has passed it is counted as anyone is.
     h.store.inspectDemand = inspect;
     expect((await h.run()).parksHastened).toEqual([refOf(wait)]);
@@ -10767,9 +10820,11 @@ describe("idle workers whose session left background work running", () => {
       };
 
       const warm = setUp(1);
-      expect(launchedSessions(warm.h, (await warm.h.run()).launched)).toEqual([
+      const summary = await warm.h.run();
+      expect(launchedSessions(warm.h, summary.warmGiven)).toEqual([
         warm.person,
       ]);
+      expect(summary.launched).toEqual([]);
 
       // The same line with no warm seat, said or not: the one in line first.
       for (const none of [setUp(0), setUp(undefined)]) {
@@ -10782,9 +10837,99 @@ describe("idle workers whose session left background work running", () => {
       const nobody = harness(1, IDLE);
       const [only] = nobody.store.addUnassigned(1);
       nobody.store.warm = 1;
-      expect(launchedSessions(nobody, (await nobody.run()).launched)).toEqual([
+      expect(launchedSessions(nobody, (await nobody.run()).warmGiven)).toEqual([
         only,
       ]);
+    });
+
+    test("a person's session no warm worker can be given to still has a background worker asked for it", async () => {
+      const h = harness(1, IDLE);
+      const { ref } = backgroundWorker(h, "bg", 10 * MINUTE);
+      personWaiting(h);
+      h.store.warm = 1;
+      h.store.giveWarm = async () => null;
+
+      expect((await h.run()).seatHandoversAsked).toEqual([ref]);
+    });
+
+    /** Each of `sessionIds` would go on from its own volume as that is. */
+    function keepVolumes(h: ReturnType<typeof harness>, sessionIds: string[]) {
+      const give = h.store.giveWarm.bind(h.store);
+      h.store.giveWarm = async (input) =>
+        sessionIds.includes(input.sessionId) && !input.leaveVolume
+          ? null
+          : give(input);
+    }
+
+    test("a session that would go on from its own volume takes a free slot, and with none a warm seat only once nobody behind it takes it", async () => {
+      const free = harness(1, IDLE);
+      const [keeps] = free.store.addUnassigned(1) as [string];
+      keepVolumes(free, [keeps]);
+      free.store.warm = 1;
+      const own = await free.run();
+      expect(launchedSessions(free, own.launched)).toEqual([keeps]);
+      expect(own.warmGiven).toEqual([]);
+
+      for (const warm of [1, 2]) {
+        const full = harness(1, IDLE);
+        backgroundWorker(full, "bg", MINUTE);
+        const [ahead, behind] = full.store.addUnassigned(2) as [string, string];
+        keepVolumes(full, [ahead]);
+        full.store.warm = warm;
+        const summary = await full.run();
+        expect(launchedSessions(full, summary.warmGiven)).toEqual(
+          [behind, ahead].slice(0, warm),
+        );
+        expect(summary.launched).toEqual([]);
+      }
+    });
+
+    test("no idle worker is stopped for a session that left its volume for a warm seat", async () => {
+      const setUp = (warm: number, waiting = 1) => {
+        const h = harness(1);
+        const row = h.store.seedActive({
+          claimed: true,
+          executionId: "idle-a",
+          image: "sha256:worker:test",
+          observedState: "running",
+        });
+        h.backend.containers.set("idle-a#1", {
+          exited: false,
+          generation: 1,
+          operationId: row.operationId ?? "op",
+          sessionId: row.sessionId,
+        });
+        h.store.idleSince.set(row.sessionId, 1_000);
+        const line = h.store.addUnassigned(waiting);
+        keepVolumes(h, line);
+        h.store.warm = warm;
+        return { h, line };
+      };
+      expect((await setUp(1).h.run()).idleWorkersStopped).toEqual([]);
+      expect((await setUp(0).h.run()).idleWorkersStopped).toHaveLength(1);
+
+      // The one given it was not counted, as it just gave its slot back for
+      // room: the one ahead of it, which takes no warm seat, still is.
+      const { h, line } = setUp(1, 2);
+      const [unfit, returned] = line;
+      const give = h.store.giveWarm.bind(h.store);
+      h.store.giveWarm = async (input) =>
+        input.sessionId === unfit ? null : give(input);
+      const inspect = h.store.inspectDemand.bind(h.store);
+      h.store.inspectDemand = async (input) => {
+        const demand = await inspect(input);
+        return {
+          ...demand,
+          waiting: demand.waiting.map((session) =>
+            session.sessionId === returned
+              ? { ...session, returnedForRoom: true }
+              : session,
+          ),
+        };
+      };
+      const summary = await h.run();
+      expect(launchedSessions(h, summary.warmGiven)).toEqual([returned]);
+      expect(summary.idleWorkersStopped).toHaveLength(1);
     });
 
     test("warm seats are a person's beside a handover's slot, after the seats the line's yields keep", async () => {
@@ -10806,7 +10951,8 @@ describe("idle workers whose session left background work running", () => {
       // The yield's seat goes by the line, the handover's to the next
       // person, and the warm one to the person after them.
       const one = setUp(1);
-      expect(launchedSessions(one.h, (await one.h.run()).launched)).toEqual([
+      const { warmGiven, launched } = await one.h.run();
+      expect(launchedSessions(one.h, [...warmGiven, ...launched])).toEqual([
         one.first,
         one.second,
         one.third,

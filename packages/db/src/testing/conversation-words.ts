@@ -1,13 +1,14 @@
 // Test fixtures only: a word put wherever a conversation's words are kept.
 import { randomBytes, randomUUID } from "node:crypto";
 import { type SQL, sql } from "drizzle-orm";
-import { recordSessionPush } from "../action/session-pushes.ts";
+import { createPostgresSessionPushes } from "../action/session-pushes.ts";
 import type { Database } from "../queries.ts";
 import { createPostgresRoutineStore } from "../routines/routine-store.ts";
 import { inputReceiptError } from "../sessions/finalize-terminal.ts";
 import { insertSystemReceipt } from "../sessions/receipt-writes.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {
+  besideAgent,
   HIDING_CHANNEL,
   HIDING_TEAM,
   type HidingTopic,
@@ -129,6 +130,16 @@ export async function putWords(
       ${JSON.stringify([{ path: `notes/${word}.md`, outcome: "refused" }])}::jsonb
     FROM turns t WHERE t.session_id = ${sessionId}::uuid LIMIT 1`);
   await achieved(db, world, sessionId, word);
+  for (const [columns, values] of [
+    [sql`giver_session_id, giver_turn_sequence`, sql`${sessionId}::uuid, 1`],
+    [
+      sql`giver_topic_id, giver_turn_id, giver_source_ts, conversation_id`,
+      sql`${topicId}::uuid, ${turnId}::uuid, '1700000000.000001',
+        ${conversationId}::uuid`,
+    ],
+  ] as const) {
+    await handedOn(db, world, { columns, values }, word);
+  }
 
   const webInput = randomUUID();
   await run(sql`
@@ -298,9 +309,31 @@ export async function putWords(
   }
 }
 
+/** Work handed to another agent of the workspace, which has not begun. */
+async function handedOn(
+  db: Database,
+  world: HidingWorld,
+  giver: { columns: SQL; values: SQL },
+  word: string,
+): Promise<void> {
+  const id = randomUUID();
+  const { agentId: receiverId } = await besideAgent(db, world);
+  await db.execute(sql`
+    INSERT INTO agent_handoffs (id, workspace_id, giver_agent_id,
+      receiver_agent_id, send_key, title, asked_by_user_id, person_wrote_at,
+      next_open_at, ${giver.columns})
+    VALUES (${id}::uuid, ${world.workspaceId}::uuid, ${world.agentId}::uuid,
+      ${receiverId}::uuid, ${randomUUID()}, ${word},
+      ${idOf(world.member)}::uuid, now(), now(), ${giver.values})`);
+  await db.execute(sql`
+    INSERT INTO handoff_messages (handoff_id, sequence, kind, written_key,
+      body)
+    VALUES (${id}::uuid, 1, 'request', 'request', ${word})`);
+}
+
 /**
  * What failed in the session, by its words: a call a person denied, an
- * attempt, the input it was at, and a push that was refused for a file.
+ * attempt, the input it was at, and the pushes that were refused.
  */
 async function failed(
   db: Database,
@@ -335,7 +368,10 @@ async function failed(
     error: inputReceiptError({ status: "failed", reason: said }),
     requestId: null,
   });
-  await recordSessionPush(db, {
+  const commit = () => randomBytes(20).toString("hex");
+  await createPostgresSessionPushes(db).end({
+    id: null,
+    unknown: false,
     ownerId: world.workspaceId,
     sessionId,
     turnId: "1",
@@ -346,15 +382,19 @@ async function failed(
     },
     requestId: randomUUID(),
     repositoryId: "app",
-    command: {
-      ref: "refs/heads/fix/it",
-      commit: randomBytes(20).toString("hex"),
-    },
+    command: { ref: "refs/heads/fix/it", previous: null, commit: commit() },
     policyApproval: null,
     policyFields: null,
     outcome: { state: "failed", refusal: "secret_found", files: [path] },
     reason: `files: ${path}`,
   });
+  // One GitHub turned down, on a branch named after what was said.
+  await db.execute(sql`
+    INSERT INTO session_pushes (id, owner_id, session_id, turn_sequence,
+      request_id, actor, repository_id, ref, commit, state, reason, ended_at)
+    VALUES (gen_random_uuid(), ${world.workspaceId}, ${sessionId}::uuid, 1,
+      ${randomUUID()}, '{}'::jsonb, 'app', ${`refs/heads/fix/${word}`},
+      ${commit()}, 'refused', ${said}, now())`);
 }
 
 /**

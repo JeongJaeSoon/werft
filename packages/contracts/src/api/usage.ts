@@ -517,6 +517,9 @@ export const usageToolCallsResponseSchema = z
             occurred_at: timestampSchema,
             duration_ms: countSchema.nullable(),
             outcome: z.enum(USAGE_TOOL_CALL_OUTCOME_VALUES),
+            // The model call that asked for it; absent when none is known, or
+            // when it is one the caller may not open.
+            model_call_id: z.string().optional(),
           })
           .strict(),
       )

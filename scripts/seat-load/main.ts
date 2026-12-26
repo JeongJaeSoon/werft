@@ -255,27 +255,27 @@ async function makeAgent(slug: string) {
     201,
   );
   deleteAtEnd(apiUrl, "cookie" in owner ? owner.cookie : "", made.agent.id);
-  const { release } = await call<{ release: { id: string } }>(
+  const { settings } = await call<{ settings: { id: string } }>(
     owner,
     "POST",
-    `/v1/agents/${made.agent.id}/releases`,
+    `/v1/agents/${made.agent.id}/settings`,
     {
       version_id: made.versions[0]?.id,
       connection_id: connection?.id,
     },
   );
   await call(owner, "POST", `/v1/agents/${made.agent.id}/activate`, {
-    release_id: release.id,
+    settings_id: settings.id,
     expected_revision: made.agent.activation_revision,
   });
-  return { agentId: made.agent.id, releaseId: release.id };
+  return { agentId: made.agent.id };
 }
 
 const SCOPES = ["sessions:read", "sessions:write", "sessions:control"];
 const openings = openingsOf(scenario, until);
 type Principal = {
   kind: "person" | "agent";
-  releaseId: string;
+  agentId: string;
   key: string;
   answer: Auth;
 };
@@ -316,7 +316,7 @@ await pool(owners, 6, async ([name, kind]) => {
     );
     principals.set(name, {
       kind,
-      releaseId: agent.releaseId,
+      agentId: agent.agentId,
       key: made.secret,
       answer: owner,
     });
@@ -373,7 +373,7 @@ await pool(owners, 6, async ([name, kind]) => {
   );
   principals.set(name, {
     kind,
-    releaseId: people?.releaseId ?? "",
+    agentId: people?.agentId ?? "",
     key: made.secret,
     answer: member,
   });
@@ -501,7 +501,7 @@ async function open(o: Opening): Promise<string> {
     { key: p.key },
     "POST",
     "/v1/sessions",
-    { agent_release_id: p.releaseId, message: nextTurn(o) },
+    { agent_id: p.agentId, message: nextTurn(o) },
     201,
   );
   sessions[id] = {

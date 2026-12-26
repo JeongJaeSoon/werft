@@ -68,6 +68,8 @@ export const turnRan = [
 export type ContextCoverage = {
   lastRanTurn: number | null;
   checkpointedTurn: number | null;
+  /** The last turn a worker left unsaved, which its thread was told of. */
+  unsavedTurn: number | null;
 };
 
 export async function contextCoverage(
@@ -78,15 +80,19 @@ export async function contextCoverage(
     | "checkpointRevision"
     | "checkpointPendingReason"
     | "contextResetCheckpointRevision"
+    | "unsavedTurnSequence"
   >,
   revision?: number | null,
 ): Promise<ContextCoverage> {
+  const unsavedTurn = session.unsavedTurnSequence;
   const [ran] = await tx
     .select({ sequence: max(turns.sequence) })
     .from(turns)
     .where(and(eq(turns.sessionId, session.id), ...turnRan));
   const lastRanTurn = ran?.sequence ?? null;
-  if (!hasRestorePoint(session)) return { lastRanTurn, checkpointedTurn: null };
+  if (!hasRestorePoint(session)) {
+    return { lastRanTurn, checkpointedTurn: null, unsavedTurn };
+  }
   const [pointer] = await tx
     .select({ sequence: turns.sequence })
     .from(checkpoints)
@@ -98,7 +104,11 @@ export async function contextCoverage(
       ),
     )
     .limit(1);
-  return { lastRanTurn, checkpointedTurn: pointer?.sequence ?? null };
+  return {
+    lastRanTurn,
+    checkpointedTurn: pointer?.sequence ?? null,
+    unsavedTurn,
+  };
 }
 
 /**
@@ -140,8 +150,9 @@ export async function ranAfter(
 
 /**
  * Whether a new engine session would silently lose turns: a turn
- * ran that neither the trusted checkpoint covers nor a start_fresh decision
- * already wrote off. Turn sequences start at 1, so 0 stands for "none".
+ * ran that neither the trusted checkpoint covers, nor a start_fresh decision
+ * already wrote off, nor a worker left unsaved with the thread told of it.
+ * Turn sequences start at 1, so 0 stands for "none".
  */
 export function contextGap(
   session: Pick<SessionRow, "contextResetTurnSequence">,
@@ -151,6 +162,7 @@ export function contextGap(
   const covered = Math.max(
     coverage.checkpointedTurn ?? 0,
     session.contextResetTurnSequence ?? 0,
+    coverage.unsavedTurn ?? 0,
   );
   return coverage.lastRanTurn > covered;
 }
@@ -249,6 +261,7 @@ export async function contextGapAttention(
     | "checkpointPendingReason"
     | "contextResetCheckpointRevision"
     | "contextResetTurnSequence"
+    | "unsavedTurnSequence"
   >,
 ): Promise<SessionAttention | null> {
   if (

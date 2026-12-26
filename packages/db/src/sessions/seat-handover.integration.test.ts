@@ -14,6 +14,7 @@ import {
   type SessionCatalog,
   seatHandoversWanted,
   type TerminateExecutionResult,
+  type WarmLaunchIntent,
 } from "@werft-ai/platform";
 import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
@@ -33,11 +34,21 @@ import {
 import type { Database } from "../queries.ts";
 import { createPostgresRoutineStore } from "../routines/routine-store.ts";
 import * as schema from "../schema.ts";
-import { attempts, sessions, turns, workerLaunches } from "../schema.ts";
+import {
+  attempts,
+  events,
+  sessions,
+  turns,
+  workerLaunches,
+} from "../schema.ts";
 import { testWorkerGateway, workerOf } from "../testing/gateway.ts";
 import { planLaunchFor } from "../testing/launches.ts";
 import { routineInput, routineWorld } from "../testing/routines.ts";
-import { claimedSession, newPartitionedSession } from "../testing/sessions.ts";
+import {
+  claimedSession,
+  moveToPartition,
+  newPartitionedSession,
+} from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
 import { NEW_WORKER_LINE, stoppedBackgroundLine } from "./cut-off-input.ts";
 import { turnPersonFlags } from "./queue-keys.ts";
@@ -111,10 +122,25 @@ class RunningBackend implements ExecutionBackend {
     return reference;
   }
 
-  async ensureExecution(intent: LaunchIntent): Promise<EnsureExecutionResult> {
+  ensureExecution(intent: LaunchIntent): Promise<EnsureExecutionResult> {
+    return this.build(intent);
+  }
+
+  ensureWarm(intent: WarmLaunchIntent): Promise<EnsureExecutionResult> {
+    return this.build(intent);
+  }
+
+  async markWarmGiven(ref: ExecutionRef, sessionId: string): Promise<void> {
+    const found = this.running.get(ref.executionId);
+    if (found) found.sessionId = sessionId;
+  }
+
+  private async build(
+    intent: LaunchIntent | WarmLaunchIntent,
+  ): Promise<EnsureExecutionResult> {
     if (!this.running.has(intent.executionId)) {
       this.nonces.set(intent.executionId, await intent.issueBootstrapNonce());
-      this.launched.push(intent.sessionId);
+      if (intent.sessionId !== null) this.launched.push(intent.sessionId);
     }
     const providerRef = `ctr-${intent.executionId}`;
     this.running.set(intent.executionId, {
@@ -376,6 +402,7 @@ function stage({ db, connectForLock }: Opened) {
 
   const pass = (
     slotLimit: number,
+    warmSeats = 0,
     logger: Parameters<typeof runScheduler>[0]["logger"] = NO_LOGS,
   ) =>
     runScheduler({
@@ -386,6 +413,7 @@ function stage({ db, connectForLock }: Opened) {
       resources: RESOURCES,
       slotLimit,
       store,
+      warmSeats: async () => warmSeats,
       workerIdleSec: async () => IDLE_SEC,
       turnYield: async () => ({
         enabled: false,
@@ -491,6 +519,7 @@ function seatHandover(open: () => Promise<Opened>) {
         idleForMs: expect.any(Number),
         busy: false,
         stayed: false,
+        unsaved: false,
       },
     ]);
     const idleForMs = listed.workers[0]?.idleForMs ?? 0;
@@ -1221,6 +1250,46 @@ function seatHandover(open: () => Promise<Opened>) {
     expect((await s.stateOf(worker)).asked).toBe(false);
   }, 60_000);
 
+  test("with a warm seat to give no worker is asked; once it was given too, the next person has the background worker idle longest asked, and takes its slot", async () => {
+    const s = await staged();
+    const five = await s.background(300);
+    const ten = await s.background(600);
+    expect((await s.pass(3, 1)).warmStarted).toHaveLength(1);
+    // Warm workers are started for the default partition.
+    const person = async (owner: string) => {
+      const sessionId = await s.inLine(WEB, owner, 60);
+      await moveToPartition(s.db, sessionId, "default");
+      return sessionId;
+    };
+
+    await person("user:first");
+    const given = await s.pass(2, 1);
+    expect(given.warmGiven).toHaveLength(1);
+    expect(given.seatHandoversAsked).toEqual([]);
+
+    const second = await person("user:second");
+    const full = await s.pass(3, 1);
+    expect(full.launched).toEqual([]);
+    expect(full.seatHandoversAsked).toEqual([ten.ref]);
+    expect((await s.stateOf(five)).asked).toBe(false);
+
+    expect((await s.poll(ten)).stop_background).toBe(true);
+    await s.stopsAndCaptures(ten, ["npm", "tsc"]);
+    await s.gone(ten);
+    await s.pass(3, 1);
+    expect(s.backend.launched).toEqual([second]);
+    const [stopped] = await s.db
+      .select({ payload: events.payload })
+      .from(events)
+      .where(
+        and(
+          eq(events.sessionId, ten.sessionId),
+          sql`${events.payload}->>'subtype' = 'background_tasks_stopped'`,
+        ),
+      );
+    expect(stopped?.payload).toMatchObject({ commands: ["npm", "tsc"] });
+  }, 60_000);
+
   test("a routine's session in line asks a handover", async () => {
     const s = await staged();
     const worker = await s.background(600);
@@ -1228,7 +1297,7 @@ function seatHandover(open: () => Promise<Opened>) {
     await s.inLine({ kind: "routine" }, "agent:routine", 900);
     const sink = new MemoryLogSink();
 
-    const summary = await s.pass(1, createLogger({ sinks: [sink] }));
+    const summary = await s.pass(1, 0, createLogger({ sinks: [sink] }));
 
     expect(summary.seatHandoversAsked).toEqual([worker.ref]);
     expect(

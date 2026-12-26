@@ -64,10 +64,14 @@ export const agentWaits = pgTable(
     sourceTs: text("source_ts"),
     targetKind: text("target_kind").$type<WaitTargetKind>().notNull(),
     repositoryId: text("repository_id"),
-    // Null until the pull request the session's push opens has a number.
+    // 0 for a commit with no pull request: the version before this one reads
+    // null as a wait on a push, and stops reading every wait at a row that
+    // names neither.
     pullRequestNumber: integer("pull_request_number"),
-    // The session's own push it waits on first, and the branch it goes to.
-    // No foreign key: a session's cleanup takes both rows.
+    // The commit whose checks it waits for; null for one armed before that.
+    commitSha: text("commit_sha"),
+    // The session's own push a wait of an earlier version waits on first, and
+    // the branch it goes to. Nothing writes them any more.
     pushIntentId: uuid("push_intent_id"),
     pushBranch: text("push_branch"),
     slackThreadKey: text("slack_thread_key"),
@@ -206,7 +210,7 @@ export const agentWaits = pgTable(
       sql`CASE
         WHEN ${table.targetKind} IN ('pr_checks', 'pr_review', 'pr_merged')
           THEN ${table.repositoryId} IS NOT NULL AND char_length(${table.repositoryId}) BETWEEN 1 AND 256
-            AND coalesce(${table.pullRequestNumber} > 0, ${table.pushIntentId} IS NOT NULL)
+            AND coalesce(${table.pullRequestNumber} > 0 OR (${table.pullRequestNumber} = 0 AND ${table.commitSha} IS NOT NULL), ${table.pushIntentId} IS NOT NULL)
             AND ${table.slackThreadKey} IS NULL
         WHEN ${table.targetKind} = 'slack_reply'
           THEN ${table.slackThreadKey} IS NOT NULL AND char_length(${table.slackThreadKey}) BETWEEN 1 AND 256
@@ -218,6 +222,10 @@ export const agentWaits = pgTable(
       sql`(${table.pushIntentId} IS NULL) = (${table.pushBranch} IS NULL)
         AND (${table.pushBranch} IS NULL OR char_length(${table.pushBranch}) BETWEEN 1 AND 256)
         AND (${table.pushIntentId} IS NULL OR (${table.sessionId} IS NOT NULL AND ${table.repositoryId} IS NOT NULL))`,
+    ),
+    check(
+      "agent_waits_commit_check",
+      sql`${table.commitSha} IS NULL OR (${table.targetKind} = 'pr_checks' AND ${table.commitSha} ~ '^[0-9a-f]{40}$')`,
     ),
     check(
       "agent_waits_baseline_check",

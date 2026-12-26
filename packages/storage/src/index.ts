@@ -20,7 +20,6 @@ export {
   describeBucketEncryption,
   describeBucketProtection,
 } from "./checkpoint-objects.ts";
-export { rangeAttribution } from "./commit-range-attribution.ts";
 export {
   createGitWorkspaceBundleVerifier,
   DEFAULT_GIT_VERIFY_TIMEOUT_MS,
@@ -29,7 +28,6 @@ export {
   gitRefNameAcceptable,
   gitVerifyTimeoutMs,
   type LinkFile,
-  openLightChain,
 } from "./git-workspace-bundle-verifier.ts";
 export {
   createObjectRouteClient,

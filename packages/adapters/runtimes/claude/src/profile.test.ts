@@ -38,7 +38,7 @@ const mirror = {
   },
 };
 
-const reportToken = () => `wed_${randomBytes(32).toString("base64url")}`;
+const formerTraceId = () => `wed_${randomBytes(32).toString("base64url")}`;
 
 /**
  * The header fields of the first request real git sends its proxy when it
@@ -97,11 +97,24 @@ async function gitProxyRequest(
 describe.skipIf(Bun.which("git") === null && process.env.CI === undefined)(
   "real git in the engine's environment",
   () => {
-    test("sends the egress report token to the proxy with its first request", async () => {
-      const token = reportToken();
+    test("sends the egress trace ID to the proxy with its first request", async () => {
+      const trace = `egress-trace-${crypto.randomUUID()}`;
       const fields = await gitProxyRequest((proxy) =>
         runtimeEnvironment(
-          { ...baseConfig, egressReportToken: token },
+          { ...baseConfig, egressTraceId: trace },
+          { HTTPS_PROXY: proxy, https_proxy: proxy },
+        ),
+      );
+      expect(fields.get("proxy-authorization")).toBe(
+        `Basic ${btoa(`${trace}:none`)}`,
+      );
+    }, 20_000);
+
+    test("sends one of the former shape as the password", async () => {
+      const token = formerTraceId();
+      const fields = await gitProxyRequest((proxy) =>
+        runtimeEnvironment(
+          { ...baseConfig, egressTraceId: token },
           { HTTPS_PROXY: proxy, https_proxy: proxy },
         ),
       );
@@ -265,7 +278,7 @@ describe("runtime profiles", () => {
       CLAUDE_CONFIG_DIR: "/tenant/config",
       HOME: "/tenant/home",
       LANG: "C.UTF-8",
-      PATH: "/bin",
+      PATH: "/bin:/tenant/home/.local/bin:/tenant/home/go/bin",
       TMPDIR: expect.any(String),
     });
     expect(environment.HOST_PRIVATE_VALUE).toBeUndefined();
@@ -330,6 +343,8 @@ describe("runtime profiles", () => {
       http_proxy: "http://egress-proxy:3128",
       https_proxy: "http://egress-proxy:3128",
       no_proxy: "localhost,127.0.0.1,::1",
+      npm_config_registry: "https://must.not.pass",
+      npm_package_config_node_gyp_nodedir: "/usr/local",
     });
     expect(environment).toEqual({
       ANTHROPIC_BASE_URL: "https://api.anthropic.com",
@@ -344,17 +359,19 @@ describe("runtime profiles", () => {
       // What makes a tool's bun or node script follow the proxy variables.
       NODE_USE_ENV_PROXY: "1",
       NO_PROXY: "localhost,127.0.0.1,::1",
-      PATH: "/bin",
+      PATH: "/bin:/tenant/home/.local/bin:/tenant/home/go/bin",
       TMPDIR: expect.any(String),
       http_proxy: "http://egress-proxy:3128",
       https_proxy: "http://egress-proxy:3128",
       no_proxy: "localhost,127.0.0.1,::1",
+      // node-gyp reads the image's headers instead of downloading them.
+      npm_package_config_node_gyp_nodedir: "/usr/local",
     });
   });
 
-  test("puts the egress report token into the proxy variables and not the bypass list", () => {
+  test("puts the egress trace ID into the proxy variables and not the bypass list", () => {
     const environment = runtimeEnvironment(
-      { ...baseConfig, egressReportToken: "wed_marker" },
+      { ...baseConfig, egressTraceId: "wed_marker" },
       {
         PATH: "/bin",
         HTTPS_PROXY: "http://egress-proxy:3128",
@@ -376,7 +393,7 @@ describe("runtime profiles", () => {
     const host = { PATH: "/bin", HTTPS_PROXY: "http://egress-proxy:3128" };
     expect(
       runtimeEnvironment(
-        { ...baseConfig, egressReportToken: reportToken() },
+        { ...baseConfig, egressTraceId: formerTraceId() },
         host,
       ).GIT_HTTP_PROXY_AUTHMETHOD,
     ).toBe("basic");

@@ -184,7 +184,7 @@ export function RulesFields({
             }
           >
             {(Object.keys(CHOICES) as MethodChoice[]).map((choice) => (
-              <Choice key={choice} choice={choice} />
+              <Choice key={choice} choice={choice} hint={HINTS[choice]} />
             ))}
           </RadioGroup>
           {draft.choice === "custom" ? (
@@ -258,7 +258,13 @@ export function IpNarrowedWarning({
   ) : null;
 }
 
-function Choice({ choice }: { readonly choice: MethodChoice }) {
+export function Choice({
+  choice,
+  hint,
+}: {
+  readonly choice: MethodChoice;
+  readonly hint: MessageKey;
+}) {
   const { t } = useI18n();
   const id = useId();
   return (
@@ -266,7 +272,7 @@ function Choice({ choice }: { readonly choice: MethodChoice }) {
       <RadioGroupItem id={id} value={choice} />
       <FieldContent>
         <FieldLabel htmlFor={id}>{t(CHOICES[choice])}</FieldLabel>
-        <FieldDescription>{t(HINTS[choice])}</FieldDescription>
+        <FieldDescription>{t(hint)}</FieldDescription>
       </FieldContent>
     </Field>
   );
@@ -333,7 +339,7 @@ const isReadOnly = (methods: readonly EgressEntryMethod[]) =>
 /** The requests a row lets through, short enough for a table's cell. */
 export function allowedText(
   t: Translate,
-  row: Pick<EgressDestination, "kind" | "methods" | "path_patterns">,
+  row: Partial<Pick<EgressDestination, "kind" | "methods" | "path_patterns">>,
 ): string {
   if (row.kind === "block") return t("networkAccess.table.none");
   const methods = row.methods ?? null;
@@ -402,16 +408,57 @@ const REASONS = {
   not_connected: "networkAccess.denied.reason.not_connected",
   foreign_key: "networkAccess.denied.reason.foreign_key",
   keyless: "networkAccess.denied.reason.keyless",
+  key_rules: "networkAccess.denied.reason.key_rules",
   look_around: "networkAccess.denied.reason.look_around",
   two_connections: "networkAccess.denied.reason.two_connections",
   place: "networkAccess.denied.reason.place",
   no_key: "networkAccess.denied.reason.no_key",
   key_unusable: "networkAccess.denied.reason.key_unusable",
   github_read_only: "networkAccess.denied.reason.github_read_only",
+  github_api_only: "networkAccess.denied.reason.github_api_only",
   github_unavailable: "networkAccess.denied.reason.github_unavailable",
   access_lost: "networkAccess.denied.reason.access_lost",
   budget_spent: "networkAccess.denied.reason.budget_spent",
 } as const satisfies Record<EgressDenialReason, MessageKey>;
+
+/**
+ * What to do about a refusal that allowing the address does not end; null for
+ * one it does. A secret's own limits are told by where the secret is kept.
+ */
+const FIXES = {
+  not_listed: null,
+  blocked: null,
+  method: null,
+  path: null,
+  rule_error: null,
+  not_connected: null,
+  keyless: null,
+  key_rules: "networkAccess.denied.fix.key_rules.unknown",
+  traversal: "networkAccess.denied.fix.traversal",
+  websocket: "networkAccess.denied.fix.websocket",
+  tls_handshake_failed: "networkAccess.denied.fix.tls_handshake_failed",
+  web_search_off: "networkAccess.denied.fix.web_search_off",
+  foreign_key: "networkAccess.denied.fix.foreign_key",
+  look_around: "networkAccess.denied.fix.look_around",
+  two_connections: "networkAccess.denied.fix.two_connections",
+  place: "networkAccess.denied.fix.place",
+  no_key: "networkAccess.denied.fix.no_key",
+  key_unusable: "networkAccess.denied.fix.no_key",
+  github_read_only: "networkAccess.denied.fix.github_read_only",
+  github_api_only: "networkAccess.denied.fix.github_api_only",
+  github_unavailable: "networkAccess.denied.fix.github_unavailable",
+  access_lost: "networkAccess.denied.fix.access_lost",
+  budget_spent: "networkAccess.denied.fix.budget_spent",
+} as const satisfies Record<EgressDenialReason, MessageKey | null>;
+
+/** By the latest refusal; an older API tells it only where all were alike. */
+export function denialFix({
+  last_reason,
+  reasons = [],
+}: Pick<EgressDenialSummary, "last_reason" | "reasons">): MessageKey | null {
+  const why = last_reason ?? (reasons.length === 1 ? reasons[0] : undefined);
+  return why !== undefined && Object.hasOwn(FIXES, why) ? FIXES[why] : null;
+}
 
 /** A reason from a newer server shows as sent. */
 const reasonText = (t: Translate, reason: string) =>

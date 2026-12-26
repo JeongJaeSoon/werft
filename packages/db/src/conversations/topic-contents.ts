@@ -1,24 +1,14 @@
 import { type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
-import { rowsOf } from "../statement-rows.ts";
 import { proposalOfHidden } from "./hidden-conversations.ts";
 
 /**
- * Deletes the look-around proposals made of a post in the hidden thread, and
- * answers which, with their runs. Before the thread's messages go, as those
- * tell which posts were in it.
+ * The ids of the look-around proposals made of a post in the hidden thread.
+ * Asked before the thread's messages go, as those tell which posts were in it.
  */
-export async function deleteProposalsOfHidden(
-  tx: Database,
-  hiddenId: string,
-): Promise<{ id: string; run_id: string }[]> {
-  return rowsOf(
-    await tx.execute(sql`
-      DELETE FROM task_proposals p
-      WHERE ${proposalOfHidden(sql`hc.id = ${hiddenId}::uuid`)}
-      RETURNING p.id::text AS id, p.routine_run_id::text AS run_id`),
-  );
-}
+export const proposalsOfHidden = (hiddenId: string): SQL => sql`(
+  SELECT p.id FROM task_proposals p
+  WHERE ${proposalOfHidden(sql`hc.id = ${hiddenId}::uuid`)})`;
 
 /**
  * Deletes what the topics `topics` names hold, for a deletion of their

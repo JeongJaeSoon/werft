@@ -15,6 +15,8 @@ export type SurfaceAppApproval = {
   teamName: string | null;
   /** Null when not known, as on the app's record. */
   botScopes: readonly string[] | null;
+  /** As on the app's record. */
+  featureSettings: readonly string[];
   /** When someone last talked to the agent; null before anyone has. */
   lastUsedAt: Date | null;
   lastStarted: SurfaceAppApprovalStep | null;

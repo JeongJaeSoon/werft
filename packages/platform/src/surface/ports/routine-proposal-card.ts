@@ -1,4 +1,10 @@
-import type { RoutineSchedule } from "@werft-ai/contracts";
+import type { AnswerChannelsRead, RoutineSchedule } from "@werft-ai/contracts";
+
+/**
+ * The GitHub App lacks these permissions, by GitHub's own names, or the
+ * agent's settings do not let it read CI.
+ */
+export type RoutineDraftUnread = "turned_off" | { lacks: string[] };
 
 /**
  * A routine draft's card as its row keeps it. `thread_ts`: the thread its
@@ -18,10 +24,22 @@ export type SurfaceRoutineProposalCard = {
   on_count: number;
   runs_within_day: number;
   run_token_max: number | null;
+  /** Put on as it is sent where members alone read it; never stored. */
+  says_why?: true;
   sources?:
     | (
-        | { kind: "code" | "issues" | "ci" | "connector"; name: string }
+        | {
+            kind: "code" | "issues" | "ci" | "connector";
+            name: string;
+            /**
+             * Why the agent could not read it as the draft was made. That it
+             * could not is said of it to members alone.
+             */
+            unread?: RoutineDraftUnread | undefined;
+          }
         | { kind: "past_tasks" }
       )[]
     | undefined;
+  /** The channels a search found what the draft was written from in. */
+  found_by_search?: AnswerChannelsRead;
 };

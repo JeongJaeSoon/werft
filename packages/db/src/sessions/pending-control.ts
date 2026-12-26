@@ -416,6 +416,7 @@ export function createPostgresWorkerPendingStore(
             versionsHeld: checkpoint.versionsHeld,
             transcriptBytes: checkpoint.transcriptBytes ?? null,
             ...runtimeColumns(checkpoint.runtime),
+            remoteBaseCommit: checkpoint.remoteBaseCommit ?? null,
             attemptId: fence.attemptId,
             turnId: turn.id,
             answersThrough: checkpoint.answersThrough,

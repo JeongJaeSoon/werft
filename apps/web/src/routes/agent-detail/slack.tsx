@@ -5,7 +5,6 @@ import { useEffect, useRef, useState } from "react";
 import { useManagesAgent } from "../../components/agent-access.tsx";
 import { useToast } from "../../components/toast.tsx";
 import { useI18n } from "../../i18n/i18n.tsx";
-import { channelSearch } from "../channel-search-open.ts";
 import { SectionNavLayout } from "./section-nav.tsx";
 import { useSlackApp } from "./slack/actions.ts";
 import {
@@ -18,8 +17,7 @@ import { SlackAllowedBots } from "./slack/bots.tsx";
 import { SlackChannels } from "./slack/channels.tsx";
 import { SlackSkeleton } from "./slack/connect.tsx";
 import { SlackAllJudgments, SlackJudgments } from "./slack/judgments.tsx";
-import { SlackConversationMode } from "./slack/mode.tsx";
-import { SlackProactive } from "./slack/proactive.tsx";
+import { SlackFirstDay, SlackProactive } from "./slack/proactive.tsx";
 import { unverifiedApp, useSlackBindings } from "./slack/queries.ts";
 import { SlackSearchSection } from "./slack/search.tsx";
 import {
@@ -43,7 +41,7 @@ export default function SlackTab({
   slug,
   name,
   active,
-  activeRelease,
+  activeSettings,
   dmEnabled,
 }: {
   readonly agentId: string;
@@ -53,7 +51,7 @@ export default function SlackTab({
   readonly name: string;
   readonly active: boolean;
   /** Whose instruction snapshot M1 judges with. */
-  readonly activeRelease: AgentDetail["active_release"];
+  readonly activeSettings: AgentDetail["active_settings"];
   /** Set on the Conversations tab; the card only reports it. */
   readonly dmEnabled: boolean;
 }) {
@@ -105,7 +103,7 @@ export default function SlackTab({
     return (
       <SlackAllJudgments
         agentId={agentId}
-        activeRelease={activeRelease}
+        activeSettings={activeSettings}
         manages={manages}
       />
     );
@@ -116,7 +114,7 @@ export default function SlackTab({
       );
     if (app.isPending || identities.isPending) return <SlackSkeleton />;
   }
-  const searchShown = connected && manages && channelSearch.open;
+  const searchShown = connected && manages;
   // As on the GitHub tab: the card and what this agent does in Slack, then
   // under Manage the danger zone, which exists only while there is an app to
   // revoke or delete. Before the first install there are no channels yet.
@@ -128,7 +126,7 @@ export default function SlackTab({
     ...(manages ? (["token", "app"] as const) : []),
   ];
   const manageKeys: readonly SectionKey[] =
-    manages && app.data?.slack_app ? ["danger"] : [];
+    manages && slack.removable ? ["danger"] : [];
   const item = (key: SectionKey) => ({
     id: SECTION[key],
     label: t(SECTION_LABEL[key]),
@@ -155,17 +153,18 @@ export default function SlackTab({
             tabIndex={-1}
             className={SECTION_TARGET}
             titleAs="h3"
-            title={t("agentSlack.mode.section")}
+            title={t("agentSlack.conversation")}
             rows={
               <>
-                <SlackConversationMode agentId={agentId} />
                 <SlackProactive agentId={agentId} notify={notify} />
                 {installed && !homeStep ? (
                   <SlackAllowedBots agentId={agentId} notify={notify} />
                 ) : null}
               </>
             }
-          />
+          >
+            <SlackFirstDay agentId={agentId} />
+          </SettingsSection>
         ) : null}
         {connected ? (
           <SlackChannels

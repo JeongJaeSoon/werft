@@ -107,6 +107,25 @@ describe("KubernetesClient", () => {
     ).toBe("Bearer token");
   });
 
+  test("a Pod's metadata is merged into what it has; a gone Pod is null", async () => {
+    const { client, requests } = recording(200);
+    const metadata = { annotations: { a: "1" }, labels: { b: "2" } };
+    await client.patchPodMetadata("ns", "ap-worker-x-g0", metadata);
+    const [request] = requests;
+    expect(request?.url).toBe(
+      "https://k8s/api/v1/namespaces/ns/pods/ap-worker-x-g0",
+    );
+    expect(request?.init.method).toBe("PATCH");
+    // A real API server answers 415 to a patch sent as application/json.
+    expect(
+      (request?.init.headers as Record<string, string>)["content-type"],
+    ).toBe("application/merge-patch+json");
+    expect(JSON.parse(String(request?.init.body))).toEqual({ metadata });
+    expect(
+      await recording(404).client.patchPodMetadata("ns", "gone", metadata),
+    ).toBeNull();
+  });
+
   test("a refused precondition is a 409 with the server's message", async () => {
     const { client } = recording(
       409,

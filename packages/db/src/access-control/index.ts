@@ -53,6 +53,12 @@ export {
   recordDecisionIn,
 } from "./authz-decisions.ts";
 export {
+  codeChannelAsked,
+  codeChannelPlaces,
+  codeChannelPrivateNow,
+  originPrivateNow,
+} from "./code-channel-door.ts";
+export {
   channelKindOf,
   conversationSeenBy,
   conversationsSeenBy,
@@ -60,7 +66,7 @@ export {
 } from "./conversation-visibility.ts";
 export { dmTopicLinkedSince } from "./dm-topic-links.ts";
 export { guestsAlone } from "./guest-work.ts";
-export { agentOfRoutine } from "./identity-reader.ts";
+export { agentOfRoutine, routineRunsNow } from "./identity-reader.ts";
 export {
   guestTurnClosed,
   heldRequesterKind,
@@ -112,12 +118,16 @@ export { workspaces } from "./schema.ts";
 export {
   approverCandidatePages,
   behindPrivateChannel,
+  channelsToAnswer,
   conversationVisibleTo,
   createPostgresSessionShareStore,
+  handedScope,
   inPublicChannel,
   ownerPrivateChannels,
   placeMostlySeen,
+  readScope,
   requestPlace,
+  seenGivers,
   sessionAudienceCount,
   sessionCostSeenBy,
   sessionCostsSeen,
@@ -147,6 +157,7 @@ export { budgetZeroReader, namedWorkspaceAdmins } from "./workspace-admins.ts";
 export {
   createPostgresSlackGuestSetting,
   lockManager,
+  newAgentPackages,
   setJudgeIfUnset,
 } from "./workspace-settings.ts";
 export {

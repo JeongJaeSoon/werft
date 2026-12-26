@@ -411,10 +411,8 @@ exec "$REAL_GIT" "$@"`);
       instructionFiles: ["AGENTS.md", "CLAUDE.md"],
     });
 
-    expect(alone).toEqual({
-      status: "captured",
-      fingerprint: (await captured()).fingerprint,
-    });
+    const { fingerprint, headCommit } = await captured();
+    expect(alone).toEqual({ status: "captured", fingerprint, headCommit });
     expect(existsSync(join(root, ".git", "werft-unwritten.bundle"))).toBe(
       false,
     );

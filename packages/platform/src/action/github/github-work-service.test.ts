@@ -11,10 +11,12 @@ import {
   type GitHubGrant,
   type GitHubWork,
 } from "../../github/ports/github-gate.ts";
+import { inProcessPushScanner } from "../../testing/push-scan.ts";
+import { createWrittenTextCheck } from "../change-request/written-text.ts";
 import { ForgeCredentialError } from "../ports/forge.ts";
 import type { GitHubApi } from "../ports/github-api.ts";
+import type { PushScanResult } from "../ports/push-scan.ts";
 import {
-  ciStatusFinal,
   createGitHubWorkService,
   type GitHubWorkStore,
 } from "./github-work-service.ts";
@@ -44,19 +46,15 @@ function harness(
     refuse?: GitHubGateError | ForgeCredentialError;
     fail?: GitHubCallError;
     run?: { id: number; html_url: string } | null;
-    /** The status of each successive run read; the last one repeats. */
-    statuses?: string[];
-    /** Which call never answers: the grant, the first read or a later one. */
-    hang?: "grant" | "read" | "later-read";
     /** Fails the pull request read only; `fail` fails the writes. */
     failRead?: GitHubCallError;
     /** The head the forge reports; the reviewed commit by default. */
     head?: string;
-    /** A commit with no CI reported. */
-    noCi?: boolean;
+    /** What the check of a review's text takes for a secret, and answers. */
+    secret?: string;
+    scanAnswer?: () => PushScanResult;
   } = {},
 ) {
-  let clock = 0;
   const works: GitHubWork[] = [];
   const calls: string[] = [];
   const sendBefore: number[] = [];
@@ -80,6 +78,24 @@ function harness(
     itemState: async () => {
       throw new Error("not used");
     },
+    lastChangedItem: async () => {
+      throw new Error("not used");
+    },
+    listItemTimeline: async () => {
+      throw new Error("not used");
+    },
+    listItemEdits: async () => {
+      throw new Error("not used");
+    },
+    listWorkflowRuns: async () => {
+      throw new Error("not used");
+    },
+    checkedByActionsAlone: async () => {
+      throw new Error("not used");
+    },
+    listOpenPullRequestHeads: async () => {
+      throw new Error("not used");
+    },
     readTree: async () => {
       throw new Error("not used");
     },
@@ -89,7 +105,7 @@ function harness(
     findPullRequestForBranch: async () => {
       throw new Error("not used");
     },
-    findPullRequestsForBranch: async () => {
+    hasActiveWorkflow: async () => {
       throw new Error("not used");
     },
     isAncestor: async () => {
@@ -140,10 +156,10 @@ function harness(
         rateLimit: {} as never,
       };
     },
-    updatePullRequestBody: async () => {
+    getCommitCi: async () => {
       throw new Error("not used");
     },
-    setPullRequestState: async () => {
+    updatePullRequest: async () => {
       throw new Error("not used");
     },
     mergePullRequest: async () => {
@@ -163,53 +179,14 @@ function harness(
     getWorkflowRun: async (runId) => {
       calls.push(`run ${runId}`);
       fail();
-      const reads = calls.filter((call) => call.startsWith("run ")).length;
-      if (
-        (options.hang === "read" && reads === 1) ||
-        (options.hang === "later-read" && reads > 1)
-      ) {
-        return new Promise<never>(() => {});
-      }
-      const statuses = options.statuses ?? ["completed"];
-      const status = statuses[Math.min(reads, statuses.length) - 1] ?? null;
       return {
         id: runId,
         path: ".github/workflows/ci.yml",
         head_branch: "main",
-        status,
-        conclusion: status === "completed" ? "success" : null,
+        status: "completed",
+        conclusion: "success",
         html_url: `https://github.com/acme/app/actions/runs/${runId}`,
       };
-    },
-    getCommitCi: async (sha, perPage) => {
-      calls.push(`ci ${sha} ${perPage}`);
-      fail();
-      const reads = calls.filter((call) => call.startsWith("ci ")).length;
-      const statuses = options.statuses ?? ["completed"];
-      const status = statuses[Math.min(reads, statuses.length) - 1] ?? null;
-      const conclusion = status === "completed" ? "success" : null;
-      return options.noCi
-        ? { checkRuns: [], workflowRuns: [], truncated: false }
-        : {
-            checkRuns: [
-              {
-                name: "test",
-                status: "completed",
-                conclusion: "success",
-                html_url: null,
-              },
-            ],
-            workflowRuns: [
-              {
-                id: 42,
-                name: "CI",
-                status,
-                conclusion,
-                html_url: "https://github.com/acme/app/actions/runs/42",
-              },
-            ],
-            truncated: false,
-          };
     },
     rerunWorkflow: async (runId, failedOnly, before) => {
       calls.push(`rerun ${runId} ${failedOnly}`);
@@ -230,7 +207,6 @@ function harness(
   const gate: GitHubGate = {
     grant: async (work) => {
       works.push(work);
-      if (options.hang === "grant") return new Promise<never>(() => {});
       if (options.refuse) throw options.refuse;
       const grant: GitHubGrant = {
         role: "author",
@@ -290,11 +266,15 @@ function harness(
     gate,
     store,
     redact: (line) => (line.includes("ghp_") ? "[REDACTED]" : line),
-    pollMs: 1_000,
-    sleep: async (ms) => {
-      clock += ms;
-    },
-    now: () => clock,
+    checkText: createWrittenTextCheck({
+      scanner: inProcessPushScanner({
+        secrets: options.secret === undefined ? [] : [options.secret],
+        ...(options.scanAnswer === undefined
+          ? {}
+          : { answer: options.scanAnswer }),
+      }),
+      logger: { warn: () => {} },
+    }),
   });
   return {
     service,
@@ -304,7 +284,6 @@ function harness(
     receipts,
     dispatches,
     reviews,
-    elapsedMs: () => clock,
   };
 }
 
@@ -509,79 +488,15 @@ describe("dispatching a workflow", () => {
 
 describe("reading a run", () => {
   test("asks the gate for actions_read and answers GitHub's run", async () => {
-    const { service, works } = harness();
+    const { service, works, calls } = harness();
     expect(await service.getRun(actor, SESSION, 7)).toMatchObject({
       id: 7,
       conclusion: "success",
     });
-    expect(works[0]?.purpose).toBe("actions_read");
-  });
-
-  test("reads once and does not wait when no wait is asked for", async () => {
-    const { service, calls, elapsedMs } = harness({
-      statuses: ["in_progress"],
-    });
-    const run = await service.getRun(actor, SESSION, 7);
-    expect(run.status).toBe("in_progress");
+    expect(works.map((work) => work.purpose)).toEqual(["actions_read"]);
     expect(calls).toEqual(["run 7"]);
-    expect(elapsedMs()).toBe(0);
   });
 
-  test("a spent budget is a deadline that has passed, not a call that never waits", async () => {
-    for (const hang of ["read", "grant"] as const) {
-      const { service } = harness({ hang });
-      const started = performance.now();
-      const error = await refusal(
-        service.getRun(actor, SESSION, 7, { waitMs: 0 }),
-      );
-      expect(error.code).toBe("BACKEND_UNAVAILABLE");
-      expect(performance.now() - started).toBeLessThan(1_000);
-    }
-  });
-
-  test("waits until the run completes and answers the finished run", async () => {
-    const { service, calls, elapsedMs } = harness({
-      statuses: ["queued", "in_progress", "completed"],
-    });
-    const run = await service.getRun(actor, SESSION, 7, { waitMs: 8_000 });
-    expect(run).toMatchObject({ status: "completed", conclusion: "success" });
-    expect(calls).toEqual(["run 7", "run 7", "run 7"]);
-    expect(elapsedMs()).toBe(2_000);
-  });
-
-  test("answers the last read when the run is still going at the deadline", async () => {
-    const { service, calls, elapsedMs } = harness({
-      statuses: ["in_progress"],
-    });
-    const run = await service.getRun(actor, SESSION, 7, { waitMs: 3_000 });
-    expect(run.status).toBe("in_progress");
-    // Reads at 0, 1, 2 and 3 seconds; the last one lands on the deadline.
-    expect(calls.length).toBe(4);
-    expect(elapsedMs()).toBe(3_000);
-  });
-
-  test("a first read or a grant that outlasts the deadline is cut at it", async () => {
-    for (const hang of ["read", "grant"] as const) {
-      const { service } = harness({ hang });
-      const started = performance.now();
-      const error = await refusal(
-        service.getRun(actor, SESSION, 7, { waitMs: 100 }),
-      );
-      expect(error.code).toBe("BACKEND_UNAVAILABLE");
-      expect(performance.now() - started).toBeLessThan(1_000);
-    }
-  });
-
-  test("a later read that outlasts the deadline is dropped and the last run answered", async () => {
-    const { service } = harness({ statuses: ["queued"], hang: "later-read" });
-    const started = performance.now();
-    const run = await service.getRun(actor, SESSION, 7, { waitMs: 100 });
-    expect(run.status).toBe("queued");
-    expect(performance.now() - started).toBeLessThan(1_000);
-  });
-
-  // 422 stays an outage on a run read: only a commit's check runs answer it
-  // for something GitHub does not hold.
   test.each([
     [404, "NOT_FOUND"],
     [422, "BACKEND_UNAVAILABLE"],
@@ -592,164 +507,6 @@ describe("reading a run", () => {
     });
     expect((await refusal(service.getRun(actor, SESSION, 7))).code).toBe(code);
   });
-});
-
-describe("reading the CI of a commit (94S-2398)", () => {
-  test("by sha: one actions_read grant, the commit's check runs and workflow runs, no run id", async () => {
-    const { service, works, calls } = harness();
-    const view = await service.ciStatus(actor, SESSION, { commitSha: HEAD });
-    expect(view).toEqual({
-      head_sha: HEAD,
-      pull_request_number: null,
-      check_runs: [
-        {
-          name: "test",
-          status: "completed",
-          conclusion: "success",
-          html_url: null,
-        },
-      ],
-      workflow_runs: [
-        {
-          id: 42,
-          name: "CI",
-          status: "completed",
-          conclusion: "success",
-          html_url: "https://github.com/acme/app/actions/runs/42",
-        },
-      ],
-      truncated: false,
-    });
-    expect(ciStatusFinal(view)).toBe(true);
-    expect(works.map((work) => work.purpose)).toEqual(["actions_read"]);
-    expect(calls).toEqual([`ci ${HEAD} 100`]);
-  });
-
-  test("by pull request: CI's grant first, then the pull request's head is read", async () => {
-    const { service, works, calls } = harness();
-    const view = await service.ciStatus(actor, SESSION, {
-      pullRequestNumber: 12,
-    });
-    expect(view).toMatchObject({ head_sha: HEAD, pull_request_number: 12 });
-    expect(works.map((work) => work.purpose)).toEqual([
-      "actions_read",
-      "pull_request_read",
-    ]);
-    expect(calls).toEqual(["pull 12", `ci ${HEAD} 100`]);
-  });
-
-  test("a named repository goes to the CI grant as its owner/name, for the gate to judge (94S-2465)", async () => {
-    const { service, works } = harness();
-    await service.ciStatus(
-      actor,
-      SESSION,
-      { pullRequestNumber: 12 },
-      { repository: "acme/docs" },
-    );
-    await service.getRun(actor, SESSION, 7, { repository: "acme/docs" });
-    expect(
-      works.map(({ purpose, repositoryId, repositoryName }) => [
-        purpose,
-        repositoryName ?? repositoryId,
-      ]),
-    ).toEqual([
-      ["actions_read", "acme/docs"],
-      // The pull request's head: by the id the CI grant resolved, not a
-      // second lookup of the name.
-      ["pull_request_read", "app"],
-      ["actions_read", "acme/docs"],
-    ]);
-    // None named: the session's own, as before.
-    works.length = 0;
-    await service.ciStatus(actor, SESSION, { commitSha: HEAD });
-    expect(works[0]).not.toHaveProperty("repositoryName");
-  });
-
-  test("a truncated answer is never final: a run past the first page may still be running", () => {
-    const completed = {
-      name: "CI",
-      status: "completed",
-      conclusion: "success",
-      html_url: null,
-    };
-    const view = {
-      head_sha: HEAD,
-      pull_request_number: null,
-      check_runs: [completed],
-      workflow_runs: [],
-      truncated: false,
-    };
-    expect(ciStatusFinal(view)).toBe(true);
-    expect(ciStatusFinal({ ...view, truncated: true })).toBe(false);
-  });
-
-  test("CI off is the gate's refusal, before the pull request is read", async () => {
-    const { service, calls } = harness({
-      refuse: new GitHubGateError("feature_off", "receipt-off"),
-    });
-    expect(
-      await refusal(
-        service.ciStatus(actor, SESSION, { pullRequestNumber: 12 }),
-      ),
-    ).toEqual({
-      code: "GITHUB_REFUSED",
-      details: { reason_code: "feature_off", receipt_id: "receipt-off" },
-    });
-    expect(calls).toEqual([]);
-  });
-
-  test("waits until every run completes, reading the same head again", async () => {
-    const { service, calls, elapsedMs } = harness({
-      statuses: ["queued", "in_progress", "completed"],
-    });
-    const view = await service.ciStatus(
-      actor,
-      SESSION,
-      { pullRequestNumber: 12 },
-      { waitMs: 8_000 },
-    );
-    expect(ciStatusFinal(view)).toBe(true);
-    expect(calls).toEqual([
-      "pull 12",
-      `ci ${HEAD} 100`,
-      `ci ${HEAD} 100`,
-      `ci ${HEAD} 100`,
-    ]);
-    expect(elapsedMs()).toBe(2_000);
-  });
-
-  test("no run reported yet is not final, so a wait reads to its deadline", async () => {
-    const { service, calls } = harness({ noCi: true });
-    const view = await service.ciStatus(
-      actor,
-      SESSION,
-      { commitSha: HEAD },
-      { waitMs: 2_000 },
-    );
-    expect(view.check_runs).toEqual([]);
-    expect(ciStatusFinal(view)).toBe(false);
-    expect(calls.length).toBe(3);
-  });
-
-  // 422 is a commit GitHub does not hold only from the check-run lookup; the
-  // workflow-run list answers it for a bad query, an outage.
-  test.each([
-    ["check run lookup", 404, "NOT_FOUND"],
-    ["check run lookup", 422, "NOT_FOUND"],
-    ["workflow run lookup", 422, "BACKEND_UNAVAILABLE"],
-    ["check run lookup", 500, "BACKEND_UNAVAILABLE"],
-  ] as const)(
-    "a GitHub %s %d on a CI read is %s",
-    async (what, status, code) => {
-      const { service } = harness({
-        fail: new GitHubCallError(what, status, null),
-      });
-      expect(
-        (await refusal(service.ciStatus(actor, SESSION, { commitSha: HEAD })))
-          .code,
-      ).toBe(code);
-    },
-  );
 });
 
 describe("rerunning a run", () => {
@@ -976,6 +733,37 @@ describe("reviewing a pull request", () => {
     expect(calls.at(-1)).toBe(
       `review 12 COMMENT ${COMMIT} cc @​octocat, f​ixes acme/other#​4\n[REDACTED]\nplain`,
     );
+  });
+
+  test("a body that holds a secret, or whose check did not end, is refused before GitHub is read, and its value is nowhere", async () => {
+    const secret = `leak-${crypto.randomUUID()}`;
+    for (const [options, refusedAs, places] of [
+      [{ secret }, "secret_found", [expect.stringContaining("line 2")]],
+      [
+        {
+          scanAnswer: () =>
+            ({ kind: "failed", reason: "tool_failed" }) as const,
+        },
+        "secret_check_unfinished",
+        undefined,
+      ],
+    ] as const) {
+      const { service, calls, receipts, reviews } = harness(options);
+      const answered = await refusal(
+        service.review(actor, SESSION, 12, {
+          event: "COMMENT",
+          commit_id: COMMIT,
+          body: `Looks good\n${secret}`,
+        }),
+      );
+      expect(answered.details).toMatchObject({
+        refusal: refusedAs,
+        ...(places === undefined ? {} : { places }),
+      });
+      expect(calls.filter((call) => !call.startsWith("opener "))).toEqual([]);
+      expect(reviews).toEqual([]);
+      expect(JSON.stringify([answered, receipts])).not.toContain(secret);
+    }
   });
 
   test("a pull request the platform did not open names no opener", async () => {

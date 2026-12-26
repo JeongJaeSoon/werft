@@ -316,10 +316,10 @@ describe("look-around runs as the console reads them", () => {
     const runMarked = async (mark: string) => {
       const runId = await run(routine.id);
       const marks = [{ sourceId: "s", mark }];
-      await client.query("UPDATE routine_runs SET marks = $2 WHERE id = $1", [
-        runId,
-        JSON.stringify(marks),
-      ]);
+      await client.query(
+        "UPDATE routine_runs SET marks = $2, place_reads = '[]' WHERE id = $1",
+        [runId, JSON.stringify(marks)],
+      );
       return { runId, marks };
     };
     await runMarked("older");
@@ -513,6 +513,22 @@ describe("look-around standings", () => {
     const first = await run(routine.id);
     const second = await run(routine.id);
     const quiet = await run(routine.id);
+    // One a person started counts for nothing here.
+    const store = createPostgresRoutineStore(db);
+    const own = await store.runNowAudited(
+      world.workspaceId,
+      routine.id,
+      { block: null },
+      {
+        principal: { ownerId: world.workspaceId },
+        receiptId: crypto.randomUUID(),
+        teamChangedAt: null,
+      },
+    );
+    if (own === null || typeof own === "string" || "block" in own)
+      throw new Error("no run");
+    await store.finishRun(own.runId, "ended");
+    await propose(own.runId, "expired");
     await propose(first, "expired");
     await propose(first, "withdrawn");
     await propose(second, "started");

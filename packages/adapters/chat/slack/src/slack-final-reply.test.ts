@@ -1,12 +1,12 @@
 import { expect, test } from "bun:test";
 import {
+  finalReplyText,
   type SessionEventPayload,
   sessionEventPayloadSchema,
   withStoredNeutralFields,
   workerEventSchema,
 } from "@werft-ai/contracts";
 import { createNeutralizer, neutralFieldsOf } from "@werft-ai/platform";
-import { finalReplyText } from "./slack-outbox-enqueue.ts";
 
 type EventCodec = Parameters<typeof createNeutralizer>[0][number];
 

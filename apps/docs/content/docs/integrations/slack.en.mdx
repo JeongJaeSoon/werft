@@ -6,7 +6,7 @@ description: Connect a Slack workspace, install agent Slack apps, and configure 
 Workspace admins and agent admins set up the Slack connection in the console: they connect a Slack workspace and configure agent apps, channels, approvals, reporting, and bot rules.
 
 <Callout type="info">
-For day-to-day team usage (mentions, DMs, stopping work, and approval cards), see [Use agents in Slack](/integrations/slack-use). For the server command that creates the account-linking app (`slack-app.ts`), see [Slack operator CLI](/run-server/self-hosting/users-and-keys#9-slack-운영자-cli).
+For day-to-day team usage (mentions, DMs, stopping work, and approval cards), see [Use agents in Slack](/integrations/slack-use).
 </Callout>
 
 ## Connect a Slack workspace and install the agent app
@@ -15,8 +15,8 @@ Use the agent's **Slack** tab (or the **Connect channel** step when creating an 
 
 1. **Save the App Configuration Token**: A workspace admin saves a Slack App Configuration Token under **Settings > Connections & tools > App integrations > Slack**. If events arrive at a different host than the console, also save the **Events entrance URL**.
 2. **Create and install the app**: Enable the agent, click **Create and install Slack app** in the **Slack** tab, and finish consent in Slack. When a new feature needs more permissions, [approve the app again](#approve-app-permissions-again).
-3. **Pick a home channel**: Choose a home channel in **Pick home channel** right after installation. When the agent is first published, an [introduction](/integrations/slack-use#channel-introduction) is posted there once. If it ends without a post (nothing to say, the day passed, a guest is present, or a person turned the conversation mode off), the first greeting is posted once instead (when the home channel is also the managing channel of the responsible team, the [publish notice card](/integrations/slack-use#publish-notice) takes the greeting's place). Nothing is posted while the channel has a guest or someone from another organization, or while that cannot be told yet; the first greeting is posted once none is confirmed. Replies to mentions are unchanged.
-4. **Add channels and defaults**: Under **Channels**, click **Add channel**, search by prefix, and connect. Configure **Use in this channel** (`mode`) and **Report mode** (`report_mode`) per channel. Under **Listens to**, pick **Every message**, **Mentions only**, or **Nothing** for each channel. The choice saves as you pick it. One **Propose first** switch decides whether the agent proposes on messages no one addressed to it. When it is on, the agent proposes only in channels set to **Every message**. Turn Slack DMs on or off with **One-to-one conversations** on the agent's **Settings** tab.
+3. **Pick a home channel**: Choose a home channel in **Pick home channel** right after installation. When the agent is first published, an [introduction](/integrations/slack-use#channel-introduction) is posted there once. If it ends without a post (nothing to say, the day passed, a guest is present, or the agent was not moved to answering when called because there is no response server), the first greeting is posted once instead (when the home channel is also the managing channel of the responsible team, the [publish notice card](/integrations/slack-use#publish-notice) takes the greeting's place). Nothing is posted while the channel has a guest or someone from another organization, or while that cannot be told yet; the first greeting is posted once none is confirmed. Replies to mentions are unchanged.
+4. **Add channels and defaults**: Under **Channels**, click **Add channel**, search by prefix, and connect. The switch in a channel's row (`mode`) decides whether the agent is used there. The menu (⋯) in the row > **Channel settings** holds **Listens to** (**Every message** or **Mentions only**), **Reports** (`report_mode`) and the agent's own account. Each choice saves as you pick it. A private channel waiting for approval shows above the list, where an agent admin approves or rejects it. One **Propose first** switch decides whether the agent proposes on messages no one addressed to it. When it is on, the agent proposes only in channels set to **Every message**. Turn Slack DMs on or off with **One-to-one conversations** on the agent's **Settings** tab.
 5. **Invite and approve private channels**: For public channels, the bot joins automatically when enabled. For private channels, run `/invite @<agent-slug>` in Slack, then have an admin of that agent click **Approve** on the row (workspace admins who are not admins of that agent cannot approve). After approval, when someone calls the agent in a thread, it also reads that thread's earlier messages, including those posted before the approval.
 
 When the bot cannot join a channel, the row shows a tag and retry guidance based on `membership.state`.
@@ -46,7 +46,8 @@ Click a feature's name to see what happens until it is approved and which Slack 
 
 - **Verify Events Request URL**: Check `pending`, `verified`, or `failed` under **Addresses for your Slack app**. If it remains `pending`, click **Recheck** or click Verify in Slack's Event Subscriptions screen.
 - **Created apps and action notices**: Workspace admins view the agent apps under **Settings > Connections & tools > App integrations > Slack → Slack apps created automatically** (`GET /v1/workspaces/{id}/slack/apps`). The app that links accounts and sends notices is on the same screen under [Werft app](#werft-app). Agents needing setup show a **Slack action needed** link (`summary.slack_action`) on **Agents > All**, and admin **Overview > To do** lists them, one row for each kind of action.
-- **Danger zone**: **Disconnect Slack** revokes the agent's Slack identity and channel bindings while leaving the Slack app installed. **Delete Slack app** closes Werft's installation, bindings, queued messages, judgment buffer, and secrets first, then calls `auth.revoke` and `apps.manifest.delete` on Slack (if Slack cleanup fails, remove the app manually at `api.slack.com/apps`).
+- **An app whose creation was cut short**: When Slack's answer to creating an app is lost, the app needs attention after a minute. A workspace admin deletes the app of the same name at `api.slack.com/apps` if it is there, then selects **Create again**. The agent's own admins can't. The [Werft app](#werft-app) is created again the same way, under **App integrations > Slack**. The audit log keeps who created it again and how it ended.
+- **Danger zone**: **Disconnect Slack** revokes the agent's Slack identity and channel bindings while leaving the Slack app installed. **Delete Slack app** closes Werft's installation, bindings, queued messages, judgment buffer, and secrets first, then calls `auth.revoke` and `apps.manifest.delete` on Slack. From that moment the agent neither receives messages nor answers through this app. When Slack doesn't answer, Werft tries again after 1 minute, 5 minutes, 30 minutes and 2 hours. When Slack refused to delete the app, only an unanswered token revocation is tried again. The bot token stays stored, encrypted, until Slack confirms it is revoked or the cleanup is over. If that isn't enough, or Slack refuses, the app is listed under **App integrations > Slack** as needing attention, which also says so when the bot token may still work. A workspace admin deletes the app at `api.slack.com/apps`, which ends the token too, and selects **Check again**.
 
 ## Link a Slack account
 
@@ -62,7 +63,7 @@ Members must link their Slack account to their Werft web account to request work
 | 409 `LINK_TEAM_MISMATCH` | The Slack account belongs to an uninstalled Slack team |
 | 409 `LINK_TAKEN` | Another Werft user already linked that Slack account |
 | 409 `LINK_EXISTS` | You already have a link for that Slack team |
-| 409 `SLACK_APP_CREATING` | The link app is still being created (after 60s with `uncertain: true`, an admin clicks **Install to Slack** under [Werft app](#werft-app) to create it again, or recovers via [Slack operator CLI](/run-server/self-hosting/users-and-keys#9-slack-운영자-cli)) |
+| 409 `SLACK_APP_CREATING` | The link app is still being created (after 60s with `uncertain: true`, an admin selects **Create again** under [Werft app](#werft-app)) |
 
 ## Werft app and security notices [#werft-app]
 
@@ -82,7 +83,7 @@ Only a signed-in admin can install it, disconnect it or send a test, never an AP
 | Slack scope | Used for |
 | --- | --- |
 | `chat:write` | Sends a notice to the person by DM |
-| `chat:write.customize` | Shows the sender as **Werft · workspace name** |
+| `chat:write.customize` | Not used now. Notices come under the app's own name, `Werft (<workspace-slug>)` |
 | `openid`, `profile` | Confirms a member's Slack ID and name when they link their account. Each person who links agrees to it; installing the app does not ask for it |
 
 This app does not read the channel list, channel messages, DMs, email addresses or the member list. It asks for no permission to read and receives no Slack events, and there is no box to write in when you open it in Slack. To see whether the connection works, it checks only its own bot account's ID and the Slack workspace's name.
@@ -138,14 +139,14 @@ Agent admins manage Slack apps and channel bindings on the agent detail's Slack 
 | On the screen | Purpose |
 | --- | --- |
 | App state | See app state, event request URL, subscribed events, and the manifest |
-| How it converses | Pick **Off**, **Listen quietly**, or **Answer when called** (workspace admins only) |
+| Conversation | Turn **Propose first** on or off, and pick the bots to answer |
 | Channel list | Look up up to 50 channel names and states (60s cache) |
 | Channel settings | Save per-channel `mode` (`on`/`off`), `listen` (`free`/`mention`/`off`), and `report_mode` |
 | App identity | Bind, list, or remove an agent's Slack bot identity |
 
 - **Externally shared channels (Slack Connect)**: `listen: "free"` is refused (`400 external_shared_channel`). In externally shared channels, guest requests, or turns where Slack cannot confirm sharing or sender identity, workspace MCP server calls are automatically blocked ([Workspace MCP servers](/agents/permissions#workspace-mcp-servers)). While Slack reports a pending invitation to another organization, the channel is treated as externally shared too. Once five minutes have passed since the last check Slack is asked again, and the channel counts as internal only once Slack says it is neither shared nor invited. In an externally shared channel, or one whose sharing is not known, a conversation turn does not read the channel summary, and reads earlier turns and tasks of the current thread only. A task in progress goes on after its channel is shared or another organization is invited to it. Whoever asked for the task is told so once, in a message only they see, and the agent is told on every turn.
 - **Channel archive, rename, and delete**: Archiving or renaming updates channel state and name only. Deleting a channel marks its binding `gone` and clears home status, approval, and channel summary. Uninstalling the app in Slack (`app_uninstalled`, `tokens_revoked`) revokes the installation and active identity.
-- **Reactions, web DM mirroring, and deleted messages**: Agent apps use `reactions:write` ([status emoji on the message that asked](/integrations/slack-use#replies-and-task-reports)) and `im:write` (mirrors web one-to-one messages into Slack DM as `Name (Web console)`). Turns initiated by a deleted Slack message are redacted as "Deleted in Slack" in the web console and API. Deleting one of the agent's answers in Slack takes it out of what later answers draw on too, and the web console's record keeps it.
+- **Reactions, web DM mirroring, and deleted messages**: Agent apps use `reactions:write` ([status emoji on the message that asked](/integrations/slack-use#replies-and-task-reports)) and `im:write` (mirrors web one-to-one messages into Slack DM as `Name (Web console)`, and sends notices for one person in the app's DM). Turns initiated by a deleted Slack message are redacted as "Deleted in Slack" in the web console and API. Deleting one of the agent's answers in Slack takes it out of what later answers draw on too, and the web console's record keeps it.
 
 ## Channel reading [#channel-reading]
 
@@ -172,7 +173,7 @@ Once resolved (in Slack or on the web), buttons are replaced with the outcome (`
 
 ## Task reports
 
-Each channel's **Report mode** (`report_mode`) controls how session updates appear in the thread. Unset channels default to `progress` when the conversation switch is `on`, and `per_step` when `off` or `shadow`. DMs have no per-channel setting and follow the same default.
+Each channel's **Report mode** (`report_mode`) controls how session updates appear in the thread. Unset channels default to `progress`, or to `per_step` for an agent that opens a session to answer because there is no response server. DMs have no per-channel setting and follow the same default.
 
 | `report_mode` | Posted in the thread |
 | --- | --- |
@@ -192,7 +193,7 @@ If judgment or the answer turn fails or exceeds the "Judgment wait for a reply t
 
 ## Stop a task
 
-The **Stop** button on the progress message and the stop button Slack shows interrupt the running turn and cancel queued messages. In an open task thread (channel or DM) of an agent with the conversation switch `on`, so does sending only one of `stop`, `please stop`, `그만`, `그만해`, `멈춰`, `멈춰 줘`, `멈춰 주세요`, `중지`, `止めて`, `止めてください`, `やめて`, `ストップ`, or `停止`.
+The **Stop** button on the progress message, the stop button Slack shows, and the [🛑 emoji](/integrations/slack-use#emoji) interrupt the running turn and cancel queued messages. In an open task thread (channel or DM) of an agent with the conversation switch `on`, so does sending only one of `stop`, `please stop`, `그만`, `그만해`, `멈춰`, `멈춰 줘`, `멈춰 주세요`, `중지`, `止めて`, `止めてください`, `やめて`, `ストップ`, or `停止`.
 
 - **Who can stop**: Anyone who can go on with that session, judged the same as the web's interrupt. Someone who may not is told so alone and the work goes on; their message does not become its input.
 - **What is cancelled**: When someone who can control the session stops it (whoever started it, the responsible team, agent admins, or workspace admins), every queued message is cancelled. When anyone else who can use the agent stops a public channel's session, only the queued messages they sent are cancelled. If other requests remain and the task goes on, the notice in the thread says so.
@@ -225,13 +226,6 @@ A message that mentions only other agents or bots gets no answer, in a channel o
 
 When the judgment model's answer cannot be read, Werft asks once more. If that answer cannot be read either, the reason is recorded as **Unreadable answer**. The agent then answers a reply in a thread where someone called it, and stays quiet on a message that mentions only other people and on channel messages that did not call it. When several such replies are waiting, it answers the last one alone and reads the earlier ones as its context; they are recorded as **Answered with a later message**. A thread where the agent was called partway through counts from that message on.
 
-When you decide whether to move the conversation switch from `shadow` to `on`, read the shadow line in the judgment records. It counts only judgments over a day old.
-
-- **would have spoken**: judgments that stayed silent because of `shadow`, but would have spoken under `on`.
-- **called in that thread later**: of those, how many times a person mentioned the agent in that post's thread within 24 hours. A high count means the agent picked good places to speak.
-- **called after staying quiet**: how many times a person mentioned the agent within 24 hours in the thread of a post it chose to stay quiet on. A high count means it missed places to speak.
-- A judgment on a reply inside someone else's thread cannot be tied to later mentions, so it is undercounted. That is what "reply threads are undercounted" at the end of the line means.
-
 ### Task proposals [#task-proposals]
 
 An agent whose conversation switch is `on` and whose [**Propose first**](/integrations/slack-use#turn-it-on-and-off) is on reads posts on its own, in channels that do not answer only when called, and proposes work it could take on. It does no work until a person starts it.
@@ -261,7 +255,8 @@ When you mention the agent in a channel and ask for something to repeat at set t
 
 Ask it to look and propose, such as "every weekday morning look around this repository's issues and CI and propose what is worth doing", and the draft is a **look-around draft**.
 
-- The card also shows the places it looks at: a repository's code, its issues and pull requests, its CI results, a workspace MCP server or the agent's past tasks, each one the agent can use now. If you did not say where to look, or named a place the agent cannot use, it asks again instead of posting a card.
+- The card also shows the places it looks at: a repository's code, its issues and pull requests, its CI results or a workspace MCP server, each one the agent can use now. If you did not say where to look, or named a place the agent cannot use, it asks again instead of posting a card. The record of past tasks cannot be looked at yet: named with other places, the draft is made with those alone.
+- When a place cannot be read now, because the GitHub App lacks a permission or reading CI results is off in the agent's GitHub settings, the card says which place, why, and the name of the missing permission or setting. When none of the places can be read, it says so. This holds where everyone in the channel is a member of the workspace; with a guest or someone from outside the company there, or when that cannot be checked, the card says only, under the list of places, that some cannot be read, and not which. You can still start it. A public repository may be readable without the permission, so a missing one is not mentioned for it. If GitHub does not answer in time, the card says nothing of it.
 - Once turned on, its runs only read. Work it finds is posted in the channel as a proposal, and starts only when a person presses **Start** on that proposal. Even if you asked in a thread, proposals go to the channel.
 - No draft is made in a channel another organization shares or is invited to. If that happened after the draft was made, pressing **Start** turns nothing on.
 - Its runs and places follow the same rules as a [look-around routine](/integrations/slack-use) made in the console or through the API.
@@ -273,7 +268,7 @@ All bot messages are ignored by default. Agent admins can allow specific externa
 If a bot conversation repeats the same pattern 3 times or goes 30 minutes without progress or human input, the thread pauses for a person. Bot-started sessions have no human requester and yield queue priority to human turns.
 ## Notification language
 
-Platform notices and **Open in web** links follow the language selected in web console **Language & theme** (`PATCH /v1/auth/me`: Korean, Japanese, or English). A notice everyone in a thread sees uses the language fixed on the agent card; when the card follows the user, the language of whoever started the session or turn; with neither, English. A notice only one person sees uses that person's language.
+Platform notices and their **Open on the web** (web console) and **View PR on GitHub** (pull request) links follow the language selected in web console **Language & theme** (`PATCH /v1/auth/me`: Korean, Japanese, or English). A notice everyone in a thread sees uses the language fixed on the agent card; when the card follows the user, the language of whoever started the session or turn; with neither, English. A notice only one person sees uses that person's language.
 
 ## Original Slack message link
 
@@ -281,9 +276,10 @@ Sessions and turns created from Slack mentions, DMs, or thread replies store the
 
 API responses for sessions and turns started in a channel carry the channel name in `slack_channel`. A private channel's name is shown only to people confirmed as members of that channel. For everyone else, for API keys, and when this cannot be confirmed, `name` is `null` and `is_private` is `true`. For a DM, `slack_channel` is `null`.
 
+In the console too, a private channel's name is shown only to people in that channel. Everyone else sees "Private channel" and the channel ID. The exception is an agent's **Slack** tab: workspace admins and that agent's admins, who can approve its channels there, also see the names of the private channels the agent's app is in.
+
 ## Next steps
 
 - [Use agents in Slack](/integrations/slack-use): Team guide for mentions, DMs, approvals, and stopping tasks
 - [Slack data handling and storage](/integrations/slack-data): What is collected, kept, and deleted
-- [Slack operator CLI](/run-server/self-hosting/users-and-keys#9-slack-운영자-cli): The command that creates the account-linking app
 - [Connect GitHub](/integrations/github): Repository, push, and PR integration

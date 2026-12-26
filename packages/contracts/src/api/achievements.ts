@@ -3,10 +3,12 @@ import { z } from "zod";
 import {
   agentIdSchema,
   agentReleaseIdSchema,
+  formerly,
   receiptIdSchema,
   sessionIdSchema,
   timestampSchema,
   userIdSchema,
+  withFormerNames,
 } from "../shared/index.ts";
 import { GITHUB_REVIEW_EVENT_VALUES } from "./github-work.ts";
 import { GITHUB_PULL_REQUEST_OUTCOME_STATE_VALUES } from "./session-outcome.ts";
@@ -373,7 +375,11 @@ export const sessionAchievementSchema = z
     id: z.uuid(),
     session_id: sessionIdSchema,
     agent_id: agentIdSchema.nullable(),
-    agent_release_id: agentReleaseIdSchema.nullable(),
+    agent_settings_id: agentReleaseIdSchema.nullable(),
+    agent_release_id: formerly(
+      agentReleaseIdSchema.nullable(),
+      "agent_settings_id",
+    ),
     /** The rule version that counted it, and that version's type. */
     rule_id: z.uuid(),
     rule_family_id: z.uuid(),
@@ -406,7 +412,8 @@ export const sessionAchievementSchema = z
     review_note: z.string().nullable(),
     created_at: timestampSchema,
   })
-  .strict();
+  .strict()
+  .overwrite(withFormerNames({ agent_settings_id: "agent_release_id" }));
 
 export const ACHIEVEMENT_EVIDENCE_CHANGE_VALUES = ["pr_merged"] as const;
 

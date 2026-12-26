@@ -86,6 +86,7 @@ import {
   RulesFields,
   rulesBody,
 } from "./network-access-rules.tsx";
+import { NewAgentPackages } from "./new-agent-packages.tsx";
 import { WorkspacePublicWebRead } from "./public-web-read.tsx";
 import { FormDialog } from "./settings-entries.tsx";
 import { WebFetchPreflight } from "./workspace-settings.tsx";
@@ -130,7 +131,7 @@ type AddBody = {
 const networkAccessKey = (client: ApiClient) =>
   scopedKey(client, "egress-destinations");
 
-function networkAccessQuery(client: ApiClient) {
+export function networkAccessQuery(client: ApiClient) {
   return queryOptions({
     queryKey: networkAccessKey(client),
     queryFn: () => unwrap(client.GET(LIST)),
@@ -253,7 +254,7 @@ function NetworkAccess() {
         <TabsList
           variant="line"
           aria-label={t("networkAccess.title")}
-          className="w-auto justify-start overflow-x-auto border-b max-md:-mx-4 max-md:px-4 md:w-full"
+          className="w-auto justify-start overflow-x-auto overflow-y-hidden border-b max-md:-mx-4 max-md:px-4 md:w-full"
         >
           <TabsTrigger value="allowed">
             {t("networkAccess.tab.allowed")}
@@ -393,6 +394,11 @@ function NetworkAccess() {
               </>
             )}
           </SettingsSection>
+          <SettingsSection
+            title={t("agent.packages.title")}
+            description={t("newAgentPackages.description")}
+            rows={<NewAgentPackages onOutcome={setOutcome} />}
+          />
           <InspectedHttps />
         </TabsContent>
         <TabsContent value="requests">

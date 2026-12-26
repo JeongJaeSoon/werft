@@ -1,4 +1,5 @@
 import {
+  type AttachedEnvironmentResponse,
   BEFORE_INPUT_TURN_REASONS,
   brandedAttemptIdSchema,
   GITHUB_STAND_IN_NAMES,
@@ -15,6 +16,7 @@ import {
   type RepositoryCommandStore,
   repositoryHandover,
   type SecretKey,
+  usableEnv,
   type WorkerBinding,
   type WorkerFence,
 } from "@werft-ai/platform";
@@ -35,6 +37,7 @@ import type { Database } from "../queries.ts";
 import {
   agentReleases,
   apiConnectionFields,
+  sessionRepositoryAttachments as attachments,
   attempts,
   sessionRepositoryCommands as commands,
   sessions,
@@ -96,6 +99,7 @@ export async function withSessionEnvironment(
     input.sessionEnvironment === true,
     input.reportsRepositoryCommands === true,
     secretKey,
+    input.attachedEnvironment === true,
   );
   return { ...binding, repositoryOnWire };
 }
@@ -234,6 +238,7 @@ export async function claimRepositoryEnvironment(
   acceptsEnvironment: boolean,
   reportsResults: boolean,
   secretKey: SecretKey | null,
+  setsAttached = false,
 ) {
   return db.transaction(async (tx) => {
     const [session] = await tx
@@ -251,6 +256,7 @@ export async function claimRepositoryEnvironment(
       .set({
         acceptsSessionEnvironment: acceptsEnvironment,
         reportsRepositoryCommands: reportsResults,
+        setsAttachedEnvironment: setsAttached,
       })
       .where(eq(attempts.id, scope.attempt_id));
     if (!acceptsEnvironment) return {};
@@ -299,6 +305,67 @@ export async function claimRepositoryEnvironment(
       ...github,
     ];
     return entries.length ? { session_environment: entries } : {};
+  });
+}
+
+/**
+ * Every repository attached under this attempt with the values its commands
+ * may take, for the worker to set. One with none is listed too: while it is
+ * checked out, no other repository's values apply.
+ */
+export async function attachedRepositoryEnvironment(
+  db: Database,
+  fence: WorkerFence,
+): Promise<AttachedEnvironmentResponse["repositories"]> {
+  const { sessionId, attemptId } = fence;
+  const [current] = await db
+    .select({
+      workspaceId: sessions.workspaceId,
+      agentId: agentIdOfRelease(sessions.agentReleaseId),
+      sequence: turns.sequence,
+    })
+    .from(sessions)
+    .innerJoin(attempts, eq(attempts.sessionId, sessions.id))
+    .innerJoin(
+      turns,
+      and(eq(turns.sessionId, sessions.id), eq(turns.attemptId, attempts.id)),
+    )
+    .where(
+      and(
+        currentAttempt(fenceScope(fence)),
+        eq(turns.status, "running"),
+        isNull(turns.endedAt),
+      ),
+    );
+  if (
+    !current?.workspaceId ||
+    (await isLookAroundTurn(db, sessionId, current.sequence))
+  )
+    return [];
+  const attached = await db
+    .select({ repositoryId: attachments.repositoryId })
+    .from(attachments)
+    .where(
+      and(
+        eq(attachments.sessionId, sessionId),
+        eq(attachments.attemptId, attemptId),
+        eq(attachments.status, "attached"),
+      ),
+    )
+    .orderBy(attachments.requestedAt, attachments.repositoryId);
+  if (!attached.length) return [];
+  const connectionNames = await connectionEnvironmentNames(
+    db,
+    current.workspaceId,
+    current.agentId,
+  );
+  const configs = await sources(db, sessionId);
+  return attached.map(({ repositoryId }) => {
+    const config = configs.find(
+      (source) => source.repositoryId === repositoryId,
+    )?.config;
+    const { env } = usableEnv(config?.env ?? {}, { connectionNames });
+    return { repository_id: repositoryId, env };
   });
 }
 
@@ -560,6 +627,7 @@ export async function repositoryTurnInstructions(
         spec: sessions.specSource,
         acceptsEnvironment: attempts.acceptsSessionEnvironment,
         reportsResults: attempts.reportsRepositoryCommands,
+        setsAttached: attempts.setsAttachedEnvironment,
         turn: turns.id,
       })
       .from(sessions)
@@ -641,6 +709,7 @@ export async function repositoryTurnInstructions(
       shell: Array.isArray(tools) && tools.includes("Bash"),
       reportsResults: current.reportsResults,
       workerTakesValues: current.acceptsEnvironment,
+      workerSetsAttached: current.setsAttached,
     });
     const now = await dbNow(tx);
     for (const delivery of result.deliveries) {

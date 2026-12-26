@@ -66,6 +66,12 @@ export type LaunchIntent = {
    */
   forPerson?: boolean;
   /**
+   * The launch's worker was started ahead of its session (`ensureWarm`), on a
+   * volume of its own that goes with it: built again, it gets such a volume
+   * too, and the session's own stays as it is.
+   */
+  warm?: boolean;
+  /**
    * How long the worker waits for input before it ends, as the pass that
    * builds it read it. Not stored with the launch, so a changed value never
    * makes a running worker one to replace. Absent, the worker keeps its own
@@ -96,6 +102,12 @@ export type LaunchIntent = {
    * launch that could not be created again.
    */
   bootstrapCredentialState: () => Promise<LaunchCredentialState>;
+};
+
+/** A `LaunchIntent` for a worker started before any session is given to it. */
+export type WarmLaunchIntent = Omit<LaunchIntent, "sessionId" | "warm"> & {
+  sessionId: null;
+  warm: true;
 };
 
 /**
@@ -268,6 +280,19 @@ export interface ExecutionBackend {
   resolveImage(reference: string): Promise<string>;
   /** Idempotent: creates the resource for `intent` or finds the one it made. */
   ensureExecution(intent: LaunchIntent): Promise<EnsureExecutionResult>;
+  /**
+   * `ensureExecution` for a worker with no session yet, on a volume that goes
+   * with it. Optional as a pair with `markWarmGiven`: a backend that cannot
+   * give a running worker a session leaves both out, and none is started
+   * ahead there whatever the warm seats are set to.
+   */
+  ensureWarm?(intent: WarmLaunchIntent): Promise<EnsureExecutionResult>;
+  /**
+   * Marks a warm worker's resource as the session's it was given, as
+   * `ensureExecution` marks one built for a session. Idempotent, and nothing
+   * when the resource is gone.
+   */
+  markWarmGiven?(ref: ExecutionRef, sessionId: string): Promise<void>;
   inspect(ref: ExecutionRef): Promise<ExecutionObservation>;
   /** Every resource this backend created, whether or not a row still exists. */
   listManaged(): Promise<ManagedExecution[]>;

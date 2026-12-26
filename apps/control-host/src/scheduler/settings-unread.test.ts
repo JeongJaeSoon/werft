@@ -111,6 +111,7 @@ function pass(backend: ExecutionBackend): Promise<SchedulerRunSummary> {
       sessionBudget: { costUsd: 1_000, tokens: null },
     }),
     turnYield: config.turnYield,
+    warmSeats: () => config.get("warm_seats"),
     workerIdleSec: () => config.get("worker_idle_sec"),
     workerLimits: config.workerLimits,
     workspaceGcMinAgeSec: () => config.get("workspace_gc_min_age_sec"),
@@ -192,6 +193,22 @@ describe("a scheduler pass whose saved settings are blocked", () => {
 
     const summary = await pass(daemon(new Map(), []));
 
+    expect(summary.settingsUnread).toBe(true);
+    expect(exitCodeFor(summary)).toBe(1);
+  });
+
+  test("a blocked warm_seats starts no worker ahead, and fails the pass", async () => {
+    await block("warm_seats");
+
+    const summary = await pass({
+      ...daemon(new Map(), []),
+      ensureWarm: () => {
+        throw new Error("started a worker ahead");
+      },
+    });
+
+    expect(summary.warmStarted).toEqual([]);
+    expect(summary.warmFailed).toEqual([]);
     expect(summary.settingsUnread).toBe(true);
     expect(exitCodeFor(summary)).toBe(1);
   });

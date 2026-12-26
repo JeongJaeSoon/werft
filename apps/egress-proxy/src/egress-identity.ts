@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { isIP } from "node:net";
 import { withDeadline } from "./deadline.ts";
-import { reportTokenOf } from "./denial-report.ts";
+import { egressTraceIdOf } from "./denial-report.ts";
 import { createEgressBind } from "./egress-bind.ts";
 import type { ForwardAllow, ForwardMarkedBy } from "./forward-allow.ts";
 import type { ProxyLogger } from "./logger.ts";
@@ -11,7 +11,7 @@ import type { ProxyAuthorization } from "./request.ts";
 
 /**
  * Whose attempt an allowed connection is, for its "Egress allowed" line. The
- * request's `egress_report` token is a lookup key only the authorizer can
+ * request's egress trace ID is a lookup key only the authorizer can
  * read, so it is asked there, once the connection stands: nothing the answer
  * does, or fails to do, moves whether or when a connection opens. The line
  * waits for the answer up to a deadline and is written without it past that.
@@ -225,7 +225,7 @@ export function createAllowedLine(
         identity_missing,
         source: workers.sourceOf(client),
       });
-    const token = reportTokenOf(request.proxyAuthorization());
+    const token = egressTraceIdOf(request.proxyAuthorization());
     if (token === undefined) {
       unnamed("no_token");
       return;

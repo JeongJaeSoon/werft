@@ -1,8 +1,9 @@
-import type {
-  BootstrapClaimResponse,
-  CheckpointRef,
-  PermissionGrant,
-  WorkerScope,
+import {
+  type BootstrapClaimResponse,
+  type CheckpointRef,
+  type PermissionGrant,
+  type WorkerScope,
+  writesToAgent,
 } from "@werft-ai/contracts";
 import {
   type AdmissionHold,
@@ -146,7 +147,18 @@ export class TurnApprovals {
     const own =
       request.kind === "permission" &&
       (request.classifier !== undefined || request.held === true);
-    const grant = own ? undefined : this.takeGrant(request);
+    // What is written to another agent is always held for its person. Their
+    // allow of the very call, given while its turn was parked, is their own
+    // answer to it, and the server checks it once more as it is used.
+    const grant =
+      own &&
+      !(
+        request.kind === "permission" &&
+        request.classifier === undefined &&
+        writesToAgent(request.tool.name)
+      )
+        ? undefined
+        : this.takeGrant(request);
     // Asked in place of auto mode, which refused this call in a parked
     // turn: without the allow carried for it, that refusal stands.
     const refusedBefore =
@@ -355,7 +367,7 @@ export class TurnApprovals {
     const unconfirmed = (error: unknown) => {
       this.deps.logger.warn("worker.allow_check.unconfirmed", {
         allow: allow.allow,
-        request_id: allow.requestId,
+        approval_request_id: allow.requestId,
         tool_call_id: request.toolCallId,
         error: describe(error),
       });
@@ -386,7 +398,7 @@ export class TurnApprovals {
         }
         this.deps.logger.info("worker.allow_check.checked", {
           allow: allow.allow,
-          request_id: allow.requestId,
+          approval_request_id: allow.requestId,
           tool_call_id: request.toolCallId,
           allowed: answer.allowed,
           ...(answer.caller_limited === undefined
@@ -417,7 +429,7 @@ export class TurnApprovals {
       }
       this.deps.logger.info("worker.allow_check.undecided", {
         allow: allow.allow,
-        request_id: allow.requestId,
+        approval_request_id: allow.requestId,
         tool_call_id: request.toolCallId,
         retry_in_ms: wait,
       });
@@ -685,7 +697,7 @@ export class TurnApprovals {
     if (result !== "stale") {
       this.deps.logger.info("worker.grant.consumed", {
         turn_id: grant.turn_id,
-        request_id: grant.request_id,
+        approval_request_id: grant.request_id,
       });
       this.deps.pending?.deliver(grant.request_id, "grant_consumed");
       return;

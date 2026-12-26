@@ -1,4 +1,5 @@
 import {
+  isChannelThread,
   type SlackChannel,
   type SlackChannelSharing,
   type SlackUser,
@@ -11,7 +12,11 @@ import { z } from "zod";
 import { rateLimitedBy, SlackApiError } from "./slack-api-error.ts";
 import { threadOfPermalink } from "./slack-message-place.ts";
 import { postWithFiles } from "./slack-post-files.ts";
-import type { SlackThreadApi, SlackThreadMessage } from "./slack-thread-api.ts";
+import {
+  type SlackThreadApi,
+  type SlackThreadMessage,
+  slackThreadField,
+} from "./slack-thread-api.ts";
 
 export type { SlackThreadApi, SlackThreadMessage };
 
@@ -562,7 +567,12 @@ export interface SlackBotApi {
   channelInfo?(
     botToken: string,
     channelId: string,
-  ): Promise<{ id: string; name: string }>;
+  ): Promise<{
+    id: string;
+    name: string;
+    is_private: boolean;
+    is_mpim?: boolean | undefined;
+  }>;
   /**
    * `conversations.info`: a channel's name and whether it is private. A
    * missing flag is private, as in `listChannels`.
@@ -615,6 +625,11 @@ export interface SlackBotApi {
   /** `views.open` with the `trigger_id` of a press made seconds ago. */
   openView?(
     botToken: string,
+    input: { triggerId: string; view: Record<string, unknown> },
+  ): Promise<{ viewId: string }>;
+  /** `views.push`: a modal over the one the press was made in. */
+  pushView?(
+    token: string,
     input: { triggerId: string; view: Record<string, unknown> },
   ): Promise<{ viewId: string }>;
   /** `views.publish`: the app's Home tab as one person sees it. */
@@ -818,16 +833,16 @@ const conversationInfoAnswer = z.object({
   }),
 });
 
-const namedConversationAnswer = z.object({
-  channel: z.object({ id: slackId, name: z.string().min(1).max(255) }),
-});
-
 const channelNamedAnswer = z.object({
   channel: z.object({
     name: z.string().min(1).max(255),
     is_private: z.boolean().default(true),
     is_mpim: z.boolean().optional(),
   }),
+});
+
+const namedConversationAnswer = z.object({
+  channel: channelNamedAnswer.shape.channel.extend({ id: slackId }),
 });
 
 const permalinkAnswer = z.object({ permalink: slackPermalinkSchema });
@@ -932,7 +947,9 @@ const threadRepliesAnswer = z.object({
 export function createSlackBotApi(
   options?: SlackApiOptions,
 ): SlackBotApi &
-  Required<Pick<SlackBotApi, "updateMessage" | "openView" | "updateView">> &
+  Required<
+    Pick<SlackBotApi, "updateMessage" | "openView" | "pushView" | "updateView">
+  > &
   SlackBotSender &
   SlackBotDirectory &
   SlackPeopleDirectoryApi &
@@ -1055,13 +1072,14 @@ export function createSlackBotApi(
     },
 
     async threadReplies(botToken, input) {
+      const whole = isChannelThread(input.threadTs);
       const answer = await call(
-        "conversations.replies",
+        whole ? "conversations.history" : "conversations.replies",
         {
           token: botToken,
           body: new URLSearchParams({
             channel: input.channelId,
-            ts: input.threadTs,
+            ...(whole ? {} : { ts: input.threadTs }),
             limit: String(input.limit),
             ...(input.oldest === undefined ? {} : { oldest: input.oldest }),
             ...(input.latest === undefined ? {} : { latest: input.latest }),
@@ -1077,13 +1095,16 @@ export function createSlackBotApi(
         messages: answer.messages
           .slice(0, input.limit)
           .map(postWithFiles)
+          .sort((a, b) => (whole ? a.ts.localeCompare(b.ts) : 0))
           .map(({ bot_id, user, thread_ts, ...message }) => ({
             ...message,
             ...(user === undefined ? {} : { user }),
             ...(bot_id === undefined ? {} : { botId: bot_id }),
             ...(thread_ts === undefined ? {} : { threadTs: thread_ts }),
           })),
-        nextCursor: answer.response_metadata?.next_cursor || null,
+        nextCursor: whole
+          ? null
+          : answer.response_metadata?.next_cursor || null,
       };
     },
 
@@ -1286,7 +1307,7 @@ export function createSlackBotApi(
           token: botToken,
           body: {
             channel_id: input.channelId,
-            thread_ts: input.threadTs,
+            ...slackThreadField(input.threadTs),
             status: input.status,
           },
         },
@@ -1337,6 +1358,18 @@ export function createSlackBotApi(
       return { viewId: view.id };
     },
 
+    async pushView(token, input) {
+      const { view } = await call(
+        "views.push",
+        {
+          token,
+          body: { trigger_id: input.triggerId, view: input.view },
+        },
+        z.object({ view: z.object({ id: z.string().min(1) }) }),
+      );
+      return { viewId: view.id };
+    },
+
     async publishView(botToken, input) {
       await call(
         "views.publish",
@@ -1356,7 +1389,7 @@ export function createSlackBotApi(
     postMessage(botToken, input) {
       return send("chat.postMessage", botToken, {
         channel: input.channelId,
-        ...(input.threadTs === "" ? {} : { thread_ts: input.threadTs }),
+        ...slackThreadField(input.threadTs),
         text: input.text,
         ...(input.username === undefined ? {} : { username: input.username }),
         ...(input.iconUrl === undefined ? {} : { icon_url: input.iconUrl }),
@@ -1414,7 +1447,7 @@ export function createSlackBotApi(
       const answer = await send("chat.postEphemeral", botToken, {
         channel: input.channelId,
         user: input.userId,
-        ...(input.threadTs === "" ? {} : { thread_ts: input.threadTs }),
+        ...slackThreadField(input.threadTs),
         text: input.text,
         ...(input.username === undefined ? {} : { username: input.username }),
         ...(input.blocks === undefined ? {} : { blocks: input.blocks }),

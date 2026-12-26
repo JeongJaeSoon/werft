@@ -17,13 +17,14 @@ const packages = [
 ];
 
 /** The slice test files together cover every file once; see sourceFiles. */
-export const SLICES = 3;
+export const SLICES = 5;
 
 /**
  * Every source file takes one process to load, so the check is CPU-bound
- * (about 0.2 CPU-seconds each, near 900 files). One test file did 644 and
- * took 84-120 s on a 4-vCPU runner, at its 120 s limit. Slices are separate
- * test files so the integration shards run them on separate runners.
+ * and grows with the files. A slice of three took 87-120 s on a 4-vCPU
+ * runner, at its 120 s limit: add a slice, with its test file, when one gets
+ * near it again. Slices are separate test files so that shards may run them
+ * on separate runners.
  */
 async function sourceFiles(slice: number): Promise<string[]> {
   const listed = await new Response(

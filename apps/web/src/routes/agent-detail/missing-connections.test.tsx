@@ -28,7 +28,7 @@ function githubTab(
 ): components["schemas"]["AgentGitHubResponse"] {
   return {
     enabled,
-    active_release_id: null,
+    active_settings_id: null,
     github: null,
     settings_revision: null,
     selected_repositories: [],

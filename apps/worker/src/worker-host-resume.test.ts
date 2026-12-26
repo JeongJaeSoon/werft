@@ -14,6 +14,10 @@ import { scriptedRuntime, startScripted } from "./testing/scripted-engine.ts";
 import { committedOn, resultMessage } from "./testing/sdk-messages.ts";
 import { waitFor } from "./testing/wait-for.ts";
 import {
+  STARTED_OVER_DAMAGED_INPUT_LINE,
+  STARTED_OVER_INPUT_LINE,
+} from "./unrestored-input.ts";
+import {
   type RuntimeRegistry,
   WorkerHost,
   type WorkerLogger,
@@ -107,6 +111,7 @@ function harness(
     checkpoints?: WorkerCheckpointPort;
     gateway?: FakeWorkerGateway;
     runtime?: ScriptedRuntimeOptions;
+    workspace?: typeof noWorkspace;
   } = {},
 ) {
   const gateway = overrides.gateway ?? new FakeWorkerGateway();
@@ -129,7 +134,7 @@ function harness(
     logger,
     runtimes,
     timeouts,
-    workspace: noWorkspace,
+    workspace: overrides.workspace ?? noWorkspace,
   });
   return { gateway, host, log, runtime };
 }
@@ -258,6 +263,107 @@ describe("WorkerHost ready report", () => {
     expect(second).toBe("again");
   });
 
+  test.each([
+    ["there is no checkpoint", {}, STARTED_OVER_INPUT_LINE],
+    [
+      "its checkpoint is damaged",
+      { workspace_damaged: true as const },
+      STARTED_OVER_DAMAGED_INPUT_LINE,
+    ],
+  ])(
+    "a stale volume with nothing to write over it is cleared before the workspace is prepared, and the first input only says it is a new one and that %s",
+    async (_, said, line) => {
+      const gateway = new FakeWorkerGateway();
+      const bootstrapClaim = gateway.bootstrapClaim.bind(gateway);
+      gateway.bootstrapClaim = async (request) => ({
+        ...(await bootstrapClaim(request)),
+        ...said,
+      });
+      const order: string[] = [];
+      const { host, runtime } = harness(
+        [
+          { type: "await-input" },
+          { type: "emit", message: resultMessage(SESSION_ID, 1) },
+          { type: "await-input" },
+          { type: "emit", message: resultMessage(SESSION_ID, 2) },
+          { type: "await-input" },
+        ],
+        {
+          checkpoints: {
+            ...committedOn(gateway),
+            clearStale: async () => {
+              order.push("clear");
+              return true;
+            },
+            restorePlan: async () => ({ mode: "new" }),
+          },
+          gateway,
+          workspace: {
+            ...noWorkspace,
+            prepare: (input) => {
+              order.push("prepare");
+              return noWorkspace.prepare(input);
+            },
+          },
+        },
+      );
+      gateway.enqueue("build it");
+      gateway.enqueue("and test it");
+
+      const loop = host.runLoop();
+      await waitFor(() => gateway.finalized.length === 2, "both turns");
+      host.drain("received SIGTERM");
+      await loop;
+
+      expect(order).toEqual(["clear", "prepare"]);
+      expect(runtime.inputs.map((input) => input.message)).toEqual([
+        `${line}\n\nbuild it`,
+        "and test it",
+      ]);
+    },
+  );
+
+  test("a new workspace in the place of a stale one is said along with the servers that are absent", async () => {
+    const gateway = new FakeWorkerGateway({
+      runtimeConfig: {
+        model: "fake-model",
+        tools: [],
+        permission_mode: "default",
+        provider: {
+          kind: "anthropic",
+          endpoint: "http://127.0.0.1:4000",
+          auth: { kind: "egress_token", token: crypto.randomUUID() },
+        },
+        workspace_mcp_sign_in_again: ["mail"],
+      },
+    });
+    const { host, runtime } = harness(
+      [
+        { type: "await-input" },
+        { type: "emit", message: resultMessage(SESSION_ID, 1) },
+        { type: "await-input" },
+      ],
+      {
+        checkpoints: {
+          ...committedOn(gateway),
+          clearStale: async () => true,
+          restorePlan: async () => ({ mode: "new" }),
+        },
+        gateway,
+      },
+    );
+    gateway.enqueue("build it");
+
+    const loop = host.runLoop();
+    await waitFor(() => gateway.finalized.length === 1, "the turn");
+    host.drain("received SIGTERM");
+    await loop;
+
+    const first = runtime.inputs[0]?.message;
+    expect(first).toContain("has to sign in to it again: mail.");
+    expect(first).toEndWith(`\n\n${STARTED_OVER_INPUT_LINE}\n\nbuild it`);
+  });
+
   test("a claim with nothing to restore still names the one server left out, and those to be signed in to again", async () => {
     const gateway = new FakeWorkerGateway({
       runtimeConfig: {
@@ -363,6 +469,7 @@ describe("WorkerHost ready report", () => {
       commits: ["fix the thing"],
       branches: [],
       stashes: 0,
+      lost: { branches: ["side"], count: 1 },
     };
     class OldGateway extends FakeWorkerGateway {
       override async ready(request: Parameters<FakeWorkerGateway["ready"]>[0]) {
@@ -401,16 +508,19 @@ describe("WorkerHost ready report", () => {
     host.drain("received SIGTERM");
     await loop;
 
+    // One from before `lost` alone still hears the rest.
+    const counts = {
+      revision: 4,
+      conflicts: 1,
+      kept: 1,
+      staged: 1,
+      commits: 1,
+      branches: 0,
+      stashes: 0,
+    };
     expect(gateway.readies.map((ready) => ready.replaced_base)).toEqual([
-      {
-        revision: 4,
-        conflicts: 1,
-        kept: 1,
-        staged: 1,
-        commits: 1,
-        branches: 0,
-        stashes: 0,
-      },
+      { ...counts, lost: { branches: ["side"], count: 1 } },
+      counts,
       undefined,
     ]);
     const first = runtime.inputs[0]?.message;
@@ -418,6 +528,7 @@ describe("WorkerHost ready report", () => {
     expect(first).toContain("image.bin");
     expect(first).toContain("fix the thing");
     expect(first).toContain("beside each as .staged: edited.txt.");
+    expect(first).toContain("so what they held is not here: side.");
     expect(first).toEndWith("\n\ngo on");
   });
 

@@ -6,7 +6,6 @@ import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { asc, eq, sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
-import { queuePushFollowUps } from "../action/push-follow-ups.ts";
 import { createPostgresSessionUnitOfWork } from "../index.ts";
 import * as schema from "../schema.ts";
 import {
@@ -17,7 +16,6 @@ import {
   workspaces,
 } from "../schema.ts";
 import { expression, sourcesColumn } from "../sessions/index.ts";
-import { slackSessionThreadNotices } from "../surface/model-cut-notices.ts";
 import { createPostgresSlackOutboxStore } from "../surface/slack-outbox.ts";
 import {
   createPostgresSlackSourceMarkStore,
@@ -123,34 +121,6 @@ describe("turn sources", () => {
       { direct: [place(B)], inherited: [place(A)] },
       { direct: [], inherited: [place(A), place(B)] },
     ]);
-  });
-
-  test("the push follow-up turn inherits the session's sources", async () => {
-    const sessionId = await create(slackMessage(A));
-    const [session] = await db
-      .select()
-      .from(sessions)
-      .where(eq(sessions.id, sessionId));
-    if (session === undefined) throw new Error("no session");
-    const pushRequestId = crypto.randomUUID();
-    await client.query("SET session_replication_role = replica");
-    await client.query(
-      `INSERT INTO push_requests (id, owner_id, session_id, repository_id, checkpoint_revision, git_commit, target_branch, state, requested_by, request_receipt_id)
-       VALUES ($1::uuid, $2, $3::uuid, 'repo', 1, repeat('a', 40), 'agent/' || $3::text || '-b' || left(replace($1::text, '-', ''), 12), 'requested', '{}', $1::uuid)`,
-      [pushRequestId, session.ownerId, sessionId],
-    );
-    await client.query(
-      "INSERT INTO push_follow_ups (push_request_id, session_id, message) VALUES ($1, $2, 'note')",
-      [pushRequestId, sessionId],
-    );
-    await client.query("SET session_replication_role = origin");
-    expect(
-      await queuePushFollowUps(db, slackSessionThreadNotices, { session }),
-    ).toBe(1);
-    expect((await sourcesOf(sessionId))[1]).toEqual({
-      direct: [],
-      inherited: [place(A)],
-    });
   });
 
   test("the input's id joins every key at its place in the session, and only there", async () => {

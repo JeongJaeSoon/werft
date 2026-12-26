@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { channelNameWithheldSchema } from "../agents/surfaces.ts";
 import { slackChannelIdSchema } from "../domain/conversation.ts";
 import {
   agentIdSchema,
@@ -65,13 +66,17 @@ export const openTaskProposalSchema = z
     repository_reads:
       readConversationTurnResponseSchema.shape.repository_reads.unwrap(),
     slack_thread: conversationTurnItemSchema.shape.slack_thread,
-    /** The Slack channels its look-around run read, over the day before it. */
+    /**
+     * The Slack channels its look-around run read, over the day before it;
+     * without `routine_id` none is named.
+     */
     looked_at: z
       .array(
         z
           .object({
             channel_id: slackChannelIdSchema,
             name: z.string().nullable(),
+            is_private: channelNameWithheldSchema,
           })
           .strict(),
       )

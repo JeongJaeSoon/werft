@@ -39,7 +39,7 @@
 | `unknown_turn` | 결과를 모르고 아무도 결정하지 않은 턴이 있음 |
 | `unknown_covered` | 저장본이 그 턴이나 그 뒤에 만들어짐 |
 | `restore_point` | 복원할 수 있는 저장본이 있음 |
-| `uncovered` | 저장본에 담기지 않은 턴이 돌았음 |
+| `uncovered` | 저장본에 담기지 않은 턴이 돌았고, worker가 끝내 저장하지 못한 채 두고 간 턴도 아님 |
 | `gap` | 위와 같고, `start_fresh`로 포기한 턴도 아님 |
 | `restart_asked` | 사람이 다시 시작을 부탁해, 다음 worker가 쥘 때 지난 context를 포기함 |
 | `work_to_lose` | `start_fresh`가 결과를 모르는 턴 말고도 잃게 할 것이 있음 |

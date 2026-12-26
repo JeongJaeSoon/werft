@@ -66,7 +66,7 @@ describe("the branch head read over the real policy", () => {
         get: async (_workspaceId, agentId) =>
           agentId in repositoryOf
             ? ({
-                active_release: {
+                active_settings: {
                   instructions_snapshot: {
                     kind: "absent",
                     repository_id: repositoryOf[agentId],

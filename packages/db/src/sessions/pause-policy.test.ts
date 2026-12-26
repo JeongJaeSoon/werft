@@ -54,17 +54,22 @@ describe("pause restore point", () => {
 
 describe("pause checkpoint coverage", () => {
   test.each([
-    ["no turn ran", null, null, null],
-    ["checkpoint before any turn", null, 1, null],
-    ["turn-less checkpoint", 2, null, "checkpoint_unavailable"],
-    ["pointer behind the last turn", 2, 1, "checkpoint_unavailable"],
-    ["pointer covers the last turn", 2, 2, null],
-    ["later checkpoint covers a skipped turn", 2, 3, null],
-  ] as const)("%s", (_name, lastRanTurn, checkpointedTurn, expected) => {
-    expect(pauseCoverageBlocker({ lastRanTurn, checkpointedTurn })).toBe(
-      expected,
-    );
-  });
+    ["no turn ran", null, null, null, null],
+    ["checkpoint before any turn", null, 1, null, null],
+    ["turn-less checkpoint", 2, null, null, "checkpoint_unavailable"],
+    ["pointer behind the last turn", 2, 1, null, "checkpoint_unavailable"],
+    ["pointer covers the last turn", 2, 2, null, null],
+    ["later checkpoint covers a skipped turn", 2, 3, null, null],
+    ["the last turn was left unsaved", 2, 1, 2, null],
+    ["a turn ran after one left unsaved", 3, 1, 2, "checkpoint_unavailable"],
+  ] as const)(
+    "%s",
+    (_name, lastRanTurn, checkpointedTurn, unsavedTurn, expected) => {
+      expect(
+        pauseCoverageBlocker({ lastRanTurn, checkpointedTurn, unsavedTurn }),
+      ).toBe(expected);
+    },
+  );
 
   test("the paused receipt names the fallback actually restored and preserves queued work", () => {
     expect(

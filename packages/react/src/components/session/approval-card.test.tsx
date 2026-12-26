@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
+import { CONFIRMED_HAND_OFF_REQUEST_TOOL } from "@werft-ai/contracts";
 import { setupDom, setupUser } from "@werft-ai/ui/test-support/dom";
 import type {
   ApprovalCardMessages,
@@ -30,7 +31,6 @@ const MESSAGES: ApprovalCardMessages = {
   inputNames: {
     tool: "Tool",
     change: "Change",
-    branch: "Branch",
     reason: "Why",
   },
   expires: (at) => `expires ${at}`,
@@ -282,6 +282,64 @@ describe("ApprovalCard", () => {
     expect(view.getByText("line one")).toBeTruthy();
   });
 
+  describe("a request to write to another agent", () => {
+    const request = `Add up the sales.\n${"Every line counts.\n".repeat(400)}End.`;
+    const drawn = (tool = CONFIRMED_HAND_OFF_REQUEST_TOOL) =>
+      render(
+        <ApprovalCard
+          request={{
+            ...REQUEST,
+            tool,
+            input: { agent_id: "019a", title: "Sales", request },
+            summary: {
+              verb: { key: "action.tool.handOffWork" },
+              target: "Reporter",
+              excerpt: "Add up the sales.",
+            },
+          }}
+          messages={{
+            ...MESSAGES,
+            summary: (verb) => verb.key,
+            toAgent: "Not asked again",
+          }}
+          onAllow={() => {}}
+          onDeny={() => {}}
+          now={NOW}
+        />,
+      );
+
+    test("names the agent, holds the whole text, and says before the buttons what an allow does", () => {
+      const view = drawn();
+      expect(view.getByText("Reporter")).toBeTruthy();
+      const [, whole] = view.container.querySelectorAll("pre");
+      expect(whole?.textContent).toBe(
+        `agent_id: 019a\ntitle: Sales\nrequest:\n${request}`,
+      );
+      const note = view.getByText("Not asked again");
+      const allow = view.getByRole("button", { name: "Allow" });
+      expect(
+        note.compareDocumentPosition(allow) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+    });
+
+    test("another tool's card has no such line", () => {
+      expect(drawn("Bash").queryByText("Not asked again")).toBeNull();
+    });
+
+    test("lies open from the start, and folds; another tool's is folded", async () => {
+      const toggle = (view: ReturnType<typeof drawn>) =>
+        view.getByRole("button", { name: MESSAGES.input });
+      const view = drawn();
+      const open = toggle(view);
+      expect(open.getAttribute("aria-expanded")).toBe("true");
+      const user = await setupUser();
+      await user.click(open);
+      expect(open.getAttribute("aria-expanded")).toBe("false");
+      view.unmount();
+      expect(toggle(drawn("Bash")).getAttribute("aria-expanded")).toBe("false");
+    });
+  });
+
   test("the input view lists named values", () => {
     const view = render(
       <ApprovalCard
@@ -292,7 +350,7 @@ describe("ApprovalCard", () => {
             target: "git push",
             excerpt: null,
             details: [
-              { name: "branch", value: "fix/webhook-retry" },
+              { name: "change", value: "fix/webhook-retry" },
               { name: "reason", value: "Push the fix" },
             ],
           },
@@ -307,7 +365,7 @@ describe("ApprovalCard", () => {
     expect(Array.from(list.children).map((cell) => cell.textContent)).toEqual([
       "Tool",
       "Bash",
-      "Branch",
+      "Change",
       "fix/webhook-retry",
       "Why",
       "Push the fix",

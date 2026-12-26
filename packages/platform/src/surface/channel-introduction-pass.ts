@@ -281,7 +281,7 @@ export async function runChannelIntroductionPass(
       result.queued += 1;
       deps.logger.info("Channel introduction turn queued", {
         ...ids(intro),
-        turn_id: woke.turnId,
+        conversation_turn_id: woke.turnId,
       });
     } else if (woke.outcome === "withdrawn") {
       result.closed += 1;

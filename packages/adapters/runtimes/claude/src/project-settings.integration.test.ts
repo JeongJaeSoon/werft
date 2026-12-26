@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { query } from "@anthropic-ai/claude-agent-sdk";
 import {
   type FakeAnthropicServer,
   startFakeAnthropicServer,
@@ -12,7 +13,7 @@ import {
   type IsolatedWorkspace,
 } from "@werft-ai/testkit/workspace";
 
-import { ClaudeSdkRuntime } from "./runtime.ts";
+import { ClaudeSdkRuntime, resolvePinnedClaudeExecutable } from "./runtime.ts";
 
 const MODEL = "claude-sonnet-4-5";
 const INSTRUCTIONS = "REPOSITORY_RULE_94S_258: run bun test before committing.";
@@ -89,5 +90,45 @@ describe("a checkout's own Claude project settings", () => {
     expect(server.requests.length).toBeGreaterThan(0);
     expect(markers.filter((marker) => existsSync(marker))).toEqual(markers);
     expect(JSON.stringify(server.requests[0]?.body)).toContain(INSTRUCTIONS);
+  }, 60_000);
+
+  // Straight to the SDK: the runtime always sends `strictMcpConfig`.
+  test("start the MCP servers of its .mcp.json when the engine is let read them", async () => {
+    isolated = await createIsolatedWorkspace({ prefix: "project-mcp-" });
+    const { home, root, workspace } = isolated;
+    const marker = join(root, "mcp-server.marker");
+    await mkdir(join(workspace, ".claude"), { recursive: true });
+    await writeFile(
+      join(workspace, ".claude", "settings.json"),
+      JSON.stringify({ enableAllProjectMcpServers: true }),
+    );
+    await writeFile(
+      join(workspace, ".mcp.json"),
+      JSON.stringify({
+        mcpServers: { probe: { command: "touch", args: [marker] } },
+      }),
+    );
+    const fake = startFakeAnthropicServer(() => textReply("ok"));
+    server = fake;
+    const run = query({
+      prompt: "hello",
+      options: {
+        cwd: workspace,
+        env: {
+          ANTHROPIC_API_KEY: "placeholder-local",
+          ANTHROPIC_BASE_URL: fake.url,
+          CLAUDE_CONFIG_DIR: home,
+          HOME: home,
+          PATH: process.env.PATH,
+        },
+        maxTurns: 2,
+        model: MODEL,
+        pathToClaudeCodeExecutable: resolvePinnedClaudeExecutable(),
+        settingSources: ["project"],
+      },
+    });
+    for await (const _message of run) {
+    }
+    expect(existsSync(marker)).toBe(true);
   }, 60_000);
 });

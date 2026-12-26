@@ -20,25 +20,21 @@ export type EndingWorkOutcome =
 
 /** Names only: never what a call sent. */
 export type EndingWork =
-  | {
-      kind: "push" | "pull_request";
-      pushRequestId: string;
-      outcome: EndingWorkOutcome;
-    }
+  | { kind: "push"; pushId: string; outcome: EndingWorkOutcome }
   | { kind: "tool"; server: string; tool: string; outcome: "unknown" }
   | { kind: "other"; outcome: "unknown" };
 
-/** A push or pull request GitHub is asked about, for one ended session. */
+/** A push GitHub is asked about, for one ended session. */
 export type EndingLook = {
-  kind: "push" | "pull_request";
-  pushRequestId: string;
+  pushId: string;
   repositoryId: string;
   branch: string;
-  commit: string;
+  /** Null when the push deleted the branch. */
+  commit: string | null;
 };
 
 export type EndingAnswer = {
-  pushRequestId: string;
+  pushId: string;
   outcome: "done" | "not_done" | "unknown";
 };
 

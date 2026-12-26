@@ -12,35 +12,31 @@ import type {
   LaunchFailureInput,
   LaunchFailureOutcome,
   ReplaceReason,
-  ReserveLaunchInput,
   SchedulerStore,
   SessionBudget,
   Setting,
-  StoredLaunchIntent,
   WorkerImageRefusal,
   WorkspaceTtls,
 } from "@werft-ai/platform";
 import {
+  bootGeneration,
   DEFAULT_NONCE_TTL_MS,
   hashWorkerToken,
-  imageIdentity,
   launchNonceFingerprint,
   parseExecutionResources,
   readSetting,
   WORKER_LEASE_LOST_END_REASON,
 } from "@werft-ai/platform";
-import { mint, WIRE_VALUES } from "@werft-ai/system";
+import { mint } from "@werft-ai/system";
 import {
   and,
   asc,
-  desc,
   eq,
   exists,
   inArray,
   isNotNull,
   isNull,
   lte,
-  max,
   notInArray,
   or,
   type SQL,
@@ -56,7 +52,6 @@ import {
   executions,
   sessions,
   turns,
-  unassignedSessions,
   workerImageRefusals,
   workerLaunches,
 } from "../schema.ts";
@@ -64,17 +59,18 @@ import {
   afterRoomReturn,
   awaitingLaunch,
   confirmExecutionGone,
+  countSeats,
   detachedReclaimable,
   detachedSince,
   expireOverdueTerminations,
   hasRestorePoint,
   holdIncompatibleBeforeLaunch,
+  holdsExecutionSlot,
   idleSince,
   idleWorkerCondition,
   keptWithoutClaim,
   launchRefusal,
   readLineFacts,
-  recordEvent,
   recordQueueSample,
   recordRoomWait,
   recordSchedulerPass,
@@ -88,6 +84,7 @@ import {
   turnYieldStore,
   type WorkerSources,
   waitedSinceCapacityWait,
+  warmLaunchStore,
 } from "../sessions/index.ts";
 import {
   backendKindOf,
@@ -95,15 +92,10 @@ import {
   replaceReasonOf,
   workerRuntimeOf,
 } from "./execution-row.ts";
-import { announceLowered } from "./isolation-lowered.ts";
-import {
-  hasOpenLaunchPlan,
-  launchPlanStore,
-  takeOpenLaunchPlan,
-  useLaunchPlan,
-} from "./launch-plans.ts";
+import { hasOpenLaunchPlan, launchPlanStore } from "./launch-plans.ts";
 import { launchFailedCause, quarantineLaunch } from "./launch-quarantine.ts";
 import { acquireSchedulerPassLock, type PassLockClient } from "./pass-lock.ts";
+import { RESERVE_FACTS, reservationStore } from "./reservations.ts";
 
 export type PostgresSchedulerStoreOptions = {
   /** See `acquireSchedulerPassLock`. */
@@ -118,6 +110,8 @@ export type PostgresSchedulerStoreOptions = {
    */
   sessionBudget: Setting<SessionBudget>;
   logger?: StructuredLogger;
+  /** `LEAVES_UNSAVED` unless a test says otherwise. */
+  leavesUnsaved?: boolean;
 };
 
 const DESIRED_RUNNING = "running";
@@ -139,7 +133,9 @@ export const OVERDUE_TERMINATION_SWEEP_LIMIT = 100;
 /**
  * The one ledger. A launch holds its slot — and its session — from the
  * moment it is reserved until `confirmExecutionGone` hands both back, so
- * nothing else gets to count capacity.
+ * nothing else gets to count capacity. What counts toward the installation's
+ * slot limit is `holdsExecutionSlot`: a warm launch no session was given
+ * holds its row, not a seat.
  */
 function holdsSlot() {
   return isNull(workerLaunches.slotReleasedAt);
@@ -169,18 +165,6 @@ function launchStillWanted(db: Database) {
   );
 }
 
-/** The session columns the `reserve` launch gate reads. */
-const RESERVE_FACTS = {
-  admissionState: sessions.admissionState,
-  costUsd: sessions.costUsd,
-  providerTokens: sessions.providerTokens,
-  executionRevokedAt: sessions.executionRevokedAt,
-  sourceDeletedAt: sessions.sourceDeletedAt,
-  takeoverRequiredAt: sessions.takeoverRequiredAt,
-  restoreRetryAt: sessions.restoreRetryAt,
-  workspaceReclaimId: sessions.workspaceReclaimId,
-};
-
 /** The scheduler, with the surface's part its worker side reads sources through. */
 export function createPostgresSchedulerStore(
   db: Database,
@@ -194,19 +178,20 @@ export function createPostgresSchedulerStore(
   });
   return {
     ...turnYieldStore(db),
-    ...seatHandoverStore(db),
+    ...seatHandoverStore(db, options.leavesUnsaved),
     ...launchPlanStore(db, budgetNow),
+    ...warmLaunchStore(db),
+    ...reservationStore(db, sources, {
+      budgetNow,
+      ...(options.logger ? { logger: options.logger } : {}),
+    }),
     acquirePassLock: () => acquireSchedulerPassLock(options.connectForLock),
 
     async inspectDemand({ limit, excluding = [], longWork, personFirst }) {
-      const [active] = await db
-        .select({ count: sql<number>`count(*)::int` })
-        .from(workerLaunches)
-        .where(holdsSlot());
-      const activeExecutionCount = active?.count ?? 0;
+      const seats = await countSeats(db);
       if (limit <= 0) {
         return {
-          activeExecutionCount,
+          ...seats,
           waiting: [],
           owners: [],
           truncated: false,
@@ -225,10 +210,10 @@ export function createPostgresSchedulerStore(
         excluding,
         eligible,
         longWork,
-        personFirst: Math.max(personFirst ?? 0, handedOver),
+        personFirst: Math.max(personFirst ?? 0, handedOver + seats.warm),
       };
       return {
-        activeExecutionCount,
+        ...seats,
         ...(await readLineFacts(db, line)),
         handedOver,
       };
@@ -237,173 +222,6 @@ export function createPostgresSchedulerStore(
     recordQueueSample: async (slotLimit) =>
       recordQueueSample(db, await budgetNow(), slotLimit),
     recordPass: (pass) => recordSchedulerPass(db, pass),
-
-    async reserveLaunch(
-      input: ReserveLaunchInput,
-    ): Promise<StoredLaunchIntent | null> {
-      const budget = await budgetNow();
-      return db.transaction(async (tx) => {
-        // One advisory lock serializes every reservation so the capacity
-        // check below cannot be raced by another scheduler pass; the session
-        // row lock then covers the per-session checks.
-        await tx.execute(
-          sql`SELECT pg_advisory_xact_lock(hashtext('executions:reserve_launch'))`,
-        );
-        const [capacity] = await tx
-          .select({ count: sql<number>`count(*)::int` })
-          .from(workerLaunches)
-          .where(holdsSlot());
-        if ((capacity?.count ?? 0) >= input.slotLimit) return null;
-        const [session] = await tx
-          .select({
-            ...RESERVE_FACTS,
-            partition: sessions.partition,
-            executionGeneration: sessions.executionGeneration,
-          })
-          .from(sessions)
-          .where(eq(sessions.id, input.sessionId))
-          .limit(1)
-          .for("update");
-        if (
-          !session ||
-          (await launchRefusal("reserve", session, {
-            budget,
-            now: () => dbNow(tx),
-          })) !== null
-        ) {
-          return null;
-        }
-        const [signal] = await tx
-          .select({ sessionId: unassignedSessions.sessionId })
-          .from(unassignedSessions)
-          .where(eq(unassignedSessions.sessionId, input.sessionId))
-          .limit(1);
-        if (!signal) return null;
-        const [open] = await tx
-          .select({ executionId: workerLaunches.executionId })
-          .from(workerLaunches)
-          .where(
-            and(eq(workerLaunches.sessionId, input.sessionId), holdsSlot()),
-          )
-          .limit(1);
-        if (open) return null;
-        // The plan is read under the session's lock: one made before the
-        // agent was raised, or for another installation, launches nothing.
-        const plan = input.launchPlan
-          ? await takeOpenLaunchPlan(tx, {
-              sessionId: input.sessionId,
-              installed: input.launchPlan.installed,
-            })
-          : undefined;
-        if (plan === null) return null;
-        // Generations are per session and every reservation writes both rows
-        // together, so the executions history is the whole of it, but for a
-        // forked session's first launch: its row starts at the generation its
-        // copied transcript parts end at, and the launch goes past that.
-        const [latest] = await tx
-          .select({ generation: max(executions.generation) })
-          .from(executions)
-          .where(eq(executions.sessionId, input.sessionId));
-        const [previous] =
-          input.retractedImages === undefined
-            ? []
-            : await tx
-                .select({ image: workerLaunches.image })
-                .from(workerLaunches)
-                .where(eq(workerLaunches.sessionId, input.sessionId))
-                .orderBy(desc(workerLaunches.generation))
-                .limit(1);
-        const from =
-          previous?.image == null ? null : imageIdentity(previous.image);
-        const movedFrom =
-          from !== null &&
-          from !== imageIdentity(input.image) &&
-          input.retractedImages?.some((image) => imageIdentity(image) === from)
-            ? (previous?.image ?? null)
-            : null;
-        const intent: StoredLaunchIntent = {
-          executionId: `${WIRE_VALUES.executionId.prefix}${randomUUID()}`,
-          generation:
-            Math.max(latest?.generation ?? 0, session.executionGeneration) + 1,
-          image: input.image,
-          operationId: randomUUID(),
-          queueOwner: input.queue.owner,
-          resources: parseExecutionResources(input.resources),
-          runtime: plan?.runtime ?? input.runtime ?? null,
-          sessionId: input.sessionId,
-        };
-        await tx.insert(executions).values({
-          backend: input.backend,
-          createdAt: input.now,
-          desiredState: DESIRED_RUNNING,
-          generation: intent.generation,
-          id: intent.executionId,
-          launchOperationId: intent.operationId,
-          observedState: "pending",
-          sessionId: intent.sessionId,
-        });
-        // The launch is registered in the same transaction that takes the
-        // slot: there is no window where capacity is spent but the worker
-        // that spends it could not claim. The nonce columns stay null until
-        // a container is actually created for this launch.
-        await tx.insert(workerLaunches).values({
-          backend: input.backend,
-          createdAt: DB_NOW,
-          executionId: intent.executionId,
-          generation: intent.generation,
-          image: intent.image,
-          partition: session.partition,
-          planId: plan?.id ?? null,
-          queueOwner: input.queue.owner,
-          queueSource: input.queue.source,
-          resources: intent.resources,
-          runtime: intent.runtime,
-          sessionId: intent.sessionId,
-          slotReservedAt: input.now,
-          ...(input.imageRuntime === undefined
-            ? {}
-            : {
-                runtimeEngine: input.imageRuntime.engine,
-                runtimeSdkVersion: input.imageRuntime.sdkVersion,
-                runtimeCliVersion: input.imageRuntime.cliVersion,
-                runtimeProfileScheme: input.imageRuntime.profileDigestScheme,
-              }),
-        });
-        if (plan && input.launchPlan) {
-          const launch = { ...intent, image: input.image };
-          await useLaunchPlan(tx, plan, launch, input.launchPlan.installed);
-          await announceLowered(tx, sources.notices, plan, options.logger);
-        }
-        await tx
-          .update(sessions)
-          .set({
-            executionId: intent.executionId,
-            firstWorkerImage: sql`COALESCE(${sessions.firstWorkerImage}, ${intent.image})`,
-            updatedAt: input.now,
-          })
-          .where(eq(sessions.id, input.sessionId));
-        if (movedFrom !== null) {
-          await recordEvent(tx, {
-            sessionId: input.sessionId,
-            type: "system",
-            payload: {
-              type: "system",
-              subtype: "worker_image_replaced",
-              from: movedFrom,
-              to: intent.image,
-              reason: "retracted",
-            },
-            turnRowId: null,
-            now: await dbNow(tx),
-          });
-          await sources.notices.enqueueWorkerImageReplacedNotices(tx, {
-            sessionId: input.sessionId,
-            generation: intent.generation,
-          });
-        }
-        return intent;
-      });
-    },
 
     pointerRuntimeOf: (sessionId) => readPointerImageRuntime(db, sessionId),
 
@@ -1052,12 +870,14 @@ export function createPostgresSchedulerStore(
           resources: workerLaunches.resources,
           runtime: workerLaunches.runtime,
           sessionId: executions.sessionId,
+          warm: workerLaunches.warm,
         })
         .from(workerLaunches)
         // A launch with no execution row has not been claimed and was not
         // reserved here; whoever registered it owns its resource.
         .innerJoin(executions, eq(executions.id, workerLaunches.executionId))
-        .where(and(holdsSlot(), eq(workerLaunches.backend, backend)))
+        // A warm launch no session was given is no session's execution.
+        .where(and(holdsExecutionSlot(), eq(workerLaunches.backend, backend)))
         .orderBy(asc(workerLaunches.slotReservedAt), asc(executions.id));
       // Rows written before the intent columns existed come back with a null
       // operation id; the scheduler closes them out rather than relaunching.
@@ -1098,7 +918,9 @@ export function createPostgresSchedulerStore(
             ? null
             : parseExecutionResources(row.resources),
         runtime: workerRuntimeOf(row.runtime),
-        sessionId: row.sessionId,
+        // Null only on the warm launches left out above.
+        sessionId: row.sessionId as string,
+        ...(row.warm ? { warm: true } : {}),
       }));
     },
 
@@ -1108,6 +930,7 @@ export function createPostgresSchedulerStore(
         .select({
           executionId: workerLaunches.executionId,
           generation: workerLaunches.generation,
+          warm: workerLaunches.warm,
         })
         .from(workerLaunches)
         .where(
@@ -1121,7 +944,7 @@ export function createPostgresSchedulerStore(
           ),
         );
       const generations = new Map(
-        rows.map((r) => [r.executionId, r.generation]),
+        rows.map((r) => [r.executionId, bootGeneration(r)]),
       );
       return refs.filter(
         (ref) => generations.get(ref.executionId) === ref.generation,

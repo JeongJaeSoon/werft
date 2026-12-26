@@ -123,6 +123,7 @@ function wait(overrides: Partial<WaitListed> = {}): WaitListed {
       kind: "pr_checks",
       repository: "acme/api",
       pullRequestNumber: 491,
+      commitSha: null,
       branch: null,
       url: "https://github.com/acme/api/pull/491",
     },
@@ -415,6 +416,7 @@ describe("the stopped waits of a person's inbox", () => {
     heldCause: "budget",
     repository: "acme/api",
     pullRequestNumber: 491,
+    commitSha: null,
     stoppedAt: new Date(Date.UTC(2026, 11, 15)),
   } as const satisfies StoppedWait;
 
@@ -449,6 +451,7 @@ describe("the stopped waits of a person's inbox", () => {
         held_cause: "budget",
         repository: "acme/api",
         pull_request_number: 491,
+        commit_sha: null,
         stopped_at: "2026-12-15T00:00:00.000Z",
       },
     ]);

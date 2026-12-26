@@ -15,7 +15,7 @@ import type { SessionRow } from "./fence.ts";
 import { hasRestorePoint } from "./pause-policy.ts";
 import { cancelParkedRequests } from "./pending-requests.ts";
 import { RESTORE_FAILURES_CLEARED } from "./restore-failures.ts";
-import { workspaceReuseOn } from "./workspace-stamp.ts";
+import { pointerWorkspace, volumeIsStale } from "./workspace-volume.ts";
 
 /**
  * What giving a session's context up writes on its row, whoever decides it
@@ -101,16 +101,29 @@ export function restartsContext(session: RestartColumns): boolean {
 
 /**
  * What keeps a worker from carrying the session's restore: a restart it would
- * not know of, or a checkpoint that leaves out what the remote has. The
+ * not know of, a volume it would not know is behind the workspace, or a
+ * checkpoint that leaves out what the remote has. The
  * pointer is what a restore opens, whether as the session's context or as a
  * workspace alone.
  */
 export async function restoreUnmet(
   tx: Database,
-  worker: { workspaceRestore?: boolean; remoteBaseRestore?: boolean },
+  worker: {
+    workspaceRestore?: boolean;
+    workspaceStale?: boolean;
+    remoteBaseRestore?: boolean;
+  },
   session: SessionRow,
 ) {
   if (worker.workspaceRestore !== true && restartsContext(session)) {
+    return { outcome: "workspace_restore_unsupported" } as const;
+  }
+  // It would go on from what the volume holds. A restore replaces that.
+  if (
+    worker.workspaceStale !== true &&
+    !hasRestorePoint(session) &&
+    (await volumeIsStale(tx, session))
+  ) {
     return { outcome: "workspace_restore_unsupported" } as const;
   }
   const restores = hasRestorePoint(session) || holdsWorkspaceRestore(session);
@@ -161,8 +174,7 @@ export function holdsWorkspaceRestore(
 
 /**
  * What a claim hands its worker of the seal on `session`: only to one that
- * asks, for the revision it restores, on the image that made it, and only
- * while the installation has reuse on.
+ * asks, for the revision it restores, on the image that made it.
  */
 export async function reusableStamp(
   tx: Database,
@@ -171,8 +183,8 @@ export async function reusableStamp(
     restore: CheckpointRef | null;
     image: string | null;
     asked: boolean;
-    /** The attempt this claim has just opened. */
-    attemptId: string;
+    /** The attempt this claim has just opened; none is before a claim. */
+    attemptId?: string;
   },
 ): Promise<WorkerBinding["workspaceReuse"]> {
   const stamp = session.workspaceStamp;
@@ -182,8 +194,7 @@ export async function reusableStamp(
     input.restore?.revision !== stamp.revision ||
     input.restore.manifest_sha256 !== stamp.manifestSha256 ||
     input.image !== stamp.image ||
-    session.revision !== stamp.sessionRevision ||
-    !(await workspaceReuseOn(tx))
+    session.revision !== stamp.sessionRevision
   ) {
     return undefined;
   }
@@ -192,7 +203,12 @@ export async function reusableStamp(
     .select({ id: attempts.id })
     .from(attempts)
     .where(
-      and(eq(attempts.sessionId, session.id), ne(attempts.id, input.attemptId)),
+      and(
+        eq(attempts.sessionId, session.id),
+        input.attemptId === undefined
+          ? undefined
+          : ne(attempts.id, input.attemptId),
+      ),
     )
     .orderBy(desc(attempts.leaseEpoch))
     .limit(1);
@@ -331,7 +347,11 @@ export async function applyContextRestart(
       contextRestartRequestedAt: null,
       // A second restart before any checkpoint of the new context finds the
       // pointer where the first left it: the same workspace is brought back.
-      workspaceRestoreRevision: session.checkpointRevision,
+      // A stale volume is written over with it at once, so one whose objects
+      // are gone is not named: the workspace then starts over.
+      workspaceRestoreRevision: (await volumeIsStale(tx, session))
+        ? await pointerWorkspace(tx, session)
+        : session.checkpointRevision,
       updatedAt: now,
     })
     .where(eq(sessions.id, session.id))

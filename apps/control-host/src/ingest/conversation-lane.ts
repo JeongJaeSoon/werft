@@ -5,6 +5,7 @@
 // lane about a request this one refused.
 
 import {
+  CONVERSATION_LEASE_HEADERS,
   conversationRuntimeIdSchema,
   conversationTurnIdSchema,
   conversationTurnLeaseIdSchema,
@@ -20,22 +21,16 @@ import type {
   SpanIdentity,
 } from "./ports.ts";
 
-export const LEASE_HEADERS = {
-  turnId: "x-werft-conversation-turn-id",
-  runtimeId: "x-werft-conversation-runtime-id",
-  leaseId: "x-werft-conversation-lease-id",
-} as const;
-
 /** The three headers as a lease, or undefined when one is missing or no UUID. */
 export function leaseOf(headers: Headers): ConversationTurnLease | undefined {
   const turnId = conversationTurnIdSchema.safeParse(
-    headers.get(LEASE_HEADERS.turnId),
+    headers.get(CONVERSATION_LEASE_HEADERS.turnId),
   );
   const runtimeId = conversationRuntimeIdSchema.safeParse(
-    headers.get(LEASE_HEADERS.runtimeId),
+    headers.get(CONVERSATION_LEASE_HEADERS.runtimeId),
   );
   const leaseId = conversationTurnLeaseIdSchema.safeParse(
-    headers.get(LEASE_HEADERS.leaseId),
+    headers.get(CONVERSATION_LEASE_HEADERS.leaseId),
   );
   if (!turnId.success || !runtimeId.success || !leaseId.success) {
     return undefined;

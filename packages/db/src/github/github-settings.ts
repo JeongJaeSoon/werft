@@ -21,7 +21,7 @@ import type {
   GitHubSettingsStore,
   GitHubWorkStore,
 } from "@werft-ai/platform";
-import { and, desc, eq, isNotNull, or, sql } from "drizzle-orm";
+import { and, desc, eq, isNotNull, sql } from "drizzle-orm";
 import { lockManager } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -32,7 +32,6 @@ import {
   githubWorkflowDispatches,
   githubWorkspaceSettings,
   pullRequests,
-  pushRequests,
   receipts,
   sessionOutcomes,
   sessions,
@@ -456,28 +455,13 @@ export function createPostgresGitHubGateStore(
     // (session_id, url) is unique, so this is the one row `merge` took. The
     // receipt that recorded it says whether GitHub made it then (`created`)
     // or the platform adopted one someone had opened.
-    async ownPullRequest(rawSessionId, rawPushRequestId, url) {
-      const sessionId = rawSessionId.toLowerCase();
-      const pushRequestId = rawPushRequestId.toLowerCase();
+    async ownPullRequest(rawSessionId, url) {
       const [row] = await db
         .select({
-          repositoryId: pushRequests.repositoryId,
+          repositoryId: sql<string>`${pullRequests.repositoryId}`,
           opened: sql<boolean>`coalesce((${receipts.result} ->> 'created') = 'true', false)`,
         })
-        .from(pushRequests)
-        .innerJoin(
-          pullRequests,
-          and(
-            eq(pullRequests.sessionId, pushRequests.sessionId),
-            eq(pullRequests.repositoryId, pushRequests.repositoryId),
-            eq(pullRequests.url, url),
-            isNotNull(pullRequests.pushRequestId),
-            or(
-              eq(pullRequests.pushRequestId, pushRequests.id),
-              eq(pullRequests.head, pushRequests.targetBranch),
-            ),
-          ),
-        )
+        .from(pullRequests)
         .leftJoin(
           receipts,
           and(
@@ -487,8 +471,9 @@ export function createPostgresGitHubGateStore(
         )
         .where(
           and(
-            eq(pushRequests.id, pushRequestId),
-            eq(pushRequests.sessionId, sessionId),
+            eq(pullRequests.sessionId, rawSessionId.toLowerCase()),
+            eq(pullRequests.url, url),
+            isNotNull(pullRequests.repositoryId),
           ),
         )
         .limit(1);

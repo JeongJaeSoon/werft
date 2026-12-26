@@ -22,7 +22,6 @@ import type {
 import type { SlackAudience } from "./slack-audience.ts";
 import type { BotTalkDeps } from "./slack-bot-talk.ts";
 import type { SlackBotApi, SlackThreadApi } from "./slack-config-api.ts";
-import type { SlackTrialConfig } from "./slack-fold-trial.ts";
 import type { SlackInboxLogger } from "./slack-inbox.ts";
 import type { SlackNoticeSink } from "./slack-notice-sink.ts";
 import type { QuestionReplyDeps } from "./slack-question-reply.ts";
@@ -122,7 +121,5 @@ export type SlackSessionHandlerDeps = BotTalkDeps & {
   agentsUrl: string;
   /** Where a connect card's button goes; absent for none. */
   githubSetupUrls?: GitHubSetupUrls;
-  /** What one trial agent's own app is read and set with. */
-  trialConfig?: SlackTrialConfig;
   newRequestId?: () => string;
 };

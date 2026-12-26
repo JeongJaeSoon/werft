@@ -13,6 +13,7 @@ import type {
   WaitFacts,
   WaitGitHubReader,
   WaitReading,
+  WaitSubject,
 } from "./wait-github-read.ts";
 
 // A wait goes through two passes. This one, beside the API, reads GitHub for
@@ -46,10 +47,8 @@ export type DueWait = {
   look:
     | {
         at: "github";
-        target: Pick<
-          PullRequestWaitTarget,
-          "kind" | "repositoryId" | "pullRequestNumber"
-        >;
+        target: Pick<PullRequestWaitTarget, "kind" | "repositoryId"> &
+          WaitSubject;
         baseline: WaitBaseline;
       }
     | { at: "push"; reading: WaitReading };
@@ -162,7 +161,7 @@ export function createWaitReadPass(deps: {
 }
 
 const HAPPENED: Readonly<Record<InboundKind, string>> = {
-  pr_checks: "The checks finished on the pull request you waited for.",
+  pr_checks: "The checks you waited for finished.",
   pr_review: "The pull request you waited for has a new review.",
   pr_merged: "The pull request you waited for was merged or closed.",
   slack_reply: "Someone replied in the thread you waited in.",

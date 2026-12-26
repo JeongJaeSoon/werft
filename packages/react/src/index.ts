@@ -45,7 +45,6 @@ export {
   formsEn,
   formsJa,
   formsKo,
-  githubFailureKey,
   githubFailuresEn,
   githubFailuresJa,
   githubFailuresKo,

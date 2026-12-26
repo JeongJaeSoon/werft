@@ -247,6 +247,30 @@ export async function runTestGit(
   return stdout;
 }
 
+/**
+ * Writes to `to` the pack a `git push` of `objects` sends to a remote that
+ * told the client it does not take thin ones and holds `remoteHas`.
+ */
+export async function writePushedPack(
+  work: string,
+  to: string,
+  objects: readonly string[],
+  remoteHas: readonly string[] = [],
+): Promise<void> {
+  const child = Bun.spawn(
+    ["git", "pack-objects", "--revs", "--stdout", "--delta-base-offset", "-q"],
+    {
+      cwd: work,
+      stdin: new Blob([
+        [...objects, ...remoteHas.map((object) => `^${object}`), ""].join("\n"),
+      ]),
+      stdout: Bun.file(to),
+      stderr: "inherit",
+    },
+  );
+  if ((await child.exited) !== 0) throw new Error("git pack-objects failed");
+}
+
 /** Stages everything in `work` and commits it as testkit. */
 export async function commitAll(
   work: string,

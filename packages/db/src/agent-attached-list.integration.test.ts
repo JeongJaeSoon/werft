@@ -8,9 +8,8 @@ import {
 import {
   createAuthorizationPolicy,
   createGitHubGate,
-  createPushIntentRunner,
-  createPushRequestService,
   createRepositoryAttachmentService,
+  createSessionPushPolicy,
   GitHubGateError,
   type SessionCatalog,
 } from "@werft-ai/platform";
@@ -25,12 +24,9 @@ import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { createPostgresGitHubGateStore } from "./github/github-settings.ts";
 import { createPostgresGitHubMcpStore } from "./github/mcp-egress.ts";
-import {
-  createPostgresPushIntents,
-  createPostgresPushRequests,
-} from "./index.ts";
+import { createPostgresPushTargets } from "./index.ts";
 import * as schema from "./schema.ts";
-import { pushIntents, pushRequests, sessions } from "./schema.ts";
+import { sessions } from "./schema.ts";
 import { createPostgresRepositoryAttachments } from "./sessions/repository-attachments.ts";
 import { withAdminTeam } from "./testing/fixture-agent.ts";
 import {
@@ -49,7 +45,6 @@ const ACTOR: ReceiptActor = {
 };
 const PERSON = randomUUID();
 const COMMIT = "b".repeat(40);
-const quiet = { info: () => {}, warn: () => {} };
 
 const repo = (name: string, branch = "main") => ({
   url: `https://example.invalid/acme/${name}.git`,
@@ -271,51 +266,33 @@ integration("an agent session's own attached list on PostgreSQL", () => {
           error instanceof GitHubGateError ? error.reasonCode : String(error),
       );
 
-  function pushService() {
-    return createPushRequestService({
+  /** What the push policy answers for the repository, or why it refuses. */
+  const pushTo = async (
+    workspaceId: string,
+    sessionId: string,
+    repo: string,
+  ) => {
+    const judged = await createSessionPushPolicy({
       authorization: createAuthorizationPolicy(),
-      store: createPostgresPushRequests(db),
-      intents: createPostgresPushIntents(db),
+      targets: createPostgresPushTargets(db),
       catalog: CATALOG,
-      source: {
-        readPushSource: async () => ({
-          status: "ready",
-          revision: 1,
-          gitCommit: COMMIT,
-        }),
-        readPushSourceAt: async () => ({
-          status: "ready",
-          revision: 1,
-          gitCommit: COMMIT,
-        }),
+    })(
+      {
+        caller: testCaller(workspaceId),
+        principal: {
+          kind: "api_key",
+          id: workspaceId,
+          owner_id: workspaceId,
+          workspace_id: null,
+          scopes: ["sessions:write"],
+        },
+        ownerId: workspaceId,
       },
-    });
-  }
-  const pushTo = (workspaceId: string, sessionId: string, repo: string) =>
-    pushService()
-      .create(
-        {
-          caller: testCaller(workspaceId),
-          principal: {
-            kind: "api_key",
-            id: workspaceId,
-            owner_id: workspaceId,
-            workspace_id: null,
-            scopes: ["sessions:write"],
-          },
-          ownerId: workspaceId,
-        },
-        sessionId,
-        {
-          idempotencyKey: randomUUID(),
-          body: { repository_id: repo },
-        },
-      )
-      .then(
-        () => null,
-        (error: { details?: { refusal?: string } }) =>
-          error.details?.refusal ?? "other",
-      );
+      sessionId,
+      repo,
+    );
+    return judged.status === "ok" ? "ok" : judged.refusal;
+  };
 
   test("a repository the agent turned on after the start can be attached; the session's own list is what grows", async () => {
     const s = await session({ started: ["sample-app"], attached: [] });
@@ -350,7 +327,7 @@ integration("an agent session's own attached list on PostgreSQL", () => {
         )
       )?.github,
       push: (
-        await createPostgresPushRequests(db).findSession(
+        await createPostgresPushTargets(db).findSession(
           s.workspaceId,
           s.sessionId,
         )
@@ -404,38 +381,11 @@ integration("an agent session's own attached list on PostgreSQL", () => {
   });
 
   describe("taking a repository off the agent's list", () => {
-    test("stops attach, the push request and a pending push intent for it, lists it as revoked, and keeps what the session holds; turning it on again restores it", async () => {
+    test("stops attach and push for it, lists it as revoked, and keeps what the session holds; turning it on again restores it", async () => {
       const s = await session({ started: ["sample-app"], attached: [] });
       await s.setList(["sample-app", "docs"]);
       expect((await attach(s, "docs")).refused).toBeNull();
-      expect(await pushTo(s.workspaceId, s.sessionId, "docs")).toBeNull();
-
-      const intentId = randomUUID();
-      const [turn] = await db
-        .insert(schema.turns)
-        .values({
-          sessionId: s.sessionId,
-          sequence: 1,
-          message: "work",
-          status: "completed",
-          attemptId: s.attemptId,
-        })
-        .returning({ id: schema.turns.id });
-      if (!turn) throw new Error("no turn");
-      await db.insert(pushIntents).values({
-        id: intentId,
-        ownerId: s.workspaceId,
-        sessionId: s.sessionId,
-        turnId: turn.id,
-        attemptId: s.attemptId,
-        repositoryId: "docs",
-        targetBranch: `agent/${s.sessionId}`,
-        status: "pinned",
-        pinnedRevision: 1,
-        actor: ACTOR,
-        approvalBasis: "push",
-        policySource: "agent",
-      });
+      expect(await pushTo(s.workspaceId, s.sessionId, "docs")).toBe("ok");
 
       // The worker finished the fetch; only a settled row turns revoked.
       await pool.query(
@@ -463,24 +413,6 @@ integration("an agent session's own attached list on PostgreSQL", () => {
       expect(await pushTo(s.workspaceId, s.sessionId, "docs")).toBe(
         "repository_not_allowed",
       );
-      const runner = createPushIntentRunner({
-        store: createPostgresPushIntents(db),
-        createFromIntent: (job) => pushService().createFromIntent(job),
-        logger: quiet,
-      });
-      await runner.runOnce();
-      const [intent] = await db
-        .select()
-        .from(pushIntents)
-        .where(eq(pushIntents.id, intentId));
-      expect(intent?.status).not.toBe("requested");
-      expect(intent?.refusalCode).toBe("repository_not_allowed");
-      const requests = await db
-        .select()
-        .from(pushRequests)
-        .where(eq(pushRequests.sessionId, s.sessionId));
-      // The one request made before the removal is all there is.
-      expect(requests.map((row) => row.repositoryId)).toEqual(["docs"]);
 
       // Nothing is recalled: the session's list and row still hold it.
       expect(await attachedList(s.sessionId)).toEqual(["docs"]);
@@ -490,10 +422,7 @@ integration("an agent session's own attached list on PostgreSQL", () => {
       ]);
 
       await s.setList(["sample-app", "docs"]);
-      // Allowed again: what stops it now is the request already open.
-      expect(await pushTo(s.workspaceId, s.sessionId, "docs")).toBe(
-        "request_open",
-      );
+      expect(await pushTo(s.workspaceId, s.sessionId, "docs")).toBe("ok");
       expect(await statuses(s.sessionId)).toEqual([
         ["docs", "attached"],
         ["sample-app", "attached"],
@@ -507,8 +436,8 @@ integration("an agent session's own attached list on PostgreSQL", () => {
         ["docs", "not_attached"],
         ["sample-app", "revoked"],
       ]);
-      // The MCP gate refuses the own repository by this same list; the push
-      // request judges only additional repositories, as before.
+      // The gate refuses the own repository by this same list; the push policy
+      // judges only additional repositories.
       const gate = await createPostgresGitHubGateStore(db).context(s.sessionId);
       expect(gate?.policy.settings).toMatchObject({ repositories: ["docs"] });
       for (const purpose of ["clone", "push", "pull_request"] as const) {

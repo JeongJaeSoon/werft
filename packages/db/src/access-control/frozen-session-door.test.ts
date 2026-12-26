@@ -13,7 +13,6 @@ import {
   createAuthorizationPolicy,
   createPullRequestService,
   createSessionService,
-  repositoryBinding,
   type SessionServiceError,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
@@ -330,40 +329,12 @@ const forge = new Map<
 
 const urlOf = (number: number) => `https://github.com/acme/app/pull/${number}`;
 
-/** A push of the session and the pull request the platform opened for it. */
+/** The pull request the platform opened for the session. */
 async function openPullRequest(sessionId: string, number: number) {
-  const receiptId = randomUUID();
-  const pushRequestId = randomUUID();
   const head = `agent/${sessionId}`;
-  await db.insert(schema.receipts).values({
-    id: receiptId,
-    ownerId: ws,
-    operation: "create_push_request",
-    targetRef: { session_id: sessionId },
-  });
-  await db.insert(schema.pushRequests).values({
-    id: pushRequestId,
-    ownerId: ws,
-    sessionId,
-    repositoryId: "app",
-    repositoryBinding: repositoryBinding(
-      "app",
-      CATALOG.repositories.app as never,
-    ),
-    checkpointRevision: 0,
-    gitCommit: "a".repeat(40),
-    targetBranch: head,
-    state: "pushed",
-    requestedBy: { kind: "user", id: admin },
-    requestReceiptId: receiptId,
-    decidedBy: { kind: "user", id: admin },
-    decidedAt: new Date(),
-    decisionReceiptId: receiptId,
-  });
   await createPostgresPullRequests(db).savePullRequest({
     ownerId: ws,
     sessionId,
-    pushRequestId,
     actor: {
       principal: { kind: "user", id: admin },
       actor_user_id: admin,
@@ -401,15 +372,19 @@ function close(
           getPullRequest: async (number: number) => ({
             pullRequest: read(number),
           }),
-          setPullRequestState: async (number: number) => {
+          updatePullRequest: async (
+            number: number,
+            { state }: { state: "closed" },
+          ) => {
             const held = forge.get(number);
-            if (held) held.state = "closed";
+            if (held) held.state = state;
             return read(number);
           },
         },
       }),
     } as never,
     branches: unused,
+    checkText: unused,
     catalog: CATALOG as never,
     redact: (line: string) => line,
     attribution: unused,

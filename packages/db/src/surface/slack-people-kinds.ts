@@ -5,6 +5,7 @@ import {
 import type { SurfacePeopleKindStore } from "@werft-ai/platform";
 import { eq, sql } from "drizzle-orm";
 import { linkSpeaks } from "../access-control/index.ts";
+import { hastenLinesIn } from "../handoffs/index.ts";
 import type { Database } from "../queries.ts";
 import { linkedAccounts, slackInstallations } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -104,21 +105,36 @@ export function createPostgresSlackPeopleKindStore(
       // event came, which began earlier, does not undo it. Ordered behind a
       // revoke as `rememberRead` is.
       const at = input.seenAt.toISOString();
-      await db.execute(sql`
-        WITH install AS (
-          SELECT id FROM ${slackInstallations}
-          WHERE id = ${input.installationId}
-            AND status = 'verified'
-            AND verified_at < ${at}::timestamptz
-          FOR SHARE
-        )
-        INSERT INTO ${kinds} (installation_id, slack_user_id, kind, seen_at)
-        SELECT install.id, ${input.slackUserId}, ${input.kind},
-          ${at}::timestamptz
-        FROM install
-        ON CONFLICT (installation_id, slack_user_id) DO UPDATE
-          SET kind = EXCLUDED.kind, seen_at = EXCLUDED.seen_at
-          WHERE ${NEWER_WORD}`);
+      await db.transaction(async (tx) => {
+        // `was` is the row as the statement found it, not as `put` left it.
+        const [change] = rowsOf<{ left: boolean }>(
+          await tx.execute(sql`
+            WITH install AS (
+              SELECT id FROM ${slackInstallations}
+              WHERE id = ${input.installationId}
+                AND status = 'verified'
+                AND verified_at < ${at}::timestamptz
+              FOR SHARE
+            ),
+            put AS (
+              INSERT INTO ${kinds} (installation_id, slack_user_id, kind, seen_at)
+              SELECT install.id, ${input.slackUserId}, ${input.kind},
+                ${at}::timestamptz
+              FROM install
+              ON CONFLICT (installation_id, slack_user_id) DO UPDATE
+                SET kind = EXCLUDED.kind, seen_at = EXCLUDED.seen_at
+                WHERE ${NEWER_WORD}
+              RETURNING kind
+            )
+            SELECT EXISTS (
+              SELECT 1 FROM put, ${kinds} was
+              WHERE was.installation_id = ${input.installationId}
+                AND was.slack_user_id = ${input.slackUserId}
+                AND was.kind = 'member' AND put.kind <> 'member') AS left`),
+        );
+        // They stay in their channels, and Slack does not say which.
+        if (change?.left) await hastenLinesIn(tx, input.installationId);
+      });
     },
   };
 }

@@ -213,9 +213,12 @@ export async function writeWorkspaceFile(input: {
         child = await openDirectory(at);
       }
       if (child === "missing" || child === "refused") {
-        return restoreRefusal(
-          `cannot restore ${path}: ${walked} is not a directory inside the workspace (a symlink or a file)`,
-        );
+        return {
+          ...restoreRefusal(
+            `cannot restore ${path}: ${walked} is not a directory inside the workspace (a symlink or a file)`,
+          ),
+          damaged: true,
+        };
       }
       await closeDirectory(parent);
       parent = child;
@@ -229,9 +232,12 @@ export async function writeWorkspaceFile(input: {
       );
     } catch (error) {
       if (!CONFINEMENT_ERRORS.has(errorCode(error) ?? "")) throw error;
-      return restoreRefusal(
-        `cannot restore ${path}: something is already there (${errorCode(error)})`,
-      );
+      return {
+        ...restoreRefusal(
+          `cannot restore ${path}: something is already there (${errorCode(error)})`,
+        ),
+        damaged: true,
+      };
     }
     try {
       if (bytes instanceof Uint8Array) await file.writeFile(bytes);

@@ -8,8 +8,10 @@ import {
 import {
   agentIdSchema,
   agentReleaseIdSchema,
+  formerly,
   opaqueCursorSchema,
   receiptIdSchema,
+  withFormerNames,
 } from "../shared/index.ts";
 import { TEAM_LIST_LIMIT, teamIdSchema, teamNameSchema } from "./teams.ts";
 
@@ -88,10 +90,12 @@ export const usableAgentSchema = z
     description: agentDescriptionSchema.nullable(),
     character: agentSchema.shape.character,
     managing_team_name: z.string().min(1),
-    /** The release a session on this agent pins when it names none. */
-    active_release_id: agentReleaseIdSchema,
+    /** The settings a session of this agent starts on. */
+    active_settings_id: agentReleaseIdSchema,
+    active_release_id: formerly(agentReleaseIdSchema, "active_settings_id"),
   })
-  .strict();
+  .strict()
+  .overwrite(withFormerNames({ active_settings_id: "active_release_id" }));
 
 export const listUsableAgentsQuerySchema = z.object({
   cursor: opaqueCursorSchema.optional(),

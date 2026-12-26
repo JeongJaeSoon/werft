@@ -24,7 +24,7 @@ export const frozenSessionSchema = z
     session_id: sessionIdSchema,
     agent_id: agentIdSchema.nullable().meta({
       description:
-        "The agent the session was created for. Null for a session created without `agent_release_id`.",
+        "The agent the session was created for. Null for an old session created without an agent.",
     }),
     /** The disabled person who asked for the session. */
     departed_user_id: userIdSchema,

@@ -1,9 +1,10 @@
+import { judgeEntryRequest } from "@werft-ai/system/entry-rules";
 import type { Socket, TCPSocketListener } from "bun";
 import { interfaceAddresses, ownAddress } from "./address-report.ts";
 import { createAdmission, createWaitRoom } from "./admission.ts";
 import { unchecked } from "./connection-request.ts";
 import { withDeadline } from "./deadline.ts";
-import { reportTokenOf } from "./denial-report.ts";
+import { egressTraceIdOf } from "./denial-report.ts";
 import { ECHOED_KEY } from "./echo-guard.ts";
 import { createEgressLines } from "./egress-identity.ts";
 import {
@@ -696,7 +697,7 @@ export async function startEgressProxy(
         request.port >= 1 &&
         request.port <= 65_535;
       const token = unlisted
-        ? reportTokenOf(request.proxyAuthorization())
+        ? egressTraceIdOf(request.proxyAuthorization())
         : undefined;
       const verdict = await judgeUnlisted(
         request,
@@ -769,6 +770,8 @@ export async function startEgressProxy(
           client: state.remote,
           request,
           head,
+          beyondRules:
+            inspect !== null && !judgeEntryRequest(inspect.rules, request).pass,
         },
         slots,
       );
@@ -926,7 +929,7 @@ export async function startEgressProxy(
     }
     // Only what the workspace's own addresses open, past their last check,
     // and only for a request that says whose it is.
-    const whose = reportTokenOf(request.proxyAuthorization());
+    const whose = egressTraceIdOf(request.proxyAuthorization());
     if (whose !== undefined && (inspect ?? opened) !== null) {
       state.access =
         options.access?.open({

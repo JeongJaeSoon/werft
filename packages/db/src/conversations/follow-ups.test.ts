@@ -1398,10 +1398,7 @@ describe("follow-ups", () => {
 
       const fourth = await held("waits_for_person");
       expect(fourth.heldAt).not.toBeNull();
-      await dropFollowUpsOfAgent(db, {
-        workspaceId: world.workspaceId,
-        agentId: world.agentId,
-      });
+      await dropFollowUpsOfAgent(db, world, "channel_unreachable");
       expect(await heldAts()).toEqual([null, null, null, null, null]);
       const dropped = await store().find(world.workspaceId, fourth.id);
       expect(dropped).toMatchObject({ state: "dropped", heldAt: null });
@@ -1497,12 +1494,9 @@ describe("follow-ups", () => {
       const other = await followUpThread(db, world, "1700000000.000900");
       const { followUp } = await armed(await followUpTurn(db, world, other));
       await seedHeld(followUp.id, "waits_for_person");
-      expect(
-        await dropFollowUpsOfAgent(db, {
-          workspaceId: world.workspaceId,
-          agentId: world.agentId,
-        }),
-      ).toBe(1);
+      expect(await dropFollowUpsOfAgent(db, world, "channel_unreachable")).toBe(
+        1,
+      );
       expect(await rows()).toMatchObject([
         {
           id: onPost.id,
