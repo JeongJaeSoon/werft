@@ -573,6 +573,7 @@ export const responseSchemas = {
   "GET /v1/workspace/api-connections": listApiConnectionsResponseSchema,
   "POST /v1/workspace/api-connections": createApiConnectionResponseSchema,
   "PUT /v1/workspace/api-connections/{id}/key": putApiConnectionKeyResponseSchema,
+  "PATCH /v1/workspace/api-connections/{id}": createApiConnectionResponseSchema,
   "DELETE /v1/workspace/api-connections/{id}": createApiConnectionResponseSchema,
   "GET /v1/agents/{id}/api-connections": listAgentApiConnectionsResponseSchema,
   "POST /v1/agents/{id}/api-connections": createApiConnectionResponseSchema,

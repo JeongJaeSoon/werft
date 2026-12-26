@@ -599,6 +599,8 @@ import {
   updateAchievementCategoryRequestSchema,
   updateAchievementTypeRequestSchema,
   updateAgentRequestSchema,
+  updateApiConnectionRequestSchema,
+  updateApiConnectionResponseSchema,
   updateAuthMeRequestSchema,
   updateCredentialLifetimesRequestSchema,
   updateCredentialLifetimesResponseSchema,
@@ -1178,6 +1180,8 @@ const responseComponents = {
   CreateWorkspaceMcpServerRequest: createWorkspaceMcpServerRequestSchema,
   CreateApiConnectionRequest: createApiConnectionRequestSchema,
   CreateApiConnectionResponse: createApiConnectionResponseSchema,
+  UpdateApiConnectionRequest: updateApiConnectionRequestSchema,
+  UpdateApiConnectionResponse: updateApiConnectionResponseSchema,
   PutApiConnectionKeyRequest: putApiConnectionKeyRequestSchema,
   PutApiConnectionKeyResponse: putApiConnectionKeyResponseSchema,
   DeleteApiConnectionResponse: deleteApiConnectionResponseSchema,
@@ -1789,7 +1793,7 @@ const PERSONAL_MCP_SERVER = `${PERSONAL_MCP_CALLERS} A server that no agent the 
 const EGRESS_DESTINATION_MANAGERS =
   "Workspace owners and admins signed in to the console as a person; anyone else, and any API key, is 403.";
 const EGRESS_DENIAL_LINES =
-  "The latest refused first (ties by agent, host and port, descending), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. The host and port are kept, never a path, with why: `reasons`, `methods` and `hints` each say once what is among the line's refusals. `not_listed` is an address no allowed address covers; the other reasons are of an allowed address the proxy read a request to and refused (`method`, `path`, `blocked`, `traversal`, `rule_error`, `websocket`), or whose certificate the tool did not finish TLS with (`tls_handshake_failed`), or a model call that carried the web search tool while web search is off for the agent (`web_search_off`, on the model connection's host). Of a request to an API connection's address: `not_connected` (no connection is on for it), `foreign_key` (a key slot held another value), `keyless` (it opens only to the given key), `look_around`, `two_connections`, `place` (guests or other organizations may take part), `no_key` and `key_unusable`; `method`, `path`, `traversal` and `blocked` are used there too. Of a session's own request to GitHub's API: `github_read_only` (a request that writes carried its token, which only reads), `github_unavailable` (no GitHub App token could be issued), `access_lost` (whoever asked can no longer use the session) and `budget_spent` (the agent's monthly budget is 0 or spent). A host longer than a DNS name may be is refused before any connection and kept cut to its first 253 characters. The hint `git_fetch` says a git clone or fetch was among them. A line stays after the workspace's audit retention (`audit_retention_days`) passes its last refusal.";
+  "The latest refused first (ties by agent, host and port, descending), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. The host and port are kept, never a path, with why: `reasons`, `methods` and `hints` each say once what is among the line's refusals, and `last_reason` is why the latest was refused. `not_listed` is an address no allowed address covers; the other reasons are of an allowed address the proxy read a request to and refused (`method`, `path`, `blocked`, `traversal`, `rule_error`, `websocket`), or whose certificate the tool did not finish TLS with (`tls_handshake_failed`), or a model call that carried the web search tool while web search is off for the agent (`web_search_off`, on the model connection's host). Of a request to an API connection's address: `not_connected` (no connection is on for it), `foreign_key` (a key slot held another value), `keyless` (it opens only to the given key), `key_rules` (the key is not set to go with this method or path, so allowing the address changes nothing), `look_around`, `two_connections`, `place` (guests or other organizations may take part), `no_key` and `key_unusable`; `method`, `path`, `traversal` and `blocked` are used there too. Of a session's own request to GitHub's API: `github_read_only` (a request that writes carried its token, which only reads), `github_api_only` (a GitHub Enterprise Server takes only API requests with that token), `github_unavailable` (no GitHub App token could be issued), `access_lost` (whoever asked can no longer use the session) and `budget_spent` (the agent's monthly budget is 0 or spent). A host longer than a DNS name may be is refused before any connection and kept cut to its first 253 characters. The hint `git_fetch` says a git clone or fetch was among them. A line stays after the workspace's audit retention (`audit_retention_days`) passes its last refusal.";
 const SINCE_PRESENT_TEAM =
   "Of an agent that changed its managing team, anyone but the workspace's admins reads only what came since the present team has it.";
 const EGRESS_ACCESS_ROUTES_NOTE =
@@ -1847,6 +1851,7 @@ const EXAMPLE_EGRESS_DENIAL_SUMMARY = {
   last_denied_at: "2026-12-11T02:40:05.000Z",
   denied_turns: 3,
   reasons: ["method"],
+  last_reason: "method",
   methods: ["POST"],
   hints: ["git_fetch"],
 };
@@ -8852,7 +8857,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Workspace settings",
     summary: "Register an API connection",
     description:
-      "Workspace administrators can register exact HTTPS hosts and a port for each host. The port defaults to 443. Register each field as a Bearer credential or a named request header. Any specified stand-in length must leave at least 14 characters after its prefix. Every agent uses the connection once it has a key, and its hosts are open to requests that carry that key. With a `value` for every field the key is saved along with it, or nothing is. A host Werft attaches its own credentials to (a model connection not allowed apart, a repository's Git host, a GitHub Enterprise Server's API, the object store, an MCP server or a package registry) is refused with `credential_route_host`. This writes a create_api_connection receipt, and a set_api_connection_key one with a key.",
+      "Workspace administrators can register exact HTTPS hosts and a port for each host. The port defaults to 443. Register each field as a Bearer credential or a named request header. Any specified stand-in length must leave at least 14 characters after its prefix. Every agent uses the connection once it has a key, and its hosts are open to requests that carry that key. The key goes with the `methods` and `path_patterns` named. With neither, it goes with requests that read (GET, HEAD, OPTIONS) and with whatever else an allowed address opens at the same host and port. With a `value` for every field the key is saved along with it, or nothing is. A host Werft attaches its own credentials to (a model connection not allowed apart, a repository's Git host, a GitHub Enterprise Server's API, the object store, an MCP server or a package registry) is refused with `credential_route_host`. This writes a create_api_connection receipt, and a set_api_connection_key one with a key.",
     auth: "session",
     body: "CreateApiConnectionRequest",
     requestExample: {
@@ -8893,6 +8898,26 @@ export const API_ROUTE_DECLARATIONS = [
     idempotent: false,
   },
   {
+    method: "patch",
+    path: "/v1/workspace/api-connections/{id}",
+    operationId: "updateApiConnection",
+    tag: "Workspace settings",
+    summary: "Change which requests an API connection's key goes with",
+    description:
+      "Workspace administrators can change which requests the workspace connection's key goes with, without saving the key again. `methods` and `path_patterns` replace both saved values and mean what they mean for a new connection: `path_patterns` left out removes the saved ones. The change applies from the next request. This writes an update_api_connection receipt with the values before and after, unless nothing changes.",
+    auth: "session",
+    body: "UpdateApiConnectionRequest",
+    requestExample: { methods: ["GET", "HEAD", "OPTIONS", "POST"] },
+    success: {
+      status: 200,
+      schema: "UpdateApiConnectionResponse",
+      description: "The ID of the connection.",
+      example: { id: "019a0000-0000-7000-8000-0000000000c1" },
+    },
+    errors: [400, 401, 403, 404, 413, 503],
+    idempotent: false,
+  },
+  {
     method: "delete",
     path: "/v1/workspace/api-connections/{id}",
     operationId: "deleteApiConnection",
@@ -8917,7 +8942,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Workspace settings",
     summary: "List API connections",
     description:
-      "Workspace administrators can list the workspace's connections: their hosts, their fields, whether a key is saved (`has_key`), who last changed them, the UTC date a key last went out, the agents it went out for in the last 7 days (`used_by`) and the agents that use their own connection in its place (`replaced_by`). `closes_on_delete` says which addresses a delete would close: on a host, for every agent, and `stays_open_to` names those it stays open to when it closes for the others only; on an agent of `replaced_by`, where its own key goes only because this connection opens the address. An address marked `unused` takes no key of a connection, since Werft attaches its own credentials there. No key or part of a key is returned.",
+      "Workspace administrators can list the workspace's connections: their hosts, their fields, which requests the key goes with (`methods`, `path_patterns` and `follows_allowed`), whether a key is saved (`has_key`), who last changed them, the UTC date a key last went out, the agents it went out for in the last 7 days (`used_by`) and the agents that use their own connection in its place (`replaced_by`). `closes_on_delete` says which addresses a delete would close: on a host, for every agent, and `stays_open_to` names those it stays open to when it closes for the others only; on an agent of `replaced_by`, where its own key goes only because this connection opens the address. An address marked `unused` takes no key of a connection, since Werft attaches its own credentials there. No key or part of a key is returned.",
     auth: "session",
     success: {
       status: 200,
@@ -8945,6 +8970,9 @@ export const API_ROUTE_DECLARATIONS = [
               },
             ],
             opens_hosts: true,
+            methods: ["GET", "HEAD", "OPTIONS"],
+            path_patterns: [],
+            follows_allowed: true,
             has_key: true,
             updated_at: "2026-01-01T00:00:00.000Z",
             updated_by: "019a0000-0000-7000-8000-0000000000a1",
@@ -8995,6 +9023,9 @@ export const API_ROUTE_DECLARATIONS = [
               },
             ],
             opens_hosts: false,
+            methods: ["GET", "HEAD", "OPTIONS"],
+            path_patterns: [],
+            follows_allowed: true,
             has_key: true,
             updated_at: "2026-01-01T00:00:00.000Z",
             updated_by: "019a0000-0000-7000-8000-0000000000a1",
@@ -9016,7 +9047,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Register an API connection for an agent",
     description:
-      "Agent administrators can register a connection only this agent uses. It replaces a workspace connection of the same variable name, with its own key, hosts and placement. When an agent administrator registers it, it opens no address: the key goes only where the address is already allowed. With a `value` for every field the key is saved along with it, or nothing is. A host Werft attaches its own credentials to (a model connection not allowed apart, a repository's Git host, a GitHub Enterprise Server's API, the object store, an MCP server or a package registry) is refused with `credential_route_host`. This writes a create_api_connection receipt, and a set_api_connection_key one with a key.",
+      "Agent administrators can register a connection only this agent uses. It replaces a workspace connection of the same variable name, with its own key, hosts and placement. When an agent administrator registers it, it opens no address: the key goes only with requests that an allowed address, or the workspace connection it replaces, opens at the same host and port. `methods` and `path_patterns` can limit it further. With a `value` for every field the key is saved along with it, or nothing is. A host Werft attaches its own credentials to (a model connection not allowed apart, a repository's Git host, a GitHub Enterprise Server's API, the object store, an MCP server or a package registry) is refused with `credential_route_host`. This writes a create_api_connection receipt, and a set_api_connection_key one with a key.",
     auth: "session",
     body: "CreateApiConnectionRequest",
     requestExample: {
