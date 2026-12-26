@@ -5,7 +5,7 @@ description: Create an agent in the web console, edit its card, use its saved se
 
 This guide shows workspace members and administrators how to create an agent in the web console, test its saved settings in a preview, use them as the current settings, and archive the agent.
 
-An agent is a named execution unit inside a workspace. Its name and description are shown only to people and are never passed to the model; the actual runtime definition lives in the **card** (model, tool policy, and capabilities). A card saved together with a model connection (`connection_id`) makes up **saved settings**, and the ones the agent uses now are its **current settings**. When you change and save the settings of a published agent, they become the current settings at once, and sessions under way use them from their next turn. Settings used before stay in the console's **Change history**. In the API, `active_release_id` is the ID of the current settings. Behavioral instructions live in the repository's `AGENTS.md` or `CLAUDE.md` and instruction settings ([Instructions and description](/agents/instructions-and-roles), [Permissions](/agents/permissions)).
+An agent is a named execution unit inside a workspace. Its name and description are shown only to people and are never passed to the model; the actual runtime definition lives in the **card** (model, tool policy, and capabilities). A card saved together with a model connection (`connection_id`) makes up **saved settings**, and the ones the agent uses now are its **current settings**. When you change and save the settings of a published agent, they become the current settings at once, and sessions under way use them from their next turn. Settings used before stay in the console's **Change history**. In the API, `active_settings_id` is the ID of the current settings. Behavioral instructions live in the repository's `AGENTS.md` or `CLAUDE.md` and instruction settings ([Instructions and description](/agents/instructions-and-roles), [Permissions](/agents/permissions)).
 
 ## Create in the web console
 
@@ -39,7 +39,7 @@ Creating an agent, editing its card, changing its managing team, saving settings
 
 ### Save settings [#create-a-release]
 
-Saving binds the card to a model connection. If the card's `model` is not offered by that connection, the settings are not saved (`422`). Saved settings pin the matching runtime, all of its built-in tools, and its permission mode (`auto` for Claude models, `default` otherwise). An agent created without a model connection is a draft (`active_release_id: null`). Updating only the name or description leaves the settings as they are. On a published agent, saving a changed card or connection makes it the current settings immediately. Settings cannot be saved for later use, so a request with `activate: false` is refused with `400 BAD_REQUEST` (`reason_code: agent_published`). Before publishing, saving only saves, and you can [test first](#try-it-before-you-publish).
+Saving binds the card to a model connection. If the card's `model` is not offered by that connection, the settings are not saved (`422`). Saved settings pin the matching runtime, all of its built-in tools, and its permission mode (`auto` for Claude models, `default` otherwise). An agent created without a model connection is a draft (`active_settings_id: null`). Updating only the name or description leaves the settings as they are. On a published agent, saving a changed card or connection makes it the current settings immediately. Settings cannot be saved for later use, so a request with `activate: false` is refused with `400 BAD_REQUEST` (`reason_code: agent_published`). Before publishing, saving only saves, and you can [test first](#try-it-before-you-publish).
 
 The ID of saved settings is the hash of the card, connection, and pinned runtime settings; saving the same inputs again reuses the settings already saved. Their human-readable `label` uses Seoul time (`YYYY-MM-DD_HH:MM:SS`, with `-2`, `-3` suffixes when several are saved in the same second). The console shows the date and time of the save instead of this name.
 
@@ -75,7 +75,7 @@ An agent with no current settings is **unpublished** and visible only to its adm
 
 ## Check Docker use [#docker]
 
-Open **Settings → Docker** on the agent to see whether each linked repository requested Docker the last time Werft read `.werft/config.yaml`. Opening the page does not fetch the file from GitHub. If a read failed or the file was invalid, check whether the session uses the previous configuration or the default environment. A repository can only use Docker if the installation provides it.
+Open **Settings → Docker** on the agent to see whether each linked repository requested Docker the last time Werft read `.werft/config.yaml`. Opening the page does not fetch the file from GitHub. If a read failed or the file was invalid, check whether the session uses the previous configuration or the default environment. A repository can only use Docker if the installation provides it. On the current version, no installation provides Docker yet.
 
 The default is **Follow repository settings**. Anyone who can manage the agent can select **Block Docker** and confirm with **Block** to override all linked repositories. Running sessions start without Docker the next time they reopen. To allow requests again, select **Follow repository settings**. You cannot turn Docker on directly from this page.
 
@@ -118,7 +118,7 @@ To see which turn switched, look at the session chat. Before the first turn on t
 
 When a session switches settings between turns, its worker restarts and restores conversation history and workspace files from the latest checkpoint (git-ignored files and background processes are not preserved). If the caller explicitly chose a model and the new connection still offers it, that model is preserved. Preview sessions stay pinned to their starting settings and do not follow updates.
 
-If a session cannot apply the new current settings, it keeps running on its previous settings without stopping, sets `agent.release_is_active` to `false`, and records the cause in `agent.release_unapplied_reason` (posting one notice per settings change in Slack threads). Once the blocker is fixed, the session switches to the current settings at the next turn boundary. Common blockers are a different engine, a disabled or missing connection, a model removed from the connection, a runtime version missing from the worker image, or a queued message whose sender's caller limit conflicts with the new settings.
+If a session cannot apply the new current settings, it keeps running on its previous settings without stopping, sets `agent.settings_is_active` to `false`, and records the cause in `agent.settings_unapplied_reason` (posting one notice per settings change in Slack threads). Once the blocker is fixed, the session switches to the current settings at the next turn boundary. Common blockers are a different engine, a disabled or missing connection, a model removed from the connection, a runtime version missing from the worker image, or a queued message whose sender's caller limit conflicts with the new settings.
 
 ## Emergency-stop an agent [#emergency-stop]
 
@@ -139,7 +139,7 @@ When the agent stops:
 - A band under the agent's header shows who stopped it, when, and why.
 - Work already done outside (a push, for example) is not undone.
 
-To turn it on again, press **Turn on** in the band or under **Danger zone**, and enter a reason. The agent takes new sessions and conversations again. A paused session does not go on by itself; someone who can control the session presses **Resume** on the session screen. A session with no checkpoint takes new messages straight away.
+To turn it on again, press **Turn on** in the band or under **Danger zone**, and enter a reason. The agent takes new sessions and conversations again. A paused session does not go on by itself; someone who can control the session presses **Resume** on the session screen. A session with no checkpoint takes new messages straight away. What the agent was [waiting for](/sessions/waiting-and-resume) stays paused too, and goes on once someone calls the agent again in that thread or resumes that session.
 
 This action is console-only and is not for API keys or scripts.
 
@@ -155,7 +155,14 @@ Open the agent detail page, click **Delete agent**, and confirm. This action is 
 
 Deleting cannot be undone. Slack bindings and agent API keys are revoked immediately, and every `/v1/agents/{id}` route returns `404`. Running turns stop, and queued inputs, approvals and questions are cancelled. The reason recorded is `agent_deleted`. A Slack or direct message conversation it was answering is refused at its next model call or tool and ends there, and an answer not yet posted does not go to Slack.
 
-Past sessions can no longer be given work. Their title and sharing can still change. They remain readable with `agent.archived: true` (shown with an **Archived** badge in the console). A new message, resume, recovery or fork returns `403` with `details.reason_code` set to `agent_deleted`. Writing to GitHub (a push, opening a pull request, a comment, a review, a merge or a workflow run) is refused for the same reason, and a push approved before the agent was deleted does not go out. Work already done outside Werft is not undone. The `slug` becomes available for a new agent.
+When the agent has a Slack app Werft made, the dialog offers **Delete its Slack app too**. It is off by default.
+
+- Off: only the connection is cut. The app stays in Slack, and every past session stays readable.
+- On: the app is deleted in Slack too, just as when you [delete a Slack app](/integrations/slack). The records of sessions that came from Slack are [deleted within 14 business days](/integrations/slack-data), which cannot be undone. Past sessions started in the console stay.
+
+An app you made yourself, or one with no record of who made it, gets no such choice, and only its connection is cut. Delete it at `api.slack.com/apps` if you no longer need it.
+
+Past sessions can no longer be given work. Their title and sharing can still change. They remain readable with `agent.archived: true` (shown with an **Archived** badge in the console). A new message, resume, recovery or fork returns `403` with `details.reason_code` set to `agent_deleted`. Writing to GitHub (a push, opening a pull request, a comment, a review, a merge or a workflow run) is refused for the same reason. Work already done outside Werft is not undone. The `slug` becomes available for a new agent.
 
 ## Next steps
 

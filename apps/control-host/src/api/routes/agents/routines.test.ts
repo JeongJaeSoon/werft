@@ -38,9 +38,10 @@ const ROUTINE_VIEW: Routine = {
   created_at: "2026-12-14T00:00:00.000Z",
 };
 
-const refused = (code: "FORBIDDEN" | "NOT_FOUND") => async () => {
-  throw new SessionServiceError(code, "refused");
-};
+const refused =
+  (code: "FORBIDDEN" | "NOT_FOUND" | "REVISION_CONFLICT") => async () => {
+    throw new SessionServiceError(code, "refused");
+  };
 
 const app = (service: Partial<RoutineService>) =>
   createApiApp({
@@ -65,6 +66,14 @@ const createBody = (overrides: Record<string, unknown> = {}) => ({
   time_zone: "Asia/Seoul",
   binding_id: BINDING,
   ...overrides,
+});
+
+const editBody = () => ({
+  name: "weekly report",
+  instructions: "sum up the week",
+  schedule: { kind: "daily", time: "11:00" },
+  time_zone: "UTC",
+  revision: 2,
 });
 
 const errorOf = async (response: Response) =>
@@ -385,6 +394,15 @@ describe("the other routine routes", () => {
       [403, "FORBIDDEN"],
       [404, "NOT_FOUND"],
     ]);
+    // The agent's managing team changed as it was turned on.
+    expect(
+      await errorOf(
+        await app({ resume: refused("REVISION_CONFLICT") }).request(
+          `/v1/routines/${ROUTINE}/resume`,
+          send("POST"),
+        ),
+      ),
+    ).toEqual([409, "REVISION_CONFLICT"]);
   });
 
   test("saving the instructions passes them as they were sent, and answers whether it still waits", async () => {
@@ -407,6 +425,90 @@ describe("the other routine routes", () => {
       expect((await routes.request(path, send("PUT", wrong))).status).toBe(400);
     }
     expect(saves).toEqual([[ROUTINE, body]]);
+  });
+
+  test("an edit is whole and names the revision it was read at; a run now takes no body", async () => {
+    const edits: unknown[] = [];
+    const saved = { routine: ROUTINE_VIEW, receipt_id: RECEIPT };
+    const opened = { run_id: crypto.randomUUID(), receipt_id: RECEIPT };
+    const routes = app({
+      edit: async (_caller, routineId, body) => {
+        edits.push([routineId, body]);
+        return saved;
+      },
+      runNow: async () => opened,
+    });
+    const path = `/v1/routines/${ROUTINE}`;
+    const response = await routes.request(path, send("PUT", editBody()));
+    expect([response.status, await response.json()]).toEqual([200, saved]);
+    for (const left of Object.keys(editBody())) {
+      const { [left as "name"]: _, ...rest } = editBody();
+      expect((await routes.request(path, send("PUT", rest))).status).toBe(400);
+    }
+    for (const kept of [{ binding_id: BINDING }, { run_token_max: 5 }]) {
+      expect(
+        (await routes.request(path, send("PUT", { ...editBody(), ...kept })))
+          .status,
+      ).toBe(400);
+    }
+    expect(edits).toEqual([[ROUTINE, editBody()]]);
+    const run = await routes.request(`${path}/run`, send("POST"));
+    expect([run.status, await run.json()]).toEqual([201, opened]);
+  });
+
+  test("a save over another's, a run that may not open and one of an ended routine keep their status, code and reason", async () => {
+    const answer = async (
+      method: keyof RoutineService,
+      path: string,
+      body: unknown,
+      code: ConstructorParameters<typeof SessionServiceError>[0],
+      reason: string,
+    ) => {
+      const response = await app({
+        [method]: async () => {
+          throw new SessionServiceError(code, "refused", undefined, {
+            reason_code: reason,
+          });
+        },
+      }).request(
+        `/v1/routines/${ROUTINE}${path}`,
+        send(method === "runNow" ? "POST" : "PUT", body),
+      );
+      const { error } = (await response.json()) as {
+        error: { code: string; details: { reason_code: string } };
+      };
+      return [response.status, error.code, error.details.reason_code];
+    };
+    const words = { instructions: "x", revision: 1 };
+    expect([
+      await answer(
+        "edit",
+        "",
+        editBody(),
+        "REVISION_CONFLICT",
+        "routine_changed",
+      ),
+      await answer(
+        "saveInstructions",
+        "/instructions",
+        words,
+        "REVISION_CONFLICT",
+        "routine_changed",
+      ),
+      await answer(
+        "runNow",
+        "/run",
+        undefined,
+        "AGENT_NOT_RUNNABLE",
+        "budget_zero",
+      ),
+      await answer("runNow", "/run", undefined, "BAD_REQUEST", "no_run_left"),
+    ]).toEqual([
+      [409, "REVISION_CONFLICT", "routine_changed"],
+      [409, "REVISION_CONFLICT", "routine_changed"],
+      [409, "AGENT_NOT_RUNNABLE", "budget_zero"],
+      [400, "BAD_REQUEST", "no_run_left"],
+    ]);
   });
 
   test("turning on a one-time routine whose time is past is 400 with its reason code", async () => {
@@ -511,6 +613,8 @@ describe("the other routine routes", () => {
         `/v1/routines/${ROUTINE}/instructions`,
         { instructions: "sum up" },
       ],
+      ["edit", "PUT", `/v1/routines/${ROUTINE}`, editBody()],
+      ["runNow", "POST", `/v1/routines/${ROUTINE}/run`],
       ["remove", "DELETE", `/v1/routines/${ROUTINE}`],
     ];
     const seen: string[] = [];
@@ -557,7 +661,11 @@ describe("the other routine routes", () => {
         `/v1/routines/${ROUTINE}/instructions`,
         send("PUT", { instructions: pad }),
       ),
+      await routes.request(
+        `/v1/routines/${ROUTINE}`,
+        send("PUT", { ...editBody(), instructions: pad }),
+      ),
     ].map((r) => r.status);
-    expect(statuses).toEqual([400, 400, 413, 413, 400, 413, 413]);
+    expect(statuses).toEqual([400, 400, 413, 413, 400, 413, 413, 413]);
   });
 });

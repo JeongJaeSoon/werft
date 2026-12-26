@@ -40,13 +40,6 @@ export const sessionsJoined = () => ({
 export const sessionExecutionRevoked = () =>
   sql<boolean>`${sessions.executionRevokedAt} IS NOT NULL`;
 
-/**
- * The id of the outer statement's sessions row, qualified: a builder
- * statement over sessions alone leaves its columns unqualified, which a
- * subquery over another table with an `id` would take for its own.
- */
-export const sessionsRowId = () => sql.raw(`"sessions"."id"`);
-
 /** A sessions row as the outer statement names it: an alias, or the table's name. */
 export type SessionRowName = "s" | "ss" | "sessions";
 
@@ -95,15 +88,37 @@ export const privateSession = (session: SessionAlias) =>
   condition(sql`EXISTS (SELECT 1 FROM session_shares psh
     WHERE psh.session_id = ${session}.id AND psh.scope = 'private')`);
 
-/**
- * Whether the session link `l` names is shown to fewer people than a channel
- * it was asked in: any scope but the workspace's and the channel's own.
- */
-export const linkedSessionNarrowed = condition(
-  sql`EXISTS (SELECT 1 FROM session_shares nsh
-    WHERE nsh.session_id = l.session_id
-      AND nsh.scope NOT IN ('workspace', 'private_channel'))`,
-);
+// Shown to fewer people than a channel it was asked in: any scope but the
+// workspace's and the channel's own.
+const narrowed = (sessionId: SQL) =>
+  condition(sql`EXISTS (SELECT 1 FROM session_shares nsh
+    WHERE nsh.session_id = ${sessionId}
+      AND nsh.scope NOT IN ('workspace', 'private_channel'))`);
+
+/** Whether the session link `l` names is shown to fewer people than its channel. */
+export const linkedSessionNarrowed = narrowed(sql`l.session_id`);
+
+/** Whether `session` is shown to fewer people than a channel it was asked in. */
+export const sessionNarrowed = (session: SessionAlias) =>
+  narrowed(sql`${session}.id`);
+
+/** The columns a new session keeps of the repository it works in, if any. */
+export const repositoryColumns = (
+  repository: NonNullable<AcceptSessionInput["repository"]>,
+) =>
+  repository === "none"
+    ? {
+        repositoryMode: "none" as const,
+        repositoryId: null,
+        repoUrl: null,
+        branch: null,
+      }
+    : {
+        repositoryMode: "repository" as const,
+        repositoryId: repository.id,
+        repoUrl: repository.url,
+        branch: repository.branch,
+      };
 
 /** The columns a new session keeps of the channels it is told of. */
 export const toldColumns = ({

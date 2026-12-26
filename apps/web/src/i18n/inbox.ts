@@ -1,3 +1,5 @@
+import { DOCKER_ON_NOT_YET } from "@werft-ai/core";
+
 export const inboxKo = {
   "inbox.desc":
     "에이전트에게서 받은 승인 요청, 질문, 세션 제안입니다. 답하면 여기서 사라집니다.",
@@ -24,6 +26,8 @@ export const inboxKo = {
     "{repository} {pr}에서 같은 실패가 세 번 이어져 멈췄습니다. 세션에 글을 쓰면 이어서 합니다.",
   "inbox.stopped.budget":
     "이번 달 에이전트 예산이 모자라 {repository} {pr} 일을 멈췄습니다. 예산이 다시 열리면 이어서 합니다.",
+  "inbox.stopped.session_limit":
+    "세션 한도에 닿아 {repository} {pr} 일을 멈췄습니다. 세션 한도가 오르면 이어서 합니다. 워크스페이스 어드민에게 세션 한도를 올려 달라고 해 주세요.",
   "inbox.stopped.expired":
     "끝나는 날이 지나 {repository} {pr} 일을 이어서 하지 않습니다. 이어 가려면 세션에 글을 쓰세요.",
   "inbox.stopped.asker_gone":
@@ -44,7 +48,6 @@ export const inboxKo = {
     "{repository} {pr} 일이 멈췄습니다. 까닭은 세션에서 확인하세요.",
   "inbox.stopped.not_opened":
     "{repository}에서 PR이 열리지 않아 그만 기다립니다. 이어 가려면 세션에 글을 쓰세요.",
-  "inbox.stopped.pr": "PR #{number}",
   "inbox.stopped.newPr": "새 PR",
   "inbox.stopped.since": "멈춘 지 {wait}",
   "inbox.stopped.open": "세션 열기",
@@ -64,9 +67,9 @@ export const inboxKo = {
   "inbox.setup.role.value": "에이전트 관리자",
   "inbox.setup.state": "지금 상태",
   "inbox.setup.noWait": "기다린 시간 없음",
-  "inbox.docker.title": "에이전트 ‘{agent}’가 docker를 씁니다: {repository}",
-  "inbox.docker.detail":
-    "{repository} 저장소의 .werft/config.yaml이 docker를 켰습니다. 막으려면 에이전트 설정에서 docker를 막아 주세요. 모든 저장소에 적용됩니다.",
+  "inbox.docker.title":
+    "에이전트 ‘{agent}’의 저장소가 Docker를 요청했습니다: {repository}",
+  "inbox.docker.detail": `{repository} 저장소의 .werft/config.yaml이 Docker를 요청했습니다. ${DOCKER_ON_NOT_YET.ko} 막으려면 에이전트 설정에서 Docker를 막아 주세요. 모든 저장소에 적용됩니다. ‘저장소 설정을 따름’을 고르면, Docker를 제공하는 설치에서 저장소 파일이 Docker를 켠 세션은 전용 VM에서 뜨고, 그 세션의 도구는 세션 자격을 읽을 수 있습니다. 진짜 키와 비밀의 진짜 값은 세션 밖에 있습니다.`,
   "inbox.docker.open": "설정 열기",
   "inbox.list": "답할 요청",
   "inbox.col.request": "요청",
@@ -118,6 +121,8 @@ export const inboxEn: Record<keyof typeof inboxKo, string> = {
     "Work on {repository} {pr} stopped after the same failure three times in a row. Write in the session and it carries on.",
   "inbox.stopped.budget":
     "Work on {repository} {pr} stopped because the agent's budget for this month ran short. It carries on once the budget opens again.",
+  "inbox.stopped.session_limit":
+    "Work on {repository} {pr} stopped because the session reached its limit. It carries on once the limit is raised. Ask a workspace admin to raise the session limit.",
   "inbox.stopped.expired":
     "The end date passed, so work on {repository} {pr} won't carry on. Write in the session if you still need it.",
   "inbox.stopped.asker_gone":
@@ -138,7 +143,6 @@ export const inboxEn: Record<keyof typeof inboxKo, string> = {
     "Work on {repository} {pr} stopped. Open the session to see why.",
   "inbox.stopped.not_opened":
     "The pull request in {repository} was not opened, so the agent stopped waiting. Write in the session if you still need it.",
-  "inbox.stopped.pr": "PR #{number}",
   "inbox.stopped.newPr": "new PR",
   "inbox.stopped.since": "stopped {wait} ago",
   "inbox.stopped.open": "Open session",
@@ -157,9 +161,9 @@ export const inboxEn: Record<keyof typeof inboxKo, string> = {
   "inbox.setup.role.value": "Agent admin",
   "inbox.setup.state": "Status now",
   "inbox.setup.noWait": "No wait time",
-  "inbox.docker.title": "Agent '{agent}' uses docker: {repository}",
-  "inbox.docker.detail":
-    ".werft/config.yaml in {repository} turned docker on. To stop it, block docker in the agent's settings. The block applies to every repository.",
+  "inbox.docker.title":
+    "A repository of agent '{agent}' asks for Docker: {repository}",
+  "inbox.docker.detail": `.werft/config.yaml in {repository} asks for Docker. ${DOCKER_ON_NOT_YET.en} To refuse it, block Docker in the agent's settings. The block applies to every repository. With "Follow repository settings", on an installation that provides Docker, a session whose repository file turns Docker on starts in a dedicated VM, and its tools can read its session credentials. Real keys and the real values of secrets stay outside the session.`,
   "inbox.docker.open": "Open settings",
   "inbox.list": "Requests to answer",
   "inbox.col.request": "Request",
@@ -212,6 +216,8 @@ export const inboxJa: Record<keyof typeof inboxKo, string> = {
     "{repository} {pr} で同じ失敗が3回続いたため、対応を止めました。セッションに書き込むと続けます。",
   "inbox.stopped.budget":
     "今月のエージェント予算が足りないため、{repository} {pr} の対応を止めました。予算が使えるようになれば続けます。",
+  "inbox.stopped.session_limit":
+    "セッションの上限に達したため、{repository} {pr} の対応を止めました。セッションの上限が上がれば続けます。ワークスペースの管理者にセッションの上限を上げてもらってください。",
   "inbox.stopped.expired":
     "期限を過ぎたため、{repository} {pr} の対応を続けません。続ける場合はセッションに書き込んでください。",
   "inbox.stopped.asker_gone":
@@ -232,7 +238,6 @@ export const inboxJa: Record<keyof typeof inboxKo, string> = {
     "{repository} {pr} の対応が止まりました。理由はセッションで確認してください。",
   "inbox.stopped.not_opened":
     "{repository} でPRが作成されなかったため、待つのをやめます。続ける場合はセッションに書き込んでください。",
-  "inbox.stopped.pr": "PR #{number}",
   "inbox.stopped.newPr": "新しいPR",
   "inbox.stopped.since": "停止から{wait}",
   "inbox.stopped.open": "セッションを開く",
@@ -253,9 +258,8 @@ export const inboxJa: Record<keyof typeof inboxKo, string> = {
   "inbox.setup.state": "現在の状態",
   "inbox.setup.noWait": "待ち時間なし",
   "inbox.docker.title":
-    "エージェント「{agent}」がdockerを使います: {repository}",
-  "inbox.docker.detail":
-    "{repository} の .werft/config.yaml がdockerを有効にしました。止めるにはエージェント設定でdockerをブロックしてください。すべてのリポジトリに適用されます。",
+    "エージェント「{agent}」のリポジトリが Docker を求めています: {repository}",
+  "inbox.docker.detail": `{repository} の .werft/config.yaml が Docker を求めています。${DOCKER_ON_NOT_YET.ja}止めるにはエージェント設定で Docker を禁止してください。すべてのリポジトリに適用されます。「リポジトリの設定に従う」を選ぶと、Docker を提供する環境では、リポジトリのファイルが Docker を有効にしたセッションは専用 VM で起動し、そのセッションのツールはセッションの認証情報を読めます。本物のキーと秘密の本当の値はセッションの外にあります。`,
   "inbox.docker.open": "設定を開く",
   "inbox.list": "回答する依頼",
   "inbox.col.request": "リクエスト",

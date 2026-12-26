@@ -6,6 +6,7 @@ import {
   receiptIdSchema,
   sessionIdSchema,
   turnIdSchema,
+  userIdSchema,
 } from "../shared/ids.ts";
 import { timestampSchema } from "../shared/index.ts";
 import {
@@ -56,8 +57,8 @@ export const waitItemSchema = z.object({
   id: waitIdSchema,
   /** Null for an agent the caller is not told of. */
   agent_id: agentIdSchema.nullable(),
-  /** The session that carries on. */
-  session_id: sessionIdSchema,
+  /** The session that carries on; null where the agent does in its thread. */
+  session_id: sessionIdSchema.nullable(),
   state: z.enum(WAIT_STATE_VALUES),
   /** A {@link WaitHeldReason}, or any word a later server adds. */
   held_reason: z.string().nullable(),
@@ -73,13 +74,18 @@ export const waitItemSchema = z.object({
   connection_refused: z.boolean(),
   /** A {@link WaitEndReason}, or any word a later server adds. */
   end_reason: z.string().nullable(),
-  /** What it waits for. */
+  /** What it waits for: a pull request, or a reply in its own thread. */
   target: z.object({
     kind: z.enum(WAIT_TARGET_KIND_VALUES),
-    /** `owner/name`. */
-    repository: z.string(),
-    /** Null while the session's own pull request is still to be opened. */
+    /** `owner/name`; null for a reply. */
+    repository: z.string().nullable(),
+    /**
+     * Null where the commit has none, or it is still to be opened, and for a
+     * reply.
+     */
     pull_request_number: z.number().int().positive().nullable(),
+    /** The commit whose checks it waits for; absent from an older server. */
+    commit_sha: z.string().nullable().optional(),
     /** The branch of the push it waits on; null where it waits on none. */
     branch: z.string().nullable(),
     url: z.url().nullable(),
@@ -119,8 +125,68 @@ export const cancelWaitResponseSchema = z.object({
   wait: waitItemSchema,
   /** Null when it had ended already: nothing changed. */
   receipt_id: receiptIdSchema.nullable(),
+  /**
+   * True when a turn the wait had started was at work: it goes on to its end,
+   * and its answer still comes. Left out otherwise.
+   */
+  turn_goes_on: z.literal(true).optional(),
 });
 
+const restartedItemBase = {
+  id: z.guid(),
+  /** When a wait ends, or when the thread would be looked at. */
+  until: timestampSchema,
+  /**
+   * Why it may not be armed again, a {@link RearmBlock} or any word a later
+   * server adds; null while it may be.
+   */
+  block: z.string().nullable(),
+};
+
+/** What starting a session over ended, that a person may arm again. */
+export const restartedItemSchema = z.discriminatedUnion("type", [
+  z.object({
+    ...restartedItemBase,
+    type: z.literal("wait"),
+    target: waitItemSchema.shape.target.omit({ url: true }),
+  }),
+  z.object({ ...restartedItemBase, type: z.literal("follow_up") }),
+]);
+
+export const sessionRestartSchema = z.object({
+  at: timestampSchema,
+  /** Null when an API key asked. */
+  by: z
+    .object({ user_id: userIdSchema, name: z.string().nullable() })
+    .nullable(),
+  /** The last turn before it; null when the session had none. */
+  through_turn_id: turnIdSchema.nullable(),
+  /** No turn had started, so the session closed; `items` may still be armed. */
+  closed: z.boolean(),
+  stopped_turn: z.boolean(),
+  requests_cancelled: countSchema,
+  items: z.array(restartedItemSchema),
+});
+
+export const listSessionRestartsResponseSchema = z.object({
+  items: z.array(sessionRestartSchema),
+  /** The reader may write in the session, so they may arm an item again. */
+  can_rearm: z.boolean(),
+});
+
+export const rearmSessionWaitResponseSchema = z.object({
+  /** Why nothing was armed, as the item's `block`; null when it was. */
+  block: z.string().nullable(),
+  receipt_id: receiptIdSchema.nullable(),
+});
+
+export type SessionRestartItem = z.infer<typeof sessionRestartSchema>;
+export type ListSessionRestartsResponse = z.infer<
+  typeof listSessionRestartsResponseSchema
+>;
+export type RearmSessionWaitResponse = z.infer<
+  typeof rearmSessionWaitResponseSchema
+>;
 export type WaitEventItem = z.infer<typeof waitEventSchema>;
 export type WaitItem = z.infer<typeof waitItemSchema>;
 export type WatchItem = z.infer<typeof watchItemSchema>;

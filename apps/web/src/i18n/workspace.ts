@@ -81,7 +81,7 @@ export const workspaceKo = {
   "workspace.slackApps": "자동으로 만든 Slack 앱",
   "workspace.slackAppsList": "앱 목록",
   "workspace.slackAppsHint":
-    "여기서는 앱의 상태만 봅니다. 에이전트 앱의 설치, 연결 해제, 삭제는 그 에이전트의 Slack 탭에서 합니다.",
+    "여기서는 상태만 봅니다. 설치, 연결 해제, 삭제는 그 에이전트의 Slack 탭에서 합니다.",
   "workspace.slackAppsEmpty": "이 콘솔이 만든 Slack 앱이 아직 없습니다.",
   "workspace.slackAppsApp": "앱",
   "workspace.slackAppsAgent": "에이전트",

@@ -93,6 +93,9 @@ export const RECEIPT_OPERATION_VALUES = [
   "remove_team_member",
   "set_team_member_role",
   "set_agent_managing_team",
+  // Someone said that the agent's API keys from before its managing team
+  // changed stay in use.
+  "keep_agent_api_keys",
   // A team's monthly budget limit, set, changed or taken off.
   "set_team_budget_limit",
   // An agent's monthly budget limit, set, changed or taken off.
@@ -142,6 +145,12 @@ export const RECEIPT_OPERATION_VALUES = [
   // A Slack app deleted through the API: what it closed in Werft and how
   // the Slack side's cleanup went, never a token.
   "delete_slack_app",
+  // An admin's try at the Slack side of a delete that stopped, and what it
+  // came to.
+  "recheck_slack_app_delete",
+  // An admin's making a Slack app again in place of one whose creation was
+  // cut short, and how it ended.
+  "recreate_slack_app",
   // The workspace's own Slack app installed to send notices, or that ended;
   // members' linked accounts stay either way.
   "install_slack_system_app",
@@ -408,9 +417,13 @@ export const RECEIPT_OPERATION_VALUES = [
   // approval rows, never the notice's text.
   "approve_slack_notice",
   "revoke_slack_notice",
-  // An operator closing one budget reservation of unknown end, from the
-  // operator CLI: the call, its account, spent or refunded, and the reason.
+  // One budget reservation of unknown end closed by the reconciler (by an
+  // operator's command in an earlier release): the call, its account, what it
+  // held and what it was charged.
   "resolve_unknown_budget",
+  // The real usage of a call charged by estimate came late: what it was
+  // charged, what the report says and the difference put on its account.
+  "adjust_unknown_budget",
   // An agent's conversation switch changed: by a workspace admin in
   // the console, the operator CLI, or lowered to `off` when its notice
   // approval was revoked or stopped counting.
@@ -462,11 +475,30 @@ export const RECEIPT_OPERATION_VALUES = [
   // days ran out with a push request or a recovery decision still open: the
   // reason, the times and the admission state it stayed in; no title or text.
   "defer_inactive_session",
+  // A conversation an admin hid or brought back, and a person's request to
+  // hide one that an admin turned down: ids, times and the chosen reason,
+  // never its title or a word of it.
+  "hide_conversation",
+  "restore_conversation",
+  "refuse_hide_request",
+  // The primary owner's delete of a hidden conversation, put off for its days
+  // and taken back within them, and the delete carried out: the same, and
+  // counts.
+  "schedule_conversation_deletion",
+  "cancel_conversation_deletion",
+  // By the installation itself: ids of the hidden conversations and a count.
+  "release_conversation_deletions",
+  "delete_conversation",
   // A routine made, stopped by a person, turned on again or deleted.
   "create_routine",
   "pause_routine",
   "resume_routine",
   "save_routine_instructions",
+  // Its name, instructions or schedule saved: which of them changed, never
+  // what they say.
+  "edit_routine",
+  // A run started by a person: the run, or why none opened.
+  "run_routine",
   "delete_routine",
   // The public channels a look-around routine watches, changed by a person:
   // their ids before and after.
@@ -477,6 +509,9 @@ export const RECEIPT_OPERATION_VALUES = [
   // A wait a session armed, turned off by a person from the console: which one
   // and its session; never its note.
   "cancel_wait",
+  // What starting a session over ended, armed again by a person: a wait or a
+  // follow-up, by id, and the one it is now; never its note.
+  "rearm_wait",
   // A turn of a person, a Slack bot or an API key started in a look-around
   // run's session, so the session no longer only reads: the routine, the turn
   // and who asked for it by kind.

@@ -11,6 +11,7 @@ import type { DueWait, WaitReading } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { createPostgresRetiredPushes } from "../action/retired-pushes.ts";
 import { dbNow } from "../db-clock.ts";
 import { createPostgresInboundEventStore } from "../inbound/index.ts";
 import {
@@ -24,7 +25,6 @@ import {
   agentCallerLimits,
   agents,
   agentUsage,
-  events,
   memberships,
   pendingRequests,
   providerRefusals,
@@ -56,6 +56,7 @@ import {
   requestedPush,
   setWaitBudget,
   turnsOf,
+  WAIT_SESSION_BUDGET,
   type WaitWorld,
   waitDue,
   waitPastEnd,
@@ -116,7 +117,8 @@ async function read(id: WaitId, reading: WaitReading = checksSeen()) {
 }
 
 const errors: unknown[] = [];
-const wake = () => runWaitWakes(db, (_, error) => errors.push(error));
+const wake = () =>
+  runWaitWakes(db, WAIT_SESSION_BUDGET, (_, error) => errors.push(error));
 
 async function waitOf(id: WaitId) {
   const wait = await getWait(db, world.workspaceId, id);
@@ -425,7 +427,7 @@ describe("what a read leaves", () => {
   });
 });
 
-describe("a wait on a push of its session", () => {
+describe("a wait an earlier version armed on a push of its session", () => {
   type Push = Awaited<ReturnType<typeof askedPush>>;
   const on = (
     { intentId, branch }: Push,
@@ -488,31 +490,38 @@ describe("a wait on a push of its session", () => {
     expect(await turnsOf(db, world.sessionId)).toHaveLength(2);
   });
 
-  test("a push that fails wakes one turn that is told why, and the same reason three times holds it", async () => {
-    const fail = async (push: Push) =>
-      requestedPush(db, push, {
-        state: "failed",
-        pushError: { refusal: "head_moved" },
-      });
-    let push = await askedPush(db, world.sessionId);
+  test("a push that failed wakes one turn that is told why", async () => {
+    const push = await askedPush(db, world.sessionId);
     const id = await on(push);
-    for (const turn of [2, 3]) {
-      await fail(push);
+    await requestedPush(db, push, {
+      state: "failed",
+      pushError: { refusal: "head_moved" },
+    });
+    await look(id);
+    expect(await wake()).toEqual({ ...NOTHING, woken: 1 });
+    expect(await wake()).toEqual(NOTHING);
+    const woken = await lastTurn();
+    expect(woken.sequence).toBe(2);
+    expect(woken.message).toContain('"push_failure":"head_moved"');
+  });
+
+  test("one whose push or pull request the update ended wakes a turn that hears so", async () => {
+    for (const stands of [
+      null,
+      { state: "requested" },
+      { state: "pushed", prState: "due" },
+    ]) {
+      world = { ...world, sessionId: await waitSession(db, world) };
+      const push = await askedPush(db, world.sessionId);
+      if (stands !== null) await requestedPush(db, push, stands);
+      const id = await on(push);
+      await createPostgresRetiredPushes(db).endWaiting();
       await look(id);
       expect(await wake()).toEqual({ ...NOTHING, woken: 1 });
-      expect(await wake()).toEqual(NOTHING);
-      const woken = await lastTurn();
-      expect(woken.sequence).toBe(turn);
-      expect(woken.message).toContain('"push_failure":"head_moved"');
-      push = await askedPush(db, world.sessionId, { turn });
-      const place = { sessionId: world.sessionId, armedTurnSequence: turn };
-      expect(await on(push, null, { byWokenTurn: true, place })).toBe(id);
-      await endLastTurn("completed");
+      expect((await lastTurn()).message).toContain(
+        '"push_failure":"server_updated"',
+      );
     }
-    await fail(push);
-    await look(id);
-    expect(await wake()).toEqual({ ...NOTHING, held: 1 });
-    expect((await waitOf(id)).heldReason).toBe("same_failure");
   });
 
   test("a pull request that will not open wakes it as well, and held for the budget it goes on with the same event", async () => {
@@ -702,24 +711,6 @@ describe("the four things that stop a wait", () => {
     await read(id, seen);
     expect(await wake()).toEqual({ ...NOTHING, woken: 1 });
     expect(await eventsOf(id)).toEqual(["delivered"]);
-  });
-
-  test("a woken turn the budget refused is not the end: the wait is held for the budget", async () => {
-    const id = await armedWait(db, world);
-    await read(id);
-    await wake();
-    await db.insert(events).values({
-      sessionId: world.sessionId,
-      turnId: (await lastTurn()).id,
-      type: "error",
-      payload: { code: "BUDGET_EXCEEDED", budget_owner: "agent" },
-    });
-    await endLastTurn("completed");
-    await setWaitBudget(db, world, null);
-    expect(await wake()).toEqual({ ...NOTHING, waiting: 1 });
-    await read(id);
-    expect(await wake()).toEqual({ ...NOTHING, held: 1 });
-    expect((await waitOf(id)).heldReason).toBe("budget");
   });
 
   test("another agent's budget being raised judges none of this one's waits", async () => {
@@ -1196,18 +1187,18 @@ describe("who and where", () => {
     expect(await wake()).toEqual({ ...NOTHING, waiting: 1 });
   });
 
-  test("a woken turn taken back or cut off holds the wait", async () => {
-    for (const status of [
-      "cancelled",
-      "interrupted",
-      "outcome_unknown",
+  test("a woken turn a stop took back or cut off holds the wait", async () => {
+    for (const [status, reason] of [
+      ["cancelled", "stop_requested"],
+      ["interrupted", "error_during_execution"],
+      ["outcome_unknown", null],
     ] as const) {
       const sessionId: SessionId = await waitSession(db, world);
       world = { ...world, sessionId };
       const id = await armedWait(db, world);
       await read(id);
       await wake();
-      await endLastTurn(status);
+      await endLastTurn(status, reason ?? undefined);
       expect(await wake()).toEqual({ ...NOTHING, held: 1 });
       expect((await waitOf(id)).heldReason).toBe("work_stopped");
       expect(await wake()).toEqual(NOTHING);

@@ -37,8 +37,10 @@ const NAMED_TO_THOSE_TOLD = {
     "enableUser",
     "getExecutionQueueFlow",
     "getGitHubPackages",
+    "getHiddenConversation",
     "getSkillRepositoryUsage",
     "getSlackOverduePurges",
+    "hideConversation",
     "listAdminSessions",
     "listAgentBudgets",
     "listApiConnections",
@@ -47,6 +49,7 @@ const NAMED_TO_THOSE_TOLD = {
     "listEgressAllowRequests",
     "listEgressDestinations",
     "listFrozenSessions",
+    "listHiddenConversations",
     "listMembers",
     "listOwnerlessAgents",
     "listSessionCleanups",
@@ -54,11 +57,13 @@ const NAMED_TO_THOSE_TOLD = {
     "listWorkspaceEgressDenials",
     "listWorkspaceEgressRequests",
     "listWorkspaceSlackApps",
+    "previewConversationHiding",
     "previewCredentialLifetimeApply",
     "putGitHubPackagesAllowlist",
     "putGitHubPackagesToken",
     "putSkillRepositorySkillSwitch",
     "putWorkspaceSkillAttachment",
+    "recheckDeletedSlackApp",
     "retrySlackEventsUpdates",
     "updateSlackSettings",
   ],
@@ -67,6 +72,7 @@ const NAMED_TO_THOSE_TOLD = {
   ],
   "it takes a permission on each agent it names": [
     "createApiKey",
+    "editRoutine",
     "getRoutine",
     "getUsageAgentCosts",
     "getUsagePeople",
@@ -109,7 +115,7 @@ type Operation = {
 };
 
 const NAMES_AN_AGENT =
-  /(^|_)(agents?|releases?)(_(ids?|names?|identity))?$|^agents_left/;
+  /(^|_)(agents?|releases?)(_(ids?|names?|identity))?$|^agents_left|(^|_)settings_id$/;
 
 /** The fields that hold an agent, a release or a name of one, by path. */
 function namingFields(schema: Schema, root: unknown = schema): string[] {

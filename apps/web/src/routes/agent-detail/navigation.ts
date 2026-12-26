@@ -74,7 +74,7 @@ export function agentSearch(search: Record<string, unknown>): AgentSearch {
 /** The tab holding each section a result is placed in. */
 export const PLACE_TAB = {
   page: undefined,
-  releases: "settings",
+  history: "settings",
   admins: "permissions",
 } as const satisfies Record<Place, AgentTab | undefined>;
 

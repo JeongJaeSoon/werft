@@ -1,10 +1,7 @@
 import { z } from "zod";
 import { CALLER_LIMIT_DIMENSION_VALUES } from "../access-control/agent-caller-limits.ts";
 import { repositoryAttachFailureSchema } from "../action/github-mcp.ts";
-import {
-  mcpServerIdSchema,
-  RESPONSE_LANGUAGE_VALUES,
-} from "../agents/agents.ts";
+import { mcpServerIdSchema } from "../agents/agents.ts";
 import { absentWorkspaceMcpShape } from "../agents/session-extensions.ts";
 import { surfaceKindSchema } from "../agents/surfaces.ts";
 import {
@@ -57,31 +54,47 @@ import {
   sha256HexSchema,
   timestampSchema,
   turnIdSchema,
+  workspaceIdSchema,
 } from "../shared/index.ts";
 import { claimAgentsMdSchema, turnPrefaceSchema } from "./agents-md.ts";
+import { answerLanguageFields } from "./answer-language.ts";
 import { permissionGrantSchema, refusedCallSchema } from "./answered-calls.ts";
 import { approvalConfigFields } from "./approval-config.ts";
 import { egressTrustSchema, workerCapabilitiesSchema } from "./capabilities.ts";
 import { checkpointBlockReasonSchema } from "./checkpoint-block-reason.ts";
 import {
   claimPrincipalSchema,
-  sessionEnvironmentSchema,
+  claimSessionShape,
+  egressTokenAuthSchema,
 } from "./claim-session.ts";
 import { imagePackagesClaimSchema } from "./image-packages.ts";
 import {
   imageRuntimeClaimSchema,
   restorableRuntimesSchema,
 } from "./image-runtime.ts";
-import { nextInputStops } from "./next-input-stops.ts";
+import { nextInputStops, unsavedTurnSchema } from "./next-input-stops.ts";
+import {
+  cancelledRequestSchema,
+  controlIntentSchema,
+} from "./pending-control.ts";
 import {
   replacedBaseSchema,
   stashLeftOutSchema,
   unrestoredPathsSchema,
 } from "./ready-left-out.ts";
 import { workerReportRoutes } from "./report-routes.ts";
+import {
+  repositoryPinsRequestSchema,
+  repositoryPinsResponseSchema,
+} from "./repository-pins.ts";
+import { claimTelemetrySchema, traceContentModeSchema } from "./telemetry.ts";
 import { toolDecisionsFieldSchema } from "./tool-call-audit.ts";
 import {
-  BOUNDARY_STOP_REASON_VALUES,
+  sessionFileAnswerSchema,
+  turnFileIdSchema,
+  turnFileSchema,
+} from "./turn-files.ts";
+import {
   TURN_BUDGET_EXCEEDED_REASON,
   TURN_INPUT_WAIT_PARKED_REASON,
 } from "./turn-reasons.ts";
@@ -89,15 +102,20 @@ import { workerScopeSchema } from "./worker-scope.ts";
 import { workspaceReuseSchema } from "./workspace-stamp.ts";
 
 export * from "./answered-calls.ts";
+export * from "./attached-environment.ts";
 export * from "./capabilities.ts";
 export * from "./checkpoint-block-reason.ts";
 export * from "./claim-git-identity.ts";
 export * from "./claim-session.ts";
 export * from "./image-packages.ts";
 export * from "./image-runtime.ts";
+export * from "./pending-control.ts";
 export * from "./ready-left-out.ts";
+export * from "./repository-pins.ts";
 export * from "./startup-report.ts";
+export * from "./telemetry.ts";
 export * from "./tool-call-audit.ts";
+export * from "./turn-files.ts";
 export * from "./turn-reasons.ts";
 export * from "./worker-scope.ts";
 export * from "./workspace-stamp.ts";
@@ -148,15 +166,6 @@ export const bootstrapClaimRequestSchema = z
     image_runtime: imageRuntimeClaimSchema.optional(),
     image_packages: imagePackagesClaimSchema.optional(),
   })
-  .strict();
-
-// A capability for one of the egress proxy's credential routes,
-// never an upstream credential: the proxy asks the gateway what it stands
-// for on every request and injects the provider key or repository
-// credential itself. It lives exactly as long as the attempt's session
-// credential and authorizes nothing on the gateway.
-export const egressTokenAuthSchema = z
-  .object({ kind: z.literal("egress_token"), token: z.string().min(1) })
   .strict();
 
 // What the session was created against. It is copied from the session row,
@@ -423,11 +432,7 @@ export const runtimeConfigSchema = z
       .optional(),
     // No longer sent (see `engineSettingsSchema`); a worker ignores it.
     engine_settings: engineSettingsSchema.optional(),
-    // The language the agent's release asks the engine to answer in; absent
-    // for `follow-user` and for a release made before the field. Only sent to
-    // a worker that announced `response_language`, and not part of any
-    // fingerprint: a session must resume whichever worker built it.
-    response_language: z.enum(RESPONSE_LANGUAGE_VALUES).optional(),
+    ...answerLanguageFields,
     agents_md: claimAgentsMdSchema,
     // Present when the workspace turned off the engine's WebFetch host check
     // (`workspace.settings.web_fetch_preflight`). Only sent to a worker that
@@ -542,62 +547,14 @@ export const claimGitStripSchema = z
   )
   .max(32);
 
-export const TRACE_CONTENT_MODE_VALUES = ["full", "metadata"] as const;
-export const traceContentModeSchema = z.enum(TRACE_CONTENT_MODE_VALUES);
-
-export const TRACE_SAMPLER_VALUES = [
-  "always_on",
-  "always_off",
-  "traceidratio",
-] as const;
-export const traceSamplerSchema = z.enum(TRACE_SAMPLER_VALUES);
-
-// What the API tells the worker about tracing, once per attempt. Off is only
-// `enabled: false`: no address and no mode to act on. `sampler` and
-// `sampler_arg` are optional because an API that predates them sends neither;
-// read the pair with `claimTelemetrySampler`, never field by field.
-export const claimTelemetrySchema = z.discriminatedUnion("enabled", [
-  z.object({ enabled: z.literal(false) }).strict(),
-  z
-    .object({
-      enabled: z.literal(true),
-      ingest_url: z.url(),
-      content_mode: traceContentModeSchema,
-      content_max_bytes: z.number().int().positive(),
-      sampler: traceSamplerSchema.optional(),
-      sampler_arg: z.number().min(0).max(1).optional(),
-    })
-    .strict(),
-]);
-
-export type ClaimTelemetry = z.infer<typeof claimTelemetrySchema>;
-export type TraceContentMode = z.infer<typeof traceContentModeSchema>;
-
-/**
- * The sampler a claim asks for. A claim without the pair (an older API) reads
- * as `always_on`; a `traceidratio` without its ratio reads as 1, the key's
- * default. `ratio` feeds `sampleByTraceId`.
- */
-export function claimTelemetrySampler(telemetry: ClaimTelemetry | undefined): {
-  kind: (typeof TRACE_SAMPLER_VALUES)[number];
-  ratio: number;
-} {
-  if (telemetry?.enabled !== true) return { kind: "always_on", ratio: 1 };
-  switch (telemetry.sampler) {
-    case "always_off":
-      return { kind: "always_off", ratio: 0 };
-    case "traceidratio":
-      return { kind: "traceidratio", ratio: telemetry.sampler_arg ?? 1 };
-    default:
-      return { kind: "always_on", ratio: 1 };
-  }
-}
-
 export const bootstrapClaimResponseSchema = workerScopeSchema.extend({
-  session_environment: sessionEnvironmentSchema.optional(),
+  ...claimSessionShape,
   // Absent from an older API: the worker traces nothing. Top-level so an
   // older worker drops it.
   telemetry: claimTelemetrySchema.optional(),
+  // The session's workspace, for the worker's log lines alone. Absent from an
+  // older API and for a session of no workspace; an older worker drops it.
+  workspace_id: workspaceIdSchema.optional(),
   // When this attempt's launch was reserved and claimed; older workers drop it.
   launched_at: timestampSchema.optional(),
   claimed_at: timestampSchema.optional(),
@@ -617,6 +574,9 @@ export const bootstrapClaimResponseSchema = workerScopeSchema.extend({
   // object store credential, only this token, which reaches its session's
   // prefix for as long as the attempt owns the session.
   object_store: z.object({ access: egressTokenAuthSchema }).strict(),
+  // That prefix, for a worker started ahead of its session: its launcher had
+  // none to name. Top-level so an older worker drops it; an older API names none.
+  object_prefix: z.string().min(1).optional(),
   // The packages route's capability: public package registries, read
   // through the egress proxy with no credential.
   // `github` names the GitHub Packages owners the workspace allows, so the
@@ -638,6 +598,9 @@ export const bootstrapClaimResponseSchema = workerScopeSchema.extend({
   restore: checkpointRefSchema.nullable(),
   // With `restore` null: the checkpoint of the `workspace_restore` capability.
   workspace_restore: checkpointRefSchema.optional(),
+  // Both of the `workspace_stale` capability.
+  workspace_stale: z.literal(true).optional(),
+  workspace_damaged: z.literal(true).optional(),
   // Of the `workspace_reuse` capability, handed to one claim only.
   workspace_reuse: workspaceReuseSchema.optional(),
   // Present when the session's checkpoints up to `restore` were committed
@@ -703,8 +666,8 @@ export const bootstrapClaimResponseSchema = workerScopeSchema.extend({
   // repository: a repository the agent attaches mid-session is fetched with
   // it. Top-level so an older worker drops it.
   repository_access: egressTokenAuthSchema.optional(),
-  // The attempt's marker for the forward proxy: the engine's proxy variables
-  // carry it as userinfo, so a refusal the proxy reports names its attempt.
+  // The attempt's egress trace ID: the engine's proxy variables carry it as
+  // userinfo, so a refusal the proxy reports names its attempt.
   // No credential route takes it; the proxy reads it off a request no operator
   // list allows, to ask for allowed addresses. Top-level: older workers drop it.
   egress_report: egressTokenAuthSchema.optional(),
@@ -770,6 +733,10 @@ export const nextInputResponseSchema = z.object({
       // Calls that stay refused in this turn; none ends every refusal before
       // it. A worker older than the field drops it: auto mode judges them.
       refused_calls: z.array(refusedCallSchema).min(1).optional(),
+      // The files attached to the session's messages so far, this turn's
+      // marked. A worker older than the field drops it, and the turn runs
+      // with the names its message says alone.
+      files: z.array(turnFileSchema).min(1).optional(),
     })
     .nullable(),
   lease_expires_at: timestampSchema,
@@ -1056,23 +1023,6 @@ export const pendingControlRequestSchema = workerScopeSchema
     boundary_stop_declined: turnIdSchema.optional(),
   })
   .strict();
-// `park` is a pause the platform asked for because the turn's requests went
-// unanswered: unlike `pause` it does not wait for the turn to end. The worker
-// cancels the open callbacks, interrupts the turn, finalizes it interrupted
-// with TURN_INPUT_WAIT_PARKED_REASON and its checkpoint, and releases with
-// `pause_control_id: control_id`; or it declines (parkDeclinedRequest) before
-// it touches the turn. Only a server that parks sends it, and a worker older
-// than the kind refuses the whole response, so workers deploy first.
-// `boundary_stop` asks the turn it names to stop before its next tool, for
-// `reason`: the open model request is finished, never cut, and a turn that
-// ends first is left as it ended. Sent only to a worker that announced it.
-export const controlIntentSchema = z.object({
-  control_id: z.string().min(1),
-  kind: z.enum(["interrupt", "pause", "park", "boundary_stop"]),
-  target_turn_id: turnIdSchema.nullable(),
-  issued_at: timestampSchema,
-  reason: z.enum(BOUNDARY_STOP_REASON_VALUES).optional(),
-});
 // In ascending sequence order.
 export const pendingControlResponseSchema = z.object({
   control: controlIntentSchema.nullable(),
@@ -1086,11 +1036,16 @@ export const pendingControlResponseSchema = z.object({
       // Where the person answered, for the worker's permission-wait span.
       // Absent from an older server and for an answer with no recorded surface.
       answer_surface: surfaceKindSchema.optional(),
+      // The files attached to the session's messages so far, as a turn's
+      // input lists them: a message that answers a question may bring some.
+      files: z.array(turnFileSchema).min(1).optional(),
     }),
   ),
   // Repositories the agent attached that no worker has reported fetching
   // yet, handed out again until one does. Absent from an older server.
   attachments: z.array(repositoryAttachOrderSchema).optional(),
+  // Absent when there is none and from an older server.
+  cancelled: z.array(cancelledRequestSchema).optional(),
 });
 
 // The worker will not park after all, and says so before it has cancelled a
@@ -1167,9 +1122,11 @@ export const checkpointRequestResponseSchema = z.discriminatedUnion("status", [
     manifest_ref: z.string().min(1),
     // Read at each request; an older API leaves it out for the claim's.
     checkpoint_workspace_limit_bytes: z.number().int().positive().optional(),
-    // The gateway takes a manifest that leaves the remote's history out
-    // (version 3). Absent, the worker writes the whole checkpoint.
-    remote_base: z.literal(true).optional(),
+    // Write a manifest that leaves the remote's history out (version 3).
+    // Absent, the worker writes the whole checkpoint. An older worker listens
+    // for `remote_base` instead and can leave out what the session pushed, so
+    // that name is never to be sent.
+    light_checkpoint: z.literal(true).optional(),
   }),
   z.object({ status: z.literal("blocked"), ...checkpointRefusalShape }),
 ]);
@@ -1200,39 +1157,6 @@ export const protectedCommitsResponseSchema = z
   })
   .strict();
 
-// The commits a worker fetched the claim's unpinned additional repositories
-// at, reported before its engine starts. The session keeps the first commit
-// it ever records for a repository; the answer names the kept one for each
-// reported repository, which the worker fetches instead when it differs.
-// `restore_failed` names the pinned ones the worker could not fetch at
-// their pin, for whatever reason: the session stops handing them out until
-// the agent attaches them again. Called only by a worker that announced
-// `repository_pins`.
-export const REPOSITORY_PINS_MAX = 256;
-const repositoryPinSchema = z
-  .object({
-    repository_id: z.string().min(1),
-    commit: repositoryPinCommitSchema,
-  })
-  .strict();
-export const repositoryPinsRequestSchema = workerScopeSchema
-  .extend({
-    pins: z.array(repositoryPinSchema).max(REPOSITORY_PINS_MAX),
-    restore_failed: z
-      .array(repositoryPinSchema)
-      .max(REPOSITORY_PINS_MAX)
-      .optional(),
-  })
-  .strict()
-  .refine(
-    (request) =>
-      request.pins.length + (request.restore_failed?.length ?? 0) > 0,
-    { message: "Report at least one pin or restore failure" },
-  );
-export const repositoryPinsResponseSchema = z
-  .object({ pins: z.array(repositoryPinSchema).max(REPOSITORY_PINS_MAX) })
-  .strict();
-
 // One file of an agent's memory folder as an attempt mounts it: its path
 // under the folder, and the revision its body is.
 export const memoryFolderFileSchema = z.object({
@@ -1246,6 +1170,12 @@ export const memoryFolderFileSchema = z.object({
 // Empty while the agent's memory is off. Called only by a worker that
 // announced `agent_memory`, on a claim that carried it.
 export const memoryFilesRequestSchema = workerScopeSchema.strict();
+
+/** One file a turn's input named, to be read from the session's objects. */
+export const sessionFileRequestSchema = workerScopeSchema
+  .extend({ file_id: turnFileIdSchema })
+  .strict();
+export type SessionFileRequest = z.infer<typeof sessionFileRequestSchema>;
 
 /** How many files a turn hands in without their bodies, at most. */
 export const MEMORY_HARVEST_UNREAD_MAX_FILES = 1_000;
@@ -1511,6 +1441,8 @@ export const restorePlanResponseSchema = z.discriminatedUnion("status", [
     status: z.literal("unavailable"),
     code: z.literal("CHECKPOINT_UNAVAILABLE"),
     reason: z.string().min(1),
+    // The checkpoint itself is why: gone, altered, or not to be laid out.
+    damaged: z.literal(true).optional(),
   }),
   z.object({
     status: z.literal("incompatible"),
@@ -1637,16 +1569,16 @@ export const finalizeResponseSchema = z.object({
 // keeps its lease. Without it the release is unconditional.
 // `stop_kind: "drain"` says the worker was asked to stop (SIGTERM), not that
 // it failed: a startup it ends is not counted against the session.
-// A gateway older than `stop_kind` refuses it with BAD_REQUEST.
 // `memory_dropped`: what the attempt's turns could not hand in and no turn
-// of it was told, kept for the session's next attempt; the worker resends
-// the release once without it when a gateway older than it refuses it.
+// of it was told, for the next one. A gateway older than a field refuses it
+// with BAD_REQUEST; the worker then resends without the last two.
 export const releaseRequestSchema = workerScopeSchema
   .extend({
     reason: z.string().min(1),
     pause_control_id: z.string().min(1).optional(),
     stop_kind: z.literal("drain").optional(),
     memory_dropped: memoryDroppedSchema.optional(),
+    unsaved: unsavedTurnSchema.optional(),
   })
   .strict();
 export const releaseResponseSchema = z.object({ released: z.boolean() });
@@ -1701,10 +1633,6 @@ export type ProtectedCommitsRequest = z.infer<
 >;
 export type ProtectedCommitsResponse = z.infer<
   typeof protectedCommitsResponseSchema
->;
-export type RepositoryPinsRequest = z.infer<typeof repositoryPinsRequestSchema>;
-export type RepositoryPinsResponse = z.infer<
-  typeof repositoryPinsResponseSchema
 >;
 export type MemoryFilesRequest = z.infer<typeof memoryFilesRequestSchema>;
 export type MemoryFilesResponse = z.infer<typeof memoryFilesResponseSchema>;
@@ -1846,6 +1774,10 @@ export const WORKER_PROTOCOL_ROUTES = {
   "/memory-harvest": {
     request: memoryHarvestRequestSchema,
     response: memoryHarvestResponseSchema,
+  },
+  "/session-file": {
+    request: sessionFileRequestSchema,
+    response: sessionFileAnswerSchema,
   },
   "/restore-plan": {
     request: restorePlanRequestSchema,

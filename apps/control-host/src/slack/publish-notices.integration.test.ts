@@ -34,7 +34,7 @@ import { drizzle as drizzlePostgres } from "drizzle-orm/node-postgres";
 import { drizzle } from "drizzle-orm/pglite";
 import { Pool } from "pg";
 import { DeletionsNotReplayedError } from "../job-database.ts";
-import { main } from "./main.ts";
+import { main, servedPass } from "./main.ts";
 import {
   type PublishNoticeTurn,
   slackPublishNotices,
@@ -340,6 +340,56 @@ describe.skipIf(testDatabaseUrl() === undefined)(
       } finally {
         await pool.end();
         await database.drop();
+      }
+    }, 60_000);
+
+    test("a serving child's passes share their connections, and each sees what changed since the last: a disconnected install is not asked with, an agent added since is", async () => {
+      const database = await createTempDatabase({ prefix: "slack_serving" });
+      const pool = new Pool({ connectionString: database.url, max: 4 });
+      const environment = {
+        DATABASE_URL: database.url,
+        PLATFORM_SECRET_KEY: KEY_HEX,
+        INSTALLATION_PROFILE: "test",
+        MOCK_SLACK_API_URL: slack.url,
+      };
+      try {
+        const db = drizzlePostgres(pool, { schema }) as unknown as Database;
+        await schema.markDeletionsReplayed(db, await schema.servedBy(db));
+        const [one, two, three] = slack.seedChannels([
+          { name: "served-one", isPrivate: true },
+          { name: "served-two", isPrivate: true },
+          { name: "served-three", isPrivate: true },
+        ]);
+        const backends = async () =>
+          (
+            await pool.query<{ pid: number }>(
+              "SELECT pid FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'werft:slack' ORDER BY pid",
+            )
+          ).rows.map(({ pid }) => pid);
+        const first = await owedAgent(db, one?.id ?? "");
+        await servedPass(environment);
+        expect(await holdOf(db, first.appRowId)).toBe("invite_needed");
+        const opened = await backends();
+        expect(opened).not.toEqual([]);
+
+        const gone = await owedAgent(db, two?.id ?? "");
+        await db
+          .update(slackInstallations)
+          .set({ status: "revoked", revokedAt: new Date() })
+          .where(eq(slackInstallations.id, gone.installationId));
+        const added = await owedAgent(db, three?.id ?? "");
+        slack.calls.length = 0;
+        await servedPass(environment);
+        expect(await holdOf(db, added.appRowId)).toBe("invite_needed");
+        expect(
+          slack.calls.filter(({ method }) => method === "conversations.info"),
+        ).toHaveLength(1);
+        expect(await backends()).toEqual(expect.arrayContaining(opened));
+      } finally {
+        await pool.end();
+        await database.drop();
+        // A pass that fails lets go of what the ones before it opened.
+        await expect(servedPass(environment)).rejects.toThrow();
       }
     }, 60_000);
   },

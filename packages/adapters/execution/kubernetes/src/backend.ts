@@ -18,6 +18,7 @@ import {
   staleOf,
   type TerminateExecutionResult,
   type TerminateOptions,
+  type WarmLaunchIntent,
   type WorkspaceRemovalResult,
   withoutSecrets,
 } from "@werft-ai/platform";
@@ -50,6 +51,7 @@ import {
   podRuntimeOf,
   proxyHostOf,
   selectorFor,
+  sessionMetadataOf,
   workerLimitsOfPod,
   workerSelectorFor,
   workspaceClaimFor,
@@ -176,7 +178,25 @@ export class KubernetesBackend implements ExecutionBackend {
     return reference;
   }
 
-  async ensureExecution(intent: LaunchIntent): Promise<EnsureExecutionResult> {
+  ensureExecution(intent: LaunchIntent): Promise<EnsureExecutionResult> {
+    return this.ensurePod(intent);
+  }
+
+  ensureWarm(intent: WarmLaunchIntent): Promise<EnsureExecutionResult> {
+    return this.ensurePod(intent);
+  }
+
+  async markWarmGiven(ref: ExecutionRef, sessionId: string): Promise<void> {
+    await this.client.patchPodMetadata(
+      this.config.namespace,
+      podNameFor(ref, this.config.installationId),
+      sessionMetadataOf(sessionId),
+    );
+  }
+
+  private async ensurePod(
+    intent: LaunchIntent | WarmLaunchIntent,
+  ): Promise<EnsureExecutionResult> {
     const { client } = this;
     const config = this.configIn(await this.namespaceFor(intent));
     const name = podNameFor(intent, config.installationId);
@@ -184,12 +204,15 @@ export class KubernetesBackend implements ExecutionBackend {
     const proxyAddress = await this.refreshProxyAddress();
     // Refuses limits this host would refuse before a nonce is spent on them.
     podFor(config, intent, "", "", proxyAddress);
-    await this.ensureWorkspace(intent.sessionId, config);
-    const pvcCapacityBytes = await workspaceCapacity(
-      client,
-      config.namespace,
-      workspaceClaimNameFor(intent.sessionId, config),
-    );
+    let pvcCapacityBytes: number | undefined;
+    if (intent.warm !== true) {
+      await this.ensureWorkspace(intent.sessionId, config);
+      pvcCapacityBytes = await workspaceCapacity(
+        client,
+        config.namespace,
+        workspaceClaimNameFor(intent.sessionId, config),
+      );
+    }
     // Two passes at most, as in the Docker backend: the second follows a
     // lost create race and judges the winner by the same rules.
     for (let attempt = 0; attempt < 2; attempt += 1) {
@@ -372,6 +395,7 @@ export class KubernetesBackend implements ExecutionBackend {
     await this.resolveImage(intent.image);
     const config = this.configIn(await this.namespaceFor(intent));
     podFor(config, intent, "", "", await this.refreshProxyAddress());
+    if (intent.warm === true) return;
     const claim = await this.existingWorkspace(intent.sessionId, config);
     if (claim !== null) {
       this.replacementWorkspaces.set(intent.sessionId, claim);
@@ -706,11 +730,12 @@ export class KubernetesBackend implements ExecutionBackend {
    * Where the session's next worker goes: a docker namespace for a docker
    * launch, a worker one for any other; of the two, the previous while the
    * workspace claim is there and not here, as a claim cannot be mounted from
-   * another namespace.
+   * another namespace. A warm launch mounts no such claim.
    */
   private async namespaceFor(
-    intent: Pick<LaunchIntent, "docker" | "sessionId">,
+    intent: LaunchIntent | WarmLaunchIntent,
   ): Promise<string> {
+    if (intent.warm === true) return this.config.namespace;
     // Without docker settings this is the worker namespace, where podFor
     // refuses a docker Pod.
     const [current = this.config.namespace, previous] =
@@ -849,7 +874,7 @@ export class KubernetesBackend implements ExecutionBackend {
    * is left for the next pass rather than replaced under that call.
    */
   private async canReadItsNonce(
-    intent: LaunchIntent,
+    intent: ExecutionRef,
     pod: Pod,
     namespace: string,
   ): Promise<boolean> {
@@ -885,7 +910,7 @@ export class KubernetesBackend implements ExecutionBackend {
 
   /** Same rule as the Docker backend: judged by label against the registry. */
   private async holdsAcceptedCredential(
-    intent: LaunchIntent,
+    intent: Pick<LaunchIntent, "bootstrapCredentialState">,
     pod: Pod,
   ): Promise<boolean> {
     const held = pod.metadata.annotations?.[ANNOTATIONS.bootstrapFingerprint];
@@ -895,7 +920,10 @@ export class KubernetesBackend implements ExecutionBackend {
     return accepted.fingerprint !== null && held === accepted.fingerprint;
   }
 
-  private assertSameLaunch(intent: LaunchIntent, pod: Pod): void {
+  private assertSameLaunch(
+    intent: ExecutionRef & Pick<LaunchIntent, "operationId">,
+    pod: Pod,
+  ): void {
     const operationId = pod.metadata.annotations?.[ANNOTATIONS.operationId];
     if (
       operationId !== intent.operationId ||

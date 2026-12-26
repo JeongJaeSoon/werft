@@ -492,10 +492,10 @@ const HEAD = {
 const AGENT = {
   id: "0192f0c4-7d3a-7b4e-9f00-0000000000a1",
   name: "Release helper",
-  release_version_no: 3,
-  release_label: "2026-10-30_14:30:28",
-  release_is_active: true,
-  release_unapplied_reason: null,
+  settings_version_no: 3,
+  settings_label: "2026-10-30_14:30:28",
+  settings_is_active: true,
+  settings_unapplied_reason: null,
   archived: false,
 };
 
@@ -1064,9 +1064,9 @@ describe("settings changes in the session's events", () => {
   // The event is written at the boundary of the turn that runs on them.
   test("the new settings run from the turn the event is written at, in every language", () => {
     expect([
-      sessionsKo["session.event.agentReleaseChanged"],
-      sessionsEn["session.event.agentReleaseChanged"],
-      sessionsJa["session.event.agentReleaseChanged"],
+      sessionsKo["session.event.agentSettingsChanged"],
+      sessionsEn["session.event.agentSettingsChanged"],
+      sessionsJa["session.event.agentSettingsChanged"],
     ]).toEqual([
       "에이전트의 설정이 바뀌었습니다. 이 턴부터 새 설정으로 실행됩니다.",
       "The agent's settings changed. The session runs with the new settings from this turn on.",

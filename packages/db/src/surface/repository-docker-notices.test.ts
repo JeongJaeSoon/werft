@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
-import { GITHUB_CEILING_DEFAULT } from "@werft-ai/contracts";
+import { DOCKER_ON_NOT_YET, GITHUB_CEILING_DEFAULT } from "@werft-ai/contracts";
 import { repositoryDockerText } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { testDatabaseUrl, withTempDatabase } from "@werft-ai/testkit/postgres";
@@ -350,12 +350,13 @@ describe("the first repository Docker notice", () => {
 
 test("three locales describe the agent-wide block without Slack mentions", () => {
   for (const [locale, words] of [
-    ["ko", "모든 저장소"],
-    ["en", "every repository"],
-    ["ja", "すべてのリポジトリ"],
+    ["ko", ["모든 저장소", "세션 자격을 읽을 수 있습니다"]],
+    ["en", ["every repository", "can read its session credentials"]],
+    ["ja", ["すべてのリポジトリ", "セッションの認証情報を読めます"]],
   ] as const) {
     const text = repositoryDockerText(locale, "<@U123>", "<!here>");
-    expect(text).toContain(words);
+    for (const said of [...words, DOCKER_ON_NOT_YET[locale]])
+      expect(text).toContain(said);
     expect(text).not.toMatch(/[<>@]/);
     expect(text).toContain(".werft/config.yaml");
   }

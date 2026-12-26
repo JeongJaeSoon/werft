@@ -63,6 +63,11 @@ async function receive(options: {
   channelType?: string | null;
   /** The kind Slack says the channel is, asked. */
   slackKind?: string;
+  /** A post of the channel itself, which the agent takes unmentioned. */
+  topLevel?: true;
+  type?: "app_mention";
+  /** What the post answers of the agent's, a judgment having read it so. */
+  answered?: object;
 }) {
   const engagedAsked: unknown[] = [];
   const workAsked: string[] = [];
@@ -78,7 +83,7 @@ async function receive(options: {
         installationId: "inst",
         botUserId: BOT,
         allowedBotUserIds: [],
-        werftBotUserIds: [],
+        werftBotUserIds: [BOT, "U0NEXT"],
       }),
     },
     sessionLinks: {
@@ -100,10 +105,14 @@ async function receive(options: {
               revokedAt: null,
             }
           : null,
+      statusOf: async () => ({ muted: false }),
       // A turn already taken: the retry path hands its input back.
       closedSessions: async () => [],
       slackTurn: async () =>
         (options.taken ?? true) ? { sequence: 3, requesterId: "user-1" } : null,
+    },
+    threadConversations: {
+      conversationOf: async () => ({ turn: null, muted: false }),
     },
     inbox: { followers: async () => [] },
     buffer: {
@@ -125,9 +134,13 @@ async function receive(options: {
         approvedAt: null,
         channelKind: "public_channel",
       }),
-      resolveSlackChannel: async () => null,
+      resolveSlackChannel: async () =>
+        options.topLevel === true ? { mode: "on" } : null,
     },
-    settings: { getSettings: async () => null },
+    settings: {
+      getSettings: async () =>
+        options.topLevel === true ? { mention_only: false } : null,
+    },
     audience: { unheardReason: async () => options.unheard ?? null },
     botToken: async () => "bot-token",
     conversations: {
@@ -137,13 +150,16 @@ async function receive(options: {
     stops: { stoppedBefore: async () => false },
     slack: {
       channelKind: async () => options.slackKind,
-      userInfo: async () => {
+      userInfo: async (_token: string, id: string) => {
+        if (id === "U0APP") return { is_bot: true };
         throw new Error(WENT_ON);
       },
     },
     boundReplies: {
+      progressShown: async () => false,
       stoppedWork: async () => options.stopped ?? null,
       hiddenWork: async () => null,
+      hiddenByAdmin: async () => null,
       heldSince: async () => null,
       holdFrom: async () => undefined,
       deletedPosts: async () => [],
@@ -182,12 +198,15 @@ async function receive(options: {
     slackAppId: "sa",
     payload: {
       event: {
-        type: "message",
+        type: options.type ?? "message",
         channel: "C1",
         ts: "2.0",
-        thread_ts: "1.0",
+        ...(options.topLevel === true ? {} : { thread_ts: "1.0" }),
         user: "U1",
         text: options.text ?? "sounds good",
+        ...(options.answered === undefined
+          ? {}
+          : { answered: options.answered }),
         ...(options.channelType === null
           ? {}
           : { channel_type: options.channelType ?? "channel" }),
@@ -249,6 +268,56 @@ describe("a bound thread's unmentioned reply asks for M1's judgment", () => {
   });
 });
 
+describe("a post that calls other agents or bots alone, no judgment before its turn", () => {
+  const PLACES = [
+    ["the channel, the rollout off", { rollout: "off", topLevel: true }],
+    ["a thread it works in, the rollout off", { rollout: "off" }],
+    ["a thread it works in, in shadow", { rollout: "shadow" }],
+    [
+      "a thread of work going on, its judgment not made in time",
+      { rollout: "on", work: "open", taskRoute: "session" },
+    ],
+  ] as const;
+  const post = (place: (typeof PLACES)[number][1], text: string) =>
+    receive({
+      linked: !("topLevel" in place),
+      taken: false,
+      ...place,
+      text,
+    });
+
+  test.each(PLACES)("in %s: left to them", async (_name, place) => {
+    for (const text of ["<@U0NEXT> and you?", "<@U0NEXT> <@U0APP> look"]) {
+      expect((await post(place, text)).receipt).toBeUndefined();
+    }
+  });
+
+  test.each(PLACES)(
+    "in %s: taken when it names the agent too, a person, or one Slack cannot tell of",
+    async (_name, place) => {
+      for (const text of [
+        `<@U0NEXT> <@${BOT}> you two`,
+        "<@U0ANN> look",
+        "<@U0NEXT> <@U0ANN> look",
+      ]) {
+        await expect(post(place, text)).rejects.toThrow(WENT_ON);
+      }
+    },
+  );
+
+  test("the agent's mention added by an edit comes as a mention of its own, and is taken", async () => {
+    await expect(
+      receive({
+        rollout: "off",
+        linked: true,
+        taken: false,
+        type: "app_mention",
+        text: `<@U0NEXT> <@${BOT}> and you?`,
+      }),
+    ).rejects.toThrow(WENT_ON);
+  });
+});
+
 describe("an unbound thread the agent took part in lately", () => {
   test("holds the reply for an m1_engaged judgment", async () => {
     const { receipt, engagedAsked } = await receive({
@@ -264,6 +333,7 @@ describe("an unbound thread the agent took part in lately", () => {
         teamId: "T1",
         channelId: "C1",
         threadTs: "1.0",
+        ts: "2.0",
       },
     ]);
     expect(receipt).toMatchObject({
@@ -274,7 +344,7 @@ describe("an unbound thread the agent took part in lately", () => {
     });
   });
 
-  test("the held body is read from Slack's escapes, the mention check is not", async () => {
+  test("the held body is read from Slack's escapes, a mention only typed marked as none", async () => {
     const { receipt } = await receive({
       rollout: "shadow",
       linked: false,
@@ -282,7 +352,7 @@ describe("an unbound thread the agent took part in lately", () => {
       text: `&lt;@${BOT}&gt; A &amp;&amp; B &amp;lt;`,
     });
     expect(receipt).toMatchObject({
-      buffered: { body: `<@${BOT}> A && B &lt;` },
+      buffered: { body: `<\u2060@${BOT}> A && B &lt;` },
     });
   });
 
@@ -492,6 +562,7 @@ describe("once the rollout is on, a bound thread's unmentioned reply is routed b
             episode: "0",
             turns: 1,
             emergencyStopHolds: false,
+            byPerson: false,
             language: null,
           },
         }),
@@ -565,6 +636,33 @@ describe("once the rollout is on, a bound thread's unmentioned reply is routed b
       }),
     ).rejects.toThrow(WENT_ON);
     expect(lastTaskReplies).toEqual([]);
+  });
+
+  test.each([
+    ["a mention is judged", undefined, 1],
+    [
+      "an answer to what the agent asked back, judged already, is not again",
+      {
+        posts: [
+          { ts: "1.0", own: false, text: "every morning at 10" },
+          { ts: "1.5", own: true, text: "Which repository?" },
+        ],
+      },
+      0,
+    ],
+  ])("work begun in its thread since: %s", async (_name, answered, judged) => {
+    await expect(
+      receive({
+        rollout: "on",
+        linked: true,
+        taken: false,
+        type: "app_mention",
+        work: "open",
+        text: `<@${BOT}> acme/web`,
+        ...(answered === undefined ? {} : { answered }),
+      }),
+    ).rejects.toThrow(WENT_ON);
+    expect(lastTaskReplies).toHaveLength(judged);
   });
 });
 
@@ -711,7 +809,10 @@ function sharedChannelHandler(options: {
       slackTurn: async () => null,
       setMuted: async () => false,
     },
-    threadConversations: { setConversationMuted: async () => "same" },
+    threadConversations: {
+      conversationOf: async () => ({ turn: null, muted: false }),
+      setConversationMuted: async () => "same",
+    },
     leaseMs: 60_000,
     buffer: {
       place: async () => ({
@@ -748,12 +849,14 @@ function sharedChannelHandler(options: {
       setStatus: async () => undefined,
     },
     boundReplies: {
+      deletedPosts: async () => [],
       hiddenWork: async () => null,
+      hiddenByAdmin: async () => null,
       engagedBefore: async () => false,
       closedWork: async () => null,
     },
     agentDetails: {
-      get: async () => ({ active_release: { id: releaseId } }),
+      get: async () => ({ active_settings: { id: releaseId } }),
     },
     mentionTurns: {
       start: async (request: MentionTurnRequest) => {
@@ -958,6 +1061,79 @@ describe("a channel shared with another organization (Slack Connect): unheard un
       { ts: "3.0", text: "pick this up again", carried: undefined },
       { ts: "3.1", text: "and the logs too", carried: undefined },
     ]);
+  });
+});
+
+describe("a reply that answers what the agent asked its writer back", () => {
+  const posts = [
+    { ts: "1.0", own: false, text: "every morning at 10" },
+    { ts: "1.5", own: true, text: "Which repository?" },
+  ];
+  const answerBy = (user: string, ts: string) => ({
+    ...mentionBy(user, ts, "acme/web", "1.0"),
+    answered: { posts },
+  });
+
+  test("is its writer's turn, with the request it goes on and where that was asked", async () => {
+    const thread = sharedChannelHandler({ sharing: "internal" });
+    await thread.receive(answerBy(MEMBER, "2.0"));
+    const wrote = (ts: string) => ({
+      place: { teamId: TEAM, channelId: "C1", ts },
+      writer: { kind: "slack_user", id: MEMBER },
+    });
+    expect(thread.turns).toMatchObject([
+      {
+        message: { ts: "2.0" },
+        surfaceSubject: { slackUserId: MEMBER, firstAskedTs: "1.0" },
+        carried: { posts: ["1.0"], mentions: [], inboundEventIds: [] },
+        written: [wrote("2.0"), wrote("1.0")],
+      },
+    ]);
+    expect(thread.turns[0]?.text).toStartWith("acme/web\n");
+    expect(thread.turns[0]?.text).toContain("> every morning at 10");
+    expect(thread.turns[0]?.text).toContain("> Which repository?");
+  });
+
+  test.each([
+    ["a member", MEMBER, "internal"],
+    ["a member, the channel shared", MEMBER, "external"],
+    ["someone linked to no one", "U0STRANGER", "internal"],
+    ["someone of another organization", PARTNER, "external"],
+  ] as const)(
+    "is decided as a mention by the same person is: %s",
+    async (_who, user, sharing) => {
+      const decided = async (event: Record<string, unknown>) => {
+        const thread = sharedChannelHandler({ sharing });
+        await thread.receive(event);
+        return {
+          turns: thread.turns.length,
+          decisions: thread.decisions.map(({ decision, request }) => ({
+            action: request.action,
+            outcome: decision.outcome,
+            reason: decision.reason_code,
+          })),
+        };
+      };
+      expect(await decided(answerBy(user, "2.0"))).toEqual(
+        await decided(mentionBy(user, "2.0", "acme/web", "1.0")),
+      );
+    },
+  );
+
+  test("behind another's mention in a thread whose work closed, it is its own turn, with its request", async () => {
+    const thread = sharedChannelHandler({
+      sharing: "internal",
+      closedWork: true,
+    });
+    await thread.receive(mentionBy(COLLEAGUE, "1.9", "look again", "1.0"), [
+      answerBy(MEMBER, "2.0"),
+    ]);
+    expect(thread.turns.map((turn) => turn.carried)).toEqual([undefined]);
+    // Nor does it take those behind it into its own.
+    await thread.receive(answerBy(MEMBER, "2.0"), [
+      postBy(COLLEAGUE, "2.1", "and the docs", "1.0"),
+    ]);
+    expect(thread.turns[1]?.carried?.posts).toEqual(["1.0"]);
   });
 });
 

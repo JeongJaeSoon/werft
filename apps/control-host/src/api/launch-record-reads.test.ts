@@ -334,6 +334,43 @@ describe("a session's launch records", () => {
     expect(await running()).toBeNull();
   });
 
+  test("the session's detail tells of Docker only while a worker that asked for it runs", async () => {
+    const docker = async () =>
+      (await createPostgresSessionReader(db).getSession(ws.a, sessionsOf.a1))
+        ?.docker;
+    // The plan's row is set here: these sessions have no repository to ask.
+    const launchWith = async (set: string) => {
+      const { executionId } = await launch(sessionsOf.a1, "standard");
+      await pool.query("SET session_replication_role = replica");
+      await pool.query(
+        `UPDATE launch_plans SET ${set}
+         WHERE id = (SELECT plan_id FROM worker_launches WHERE execution_id = $1)`,
+        [executionId],
+      );
+      await pool.query("SET session_replication_role = origin");
+      return executionId;
+    };
+    expect(await docker()).toBeNull();
+    for (const [set, said] of [
+      ["docker = false", null],
+      ["docker_requested = true, docker_deviation = 'docker_blocked'", null],
+      [
+        "docker_requested = true, docker_deviation = 'docker_unavailable'",
+        "unavailable",
+      ],
+      [
+        `runtime = 'highest', level = 'highest', docker = true, docker_requested = true,
+         installed_docker = true, installed_highest = true, docker_policy = 'repository'`,
+        "on",
+      ],
+    ] as const) {
+      const executionId = await launchWith(set);
+      expect(await docker()).toBe(said);
+      await end(executionId);
+      expect(await docker()).toBeNull();
+    }
+  });
+
   test("go out with the audit export, the runtime name included", async () => {
     expect(await startAuditExport(db)).toBe("started");
     await launch(sessionsOf.a1, "standard");

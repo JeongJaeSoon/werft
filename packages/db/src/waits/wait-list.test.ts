@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import type { AgentId, UserId, WaitId, WorkspaceId } from "@werft-ai/contracts";
 import {
@@ -10,8 +10,10 @@ import {
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { createPostgresConversationStore } from "../conversations/conversation-store.ts";
 import { dbNow } from "../db-clock.ts";
 import { createPostgresInboundEventStore } from "../inbound/index.ts";
+import { createPostgresWaitReadStore, runWaitWakes } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
@@ -22,16 +24,30 @@ import {
   conversations,
   memberships,
   providerRefusals,
+  queueMessages,
   receipts,
   sessionShares,
   sessions,
 } from "../schema.ts";
 import { joinFixtureTeam } from "../testing/fixture-team.ts";
+import {
+  FOLLOW_UP_CHANNEL,
+  FOLLOW_UP_TEAM,
+  followUpPlace,
+  followUpThread,
+  followUpTurn,
+} from "../testing/follow-ups.ts";
 import { idOf, person } from "../testing/people.ts";
+import { sendInput } from "../testing/sessions.ts";
 import { TEST_CONNECTION_ID } from "../testing/spec-pins.ts";
 import {
   armedWait,
+  checksSeen,
+  endTurn,
+  turnsOf,
+  WAIT_SESSION_BUDGET,
   type WaitWorld,
+  waitDue,
   waitSession,
   waitWorld,
 } from "../testing/waits.ts";
@@ -276,6 +292,38 @@ describe("the waits a scope lists", () => {
       }
     });
 
+    test.each(["public_channel", "private_channel"] as const)(
+      "one armed in a thread is told to who sees its conversation: %s",
+      async (kind) => {
+        const conversation = await createPostgresConversationStore(
+          db,
+        ).findOrCreateConversation({
+          kind: "channel",
+          workspaceId: world.workspaceId,
+          agentId: world.agentId,
+          teamId: FOLLOW_UP_TEAM,
+          channelId: FOLLOW_UP_CHANNEL,
+        });
+        const place = { ...world, conversationId: conversation.id };
+        await followUpPlace(db, place, { kind });
+        const topicId = await followUpThread(db, place, "1700000000.000100");
+        const open = await armedWait(db, world, {
+          place: {
+            topicId,
+            armedTurnId: await followUpTurn(db, place, topicId),
+            sourceTs: "1700000000.000100",
+          },
+        });
+        const seen = { open: [open], ended: [], counts: { open: 1, ended: 0 } };
+        const { member } = await others();
+        const outside = kind === "public_channel" ? seen : NOTHING;
+        for (const who of [world.asker, member]) {
+          expect(await told(viewerOf(who))).toEqual(outside);
+          expect(await told(viewerOf(who, [conversation.id]))).toEqual(seen);
+        }
+      },
+    );
+
     test("what one who may not see them is told is the same with and without them: rows, cursors and counts", async () => {
       await armedWait(db, {
         ...world,
@@ -316,7 +364,7 @@ describe("the waits a scope lists", () => {
     );
     expect(listed?.row).toMatchObject({
       id,
-      sessionId: world.sessionId,
+      place: { sessionId: world.sessionId },
       state: "waiting",
       // The catalog has no such repository, so its id stands in.
       target: {
@@ -368,7 +416,49 @@ test("a refused connection shows only on a wait whose thing happened and is stil
   expect(ended?.row.connectionRefused).toBe(false);
 });
 
-test("a pull request not opened yet is shown by its branch, with no number and no link", async () => {
+test("a commit is shown by its sha, with its pull request's link once there is one", async () => {
+  await db.insert(catalogRepositories).values({
+    id: "acme/web",
+    owner: "Acme",
+    name: "web",
+    branch: "main",
+    url: "https://github.com/acme/web.git",
+    source: "seed",
+  });
+  const commitSha = randomBytes(20).toString("hex");
+  const shown = async (pullRequestNumber: number | null) => {
+    await armedWait(db, world, {
+      target: {
+        kind: "pr_checks",
+        repositoryId: "acme/web",
+        pullRequestNumber,
+        commitSha,
+      },
+    });
+    return (await page()).map(({ row }) => row.target);
+  };
+  const target = { kind: "pr_checks", repository: "Acme/web", branch: null };
+  const alone = {
+    ...target,
+    commitSha,
+    pullRequestNumber: null,
+    url: `https://github.com/acme/web/commit/${commitSha}`,
+  };
+  expect(await shown(null)).toEqual([alone] as never);
+  expect(await shown(7)).toEqual(
+    expect.arrayContaining([
+      alone,
+      {
+        ...target,
+        commitSha,
+        pullRequestNumber: 7,
+        url: "https://github.com/acme/web/pull/7",
+      },
+    ]) as never,
+  );
+});
+
+test("a pull request an earlier version had not opened yet is shown by its branch, with no number and no link", async () => {
   await db.insert(catalogRepositories).values({
     id: "acme/api",
     owner: "Acme",
@@ -383,7 +473,12 @@ test("a pull request not opened yet is shown by its branch, with no number and n
   const id = await armedWait(db, world, {
     target: { kind, repositoryId, pullRequestNumber: null, push },
   });
-  const repository = { kind, repository: "Acme/api", branch: "agent/x" };
+  const repository = {
+    kind,
+    repository: "Acme/api",
+    commitSha: null,
+    branch: "agent/x",
+  };
   expect(await shown()).toEqual({
     ...repository,
     pullRequestNumber: null,
@@ -415,7 +510,11 @@ describe("turning a wait off", () => {
       },
     });
     const again = await cancel(id);
-    expect(again).toEqual({ wait: off?.wait, receiptId: null } as never);
+    expect(again).toEqual({
+      wait: off?.wait,
+      receiptId: null,
+      turnGoesOn: false,
+    } as never);
     expect(await cancelReceipts()).toMatchObject([
       {
         id: off?.receiptId,
@@ -438,5 +537,74 @@ describe("turning a wait off", () => {
         .where(eq(agentWaits.id, id)),
     ).toEqual([{ state: "waiting" }]);
     expect(await cancelReceipts()).toEqual([]);
+  });
+
+  /** The checks of the wait's pull request finish, and it wakes the session. */
+  async function wakes(id: WaitId) {
+    await waitDue(db, id);
+    const reads = createPostgresWaitReadStore(db);
+    for (const due of await reads.claimDue({ limit: 10, leaseMs: 60_000 })) {
+      if (due.id === id) await reads.record(due, checksSeen(["unit"]));
+    }
+    const { woken } = await runWaitWakes(
+      db,
+      WAIT_SESSION_BUDGET,
+      (_, error) => {
+        throw error;
+      },
+    );
+    expect(woken).toBe(1);
+  }
+  const statuses = async () =>
+    (await turnsOf(db, world.sessionId)).map(({ status }) => status);
+
+  test("cancels the turn it woke that has not started, and no turn a person asked for", async () => {
+    const id = await armedWait(db, world);
+    await wakes(id);
+    await sendInput(db, world.asker, world.sessionId, "and the docs");
+    expect(await statuses()).toEqual(["completed", "queued", "queued"]);
+    expect(await cancel(id)).toMatchObject({ turnGoesOn: false });
+    const [, woken, asked] = await turnsOf(db, world.sessionId);
+    expect(woken).toMatchObject({
+      status: "cancelled",
+      terminalReason: "wait_turned_off",
+      endedAt: expect.any(Date),
+    });
+    expect(asked?.status).toBe("queued");
+    const left = await db.select().from(queueMessages);
+    expect(left.map(({ turnId }) => turnId)).toContain(asked?.id as number);
+    expect(left.map(({ turnId }) => turnId)).not.toContain(woken?.id as number);
+  });
+
+  test("leaves the turn another wait woke in line", async () => {
+    const other = await armedWait(db, world);
+    const id = await armedWait(db, world, { target: target(7) });
+    await wakes(other);
+    expect(await cancel(id)).toMatchObject({ turnGoesOn: false });
+    expect(await statuses()).toEqual(["completed", "queued"]);
+  });
+
+  test("with the turn it woke still in line, leaves another wait of the session to wake it", async () => {
+    const id = await armedWait(db, world);
+    const other = await armedWait(db, world, { target: target(7) });
+    await wakes(id);
+    await cancel(id);
+    await wakes(other);
+    expect(await statuses()).toEqual(["completed", "cancelled", "queued"]);
+  });
+
+  test("leaves the turn it woke at work to its end, and says so", async () => {
+    const id = await armedWait(db, world);
+    await wakes(id);
+    await endTurn(db, world.sessionId, 2, "running");
+    expect(await cancel(id)).toMatchObject({
+      wait: { state: "ended", endReason: "cancelled_by_person" },
+      turnGoesOn: true,
+    });
+    expect(await statuses()).toEqual(["completed", "running"]);
+    expect(await cancel(id)).toMatchObject({
+      receiptId: null,
+      turnGoesOn: false,
+    });
   });
 });

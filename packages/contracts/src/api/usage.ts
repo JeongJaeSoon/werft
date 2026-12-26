@@ -517,6 +517,9 @@ export const usageToolCallsResponseSchema = z
             occurred_at: timestampSchema,
             duration_ms: countSchema.nullable(),
             outcome: z.enum(USAGE_TOOL_CALL_OUTCOME_VALUES),
+            // The model call that asked for it; absent when none is known, or
+            // when it is one the caller may not open.
+            model_call_id: z.string().optional(),
           })
           .strict(),
       )
@@ -934,7 +937,9 @@ const usageBreakdownFiguresSchema = z
  * without an agent or with that unexplained cost, and on the one row that sums
  * the agents not named to the caller (`agent_hidden`). `totals` is the summary
  * of the same period: `session_count`, `token_count` and `cost_usd` equal it.
- * `by=user` and `by=team` count each session once as `by=agent` does.
+ * `by=user` and `by=team` count each session once as `by=agent` does; by team
+ * its cost, tokens and run time go to the team that managed the agent when
+ * they were spent, and the count to the team it was made in.
  * Not with `by=model`: each row and the totals carry `conversation`, the
  * key's conversation calls apart from its sessions (`cost_usd` stays the
  * sessions'), by the call's agent, the person it was asked for, or its

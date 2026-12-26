@@ -264,7 +264,6 @@ export function createPostgresApiConnectionStore(
     },
 
     list: (workspaceId) => listApiConnections(db, workspaceId),
-    listForAgent: (workspaceId, agentId) =>
-      listAgentApiConnections(db, { workspaceId, agentId }),
+    listForAgent: (agent) => listAgentApiConnections(db, agent),
   };
 }

@@ -278,6 +278,7 @@ function setup(
             PERMISSIONS[read.kind] ??
             {},
           api: apiFor(read.kind),
+          unit: async () => "unit-1",
         };
       },
       async conversationRepositories(read) {
@@ -475,6 +476,7 @@ describe("the agent's own turn reads a repository it may read", () => {
               rateLimit: null,
             }),
           } as unknown as GitHubApi,
+          unit: async () => "unit-1",
         }),
         conversationRepositories: async () => ({ repositories: [], ci: true }),
       },
@@ -1270,7 +1272,7 @@ describe("the log of a repository read", () => {
       {
         message: "conversation.repository_read.refused",
         fields: {
-          turn_id: s.turn.turnId,
+          conversation_turn_id: s.turn.turnId,
           agent_id: s.turn.agentId,
           tool: "read_ci_status",
           repository_id: "web",
@@ -1281,7 +1283,7 @@ describe("the log of a repository read", () => {
       {
         message: "conversation.repository_read.refused",
         fields: {
-          turn_id: s.turn.turnId,
+          conversation_turn_id: s.turn.turnId,
           agent_id: s.turn.agentId,
           tool: "read_repository_file",
           repository_id: "web",
@@ -1291,7 +1293,7 @@ describe("the log of a repository read", () => {
       {
         message: "conversation.repository_read.refused",
         fields: {
-          turn_id: s.turn.turnId,
+          conversation_turn_id: s.turn.turnId,
           agent_id: s.turn.agentId,
           tool: "list_repositories",
           repository_id: null,
@@ -1309,7 +1311,7 @@ describe("the log of a repository read", () => {
       {
         message: "conversation.repository_read.read",
         fields: {
-          turn_id: s.turn.turnId,
+          conversation_turn_id: s.turn.turnId,
           agent_id: s.turn.agentId,
           tool: "read_repository_file",
           repository_id: "web",
@@ -1805,10 +1807,10 @@ describe("a CI run's log", () => {
     expect(Object.keys(logged?.fields ?? {}).sort()).toEqual([
       "agent_id",
       "bytes",
+      "conversation_turn_id",
       "ms",
       "repository_id",
       "tool",
-      "turn_id",
     ]);
     expect(JSON.stringify(logged)).not.toContain("job 4");
     expect(JSON.stringify(logged)).not.toContain("some line");

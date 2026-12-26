@@ -15,6 +15,7 @@ import {
 import type { SurfaceOutboxEntry } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
+import { insertHiddenConversation } from "../conversations/hidden-conversation-rows.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { withAdminTeam } from "../testing/fixture-agent.ts";
@@ -207,6 +208,30 @@ describe("a conversation turn's reply decision", () => {
         requested_by: "Ada Lovelace",
       },
     });
+  });
+
+  test("is marked unasked when the agent speaks first, and not when a person asked", async () => {
+    for (const [kind, unasked] of [
+      ["user", undefined],
+      ["agent", true],
+    ] as const) {
+      const turnId = await turnOf({ threadTs: nextTs() });
+      await client.query(
+        "UPDATE conversation_turns SET requester_kind = $2 WHERE id = $1",
+        [turnId, kind],
+      );
+      expect(await replies().post(turnId)).toBe("enqueued");
+      const [row] = await rowsOfTurn(turnId);
+      expect([kind, (row?.body as { unasked?: true }).unasked]).toEqual([
+        kind,
+        unasked,
+      ]);
+      // Not left for a later test's claim.
+      await client.query(
+        "DELETE FROM slack_outbox WHERE conversation_turn_id = $1",
+        [turnId],
+      );
+    }
   });
 
   test("carries the channels its turn read, from the turn's record and not the answer's words", async () => {
@@ -484,6 +509,61 @@ describe("a conversation turn's reply decision", () => {
     );
     if (claimed === undefined) throw new Error("the row was not claimed");
     expect(await outbox().beginSend(claimed)).toBe("voided_by_delete");
+  });
+
+  test("[보안] an answer does not go out once its thread is hidden, even one claimed before; the line that asks for a new thread, and another thread's answer, do", async () => {
+    const said = async () => {
+      const threadTs = nextTs();
+      const turnId = await turnOf({ threadTs });
+      expect(await replies().post(turnId)).toBe("enqueued");
+      return { threadTs, turnId };
+    };
+    const hidden = await said();
+    const other = await said();
+    const lineKey = `thread_notice:hidden_thread:${crypto.randomUUID()}`;
+    await outbox().enqueue({
+      workspaceId: WORKSPACE,
+      agentId: AGENT,
+      appId: SLACK_APP,
+      installationId: INSTALL,
+      kind: "notice",
+      channelId: ROOM,
+      threadTs: hidden.threadTs,
+      surfaceUserId: "U0PERSON",
+      sessionLinkId: null,
+      sessionId: null,
+      body: { text: "Write in a new thread." },
+      dedupeKey: lineKey,
+    });
+    const claimed = await outbox().claim({ limit: 100, leaseMs: 60_000 });
+    await insertHiddenConversation(db, {
+      id: crypto.randomUUID(),
+      workspaceId: WORKSPACE,
+      sessionId: null,
+      topicId: crypto.randomUUID(),
+      thread: { teamId: TEAM, channelId: ROOM, threadTs: hidden.threadTs },
+      reason: "mistake",
+      userId: null,
+      saw: false,
+      at: new Date(),
+    });
+    const begins = async (
+      of: (row: (typeof claimed)[number]) => boolean,
+    ): Promise<boolean> => {
+      const row = claimed.find(of);
+      if (row === undefined) throw new Error("the row was not claimed");
+      return (await outbox().beginSend(row)) !== false;
+    };
+    expect(
+      await begins((row) => row.conversationTurnId === hidden.turnId),
+    ).toBe(false);
+    expect(await begins((row) => row.dedupeKey === lineKey)).toBe(true);
+    expect(await begins((row) => row.conversationTurnId === other.turnId)).toBe(
+      true,
+    );
+    expect(await rowsOfTurn(hidden.turnId)).toMatchObject([
+      { status: "failed", error_code: "conversation_hidden" },
+    ]);
   });
 
   test("a turn whose sources overflowed is held to any delete in its channel since it began", async () => {

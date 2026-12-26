@@ -77,6 +77,7 @@ Requests under way while the egress proxy is replaced are handled by **the versi
 
 - Upgrading from `v0.6.16` or earlier: the old proxy cuts its connections as it stops, so a turn under way at that moment can fail. Upgrade outside working hours.
 - Upgrading from `v0.6.17` or later: a stopping proxy takes no new request and waits up to `120` seconds in all for what is under way. It waits for the model calls and the git calls to configured repositories first; CONNECT tunnels (git to hosts that are not configured, package downloads, addresses the workspace allows) and plain HTTP connections then get up to `10` more seconds of what is left before they are cut, and the proxy logs how many it cut. Only a call that ended within the limit is written to the ledger with its usage. A call cut at the limit has no actual usage recorded, so its cost can differ from what was billed: the reserved amount stays, is marked as of unknown end after `300` seconds, and for an ended turn is settled as estimated after `1` hour (see the storage reference, [budget reservations of unknown end](/run-server/self-hosting/reference/storage)). An old Pod stays `Terminating` for up to `140` seconds.
+- A turn can still fail when you upgrade from `v0.6.17` or later. A call that does not end within the `120` seconds above is cut. When the running proxy is `v0.6.19` or earlier and the model connection is on a private network (an internal LiteLLM, for example), a model call that starts in the few seconds while a proxy or api Pod is replaced can fail too. Mentions and direct messages are tried again on their own, so those answers come late, and a line saying the agent is trying again may appear first. The proxy of the release after `v0.6.19` waits up to `20` seconds and then sends such a call. On any release and with any model connection, a waiting call fails once the api has not answered for more than `20` seconds.
 
 3. Upgrade the control plane. Do not take the response server down: it keeps answering on its current image, and its Pods are replaced one at a time when step `2` moves it to the new worker image. With `conversationRuntime.replicas` at `2` or more another runtime answers during the replacement; with `1`, answers to mentions and DMs are late until the new Pod is Ready.
 
@@ -224,6 +225,36 @@ The scheduler removes the workspace PVC of an open session whose worker ended mo
 
 For shared support-window and restore principles see [Upgrade compatibility in Single-server upgrade](/run-server/self-hosting/upgrade-compose#업그레이드-호환성); for drain rules see [Execution isolation](/run-server/self-hosting/explanation/isolation#계약이-오를-때-claim된-worker의-drain); for empty-bucket startup checks see [Prepare checkpoint bucket](/run-server/self-hosting/prepare-storage#비워진-bucket) and [Backup and restore](/run-server/self-hosting/backup-and-restore#kubernetes-설치).
 
+### Release that drops the user variable tables and column [#사용자-변수의-표와-열을-지우는-릴리스]
+
+The migrate Job of the release after `v0.6.19` drops the tables of the retired user variables and their column on sessions. This cannot be undone. **From `v0.6.18` or earlier, upgrade to `v0.6.19` first, and roll back from this release only to `v0.6.19`.** For the reason and what is dropped, see [the matching section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#사용자-변수의-표와-열을-지우는-릴리스).
+
+- **If you upgrade from `v0.6.17` or earlier without going through `v0.6.19`, the old servers cannot read sessions until they are replaced.** The new release's migration runs in the `helm upgrade` that [replaces the control plane](#1-대상-chart와-제어-영역-우선-교체), so this lasts from then until every old Pod has been replaced. No data is lost.
+- You can upgrade directly when no old server is running, but this is not recommended on Kubernetes. Even with replicas scaled to `0`, the first `helm upgrade` can start servers of the old image again.
+- **If you already upgraded directly**, check that every old Pod has been replaced. If the `helm upgrade` that replaces the control plane stopped partway, run the same command again.
+
+### Release that renames agent settings in the API and sizes the api's DB connections [#에이전트-설정의-api-이름과-api의-db-연결-수가-바뀌는-릴리스]
+
+From the release after `v0.6.19`, agent settings have new names in the API, and the api sizes its DB pool from `max_connections` and its largest replica count. While a rolling upgrade has the new console in front of an earlier api, publishing, reverting or previewing an agent may be refused with `400`. Reload open console tabs once the rollout is over, or after you roll back to `v0.6.19`. For the programs to change and how to roll back, see [the matching section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#에이전트-설정의-api-이름과-api의-db-연결-수가-바뀌는-릴리스).
+
+### Release that leaves protecting branches to GitHub's rules [#브랜치를-지키는-일을-github의-규칙에-맡기는-릴리스]
+
+From the release after `v0.6.19`, the server no longer refuses the default branch, tags, branch deletions and forced pushes, and GitHub's rules decide. **In a repository with no protection rule, the upgrade opens all of these pushes. To protect a branch, turn on [GitHub's rules](/integrations/github#default-branch-protection) before you upgrade.** `git push` and `gh` also work in private sessions. For the removed tools and API paths and what replaces them, see [the matching section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#브랜치를-지키는-일을-github의-규칙에-맡기는-릴리스).
+
+- **Waiting push requests and scheduled PRs end without being pushed.** Finish the waiting push requests before you upgrade and nothing has to be pushed again. For one already on its way, the server reads GitHub to see whether it arrived.
+- Upgrade the egress proxy first and the api next, as in the [steps](#단계) above. Until the api is on the new version, `git push` behaves as in the earlier release. Reload open console tabs once every `api` Pod has changed. Even while old and new `api` Pods run side by side, the same push request is not pushed twice.
+- **The `api` Pod gets an `emptyDir` volume, `push-scratch`.** It holds the pushes the Pod has received, up to `8` GiB per Pod (the volume's `sizeLimit` is `16Gi`). Check that the disk of the node the `api` Pod runs on has that much room.
+- The migration of this change is `20261225231808_session_pushes`, and it only adds or widens checks.
+- You can roll back to `v0.6.19`. What changes when you do is the same as in the [single-server upgrade](/run-server/self-hosting/upgrade-compose#올리는-순서와-되돌리기).
+
+### Release that hides and deletes conversations [#대화를-숨기고-삭제하는-릴리스]
+
+From the release after `v0.6.19`, conversations are hidden and deleted in the console. **Do not roll back to an earlier release while any conversation is hidden or being deleted.** An earlier release shows hidden conversations again. For where to see hidden conversations and scheduled deletions, and what happens when you roll back and upgrade again, see [the matching section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#대화를-숨기고-삭제하는-릴리스).
+
+### Release that cuts what is not picked when the responsible team changes [#담당-팀을-바꿀-때-고르지-않은-것을-끊는-릴리스]
+
+From the release after `v0.6.19`, changing an agent's responsible team cuts the connections, separately added administrators and API keys that were not picked, and pauses its routines. Past sessions and past usage belong to the team of that time. For what the upgrade changes at once and the SQL to run before rolling back, see [the matching section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#담당-팀을-바꿀-때-고르지-않은-것을-끊는-릴리스).
+
 ### Release that looks at whether a sign-in method is confirmed [#로그인-방법이-확인됐는지-보는-릴리스]
 
 From the release after `v0.6.19`, every sign-in method that an earlier release connected to an existing account becomes **not confirmed**. **Before you upgrade, the primary owner checks that they can sign in with their original method.** If they cannot, the person who runs the server names another admin with [`admin set-primary-owner`](/run-server/self-hosting/recover#프라이머리-오너가-사라졌을-때). For what changes and how to confirm a method again, see [the matching section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#로그인-방법이-확인됐는지-보는-릴리스).
@@ -287,7 +318,7 @@ When the api stops with notice (an upgrade, a Pod replacement), a turn that make
 
 The api's stop wait grew by those 3 seconds (Compose `stop_grace_period` 50 seconds, Helm `api.terminationGracePeriodSeconds` 55). If you set your own value, do not go below it.
 
-In a Helm install an api rollout takes no Pod down first (`maxUnavailable: 0`, `maxSurge: 1`). An old Pod goes only after its replacement is ready, so during the rollout one more api Pod runs and opens up to 15 more database connections. An install with one api still has none while that Pod restarts outside a rollout or its node is drained. If no node has room for the new Pod (the api requests 250m CPU and 512Mi), the rollout can stall, and the old Pods stay up.
+In a Helm install an api rollout takes no Pod down first (`maxUnavailable: 0`, `maxSurge: 1`). An old Pod goes only after its replacement is ready, so during the rollout one more api Pod runs with database connections of its own ([the size of the api's pool](/run-server/self-hosting/reference/database) counts that Pod). An install with one api still has none while that Pod restarts outside a rollout or its node is drained. If no node has room for the new Pod (the api requests 250m CPU and 512Mi), the rollout can stall, and the old Pods stay up.
 
 ### Release where the response server is on by default [#대화-런타임이-기본으로-켜지는-릴리스]
 
@@ -295,15 +326,15 @@ In a Helm install an api rollout takes no Pod down first (`maxUnavailable: 0`, `
 
 - The memory requested grows by the runtime's share (`2560Mi` by default). With no room for it the runtime Pod stays Pending. If the namespace's ResourceQuota or LimitRange rejects it, the Pod is not created and `helm --wait` can fail.
 - There is nothing to add to the Secret. `CONVERSATION_RUNTIME_TOKEN` is now optional, and an installation that already has it keeps working. The release after `v0.6.18` no longer reads it; delete it from the Secret once that release has settled. If you run the response server on `v0.6.15` or earlier, go through `v0.6.16` or later instead of upgrading straight to that release.
-- To turn it off, first set agents that are `on` or `shadow` to **Off** (see the end of this section). Then set `conversationRuntime.enabled=false` in your installation values.
+- To turn it off, first set `conversationRuntime.enabled=false` in your installation values and upgrade. Then lower the agents so they open a session to answer (see the end of this section). An agent lowered while the runtime is there is raised again by itself.
 - The first time the runtime asks the api for a turn, the first stage of the conversation rollout starts. Plan your upgrade with that in mind.
 - With no Claude worker image (every listed one is retracted) only the runtime is left out, and the `helm` NOTES say why.
 - The chart newly creates a ServiceAccount of the runtime's own, `<release>-conversation-runtime`; a token volume on the runtime Pod (audience `werft-conversation-runtime`, expiry `3600` seconds, replaced by the kubelet); and a volume of the api's own account token and the cluster CA on the api Pod. Both Pods keep the default token mount off. The `<release>-worker` ServiceAccount that the runtime used in the release namespace is no longer created.
 - There is no new Role. The api reads the cluster's signing keys (`/openid/v1/jwks`) with its own token, so service accounts must be able to read that address, which the default setup allows. Kubernetes `1.21` or later is required.
 - A runtime without `CONVERSATION_RUNTIME_TOKEN` that meets an older api, which does not know enrolment, keeps asking and joins when the new api is up. Up to `v0.6.18`, one with the value runs on it meanwhile.
-- Rolling back runs the earlier chart's values. An installation that never enabled the runtime has it off again, so set agents that are `on` or `shadow` to **Off** before you roll back. One that had it on runs the earlier chart's runtime on the `<release>-worker` account and `CONVERSATION_RUNTIME_TOKEN`.
+- Rolling back runs the earlier chart's values. An installation that never enabled the runtime has it off again, so lower the agents after you roll back (see the end of this section). One that had it on runs the earlier chart's runtime on the `<release>-worker` account and `CONVERSATION_RUNTIME_TOKEN`.
 
-With no runtime, an agent that is `on` cannot answer a mention or a direct message, and one that is `shadow` can still move to `on` after a day. Find them in the database with `SELECT id, name, conversation_rollout FROM agents WHERE conversation_rollout <> 'off' AND deleted_at IS NULL;` and pick **Off** as described under [Conversation mode (operator)](/integrations/slack-use). An agent created after you turn the runtime off can also move up by itself after its first invite, so check again.
+With no runtime, an agent that is `on` cannot answer a mention or a direct message. Find them in the database with `SELECT id, name, conversation_rollout FROM agents WHERE conversation_rollout <> 'off' AND deleted_at IS NULL;` and lower them to `off` as described under [An install that removed its response server](/integrations/slack-use#no-response-server). An agent created after you turn the runtime off is not raised by itself.
 
 ### Keep running turns through a node drain [#노드를-비울-때-도는-turn-지키기]
 

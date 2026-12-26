@@ -14,6 +14,7 @@ import {
   type RepositoryAttachOrder,
   type RepositoryAttachResult,
   type SurfaceKind,
+  type TurnFile,
   type WorkerScope,
 } from "@werft-ai/contracts";
 import {
@@ -74,6 +75,11 @@ export type PendingRequestsOptions = {
    * the host covers them.
    */
   onSessionAllow?: (allow: SessionAllow) => void;
+  /**
+   * Lays out the files that came with an answer, and answers what the engine
+   * is told of them beside it.
+   */
+  filesOf?: (files: readonly TurnFile[]) => Promise<string | undefined>;
   /** The run's permission policy, registered with each permission request. */
   policyDigest?: string;
   pollIntervalMs?: number;
@@ -179,6 +185,8 @@ export const rememberRuleOnWire = (
 });
 
 const REQUEST_IDS_REMEMBERED = 1_000;
+const FILES_NOT_LAID_OUT =
+  "The files attached to this message could not be read. Say so in your answer.";
 const DEFAULT_POLL_INTERVAL_MS = 1_000;
 const MAX_REGISTER_BACKOFF_MS = 30_000;
 
@@ -519,6 +527,7 @@ export class PendingRequestRegistry {
     decision: ApprovalDecisionPayload,
     answerSurface?: SurfaceKind,
     onApplied?: () => void,
+    files?: readonly TurnFile[],
   ): void {
     const waiting = this.pending.get(requestId);
     if (waiting !== undefined) {
@@ -549,8 +558,11 @@ export class PendingRequestRegistry {
     // A stale answer never reached the engine. An unknown one may have, and
     // calling it cancelled could hide a tool that ran, so it stays answered
     // and says so.
-    const answering = entry
-      .settle(decision)
+    const answering = (
+      files === undefined
+        ? entry.settle(decision)
+        : this.withFiles(decision, files).then((told) => entry.settle(told))
+    )
       .then(
         (result): Settled =>
           result === "stale"
@@ -565,6 +577,26 @@ export class PendingRequestRegistry {
         this.poll();
       });
     this.answering.set(requestId, answering);
+  }
+
+  /** The answer with what the engine is told of the files it came with. */
+  private async withFiles(
+    decision: ApprovalDecisionPayload,
+    files: readonly TurnFile[],
+  ): Promise<ApprovalDecisionPayload> {
+    if (decision.kind !== "answered") return decision;
+    const line = await this.options
+      .filesOf?.(files)
+      .catch(() => FILES_NOT_LAID_OUT);
+    const last = decision.answers.at(-1);
+    if (line === undefined || last === undefined) return decision;
+    const free_text = [last.free_text, line]
+      .filter((text) => text !== undefined)
+      .join("\n\n");
+    return {
+      ...decision,
+      answers: [...decision.answers.slice(0, -1), { ...last, free_text }],
+    };
   }
 
   /**
@@ -870,10 +902,15 @@ export class PendingRequestRegistry {
           answer,
           input_hash,
           answer_surface,
+          files,
         } of answers) {
           if (sequence <= this.answersAfter) continue;
           this.answersAfter = sequence;
-          if (this.apply(answer, input_hash, answer_surface)) answered = true;
+          if (this.apply(answer, input_hash, answer_surface, files))
+            answered = true;
+        }
+        for (const { request_id, message } of response.cancelled ?? []) {
+          if (this.cancelled(request_id, message)) answered = true;
         }
         this.options.onPolled?.(response.control);
         if (response.control !== null) {
@@ -951,11 +988,27 @@ export class PendingRequestRegistry {
     }
   }
 
+  /**
+   * The gateway cancelled the request while the turn runs on: its callback is
+   * denied and the row settled. One handed to a park is the resumed turn's.
+   * True when a callback was waiting on it.
+   */
+  private cancelled(requestId: string, message: string): boolean {
+    if (this.parked.has(requestId)) return false;
+    if (this.pending.has(requestId)) {
+      this.close(requestId, { kind: "cancelled", reason: "refused", message });
+      return true;
+    }
+    if (this.unsettled(requestId)) this.settlements.set(requestId, CANCELLED);
+    return false;
+  }
+
   /** True when the answer reached its callback as one. */
   private apply(
     answer: PostSessionAnswerRequest,
     inputHash: string,
     surface?: SurfaceKind,
+    files?: readonly TurnFile[],
   ): boolean {
     if (this.parked.has(answer.request_id)) return false;
     const entry = this.pending.get(answer.request_id);
@@ -1033,6 +1086,8 @@ export class PendingRequestRegistry {
       answer.request_id,
       { kind: "answered", answers: answer.answers },
       surface,
+      undefined,
+      files,
     );
     return true;
   }

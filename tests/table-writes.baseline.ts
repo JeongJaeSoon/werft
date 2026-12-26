@@ -21,17 +21,19 @@ export const tableWritesBaseline = {
     "packages/db/src/scheduler/launch-quarantine.ts -> turns": 1,
     "packages/db/src/scheduler/launch-quarantine.ts -> unassigned_sessions": 2,
     "packages/db/src/scheduler/launch-quarantine.ts -> worker_launches": 1,
+    "packages/db/src/scheduler/reservations.ts -> executions": 1,
+    "packages/db/src/scheduler/reservations.ts -> sessions": 1,
+    "packages/db/src/scheduler/reservations.ts -> worker_launches": 1,
     "packages/db/src/scheduler/scheduler-store.ts -> attempts": 1,
-    "packages/db/src/scheduler/scheduler-store.ts -> executions": 3,
-    "packages/db/src/scheduler/scheduler-store.ts -> sessions": 4,
-    "packages/db/src/scheduler/scheduler-store.ts -> worker_launches": 11,
+    "packages/db/src/scheduler/scheduler-store.ts -> executions": 2,
+    "packages/db/src/scheduler/scheduler-store.ts -> sessions": 3,
+    "packages/db/src/scheduler/scheduler-store.ts -> worker_launches": 10,
   },
 
   /** To be moved, each into its table's owner folder. */
   elsewhere: {
     // An agent's row and what hangs on it are saved in one transaction, each
     // part written by the folder whose setting changed.
-    "packages/db/src/access-control/agent-admins.ts -> agents": 1,
     "packages/db/src/access-control/agent-identities.ts -> surface_bindings": 1,
     "packages/db/src/access-control/agent-ownership.ts -> agents": 1,
     "packages/db/src/access-control/member-teams.ts -> agent_usage_targets": 1,
@@ -42,7 +44,6 @@ export const tableWritesBaseline = {
     "packages/db/src/agents/agents.ts -> surface_bindings": 1,
     "packages/db/src/github/agent-github.ts -> agents": 1,
     "packages/db/src/surface/agent-proactive.ts -> agents": 1,
-    "packages/db/src/surface/conversation-rollout.ts -> agents": 2,
     "packages/db/src/surface/repository-docker-notices.ts -> repository_docker_notices": 2,
     "packages/db/src/surface/slack-apps.ts -> agents": 2,
     "packages/db/src/usage/agent-usage.ts -> agent_usage": 2,
@@ -50,12 +51,9 @@ export const tableWritesBaseline = {
     // A session's work reaching another folder's record of it, or the other
     // way round, in the transaction that settles the work.
     "packages/db/src/action/pull-requests.ts -> session_outcomes": 3,
-    "packages/db/src/action/push-follow-ups.ts -> turns": 1,
     "packages/db/src/checkpoints/checkpoint-store.ts -> sessions": 1,
     "packages/db/src/sessions/context-restart.ts -> checkpoints": 1,
-    "packages/db/src/sessions/control-unit-of-work.ts -> push_intents": 1,
     "packages/db/src/sessions/launch-record-writes.ts -> launch_plans": 1,
-    "packages/db/src/sessions/parked-group.ts -> push_intents": 1,
     "packages/db/src/sessions/private-channel-scope.ts -> session_shares": 2,
     "packages/db/src/sessions/restore-failures.ts -> checkpoints": 1,
     "packages/db/src/sessions/session-forks.ts -> checkpoints": 1,
@@ -67,7 +65,6 @@ export const tableWritesBaseline = {
     "packages/db/src/limits/budget-month.ts -> installation_config": 1,
     "packages/db/src/sessions/achievement-rules.ts -> workspaces": 1,
     "packages/db/src/sessions/installation-settings.ts -> push_requests": 1,
-    "packages/db/src/surface/slack-apps.ts -> receipts": 1,
 
     // Slack and the conversation it carries: a post or a purge writes both.
     "packages/db/src/surface/channel-introduction-turns.ts -> conversation_topics": 1,

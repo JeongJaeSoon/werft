@@ -11,7 +11,7 @@ import type {
   ModelCallStore,
 } from "@werft-ai/platform";
 import { and, eq, inArray, type SQL, sql } from "drizzle-orm";
-import { agentsHiddenFrom, insideAgent } from "../access-control/index.ts";
+import { agentSpans, agentsHiddenFrom } from "../access-control/index.ts";
 import { servedTitle } from "../conversations/index.ts";
 import { decodeModelCallCursor, encodeModelCallCursor } from "../cursors.ts";
 import type { Database } from "../queries.ts";
@@ -23,7 +23,6 @@ import {
   providerUsage,
   sessions,
 } from "../schema.ts";
-import { notDeleted } from "../soft-delete.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {
   askedIn,
@@ -48,6 +47,7 @@ import {
   modelCallUsual,
   SORTED,
 } from "./model-call-reads.ts";
+import { modelCallsOfTools, toolsOfModelCall } from "./model-call-tools.ts";
 import { talkCost, talkFrom } from "./talk-cost.ts";
 
 /** What a page goes on from, of a cursor this same sort gave. */
@@ -287,19 +287,7 @@ export function createPostgresModelCallStore(
     agentsHiddenFrom: (workspaceId, viewer) =>
       agentsHiddenFrom(db, workspaceId, viewer),
 
-    async agentsInside(workspaceId, userId) {
-      const rows = await db
-        .select({ id: agents.id })
-        .from(agents)
-        .where(
-          and(
-            eq(agents.workspaceId, workspaceId),
-            notDeleted(agents),
-            insideAgent(db, workspaceId, userId, agents.id),
-          ),
-        );
-      return rows.map(({ id }) => id);
-    },
+    agentSpans: (workspaceId, userId) => agentSpans(db, workspaceId, userId),
 
     async agentNames(workspaceId, ids) {
       const rows = await db
@@ -352,6 +340,8 @@ export function createPostgresModelCallStore(
 
     usual: (reader, of, until) => modelCallUsual(db, reader, of, until),
     near: (reader, row, limit) => modelCallsNear(db, reader, row, limit),
+    tools: (row) => toolsOfModelCall(db, row),
+    ofTools: (reader, ids) => modelCallsOfTools(db, reader, ids),
     names: (rows) => modelCallNames(db, rows),
   };
 }

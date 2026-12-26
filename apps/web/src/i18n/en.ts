@@ -18,9 +18,9 @@ import { agentNewEn } from "./agent-new.ts";
 import { agentOverviewEn } from "./agent-overview.ts";
 import { agentPackagesEn } from "./agent-packages.ts";
 import { agentProposalsEn } from "./agent-proposals.ts";
-import { agentReleasesEn } from "./agent-releases.ts";
 import { agentRoutinesEn } from "./agent-routines.ts";
 import { agentSettingsEn } from "./agent-settings.ts";
+import { agentSettingsHistoryEn } from "./agent-settings-history.ts";
 import { agentSkillsEn } from "./agent-skills.ts";
 import { agentSlackEn } from "./agent-slack.ts";
 import { agentUsageEn } from "./agent-usage.ts";
@@ -38,6 +38,7 @@ import { executionLimitsEn } from "./execution-limits.ts";
 import { githubEn } from "./github.ts";
 import { githubDeliveriesEn } from "./github-deliveries.ts";
 import { githubUserLinkEn } from "./github-user-link.ts";
+import { hiddenConversationsEn } from "./hidden-conversations.ts";
 import { homeEn } from "./home.ts";
 import { homeTimelineEn } from "./home-timeline.ts";
 import { inboxEn } from "./inbox.ts";
@@ -46,6 +47,7 @@ import { linkedEn } from "./linked.ts";
 import { loginMethodsEn } from "./login-methods.ts";
 import { loginProvidersEn } from "./login-providers.ts";
 import { loginSessionsEn } from "./login-sessions.ts";
+import { managingTeamChangeEn } from "./managing-team-change.ts";
 import { membersEn } from "./members.ts";
 import { memoryAccessEn } from "./memory-access.ts";
 import { modelsEn } from "./models.ts";
@@ -93,7 +95,7 @@ export const slackEn = {
   "slack.error.eventsUrl":
     "No https address is known for Slack to send events to. Ask an administrator to set CONSOLE_ORIGIN, or, when events enter apart from the console, have an admin fill in the events entrance under Settings > Connections & tools > App integrations > Slack.",
   "slack.error.creating":
-    "App creation is still being checked. Ask an administrator to check Slack for the app, then refresh.",
+    "The app is being created. Refresh in a moment to see how it went.",
   "slack.error.notInstalled":
     "Install the Slack app before connecting channels.",
   "slack.error.denied":
@@ -162,15 +164,15 @@ export const slackEn = {
     "Slack did not answer the update of this app's settings. It may not receive newly added events. Press Recheck; otherwise the server tries again when it next starts.",
   "slack.repositoryRequired.title": "Sessions can't start from Slack",
   "slack.repositoryRequired.body":
-    "Slack sessions can't start on the current settings ({release}). Their repository left the catalog or is not allowed by the workspace ceiling, or the agent's GitHub settings can't be read. Slack mentions and DMs are refused and only a notice is left in the thread. You can still connect. Check the GitHub settings and save again in Settings, and new settings are made.",
+    "Slack sessions can't start on the current settings ({settings}). Their repository left the catalog or is not allowed by the workspace ceiling, or the agent's GitHub settings can't be read. Slack mentions and DMs are refused and only a notice is left in the thread. You can still connect. Check the GitHub settings and save again in Settings, and new settings are made.",
   "slack.issuerChanged.title": "Made by another Slack user",
   "slack.issuerChanged.body":
     "Slack user {previous} made this app, but the App Configuration Token now belongs to {user}. That token may not be able to install or change the app. If installing fails, register {previous}'s token again or add {user} as a collaborator on the app. If the app was already deleted in Slack, delete it under Danger zone and install again.",
-  "slack.releaseUnavailable.title": "Sessions can't start from Slack",
-  "slack.releaseUnavailable.body":
-    "The current settings' model connection ({release}) was disabled, or its model left the connection's model list. Slack mentions and DMs are refused and only a notice is left in the thread. In Settings, choose a connection and model you can use and save, and new settings are made.",
-  "slack.noActiveRelease.title": "No current settings",
-  "slack.noActiveRelease.body":
+  "slack.settingsUnavailable.title": "Sessions can't start from Slack",
+  "slack.settingsUnavailable.body":
+    "The current settings' model connection ({settings}) was disabled, or its model left the connection's model list. Slack mentions and DMs are refused and only a notice is left in the thread. In Settings, choose a connection and model you can use and save, and new settings are made.",
+  "slack.noActiveSettings.title": "No current settings",
+  "slack.noActiveSettings.body":
     "Until the first settings are in use, Slack mentions and DMs are refused and only a notice is left in the thread. In Settings, choose a connection and model and save, and the first settings are made.",
   "slack.state.error": "Error",
   "slack.createInstall": "Create and install Slack app",
@@ -190,6 +192,8 @@ export const slackEn = {
   "slack.deleteWarning":
     "Deletes the app in Slack along with its stored credentials. This can't be undone; connecting again makes a new app.",
   "slack.deleted": "Slack app deleted.",
+  "slack.deletedStillCleaning":
+    "Slack app deleted. Slack hasn't answered yet, so Werft keeps trying to clean up there.",
   "slack.deletedCleanupFailed":
     "Slack app deleted in Werft, but Slack's side could not be cleaned up. Delete the app in Slack's app management page (api.slack.com/apps).",
   "slack.deletedTokenUnreadable":
@@ -216,6 +220,7 @@ export const slackEn = {
   "slack.channelConnect": "Connect {channel}",
   "slack.channelsAudience":
     "Everyone in a connected channel reads the replies, including people outside the responsible team.",
+  "slack.connectedChannels": "Connected channels",
   "slack.noConnectedChannels": "No connected channels",
   "slack.addChannelHint":
     "Choose Add channel to select where this agent responds.",
@@ -227,38 +232,21 @@ export const slackEn = {
   "slack.appName": "{name} app",
   "slack.appMenu": "Slack app menu",
   "slack.proactive": "Propose first",
-  "slack.proactive.sentence.mixed":
-    "Channels where it proposes first: {proposing}. Channels where it answers only when called: {calling}.",
-  "slack.proactive.sentence.allProposing":
-    "This agent proposes first in every connected channel.",
-  "slack.proactive.sentence.allCalling":
-    "For now it answers only when called, in every channel.",
-  "slack.proactive.sentence.noChannels":
-    "Once you connect a channel, it proposes first there.",
-  "slack.proactive.sentence.waiting":
-    "When it joins its first channel it only listens for a day, then starts proposing first on its own.",
-  "slack.proactive.sentence.listening":
-    "For now it only listens. It starts proposing first on its own from {time}.",
-  "slack.proactive.sentence.off":
-    "This agent proposes first in no channel. When called, it still answers.",
+  "slack.proactive.hint":
+    "It reads channel messages without being called and proposes work it finds. A person starts it. Reading costs model usage.",
+  "slack.proactive.firstDay.waiting":
+    "It answers when called from now on. It starts proposing first a day after its first channel invite.",
+  "slack.proactive.firstDay.listening":
+    "It answers when called from now on. It starts proposing first at {time}.",
   "slack.proactive.unavailable":
-    "This install has no conversation runtime, so Propose first cannot be turned on.",
-  "slack.proactive.offNote":
-    "Off makes every channel the same as 'answer only when called'. Work already started and answers being waited for carry on.",
-  "slack.proactive.threadNote":
-    "In a thread it is already talking in, it keeps answering without being called.",
+    "This install has no response server, so Propose first cannot be turned on. When called, it opens a session to answer.",
   "slack.proactive.changedSlackBy": "Changed in Slack by {name}",
   "slack.proactive.changedSlack": "Changed in Slack",
   "slack.proactive.changedWebBy": "Changed on the web by {name}",
   "slack.proactive.changedWeb": "Changed on the web",
   "slack.proactive.savedOn": "Propose first is on.",
   "slack.proactive.savedOff": "Propose first is off.",
-  "slack.proactive.confirmTitle": "Turn on Propose first?",
-  "slack.proactive.confirmBody":
-    "The way it answers mentions changes to the new one too, and turning this off later does not change it back.",
-  "slack.proactive.confirm": "Turn on",
   "slack.channelColumn": "Channel",
-  "slack.useColumn": "In use",
   "slack.listenRefused": "Not saved",
   "slack.reportColumn": "Reports",
   "slack.report.notify_only": "Notifications only",
@@ -297,9 +285,10 @@ export const slackEn = {
     "What this agent decided about joining channel conversations in the last {days} days. Open a link to read the message in Slack.",
   "slack.judgments.visibleOnly":
     "A private channel's records are shown only to people in that channel, and the numbers count only the channels you can see.",
-  "slack.judgments.hintQuiet": "Nothing is posted to Slack for now.",
+  "slack.judgments.hintQuiet":
+    "It does not propose first for now. When called, it still answers.",
   "slack.judgments.hintOn":
-    "Answer when called is on, so a conversation turn answers a message judged worth joining (a turn may decide not to answer).",
+    "A conversation turn answers a message judged worth joining (a turn may decide not to answer).",
   "slack.judgments.knobs":
     "If judgments come too often or too rarely, adjust Propose first or the agent instructions in the repository (AGENTS.md). The cost of judgments comes from this agent's monthly budget.",
   "slack.judgments.forbidden":
@@ -307,7 +296,7 @@ export const slackEn = {
   "slack.judgments.loading": "Loading judgments",
   "slack.judgments.empty": "No judgments to show",
   "slack.judgments.emptyHint":
-    "Turn on quiet listening; judgments appear once messages arrive in channels that listen to all messages.",
+    "Turn on Propose first; judgments appear once messages arrive in channels that listen to every message.",
   "slack.judgments.byChannel": "Judgments by channel",
   "slack.judgments.count": "Judgments",
   "slack.judgments.deferred": "Deferred",
@@ -320,11 +309,6 @@ export const slackEn = {
   "slack.judgments.proposals":
     "Task proposals in the last {days} days: {count}",
   "slack.judgments.proposalResultCount": "{result} {count}",
-  "slack.judgments.shadowSpeak":
-    "Shadow judgments over a day old: would have spoken {count}",
-  "slack.judgments.shadowSpeakCalled": "called in that thread later {count}",
-  "slack.judgments.shadowQuietCalled": "called after staying quiet {count}",
-  "slack.judgments.shadowSpeechHint": "reply threads are undercounted",
   "slack.judgments.recent": "Recent judgments",
   "slack.judgments.when": "Judged",
   "slack.judgments.decision": "Decision",
@@ -336,6 +320,7 @@ export const slackEn = {
   "slack.judgments.answerAll": "All outcomes",
   "slack.judgments.answer": "Outcome",
   "slack.judgments.answerNone": "None",
+  "slack.judgments.answeredWithLater": "Answered with a later message",
   "slack.judgments.answer.replied": "Decided to reply",
   "slack.judgments.answer.no_reply": "Decided not to reply",
   "slack.judgments.answer.no_decision": "Ended with no decision",
@@ -348,16 +333,16 @@ export const slackEn = {
   "slack.judgments.quiet": "Stay quiet",
   "slack.judgments.open": "View in Slack",
   "slack.judgments.openOf": "View the message in {channel} in Slack",
-  "slack.judgments.noRelease":
+  "slack.judgments.noSettings":
     "There are no current settings, so judgments have no agent instructions.",
   "slack.judgments.noSnapshot":
     "The current settings were made before instructions were kept, so judgments use the fixed criteria only. Saving a change to the settings picks up the repository's instructions.",
   "slack.judgments.noRepository":
     "Judgment instructions come from the repository's AGENTS.md. Connect a repository to use them.",
   "slack.judgments.instructions":
-    "M1 instructions: settings {release}, commit {commit}",
+    "M1 instructions: settings {settings}, commit {commit}",
   "slack.judgments.instructionsAbsent":
-    "M1 instructions: settings {release}, commit {commit} has no instruction file, so judgments use the fixed criteria only.",
+    "M1 instructions: settings {settings}, commit {commit} has no instruction file, so judgments use the fixed criteria only.",
   "slack.judgments.instructionsNewer":
     "The repository has newer instructions. Saving a change to the settings picks them up.",
   "slack.judgments.headRefused":
@@ -365,6 +350,7 @@ export const slackEn = {
   "slack.judgments.headApiBase":
     "GitHub did not find the repository, so whether it has newer instructions is unknown. Check this installation's GitHub API address and the GitHub App's access to the repository.",
   "slack.judgments.reason.not_for_agent": "Not for the agent",
+  "slack.judgments.reason.addressed_to_other_agent": "Calls another agent",
   "slack.judgments.reason.human_conversation": "People talking",
   "slack.judgments.reason.already_handled": "Already handled",
   "slack.judgments.reason.out_of_scope": "Out of scope",
@@ -386,6 +372,7 @@ export const slackEn = {
   "slack.homeChannel": "Home channel",
   "slack.homeUnset": "Not selected",
   "slack.channelId": "Channel ID: {id}",
+  "slack.privateChannel": "Private channel {id}",
   "slack.archivedChannel": "#{name} (archived)",
   "slack.channelsLoading": "Loading channels",
   "slack.botId": "Bot ID",
@@ -437,6 +424,8 @@ export const slackEn = {
   "slack.approved": "Channel approved.",
   "slack.inactive": "Inactive",
   "slack.channelMenu": "{channel} menu",
+  "slack.channelSettings": "Channel settings",
+  "slack.channelSettingsOf": "{channel} settings",
   "slack.emergencyStop.action": "Emergency stop",
   "slack.emergencyStop.lift": "Lift the emergency stop",
   "slack.emergencyStop.badge": "Emergency-stopped",
@@ -498,12 +487,13 @@ export const en: Record<MessageKey, string> = {
   ...homeEn,
   ...homeTimelineEn,
   ...inboxEn,
+  ...managingTeamChangeEn,
   ...membersEn,
   ...teamsEn,
   ...agentListEn,
   ...agentNewEn,
   ...agentSettingsEn,
-  ...agentReleasesEn,
+  ...agentSettingsHistoryEn,
   ...agentDockerEn,
   ...agentIsolationEn,
   ...agentPackagesEn,
@@ -537,6 +527,7 @@ export const en: Record<MessageKey, string> = {
   ...sessionTaskEn,
   ...agentEmergencyStopEn,
   ...sessionCleanupsEn,
+  ...hiddenConversationsEn,
   ...runtimePackagesEn,
   ...apiKeysEn,
   ...workspaceEn,

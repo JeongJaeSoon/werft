@@ -61,6 +61,12 @@ function source(answer: (path: string, body: unknown) => Response) {
 }
 
 const live = new AbortController().signal;
+const WAIT = {
+  action: "wait",
+  for: "pr_checks",
+  pull_request_number: 12,
+  note: "say how the checks went",
+} as const;
 const problem = (status: number, code: string, retryable = false) =>
   Response.json(
     {
@@ -119,10 +125,13 @@ describe("HttpConversationTurnSource", () => {
         takes: [
           "reads_first",
           "repository_read_tools",
+          "wait_tools",
           "channel_read_tools",
           "instructions_notice",
           "instructions_bytes",
+          "hide_ask",
           "beats_at_once",
+          "telemetry",
         ],
       },
     });
@@ -258,6 +267,24 @@ describe("HttpConversationTurnSource", () => {
     ).toEqual({ outcome: "refused", reason: "private_repository" });
   });
 
+  test("a wait tool call names the turn, its lease and its arguments, and its answer is read as the control host gave it", async () => {
+    const answered = { outcome: "refused", reason: "dm_not_supported" };
+    const { calls, source: s } = source(() => Response.json(answered));
+    expect<unknown>(await s.waitTool(turn, WAIT, live)).toEqual(answered);
+    expect(calls).toEqual([
+      {
+        url: "http://api:3000/internal/conversation-runtime/wait-tool",
+        authorization: expect.stringMatching(/^Bearer /),
+        body: {
+          runtime_id: runtimeId,
+          turn_id: turn.turn_id,
+          lease_id: turn.lease_id,
+          args: WAIT,
+        },
+      },
+    ]);
+  });
+
   test("a beat names the runtime and each lease alone and returns the turns lost; any refusal is thrown, never read as lost", async () => {
     const other = conversationRuntimeTurnSchema.parse({
       ...turn,
@@ -360,7 +387,7 @@ describe("what the runtime asks the control host again", () => {
     ).toBe(true);
   });
 
-  test("a report, a read tool and a decision tool read an answer by the same table", async () => {
+  test("a report and every tool's call read an answer by the same table", async () => {
     const failed = { outcome: "failed", reason: "engine_failed" } as const;
     const calls = {
       report: (s: ReturnType<typeof source>["source"]) =>
@@ -369,6 +396,8 @@ describe("what the runtime asks the control host again", () => {
         s.readTool(turn, { tool: "read_turns" }, live),
       decisionTool: (s: ReturnType<typeof source>["source"]) =>
         s.decisionTool(turn, { tool: "no_reply", reason: "not for me" }, live),
+      waitTool: (s: ReturnType<typeof source>["source"]) =>
+        s.waitTool(turn, WAIT, live),
     };
     for (const [name, call] of Object.entries(calls)) {
       for (const [status, again] of [

@@ -16,13 +16,17 @@ import {
   type ConversationTurnDecision,
   type ConversationTurnLimit,
   type ConversationTurnResult,
+  FOLLOW_UP_WAKING,
 } from "@werft-ai/contracts";
+import { CONVERSATION_WAIT_TOOL } from "@werft-ai/contracts/conversation-waits";
 import type {
   AgentInputAttachment,
   RuntimeModule,
   RuntimeProcessObserver,
 } from "@werft-ai/runtime-core";
 import { MemoryFolder, memoryFolderPath } from "../memory-folder.ts";
+import type { ConversationTelemetry } from "../telemetry/conversation-turn.ts";
+import { NO_TURN_SPANS, type TurnSpans } from "../telemetry/turn-spans.ts";
 import {
   type ConversationTools,
   REPOSITORY_READ_INSTRUCTIONS,
@@ -77,6 +81,10 @@ export function turnChannelReadTools(
   return CHANNEL_READ_TOOL_VALUES.filter((tool) => named.has(tool));
 }
 
+/** Whether a turn's engine is given the tool to wait with. */
+const turnWaits = (turn: ConversationRuntimeTurn) =>
+  turn.wait_tools?.includes(CONVERSATION_WAIT_TOOL) === true;
+
 /** The tools a turn's engine is started with. */
 export function turnTools(turn: ConversationRuntimeTurn): string[] {
   return [
@@ -85,6 +93,7 @@ export function turnTools(turn: ConversationRuntimeTurn): string[] {
     ...[
       ...turnRepositoryReadTools(turn),
       ...turnChannelReadTools(turn),
+      ...(turnWaits(turn) ? [CONVERSATION_WAIT_TOOL] : []),
       ...turnDecisionTools(turn),
     ].map((tool) => `mcp__${CONVERSATION_TOOL_SERVER}__${tool}`),
   ];
@@ -96,7 +105,11 @@ export function turnTools(turn: ConversationRuntimeTurn): string[] {
  * win where the two differ.
  */
 export const CONVERSATION_TURN_INSTRUCTIONS =
-  "Each turn ends with one call to a decision tool, also after reading with the read tools. Text written outside a decision tool reaches nobody: an answer goes in reply's body.";
+  "Each turn ends with one call to a decision tool, also after reading with the read tools. Text written outside a decision tool reaches nobody: an answer goes in reply's body. A line that starts with \u{1F4CE} names the files attached to a message. They cannot be opened: when the request needs what is in them, say so and ask for it in words.";
+
+/** Added for a turn that proposes tasks and drafts no routine: one nobody called. */
+export const UNCALLED_TURN_INSTRUCTIONS =
+  "Nobody called you in this turn, so it cannot set up anything that runs at a set time or again and again, and neither can a task you propose. When that is what someone here wants of you, propose no task for it and do not say you will do it or that you cannot: reply in one or two sentences, asking them to mention you and say it again, since you can draft the routine once they do. Promise nothing else that this turn's tools cannot do. Write what you post in the language of the message you answer.";
 
 /** Sent once, in the same turn, when the engine ended it with no decision. */
 export const DECISION_ASKED_AGAIN =
@@ -113,8 +126,8 @@ const bytesOf = (text: string) => utf8.encode(JSON.stringify(text)).length;
 const TURN_OVERHEAD_BYTES = 1_024;
 
 // The engine was started on one model, provider, output cap and set of
-// decision, repository and channel read tools: a turn on others starts its
-// own, so no turn is given a tool its requester is not.
+// decision, wait, repository and channel read tools: a turn on others starts
+// its own, so no turn is given a tool its requester is not.
 const startedFor = (turn: ConversationRuntimeTurn) =>
   JSON.stringify([
     turn.model,
@@ -124,12 +137,53 @@ const startedFor = (turn: ConversationRuntimeTurn) =>
     turnDecisionTools(turn),
     turnRepositoryReadTools(turn),
     turnChannelReadTools(turn),
+    turnWaits(turn),
   ]);
 
-/** The platform's word to a turn's engine: with repository reads, how to read. */
+/**
+ * What a turn that can answer is told of a later time while nothing wakes it
+ * at one: to promise no such thing, and what to do instead, naming only the
+ * tools in `tools`. Null once follow-ups are woken, for a turn that only
+ * works or stays quiet, and for one nobody called, which is told its own
+ * (`UNCALLED_TURN_INSTRUCTIONS`).
+ */
+export function laterInstructions(
+  tools: readonly string[],
+  waking: typeof FOLLOW_UP_WAKING = FOLLOW_UP_WAKING,
+): string | null {
+  const has = (tool: string) =>
+    tools.includes(`mcp__${CONVERSATION_TOOL_SERVER}__${tool}`);
+  const drafts = has("propose_routine");
+  if (waking === "on" || !has("reply") || (has("propose_task") && !drafts)) {
+    return null;
+  }
+  return [
+    "You cannot come back here by yourself at a set time, so never promise to: do not say that you will look again tomorrow, or remind someone then.",
+    drafts
+      ? 'When someone asks for something at a set time, even once ("tell me again tomorrow"), draft it with propose_routine.'
+      : 'When someone asks for something at a set time, even once ("tell me again tomorrow"), say in your reply that you cannot do that here.',
+    ...(has(CONVERSATION_WAIT_TOOL)
+      ? [
+          `${CONVERSATION_WAIT_TOOL} is not for a set time and stays open to you: with it you wait for a pull request's checks, review or merge, or for a reply in this thread, and once it waits you may say that you will go on here when that happens.`,
+        ]
+      : []),
+  ].join(" ");
+}
+
+/**
+ * The platform's word to a turn's engine: how it ends, what it may promise,
+ * and with repository reads, how to read.
+ */
 export function turnInstructions(turn: ConversationRuntimeTurn) {
+  const decisions = turnDecisionTools(turn);
+  const later = laterInstructions(turnTools(turn));
   return [
     { text: CONVERSATION_TURN_INSTRUCTIONS },
+    ...(later === null ? [] : [{ text: later }]),
+    ...(decisions.includes("propose_task") &&
+    !decisions.includes("propose_routine")
+      ? [{ text: UNCALLED_TURN_INSTRUCTIONS }]
+      : []),
     ...(turnRepositoryReadTools(turn).length === 0
       ? []
       : [{ text: REPOSITORY_READ_INSTRUCTIONS }]),
@@ -249,6 +303,8 @@ export function createConversationTurnRunner(deps: {
     ConversationTools,
     "hold" | "release" | "server" | "decision" | "readNow" | "askedOfChannel"
   >;
+  /** Left out, no turn has spans. */
+  telemetry?: Pick<ConversationTelemetry, "beginTurn">;
   limitMs?: number;
   maxBytes?: number;
   modelCallLimit?: number;
@@ -269,8 +325,12 @@ export function createConversationTurnRunner(deps: {
   // The sessions, by key, whose turn was asked again for its decision alone.
   const decisionOnly = new Set<string>();
 
-  const held: ConversationTurnRunner = {
-    async run(turn, stop) {
+  const held = {
+    async run(
+      turn: ConversationRuntimeTurn,
+      stop: AbortSignal,
+      spans: TurnSpans,
+    ): Promise<ConversationTurnResult> {
       const topicId = turn.scope.topic_id;
       const live = await sessions.get(topicId);
       const maxBytes = baseBytes + (turn.instructions_bytes ?? 0);
@@ -296,6 +356,9 @@ export function createConversationTurnRunner(deps: {
               decisionOnly.has(permitKey) && !decides.has(tool)
                 ? DECISION_TOOLS_ONLY
                 : null,
+            // Accepted by the control host: nothing is left for the model to
+            // say. One it refused leaves none here, and the model decides again.
+            endsTurn: () => deps.tools.decision(permitKey) !== undefined,
           })
           .start({
             config: {
@@ -306,6 +369,9 @@ export function createConversationTurnRunner(deps: {
               tmpDir: directory.tmp,
               model: turn.model,
               ...memoryOf(directory, turn),
+              ...(turn.hide_ask === undefined
+                ? {}
+                : { hideAsk: turn.hide_ask }),
               // Nobody answers a permission request here: what is not allowed is refused.
               permissionMode: "dontAsk",
               tools: turnTools(turn),
@@ -339,6 +405,7 @@ export function createConversationTurnRunner(deps: {
                   turnDecisionTools(turn),
                   turnRepositoryReadTools(turn),
                   turnChannelReadTools(turn),
+                  turnWaits(turn),
                 ),
               ],
             },
@@ -429,6 +496,7 @@ export function createConversationTurnRunner(deps: {
           const next = await session.events.next();
           if (next.done === true) break;
           const event = next.value;
+          spans.onEvent(event);
           if (event.type === "tool.called") {
             toolCalls.add(event.toolCallId);
             if (toolCalls.size > toolCallLimit) cutAt("tool_call_limit");
@@ -543,10 +611,18 @@ export function createConversationTurnRunner(deps: {
     // turns of other topics run beside it, and none of them drops it.
     async run(turn, stop) {
       sessions.hold(turn.scope.topic_id);
+      const spans = deps.telemetry?.beginTurn(turn) ?? NO_TURN_SPANS;
+      let result: ConversationTurnResult | undefined;
       try {
-        return await held.run(turn, stop);
+        result = await held.run(turn, stop, spans);
+        return result;
       } finally {
         sessions.release(turn.scope.topic_id);
+        spans.end({
+          status: result?.outcome ?? "failed",
+          reason: result?.outcome === "failed" ? result.reason : null,
+          usage: null,
+        });
       }
     },
   };

@@ -30,6 +30,7 @@ import type { RecoveryDecisionResult } from "./ports/session-control.ts";
 import type {
   AppendMessageResult,
   SessionInputOrigin,
+  WokenBy,
 } from "./ports/session-unit-of-work.ts";
 import { sessionDetails, sessionReads } from "./session-reads.ts";
 import {
@@ -58,13 +59,12 @@ export function createSessionService(deps: SessionServiceDeps) {
   const details = sessionDetails(deps);
   const { detailOf } = details;
 
-  // What an input's write came to, as the service answers it; null for a
-  // push follow-up the session already has.
+  // What an input's write came to, as the service answers it.
   function appended(
     result: AppendMessageResult,
     agentPrivate: SessionServiceError | null,
-  ): PostSessionMessageResponse | null {
-    const answer = accepted(result, {
+  ): PostSessionMessageResponse {
+    return accepted(result, {
       agent_private: () => agentPrivate ?? agentPrivateError(),
       source_deleted: (refused) =>
         refused.sessionStopped ? sessionSourceDeleted() : sourceDeleted(),
@@ -73,8 +73,7 @@ export function createSessionService(deps: SessionServiceDeps) {
           "UNSUPPORTED_CAPABILITY",
           "This session has no runtime spec pinned on its own model, so it takes no more input; create a new session",
         ),
-    });
-    return answer.outcome === "already_queued" ? null : answer.response;
+    }).response;
   }
 
   function recoveryDecided(
@@ -108,6 +107,7 @@ export function createSessionService(deps: SessionServiceDeps) {
         traceContext?: string;
         /** As `AppendMessageInput.conversationTurnId`. */
         conversationTurnId?: ConversationTurnId;
+        wokenBy?: WokenBy;
         /** Channels the input's own surface asked Slack about as it came. */
         placeObserved?: readonly string[];
       },
@@ -145,12 +145,10 @@ export function createSessionService(deps: SessionServiceDeps) {
         ...(input.conversationTurnId === undefined
           ? {}
           : { conversationTurnId: input.conversationTurnId }),
+        ...(input.wokenBy && { wokenBy: input.wokenBy }),
         ...(agentPrivate ? { agentPrivate: true as const } : {}),
       });
-      const response = appended(result, agentPrivate);
-      if (response === null)
-        throw new Error("Only a push follow-up is queued once");
-      return response;
+      return appended(result, agentPrivate);
     },
 
     /**
@@ -191,49 +189,7 @@ export function createSessionService(deps: SessionServiceDeps) {
         channel: actor.subject.surface.kind,
         ...(agentPrivate ? { agentPrivate: true as const } : {}),
       });
-      const response = appended(result, agentPrivate);
-      if (response === null)
-        throw new Error("Only a push follow-up is queued once");
-      return response;
-    },
-
-    /**
-     * The turn that follows a push decision, queued as the agent's own work:
-     * nothing about a person is judged or recorded, and the session's own
-     * checks and limits hold as for any input. Not an API route. Null when
-     * the session already has this push request's follow-up.
-     */
-    async queuePushFollowUp(
-      ownerId: string,
-      sessionId: string,
-      input: {
-        idempotencyKey: string;
-        message: string;
-        pushRequestId: string;
-        decision: "approve" | "reject";
-        requestId?: string;
-      },
-    ): Promise<PostSessionMessageResponse | null> {
-      const body = { message: input.message, mode: "enqueue" as const };
-      await observePlace({ sessionId });
-      const result = await inputs.appendInputAtomic({
-        principal: {
-          ownerId,
-          ...(input.requestId === undefined
-            ? {}
-            : { requestId: input.requestId }),
-        },
-        sessionId,
-        idempotencyKey: input.idempotencyKey,
-        payloadHash: payloadHash(body),
-        message: input.message,
-        limits: await inputLimits(),
-        platform: {
-          pushRequestId: input.pushRequestId,
-          decision: input.decision,
-        },
-      });
-      return appended(result, null);
+      return appended(result, agentPrivate);
     },
 
     async terminateSession(

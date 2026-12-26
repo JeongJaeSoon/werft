@@ -123,12 +123,14 @@ integration("channel summary folds", () => {
       [agentId, workspaceId, teamId, `folder-${agentId.slice(0, 8)}`],
     );
     // Over the budget the test database gives every new agent.
-    await saveBudgetLimit(
-      db,
-      workspaceId,
-      { kind: "agent", agentId },
-      limited ? { costUsd: 1_000 } : null,
-    );
+    if (limited) {
+      const agent = { kind: "agent", agentId } as const;
+      await saveBudgetLimit(db, workspaceId, agent, { costUsd: 1_000 });
+    } else {
+      await pool.query("DELETE FROM budget_limits WHERE subject_id = $1", [
+        agentId,
+      ]);
+    }
     const versionId = randomUUID();
     await pool.query(
       `INSERT INTO agent_versions (id, agent_id, version_no, card, content_sha256)

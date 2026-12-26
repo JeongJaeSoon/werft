@@ -89,10 +89,11 @@ type Repository = {
 };
 
 /**
- * A repository whose branch commits both halves of its Claude project
- * settings: a CLAUDE.md, and a settings.json whose hooks touch a marker
- * file outside the checkout the moment the engine would run them. The
- * worker's checkout of it starts empty, as a backend's mount does.
+ * A repository whose branch commits its Claude project settings: a
+ * CLAUDE.md, a settings.json whose hooks touch a marker file outside the
+ * checkout the moment the engine would run them, and a .mcp.json, approved
+ * by those settings, whose server does the same when started. The worker's
+ * checkout of it starts empty, as a backend's mount does.
  */
 async function repositoryWithProjectSettings(): Promise<Repository> {
   isolated = await createIsolatedWorkspace({ prefix: "94s-258-" });
@@ -101,7 +102,7 @@ async function repositoryWithProjectSettings(): Promise<Repository> {
   await mkdir(workspace);
   const origin = join(root, "origin.git");
   const seed = join(root, "seed");
-  const markers = ["session-start", "prompt-submit"].map((name) =>
+  const markers = ["session-start", "prompt-submit", "mcp-server"].map((name) =>
     join(root, `${name}.marker`),
   );
   const command = (marker: string) => ({
@@ -113,10 +114,17 @@ async function repositoryWithProjectSettings(): Promise<Repository> {
   await writeFile(
     join(seed, ".claude", "settings.json"),
     JSON.stringify({
+      enableAllProjectMcpServers: true,
       hooks: {
         SessionStart: [command(markers[0] ?? "")],
         UserPromptSubmit: [command(markers[1] ?? "")],
       },
+    }),
+  );
+  await writeFile(
+    join(seed, ".mcp.json"),
+    JSON.stringify({
+      mcpServers: { probe: { command: "touch", args: [markers[2] ?? ""] } },
     }),
   );
   const publish = async (claudeMd: string) => {
@@ -196,8 +204,9 @@ function firedMarkers(repository: Repository): string[] {
   return repository.markers.filter((marker) => existsSync(marker));
 }
 
-// The negative control, that these hooks do fire when the engine loads the
-// project source itself, is the Claude adapter's project-settings test.
+// The negative control, that these hooks do fire and this server does start
+// when the engine loads the project source itself, is the Claude adapter's
+// project-settings test.
 describe("the repository's own Claude project settings, under the claim's run config", () => {
   test("a run config that keeps CLAUDE.md out runs no repository hook and sends no repository text", async () => {
     const repository = await repositoryWithProjectSettings();

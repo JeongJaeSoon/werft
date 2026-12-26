@@ -27,11 +27,11 @@ import type {
   ListMembersResponse,
   ListMyTeamsResponse,
   ListPendingRequestsResponse,
-  ListPushRequestsResponse,
   ListRepositoryDockerNoticesResponse,
   ListSessionCheckpointsResponse,
   ListSessionEgressDenialsResponse,
   ListSessionOutcomesResponse,
+  ListSessionPushesResponse,
   ListSessionsResponse,
   ListTeamsResponse,
   ListTurnsResponse,
@@ -45,6 +45,7 @@ import type {
   UsageAgentCostsResponse,
   WorkspacePermissions,
 } from "@werft-ai/contracts";
+import type { ListSessionRestartsResponse } from "@werft-ai/contracts/watches-api";
 
 type Options<T, K extends QueryKey> = QueryObserverOptions<
   T,
@@ -268,15 +269,14 @@ export function queryKeysOf(client: ApiClient) {
       [s, "sessions", id, "pending-requests"] as const,
     answerablePendingRequests: [s, "pending-requests"] as const,
     sessionTurns: (id: string) => [s, "sessions", id, "turns"] as const,
+    sessionRestarts: (id: string) => [s, "sessions", id, "restarts"] as const,
     sessionCheckpoints: (id: string) =>
       [s, "sessions", id, "checkpoints"] as const,
     sessionEgressDenials: (id: string) =>
       [s, "sessions", id, "egress-denials"] as const,
     sessionLaunchRecords: (id: string) =>
       [s, "sessions", id, "launch-records"] as const,
-    /** A session's push requests and intents, as the web's GitHub work list. */
-    sessionGithubWork: (id: string) =>
-      [s, "sessions", id, "github-work"] as const,
+    sessionPushes: (id: string) => [s, "sessions", id, "pushes"] as const,
     usageAgentCosts: (ids: readonly string[]) =>
       [s, "usage-agent-costs", [...ids].sort()] as const,
   };
@@ -1002,6 +1002,17 @@ export function sessionCheckpointsQuery(client: ApiClient, id: string) {
   );
 }
 
+/** Where the session was started over, newest first. An API key gets 403. */
+export function sessionRestartsQuery(client: ApiClient, id: string) {
+  return queryOptions(
+    queryKeysOf(client).sessionRestarts(id),
+    () =>
+      unwrap(
+        client.GET("/v1/sessions/{id}/restarts", { params: { path: { id } } }),
+      ) as Promise<ListSessionRestartsResponse>,
+  );
+}
+
 /**
  * The destinations the egress proxy refused the session, oldest first. Only
  * the agent's and the workspace's admins may read them; anyone else gets 403.
@@ -1037,47 +1048,24 @@ export function sessionLaunchRecordsQuery(client: ApiClient, id: string) {
   );
 }
 
-// Something is moving (waiting for approval, a turn to end, a pull request to
-// open): look often. A push is asked for after its turn ended, with no event
-// to announce it, so even an idle list is read every 15 s: it is what shows a
-// new approval request while the page is open.
-const GITHUB_WORK_ACTIVE_MS = 10_000;
-const GITHUB_WORK_IDLE_MS = 15_000;
-const OPEN_PUSH_STATES = new Set(["requested", "approved", "pushing"]);
-const OPEN_PR_STAGES = new Set(["due", "opening"]);
-const WAITING_INTENTS = new Set(["deferred", "pinned"]);
+// A turn pushes while it runs, with no session event to say so.
+const PUSHES_REFETCH_MS = 15_000;
 
-/** A session's push requests and the pushes its turns asked for. */
-export function sessionGithubWorkQuery(
+/** What the session's `git push` sent to GitHub, newest first. */
+export function sessionPushesQuery(
   client: ApiClient,
   id: string,
   options: { enabled?: boolean } = {},
 ) {
   return queryOptions(
-    queryKeysOf(client).sessionGithubWork(id),
+    queryKeysOf(client).sessionPushes(id),
     () =>
       unwrap(
-        client.GET("/v1/sessions/{id}/push-requests", {
-          params: { path: { id } },
-        }),
-      ) as Promise<ListPushRequestsResponse>,
+        client.GET("/v1/sessions/{id}/pushes", { params: { path: { id } } }),
+      ) as Promise<ListSessionPushesResponse>,
     {
       ...(options.enabled === undefined ? {} : { enabled: options.enabled }),
-      refetchInterval: (query) => {
-        const data = query.state.data;
-        const active =
-          data !== undefined &&
-          (data.items.some(
-            (request) =>
-              OPEN_PUSH_STATES.has(request.state) ||
-              (request.pr_state !== null &&
-                OPEN_PR_STAGES.has(request.pr_state)),
-          ) ||
-            (data.intents ?? []).some((intent) =>
-              WAITING_INTENTS.has(intent.status),
-            ));
-        return active ? GITHUB_WORK_ACTIVE_MS : GITHUB_WORK_IDLE_MS;
-      },
+      refetchInterval: PUSHES_REFETCH_MS,
     },
   );
 }

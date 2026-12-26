@@ -33,7 +33,7 @@ curl -sS -X POST "$API/v1/sessions/$SESSION/terminate" \
   -d "$(jq -nc --argjson r "$REV" '{expected_revision: $r, reason: "suspected compromise"}')"
 ```
 
-For an open session in the console's session list, press **Admin stop** at the end of its row and enter a reason. For a session outside the share scope, which the list does not show, an admin stops it through `POST /v1/admin/sessions/{id}/terminate` (`{"expected_revision": …, "justification": "…"}`), a path for the admin's console sign-in only. API keys and scripts are refused. Either way, the requester cannot resume that session. If several sessions of one agent look suspicious, [emergency-stop the agent](/agents/create#emergency-stop) to stop all of its sessions at once and refuse new ones. Push requests are also refused with `409` while the stop holds. Read the revision from the session detail that `POST /v1/sessions/{id}/audit-read` returns. The Audit view screen in the console does not show the revision, so call the API from the primary owner's sign-in session ([Sessions outside the share scope](/run-server/self-hosting/users-and-keys#7-공유-범위-밖의-세션)).
+For an open session in the console's session list, press **Admin stop** at the end of its row and enter a reason. For a session outside the share scope, which the list does not show, an admin stops it through `POST /v1/admin/sessions/{id}/terminate` (`{"expected_revision": …, "justification": "…"}`), a path for the admin's console sign-in only. API keys and scripts are refused. Either way, the requester cannot resume that session. If several sessions of one agent look suspicious, [emergency-stop the agent](/agents/create#emergency-stop) to stop all of its sessions at once and refuse new ones. A `git push` is also refused while the stop holds. Read the revision from the session detail that `POST /v1/sessions/{id}/audit-read` returns. The Audit view screen in the console does not show the revision, so call the API from the primary owner's sign-in session ([Sessions outside the share scope](/run-server/self-hosting/users-and-keys#7-공유-범위-밖의-세션)).
 
 ### 2. Revoke the execution rights [#2-실행-권한-회수]
 
@@ -87,13 +87,13 @@ curl -sS "$API/v1/sessions/$SESSION/turns" -H "Authorization: Bearer $KEY" > tur
 curl -sS "$API/v1/sessions/$SESSION/turns/<turn_id>/tool-calls" -H "Cookie: $WERFT_COOKIE" > tool-calls-<turn_id>.json
 ```
 
-The egress proxy log exists only on the process's stdout. Save it to a file before it rotates away. Only the `Egress allowed` line carries a session id, so make two files: one filtered by session id, and one collecting the lines that have none.
+The egress proxy log exists only on the process's stdout. Save it to a file before it rotates away. Allowed connections (`Egress allowed`) and calls to models, repositories, and MCP servers (`Credential route` and similar lines) carry a session id; refused or cut connections do not. Make two files: one filtered by session id, and one collecting the lines that have none. A model call's lines also carry its call ID in `fields.exchange_id`.
 
 ```bash
 SESSION='<suspect-session-id>'
 PROXY_CONTAINER='<egress-proxy-container-id-from-this-installation>'
 docker logs --since 24h "$PROXY_CONTAINER" > egress-proxy.log 2>&1
-grep "\"session_id\":\"$SESSION\"" egress-proxy.log > egress-allowed-session.log
+grep "\"session_id\":\"$SESSION\"" egress-proxy.log > egress-session.log
 grep -E '"Egress (denied|lookup failed|lookup timed out|allowed by the workspace|cut: the workspace no longer allows it|access counts dropped|access counts not taken; sent again|access counts not sent at stop)"' egress-proxy.log > egress-no-session.log
 ```
 

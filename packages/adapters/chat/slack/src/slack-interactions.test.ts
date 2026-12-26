@@ -8,6 +8,7 @@ import {
   type RoutineLocalTime,
   type RoutinePauseResult,
   type RoutineResumeResult,
+  SLACK_ASK_MENU_CALLBACKS,
   SLACK_INTERACTION_ACTIONS,
   SLACK_NOTE_VIEW_CALLBACK,
   SLACK_NOTICE_MESSAGES,
@@ -218,8 +219,8 @@ function displayFor(requestId: string): SurfacePromptCard["display"] {
       targetBranch: "agent/x",
       gitCommit: "a".repeat(40),
       state: "rejected",
+      endedUnsent: true,
       decidedByUserId: null,
-      createdAt: NOW.toISOString(),
     };
   }
   if (requestId.startsWith("q")) {
@@ -277,6 +278,7 @@ function deps(): SlackInteractionDeps {
       visibleTo: async () => true,
       originOf: async () => ({ creatorUserId: USER, creatorApiKeyId: null }),
       cleanedUp: async () => null,
+      hiddenByAdmin: async () => false,
       // Every request was asked by the person pressing, in a public channel.
       requestPlace: async () => ({
         workspaceId: WORKSPACE,
@@ -1237,9 +1239,9 @@ describe("Slack interactions", () => {
     });
     // The typed answer was the presser's to see; the thread sees that one was given.
     expect(JSON.stringify(update)).not.toContain("MySQL");
-    // The question stays whole, the typed answer only as "直接入力".
+    // The question stays whole, and says that it was answered in words.
     expect(JSON.stringify(update.blocks)).toContain('"text":"Which database?"');
-    expect(JSON.stringify(update.blocks)).toContain('"text":"直接入力を選択"');
+    expect(JSON.stringify(update.blocks)).toContain("文章で回答");
   });
 
   describe("a question pressed in a DM, of a session others see", () => {
@@ -1458,12 +1460,12 @@ describe("Slack interactions", () => {
     ]) {
       calls = [];
       expect(await send(press(action, { s: SESSION, r: PUSH }))).toMatchObject({
-        result: "push_approval_removed",
+        result: "push_not_sent",
       });
       expect(called("update")).toHaveLength(1);
       const [told] = called("ephemeral");
       expect((told?.args[1] as { text: string }).text).toBe(
-        SLACK_PROMPT_MESSAGES.en.pushApprovalRemoved,
+        SLACK_PROMPT_MESSAGES.en.settled.notPushed,
       );
     }
   });
@@ -1506,6 +1508,17 @@ describe("Slack interactions", () => {
       actions: [{ action_id: "permission.allow", value: "{}" }],
     });
     expect(await send(other)).toMatchObject({ result: "app_mismatch" });
+    const chosen = form({
+      type: "message_action",
+      api_app_id: "A0OTHER",
+      callback_id: SLACK_ASK_MENU_CALLBACKS.take,
+      trigger_id: "t",
+      team: { id: TEAM },
+      user: { id: LINKED },
+      channel: { id: CHANNEL },
+      message: { ts: CARD_TS },
+    });
+    expect(await send(chosen)).toMatchObject({ result: "app_mismatch" });
     expect(
       await send(press("something.else", { s: SESSION, r: "toolu_1" })),
     ).toMatchObject({ result: "ignored" });
@@ -1911,6 +1924,11 @@ describe("the [Turn off] button on a wait's line", () => {
 
   test.each([
     ["turned_off", "Turned off. The agent no longer waits for this", null],
+    [
+      "turned_off_at_work",
+      "The agent no longer waits for this, but finishes the work it is on",
+      null,
+    ],
     ["already_ended", "This wait has already ended", null],
     [
       "unlinked",
@@ -2620,14 +2638,14 @@ describe("a card's value against the message pressed", () => {
       SLACK_INTERACTION_ACTIONS.pushApprove,
       PUSH,
       "session.approve",
-      "push_approval_removed",
+      "push_not_sent",
     ],
     [
       "push.reject",
       SLACK_INTERACTION_ACTIONS.pushReject,
       PUSH,
       "session.approve",
-      "push_approval_removed",
+      "push_not_sent",
     ],
     [
       "turn.continue",

@@ -17,6 +17,7 @@ import {
 } from "@werft-ai/ui";
 import { Plus } from "lucide-react";
 import { useRef, useState } from "react";
+import { queryKeysOf } from "../api/queries.ts";
 import { refusalText, useHasPermission } from "../auth/guard.tsx";
 import type { Outcome } from "../components/outcome.tsx";
 import { reasonCode } from "../components/refusal.ts";
@@ -85,7 +86,11 @@ function useSecretWrite<V>(
     write,
     {
       refusal: (t, refused, role) => refusalOf(t, refused, owner, role),
-      reread: secretKeys,
+      // One made again is no longer among what a change of team cut.
+      reread: (client) => [
+        ...secretKeys(client),
+        ...(owner === null ? [] : [queryKeysOf(client).agent(owner.id)]),
+      ],
       after: "settled",
       gcTime: 0,
     },

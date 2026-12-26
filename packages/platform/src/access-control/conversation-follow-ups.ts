@@ -80,7 +80,8 @@ function itemOf(row: FollowUpListed): FollowUpItem {
       thread_ts: row.thread.ts,
       url: slackMessageUrl(row.thread.channelId, row.thread.ts),
     },
-    note: row.note,
+    // One a restart ended has its note yet, for whoever sets it again.
+    note: row.endedAt === null ? row.note : null,
     // Stays for a console older than this server.
     withheld: false,
   };

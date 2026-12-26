@@ -14,7 +14,9 @@ import {
   type ConversationRuntimeTurn,
   conversationRuntimeTurnSchema,
   conversationTurnIdSchema,
+  FOLLOW_UP_WAKING,
 } from "@werft-ai/contracts";
+import { CONVERSATION_WAIT_TOOL } from "@werft-ai/contracts/conversation-waits";
 import type {
   AgentRun,
   RuntimeEvent,
@@ -38,7 +40,10 @@ import {
   CONVERSATION_TURN_INSTRUCTIONS,
   createConversationTurnRunner,
   DECISION_ASKED_AGAIN,
+  laterInstructions,
+  turnInstructions,
   turnTools,
+  UNCALLED_TURN_INSTRUCTIONS,
 } from "./turn-runner.ts";
 
 const TOKEN = ["wec", "one-call-token"].join("_");
@@ -71,6 +76,65 @@ const turn: ConversationRuntimeTurn = conversationRuntimeTurnSchema.parse({
   call: { max_tokens: 2_048 },
   input: { id: crypto.randomUUID(), text: "hello" },
   fresh_input: { id: crypto.randomUUID(), text: "assembled: hello" },
+});
+
+describe("what a turn is told of a later time", () => {
+  const CALLED = ["reply", "route_to_task", "spawn_task", "no_reply"];
+  const names = (tools: readonly string[]) =>
+    tools.map((tool) => `mcp__conversation__${tool}`);
+  const told = (...tools: string[]) =>
+    laterInstructions(names(tools), "record") ?? "";
+
+  test("it is never to promise a look at a set time, and names a tool only when the turn has it", () => {
+    for (const [routine, wait] of [
+      [true, true],
+      [true, false],
+      [false, true],
+      [false, false],
+    ] as const) {
+      const text = told(
+        ...CALLED,
+        ...(routine ? ["propose_routine"] : []),
+        ...(wait ? ["wait_for"] : []),
+      );
+      expect(text).toStartWith("You cannot come back here by yourself");
+      expect(text.includes("draft it with propose_routine")).toBe(routine);
+      expect(text.includes("propose_routine")).toBe(routine);
+      expect(text.includes("say in your reply that you cannot")).toBe(!routine);
+      expect(text.includes("wait_for is not for a set time")).toBe(wait);
+      expect(text.includes("wait_for")).toBe(wait);
+    }
+  });
+
+  test("a turn that cannot answer, or that nobody asked and only proposes tasks, is told nothing of it", () => {
+    expect(told("introduce", "no_reply")).toBe("");
+    expect(told("report_channel", "no_reply")).toBe("");
+    expect(told("reply", "no_reply", "propose_task")).toBe("");
+  });
+
+  test("nothing is said of it once follow-ups are woken; a turn's own words go by the constant and its tools", () => {
+    const tools = [...CALLED, "propose_routine"];
+    expect(laterInstructions(names([...tools, "wait_for"]), "on")).toBeNull();
+    // As a mention's turn comes: in a channel with the routine draft, in a DM
+    // without it, and with the wait tool or, from an older host, without.
+    for (const decisions of [tools, CALLED]) {
+      for (const wait_tools of [[CONVERSATION_WAIT_TOOL], undefined]) {
+        const words = turnInstructions(
+          conversationRuntimeTurnSchema.parse({
+            ...turn,
+            decision_tools: decisions,
+            wait_tools,
+          }),
+        ).map(({ text }) => text);
+        expect(words).toEqual([
+          CONVERSATION_TURN_INSTRUCTIONS,
+          ...(FOLLOW_UP_WAKING === "on"
+            ? []
+            : [told(...decisions, ...(wait_tools ?? []))]),
+        ]);
+      }
+    }
+  });
 });
 
 const ended = (
@@ -230,6 +294,19 @@ const runnerOf = (module: RuntimeModule, limitMs?: number) => {
   });
 };
 const live = () => new AbortController().signal;
+
+test("a new session's engine is told how the turn's person asks for a hide", async () => {
+  const hide_ask = { locale: "ja", page: false, mention: true } as const;
+  const carried = scripted([said("ok"), ended(), ended()]);
+  await runnerOf(carried.module).run(
+    conversationRuntimeTurnSchema.parse({ ...turn, hide_ask }),
+    live(),
+  );
+  expect(carried.seen.start?.config.hideAsk).toEqual(hide_ask);
+  const without = scripted([said("ok"), ended(), ended()]);
+  await runnerOf(without.module).run(turn, live());
+  expect(without.seen.start?.config).not.toHaveProperty("hideAsk");
+});
 
 describe("a conversation turn that carries the agent's memory folder", () => {
   test("its new session starts with the folder laid out under the topic's home, closed to writes; a turn that carries none names none", async () => {
@@ -613,6 +690,7 @@ describe("a conversation turn of an input tried before", () => {
             });
           }),
         decisionTool: async () => ({ outcome: "accepted" }),
+        waitTool: async () => ({ outcome: "none_set" }),
       }),
     });
 
@@ -645,6 +723,7 @@ describe("createConversationTurnRunner", () => {
       // Where its session sees the engine exit, before the directory goes.
       processObserver: expect.any(EngineProcesses),
       precheckTool: expect.any(Function),
+      endsTurn: expect.any(Function),
     });
     expect(seen.start?.config).toEqual({
       mode: "new",
@@ -685,7 +764,7 @@ describe("createConversationTurnRunner", () => {
     // or transcript mirror. The platform's own word to a conversation turn does.
     const { localToolServers, ...bundle } = seen.start?.bundle ?? {};
     expect(bundle).toEqual({
-      instructions: [{ text: CONVERSATION_TURN_INSTRUCTIONS }],
+      instructions: turnInstructions(turn),
       repoInstructions: null,
       mcpServers: [],
     });
@@ -1075,7 +1154,32 @@ describe("a conversation turn's repository read tools", () => {
     expect(toolsOf(seen)).toEqual([...READS, ...OWN]);
     expect(seen.start?.bundle.instructions).toEqual([
       { text: CONVERSATION_TURN_INSTRUCTIONS },
+      { text: UNCALLED_TURN_INSTRUCTIONS },
     ]);
+  });
+
+  test("only a turn that proposes tasks and drafts no routine is told to have the person call it for one", () => {
+    const told = (decision_tools: ConversationRuntimeTurn["decision_tools"]) =>
+      turnInstructions({ ...turn, decision_tools }).some(
+        ({ text }) => text === UNCALLED_TURN_INSTRUCTIONS,
+      );
+    expect(told(["reply", "no_reply", "propose_task"])).toBe(true);
+    expect(told(["reply", "spawn_task", "propose_routine"])).toBe(false);
+    // A person's DM has no routine draft either, and proposes no task.
+    expect(told(["reply", "spawn_task", "no_reply"])).toBe(false);
+    expect(told(["introduce", "no_reply"])).toBe(false);
+  });
+
+  test("a turn given the wait tool has it, and the topic's next turn without it goes on in no session that has", async () => {
+    const { module, seen } = reading("no_reply", { reason: "quiet" });
+    const { runner } = runnerWith(module);
+    const given = { ...own(), wait_tools: ["wait_for", "a_later_wait"] };
+    expect((await runner.run(given, live())).outcome).toBe("completed");
+    const tools = [...READS, "wait_for", ...OWN];
+    expect(toolsOf(seen)).toEqual(tools);
+    expect(seen.start?.config.tools).toEqual(named(tools));
+    await runner.run({ ...own(), topic_session: "keep" }, live());
+    expect(toolsOf(seen)).toEqual([...READS, ...OWN]);
   });
 
   test("a turn given the five repository read tools an older control host serves gives its engine those five, never the changed-files or CI log reads", async () => {
@@ -1112,6 +1216,7 @@ describe("a conversation turn's repository read tools", () => {
     expect(toolsOf(seen)).toEqual([...READS, ...repository, ...OWN]);
     expect(seen.start?.bundle.instructions).toEqual([
       { text: CONVERSATION_TURN_INSTRUCTIONS },
+      { text: UNCALLED_TURN_INSTRUCTIONS },
       { text: REPOSITORY_READ_INSTRUCTIONS },
     ]);
     expect(turnTools(given)).toEqual([...(seen.start?.config.tools ?? [])]);

@@ -44,7 +44,7 @@ const UNDOCUMENTED_OPERATIONS = new Set<ApiOperationId>([
   "acceptInvite",
   "activateAgent",
   "createAgent",
-  "createAgentRelease",
+  "saveAgentSettings",
   "createApiKey",
   "createInvite",
   "disableMember",
@@ -320,7 +320,7 @@ describe("OpenAPI document", () => {
           "Events",
           "Pending requests",
           "Session control",
-          "Push requests",
+          "Pushes & pull requests",
           "GitHub work",
         ],
       },
@@ -467,7 +467,14 @@ describe("OpenAPI document", () => {
         "/readyz",
         "/v1",
         "/v1/admin/audit-targets",
+        "/v1/admin/conversation-hide-requests",
+        "/v1/admin/conversation-hide-requests/{id}/refuse",
+        "/v1/admin/conversation-hiding-preview",
         "/v1/admin/frozen-sessions",
+        "/v1/admin/hidden-conversations",
+        "/v1/admin/hidden-conversations/{id}",
+        "/v1/admin/hidden-conversations/{id}/deletion",
+        "/v1/admin/hidden-conversations/{id}/restore",
         "/v1/conversations/{conversation_id}/audit-read",
         "/v1/workspaces/{id}/audit-slack-text",
         "/v1/admin/session-cleanups",
@@ -481,6 +488,9 @@ describe("OpenAPI document", () => {
         "/v1/openapi.json",
         "/v1/pending-requests",
         "/v1/console/stream",
+        "/v1/conversation-hide-requests",
+        "/v1/conversation-hide-requests/{id}",
+        "/v1/conversation-hiding",
         "/v1/audit/actors",
         "/v1/audit/events",
         "/v1/audit/events/counts",
@@ -573,12 +583,14 @@ describe("OpenAPI document", () => {
         "/v1/sessions/{id}/outputs/{path}",
         "/v1/sessions/{id}/pause",
         "/v1/sessions/{id}/pending-requests",
-        "/v1/sessions/{id}/push-requests",
-        "/v1/sessions/{id}/push-requests/{push_request_id}",
-        "/v1/sessions/{id}/push-requests/{push_request_id}/pull-request",
-        "/v1/sessions/{id}/push-requests/{push_request_id}/pull-request/comments",
+        "/v1/sessions/{id}/pushes",
+        "/v1/sessions/{id}/pull-requests",
+        "/v1/sessions/{id}/pull-requests/{number}",
+        "/v1/sessions/{id}/pull-requests/{number}/comments",
+        "/v1/sessions/{id}/rearm",
         "/v1/sessions/{id}/recovery-decisions",
         "/v1/sessions/{id}/restart",
+        "/v1/sessions/{id}/restarts",
         "/v1/sessions/{id}/resume",
         "/v1/sessions/{id}/share",
         "/v1/sessions/{id}/terminate",
@@ -625,6 +637,7 @@ describe("OpenAPI document", () => {
         "/v1/workspaces/{id}/slack/system-app/install/complete",
         "/v1/workspaces/{id}/slack/system-app/test-notice",
         "/v1/workspaces/{id}/slack/apps/{app_id}",
+        "/v1/workspaces/{id}/slack/apps/{app_id}/cleanup",
         "/v1/workspaces/{id}/slack/apps/{app_id}/secrets/{purpose}",
         "/v1/workspaces/{id}/members/{userId}/password-reset",
         "/v1/workspaces/{id}/primary-owner",
@@ -635,7 +648,7 @@ describe("OpenAPI document", () => {
         "/v1/agents/counts",
         "/v1/agents/shadow-day-results",
         "/v1/agents/{id}",
-        "/v1/agents/{id}/releases",
+        "/v1/agents/{id}/settings",
         "/v1/agents/{id}/skills",
         "/v1/agents/{id}/skills/{name}",
         "/v1/agents/{id}/slack-bindings",
@@ -717,7 +730,6 @@ describe("OpenAPI document", () => {
         "/v1/teams",
         "/v1/my-teams",
         "/v1/teams/{team_id}",
-        "/v1/teams/{team_id}/budget-limit",
         "/v1/teams/{team_id}/managing-slack-channel",
         "/v1/teams/{team_id}/members",
         "/v1/teams/{team_id}/members/{user_id}",
@@ -737,6 +749,7 @@ describe("OpenAPI document", () => {
         "/v1/routines/{id}/resume",
         "/v1/routines/{id}/channels",
         "/v1/routines/{id}/instructions",
+        "/v1/routines/{id}/run",
         "/v1/agents/{id}/dm/messages",
         "/v1/agents/{id}/dm/messages/{message_id}/mirror",
         "/v1/agents/{id}/dm/topics",
@@ -801,6 +814,8 @@ describe("OpenAPI document", () => {
         "/v1/agents/{id}/identities",
         "/v1/agents/{id}/identities/{identity_id}",
         "/v1/agents/{id}/managing-team",
+        "/v1/agents/{id}/managing-team/change",
+        "/v1/agents/{id}/managing-team/review",
         "/v1/invites",
         "/v1/invites/accept",
         "/v1/invites/{id}",
@@ -1260,16 +1275,15 @@ describe("OpenAPI document", () => {
     expect(receipt.required).not.toContain("actor");
   });
 
-  test("a session names its agent, the release field deprecated; its repository_id is optional and judged by the ceiling", () => {
+  test("a session names its agent, with no field for its settings but a preview's; its repository_id is optional and judged by the ceiling", () => {
     const request = buildOpenApiDocument().components.schemas
       .CreateSessionRequest as {
       required: string[];
-      properties: Record<string, { description?: string; deprecated?: true }>;
+      properties: Record<string, { description?: string }>;
     };
-    expect(request.required).not.toContain("agent_id");
-    expect(request.required).not.toContain("agent_release_id");
-    expect(request.properties.agent_id?.deprecated).toBeUndefined();
-    expect(request.properties.agent_release_id?.deprecated).toBe(true);
+    expect(request.properties).toHaveProperty("agent_id");
+    expect(request.properties.settings_id?.description).toContain("preview");
+    expect(request.properties).not.toHaveProperty("agent_release_id");
     expect(request.required).not.toContain("repository_id");
     expect(request.properties.repository_id?.description).toContain(
       "workspace ceiling",

@@ -25,9 +25,19 @@ export const SLACK_JUDGMENT_RECENT_LIMIT = 50;
 const slackIdSchema = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
 const slackTsSchema = z.string().regex(/^\d{1,20}\.\d{1,10}$/);
 
-/** A Slack message's link, made from its channel and ts when shown. */
-export function slackMessageUrl(channelId: string, ts: string): string {
-  return `https://slack.com/archives/${channelId}/p${ts.replace(".", "")}`;
+/**
+ * A Slack message's link, made from its channel and ts when shown; a reply's
+ * names its thread, or a phone opens the channel instead of it.
+ */
+export function slackMessageUrl(
+  channelId: string,
+  ts: string,
+  threadTs?: string,
+): string {
+  const url = `https://slack.com/archives/${channelId}/p${ts.replace(".", "")}`;
+  return threadTs === undefined || threadTs === ts
+    ? url
+    : `${url}?thread_ts=${threadTs}&cid=${channelId}`;
 }
 
 export const slackJudgmentChannelSchema = z
@@ -82,6 +92,11 @@ export const slackJudgmentItemSchema = z
     /** What became of a judgment that spoke; null when nothing did. */
     answer: z.enum(JUDGMENT_ANSWER_VALUES).nullable(),
     /**
+     * A reply left quiet as its judgment could not be read, which the reply to
+     * a later message of its thread took along. Absent from an older server.
+     */
+    answered_with_later: z.boolean().optional(),
+    /**
      * Its turn's proposal when the turn decided to propose a task; its
      * `answer` stays `no_reply`. Null for any other judgment; absent from an
      * older server.
@@ -130,25 +145,6 @@ export const getSlackJudgmentsResponseSchema = z
             })
             .strict(),
         ),
-      })
-      .strict()
-      .optional(),
-    /**
-     * The window's judgments set against a person's later call: of those
-     * judged before `settled_before` alone, so each had a day for one.
-     * `speak`: the ones that spoke and made no turn, as under `shadow`;
-     * `speak_called`, of those, the ones whose message a person then
-     * mentioned the agent in the thread of, within that day; `quiet_called`,
-     * the same of the quiet ones, whatever the rollout. Only the thread a
-     * judged message starts is matched: a reply in another's goes uncounted.
-     * Absent from an older server.
-     */
-    shadow_speech: z
-      .object({
-        settled_before: timestampSchema,
-        speak: z.number().int().nonnegative(),
-        speak_called: z.number().int().nonnegative(),
-        quiet_called: z.number().int().nonnegative(),
       })
       .strict()
       .optional(),

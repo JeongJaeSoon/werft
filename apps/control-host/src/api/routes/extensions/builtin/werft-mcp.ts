@@ -2,12 +2,17 @@ import {
   type AuthorizationPolicy,
   docsPart,
   guidePart,
+  type LookAroundChangeReader,
   type LookAroundProposalStore,
   type LookAroundTargetReader,
   lookAroundPart,
+  type ProgressNoteStore,
+  progressPart,
   type RepositoryCommandStore,
   repositoryCommandsPart,
   statusPart,
+  type ThreadPeopleReader,
+  threadPeoplePart,
   WAITS,
   type WaitArmStore,
   type WaitGitHubReader,
@@ -21,14 +26,17 @@ import { installedWerftDocs } from "../../../werft-docs.ts";
 /** What a part may read beyond the context. */
 export type WerftMcpPartDeps = {
   statusStore: WerftStatusStore;
+  progressNotes: ProgressNoteStore;
+  threadPeople: ThreadPeopleReader;
   repositoryCommands: RepositoryCommandStore;
   /** The response language the session's agent fixes, if it fixes one. */
   responseLanguageOf: NonNullable<Parameters<typeof docsPart>[2]>;
   authorization: AuthorizationPolicy;
   lookAroundProposals: LookAroundProposalStore;
   lookAroundTargets: LookAroundTargetReader;
+  lookAroundChanges: LookAroundChangeReader;
   waitArms: WaitArmStore;
-  waitReader: Pick<WaitGitHubReader, "readToArm" | "judgeReads">;
+  waitReader: Pick<WaitGitHubReader, "readToArm">;
   waits?: typeof WAITS;
   logger: { warn(message: string, fields?: Record<string, unknown>): void };
 };
@@ -57,10 +65,16 @@ export function werftMcpParts(
     guidePart(context),
     repositoryCommandsPart(deps.repositoryCommands),
 
+    // Where the session's work stands, for its thread and the web, and whom
+    // that thread has to ask.
+    progressPart(deps.progressNotes),
+    threadPeoplePart(deps.threadPeople),
+
     // A look-around run's proposals: seen and called in such a run alone.
     lookAroundPart({
       store: deps.lookAroundProposals,
       readTarget: deps.lookAroundTargets,
+      readChange: deps.lookAroundChanges,
       logger: deps.logger,
     }),
 

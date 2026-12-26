@@ -49,6 +49,7 @@ import {
   AgentConnection,
   useAgentMcpConnected,
 } from "./agent-mcp-connection.tsx";
+import { CutBadge, useTeamCut } from "./team-review.tsx";
 import { AgentWorkspaceMcpTools } from "./workspace-mcp-tools.tsx";
 
 export const agentWorkspaceMcpKey = (client: ApiClient, agentId: string) =>
@@ -76,6 +77,7 @@ export function AgentWorkspaceMcp({ agentId }: { readonly agentId: string }) {
   const managesWorkspace = useHasPermission("workspace.manage");
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const servers = useQuery(agentWorkspaceMcpQuery(client, agentId));
+  const cut = useTeamCut(agentId);
   useAgentMcpConnected(setOutcome);
   // Each save sends a whole set, so it starts from the set as it is now: one
   // that another person just changed is not put back.
@@ -222,6 +224,12 @@ export function AgentWorkspaceMcp({ agentId }: { readonly agentId: string }) {
               <ServerRow
                 key={server.server_id}
                 server={server}
+                cut={
+                  server.agent_connection?.state === "none" &&
+                  cut?.mcp_servers.some(
+                    (one) => one.server_id === server.server_id,
+                  )
+                }
                 locked={!manages}
                 busy={busy}
                 onToggle={(on) => save.mutate({ server, on })}
@@ -266,6 +274,7 @@ const STATE_DOT = {
 
 function ServerRow({
   server,
+  cut = false,
   locked,
   busy,
   onToggle,
@@ -273,6 +282,8 @@ function ServerRow({
   connection,
 }: {
   readonly server: AgentWorkspaceMcpServer;
+  /** The agent's own account went when its managing team changed. */
+  readonly cut?: boolean | undefined;
   readonly locked: boolean;
   readonly busy: boolean;
   readonly connection: ReactNode;
@@ -307,6 +318,7 @@ function ServerRow({
               {t(`workspaceMcp.state.${server.state}`)}
             </StatusText>
           )}
+          {cut ? <CutBadge /> : null}
         </div>
         <Text as="span" variant="meta" className="wrap-anywhere">
           {server.unchecked

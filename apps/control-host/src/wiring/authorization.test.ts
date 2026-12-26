@@ -156,7 +156,11 @@ describe("the api and slack roles' one authorization policy", () => {
         ).length,
       };
     };
-    for (const path of ["../api/server.ts", "../slack/main.ts"]) {
+    for (const path of [
+      "../api/server.ts",
+      "../slack/main.ts",
+      "../slack/session-services.ts",
+    ]) {
       expect({ path, ...(await calls(path)) }).toEqual({
         path,
         wireAuthorization: 1,

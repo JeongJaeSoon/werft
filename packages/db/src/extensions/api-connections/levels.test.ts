@@ -7,7 +7,12 @@ import {
   parseUserId,
   parseWorkspaceId,
 } from "@werft-ai/contracts";
-import { SecretKey, type SessionCatalog } from "@werft-ai/platform";
+import {
+  apiConnectionStandIn,
+  createApiConnectionRequestService,
+  SecretKey,
+  type SessionCatalog,
+} from "@werft-ai/platform";
 import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, sql } from "drizzle-orm";
@@ -454,6 +459,72 @@ describe("a workspace's and an agent's API connections", () => {
       .set({ requesterKind: "routine", requesterId: lookAround.id })
       .where(first);
     expect(await readOnly()).toBe(true);
+
+    // An address that is also allowed apart from its connection takes the
+    // run's keyless reads, as it takes any attempt's.
+    await connection(agentId, {
+      env: "SERVICE_KEY",
+      host: AGENT_HOST,
+      opensHosts: false,
+    });
+    const answer = createApiConnectionRequestService({
+      store: { ...store, refused: async () => {} },
+      observePlace: { observe: async () => [] } as never,
+      secretKey: () => secret,
+      holds: async () => "token",
+      refusalNotKept: (error) => {
+        throw error;
+      },
+    });
+    const ask = async (method: string, headers: Record<string, string> = {}) =>
+      answer({
+        tokenHash: world.reportHash,
+        client: null as never,
+        host: AGENT_HOST,
+        port: 443,
+        methods: [method],
+        path: "/v1/items",
+        rawPath: "/v1/items",
+        recordedPath: "/v1/items",
+        headers,
+      });
+    const refused = (reason: string) => ({ decision: "deny", reason });
+    expect(await ask("GET")).toEqual(refused("keyless") as never);
+    await insertEgressBundleEntries(db as never, [
+      {
+        id: randomUUID(),
+        bundleId: await placedBundle(
+          db as never,
+          world.workspaceId as never,
+          agentId as never,
+        ),
+        workspaceId: world.workspaceId,
+        host: AGENT_HOST,
+        port: 443,
+        network: "public",
+      },
+    ]);
+    for (const method of ["GET", "HEAD", "OPTIONS"]) {
+      expect(await ask(method)).toMatchObject({
+        decision: "allow",
+        headers: {},
+      });
+    }
+    const [bearer] = await store.fields({
+      workspaceId: world.workspaceId,
+      agentId,
+      host: AGENT_HOST,
+      port: 443,
+    });
+    if (bearer === undefined) throw new Error("no field");
+    const standIn = apiConnectionStandIn(
+      secret,
+      { sessionId, ...bearer },
+      bearer,
+    );
+    expect(await ask("GET", { authorization: `Bearer ${standIn}` })).toEqual(
+      refused("look_around") as never,
+    );
   });
 
   test.each(["running", "completed"])(

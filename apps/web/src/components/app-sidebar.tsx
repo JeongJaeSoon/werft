@@ -33,6 +33,7 @@ import {
   ChevronRight,
   Ellipsis,
   ExternalLink,
+  EyeOff,
   FileText,
   Gauge,
   Globe,
@@ -101,6 +102,7 @@ type NavPath =
   | "/inbox"
   | "/sessions"
   | "/sessions/cleanups"
+  | "/sessions/hidden"
   | "/agents"
   | "/agents/ownerless"
   | typeof SLACK_APPROVALS_PATH
@@ -398,6 +400,7 @@ interface UnlistedScreen extends NavItem {
 export function useUnlistedScreens(): readonly UnlistedScreen[] {
   const ownerless = useHasPermission("agent.ownerless.manage");
   const cleanups = useHasPermission("session.admin_list");
+  const hides = useHasPermission("conversation.hide");
   const packages = useHasPermission("workspace.manage");
   const slackApprovals = useSlackApprovals().access === "some";
   return allowed<UnlistedScreen>(
@@ -417,6 +420,12 @@ export function useUnlistedScreens(): readonly UnlistedScreen[] {
       to: "/sessions/cleanups",
       label: "sessionCleanups.nav",
       icon: TrashIcon,
+      under: "nav.sessions",
+    },
+    hides && {
+      to: "/sessions/hidden",
+      label: "hiddenConversations.nav",
+      icon: EyeOff,
       under: "nav.sessions",
     },
     // Every member reads the rules; only admins change them.

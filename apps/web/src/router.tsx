@@ -36,11 +36,25 @@ import {
   type AuditLogSearch,
   auditLogSearch,
 } from "./routes/audit-log.tsx";
-import { AuditViewScreen } from "./routes/audit-view.tsx";
+import {
+  AuditViewScreen,
+  type AuditViewSearch,
+  auditViewSearch,
+} from "./routes/audit-view.tsx";
 import { BootstrapScreen } from "./routes/bootstrap.tsx";
 import { ConversationRuntimesScreen } from "./routes/conversation-runtimes.tsx";
 import { DmAgentScreen, type DmSearch, dmSearch } from "./routes/dm.tsx";
 import { ExecutionLimitsScreen } from "./routes/execution-limits.tsx";
+import {
+  DeleteConversationScreen,
+  HiddenConversationScreen,
+} from "./routes/hidden-conversation-detail.tsx";
+import { HiddenConversationsScreen } from "./routes/hidden-conversations.tsx";
+import {
+  HideConversationScreen,
+  type HideConversationSearch,
+  hideConversationSearch,
+} from "./routes/hide-conversation.tsx";
 import { HomeScreen } from "./routes/home.tsx";
 import { InboxScreen } from "./routes/inbox.tsx";
 import { InviteScreen } from "./routes/invite.tsx";
@@ -575,6 +589,8 @@ const auditLog = createRoute({
 const auditView = createRoute({
   getParentRoute: () => authed,
   path: "/audit-log/view",
+  validateSearch: (search: Record<string, unknown>): AuditViewSearch =>
+    auditViewSearch(search),
   component: AuditViewScreen,
 });
 
@@ -604,6 +620,32 @@ const sessionCleanups = createRoute({
   validateSearch: (search: Record<string, unknown>): SessionCleanupsSearch =>
     sessionCleanupsSearch(search),
   component: SessionCleanupsScreen,
+});
+
+const hiddenConversations = createRoute({
+  getParentRoute: () => authed,
+  path: "/sessions/hidden",
+  component: HiddenConversationsScreen,
+});
+
+const hideConversation = createRoute({
+  getParentRoute: () => authed,
+  path: "/sessions/hidden/new",
+  validateSearch: (search: Record<string, unknown>): HideConversationSearch =>
+    hideConversationSearch(search),
+  component: HideConversationScreen,
+});
+
+const hiddenConversation = createRoute({
+  getParentRoute: () => authed,
+  path: "/sessions/hidden/$id",
+  component: HiddenConversationScreen,
+});
+
+const deleteConversation = createRoute({
+  getParentRoute: () => authed,
+  path: "/sessions/hidden/$id/delete",
+  component: DeleteConversationScreen,
 });
 
 /**
@@ -815,6 +857,10 @@ const routeTree = root.addChildren([
     slackAppApprovals,
     workspacePermissions,
     sessionCleanups,
+    hiddenConversations,
+    hideConversation,
+    hiddenConversation,
+    deleteConversation,
     operations.addChildren([
       operationsUsage,
       operationsModelCalls,

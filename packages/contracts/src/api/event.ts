@@ -87,6 +87,8 @@ export const PLATFORM_SYSTEM_SUBTYPE_VALUES = [
   "emergency_stopped",
   // Its agent was deleted: what ran or waited in the session ended.
   "agent_deleted",
+  // An admin hid its conversation: the same, and a later message goes on.
+  "conversation_hidden",
   "recovery_decision",
   "transcript_limit_reached",
   "workspace_limit_mode",
@@ -119,6 +121,11 @@ export const PLATFORM_SYSTEM_SUBTYPE_VALUES = [
   "workspace_stash_not_restored",
   // A checkpoint merged onto a branch that moved on (replacedBaseOf).
   "workspace_base_missing",
+  // The last workspace went with its worker and no checkpoint of it could be
+  // brought back: the session started on a new one.
+  "workspace_started_over",
+  // An idle worker went without what it could not save (unsavedWorkOf).
+  "unsaved_work_dropped",
   // A task its time rules set aside, open, by the rule that came due.
   "task_dormant",
   // A turn stopped before a tool to give its slot to another owner's
@@ -262,7 +269,8 @@ export const GITHUB_ACTION_FAILURE_VALUES = [
 export type GitHubActionFailure = (typeof GITHUB_ACTION_FAILURE_VALUES)[number];
 // Written once per push or pull request that did not happen, in the
 // transaction that ends it. `reason` is a public code (githubFailureWhy says
-// it in words); nothing an agent, a person or GitHub wrote goes in.
+// it in words); nothing an agent, a person or GitHub wrote goes in, but for
+// `files`: the paths whose names kept the push back.
 export const githubActionFailedEventDataSchema = z
   .object({
     type: z.literal("system"),
@@ -272,13 +280,15 @@ export const githubActionFailedEventDataSchema = z
     repository: z.string().min(1),
     branch: z.string().min(1),
     reason: z.string().min(1).nullable(),
+    files: z.array(z.string().min(1)).optional(),
   })
   .strict();
 // `parked` when a park commits, `expired` when a parked group's last
 // requests expire, `held` when they expire while the platform's park keeps
 // the session paused on them, still taking an answer, `ended` when they
 // expire with no save point to pause on and the turn ends there, `lost` when
-// the worker that held them went away first. It reports a stage of the wait;
+// the worker that held them went away first, `team_changed` when the agent's
+// managing team changed and cancelled them. It reports a stage of the wait;
 // each request's own outcome is still the question and status events'.
 export const INPUT_WAIT_STAGE_VALUES = [
   "parked",
@@ -286,6 +296,7 @@ export const INPUT_WAIT_STAGE_VALUES = [
   "held",
   "ended",
   "lost",
+  "team_changed",
 ] as const;
 export const inputWaitEventDataSchema = z
   .object({
@@ -349,6 +360,8 @@ const assistantMessagePayloadSchema = z.object({
   type: z.literal("assistant"),
   message: opaque(requiredUnknownSchema.optional()),
   parent_tool_use_id: z.string().min(1).nullable().optional(),
+  // The number the provider gave the answer this is a part of.
+  provider_message_id: z.string().min(1).optional(),
   text: z.string().optional(),
   thinking: z.string().optional(),
   tool_call: toolCallSchema.optional(),

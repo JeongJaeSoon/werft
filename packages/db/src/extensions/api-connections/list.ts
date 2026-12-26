@@ -4,6 +4,7 @@ import type {
 } from "@werft-ai/contracts";
 import { and, asc, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
+import { presentTeamSince } from "../../access-control/index.ts";
 import type { Database } from "../../queries.ts";
 import {
   agents,
@@ -24,6 +25,7 @@ async function summaries(
   db: Database,
   workspaceId: string,
   agentId: string | null,
+  presentTeamOnly = false,
 ) {
   const connections = await db
     .select()
@@ -65,6 +67,9 @@ async function summaries(
         inArray(egressRequests.connectionId, ids),
         isNotNull(egressRequests.keySubject),
         agentId === null ? undefined : eq(egressRequests.agentId, agentId),
+        agentId !== null && presentTeamOnly
+          ? sql`${egressRequests.allowedAt} >= ${presentTeamSince(sql`${agentId}::uuid`)}`
+          : undefined,
       ),
     )
     .groupBy(egressRequests.connectionId);
@@ -222,10 +227,15 @@ export async function listApiConnections(
 /**
  * The workspace's and the agent's connections, and which the agent's replace.
  * Null when the workspace has no such agent.
+ * `presentTeamOnly` tells no use of before its managing team came to it.
  */
 export async function listAgentApiConnections(
   db: Database,
-  { workspaceId, agentId }: { workspaceId: string; agentId: string },
+  {
+    workspaceId,
+    agentId,
+    presentTeamOnly,
+  }: { workspaceId: string; agentId: string; presentTeamOnly?: boolean },
 ): Promise<ListAgentApiConnectionsResponse | null> {
   const [agent] = await db
     .select({ id: agents.id })
@@ -238,7 +248,7 @@ export async function listAgentApiConnections(
       ),
     );
   if (!agent) return null;
-  const rows = await summaries(db, workspaceId, agentId);
+  const rows = await summaries(db, workspaceId, agentId, presentTeamOnly);
   const taken = new Set(
     rows.flatMap((row) =>
       row.agentId === null

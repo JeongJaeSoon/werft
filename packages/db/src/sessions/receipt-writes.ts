@@ -5,6 +5,7 @@ import {
 } from "@werft-ai/contracts";
 import { and, eq, inArray, type SQL, sql } from "drizzle-orm";
 import type { PgInsertValue } from "drizzle-orm/pg-core";
+import { DB_NOW } from "../db-clock.ts";
 import { receiptResultShown } from "../extensions/index.ts";
 import type { Database } from "../queries.ts";
 import { idempotencyKeys, receipts } from "../schema.ts";
@@ -137,6 +138,15 @@ export function insertRequestReceipt(tx: Database, values: RequestValues) {
   return insertReceipt(tx, requestReceipt(values));
 }
 
+/** A request receipt under an id that `receiptExists` is asked about. */
+export function insertRequestReceiptAs(
+  tx: Database,
+  id: string,
+  values: Without<RequestValues, "id">,
+) {
+  return insertRequestReceipt(tx, { ...values, id });
+}
+
 export function insertUnlinkedReceipt(tx: Database, values: UnlinkedValues) {
   return insertReceipt(tx, unlinkedReceipt(values));
 }
@@ -163,6 +173,21 @@ export function insertSystemReceiptsFrom(tx: Database, rows: SQL) {
   );
 }
 
+/** Adds to a written receipt's result what its work came to afterwards. */
+export async function mergeReceiptResult(
+  tx: Database,
+  receiptId: string,
+  result: Record<string, unknown>,
+): Promise<void> {
+  await tx
+    .update(receipts)
+    .set({
+      result: sql`${receipts.result} || ${JSON.stringify(result)}::jsonb`,
+      updatedAt: DB_NOW,
+    })
+    .where(eq(receipts.id, receiptId));
+}
+
 /** The insert of one idempotency key row. */
 export function insertIdempotencyKey(tx: Database, key: IdempotencyKeyValues) {
   return tx.insert(idempotencyKeys).values(key);
@@ -179,4 +204,33 @@ export async function insertAcceptance(
 ): Promise<void> {
   await insertReceipt(tx, receipt);
   await insertIdempotencyKey(tx, { ...key, receiptId: receipt.id });
+}
+
+/** The error text of a receipt whose conversation was deleted. */
+export const EMPTIED_BY_DELETION =
+  "Emptied by the deletion of its conversation";
+
+/**
+ * Empties what a failure of the sessions says, for a deletion of their
+ * conversation: a worker's words of its end, a receipt's error text, the
+ * files a refused push names. The receipts are the audit log: each stays as
+ * it is but for these two, and the text put there says why they are empty.
+ */
+export async function emptyFailuresOf(
+  tx: Database,
+  ownerId: string,
+  sessionIds: readonly string[],
+): Promise<void> {
+  const ids = `{${sessionIds.join(",")}}`;
+  await tx.execute(sql`
+    UPDATE attempts SET end_reason = NULL WHERE session_id = ANY(${ids}::uuid[])`);
+  await tx.execute(sql`
+    UPDATE receipts SET
+      error = CASE WHEN error ? 'message' THEN jsonb_set(error, '{message}',
+        to_jsonb(${EMPTIED_BY_DELETION}::text)) ELSE error END,
+      result = CASE WHEN result ? 'files'
+        THEN jsonb_set(result, '{files}', '[]') ELSE result END
+    WHERE owner_id = ${ownerId}
+      AND target_ref ->> 'session_id' = ANY(${ids}::text[])
+      AND (error ? 'message' OR result ? 'files')`);
 }

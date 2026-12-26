@@ -5,6 +5,7 @@ import { AgentAccountChannels } from "./agent-account-channels.tsx";
 import { AgentAddresses } from "./egress.tsx";
 import { TabSection } from "./placement.tsx";
 import { AgentSecrets, HiddenSecrets } from "./secrets.tsx";
+import { CutSecrets } from "./team-review.tsx";
 import { AgentWebSearch } from "./web-search.tsx";
 import { AgentWorkspaceMcp } from "./workspace-mcp.tsx";
 
@@ -24,7 +25,14 @@ export function ConnectTab({ agent }: { readonly agent: Agent }) {
         </TabSection>
       ) : null}
       <TabSection anchor="con-secret">
-        {manages ? <AgentSecrets agent={agent} /> : <HiddenSecrets />}
+        {manages ? (
+          <>
+            <CutSecrets agentId={agent.id} />
+            <AgentSecrets agent={agent} />
+          </>
+        ) : (
+          <HiddenSecrets />
+        )}
       </TabSection>
       {manages ? (
         <TabSection anchor="con-web">

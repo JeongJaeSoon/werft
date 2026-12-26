@@ -110,11 +110,14 @@ export async function startRoutineProposal(
     workspaceId: press.workspaceId,
     proposalId: proposal.id,
     createdByUserId: judged.userId,
+    teamChangedAt: proposal.teamChangedAt,
     schedule: read.schedule,
     timeZone: read.timeZone,
     nextRunAt: first,
     audit: { principal: judged.principal, receiptId: crypto.randomUUID() },
   });
+  // The card keeps its [Start]: pressed again, the presser is judged again.
+  if (started === "team_changed") return not("unavailable", started);
   if (started !== "started") return not(started, started);
   deps.logger.info("Routine proposal started", ids);
   await deps.messages

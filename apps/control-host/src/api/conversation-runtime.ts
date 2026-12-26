@@ -1,6 +1,7 @@
 import { statSync } from "node:fs";
 import { dirname } from "node:path";
 import {
+  BOT_SCOPES,
   CHANNEL_READ_TOOL_VALUES,
   CONVERSATION_RUNTIME_ENROLL_SOCKET,
   CONVERSATION_TOPIC_SESSION_MAX_BYTES,
@@ -15,6 +16,7 @@ import {
   conversationRepositoryReadTools,
   conversationTurnIdSchema,
 } from "@werft-ai/contracts";
+import { CONVERSATION_WAIT_TOOL } from "@werft-ai/contracts/conversation-waits";
 import { FOLLOW_UP_TOOL } from "@werft-ai/contracts/follow-ups";
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
@@ -25,16 +27,21 @@ import {
   type ConversationRuntimeTokenStore,
   type ConversationRuntimeTurns,
   type ConversationTurnQueue,
+  type ConversationWaitTool,
   connectionOf,
+  FOLLOW_UP_WAKING,
   type FollowUpTool,
   hashToken,
+  type MentionRequesterRefusal,
   type MentionTurnRequest,
+  type MentionTurnRetryRequest,
   type MentionTurnRetryRequests,
   type MentionTurnRetryStart,
   type MentionTurnStart,
   type MentionTurnStatusStore,
   OVERHEARD_FRESH_MS,
   PERSON_TURN_TAKE_MS,
+  type RequesterRefusal,
   type SessionCatalog,
   storedRuntimeRuns,
   UNTOLD_TURN_TAKE_MS,
@@ -42,8 +49,10 @@ import {
   type UnaskedTurnRetryStart,
   type UnsolicitedTurnRequest,
   type UnsolicitedTurnStart,
+  WAITS,
   WEB_INPUT_TURN_DECISIONS,
   type WebInputTurnRequest,
+  type WebInputTurnRetryRequest,
   type WebInputTurnRetryRequests,
   type WebInputTurnRetryStart,
   type WebInputTurnStart,
@@ -68,6 +77,13 @@ export const TURN_MAX_REQUEST_BYTES = CONVERSATION_TOPIC_SESSION_MAX_BYTES;
 // take it (a person's post waits `PERSON_TURN_TAKE_MS`). While one is, it
 // waits for its place however long that is.
 export const TURN_TAKE_MS = 30_000;
+
+// A turn is told of the search only while the apps Werft makes ask for its
+// scope, as the console's switches for it show.
+const GIVEN_CHANNEL_READ_TOOLS = CHANNEL_READ_TOOL_VALUES.filter(
+  (tool) =>
+    tool !== "search_channels" || BOT_SCOPES.includes("search:read.public"),
+);
 
 /** Whether the folder Compose mounts for the enrolment socket is there. */
 export function enrollmentSocketMounted(
@@ -117,6 +133,7 @@ export async function conversationRuntimeRoutes<
     turns: ConversationRuntimeTurns;
     readTools: Pick<ConversationReadTools, "call" | "decide">;
     followUpTool: Pick<FollowUpTool, "call">;
+    waitTool: Pick<ConversationWaitTool, "call">;
   },
 >(
   tokens: Pick<ConversationRuntimeTokenStore, "revokeEnv" | "byHash">,
@@ -149,6 +166,14 @@ function turnRunsHere(
 }
 
 /**
+ * Asked before a person's message is tried again: why who asked keeps the try
+ * from being written, null when they may ask for it now.
+ */
+type RequesterCheck<Request, Refusal> = {
+  requesterRefusal(request: Request): Promise<Refusal | null>;
+};
+
+/**
  * Starts the conversation turn of a person's mention of the agent: writes the
  * turn, its permit and the mention's engagement, then queues the turn for the
  * runtime. It does not wait: the Slack role's pass ends it (`endMentionTurns`).
@@ -164,10 +189,18 @@ export function createMentionConversationTurns(deps: {
   /** The runtime kinds this build installs; see `turnRunsHere`. */
   runtimeKinds: readonly string[];
   /** Where a try again reads its input; unset, nothing is tried again. */
-  retries?: MentionTurnRetryRequests;
+  retries?: Pick<MentionTurnRetryRequests, "requestOf"> &
+    // `channel_stopped`: its place takes a message from no one now.
+    RequesterCheck<
+      MentionTurnRetryRequest,
+      MentionRequesterRefusal | { outcome: "channel_stopped" }
+    >;
+  /** `FOLLOW_UP_WAKING`; a test sets its own. */
+  waking?: typeof FOLLOW_UP_WAKING;
   now?: () => Date;
 }) {
   const now = deps.now ?? (() => new Date());
+  const waking = deps.waking ?? FOLLOW_UP_WAKING;
   // A try of the mention's input: the first, with an input id of its own,
   // or the next after `retryOf`, with its input id and the next attempt.
   async function begin(
@@ -185,7 +218,7 @@ export function createMentionConversationTurns(deps: {
     }
     const agent = await deps.agents.get(request.workspaceId, request.agentId);
     if (agent === null) return { outcome: "unknown_agent" };
-    const release = agent.active_release;
+    const release = agent.active_settings;
     if (release === null) return { outcome: "no_active_release" };
     const connection = connectionOf(deps.catalog, release.connection_id);
     const model = release.runtime_config_snapshot.model;
@@ -267,12 +300,15 @@ export function createMentionConversationTurns(deps: {
               CONVERSATION_TURN_DECISION_VALUES,
             ),
           ],
-          // A person's call in a channel's thread may set its follow-up; a
-          // runtime that did not say it takes the tool is handed none.
-          ...(issued.place === "channel"
+          // A person's call in a channel's thread may set its follow-up, once
+          // one set is woken; a runtime that did not say it takes the tool is
+          // handed none.
+          ...(waking === "on" && issued.place === "channel"
             ? { follow_up_tools: [FOLLOW_UP_TOOL] }
             : {}),
-          channel_read_tools: [...CHANNEL_READ_TOOL_VALUES],
+          // In a DM too, where it is refused with what works instead.
+          ...(WAITS === "on" ? { wait_tools: [CONVERSATION_WAIT_TOOL] } : {}),
+          channel_read_tools: [...GIVEN_CHANNEL_READ_TOOLS],
         },
         {
           inputId,
@@ -332,13 +368,14 @@ export function createMentionConversationTurns(deps: {
       turnId: ConversationTurnId,
       queuing: () => Promise<void>,
     ): Promise<MentionTurnRetryStart> {
-      const request = await deps.retries?.requestOf(turnId);
-      if (request === undefined || request === null) {
-        return { outcome: "input_gone" };
-      }
+      if (deps.retries === undefined) return { outcome: "input_gone" };
+      const request = await deps.retries.requestOf(turnId);
+      if (request === null) return { outcome: "input_gone" };
       // Another pass wrote the next try already.
       if (request === "moved") return { outcome: "duplicate" };
       if (request === "off") return { outcome: "rollout_off" };
+      const refused = await deps.retries.requesterRefusal(request);
+      if (refused !== null) return refused;
       const { inputId, attempt, ...mention } = request;
       return begin(
         mention,
@@ -372,7 +409,8 @@ export function createWebInputConversationTurns(deps: {
   /** The runtime kinds this build installs; see `turnRunsHere`. */
   runtimeKinds: readonly string[];
   /** Where a try again reads its input; unset, nothing is tried again. */
-  retries?: WebInputTurnRetryRequests;
+  retries?: Pick<WebInputTurnRetryRequests, "webRequestOf" | "webRequeueOf"> &
+    RequesterCheck<WebInputTurnRetryRequest, RequesterRefusal>;
   now?: () => Date;
 }): WebInputTurns & {
   retry(
@@ -396,7 +434,7 @@ export function createWebInputConversationTurns(deps: {
     const agent = await deps.agents.get(request.workspaceId, request.agentId);
     const rollout =
       agent === null ? null : await deps.rollouts.rolloutOf(request);
-    const release = agent?.active_release ?? null;
+    const release = agent?.active_settings ?? null;
     const connection =
       release === null
         ? undefined
@@ -519,13 +557,14 @@ export function createWebInputConversationTurns(deps: {
      * release and connection the agent has now.
      */
     async retry(turnId, queuing) {
-      const request = await deps.retries?.webRequestOf(turnId);
-      if (request === undefined || request === null) {
-        return { outcome: "input_gone" };
-      }
+      if (deps.retries === undefined) return { outcome: "input_gone" };
+      const request = await deps.retries.webRequestOf(turnId);
+      if (request === null) return { outcome: "input_gone" };
       // Another pass wrote the next try already.
       if (request === "moved") return { outcome: "duplicate" };
       if (request === "off") return { outcome: "rollout_off" };
+      const refused = await deps.retries.requesterRefusal(request);
+      if (refused !== null) return { outcome: refused };
       const { attempt, ...input } = request;
       return begin(input, { attempt: attempt + 1, retryOf: turnId }, queuing);
     },
@@ -535,11 +574,12 @@ export function createWebInputConversationTurns(deps: {
      * `duplicate` when another pass queued it, or it was queued again before.
      */
     async requeue(turnId) {
-      const request = await deps.retries?.webRequeueOf(turnId);
-      if (request === undefined || request === null) {
-        return { outcome: "input_gone" };
-      }
+      if (deps.retries === undefined) return { outcome: "input_gone" };
+      const request = await deps.retries.webRequeueOf(turnId);
+      if (request === null) return { outcome: "input_gone" };
       if (request === "off") return { outcome: "rollout_off" };
+      const refused = await deps.retries.requesterRefusal(request);
+      if (refused !== null) return { outcome: refused };
       const { attempt, ...input } = request;
       return begin(input, { attempt, requeue: turnId }, async () => {});
     },
@@ -578,7 +618,7 @@ export function createUnsolicitedConversationTurns(deps: {
     }
     const agent = await deps.agents.get(request.workspaceId, request.agentId);
     if (agent === null) return { outcome: "unknown_agent" };
-    const release = agent.active_release;
+    const release = agent.active_settings;
     if (release === null) return { outcome: "no_active_release" };
     const connection = connectionOf(deps.catalog, release.connection_id);
     const model = release.runtime_config_snapshot.model;
@@ -669,7 +709,7 @@ export function createUnsolicitedConversationTurns(deps: {
           // Someone wrote in a thread the agent is in; a post it only
           // overheard gives it no reason to look elsewhere.
           ...(request.priorityClass === "engaged"
-            ? { channel_read_tools: [...CHANNEL_READ_TOOL_VALUES] }
+            ? { channel_read_tools: [...GIVEN_CHANNEL_READ_TOOLS] }
             : {}),
         },
         {
@@ -693,10 +733,12 @@ export function createUnsolicitedConversationTurns(deps: {
           // thread the agent is in waits for its place as a mention does.
           ...(request.priorityClass === "overheard"
             ? {
-                leaseBy: new Date(
-                  Math.floor(Number(request.target.ts) * 1000) +
-                    OVERHEARD_FRESH_MS,
-                ),
+                leaseBy:
+                  request.answerBy ??
+                  new Date(
+                    Math.floor(Number(request.target.ts) * 1000) +
+                      OVERHEARD_FRESH_MS,
+                  ),
               }
             : {}),
         },

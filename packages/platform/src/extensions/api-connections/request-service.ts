@@ -134,10 +134,24 @@ export type ApiConnectionRefusal =
   | "access_lost"
   | "budget_spent";
 
+/** A GitHub API a session goes to in the App's name. */
+export type SessionGitHubApi = {
+  network: "public" | "private";
+  /**
+   * Null for api.github.com. An Enterprise Server's API stands under this
+   * path of a host that also serves git and people, so there nothing else is
+   * asked for, and nothing without the App's token.
+   */
+  enterpriseRoot: string | null;
+};
+
 /** What lends the App's name to a session's own requests to GitHub. */
 export type SessionGitHubIdentity = {
-  /** Whether the session may go there in the App's name at all. */
-  lends(sessionId: string): Promise<boolean>;
+  /** Null when the address is no GitHub API the session may go to so. */
+  api(
+    sessionId: string,
+    at: { host: string; port: number },
+  ): Promise<SessionGitHubApi | null>;
   /** Why not for what the attempt does now; null when it may. */
   refusal(
     caller: ApiConnectionCaller,
@@ -146,6 +160,7 @@ export type SessionGitHubIdentity = {
   readToken(
     sessionId: string,
     wanted: { owner: string; name: string } | null,
+    at: { host: string; port: number },
   ): Promise<string | null>;
 };
 
@@ -164,6 +179,17 @@ const onlyReads = (methods: readonly string[], path: string): boolean =>
   methods.every((method) => method === "GET" || method === "HEAD") ||
   // Every GraphQL query is a POST; the token refuses its mutations.
   (methods.every((method) => method === "POST") && path === "/graphql");
+
+/**
+ * The path as api.github.com would have it; null for one outside the API. A
+ * server's GraphQL stands beside its REST root, `/api/graphql` by `/api/v3`.
+ */
+function pathOnGitHubCom(root: string, path: string): string | null {
+  if (root !== "" && path === root.replace(/\/v3$/, "/graphql")) {
+    return "/graphql";
+  }
+  return path.startsWith(`${root}/`) ? path.slice(root.length) : null;
+}
 
 export type ApiConnectionAnswer =
   /** `request_id` names the row the proxy tells the request's end for. */
@@ -268,16 +294,24 @@ export function createApiConnectionRequestService(deps: {
    */
   async function askGitHub(
     github: SessionGitHubIdentity,
+    { enterpriseRoot }: SessionGitHubApi,
     caller: ApiConnectionCaller,
-    { host, port, methods, path, recordedPath, headers }: Question,
+    question: Question,
     refuse: Refuse,
   ): Promise<ApiConnectionAnswer> {
+    const { host, port, methods, recordedPath, headers } = question;
     const { workspaceId, agentId, sessionId } = caller;
     if (await deps.store.blocked({ workspaceId, agentId, host, port })) {
       return refuse("not_connected", { reason: "blocked" });
     }
+    const path =
+      enterpriseRoot === null
+        ? question.path
+        : pathOnGitHubCom(enterpriseRoot, question.path);
+    if (path === null) return refuse("path");
     const standIn = githubStandIn(deps.secretKey(), sessionId);
     const sent = (headers.authorization ?? "").replace(/^(bearer|token) /i, "");
+    if (enterpriseRoot !== null && sent !== standIn) return refuse("keyless");
     let token: string | null = null;
     if (sent === standIn) {
       if (!onlyReads(methods, path)) return refuse("github_read_only");
@@ -291,6 +325,7 @@ export function createApiConnectionRequestService(deps: {
         token = await github.readToken(
           sessionId,
           owner && name ? { owner, name } : null,
+          { host, port },
         );
       } catch (error) {
         // The gate left the receipt that says why.
@@ -298,6 +333,9 @@ export function createApiConnectionRequestService(deps: {
           return refuse("github_unavailable");
         }
         throw error;
+      }
+      if (token === null && enterpriseRoot !== null) {
+        return refuse("github_unavailable");
       }
     }
     const requestId = await deps.store.record({
@@ -333,19 +371,18 @@ export function createApiConnectionRequestService(deps: {
         .catch(deps.refusalNotKept);
       return deny(reason);
     };
+    const { github } = deps;
+    const lent = await github?.api(caller.sessionId, { host, port });
+    if (github !== undefined && lent != null && lent.enterpriseRoot !== null) {
+      return askGitHub(github, lent, caller, question, refuse);
+    }
     const fields = await deps.store.fields({
       workspaceId,
       agentId,
       host,
       port,
     });
-    const github =
-      deps.github !== undefined &&
-      isGitHubApi(question) &&
-      (await deps.github.lends(caller.sessionId))
-        ? deps.github
-        : undefined;
-    if (fields.length === 0 && github === undefined) {
+    if (fields.length === 0 && lent == null) {
       return refuse("not_connected");
     }
 
@@ -372,8 +409,9 @@ export function createApiConnectionRequestService(deps: {
         matched.set(header, field);
       }
     }
-    if (github !== undefined && matched.size === 0) {
-      return askGitHub(github, caller, { ...question, recordedPath }, refuse);
+    if (github !== undefined && lent != null && matched.size === 0) {
+      const asked = { ...question, recordedPath };
+      return askGitHub(github, lent, caller, asked, refuse);
     }
     for (const header of slots.keys()) {
       if ((question.headers[header] ?? "") !== "" && !matched.has(header)) {

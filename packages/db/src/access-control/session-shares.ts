@@ -1,5 +1,6 @@
 import {
   type ConversationKind,
+  type ConversationTopicId,
   type ListAuditTargetsResponse,
   type NewSessionShareScope,
   type PendingRequestKind,
@@ -32,6 +33,7 @@ import {
   isNotNull,
   isNull,
   ne,
+  not,
   or,
   type SQL,
   sql,
@@ -39,7 +41,7 @@ import {
 import { alias } from "drizzle-orm/pg-core";
 import { notifyAfterCommit } from "../commit-notices.ts";
 import { parseTurnSequence, UUID } from "../control-shared.ts";
-import { listedTurns } from "../conversations/index.ts";
+import { auditRowHiddenAt, listedTurns } from "../conversations/index.ts";
 import {
   decodeAuditTargetCursor,
   encodeAuditTargetCursor,
@@ -69,15 +71,13 @@ import {
   requesterOfPlace,
   sessionCleanedUp,
   sessionCleanedUpAt,
+  sessionCleanupHid,
   sessionFrozen,
+  sessionHiddenByAdmin,
+  sessionHidingOf,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
-import {
-  administers,
-  agentUsable,
-  insideAgent,
-  workspaceManager,
-} from "./administers.ts";
+import { administers, agentUsable, workspaceManager } from "./administers.ts";
 import {
   channelKindOf,
   conversationSeenBy,
@@ -88,6 +88,13 @@ import { guestsAlone } from "./guest-work.ts";
 import { outsideKindOfUser } from "./linked-slack-accounts.ts";
 import { lockPeople } from "./people-locks.ts";
 import { notifyPermissionChange } from "./permission-store.ts";
+import {
+  insideTeamAt,
+  openedToTeamAt,
+  openToWorkspace,
+  personInsideTeamAt,
+  sessionMadeAt,
+} from "./session-team.ts";
 
 // The share of the session the enclosing query reads from `sessions`; no row
 // is the workspace default.
@@ -156,46 +163,18 @@ function startedBy(viewer: SessionViewerIdentity): SQL[] {
 const anyOf = (branches: SQL[]): SQL =>
   branches.length === 0 ? sql`false` : sql`(${sql.join(branches, sql` OR `)})`;
 
-// The session has an agent whose managing team limits its audience: every team
-// does, save the one migration 0243 made to hold agents that had none, whose
-// agents stay as visible as before. Qualified by hand: agent_releases, agents
-// and member_teams have ids of their own.
-const managedAgentSession = sql`EXISTS (SELECT 1 FROM ${agentReleases} mar JOIN ${agents} ma ON ma.id = mar.agent_id JOIN ${memberTeams} mt ON mt.id = ma.managing_team_id WHERE mar.id = ${sessions}.agent_release_id AND NOT mt.holds_unassigned)`;
-
-// The viewer is inside the session's agent: an agent key of that agent, or a
-// person inside it, read at this decision.
-function insideSessionAgent(
-  db: Database,
-  viewer: SessionViewerIdentity,
-  ofThousands = false,
-): SQL[] {
-  const userId = uuidOrNull(viewer.userId);
-  const keyAgentId = uuidOrNull(viewer.keyAgentId ?? null);
-  return [
-    ...(keyAgentId === null
-      ? []
-      : [
-          sql`EXISTS (SELECT 1 FROM ${agentReleases} kar WHERE kar.id = ${sessions}.agent_release_id AND kar.agent_id = ${keyAgentId})`,
-        ]),
-    ...(userId === null
-      ? []
-      : [
-          ofThousands
-            ? sql`(${sessions}.agent_release_id, ${sessions}.workspace_id) IN (SELECT iar.id, ia.workspace_id FROM ${agentReleases} iar JOIN ${agents} ia ON ia.id = iar.agent_id WHERE ${insideAgent(db, sql`ia.workspace_id`, userId, sql`ia.id`)})`
-            : sql`EXISTS (SELECT 1 FROM ${agentReleases} iar WHERE iar.id = ${sessions}.agent_release_id AND ${insideAgent(db, sql`${sessions}.workspace_id`, userId, sql`iar.agent_id`)})`,
-        ]),
-  ];
-}
-
 /**
  * Whether `viewer`, who sees the session row the enclosing query reads from
- * `sessions`, is also told what it cost: the people inside its agent, as they
- * read the agent's usage, and whoever started it, whose own usage it is.
- * Everyone else it is open to sees the session without a cost.
+ * `sessions`, is also told what it cost: the people inside the team that
+ * managed its agent when it was made, and whoever started it, whose own usage
+ * it is. Everyone else it is open to sees the session without a cost. What a
+ * session spent in one team's time, `at` a moment of it, is for that team
+ * (`sessionParts`).
  */
 export function sessionCostSeenBy(
   db: Database,
   viewer: SessionViewerIdentity,
+  at: SQL = sessionMadeAt,
 ): SQL {
   const userId = uuidOrNull(viewer.userId);
   return anyOf([
@@ -204,7 +183,7 @@ export function sessionCostSeenBy(
     ...(userId === null
       ? []
       : [workspaceManager(db, sql`${sessions}.workspace_id`, userId)]),
-    ...insideSessionAgent(db, viewer),
+    ...insideTeamAt(db, viewer, at),
     ...startedBy(viewer),
   ]);
 }
@@ -231,9 +210,9 @@ export async function sessionCostsSeen(
  * on it: who may see the conversation (`conversationSeenBy`). A session no
  * conversation asked for has none. Then its share: `workspace` reaches every
  * member, save that a session of an agent with a managing team reaches only
- * those inside the agent, and in a public channel those who may use it. Read
- * at this decision, so a new managing team or a member leaving the team
- * applies to sessions already made. A guest is held from one told of other
+ * those inside the team it was opened to (session-team.ts), and in a public
+ * channel those who may use the agent. Who is in that team is read at this
+ * decision; a new managing team is not it. A guest is held from one told of other
  * channels, whichever channels they are in.
  *
  * With `act`, whether they may do that to it instead (`decideReach`).
@@ -247,19 +226,34 @@ export function sessionVisibleTo(
   act: SessionReachAct = "view_session",
   ofThousands = false,
 ): SQL {
-  const at = sql`${sessions}.parent_conversation_id`;
-  return withinShare(
-    db,
-    viewer,
-    act,
-    // A share still the channel's holds its members alone, though the channel
-    // is public now.
-    sql`${viewer.guest ? sql`NOT ${sessions}.closed_to_guests AND ` : sql``}(CASE WHEN ${shareScope} = 'private_channel' THEN ${uuidIn(at, presentIn(viewer))}
-      WHEN ${at} IS NULL THEN true
-      ELSE ${conversationVisibleTo(viewer, at)} END)`,
-    ofThousands,
-  );
+  return withinShare(db, viewer, act, doorOpenTo(viewer), ofThousands);
 }
+
+/** `sessionVisibleTo` of a session neither the cleanup nor an admin hid. */
+export const sessionShownTo = (db: Database, viewer: SessionViewer): SQL =>
+  sql`(${sessionVisibleTo(db, viewer)} AND NOT ${sessionCleanedUp(sessions.id)})`;
+
+// The door of where the session was asked for. A share still the channel's
+// holds its members alone, though the channel is public now.
+const doorOpenTo = (viewer: SessionViewer): SQL => {
+  const at = sql`${sessions}.parent_conversation_id`;
+  return sql`${viewer.guest ? sql`NOT ${sessions}.closed_to_guests AND ` : sql``}(CASE WHEN ${shareScope} = 'private_channel' THEN ${uuidIn(at, presentIn(viewer))}
+      WHEN ${at} IS NULL THEN true
+      ELSE ${conversationVisibleTo(viewer, at)} END)`;
+};
+
+/**
+ * Whether what the session spent at `at` adds to what `viewer`'s team spent,
+ * though they may not see it: it was left to the agent's team, theirs then,
+ * and past the door of where it was asked for. An amount, never its title or
+ * its id.
+ */
+export const sessionSpentForTeam = (
+  db: Database,
+  viewer: SessionViewer,
+  at: SQL,
+): SQL =>
+  sql`(${doorOpenTo(viewer)} AND ${shareScope} = 'workspace' AND ${anyOf(insideTeamAt(db, viewer, at))})`;
 
 /** Whether `viewer` sees the conversation with the id `at`. */
 export const conversationVisibleTo = (viewer: SessionViewer, at: SQL): SQL =>
@@ -367,8 +361,8 @@ const workspaceWide = (
 ): SQL =>
   anyOf([
     sql`${sessions}.workspace_id IS NULL`,
-    sql`NOT ${managedAgentSession}`,
-    ...insideSessionAgent(db, viewer, ofThousands),
+    openToWorkspace(ofThousands),
+    ...insideTeamAt(db, viewer, openedToTeamAt, ofThousands),
   ]);
 
 /**
@@ -437,7 +431,7 @@ export function sessionRelationIs(
  * How many live members read the session by sessionVisibleTo's own rule: of
  * those who pass the door of where it was asked for, its creator, the people
  * or teams it is shared with, and for `workspace` every member, or outside a
- * public channel only those inside a managed agent. Each person once. Null where
+ * public channel only those inside its team. Each person once. Null where
  * a Slack channel's membership decides (a private channel) or the session is
  * in no workspace: neither is a count of members.
  */
@@ -449,7 +443,7 @@ export async function sessionAudienceCount(
   const scope = shareScope;
   const reader = sql`aud_u.id`;
   // Qualified by hand: users, memberships and the share tables are read again
-  // inside insideAgent and the scope.
+  // inside personInsideTeamAt and the scope.
   const result = await db.execute(sql`
     SELECT CASE WHEN ${sessions}.workspace_id IS NULL OR ${behindPrivateChannel} THEN NULL ELSE (
       SELECT count(DISTINCT aud_u.id)::int FROM ${users} aud_u
@@ -461,7 +455,7 @@ export async function sessionAudienceCount(
         aud_u.id = ${sessions}.created_by_user_id
         OR (${scope} = 'people' AND aud_u.id IN (SELECT aud_st.user_id FROM ${sessionShareTargets} aud_st WHERE aud_st.session_id = ${sessions}.id))
         OR (${scope} = 'team' AND aud_u.id IN (SELECT aud_mm.user_id FROM ${sessionShareTargets} aud_st JOIN member_teams aud_mt ON aud_mt.id = aud_st.team_id AND aud_mt.archived_at IS NULL JOIN member_team_members aud_mm ON aud_mm.team_id = aud_mt.id AND aud_mm.removed_at IS NULL WHERE aud_st.session_id = ${sessions}.id))
-        OR (${scope} = 'workspace' AND (NOT ${managedAgentSession} OR ${inPublicChannel} OR EXISTS (SELECT 1 FROM ${agentReleases} aud_ar WHERE aud_ar.id = ${sessions}.agent_release_id AND ${insideAgent(db, sql`${sessions}.workspace_id`, reader, sql`aud_ar.agent_id`)})))
+        OR (${scope} = 'workspace' AND (${openToWorkspace()} OR ${inPublicChannel} OR ${personInsideTeamAt(db, reader, openedToTeamAt)}))
       )
     ) END AS count
     FROM ${sessions} WHERE ${sessions.id} = ${sessionId}`);
@@ -483,7 +477,7 @@ async function readShare(
       revision: sessionShares.revision,
       updatedBy: sessionShares.updatedBy,
       updatedAt: sessionShares.updatedAt,
-      audienceLimited: sql<boolean>`(${sessions}.workspace_id IS NOT NULL AND ${managedAgentSession})`,
+      audienceLimited: sql<boolean>`(${sessions}.workspace_id IS NOT NULL AND NOT ${openToWorkspace()})`,
       behindDoor: sql<boolean>`${behindPrivateChannel}`,
       publicChannel: sql<boolean>`${inPublicChannel}`,
     })
@@ -615,6 +609,17 @@ async function setShare(
         return { outcome: "invalid_target" };
       }
     }
+    // Opened to the agent's team of this moment: a change of that team waits
+    // for this one, or this one for it, and the clock below follows.
+    if (input.scope === "workspace") {
+      await tx
+        .select({ id: agents.id })
+        .from(agents)
+        .innerJoin(agentReleases, eq(agentReleases.agentId, agents.id))
+        .innerJoin(sessions, eq(sessions.agentReleaseId, agentReleases.id))
+        .where(eq(sessions.id, sessionId))
+        .for("share", { of: agents });
+    }
     // Two first changes would otherwise both find no row to lock.
     await tx
       .insert(sessionShares)
@@ -656,7 +661,7 @@ async function setShare(
         scope: input.scope,
         revision: current.revision + 1,
         updatedBy: input.updatedBy,
-        updatedAt: now,
+        updatedAt: sql`clock_timestamp()`,
       })
       .where(eq(sessionShares.sessionId, sessionId));
     await tx
@@ -859,6 +864,12 @@ export function createPostgresSessionShareStore(
       return sessionCleanedUpAt(db, ownerId, sessionId.toLowerCase());
     },
 
+    async hiddenByAdmin(sessionId) {
+      return (
+        UUID.test(sessionId) && (await sessionHidingOf(db, sessionId)) !== null
+      );
+    },
+
     async frozen(ownerId, sessionId) {
       if (!UUID.test(sessionId)) return false;
       const [row] = await db
@@ -970,7 +981,12 @@ export function createPostgresSessionShareStore(
         })
         .from(sessions)
         .leftJoin(sessionShares, eq(sessionShares.sessionId, sessions.id))
-        .where(eq(sessions.ownerId, ownerId))
+        .where(
+          and(
+            eq(sessions.ownerId, ownerId),
+            not(sessionHiddenByAdmin(sessions.id)),
+          ),
+        )
         .orderBy(desc(sessions.createdAt), desc(sessions.id))
         .limit(limit);
       return rows.map(({ scope, revision, ...row }) => ({
@@ -988,8 +1004,12 @@ export function createPostgresSessionShareStore(
 }
 
 type AuditTargetRow = {
+  /** The topic's, the session's, or the conversation's for the rest of it. */
+  row_id: string;
   id: string;
+  topic_id: ConversationTopicId | null;
   at: string;
+  hidden_at: Date | string | null;
   agent_id: string | null;
   conversation_kind: ConversationKind | null;
   turn_count: number;
@@ -998,8 +1018,9 @@ type AuditTargetRow = {
   frozen: boolean;
 };
 
-// Conversations and sessions paged as one list on (last activity, id). A
-// session branch row has no conversation_kind.
+// Conversations, a row for each thread or topic and one for what is in none,
+// and sessions, paged as one list on (last activity, row id). A session
+// branch row has no conversation_kind.
 async function auditTargetsPage(
   db: Database,
   input: Parameters<SessionShareStore["auditTargets"]>[0],
@@ -1010,31 +1031,34 @@ async function auditTargetsPage(
   const rows = rowsOf<AuditTargetRow>(
     await db
       .execute(sql`
-        SELECT t.id, to_char(t.at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at,
+        SELECT t.row_id, t.id, t.topic_id,
+          to_char(t.at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at,
+          ${auditRowHiddenAt} AS hidden_at,
           t.agent_id, t.conversation_kind, t.turn_count, t.status,
           t.share_scope, t.frozen
         FROM (
-          SELECT c.id, coalesce(n.last_at, c.created_at) AS at, c.agent_id,
+          SELECT coalesce(n.topic_id, c.id) AS row_id, c.id, n.topic_id,
+            n.last_at AS at, c.agent_id,
             c.kind AS conversation_kind, n.turn_count, NULL::text AS status,
             NULL::text AS share_scope, false AS frozen
           FROM ${conversations} c
           CROSS JOIN LATERAL (
-            SELECT count(*)::int AS turn_count, max(ct.created_at) AS last_at
+            SELECT ct.topic_id, count(*)::int AS turn_count,
+              max(ct.created_at) AS last_at,
+              bool_or(ct.requester_kind = 'user'
+                AND ct.requester_id = ${input.userId}) AS asked
             FROM ${conversationTurns} ct
             WHERE ct.conversation_id = c.id AND ct.agent_id = c.agent_id
               AND ${listedTurns(input.workspaceId)}
+            GROUP BY ct.topic_id
           ) n
           WHERE c.workspace_id = ${input.workspaceId}::uuid AND (
             c.person_user_id = ${input.userId}::uuid
-            OR (c.kind = 'channel'
-              AND ${channelKindOf(sql`c`)} IS DISTINCT FROM 'public_channel'
-              AND EXISTS (SELECT 1 FROM ${conversationTurns}
-                WHERE ${conversationTurns.conversationId} = c.id
-                  AND ${conversationTurns.requesterKind} = 'user'
-                  AND ${conversationTurns.requesterId} = ${input.userId}))
+            OR (c.kind = 'channel' AND n.asked
+              AND ${channelKindOf(sql`c`)} IS DISTINCT FROM 'public_channel')
           )
           UNION ALL
-          SELECT ${sessions.id},
+          SELECT ${sessions.id}, ${sessions.id}, NULL::uuid,
             coalesce(${sessions.lastTurnAt}, ${sessions.createdAt}),
             (SELECT ${agentReleases.agentId} FROM ${agentReleases}
               WHERE ${agentReleases.id} = ${sessions.agentReleaseId}),
@@ -1046,11 +1070,13 @@ async function auditTargetsPage(
           FROM ${sessions}
           WHERE ${sessions.ownerId} = ${input.ownerId}
             AND ${sessions.createdByUserId} = ${input.userId}::uuid
-            AND NOT ${sessionCleanedUp(sessions.id)}
-            AND (${sessions.takeoverRequiredAt} IS NOT NULL OR ${seen} IS NOT TRUE)
+            AND NOT ${sessionCleanupHid(sessions.id)}
+            -- One an admin hid is read here alone, whoever could see it.
+            AND (${sessions.takeoverRequiredAt} IS NOT NULL OR ${seen} IS NOT TRUE
+              OR ${sessionHiddenByAdmin(sessions.id)})
         ) t
-        ${cursor ? sql`WHERE (t.at, t.id) < (${cursor.at}::timestamptz, ${cursor.id}::uuid)` : sql``}
-        ORDER BY t.at DESC, t.id DESC
+        ${cursor ? sql`WHERE (t.at, t.row_id) < (${cursor.at}::timestamptz, ${cursor.id}::uuid)` : sql``}
+        ORDER BY t.at DESC, t.row_id DESC
         LIMIT ${input.limit + 1}`)
       .catch(rethrowCursorCastError),
   );
@@ -1061,6 +1087,8 @@ async function auditTargetsPage(
       const shared = {
         id: row.id,
         last_activity_at: row.at,
+        hidden_at:
+          row.hidden_at === null ? null : new Date(row.hidden_at).toISOString(),
       };
       return row.conversation_kind === null
         ? {
@@ -1074,6 +1102,7 @@ async function auditTargetsPage(
         : {
             ...shared,
             kind: "conversation" as const,
+            topic_id: row.topic_id,
             conversation_kind: row.conversation_kind,
             agent_id: row.agent_id as string,
             turn_count: row.turn_count,
@@ -1081,7 +1110,7 @@ async function auditTargetsPage(
     }),
     next_cursor:
       rows.length > input.limit && last
-        ? encodeAuditTargetCursor({ at: last.at, id: last.id })
+        ? encodeAuditTargetCursor({ at: last.at, id: last.row_id })
         : null,
   };
 }

@@ -197,6 +197,7 @@ describe("a post a search found, on the real engine", () => {
         text: JSON.stringify({ posts: [{ text: post }] }),
       }),
       decisionTool: async () => ({ outcome: "accepted" }),
+      waitTool: async () => ({ outcome: "none_set" }),
       beat: async () => [],
     };
     const host = new ConversationHost({

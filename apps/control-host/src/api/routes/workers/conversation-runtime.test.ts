@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   apiErrorResponseSchema,
+  type ClaimTelemetry,
   CONVERSATION_RUNTIME_ROUTES,
   CONVERSATION_TURN_BEAT_LEASE_MS,
   CONVERSATION_TURN_FIRST_BEAT_LEASE_MS,
@@ -17,6 +18,7 @@ import {
 import {
   type ConversationReadTools,
   type ConversationRuntimeTurns,
+  type ConversationWaitTool,
   createConversationRuntimeTurns,
   createMemoryConversationTurnQueue,
   type FollowUpTool,
@@ -40,7 +42,20 @@ const CURRENT_TOKEN = {
   origin: "enrolled",
 };
 
-function harness(options: { followUps?: false } = {}) {
+function harness(
+  options: { settingTools?: false; telemetry?: ClaimTelemetry } = {},
+) {
+  const { telemetry } = options;
+  const waitCalls: unknown[] = [];
+  let waitAnswer: Awaited<ReturnType<ConversationWaitTool["call"]>> = {
+    outcome: "none_set",
+  };
+  const waits: Pick<ConversationWaitTool, "call"> = {
+    async call(input) {
+      waitCalls.push(input);
+      return waitAnswer;
+    },
+  };
   const followUpCalls: unknown[] = [];
   let followUpAnswer: Awaited<ReturnType<FollowUpTool["call"]>> = {
     outcome: "none_set",
@@ -99,7 +114,12 @@ function harness(options: { followUps?: false } = {}) {
       registerConversationRuntimeRoutes(router, {
         turns,
         readTools,
-        ...(options.followUps === false ? {} : { followUpTool: followUps }),
+        ...(options.settingTools === false
+          ? {}
+          : { followUpTool: followUps, waitTool: waits }),
+        ...(telemetry === undefined
+          ? {}
+          : { telemetry: { claim: async () => telemetry } }),
         runtimeTokenOf: enrolledRuntimeTokenOf([CURRENT, OTHER]),
       });
       registerWorkerRoutes(router, gateway);
@@ -177,6 +197,10 @@ function harness(options: { followUps?: false } = {}) {
     followUpCalls,
     answerFollowUps(answer: typeof followUpAnswer) {
       followUpAnswer = answer;
+    },
+    waitCalls,
+    answerWaits(answer: typeof waitAnswer) {
+      waitAnswer = answer;
     },
     answerReads(answer: typeof readAnswer) {
       readAnswer = answer;
@@ -364,6 +388,48 @@ describe("the conversation runtime's routes", () => {
     }
   });
 
+  test("a turn says where its spans go only while tracing is on and to a runtime that takes it, and never asks for content", async () => {
+    const tracing: ClaimTelemetry = {
+      enabled: true,
+      ingest_url: "http://api:4319",
+      content_mode: "full",
+      content_max_bytes: 4_096,
+      sampler: "traceidratio",
+      sampler_arg: 0.5,
+    };
+    const take = async (
+      telemetry: ClaimTelemetry | undefined,
+      takes?: string[],
+    ) => {
+      const { post, enqueue } = harness(
+        telemetry === undefined ? {} : { telemetry },
+      );
+      await enqueue(["reply"]);
+      const response = await post("/conversation-runtime/next-turn", CURRENT, {
+        runtime_id: runtimeId,
+        ...(takes === undefined ? {} : { takes }),
+      });
+      expect(response.status).toBe(200);
+      const { turn } = conversationNextTurnResponseSchema.parse(
+        await response.json(),
+      );
+      expect(turn?.decision_tools).toEqual(["reply"]);
+      return turn;
+    };
+    expect((await take(tracing, ["telemetry"]))?.telemetry).toEqual({
+      ...tracing,
+      content_mode: "metadata",
+    });
+    for (const turn of [
+      await take(tracing),
+      await take(tracing, ["reads_first"]),
+      await take({ enabled: false }, ["telemetry"]),
+      await take(undefined, ["telemetry"]),
+    ]) {
+      expect(turn).not.toHaveProperty("telemetry");
+    }
+  });
+
   test("a report from another runtime or under another lease is refused; one after the lease ended finds the turn closed", async () => {
     const h = harness();
     const turnId = await h.enqueue();
@@ -490,6 +556,7 @@ describe("the conversation runtime's routes", () => {
       "/conversation-runtime/read-tool",
       "/conversation-runtime/decision-tool",
       "/conversation-runtime/follow-up-tool",
+      "/conversation-runtime/wait-tool",
     ]) {
       expect(await errorOf(await h.post(path, null, {}))).toEqual({
         status: 401,
@@ -507,6 +574,7 @@ describe("the conversation runtime's routes", () => {
     expect(h.readCalls).toEqual([]);
     expect(h.decideCalls).toEqual([]);
     expect(h.followUpCalls).toEqual([]);
+    expect(h.waitCalls).toEqual([]);
   });
 
   test("a follow-up tool call carries its lease and arguments the follow-ups contract takes; the service's verdict on the turn is its status", async () => {
@@ -583,22 +651,81 @@ describe("the conversation runtime's routes", () => {
     }
   });
 
-  test("a control host built without the follow-up tool refuses it and sets nothing", async () => {
-    const h = harness({ followUps: false });
-    const answered = await h.post(
-      "/conversation-runtime/follow-up-tool",
-      CURRENT,
-      {
+  test("a wait tool call carries its lease and arguments the waits contract takes; the service's verdict on the turn is its status", async () => {
+    const h = harness();
+    const call = {
+      runtime_id: runtimeId,
+      turn_id: crypto.randomUUID(),
+      lease_id: crypto.randomUUID(),
+      args: {
+        action: "wait",
+        for: "pr_checks",
+        pull_request_number: 12,
+        note: "say how the checks went",
+      },
+    };
+    const wait = (body: unknown) =>
+      h.post("/conversation-runtime/wait-tool", CURRENT, body);
+    for (const answer of [
+      { outcome: "waiting", until: new Date().toISOString() },
+      { outcome: "already_happened", facts: { failed_count: 0 } },
+      { outcome: "refused", reason: "not_readable" },
+    ] as const) {
+      h.answerWaits(answer);
+      const answered = await wait(call);
+      expect<unknown>([answered.status, await answered.json()]).toEqual([
+        200,
+        answer,
+      ]);
+    }
+    expect(h.waitCalls).toHaveLength(3);
+    expect(h.waitCalls[0]).toEqual({
+      runtimeId: call.runtime_id,
+      token: CURRENT_TOKEN,
+      turnId: call.turn_id,
+      leaseId: call.lease_id,
+      args: call.args,
+    });
+    for (const args of [
+      { ...call.args, note: undefined },
+      // A reply is of no pull request.
+      { ...call.args, for: "slack_reply" },
+      { ...call.args, pull_request_number: undefined },
+      { ...call.args, repository: "https://github.com/acme/api" },
+    ]) {
+      expect((await errorOf(await wait({ ...call, args }))).status).toBe(400);
+    }
+    expect(h.waitCalls).toHaveLength(3);
+    for (const [outcome, status, code] of [
+      ["unknown_turn", 404, "NOT_FOUND"],
+      ["not_holder", 403, "FORBIDDEN"],
+      ["lease_expired", 409, "REQUEST_EXPIRED"],
+    ] as const) {
+      h.answerWaits({ outcome });
+      expect(await errorOf(await wait(call))).toEqual({ status, code });
+    }
+  });
+
+  test("a control host built without the follow-up or the wait tool refuses it and sets nothing", async () => {
+    const h = harness({ settingTools: false });
+    for (const [path, args] of [
+      ["follow-up-tool", { action: "cancel" }],
+      [
+        "wait-tool",
+        { action: "cancel", for: "pr_checks", pull_request_number: 12 },
+      ],
+    ] as const) {
+      const answered = await h.post(`/conversation-runtime/${path}`, CURRENT, {
         runtime_id: runtimeId,
         turn_id: crypto.randomUUID(),
         lease_id: crypto.randomUUID(),
-        args: { action: "cancel" },
-      },
-    );
-    expect([answered.status, await answered.json()]).toEqual([
-      200,
-      { outcome: "refused", reason: "tool_not_allowed" },
-    ]);
+        args,
+      });
+      expect([answered.status, await answered.json()]).toEqual([
+        200,
+        { outcome: "refused", reason: "tool_not_allowed" },
+      ]);
+    }
   });
 
   test("a decision tool call carries one decision of a listed tool, in its shape; the service's verdict on the turn is its status", async () => {

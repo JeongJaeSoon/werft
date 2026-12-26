@@ -60,6 +60,16 @@ export function isTransientPullFailure(error: unknown): boolean {
   return error instanceof Error && error.name === "TimeoutError";
 }
 
+/**
+ * What `x-logging` in infra/compose.core.yml gives the Compose services.
+ * Docker's own default never rotates. Kept out of the isolation stamp: a
+ * container made before this keeps running, and its next one gets the limit.
+ */
+const LOG_CONFIG = {
+  Config: { "max-file": "5", "max-size": "50m" },
+  Type: "json-file",
+};
+
 export type ContainerCreateBody = {
   Cmd?: string[];
   /** Replaces the image's; the image's `Cmd` is then dropped as well. */
@@ -253,7 +263,10 @@ export class DockerClient {
     return (await this.request("GET", "/version")).json();
   }
 
-  /** 201 with the new id, or throws a `DockerApiError` (409 on a name clash). */
+  /**
+   * 201 with the new id, or throws a `DockerApiError` (409 on a name clash).
+   * Adds the log limit here, so no kind of container is made without it.
+   */
   async createContainer(
     name: string,
     body: ContainerCreateBody,
@@ -261,7 +274,7 @@ export class DockerClient {
     const response = await this.request(
       "POST",
       `/containers/create?name=${encodeURIComponent(name)}`,
-      body,
+      { ...body, HostConfig: { ...body.HostConfig, LogConfig: LOG_CONFIG } },
     );
     return response.json();
   }

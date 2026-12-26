@@ -16,6 +16,7 @@ import {
   memberships,
   users,
 } from "@werft-ai/db";
+import { cameToItsTeam } from "@werft-ai/db/testing/fixture-team";
 import {
   makeFixtureRelease,
   SESSION_PIN_SQL_COLUMNS,
@@ -402,6 +403,25 @@ describe("the requests to API connections' addresses", () => {
     });
     expect(elsewhere.items).toEqual([]);
     expect(elsewhere.unseen).toEqual([]);
+  });
+
+  test("[보안] an agent's admin reads no line and no total of before its present managing team came to it", async () => {
+    await sharedAs(sessionsOf.a1Second, "private");
+    const read = async (reader: Caller) => {
+      const page = await accesses.listAgentEgressRequests(reader, agentsOf.a1, {
+        limit: 50,
+      });
+      return [page.items.length, page.unseen?.length];
+    };
+    expect([await read(agentAdmin()), await read(admin())]).toEqual([
+      [1, 1],
+      [1, 1],
+    ]);
+    await cameToItsTeam(db, agentsOf.a1, new Date(at(3)));
+    expect([await read(agentAdmin()), await read(admin())]).toEqual([
+      [0, 0],
+      [1, 1],
+    ]);
   });
 
   test("[보안] a row of another workspace is no line and no total, though its session is one the reader views", async () => {
@@ -815,6 +835,28 @@ describe("the requests to API connections' addresses", () => {
     expect(await ids()).toEqual([people.admin]);
   });
 
+  test("[보안] of before its present managing team came to it, an agent's admin gets no line in a file and no person to pick", async () => {
+    await pool.query("UPDATE egress_requests SET requester_id = $1", [
+      people.member,
+    ]);
+    const read = async (reader: Caller) => {
+      const page = await accesses.listAgentEgressRequests(reader, agentsOf.a1, {
+        limit: 50,
+      });
+      return [
+        (await exported(reader, agentsOf.a1)).length,
+        page.requesters?.map((one) => one.requester_id),
+      ];
+    };
+    const all = [2, [people.member]];
+    expect([await read(agentAdmin()), await read(admin())]).toEqual([all, all]);
+    await cameToItsTeam(db, agentsOf.a1, new Date(at(30)));
+    expect([await read(agentAdmin()), await read(admin())]).toEqual([
+      [0, []],
+      all,
+    ]);
+  });
+
   test("[보안] pages hold the reader's lines alone: hidden ones neither shorten a page nor leave a next one", async () => {
     // Newer than every line the reader may view, and older than them.
     for (const [minute, session] of [
@@ -1019,6 +1061,27 @@ describe("one agent's reached addresses", () => {
     );
     expect(packages.items.map((item) => item.host)).toEqual([
       "registry.npmjs.org",
+    ]);
+  });
+
+  test("[보안] the agent's admin reads those of its present managing team's time, a workspace admin all", async () => {
+    // Within the second turn, which went on after it.
+    const changed = new Date(Date.parse(at(5)) + 30_000);
+    await cameToItsTeam(db, agentsOf.a1, changed);
+    const read = async (reader: Caller) =>
+      (
+        await accesses.listAgentEgressAccesses(reader, agentsOf.a1, {
+          limit: 50,
+        })
+      ).items.map((item) => [item.host, item.first_allowed_at, item.turns]);
+    expect(await read(agentAdmin())).toEqual([
+      ["api.example.com", changed.toISOString(), 2],
+      ["registry.npmjs.org", at(6), 1],
+    ]);
+    expect(await read(admin())).toEqual([
+      ["api.example.com", at(1), 3],
+      ["github.com", at(0), 0],
+      ["registry.npmjs.org", at(6), 1],
     ]);
   });
 

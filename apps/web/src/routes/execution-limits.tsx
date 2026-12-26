@@ -68,6 +68,7 @@ import {
 } from "./execution-limits-data.ts";
 import { INSTALLATION_READ } from "./execution-now.tsx";
 import { sectionTarget } from "./integration-sections.tsx";
+import { hasIsolationChecks, IsolationChecks } from "./isolation-checks.tsx";
 import { useDeletedCount } from "./session-cleanups.tsx";
 import { FormDialog } from "./settings-entries.tsx";
 
@@ -140,6 +141,9 @@ function SessionRules() {
             ...(floor
               ? [{ id: "isolation", label: t("session.isolation.title") }]
               : []),
+            ...(hasIsolationChecks(config)
+              ? [{ id: "isolation-checks", label: t("isolationChecks.title") }]
+              : []),
             { id: "keep", label: t("limits.section.keep") },
             { id: "clean", label: t("limits.section.clean") },
             { id: "programs", label: t("runtimePackages.title") },
@@ -204,6 +208,7 @@ function SessionRules() {
           }
         />
       ) : null}
+      <IsolationChecks config={config} />
       <SettingsSection
         {...sectionTarget("keep")}
         title={t("limits.section.keep")}

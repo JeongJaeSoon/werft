@@ -5,6 +5,7 @@ import type { ConversationTurnOutcome } from "../ports/conversation-turn-queue.t
 import {
   type ChannelIntroductionPassDeps,
   type ChannelIntroductionWoke,
+  channelIntroductionLanguage,
   channelIntroductionTurnInput,
   runChannelIntroductionPass,
 } from "./channel-introduction-pass.ts";
@@ -30,7 +31,10 @@ function introOf(
     state: "queued",
     invitedAt: QUEUED_AT,
     invited: true,
+    emoji: false,
     quiet: false,
+    fixedLanguage: null,
+    inviterLanguage: null,
     queuedAt: QUEUED_AT,
     changedAt: QUEUED_AT,
     attempt: 0,
@@ -47,7 +51,7 @@ function passOver(
   given: {
     at: number;
     guests?: "absent" | "present" | "unknown";
-    channel?: "unread";
+    channel?: "unread" | "silent" | "korean" | "after a long post";
     woke?: ChannelIntroductionWoke;
     outcome?: ConversationTurnOutcome | "pending" | null;
     turn?: Awaited<ReturnType<ChannelIntroductionTurnStore["turnOf"]>>;
@@ -83,8 +87,8 @@ function passOver(
     async turnOf() {
       return given.turn ?? null;
     },
-    async greetAtomic() {
-      steps.push("greet");
+    async greetAtomic(_intro, language) {
+      steps.push(language === "en" ? "greet" : `greet:${language}`);
       return given.greeted ?? "greeted";
     },
     async postAtomic() {
@@ -107,18 +111,34 @@ function passOver(
       if (given.channel === "unread") return null;
       return {
         about: { name: "payments", topic: "Card payments", purpose: "" },
-        messages: [
-          {
-            ts: "1765000000.000100",
-            slackUserId: "U1",
-            text: "the deploy failed again",
-          },
-          {
-            ts: "1765000100.000200",
-            slackUserId: "U2",
-            text: "who owns the retry job?",
-          },
-        ],
+        messages:
+          given.channel === "silent"
+            ? []
+            : [
+                ...(given.channel === "after a long post"
+                  ? [
+                      {
+                        ts: "1764999900.000100",
+                        slackUserId: "U3",
+                        text: "x".repeat(40_000),
+                      },
+                    ]
+                  : []),
+                {
+                  ts: "1765000000.000100",
+                  slackUserId: "U1",
+                  text:
+                    given.channel === "korean" ||
+                    given.channel === "after a long post"
+                      ? "배포가 또 실패했어요. 다시 돌려도 같은 자리에서 멈춰요. 누가 봐 줄 수 있나요"
+                      : "the deploy failed again",
+                },
+                {
+                  ts: "1765000100.000200",
+                  slackUserId: "U2",
+                  text: "who owns the retry job?",
+                },
+              ],
       };
     },
     async wake(_intro, how) {
@@ -460,6 +480,7 @@ describe("an introduction being posted", () => {
 });
 
 describe("an introduction's turn input", () => {
+  const BY_INVITE = { invited: true, emoji: false };
   const about = { name: "payments", topic: "Card payments", purpose: "Ops" };
 
   test("holds the channel and its messages in data blocks, their ts and writers its sources", () => {
@@ -469,7 +490,8 @@ describe("an introduction's turn input", () => {
         { ts: "1.000001", slackUserId: "U1", text: "first" },
         { ts: "2.000002", slackUserId: "U2", text: "second" },
       ],
-      true,
+      BY_INVITE,
+      null,
     );
     expect(input.sources).toEqual([
       { ts: "1.000001", slackUserId: "U1" },
@@ -485,11 +507,17 @@ describe("an introduction's turn input", () => {
       { ts: "1.000001", slackUserId: "U1", text: "a".repeat(400) },
       { ts: "2.000002", slackUserId: "U2", text: "newest" },
     ];
-    const whole = channelIntroductionTurnInput(about, messages, true);
+    const whole = channelIntroductionTurnInput(
+      about,
+      messages,
+      BY_INVITE,
+      null,
+    );
     const fitted = channelIntroductionTurnInput(
       about,
       messages,
-      true,
+      BY_INVITE,
+      null,
       whole.text.length - 1,
     );
     expect(fitted.sources).toEqual([{ ts: "2.000002", slackUserId: "U2" }]);
@@ -497,7 +525,7 @@ describe("an introduction's turn input", () => {
   });
 
   test("with no messages says so, and has no sources", () => {
-    const input = channelIntroductionTurnInput(about, [], true);
+    const input = channelIntroductionTurnInput(about, [], BY_INVITE, "ko");
     expect(input.sources).toEqual([]);
     expect(input.text).toContain(
       "Its people wrote nothing in the week before you joined.",
@@ -506,10 +534,107 @@ describe("an introduction's turn input", () => {
 
   test("starts with who connected the agent: a person who invited it, or one who chose the channel in the console", () => {
     const first = (invited: boolean) =>
-      channelIntroductionTurnInput(about, [], invited).text.split(",")[0];
+      channelIntroductionTurnInput(
+        about,
+        [],
+        { invited, emoji: false },
+        null,
+      ).text.split(",")[0];
     expect(first(true)).toBe("A person just invited you to this Slack channel");
     expect(first(false)).toBe(
       "A person just connected you to this Slack channel in the console",
     );
+  });
+
+  test("says a 🤖 calls the agent too, only where its app hears emoji", () => {
+    const line = (emoji: boolean) =>
+      channelIntroductionTurnInput(about, [], { invited: true, emoji }, null)
+        .text;
+    expect(line(true)).toContain("a 🤖 put on a message calls you");
+    expect(line(false)).not.toContain("🤖");
+  });
+});
+
+describe("what an introduction is written in", () => {
+  const BARE = { name: "proj-handbook-team", topic: "", purpose: "" };
+  const follows = { fixedLanguage: null, inviterLanguage: null } as const;
+  const said = [{ text: "the deploy failed again" }];
+
+  test("the language the agent's release fixed, whatever the channel is written in", () => {
+    const intro = { fixedLanguage: "ja", inviterLanguage: "ko" } as const;
+    expect(channelIntroductionLanguage(intro, BARE, said)).toBe("ja");
+    expect(channelIntroductionLanguage(intro, BARE, [])).toBe("ja");
+  });
+
+  test("the channel's own, as its messages show the agent, once it has any", () => {
+    expect(
+      channelIntroductionLanguage(
+        { ...follows, inviterLanguage: "ko" },
+        { ...BARE, topic: "배포 현황을 공유합니다" },
+        said,
+      ),
+    ).toBeNull();
+  });
+
+  test.each([
+    ["its topic", { topic: "매일 아침 배포 현황" }, "ko"],
+    ["its purpose", { purpose: "リリースの相談をする場所" }, "ja"],
+    ["an English topic", { topic: "Where we share the deploys" }, "en"],
+    ["its name", { name: "배포-알림" }, "ko"],
+  ] as const)(
+    "with no message, %s before the inviter's",
+    (_, about, language) => {
+      expect(
+        channelIntroductionLanguage(
+          { ...follows, inviterLanguage: language === "ja" ? "ko" : "ja" },
+          { ...BARE, ...about },
+          [],
+        ),
+      ).toBe(language);
+    },
+  );
+
+  test("then the inviter's, a name in Latin letters saying nothing, then the default", () => {
+    expect(
+      channelIntroductionLanguage(
+        { ...follows, inviterLanguage: "ko" },
+        BARE,
+        [],
+      ),
+    ).toBe("ko");
+    expect(channelIntroductionLanguage(follows, BARE, [])).toBe("en");
+  });
+
+  test("the turn is told it, or to go by the channel's messages", async () => {
+    const at = QUEUED_AT + HOUR;
+    const silent = passOver(introOf({ fixedLanguage: "ko" }), {
+      at,
+      channel: "silent",
+    });
+    await silent.run();
+    expect(silent.woken[0]?.text).toContain("here once: in Korean, say");
+    const spoken = passOver(introOf({ inviterLanguage: "ko" }), { at });
+    await spoken.run();
+    expect(spoken.woken[0]?.text).toContain(
+      "here once: in the channel's own language, say",
+    );
+  });
+
+  test("a greeting: the inviter's where the channel is not read, the channel's where it was", async () => {
+    const at = QUEUED_AT + HOUR;
+    const quiet = passOver(introOf({ quiet: true, inviterLanguage: "ja" }), {
+      at,
+    });
+    await quiet.run();
+    expect(quiet.steps).toEqual(["guests", "greet:ja"]);
+    for (const channel of ["korean", "after a long post"] as const) {
+      const broke = passOver(introOf({ inviterLanguage: "ja" }), {
+        at,
+        channel,
+        woke: { outcome: "no_budget" },
+      });
+      await broke.run();
+      expect(broke.steps.at(-1)).toBe("greet:ko");
+    }
   });
 });

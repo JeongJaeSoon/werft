@@ -4,6 +4,7 @@ import type {
   RoutineLocalDate,
   RoutineLocalTime,
   RoutineSkipReason,
+  RoutineTimeZone,
 } from "@werft-ai/contracts";
 import {
   type ClaimedRoutine,
@@ -11,6 +12,7 @@ import {
   type RoutineClaimDecision,
   type RoutineMoveResult,
   type RoutineRecord,
+  type RoutineSave,
   type RoutineStore,
   RoutineTransitionRefusedError,
 } from "@werft-ai/platform";
@@ -85,6 +87,13 @@ describe("routine store", () => {
 
   const created = (overrides: Parameters<typeof routineInput>[1] = {}) =>
     store.create(routineInput(world, overrides));
+
+  /** A console move under a managing team that did not change meanwhile. */
+  const moved = async (...move: Parameters<RoutineStore["moveAudited"]>) => {
+    const result = await store.moveAudited(...move);
+    if (result === "team_changed") throw new Error("the team changed");
+    return result;
+  };
 
   const runCount = async (routineId: string) =>
     (
@@ -597,7 +606,12 @@ describe("routine store", () => {
       await store.moveAudited(
         world.workspaceId,
         id,
-        { to: "on", nextRunAt: Date.now() + DAY, makerChecked: asked },
+        {
+          to: "on",
+          nextRunAt: Date.now() + DAY,
+          makerChecked: asked,
+          teamChangedAt: null,
+        },
         audit(),
       );
       expect(await makerChecked(id)).toBe(asked);
@@ -800,15 +814,18 @@ describe("routine store", () => {
     if (claim?.run == null) throw new Error("no run");
     await store.finishRun(claim.run.id, "ended");
 
-    const moved = await store.moveAudited(
+    const stopped = await moved(
       world.workspaceId,
       routine.id,
       { to: "paused" },
       audit(),
     );
-    expect([moved?.routine.state, moved?.receiptId]).toEqual(["ended", null]);
+    expect([stopped?.routine.state, stopped?.receiptId]).toEqual([
+      "ended",
+      null,
+    ]);
 
-    const deleted = await store.moveAudited(
+    const deleted = await moved(
       world.workspaceId,
       routine.id,
       { to: "deleted" },
@@ -1352,13 +1369,18 @@ describe("routine store", () => {
   test("a keyed create makes one routine and its receipt; the key again answers it, with other words a conflict", async () => {
     const input = routineInput(world, { runTokenMax: 2_000_000 });
     const key = { idempotencyKey: "k-1", payloadHash: "hash-a" };
-    const made = await store.createAudited(input, { ...audit(), ...key });
+    const made = await store.createAudited(input, null, {
+      ...audit(),
+      ...key,
+    });
     const again = await store.createAudited(
       { ...input, id: crypto.randomUUID() },
+      null,
       { ...audit(), ...key },
     );
     const other = await store.createAudited(
       { ...input, id: crypto.randomUUID() },
+      null,
       { ...audit(), idempotencyKey: "k-1", payloadHash: "hash-b" },
     );
     if (made.outcome !== "created" || again.outcome !== "replayed") {
@@ -1392,36 +1414,21 @@ describe("routine store", () => {
     const routine = await created();
     const moves: (RoutineMoveResult | null)[] = [];
     moves.push(
-      await store.moveAudited(
+      await moved(world.workspaceId, routine.id, { to: "paused" }, audit()),
+      await moved(world.workspaceId, routine.id, { to: "paused" }, audit()),
+      await moved(
         world.workspaceId,
         routine.id,
-        { to: "paused" },
+        {
+          to: "on",
+          nextRunAt: 1_900_000_000_000,
+          makerChecked: true,
+          teamChangedAt: null,
+        },
         audit(),
       ),
-      await store.moveAudited(
-        world.workspaceId,
-        routine.id,
-        { to: "paused" },
-        audit(),
-      ),
-      await store.moveAudited(
-        world.workspaceId,
-        routine.id,
-        { to: "on", nextRunAt: 1_900_000_000_000, makerChecked: true },
-        audit(),
-      ),
-      await store.moveAudited(
-        world.workspaceId,
-        routine.id,
-        { to: "deleted" },
-        audit(),
-      ),
-      await store.moveAudited(
-        world.workspaceId,
-        routine.id,
-        { to: "deleted" },
-        audit(),
-      ),
+      await moved(world.workspaceId, routine.id, { to: "deleted" }, audit()),
+      await moved(world.workspaceId, routine.id, { to: "deleted" }, audit()),
     );
     expect(
       moves.map((m) => [
@@ -1451,6 +1458,158 @@ describe("routine store", () => {
         result: { state_before: "paused", state_after: "on" },
       },
     ]);
+  });
+
+  test("an edit saves what it names under the next revision, refuses an older one, and its receipt names what changed and none of the words", async () => {
+    const routine = await created({ nextRunAt: 1_900_000_000_000 });
+    const edit = (save: Omit<RoutineSave, "instructions">, words = "new") =>
+      store.saveAudited(
+        world.workspaceId,
+        routine.id,
+        { instructions: words, ...save },
+        { ...audit(), operation: "edit_routine", teamChangedAt: null },
+      );
+    const times = {
+      schedule: { kind: "daily", time: "11:00" as RoutineLocalTime },
+      timeZone: "UTC" as RoutineTimeZone,
+      nextRunAt: 1_900_100_000_000,
+    } as const;
+    const named = await edit({ name: "weekly", revision: 0 });
+    await store.pause(routine.id, "person");
+    const timed = await edit({ times, revision: 1 });
+    expect(await edit({ name: "late", revision: 1 }, "late")).toBe("moved");
+    expect([named, timed]).toMatchObject([
+      {
+        routine: {
+          name: "weekly",
+          instructions: "new",
+          schedule: routine.schedule,
+          nextRunAt: 1_900_000_000_000,
+          revision: 1,
+        },
+      },
+      { routine: { name: "weekly", state: "paused", ...times, revision: 2 } },
+    ]);
+    expect(await store.find(world.workspaceId, routine.id)).toEqual(
+      (timed as { routine: RoutineRecord }).routine,
+    );
+    expect(
+      (await receiptsOf(routine.id)).map((one) => JSON.stringify(one)).sort(),
+    ).toEqual([
+      '{"operation":"edit_routine","result":{"changed":["name","instructions"]}}',
+      '{"operation":"edit_routine","result":{"changed":["schedule"]}}',
+    ]);
+  });
+
+  test("a run a person starts opens beside the next time, on or paused, once: with one open or a block it is refused with a failed receipt and no run", async () => {
+    const next = Date.now() + DAY;
+    const routine = await created({ nextRunAt: next });
+    await store.pause(routine.id, "person");
+    const runNow = (block: RoutineSkipReason | null = null) =>
+      store.runNowAudited(
+        world.workspaceId,
+        routine.id,
+        { block, marks: [{ sourceId: "s", mark: "one" }] },
+        { ...audit(), teamChangedAt: null },
+      );
+    const answers = await Promise.all([runNow(), runNow()]);
+    const [run] = await store.runs(routine.id);
+    expect(answers).toEqual([
+      { runId: run?.id ?? "" },
+      { block: "previous_run_open" },
+    ]);
+    expect([run?.manual, run?.state]).toEqual([true, "open"]);
+    expect(await store.lastMarks(routine.id)).toBeNull();
+    await store.finishRun(run?.id ?? "", "ended");
+    expect(await store.lastMarks(routine.id)).toEqual([
+      { sourceId: "s", mark: "one" },
+    ]);
+    expect(await runNow("budget_zero")).toEqual({ block: "budget_zero" });
+    expect(await runCount(routine.id)).toBe(1);
+    expect(await store.find(world.workspaceId, routine.id)).toMatchObject({
+      state: "paused",
+      nextRunAt: next,
+    });
+    const { rows } = await client.query(
+      `SELECT status, result FROM receipts WHERE operation = 'run_routine'
+       ORDER BY result::text`,
+    );
+    expect(rows).toEqual([
+      { status: "failed", result: { reason_code: "budget_zero" } },
+      { status: "failed", result: { reason_code: "previous_run_open" } },
+      { status: "succeeded", result: { run_id: run?.id } },
+    ]);
+    expect([
+      await store.runNowAudited(
+        crypto.randomUUID(),
+        routine.id,
+        { block: null },
+        { ...audit(), teamChangedAt: null },
+      ),
+      await store.remove(routine.id).then(() => runNow()),
+    ]).toEqual([null, null]);
+  });
+
+  test("how a run a person started ends moves nothing of its routine: neither the misses in a row, nor a one-time routine whose time is still to come", async () => {
+    const daily = await created();
+    const once = await created({
+      nextRunAt: Date.now() + DAY,
+      schedule: {
+        kind: "once",
+        date: "2027-12-01" as RoutineLocalDate,
+        time: "09:00" as RoutineLocalTime,
+      },
+    });
+    await client.query("UPDATE routines SET consecutive_misses = 2");
+    for (const { id } of [daily, once]) {
+      for (const end of ["failed", "failed", "failed", "ended"] as const) {
+        const opened = await store.runNowAudited(
+          world.workspaceId,
+          id,
+          { block: null },
+          { ...audit(), teamChangedAt: null },
+        );
+        if (opened === null || typeof opened === "string" || "block" in opened)
+          throw new Error("no run");
+        const finished = await (end === "failed"
+          ? store.finishRun(opened.runId, end, "failed")
+          : store.finishRun(opened.runId, end));
+        expect(finished.stopped).toBeNull();
+      }
+      expect(await store.find(world.workspaceId, id)).toMatchObject({
+        state: "on",
+        consecutiveMisses: 2,
+      });
+    }
+  });
+
+  test("a one-time routine given another time while its run is open stays on for it", async () => {
+    const routine = await created({
+      schedule: {
+        kind: "once",
+        date: "2026-12-01" as RoutineLocalDate,
+        time: "09:00" as RoutineLocalTime,
+      },
+    });
+    const claim = await store.claim(
+      (claimed) => ({ ...startDue(claimed), nextRunAt: null }),
+      { routineId: routine.id },
+    );
+    const nextRunAt = Date.now() + DAY;
+    await store.saveAudited(
+      world.workspaceId,
+      routine.id,
+      {
+        instructions: "x",
+        times: { ...routine, nextRunAt },
+      },
+      { ...audit(), operation: "edit_routine", teamChangedAt: null },
+    );
+    await store.finishRun(claim?.run?.id ?? "", "ended");
+    expect(await store.find(world.workspaceId, routine.id)).toMatchObject({
+      state: "on",
+      nextRunAt,
+    });
   });
 
   test("the channels a look-around watches are set whole beside its other places, with a receipt of those before and after; the same again writes none", async () => {
@@ -1509,7 +1668,12 @@ describe("routine store", () => {
         store.moveAudited(
           world.workspaceId,
           routine.id,
-          { to: "on", nextRunAt: null, makerChecked: true },
+          {
+            to: "on",
+            nextRunAt: null,
+            makerChecked: true,
+            teamChangedAt: null,
+          },
           audit(),
         ),
       ),

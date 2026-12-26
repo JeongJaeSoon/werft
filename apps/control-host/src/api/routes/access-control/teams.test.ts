@@ -3,15 +3,16 @@ import {
   type AgentAdminsView,
   agentAdminChangeResponseSchema,
   listOwnerlessAgentsResponseSchema,
-  putTeamBudgetLimitResponseSchema,
+  type ManagingTeamChangePreview,
+  type ManagingTeamReview,
   REQUEST_BODY_MAX_BYTES,
   type TeamView,
-  teamBudgetLimitResponseSchema,
   teamChangeResponseSchema,
 } from "@werft-ai/contracts";
 import {
   type AgentAdminService,
   InvalidCursorError,
+  type ManagingTeamService,
   SessionServiceError,
   type TeamService,
 } from "@werft-ai/platform";
@@ -25,6 +26,7 @@ const createApiApp = recordRouteErrors("routes/access-control/teams.test.ts");
 
 const WORKSPACE = "019a0000-0000-7000-8000-0000000000f1";
 const TEAM = "019a0000-0000-7000-8000-00000000b0a1";
+const OTHER_TEAM = "019a0000-0000-7000-8000-00000000b0a2";
 const AGENT = "019a0000-0000-7000-8000-00000000a0a1";
 const USER = "019a0000-0000-7000-8000-0000000000c1";
 const RECEIPT = "019a0000-0000-7000-8000-0000000000e1";
@@ -52,7 +54,7 @@ const OWNED_AGENT = {
   managing_team_id: TEAM,
   managing_team_name: "Finance",
   status: "active" as const,
-  active_release_id: null,
+  active_settings_id: null,
   activation_revision: -1,
   auto_model_migration: false,
   packages_enabled: false,
@@ -90,6 +92,7 @@ function app(
   teams: Partial<TeamService>,
   agentAdmins: Partial<AgentAdminService> = {},
   slackChannels: Partial<SlackChannelSearchService> = {},
+  managingTeams: Partial<ManagingTeamService> = {},
 ) {
   return createApiApp({
     registerRoutes: (router) =>
@@ -97,10 +100,14 @@ function app(
         router,
         teams as TeamService,
         agentAdmins as AgentAdminService,
+        managingTeams as ManagingTeamService,
         slackChannels as SlackChannelSearchService,
       ),
   });
 }
+
+const changing = (managingTeams: Partial<ManagingTeamService>) =>
+  app({}, {}, {}, managingTeams);
 
 function call(
   api: ReturnType<typeof app>,
@@ -494,106 +501,12 @@ describe("GET /v1/teams/{team_id}/slack-channels", () => {
   });
 });
 
-describe("/v1/teams/{team_id}/budget-limit", () => {
+test("a team has no budget limit to read or set: both routes are gone", async () => {
   const path = `/v1/teams/${TEAM}/budget-limit`;
-  const LIMIT = { cost_usd: 50, tokens: null };
-  const USAGE = {
-    period_start: "2026-12-01",
-    agent_stop_percent: 80,
-    estimated_call_count: 1,
-    cost_usd: { spent: 41.6, reserved: 0.5, agent_stopped: true },
-    tokens: { spent: 1200, reserved: 0, agent_stopped: null },
-  };
-
-  test("reads the limit and this month's usage, refuses and fails closed", async () => {
-    const read = await call(
-      app({
-        getTeamBudgetLimit: async (_caller, teamId) => ({
-          team_id: teamId,
-          limit: LIMIT,
-          revision: "1764892800123456",
-          usage: USAGE,
-        }),
-      }),
-      "GET",
-      path,
-    );
-    expect(read.status).toBe(200);
-    expect(teamBudgetLimitResponseSchema.parse(await read.json())).toEqual({
-      team_id: TEAM,
-      limit: LIMIT,
-      revision: "1764892800123456",
-      usage: USAGE,
-    });
-    for (const [fail, status] of [
-      [forbidden, 403],
-      [notFound, 404],
-      [outage, 503],
-    ] as const) {
-      expect(
-        (await call(app({ getTeamBudgetLimit: fail }), "GET", path)).status,
-      ).toBe(status);
-    }
-  });
-
-  test("sets both parts, refuses a bad amount and fails closed", async () => {
-    const changed = async () => {
-      throw new SessionServiceError("REVISION_CONFLICT", "changed");
-    };
-    let asked: unknown;
-    const saved = await call(
-      app({
-        putTeamBudgetLimit: async (_caller, teamId, body) => {
-          asked = body;
-          return {
-            team_id: teamId,
-            limit: { cost_usd: body.cost_usd, tokens: body.tokens },
-            revision: "2",
-            receipt_id: RECEIPT,
-          };
-        },
-      }),
-      "PUT",
-      path,
-      { cost_usd: 12.5, tokens: 1000, expected_revision: "1" },
-    );
-    expect(saved.status).toBe(200);
-    expect(asked).toEqual({
-      cost_usd: 12.5,
-      tokens: 1000,
-      expected_revision: "1",
-    });
-    expect(
-      putTeamBudgetLimitResponseSchema.parse(await saved.json()).receipt_id,
-    ).toBe(RECEIPT);
-    for (const body of [
-      { cost_usd: -1, tokens: null },
-      { cost_usd: 100_000_000, tokens: null },
-      { cost_usd: null, tokens: 1.5 },
-      { cost_usd: null, tokens: Number.MAX_SAFE_INTEGER + 2 },
-      { cost_usd: "50", tokens: null },
-      { cost_usd: 50 },
-      { ...LIMIT, team_id: TEAM },
-      { ...LIMIT, expected_revision: 1 },
-      { ...LIMIT, expected_revision: "" },
-    ]) {
-      expect((await call(app({}), "PUT", path, body)).status).toBe(400);
-    }
-    expect(
-      (await call(app({}), "PUT", path, { ...LIMIT, pad: PAD })).status,
-    ).toBe(413);
-    for (const [fail, status] of [
-      [forbidden, 403],
-      [notFound, 404],
-      [changed, 409],
-      [outage, 503],
-    ] as const) {
-      expect(
-        (await call(app({ putTeamBudgetLimit: fail }), "PUT", path, LIMIT))
-          .status,
-      ).toBe(status);
-    }
-  });
+  expect((await call(app({}), "GET", path)).status).toBe(404);
+  expect(
+    (await call(app({}), "PUT", path, { cost_usd: 50, tokens: null })).status,
+  ).toBe(404);
 });
 
 describe("DELETE /v1/teams/{team_id}", () => {
@@ -679,19 +592,16 @@ describe("PATCH /v1/teams/{team_id}/members/{user_id}", () => {
 describe("PUT /v1/agents/{id}/managing-team", () => {
   test("a team with no active member is 409 LAST_AGENT_ADMIN naming the agent", async () => {
     const empty = await call(
-      app(
-        {},
-        {
-          setManagingTeam: async () => {
-            throw new SessionServiceError(
-              "LAST_AGENT_ADMIN",
-              "no admin",
-              undefined,
-              { agent_ids: [AGENT] },
-            );
-          },
+      changing({
+        set: async () => {
+          throw new SessionServiceError(
+            "LAST_AGENT_ADMIN",
+            "no admin",
+            undefined,
+            { agent_ids: [AGENT] },
+          );
         },
-      ),
+      }),
       "PUT",
       `/v1/agents/${AGENT}/managing-team`,
       { team_id: TEAM },
@@ -715,7 +625,7 @@ describe("PUT /v1/agents/{id}/managing-team", () => {
       managing_team_id: TEAM,
       managing_team_name: "Finance",
       status: "active" as const,
-      active_release_id: null,
+      active_settings_id: null,
       activation_revision: -1,
       auto_model_migration: false as const,
       packages_enabled: false,
@@ -730,22 +640,22 @@ describe("PUT /v1/agents/{id}/managing-team", () => {
       updated_at: "2026-10-11T00:00:00.000Z",
     };
     const set = await call(
-      app(
-        {},
-        {
-          setManagingTeam: async (_caller, agentId, teamId) => {
-            asked = [agentId, teamId];
-            return { agent, receipt_id: RECEIPT };
-          },
+      changing({
+        set: async (_caller, agentId, body) => {
+          asked = [agentId, body];
+          return { agent, receipt_id: RECEIPT };
         },
-      ),
+      }),
       "PUT",
       path,
-      { team_id: TEAM },
+      { team_id: TEAM, keep: { admin_team_ids: [TEAM] } },
     );
     expect(set.status).toBe(200);
-    expect(asked).toEqual([AGENT, TEAM]);
-    expect(await set.json()).toEqual({ agent, receipt_id: RECEIPT });
+    expect(asked).toEqual([
+      AGENT,
+      { team_id: TEAM, keep: { admin_team_ids: [TEAM] } },
+    ]);
+    expect(await set.json()).toMatchObject({ agent, receipt_id: RECEIPT });
     expect((await call(app({}), "PUT", path, { team_id: null })).status).toBe(
       400,
     );
@@ -757,12 +667,9 @@ describe("PUT /v1/agents/{id}/managing-team", () => {
         reason_code: "team_not_allowed",
       });
     };
-    const refused = await call(
-      app({}, { setManagingTeam: notAllowed }),
-      "PUT",
-      path,
-      { team_id: TEAM },
-    );
+    const refused = await call(changing({ set: notAllowed }), "PUT", path, {
+      team_id: TEAM,
+    });
     expect(refused.status).toBe(403);
     expect((await errorOf(refused)).details).toEqual({
       reason_code: "team_not_allowed",
@@ -772,11 +679,140 @@ describe("PUT /v1/agents/{id}/managing-team", () => {
       [outage, 503],
     ] as const) {
       expect(
+        (await call(changing({ set: fail }), "PUT", path, { team_id: TEAM }))
+          .status,
+      ).toBe(status);
+    }
+  });
+});
+
+describe("what a change of managing team does, before and after it", () => {
+  const change = `/v1/agents/${AGENT}/managing-team/change`;
+  const review = `/v1/agents/${AGENT}/managing-team/review`;
+  const none = {
+    secrets: [],
+    addresses: [],
+    repositories: [],
+    mcp_servers: [],
+  };
+  const from = { team_id: OTHER_TEAM, name: "Platform" };
+  const to = { team_id: TEAM, name: "Finance" };
+  const REVIEW: ManagingTeamReview = {
+    from,
+    to,
+    changed_at: "2026-12-24T05:16:00.000Z",
+    cut: none,
+    paused_routine_count: 1,
+    removed_admins: [],
+    revoked_api_key_count: 0,
+    cancelled_request_count: 0,
+    earlier_api_key_count: 0,
+    to_review: ["routines"],
+  };
+
+  test("the change is read for the team the query names", async () => {
+    const preview: ManagingTeamChangePreview = {
+      from,
+      to: { ...to, member_count: 4 },
+      connections: none,
+      routines_on: 2,
+      waiting_requests: 0,
+      admins: { users: [], teams: [] },
+      api_keys: [],
+      from_team_may_use: true,
+      memory_file_count: 5,
+    };
+    let asked: unknown;
+    const read = await call(
+      changing({
+        preview: async (_caller, agentId, teamId) => {
+          asked = [agentId, teamId];
+          return preview;
+        },
+      }),
+      "GET",
+      `${change}?team_id=${TEAM}`,
+    );
+    expect(read.status).toBe(200);
+    expect(asked).toEqual([AGENT, TEAM]);
+    expect(await read.json()).toEqual(preview);
+    expect((await call(app({}), "GET", change)).status).toBe(400);
+    const alreadyThere = async () => {
+      throw new SessionServiceError("REVISION_CONFLICT", "it has it already");
+    };
+    for (const [fail, status] of [
+      [forbidden, 403],
+      [notFound, 404],
+      [alreadyThere, 409],
+      [outage, 503],
+    ] as const) {
+      expect(
         (
-          await call(app({}, { setManagingTeam: fail }), "PUT", path, {
-            team_id: TEAM,
-          })
+          await call(
+            changing({ preview: fail }),
+            "GET",
+            `${change}?team_id=${TEAM}`,
+          )
         ).status,
+      ).toBe(status);
+    }
+  });
+
+  test("the last change is read, and a part of it marked as gone through", async () => {
+    const read = await call(
+      changing({ review: async () => ({ review: REVIEW }) }),
+      "GET",
+      review,
+    );
+    expect(read.status).toBe(200);
+    expect(await read.json()).toEqual({ review: REVIEW });
+
+    let asked: unknown;
+    const body = { part: "routines", changed_at: REVIEW.changed_at };
+    const marked = await call(
+      changing({
+        markReviewed: async (_caller, agentId, given) => {
+          asked = [agentId, given];
+          return { review: { ...REVIEW, to_review: [] } };
+        },
+      }),
+      "POST",
+      review,
+      body,
+    );
+    expect(marked.status).toBe(200);
+    expect(asked).toEqual([AGENT, body]);
+    expect(await marked.json()).toEqual({
+      review: { ...REVIEW, to_review: [] },
+    });
+    expect(
+      (await call(app({}), "POST", review, { ...body, part: "all" })).status,
+    ).toBe(400);
+    expect(
+      (await call(app({}), "POST", review, { ...body, pad: PAD })).status,
+    ).toBe(413);
+    // The keys are kept by someone who says so, not by having been looked at.
+    const keys = { part: "api_keys", changed_at: REVIEW.changed_at };
+    for (const [given, status] of [
+      [keys, 400],
+      [{ ...keys, keep: false }, 400],
+      [{ ...body, keep: true }, 400],
+      [{ ...keys, keep: true }, 200],
+    ] as const) {
+      const kept = changing({ markReviewed: async () => ({ review: REVIEW }) });
+      expect((await call(kept, "POST", review, given)).status).toBe(status);
+    }
+    for (const [fail, status] of [
+      [forbidden, 403],
+      [notFound, 404],
+      [outage, 503],
+    ] as const) {
+      expect(
+        (await call(changing({ review: fail }), "GET", review)).status,
+      ).toBe(status);
+      expect(
+        (await call(changing({ markReviewed: fail }), "POST", review, body))
+          .status,
       ).toBe(status);
     }
   });

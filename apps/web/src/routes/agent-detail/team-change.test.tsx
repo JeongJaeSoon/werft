@@ -1,0 +1,487 @@
+import { describe, expect, test } from "bun:test";
+import type {
+  ManagingTeamChangePreview,
+  ManagingTeamReview,
+  ManagingTeamReviewPart,
+} from "@werft-ai/contracts";
+import { setupUser } from "@werft-ai/ui/test-support/dom";
+import {
+  AGENT_ID,
+  agentServer,
+  TEAM,
+  TEAM_ID,
+} from "../../test-support/fake-agents.ts";
+import {
+  apiError,
+  json,
+  me,
+  memberMe,
+  RECEIPT_ID,
+} from "../../test-support/fake-api.ts";
+import { appHarness } from "../../test-support/render-app.tsx";
+
+const { renderAt, screen, waitFor, within } = await appHarness();
+
+const PATH = `/v1/agents/${AGENT_ID}`;
+const DETAIL = `/agents/${AGENT_ID}`;
+const TO = { ...TEAM, id: crypto.randomUUID(), name: "결제 팀" };
+const AT = "2026-12-24T05:16:00.000Z";
+
+const secret = (name: string) => ({
+  id: crypto.randomUUID(),
+  name,
+  hosts: [{ host: "hooks.example.com", port: 443 }],
+  fields: [
+    {
+      field_no: 1,
+      env_name: name,
+      placement: "header" as const,
+      param_name: "x-api-key",
+      fake_prefix: "",
+      fake_length: null,
+    },
+  ],
+  methods: ["POST"],
+  path_patterns: [],
+  updated_at: AT,
+  updated_by: null,
+});
+const HOOK = secret("DEPLOY_HOOK_KEY");
+const VENDOR = secret("VENDOR_API_KEY");
+const ADDRESS = {
+  id: crypto.randomUUID(),
+  host: "10.20.4.18",
+  port: 8443,
+  network: "private" as const,
+  methods: null,
+  path_patterns: [],
+};
+const SERVER = { server_id: crypto.randomUUID(), name: "helpdesk" };
+const KEY_ID = crypto.randomUUID();
+const own = {
+  secrets: [HOOK, VENDOR],
+  addresses: [ADDRESS],
+  mcp_servers: [SERVER],
+  repositories: [{ id: "acme/payments", name: "acme/payments" }],
+};
+
+const PREVIEW: ManagingTeamChangePreview = {
+  from: { team_id: TEAM_ID, name: TEAM.name },
+  to: { team_id: TO.id, name: TO.name, member_count: 4 },
+  connections: own,
+  routines_on: 2,
+  waiting_requests: 3,
+  admins: {
+    users: [],
+    teams: [
+      { team_id: crypto.randomUUID(), name: "고객지원 팀", member_count: 2 },
+    ],
+  },
+  api_keys: [
+    {
+      id: KEY_ID,
+      name: "배포 알림",
+      created_by_name: "김도현",
+      last_used_at: null,
+    },
+  ],
+  from_team_may_use: false,
+  memory_file_count: 5,
+};
+
+function world(over: Record<string, () => Response> = {}, who = me()) {
+  return {
+    "GET /v1/auth/me": () => json(200, who),
+    ...agentServer().routes,
+    "GET /v1/teams": () => json(200, { items: [TEAM, TO], next_cursor: null }),
+    [`GET ${PATH}/managing-team/change`]: () => json(200, PREVIEW),
+    [`PUT ${PATH}/managing-team`]: () =>
+      json(200, {
+        agent: agentServer().detail().agent,
+        receipt_id: RECEIPT_ID,
+      }),
+    ...over,
+  };
+}
+
+async function choosing() {
+  const user = await setupUser();
+  await user.click(await screen.findByRole("button", { name: "변경" }));
+  const dialog = await screen.findByRole("dialog", {
+    name: "담당 팀 바꾸기",
+  });
+  await user.selectOptions(
+    within(dialog).getByLabelText("담당 팀으로 정할 팀"),
+    TO.id,
+  );
+  await within(dialog).findByText("멈추는 것");
+  return { user, dialog };
+}
+
+const FINAL =
+  "끊은 비밀 값과 폐기한 API 키는 되살릴 수 없습니다. 쓰려면 값을 다시 넣거나 키를 새로 만들어야 합니다.";
+
+describe("담당 팀을 바꾸는 확인 창", () => {
+  test("되살릴 수 없다는 줄은 끊을 비밀 값이나 폐기할 API 키가 있을 때만 나온다", async () => {
+    renderAt(`${DETAIL}?tab=permissions`, world());
+    const { user, dialog } = await choosing();
+    const line = () => within(dialog).queryByText(FINAL);
+    const open = (name: string) =>
+      user.click(within(dialog).getByRole("button", { name }));
+    const tick = (name: RegExp) =>
+      user.click(within(dialog).getByRole("checkbox", { name }));
+    await open("넘길 것 고르기");
+    await tick(/DEPLOY_HOOK_KEY/);
+    await tick(/VENDOR_API_KEY/);
+    // The key is still to be revoked.
+    expect(line()).not.toBeNull();
+    await open("남길 것 고르기");
+    await tick(/배포 알림/);
+    // The address, the server and the repository can be turned on again.
+    expect(line()).toBeNull();
+    await tick(/VENDOR_API_KEY/);
+    expect(line()).not.toBeNull();
+  });
+
+  test("멈추는 것, 들어올 수 있는 사람, 새로 보는 것을 말하고 [바꾸기] 전에는 아무것도 바꾸지 않는다", async () => {
+    const { api } = renderAt(`${DETAIL}?tab=permissions`, world());
+    const { user, dialog } = await choosing();
+    for (const line of [
+      "연결 4개, 저장소 1개를 끊습니다",
+      "켜진 루틴 2개를 멈춥니다",
+      "결제 팀이 확인하고 다시 켭니다.",
+      "기다리는 승인, 질문, 주소 허용 요청 3개를 취소합니다",
+      FINAL,
+      "결제 팀 4명과 어드민이 관리합니다",
+      "따로 지정한 팀 1개, API 키 1개를 뺍니다",
+      "재무는 더 쓸 수 없습니다",
+      "결제 팀이 새로 보는 것",
+      "설정, 지침, 스킬, 변경 이력, 기억 5개",
+      "재무만 보던 세션은 열리지 않습니다",
+    ]) {
+      expect(within(dialog).getByText(line)).toBeDefined();
+    }
+    await user.click(within(dialog).getByRole("button", { name: "취소" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(api.calls.filter((call) => call.method !== "GET")).toEqual([]);
+  });
+
+  test("고른 것만 함께 보내고, 남은 수를 고친다", async () => {
+    const { api } = renderAt(`${DETAIL}?tab=permissions`, world());
+    const { user, dialog } = await choosing();
+    await user.click(
+      within(dialog).getByRole("button", { name: "넘길 것 고르기" }),
+    );
+    for (const name of [/DEPLOY_HOOK_KEY/, /helpdesk/, /acme\/payments/])
+      await user.click(within(dialog).getByRole("checkbox", { name }));
+    expect(within(dialog).getByText("연결 2개를 끊습니다")).toBeDefined();
+    await user.click(
+      within(dialog).getByRole("button", { name: "남길 것 고르기" }),
+    );
+    await user.click(
+      within(dialog).getByRole("checkbox", { name: /배포 알림/ }),
+    );
+    expect(
+      within(dialog).getByText("따로 지정한 팀 1개를 뺍니다"),
+    ).toBeDefined();
+    // It cuts no key now, so it says nothing of one.
+    expect(within(dialog).queryByText(/뺀 API 키는/)).toBeNull();
+    await user.click(
+      within(dialog).getByRole("button", { name: "결제 팀으로 바꾸기" }),
+    );
+    await waitFor(() =>
+      expect(api.calls.find((call) => call.method === "PUT")?.body).toEqual({
+        team_id: TO.id,
+        keep: {
+          secret_ids: [HOOK.id],
+          address_ids: [],
+          mcp_server_ids: [SERVER.server_id],
+          repository_ids: ["acme/payments"],
+          admin_user_ids: [],
+          admin_team_ids: [],
+          api_key_ids: [KEY_ID],
+        },
+      }),
+    );
+    // Read again, it would only be refused: the team manages the agent now.
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(
+      api.calls.filter((call) => call.path.endsWith("/managing-team/change")),
+    ).toHaveLength(1);
+  });
+
+  test("바뀔 것을 읽지 못하면 까닭을 말하고 바꿀 수 없다", async () => {
+    renderAt(
+      `${DETAIL}?tab=permissions`,
+      world({
+        [`GET ${PATH}/managing-team/change`]: () =>
+          apiError(503, "BACKEND_UNAVAILABLE", "down"),
+      }),
+    );
+    const user = await setupUser();
+    await user.click(await screen.findByRole("button", { name: "변경" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.selectOptions(
+      within(dialog).getByLabelText("담당 팀으로 정할 팀"),
+      TO.id,
+    );
+    await within(dialog).findByRole("button", { name: "다시 시도" });
+    const submit = within(dialog).getByRole("button", {
+      name: "결제 팀으로 바꾸기",
+    }) as HTMLButtonElement;
+    expect(submit.disabled).toBe(true);
+  });
+});
+
+const REVIEW: ManagingTeamReview = {
+  from: { team_id: TEAM_ID, name: TEAM.name },
+  to: { team_id: TO.id, name: TO.name },
+  changed_at: AT,
+  cut: own,
+  paused_routine_count: 2,
+  removed_admins: ["이준우", "고객지원 팀"],
+  revoked_api_key_count: 2,
+  cancelled_request_count: 1,
+  earlier_api_key_count: 1,
+  to_review: ["connections", "repositories", "routines", "api_keys"],
+};
+const REVIEW_ROUTE = `${PATH}/managing-team/review`;
+
+describe("새 담당 팀이 확인할 것", () => {
+  test("끊긴 것과 멈춘 것을 말하고, 하나씩 열면 그 줄이, 다 열면 전체가 사라진다", async () => {
+    let left: readonly ManagingTeamReviewPart[] = REVIEW.to_review;
+    const answer = () =>
+      json(200, { review: { ...REVIEW, to_review: [...left] } });
+    const { api } = renderAt(
+      `${DETAIL}?tab=permissions`,
+      world({
+        [`GET ${REVIEW_ROUTE}`]: answer,
+        [`POST ${REVIEW_ROUTE}`]: () => {
+          left = left.slice(1);
+          return answer();
+        },
+      }),
+    );
+    const section = await screen.findByRole("region", {
+      name: "결제 팀이 확인할 것",
+    });
+    for (const line of [
+      "끊긴 연결 4개",
+      "끊긴 저장소 1개",
+      "멈춘 루틴 2개",
+      "담당 팀이 바뀌기 전에 만든 API 키 1개",
+      "관리자에서 뺐습니다: 이준우, 고객지원 팀",
+      "API 키 2개를 폐기했습니다",
+      "승인, 질문, 주소 허용 요청 1개를 취소하고 요청한 사람에게 알렸습니다",
+    ]) {
+      expect(within(section).getByText(line)).toBeDefined();
+    }
+    const user = await setupUser();
+    for (const [button, tab, part] of [
+      ["연결 보기", "연결", "connections"],
+      ["GitHub 보기", "GitHub", "repositories"],
+      ["루틴 보기", "루틴", "routines"],
+    ] as const) {
+      await user.click(await screen.findByRole("button", { name: button }));
+      const opened = await screen.findByRole("tab", { name: tab });
+      expect(opened.getAttribute("aria-selected")).toBe("true");
+      await waitFor(() => expect(document.activeElement).toBe(opened));
+      expect(
+        api.calls.filter((call) => call.method === "POST").at(-1)?.body,
+      ).toEqual({ part, changed_at: AT });
+      await user.click(screen.getByRole("tab", { name: "권한" }));
+      await waitFor(() =>
+        expect(screen.queryByRole("button", { name: button })).toBeNull(),
+      );
+    }
+  });
+
+  test("API 키 줄은 보기만으로 사라지지 않고, 계속 쓰기를 누르면 사라진다", async () => {
+    let left: readonly ManagingTeamReviewPart[] = ["api_keys"];
+    const answer = () =>
+      json(200, { review: { ...REVIEW, to_review: [...left] } });
+    const { api } = renderAt(
+      `${DETAIL}?tab=permissions`,
+      world({
+        [`GET ${REVIEW_ROUTE}`]: answer,
+        [`POST ${REVIEW_ROUTE}`]: () => {
+          left = [];
+          return answer();
+        },
+      }),
+    );
+    const user = await setupUser();
+    const posts = () =>
+      api.calls.filter((call) => call.method === "POST").map((c) => c.body);
+    await user.click(await screen.findByRole("button", { name: "계속 쓰기" }));
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("region", { name: "결제 팀이 확인할 것" }),
+      ).toBeNull(),
+    );
+    expect(posts()).toEqual([{ part: "api_keys", keep: true, changed_at: AT }]);
+  });
+
+  test("API 키 보기는 키 목록을 열 뿐 아무것도 보내지 않는다", async () => {
+    const { api } = renderAt(
+      `${DETAIL}?tab=permissions`,
+      world({
+        [`GET ${REVIEW_ROUTE}`]: () =>
+          json(200, { review: { ...REVIEW, to_review: ["api_keys"] } }),
+      }),
+    );
+    const user = await setupUser();
+    await user.click(
+      await screen.findByRole("button", { name: "API 키 보기" }),
+    );
+    expect(
+      await screen.findByRole("heading", { name: "에이전트 키" }),
+    ).toBeDefined();
+    expect(api.calls.filter((call) => call.method === "POST")).toEqual([]);
+  });
+
+  test("바뀐 적이 없거나 다 확인했으면 보이지 않는다", async () => {
+    renderAt(
+      `${DETAIL}?tab=permissions`,
+      world({
+        [`GET ${REVIEW_ROUTE}`]: () =>
+          json(200, { review: { ...REVIEW, to_review: [] } }),
+      }),
+    );
+    await screen.findByRole("region", { name: "담당 팀" });
+    expect(screen.queryByText(/확인할 것/)).toBeNull();
+  });
+});
+
+describe("담당 팀이 바뀌며 끊긴 연결", () => {
+  const routes = (over: Record<string, () => Response> = {}) =>
+    world({
+      [`GET ${REVIEW_ROUTE}`]: () => json(200, { review: REVIEW }),
+      [`GET ${PATH}/egress-destinations`]: () => json(200, { items: [] }),
+      [`GET ${PATH}/api-connections`]: () => json(200, { connections: [] }),
+      ...over,
+    });
+  const CONNECTION_ID = crypto.randomUUID();
+  const CONNECTIONS = `${PATH}/api-connections`;
+  const reads = (
+    api: { calls: readonly { method: string; path: string }[] },
+    path: string,
+  ) =>
+    api.calls.filter((call) => call.method === "GET" && call.path === path)
+      .length;
+
+  async function reconnecting(
+    over: Record<string, () => Response>,
+    who = me(),
+  ) {
+    const { api } = renderAt(`${DETAIL}?tab=connect`, {
+      ...routes(over),
+      "GET /v1/auth/me": () => json(200, who),
+    });
+    const user = await setupUser();
+    await user.click(
+      await screen.findByRole("button", {
+        name: "DEPLOY_HOOK_KEY 다시 연결",
+      }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    const value = crypto.randomUUID();
+    await user.type(within(dialog).getByLabelText("DEPLOY_HOOK_KEY"), value);
+    await user.click(within(dialog).getByRole("button", { name: "다시 연결" }));
+    return { api, dialog, value };
+  }
+
+  test("끊긴 주소와 비밀 값은 이름과 주소로 남는다", async () => {
+    renderAt(`${DETAIL}?tab=connect`, routes());
+    const secrets = await screen.findByRole("region", {
+      name: "끊긴 비밀 값",
+    });
+    expect(within(secrets).getAllByText("끊김")).toHaveLength(2);
+    expect(within(secrets).getAllByText("hooks.example.com:443")).toHaveLength(
+      2,
+    );
+    const row = (await screen.findByText("10.20.4.18:8443")).closest("li");
+    expect(row?.textContent).toContain("끊김");
+  });
+
+  test("다시 연결하면 등록한 모양 그대로에 넣은 값을 붙인다", async () => {
+    const { api, value } = await reconnecting({
+      [`POST ${CONNECTIONS}`]: () => json(201, { id: CONNECTION_ID }),
+      [`PUT ${CONNECTIONS}/${CONNECTION_ID}/key`]: () =>
+        json(200, { version: 1 }),
+    });
+    await screen.findByText("DEPLOY_HOOK_KEY을(를) 다시 연결했습니다.");
+    // The list of the agent's secrets under it is read again.
+    await waitFor(() => expect(reads(api, CONNECTIONS)).toBe(2));
+    expect(
+      api.calls
+        .filter((call) => call.method !== "GET")
+        .map((call) => call.body),
+    ).toEqual([
+      {
+        name: HOOK.name,
+        hosts: HOOK.hosts,
+        fields: HOOK.fields,
+        methods: ["POST"],
+        path_patterns: [],
+      },
+      { fields: [{ field_no: 1, value }] },
+    ]);
+  });
+
+  test("[비밀 값 추가]로 넣어도 끊긴 것을 다시 읽는다", async () => {
+    const { api } = renderAt(
+      `${DETAIL}?tab=connect`,
+      routes({
+        [`GET ${CONNECTIONS}`]: () => json(200, { connections: [] }),
+        [`POST ${CONNECTIONS}`]: () => json(201, { id: CONNECTION_ID }),
+      }),
+    );
+    const user = await setupUser();
+    await screen.findByRole("region", { name: "끊긴 비밀 값" });
+    await user.click(
+      await screen.findByRole("button", { name: "비밀 값 추가" }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    const type = (label: string, text: string) =>
+      user.type(within(dialog).getByLabelText(label), text);
+    await type("이름", "DEPLOY_HOOK_KEY");
+    await type("주소", "hooks.example.com");
+    await type("값", crypto.randomUUID());
+    expect(reads(api, REVIEW_ROUTE)).toBe(1);
+    await user.click(within(dialog).getByRole("button", { name: "저장" }));
+    await waitFor(() => expect(reads(api, REVIEW_ROUTE)).toBe(2));
+  });
+
+  test("값을 저장하지 못하면 만든 연결을 거두고 까닭을 창에 남긴다", async () => {
+    const { api, dialog } = await reconnecting({
+      [`POST ${CONNECTIONS}`]: () => json(201, { id: CONNECTION_ID }),
+      [`PUT ${CONNECTIONS}/${CONNECTION_ID}/key`]: () =>
+        apiError(503, "BACKEND_UNAVAILABLE", "down"),
+      [`DELETE ${CONNECTIONS}/${CONNECTION_ID}`]: () =>
+        json(200, { id: CONNECTION_ID }),
+    });
+    await within(dialog).findByRole("alert");
+    expect(
+      api.calls
+        .filter((call) => call.method !== "GET")
+        .map((call) => call.method),
+    ).toEqual(["POST", "PUT", "DELETE"]);
+  });
+
+  test("워크스페이스 어드민이 아니면 주소를 따로 허용받아야 한다고 알린다", async () => {
+    renderAt(`${DETAIL}?tab=connect`, {
+      ...routes(),
+      "GET /v1/auth/me": () => json(200, memberMe()),
+    });
+    const user = await setupUser();
+    await user.click(
+      await screen.findByRole("button", {
+        name: "DEPLOY_HOOK_KEY 다시 연결",
+      }),
+    );
+    expect(
+      await screen.findByText(/워크스페이스 어드민이 허용해야 열립니다/),
+    ).toBeDefined();
+  });
+});

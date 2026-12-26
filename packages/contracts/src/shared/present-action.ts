@@ -18,12 +18,12 @@ export const TOOL_VERB_VALUES = [
   "searchContents",
   "readWebPage",
   "searchWeb",
-  "requestPush",
   "openPullRequest",
   "updatePullRequest",
   "commentPullRequest",
   "closePullRequest",
   "reopenPullRequest",
+  "mergePullRequest",
   "attachRepository",
   "useTool",
   "useMcpTool",
@@ -40,16 +40,16 @@ export interface ToolVerbMessage {
 
 /** What a tool's input points at, read from the platform's own rows. */
 export interface ToolRequestContext {
+  /** `owner/name` of the repository a GitHub tool acts on. */
   readonly repository?: string | undefined;
-  readonly branch?: string | undefined;
 }
 
-export const TOOL_DETAIL_NAMES = ["change", "branch", "reason"] as const;
+export const TOOL_DETAIL_NAMES = ["change", "reason"] as const;
 export type ToolDetailName = (typeof TOOL_DETAIL_NAMES)[number];
 
 /**
- * `change`: the file a tool writes. `branch`: the branch a push goes to.
- * `reason`: what the agent wrote about why it runs a command.
+ * `change`: the file a tool writes. `reason`: what the agent wrote about why
+ * it runs a command.
  */
 export interface ToolRequestDetail {
   readonly name: ToolDetailName;
@@ -132,12 +132,24 @@ function webTarget(url: string | null): string | null {
   }
 }
 
-/** `repository ← branch`, either side left out when unknown. */
-function headOf(context: ToolRequestContext): string | null {
-  const parts = [context.repository, context.branch].filter(
-    (part): part is string => part !== undefined && part !== "",
+/** `owner/name ← branch`, either side left out when unknown. */
+function headOf(input: unknown, context: ToolRequestContext): string | null {
+  const parts = [context.repository, field(input, "head")].filter(
+    (part) => part !== undefined && part !== null && part !== "",
   );
   return parts.length === 0 ? null : parts.join(" ← ");
+}
+
+/** `owner/name #12`; null without a number. */
+function numberedOf(
+  input: unknown,
+  context: ToolRequestContext,
+): string | null {
+  const number = (input as { number?: unknown } | null | undefined)?.number;
+  if (typeof number !== "number") return null;
+  return context.repository === undefined
+    ? `#${number}`
+    : `${context.repository} #${number}`;
 }
 
 const verb = (name: ToolVerb, params?: Record<string, string>) =>
@@ -153,26 +165,32 @@ function githubPresentation(
   context: ToolRequestContext,
 ): { verb: ToolVerbMessage; target: string } | null {
   if (!tool.startsWith(GITHUB)) return null;
-  const head = headOf(context);
-  const onHead = (name: ToolVerb) =>
-    head === null ? null : { verb: verb(name), target: head };
+  const numbered = numberedOf(input, context);
+  const onNumber = (name: ToolVerb) =>
+    numbered === null ? null : { verb: verb(name), target: numbered };
   switch (tool.slice(GITHUB.length)) {
-    case "request_push":
-      return onHead("requestPush");
     case "open_pull_request": {
+      const head = headOf(input, context);
       const title = field(input, "title");
       const target =
         title === null ? head : head === null ? title : `${title} (${head})`;
       return target === null ? null : { verb: verb("openPullRequest"), target };
     }
-    case "update_pull_request":
-      return onHead("updatePullRequest");
+    case "update_pull_request": {
+      // A call that also changes the title or the body still closes or reopens.
+      const state = field(input, "state");
+      return onNumber(
+        state === "closed"
+          ? "closePullRequest"
+          : state === "open"
+            ? "reopenPullRequest"
+            : "updatePullRequest",
+      );
+    }
     case "comment_pull_request":
-      return onHead("commentPullRequest");
-    case "close_pull_request":
-      return onHead("closePullRequest");
-    case "reopen_pull_request":
-      return onHead("reopenPullRequest");
+      return onNumber("commentPullRequest");
+    case "merge_pull_request":
+      return onNumber("mergePullRequest");
     case "attach_repository":
       return context.repository === undefined
         ? null
@@ -186,12 +204,8 @@ function githubPresentation(
 }
 
 // One line each: a value must not be able to draw a row of its own.
-function detailsOf(
-  tool: string,
-  input: unknown,
-  context: ToolRequestContext,
-): ToolRequestDetail[] {
-  const found: [ToolDetailName, string | null | undefined][] = [];
+function detailsOf(tool: string, input: unknown): ToolRequestDetail[] {
+  const found: [ToolDetailName, string | null][] = [];
   switch (tool) {
     case "Bash":
       found.push(["reason", firstLine(field(input, "description"))]);
@@ -203,9 +217,6 @@ function detailsOf(
       break;
     case "NotebookEdit":
       found.push(["change", field(input, "notebook_path")]);
-      break;
-    case `${GITHUB}request_push`:
-      found.push(["branch", context.branch]);
   }
   return found.flatMap(([name, value]) =>
     value
@@ -225,7 +236,7 @@ export function presentPendingRequest(
   context: ToolRequestContext = {},
 ): ToolRequestPresentation {
   const presented = lineOf(tool, input, context);
-  const details = detailsOf(tool, input, context);
+  const details = detailsOf(tool, input);
   return details.length === 0 ? presented : { ...presented, details };
 }
 

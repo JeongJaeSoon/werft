@@ -48,9 +48,9 @@ import {
 } from "../apps/control-host/src/api/test-support/bearer.ts";
 import { testCatalog } from "../apps/control-host/src/testing/catalog.ts";
 import {
+  agentIn,
   allowingPolicy,
   allowRepositories,
-  releaseIn,
   sessionReleases,
   startingInWorkspace,
 } from "../apps/control-host/src/testing/releases.ts";
@@ -276,7 +276,7 @@ integration("a session whose pair left the catalog, end to end", () => {
   let before: ReturnType<typeof createApiApp>;
   let after: ReturnType<typeof createApiApp>;
   const owner = crypto.randomUUID();
-  let releaseId = "";
+  let agentId = "";
 
   const serviceFor = (catalog: SessionCatalog) =>
     startingInWorkspace(
@@ -314,7 +314,7 @@ integration("a session whose pair left the catalog, end to end", () => {
     database = await createTempDatabase({ prefix: "catalog_mismatch_e2e" });
     pool = new Pool({ connectionString: database.url, max: 16 });
     db = drizzle(pool, { schema });
-    releaseId = await releaseIn(db, owner);
+    agentId = await agentIn(db, owner);
     await allowRepositories(db, owner, ["sample-app"]);
     // The API as it ran before the operator re-pointed sample-app.
     before = createApiApp({
@@ -369,7 +369,7 @@ integration("a session whose pair left the catalog, end to end", () => {
         "Idempotency-Key": crypto.randomUUID(),
         Authorization: bearerFor(owner),
       },
-      body: JSON.stringify({ agent_release_id: releaseId, ...run, message }),
+      body: JSON.stringify({ agent_id: agentId, ...run, message }),
     });
     expect(response.status).toBe(201);
     return createSessionResponseSchema.parse(await response.json());

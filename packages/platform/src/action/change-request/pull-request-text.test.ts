@@ -23,10 +23,10 @@ describe("pull request text", () => {
     expect(neutralizeReferences("see `@octocat")).toBe(`see \`@${ZWSP}octocat`);
   });
 
-  test("breaks closing keywords before any reference, and cross-repository references", () => {
+  test("breaks cross-repository references and closing keywords before one, and not those of its own issues", () => {
     for (const [given, expected] of [
-      ["Closes #12", `C${ZWSP}loses #12`],
-      ["fixes: #3", `f${ZWSP}ixes: #3`],
+      ["Closes #12", "Closes #12"],
+      ["fixes: #3", "fixes: #3"],
       ["RESOLVED acme/app#7", `R${ZWSP}ESOLVED acme/app#${ZWSP}7`],
       [
         "close https://github.com/acme/app/issues/1",
@@ -110,7 +110,7 @@ describe("pull request text", () => {
 
   test("a title is one line, cleaned, at most 256 characters", () => {
     expect(cleanTitle("Fix\n  for @someone\tCloses #1", keep)).toBe(
-      `Fix for @${ZWSP}someone C${ZWSP}loses #1`,
+      `Fix for @${ZWSP}someone Closes #1`,
     );
     expect(cleanTitle("t".repeat(400), keep)).toHaveLength(
       PULL_REQUEST_TITLE_MAX,

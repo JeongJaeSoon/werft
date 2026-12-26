@@ -39,7 +39,7 @@ const open = { available: true, reason: null } as const;
 const UNKNOWN = { author: null, reviewer: null };
 const TAB: Tab = {
   enabled: true,
-  active_release_id: null,
+  active_settings_id: null,
   github: SETTINGS,
   settings_revision: 3,
   selected_repositories: [
@@ -86,7 +86,7 @@ const TAB: Tab = {
   },
 };
 
-/** An agent whose v1 is released under claude-coding-local and active. */
+/** An agent whose v1 is saved under claude-coding-local and active. */
 async function activeAgent({
   repository = "werft-sandbox",
   github = SETTINGS,
@@ -105,11 +105,11 @@ async function activeAgent({
       }),
     }),
   );
-  const release = server.releases[0];
-  if (!release) throw new Error("no release");
-  release.repository_id = repository;
-  release.policy_pins = github === null ? {} : { github };
-  return { server, release, versionId };
+  const settings = server.history[0];
+  if (!settings) throw new Error("no settings");
+  settings.repository_id = repository;
+  settings.policy_pins = github === null ? {} : { github };
+  return { server, settings, versionId };
 }
 
 function routesFor(
@@ -126,7 +126,7 @@ function routesFor(
     [`GET ${PATH}/github`]: () =>
       json(200, {
         ...tab,
-        active_release_id: server.detail().agent.active_release_id,
+        active_settings_id: server.detail().agent.active_settings_id,
       }),
     [`GET ${PATH}/github/activity`]: () => json(200, { items: [] }),
     [`GET ${PATH}/github/repositories`]: () =>
@@ -618,7 +618,7 @@ describe("에이전트 GitHub 탭", () => {
     expectLocked(WORKFLOWS, /워크스페이스 상한 밖입니다/);
     expectLocked(ACTIONS, /GitHub Enterprise에 있어/);
     expectLocked("리뷰 승인", /리뷰용 App이 없습니다/);
-    // No repository is pinned by a release any more: those with no reason
+    // No repository is pinned by the settings any more: those with no reason
     // may change, the one in use included.
     expect(repoSwitch("werft-sandbox").disabled).toBe(false);
     expect(repoSwitch("docs-site").disabled).toBe(false);
@@ -991,7 +991,7 @@ describe("에이전트 GitHub 탭", () => {
       return { ...rendered, ...settings, user };
     }
 
-    test("sends one change on the revision read, makes no release, and passes an API from before too", async () => {
+    test("sends one change on the revision read, saves no settings, and passes an API from before too", async () => {
       const { user, sent, api } = await open({
         ...TAB,
         start_repository_id: "werft-sandbox",
@@ -1012,7 +1012,7 @@ describe("에이전트 GitHub 탭", () => {
       expect(isOn(WORKFLOWS)).toBe(true);
       expect(
         api.calls.filter(
-          (c) => c.path.endsWith("/releases") || c.path.endsWith("/activate"),
+          (c) => c.path === `${PATH}/settings` || c.path.endsWith("/activate"),
         ),
       ).toEqual([]);
       // Strict, with the start repository required, as that API checks it.
@@ -1151,7 +1151,7 @@ describe("에이전트 GitHub 탭", () => {
             features: { ...SETTINGS.features, workflows: true, checks: true },
           },
           start_repository_id: null,
-          // No push_attached: the server reads the release active as it saves.
+          // No push_attached: the server reads the settings active as it saves.
         },
       ]);
     });

@@ -1,6 +1,10 @@
 import {
+  ANSWER_RESUME_VALUES,
+  type AnswerResume,
+  type CheckpointBlockReason,
   CONVERSATION_TURN_PRIORITY_CLASS_VALUES,
   type ConversationTurnPriorityClass,
+  checkpointBlockReasonSchema,
   ENDED_ADMISSION_STATES,
   TOOL_AUDIT_BASIS_VALUES,
   TOOL_AUDIT_BASIS_VERDICT,
@@ -59,11 +63,14 @@ import {
 } from "../schema.ts";
 import {
   actionableKindsBySession,
+  holdsExecutionSlot,
   INSTALLATION_STORAGE_SCOPE,
   readSchedulerPassTotals,
+  readWarmSeats,
   readWorkerStartupTotals,
   type SchedulerPassTotals,
   type SETTLED_TURN_STATUSES,
+  type WarmSeatState,
   type WorkerStartupTotals,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -223,11 +230,17 @@ export type PlatformMetricsSnapshot = {
   outcomeUnknownTurns: number;
   /** Open launches whose worker waits for room no node has. */
   waitingForCapacity: number;
+  /** Workers started ahead that no session was given, by how far they came. */
+  warmSeats: Record<WarmSeatState, number>;
+  /** Sessions holding a slot whose last save failed, every reason, 0 for none. */
+  unsavedSessions: { reason: CheckpointBlockReason; count: number }[];
   /**
    * Replies held for their work's judgment (`m1_to_task`) M1 spoke to that
    * neither an unasked turn nor a session's turn took, ten minutes on.
    */
   heldRepliesUnanswered: number;
+  /** Answers decided on that nothing started, by what became of them. */
+  answersResumed: Record<AnswerResume, number>;
   /**
    * Removed Slack installs whose delete is booked and past its 14th business
    * day, not finished and not cancelled.
@@ -349,7 +362,10 @@ export async function readPlatformMetrics(
     settledTurns,
     outcomeUnknownTurns,
     waitingForCapacity,
+    warmSeats,
+    unsavedSessions,
     heldRepliesUnanswered,
+    answersResumed,
     slackUninstallPurgesOverdue,
     slackOutbox,
     toolCallRows,
@@ -375,7 +391,10 @@ export async function readPlatformMetrics(
     readSettledTurns(db, options.buckets),
     readOutcomeUnknownTurns(db),
     readWaitingForCapacity(db),
+    readWarmSeats(db),
+    readUnsavedSessions(db),
     readHeldRepliesUnanswered(db),
+    readAnswersResumed(db),
     readSlackUninstallPurgesOverdue(db),
     readSlackOutboxState(db),
     readToolCalls(db),
@@ -404,7 +423,10 @@ export async function readPlatformMetrics(
     settledTurns,
     outcomeUnknownTurns,
     waitingForCapacity,
+    warmSeats,
+    unsavedSessions,
     heldRepliesUnanswered,
+    answersResumed,
     slackUninstallPurgesOverdue,
     slackOutbox,
     toolCalls: toolCallRows,
@@ -761,7 +783,8 @@ async function readWaitingForCapacity(db: Database) {
     .innerJoin(executions, eq(executions.id, workerLaunches.executionId))
     .where(
       and(
-        isNull(workerLaunches.slotReleasedAt),
+        // No session waits for a warm worker's room.
+        holdsExecutionSlot(),
         isNotNull(workerLaunches.capacityWaitSince),
         // A worker that claimed it is no longer waiting, cleared or not.
         isNull(workerLaunches.claimedAttemptId),
@@ -769,6 +792,27 @@ async function readWaitingForCapacity(db: Database) {
       ),
     );
   return row?.count ?? 0;
+}
+
+async function readUnsavedSessions(db: Database) {
+  const rows = await db
+    .select({
+      reason: sessions.checkpointPendingReason,
+      count: sql<number>`count(*)`.mapWith(Number),
+    })
+    .from(workerLaunches)
+    .innerJoin(sessions, eq(sessions.executionId, workerLaunches.executionId))
+    .where(
+      and(
+        isNull(workerLaunches.slotReleasedAt),
+        isNotNull(sessions.checkpointPendingReason),
+      ),
+    )
+    .groupBy(sessions.checkpointPendingReason);
+  return checkpointBlockReasonSchema.options.map((reason) => ({
+    reason,
+    count: rows.find((row) => row.reason === reason)?.count ?? 0,
+  }));
 }
 
 // By post: a post held twice is one reply, answered by an unasked turn of
@@ -792,6 +836,19 @@ async function readHeldRepliesUnanswered(db: Database) {
           AND i.slack_ts = p.target_ts AND i.turn_id IS NOT NULL)`),
   );
   return Number(row?.count ?? 0);
+}
+
+async function readAnswersResumed(db: Database) {
+  const rows = rowsOf<{ result: AnswerResume; count: number }>(
+    await db.execute(sql`
+      SELECT answer_resume AS result, count(*)::int AS count
+      FROM conversation_judgments WHERE answer_resume IS NOT NULL
+      GROUP BY answer_resume`),
+  );
+  const counts = new Map(rows.map((row) => [row.result, row.count]));
+  return Object.fromEntries(
+    ANSWER_RESUME_VALUES.map((result) => [result, counts.get(result) ?? 0]),
+  ) as Record<AnswerResume, number>;
 }
 
 async function readSlackUninstallPurgesOverdue(db: Database) {

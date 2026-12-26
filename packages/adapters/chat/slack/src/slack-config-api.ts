@@ -9,7 +9,11 @@ import {
 import type { CreatedSurfaceApp, RotatedConfigToken } from "@werft-ai/platform";
 import { z } from "zod";
 import { rateLimitedBy, SlackApiError } from "./slack-api-error.ts";
-import type { SlackCodeChannelApi } from "./slack-code-channel-trial.ts";
+import { threadOfPermalink } from "./slack-message-place.ts";
+import { postWithFiles } from "./slack-post-files.ts";
+import type { SlackThreadApi, SlackThreadMessage } from "./slack-thread-api.ts";
+
+export type { SlackThreadApi, SlackThreadMessage };
 
 // The App Configuration API calls the platform makes with a workspace's
 // config token: rotating the token and creating, updating and deleting the
@@ -474,48 +478,8 @@ export interface SlackPeopleDirectoryApi {
   listPeople(token: string, cursor: string | null): Promise<SlackPeoplePage>;
 }
 
-/** One message of a thread as `conversations.replies` gives it. */
-export type SlackThreadMessage = {
-  ts: string;
-  /** The person who wrote it; absent for some bot posts. */
-  user?: string;
-  /** Set when an app or a bot posted it. */
-  botId?: string;
-  subtype?: string;
-  text: string;
-};
-
-/**
- * `conversations.replies` (`channels:history`, `groups:history`,
- * `im:history`, which an agent's app already holds): one thread from its
- * first message, one page. Slack's Tier 3.
- */
-export interface SlackThreadApi {
-  threadReplies(
-    botToken: string,
-    input: {
-      channelId: string;
-      threadTs: string;
-      limit: number;
-      /** Only the replies from this ts on, itself included; the thread's first message comes with them. */
-      oldest?: string;
-      /** Only the replies up to this ts, itself included. */
-      latest?: string;
-      /** A page's `nextCursor`: the next page of the same ask. */
-      cursor?: string;
-    },
-  ): Promise<{
-    messages: SlackThreadMessage[];
-    /** Null when the range has no more. */
-    nextCursor: string | null;
-  }>;
-}
-
 /** A message at the top of a channel, as `conversations.history` gives it. */
-export type SlackChannelMessage = SlackThreadMessage & {
-  /** Set on a thread's first message, and on a reply sent to the channel too. */
-  threadTs?: string;
-};
+export type SlackChannelMessage = SlackThreadMessage;
 
 /**
  * `conversations.history` (`channels:history`, `groups:history`, which an
@@ -539,7 +503,7 @@ export interface SlackChannelHistoryApi {
 }
 
 /** A message `assistant.search.context` found, in a public channel. */
-export type SlackFoundMessage = SlackThreadMessage & {
+export type SlackFoundMessage = SlackChannelMessage & {
   teamId: string;
   channelId: string;
   channelName?: string;
@@ -574,6 +538,11 @@ export interface SlackBotUserApi {
   botUserOf(token: string, botId: string): Promise<string | null>;
 }
 
+/** `users.info`, read for the IANA time zone of a profile; null when it gives none. */
+export interface SlackTimeZoneApi {
+  timeZoneOf(token: string, userId: string): Promise<string | null>;
+}
+
 /** `conversations.info`, read for whether another organization shares it. */
 export interface SlackChannelSharingApi {
   channelSharing(
@@ -593,7 +562,12 @@ export interface SlackBotApi {
   channelInfo?(
     botToken: string,
     channelId: string,
-  ): Promise<{ id: string; name: string }>;
+  ): Promise<{
+    id: string;
+    name: string;
+    is_private: boolean;
+    is_mpim?: boolean | undefined;
+  }>;
   /**
    * `conversations.info`: a channel's name and whether it is private. A
    * missing flag is private, as in `listChannels`.
@@ -735,6 +709,8 @@ export interface SlackBotSender {
     botToken: string,
     input: { channelId: string; ts: string; name: string },
   ): Promise<SlackSendResponse>;
+  /** `reactions.remove` of the bot's own; answers as `addReaction`. */
+  removeReaction?: SlackBotSender["addReaction"];
   /** `users.info`'s 48px profile image; null when Slack names none. */
   userImage(botToken: string, userId: string): Promise<string | null>;
   /**
@@ -767,6 +743,10 @@ const userImageAnswer = z.object({
   user: z.object({
     profile: z.object({ image_48: z.url().optional() }).optional(),
   }),
+});
+
+const userTimeZoneAnswer = z.object({
+  user: z.object({ tz: z.string().min(1).max(128).nullish() }),
 });
 
 const userInfoAnswer = z.object({
@@ -843,16 +823,16 @@ const conversationInfoAnswer = z.object({
   }),
 });
 
-const namedConversationAnswer = z.object({
-  channel: z.object({ id: slackId, name: z.string().min(1).max(255) }),
-});
-
 const channelNamedAnswer = z.object({
   channel: z.object({
     name: z.string().min(1).max(255),
     is_private: z.boolean().default(true),
     is_mpim: z.boolean().optional(),
   }),
+});
+
+const namedConversationAnswer = z.object({
+  channel: channelNamedAnswer.shape.channel.extend({ id: slackId }),
 });
 
 const permalinkAnswer = z.object({ permalink: slackPermalinkSchema });
@@ -914,6 +894,7 @@ const searchAnswer = z.object({
           author_user_id: slackId.optional(),
           is_author_bot: z.boolean().optional(),
           content: z.string().optional(),
+          permalink: z.string().max(2048).optional(),
         }),
       )
       .max(1000)
@@ -938,10 +919,13 @@ const threadRepliesAnswer = z.object({
     .array(
       z.object({
         ts: z.string().regex(/^[0-9]{1,20}\.[0-9]{1,20}$/),
+        thread_ts: z.string().optional(),
         user: slackId.optional(),
         bot_id: z.string().max(64).optional(),
         subtype: z.string().max(64).optional(),
-        text: z.string().optional(),
+        text: z.string().default(""),
+        files: z.unknown().optional(),
+        x_files: z.unknown().optional(),
       }),
     )
     .max(1000),
@@ -959,11 +943,11 @@ export function createSlackBotApi(
   SlackPeopleDirectoryApi &
   SlackChannelMemberApi &
   SlackBotUserApi &
+  SlackTimeZoneApi &
   SlackChannelSharingApi &
   SlackThreadApi &
   SlackChannelHistoryApi &
   SlackSearchApi &
-  SlackCodeChannelApi &
   SlackDirectMessageApi {
   const call = slackCaller(options);
   const send = slackSender(options);
@@ -1025,6 +1009,7 @@ export function createSlackBotApi(
           ? {}
           : { user: found.author_user_id }),
         ...(found.is_author_bot ? { subtype: "bot_message" } : {}),
+        ...threadOfPermalink(found.permalink),
       }));
     },
 
@@ -1039,6 +1024,15 @@ export function createSlackBotApi(
         topic: channel.topic?.value ?? "",
         purpose: channel.purpose?.value ?? "",
       };
+    },
+
+    async timeZoneOf(token, userId) {
+      const { user } = await call(
+        "users.info",
+        { token, body: new URLSearchParams({ user: userId }) },
+        userTimeZoneAnswer,
+      );
+      return user.tz ?? null;
     },
 
     async botUserOf(token, botId) {
@@ -1085,15 +1079,15 @@ export function createSlackBotApi(
         threadRepliesAnswer,
       );
       return {
-        messages: answer.messages.slice(0, input.limit).map((message) => ({
-          ts: message.ts,
-          text: message.text ?? "",
-          ...(message.user === undefined ? {} : { user: message.user }),
-          ...(message.bot_id === undefined ? {} : { botId: message.bot_id }),
-          ...(message.subtype === undefined
-            ? {}
-            : { subtype: message.subtype }),
-        })),
+        messages: answer.messages
+          .slice(0, input.limit)
+          .map(postWithFiles)
+          .map(({ bot_id, user, thread_ts, ...message }) => ({
+            ...message,
+            ...(user === undefined ? {} : { user }),
+            ...(bot_id === undefined ? {} : { botId: bot_id }),
+            ...(thread_ts === undefined ? {} : { threadTs: thread_ts }),
+          })),
         nextCursor: answer.response_metadata?.next_cursor || null,
       };
     },
@@ -1305,23 +1299,6 @@ export function createSlackBotApi(
       );
     },
 
-    async createCodeChannel(botToken, input) {
-      const answer = await call(
-        "agents.conversations.create",
-        {
-          token: botToken,
-          body: {
-            name: input.name,
-            session_id: input.sessionId,
-            origin_channel_id: input.originChannelId,
-            origin_message_ts: input.originMessageTs,
-          },
-        },
-        z.object({ channel_id: slackId }),
-      );
-      return { channelId: answer.channel_id };
-    },
-
     async permalink(botToken, input) {
       const answer = await call(
         "chat.getPermalink",
@@ -1415,6 +1392,14 @@ export function createSlackBotApi(
 
     addReaction(botToken, input) {
       return send("reactions.add", botToken, {
+        channel: input.channelId,
+        timestamp: input.ts,
+        name: input.name,
+      });
+    },
+
+    removeReaction(botToken, input) {
+      return send("reactions.remove", botToken, {
         channel: input.channelId,
         timestamp: input.ts,
         name: input.name,

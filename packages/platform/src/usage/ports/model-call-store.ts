@@ -5,6 +5,7 @@ import type {
   ModelCallStreamError,
 } from "@werft-ai/contracts";
 import type { SessionViewer } from "../../sessions/ports/session-share-store.ts";
+import type { AgentUsageSpan } from "./usage-reader.ts";
 
 /** Whose calls a read may answer for, whatever else it asks. */
 export type ModelCallReader = {
@@ -13,6 +14,8 @@ export type ModelCallReader = {
   viewer: SessionViewer;
   /** The agents whose usage the viewer reads; null for every agent. */
   agentIds: readonly string[] | null;
+  /** Those they read only a part of, beside `agentIds`. */
+  spans?: readonly AgentUsageSpan[];
   /**
    * Beside those agents' calls, the viewer's own of any agent: of a session
    * they started, or a conversation's made for them.
@@ -194,6 +197,14 @@ export type ModelCallUsual = {
   cacheRead: number | null;
 };
 
+/** A tool a call asked for. */
+export type ModelCallTool = {
+  name: string;
+  occurredAt: Date;
+  durationMs: number | null;
+  outcome: "ok" | "failed" | "unknown";
+};
+
 /** What a call's own row does not hold, as its names are now. */
 export type ModelCallNames = {
   agentName: string | null;
@@ -235,8 +246,8 @@ export type ModelCallStore = {
     workspaceId: string,
     viewer: SessionViewer,
   ): Promise<readonly string[]>;
-  /** The agents the person is inside of, as an agent's usage is read. */
-  agentsInside(workspaceId: string, userId: string): Promise<string[]>;
+  /** `UsageReader.agentSpans`. */
+  agentSpans(workspaceId: string, userId: string): Promise<AgentUsageSpan[]>;
   /** The names of those of `ids` the workspace has. */
   agentNames(
     workspaceId: string,
@@ -306,6 +317,13 @@ export type ModelCallStore = {
     row: ModelCallRow,
     limit: number,
   ): Promise<{ calls: number; position: number; rows: ModelCallRow[] }>;
+  /** The tools the call asked for, in order; `row` is one of a read above. */
+  tools(row: ModelCallRow): Promise<ModelCallTool[]>;
+  /** The calls that asked for these uses of a tool, by the event of each. */
+  ofTools(
+    reader: ModelCallReader,
+    useEventIds: readonly number[],
+  ): Promise<ReadonlyMap<number, string>>;
   /** By the call's own number. */
   names(rows: readonly ModelCallRow[]): Promise<Map<string, ModelCallNames>>;
 };

@@ -326,7 +326,7 @@ async function installedAgent(
   };
   const activate = async (releaseId: string) => {
     const activated = await agents.activateAgent(owner, agentId, {
-      release_id: releaseId,
+      settings_id: releaseId,
       expected_revision: revision,
     });
     revision = activated.activation_revision;
@@ -463,7 +463,7 @@ describe.each(ENGINES)("the deployment welcome on %s", (engine) => {
     // No release is live yet: nothing to announce.
     expect(await outboxRows()).toEqual([]);
 
-    const { release: first } = await fixture.release();
+    const { settings: first } = await fixture.release();
     await fixture.activate(first.id);
     expect(await outboxRows()).toHaveLength(1);
 
@@ -474,7 +474,7 @@ describe.each(ENGINES)("the deployment welcome on %s", (engine) => {
     expect(await outboxRows()).toHaveLength(1);
 
     // A new release in the same channel: it heard its welcome already.
-    const { release: second } = await fixture.release("changed");
+    const { settings: second } = await fixture.release("changed");
     await fixture.activate(second.id);
     await fixture.activate(first.id);
 
@@ -495,7 +495,7 @@ describe.each(ENGINES)("the deployment welcome on %s", (engine) => {
         method: "chat.postMessage",
         channelId: channel,
         threadTs: null,
-        text: slackWelcomeText("Notes"),
+        text: slackWelcomeText("Notes", false),
       }),
     ]);
     // No thread, so no thread status to clear.
@@ -509,11 +509,11 @@ describe.each(ENGINES)("the deployment welcome on %s", (engine) => {
     ]);
     const fixture = await installedAgent();
     const first = await fixture.bind(home?.id ?? "", true);
-    const { release } = await fixture.release();
+    const { settings: release } = await fixture.release();
     await fixture.activate(release.id);
     const moved = await fixture.bind(other?.id ?? "", true);
     await fixture.finalize();
-    const { release: second } = await fixture.release("changed");
+    const { settings: second } = await fixture.release("changed");
     await fixture.activate(second.id);
     await fixture.bind(home?.id ?? "", true);
     await fixture.finalize();
@@ -528,7 +528,7 @@ describe.each(ENGINES)("the deployment welcome on %s", (engine) => {
     const [home] = slack.seedChannels([{ name: "home" }]);
     const fixture = await installedAgent();
     const bound = await fixture.bind(home?.id ?? "", true);
-    const { release } = await fixture.release();
+    const { settings: release } = await fixture.release();
     await fixture.activate(release.id);
     // What a welcome sent under the per-release key left behind.
     const legacy = `deployment-welcome:${fixture.agentId}:${release.id}:${bound.slack_binding.id}`;
@@ -537,7 +537,7 @@ describe.each(ENGINES)("the deployment welcome on %s", (engine) => {
       .set({ dedupeKey: legacy, status: "sent" })
       .where(eq(slackOutbox.kind, "welcome"));
 
-    const { release: second } = await fixture.release("changed");
+    const { settings: second } = await fixture.release("changed");
     await fixture.activate(second.id);
     await fixture.finalize();
 
@@ -549,7 +549,7 @@ describe.each(ENGINES)("the deployment welcome on %s", (engine) => {
     const channel = home?.id ?? "";
     const fixture = await installedAgent();
     const before = await fixture.bind(channel, true);
-    const { release } = await fixture.release();
+    const { settings: release } = await fixture.release();
     await fixture.activate(release.id);
     // What revoking the install's identity does to its bindings.
     await db
@@ -560,7 +560,7 @@ describe.each(ENGINES)("the deployment welcome on %s", (engine) => {
     const after = await fixture.bind(channel, true);
     expect(after.slack_binding.id).not.toBe(before.slack_binding.id);
     await fixture.finalize();
-    const { release: second } = await fixture.release("changed");
+    const { settings: second } = await fixture.release("changed");
     await fixture.activate(second.id);
 
     expect((await outboxRows()).map((row) => row.dedupeKey)).toEqual([
@@ -572,7 +572,7 @@ describe.each(ENGINES)("the deployment welcome on %s", (engine) => {
     const [home] = slack.seedChannels([{ name: "secret", isPrivate: true }]);
     const channel = home?.id ?? "";
     const fixture = await installedAgent();
-    const { release } = await fixture.release();
+    const { settings: release } = await fixture.release();
     await fixture.activate(release.id);
 
     const bound = await fixture.bind(channel, false);
@@ -615,8 +615,8 @@ describe.each(ENGINES)("the deployment welcome on %s", (engine) => {
     const channel = home?.id ?? "";
     const fixture = await installedAgent();
     const bound = await fixture.bind(channel, false);
-    const { release: first } = await fixture.release();
-    const { release: second } = await fixture.release("changed");
+    const { settings: first } = await fixture.release();
+    const { settings: second } = await fixture.release("changed");
     await fixture.activate(first.id);
     await fixture.activate(second.id);
     await fixture.activate(first.id);
@@ -648,7 +648,7 @@ describe.each(ENGINES)("the deployment welcome on %s", (engine) => {
     expect(bound.slack_binding.membership).toBeUndefined();
     expect(callsOf("conversations.join")).toBe(0);
 
-    const { release } = await fixture.release();
+    const { settings: release } = await fixture.release();
     await fixture.activate(release.id);
     await settled(() => callsOf("conversations.join") > 0);
     // The enqueue follows the join.
@@ -667,7 +667,7 @@ describe.each(ENGINES)("the deployment welcome on %s", (engine) => {
     const fixture = await installedAgent();
     const bound = await fixture.bind(home?.id ?? "", true);
     const elsewhere = await fixture.bind(other?.id ?? "", false);
-    const { release } = await fixture.release();
+    const { settings: release } = await fixture.release();
     await fixture.activate(release.id);
     const [row] = await outboxRows();
     if (!row) throw new Error("no welcome");
@@ -724,7 +724,7 @@ describe.each(ENGINES)("the deployment welcome on %s", (engine) => {
 
     // R1 → R2 → R1 while a welcome for R1 was on its way: R1 is active
     // again, and still a rollback.
-    const { release: second } = await fixture.release("changed");
+    const { settings: second } = await fixture.release("changed");
     await fixture.activate(second.id);
     await fixture.activate(release.id);
     expect(
@@ -770,7 +770,7 @@ describe.each(ENGINES)("the deployment welcome on %s", (engine) => {
     const [archived] = slack.seedChannels([{ name: "old", isArchived: true }]);
     const [locked] = slack.seedChannels([{ name: "locked" }]);
     const fixture = await installedAgent();
-    const { release } = await fixture.release();
+    const { settings: release } = await fixture.release();
     await fixture.activate(release.id);
 
     expect(
@@ -806,7 +806,7 @@ describe.each(ENGINES)("the deployment welcome on %s", (engine) => {
     const channel = home?.id ?? "";
     const fixture = await installedAgent(null);
     const bound = await fixture.bind(channel, true);
-    const { release } = await fixture.release();
+    const { settings: release } = await fixture.release();
     await fixture.activate(release.id);
     await fixture.finalize();
     // Joined, with a release live, and still no row: the API cannot tell

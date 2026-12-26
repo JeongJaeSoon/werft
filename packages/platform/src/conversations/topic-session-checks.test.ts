@@ -337,7 +337,7 @@ describe("a topic session and its agent's instructions", () => {
         message: INSTRUCTIONS_LEFT_OUT_EVENT,
         workspace_id: scope.workspace_id,
         agent_id: scope.agent_id,
-        turn_id: turn.turn_id,
+        conversation_turn_id: turn.turn_id,
         reason: "no_room",
       },
     ]);
@@ -720,6 +720,7 @@ describe("createTopicSessionChecks", () => {
               row.readInternal = true;
               return true;
             },
+            readTooMuch: async () => false,
           },
         } as unknown as Parameters<typeof createConversationReadTools>[0]);
         state.sharing = during;

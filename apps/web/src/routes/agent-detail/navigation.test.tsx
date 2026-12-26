@@ -121,7 +121,7 @@ describe("useAgentTabs", () => {
       return [at, result.current.tab];
     });
     expect(opened.slice(1)).toEqual([
-      ["releases", "settings"],
+      ["history", "settings"],
       ["admins", "permissions"],
     ]);
   });

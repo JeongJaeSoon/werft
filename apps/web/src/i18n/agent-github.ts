@@ -69,7 +69,7 @@ export const agentGitHubKo = {
     "워크스페이스가 앱 연동 > GitHub에서 연 기능 안에서 이 에이전트에게 켭니다. 병합, 리뷰 승인, workflow 실행은 꺼진 채로 시작하고, 브랜치 보호처럼 GitHub가 막는 것은 저장소 설정을 따릅니다. 바꾸면 바로 저장합니다. 켠 것은 새 세션과 다음 턴부터, 끈 것은 도는 턴에도 바로 적용합니다.",
   "agentGitHub.base": "PR 열고 고치기",
   "agentGitHub.baseHint":
-    "agent/<세션> 브랜치로 push하고, PR을 열고, 코멘트를 답니다.",
+    "세션의 셸(Bash)에서 git으로 push하고, 올린 브랜치로 PR을 열고, 코멘트를 답니다. Bash를 쓸 수 없으면 push도, PR 열기도, CI 결과 읽기도 하지 못합니다.",
   "agentGitHub.baseState": "늘 켜짐",
   "agentGitHub.feature.review": "리뷰 승인",
   "agentGitHub.feature.reviewHint":
@@ -99,7 +99,7 @@ export const agentGitHubKo = {
   "agentGitHub.push.unblock": "막음 풀기",
   "agentGitHub.push.unblockTitle": "push 막음을 풀까요?",
   "agentGitHub.push.unblockBody":
-    "풀면 에이전트가 사람의 승인 없이 기본 브랜치가 아닌 브랜치로 push합니다. 이 화면에서는 다시 막을 수 없습니다. 막으려면 GitHub의 저장소 규칙이나 이 탭의 저장소 스위치를 쓰세요.",
+    "풀면 에이전트가 사람의 승인 없이 켜 둔 저장소의 어느 브랜치로든 push합니다. 이 화면에서는 다시 막을 수 없습니다. 막으려면 GitHub의 저장소 규칙이나 이 탭의 저장소 스위치를 쓰세요.",
   "agentGitHub.push.unblocked": "push 막음을 풀었습니다.",
   "agentGitHub.featureReason.app_permission_missing":
     "App에 이 권한이 없습니다.",
@@ -145,6 +145,8 @@ export const agentGitHubKo = {
   "agentGitHub.activity.set_agent_github.on": "GitHub 사용 켬",
   "agentGitHub.activity.set_agent_github.off": "GitHub 사용 끔",
   "agentGitHub.activity.set_agent_github.settings": "GitHub 설정 저장",
+  "agentGitHub.activity.set_agent_github.managing_team":
+    "담당 팀이 바뀌어 저장소를 끊음",
   "agentGitHub.activity.create_agent_release":
     "에이전트 설정 저장(GitHub 설정이 바뀜)",
   "agentGitHub.activity.activate_agent": "저장한 설정 적용(GitHub 설정이 바뀜)",
@@ -157,7 +159,7 @@ export const agentGitHubKo = {
   "agentGitHub.activity.review_pull_request": "리뷰",
   "agentGitHub.activity.review_pull_request.failed": "리뷰 거절",
   "agentGitHub.activity.session": "세션",
-  "agentGitHub.activity.release": "설정 {release}",
+  "agentGitHub.activity.settings": "설정 {settings}",
   "agentGitHub.activity.byAdmin": "에이전트 관리자가 변경",
   "agentGitHub.purpose.clone": "clone",
   "agentGitHub.purpose.push": "push",
@@ -274,7 +276,7 @@ export const agentGitHubEn: Record<keyof typeof agentGitHubKo, string> = {
     "Turned on for this agent, within what the workspace opens in App integrations > GitHub. Merging, approving reviews and running workflows start off, and what GitHub enforces, such as branch protection, follows the repository's settings. A change saves at once: what you turn on applies from new sessions and the next turn, what you turn off applies to a running turn too.",
   "agentGitHub.base": "Open and update PRs",
   "agentGitHub.baseHint":
-    "Pushes to agent/<session> branches, opens PRs and comments.",
+    "Pushes with git in the session's shell (Bash), opens PRs from the branches it pushed, and comments. Without Bash it cannot push, open PRs or read CI results.",
   "agentGitHub.baseState": "Always on",
   "agentGitHub.feature.review": "Approve reviews",
   "agentGitHub.feature.reviewHint":
@@ -304,7 +306,7 @@ export const agentGitHubEn: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.push.unblock": "Unblock",
   "agentGitHub.push.unblockTitle": "Unblock pushes?",
   "agentGitHub.push.unblockBody":
-    "The agent then pushes to branches other than the default branch without a person's approval. This screen cannot block it again. To block pushes, use the repository's rules on GitHub or the repository switches on this tab.",
+    "The agent then pushes to any branch of its repositories without a person's approval. This screen cannot block it again. To block pushes, use the repository's rules on GitHub or the repository switches on this tab.",
   "agentGitHub.push.unblocked": "Pushes are unblocked.",
   "agentGitHub.featureReason.app_permission_missing":
     "The App lacks this permission.",
@@ -350,6 +352,8 @@ export const agentGitHubEn: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.activity.set_agent_github.on": "GitHub turned on",
   "agentGitHub.activity.set_agent_github.off": "GitHub turned off",
   "agentGitHub.activity.set_agent_github.settings": "GitHub settings saved",
+  "agentGitHub.activity.set_agent_github.managing_team":
+    "Repositories cut as the responsible team changed",
   "agentGitHub.activity.create_agent_release":
     "Agent settings saved (GitHub settings changed)",
   "agentGitHub.activity.activate_agent":
@@ -363,7 +367,7 @@ export const agentGitHubEn: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.activity.review_pull_request": "Review",
   "agentGitHub.activity.review_pull_request.failed": "Review refused",
   "agentGitHub.activity.session": "Session",
-  "agentGitHub.activity.release": "Settings {release}",
+  "agentGitHub.activity.settings": "Settings {settings}",
   "agentGitHub.activity.byAdmin": "Changed by an agent admin",
   "agentGitHub.purpose.clone": "clone",
   "agentGitHub.purpose.push": "push",
@@ -481,7 +485,7 @@ export const agentGitHubJa: Record<keyof typeof agentGitHubKo, string> = {
     "ワークスペースが アプリ連携 > GitHub で開いた機能の範囲で、このエージェントにオンにします。マージ、レビュー承認、ワークフローの実行はオフで始まり、ブランチ保護のように GitHub が止めるものはリポジトリの設定に従います。変えるとすぐ保存されます。オンにしたものは新しいセッションと次のターンから、オフにしたものは実行中のターンにもすぐ適用されます。",
   "agentGitHub.base": "PR の作成と更新",
   "agentGitHub.baseHint":
-    "agent/<セッション> ブランチに push し、PR を開き、コメントします。",
+    "セッションのシェル（Bash）から git で push し、push したブランチから PR を開き、コメントします。Bash を使えないと、push も、PR を開くことも、CI 結果を読むこともできません。",
   "agentGitHub.baseState": "常にオン",
   "agentGitHub.feature.review": "レビューの承認",
   "agentGitHub.feature.reviewHint":
@@ -511,7 +515,7 @@ export const agentGitHubJa: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.push.unblock": "停止を解除",
   "agentGitHub.push.unblockTitle": "push の停止を解除しますか?",
   "agentGitHub.push.unblockBody":
-    "解除すると、エージェントは人の承認なしで既定ブランチ以外のブランチに push します。この画面では再び止められません。止めるには、GitHub のリポジトリルールか、このタブのリポジトリのスイッチを使ってください。",
+    "解除すると、エージェントは人の承認なしでリポジトリのどのブランチにも push します。この画面では再び止められません。止めるには、GitHub のリポジトリルールか、このタブのリポジトリのスイッチを使ってください。",
   "agentGitHub.push.unblocked": "push の停止を解除しました。",
   "agentGitHub.featureReason.app_permission_missing":
     "App にこの権限がありません。",
@@ -557,6 +561,8 @@ export const agentGitHubJa: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.activity.set_agent_github.on": "GitHub をオン",
   "agentGitHub.activity.set_agent_github.off": "GitHub をオフ",
   "agentGitHub.activity.set_agent_github.settings": "GitHub 設定を保存",
+  "agentGitHub.activity.set_agent_github.managing_team":
+    "担当チームの変更でリポジトリを切断",
   "agentGitHub.activity.create_agent_release":
     "エージェントの設定を保存（GitHub の設定を変更）",
   "agentGitHub.activity.activate_agent":
@@ -570,7 +576,7 @@ export const agentGitHubJa: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.activity.review_pull_request": "レビュー",
   "agentGitHub.activity.review_pull_request.failed": "レビューの拒否",
   "agentGitHub.activity.session": "セッション",
-  "agentGitHub.activity.release": "設定 {release}",
+  "agentGitHub.activity.settings": "設定 {settings}",
   "agentGitHub.activity.byAdmin": "エージェント管理者が変更",
   "agentGitHub.purpose.clone": "clone",
   "agentGitHub.purpose.push": "push",

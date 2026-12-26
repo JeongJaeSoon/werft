@@ -224,7 +224,7 @@ export interface ConversationCallStore {
   countMalformed(input: { callId: ConversationCallId }): Promise<void>;
   /**
    * Times out, as giveUpAtomic does, up to `limit` calls of no turn still in
-   * flight past CONVERSATION_CALL_STALE_MS from their start, the oldest
+   * flight past PROVIDER_EXCHANGE_LEASE_MS from their start, the oldest
    * first: their caller died or never gave them up. Says which.
    */
   timeOutStale(input: {
@@ -428,7 +428,9 @@ export type ConversationMentionTurnIssue =
   // The message is marked deleted.
   | { outcome: "source_deleted" }
   // A try again whose agent's rollout is no longer on.
-  | { outcome: "rollout_off" };
+  | { outcome: "rollout_off" }
+  // A try again whose agent is paused now.
+  | { outcome: "agent_inactive" };
 
 export type ConversationTurnPermitIssue =
   // `place`: the conversation's kind, which says what the turn may decide.

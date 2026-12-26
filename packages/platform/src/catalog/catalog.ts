@@ -209,6 +209,24 @@ export function billingFitsEndpoint(provider: {
 // just `{ kind: github_app }`, the repository uses the App registered in the
 // console and the installation GitHub reports for it.
 export const GITHUB_API_BASE = "https://api.github.com";
+
+/**
+ * Where an App's API answers and the path it stands under (`/api/v3` on an
+ * Enterprise Server); null for one served without TLS, which `gh` never asks.
+ */
+export function githubApiAddress(
+  apiBase: string,
+): { host: string; port: number; root: string } | null {
+  const { protocol, hostname, port, pathname } = new URL(apiBase);
+  return protocol === "https:"
+    ? {
+        host: hostname,
+        port: port === "" ? 443 : Number(port),
+        root: pathname.replace(/\/+$/, ""),
+      }
+    : null;
+}
+
 const githubAppAuthSchema = z
   .object({
     kind: z.literal("github_app"),

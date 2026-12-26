@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { SLACK_INBOUND_MAX_ATTEMPTS } from "@werft-ai/contracts";
 import { SessionServiceError } from "@werft-ai/platform";
 import { slackAiLabelBlock } from "./slack-ai-label.ts";
 import { slackOwnershipLostNotice } from "./slack-prompts.ts";
@@ -75,6 +76,28 @@ describe("slackWorkStatus", () => {
   );
 });
 
+/** A command's post in a DM thread, with work there or none. */
+const postIn = (work: boolean, attempts = 1) => ({
+  workspaceId: "workspace",
+  agentId: "agent",
+  installationId: "installation",
+  claim: {
+    slackAppId: "A0APP",
+    appId: "app",
+    agentId: "agent",
+    teamId: "T0TEAM",
+    attempts,
+  },
+  event: { channel: "D0DM", ts: "100.000200", user: "U0PERSON" },
+  user: { id: "U0PERSON", team_id: "T0TEAM" } as never,
+  threadTs: "100.000100",
+  dm: true,
+  route: work
+    ? { link: { id: "link" }, sessionId: "session" }
+    : { link: null, sessionId: null },
+  ids: {},
+});
+
 /** `!status` in a DM thread with work, which the decision lets its writer read. */
 function statusAsked(
   refusal: Error,
@@ -116,27 +139,7 @@ function statusAsked(
     logger: { info: () => {}, warn: () => {} },
     connectUrl: "",
   } as unknown as ThreadCommandDeps;
-  const done = runThreadCommand(
-    deps,
-    { name: "status" },
-    {
-      workspaceId: "workspace",
-      agentId: "agent",
-      installationId: "installation",
-      claim: {
-        slackAppId: "A0APP",
-        appId: "app",
-        agentId: "agent",
-        teamId: "T0TEAM",
-      },
-      event: { channel: "D0DM", ts: "100.000200", user: "U0PERSON" },
-      user: { id: "U0PERSON", team_id: "T0TEAM" } as never,
-      threadTs: "100.000100",
-      dm: true,
-      route: { link: { id: "link" }, sessionId: "session" },
-      ids: {},
-    },
-  );
+  const done = runThreadCommand(deps, { name: "status" }, postIn(true));
   return { notices, done };
 }
 
@@ -198,29 +201,7 @@ describe("`!status` in a thread whose progress lines are muted", () => {
       logger: { info: () => {}, warn: () => {} },
       connectUrl: "",
     } as unknown as ThreadCommandDeps;
-    await runThreadCommand(
-      deps,
-      { name: "status" },
-      {
-        workspaceId: "workspace",
-        agentId: "agent",
-        installationId: "installation",
-        claim: {
-          slackAppId: "A0APP",
-          appId: "app",
-          agentId: "agent",
-          teamId: "T0TEAM",
-        },
-        event: { channel: "D0DM", ts: "100.000200", user: "U0PERSON" },
-        user: { id: "U0PERSON", team_id: "T0TEAM" } as never,
-        threadTs: "100.000100",
-        dm: true,
-        route: work
-          ? { link: { id: "link" }, sessionId: "session" }
-          : { link: null, sessionId: null },
-        ids: {},
-      },
-    );
+    await runThreadCommand(deps, { name: "status" }, postIn(work));
     return notices;
   };
   const retrying = { message: "statusRetrying", count: 2 };
@@ -250,6 +231,185 @@ describe("`!status` in a thread whose progress lines are muted", () => {
       expect(told).not.toContainEqual(late);
     },
   );
+});
+
+describe("`!restart`", () => {
+  const WAIT = {
+    type: "wait",
+    id: "w1",
+    until: new Date(0),
+    block: null,
+    target: { kind: "pr_checks", pullRequestNumber: 7 },
+  };
+  const LOOK = {
+    type: "follow_up",
+    id: "f1",
+    until: new Date(0),
+    block: null,
+  };
+
+  function asked(
+    went: unknown,
+    { work = true, attempts = 1, items = [] as unknown[] } = {},
+  ) {
+    const seen = {
+      alone: [] as unknown[],
+      thread: [] as unknown[],
+      keys: [] as unknown[],
+    };
+    const deps = {
+      agents: {
+        resolveSlackEvent: async () => ({
+          status: "resolved",
+          workspaceId: "workspace",
+          agentId: "agent",
+          installationId: "installation",
+        }),
+      },
+      bindings: {
+        ensureDmBinding: async () => ({ mode: "on", status: "ready" }),
+        resolveSlackChannel: async () => null,
+      },
+      links: { resolveLinkedSubject: async () => ({ status: "unlinked" }) },
+      authorization: { authorize: async () => ({ outcome: "allow" }) },
+      buffer: {
+        place: async () => ({
+          rollout: "on",
+          agentActive: true,
+          channelState: "active",
+        }),
+      },
+      stops: {
+        restart: async (_caller: unknown, id: string, input: unknown) => {
+          seen.keys.push([id, input]);
+          if (went instanceof Error) throw went;
+          return went;
+        },
+      },
+      restarts: { list: async () => [{ items }, { items: [WAIT, WAIT] }] },
+      notices: {
+        record: async (line: { notice: unknown }) => {
+          seen.alone.push(line.notice);
+        },
+        recordInThread: async (line: Record<string, unknown>) => {
+          const { notice, more, restarted, sessionLinkId } = line;
+          seen.thread.push({ notice, more, restarted, sessionLinkId });
+        },
+      },
+      logger: { info: () => {}, warn: () => {} },
+      connectUrl: "",
+    } as unknown as ThreadCommandDeps;
+    const done = runThreadCommand(
+      deps,
+      { name: "restart" },
+      postIn(work, attempts),
+    );
+    return { seen, done };
+  }
+
+  test("the thread hears once what it stopped, what it left undone and each wait it ended, the last restart's alone", async () => {
+    const { seen, done } = asked(
+      { outcome: "restarted", interrupted: true, cancelled: 2, closed: false },
+      { items: [WAIT, LOOK] },
+    );
+    expect(await done).toBe(true);
+    expect(seen.keys).toEqual([
+      ["session", { idempotencyKey: "slack-cmd:T0TEAM:D0DM:100.000200" }],
+    ]);
+    expect(seen.thread).toEqual([
+      {
+        notice: { message: "restarted" },
+        more: [
+          { message: "restartStoppedTurn" },
+          { message: "restartCancelled", count: 2 },
+          { message: "restartEnded", count: 2 },
+        ],
+        restarted: {
+          sessionId: "session",
+          items: [WAIT, { ...LOOK, target: null }],
+        },
+        // A muted thread hears it too.
+        sessionLinkId: null,
+      },
+    ]);
+    expect(seen.alone).toEqual([]);
+  });
+
+  test("with nothing running, waiting or ended, the line says only that it started over", async () => {
+    const { seen, done } = asked({
+      outcome: "restarted",
+      interrupted: false,
+      cancelled: 0,
+      closed: false,
+    });
+    await done;
+    expect(seen.thread).toMatchObject([
+      { notice: { message: "restarted" }, more: [] },
+    ]);
+  });
+
+  test("a task that had not begun is told closed, not started over", async () => {
+    const { seen, done } = asked(
+      {
+        outcome: "restarted",
+        interrupted: false,
+        cancelled: 1,
+        closed: true,
+      },
+      { items: [WAIT] },
+    );
+    await done;
+    expect(seen.thread).toMatchObject([
+      {
+        notice: { message: "taskStoppedBeforeStart" },
+        more: [{ message: "restartEnded", count: 1 }],
+        restarted: { items: [WAIT] },
+      },
+    ]);
+  });
+
+  test("a thread with no work tells its writer alone, and asks no session", async () => {
+    const { seen, done } = asked(null, { work: false });
+    expect(await done).toBe(true);
+    expect(seen).toEqual({
+      alone: [{ message: "restartNothing" }],
+      thread: [],
+      keys: [],
+    });
+  });
+
+  test.each([
+    ["not_permitted", "restartNotPermitted"],
+    ["restricted", "restrictedByAdmin"],
+    ["closed", "restartClosed"],
+    ["recovery_required", "needsPersonRecovery"],
+  ])(
+    "%s tells its writer alone why, and is no input",
+    async (outcome, message) => {
+      const { seen, done } = asked({ outcome });
+      expect(await done).toBe(true);
+      expect(seen.alone).toEqual([{ message }]);
+      expect(seen.thread).toEqual([]);
+    },
+  );
+
+  test("a failure that may clear is tried again unsaid, and told on the last try", async () => {
+    const down = new Error("the database is gone");
+    const early = asked(down);
+    await expect(early.done).rejects.toBe(down);
+    expect(early.seen.alone).toEqual([]);
+    const last = asked(down, { attempts: SLACK_INBOUND_MAX_ATTEMPTS });
+    await expect(last.done).rejects.toBe(down);
+    expect(last.seen.alone).toEqual([{ message: "stopGaveUp" }]);
+  });
+
+  test("a refusal waiting cannot clear is told at once and not tried again", async () => {
+    const { seen, done } = asked(
+      new SessionServiceError("IDEMPOTENCY_CONFLICT", "no"),
+    );
+    expect(await done).toBe(true);
+    expect(seen.alone).toEqual([{ message: "stopFailed" }]);
+  });
 });
 
 describe("`!status` of work its session then refuses", () => {

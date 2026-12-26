@@ -2,6 +2,7 @@ import {
   apiErrorResponseSchema,
   type ChannelReadTool,
   CONVERSATION_RUNTIME_ROUTE_PREFIX,
+  CONVERSATION_RUNTIME_ROUTES,
   CONVERSATION_TURN_DECISION_VALUES,
   type CONVERSATION_TURN_REPOSITORY_READ_TOOLS,
   type ConversationDecision,
@@ -13,12 +14,12 @@ import {
   type ConversationTurnId,
   type ConversationTurnResult,
   type ConversationTurnTake,
-  conversationDecisionToolResponseSchema,
+  type ConversationWaitToolResponse,
   conversationHeartbeatResponseSchema,
   conversationNextTurnResponseSchema,
-  conversationReadToolResponseSchema,
   conversationTurnResultResponseSchema,
 } from "@werft-ai/contracts";
+import type { ConversationWaitToolArgs } from "@werft-ai/contracts/conversation-waits";
 import { WorkerGatewayRequestError } from "@werft-ai/runtime-core";
 import { isTransientStatus } from "../gateway-client.ts";
 import { messageOf } from "../message-of.ts";
@@ -71,6 +72,12 @@ export interface ConversationTurnSource {
     decision: ConversationDecision,
     signal: AbortSignal,
   ): Promise<ConversationDecisionToolResponse | { outcome: "turn_not_held" }>;
+  /** One wait tool call, as readTool. */
+  waitTool(
+    turn: Pick<ConversationRuntimeTurn, "turn_id" | "lease_id">,
+    args: ConversationWaitToolArgs,
+    signal: AbortSignal,
+  ): Promise<ConversationWaitToolResponse | { outcome: "turn_not_held" }>;
   /**
    * Tells the control host the leases this runtime holds, which keeps each
    * from ending while the beats come. Returns the turns named that it holds
@@ -81,6 +88,10 @@ export interface ConversationTurnSource {
     signal: AbortSignal,
   ): Promise<ConversationTurnId[]>;
 }
+
+/** What a tool's route answers, as the contract has it. */
+type ToolAnswer<Path extends keyof typeof CONVERSATION_RUNTIME_ROUTES> =
+  ReturnType<(typeof CONVERSATION_RUNTIME_ROUTES)[Path]["response"]["parse"]>;
 
 /** Only the call this client makes, so a test double need not be a whole fetch. */
 export type FetchLike = (input: string, init: RequestInit) => Promise<Response>;
@@ -155,10 +166,13 @@ export class HttpConversationTurnSource implements ConversationTurnSource {
         takes: [
           "reads_first",
           "repository_read_tools",
+          "wait_tools",
           "channel_read_tools",
           "instructions_notice",
           "instructions_bytes",
+          "hide_ask",
           "beats_at_once",
+          "telemetry",
         ] satisfies ConversationTurnTake[],
       },
       AbortSignal.any([
@@ -203,8 +217,35 @@ export class HttpConversationTurnSource implements ConversationTurnSource {
     call: ConversationReadCall,
     signal: AbortSignal,
   ): Promise<ConversationReadToolResponse | { outcome: "turn_not_held" }> {
+    return this.callTool("/read-tool", turn, call, signal);
+  }
+
+  async decisionTool(
+    turn: Pick<ConversationRuntimeTurn, "turn_id" | "lease_id">,
+    decision: ConversationDecision,
+    signal: AbortSignal,
+  ): Promise<ConversationDecisionToolResponse | { outcome: "turn_not_held" }> {
+    return this.callTool("/decision-tool", turn, { decision }, signal);
+  }
+
+  async waitTool(
+    turn: Pick<ConversationRuntimeTurn, "turn_id" | "lease_id">,
+    args: ConversationWaitToolArgs,
+    signal: AbortSignal,
+  ): Promise<ConversationWaitToolResponse | { outcome: "turn_not_held" }> {
+    return this.callTool("/wait-tool", turn, { args }, signal);
+  }
+
+  private async callTool<
+    Path extends "/read-tool" | "/decision-tool" | "/wait-tool",
+  >(
+    path: Path,
+    turn: Pick<ConversationRuntimeTurn, "turn_id" | "lease_id">,
+    call: object,
+    signal: AbortSignal,
+  ): Promise<ToolAnswer<Path> | { outcome: "turn_not_held" }> {
     const response = await this.post(
-      "/read-tool",
+      path,
       {
         runtime_id: this.options.runtimeId,
         turn_id: turn.turn_id,
@@ -217,37 +258,9 @@ export class HttpConversationTurnSource implements ConversationTurnSource {
       ]),
     );
     if (response.ok) {
-      return conversationReadToolResponseSchema.parse(await response.json());
-    }
-    if ([403, 404, 409].includes(response.status)) {
-      await response.body?.cancel();
-      return { outcome: "turn_not_held" };
-    }
-    throw await refusal(response);
-  }
-
-  async decisionTool(
-    turn: Pick<ConversationRuntimeTurn, "turn_id" | "lease_id">,
-    decision: ConversationDecision,
-    signal: AbortSignal,
-  ): Promise<ConversationDecisionToolResponse | { outcome: "turn_not_held" }> {
-    const response = await this.post(
-      "/decision-tool",
-      {
-        runtime_id: this.options.runtimeId,
-        turn_id: turn.turn_id,
-        lease_id: turn.lease_id,
-        decision,
-      },
-      AbortSignal.any([
-        signal,
-        AbortSignal.timeout(this.options.requestTimeoutMs),
-      ]),
-    );
-    if (response.ok) {
-      return conversationDecisionToolResponseSchema.parse(
+      return CONVERSATION_RUNTIME_ROUTES[path].response.parse(
         await response.json(),
-      );
+      ) as ToolAnswer<Path>;
     }
     if ([403, 404, 409].includes(response.status)) {
       await response.body?.cancel();

@@ -24,6 +24,11 @@ export const JUDGMENT_BATCH_DEADLINE_MS = 120_000;
  */
 export const OVERHEARD_FRESH_MS = 3 * 60_000;
 /**
+ * How long after its post an answer decided on but never started (its server
+ * went down, a write failed) is still gone on with; past it, never.
+ */
+export const ANSWER_RESUME_MS = 10 * 60_000;
+/**
  * How long the posts of a batch that ended without reading them (its judge
  * died or threw, its call failed or was not made, or a catch-up's was not)
  * wait before a catch-up takes them again: they are not asked for in a loop.

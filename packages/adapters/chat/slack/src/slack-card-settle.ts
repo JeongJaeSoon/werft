@@ -1,4 +1,9 @@
-import { DEFAULT_USER_LOCALE, slackMessageUrl } from "@werft-ai/contracts";
+import {
+  DEFAULT_USER_LOCALE,
+  slackMessageUrl,
+  waitNoticeText,
+  waitOverText,
+} from "@werft-ai/contracts";
 import type {
   SurfaceCardClaim,
   SurfaceCardRendered,
@@ -6,6 +11,7 @@ import type {
   SurfaceToldPlace,
 } from "@werft-ai/platform";
 import { messageOf, SURFACE_CARD_SETTLE_WINDOW_MS } from "@werft-ai/platform";
+import { slackReplyAgain } from "./outbox-delivery.ts";
 import { slackAiLabelSuffix, withSlackAiLabel } from "./slack-ai-label.ts";
 import {
   type SlackIntroductionItem,
@@ -17,7 +23,13 @@ import {
   SlackRateLimitedError,
 } from "./slack-config-api.ts";
 import type { SlackInboxLogger } from "./slack-inbox.ts";
-import { sessionUrl, slackOutboxGuard } from "./slack-outbox-render.ts";
+import {
+  sessionUrl,
+  slackOutboxFoot,
+  slackOutboxGuard,
+  slackWerftNoticeLine,
+} from "./slack-outbox-render.ts";
+import type { SlackPostFootReader } from "./slack-post-foot.ts";
 import { withPromptExpiry } from "./slack-prompt-expiry.ts";
 import {
   guardSlackCardBlocks,
@@ -35,6 +47,7 @@ import {
   slackExpiredTaskProposalMessage,
   slackStartedTaskProposalMessage,
 } from "./slack-task-proposal.ts";
+import { slackWaitArmedBlocks } from "./slack-wait-notice.ts";
 
 /** Lease 60s, takeover grace 30s, window 5 min. */
 export const SLACK_CARD_SETTLE_TIMING = {
@@ -64,6 +77,10 @@ type DrawnCard = {
   rendered: SurfaceCardRendered;
   text: string;
   blocks: unknown[];
+  /** What Werft's line says of it, as escaped mrkdwn. */
+  foot?: string;
+  /** The text and blocks have their line already. */
+  whole?: true;
 };
 
 /**
@@ -118,6 +135,41 @@ async function drawChoice(
       };
     }
     return "keep";
+  }
+  // A wait's line is Werft's own grey line still, over no [Turn off].
+  if (claim.body.wait_id !== undefined) {
+    const wait = await store.wait(claim);
+    if (wait === null) return null;
+    const locale = claim.body.locale ?? DEFAULT_USER_LOCALE;
+    if (wait.endReason === null) {
+      // As it was posted, unless an emergency stop holds the wait: it says so
+      // until the wait goes on, over its [Turn off] all the while.
+      const { stopped } = wait;
+      const edited =
+        claim.rendered === "waitStopped" || claim.uncertain || claim.inherited;
+      if (!stopped && !edited) return "keep";
+      const text = stopped
+        ? waitNoticeText(locale, wait, {
+            is: "held",
+            reason: "emergency_stopped",
+          })
+        : claim.body.text;
+      return {
+        rendered: stopped ? "waitStopped" : "open",
+        text,
+        blocks: slackWaitArmedBlocks({
+          locale,
+          waitId: claim.body.wait_id,
+          line: slackWerftNoticeLine(text, locale),
+        }),
+      };
+    }
+    const text = waitOverText(locale, wait, wait.endReason, wait.atWork);
+    return {
+      rendered: "done",
+      text,
+      blocks: [slackWerftNoticeLine(text, locale)],
+    };
   }
   // A routine draft's card loses its [Start] once its proposal expired or
   // was turned on; drawn again from the draft it went out with.
@@ -202,7 +254,7 @@ async function drawChoice(
     const settled = slackSettledCard(card, guard);
     return settled === null ? null : { rendered: result, ...settled };
   }
-  // A push card left from before push approval was removed: its request
+  // A push card left from an earlier version: its request
   // closes without a push, which redraws it then.
   if (card.display.kind === "push") return open;
   return {
@@ -214,6 +266,21 @@ async function drawChoice(
       kind: card.display.kind,
       linkUrl: claim.body.link_url ?? null,
     }),
+  };
+}
+
+/** A reply as it went out, with the line it should carry now. */
+async function drawReply(
+  claim: SurfaceCardClaim,
+  read: (() => ReturnType<SlackPostFootReader>) | undefined,
+): Promise<DrawnCard | "keep" | null> {
+  const now = await read?.();
+  if (now === undefined) return "keep";
+  if (now === null) return null;
+  return {
+    rendered: now.rendered,
+    ...slackReplyAgain(claim, now.foot, claim.aiLabel),
+    whole: true,
   };
 }
 
@@ -245,6 +312,8 @@ export async function settleSlackCards(deps: {
    * now. Without it such a card is left to the next pass.
    */
   mayTell?: (told: SurfaceToldPlace) => Promise<"yes" | "no" | "unknown">;
+  /** The line under a reply or an open question; without it, none is redrawn. */
+  foot?: SlackPostFootReader;
   /** For a started proposal's session link; none without it. */
   consoleOrigin?: string | null;
   batchSize: number;
@@ -311,11 +380,23 @@ export async function settleSlackCards(deps: {
           continue;
         }
         const may = claim.told ? await deps.mayTell?.(claim.told) : "yes";
+        // A reply is only ever drawn again with its own words, so where they
+        // may not be told any more it stays as it is.
+        if (
+          claim.reply === true &&
+          (claim.detached === true || may === "no" || deps.foot === undefined)
+        ) {
+          await store.abandon(claim, "reply_withheld");
+          pass.abandoned += 1;
+          continue;
+        }
         // Left as it is while its request waits, and drawn without what was
         // asked and answered once it ends.
         if (
           may === undefined ||
-          (may !== "yes" && (await store.turnWaits(claim)))
+          (may !== "yes" &&
+            claim.reply !== true &&
+            (await store.turnWaits(claim)))
         ) {
           await store.defer(claim, {
             retryInMs: may === undefined ? 1_000 : timing.retryMs,
@@ -329,11 +410,27 @@ export async function settleSlackCards(deps: {
           await failed(claim, "channel_read_unconfirmed");
           continue;
         }
-        const drawn = await drawChoice(
-          store,
-          may === "yes" ? claim : { ...claim, detached: true },
-          deps.consoleOrigin ?? null,
-        );
+        const { foot } = deps;
+        const post = {
+          id: claim.id,
+          channelId: claim.channelId,
+          locale: claim.body.locale,
+        };
+        const botToken = await deps
+          .botToken(claim.workspaceId, claim.appId)
+          .catch(() => null);
+        if (botToken === null) {
+          await failed(claim, "no_bot_token");
+          continue;
+        }
+        const drawn =
+          claim.reply === true
+            ? await drawReply(claim, foot && (() => foot(post, botToken)))
+            : await drawChoice(
+                store,
+                may === "yes" ? claim : { ...claim, detached: true },
+                deps.consoleOrigin ?? null,
+              );
         if (drawn === null) {
           deps.logger.warn("Slack card's request is gone; left as it is", ids);
           await store.abandon(claim, "request_gone");
@@ -350,29 +447,37 @@ export async function settleSlackCards(deps: {
           else pass.lost += 1;
           continue;
         }
-        const botToken = await deps
-          .botToken(claim.workspaceId, claim.appId)
-          .catch(() => null);
-        if (botToken === null) {
-          await failed(claim, "no_bot_token");
-          continue;
-        }
+        // An open question's line leads back to the progress message.
+        const under =
+          drawn.rendered === "open" && claim.dedupeKey.startsWith("prompt:")
+            ? (await foot?.(post, botToken).catch(() => null))?.foot
+            : null;
+        const line = under
+          ? slackOutboxFoot({ text: "", foot: under })
+          : drawn.foot;
         const startedAt = await store.beginSend(claim, timing.minLeaseLeftMs);
         if (startedAt === null) {
           pass.lost += 1;
           continue;
         }
         const { locale } = claim.body;
-        // A routine draft's line names the person who asked, as it went out.
+        // A routine draft's line names the person who asked, as it went out,
+        // and a wait's went out with none.
         const label = claim.dedupeKey.startsWith("routine_proposal:")
           ? { requestedBy: claim.body.requested_by ?? null }
-          : claim.aiLabel;
+          : claim.body.wait_id === undefined
+            ? claim.aiLabel
+            : undefined;
         const edit = (blocks: unknown[]) =>
           deps.slack.updateMessage(botToken, {
             channelId: claim.channelId,
             ts: claim.messageTs,
-            text: drawn.text + slackAiLabelSuffix(locale, label),
-            blocks: withSlackAiLabel(blocks, locale, label),
+            ...(drawn.whole
+              ? { text: drawn.text, blocks }
+              : {
+                  text: drawn.text + slackAiLabelSuffix(locale, label, line),
+                  blocks: withSlackAiLabel(blocks, locale, label, line),
+                }),
           });
         let failure: Error | null = null;
         try {
@@ -389,9 +494,16 @@ export async function settleSlackCards(deps: {
         ) {
           failure = null;
           try {
-            await edit([
-              { type: "section", text: { type: "mrkdwn", text: drawn.text } },
-            ]);
+            await edit(
+              drawn.whole
+                ? []
+                : [
+                    {
+                      type: "section",
+                      text: { type: "mrkdwn", text: drawn.text },
+                    },
+                  ],
+            );
           } catch (error) {
             failure = error instanceof Error ? error : new Error(String(error));
             if (

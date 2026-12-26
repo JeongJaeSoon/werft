@@ -32,6 +32,7 @@ import {
 } from "@werft-ai/ui";
 import { type ReactNode, useState } from "react";
 import { scopedKey } from "../../api/queries.ts";
+import { channelText } from "../../components/channel-text.ts";
 import { inboxProposalsKey } from "../../components/inbox-proposals.ts";
 import { LoadFailure } from "../../components/load-failure.tsx";
 import { reasonKey } from "../../components/refusal.ts";
@@ -56,6 +57,14 @@ const BODY_STATE_LABEL = {
   unavailable: "agent.conversations.detail.body.unavailable",
   deleted: "agent.conversations.detail.body.deleted",
 } as const satisfies Record<ConversationTurnBodyState, MessageKey>;
+
+// The server's own words for why a message went unanswered; an engine's word
+// has no line.
+const END_DETAIL_LABEL: Record<string, MessageKey> = {
+  provider_refused: "agent.conversations.detail.providerRefused",
+  requester_not_allowed: "agent.conversations.detail.requesterNotAllowed",
+  requester_unconfirmed: "agent.conversations.detail.requesterUnconfirmed",
+};
 
 const TOOL_LABEL: Record<string, MessageKey> = {
   read_thread: "agent.conversations.tool.read_thread",
@@ -138,7 +147,7 @@ function ChannelReads({
               <Text variant="sub">
                 {read.channel === null
                   ? t("agent.conversations.detail.channelRead.unnamed")
-                  : `#${read.channel.name ?? read.channel.id}`}
+                  : channelText(t, read.channel)}
                 {read.method === "search"
                   ? ` · ${t("agent.conversations.detail.channelRead.search")}`
                   : null}
@@ -541,9 +550,8 @@ function TurnBody({
           <p className="m-0 wrap-anywhere whitespace-pre-wrap">
             {turn.decision_reason ??
               t(
-                turn.end_detail === "provider_refused"
-                  ? "agent.conversations.detail.providerRefused"
-                  : "agent.conversations.detail.noReason",
+                labelKey(END_DETAIL_LABEL, turn.end_detail) ??
+                  "agent.conversations.detail.noReason",
               )}
           </p>
         </Part>

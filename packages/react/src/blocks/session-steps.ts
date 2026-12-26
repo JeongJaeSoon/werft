@@ -3,6 +3,7 @@ import {
   isCutOffTurnReason,
   type PendingRequest,
   type SessionDetail,
+  TURN_CONVERSATION_HIDDEN_REASON,
   TURN_RAN_LONG_REASON,
   TURN_STORAGE_UNAVAILABLE_REASON,
   TURN_WORKER_DRAINED_REASON,
@@ -18,6 +19,9 @@ export function cutOffReasonWords(reason: string | null | undefined) {
   }
   if (reason === TURN_STORAGE_UNAVAILABLE_REASON) {
     return "session.event.storageUnavailable" as const;
+  }
+  if (reason === TURN_CONVERSATION_HIDDEN_REASON) {
+    return "session.event.conversationHidden" as const;
   }
   return undefined;
 }

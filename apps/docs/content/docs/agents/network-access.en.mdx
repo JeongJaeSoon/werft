@@ -129,6 +129,7 @@ For an address with at least one entry that picks methods or sets path patterns 
 - An address written as an IP address cannot be opened, so narrowing it refuses its HTTPS. To read HTTPS, Werft must make a certificate for the address's name, and none can be made for an IP address. Keep an IP address as **All methods** with no paths. The console's add and allow windows say so under the form when an IP address is on **Read-only** (the default) or **Custom**, or has a path pattern.
 - Java and JVM tools (Maven, Gradle) and tools that pin certificates fail at an address Werft opens. Do not narrow an address such tools use. Per-tool behavior is in the table under [HTTPS inspection](#https-inspection).
 - When refused, the tool gets `403` and one line (such as `egress denied: method POST is not allowed (example.com:443)`). Open connections are checked again every 30 seconds and closed if the address's entries now point to different methods or paths than when the connection opened.
+- Of what an address's entries open, a [look-around run](/agents/permissions) sends only requests that read. During a run, even an address you did not narrow is opened to check this, so the limits above on websocket, IP addresses, and JVM tools apply to it.
 
 ### Open git fetch only [#git-fetch-only]
 
@@ -168,7 +169,7 @@ Each row's `reasons`, `methods`, and `hints` carry each value from the refusals 
 | `not_connected` | An API connection's address with no connection on |
 | `foreign_key` | A key slot of an API connection held a value Werft did not give this session |
 | `keyless` | The address opens only to requests carrying the key Werft gave |
-| `look_around` | No API connection key is used in a look-around run |
+| `look_around` | A look-around run only sends requests that read, and uses no API connection key |
 | `two_connections` | One request carried the keys of two connections |
 | `place` | No key is used where guests or other organizations may take part |
 | `no_key` | No key is stored for the connection |
@@ -226,6 +227,8 @@ Agent admins can ask workspace admins to allow a refused destination for their a
 
 A workspace keeps at most one open request per `host:port`. If another agent already opened a request for the same address, your agent joins that request instead of creating a duplicate.
 
+When an agent's responsible team changes, the agent's open requests are cancelled (`cancelled`) and whoever asked is told why. Once the agent is refused again, a new request can be made. An agent's refused addresses, reached addresses and request status show only what came after the present team took it; a workspace admin sees all of them ([When the responsible team changes](/agents/permissions#change-team)).
+
 ### Workspace admins: review and decide requests
 
 1. Open the **Requests** tab on **Website access** to see open requests (the default) or closed ones. `open_count` also appears beside the Settings and Website access menu items.
@@ -243,7 +246,7 @@ A workspace keeps at most one open request per `host:port`. If another agent alr
 | `400 not_denied` | No recorded refusal for that `host:port` on this agent |
 | `409 already_allowed` | Already allowed for the workspace or agent (shown as "Already allowed") |
 | `409 requesters_archived` | Every requesting agent is archived so `scope: "agent"` cannot apply (request stays open) |
-| `409 request_closed` | Request was already allowed or returned |
+| `409 request_closed` | Request was already allowed, returned, or cancelled because the responsible team changed |
 | `403` / `404` | Lacks permission (including API keys) or belongs to another workspace |
 
 ## Three ways out [#outbound-ways]
@@ -430,6 +433,7 @@ Workspace admins see every agent's requests in the **Requests** tab of **Secrets
 - **Only requests of sessions you can view have a line.** A session you cannot open on the session screen has no line, even for an admin.
 - **Requests of sessions you cannot view** are only added up for each secret and address: the number of requests, the failures, the ones with an unknown result, and the date of the last use. These totals are not shown while you filter by who asked.
 - **Download CSV** holds the lines the screen shows, with the same filters. It does not hold the totals.
+- **When an agent's responsible team has changed**, the agent's admins see only the requests made since the present team took it. The CSV and the date a secret was last used follow the same rule. A workspace admin sees all of them ([When the responsible team changes](/agents/permissions#change-team)).
 
 ## Read next
 

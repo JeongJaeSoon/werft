@@ -3,7 +3,7 @@ import type { EgressAccessReadStore } from "@werft-ai/platform";
 import { maskedQuery } from "@werft-ai/system/redaction";
 import { and, asc, count, desc, eq, isNull, like, sql } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
-import { sessionVisibleTo } from "../access-control/index.ts";
+import { presentTeamSince, sessionVisibleTo } from "../access-control/index.ts";
 import { unarchivedAgents } from "../agents/index.ts";
 import {
   decodeCreatedAtCursor,
@@ -44,6 +44,7 @@ export function createPostgresEgressAccessRead(
     async requests({
       workspaceId,
       agentId,
+      presentTeamOnly = false,
       viewer,
       connection_id,
       key_level,
@@ -70,6 +71,9 @@ export function createPostgresEgressAccessRead(
       const within = and(
         eq(egressRequests.workspaceId, workspaceId),
         agentId === undefined ? undefined : eq(egressRequests.agentId, agentId),
+        agentId !== undefined && presentTeamOnly
+          ? sql`${egressRequests.allowedAt} >= ${presentTeamSince(sql`${agentId}::uuid`)}`
+          : undefined,
       );
       const asked = and(
         within,
@@ -274,7 +278,14 @@ export function createPostgresEgressAccessRead(
       };
     },
 
-    async summaries({ workspaceId, agentId, route, cursor: after, limit }) {
+    async summaries({
+      workspaceId,
+      agentId,
+      presentTeamOnly = false,
+      route,
+      cursor: after,
+      limit,
+    }) {
       if (
         agentId !== undefined &&
         !(await unarchivedAgents(db, workspaceId, [agentId])).has(agentId)
@@ -283,6 +294,10 @@ export function createPostgresEgressAccessRead(
       }
       const cursor = after ? decodeEgressAccessSummaryCursor(after) : null;
       const lastOn = sql<string>`to_char(max(${egressAccesses.lastAt}) AT TIME ZONE 'UTC', 'YYYY-MM-DD')`;
+      const teamSince =
+        agentId !== undefined && presentTeamOnly
+          ? presentTeamSince(sql`${agentId}::uuid`)
+          : undefined;
       const total = (column: AnyPgColumn) =>
         sql<number>`sum(${column})`.mapWith(Number);
       // What a line is folded by, so no two lines of one day are the same.
@@ -302,10 +317,11 @@ export function createPostgresEgressAccessRead(
           host: egressAccesses.host,
           port: egressAccesses.port,
           network: egressAccesses.network,
-          firstAllowedAt:
-            sql<Date>`min(${egressAccesses.firstAllowedAt})`.mapWith(
-              egressAccesses.firstAllowedAt,
-            ),
+          // Of a turn that went on through the change, from the change.
+          firstAllowedAt: (teamSince === undefined
+            ? sql<Date>`min(${egressAccesses.firstAllowedAt})`
+            : sql<Date>`min(greatest(${egressAccesses.firstAllowedAt}, ${teamSince}))`
+          ).mapWith(egressAccesses.firstAllowedAt),
           lastOn,
           turns: count(egressAccesses.turnId),
           connections: total(egressAccesses.connections),
@@ -319,6 +335,7 @@ export function createPostgresEgressAccessRead(
             agentId === undefined
               ? undefined
               : eq(egressAccesses.agentId, agentId),
+            teamSince && sql`${egressAccesses.lastAt} >= ${teamSince}`,
             route ? eq(egressAccesses.route, route) : undefined,
           ),
         )

@@ -1,0 +1,400 @@
+import type { components } from "@werft-ai/client";
+import type { AgentDetail, SavedSettings } from "@werft-ai/contracts";
+import {
+  Badge,
+  ConfirmDialog,
+  EmptyState,
+  formatSettingLabel,
+  RelativeTime,
+  RowAction,
+  SettingsSection,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableHeader,
+  TableRow,
+  Text,
+} from "@werft-ai/ui";
+import { type ReactNode, useState } from "react";
+import {
+  REPOSITORY_INSTRUCTIONS_MAX_BYTES,
+  REPOSITORY_INSTRUCTIONS_WARN_LENGTH,
+} from "../../auth/limits.ts";
+import { useManagesAgent } from "../../components/agent-access.tsx";
+import { usePeopleNames } from "../../components/people-names.ts";
+import { settingsLine } from "../../components/settings-id.tsx";
+import { useI18n } from "../../i18n/i18n.tsx";
+import {
+  mcpChange,
+  receiptTitle,
+  useAgentGitHubActivity,
+} from "./github-activity.ts";
+import {
+  previousSettings,
+  rollbackChanges,
+  type SettingsChange,
+  settingsChanges,
+} from "./settings-changes.ts";
+import {
+  SettingsChangeList,
+  SettingsChangesSummary,
+} from "./settings-changes-view.tsx";
+
+/** The connection the agent runs on now: its active settings', else its newest. */
+export function settingsConnection(detail: AgentDetail): string | undefined {
+  const active = detail.settings_history.find(
+    (settings) => settings.id === detail.agent.active_settings_id,
+  );
+  return (active ?? detail.settings_history.at(-1))?.connection_id;
+}
+
+/**
+ * The settings the agent has run on. One saved but never the current
+ * settings is left out; the active one stays even from an API from before
+ * `activated_at`.
+ */
+const everUsed = (detail: AgentDetail) =>
+  detail.settings_history.filter(
+    (settings) =>
+      settings.activated_at != null ||
+      settings.id === detail.agent.active_settings_id,
+  );
+
+type Receipt = components["schemas"]["Receipt"];
+
+/**
+ * What the settings' instruction file costs or lacks: unread, refused, or so
+ * long that every run pays for it. A long file only warns; the settings and
+ * their sessions go ahead.
+ */
+function InstructionsNote({ settings }: { readonly settings: SavedSettings }) {
+  const { t, locale } = useI18n();
+  // `== null`: an API from before the snapshot omits it mid-rollout.
+  const snapshot = settings.instructions_snapshot;
+  if (snapshot == null) return null;
+  // Null on settings made before the length was kept: no warning.
+  const length = settings.instructions_length ?? null;
+  const note =
+    snapshot.kind === "read_failed"
+      ? t("agent.settingsHistory.instructionsReadFailed")
+      : snapshot.kind === "refused"
+        ? t("agent.settingsHistory.instructionsRefused", {
+            size: REPOSITORY_INSTRUCTIONS_MAX_BYTES / 1024,
+          })
+        : length !== null && length > REPOSITORY_INSTRUCTIONS_WARN_LENGTH
+          ? t("agent.settingsHistory.instructionsLong", {
+              length: length.toLocaleString(locale),
+              warn: REPOSITORY_INSTRUCTIONS_WARN_LENGTH.toLocaleString(locale),
+            })
+          : null;
+  const secret =
+    snapshot.kind === "text" && snapshot.secret_lines?.length
+      ? t("agent.settingsHistory.instructionsSecret", {
+          file: snapshot.file,
+          lines: snapshot.secret_lines.join(", "),
+        })
+      : null;
+  return (
+    <>
+      {[note, secret].map(
+        (text) =>
+          text !== null && (
+            <Text key={text} as="span" variant="sub" className="wrap-anywhere">
+              {text}
+            </Text>
+          ),
+      )}
+    </>
+  );
+}
+
+function McpChangeLines({ receipt }: { readonly receipt: Receipt }) {
+  const { t } = useI18n();
+  const change = mcpChange(receipt, t);
+  return (
+    <>
+      <Text as="span" variant="meta" className="wrap-anywhere">
+        {change.before === null
+          ? t("agentAccess.activity.first")
+          : `${t("agentAccess.activity.before")}: ${change.before}`}
+      </Text>
+      <Text as="span" variant="meta" className="wrap-anywhere">
+        {t("agentAccess.activity.after")}: {change.after}
+      </Text>
+    </>
+  );
+}
+
+type Entry =
+  | {
+      readonly kind: "settings";
+      readonly at: string;
+      readonly item: SavedSettings;
+    }
+  | { readonly kind: "access"; readonly at: string; readonly item: Receipt };
+
+export function SettingsHistory({
+  detail,
+  result,
+  activating,
+  onActivate,
+  shown,
+}: {
+  readonly detail: AgentDetail;
+  readonly result: ReactNode;
+  readonly activating: string | undefined;
+  readonly onActivate: (settings: SavedSettings) => void;
+  /** Whether the tab is open; every tab stays mounted. */
+  readonly shown: boolean;
+}) {
+  const { t, locale } = useI18n();
+  const manages = useManagesAgent();
+  const [confirming, setConfirming] = useState<SavedSettings | null>(null);
+  const used = everUsed(detail);
+  const labels = used.flatMap((item) => (item.label ? [item.label] : []));
+  const names = usePeopleNames(detail.people);
+  const activity = useAgentGitHubActivity(detail.agent.id, shown);
+  const entries: Entry[] = [
+    ...used.map(
+      (item): Entry => ({ kind: "settings", at: item.created_at, item }),
+    ),
+    ...(activity.data?.items ?? [])
+      .filter(
+        (receipt) =>
+          (receipt.operation === "set_agent_github" ||
+            receipt.operation === "set_agent_mcp") &&
+          receipt.status !== "failed",
+      )
+      .map((item): Entry => ({ kind: "access", at: item.created_at, item })),
+  ].sort((a, b) => b.at.localeCompare(a.at));
+  const cards = new Map(detail.versions.map((v) => [v.id, v.card]));
+  const cardOf = (versionId: string) => cards.get(versionId);
+  const current = detail.settings_history.find(
+    ({ id }) => id === detail.agent.active_settings_id,
+  );
+  const at = (iso: string) => <RelativeTime value={iso} locale={locale} />;
+
+  return (
+    <SettingsSection
+      title={t("agent.settingsHistory.title")}
+      description={t("agent.settingsHistory.auto")}
+    >
+      {result}
+      {/* `?? []`: an API from before the field omits it mid-rollout. */}
+      {(detail.unreadable_settings ?? []).map((item) => (
+        <Text
+          key={item.id}
+          as="p"
+          variant="sub"
+          className="wrap-anywhere"
+          data-unreadable-settings={item.id}
+        >
+          {settingsLine(
+            (vars) =>
+              t(
+                item.id === detail.agent.active_settings_id
+                  ? "agent.settingsHistory.unreadableActive"
+                  : "agent.settingsHistory.unreadable",
+                vars,
+              ),
+            item.id,
+          )}
+        </Text>
+      ))}
+      {entries.length === 0 ? (
+        <EmptyState
+          title={t("agent.settingsHistory.empty")}
+          description={t("agent.settingsHistory.emptyBody")}
+        />
+      ) : (
+        <TableContainer label={t("agent.settingsHistory.title")} framed>
+          <Table aria-label={t("agent.settingsHistory.title")}>
+            <TableHeader>
+              <TableRow>
+                <TableHead scope="col" ratio={1} className="max-md:hidden">
+                  {t("agent.settingsHistory.colWhen")}
+                </TableHead>
+                <TableHead scope="col" ratio={1} className="max-md:hidden">
+                  {t("agent.settingsHistory.colBy")}
+                </TableHead>
+                <TableHead scope="col" ratio={3}>
+                  {t("agent.settingsHistory.colWhat")}
+                </TableHead>
+                <TableHead scope="col" ratio={0} variant="actions">
+                  {t("agent.settingsHistory.colActions")}
+                </TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {entries.map((entry) => {
+                if (entry.kind === "access") {
+                  return (
+                    <TableRow key={entry.item.id} data-kind="access">
+                      <TableCell className="tabular-nums max-md:hidden">
+                        {at(entry.item.created_at)}
+                      </TableCell>
+                      {/* The activity feed names no one. */}
+                      <TableCell className="max-md:hidden">—</TableCell>
+                      <TableCell className="whitespace-normal py-2">
+                        <div className="flex min-w-0 flex-col gap-[var(--werft-row-line-gap)]">
+                          <span className="block text-caption tabular-nums md:hidden">
+                            {at(entry.item.created_at)}
+                          </span>
+                          <Text as="span" weight="medium">
+                            {receiptTitle(entry.item, t)}
+                          </Text>
+                          {entry.item.operation === "set_agent_mcp" ? (
+                            <McpChangeLines receipt={entry.item} />
+                          ) : null}
+                          <Text as="span" variant="meta">
+                            {t("agent.settingsHistory.accessKept")}
+                          </Text>
+                        </div>
+                      </TableCell>
+                      <TableCell variant="actions">{null}</TableCell>
+                    </TableRow>
+                  );
+                }
+                const item = entry.item;
+                const active = item.id === detail.agent.active_settings_id;
+                // `??`: an API from before the label omits it mid-rollout.
+                const name = formatSettingLabel(
+                  item.label ?? item.created_at,
+                  locale,
+                  labels,
+                );
+                const label = t("agent.settingsLabel", {
+                  settings: name,
+                  connection: item.connection_id,
+                });
+                const by = item.created_by
+                  ? (names.get(item.created_by) ??
+                    t("agent.settingsHistory.byMember"))
+                  : t("agent.settingsHistory.byUnknown");
+                // Against the settings listed before it, not a hidden save.
+                const previous = previousSettings(used, item);
+                const when = (
+                  <span className="flex flex-wrap items-center gap-2 tabular-nums">
+                    {name}
+                    {active ? (
+                      <Badge variant="green">
+                        {t("agent.settingsHistory.active")}
+                      </Badge>
+                    ) : null}
+                  </span>
+                );
+                return (
+                  <TableRow key={item.id} data-active={active}>
+                    <TableCell className="whitespace-normal py-2 max-md:hidden">
+                      {when}
+                    </TableCell>
+                    <TableCell className="max-md:hidden">{by}</TableCell>
+                    <TableCell className="whitespace-normal py-2">
+                      <div className="flex min-w-0 flex-col gap-[var(--werft-row-line-gap)]">
+                        {/* A phone drops the first two columns. */}
+                        <span className="flex flex-col text-caption md:hidden">
+                          {when}
+                          {by}
+                        </span>
+                        <SettingsChangesSummary
+                          settings={item}
+                          previous={previous}
+                          changes={
+                            previous
+                              ? settingsChanges(previous, item, cardOf)
+                              : []
+                          }
+                          by={by}
+                        />
+                        <InstructionsNote settings={item} />
+                      </div>
+                    </TableCell>
+                    <TableCell variant="actions">
+                      {active || !manages ? null : (
+                        <RowAction
+                          disabled={activating !== undefined}
+                          aria-label={t("agent.settingsHistory.rollbackFor", {
+                            settings: label,
+                          })}
+                          onClick={() => setConfirming(item)}
+                        >
+                          {activating === item.id
+                            ? t("agent.settingsHistory.rollingBack")
+                            : t("agent.settingsHistory.rollback")}
+                        </RowAction>
+                      )}
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+        </TableContainer>
+      )}
+      <RollbackConfirm
+        settings={confirming}
+        changes={
+          confirming && current
+            ? rollbackChanges(current, confirming, cardOf)
+            : []
+        }
+        labels={labels}
+        onClose={() => setConfirming(null)}
+        onActivate={onActivate}
+      />
+    </SettingsSection>
+  );
+}
+
+/** The question a rollback asks first. Null `settings` keeps it closed. */
+function RollbackConfirm({
+  settings,
+  changes,
+  labels,
+  onClose,
+  onActivate,
+}: {
+  readonly settings: SavedSettings | null;
+  /** What going back changes against the settings in use. */
+  readonly changes: readonly SettingsChange[];
+  readonly labels: readonly string[];
+  readonly onClose: () => void;
+  readonly onActivate: (settings: SavedSettings) => void;
+}) {
+  const { t, locale } = useI18n();
+  const name = formatSettingLabel(settings?.label ?? "", locale, labels);
+  return (
+    <ConfirmDialog
+      open={settings !== null}
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+      title={t("agent.rollback.title", { settings: name })}
+      consequence={
+        <span className="flex flex-col gap-2">
+          <span>{t("agent.rollback.content")}</span>
+          <span>{t("agent.rollback.settingsKept")}</span>
+          <span>{t("agent.rollback.mayRefuse")}</span>
+        </span>
+      }
+      confirmLabel={t("agent.settingsHistory.rollback")}
+      cancelLabel={t("common.cancel")}
+      onConfirm={() => {
+        if (settings) onActivate(settings);
+        onClose();
+      }}
+    >
+      {changes.length > 0 ? (
+        <div className="max-h-[40vh] overflow-y-auto">
+          <SettingsChangeList
+            changes={changes}
+            beforeLabel={t("agent.settingsHistory.active")}
+            afterLabel={name}
+          />
+        </div>
+      ) : null}
+    </ConfirmDialog>
+  );
+}

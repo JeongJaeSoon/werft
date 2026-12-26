@@ -5,6 +5,7 @@ export {
   createChannelSummaryFoldStore,
   deleteChannelSummary,
   dropChannelSummaryLinesOf,
+  dropSummaryLinesOfHidden,
   holdChannelSummary,
 } from "./channel-summaries.ts";
 export {
@@ -12,8 +13,11 @@ export {
   channelConversationIds,
   endUnstartedAgentTurns,
   endWaitingDmTries,
+  giveUpDecisions,
+  type StoppedScope,
   stopAgentConversationTurns,
   stopChannelConversationTurns,
+  stopTopicConversationTurns,
   stopWorkspaceConversationTurns,
 } from "./channel-turn-stops.ts";
 export {
@@ -37,7 +41,7 @@ export {
   createPostgresConversationStore,
   markConversationRecordsDeletedAgain,
 } from "./conversation-store.ts";
-export { listedTurns } from "./conversation-turn-list.ts";
+export { auditRowHiddenAt, listedTurns } from "./conversation-turn-list.ts";
 export {
   clearInstallTurnInputs,
   conversationRuntimeReport,
@@ -51,6 +55,7 @@ export {
   placeRefusedTry,
   releaseKeptTurnRequest,
   tellPlaceFreed,
+  tellReplyWaiting,
   threadTopicKeepsUnansweredInput,
   turnGoneUntaken,
   turnOutOnTopic,
@@ -62,10 +67,11 @@ export {
   countTaskOpenFailure,
   deleteRoutineTurnsOverBy,
   deleteRuntimeTurns,
+  handSpawnTo,
   insertOwnTurn,
   lockedTurnReadDeleted,
+  markTurnEndDetail,
   markTurnGaveUp,
-  markTurnProviderRefused,
   proposalEffectWriter,
   recordRouteEffect,
   recordTaskEffect,
@@ -85,49 +91,97 @@ export {
   sessionHoldsSource,
   titleDeletedAt,
 } from "./deleted-sources.ts";
+export { threadEngagedBefore } from "./engaged-thread.ts";
 export {
   deleteChannelEngagements,
   deleteInstallEngagements,
   postEngaged,
 } from "./engagements.ts";
+export { personPostedAt } from "./follow-up-chain.ts";
+export { rearmFollowUp, restartedFollowUps } from "./follow-up-restart.ts";
 export {
+  type BoundRow,
+  bindingInChannel,
+  boundOf,
+  CANCELLED_TRY,
+  cancelFollowUpsOfTopics,
   dropFollowUpsOfAgent,
+  dropFollowUpsOfRestart,
   dropFollowUpsOfSource,
-  followUpSourceOfTurn,
+  endedByRestartOf,
+  forgetFollowUpNotes,
+  lockWokenPlace,
+  ofSessionThread,
+  stopUnstartedTry,
+  writeWokenTurn,
 } from "./follow-up-wake.ts";
-export { createPostgresFollowUpStore } from "./follow-ups.ts";
+export {
+  armingPlaceGone,
+  createPostgresFollowUpStore,
+  heldNow,
+} from "./follow-ups.ts";
+export {
+  advanceHiddenDeletion,
+  clearHiddenDeletion,
+  deleteHiddenConversation,
+  insertHiddenConversation,
+  insertHideRequest,
+  releaseHiddenDeletions,
+  setHiddenDeletion,
+  settleHideRequests,
+} from "./hidden-conversation-rows.ts";
+export {
+  hiddenExchanges,
+  judgmentHidden,
+  lockedThreadHiding,
+  lockedTopicHidden,
+  lockThreadHiding,
+  proposalOfHidden,
+  threadHidden,
+  threadHidingOf,
+  topicIdHidden,
+} from "./hidden-conversations.ts";
 export { linkInputAlias, linkIntroductionThread } from "./input-aliases.ts";
-export { inputTexts } from "./input-texts.ts";
+export { inputTexts, leftForLaterTurns } from "./input-texts.ts";
 export { batchWaitingUntil } from "./judgment-batches.ts";
 export {
   dropBufferedInputs,
   dropBufferedMessage,
+  dropOverheard,
   dropTopicIfEmpty,
   dropUnjudgedInputs,
   dropUnlistenedBuffer,
   editBufferedMessage,
   holdBufferedInput,
+  holdOverheardAgain,
   JUDGMENT_BUFFER_TTL_MS,
   lockAgentsForTally,
   lockBindingAgents,
   tallyStaleTurn,
 } from "./judgment-buffer.ts";
 export {
+  deleteProposalRows,
   liveHome,
+  lookAroundProposalsIn,
   lookAroundSources,
   lookedAtChannels,
   offered,
   watchedOtherChannels,
+  withdrawStoppedLookArounds,
   withdrawUnpostedLookArounds,
 } from "./look-around-proposals.ts";
 export { leaveMentionThreadResets } from "./mention-turn-statuses.ts";
+export { postSubject } from "./post-subject.ts";
 export { createPostgresConversationRuntimeTokenStore } from "./runtime-tokens.ts";
 export { adoptSessionParent } from "./session-parents.ts";
 export { emptyInputTextOf } from "./session-purge.ts";
 export { conversationSessionSourceParticipation } from "./session-source-participation.ts";
 export {
+  leftItsThread,
   sessionWorkClosed,
+  threadAttachedSession,
   threadWorkAdmission,
+  threadWorkOver,
   threadWorkSession,
   workAdmission,
 } from "./session-work.ts";
@@ -154,12 +208,24 @@ export {
   turnProposal,
   withdrawForThreadWork,
 } from "./task-proposals.ts";
-export { turnClosedToAsker } from "./turn-asker.ts";
+export { repliesBecame } from "./thread-replies.ts";
+export { deleteTopicContents, proposalsOfHidden } from "./topic-contents.ts";
+export { slackAskerOf, turnClosedToAsker } from "./turn-asker.ts";
+export {
+  type AskRow,
+  askOfTurn,
+  askSubjectOf,
+  taskOpenerOf,
+  turnOfTaskOpener,
+  wokenTurnSource,
+} from "./turn-asks.ts";
 export { answerChannelsRead } from "./turn-channel-reads.ts";
 export { readRepositoryReadTallies } from "./turn-repository-reads.ts";
 export { recordOpenedSession, turnsOpening } from "./turn-sessions.ts";
 export {
+  conversationTurnHoldsPlace,
   newTurnSources,
   outboxSources,
   sourceSetHoldsMark,
 } from "./turn-sources.ts";
+export { keptTurnWords } from "./turn-words.ts";

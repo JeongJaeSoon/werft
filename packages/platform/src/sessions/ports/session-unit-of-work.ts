@@ -17,6 +17,7 @@ import type {
   PermissionWaitRequest,
   PostSessionMessageResponse,
   ReceiptRead,
+  RequesterAuth,
   RoutineScheduleInput,
   SessionDetail,
   SessionExtension,
@@ -88,8 +89,19 @@ export type AcceptSessionTask = {
  */
 export type SessionInputOrigin = InputOrigin & { intake?: unknown };
 
+/**
+ * What woke the conversation turn an input comes from. The input is judged
+ * as the principal's, the person whose request goes on; its turn is the
+ * agent's own work, with that person as its root. A woken turn took no post,
+ * so a task it starts keeps none as its request.
+ */
+export type WokenBy =
+  | { method: "follow_up"; follow_up_id: string }
+  | Pick<Extract<RequesterAuth, { method: "wait" }>, "method" | "wait_id">;
+
 export type AcceptSessionInput = {
   principal: Principal;
+  wokenBy?: WokenBy;
   idempotencyKey: string;
   payloadHash: string;
   // Where the first input came from: its surface is `channel`'s.
@@ -228,6 +240,7 @@ export type AgentDeletedRefusal = { outcome: "agent_deleted" };
 
 export type AppendMessageInput = {
   principal: Principal;
+  wokenBy?: WokenBy;
   sessionId: string;
   idempotencyKey: string;
   payloadHash: string;
@@ -250,12 +263,6 @@ export type AppendMessageInput = {
    */
   conversationTurnId?: ConversationTurnId;
   /**
-   * The platform queues this input as the agent's own turn after a push
-   * decision: nothing about a person is judged or recorded, everything about
-   * the session is. One such turn per push request.
-   */
-  platform?: { pushRequestId: string; decision: "approve" | "reject" };
-  /**
    * The public id of a turn of this session that its worker's lost lease
    * ended (`WORKER_OWNERSHIP_LOST_REASON`): the new turn takes that turn's
    * input, read from the turn, and `message` is not used. `not_found` for
@@ -270,8 +277,6 @@ export type AppendMessageInput = {
 export type AppendMessageResult =
   | { outcome: "accepted" | "replayed"; response: PostSessionMessageResponse }
   | { outcome: "conflict" | "not_found" }
-  /** The push request's follow-up turn is already in the session. */
-  | { outcome: "already_queued" }
   /** A continuation of a lost turn that a later turn of the session follows. */
   | { outcome: "superseded" }
   /** A continuation of a turn whose message was edited after the turn took it. */

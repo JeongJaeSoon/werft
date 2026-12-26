@@ -32,6 +32,7 @@ import {
   apiConnectionHosts,
   apiConnectionKeys,
   apiConnections,
+  egressRequests,
   memberships,
   receipts,
   secretValues,
@@ -40,7 +41,7 @@ import {
 import { readSecretInTx } from "../../secrets/index.ts";
 import { rowsOf } from "../../statement-rows.ts";
 import { fixtureAgent } from "../../testing/fixture-agent.ts";
-import { fixtureTeam } from "../../testing/fixture-team.ts";
+import { cameToItsTeam, fixtureTeam } from "../../testing/fixture-team.ts";
 import {
   acting,
   idOf,
@@ -525,6 +526,57 @@ describe("API connections as stored", () => {
         pathPatterns: [],
       }),
     ).toEqual({ refused: "outranked" });
+  });
+
+  test("[보안] an agent's admin reads no last use of before its present managing team came to it, a workspace admin does", async () => {
+    const { ws, admin } = await world();
+    const lead = await person(db, ws, "member");
+    const managingTeamId = await newTeam(db, admin);
+    await joinTeam(db, admin, managingTeamId, lead, "lead");
+    const agentId = await fixtureAgent(
+      db,
+      {
+        id: randomUUID(),
+        workspaceId: ws,
+        managingTeamId,
+        slug: "handed-over",
+        name: "Handed over",
+      },
+      { userId: idOf(admin) },
+    );
+    const api = management();
+    const { id } = await api.create(admin, null, registration());
+    // Only the row's own columns matter here, not what they point at.
+    await client.exec("SET session_replication_role = replica");
+    await db.insert(egressRequests).values({
+      id: randomUUID(),
+      workspaceId: ws,
+      agentId,
+      sessionId: randomUUID(),
+      attemptId: randomUUID(),
+      connectionId: id,
+      keySubject: "workspace",
+      keyVersion: 1,
+      method: "GET",
+      host: "api.example.invalid",
+      port: 443,
+      path: "/",
+      allowedAt: new Date("2026-12-02T00:00:00.000Z"),
+    });
+    await client.exec("SET session_replication_role = origin");
+    const read = async (reader: Caller) =>
+      (await api.listForAgent(reader, agentId)).connections.map(
+        ({ last_used_on }) => last_used_on,
+      );
+    expect([await read(lead), await read(admin)]).toEqual([
+      ["2026-12-02"],
+      ["2026-12-02"],
+    ]);
+    await cameToItsTeam(db, agentId, new Date("2026-12-03T00:00:00.000Z"));
+    expect([await read(lead), await read(admin)]).toEqual([
+      [null],
+      ["2026-12-02"],
+    ]);
   });
 
   test("rejects a workspace admin outside a console session for every management write", async () => {

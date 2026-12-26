@@ -89,6 +89,16 @@ const LINK_APP = {
   },
   agent: null,
 };
+const CUT_SHORT = {
+  ...LINK_APP,
+  slack_app: {
+    ...LINK_APP.slack_app,
+    state: "creating",
+    uncertain: true,
+    app_id: null,
+    client_id: null,
+  },
+};
 
 type Routes = Parameters<typeof renderAt>[1];
 const open = (
@@ -153,28 +163,73 @@ describe("the Werft app in the Slack settings", () => {
     ).toBeTruthy();
   });
 
-  test("an app whose creation got no answer is made again only after a person says so", async () => {
-    let asked = 0;
+  test("a creation cut short says what to look for in Slack, and is made again from there", async () => {
     const { api, left } = open(NOT_INSTALLED, {
+      [`GET ${WORKSPACE}/slack/apps`]: () => json(200, { items: [CUT_SHORT] }),
       [`POST ${APP}/install`]: () =>
-        ++asked === 1
-          ? apiError(409, "SLACK_APP_CREATING", "no answer", false, {
-              slack_app_id: LINK_APP.slack_app.id,
-              uncertain: true,
-            })
-          : json(200, { authorize_url: AUTHORIZE, expires_at: AT }),
+        json(200, { authorize_url: AUTHORIZE, expires_at: AT }),
+    });
+    const user = await setupUser();
+    const app = await section();
+    const again = await app.findByRole("button", { name: "다시 만들기" });
+    const name = `Werft · ${me().workspace?.name}`;
+    expect(app.getByText("확인 필요")).toBeTruthy();
+    expect(
+      app.getByText(
+        `만들다가 끊겨서 앱이 생겼는지 알 수 없습니다. Slack에 "${name}" 앱이 있으면 삭제한 뒤 다시 만드세요.`,
+      ),
+    ).toBeTruthy();
+    expect(
+      app
+        .getByRole("link", { name: /Slack 앱 목록 열기/ })
+        .getAttribute("href"),
+    ).toBe("https://api.slack.com/apps");
+    expect(app.queryByText("설치 전")).toBeNull();
+    expect(app.queryByRole("button", { name: "Slack에 설치" })).toBeNull();
+
+    await user.click(again);
+    await waitFor(() => expect(left).toEqual([AUTHORIZE]));
+    expect(posts(api, `${APP}/install`).map((call) => call.body)).toEqual([
+      { replace_uncertain: true },
+    ]);
+  });
+
+  test("an install refused for a creation cut short turns into that same choice", async () => {
+    let item: typeof CUT_SHORT | typeof LINK_APP = LINK_APP;
+    const { api } = open(NOT_INSTALLED, {
+      [`GET ${WORKSPACE}/slack/apps`]: () => json(200, { items: [item] }),
+      [`POST ${APP}/install`]: () => {
+        item = CUT_SHORT;
+        return apiError(409, "SLACK_APP_CREATING", "no answer", false, {
+          slack_app_id: LINK_APP.slack_app.id,
+          uncertain: true,
+        });
+      },
     });
     const user = await setupUser();
     const app = await section();
     await user.click(await app.findByRole("button", { name: "Slack에 설치" }));
-    const dialog = within(await screen.findByRole("dialog"));
-    expect(asked).toBe(1);
-    await user.click(dialog.getByRole("button", { name: "새로 만들고 설치" }));
-    await waitFor(() => expect(left).toEqual([AUTHORIZE]));
-    expect(posts(api, `${APP}/install`).map((call) => call.body)).toEqual([
-      { replace_uncertain: false },
-      { replace_uncertain: true },
-    ]);
+    expect(
+      await app.findByRole("button", { name: "다시 만들기" }),
+    ).toBeTruthy();
+    expect(app.queryByText(/앱을 만드는 중입니다/)).toBeNull();
+    expect(posts(api, `${APP}/install`)).toHaveLength(1);
+  });
+
+  test("without a token that works it cannot be made again yet, and says why", async () => {
+    open(
+      { ...NOT_INSTALLED, config_token: "unset" },
+      {
+        [`GET ${WORKSPACE}/slack/apps`]: () =>
+          json(200, { items: [CUT_SHORT] }),
+      },
+    );
+    const app = await section();
+    const again = await app.findByRole("button", { name: "다시 만들기" });
+    expect((again as HTMLButtonElement).disabled).toBe(true);
+    expect(
+      app.getByText(/먼저 위에서 App Configuration Token을 등록하세요/),
+    ).toBeTruthy();
   });
 
   test("connected: who installed it, how many it reaches, and the last notice", async () => {
@@ -280,6 +335,23 @@ describe("the Werft app in the Slack settings", () => {
         "다른 어드민이 Werft 앱을 해제하거나 삭제함",
         "프라이머리 오너",
         "콘솔 위 알림 띠, 감사 기록",
+      ],
+      ["어드민이 대화를 숨김", "프라이머리 오너", "세션 > 숨긴 대화"],
+      [
+        "말하던 대화를 어드민이 숨김",
+        "그 대화에서 말한 사람",
+        "그 대화의 주소",
+      ],
+      ["숨겨 달라고 부탁한 대화를 숨김", "부탁한 사람", "그 대화의 주소"],
+      [
+        "숨겨 달라고 부탁한 대화를 숨기지 않음",
+        "부탁한 사람",
+        "그 대화가 그대로 보임",
+      ],
+      [
+        "대화 숨기기 부탁이 옴",
+        "부탁한 사람이 아닌 어드민 모두",
+        "세션 > 숨긴 대화",
       ],
     ]);
   });

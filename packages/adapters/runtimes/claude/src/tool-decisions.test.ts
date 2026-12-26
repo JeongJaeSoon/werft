@@ -4,7 +4,7 @@ import type { ClaudeRuntimeConfig, PermissionMode } from "./config.ts";
 import { buildSdkOptions } from "./runtime.ts";
 import { TurnLedger } from "./turn-ledger.ts";
 
-const PUSH = "mcp__github__request_push";
+const OPEN = "mcp__github__open_pull_request";
 
 function configOf(
   extra: { permissionMode?: PermissionMode; trustedTools?: string[] } = {},
@@ -22,7 +22,7 @@ function configOf(
       auth: { kind: "api_key", value: "placeholder" },
       principal: { ownerScope: "owner-a" },
     },
-    tools: ["Read", "Bash", PUSH],
+    tools: ["Read", "Bash", OPEN],
     ...extra,
   };
 }
@@ -124,12 +124,12 @@ describe("tool decisions the adapter reports", () => {
   });
 
   test("a trusted tool is credited when it ran, not when the adapter let it pass", async () => {
-    const { observed, hook } = rig(configOf({ trustedTools: [PUSH] }));
-    await hook("PreToolUse", PUSH, { branch: "x" }, "toolu_1");
+    const { observed, hook } = rig(configOf({ trustedTools: [OPEN] }));
+    await hook("PreToolUse", OPEN, { branch: "x" }, "toolu_1");
     expect(observed).toEqual([]);
-    await hook("PostToolUse", PUSH, { branch: "x" }, "toolu_1");
+    await hook("PostToolUse", OPEN, { branch: "x" }, "toolu_1");
     expect(summary(observed)).toEqual([
-      ["toolu_1", PUSH, "allow", "trusted_tool"],
+      ["toolu_1", OPEN, "allow", "trusted_tool"],
     ]);
   });
 
@@ -156,10 +156,10 @@ describe("tool decisions the adapter reports", () => {
   });
 
   test("a trusted tool a same-name ask rule sends to a person is left to the approval report", async () => {
-    const { observed, hook, ask } = rig(configOf({ trustedTools: [PUSH] }));
-    await hook("PreToolUse", PUSH, { branch: "x" }, "toolu_1");
-    await ask(PUSH, { branch: "x" }, "toolu_1");
-    await hook("PostToolUse", PUSH, { branch: "x" }, "toolu_1");
+    const { observed, hook, ask } = rig(configOf({ trustedTools: [OPEN] }));
+    await hook("PreToolUse", OPEN, { branch: "x" }, "toolu_1");
+    await ask(OPEN, { branch: "x" }, "toolu_1");
+    await hook("PostToolUse", OPEN, { branch: "x" }, "toolu_1");
     expect(observed).toEqual([]);
   });
 
@@ -183,7 +183,7 @@ describe("tool decisions the adapter reports", () => {
 
   test("an observer that throws changes no answer", async () => {
     const { hook, ask } = rig(
-      configOf({ trustedTools: [PUSH] }),
+      configOf({ trustedTools: [OPEN] }),
       undefined,
       () => {
         throw new Error("sink down");
@@ -192,8 +192,8 @@ describe("tool decisions the adapter reports", () => {
     expect(await ask("WebFetch", {}, "toolu_1")).toMatchObject({
       behavior: "deny",
     });
-    expect(await hook("PreToolUse", PUSH, {}, "toolu_2")).toEqual({});
-    expect(await hook("PostToolUse", PUSH, {}, "toolu_2")).toEqual({});
+    expect(await hook("PreToolUse", OPEN, {}, "toolu_2")).toEqual({});
+    expect(await hook("PostToolUse", OPEN, {}, "toolu_2")).toEqual({});
   });
 
   test("an adapter built with no observer behaves as before", async () => {

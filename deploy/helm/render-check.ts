@@ -14,7 +14,7 @@
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import { packageChart } from "../../.github/scripts/chart-package.ts";
 import { DEFAULT_DRAIN_CAP_MS } from "../../apps/egress-proxy/src/drain-limits.ts";
@@ -174,7 +174,7 @@ const DIGEST_REF = /^[^@\s]+@sha256:[0-9a-f]{64}$/;
 const CUT_TURN_RETRY_SINCE = "cut-turn-retry-since";
 const ISOLATION_CHECK_VM = "isolation-check-vm";
 const SCHEDULER_RULES = {
-  pods: ["create", "delete", "get", "list"],
+  pods: ["create", "delete", "get", "list", "patch"],
   "pods/log": ["get"],
   secrets: ["create", "delete", "get", "list"],
   persistentvolumeclaims: ["create", "delete", "get", "list"],
@@ -1747,6 +1747,7 @@ const ISOLATION_ENV = [
   "EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS",
   "EXECUTION_WORKER_LOWEST_ISOLATION",
   "EXECUTION_K8S_DOCKER_NAMESPACE",
+  "EXECUTION_K8S_ISOLATION_CHECK_JOB",
 ].map((name): [string, string] => {
   const fix = reservedHelper.match(
     new RegExp(`^\\s*"${name}" "([^"]+)"$`, "m"),
@@ -3149,8 +3150,8 @@ for (const [label, args, want] of [
   }
 }
 // The workspace TTLs reach migrate, to be named as ignored, as the scheduler
-// read them: its extraEnv over config.limits, never the api's. An explicit ""
-// goes as a blank migrate names nothing for. scheduler.extraEnv still reaches
+// read them: its extraEnv over config.limits, never the api's. Migrate
+// names nothing for an explicit "". scheduler.extraEnv still reaches
 // the scheduler verbatim, where nothing reads it; config.limits no longer
 // does.
 for (const [label, args, want, passedThrough] of [
@@ -3177,7 +3178,7 @@ for (const [label, args, want, passedThrough] of [
       "--set-json",
       'scheduler.extraEnv={"EXECUTION_WORKSPACE_PAUSED_TTL_SEC":""}',
     ],
-    { EXECUTION_WORKSPACE_PAUSED_TTL_SEC: " " },
+    { EXECUTION_WORKSPACE_PAUSED_TTL_SEC: "" },
     ["EXECUTION_WORKSPACE_PAUSED_TTL_SEC"],
   ],
 ] as const) {
@@ -3284,7 +3285,7 @@ for (const [label, args, want, passedThrough] of [
         "--set-json",
         'scheduler.extraEnv={"EXECUTION_WORKSPACE_GC_MIN_AGE_SEC":""}',
       ],
-      { EXECUTION_WORKSPACE_GC_MIN_AGE_SEC: " " },
+      { EXECUTION_WORKSPACE_GC_MIN_AGE_SEC: "" },
       { scheduler: "", checkpoint: undefined },
     ],
   ] as const) {
@@ -3326,11 +3327,9 @@ for (const [label, args, want, passedThrough] of [
     }
   }
 }
-// The event replay size and the trace content and ingest sizes are carried
-// as the API read them: api.extraEnv, then config.limits. An empty replay
-// size stopped the API, so it goes as a blank migrate refuses; an empty
-// trace key was unset and stays "". The API keeps its extraEnv lines for the
-// release before.
+// The event replay size and the trace content and ingest sizes go to migrate
+// from where the API read them: api.extraEnv, then config.limits. The API
+// keeps its own extraEnv lines.
 {
   const TRACE_NAMES = [
     "SSE_REPLAY_MAX_BYTES",
@@ -3366,7 +3365,7 @@ for (const [label, args, want, passedThrough] of [
         "--set-json",
         'api.extraEnv={"SSE_REPLAY_MAX_BYTES":"","TRACE_CONTENT_MODE":""}',
       ],
-      { SSE_REPLAY_MAX_BYTES: " ", TRACE_CONTENT_MODE: "" },
+      { SSE_REPLAY_MAX_BYTES: "", TRACE_CONTENT_MODE: "" },
       "",
     ],
   ] as const) {
@@ -3403,12 +3402,10 @@ for (const [label, args, want, passedThrough] of [
     }
   }
 }
-// The Slack waits are carried as the slack role read them: slack.extraEnv,
-// then config.limits, and for the input hold then slack.inputHoldSec; the
-// package age as the API read it. An empty Slack wait stopped the slack
-// role, so it goes as a blank migrate refuses; an empty package age was
-// unset and stays "". The slack role keeps slack.inputHoldSec for the
-// release before.
+// The Slack waits go to migrate from where the slack role read them:
+// slack.extraEnv, then config.limits, and for the input hold then
+// slack.inputHoldSec; the package age from where the API did. The slack role
+// is handed its own extraEnv alone.
 {
   const NAMES = [
     "SLACK_ROLE_INPUT_HOLD_SEC",
@@ -3421,7 +3418,7 @@ for (const [label, args, want, passedThrough] of [
       "slack.inputHoldSec alone",
       ["--set", "slack.inputHoldSec=7200"],
       { SLACK_ROLE_INPUT_HOLD_SEC: "7200" },
-      "7200",
+      undefined,
     ],
     [
       "config.limits over slack.inputHoldSec",
@@ -3435,7 +3432,7 @@ for (const [label, args, want, passedThrough] of [
         SLACK_ROLE_INPUT_HOLD_SEC: "900",
         PACKAGES_MIN_RELEASE_AGE_DAYS: "3",
       },
-      "7200",
+      undefined,
     ],
     [
       "extraEnv over config.limits",
@@ -3465,8 +3462,8 @@ for (const [label, args, want, passedThrough] of [
         'api.extraEnv={"PACKAGES_MIN_RELEASE_AGE_DAYS":""}',
       ],
       {
-        SLACK_ROLE_INPUT_HOLD_SEC: " ",
-        SLACK_ROLE_TASK_REPLY_WAIT_SEC: " ",
+        SLACK_ROLE_INPUT_HOLD_SEC: "",
+        SLACK_ROLE_TASK_REPLY_WAIT_SEC: "",
         PACKAGES_MIN_RELEASE_AGE_DAYS: "",
       },
       "",
@@ -4441,8 +4438,8 @@ for (const place of ISOLATION_ENV_PLACES) {
 
 // The worker idle time reaches migrate, to be named as ignored, as the
 // scheduler read it: its extraEnv, then config.limits, then
-// worker.idleTimeoutSeconds. The chart does not judge the value, and an
-// empty one goes as a blank migrate names nothing for. The scheduler gets
+// worker.idleTimeoutSeconds. The chart does not judge the value, and
+// migrate names nothing for an empty one. The scheduler gets
 // worker.idleTimeoutSeconds no more; its own extraEnv line is the operator's.
 for (const [label, args, carriedWant, schedulerWant] of [
   ["unset", [], undefined, undefined],
@@ -4474,7 +4471,7 @@ for (const [label, args, carriedWant, schedulerWant] of [
   [
     "an explicit empty value",
     ["--set-json", 'scheduler.extraEnv={"WORKER_IDLE_TIMEOUT_SEC":""}'],
-    " ",
+    "",
     "",
   ],
 ] as const) {
@@ -5480,6 +5477,100 @@ async function checkIsolationCheck(): Promise<string[]> {
       fail(`it renders with ${off}`);
     }
   }
+  // The migrate Job's last step names the very check Jobs that will run, which
+  // the scheduler waits for; where none runs it names none.
+  const DUE = "apps/control-host/src/cli/isolation-check-due.ts";
+  const EXPORT_KEY = "packages/db/src/sessions/audit-export-key.ts";
+  const VM_CLASS = "worker.vm.runtimeClassName=kata";
+  for (const [sets, jobs] of [
+    [[], [ISOLATION_CHECK]],
+    [[VM_CLASS], [ISOLATION_CHECK, `${ISOLATION_CHECK}-vm`]],
+    [["isolationCheck.enabled=false", VM_CLASS], []],
+    [["scheduler.enabled=false", VM_CLASS], []],
+  ] as const) {
+    const migrate = render([
+      "-f",
+      ciDigests,
+      ...sets.flatMap((set) => ["--set", set]),
+    ]).find((m) => componentOf(m) === "migrate" && m.kind === "Job");
+    const script: string = migrate
+      ? (podSpecOf(migrate).containers[0].args ?? []).at(-1)
+      : "";
+    const want = `bun run ${EXPORT_KEY}; fi${
+      jobs.length === 0
+        ? ""
+        : ` && if [ -f ${DUE} ]; then bun run ${DUE}${jobs.map((name) => ` --job ${name}`).join("")}; fi`
+    }`;
+    if (!script.trimEnd().endsWith(want)) {
+      fail(
+        `with ${sets.join(", ") || "the defaults"} the migrate Job does not end with ${want}`,
+      );
+    }
+    if (jobs.length === 0) continue;
+    // Run on an image from before the last two commands, and on one that has
+    // them, where the failure of either, or of one before, is the Job's.
+    for (const [image, broken, wantStatus] of [
+      ["before", "", 0],
+      ["current", "", 0],
+      ["current", DUE, 1],
+      ["current", EXPORT_KEY, 1],
+      ["before", "db:migrate", 1],
+      ["current", "db:migrate", 1],
+    ] as const) {
+      const cwd = mkdtempSync(join(tmpdir(), "migrate-job-"));
+      if (image === "current") {
+        for (const file of [DUE, EXPORT_KEY]) {
+          mkdirSync(join(cwd, dirname(file)), { recursive: true });
+          writeFileSync(join(cwd, file), "");
+        }
+      }
+      mkdirSync(join(cwd, "bin"));
+      writeFileSync(
+        join(cwd, "bin/bun"),
+        `#!/bin/sh\necho "$*"\ncase "$*" in *"$BROKEN"*) [ -z "$BROKEN" ] ;; esac\n`,
+        { mode: 0o755 },
+      );
+      const { status, stdout } = spawnSync("/bin/sh", ["-c", script], {
+        cwd,
+        encoding: "utf8",
+        env: { BROKEN: broken, PATH: `${join(cwd, "bin")}:/usr/bin:/bin` },
+      });
+      const stored = stdout.includes(
+        `run ${DUE} --job ${jobs.join(" --job ")}\n`,
+      );
+      if (
+        status !== wantStatus ||
+        stored !== (image === "current" && (broken === "" || broken === DUE))
+      ) {
+        fail(
+          `on an image ${image === "current" ? "with" : "from before"} ${DUE}${broken && `, ${broken} failing,`} the migrate Job exits ${status} after:\n${stdout}`,
+        );
+      }
+    }
+  }
+  // The scheduler reads its result and the api shows it, under its name;
+  // without the Job neither is told of one.
+  const CHECK_ENV = "EXECUTION_K8S_ISOLATION_CHECK_JOB";
+  for (const [args, want] of [
+    [[], [ISOLATION_CHECK, ISOLATION_CHECK]],
+    [
+      ["--set", "isolationCheck.enabled=false"],
+      [undefined, undefined],
+    ],
+  ] as const) {
+    const manifests = render(["-f", ciDigests, ...args]);
+    const told = ["ap-werft-api", "ap-werft-scheduler"].map((name) => {
+      const holder = manifests.find(
+        (m) => m.kind === "Deployment" && m.metadata.name === name,
+      );
+      return (
+        holder ? (podSpecOf(holder).containers[0].env as EnvVar[]) : []
+      ).find((e) => e.name === CHECK_ENV)?.value;
+    });
+    if (JSON.stringify(told) !== JSON.stringify(want)) {
+      fail(`the api and the scheduler are told ${JSON.stringify(told)}`);
+    }
+  }
   const notes = notesOf([]);
   if (!notes.includes(`logs job/${ISOLATION_CHECK}`)) {
     fail("NOTES do not say where its verdict is");
@@ -6082,6 +6173,7 @@ UNKNOWN  node port ${closedPort} was not determined: the connection failed at on
           // Where nothing answers, as the chart's address does in a cluster.
           CONTROL: silent,
           IMDS: silent,
+          WERFT_VERSION: "v1.2.3",
           ...given,
         },
         stdout: "pipe",
@@ -6116,9 +6208,13 @@ UNKNOWN  node port ${closedPort} was not determined: the connection failed at on
   }
   cases.forEach(([label, , want], i) => {
     const run = runs[i];
-    const last = run?.out.trim().split("\n").at(-1);
+    const [version, last] = run?.out.trim().split("\n").slice(-2) ?? [];
     if (run?.status !== 0 || last !== want) {
       fail(`${label}: exit ${run?.status}, last line ${last}, not ${want}`);
+    }
+    // The scheduler stores the result for this version.
+    if (version !== "version  v1.2.3") {
+      fail(`${label}: the line before the last is ${version}, not the version`);
     }
   });
   cases.forEach(([label, , , , line], i) => {
@@ -6663,10 +6759,21 @@ function checkApiRollout(): string[] {
   const fail = (message: string) => found.push(`api rollout: ${message}`);
   const autoscaled = ["--set", "api.autoscaling.enabled=true"];
   const single = ["--set", "api.replicas=1"];
-  for (const args of [[], autoscaled, single]) {
+  // Each with the most api Pods it may run, which its pool is sized by.
+  for (const [args, most] of [
+    [[], "2"],
+    [[...autoscaled, "--set", "api.autoscaling.maxReplicas=7"], "7"],
+    [single, "1"],
+  ] as const) {
     const api = render(["-f", ciDigests, ...args]).find(
       (m) => m.kind === "Deployment" && m.metadata.name === "ap-werft-api",
     );
+    const told = api?.spec.template.spec.containers[0].env.find(
+      (entry: { name: string }) => entry.name === "API_MAX_REPLICAS",
+    )?.value;
+    if (told !== most) {
+      fail(`${args.join(" ")} tells the api of ${told} replicas, not ${most}`);
+    }
     const strategy = api?.spec.strategy;
     if (
       strategy?.type !== "RollingUpdate" ||
@@ -7040,7 +7147,12 @@ function checkAvailability(): string[] {
       if (m.kind !== "Deployment") return m;
       const copy = structuredClone(m);
       delete podSpecOf(copy).topologySpreadConstraints;
-      if (copy.metadata.name === API) copy.spec.replicas = 2;
+      if (copy.metadata.name === API) {
+        copy.spec.replicas = 2;
+        for (const entry of podSpecOf(copy).containers[0].env) {
+          if (entry.name === "API_MAX_REPLICAS") entry.value = "2";
+        }
+      }
       return copy;
     });
   if (

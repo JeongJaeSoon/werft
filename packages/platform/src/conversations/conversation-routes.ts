@@ -11,6 +11,7 @@ import {
   SessionServiceError,
 } from "../access-control/index.ts";
 import type { SessionService } from "../sessions/index.ts";
+import type { WokenBy } from "../sessions/ports/session-unit-of-work.ts";
 import {
   CONNECT_REASONS,
   type ConversationTurnSurfaceSubject,
@@ -18,6 +19,7 @@ import {
   RETRYABLE_SESSION_CODES,
   reasonCodeOf,
 } from "./conversation-tasks.ts";
+import { dataBlock } from "./data-block.ts";
 import { messageOrigin } from "./message-origin.ts";
 import { isStoredSourceSet, type StoredSourceSet } from "./source-sets.ts";
 import type { CarriedAuthors } from "./text-authors.ts";
@@ -40,7 +42,12 @@ export type PendingConversationRoute = {
     channelId: string;
     threadTs: string;
     messageTs: string;
+    /** The message an emoji asked about; null when the person wrote. */
+    aboutTs?: string | null;
   };
+  /** As `PendingConversationTask.wokenBy`. */
+  wokenBy: WokenBy | null;
+  /** The person who asked. */
   requesterUserId: string;
   subject: ConversationTurnSurfaceSubject | null;
   sources: StoredSourceSet | null;
@@ -51,6 +58,8 @@ export type PendingConversationRoute = {
   dm: { personUserId: string; surfaceBindingId: string | null } | null;
   /** The mention's traceparent, for the turn the task takes it as. */
   traceContext: string | null;
+  /** As `PendingConversationTask.stopped`: it is not handed on. */
+  stopped: boolean;
 };
 
 /** The thread a task reports in: its open primary link's. */
@@ -85,9 +94,12 @@ export interface ConversationRouteStore {
    * running beside this one, whatever has changed since.
    */
   handed(route: PendingConversationRoute): Promise<boolean>;
-  /** A message the turn read is marked deleted. */
+  /** A message the turn read is marked deleted, or an admin hid its thread. */
   sourceDeleted(route: PendingConversationRoute): Promise<boolean>;
-  /** The request as the turn's runtime was given it; null once it is gone. */
+  /**
+   * The request the turn's runtime was given, in the person's words alone:
+   * none of what the agent had asked them back. Null once it is gone.
+   */
   requestText(turnId: ConversationTurnId): Promise<string | null>;
   /**
    * The named task when it is still an open task of the turn's own
@@ -112,7 +124,9 @@ export interface ConversationRouteStore {
    * the pointer line once. True for the run that recorded it; an effect
    * other than `routed` is not recorded once the turn's input is in its
    * task. An effect other than `routed` also takes back what
-   * `bindStandalone` wrote for the turn, unless an input went in by it.
+   * `bindStandalone` wrote for the turn, unless an input went in by it. Of a
+   * turn an emergency stop met, the line of one `refused` or `failed` is the
+   * stop's, whatever `line` is.
    */
   settle(
     route: PendingConversationRoute,
@@ -135,6 +149,10 @@ export function routeRefusalNotice(
     ? { message: "routeConnect", link_url: connectUrl }
     : { message: "routeNoRight" };
 }
+
+/** What a hand-off by a woken turn starts with, before what woke that turn. */
+const WOKEN_HANDOFF_LINE =
+  "No one asked just now: you came back by yourself to what someone asked for in this task's conversation, and handed it on to this task. Check what the note says is left, and finish it here. What brought you back:";
 
 /** The idempotency key of the input a turn's hand-off writes in its task. */
 export const conversationRouteInputKey = (turnId: ConversationTurnId) =>
@@ -180,13 +198,15 @@ export async function routeConversationTurn(
   const route = await deps.store.pending(turnId);
   if (route === null) return "none";
   const ids = {
-    turn_id: turnId,
+    conversation_turn_id: turnId,
     agent_id: route.agentId,
     session_id: route.sessionId,
   };
   // This turn bound a standalone session to its thread, now or on a run
-  // before this one.
+  // before this one. The post a woken turn goes on from may have opened the
+  // thread's task itself.
   const boundHere = (found: ConversationRouteTask | null) =>
+    route.wokenBy === null &&
     found?.kind === "linked" &&
     found.channelId === route.thread.channelId &&
     found.threadTs === route.thread.threadTs &&
@@ -240,6 +260,7 @@ export async function routeConversationTurn(
   if (await deps.store.sourceDeleted(route)) {
     return told("voided", null, "source_deleted");
   }
+  if (route.stopped) return told("failed", null, "emergency_stopped");
   const { thread, subject } = route;
   if (subject === null || thread.appId === null) {
     return told("failed", "routeFailed", "turn_unbound");
@@ -313,7 +334,14 @@ export async function routeConversationTurn(
           ? {}
           : { traceContext: route.traceContext }),
         // Behind the task's running turn, if it has one.
-        body: { message: requestText, mode: "enqueue" },
+        ...(route.wokenBy && { wokenBy: route.wokenBy }),
+        body: {
+          message:
+            route.wokenBy === null
+              ? requestText
+              : `${WOKEN_HANDOFF_LINE}\n${dataBlock(requestText)}`,
+          mode: "enqueue",
+        },
         origin: messageOrigin(
           {
             team_id: thread.teamId,
@@ -324,7 +352,11 @@ export async function routeConversationTurn(
             permalink: null,
           },
           {
-            topic: { topicId: route.topicId, engagement: "mention" },
+            // The post a woken turn goes on from was taken by the turn it
+            // asked.
+            ...(route.wokenBy === null && {
+              topic: { topicId: route.topicId, engagement: "mention" as const },
+            }),
             sources: route.sources,
             standings,
           },

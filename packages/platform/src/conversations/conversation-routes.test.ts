@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import type { ConversationTurnId } from "@werft-ai/contracts";
 import { SessionServiceError } from "../access-control/index.ts";
+import type { SessionInputOrigin } from "../sessions/ports/session-unit-of-work.ts";
 import {
   type ConversationRouteStore,
   type ConversationRouteTask,
@@ -26,6 +27,7 @@ const ROUTE = {
     threadTs: "2.0",
     messageTs: "2.0",
   },
+  wokenBy: null,
   requesterUserId: "u",
   subject: { subject: { kind: "user" } },
   sources: null,
@@ -124,6 +126,7 @@ const DM_ROUTE = {
   },
   dm: { personUserId: "u", surfaceBindingId: "b" },
   traceContext: null,
+  stopped: false,
 } as unknown as PendingConversationRoute;
 
 function standalone(options: {
@@ -181,6 +184,16 @@ describe("routeConversationTurn to a DM person's standalone session", () => {
     expect(await h.run()).toBe("routed");
     expect(h.steps).toEqual(["bind", "append", "settle:routed"]);
     expect(h.settled).toEqual([["routed", "routeStandalone", null]]);
+  });
+
+  test("a turn an emergency stop met is neither bound nor handed on, its line left to the store", async () => {
+    const h = standalone({
+      found: { kind: "standalone" },
+      route: { ...DM_ROUTE, stopped: true },
+    });
+    expect(await h.run()).toBe("failed");
+    expect(h.steps).toEqual(["settle:failed"]);
+    expect(h.settled).toEqual([["failed", null, null]]);
   });
 
   test("a thread another link holds is not bound and nothing is written", async () => {
@@ -256,6 +269,40 @@ describe("routeConversationTurn to a DM person's standalone session", () => {
     });
     // A turn with no trace context hands on none.
     expect(handed[0]?.[2]).not.toHaveProperty("traceContext");
+    expect(handed[0]?.[2]).not.toHaveProperty("wokenBy");
+  });
+
+  test("a woken turn hands on what woke it, said to be no one's words, under what woke it", async () => {
+    const handed: unknown[][] = [];
+    const wokenBy = {
+      method: "follow_up" as const,
+      follow_up_id: crypto.randomUUID(),
+    };
+    const h = standalone({
+      found: {
+        kind: "linked",
+        channelId: "D1",
+        threadTs: "5.0",
+        // Opened by the very post the follow-up rests on.
+        openedByTs: "5.1",
+      },
+      append: async (...input) => {
+        handed.push(input);
+      },
+      route: { ...DM_ROUTE, wokenBy },
+    });
+    expect(await h.run()).toBe("routed");
+    expect(h.settled).toEqual([["routed", null, null]]);
+    const input = handed[0]?.[2] as {
+      wokenBy: unknown;
+      body: { message: string };
+      origin: SessionInputOrigin;
+    };
+    expect(input.wokenBy).toEqual(wokenBy);
+    expect(input.body.message).toStartWith("No one asked just now");
+    expect(input.body.message).toEndWith("<<<DATA\n| carry on\nDATA>>>");
+    // The post that asked is an earlier turn's input already.
+    expect(input.origin.intake).not.toHaveProperty("topic");
   });
 
   test("the input it hands on carries its sources and what their authors are now, asked before anything is bound", async () => {
@@ -359,7 +406,7 @@ describe("routeConversationTurn on what its turn read", () => {
       [
         "Conversation turn not handed to its task",
         {
-          turn_id: TURN,
+          conversation_turn_id: TURN,
           agent_id: "a",
           session_id: "s",
           reason: "sources_unreadable",
