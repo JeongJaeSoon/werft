@@ -99,6 +99,12 @@ export const dayOfRange = (range: CallRange | undefined) =>
     ? dayText(range.from)
     : undefined;
 
+/** All of the day a part is in; undefined for one of more than a day. */
+export function dayAround(range: CallRange | undefined): CallRange | undefined {
+  const day = range && dayRange(dayText(range.from));
+  return day && range.to <= day.to ? day : undefined;
+}
+
 /** Both times, or neither: a part no longer than the period. */
 function rangeOf(
   { from, to }: Record<string, unknown>,

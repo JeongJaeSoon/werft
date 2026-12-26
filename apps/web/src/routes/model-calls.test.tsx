@@ -704,6 +704,20 @@ describe("모델 호출 탭", () => {
     const drawn = (await graph()).closest("section")?.textContent ?? "";
     expect(drawn).toContain("11월 5일");
 
+    // An hour of it is picked on the day's graph, and let go of to the day.
+    fireEvent.keyDown(await graph(), { key: "End" });
+    fireEvent.keyDown(await graph(), { key: "Enter" });
+    await waitFor(() =>
+      expect(asked(shown, "").at(-1)?.get("from")).toBe(`${OLD}T23:00:00.000Z`),
+    );
+    expect((await dayField()).value).toBe(OLD);
+    fireEvent.keyDown(await graph(), { key: "Escape" });
+    await waitFor(() =>
+      expect(
+        new URLSearchParams(shown.history.location.search).get("from"),
+      ).toBe(OLD_RANGE.from),
+    );
+
     const user = await setupUser();
     await user.click(within(periods).getByRole("button", { name: "24시간" }));
     await waitFor(() =>

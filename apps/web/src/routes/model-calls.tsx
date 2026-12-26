@@ -68,6 +68,7 @@ import { reasonCode } from "../components/refusal.ts";
 import { INSTALLATION_READ } from "./execution-now.tsx";
 import {
   DEFAULT_PERIOD,
+  dayAround,
   dayOfRange,
   dayRange,
   dayText,
@@ -127,10 +128,10 @@ function useCalls(search: ModelCallsSearch, all: boolean) {
   const read = { retry: false, staleTime: STALE_MS } as const;
   const shape = pastedAs(picks.text);
   const findQuery = { number: picks.text, limit };
-  const day = dayOfRange(range);
+  const day = dayAround(range);
   const find = useInfiniteQuery({
     ...read,
-    queryKey: key("find", findQuery, day),
+    queryKey: key("find", findQuery, day?.from),
     queryFn: async ({ pageParam }): Promise<Found> => {
       const ask = (more: FindMore) =>
         unwrap(
@@ -142,8 +143,8 @@ function useCalls(search: ModelCallsSearch, all: boolean) {
       // Of any time first. What was moved and is not found so is of a day.
       return day !== undefined &&
         told.moved_through !== undefined &&
-        day <= told.moved_through
-        ? { ...(await ask(rangeQuery(range))), day }
+        dayText(day.from) <= told.moved_through
+        ? { ...(await ask(rangeQuery(day))), day: dayText(day.from) }
         : told;
     },
     initialPageParam: {} as FindMore,
@@ -152,7 +153,7 @@ function useCalls(search: ModelCallsSearch, all: boolean) {
         ? undefined
         : {
             cursor: last.next_cursor,
-            ...(first?.day !== undefined && rangeQuery(range)),
+            ...(first?.day !== undefined && rangeQuery(day)),
           },
     enabled: shape === "number" || shape === "short",
   });
@@ -176,11 +177,12 @@ function useCalls(search: ModelCallsSearch, all: boolean) {
   // part is read beside it.
   const whole = useQuery(summary(undefined));
   const part = useQuery({ ...summary(range), enabled: range !== undefined });
-  // A day from before the period is drawn on its own.
-  const isBefore =
-    range !== undefined &&
-    whole.data !== undefined &&
-    range.to <= Date.parse(whole.data.period.since);
+  // A part from before the period is drawn in its own day.
+  const before =
+    range && whole.data && range.to <= Date.parse(whole.data.period.since)
+      ? (day ?? range)
+      : undefined;
+  const old = useQuery({ ...summary(before), enabled: before !== undefined });
   const picked = { ...base, ...filters, ...rangeQuery(range) };
   const duration = useQuery({
     ...read,
@@ -258,9 +260,9 @@ function useCalls(search: ModelCallsSearch, all: boolean) {
     noNumber: shape === "short" && find.data?.pages[0]?.found === null,
     limit,
     query: picked,
-    isBefore,
+    before,
     /** What is drawn. */
-    whole: isBefore ? part : whole,
+    whole: before ? old : whole,
     /** The figures of what is listed. */
     shown: range === undefined ? whole : part,
     duration,
@@ -286,11 +288,12 @@ export function OperationsModelCallsScreen() {
   const search = modelCallsSearch(useSearch({ strict: false }));
   const scope = search.scope ?? (admin ? "installation" : "me");
   const reads = useCalls(search, scope === "installation");
-  const { period, picks, pasted, whole, shown, connections, busy } = reads;
+  const { period, picks, pasted, whole, before, shown, connections, busy } =
+    reads;
   const { range } = picks;
   const roomy = useMediaQuery(APP_NAV_ROOMY, true);
   // Beside the list the filters are there until folded; over it, once asked.
-  const [folded, setFolded] = useState(false);
+  const [isFolded, setFolded] = useState(false);
   const [sheet, setSheet] = useState(false);
 
   const go = (next: Partial<ModelCallsSearch>, replace = true) =>
@@ -347,6 +350,8 @@ export function OperationsModelCallsScreen() {
   };
   useEffect(openOnly);
 
+  const overADay = shown.error && isOverADay(shown.error) && shown.error;
+  const folded = isFolded || Boolean(overADay);
   const failure = (error: Error, retry: () => unknown) =>
     isOverADay(error) ? (
       <EmptyState size="sm" title={m.oneDayOnly} />
@@ -402,7 +407,7 @@ export function OperationsModelCallsScreen() {
         go: () => setPicks(NO_PICKS),
       });
     }
-    if (reads.isBefore) return empty(m.nonePeriod, undefined, sinceNote);
+    if (before) return empty(m.nonePeriod, undefined, sinceNote);
     const wider = WIDER[period];
     return empty(
       m.idle(m.periods[period]),
@@ -467,7 +472,7 @@ export function OperationsModelCallsScreen() {
         <SegmentedControl
           size="sm"
           aria-label={m.period}
-          value={reads.isBefore ? "" : period}
+          value={before ? "" : period}
           onValueChange={(value) => setPeriod(value as ModelCallPeriodName)}
         >
           {PERIOD_NAMES.map((name) => (
@@ -478,7 +483,7 @@ export function OperationsModelCallsScreen() {
         </SegmentedControl>
         <DayField
           label={m.oneDay}
-          day={dayOfRange(range) ?? ""}
+          day={dayOfRange(before ?? range) ?? ""}
           first={
             recordedSince === undefined ? undefined : dayText(recordedSince)
           }
@@ -511,11 +516,11 @@ export function OperationsModelCallsScreen() {
                 })
               : []
           }
-          range={range}
+          range={dayOfRange(before) && dayOfRange(range) ? undefined : range}
           onRangeChange={(next) =>
             setPicks({
               ...picks,
-              range: next && { from: next.from, to: next.to },
+              range: next ? { from: next.from, to: next.to } : before,
             })
           }
           recordedSince={recordedSince}
@@ -539,46 +544,46 @@ export function OperationsModelCallsScreen() {
           }
         />
       </div>
-      <CallSummary
-        shown={figures}
-        slowCount={filters?.slow ?? 0}
-        results={shown.isPlaceholderData ? {} : (filters?.results ?? {})}
-        onView={(view) => go({ view })}
-        onFailed={
-          quickOf(picks.result) === "failed"
-            ? undefined
-            : () => setPicks({ ...picks, result: QUICK_RESULTS.failed })
-        }
-        onSlow={
-          picks.slow ? undefined : () => setPicks({ ...picks, slow: true })
-        }
-        error={
-          shown.error ? (
-            whole.error ? (
-              // Told of in the graph, which is the same read.
-              <></>
-            ) : (
-              failure(shown.error, shown.refetch)
-            )
-          ) : undefined
-        }
-        connections={connections.data?.connections}
-        connectionsError={
-          connections.error ? (
-            shown.error && isOverADay(connections.error) ? (
-              // Told of beside it, or in the graph.
-              <></>
-            ) : (
-              failure(connections.error, connections.refetch)
-            )
-          ) : undefined
-        }
-        picked={picks.connection}
-        onPick={(connection) =>
-          setPicks(toggled(picks, "connection", connection))
-        }
-        now={now}
-      />
+      {overADay ? (
+        // Told of in the graph too, where that is the same read.
+        !whole.error && failure(overADay, shown.refetch)
+      ) : (
+        <CallSummary
+          shown={figures}
+          slowCount={filters?.slow ?? 0}
+          results={shown.isPlaceholderData ? {} : (filters?.results ?? {})}
+          onView={(view) => go({ view })}
+          onFailed={
+            quickOf(picks.result) === "failed"
+              ? undefined
+              : () => setPicks({ ...picks, result: QUICK_RESULTS.failed })
+          }
+          onSlow={
+            picks.slow ? undefined : () => setPicks({ ...picks, slow: true })
+          }
+          error={
+            shown.error ? (
+              whole.error ? (
+                // Told of in the graph, which is the same read.
+                <></>
+              ) : (
+                failure(shown.error, shown.refetch)
+              )
+            ) : undefined
+          }
+          connections={connections.data?.connections}
+          connectionsError={
+            connections.error
+              ? failure(connections.error, connections.refetch)
+              : undefined
+          }
+          picked={picks.connection}
+          onPick={(connection) =>
+            setPicks(toggled(picks, "connection", connection))
+          }
+          now={now}
+        />
+      )}
       <section aria-label={m.list} className={CALL_CARD}>
         <h2 className="m-0 mb-3 font-medium text-control leading-5">
           {m.list}
@@ -731,7 +736,7 @@ function DayField({
       value={typed}
       min={first}
       max={last}
-      className="w-auto"
+      className="h-7 w-auto px-2 text-caption"
       onChange={({ currentTarget: { value } }) => {
         setTyped(value);
         // A year is typed a figure at a time: 0002 comes before 2026.
