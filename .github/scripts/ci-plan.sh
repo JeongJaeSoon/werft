@@ -162,12 +162,16 @@ is_web_path() {
     *) return 1 ;;
   esac
 }
-# otel-ingest: the trace ingest listener and what feeds or reads it, and the
-# job's own scenes.
+# otel-ingest: the telemetry ingest listener and what feeds or reads it, what
+# the api sends a monitoring tool, and the job's own scenes.
 is_otel_path() {
   is_ci_core_path "$1" && return 0
   case "$1" in
     apps/control-host/src/ingest/* | packages/observability/* | \
+      apps/control-host/src/monitoring/* | packages/db/src/monitoring/* | \
+      apps/control-host/src/wiring/monitoring.ts | \
+      apps/control-host/src/wiring/role-telemetry.ts | \
+      packages/system/src/log-forward.ts | \
       apps/worker/src/telemetry/* | packages/platform/src/workers/worker-gateway.ts | \
       apps/worker/src/conversation/* | \
       apps/control-host/src/api/conversation-runtime* | \
