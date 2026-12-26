@@ -172,8 +172,6 @@ export function engineApiKey(profile: RuntimeProfile): string | undefined {
   return auth.kind === "egress_token" ? auth.token : auth.value;
 }
 
-const NODE_HEADERS_VARIABLE = "npm_package_config_node_gyp_nodedir";
-
 export function runtimeEnvironment(
   config: Pick<
     ClaudeRuntimeConfig,
@@ -238,8 +236,9 @@ export function runtimeEnvironment(
   }
   // Where the image keeps Node's headers: without it node-gyp would download
   // them (apps/worker/Dockerfile).
-  if (host[NODE_HEADERS_VARIABLE] !== undefined) {
-    environment[NODE_HEADERS_VARIABLE] = host[NODE_HEADERS_VARIABLE];
+  if (host.npm_package_config_node_gyp_nodedir !== undefined) {
+    environment.npm_package_config_node_gyp_nodedir =
+      host.npm_package_config_node_gyp_nodedir;
   }
   if (config.gitEnvironment !== undefined) {
     Object.assign(environment, assertGitEnvironment(config.gitEnvironment));

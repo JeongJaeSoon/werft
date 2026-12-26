@@ -697,7 +697,7 @@ if [ -n "$FROM_RELEASE" ]; then
     local _
     for _ in $(seq 1 10); do
       curl -sSN --max-time 6 "http://127.0.0.1:${API_PORT}/v1/sessions/$1/events" -H @"$auth" 2>/dev/null >"$work/said" || true
-      grep -oE -m 1 "$2" "$work/said" | head -n 1 && return 0
+      grep -oE -m 1 "$2" "$work/said" | sed -n 1p && return 0
     done
     fail "session $1 never said '$2'"
   }
@@ -706,7 +706,7 @@ if [ -n "$FROM_RELEASE" ]; then
   download() {
     # shellcheck disable=SC2016
     jq -nc --arg id "$1" '"GATE-SPEC " + ({id: $id, steps: [{tool: "Bash", input: {description: "ask the npm registry",
-      command: "npm view is-odd@3.0.1 dist.tarball 2>&1; curl -sS \"$(npm config get registry)is-odd\" | head -c 600"}}], final: "asked"} | tojson)'
+      command: "npm view is-odd@3.0.1 dist.tarball 2>&1; curl -sS \"$(npm config get registry)is-odd\" | cut -c 1-600"}}], final: "asked"} | tojson)'
   }
   post "/v1/sessions/${s2}/messages" "$(jq -nc --argjson m "$(download upgrade-off)" '{message: $m}')" >/dev/null
   wait_turn "$s2" 3
