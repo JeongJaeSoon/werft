@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import type { UsingAgent, WorkspaceRole } from "@werft-ai/contracts";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresExtensionBundleStore } from "../extensions/bundles/extension-bundles.ts";
 import { createPostgresWorkspaceMcpStore } from "../extensions/mcp/workspace-mcp.ts";
@@ -11,6 +11,7 @@ import { createPostgresCatalogRepositoryStore } from "../github/catalog-reposito
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
+  agentGitHubSettings,
   agentReleases,
   agents,
   agentUsage,
@@ -211,6 +212,77 @@ test("gives each repository its agents and last use", async () => {
       ["docs", new Date("2026-12-03T00:00:00Z")],
     ]),
   );
+});
+
+test("a repository names the agents whose settings hold it now, saved on the tab or pinned by the release", async () => {
+  const used = async () => Object.fromEntries(await repositoriesFor(manager));
+  const save = (repositories: string[], review: boolean) =>
+    db
+      .insert(agentGitHubSettings)
+      .values({
+        agentId: ids.alpha,
+        workspaceId,
+        repositories,
+        pushApproval: false,
+        features: {
+          workflows: false,
+          actions: false,
+          checks: false,
+          issues: false,
+          review,
+        },
+        actionsAllow: [],
+        updatedBy: manager,
+      })
+      .onConflictDoUpdate({
+        target: agentGitHubSettings.agentId,
+        set: { repositories, features: sql`excluded.features` },
+      });
+  const release = (agentId: string, columns: object) =>
+    db
+      .update(agentReleases)
+      .set(columns)
+      .where(eq(agentReleases.agentId, agentId));
+
+  // Alpha has settings of its own, Beta its release's.
+  await save(["docs", "tool"], false);
+  expect(await used()).toEqual({
+    app: { author: [BETA], reviewer: [] },
+    docs: { author: [ALPHA], reviewer: [] },
+    tool: { author: [ALPHA], reviewer: [] },
+  });
+  await save(["docs", "app"], true);
+  expect(await used()).toEqual({
+    app: { author: [ALPHA, BETA], reviewer: [ALPHA] },
+    docs: { author: [ALPHA], reviewer: [ALPHA] },
+  });
+  // A session starts on its release's repository only without a row.
+  await release(ids.alpha, { repositoryId: "start" });
+  await release(ids.beta, { repositoryId: "start", policyPins: {} });
+  expect(await used()).toEqual({
+    app: { author: [ALPHA], reviewer: [ALPHA] },
+    docs: { author: [ALPHA], reviewer: [ALPHA] },
+    start: { author: [BETA], reviewer: [] },
+  });
+  // An agent with GitHub off uses none.
+  await db
+    .update(agents)
+    .set({ githubEnabled: false })
+    .where(eq(agents.id, ids.alpha));
+  expect(await used()).toEqual({
+    start: { author: [BETA], reviewer: [] },
+  });
+
+  await db
+    .update(agents)
+    .set({ githubEnabled: true })
+    .where(eq(agents.id, ids.alpha));
+  await db.delete(agentGitHubSettings);
+  await release(ids.alpha, { repositoryId: null });
+  await release(ids.beta, {
+    repositoryId: null,
+    policyPins: { github: { repositories: ["app"] } },
+  });
 });
 
 test("an admin is told of their own workspace's agents alone", async () => {

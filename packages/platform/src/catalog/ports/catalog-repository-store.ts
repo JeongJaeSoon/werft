@@ -80,9 +80,9 @@ export interface CatalogRepositoryStore {
     | { outcome: "actor_inactive" | "not_found" | "revision_conflict" }
   >;
   /**
-   * By catalog id, the agents whose active releases name it and whose names
-   * `userId` may see (`author`), and those of them that turn review on
-   * (`reviewer`).
+   * By catalog id, the agents with GitHub on whose settings, as a session
+   * started now reads them, name it and whose names `userId` may see
+   * (`author`), and those of them that turn review on (`reviewer`).
    */
   agentsUsing(
     workspaceId: string,

@@ -217,7 +217,7 @@ export const listGitHubRepositoriesResponseSchema = z
     repositories: z.array(
       installedGitHubRepositorySchema
         .extend({
-          /** Agents whose active release names its catalog id. */
+          /** Agents with GitHub on whose settings now name its catalog id. */
           agent_count: z.number().int().min(0),
         })
         .strict(),
@@ -227,7 +227,7 @@ export const listGitHubRepositoriesResponseSchema = z
     catalog: z.array(
       catalogGitHubRepositorySchema
         .extend({
-          /** Agents whose active release names it. */
+          /** Agents with GitHub on whose settings now name it. */
           agent_count: z.number().int().min(0),
           /** The agents `agent_count` counts, by name. */
           agents: z.array(usingAgentSchema).optional(),
