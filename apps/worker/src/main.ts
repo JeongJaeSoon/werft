@@ -8,6 +8,7 @@ import { type WorkerEnvironment, workerConfigFromEnv } from "./config.ts";
 import { createConsoleLogger, WORKER_SERVICE } from "./console-logger.ts";
 import { denySameUserInspection } from "./process-hardening.ts";
 import { SecretScrubber, scrubbingLogger } from "./secret-scrubber.ts";
+import { createWorkerLogLines } from "./telemetry/log-lines.ts";
 import type { WorkerHost, WorkerRunSummary } from "./worker-host.ts";
 import type { WorkspaceLimitEvidence } from "./workspace-limit-mode.ts";
 import { WorkspaceObserver } from "./workspace-observer.ts";
@@ -38,10 +39,12 @@ export async function main(
 ): Promise<WorkerRunSummary> {
   const config = workerConfigFromEnv(environment);
   await verifyWorkspace(config.runtime.cwd);
+  const logLines = createWorkerLogLines();
   const logger = createConsoleLogger({
     level: environment.LOG_LEVEL,
     service: WORKER_SERVICE,
     version: imageVersion(environment),
+    forward: logLines.forward,
   });
   const ignored = removedTimerSettingsWarning(environment);
   if (ignored !== undefined) logger.warn(ignored);
@@ -57,6 +60,7 @@ export async function main(
   observer.start();
   const host = createWorkerHost(config, {
     logger,
+    logLines: logLines.lines,
     workspaceQuota: {
       observer,
       limits: config.workspace.quota,

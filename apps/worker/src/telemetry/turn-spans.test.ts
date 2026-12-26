@@ -1,6 +1,6 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
 
-import { turnTraceId } from "@werft-ai/observability";
+import { turnTraceId, WORKER_SPAN_ATTRIBUTES } from "@werft-ai/observability";
 import { createOtelTracer } from "@werft-ai/observability/otel";
 import type { RuntimeEvent } from "@werft-ai/runtime-core";
 
@@ -28,16 +28,39 @@ class IdentityMasker implements ContentMasker {
   }
 }
 
+// What the api leaves out of a worker's span, for a reason: what was said, and
+// ids it stamps from the credential instead.
+const LEFT_OUT: ReadonlySet<string> = new Set([
+  "gen_ai.input.messages",
+  "gen_ai.output.messages",
+  "gen_ai.tool.call.arguments",
+  "gen_ai.tool.call.result",
+  "werft.attempt_id",
+  "werft.truncated.gen_ai.input.messages",
+]);
+
+/** Every attribute the tests of this file drew. */
+const drawn = new Set<string>();
+
+afterAll(() => {
+  expect(drawn.size).toBeGreaterThan(10);
+  expect(
+    [...drawn].filter(
+      (name) => !WORKER_SPAN_ATTRIBUTES.has(name) && !LEFT_OUT.has(name),
+    ),
+    "drawn by the worker, but neither sent on (WORKER_SPAN_ATTRIBUTES) nor left out on purpose",
+  ).toEqual([]);
+});
+
 function harness(masker: ContentMasker = new IdentityMasker()) {
   const finished: Finished[] = [];
   const tracer = createOtelTracer({
     serviceName: "werft-worker",
     sampler: { kind: "always_on", ratio: 1 },
-    headers: {},
-    tenantHeaders: () => ({}),
     exporter: {
       export(spans, done) {
         for (const span of spans) {
+          for (const name of Object.keys(span.attributes)) drawn.add(name);
           finished.push({
             name: span.name,
             traceId: span.spanContext().traceId,

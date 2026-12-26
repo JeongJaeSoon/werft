@@ -10,8 +10,9 @@ import {
 } from "@werft-ai/observability/otel";
 import type { EventCodec } from "@werft-ai/runtime-core";
 import { SecretScrubber } from "@werft-ai/system";
+import type { LogForwarder } from "@werft-ai/system/log-forward";
 import { CONVERSATION_RUNTIME_SERVICE } from "../console-logger.ts";
-import { type FetchLike, ingestSender } from "./session.ts";
+import { type FetchLike, ingestSender, openLogLines } from "./session.ts";
 import {
   conversationTurnSpans,
   NO_TURN_SPANS,
@@ -35,13 +36,29 @@ export function createConversationTelemetry(options: {
   requestTimeoutMs: number;
   codec?: EventCodec;
   fetch?: FetchLike;
+  /** This process's log lines: they go once a turn says where to. */
+  logLines?: LogForwarder;
 }): ConversationTelemetry {
-  const { bearer, codec } = options;
+  const { bearer, codec, logLines } = options;
   const sending = new Set<Promise<void>>();
+  let linesOpen = false;
 
   const open = (turn: ConversationRuntimeTurn): TurnSpans => {
     const { telemetry } = turn;
     if (telemetry?.enabled !== true) return NO_TURN_SPANS;
+    if (logLines !== undefined && !linesOpen) {
+      linesOpen = true;
+      // Not under the turn's lease: the lines are the process's own.
+      openLogLines(
+        logLines,
+        telemetry.ingest_url,
+        () => ({
+          authorization: `Bearer ${bearer}`,
+          [CONVERSATION_LEASE_HEADERS.runtimeId]: options.runtimeId,
+        }),
+        options.fetch,
+      );
+    }
     const exporter = createBoundedSpanExporter({
       send: ingestSender(
         telemetry.ingest_url,
@@ -57,8 +74,6 @@ export function createConversationTelemetry(options: {
     const tracer = createOtelTracer({
       serviceName: CONVERSATION_RUNTIME_SERVICE,
       sampler: claimTelemetrySampler(telemetry),
-      headers: {},
-      tenantHeaders: () => ({}),
       exporter,
       exportOnEnd: true,
     });
@@ -98,7 +113,7 @@ export function createConversationTelemetry(options: {
     },
     async settle(timeoutMs) {
       await Promise.race([
-        Promise.all(sending),
+        Promise.all([...sending, logLines?.close(timeoutMs)]),
         new Promise<void>((resolve) => setTimeout(resolve, timeoutMs).unref()),
       ]);
     },

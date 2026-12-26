@@ -9,6 +9,7 @@ import {
   createOtelTracer,
 } from "@werft-ai/observability/otel";
 import type { EventCodec } from "@werft-ai/runtime-core";
+import { type LogForwarder, postLogLines } from "@werft-ai/system/log-forward";
 
 import type { ContentMasker } from "./content.ts";
 import { NO_TURN_SPANS, SpanEmitter } from "./turn-spans.ts";
@@ -106,8 +107,22 @@ export interface IngestOptions {
   readonly requestTimeoutMs: number;
   readonly queue?: { readonly maxSpans?: number; readonly maxBytes?: number };
   readonly onSession?: (session: TelemetrySession) => void;
+  /** This process's log lines, which go where the spans go. */
+  readonly logLines?: LogForwarder | undefined;
   /** The codec of the runtime kind the session runs, when its adapter has one. */
   readonly eventCodecFor?: (kind: string) => EventCodec | undefined;
+}
+
+/** Sends this process's log lines where its spans go. */
+export function openLogLines(
+  lines: LogForwarder,
+  ingestUrl: string,
+  credentials: () => Record<string, string>,
+  call?: FetchLike,
+): void {
+  lines.open(
+    postLogLines(`${ingestUrl.replace(/\/$/, "")}/v1/logs`, credentials, call),
+  );
 }
 
 /** `credentials` are the headers that say who sends the spans. */
@@ -136,19 +151,20 @@ export function createIngestTelemetry(
   options: IngestOptions,
 ): TelemetryFactory {
   return ({ telemetry, claim, execution, masker }) => {
+    const credentials = () => ({
+      authorization: `Bearer ${claim.session_credential}`,
+    });
+    const { logLines } = options;
+    if (logLines !== undefined) {
+      openLogLines(logLines, telemetry.ingest_url, credentials, options.fetch);
+    }
     const exporter: BoundedSpanExporter = createBoundedSpanExporter({
-      send: ingestSender(
-        telemetry.ingest_url,
-        () => ({ authorization: `Bearer ${claim.session_credential}` }),
-        options,
-      ),
+      send: ingestSender(telemetry.ingest_url, credentials, options),
       ...options.queue,
     });
     const tracer = createOtelTracer({
       serviceName: "werft-worker",
       sampler: claimTelemetrySampler(telemetry),
-      headers: {},
-      tenantHeaders: () => ({}),
       exporter,
       exportOnEnd: true,
       resourceAttributes: {
@@ -173,7 +189,10 @@ export function createIngestTelemetry(
       },
       shutdown: async (timeoutMs) => {
         await Promise.race([
-          tracer.shutdown().catch(() => {}),
+          Promise.all([
+            tracer.shutdown().catch(() => {}),
+            logLines?.close(timeoutMs),
+          ]),
           new Promise<void>((resolve) =>
             setTimeout(resolve, timeoutMs).unref(),
           ),

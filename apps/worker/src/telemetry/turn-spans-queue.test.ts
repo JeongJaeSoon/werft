@@ -33,8 +33,6 @@ async function turnSpans(
   const tracer = createOtelTracer({
     serviceName: "werft-worker",
     sampler: { kind: "always_on", ratio: 1 },
-    headers: {},
-    tenantHeaders: () => ({}),
     exporter: {
       export(spans, done) {
         for (const span of spans) {

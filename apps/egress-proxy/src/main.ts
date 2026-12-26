@@ -1,5 +1,5 @@
 import { parseArgs } from "node:util";
-import { logUncaught } from "@werft-ai/system/log-record";
+import { type LogRecord, logUncaught } from "@werft-ai/system/log-record";
 
 import { startAccessReports } from "./access-report.ts";
 import { startAddressReports } from "./address-report.ts";
@@ -27,6 +27,7 @@ import { drainThenStop } from "./drain.ts";
 import { createEgressWho, type EgressWho } from "./egress-identity.ts";
 import { createForwardAllow, type ForwardAllow } from "./forward-allow.ts";
 import { createLeafCerts } from "./leaf-certs.ts";
+import { startLogLines } from "./log-lines.ts";
 import {
   createProxyLogger,
   type ProxyLogger,
@@ -63,6 +64,8 @@ import { startRequestEnds } from "./request-ends.ts";
 import { sourceDigest } from "./source.ts";
 
 const MIB = 1024 * 1024;
+/** How long a stop waits for the last log lines to reach the api. */
+const LINES_CLOSE_MS = 1_000;
 
 /**
  * The only container on the worker network with a route off it. Workers
@@ -78,12 +81,23 @@ export async function main(
 ): Promise<{ readonly port: number; stop(): void | Promise<void> }> {
   const { drainCapMs } = stopping;
   const config = egressProxyConfigFromEnv(environment);
-  const logger = createProxyLogger(
-    config.logLevel,
-    undefined,
-    proxyIdentity(environment),
-    config.logFormat,
-  );
+  const loggerTo = (forward?: (record: LogRecord) => void) =>
+    createProxyLogger(
+      config.logLevel,
+      undefined,
+      proxyIdentity(environment),
+      config.logFormat,
+      forward,
+    );
+  const lines =
+    config.credential === null
+      ? null
+      : startLogLines({
+          authorizerUrl: config.credential.authorizerUrl,
+          token: config.credential.authorizerToken,
+          local: loggerTo(),
+        });
+  const logger = loggerTo(lines?.write);
   if (config.removed.length > 0) {
     logger.warn(
       `Ignored removed settings: ${config.removed.join(", ")}. They are no longer read: the forward lists were carried into the workspaces' allowed addresses, the credential lists gave way to the connection, repository and object store settings, and the packages redirect hosts moved into Settings > System > Session rules; remove them`,
@@ -257,6 +271,7 @@ export async function main(
       // The calls this stop cut are told before the process goes.
       await modelCalls.settled();
       modelCalls.stop();
+      await lines?.close(LINES_CLOSE_MS);
     },
   };
 }

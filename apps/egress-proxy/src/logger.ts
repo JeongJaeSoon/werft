@@ -1,6 +1,7 @@
 import {
   type LogFormat,
   type LogLevel,
+  type LogRecord,
   logRecord,
   logsAt,
   renderLogRecord,
@@ -47,6 +48,8 @@ export function createProxyLogger(
   },
   identity: { service?: string; version?: string } = {},
   format: LogFormat = "json",
+  /** Takes a copy of each record beside the written line; must not throw. */
+  forward?: (record: LogRecord) => void,
 ): ProxyLogger {
   const emit = (at: LogLevel) => (message: string, fields?: ProxyLogFields) => {
     if (!logsAt(level, at)) return;
@@ -59,6 +62,7 @@ export function createProxyLogger(
       withStack: level === "debug",
     });
     write(renderLogRecord(record, format));
+    forward?.(record);
   };
   return {
     debug: emit("debug"),

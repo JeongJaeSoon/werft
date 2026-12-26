@@ -1,6 +1,7 @@
 import {
   type LogFormat,
   type LogLevel,
+  type LogRecord,
   renderLogRecord,
   resolveLogFormat,
   resolveLogLevel,
@@ -40,6 +41,8 @@ export function createConsoleLogger(
     version?: string | undefined;
     now?: () => Date;
     write?: (line: string) => void;
+    /** Takes a copy of each record beside the written line; must not throw. */
+    forward?: (record: LogRecord) => void;
   } = {},
 ): WorkerLogger & { debug: WorkerLogger["info"] } {
   const configured = resolveLogLevel(options.level);
@@ -66,6 +69,7 @@ export function createConsoleLogger(
         includeMessageBodies: true,
       });
       write(renderLogRecord(record, format));
+      options.forward?.(record);
     };
   return {
     debug: emit("debug"),

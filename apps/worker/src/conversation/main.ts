@@ -17,6 +17,7 @@ import {
 import { messageOf } from "../message-of.ts";
 import { denySameUserInspection } from "../process-hardening.ts";
 import { createConversationTelemetry } from "../telemetry/conversation-turn.ts";
+import { createWorkerLogLines } from "../telemetry/log-lines.ts";
 import { TELEMETRY_SHUTDOWN_MS } from "../worker-host-types.ts";
 import {
   type ConversationRuntimeEnvironment,
@@ -54,10 +55,12 @@ export async function main(
   door: { tokenFile?: string } = {},
 ): Promise<void> {
   const config = conversationRuntimeConfigFromEnv(environment);
+  const logLines = createWorkerLogLines();
   const logger = createConsoleLogger({
     level: environment.LOG_LEVEL,
     service: CONVERSATION_RUNTIME_SERVICE,
     version: imageVersion(environment),
+    forward: logLines.forward,
   });
   const ignored = removedTimerSettingsWarning(environment);
   if (ignored !== undefined) logger.warn(ignored);
@@ -103,6 +106,7 @@ export async function main(
     bearer: bearer,
     runtimeId,
     requestTimeoutMs: config.requestTimeoutMs,
+    logLines: logLines.lines,
     ...(runtime.eventCodec === undefined ? {} : { codec: runtime.eventCodec }),
   });
   const host = new ConversationHost({
