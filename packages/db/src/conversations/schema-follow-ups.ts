@@ -67,6 +67,11 @@ export const conversationFollowUps = pgTable(
     // The one a restart of the thread's session ended that a person set again
     // as this. No foreign key: either row may go first, with its turn.
     rearmedFrom: uuid("rearmed_from"),
+    // Since when its time wakes a turn: when it was set, and for one set
+    // before any was woken, when the column was added.
+    wakesSince: timestamp("wakes_since", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
   },
   (table) => [
     foreignKey({

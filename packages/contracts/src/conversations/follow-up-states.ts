@@ -30,6 +30,10 @@ export const FOLLOW_UP_END_REASON_VALUES = [
   "source_deleted",
   "agent_stopped",
   "no_admin",
+  // Who asked may not use the agent now, or is not in its private channel.
+  "asker_gone",
+  // The session of its thread was hidden, or shared with fewer people.
+  "thread_left",
   "channel_unreachable",
   // Another organization shares its channel, or is invited to.
   "channel_shared",
@@ -42,7 +46,8 @@ export const FOLLOW_UP_END_REASON_VALUES = [
   "provider_refused",
   // Woken turns came back the same way three times with no person between.
   "waits_for_person",
-  // Its time passed by more than the grace while the server was down.
+  // Its time passed by more than the grace with no turn woken, or before the
+  // server woke any.
   "server_down",
   // No person posted in its thread for a week.
   "thread_quiet",
