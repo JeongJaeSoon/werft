@@ -1,10 +1,10 @@
 import type { SessionScope, WorkspaceRole } from "@werft-ai/contracts";
-import { WORKSPACE_MANAGER_ROLES } from "@werft-ai/contracts";
 import {
   approverRule,
   type Principal,
   type RequestPlace,
   requesterAt,
+  roleHolds,
   type SessionReachAct,
   type UsageReading,
 } from "@werft-ai/platform";
@@ -56,8 +56,6 @@ import { openedToTeam } from "./session-team.ts";
 //
 // A team's archive takes the agent_usage rows of the agents that list it,
 // in id order, before the team (member-teams.ts, delete).
-
-const MANAGERS: readonly WorkspaceRole[] = WORKSPACE_MANAGER_ROLES;
 
 export type Requester = {
   userId: string | null;
@@ -469,9 +467,7 @@ export async function lockPreviewManager(
   ) {
     return false;
   }
-  if (requester.role !== null && MANAGERS.includes(requester.role)) {
-    return true;
-  }
+  if (roleHolds(requester.role, "agent.manage")) return true;
   return lockAdministers(tx, workspaceId, agentId, userId);
 }
 
@@ -583,13 +579,7 @@ export async function lockApprover(
   }
   const rule = approverRule(at.place);
   if (rule.requester && same(requesterAt(at), userId)) return "ok";
-  if (
-    rule.managers &&
-    requester.role !== null &&
-    MANAGERS.includes(requester.role)
-  ) {
-    return "ok";
-  }
+  if (rule.managers && roleHolds(requester.role, "agent.manage")) return "ok";
   if (
     rule.agentAdmins &&
     at.workspaceId !== null &&
@@ -619,7 +609,7 @@ export async function lockSessionReach(
   // owner to answer for it.
   if (workspaceId === null) return "ok";
 
-  const manager = requester.role !== null && MANAGERS.includes(requester.role);
+  const manager = roleHolds(requester.role, "agent.manage");
 
   // Read under the session row, which a share change now takes first.
   const [share] = await tx

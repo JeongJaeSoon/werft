@@ -1,4 +1,4 @@
-import { WORKSPACE_MANAGER_ROLES } from "@werft-ai/contracts";
+import { rolesHolding } from "@werft-ai/platform";
 import {
   and,
   eq,
@@ -240,7 +240,7 @@ export function workspaceManager(
         and(
           eq(managerRow.workspaceId, workspaceId),
           eq(managerRow.userId, userId),
-          inArray(managerRow.role, WORKSPACE_MANAGER_ROLES),
+          inArray(managerRow.role, rolesHolding("agent.manage")),
         ),
       ),
   );
