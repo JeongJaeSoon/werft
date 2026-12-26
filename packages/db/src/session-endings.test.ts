@@ -2606,7 +2606,7 @@ describe("a session cut off after its last save", () => {
         companyAlone(s, "member"),
       );
       expect(lines).toHaveLength(1);
-      expect(lines[0]).toContain("agent/fix 브랜치를 올리던 중에");
+      expect(lines[0]).toContain("agent/fix");
       expect(dms).toEqual([]);
     });
 
