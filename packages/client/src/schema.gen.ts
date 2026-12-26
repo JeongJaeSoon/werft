@@ -6549,7 +6549,7 @@ export interface paths {
          * Agents stopped by their monthly budget
          * @description Lists agents whose monthly budget has stopped some or all of their work, one alert per agent, oldest first. Workspace admins see every agent, and an agent's admins see their own. Anyone else gets an empty list.
          *
-         *     `percent` is 80 when the agent's own work has stopped (routines, watched items, stepping into conversations) and 100 when work that people, API keys and Slack bots ask for has stopped too.
+         *     `percent` is 80 when the agent's own work has stopped (routines, watched items, stepping into conversations) and 100 when work that people, API keys and Slack bots ask for has stopped too. With `short`, that share is not reached: some of the budget is left, but too little for one call.
          *
          *     An alert goes away when the month ends, or when the budget is raised enough for the work to go on. An agent with a budget of 0 has none.
          *
@@ -12398,6 +12398,8 @@ export interface components {
                 budget_owner?: "user" | "team" | "agent";
                 /** @constant */
                 budget_short?: true;
+                /** @constant */
+                budget_held?: true;
                 budget_reserve_cost_usd?: string;
                 budget_left_usd?: string;
                 budget_time_zone?: string;
@@ -13276,7 +13278,7 @@ export interface components {
                 summary?: {
                     verb: {
                         /** @enum {string} */
-                        key: "action.tool.runCommand" | "action.tool.editFile" | "action.tool.writeFile" | "action.tool.readFile" | "action.tool.findFiles" | "action.tool.searchContents" | "action.tool.readWebPage" | "action.tool.searchWeb" | "action.tool.openPullRequest" | "action.tool.updatePullRequest" | "action.tool.commentPullRequest" | "action.tool.closePullRequest" | "action.tool.reopenPullRequest" | "action.tool.mergePullRequest" | "action.tool.attachRepository" | "action.tool.useTool" | "action.tool.useMcpTool";
+                        key: "action.tool.runCommand" | "action.tool.editFile" | "action.tool.writeFile" | "action.tool.readFile" | "action.tool.findFiles" | "action.tool.searchContents" | "action.tool.readWebPage" | "action.tool.searchWeb" | "action.tool.openPullRequest" | "action.tool.updatePullRequest" | "action.tool.commentPullRequest" | "action.tool.closePullRequest" | "action.tool.reopenPullRequest" | "action.tool.mergePullRequest" | "action.tool.attachRepository" | "action.tool.handOffWork" | "action.tool.answerAgent" | "action.tool.useTool" | "action.tool.useMcpTool";
                         params?: {
                             [key: string]: string;
                         };
@@ -13388,7 +13390,7 @@ export interface components {
                 summary?: {
                     verb: {
                         /** @enum {string} */
-                        key: "action.tool.runCommand" | "action.tool.editFile" | "action.tool.writeFile" | "action.tool.readFile" | "action.tool.findFiles" | "action.tool.searchContents" | "action.tool.readWebPage" | "action.tool.searchWeb" | "action.tool.openPullRequest" | "action.tool.updatePullRequest" | "action.tool.commentPullRequest" | "action.tool.closePullRequest" | "action.tool.reopenPullRequest" | "action.tool.mergePullRequest" | "action.tool.attachRepository" | "action.tool.useTool" | "action.tool.useMcpTool";
+                        key: "action.tool.runCommand" | "action.tool.editFile" | "action.tool.writeFile" | "action.tool.readFile" | "action.tool.findFiles" | "action.tool.searchContents" | "action.tool.readWebPage" | "action.tool.searchWeb" | "action.tool.openPullRequest" | "action.tool.updatePullRequest" | "action.tool.commentPullRequest" | "action.tool.closePullRequest" | "action.tool.reopenPullRequest" | "action.tool.mergePullRequest" | "action.tool.attachRepository" | "action.tool.handOffWork" | "action.tool.answerAgent" | "action.tool.useTool" | "action.tool.useMcpTool";
                         params?: {
                             [key: string]: string;
                         };
@@ -13511,7 +13513,7 @@ export interface components {
                     summary?: {
                         verb: {
                             /** @enum {string} */
-                            key: "action.tool.runCommand" | "action.tool.editFile" | "action.tool.writeFile" | "action.tool.readFile" | "action.tool.findFiles" | "action.tool.searchContents" | "action.tool.readWebPage" | "action.tool.searchWeb" | "action.tool.openPullRequest" | "action.tool.updatePullRequest" | "action.tool.commentPullRequest" | "action.tool.closePullRequest" | "action.tool.reopenPullRequest" | "action.tool.mergePullRequest" | "action.tool.attachRepository" | "action.tool.useTool" | "action.tool.useMcpTool";
+                            key: "action.tool.runCommand" | "action.tool.editFile" | "action.tool.writeFile" | "action.tool.readFile" | "action.tool.findFiles" | "action.tool.searchContents" | "action.tool.readWebPage" | "action.tool.searchWeb" | "action.tool.openPullRequest" | "action.tool.updatePullRequest" | "action.tool.commentPullRequest" | "action.tool.closePullRequest" | "action.tool.reopenPullRequest" | "action.tool.mergePullRequest" | "action.tool.attachRepository" | "action.tool.handOffWork" | "action.tool.answerAgent" | "action.tool.useTool" | "action.tool.useMcpTool";
                             params?: {
                                 [key: string]: string;
                             };
@@ -25091,6 +25093,8 @@ export interface components {
                 refusal: ("budget" | "unknown_price_tokens" | "budget_zero") | null;
                 refusal_reserve_cost_usd?: string | null;
                 budget_left_usd?: string | null;
+                /** @constant */
+                budget_held?: true;
                 end_reason: ("completed_no_decision" | "engine_failed" | "runtime_failed" | "model_call_limit" | "tool_call_limit" | "time_limit" | "interrupted" | "not_taken" | "stale" | "lease_expired" | "emergency_stopped" | "rollout_lowered" | "dm_turned_off" | "not_queued" | "budget" | "concurrency" | "gave_up_after_retries") | null;
                 end_detail: string | null;
                 requester: ({
@@ -25166,6 +25170,8 @@ export interface components {
                 refusal: ("budget" | "unknown_price_tokens" | "budget_zero") | null;
                 refusal_reserve_cost_usd?: string | null;
                 budget_left_usd?: string | null;
+                /** @constant */
+                budget_held?: true;
                 end_reason: ("completed_no_decision" | "engine_failed" | "runtime_failed" | "model_call_limit" | "tool_call_limit" | "time_limit" | "interrupted" | "not_taken" | "stale" | "lease_expired" | "emergency_stopped" | "rollout_lowered" | "dm_turned_off" | "not_queued" | "budget" | "concurrency" | "gave_up_after_retries") | null;
                 end_detail: string | null;
                 requester: ({
@@ -25300,6 +25306,8 @@ export interface components {
                     refusal: ("budget" | "unknown_price_tokens" | "budget_zero") | null;
                     refusal_reserve_cost_usd?: string | null;
                     budget_left_usd?: string | null;
+                    /** @constant */
+                    budget_held?: true;
                     end_reason: ("completed_no_decision" | "engine_failed" | "runtime_failed" | "model_call_limit" | "tool_call_limit" | "time_limit" | "interrupted" | "not_taken" | "stale" | "lease_expired" | "emergency_stopped" | "rollout_lowered" | "dm_turned_off" | "not_queued" | "budget" | "concurrency" | "gave_up_after_retries") | null;
                     end_detail: string | null;
                     requester: ({
@@ -25820,6 +25828,8 @@ export interface components {
                     end_reason: ("decided" | "deleted" | "budget" | "unknown_price_tokens" | "budget_zero" | "model_call_limit" | "tool_call_limit" | "time_limit" | "not_taken" | "lease_expired" | "stopped" | "dm_turned_off" | "failed") | null;
                     /** @constant */
                     budget_short?: true;
+                    /** @constant */
+                    budget_held?: true;
                     refusal_reserve_cost_usd?: string | null;
                     budget_left_usd?: string | null;
                     answer: string | null;
@@ -25942,6 +25952,8 @@ export interface components {
                     end_reason: ("decided" | "deleted" | "budget" | "unknown_price_tokens" | "budget_zero" | "model_call_limit" | "tool_call_limit" | "time_limit" | "not_taken" | "lease_expired" | "stopped" | "dm_turned_off" | "failed") | null;
                     /** @constant */
                     budget_short?: true;
+                    /** @constant */
+                    budget_held?: true;
                     refusal_reserve_cost_usd?: string | null;
                     budget_left_usd?: string | null;
                     answer: string | null;
@@ -26213,15 +26225,20 @@ export interface components {
                 agent_id: string;
                 agent_name: string;
                 /**
-                 * @description How much of the monthly budget the agent reached. At 80 its own work stops, at 100 every call does.
+                 * @description Whose work has stopped. At 80 the agent's own, at 100 every call.
                  * @enum {number}
                  */
                 percent: 80 | 100;
+                /**
+                 * @description The agent has not reached that share: some of the budget is left, but too little for one call. Absent when it reached it.
+                 * @constant
+                 */
+                short?: true;
                 /** Format: date */
                 period_start: string;
                 /**
                  * Format: date-time
-                 * @description When it first reached that share this month.
+                 * @description When that first happened this month.
                  */
                 reached_at: string;
             }[];

@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import type { ControlIntent, RuntimeConfig } from "@werft-ai/contracts";
+import {
+  CONFIRMED_HAND_OFF_REQUEST_TOOL,
+  type ControlIntent,
+  type RuntimeConfig,
+} from "@werft-ai/contracts";
 import { approvalInputHash } from "@werft-ai/runtime-core";
 import type {
   ScriptedPermission,
@@ -188,6 +192,45 @@ describe("WorkerHost: a call auto mode refused", () => {
     });
     await loop;
     expect(runtime.permissionDecisions).toEqual([DENIED]);
+  });
+
+  test("what is written to another agent is held too, and a person's allow of the very call from its parked turn answers it, once", async () => {
+    const tool = CONFIRMED_HAND_OFF_REQUEST_TOOL;
+    const input = { agent_id: "agent", title: "Sales", request: "Add up." };
+    const written: ScriptedPermission = {
+      input,
+      requestId: "sdk-written",
+      tool,
+      toolUseId: "toolu_written",
+      held: true,
+    };
+    const { gateway, host, runtime } = harness([
+      written,
+      { ...written, requestId: "sdk-again", toolUseId: "toolu_again" },
+    ]);
+    gateway.grants = [
+      {
+        request_id: "req_parked_written",
+        turn_id: "1",
+        tool,
+        input_hash: approvalInputHash(tool, input),
+        policy_digest: DIGEST,
+      },
+    ];
+    gateway.enqueue("hand it on");
+    const loop = host.runLoop();
+    await waitFor(() => gateway.registrations.length === 1, "the second ask");
+    expect(runtime.permissionDecisions).toMatchObject([{ behavior: "allow" }]);
+    gateway.answer({
+      request_id: gateway.registrations[0]?.request_id ?? "",
+      kind: "permission",
+      decision: "deny",
+    });
+    await loop;
+    expect(runtime.permissionDecisions).toMatchObject([
+      { behavior: "allow" },
+      DENIED,
+    ]);
   });
 
   test("under a server that parks such a wait, a park while it waits cuts the turn there and leaves the request open for the turn that carries it on", async () => {

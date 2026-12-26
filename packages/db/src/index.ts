@@ -80,6 +80,7 @@ import {
   remindParkedGroups as remindParkedGroupsWith,
   tellParkExpired,
 } from "./sessions/approval-reminders.ts";
+import { attemptMayCallProvider } from "./sessions/attempt-may-call.ts";
 import { actionsWhileHeld } from "./sessions/available-actions.ts";
 import { createPostgresSessionCleanupAdmin as createSessionCleanupAdminWith } from "./sessions/cleanup-admin.ts";
 import { createPostgresSessionPurge as createSessionPurgeWith } from "./sessions/cleanup-purge.ts";
@@ -576,11 +577,12 @@ export const createProviderExchangeLedger = (
   db: Database,
   options: Omit<
     Parameters<typeof createProviderExchangeLedgerWith>[1],
-    "settleEstimated"
+    "settleEstimated" | "mayCall"
   >,
 ) =>
   createProviderExchangeLedgerWith(db, {
     ...options,
+    mayCall: attemptMayCallProvider,
     settleEstimated: settleEstimatedIn,
   });
 
@@ -918,12 +920,14 @@ export const createPostgresWaitReadStore = (
 export const createPostgresHandoffStore = (
   db: Database,
   onError: Parameters<typeof createHandoffStoreWith>[1]["onError"],
+  onUnread: Parameters<typeof createHandoffStoreWith>[1]["onUnread"],
 ) =>
   createHandoffStoreWith(db, {
     goesOn: sessionHasOpenWait,
     placeOf: slackSessionPlaceParticipation.place,
     conversationTurnRuns,
     onError,
+    onUnread,
   });
 
 /** What came back to threads, for the person who asked as Slack knows them now. */
