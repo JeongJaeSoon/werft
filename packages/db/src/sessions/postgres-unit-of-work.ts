@@ -1022,12 +1022,10 @@ export function createPostgresSessionUnitOfWork(
           .update(sessions)
           .set({
             ...(revived ? { status: "queued" as const } : {}),
-            ...(input.foundBySearch && {
-              foundBySearch: withFoundBefore(
-                input.foundBySearch,
-                session.foundBySearch,
-              ),
-            }),
+            foundBySearch: withFoundBefore(
+              input.foundBySearch ?? null,
+              session.foundBySearch,
+            ),
             updatedAt: new Date(),
           })
           .where(eq(sessions.id, sessionId));

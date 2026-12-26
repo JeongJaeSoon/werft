@@ -42,6 +42,13 @@ export const codeChannelOpenTo = (
       AND NOT ${uuidIn(sql`cc.conversation_id`, presentIn)})`;
 
 /**
+ * Whether `cc`, a `code_channels` row, is one `codeChannelOpenTo` asks about
+ * for `session` or, of work handed on, for the session it came `from`.
+ */
+export const codeChannelAsked = (session: SQL, from: SQL) =>
+  sql`cc.session_id IN (${session}, ${from}) AND ${ofPrivateOrigin()}`;
+
+/**
  * The code channels `codeChannelOpenTo` asks about, of one session or all;
  * with `any`, those of a public channel's work too. Work a session handed on
  * is seen by who sees that session, so its places are that one's.

@@ -53,6 +53,7 @@ export {
   recordDecisionIn,
 } from "./authz-decisions.ts";
 export {
+  codeChannelAsked,
   codeChannelPlaces,
   codeChannelPrivateNow,
   originPrivateNow,
