@@ -46,11 +46,18 @@ function readBefore(sources: readonly unknown[]): ReadBefore {
 }
 
 const handoffStore = (db: Database, logger: PassDeps["logger"]) =>
-  createPostgresHandoffStore(db, (id, error) =>
-    logger.warn("Handoff not settled", {
-      handoff_id: id,
-      error: String(error),
-    }),
+  createPostgresHandoffStore(
+    db,
+    (id, error) =>
+      logger.warn("Handoff not settled", {
+        handoff_id: id,
+        error: String(error),
+      }),
+    (sessionId, error) =>
+      logger.warn("Session's use of its person's accounts not read", {
+        session_id: sessionId,
+        error: String(error),
+      }),
   );
 
 type ConversationDeps = Parameters<typeof createConversationHandoffTools>[0];

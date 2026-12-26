@@ -9,9 +9,14 @@ import {
   type GitHubConversationReadGate,
   lookAroundChangeReader,
   lookAroundTargetReader,
+  waitEndTextIn,
 } from "@werft-ai/platform";
 import type { WerftMcpPartDeps } from "../api/routes/extensions/builtin/werft-mcp.ts";
 import type { createInstallationConfigSource } from "./installation-config.ts";
+import {
+  type SlackTimeZoneDeps,
+  waitAskerTimeZoneOf,
+} from "./slack-time-zone.ts";
 import { waitReaderOf } from "./waits.ts";
 import { wireWerftMcpStores } from "./werft-mcp.ts";
 
@@ -31,17 +36,21 @@ export function wireLookAroundTargetReader(
   });
 }
 
-/** What the built-in `werft` server's parts read from the database. */
+/** What the built-in `werft` server's parts read, and who allows a call. */
 export function werftMcpStores(
-  db: Database,
+  reads: Omit<SlackTimeZoneDeps, "slack"> & { logger: StructuredLogger },
+  slack: SlackTimeZoneDeps["slack"],
   config: Pick<ReturnType<typeof createInstallationConfigSource>, "get">,
   github: Pick<GitHubConversationReadGate, "conversationRead"> &
     Parameters<typeof waitReaderOf>[1],
-  logger: StructuredLogger,
-): Omit<WerftMcpPartDeps, "authorization"> {
+  { authorization }: Pick<WerftMcpPartDeps, "authorization">,
+): WerftMcpPartDeps {
+  const { db, logger } = reads;
   return {
+    authorization,
     ...wireWerftMcpStores(db),
     waitReader: waitReaderOf(db, github),
+    waitEndTextOf: waitEndTextIn(waitAskerTimeZoneOf({ ...reads, slack })),
     // How long a proposal opened now stays open, read as each one opens.
     lookAroundProposals: createPostgresLookAroundProposals(db, {
       openForMs: async () =>

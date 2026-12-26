@@ -577,6 +577,7 @@ describe("a post of every step", () => {
       ...channel,
       accountId: "account-1",
       line: 100,
+      short: false,
     }),
   ])(
     "ends in the place and under the key it would go: %s",

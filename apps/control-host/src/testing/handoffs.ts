@@ -208,10 +208,14 @@ export async function joinTeamOf(
   });
 }
 
+/** One more agent the asker may use. */
+export const anotherAgent = agentIn;
+
+const rethrow = (_: string, error: unknown) => {
+  throw error;
+};
 export const storeOf = (db: Database) =>
-  createPostgresHandoffStore(db, (_, error) => {
-    throw error;
-  });
+  createPostgresHandoffStore(db, rethrow, rethrow);
 
 /** How long a question waits for its answer here. */
 export const ANSWER_TTL_MS = 60 * 60_000;
@@ -255,9 +259,10 @@ export async function callTool(
   sessionId: SessionId,
   name: string,
   args: Record<string, unknown> = {},
+  warnings: unknown[] = [],
 ): Promise<{ text: string; isError: boolean }> {
   const attemptId = await runLastTurn(db, sessionId);
-  const answer = await serverOf(db, world)(
+  const answer = await serverOf(db, world, warnings)(
     { sessionId, attemptId },
     {
       jsonrpc: "2.0",
@@ -278,23 +283,34 @@ export async function callTool(
 }
 
 /** The names of the tools the session is shown. */
-export async function toolsOf(
+export const toolsOf = async (
+  ...of: Parameters<typeof listedTools>
+): Promise<string[]> => (await listedTools(...of)).map(({ name }) => name);
+
+/** The tools as the session's engine is told of them. */
+export async function listedTools(
   db: Database,
   world: Pick<HandoffWorld, "sessions">,
   sessionId: SessionId,
-): Promise<string[]> {
+): Promise<{ name: string; _meta?: Record<string, unknown> }[]> {
   const answer = await serverOf(db, world)(
     { sessionId, attemptId: randomUUID() },
     { jsonrpc: "2.0", id: 1, method: "tools/list" },
     randomUUID(),
   );
-  const { tools } = answer?.result as { tools: { name: string }[] };
-  return tools.map(({ name }) => name);
+  const { tools } = answer?.result as {
+    tools: { name: string; _meta?: Record<string, unknown> }[];
+  };
+  return tools;
 }
 
-const serverOf = (db: Database, world: Pick<HandoffWorld, "sessions">) =>
+const serverOf = (
+  db: Database,
+  world: Pick<HandoffWorld, "sessions">,
+  warnings: unknown[] = [],
+) =>
   createWerftMcpServer({
-    parts: [wired(db, world.sessions).tools],
+    parts: [wired(db, world.sessions, warnings).tools],
     version: "test",
     onInternalError: (error) => {
       throw error;

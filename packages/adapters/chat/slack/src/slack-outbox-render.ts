@@ -102,9 +102,9 @@ export function slackInstructionSender(
  * escaped, cut to fit with its link kept whole after it.
  */
 function outboxLink(body: SurfaceOutboxEntry["body"]): string {
-  return body.link_url !== undefined && isSafeLink(body.link_url)
-    ? `<${body.link_url}|${SLACK_OUTBOX_MESSAGES[body.locale ?? DEFAULT_USER_LOCALE].link}>`
-    : "";
+  if (body.link_url === undefined || !isSafeLink(body.link_url)) return "";
+  const { link } = SLACK_OUTBOX_MESSAGES[body.locale ?? DEFAULT_USER_LOCALE];
+  return `<${body.link_url}|${link}>`;
 }
 
 /** A last pass over the text as Slack will read it, before escaping. */

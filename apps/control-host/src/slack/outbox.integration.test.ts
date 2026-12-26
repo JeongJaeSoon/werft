@@ -8536,8 +8536,10 @@ describe.each(ENGINES)("a progress link's progress message on %s", (engine) => {
       );
       await outboxPass({ mayReadFinished });
     };
+    // To the person's id, or in the app's DM with them.
     const told = () =>
-      posted().filter(({ channelId }) => channelId.startsWith("U"));
+      posted().filter(({ channelId }) => /^[UD]/.test(channelId));
+    const dmOf = (slackUserId: string) => `D${slackUserId.slice(1)}`;
     const toldPeople = () =>
       told()
         .map(({ channelId }) => channelId)
@@ -8561,7 +8563,7 @@ describe.each(ENGINES)("a progress link's progress message on %s", (engine) => {
 
       await finish(sessionId);
       await pass();
-      expect(toldPeople()).toEqual([PERSON, STRANGER]);
+      expect(toldPeople()).toEqual([dmOf(PERSON), dmOf(STRANGER)]);
       const [answer] = posted().filter(
         ({ channelId }) => channelId === CHANNEL,
       );
@@ -8590,7 +8592,7 @@ describe.each(ENGINES)("a progress link's progress message on %s", (engine) => {
       expect(told()).toEqual([]);
       await bell(fixture);
       await pass();
-      expect(toldPeople()).toEqual([PERSON]);
+      expect(toldPeople()).toEqual([dmOf(PERSON)]);
     });
 
     test("work that left its thread is told of to no one, whenever the bell was put on", async () => {
@@ -8642,7 +8644,7 @@ describe.each(ENGINES)("a progress link's progress message on %s", (engine) => {
       try {
         await finish(sessionId);
         await pass();
-        expect(toldPeople()).toEqual([PERSON]);
+        expect(toldPeople()).toEqual([dmOf(PERSON)]);
       } finally {
         slack.conversations.splice(slack.conversations.indexOf(room), 1);
         slack.channels.delete(CHANNEL);
@@ -8777,7 +8779,7 @@ describe.each(ENGINES)("a task's close on %s", (engine) => {
     expect(await closes().closeOnPullRequests(10)).toBe(0);
   });
 
-  test("its pull request closed unmerged: it closes as cancelled, and the message says it was cancelled", async () => {
+  test("its pull request closed unmerged once its work is done: it closes as cancelled, and the message still says it is done", async () => {
     const sessionId = await taskInThread();
     await pullRequest(sessionId, "closed");
     expect(await closes().closeOnPullRequests(10)).toBe(1);
@@ -8785,7 +8787,7 @@ describe.each(ENGINES)("a task's close on %s", (engine) => {
       admission: "closed",
       reason: "cancelled",
     });
-    expect(await lastWords()).toEqual([werftWord("cancelled")]);
+    expect(await lastWords()).toEqual([werftWord("done")]);
     expect(await linkOf()).toEqual({ closedReason: "cancelled" });
   });
 
@@ -8827,7 +8829,8 @@ describe.each(ENGINES)("a task's close on %s", (engine) => {
 
   test.each([
     ["completed", werftWord("done")],
-    ["cancelled", werftWord("cancelled")],
+    // Its work was done by then.
+    ["cancelled", werftWord("done")],
   ] as const)(
     "its requester's %s closes it so, once, and the message says it last",
     async (reason, said) => {

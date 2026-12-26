@@ -1,11 +1,16 @@
 import { expect, test } from "bun:test";
+import { lookAroundUnreadNotice } from "@werft-ai/contracts";
 import type {
+  SurfaceCardClaim,
+  SurfaceCardProposal,
   SurfaceOutboxBody,
   SurfaceOutboxClaim,
   SurfaceOutboxStore,
 } from "@werft-ai/platform";
 import type { RowDelivery } from "./outbox-delivery.ts";
 import { drainSlackOutbox } from "./slack-outbox.ts";
+import { slackOutboxFoot, slackOutboxText } from "./slack-outbox-render.ts";
+import { slackRoutineProposalRowBlocks } from "./slack-routine-proposal.ts";
 
 // A row may carry a line for the company's members alone. Who reads the
 // channel is asked as the row is sent, and never holds the row back.
@@ -48,8 +53,9 @@ async function drain(
       | "readByMembersOnly"
       | "readersUntold"
       | "membersWaitMs"
+      | "slack"
     >
-  > = {},
+  > & { cards?: Deps["outbox"]["cards"] } = {},
 ) {
   const posted: SurfaceOutboxBody[] = [];
   const asked: string[] = [];
@@ -75,9 +81,9 @@ async function drain(
     beginSend: async () => true,
     settle: async () => true,
   } as unknown as SurfaceOutboxStore;
-  const { outsidersIn = async () => "absent" as const, ...rest } = over;
+  const { outsidersIn = async () => "absent" as const, cards, ...rest } = over;
   const drained = await drainSlackOutbox({
-    outbox,
+    outbox: cards ? { ...outbox, cards } : outbox,
     slack: {} as Deps["slack"],
     botToken: async () => "bot",
     delivery: {
@@ -222,3 +228,208 @@ test("where no answer comes the rows go out on time, in order and without the li
   const later = await drain([[row("7", NAMED)]], { readersUntold });
   expect(texts(later)).toEqual(["Paused by Kim."]);
 });
+
+test.each([
+  ["members alone", {}, true],
+  [
+    "a guest too",
+    { outsidersIn: async (): Promise<Outsiders> => "present" },
+    false,
+  ],
+  [
+    "who is not known",
+    { outsidersIn: async (): Promise<Outsiders> => "unknown" },
+    false,
+  ],
+  ["another company too", { sharingOf: async () => "shared" as never }, false],
+  ["someone just joined", { readByMembersOnly: async () => false }, false],
+] as const)(
+  "a routine draft says which places cannot be read, and why, where its channel is read by members alone: %s",
+  async (_who, over, told) => {
+    const draft: SurfaceOutboxBody = {
+      text: "Every morning.",
+      locale: "en",
+      routine_proposal: {
+        id: crypto.randomUUID(),
+        name: "rounds",
+        instructions: "look",
+        schedule: { kind: "daily", time: "09:00" as never },
+        time_zone: "UTC",
+        next_run_at: "2026-12-27T09:00:00.000Z",
+        thread_ts: null,
+        on_count: 1,
+        runs_within_day: 1,
+        run_token_max: null,
+        sources: [
+          { kind: "issues", name: "acme/app", unread: { lacks: ["Issues"] } },
+          { kind: "ci", name: "acme/app", unread: "turned_off" },
+        ],
+      },
+    };
+    const { posted } = await drain([[row("1", draft)]], over);
+    expect(posted).toHaveLength(1);
+    const drawn = JSON.stringify(
+      posted.map((body) =>
+        slackRoutineProposalRowBlocks({ kind: "routine_proposal", body }),
+      ),
+    );
+    expect(drawn.includes("It cannot be read now")).toBe(told);
+    expect(drawn.includes("Some places cannot be read now")).toBe(!told);
+    expect([
+      drawn.includes("lacks read permission"),
+      drawn.includes("is off in the agent's GitHub settings"),
+    ]).toEqual([told, told]);
+  },
+);
+
+test("a look-around's card names only the channels seen to be public as it is sent", async () => {
+  const card = {
+    ...row("card", {
+      ...PLAIN,
+      looked_at: ["C0OPEN", "C0SECRET", "C0DOWN"],
+    }),
+    kind: "look_around_proposal" as const,
+  };
+  const channelPlace: Deps["slack"]["channelPlace"] = async (_token, id) => {
+    if (id === "C0DOWN") throw new Error("no answer");
+    const kind = id === "C0OPEN" ? "public_channel" : "private_channel";
+    return { kind, sharing: "internal" };
+  };
+  const looked = async (slack: object) =>
+    (await drain([[card]], { slack: slack as Deps["slack"] })).posted[0]
+      ?.looked_at;
+  expect(await looked({ channelPlace })).toEqual(["C0OPEN", "", ""]);
+  expect(await looked({})).toEqual(["", "", ""]);
+});
+
+const READERS: [string, Parameters<typeof drain>[1], boolean][] = [
+  ["members alone", {}, true],
+  ["a guest too", { outsidersIn: async () => "present" }, false],
+  ["another company too", { sharingOf: async () => "external" }, false],
+  ["who is not known", { outsidersIn: async () => "unknown" }, false],
+];
+
+/** Every place a look-around tells of what it did not read, of `count`. */
+function told(count: number) {
+  const places = Array.from({ length: count }, (_, n) => ({
+    kind: "connector" as const,
+    name: `tracker-${n}`,
+  }));
+  const unread = places.map((place) => ({
+    ...place,
+    reason: "failed" as const,
+  }));
+  const own = (news: Partial<Parameters<typeof lookAroundUnreadNotice>[1]>) => {
+    const said = { unread: [], readable: [], ...news };
+    const post = lookAroundUnreadNotice("en", said, "rounds");
+    const under = lookAroundUnreadNotice("en", said);
+    return [
+      { ...PLAIN, text: post.text, for_members: post.forMembers },
+      {
+        ...PLAIN,
+        text: "Fix it.",
+        foot: { text: under.text, for_members: under.forMembers },
+      },
+    ];
+  };
+  const draft: SurfaceOutboxBody = {
+    text: "Every morning.",
+    locale: "en",
+    routine_proposal: {
+      id: "11111111-1111-4111-8111-111111111111",
+      name: "rounds",
+      instructions: "look",
+      schedule: { kind: "daily", time: "09:00" as never },
+      time_zone: "UTC",
+      next_run_at: "2026-12-27T09:00:00.000Z",
+      thread_ts: null,
+      on_count: 1,
+      runs_within_day: 1,
+      run_token_max: null,
+      // All of them on the list, `count` of them unread.
+      sources: ["app", "web", "api"].map((name, n) => ({
+        kind: "issues",
+        name,
+        ...(n < count && { unread: { lacks: ["Issues"] } }),
+      })),
+    },
+  };
+  return [...own({ unread }), ...own({ readable: places }), draft];
+}
+const drawnOf = (body: SurfaceOutboxBody) =>
+  JSON.stringify([
+    slackOutboxText(body),
+    slackOutboxFoot(body),
+    slackRoutineProposalRowBlocks({ kind: "routine_proposal", body }),
+  ]);
+
+test.each(READERS)(
+  "[보안] places not looked at are named only where members alone read the channel: %s",
+  async (_who, over, named) => {
+    const said = async (count: number) =>
+      (
+        await drain([told(count).map((body, n) => row(`${n}`, body))], over)
+      ).posted.map(drawnOf);
+    const [one, three] = [await said(1), await said(3)];
+    expect([one.length, three.length]).toEqual([5, 5]);
+    // The same words for one place and for three: neither which nor how many.
+    expect(one.map((text, n) => text === three[n])).toEqual(
+      one.map(() => !named),
+    );
+    expect(three.slice(0, 4).map((text) => text.includes("tracker-"))).toEqual(
+      Array(4).fill(named),
+    );
+    expect(three[4]?.includes("lacks read permission")).toBe(named);
+  },
+);
+
+test.each(READERS)(
+  "[보안] and the same as their cards are drawn again: %s",
+  async (_who, over, named) => {
+    const [, foot, , , draft] = told(3);
+    const claim = (dedupeKey: string, body = {} as SurfaceOutboxBody) =>
+      ({
+        ...row(dedupeKey, body),
+        install: { agentId: "agent-1", installationId: "install-1" },
+        messageTs: "1700000000.000300",
+        rendered: null,
+        uncertainRev: 0,
+        uncertain: false,
+        inherited: false,
+        attempts: 0,
+      }) satisfies SurfaceCardClaim;
+    const batches = [
+      [
+        claim("look_around_proposal:p", foot),
+        claim("routine_proposal:p", draft),
+      ],
+    ];
+    const cards = {
+      expireInflight: async () => 0,
+      markDue: async () => 0,
+      claim: async () => batches.shift() ?? [],
+      proposal: async (): Promise<SurfaceCardProposal> => ({
+        state: "expired",
+        sessionId: null,
+        starterSlackUserId: null,
+      }),
+      beginSend: async () => new Date(0),
+      finish: async () => true,
+    } as never;
+    const edits: string[] = [];
+    await drain([], {
+      ...over,
+      cards,
+      slack: {
+        updateMessage: async (_token: string, message: unknown) => {
+          edits.push(JSON.stringify(message));
+        },
+      } as never,
+    });
+    expect(edits).toHaveLength(2);
+    expect(edits[0]?.includes("tracker-")).toBe(named);
+    expect(edits[0]?.includes("Some places were not looked at")).toBe(!named);
+    expect(edits[1]?.includes("lacks read permission")).toBe(named);
+    expect(edits[1]?.includes("Some places cannot be read now")).toBe(!named);
+  },
+);

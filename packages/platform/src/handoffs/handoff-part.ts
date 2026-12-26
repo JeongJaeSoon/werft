@@ -1,14 +1,21 @@
-import type { HandoffState } from "@werft-ai/contracts";
+import {
+  CONFIRMED_ANSWER_TOOL,
+  CONFIRMED_HAND_OFF_TOOL,
+  type HandoffState,
+} from "@werft-ai/contracts";
 import { z } from "zod";
 import {
   type WerftMcpCall,
   type WerftMcpPart,
+  type WerftMcpTool,
   type WerftMcpToolResult,
   werftTool,
 } from "../extensions/index.ts";
 import type { SessionPlaceObserver } from "../sessions/ports/session-place-observer.ts";
 import {
+  askedInputs,
   type GivingDeps,
+  type GivingPlace,
   givingTools,
   handoffWriting,
   noTurn,
@@ -16,8 +23,10 @@ import {
   said,
   writingOf,
 } from "./giving-tools.ts";
+import { type AskedCall, handoffConfirmation } from "./handoff-confirmation.ts";
 import { ASK_GIVER_TOOL, DECLINE_HANDOFF_TOOL } from "./handoff-tool-names.ts";
 import type { HandoffCallStore } from "./ports/handoff-calls.ts";
+import type { HandoffConfirmationStore } from "./ports/handoff-confirmations.ts";
 import type { HandoffStore } from "./ports/handoff-store.ts";
 
 /**
@@ -26,13 +35,15 @@ import type { HandoffStore } from "./ports/handoff-store.ts";
  */
 export function handoffPart(deps: {
   store: HandoffCallStore &
+    HandoffConfirmationStore &
     GivingDeps["store"] &
     Pick<HandoffStore, "ask" | "decline">;
   agents: GivingDeps["agents"];
   place: SessionPlaceObserver;
 }): WerftMcpPart {
   const { store } = deps;
-  const giving = givingTools<WerftMcpCall>(deps, {
+  const holds = handoffConfirmation(store);
+  const place: GivingPlace<WerftMcpCall> = {
     async turnOf(call, use) {
       if (use === "hand") {
         await deps.place.observe(
@@ -44,6 +55,14 @@ export function handoffPart(deps: {
     },
     givenBy: ({ sessionId }, id) => store.givenBy({ sessionId }, id),
     requestIdOf: ({ requestId }) => requestId,
+    holds: holds.unasked,
+  };
+  const giving = givingTools(deps, place);
+  const asked = givingTools<AskedCall>(deps, {
+    turnOf: ({ call }, use) => place.turnOf(call, use),
+    givenBy: ({ call }, id) => place.givenBy(call, id),
+    requestIdOf: ({ call }) => place.requestIdOf(call),
+    holds: holds.asked,
   });
 
   /** What the agent that was handed the work writes to the one that did. */
@@ -95,12 +114,29 @@ export function handoffPart(deps: {
 
   const handed = ({ sessionId }: WerftMcpCall) => store.isHanded(sessionId);
   const notHanded = async (call: WerftMcpCall) => !(await handed(call));
+
+  /** One of the tools as its person is asked about each call of it. */
+  const askedFirst = (
+    does: "handOff" | "answer",
+    name: string,
+  ): WerftMcpTool => ({
+    name,
+    description: `Does what \`${giving[does].name}\` does once the person who asked allows it, who is shown the agent and the text. Call it only when \`${giving[does].name}\` told you to, with the same arguments. When they deny it or nobody answers, nothing was sent: do what you can yourself and say in your reply what is left.`,
+    inputSchema: askedInputs[does],
+    writes: true,
+    availableTo: async (call) =>
+      (await notHanded(call)) && (await store.mayAsk(call.sessionId)),
+    asksPerson: async () => true,
+    call: (sent, call) => asked[does].call(sent, { call, sent }),
+  });
   return {
     tools: [
       { ...giving.listAgents, availableTo: notHanded },
       { ...giving.handOff, writes: true, availableTo: notHanded },
       { ...giving.readHandoffs, availableTo: notHanded },
       { ...giving.answer, writes: true, availableTo: notHanded },
+      askedFirst("handOff", CONFIRMED_HAND_OFF_TOOL),
+      askedFirst("answer", CONFIRMED_ANSWER_TOOL),
       { ...askGiver, writes: true, availableTo: handed },
       { ...declineWork, writes: true, availableTo: handed },
     ],

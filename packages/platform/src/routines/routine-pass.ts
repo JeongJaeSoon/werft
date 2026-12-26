@@ -41,10 +41,10 @@ import {
   watchedChannels,
 } from "./look-around-channels.ts";
 import {
-  type LookAroundSourceMark,
   lookAroundRoutineMark,
   lookAroundShouldOpen,
 } from "./look-around-rules.ts";
+import type { LookAroundWatch } from "./look-around-watch.ts";
 import type { LookAroundChannel } from "./ports/look-around-channel-store.ts";
 import type {
   ClaimedRoutine,
@@ -216,8 +216,10 @@ export const LOOK_AROUND_RUN_FIRST_LINE =
   "This is a scheduled look-around run of a routine. No one is watching it right now. Only read: look at the places below, ask no one anything, and write, push or change nothing. The one thing you may write is a proposal, with the propose_task tool of the werft server: a person decides whether it starts. Leave out what you made yourself: your own pull requests, comments and proposals, and the work they led to.";
 
 // The proxy lets no POST out of the run, and those commands ask by one.
+// The workspace policy refuses `gh api *@*`; auto mode lets a line of `gh`
+// alone through and judges one that joins another program to it.
 const LOOK_AROUND_GITHUB_LINE =
-  "Read GitHub with `gh api repos/OWNER/REPO/...`, such as `gh api repos/OWNER/REPO/issues`: the `gh issue` and `gh pr` commands do not work in this turn.";
+  "Read GitHub with `gh api repos/OWNER/REPO/...`, such as `gh api repos/OWNER/REPO/issues`: the `gh issue` and `gh pr` commands do not work in this turn. Run each `gh api` as a command of its own, with no `cd`, `echo` or pipe joined to it, and keep `--jq` simple: it may pick fields or build an array, but a command with an `@` in it, such as `@tsv`, is refused.";
 
 const SOURCE_WORDS = {
   code: (id) => `the code of repository ${id}`,
@@ -373,13 +375,8 @@ export type RoutinePassDeps = {
     | "skipRun"
     | "lastMarks"
   >;
-  /**
-   * A look-around routine's places as they are now: each one's mark of
-   * change, or `unreadable` when one is no longer the agent's to read.
-   */
-  watched(
-    routine: RoutineRecord,
-  ): Promise<"unreadable" | LookAroundSourceMark[]>;
+  /** A look-around routine's places as they are now. */
+  watched: LookAroundWatch;
   /** The channels a look-around run watches as read; null while one still is. */
   channels: LookAroundChannelReads;
   /** What the turns that read a run's channels read; null for nothing. */
@@ -390,9 +387,12 @@ export type RoutinePassDeps = {
   /** Ends the session of a run closed on a deleted source, as the system. */
   endSourceDeletedSession(sessionId: string): Promise<void>;
   links: Pick<SessionLinkStore, "closeUnlessPrivate">;
+  /** Keeps which places the look-around runs that are over read. */
+  judgeLookAroundRuns(limit: number): Promise<void>;
   /**
    * What look-around runs that are over proposed and is not posted yet, up
-   * to `limit` proposals: each written once however often it is asked for.
+   * to `limit` proposals, and the places they could not read: each written
+   * once however often it is asked for.
    */
   postLookAroundProposals(limit: number): Promise<void>;
   /** Whether the thread a routine was made in is still there, as Slack says. */
@@ -644,7 +644,7 @@ export async function runRoutinePass(
     marks?: LookAroundRunMark[];
   }> => {
     const watched = await deps.watched(routine);
-    if (watched === "unreadable") return { block: "source_unreadable" };
+    if ("unreadable" in watched) return { block: "source_unreadable" };
     const marks = [...watched, lookAroundRoutineMark(routine)];
     const open = lookAroundShouldOpen({
       marks,
@@ -1071,13 +1071,18 @@ export async function runRoutinePass(
   };
 
   // Before the runs: a run this pass ends is posted by the next one. One that
-  // fails to post leaves the runs to go on.
-  try {
-    await deps.postLookAroundProposals(options.limit);
-  } catch (error) {
-    deps.logger.warn("Look-around proposals not posted", {
-      error: error instanceof Error ? error.message : "error",
-    });
+  // fails to post, or to be judged, leaves the runs to go on.
+  for (const [step, failure] of [
+    [deps.judgeLookAroundRuns, "Look-around runs not judged"],
+    [deps.postLookAroundProposals, "Look-around proposals not posted"],
+  ] as const) {
+    try {
+      await step(options.limit);
+    } catch (error) {
+      deps.logger.warn(failure, {
+        error: error instanceof Error ? error.message : "error",
+      });
+    }
   }
 
   // Every open run is read, a page at a time: one waiting on a person stays

@@ -750,7 +750,8 @@ export type SurfaceUnansweredTurn = SurfaceLinkedTurnTarget & {
    * month lifts in; absent when an older image kept it, which lifts in UTC.
    * `liftsOn`: the day it lifts on there, absent likewise. `zero`: the agent
    * has no budget at all, told each time to the person who asked alone,
-   * except in a direct message.
+   * except in a direct message. `held`: other calls held what the call
+   * needed, `reserveCost` being its own.
    * Null or absent otherwise.
    */
   budgetRefusal?: {
@@ -760,6 +761,7 @@ export type SurfaceUnansweredTurn = SurfaceLinkedTurnTarget & {
     timeZone?: string | null;
     liftsOn?: string | null;
     zero?: true;
+    held?: true;
   } | null;
   /**
    * What the person who asked is to the agent, read when `budgetRefusal`;
@@ -870,8 +872,9 @@ export type SurfaceChannelNoticeTarget = {
 
 /**
  * The line of its monthly budget an agent stands at, which its home channel
- * has not been told of (`slackBudgetNoticeDedupeKey`). `locale`: the language
- * of the agent's active release, null for none.
+ * has not been told of (`slackBudgetNoticeDedupeKey`). `short`: its work
+ * stopped before the line. `locale`: the language of the agent's active
+ * release, null for none.
  */
 export type SurfaceBudgetNoticeTarget = {
   workspaceId: string;
@@ -881,6 +884,7 @@ export type SurfaceBudgetNoticeTarget = {
   channelId: string;
   accountId: string;
   line: AgentBudgetAlertLine;
+  short: boolean;
   locale: UserLocale | null;
 };
 
@@ -1043,6 +1047,8 @@ export type SurfaceCardClaim = SurfaceCardFence & {
   appId: string;
   sessionId: string | null;
   channelId: string;
+  /** Whose channel it is; without it, who reads the card is not known. */
+  install?: { agentId: string; installationId: string };
   messageTs: string;
   dedupeKey: string;
   body: SurfaceOutboxBody;

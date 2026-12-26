@@ -33,7 +33,6 @@ import {
 } from "./session-fragments.ts";
 import {
   columnAsJoined,
-  endedByPerson,
   privateSession,
   type SessionRowName,
 } from "./session-projections.ts";
@@ -114,6 +113,7 @@ export const budgetRefusalOfTurn = sql<NonNullable<
       'timeZone', r.payload->>'budget_time_zone',
       'liftsOn', r.payload->>'budget_lifts_on',
       'zero', CASE WHEN r.payload->>'budget_zero' = 'true' THEN true END,
+      'held', CASE WHEN r.payload->>'budget_held' = 'true' THEN true END,
       'first', NOT EXISTS (
         SELECT 1 FROM events p
         WHERE p.session_id = r.session_id
@@ -709,19 +709,6 @@ export const sessionAwaitsRecovery = (session: SessionAlias) =>
 /** Whether `session` is a task: one with closing rules. */
 export const sessionIsTask = (session: SessionAlias) =>
   sql`${session}.task_closing IS NOT NULL`;
-
-/**
- * How a closed `session` ended, as a mark: :cancelled, also for one a person
- * ended before its last turn was done, :abandoned for one the system closed
- * for want of a recovery decision, or none.
- */
-export const closedReasonMark = (session: SessionAlias) =>
-  sql`CASE WHEN ${session}.task_closed_reason = 'cancelled'
-      OR (${session}.task_closed_reason IS NULL AND ${endedByPerson(session)}
-        AND (SELECT lt.status FROM turns lt WHERE lt.session_id = ${session}.id
-          ORDER BY lt.sequence DESC LIMIT 1) IS DISTINCT FROM 'completed')
-      THEN ':cancelled'
-    WHEN ${session}.task_closed_reason = 'abandoned' THEN ':abandoned' ELSE '' END`;
 
 /**
  * What the completed turns `turnRowIds` said, in order: their assistant

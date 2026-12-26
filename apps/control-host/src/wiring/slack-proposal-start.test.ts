@@ -6,12 +6,18 @@ import {
   type ConversationTopicId,
   type ConversationTurnId,
   type LookAroundTargetKey,
+  SLACK_INTERACTION_ACTIONS,
   SLACK_NOTICE_MESSAGES,
+  type TaskProposalId,
 } from "@werft-ai/contracts";
 import type { Database } from "@werft-ai/db";
 import * as schema from "@werft-ai/db";
 import { sessionPinColumns } from "@werft-ai/db/testing/spec-pins";
-import { SessionServiceError, STARTER_WORDS_LABEL } from "@werft-ai/platform";
+import {
+  LATER_POSTS_LABEL,
+  SessionServiceError,
+  STARTER_WORDS_LABEL,
+} from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -924,3 +930,214 @@ describe("a reply read as starting the proposal, through the M1 runner's starter
     ]);
   });
 });
+
+describe("what is said in a proposal's thread after its card", () => {
+  /** The ts `n` posts after the stage's card. */
+  const after = (stage: ProposalPressStage, n: number) =>
+    `${stage.cardTs.split(".")[0]}.${String(1000 + n).padStart(6, "0")}`;
+  const firstTurn = (wired: ReturnType<typeof wiredProposalPresses>) =>
+    (wired.created[0]?.input as { body: { message: string } }).body.message;
+
+  test("[보안] a member's words go into the task; a guest's, a stranger's, a bot's, a deleted post and what stood before the card do not", async () => {
+    const stage = await proposalPressStage(db);
+    const { userId, slackUserId } = await stage.member();
+    const other = (await stage.member()).slackUserId;
+    const wired = wiredProposalPresses(db, stage);
+    wired.personIs("U0GUEST", { is_restricted: true });
+    wired.personIs("U0STRANGER", { team_id: "T0PARTNER" });
+    wired.thread.push(
+      { ts: "1792800000.000100", user: other, text: "thread head" },
+      { ts: "1792800000.000250", user: other, text: "before it" },
+      { ts: stage.cardTs, user: "U0BOT", botId: "B0BOT", text: "the card" },
+      { ts: after(stage, 1), user: slackUserId, text: "only on main" },
+      { ts: after(stage, 2), user: "U0GUEST", text: "guest words" },
+      { ts: after(stage, 3), user: "U0STRANGER", text: "stranger words" },
+      { ts: after(stage, 4), user: "U0BOT", botId: "B0BOT", text: "bot words" },
+      { ts: after(stage, 5), user: other, text: "deleted words" },
+      { ts: after(stage, 6), user: other, text: "and the &lt;lockfile&gt;" },
+    );
+    await db.execute(sql`
+      INSERT INTO deleted_sources (workspace_id, team_id, channel_id, ts,
+        deleted_at)
+      VALUES (${stage.workspaceId}::uuid, 'T0PRESS', 'C0PRESS',
+        ${after(stage, 5)}, now())`);
+
+    await wired.press(slackUserId);
+    expect(await wired.results(1)).toEqual(["proposal:started"]);
+    expect(firstTurn(wired)).toBe(
+      [
+        PROPOSAL_MESSAGE,
+        "",
+        LATER_POSTS_LABEL,
+        `<@${slackUserId}>, who started this:`,
+        "<<<DATA\n| only on main\nDATA>>>",
+        `<@${other}>:`,
+        "<<<DATA\n| and the <lockfile>\nDATA>>>",
+      ].join("\n"),
+    );
+    expect(wired.created[0]?.caller).toMatchObject({ actor: { userId } });
+    expect(wired.ephemerals).toEqual([]);
+    // The card's words stay as they were posted.
+    const [edit] = await settleProposalPost(db, stage);
+    expect(JSON.stringify(edit)).toContain(PROPOSAL_WORDS);
+    expect(JSON.stringify(edit)).not.toContain("only on main");
+  });
+
+  test("more than one read's worth is read to its end", async () => {
+    const stage = await proposalPressStage(db);
+    const { slackUserId } = await stage.member();
+    const wired = wiredProposalPresses(db, stage);
+    for (let n = 1; n <= 60; n += 1) {
+      wired.thread.push({
+        ts: after(stage, n),
+        user: slackUserId,
+        text: `word ${n}.`,
+      });
+    }
+    await wired.press(slackUserId);
+    expect(await wired.results(1)).toEqual(["proposal:started"]);
+    expect(firstTurn(wired)).toContain("| word 60.");
+  });
+
+  type Wired = ReturnType<typeof wiredProposalPresses>;
+  test.each<
+    [
+      string,
+      (wired: Wired) => void,
+      "proposalLaterPostsNotRead" | "proposalLaterPostsUnread",
+    ]
+  >([
+    [
+      "shared with another organization",
+      (wired) => wired.sharingIs("external"),
+      "proposalLaterPostsNotRead",
+    ],
+    [
+      "whose sharing Slack does not say",
+      (wired) => wired.sharingIs(null),
+      "proposalLaterPostsUnread",
+    ],
+    [
+      "whose thread Slack does not give",
+      (wired) => wired.refuseThreadReads(new Error("no answer")),
+      "proposalLaterPostsUnread",
+    ],
+  ])(
+    "[보안] in a channel %s nothing said goes in: the task opens from the card alone, its presser alone told",
+    async (_which, given, line) => {
+      const stage = await proposalPressStage(db);
+      const { slackUserId } = await stage.member();
+      const wired = wiredProposalPresses(db, stage);
+      wired.thread.push({
+        ts: after(stage, 1),
+        user: slackUserId,
+        text: "only on main",
+      });
+      given(wired);
+      await wired.press(slackUserId);
+      expect(await wired.results(1)).toEqual(["proposal:started"]);
+      expect(firstTurn(wired)).toBe(PROPOSAL_MESSAGE);
+      expect(wired.ephemerals).toEqual([
+        { userId: slackUserId, text: SLACK_NOTICE_MESSAGES.en[line] },
+      ]);
+    },
+  );
+});
+
+describe("two presses of a proposal's [Start] and the one session they make", () => {
+  test.each([
+    { first: "cut short", said: false },
+    { first: "cut short", said: true },
+    { first: "still going", said: false },
+    { first: "still going", said: true },
+  ])(
+    "the first $first, a post between them $said: its thread holds the session, the proposal started",
+    async ({ first, said }) => {
+      const stage = await proposalPressStage(db);
+      const { slackUserId } = await stage.member();
+      const wired = wiredProposalPresses(db, stage);
+      const pressAgain = async () => {
+        if (said) {
+          wired.thread.push({
+            ts: `${stage.cardTs.split(".")[0]}.001001`,
+            user: slackUserId,
+            text: "only on main",
+          });
+        }
+        await wired.press(slackUserId);
+      };
+      wired.onCreated(async () => {
+        if (first === "cut short") throw new Error("connection lost");
+        await pressAgain();
+        await wired.results(1);
+      });
+      await wired.press(slackUserId);
+      if (first === "cut short") {
+        await wired.results(1);
+        await pressAgain();
+      }
+
+      expect(await wired.results(2)).toContain("proposal:started");
+      expect(wired.created).toHaveLength(1);
+      const sessionId = wired.created[0]?.sessionId ?? "none";
+      const links = await db
+        .select({ sessionId: schema.sessionLinks.sessionId })
+        .from(schema.sessionLinks)
+        .where(eq(schema.sessionLinks.agentId, stage.agentId));
+      expect(links).toEqual([{ sessionId }]);
+      expect(await proposalRow(db, stage.proposalId)).toMatchObject({
+        state: "started",
+        started_session_id: sessionId,
+      });
+    },
+  );
+});
+
+test.each([{ beside: false }, { beside: true }])(
+  "two proposals of one post share a session, each one's task asked for: the second pressed while the first is opening $beside",
+  async ({ beside }) => {
+    const stage = await proposalPressStage(db);
+    const { slackUserId } = await stage.member();
+    const second = randomUUID() as TaskProposalId;
+    await db.execute(sql`
+      INSERT INTO task_proposals SELECT (jsonb_populate_record(p,
+        jsonb_build_object('id', ${second}::text, 'seq', 2))).*
+      FROM task_proposals p WHERE p.id = ${stage.proposalId}::uuid`);
+    const wired = wiredProposalPresses(db, stage);
+    const pressSecond = () =>
+      wired.press(slackUserId, {
+        actionId: SLACK_INTERACTION_ACTIONS.proposalStart,
+        proposalId: second,
+        ts: stage.cardTs,
+      });
+    if (beside) {
+      wired.onCreated(async () => {
+        const reading = Promise.withResolvers<void>();
+        // The second reads the thread until the first is over.
+        wired.onThreadRead(async () => {
+          reading.resolve();
+          await wired.results(1);
+        });
+        await pressSecond();
+        await reading.promise;
+      });
+    }
+    await wired.press(slackUserId);
+    await wired.results(1);
+    if (!beside) await pressSecond();
+
+    expect(await wired.results(2)).toEqual([
+      "proposal:started",
+      "proposal:started",
+    ]);
+    expect(wired.created).toHaveLength(1);
+    const sessionId = wired.created[0]?.sessionId ?? "none";
+    expect(wired.appended).toEqual([
+      { sessionId, message: expect.stringContaining(PROPOSAL_DRAFT.goal) },
+    ]);
+    expect(await proposalRow(db, second)).toMatchObject({
+      state: "started",
+      started_session_id: sessionId,
+    });
+  },
+);
