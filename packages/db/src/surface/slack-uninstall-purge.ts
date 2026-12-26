@@ -94,9 +94,9 @@ const dueBookings = (now: Date, only: SQL) => sql`
 /**
  * The records an app's conversations keep from the install's team: held
  * messages, engagements, judgments, channel summaries and the sealed input of
- * unanswered turns. An agent that already has another verified install in the
- * team keeps them, as after a reinstall. With `upTo`, those made by then, and
- * a summary whole.
+ * unanswered turns, and the names of the files its sessions kept. An agent
+ * that already has another verified install in the team keeps its own, as after
+ * a reinstall. With `upTo`, those made by then, and a summary whole.
  */
 async function purgeConversationRecords(
   tx: Database,
@@ -195,14 +195,29 @@ async function purgeConversationRecords(
       RETURNING id`),
   ).length;
 
-  // Whatever a row's state: nothing of a revoked install is sent.
+  // The names of files a session begun elsewhere opened in the install's
+  // threads, or picked to go there. That it opened one stays, unnamed.
+  const inTheirThreads = sql`session_id IN (
+    SELECT session_id FROM session_links
+    WHERE installation_id = ${b.installation_id}::uuid)`;
+  await tx.execute(sql`
+    UPDATE session_opened_files SET name = NULL
+    WHERE ${inTheirThreads} AND team_id = ${b.team_id} AND name IS NOT NULL`);
+  await tx.execute(sql`
+    DELETE FROM session_sent_files
+    WHERE link_id IN (SELECT id FROM session_links
+        WHERE installation_id = ${b.installation_id}::uuid)
+      AND ${inTheirThreads} ${madeBy("created_at", upTo)}`);
+
+  // Whatever a row's state: nothing of a revoked install is sent. After its
+  // files, as an emergency stop takes them.
   const outbox = rowsOf(
     await tx.execute(sql`
       UPDATE slack_outbox
-      SET body = (body - 'blocks') || '{"text": ""}'::jsonb
+      SET body = (body - 'blocks' - 'files') || '{"text": ""}'::jsonb
       WHERE installation_id = ${b.installation_id}::uuid
         ${madeBy("created_at", upTo)}
-        AND body IS DISTINCT FROM (body - 'blocks') || '{"text": ""}'::jsonb
+        AND body IS DISTINCT FROM (body - 'blocks' - 'files') || '{"text": ""}'::jsonb
       RETURNING id`),
   ).length;
 
