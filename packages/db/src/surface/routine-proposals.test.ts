@@ -12,6 +12,7 @@ import type {
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
+import { createPostgresConversationReadToolStore } from "../conversations/conversation-read-tools.ts";
 import type { Database } from "../queries.ts";
 import { createPostgresRoutineProposalStarts } from "../routines/routine-proposal-starts.ts";
 import * as schema from "../schema.ts";
@@ -284,6 +285,51 @@ describe("a person's propose_routine decision, as its effect runs", () => {
     );
     expect(await routines().propose(turn)).toBe("proposed");
     expect((await proposalsOf(turn))[0]?.thread_ts).toBeNull();
+  });
+
+  test.each([
+    ["thread", "at the top of the channel", true],
+    ["thread", "inside a thread", false],
+    ["channel", "at the top of the channel", true],
+    ["channel", "inside a thread", false],
+  ] as const)(
+    "results said to go to the %s go there, asked %s: the card and the proposal alike",
+    async (resultsIn, _, atTop) => {
+      const root = ts();
+      const turn = await turnOf({
+        topic: await topicOf(root),
+        askedTs: atTop ? root : ts(),
+        draft: { ...DRAFT, resultsIn },
+      });
+      expect(await routines().propose(turn)).toBe("proposed");
+      const place = resultsIn === "thread" ? root : null;
+      expect((await proposalsOf(turn))[0]?.thread_ts).toBe(place);
+      expect((await cardsOf(turn))[0]?.body.routine_proposal).toMatchObject({
+        thread_ts: place,
+      });
+    },
+  );
+
+  test("where a turn was asked, as its tools are told, is where its card goes", async () => {
+    const tools = createPostgresConversationReadToolStore(db);
+    const root = ts();
+    const topic = await topicOf(root);
+    const top = await turnOf({ topic, askedTs: root });
+    const inside = await turnOf({ topic, askedTs: ts() });
+    const answer = await turnOf({ topic, askedTs: ts() });
+    await client.query(
+      "UPDATE conversation_turns SET slack_subject = $2::jsonb WHERE id = $1",
+      [answer, JSON.stringify({ slackUserId: "U1", firstAskedTs: root })],
+    );
+    for (const [turn, atTop] of [
+      [top, true],
+      [inside, false],
+      [answer, true],
+    ] as const) {
+      expect(await tools.askedAtTop(turn)).toBe(atTop);
+      expect(await routines().propose(turn)).toBe("proposed");
+      expect((await proposalsOf(turn))[0]?.thread_ts).toBe(atTop ? null : root);
+    }
   });
 
   test("a look-around asked inside a thread proposes in the channel, and its card names its places without their ids", async () => {

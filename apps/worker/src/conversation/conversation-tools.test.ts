@@ -149,6 +149,7 @@ describe("ConversationTools", () => {
       instructions: "Sum up the day's failed builds.",
       schedule: { kind: "daily", time: "09:00" },
       time_zone: "Asia/Seoul",
+      results_in: "unsaid",
       proposals: [
         { title: "Write it", goal: "write the report", done_when: "it is out" },
       ],
@@ -193,13 +194,13 @@ describe("ConversationTools", () => {
         tool,
         ...input,
       } as never);
-      // One field short is not the contract's, but `changes`, which a runtime
-      // from before it leaves out.
+      // One field short is not the contract's, but the two a runtime from
+      // before them leaves out.
       for (const field of schema.required) {
         const { [field]: _, ...short } = input;
         expect(
           conversationDecisionSchema.safeParse({ tool, ...short }).success,
-        ).toBe(field === "changes");
+        ).toBe(field === "changes" || field === "results_in");
       }
     }
   });
@@ -355,6 +356,36 @@ describe("ConversationTools", () => {
       expect(t.decision("key-1")).toBeUndefined();
     }
   });
+
+  test.each([
+    ["results_in_thread", "`results_in` `thread`", "it says this thread"],
+    [
+      "results_in_channel",
+      "`results_in` `channel`",
+      "a new thread in this channel each run",
+    ],
+  ] as const)(
+    "a routine whose asker named no place for its results is told it: %s",
+    async (reason, again, words) => {
+      const { t } = tools(
+        () => ({ outcome: "read", text: "{}" }),
+        () => ({ outcome: "refused", reason }),
+      );
+      t.hold("key-1", turn);
+      const answer = await callOf(t, "key-1", "propose_routine", {
+        body: "Here is the routine.",
+        name: "Nightly report",
+        instructions: "Sum up the day's failed builds.",
+        schedule: { kind: "daily", time: "09:00" },
+        results_in: "unsaid",
+        reason: "asked for a report every morning",
+      });
+      expect(answer.isError).toBe(true);
+      expect(answer.text).toContain(`Call again with ${again}`);
+      expect(answer.text).toContain(words);
+      expect(t.decision("key-1")).toBeUndefined();
+    },
+  );
 
   test("a repository the agent may not use sends the model to list_repositories", async () => {
     const { t } = tools(
@@ -1076,7 +1107,7 @@ describe("a session's repository read tools", () => {
     // Sessions given other repository read tools are not the same server.
     expect(new Set([all.binding, some.binding, none.binding]).size).toBe(3);
     expect(none.binding).toBe(
-      "conversation-tools-8:reply,no_reply,propose_task;;;",
+      "conversation-tools-9:reply,no_reply,propose_task;;;",
     );
   });
 

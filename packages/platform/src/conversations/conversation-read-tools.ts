@@ -57,6 +57,7 @@ import type {
 import {
   type RoutineDraftSource,
   routineDraftSources,
+  routineResultsIn,
 } from "./routine-proposal-rules.ts";
 import {
   placeSource,
@@ -821,6 +822,13 @@ export function createConversationReadTools(deps: {
             return { outcome: "refused", reason: found };
           }
           sources = found;
+        } else if (decision.results_in === "unsaid") {
+          // The words above the card name the place the card will show.
+          const place = routineResultsIn(
+            { schedule: decision.schedule },
+            await deps.store.askedAtTop(turn.turnId),
+          );
+          return { outcome: "refused", reason: `results_in_${place}` };
         }
       }
       if (

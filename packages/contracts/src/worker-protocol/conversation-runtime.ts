@@ -261,6 +261,15 @@ const taskDraftShape = {
   done_when: z.string().trim().min(1).max(TASK_INTERPRETATION_TEXT_MAX),
   repository: z.string().min(1).max(128).optional(),
 };
+/**
+ * Where a routine's results go, as its asker said it: the thread the draft is
+ * in, or a new one in the channel each run; `unsaid` when they named neither.
+ */
+export const ROUTINE_RESULTS_IN_VALUES = [
+  "thread",
+  "channel",
+  "unsaid",
+] as const;
 const watchedRepository = <K extends "code" | "issues" | "ci">(kind: K) =>
   z
     .object({
@@ -350,6 +359,9 @@ export const conversationDecisionSchema = z.discriminatedUnion("tool", [
       time_zone: z.string().min(1).max(128).optional(),
       // Only when the person named a most each run may use.
       run_token_max: z.int().positive().optional(),
+      // `unsaid` is refused with where they go, so the words posted name that
+      // place; left out by a runtime from before it. A look-around's is unread.
+      results_in: z.enum(ROUTINE_RESULTS_IN_VALUES).optional(),
       // Only for a look-around routine: the places each run reads.
       sources: z.array(watchedPlaceSchema).min(1).optional(),
       reason: decisionReasonSchema,
@@ -886,6 +898,10 @@ export const CONVERSATION_DECISION_TOOL_REFUSAL_VALUES = [
   "look_around_not_here",
   // A look-around asked for in a channel Slack would not say who shares.
   "sharing_unconfirmed",
+  // propose_routine said `results_in` is `unsaid`: where the results go then,
+  // for the model to say so. Only to a runtime that sends that field.
+  "results_in_thread",
+  "results_in_channel",
 ] as const;
 export type ConversationDecisionToolRefusal =
   (typeof CONVERSATION_DECISION_TOOL_REFUSAL_VALUES)[number];

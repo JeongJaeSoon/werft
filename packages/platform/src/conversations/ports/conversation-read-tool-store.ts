@@ -204,6 +204,11 @@ export interface ConversationReadToolStore {
     turnId: ConversationTurnId,
     place: RepositoryReadLocation,
   ): Promise<"recorded" | "turn_ended">;
+  /**
+   * Whether what the turn answers was asked at the top of its channel, not
+   * inside a thread; of an answer to a question back, the request it goes on.
+   */
+  askedAtTop(turnId: ConversationTurnId): Promise<boolean>;
   /** Counts one repository read, every agent's alike, for the metrics. */
   tallyRepositoryRead(
     tool: ConversationRepositoryReadTool,

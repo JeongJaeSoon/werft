@@ -22,9 +22,32 @@ export type ConversationRoutineDraft = {
   schedule: RoutineScheduleInput;
   timeZone: string;
   runTokenMax: number | null;
+  /** Where its results go, when that was said. */
+  resultsIn?: RoutineResultsIn | undefined;
   /** The places a look-around watches; absent, the routine is a task. */
   sources?: RoutineDraftSource[] | undefined;
 };
+
+/** The thread the draft is in, or a new thread in its channel each run. */
+export type RoutineResultsIn = "thread" | "channel";
+
+/**
+ * Where a routine's results go: a look-around proposes in the channel
+ * wherever it was asked. Any other goes where it was said to; with nothing
+ * said, one that repeats and was asked at the top of the channel gets a thread
+ * each run there, and the rest answer in the thread.
+ */
+export function routineResultsIn(
+  draft: Pick<ConversationRoutineDraft, "resultsIn"> & {
+    schedule: Pick<RoutineScheduleInput, "kind">;
+    sources?: readonly unknown[] | undefined;
+  },
+  askedAtTop: boolean,
+): RoutineResultsIn {
+  if (draft.sources !== undefined) return "channel";
+  if (draft.resultsIn !== undefined) return draft.resultsIn;
+  return askedAtTop && draft.schedule.kind !== "once" ? "channel" : "thread";
+}
 
 /** A place a look-around draft watches, with the name its card shows. */
 export type RoutineDraftSource =

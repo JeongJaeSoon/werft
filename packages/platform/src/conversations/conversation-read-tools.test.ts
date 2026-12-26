@@ -127,6 +127,7 @@ function setup(
       | null,
     servers: [] as { serverId: string; name: string }[],
     timeZone: null as string | null,
+    askedAtTop: true,
     sharing: "unbound" as SlackChannelSharing | null | "unbound",
     withheld: null as typeof WITHHELD | null,
     channelSharing: "internal" as SlackChannelSharing | null,
@@ -212,6 +213,9 @@ function setup(
     },
     async recordRepositoryRead() {
       throw new Error("The read tools keep no place themselves");
+    },
+    async askedAtTop() {
+      return state.askedAtTop;
     },
     async tallyRepositoryRead() {
       throw new Error("The read tools count no repository read themselves");
@@ -1972,6 +1976,40 @@ describe("a routine drafted from a person's turn", () => {
     time_zone: "Asia/Seoul",
     reason: "the person asked for a report every morning",
   };
+
+  test.each([
+    ["daily at the top of the channel", true, "daily", "results_in_channel"],
+    ["daily inside a thread", false, "daily", "results_in_thread"],
+    ["once at the top of the channel", true, "once", "results_in_thread"],
+    ["once inside a thread", false, "once", "results_in_thread"],
+  ] as const)(
+    "one with no place said for its results is told where they go, and not drafted: %s",
+    async (_, atTop, kind, reason) => {
+      const s = setup(turnOf({ requester: { kind: "user", id: "U1" } }));
+      s.state.askedAtTop = atTop;
+      const schedule =
+        kind === "once"
+          ? { kind, date: "2099-01-05", time: "09:00" }
+          : { kind, time: "09:00" };
+      expect(
+        await s.decide({ ...ROUTINE, schedule, results_in: "unsaid" }),
+      ).toEqual({ outcome: "refused", reason });
+      expect(s.seen.decisions).toEqual([]);
+    },
+  );
+
+  test.each(["thread", "channel", undefined] as const)(
+    "one whose place was said, or whose runtime cannot say it, is drafted as sent: %s",
+    async (results_in) => {
+      const s = setup(turnOf({ requester: { kind: "user", id: "U1" } }));
+      const decision = {
+        ...ROUTINE,
+        ...(results_in === undefined ? {} : { results_in }),
+      };
+      expect(await s.decide(decision)).toEqual({ outcome: "accepted" });
+      expect(s.seen.decisions).toMatchObject([{ decision }]);
+    },
+  );
 
   test("a person's turn in a Slack channel may draft one, written as the turn's record", async () => {
     for (const kind of ["user", "slack_user"]) {

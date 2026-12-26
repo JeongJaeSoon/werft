@@ -52,6 +52,7 @@ import {
   lockedDeletedSource,
   servedTitle,
 } from "./deleted-sources.ts";
+import { turnAskedTs } from "./engagements.ts";
 import {
   ANSWER_DELETED,
   answersForLaterTurns,
@@ -100,6 +101,10 @@ const routineDraftOf = (
     schedule: decision.schedule,
     timeZone,
     runTokenMax: decision.run_token_max ?? null,
+    resultsIn:
+      decision.results_in === "unsaid" || sources !== undefined
+        ? undefined
+        : decision.results_in,
     sources,
   };
 };
@@ -386,6 +391,17 @@ export function createPostgresConversationReadToolStore(
             ? null
             : new Date(row.external_shared_at),
       };
+    },
+
+    async askedAtTop(turnId) {
+      const [row] = rowsOf<{ at_top: boolean | null }>(
+        await db.execute(sql`
+          SELECT ${turnAskedTs(sql`t`)} = tp.slack_thread_ts AS at_top
+          FROM conversation_turns t
+          JOIN conversation_topics tp ON tp.id = t.topic_id
+          WHERE t.id = ${turnId}::uuid`),
+      );
+      return row?.at_top === true;
     },
 
     recordRepositoryRead(turnId, place) {
