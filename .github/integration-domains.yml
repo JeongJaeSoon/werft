@@ -776,6 +776,7 @@ domains:
       - tests/permission-results.
       - tests/receipt-agent-refs.
       - tests/receipt-writes.
+      - tests/routine-instruction-writes.
       - tests/schema-descriptions.
       - tests/server-auth-wiring.
       - tests/server-file-read.
