@@ -8,6 +8,7 @@ import { agentReleases, turns } from "../schema.ts";
 import { agentsNamedIn } from "./agent-names.ts";
 import { agentsMdAtHandOut } from "./agents-md-turns.ts";
 import { type AskerKindParticipation, askerNow } from "./asker-now.ts";
+import { contextCoverage } from "./context-gap.ts";
 import { cancelQueuedInput } from "./control-unit-of-work.ts";
 import {
   deliveredTurnInput,
@@ -29,10 +30,13 @@ export type HandoffSources = InputSources &
   Pick<SessionPlaceParticipation, "place" | "companyOnly"> &
   CutTurnRequesterParticipation &
   AskerKindParticipation & {
-    /** What others' own sessions posted in the session's threads since its last turn. */
+    /** What others' own sessions posted in the session's threads since the
+     * last turn its engine holds: one the save has (`through`), or one this
+     * attempt ran. */
     threadPosts: (
       tx: Database,
       turn: { sessionId: string; sequence: number },
+      held: { attemptId: string; through: number },
     ) => Promise<string | null>;
   };
 
@@ -131,6 +135,7 @@ export async function prepareTurnHandoff(
   const { turn, judged } = redelivery
     ? { turn: queued, judged: queued }
     : await wokenTurnNow(tx, sources, session.workspaceId, queued);
+  const { checkpointedTurn } = await contextCoverage(tx, session);
   const delivered = await deliveredTurnInput(
     tx,
     {
@@ -146,7 +151,13 @@ export async function prepareTurnHandoff(
   const named = await agentsNamedIn(tx, session.id, [delivered.message]);
   delivered.message = named(delivered.message);
   for (const line of [
-    await sources.threadPosts(tx, turn),
+    await sources.threadPosts(tx, turn, {
+      attemptId: attempt.id,
+      through: Math.max(
+        checkpointedTurn ?? 0,
+        session.contextResetTurnSequence ?? 0,
+      ),
+    }),
     await endedByUpdateLine(tx, turn),
   ]) {
     if (line !== null) delivered.message = `${line}\n\n${delivered.message}`;

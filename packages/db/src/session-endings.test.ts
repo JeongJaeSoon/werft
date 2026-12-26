@@ -20,12 +20,14 @@ import {
   slackDateTime,
   TURN_EMERGENCY_STOPPED_REASON,
   TURN_INPUT_WAIT_EXPIRED_REASON,
+  WERFT_MCP_SERVER,
   webSessionIdSchema,
 } from "@werft-ai/contracts";
 import {
   type Caller,
   createAuthorizationPolicy,
   type EgressPurpose,
+  THREAD_POST_TOOL,
   type WorkerGateway,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
@@ -2115,6 +2117,56 @@ describe("a session cut off after its last save", () => {
       await cut(s);
       expect(await stateOf(s)).toMatchObject({ admissionState: "active" });
       expect(await pass()).toBe(0);
+    });
+
+    test("over a post to its person's thread, which Werft took itself as it wrote the receipt", async () => {
+      const s = await savedOnce(await world());
+      await called(
+        s,
+        { name: WERFT_MCP_SERVER, id: null },
+        THREAD_POST_TOOL,
+        randomUUID(),
+      );
+      await cut(s);
+      expect(await stateOf(s)).toMatchObject({ admissionState: "active" });
+      expect(await pass()).toBe(0);
+      await says(s);
+      expect((await nextWorker(s)).message).not.toContain(UNCONFIRMED_LINE);
+    });
+
+    test("and is told again what others' own sessions had posted to its thread by the turn it lost", async () => {
+      const w = await world();
+      await linkSlack(w, w.requester);
+      const s = await working(w);
+      await inPrivateChannel(s, [slackIdOf(w.requester)]);
+      await inThread(s);
+      await s.save();
+      const [app] = await db
+        .select({ id: slackApps.id })
+        .from(slackApps)
+        .where(eq(slackApps.agentId, s.agentId));
+      if (!app) throw new Error("no app");
+      await db.insert(slackOutbox).values({
+        id: randomUUID(),
+        workspaceId: s.workspaceId,
+        agentId: s.agentId,
+        slackAppId: app.id,
+        installationId: s.installationId,
+        kind: "thread_post",
+        channelId: "C0PRIVATE",
+        threadTs: "100.1",
+        body: { text: "The design review is at 3 pm." },
+        dedupeKey: `thread_post:${randomUUID()}`,
+        status: "sent",
+        slackTs: (Date.now() / 1000).toFixed(6),
+      });
+      await says(s, "second input");
+      const lost = await s.take();
+      await cut(lost);
+      await says(lost);
+      expect((await nextWorker(lost)).message).toContain(
+        "| The design review is at 3 pm.",
+      );
     });
 
     test("over a push GitHub had already taken", async () => {

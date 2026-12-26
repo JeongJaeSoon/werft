@@ -10,6 +10,7 @@ import {
   type UnconfirmedWork,
   type UserId,
   type UserLocale,
+  WERFT_MCP_SERVER,
 } from "@werft-ai/contracts";
 import {
   type AnswerMembershipCheck,
@@ -643,7 +644,11 @@ export async function goneTurnWork(
   };
 }
 
-/** SQL: the receipts of the turn's MCP calls, each from before it went out. */
+/**
+ * SQL: the receipts of the turn's MCP calls, each from before it went out. Not
+ * Werft's own server's: it writes one in the transaction that does the work,
+ * so nothing is left to confirm.
+ */
 const callsOf = (session: SessionRow, turn: TurnRow) => sql`
     SELECT r.request_id, r.created_at,
       r.result->>'server_id' AS server_id,
@@ -657,6 +662,7 @@ const callsOf = (session: SessionRow, turn: TurnRow) => sql`
     WHERE r.owner_id = ${session.ownerId}
       AND r.created_at >= ${turn.createdAt.toISOString()}::timestamptz
       AND r.operation = 'call_mcp' AND r.status = 'accepted'
+      AND r.result->>'server_id' IS DISTINCT FROM ${WERFT_MCP_SERVER}
       AND r.target_ref->>'session_id' = ${session.id}
       AND r.target_ref->>'turn_id' = ${String(turn.sequence)}`;
 
