@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
@@ -159,6 +160,45 @@ test("a person with no account linked in the app's team is told apart, and anoth
   expect(
     await store.failureFor({ workspaceId: other, userId: await person(other) }),
   ).toBeNull();
+});
+
+test("only the person's own account, active and in this workspace, counts as linked", async () => {
+  const store = createPostgresMemberCheckStore(db);
+  const workspaceId = await workspace();
+  const { installationId, key } = await installed(workspaceId);
+  await store.failed({ installationId, channelId: "G0A" }, "timeout", 60);
+  const linked = async (userId: string) =>
+    (await store.failureFor({ workspaceId, userId }))?.linked;
+
+  const own = await person(workspaceId, key.teamId, "U0OWN");
+  expect(await linked(own)).toBe(true);
+  expect(await linked(await person(workspaceId))).toBe(false);
+  expect(
+    await linked(await person(await workspace(), key.teamId, "U0AWAY")),
+  ).toBe(false);
+  await db
+    .update(linkedAccounts)
+    .set({
+      status: "revoked",
+      revokedAt: new Date(),
+      revokedReason: "unlinked",
+    })
+    .where(eq(linkedAccounts.userId, own));
+  expect(await linked(own)).toBe(false);
+});
+
+test("an app whose agent no longer has it is told of no longer", async () => {
+  const store = createPostgresMemberCheckStore(db);
+  const workspaceId = await workspace();
+  const { installationId, key } = await installed(workspaceId);
+  const of = { workspaceId, userId: await person(workspaceId, key.teamId) };
+  await store.failed({ installationId, channelId: "G0A" }, "timeout", 60);
+  expect(await store.failureFor(of)).not.toBeNull();
+  await db
+    .update(agentIdentities)
+    .set({ status: "revoked", revokedAt: new Date() })
+    .where(eq(agentIdentities.installationId, installationId));
+  expect(await store.failureFor(of)).toBeNull();
 });
 
 test("of two failing apps, the one in the person's own team is told", async () => {

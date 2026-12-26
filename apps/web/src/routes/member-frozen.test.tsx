@@ -433,6 +433,7 @@ describe("a disabled member's frozen sessions", () => {
   test("another try refused as a whole keeps the results, and is offered again only when it may pass", async () => {
     for (const [refusal, left] of [
       [apiError(503, "BACKEND_UNAVAILABLE", "down"), ["확인", "다시 시도"]],
+      [apiError(429, "RATE_LIMITED", "wait", true), ["확인", "다시 시도"]],
       [apiError(404, "NOT_FOUND", "gone"), ["확인"]],
     ] as const) {
       const { user, dialog, names } = await openClose([

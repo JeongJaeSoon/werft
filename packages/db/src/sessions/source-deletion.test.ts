@@ -36,6 +36,7 @@ import {
   testSessionCatalog,
 } from "../testing/spec-pins.ts";
 import { sourceDeletedTransition } from "./source-deletion.ts";
+import { WITHHELD_ERROR_MESSAGE } from "./withheld-events.ts";
 
 const OWNER = testCaller("00000000-0000-4000-8000-00000000000a");
 const LIMITS = { storageLimitBytes: 1e15 };
@@ -431,6 +432,42 @@ describe("a deleted source stops the session", () => {
       expect(launches.map(({ released }) => released !== null)).toEqual([true]);
     },
   );
+
+  test("[보안] the events of the turn it asked for are read without their words, and any other's with them", async () => {
+    const sessionId = await create(slackMessage(A));
+    const workspaceId = await workspaceOf(sessionId);
+    const [turn] = await db
+      .select({ id: turns.id })
+      .from(turns)
+      .where(eq(turns.sessionId, sessionId));
+    if (turn === undefined) throw new Error("no turn");
+    const said = { sessionId, type: "error" };
+    await db.insert(events).values([
+      { ...said, turnId: turn.id, payload: { message: "of the turn" } },
+      { ...said, payload: { message: "of no turn" } },
+    ]);
+    const read = async () =>
+      (
+        await createPostgresSessionReader(db).readEvents(
+          OWNER.ownerId,
+          sessionId,
+          { limit: 100, maxBytes: 1024 * 1024 },
+        )
+      )?.items.flatMap((item) =>
+        item.event === "error" ? [item.data.data] : [],
+      );
+    expect(await read()).toEqual([
+      { message: "of the turn" },
+      { message: "of no turn" },
+    ]);
+    await createPostgresSlackSourceMarkStore(db).markDeleted(
+      mark(workspaceId, A),
+    );
+    expect(await read()).toEqual([
+      { message: WITHHELD_ERROR_MESSAGE },
+      { message: "of no turn" },
+    ]);
+  });
 
   test("an inherited source stops it too", async () => {
     const sessionId = await create(slackMessage(A));

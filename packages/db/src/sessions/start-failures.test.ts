@@ -25,6 +25,7 @@ import { fixtureRelease, TEST_MODEL } from "../testing/spec-pins.ts";
 import {
   CONTEXT_GAP_RECEIPT_ERROR,
   LOST_CHECKPOINT_RECEIPT_ERROR,
+  logCutStartup,
   startFailure,
 } from "./start-failures.ts";
 
@@ -174,6 +175,40 @@ describe("[보안] work that could not start", () => {
       },
     ]);
   }, 60_000);
+});
+
+test("only a release that cut a start is logged as one: resuming or restoring, and not for a drain", () => {
+  const attemptId = randomUUID();
+  const fence = { sessionId: randomUUID(), attemptId };
+  for (const [admissionState, restoreAttemptId, drained, says] of [
+    ["resuming", null, false, true],
+    ["active", attemptId, false, true],
+    ["active", randomUUID(), false, false],
+    ["active", null, false, false],
+    ["resuming", attemptId, true, false],
+    ["active", null, true, false],
+  ] as const) {
+    logged = [];
+    logCutStartup(logger as never, { admissionState, restoreAttemptId }, {
+      fence,
+      drained,
+      reason: SAID,
+    } as never);
+    expect([admissionState, restoreAttemptId, drained, logged]).toEqual([
+      admissionState,
+      restoreAttemptId,
+      drained,
+      says
+        ? [
+            {
+              session_id: fence.sessionId,
+              attempt_id: attemptId,
+              detail: SAID,
+            },
+          ]
+        : [],
+    ]);
+  }
 });
 
 describe("[보안] a failed start an earlier build stored", () => {

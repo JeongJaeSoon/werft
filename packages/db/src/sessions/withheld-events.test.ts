@@ -1,9 +1,21 @@
 import { describe, expect, test } from "bun:test";
 import type { SessionEventPayload } from "@werft-ai/contracts";
 import {
+  eventShown,
   WITHHELD_ERROR_MESSAGE,
   withheldEventPayload,
 } from "./withheld-events.ts";
+
+test("a status event is shown without a title whose source is gone, and with any other", () => {
+  const status: SessionEventPayload = {
+    event: "status",
+    data: { phase: "idle", title: "Secret title" },
+  };
+  const shown = (titleDeleted: boolean) =>
+    eventShown(status, { withheld: false, titleDeleted });
+  expect(shown(true)).toEqual({ event: "status", data: { phase: "idle" } });
+  expect(shown(false)).toEqual(status);
+});
 
 describe("withheldEventPayload", () => {
   const cases: [SessionEventPayload, SessionEventPayload][] = [
