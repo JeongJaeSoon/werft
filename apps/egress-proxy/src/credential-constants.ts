@@ -102,7 +102,9 @@ export const PACKAGES_OFF = "packages_off";
 export const MCP_SERVER_UNAUTHORIZED = "mcp_server_unauthorized";
 /**
  * What the agent is told of a refused credential, on every route, by the
- * authorizer's reason_code. Any other refusal names its receipt alone.
+ * authorizer's reason_code. Any other refusal names its receipt alone. The
+ * agent may repeat it in an answer others see: it never names a person or
+ * says that an account of theirs is what ended.
  */
 export const CREDENTIAL_REFUSAL_REASONS = new Map([
   [
@@ -112,6 +114,22 @@ export const CREDENTIAL_REFUSAL_REASONS = new Map([
   [
     "session_outside_requester",
     "connected tools cannot be used while you carry on by yourself, because a guest or someone who could not be confirmed took part in this work; it can go on with them once a member of the workspace writes here",
+  ],
+  [
+    "credential_unavailable",
+    "this session has no account it can use on this MCP server now; do not call the server again in this turn, and say in your answer that it could not be used, without guessing why",
+  ],
+  [
+    "workspace_account_needs_reauth",
+    "the workspace's account on this MCP server has to be connected again by a workspace admin; do not call the server again in this turn, and say so in your answer",
+  ],
+  [
+    "agent_account_needs_reauth",
+    "the agent's account on this MCP server has to be connected again by an admin of the agent; do not call the server again in this turn, and say so in your answer",
+  ],
+  [
+    "workspace_server_unavailable",
+    "this MCP server is not available to this agent now; do not call the server again in this turn, and say in your answer that it could not be used",
   ],
 ]);
 /**

@@ -453,6 +453,11 @@ describe("createWorkspaceMcpEgress", () => {
         kind: "refused",
         status: 403,
         code: "CREDENTIAL_UNBOUND",
+        // What the agent is told by; the receipt keeps its own reason.
+        reasonCode:
+          reason === "oauth_needs_reauth"
+            ? "workspace_account_needs_reauth"
+            : reason,
       });
       expect(recorded).toHaveLength(1);
       expect(recorded[0]?.status).toBe("failed");
