@@ -414,6 +414,19 @@ describe("whether the person is asked", () => {
     expect(text).toContain("this turn is not theirs");
     expect(await handedOn()).toEqual([]);
   });
+
+  test("an allow given before another person's account was used is not theirs", async () => {
+    await ownAccountUsed();
+    await allowed(CONFIRMED_HAND_OFF_TOOL, work());
+    const second = await person(db, world.workspaceId, "member");
+    await called({
+      connection_owner: "user",
+      connection_user_id: idOf(second),
+    });
+    const more = work({ title: "The fourth", request: "Now the fourth." });
+    expect((await call(HAND_OFF_TOOL, more)).isError).toBe(true);
+    expect(await handedOn()).toHaveLength(1);
+  });
 });
 
 describe("what an allow is for", () => {
@@ -515,6 +528,7 @@ describe("what an allow is for", () => {
     expect(await agentOnCard()).toBe(receiver);
     await answers(mine, "allow");
     expect((await call(CONFIRMED_ANSWER_TOOL, answer)).isError).toBe(false);
+    expect((await call(HAND_OFF_TOOL, theirs)).isError).toBe(true);
   });
 
   test("the agent its card named: work handed on allows no answer to another", async () => {

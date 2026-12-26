@@ -67,6 +67,7 @@ async function allowedBy(
       and(
         eq(approvalSpends.sessionId, sessionId),
         eq(pendingRequests.sessionId, sessionId),
+        // Only narrows the read: `writingToAgent` below is what tells.
         inArray(pendingRequests.tool, [...WRITES_TO_AGENT]),
       ),
     );

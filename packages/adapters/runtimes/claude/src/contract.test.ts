@@ -694,6 +694,26 @@ describe("claudeContractRun", () => {
       optionKind: "allow_once",
     });
     expect(await decision).toHaveProperty("behavior", "allow");
+
+    // Another tool's text is asked about as it is.
+    script.push(toolUseFrame("toolu_b"));
+    await collect(events, 2);
+    const other = onPermission?.({
+      held: true,
+      input: { command: `echo a${tag}b` },
+      requestId: "toolu_b",
+      signal: new AbortController().signal,
+      tool: "Bash",
+      toolUseId: "toolu_b",
+    });
+    const command = requestOf((await collect(events, 1))[0]);
+    await run.answer({
+      localId: command.localId,
+      inputHash: command.inputHash,
+      kind: "selected",
+      optionKind: "allow_once",
+    });
+    expect(await other).toHaveProperty("behavior", "allow");
     script.end();
   });
 
