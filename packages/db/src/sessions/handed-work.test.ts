@@ -86,6 +86,9 @@ test("purging either side's session empties what the two wrote, and no other's",
     onError: (_, error) => {
       throw error;
     },
+    onUnread: (_, error) => {
+      throw error;
+    },
   });
   const { workspaceId } = world;
   const receiver = await releaseAgent(

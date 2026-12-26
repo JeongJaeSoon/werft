@@ -253,7 +253,7 @@ function NetworkAccess() {
         <TabsList
           variant="line"
           aria-label={t("networkAccess.title")}
-          className="w-auto justify-start overflow-x-auto border-b max-md:-mx-4 max-md:px-4 md:w-full"
+          className="w-auto justify-start overflow-x-auto overflow-y-hidden border-b max-md:-mx-4 max-md:px-4 md:w-full"
         >
           <TabsTrigger value="allowed">
             {t("networkAccess.tab.allowed")}

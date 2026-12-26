@@ -171,6 +171,7 @@ describe("a workspace's and an agent's API connections", () => {
         name: `${given.env} ${id.slice(0, 8)}`,
         methods: null,
         pathPatterns: [],
+        followsAllowed: false,
         createdByUserId: admin,
         hosts: [{ host: given.host, port: given.port ?? 443 }],
         fields: [
@@ -384,7 +385,7 @@ describe("a workspace's and an agent's API connections", () => {
         host: AGENT_HOST,
         port: 443,
       });
-    expect(await apart()).toBe(false);
+    expect(await apart()).toBeNull();
     // A row that names the address does send it.
     await insertEgressBundleEntries(db as never, [
       {
@@ -396,7 +397,9 @@ describe("a workspace's and an agent's API connections", () => {
         network: "public",
       },
     ]);
-    expect(await apart()).toBe(true);
+    expect(await apart()).toEqual([
+      { kind: "allow", methods: null, pathPatterns: [] },
+    ]);
   });
 
   test("[보안] a connection that opens nothing is listed only while the address is allowed apart", async () => {
@@ -1060,7 +1063,7 @@ describe("a workspace's and an agent's API connections", () => {
             },
           ],
         },
-        { methods: null, pathPatterns: [] },
+        { methods: null, pathPatterns: [], followsAllowed: false },
       );
       return "refused" in made ? made.refused : "saved";
     };

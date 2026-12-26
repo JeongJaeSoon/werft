@@ -1,4 +1,6 @@
 import {
+  CONFIRMED_ANSWER_TOOL,
+  CONFIRMED_HAND_OFF_TOOL,
   eventToolCall,
   eventToolResult,
   type HandoffId,
@@ -32,6 +34,8 @@ const WORDED_TOOLS: ReadonlySet<string> = new Set([
   HAND_OFF_TOOL,
   ANSWER_HANDOFF_TOOL,
   READ_HANDOFFS_TOOL,
+  CONFIRMED_HAND_OFF_TOOL,
+  CONFIRMED_ANSWER_TOOL,
 ]);
 /** An engine names a tool with its server before it. */
 const holdsWords = (tool: string): boolean =>

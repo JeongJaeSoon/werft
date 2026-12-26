@@ -369,7 +369,10 @@ export function createInterceptor(deps: InterceptDeps) {
     reportRead(deps, inspect, { reason: "tls_handshake_failed" });
   }
 
-  /** A request read inside the TLS, judged by its connection's rules. */
+  /**
+   * A request read inside the TLS, judged by its connection's rules; by the
+   * blocks alone where the authorizer is asked beyond the allows.
+   */
   function refuse(
     inspect: Inspected,
     request: UnlistedRequest & { upgrade?: true },
@@ -378,7 +381,12 @@ export function createInterceptor(deps: InterceptDeps) {
     return refuseRead(
       deps,
       { ...inspect, readsOnly: inspect.opened.readsOnly },
-      inspect.rules,
+      inspect.opened.connection?.asksBeyondRules === true
+        ? [
+            { kind: "allow", methods: null, pathPatterns: [] },
+            ...inspect.rules.filter(({ kind }) => kind === "block"),
+          ]
+        : inspect.rules,
       { methods, path, rawPath, upgrade: request.upgrade === true },
     );
   }

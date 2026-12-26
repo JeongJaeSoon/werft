@@ -160,9 +160,10 @@ export type PendingRequestOutcome =
 
 /**
  * What a tool's input points at, read from the platform's own rows: the
- * repository's catalog name. A GitHub tool's input carries its id at most.
+ * repository's catalog name, or the agent written to. The input carries an id
+ * at most.
  */
-export type ToolSummaryContext = { repository?: string };
+export type ToolSummaryContext = { repository?: string; agent?: string };
 
 /** A request a person can still settle, as a card asks it. */
 export type AskedRequest =

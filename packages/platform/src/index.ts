@@ -260,6 +260,7 @@ export * from "./handoffs/handoff-pass.ts";
 export * from "./handoffs/handoff-rules.ts";
 export * from "./handoffs/handoff-tool-names.ts";
 export * from "./handoffs/ports/handoff-calls.ts";
+export * from "./handoffs/ports/handoff-confirmations.ts";
 export * from "./handoffs/ports/handoff-reader.ts";
 export * from "./handoffs/ports/handoff-store.ts";
 export * from "./handoffs/session-handoffs.ts";

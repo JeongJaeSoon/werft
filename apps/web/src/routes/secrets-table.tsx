@@ -50,8 +50,11 @@ const lastText = (t: Translate, locale: Locale, { secret, state }: SecretRow) =>
 
 export function SecretsTable({
   rows,
+  requests,
 }: {
   readonly rows: readonly SecretRow[];
+  /** Which requests a secret goes with, where the list tells it. */
+  readonly requests?: ((secret: Secret) => string) | undefined;
 }) {
   const { t, locale } = useI18n();
   return (
@@ -65,6 +68,11 @@ export function SecretsTable({
             <TableHead scope="col" ratio={3}>
               {t("secrets.column.address")}
             </TableHead>
+            {requests ? (
+              <TableHead scope="col" ratio={2}>
+                {t("secrets.requestsFor")}
+              </TableHead>
+            ) : null}
             <TableHead scope="col" ratio={1.2}>
               {t("secrets.column.last")}
             </TableHead>
@@ -113,7 +121,12 @@ export function SecretsTable({
                   className="py-2 whitespace-normal"
                   summary={
                     <span className="wrap-anywhere whitespace-normal">
-                      {[secretAddresses(secret), last, changed].join(" · ")}
+                      {[
+                        secretAddresses(secret),
+                        ...(requests ? [requests(secret)] : []),
+                        last,
+                        changed,
+                      ].join(" · ")}
                     </span>
                   }
                 >
@@ -138,6 +151,11 @@ export function SecretsTable({
                     {secretAddresses(secret)}
                   </Code>
                 </TableCell>
+                {requests ? (
+                  <TableCell className="py-2 wrap-anywhere whitespace-normal">
+                    {requests(secret)}
+                  </TableCell>
+                ) : null}
                 <TableCell>
                   {state ? (
                     <Badge variant={state.variant}>{state.label}</Badge>

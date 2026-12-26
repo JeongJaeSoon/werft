@@ -38,6 +38,7 @@ import { registerWorkerRoutes } from "../routes/workers/worker.ts";
 import {
   createEgressAuthorizer,
   EGRESS_AUTHORIZER_PATH,
+  EGRESS_BUDGET_WAIT_HEADER,
   EGRESS_EXCHANGE_CALL_HEADER,
   EGRESS_EXCHANGES_PATH,
   EGRESS_FEATURES_HEADER,
@@ -2682,6 +2683,33 @@ describe("the budget account an open holds its call on", () => {
     });
   });
 
+  test("an open other calls hold the budget of is told held when its proxy waits, and refused as before when it does not", async () => {
+    const kept: unknown[] = [];
+    const { send } = authorizerWith(
+      async () => ({
+        outcome: "budget_exceeded",
+        by: "account",
+        accountId: ACCOUNT as BudgetAccountId,
+        owner: "agent",
+        budgetHeld: true,
+      }),
+      [],
+      async (input) => {
+        kept.push(input);
+        return "recorded";
+      },
+    );
+    const waits = { [EGRESS_BUDGET_WAIT_HEADER]: "1" };
+    const held = await send({ op: "open", ...call }, waits);
+    expect(held.status).toBe(200);
+    expect(await held.json()).toEqual({ state: "held" });
+    expect(kept).toEqual([]);
+    const refused = await send({ op: "open", ...call });
+    expect(refused.status).toBe(403);
+    expect((await errorOf(refused)).code).toBe("BUDGET_EXCEEDED");
+    expect(kept).toEqual([expect.objectContaining({ budgetHeld: true })]);
+  });
+
   test("an account's refusal is kept on its session, and stands when keeping it fails", async () => {
     const kept: unknown[] = [];
     const refusal = async () => ({
@@ -2857,6 +2885,42 @@ describe("the budget account an open holds its call on", () => {
     });
     expect(logged?.fields?.budget_account_id).toBeUndefined();
   });
+});
+
+test("a conversation turn's call is asked whether its proxy waits for the budget, and one told to is answered 503 with that reason", async () => {
+  const asked: unknown[] = [];
+  const bearer = "w".repeat(40);
+  const answer = createEgressAuthorizer({
+    gateway: {
+      ...gateway,
+      authorizeMeteredCallEgress: async (request) => {
+        asked.push(request.waitsForBudget);
+        return { outcome: "budget_held", permitId: "turn-1" };
+      },
+    },
+    logger: createLogger({ sinks: [] }),
+    token: bearer,
+  });
+  const ask = (headers: Record<string, string>) =>
+    answer(
+      new Request(`http://authorizer.invalid${EGRESS_AUTHORIZER_PATH}`, {
+        method: "POST",
+        headers: {
+          ...headers,
+          "content-type": "application/json",
+          authorization: `Bearer ${bearer}`,
+        },
+        body: JSON.stringify({ token: "t".repeat(20), purpose: "provider" }),
+      }),
+    );
+  const held = await ask({ [EGRESS_BUDGET_WAIT_HEADER]: "1" });
+  expect(held.status).toBe(503);
+  expect(await errorOf(held)).toMatchObject({
+    retryable: true,
+    details: { reason_code: "budget_held" },
+  });
+  await ask({});
+  expect(asked).toEqual([true, false]);
 });
 
 describe("a decision the store could not give", () => {

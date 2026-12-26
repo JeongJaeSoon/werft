@@ -472,6 +472,9 @@ describe("a delete of a conversation's records", () => {
       onError: (_, error) => {
         throw error;
       },
+      onUnread: (_, error) => {
+        throw error;
+      },
     });
     for (const place of [DELETED, KEPT]) {
       const { turnId } = await answered(place, "handed on");

@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import type {
   AdditionalWorkspaceRepository,
   AllowCheckRequest,
@@ -129,6 +129,7 @@ import {
   budgetExceeded,
   chargedOn,
   chargeSettledUsage,
+  type MeteredCallHeld,
   type MeteredCallRefused,
   type MeteredCalls,
   meteredCallReserve,
@@ -300,6 +301,7 @@ import { workerReportCalls } from "./worker-report-calls.ts";
 // its repository route reaches only attached ones, each through the gate.
 const ATTACHED_ONLY_BINDING = "attached-only";
 
+export { launchNonceFingerprint } from "./launch-nonce-fingerprint.ts";
 export type { PackagesSwitch } from "./worker-gateway-egress-record.ts";
 export {
   HEARTBEAT_STATES,
@@ -398,18 +400,6 @@ const DEFAULT_POLL_INTERVAL_MS = 250;
 const DEFAULT_NOTIFIED_POLL_INTERVAL_MS = 5_000;
 
 export const hashWorkerToken = hashToken;
-
-/**
- * What a launched resource is labelled with so a later pass can tell which
- * credential it holds without reading the credential: a digest of the hash
- * the registry stores, so the registry can compute it from its own column
- * and the label is never the column's lookup key itself. Labels are readable
- * by anyone on the daemon; this reveals nothing the plaintext env var next
- * to it does not already.
- */
-export function launchNonceFingerprint(nonceHash: Uint8Array): string {
-  return createHash("sha256").update(nonceHash).digest("hex");
-}
 
 /**
  * The checkpoint service answers a bad checkpoint with a verdict and throws
@@ -1367,7 +1357,10 @@ export function createWorkerGateway(
     token: string,
     exchangeId: string | undefined,
     proxy: ProxyReads,
-  ): Promise<MeteredCallEgressGrant | MeteredCallRefused | null> {
+    waitsForBudget: boolean,
+  ): Promise<
+    MeteredCallEgressGrant | MeteredCallRefused | MeteredCallHeld | null
+  > {
     // A proxy from before names no exchange: there is none to bind.
     if (deps.meteredCalls === undefined || exchangeId === undefined) {
       return null;
@@ -1387,6 +1380,7 @@ export function createWorkerGateway(
     const result = await gate.authorize({
       token,
       exchangeId,
+      ...(waitsForBudget ? { waitsForBudget } : {}),
       // A call on a permit, reserved as the proxy asks for it.
       reserveFor(permit) {
         const connection = connectionOf(catalog, permit.connectionId);
@@ -1429,6 +1423,7 @@ export function createWorkerGateway(
       case "unavailable":
         return moved("turn's connection");
       case "refused":
+      case "budget_held":
       case "concurrency_limited":
       case "count_limited":
         return result;
@@ -2449,12 +2444,17 @@ export function createWorkerGateway(
         token: string;
         /** The proxy's exchange, which the call's token is bound to. */
         exchange_id?: string | undefined;
+        /** The proxy holds the call while other calls hold the budget. */
+        waitsForBudget?: boolean | undefined;
       } & ProxyAsks,
-    ): Promise<MeteredCallEgressGrant | MeteredCallRefused | null> {
+    ): Promise<
+      MeteredCallEgressGrant | MeteredCallRefused | MeteredCallHeld | null
+    > {
       return authorizedMeteredEgress(
         request.token,
         request.exchange_id,
         proxyReads(request),
+        request.waitsForBudget === true,
       );
     },
 

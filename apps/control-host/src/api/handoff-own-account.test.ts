@@ -8,7 +8,11 @@ import {
 } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import type { SessionId } from "@werft-ai/contracts";
+import {
+  CONFIRMED_ANSWER_TOOL,
+  CONFIRMED_HAND_OFF_TOOL,
+  type SessionId,
+} from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
 import {
   agentHandoffs,
@@ -239,18 +243,30 @@ describe("the asker's own account", () => {
 test("a session attached to a thread hands nothing on, by the tools' names either, and is told where to ask", async () => {
   const { giverSessionId, receiver } = world;
   const elsewhere = "ask for it in the thread the request came from";
-  expect(await toolsOf(db, world, giverSessionId)).toContain(HAND_OFF_TOOL);
+  // Theirs alone, with an account connected: also the tools that ask first.
+  await alone();
+  expect(await toolsOf(db, world, giverSessionId)).toEqual(
+    expect.arrayContaining([
+      HAND_OFF_TOOL,
+      CONFIRMED_HAND_OFF_TOOL,
+      CONFIRMED_ANSWER_TOOL,
+    ]),
+  );
   expect(await toldAtStart(db, world, giverSessionId)).not.toContain(elsewhere);
 
   await attachToThread(db, world, giverSessionId, (await threadOfGiver()).at);
   expect(await toolsOf(db, world, giverSessionId)).toEqual([]);
   expect(await toldAtStart(db, world, giverSessionId)).toContain(elsewhere);
   const request = { title: "The numbers", request: "Add them up." };
+  const work = { agent_id: receiver.agentId, ...request };
+  const answer = { handoff_id: randomUUID(), answer: "Yes." };
   for (const [name, args] of [
     [HANDOFF_AGENTS_TOOL, {}],
-    [HAND_OFF_TOOL, { agent_id: receiver.agentId, ...request }],
+    [HAND_OFF_TOOL, work],
+    [CONFIRMED_HAND_OFF_TOOL, work],
     [READ_HANDOFFS_TOOL, {}],
-    [ANSWER_HANDOFF_TOOL, { handoff_id: randomUUID(), answer: "Yes." }],
+    [ANSWER_HANDOFF_TOOL, answer],
+    [CONFIRMED_ANSWER_TOOL, answer],
   ] as const) {
     await expect(
       callTool(db, world, giverSessionId, name, args),
