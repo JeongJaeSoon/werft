@@ -20,6 +20,7 @@ import {
   threadPostPart,
   WAITS,
   type WaitArmStore,
+  type WaitEndText,
   type WaitGitHubReader,
   type WerftMcpPart,
   type WerftMcpPartContext,
@@ -42,6 +43,7 @@ export type WerftMcpPartDeps = {
   lookAroundChanges: LookAroundChangeReader;
   waitArms: WaitArmStore;
   waitReader: Pick<WaitGitHubReader, "readToArm">;
+  waitEndTextOf: WaitEndText;
   waits?: typeof WAITS;
   accountNeeds: AccountNeedStore;
   threadPosts: ThreadPostStore;
@@ -90,7 +92,13 @@ export function werftMcpParts(
     // Waiting for a pull request, once waits are on.
     ...((deps.waits ?? WAITS) === "off"
       ? []
-      : [waitPart({ store: deps.waitArms, reader: deps.waitReader })]),
+      : [
+          waitPart({
+            store: deps.waitArms,
+            reader: deps.waitReader,
+            endTextOf: deps.waitEndTextOf,
+          }),
+        ]),
 
     // What a turn in a channel needs of its requester's own accounts.
     ownAccountPart({ needs: deps.accountNeeds }),

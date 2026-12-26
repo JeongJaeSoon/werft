@@ -160,7 +160,11 @@ import { slackSessionPlaceParticipation } from "./surface/session-slack-place.ts
 import { createPostgresChannelMemberStore as createChannelMemberStoreWith } from "./surface/slack-channel-members.ts";
 import { authorsToAsk } from "./surface/slack-post-authors.ts";
 import { threadPostsParticipation } from "./surface/thread-post-words.ts";
-import { slackWaitNotices, tellNoWaitInDm } from "./surface/wait-notices.ts";
+import {
+  slackIdOfWaitAsker,
+  slackWaitNotices,
+  tellNoWaitInDm,
+} from "./surface/wait-notices.ts";
 import {
   cancelSessionWaits,
   createPostgresConversationWaitStore as createConversationWaitStoreWith,
@@ -277,6 +281,7 @@ export { takeMentionCarried } from "./conversations/slack-turn-inputs.ts";
 export { syncHandOffClosing } from "./conversations/standalone-tasks.ts";
 export { createPostgresTaskProposalStore } from "./conversations/task-proposals.ts";
 export { slackAskerOf } from "./conversations/turn-asker.ts";
+export { slackIdOfWaitAsker };
 export { createPostgresChannelReadStore } from "./conversations/turn-channel-reads.ts";
 export { recordTurnRepositoryRead } from "./conversations/turn-repository-reads.ts";
 export * from "./conversations/turn-telemetry.ts";
@@ -361,6 +366,7 @@ export {
 } from "./routines/index.ts";
 export { createPostgresLookAroundChannels } from "./routines/look-around-channels.ts";
 export { createPostgresLookAroundMarks } from "./routines/look-around-marks.ts";
+export { createPostgresLookAroundReads } from "./routines/look-around-reads.ts";
 export * from "./scheduler/isolation-checks.ts";
 export * from "./scheduler/pass-lock.ts";
 export * from "./scheduler/scheduler-store.ts";

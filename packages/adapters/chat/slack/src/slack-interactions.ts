@@ -34,7 +34,6 @@ import type {
   PendingRequestService,
   RoutineProposalStartResult,
   SurfaceBindingLookup,
-  SurfaceConversationScope,
   SurfaceOutboxCards,
   SurfaceOutboxWriter,
   SurfacePostedCardKey,
@@ -83,7 +82,11 @@ import {
   createHandoffPress,
   type HandoffViewer,
 } from "./slack-handoff-line.ts";
-import { createHidePress, type HideAskDeps } from "./slack-hide-ask.ts";
+import {
+  createHidePress,
+  createHideWithdrawPress,
+  type HideAskDeps,
+} from "./slack-hide-ask.ts";
 import { homeAtOf, type SlackHome } from "./slack-home.ts";
 import { createHomePress, type PressedCard } from "./slack-home-press.ts";
 import { SLACK_HOME_UNLINK_CALLBACK } from "./slack-home-view.ts";
@@ -92,7 +95,6 @@ import { createListenPress, type ListenChanger } from "./slack-listen-press.ts";
 import {
   routineUrl,
   sessionUrl,
-  slackOutboxGuard,
   slackWerftNoticeEphemeral,
 } from "./slack-outbox-render.ts";
 import {
@@ -100,7 +102,7 @@ import {
   createOwnerCardPresses,
   isOwnerCardAction,
 } from "./slack-owner-card.ts";
-import type { Pressed, PressHost } from "./slack-press-host.ts";
+import { cardGuard, type Pressed, type PressHost } from "./slack-press-host.ts";
 import {
   SLACK_PROMPT_MESSAGES,
   slackNoticeView,
@@ -230,18 +232,6 @@ const REQUEST_GONE_CODES = new Set([
   "PUSH_REQUEST_RESOLVED",
 ]);
 
-// A card's text shown again on a press, in its session's conversation as the
-// server reads it; with none, every Slack channel is outside.
-const cardGuard = (
-  pressed: Pressed,
-  scope: SurfaceConversationScope | null | undefined,
-) =>
-  slackOutboxGuard({
-    kind: "input_notice",
-    channelId: pressed.channelId,
-    conversationScope: scope ?? null,
-  }).guard;
-
 export type SlackInteractionService = ReturnType<
   typeof createSlackInteractionService
 >;
@@ -272,7 +262,12 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     result,
   });
 
-  async function tell(pressed: Pressed, text: string, linkUrl?: string) {
+  async function tell(
+    pressed: Pressed,
+    text: string,
+    linkUrl?: string,
+    blocks?: unknown[],
+  ) {
     if (pressed.say !== undefined) return pressed.say(text, linkUrl);
     try {
       // Every answer to a press goes through here: none reaches a channel the
@@ -290,6 +285,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
           },
           pressed.channelId,
         ),
+        ...(blocks === undefined ? {} : { blocks }),
       });
     } catch (error) {
       deps.logger.warn("Slack ephemeral for a press failed", {
@@ -334,6 +330,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     ],
   ]);
   const pressHide = createHidePress(pressHost, deps);
+  const pressHideWithdraw = createHideWithdrawPress(pressHost, deps);
   const pressEmojiPick = createEmojiPickPress(pressHost, deps);
   const pressAskMenu = createAskMenuPress(pressHost, { ...deps, now });
   const { pressHome, submitUnlink } = createHomePress(
@@ -1455,11 +1452,13 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
         const press =
           pressed === SLACK_INTERACTION_ACTIONS.hideRequest
             ? pressHide
-            : isEmojiPick(pressed)
-              ? pressEmojiPick
-              : isOwnerCardAction(pressed)
-                ? owner.press
-                : pressMcpAsk;
+            : pressed === SLACK_INTERACTION_ACTIONS.hideWithdraw
+              ? pressHideWithdraw
+              : isEmojiPick(pressed)
+                ? pressEmojiPick
+                : isOwnerCardAction(pressed)
+                  ? owner.press
+                  : pressMcpAsk;
         return press(agentId, target, alone.data);
       }
       const home = slackHomeActionsPayloadSchema.safeParse(parsed.data);

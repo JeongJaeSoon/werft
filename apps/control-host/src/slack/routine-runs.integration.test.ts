@@ -820,6 +820,10 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
         .set({ status: "completed" })
         .where(eq(schema.turns.requesterId, routine.id));
       expect(await pass()).toEqual({ ...NOTHING, ended: 1 });
+      // What the run read is judged already: its proposals wait for nothing.
+      await db.execute(
+        sql`UPDATE routine_runs SET place_reads = '[]' WHERE id = ${run?.id ?? ""}::uuid`,
+      );
       return {
         /** Heard as internal, longer ago than that holds: Slack is asked. */
         askAgain: () =>
@@ -1505,6 +1509,13 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
       kind: "look_around",
       sources: [{ id: randomUUID(), kind: "code", repositoryId: "notes-repo" }],
     });
+    const endsHavingRead = async () => {
+      await db.update(schema.turns).set({ status: "completed" });
+      expect(await pass()).toEqual({ ...NOTHING, ended: 1 });
+      await db.execute(
+        sql`UPDATE routine_runs SET place_reads = '[]' WHERE state = 'ended'`,
+      );
+    };
     const marks = schema.createPostgresLookAroundMarks(db);
     const code = {
       workspaceId: fixture.workspaceId,
@@ -1529,8 +1540,7 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
         ...(opens ? { opened: 1, started: 1 } : { skipped: 1 }),
       });
       if (!opens) continue;
-      await db.update(schema.turns).set({ status: "completed" });
-      expect(await pass()).toEqual({ ...NOTHING, ended: 1 });
+      await endsHavingRead();
     }
     const ran = ["ended" as const, null];
     const skipped = ["skipped" as const, "unchanged" as const];
@@ -1565,8 +1575,7 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
         ...(opens ? { opened: 1, started: 1 } : { skipped: 1 }),
       });
       if (!opens) continue;
-      await db.update(schema.turns).set({ status: "completed" });
-      expect(await pass()).toEqual({ ...NOTHING, ended: 1 });
+      await endsHavingRead();
     }
   });
 

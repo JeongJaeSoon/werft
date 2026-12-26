@@ -132,6 +132,7 @@ const READER_WAYS: Record<string, string> = {
   "handoffs/handoff-withheld.ts": SEEN,
   "limits/exchange-budget.ts": ITSELF,
   "limits/workspace-limit.ts": ITSELF,
+  "routines/look-around-reads.ts": FIGURES,
   "scheduler/launch-plans.ts": ITSELF,
   // The words go to the judge; the achievement kept holds its rule's title.
   "sessions/achievement-judgments.ts": SEEN,
