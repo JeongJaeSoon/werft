@@ -73,6 +73,7 @@ import {
   stopRoutinesOfTeam,
 } from "./routines/team-change-routines.ts";
 import { createPostgresSchedulerStore as createSchedulerStoreWith } from "./scheduler/scheduler-store.ts";
+import { agentsNamedIn } from "./sessions/agent-names.ts";
 import {
   remindParkedGroups as remindParkedGroupsWith,
   tellParkExpired,
@@ -615,26 +616,30 @@ export const createPostgresSessionReader = (
     sessionId: string,
     turns: T[],
     readBy: ReadBy | undefined,
-  ): Promise<T[]> =>
-    withStartingRoutines(
+  ): Promise<T[]> => {
+    const seen = await withoutUnseenWords(
       db,
-      ownerId,
-      await withoutUnseenWords(
+      sessionId,
+      await withUnreadFiles(
         db,
         sessionId,
-        await withUnreadFiles(
+        await withLateAnswers(
           db,
           sessionId,
-          await withLateAnswers(
-            db,
-            sessionId,
-            await withTurnWords(db, sessionId, turns),
-          ),
+          await withTurnWords(db, sessionId, turns),
         ),
-        readBy,
       ),
+      readBy,
+    );
+    const messages = seen.map(({ message }) => message);
+    const named = await agentsNamedIn(db, sessionId, messages, readBy);
+    return withStartingRoutines(
+      db,
+      ownerId,
+      seen.map((turn) => ({ ...turn, message: named(turn.message) })),
       sources,
     );
+  };
   return {
     ...reader,
     async listTurns(ownerId, sessionId, query, readBy) {

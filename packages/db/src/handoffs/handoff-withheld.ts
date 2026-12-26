@@ -7,12 +7,14 @@ import {
 import {
   ANSWER_HANDOFF_TOOL,
   HAND_OFF_TOOL,
+  HANDOFF_AGENTS_TOOL,
   READ_HANDOFFS_TOOL,
   type ReadBy,
+  type SessionViewer,
   type TurnRecord,
 } from "@werft-ai/platform";
-import { and, inArray, isNotNull, type SQL, sql } from "drizzle-orm";
-import { uuidIn } from "../access-control/index.ts";
+import { and, inArray, type SQL, sql } from "drizzle-orm";
+import { agentsNamedInSessions, uuidIn } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import { agentHandoffs, sessions } from "../schema.ts";
 import { withheldEventPayload } from "../sessions/index.ts";
@@ -22,9 +24,11 @@ import { receiverSeenBy } from "./handoff-reader.ts";
 // What agents wrote each other is in the giver's session too: in the turns
 // that take it, and in the calls of the tools it is written and read with.
 // Whoever may not see the receiver's session reads it there no more than in
-// the list of handoffs.
+// the list of handoffs, and those calls name agents only to who is told of
+// them. A turn's own text marks its agents (sessions/agent-names.ts).
 
 const WORDED_TOOLS: ReadonlySet<string> = new Set([
+  HANDOFF_AGENTS_TOOL,
   HAND_OFF_TOOL,
   ANSWER_HANDOFF_TOOL,
   READ_HANDOFFS_TOOL,
@@ -34,40 +38,61 @@ const holdsWords = (tool: string): boolean =>
   WORDED_TOOLS.has(tool.slice(tool.lastIndexOf("__") + 2)) ||
   WORDED_TOOLS.has(tool);
 
-/** Of the work the session handed on, that whose session the reader cannot see. */
-async function unseenOf(
-  db: Database,
-  sessionId: string,
-  readBy: ReadBy,
-): Promise<HandoffId[]> {
-  const given = await db
+/** The work the session handed on, begun or not. */
+const givenBy = (db: Database, sessionId: string) =>
+  db
     .select({
       id: agentHandoffs.id,
+      receiverAgentId: agentHandoffs.receiverAgentId,
       receiverSessionId: agentHandoffs.receiverSessionId,
     })
     .from(agentHandoffs)
-    .where(
-      and(
-        sql`${agentHandoffs.giverSessionId} = ${sessionId}::uuid`,
-        isNotNull(agentHandoffs.receiverSessionId),
-      ),
-    );
-  if (given.length === 0) return [];
+    .where(sql`${agentHandoffs.giverSessionId} = ${sessionId}::uuid`);
+type Given = Awaited<ReturnType<typeof givenBy>>;
+
+/** Of the work handed on, that whose session the reader cannot see. */
+async function unseenOf(
+  db: Database,
+  given: Given,
+  who: SessionViewer,
+): Promise<HandoffId[]> {
+  const opened = given.flatMap((one) => one.receiverSessionId ?? []);
+  if (opened.length === 0) return [];
   const seen = await db
     .select({ id: sessions.id })
     .from(sessions)
-    .where(
-      and(
-        inArray(
-          sessions.id,
-          given.flatMap((one) => one.receiverSessionId ?? []),
-        ),
-        receiverSeenBy(db, await readBy()),
-      ),
-    );
+    .where(and(inArray(sessions.id, opened), receiverSeenBy(db, who)));
   const ids = new Set<string | null>(seen.map(({ id }) => id));
-  return given.flatMap((one) => (ids.has(one.receiverSessionId) ? [] : one.id));
+  return given.flatMap(({ id, receiverSessionId }) =>
+    receiverSessionId === null || ids.has(receiverSessionId) ? [] : id,
+  );
 }
+
+/**
+ * Whether the calls about the work handed on hold what the reader is not
+ * told: words of a session they cannot see, or an agent that is not named to
+ * them, whether or not it ever began.
+ */
+async function givesAway(
+  db: Database,
+  given: Given,
+  who: SessionViewer,
+): Promise<boolean> {
+  const receivers = given.map(({ receiverAgentId }) => receiverAgentId);
+  const told = await agentsNamedInSessions(db, who, receivers);
+  return (
+    receivers.some((id) => !told.has(id)) ||
+    (await unseenOf(db, given, who)).length > 0
+  );
+}
+
+const AGENT_ID =
+  /agent_id\W{1,10}([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})/gi;
+/** The agents an event of the tools gives by id, in its call or its result. */
+const agentsGiven = ({ data }: SseEvent): string[] =>
+  Array.from(JSON.stringify(data.data).matchAll(AGENT_ID), ([, id]) =>
+    String(id).toLowerCase(),
+  );
 
 /** The session's turns with no word an agent the reader cannot see wrote in them. */
 export async function withoutUnseenWords<T extends TurnRecord>(
@@ -77,7 +102,9 @@ export async function withoutUnseenWords<T extends TurnRecord>(
   readBy: ReadBy | undefined,
 ): Promise<T[]> {
   if (readBy === undefined || turns.length === 0) return turns;
-  const unseen = await unseenOf(db, sessionId, readBy);
+  const given = await givenBy(db, sessionId);
+  if (given.length === 0) return turns;
+  const unseen = await unseenOf(db, given, await readBy());
   if (unseen.length === 0) return turns;
   // A turn run again copies the words of the one before it, whoever has it
   // run: only that one need say whose they are.
@@ -144,7 +171,7 @@ function callOf(event: SseEvent["event"], data: unknown) {
   return event === "tool_use" || event === "tool_result" ? null : undefined;
 }
 
-/** The session's events with none of those words in what its tools were told or said. */
+/** The session's events with none of that in what its tools were told or said. */
 export async function withoutUnseenCalls(
   db: Database,
   sessionId: string,
@@ -168,17 +195,35 @@ export async function withoutUnseenCalls(
     results.length > 0 ||
     [...calls.values()].some((name) => holdsWords(name));
   if (!mayHold) return items;
-  if ((await unseenOf(db, sessionId, readBy)).length === 0) return items;
+  const given = await givenBy(db, sessionId);
+  const listed = new Map(
+    items.flatMap((item): [SseEvent, string[]][] => {
+      if (callOf(item.event, item.data.data) === undefined) return [];
+      const ids = agentsGiven(item);
+      return ids.length === 0 ? [] : [[item, ids]];
+    }),
+  );
+  if (given.length === 0 && listed.size === 0) return items;
+  const who = await readBy();
+  const ofWork = await givesAway(db, given, who);
+  const told = await agentsNamedInSessions(
+    db,
+    who,
+    [...listed.values()].flat(),
+  );
+  const untold = (item: SseEvent): boolean =>
+    ofWork || (listed.get(item) ?? []).some((id) => !told.has(id));
+  if (!items.some(untold)) return items;
   const before = await toolsCalled(db, sessionId, results);
   /** A result whose call is nowhere to be read may be of any tool. */
-  const withheld = (callId: string): boolean => {
+  const worded = (callId: string): boolean => {
     const name = calls.get(callId) ?? before.get(callId);
     return name === undefined || holdsWords(name);
   };
   return items.map((item) => {
     const callId = callOf(item.event, item.data.data);
-    if (callId === undefined) return item;
-    if (callId !== null && !withheld(callId)) return item;
+    if (callId === undefined || !untold(item)) return item;
+    if (callId !== null && !worded(callId)) return item;
     const { data } = withheldEventPayload({
       event: item.event,
       data: item.data.data,

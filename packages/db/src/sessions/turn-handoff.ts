@@ -5,6 +5,7 @@ import { notifyAfterCommit } from "../commit-notices.ts";
 import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { agentReleases, turns } from "../schema.ts";
+import { agentsNamedIn } from "./agent-names.ts";
 import { agentsMdAtHandOut } from "./agents-md-turns.ts";
 import { type AskerKindParticipation, askerNow } from "./asker-now.ts";
 import { cancelQueuedInput } from "./control-unit-of-work.ts";
@@ -129,6 +130,8 @@ export async function prepareTurnHandoff(
     },
     sources,
   );
+  const named = await agentsNamedIn(tx, session.id, [delivered.message]);
+  delivered.message = named(delivered.message);
   const failed = await failedActionsLine(tx, turn);
   if (failed !== null) {
     delivered.message = `${failed}\n\n${delivered.message}`;

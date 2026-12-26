@@ -21,7 +21,8 @@ import {
   werftTool,
 } from "../extensions/index.ts";
 import { maskSecrets } from "../text-checks.ts";
-import { askerCaller, HANDOFF_END_WORDS, quotedAgent } from "./handoff-pass.ts";
+import { quotedAgent } from "./agent-marks.ts";
+import { askerCaller, HANDOFF_END_WORDS } from "./handoff-pass.ts";
 import { handOffRefusal } from "./handoff-rules.ts";
 import {
   ANSWER_HANDOFF_TOOL,

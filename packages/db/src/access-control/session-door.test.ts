@@ -830,6 +830,29 @@ describe("a session passes the door of where it was asked for, then its share", 
       },
     );
 
+    test("is counted for nobody who may not use the agent that does it", async () => {
+      const starter = { ...(await viewerOf("starter", [])), agentIds: [] };
+      const totalOf = (counts: Record<string, number>) =>
+        Object.values(counts).reduce((sum, n) => sum + n, 0);
+      await handedFrom("dm/workspace", async (tx) => {
+        const query = { q: child() };
+        const { counts, agents } = await createPostgresSessionReader(
+          tx,
+        ).countSessions(ws, { ...query, by: "agent" }, starter);
+        expect(totalOf(counts)).toBe(0);
+        expect(agents).toEqual([]);
+        expect(
+          totalOf(
+            await createPostgresSessionFleet(tx).outOfViewCounts(
+              ws,
+              query,
+              starter,
+            ),
+          ),
+        ).toBe(1);
+      });
+    });
+
     test("is not seen by one who may not use the agent that does it, though they asked for it", async () => {
       const starter = await viewerOf("starter", []);
       await handedFrom("dm/workspace", async (tx) => {

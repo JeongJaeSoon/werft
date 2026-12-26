@@ -29,13 +29,7 @@ import {
 import { readScope } from "../access-control/index.ts";
 import { DB_NOW, fromDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
-import {
-  agentHandoffs,
-  agents,
-  handoffMessages,
-  sessions,
-  turns,
-} from "../schema.ts";
+import { agentHandoffs, handoffMessages, sessions, turns } from "../schema.ts";
 import {
   createHandoffCallStore,
   type HandingPlace,
@@ -74,10 +68,6 @@ import { talkVerdict } from "./handoff-talk.ts";
 import { emptyHandoffWords } from "./handoff-words.ts";
 
 const NOT_OPEN: HandoffWritten = { outcome: "not_open" };
-
-const giverName = sql<
-  string | null
->`(SELECT a.name FROM ${agents} a WHERE a.id = ${agentHandoffs.giverAgentId})`;
 
 export type HandoffStoreParts = {
   /** Whether something the session waits for will wake it. */
@@ -309,7 +299,7 @@ export function createPostgresHandoffStore(
       const rows = await db
         .select({
           handoff: agentHandoffs,
-          giverAgentName: giverName,
+          giverAgentId: agentHandoffs.giverAgentId,
           request: handoffMessages.body,
           sources: handoffMessages.sources,
           giverConversationId: sessions.parentConversationId,
@@ -388,7 +378,7 @@ export function createPostgresHandoffStore(
       const rows = await db
         .select({
           handoff: agentHandoffs,
-          giverAgentName: giverName,
+          giverAgentId: agentHandoffs.giverAgentId,
           messageId: handoffMessages.id,
           text: handoffMessages.body,
           sources: handoffMessages.sources,

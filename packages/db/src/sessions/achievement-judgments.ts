@@ -26,6 +26,7 @@ import {
   type OutcomeEvidence,
   receiptActorOf,
   roleHolds,
+  withAgentsTold,
 } from "@werft-ai/platform";
 import {
   and,
@@ -647,7 +648,7 @@ export function createPostgresAchievementJudgments(
         .limit(limit);
       return rows.reverse().map((row) => ({
         sequence: row.sequence,
-        message: row.message,
+        message: withAgentsTold(row.message),
         result: resultTextOf(row.resultJson),
       }));
     },

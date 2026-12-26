@@ -459,10 +459,31 @@ describe("a session shared with the team, as its agent changes teams", () => {
     await w.moveTo("b");
     const [left, own] = [await w.session(), await w.session()];
     await w.share(own.id, "private");
+    // Left to the team, but asked for where none of them is: a private
+    // channel, and the conversation somebody else has with the agent.
+    const [inChannel, inDm] = [await w.session(), await w.session()];
     await client.exec("SET session_replication_role = replica");
+    for (const [asked, place] of [
+      [inChannel, { kind: "channel", teamId: "T0ACME", channelId: "C0PRIV" }],
+      [inDm, { kind: "dm", personUserId: idOf(w.people.starter) }],
+    ] as const) {
+      const conversationId = randomUUID();
+      await db.insert(conversations).values({
+        id: conversationId,
+        workspaceId: w.ws,
+        agentId: w.agentId,
+        ...place,
+      });
+      await db
+        .update(sessions)
+        .set({ parentConversationId: conversationId })
+        .where(eq(sessions.id, asked.id));
+    }
     for (const [giver, costUsd] of [
       [left, 1],
       [own, 2],
+      [inChannel, 4],
+      [inDm, 8],
     ] as const) {
       const handed = await w.session();
       await db

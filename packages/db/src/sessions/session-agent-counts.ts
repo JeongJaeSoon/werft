@@ -52,10 +52,14 @@ export function countVisibleSessions(
   if (query.by !== "agent")
     return counts(db).then((read) => ({ counts: read }));
   return db.transaction(
-    async (tx) => ({
-      counts: await counts(tx),
-      agents: await agentCounts(tx, givers, listed, viewer),
-    }),
+    async (tx) => {
+      // As statusCounts: compiling the plan would cost more than running it.
+      await tx.execute(sql`SET LOCAL jit = off`);
+      return {
+        counts: await counts(tx),
+        agents: await agentCounts(tx, givers, listed, viewer),
+      };
+    },
     { isolationLevel: "repeatable read", accessMode: "read only" },
   );
 }

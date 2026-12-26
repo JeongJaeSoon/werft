@@ -72,7 +72,7 @@ export type HandedOn =
 export type HandoffToOpen = {
   id: HandoffId;
   workspaceId: string;
-  giverAgentName: string | null;
+  giverAgentId: string;
   receiverAgentId: string;
   asker: HandoffAsker;
   title: string | null;
@@ -89,7 +89,7 @@ export type HandoffAnswer = {
   id: HandoffId;
   messageId: string;
   workspaceId: string;
-  giverAgentName: string | null;
+  giverAgentId: string;
   sessionId: SessionId;
   asker: HandoffAsker;
   /** Null once what it was written from is deleted. */
@@ -111,6 +111,7 @@ export type HandoffReturnRef = {
 
 export type HandoffBack = HandoffReturnRef & {
   title: string | null;
+  receiverAgentId: string;
   receiverAgentName: string | null;
   endReason: HandoffEndReason | null;
   /** Null without a message, and for an emptied one. */

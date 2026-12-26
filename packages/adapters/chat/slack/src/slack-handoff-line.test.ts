@@ -25,8 +25,10 @@ import {
 async function editOfLost(
   kind: "handoff_line" | "progress",
   error = "message_not_found",
+  blocks?: Record<string, unknown>[],
 ) {
   const calls: string[] = [];
+  const edits: unknown[] = [];
   const answer = (method: string, body: object) => async () => {
     calls.push(method);
     return { httpStatus: 200, retryAfterHeader: null, body };
@@ -36,7 +38,13 @@ async function editOfLost(
     slack: {
       postMessage: answer("chat.postMessage", { ok: true, ts }),
       postEphemeral: answer("chat.postEphemeral", { ok: true, ts }),
-      editMessage: answer("chat.update", { ok: false, error }),
+      editMessage: (_token, edit) => {
+        edits.push(edit.blocks);
+        // Text with no block in it is not what Slack refuses blocks for.
+        const taken = error === "invalid_blocks" && !edit.blocks?.length;
+        const body = taken ? { ok: true, ts } : { ok: false, error };
+        return answer("chat.update", body)();
+      },
       userImage: async () => null,
     },
     botToken: async () => crypto.randomUUID(),
@@ -56,7 +64,11 @@ async function editOfLost(
       surfaceUserId: null,
       sessionId: null,
       sessionLinkId: null,
-      body: { text: "Numbers is at it", locale: "en" },
+      body: {
+        text: "Numbers is at it",
+        locale: "en",
+        ...(blocks && { blocks }),
+      },
       dedupeKey: `${kind}:1`,
       progressKey: "one",
     },
@@ -68,11 +80,11 @@ async function editOfLost(
         progress: { ts, reposted: false },
       }) as never,
   });
-  return { calls, outcome };
+  return { calls, edits, outcome };
 }
 
 test("[보안] a line gone from Slack is not put up again, as another message that is edited is", async () => {
-  expect(await editOfLost("handoff_line")).toEqual({
+  expect(await editOfLost("handoff_line")).toMatchObject({
     calls: ["chat.update"],
     outcome: { kind: "failed", code: SURFACE_PROGRESS_STOPPED_CODE },
   });
@@ -80,6 +92,17 @@ test("[보안] a line gone from Slack is not put up again, as another message th
     "chat.update",
     "chat.postMessage",
   ]);
+});
+
+test("[보안] a line whose blocks Slack refuses keeps none it had, as its text alone goes up", async () => {
+  const blocks = [{ type: "divider" }];
+  const { edits, outcome } = await editOfLost(
+    "handoff_line",
+    "invalid_blocks",
+    blocks,
+  );
+  expect(outcome.kind).toBe("sent");
+  expect(edits).toEqual([blocks, []]);
 });
 
 const LINE = crypto.randomUUID();

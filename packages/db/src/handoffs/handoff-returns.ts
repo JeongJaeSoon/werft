@@ -126,6 +126,7 @@ function backOf({ handoff, receiverAgentName, word }: Made): HandoffBack {
     messageId: word?.id ?? null,
     emptied: word !== undefined && word.body === null,
     title: handoff.title,
+    receiverAgentId: handoff.receiverAgentId,
     receiverAgentName,
     endReason: handoff.endReason,
     text: word?.body ?? null,

@@ -11,6 +11,7 @@ import {
   type FollowUpWakeInput,
   handoffReturnsInput,
   handoffWakeMove,
+  quotedAgent,
   RETURNS_LATE_MS,
   returnsAtOnce,
   TURN_NOT_RUN_AGAIN_MS,
@@ -118,6 +119,8 @@ export function createPostgresTopicHandoffWakes(
       text: handoffReturnsInput(
         told,
         (message) => message.length <= CONVERSATION_TURN_TEXT_MAX,
+        // Only the engine is given it: nobody reads what a turn started from.
+        ({ receiverAgentName }) => quotedAgent(receiverAgentName),
       ),
     };
   }
