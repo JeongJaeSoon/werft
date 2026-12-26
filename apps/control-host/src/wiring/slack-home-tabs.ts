@@ -1,11 +1,12 @@
 import { randomUUID } from "node:crypto";
 import {
+  createPostgresLinkedAccountStore,
   createPostgresSlackHomePlaces,
   createPostgresSlackInboundEventStore,
   type Database,
 } from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
-import { messageOf } from "@werft-ai/platform";
+import { createLinkedAccountService, messageOf } from "@werft-ai/platform";
 import type { HomeAt } from "./chat-slack.ts";
 
 /**
@@ -65,3 +66,17 @@ export function slackHomeTabs(deps: {
     },
   };
 }
+
+/** The accounts people linked; a change draws their Home tabs again. */
+export const wireLinkedAccounts = (
+  deps: Parameters<typeof slackHomeTabs>[0] & {
+    authorization: Parameters<
+      typeof createLinkedAccountService
+    >[0]["authorization"];
+  },
+) =>
+  createLinkedAccountService({
+    authorization: deps.authorization,
+    store: createPostgresLinkedAccountStore(deps.db),
+    changed: slackHomeTabs(deps).redrawAll,
+  });

@@ -32,7 +32,6 @@ import {
   createPostgresGitHubWebhookSettingsStore,
   createPostgresInstallationSettingsStore,
   createPostgresInviteStore,
-  createPostgresLinkedAccountStore,
   createPostgresLoginMethodStore,
   createPostgresLoginProviderAdminStore,
   createPostgresLoginProviderStore,
@@ -123,7 +122,6 @@ import {
   createInstructionsHeadService,
   createInterruptService,
   createInviteService,
-  createLinkedAccountService,
   createMemberService,
   createMemoryService,
   createOutcomeRefresher,
@@ -207,7 +205,7 @@ import {
   wireSlackServices,
   wireSlackSessionPlace,
 } from "../wiring/slack-api.ts";
-import { slackHomeTabs } from "../wiring/slack-home-tabs.ts";
+import { wireLinkedAccounts } from "../wiring/slack-home-tabs.ts";
 import { startSlackSystemApp } from "../wiring/slack-system-app.ts";
 import { startStarterQuestions } from "../wiring/starter-questions.ts";
 import { startDueReads, waitWorkerHold, wireInbox } from "../wiring/waits.ts";
@@ -838,11 +836,7 @@ const slackInstructionsHead = createInstructionsHeadService({
   agents: agentStore,
   heads: wireBranchHeads({ catalog, gate: () => github, logger }),
 });
-const linkedAccounts = createLinkedAccountService({
-  authorization,
-  store: createPostgresLinkedAccountStore(db),
-  changed: slackHomeTabs({ db, logger }).redrawAll,
-});
+const linkedAccounts = wireLinkedAccounts({ authorization, db, logger });
 const slackIssuer = slackIssuerFrom(process.env);
 const { api: slackConfigApi, tokens: slackConfigTokens } = wireSlackConfig({
   ...outbound.slack,

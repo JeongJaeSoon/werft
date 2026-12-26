@@ -5,7 +5,6 @@ import {
 } from "@werft-ai/contracts";
 import {
   createPostgresGitHubOAuthStore,
-  createPostgresLinkedAccountStore,
   createPostgresPendingRequests,
   createPostgresSecretStore,
   createPostgresSlackAppStore,
@@ -17,7 +16,6 @@ import {
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
   type Caller,
-  createLinkedAccountService,
   createRequestsWaitingOn,
   type GitHubOAuthStore,
   type SecretKey,
@@ -42,7 +40,7 @@ import {
   refusedBy,
   type ScheduledWorkDeps,
 } from "./scheduled-work.ts";
-import { slackHomeTabs } from "./slack-home-tabs.ts";
+import { slackHomeTabs, wireLinkedAccounts } from "./slack-home-tabs.ts";
 import { slackStartChannels } from "./slack-start-channels.ts";
 
 type HomeDeps = Parameters<typeof slackHome>[0];
@@ -80,12 +78,7 @@ export function slackHome(
       departedMembers(db, workspaceId, userIds),
   });
   const scheduledWork = consoleScheduledWork(deps);
-  const tabs = slackHomeTabs(deps);
-  const linkedAccounts = createLinkedAccountService({
-    authorization,
-    store: createPostgresLinkedAccountStore(db),
-    changed: tabs.redrawAll,
-  });
+  const linkedAccounts = wireLinkedAccounts(deps);
   const webUrl = (sessionId: string) =>
     sessionUrl(deps.consoleOrigin, sessionId) ?? null;
 
@@ -346,7 +339,7 @@ export function slackHome(
       }
     },
 
-    redraw: tabs.redraw,
+    redraw: slackHomeTabs(deps).redraw,
   };
 }
 
