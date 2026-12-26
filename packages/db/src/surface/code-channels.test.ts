@@ -18,12 +18,16 @@ import {
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import {
+  createPostgresAgentEmergencyStopStore,
   createPostgresSessionShareStore,
   createPostgresSessionStops,
+  createPostgresSurfaceBindingStore,
+  createPostgresWorkspaceEmergencyStopStore,
 } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
-import { stopChannelWork } from "./channel-stop.ts";
+import { idOf, person } from "../testing/people.ts";
+import { cancelAgentPosts, stopChannelWork } from "./channel-stop.ts";
 import { createPostgresCodeChannelStore } from "./code-channels.ts";
 import { postFootOf } from "./post-foot.ts";
 import { createPostgresSessionLinkStore } from "./session-links.ts";
@@ -810,13 +814,180 @@ describe("the end", () => {
     expect(await sent()).toEqual([]);
   });
 
+  const PLACES = ["channel", "code channel", "agent", "workspace"] as const;
+  const inTx = <T>(work: (tx: Database) => Promise<T>) =>
+    db.transaction((tx) => work(tx as unknown as Database));
+
+  describe.each(PLACES)("[보안] an emergency stop of the work's %s", (what) => {
+    /** Begins the stop, and gives what ends it. */
+    async function stopped() {
+      await run(
+        "INSERT INTO workspaces (id, slug, name) VALUES ($1, 'code', 'code')",
+        [WORKSPACE],
+      );
+      const admin = await person(db, WORKSPACE, "admin");
+      const by = {
+        principal: admin,
+        workspaceId: WORKSPACE,
+        reason: "a drill",
+      };
+      const ofAgent = { ...by, agentId: AGENT };
+      const ofWorkspace = { ...by, actorUserId: idOf(admin) };
+      if (what === "agent") {
+        const agents = createPostgresAgentEmergencyStopStore(db);
+        expect((await agents.stop(ofAgent)).outcome).toBe("stopped");
+        return async () =>
+          expect((await agents.reenable(ofAgent)).outcome).toBe("reenabled");
+      }
+      if (what === "workspace") {
+        const workspaces = createPostgresWorkspaceEmergencyStopStore(db);
+        expect((await workspaces.stop(ofWorkspace)).outcome).toBe("stopped");
+        return async () =>
+          expect((await workspaces.reenable(ofWorkspace)).outcome).toBe(
+            "reenabled",
+          );
+      }
+      const [bound] = (
+        await run(
+          "SELECT id FROM surface_bindings WHERE external_surface_id = $1",
+          [what === "channel" ? ORIGIN : CODE],
+        )
+      ).rows;
+      const ofChannel = { ...ofAgent, bindingId: String(bound?.id) };
+      const channels = createPostgresSurfaceBindingStore(db);
+      expect((await channels.emergencyStop(ofChannel)).outcome).toBe("stopped");
+      return async () =>
+        expect((await channels.endEmergencyStop(ofChannel)).outcome).toBe(
+          "ended",
+        );
+    }
+
+    test("ends what waits to go to either place, then and once it is over", async () => {
+      await moved();
+      const link = String((await openLink())[0]?.id);
+      const rows = [
+        { channel: ORIGIN, thread: THREAD },
+        { channel: CODE, thread: SLACK_CHANNEL_THREAD_TS },
+      ];
+      const queued = (key: string) =>
+        Promise.all(
+          rows.map((at) =>
+            queue({
+              ...at,
+              link,
+              session: null,
+              kind: "failure_notice",
+              key: `${key}:${at.channel}`,
+            }),
+          ),
+        );
+      await queued("before");
+      const over = await stopped();
+      await queued("during");
+      // A channel's stop has a line of its own.
+      expect(
+        (await sent()).filter((key) => !key.startsWith("emergency-stop:")),
+      ).toEqual([]);
+      await over();
+      expect(await sent()).toEqual([]);
+      await queued("after");
+      expect(await sent()).toEqual([`after:${CODE}`, `after:${ORIGIN}`]);
+    });
+
+    test("has the move, its pull request and its end said neither then nor later", async () => {
+      const id = await moved();
+      const due = async () => ({
+        moved: (await store().toTell(10)).length,
+        pullRequest: (await store().pullRequestsToShow(10)).length,
+        ended: (await store().toEnd(10, 0)).length,
+      });
+      const none = { moved: 0, pullRequest: 0, ended: 0 };
+      await run(
+        `INSERT INTO session_outcomes (id, owner_id, session_id, type, url,
+           state, state_changed_at)
+         VALUES (gen_random_uuid(), $1, $2, 'github_pull_request',
+           'https://github.com/acme/api/pull/7', 'open', now())`,
+        [WORKSPACE, work.session],
+      );
+      expect(await due()).toEqual({ ...none, moved: 1 });
+      const link = String((await openLink())[0]?.id);
+      await queue({
+        kind: "reply",
+        key: `reply:${link}:1`,
+        link,
+        channel: CODE,
+        thread: SLACK_CHANNEL_THREAD_TS,
+      });
+      await endWork(link);
+      const over = await stopped();
+      expect(await store().markEnded()).toBe(1);
+      expect(await due()).toEqual(none);
+      await over();
+      expect(await due()).toEqual({ ...none, ended: 1 });
+      // Its last answer was ended with the rest: the channel is put away.
+      expect(await store().endTold(id)).toBe("told");
+      expect(await store().queueResult(id)).toBe(false);
+    });
+
+    test("leaves the end of work it did not end to be told, without the answer it did", async () => {
+      const id = await moved();
+      const link = String((await openLink())[0]?.id);
+      await queue({
+        kind: "reply",
+        key: `reply:${link}:1`,
+        link,
+        channel: CODE,
+        thread: SLACK_CHANNEL_THREAD_TS,
+      });
+      await (await stopped())();
+      await endWork(link);
+      expect(await store().markEnded()).toBe(1);
+      expect(await store().endTold(id)).toBe("none");
+      expect(await store().queueResult(id)).toBe(false);
+    });
+  });
+
+  test("[보안] an emergency stop has a pull request told of already, and a later one told", async () => {
+    const id = await moved();
+    await store().told(id);
+    const pullRequest = (number: number) =>
+      run(
+        `INSERT INTO session_outcomes (id, owner_id, session_id, type, url,
+           state, state_changed_at, created_at)
+         VALUES (gen_random_uuid(), $1, $2, 'github_pull_request', $3, 'open',
+           now(), now() + make_interval(secs => $4))`,
+        [
+          WORKSPACE,
+          work.session,
+          `https://github.com/acme/api/pull/${number}`,
+          number,
+        ],
+      );
+    const shown = async () =>
+      (await store().pullRequestsToShow(10)).map(({ number }) => number);
+    await pullRequest(7);
+    expect(await shown()).toEqual([7]);
+    await inTx((tx) => cancelAgentPosts(tx, AGENT));
+    expect(await shown()).toEqual([]);
+    await pullRequest(8);
+    expect(await shown()).toEqual([8]);
+  });
+
+  test("[보안] a move asked for as an emergency stop came is not made, then or later", async () => {
+    const id = await asked();
+    await inTx((tx) => cancelAgentPosts(tx, AGENT));
+    expect(await store().toOpen(10, 0)).toEqual([]);
+    expect(await stateOf(id)).toBe("refused");
+    expect(await store().toTell(10)).toEqual([]);
+  });
+
   test.each([ORIGIN, CODE])(
     "an emergency stop of %s stops the work, which goes on nowhere by itself",
     async (channelId) => {
       const id = await moved();
-      const counts = await db.transaction((tx) =>
+      const counts = await inTx((tx) =>
         stopChannelWork(
-          tx as unknown as Database,
+          tx,
           {
             workspaceId: WORKSPACE,
             agentId: AGENT,

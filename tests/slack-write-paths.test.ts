@@ -72,7 +72,8 @@ test("each writer of outbox rows past the store is one of these", () => {
     [`${db}/action-notices.ts`]: 2,
     [`${db}/address-requests-cancelled-notices.ts`]: 1,
     [`${db}/approval-wait-notices.ts`]: 2,
-    [`${db}/channel-stop.ts`]: 3,
+    [`${db}/channel-stop.ts`]: 4,
+    [`${db}/code-channel-stops.ts`]: 1,
     // The last edit of a progress post its work left, and a code channel's
     // last answer again for the thread it came from.
     [`${db}/code-channels.ts`]: 2,

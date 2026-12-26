@@ -37,7 +37,10 @@ import {
   type StopReachName,
   stoppableThread,
 } from "../testing/emergency-stops.ts";
+import { settleSession } from "../testing/sessions.ts";
+import { createPostgresSlackFinishTells } from "./slack-finish-tells.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
+import { slackRequestMarksDue } from "./slack-request-marks.ts";
 
 // What each kind of Slack post comes to under an emergency stop of its
 // channel, its agent or its workspace: made before the stop, while it holds
@@ -132,8 +135,14 @@ const begin = (row: { id: string; claimToken: string }) =>
 
 const ENDED = { status: "failed", code: "emergency_stopped" } as const;
 const KINDS = SURFACE_OUTBOX_KIND_VALUES;
-const goes = (kind: SurfaceOutboxKind) =>
-  SURFACE_OUTBOX_UNDER_STOP[kind] === "goes";
+// What tells a person of the agent as a whole is no channel's work.
+const OF_THE_AGENT: readonly SurfaceOutboxKind[] = [
+  "agent_admin_dm",
+  "publish_dm",
+];
+const goes = (kind: SurfaceOutboxKind, reach: StopReachName) =>
+  SURFACE_OUTBOX_UNDER_STOP[kind] === "goes" ||
+  (reach === "channel" && OF_THE_AGENT.includes(kind));
 // Kinds whose send has a condition of its own this file's bare row fails:
 // a channel read whole, a person who may still approve.
 const OWN_CONDITION: readonly SurfaceOutboxKind[] = [
@@ -158,27 +167,34 @@ describe.each(STOP_REACHES)("[보안] a stop of the %s", (reach) => {
       for (const [kind, id] of made) {
         expect([kind, await stateOf(id)]).toEqual([
           kind,
-          goes(kind) ? { status: "pending" as const, code: null } : ENDED,
+          goes(kind, reach)
+            ? { status: "pending" as const, code: null }
+            : ENDED,
         ]);
       }
-      for (const kind of KINDS.filter((one) => !goes(one))) {
+      for (const kind of KINDS.filter((one) => !goes(one, reach))) {
         const during = await post(kind);
         const claimed = await post(kind, { claimed: true });
         made.push([kind, during.id], [kind, claimed.id]);
         expect([kind, await begin(claimed)]).toEqual([kind, false]);
         expect([kind, await stateOf(claimed.id)]).toEqual([kind, ENDED]);
       }
-      const line = await post("emergency_stop_notice", { claimed: true });
-      expect(await begin(line)).not.toBe(false);
-      await outbox().settle(line, { status: "sent", slackTs: "801.1" });
+      for (const kind of KINDS.filter((one) => goes(one, reach))) {
+        const line = await post(kind, { claimed: true });
+        expect([kind, (await begin(line)) !== false]).toEqual([kind, true]);
+        await outbox().settle(line, { status: "sent", slackTs: "801.1" });
+      }
       const taken = new Set(await takenByPass());
-      for (const [kind, id] of made) {
-        expect([kind, taken.has(id)]).toEqual([kind, goes(kind)]);
+      // A pass takes one of the agent's for who may still read it alone.
+      for (const [kind, id] of made.filter(
+        ([one]) => !OF_THE_AGENT.includes(one) || !goes(one, reach),
+      )) {
+        expect([kind, taken.has(id)]).toEqual([kind, goes(kind, reach)]);
       }
     });
     // Turned on, none of them goes out late, whether a pass saw it or not.
     const taken = new Set(await takenByPass());
-    for (const [kind, id] of made.filter(([one]) => !goes(one))) {
+    for (const [kind, id] of made.filter(([one]) => !goes(one, reach))) {
       expect([kind, taken.has(id)]).toEqual([kind, false]);
       expect([kind, await stateOf(id)]).toEqual([kind, ENDED]);
     }
@@ -190,11 +206,30 @@ describe.each(STOP_REACHES)("[보안] a stop of the %s", (reach) => {
   test("ends one made while it held that no pass had seen when it was over", async () => {
     const unseen: string[] = [];
     await under(reach, async () => {
-      for (const kind of KINDS.filter((one) => !goes(one))) {
+      for (const kind of KINDS.filter((one) => !goes(one, reach))) {
         unseen.push((await post(kind)).id);
       }
     });
     for (const id of unseen) expect(await stateOf(id)).toEqual(ENDED);
+  });
+
+  test("leaves the retry of a line that goes under it", async () => {
+    const line =
+      reach === "channel"
+        ? await post("emergency_stop_notice", { claimed: true })
+        : await post("notice", {
+            claimed: true,
+            body: { text: "a line", under_stop: "goes" },
+          });
+    await under(reach, async () => {
+      expect(await begin(line)).not.toBe(false);
+      await outbox().settle(line, {
+        status: "pending",
+        errorCode: "ratelimited",
+        retryInMs: 0,
+      });
+      expect((await stateOf(line.id))?.status).toBe("pending");
+    });
   });
 
   test("ends the retry of a send it met under way", async () => {
@@ -226,6 +261,27 @@ describe.each(STOP_REACHES)("[보안] a stop of the %s", (reach) => {
         expect([kind, await begin(edit)]).toMatchObject([
           kind,
           { progress: { ts: "810.1", reposted: true } },
+        ]);
+      });
+      await db.delete(schema.slackOutboxRateBlocks);
+    }
+  });
+
+  test("lets through the edit of a message being given to Slack as it came", async () => {
+    for (const byKey of ["its updates' key", "the line's own"] as const) {
+      const key = randomUUID();
+      const first = await post("progress", {
+        claimed: true,
+        ...(byKey === "the line's own"
+          ? { dedupeKey: key }
+          : { progressKey: key }),
+      });
+      expect(await begin(first)).not.toBe(false);
+      const waiting = await post("progress", { progressKey: key });
+      await under(reach, async () => {
+        expect([byKey, (await stateOf(waiting.id))?.status]).toEqual([
+          byKey,
+          "pending",
         ]);
       });
       await db.delete(schema.slackOutboxRateBlocks);
@@ -272,8 +328,10 @@ describe.each(STOP_REACHES)("[보안] a stop of the %s", (reach) => {
   test("lets a line of Werft's own through where it is marked, and the agent's words never", async () => {
     const mark = { under_stop: "goes" } as const;
     const lets = reach !== "channel";
+    // One to a person is not in the channel stopped, though of its work.
+    const elsewhere: readonly SurfaceOutboxKind[] = ["finish_dm"];
     await under(reach, async () => {
-      for (const kind of KINDS.filter((one) => !goes(one))) {
+      for (const kind of KINDS.filter((one) => !goes(one, reach))) {
         if (OWN_CONDITION.includes(kind)) continue;
         const row = await post(kind, {
           claimed: true,
@@ -284,7 +342,7 @@ describe.each(STOP_REACHES)("[보안] a stop of the %s", (reach) => {
           SURFACE_OUTBOX_UNDER_STOP[kind] === "ends";
         expect([kind, (await begin(row)) !== false]).toEqual([
           kind,
-          lets && werfts,
+          (lets || elsewhere.includes(kind)) && werfts,
         ]);
       }
       const styled = await post("conversation_reply", {
@@ -335,7 +393,11 @@ describe("[보안] what the thread's own passes write after a stop", () => {
 
   test("no answer or failure of a turn that ended before it was over, and that of one that ends later", async () => {
     for (const reach of STOP_REACHES) {
-      for (const status of ["completed", "failed"] as const) {
+      for (const status of [
+        "completed",
+        "failed",
+        "outcome_unknown",
+      ] as const) {
         const named = [reach, status];
         await fresh();
         await turnTo({ status });
@@ -399,6 +461,116 @@ describe("[보안] what the thread's own passes write after a stop", () => {
       errorCode: "emergency_stopped",
     });
     expect(await due()).toEqual(["running:1"]);
+  });
+});
+
+describe("[보안] what a message that asked for work shows and leads to", () => {
+  const TS = "100.1";
+  const at = () => ({
+    workspaceId: place.workspaceId,
+    agentId: place.agentId,
+    teamId: "T1",
+    channelId: place.channelId,
+    ts: TS,
+  });
+  const turnIs = (status: string, minutesAgo = 60) =>
+    client.query(
+      `UPDATE turns SET status = $2, terminal_reason = NULL,
+         ended_at = CASE WHEN $2 = 'running' THEN NULL
+           ELSE now() - make_interval(mins => $3) END,
+         slack_message = jsonb_build_object('ts', $4::text)
+       WHERE session_id = $1`,
+      [place.sessionId, status, minutesAgo, TS],
+    );
+
+  /** The thread's work, `shown` on the message that asked for it. */
+  async function asked(shown: string) {
+    await db.delete(schema.slackFinishTells);
+    await db.delete(schema.slackRequestMarks);
+    await goesOn();
+    const { workspaceId, agentId, teamId, channelId } = at();
+    await client.query(
+      `INSERT INTO conversation_engagements (workspace_id, agent_id, team_id,
+         channel_id, ts, kind, session_id)
+       VALUES ($1, $2, $3, $4, $5, 'mention', $6)
+       ON CONFLICT DO NOTHING`,
+      [workspaceId, agentId, teamId, channelId, TS, place.sessionId],
+    );
+    await client.query(
+      `INSERT INTO slack_request_marks (workspace_id, agent_id,
+         installation_id, team_id, channel_id, ts, ask_ts, shown, placed)
+       VALUES ($1, $2, $3, $4, $5, $6, $6, $7, ARRAY[$7])`,
+      [
+        workspaceId,
+        agentId,
+        place.installationId,
+        teamId,
+        channelId,
+        TS,
+        shown,
+      ],
+    );
+  }
+  const goesOn = () =>
+    db
+      .update(sessions)
+      .set({ admissionState: "active", pauseReason: null })
+      .where(eq(sessions.id, place.sessionId));
+
+  const bell = () =>
+    createPostgresSlackFinishTells(db).tellWhenDone({
+      ...at(),
+      slackUserId: "U0ASKER",
+    });
+  const told = async () =>
+    (await createPostgresSlackFinishTells(db).due(10)).map(({ done }) => done);
+
+  test("nobody is told, then or later, that work was done which ended before a stop was over", async () => {
+    for (const reach of STOP_REACHES) {
+      await asked("eyes");
+      await turnIs("completed");
+      await settleSession(db, place.sessionId);
+      await bell();
+      expect([reach, await told()]).toEqual([reach, [true]]);
+      await under(reach, async () => {
+        expect([reach, await told()]).toEqual([reach, []]);
+      });
+      expect([reach, await told()]).toEqual([reach, []]);
+    }
+  });
+
+  test("whoever asked is told once work a stop cut off is done after all", async () => {
+    for (const reach of STOP_REACHES) {
+      await asked("eyes");
+      await turnIs("running");
+      await bell();
+      await under(reach, async () => {
+        expect([reach, await told()]).toEqual([reach, []]);
+      });
+      expect([reach, await told()]).toEqual([reach, []]);
+      await goesOn();
+      await turnIs("completed");
+      await settleSession(db, place.sessionId);
+      expect([reach, await told()]).toEqual([reach, [true]]);
+    }
+  });
+
+  test("a stop of the channel takes off the emoji of work going on, puts none on, and leaves any other", async () => {
+    const wanted = async () =>
+      (await slackRequestMarksDue(db, 10)).map((mark) => mark.wanted);
+    await asked("eyes");
+    await turnIs("completed");
+    await settleSession(db, place.sessionId);
+    expect(await wanted()).toEqual(["white_check_mark"]);
+    await under("channel", async () => {
+      expect(await wanted()).toEqual(["none"]);
+      for (const placed of ["{}", "{raising_hand}"]) {
+        await client.query("UPDATE slack_request_marks SET placed = $1", [
+          placed,
+        ]);
+        expect([placed, await wanted()]).toEqual([placed, []]);
+      }
+    });
   });
 });
 

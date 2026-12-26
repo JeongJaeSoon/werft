@@ -18,24 +18,78 @@ import { type SQL, sql } from "drizzle-orm";
 import { workspaceStoppedOf } from "../access-control/index.ts";
 import type { StoppedScope } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
-import { fromSessions, sessionHiddenByAdmin } from "../sessions/index.ts";
+import {
+  fromSessions,
+  sessionHiddenByAdmin,
+  sessionOfEnding,
+} from "../sessions/index.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { SESSION_ENDING_KEY_PREFIX } from "./ending-notices.ts";
 
-// Binding `b` (its install `bi`) is one an emergency stop of outbox row
-// `row`'s channel covers: its agent's in the channel in any install of the
-// row's Slack team, as one stop covers them all; a revoked one only while it
-// holds a stop, which outlives its binding.
-export const stopCovers = (row: SQL) => sql`(
-  b.external_surface_id = ${row}.channel_id
-  AND (b.revoked_at IS NULL OR b.emergency_stopped_at IS NOT NULL)
-  AND b.agent_id = ${row}.agent_id
-  AND coalesce(bi.team_id, bi.id::text) = (
+/** One agent's channel, whichever of its installs in the Slack team it is by. */
+export type StoppedPlace = {
+  agentId: SQL;
+  channelId: SQL;
+  /** Whether the install, an id, is one of them. */
+  installed: (installationId: SQL) => SQL;
+};
+
+// The channel of binding `b`, its install `bi`: one stop covers every install
+// of its Slack team.
+const BOUND: StoppedPlace = {
+  agentId: sql.raw("b.agent_id"),
+  channelId: sql.raw("b.external_surface_id"),
+  installed: (installationId) => sql`(
     SELECT coalesce(ri.team_id, ri.id::text) FROM slack_installations ri
-    WHERE ri.id = ${row}.installation_id))`;
+    WHERE ri.id = ${installationId}) = coalesce(bi.team_id, bi.id::text)`,
+};
 
-/** Which stops: one of the row's channel, or one of its agent or workspace. */
-export type StopReach = "channel" | "agent_or_workspace";
+/** Whether `row`, of the outbox or any table that names one alike, is in the channel. */
+export const isIn = (row: SQL, at: StoppedPlace) => sql`(
+  ${row}.agent_id = ${at.agentId} AND ${row}.channel_id = ${at.channelId}
+  AND ${at.installed(sql`${row}.installation_id`)})`;
+
+/**
+ * Whether the session `session` works in the channel: a thread of it is or was
+ * the session's, or it is its parent conversation's. A stop of the channel
+ * holds just these sessions.
+ */
+export const sessionWorksIn = (session: SQL, at: StoppedPlace) => sql`(EXISTS (
+    SELECT 1 FROM session_links wl
+    WHERE wl.session_id = ${session} AND wl.agent_id = ${at.agentId}
+      AND wl.channel_id = ${at.channelId}
+      AND ${at.installed(sql`wl.installation_id`)})
+  OR EXISTS (
+    SELECT 1 ${fromSessions("s")}
+    JOIN conversations wc ON wc.id = s.parent_conversation_id
+    JOIN slack_installations wi ON wi.team_id = wc.team_id
+    WHERE s.id = ${session} AND wc.agent_id = ${at.agentId}
+      AND wc.channel_id = ${at.channelId} AND ${at.installed(sql`wi.id`)}))`;
+
+// The session outbox row `row` is of: its own, its thread's, the one it says is
+// finished, or the ended one it tells a person of who no longer sees it.
+const sessionOf = (row: SQL) => sql`coalesce(${row}.session_id,
+  (${row}.body #>> '{finished,session_id}')::uuid,
+  (SELECT ol.session_id FROM session_links ol
+    WHERE ol.id = ${row}.session_link_id),
+  CASE WHEN starts_with(${row}.dedupe_key, ${SESSION_ENDING_KEY_PREFIX})
+    THEN ${sessionOfEnding(sql`split_part(${row}.dedupe_key, ':', 2)::uuid`)} END)`;
+
+// Outbox row `row` tells of the channel's work wherever it goes itself: to a
+// person, whose Slack id is then its `channel_id`, or to another channel the
+// same session works in.
+const isOfWorkIn = (row: SQL, at: StoppedPlace) => sql`(
+  (${row}.kind = 'finish_dm' AND ${row}.agent_id = ${at.agentId}
+    AND ${row}.body #>> '{finished,channel_id}' = ${at.channelId}
+    AND ${at.installed(sql`${row}.installation_id`)})
+  OR ${sessionWorksIn(sessionOf(row), at)})`;
+
+/**
+ * Which stops: one of the channel the row goes to, or one that reaches it
+ * another way: of its agent, its workspace, or a channel whose work it is of.
+ */
+type StopReach = "channel" | "beyond";
 
 const kindsWhere = (test: (kind: SurfaceOutboxKind) => boolean) =>
   sqlLiterals(SURFACE_OUTBOX_KIND_VALUES.filter(test));
@@ -75,10 +129,32 @@ export const endsUnder = (reach: StopReach, row: SQL) => sql`(
   AND NOT (${row}.kind IN (${STANDS}) AND ${editsStanding(row)})
   ${reach === "channel" ? sql`` : sql`AND NOT ${letThrough(row)}`})`;
 
-const channelStopOver = (row: SQL) => sql`EXISTS (
+/**
+ * Whether a stop of the channel `at` ends outbox row `row`: the one reading of
+ * which channel's work a row is, for its pick, its send, its retry, and the
+ * cancels as a stop begins and is over (`orElse`: what those end besides).
+ */
+export const endsUnderChannel = (
+  row: SQL,
+  at: StoppedPlace,
+  orElse = sql`false`,
+) => sql`(${row}.agent_id = ${at.agentId} AND (
+  (${isIn(row, at)} AND (${endsUnder("channel", row)} OR ${orElse}))
+  OR ((${endsUnder("beyond", row)} OR ${orElse}) AND ${isOfWorkIn(row, at)})))`;
+
+// Whether `row`'s agent is stopped in a channel `which` says.
+const stoppedWhere = (row: SQL, which: SQL) => sql`EXISTS (
   SELECT 1 FROM surface_bindings b
   JOIN slack_installations bi ON bi.id = b.installation_id
-  WHERE ${stopCovers(row)} AND b.emergency_stopped_at IS NOT NULL)`;
+  WHERE b.agent_id = ${row}.agent_id AND b.emergency_stopped_at IS NOT NULL
+    AND ${which})`;
+
+/** Whether the agent of `row` is stopped in the channel the row names. */
+export const stoppedInChannel = (row: SQL) =>
+  stoppedWhere(row, isIn(row, BOUND));
+
+const channelStopOver = (row: SQL) =>
+  stoppedWhere(row, sql`(${isIn(row, BOUND)} OR ${isOfWorkIn(row, BOUND)})`);
 
 const agentOrWorkspaceStopOver = (row: SQL) => sql`(
   ${workspaceStoppedOf(sql`${row}.workspace_id`)} OR EXISTS (
@@ -91,8 +167,16 @@ const stopOver = (row: SQL) =>
 
 /** Whether a stop that holds now ends outbox row `row`. */
 export const endedByStop = (row: SQL) => sql`(
-  (${channelStopOver(row)} AND ${endsUnder("channel", row)})
-  OR (${agentOrWorkspaceStopOver(row)} AND ${endsUnder("agent_or_workspace", row)}))`;
+  ${stoppedWhere(row, endsUnderChannel(row, BOUND))}
+  OR (${agentOrWorkspaceStopOver(row)} AND ${endsUnder("beyond", row)}))`;
+
+/**
+ * Whether a stop holds the work of the row `row`, one that names a session,
+ * its agent and its workspace.
+ */
+export const stopHoldsWork = (row: SQL) => sql`(
+  ${agentOrWorkspaceStopOver(row)}
+  OR ${stoppedWhere(row, sessionWorksIn(sql`${row}.session_id`, BOUND))})`;
 
 // Outbox row `row` is what a conversation turn no longer says: its answer, or
 // a line about it, of a since deleted agent (the delete leaves the install as
@@ -171,8 +255,8 @@ const ofChannelStop = (row: string) =>
  * a stop stopped something, as its send begins: it goes as it was written
  * while any stop still covers it. Once all of them have ended, a channel's own
  * line is not sent, and a cancelled request's thread is told it can ask again:
- * `text`. For any other row, before it is locked, the bindings of its channel
- * are held in id order as a stop of the channel takes them, so one under way
+ * `text`. For any other row, before it is locked, the bindings of the channels
+ * it is of are held in id order as a stop of one takes them, so one under way
  * is waited for; what a stop makes of the row is read with it locked
  * (`stopAtSend`).
  */
@@ -203,7 +287,10 @@ export async function stopLineAtSend(
     FROM slack_outbox o
     CROSS JOIN surface_bindings b
     JOIN slack_installations bi ON bi.id = b.installation_id
-    WHERE o.id = ${id}::uuid AND ${stopCovers(sql.raw("o"))}
+    WHERE o.id = ${id}::uuid AND b.agent_id = o.agent_id
+      -- A revoked one counts while it holds a stop, which outlives it.
+      AND (b.revoked_at IS NULL OR b.emergency_stopped_at IS NOT NULL)
+      AND (${isIn(sql.raw("o"), BOUND)} OR ${isOfWorkIn(sql.raw("o"), BOUND)})
     ORDER BY b.id
     FOR SHARE OF b`);
   return { ends: false };
@@ -262,26 +349,9 @@ const stoppedChannelOf = (
         -- whatever became of the binding it marked.
         JOIN surface_bindings b
           ON b.emergency_stopped_at IS NOT NULL
+        JOIN slack_installations bi ON bi.id = b.installation_id
         WHERE s.id = ${sessionId}::uuid
-          AND (
-            -- A thread's channel through any install of its Slack team: one
-            -- stop covers them all, so a revoked install's link is held too.
-            EXISTS (
-              SELECT 1 FROM session_links l
-              JOIN slack_installations li ON li.id = l.installation_id
-              JOIN slack_installations bi ON bi.id = b.installation_id
-              WHERE l.session_id = s.id
-                AND coalesce(li.team_id, li.id::text)
-                  = coalesce(bi.team_id, bi.id::text)
-                AND l.channel_id = b.external_surface_id
-                AND l.agent_id = b.agent_id)
-            OR EXISTS (
-              SELECT 1 FROM conversations c
-              WHERE c.id = s.parent_conversation_id
-                AND c.agent_id = b.agent_id
-                AND c.channel_id = b.external_surface_id
-                AND c.team_id = (SELECT i.team_id FROM slack_installations i WHERE i.id = b.installation_id))
-          )`;
+          AND ${sessionWorksIn(sql`${sessionId}::uuid`, BOUND)}`;
 
 /**
  * Whether an emergency stop holds the session: one of its whole workspace,

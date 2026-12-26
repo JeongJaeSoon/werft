@@ -1,6 +1,7 @@
 // Test fixture only: an agent with a session in a Slack thread, and the three
 // emergency stops that reach it.
 import { randomUUID } from "node:crypto";
+import { slackOutboxChannelRefused } from "@werft-ai/contracts";
 import {
   SURFACE_OUTBOX_UNDER_STOP,
   type SurfaceOutboxKind,
@@ -17,6 +18,8 @@ import { newPartitionedSession } from "./sessions.ts";
 
 export const STOP_REACHES = ["channel", "agent", "workspace"] as const;
 export type StopReachName = (typeof STOP_REACHES)[number];
+
+const TO_PERSON = "U0PERSON";
 
 export async function stoppableThread(db: Database) {
   const { sessionId } = await newPartitionedSession(db, "stop-posts");
@@ -81,12 +84,24 @@ export async function stoppableThread(db: Database) {
       }: Partial<typeof slackOutbox.$inferInsert> & { claimed?: true } = {},
     ): Promise<{ id: string; claimToken: string }> {
       const [id, claimToken] = [randomUUID(), randomUUID()];
+      const { body, ...rest } = set;
       await db.insert(slackOutbox).values({
         id,
         ...place,
         kind,
         threadTs: `${800 + Math.random()}`,
-        body: { text: kind },
+        // A direct message to a person names them, not a channel.
+        ...(slackOutboxChannelRefused({ kind, channelId: TO_PERSON })
+          ? {}
+          : { channelId: TO_PERSON, threadTs: "" }),
+        ...(kind === "approval_dm" ? { sessionId } : {}),
+        body: {
+          text: kind,
+          ...(kind === "finish_dm"
+            ? { finished: { channel_id: place.channelId } }
+            : {}),
+          ...body,
+        },
         slackUserId: kind === "notice" ? "U0ASKER" : null,
         dedupeKey: `test:${id}`,
         ...(SURFACE_OUTBOX_UNDER_STOP[kind] === "edits"
@@ -95,7 +110,7 @@ export async function stoppableThread(db: Database) {
         ...(claimed
           ? { claimToken, leaseExpiresAt: new Date(Date.now() + 60_000) }
           : {}),
-        ...set,
+        ...rest,
       });
       return { id, claimToken };
     },

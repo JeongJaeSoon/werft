@@ -207,7 +207,8 @@ export interface CodeChannelStore {
   pullRequestShown(id: CodeChannelId, shows: string): Promise<void>;
 }
 
-const END_PREFIX = "code_channel_end:";
+/** What the key of each row that tells the origin thread of the end begins with. */
+export const CODE_CHANNEL_END_PREFIX = "code_channel_end:";
 
 /** The outbox keys of what a code channel's work tells, one row each. */
 export const codeChannelKeys = {
@@ -218,15 +219,15 @@ export const codeChannelKeys = {
   pullRequest: (id: CodeChannelId, url: string) =>
     `code_channel_pull_request:${id}:${url}`,
   /** The end as the origin thread is told it; `n` counts its tries. */
-  end: (id: CodeChannelId, n: number) => `${END_PREFIX}${id}:${n}`,
+  end: (id: CodeChannelId, n: number) => `${CODE_CHANNEL_END_PREFIX}${id}:${n}`,
   /** The fixed line in place of the row `dedupeKey`. */
   held: (id: CodeChannelId, dedupeKey: string) =>
-    `${dedupeKey.startsWith(END_PREFIX) ? END_PREFIX : "code_channel_held:"}${id}:held:${dedupeKey}`,
+    `${dedupeKey.startsWith(CODE_CHANNEL_END_PREFIX) ? CODE_CHANNEL_END_PREFIX : "code_channel_held:"}${id}:held:${dedupeKey}`,
 } as const;
 
 /** Whether a closed link's row is the end its origin thread is told. */
 export const isCodeChannelEnd = (dedupeKey: string): boolean =>
-  dedupeKey.startsWith(END_PREFIX);
+  dedupeKey.startsWith(CODE_CHANNEL_END_PREFIX);
 
 /**
  * What of a session goes out by an outbox row of each kind, and so what a code

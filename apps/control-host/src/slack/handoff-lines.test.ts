@@ -689,7 +689,7 @@ describe("the line of handed-on work", () => {
         }
       });
 
-      /** Stopped and turned on again before any pass, the line never goes up. */
+      /** Stopped and turned on again before any pass. */
       const overAtOnce = async () => {
         const by = {
           principal: w.admin,
@@ -720,6 +720,9 @@ describe("the line of handed-on work", () => {
           "stopped",
           reach === "workspace" ? "reenabled" : "ended",
         ]);
+      };
+
+      const neverUp = async () => {
         for (const time of [MINUTE, HOUR, 2 * HOUR]) {
           expect(plansOf(await after(time))).toEqual([]);
         }
@@ -729,6 +732,7 @@ describe("the line of handed-on work", () => {
       test("nor one of work it met before a look at the line", async () => {
         await handedOn();
         await overAtOnce();
+        await neverUp();
       });
 
       test("nor one it met queued, over before the next look", async () => {
@@ -738,6 +742,31 @@ describe("the line of handed-on work", () => {
         const [id] = await store.due(10);
         expect(await store.look(id as string)).toEqual({ outcome: "queued" });
         await overAtOnce();
+        await neverUp();
+      });
+
+      test("one it met as it was being sent is still put right once Slack holds it", async () => {
+        const { id } = await handedOn();
+        await h.apiPass();
+        const store = schema.createPostgresHandoffLineStore(w.db);
+        const [due] = await store.due(10);
+        expect(await store.look(due as string)).toEqual({ outcome: "queued" });
+        const outbox = schema.createPostgresSlackOutboxStore(w.db);
+        const claimed = await outbox.claim({ limit: 10, leaseMs: 60_000 });
+        const row = claimed.find(({ kind }) => kind === "handoff_line");
+        if (row === undefined) throw new Error("no line");
+        expect(await outbox.beginSend(row)).not.toBe(false);
+        await overAtOnce();
+        // Looked at before Slack answered.
+        expect(plansOf(await soon())).toEqual([]);
+        await outbox.settle(row, { status: "sent", slackTs: "900.1" });
+        await sql(
+          `UPDATE agent_handoffs SET state = 'ended',
+             end_reason = 'giver_stopped', ended_at = now() WHERE id = $1`,
+          id,
+        );
+        const line = only(await after(2 * HOUR));
+        expect(line.edits).toBe("900.1");
       });
 
       test("one Slack holds is still put right in its place", async () => {

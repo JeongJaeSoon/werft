@@ -3,7 +3,13 @@
 // report mode, over the stored outbox and the pass the slack role runs. How
 // long such an answer is still posted is after-turn-day.test.ts's.
 import { describe, expect, test } from "bun:test";
-import { createPostgresSlackSourceMarkStore } from "@werft-ai/db";
+import {
+  createPostgresAgentEmergencyStopStore,
+  createPostgresSlackSourceMarkStore,
+  createPostgresSurfaceBindingStore,
+  createPostgresWorkspaceEmergencyStopStore,
+} from "@werft-ai/db";
+import { idOf, person } from "@werft-ai/db/testing/people";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import {
   AGENT,
@@ -248,6 +254,52 @@ describe("an answer is not posted", () => {
     await sayAfter(at, 1, said("done"));
     expect(await passes()).toEqual([]);
   });
+
+  test.each([
+    ["channel", true],
+    ["channel", false],
+    ["agent", true],
+    ["agent", false],
+    ["workspace", true],
+    ["workspace", false],
+  ] as const)(
+    "[보안] given before an emergency stop of its %s was over, a pass in between (%p) or not, while the next one is",
+    async (reach, passed) => {
+      const principal = await person(db(), WORKSPACE, "admin");
+      const by = { principal, workspaceId: WORKSPACE, reason: "a drill" };
+      const ofAgent = { ...by, agentId: AGENT };
+      const ofChannel = { ...ofAgent, bindingId: BINDINGS.C0WORK };
+      const ofWorkspace = { ...by, actorUserId: idOf(principal) };
+      const channels = createPostgresSurfaceBindingStore(db());
+      const agents = createPostgresAgentEmergencyStopStore(db());
+      const workspaces = createPostgresWorkspaceEmergencyStopStore(db());
+      const { stop, turnOn } = {
+        channel: {
+          stop: () => channels.emergencyStop(ofChannel),
+          turnOn: () => channels.endEmergencyStop(ofChannel),
+        },
+        agent: {
+          stop: () => agents.stop(ofAgent),
+          turnOn: () => agents.reenable(ofAgent),
+        },
+        workspace: {
+          stop: () => workspaces.stop(ofWorkspace),
+          turnOn: () => workspaces.reenable(ofWorkspace),
+        },
+      }[reach];
+      const at = await work();
+      await turn(at, 1, "completed");
+      await passes();
+      await sayAfter(at, 1, said("before"));
+      expect((await stop()).outcome).toBe("stopped");
+      await sayAfter(at, 1, said("during"));
+      if (passed) expect(await passes()).toEqual([]);
+      expect(["ended", "reenabled"]).toContain((await turnOn()).outcome);
+      expect(await passes()).toEqual([]);
+      await sayAfter(at, 1, said("later"));
+      expect(await passes()).toEqual(inThread(at, "later"));
+    },
+  );
 
   test("of a session that was deleted", async () => {
     const at = await work();

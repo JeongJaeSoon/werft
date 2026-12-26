@@ -89,6 +89,10 @@ export async function recordEnding(
   });
 }
 
+/** The session the ending `receiptId` ended. */
+export const sessionOfEnding = (receiptId: SQL) =>
+  sql`(SELECT se.session_id FROM session_endings se WHERE se.receipt_id = ${receiptId})`;
+
 /** The endings whose pushes GitHub is asked about, and what it said. */
 export function createPostgresSessionEndingReadStore(
   db: Database,

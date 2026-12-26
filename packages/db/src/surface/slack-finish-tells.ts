@@ -1,5 +1,5 @@
 import type { SlackStatusEmoji } from "@werft-ai/contracts";
-import { sql } from "drizzle-orm";
+import { type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { marksAsTheyStand } from "./slack-request-marks.ts";
@@ -32,6 +32,34 @@ const UNREAD_MINUTES = 10;
 const ANSWER_MINUTES = 2;
 
 const DONE = sql.raw(`'${"white_check_mark" satisfies SlackStatusEmoji}'`);
+
+/** Whether anyone asked to be told of the end of the work of the mark `m`. */
+const TOLD_OF = sql.raw(`EXISTS (SELECT 1 FROM slack_finish_tells t
+  WHERE t.agent_id = m.agent_id AND t.team_id = m.team_id
+    AND t.channel_id = m.channel_id AND t.ts = m.ts)`);
+
+/**
+ * Forgets whoever asked to be told of work that is done by now, where `which`
+ * says of the message's mark `w`: an emergency stop met it before they were.
+ * Work the stop cut off, or that waits, is told of once it is done after all.
+ */
+export async function forgetEndedFinishTells(
+  tx: Database,
+  which: SQL,
+): Promise<void> {
+  await tx.execute(sql`
+    DELETE FROM slack_finish_tells f
+    USING (${marksAsTheyStand(tx, TOLD_OF)}) w
+    WHERE f.agent_id = w.agent_id AND f.team_id = w.team_id
+      AND f.channel_id = w.channel_id AND f.ts = w.ts AND ${which}
+      AND (w.session_id IS NULL OR w.state LIKE 'closed:%'
+        OR CASE WHEN w.newer THEN w.asked_turn = 'completed'
+          ELSE (SELECT t.status FROM turns t WHERE t.session_id = w.session_id
+              ORDER BY t.sequence DESC LIMIT 1) = 'completed'
+            AND NOT EXISTS (SELECT 1 FROM agent_waits aw
+              WHERE aw.session_id = w.session_id AND aw.state <> 'ended')
+          END)`);
+}
 
 /** Who asked, by the bell on a message, to be told once its work is done. */
 export function createPostgresSlackFinishTells(db: Database) {
@@ -99,12 +127,7 @@ export function createPostgresSlackFinishTells(db: Database) {
             w.team_id, w.channel_id, w.ts, f.slack_user_id, w.session_id,
             w.wanted = ${DONE} AS done,
             answer.slack_ts AS answer_ts, answer.thread_ts AS answer_thread_ts
-          FROM (${marksAsTheyStand(
-            db,
-            sql`EXISTS (SELECT 1 FROM slack_finish_tells t
-              WHERE t.agent_id = m.agent_id AND t.team_id = m.team_id
-                AND t.channel_id = m.channel_id AND t.ts = m.ts)`,
-          )}) w
+          FROM (${marksAsTheyStand(db, TOLD_OF)}) w
           JOIN slack_finish_tells f ON f.agent_id = w.agent_id
             AND f.team_id = w.team_id AND f.channel_id = w.channel_id
             AND f.ts = w.ts
