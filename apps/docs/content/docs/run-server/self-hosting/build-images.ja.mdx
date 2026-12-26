@@ -81,6 +81,8 @@ jq -n --arg commit "$(git rev-parse HEAD)" --arg control "$CONTROL_IMAGE" \
 - Go、`make`、`gcc`、`g++`。ネイティブ部品を含む npm・Python パッケージをソースからビルドするための Node.js と Python のヘッダーもあります。
 - `git`、`gh`、`curl`、`jq`、`pdftotext`・`pdftoppm`（`poppler-utils`）
 
+worker イメージを脆弱性スキャナーで調べると、npm に含まれる `tar`（`/usr/local/lib/node_modules/npm/node_modules/tar`）のアドバイザリが表示されます。Werft は npm を配布されたまま入れており、修正済みの `tar` を含む npm はまだ公開されていません。この `tar` はセッションが `npm` を使うときに worker の中だけで動き、Werft のサーバーは使いません。Werft のイメージ検査は、既知のアドバイザリだけを、この場所に限って 2027-01-31 まで例外とします。新しいアドバイザリや、ほかの場所にある `tar` はこれまでどおり検査で止まります。
+
 `pnpm`・`yarn`・Ruby・Bundler は入っていません。セッション内でこうしたツールから依存関係をインストールするには、出荷 worker イメージから派生イメージを作成して `WORKER_IMAGE` に指定します。派生イメージ作成時は次の規則を守ります。
 
 - `/workspace` 以外の `VOLUME` を宣言せず、engine・SDK・CLI の組み合わせを変更しません。

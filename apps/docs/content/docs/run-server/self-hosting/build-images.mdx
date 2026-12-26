@@ -75,6 +75,8 @@ jq -n --arg commit "$(git rev-parse HEAD)" --arg control "$CONTROL_IMAGE" \
 - Go, `make`, `gcc`, `g++`. 네이티브 부품이 든 npm·Python 패키지를 소스에서 빌드하는 데 드는 Node.js와 Python의 헤더도 있다.
 - `git`, `gh`, `curl`, `jq`, `pdftotext`·`pdftoppm`(`poppler-utils`)
 
+worker 이미지를 취약점 검사 도구로 보면 npm에 든 `tar`(`/usr/local/lib/node_modules/npm/node_modules/tar`)의 권고가 나온다. Werft는 npm을 배포된 그대로 넣는데, 고친 `tar`를 담은 npm이 아직 나오지 않았다. 이 `tar`는 세션이 `npm`을 쓸 때 worker 안에서만 돌고, Werft의 서버는 쓰지 않는다. Werft의 이미지 검사는 이미 알려진 권고만 이 자리에 한해 2027-01-31까지 예외로 두며, 새 권고나 다른 자리의 `tar`는 그대로 막는다.
+
 `pnpm`·`yarn`·Ruby·Bundler는 없다. 세션에서 이런 도구로 의존성을 설치하려면 출하 worker 이미지에서 파생 이미지를 만들어 `WORKER_IMAGE`에 지정한다. 파생 이미지를 만들 때는 아래 규칙을 지킨다.
 
 - `/workspace` 외의 `VOLUME`을 선언하지 않고, engine·SDK·CLI 조합을 바꾸지 않는다.

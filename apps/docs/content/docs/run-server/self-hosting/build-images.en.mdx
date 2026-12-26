@@ -81,6 +81,8 @@ The shipped worker image includes the engine and the tools below. The console sh
 - Go, `make`, `gcc`, `g++`, and the Node.js and Python headers that npm and Python packages with native parts need to build from source
 - `git`, `gh`, `curl`, `jq`, and `pdftotext`/`pdftoppm` (`poppler-utils`)
 
+A vulnerability scanner run on the worker image reports advisories for the `tar` inside npm (`/usr/local/lib/node_modules/npm/node_modules/tar`). Werft ships npm as released, and no npm release carries a fixed `tar` yet. This `tar` runs only inside a worker, when a session uses `npm`; Werft's servers do not use it. Werft's own image scan excepts only the advisories already known, only in this place, and only until 2027-01-31. A new advisory, or a `tar` anywhere else in the image, still fails it.
+
 It does not include `pnpm`, `yarn`, Ruby, or Bundler. To install dependencies with tools like those inside sessions, build a derived image from the shipped worker image and point `WORKER_IMAGE` to it. Follow these rules when building a derived worker:
 
 - Do not declare any `VOLUME` other than `/workspace`, and do not change the engine/SDK/CLI combination.
