@@ -13,6 +13,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { agentIdOfRelease } from "../agents/index.ts";
 import type { Database } from "../queries.ts";
+import { createPostgresRoutineStore } from "../routines/routine-store.ts";
 import * as schema from "../schema.ts";
 import {
   agentGitHubSettings,
@@ -22,6 +23,7 @@ import {
   catalogRepositories,
   memberships,
   memberTeamMembers,
+  sessionLinks,
   sessionShares,
   sessions,
   turns,
@@ -32,6 +34,8 @@ import { claimRepositoryEnvironment } from "../sessions/repository-commands.ts";
 import { fixtureEgressEntry } from "../testing/egress-entry.ts";
 import { testWorkerGateway } from "../testing/gateway.ts";
 import { teamPerson } from "../testing/people.ts";
+import { routineInput } from "../testing/routines.ts";
+import { fixtureSessionThread } from "../testing/session-thread.ts";
 import { claimedSession, sampleAppCatalog } from "../testing/sessions.ts";
 import { TEST_MODEL } from "../testing/spec-pins.ts";
 import {
@@ -315,6 +319,78 @@ describe("[보안] the App's name on a session's own requests", () => {
 
     await db.update(agents).set({ githubEnabled: false });
     expect(await sessionGitHubApi(db, world.sessionId, at(HOST))).toBeNull();
+  });
+
+  test("a look-around run reads both of them in the App's name, and a proxy that would let a write through is opened neither", async () => {
+    const HOST = "ghe.example.invalid";
+    await db.insert(catalogRepositories).values({
+      id: randomUUID(),
+      owner: "acme",
+      name: "app",
+      url: `https://${HOST}/acme/app.git`,
+      branch: "main",
+      authKind: "github_app_explicit",
+      auth: {
+        kind: "github_app",
+        api_base: `https://${HOST}/api/v3`,
+        stored: "repository:enterprise",
+      },
+      credentialSource: "stored",
+      source: "seed",
+      network: "private",
+    });
+    const [report] = await db
+      .select({ hash: workerCredentials.tokenHash })
+      .from(workerCredentials)
+      .where(
+        and(
+          eq(workerCredentials.attemptId, world.attemptId),
+          eq(workerCredentials.purpose, "egress_report"),
+        ),
+      );
+    if (!report) throw new Error("the attempt has no report credential");
+    const find = (host: string, readsOnly: boolean) =>
+      createPostgresEgressForwardRead(db).find({
+        tokenHash: report.hash,
+        host,
+        port: 443,
+        entryRules: true,
+        apiConnections: true,
+        readsOnly,
+      });
+    const { linkId } = await fixtureSessionThread(db, world.sessionId);
+    const [link] = await db
+      .select()
+      .from(sessionLinks)
+      .where(eq(sessionLinks.id, linkId));
+    if (!link) throw new Error("no link");
+    const { id: requesterId } = await createPostgresRoutineStore(db).create(
+      routineInput(
+        { ...link, sessionId: world.sessionId },
+        {
+          kind: "look_around",
+          sources: [{ id: randomUUID(), kind: "past_tasks" }],
+        },
+      ),
+    );
+    await db
+      .update(turns)
+      .set({
+        status: "running",
+        attemptId: world.attemptId,
+        startedAt: new Date(),
+        requesterKind: "routine",
+        requesterId,
+      })
+      .where(eq(turns.sessionId, world.sessionId));
+    for (const host of ["api.github.com", HOST]) {
+      expect(await find(host, true)).toMatchObject({
+        outcome: "listed",
+        connectionHeaders: ["authorization"],
+        readsOnly: true,
+      });
+      expect(await find(host, false)).toEqual({ outcome: "unlisted" });
+    }
   });
 
   test("a budget of 0, or one this month's charges reached, lends nothing", async () => {
