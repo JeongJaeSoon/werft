@@ -7,6 +7,7 @@ import {
   type WorkspaceId,
 } from "@werft-ai/contracts";
 import {
+  type BoundReplyStore,
   type Caller,
   inboundHandling,
   isStopRequest,
@@ -46,7 +47,11 @@ import type {
 import { sessionUrl } from "./slack-outbox-render.ts";
 import { withoutFileNames } from "./slack-post-files.ts";
 import { slackOwnershipLostNotice } from "./slack-prompts.ts";
-import { closedNotice, stoppedWorkNotice } from "./slack-stopped-work.ts";
+import {
+  closedNotice,
+  noticeToReader,
+  stoppedWorkNotice,
+} from "./slack-stopped-work.ts";
 
 /**
  * A person's `!` command alone, in a post put to the agent (a mention, or any
@@ -95,6 +100,7 @@ export type ThreadCommandDeps = Parameters<typeof authorizeSlackInput>[0] & {
   >;
   notices: Pick<SlackNoticeSink, "record" | "recordInThread">;
   sessions: Pick<SessionService, "getSession">;
+  boundReplies: Pick<BoundReplyStore, "viewsOnly">;
   sessionLinks: Pick<SessionLinkStore, "statusOf" | "setMuted">;
   stops: Pick<SessionStop, "restart">;
   restarts: Pick<SessionRestartStore, "list">;
@@ -286,7 +292,14 @@ async function statusOf(
     id: work.linkId,
     sessionId: work.sessionId,
   });
-  const [first, ...rest] = slackWorkStatus(detail, facts, new Date());
+  const [stands, ...rest] = slackWorkStatus(detail, facts, new Date());
+  if (stands === undefined) return [];
+  const first = await noticeToReader(
+    deps,
+    decided.caller,
+    work.sessionId,
+    stands,
+  );
   if (facts.muted) {
     // A mention answered beside the work, its lines muted with the thread.
     const { turn } = await deps.threadConversations.conversationOf(
@@ -299,12 +312,10 @@ async function statusOf(
     deps.connectUrl === "" ? null : new URL(deps.connectUrl).origin,
     work.sessionId,
   );
-  return first === undefined
-    ? []
-    : [
-        { ...first, ...(linkUrl === undefined ? {} : { link_url: linkUrl }) },
-        ...rest,
-      ];
+  return [
+    { ...first, ...(linkUrl === undefined ? {} : { link_url: linkUrl }) },
+    ...rest,
+  ];
 }
 
 const STATUS_NO_READ: SlackNotice = { message: "statusNoRead" };

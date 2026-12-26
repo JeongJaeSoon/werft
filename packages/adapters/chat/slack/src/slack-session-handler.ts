@@ -120,6 +120,7 @@ import { stopThreadWork } from "./slack-stop-request.ts";
 import {
   heldOf,
   heldReplyPosts,
+  noticeToReader,
   SLACK_HELD_REPLY_MAX,
   slackTsBefore,
   stoppedWorkHandling,
@@ -1608,6 +1609,7 @@ export function createSlackSessionHandler(
       if (handling !== "tell_thread") {
         await deps.notices.record({
           ...line,
+          notice: await noticeToReader(deps, caller, sessionId, line.notice),
           slackUserId: event.user,
           reason: "work_stopped",
           onceKey: `${agent.installationId}:${surfaceRef}:${event.user}:stopped_work:${event.ts}`,

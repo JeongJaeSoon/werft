@@ -18176,6 +18176,32 @@ describe.each(ENGINES)(
       expect(await told(fixture)).toEqual([alone(LINES.workPaused)]);
     });
 
+    test.each([null, "emergency_stopped"] as const)(
+      "a mention of paused work (%p) by a requester who may not see a memory folder it read: they are told alone to ask in a new thread, and a reply that calls no one has the thread's line as before",
+      async (pauseReason) => {
+        const { fixture, handle, sessionId } = await workThread();
+        await handFolderOfAnother(fixture, sessionId);
+        await db
+          .update(sessions)
+          .set({ admissionState: "paused", pauseReason })
+          .where(eq(sessions.id, sessionId));
+        await deliver(fixture, call(1, "and the next step"));
+        expect(await drain(handle)).toMatchObject({ processed: 1 });
+        expect((await rowOf(sessionId)).admission).toBe("paused");
+        expect(await messagesOf(sessionId)).toEqual(["summarize the thread"]);
+        expect(await told(fixture)).toEqual([alone(LINES.workViewOnly)]);
+        await deliver(fixture, reply(2, "thanks"));
+        expect(await drain(handle)).toMatchObject({ processed: 1 });
+        expect((await told(fixture)).slice(1)).toEqual([
+          inThread(
+            pauseReason === null
+              ? LINES.workPaused
+              : LINES.workPausedEmergencyStop,
+          ),
+        ]);
+      },
+    );
+
     test("a mention of work parked for a person's answer is kept as its turn: the session stays paused, and they are told alone it was kept and the answer goes first", async () => {
       const { fixture, handle, sessionId } = await workThread();
       await db
@@ -20339,6 +20365,33 @@ describe.each(ENGINES)("`!status` on %s", (engine) => {
     const [session] = await sessionsOf(at.fixture);
     expect(session?.admissionState).toBe("paused");
   });
+
+  test.each([
+    ["paused", {}, "workPaused"],
+    ["stopped", {}, "workStopped"],
+    ["recovery_required", {}, "needsPersonRecovery"],
+    ["active", cut("worker_gone"), "statusCutOff"],
+  ] as const)(
+    "%s work tells a requester how it goes on, and one who may not see a memory folder it read to ask in a new thread",
+    async (admissionState, first, message) => {
+      const at = await work({ ...cut("completed"), ...first });
+      await db
+        .update(sessions)
+        .set({ admissionState })
+        .where(eq(sessions.id, at.sessionId));
+      const status = (said: typeof message | "workViewOnly") => ({
+        slackUserId: PERSON,
+        reason: "command_status",
+        notice: { message: said },
+      });
+      expect(await asked(at, at.sessionId)).toEqual([status(message)]);
+      await handFolderOfAnother(at.fixture, at.sessionId);
+      expect(await asked(at, at.sessionId, { ts: "100.000910" })).toEqual([
+        status(message),
+        status("workViewOnly"),
+      ]);
+    },
+  );
 
   test("someone linked who may not read the work gets no status, only that they can't see it", async () => {
     const at = await work({

@@ -152,6 +152,8 @@ export interface BoundReplyStore {
   ): Promise<RepliedQuestion | null>;
   /** The session's work when it is stopped or paused; null for any other. */
   stoppedWork(sessionId: string): Promise<StoppedWork | null>;
+  /** Whether the user may only view the session now: they carry its work on nowhere. */
+  viewsOnly(sessionId: string, userId: string): Promise<boolean>;
   /** The thread's work when the cleanup hides it; null for any other. */
   hiddenWork(
     installationId: string,
