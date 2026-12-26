@@ -8,7 +8,6 @@ import {
   type SurfaceOutboxBody,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import { createPostgresLookAroundReads } from "../routines/look-around-reads.ts";
@@ -21,7 +20,7 @@ import {
   routineInput,
   routineWorld,
 } from "../testing/routines.ts";
-import { cancelPostsOf } from "./channel-stop.ts";
+import { cancelWorkspacePosts } from "./channel-stop.ts";
 import {
   createPostgresLookAroundPosts,
   lookAroundPostKey,
@@ -372,8 +371,7 @@ describe("which places a look-around run read, and what its channel is told", ()
         ["voided", () => ended("voided_by_delete")],
         [
           "cancelled by a stop",
-          () =>
-            cancelPostsOf(db, sql`workspace_id = ${world.workspaceId}::uuid`),
+          () => cancelWorkspacePosts(db, world.workspaceId),
         ],
       ])(
         "one that %s opens the next run and is told again, until one is up",
