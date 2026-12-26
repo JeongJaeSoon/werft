@@ -7,6 +7,7 @@ import {
   DialogClose,
   DialogContent,
   DialogTitle,
+  LINK_TOUCH_CLASS,
   Skeleton,
 } from "@werft-ai/ui";
 import { ChevronDown, ChevronUp, TriangleAlert, X } from "lucide-react";
@@ -119,7 +120,7 @@ export function CallDetail({
         className="block max-h-[80vh] overflow-y-auto rounded-(--werft-radius-sheet) px-6 pt-0 pb-6 tabular-nums sm:max-w-2xl max-md:px-4"
       >
         {/* On a phone it shares the line of the way back. */}
-        <div className="sticky top-0 z-3 -mx-6 flex h-14 items-center justify-between gap-2 bg-popover px-6 max-md:-mt-14 max-md:ml-8 max-md:-mr-4 max-md:pr-4 max-md:pl-1">
+        <div className="sticky top-0 z-3 -mx-6 flex h-14 items-center justify-between gap-2 bg-popover px-6 max-md:-mt-18 max-md:ml-8 max-md:-mr-4 max-md:pr-4 max-md:pl-1">
           <DialogTitle ref={title} tabIndex={-1} className="outline-none">
             {m.detail}
           </DialogTitle>
@@ -316,8 +317,7 @@ function Detail({
           : renderLink({
               to: "session",
               id: call.session_id,
-              className:
-                "whitespace-nowrap text-control text-link no-underline hover:underline",
+              className: `${LINK_TOUCH_CLASS} whitespace-nowrap text-control text-link no-underline hover:underline`,
               children: m.openSession,
             })}
       </div>

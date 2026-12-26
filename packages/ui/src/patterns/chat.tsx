@@ -2,6 +2,7 @@ import { ChevronRight } from "lucide-react";
 import type { ComponentProps, JSX, ReactNode } from "react";
 
 import { cn } from "../foundations/cn.ts";
+import { TOUCH_CLASS } from "../foundations/touch.ts";
 
 export type ChatSide = "self" | "other";
 
@@ -113,7 +114,12 @@ export function ChatToolGroup({
       className={cn("group/tools min-w-0 text-control", className)}
       {...props}
     >
-      <summary className="flex w-fit max-w-full cursor-pointer list-none items-center gap-1 rounded-control py-0.5 text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden">
+      <summary
+        className={cn(
+          TOUCH_CLASS,
+          "flex w-fit max-w-full cursor-pointer list-none items-center gap-1 rounded-control py-0.5 text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden",
+        )}
+      >
         <ChevronRight
           className="size-4 flex-none transition-transform group-open/tools:rotate-90 motion-reduce:transition-none"
           strokeWidth={1.5}
@@ -163,7 +169,7 @@ export function ChatToolItem({
       <details className="group/tool min-w-0">
         <summary
           className={cn(
-            "flex min-w-0 cursor-pointer list-none items-baseline gap-2 rounded-control hover:text-foreground [&::-webkit-details-marker]:hidden",
+            "flex min-w-0 cursor-pointer list-none items-baseline gap-2 rounded-control hover:text-foreground max-md:min-h-11 max-md:items-center [&::-webkit-details-marker]:hidden",
             failed && "text-destructive hover:text-destructive",
           )}
         >

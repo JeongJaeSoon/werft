@@ -10,6 +10,7 @@ import {
 } from "react";
 
 import { cn } from "../foundations/cn.ts";
+import { LINK_TOUCH_CLASS } from "../foundations/touch.ts";
 
 // The focus outline apps/web draws on every focusable element, kept on the
 // part so a host without that global rule still shows it. No `outline-none`:
@@ -29,7 +30,7 @@ export const linkVariants = cva(
   {
     variants: {
       underline: {
-        hover: "font-medium hover:underline",
+        hover: `font-medium hover:underline ${LINK_TOUCH_CLASS}`,
         always: "underline",
       },
       variant: {

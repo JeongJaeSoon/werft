@@ -7,6 +7,7 @@ import {
   EmptyState,
   formatTableDateTime,
   KeyValueList,
+  LINK_TOUCH_CLASS,
   Section,
   Skeleton,
   StatusText,
@@ -262,7 +263,7 @@ function WatchActions({
     : [];
   return (
     <>
-      <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
+      <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 max-md:mt-4">
         {children}
         <Button
           type="button"
@@ -285,7 +286,7 @@ function WatchActions({
             to="/sessions/$id"
             params={{ id: sessionId }}
             aria-label={`${t("agent.followUps.openSession")}: ${title}`}
-            className="inline-flex items-center gap-0.5 text-control text-link no-underline hover:underline"
+            className={`${LINK_TOUCH_CLASS} inline-flex items-center gap-0.5 text-control text-link no-underline hover:underline`}
           >
             {t("agent.followUps.openSession")}
             <ChevronRight

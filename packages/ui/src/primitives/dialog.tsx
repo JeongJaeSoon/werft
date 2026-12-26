@@ -139,7 +139,7 @@ export function DialogContent({
       <DialogPrimitive.Content
         data-slot="dialog-content"
         className={cn(
-          "fixed top-[50%] left-[50%] z-50 grid w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 rounded-card bg-popover p-4 shadow-pop sm:max-w-[30rem]",
+          "fixed top-[50%] left-[50%] z-50 grid w-full max-w-[calc(100%-2rem)] gap-4 md:-translate-x-1/2 md:-translate-y-1/2 rounded-card bg-popover p-4 shadow-pop sm:max-w-[30rem]",
           className,
         )}
         {...onPhone.props}
@@ -170,7 +170,7 @@ export function DialogHeader({
   return (
     <div
       data-slot="dialog-header"
-      className={cn("flex flex-col gap-2 text-center sm:text-left", className)}
+      className={cn("flex flex-col gap-2 text-left", className)}
       {...props}
     />
   );

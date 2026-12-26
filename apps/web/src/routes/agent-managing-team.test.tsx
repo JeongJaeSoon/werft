@@ -475,7 +475,10 @@ describe("담당 팀 구성원과 바깥 구성원", () => {
     expect(document.body.textContent).not.toContain("결제 담당");
     expect(document.body.textContent).not.toContain("재무");
     expect(screen.queryByRole("tab") === null).toBe(true);
-    expect(api.calls.some((c) => c.path === "/v1/agents")).toBe(false);
+    // Only the shell reads the list, for the characters it draws.
+    expect(
+      api.calls.filter((c) => c.path === "/v1/agents").length,
+    ).toBeLessThanOrEqual(1);
   });
 });
 

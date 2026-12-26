@@ -292,7 +292,7 @@ export function KeptLines({
   const label = t("settingsTransfer.kept", { count: lines.length });
   return (
     <details className="group flex flex-col" open={open}>
-      <summary className="flex cursor-pointer list-none items-center gap-2 py-1 text-control [&::-webkit-details-marker]:hidden">
+      <summary className="flex cursor-pointer list-none items-center gap-2 py-1 text-control max-md:min-h-11 [&::-webkit-details-marker]:hidden">
         <ChevronRight
           aria-hidden="true"
           className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-90 motion-reduce:transition-none"

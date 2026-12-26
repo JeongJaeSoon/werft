@@ -43,9 +43,9 @@ const WIDE = {
 // Where this part still differs from the prototype: it sticks the line under
 // a 48px phone header (FOLDED_BAR_TOP).
 const FOLDED_BAR_TOP = "top-0";
-// A jump lands a section below the 40px bar (plus 16), whatever scroll margin
+// A jump lands a section below the 45px bar (plus 15), whatever scroll margin
 // the section sets itself on a wide screen.
-const FOLDED_BAR_CLEARANCE = "max-md:[&_[id][tabindex='-1']]:scroll-mt-14";
+const FOLDED_BAR_CLEARANCE = "max-md:[&_[id][tabindex='-1']]:scroll-mt-15";
 // PageFrame's padding, so the folded line runs to the frame's edges.
 const FOLDED_BAR_BLEED = "-mx-4 px-4";
 
@@ -153,7 +153,7 @@ export function SideNav({
           <button
             ref={toggle}
             type="button"
-            className="flex h-[calc(var(--spacing)*10-1px)] w-full items-center gap-2 text-left text-control focus-visible:-outline-offset-2 focus-visible:outline-2 focus-visible:outline-focus-ring md:hidden"
+            className="flex h-11 w-full items-center gap-2 text-left text-control focus-visible:-outline-offset-2 focus-visible:outline-2 focus-visible:outline-focus-ring md:hidden"
           >
             <span className="flex-none text-caption leading-5 text-subtle-foreground">
               {label}
@@ -169,7 +169,7 @@ export function SideNav({
         <SheetContent
           title={label}
           closeLabel={closeLabel}
-          className="[&_[data-slot=side-nav-link]]:h-10"
+          className="[&_[data-slot=side-nav-link]]:h-11"
           // Handlers above the sheet in the page do not see its Escape.
           onKeyDown={(event) => {
             if (event.key === "Escape") event.stopPropagation();

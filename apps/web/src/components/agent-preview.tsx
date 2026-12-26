@@ -29,6 +29,7 @@ import {
   FieldError,
   FieldLabel,
   formatSettingLabel,
+  LINK_TOUCH_CLASS,
   Text,
   Textarea,
 } from "@werft-ai/ui";
@@ -276,7 +277,7 @@ export function PreviewChat({
           <Link
             to="/sessions/$id"
             params={{ id: sessionId }}
-            className="self-start text-link underline-offset-2 hover:underline"
+            className={`${LINK_TOUCH_CLASS} self-start text-link underline-offset-2 hover:underline`}
           >
             {t("agents.preview.openSession")}
           </Link>

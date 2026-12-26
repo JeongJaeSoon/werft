@@ -36,7 +36,7 @@ export function AgentWorkspaceMcpTools({
   if (server.tools.length === 0) return null;
   return (
     <details className="group flex flex-col" aria-labelledby={titleId}>
-      <summary className="flex min-h-7 w-fit cursor-pointer list-none items-center gap-2 rounded-control [&::-webkit-details-marker]:hidden">
+      <summary className="flex min-h-7 w-fit max-md:min-h-11 cursor-pointer list-none items-center gap-2 rounded-control [&::-webkit-details-marker]:hidden">
         <ChevronRight
           aria-hidden="true"
           className="size-4 text-muted-foreground transition-transform group-open:rotate-90 motion-reduce:transition-none"

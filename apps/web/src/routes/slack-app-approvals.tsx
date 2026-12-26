@@ -568,7 +568,7 @@ function AppTable({
       <TextLink asChild variant="table">
         <button
           type="button"
-          className="max-w-full cursor-pointer truncate text-left align-middle"
+          className="max-w-full cursor-pointer text-left align-middle max-md:-my-2.5 max-md:py-2.5 md:truncate"
           aria-label={t("slackApprovals.showOff", {
             agent: app.agent.name,
             features,

@@ -398,10 +398,12 @@
       --werft-text-part: 1.125rem;
 
       --werft-leading-tight: 1.5;
-      --werft-leading-caption: 1.25rem;
+      --werft-leading-caption: 1.3125rem;
       --werft-leading-body: 1.5rem;
       --werft-leading-part: 1.75rem;
       --werft-leading-title: 2.25rem;
+      --werft-leading-number: 2.25rem;
+      --werft-leading-total: 3rem;
 
       --werft-control-height: 2.5rem;
       --werft-control-height-sm: 2.25rem;

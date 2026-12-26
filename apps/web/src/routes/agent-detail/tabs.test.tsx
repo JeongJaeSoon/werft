@@ -727,6 +727,7 @@ describe("에이전트 상세 탭", () => {
         ...agentServer().routes,
         "GET /v1/auth/me": () => json(200, viewer),
         "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
+        "GET /v1/agents": () => apiError(503, "BACKEND_UNAVAILABLE", "down"),
         [`GET /v1/sessions/counts?agent_id=${AGENT_ID}`]: () =>
           json(200, sessionCounts(1, 2)),
       });
@@ -746,7 +747,10 @@ describe("에이전트 상세 탭", () => {
         `/sessions?status=running&agent_id=${AGENT_ID}`,
         `/sessions?status=needs_input&agent_id=${AGENT_ID}`,
       ]);
-      expect(api.calls.some((call) => call.path === "/v1/agents")).toBe(false);
+      // Only the shell reads the list, for the characters it draws.
+      expect(
+        api.calls.filter((call) => call.path === "/v1/agents").length,
+      ).toBeLessThanOrEqual(1);
     });
   }
 

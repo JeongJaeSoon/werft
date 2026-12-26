@@ -56,6 +56,9 @@ export async function phoneFaults(
       };
       const root = document.querySelector(within);
       if (!root) throw new Error(`nothing at ${within}`);
+      // Where a reader starts: a bar that sticks is pushed out at the end.
+      window.scrollTo(0, 0);
+      root.scrollTo(0, 0);
       const seen = (element: Element) =>
         element.checkVisibility({
           opacityProperty: true,
@@ -104,6 +107,9 @@ export async function phoneFaults(
         if (!seen(target) || target.matches(":disabled, [aria-hidden=true]"))
           continue;
         if (target.tabIndex < 0 && target.matches("input, select")) continue;
+        // For the keyboard alone: a chart's columns, the way past the menu.
+        if (getComputedStyle(target).pointerEvents === "none") continue;
+        if (target.matches("[data-slot=skip-link]")) continue;
         // A link among words is read, not aimed at.
         if (
           target.matches("a") &&
@@ -118,11 +124,16 @@ export async function phoneFaults(
         pressed.scrollIntoView({ block: "center", inline: "center" });
         const rect = pressed.getBoundingClientRect();
         if (unseen(rect)) continue;
-        const x = Math.min(
-          Math.max(rect.left + rect.width / 2, 1),
-          document.documentElement.clientWidth - 1,
-        );
-        const own = (y: number) => {
+        // A row's name reaches over the row, under what else is in it: it is
+        // tall enough where nothing else is.
+        const after = getComputedStyle(target, "::after");
+        const reach =
+          after.position === "absolute" ? Number.parseFloat(after.width) : 0;
+        const columns =
+          reach > rect.width + 1
+            ? [0.1, 0.5, 0.9].map((at) => rect.left + at * (reach - 8))
+            : [Math.min(Math.max(rect.left + rect.width / 2, 1), width - 1)];
+        const own = (x: number, y: number) => {
           const at = document.elementFromPoint(x, y);
           return (
             at !== null &&
@@ -132,13 +143,17 @@ export async function phoneFaults(
           );
         };
         const middle = rect.top + rect.height / 2;
-        if (!own(middle)) continue;
-        let top = middle;
-        while (top > middle - 23 && own(top - 0.5)) top -= 0.5;
-        let bottom = middle;
-        while (bottom < middle + 23 && own(bottom + 0.5)) bottom += 0.5;
-        if (bottom - top < MIN_TARGET)
-          add("target", target, `${bottom - top}px`);
+        const tall = Math.max(
+          ...columns.map((x) => {
+            if (!own(x, middle)) return 0;
+            let top = middle;
+            while (top > middle - 45 && own(x, top - 0.5)) top -= 0.5;
+            let bottom = middle;
+            while (bottom < middle + 45 && own(x, bottom + 0.5)) bottom += 0.5;
+            return bottom - top;
+          }),
+        );
+        if (tall < MIN_TARGET) add("target", target, `${tall}px`);
         if (
           target.matches("button, a, [role=tab], [role=menuitem]") &&
           target.scrollWidth > target.clientWidth + 1 &&

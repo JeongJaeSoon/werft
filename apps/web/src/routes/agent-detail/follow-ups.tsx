@@ -283,7 +283,7 @@ function WatchTable({
 
 function NarrowLine({ children }: { readonly children: ReactNode }) {
   return (
-    <GridTableNarrowOnly className="flex-wrap gap-x-2 gap-y-0.5 ps-5 text-caption text-subtle-foreground">
+    <GridTableNarrowOnly className="flex-wrap gap-x-2 gap-y-0.5 ps-5 text-caption text-subtle-foreground max-md:last:pb-2">
       {children}
     </GridTableNarrowOnly>
   );

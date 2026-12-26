@@ -396,7 +396,7 @@ function TeamDetail({
                 <RouterLink
                   to="/agents/$id"
                   params={{ id: agent.id }}
-                  className="min-w-0 flex-1 truncate text-foreground"
+                  className="min-w-0 flex-1 truncate text-foreground max-md:py-2.5"
                 >
                   {agent.name}
                 </RouterLink>

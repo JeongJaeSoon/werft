@@ -162,7 +162,7 @@ export function Composer({
           {/* One line that grows with the text, the send button inside at its
               end. The shell draws the field's focus ring: the textarea's own
               would be a second one inside it, on other corners. */}
-          <div className="flex min-w-0 items-end gap-2 rounded-card border border-input bg-card py-1.5 pr-1.5 pl-3 has-[textarea:focus-visible]:outline-2 has-[textarea:focus-visible]:outline-offset-2 has-[textarea:focus-visible]:outline-focus-ring has-[textarea:disabled]:bg-surface-sunken">
+          <div className="flex min-w-0 items-end gap-2 rounded-card border border-input bg-card py-1.5 pr-1.5 pl-3 max-md:py-0 has-[textarea:focus-visible]:outline-2 has-[textarea:focus-visible]:outline-offset-2 has-[textarea:focus-visible]:outline-focus-ring has-[textarea:disabled]:bg-surface-sunken">
             <Textarea
               ref={fieldRef}
               rows={1}
@@ -171,13 +171,13 @@ export function Composer({
               disabled={disabled}
               onChange={(event) => setText(event.target.value)}
               onKeyDown={sendFromKeyboard}
-              className="max-h-40 min-h-7 flex-1 resize-none border-0 bg-transparent px-0 py-1 leading-5 shadow-none [field-sizing:content] focus-visible:outline-0 disabled:opacity-100"
+              className="max-h-40 min-h-7 flex-1 resize-none border-0 bg-transparent px-0 py-1 leading-5 max-md:min-h-11 max-md:py-2.5 shadow-none [field-sizing:content] focus-visible:outline-0 disabled:opacity-100"
             />
             <Button
               ref={buttonRef}
               type={stopping ? "button" : "submit"}
               size="icon"
-              className="size-7 flex-none rounded-full disabled:border-transparent disabled:bg-surface-sunken disabled:text-subtle-foreground disabled:opacity-100"
+              className="size-7 flex-none rounded-full max-md:mb-1 max-md:size-9 disabled:border-transparent disabled:bg-surface-sunken disabled:text-subtle-foreground disabled:opacity-100"
               disabled={!stopping && (blocked || !text.trim())}
               // Not `disabled`: the button keeps the keyboard while it waits.
               aria-disabled={(stopping && stop.pending) || undefined}

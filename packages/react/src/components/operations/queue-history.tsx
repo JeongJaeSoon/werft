@@ -3,6 +3,7 @@ import {
   SegmentedControl,
   SegmentedControlItem,
   StatValue,
+  TOUCH_CLASS,
 } from "@werft-ai/ui";
 import type { JSX } from "react";
 
@@ -328,8 +329,10 @@ function HistoryTable({
   readonly clock: (iso: string) => string;
 }) {
   return (
-    <details className="text-sm">
-      <summary className="cursor-pointer text-muted-foreground">
+    <details className="text-control">
+      <summary
+        className={`${TOUCH_CLASS} cursor-pointer text-muted-foreground`}
+      >
         {messages.table}
       </summary>
       <table className="mt-2 w-full text-left text-caption tabular-nums">

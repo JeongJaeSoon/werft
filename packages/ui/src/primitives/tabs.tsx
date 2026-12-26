@@ -51,7 +51,9 @@ export const tabsListVariants = cva(
         // On a phone as tall as its 44px triggers.
         default:
           "bg-segment-track max-md:group-data-[orientation=horizontal]/tabs:h-12",
-        line: "gap-5 bg-transparent p-0 group-data-[orientation=horizontal]/tabs:h-auto",
+        // Wider than a phone, it scrolls by itself; the padding keeps the
+        // underline, which hangs 1px below, in what the scroller shows.
+        line: "gap-5 bg-transparent p-0 group-data-[orientation=horizontal]/tabs:h-auto max-md:max-w-full max-md:justify-start max-md:overflow-x-auto max-md:overflow-y-hidden max-md:pb-px max-md:[scrollbar-width:none]",
       },
     },
     defaultVariants: { variant: "default" },
@@ -86,7 +88,7 @@ export const underlineTabClassName =
 const tabTriggerClassName = cn(
   "relative inline-flex h-full flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-control border border-transparent px-2 py-1 text-control text-muted-foreground transition-[color,background-color,border-color,box-shadow,opacity] hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring disabled:pointer-events-none disabled:opacity-50 motion-reduce:transition-none group-data-[orientation=vertical]/tabs:w-full group-data-[orientation=vertical]/tabs:justify-start [&_svg:not([class*='size-'])]:size-4 [&_svg]:pointer-events-none [&_svg]:shrink-0",
   "group-data-[variant=line]/tabs-list:bg-transparent group-data-[variant=line]/tabs-list:data-[state=active]:bg-transparent",
-  "group-data-[variant=line]/tabs-list:flex-none group-data-[variant=line]/tabs-list:border-0",
+  "group-data-[variant=line]/tabs-list:flex-none group-data-[variant=line]/tabs-list:border-0 max-md:group-data-[variant=line]/tabs-list:focus-visible:-outline-offset-2",
   // Only the chosen underline tab is blue and medium; the rest are regular.
   "data-[state=active]:text-foreground group-data-[variant=line]/tabs-list:data-[state=active]:font-medium group-data-[variant=line]/tabs-list:data-[state=active]:text-sidebar-selected-text",
   // The default list is a segment track: quiet labels, the active one raised.

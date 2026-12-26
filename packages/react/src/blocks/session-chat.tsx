@@ -1025,7 +1025,7 @@ function Instruction({
           data-slot="session-inserted"
           className="group/inserted min-w-0 text-caption text-muted-foreground"
         >
-          <summary className="mx-auto w-fit max-w-full cursor-pointer list-none rounded-control text-center [overflow-wrap:anywhere] hover:text-foreground focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2 [&::-webkit-details-marker]:hidden">
+          <summary className="mx-auto w-fit max-w-full max-md:py-3 cursor-pointer list-none rounded-control text-center [overflow-wrap:anywhere] hover:text-foreground focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2 [&::-webkit-details-marker]:hidden">
             {proposed
               ? turn.created_by
                 ? t("session.chat.proposalStarted", {

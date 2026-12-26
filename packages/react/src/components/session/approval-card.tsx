@@ -11,6 +11,7 @@ import {
   RequestCard,
   Text,
   type TimestampLocale,
+  TOUCH_CLASS,
 } from "@werft-ai/ui";
 import { ChevronRight, ShieldCheck } from "lucide-react";
 import { type JSX, type ReactNode, useId, useState } from "react";
@@ -157,7 +158,7 @@ export function ApprovalCard({
       />
       <FieldError>{error}</FieldError>
       {expired ? null : (
-        <div className="mt-1 flex flex-wrap items-center gap-2">
+        <div className="mt-1 flex flex-wrap items-center gap-2 max-md:gap-y-4">
           {/* While sending, not `disabled`: Chrome takes focus off a disabled
               button, and the keyboard would lose its place. */}
           <Button
@@ -248,7 +249,10 @@ function InputToggle({
       aria-expanded={open}
       aria-controls={controls}
       onClick={onToggle}
-      className="inline-flex items-center gap-1 rounded-control py-px text-caption text-muted-foreground hover:text-foreground"
+      className={cn(
+        TOUCH_CLASS,
+        "inline-flex items-center gap-1 rounded-control py-px text-caption text-muted-foreground hover:text-foreground",
+      )}
     >
       <ChevronRight
         className={cn(

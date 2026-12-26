@@ -4,6 +4,7 @@ import {
   PopoverContent,
   PopoverTrigger,
   Skeleton,
+  TOUCH_CLASS,
 } from "@werft-ai/ui";
 import { ChevronRight, CircleHelp } from "lucide-react";
 import { type JSX, type ReactNode, useId, useState } from "react";
@@ -378,7 +379,10 @@ function StateRules() {
         <button
           type="button"
           aria-label={m.connectionsHelp}
-          className="inline-grid size-5 place-items-center rounded-(--werft-radius-sm) border-0 bg-transparent p-0 text-subtle-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-focus-ring max-md:size-7"
+          className={cn(
+            TOUCH_CLASS,
+            "inline-grid size-5 place-items-center rounded-(--werft-radius-sm) border-0 bg-transparent p-0 text-subtle-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-focus-ring max-md:size-7",
+          )}
         >
           <CircleHelp aria-hidden="true" className="size-3.5" />
         </button>

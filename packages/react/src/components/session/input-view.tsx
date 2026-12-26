@@ -60,7 +60,7 @@ export function InputView({
         raw
       ) : (
         <details className="min-w-0">
-          <summary className="w-fit cursor-pointer rounded-control py-0.5 text-caption text-muted-foreground hover:text-foreground">
+          <summary className="w-fit cursor-pointer rounded-control py-0.5 text-caption text-muted-foreground hover:text-foreground max-md:py-3">
             {rawLabel}
           </summary>
           <div className="mt-2">{raw}</div>

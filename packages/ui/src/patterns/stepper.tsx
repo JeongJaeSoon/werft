@@ -7,6 +7,7 @@ import {
 } from "react";
 
 import { cn } from "../foundations/cn.ts";
+import { TOUCH_CLASS } from "../foundations/touch.ts";
 
 /*
  * Not a shadcn item (shadcn has no stepper). The steps form one tab stop:
@@ -88,7 +89,7 @@ export function Stepper({
 
   return (
     <nav aria-label={label} data-slot="stepper" className={className}>
-      <ol className="flex flex-col gap-2 break-keep sm:flex-row sm:flex-wrap sm:items-start sm:gap-3">
+      <ol className="flex flex-col gap-5 break-keep sm:flex-row sm:flex-wrap sm:items-start sm:gap-3">
         {steps.map((step, index) => {
           const state: StepState =
             index < currentIndex
@@ -103,7 +104,7 @@ export function Stepper({
               <StepIndicator state={state} number={index + 1} />
               <span className="flex min-w-0 items-start gap-2 sm:flex-col sm:gap-0">
                 <span className="flex min-w-0 flex-col">
-                  <span className="whitespace-nowrap font-medium text-sm leading-6">
+                  <span className="whitespace-nowrap font-medium text-control leading-6">
                     {step.label}
                   </span>
                   {step.description ? (
@@ -163,6 +164,7 @@ export function Stepper({
                   onClick={() => onStepSelect(step.id)}
                   className={cn(
                     itemClass,
+                    TOUCH_CLASS,
                     "cursor-pointer rounded-control text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring disabled:cursor-not-allowed disabled:opacity-50",
                   )}
                 >
@@ -208,7 +210,7 @@ function StepIndicator({
     <span
       aria-hidden="true"
       className={cn(
-        "grid size-6 shrink-0 place-content-center rounded-full border font-medium text-xs",
+        "grid size-6 shrink-0 place-content-center rounded-full border font-medium text-caption",
         state === "complete" &&
           "border-(color:--werft-tone-success-border) bg-(color:--werft-tone-success-bg) text-(color:--werft-tone-success-fg)",
         state === "current" &&

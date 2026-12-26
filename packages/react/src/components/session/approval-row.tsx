@@ -88,7 +88,7 @@ export function ApprovalRow({
       <summary
         // Only while open: a closed input is not in the DOM to name.
         aria-controls={inputOpen ? inputId : undefined}
-        className="cursor-pointer text-muted-foreground text-caption"
+        className="cursor-pointer text-muted-foreground text-caption max-md:py-3"
       >
         {messages.input}
       </summary>

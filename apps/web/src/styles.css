@@ -17,9 +17,12 @@
 @source "../../../packages/react/src";
 
 /* Pages centre in what the scrollbar leaves; holding its room keeps every
-   page's edges at the same x whether the page scrolls or not. */
-html {
-  scrollbar-gutter: stable;
+   page's edges at the same x whether the page scrolls or not. Not on a phone,
+   where a window would stop short of that room. */
+@media (min-width: 48rem) {
+  html {
+    scrollbar-gutter: stable;
+  }
 }
 
 /* Below md the phone's header line and tab line lie over the page; what takes

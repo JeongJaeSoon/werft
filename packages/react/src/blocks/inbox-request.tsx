@@ -4,6 +4,7 @@ import {
   CodeBlock,
   FieldError,
   formatTimestamp,
+  LINK_TOUCH_CLASS,
   Text,
 } from "@werft-ai/ui";
 import { ChevronRight, MessageSquare } from "lucide-react";
@@ -433,8 +434,7 @@ export function InboxContext({
         {renderLink({
           to: "session",
           id: sessionId,
-          className:
-            "inline-flex items-center gap-0.5 text-control text-link leading-5 hover:underline",
+          className: `${LINK_TOUCH_CLASS} inline-flex items-center gap-0.5 text-control text-link leading-5 hover:underline`,
           children: (
             <>
               {viewLabel}

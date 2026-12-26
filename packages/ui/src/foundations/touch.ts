@@ -6,3 +6,7 @@
  */
 export const TOUCH_CLASS =
   "relative max-md:after:absolute max-md:after:inset-x-0 max-md:after:top-1/2 max-md:after:h-11 max-md:after:min-h-full max-md:after:-translate-y-1/2 max-md:after:content-['']";
+
+/** The same for a link on a line of its own, whose `::after` may stretch over a row. */
+export const LINK_TOUCH_CLASS =
+  "relative max-md:before:absolute max-md:before:inset-x-0 max-md:before:top-1/2 max-md:before:h-11 max-md:before:min-h-full max-md:before:-translate-y-1/2 max-md:before:content-['']";

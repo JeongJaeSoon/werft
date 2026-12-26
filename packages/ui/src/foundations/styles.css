@@ -602,6 +602,53 @@
   }
 
   /*
+   * A stacked row (table.tsx) on a phone opens wherever it is pressed: the
+   * link or plain button that names it, in its first cell, reaches over the
+   * whole row, and what else can be pressed in the row lies above it. A second
+   * link beside the name says so with `z-1`.
+   */
+  @media (width < 48rem) {
+    [data-stack] tr {
+      position: relative;
+    }
+    /* Words end in "…" sideways; a small link's 44px reaches out up and down. */
+    [data-stack] td:not([data-keep]) {
+      overflow: clip visible;
+    }
+    [data-stack] td :is(a[href], button, [data-slot="switch"]) {
+      position: relative;
+      z-index: 2;
+    }
+    [data-stack]
+      td:first-child
+      :is(
+        a[href],
+        button:not([role], [aria-haspopup], [data-werft-button])
+      ):not(.z-1, [data-slot="table-summary"] *) {
+      position: static;
+
+      &::after {
+        content: "";
+        position: absolute;
+        z-index: 1;
+        inset: 0;
+        height: auto;
+        transform: none;
+      }
+    }
+
+    /* A choice and its words, one of a list: a thumb apart from the next. */
+    [data-slot="field"][data-orientation="horizontal"]:has(
+        > :is([role="checkbox"], [role="radio"])
+      ) {
+      min-height: 2.75rem;
+    }
+    [data-slot="radio-group"]:has(> [data-slot="field"]) {
+      row-gap: 0;
+    }
+  }
+
+  /*
    * Windows on a phone ------------------------------------------------------
    * Every dialog and sheet, whatever its own classes say: what is done rises
    * from the bottom, as tall as what is in it; what is looked at covers the
@@ -623,7 +670,6 @@
       overscroll-behavior: contain;
       /* What takes the focus scrolls clear of the head and the buttons. */
       scroll-padding-block: 4rem 5.5rem;
-      translate: none;
       transform: none;
       border-radius: var(--werft-radius-sheet) var(--werft-radius-sheet) 0 0;
       outline: none;

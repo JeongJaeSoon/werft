@@ -4,6 +4,7 @@ import {
   SegmentedControl,
   SegmentedControlItem,
   Skeleton,
+  TOUCH_CLASS,
   Tooltip,
   TooltipContent,
   TooltipTrigger,
@@ -545,6 +546,7 @@ function SpellMarks({
                 type="button"
                 aria-pressed={on}
                 className={cn(
+                  TOUCH_CLASS,
                   "absolute top-1 inline-flex h-6 max-w-full items-center gap-1 whitespace-nowrap rounded-(--werft-radius-key) border-0 bg-(color:--werft-tone-attention-bg) px-2 font-medium text-(color:--werft-tone-attention-fg) text-caption hover:underline focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-1 aria-pressed:underline",
                   left === null && "invisible",
                 )}

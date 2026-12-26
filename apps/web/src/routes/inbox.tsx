@@ -463,7 +463,7 @@ function Inbox() {
           <TabsList
             variant="line"
             aria-label={t("inbox.tabs")}
-            className="w-auto justify-start gap-4.5 border-b max-md:-mx-4 max-md:px-4 md:w-full"
+            className="w-auto justify-start gap-4.5 border-b max-md:-mx-4 max-md:max-w-none max-md:px-4 md:w-full"
           >
             {TABS.filter((name) => present.has(name)).map((name) => (
               <TabsTrigger
@@ -504,7 +504,7 @@ function Inbox() {
                     "data-inbox-link": id,
                     "aria-current": id === effectiveId || undefined,
                     className:
-                      "min-w-0 truncate font-medium text-foreground hover:underline focus-visible:underline",
+                      "min-w-0 font-medium text-foreground hover:underline focus-visible:underline max-md:line-clamp-2 max-md:whitespace-normal md:truncate",
                     // The title picks the row; where it leads is the detail's link.
                     onClick: (event: MouseEvent) => {
                       event.preventDefault();

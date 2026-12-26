@@ -122,7 +122,7 @@ export function RowLink({
     <Slot
       data-slot="row-link"
       className={cn(
-        "after:absolute after:inset-0 focus-visible:outline-none! focus-visible:after:outline-2 focus-visible:after:outline-focus-ring",
+        "static! after:absolute after:inset-0 focus-visible:outline-none! focus-visible:after:outline-2 focus-visible:after:outline-focus-ring",
         inset
           ? "focus-visible:after:-outline-offset-2"
           : "after:rounded-card focus-visible:after:outline-offset-2",

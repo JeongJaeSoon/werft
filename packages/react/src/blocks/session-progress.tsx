@@ -8,6 +8,7 @@ import {
   cn,
   formatClockTime,
   formatDuration,
+  LINK_TOUCH_CLASS,
   type StatusDotStatus,
   StatusText,
   Text,
@@ -268,8 +269,7 @@ function AgentFix({ agent }: { readonly agent: SessionDetailData["agent"] }) {
   return renderLink({
     to: "agent",
     id: agent.id,
-    className:
-      "inline-flex w-fit items-center text-caption text-(color:--werft-color-link) underline",
+    className: `${LINK_TOUCH_CLASS} inline-flex w-fit items-center text-caption text-(color:--werft-color-link) underline`,
     children: t("session.steps.openAgent"),
   });
 }

@@ -657,7 +657,8 @@ export function TableCell({
       {summary === undefined ? null : (
         <div
           data-slot="table-summary"
-          className="mt-1 hidden truncate font-normal text-description text-subtle-foreground leading-5 max-md:group-data-[stack]/table:block"
+          // Cut sideways only: a small button's 44px reaches out up and down.
+          className="mt-1 hidden truncate overflow-x-clip overflow-y-visible font-normal text-description text-subtle-foreground leading-5 max-md:group-data-[stack]/table:block"
         >
           {summary}
         </div>

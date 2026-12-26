@@ -1,5 +1,5 @@
 import type { ModelCallResult } from "@werft-ai/contracts";
-import { cn, StatusDot, type StatusDotStatus } from "@werft-ai/ui";
+import { cn, StatusDot, type StatusDotStatus, TOUCH_CLASS } from "@werft-ai/ui";
 import {
   Box,
   Check,
@@ -221,7 +221,7 @@ const FOCUS =
 const BARE = "m-0 border-0 bg-transparent p-0";
 
 /** A link's look on a button that stays on the page. */
-export const LINK_BUTTON = `${BARE} ${FOCUS} whitespace-nowrap text-left text-caption text-link hover:underline max-md:whitespace-normal`;
+export const LINK_BUTTON = `${BARE} ${FOCUS} ${TOUCH_CLASS} whitespace-nowrap text-left text-caption text-link hover:underline max-md:whitespace-normal`;
 
 /** A button that is a line of text, such as a row that opens or picks. */
 export const LINE_BUTTON = `${BARE} ${FOCUS} text-left text-control text-inherit`;

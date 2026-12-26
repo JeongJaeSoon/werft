@@ -380,14 +380,14 @@ export function HomeCost() {
           ) : (
             <ul
               aria-label={t("home.cost.byAgent")}
-              className="m-0 grid list-none grid-cols-[minmax(0,max-content)_minmax(--spacing(10),1fr)_max-content_max-content] items-center gap-x-3 gap-y-2 p-0"
+              className="m-0 grid list-none grid-cols-[minmax(0,max-content)_minmax(--spacing(10),1fr)_max-content_max-content] items-center gap-x-3 gap-y-2 p-0 max-md:gap-y-0"
             >
               {rows.map((row) => (
                 <li key={row.id} className="contents">
                   <Link
                     to="/agents/$id"
                     params={{ id: row.id }}
-                    className="flex min-w-0 items-center gap-2 text-foreground no-underline hover:underline"
+                    className="flex min-w-0 items-center gap-2 text-foreground no-underline hover:underline max-md:min-h-11"
                   >
                     <AgentFace agent={{ id: row.id, name: row.name }} />
                     <span className="truncate">{row.name}</span>

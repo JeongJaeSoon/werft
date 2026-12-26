@@ -1,9 +1,17 @@
 import { Link as RouterLink } from "@tanstack/react-router";
 import type { AgentListItem } from "@werft-ai/contracts";
-import { Badge, Tooltip, TooltipContent, TooltipTrigger } from "@werft-ai/ui";
+import {
+  Badge,
+  TOUCH_CLASS,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@werft-ai/ui";
 import { CircleAlert } from "lucide-react";
 import { knownCodeLabel, type Translate, useI18n } from "../i18n/i18n.tsx";
 import { listedAgentState } from "./agent-state.tsx";
+
+const SLACK_ACTION = `${TOUCH_CLASS} z-1 inline-flex size-5 shrink-0 items-center justify-center rounded-full text-(color:--werft-tone-caution-fg) hover:bg-hover`;
 
 /*
  * The agent list's cells. An item without a summary (one whose settings the
@@ -112,7 +120,7 @@ export function SlackActionMark({ agent }: { readonly agent: AgentListItem }) {
             aria-label={t("agents.slackActionShort")}
             data-slot="slack-action"
             data-action={action}
-            className="relative z-1 inline-flex size-5 shrink-0 items-center justify-center rounded-full text-(color:--werft-tone-caution-fg) hover:bg-hover"
+            className={SLACK_ACTION}
           >
             <CircleAlert aria-hidden="true" className="size-4" />
           </RouterLink>
@@ -124,7 +132,7 @@ export function SlackActionMark({ agent }: { readonly agent: AgentListItem }) {
             aria-label={t("agents.slackActionShort")}
             data-slot="slack-action"
             data-action={action}
-            className="relative z-1 inline-flex size-5 shrink-0 items-center justify-center rounded-full text-(color:--werft-tone-caution-fg) hover:bg-hover"
+            className={SLACK_ACTION}
           >
             <CircleAlert aria-hidden="true" className="size-4" />
           </RouterLink>

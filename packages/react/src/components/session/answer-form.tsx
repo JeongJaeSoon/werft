@@ -1,4 +1,4 @@
-import { Input } from "@werft-ai/ui";
+import { Input, TOUCH_CLASS } from "@werft-ai/ui";
 import { type JSX, type ReactNode, useCallback } from "react";
 
 /**
@@ -25,7 +25,7 @@ export function ReasonToggle({
         if (open) event.currentTarget.focus();
         onToggle();
       }}
-      className="rounded-control py-px text-caption text-muted-foreground hover:text-foreground"
+      className={`${TOUCH_CLASS} rounded-control py-px text-caption text-muted-foreground hover:text-foreground`}
     >
       {children}
     </button>

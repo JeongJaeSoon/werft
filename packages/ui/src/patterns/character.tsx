@@ -45,7 +45,7 @@ export function CharacterTile({
       data-kind={kind}
       aria-hidden="true"
       className={cn(
-        "werft-character-tile inline-block flex-none",
+        "werft-character-tile inline-grid flex-none place-items-center",
         size === "lg" ? "size-8" : "size-6",
         className,
       )}
@@ -56,7 +56,8 @@ export function CharacterTile({
         viewBox={viewBox}
         aria-hidden="true"
         focusable="false"
-        className="block size-full overflow-visible"
+        // Of the tile, not a padding: a share of that is of what holds the tile.
+        className="block size-[86%] overflow-visible"
       >
         {content}
       </svg>

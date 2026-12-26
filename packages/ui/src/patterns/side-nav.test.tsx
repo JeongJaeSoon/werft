@@ -243,17 +243,15 @@ describe("SideNav, from 768px", () => {
 });
 
 describe("SideNav, below 768px", () => {
-  test("접힌 한 줄은 높이 40에 이름은 작은 흐린 글자, 지금 항목은 굵기 500이고 목록은 감춘다", async () => {
+  test("접힌 한 줄은 높이 44에 이름은 작은 흐린 글자, 지금 항목은 굵기 500이고 목록은 감춘다", async () => {
     const { getByRole } = await phone(settings());
     const nav = getByRole("navigation", { name: "설정" });
     expect(nav.className.split(" ")).toEqual(
       expect.arrayContaining(["sticky", "top-0", "border-b", "-mx-4", "px-4"]),
     );
     const toggle = getByRole("button", { name: /^설정 Slack 앱/ });
-    // 40 with the bar's 1px bottom border inside it.
-    expect(toggle.className.split(" ")).toContain(
-      "h-[calc(var(--spacing)*10-1px)]",
-    );
+    // A thumb's 44px.
+    expect(toggle.className.split(" ")).toContain("h-11");
     const [name, here] = Array.from(toggle.querySelectorAll("span"));
     expect(name?.textContent).toBe("설정");
     expect(name?.className.split(" ")).toContain("text-subtle-foreground");
@@ -323,9 +321,9 @@ describe("SideNav, below 768px", () => {
     expect(
       sheet.querySelector("[data-slot=side-nav-list]")?.className.split(" "),
     ).toEqual(["flex", "flex-col", "gap-0.5"]);
-    // The prototype's sheet rows are 40px tall.
+    // Rows a thumb presses: 44px.
     expect(sheet.className.split(" ")).toContain(
-      "[&_[data-slot=side-nav-link]]:h-10",
+      "[&_[data-slot=side-nav-link]]:h-11",
     );
     expect(getByRole("button", { name: "닫기" })).not.toBeNull();
     expect(

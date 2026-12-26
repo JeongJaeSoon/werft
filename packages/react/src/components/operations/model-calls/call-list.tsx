@@ -262,7 +262,7 @@ function CallRow({
           </span>
           <TookText call={call} />
         </div>
-        <div className="my-1.5 grid gap-0.5">
+        <div className="my-1.5 grid justify-items-start gap-0.5">
           {place}
           <span className="flex flex-wrap items-center gap-x-1.5 text-caption text-subtle-foreground leading-4">
             <span>{agent}</span>

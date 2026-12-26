@@ -510,6 +510,73 @@ describe("tokens.css", () => {
     }
   });
 
+  test("글자는 여섯 크기에 숫자 둘이고, 폰에서는 본문까지 한 단계씩 크다", () => {
+    const px = (phone: boolean) => {
+      const found: Record<string, number> = {};
+      for (const { atRules, property, value } of tokenDeclarations) {
+        const name = /^--werft-text-([\w-]+)$/.exec(property)?.[1];
+        if (!name || !value.endsWith("rem")) continue;
+        if (atRules.length > 0 !== phone) continue;
+        found[name] = Number.parseFloat(value) * ROOT_FONT_SIZE_PX;
+      }
+      return found;
+    };
+    expect(px(false)).toEqual({
+      "3xs": 10,
+      xs: 12,
+      note: 13,
+      sm: 14,
+      part: 16,
+      title: 24,
+      number: 24,
+      total: 32,
+    });
+    // The page's title and the figures are large enough in a hand already.
+    expect(px(true)).toEqual({ xs: 13, note: 14, sm: 16, part: 18 });
+  });
+
+  test("폰에서 줄 높이는 글자 크기의 1.5배 이상이다", () => {
+    const phone = new Map(
+      tokenDeclarations
+        .filter((d) => d.atRules.includes("@media (width < 48rem)"))
+        .map((d) => [d.property, Number.parseFloat(d.value)]),
+    );
+    const base = new Map(
+      tokenDeclarations
+        .filter((d) => d.atRules.length === 0)
+        .map((d) => [d.property, Number.parseFloat(d.value)]),
+    );
+    const rem = (name: string) =>
+      phone.get(`--werft-${name}`) ?? base.get(`--werft-${name}`) ?? 0;
+    const close = [
+      ["caption", "note"],
+      ["body", "sm"],
+      ["part", "part"],
+      ["title", "title"],
+      ["number", "number"],
+      ["total", "total"],
+    ].filter(
+      ([leading, text]) =>
+        rem(`leading-${leading}`) / rem(`text-${text}`) < 1.5,
+    );
+    expect(close).toEqual([]);
+  });
+
+  test("시안의 바탕, 선, 글자, 강조 색을 두 테마에서 쓴다", () => {
+    const at = (dark: boolean) => {
+      const palette = paletteOf((d) =>
+        dark
+          ? d.atRules.some((rule) => rule.includes("dark"))
+          : d.atRules.length === 0 && !d.selector.includes("dark"),
+      );
+      return ["canvas", "surface", "accent"].map((name) =>
+        palette.get(`--werft-color-${name}`),
+      );
+    };
+    expect(at(false)).toEqual(["#ffffff", "#ffffff", "#0060d1"]);
+    expect(at(true)).toEqual(["#111113", "#18181b", "#2a6cd6"]);
+  });
+
   test("시스템 설정과 수동 전환을 모두 받는다", () => {
     // `data-theme="light"` must win over the OS preference, or the toggle lies.
     expect(TOKENS).toContain(':root:not([data-theme="light"])');

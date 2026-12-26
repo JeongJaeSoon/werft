@@ -411,6 +411,7 @@ function TurnTable({
                         target="_blank"
                         rel="noreferrer"
                         variant="table"
+                        className="max-md:mt-2.5 max-md:mb-4"
                       >
                         {t("agent.conversations.slackThread")}
                       </Link>

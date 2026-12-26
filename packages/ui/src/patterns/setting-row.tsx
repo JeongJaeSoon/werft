@@ -79,7 +79,7 @@ export function SettingRow({
       {below ? (
         <span
           // Beside the control, a long address must break, not run under it.
-          className="col-start-1 row-start-2 flex min-w-0 flex-col gap-[var(--werft-row-line-gap)] wrap-anywhere leading-4"
+          className="col-start-1 row-start-2 flex min-w-0 flex-col gap-[var(--werft-row-line-gap)] wrap-anywhere leading-4 max-md:leading-5"
         >
           {description ? (
             labelled ? (
