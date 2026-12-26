@@ -81,6 +81,26 @@ export const WIRE_VALUES = {
 
 export type WireValueName = keyof typeof WIRE_VALUES;
 
+/**
+ * The ids a log line carries at its top, in the line's order. The three
+ * loggers read this list, so one id has one name in every process; any other
+ * id goes under the line's `fields`.
+ */
+export const LOG_IDS = [
+  // Of an HTTP request to the API alone: what `X-Request-Id` answered.
+  "request_id",
+  "session_id",
+  // A session's turn, by its number in the session.
+  "turn_id",
+  "conversation_turn_id",
+  "attempt_id",
+  "workspace_id",
+  // A conversation runtime token's id, never the token.
+  "runtime_token_id",
+] as const;
+
+export type LogIdName = (typeof LOG_IDS)[number];
+
 declare const wire: unique symbol;
 /** A string known to be the named value, so that one token is not passed for another. */
 export type WireValue<N extends WireValueName> = string & {

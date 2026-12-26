@@ -1,4 +1,5 @@
 import { sanitizeFields, sanitizeText } from "@werft-ai/system/redaction";
+import { LOG_IDS } from "@werft-ai/system/wire-values";
 
 /**
  * A small logger instead of `@werft-ai/observability`: the proxy's image
@@ -44,15 +45,6 @@ export function resolveProxyLogLevel(value: string | undefined): ProxyLogLevel {
   return normalized as ProxyLogLevel;
 }
 
-/** Kept at the top of the record rather than under `fields`. */
-const IDENTITY_KEYS = [
-  "request_id",
-  "session_id",
-  "turn_id",
-  "attempt_id",
-  "workspace_id",
-] as const;
-
 /** An Error as the record's `error`; the stack only when debug is asked for. */
 function errorRecord(error: Error, withStack: boolean) {
   const code = (error as { code?: unknown }).code;
@@ -84,7 +76,7 @@ export function createProxyLogger(
       const event = typeof kept?.event === "string" ? kept.event : undefined;
       if (event !== undefined) delete kept?.event;
       const top: Record<string, unknown> = {};
-      for (const key of IDENTITY_KEYS) {
+      for (const key of LOG_IDS) {
         if (kept === undefined || !(key in kept)) continue;
         const value = kept[key];
         delete kept[key];

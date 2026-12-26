@@ -100,8 +100,11 @@ const KEPT_MARK = "audit rows kept: deletes nothing";
  * authz_decisions_expire and tool_call_audits_expire must therefore set these
  * three `after` entries to null in the same change, or the tables are granted
  * DELETE again once the functions are gone.
+ *
+ * Written out though records.ts says the same, for this file imports nothing
+ * of ours; cleanup-tables.test.ts compares the two.
  */
-const AUDIT_TABLES: readonly {
+export const AUDIT_TABLES: readonly {
   table: string;
   after: { fn: string; mark: string | null } | null;
 }[] = [

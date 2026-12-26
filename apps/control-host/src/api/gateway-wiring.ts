@@ -125,7 +125,7 @@ export function workerAnswerLogs(
     onAnswerJudgeError: (error, answer) =>
       logger.warn("An approval could not be judged, so it was not used", {
         session_id: answer.sessionId,
-        request_id: answer.requestId,
+        approval_request_id: answer.requestId,
         error: error instanceof Error ? error.name : "error",
       }),
   };

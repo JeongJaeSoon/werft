@@ -1268,6 +1268,7 @@ async function bindingOf(
     ...sessionSpecOf(session),
     unmetered: session.unmetered,
     ownerScope: session.ownerId,
+    workspaceId: session.workspaceId,
     repository: sessionRepositoryOf(session),
     ...(await withRestoreConfigs(
       session,

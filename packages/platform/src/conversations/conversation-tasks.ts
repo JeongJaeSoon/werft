@@ -282,7 +282,7 @@ export async function spawnConversationTask(
     // Its thread's replies wait while it is tried: not for good.
     if (!(await deps.store.giveUp(task, TASK_OPEN_GIVE_UP))) throw error;
     deps.logger.warn("Conversation task given up", {
-      turn_id: turnId,
+      conversation_turn_id: turnId,
       agent_id: task.agentId,
       error_name: error instanceof Error ? error.name : "UnknownError",
     });
@@ -295,7 +295,7 @@ async function openPendingTask(
   task: PendingConversationTask,
   turnId: ConversationTurnId,
 ): Promise<ConversationTaskOutcome> {
-  const ids = { turn_id: turnId, agent_id: task.agentId };
+  const ids = { conversation_turn_id: turnId, agent_id: task.agentId };
   const requestId = deps.newRequestId?.() ?? crypto.randomUUID();
   // Records an effect that opens nothing. Not recorded, say because another
   // pass made the session meanwhile, leaves the turn for the next pass.

@@ -198,7 +198,7 @@ export async function routeConversationTurn(
   const route = await deps.store.pending(turnId);
   if (route === null) return "none";
   const ids = {
-    turn_id: turnId,
+    conversation_turn_id: turnId,
     agent_id: route.agentId,
     session_id: route.sessionId,
   };

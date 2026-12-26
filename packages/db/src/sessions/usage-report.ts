@@ -92,7 +92,6 @@ export async function recordProviderUsageIn(
       ...priceColumns(priced, priceVersion),
       requestModel: reserved.requestModel,
       adminZeroed: reserved.unmetered,
-      firstHeaderMs: input.firstHeaderMs ?? null,
     })
     .onConflictDoNothing({ target: providerUsage.exchangeId })
     .returning({
@@ -175,7 +174,6 @@ async function correctEstimateIn(
     .set({
       ...call,
       ...priceColumns(priced, input.priceVersion && priceVersionOf(priced)),
-      firstHeaderMs: input.firstHeaderMs ?? null,
     })
     .where(eq(providerUsage.exchangeId, input.exchangeId))
     .returning({ costUsd: providerUsage.costUsd });
