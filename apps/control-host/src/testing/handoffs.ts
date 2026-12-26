@@ -25,6 +25,7 @@ import {
   hiddenSessions,
   memberTeamMembers,
   memberTeams,
+  threadPersonalSessions,
   turns,
 } from "@werft-ai/db";
 import { joinFixtureTeam } from "@werft-ai/db/testing/fixture-team";
@@ -306,6 +307,36 @@ export async function listedTools(
   };
   return tools;
 }
+
+/** What the server tells the session's agent as its engine starts. */
+export async function toldAtStart(
+  db: Database,
+  world: Pick<HandoffWorld, "sessions">,
+  sessionId: SessionId,
+): Promise<string> {
+  const answer = await serverOf(db, world)(
+    { sessionId, attemptId: randomUUID() },
+    { jsonrpc: "2.0", id: 1, method: "initialize", params: {} },
+    randomUUID(),
+  );
+  return (answer?.result as { instructions: string }).instructions;
+}
+
+/** Attaches a session of the asker's with the giver to a thread, as theirs alone. */
+export const attachToThread = (
+  db: Database,
+  { workspaceId, giver, asker }: HandoffWorld,
+  sessionId: SessionId,
+  at: { installationId: string; channelId: string; threadTs: string },
+) =>
+  db.insert(threadPersonalSessions).values({
+    ...at,
+    sessionId,
+    workspaceId,
+    agentId: giver.agentId,
+    requesterUserId: idOf(asker),
+    postMode: "allow",
+  });
 
 const serverOf = (
   db: Database,

@@ -16,7 +16,8 @@ export type WerftMcpToolResult = {
 /**
  * A tool of the built-in `werft` server. Only reports, look-around proposals,
  * progress notes, a move to a code channel, files of the session's Slack
- * thread, waits and handoffs write to Werft.
+ * thread, waits, handoffs, what a turn says it needs of its person's accounts
+ * and posts to a personal session's thread write to Werft.
  * Every tool answers with no secret value: a token, a key or a credential is never part of a
  * result, only whether one is set. The server masks what looks like one on
  * the way out, as a second line and not as the way to keep it out.
@@ -35,6 +36,12 @@ export type WerftMcpTool<Call = WerftMcpCall> = {
    * session sees a tool without it.
    */
   availableTo?(call: Call): Promise<boolean>;
+  /**
+   * The engine's permission stage judges every call of it (a person, or auto
+   * mode's classifier): a claim never names it in `trusted`. A session that
+   * gets one has it in its run's own tool list (`sessionRuntimeConfig`).
+   */
+  judged?: true;
   /**
    * Whether a person approves every call of it in this session, asked as
    * the tool is listed to the attempt's engine: the entry is marked so the
@@ -107,6 +114,11 @@ export type WerftMcpPart = {
   tools?: readonly WerftMcpTool[];
   resources?: WerftMcpResources;
   prompts?: readonly WerftMcpPrompt[];
+  /**
+   * What the handshake says to this call's session after the server's own
+   * instructions; null for a session it has nothing to say to.
+   */
+  instructions?(call: WerftMcpCall): Promise<string | null>;
 };
 
 /** What every part is made with. */

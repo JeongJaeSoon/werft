@@ -4,13 +4,7 @@ import type {
   UserId,
   WorkspaceId,
 } from "@werft-ai/contracts";
-
-/**
- * How an attached personal session's posts reach its thread: as they are,
- * or after its requester reviews them. Changes only from `allow` to `review`.
- */
-export const THREAD_POST_MODES = ["allow", "review"] as const;
-export type ThreadPostMode = (typeof THREAD_POST_MODES)[number];
+import type { ThreadPostMode } from "../../extensions/ports/thread-post-store.ts";
 
 /**
  * A personal session attached to the Slack thread it was asked from, for its

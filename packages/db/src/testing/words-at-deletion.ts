@@ -66,6 +66,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   judgment_buffer_overflows: "slack_team_id slack_channel_id",
   judgment_channel_tallies: "slack_team_id slack_channel_id",
   mention_thread_statuses: "team_id channel_id thread_ts",
+  slack_held_files: "team_id channel_id ts file_id -name",
   slack_inbound_events:
     "team_id app_id event_id event_type event_subtype drop_reason -payload author_user_id conversation_key drop_fields trace_context",
   slack_emoji_asks: "team_id channel_id post_ts ts",
@@ -112,7 +113,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   session_links:
     "owner_id surface_ref channel_id thread_id opened_by_ts release_id report_mode",
   session_model_usage: "model",
-  thread_personal_sessions: "channel_id thread_ts",
+  thread_personal_sessions: "channel_id thread_ts unmarked_attempt_id",
   tool_call_outcomes: "name outcome",
   tool_calls: "attempt_key tool_use_id name",
   // How the engine describes the tool.
