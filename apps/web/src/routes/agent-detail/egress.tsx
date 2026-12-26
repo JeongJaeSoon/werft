@@ -26,15 +26,18 @@ import { LoadFailure } from "../../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../../components/outcome.tsx";
 import { PagedListFooter } from "../../components/paged-list-footer.tsx";
 import { StatusScreen } from "../../components/status-screen.tsx";
-import { useI18n } from "../../i18n/i18n.tsx";
+import { type MessageKey, useI18n } from "../../i18n/i18n.tsx";
 import { addressOf } from "../egress-allow-requests-data.ts";
 import {
   blockedOver,
   DenialLines,
+  denialFix,
+  narrowedRow,
   narrowsNothing,
   RulesLine,
 } from "../network-access-rules.tsx";
 import {
+  type AgentSecret,
   covers,
   sameAddress,
   secretName,
@@ -216,10 +219,36 @@ function AllowedAddresses({ agentId }: { readonly agentId: string }) {
   );
 }
 
-const onlyWebSearch = (reasons: readonly string[] | undefined) =>
-  reasons !== undefined &&
-  reasons.length > 0 &&
-  reasons.every((reason) => reason === "web_search_off");
+/**
+ * What to do about a line in place of its button, null where allowing its
+ * address helps. Of a secret that is not to go with the request, by where the
+ * ones so limited are kept; once none is, an allow helps again.
+ */
+function fixOf(
+  line: EgressDenialSummary,
+  secrets: readonly AgentSecret[] | undefined,
+): MessageKey | null {
+  const fix = denialFix(line);
+  if (
+    fix !== "networkAccess.denied.fix.key_rules.unknown" ||
+    secrets === undefined
+  )
+    return fix;
+  const levels = new Set(
+    secrets
+      .filter(
+        (secret) =>
+          !secret.overridden &&
+          secret.follows_allowed === false &&
+          narrowedRow(secret) &&
+          secret.hosts.some((host) => sameAddress(host, line)),
+      )
+      .map(({ level }) => level),
+  );
+  const [level] = levels;
+  if (level === undefined) return null;
+  return levels.size > 1 ? fix : `networkAccess.denied.fix.key_rules.${level}`;
+}
 
 /** An allow for the very address was added after its last refusal. */
 const allowedSince = (
@@ -242,6 +271,7 @@ function RefusedAddresses({ agentId }: { readonly agentId: string }) {
   // A line's reasons cover all its history: only the rows say what is
   // blocked now.
   const destinations = useAgentDestinations(agentId);
+  const secrets = useAgentSecrets(agentId);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const lines = useInfiniteQuery({
     queryKey: scopedKey(client, "agent-egress-denials", agentId),
@@ -273,6 +303,43 @@ function RefusedAddresses({ agentId }: { readonly agentId: string }) {
     );
   const items = lines.data.pages.flatMap((page) => page.items);
   const rows = destinations.data?.items ?? [];
+  /** Allowed once and refused again since, it may be asked for once more. */
+  const askedFor = (line: EgressDenialSummary) => {
+    const request = asked?.get(addressOf(line.host, line.port));
+    return request?.state === "allowed" &&
+      Date.parse(line.last_denied_at) > Date.parse(request.decided_at ?? "")
+      ? undefined
+      : request;
+  };
+  const action = (line: EgressDenialSummary) => {
+    if (destinations.isPending) return null;
+    const { host, port } = line;
+    if (blockedOver({ agent_id: agentId, host, port }, rows))
+      return (
+        <Text as="span" variant="meta">
+          {t("networkAccess.block.noRequest")}
+        </Text>
+      );
+    if (fixOf(line, secrets.data?.connections) || allowedSince(line, rows))
+      return null;
+    const request = askedFor(line);
+    return managesWorkspace ? (
+      <AllowRefused
+        agentId={agentId}
+        line={line}
+        request={request}
+        onOutcome={setOutcome}
+      />
+    ) : (
+      <AskToAllow
+        agentId={agentId}
+        host={host}
+        port={port}
+        request={request}
+        onOutcome={setOutcome}
+      />
+    );
+  };
   return (
     <SettingsSection
       title={title}
@@ -283,59 +350,43 @@ function RefusedAddresses({ agentId }: { readonly agentId: string }) {
         <EmptyState framed size="sm" title={t("agentEgress.denied.empty")} />
       ) : (
         <RowList variant="joined" aria-label={title}>
-          {items.map((line) => (
-            <RowListItem key={`${line.host}:${line.port}`}>
-              <RowLines>
-                <div className="flex flex-wrap items-center gap-2">
-                  <Text as="span" weight="medium" className="wrap-anywhere">
-                    <Code size="inherit">
-                      {addressOf(line.host, line.port)}
-                    </Code>
+          {items.map((line) => {
+            const fix = fixOf(line, secrets.data?.connections);
+            return (
+              <RowListItem key={`${line.host}:${line.port}`}>
+                <RowLines>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Text as="span" weight="medium" className="wrap-anywhere">
+                      <Code size="inherit">
+                        {addressOf(line.host, line.port)}
+                      </Code>
+                    </Text>
+                    {allowedSince(line, rows) ? (
+                      <AllowedBadge />
+                    ) : asked ? (
+                      <RequestState
+                        request={asked.get(addressOf(line.host, line.port))}
+                      />
+                    ) : null}
+                  </div>
+                  <Text as="span" variant="meta">
+                    {t("agentEgress.denied.summary", {
+                      count: String(line.denied_turns),
+                      first: formatTimestamp(line.first_denied_at, locale),
+                      last: formatTimestamp(line.last_denied_at, locale),
+                    })}
                   </Text>
-                  {allowedSince(line, rows) ? (
-                    <AllowedBadge />
-                  ) : asked ? (
-                    <RequestState
-                      request={asked.get(addressOf(line.host, line.port))}
-                    />
-                  ) : null}
-                </div>
-                <Text as="span" variant="meta">
-                  {t("agentEgress.denied.summary", {
-                    count: String(line.denied_turns),
-                    first: formatTimestamp(line.first_denied_at, locale),
-                    last: formatTimestamp(line.last_denied_at, locale),
-                  })}
-                </Text>
-                <DenialLines line={line} />
-              </RowLines>
-              {/* Allowing the model's host opens no web search. */}
-              {onlyWebSearch(line.reasons) ||
-              destinations.isPending ? null : blockedOver(
-                  { agent_id: agentId, host: line.host, port: line.port },
-                  rows,
-                ) ? (
-                <Text as="span" variant="meta">
-                  {t("networkAccess.block.noRequest")}
-                </Text>
-              ) : allowedSince(line, rows) ? null : managesWorkspace ? (
-                <AllowRefused
-                  agentId={agentId}
-                  line={line}
-                  request={asked?.get(addressOf(line.host, line.port))}
-                  onOutcome={setOutcome}
-                />
-              ) : (
-                <AskToAllow
-                  agentId={agentId}
-                  host={line.host}
-                  port={line.port}
-                  request={asked?.get(addressOf(line.host, line.port))}
-                  onOutcome={setOutcome}
-                />
-              )}
-            </RowListItem>
-          ))}
+                  <DenialLines line={line} />
+                  {fix === null ? null : (
+                    <Text as="span" variant="sub" className="text-foreground">
+                      {t(fix)}
+                    </Text>
+                  )}
+                </RowLines>
+                {action(line)}
+              </RowListItem>
+            );
+          })}
         </RowList>
       )}
       <PagedListFooter list={lines} />
