@@ -16,9 +16,10 @@ import {
  * or not, since a connection opened then may have carried the turn's calls
  * unmarked; a push it sent to GitHub, however that ended; or an accepted
  * `call_mcp` receipt naming the turn (a GitHub tool that writes at once, a
- * workspace MCP server's tool). A refused call left none. Null says the turn reached nothing only of a turn whose calls were
- * all answered by a release that writes the marks. A turn or attempt that is
- * not found is not known to have reached nothing: a trace.
+ * workspace MCP server's tool). A refused call left none. Null says the turn
+ * reached nothing only of a turn whose calls were all answered by a release
+ * that writes the marks. A turn or attempt that is not found is not known to
+ * have reached nothing: a trace.
  */
 export type CutTurnTrace =
   | "turn_unknown"
