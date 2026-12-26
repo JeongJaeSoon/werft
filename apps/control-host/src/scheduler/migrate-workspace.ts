@@ -7,8 +7,8 @@ import {
 } from "@werft-ai/execution-local-docker";
 import {
   createLogger,
-  setLogIdentity,
-  withheldParams,
+  printError,
+  startProcess,
 } from "@werft-ai/observability";
 import { messageOf } from "@werft-ai/platform";
 import { eq } from "drizzle-orm";
@@ -169,12 +169,12 @@ export async function runMigrateWorkspace(
   try {
     return await migrate(argv);
   } catch (error) {
-    console.error(withheldParams(messageOf(error)));
+    printError(messageOf(error));
     return 2;
   }
 }
 
 if (import.meta.main) {
-  setLogIdentity({ service: LOG_SERVICES.cli });
+  startProcess({ service: LOG_SERVICES.cli });
   process.exitCode = await runMigrateWorkspace(process.argv.slice(2));
 }

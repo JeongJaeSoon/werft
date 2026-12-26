@@ -4,6 +4,8 @@ import {
   logRecord,
   logsAt,
   renderLogRecord,
+  resolveLogFormat,
+  resolveLogLevel,
 } from "@werft-ai/system/log-record";
 
 /**
@@ -14,6 +16,20 @@ import {
 
 /** The `service` of every line the proxy writes. */
 export const PROXY_SERVICE = "werft-egress-proxy";
+
+export const proxyIdentity = (environment: NodeJS.ProcessEnv) => ({
+  service: PROXY_SERVICE,
+  version: environment.WERFT_VERSION?.trim() || "0.0.0-unknown",
+});
+
+/** For what a process did not catch: a LOG_LEVEL that names no level is one of these. */
+export const proxyStderrLogger = (environment: NodeJS.ProcessEnv) =>
+  createProxyLogger(
+    resolveLogLevel(),
+    (line) => console.error(line),
+    proxyIdentity(environment),
+    resolveLogFormat(),
+  );
 
 type ProxyLogFields = Readonly<Record<string, unknown>>;
 

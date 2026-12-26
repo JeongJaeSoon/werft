@@ -2,6 +2,7 @@ import {
   type RestoreExecutionResult,
   restoreExecutionAtomic,
 } from "@werft-ai/db";
+import { printError } from "@werft-ai/observability";
 import { messageOf } from "@werft-ai/platform";
 import { readArgs, withUsage, writtenReason } from "./cli-args.ts";
 import { runParsedDatabaseCommand } from "./database-command.ts";
@@ -82,7 +83,7 @@ export async function runCommand(): Promise<void> {
       if (ok) {
         console.log(line);
       } else {
-        console.error(line);
+        printError(line);
         process.exitCode = 1;
       }
     },

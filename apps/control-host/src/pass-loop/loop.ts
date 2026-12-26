@@ -1,4 +1,5 @@
 import { rename, writeFile } from "node:fs/promises";
+import { reportFailure } from "@werft-ai/observability";
 import { messageOf } from "@werft-ai/platform";
 import { onStopSignals } from "../role-start.ts";
 
@@ -598,9 +599,7 @@ export function servePasses(
     try {
       answer = await pass(current?.signal);
     } catch (error) {
-      // Loaded here: the healthcheck reads this file, and needs no database.
-      const { reportUncaught } = await import("../job-database.ts");
-      reportUncaught(error);
+      reportFailure(error);
       answer = { code: 1 };
     }
     current = undefined;

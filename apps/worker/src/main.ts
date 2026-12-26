@@ -1,12 +1,13 @@
 import { lstat, mkdir } from "node:fs/promises";
 import { WORKER_EXIT_LEASE_LOST } from "@werft-ai/contracts";
 import { removedTimerSettingsWarning } from "@werft-ai/contracts/settings";
-import { imageVersion } from "@werft-ai/observability";
+import { imageVersion, startProcess } from "@werft-ai/observability";
 
 import { createWorkerHost } from "./composition.ts";
 import { type WorkerEnvironment, workerConfigFromEnv } from "./config.ts";
 import { createConsoleLogger, WORKER_SERVICE } from "./console-logger.ts";
 import { denySameUserInspection } from "./process-hardening.ts";
+import { SecretScrubber, scrubbingLogger } from "./secret-scrubber.ts";
 import type { WorkerHost, WorkerRunSummary } from "./worker-host.ts";
 import type { WorkspaceLimitEvidence } from "./workspace-limit-mode.ts";
 import { WorkspaceObserver } from "./workspace-observer.ts";
@@ -33,6 +34,7 @@ export function measuredOnlyLimits(evidence: WorkspaceLimitEvidence): {
  */
 export async function main(
   environment: NodeJS.ProcessEnv & WorkerEnvironment = process.env,
+  onHost?: (host: WorkerHost) => void,
 ): Promise<WorkerRunSummary> {
   const config = workerConfigFromEnv(environment);
   await verifyWorkspace(config.runtime.cwd);
@@ -61,6 +63,7 @@ export async function main(
       ...measured.host,
     },
   });
+  onHost?.(host);
   const release = drainOnSignals(host);
   try {
     return await host.runLoop();
@@ -116,8 +119,28 @@ if (import.meta.main) {
   // First: before the launch environment is read and long before anything
   // that could read this process back is started.
   denySameUserInspection();
+  let host: WorkerHost | undefined;
+  const nonce = new SecretScrubber([process.env.WORKER_BOOTSTRAP_NONCE]);
+  const uncaught = scrubbingLogger(
+    createConsoleLogger({
+      level: process.env.LOG_LEVEL,
+      service: WORKER_SERVICE,
+      version: imageVersion(process.env),
+      write: (line) => console.error(line),
+    }),
+    () => host?.secrets ?? nonce,
+  );
+  startProcess({ service: WORKER_SERVICE }, (message, { event, error }) =>
+    uncaught.error(event, { message, error }),
+  );
   // Exits rather than waiting for the event loop to drain: a request the
   // shutdown stopped waiting for inside the stop grace would otherwise keep
   // the process alive for its full timeout, into the launcher's SIGKILL.
-  process.exit(exitCodeFor(await main()));
+  process.exit(
+    exitCodeFor(
+      await main(process.env, (made) => {
+        host = made;
+      }),
+    ),
+  );
 }

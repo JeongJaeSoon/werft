@@ -18,7 +18,11 @@
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { Database } from "@werft-ai/db";
-import { type StructuredLogger, setLogIdentity } from "@werft-ai/observability";
+import {
+  printError,
+  type StructuredLogger,
+  startProcess,
+} from "@werft-ai/observability";
 import { queueDatabaseUrl } from "./database-url.ts";
 import type {
   PassAnswer,
@@ -64,19 +68,19 @@ function parse(
 
 // `admin <command>`: an operator's one-shot command (cli/admin.ts), not a role.
 if (process.argv[2] === "admin") {
-  setLogIdentity({ service: LOG_SERVICES.cli });
+  startProcess({ service: LOG_SERVICES.cli });
   const { runAdmin } = await import("./cli/admin.ts");
   process.exit(await runAdmin(process.argv.slice(3)));
 }
 
 const parsed = parse(process.argv.slice(2));
 if (typeof parsed === "string") {
-  console.error(parsed);
+  printError(parsed);
   process.exit(2);
 }
 const { role, mode, dryRun } = parsed;
 // Before any role module loads: a logger made at its top names the role too.
-setLogIdentity({ service: LOG_SERVICES[role] });
+startProcess({ service: LOG_SERVICES[role] });
 
 if (role === "api") {
   const { removedTimerSettingsWarning } = await import(
@@ -101,7 +105,7 @@ if (role === "api") {
     new Date(),
     mode === "--alive" ? "alive" : "healthy",
   );
-  (healthy ? console.log : console.error)(reason);
+  (healthy ? console.log : printError)(reason);
   process.exitCode = healthy ? 0 : 1;
 } else if (mode === "--once") {
   let stop: AbortSignal | undefined;
@@ -117,18 +121,15 @@ if (role === "api") {
     );
     stop = controller.signal;
   }
-  const { runReported } = await import("./job-database.ts");
-  await runReported(async () => {
-    const { code } = await passOrWait(() => runOnce(role, stop, dryRun));
-    process.exitCode = code;
-    const { PASS_WAITING_EXIT, WAITING_REASON } = await import(
-      "./pass-loop/loop.ts"
-    );
-    // The loop says it for its own passes; here nothing else would.
-    if (code === PASS_WAITING_EXIT) {
-      console.error(`nothing was done: ${WAITING_REASON}`);
-    }
-  });
+  const { code } = await passOrWait(() => runOnce(role, stop, dryRun));
+  process.exitCode = code;
+  const { PASS_WAITING_EXIT, WAITING_REASON } = await import(
+    "./pass-loop/loop.ts"
+  );
+  // The loop says it for its own passes; here nothing else would.
+  if (code === PASS_WAITING_EXIT) {
+    printError(`nothing was done: ${WAITING_REASON}`);
+  }
 } else if (mode === "--serve") {
   const { servePasses } = await import("./pass-loop/loop.ts");
   servePasses((stop) => passOrWait(() => runOnce(role, stop)), {

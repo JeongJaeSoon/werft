@@ -1,11 +1,12 @@
 import type { Database } from "@werft-ai/db";
-import { createLogger, setLogIdentity } from "@werft-ai/observability";
-import { messageOf, UsageError } from "@werft-ai/platform";
 import {
-  openJobDatabase,
-  reportUncaught,
-  withJobDatabase,
-} from "../job-database.ts";
+  createLogger,
+  printError,
+  reportFailure,
+  startProcess,
+} from "@werft-ai/observability";
+import { messageOf, UsageError } from "@werft-ai/platform";
+import { openJobDatabase, withJobDatabase } from "../job-database.ts";
 import { LOG_SERVICES } from "../role-start.ts";
 
 /** What a command that opens its own database is handed; tests hand their own. */
@@ -71,12 +72,12 @@ export async function runIoCommand<E extends object = object>(
   main: (argv: string[], io: DatabaseCommandIo & E) => Promise<number>,
   extra?: E,
 ): Promise<void> {
-  setLogIdentity({ service: LOG_SERVICES.cli });
+  startProcess({ service: LOG_SERVICES.cli });
   try {
     process.exitCode = await main(Bun.argv.slice(2), {
       env: process.env,
       out: (line) => console.log(line),
-      err: (line) => console.error(line),
+      err: printError,
       async openDatabase(databaseUrl) {
         const { db, close } = openJobDatabase(
           name,
@@ -88,15 +89,15 @@ export async function runIoCommand<E extends object = object>(
       ...(extra as E),
     });
   } catch (error) {
-    reportUncaught(error);
+    reportFailure(error);
   }
 }
 
 /**
  * Reads this process's arguments with `parse` and runs `work` on a job pool
  * named `name`. Arguments that do not parse, or no `DATABASE_URL`, are an
- * operator's typo, not a crash: the message on stderr, exit 1, no stack. So
- * is an error `refusal` names; any other is reportUncaught's.
+ * operator's typo, not a crash: the message on stderr, exit 1. So is an error
+ * `refusal` names; any other is reportFailure's.
  */
 export async function runParsedDatabaseCommand<C>(
   name: string,
@@ -110,18 +111,18 @@ export async function runParsedDatabaseCommand<C>(
     withDatabase?: typeof withJobDatabase;
   } = {},
 ): Promise<void> {
-  setLogIdentity({ service: LOG_SERVICES.cli });
+  startProcess({ service: LOG_SERVICES.cli });
   let command: C;
   try {
     command = parse(Bun.argv.slice(2));
   } catch (error) {
-    console.error(messageOf(error));
+    printError(messageOf(error));
     process.exitCode = 1;
     return;
   }
   const databaseUrl = process.env.DATABASE_URL;
   if (!databaseUrl) {
-    console.error("DATABASE_URL is required");
+    printError("DATABASE_URL is required");
     process.exitCode = 1;
     return;
   }
@@ -131,8 +132,8 @@ export async function runParsedDatabaseCommand<C>(
     );
   } catch (error) {
     const refused = refusal(error);
-    if (refused === undefined) return reportUncaught(error);
-    console.error(refused);
+    if (refused === undefined) return reportFailure(error);
+    printError(refused);
     process.exitCode = 1;
   }
 }

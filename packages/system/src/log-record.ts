@@ -376,16 +376,31 @@ export function renderLogRecord(record: LogRecord, format: LogFormat): string {
 }
 
 /**
- * What nothing in the process caught, an error thrown or a promise nobody
- * waited for: `log` writes it as a log line, and the process ends with code
- * 1. Called once, before anything that could fail.
+ * Has `log` write what nothing in the process caught, called once and before
+ * anything that could fail. An error thrown ends the process with code 1. A
+ * promise nobody waited for does not, as in Bun without this: the process
+ * goes on, and ends with code 1 when its work is done.
  */
-export function exitOnUncaught(log: (error: Error) => void): void {
+export function logUncaught(
+  log: (message: string, fields: { event: string; error: Error }) => void,
+): void {
+  const asError = (thrown: unknown) =>
+    thrown instanceof Error ? thrown : new Error(String(thrown));
   process.on("uncaughtException", (thrown: unknown) => {
     try {
-      log(thrown instanceof Error ? thrown : new Error(String(thrown)));
+      log("The process ended on an error nothing caught", {
+        event: "process.uncaught",
+        error: asError(thrown),
+      });
     } finally {
       process.exit(1);
     }
+  });
+  process.on("unhandledRejection", (reason: unknown) => {
+    process.exitCode = 1;
+    log("A promise nobody waited for failed", {
+      event: "process.unhandled_rejection",
+      error: asError(reason),
+    });
   });
 }

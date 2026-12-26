@@ -40,6 +40,8 @@ export type RuntimeProcessObserver = {
     signal: NodeJS.Signals | number | null,
   ): void;
   onSpawn(pid: number): void;
+  /** The engine is being stopped, as it could not be kept from being read. */
+  onUnprotected?(error: Error): void;
 };
 
 /** What the host lends every runtime it creates. */

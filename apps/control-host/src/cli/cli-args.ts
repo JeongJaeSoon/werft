@@ -1,4 +1,5 @@
 import { type ParseArgsOptionsConfig, parseArgs } from "node:util";
+import { printError } from "@werft-ai/observability";
 import { maskSecretShapes } from "@werft-ai/system";
 
 // The commands' one argument reader. Each command keeps its own usage, words
@@ -21,8 +22,7 @@ export function writtenReason(typed: string | undefined): string | undefined {
   const reason = typed?.trim();
   if (reason === undefined) return undefined;
   const shown = maskSecretShapes(reason);
-  if (shown !== reason)
-    console.error("Key-shaped text in --reason was masked.");
+  if (shown !== reason) printError("Key-shaped text in --reason was masked.");
   return shown;
 }
 

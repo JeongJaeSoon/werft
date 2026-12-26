@@ -1,9 +1,5 @@
 import { parseArgs } from "node:util";
-import {
-  exitOnUncaught,
-  resolveLogFormat,
-  resolveLogLevel,
-} from "@werft-ai/system/log-record";
+import { logUncaught } from "@werft-ai/system/log-record";
 
 import { startAccessReports } from "./access-report.ts";
 import { startAddressReports } from "./address-report.ts";
@@ -33,8 +29,9 @@ import { createForwardAllow, type ForwardAllow } from "./forward-allow.ts";
 import { createLeafCerts } from "./leaf-certs.ts";
 import {
   createProxyLogger,
-  PROXY_SERVICE,
   type ProxyLogger,
+  proxyIdentity,
+  proxyStderrLogger,
 } from "./logger.ts";
 import {
   createModelCallReporter,
@@ -66,11 +63,6 @@ import { startRequestEnds } from "./request-ends.ts";
 import { sourceDigest } from "./source.ts";
 
 const MIB = 1024 * 1024;
-
-const proxyIdentity = (environment: NodeJS.ProcessEnv) => ({
-  service: PROXY_SERVICE,
-  version: environment.WERFT_VERSION?.trim() || "0.0.0-unknown",
-});
 
 /**
  * The only container on the worker network with a route off it. Workers
@@ -412,19 +404,7 @@ export function drainCapOf(args: string[]): number | undefined {
 }
 
 if (import.meta.main) {
-  // On stderr whatever LOG_LEVEL says: a bad LOG_LEVEL is one of these.
-  const crashes = createProxyLogger(
-    resolveLogLevel(),
-    (line) => console.error(line),
-    proxyIdentity(process.env),
-    resolveLogFormat(),
-  );
-  exitOnUncaught((error) =>
-    crashes.error("The process ended on an error nothing caught", {
-      event: "process.uncaught",
-      error,
-    }),
-  );
+  logUncaught(proxyStderrLogger(process.env).error);
   const server = await main(process.env, {
     drainCapMs: drainCapOf(process.argv.slice(2)),
   });

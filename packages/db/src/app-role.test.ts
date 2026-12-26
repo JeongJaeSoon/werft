@@ -132,12 +132,18 @@ describe("the role the apps connect as", () => {
 
   test("its file stands on pg and Node's own modules alone: compose runs it inside the image of the release before, which has no other file of this one", async () => {
     const source = await Bun.file(join(import.meta.dir, "app-role.ts")).text();
-    expect(
-      new Bun.Transpiler({ loader: "ts" })
-        .scanImports(source)
+    const imports = new Bun.Transpiler({ loader: "ts" }).scanImports(source);
+    const loaded = (kind: string) =>
+      imports
+        .filter((found) => found.kind === kind)
         .map(({ path }) => path)
-        .sort(),
-    ).toEqual(["node:crypto", "pg"]);
+        .sort();
+    expect(loaded("import-statement")).toEqual(["node:crypto", "pg"]);
+    // Done without in an image that has no such package or no such name.
+    expect(loaded("dynamic-import")).toEqual(["@werft-ai/observability"]);
+    expect(source).toContain(
+      'await import("@werft-ai/observability").catch(() => ({}));\n  startProcess?.(',
+    );
   });
 
   test("its run ends with the ready line, once the role is prepared", async () => {

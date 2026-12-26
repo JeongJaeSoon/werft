@@ -11,8 +11,12 @@ import {
   type SnapshotCarryState,
   snapshotCarryBeforeMigrate,
 } from "@werft-ai/db";
-import { createLogger, setLogIdentity } from "@werft-ai/observability";
-import { runReported, withJobDatabase } from "../job-database.ts";
+import {
+  createLogger,
+  printError,
+  startProcess,
+} from "@werft-ai/observability";
+import { withJobDatabase } from "../job-database.ts";
 import { LOG_SERVICES } from "../role-start.ts";
 import { carryInstallationConfig } from "./installation-config.ts";
 
@@ -67,13 +71,12 @@ async function main(): Promise<void> {
         process.env,
         process.argv.includes("--before-migrate"),
       );
-      for (const warning of warnings)
-        process.stderr.write(`note: ${warning}\n`);
+      for (const warning of warnings) printError(`note: ${warning}`);
     },
   );
 }
 
 if (import.meta.main) {
-  setLogIdentity({ service: LOG_SERVICES.cli });
-  await runReported(main);
+  startProcess({ service: LOG_SERVICES.cli });
+  await main();
 }

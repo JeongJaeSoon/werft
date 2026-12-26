@@ -3,7 +3,7 @@ import { Client } from "pg";
 
 // Compose mounts this file from the checkout into the migrate container, so
 // that an upgrade's compose file prepares the role even while the container
-// still runs the image of the release before it. It therefore imports only
+// still runs the image of the release before it. It therefore needs only
 // what every such image has: pg and Node's own modules.
 
 /**
@@ -75,6 +75,16 @@ export function migrateStepLine(
     message,
     fields,
   });
+}
+
+/**
+ * Has what a migrate step does not catch written as a log line, where the
+ * image can: that of the release before may have no `startProcess`.
+ */
+export async function startMigrateStep(): Promise<void> {
+  const { startProcess }: Partial<typeof import("@werft-ai/observability")> =
+    await import("@werft-ai/observability").catch(() => ({}));
+  startProcess?.({ service: MIGRATE_SERVICE });
 }
 
 const ROLE_NAME = /^[a-z_][a-z0-9_]*$/;
@@ -575,6 +585,7 @@ export function appPassword(environment: NodeJS.ProcessEnv): string {
 }
 
 if (import.meta.main) {
+  await startMigrateStep();
   const required = (name: string, value: string | undefined): string => {
     if (!value)
       throw new Error(`${name} is required to prepare the apps' database role`);

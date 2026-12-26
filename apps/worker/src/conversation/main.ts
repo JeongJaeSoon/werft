@@ -6,7 +6,7 @@ import {
   conversationRuntimeIdSchema,
 } from "@werft-ai/contracts";
 import { removedTimerSettingsWarning } from "@werft-ai/contracts/settings";
-import { imageVersion } from "@werft-ai/observability";
+import { imageVersion, startProcess } from "@werft-ai/observability";
 import { WorkerGatewayRequestError } from "@werft-ai/runtime-core";
 import { imageRuntime } from "../composition.ts";
 import {
@@ -157,8 +157,8 @@ export async function healthy(
 }
 
 /**
- * The process's exit code. A run that ends with an error leaves one JSON line
- * with the stack as a field, not the runtime's multi-line dump.
+ * The process's exit code. A run that ends with an error leaves one log line,
+ * not the runtime's multi-line dump.
  */
 export async function exitCodeOf(
   run: () => Promise<void>,
@@ -171,9 +171,8 @@ export async function exitCodeOf(
     const refused = error instanceof WorkerGatewayRequestError;
     logger.error("conversation_runtime.exited", {
       reason: refused ? "영구 오류라 종료" : "오류로 종료",
-      ...(refused ? { status: error.status, code: error.code } : {}),
-      error: messageOf(error),
-      stack: error instanceof Error ? error.stack : undefined,
+      ...(refused ? { status: error.status } : {}),
+      error: error instanceof Error ? error : new Error(messageOf(error)),
     });
     return 1;
   }
@@ -186,6 +185,7 @@ if (import.meta.main) {
   // First: before the launch environment is read and long before the engine,
   // which shares this uid, is started.
   denySameUserInspection();
+  startProcess({ service: CONVERSATION_RUNTIME_SERVICE });
   process.exit(
     await exitCodeOf(
       () => main(),

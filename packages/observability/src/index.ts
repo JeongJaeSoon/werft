@@ -7,9 +7,11 @@ import {
   type LogRecord,
   logRecord,
   logsAt,
+  logUncaught,
   renderLogRecord,
   resolveLogFormat,
   resolveLogLevel,
+  shownText,
 } from "@werft-ai/system/log-record";
 import type { LogIdName } from "@werft-ai/system/wire-values";
 
@@ -22,7 +24,6 @@ export {
   sanitizeText,
 } from "@werft-ai/system";
 export {
-  exitOnUncaught,
   LOG_FORMATS,
   LOG_LEVELS,
   type LogError,
@@ -225,4 +226,48 @@ export class StructuredLogger {
 
 export function createLogger(options: LoggerOptions = {}): StructuredLogger {
   return new StructuredLogger(options);
+}
+
+/** A logger whose lines leave stdout to the program's own output. */
+export function stderrLogger(): StructuredLogger {
+  return createLogger({
+    sinks: [
+      consoleLogSink(
+        (line) => console.error(line),
+        resolveLogFormat(undefined, process.stderr.isTTY === true),
+      ),
+    ],
+  });
+}
+
+let watched = false;
+
+/**
+ * What an entry point calls before anything that could fail: names the
+ * process on its log lines, and has what it does not catch written as one of
+ * them, on stderr. `log` is for a process that masks more than this does.
+ */
+export function startProcess(
+  identity: Parameters<typeof setLogIdentity>[0],
+  log: Parameters<typeof logUncaught>[0] = (message, fields) =>
+    stderrLogger().error(message, fields),
+): void {
+  setLogIdentity(identity);
+  if (watched) return;
+  watched = true;
+  logUncaught(log);
+}
+
+/** An error that ends the program's work, as a log line on stderr; the process will end with code 1. */
+export function reportFailure(error: unknown): void {
+  process.exitCode = 1;
+  stderrLogger().error("The program failed", {
+    event: "process.failed",
+    error: error instanceof Error ? error : new Error(String(error)),
+  });
+}
+
+/** A sentence for the person at the terminal, on stderr, masked as a log line is. */
+export function printError(text: string): void {
+  console.error(shownText(text));
 }

@@ -2,8 +2,8 @@ import { normalizeSessionTitle } from "@werft-ai/contracts";
 import { createPostgresSettingsDocumentStore } from "@werft-ai/db";
 import {
   createLogger,
-  setLogIdentity,
-  withheldParams,
+  printError,
+  startProcess,
 } from "@werft-ai/observability";
 import { type CatalogProviderConfig, messageOf } from "@werft-ai/platform";
 import { withJobDatabase } from "../job-database.ts";
@@ -688,7 +688,7 @@ export async function finished(
       outputs.status === 409 &&
       outputs.body?.error?.code === "CHECKPOINT_UNAVAILABLE"
     ) {
-      console.warn(
+      printError(
         `awaiting-recovery session ${sessionId}: CHECKPOINT_UNAVAILABLE; existing demo left unchanged`,
       );
       return true;
@@ -747,7 +747,7 @@ async function seedDemoData(
     (error: unknown) => error,
   );
   if (failure) {
-    if (signOut) console.error(String(signOut));
+    if (signOut) printError(String(signOut));
     throw failure.error;
   }
   if (signOut) throw signOut;
@@ -873,11 +873,11 @@ export async function runDemoData(
     try {
       refusal = demoDataRefusal(env, await connections(env));
     } catch (error) {
-      refusal = `cannot read the connections: ${withheldParams(messageOf(error))}`;
+      refusal = `cannot read the connections: ${messageOf(error)}`;
     }
   }
   if (refusal) {
-    console.error(`demo data refused: ${refusal}`);
+    printError(`demo data refused: ${refusal}`);
     process.exitCode = 2;
     return;
   }
@@ -887,7 +887,7 @@ export async function runDemoData(
     console.log(`${outcome} ${kind} ${name}`);
   }
   if (outcomes.some(({ outcome }) => outcome === "incomplete")) {
-    console.error(
+    printError(
       "demo data incomplete: a session above was left as an earlier run failed; `scripts/local.sh reset --fake-model` seeds it again",
     );
     process.exitCode = 1;
@@ -895,6 +895,6 @@ export async function runDemoData(
 }
 
 if (import.meta.main) {
-  setLogIdentity({ service: LOG_SERVICES.cli });
+  startProcess({ service: LOG_SERVICES.cli });
   await runDemoData();
 }

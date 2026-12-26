@@ -3,6 +3,7 @@ import {
   imageVersion,
   type StructuredLogger,
   setLogIdentity,
+  startProcess,
 } from "@werft-ai/observability";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool, type PoolClient } from "pg";
@@ -409,5 +410,6 @@ export async function main(
 }
 
 if (import.meta.main) {
+  startProcess({ service: MIGRATE_SERVICE });
   await main();
 }
