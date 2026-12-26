@@ -217,8 +217,13 @@ export function refusedFileNote(
   call: { tool_name: string; tool_use_id: string },
   names: readonly string[],
 ): string {
-  return `${call.tool_name} (${call.tool_use_id}) was refused because of a file name: ${names.map((name) => JSON.stringify(name)).join(", ")}. A file with such a name holds secrets, so no tool opens or writes it here. When you tell the user, name the file.`;
+  const note = `${call.tool_name} (${call.tool_use_id}) was refused because of a file name: ${names.map((name) => JSON.stringify(name)).join(", ")}. A file with such a name holds secrets, so no tool opens or writes it here. When you tell the user, name the file.`;
+  return call.tool_name === "Bash" ? `${note} ${CODE_AND_NO_FILE}` : note;
 }
+
+/** A shell line is matched as text, so code in it can read as such a name. */
+const CODE_AND_NO_FILE =
+  "Only if that text is code in your command and names no file: edit the source file that holds the code with the file editing tool, or look for the code with the built-in search. If it does name a file, do not try to reach that file or its contents in any other way.";
 
 const CLASSIFIER_ALLOW_REASON =
   "A person allowed this call once after auto mode refused it";

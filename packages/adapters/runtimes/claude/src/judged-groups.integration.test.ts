@@ -925,6 +925,11 @@ test("auto: a refusal by a file's name tells the model the name", async () => {
   ] as const) {
     const note = refusedFileNote({ tool_name: tool, tool_use_id: id }, [name]);
     expect(sent).toContain(JSON.stringify(note).slice(1, -1));
+    // Only a shell line can hold code that reads as a file's name.
+    expect(note.includes("file editing tool")).toBe(tool === "Bash");
+    expect(note.includes("do not try to reach that file")).toBe(
+      tool === "Bash",
+    );
   }
 }, 60_000);
 
