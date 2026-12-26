@@ -81,13 +81,15 @@ export class SecretScrubber {
       held instanceof Error && !seen.has(held)
         ? this.error(held, seen)
         : undefined;
-    const message = this.text(value.message);
+    // Anything may have been assigned to a name or a text.
+    const message = this.text(String(value.message));
     const scrubbed =
       value instanceof AggregateError
         ? new AggregateError(value.errors.map(under), message)
         : new Error(message);
-    scrubbed.name = this.text(value.name);
-    if (value.stack !== undefined) scrubbed.stack = this.text(value.stack);
+    scrubbed.name = this.text(String(value.name));
+    if (value.stack !== undefined)
+      scrubbed.stack = this.text(String(value.stack));
     const cause = under(value.cause);
     if (cause !== undefined) scrubbed.cause = cause;
     for (const [name, held] of Object.entries(value)) {

@@ -28,6 +28,7 @@ import {
 } from "../../github/ports/github-gate.ts";
 import { cleanBody } from "../change-request/pull-request-text.ts";
 import {
+  githubWriteNotTaken,
   type PushActor,
   receiptBy,
   requireGitHubWrite,
@@ -192,17 +193,11 @@ export function createGitHubWorkService(deps: {
     if (error.unsent) {
       const message =
         "Nothing was started: other writes to GitHub were ahead of this one for too long. Ask for the run again";
-      throw new SessionServiceError(
-        "BACKEND_UNAVAILABLE",
-        message,
-        undefined,
-        {
-          receipt_id: receiptId,
-          // A tool's answer has the details alone.
-          hint: message,
-        },
-        "github_write_not_taken",
-      );
+      throw githubWriteNotTaken("BACKEND_UNAVAILABLE", message, {
+        receipt_id: receiptId,
+        // A tool's answer has the details alone.
+        hint: message,
+      });
     }
     throw unavailable(receiptId);
   }
@@ -378,13 +373,11 @@ export function createGitHubWorkService(deps: {
           error: null,
         });
         const { code, message } = PULL_REQUEST_REFUSAL_ERRORS[refusal];
-        throw new SessionServiceError(
-          code,
-          message,
-          undefined,
-          { ...details, refusal, receipt_id: receiptId },
-          "github_write_not_taken",
-        );
+        throw githubWriteNotTaken(code, message, {
+          ...details,
+          refusal,
+          receipt_id: receiptId,
+        });
       }
       let review: { id: number; html_url: string };
       try {
@@ -451,12 +444,10 @@ export function createGitHubWorkService(deps: {
 }
 
 function unavailable(receiptId: string | null): SessionServiceError {
-  return new SessionServiceError(
+  return githubWriteNotTaken(
     "BACKEND_UNAVAILABLE",
     "GitHub did not take the call",
-    undefined,
     receiptId === null ? null : { receipt_id: receiptId },
-    "github_write_not_taken",
   );
 }
 

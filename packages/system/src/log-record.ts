@@ -165,7 +165,10 @@ const isFailedQuery = ({ query, params }: ErrorParts): boolean =>
 function namesOf(error: Error) {
   const { category, code, retryable, sourceCode } = error as ErrorParts;
   const kind = shownText(
-    isFailedQuery(error as ErrorParts) ? error.constructor.name : error.name,
+    // Anything may have been assigned to a name or a text.
+    String(
+      isFailedQuery(error as ErrorParts) ? error.constructor.name : error.name,
+    ),
   );
   return typeof category === "string" && typeof retryable === "boolean"
     ? {
@@ -191,7 +194,8 @@ function causesOf(error: Error): LogCause[] {
       defined<LogCause>({
         code,
         kind,
-        message: "severity" in cause ? undefined : shownText(cause.message),
+        message:
+          "severity" in cause ? undefined : shownText(String(cause.message)),
         source_code,
       }),
     );
@@ -229,7 +233,7 @@ export function logError(error: Error, withStack: boolean): LogError {
     category: names.category,
     retryable: names.retryable,
     kind: names.kind,
-    message: shownText(error.message),
+    message: shownText(String(error.message)),
     source: shownString((error as ErrorParts).source),
     source_code:
       names.source_code ??
@@ -376,31 +380,43 @@ export function renderLogRecord(record: LogRecord, format: LogFormat): string {
 }
 
 /**
- * Has `log` write what nothing in the process caught, called once and before
- * anything that could fail. An error thrown ends the process with code 1. A
- * promise nobody waited for does not, as in Bun without this: the process
- * goes on, and ends with code 1 when its work is done.
+ * Has `log` write what nothing in the process caught, an error thrown or a
+ * promise nobody waited for, and then ends the process with code 1, whether
+ * or not the line could be written. Called once, before anything that could
+ * fail. The line has to be out when `log` returns: nothing is waited for.
+ *
+ * Without this Bun goes on after a failure inside a request of `Bun.serve`,
+ * and after a promise that failed while the module still waited at its top.
  */
 export function logUncaught(
   log: (message: string, fields: { event: string; error: Error }) => void,
 ): void {
-  const asError = (thrown: unknown) =>
-    thrown instanceof Error ? thrown : new Error(String(thrown));
-  process.on("uncaughtException", (thrown: unknown) => {
+  const end = (message: string, event: string) => (thrown: unknown) => {
     try {
-      log("The process ended on an error nothing caught", {
-        event: "process.uncaught",
-        error: asError(thrown),
-      });
+      log(message, { event, error: readableError(thrown) });
     } finally {
       process.exit(1);
     }
-  });
-  process.on("unhandledRejection", (reason: unknown) => {
-    process.exitCode = 1;
-    log("A promise nobody waited for failed", {
-      event: "process.unhandled_rejection",
-      error: asError(reason),
-    });
-  });
+  };
+  process.on(
+    "uncaughtException",
+    end("The process ended on an error nothing caught", "process.uncaught"),
+  );
+  process.on(
+    "unhandledRejection",
+    end("A promise nobody waited for failed", "process.unhandled_rejection"),
+  );
+}
+
+/** What was thrown as an Error whose name and text can be read. */
+function readableError(thrown: unknown): Error {
+  try {
+    if (!(thrown instanceof Error)) return new Error(String(thrown));
+    // Reading either may throw, as either may be anything.
+    return typeof thrown.name === "string" && typeof thrown.message === "string"
+      ? thrown
+      : new Error(String(thrown.message));
+  } catch {
+    return new Error("What was thrown cannot be read");
+  }
 }

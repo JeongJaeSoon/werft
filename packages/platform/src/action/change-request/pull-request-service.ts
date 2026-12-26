@@ -62,6 +62,7 @@ import {
   stripEngineSignatures,
 } from "./pull-request-text.ts";
 import {
+  githubWriteNotTaken,
   mayDecidePush,
   type PushActor,
   receiptBy,
@@ -212,21 +213,15 @@ export function createPullRequestService(
         fields.reason_code === "agent_deleted"
           ? AGENT_DELETED_REFUSAL
           : message;
-      throw new SessionServiceError(
-        code,
-        said,
-        undefined,
-        {
-          ...details,
-          refusal,
-          receipt_id: receiptId,
-          ...(code === "GITHUB_REFUSED"
-            ? { reason_code: fields.reason_code ?? refusal }
-            : {}),
-          ...(fields.off_in == null ? {} : { off_in: fields.off_in }),
-        },
-        "github_write_not_taken",
-      );
+      throw githubWriteNotTaken(code, said, {
+        ...details,
+        refusal,
+        receipt_id: receiptId,
+        ...(code === "GITHUB_REFUSED"
+          ? { reason_code: fields.reason_code ?? refusal }
+          : {}),
+        ...(fields.off_in == null ? {} : { off_in: fields.off_in }),
+      });
     };
     const requireSubmit = () =>
       requireGitHubWrite(authorization, actor, sessionId);

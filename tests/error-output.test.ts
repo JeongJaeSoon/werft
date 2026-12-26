@@ -13,6 +13,7 @@ const ROOT = join(import.meta.dir, "..");
 const RUN_ONLY = [
   "apps/control-host/src/main.ts",
   "apps/control-host/src/wiring/skill-gate-process.ts",
+  "packages/adapters/runtimes/claude/src/image-verify.ts",
 ];
 
 /** Each names the process and logs what it does not catch. */
@@ -23,6 +24,8 @@ const STARTS =
 const NOT_INSTALLED: Readonly<Record<string, string>> = {
   "packages/adapters/execution/kubernetes/src/docker-pod-shape.ts":
     "prints a manifest for the deploy checks",
+  "packages/adapters/runtimes/claude/src/image-verify.ts":
+    "looks for the engine while the worker's image is built",
 };
 
 /** The files that write to stderr themselves, and why that is masked. */
@@ -77,7 +80,7 @@ const sources = new Map(
 describe("every program", () => {
   const programs = [...sources].filter(
     ([path, source]) =>
-      RUN_ONLY.includes(path) || source.includes("if (import.meta.main)"),
+      RUN_ONLY.includes(path) || /\bif \(import\.meta\.main\b/.test(source),
   );
 
   test("logs what it does not catch", () => {
@@ -94,7 +97,7 @@ describe("every program", () => {
     expect(
       [...sources]
         .filter(([, source]) =>
-          /\bconsole\s*\.\s*(?:error|warn)\b|\bprocess\.stderr\.write\b/.test(
+          /\bconsole\s*\.\s*(?:error|warn)\b|\bprocess\.stderr\.write\b|\bBun\.stderr\b/.test(
             source,
           ),
         )
@@ -216,23 +219,93 @@ test("the worker's hides what the process was given, which no shape tells", asyn
   );
 });
 
-test("a promise nobody waited for is one masked line, and the process goes on", async () => {
-  const { exit, stdout, lines } = await run(
-    [
-      "-e",
-      `const { startProcess } = await import("@werft-ai/observability");
-       startProcess({ service: "werft-api" });
-       void Promise.reject(new Error("refused " + process.env.PLANTED));
-       await Bun.sleep(20);
-       console.log("went on");`,
-    ],
-    { PLANTED: planted },
+describe("what nothing caught ends the process with code 1, after one masked line", () => {
+  const STARTED: Readonly<Record<string, string>> = {
+    "a program": `(await import("@werft-ai/observability"))
+      .startProcess({ service: "werft-api" });`,
+    "the egress proxy": `const { logUncaught } = await import("@werft-ai/system/log-record");
+      const { proxyStderrLogger } = await import("./apps/egress-proxy/src/logger.ts");
+      logUncaught(proxyStderrLogger(process.env).error);`,
+    "a worker that has a session": `const { startProcess } = await import("@werft-ai/observability");
+      const { uncaughtLog } = await import("./apps/worker/src/main.ts");
+      const { SecretScrubber } = await import("./apps/worker/src/secret-scrubber.ts");
+      const secrets = new SecretScrubber([process.env.HELD]);
+      startProcess({ service: "werft-worker" }, uncaughtLog(process.env, () => ({ secrets })));`,
+  };
+  const FAILS = {
+    "process.uncaught": "setTimeout(() => { throw failure; }, 1);",
+    "process.unhandled_rejection": "void Promise.reject(failure);",
+  };
+  const cases = Object.keys(STARTED).flatMap((who) =>
+    (Object.keys(FAILS) as (keyof typeof FAILS)[]).map(
+      (event) => [who, event] as const,
+    ),
   );
-  expect({ exit, stdout }).toEqual({ exit: 1, stdout: "went on\n" });
-  expect(lines).toHaveLength(1);
-  expect(JSON.parse(lines[0] ?? "")).toMatchObject({
-    event: "process.unhandled_rejection",
-    error: { message: "refused [REDACTED]" },
+
+  test.each(cases)("%s: %s", async (who, event) => {
+    // Shaped like nothing: only the worker, which holds it, can tell.
+    const held = `plain${crypto.randomUUID().replaceAll("-", "")}`;
+    const { exit, stdout, lines } = await run(
+      [
+        "-e",
+        `${STARTED[who]}
+         const failure = new Error("refused " + (process.env.HELD ?? "Bearer abc123"));
+         ${FAILS[event]}
+         await Bun.sleep(2_000);
+         console.log("went on");`,
+      ],
+      who.startsWith("a worker") ? { HELD: held } : {},
+    );
+    expect({ exit, stdout }).toEqual({ exit: 1, stdout: "" });
+    expect(lines).toHaveLength(1);
+    expect(JSON.parse(lines[0] ?? "")).toMatchObject({
+      level: "error",
+      event,
+      error: {
+        message: expect.stringMatching(/^refused (Bearer )?\[REDACTED\]$/),
+      },
+    });
+  });
+
+  test("inside a request, on a long line, and with a name or a text that is none", async () => {
+    const start = STARTED["a program"];
+    const failed = async (script: string) => {
+      const { exit, lines } = await run(["-e", `${start}\n${script}`], {});
+      expect([exit, lines.length]).toEqual([1, 1]);
+      return JSON.parse(lines[0] ?? "").error;
+    };
+    const [inRequest, long, unnamed, unreadable] = await Promise.all([
+      failed(`const server = Bun.serve({ port: 0, fetch() {
+          void Promise.reject(new Error("in a request"));
+          return new Response("ok");
+        } });
+        await fetch(server.url).catch(() => {});
+        await Bun.sleep(2_000);`),
+      failed(`throw new Error("x ".repeat(200_000));`),
+      failed(`throw Object.assign(new Error("said"), { name: undefined });`),
+      failed(`throw Object.defineProperty(new Error(), "message", {
+          get() { throw new Error("no"); },
+        });`),
+    ]);
+    expect(inRequest.message).toBe("in a request");
+    expect(long.message).toHaveLength(400_000);
+    expect(unnamed.message).toBe("said");
+    expect(unreadable.message).toBe("What was thrown cannot be read");
+  });
+
+  test("also when the line cannot be written", async () => {
+    const { exit, stdout } = await run(
+      [
+        "-e",
+        `const { logUncaught } = await import("@werft-ai/system/log-record");
+         logUncaught(() => { throw new Error("closed"); });
+         void Promise.reject(new Error("first"));
+         await Bun.sleep(2_000);
+         console.log("went on");`,
+      ],
+      {},
+    );
+    expect({ exit, stdout }).toEqual({ exit: 1, stdout: "" });
   });
 });
 

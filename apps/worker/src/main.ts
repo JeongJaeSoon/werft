@@ -119,23 +119,35 @@ export function exitCodeFor(summary: WorkerRunSummary): number {
   return summary.outcome === "failed" ? 1 : 0;
 }
 
+/**
+ * Writes the worker's last line, with nothing in it of what the process was
+ * started with or, once it has a session, of what that session holds.
+ */
+export function uncaughtLog(
+  environment: NodeJS.ProcessEnv,
+  host: () => Pick<WorkerHost, "secrets"> | undefined,
+): NonNullable<Parameters<typeof startProcess>[1]> {
+  const nonce = new SecretScrubber([environment.WORKER_BOOTSTRAP_NONCE]);
+  const logger = scrubbingLogger(
+    createConsoleLogger({
+      level: environment.LOG_LEVEL,
+      service: WORKER_SERVICE,
+      version: imageVersion(environment),
+      write: (line) => console.error(line),
+    }),
+    () => host()?.secrets ?? nonce,
+  );
+  return (message, { event, error }) => logger.error(event, { message, error });
+}
+
 if (import.meta.main) {
   // First: before the launch environment is read and long before anything
   // that could read this process back is started.
   denySameUserInspection();
   let host: WorkerHost | undefined;
-  const nonce = new SecretScrubber([process.env.WORKER_BOOTSTRAP_NONCE]);
-  const uncaught = scrubbingLogger(
-    createConsoleLogger({
-      level: process.env.LOG_LEVEL,
-      service: WORKER_SERVICE,
-      version: imageVersion(process.env),
-      write: (line) => console.error(line),
-    }),
-    () => host?.secrets ?? nonce,
-  );
-  startProcess({ service: WORKER_SERVICE }, (message, { event, error }) =>
-    uncaught.error(event, { message, error }),
+  startProcess(
+    { service: WORKER_SERVICE },
+    uncaughtLog(process.env, () => host),
   );
   // Exits rather than waiting for the event loop to drain: a request the
   // shutdown stopped waiting for inside the stop grace would otherwise keep

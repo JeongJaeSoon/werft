@@ -208,6 +208,45 @@ describe("the worker's console log", () => {
       expect(JSON.stringify(lines)).not.toContain(held);
     });
 
+    test("the errors a group of them holds are masked through the scrubbing wrapper", () => {
+      const { lines, logger } = recorded();
+      const held = "wep_egress-token-one";
+      const scrubbed = scrubbingLogger(
+        logger,
+        () => new SecretScrubber([held]),
+      );
+
+      scrubbed.error("worker.failed", {
+        error: new AggregateError(
+          [new Error(`first for ${held}`), new TypeError(`second for ${held}`)],
+          "every address failed",
+        ),
+      });
+
+      expect(lines[0]?.error).toMatchObject({
+        message: "every address failed",
+        causes: [
+          { kind: "Error", message: "first for [REDACTED]" },
+          { kind: "TypeError", message: "second for [REDACTED]" },
+        ],
+      });
+      expect(JSON.stringify(lines)).not.toContain(held);
+    });
+
+    test("one whose name and message are no text still leaves its line", () => {
+      const { lines, logger } = recorded();
+      const scrubbed = scrubbingLogger(logger, () => new SecretScrubber([]));
+
+      scrubbed.error("worker.failed", {
+        error: Object.assign(new Error("replaced"), { name: 7, message: null }),
+      });
+
+      expect(lines[0]).toMatchObject({
+        event: "worker.failed",
+        error: { kind: "7", message: "null" },
+      });
+    });
+
     describe("through the scrubbing wrapper at debug", () => {
       const held = ["wep_egress-token-one", "wln_nonce-one"];
       function wrapped() {
