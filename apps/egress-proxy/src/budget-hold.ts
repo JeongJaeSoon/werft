@@ -6,7 +6,8 @@ import { type HoldClock, lineGradeOf } from "./provider-line-hold.ts";
  * proxy holds the call while other calls hold what it needs of its budget.
  * An authorizer from before ignores it and refuses the call at once.
  */
-export const BUDGET_WAIT_HEADER = "x-werft-budget-wait";
+export const budgetWaitHeader = (waits: boolean): Record<string, string> =>
+  waits ? { "x-werft-budget-wait": "1" } : {};
 /** The reason a turn's call is told to wait for those calls. */
 const BUDGET_HELD = "budget_held";
 /** How soon a call waiting for the budget asks again. */
