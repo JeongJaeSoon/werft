@@ -8366,7 +8366,7 @@ export const API_ROUTE_DECLARATIONS = [
             session_id: EXAMPLE_SESSION_ID,
             agent_id: null,
             departed_user_id: EXAMPLE_USER_ID,
-            status: "stopped",
+            status: "idle",
             admission_state: "active",
             revision: 4,
             created_at: "2026-10-11T00:00:00.000Z",
