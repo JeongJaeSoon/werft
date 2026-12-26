@@ -1,7 +1,17 @@
 import type { EgressRequestLine } from "@werft-ai/contracts";
 import type { EgressAccessReadStore } from "@werft-ai/platform";
 import { maskedQuery } from "@werft-ai/system/redaction";
-import { and, asc, count, desc, eq, isNull, like, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  isNull,
+  like,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { presentTeamSince, sessionVisibleTo } from "../access-control/index.ts";
 import { unarchivedAgents } from "../agents/index.ts";
@@ -14,11 +24,13 @@ import {
 } from "../cursors.ts";
 import type { Database } from "../queries.ts";
 import {
+  agents,
   apiConnections,
   egressAccesses,
   egressRequests,
   sessions,
   turns,
+  users,
 } from "../schema.ts";
 import { sessionCleanedUp } from "./cleanup-hidden.ts";
 import { sessionAgentOf } from "./egress-denials.ts";
@@ -47,6 +59,7 @@ export function createPostgresEgressAccessRead(
       connection_id,
       key_level,
       requester_id,
+      linesOnly,
       cursor: after,
       limit,
     }) {
@@ -61,12 +74,19 @@ export function createPostgresEgressAccessRead(
         eq(apiConnections.workspaceId, egressRequests.workspaceId),
         eq(apiConnections.id, egressRequests.connectionId),
       );
-      const asked = and(
+      const requester = and(
+        eq(egressRequests.requesterKind, "user"),
+        eq(sql`${users.id}::text`, egressRequests.requesterId),
+      );
+      const within = and(
         eq(egressRequests.workspaceId, workspaceId),
         agentId === undefined ? undefined : eq(egressRequests.agentId, agentId),
         agentId !== undefined && presentTeamOnly
           ? sql`${egressRequests.allowedAt} >= ${presentTeamSince(sql`${agentId}::uuid`)}`
           : undefined,
+      );
+      const asked = and(
+        within,
         connection_id
           ? eq(egressRequests.connectionId, connection_id)
           : undefined,
@@ -86,12 +106,19 @@ export function createPostgresEgressAccessRead(
           row: egressRequests,
           sequence: turns.sequence,
           connectionName: apiConnections.name,
+          agentName: agents.name,
+          requesterName: users.displayName,
           cursorAt: sql<string>`${egressRequests.allowedAt}::text`,
         })
         .from(egressRequests)
         .innerJoin(sessions, eq(sessions.id, egressRequests.sessionId))
         .leftJoin(turns, eq(turns.id, egressRequests.turnId))
         .leftJoin(apiConnections, named)
+        .leftJoin(
+          agents,
+          and(eq(agents.id, egressRequests.agentId), isNull(agents.deletedAt)),
+        )
+        .leftJoin(users, requester)
         .where(
           and(
             asked,
@@ -107,8 +134,22 @@ export function createPostgresEgressAccessRead(
         .orderBy(desc(egressRequests.allowedAt), desc(egressRequests.id))
         .limit(limit + 1)
         .catch(rethrowCursorCastError);
+      // Whatever the filters, so picking one person leaves the others to pick.
+      const requesters =
+        after || linesOnly
+          ? undefined
+          : await db
+              .selectDistinct({
+                requester_id: users.id,
+                requester_name: users.displayName,
+              })
+              .from(egressRequests)
+              .innerJoin(sessions, eq(sessions.id, egressRequests.sessionId))
+              .innerJoin(users, requester)
+              .where(and(within, viewable))
+              .orderBy(asc(users.displayName), asc(users.id));
       const unseen =
-        after || requester_id
+        after || linesOnly || requester_id
           ? undefined
           : await db
               .select({
@@ -145,35 +186,39 @@ export function createPostgresEgressAccessRead(
       const page = rows.slice(0, limit);
       const last = page.at(-1);
       return {
-        items: page.map(({ row, sequence, connectionName }) => ({
-          id: row.id,
-          agent_id: row.agentId,
-          session_id: row.sessionId,
-          turn_id: sequence === null ? null : String(sequence),
-          requester_kind: row.requesterKind,
-          requester_id: row.requesterId,
-          connection_id: row.connectionId,
-          connection_name: connectionName,
-          identity: row.identity as EgressRequestLine["identity"],
-          key_level:
-            row.keySubject === null
-              ? "none"
-              : row.keySubject === "workspace"
-                ? "workspace"
-                : "agent",
-          key_version: row.keyVersion,
-          method: row.method,
-          host: row.host,
-          port: row.port,
-          path: maskedRecordedPath(row.path),
-          path_truncated: row.pathTruncated,
-          allowed_at: iso(row.allowedAt),
-          ended_at: row.endedAt === null ? null : iso(row.endedAt),
-          status: row.status,
-          bytes_sent: row.bytesSent,
-          bytes_received: row.bytesReceived,
-          end_reason: row.endReason as EgressRequestLine["end_reason"],
-        })),
+        items: page.map(
+          ({ row, sequence, connectionName, agentName, requesterName }) => ({
+            id: row.id,
+            agent_id: row.agentId,
+            agent_name: agentName,
+            session_id: row.sessionId,
+            turn_id: sequence === null ? null : String(sequence),
+            requester_kind: row.requesterKind,
+            requester_id: row.requesterId,
+            requester_name: requesterName,
+            connection_id: row.connectionId,
+            connection_name: connectionName,
+            identity: row.identity as EgressRequestLine["identity"],
+            key_level:
+              row.keySubject === null
+                ? "none"
+                : row.keySubject === "workspace"
+                  ? "workspace"
+                  : "agent",
+            key_version: row.keyVersion,
+            method: row.method,
+            host: row.host,
+            port: row.port,
+            path: maskedRecordedPath(row.path),
+            path_truncated: row.pathTruncated,
+            allowed_at: iso(row.allowedAt),
+            ended_at: row.endedAt === null ? null : iso(row.endedAt),
+            status: row.status,
+            bytes_sent: row.bytesSent,
+            bytes_received: row.bytesReceived,
+            end_reason: row.endReason as EgressRequestLine["end_reason"],
+          }),
+        ),
         nextCursor:
           rows.length > limit && last
             ? encodeCreatedAtCursor({
@@ -182,6 +227,7 @@ export function createPostgresEgressAccessRead(
               })
             : null,
         ...(unseen && { unseen }),
+        ...(requesters && { requesters }),
       };
     },
 
@@ -257,18 +303,24 @@ export function createPostgresEgressAccessRead(
         return null;
       }
       const cursor = after ? decodeEgressAccessSummaryCursor(after) : null;
-      const lastAt = sql<Date>`max(${egressAccesses.lastAt})`.mapWith(
-        egressAccesses.lastAt,
-      );
+      const utcDate = (at: SQL) =>
+        sql<string>`to_char(${at} AT TIME ZONE 'UTC', 'YYYY-MM-DD')`;
+      const lastOn = utcDate(sql`max(${egressAccesses.lastAt})`);
       const teamSince =
         agentId !== undefined && presentTeamOnly
           ? presentTeamSince(sql`${agentId}::uuid`)
           : undefined;
       const total = (column: AnyPgColumn) =>
         sql<number>`sum(${column})`.mapWith(Number);
-      // The line's least row id, so a page can end between two lines of the
-      // same last_at.
-      const key = sql<string>`min(${egressAccesses.id}::text)`;
+      // What a line is folded by, so no two lines of one day are the same.
+      const named = [
+        egressAccesses.host,
+        egressAccesses.port,
+        egressAccesses.route,
+        sql`coalesce(${egressAccesses.routeRef}, '')`,
+        egressAccesses.network,
+        sql`coalesce(${egressAccesses.agentId}::text, '')`,
+      ];
       const rows = await db
         .select({
           agentId: egressAccesses.agentId,
@@ -278,13 +330,12 @@ export function createPostgresEgressAccessRead(
           port: egressAccesses.port,
           network: egressAccesses.network,
           // Of a turn that went on through the change, from the change.
-          firstAllowedAt: (teamSince === undefined
-            ? sql<Date>`min(${egressAccesses.firstAllowedAt})`
-            : sql<Date>`min(greatest(${egressAccesses.firstAllowedAt}, ${teamSince}))`
-          ).mapWith(egressAccesses.firstAllowedAt),
-          lastAt,
-          cursorAt: sql<string>`${lastAt}::text`,
-          key,
+          firstOn: utcDate(
+            teamSince === undefined
+              ? sql`min(${egressAccesses.firstAllowedAt})`
+              : sql`min(greatest(${egressAccesses.firstAllowedAt}, ${teamSince}))`,
+          ),
+          lastOn,
           turns: count(egressAccesses.turnId),
           connections: total(egressAccesses.connections),
           bytesSent: total(egressAccesses.bytesSent),
@@ -311,12 +362,11 @@ export function createPostgresEgressAccessRead(
         )
         .having(
           cursor
-            ? sql`(${lastAt}, ${key}) < (${cursor.last_at}::timestamptz, ${cursor.key})`
+            ? sql`(${lastOn} < ${cursor.last_on} OR (${lastOn} = ${cursor.last_on} AND (${sql.join(named, sql`, `)}) > (${cursor.host}, ${cursor.port}::integer, ${cursor.route}, ${cursor.route_ref}, ${cursor.network}, ${cursor.agent})))`
             : undefined,
         )
-        .orderBy(desc(lastAt), desc(key))
-        .limit(limit + 1)
-        .catch(rethrowCursorCastError);
+        .orderBy(desc(lastOn), ...named.map((name) => asc(name)))
+        .limit(limit + 1);
       const page = rows.slice(0, limit);
       const last = page.at(-1);
       return {
@@ -327,8 +377,8 @@ export function createPostgresEgressAccessRead(
           host: row.host,
           port: row.port,
           network: row.network,
-          first_allowed_at: iso(row.firstAllowedAt),
-          last_at: iso(row.lastAt),
+          first_on: row.firstOn,
+          last_on: row.lastOn,
           turns: row.turns,
           connections: row.connections,
           bytes_sent: row.bytesSent,
@@ -337,8 +387,13 @@ export function createPostgresEgressAccessRead(
         nextCursor:
           rows.length > limit && last
             ? encodeEgressAccessSummaryCursor({
-                last_at: last.cursorAt,
-                key: last.key,
+                last_on: last.lastOn,
+                host: last.host,
+                port: last.port,
+                route: last.route,
+                route_ref: last.routeRef ?? "",
+                network: last.network,
+                agent: last.agentId ?? "",
               })
             : null,
       };

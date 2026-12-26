@@ -25,6 +25,7 @@ import {
   createPostgresConversationStore,
   createPostgresConversationTasks,
   createPostgresConversationTurnQueue,
+  createPostgresHandoffLineStore,
   createPostgresHideAsks,
   createPostgresInstallationSettingsStore,
   createPostgresJudgmentAnswers,
@@ -192,6 +193,7 @@ import {
   slackChannelKindCheckStep,
 } from "./channel-kind-check.ts";
 import { slackFollowUpStep, slackFollowUpWakes } from "./follow-up-wakes.ts";
+import { slackHandoffWakes } from "./handoff-wakes.ts";
 import { slackLinkedKindFill } from "./linked-kinds.ts";
 import { slackLookAroundChannels } from "./look-around-channels.ts";
 import { slackMemberNoticeStep } from "./member-notices.ts";
@@ -1277,6 +1279,7 @@ async function slackPass({
         foot,
         bindings: createPostgresSurfaceBindingStore(db),
         members,
+        handoffLines: createPostgresHandoffLineStore(db),
         sharingOf: slackOutboxSharing({ db, secretKey, slack: slackApi }),
         ...wireOutboxReadChecks(
           {
@@ -1342,6 +1345,11 @@ async function slackPass({
         })({ limit: settings.batchSize, deadline }),
       logger,
       "thread waits",
+    );
+    await slackFollowUpStep(
+      () => slackHandoffWakes(wakeDeps)({ deadline }),
+      logger,
+      "handoffs",
     );
     await slackChannelIntroductionStep(
       () =>

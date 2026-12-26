@@ -229,6 +229,10 @@ For shared support-window and restore principles see [Upgrade compatibility in S
 
 The migrate Job of the release after `v0.6.20` changes nothing and fails if releases or activation events of the retired Codex engine are left. **Before you upgrade**, count them with the SQL in [the matching section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#남은-codex-기록을-먼저-지우는-릴리스), and delete any as it says. For the table and rows this release deletes, see [the section after it](/run-server/self-hosting/upgrade-compose#쓰지-않는-표와-행을-지우는-릴리스).
 
+### Release where an agent hands work to another agent [#에이전트가-다른-에이전트에게-일을-맡기는-릴리스]
+
+From the release after `v0.6.20`, an agent can hand work to another agent. After a rollback to an earlier release, the answers that came back from handed work are visible to everyone who can see the session that handed it over. For what to do before rolling back, see [the matching section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#에이전트가-다른-에이전트에게-일을-맡기는-릴리스).
+
 ### The migrations of this release [#이-판의-migration]
 
 The migrate Job of the release after `v0.6.19` runs 40 migrations. They can take long on large tables, so before you upgrade, see the tables and what is deleted in [the section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#v0619-다음-판의-migration).

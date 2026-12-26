@@ -229,6 +229,10 @@ scheduler는 worker가 내려간 지 24시간이 넘은 열린 세션의 작업 
 
 `v0.6.20` 다음 판의 migrate Job은 없어진 Codex 엔진의 release와 활성화 기록이 남아 있으면 아무것도 바꾸지 않고 실패한다. **올리기 전에** [단일 서버 업그레이드의 해당 릴리스 절](/run-server/self-hosting/upgrade-compose#남은-codex-기록을-먼저-지우는-릴리스)의 SQL로 남은 수를 확인하고, 있으면 그 절대로 지운다. 이 판이 지우는 표와 행은 [그다음 절](/run-server/self-hosting/upgrade-compose#쓰지-않는-표와-행을-지우는-릴리스)에서 본다.
 
+### 에이전트가 다른 에이전트에게 일을 맡기는 릴리스
+
+`v0.6.20` 다음 판부터 에이전트가 다른 에이전트에게 일을 맡긴다. 앞선 판으로 되돌리면, 맡긴 일에서 돌아온 답은 맡긴 세션을 볼 수 있는 사람 모두에게 보인다. 되돌리기 전에 할 일은 [단일 서버 업그레이드의 해당 릴리스 절](/run-server/self-hosting/upgrade-compose#에이전트가-다른-에이전트에게-일을-맡기는-릴리스)을 본다.
+
 ### 이 판의 migration
 
 `v0.6.19` 다음 판의 migrate Job은 migration 40개를 돌린다. 큰 표에서 오래 걸릴 수 있으니 올리기 전에 [단일 서버 업그레이드의 해당 절](/run-server/self-hosting/upgrade-compose#v0619-다음-판의-migration)에서 표와 지우는 것을 본다.

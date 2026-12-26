@@ -4,6 +4,7 @@ import {
   eq,
   exists,
   isNull,
+  ne,
   not,
   or,
   type SQL,
@@ -26,7 +27,7 @@ import {
  *
  * `opensAddress` says the address needs no allow of its own: a workspace
  * admin registered it, on this connection or on a workspace one this
- * connection overrides.
+ * connection overrides. `without` answers as if that connection were deleted.
  */
 export function agentApiConnectionFields(
   db: Database,
@@ -34,9 +35,12 @@ export function agentApiConnectionFields(
     workspaceId: string;
     agentId: string;
     address?: { host: string; port: number };
+    without?: string | undefined;
   },
 ) {
   const one = { one: sql`1` };
+  const kept = (connectionId: SQL) =>
+    of.without === undefined ? undefined : ne(connectionId, of.without);
   const theirs = alias(apiConnectionFields, "workspace_fields");
   const mine = alias(apiConnectionFields, "agent_fields");
   const agentSubject = `agent:${of.agentId.toLowerCase()}`;
@@ -80,7 +84,12 @@ export function agentApiConnectionFields(
           eq(mine.agentId, of.agentId),
         ),
       )
-      .where(eq(theirs.connectionId, apiConnections.id)),
+      .where(
+        and(
+          eq(theirs.connectionId, apiConnections.id),
+          kept(sql`${mine.connectionId}`),
+        ),
+      ),
   );
   // This connection overrides a workspace one that opens the same address.
   const overridesAnOpenOne =
@@ -101,6 +110,7 @@ export function agentApiConnectionFields(
             .where(
               and(
                 eq(mine.connectionId, apiConnections.id),
+                kept(sql`${theirs.connectionId}`),
                 goesTo(sql`${theirs.connectionId}`),
                 holdsKey(sql`${theirs.connectionId}`, "workspace"),
               ),
@@ -130,6 +140,7 @@ export function agentApiConnectionFields(
     .where(
       and(
         eq(apiConnections.workspaceId, of.workspaceId),
+        kept(id),
         or(
           and(
             isNull(apiConnections.agentId),

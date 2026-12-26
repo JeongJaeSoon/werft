@@ -58,7 +58,11 @@ export { CLOSE, openDrainReceipt, TERMINATE } from "./drain.ts";
 export type { CancelledAddressRequest } from "./egress-allow-requests.ts";
 export { placedFor } from "./egress-bundle-match.ts";
 export { keepEgressDenial } from "./egress-denials.ts";
-export { createPostgresEgressForwardRead } from "./egress-forward.ts";
+export {
+  createPostgresEgressForwardRead,
+  gateOpens,
+  publicWebReadFor,
+} from "./egress-forward.ts";
 export { egressTurnStopped, lastHandedTurn } from "./egress-turn.ts";
 export {
   cancelWaitingRequests,
@@ -79,6 +83,11 @@ export {
   holdAttemptFence,
 } from "./fence.ts";
 export { sessionFrozen } from "./frozen.ts";
+export type {
+  HandedInput,
+  HandedSessionParticipation,
+  HandingSessionParticipation,
+} from "./handed-participation.ts";
 export {
   type HiddenSession,
   hiddenSession,
@@ -123,7 +132,7 @@ export type {
   OutsideStop,
   OutsideStopParticipation,
 } from "./outside-stop.ts";
-export { parkedGroupWaits } from "./parked-group-waits.ts";
+export { parkedGroupWaits, parkStanding } from "./parked-group-waits.ts";
 export { hasRestorePoint } from "./pause-policy.ts";
 export { createPostgresPendingRequests } from "./pending-requests.ts";
 export {
@@ -371,6 +380,7 @@ export {
 } from "./tool-calls.ts";
 export { carriedTurnRefusal, turnCallerRefusal } from "./turn-caller-limit.ts";
 export { slotOnItsWayBack } from "./turn-end-return.ts";
+export { turnInterruptPending } from "./turn-interrupts.ts";
 export {
   type AfterTurnResultAlias,
   actorOfTurn,
@@ -461,6 +471,7 @@ export {
   type WarmSeatState,
   warmLaunchStore,
 } from "./warm-launches.ts";
+export { withheldEventPayload } from "./withheld-events.ts";
 export {
   endedTurnMark,
   personStop,

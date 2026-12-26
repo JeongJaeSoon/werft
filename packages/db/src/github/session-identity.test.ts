@@ -321,6 +321,75 @@ describe("[보안] the App's name on a session's own requests", () => {
     expect(await sessionGitHubApi(db, world.sessionId, at(HOST))).toBeNull();
   });
 
+  test("GitHub's API and an Enterprise Server's stay shut to a session that started with GitHub off, whatever its agent has since", async () => {
+    const HOST = "ghe.example.invalid";
+    await db.insert(catalogRepositories).values({
+      id: randomUUID(),
+      owner: "acme",
+      name: "app",
+      url: `https://${HOST}/acme/app.git`,
+      branch: "main",
+      authKind: "github_app_explicit",
+      auth: {
+        kind: "github_app",
+        api_base: `https://${HOST}/api/v3`,
+        stored: "repository:enterprise",
+      },
+      credentialSource: "stored",
+      source: "seed",
+      network: "private",
+    });
+    const [report] = await db
+      .select({ hash: workerCredentials.tokenHash })
+      .from(workerCredentials)
+      .where(
+        and(
+          eq(workerCredentials.attemptId, world.attemptId),
+          eq(workerCredentials.purpose, "egress_report"),
+        ),
+      );
+    if (!report) throw new Error("the attempt has no report credential");
+    const outcomes = () =>
+      Promise.all(
+        ["api.github.com", HOST].map(
+          async (host) =>
+            (
+              await createPostgresEgressForwardRead(db).find({
+                tokenHash: report.hash,
+                host,
+                port: 443,
+                entryRules: true,
+                apiConnections: true,
+              })
+            ).outcome,
+        ),
+      );
+    await db.insert(agentGitHubSettings).values({
+      agentId: world.agentId,
+      workspaceId: world.workspaceId,
+      repositories: [],
+      pushApproval: false,
+      features: GITHUB_POLICY_CLOSED.features,
+      actionsAllow: [],
+    });
+    const startedWith = (enabled: boolean) =>
+      db.update(sessions).set({
+        githubPolicySource: "agent",
+        githubPolicyStart: {
+          enabled,
+          revision: 1,
+          settings: { ...GITHUB_POLICY_CLOSED, push_approval: false },
+        },
+      });
+    await startedWith(true);
+    expect(await outcomes()).toEqual(["listed", "listed"]);
+    await startedWith(false);
+    await db.update(agents).set({ githubEnabled: false });
+    expect(await outcomes()).toEqual(["unlisted", "unlisted"]);
+    await db.update(agents).set({ githubEnabled: true });
+    expect(await outcomes()).toEqual(["unlisted", "unlisted"]);
+  });
+
   test("a look-around run reads both of them in the App's name, and a proxy that would let a write through is opened neither", async () => {
     const HOST = "ghe.example.invalid";
     await db.insert(catalogRepositories).values({

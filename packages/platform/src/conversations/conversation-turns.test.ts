@@ -524,6 +524,11 @@ describe("conversation turns over the memory queue", () => {
   });
 
   test("a turn queued with follow-up tools carries them only to a runtime that said it takes them, each field on its own", async () => {
+    const HANDS_ON = {
+      name: "hand_work",
+      description: "Hands work on.",
+      input_schema: { type: "object" },
+    };
     const taken = async (
       takes: readonly string[] | undefined,
       followUps: readonly string[] | undefined,
@@ -538,6 +543,7 @@ describe("conversation turns over the memory queue", () => {
           repository_read_tools: ["list_repositories"],
           channel_read_tools: ["read_channel"],
           wait_tools: ["wait_for"],
+          handoff_tools: [HANDS_ON],
           ...(followUps === undefined
             ? {}
             : { follow_up_tools: [...followUps] }),
@@ -583,6 +589,11 @@ describe("conversation turns over the memory queue", () => {
     expect(followUpsOnly).not.toHaveProperty("wait_tools");
     expect((await taken(["wait_tools"], tools)).wait_tools).toEqual([
       "wait_for",
+    ]);
+    // Nor the tools that hand work on.
+    expect(followUpsOnly).not.toHaveProperty("handoff_tools");
+    expect((await taken(["handoff_tools"], tools)).handoff_tools).toEqual([
+      HANDS_ON,
     ]);
     // A turn queued with none has none, whatever its runtime takes.
     expect(await taken(["follow_up_tools"], undefined)).not.toHaveProperty(

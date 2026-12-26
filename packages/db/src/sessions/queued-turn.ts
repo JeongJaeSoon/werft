@@ -1,0 +1,79 @@
+import type { RequesterAuth, SurfaceKind } from "@werft-ai/contracts";
+import { sql } from "drizzle-orm";
+import type { Database } from "../queries.ts";
+import { turns } from "../schema.ts";
+import { enqueueWithin } from "./enqueue.ts";
+import type { TurnGiven, TurnPlace } from "./input-participation.ts";
+import { newTurnQueue, turnPersonFlags } from "./queue-keys.ts";
+
+export async function insertQueuedTurn(
+  tx: Database,
+  input: {
+    callerChannel?: string | null;
+    callerLimitDigest?: string | null;
+    sessionId: string;
+    sequence: number;
+    message: string;
+    actorId: string | null;
+    channel: SurfaceKind | null;
+    place: TurnPlace | null;
+    traceContext?: string | null;
+    usageBasis?: string | null;
+    usageTeamId?: string | null;
+    requesterKind?: string | null;
+    requesterId?: string | null;
+    requesterAuth?: RequesterAuth | null;
+    given: TurnGiven;
+    /** The lost turn this one continues, whose input it already is. */
+    continues?: number;
+    handedOn: boolean;
+  },
+) {
+  // now() is the transaction start, which can precede a competing append
+  // that won the session lock first; clock_timestamp() keeps created_at
+  // ordered like sequence.
+  const [turn] = await tx
+    .insert(turns)
+    .values({
+      sessionId: input.sessionId,
+      sequence: input.sequence,
+      message: input.message,
+      status: "queued",
+      createdAt: sql`clock_timestamp()`,
+      actorId: input.actorId,
+      channel: input.channel,
+      slackMessage: input.place,
+      traceContext: input.traceContext ?? null,
+      usageBasis: input.usageBasis ?? null,
+      usageTeamId: input.usageTeamId ?? null,
+      requesterKind: input.requesterKind ?? null,
+      requesterId: input.requesterId ?? null,
+      requesterAuth: input.requesterAuth ?? null,
+      callerChannel: input.callerChannel ?? null,
+      callerLimitDigest: input.callerLimitDigest ?? null,
+      // Decided now: the lost turn's input is this turn's own.
+      ...(input.continues === undefined
+        ? {}
+        : {
+            prependedTurn: input.continues,
+            prependSkipReason: "continuation" as const,
+          }),
+      sources: input.given.sources,
+      textAuthors: input.given.textAuthors,
+      ...turnPersonFlags(input),
+      ...(await newTurnQueue(tx, input)),
+    })
+    .returning({ id: turns.id });
+  if (!turn) throw new Error("Failed to insert turn");
+  await enqueueWithin(tx, {
+    sessionId: input.sessionId,
+    turnId: turn.id,
+    payload: { message: input.message },
+  });
+}
+
+/** What a turn is given, with who wrote what another agent passed on in it. */
+export const withAuthors = (
+  given: TurnGiven,
+  authors: TurnGiven["textAuthors"] = [],
+): TurnGiven => ({ ...given, textAuthors: [...given.textAuthors, ...authors] });

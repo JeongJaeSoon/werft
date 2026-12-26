@@ -115,6 +115,7 @@ import {
   rosterSearch,
 } from "./routes/roster.tsx";
 import { RuntimePackagesScreen } from "./routes/runtime-packages.tsx";
+import { SecretsScreen, secretsSearch } from "./routes/secrets.tsx";
 import {
   SessionCleanupsScreen,
   type SessionCleanupsSearch,
@@ -492,6 +493,13 @@ const networkAccess = createRoute({
   component: NetworkAccessScreen,
 });
 
+const secrets = createRoute({
+  getParentRoute: () => authed,
+  path: "/settings/workspace/secrets",
+  validateSearch: secretsSearch,
+  component: SecretsScreen,
+});
+
 const settingsTransfer = createRoute({
   getParentRoute: () => authed,
   path: "/settings/workspace/transfer",
@@ -832,6 +840,7 @@ const routeTree = root.addChildren([
     mcpServers,
     mcpServer,
     networkAccess,
+    secrets,
     settingsTransfer,
     skills,
     skillRepository,
