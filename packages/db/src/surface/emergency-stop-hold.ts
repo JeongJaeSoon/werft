@@ -5,6 +5,7 @@ import {
   DEFAULT_USER_LOCALE,
   SLACK_NOTICE_MESSAGES,
   type SlackNoticeMessage,
+  TURN_EMERGENCY_STOPPED_REASON,
   type UserLocale,
 } from "@werft-ai/contracts";
 import {
@@ -228,6 +229,29 @@ export async function stopAtSend(
       FROM slack_outbox o WHERE o.id = ${id}::uuid`),
   );
   return row ?? { held: false, ends: false };
+}
+
+/**
+ * Whether outbox row `id`, about to be put back for a retry, ends instead: a
+ * stop marked it or holds over it, and it never goes out once the stop is
+ * over. The row is locked first, so a stop marking it waits for this: a retry
+ * put back before the mark is cancelled as the stop is ended.
+ */
+export async function stopEndsRetry(
+  tx: Database,
+  id: string,
+): Promise<boolean> {
+  await tx.execute(
+    sql`SELECT 1 FROM slack_outbox WHERE id = ${id}::uuid FOR UPDATE`,
+  );
+  const ends = rowsOf(
+    await tx.execute(sql`
+      SELECT 1 FROM slack_outbox o
+      WHERE o.id = ${id}::uuid AND o.kind <> 'emergency_stop_notice'
+        AND (o.error_code = ${TURN_EMERGENCY_STOPPED_REASON}
+          OR ${endedByStop(sql.raw("o"))})`),
+  );
+  return ends.length > 0;
 }
 
 // The session's Slack channels (one of its threads', or its parent

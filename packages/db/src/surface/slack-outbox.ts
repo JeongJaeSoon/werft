@@ -158,6 +158,7 @@ import {
   endedByStop,
   ofSilencedTurn,
   stopAtSend,
+  stopEndsRetry,
   stopLineAtSend,
 } from "./emergency-stop-hold.ts";
 import { ANSWER_LATE_CODE, lateAnswer, lateTried } from "./late-answers.ts";
@@ -2581,29 +2582,10 @@ export function createPostgresSlackOutboxStore(
                 nextAttemptAt: sql`CASE WHEN ${t.progressKey} IS NOT NULL THEN now() + greatest(${ms(outcome.status === "failed" ? (outcome.retryInMs ?? 0) : 0)}, ${ms(progressIntervalMs)}) WHEN ${t.kind} = 'conversation_reply' THEN ${ANSWER_LANDS_BY} ELSE ${t.nextAttemptAt} END`,
               };
       return db.transaction(async (tx) => {
-        // A retry an emergency stop ends, put back while it holds, ends here
-        // instead, so it never goes out once the stop is over. The row first,
-        // so a stop marking it waits for this: a retry put back before the
-        // mark is cancelled as the stop is ended.
-        if (given.status === "pending") {
-          await tx.execute(
-            sql`SELECT 1 FROM slack_outbox WHERE id = ${fence.id}::uuid FOR UPDATE`,
-          );
-        }
-        const [stopped] =
-          given.status === "pending"
-            ? rowsOf(
-                await tx.execute(sql`
-                  SELECT 1 FROM slack_outbox o
-                  WHERE o.id = ${fence.id}::uuid
-                    AND o.kind <> 'emergency_stop_notice'
-                    AND (o.error_code = ${TURN_EMERGENCY_STOPPED_REASON}
-                      OR ${endedByStop(outboxRow("o"))})`),
-              )
-            : [];
-        const outcome: typeof given = stopped
-          ? { status: "failed", errorCode: TURN_EMERGENCY_STOPPED_REASON }
-          : given;
+        const outcome: typeof given =
+          given.status === "pending" && (await stopEndsRetry(tx, fence.id))
+            ? { status: "failed", errorCode: TURN_EMERGENCY_STOPPED_REASON }
+            : given;
         const limitedMs =
           outcome.status === "pending" &&
           (outcome.errorCode === SURFACE_RATE_LIMITED_CODE ||
