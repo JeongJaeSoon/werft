@@ -246,6 +246,7 @@
 | `worker_startup_totals` | `sessions` | Kiel. 시작 종류마다 한 행(최대 여섯). worker가 엔진의 첫 반응 뒤 `/startup`으로 보낸 단계별 시간을 더하고, metrics 역할이 scrape 때 읽는다(`sessions/worker-startup-totals.ts`) |
 | `workers` | `sessions` | Kiel |
 | `channel_introductions` | `surface` | Wache. 사람이 에이전트를 채널에 처음 초대했거나 콘솔에서 채널을 골랐을 때의 소개 한 번. 채널마다 하나이고 모델을 부르기 전에 쓴다. 글 본문은 두지 않는다 |
+| `code_channels` | `surface` | Wache. 사람이 부탁해 Slack 코드 채널로 옮긴 작업. 부탁마다 한 행이고, 행의 id로 Slack에 물어 채널이 둘 생기지 않는다. 연 채널의 id와 어디까지 했는지만 두고, 글 본문은 두지 않는다 |
 | `conversation_judgments` | `surface` | Wache |
 | `deleted_sources` | `surface` | Wache |
 | `edited_sources` | `surface` | Wache |

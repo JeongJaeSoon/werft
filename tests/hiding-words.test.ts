@@ -80,7 +80,6 @@ async function sent(text: string, place: "channel" | "dm") {
       toldOf: async () => ({
         mayAsk: true,
         request: null,
-        onConsole: true,
         hidden: null,
       }),
     },

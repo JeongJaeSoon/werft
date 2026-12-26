@@ -783,6 +783,7 @@ domains:
       - tests/agent-cost-window.
       - tests/architecture.
       - tests/bundle-total.
+      - tests/code-channel-places.
       - tests/comment-tags.
       - tests/commit-notice-roles.
       - tests/docs-budget-held.

@@ -16,6 +16,7 @@ import { dbNow } from "../db-clock.ts";
 import { createPostgresInboundEventStore } from "../inbound/index.ts";
 import {
   createPostgresAgentBudgetStore,
+  createPostgresSessionShareStore,
   createPostgresWaitReadStore,
   runWaitWakes,
 } from "../index.ts";
@@ -343,6 +344,30 @@ test("a session's wait for a Slack reply is not read from GitHub", async () => {
     target: { kind: "slack_reply", slackThreadKey: "A1:C1:1700000000.1" },
   });
   expect(await claim()).toEqual([]);
+});
+
+test("work moved to a code channel waits on for an asker who is only in the channel it came from", async () => {
+  const conversation = randomUUID();
+  await client.exec("SET session_replication_role = replica");
+  await db.execute(sql`
+    INSERT INTO code_channels (id, workspace_id, agent_id, session_id,
+      installation_id, origin_link_id, origin_channel_id, origin_thread_ts,
+      origin_private, requested_slack_user_id, locale, state, channel_id,
+      conversation_id, link_id, opened_at)
+    VALUES (${randomUUID()}, ${world.workspaceId}, ${world.agentId},
+      ${world.sessionId}, ${randomUUID()}, ${randomUUID()}, 'C0ORIGIN',
+      '900.1', true, 'U1', 'en', 'open', 'C0CODE', ${conversation},
+      ${randomUUID()}, now())`);
+  await client.exec("SET session_replication_role = origin");
+  expect(
+    await createPostgresSessionShareStore(db).privateChannels(
+      world.workspaceId,
+      world.sessionId,
+    ),
+  ).toMatchObject([{ channelId: "C0CODE" }]);
+  const id = await armedWait(db, world);
+  await waitDue(db, id);
+  expect((await claimed(id)).asker?.channelIds).toEqual([]);
 });
 
 describe("a pass that stops partway", () => {

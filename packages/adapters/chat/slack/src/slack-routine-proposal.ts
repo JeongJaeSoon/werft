@@ -1,4 +1,5 @@
 import {
+  type AnswerChannelsRead,
   DEFAULT_USER_LOCALE,
   type LookAroundSourceKind,
   type RoutineSchedule,
@@ -11,6 +12,7 @@ import type {
   SurfaceOutboxClaim,
   SurfaceRoutineProposalCard,
 } from "@werft-ai/platform";
+import { slackMadeFromSearchLine } from "./slack-channels-read-line.ts";
 import { button, escapeMrkdwn, mention, plain } from "./slack-prompts.ts";
 
 /**
@@ -32,6 +34,8 @@ export type SlackRoutineDraft = {
   runTokenMax: number | null;
   /** The places a look-around watches; absent for a task. */
   sources?: SurfaceRoutineProposalCard["sources"];
+  /** The channels a search found what it was written from in. */
+  foundBySearch?: AnswerChannelsRead;
   /**
    * Members alone read the card: it says which places cannot be read, and why.
    * Else it says only that there are some.
@@ -53,6 +57,7 @@ export function slackRoutineDraftOf(
     counts: { on: card.on_count, runsWithinDay: card.runs_within_day },
     runTokenMax: card.run_token_max,
     sources: card.sources,
+    ...(card.found_by_search && { foundBySearch: card.found_by_search }),
     saysWhy: card.says_why === true,
   };
 }
@@ -373,8 +378,9 @@ const unreadNow = (
 } => "unread" in source && source.unread !== undefined;
 
 /**
- * What every form of the card says: the agent's words, then the draft. All
- * of it plain text, so nothing the model wrote mentions anyone or links.
+ * What every form of the card says: the agent's words, then the draft, as
+ * plain text, so nothing the model wrote mentions anyone or links. Where a
+ * search found it is the server's own line, its channels linked.
  */
 function draftBlocks(
   locale: UserLocale,
@@ -459,6 +465,19 @@ function draftBlocks(
       type: "section",
       text: plain(`${copy.instructions}\n${draft.instructions}`),
     },
+    ...(draft.foundBySearch === undefined
+      ? []
+      : [
+          {
+            type: "context",
+            elements: [
+              {
+                type: "mrkdwn",
+                text: slackMadeFromSearchLine(draft.foundBySearch, locale),
+              },
+            ],
+          },
+        ]),
     { type: "context", elements: lines.map((line) => plain(line)) },
   ];
 }

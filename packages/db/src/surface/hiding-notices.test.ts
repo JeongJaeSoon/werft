@@ -10,6 +10,11 @@ import * as schema from "../schema.ts";
 import { linkedAccounts, sessionShares, slackApps } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {
+  allowCodeChannels,
+  begunWork,
+  moveWork,
+} from "../testing/code-channel-hiding.ts";
+import {
   actIn,
   besideAgent,
   copyOf,
@@ -115,6 +120,43 @@ const ask = (sessionId: string) =>
   });
 
 const ts = () => `${1_700_000_000 + Math.floor(Math.random() * 1e8)}.000100`;
+
+test("who spoke in its code channel alone is told by what they said there, and not of the thread's session", async () => {
+  await allowCodeChannels(db, world);
+  const work = await begunWork(db, world, ts());
+  await moveWork(db, world, work, "C0CODE");
+  const beside = await besideAgent(db, world);
+  const theirs = await hidingThread(
+    db,
+    beside,
+    ts(),
+    await member("Caller"),
+    "C0CODE",
+  );
+  // They only talked: no session came of it.
+  await db.execute(sql`
+    DELETE FROM conversation_turn_sessions
+    WHERE turn_id = ${theirs.turnId}::uuid`);
+  const hidden = await store.hide({
+    ...actIn(world, world.primaryOwner),
+    ref: { by: "id", id: work.sessionId },
+    reason: "sensitive",
+    keep: [],
+  });
+  expect(hidden.outcome).toBe("hidden");
+  expect((await told()).Caller).toEqual([
+    [
+      "conversation_hidden_yours",
+      {
+        agent_id: beside.agentId,
+        agent_name: await agentName(beside.agentId),
+        place: "thread",
+        short_id: theirs.topicId.slice(0, 8),
+        restored_by: "admin",
+      },
+    ],
+  ]);
+});
 
 test("a hiding is told to the primary owner, who asked for it, and everyone who spoke there by what they had", async () => {
   const at = ts();

@@ -1,17 +1,27 @@
 import { DEFAULT_USER_LOCALE, handoffLineTitle } from "@werft-ai/contracts";
 import {
+  type CodeChannelAudience,
   type HandoffLine,
   type HandoffLineChannel,
+  type HandoffLineReaders,
   type HandoffLineStore,
   handoffLineHead,
   type SurfaceOutboxClaim,
 } from "@werft-ai/platform";
+import {
+  type CodeChannelGate,
+  codeChannelHeldBody,
+} from "./slack-code-channel-gate.ts";
 import { slackHandoffLineBlocks } from "./slack-handoff-line.ts";
 import type { SlackInboxLogger } from "./slack-inbox.ts";
+import { sessionUrl } from "./slack-outbox-render.ts";
 import { faultOf } from "./slack-row-errors.ts";
 
 /** The lines looked at in one pass: each is a few reads. */
 const LINES_PER_PASS = 20;
+
+/** The row as it goes out now; `line` is null for a fixed notice in its place. */
+type Drawn = { row: SurfaceOutboxClaim; line: HandoffLine | null };
 
 /**
  * The outbox's part in the line a thread has for handed-on work: its looks
@@ -22,6 +32,8 @@ export function slackHandoffLines(deps: {
   lines: HandoffLineStore;
   /** Whether members alone read the channel, as Slack says now. */
   readByMembers(channel: HandoffLineChannel): Promise<boolean>;
+  /** Judges the line of work that moved to a code channel. */
+  codeChannels?: Pick<CodeChannelGate, "ofRow"> | undefined;
   consoleOrigin: string | null;
   storeDown?: ((error: unknown) => boolean) | undefined;
   logger: SlackInboxLogger;
@@ -36,6 +48,11 @@ export function slackHandoffLines(deps: {
     !channel.channelId.startsWith("D") && (await deps.readByMembers(channel))
       ? "members"
       : "unknown";
+  const heldNow = async (rowId: string): Promise<boolean> => {
+    if (deps.codeChannels === undefined) return true;
+    const judged = await deps.codeChannels.ofRow(rowId);
+    return judged !== null && judged.may !== "yes";
+  };
 
   return {
     /** Returns how many looks were queued. */
@@ -52,7 +69,12 @@ export function slackHandoffLines(deps: {
         try {
           let looked = await lines.look(id);
           if (looked.outcome === "ask_readers") {
-            looked = await lines.look(id, await readersOf(looked.channel));
+            const { ruled, channel } = looked;
+            const readers: HandoffLineReaders =
+              ruled !== null && (await heldNow(ruled))
+                ? "held"
+                : await readersOf(channel);
+            looked = await lines.look(id, readers);
           }
           if (looked.outcome === "queued") queued += 1;
         } catch (error) {
@@ -65,10 +87,8 @@ export function slackHandoffLines(deps: {
       return queued;
     },
 
-    /** The row as it goes out now; null for a line that is gone. */
-    async draw(
-      row: SurfaceOutboxClaim,
-    ): Promise<{ row: SurfaceOutboxClaim; line: HandoffLine } | null> {
+    /** Null for a line that is gone. */
+    async draw(row: SurfaceOutboxClaim): Promise<Drawn | null> {
       const line = await lines.toSend(row, await readersOf(row));
       if (line === null) return null;
       const locale = row.body.locale ?? DEFAULT_USER_LOCALE;
@@ -90,8 +110,34 @@ export function slackHandoffLines(deps: {
       };
     },
 
+    /**
+     * The edit that leaves nothing of a line a code channel's rule holds; null
+     * when none of it stands in Slack.
+     */
+    async drawHeld(
+      row: SurfaceOutboxClaim,
+      audience: CodeChannelAudience,
+    ): Promise<Drawn | null> {
+      const stands = await lines.toHold(row);
+      if (stands === null) return null;
+      return {
+        line: null,
+        row: {
+          ...row,
+          body: codeChannelHeldBody(
+            row.body.locale ?? DEFAULT_USER_LOCALE,
+            audience,
+            sessionUrl(deps.consoleOrigin, stands.sessionId),
+          ),
+        },
+      };
+    },
+
     /** Unkept, the next look finds more kept as shown than is, and mends it. */
-    async sent(row: SurfaceOutboxClaim, line: HandoffLine): Promise<void> {
+    async sent(
+      row: SurfaceOutboxClaim,
+      line: HandoffLine | null,
+    ): Promise<void> {
       try {
         await lines.sent(row, line);
       } catch (error) {
