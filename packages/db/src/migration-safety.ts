@@ -37,6 +37,7 @@ export const GROWING_TABLES: readonly string[] = [
   "checkpoint_outputs",
   "checkpoint_restore_check",
   "checkpoints",
+  "code_channels",
   "control_intents",
   "conversation_calls",
   "conversation_engagements",

@@ -26830,7 +26830,9 @@
               "cancel_follow_up",
               "cancel_wait",
               "rearm_wait",
-              "interject_look_around"
+              "interject_look_around",
+              "stop_archived_code_channel",
+              "archive_deleted_code_channel"
             ]
           },
           "target_ref": {
@@ -38775,7 +38777,9 @@
                     "reactions",
                     "direct_messages",
                     "files",
-                    "quick_asks"
+                    "quick_asks",
+                    "code_channels",
+                    "channel_search"
                   ]
                 },
                 "scopes": {
@@ -39181,7 +39185,9 @@
                     "reactions",
                     "direct_messages",
                     "files",
-                    "quick_asks"
+                    "quick_asks",
+                    "code_channels",
+                    "channel_search"
                   ]
                 },
                 "scopes": {
@@ -40411,7 +40417,9 @@
               "reactions",
               "direct_messages",
               "files",
-              "quick_asks"
+              "quick_asks",
+              "code_channels",
+              "channel_search"
             ]
           },
           "page": {
@@ -40490,7 +40498,9 @@
                           "reactions",
                           "direct_messages",
                           "files",
-                          "quick_asks"
+                          "quick_asks",
+                          "code_channels",
+                          "channel_search"
                         ]
                       },
                       "scopes": {
@@ -40663,7 +40673,9 @@
                     "reactions",
                     "direct_messages",
                     "files",
-                    "quick_asks"
+                    "quick_asks",
+                    "code_channels",
+                    "channel_search"
                   ]
                 },
                 "scopes": {
@@ -40748,7 +40760,9 @@
                             "reactions",
                             "direct_messages",
                             "files",
-                            "quick_asks"
+                            "quick_asks",
+                            "code_channels",
+                            "channel_search"
                           ]
                         },
                         "scopes": {
@@ -80605,6 +80619,10 @@
                                 "type": "string",
                                 "format": "date-time",
                                 "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                              },
+                              "in_conversation": {
+                                "type": "boolean",
+                                "const": true
                               }
                             },
                             "required": [
@@ -81370,6 +81388,10 @@
                                 "type": "string",
                                 "format": "date-time",
                                 "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                              },
+                              "in_conversation": {
+                                "type": "boolean",
+                                "const": true
                               }
                             },
                             "required": [
@@ -82621,6 +82643,91 @@
                     "null"
                   ]
                 },
+                "found_by_search": {
+                  "description": "The Slack channels a search found the posts in that the instructions were written from (`search`; `history` is empty), and when the first was found. `in_conversation` when the search was an earlier turn's of the conversation the routine was made in. Null for a routine made without a search, once a person changes its instructions, for a caller `instructions` is null for and for a guest; absent from a server older than the field.",
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "history": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "name": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "is_private": {
+                                "description": "True when `name` is null because it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say. Absent otherwise.",
+                                "type": "boolean"
+                              },
+                              "days": {
+                                "type": "integer",
+                                "exclusiveMinimum": 0,
+                                "maximum": 9007199254740991
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "name",
+                              "days"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "search": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "name": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "is_private": {
+                                "description": "True when `name` is null because it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say. Absent otherwise.",
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "name"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "found_at": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                        },
+                        "in_conversation": {
+                          "type": "boolean",
+                          "const": true
+                        }
+                      },
+                      "required": [
+                        "history",
+                        "search"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "schedule": {
                   "oneOf": [
                     {
@@ -83677,6 +83784,91 @@
                   "null"
                 ]
               },
+              "found_by_search": {
+                "description": "The Slack channels a search found the posts in that the instructions were written from (`search`; `history` is empty), and when the first was found. `in_conversation` when the search was an earlier turn's of the conversation the routine was made in. Null for a routine made without a search, once a person changes its instructions, for a caller `instructions` is null for and for a guest; absent from a server older than the field.",
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "history": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "name": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "is_private": {
+                              "description": "True when `name` is null because it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say. Absent otherwise.",
+                              "type": "boolean"
+                            },
+                            "days": {
+                              "type": "integer",
+                              "exclusiveMinimum": 0,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "name",
+                            "days"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "search": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "name": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "is_private": {
+                              "description": "True when `name` is null because it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say. Absent otherwise.",
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "name"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "found_at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                      },
+                      "in_conversation": {
+                        "type": "boolean",
+                        "const": true
+                      }
+                    },
+                    "required": [
+                      "history",
+                      "search"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "schedule": {
                 "oneOf": [
                   {
@@ -84206,6 +84398,91 @@
                 "type": [
                   "string",
                   "null"
+                ]
+              },
+              "found_by_search": {
+                "description": "The Slack channels a search found the posts in that the instructions were written from (`search`; `history` is empty), and when the first was found. `in_conversation` when the search was an earlier turn's of the conversation the routine was made in. Null for a routine made without a search, once a person changes its instructions, for a caller `instructions` is null for and for a guest; absent from a server older than the field.",
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "history": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "name": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "is_private": {
+                              "description": "True when `name` is null because it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say. Absent otherwise.",
+                              "type": "boolean"
+                            },
+                            "days": {
+                              "type": "integer",
+                              "exclusiveMinimum": 0,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "name",
+                            "days"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "search": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "name": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "is_private": {
+                              "description": "True when `name` is null because it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say. Absent otherwise.",
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "name"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "found_at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                      },
+                      "in_conversation": {
+                        "type": "boolean",
+                        "const": true
+                      }
+                    },
+                    "required": [
+                      "history",
+                      "search"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "null"
+                  }
                 ]
               },
               "schedule": {
@@ -84748,6 +85025,91 @@
                 "type": [
                   "string",
                   "null"
+                ]
+              },
+              "found_by_search": {
+                "description": "The Slack channels a search found the posts in that the instructions were written from (`search`; `history` is empty), and when the first was found. `in_conversation` when the search was an earlier turn's of the conversation the routine was made in. Null for a routine made without a search, once a person changes its instructions, for a caller `instructions` is null for and for a guest; absent from a server older than the field.",
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "history": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "name": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "is_private": {
+                              "description": "True when `name` is null because it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say. Absent otherwise.",
+                              "type": "boolean"
+                            },
+                            "days": {
+                              "type": "integer",
+                              "exclusiveMinimum": 0,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "name",
+                            "days"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "search": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "name": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "is_private": {
+                              "description": "True when `name` is null because it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say. Absent otherwise.",
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "name"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "found_at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                      },
+                      "in_conversation": {
+                        "type": "boolean",
+                        "const": true
+                      }
+                    },
+                    "required": [
+                      "history",
+                      "search"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "null"
+                  }
                 ]
               },
               "schedule": {
@@ -85529,6 +85891,91 @@
                 "type": [
                   "string",
                   "null"
+                ]
+              },
+              "found_by_search": {
+                "description": "The Slack channels a search found the posts in that the instructions were written from (`search`; `history` is empty), and when the first was found. `in_conversation` when the search was an earlier turn's of the conversation the routine was made in. Null for a routine made without a search, once a person changes its instructions, for a caller `instructions` is null for and for a guest; absent from a server older than the field.",
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "history": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "name": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "is_private": {
+                              "description": "True when `name` is null because it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say. Absent otherwise.",
+                              "type": "boolean"
+                            },
+                            "days": {
+                              "type": "integer",
+                              "exclusiveMinimum": 0,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "name",
+                            "days"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "search": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "name": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "is_private": {
+                              "description": "True when `name` is null because it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say. Absent otherwise.",
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "name"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "found_at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                      },
+                      "in_conversation": {
+                        "type": "boolean",
+                        "const": true
+                      }
+                    },
+                    "required": [
+                      "history",
+                      "search"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "null"
+                  }
                 ]
               },
               "schedule": {
@@ -103046,7 +103493,9 @@
                 "reactions",
                 "direct_messages",
                 "files",
-                "quick_asks"
+                "quick_asks",
+                "code_channels",
+                "channel_search"
               ]
             }
           },
@@ -131567,7 +132016,7 @@
             }
           },
           "403": {
-            "description": "- `FORBIDDEN`: CSRF: the request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`). Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them.",
+            "description": "- `FORBIDDEN`: CSRF: the request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`). Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. With `reason_code: code_channel_only` where the work went from a private channel to a Slack code channel: it is answered by those who are in both now, and the caller is not known to be in the code channel. Work from a public channel asks this of guests and people from another organization alone.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -179097,7 +179546,7 @@
           "Agents"
         ],
         "summary": "Read whether the agent may search public Slack channels",
-        "description": "`channel_search_off` is the agent's own switch; `workspace_channel_search` is its workspace's. The agent searches only while the workspace's is on and the agent's is not off, and only once the Slack apps Werft makes ask for the bot scope `search:read.public` and its own app holds it. They do not ask for it yet, so no agent searches, whatever the two switches say. Whoever reads the agent's settings (`agent.settings_read`); anyone else is 403. An id that is no agent of this workspace, or a deleted one, is 404.\n\n**Auth:** console only (cookie session); not for external callers; no scope.",
+        "description": "`channel_search_off` is the agent's own switch; `workspace_channel_search` is its workspace's. The agent searches only while the workspace's is on and the agent's is not off, and only once its Slack app holds the bot scope `search:read.public`. An app is asked for that scope only while both switches let the agent search, so turning one on later may leave its app waiting for one more approval in Slack. Whoever reads the agent's settings (`agent.settings_read`); anyone else is 403. An id that is no agent of this workspace, or a deleted one, is 404.\n\n**Auth:** console only (cookie session); not for external callers; no scope.",
         "security": [
           {
             "cookieSession": []
@@ -197104,7 +197553,7 @@
             "content": {
               "application/json": {
                 "example": {
-                  "authorize_url": "https://slack.com/oauth/v2/authorize?client_id=1234567890.9876543210&scope=assistant%3Awrite%2Capp_mentions%3Aread%2Cchat%3Awrite%2Cchat%3Awrite.customize%2Cim%3Ahistory%2Cchannels%3Ahistory%2Cgroups%3Ahistory%2Cchannels%3Aread%2Cgroups%3Aread%2Cusers%3Aread%2Cchannels%3Ajoin%2Cgroups%3Awrite%2Creactions%3Awrite%2Cim%3Awrite&redirect_uri=https%3A%2F%2Fconsole.example.ts.net%2Fagents%2F8d2c4f1a-6b3e-4a9d-b7c5-2e1f0a9b8c7d%2Fslack%2Fcallback&state=<single-use>",
+                  "authorize_url": "https://slack.com/oauth/v2/authorize?client_id=1234567890.9876543210&scope=assistant%3Awrite%2Capp_mentions%3Aread%2Cchat%3Awrite%2Cchat%3Awrite.customize%2Cim%3Ahistory%2Cchannels%3Ahistory%2Cgroups%3Ahistory%2Cchannels%3Aread%2Cgroups%3Aread%2Cusers%3Aread%2Cchannels%3Ajoin%2Cgroups%3Awrite%2Creactions%3Awrite%2Cim%3Awrite%2Cfiles%3Aread%2Creactions%3Aread%2Ccommands%2Ccode_channels%3Amanage%2Csearch%3Aread.public&redirect_uri=https%3A%2F%2Fconsole.example.ts.net%2Fagents%2F8d2c4f1a-6b3e-4a9d-b7c5-2e1f0a9b8c7d%2Fslack%2Fcallback&state=<single-use>",
                   "expires_at": "2026-10-24T09:10:00Z"
                 },
                 "schema": {
@@ -197776,7 +198225,7 @@
             "content": {
               "application/json": {
                 "example": {
-                  "authorize_url": "https://slack.com/oauth/v2/authorize?client_id=1234567890.9876543210&scope=assistant%3Awrite%2Capp_mentions%3Aread%2Cchat%3Awrite%2Cchat%3Awrite.customize%2Cim%3Ahistory%2Cchannels%3Ahistory%2Cgroups%3Ahistory%2Cchannels%3Aread%2Cgroups%3Aread%2Cusers%3Aread%2Cchannels%3Ajoin%2Cgroups%3Awrite%2Creactions%3Awrite%2Cim%3Awrite&redirect_uri=https%3A%2F%2Fconsole.example.ts.net%2Fagents%2F8d2c4f1a-6b3e-4a9d-b7c5-2e1f0a9b8c7d%2Fslack%2Fcallback&state=<single-use>",
+                  "authorize_url": "https://slack.com/oauth/v2/authorize?client_id=1234567890.9876543210&scope=assistant%3Awrite%2Capp_mentions%3Aread%2Cchat%3Awrite%2Cchat%3Awrite.customize%2Cim%3Ahistory%2Cchannels%3Ahistory%2Cgroups%3Ahistory%2Cchannels%3Aread%2Cgroups%3Aread%2Cusers%3Aread%2Cchannels%3Ajoin%2Cgroups%3Awrite%2Creactions%3Awrite%2Cim%3Awrite%2Cfiles%3Aread%2Creactions%3Aread%2Ccommands%2Ccode_channels%3Amanage%2Csearch%3Aread.public&redirect_uri=https%3A%2F%2Fconsole.example.ts.net%2Fagents%2F8d2c4f1a-6b3e-4a9d-b7c5-2e1f0a9b8c7d%2Fslack%2Fcallback&state=<single-use>",
                   "expires_at": "2026-10-24T09:10:00Z"
                 },
                 "schema": {

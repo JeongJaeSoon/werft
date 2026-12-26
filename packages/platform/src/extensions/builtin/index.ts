@@ -13,6 +13,11 @@ export type {
   WerftMcpToolResult,
 } from "./part.ts";
 export { werftTool } from "./part.ts";
+export {
+  type CodeChannelAsker,
+  codeChannelPart,
+  WERFT_CODE_CHANNEL_TOOL,
+} from "./parts/code-channel.ts";
 export { docsPart } from "./parts/docs.ts";
 export { guidePart } from "./parts/guide.ts";
 export {

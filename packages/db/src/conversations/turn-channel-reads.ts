@@ -1,5 +1,4 @@
 import {
-  type AnswerChannelsRead,
   CHANNEL_HISTORY_DEFAULT_DAYS,
   CHANNEL_HISTORY_DEFAULT_POSTS,
   type ChannelReadMethod,
@@ -20,6 +19,7 @@ import type { Database } from "../queries.ts";
 import { expireRoutineProposalOf } from "../routines/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { conversationTurnLocale } from "../surface/index.ts";
+import { foundBeforeTurn } from "./answer-channels.ts";
 import { wasRead } from "./input-texts.ts";
 import {
   type ToolTurnRow,
@@ -83,51 +83,6 @@ export async function turnChannelReads(
     })),
     hidden: rows.length - seen.length,
   };
-}
-
-/**
- * The channels each turn's answer was made from, for the line under it: the
- * others it read, and any a search found posts in, its own too. A turn with
- * neither is not in the map: a read refused, one that found nothing, and one
- * withheld made no part of it.
- */
-export async function answerChannelsRead(
-  db: Database,
-  turnIds: readonly ConversationTurnId[],
-): Promise<Map<ConversationTurnId, AnswerChannelsRead>> {
-  if (turnIds.length === 0) return new Map();
-  const rows = rowsOf<{
-    turn_id: ConversationTurnId;
-    id: string;
-    name: string | null;
-    days: number | null;
-    read_at: Date | string;
-  }>(
-    // The period is told from the read back; a few minutes are no day more.
-    await db.execute(sql`
-      SELECT r.turn_id, r.channel_id AS id, r.channel_name AS name, r.read_at,
-        CASE WHEN r.method = 'history' THEN GREATEST(1, ceil(
-          extract(epoch FROM r.read_at - r.since) / 86400 - 0.01))::int
-        END AS days
-      FROM conversation_turn_channel_reads r
-      JOIN conversation_turns t ON t.id = r.turn_id
-      JOIN conversations c ON c.id = t.conversation_id
-      WHERE r.turn_id = ANY(${`{${turnIds.join(",")}}`}::uuid[])
-        AND r.refused IS NULL AND r.posts > 0
-        AND (r.method = 'search'
-          OR r.channel_id IS DISTINCT FROM c.channel_id)
-      ORDER BY r.read_at, r.channel_id`),
-  );
-  const read = new Map<ConversationTurnId, AnswerChannelsRead>();
-  for (const { turn_id: turnId, id, name, days, read_at } of rows) {
-    const line = read.get(turnId) ?? { history: [], search: [] };
-    if (days === null) {
-      line.search.push({ id, name });
-      line.found_at ??= new Date(read_at).toISOString();
-    } else line.history.push({ id, name, days });
-    read.set(turnId, line);
-  }
-  return read;
 }
 
 export function createPostgresChannelReadStore(db: Database): ChannelReadStore {
@@ -322,6 +277,8 @@ export function createPostgresChannelReadStore(db: Database): ChannelReadStore {
         }))
       );
     },
+
+    foundBefore: (turnId) => foundBeforeTurn(db, turnId),
 
     withhold(turnId, why, said) {
       return db.transaction(async (tx) => {

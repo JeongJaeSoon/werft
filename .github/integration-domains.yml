@@ -748,6 +748,7 @@ domains:
       - tests/agent-cost-window.
       - tests/architecture.
       - tests/bundle-total.
+      - tests/code-channel-places.
       - tests/codex-purge-setting.
       - tests/comment-tags.
       - tests/commit-notice-roles.

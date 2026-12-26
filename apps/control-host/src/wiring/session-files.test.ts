@@ -1,10 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { brandedSessionIdSchema } from "@werft-ai/contracts";
-import { askForHeldSlackFeatures } from "@werft-ai/testkit/slack-features";
 import { sessionFilesPrefix, wireSessionFiles } from "./session-files.ts";
-
-askForHeldSlackFeatures("files");
 
 const sessionId = () => brandedSessionIdSchema.parse(randomUUID());
 const SESSION = sessionId();

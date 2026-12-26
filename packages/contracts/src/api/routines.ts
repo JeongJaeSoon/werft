@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { channelNameWithheldSchema } from "../agents/surfaces.ts";
+import { answerChannelsReadSchema } from "../domain/channel-reads.ts";
 import { slackChannelIdSchema } from "../domain/conversation.ts";
 import { costUsdSchema } from "../domain/cost.ts";
 import { routineScheduleSchema } from "../domain/routine-schedule.ts";
@@ -199,6 +200,10 @@ export const routineSchema = z
     name: z.string(),
     /** Null for a caller who may start work in its channel but not read the agent. */
     instructions: z.string().nullable(),
+    found_by_search: answerChannelsReadSchema.nullable().optional().meta({
+      description:
+        "The Slack channels a search found the posts in that the instructions were written from (`search`; `history` is empty), and when the first was found. `in_conversation` when the search was an earlier turn's of the conversation the routine was made in. Null for a routine made without a search, once a person changes its instructions, for a caller `instructions` is null for and for a guest; absent from a server older than the field.",
+    }),
     schedule: routineScheduleSchema,
     time_zone: z.string(),
     channel_id: z.string(),

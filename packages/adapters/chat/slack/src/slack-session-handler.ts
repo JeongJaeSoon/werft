@@ -4,6 +4,7 @@ import {
   type ConversationTopicId,
   type EngagementKind,
   formatSurfaceRef,
+  isChannelThread,
   messageTextSchema,
   RESTRICTED_BY_ADMIN_REASON,
   type SlackMessageRef,
@@ -26,7 +27,7 @@ import type {
   SurfaceBindingLookup,
   SurfaceInboundClaim,
   SurfaceInboundFollower,
-  TaskReplyRoute,
+  TakenReplyRoute,
 } from "@werft-ai/platform";
 import {
   type Caller,
@@ -115,6 +116,7 @@ import {
   callerLimitedNotice,
   githubConnectNotice,
   releaseNotice,
+  sessionRefusedNotice,
 } from "./slack-start-refusals.ts";
 import { stopThreadWork } from "./slack-stop-request.ts";
 import {
@@ -148,9 +150,6 @@ import {
   unheardMentionNotice,
 } from "./slack-thread-day-lines.ts";
 import { judgeThreadReply } from "./slack-thread-shadow.ts";
-
-/** The route of a reply a work's turn takes. */
-type TakenRoute = Exclude<TaskReplyRoute, { stopped: unknown }>;
 
 class SlackLeaseLost extends Error {
   constructor() {
@@ -522,7 +521,7 @@ export function createSlackSessionHandler(
         Awaited<ReturnType<typeof followerReply>>,
         null | "deleted"
       > & {
-        route: TakenRoute;
+        route: TakenReplyRoute;
       })[] = [];
       const place = await channelPlace();
       if (place.rollout !== "on") return taken;
@@ -591,7 +590,7 @@ export function createSlackSessionHandler(
     const leadOf = async (
       posts: (Omit<BatchPost, "role" | "requester" | "files"> & {
         files: SlackPostFile[] | undefined;
-        route: TakenRoute;
+        route: TakenReplyRoute;
         raw: unknown;
       })[],
       linkId: string,
@@ -1935,6 +1934,7 @@ export function createSlackSessionHandler(
       !fromBot &&
       event.thread_ts !== undefined &&
       event.thread_ts !== event.ts &&
+      !isChannelThread(event.thread_ts) && // All said there is to the work.
       // An emoji asks outright, with no words for M1 to judge, which judged
       // an answer already.
       aboutNothing
@@ -2882,7 +2882,7 @@ export function createSlackSessionHandler(
         }
         throw new SlackInboundDropped("storage_limit_exceeded");
       } else {
-        await notice(error.code, { message: "failed" });
+        await notice(error.code, sessionRefusedNotice(error.code));
       }
       return;
     }

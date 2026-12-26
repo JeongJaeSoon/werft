@@ -168,6 +168,7 @@ export class HttpConversationTurnSource implements ConversationTurnSource {
           "repository_read_tools",
           "wait_tools",
           "channel_read_tools",
+          "tasks_read_files",
           "instructions_notice",
           "instructions_bytes",
           "hide_ask",

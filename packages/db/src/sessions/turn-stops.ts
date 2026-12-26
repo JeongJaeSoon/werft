@@ -20,6 +20,7 @@ type Stops = "session" | "woken" | "own" | "none";
  */
 export const TAKEN_BACK_TURN_STOPS = {
   stop_requested: "session",
+  code_channel_archived: "session",
   operator_abandoned: "woken",
   // One person's right or wait went, not the session's work.
   permission_revoked: "own",

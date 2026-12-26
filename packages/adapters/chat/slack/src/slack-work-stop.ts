@@ -1,4 +1,5 @@
 import {
+  CODE_CHANNEL_REFUSAL_NOTICE,
   SLACK_INTERACTION_ACTIONS,
   type SlackInteractionValue,
   type SlackNotice,
@@ -6,6 +7,7 @@ import {
 } from "@werft-ai/contracts";
 import type {
   Caller,
+  CodeChannelStore,
   RequesterCloseReason,
   SessionStop,
   TaskClose,
@@ -18,6 +20,8 @@ export type WorkPressDeps = {
   stops?: Pick<SessionStop, "stop">;
   /** Closes a task from the buttons progress messages had before. */
   tasks?: Pick<TaskClose, "close">;
+  /** Moves the work to a code channel, and knows one as it is pressed in. */
+  codeChannels?: Pick<CodeChannelStore, "ask" | "isOpen" | "audienceOfRow">;
 };
 
 const CLOSES: Readonly<Record<string, RequesterCloseReason>> = {
@@ -109,11 +113,45 @@ export function createWorkPress(
     return `task_${outcome}`;
   };
 
+  // Whatever comes of it is told by the pass that asks Slack, but for what is
+  // known now.
+  const move = async (
+    codeChannels: Pick<CodeChannelStore, "ask">,
+    pressed: Pressed,
+    caller: Caller,
+    sessionId: string,
+  ): Promise<string> => {
+    const asked = await codeChannels.ask({
+      sessionId,
+      requestedBy: caller.actor?.userId ?? null,
+      slackUserId: pressed.userId,
+      locale: pressed.locale,
+    });
+    await notice(pressed, {
+      message:
+        asked.outcome === "refused"
+          ? CODE_CHANNEL_REFUSAL_NOTICE[asked.reason]
+          : asked.outcome === "there"
+            ? "codeChannelThere"
+            : "codeChannelOpening",
+    });
+    return asked.outcome === "refused"
+      ? `refused:code_channel_${asked.reason}`
+      : `code_channel_${asked.outcome}`;
+  };
+
   return async (
     pressed: Pressed,
     actionId: string,
     value: SlackInteractionValue,
   ): Promise<string | null> => {
+    if (actionId === SLACK_INTERACTION_ACTIONS.codeChannelOpen) {
+      if (deps.codeChannels === undefined) return "ignored";
+      const admitted = await host.admit(pressed, value);
+      return "refused" in admitted
+        ? `refused:${admitted.refused}`
+        : move(deps.codeChannels, pressed, admitted.caller, value.s);
+    }
     const reason = CLOSES[actionId];
     if (
       reason === undefined &&

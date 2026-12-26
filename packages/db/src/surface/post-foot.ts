@@ -29,7 +29,8 @@ const passed = sql`EXISTS (
 const session = expression(sql`session_links.session_id`);
 const link = expression(sql`session_links.id`);
 
-// The question the work waits on, `<Slack ts of its card>`.
+// The question the work waits on, `<Slack ts of its card>`, asked in the channel
+// of row `o`: work in a code channel is answered in its old thread too.
 const questionTs = (db: Database, of: Expression) => sql`(
   SELECT c.slack_ts FROM pending_requests qr
   JOIN turns qt ON qt.id = qr.turn_id
@@ -37,6 +38,7 @@ const questionTs = (db: Database, of: Expression) => sql`(
     ON c.dedupe_key = ${QUESTION_CARD} || session_links.id || ':' || qr.request_id
   WHERE qt.session_id = ${of} AND qt.sequence = (${firstAnswerableTurn(db, of)})
     AND qr.kind = 'question' AND qr.resolved_at IS NULL AND c.slack_ts IS NOT NULL
+    AND c.channel_id = o.channel_id
   ORDER BY qr.created_at DESC LIMIT 1)`;
 
 /** The mark a reply `o` should show: its wait, or `foot:none`. */
@@ -85,7 +87,7 @@ export async function postFootOf(
         (SELECT p.slack_ts FROM slack_outbox p
          WHERE p.installation_id = o.installation_id
            AND p.progress_key = 'progress:' || o.session_link_id
-           AND p.status = 'sent'
+           AND p.status = 'sent' AND p.channel_id = o.channel_id
          ORDER BY p.seq DESC LIMIT 1) AS progress_ts,
         ${unreadFileCount(sql`session_links.session_id`)} AS unread_files
       ${ofReply}

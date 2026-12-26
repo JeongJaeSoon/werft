@@ -46,11 +46,11 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
     "state turn_nonce turn_ciphertext outcome priority_class requester_kind requester_id search_pass",
   conversation_turn_repository_reads: "repository -path commit_sha",
   conversation_turns:
-    "requester_kind requester_id -input_text -decision_reason -answer_text sources release_id limit_reached limit_reached_by given_up_by -task_draft slack_subject task_effect end_reason end_detail trace_context -routine_draft",
+    "requester_kind requester_id -input_text -decision_reason -answer_text sources release_id limit_reached limit_reached_by given_up_by -task_draft slack_subject task_effect end_reason end_detail trace_context -routine_draft found_by_search",
   conversations: "team_id channel_id channel_state channel_name",
   hidden_conversations:
     "slack_team_id slack_channel_id slack_thread_ts state reason delete_reason",
-  routine_proposals: "channel_id thread_ts -draft state",
+  routine_proposals: "channel_id thread_ts -draft state found_by_search",
   task_proposal_sources: "team_id channel_id ts",
   task_proposals:
     "source_ts -draft withdrawn_reason start_reply_ts source_kind target_key importance start_post_ts target_state undated_changes",
@@ -58,6 +58,8 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   // What Slack sent and was sent. A post's row goes with its session's purge,
   // its web message or its look-around proposal, and one of the thread is
   // emptied.
+  code_channels:
+    "origin_channel_id origin_thread_ts requested_slack_user_id locale refusal channel_id pull_request_shown",
   deleted_sources: "team_id channel_id ts",
   edited_sources: "team_id channel_id ts",
   judgment_batches: "slack_team_id slack_channel_id release_id state",
@@ -145,7 +147,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   look_around_marks: "repository_id mark",
   routine_runs: "state reason notice_ts marks unread_targets",
   routines:
-    "+name +instructions schedule time_zone channel_id thread_ts state paused_reason kind sources instructions_by_kind",
+    "+name +instructions schedule time_zone channel_id thread_ts state paused_reason kind sources instructions_by_kind found_by_search",
 
   // Audits.
   audit_export_backfills: "table_name",

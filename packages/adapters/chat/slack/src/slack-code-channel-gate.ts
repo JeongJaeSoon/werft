@@ -1,0 +1,134 @@
+import {
+  DEFAULT_USER_LOCALE,
+  SLACK_NOTICE_MESSAGES,
+} from "@werft-ai/contracts";
+import {
+  type ChannelMemberStore,
+  type CodeChannelAudience,
+  type CodeChannelStore,
+  codeChannelKeys,
+  messageOf,
+  type SurfaceOutboxClaim,
+  type SurfaceOutboxWriter,
+} from "@werft-ai/platform";
+import type { SlackChannelRef } from "./slack-channel-members.ts";
+import type { SlackInboxLogger } from "./slack-inbox.ts";
+
+/** Why a session's words did not go where someone could not read them. */
+export const CODE_CHANNEL_AUDIENCE_CODE = "code_channel_audience";
+
+// A member list this new is what Slack says now; an older one is read again
+// before a word goes, as the event of a join may be late.
+const LIST_IS_NOW_MS = 10_000;
+
+/**
+ * `yes`: everyone in the code channel is in the channel its work came from.
+ * `unknown`: Slack did not say, and a caller takes it as `no`.
+ */
+export type CodeChannelJudged = "yes" | "no" | "unknown";
+
+/** Whether words may pass between a code channel and where its work came from. */
+export function createCodeChannelGate(deps: {
+  store: Pick<
+    CodeChannelStore,
+    "audienceOfRow" | "audienceOfLink" | "allInOrigin"
+  >;
+  lists: Pick<ChannelMemberStore, "cached" | "forget">;
+  /** Reads a channel's members from Slack; settles once it did. */
+  fill(ref: SlackChannelRef): Promise<void>;
+  /** Has who each person in the channel is to the company known, if it can. */
+  readKinds(ref: SlackChannelRef): Promise<unknown>;
+  logger: Pick<SlackInboxLogger, "warn">;
+}) {
+  // Whether the channel's members are known as of now.
+  const known = async (ref: SlackChannelRef): Promise<boolean> => {
+    const list = await deps.lists.cached(ref.installationId, ref.channelId);
+    if (
+      list.fetchedAt !== null &&
+      list.checkedAt.getTime() - list.fetchedAt.getTime() < LIST_IS_NOW_MS
+    ) {
+      return list.memberIds !== null;
+    }
+    if (list.memberIds !== null) {
+      await deps.lists.forget(ref.installationId, ref.channelId);
+    }
+    await deps.fill(ref);
+    const read = await deps.lists.cached(ref.installationId, ref.channelId);
+    return read.memberIds !== null;
+  };
+  const judge = async (
+    audience: CodeChannelAudience,
+  ): Promise<CodeChannelJudged> => {
+    try {
+      const { workspaceId, agentId, installationId } = audience;
+      const at = (channelId: string) => ({
+        workspaceId,
+        agentId,
+        installationId,
+        channelId,
+      });
+      const [here, origin] = await Promise.all([
+        known(at(audience.channelId)),
+        known(at(audience.originChannelId)),
+      ]);
+      if (!here || !origin) return "unknown";
+      await deps.readKinds(at(audience.channelId));
+      return (await deps.store.allInOrigin(audience.id)) ? "yes" : "no";
+    } catch (error) {
+      deps.logger.warn("Not judged who is in a code channel", {
+        code_channel_id: audience.id,
+        error: messageOf(error),
+      });
+      return "unknown";
+    }
+  };
+  return {
+    /** Null for an outbox row no code channel's rule is about. */
+    async ofRow(rowId: string) {
+      const audience = await deps.store.audienceOfRow(rowId);
+      return audience && { audience, may: await judge(audience) };
+    },
+    /** A message in the origin thread to the work under `linkId`. */
+    async ofLink(linkId: string): Promise<CodeChannelJudged | null> {
+      const audience = await deps.store.audienceOfLink(linkId);
+      return audience && (await judge(audience));
+    },
+  };
+}
+
+export type CodeChannelGate = ReturnType<typeof createCodeChannelGate>;
+
+/**
+ * Tells the row's place, once a row, that its words stay on the web, and why.
+ * A progress message is left as it is: its answers say it.
+ */
+export async function tellCodeChannelHeld(
+  outbox: Pick<SurfaceOutboxWriter, "enqueue">,
+  row: SurfaceOutboxClaim,
+  audience: CodeChannelAudience,
+  linkUrl: string | undefined,
+): Promise<void> {
+  if (row.kind === "progress" || row.kind === "reaction") return;
+  const locale = row.body.locale ?? DEFAULT_USER_LOCALE;
+  await outbox.enqueue({
+    workspaceId: row.workspaceId,
+    agentId: row.agentId,
+    appId: row.appId,
+    installationId: row.installationId,
+    kind: "failure_notice",
+    channelId: row.channelId,
+    threadTs: row.threadTs,
+    surfaceUserId: null,
+    // Not the session's words, so the rule that held them does not hold it.
+    sessionId: null,
+    sessionLinkId: row.sessionLinkId,
+    body: {
+      text: SLACK_NOTICE_MESSAGES[locale][
+        audience.toOrigin ? "codeChannelHeldInThread" : "codeChannelHeld"
+      ],
+      locale,
+      ...(linkUrl !== undefined && { link_url: linkUrl }),
+    },
+    dedupeKey: codeChannelKeys.held(audience.id, row.dedupeKey),
+  });
+}

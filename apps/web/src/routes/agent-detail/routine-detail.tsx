@@ -60,6 +60,7 @@ import { shownOnly } from "../../api/conversation-lists.ts";
 import { useRole } from "../../auth/guard.tsx";
 import { useAgentAccess } from "../../components/agent-access.tsx";
 import { channelText } from "../../components/channel-text.ts";
+import { useFoundChannels } from "../../components/found-channels.ts";
 import { LoadFailure } from "../../components/load-failure.tsx";
 import { PagedListFooter } from "../../components/paged-list-footer.tsx";
 import { usePeopleNames } from "../../components/people-names.ts";
@@ -433,6 +434,8 @@ function RoutineView({
     </RowLines>
   );
   const pausedWhy = labelOf(PAUSED_REASON, routine.paused_reason);
+  const { found } = useFoundChannels();
+  const madeFrom = routine.found_by_search && found(routine.found_by_search);
 
   return (
     <Page
@@ -602,9 +605,21 @@ function RoutineView({
                 routine.instructions === null ? (
                   t("agent.routines.detail.instructionsHidden")
                 ) : (
-                  <span className="min-w-0 whitespace-pre-wrap text-start wrap-anywhere">
-                    {routine.instructions}
-                  </span>
+                  <div className="flex min-w-0 flex-col gap-1">
+                    <span className="min-w-0 whitespace-pre-wrap text-start wrap-anywhere">
+                      {routine.instructions}
+                    </span>
+                    {madeFrom ? (
+                      <Text variant="meta" className="wrap-anywhere">
+                        {t(
+                          routine.found_by_search?.in_conversation
+                            ? "dm.answer.foundEarlier"
+                            : "agent.routines.detail.madeFromSearch",
+                          madeFrom,
+                        )}
+                      </Text>
+                    ) : null}
+                  </div>
                 ),
             },
             {

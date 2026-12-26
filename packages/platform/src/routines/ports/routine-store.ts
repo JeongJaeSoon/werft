@@ -1,4 +1,5 @@
 import type {
+  AnswerChannelsRead,
   LookAroundSource,
   NamedPerson,
   RoutineHold,
@@ -46,6 +47,11 @@ export type RoutineRecord = {
   createdByUserId: string | null;
   name: string;
   instructions: string;
+  /**
+   * The channels a search found the posts in that the instructions were
+   * written from; null for none, and once a person changes them.
+   */
+  foundBySearch: AnswerChannelsRead | null;
   schedule: RoutineSchedule;
   timeZone: RoutineTimeZone;
   installationId: string;
@@ -90,7 +96,8 @@ export type RoutineCreateInput = Pick<
   | "kind"
   | "sources"
   | "nextRunAt"
->;
+> &
+  Partial<Pick<RoutineRecord, "foundBySearch">>;
 
 export type RoutineRunRecord = {
   id: string;

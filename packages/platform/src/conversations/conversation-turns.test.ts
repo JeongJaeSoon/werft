@@ -538,6 +538,7 @@ describe("conversation turns over the memory queue", () => {
           repository_read_tools: ["list_repositories"],
           channel_read_tools: ["read_channel"],
           wait_tools: ["wait_for"],
+          tasks_read_files: true,
           ...(followUps === undefined
             ? {}
             : { follow_up_tools: [...followUps] }),
@@ -579,6 +580,11 @@ describe("conversation turns over the memory queue", () => {
     expect(
       (await taken(["channel_read_tools"], tools)).channel_read_tools,
     ).toEqual(["read_channel"]);
+    // Nor that its tasks read files.
+    expect(followUpsOnly).not.toHaveProperty("tasks_read_files");
+    expect((await taken(["tasks_read_files"], tools)).tasks_read_files).toBe(
+      true,
+    );
     // Nor the wait tool.
     expect(followUpsOnly).not.toHaveProperty("wait_tools");
     expect((await taken(["wait_tools"], tools)).wait_tools).toEqual([

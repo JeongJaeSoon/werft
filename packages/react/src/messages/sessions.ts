@@ -487,6 +487,7 @@ export const sessionsKo = {
     "이 작업을 요청한 사람이나 API 키의 권한이 거둬져 멈췄습니다.",
   "session.event.sourceDeleted":
     "이 작업의 근거가 된 Slack 메시지가 지워져 멈췄습니다.",
+  "session.event.codeChannelArchived": "코드 채널이 보관됨",
   "session.event.turnStopped": "이 작업은 끝나기 전에 멈췄습니다.",
   "session.event.turnCancelled": "이 작업은 취소되었습니다.",
   "session.event.noApproverChannel":
@@ -970,6 +971,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "This work stopped because the person or API key that asked for it lost permission.",
   "session.event.sourceDeleted":
     "This work stopped because a Slack message it was based on was deleted.",
+  "session.event.codeChannelArchived": "Code channel archived",
   "session.event.turnStopped": "This work was stopped before it finished.",
   "session.event.turnCancelled": "This work was cancelled.",
   "session.event.noApproverChannel":
@@ -1440,6 +1442,7 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
     "この作業を依頼した人またはAPIキーの権限が取り消されたため、停止しました。",
   "session.event.sourceDeleted":
     "この作業のもとになった Slack メッセージが削除されたため、停止しました。",
+  "session.event.codeChannelArchived": "コードチャンネルがアーカイブされました",
   "session.event.turnStopped": "この作業は完了する前に停止しました。",
   "session.event.turnCancelled": "この作業はキャンセルされました。",
   "session.event.noApproverChannel":

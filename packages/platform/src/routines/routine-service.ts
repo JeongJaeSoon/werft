@@ -175,14 +175,28 @@ const TEAM_CHANGED = () =>
  */
 function routineView(
   routine: RoutineRecord,
-  { readable, guest }: { readable: boolean; guest: boolean },
+  {
+    readable,
+    guest,
+    toldName,
+  }: {
+    readable: boolean;
+    guest: boolean;
+    toldName: Awaited<ReturnType<typeof channelNamesFor>>;
+  },
 ): Routine {
   if (routine.state === "deleted") throw NOT_FOUND();
+  const found = readable && !guest ? routine.foundBySearch : null;
   return {
     id: routine.id,
     agent_id: routine.agentId,
     name: routine.name,
     instructions: readable ? routine.instructions : null,
+    found_by_search: found && {
+      ...found,
+      history: found.history.map((one) => ({ ...one, ...toldName(one) })),
+      search: found.search.map((one) => ({ ...one, ...toldName(one) })),
+    },
     schedule: routine.schedule as Routine["schedule"],
     time_zone: routine.timeZone,
     channel_id: routine.channelId,
@@ -256,7 +270,12 @@ export function createRoutineService(deps: {
       id: agentId,
     });
 
-  const viewFor = async (caller: Caller, agentId: string) => {
+  /** `routines`: those it will be asked for, for the names of their channels. */
+  const viewFor = async (
+    caller: Caller,
+    agentId: string,
+    routines: readonly RoutineRecord[],
+  ) => {
     const readable = await wouldAllow(authorization, caller, "agent.read", {
       kind: "agent",
       id: agentId,
@@ -265,8 +284,19 @@ export function createRoutineService(deps: {
       agentId,
     ]);
     const guest = viewer.guest !== undefined;
+    const toldName = await channelNamesFor(
+      deps.channelNames,
+      caller,
+      agentId,
+      readable && !guest
+        ? routines.flatMap(({ foundBySearch: found }) =>
+            found === null ? [] : [...found.history, ...found.search],
+          )
+        : [],
+    );
     return Object.assign(
-      (routine: RoutineRecord) => routineView(routine, { readable, guest }),
+      (routine: RoutineRecord) =>
+        routineView(routine, { readable, guest, toldName }),
       {
         guest,
         // Whoever is told less than the whole routine is not told whose it is.
@@ -710,7 +740,7 @@ export function createRoutineService(deps: {
         { reason_code: "routine_changed" },
       );
     }
-    const view = await viewFor(caller, routine.agentId);
+    const view = await viewFor(caller, routine.agentId, [saved.routine]);
     return {
       routine: {
         ...view(saved.routine),
@@ -759,7 +789,7 @@ export function createRoutineService(deps: {
         id: agentId,
       });
       const routines = await store.list(caller.ownerId, agentId);
-      const view = await viewFor(caller, agentId);
+      const view = await viewFor(caller, agentId, routines);
       const allowed = await allowedFor(caller, agentId);
       return {
         items: await Promise.all(
@@ -871,7 +901,7 @@ export function createRoutineService(deps: {
         );
       }
       if (made.outcome === "team_changed") throw TEAM_CHANGED();
-      const view = await viewFor(caller, agentId);
+      const view = await viewFor(caller, agentId, [made.routine]);
       return {
         created: made.outcome === "created",
         response: { routine: view(made.routine), receipt_id: made.receiptId },
@@ -894,7 +924,7 @@ export function createRoutineService(deps: {
         ...(query.cursor === undefined ? {} : { cursor: query.cursor }),
         size: query.limit,
       });
-      const view = await viewFor(caller, routine.agentId);
+      const view = await viewFor(caller, routine.agentId, [routine]);
       const allowed = await allowedFor(caller, routine.agentId);
       const lookAround = routine.kind === "look_around";
       const toldName = await channelNamesFor(
@@ -1039,7 +1069,7 @@ export function createRoutineService(deps: {
         audit(caller),
       );
       if (set === null) throw NOT_FOUND();
-      const view = await viewFor(caller, routine.agentId);
+      const view = await viewFor(caller, routine.agentId, [set.routine]);
       return {
         routine: view(set.routine),
         receipt_id: set.receiptId,
@@ -1151,7 +1181,7 @@ export function createRoutineService(deps: {
     if (result === null || result.routine.state === "deleted") {
       throw NOT_FOUND();
     }
-    const view = await viewFor(caller, routine.agentId);
+    const view = await viewFor(caller, routine.agentId, [result.routine]);
     return { routine: view(result.routine), receipt_id: result.receiptId };
   }
 }

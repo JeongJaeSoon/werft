@@ -14,7 +14,7 @@ import {
   withNamedAdmins,
 } from "./budget.ts";
 import { AGENT_BUDGET_NOTICE_MESSAGES } from "./slack-budget-notices.ts";
-
+import { SLACK_CODE_CHANNEL_NOTICES } from "./slack-code-channel-notices.ts";
 import { SLACK_THREAD_NOTICES } from "./slack-thread-notices.ts";
 
 // What the person a Slack decision refused sees, only them and once per
@@ -25,6 +25,8 @@ const SLACK_NOTICE_MESSAGES_KO = {
   noApproveRight: "이 요청을 승인할 권한이 없어요",
   memberApprovalOnly:
     "이 승인은 구성원만 할 수 있어요. 구성원에게 부탁해 주세요.",
+  codeChannelOnly:
+    "승인하거나 답하려면 이 작업의 코드 채널에도 들어가 있어야 해요. 아직이면 그 채널에 있는 사람에게 초대를 부탁해 주세요. 이미 들어가 있으면 잠시 뒤 다시 눌러 주세요.",
   restrictedByAdmin:
     "워크스페이스 어드민이 이 일을 할 권한을 제한했어요. 필요하면 어드민에게 문의하세요",
   guestDisabled: "이 워크스페이스는 게스트의 에이전트 사용을 허용하지 않아요",
@@ -135,6 +137,7 @@ const SLACK_NOTICE_MESSAGES_KO = {
   callerLimitedTool:
     "이 에이전트를 쓰는 사람에게 걸린 제한 때문에 이 세션이 쓰는 도구를 쓸 수 없어요",
   ...SLACK_THREAD_NOTICES.ko,
+  ...SLACK_CODE_CHANNEL_NOTICES.ko,
   taskCloseNotPermitted: "이 작업을 닫을 권한이 없어요",
   // A press whose value is not of the message pressed (surface_mismatch).
   pressMismatch: "이 메시지에서는 그 요청을 처리할 수 없어요",
@@ -542,6 +545,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     noApproveRight: "このリクエストを承認する権限がありません",
     memberApprovalOnly:
       "この承認はメンバーだけができます。メンバーに依頼してください。",
+    codeChannelOnly:
+      "承認や回答をするには、この作業のコードチャンネルにも参加している必要があります。まだの場合は、チャンネルにいる人に招待を依頼してください。すでに参加している場合は、少し待ってからもう一度押してください。",
     restrictedByAdmin:
       "ワークスペースの管理者がこの操作の権限を制限しています。必要な場合は管理者にお問い合わせください",
     guestDisabled:
@@ -631,6 +636,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     callerLimitedTool:
       "このエージェントを使う人に設定された制限のため、このセッションが使うツールは使えません",
     ...SLACK_THREAD_NOTICES.ja,
+    ...SLACK_CODE_CHANNEL_NOTICES.ja,
     taskCloseNotPermitted: "この作業を閉じる権限がありません",
     pressMismatch: "このメッセージからはその操作はできません",
     pressEarlierCard:
@@ -917,6 +923,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     noApproveRight: "You don't have permission to approve this request",
     memberApprovalOnly:
       "Only a member can give this approval. Ask a member to approve it.",
+    codeChannelOnly:
+      "To approve or answer, you also need to be in this work's code channel. If you aren't, ask someone in it to invite you. If you already are, try again in a moment.",
     restrictedByAdmin:
       "A workspace admin restricted your permission to do this. Contact an admin if you need it",
     guestDisabled: "This workspace doesn't allow guests to use agents",
@@ -1003,6 +1011,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     callerLimitedTool:
       "A limit set on the people who use this agent doesn't allow a tool this session uses",
     ...SLACK_THREAD_NOTICES.en,
+    ...SLACK_CODE_CHANNEL_NOTICES.en,
     taskCloseNotPermitted: "You don't have permission to close this task",
     pressMismatch: "That request can't be made from this message",
     pressEarlierCard:
@@ -1305,6 +1314,7 @@ const NOTICE_FOR: Record<
   slack_account_unconfirmed: "noRight",
   slack_account_unreadable: "noRight",
   member_approval_only: "memberApprovalOnly",
+  code_channel_only: "codeChannelOnly",
   external_user: "membersOnly",
   not_found: "outOfShare",
   // Slack has no field for a reason, so a reason-gated action is out of reach.
@@ -1352,6 +1362,8 @@ export type SlackNotice = {
   time?: Date;
   /** What a message's `{admins}` stands for. */
   admins?: NamedAdmins;
+  /** The Slack channel a message's `{channel}` names, by its id. */
+  channel?: string;
   /** A console page the line points to: where the person links their Slack account, or the agent list. */
   link_url?: string;
 };
@@ -1386,10 +1398,13 @@ export function slackDateTime(at: Date): string {
   return `<!date^${seconds}^{date_short_pretty} {time}|${fallback}>`;
 }
 
-/** A notice's words in one language, its `{count}`, `{time}` and `{admins}` filled in. */
+/** A notice's words in one language, its `{count}`, `{time}`, `{channel}` and `{admins}` filled in. */
 export function slackNoticeText(
   locale: UserLocale,
-  notice: Pick<SlackNotice, "message" | "count" | "time" | "admins">,
+  notice: Pick<
+    SlackNotice,
+    "message" | "count" | "time" | "admins" | "channel"
+  >,
 ): string {
   let text = withNamedAdmins(
     SLACK_NOTICE_MESSAGES[locale][notice.message],
@@ -1397,6 +1412,9 @@ export function slackNoticeText(
   );
   if (notice.count !== undefined) {
     text = text.replaceAll("{count}", String(notice.count));
+  }
+  if (notice.channel !== undefined) {
+    text = text.replaceAll("{channel}", `<#${notice.channel}>`);
   }
   if (notice.time !== undefined) {
     if (Number.isNaN(notice.time.getTime())) {

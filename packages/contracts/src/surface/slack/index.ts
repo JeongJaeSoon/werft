@@ -3,6 +3,7 @@ export * from "./slack-apps.ts";
 export * from "./slack-audience.ts";
 export * from "./slack-bindings.ts";
 export * from "./slack-channels.ts";
+export * from "./slack-code-channels.ts";
 export * from "./slack-events.ts";
 export * from "./slack-features.ts";
 export * from "./slack-install.ts";

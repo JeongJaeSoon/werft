@@ -1,4 +1,5 @@
 import type {
+  AnswerChannelsRead,
   CHANNEL_READ_WITHHELD_VALUES,
   ChannelReadMethod,
   ChannelReadRefusal,
@@ -103,6 +104,8 @@ export interface ChannelReadStore {
   channelsRead(
     turnId: ConversationTurnId,
   ): Promise<HeldChannelRead[] | ChannelReadWithheld>;
+  /** What a search found for the turn that armed what woke this one. */
+  foundBefore(turnId: ConversationTurnId): Promise<AnswerChannelsRead | null>;
   /**
    * Marks what the turn read as not used, for `why`. `said` takes the place
    * of the words and the reason of one that decided already, and no proposal

@@ -18,6 +18,8 @@ export const slackApprovalsKo = {
   "slackApprovals.feature.direct_messages": "웹에서 쓴 글을 Slack DM에 남기기",
   "slackApprovals.feature.files": "글에 붙인 파일 읽기",
   "slackApprovals.feature.quick_asks": "이모지와 메시지 메뉴로 부탁하기",
+  "slackApprovals.feature.code_channels": "긴 일을 코드 채널로 옮기기",
+  "slackApprovals.feature.channel_search": "공개 채널에서 찾기",
   "slackApprovals.feature.unknown": "새 기능",
   "slackApprovals.featureHint.base":
     "에이전트가 Slack에서 글을 읽고 답하는 데 씁니다. 승인 전에는 이 권한이 드는 일만 하지 못합니다.",
@@ -29,6 +31,10 @@ export const slackApprovalsKo = {
     "사람이 글에 붙인 그림, PDF, 글 파일을 에이전트가 읽습니다. 승인 전에는 읽지 못했다고 답에 적습니다.",
   "slackApprovals.featureHint.quick_asks":
     "다른 사람의 글에 🤖 같은 이모지를 붙이거나 ⋯ 메뉴를 골라 일을 맡깁니다. 승인 전에는 멘션으로만 부탁합니다.",
+  "slackApprovals.featureHint.code_channels":
+    "사람이 부탁하면 하던 일을 Slack 채널 하나로 옮겨서 합니다. 승인 전에는 스레드에서 그대로 일합니다.",
+  "slackApprovals.featureHint.channel_search":
+    "에이전트가 들어가지 않은 공개 채널의 글도 찾아 답합니다. 승인 전에는 들어가 있는 채널만 읽습니다.",
   "slackApprovals.featureHint.unknown": "승인 전에는 꺼져 있습니다.",
 
   "slackApprovals.apps": "앱",
@@ -121,6 +127,8 @@ export const slackApprovalsEn: Record<keyof typeof slackApprovalsKo, string> = {
   "slackApprovals.feature.files": "Reading files attached to a message",
   "slackApprovals.feature.quick_asks":
     "Asking with an emoji or from a message's menu",
+  "slackApprovals.feature.code_channels": "Moving long work to a code channel",
+  "slackApprovals.feature.channel_search": "Searching public channels",
   "slackApprovals.feature.unknown": "New feature",
   "slackApprovals.featureHint.base":
     "Lets the agent read and answer messages in Slack. Until approved it can't do only what these permissions cover.",
@@ -132,6 +140,10 @@ export const slackApprovalsEn: Record<keyof typeof slackApprovalsKo, string> = {
     "Lets the agent read pictures, PDFs and text files people attach to a message. Until approved its answer says it could not read them.",
   "slackApprovals.featureHint.quick_asks":
     "Lets people hand over a message by putting an emoji such as 🤖 on it or from its ⋯ menu. Until approved they ask with a mention.",
+  "slackApprovals.featureHint.code_channels":
+    "When someone asks, moves the work to a Slack channel of its own. Until approved it goes on in the thread.",
+  "slackApprovals.featureHint.channel_search":
+    "Lets the agent also find posts in public channels it is not in. Until approved it reads only the channels it is in.",
   "slackApprovals.featureHint.unknown": "Off until approved.",
 
   "slackApprovals.apps": "Apps",
@@ -214,6 +226,8 @@ export const slackApprovalsJa: Record<keyof typeof slackApprovalsKo, string> = {
     "Web で書いたメッセージを Slack の DM に残す",
   "slackApprovals.feature.files": "投稿に添付したファイルを読む",
   "slackApprovals.feature.quick_asks": "絵文字とメッセージのメニューで依頼する",
+  "slackApprovals.feature.code_channels": "長い作業をコードチャンネルに移す",
+  "slackApprovals.feature.channel_search": "公開チャンネルから探す",
   "slackApprovals.feature.unknown": "新しい機能",
   "slackApprovals.featureHint.base":
     "エージェントが Slack でメッセージを読んで答えるために使います。承認するまでは、この権限が必要なことだけができません。",
@@ -225,6 +239,10 @@ export const slackApprovalsJa: Record<keyof typeof slackApprovalsKo, string> = {
     "投稿に添付した画像、PDF、テキストファイルをエージェントが読みます。承認するまでは、読めなかったことを回答に書きます。",
   "slackApprovals.featureHint.quick_asks":
     "ほかの人の投稿に 🤖 などの絵文字を付けるか ⋯ メニューから選んで、作業を任せます。承認するまではメンションで依頼します。",
+  "slackApprovals.featureHint.code_channels":
+    "依頼されると、進行中の作業を専用の Slack チャンネルに移して続けます。承認するまではスレッドで続けます。",
+  "slackApprovals.featureHint.channel_search":
+    "エージェントが参加していない公開チャンネルの投稿も探して答えます。承認するまでは、参加しているチャンネルだけを読みます。",
   "slackApprovals.featureHint.unknown": "承認するまではオフです。",
 
   "slackApprovals.apps": "アプリ",

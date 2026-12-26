@@ -63,6 +63,8 @@ export type PrivateChannelPlace = {
   channelId: string;
   /** No binding names the channel's kind: held private all the same. */
   kindUnknown?: true;
+  /** Of a code channel: where its work came from, and is still heard. */
+  openedFromChannelId?: string;
 };
 
 /** Where a request was asked, which decides who may answer it. */
@@ -212,6 +214,15 @@ export interface SessionShareStore {
   publicChannels(
     ownerId: string,
     sessionId: string | null,
+  ): Promise<PrivateChannelPlace[]>;
+  /**
+   * The code channels the session's work went to and was not brought back
+   * from, whatever channel it came from. Asked for an answer by someone who is
+   * no member, or not known to be one.
+   */
+  codeChannels(
+    ownerId: string,
+    sessionId: string,
   ): Promise<PrivateChannelPlace[]>;
   /** The request as the approver table reads it; null when not the session's. */
   requestPlace(

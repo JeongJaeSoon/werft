@@ -1252,12 +1252,19 @@ export function createSlackAppService(deps: {
       await recordManifestSync(workspaceId, slackAppId, unread);
       return "failed";
     }
-    const drift = agentManifestDrift(exported, record);
+    const agent = await apps.manifestAgent(workspaceId, agentId);
+    if (agent === null) return "left";
+    const drift = agentManifestDrift(exported, record, (permissions) =>
+      manifestOf(record, agent, {
+        permissions,
+        tasksTab: slackTasksTab(exported),
+      }),
+    );
     if (drift.state === "current") {
       await recordManifestSync(workspaceId, slackAppId, null);
       return "current";
     }
-    if (drift.state !== "events") {
+    if (drift.state !== "settings") {
       // A scope change waits for a person's approval; the rest is Finalize's,
       // or not an agent app manifest at all.
       if (drift.state !== "unsubscribed")

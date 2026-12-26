@@ -71,6 +71,10 @@ import { routineTick } from "./routine-tick.ts";
 // run's turn in that line's thread, runs it at the front of the line, and
 // reads when its work is over.
 
+// The session a run opens or joins is told what its instructions rest on.
+const foundBySearch = ({ foundBySearch: found }: RoutineRecord) =>
+  found && { foundBySearch: found };
+
 /** How late after its scheduled time a pass still starts a run. */
 export const ROUTINE_RUN_GRACE_MS = SCHEDULED_TURN_GRACE_MS;
 
@@ -772,6 +776,7 @@ export async function runRoutinePass(
           },
           ...(shareScope === undefined ? {} : { shareScope }),
           parentConversationId: parent.id,
+          ...foundBySearch(routine),
           ...(channels.some(
             ({ channelId }) => channelId !== routine.channelId,
           ) && {
@@ -1018,6 +1023,7 @@ export async function runRoutinePass(
     const done = await continueThreadWork(deps, caller, work, {
       idempotencyKey: run.id,
       message,
+      ...foundBySearch(routine),
       opening: async () => ({
         message: await message(),
         // Named as its routine: every run's message starts the same.

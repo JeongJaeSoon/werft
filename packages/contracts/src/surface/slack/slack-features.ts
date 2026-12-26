@@ -101,7 +101,7 @@ export const SLACK_FEATURES = {
    * Reads the files people attach to what they write to the agent; a file
    * deleted in Slack takes its copy with it.
    */
-  files: { scopes: ["files:read"], events: ["file_deleted"], held: true },
+  files: { scopes: ["files:read"], events: ["file_deleted"] },
   /**
    * An ask by an emoji on someone's message or from that message's ⋯ menu.
    * Slack tells of every emoji in the channels the app is in; one with no
@@ -110,7 +110,19 @@ export const SLACK_FEATURES = {
   quick_asks: {
     scopes: ["reactions:read", "commands"],
     events: ["reaction_added"],
-    held: true,
+  },
+  /**
+   * Moves a thread's long work to a channel of its own. What is written there
+   * comes as the `message.*` events of `base`. The manifest turns Slack's code
+   * channels on with the scope: `assistant:write` may bring the scope too, but
+   * an admin can take it out of there, so only the named one counts.
+   */
+  code_channels: { scopes: ["code_channels:manage"], events: [] },
+  /** Finds posts of the public channels the agent is not in, too. */
+  channel_search: {
+    scopes: ["search:read.public"],
+    events: [],
+    setting: "channel_search",
   },
 } as const satisfies Readonly<Record<SlackFeatureId, SlackFeature>>;
 

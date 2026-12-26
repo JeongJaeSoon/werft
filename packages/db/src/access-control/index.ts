@@ -53,6 +53,11 @@ export {
   recordDecisionIn,
 } from "./authz-decisions.ts";
 export {
+  codeChannelPlaces,
+  codeChannelPrivateNow,
+  originPrivateNow,
+} from "./code-channel-door.ts";
+export {
   channelKindOf,
   conversationSeenBy,
   conversationsSeenBy,
@@ -112,6 +117,7 @@ export { workspaces } from "./schema.ts";
 export {
   approverCandidatePages,
   behindPrivateChannel,
+  channelsToAnswer,
   conversationVisibleTo,
   createPostgresSessionShareStore,
   inPublicChannel,

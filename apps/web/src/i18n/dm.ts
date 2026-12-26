@@ -56,6 +56,7 @@ export const dmKo = {
   "dm.answer.unavailable": "남아 있지 않은 답입니다.",
   "dm.answer.read": "읽은 곳: {channels}",
   "dm.answer.found": "검색으로 찾음: {channels} ({day})",
+  "dm.answer.foundEarlier": "검색한 대화에서 만듦, 찾은 곳: {channels} ({day})",
   "dm.answer.readDays": "{channel}(지난 {days}일)",
   "dm.answer.readDays.one": "{channel}(지난 1일)",
   "dm.answer.channelsMore": "{channels} 외 {count}곳",
@@ -172,6 +173,8 @@ export const dmEn: Record<keyof typeof dmKo, string> = {
   "dm.answer.unavailable": "This answer is no longer kept.",
   "dm.answer.read": "Read: {channels}",
   "dm.answer.found": "Found by search: {channels} ({day})",
+  "dm.answer.foundEarlier":
+    "Made in a conversation where search found posts in: {channels} ({day})",
   "dm.answer.readDays": "{channel} (last {days} days)",
   "dm.answer.readDays.one": "{channel} (last 1 day)",
   "dm.answer.channelsMore": "{channels} and {count} more",
@@ -291,6 +294,8 @@ export const dmJa: Record<keyof typeof dmKo, string> = {
   "dm.answer.unavailable": "残っていない返答です。",
   "dm.answer.read": "読んだ場所: {channels}",
   "dm.answer.found": "検索で見つけた場所: {channels} ({day})",
+  "dm.answer.foundEarlier":
+    "検索した会話で作成、見つけた場所: {channels} ({day})",
   "dm.answer.readDays": "{channel}(過去{days}日間)",
   "dm.answer.readDays.one": "{channel}(過去1日間)",
   "dm.answer.channelsMore": "{channels} ほか{count}か所",

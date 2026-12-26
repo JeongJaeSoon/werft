@@ -1,10 +1,18 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import {
+  CODE_CHANNEL_REFUSAL_NOTICE,
+  CODE_CHANNEL_REFUSALS,
+  codeChannelId,
   SLACK_INTERACTION_ACTIONS,
   SLACK_NOTICE_MESSAGES,
   type SlackNoticeMessage,
 } from "@werft-ai/contracts";
-import type { Caller, SessionStop } from "@werft-ai/platform";
+import type {
+  Caller,
+  CodeChannelAsk,
+  CodeChannelAsked,
+  SessionStop,
+} from "@werft-ai/platform";
 import type { Pressed } from "./slack-press-host.ts";
 import { createWorkPress } from "./slack-work-stop.ts";
 
@@ -124,5 +132,72 @@ describe("[Stop] on a progress message", () => {
       await press(pressed, SLACK_INTERACTION_ACTIONS.permissionAllow, value),
     ).toBeNull();
     expect(stops).toEqual([]);
+  });
+});
+
+describe("[Move to a code channel] on a progress message", () => {
+  const moving = (asked: CodeChannelAsked) => {
+    const asks: CodeChannelAsk[] = [];
+    const move = createWorkPress(
+      {
+        codeChannels: {
+          ask: async (input) => {
+            asks.push(input);
+            return asked;
+          },
+          isOpen: async () => false,
+          audienceOfRow: async () => null,
+        },
+      },
+      {
+        admit: async () => (refused === null ? { caller } : { refused }),
+        tell: async (to, text) => {
+          told.push({ to: to.userId, text });
+        },
+        newRequestId: () => "request",
+      },
+    );
+    const go = () =>
+      move(pressed, SLACK_INTERACTION_ACTIONS.codeChannelOpen, value);
+    return { asks, go };
+  };
+
+  test("asks for whoever pressed, and tells them it is opening", async () => {
+    const id = codeChannelId(crypto.randomUUID());
+    const { asks, go } = moving({ outcome: "asked", id });
+    expect(await go()).toBe("code_channel_asked");
+    expect(asks).toEqual([
+      {
+        sessionId: "s1",
+        requestedBy: null,
+        slackUserId: "U0ADA",
+        locale: "en",
+      },
+    ]);
+    expect(told).toEqual([{ to: "U0ADA", text: words.codeChannelOpening }]);
+  });
+
+  test("every reason the work stays is told to the presser alone", async () => {
+    for (const reason of CODE_CHANNEL_REFUSALS) {
+      told = [];
+      const { go } = moving({ outcome: "refused", reason });
+      expect(await go()).toBe(`refused:code_channel_${reason}`);
+      expect(told).toEqual([
+        { to: "U0ADA", text: words[CODE_CHANNEL_REFUSAL_NOTICE[reason]] },
+      ]);
+    }
+  });
+
+  test("[보안] someone who may not ask the work for anything moves nothing", async () => {
+    refused = "surface_ceiling";
+    const { asks, go } = moving({ outcome: "opening" });
+    expect(await go()).toBe("refused:surface_ceiling");
+    expect(asks).toEqual([]);
+  });
+
+  test("with no code channels wired the press does nothing", async () => {
+    expect(
+      await press(pressed, SLACK_INTERACTION_ACTIONS.codeChannelOpen, value),
+    ).toBe("ignored");
   });
 });

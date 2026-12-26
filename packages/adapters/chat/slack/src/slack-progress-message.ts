@@ -17,7 +17,7 @@ import { slackOneLine, slackTextSections } from "./slack-sections.ts";
 // A thread's one progress message: the agent's own note in its own words, and
 // under it the grey line that is Werft's, with [Stop] while work goes on.
 
-type NotePart = "now" | "changed" | "learned" | "stoppedAt" | "stop";
+type NotePart = "now" | "changed" | "learned" | "stoppedAt" | "stop" | "move";
 
 const WORDS: Readonly<Record<UserLocale, Readonly<Record<NotePart, string>>>> =
   {
@@ -27,6 +27,7 @@ const WORDS: Readonly<Record<UserLocale, Readonly<Record<NotePart, string>>>> =
       learned: "알아낸 것",
       stoppedAt: "멈춘 곳",
       stop: "멈추기",
+      move: "코드 채널로 옮기기",
     },
     ja: {
       now: "今",
@@ -34,6 +35,7 @@ const WORDS: Readonly<Record<UserLocale, Readonly<Record<NotePart, string>>>> =
       learned: "わかったこと",
       stoppedAt: "止まったところ",
       stop: "停止",
+      move: "コードチャンネルに移す",
     },
     en: {
       now: "Now",
@@ -41,6 +43,7 @@ const WORDS: Readonly<Record<UserLocale, Readonly<Record<NotePart, string>>>> =
       learned: "What I found",
       stoppedAt: "Where it stopped",
       stop: "Stop",
+      move: "Move to a code channel",
     },
   };
 
@@ -258,6 +261,7 @@ export function slackProgressBody(input: {
     | "sessionId"
     | "sessionLinkId"
     | "channelId"
+    | "movable"
   >;
   locale: UserLocale;
   linkUrl?: string | undefined;
@@ -281,6 +285,7 @@ export function slackProgressBody(input: {
   const parts =
     note === null ? [] : noteParts(note, stage, ENDED.has(stage), locale);
   const direct = row.channelId.startsWith("D");
+  const acts = { s: row.sessionId, r: row.sessionLinkId };
   return {
     // All of the note, for a reader or a client the blocks do not reach.
     text:
@@ -300,7 +305,7 @@ export function slackProgressBody(input: {
       stage,
       note,
       ...(STOPPABLE.has(stage)
-        ? { stop: { s: row.sessionId, r: row.sessionLinkId } }
+        ? { stop: acts, ...(row.movable ? { move: acts } : {}) }
         : {}),
     },
   };
@@ -405,6 +410,15 @@ export function slackProgressActions(
           SLACK_INTERACTION_ACTIONS.workStop,
           JSON.stringify(progress.stop),
         ),
+        ...(progress.move === undefined
+          ? []
+          : [
+              button(
+                WORDS[locale].move,
+                SLACK_INTERACTION_ACTIONS.codeChannelOpen,
+                JSON.stringify(progress.move),
+              ),
+            ]),
       ],
     },
   ];

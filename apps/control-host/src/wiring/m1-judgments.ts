@@ -247,6 +247,8 @@ export function wireM1JudgmentRunner(deps: Deps) {
     }),
     speaker: createUnsolicitedTurnSpeaker({
       start: createUnsolicitedConversationTurns({
+        slackGrant: createPostgresSlackAppStore(deps.db, deps.secretKey)
+          .findForAgent,
         calls: createConversationCalls({
           store: createPostgresConversationCalls(deps.db),
           catalog: deps.catalog,

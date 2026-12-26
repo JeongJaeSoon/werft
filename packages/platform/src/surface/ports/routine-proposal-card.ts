@@ -1,4 +1,4 @@
-import type { RoutineSchedule } from "@werft-ai/contracts";
+import type { AnswerChannelsRead, RoutineSchedule } from "@werft-ai/contracts";
 
 /**
  * A routine draft's card as its row keeps it. `thread_ts`: the thread its
@@ -24,4 +24,6 @@ export type SurfaceRoutineProposalCard = {
         | { kind: "past_tasks" }
       )[]
     | undefined;
+  /** The channels a search found what the draft was written from in. */
+  found_by_search?: AnswerChannelsRead;
 };

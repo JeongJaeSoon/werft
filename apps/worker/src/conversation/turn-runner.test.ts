@@ -40,6 +40,7 @@ import {
   CONVERSATION_TURN_INSTRUCTIONS,
   createConversationTurnRunner,
   DECISION_ASKED_AGAIN,
+  FILES_IN_TASKS_INSTRUCTIONS,
   laterInstructions,
   turnInstructions,
   turnTools,
@@ -1156,6 +1157,14 @@ describe("a conversation turn's repository read tools", () => {
       { text: CONVERSATION_TURN_INSTRUCTIONS },
       { text: UNCALLED_TURN_INSTRUCTIONS },
     ]);
+  });
+
+  test("a turn is told a task opens attached files only where its agent's Slack app may read them", () => {
+    const told = (given: Partial<ConversationRuntimeTurn>) =>
+      turnInstructions({ ...turn, ...given })[0]?.text;
+    expect(told({})).toBe(CONVERSATION_TURN_INSTRUCTIONS);
+    expect(told({})).not.toContain("only in a task");
+    expect(told({ tasks_read_files: true })).toBe(FILES_IN_TASKS_INSTRUCTIONS);
   });
 
   test("only a turn that proposes tasks and drafts no routine is told to have the person call it for one", () => {

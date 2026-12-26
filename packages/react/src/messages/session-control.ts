@@ -9,6 +9,8 @@ export const sessionControlKo = {
     "누가 쓴 글인지 알 수 없어 이어서 할 수 없습니다. 필요한 내용을 새로 보내세요.",
   "session.refused.note.member_approval_only":
     "이 승인은 구성원만 할 수 있습니다. 구성원에게 부탁하세요.",
+  "session.refused.note.code_channel_only":
+    "승인하거나 답하려면 이 작업의 코드 채널에도 들어가 있어야 합니다. 아직이면 그 채널에 있는 사람에게 초대를 부탁하세요. 이미 들어가 있으면 잠시 뒤 다시 해 보세요.",
   "session.control": "세션 제어",
   "session.control.interrupt": "지금 하는 일 멈추기",
   "session.control.pause": "일시 정지",
@@ -34,6 +36,8 @@ export const sessionControlEn: Record<keyof typeof sessionControlKo, string> = {
     "It isn't known who wrote this message, so it can't be continued. Send what you need as a new message.",
   "session.refused.note.member_approval_only":
     "Only a member can give this approval. Ask a member to approve it.",
+  "session.refused.note.code_channel_only":
+    "To approve or answer, you also need to be in this work's code channel. If you aren't, ask someone in it to invite you. If you already are, try again in a moment.",
   "session.control": "Session control",
   "session.control.interrupt": "Stop this work",
   "session.control.pause": "Pause",
@@ -59,6 +63,8 @@ export const sessionControlJa: Record<keyof typeof sessionControlKo, string> = {
     "誰が書いたメッセージか分からないため、続けられません。必要な内容を新しく送ってください。",
   "session.refused.note.member_approval_only":
     "この承認はメンバーだけができます。メンバーに依頼してください。",
+  "session.refused.note.code_channel_only":
+    "承認や回答をするには、この作業のコードチャンネルにも参加している必要があります。まだの場合は、チャンネルにいる人に招待を依頼してください。すでに参加している場合は、少し待ってからもう一度お試しください。",
   "session.control": "セッション操作",
   "session.control.interrupt": "今の作業を止める",
   "session.control.pause": "一時停止",

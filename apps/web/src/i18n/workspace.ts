@@ -34,7 +34,7 @@ export const workspaceKo = {
   "workspace.channelSearchHint":
     "Slack에서 멘션하거나 DM을 보내면 에이전트가 들어가지 않은 공개 채널의 글도 찾아 답합니다. 끄면 들어가 있는 채널만 읽습니다. 에이전트마다 따로 끌 수도 있습니다.",
   "workspace.channelSearchApproval":
-    "이 기능 전에 설치한 Slack 앱은 다시 승인해야 검색합니다. 승인하기 전에도 나머지 기능은 그대로 동작합니다.",
+    "검색 권한이 없는 Slack 앱은 켠 뒤에 앱마다 한 번 더 승인해야 검색합니다. 승인하기 전에도 나머지 기능은 그대로 동작합니다.",
   "workspace.channelSearchSaved": "Slack 채널 검색을 저장했습니다.",
   "workspace.switchOn": "켜짐",
   "workspace.switchOff": "꺼짐",
@@ -264,7 +264,7 @@ export const workspaceEn: Record<keyof typeof workspaceKo, string> = {
   "workspace.channelSearchHint":
     "Mentioned or sent a DM in Slack, an agent also finds posts in public channels it is not in. While off, agents read only the channels they are in. It can also be turned off for one agent.",
   "workspace.channelSearchApproval":
-    "A Slack app installed before this feature searches once it is approved again. Everything else works as before until then.",
+    "Once this is on, each Slack app without the search permission must be approved one more time before it searches. Everything else works as before until then.",
   "workspace.channelSearchSaved": "Saved Slack channel search.",
   "workspace.switchOn": "On",
   "workspace.switchOff": "Off",
@@ -496,7 +496,7 @@ export const workspaceJa: Record<keyof typeof workspaceKo, string> = {
   "workspace.channelSearchHint":
     "Slack でメンションするか DM を送ると、エージェントは参加していない公開チャンネルの投稿も探して答えます。オフにすると、参加しているチャンネルだけを読みます。エージェントごとにオフにすることもできます。",
   "workspace.channelSearchApproval":
-    "この機能より前にインストールした Slack アプリは、再承認すると検索できます。承認前でも、ほかの機能はそのまま使えます。",
+    "検索の権限がない Slack アプリは、オンにしたあとにアプリごとにもう一度承認すると検索できます。承認前でも、ほかの機能はそのまま使えます。",
   "workspace.channelSearchSaved": "Slack チャンネルの検索を保存しました。",
   "workspace.switchOn": "オン",
   "workspace.switchOff": "オフ",

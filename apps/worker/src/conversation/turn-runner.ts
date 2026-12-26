@@ -104,8 +104,13 @@ export function turnTools(turn: ConversationRuntimeTurn): string[] {
  * prompt. The agent's own instructions come later, in the turn's input, and
  * win where the two differ.
  */
-export const CONVERSATION_TURN_INSTRUCTIONS =
-  "Each turn ends with one call to a decision tool, also after reading with the read tools. Text written outside a decision tool reaches nobody: an answer goes in reply's body. A line that starts with \u{1F4CE} names the files attached to a message. They cannot be opened: when the request needs what is in them, say so and ask for it in words.";
+const EVERY_TURN_INSTRUCTIONS =
+  "Each turn ends with one call to a decision tool, also after reading with the read tools. Text written outside a decision tool reaches nobody: an answer goes in reply's body. A line that starts with \u{1F4CE} names the files attached to a message.";
+
+export const CONVERSATION_TURN_INSTRUCTIONS = `${EVERY_TURN_INSTRUCTIONS} They cannot be opened: when the request needs what is in them, say so and ask for it in words.`;
+
+/** The same where the agent's Slack app may read files. */
+export const FILES_IN_TASKS_INSTRUCTIONS = `${EVERY_TURN_INSTRUCTIONS} They cannot be opened here, only in a task: when the request needs what is in them, start a task or pass it to the one at work.`;
 
 /** Added for a turn that proposes tasks and drafts no routine: one nobody called. */
 export const UNCALLED_TURN_INSTRUCTIONS =
@@ -138,6 +143,7 @@ const startedFor = (turn: ConversationRuntimeTurn) =>
     turnRepositoryReadTools(turn),
     turnChannelReadTools(turn),
     turnWaits(turn),
+    turn.tasks_read_files === true,
   ]);
 
 /**
@@ -178,7 +184,11 @@ export function turnInstructions(turn: ConversationRuntimeTurn) {
   const decisions = turnDecisionTools(turn);
   const later = laterInstructions(turnTools(turn));
   return [
-    { text: CONVERSATION_TURN_INSTRUCTIONS },
+    {
+      text: turn.tasks_read_files
+        ? FILES_IN_TASKS_INSTRUCTIONS
+        : CONVERSATION_TURN_INSTRUCTIONS,
+    },
     ...(later === null ? [] : [{ text: later }]),
     ...(decisions.includes("propose_task") &&
     !decisions.includes("propose_routine")

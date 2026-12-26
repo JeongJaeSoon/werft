@@ -14,13 +14,42 @@ type ThreadAt = {
   threadTs: SQL;
 };
 
-/** Whether an admin hid the thread. False for one with no Slack thread. */
+// The Slack code channels hidden work was moved to, each with its hiding. All
+// that was said in one is of the conversation the work came from.
+const HIDDEN_CODE_CHANNELS = sql`hidden_sessions mh
+  JOIN code_channels mc ON mc.session_id = mh.session_id
+    AND mc.channel_id IS NOT NULL
+  JOIN slack_installations mi ON mi.id = mc.installation_id`;
+
+/** Whether the channel is a code channel of work an admin hid. */
+const codeChannelHidden = (at: Omit<ThreadAt, "threadTs">): SQL =>
+  sql`EXISTS (SELECT 1 FROM ${HIDDEN_CODE_CHANNELS}
+    WHERE mc.workspace_id = ${at.workspaceId}
+      AND mi.team_id = ${at.teamId}
+      AND mc.channel_id = ${at.channelId})`;
+
+/**
+ * Where each hidden conversation was held, as `hc`: its thread, and with no
+ * thread each code channel its work was moved to, which is its whole.
+ */
+const hiddenPlaces = sql`(
+  SELECT ht.id, ht.workspace_id, ht.slack_team_id, ht.slack_channel_id,
+    ht.slack_thread_ts FROM hidden_conversations ht
+    WHERE ht.slack_thread_ts IS NOT NULL
+  UNION ALL SELECT mh.hidden_id, mc.workspace_id, mi.team_id, mc.channel_id,
+    NULL FROM ${HIDDEN_CODE_CHANNELS}) hc`;
+
+/**
+ * Whether an admin hid the thread, or the work whose code channel it is in.
+ * False for one with no Slack thread.
+ */
 export const threadHidden = (at: ThreadAt): SQL =>
-  sql`EXISTS (SELECT 1 FROM hidden_conversations hc
+  sql`(EXISTS (SELECT 1 FROM hidden_conversations hc
     WHERE hc.workspace_id = ${at.workspaceId}
       AND hc.slack_team_id = ${at.teamId}
       AND hc.slack_channel_id = ${at.channelId}
-      AND hc.slack_thread_ts = ${at.threadTs})`;
+      AND hc.slack_thread_ts = ${at.threadTs})
+    OR ${codeChannelHidden(at)})`;
 
 /**
  * Whether an admin hid the topic of the `conversation_topics` row `topic`: by
@@ -51,10 +80,11 @@ export const topicIdHidden = (topicId: SQL): SQL =>
  */
 export const summaryLineOfHidden = (which: SQL): SQL => sql`EXISTS (
   SELECT 1 FROM channel_summary_line_sources hs
-  JOIN hidden_conversations hc ON hc.workspace_id = hs.workspace_id
+  JOIN ${hiddenPlaces} ON hc.workspace_id = hs.workspace_id
     AND hc.slack_team_id = hs.team_id AND hc.slack_channel_id = hs.channel_id
   WHERE hs.line_id = l.id AND ${which}
-    AND CASE WHEN hc.slack_thread_ts = hs.ts THEN true
+    AND CASE WHEN hc.slack_thread_ts IS NULL OR hc.slack_thread_ts = hs.ts
+        THEN true
       ELSE hc.slack_thread_ts = COALESCE(hs.thread_ts,
         (SELECT tp.slack_thread_ts FROM conversation_inputs i
           JOIN conversation_topics tp ON tp.id = i.topic_id
@@ -74,11 +104,11 @@ export const postInHidden = (
   at: Omit<ThreadAt, "threadTs"> & { ts: SQL; agentId: SQL },
   which: SQL = sql`true`,
 ): SQL => sql`EXISTS (
-  SELECT 1 FROM hidden_conversations hc
+  SELECT 1 FROM ${hiddenPlaces}
   WHERE hc.workspace_id = ${at.workspaceId}
     AND hc.slack_team_id = ${at.teamId}
     AND hc.slack_channel_id = ${at.channelId} AND ${which}
-    AND (hc.slack_thread_ts = ${at.ts}
+    AND (hc.slack_thread_ts IS NULL OR hc.slack_thread_ts = ${at.ts}
       OR EXISTS (SELECT 1 FROM conversation_inputs i
         JOIN conversation_topics tp ON tp.id = i.topic_id
         WHERE i.agent_id = ${at.agentId} AND i.slack_team_id = ${at.teamId}
@@ -112,11 +142,12 @@ export const judgmentHidden = (
 ): SQL => {
   const j = sql.raw(judgment);
   return sql`(${topicIdHidden(sql`(SELECT jt.topic_id FROM conversation_turns jt WHERE jt.id = ${j}.turn_id)`)}
-    OR EXISTS (SELECT 1 FROM hidden_conversations hc
+    OR EXISTS (SELECT 1 FROM ${hiddenPlaces}
       WHERE hc.workspace_id = ${j}.workspace_id
         AND hc.slack_team_id = ${j}.slack_team_id
         AND hc.slack_channel_id = ${j}.slack_channel_id
-        AND (hc.slack_thread_ts = ANY(${j}.refs)
+        AND (hc.slack_thread_ts IS NULL
+          OR hc.slack_thread_ts = ANY(${j}.refs)
           OR hc.slack_thread_ts = ${j}.target_ts
           OR EXISTS (SELECT 1 FROM conversation_inputs i
             JOIN conversation_topics tp ON tp.id = i.topic_id
@@ -131,7 +162,10 @@ export const judgmentHidden = (
 export const hidesTopic = sql`hc.workspace_id = tp.workspace_id
   AND (hc.topic_id = tp.id OR (hc.slack_team_id = tp.slack_team_id
     AND hc.slack_channel_id = tp.slack_channel_id
-    AND hc.slack_thread_ts = tp.slack_thread_ts))`;
+    AND hc.slack_thread_ts = tp.slack_thread_ts)
+    OR EXISTS (SELECT 1 FROM ${HIDDEN_CODE_CHANNELS}
+      WHERE mh.hidden_id = hc.id AND mi.team_id = tp.slack_team_id
+        AND mc.channel_id = tp.slack_channel_id))`;
 
 /** When an admin hid the topic with this id; null while it is not hidden. */
 export const topicHiddenAt = (topicId: SQL): SQL =>
@@ -159,7 +193,13 @@ export const hiddenExchanges = (workspaceId: string): SQL =>
         AND tp.slack_team_id = hc.slack_team_id
         AND tp.slack_channel_id = hc.slack_channel_id
         AND tp.slack_thread_ts = hc.slack_thread_ts
-      WHERE a.workspace_id = hc.workspace_id) ht
+      WHERE a.workspace_id = hc.workspace_id
+      UNION SELECT tp.id FROM ${HIDDEN_CODE_CHANNELS}
+      JOIN agents a ON a.workspace_id = mc.workspace_id
+      JOIN conversation_topics tp ON tp.agent_id = a.id
+        AND tp.slack_team_id = mi.team_id
+        AND tp.slack_channel_id = mc.channel_id
+      WHERE mh.hidden_id = hc.id) ht
     JOIN conversation_calls cc ON cc.topic_id = ht.id
     WHERE hc.workspace_id = ${workspaceId}::uuid
       AND cc.exchange_id IS NOT NULL`;
@@ -220,6 +260,22 @@ type InstalledThread = {
   channelId: string;
   threadTs: string;
 };
+
+/** The id of the hiding whose work's code channel the channel is, if any. */
+export async function codeChannelHidingOf(
+  db: Database,
+  { installationId, channelId }: Omit<InstalledThread, "threadTs">,
+): Promise<string | null> {
+  const [row] = rowsOf<{ id: string }>(
+    await db.execute(sql`
+      SELECT mh.hidden_id::text AS id FROM slack_installations i
+      JOIN (${HIDDEN_CODE_CHANNELS}) ON mc.workspace_id = i.workspace_id
+        AND mi.team_id = i.team_id
+      WHERE i.id = ${installationId}::uuid AND mc.channel_id = ${channelId}
+      ORDER BY mh.hidden_id LIMIT 1`),
+  );
+  return row?.id ?? null;
+}
 
 /**
  * The id of the hiding of the thread, one deleted before last; null when no
@@ -324,9 +380,10 @@ export async function inHiddenThreads<M extends MessageAt>(
         ),
         sql`, `,
       )}) AS m (n, team_id, channel_id, ts, thread_ts)
-      JOIN hidden_conversations hc ON hc.workspace_id = ${workspaceId}::uuid
+      JOIN ${hiddenPlaces} ON hc.workspace_id = ${workspaceId}::uuid
         AND hc.slack_team_id = m.team_id AND hc.slack_channel_id = m.channel_id
-      WHERE hc.slack_thread_ts IN (m.ts, m.thread_ts)
+      WHERE hc.slack_thread_ts IS NULL
+        OR hc.slack_thread_ts IN (m.ts, m.thread_ts)
         OR EXISTS (
           SELECT 1 FROM conversation_inputs i
           JOIN conversation_topics tp ON tp.id = i.topic_id

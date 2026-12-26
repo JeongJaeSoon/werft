@@ -13,7 +13,10 @@ import {
   type StoredSourceSet,
 } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
-import { proposalEffectWriter } from "../conversations/index.ts";
+import {
+  foundBySearchOf,
+  proposalEffectWriter,
+} from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import { openRoutineProposal } from "../routines/index.ts";
 import { wakeSlack } from "../slack-wake.ts";
@@ -155,6 +158,7 @@ export function createPostgresConversationRoutineProposals(
           turn.person_locale,
         );
         const name = turn.requester_name?.replace(/\s+/g, " ").trim();
+        const found = await foundBySearchOf(tx, turnId);
         const proposalId = await openRoutineProposal(tx, {
           workspaceId: turn.workspace_id,
           agentId: turn.agent_id,
@@ -165,6 +169,7 @@ export function createPostgresConversationRoutineProposals(
           channelId: turn.channel_id,
           threadTs: runThreadTs,
           draft,
+          foundBySearch: found,
           nowMs,
           openForMs,
         });
@@ -197,6 +202,7 @@ export function createPostgresConversationRoutineProposals(
                   ? source
                   : { kind: source.kind, name: source.name },
               ),
+              ...(found !== null && { found_by_search: found }),
             },
             ...(locale === null ? {} : { locale }),
             ...(name ? { requested_by: name } : {}),

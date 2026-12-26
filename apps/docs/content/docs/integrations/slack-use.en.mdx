@@ -16,6 +16,8 @@ Team members can call agents from Slack channels, threads, and DMs, follow progr
 - **Channel**: Mention `@<agent-slug>` in a connected channel. If channel **Use** is off, mentions are ignored.
 - **Thread**: Replies post in the mentioned message's thread under the agent's name. Follow-ups in an open task thread go to that session, except messages that mention only other agents or bots, unless they come right after the agent's question. While the task is still opening, a follow-up waits for it; if it has not opened after 10 minutes, one line in the thread says the message was not delivered and asks you to send it again. A line only you see (a refusal, a command's answer) to a new mention in a channel shows in the channel, not under the thread; to a mention inside a thread it shows in that thread.
 - **DM**: Write 1:1 in the Slack app's Messages tab. Requires **One-to-one conversations** enabled and a linked Slack account. All replies and reports post inside the thread of your DM message.
+- **Emoji**: Where the app's emoji and menu permissions (`reactions:read`, `commands`) are approved, you can ask by putting an emoji on a message in a channel or a DM, or from the message's ⋯ menu ([Ask with an emoji or the menu](#emoji)).
+- **Attachments**: A message with files is handled just as it would be without them. A task reads the files attached to a message that calls the agent, to a DM, and to messages in the thread of open work ([Attachments](#files)).
 - **Start a work session from chat**: Short chat turns do not load MCP servers or skills. Ask the agent to start a task when you need code edits or tools.
 
 ## Ask about other channels [#other-channels]
@@ -23,12 +25,14 @@ Team members can call agents from Slack channels, threads, and DMs, follow progr
 In a short chat you can ask an agent about messages in other channels. For example: `@agent sum up last week's login questions in #support`
 
 - **Public channels the agent is in**: It reads past messages over a period. It first reads as far back as the workspace setting says, and goes on to earlier ones when it needs more. It does not read replies inside threads.
-- **Public channels it is not in**: It does not read them. Invite the agent to the channel, and it can.
+- **Public channels it is not in**: Where the app's permission to search public channels (`search:read.public`) is approved and the workspace's **Slack channel search** is on, it searches them by words and answers. It searches only when a person called it in Slack. Otherwise it does not read them; invite the agent to the channel, and it can.
 - **Private channels**: Ask in a DM with the agent. It answers only someone who is in that channel now, and the agent must be in it too. Asked in a channel, it does not tell what is in another private channel.
 - **Channels it does not read**: Channels shared with another organization, channels whose sharing it cannot confirm, and channels where the agent is off. Messages by guests and people from other organizations are left out.
 - **Asked in a channel with guests or people from other organizations**: It does not answer there from other channels, nor when it cannot tell whether such people are in the channel.
 
 An answer that read other channels has one line under it saying where. For example: `Read: #support (last 7 days)`
+
+A routine made from an answer that searched shows where on its start card and its page, such as `Made from posts found by search: #product (Dec 3)`, and its answers say where the posts were found. So do the answers of reminders and waits set in such an answer. What is made later in the same conversation says `Made in a conversation where search found posts in: #product (Dec 3)` instead. Once a person edits and saves the routine's instructions, the line is gone.
 
 Right before posting, the channels read are checked again. If it cannot be confirmed that they may be shown there, a line asking you to ask again is posted instead of the answer.
 
@@ -36,12 +40,42 @@ Task sessions do not read other channels. To hand over work based on them, ask i
 
 Each time a task started that way posts to Slack, whether what was read may be shown there is checked again. If it may not, or that cannot be confirmed, the message is not posted, and one line in the thread, left once, says the work can be followed on the web. The task goes on, and the messages and questions not posted are in the console. Once the place is fine again, later messages are posted there.
 
+## Ask with an emoji or the menu [#emoji]
+
+An emoji on a message is the same as mentioning the agent in that thread. Permissions, budget, the linked Slack account, and the rules for guests and people of other organizations apply as they do to a mention. Whoever puts the emoji on is the one who asks, not the message's writer, and the message is passed on only as something to read.
+
+| Emoji | In the message's ⋯ menu | What it does |
+| --- | --- | --- |
+| 🤖 | Take this on | Takes on what the message is about |
+| 🔍 | Just look into this | Looks into it, and is asked to change nothing |
+| 📝 | Sum this up | Sums the message up |
+| 🛑 | | Stops the work. Put it on the progress message or on the message that asked |
+| 🔔 | | Tells whoever put it on, by DM, when the work is done. Put it on the message that asked |
+
+- **Where it answers**: In the message's thread. If work goes on there, it goes to that work.
+- **Once only**: The same emoji on one message is one job, however many people put it on, even if it is taken off and put on again, or asked for once more from the menu. Taking an emoji off does not stop the work.
+- **More than one agent**: When two or more agents can be called in the channel, only the person who put the emoji on is asked which one should take it. In a thread with open work, that work's agent takes it.
+- **Messages it does not read**: On a message written by a guest or someone of another organization, it reads nothing and tells only the person who put the emoji on.
+- **Told when it is done (🔔)**: When ✅ goes on the message that asked, a link to the result is sent once by DM; for work already done, right away. The DM says nothing of the result itself, and goes only to people who can see the channel as it is sent. 🔔 alone neither starts work nor goes on with it. When fewer people are let see the session on the web and it leaves the thread, no one is told, whenever the 🔔 was put on, and the agent takes its status emoji off the message that asked. Showing it to more people again changes neither.
+- **Never by emoji**: Answers to the agent's questions, and approvals of tools, pushes, deployments and merges, are given only by button or in words.
+
+## Attachments [#files]
+
+Work sessions read the files attached to a message that calls the agent, to a DM, and to messages in the thread of open work, answers to the agent's questions included. Files that merely pass by in a channel are not taken. A short chat does not open files; it starts a task when one has to be read.
+
+- **What it reads**: Images (PNG, JPEG, GIF, WebP), text and logs, and PDF, up to 20 MB each.
+- **When it cannot**: For a file of another kind, too large, or that could not be fetched, the task is given its name and the reason, and the agent says so in its answer. The session's screen in the web console always shows both; the "Werft" line in Slack shows only how many files it couldn't read, and says nothing when the app has no permission to read files.
+- **Permission**: The app needs its permission to read files (`files:read`) approved. Until then only the files go unread, and the answer says so.
+- **Other organizations**: Files posted by people of another organization are not read.
+
+A file is kept in its session's storage, seen only by those who can see the session. See [Data handling and storage](/integrations/slack-data) for where it is kept and when it is deleted.
+
 ## App Home tab
 
 Open the agent's app in Slack and its **Home** tab shows a fixed guide. It is a tab, not a message, so no DM is opened and no model is called.
 
 - **What it does**: The role in the agent's current settings, or the agent's description when there is none. If both are empty, this part is left out.
-- **How to call it**: Mention the agent in a channel post, or write to it in the Messages tab.
+- **How to call it**: Mention the agent in a channel post, or write to it in the Messages tab. Where it can be called with emoji, they are listed with what each does.
 - **Connected channels**: The public channels connected to this agent and turned on. The first 20 are shown; the rest are counted. Anyone in the workspace can open the tab, so private channels are not shown.
 - **Add to a channel**: Opens the agent's **Slack** tab in the web console. Someone with the right to connect channels does it there.
 
@@ -63,7 +97,7 @@ Mention the agent (or write directly in a DM) with a single `!` command to run i
 
 ## Replies and task reports
 
-- **Status emoji**: The message that asked shows where the work stands as one emoji, and the earlier one is taken off when that changes. 👀 working, 🙋 waiting for an answer, ✅ done, ⚠️ not finished. Nothing is left on a message the agent decides not to answer or on work a person stopped. The same emoji put on by a person is never taken off. When fewer people are let see the session on the web and it leaves the thread, the agent takes its emoji off, and showing the session to more people again does not bring it back.
+- **Status emoji**: The message that asked shows where the work stands as one emoji, and the earlier one is taken off when that changes. 👀 working, 🙋 waiting for an answer, ✅ done, ⚠️ not finished. Nothing is left on a message the agent decides not to answer or on work a person stopped. The same emoji put on by a person is never taken off.
 - **Task proposals**: A task the agent proposes unasked (with a **Start** button) is posted only while **Propose first** is on and the channel is not one that **answers only when called**. In a channel that answers only when called, the agent answers replies in threads it took part in, or stays quiet, but never posts a proposal.
 - **Replies and wait notices**: Replies carry the footer `AI agent · Werft · Requested by <name>`, and a `See progress` link when there is a progress message. A reply someone asked for is shown in full from the start, however long. Slack may fold a long routine report or something the agent says first. A request answered right in Slack that has to queue posts wait notices at 10 seconds and 2 minutes (work handed to a session posts none while it waits for a place to run; the console shows that wait); retries and refusals appear as `ℹ️ Werft notice · …`. When workspace tools were not used because the channel is externally shared, a guest asked, or that could not be confirmed, only the person who asked sees why, and the session record in the console keeps it. A turn nobody asked for keeps it in the record only.
 - **Answering a question back**: When the agent asks something back about a request, the person who made it can answer in that thread without a mention. Even a bare repository name carries on with the original request. This holds for the first answer while the last message the agent wrote in the thread is the question, even if others wrote in between. If someone else answers, or the question was already answered once, mention the agent and say it again. A mention is also needed when the question is more than 7 days old, when the thread got more than 200 messages in the 7 days before the answer, and when the thread is muted.
@@ -81,9 +115,40 @@ Choose each channel's **Report mode** under **Channels** in the agent's **Slack*
 
 In every mode, when the agent's background work finishes after its turn ended, its answer is posted as a new message. See [Task reports](/integrations/slack#task-reports) for details.
 
+## Move a task to a code channel [#code-channel]
+
+A task that grows long can go on in a Slack code channel instead of its thread. Press **Move to a code channel** on the progress message, or call the agent and ask it to move. The agent never moves a task by itself and never asks whether to. A task you do not move finishes in its thread.
+
+- **When it moves**: Slack creates a new channel named after the task (for a task from a private channel, once the channel is open), and one line in the original thread says when it moved and where. It is still one task: calling the agent in the original thread reaches the same task, and the answer is posted in the thread you called from.
+- **In the code channel**: The agent answers without being mentioned. You stop, approve, and answer questions with the same buttons as in a thread. Approvals and questions are also in the console's inbox, and answering in one place closes both.
+- **When it is done**: The last result is posted once in the original thread, and then the code channel is archived. A task that was cancelled or did not finish leaves one line saying so. If nothing can be posted in the original thread for a day, the channel is archived without it, and the result stays in the session in the console.
+- **When a person archives the channel**: Whoever archived it, the task stops and goes back to its original thread. Call the agent again there to go on. Renaming the channel changes nothing about the task.
+- **Who is brought in**: Slack invites whoever wrote the original message. If someone else moved a task from a private channel, that person is invited too.
+
+**When someone is not in the original channel**: So that people outside the original channel do not see what is in it, the two places share the work only while everyone in the code channel is also in the original channel. Otherwise, or when that cannot be confirmed, one fixed line and a link to the web session are posted instead, and messages written in the original thread do not reach the task. Once that person leaves, posting starts again.
+
+- When the original channel is public, every member of the company counts as being in it. Guests and people from other organizations count only when they really are.
+- When the original channel is private, the code channel is private too, and the same rule covers the answers and approval cards posted in the code channel. On the web, only people in both channels see the session, and messages and buttons from people outside the original channel do not reach the task.
+- When the original channel is private, only people who are in both channels as they press can approve or answer a question, in the console's inbox too. When it is public, people of the company can do so without being in the code channel; guests and people from another organization, even where the settings let them, only while they are in both channels. If it cannot be confirmed that they are in the channels, the card stays as it was and only the person who pressed is told why. Anyone in the original channel can stop the task from the original thread.
+- Messages already posted stay visible to people who join the code channel later. Check before you invite more people.
+
+**Tasks that do not move**: Tasks in a one-to-one conversation, in a channel shared with another organization, or in a session you narrowed on the web stay where they are. So do tasks whose app does not have the code channel permission (`code_channels:manage`) [approved](/integrations/slack#approve-app-permissions-again), tasks Slack refuses to move, and tasks whose original channel cannot be confirmed as private or public. The person who asked is told why, alone, and the task goes on where it was. Whether code channels are available depends on your company's Slack plan and settings.
+
+### PR tab [#pull-request-tab]
+
+When a task in a code channel opens a pull request on GitHub, one line with a link to the pull request and a link to the session in the console is posted, and the channel gets a PR tab. Werft sends the tab only the address and state (open, merged, or closed) of the pull request. Code changes are never posted in Slack messages or tabs. Slack reads the tab's contents from GitHub itself, with the GitHub account of the person looking.
+
+The tab needs three things on Slack's side. If any is missing, use the links.
+
+1. An owner of the GitHub organization installs the [Slack Code GitHub App](https://github.com/apps/slack-code) on the organization and picks the repositories. This app is not Werft's GitHub App.
+2. A Slack admin approves that organization in the admin dashboard under **Feature Access** > **Slack Code** > **GitHub organizations**. If it is not listed, they add it by name.
+3. The person looking connects their own GitHub account in Slack.
+
+See [Slack's guide to PR tabs](https://docs.slack.dev/ai/slack-code/pr-tabs) for details.
+
 ## Stop a task
 
-Press **Stop** on the progress message, or send only one of `stop`, `please stop`, `그만`, `멈춰`, `중지`, `止めて`, or `停止` in an open task thread (channel or DM). The stop button Slack shows does the same. The running turn is interrupted and queued messages are dropped. From someone who cannot control the session, it drops only the messages they sent. Someone who may not stop the work is told so alone, and the work goes on.
+Press **Stop** on the progress message, or send only one of `stop`, `please stop`, `그만`, `멈춰`, `중지`, `止めて`, or `停止` in an open task thread (channel or DM). The stop button Slack shows and the [🛑 emoji](#emoji) do the same. The running turn is interrupted and queued messages are dropped. From someone who cannot control the session, it drops only the messages they sent. Someone who may not stop the work is told so alone, and the work goes on.
 
 The progress message then says who stopped it and when. What the agent wrote stays, with `Now` renamed to `Where it stopped`. After a stop the agent goes on only when you mention it and tell it to; a message without a mention does not start it.
 

@@ -776,6 +776,7 @@ export const createPostgresSessionShareStore = (db: Database) =>
  */
 export const createPostgresSessionStops = (db: Database) =>
   createSessionStopsWith(db, {
+    ...continuationSources,
     queuedInputCancelled: slackSessionStopParticipation.queuedInputCancelled,
     waitsTakenBack: cancelSessionWaits,
     async contextRestarted(tx, restart) {
@@ -1064,6 +1065,8 @@ export * from "./surface/bound-replies.ts";
 export * from "./surface/channel-introduction-turns.ts";
 export * from "./surface/channel-introductions.ts";
 export * from "./surface/channel-scope.ts";
+export * from "./surface/code-channel-asks.ts";
+export * from "./surface/code-channels.ts";
 export {
   type ConversationDeletionRun,
   createPostgresConversationDeletion,
