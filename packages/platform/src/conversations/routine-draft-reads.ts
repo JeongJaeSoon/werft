@@ -34,7 +34,9 @@ const READS = {
 /**
  * Marks the places of a look-around's draft that the agent cannot read now,
  * with why. What could not be told in time leaves the place as it is: a draft
- * is never held up for it.
+ * is never held up for it. A public repository may be read without the App's
+ * permission, so for one GitHub calls public a missing permission is not said:
+ * the run's own reads tell.
  */
 export async function withDraftUnread(
   gate: Pick<GitHubConversationReadGate, "conversationRead">,
@@ -75,6 +77,23 @@ export async function withDraftUnread(
     }
     return lacks.length === 0 ? undefined : { lacks };
   };
+  // Any token the App can have for the repository answers it.
+  const isPublic = async (repositoryId: string): Promise<boolean> => {
+    for (const kind of ["tree", "pull_request", "issue", "ci_log"] as const) {
+      try {
+        const grant = await gate.conversationRead({
+          workspaceId: agent.workspaceId,
+          agentId: agent.agentId,
+          repositoryId,
+          kind,
+        });
+        if (grant !== null) return !(await grant.api.getRepository()).private;
+      } catch {
+        // Not known by this one.
+      }
+    }
+    return false;
+  };
   const signal = AbortSignal.timeout(waitMs);
   const late = new Promise<undefined>((resolve) => {
     signal.addEventListener("abort", () => resolve(undefined), { once: true });
@@ -83,7 +102,11 @@ export async function withDraftUnread(
     sources.map(async (source) => {
       if (!("repositoryId" in source)) return source;
       const unread = await Promise.race([unreadOf(source), late]);
-      return unread === undefined ? source : { ...source, unread };
+      if (unread === undefined) return source;
+      const open =
+        unread !== "turned_off" &&
+        (await Promise.race([isPublic(source.repositoryId), late])) === true;
+      return open ? source : { ...source, unread };
     }),
   );
 }

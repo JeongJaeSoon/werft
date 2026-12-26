@@ -86,3 +86,56 @@ test("a GitHub that fails or does not answer in time leaves the draft as it is, 
   const silent = gateThat(() => new Promise(() => {}));
   expect(await withDraftUnread(silent, AGENT, sources, 20)).toEqual(sources);
 });
+
+/** Refuses `issue` for want of a permission; the other reads get a token. */
+const lacksIssues = (getRepository: () => Promise<unknown>) =>
+  gateThat(async (kind) => {
+    if (kind === "issue") {
+      throw new GitHubGateError("app_permission_missing", null);
+    }
+    return { api: { getRepository } };
+  });
+const LACKS_ISSUES = [{ ...place("issues"), unread: { lacks: ["Issues"] } }];
+
+test.each([
+  [
+    "public says nothing of it",
+    async () => ({ private: false }),
+    [place("issues")],
+  ],
+  ["private says it", async () => ({ private: true }), LACKS_ISSUES],
+  [
+    "GitHub would not tell of says it",
+    () => Promise.reject(new Error("down")),
+    LACKS_ISSUES,
+  ],
+  [
+    "GitHub did not tell of in time says it",
+    () => new Promise(() => {}),
+    LACKS_ISSUES,
+  ],
+] as const)(
+  "a missing permission on a repository %s",
+  async (_what, getRepository, expected) => {
+    expect(
+      await withDraftUnread(
+        lacksIssues(getRepository),
+        AGENT,
+        [place("issues")],
+        50,
+      ),
+    ).toEqual([...expected]);
+  },
+);
+
+test("CI turned off is said of a public repository too", async () => {
+  const gate = gateThat(async (kind) => {
+    if (kind === "ci_log" || kind === "ci_status") {
+      throw new GitHubGateError("feature_off", null);
+    }
+    return { api: { getRepository: async () => ({ private: false }) } };
+  });
+  expect(await withDraftUnread(gate, AGENT, [place("ci")])).toEqual([
+    { ...place("ci"), unread: "turned_off" },
+  ]);
+});
